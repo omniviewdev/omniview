@@ -36,7 +36,7 @@
     white-space: nowrap;
   }
 
-  /* An entry: as high as a row of a list at the density in force, a 1 px transparent edge that the selected one paints, the control radius. The button's own type is reset to the list's. */
+  /* An entry: as high as a row of a list at the density in force, a 1 px transparent edge, the control radius. The button's own type is reset to the list's. */
   .item {
     position: relative;
     display: flex;
@@ -61,16 +61,24 @@
     letter-spacing: normal;
     line-height: var(--ov-lh-16);
     text-align: start;
-    cursor: pointer;
+    cursor: default;
   }
 
   .item:not([data-ov-selected]):hover {
     background-color: var(--ov-hover-row);
   }
 
+  /* A source list's selection, as the tree draws it: a fill with no edge, the active one while the list has the focus, and calm again while the window does not. */
   .item[data-ov-selected='true'] {
-    border-color: var(--ov-tab-border);
-    background-color: var(--ov-tab-bg);
+    background-color: var(--ov-selection-inactive);
+  }
+
+  .root:focus-within .item[data-ov-selected='true'] {
+    background-color: var(--ov-selection-active);
+  }
+
+  :global([data-window-inactive]) .root:focus-within .item[data-ov-selected='true'] {
+    background-color: var(--ov-selection-inactive);
   }
 
   .item:focus-visible {
@@ -168,6 +176,47 @@
   .status {
     display: inline-flex;
     flex: none;
+    align-items: center;
+  }
+
+  /* How many: in the figures of a table, at one edge down the list. */
+  .count {
+    flex: none;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .item[data-ov-selected='true'] > .count {
+    color: var(--ov-fg);
+  }
+
+  /* An entry with a switch: the switch lies over the end of the entry, which keeps its room, so that the fill of the entry is under both. */
+  .row {
+    position: relative;
+    display: flex;
+    min-width: 0;
+  }
+
+  .row > .item {
+    min-block-size: calc(var(--ov-row-height) + var(--ov-spacing-4));
+  }
+
+  /* The room of the switch, at the end of every entry. */
+  .row > .item::after {
+    flex: 0 0 30px;
+    content: '';
+  }
+
+  .row[data-ov-off] .label {
+    color: var(--ov-fg-muted);
+  }
+
+  .toggle {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: var(--ov-spacing-2);
+    display: flex;
     align-items: center;
   }
 }

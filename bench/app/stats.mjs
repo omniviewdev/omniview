@@ -73,7 +73,17 @@ export function sum(values) {
 export function summarizeSeries(values, digits = 3) {
   const sorted = finiteSorted(values);
   const n = sorted.length;
-  if (!n) return { count: 0, min: null, mean: null, p50: null, p90: null, p95: null, p99: null, max: null };
+  if (!n)
+    return {
+      count: 0,
+      min: null,
+      mean: null,
+      p50: null,
+      p90: null,
+      p95: null,
+      p99: null,
+      max: null,
+    };
   let total = 0;
   for (const value of sorted) total += value;
   return {
@@ -127,7 +137,8 @@ export function summarizeFrames(timestamps, options = {}) {
   const sorted = finiteSorted(intervals);
   const n = sorted.length;
   const over = {};
-  for (const threshold of FRAME_THRESHOLDS_MS) over[threshold] = sorted.filter((v) => v > threshold).length;
+  for (const threshold of FRAME_THRESHOLDS_MS)
+    over[threshold] = sorted.filter((v) => v > threshold).length;
   let dropped = null;
   if (typeof refreshMs === 'number' && refreshMs > 0 && n) {
     dropped = 0;
@@ -135,7 +146,8 @@ export function summarizeFrames(timestamps, options = {}) {
   }
   const gaps = [];
   for (let i = 0; i < intervals.length; i++) {
-    if (intervals[i] > gapThresholdMs) gaps.push({ atMs: round(frames[i] - origin, 1), ms: round(intervals[i], 1) });
+    if (intervals[i] > gapThresholdMs)
+      gaps.push({ atMs: round(frames[i] - origin, 1), ms: round(intervals[i], 1) });
   }
   gaps.sort((a, b) => b.ms - a.ms);
   gaps.length = Math.min(gaps.length, gapLimit);
@@ -180,15 +192,29 @@ export function summarizeCoverage(series, options = {}) {
   for (let i = 0; i < t.length; i++) {
     if (!(t[i] >= startMs && t[i] <= endMs)) continue;
     inWindow++;
-    if (series.edge && series.edge[i]) { edgeSamples++; continue; }
+    if (series.edge && series.edge[i]) {
+      edgeSamples++;
+      continue;
+    }
     scored.push(i);
   }
   if (!scored.length) {
     return {
-      samples: inWindow, scored: 0, edgeSamples, sampleEveryMs: null,
-      min: null, p01: null, p05: null, mean: null,
-      holes: null, holeFraction: null, longestHoleSamples: null, longestHoleMs: null,
-      minAbovePx: null, minBelowPx: null, rows: { min: null, p50: null, max: null },
+      samples: inWindow,
+      scored: 0,
+      edgeSamples,
+      sampleEveryMs: null,
+      min: null,
+      p01: null,
+      p05: null,
+      mean: null,
+      holes: null,
+      holeFraction: null,
+      longestHoleSamples: null,
+      longestHoleMs: null,
+      minAbovePx: null,
+      minBelowPx: null,
+      rows: { min: null, p50: null, max: null },
     };
   }
   const coverage = scored.map((i) => series.coverage[i]);
@@ -260,9 +286,21 @@ export function requestedLagPx({ plannedEpochMs, cumulativePx, startScrollTop, s
 /** Lag summary in px, and in ms at the declared speed when there is one. */
 export function summarizeLag(lagPx, speedPxPerSec = null) {
   const sorted = finiteSorted(lagPx);
-  if (!sorted.length) return { samples: 0, p50Px: null, p95Px: null, maxPx: null, p50Ms: null, p95Ms: null, maxMs: null };
+  if (!sorted.length)
+    return {
+      samples: 0,
+      p50Px: null,
+      p95Px: null,
+      maxPx: null,
+      p50Ms: null,
+      p95Ms: null,
+      maxMs: null,
+    };
   const px = (p) => quantileSorted(sorted, p);
-  const ms = (value) => (typeof speedPxPerSec === 'number' && speedPxPerSec > 0 ? round((value / speedPxPerSec) * 1000, 1) : null);
+  const ms = (value) =>
+    typeof speedPxPerSec === 'number' && speedPxPerSec > 0
+      ? round((value / speedPxPerSec) * 1000, 1)
+      : null;
   return {
     samples: sorted.length,
     p50Px: round(px(0.5), 1),

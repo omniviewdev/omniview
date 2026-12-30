@@ -3,7 +3,7 @@ import { fieldLabel, inSentence, typeTitle } from './titles';
 import { TYPE_WORDS } from './words';
 
 describe('typeTitle', () => {
-  it('says the host\'s word for each type the table has, AWS included', () => {
+  it("says the host's word for each type the table has, AWS included", () => {
     expect(typeTitle('core.aws-credentials/v1')).toBe('AWS credentials');
     for (const [id, word] of Object.entries(TYPE_WORDS)) {
       expect(typeTitle(id), id).toBe(word);

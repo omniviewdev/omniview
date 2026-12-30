@@ -1,7 +1,7 @@
-import { Disclosure } from '@omniviewdev/kit';
-import { useCallback, useContext, useSyncExternalStore } from 'react';
-import { ExtensionAuthorityContext } from '../../plugins/host/extensionAuthorityContext';
-import { actionWord, factsLine, KIND_WORD, PLACEMENT_WORD } from '../../plugins/host/extensionWords';
+import { SectionCard, Stack } from '@omniviewdev/kit';
+import { useCallback, useSyncExternalStore } from 'react';
+import { useExtensionFacts } from './extensionFacts';
+import { actionWord, factsLine, KIND_WORD, PLACEMENT_WORD } from './extensionWords';
 import styles from './ExtensionsCard.module.css';
 
 // What a plugin does with extension points, on its page of the Plugins page (EX5b; decision A28: the permission is the install, so the person can see what installing adds): the places it lets other plugins add to, and what it adds to other plugins' places, with the facts and the read
@@ -13,51 +13,71 @@ const NEVER = (): (() => void) => () => undefined;
 const list = (items: readonly string[]): string => items.join(', ');
 
 export function ExtensionsCard({ id }: { readonly id: string }) {
-  const authority = useContext(ExtensionAuthorityContext);
-  const subscribe = useCallback((listener: () => void) => authority?.subscribeCatalogue(listener) ?? NEVER(), [authority]);
+  const authority = useExtensionFacts();
+  const subscribe = useCallback(
+    (listener: () => void) => authority?.subscribeCatalogue(listener) ?? NEVER(),
+    [authority],
+  );
   const extensions = useSyncExternalStore(subscribe, () => authority?.extensions(id));
   const absence = useSyncExternalStore(subscribe, () => authority?.absence(id));
-  if (extensions === undefined ? absence === undefined : extensions.points.length === 0 && extensions.offers.length === 0) {
+  if (absence === undefined && !extensions?.points.length && !extensions?.offers.length) {
     return null;
   }
 
   return (
-    <Disclosure title="Extensions" data-pl-part="extensions">
-      {extensions === undefined ? <p className={styles.detail} data-pl-part="extensions-absent" data-ov-selectable>{absence}</p> : null}
-      {extensions === undefined || extensions.points.length === 0 ? null : (
-        <div className={styles.group} data-pl-part="extensions-declares">
-          <h4 className={styles.heading}>Lets other plugins add</h4>
-          <ul className={styles.list}>
-            {extensions.points.map((point) => (
-              <li key={point.point} className={styles.item}>
-                <span className={styles.name}>{point.label}</span>
-                <span className={styles.detail} data-ov-selectable>{`${PLACEMENT_WORD[point.placement]} · ${point.point}`}</span>
-                <span className={styles.detail} data-ov-selectable>{factsLine(point.fields, point.read)}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {extensions === undefined || extensions.offers.length === 0 ? null : (
-        <div className={styles.group} data-pl-part="extensions-adds">
-          <h4 className={styles.heading}>Adds</h4>
-          <ul className={styles.list}>
-            {extensions.offers.map((offer) => (
-              <li key={offer.key} className={styles.item}>
-                <span className={styles.name}>{`${offer.label} → ${offer.ownerName} › ${offer.pointLabel}`}</span>
-                <span className={styles.detail} data-ov-selectable>
-                  {[
-                    `${KIND_WORD[offer.kind]}${offer.action === undefined ? '' : ` that ${actionWord(offer.action)}`}`,
-                    offer.requests.length === 0 ? undefined : `reads ${list(offer.requests)}`,
-                    offer.read ? `uses ${offer.readId ?? 'the read the point declares'}` : undefined,
-                    offer.when === '' ? undefined : `only when ${offer.when}`,
-                  ].filter((part) => part !== undefined).join(' · ')}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </Disclosure>
+    <section aria-label="Extensions" data-pl-part="extensions">
+      <SectionCard title="Extensions" level={3} collapse={{ defaultOpen: false }} pad>
+        <Stack gap={12}>
+          {absence === undefined ? null : (
+            <p className={styles.detail} data-pl-part="extensions-absent" data-ov-selectable>
+              {absence}
+            </p>
+          )}
+          {extensions === undefined || extensions.points.length === 0 ? null : (
+            <div className={styles.group} data-pl-part="extensions-declares">
+              <h4 className={styles.heading}>Lets other plugins add</h4>
+              <ul className={styles.list}>
+                {extensions.points.map((point) => (
+                  <li key={point.point} className={styles.item}>
+                    <span className={styles.name}>{point.label}</span>
+                    <span
+                      className={styles.detail}
+                      data-ov-selectable
+                    >{`${PLACEMENT_WORD[point.placement]} · ${point.point}`}</span>
+                    <span className={styles.detail} data-ov-selectable>
+                      {factsLine(point.fields)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {extensions === undefined || extensions.offers.length === 0 ? null : (
+            <div className={styles.group} data-pl-part="extensions-adds">
+              <h4 className={styles.heading}>Adds</h4>
+              <ul className={styles.list}>
+                {extensions.offers.map((offer) => (
+                  <li key={offer.key} className={styles.item}>
+                    <span
+                      className={styles.name}
+                    >{`${offer.label} → ${offer.ownerName} › ${offer.pointLabel}`}</span>
+                    <span className={styles.detail} data-ov-selectable>
+                      {[
+                        `${KIND_WORD[offer.kind]}${offer.action === undefined ? '' : ` that ${actionWord(offer.action)}`}`,
+                        offer.requests.length === 0 ? undefined : `reads ${list(offer.requests)}`,
+                        offer.linked ? `reads linked ${offer.linked.join(', ')}` : undefined,
+                        offer.when === '' ? undefined : `only when ${offer.when}`,
+                      ]
+                        .filter((part) => part !== undefined)
+                        .join(' · ')}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </Stack>
+      </SectionCard>
+    </section>
   );
 }

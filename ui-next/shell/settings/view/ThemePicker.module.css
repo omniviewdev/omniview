@@ -7,7 +7,8 @@
     min-inline-size: 0;
   }
 
-  .group, .family {
+  .group,
+  .family {
     display: grid;
     gap: var(--ov-spacing-8);
     min-inline-size: 0;
@@ -34,7 +35,7 @@
     gap: var(--ov-spacing-4) var(--ov-spacing-8);
     min-inline-size: 0;
     padding: var(--ov-spacing-8);
-    border: 1px solid var(--ov-border-control);
+    border: 1px solid var(--ov-border-rest);
     border-radius: var(--ov-radius-control);
     color: var(--ov-fg);
   }
@@ -58,7 +59,8 @@
   }
 
   /* WebKit does not always mark native arrow-key radio focus as focus-visible. */
-  .choice:focus-within, .picker:focus-visible {
+  .choice:focus-within,
+  .picker:focus-visible {
     outline: 2px solid var(--ov-focus-ring);
     outline-offset: 1px;
   }
@@ -70,7 +72,7 @@
     block-size: 100%;
     margin: 0;
     opacity: 0;
-    cursor: pointer;
+    cursor: default;
   }
 
   .radio:disabled {
@@ -95,8 +97,9 @@
     grid-template-columns: repeat(5, minmax(0, 1fr));
     block-size: var(--ov-spacing-16);
     overflow: hidden;
-    border: 1px solid var(--ov-border-control);
+    border: 1px solid var(--ov-border-popup);
     border-radius: var(--ov-radius-mark);
+    /* stylelint-disable-next-line declaration-property-value-disallowed-list -- a specimen of the theme's window plane, shown as the theme defines it */
     background-color: var(--ov-bg-window);
     pointer-events: none;
     forced-color-adjust: none;
@@ -110,11 +113,23 @@
     grid-area: 1 / 1;
   }
 
-  .window { background-color: var(--ov-bg-window); }
-  .editor { background-color: var(--ov-bg-editor); }
-  .ink { background-color: var(--ov-fg); }
-  .accent { background-color: var(--ov-accent); }
-  .status { background-color: var(--ov-status-healthy); }
+  /* stylelint-disable declaration-property-value-disallowed-list -- a specimen of the theme's window plane, shown as the theme defines it */
+  .window {
+    background-color: var(--ov-bg-window);
+  }
+  /* stylelint-enable declaration-property-value-disallowed-list */
+  .editor {
+    background-color: var(--ov-bg-editor);
+  }
+  .ink {
+    background-color: var(--ov-fg);
+  }
+  .accent {
+    background-color: var(--ov-accent);
+  }
+  .status {
+    background-color: var(--ov-status-healthy);
+  }
 
   .notice {
     grid-column: 1 / -1;
@@ -129,8 +144,14 @@
     overflow-wrap: anywhere;
   }
 
-  [data-ov-layout='row']:has(.picker) > [data-ov-part='text'] {
-    align-self: flex-start;
+  /* The row's label stands on the picker's first line, not halfway down it, and that line where a control's is: 6 px down. */
+  [data-ov-layout='aligned']:has(> .picker) > [data-ov-part='label'] {
+    align-self: start;
+    padding-block-start: var(--ov-spacing-6);
+  }
+
+  [data-ov-layout='aligned'] > .picker {
+    padding-block-start: var(--ov-spacing-6);
   }
 
   /* Stack the picker below its label when the row cannot fit both. */

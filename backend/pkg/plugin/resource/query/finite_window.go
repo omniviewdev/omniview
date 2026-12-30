@@ -10,7 +10,7 @@ import (
 	"cel.dev/cel-go/common/types/ref"
 	"cel.dev/cel-go/common/types/traits"
 
-	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog/celtypes"
+	"github.com/omniviewdev/plugin-sdk/pkg/celprofile"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -148,7 +148,7 @@ func (w *FiniteWindow) readOrderKeys(entry *windowEntry, body resourcev2.Value) 
 			return unsupported("finite order cannot mix timestamps and strings")
 		}
 		w.kinds[i] = kind
-		native, err := celtypes.ToCEL(v)
+		native, err := celprofile.ToCEL(v)
 		if err != nil {
 			return err
 		}

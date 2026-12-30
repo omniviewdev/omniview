@@ -1,0 +1,20 @@
+/* The boxes the examples stand in: a card of an overview. This is a consumer's own CSS Module, which is how a consumer lays a part out. */
+@layer ov.plugin {
+  .frame {
+    width: 100%;
+    max-width: 480px;
+  }
+
+  .wide {
+    width: 100%;
+    max-width: 800px;
+  }
+
+  [data-example^='CapacityMap/'] {
+    grid-column: span 2;
+  }
+
+  [data-example='CapacityMap/Hosts'] {
+    grid-column: span 4;
+  }
+}

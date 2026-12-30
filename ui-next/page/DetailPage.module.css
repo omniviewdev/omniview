@@ -14,6 +14,15 @@
     min-width: 0;
   }
 
+  /* Measure the same flex tracks as the overview without moving the loading bars. */
+  .sizing {
+    block-size: 0;
+    overflow: clip;
+    visibility: hidden;
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-13);
+  }
+
   /* The Overview with an aside: a main column that takes two shares and an aside that takes one, side by side from 992 px of page width (680 + 12 + 300) and stacked below it. */
   .pair {
     display: flex;
@@ -21,7 +30,6 @@
     align-items: flex-start;
     gap: var(--ov-spacing-12);
     min-width: 0;
-    margin-block-end: var(--ov-spacing-12);
   }
 
   .main {
@@ -37,7 +45,28 @@
   /* No aside: the main column alone, the page's whole width. */
   .single {
     min-width: 0;
-    margin-block-end: var(--ov-spacing-12);
+  }
+
+  /* The line of a section the limits cut: its rows that are not drawn, said once and in the same words for every plugin. */
+  /* What stands in the place of the tags of a section: as high as one line of them, so that the tags that come move nothing. */
+  .tagLine {
+    display: flex;
+    align-items: center;
+    min-block-size: calc(var(--ov-lh-16) + 2 * var(--ov-spacing-2) + 2px);
+  }
+
+  .more {
+    padding: var(--ov-spacing-8) var(--ov-spacing-12);
+  }
+
+  /* A padded panel's body has the inset already. */
+  [data-ov-pad] > .more {
+    padding-inline: 0;
+  }
+
+  /* The sheets and dialogs of the page: they open in the top layer and take no room, so the box that holds them takes none either. */
+  .layer {
+    display: contents;
   }
 
   /* The page's polite announcements: in the page and read, never drawn. It takes no room and holds no focus. */
@@ -48,5 +77,46 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+
+  /* A row of its own under both columns. */
+  .last {
+    flex: 1 0 100%;
+    min-width: 0;
+  }
+
+  /* With nothing in it, it takes no gap of the pair either. */
+  .last:empty {
+    display: none;
+  }
+
+  /* What an Overview draws beside its own sections (lateSections.tsx): while the page waits it takes no room and draws nothing, and is laid out at its width. */
+  [data-late] {
+    display: contents;
+  }
+
+  [data-waiting] [data-late] {
+    display: block;
+    block-size: 0;
+    overflow: clip;
+    visibility: hidden;
+  }
+
+  /* Rows that stand are one line each. In a narrow card the label goes above its value, so that the value has the card's width: a value
+     with less room than the end it keeps shows a piece of that end, which reads as another value. */
+  .standing {
+    container-type: inline-size;
+  }
+
+  @container (width < 280px) {
+    .standing [data-ov-part='row'] {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .standing [data-ov-part='label'] {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
   }
 }

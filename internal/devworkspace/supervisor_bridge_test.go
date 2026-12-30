@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devoutputs"
 	"github.com/omniviewdev/omniview/internal/devsession"
@@ -120,11 +121,16 @@ func TestManagedBridgeOwnsActualProcessesThroughHostCrash(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer host.stop(context.Background())
-	registry, err := devsession.OpenRegistry(filepath.Join(home, "sessions"), devsession.RegistryOptions{})
+	// Nothing holds a leased port until the child binds it. Linux hands ports
+	// from 32768 up to any connection or ":0" listener in the meantime, so the
+	// default range lets a busy runner take this one and the child exits.
+	registry, err := devsession.OpenRegistry(filepath.Join(home, "sessions"), devsession.RegistryOptions{MinPort: 20000, MaxPort: 32767})
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := &workspaceSupervisor{workspace: w, generation: generation, manager: &Manager{options: Options{Home: home}}, registry: registry, children: map[string]*ownedChild{}, childContext: ctx, sessionContext: session, sessionCancel: sessionCancel, hostCaptureReady: make(chan struct{}), output: io.Discard, graphInstance: &BuildGraph{workspace: w, plan: linkPlan{Composition: &composition}, Nodes: []BuildNode{{ID: "plugin-ui:fixture-plugin", Directory: frontend, PNPMVersion: "12.14.0"}}}}
+	s.childContext, s.childCancel = context.WithCancel(ctx)
+	defer s.childCancel()
 	s.addChild("host", host)
 	defer func() { s.runMu.Lock(); defer s.runMu.Unlock(); _ = s.stopChildren(context.Background()) }()
 	token := []byte("private-process-bridge-test-authorization")
@@ -162,8 +168,8 @@ func TestManagedBridgeOwnsActualProcessesThroughHostCrash(t *testing.T) {
 	wrong := start
 	wrong.Source = hostSource
 	request.Start = &wrong
-	if _, result := call(request, "Bearer "+string(token)); result.Error == nil || len(s.managedProcesses) != 0 {
-		t.Fatal("unselected source started a command")
+	if _, result := call(request, "Bearer "+string(token)); result.Error == nil || result.StartRefused == nil || !*result.StartRefused || len(s.managedProcesses) != 0 {
+		t.Fatal("unselected source did not produce a definitive refusal")
 	}
 	legacy := start
 	legacy.Kind, legacy.Port = "install", 0
@@ -176,13 +182,39 @@ func TestManagedBridgeOwnsActualProcessesThroughHostCrash(t *testing.T) {
 	if code != 200 || result.Error != nil || result.Process == nil {
 		t.Fatalf("actual command did not start: %d %+v", code, result)
 	}
+	// A lost response must remain recoverable even after a source edit
+	// invalidates the composition. Only an exact replay can get the handle.
+	manifest := filepath.Join(frontend, "package.json")
+	original, err := os.ReadFile(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The child may still be starting, and node reads this file as it starts: it is replaced whole, never truncated.
+	replace := func(data []byte) {
+		t.Helper()
+		next := manifest + ".next"
+		if err = os.WriteFile(next, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err = os.Rename(next, manifest); err != nil {
+			t.Fatal(err)
+		}
+	}
+	replace([]byte(`{"name":"changed"}`))
+	request.Start = &wrong
+	if _, conflict := call(request, "Bearer "+string(token)); conflict.Error == nil || conflict.Process != nil || conflict.StartRefused == nil || *conflict.StartRefused {
+		t.Fatal("conflicting replay disclosed a handle or authorized lease release")
+	}
+	request.Start = &start
 	_, duplicate := call(request, "Bearer "+string(token))
+	replace(original)
 	if duplicate.Error != nil || duplicate.Process == nil || duplicate.Process.ProcessID != result.Process.ProcessID || len(s.managedProcesses) != 1 {
 		t.Fatal("same accepted start was not reconciled idempotently")
 	}
 	address := "http://127.0.0.1:" + strconv.Itoa(lease.Port)
 	client := &http.Client{Timeout: time.Second}
 	var observed struct{ Cwd, Root, Alias, Bridge, Fds string }
+	child := s.managedProcesses[result.Process.ProcessID]
 	for {
 		response, probeErr := client.Get(address)
 		if probeErr == nil {
@@ -193,6 +225,9 @@ func TestManagedBridgeOwnsActualProcessesThroughHostCrash(t *testing.T) {
 			}
 		}
 		select {
+		case <-child.child.done:
+			page, _ := child.output.page(0, 4096, true)
+			t.Fatalf("selected frontend exited before it served port %d:\n%s", lease.Port, page.Data)
 		case <-ctx.Done():
 			t.Fatal("actual selected frontend did not bind")
 		case <-time.After(10 * time.Millisecond):
@@ -229,7 +264,36 @@ func TestManagedBridgeOwnsActualProcessesThroughHostCrash(t *testing.T) {
 	} else {
 		response.Body.Close()
 	}
+	// The blocked-start probe also submits a distinct generation. Track the
+	// original independently of whether that second process reached launch.
+	processes := s.snapshot().ManagedProcesses
+	found := false
+	for _, process := range processes {
+		if process.PluginGeneration == start.PluginGeneration && process.PluginID == start.PluginID {
+			found = process.Disposal == "owned"
+		}
+	}
+	if !found {
+		t.Fatalf("managed lifetime lost before owner drain: %+v", processes)
+	}
 	s.monitorChildren(ctx)
+	select {
+	case <-session.Done():
+	case <-ctx.Done():
+		t.Fatal("host crash did not request owner shutdown")
+	}
+	if drainErr := s.drain(); drainErr != nil {
+		t.Fatal(drainErr)
+	}
+	drained := s.snapshot().ManagedProcesses
+	if len(drained) != len(processes) {
+		t.Fatalf("lost managed process records during drain: %+v", drained)
+	}
+	for _, process := range drained {
+		if process.Disposal != "disposed" {
+			t.Fatalf("managed disposal proof missing after drain: %+v", process)
+		}
+	}
 	s.processMu.Lock()
 	record := s.managedProcesses[result.Process.ProcessID]
 	s.processMu.Unlock()

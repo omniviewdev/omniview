@@ -5,7 +5,14 @@ export const MARGIN = 8;
 
 export type Side = 'bottom' | 'top';
 
-export type Box = { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number; readonly width: number; readonly height: number };
+export type Box = {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+  readonly width: number;
+  readonly height: number;
+};
 export type Size = { readonly width: number; readonly height: number };
 
 export type Placement = {
@@ -27,7 +34,14 @@ export type Placement = {
 export function place(anchor: Box, size: Size, viewport: Size): Placement {
   const below = viewport.height - MARGIN - GAP - anchor.bottom;
   const above = anchor.top - GAP - MARGIN;
-  const side: Side = below >= size.height ? 'bottom' : above >= size.height ? 'top' : below >= above ? 'bottom' : 'top';
+  const side: Side =
+    below >= size.height
+      ? 'bottom'
+      : above >= size.height
+        ? 'top'
+        : below >= above
+          ? 'bottom'
+          : 'top';
   const room = side === 'bottom' ? below : above;
   const height = Math.max(0, Math.min(size.height, room));
   const y = side === 'bottom' ? anchor.bottom + GAP : anchor.top - GAP - height;

@@ -12,9 +12,28 @@ import { resolveZone, type TimeZoneMode } from '../TimeAxis/zone';
 import { countOf } from '../TimelineList/model';
 import { UNDATED_CLOCK, foundAfterGapName, foundAfterGapTip } from '../TimelineList/words';
 import { tip } from '../TooltipHost';
+import reveal from '../../shared/reveal.module.css';
 import styles from './DiffView.module.css';
-import { SIGNS, WORDS, cellText, clip, countRows, groupsText, rowSentence, textOf, unchangedText } from './format';
-import type { DiffCell, DiffCounts, DiffEnd, DiffGroup, DiffRow, DiffRows, DiffUnchanged } from './types';
+import {
+  SIGNS,
+  WORDS,
+  cellText,
+  clip,
+  countRows,
+  groupsText,
+  rowSentence,
+  textOf,
+  unchangedText,
+} from './format';
+import type {
+  DiffCell,
+  DiffCounts,
+  DiffEnd,
+  DiffGroup,
+  DiffRow,
+  DiffRows,
+  DiffUnchanged,
+} from './types';
 
 /** What every state takes. */
 type DiffViewFrame = {
@@ -25,7 +44,11 @@ type DiffViewFrame = {
 };
 
 /** Both versions are being read. The ends stay, because they are already known; static bars stand in for the rest. */
-export type DiffViewLoading = { readonly state: 'loading'; readonly before: DiffEnd; readonly after: DiffEnd };
+export type DiffViewLoading = {
+  readonly state: 'loading';
+  readonly before: DiffEnd;
+  readonly after: DiffEnd;
+};
 
 /** One of the versions could not be read. Nothing is shown of the other: half a comparison would mislead. */
 export type DiffViewFailed = {
@@ -56,7 +79,9 @@ export type DiffViewReady = {
   readonly onShowOmitted?: ((groupId: string) => void) | undefined;
 };
 
-export type DiffViewProps = DiffViewFrame & DataAttributes & (DiffViewReady | DiffViewLoading | DiffViewFailed);
+export type DiffViewProps = DiffViewFrame &
+  DataAttributes &
+  (DiffViewReady | DiffViewLoading | DiffViewFailed);
 
 const BARS = [60, 44, 52] as const;
 
@@ -67,7 +92,17 @@ const NOT_RECORDED = 'eye-off';
  * One side of a row: the value drawn in a tint that says which side it is (its word is read, and the sign and the word of the row say it in sight), or the mark that says it is not recorded: a glyph named by the caller's reason, which is its
  * tip and what a screen reader says. A value that did not change (`same`) has no tint.
  */
-function CellView({ cell, side, code, prefix }: { readonly cell: DiffCell; readonly side: 'before' | 'after' | 'same'; readonly code: boolean; readonly prefix: string | undefined }) {
+function CellView({
+  cell,
+  side,
+  code,
+  prefix,
+}: {
+  readonly cell: DiffCell;
+  readonly side: 'before' | 'after' | 'same';
+  readonly code: boolean;
+  readonly prefix: string | undefined;
+}) {
   if (cell.kind === 'unknown') {
     return (
       <span className={styles.unknown} data-ov-part="unknown">
@@ -79,7 +114,13 @@ function CellView({ cell, side, code, prefix }: { readonly cell: DiffCell; reado
   const empty = cell.value === '';
   const { shown, rest } = clip(textOf(cell.value));
   return (
-    <span className={styles.val} data-ov-part="value" data-ov-side={side} data-ov-code={code ? '' : undefined} data-ov-selectable>
+    <span
+      className={styles.val}
+      data-ov-part="value"
+      data-ov-side={side}
+      data-ov-code={code ? '' : undefined}
+      data-ov-selectable
+    >
       {prefix === undefined ? null : <span className={styles.hidden}>{prefix}</span>}
       {empty ? <MissingValue name="Empty text" /> : shown}
       {rest > 0 ? (
@@ -104,7 +145,15 @@ function More({ count, words }: { readonly count: number; readonly words: string
  * The facts that did not change: a count that stands for them (`= 3`), named by its tip with the names it has. When it has the facts it is a button, and pressing it lists them with their values in muted rows, and pressing it again puts them away.
  * Without the facts it is a count and nothing more.
  */
-function Unchanged({ unchanged, show, onToggle }: { readonly unchanged: DiffUnchanged; readonly show: boolean; readonly onToggle: () => void }) {
+function Unchanged({
+  unchanged,
+  show,
+  onToggle,
+}: {
+  readonly unchanged: DiffUnchanged;
+  readonly show: boolean;
+  readonly onToggle: () => void;
+}) {
   const listId = useId();
   if (unchanged.count === 0) {
     return null;
@@ -122,25 +171,59 @@ function Unchanged({ unchanged, show, onToggle }: { readonly unchanged: DiffUnch
   return (
     <div className={styles.kept} data-ov-part="unchanged">
       {items.length === 0 ? (
-        <span className={styles.same} role="img" aria-label={name} data-ov-part="same" {...dataAttributes(tip(unchangedText(unchanged)))}>
+        <span
+          className={styles.same}
+          role="img"
+          aria-label={name}
+          data-ov-part="same"
+          {...dataAttributes(tip(unchangedText(unchanged)))}
+        >
           {chip}
         </span>
       ) : (
-        <button type="button" className={styles.same} aria-label={name} aria-expanded={show} aria-controls={listed ? listId : undefined} data-ov-part="same" {...dataAttributes(tip(unchangedText(unchanged)))} onClick={onToggle}>
+        <button
+          type="button"
+          tabIndex={0}
+          className={styles.same}
+          aria-label={name}
+          aria-expanded={show}
+          aria-controls={listed ? listId : undefined}
+          data-ov-part="same"
+          {...dataAttributes(tip(unchangedText(unchanged)))}
+          onClick={onToggle}
+        >
           {chip}
         </button>
       )}
       {listed ? (
         <div id={listId} className={styles.keptList}>
           {items.map((item) => (
-            <div key={item.key} className={styles.keptRow} role="group" aria-label={`Unchanged: ${item.key}${item.value === undefined ? '' : `, ${cellText(item.value)}`}`} data-ov-part="kept">
+            <div
+              key={item.key}
+              className={styles.keptRow}
+              role="group"
+              aria-label={`Unchanged: ${item.key}${item.value === undefined ? '' : `, ${cellText(item.value)}`}`}
+              data-ov-part="kept"
+            >
               <span className={styles.key} data-ov-code={item.code === true ? '' : undefined}>
                 {item.key}
               </span>
-              {item.value === undefined ? null : <CellView cell={item.value} side="same" code={item.code === true} prefix={undefined} />}
+              {item.value === undefined ? null : (
+                <CellView
+                  cell={item.value}
+                  side="same"
+                  code={item.code === true}
+                  prefix={undefined}
+                />
+              )}
             </div>
           ))}
-          {unchanged.count > items.length ? <More count={unchanged.count - items.length} words={`${String(unchanged.count - items.length)} more`} /> : null}
+          {unchanged.count > items.length ? (
+            <More
+              count={unchanged.count - items.length}
+              words={`${String(unchanged.count - items.length)} more`}
+            />
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -148,16 +231,33 @@ function Unchanged({ unchanged, show, onToggle }: { readonly unchanged: DiffUnch
 }
 
 /** A block of rows: a group's, or the rows inside a changed list or object. */
-function Block({ block, show, onToggle, nested }: { readonly block: DiffRows; readonly show: boolean; readonly onToggle: () => void; readonly nested: boolean }) {
+function Block({
+  block,
+  show,
+  onToggle,
+  nested,
+}: {
+  readonly block: DiffRows;
+  readonly show: boolean;
+  readonly onToggle: () => void;
+  readonly nested: boolean;
+}) {
   return (
     <>
       {block.rows.length === 0 ? null : (
-        <div className={nested ? styles.nested : styles.rows} data-ov-part={nested ? 'nested' : 'rows'}>
+        <div
+          className={nested ? styles.nested : styles.rows}
+          data-ov-part={nested ? 'nested' : 'rows'}
+        >
           {block.rows.map((row) => (
             <RowView key={row.id} row={row} show={show} onToggle={onToggle} />
           ))}
-          {nested ? <Unchanged unchanged={block.unchanged} show={show} onToggle={onToggle} /> : null}
-          {nested && (block.omitted ?? 0) > 0 ? <More count={block.omitted ?? 0} words={`${String(block.omitted)} more not shown`} /> : null}
+          {nested ? (
+            <Unchanged unchanged={block.unchanged} show={show} onToggle={onToggle} />
+          ) : null}
+          {nested && (block.omitted ?? 0) > 0 ? (
+            <More count={block.omitted ?? 0} words={`${String(block.omitted)} more not shown`} />
+          ) : null}
         </div>
       )}
     </>
@@ -168,13 +268,32 @@ function Block({ block, show, onToggle, nested }: { readonly block: DiffRows; re
  * One fact that changed: its sign (+, − or ≠), its key and the values of its two sides, or the rows of what differs inside it. The word of the sign is its tip and the name of the row, which is read as one sentence, and is not written beside it.
  * A note says what the caller knows of when: a change that happened while nothing was observed carries the span as the tip of a `~` after the key, and is never given a time.
  */
-function RowView({ row, show, onToggle }: { readonly row: DiffRow; readonly show: boolean; readonly onToggle: () => void }) {
+function RowView({
+  row,
+  show,
+  onToggle,
+}: {
+  readonly row: DiffRow;
+  readonly show: boolean;
+  readonly onToggle: () => void;
+}) {
   const code = row.code === true;
   const both = row.before !== undefined && row.after !== undefined;
   const note = row.note?.trim() ?? '';
   return (
-    <div className={styles.row} role="group" aria-label={rowSentence(row)} data-ov-part="row" data-ov-status={row.status}>
-      <span className={styles.mark} data-ov-status={row.status} aria-hidden="true" {...dataAttributes(tip(WORDS[row.status]))}>
+    <div
+      className={styles.row}
+      role="group"
+      aria-label={rowSentence(row)}
+      data-ov-part="row"
+      data-ov-status={row.status}
+    >
+      <span
+        className={styles.mark}
+        data-ov-status={row.status}
+        aria-hidden="true"
+        {...dataAttributes(tip(WORDS[row.status]))}
+      >
         {SIGNS[row.status]}
       </span>
       <div className={styles.main}>
@@ -183,20 +302,39 @@ function RowView({ row, show, onToggle }: { readonly row: DiffRow; readonly show
             {row.key}
           </span>
           {note === '' ? null : (
-            <span className={styles.range} aria-hidden="true" data-ov-part="note" {...dataAttributes(tip(note))}>
+            <span
+              className={styles.range}
+              aria-hidden="true"
+              data-ov-part="note"
+              {...dataAttributes(tip(note))}
+            >
               {UNDATED_CLOCK}
             </span>
           )}
         </div>
         {row.nested === undefined ? (
           <div className={styles.values} data-ov-part="values">
-            {row.before === undefined ? null : <CellView cell={row.before} side="before" code={code} prefix={both ? 'Before: ' : undefined} />}
+            {row.before === undefined ? null : (
+              <CellView
+                cell={row.before}
+                side="before"
+                code={code}
+                prefix={both ? 'Before: ' : undefined}
+              />
+            )}
             {both ? (
               <span className={styles.arrow} role="img" aria-label="to">
                 {'\u2192'}
               </span>
             ) : null}
-            {row.after === undefined ? null : <CellView cell={row.after} side="after" code={code} prefix={both ? 'After: ' : undefined} />}
+            {row.after === undefined ? null : (
+              <CellView
+                cell={row.after}
+                side="after"
+                code={code}
+                prefix={both ? 'After: ' : undefined}
+              />
+            )}
           </div>
         ) : (
           <Block block={row.nested} show={show} onToggle={onToggle} nested />
@@ -218,7 +356,14 @@ function Counts({ counts }: { readonly counts: DiffCounts }) {
       {kinds.map((status) => {
         const words = `${String(counts[status])} ${status}`;
         return (
-          <span key={status} className={styles.count} data-ov-status={status} role="img" aria-label={words} {...dataAttributes(tip(words))}>
+          <span
+            key={status}
+            className={styles.count}
+            data-ov-status={status}
+            role="img"
+            aria-label={words}
+            {...dataAttributes(tip(words))}
+          >
             {`${SIGNS[status]}${String(counts[status])}`}
           </span>
         );
@@ -227,12 +372,28 @@ function Counts({ counts }: { readonly counts: DiffCounts }) {
   );
 }
 
-function GroupView({ group, show, onToggle, onShowOmitted }: { readonly group: DiffGroup; readonly show: boolean; readonly onToggle: () => void; readonly onShowOmitted: ((groupId: string) => void) | undefined }) {
+function GroupView({
+  group,
+  show,
+  onToggle,
+  onShowOmitted,
+}: {
+  readonly group: DiffGroup;
+  readonly show: boolean;
+  readonly onToggle: () => void;
+  readonly onShowOmitted: ((groupId: string) => void) | undefined;
+}) {
   const counts = group.counts ?? countRows(group.rows);
   const omitted = group.omitted ?? 0;
   const total = counts.added + counts.removed + counts.changed;
   return (
-    <Disclosure title={group.title} aside={<Counts counts={counts} />} defaultOpen data-ov-part="group" data-ov-group={group.id}>
+    <Disclosure
+      title={group.title}
+      aside={<Counts counts={counts} />}
+      defaultOpen
+      data-ov-part="group"
+      data-ov-group={group.id}
+    >
       <Block block={group} show={show} onToggle={onToggle} nested={false} />
       <Unchanged unchanged={group.unchanged} show={show} onToggle={onToggle} />
       {omitted === 0 ? null : onShowOmitted === undefined ? (
@@ -258,26 +419,61 @@ function GroupView({ group, show, onToggle, onShowOmitted }: { readonly group: D
 }
 
 /** A time that is known only as a stretch (a version found after a gap): a tilde and the latest instant it can be, with both ends of the stretch as its name and its tip. It is never drawn as a time it does not have. */
-function Range({ between, zone, referenceYear }: { readonly between: NonNullable<DiffEnd['between']>; readonly zone: string; readonly referenceYear: number | undefined }) {
+function Range({
+  between,
+  zone,
+  referenceYear,
+}: {
+  readonly between: NonNullable<DiffEnd['between']>;
+  readonly zone: string;
+  readonly referenceYear: number | undefined;
+}) {
   const from = countOf(between.from);
   const to = countOf(between.to);
-  const ends = { from: from === undefined ? between.from : momentText(from, zone, referenceYear, true), to: to === undefined ? between.to : momentText(to, zone, referenceYear, true) };
+  const ends = {
+    from: from === undefined ? between.from : momentText(from, zone, referenceYear, true),
+    to: to === undefined ? between.to : momentText(to, zone, referenceYear, true),
+  };
   return (
-    <span role="img" aria-label={foundAfterGapName(ends)} data-ov-part="range" {...dataAttributes(tip(foundAfterGapTip(ends)))}>
+    <span
+      role="img"
+      aria-label={foundAfterGapName(ends)}
+      data-ov-part="range"
+      {...dataAttributes(tip(foundAfterGapTip(ends)))}
+    >
       {`${UNDATED_CLOCK} ${ends.to}`}
     </span>
   );
 }
 
 /** One end of the comparison: which it is, when, and whether it is a version at all. A time that is not known is a dash, or, when the stretch it lies in is known, a `~` and the end of that stretch. */
-function End({ end, zone, referenceYear }: { readonly end: DiffEnd; readonly zone: string; readonly referenceYear: number | undefined }) {
+function End({
+  end,
+  zone,
+  referenceYear,
+}: {
+  readonly end: DiffEnd;
+  readonly zone: string;
+  readonly referenceYear: number | undefined;
+}) {
   const count = end.at === undefined ? undefined : countOf(end.at);
-  const word = end.state === 'present' ? undefined : end.state === 'removed' ? 'Removed' : 'Not observed';
+  const word =
+    end.state === 'present' ? undefined : end.state === 'removed' ? 'Removed' : 'Not observed';
   return (
     <div className={styles.end} data-ov-part="end" data-ov-state={end.state}>
       <small>{end.label}</small>
-      <b>{count !== undefined ? momentText(count, zone, referenceYear, true) : end.between === undefined ? <MissingValue name="No time" /> : <Range between={end.between} zone={zone} referenceYear={referenceYear} />}</b>
-      {word === undefined || end.label.toLowerCase().includes(word.toLowerCase()) ? null : <span className={styles.endState}>{word}</span>}
+      <b>
+        {count !== undefined ? (
+          momentText(count, zone, referenceYear, true)
+        ) : end.between === undefined ? (
+          <MissingValue name="No time" />
+        ) : (
+          <Range between={end.between} zone={zone} referenceYear={referenceYear} />
+        )}
+      </b>
+      {word === undefined || end.label.toLowerCase().includes(word.toLowerCase()) ? null : (
+        <span className={styles.endState}>{word}</span>
+      )}
     </div>
   );
 }
@@ -286,7 +482,17 @@ function End({ end, zone, referenceYear }: { readonly end: DiffEnd; readonly zon
 const latestOf = (end: DiffEnd): bigint | undefined => countOf(end.at ?? end.between?.to ?? '');
 
 /** The two ends, in a header that stays in view, read first as a group named `Versions compared`. The earlier end says its year when it is not the later one's. */
-function Ends({ before, after, mode, timeZone }: { readonly before: DiffEnd; readonly after: DiffEnd; readonly mode: TimeZoneMode | undefined; readonly timeZone: string | undefined }) {
+function Ends({
+  before,
+  after,
+  mode,
+  timeZone,
+}: {
+  readonly before: DiffEnd;
+  readonly after: DiffEnd;
+  readonly mode: TimeZoneMode | undefined;
+  readonly timeZone: string | undefined;
+}) {
   const zone = resolveZone(mode ?? 'local', timeZone);
   const first = latestOf(before);
   const second = latestOf(after);
@@ -320,22 +526,48 @@ function ReadyDiff({ view }: { readonly view: DiffViewReady & DiffViewFrame & Da
     // A copy of a group's heading carries that group; anywhere else it carries the whole comparison.
     const owner = event.target instanceof Element ? event.target.closest('[data-ov-group]') : null;
     const id = owner?.getAttribute('data-ov-group');
-    const groups = id === null || id === undefined ? view.groups : view.groups.filter((group) => group.id === id);
+    const groups =
+      id === null || id === undefined
+        ? view.groups
+        : view.groups.filter((group) => group.id === id);
     event.clipboardData.setData('text/plain', groupsText(groups));
     event.preventDefault();
   };
 
   return (
-    <div {...dataAttributes(view)} className={styles.root} role="group" aria-label={view['aria-label']} data-ov-part="diff-view" data-ov-arrangement={view.arrangement ?? 'auto'} onCopy={onCopy}>
+    <div
+      {...dataAttributes(view)}
+      className={styles.root}
+      role="group"
+      aria-label={view['aria-label']}
+      data-ov-part="diff-view"
+      data-ov-arrangement={view.arrangement ?? 'auto'}
+      onCopy={onCopy}
+    >
       <Ends before={view.before} after={view.after} mode={view.zone} timeZone={view.timeZone} />
       <div className={styles.groups}>
         {changed ? null : (
-          <div className={styles.state} role="status" data-ov-part="no-differences" data-ov-why={unobserved ? 'not-observed' : 'same'}>
-            {unobserved ? <EmptyState icon="eye-off" title="Changes unknown" compact /> : <EmptyState icon="circle-check" title="No differences" compact />}
+          <div
+            className={styles.state}
+            role="status"
+            data-ov-part="no-differences"
+            data-ov-why={unobserved ? 'not-observed' : 'same'}
+          >
+            {unobserved ? (
+              <EmptyState icon="eye-off" title="Changes unknown" compact />
+            ) : (
+              <EmptyState icon="circle-check" title="No differences" compact />
+            )}
           </div>
         )}
         {view.groups.map((group) => (
-          <GroupView key={group.id} group={group} show={show} onToggle={toggle} onShowOmitted={view.onShowOmitted} />
+          <GroupView
+            key={group.id}
+            group={group}
+            show={show}
+            onToggle={toggle}
+            onShowOmitted={view.onShowOmitted}
+          />
         ))}
       </div>
     </div>
@@ -364,18 +596,39 @@ export function DiffView(props: DiffViewProps) {
 
   if (props.state === 'failed') {
     return (
-      <div {...dataAttributes(props)} className={styles.root} data-ov-part="diff-view" data-ov-state="failed">
+      <div
+        {...dataAttributes(props)}
+        className={styles.root}
+        data-ov-part="diff-view"
+        data-ov-state="failed"
+      >
         <div className={styles.state} role="alert">
-          <EmptyState icon="triangle-alert" title="Couldn’t compare versions" hint={props.message} action={{ label: 'Try again', icon: 'refresh', onSelect: props.onRetry }} compact />
+          <EmptyState
+            icon="triangle-alert"
+            title="Couldn’t compare versions"
+            hint={props.message}
+            action={{ label: 'Try again', icon: 'refresh', onSelect: props.onRetry }}
+            compact
+          />
         </div>
       </div>
     );
   }
 
   return (
-    <div {...dataAttributes(props)} className={styles.root} data-ov-part="diff-view" data-ov-state="loading">
+    <div
+      {...dataAttributes(props)}
+      className={styles.root}
+      data-ov-part="diff-view"
+      data-ov-state="loading"
+    >
       <Ends before={props.before} after={props.after} mode={props.zone} timeZone={props.timeZone} />
-      <div className={styles.skeleton} role="status" aria-busy="true" aria-label="Loading comparison">
+      <div
+        className={`${styles.skeleton} ${reveal.reveal}`}
+        role="status"
+        aria-busy="true"
+        aria-label="Loading comparison"
+      >
         {BARS.map((width) => (
           <span key={width} className={styles.bar} style={{ '--_w': `${String(width)}%` }} />
         ))}

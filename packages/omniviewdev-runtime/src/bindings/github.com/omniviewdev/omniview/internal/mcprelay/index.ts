@@ -9,10 +9,16 @@ export {
 export {
     ConfigView,
     ConnectionPolicyView,
-    ContextSharing,
     PresetView,
+    QuarantinedGrantView,
+    Reach,
+    ReachTool,
     Scope,
     Status,
     ToolOverride,
     ToolView
+} from "./models.js";
+
+export type {
+    ContextSharing
 } from "./models.js";

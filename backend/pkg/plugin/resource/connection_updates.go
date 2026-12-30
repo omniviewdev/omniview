@@ -22,7 +22,7 @@ func (c *controller) startConnectionUpdatesAfterReady(pluginID string, route res
 	go func() {
 		defer cleanup()
 		if err := c.startConnectionUpdates(work, pluginID, route); err != nil && c.currentGeneration(work, pluginID, generation) == nil {
-			c.logger.Warnw(work, "Explicit connection source acquisition failed", "pluginID", pluginID, "connectionID", route.Connection, "errorClass", telemetryutil.ErrorClass(err))
+			c.logger.Warnw(work, "Explicit connection source acquisition failed", "pluginID", pluginID, "connection_id", route.Connection, "errorClass", telemetryutil.ErrorClass(err))
 		}
 	}()
 }
@@ -55,7 +55,7 @@ func (c *controller) startConnectionUpdates(ctx context.Context, pluginID string
 	if err != nil {
 		return err
 	}
-	ctx = WithObservation(ctx, Observation{admission: admission, plugin: pluginID, route: route, digest: sha256.Sum256(encoded)})
+	ctx = WithObservation(ctx, Observation{admission: admission.catalogAdmission, plugin: pluginID, route: route, digest: sha256.Sum256(encoded), discovery: nil})
 	wanted := make(map[string]struct{})
 	var first error
 	for _, descriptor := range catalog.Types {
@@ -137,6 +137,7 @@ func (sc *sourceCoordinator) observeConnectionPolicies(ctx context.Context, plug
 	}
 	// The ingest plans again when the revision is not the one it planned from. It only records the revision and wakes.
 	sc.ctrl.graphIngest.Load().catalogObserved(pluginID, route, catalog.Revision)
+	sc.ctrl.checkHost.Load().catalogObserved(pluginID, route.Connection, catalog.Revision)
 	sc.mu.Lock()
 	if len(sc.connectionInterests) == 0 {
 		sc.mu.Unlock()

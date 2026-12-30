@@ -12,10 +12,12 @@ import (
 const (
 	resourceShellPendingLimit = 256 << 10
 	resourceShellLimit        = 128
-	shellRunning              = "running"
-	shellEnded                = "ended"
-	shellFailed               = "failed"
-	shellDetached             = "detached"
+	// resourceShellKeep is how long the last frame of a shell that ended waits for its window's read.
+	resourceShellKeep = 90 * time.Second
+	shellRunning      = "running"
+	shellEnded        = "ended"
+	shellFailed       = "failed"
+	shellDetached     = "detached"
 )
 
 // ResourceShellRead is one ordered piece of the private exec stream. Data is always base64 text,
@@ -42,6 +44,21 @@ const (
 	shellReasonTitleLimit  = 256
 	shellReasonDetailLimit = 512
 )
+
+// toldMoved ends the last frame of a shell of a moved connection with what is said of the move, after the shell's own output and whatever
+// else was to be said of its end.
+func (c *controller) toldMoved(s *resourceShell, frame *ResourceShellRead) *ResourceShellRead {
+	// The plugin may end the shell before the host has closed it.
+	words := s.moved
+	if words == "" && c.moved != nil {
+		words = c.moved(s.plugin, s.route.Connection)
+	}
+	if words != "" {
+		frame.State, frame.Reason = shellEnded, nil
+		frame.Data = append(frame.Data[:len(frame.Data):len(frame.Data)], "\r\n"+words+"\r\n"...)
+	}
+	return frame
+}
 
 // Protected by controller.mu. No fanout, polling, unbounded channel, or per-keystroke provider read.
 // A stalled window cannot block the shared provider mux. Overflow fails this session explicitly.
@@ -118,7 +135,7 @@ func (c *controller) readResourceShell(ctx context.Context, owner shellOwner, id
 			return nil, err
 		}
 		if c.resourceShells[id] != s {
-			return shellRead(nil, shellDetached), nil
+			return c.toldMoved(s, shellRead(nil, shellDetached)), nil
 		}
 		// The output is read for the provider's report in the order the window gets it, the replay first: a report that has not all come yet waits for the rest.
 		data, final := s.output.pending, s.output.final
@@ -135,7 +152,7 @@ func (c *controller) readResourceShell(ctx context.Context, owner shellOwner, id
 			frame.Reason = s.output.reason // only the provider's error sets one, and it fails the shell in the same step
 			frame.Shell = shell
 			c.forgetResourceShellLocked(s)
-			return frame, nil
+			return c.toldMoved(s, frame), nil
 		}
 		c.mu.Unlock()
 		select {
@@ -156,7 +173,7 @@ func (c *controller) resourceProcessGone(s *resourceShell) {
 		return
 	}
 	s.cancel()
-	s.output.expiry = time.AfterFunc(endedSessionTTL, func() {
+	s.output.expiry = time.AfterFunc(resourceShellKeep, func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		if c.resourceShells[s.id] == s && s.output.final == "" {
@@ -178,7 +195,7 @@ func (c *controller) finishResourceShellLocked(s *resourceShell, state string) {
 		if s.output.expiry != nil {
 			s.output.expiry.Stop()
 		}
-		s.output.expiry = time.AfterFunc(endedSessionTTL, func() { c.dropResourceShell(s) })
+		s.output.expiry = time.AfterFunc(resourceShellKeep, func() { c.dropResourceShell(s) })
 	}
 }
 

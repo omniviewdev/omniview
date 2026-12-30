@@ -2,6 +2,7 @@ import type { SlotDeclaration } from './entry';
 import { NO_WORDS, type Presentation } from './presentation';
 import type { ConnectionChoice, Face, FailureWords, Row } from './types';
 import { SLOTS } from './words';
+import { compareText } from '../../core/values';
 
 // The connection-first view of the facts the credential rows already hold: one row for each slot of each connection, bound or not. What is bound comes from the credential rows' own `usedBy` (a credential, a binding whose credential is gone, one the host cannot read, a
 // connection's damaged record of bindings), and what is not bound is every slot a running plugin declares for a connection the window lists that no row says is bound. The window's connection store names a connection and says whether it runs; its key is what the host is
@@ -48,12 +49,12 @@ const NO_TYPES: readonly string[] = [];
 /** No slot: what a plugin that has not been read declares. */
 export const NO_SLOTS: readonly SlotDeclaration[] = [];
 
-const keyOf = (plugin: string, connection: string, slot: string): string => JSON.stringify([plugin, connection, slot]);
-
-const raw = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+const keyOf = (plugin: string, connection: string, slot: string): string =>
+  JSON.stringify([plugin, connection, slot]);
 
 /** The answer of the filter "State": where a slot stands, in one of the three words the filter has. */
-export const standingOf = (row: SlotRow): 'needs-binding' | 'problem' | 'ready' => (row.needsBinding ? 'needs-binding' : row.problem ? 'problem' : 'ready');
+export const standingOf = (row: SlotRow): 'needs-binding' | 'problem' | 'ready' =>
+  row.needsBinding ? 'needs-binding' : row.problem ? 'problem' : 'ready';
 
 /**
  * Every slot of every connection, in the order the list opens in (by the connection's name as plain text, then plugin, then slot: the first is the one the detail shows until the person chooses another). A plugin that does not run, or that the page could not ask for its declarations, has the rows of what is bound and none for what is not: its slots are not known. A binding of
@@ -132,5 +133,13 @@ export function slotRowsOf(
     }
   }
 
-  return [...made.values()].sort((a, b) => raw(a.name.toLowerCase(), b.name.toLowerCase()) || raw(a.name, b.name) || raw(a.pluginName.toLowerCase(), b.pluginName.toLowerCase()) || raw(a.pluginName, b.pluginName) || raw(a.slot, b.slot) || raw(a.key, b.key));
+  return [...made.values()].sort(
+    (a, b) =>
+      compareText(a.name.toLowerCase(), b.name.toLowerCase()) ||
+      compareText(a.name, b.name) ||
+      compareText(a.pluginName.toLowerCase(), b.pluginName.toLowerCase()) ||
+      compareText(a.pluginName, b.pluginName) ||
+      compareText(a.slot, b.slot) ||
+      compareText(a.key, b.key),
+  );
 }

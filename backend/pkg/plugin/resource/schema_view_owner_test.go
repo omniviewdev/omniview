@@ -46,7 +46,7 @@ func TestASchemaBindingReadsTheDocumentOfTheWholeTypeAsTheEditorsSchemaIsRead(t 
 	registerMockPlugin(ctrl, "p1", countingSchemaProvider(&calls))
 	reader, opener := schemaViewReaderOf(t, ctrl, schemaViewBinding("available", ""))
 
-	payload, err := reader.Read(t.Context())
+	payload, err := reader.Read(t.Context(), false)
 	require.NoError(t, err)
 	editor, err := ctrl.ResolveEditorSchema(testInvocationContext(), "p1", targetedSchemaRequest("conn-1", "available"))
 	require.NoError(t, err)
@@ -72,7 +72,7 @@ func TestASchemaBindingWithAPathReadsTheFieldItNamesAndTheFieldsBelowIt(t *testi
 	registerMockPlugin(ctrl, "p1", countingSchemaProvider(&calls))
 
 	root, _ := schemaViewReaderOf(t, ctrl, schemaViewBinding("available", "/spec"))
-	payload, err := root.Read(t.Context())
+	payload, err := root.Read(t.Context(), false)
 	require.NoError(t, err)
 	require.Equal(t, viewdata.SchemaAvailable, payload.Status)
 	require.NotNil(t, payload.Field)
@@ -83,17 +83,45 @@ func TestASchemaBindingWithAPathReadsTheFieldItNamesAndTheFieldsBelowIt(t *testi
 	require.NotNil(t, payload.Overlay)
 
 	leaf, _ := schemaViewReaderOf(t, ctrl, schemaViewBinding("available", "/spec/replicas"))
-	payload, err = leaf.Read(t.Context())
+	payload, err = leaf.Read(t.Context(), false)
 	require.NoError(t, err)
 	require.Equal(t, []string{"integer"}, payload.Field.Types)
 	require.Empty(t, payload.Fields)
 
 	missing, _ := schemaViewReaderOf(t, ctrl, schemaViewBinding("available", "/spec/nothing"))
-	payload, err = missing.Read(t.Context())
+	payload, err = missing.Read(t.Context(), false)
 	require.NoError(t, err, "a path that the schema does not have is what the catalog found, and an answer")
 	require.Equal(t, viewdata.SchemaInvalid, payload.Status)
 	require.Equal(t, "INVALID_REQUEST", payload.Code)
 	require.Nil(t, payload.Field)
+}
+
+func TestASchemaBindingWithholdsHintsThatPathPrivacyForbids(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	registerMockPlugin(ctrl, "p1", &mockProvider{CatalogFunc: schemaTestCatalog(), ResolveSchemaFunc: schemaTestResolver(privateHintsDocument)})
+	read := func(pointer string) viewdata.SchemaPayload {
+		t.Helper()
+		reader, _ := schemaViewReaderOf(t, ctrl, schemaViewBinding("available", pointer))
+		payload, err := reader.Read(t.Context(), false)
+		require.NoError(t, err)
+		require.Equal(t, viewdata.SchemaAvailable, payload.Status, pointer)
+		require.NotNil(t, payload.Field, pointer)
+		return payload
+	}
+	for _, pointer := range []string{"/spec", "/spec/password", "/spec/apiToken", "/data", "/data/key", "/settings", "/spec/list"} {
+		requireNoSchemaHints(t, pointer, *read(pointer).Field)
+	}
+	// A map value named by a private key, and the fields below a private name.
+	requireNoSchemaHints(t, "/spec/config/token", *read("/spec/config/token").Field)
+	credentials := read("/spec/credentials")
+	requireNoSchemaHints(t, "/spec/credentials", *credentials.Field)
+	requireNoSchemaHints(t, "/spec/credentials user", schemaFieldsByName(credentials.Fields)["user"])
+	// The same reads keep the hints of public fields.
+	require.Equal(t, "1", string(read("/spec/replicas").Field.Default))
+	require.Equal(t, `"x"`, string(read("/spec/config/mode").Field.Default))
+	spec := schemaFieldsByName(read("/spec").Fields)
+	require.Equal(t, "1", string(spec["replicas"].Default))
+	requireNoSchemaHints(t, "/spec password", spec["password"])
 }
 
 func TestASchemaBindingTellsWhatTheCatalogFoundWhenThereIsNoSchemaToRead(t *testing.T) {
@@ -103,7 +131,7 @@ func TestASchemaBindingTellsWhatTheCatalogFoundWhenThereIsNoSchemaToRead(t *test
 	for _, typ := range []string{"absent", "unavailable", "unsupported"} {
 		for _, path := range []string{"", "/spec"} {
 			reader, _ := schemaViewReaderOf(t, ctrl, schemaViewBinding(typ, path))
-			payload, err := reader.Read(t.Context())
+			payload, err := reader.Read(t.Context(), false)
 			require.NoError(t, err, typ+path)
 			editor, err := ctrl.ResolveEditorSchema(testInvocationContext(), "p1", targetedSchemaRequest("conn-1", typ))
 			require.NoError(t, err)
@@ -115,10 +143,10 @@ func TestASchemaBindingTellsWhatTheCatalogFoundWhenThereIsNoSchemaToRead(t *test
 	}
 
 	unknown, _ := schemaViewReaderOf(t, ctrl, schemaViewBinding("nothing", ""))
-	_, err := unknown.Read(t.Context())
+	_, err := unknown.Read(t.Context(), false)
 	require.Equal(t, "NOT_FOUND", resource.ErrorCode(err))
 	undeclared, _ := schemaViewReaderOf(t, ctrl, schemaViewBinding("nodefault", ""))
-	_, err = undeclared.Read(t.Context())
+	_, err = undeclared.Read(t.Context(), false)
 	require.Equal(t, "UNSUPPORTED", resource.ErrorCode(err), "a type with no default representation names no schema")
 }
 
@@ -202,7 +230,7 @@ func openSchemaPage(t *testing.T, ctrl *controller, read ResolveTargetRequest) (
 	owner := window.Principal().Owner()
 	d := newDeliveryUnderTest()
 	ctrl.sources.delivery = d.Delivery
-	ctrl.schemaArm = viewdata.NewSchemaArm(ctrl.schemaViews, d.Delivery, viewdata.WithSchemaClock(d.clock.Now))
+	ctrl.schemaArm = viewdata.NewSchemaArm(ctrl.schemaViews, d.Delivery, viewdata.WithAnswerClock(d.clock.Now))
 	d.windows.reach(owner, &deliveredPage{deliveredWindow: newDeliveredWindow()})
 	binding := viewdata.SchemaBinding{Plugin: "p1", Connection: read.Route.Connection, Type: read.Type}
 	view, err := ctrl.schemaArm.Open(ctx, binding, viewdata.Reader{})
@@ -368,7 +396,7 @@ func assertRetirementBeforeReplay(t *testing.T, retirement string) {
 	require.True(t, unavailable, "retirement clears the old answer before replacement")
 }
 
-func TestOpeningAListReadsNoSchema(t *testing.T) {
+func TestOpeningAListOfATypeWithNoValueHintReadsNoSchema(t *testing.T) {
 	var calls atomic.Int64
 	ctrl, _, provider, target := sourceTestFixture(t, func(provider *scriptedSourceProvider) {
 		provider.ResolveSchemaFunc = func(context.Context, resource.SchemaRequest) (resource.SchemaBinding, error) {
@@ -379,7 +407,7 @@ func TestOpeningAListReadsNoSchema(t *testing.T) {
 	opened := sourceTestOpen(t, ctrl, target)
 	require.NotEmpty(t, opened.ViewID)
 	sourceNextOpen(t, provider)
-	require.Zero(t, calls.Load(), "a list shows the columns the plugin declares: opening one makes no call for a schema")
+	require.Zero(t, calls.Load(), "a type with no member that names a value has nothing for a schema to judge")
 	require.Zero(t, ctrl.SchemaArm().Upstreams())
 }
 

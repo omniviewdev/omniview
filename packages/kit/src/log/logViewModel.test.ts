@@ -3,10 +3,26 @@
 // so every assertion is about work done and snapshots published, never about time.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SEARCH_CHUNK_LINES } from './lineSearch';
-import { LogViewModel, READ_SLICE_LINES, SEARCH_SLICE_MS, type ViewModelOptions } from './logViewModel';
+import {
+  LogViewModel,
+  READ_SLICE_LINES,
+  SEARCH_SLICE_MS,
+  type ViewModelOptions,
+} from './logViewModel';
 import { HOLD_MS } from './orderStage';
+import { LEVEL_RANK } from './level';
 import { MAX_MATCH_COUNT, SEARCH_TIME_BUDGET_MS } from './regexSafety';
-import type { LogFeed, LogFeedBatch, LogFeedCause, LogFeedDimension, LogFeedLevel, LogFeedLine, LogFeedSnapshot, LogFeedSource, LogFeedState } from './types';
+import type {
+  LogFeed,
+  LogFeedBatch,
+  LogFeedCause,
+  LogFeedDimension,
+  LogFeedLevel,
+  LogFeedLine,
+  LogFeedSnapshot,
+  LogFeedSource,
+  LogFeedState,
+} from './types';
 import { countText } from './words';
 
 const ROW = 24;
@@ -98,7 +114,12 @@ class FakeFeed implements LogFeed {
     return { lines, dropped: lines.length > 0 ? dropped : 0, held: this.lines.length };
   };
 
-  stats = () => ({ received: this.received, dropped: this.droppedTotal, held: this.lines.length, live: this.says === 'live' ? this.liveLines : undefined });
+  stats = () => ({
+    received: this.received,
+    dropped: this.droppedTotal,
+    held: this.lines.length,
+    live: this.says === 'live' ? this.liveLines : undefined,
+  });
 
   pause = (): void => {
     this.set({ ...this.status, paused: true, state: 'paused' });
@@ -106,7 +127,11 @@ class FakeFeed implements LogFeed {
 
   /** Like the runtime's stream: a pause lifted on a feed that is over leaves it over (`state` is `ended` or `failed` whatever `paused` says). */
   resume = (): void => {
-    this.set({ ...this.status, paused: false, state: this.status.state === 'paused' ? 'streaming' : this.status.state });
+    this.set({
+      ...this.status,
+      paused: false,
+      state: this.status.state === 'paused' ? 'streaming' : this.status.state,
+    });
   };
 
   /** Lines arrive; the listener is told once, as the runtime's stream does. */
@@ -149,7 +174,12 @@ class FakeFeed implements LogFeed {
   }
 
   /** Lines of one source arrive, each with the clock the test gives it (default: the same instant for every line); the listener is told once. */
-  pushFrom(source: string, texts: readonly string[], level?: LogFeedLevel, timestamp = this.stamp()): void {
+  pushFrom(
+    source: string,
+    texts: readonly string[],
+    level?: LogFeedLevel,
+    timestamp = this.stamp(),
+  ): void {
     for (const text of texts) {
       this.seq += 1;
       this.lines.push({ seq: this.seq, source, timestamp, text, level });
@@ -172,7 +202,11 @@ class FakeFeed implements LogFeed {
 
   /** The feed lists its sources, and says which keys they vary by when it does (what the runtime's stream does as it hears of them): a new status, and every listener is told. */
   list(sources: readonly LogFeedSource[], dimensions?: readonly LogFeedDimension[]): void {
-    this.set(dimensions === undefined ? { ...this.status, sources } : { ...this.status, sources, dimensions });
+    this.set(
+      dimensions === undefined
+        ? { ...this.status, sources }
+        : { ...this.status, sources, dimensions },
+    );
   }
 
   /** Like the runtime's stream: lines it had to drop were accepted first, so they are counted as received, and the next read tells of them. */
@@ -219,7 +253,10 @@ const OPENED = Date.parse('2024-01-15T10:30:00.000Z');
 /** The clock a line is written at, `ms` after the instant the harness opened. */
 const at = (ms: number): string => new Date(OPENED + ms).toISOString();
 
-function setup(over: Partial<ViewModelOptions> = {}, { silent = false }: { readonly silent?: boolean } = {}) {
+function setup(
+  over: Partial<ViewModelOptions> = {},
+  { silent = false }: { readonly silent?: boolean } = {},
+) {
   const frames = new Frames();
   const feed = new FakeFeed();
   if (silent) {
@@ -271,7 +308,78 @@ function setup(over: Partial<ViewModelOptions> = {}, { silent = false }: { reado
   return { frames, feed, model, published, strip, timers, lapse };
 }
 
-const numbered = (count: number, from = 1, text = 'line') => Array.from({ length: count }, (_, index) => `${text} ${from + index}`);
+const numbered = (count: number, from = 1, text = 'line') =>
+  Array.from({ length: count }, (_, index) => `${text} ${from + index}`);
+
+describe('a line whose time is a number', () => {
+  const atUs = (ms: number): number =>
+    Date.parse('2024-01-15T10:30:00.000Z') * 1000 + ms * 1000 + 7;
+
+  it('is ordered by it among the lines of other sources, shows its clock and copies it', () => {
+    const { frames, feed, model } = setup();
+    feed.pushRaw([
+      { seq: 1, source: 'a', timestamp: '', atUs: atUs(20), text: 'second', level: 'info' },
+      { seq: 2, source: 'b', timestamp: '', atUs: atUs(10), text: 'first', level: 'info' },
+    ]);
+    frames.settle();
+    model.settle();
+    model.selectAll();
+
+    expect(model.copyText('utc')?.split('\n')).toEqual([
+      '10:30:00.010Z INFO  b  first',
+      '10:30:00.020Z INFO  a  second',
+    ]);
+  });
+
+  it('writes it in full where the line has no text of its time', () => {
+    const { frames, feed, model } = setup();
+    feed.pushRaw([
+      { seq: 1, source: '', timestamp: '', atUs: atUs(20), text: 'only', level: 'info' },
+    ]);
+    frames.settle();
+    model.settle();
+    model.selectAll();
+
+    expect(model.rows()?.read(0, 1)[0]?.time).toBe('2024-01-15T10:30:00.020007Z');
+  });
+});
+
+describe('the characters a view holds', () => {
+  it('drops the oldest lines past its cap and counts them', () => {
+    const { frames, feed, model } = setup();
+    const mebi = 'x'.repeat(4 * 1024 * 1024);
+    feed.push(Array.from({ length: 9 }, () => mebi));
+    frames.settle();
+    model.settle();
+
+    expect(model.getStats()).toMatchObject({ total: 8, dropped: 1, charBound: 32 * 1024 * 1024 });
+  });
+
+  const mebi = 'x'.repeat(1024 * 1024);
+
+  it('keeps a reader who scrolled back on the line they read while the cap takes the oldest', () => {
+    const { frames, feed, model } = setup();
+    feed.push(Array.from({ length: 32 }, () => mebi));
+    frames.settle();
+    model.followOff();
+    model.onScroll(24 * 6);
+    feed.push(Array.from({ length: 5 }, () => mebi));
+    frames.settle();
+
+    expect(model.getSnapshot()).toMatchObject({ following: false, count: 32, scroll: { top: 24 } });
+  });
+
+  it('counts its characters anew after a clear', () => {
+    const { frames, feed, model } = setup();
+    feed.push(Array.from({ length: 33 }, () => mebi));
+    frames.settle();
+    model.clear();
+    feed.push(Array.from({ length: 32 }, () => mebi));
+    frames.settle();
+
+    expect(model.getStats()).toMatchObject({ total: 32, dropped: 0, charBound: undefined });
+  });
+});
 
 describe('reading the feed', () => {
   it('reads what the feed already holds on the first frame, and nothing before it', () => {
@@ -319,7 +427,12 @@ describe('reading the feed', () => {
     const frames = new Frames();
     const feed = new FakeFeed();
     let clock = 0;
-    const model = new LogViewModel(feed, { maxLines: 100_000, now: () => clock, schedule: frames.schedule, timer: () => () => undefined });
+    const model = new LogViewModel(feed, {
+      maxLines: 100_000,
+      now: () => clock,
+      schedule: frames.schedule,
+      timer: () => () => undefined,
+    });
     const read = feed.read;
     feed.read = (max) => {
       clock += 1.5;
@@ -356,8 +469,17 @@ describe('reading the feed', () => {
     feed.drop(7);
     feed.push(numbered(2, 4));
     frames.settle();
-    const kinds = Array.from({ length: model.getSnapshot().count }, (_, index) => model.entryAt(index));
-    expect(kinds.map((entry) => entry.kind)).toEqual(['line', 'line', 'line', 'gap', 'line', 'line']);
+    const kinds = Array.from({ length: model.getSnapshot().count }, (_, index) =>
+      model.entryAt(index),
+    );
+    expect(kinds.map((entry) => entry.kind)).toEqual([
+      'line',
+      'line',
+      'line',
+      'gap',
+      'line',
+      'line',
+    ]);
     expect(kinds[3]).toMatchObject({ kind: 'gap', dropped: 7 });
     // The marker is not a line: the strip counts five lines.
     expect(strip().total).toBe(5);
@@ -426,7 +548,10 @@ describe('a feed that ends or fails while it is paused', () => {
     feed.push(['the last line before the failure'], 'error');
     frames.settle();
     expect(model.getSnapshot().count).toBe(10);
-    const cause: LogFeedCause = { stage: 'session', message: 'the connection to the source was lost' };
+    const cause: LogFeedCause = {
+      stage: 'session',
+      message: 'the connection to the source was lost',
+    };
     feed.finishPaused('failed', cause);
     frames.settle();
     expect(model.getSnapshot().count).toBe(11);
@@ -434,7 +559,7 @@ describe('a feed that ends or fails while it is paused', () => {
     expect(feed.getSnapshot()).toMatchObject({ state: 'failed', paused: false, cause });
   });
 
-  it('leaves a feed that is paused and still running alone: the pause is the reader\'s until the feed is over', () => {
+  it("leaves a feed that is paused and still running alone: the pause is the reader's until the feed is over", () => {
     const { frames, feed, model } = setup();
     feed.pause();
     feed.push(numbered(5));
@@ -535,7 +660,11 @@ describe('a cap that changes while lines are held', () => {
     published.length = 0;
     model.setMaxLines(100);
     expect(published.length).toBe(1);
-    expect(model.getSnapshot()).toMatchObject({ count: 100, following: true, scroll: { top: 'end' } });
+    expect(model.getSnapshot()).toMatchObject({
+      count: 100,
+      following: true,
+      scroll: { top: 'end' },
+    });
     // The same cap again does nothing.
     model.setMaxLines(100);
     expect(published.length).toBe(1);
@@ -546,7 +675,7 @@ describe('a cap that changes while lines are held', () => {
     feed.push(numbered(100, 1, 'warn'), 'warn');
     feed.push(numbered(100, 101, 'info'), 'info');
     frames.settle();
-    model.setMinRank(2);
+    model.setMinRank(LEVEL_RANK.warn);
     expect(model.getSnapshot().count).toBe(100);
     // 150 lines go: the 100 warnings and 50 of the infos are in them.
     model.setMaxLines(50);
@@ -600,7 +729,12 @@ describe('the snapshot', () => {
     frames.settle();
     const full = model.getSnapshot();
     expect(full.count).toBe(500);
-    expect(full.rows.map((row) => row.entry.n)).toEqual(Array.from({ length: full.window.end - full.window.start }, (_, index) => full.window.start + 1 + index));
+    expect(full.rows.map((row) => row.entry.n)).toEqual(
+      Array.from(
+        { length: full.window.end - full.window.start },
+        (_, index) => full.window.start + 1 + index,
+      ),
+    );
     expect(full.rows.at(-1)?.entry).toMatchObject({ n: 500, text: 'line 500' });
     feed.push(numbered(20, 501));
     frames.settle();
@@ -734,7 +868,7 @@ describe('follow (HLT-9)', () => {
     feed.push(['quiet'], 'info');
     feed.push(numbered(99, 2, 'warn'), 'warn');
     frames.settle();
-    model.setMinRank(2);
+    model.setMinRank(LEVEL_RANK.warn);
     model.onScroll(24 * 10);
     expect(model.getSnapshot().following).toBe(false);
     const asked = model.getSnapshot().scroll?.id;
@@ -757,7 +891,7 @@ describe('the level filter', () => {
     feed.push(['e', 'f'], 'error');
     frames.settle();
     expect(model.getSnapshot().count).toBe(6);
-    model.setMinRank(2);
+    model.setMinRank(LEVEL_RANK.warn);
     expect(model.getSnapshot().count).toBe(3);
     expect(model.entryAt(0)).toMatchObject({ text: 'd', level: 'warn' });
     expect(strip()).toMatchObject({ shown: 3, total: 6 });
@@ -872,7 +1006,7 @@ describe('search (HLT-10, MNR-L4)', () => {
     model.setSearch(literal('needle'));
     frames.settle();
     expect(model.getSnapshot().search.count).toBe(2);
-    model.setMinRank(3);
+    model.setMinRank(LEVEL_RANK.error);
     frames.settle();
     expect(model.getSnapshot().search.count).toBe(1);
   });
@@ -883,7 +1017,11 @@ describe('search (HLT-10, MNR-L4)', () => {
     frames.settle();
     model.setSearch(literal('needle'));
     frames.settle();
-    expect(model.getSnapshot().search).toMatchObject({ status: 'capped', capped: true, count: MAX_MATCH_COUNT });
+    expect(model.getSnapshot().search).toMatchObject({
+      status: 'capped',
+      capped: true,
+      count: MAX_MATCH_COUNT,
+    });
     // A whole buffer of lines that miss comes: every held match goes with the head, and nothing is left for the search to be stopped by.
     feed.push(numbered(MAX_MATCH_COUNT, MAX_MATCH_COUNT + 1, 'quiet'));
     frames.settle();
@@ -891,7 +1029,13 @@ describe('search (HLT-10, MNR-L4)', () => {
     // A line that matches and comes later is found.
     feed.push(['needle late']);
     frames.settle();
-    expect(model.getSnapshot().search).toMatchObject({ status: 'done', capped: false, count: 1, position: 1, current: 2 * MAX_MATCH_COUNT + 1 });
+    expect(model.getSnapshot().search).toMatchObject({
+      status: 'done',
+      capped: false,
+      count: 1,
+      position: 1,
+      current: 2 * MAX_MATCH_COUNT + 1,
+    });
   });
 
   it('says a search the time guard stopped before it found a line is stopped, not empty: the snapshot is capped with nothing found, and the count text is not "No results"', () => {
@@ -900,7 +1044,9 @@ describe('search (HLT-10, MNR-L4)', () => {
     frames.settle();
     // The carried engine reads its clock at the end of a chunk of 512 lines: a clock that has jumped past its budget by then stops it there.
     let readings = 0;
-    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (readings++ === 0 ? 0 : SEARCH_TIME_BUDGET_MS + 1));
+    const clock = vi
+      .spyOn(performance, 'now')
+      .mockImplementation(() => (readings++ === 0 ? 0 : SEARCH_TIME_BUDGET_MS + 1));
     try {
       model.setSearch(literal('needle'));
       frames.settle();
@@ -909,7 +1055,13 @@ describe('search (HLT-10, MNR-L4)', () => {
     }
 
     const search = model.getSnapshot().search;
-    expect(search).toMatchObject({ status: 'capped', capped: true, count: 0, position: 0, current: 0 });
+    expect(search).toMatchObject({
+      status: 'capped',
+      capped: true,
+      count: 0,
+      position: 0,
+      current: 0,
+    });
     expect(countText(search)).toBe('Search stopped');
   });
 });
@@ -925,7 +1077,11 @@ describe('selection and copy (HLT-18)', () => {
     model.select(4, true);
     expect(model.getSnapshot().selection).toEqual({ anchor: 2, focus: 4 });
     const clock = (text: string) => text.replace(/^\d\d:\d\d:\d\d\.\d{3}/, 'HH:MM:SS.mmm');
-    expect(model.copyText()?.split('\n').map(clock)).toEqual(['HH:MM:SS.mmm INFO second', 'HH:MM:SS.mmm INFO third', 'HH:MM:SS.mmm ERROR fourth']);
+    expect(model.copyText()?.split('\n').map(clock)).toEqual([
+      'HH:MM:SS.mmm INFO second',
+      'HH:MM:SS.mmm INFO third',
+      'HH:MM:SS.mmm ERROR fourth',
+    ]);
   });
 
   describe('the clock', () => {
@@ -934,7 +1090,7 @@ describe('selection and copy (HLT-18)', () => {
     });
 
     // The mock copies the clock of the viewer's own zone (`lineText` takes `clock(l.t)`, shell-panel.js 2062) and shows UTC, when asked, with a Z (1708). A copy says what the row said: local without a mark, UTC with its Z.
-    it('is the viewer\'s local clock with no mark of a zone by default', () => {
+    it("is the viewer's local clock with no mark of a zone by default", () => {
       vi.stubEnv('TZ', 'Asia/Kolkata');
       const { frames, feed, model } = setup();
       feed.pushFrom('', ['first'], 'info', '2024-01-15T10:30:00.123Z');
@@ -951,7 +1107,10 @@ describe('selection and copy (HLT-18)', () => {
       feed.pushFrom('svc/app', ['second'], 'warn', '2024-01-15T10:30:01.000+02:00');
       frames.settle();
       model.selectAll();
-      expect(model.copyText('utc')?.split('\n')).toEqual(['10:30:00.123Z INFO first', '08:30:01.000Z WARN  svc/app  second']);
+      expect(model.copyText('utc')?.split('\n')).toEqual([
+        '10:30:00.123Z INFO first',
+        '08:30:01.000Z WARN  svc/app  second',
+      ]);
     });
 
     it('leaves a line with no time with no clock, and no lone Z, in UTC as in local', () => {
@@ -1018,7 +1177,7 @@ describe('selection and copy (HLT-18)', () => {
     expect(other.model.getSnapshot().selection).toEqual({ anchor: 26, focus: 26 });
   });
 
-  it('pages by the rows the viewport touches, one cut by its top or its bottom included, less one (the mock\'s `visibleRows`): 137 px of 24 touch six rows at the end of the log and at the top, seven 13 px down', () => {
+  it("pages by the rows the viewport touches, one cut by its top or its bottom included, less one (the mock's `visibleRows`): 137 px of 24 touch six rows at the end of the log and at the top, seven 13 px down", () => {
     // The offset at the end is 100 rows of 24 less 137: 2263 px, so rows 95 to 100 touch the viewport, the first by 17 px of its 24 (the mock's table shows it so under its header).
     const end = setup();
     end.feed.push(numbered(100));
@@ -1065,7 +1224,7 @@ describe('selection and copy (HLT-18)', () => {
     feed.push(['warn b', 'warn c'], 'warn');
     frames.settle();
     model.select(1, false);
-    model.setMinRank(2);
+    model.setMinRank(LEVEL_RANK.warn);
     model.moveActive(1, false);
     expect(model.getSnapshot().selection).toEqual({ anchor: 2, focus: 2 });
   });
@@ -1080,7 +1239,7 @@ describe('selection and copy (HLT-18)', () => {
       made.frames.settle();
       made.model.setViewport(ROW * 4);
       made.model.select(11, false);
-      made.model.setMinRank(2);
+      made.model.setMinRank(LEVEL_RANK.warn);
       return made.model;
     };
 
@@ -1105,7 +1264,7 @@ describe('selection and copy (HLT-18)', () => {
     feed.push(['info b'], 'info');
     frames.settle();
     model.select(2, false);
-    model.setMinRank(2);
+    model.setMinRank(LEVEL_RANK.warn);
     model.moveActive(-1, false);
     expect(model.getSnapshot().selection?.focus).toBe(1);
     model.select(2, false);
@@ -1147,7 +1306,7 @@ describe('selection and copy (HLT-18)', () => {
     feed.push(['warn a', 'warn b'], 'warn');
     frames.settle();
     model.select(1, false);
-    model.setMinRank(2);
+    model.setMinRank(LEVEL_RANK.warn);
     expect(model.getSnapshot().count).toBe(2);
     feed.push(['info again'], 'info');
     frames.settle();
@@ -1167,7 +1326,7 @@ describe('selection and copy (HLT-18)', () => {
     frames.settle();
     model.select(1, false);
     model.select(3, true);
-    model.setMinRank(2);
+    model.setMinRank(LEVEL_RANK.warn);
     feed.push(['info again'], 'info');
     frames.settle();
     expect(model.getSnapshot().selection).toEqual({ anchor: 2, focus: 3 });
@@ -1268,7 +1427,8 @@ describe('what the feed dropped (L1)', () => {
     feed.drop(25);
     feed.push(numbered(30, 61));
     frames.settle();
-    const kinds = () => Array.from({ length: model.getSnapshot().count }, (_, index) => model.entryAt(index));
+    const kinds = () =>
+      Array.from({ length: model.getSnapshot().count }, (_, index) => model.entryAt(index));
     expect(kinds().findIndex((entry) => entry.kind === 'gap')).toBe(60);
     // The lines before the marker roll off as new ones come; the marker goes on being the oldest, then the first row, and is never lost while the view holds a line.
     feed.push(numbered(300, 91));
@@ -1327,7 +1487,11 @@ describe('what the feed dropped (L1)', () => {
 
 describe('the rate on the strip (L1)', () => {
   /** The strip's rate once its clock has run, with the feed given `lines` first and the clock moved a tell on. */
-  const tell = (strip: () => { rate: number | undefined }, feed: { push: (texts: readonly string[], level?: LogFeedLevel) => void }, lines: number): number => {
+  const tell = (
+    strip: () => { rate: number | undefined },
+    feed: { push: (texts: readonly string[], level?: LogFeedLevel) => void },
+    lines: number,
+  ): number => {
     feed.push(numbered(lines));
     return strip().rate ?? Number.NaN;
   };
@@ -1435,7 +1599,12 @@ describe('the search slice', () => {
       found.push(model.getSnapshot().search.count);
     }
 
-    expect(found).toEqual([SEARCH_CHUNK_LINES, SEARCH_CHUNK_LINES * 2, SEARCH_CHUNK_LINES * 3, SEARCH_CHUNK_LINES * 4]);
+    expect(found).toEqual([
+      SEARCH_CHUNK_LINES,
+      SEARCH_CHUNK_LINES * 2,
+      SEARCH_CHUNK_LINES * 3,
+      SEARCH_CHUNK_LINES * 4,
+    ]);
     expect(frames.pending).toBe(0);
     expect(model.getSnapshot().search.status).toBe('done');
   });
@@ -1467,7 +1636,16 @@ describe('detaching', () => {
 });
 
 describe('the sources of the log (L2)', () => {
-  const texts = (model: LogViewModel) => model.getSnapshot().rows.map((row) => (row.entry.kind === 'line' ? row.entry.text : row.entry.kind === 'gap' ? `-- ${String(row.entry.dropped)} --` : row.entry.text));
+  const texts = (model: LogViewModel) =>
+    model
+      .getSnapshot()
+      .rows.map((row) =>
+        row.entry.kind === 'line'
+          ? row.entry.text
+          : row.entry.kind === 'gap'
+            ? `-- ${String(row.entry.dropped)} --`
+            : row.entry.text,
+      );
   const labels = (model: LogViewModel) => model.getSnapshot().rows.map((row) => row.source?.label);
 
   it('has no source column while one source speaks or the lines name none: the snapshot says so, and no row carries a source', () => {
@@ -1483,7 +1661,7 @@ describe('the sources of the log (L2)', () => {
     expect(model.getSnapshot().sourceColumn).toBe(false);
   });
 
-  it('shows the column in the very snapshot that carries the second source\'s first line: one frame, one snapshot, and every row of the window already has its tag', () => {
+  it("shows the column in the very snapshot that carries the second source's first line: one frame, one snapshot, and every row of the window already has its tag", () => {
     const { frames, feed, model, published, lapse } = setup();
     feed.pushFrom('svc/app', numbered(5));
     frames.settle();
@@ -1495,7 +1673,14 @@ describe('the sources of the log (L2)', () => {
     expect(model.getSnapshot().sourceColumn).toBe(true);
     expect(labels(model)).toEqual(['svc/app', 'svc/app', 'svc/app', 'svc/app', 'svc/app']);
     lapse();
-    expect(labels(model)).toEqual(['svc/app', 'svc/app', 'svc/app', 'svc/app', 'svc/app', 'svc/sidecar']);
+    expect(labels(model)).toEqual([
+      'svc/app',
+      'svc/app',
+      'svc/app',
+      'svc/app',
+      'svc/app',
+      'svc/sidecar',
+    ]);
   });
 
   it('has the column from the first snapshot when two sources speak in the first frame', () => {
@@ -1544,11 +1729,16 @@ describe('the sources of the log (L2)', () => {
     const frames = new Frames();
     const feed = new FakeFeed();
     feed.list([{ id: 'a' }, { id: 'b' }]);
-    const model = new LogViewModel(feed, { maxLines: 1000, now: () => frames.now, schedule: frames.schedule, timer: () => () => undefined });
+    const model = new LogViewModel(feed, {
+      maxLines: 1000,
+      now: () => frames.now,
+      schedule: frames.schedule,
+      timer: () => () => undefined,
+    });
     expect(model.getSnapshot().sourceColumn).toBe(true);
   });
 
-  it('gives every row of a source the same tag in every snapshot, so a flush that appends lines changes no existing row\'s props (HLT-2)', () => {
+  it("gives every row of a source the same tag in every snapshot, so a flush that appends lines changes no existing row's props (HLT-2)", () => {
     const { frames, feed, model, lapse } = setup();
     feed.pushFrom('a', numbered(3));
     feed.pushFrom('b', numbered(3, 4));
@@ -1592,9 +1782,12 @@ describe('the sources of the log (L2)', () => {
     expect(nextB).toMatchObject({ id: 'b', label: 'worker', hue: 'purple' });
   });
 
-  it('says the name the latest listing gives: a label that goes away is the id again in the rows, as it is on the host\'s card, which reads the same listing', () => {
+  it("says the name the latest listing gives: a label that goes away is the id again in the rows, as it is on the host's card, which reads the same listing", () => {
     const { frames, feed, model, lapse } = setup();
-    feed.list([{ id: 'a', label: 'app' }, { id: 'b', label: 'worker' }]);
+    feed.list([
+      { id: 'a', label: 'app' },
+      { id: 'b', label: 'worker' },
+    ]);
     feed.pushFrom('a', ['x']);
     feed.pushFrom('b', ['y']);
     frames.settle();
@@ -1612,11 +1805,15 @@ describe('the sources of the log (L2)', () => {
     feed.pushFrom('a', ['arrived third'], 'info', '2024-01-15T10:30:06.000Z');
     frames.settle();
     lapse();
-    expect(texts(model)).toEqual(['arrived second, clock earlier', 'arrived first, clock later', 'arrived third']);
+    expect(texts(model)).toEqual([
+      'arrived second, clock earlier',
+      'arrived first, clock later',
+      'arrived third',
+    ]);
     expect(model.getSnapshot().rows.map((row) => row.entry.n)).toEqual([1, 2, 3]);
   });
 
-  it('asks the list to go nowhere because a column appeared: scrolled back, the snapshot keeps the command it had and the reader\'s place; following, the one pin to the end every flush gets', () => {
+  it("asks the list to go nowhere because a column appeared: scrolled back, the snapshot keeps the command it had and the reader's place; following, the one pin to the end every flush gets", () => {
     const { frames, feed, model } = setup();
     feed.pushFrom('a', numbered(2000));
     frames.settle();
@@ -1647,7 +1844,7 @@ describe('the sources of the log (L2)', () => {
     expect(scrolled.model.getSnapshot().window).toEqual(before.window);
   });
 
-  it('copies the source of every line that has one, whether or not the log shows a Source column: the clock, the level padded to five, the label and two spaces, the text (the mock\'s `lineText`, shell-panel.js 2062)', () => {
+  it("copies the source of every line that has one, whether or not the log shows a Source column: the clock, the level padded to five, the label and two spaces, the text (the mock's `lineText`, shell-panel.js 2062)", () => {
     const clock = (text: string) => text.replace(/^\d\d:\d\d:\d\d\.\d{3}/, 'HH:MM:SS.mmm');
     // One source: nothing extra on screen, and the label is in the copy all the same.
     const one = setup();
@@ -1655,7 +1852,10 @@ describe('the sources of the log (L2)', () => {
     one.frames.settle();
     expect(one.model.getSnapshot().sourceColumn).toBe(false);
     one.model.selectAll();
-    expect(one.model.copyText()?.split('\n').map(clock)).toEqual(['HH:MM:SS.mmm INFO  svc/app  first', 'HH:MM:SS.mmm INFO  svc/app  second']);
+    expect(one.model.copyText()?.split('\n').map(clock)).toEqual([
+      'HH:MM:SS.mmm INFO  svc/app  first',
+      'HH:MM:SS.mmm INFO  svc/app  second',
+    ]);
 
     const { frames, feed, model, lapse } = setup();
     feed.pushFrom('svc/app', ['first'], 'info', at(1));
@@ -1664,7 +1864,11 @@ describe('the sources of the log (L2)', () => {
     frames.settle();
     lapse();
     model.selectAll();
-    expect(model.copyText()?.split('\n').map(clock)).toEqual(['HH:MM:SS.mmm INFO  svc/app  first', 'HH:MM:SS.mmm ERROR svc/sidecar  second', 'HH:MM:SS.mmm       svc/app  third']);
+    expect(model.copyText()?.split('\n').map(clock)).toEqual([
+      'HH:MM:SS.mmm INFO  svc/app  first',
+      'HH:MM:SS.mmm ERROR svc/sidecar  second',
+      'HH:MM:SS.mmm       svc/app  third',
+    ]);
   });
 
   it('copies a line that names no source as it always was, with no label and no extra space, among lines that do', () => {
@@ -1674,7 +1878,10 @@ describe('the sources of the log (L2)', () => {
     feed.pushFrom('', ['second'], 'warn');
     frames.settle();
     model.selectAll();
-    expect(model.copyText()?.split('\n').map(clock)).toEqual(['HH:MM:SS.mmm INFO  svc/app  first', 'HH:MM:SS.mmm WARN second']);
+    expect(model.copyText()?.split('\n').map(clock)).toEqual([
+      'HH:MM:SS.mmm INFO  svc/app  first',
+      'HH:MM:SS.mmm WARN second',
+    ]);
   });
 
   it('copies the name the feed lists for the one source of a log, and its id when it lists none', () => {
@@ -1691,12 +1898,17 @@ describe('the sources of the log (L2)', () => {
     bare.feed.pushFrom('svc/app', ['first'], 'info');
     bare.frames.settle();
     bare.model.selectAll();
-    expect(bare.model.copyText()?.split('\n').map(clock)).toEqual(['HH:MM:SS.mmm INFO  svc/app  first']);
+    expect(bare.model.copyText()?.split('\n').map(clock)).toEqual([
+      'HH:MM:SS.mmm INFO  svc/app  first',
+    ]);
   });
 
   it('copies the label the feed gave, and a marker as its own sentence', () => {
     const { frames, feed, model, lapse } = setup();
-    feed.list([{ id: 'a', label: 'app' }, { id: 'b', label: 'worker' }]);
+    feed.list([
+      { id: 'a', label: 'app' },
+      { id: 'b', label: 'worker' },
+    ]);
     feed.pushFrom('b', ['x'], 'warn');
     frames.settle();
     feed.drop(2);
@@ -1712,7 +1924,10 @@ describe('the sources of the log (L2)', () => {
 
   it('does not search the source, as the mock does not (shell-panel.js 1668 and 1953 test the message only): a query that is in a label and in no text finds nothing', () => {
     const { frames, feed, model, lapse } = setup();
-    feed.list([{ id: 'a', label: 'sidecar' }, { id: 'b', label: 'app' }]);
+    feed.list([
+      { id: 'a', label: 'sidecar' },
+      { id: 'b', label: 'app' },
+    ]);
     feed.pushFrom('a', ['one', 'two']);
     feed.pushFrom('b', ['the sidecar said so']);
     frames.settle();
@@ -1722,7 +1937,10 @@ describe('the sources of the log (L2)', () => {
     const search = model.getSnapshot().search;
     expect(search.count).toBe(1);
     expect(search.status).toBe('done');
-    const hit = model.getSnapshot().rows.filter((row) => row.hit).map((row) => (row.entry.kind === 'line' ? row.entry.text : ''));
+    const hit = model
+      .getSnapshot()
+      .rows.filter((row) => row.hit)
+      .map((row) => (row.entry.kind === 'line' ? row.entry.text : ''));
     expect(hit).toEqual(['the sidecar said so']);
   });
 });
@@ -1732,7 +1950,11 @@ describe('the dimensions of the sources (LOGS-MS D9)', () => {
   // labels below are in the order part, group, and the feed declares group first: the declaration is what counts.
   const GROUP: LogFeedDimension = { key: 'group', label: 'Group' };
   const PART: LogFeedDimension = { key: 'part', label: 'Part' };
-  const placed = (group: string, part: string): LogFeedSource => ({ id: `${group}/${part}`, label: `${group} (${part})`, labels: { part, group } });
+  const placed = (group: string, part: string): LogFeedSource => ({
+    id: `${group}/${part}`,
+    label: `${group} (${part})`,
+    labels: { part, group },
+  });
   const SOURCES = [placed('g0', 'app'), placed('g0', 'sidecar'), placed('g1', 'app')];
   const words = (model: LogViewModel) => model.getSnapshot().rows.map((row) => row.source?.text);
   const speak = (feed: FakeFeed) => {
@@ -1748,9 +1970,17 @@ describe('the dimensions of the sources (LOGS-MS D9)', () => {
     frames.settle();
     lapse();
     expect(words(model)).toEqual(['g0 · app', 'g0 · sidecar', 'g1 · app']);
-    expect(model.getSnapshot().rows.map((row) => row.source?.hue)).toEqual(['blue', 'blue', 'purple']);
+    expect(model.getSnapshot().rows.map((row) => row.source?.hue)).toEqual([
+      'blue',
+      'blue',
+      'purple',
+    ]);
     // The full label stays on the tag: it is what the tip says.
-    expect(model.getSnapshot().rows.map((row) => row.source?.label)).toEqual(['g0 (app)', 'g0 (sidecar)', 'g1 (app)']);
+    expect(model.getSnapshot().rows.map((row) => row.source?.label)).toEqual([
+      'g0 (app)',
+      'g0 (sidecar)',
+      'g1 (app)',
+    ]);
   });
 
   it('copies the full label of a source and not the words of its column', () => {
@@ -1788,7 +2018,16 @@ describe('the dimensions of the sources (LOGS-MS D9)', () => {
   // words of the rows that are drawn. The rows say it in the frame that learns of it, in the snapshot that frame publishes (one snapshot, as every frame makes at most one: MNR-L2), and not when the new source's line is shown.
   describe('when a source comes with a group that shortens the start the groups share', () => {
     const INSTANCE: LogFeedDimension = { key: 'instance', label: 'Instance' };
-    const instance = (name: string, part: string, state?: LogFeedSource['state']): LogFeedSource => ({ id: `${name}/${part}`, label: `${name}/${part}`, ...(state === undefined ? {} : { state }), labels: { instance: name, part } });
+    const instance = (
+      name: string,
+      part: string,
+      state?: LogFeedSource['state'],
+    ): LogFeedSource => ({
+      id: `${name}/${part}`,
+      label: `${name}/${part}`,
+      ...(state === undefined ? {} : { state }),
+      labels: { instance: name, part },
+    });
     const SET = [instance('web-7b56c9d8f4-abcde', 'app'), instance('web-7b56c9d8f4-fghij', 'app')];
     const JOINER = instance('web-6c4d8f9b7-qrstu', 'app');
     /** A log that holds one line of each of the sources of the set. */
@@ -1855,12 +2094,15 @@ describe('the rate of a paused or quiet feed (L3)', () => {
   // L1 flagged that a paused feed's rate is the feed's arrival rate and said the mock decays it. Measured in the mock (WebKit and Chromium, a producer at 20 lines a second): its rate is the lines pushed in the last
   // 3 seconds over 3 (`rateOf`, shell-panel.js 1995), and `pushLines` (1679) is called by the generator (1650) whether or not the log is paused, so a paused log that goes on receiving reads 20.0 and one that
   // goes quiet, paused or not, reads 0.0 about 3 seconds later. The kit's rate is the feed's lines accepted over the clock, and the feed goes on accepting while it is paused: the same two behaviours.
-  const tell = (strip: () => { rate: number | undefined }, feed: { push: (texts: readonly string[]) => void }): number => {
+  const tell = (
+    strip: () => { rate: number | undefined },
+    feed: { push: (texts: readonly string[]) => void },
+  ): number => {
     feed.push(numbered(300));
     return strip().rate ?? Number.NaN;
   };
 
-  it('is what the feed makes while the view is paused, as the mock\'s is: a pause holds the reads, not the arrivals', () => {
+  it("is what the feed makes while the view is paused, as the mock's is: a pause holds the reads, not the arrivals", () => {
     const { feed, strip } = setup();
     for (let tick = 0; tick < 12; tick += 1) {
       tell(strip, feed);
@@ -1914,7 +2156,12 @@ describe('the rate, from what the feed says is live (S1)', () => {
    * Runs `seconds` of a feed that writes `perSecond` lines a second (a line every 1000 / perSecond ms, in steps of 50 ms; the strip's clock runs every 250 ms) and returns the strip's rate at every tell. `stamp` gives a
    * line the time it carries (default: the harness's own), which the view must not read.
    */
-  const live = (h: Harness, seconds: number, perSecond: number, stamp?: (now: number) => string): Array<number | undefined> => {
+  const live = (
+    h: Harness,
+    seconds: number,
+    perSecond: number,
+    stamp?: (now: number) => string,
+  ): Array<number | undefined> => {
     const rates: Array<number | undefined> = [];
     const end = h.frames.now + seconds * 1000;
     const every = 1000 / perSecond;
@@ -1927,7 +2174,15 @@ describe('the rate, from what the feed says is live (S1)', () => {
         if (stamp === undefined) {
           h.feed.push(['live']);
         } else {
-          h.feed.pushRaw([{ seq: 0, source: 'src', timestamp: stamp(h.frames.now), text: 'live', level: undefined }]);
+          h.feed.pushRaw([
+            {
+              seq: 0,
+              source: 'src',
+              timestamp: stamp(h.frames.now),
+              text: 'live',
+              level: undefined,
+            },
+          ]);
         }
 
         due += every;
@@ -1951,7 +2206,8 @@ describe('the rate, from what the feed says is live (S1)', () => {
   const tellOnce = (h: Harness): number | undefined => h.strip().rate;
 
   const REPLAY = 5000;
-  const figures = (rates: ReadonlyArray<number | undefined>): number[] => rates.filter((rate): rate is number => rate !== undefined);
+  const figures = (rates: ReadonlyArray<number | undefined>): number[] =>
+    rates.filter((rate): rate is number => rate !== undefined);
 
   it('has no rate while the feed says nothing of which lines are live: not 0.0, and not a number made of the lines it received', () => {
     const h = setup({}, { silent: true });
@@ -1990,25 +2246,33 @@ describe('the rate, from what the feed says is live (S1)', () => {
 
   it.each([
     ['carry the time they were written', (now: number) => new Date(OPENED + now).toISOString()],
-    ['say a minute ahead of this clock', (now: number) => new Date(OPENED + now + 60_000).toISOString()],
+    [
+      'say a minute ahead of this clock',
+      (now: number) => new Date(OPENED + now + 60_000).toISOString(),
+    ],
     ['say a minute behind it', (now: number) => new Date(OPENED + now - 60_000).toISOString()],
     ['carry no time at all', () => ''],
-  ])('does not read the times on the lines: 5,000 lines of a replay, then 5 a second, the strip never reads above twice the true rate and settles on it, whether the lines %s', (_name, stamp) => {
-    const h = setup({}, { silent: true });
-    h.feed.pushReplay(numbered(REPLAY));
-    h.frames.frame();
-    expect(h.model.getStats().total).toBe(REPLAY);
-    const waiting = live(h, 2, 0.0001, stamp);
-    expect(waiting.every((rate) => rate === undefined)).toBe(true);
-    // The producer's word that the replay is over: from here the lines it writes are the rate.
-    h.feed.goLive();
-    const rates = live(h, 15, 5, stamp);
-    expect(Math.max(...figures(rates))).toBeLessThanOrEqual(10);
-    expect(rates.at(-1)).toBeGreaterThanOrEqual(4);
-    expect(rates.at(-1)).toBeLessThanOrEqual(6);
-    // Told once a span of live lines exists, and then it stays there.
-    expect(rates.slice(8).every((rate) => rate !== undefined && rate >= 3.5 && rate <= 6.5)).toBe(true);
-  });
+  ])(
+    'does not read the times on the lines: 5,000 lines of a replay, then 5 a second, the strip never reads above twice the true rate and settles on it, whether the lines %s',
+    (_name, stamp) => {
+      const h = setup({}, { silent: true });
+      h.feed.pushReplay(numbered(REPLAY));
+      h.frames.frame();
+      expect(h.model.getStats().total).toBe(REPLAY);
+      const waiting = live(h, 2, 0.0001, stamp);
+      expect(waiting.every((rate) => rate === undefined)).toBe(true);
+      // The producer's word that the replay is over: from here the lines it writes are the rate.
+      h.feed.goLive();
+      const rates = live(h, 15, 5, stamp);
+      expect(Math.max(...figures(rates))).toBeLessThanOrEqual(10);
+      expect(rates.at(-1)).toBeGreaterThanOrEqual(4);
+      expect(rates.at(-1)).toBeLessThanOrEqual(6);
+      // Told once a span of live lines exists, and then it stays there.
+      expect(rates.slice(8).every((rate) => rate !== undefined && rate >= 3.5 && rate <= 6.5)).toBe(
+        true,
+      );
+    },
+  );
 
   it('is the same series however the times on the lines read: the view does not consult them', () => {
     const series = (stamp?: (now: number) => string): Array<number | undefined> => {
@@ -2064,7 +2328,7 @@ describe('the rate, from what the feed says is live (S1)', () => {
   });
 
   describe('a source that opens again', () => {
-    it('goes from live to replaying to live without a spike: the strip has a rate, then none, then the source\'s own, and never reads above twice the true rate', () => {
+    it("goes from live to replaying to live without a spike: the strip has a rate, then none, then the source's own, and never reads above twice the true rate", () => {
       const h = setup();
       const before = live(h, 6, 5);
       expect(before.at(-1)).toBeGreaterThanOrEqual(4);
@@ -2079,7 +2343,9 @@ describe('the rate, from what the feed says is live (S1)', () => {
       expect(Math.max(...figures(all))).toBeLessThanOrEqual(10);
       // From the word, the source's lines are counted from where the count stood: the rate is told again from the first span, and is the true one before the window is out.
       expect(figures(after)[0]).toBeLessThanOrEqual(10);
-      expect(after.slice(8).every((rate) => rate !== undefined && rate >= 3.5 && rate <= 6.5)).toBe(true);
+      expect(after.slice(8).every((rate) => rate !== undefined && rate >= 3.5 && rate <= 6.5)).toBe(
+        true,
+      );
     });
 
     it('is not a spike either when the strip was last told long ago: a replay that takes longer than the window the rate is told over', () => {
@@ -2156,7 +2422,7 @@ describe('the rate, from what the feed says is live (S1)', () => {
     });
   });
 
-  describe('the producer\'s word', () => {
+  describe("the producer's word", () => {
     it('tells the rate from the count the feed has when the view first finds it, not from nothing: a feed that does not wake its listeners when it turns live gives no burst', () => {
       const h = setup();
       expect(live(h, 4, 5).at(-1)).toBeGreaterThanOrEqual(3.5);
@@ -2179,7 +2445,7 @@ describe('the rate, from what the feed says is live (S1)', () => {
       expect(Math.max(...figures(rates))).toBeLessThanOrEqual(10);
     });
 
-    it('said twice changes nothing: the series is not restarted by a feed that tells it again, so no tell after it reads 0 or a rate that is not the source\'s', () => {
+    it("said twice changes nothing: the series is not restarted by a feed that tells it again, so no tell after it reads 0 or a rate that is not the source's", () => {
       const h = setup({}, { silent: true });
       h.feed.pushReplay(numbered(1000));
       h.frames.frame();
@@ -2213,7 +2479,7 @@ describe('the rate, from what the feed says is live (S1)', () => {
 // a handful of facts of the view (`getControls`), told when one changes and not once a frame.
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-describe('clear (the toolbar\'s Clear)', () => {
+describe("clear (the toolbar's Clear)", () => {
   it('drops the lines the view holds, whatever the strip said: no row, no line held, a strip that counts none', () => {
     const { frames, feed, model, strip } = setup();
     feed.push(numbered(40));
@@ -2322,7 +2588,7 @@ describe('clear (the toolbar\'s Clear)', () => {
     expect(model.entryAt(0)).toMatchObject({ kind: 'line', text: 'line 41' });
   });
 
-  it('drops the selection and the matches of the lines it dropped, and keeps the reader\'s query, finding the lines that come', () => {
+  it("drops the selection and the matches of the lines it dropped, and keeps the reader's query, finding the lines that come", () => {
     const { frames, feed, model } = setup();
     model.setSearch({ query: 'needle', regex: false, caseSensitive: false });
     feed.push(['a needle', 'b', 'c needle']);
@@ -2334,7 +2600,11 @@ describe('clear (the toolbar\'s Clear)', () => {
     frames.settle();
     const cleared = model.getSnapshot();
     expect(cleared.selection).toBeUndefined();
-    expect([cleared.search.count, cleared.search.current, cleared.search.options.query]).toEqual([0, 0, 'needle']);
+    expect([cleared.search.count, cleared.search.current, cleared.search.options.query]).toEqual([
+      0,
+      0,
+      'needle',
+    ]);
     feed.push(['d', 'e needle']);
     frames.settle();
     expect(model.getSnapshot().search).toMatchObject({ count: 1, status: 'done' });
@@ -2342,7 +2612,7 @@ describe('clear (the toolbar\'s Clear)', () => {
 
   it('keeps the level the reader chose', () => {
     const { frames, feed, model } = setup();
-    model.setMinRank(2);
+    model.setMinRank(LEVEL_RANK.warn);
     feed.push(['one', 'two'], 'info');
     feed.push(['three'], 'error');
     frames.settle();
@@ -2351,7 +2621,7 @@ describe('clear (the toolbar\'s Clear)', () => {
     feed.push(['four'], 'info');
     feed.push(['five'], 'warn');
     frames.settle();
-    expect(model.getSnapshot()).toMatchObject({ count: 1, buffered: 2, minRank: 2 });
+    expect(model.getSnapshot()).toMatchObject({ count: 1, buffered: 2, minRank: LEVEL_RANK.warn });
   });
 
   it('asks the list to go to the end of the log while it follows: it is empty, and the next lines are at its foot', () => {
@@ -2450,7 +2720,13 @@ describe('clear (the toolbar\'s Clear)', () => {
 describe('what a control beside the view reads (getControls)', () => {
   it('starts as a view that follows, draws nothing, holds nothing, and whose feed is going', () => {
     const { model } = setup();
-    expect(model.getControls()).toEqual({ following: true, drawn: false, held: false, paused: false, feed: 'streaming' });
+    expect(model.getControls()).toEqual({
+      following: true,
+      drawn: false,
+      held: false,
+      paused: false,
+      feed: 'streaming',
+    });
   });
 
   it('says the list draws and the view holds lines once a frame read them, and tells its listeners then and not at every frame after', () => {
@@ -2485,7 +2761,7 @@ describe('what a control beside the view reads (getControls)', () => {
     const { frames, feed, model } = setup();
     feed.push(['quiet'], 'info');
     frames.settle();
-    model.setMinRank(3);
+    model.setMinRank(LEVEL_RANK.error);
     frames.settle();
     expect(model.getControls()).toMatchObject({ drawn: false, held: true });
     model.setMinRank(0);
@@ -2509,7 +2785,7 @@ describe('what a control beside the view reads (getControls)', () => {
     expect(told).toEqual([false, true, false]);
   });
 
-  it('tells a pause the moment the feed says it, with no frame and no snapshot of the view: the pause is the feed\'s', () => {
+  it("tells a pause the moment the feed says it, with no frame and no snapshot of the view: the pause is the feed's", () => {
     const { frames, feed, model, published } = setup();
     feed.push(numbered(3));
     frames.settle();
@@ -2536,7 +2812,7 @@ describe('what a control beside the view reads (getControls)', () => {
     expect(model.getControls().feed).toBe('failed');
   });
 
-  it('says a feed that is paused is paused whatever its state says, as the feed\'s own flag does', () => {
+  it("says a feed that is paused is paused whatever its state says, as the feed's own flag does", () => {
     const { feed, model } = setup();
     feed.finishPaused('ended');
     expect(model.getControls()).toMatchObject({ paused: true, feed: 'ended' });
@@ -2580,7 +2856,7 @@ describe('what a control beside the view reads (getControls)', () => {
 });
 
 describe('pausing from a control (setPaused)', () => {
-  it('holds the feed\'s reads, and lets them through again', () => {
+  it("holds the feed's reads, and lets them through again", () => {
     const { frames, feed, model } = setup();
     feed.push(numbered(5));
     frames.settle();
@@ -2640,15 +2916,21 @@ describe('the lines a Copy control copies (copyLines)', () => {
     lapse();
     const copied = model.copyLines();
     expect(copied?.lines).toBe(3);
-    expect(copied?.text.split('\n').map(clock)).toEqual(['HH:MM:SS.mmm INFO  svc/app  first', 'HH:MM:SS.mmm INFO  svc/app  second', 'HH:MM:SS.mmm ERROR svc/job  third']);
+    expect(copied?.text.split('\n').map(clock)).toEqual([
+      'HH:MM:SS.mmm INFO  svc/app  first',
+      'HH:MM:SS.mmm INFO  svc/app  second',
+      'HH:MM:SS.mmm ERROR svc/job  third',
+    ]);
   });
 
-  it('carries a line\'s source whether or not the view has a column for it, as the mock\'s lineText does (L3)', () => {
+  it("carries a line's source whether or not the view has a column for it, as the mock's lineText does (L3)", () => {
     const { frames, feed, model } = setup();
     feed.pushFrom('svc/app', ['only'], 'info');
     frames.settle();
     expect(model.getSnapshot().sourceColumn).toBe(false);
-    expect(model.copyLines()?.text.replace(/^\d\d:\d\d:\d\d\.\d{3}/, '')).toBe(' INFO  svc/app  only');
+    expect(model.copyLines()?.text.replace(/^\d\d:\d\d:\d\d\.\d{3}/, '')).toBe(
+      ' INFO  svc/app  only',
+    );
   });
 
   it('is only the lines the level filter lets through: what is hidden is not drawn and is not copied', () => {
@@ -2657,8 +2939,11 @@ describe('the lines a Copy control copies (copyLines)', () => {
     feed.pushFrom('', ['warn one'], 'warn');
     feed.pushFrom('', ['error one'], 'error');
     frames.settle();
-    model.setMinRank(2);
-    expect(model.copyLines()?.text.split('\n').map(clock)).toEqual(['HH:MM:SS.mmm WARN warn one', 'HH:MM:SS.mmm ERROR error one']);
+    model.setMinRank(LEVEL_RANK.warn);
+    expect(model.copyLines()?.text.split('\n').map(clock)).toEqual([
+      'HH:MM:SS.mmm WARN warn one',
+      'HH:MM:SS.mmm ERROR error one',
+    ]);
     expect(model.copyLines()?.lines).toBe(2);
   });
 
@@ -2666,7 +2951,7 @@ describe('the lines a Copy control copies (copyLines)', () => {
     const { frames, feed, model } = setup();
     feed.push(['quiet'], 'info');
     frames.settle();
-    model.setMinRank(3);
+    model.setMinRank(LEVEL_RANK.error);
     expect(model.copyLines()).toBeUndefined();
   });
 
@@ -2681,7 +2966,7 @@ describe('the lines a Copy control copies (copyLines)', () => {
     expect(copied?.text.split('\n')).toHaveLength(6);
   });
 
-  it('is every line the list draws when a range is selected: the keyboard\'s copy is the selection\'s, and the mock\'s Copy writes the lines of its view (shell-panel.js 2063-2070)', () => {
+  it("is every line the list draws when a range is selected: the keyboard's copy is the selection's, and the mock's Copy writes the lines of its view (shell-panel.js 2063-2070)", () => {
     const { frames, feed, model } = setup();
     feed.pushFrom('', ['a', 'b', 'c', 'd'], 'info');
     frames.settle();
@@ -2689,9 +2974,17 @@ describe('the lines a Copy control copies (copyLines)', () => {
     model.select(3, true);
     const copied = model.copyLines();
     expect(copied?.lines).toBe(4);
-    expect(copied?.text.split('\n').map(clock)).toEqual(['HH:MM:SS.mmm INFO a', 'HH:MM:SS.mmm INFO b', 'HH:MM:SS.mmm INFO c', 'HH:MM:SS.mmm INFO d']);
+    expect(copied?.text.split('\n').map(clock)).toEqual([
+      'HH:MM:SS.mmm INFO a',
+      'HH:MM:SS.mmm INFO b',
+      'HH:MM:SS.mmm INFO c',
+      'HH:MM:SS.mmm INFO d',
+    ]);
     // The selection still copies its own lines, which is what the keyboard's copy writes.
-    expect(model.copyText()?.split('\n').map(clock)).toEqual(['HH:MM:SS.mmm INFO b', 'HH:MM:SS.mmm INFO c']);
+    expect(model.copyText()?.split('\n').map(clock)).toEqual([
+      'HH:MM:SS.mmm INFO b',
+      'HH:MM:SS.mmm INFO c',
+    ]);
   });
 
   it('writes the clock the rows show: UTC with its Z when the view shows UTC', () => {
@@ -2708,5 +3001,76 @@ describe('the lines a Copy control copies (copyLines)', () => {
     const utc = model.copyLines('utc')?.text;
     expect(model.copyLines('utc')?.text).toBe(utc);
     expect(model.copyLines('local')?.text).not.toBe(utc);
+  });
+});
+
+describe('a feed that says what it gave may no longer be shown', () => {
+  it('takes every line, held line, source and copy from the view at once, before any frame', () => {
+    const { frames, feed, model } = setup();
+    feed.list([{ id: 'secret/a', label: 'the secret' }, { id: 'secret/b' }]);
+    feed.pushFrom('secret/a', ['first secret']);
+    frames.settle();
+    // Read by the view and still held by its ordering stage: nothing of it has been drawn.
+    feed.pushFrom('secret/b', ['second secret']);
+    frames.frame();
+    model.selectAll();
+    const rows = model.rows()!;
+    expect(rows.text(0, rows.length)).toContain('second secret');
+
+    feed.set({
+      state: 'failed',
+      paused: false,
+      cause: { stage: 'session', message: 'denied' },
+      revoked: true,
+    });
+
+    expect(model.getSnapshot().count).toBe(0);
+    expect(model.copyLines()).toBeUndefined();
+    expect(model.copyText()).toBeUndefined();
+    expect(model.rows()).toBeUndefined();
+    expect(rows.text(0, rows.length)).toBe('');
+    expect(rows.read(0, rows.length)).toEqual([]);
+    expect(rows.revoked()).toBe(true);
+    expect(model.sourceMemory().size).toBe(0);
+    frames.settle();
+    expect(model.getSnapshot().count).toBe(0);
+  });
+
+  it('takes them from rows handed out before the view stopped reading, when they are next read', () => {
+    const { frames, feed, model } = setup();
+    feed.push(['a secret']);
+    frames.settle();
+    const rows = model.rows()!;
+    model.detach();
+
+    feed.set({ state: 'failed', paused: false, cause: undefined, revoked: true });
+
+    expect(rows.text(0, rows.length)).toBe('');
+    expect(rows.read(0, rows.length)).toEqual([]);
+    expect(rows.revoked()).toBe(true);
+  });
+
+  it('has nothing of them to draw from the moment the view reads again', () => {
+    const { frames, feed, model } = setup();
+    feed.push(['a secret']);
+    frames.settle();
+    model.detach();
+    feed.set({ state: 'failed', paused: false, cause: undefined, revoked: true });
+
+    model.attach();
+
+    expect(model.getSnapshot().count).toBe(0);
+  });
+
+  it('takes them from a view that reads no more, as soon as it is asked for any of them', () => {
+    const { frames, feed, model } = setup();
+    feed.push(['a secret']);
+    frames.settle();
+    model.detach();
+
+    feed.set({ state: 'failed', paused: false, cause: undefined, revoked: true });
+
+    expect(model.copyLines()).toBeUndefined();
+    expect(model.rows()).toBeUndefined();
   });
 });

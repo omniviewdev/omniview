@@ -6,6 +6,34 @@
 import { Create as $Create } from "@wailsio/runtime";
 
 /**
+ * DraftsAgreedEvent is the payload of EventDraftsAgreed: the drafts, of any window, that a person has just agreed to lose.
+ */
+export class DraftsAgreedEvent {
+    "ids": string[];
+
+    /** Creates a new DraftsAgreedEvent instance. */
+    constructor($$source: Partial<DraftsAgreedEvent> = {}) {
+        if (!("ids" in $$source)) {
+            this["ids"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DraftsAgreedEvent instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DraftsAgreedEvent {
+        const $$createField0_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("ids" in $$parsedSource) {
+            $$parsedSource["ids"] = $$createField0_0($$parsedSource["ids"]);
+        }
+        return new DraftsAgreedEvent($$parsedSource as Partial<DraftsAgreedEvent>);
+    }
+}
+
+/**
  * DragBegin starts a cross-window tab drag session.
  */
 export class DragBegin {
@@ -210,6 +238,97 @@ export class DropResult {
 }
 
 /**
+ * FileDialogOptions defines options for file dialogs exposed to the frontend.
+ */
+export class FileDialogOptions {
+    "defaultDirectory": string;
+    "defaultFilename": string;
+    "title": string;
+    "filters": FileFilter[];
+    "showHiddenFiles": boolean;
+    "canCreateDirectories": boolean;
+    "resolvesAliases": boolean;
+    "treatPackagesAsDirectories": boolean;
+
+    /** Creates a new FileDialogOptions instance. */
+    constructor($$source: Partial<FileDialogOptions> = {}) {
+        if (!("defaultDirectory" in $$source)) {
+            this["defaultDirectory"] = "";
+        }
+        if (!("defaultFilename" in $$source)) {
+            this["defaultFilename"] = "";
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("filters" in $$source)) {
+            this["filters"] = [];
+        }
+        if (!("showHiddenFiles" in $$source)) {
+            this["showHiddenFiles"] = false;
+        }
+        if (!("canCreateDirectories" in $$source)) {
+            this["canCreateDirectories"] = false;
+        }
+        if (!("resolvesAliases" in $$source)) {
+            this["resolvesAliases"] = false;
+        }
+        if (!("treatPackagesAsDirectories" in $$source)) {
+            this["treatPackagesAsDirectories"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FileDialogOptions instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FileDialogOptions {
+        const $$createField3_0 = $$createType2;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("filters" in $$parsedSource) {
+            $$parsedSource["filters"] = $$createField3_0($$parsedSource["filters"]);
+        }
+        return new FileDialogOptions($$parsedSource as Partial<FileDialogOptions>);
+    }
+}
+
+/**
+ * FileFilter defines a filter for dialog boxes.
+ */
+export class FileFilter {
+    /**
+     * Filter information EG: "Image Files (*.jpg, *.png)"
+     */
+    "displayName": string;
+
+    /**
+     * semicolon separated list of extensions, EG: "*.jpg;*.png"
+     */
+    "pattern": string;
+
+    /** Creates a new FileFilter instance. */
+    constructor($$source: Partial<FileFilter> = {}) {
+        if (!("displayName" in $$source)) {
+            this["displayName"] = "";
+        }
+        if (!("pattern" in $$source)) {
+            this["pattern"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FileFilter instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FileFilter {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new FileFilter($$parsedSource as Partial<FileFilter>);
+    }
+}
+
+/**
  * Info describes one live window.
  */
 export class Info {
@@ -269,6 +388,12 @@ export enum Kind {
      * KindSettings renders the compact settings shell.
      */
     KindSettings = "settings",
+
+    /**
+     * KindReport renders the Report a problem window: its own page, with no
+     * shell and no plugin code.
+     */
+    KindReport = "report",
 };
 
 /**
@@ -332,12 +457,62 @@ export class OpenRequest {
      * Creates a new OpenRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): OpenRequest {
-        const $$createField1_0 = $$createType0;
+        const $$createField1_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("initialState" in $$parsedSource) {
             $$parsedSource["initialState"] = $$createField1_0($$parsedSource["initialState"]);
         }
         return new OpenRequest($$parsedSource as Partial<OpenRequest>);
+    }
+}
+
+/**
+ * ReportLaunch is what the Report a problem window was opened for. A new
+ * RequestID is a new request: the page collects its draft again.
+ */
+export class ReportLaunch {
+    "requestId": number;
+
+    /**
+     * Category is bug, slow, crash or plugin; empty is bug.
+     */
+    "category": string;
+
+    /**
+     * Plugin is the plugin the report is about, when the request came from a
+     * plugin surface.
+     */
+    "plugin": string;
+
+    /**
+     * CrashID is the session id of a crash report to name in the issue.
+     */
+    "crashId": string;
+
+    /** Creates a new ReportLaunch instance. */
+    constructor($$source: Partial<ReportLaunch> = {}) {
+        if (!("requestId" in $$source)) {
+            this["requestId"] = 0;
+        }
+        if (!("category" in $$source)) {
+            this["category"] = "";
+        }
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+        if (!("crashId" in $$source)) {
+            this["crashId"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ReportLaunch instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ReportLaunch {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ReportLaunch($$parsedSource as Partial<ReportLaunch>);
     }
 }
 
@@ -374,6 +549,54 @@ export class SettingsState {
 }
 
 /**
+ * UnsavedTab is a tab of a window that holds unsaved changes: the id the window knows it by, and its title.
+ */
+export class UnsavedTab {
+    "id": string;
+    "title": string;
+
+    /**
+     * Plugin is the plugin whose page holds the changes: the end of its process drops them.
+     */
+    "plugin"?: string;
+
+    /**
+     * Owner is the plugin of the page that a form of another plugin is on: its end takes the page, and the form with it.
+     */
+    "owner"?: string;
+
+    /**
+     * Kept is text that the window keeps for a plugin: an end after which the plugin runs again does not lose it.
+     */
+    "kept"?: boolean;
+
+    /**
+     * Stays is text that the window holds for a plugin's load, so that a new load of the page's plugin, another, does not lose it.
+     */
+    "stays"?: boolean;
+
+    /** Creates a new UnsavedTab instance. */
+    constructor($$source: Partial<UnsavedTab> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new UnsavedTab instance from a string or object.
+     */
+    static createFrom($$source: any = {}): UnsavedTab {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new UnsavedTab($$parsedSource as Partial<UnsavedTab>);
+    }
+}
+
+/**
  * WindowClosedEvent is the payload of EventWindowClosed. States holds the
  * closed window's last saved slots (slot -> JSON).
  */
@@ -401,7 +624,7 @@ export class WindowClosedEvent {
      * Creates a new WindowClosedEvent instance from a string or object.
      */
     static createFrom($$source: any = {}): WindowClosedEvent {
-        const $$createField2_0 = $$createType0;
+        const $$createField2_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("states" in $$parsedSource) {
             $$parsedSource["states"] = $$createField2_0($$parsedSource["states"]);
@@ -429,7 +652,7 @@ export class WindowsChangedEvent {
      * Creates a new WindowsChangedEvent instance from a string or object.
      */
     static createFrom($$source: any = {}): WindowsChangedEvent {
-        const $$createField0_0 = $$createType2;
+        const $$createField0_0 = $$createType5;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("windows" in $$parsedSource) {
             $$parsedSource["windows"] = $$createField0_0($$parsedSource["windows"]);
@@ -439,6 +662,9 @@ export class WindowsChangedEvent {
 }
 
 // Private type creation functions
-const $$createType0 = $Create.Map($Create.Any, $Create.Any);
-const $$createType1 = Info.createFrom;
+const $$createType0 = $Create.Array($Create.Any);
+const $$createType1 = FileFilter.createFrom;
 const $$createType2 = $Create.Array($$createType1);
+const $$createType3 = $Create.Map($Create.Any, $Create.Any);
+const $$createType4 = Info.createFrom;
+const $$createType5 = $Create.Array($$createType4);

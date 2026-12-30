@@ -3,7 +3,17 @@ import { counted, durationOf, problemsSummary, stageFace, stageName, toolWord } 
 
 describe('durationOf', () => {
   it('says a build in the unit a person reads: milliseconds under a second, seconds under a minute, then minutes', () => {
-    expect([0, 640, 999, 1000, 3100, 59_949, 60_000, 72_000, 3_600_000].map(durationOf)).toEqual(['0 ms', '640 ms', '999 ms', '1.0 s', '3.1 s', '59.9 s', '1 min 0 s', '1 min 12 s', '60 min 0 s']);
+    expect([0, 640, 999, 1000, 3100, 59_949, 60_000, 72_000, 3_600_000].map(durationOf)).toEqual([
+      '0 ms',
+      '640 ms',
+      '999 ms',
+      '1.0 s',
+      '3.1 s',
+      '59.9 s',
+      '1 min 0 s',
+      '1 min 12 s',
+      '60 min 0 s',
+    ]);
   });
 });
 
@@ -22,9 +32,14 @@ describe('problemsSummary', () => {
   });
 });
 
-describe('the words of the host\'s states', () => {
-  it('says a stage the host names by the page\'s word, or by its own name', () => {
-    expect([stageName('build'), stageName('ui'), stageName('controllers'), stageName('x-ray')]).toEqual(['Build', 'Interface', 'Controllers', 'x-ray']);
+describe("the words of the host's states", () => {
+  it("says a stage the host names by the page's word, or by its own name", () => {
+    expect([
+      stageName('build'),
+      stageName('ui'),
+      stageName('controllers'),
+      stageName('x-ray'),
+    ]).toEqual(['Build', 'Interface', 'Controllers', 'x-ray']);
   });
 
   it('gives each stage state a role and a word, and a neutral face to one the host has none promised for', () => {
@@ -35,7 +50,12 @@ describe('the words of the host\'s states', () => {
     expect(stageFace('')).toEqual({ role: 'stopped', word: 'Unknown' });
   });
 
-  it('words a tool of the host\'s, or leaves the one it has no word for as it came', () => {
-    expect([toolWord('go-build'), toolWord('vite'), toolWord('rollup'), toolWord('')]).toEqual(['Go build', 'Vite', 'rollup', '']);
+  it("words a tool of the host's, or leaves the one it has no word for as it came", () => {
+    expect([toolWord('go-build'), toolWord('vite'), toolWord('rollup'), toolWord('')]).toEqual([
+      'Go build',
+      'Vite',
+      'rollup',
+      '',
+    ]);
   });
 });

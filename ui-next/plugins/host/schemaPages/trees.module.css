@@ -1,0 +1,6 @@
+@layer ov.shell {
+  /* The height a tree with many rows scrolls in, so that the fields after it stay in reach. */
+  .tall {
+    block-size: 400px;
+  }
+}

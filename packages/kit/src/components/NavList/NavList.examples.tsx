@@ -16,7 +16,13 @@ function Frame({ groups, initial, width = 'list' }: FrameProps) {
   return (
     <div className={styles.pane}>
       <div className={styles[width]}>
-        <NavList label="Sections" groups={groups} selected={selected} onSelect={setSelected} id={id} />
+        <NavList
+          label="Sections"
+          groups={groups}
+          selected={selected}
+          onSelect={setSelected}
+          id={id}
+        />
       </div>
       <TabPanel id={id} selected={selected}>
         <Text variant="heading">{current?.label ?? ''}</Text>
@@ -29,15 +35,39 @@ const WORKERS: NavListGroup = {
   id: 'workers',
   label: 'Workers',
   items: [
-    { id: 'api', label: 'api', visual: { fallback: 'server' }, status: { role: 'running', label: 'Running' } },
-    { id: 'queue', label: 'queue', visual: { fallback: 'server' }, status: { role: 'running', label: 'Running' } },
-    { id: 'cache', label: 'cache', visual: { fallback: 'server' }, status: { role: 'stopped', label: 'Stopped' } },
+    {
+      id: 'api',
+      label: 'api',
+      visual: { fallback: 'server' },
+      status: { role: 'running', label: 'Running' },
+    },
+    {
+      id: 'queue',
+      label: 'queue',
+      visual: { fallback: 'server' },
+      status: { role: 'running', label: 'Running' },
+    },
+    {
+      id: 'cache',
+      label: 'cache',
+      visual: { fallback: 'server' },
+      status: { role: 'stopped', label: 'Stopped' },
+    },
   ],
 };
 
 /** A lead entry with no heading, then a group under a heading: each entry with its glyph and its state at the end. */
 export const Default = () => (
-  <Frame initial="overview" groups={[{ id: 'lead', items: [{ id: 'overview', label: 'Overview', visual: { fallback: 'layers' } }] }, WORKERS]} />
+  <Frame
+    initial="overview"
+    groups={[
+      {
+        id: 'lead',
+        items: [{ id: 'overview', label: 'Overview', visual: { fallback: 'layers' } }],
+      },
+      WORKERS,
+    ]}
+  />
 );
 
 /** A sequence: the entries are numbered steps in the order they run, joined by a line, each with its state. */
@@ -52,7 +82,11 @@ export const Sequence = () => (
         items: [
           { id: 'fetch', label: 'fetch', status: { role: 'healthy', label: 'Done' } },
           { id: 'build', label: 'build', status: { role: 'error', label: 'Failed' } },
-          { id: 'test', label: 'test', status: { role: 'progress', label: 'Pending', queued: true } },
+          {
+            id: 'test',
+            label: 'test',
+            status: { role: 'progress', label: 'Pending', queued: true },
+          },
         ],
       },
       WORKERS,
@@ -69,9 +103,28 @@ export const DetailAndMarks = () => (
         id: 'workers',
         label: 'Workers',
         items: [
-          { id: 'api', label: 'api', status: { role: 'running', label: 'Running' }, marks: [{ icon: 'pin', label: 'Pinned' }] },
-          { id: 'helper', label: 'helper', marks: [{ icon: 'repeat', label: 'Repeats' }, { icon: 'lock', label: 'Read only' }], status: { role: 'running', label: 'Running' } },
-          { id: 'debugger', label: 'debugger', detail: '→ api', visual: { fallback: 'beaker' }, status: { role: 'progress', label: 'Pending', queued: true } },
+          {
+            id: 'api',
+            label: 'api',
+            status: { role: 'running', label: 'Running' },
+            marks: [{ icon: 'pin', label: 'Pinned' }],
+          },
+          {
+            id: 'helper',
+            label: 'helper',
+            marks: [
+              { icon: 'repeat', label: 'Repeats' },
+              { icon: 'lock', label: 'Read only' },
+            ],
+            status: { role: 'running', label: 'Running' },
+          },
+          {
+            id: 'debugger',
+            label: 'debugger',
+            detail: '→ api',
+            visual: { fallback: 'beaker' },
+            status: { role: 'progress', label: 'Pending', queued: true },
+          },
         ],
       },
     ]}
@@ -88,8 +141,18 @@ export const LongLabels = () => (
         id: 'workers',
         label: 'Workers',
         items: [
-          { id: 'a', label: 'nightly-report-renderer-7d9f8b-x2k4p', detail: '→ nightly-report-primary', status: { role: 'running', label: 'Running' }, marks: [{ icon: 'pin', label: 'Pinned' }] },
-          { id: 'b', label: 'nightly-report-renderer-7d9f8b-q9m1z', status: { role: 'error', label: 'Failed' } },
+          {
+            id: 'a',
+            label: 'nightly-report-renderer-7d9f8b-x2k4p',
+            detail: '→ nightly-report-primary',
+            status: { role: 'running', label: 'Running' },
+            marks: [{ icon: 'pin', label: 'Pinned' }],
+          },
+          {
+            id: 'b',
+            label: 'nightly-report-renderer-7d9f8b-q9m1z',
+            status: { role: 'error', label: 'Failed' },
+          },
         ],
       },
     ]}
@@ -102,3 +165,32 @@ export const Compact = () => (
     <Frame initial="api" groups={[WORKERS]} />
   </div>
 );
+
+/** Entries that say how many they hold, some with a switch beside them. */
+export const WithSwitches = () => {
+  const [on, setOn] = useState(true);
+  return (
+    <Frame
+      initial="all"
+      groups={[
+        {
+          id: 'lead',
+          items: [{ id: 'all', label: 'All', count: 128, visual: { fallback: 'layers' } }],
+        },
+        {
+          id: 'sets',
+          label: 'Sets',
+          items: [
+            {
+              id: 'one',
+              label: 'First set',
+              count: 96,
+              visual: { fallback: 'package' },
+              toggle: { checked: on, label: 'Use First set', onCheckedChange: setOn },
+            },
+          ],
+        },
+      ]}
+    />
+  );
+};

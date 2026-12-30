@@ -38,8 +38,14 @@ beforeEach(() => {
     },
   });
 
-  Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 1440 });
-  Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 900 });
+  Object.defineProperty(document.documentElement, 'clientWidth', {
+    configurable: true,
+    value: 1440,
+  });
+  Object.defineProperty(document.documentElement, 'clientHeight', {
+    configurable: true,
+    value: 900,
+  });
 });
 
 afterEach(() => {
@@ -81,7 +87,12 @@ function defined<T>(value: T | undefined): T {
 }
 
 /** A pointer event as the browser sends it: bubbling, with the element the pointer came from or goes to. */
-function pointer(type: 'pointerover' | 'pointerout' | 'pointerdown', target: Element | undefined, relatedTarget: Element | null = null, pointerType = 'mouse') {
+function pointer(
+  type: 'pointerover' | 'pointerout' | 'pointerdown',
+  target: Element | undefined,
+  relatedTarget: Element | null = null,
+  pointerType = 'mouse',
+) {
   act(() => {
     const event = new MouseEvent(type, { bubbles: true, cancelable: true, relatedTarget });
     Object.defineProperty(event, 'pointerType', { value: pointerType });
@@ -99,7 +110,12 @@ const leave = (target: Element | undefined, to: Element | null = null) => {
 };
 
 const key = (name: string, init: KeyboardEventInit = {}) => {
-  const event = new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...init });
+  const event = new KeyboardEvent('keydown', {
+    key: name,
+    bubbles: true,
+    cancelable: true,
+    ...init,
+  });
   act(() => {
     (document.activeElement ?? document.body).dispatchEvent(event);
   });
@@ -114,8 +130,18 @@ const focus = async (element: HTMLElement | undefined) => {
 };
 
 /** Layout for jsdom: where a trigger is, and how big the tooltip will be. */
-function layout(element: Element | undefined, rect: { left: number; top: number; width: number; height: number }) {
-  defined(element).getBoundingClientRect = () => ({ ...rect, right: rect.left + rect.width, bottom: rect.top + rect.height, x: rect.left, y: rect.top, toJSON: () => rect });
+function layout(
+  element: Element | undefined,
+  rect: { left: number; top: number; width: number; height: number },
+) {
+  defined(element).getBoundingClientRect = () => ({
+    ...rect,
+    right: rect.left + rect.width,
+    bottom: rect.top + rect.height,
+    x: rect.left,
+    y: rect.top,
+    toJSON: () => rect,
+  });
 }
 
 function measure(width: number, height: number) {
@@ -174,7 +200,18 @@ describe('TooltipHost', () => {
       const types = new Set(calls.map(([type]) => type));
       expect(mounted).toBeGreaterThan(0);
       // React puts its own on its root when the root is made; the host adds its handful: events of the pointer, the keyboard and the window.
-      for (const type of ['pointerover', 'pointerout', 'focusin', 'focusout', 'pointerdown', 'click', 'keydown', 'scroll', 'resize', 'blur']) {
+      for (const type of [
+        'pointerover',
+        'pointerout',
+        'focusin',
+        'focusout',
+        'pointerdown',
+        'click',
+        'keydown',
+        'scroll',
+        'resize',
+        'blur',
+      ]) {
         expect(types.has(type), type).toBe(true);
       }
 
@@ -215,8 +252,20 @@ describe('TooltipHost', () => {
           Refresh
         </button>,
       );
-      for (const type of ['pointerover', 'pointerout', 'focusin', 'focusout', 'keydown', 'scroll', 'resize', 'blur']) {
-        expect([...remove.mock.calls, ...removeWindow.mock.calls].some(([name]) => name === type), type).toBe(true);
+      for (const type of [
+        'pointerover',
+        'pointerout',
+        'focusin',
+        'focusout',
+        'keydown',
+        'scroll',
+        'resize',
+        'blur',
+      ]) {
+        expect(
+          [...remove.mock.calls, ...removeWindow.mock.calls].some(([name]) => name === type),
+          type,
+        ).toBe(true);
         expect(added).toContain(type);
       }
 
@@ -244,7 +293,11 @@ describe('TooltipHost', () => {
     });
 
     it('is cancelled when the pointer leaves first', () => {
-      mount(<button type="button" {...tip('Refresh list')}>Refresh</button>);
+      mount(
+        <button type="button" {...tip('Refresh list')}>
+          Refresh
+        </button>,
+      );
       const trigger = document.querySelector('button')!;
       pointer('pointerover', trigger);
       advance(300);
@@ -272,8 +325,12 @@ describe('TooltipHost', () => {
     it('starts again for every trigger: moving to another one closes the first at once and waits 500 ms for the second', () => {
       mount(
         <>
-          <button type="button" {...tip('First')}>One</button>
-          <button type="button" {...tip('Second')}>Two</button>
+          <button type="button" {...tip('First')}>
+            One
+          </button>
+          <button type="button" {...tip('Second')}>
+            Two
+          </button>
         </>,
       );
       const [one, two] = Array.from(document.querySelectorAll('button'));
@@ -289,7 +346,11 @@ describe('TooltipHost', () => {
     });
 
     it('is skipped by a trigger that asks (data-ov-tip-delay="0"): the tip is there at once', () => {
-      mount(<button type="button" {...tip('Resources', { delay: 0 })}>R</button>);
+      mount(
+        <button type="button" {...tip('Resources', { delay: 0 })}>
+          R
+        </button>,
+      );
       pointer('pointerover', document.querySelector('button')!);
       expect(isOpen()).toBe(true);
       expect(host().textContent).toBe('Resources');
@@ -308,6 +369,9 @@ describe('TooltipHost', () => {
       const key = host().querySelector('kbd');
       expect(key?.textContent).toBe('\u2318\u21b5');
       expect(key?.hasAttribute('data-ov-tip-key')).toBe(true);
+      expect([...key!.querySelectorAll('[data-ov-key-cap]')].map((cap) => cap.textContent)).toEqual(
+        ['\u2318', '\u21b5'],
+      );
     });
 
     it('draws a second line that is not a shortcut as plain text: only a trigger that names its chord gets a key', () => {
@@ -322,7 +386,11 @@ describe('TooltipHost', () => {
     });
 
     it('ignores a touch: a finger has no hover', () => {
-      mount(<button type="button" {...tip('Refresh list')}>Refresh</button>);
+      mount(
+        <button type="button" {...tip('Refresh list')}>
+          Refresh
+        </button>,
+      );
       pointer('pointerover', document.querySelector('button')!, null, 'touch');
       advance(1000);
       expect(isOpen()).toBe(false);
@@ -331,9 +399,13 @@ describe('TooltipHost', () => {
     it('shows nothing for a blank tip, and never draws a tip for an element with none', () => {
       mount(
         <>
-          <button type="button" {...tip('')}>None</button>
+          <button type="button" {...tip('')}>
+            None
+          </button>
           <button type="button">Plain</button>
-          <button type="button" data-ov-tip="   ">Blank</button>
+          <button type="button" data-ov-tip="   ">
+            Blank
+          </button>
         </>,
       );
       for (const button of Array.from(document.querySelectorAll('button'))) {
@@ -348,7 +420,9 @@ describe('TooltipHost', () => {
     it('opens a tip at once when a trigger takes focus by keyboard, and closes it when focus leaves', async () => {
       mount(
         <>
-          <button type="button" {...tip('Refresh list')}>Refresh</button>
+          <button type="button" {...tip('Refresh list')}>
+            Refresh
+          </button>
           <button type="button">Other</button>
         </>,
       );
@@ -361,14 +435,22 @@ describe('TooltipHost', () => {
     });
 
     it('does not open for focus that is not :focus-visible (a click gave it)', async () => {
-      mount(<button type="button" {...tip('Refresh list')}>Refresh</button>);
+      mount(
+        <button type="button" {...tip('Refresh list')}>
+          Refresh
+        </button>,
+      );
       focusVisible = false;
       await focus(document.querySelector('button')!);
       expect(isOpen()).toBe(false);
     });
 
     it('keeps the tip while the trigger is focused, though the pointer leaves it', async () => {
-      mount(<button type="button" {...tip('Refresh list')}>Refresh</button>);
+      mount(
+        <button type="button" {...tip('Refresh list')}>
+          Refresh
+        </button>,
+      );
       const trigger = document.querySelector('button')!;
       await focus(trigger);
       leave(trigger);
@@ -378,7 +460,11 @@ describe('TooltipHost', () => {
 
   describe('hovering the tip', () => {
     it('keeps it open while the pointer is on it, and closes it when the pointer leaves it', () => {
-      mount(<button type="button" {...tip('Refresh list')}>Refresh</button>);
+      mount(
+        <button type="button" {...tip('Refresh list')}>
+          Refresh
+        </button>,
+      );
       const trigger = document.querySelector('button')!;
       hover(trigger);
       leave(trigger, host());
@@ -390,7 +476,11 @@ describe('TooltipHost', () => {
     });
 
     it('lets the pointer come back from the tip to the trigger without closing it', () => {
-      mount(<button type="button" {...tip('Refresh list')}>Refresh</button>);
+      mount(
+        <button type="button" {...tip('Refresh list')}>
+          Refresh
+        </button>,
+      );
       const trigger = document.querySelector('button')!;
       hover(trigger);
       leave(trigger, host());
@@ -401,7 +491,11 @@ describe('TooltipHost', () => {
 
   describe('Escape (design 12 §4 and the mock, finding PB-13)', () => {
     it('hides the tip and goes on to the layer behind in the same press: it is never prevented, never stopped', async () => {
-      mount(<button type="button" {...tip('Close')}>x</button>);
+      mount(
+        <button type="button" {...tip('Close')}>
+          x
+        </button>,
+      );
       const behind = vi.fn((event: Event) => ({ prevented: event.defaultPrevented }));
       document.addEventListener('keydown', behind);
       await focus(document.querySelector('button')!);
@@ -415,7 +509,11 @@ describe('TooltipHost', () => {
     });
 
     it('reaches a window listener at capture time too, behind the host, once', () => {
-      mount(<button type="button" {...tip('Close')}>x</button>);
+      mount(
+        <button type="button" {...tip('Close')}>
+          x
+        </button>,
+      );
       const behind = vi.fn();
       window.addEventListener('keydown', behind, true);
       hover(document.querySelector('button')!);
@@ -425,7 +523,11 @@ describe('TooltipHost', () => {
     });
 
     it('is not consumed when no tip is open: the press belongs to whatever is behind', () => {
-      mount(<button type="button" {...tip('Close')}>x</button>);
+      mount(
+        <button type="button" {...tip('Close')}>
+          x
+        </button>,
+      );
       const behind = vi.fn();
       document.addEventListener('keydown', behind);
       const event = key('Escape');
@@ -435,7 +537,11 @@ describe('TooltipHost', () => {
     });
 
     it('cancels a tip that is still waiting for its delay', () => {
-      mount(<button type="button" {...tip('Close')}>x</button>);
+      mount(
+        <button type="button" {...tip('Close')}>
+          x
+        </button>,
+      );
       pointer('pointerover', document.querySelector('button')!);
       advance(200);
       key('Escape');
@@ -444,7 +550,11 @@ describe('TooltipHost', () => {
     });
 
     it('does not bring the tip back for the same hover or focus, and does once pointer and focus have left', async () => {
-      mount(<button type="button" {...tip('Close')}>x</button>);
+      mount(
+        <button type="button" {...tip('Close')}>
+          x
+        </button>,
+      );
       const trigger = document.querySelector('button')!;
       hover(trigger);
       key('Escape');
@@ -461,7 +571,11 @@ describe('TooltipHost', () => {
     });
 
     it('ignores other keys, and an Escape that an input method composes', () => {
-      mount(<button type="button" {...tip('Close')}>x</button>);
+      mount(
+        <button type="button" {...tip('Close')}>
+          x
+        </button>,
+      );
       hover(document.querySelector('button')!);
       key('Enter');
       key('Tab');
@@ -472,7 +586,7 @@ describe('TooltipHost', () => {
     it('leaves an Escape that something registered before it already handled alone', () => {
       // A listener on the window that comes first, as a dialog's would, and handles the press.
       const handler = (event: Event) => {
-        event.preventDefault(); 
+        event.preventDefault();
       };
 
       window.addEventListener('keydown', handler, true);
@@ -490,7 +604,11 @@ describe('TooltipHost', () => {
 
   describe('closing', () => {
     it('on a press of the trigger, which also ends the episode', () => {
-      mount(<button type="button" {...tip('Refresh list')}>Refresh</button>);
+      mount(
+        <button type="button" {...tip('Refresh list')}>
+          Refresh
+        </button>,
+      );
       const trigger = document.querySelector('button')!;
       hover(trigger);
       pointer('pointerdown', trigger);
@@ -501,7 +619,11 @@ describe('TooltipHost', () => {
     });
 
     it('but not on a press of a control that is unavailable: its press does nothing, so its reason stays', () => {
-      mount(<button type="button" aria-disabled="true" {...tip('Refreshing')}>Refresh</button>);
+      mount(
+        <button type="button" aria-disabled="true" {...tip('Refreshing')}>
+          Refresh
+        </button>,
+      );
       const trigger = document.querySelector('button')!;
       hover(trigger);
       pointer('pointerdown', trigger);
@@ -511,7 +633,11 @@ describe('TooltipHost', () => {
     });
 
     it('on a click of the trigger, which is how a key activates it', () => {
-      mount(<button type="button" {...tip('Refresh list')}>Refresh</button>);
+      mount(
+        <button type="button" {...tip('Refresh list')}>
+          Refresh
+        </button>,
+      );
       const trigger = document.querySelector('button')!;
       hover(trigger);
       act(() => {
@@ -521,7 +647,11 @@ describe('TooltipHost', () => {
     });
 
     it('on a press anywhere else', () => {
-      mount(<button type="button" {...tip('Refresh list')}>Refresh</button>);
+      mount(
+        <button type="button" {...tip('Refresh list')}>
+          Refresh
+        </button>,
+      );
       hover(document.querySelector('button')!);
       pointer('pointerdown', document.body);
       expect(isOpen()).toBe(false);
@@ -533,7 +663,9 @@ describe('TooltipHost', () => {
       mount(
         <>
           <div id="region">
-            <button type="button" {...tip('Refresh list')}>Refresh</button>
+            <button type="button" {...tip('Refresh list')}>
+              Refresh
+            </button>
           </div>
           <div id="elsewhere" />
         </>,
@@ -562,7 +694,11 @@ describe('TooltipHost', () => {
     });
 
     it('when the window resizes or loses focus', () => {
-      mount(<button type="button" {...tip('Refresh list')}>Refresh</button>);
+      mount(
+        <button type="button" {...tip('Refresh list')}>
+          Refresh
+        </button>,
+      );
       const trigger = document.querySelector('button')!;
       hover(trigger);
       act(() => {
@@ -581,7 +717,9 @@ describe('TooltipHost', () => {
       const view = render(
         <>
           <TooltipHost />
-          <button type="button" {...tip('Refresh list')}>Refresh</button>
+          <button type="button" {...tip('Refresh list')}>
+            Refresh
+          </button>
         </>,
       );
       measure(120, 34);
@@ -596,7 +734,9 @@ describe('TooltipHost', () => {
       const view = render(
         <>
           <TooltipHost />
-          <button type="button" {...tip('Created 4 days ago')}>4d</button>
+          <button type="button" {...tip('Created 4 days ago')}>
+            4d
+          </button>
         </>,
       );
       measure(120, 34);
@@ -605,7 +745,9 @@ describe('TooltipHost', () => {
       view.rerender(
         <>
           <TooltipHost />
-          <button type="button" {...tip('Created 5 days ago')}>5d</button>
+          <button type="button" {...tip('Created 5 days ago')}>
+            5d
+          </button>
         </>,
       );
       await flush();
@@ -616,7 +758,11 @@ describe('TooltipHost', () => {
     });
 
     it('when the trigger opens a popup of its own, and never opens while it holds one', async () => {
-      mount(<button type="button" aria-expanded="false" {...tip('Columns')}>Columns</button>);
+      mount(
+        <button type="button" aria-expanded="false" {...tip('Columns')}>
+          Columns
+        </button>,
+      );
       const trigger = document.querySelector('button')!;
       hover(trigger);
       expect(isOpen()).toBe(true);
@@ -633,7 +779,9 @@ describe('TooltipHost', () => {
     it('stays shut for a trigger inside an inert region', () => {
       mount(
         <div inert>
-          <button type="button" {...tip('Refresh list')}>Refresh</button>
+          <button type="button" {...tip('Refresh list')}>
+            Refresh
+          </button>
         </div>,
       );
       hover(document.querySelector('button')!, 1000);
@@ -659,7 +807,9 @@ describe('TooltipHost', () => {
     it('keeps a tip when the scrolls around its trigger leave it where it was: a head that sticks, a control that is fixed', () => {
       mount(
         <div id="list">
-          <button type="button" {...tip('Time')}>Time</button>
+          <button type="button" {...tip('Time')}>
+            Time
+          </button>
         </div>,
       );
       const trigger = document.querySelector('button')!;
@@ -680,7 +830,9 @@ describe('TooltipHost', () => {
     it('lets a tip that is waiting open on time while the scrolls around its trigger leave it where it was: a list at 20 lines a second never showed one', () => {
       mount(
         <div id="list">
-          <button type="button" {...tip('Time')}>Time</button>
+          <button type="button" {...tip('Time')}>
+            Time
+          </button>
         </div>,
       );
       const trigger = document.querySelector('button')!;
@@ -700,7 +852,9 @@ describe('TooltipHost', () => {
     it('cancels a tip that is waiting when the scroll moves its trigger, and nothing opens for it later', () => {
       mount(
         <div id="list">
-          <button type="button" {...tip('Time')}>Time</button>
+          <button type="button" {...tip('Time')}>
+            Time
+          </button>
         </div>,
       );
       const trigger = document.querySelector('button')!;
@@ -716,7 +870,9 @@ describe('TooltipHost', () => {
     it('does not open a tip for a trigger that moved while it waited, though no scroll event has reached it yet: the pointer is not on it', () => {
       mount(
         <div id="list">
-          <button type="button" {...tip('Time')}>Time</button>
+          <button type="button" {...tip('Time')}>
+            Time
+          </button>
         </div>,
       );
       const trigger = document.querySelector('button')!;
@@ -731,7 +887,9 @@ describe('TooltipHost', () => {
     it('allows a pixel of rounding: a trigger a fraction off is where it was, one 2 px off is not', () => {
       mount(
         <div id="list">
-          <button type="button" {...tip('Time')}>Time</button>
+          <button type="button" {...tip('Time')}>
+            Time
+          </button>
         </div>,
       );
       const trigger = document.querySelector('button')!;
@@ -748,7 +906,9 @@ describe('TooltipHost', () => {
     it('ends the tip of a trigger that scrolled out of the window: there is nothing left to point at', () => {
       mount(
         <div id="list">
-          <button type="button" {...tip('Time')}>Time</button>
+          <button type="button" {...tip('Time')}>
+            Time
+          </button>
         </div>,
       );
       const trigger = document.querySelector('button')!;
@@ -763,7 +923,9 @@ describe('TooltipHost', () => {
     it('costs nothing while no tip is shown or waiting: no layout is read for a scroll, however many there are, and no frame is asked for', () => {
       mount(
         <div id="list">
-          <button type="button" {...tip('Time')}>Time</button>
+          <button type="button" {...tip('Time')}>
+            Time
+          </button>
         </div>,
       );
       const reads = vi.spyOn(Element.prototype, 'getBoundingClientRect');
@@ -790,13 +952,22 @@ describe('TooltipHost', () => {
       mount(
         <>
           <div id="list">
-            <button type="button" {...tip('Time')}>Time</button>
+            <button type="button" {...tip('Time')}>
+              Time
+            </button>
           </div>
           <div id="elsewhere" />
         </>,
       );
       const trigger = document.querySelector('button')!;
-      const reads = vi.fn(() => ({ ...WHERE, right: WHERE.left + WHERE.width, bottom: WHERE.top + WHERE.height, x: WHERE.left, y: WHERE.top, toJSON: () => WHERE }));
+      const reads = vi.fn(() => ({
+        ...WHERE,
+        right: WHERE.left + WHERE.width,
+        bottom: WHERE.top + WHERE.height,
+        x: WHERE.left,
+        y: WHERE.top,
+        toJSON: () => WHERE,
+      }));
       trigger.getBoundingClientRect = reads;
       hover(trigger);
       reads.mockClear();
@@ -825,7 +996,8 @@ describe('TooltipHost', () => {
         return rows;
       };
 
-      const underPointer = (rows: readonly HTMLElement[], offset: number) => defined(rows[Math.floor((POINTER_Y + offset) / ROW)]);
+      const underPointer = (rows: readonly HTMLElement[], offset: number) =>
+        defined(rows[Math.floor((POINTER_Y + offset) / ROW)]);
       const mountRows = () =>
         mount(
           <div id="list">
@@ -926,7 +1098,9 @@ describe('TooltipHost', () => {
     it('ends the tip of a focused trigger the scroll moves, and keeps it when the scroll leaves it where it was', async () => {
       mount(
         <div id="list">
-          <button type="button" {...tip('Time')}>Time</button>
+          <button type="button" {...tip('Time')}>
+            Time
+          </button>
         </div>,
       );
       const trigger = document.querySelector('button')!;
@@ -943,7 +1117,11 @@ describe('TooltipHost', () => {
 
   describe('what the trigger keeps', () => {
     it('is described by the tip while it is open, beside the descriptions it had, and as it was after', () => {
-      mount(<button type="button" aria-describedby="note" {...tip('Refresh list')}>Refresh</button>);
+      mount(
+        <button type="button" aria-describedby="note" {...tip('Refresh list')}>
+          Refresh
+        </button>,
+      );
       const trigger = document.querySelector('button')!;
       hover(trigger);
       expect(trigger.getAttribute('aria-describedby')).toBe(`note ${host().id}`);
@@ -962,11 +1140,21 @@ describe('TooltipHost', () => {
     it('gets no description when its name and its description together are the text, and one when the text says more', () => {
       mount(
         <>
-          <button type="button" aria-label="Profiling" aria-describedby="state" {...tip('Profiling, capturing CPU')} />
+          <button
+            type="button"
+            aria-label="Profiling"
+            aria-describedby="state"
+            {...tip('Profiling, capturing CPU')}
+          />
           <span id="state" hidden>
             capturing CPU
           </span>
-          <button type="button" aria-label="Sync" aria-describedby="state" {...tip('Sync, capturing CPU and more')} />
+          <button
+            type="button"
+            aria-label="Sync"
+            aria-describedby="state"
+            {...tip('Sync, capturing CPU and more')}
+          />
         </>,
       );
       const said = document.querySelector<HTMLButtonElement>('button[aria-label="Profiling"]')!;
@@ -982,7 +1170,11 @@ describe('TooltipHost', () => {
     });
 
     it('never gets a native title, and its attributes are its own after', () => {
-      mount(<button type="button" {...tip('Refresh list')}>Refresh</button>);
+      mount(
+        <button type="button" {...tip('Refresh list')}>
+          Refresh
+        </button>,
+      );
       const trigger = document.querySelector('button')!;
       const before = trigger.getAttributeNames().sort();
       hover(trigger);
@@ -1000,7 +1192,15 @@ describe('TooltipHost', () => {
     };
 
     it('shows the full text of a clipping element that is cut, and nothing while it fits', () => {
-      mount(<span data-ov-clip="" data-ov-full="cart-api-7d8c6f49b-f8q4m" style={{ overflow: 'hidden' }}>cart-api…f8q4m</span>);
+      mount(
+        <span
+          data-ov-clip=""
+          data-ov-full="cart-api-7d8c6f49b-f8q4m"
+          style={{ overflow: 'hidden' }}
+        >
+          cart-api…f8q4m
+        </span>,
+      );
       const name = document.querySelector('span')!;
       cut(name, 100, 100);
       hover(name, 1000);
@@ -1013,7 +1213,15 @@ describe('TooltipHost', () => {
     });
 
     it('measures when the pointer arrives, not before: the same name is cut after a resize', () => {
-      mount(<span data-ov-clip="" data-ov-full="cart-api-7d8c6f49b-f8q4m" style={{ overflow: 'hidden' }}>cart-api…f8q4m</span>);
+      mount(
+        <span
+          data-ov-clip=""
+          data-ov-full="cart-api-7d8c6f49b-f8q4m"
+          style={{ overflow: 'hidden' }}
+        >
+          cart-api…f8q4m
+        </span>,
+      );
       const name = document.querySelector('span')!;
       cut(name, 100, 100);
       hover(name, 1000);
@@ -1029,7 +1237,11 @@ describe('TooltipHost', () => {
     });
 
     it('allows a pixel of rounding: a cut is wider than the box by more than 1 px', () => {
-      mount(<span data-ov-clip="" data-ov-full="name" style={{ overflow: 'hidden' }}>name</span>);
+      mount(
+        <span data-ov-clip="" data-ov-full="name" style={{ overflow: 'hidden' }}>
+          name
+        </span>,
+      );
       const name = document.querySelector('span')!;
       cut(name, 101, 100);
       hover(name, 1000);
@@ -1041,7 +1253,11 @@ describe('TooltipHost', () => {
     });
 
     it('does not call text cut when nothing is clipped: overflow visible paints outside the box', () => {
-      mount(<span data-ov-clip="" data-ov-full="name">name</span>);
+      mount(
+        <span data-ov-clip="" data-ov-full="name">
+          name
+        </span>,
+      );
       const name = document.querySelector('span')!;
       cut(name, 300, 100);
       hover(name, 1000);
@@ -1057,7 +1273,11 @@ describe('TooltipHost', () => {
       };
 
       it('shows the full text of a clipping element whose lines are cut, though its width fits, and nothing while its lines fit', () => {
-        mount(<span data-ov-clip="" style={{ overflow: 'hidden' }}>The first two lines of a description that goes on</span>);
+        mount(
+          <span data-ov-clip="" style={{ overflow: 'hidden' }}>
+            The first two lines of a description that goes on
+          </span>,
+        );
         const text = document.querySelector('span')!;
         cut(text, 280, 280);
         tall(text, 32, 32);
@@ -1071,7 +1291,11 @@ describe('TooltipHost', () => {
       });
 
       it('allows a pixel of rounding in height as in width: a cut is taller inside than the box by more than 1 px', () => {
-        mount(<span data-ov-clip="" data-ov-full="description" style={{ overflow: 'hidden' }}>description</span>);
+        mount(
+          <span data-ov-clip="" data-ov-full="description" style={{ overflow: 'hidden' }}>
+            description
+          </span>,
+        );
         const text = document.querySelector('span')!;
         cut(text, 280, 280);
         tall(text, 33, 32);
@@ -1084,7 +1308,11 @@ describe('TooltipHost', () => {
       });
 
       it('does not call a box cut in height when nothing is clipped: overflow visible paints outside the box', () => {
-        mount(<span data-ov-clip="" data-ov-full="description">description</span>);
+        mount(
+          <span data-ov-clip="" data-ov-full="description">
+            description
+          </span>,
+        );
         const text = document.querySelector('span')!;
         cut(text, 280, 280);
         tall(text, 48, 32);
@@ -1093,7 +1321,11 @@ describe('TooltipHost', () => {
       });
 
       it('measures when the pointer arrives: the same description is cut after a resize narrows its box', () => {
-        mount(<span data-ov-clip="" data-ov-full="description" style={{ overflow: 'hidden' }}>description</span>);
+        mount(
+          <span data-ov-clip="" data-ov-full="description" style={{ overflow: 'hidden' }}>
+            description
+          </span>,
+        );
         const text = document.querySelector('span')!;
         cut(text, 280, 280);
         tall(text, 32, 32);
@@ -1107,7 +1339,12 @@ describe('TooltipHost', () => {
     });
 
     it('takes the text of the element when it names no full text', () => {
-      mount(<span data-ov-clip="" style={{ overflow: 'hidden' }}>  Last   seen  4 days ago </span>);
+      // A string, so that the formatter cannot collapse the spaces the part has to collapse.
+      mount(
+        <span data-ov-clip="" style={{ overflow: 'hidden' }}>
+          {'  Last   seen  4 days ago '}
+        </span>,
+      );
       const name = document.querySelector('span')!;
       cut(name, 200, 100);
       hover(name);
@@ -1115,7 +1352,11 @@ describe('TooltipHost', () => {
     });
 
     it('closes when the text node of a cut label changes in place: no element is added or removed, only the data of the node', async () => {
-      mount(<span data-ov-clip="" style={{ overflow: 'hidden' }}>Last seen 4 days ago</span>);
+      mount(
+        <span data-ov-clip="" style={{ overflow: 'hidden' }}>
+          Last seen 4 days ago
+        </span>,
+      );
       const name = document.querySelector('span')!;
       cut(name, 200, 100);
       hover(name);
@@ -1129,7 +1370,11 @@ describe('TooltipHost', () => {
 
     it('is also reached by keyboard focus inside it', async () => {
       mount(
-        <span data-ov-clip="" data-ov-full="cart-api-7d8c6f49b-f8q4m" style={{ overflow: 'hidden' }}>
+        <span
+          data-ov-clip=""
+          data-ov-full="cart-api-7d8c6f49b-f8q4m"
+          style={{ overflow: 'hidden' }}
+        >
           <a href="#x">cart-api…f8q4m</a>
         </span>,
       );
@@ -1143,8 +1388,12 @@ describe('TooltipHost', () => {
     it('gives no description to what already holds the text, and an explicit tip is always shown', () => {
       mount(
         <>
-          <span data-ov-clip="" data-ov-full="a-long-name" style={{ overflow: 'hidden' }}>a-long…name</span>
-          <span data-ov-clip="" style={{ overflow: 'hidden' }} {...tip('Created 4 days ago')}>4d</span>
+          <span data-ov-clip="" data-ov-full="a-long-name" style={{ overflow: 'hidden' }}>
+            a-long…name
+          </span>
+          <span data-ov-clip="" style={{ overflow: 'hidden' }} {...tip('Created 4 days ago')}>
+            4d
+          </span>
         </>,
       );
       const [name, age] = Array.from(document.querySelectorAll('span'));
@@ -1160,7 +1409,9 @@ describe('TooltipHost', () => {
     it('lets the nearest element decide: a name that fits does not fall through to a tip around it', () => {
       mount(
         <span {...tip('The row')}>
-          <span data-ov-clip="" data-ov-full="short" style={{ overflow: 'hidden' }}>short</span>
+          <span data-ov-clip="" data-ov-full="short" style={{ overflow: 'hidden' }}>
+            short
+          </span>
         </span>,
       );
       const inner = document.querySelector('[data-ov-clip]')!;
@@ -1172,7 +1423,11 @@ describe('TooltipHost', () => {
 
   describe('placement', () => {
     it('puts the tip where place() says, and says on which side', () => {
-      mount(<button type="button" {...tip('Refresh list')}>Refresh</button>);
+      mount(
+        <button type="button" {...tip('Refresh list')}>
+          Refresh
+        </button>,
+      );
       const trigger = document.querySelector('button')!;
       layout(trigger, { left: 400, top: 300, width: 100, height: 28 });
       hover(trigger);
@@ -1181,11 +1436,105 @@ describe('TooltipHost', () => {
       expect(host().getAttribute('data-placement')).toBe('bottom');
     });
 
+    it('keeps the tip beside a vertical toolbar, where the pointer does not travel down through it', () => {
+      mount(
+        <div role="toolbar" aria-orientation="vertical">
+          <button type="button" id="col" {...tip('Wrap lines')}>
+            w
+          </button>
+        </div>,
+      );
+      const trigger = document.getElementById('col')!;
+      layout(trigger, { left: 140, top: 850, width: 28, height: 28 });
+      hover(trigger);
+      expect(host().getAttribute('data-placement')).toBe('right');
+      expect(host().style.left).toBe(`${140 + 28 + GAP}px`);
+      expect(host().style.top).toBe(`${850 + (28 - 34) / 2}px`);
+    });
+
+    it('takes a toolbar near the right edge of the window on its left instead', () => {
+      mount(
+        <div role="toolbar" aria-orientation="vertical">
+          <button type="button" id="col" {...tip('Wrap lines')}>
+            w
+          </button>
+        </div>,
+      );
+      const trigger = document.getElementById('col')!;
+      layout(trigger, { left: 1300, top: 300, width: 28, height: 28 });
+      hover(trigger);
+      expect(host().getAttribute('data-placement')).toBe('left');
+      expect(host().style.left).toBe(`${1300 - GAP - 120}px`);
+    });
+
+    it('keeps the default order for a horizontal toolbar: its tip never stands between it and the next control', () => {
+      mount(
+        <div role="toolbar" aria-orientation="horizontal">
+          <button type="button" id="row" {...tip('Find')}>
+            f
+          </button>
+        </div>,
+      );
+      const trigger = document.getElementById('row')!;
+      layout(trigger, { left: 400, top: 300, width: 28, height: 28 });
+      hover(trigger);
+      expect(host().getAttribute('data-placement')).toBe('bottom');
+    });
+
+    it('reads the orientation of the bar a trigger stands in: a horizontal bar nested in a vertical one keeps its tips below', () => {
+      mount(
+        <div role="toolbar" aria-orientation="vertical">
+          <div role="toolbar" aria-orientation="horizontal">
+            <button type="button" id="inner" {...tip('Find')}>
+              f
+            </button>
+          </div>
+        </div>,
+      );
+      const trigger = document.getElementById('inner')!;
+      layout(trigger, { left: 140, top: 300, width: 28, height: 28 });
+      hover(trigger);
+      expect(host().getAttribute('data-placement')).toBe('bottom');
+    });
+
+    it('reads the side a group names, so a column that is not a toolbar can ask too', () => {
+      mount(
+        <nav data-ov-tip-side="right">
+          <button type="button" id="item" {...tip('Resources')}>
+            r
+          </button>
+        </nav>,
+      );
+      const trigger = document.getElementById('item')!;
+      layout(trigger, { left: 20, top: 300, width: 28, height: 28 });
+      hover(trigger);
+      expect(host().getAttribute('data-placement')).toBe('right');
+      expect(host().style.left).toBe(`${20 + 28 + GAP}px`);
+    });
+
+    it('ignores a side no engine can place on: the nearest named side wins', () => {
+      mount(
+        <div data-ov-tip-side="north">
+          <button type="button" id="item" {...tip('Resources')} data-ov-tip-side="right">
+            r
+          </button>
+        </div>,
+      );
+      const trigger = document.getElementById('item')!;
+      layout(trigger, { left: 20, top: 300, width: 28, height: 28 });
+      hover(trigger);
+      expect(host().getAttribute('data-placement')).toBe('right');
+    });
+
     it('goes above near the bottom of the window and keeps 8 px from the edge near a side', () => {
       mount(
         <>
-          <button type="button" id="low" {...tip('Low')}>l</button>
-          <button type="button" id="edge" {...tip('Edge')}>e</button>
+          <button type="button" id="low" {...tip('Low')}>
+            l
+          </button>
+          <button type="button" id="edge" {...tip('Edge')}>
+            e
+          </button>
         </>,
       );
       const low = document.getElementById('low')!;
@@ -1201,18 +1550,29 @@ describe('TooltipHost', () => {
     });
 
     it('limits its height, and says so, when no side has room for all of it', () => {
-      mount(<button type="button" {...tip('A very long text')}>x</button>);
+      mount(
+        <button type="button" {...tip('A very long text')}>
+          x
+        </button>,
+      );
       measure(280, 700);
       const trigger = document.querySelector('button')!;
       layout(trigger, { left: 100, top: 300, width: 1200, height: 28 });
-      Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 800 });
+      Object.defineProperty(document.documentElement, 'clientHeight', {
+        configurable: true,
+        value: 800,
+      });
       hover(trigger);
       expect(host().style.maxHeight).toBe(`${800 - MARGIN - GAP - 328}px`);
       expect(host().getAttribute('data-ov-clamped')).toBe('true');
     });
 
     it('puts its text in one inner element, so that the host itself never scrolls and keeps its bridge to the trigger', () => {
-      mount(<button type="button" {...tip('Refresh list')}>x</button>);
+      mount(
+        <button type="button" {...tip('Refresh list')}>
+          x
+        </button>,
+      );
       hover(document.querySelector('button')!);
       const body = host().querySelector('[data-ov-tip-body]');
       expect(host().children).toHaveLength(1);
@@ -1223,14 +1583,21 @@ describe('TooltipHost', () => {
     it('starts the next placement clean: no height limit left over from the last tip', () => {
       mount(
         <>
-          <button type="button" id="a" {...tip('A')}>a</button>
-          <button type="button" id="b" {...tip('B')}>b</button>
+          <button type="button" id="a" {...tip('A')}>
+            a
+          </button>
+          <button type="button" id="b" {...tip('B')}>
+            b
+          </button>
         </>,
       );
       measure(280, 700);
       layout(document.getElementById('a')!, { left: 100, top: 300, width: 1200, height: 28 });
       layout(document.getElementById('b')!, { left: 100, top: 20, width: 100, height: 28 });
-      Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 800 });
+      Object.defineProperty(document.documentElement, 'clientHeight', {
+        configurable: true,
+        value: 800,
+      });
       hover(document.getElementById('a')!);
       expect(host().style.maxHeight).not.toBe('');
       leave(document.getElementById('a')!);
@@ -1247,7 +1614,11 @@ describe('TooltipHost', () => {
       const renders = vi.fn();
       function Trigger() {
         renders();
-        return <button type="button" {...tip('Refresh list')}>Refresh</button>;
+        return (
+          <button type="button" {...tip('Refresh list')}>
+            Refresh
+          </button>
+        );
       }
 
       mount(
@@ -1265,7 +1636,11 @@ describe('TooltipHost', () => {
     });
 
     it('writes nothing to the document root or the body while it opens, moves and closes', () => {
-      mount(<button type="button" {...tip('Refresh list')}>Refresh</button>);
+      mount(
+        <button type="button" {...tip('Refresh list')}>
+          Refresh
+        </button>,
+      );
       const records: MutationRecord[] = [];
       const observer = new MutationObserver((list) => records.push(...list));
       observer.observe(document.documentElement, { attributes: true });
@@ -1278,7 +1653,9 @@ describe('TooltipHost', () => {
       observer.disconnect();
       expect(records).toEqual([]);
       expect(document.documentElement.getAttribute('style')).toBeNull();
-      expect([...document.documentElement.style].filter((property) => property.startsWith('--'))).toEqual([]);
+      expect(
+        [...document.documentElement.style].filter((property) => property.startsWith('--')),
+      ).toEqual([]);
     });
   });
 });
@@ -1333,7 +1710,11 @@ describe('a part that holds a value the page keeps only while it is asked for', 
   });
 
   it('leaves no text in the page when a tip closes', () => {
-    mount(<button type="button" {...tip('Reveal DB_PASSWORD')}>x</button>);
+    mount(
+      <button type="button" {...tip('Reveal DB_PASSWORD')}>
+        x
+      </button>,
+    );
     const trigger = document.querySelector('button');
     hover(trigger as Element);
     expect(host().textContent).toBe('Reveal DB_PASSWORD');
@@ -1361,5 +1742,61 @@ describe('a part that holds a value the page keeps only while it is asked for', 
     fireEvent.click(document.querySelector('button[aria-label="Hide DB_PASSWORD"]')!);
     await flush();
     expect(document.documentElement.outerHTML.split(SECRET).length - 1).toBe(0);
+  });
+});
+
+describe('a row that a link covers', () => {
+  it('says in its tip each part under the link that is cut, however short, beside what it says itself', () => {
+    const { container } = render(
+      <>
+        <TooltipHost />
+        <div data-ov-tip="Ready" data-ov-tip-covers="">
+          <a href="#x">Open</a>
+          <span style={{ overflow: 'hidden' }}>Pending</span>
+          <span style={{ overflow: 'hidden' }}>whole</span>
+        </div>
+      </>,
+    );
+    const [cut] = container.querySelectorAll('span');
+    Object.defineProperty(cut, 'scrollWidth', { configurable: true, value: 80 });
+    Object.defineProperty(cut, 'clientWidth', { configurable: true, value: 40 });
+    hover(container.querySelector('a') ?? undefined);
+    expect(isOpen()).toBe(true);
+    expect(host().textContent).toBe('Ready\nPending');
+  });
+
+  it('says the same over a part that only clips as over the link', () => {
+    const { container } = render(
+      <>
+        <TooltipHost />
+        <div data-ov-tip="Ready" data-ov-tip-covers="">
+          <span data-ov-clip="" style={{ overflow: 'hidden' }}>
+            A long title
+          </span>
+        </div>
+      </>,
+    );
+    const title = container.querySelector('span')!;
+    Object.defineProperty(title, 'scrollWidth', { configurable: true, value: 80 });
+    Object.defineProperty(title, 'clientWidth', { configurable: true, value: 40 });
+    hover(title);
+    expect(host().textContent).toBe('Ready\nA long title');
+  });
+
+  it("says a cut part whose letters stand inside a word of the row's own tip", () => {
+    const { container } = render(
+      <>
+        <TooltipHost />
+        <div data-ov-tip="illegal service" data-ov-tip-covers="">
+          <a href="#x">Open</a>
+          <span style={{ overflow: 'hidden' }}>legal</span>
+        </div>
+      </>,
+    );
+    const cut = container.querySelector('span')!;
+    Object.defineProperty(cut, 'scrollWidth', { configurable: true, value: 80 });
+    Object.defineProperty(cut, 'clientWidth', { configurable: true, value: 40 });
+    hover(container.querySelector('a') ?? undefined);
+    expect(host().textContent).toBe('illegal service\nlegal');
   });
 });

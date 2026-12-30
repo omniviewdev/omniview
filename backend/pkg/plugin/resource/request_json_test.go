@@ -90,7 +90,7 @@ func TestResolveReferenceJSONRejectsAmbiguousInput(t *testing.T) {
 func actionJSONBinding(t *testing.T, ctrl *controller) (*actions.Service, context.Context) {
 	t.Helper()
 	windows, open := newActionTestWindows(t.Context(), t, ctrl.RetireSourceOwner)
-	return actions.NewService(ctrl, windows, nil), open(1)
+	return actions.NewService(ctrl, windows, nil, actions.NewHostCatalog()), open(1)
 }
 
 func TestActionListReturnsLosslessCatalogJSON(t *testing.T) {
@@ -224,7 +224,7 @@ func TestActionDiscoveryRejectsOverdeepDescriptorJSON(t *testing.T) {
 	_, err = ctrl.GetActions(testInvocationContext(), "p1", route, "pods")
 	require.NoError(t, err, "fixture must pass typed catalog admission")
 
-	catalogRoute := actions.CatalogRoute(route)
+	catalogRoute := actions.CatalogRoute{Connection: route.Connection, Owner: ""}
 	encoded, err := binding.List(ctx, "p1", catalogRoute, "pods")
 	require.Equal(t, "RESOURCE_LIMIT", requireAppError(t, err).Code)
 	require.Empty(t, encoded)

@@ -1,12 +1,57 @@
-import { PagedPicker, SourceChips, type LogFeedSource, type MenuItem, type PagedPickerFacetPage, type PagedPickerFacetRequest, type PagedPickerPage, type PagedPickerRequest, type PagedPickerResult, type PagedPickerRow, type SourceChipsChange, type SourceChipsProps } from '@omniviewdev/kit';
+import {
+  PagedPicker,
+  SourceChips,
+  type LogFeedSource,
+  type MenuItem,
+  type PagedPickerFacetPage,
+  type PagedPickerFacetRequest,
+  type PagedPickerPage,
+  type PagedPickerRequest,
+  type PagedPickerResult,
+  type PagedPickerRow,
+  type SourceChipsChange,
+  type SourceChipsProps,
+} from '@omniviewdev/kit';
 import { useMemo, useState, useSyncExternalStore, type ReactElement, type RefObject } from 'react';
-import { DEFAULT_SELECTION, type LogSelectionResult, type LogSourceCatalog, type LogSourceSelection } from './catalog';
+import {
+  DEFAULT_SELECTION,
+  type LogSelectionResult,
+  type LogSourceCatalog,
+  type LogSourceSelection,
+} from './catalog';
 import { createLogChoice } from './choice';
 import type { LogFeedHandle, LogSourceListing } from './feed';
 import { localFacetValues, localPageOf } from './local';
 import type { LogFeedStatusStore } from './LogStreams';
-import { fixedSelection, grownKnown, hiddenIds, shownIds, type KnownSources, type ViewInput } from './shown';
-import { emptyNoticeOf, endedNoticeOf, failureOf, footerText, isOver, leftIn, onlyThis, PICKER_STATES, raiseLimitOf, retrySteps, rowOf, sameSelection, statusNoteOf, triggerText, turnedAllOn, turnedOff, turnedOn, withReasons } from './sources';
+import {
+  fixedSelection,
+  grownKnown,
+  hiddenIds,
+  shownIds,
+  type KnownSources,
+  type ViewInput,
+} from './shown';
+import {
+  emptyNoticeOf,
+  endedNoticeOf,
+  failureOf,
+  footerText,
+  isOver,
+  leftIn,
+  onlyThis,
+  PICKER_STATES,
+  raiseLimitOf,
+  retrySteps,
+  rowOf,
+  sameSelection,
+  statusNoteOf,
+  triggerText,
+  turnedAllOn,
+  turnedOff,
+  turnedOn,
+  waitingNoticeOf,
+  withReasons,
+} from './sources';
 
 // The sources of a Logs session as the host's body draws and runs them (LOGS-MS S4b): the strip in the log's filter row (a chip for each source while they fit, one summary button that opens the picker when they do not), the picker
 // over the feed's catalog, the choice the person makes and what the feed is told of it, the sources whose lines the view does not draw, and the two sentences the host gives the view (why nothing streams, how the session ended or
@@ -42,6 +87,8 @@ export type LogSourcesView = {
   readonly hiddenSources: ReadonlySet<string>;
   /** Why nothing streams, when every selected source failed. */
   readonly emptyNotice: string | undefined;
+  /** The notice says what the sources wait for before they start: the way to the page of what is read goes with it. */
+  readonly waiting: boolean;
   /** What the status strip says after the state. */
   readonly statusNote: string | undefined;
   /** The list asks to choose sources: the picker opens, or the chips take the focus. Absent while there is no strip. */
@@ -56,12 +103,35 @@ const STATE_IDS: ReadonlySet<string> = new Set(PICKER_STATES.map((state) => stat
 const isState = (id: string): id is NonNullable<LogSourceListing['state']> => STATE_IDS.has(id);
 
 /** A page of the feed's catalog for the picker: the rows the feed lists for the query, its counts and the values of each dimension that come with the first page. */
-async function loadPage(catalog: LogSourceCatalog, request: PagedPickerRequest, signal: AbortSignal, limit: number | undefined): Promise<PagedPickerPage> {
-  const page = await catalog.list({ text: request.text, where: request.where, states: request.states.length === 0 ? undefined : request.states.filter(isState) }, request.cursor, signal);
-  return { rows: page.sources.map((row) => rowOf(row, limit)), next: page.next, total: page.total, matching: page.matching, facets: page.facets };
+async function loadPage(
+  catalog: LogSourceCatalog,
+  request: PagedPickerRequest,
+  signal: AbortSignal,
+  limit: number | undefined,
+): Promise<PagedPickerPage> {
+  const page = await catalog.list(
+    {
+      text: request.text,
+      where: request.where,
+      states: request.states.length === 0 ? undefined : request.states.filter(isState),
+    },
+    request.cursor,
+    signal,
+  );
+  return {
+    rows: page.sources.map((row) => rowOf(row, limit)),
+    next: page.next,
+    total: page.total,
+    matching: page.matching,
+    facets: page.facets,
+  };
 }
 
-async function loadFacetValues(catalog: LogSourceCatalog, request: PagedPickerFacetRequest, signal: AbortSignal): Promise<PagedPickerFacetPage> {
+async function loadFacetValues(
+  catalog: LogSourceCatalog,
+  request: PagedPickerFacetRequest,
+  signal: AbortSignal,
+): Promise<PagedPickerFacetPage> {
   return catalog.facetValues(request.key, request.text, request.cursor, signal);
 }
 
@@ -86,16 +156,31 @@ function sameMembers(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
  * has the view's own filter: the person's selection over the sources the feed listed, where a press only hides lines and the feed is asked for nothing (`shown.ts`). A session that is over starts that filter from what the strip showed
  * while it ran.
  */
-export function useLogSources({ feed, status, initial, select, root, news, onChange }: LogSourcesInput): LogSourcesView {
+export function useLogSources({
+  feed,
+  status,
+  initial,
+  select,
+  root,
+  news,
+  onChange,
+}: LogSourcesInput): LogSourcesView {
   const snapshot = useSyncExternalStore(status.subscribe, status.getSnapshot);
   const canSelect = (): boolean => !isOver(status.getSnapshot());
-  const [made, setMade] = useState(() => ({ feed, choice: createLogChoice(initial, feed.sources === undefined ? undefined : select, canSelect) }));
+  const [made, setMade] = useState(() => ({
+    feed,
+    choice: createLogChoice(initial, feed.sources === undefined ? undefined : select, canSelect),
+  }));
   let { choice } = made;
   if (made.feed !== feed) {
     // The session has another feed (the log was read again): it starts from what the reader chose, the selection it was opened with, the sources hidden in the view alone and the view's own filter, and from nothing else: the
     // calls that were on their way went to the feed that is gone, and the revision its answers named is not the new feed's (state adjusted while rendering).
     const before = choice.getSnapshot();
-    choice = createLogChoice(before.selection, feed.sources === undefined ? undefined : select, canSelect);
+    choice = createLogChoice(
+      before.selection,
+      feed.sources === undefined ? undefined : select,
+      canSelect,
+    );
     choice.hide(before.hidden, true);
     if (before.view !== undefined) {
       choice.setView(before.view);
@@ -124,24 +209,46 @@ export function useLogSources({ feed, status, initial, select, root, news, onCha
   const live = calls !== undefined;
 
   // A source the feed lists for the first time is remembered at once, in the render that heard of it (state adjusted while rendering, as React documents it: the render is run again with it before anything is drawn).
-  const seen = grownKnown(known, listing);
+  // Of a feed whose access ended, nothing that it named is kept.
+  const seen = snapshot.revoked === true ? NO_KNOWN : grownKnown(known, listing);
   if (seen !== known) {
     setKnown(seen);
   }
 
   // What the person turned on and off stays on the screen while the feed has not said the same: until its calls are answered, and until the summary has the revision the answer named.
-  const waiting = mine.pending > 0 || (mine.revision !== undefined && summary !== undefined && summary.revision < mine.revision);
+  const waiting =
+    mine.pending > 0 ||
+    (mine.revision !== undefined && summary !== undefined && summary.revision < mine.revision);
   const overlay = waiting ? mine.overlay : NO_OVERLAY;
 
   // The session of a feed with calls is over: its strip becomes the view's own filter, and starts from the sources the strip drew at that moment (the ones it did not hide).
   if (feed.sources !== undefined && !live && frozen === undefined) {
-    const was: ViewInput = { listing, known: seen, live: true, selection: mine.selection, overlay, reader: mine.hidden, view: DEFAULT_SELECTION };
+    const was: ViewInput = {
+      listing,
+      known: seen,
+      live: true,
+      selection: mine.selection,
+      overlay,
+      reader: mine.hidden,
+      view: DEFAULT_SELECTION,
+    };
     const hidden = hiddenIds(was, shownIds(was));
     setFrozen(fixedSelection([...seen.keys()].filter((id) => !hidden.has(id))));
   }
 
   const view = mine.view ?? frozen ?? DEFAULT_SELECTION;
-  const input = useMemo((): ViewInput => ({ listing, known: seen, live, selection: mine.selection, overlay, reader: mine.hidden, view }), [listing, seen, live, mine.selection, overlay, mine.hidden, view]);
+  const input = useMemo(
+    (): ViewInput => ({
+      listing,
+      known: seen,
+      live,
+      selection: mine.selection,
+      overlay,
+      reader: mine.hidden,
+      view,
+    }),
+    [listing, seen, live, mine.selection, overlay, mine.hidden, view],
+  );
   const shown = useMemo(() => shownIds(input), [input]);
   const hiddenNow = useMemo(() => hiddenIds(input, shown), [input, shown]);
   // The view draws its buffer again when this set changes, so it is the same set until a member changes: a new one that has the members of the one before is not kept (state adjusted while rendering).
@@ -155,11 +262,19 @@ export function useLogSources({ feed, status, initial, select, root, news, onCha
   const chipSources = useMemo(() => withReasons(listing, limit), [listing, limit]);
   // A feed with calls whose summary has no total does not say how big its catalog is: what it lists may be a part of it, and the picker is the way to the rest.
   const partial = live && summary !== undefined && summary.total === undefined;
-  const present = partial || (live ? Math.max(summary?.total ?? 0, listing.length) : listing.length) > 1;
+  const present =
+    partial || (live ? Math.max(summary?.total ?? 0, listing.length) : listing.length) > 1;
 
-  const request = (steps: readonly LogSourceSelection[], turned: ReadonlyMap<string, boolean>, withLimit?: number): void => {
+  const request = (
+    steps: readonly LogSourceSelection[],
+    turned: ReadonlyMap<string, boolean>,
+    withLimit?: number,
+  ): void => {
     onChange?.();
-    choice.request(steps.map((selection) => ({ selection, limit: withLimit })), turned);
+    choice.request(
+      steps.map((selection) => ({ selection, limit: withLimit })),
+      turned,
+    );
   };
 
   const onShownChange = (change: SourceChipsChange): void => {
@@ -203,7 +318,9 @@ export function useLogSources({ feed, status, initial, select, root, news, onCha
     }
 
     // A source that is gone from the catalog has nothing to stop: turning it off hides what it wrote, and leaves it out of the selection so that it stays off if it comes back with the same id.
-    const gone = new Set(listing.filter((listed) => listed.state === 'removed').map((listed) => listed.id));
+    const gone = new Set(
+      listing.filter((listed) => listed.state === 'removed').map((listed) => listed.id),
+    );
     const now = choice.getSnapshot();
     let selection = now.selection;
     const turned = new Map<string, boolean>();
@@ -220,7 +337,10 @@ export function useLogSources({ feed, status, initial, select, root, news, onCha
         }
       }
 
-      choice.hide([...gone].filter((id) => id !== only), true);
+      choice.hide(
+        [...gone].filter((id) => id !== only),
+        true,
+      );
       choice.hide([only], false);
     } else if (change.action === 'all') {
       // Every source that is listed and not gone from the catalog comes back at once, by the rule or the pin that takes it (`turnedAllOn`); the sources that are gone are shown again.
@@ -272,13 +392,27 @@ export function useLogSources({ feed, status, initial, select, root, news, onCha
     },
   });
 
-  const menuItems = live ? (listed: LogFeedSource): readonly MenuItem[] => (listed.state === 'failed' ? [retryItem(listed.id)] : NO_ITEMS) : undefined;
-  const rowActions = (row: PagedPickerRow): readonly MenuItem[] => (row.state === 'failed' ? [retryItem(row.id)] : NO_ITEMS);
+  const menuItems = live
+    ? (listed: LogFeedSource): readonly MenuItem[] =>
+        listed.state === 'failed' ? [retryItem(listed.id)] : NO_ITEMS
+    : undefined;
+  const rowActions = (row: PagedPickerRow): readonly MenuItem[] =>
+    row.state === 'failed' ? [retryItem(row.id)] : NO_ITEMS;
 
-  const differs = draft !== undefined && (!sameSelection(draft.selection, mine.selection) || (limit !== undefined && draft.limit !== undefined && draft.limit !== limit));
+  const differs =
+    draft !== undefined &&
+    (!sameSelection(draft.selection, mine.selection) ||
+      (limit !== undefined && draft.limit !== undefined && draft.limit !== limit));
   // What the feed says of the failures behind sources that do not stream: when failures hold sources back (and not the limit), the strip and the footer say how many failed, why and how many are held back, and the picker offers no higher limit.
-  const failure = useMemo(() => (live ? failureOf(summary, own, snapshot.stalled) : undefined), [live, summary, own, snapshot.stalled]);
-  const trigger = triggerText(live ? summary : undefined, { shown: shown.size, listed: listing.length }, failure);
+  const failure = useMemo(
+    () => (live ? failureOf(summary, own, snapshot.stalled) : undefined),
+    [live, summary, own, snapshot.stalled],
+  );
+  const trigger = triggerText(
+    live ? summary : undefined,
+    { shown: shown.size, listed: listing.length },
+    failure,
+  );
 
   const picker =
     calls === undefined ? (
@@ -308,7 +442,11 @@ export function useLogSources({ feed, status, initial, select, root, news, onCha
         states={PICKER_STATES}
         revision={summary?.revision}
         footer={summary === undefined ? undefined : footerText(summary, differs, failure)}
-        limit={summary === undefined ? undefined : { label: 'Streams at once', value: summary.limit, min: 1, max: summary.ceiling }}
+        limit={
+          summary === undefined
+            ? undefined
+            : { label: 'Streams at once', value: summary.limit, min: 1, max: summary.ceiling }
+        }
         raiseLimit={summary === undefined ? undefined : raiseLimitOf(summary, failure)}
         loadPage={async (asked, signal) => loadPage(calls, asked, signal, limit)}
         loadFacetValues={async (asked, signal) => loadFacetValues(calls, asked, signal)}
@@ -348,15 +486,26 @@ export function useLogSources({ feed, status, initial, select, root, news, onCha
       opener.click();
     } else {
       // The group's Tab stop: the chip that last had the focus, else the pressed one, else the first.
-      (strip?.querySelector<HTMLElement>('button[aria-pressed][tabindex="0"]') ?? strip?.querySelector<HTMLElement>('button[aria-pressed]'))?.focus();
+      (
+        strip?.querySelector<HTMLElement>('button[aria-pressed][tabindex="0"]') ??
+        strip?.querySelector<HTMLElement>('button[aria-pressed]')
+      )?.focus();
     }
   };
 
+  const waits = isOver(snapshot) ? undefined : waitingNoticeOf(own);
+  const notice = emptyNoticeOf(
+    snapshot.stalled,
+    failure,
+    isOver(snapshot) ? undefined : snapshot.retrying,
+    waits,
+  );
   return {
     sources,
     hiddenSources,
     // Why nothing streams comes first; when every source ended instead, the list says that (a session that goes on after its sources ended is not one that waits for lines).
-    emptyNotice: emptyNoticeOf(snapshot.stalled, failure) ?? (isOver(snapshot) ? undefined : endedNoticeOf(own)),
+    emptyNotice: notice ?? (isOver(snapshot) ? undefined : endedNoticeOf(own)),
+    waiting: waits !== undefined && notice === waits,
     // The refusal of a change is the person's news and stands until they ask again; how the session ended is the feed's, and so is that it stopped following its catalog or that every source ended; what became of a reading they asked for comes after those.
     statusNote: statusNoteOf(mine.note, snapshot, news),
     onSourcesChange: present ? choose : undefined,

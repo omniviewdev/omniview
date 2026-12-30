@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/omniviewdev/omniview/internal/credentialstore"
 	"github.com/omniviewdev/omniview/internal/keycustody"
@@ -16,6 +17,11 @@ import (
 //
 // What the host does, in this order:
 //
+//  0. It revokes the leases that issuers that revoke made, before anything is taken: every lease that a recipe made is ended and the issuer
+//     is asked to revoke it, while the logins that it signs in with and the journal that records the leases still exist (settleAll), for
+//     at most revokeResetBudget, and no recipe is issued meanwhile. What the issuers did not confirm by then is lost with the store: the
+//     journal that records it is erased in step 2, and the reset says how many leases that is, and until when the last can be valid at its
+//     service (CredentialStoreReset).
 //  1. It takes the turn of the starts to read the records (credentialBinds.reading), then the gate of the writes, then
 //     CredentialRecords.mu, then the store's own lock, as everything that reaches the records takes them. Nothing reads or writes a
 //     record of any plugin while it runs: every write of a credential or a binding, the erase of an uninstall and the settlement of
@@ -104,7 +110,7 @@ func hostStoreFiles() []string {
 	return []string{owedFile, owedTemp, unbindFile, unbindTemp}
 }
 
-// reset has the store erase everything, with nothing of the records read or written meanwhile (the doc above), and, once the store has
+// resetReading has the store erase everything, with nothing of the records read or written meanwhile (the doc above), and, once the store has
 // begun, whatever it answered, calls forget with the gate and mu held, so that to a writer the erase of the records and the end of what
 // the manager holds of them are one step. The answer is the store's: begun says whether anything may have changed. A reset that
 // finished clears what the list of erasures owed knows of its file, which the store removed with the rest, and is counted
@@ -113,7 +119,11 @@ func hostStoreFiles() []string {
 // record left to remove) and makes the owners that hold a record of bindings none; one that began and did not finish makes them not
 // known. A reset that began and did not finish keeps its store (CredentialRecords.unfinished) for the repeat, which deletes through it the
 // keys that the files it erased named; a restart of the host in between loses that store, and the key stays in the custody (the doc above).
-func (c *CredentialRecords) reset(ctx context.Context, forget func()) (credentialstore.ResetResult, error) {
+//
+// read is for a caller that needs what the host's own records say before they are erased: once the reset has the gate and mu,
+// and before it erases the first record, read, when it is not nil, is called with the host's records as the store lists them, which are none
+// for a store that cannot be listed. Nothing else of the records is read or written between that and the erase.
+func (c *CredentialRecords) resetReading(ctx context.Context, read func([]credentialstore.Summary), forget func()) (credentialstore.ResetResult, error) {
 	refused := credentialstore.ResetResult{Begun: false, Key: ""}
 	if err := c.enterWrites(ctx); err != nil {
 		return refused, err
@@ -131,7 +141,17 @@ func (c *CredentialRecords) reset(ctx context.Context, forget func()) (credentia
 		}
 		store = opened
 	}
+	if read != nil {
+		summaries, listed := store.ListWithDamaged(keycustody.WithoutPrompts(ctx), credentialstore.HostOwner, credentialstore.KindCredential)
+		if listed != nil {
+			summaries = nil
+		}
+		read(summaries)
+	}
 	result, err := store.Reset(ctx, hostStoreFiles()...)
+	if err == nil || result.Begun {
+		defer c.noteChange()
+	}
 	switch {
 	case err == nil:
 		c.unfinished = nil
@@ -173,33 +193,65 @@ func resetFailureReason(err error) string {
 	return string(unavailableReason(err))
 }
 
+// CredentialStoreReset is what the reset of the credential store did, besides the answer of the store. Began says whether the store began,
+// which is whether anything may have changed. Unrevoked is how many leases of issuers that revoke the host could not confirm revoked before
+// the journal that records them was erased with the store, and UnrevokedUntil the latest instant that one of them can be valid at its
+// service, and the zero time when none is known: they are not recorded any more, and nothing asks the issuer to revoke them. Unrevocable and
+// UnrevocableUntil say the same of the leases that could never be revoked, which Unrevoked does not count since nobody was to revoke them: the
+// issuer states that it cannot revoke them, or the host gave up on them. They can be valid until they expire all the same, and the reset says
+// them so that a count of none is not read as none that stays valid. They are counted from the journal, which a store that cannot be read does
+// not give. All are zero when the store did not begin.
+type CredentialStoreReset struct {
+	Began            bool
+	Unrevoked        int
+	UnrevokedUntil   time.Time
+	Unrevocable      int
+	UnrevocableUntil time.Time
+}
+
 // ResetCredentialStore erases every stored credential and every binding of every plugin, and says whether the store began, which is
 // whether anything may have changed: the service tells the windows then, whatever the answer is (the doc above says what a failure
 // leaves). The first turn is the starts', which wait for their own contexts, so that no start reads a plugin's bindings meanwhile.
 // It answers what the records answer: the context's error, and the store's fixed codes as CredentialsUnavailableError.
-func (pm *pluginManager) ResetCredentialStore(ctx context.Context) (bool, error) {
+func (pm *pluginManager) ResetCredentialStore(ctx context.Context) (CredentialStoreReset, error) {
 	b := &pm.credentialBinds
 	stored := b.stored
 	if stored == nil {
-		return false, &CredentialsUnavailableError{Reason: StoredReasonUnavailable}
+		return CredentialStoreReset{}, &CredentialsUnavailableError{Reason: StoredReasonUnavailable, Advice: ""}
 	}
 	if b.issued != nil {
-		// What is owed to be revoked signs in with credentials that the reset erases: it is asked before the reset takes the turn.
-		b.issued.settleAll(ctx)
+		// What is live or owed to be revoked signs in with credentials that the reset erases: it is ended and asked before the reset takes
+		// the turn, and no recipe is issued until the reset is over.
+		open := b.issued.settleAll(ctx)
+		defer open()
 	}
 	if err := b.reading.enter(ctx); err != nil {
-		return false, storedFailure(err)
+		return CredentialStoreReset{}, storedFailure(err)
 	}
 	defer b.reading.leave()
-	result, err := stored.records.reset(ctx, func() {
+	var left CredentialStoreReset
+	var journaled leaseTally
+	result, err := stored.records.resetReading(ctx, func(host []credentialstore.Summary) {
+		if b.issued != nil {
+			// The leases that the journal records as ones that could never be revoked go with it: they are counted while it is there.
+			journaled = b.issued.givenUpIn(host)
+		}
+	}, func() {
 		b.dropAll()
 		stored.publishAllGone()
 		if b.issued != nil {
+			// What the engine still owes is lost with the journal that the store has just erased: it is counted before the cache lets go of
+			// what it holds.
+			owed, gaveUp := b.issued.unconfirmed()
+			gaveUp.merge(journaled)
+			left.Unrevoked, left.UnrevokedUntil = owed.count, owed.until
+			left.Unrevocable, left.UnrevocableUntil = gaveUp.count, gaveUp.until
 			b.issued.forgetAll()
 		}
 	})
+	left.Began = result.Begun
 	if err != nil {
-		return result.Begun, storedFailure(err)
+		return left, storedFailure(err)
 	}
-	return result.Begun, nil
+	return left, nil
 }

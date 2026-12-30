@@ -21,7 +21,7 @@ func normalizedPoints(metric Metric) ([]Point, bool) {
 			out = append(out, point)
 			continue
 		}
-		if metric.Kind != "histogram" {
+		if metric.Kind != kindHistogram {
 			return nil, false
 		}
 		current := &out[position]

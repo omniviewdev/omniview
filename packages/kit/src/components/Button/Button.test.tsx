@@ -18,7 +18,14 @@ describe('Button', () => {
     expect(button).toHaveProperty('dataset.ovVariant', 'secondary');
     expect(button).toHaveProperty('dataset.ovTone', 'neutral');
     expect(button).toHaveProperty('dataset.ovSize', 'standard');
-    for (const attribute of ['title', 'style', 'aria-disabled', 'aria-busy', 'aria-describedby', 'disabled']) {
+    for (const attribute of [
+      'title',
+      'style',
+      'aria-disabled',
+      'aria-busy',
+      'aria-describedby',
+      'disabled',
+    ]) {
       expect(button.hasAttribute(attribute), attribute).toBe(false);
     }
   });
@@ -37,10 +44,23 @@ describe('Button', () => {
     const toggle = screen.getByRole('button', { name: 'Present', pressed: true });
     expect(toggle.hasAttribute('aria-expanded')).toBe(false);
 
-    rerender(<><Button aria-expanded aria-controls="values" description="Applied">Any of</Button><div id="values">Values</div></>);
-    const editor = screen.getByRole('button', { name: 'Any of', expanded: true, description: 'Applied' });
+    rerender(
+      <>
+        <Button aria-expanded aria-controls="values" description="Applied">
+          Any of
+        </Button>
+        <div id="values">Values</div>
+      </>,
+    );
+    const editor = screen.getByRole('button', {
+      name: 'Any of',
+      expanded: true,
+      description: 'Applied',
+    });
     expect(editor.hasAttribute('aria-pressed')).toBe(false);
-    expect(document.getElementById(editor.getAttribute('aria-controls') ?? '')?.textContent).toBe('Values');
+    expect(document.getElementById(editor.getAttribute('aria-controls') ?? '')?.textContent).toBe(
+      'Values',
+    );
   });
 
   it('never submits a form: it is a command, not a submitter', () => {
@@ -108,7 +128,10 @@ describe('Button', () => {
 
     it('gives its reason as its description, and the reason never becomes part of its name', () => {
       render(<Button disabledReason="Choose a project first">Delete</Button>);
-      const button = screen.getByRole('button', { name: 'Delete', description: 'Choose a project first' });
+      const button = screen.getByRole('button', {
+        name: 'Delete',
+        description: 'Choose a project first',
+      });
       const reason = button.querySelector('[hidden]');
       expect(reason?.textContent).toBe('Choose a project first');
       expect(button.getAttribute('aria-describedby')).toBe(reason?.getAttribute('id'));
@@ -172,13 +195,25 @@ describe('Button', () => {
     });
 
     it('keeps its leading icon first and the label between the two glyphs', () => {
-      render(<Button icon="box" chevron>Logs</Button>);
+      render(
+        <Button icon="box" chevron>
+          Logs
+        </Button>,
+      );
       const button = screen.getByRole('button', { name: 'Logs' });
-      expect([...button.childNodes].map((node) => node instanceof Element ? node.getAttribute('data-ov-glyph') : node.textContent)).toEqual(['box', 'Logs', 'chevron-down']);
+      expect(
+        [...button.childNodes].map((node) =>
+          node instanceof Element ? node.getAttribute('data-ov-glyph') : node.textContent,
+        ),
+      ).toEqual(['box', 'Logs', 'chevron-down']);
     });
 
     it('is drawn while the command is unavailable too, so the control keeps its shape, and the reason stays its description', () => {
-      render(<Button chevron disabledReason="No logs yet">Logs</Button>);
+      render(
+        <Button chevron disabledReason="No logs yet">
+          Logs
+        </Button>,
+      );
       const button = screen.getByRole('button', { name: 'Logs', description: 'No logs yet' });
       expect(button.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('chevron-down');
       expect(button.getAttribute('aria-disabled')).toBe('true');
@@ -187,9 +222,17 @@ describe('Button', () => {
     it('marks only the trailing chevron: a chevron that is the leading icon is the face of another command', () => {
       const { rerender } = render(<Button icon="chevron-down">Load more</Button>);
       const button = screen.getByRole('button', { name: 'Load more' });
-      expect([...button.querySelectorAll('svg')].map((svg) => svg.hasAttribute('data-ov-chevron'))).toEqual([false]);
-      rerender(<Button icon="chevron-down" chevron>Load more</Button>);
-      expect([...button.querySelectorAll('svg')].map((svg) => svg.hasAttribute('data-ov-chevron'))).toEqual([false, true]);
+      expect(
+        [...button.querySelectorAll('svg')].map((svg) => svg.hasAttribute('data-ov-chevron')),
+      ).toEqual([false]);
+      rerender(
+        <Button icon="chevron-down" chevron>
+          Load more
+        </Button>,
+      );
+      expect(
+        [...button.querySelectorAll('svg')].map((svg) => svg.hasAttribute('data-ov-chevron')),
+      ).toEqual([false, true]);
     });
   });
 
@@ -226,6 +269,19 @@ describe('Button', () => {
       expect(screen.getByRole('button', { name: 'Refresh' })).toBe(button);
     });
 
+    it('shows the loader over its label where it has no icon, after one second, and the label and the name stay', () => {
+      render(<Button busy>Scale</Button>);
+      const button = screen.getByRole('button', { name: 'Scale' });
+      expect(button.querySelector('svg')).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(button.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('loader');
+      expect(button.hasAttribute('data-ov-waiting')).toBe(true);
+      expect(button.textContent).toBe('Scale');
+      expect(screen.getByRole('button', { name: 'Scale' })).toBe(button);
+    });
+
     it('is quiet again when the request ends: the icon returns and aria-busy goes', () => {
       const { rerender } = render(
         <Button icon="refresh" busy>
@@ -255,18 +311,9 @@ describe('Button', () => {
       act(() => {
         vi.advanceTimersByTime(2000);
       });
-      expect(screen.getByRole('button').querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('refresh');
-    });
-
-    it('has no icon to replace without one: only aria-busy, and the face does not change', () => {
-      render(<Button busy>Save</Button>);
-      const button = screen.getByRole('button', { name: 'Save' });
-      const before = button.innerHTML;
-      act(() => {
-        vi.advanceTimersByTime(5000);
-      });
-      expect(button.getAttribute('aria-busy')).toBe('true');
-      expect(button.innerHTML).toBe(before);
+      expect(screen.getByRole('button').querySelector('svg')?.getAttribute('data-ov-glyph')).toBe(
+        'refresh',
+      );
     });
 
     it('does not block input: a busy button still takes a click', () => {
@@ -297,16 +344,43 @@ describe('Button', () => {
 
     expect(count(<Button>Cancel</Button>)).toBe(1);
     expect(count(<Button icon="columns">Columns</Button>)).toBe(3);
-    expect(count(<Button icon="columns" busy>Columns</Button>)).toBe(3);
+    expect(
+      count(
+        <Button icon="columns" busy>
+          Columns
+        </Button>,
+      ),
+    ).toBe(3);
     expect(count(<Button disabledReason="Refreshing">Cancel</Button>)).toBe(2);
-    expect(count(<Button icon="columns" disabledReason="Refreshing">Columns</Button>)).toBe(4);
+    expect(
+      count(
+        <Button icon="columns" disabledReason="Refreshing">
+          Columns
+        </Button>,
+      ),
+    ).toBe(4);
     expect(count(<Button chevron>Logs</Button>)).toBe(3);
-    expect(count(<Button icon="box" chevron disabledReason="Refreshing">Logs</Button>)).toBe(6);
+    expect(
+      count(
+        <Button icon="box" chevron disabledReason="Refreshing">
+          Logs
+        </Button>,
+      ),
+    ).toBe(6);
   });
 
   it('passes data-* attributes through and nothing else', () => {
     const Loose = Button as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = { children: 'Go', 'data-testid': 'probe', className: 'restyled', style: { color: 'red' }, id: 'x', title: 'hint', type: 'submit', tabIndex: 5 };
+    const loose: Record<string, unknown> = {
+      children: 'Go',
+      'data-testid': 'probe',
+      className: 'restyled',
+      style: { color: 'red' },
+      id: 'x',
+      title: 'hint',
+      type: 'submit',
+      tabIndex: 5,
+    };
     render(<Loose {...loose} />);
     const button = screen.getByTestId('probe');
     expect(button.getAttribute('class')).not.toContain('restyled');
@@ -322,8 +396,24 @@ describe('Button', () => {
     // Types only: these are never rendered.
     const accepted: ButtonProps[] = [
       { children: 'Go' },
-      { children: 'Go', variant: 'primary', tone: 'danger', size: 'compact', icon: 'close', busy: true, disabledReason: 'Why', onClick: () => undefined },
-      { children: 'Go', variant: undefined, icon: undefined, disabledReason: undefined, busy: undefined, onClick: undefined },
+      {
+        children: 'Go',
+        variant: 'primary',
+        tone: 'danger',
+        size: 'compact',
+        icon: 'close',
+        busy: true,
+        disabledReason: 'Why',
+        onClick: () => undefined,
+      },
+      {
+        children: 'Go',
+        variant: undefined,
+        icon: undefined,
+        disabledReason: undefined,
+        busy: undefined,
+        onClick: undefined,
+      },
       { children: 'Go', chevron: true },
       { children: 'Go', chevron: undefined },
     ];
@@ -345,7 +435,18 @@ describe('Button', () => {
     const nativeDisabled: ButtonProps = { children: 'Go', disabled: true };
     // @ts-expect-error a title is not a prop: a tooltip is the shared host's
     const withTitle: ButtonProps = { children: 'Go', title: 'hint' };
-    expect([accepted, withClass, withStyle, unknownVariant, unknownTone, unknownSize, unknownIcon, elementLabel, nativeDisabled, withTitle]).toHaveLength(10);
+    expect([
+      accepted,
+      withClass,
+      withStyle,
+      unknownVariant,
+      unknownTone,
+      unknownSize,
+      unknownIcon,
+      elementLabel,
+      nativeDisabled,
+      withTitle,
+    ]).toHaveLength(10);
   });
 
   it('writes nothing to the document root: no attribute, no style, no custom property', () => {
@@ -374,7 +475,13 @@ describe('Button', () => {
 });
 
 // The a11y matrix of the examples: what a user of assistive technology meets for each state a Button is shown in.
-type Row = { readonly name: string; readonly description?: string; readonly disabled?: true; readonly busy?: true; readonly icon?: string };
+type Row = {
+  readonly name: string;
+  readonly description?: string;
+  readonly disabled?: true;
+  readonly busy?: true;
+  readonly icon?: string;
+};
 const MATRIX: Readonly<Record<string, Row>> = {
   Secondary: { name: 'Cancel' },
   SecondaryCompact: { name: 'Cancel' },
@@ -396,7 +503,12 @@ const MATRIX: Readonly<Record<string, Row>> = {
   DangerDisabled: { name: 'Delete', description: 'Refreshing', disabled: true },
   PrimaryDangerDisabled: { name: 'Delete', description: 'Refreshing', disabled: true },
   WithIconDisabled: { name: 'Columns', description: 'Refreshing', disabled: true, icon: 'columns' },
-  DisabledWithVisibleReason: { name: 'Refresh', description: 'Refreshing', disabled: true, icon: 'refresh' },
+  DisabledWithVisibleReason: {
+    name: 'Refresh',
+    description: 'Refreshing',
+    disabled: true,
+    icon: 'refresh',
+  },
   Busy: { name: 'Refresh', busy: true, icon: 'refresh' },
   BusyWithoutIcon: { name: 'Save', busy: true },
   Row: { name: 'Retry' },
@@ -419,7 +531,10 @@ describe('Button examples: the a11y matrix', () => {
       render(<Example />);
       const buttons = screen.getAllByRole('button');
       expect(buttons).toHaveLength(1);
-      const button = screen.getByRole('button', { name: row.name, ...(row.description === undefined ? {} : { description: row.description }) });
+      const button = screen.getByRole('button', {
+        name: row.name,
+        ...(row.description === undefined ? {} : { description: row.description }),
+      });
       expect(button.getAttribute('type')).toBe('button');
       // states
       expect(button.getAttribute('aria-disabled') === 'true').toBe(row.disabled === true);

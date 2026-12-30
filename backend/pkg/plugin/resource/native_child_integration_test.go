@@ -19,9 +19,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
+	"github.com/omniviewdev/plugin-sdk/pkg/sdk"
 )
 
 const nativeChildPluginID = "p45-native-verification"
@@ -52,8 +52,7 @@ func startSDKChild(t *testing.T, binary, profile, testName string, childEnv []st
 	sockets, err := os.MkdirTemp(socketRoot, "p45-native-")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(sockets) })
-	meta := config.PluginMeta{ID: nativeChildPluginID}
-	handshake := meta.GenerateHandshakeConfig()
+	handshake := sdk.HandshakeConfig(nativeChildPluginID)
 	command := exec.Command(binary, "-test.run=^"+testName+"$")
 	command.Env = []string{
 		"HOME=" + home, "USERPROFILE=" + home, "TMPDIR=" + sockets, "TMP=" + sockets, "TEMP=" + sockets,

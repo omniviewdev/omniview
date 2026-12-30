@@ -1,0 +1,1587 @@
+[
+ {
+  "name": "a list with a type, a focus, a selection and a scope",
+  "input": {
+   "visit": 3,
+   "page": {
+    "plugin": "fixture-plugin",
+    "contribution": "gadgets",
+    "kind": "list",
+    "title": "Gadgets",
+    "crumbs": [
+     "Fixture",
+     "Gadgets"
+    ]
+   },
+   "unsaved": false,
+   "connection": "c1",
+   "subject": {
+    "kind": "type",
+    "route": {
+     "connection": "c1"
+    },
+    "plugin": "fixture-plugin",
+    "provider": "widgets",
+    "type": "gadgets",
+    "label": "Gadgets"
+   },
+   "focus": {
+    "kind": "resource",
+    "route": {
+     "connection": "c1"
+    },
+    "reference": {
+     "address": {
+      "provider": "widgets",
+      "authority": "fixture",
+      "type": "gadgets",
+      "scope": [],
+      "id": "g-1"
+     }
+    },
+    "label": "Gadget one"
+   },
+   "selection": {
+    "count": 40,
+    "subjects": [
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-1"
+       }
+      },
+      "label": "Gadget one"
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-2"
+       }
+      }
+     }
+    ]
+   },
+   "scope": [
+    {
+     "dimension": "zone",
+     "values": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "dimension": "team",
+     "values": []
+    }
+   ]
+  },
+  "record": {
+   "v": 1,
+   "visit": 3,
+   "page": {
+    "plugin": "fixture-plugin",
+    "contribution": "gadgets",
+    "kind": "list",
+    "title": "Gadgets",
+    "crumbs": [
+     "Fixture",
+     "Gadgets"
+    ]
+   },
+   "connection": "c1",
+   "subject": {
+    "kind": "type",
+    "route": {
+     "connection": "c1"
+    },
+    "plugin": "fixture-plugin",
+    "provider": "widgets",
+    "type": "gadgets",
+    "label": "Gadgets"
+   },
+   "focus": {
+    "kind": "resource",
+    "route": {
+     "connection": "c1"
+    },
+    "reference": {
+     "address": {
+      "provider": "widgets",
+      "authority": "fixture",
+      "type": "gadgets",
+      "scope": [],
+      "id": "g-1"
+     }
+    },
+    "label": "Gadget one"
+   },
+   "selection": {
+    "count": 40,
+    "subjects": [
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-1"
+       }
+      },
+      "label": "Gadget one"
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-2"
+       }
+      }
+     }
+    ]
+   },
+   "scope": [
+    {
+     "dimension": "zone",
+     "values": [
+      "a",
+      "b"
+     ]
+    },
+    {
+     "dimension": "team",
+     "values": []
+    }
+   ],
+   "unsaved": false
+  },
+  "addressKeys": {
+   "focus": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-1\"]",
+   "selection.0": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-1\"]",
+   "selection.1": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-2\"]"
+  }
+ },
+ {
+  "name": "a filter list with nothing chosen",
+  "input": {
+   "visit": 3,
+   "page": {
+    "plugin": "fixture-plugin",
+    "contribution": "gadgets",
+    "kind": "filter-list",
+    "title": "Gadgets",
+    "crumbs": [
+     "Fixture",
+     "Gadgets"
+    ]
+   },
+   "unsaved": false,
+   "connection": "c1",
+   "subject": {
+    "kind": "type",
+    "route": {
+     "connection": "c1"
+    },
+    "plugin": "fixture-plugin",
+    "provider": "widgets",
+    "type": "gadgets",
+    "label": "Gadgets"
+   }
+  },
+  "record": {
+   "v": 1,
+   "visit": 3,
+   "page": {
+    "plugin": "fixture-plugin",
+    "contribution": "gadgets",
+    "kind": "filter-list",
+    "title": "Gadgets",
+    "crumbs": [
+     "Fixture",
+     "Gadgets"
+    ]
+   },
+   "connection": "c1",
+   "subject": {
+    "kind": "type",
+    "route": {
+     "connection": "c1"
+    },
+    "plugin": "fixture-plugin",
+    "provider": "widgets",
+    "type": "gadgets",
+    "label": "Gadgets"
+   },
+   "unsaved": false
+  },
+  "addressKeys": {}
+ },
+ {
+  "name": "a detail page on a part of a resource, with logs in the panel",
+  "input": {
+   "visit": 3,
+   "page": {
+    "plugin": "fixture-plugin",
+    "contribution": "gadgets",
+    "kind": "detail",
+    "title": "Gadgets",
+    "crumbs": [
+     "Fixture",
+     "Gadgets"
+    ]
+   },
+   "unsaved": false,
+   "connection": "c1",
+   "subject": {
+    "kind": "resource",
+    "route": {
+     "connection": "c1"
+    },
+    "reference": {
+     "address": {
+      "provider": "widgets",
+      "authority": "fixture",
+      "type": "gadgets",
+      "scope": [],
+      "id": "g-1"
+     },
+     "incarnation": "uid-1"
+    },
+    "label": "Gadget one",
+    "part": {
+     "kind": "wheel",
+     "name": "left"
+    }
+   },
+   "focus": {
+    "kind": "resource",
+    "route": {
+     "connection": "c1"
+    },
+    "reference": {
+     "address": {
+      "provider": "widgets",
+      "authority": "fixture",
+      "type": "gadgets",
+      "scope": [],
+      "id": "g-1"
+     }
+    }
+   },
+   "panel": {
+    "tool": "logs",
+    "subject": {
+     "kind": "resource",
+     "route": {
+      "connection": "c1"
+     },
+     "reference": {
+      "address": {
+       "provider": "widgets",
+       "authority": "fixture",
+       "type": "gadgets",
+       "scope": [],
+       "id": "g-9"
+      }
+     },
+     "label": "Gadget nine"
+    }
+   }
+  },
+  "record": {
+   "v": 1,
+   "visit": 3,
+   "page": {
+    "plugin": "fixture-plugin",
+    "contribution": "gadgets",
+    "kind": "detail",
+    "title": "Gadgets",
+    "crumbs": [
+     "Fixture",
+     "Gadgets"
+    ]
+   },
+   "connection": "c1",
+   "subject": {
+    "kind": "resource",
+    "route": {
+     "connection": "c1"
+    },
+    "reference": {
+     "address": {
+      "provider": "widgets",
+      "authority": "fixture",
+      "type": "gadgets",
+      "scope": [],
+      "id": "g-1"
+     },
+     "incarnation": "uid-1"
+    },
+    "part": {
+     "kind": "wheel",
+     "name": "left"
+    },
+    "label": "Gadget one"
+   },
+   "focus": {
+    "kind": "resource",
+    "route": {
+     "connection": "c1"
+    },
+    "reference": {
+     "address": {
+      "provider": "widgets",
+      "authority": "fixture",
+      "type": "gadgets",
+      "scope": [],
+      "id": "g-1"
+     }
+    }
+   },
+   "panel": {
+    "tool": "logs",
+    "subject": {
+     "kind": "resource",
+     "route": {
+      "connection": "c1"
+     },
+     "reference": {
+      "address": {
+       "provider": "widgets",
+       "authority": "fixture",
+       "type": "gadgets",
+       "scope": [],
+       "id": "g-9"
+      }
+     },
+     "label": "Gadget nine"
+    }
+   },
+   "unsaved": false
+  },
+  "addressKeys": {
+   "subject": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-1\"]",
+   "focus": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-1\"]",
+   "panel": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-9\"]"
+  }
+ },
+ {
+  "name": "an overview with a terminal on the connection",
+  "input": {
+   "visit": 3,
+   "page": {
+    "plugin": "fixture-plugin",
+    "contribution": "gadgets",
+    "kind": "overview",
+    "title": "Gadgets",
+    "crumbs": [
+     "Fixture",
+     "Gadgets"
+    ]
+   },
+   "unsaved": false,
+   "connection": "c1",
+   "subject": {
+    "kind": "connection",
+    "route": {
+     "connection": "c1"
+    },
+    "label": "Lab"
+   },
+   "panel": {
+    "tool": "terminal",
+    "subject": {
+     "kind": "connection",
+     "route": {
+      "connection": "c1"
+     }
+    }
+   }
+  },
+  "record": {
+   "v": 1,
+   "visit": 3,
+   "page": {
+    "plugin": "fixture-plugin",
+    "contribution": "gadgets",
+    "kind": "overview",
+    "title": "Gadgets",
+    "crumbs": [
+     "Fixture",
+     "Gadgets"
+    ]
+   },
+   "connection": "c1",
+   "subject": {
+    "kind": "connection",
+    "route": {
+     "connection": "c1"
+    },
+    "label": "Lab"
+   },
+   "panel": {
+    "tool": "terminal",
+    "subject": {
+     "kind": "connection",
+     "route": {
+      "connection": "c1"
+     }
+    }
+   },
+   "unsaved": false
+  },
+  "addressKeys": {}
+ },
+ {
+  "name": "a custom page with a focus",
+  "input": {
+   "visit": 3,
+   "page": {
+    "plugin": "fixture-plugin",
+    "contribution": "gadgets",
+    "kind": "custom",
+    "title": "Gadgets",
+    "crumbs": [
+     "Fixture",
+     "Gadgets"
+    ]
+   },
+   "unsaved": false,
+   "connection": "c1",
+   "focus": {
+    "kind": "resource",
+    "route": {
+     "connection": "c1"
+    },
+    "reference": {
+     "address": {
+      "provider": "widgets",
+      "authority": "fixture",
+      "type": "gadgets",
+      "scope": [],
+      "id": "g-2"
+     }
+    }
+   },
+   "panel": {
+    "tool": "ports"
+   }
+  },
+  "record": {
+   "v": 1,
+   "visit": 3,
+   "page": {
+    "plugin": "fixture-plugin",
+    "contribution": "gadgets",
+    "kind": "custom",
+    "title": "Gadgets",
+    "crumbs": [
+     "Fixture",
+     "Gadgets"
+    ]
+   },
+   "connection": "c1",
+   "focus": {
+    "kind": "resource",
+    "route": {
+     "connection": "c1"
+    },
+    "reference": {
+     "address": {
+      "provider": "widgets",
+      "authority": "fixture",
+      "type": "gadgets",
+      "scope": [],
+      "id": "g-2"
+     }
+    }
+   },
+   "panel": {
+    "tool": "ports"
+   },
+   "unsaved": false
+  },
+  "addressKeys": {
+   "focus": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-2\"]"
+  }
+ },
+ {
+  "name": "a graph with its focus on another connection",
+  "input": {
+   "visit": 3,
+   "page": {
+    "plugin": "fixture-plugin",
+    "contribution": "gadgets",
+    "kind": "graph",
+    "title": "Gadgets",
+    "crumbs": [
+     "Fixture",
+     "Gadgets"
+    ]
+   },
+   "unsaved": false,
+   "connection": "c1",
+   "subject": {
+    "kind": "resource",
+    "route": {
+     "connection": "c1"
+    },
+    "reference": {
+     "address": {
+      "provider": "widgets",
+      "authority": "fixture",
+      "type": "gadgets",
+      "scope": [],
+      "id": "g-1"
+     }
+    }
+   },
+   "focus": {
+    "kind": "resource",
+    "route": {
+     "connection": "c2"
+    },
+    "reference": {
+     "address": {
+      "provider": "widgets",
+      "authority": "fixture",
+      "type": "gadgets",
+      "scope": [],
+      "id": "g-2"
+     }
+    }
+   },
+   "panel": {
+    "tool": "activity"
+   }
+  },
+  "record": {
+   "v": 1,
+   "visit": 3,
+   "page": {
+    "plugin": "fixture-plugin",
+    "contribution": "gadgets",
+    "kind": "graph",
+    "title": "Gadgets",
+    "crumbs": [
+     "Fixture",
+     "Gadgets"
+    ]
+   },
+   "connection": "c1",
+   "subject": {
+    "kind": "resource",
+    "route": {
+     "connection": "c1"
+    },
+    "reference": {
+     "address": {
+      "provider": "widgets",
+      "authority": "fixture",
+      "type": "gadgets",
+      "scope": [],
+      "id": "g-1"
+     }
+    }
+   },
+   "focus": {
+    "kind": "resource",
+    "route": {
+     "connection": "c2"
+    },
+    "reference": {
+     "address": {
+      "provider": "widgets",
+      "authority": "fixture",
+      "type": "gadgets",
+      "scope": [],
+      "id": "g-2"
+     }
+    }
+   },
+   "panel": {
+    "tool": "activity"
+   },
+   "unsaved": false
+  },
+  "addressKeys": {
+   "subject": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-1\"]",
+   "focus": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-2\"]"
+  }
+ },
+ {
+  "name": "an extension view",
+  "input": {
+   "visit": 3,
+   "page": {
+    "plugin": "fixture-plugin",
+    "contribution": "gadgets",
+    "kind": "extension-view",
+    "title": "Gadgets",
+    "crumbs": [
+     "Fixture",
+     "Gadgets"
+    ]
+   },
+   "unsaved": false,
+   "connection": "c1",
+   "subject": {
+    "kind": "connection",
+    "route": {
+     "connection": "c1"
+    }
+   },
+   "panel": {
+    "tool": "operations"
+   }
+  },
+  "record": {
+   "v": 1,
+   "visit": 3,
+   "page": {
+    "plugin": "fixture-plugin",
+    "contribution": "gadgets",
+    "kind": "extension-view",
+    "title": "Gadgets",
+    "crumbs": [
+     "Fixture",
+     "Gadgets"
+    ]
+   },
+   "connection": "c1",
+   "subject": {
+    "kind": "connection",
+    "route": {
+     "connection": "c1"
+    }
+   },
+   "panel": {
+    "tool": "operations"
+   },
+   "unsaved": false
+  },
+  "addressKeys": {}
+ },
+ {
+  "name": "a page of the host in no connection, with unsaved work",
+  "input": {
+   "visit": 0,
+   "page": {
+    "plugin": "host",
+    "contribution": "settings",
+    "kind": "host",
+    "title": "",
+    "crumbs": []
+   },
+   "unsaved": true,
+   "panel": {
+    "tool": "problems"
+   }
+  },
+  "record": {
+   "v": 1,
+   "visit": 0,
+   "page": {
+    "plugin": "host",
+    "contribution": "settings",
+    "kind": "host",
+    "title": "",
+    "crumbs": []
+   },
+   "panel": {
+    "tool": "problems"
+   },
+   "unsaved": true
+  },
+  "addressKeys": {}
+ },
+ {
+  "name": "texts at and over their bounds",
+  "input": {
+   "visit": 3,
+   "page": {
+    "plugin": "fixture-plugin",
+    "contribution": "gadgets",
+    "kind": "list",
+    "title": "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt😀tail",
+    "crumbs": [
+     "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+     "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+     "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+     "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+     "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+     "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+     "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+     "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+     "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+     "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+    ]
+   },
+   "unsaved": false,
+   "connection": "c1",
+   "selection": {
+    "count": 21,
+    "subjects": [
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-0"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-1"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-2"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-3"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-4"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-5"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-6"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-7"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-8"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-9"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-10"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-11"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-12"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-13"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-14"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-15"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-16"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-17"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-18"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-19"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-20"
+       }
+      }
+     }
+    ]
+   },
+   "focus": {
+    "kind": "resource",
+    "route": {
+     "connection": "c1"
+    },
+    "reference": {
+     "address": {
+      "provider": "widgets",
+      "authority": "fixture",
+      "type": "gadgets",
+      "scope": [],
+      "id": "g-1"
+     }
+    },
+    "label": "llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll😀😀"
+   },
+   "scope": [
+    {
+     "dimension": "zone",
+     "values": [
+      "v0",
+      "v1",
+      "v2",
+      "v3",
+      "v4",
+      "v5",
+      "v6",
+      "v7",
+      "v8",
+      "v9",
+      "v10",
+      "v11",
+      "v12",
+      "v13",
+      "v14",
+      "v15",
+      "v16",
+      "v17"
+     ]
+    }
+   ]
+  },
+  "record": {
+   "v": 1,
+   "visit": 3,
+   "page": {
+    "plugin": "fixture-plugin",
+    "contribution": "gadgets",
+    "kind": "list",
+    "title": "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt",
+    "crumbs": [
+     "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+     "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+     "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+     "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+     "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+     "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+     "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+     "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+    ]
+   },
+   "connection": "c1",
+   "focus": {
+    "kind": "resource",
+    "route": {
+     "connection": "c1"
+    },
+    "reference": {
+     "address": {
+      "provider": "widgets",
+      "authority": "fixture",
+      "type": "gadgets",
+      "scope": [],
+      "id": "g-1"
+     }
+    },
+    "label": "llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll😀"
+   },
+   "selection": {
+    "count": 21,
+    "subjects": [
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-0"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-1"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-2"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-3"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-4"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-5"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-6"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-7"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-8"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-9"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-10"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-11"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-12"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-13"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-14"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-15"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-16"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-17"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-18"
+       }
+      }
+     },
+     {
+      "kind": "resource",
+      "route": {
+       "connection": "c1"
+      },
+      "reference": {
+       "address": {
+        "provider": "widgets",
+        "authority": "fixture",
+        "type": "gadgets",
+        "scope": [],
+        "id": "g-19"
+       }
+      }
+     }
+    ]
+   },
+   "scope": [
+    {
+     "dimension": "zone",
+     "values": [
+      "v0",
+      "v1",
+      "v2",
+      "v3",
+      "v4",
+      "v5",
+      "v6",
+      "v7",
+      "v8",
+      "v9",
+      "v10",
+      "v11",
+      "v12",
+      "v13",
+      "v14",
+      "v15"
+     ],
+     "omitted": 2
+    }
+   ],
+   "unsaved": false
+  },
+  "addressKeys": {
+   "focus": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-1\"]",
+   "selection.0": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-0\"]",
+   "selection.1": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-1\"]",
+   "selection.2": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-2\"]",
+   "selection.3": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-3\"]",
+   "selection.4": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-4\"]",
+   "selection.5": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-5\"]",
+   "selection.6": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-6\"]",
+   "selection.7": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-7\"]",
+   "selection.8": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-8\"]",
+   "selection.9": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-9\"]",
+   "selection.10": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-10\"]",
+   "selection.11": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-11\"]",
+   "selection.12": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-12\"]",
+   "selection.13": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-13\"]",
+   "selection.14": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-14\"]",
+   "selection.15": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-15\"]",
+   "selection.16": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-16\"]",
+   "selection.17": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-17\"]",
+   "selection.18": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-18\"]",
+   "selection.19": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[],\"g-19\"]"
+  }
+ },
+ {
+  "name": "text that JSON and the address key write differently",
+  "input": {
+   "visit": 3,
+   "page": {
+    "plugin": "fixture-plugin",
+    "contribution": "gadgets",
+    "kind": "detail",
+    "title": "Gadgets",
+    "crumbs": [
+     "Fixture",
+     "Gadgets"
+    ]
+   },
+   "unsaved": false,
+   "connection": "c1",
+   "subject": {
+    "kind": "resource",
+    "route": {
+     "connection": "c1"
+    },
+    "reference": {
+     "address": {
+      "provider": "widgets",
+      "authority": "fixture",
+      "type": "gadgets",
+      "scope": [
+       {
+        "dimension": "zone",
+        "value": "<z>"
+       },
+       {
+        "dimension": "area",
+        "value": ""
+       }
+      ],
+      "id": "a<b>&\"c\"\\d e😀"
+     }
+    }
+   }
+  },
+  "record": {
+   "v": 1,
+   "visit": 3,
+   "page": {
+    "plugin": "fixture-plugin",
+    "contribution": "gadgets",
+    "kind": "detail",
+    "title": "Gadgets",
+    "crumbs": [
+     "Fixture",
+     "Gadgets"
+    ]
+   },
+   "connection": "c1",
+   "subject": {
+    "kind": "resource",
+    "route": {
+     "connection": "c1"
+    },
+    "reference": {
+     "address": {
+      "provider": "widgets",
+      "authority": "fixture",
+      "type": "gadgets",
+      "scope": [
+       {
+        "dimension": "zone",
+        "value": "<z>"
+       },
+       {
+        "dimension": "area",
+        "value": ""
+       }
+      ],
+      "id": "a<b>&\"c\"\\d e😀"
+     }
+    }
+   },
+   "unsaved": false
+  },
+  "addressKeys": {
+   "subject": "[\"omniview.address.v1\",\"widgets\",\"fixture\",\"gadgets\",[[\"area\",\"\"],[\"zone\",\"<z>\"]],\"a<b>&\\\"c\\\"\\\\d\\u2028e😀\"]"
+  }
+ }
+]

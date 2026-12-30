@@ -36,7 +36,7 @@ func receiveConsentTest[T any](t *testing.T, ch <-chan T) T {
 	select {
 	case result := <-ch:
 		return result
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second): // Only for a step that hangs: a busy machine takes seconds.
 		t.Fatal("consent step did not finish")
 		var zero T
 		return zero
@@ -70,7 +70,7 @@ func TestHumanDestructiveActionsDenyBeforeDispatchInEveryLane(t *testing.T) {
 			require.Zero(t, provider.dispatches.Load())
 			require.Zero(t, hub.Runs().Count())
 			confirmation := receiveConsentTest(t, presented)
-			require.Equal(t, actionTarget(pipelineGuardPlugin, request), confirmation.Target)
+			require.Equal(t, TargetOfRequest(pipelineGuardPlugin, request).Invocation(request.Action), confirmation.Target)
 			require.Equal(t, string(invocation.KindWindow), confirmation.Kind)
 			wire, err := json.Marshal(confirmation)
 			require.NoError(t, err)
@@ -81,6 +81,8 @@ func TestHumanDestructiveActionsDenyBeforeDispatchInEveryLane(t *testing.T) {
 			require.Equal(t, string(sdkaction.EffectDestructive), confirmation.Effect)
 			require.Equal(t, "exact", confirmation.Stage)
 			require.True(t, confirmation.ProviderDeclared)
+			require.Equal(t, "Confirm action", confirmation.Title)
+			require.Equal(t, "Check the selected scope.", confirmation.Message)
 			var display actionConsentArguments
 			require.NoError(t, json.Unmarshal([]byte(confirmation.ArgumentsJSON), &display))
 			require.Nil(t, display.Reference)
@@ -98,7 +100,7 @@ func TestHumanDestructiveActionsDenyBeforeDispatchInEveryLane(t *testing.T) {
 func runConsentLane(ctx context.Context, hub *Hub, input resourcev2.ActionRequest, streaming, tracked bool) (sdkactivity.Record, error) {
 	if tracked {
 		return hub.StartResourceAction(ctx, sdkactivity.StartResourceActionRequest{
-			PluginID: pipelineGuardPlugin, Request: input, Presentation: sdkactivity.Presentation{Title: "Run action"},
+			PluginID: pipelineGuardPlugin, Request: input, Presentation: resourcev2.ActivityPresentation{Title: "Run action"},
 		})
 	}
 	if streaming {
@@ -159,7 +161,7 @@ func TestReadConfirmationFailsClosedWithoutActivity(t *testing.T) {
 	service := usePipelineGuardRecorder(t, hub)
 	request := pipelineGuardRequest(fixture)
 	_, err := hub.Action(ctx, pipelineGuardPlugin, request)
-	requirePipelineCode(t, err, "UNAVAILABLE")
+	requirePipelineCode(t, err, "CONFIRMATION_UNAVAILABLE")
 	require.Zero(t, provider.dispatches.Load())
 	require.Empty(t, service.Snapshot().Records)
 
@@ -201,7 +203,7 @@ func testHumanConsentRecheck(t *testing.T, change string) {
 	fixture := newRegistryFixture(t, 1, 1)
 	requireActionConsent(fixture, false, sdkaction.EffectWrite)
 	request := pipelineGuardRequest(fixture)
-	target := actionTarget(pipelineGuardPlugin, request)
+	target := TargetOfRequest(pipelineGuardPlugin, request).Invocation(request.Action)
 	var revoked atomic.Bool
 	hub, provider, ctx := newPipelineGuardHub(t, fixture, invocation.AuthorizeFunc(func(_ invocation.Principal, op string, actual invocation.Target) error {
 		if op == "resource.Action" && revoked.Load() && actual.Scope["query-scope"] == target.Scope["query-scope"] {
@@ -238,7 +240,7 @@ func testHumanConsentRecheck(t *testing.T, change string) {
 		fixture.list[0].Confirmation.Message = "A different warning."
 		advanced.Store(true)
 	case "catalog":
-		fixture.catalog.Stamp.Changes++
+		moveCatalog(fixture, movedCatalogs()["its type is another of the same name"].change)
 	case "authority":
 		code = "FORBIDDEN"
 		revoked.Store(true)
@@ -385,18 +387,11 @@ func TestApprovedTrackedUnaryOutlivesAcknowledgedCaller(t *testing.T) {
 	validating, resume := make(chan struct{}), make(chan struct{})
 	continueValidation := sync.OnceFunc(func() { close(resume) })
 	defer continueValidation()
-	var requests atomic.Int32
-	list := fixture.p.list
-	fixture.p.list = func(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
-		if requests.Add(1) == 2 {
-			close(validating)
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-resume:
-			}
-		}
-		return list(ctx, route, typ)
+	detached := make(chan error, 1)
+	provider.onAction = func(call context.Context) {
+		close(validating)
+		<-resume
+		detached <- call.Err()
 	}
 	request := pipelineGuardRequest(fixture)
 	acknowledged := make(chan error, 1)
@@ -410,6 +405,7 @@ func TestApprovedTrackedUnaryOutlivesAcknowledgedCaller(t *testing.T) {
 	receiveConsentTest(t, validating)
 	cancel()
 	continueValidation()
+	require.NoError(t, receiveConsentTest(t, detached))
 	require.Equal(t, string(sdkaction.OutcomeSucceeded), receiveConsentTest(t, recorded).Task.State)
 	require.EqualValues(t, 1, provider.dispatches.Load())
 }
@@ -463,7 +459,11 @@ type consentOperationIDProvider struct {
 }
 
 func (p consentOperationIDProvider) Features(context.Context) (resourcev2.FeatureSet, error) {
-	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureActionCancellation}}, nil
+	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeaturePreparedActions, resourcev2.FeatureActionCancellation}}, nil
+}
+
+func (p consentOperationIDProvider) ActionPrepared(ctx context.Context, req resourcev2.ActionRequest, _ resourcev2.ResourceType) (resourcev2.Value, error) {
+	return p.Action(ctx, req)
 }
 
 func (p consentOperationIDProvider) Action(ctx context.Context, req resourcev2.ActionRequest) (resourcev2.Value, error) {
@@ -479,7 +479,7 @@ func TestAuthorizedAgentReusesNativeOperationIdentityWithoutPrompt(t *testing.T)
 	fixture := newRegistryFixture(t, 1, 1)
 	requireActionConsent(fixture, false, sdkaction.EffectDestructive)
 	request := pipelineGuardRequest(fixture)
-	target := actionTarget(pipelineGuardPlugin, request)
+	target := TargetOfRequest(pipelineGuardPlugin, request).Invocation(request.Action)
 	hub, provider, _ := newPipelineGuardHub(t, fixture, invocation.AuthorizeFunc(func(p invocation.Principal, op string, actual invocation.Target) error {
 		if p.Kind() != invocation.KindAgent || op != "resource.Action" || actual.Action != target.Action {
 			return errors.New("operation is not the authorized agent action")
@@ -505,4 +505,41 @@ func TestAuthorizedAgentReusesNativeOperationIdentityWithoutPrompt(t *testing.T)
 	require.Len(t, records, 1)
 	require.Equal(t, run.ID(), records[0].ID)
 	require.Equal(t, string(sdkaction.OutcomeSucceeded), records[0].Task.State)
+}
+
+// Two types that a person reads under one name are told apart in the question by the id of the one that is asked about. A name that is one type's alone needs no id.
+func TestTheQuestionSaysTheIDOfATypeWhoseNameAnotherTypeShares(t *testing.T) {
+	for name, test := range map[string]struct{ other, id string }{
+		"shared": {other: "Widget", id: "type-0001"},
+		// The names differ, and the question draws them alike.
+		"shared as shown": {other: "\tWidget ", id: "type-0001"},
+		"alone":           {other: "Gadget", id: ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fixture := newRegistryFixture(t, 2, 1)
+			fixture.list[0].Effect = sdkaction.EffectDestructive
+			fixture.list[0].Confirmation = pageLaneConfirmation()
+			// The action is run on the second type.
+			fixture.catalog.Resource.Types[0].DisplayName = test.other
+			fixture.catalog.Resource.Types[1].DisplayName = "Widget"
+			hub, _, ctx := newPipelineGuardHub(t, fixture, nil)
+			usePipelineGuardRecorder(t, hub)
+			asked := make(chan access.Confirmation, 1)
+			hub.SetBroker(NewBroker(pipelineConsentApprover(func(_ context.Context, question access.Confirmation) (bool, error) {
+				asked <- question
+				return true, nil
+			})))
+			_, err := hub.Action(ctx, pipelineGuardPlugin, pipelineGuardRequest(fixture))
+			require.NoError(t, err)
+			question := <-asked
+			require.Equal(t, "Widget", question.Subject.Name, "what a person types to approve is the name alone")
+			encoded, err := json.Marshal(question.TypeTarget)
+			require.NoError(t, err)
+			want := `{"name":"Widget"}`
+			if test.id != "" {
+				want = `{"name":"Widget","id":"` + test.id + `"}`
+			}
+			require.JSONEq(t, want, string(encoded))
+		})
+	}
 }

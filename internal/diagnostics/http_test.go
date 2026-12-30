@@ -60,6 +60,20 @@ func TestHTTPPrivateDiscoverySecurityAndPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	stale := d.EndpointIdentity
+	stale.Generation = "previous-generation"
+	staleClient, err := NewClient(stale, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer staleClient.Close()
+	var removed map[string]bool
+	if deleteErr := staleClient.Request(ctx, http.MethodDelete, "/diagnostics/v1/captures/"+baseline.ID+"?remove=1", nil, &removed); deleteErr == nil || deleteErr.Error() != "diagnostics target generation is stale" {
+		t.Fatalf("stale deletion: %v", deleteErr)
+	}
+	if retained, getErr := core.GetCapture(baseline.ID); getErr != nil || retained.Status != "canceled" {
+		t.Fatalf("stale deletion changed capture: %s %v", retained.Status, getErr)
+	}
 	for _, test := range []struct {
 		name, header, value string
 		status              int

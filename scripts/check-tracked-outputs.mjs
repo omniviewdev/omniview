@@ -7,7 +7,7 @@
 //
 // What it protects, and why:
 //
-//   dist/.gitkeep             MUST be in the tree and on disk. main.go embeds `all:dist` (main.go:92), and `go build` refuses an embed pattern that matches no file. `dist/` is the frontend
+//   dist/.gitkeep             MUST be in the tree and on disk. main.go embeds `all:dist`, and `go build` refuses an embed pattern that matches no file. `dist/` is the frontend
 //                             build's output and is ignored (.gitignore: `dist`, `!dist/.gitkeep`), so this is the one tracked file of the directory, and every frontend build deletes it
 //                             (docs/ui-next/AGENTS.md, "Traps"): `git add -A` or `git commit -a` after a build commits the deletion and the Go build fails on `all:dist`.
 //   dist/ (anything else)     MUST NOT be tracked. It is the output of the flavour built last (building one flavour replaces the other): a tracked file there is a build output that was
@@ -27,8 +27,16 @@ export const KEEP = 'dist/.gitkeep';
 
 /** Outputs of a generator, each with the input it is made from: the output may change only in a change that changes the input. */
 export const GENERATED = [
-  { output: 'build/darwin/icons.icns', input: 'build/appicon.png', generator: '`task common:generate:icons` (build/Taskfile.yml:55-64)' },
-  { output: 'build/windows/icon.ico', input: 'build/appicon.png', generator: '`task common:generate:icons` (build/Taskfile.yml:55-64)' },
+  {
+    output: 'build/darwin/icons.icns',
+    input: 'build/appicon.png',
+    generator: '`task common:generate:icons` (build/Taskfile.yml:55-64)',
+  },
+  {
+    output: 'build/windows/icon.ico',
+    input: 'build/appicon.png',
+    generator: '`task common:generate:icons` (build/Taskfile.yml:55-64)',
+  },
 ];
 
 /**
@@ -43,19 +51,25 @@ export function checkOutputs({ tracked, present, changed = [] }) {
       `${KEEP} is not in the tree. main.go embeds \`all:dist\` and \`go build\` fails when that pattern matches no file. A frontend build deletes it: restore it with \`git checkout -- ${KEEP}\` and do not commit its deletion.`,
     );
   } else if (!present) {
-    problems.push(`${KEEP} is tracked but missing from the working tree (a frontend build deletes it): restore it with \`git checkout -- ${KEEP}\` before the Go build, and do not commit its deletion.`);
+    problems.push(
+      `${KEEP} is tracked but missing from the working tree (a frontend build deletes it): restore it with \`git checkout -- ${KEEP}\` before the Go build, and do not commit its deletion.`,
+    );
   }
 
   for (const file of tracked) {
     if (file.startsWith('dist/') && file !== KEEP) {
-      problems.push(`${file} is tracked, and it is a frontend build output (dist/ is ignored: it holds the flavour built last). Remove it from the index with \`git rm --cached ${file}\`.`);
+      problems.push(
+        `${file} is tracked, and it is a frontend build output (dist/ is ignored: it holds the flavour built last). Remove it from the index with \`git rm --cached ${file}\`.`,
+      );
     }
   }
 
   const changedSet = new Set(changed);
   for (const { output, input, generator } of GENERATED) {
     if (changedSet.has(output) && !changedSet.has(input)) {
-      problems.push(`${output} changed without ${input}: it is the output of ${generator}, which every desktop build runs again, so a local build rewrites it. Restore it with \`git checkout origin/main -- ${output}\`, or change ${input} too.`);
+      problems.push(
+        `${output} changed without ${input}: it is the output of ${generator}, which every desktop build runs again, so a local build rewrites it. Restore it with \`git checkout origin/main -- ${output}\`, or change ${input} too.`,
+      );
     }
   }
 
@@ -63,9 +77,14 @@ export function checkOutputs({ tracked, present, changed = [] }) {
 }
 
 function git(root, args) {
-  const result = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const result = spawnSync('git', ['-C', root, ...args], {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
   if (result.status !== 0) {
-    throw new Error(`git ${args.join(' ')} failed in ${root}: ${(result.stderr || result.error?.message || '').trim()}`);
+    throw new Error(
+      `git ${args.join(' ')} failed in ${root}: ${(result.stderr || result.error?.message || '').trim()}`,
+    );
   }
   return result.stdout;
 }
@@ -82,7 +101,9 @@ export function readTree(root, base) {
     try {
       mergeBase = git(root, ['merge-base', base, 'HEAD']).trim();
     } catch (error) {
-      throw new Error(`cannot read the base ${base}: fetch it (the workflow's checkout needs fetch-depth: 2 for HEAD^1). ${error.message}`);
+      throw new Error(
+        `cannot read the base ${base}: fetch it (the workflow's checkout needs fetch-depth: 2 for HEAD^1). ${error.message}`,
+      );
     }
     changed = lines(git(root, ['diff', '--name-only', '-z', mergeBase, 'HEAD']));
   }
@@ -98,7 +119,9 @@ export function main(argv = process.argv.slice(2)) {
     } else if (argv[i] === '--base' && argv[i + 1] !== undefined) {
       base = argv[(i += 1)];
     } else {
-      console.error('usage: node scripts/check-tracked-outputs.mjs [--root <repository>] [--base <ref>]');
+      console.error(
+        'usage: node scripts/check-tracked-outputs.mjs [--root <repository>] [--base <ref>]',
+      );
       return 2;
     }
   }
@@ -115,7 +138,9 @@ export function main(argv = process.argv.slice(2)) {
     console.error(`check-tracked-outputs: ${problem}`);
   }
   if (problems.length === 0) {
-    console.log(`check-tracked-outputs: ok (${KEEP} is in the tree; no build output is tracked or changed by hand)`);
+    console.log(
+      `check-tracked-outputs: ok (${KEEP} is in the tree; no build output is tracked or changed by hand)`,
+    );
   }
   return problems.length === 0 ? 0 : 1;
 }

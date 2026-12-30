@@ -7,21 +7,46 @@ import { DataTable } from './DataTable';
 import type { DataTableColumn, DataTableLayout, DataTableProps } from './types';
 
 const isRegion = (element: HTMLElement) => element.getAttribute('role') === 'region';
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return isRegion(this) ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return isRegion(this) ? 1117 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return isRegion(this) ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return isRegion(this) ? 1117 : 0;
+  },
+});
 HTMLCanvasElement.prototype.getContext = () => null;
 
-type Item = { readonly key: string; readonly name: string; readonly group: string; readonly count: number };
-const items = (count: number): Item[] => Array.from({ length: count }, (_, index) => ({ key: `k${index}`, name: `item-${index}`, group: `group-${index % 7}`, count: index % 11 }));
+type Item = {
+  readonly key: string;
+  readonly name: string;
+  readonly group: string;
+  readonly count: number;
+};
+const items = (count: number): Item[] =>
+  Array.from({ length: count }, (_, index) => ({
+    key: `k${index}`,
+    name: `item-${index}`,
+    group: `group-${index % 7}`,
+    count: index % 11,
+  }));
 const getRowKey = (row: Item) => row.key;
 
 // The text of `group` is read by the fit alone: a read of it is a measure of the column.
 let measured = 0;
-const name: DataTableColumn<Item> = { id: 'name', header: 'Name', fit: 'id', lead: 36, cell: (row) => row.name, text: (row) => row.name, sortKey: (row) => row.name };
+const name: DataTableColumn<Item> = {
+  id: 'name',
+  header: 'Name',
+  fit: 'id',
+  lead: 36,
+  cell: (row) => row.name,
+  text: (row) => row.name,
+  sortKey: (row) => row.name,
+};
 const group: DataTableColumn<Item> = {
   id: 'group',
   header: 'Group',
@@ -33,12 +58,55 @@ const group: DataTableColumn<Item> = {
   },
   sortKey: (row) => row.group,
 };
-const owner: DataTableColumn<Item> = { id: 'owner', header: 'Owner of the work', fit: 'flex', cell: () => 'me', text: () => 'me' };
-const count: DataTableColumn<Item> = { id: 'count', header: 'Count', fit: 'fixed', width: 72, align: 'end', cell: (row) => String(row.count), sortKey: (row) => row.count, sortKind: 'number' };
-const zone: DataTableColumn<Item> = { id: 'zone', header: 'Zone', fit: 'flex', defaultHidden: true, cell: () => 'zone-a', text: () => 'zone-a' };
-const note: DataTableColumn<Item> = { id: 'note', header: 'Note', fit: 'fixed', width: 80, cell: () => 'ok' };
-const actions: DataTableColumn<Item> = { id: 'actions', header: 'Actions', hideHeader: true, fit: 'fixed', width: 40, cell: (row) => <button type="button">{`Open ${row.name}`}</button> };
-const columns: ReadonlyArray<DataTableColumn<Item>> = [name, group, owner, count, zone, note, actions];
+const owner: DataTableColumn<Item> = {
+  id: 'owner',
+  header: 'Owner of the work',
+  fit: 'flex',
+  cell: () => 'me',
+  text: () => 'me',
+};
+const count: DataTableColumn<Item> = {
+  id: 'count',
+  header: 'Count',
+  fit: 'fixed',
+  width: 72,
+  align: 'end',
+  cell: (row) => String(row.count),
+  sortKey: (row) => row.count,
+  sortKind: 'number',
+};
+const zone: DataTableColumn<Item> = {
+  id: 'zone',
+  header: 'Zone',
+  fit: 'flex',
+  defaultHidden: true,
+  cell: () => 'zone-a',
+  text: () => 'zone-a',
+};
+const note: DataTableColumn<Item> = {
+  id: 'note',
+  header: 'Note',
+  fit: 'fixed',
+  width: 80,
+  cell: () => 'ok',
+};
+const actions: DataTableColumn<Item> = {
+  id: 'actions',
+  header: 'Actions',
+  hideHeader: true,
+  fit: 'fixed',
+  width: 40,
+  cell: (row) => <button type="button">{`Open ${row.name}`}</button>,
+};
+const columns: ReadonlyArray<DataTableColumn<Item>> = [
+  name,
+  group,
+  owner,
+  count,
+  zone,
+  note,
+  actions,
+];
 const ALL = columns.map((entry) => entry.id);
 
 const defined = <T,>(value: T | undefined, what: string): T => {
@@ -51,11 +119,42 @@ const defined = <T,>(value: T | undefined, what: string): T => {
 
 const headers = () => screen.getAllByRole('columnheader').map((header) => header.textContent);
 const firstRow = (): HTMLElement => defined(screen.getAllByRole('row')[1], 'row in view');
-const firstRowCells = () => within(firstRow()).getAllByRole('cell').map((cell) => cell.textContent);
-const widths = () => [...screen.getByRole('table').querySelectorAll('col')].map((col) => Number(/--_width:\s*(\d+)px/.exec(col.getAttribute('style') ?? '')?.[1]));
-const table = (layout: DataTableLayout | undefined, more: Partial<DataTableProps<Item>> = {}, list: ReadonlyArray<DataTableColumn<Item>> = columns) => (
-  <DataTable label="Items" rows={items(20)} getRowKey={getRowKey} columns={list} layout={layout} {...more} />
+const firstRowCells = () =>
+  within(firstRow())
+    .getAllByRole('cell')
+    .map((cell) => cell.textContent);
+const widths = () =>
+  [...screen.getByRole('table').querySelectorAll('col')].map((col) =>
+    Number(/--_width:\s*(\d+)px/.exec(col.getAttribute('style') ?? '')?.[1]),
+  );
+const table = (
+  layout: DataTableLayout | undefined,
+  more: Partial<DataTableProps<Item>> = {},
+  list: ReadonlyArray<DataTableColumn<Item>> = columns,
+) => (
+  <DataTable
+    label="Items"
+    rows={items(20)}
+    getRowKey={getRowKey}
+    columns={list}
+    layout={layout}
+    {...more}
+  />
 );
+
+it('corrects an obsolete slot width and leading pins before paint', () => {
+  const view = render(table(undefined, { rows: items(2) }));
+  const expected = widths();
+  view.unmount();
+  render(
+    table(undefined, {
+      rows: items(2),
+      initialFit: { width: 120, fontFamily: 'sans-serif', fontSize: 13 },
+    }),
+  );
+  expect(widths()).toEqual(expected);
+  expect(screen.getAllByRole('columnheader')[0]?.getAttribute('data-ov-pin')).toBe('0');
+});
 
 describe('which columns are drawn', () => {
   it('are the declared ones when there is no layout, a column that is hidden by default excepted', () => {
@@ -73,31 +172,96 @@ describe('which columns are drawn', () => {
 
   it('follow the order of the layout, the identity first and the commands last whatever it says', () => {
     render(table({ order: ['actions', 'note', 'count', 'name', 'zone', 'owner', 'group'] }));
-    expect(headers()).toEqual(['Name', 'Note', 'Count', 'Zone', 'Owner of the work', 'Group', 'Actions']);
-    expect(firstRowCells()).toEqual(['item-0', 'ok', '0', 'zone-a', 'me', 'group-0', 'Open item-0']);
+    expect(headers()).toEqual([
+      'Name',
+      'Note',
+      'Count',
+      'Zone',
+      'Owner of the work',
+      'Group',
+      'Actions',
+    ]);
+    expect(firstRowCells()).toEqual([
+      'item-0',
+      'ok',
+      '0',
+      'zone-a',
+      'me',
+      'group-0',
+      'Open item-0',
+    ]);
   });
 
   it('keep the selection column in front of them', () => {
-    render(table({ order: ALL, hidden: ['group', 'zone'] }, { selection: { selected: new Set(), label: (row) => `Select ${row.name}`, onToggle: () => undefined } }));
-    // The selection header has no word, only its name.
-    expect(headers()).toEqual(['', 'Name', 'Owner of the work', 'Count', 'Note', 'Actions']);
-    expect(within(firstRow()).getAllByRole('cell')[0]?.querySelector('input[type="checkbox"]')).not.toBeNull();
+    render(
+      table(
+        { order: ALL, hidden: ['group', 'zone'] },
+        {
+          selection: {
+            selected: new Set(),
+            label: (row) => `Select ${row.name}`,
+            onToggle: () => undefined,
+          },
+        },
+      ),
+    );
+    // The selection header has no drawn word, only its name.
+    expect(headers()).toEqual([
+      'Selection',
+      'Name',
+      'Owner of the work',
+      'Count',
+      'Note',
+      'Actions',
+    ]);
+    expect(
+      within(firstRow()).getAllByRole('cell')[0]?.querySelector('input[type="checkbox"]'),
+    ).not.toBeNull();
     expect(screen.getByRole('table').querySelectorAll('col')).toHaveLength(6);
   });
 
   it('show a column the person showed, a default-hidden one included', () => {
-    const { rerender } = render(table({ order: ['name', 'group', 'owner', 'count', 'note', 'actions'] }));
+    const { rerender } = render(
+      table({ order: ['name', 'group', 'owner', 'count', 'note', 'actions'] }),
+    );
     expect(headers()).not.toContain('Zone');
     rerender(table({ order: ALL, hidden: [] }));
-    expect(headers()).toEqual(['Name', 'Group', 'Owner of the work', 'Count', 'Zone', 'Note', 'Actions']);
+    expect(headers()).toEqual([
+      'Name',
+      'Group',
+      'Owner of the work',
+      'Count',
+      'Zone',
+      'Note',
+      'Actions',
+    ]);
   });
 
   it('leave a column a plugin added after the layout was saved as its declaration says: hidden by default stays hidden, shown by default joins in its declared place', () => {
-    const added: DataTableColumn<Item> = { id: 'region', header: 'Region', fit: 'flex', cell: () => 'north', text: () => 'north' };
-    const hiddenByDefault: DataTableColumn<Item> = { id: 'rack', header: 'Rack', fit: 'flex', defaultHidden: true, cell: () => 'r1', text: () => 'r1' };
+    const added: DataTableColumn<Item> = {
+      id: 'region',
+      header: 'Region',
+      fit: 'flex',
+      cell: () => 'north',
+      text: () => 'north',
+    };
+    const hiddenByDefault: DataTableColumn<Item> = {
+      id: 'rack',
+      header: 'Rack',
+      fit: 'flex',
+      defaultHidden: true,
+      cell: () => 'r1',
+      text: () => 'r1',
+    };
     // `region` is declared after `group`, `rack` after `count`; the person saved their choice before the plugin declared either, and put `count` first.
     const list = [name, group, added, owner, count, hiddenByDefault, note, actions];
-    render(table({ order: ['name', 'count', 'group', 'owner', 'note', 'actions'], hidden: ['owner'] }, {}, list));
+    render(
+      table(
+        { order: ['name', 'count', 'group', 'owner', 'note', 'actions'], hidden: ['owner'] },
+        {},
+        list,
+      ),
+    );
     expect(headers()).toEqual(['Name', 'Count', 'Group', 'Region', 'Note', 'Actions']);
     expect(firstRowCells()).toEqual(['item-0', '0', 'group-0', 'north', 'ok', 'Open item-0']);
   });
@@ -116,7 +280,11 @@ describe('which columns are drawn', () => {
 
 describe('the widths the person gave', () => {
   // Name, Group, Count, Note and Actions in 1117 px; Name takes what the others leave.
-  const base = (given: Record<string, number>): DataTableLayout => ({ order: ALL, hidden: ['owner', 'zone'], widths: given });
+  const base = (given: Record<string, number>): DataTableLayout => ({
+    order: ALL,
+    hidden: ['owner', 'zone'],
+    widths: given,
+  });
 
   it('are the widths of their columns, and the columns that have none share the rest of the room', () => {
     render(table(base({ group: 300 })));
@@ -124,9 +292,11 @@ describe('the widths the person gave', () => {
   });
 
   it('are never under the floor of the column: 160 px for the identity, 72 for a text column and what its header needs, what a fixed column declares', () => {
-    // With a width on every column but the commands, nothing is left to share: the plan is the floors and the declared 40.
-    render(table(base({ name: 50, group: 10, count: 20, note: 10 }), { onSortChange: () => undefined }));
-    expect(widths()).toEqual([160, 72, 72, 80, 40]);
+    // With a width on every column but the commands, no column is left to share the room: the floors, the declared 40, and the last column the person sized takes the rest, so that the table still fills its container.
+    render(
+      table(base({ name: 50, group: 10, count: 20, note: 10 }), { onSortChange: () => undefined }),
+    );
+    expect(widths()).toEqual([160, 72, 72, 1117 - 160 - 72 - 72 - 40, 40]);
   });
 
   it('are never under what the header of the column needs, where that is more than the floor', () => {

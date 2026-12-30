@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -14,8 +13,10 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/agentcontext"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // ReadOperation is what a bound read asks of a provider, as the audit says it.
@@ -55,8 +56,10 @@ type readBinding struct {
 	operation ReadOperation
 	// subject is the registered area of a resource or the registered name of a prompt, and "unknown" for anything else.
 	subject string
-	// plugin is the plugin whose content is read, and empty for the host's own.
+	// plugin is the plugin whose content is read, [ident.HostPlugin] for the host's own, and empty when the read names no entry.
 	plugin string
+	// describes is the live catalog that a description reads (authority_describe.go); nil for a read of a provider's content.
+	describes *describeRoute
 }
 
 // BoundRead is what a provider is told of the call it serves: the agent's principal, the operation and the relay's
@@ -67,9 +70,12 @@ type BoundRead struct {
 	operation ReadOperation
 	config    *Config
 	reach     *access.Policy
-	// policy is the revision of the policy that the read was admitted under (see [Authority.UpdatePolicy]).
+	// policy is the revision that the read was admitted under (see [Authority.policyRevision]).
 	policy uint64
 }
+
+// A BoundRead is the gate of what the person has open.
+var _ agentcontext.Gate = (*BoundRead)(nil)
 
 // Principal is the agent of the call, for a read of the graph through its hub.
 func (b BoundRead) Principal() invocation.Principal { return b.principal }
@@ -85,6 +91,24 @@ func (b BoundRead) Sees(plugin, connection string) bool {
 	return b.config != nil && b.config.PluginOn(plugin) && b.config.ConnectionAccess(plugin, connection)
 }
 
+// PluginOn says whether the plugin is switched on for agents, in the policy the call was admitted under.
+func (b BoundRead) PluginOn(plugin string) bool { return b.config != nil && b.config.PluginOn(plugin) }
+
+// ReadsResources says whether an agent may read the resources of a plugin's own connection: the connection is allowed,
+// its preset is not "none" and the resource read group is on there. It is the rule of a read of the graph without the graph
+// switch, which decides the graph and not what an agent may read.
+func (b BoundRead) ReadsResources(plugin, connection string) bool {
+	return b.config != nil && b.config.readsGroup(plugin, connection, resourceReadGroup)
+}
+
+// ReadsTelemetry is [BoundRead.ReadsResources] for the telemetry group.
+func (b BoundRead) ReadsTelemetry(plugin, connection string) bool {
+	return b.config != nil && b.config.readsGroup(plugin, connection, resourceTelemetryGroup)
+}
+
+// Withholds says whether no value of an object of the type may leave for an agent, as the resource tools ask it.
+func (b BoundRead) Withholds(kind resourcev2.ResourceType) bool { return withholdsValues(&kind) }
+
 // PluginContent says whether an agent may be shown the content of a plugin: the plugin is switched on and so is its agent content.
 // It always answers true for the host's own, and, as [BoundRead.Sees] does, it answers for the policy the call was admitted under.
 func (b BoundRead) PluginContent(plugin string) bool {
@@ -98,16 +122,22 @@ func (b BoundRead) Sharing() ContextSharing {
 	if b.config == nil {
 		return SharingOff
 	}
-	return b.config.Context.Sharing
+	return b.config.sharing()
 }
 
 // SearchText says whether the text that the person typed into a search field may be part of what [BoundRead.Sharing] lets through. It is
 // the key and nothing more: with sharing off, a provider shows nothing of the page, search text included.
 func (b BoundRead) SearchText() bool { return b.config != nil && b.config.Context.SearchText }
 
-// Budget is the room that the reply has.
-func (BoundRead) Budget() agentout.Budget {
-	return agentout.Budget{ResponseBytes: agentout.DefaultResponseBytes, ItemLimit: 0}
+// Budget is the room that the reply has: the size that the person set, in the policy the call was admitted under, as
+// [BoundRead.Sharing] is. A BoundRead that was not made by [Authority.BindRead], or whose policy holds no size, has the least size that
+// a person can set: a read without the person's size is a bug, and the smallest reply is the safe one.
+func (b BoundRead) Budget() agentout.Budget {
+	size := agentout.MinPersonBytes
+	if b.config != nil && b.config.Response.Bytes > 0 {
+		size = b.config.Response.Bytes
+	}
+	return agentout.Budget{ResponseBytes: size, ItemLimit: 0}
 }
 
 // Reach says which connections of the graph the agent's session may read, as the access policy says it, in the relay's settings as they stand when it is asked. It answers
@@ -121,9 +151,9 @@ func (b BoundRead) Reach(ctx context.Context, targets ...invocation.Target) (acc
 }
 
 // contentOn says whether an agent may be shown the content of a plugin: the plugin is switched on and so is its agent content. The
-// host's own content has no plugin.
+// host's own content, and a read that names no entry (an empty plugin), is not a plugin's.
 func (c *Config) contentOn(plugin string) bool {
-	return plugin == "" || (c.PluginOn(plugin) && c.agentContentOn(plugin))
+	return plugin == "" || hostOwned(plugin) || (c.PluginOn(plugin) && c.agentContentOn(plugin))
 }
 
 // BindRead admits one read of the content of a provider for the session that ctx names (see [Authority.Session]) and
@@ -135,6 +165,21 @@ func (c *Config) contentOn(plugin string) bool {
 // It answers [ErrNotFound] when the content of the plugin, or of any of the others, is switched off, and errAuthority for any
 // other refusal. The others are the plugins of the other entries that the same read can touch (see [providerLists.pluginsOf]).
 func (a *Authority) BindRead(ctx context.Context, operation ReadOperation, subject, plugin string, reach *access.Policy, others ...string) (context.Context, BoundRead, error) {
+	read := &readBinding{operation: operation, subject: subject, plugin: plugin, describes: nil}
+	return a.admitRead(ctx, read, "", reach, func(cfg *Config) error {
+		if !cfg.contentOn(plugin) || slices.ContainsFunc(others, func(other string) bool { return !cfg.contentOn(other) }) {
+			return ErrNotFound
+		}
+		return nil
+	})
+}
+
+// admitRead binds read for the session that ctx names, unless refuses says why not under the policy of now, and audits
+// either. connection is what the audit says of a read that is of one connection, once it is admitted: the record of a refusal
+// holds no connection that the client chose. refuses is called under the authority's lock.
+func (a *Authority) admitRead(
+	ctx context.Context, read *readBinding, connection string, reach *access.Policy, refuses func(*Config) error,
+) (context.Context, BoundRead, error) {
 	var refused BoundRead
 	parent, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
 	session, bound := ctx.Value(authoritySessionKey{}).(*authoritySession)
@@ -146,16 +191,15 @@ func (a *Authority) BindRead(ctx context.Context, operation ReadOperation, subje
 	//nolint:exhaustruct // A call sets the fields its kind uses; a read has no tool, target, consent or delegation.
 	c := &authorityCall{principal: scope.Principal(), ctx: callCtx, cancel: cancel,
 		credential: parent.credential, session: session.id, id: uuid.NewString(), bound: true,
-		operation: string(operation), sessionLifetime: session.ctx,
-		read: &readBinding{operation: operation, subject: subject, plugin: plugin}}
+		operation: string(read.operation), sessionLifetime: session.ctx, read: read}
 	a.mu.Lock()
 	c.epoch, c.policy, c.config = a.epoch, a.policy, a.cfg
+	revision := a.revisionLocked()
 	var refusal error
-	switch {
-	case !a.allowedLocked(parent) || session.epoch != a.epoch || session.ctx.Err() != nil:
+	if !a.allowedLocked(parent) || session.epoch != a.epoch || session.ctx.Err() != nil {
 		refusal = errAuthority
-	case !a.cfg.contentOn(plugin) || slices.ContainsFunc(others, func(other string) bool { return !a.cfg.contentOn(other) }):
-		refusal = ErrNotFound
+	} else {
+		refusal = refuses(&c.config)
 	}
 	if refusal != nil {
 		a.mu.Unlock()
@@ -163,12 +207,13 @@ func (a *Authority) BindRead(ctx context.Context, operation ReadOperation, subje
 		a.record(c, auditRefused)
 		return ctx, refused, refusal
 	}
+	c.connection = connection
 	a.calls[c.principal.Owner()] = c
 	context.AfterFunc(callCtx, func() { a.forget(c) })
 	a.mu.Unlock()
 	a.record(c, auditAdmitted)
 	return context.WithValue(callCtx, authorityContextKey{}, c),
-		BoundRead{principal: c.principal, operation: operation, config: &c.config, reach: reach, policy: c.policy}, nil
+		BoundRead{principal: c.principal, operation: read.operation, config: &c.config, reach: reach, policy: revision}, nil
 }
 
 // EndRead releases a bound read and audits how it ended. err is what the provider answered. The reply of a read that was
@@ -196,6 +241,21 @@ func (a *Authority) EndRead(ctx context.Context, err error) error {
 	}
 	a.record(c, auditSucceeded)
 	return nil
+}
+
+// callGate is the gate of a tool call that ctx is of, for a host handler: the agent and the policy that the call was
+// admitted under. A context that holds no call has a gate that shows nothing.
+func (a *Authority) callGate(ctx context.Context, reach *access.Policy) BoundRead {
+	var gate BoundRead
+	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
+	if !ok {
+		return gate
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	config := c.config
+	gate.principal, gate.config, gate.reach, gate.policy = c.principal, &config, reach, c.policy
+	return gate
 }
 
 // readTarget says what a read of a provider is, for the audit and for the policy: see [readBinding].
@@ -323,18 +383,30 @@ func wire(code int64, message string) error {
 
 // unknownPrompt is what a client is told of a prompt that nothing serves, in the words of the SDK.
 func unknownPrompt(name string) error {
-	return wire(jsonrpc.CodeInvalidParams, "unknown prompt "+strconv.Quote(name))
+	return wire(jsonrpc.CodeInvalidParams, "unknown prompt "+echoedName(name))
 }
 
-// checkReply refuses the reply of a provider that is larger than the relay ever allows, whatever the budget was.
-func checkReply(reply agentout.Result, err error) error {
+// shownReply makes the reply of a provider into the text that a client reads (see [shown]), and refuses a reply whose result is
+// longer than the size that the person set, as the call was admitted under it ([BoundRead.Budget]). The size is of the whole
+// result as it is written: wrap makes the result of the text as shown, with its URI and the rest, and it is measured after the
+// redaction, the envelope and the escapes of JSON are in it. A reply that is larger than the relay ever allows is refused without
+// being read.
+func shownReply(call BoundRead, plugin, kind string, reply agentout.Result, err error, wrap func(text string) any) (string, error) {
 	if err != nil {
-		return err
+		return "", err
 	}
 	if len(reply.Text) > agentout.MaxResponseBytes {
-		return errReplyTooLarge
+		return "", errReplyTooLarge
 	}
-	return nil
+	text := shown(plugin, kind, reply.Text)
+	size, sizeErr := encodedSize(wrap(text))
+	if sizeErr != nil {
+		return "", sizeErr
+	}
+	if size > call.Budget().ResponseBytes {
+		return "", errReplyTooLarge
+	}
+	return text, nil
 }
 
 // serveRead runs fn as a bound read for the session of a request: it admits the read, calls fn with the context and the

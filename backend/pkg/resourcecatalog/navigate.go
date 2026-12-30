@@ -1,9 +1,12 @@
 package resourcecatalog
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -34,6 +37,31 @@ const (
 	CELCheckingDynamic = "dynamic"
 
 	NativeFilterUnsupported = "unsupported"
+
+	// MapKind values. They say how a collection merges: as one unit, entry by
+	// entry (a map, or a list whose entries ListKeys identify), or as a set of
+	// unique entries.
+	MapKindAtomic   = "atomic"
+	MapKindGranular = "granular"
+	MapKindSet      = "set"
+
+	// Annotation bounds. An annotation over its bound is dropped whole, before
+	// any value is built, and never refuses the document.
+	//
+	// MaxAnnotationExamples bounds Examples of one field.
+	MaxAnnotationExamples = 3
+	// MaxAnnotationValueBytes bounds one default or one example, counted as
+	// its compact JSON text. The text is read from at most eight times as many
+	// source bytes, white space included.
+	MaxAnnotationValueBytes = 4096
+	// MaxNavigationAnnotationBytes bounds the defaults and examples that one
+	// Navigate answer carries, counted as their JSON text. A field whose hints
+	// do not fit is listed with AnnotationsOmitted instead.
+	MaxNavigationAnnotationBytes = 256 << 10
+	// MaxListKeys bounds ListKeys of one field.
+	MaxListKeys = 16
+	// MaxListKeyBytes bounds one entry of ListKeys.
+	MaxListKeyBytes = 256
 
 	TruncatedFields = "fields"
 	TruncatedVisits = "visits"
@@ -67,6 +95,24 @@ type FieldInfo struct {
 	CELChecking   string // "static"|"partial"|"dynamic"
 	HasChildren   bool
 	NativeFilter  string // always "unsupported" in P07
+
+	// Annotations. They are never enforced: admission accepts a value the
+	// annotations call read-only, deprecated or unlike the default. A form
+	// decides what to draw from them.
+	//
+	// The members are omitted from the JSON of a field that has none, under
+	// both encoding/json and encoding/json/v2: v2 omits a false boolean only
+	// for omitzero.
+	Default    json.RawMessage   `json:",omitzero"`           // compact JSON; a hint, never applied; null, "", {} and [] are defaults
+	Examples   []json.RawMessage `json:",omitempty,omitzero"` // at most MaxAnnotationExamples
+	ReadOnly   bool              `json:",omitzero"`           // any declaration says read-only
+	WriteOnly  bool              `json:",omitzero"`           // any declaration says write-only
+	Deprecated bool              `json:",omitzero"`           // every declaration says deprecated
+	ListKeys   []string          `json:",omitempty,omitzero"` // member names that identify a list entry
+	MapKind    string            `json:",omitempty,omitzero"` // MapKindAtomic, MapKindGranular or MapKindSet
+	// AnnotationsOmitted says the field has a default or examples that this
+	// answer leaves out to stay within MaxNavigationAnnotationBytes.
+	AnnotationsOmitted bool `json:",omitzero"`
 }
 
 // Navigation lists the next tier of fields below a path.
@@ -86,6 +132,7 @@ func Navigate(ctx context.Context, schema *Schema, path []PathSegment, policy Po
 	}
 	nav := navigator{ctx: ctx, doc: schema.Document, policy: policy}
 	positions := []position{{node: schema.Root, dynamic: celChecking(schema.Document, schema.Root) == CELCheckingDynamic}}
+	at := nav.rootScope(schema.Root)
 	for index, segment := range path {
 		if ctx.Err() != nil {
 			return Navigation{}, contextError(ctx)
@@ -101,11 +148,36 @@ func Navigate(ctx context.Context, schema *Schema, path []PathSegment, policy Po
 			return Navigation{}, invalidf("schema path does not resolve at segment %d (%s %q)", index, segment.Kind, segment.Name)
 		}
 		positions = next
+		at = nav.childScope(at, keyOf(segment))
 	}
 	if ctx.Err() != nil {
 		return Navigation{}, contextError(ctx)
 	}
-	return nav.list(positions), nil
+	return budgetAnnotations(nav.list(positions, at)), nil
+}
+
+// budgetAnnotations keeps the defaults and examples of a Navigate answer within
+// MaxNavigationAnnotationBytes of JSON text, so that a schema which repeats one
+// large hint across many fields (through $ref) cannot make an answer too large
+// to send. Fields are taken in order; one whose hints do not fit loses them all
+// and says so. A later, smaller field may still fit.
+func budgetAnnotations(nav Navigation) Navigation {
+	remaining := MaxNavigationAnnotationBytes
+	for i := range nav.Fields {
+		f := &nav.Fields[i]
+		size := len(f.Default)
+		for _, example := range f.Examples {
+			size += len(example)
+		}
+		switch {
+		case size == 0:
+		case size <= remaining:
+			remaining -= size
+		default:
+			f.Default, f.Examples, f.AnnotationsOmitted = nil, nil, true
+		}
+	}
+	return nav
 }
 
 // position is one member of the navigated position set: a node, the branch
@@ -123,6 +195,187 @@ type navigator struct {
 	policy    Policy
 	visits    int
 	exhausted bool
+	// scopeVisits counts the nodes that scopes take in. Scopes have their own
+	// budget, so that computing privacy never truncates a listing; a scope
+	// over it withholds every hint (see childScope).
+	scopeVisits int
+	scopeSeen   map[NodeID]struct{}
+}
+
+// scope is the set of schemas that apply to one record pointer: every schema
+// a value there is checked against. From the schemas of the parent pointer it
+// takes the declared property, every matching patternProperties schema,
+// additionalProperties where the schema neither declares nor patterns the
+// name, and, for a token that is an index, items and tuple items; then it
+// closes over $ref and every allOf, anyOf and oneOf branch. It holds schemas
+// that describe nothing navigation lists, for their privacy alone. It is the
+// one source of hint privacy: Navigate, its listings and PathOfPointer compute
+// it the same way.
+type scope struct {
+	nodes []NodeID
+	// sensitive: a schema of this scope, or of the scope of an ancestor
+	// pointer, is sensitive. No hint is served here or beneath.
+	sensitive bool
+	// within: a schema of this scope reaches a sensitive schema through any
+	// edge, so an object or array value here may hold a sensitive value.
+	within bool
+}
+
+// scopeKey is one step of a record pointer: a token, which is tried both as a
+// member name and as an array index, or any key (SegmentMapValue: a member
+// that no schema declares) or any index (SegmentItem).
+type scopeKey struct {
+	token string
+	any   string
+}
+
+// keyOf is the step that a navigation segment stands for.
+func keyOf(segment PathSegment) scopeKey {
+	if segment.Kind == SegmentField || segment.Name != "" {
+		return scopeKey{token: segment.Name, any: ""}
+	}
+	return scopeKey{token: "", any: segment.Kind}
+}
+
+func (n *navigator) rootScope(root NodeID) scope {
+	return n.closeScope(false, []NodeID{root})
+}
+
+// childScope is the scope of the pointer one step below parent. A scope that
+// runs over its budget is sensitive: its privacy is not known.
+func (n *navigator) childScope(parent scope, key scopeKey) scope {
+	var next []NodeID
+	for _, id := range parent.nodes {
+		var ok bool
+		if next, ok = n.appendScopeChildren(next, &n.doc.Nodes[id], key); !ok {
+			return scope{nodes: nil, sensitive: true, within: true}
+		}
+	}
+	return n.closeScope(parent.sensitive, next)
+}
+
+// appendScopeChildren appends the schemas that node applies to the member or
+// item that key names. It says false when the scope budget is spent.
+func (n *navigator) appendScopeChildren(out []NodeID, node *Node, key scopeKey) ([]NodeID, bool) {
+	out, ok := n.appendScopeMembers(out, node, key)
+	if !ok || key.any == "" && !isIndex(key.token) {
+		return out, ok
+	}
+	return appendScopeItems(out, node, key), true
+}
+
+// appendScopeMembers appends the schemas that node applies to a member: the
+// declared property, the matching patterns, and additionalProperties when
+// neither matched. Any key matches every pattern and the additional schema;
+// any index matches every property named like an index as well.
+func (n *navigator) appendScopeMembers(out []NodeID, node *Node, key scopeKey) ([]NodeID, bool) {
+	out, member := appendScopeProperties(out, node, key)
+	if edges := node.pointerEdges; edges != nil {
+		for _, edge := range edges.patterns {
+			if !n.scopeVisit() {
+				return out, false
+			}
+			if key.any != "" || edge.pattern.MatchString(key.token) {
+				out, member = append(out, edge.node), true
+			}
+		}
+	}
+	if node.Additional == AdditionalSchema && (key.any != "" || !member) {
+		out = append(out, node.AdditionalOf)
+	}
+	return out, true
+}
+
+// appendScopeProperties appends the properties of node that key names, and
+// says whether a token is declared.
+func appendScopeProperties(out []NodeID, node *Node, key scopeKey) ([]NodeID, bool) {
+	switch key.any {
+	case "":
+		if child, ok := propertyNode(node, key.token); ok {
+			return append(out, child), true
+		}
+	case SegmentItem:
+		for _, property := range node.Properties {
+			if isIndex(property.Name) {
+				out = append(out, property.Node)
+			}
+		}
+	}
+	return out, false
+}
+
+// appendScopeItems appends the schemas that node applies to an index: items,
+// or the tuple position and the schema after the tuple. Any key or index
+// takes every one of them.
+func appendScopeItems(out []NodeID, node *Node, key scopeKey) []NodeID {
+	out = append(out, node.Items)
+	edges := node.pointerEdges
+	switch {
+	case edges == nil || edges.prefix == nil:
+		return out
+	case key.any != "":
+		return append(append(out, edges.prefix...), edges.tail)
+	}
+	if i, err := strconv.Atoi(key.token); err == nil && i < len(edges.prefix) {
+		return append(out, edges.prefix[i])
+	}
+	return append(out, edges.tail)
+}
+
+// closeScope makes the scope of ids, closed over $ref, allOf, anyOf and oneOf.
+func (n *navigator) closeScope(ancestor bool, ids []NodeID) scope {
+	s := scope{nodes: nil, sensitive: ancestor, within: false}
+	if n.scopeSeen == nil {
+		n.scopeSeen = map[NodeID]struct{}{}
+	}
+	clear(n.scopeSeen)
+	for len(ids) > 0 {
+		id := ids[len(ids)-1]
+		ids = ids[:len(ids)-1]
+		if _, seen := n.scopeSeen[id]; id == 0 || seen {
+			continue
+		}
+		if !n.scopeVisit() {
+			return scope{nodes: nil, sensitive: true, within: true}
+		}
+		n.scopeSeen[id] = struct{}{}
+		node := &n.doc.Nodes[id]
+		s.nodes = append(s.nodes, id)
+		s.sensitive = s.sensitive || node.sensitive()
+		s.within = s.within || node.sensitiveWithin
+		for edge := 0; ; edge++ {
+			next, ok := valuePreservingEdge(node, edge)
+			if !ok {
+				break
+			}
+			ids = append(ids, next)
+		}
+	}
+	return s
+}
+
+func (n *navigator) scopeVisit() bool {
+	if n.scopeVisits >= n.policy.MaxNavigationVisits {
+		return false
+	}
+	n.scopeVisits++
+	return true
+}
+
+// withholdHints applies the scope of a field's pointer to its hints: none at a
+// sensitive pointer, and no object or array hint above a sensitive schema,
+// which the hint could carry a value for.
+func withholdHints(info *FieldInfo, s scope) {
+	if s.sensitive {
+		info.Default, info.Examples = nil, nil
+		return
+	}
+	if s.within && structured(info.Default) {
+		info.Default = nil
+	}
+	if s.within && slices.ContainsFunc(info.Examples, structured) {
+		info.Examples = nil
+	}
 }
 
 // visit charges one node expansion or branch-view property declaration.
@@ -242,13 +495,13 @@ func (n *navigator) edgeDeclarations(p position, exp expansion, kind string, map
 	var out []declaration
 	for _, id := range exp.plain {
 		if child := edge(&n.doc.Nodes[id]); child != 0 {
-			out = append(out, declaration{node: child, conditions: p.conditions, plain: true, dynamic: p.dynamic})
+			out = append(out, declaration{node: child, conditions: p.conditions, plain: true, required: false, dynamic: p.dynamic})
 		}
 	}
 	for _, use := range exp.views {
 		for _, m := range use.view.members {
 			if child := edge(&n.doc.Nodes[m.node]); child != 0 {
-				out = append(out, declaration{node: child, conditions: joinConditions(use.prefix, m.conditions), dynamic: true})
+				out = append(out, declaration{node: child, conditions: joinConditions(use.prefix, m.conditions), plain: false, required: false, dynamic: true})
 			}
 		}
 	}
@@ -258,6 +511,16 @@ func (n *navigator) edgeDeclarations(p position, exp expansion, kind string, map
 func (n *navigator) step(positions []position, segment PathSegment) ([]position, error) {
 	if segment.Kind == SegmentField || segment.Kind == SegmentItem && segment.Name != "" {
 		group := n.pointerGroup(positions, segment.Name, segment.Kind)
+		return n.positionsOf(group.decls), nil
+	}
+	if segment.Kind == SegmentMapValue && segment.Name != "" {
+		// A named map value is the key's, resolved as a pointer token is, so
+		// that its positions and its scope (keyOf) follow the same edges. A
+		// key that a schema declares, patterns or indexes is no map value.
+		group := n.pointerGroup(positions, segment.Name, "")
+		if group.segment.Kind != SegmentMapValue {
+			return nil, invalidf("schema path map value %q names a declared member or an item", segment.Name)
+		}
 		return n.positionsOf(group.decls), nil
 	}
 	var decls []declaration
@@ -301,25 +564,38 @@ type fieldGroup struct {
 	decls   []declaration
 }
 
-func (n *navigator) list(positions []position) Navigation {
+// structured says that a compact JSON value is an object or an array.
+func structured(value json.RawMessage) bool {
+	return len(value) > 0 && (value[0] == '{' || value[0] == '[')
+}
+
+// listedNames are the property names that an expansion declares, in its own
+// schemas and in its union branches.
+func (n *navigator) listedNames(exp expansion) map[string]bool {
+	names := map[string]bool{}
+	for _, id := range exp.plain {
+		for _, prop := range n.doc.Nodes[id].Properties {
+			names[prop.Name] = true
+		}
+	}
+	for _, use := range exp.views {
+		for _, name := range use.view.names {
+			names[name] = true
+		}
+	}
+	return names
+}
+
+// list lists the entries below positions. at is the scope of their pointer:
+// each entry's hints follow the scope of its own pointer, one step below.
+func (n *navigator) list(positions []position, at scope) Navigation {
 	byName := map[string]*fieldGroup{}
 	var mapValues, items fieldGroup
 	mapValues.segment = PathSegment{Kind: SegmentMapValue}
 	items.segment = PathSegment{Kind: SegmentItem}
 	for _, p := range positions {
 		exp := n.expand(p)
-		names := map[string]bool{}
-		for _, id := range exp.plain {
-			for _, prop := range n.doc.Nodes[id].Properties {
-				names[prop.Name] = true
-			}
-		}
-		for _, use := range exp.views {
-			for _, name := range use.view.names {
-				names[name] = true
-			}
-		}
-		for name := range names {
+		for name := range n.listedNames(exp) {
 			group, ok := byName[name]
 			if !ok {
 				group = &fieldGroup{segment: PathSegment{Kind: SegmentField, Name: name}}
@@ -354,7 +630,9 @@ func (n *navigator) list(positions []position) Navigation {
 			nav.Truncated, nav.TruncationReason = true, TruncatedFields
 			return
 		}
-		nav.Fields = append(nav.Fields, n.fieldInfo(group))
+		info := n.fieldInfo(group)
+		withholdHints(&info, n.childScope(at, keyOf(group.segment)))
+		nav.Fields = append(nav.Fields, info)
 	}
 	for _, name := range own {
 		add(byName[name])
@@ -417,8 +695,36 @@ func (n *navigator) fieldInfo(group *fieldGroup) FieldInfo {
 		if !slices.EqualFunc(other.enum, shared.enum, valuesEqual) {
 			shared.enum = nil
 		}
+		if !bytes.Equal(other.def, shared.def) {
+			shared.def = nil
+		}
+		if !slices.EqualFunc(other.examples, shared.examples, func(x, y json.RawMessage) bool { return bytes.Equal(x, y) }) {
+			shared.examples = nil
+		}
+		if !slices.Equal(other.listKeys, shared.listKeys) {
+			shared.listKeys = nil
+		}
+		if other.listKind != shared.listKind {
+			shared.listKind = ""
+		}
+		if other.objectKind != shared.objectKind {
+			shared.objectKind = ""
+		}
+		// A field that any declaration locks or hides is locked or hidden;
+		// it is deprecated only when every declaration says so.
+		shared.readOnly = shared.readOnly || other.readOnly
+		shared.writeOnly = shared.writeOnly || other.writeOnly
+		shared.deprecated = shared.deprecated && other.deprecated
 	}
 	info.Format, info.Title, info.Description, info.Enum = shared.format, shared.title, shared.description, shared.enum
+	info.ListKeys, info.MapKind = fitHints(info.Types, shared)
+	// A document behind the hint gate serves no hint (hint_gate.go); in one
+	// that passes, the caller withholds what the scope of the field's pointer
+	// forbids (withholdHints).
+	if !n.doc.hintsWithheld {
+		info.Default, info.Examples = shared.def, shared.examples
+	}
+	info.ReadOnly, info.WriteOnly, info.Deprecated = shared.readOnly, shared.writeOnly, shared.deprecated
 
 	switch {
 	case group.segment.Kind != SegmentField || anyType:
@@ -499,10 +805,39 @@ func effectiveTypes(d *Document, id NodeID) TypeSet {
 type annotations struct {
 	format, title, description string
 	enum                       []resourcev2.Value
+	def                        json.RawMessage
+	examples                   []json.RawMessage
+	readOnly, writeOnly        bool
+	deprecated                 bool
+	listKeys                   []string
+	listKind, objectKind       string
+}
+
+// fitHints keeps a list hint only for a field that can be an array and a map
+// hint only for one that can be an object; a field with no declared type can
+// be either, and its list hint wins. List keys name the members of a keyed
+// list, so they stay only beside no list type or the keyed one.
+func fitHints(types []string, a annotations) ([]string, string) {
+	arrayOK := len(types) == 0 || slices.Contains(types, "array")
+	objectOK := len(types) == 0 || slices.Contains(types, "object")
+	var keys []string
+	var kind string
+	if arrayOK {
+		kind = a.listKind
+		if a.listKind == "" || a.listKind == MapKindGranular {
+			keys = a.listKeys
+		}
+	}
+	if kind == "" && objectOK {
+		kind = a.objectKind
+	}
+	return keys, kind
 }
 
 // annotationsOf takes each annotation from the first node that sets it on
-// the Ref/allOf chain from id to its effective node.
+// the Ref/allOf chain from id to its effective node. A flag counts when any
+// node on the chain sets it: a referenced schema's read-only field stays
+// read-only where it is used.
 func annotationsOf(d *Document, id NodeID, maxEnum int) annotations {
 	var a annotations
 	target := effectiveNode(d, id)
@@ -520,6 +855,24 @@ func annotationsOf(d *Document, id NodeID, maxEnum int) annotations {
 		if a.enum == nil && len(n.Enum) > 0 {
 			a.enum = n.Enum[:min(len(n.Enum), maxEnum)]
 		}
+		if a.def == nil {
+			a.def = n.Default
+		}
+		if a.examples == nil && len(n.Examples) > 0 {
+			a.examples = n.Examples
+		}
+		if a.listKeys == nil {
+			a.listKeys = n.ListKeys
+		}
+		if a.listKind == "" {
+			a.listKind = n.ListKind
+		}
+		if a.objectKind == "" {
+			a.objectKind = n.ObjectKind
+		}
+		a.readOnly = a.readOnly || n.ReadOnly
+		a.writeOnly = a.writeOnly || n.WriteOnly
+		a.deprecated = a.deprecated || n.Deprecated
 		if id == target {
 			break
 		}

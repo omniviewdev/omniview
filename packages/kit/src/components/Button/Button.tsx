@@ -21,7 +21,7 @@ export type ButtonProps = {
   readonly icon?: IconName | undefined;
   /** A 12 px chevron after the label for a popup trigger. Decorative, including when the command is unavailable. */
   readonly chevron?: boolean | undefined;
-  /** The command's own request is in flight: `aria-busy` at once; after a second the icon becomes the loader. The label never changes and input is not blocked. */
+  /** The command's own request is in flight: `aria-busy` at once; after a second the icon becomes the loader, and a button with no icon draws it over its label, which keeps the button's size. The label never changes and input is not blocked. */
   readonly busy?: boolean | undefined;
   /** A toggle owns its pressed state. A disclosure can be open without applying a choice. */
   readonly pressed?: boolean | undefined;
@@ -43,7 +43,25 @@ export type ButtonProps = {
  * `className`, no `style`; `data-*` passes through. It is never natively disabled and never submits a form.
  * @category Actions
  */
-export function Button({ children, variant = 'secondary', tone = 'neutral', size = 'standard', icon, chevron, busy, pressed, disabledReason, description, 'aria-haspopup': hasPopup, 'aria-expanded': expanded, 'aria-controls': controls, onClick, onKeyDown, onPointerDown, ...rest }: ButtonProps) {
+export function Button({
+  children,
+  variant = 'secondary',
+  tone = 'neutral',
+  size = 'standard',
+  icon,
+  chevron,
+  busy,
+  pressed,
+  disabledReason,
+  description,
+  'aria-haspopup': hasPopup,
+  'aria-expanded': expanded,
+  'aria-controls': controls,
+  onClick,
+  onKeyDown,
+  onPointerDown,
+  ...rest
+}: ButtonProps) {
   const command = useCommand({ busy, disabledReason, onClick });
   const detail = command.reason ?? description;
   return (
@@ -62,12 +80,24 @@ export function Button({ children, variant = 'secondary', tone = 'neutral', size
       aria-controls={controls}
       aria-busy={busy === true ? 'true' : undefined}
       aria-describedby={detail === undefined ? undefined : command.reasonId}
+      data-ov-waiting={command.loader && icon === undefined ? '' : undefined}
       onClick={command.onClick}
       onKeyDown={command.reason === undefined ? onKeyDown : undefined}
       onPointerDown={command.reason === undefined ? onPointerDown : undefined}
     >
-      {icon === undefined ? null : <Icon name={command.loader ? 'loader' : icon} motion={command.loader ? 'spin' : undefined} data-ov-busy={command.loader ? 'true' : undefined} />}
+      {icon === undefined ? null : (
+        <Icon
+          name={command.loader ? 'loader' : icon}
+          motion={command.loader ? 'spin' : undefined}
+          data-ov-busy={command.loader ? 'true' : undefined}
+        />
+      )}
       {children}
+      {command.loader && icon === undefined ? (
+        <span className={styles.waiting}>
+          <Icon name="loader" motion="spin" data-ov-busy="true" />
+        </span>
+      ) : null}
       {chevron === true ? <Icon name="chevron-down" size={12} data-ov-chevron="" /> : null}
       {detail === undefined ? null : (
         <span id={command.reasonId} hidden>

@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -71,6 +72,10 @@ func (*previewProvider) Mutate(context.Context, resourcev2.MutationRequest) (res
 	panic("a preview called Mutate")
 }
 
+func (p *previewProvider) PreviewActionPrepared(ctx context.Context, in resourcev2.ActionRequest, _ resourcev2.ResourceType) (sdkaction.Preview, error) {
+	return p.PreviewAction(ctx, in)
+}
+
 func (p *previewProvider) PreviewAction(ctx context.Context, in resourcev2.ActionRequest) (sdkaction.Preview, error) {
 	p.calls++
 	return p.preview(ctx, in)
@@ -91,7 +96,7 @@ func newPreviewRig(t *testing.T, authorizer invocation.Authorizer) *previewRig {
 	d.Confirmation = &sdkaction.Confirmation{Title: "Confirm", Message: "Check it.", Label: "Go"}
 	p := &previewProvider{registryFeatureProvider: &registryFeatureProvider{
 		registryTestProvider: &f.p,
-		features:             resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureActionPreview}},
+		features:             resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeaturePreparedActions, resourcev2.FeatureActionPreview}},
 	}}
 	source := f.source(t.Context())
 	source.Provider = p
@@ -133,7 +138,7 @@ func TestPreviewAdmitsTheExactTargetWithoutStartingARun(t *testing.T) {
 				require.True(t, ok)
 				require.Equal(t, "resource.ActionPreview", admission.Operation())
 				require.Equal(t, tc.kind, admission.Principal().Kind())
-				require.Equal(t, actionTarget(pipelineGuardPlugin, r.request), admission.Target())
+				require.Equal(t, TargetOfRequest(pipelineGuardPlugin, r.request).Invocation(r.request.Action), admission.Target())
 				require.Equal(t, r.request, in, "the exact pin and incarnation travel without an operation ID")
 				require.Zero(t, r.hub.Runs().Count())
 				return want, nil
@@ -150,11 +155,31 @@ func TestPreviewAdmitsTheExactTargetWithoutStartingARun(t *testing.T) {
 			require.Zero(t, r.hub.Runs().Count())
 			require.Len(t, spans.Ended(), 1)
 			span := requireActionSpan(t, spans, "resource.action.preview", "")
-			require.Equal(t, "success", diagnosticAttribute(span, "outcome"))
+			require.Equal(t, "success", diagnosticAttribute(span, "omniview.outcome"))
 			require.Len(t, span.Attributes(), 1, "the outcome alone, not the target, inputs, or preview")
 			require.Empty(t, span.Events())
 		})
 	}
+}
+
+// A plugin may name the revision it computed a preview against. The host reads it; the window holds no run to one, and refuses a preview with a
+// member it does not know.
+func TestPreviewTellsNoWindowThePluginsRevision(t *testing.T) {
+	r := newPreviewRig(t, nil)
+	windows := newTestWindows(t)
+	ctx := windows.caller(1)
+	service := NewService(&wailsLaneController{Hub: r.hub}, windows.windows, nil, NewHostCatalog())
+	r.discover(ctx, t)
+	r.provider.preview = func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) {
+		return sdkaction.Preview{Changes: []sdkaction.Change{}, Warnings: []string{}, Blockers: []string{}, Revision: "fixture-revision"}, nil
+	}
+	request, err := json.Marshal(r.request)
+	require.NoError(t, err)
+
+	encoded, err := service.Preview(ctx, pipelineGuardPlugin, string(request))
+
+	require.NoError(t, err)
+	require.JSONEq(t, `{"changes":[],"warnings":[],"blockers":[]}`, encoded)
 }
 
 func TestPreviewEvidencePinsTheRunBeforeConsent(t *testing.T) {
@@ -208,7 +233,9 @@ func TestPreviewRefusesBeforeDispatch(t *testing.T) {
 		name, code string
 		prepare    func(*previewRig)
 	}{
-		{"trait absent", "UNSUPPORTED", func(r *previewRig) { r.provider.features.Traits = nil }},
+		{"trait absent", "UNSUPPORTED", func(r *previewRig) {
+			r.provider.features.Traits = []resourcev2.Feature{resourcev2.FeaturePreparedActions}
+		}},
 		{"not declared", "UNSUPPORTED", func(r *previewRig) { r.list[0].Preview = "" }},
 		{"operation ID", "INVALID_REQUEST", func(r *previewRig) { r.request.OperationID = "forged" }},
 		{"parameters", "INVALID_REQUEST", func(r *previewRig) { delete(r.request.Input.Map, "name") }},
@@ -298,6 +325,34 @@ func TestPreviewDeadline(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestPreviewBoundsEachWindowWithoutOpeningRuns(t *testing.T) {
+	windows := newTestWindows(t)
+	first, other := windows.caller(1), windows.caller(2)
+	r := newPreviewRig(t, nil)
+	r.discover(first, t)
+	// Re-enter from the provider to keep every earlier call in flight without racing the fixture.
+	var overflow error
+	r.provider.preview = func(context.Context, resourcev2.ActionRequest) (sdkaction.Preview, error) {
+		if r.provider.calls < actionRealmQuota {
+			_, _, err := r.hub.Preview(first, pipelineGuardPlugin, r.request)
+			return sdkaction.Preview{}, err
+		}
+		if r.provider.calls == actionRealmQuota {
+			_, _, overflow = r.hub.Preview(first, pipelineGuardPlugin, r.request)
+			_, _, err := r.hub.Preview(other, pipelineGuardPlugin, r.request)
+			return sdkaction.Preview{}, err
+		}
+		return sdkaction.Preview{}, nil
+	}
+	_, _, err := r.hub.Preview(first, pipelineGuardPlugin, r.request)
+	require.NoError(t, err)
+	requirePipelineCode(t, overflow, "RESOURCE_LIMIT")
+	require.Equal(t, actionRealmQuota+1, r.provider.calls)
+	_, _, err = r.hub.Preview(first, pipelineGuardPlugin, r.request)
+	require.NoError(t, err, "the slot was returned")
+	require.Zero(t, r.hub.Runs().Count())
 }
 
 func TestPreviewRejectsAnAnswerAfterTheWindowCloses(t *testing.T) {
@@ -393,7 +448,7 @@ func TestPreviewReservesSpaceForSensitiveWarning(t *testing.T) {
 				raw.Changes[0].Path += strings.Repeat("<", room/6) + strings.Repeat("x", room%6)
 			}
 			require.NoError(t, raw.Validate())
-			got, err := redactPreview(raw, true)
+			got, err := redactPreview(raw, true, nil)
 			require.NoError(t, err)
 			require.NoError(t, got.Validate())
 			require.Equal(t, raw.Blockers, got.Blockers)

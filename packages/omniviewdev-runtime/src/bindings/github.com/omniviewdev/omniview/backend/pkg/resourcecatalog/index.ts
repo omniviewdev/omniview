@@ -6,5 +6,7 @@ export {
     Constraint,
     FieldInfo,
     PathSegment,
-    TypeOverlay
+    TypeOverlay,
+    WriteOnly,
+    WriteOnlyStep
 } from "./models.js";

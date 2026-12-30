@@ -1,6 +1,10 @@
 package derived
 
-import "unicode/utf8"
+import (
+	"unicode/utf8"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
+)
 
 // FoldersDataKey is the plugin data key a plugin keeps its connection folders
 // under: {version: 1, folders: [{id, name, ...}]}. The store reads a folder's
@@ -74,7 +78,7 @@ func (e *Engine) ReloadFolders(plugin string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.folderReads[plugin] == read {
-		e.setNamedLocked(targetFolder, plugin, folders)
+		e.setNamedLocked(visuals.TargetFolder, plugin, folders)
 	}
 }
 

@@ -88,6 +88,12 @@ type ingestSink struct {
 
 	// ruleSets are the sets of rules that join keys that the ingest gave the history, in order.
 	ruleSets [][]graphhistory.KeyLinkRule
+	// holdRules, when set, keeps a set of rules from being taken until it is closed, and refuseRules refuses each set.
+	holdRules   chan struct{}
+	refuseRules error
+
+	// during runs inside the call that gives a frame, before the sink answers it, with no lock held.
+	during func(ingestFrame)
 }
 
 func newIngestSink() *ingestSink {
@@ -95,6 +101,12 @@ func newIngestSink() *ingestSink {
 }
 
 func (s *ingestSink) record(frame ingestFrame) error {
+	s.mu.Lock()
+	during := s.during
+	s.mu.Unlock()
+	if during != nil {
+		during(frame)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.frames = append(s.frames, frame)
@@ -236,6 +248,15 @@ func (s *ingestSink) SetKeyLinkRules(_ context.Context, rules []graphhistory.Key
 		return err
 	}
 	s.mu.Lock()
+	hold, refuse := s.holdRules, s.refuseRules
+	s.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
+	if refuse != nil {
+		return refuse
+	}
+	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ruleSets = append(s.ruleSets, slices.Clone(rules))
 	return nil
@@ -335,18 +356,31 @@ func (s *ingestSink) promptnesses() []graphhistory.Promptness {
 	return slices.Clone(s.levels)
 }
 
-// ingestSettings turns recording on and off for every connection.
+// ingestSettings turns recording on and off for every connection, and for one connection when the test says so (see silence).
 type ingestSettings struct {
 	enabled  atomic.Bool
 	inactive atomic.Bool
 	level    atomic.Value
 	maxSize  atomic.Int64
+	silenced sync.Map
 }
 
-func (s *ingestSettings) Active() bool                { return !s.inactive.Load() }
-func (s *ingestSettings) Enabled(string, string) bool { return s.Active() && s.enabled.Load() }
-func (s *ingestSettings) NeighbourhoodDepth() int     { return 2 }
-func (s *ingestSettings) RetentionDays() int          { return 30 }
+func (s *ingestSettings) Active() bool { return !s.inactive.Load() }
+func (s *ingestSettings) Enabled(plugin, connection string) bool {
+	_, silenced := s.silenced.Load(plugin + "/" + connection)
+	return s.Active() && s.enabled.Load() && !silenced
+}
+func (s *ingestSettings) NeighbourhoodDepth() int { return 2 }
+func (s *ingestSettings) RetentionDays() int      { return 30 }
+
+// silence turns recording off for one connection, and on again, as the person's own choice for a connection does. The ingest decides again when it is told that the settings changed.
+func (s *ingestSettings) silence(plugin, connection string, off bool) {
+	if off {
+		s.silenced.Store(plugin+"/"+connection, struct{}{})
+		return
+	}
+	s.silenced.Delete(plugin + "/" + connection)
+}
 
 // MaxSizeBytes is the limit the test chose, a gibibyte until it chooses.
 func (s *ingestSettings) MaxSizeBytes() int64 {
@@ -504,11 +538,11 @@ type ingestRig struct {
 func newIngestRig(t testing.TB, scope resourcev2.QueryScope, dimensions ...string) *ingestRig {
 	t.Helper()
 	ctrl, _ := newTestControllerWithEmitter(t)
-	// What the ingest does when a session is released and read again is the subject here, not the linger: a released session is gone.
-	ctrl.sources.linger = 0
+	// What the ingest does when a session is released and read again is the subject here, not what is kept idle: a released session is gone.
+	ctrl.sources.maxIdle = 0
 	rig := &ingestRig{ctrl: ctrl, sink: newIngestSink(), settings: &ingestSettings{}, clock: &ingestFakeClock{}, opens: make(map[string]scriptedSourceOpen)}
 	base := &mockProvider{}
-	base.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	base.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		rig.provider.mu.Lock()
 		defer rig.provider.mu.Unlock()
 		catalog := canonicalTestCatalog("p1", "pods")
@@ -549,7 +583,7 @@ func newIngestRig(t testing.TB, scope resourcev2.QueryScope, dimensions ...strin
 		}
 		catalog.KeyKinds = rig.provider.keyKinds
 		return catalog, nil
-	}
+	})
 	base.GetRelationshipsFunc = func(_ context.Context, _ resourcev2.AccessRoute, resourceType string) ([]resourcev2.RelationshipDescriptor, error) {
 		rig.provider.mu.Lock()
 		defer rig.provider.mu.Unlock()
@@ -596,7 +630,7 @@ func ingestDimensions(names []string) []resourcev2.Dimension {
 }
 
 // open waits for the session of a type to be opened, and returns it.
-func (r *ingestRig) open(t *testing.T, typ string) scriptedSourceOpen {
+func (r *ingestRig) open(t testing.TB, typ string) scriptedSourceOpen {
 	t.Helper()
 	deadline := time.After(10 * time.Second)
 	for {
@@ -651,8 +685,10 @@ func ingestBaselineOfBoth(t *testing.T, rig *ingestRig) (scriptedSourceOpen, scr
 	nodes, pods := rig.open(t, "nodes"), rig.open(t, "pods")
 	ingestSnapshot(nodes, resourcev2.EnumerationExhausted, ingestObservation(nodes, "node-1", "", map[string]resourcev2.Value{}, nil))
 	ingestSnapshot(pods, resourcev2.EnumerationExhausted, ingestObservation(pods, "pod-1", "uid-1", ingestNodeName("node-1"), map[string]string{"app": "web"}))
-	rig.waitFrames(t, "both types listed", func(sink *ingestSink) bool {
-		return len(sink.of("end", "nodes")) == 1 && len(sink.of("end", "pods")) == 1
+	// The sink sees end before the source publishes its observation.
+	_, _, sources := rig.ingest.connection("p1", "conn-1").decided()
+	rig.waitFrames(t, "both types following", func(_ *ingestSink) bool {
+		return sources["nodes"].following() && sources["pods"].following()
 	})
 	return nodes, pods
 }
@@ -739,6 +775,51 @@ func TestIngestWritesEachScopeOfAFiniteListAsItsOwnPopulation(t *testing.T) {
 	assert.Equal(t, "namespace=a", part[0].upserts[0].Scope, "every resource names its own scope")
 }
 
+// A scope that the members of a listing name first is written by that listing and is in none the source held before: a request of the history for it lists the type again.
+func TestIngestListsAgainAScopeTheHistoryRefusesWhileItIsFirstWritten(t *testing.T) {
+	names := []string{"a", "b"}
+	rig := newIngestRig(t, resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeOneOf, Values: &names}, {Dimension: "zone", Match: resourcev2.ScopeAny}}, "namespace", "zone")
+	rig.ingest.connectionReady("p1", "conn-1")
+	nodes, pods := rig.open(t, "nodes"), rig.open(t, "pods")
+	podIn := func(namespace, name string) resourcev2.SourceObservation {
+		observation := ingestObservation(pods, name, "", ingestNodeName("node-1"), nil)
+		observation.Record.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: namespace}, {Dimension: "zone", Value: "z"}}
+		return observation
+	}
+	ingestSnapshot(nodes, resourcev2.EnumerationExhausted)
+	ingestSnapshot(pods, resourcev2.EnumerationExhausted, podIn("a", "pod-a"))
+	require.Eventually(t, func() bool {
+		held := rig.ingest.connection("p1", "conn-1")
+		_, _, sources := held.decided()
+		return sources["pods"] != nil && sources["pods"].following()
+	}, 10*time.Second, time.Millisecond, "the first listing is observed")
+	inB := graphhistory.ScopeKey([]graphhistory.ScopeEntry{{Dimension: "namespace", Value: "b"}, {Dimension: "zone", Value: "z"}})
+	ends := func(sink *ingestSink) int {
+		count := 0
+		for _, frame := range sink.of("end", "pods") {
+			if frame.population.Scope == inB {
+				count++
+			}
+		}
+		return count
+	}
+
+	var once sync.Once
+	rig.sink.mu.Lock()
+	rig.sink.during = func(frame ingestFrame) {
+		if frame.kind == "end" && frame.population.Scope == inB {
+			once.Do(func() {
+				rig.sink.emit(graphhistory.Event{Kind: graphhistory.EventRelist, Population: frame.population, Relist: graphhistory.RelistStale, Err: nil})
+			})
+		}
+	}
+	rig.sink.mu.Unlock()
+	added := podIn("b", "pod-b")
+	sourceSend(pods.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &added}}}})
+
+	rig.waitFrames(t, "the new scope is listed again", func(sink *ingestSink) bool { return ends(sink) >= 2 })
+}
+
 func TestIngestHoldsNoInterestWhileRecordingIsOffAndFollowsTheSetting(t *testing.T) {
 	rig := newIngestRig(t, resourcev2.QueryScope{})
 	rig.settings.enabled.Store(false)
@@ -771,6 +852,174 @@ func TestIngestHoldsNoInterestWhileRecordingIsOffAndFollowsTheSetting(t *testing
 	case <-pods.stream.closed:
 	case <-time.After(10 * time.Second):
 		t.Fatal("the session was not released when recording was turned off")
+	}
+}
+
+// slowPlugin keeps a decision waiting: while hold is set, what asks the plugin for the relationships of a type waits for answer.
+type slowPlugin struct {
+	hold   atomic.Bool
+	asked  chan struct{}
+	answer func()
+}
+
+// slowsDown makes the plugin of the rig one that can be kept waiting. It is called before a connection is ready.
+func (r *ingestRig) slowsDown(t *testing.T) *slowPlugin {
+	t.Helper()
+	answered := make(chan struct{})
+	slow := &slowPlugin{asked: make(chan struct{}, 1), answer: sync.OnceFunc(func() { close(answered) })}
+	t.Cleanup(slow.answer)
+	relationships := r.provider.GetRelationshipsFunc
+	r.provider.GetRelationshipsFunc = func(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]resourcev2.RelationshipDescriptor, error) {
+		if slow.hold.Load() {
+			select {
+			case slow.asked <- struct{}{}:
+			default:
+			}
+			<-answered
+		}
+		return relationships(ctx, route, typ)
+	}
+	return slow
+}
+
+// waiting returns when a decision waits for the plugin.
+func (s *slowPlugin) waiting(t *testing.T) {
+	t.Helper()
+	select {
+	case <-s.asked:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no decision asked the plugin")
+	}
+}
+
+// A decision waits for the plugin for as long as the plugin takes. Leaving the connection out does not wait for it.
+func TestTurningRecordingOffEndsTheSourcesWhileADecisionWaitsForThePlugin(t *testing.T) {
+	rig := newIngestRig(t, resourcev2.QueryScope{})
+	plugin := rig.slowsDown(t)
+	ingestBaselineOfBoth(t, rig)
+	plugin.hold.Store(true)
+	rig.ingest.decideAgain()
+	plugin.waiting(t)
+
+	rig.settings.silence("p1", "conn-1", true)
+	rig.ingest.SettingsChanged()
+
+	// A source that has reset what it wrote has ended: it writes nothing more.
+	rig.waitFrames(t, "both types reset while the plugin has not answered", func(sink *ingestSink) bool {
+		return len(sink.of("reset", "pods")) == 1 && len(sink.of("reset", "nodes")) == 1
+	})
+	assert.Equal(t, graphhistory.ResetStopped, rig.sink.of("reset", "pods")[0].reason)
+}
+
+// ingestEnded returns when every one of the sources has ended.
+func ingestEnded(t *testing.T, sources []*ingestSource) {
+	t.Helper()
+	for _, source := range sources {
+		select {
+		case <-source.done:
+		case <-time.After(10 * time.Second):
+			t.Fatal("a source did not end")
+		}
+	}
+}
+
+// The sources that the switch ended are not ones the plugin refused: on again, their types start, and wait for the plugin as before.
+func TestRecordingTurnedOffAndOnWhileADecisionWaitsSaysStartingAndNotStopped(t *testing.T) {
+	rig := newIngestRig(t, resourcev2.QueryScope{})
+	plugin := rig.slowsDown(t)
+	ingestBaselineOfBoth(t, rig)
+	plugin.hold.Store(true)
+	rig.ingest.decideAgain()
+	plugin.waiting(t)
+	ended := rig.ingest.connection("p1", "conn-1").running()
+	require.Len(t, ended, 2)
+	rig.settings.enabled.Store(false)
+	rig.ingest.SettingsChanged()
+	ingestEnded(t, ended)
+
+	rig.settings.enabled.Store(true)
+	rig.ingest.SettingsChanged()
+
+	recording := rig.ingest.recording("p1", "conn-1")
+	require.NotEmpty(t, recording.Types)
+	for _, recorded := range recording.Types {
+		assert.Equal(t, GraphHistoryTypeStarting, recorded.State, recorded.Type)
+	}
+}
+
+// frameGate keeps the first frame of the pods of one kind, "begin" or "update", until the test lets it through.
+type frameGate struct {
+	*ingestSink
+	kind    string
+	once    sync.Once
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (s *frameGate) wait(kind string, population graphhistory.Population) {
+	if kind == s.kind && population.Type == "pods" {
+		s.once.Do(func() {
+			close(s.entered)
+			<-s.release
+		})
+	}
+}
+
+func (s *frameGate) BeginSnapshot(population graphhistory.Population) error {
+	s.wait("begin", population)
+	return s.ingestSink.BeginSnapshot(population)
+}
+
+func (s *frameGate) Update(population graphhistory.Population, upserts []graphhistory.Upsert, removes []graphhistory.Remove) error {
+	s.wait("update", population)
+	return s.ingestSink.Update(population, upserts, removes)
+}
+
+// A type written scope by scope takes a frame and more for each. Only the one that is being written when the recording is turned off follows.
+func TestNoFrameButTheOneUnderWayFollowsTheRecordingTurnedOff(t *testing.T) {
+	for kind, during := range map[string]string{"begin": "a listing", "update": "the changes of a pass"} {
+		t.Run(during, func(t *testing.T) {
+			names := []string{"a", "b", "c"}
+			rig := newIngestRig(t, resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeOneOf, Values: &names}}, "namespace")
+			sink := &frameGate{ingestSink: rig.sink, kind: kind, once: sync.Once{}, entered: make(chan struct{}), release: make(chan struct{})}
+			release := sync.OnceFunc(func() { close(sink.release) })
+			t.Cleanup(release)
+			rig.ingest = newGraphIngest(rig.ctrl, sink, rig.settings, logging.NewNop(), rig.clock)
+			rig.ctrl.graphIngest.Store(rig.ingest)
+			rig.ingest.connectionReady("p1", "conn-1")
+			nodes, pods := rig.open(t, "nodes"), rig.open(t, "pods")
+			inEach := make([]resourcev2.SourceObservation, 0, len(names))
+			for _, name := range names {
+				pod := ingestObservation(pods, "pod-"+name, "", ingestNodeName("node-1"), nil)
+				pod.Record.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: name}}
+				inEach = append(inEach, pod)
+			}
+			ingestSnapshot(nodes, resourcev2.EnumerationExhausted)
+			ingestSnapshot(pods, resourcev2.EnumerationExhausted, inEach...)
+			if kind == "update" {
+				rig.waitFrames(t, "listed", func(sink *ingestSink) bool { return len(sink.of("end", "pods")) == len(names) })
+				for i := range inEach {
+					inEach[i].Metadata = &resourcev2.ResourceMetadata{Labels: map[string]string{"changed": "yes"}}
+				}
+				ingestChanged(pods, inEach...)
+			}
+			select {
+			case <-sink.entered:
+			case <-time.After(10 * time.Second):
+				t.Fatal("no frame of the pods was written")
+			}
+			before := len(rig.sink.all())
+			sources := rig.ingest.connection("p1", "conn-1").running()
+
+			rig.settings.enabled.Store(false)
+			rig.ingest.SettingsChanged()
+			release()
+
+			ingestEnded(t, sources)
+			followed := slices.DeleteFunc(rig.sink.all()[before:], func(frame ingestFrame) bool { return frame.population.Type != "pods" || frame.kind == "reset" })
+			require.Len(t, followed, 1)
+			assert.Equal(t, kind, followed[0].kind)
+		})
 	}
 }
 
@@ -819,15 +1068,7 @@ func TestIngestListsAgainWhenTheSessionCannotNameTheChanges(t *testing.T) {
 	rig := newIngestRig(t, resourcev2.QueryScope{})
 	_, pods := ingestBaselineOfBoth(t, rig)
 	// The interest was last acknowledged at another place than the one the source remembers: the session cannot say what changed.
-	rig.ctrl.sources.mu.Lock()
-	for _, interest := range rig.ctrl.sources.interests {
-		if interest.read != nil && interest.session != nil && interest.session.target.Type == "pods" {
-			interest.session.mu.Lock()
-			interest.read.baseline = sourceReadWatermark{epoch: "another", revision: 7}
-			interest.session.mu.Unlock()
-		}
-	}
-	rig.ctrl.sources.mu.Unlock()
+	ingestLosePlace(t, rig, "pods")
 
 	next := ingestObservation(pods, "pod-2", "", ingestNodeName("node-1"), nil)
 	sourceSend(pods.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &next}}}})

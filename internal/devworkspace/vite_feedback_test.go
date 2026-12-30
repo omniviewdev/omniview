@@ -193,6 +193,18 @@ func TestViteFeedbackPublishesNativeAuthorityForTheOriginalHandle(t *testing.T) 
 	if held, err := ReadViteFeedbackContext(encoded); err != nil || held {
 		t.Fatalf("native authority did not observe actual release: held=%v err=%v", held, err)
 	}
+	published := s.feedback.sequence
+	if published == 0 || !s.feedback.started.IsZero() {
+		t.Fatal("release did not record a complete publication")
+	}
+	kit := WatchChange{RestartHostVite: true}
+	require.NoError(t, s.beginFeedback(t.Context(), kit))
+	require.NoError(t, s.beginFeedback(t.Context(), kit))
+	require.NoError(t, s.commitFeedback(t.Context(), WatchChange{}))
+	assertFeedbackHeld(t, s, true, "unrelated HMR did not release kit publication")
+	require.NoError(t, s.commitFeedback(t.Context(), kit))
+	require.Equal(t, published+1, s.feedback.sequence)
+	assertFeedbackHeld(t, s, false, "one release for coalesced kit changes")
 }
 
 func TestViteFeedbackHoldsBeforePublicationUntilAllReplacementReadiness(t *testing.T) {

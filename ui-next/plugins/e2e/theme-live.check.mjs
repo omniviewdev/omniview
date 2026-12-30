@@ -29,11 +29,17 @@ const settingsService = 'github.com/omniviewdev/omniview/backend/pkg/settings.Bi
 async function installGraph(state) {
   const directory = path.join(state, 'plugins', graphPlugin);
   await mkdir(directory, { recursive: true });
-  await writeFile(path.join(directory, 'plugin.yaml'), `id: ${graphPlugin}\nname: Theme paint proof\nversion: 1.0.0\ncapabilities: [ui]\n`);
+  await writeFile(
+    path.join(directory, 'plugin.yaml'),
+    `id: ${graphPlugin}\nname: Theme paint proof\nversion: 1.0.0\ncapabilities: [ui]\n`,
+  );
   await build({
-    root, configFile: false, logLevel: 'error',
+    root,
+    configFile: false,
+    logLevel: 'error',
     build: {
-      outDir: directory, emptyOutDir: false,
+      outDir: directory,
+      emptyOutDir: false,
       rollupOptions: {
         input: fileURLToPath(new URL('theme-proof/graph.mjs', fixture)),
         external: ['@omniviewdev/kit', 'react'],
@@ -44,12 +50,17 @@ async function installGraph(state) {
   });
 }
 
-const rgb = (hex) => hex.slice(1).match(/.{2}/g).map((byte) => Number.parseInt(byte, 16));
+const rgb = (hex) =>
+  hex
+    .slice(1)
+    .match(/.{2}/g)
+    .map((byte) => Number.parseInt(byte, 16));
 async function graphPixels(page, hex) {
   return page.locator(graphCanvas).evaluate((canvas, [r, g, b]) => {
     const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
     let count = 0;
-    for (let i = 0; i < data.length; i += 4) if (data[i] === r && data[i + 1] === g && data[i + 2] === b) count++;
+    for (let i = 0; i < data.length; i += 4)
+      if (data[i] === r && data[i + 1] === g && data[i + 2] === b) count++;
     return count;
   }, rgb(hex));
 }
@@ -59,11 +70,17 @@ function appearance(page) {
     const root = document.documentElement;
     const css = getComputedStyle(root);
     return {
-      theme: root.getAttribute('data-ov-theme'), revision: root.getAttribute('data-ov-theme-revision'),
-      sheet: document.adoptedStyleSheets.some((sheet) => [...sheet.cssRules].some((rule) => rule.cssText.replaceAll('\\', '').includes(id))),
-      inlineStyle: root.getAttribute('style'), material: root.getAttribute('data-ov-material'),
-      graph: css.getPropertyValue('--ov-graph-edge').trim().toUpperCase(), ansi: css.getPropertyValue('--ov-ansi-red').trim().toUpperCase(),
-      radius: css.getPropertyValue('--ov-radius-control').trim(), commentStyle: css.getPropertyValue('--ov-syntax-comment-style').trim(),
+      theme: root.getAttribute('data-ov-theme'),
+      revision: root.getAttribute('data-ov-theme-revision'),
+      sheet: document.adoptedStyleSheets.some((sheet) =>
+        [...sheet.cssRules].some((rule) => rule.cssText.replaceAll('\\', '').includes(id)),
+      ),
+      inlineStyle: root.getAttribute('style'),
+      material: root.getAttribute('data-ov-material'),
+      graph: css.getPropertyValue('--ov-graph-edge').trim().toUpperCase(),
+      ansi: css.getPropertyValue('--ov-ansi-red').trim().toUpperCase(),
+      radius: css.getPropertyValue('--ov-radius-control').trim(),
+      commentStyle: css.getPropertyValue('--ov-syntax-comment-style').trim(),
     };
   }, theme);
 }
@@ -71,8 +88,9 @@ function appearance(page) {
 function rootStyleWrites(page) {
   return page.evaluateHandle(() => {
     const writes = [];
-    new MutationObserver((entries) => writes.push(...entries.map((entry) => entry.oldValue)))
-      .observe(document.documentElement, { attributeFilter: ['style'], attributeOldValue: true });
+    new MutationObserver((entries) =>
+      writes.push(...entries.map((entry) => entry.oldValue)),
+    ).observe(document.documentElement, { attributeFilter: ['style'], attributeOldValue: true });
     return writes;
   });
 }
@@ -83,7 +101,9 @@ async function checkEditor(page, base) {
   const example = page.locator('[data-example="CodeEditor/EditableYaml"]');
   const editor = example.locator('.monaco-editor');
   const writes = await rootStyleWrites(page);
-  const defaultRadius = await next.evaluate((control) => getComputedStyle(control).borderTopLeftRadius);
+  const defaultRadius = await next.evaluate(
+    (control) => getComputedStyle(control).borderTopLeftRadius,
+  );
   for (let step = 0; step < 18; step++) {
     if ((await appearance(page)).theme === theme) break;
     await next.click();
@@ -91,18 +111,30 @@ async function checkEditor(page, base) {
   const look = await appearance(page);
   assert.equal(look.theme, theme);
   assert.equal(look.radius, '6px');
-  const borderRadius = await next.evaluate((control) => getComputedStyle(control).borderTopLeftRadius);
+  const borderRadius = await next.evaluate(
+    (control) => getComputedStyle(control).borderTopLeftRadius,
+  );
   assert.equal(borderRadius, '6px');
   assert.notEqual(borderRadius, defaultRadius);
   assert.equal(look.commentStyle, 'bold italic');
   assert.equal(look.inlineStyle, null);
   assert.deepEqual(await writes.jsonValue(), []);
   await example.scrollIntoViewIfNeeded();
-  const line = editor.locator('.view-lines .view-line').filter({ hasText: /name:\s*order-processor/ });
+  const line = editor
+    .locator('.view-lines .view-line')
+    .filter({ hasText: /name:\s*order-processor/ });
   await line.waitFor({ timeout: 6000 });
-  const key = await line.locator('span[class*="mtk"]').evaluateAll((tokens) =>
-    tokens.map((token) => ({ text: token.textContent, decoration: getComputedStyle(token).textDecorationLine })));
-  if (key.some(({ text, decoration }) => /^name:?\s*$/.test(text) && decoration.includes('underline'))) {
+  const key = await line
+    .locator('span[class*="mtk"]')
+    .evaluateAll((tokens) =>
+      tokens.map((token) => ({
+        text: token.textContent,
+        decoration: getComputedStyle(token).textDecorationLine,
+      })),
+    );
+  if (
+    key.some(({ text, decoration }) => /^name:?\s*$/.test(text) && decoration.includes('underline'))
+  ) {
     return { token: 'name', style: 'underline', defaultRadius, borderRadius };
   }
 
@@ -112,64 +144,113 @@ async function checkEditor(page, base) {
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
   await page.keyboard.insertText('# linked palette proof');
-  const comment = editor.locator('.view-lines').getByText('# linked palette proof', { exact: true });
+  const comment = editor
+    .locator('.view-lines')
+    .getByText('# linked palette proof', { exact: true });
   await comment.waitFor({ timeout: 6000 });
-  await until('rendered YAML comment to become bold italic', () => comment.evaluate((node) => {
-    const { fontStyle, fontWeight } = getComputedStyle(node);
-    return fontStyle === 'italic' && (Number(fontWeight) >= 700 || fontWeight === 'bold');
-  }), 2500);
+  await until(
+    'rendered YAML comment to become bold italic',
+    () =>
+      comment.evaluate((node) => {
+        const { fontStyle, fontWeight } = getComputedStyle(node);
+        return fontStyle === 'italic' && (Number(fontWeight) >= 700 || fontWeight === 'bold');
+      }),
+    2500,
+  );
   return { token: 'comment', style: 'bold italic', defaultRadius, borderRadius };
 }
 
 async function checkRolePaints(base, proofs) {
-  const views = await Promise.all(proofs.map(async ({ name, page }) => {
-    const roles = await page.context().newPage();
-    await roles.goto(`${base}/#/${rolePlugin}/items`);
-    return { name, roles, writes: await rootStyleWrites(roles), paints: [] };
-  }));
+  const views = await Promise.all(
+    proofs.map(async ({ name, page }) => {
+      const roles = await page.context().newPage();
+      await roles.goto(`${base}/#/${rolePlugin}/items`);
+      return { name, roles, writes: await rootStyleWrites(roles), paints: [] };
+    }),
+  );
   for (const [id, status, outline] of [
     [theme, '#F3A6E8', '#F6CA61'],
     ['light', '#944173', undefined], // No light default: the current accent is the parent.
     ['void', '#E28ABD', '#91B0D4'],
   ]) {
     if (id !== theme) {
-      const changed = await bound(base, settingsService, 'Commit', { kind: 'host' }, { 'appearance.theme': id });
+      const changed = await bound(
+        base,
+        settingsService,
+        'Commit',
+        { kind: 'host' },
+        { 'appearance.theme': id },
+      );
       assert.equal(changed.applied, true, changed.message);
     }
 
-    await Promise.all(views.map(async ({ name, roles, paints }) => {
-      const ink = await until(`${name} manifest role paint in ${id}`, async () => {
-        const rendered = await roles.evaluate(() => {
-          const glyph = document.querySelector('[data-fixture="refined-status"] svg[data-ov-glyph="status-error"] > path[data-ov-fill="error"]');
-          const label = document.querySelector('[data-fixture="theme"]');
-          if (!glyph || !label) return null;
-          const labelStyle = getComputedStyle(label);
-          return {
-            theme: document.documentElement.getAttribute('data-ov-theme'),
-            status: getComputedStyle(glyph).fill, path: glyph.getAttribute('d'),
-            outline: labelStyle.outlineColor, accent: labelStyle.getPropertyValue('--ov-accent').trim(),
-          };
+    await Promise.all(
+      views.map(async ({ name, roles, paints }) => {
+        const ink = await until(`${name} manifest role paint in ${id}`, async () => {
+          const rendered = await roles.evaluate(() => {
+            const glyph = document.querySelector(
+              '[data-fixture="refined-status"] svg[data-ov-glyph="status-error"] > path[data-ov-fill="error"]',
+            );
+            const label = document.querySelector('[data-fixture="theme"]');
+            if (!glyph || !label) return null;
+            const labelStyle = getComputedStyle(label);
+            return {
+              theme: document.documentElement.getAttribute('data-ov-theme'),
+              status: getComputedStyle(glyph).fill,
+              path: glyph.getAttribute('d'),
+              outline: labelStyle.outlineColor,
+              accent: labelStyle.getPropertyValue('--ov-accent').trim(),
+            };
+          });
+          if (rendered?.theme !== id || rendered.status !== `rgb(${rgb(status).join(', ')})`)
+            return false;
+          return (
+            rendered.outline === `rgb(${rgb(outline ?? rendered.accent).join(', ')})` && rendered
+          );
         });
-        if (rendered?.theme !== id || rendered.status !== `rgb(${rgb(status).join(', ')})`) return false;
-        return rendered.outline === `rgb(${rgb(outline ?? rendered.accent).join(', ')})` && rendered;
-      });
-      if (paints.length) assert.equal(ink.path, paints[0].path, `${name}: the status refinement does not change the parent glyph`);
-      paints.push({ theme: id, status: ink.status, outline: ink.outline, path: ink.path });
-    }));
+        if (paints.length)
+          assert.equal(
+            ink.path,
+            paints[0].path,
+            `${name}: the status refinement does not change the parent glyph`,
+          );
+        paints.push({ theme: id, status: ink.status, outline: ink.outline, path: ink.path });
+      }),
+    );
   }
 
-  await Promise.all(views.map(async ({ name, roles, writes, paints }) => {
-    assert.deepEqual(await writes.jsonValue(), []);
-    console.log(JSON.stringify({ engine: name, manifestRoles: paints.map(({ path: _path, ...paint }) => paint) }));
-    await roles.close();
-  }));
-  const restored = await bound(base, settingsService, 'Commit', { kind: 'host' }, { 'appearance.theme': theme });
+  await Promise.all(
+    views.map(async ({ name, roles, writes, paints }) => {
+      assert.deepEqual(await writes.jsonValue(), []);
+      console.log(
+        JSON.stringify({
+          engine: name,
+          manifestRoles: paints.map(({ path: _path, ...paint }) => paint),
+        }),
+      );
+      await roles.close();
+    }),
+  );
+  const restored = await bound(
+    base,
+    settingsService,
+    'Commit',
+    { kind: 'host' },
+    { 'appearance.theme': theme },
+  );
   assert.equal(restored.applied, true, restored.message);
-  await Promise.all(proofs.map(({ name, page }) => until(`${name} Signal restored`, async () => (await appearance(page)).theme === theme)));
+  await Promise.all(
+    proofs.map(({ name, page }) =>
+      until(`${name} Signal restored`, async () => (await appearance(page)).theme === theme),
+    ),
+  );
 }
 
 async function openProof(name, browser, base, generation, graphOld, artifacts) {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    deviceScaleFactor: 1,
+  });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -183,10 +264,15 @@ async function openProof(name, browser, base, generation, graphOld, artifacts) {
   } catch (error) {
     await page.screenshot({ path: path.join(artifacts, `${name}-graph-failed.png`) });
     const pageText = (await page.locator('body').innerText()).slice(0, 1200);
-    throw new Error(`${name}: graph did not mount: ${pageText}\n${errors.join('\n')}`, { cause: error });
+    throw new Error(`${name}: graph did not mount: ${pageText}\n${errors.join('\n')}`, {
+      cause: error,
+    });
   }
   await page.locator('[data-shell-part="panelToggle"]').click();
-  await page.locator('[data-shell-part="panelEmpty"]').getByRole('button', { name: 'New terminal', exact: true }).click();
+  await page
+    .locator('[data-shell-part="panelEmpty"]')
+    .getByRole('button', { name: 'New terminal', exact: true })
+    .click();
   const input = page.locator('.xterm-helper-textarea');
   await input.focus();
   // The backslashes are typed literally. Only the real pty shell's printf can
@@ -201,14 +287,23 @@ async function openProof(name, browser, base, generation, graphOld, artifacts) {
   assert.equal(initial.graph, graphOld);
   assert.notEqual(initial.ansi, ansiNew);
   assert.match(initial.ansi, /^#[0-9A-F]{6}$/);
-  const graphBefore = await until(`${name} initial graph edge`, async () => (await graphPixels(page, graphOld)) || false);
+  const graphBefore = await until(
+    `${name} initial graph edge`,
+    async () => (await graphPixels(page, graphOld)) || false,
+  );
   const terminalBefore = await until(`${name} ANSI background from the shell`, async () => {
     const count = await paintedPixels(page.locator(terminalScreen), initial.ansi);
     return count > 500 && count;
   });
   return {
-    name, page, initial, graphBefore, terminalBefore,
-    graph: await page.locator(graphCanvas).elementHandle(), terminal: await page.locator(terminalScreen).elementHandle(), writes: await rootStyleWrites(page),
+    name,
+    page,
+    initial,
+    graphBefore,
+    terminalBefore,
+    graph: await page.locator(graphCanvas).elementHandle(),
+    terminal: await page.locator(terminalScreen).elementHandle(),
+    writes: await rootStyleWrites(page),
   };
 }
 
@@ -218,9 +313,18 @@ async function repaint(proof, started, artifacts) {
   // event connection is what tells the already mounted surfaces to repaint.
   const next = await until(`${name} wanted unchanged theme and updated stylesheet`, async () => {
     const look = await appearance(page);
-    return look.theme === theme && look.revision !== initial.revision && look.graph === graphNew && look.ansi === ansiNew && look;
+    return (
+      look.theme === theme &&
+      look.revision !== initial.revision &&
+      look.graph === graphNew &&
+      look.ansi === ansiNew &&
+      look
+    );
   });
-  const graphAfter = await until(`${name} canvas edge repainted`, async () => (await graphPixels(page, graphNew)) || false);
+  const graphAfter = await until(
+    `${name} canvas edge repainted`,
+    async () => (await graphPixels(page, graphNew)) || false,
+  );
   const terminalAfter = await until(`${name} existing ANSI cells repainted`, async () => {
     const count = await paintedPixels(page.locator(terminalScreen), ansiNew);
     return count > 500 && count;
@@ -228,13 +332,34 @@ async function repaint(proof, started, artifacts) {
   const observedMs = Math.round(performance.now() - started);
   assert.equal(await graphPixels(page, initial.graph), 0);
   assert.equal(await paintedPixels(page.locator(terminalScreen), initial.ansi), 0);
-  assert.equal(await graph.evaluate((canvas, selector) => canvas === document.querySelector(selector), graphCanvas), true);
-  assert.equal(await terminal.evaluate((screen, selector) => screen === document.querySelector(selector), terminalScreen), true);
+  assert.equal(
+    await graph.evaluate(
+      (canvas, selector) => canvas === document.querySelector(selector),
+      graphCanvas,
+    ),
+    true,
+  );
+  assert.equal(
+    await terminal.evaluate(
+      (screen, selector) => screen === document.querySelector(selector),
+      terminalScreen,
+    ),
+    true,
+  );
   assert.equal(next.sheet, true);
   assert.equal(next.inlineStyle, null);
   const evidence = path.join(artifacts, `${name}.png`);
   await page.screenshot({ path: evidence });
-  console.log(JSON.stringify({ engine: name, rootRevision: [initial.revision, next.revision], graph: [initial.graph, graphNew, proof.graphBefore, graphAfter], ansi: [initial.ansi, ansiNew, proof.terminalBefore, terminalAfter], observedMs, image: evidence }));
+  console.log(
+    JSON.stringify({
+      engine: name,
+      rootRevision: [initial.revision, next.revision],
+      graph: [initial.graph, graphNew, proof.graphBefore, graphAfter],
+      ansi: [initial.ansi, ansiNew, proof.terminalBefore, terminalAfter],
+      observedMs,
+      image: evidence,
+    }),
+  );
 }
 
 const work = await realpath(await mkdtemp(path.join(tmpdir(), 'ov-theme-')));
@@ -254,9 +379,16 @@ try {
   await installGraph(state);
   await writePlugin(path.join(state, 'plugins'), rolePlugin);
   // Neither directory came from a registry. Keep startup discovery offline.
-  await writeFile(path.join(state, 'plugin_state.json'), JSON.stringify([graphPlugin, rolePlugin].map(id => ({
-    id, enabled: true, archiveProvenance: { kind: 'local' },
-  }))));
+  await writeFile(
+    path.join(state, 'plugin_state.json'),
+    JSON.stringify(
+      [graphPlugin, rolePlugin].map((id) => ({
+        id,
+        enabled: true,
+        archiveProvenance: { kind: 'local' },
+      })),
+    ),
+  );
   host = await startThemeHost(home);
   const { base, generation } = host;
   const linked = await bound(base, pluginService, 'InstallDevPluginFromPath', source);
@@ -264,18 +396,34 @@ try {
   assert.equal(linked.devMode, true);
   assert.equal(linked.devPath, source);
   const families = await bound(base, themeService, 'ListThemeFamilies');
-  const signal = families.owners.find(owner => owner.ownerID === 'signal');
-  assert.deepEqual(signal?.families, [familyDoc], 'the binding returns the original family, including its palette references');
-  assert.equal(await bound(base, themeService, 'GetCompiledCache', fixedSelection('void')), null, 'installation must not cache an unselected theme');
-  const settings = await bound(base, settingsService, 'Commit', { kind: 'host' }, { 'appearance.theme': theme });
+  const signal = families.owners.find((owner) => owner.ownerID === 'signal');
+  assert.deepEqual(
+    signal?.families,
+    [familyDoc],
+    'the binding returns the original family, including its palette references',
+  );
+  assert.equal(
+    await bound(base, themeService, 'GetCompiledCache', fixedSelection('void')),
+    null,
+    'installation must not cache an unselected theme',
+  );
+  const settings = await bound(
+    base,
+    settingsService,
+    'Commit',
+    { kind: 'host' },
+    { 'appearance.theme': theme },
+  );
   assert.equal(settings.applied, true, settings.message);
   console.log(JSON.stringify({ instance: channel, generation, browserServer: base, source }));
 
-  const proofs = await Promise.all(Object.entries({ chromium, webkit }).map(async ([name, engine]) => {
-    const browser = await engine.launch();
-    browsers.push(browser);
-    return openProof(name, browser, base, generation, graphOld, artifacts);
-  }));
+  const proofs = await Promise.all(
+    Object.entries({ chromium, webkit }).map(async ([name, engine]) => {
+      const browser = await engine.launch();
+      browsers.push(browser);
+      return openProof(name, browser, base, generation, graphOld, artifacts);
+    }),
+  );
   async function cachedEdge(expected) {
     return until('selected compiled paint reached the host cache', async () => {
       const cached = await bound(base, themeService, 'GetCompiledCache', fixedSelection(theme));
@@ -292,14 +440,16 @@ try {
   await Promise.all(proofs.map((proof) => repaint(proof, started, artifacts)));
   const editedCache = await cachedEdge(graphNew);
   assert.equal(editedCache.colors['ansi-red'], ansiNew);
-  await Promise.all(proofs.map(async ({ name, page }) => {
-    const editor = await page.context().newPage();
-    try {
-      console.log(JSON.stringify({ engine: name, editor: await checkEditor(editor, base) }));
-    } finally {
-      await editor.close();
-    }
-  }));
+  await Promise.all(
+    proofs.map(async ({ name, page }) => {
+      const editor = await page.context().newPage();
+      try {
+        console.log(JSON.stringify({ engine: name, editor: await checkEditor(editor, base) }));
+      } finally {
+        await editor.close();
+      }
+    }),
+  );
 
   // Valid CSS color syntax is not proof that the selected family supplied it.
   const cacheFile = path.join(state, 'theme-paint-cache.json');
@@ -307,7 +457,11 @@ try {
   const altered = JSON.parse(original);
   altered.paint.colors['graph-edge'] = '#010203';
   await writeFile(cacheFile, JSON.stringify(altered));
-  assert.equal(await bound(base, themeService, 'GetCompiledCache', fixedSelection(theme)), null, 'reject a forged but well-formed color');
+  assert.equal(
+    await bound(base, themeService, 'GetCompiledCache', fixedSelection(theme)),
+    null,
+    'reject a forged but well-formed color',
+  );
   await writeFile(cacheFile, original);
   assert.equal((await cachedEdge(graphNew)).material, 'opaque-only');
 
@@ -321,22 +475,27 @@ try {
     }
     await checkThemeCommand(page);
   }
-  await checkWindowThemes({ base, proofs, work, bound, until, fixed: theme });
-  await checkLinkedThemeDiagnostics({ base, proofs, family, accepted: familyDoc, bound, until });
+  await checkWindowThemes({ base, state, proofs, work, bound, until, fixed: theme });
+  await checkLinkedThemeDiagnostics({ state, proofs, family, accepted: familyDoc, until });
 
   await bound(base, pluginService, 'SetPluginEnabled', 'signal', false);
   assert.equal(await bound(base, themeService, 'GetCompiledCache', fixedSelection(theme)), null);
   const retired = await bound(base, themeService, 'ListThemeFamilies');
-  assert.ok(!retired.owners.some(owner => owner.ownerID === 'signal'));
-  await Promise.all(proofs.map(async ({ page, name, writes }) => {
-    const fallback = await until(`${name} fallback to Void and removal of Signal stylesheet`, async () => {
-      const look = await appearance(page);
-      return look.theme === 'void' && !look.sheet && look;
-    });
-    assert.equal(fallback.inlineStyle, null);
-    assert.deepEqual(await writes.jsonValue(), []);
-    console.log(`${name}: Signal stylesheet removed, Void active, no html inline style writes`);
-  }));
+  assert.ok(!retired.owners.some((owner) => owner.ownerID === 'signal'));
+  await Promise.all(
+    proofs.map(async ({ page, name, writes }) => {
+      const fallback = await until(
+        `${name} fallback to Void and removal of Signal stylesheet`,
+        async () => {
+          const look = await appearance(page);
+          return look.theme === 'void' && !look.sheet && look;
+        },
+      );
+      assert.equal(fallback.inlineStyle, null);
+      assert.deepEqual(await writes.jsonValue(), []);
+      console.log(`${name}: Signal stylesheet removed, Void active, no html inline style writes`);
+    }),
+  );
 } catch (error) {
   if (host) console.error(host.log());
   throw error;

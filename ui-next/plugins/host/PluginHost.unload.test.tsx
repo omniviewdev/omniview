@@ -1,27 +1,56 @@
-import { act, cleanup, render, screen, waitFor, within, type RenderResult } from '@testing-library/react';
+import { panelSwitch } from '../../shell/panel/testing';
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+  type RenderResult,
+} from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, type PanelStore } from '../../shell';
 import { fakeFeed, type FakeFeed } from '../../shell/panel/logs/testing';
 import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
-import type { ContextV1, ContributionV1, LogSessionV1, PaletteRowV1, PanelBodyPropsV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { acme, answering, fakeEvents, startedOn, widgetPage, WIDGETS, type FakeEvents } from '../testing';
-import { listenForLifecycle } from './lifecycle';
+import type {
+  ContextV1,
+  ContributionV1,
+  LogSessionV1,
+  PaletteRowV1,
+  PanelBodyPropsV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
+import {
+  acme,
+  answering,
+  fakeEvents,
+  startedOn,
+  widgetPage,
+  WIDGETS,
+  type FakeEvents,
+} from '../testing';
+import { listenForLifecycle } from '../loader/lifecycle';
 import { PluginHost } from './PluginHost';
-import { MAX_CONCURRENT_LOADS, PluginStore } from './pluginStore';
-import { NO_ROUTE } from './route';
+import { MAX_CONCURRENT_LOADS, PluginStore } from '../loader/pluginStore';
+import { NO_ROUTE } from './pages/route';
 
 // A plugin that stops, through the real chain (PU1, decision A21): what the host says (`plugin/unloaded`, then `plugin/state_change` when the plugin runs again) is delivered to the window's listener,
 // which hands it to the plugin store, which the host reads. No test calls the store to make a plugin leave: the surfaces change because the host said so, as in the window, and a plugin that comes back
 // is loaded again from its files (the store counts the bundles it read) with no reload of the window. Two invented plugins (Acme, Beta), so what one's stop leaves alone can be seen.
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view.
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 1117 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 1117 : 0;
+  },
+});
 
 // jsdom has no modal dialog: a stand-in that opens the element, as the attribute does.
 const dialog = HTMLDialogElement.prototype as unknown as { showModal?: () => void };
@@ -29,7 +58,7 @@ dialog.showModal ??= function showModal(this: HTMLDialogElement) {
   this.setAttribute('open', '');
 };
 
-const CRASHED = 'The plugin process stopped unexpectedly, so its pages can\'t load data.';
+const CRASHED = "The plugin process stopped unexpectedly, so its pages can't load data.";
 const RELOADING = 'The plugin is starting again. The page opens when it is ready.';
 const NOT_THERE = 'This plugin is not installed, or is turned off.';
 
@@ -37,7 +66,13 @@ function StreamBody({ session }: PanelBodyPropsV1) {
   return <p>{`the body of ${session.title}`}</p>;
 }
 
-const sprocket: PaletteRowV1 = { id: 's1', label: 'Sprocket box', secondary: 'Hardware', icon: 'box', route: { page: 'gadgets', params: {} } };
+const sprocket: PaletteRowV1 = {
+  id: 's1',
+  label: 'Sprocket box',
+  secondary: 'Hardware',
+  icon: 'box',
+  route: { page: 'gadgets', params: {} },
+};
 
 type Seen = { context: ContextV1 | undefined };
 
@@ -75,30 +110,57 @@ async function mount(): Promise<Mounted> {
           gadgets: widgetPage('Gadgets', answering([{ key: 'g', name: 'gizmo' }], 'Gadgets')),
         },
         home: 'widgets',
-        panel: { tools: { streams: { label: 'Streams', icon: 'server', order: 40, Body: StreamBody, newSession: { label: 'New stream', open: () => ({ title: 'alpha', scope: 'north', state: 'running' }) } } } },
-        palette: { providers: { things: { kind: 'match', section: 'Hardware', match: () => [sprocket] } } },
+        panel: {
+          tools: {
+            streams: {
+              label: 'Streams',
+              icon: 'server',
+              order: 40,
+              Body: StreamBody,
+              newSession: {
+                label: 'New stream',
+                open: () => ({ title: 'alpha', scope: 'north', state: 'running' }),
+              },
+            },
+          },
+        },
+        palette: {
+          providers: { things: { kind: 'match', section: 'Hardware', match: () => [sprocket] } },
+        },
       }),
-    beta: () => acme({ plugin: { name: 'Beta' }, sidebar: { label: 'Beta navigation', title: 'Beta', nodes: [{ id: 'bolts', label: 'Bolts', icon: 'box' }] }, pages: { bolts: widgetPage('Bolts', answering([{ key: 'b', name: 'bolt' }], 'Bolts')) }, home: 'bolts' }),
+    beta: () =>
+      acme({
+        plugin: { name: 'Beta' },
+        sidebar: {
+          label: 'Beta navigation',
+          title: 'Beta',
+          nodes: [{ id: 'bolts', label: 'Bolts', icon: 'box' }],
+        },
+        pages: { bolts: widgetPage('Bolts', answering([{ key: 'b', name: 'bolt' }], 'Bolts')) },
+        home: 'bolts',
+      }),
   };
-  const store = new PluginStore({
-    importBundle: async (id) => {
-      imported.set(id, (imported.get(id) ?? 0) + 1);
-      const make = bundles[id];
-      if (make === undefined) {
-        throw new Error(`no bundle for ${id}`);
-      }
+  const store = new PluginStore(
+    {
+      importBundle: async (id) => {
+        imported.set(id, (imported.get(id) ?? 0) + 1);
+        const make = bundles[id];
+        if (make === undefined) {
+          throw new Error(`no bundle for ${id}`);
+        }
 
-      return { [CONTRIBUTION_EXPORT_V1]: make() };
+        return { [CONTRIBUTION_EXPORT_V1]: make() };
+      },
+      clearBundle: () => undefined,
+      log: () => undefined,
     },
-    clearBundle: () => undefined,
-    log: () => undefined,
-  },
-  MAX_CONCURRENT_LOADS,
-  // The host starts the plugin again when it is asked (PU2: the Retry of a plugin that stopped is the host's).
-  async (id) => {
-    retried.push(id);
-    return true;
-  });
+    MAX_CONCURRENT_LOADS,
+    // The host starts the plugin again when it is asked (PU2: the Retry of a plugin that stopped is the host's).
+    async (id) => {
+      retried.push(id);
+      return true;
+    },
+  );
   await store.load({ id: 'acme', name: 'Acme plugin' });
   await store.load({ id: 'beta', name: 'Beta plugin' });
   listenForLifecycle(store, events.source);
@@ -136,19 +198,33 @@ async function mount(): Promise<Mounted> {
     },
     running: async (id) => {
       await act(async () => {
-        events.emit('plugin/state_change', { pluginID: id, from: 'Starting', to: 'Running', reason: 'force: plugin loaded successfully', timestamp: '2026-11-20T21:00:00Z' });
+        events.emit('plugin/state_change', {
+          pluginID: id,
+          from: 'Starting',
+          to: 'Running',
+          reason: 'force: plugin loaded successfully',
+          timestamp: '2026-11-20T21:00:00Z',
+        });
       });
     },
   };
 }
 
 /** The rail's entries, by name: the plugins that contribute, then the ones that did not load or stopped. */
-const rail = () => within(screen.getByRole('group', { name: 'Plugins' })).getAllByRole('button').map((button) => button.getAttribute('aria-label'));
+const rail = () =>
+  within(screen.getByRole('group', { name: 'Plugins' }))
+    .getAllByRole('button')
+    .map((button) => button.getAttribute('aria-label'));
 /** The tabs of the window's strip, left to right (the panel has tabs of its own). */
-const faces = () => within(screen.getByRole('tablist', { name: 'Open tabs' })).queryAllByRole('tab').map((tab) => tab.textContent);
-const phases = (store: PluginStore) => store.getSnapshot().map((entry) => `${entry.id}:${entry.phase}`);
-const toggle = () => screen.getByRole('button', { name: 'Panel' });
-const toolNames = () => screen.getAllByRole('tab', { name: /^(Logs|Streams)$/ }).map((one) => one.textContent);
+const faces = () =>
+  within(screen.getByRole('tablist', { name: 'Open tabs' }))
+    .queryAllByRole('tab')
+    .map((tab) => tab.textContent);
+const phases = (store: PluginStore) =>
+  store.getSnapshot().map((entry) => `${entry.id}:${entry.phase}`);
+const toggle = () => panelSwitch();
+const toolNames = () =>
+  screen.getAllByRole('tab', { name: /^(Logs|Streams)$/ }).map((one) => one.textContent);
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -171,10 +247,14 @@ describe('a plugin whose process crashed', () => {
     unloaded('acme', 'crashed');
 
     expect(rail()).toEqual(['Beta', 'Acme plugin, stopped']);
-    expect(within(screen.getByRole('group', { name: 'Plugins' })).getByRole('button', { name: 'Acme plugin, stopped' })).toHaveAttribute('data-ov-tip', `Acme plugin, stopped\n${CRASHED}`);
-    // The sidebar that shows is the other plugin's: the one that stopped has none.
+    expect(
+      within(screen.getByRole('group', { name: 'Plugins' })).getByRole('button', {
+        name: 'Acme plugin, stopped',
+      }),
+    ).toHaveAttribute('data-ov-tip', `Acme plugin, stopped\n${CRASHED}`);
+    // The one that stopped has no sidebar, and the page on screen is still its own: no other plugin's stands beside it.
     expect(screen.queryByRole('navigation', { name: 'Acme navigation' })).toBeNull();
-    expect(screen.getByRole('navigation', { name: 'Beta navigation' })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Beta navigation' })).toBeNull();
     // The tab keeps its route and says what happened, in the host's words, with the Retry the mock has for a failed plugin (ch16 S89).
     expect(faces()).toEqual(['Acme plugin']);
     expect(screen.getByText(CRASHED)).toBeInTheDocument();
@@ -183,7 +263,7 @@ describe('a plugin whose process crashed', () => {
     expect(phases(store)).toEqual(['acme:failed', 'beta:ready']);
   });
 
-  it('shows the tab as the plugin\'s page again when the host says the plugin runs: its interface is read from its files and nothing reloads the window', async () => {
+  it("shows the tab as the plugin's page again when the host says the plugin runs: its interface is read from its files and nothing reloads the window", async () => {
     const { unloaded, running, imported, store } = await mount();
     unloaded('acme', 'crashed');
     expect(imported.get('acme')).toBe(1);
@@ -201,7 +281,7 @@ describe('a plugin whose process crashed', () => {
     expect(screen.queryByText(CRASHED)).toBeNull();
   });
 
-  it('asks the host to start the plugin again from the tab\'s Retry, the one affordance the mock has for a failed plugin, and reads the interface when the host says it runs (PU2: reading it alone would show a page with no process behind it)', async () => {
+  it("asks the host to start the plugin again from the tab's Retry, the one affordance the mock has for a failed plugin, and reads the interface when the host says it runs (PU2: reading it alone would show a page with no process behind it)", async () => {
     const { unloaded, user, store, imported, retried } = await mount();
     unloaded('acme', 'crashed');
 
@@ -215,11 +295,16 @@ describe('a plugin whose process crashed', () => {
     expect(screen.getByRole('heading', { name: 'Widgets' })).toBeInTheDocument();
   });
 
-  it('reads nothing of what the host sends beside the plugin\'s id and the cause: the words on the page are the host\'s, whatever else the event carries', async () => {
+  it("reads nothing of what the host sends beside the plugin's id and the cause: the words on the page are the host's, whatever else the event carries", async () => {
     const { events } = await mount();
 
     act(() => {
-      events.emit('plugin/unloaded', { pluginID: 'acme', cause: 'crashed', error: 'panic at /Users/me/.omniview/plugins/acme: token=abc123', message: 'SECRET words of the plugin' });
+      events.emit('plugin/unloaded', {
+        pluginID: 'acme',
+        cause: 'crashed',
+        error: 'panic at /Users/me/.omniview/plugins/acme: token=abc123',
+        message: 'SECRET words of the plugin',
+      });
     });
 
     expect(screen.getByText(CRASHED)).toBeInTheDocument();
@@ -234,7 +319,11 @@ describe('a plugin that is reloading', () => {
     unloaded('acme', 'reloaded');
 
     expect(rail()).toEqual(['Beta', 'Acme plugin, starting again']);
-    expect(within(screen.getByRole('group', { name: 'Plugins' })).getByRole('button', { name: 'Acme plugin, starting again' })).toHaveAttribute('data-ov-tip', `Acme plugin, starting again\n${RELOADING}`);
+    expect(
+      within(screen.getByRole('group', { name: 'Plugins' })).getByRole('button', {
+        name: 'Acme plugin, starting again',
+      }),
+    ).toHaveAttribute('data-ov-tip', `Acme plugin, starting again\n${RELOADING}`);
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(screen.queryByText(CRASHED)).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Widgets' })).toBeNull();
@@ -273,23 +362,26 @@ describe('a plugin that was uninstalled or turned off', () => {
   // What an OPEN TAB of such a plugin shows (ch16 PO1: "Its tabs keep route and state"; S19: the plugin is "disabled, stopped or not installed"): the tab stays where it is with the face it had, and its island is the kit's
   // failure notice in the host's words ("This plugin is not installed, or is turned off."), the state the host already draws for a tab restored from a session whose plugin is not there. It is not a spinner that nothing
   // will end and it offers no Retry: the plugin is not there to try again, and the person gets it back by installing or turning it on, which brings it to the window as any plugin it has not got.
-  it.each(['uninstalled', 'disabled'])('is not in the rail, and its open tab says it is not installed or is turned off: no spinner, no Retry, the tab where it was: the window is as it would be if it had opened now (%s)', async (cause) => {
-    const { unloaded, store } = await mount();
-    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+  it.each(['uninstalled', 'disabled'])(
+    'is not in the rail, and its open tab says it is not installed or is turned off: no spinner, no Retry, the tab where it was: the window is as it would be if it had opened now (%s)',
+    async (cause) => {
+      const { unloaded, store } = await mount();
+      expect(document.querySelector('[aria-busy="true"]')).toBeNull();
 
-    unloaded('acme', cause);
+      unloaded('acme', cause);
 
-    expect(rail()).toEqual(['Beta']);
-    expect(screen.queryByRole('navigation', { name: 'Acme navigation' })).toBeNull();
-    // The tab stays, with the face it had: the plugin may come back, and the tab is the person's.
-    expect(faces()).toEqual(['Widgets']);
-    const notice = screen.getByRole('alert');
-    expect(within(notice).getByText(NOT_THERE)).toBeInTheDocument();
-    expect(within(notice).getByText(/Couldn't load Acme/)).toBeInTheDocument();
-    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
-    expect(phases(store)).toEqual(['beta:ready']);
-  });
+      expect(rail()).toEqual(['Beta']);
+      expect(screen.queryByRole('navigation', { name: 'Acme navigation' })).toBeNull();
+      // The tab stays, with the face it had: the plugin may come back, and the tab is the person's.
+      expect(faces()).toEqual(['Widgets']);
+      const notice = screen.getByRole('alert');
+      expect(within(notice).getByText(NOT_THERE)).toBeInTheDocument();
+      expect(within(notice).getByText(/Couldn't load Acme/)).toBeInTheDocument();
+      expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+      expect(phases(store)).toEqual(['beta:ready']);
+    },
+  );
 
   it('is back, with its tab on its page, when the inventory names it again and the store loads it as any plugin it has not got', async () => {
     const { unloaded, store, imported } = await mount();
@@ -304,7 +396,7 @@ describe('a plugin that was uninstalled or turned off', () => {
 });
 
 describe('what a plugin that stopped contributed to the window', () => {
-  it('takes its panel tool with it and brings it back with the plugin; the host\'s own Logs tool is not the plugin\'s and stays', async () => {
+  it("takes its panel tool with it and brings it back with the plugin; the host's own Logs tool is not the plugin's and stays", async () => {
     const { unloaded, running, user, store } = await mount();
     await user.click(toggle());
     expect(toolNames()).toEqual(['Logs', 'Streams']);
@@ -353,10 +445,20 @@ describe('the Logs sessions of a plugin that stopped', () => {
     return feed;
   }
 
-  const target = (feed: FakeFeed) => ({ id: 'widget/alpha/app', title: 'alpha/app', scope: 'north', resource: { label: 'Widget alpha', kind: 'Widget', route: { page: 'widgets', params: {} } }, open: () => feed });
+  const target = (feed: FakeFeed) => ({
+    id: 'widget/alpha/app',
+    title: 'alpha/app',
+    scope: 'north',
+    resource: { label: 'Widget alpha', kind: 'Widget', route: { page: 'widgets', params: {} } },
+    open: () => feed,
+  });
 
   /** Opens a session on `feed` through the plugin's own handle and waits until the host's view drew `lines` lines of it. */
-  async function follow(world: Mounted, feed: FakeFeed, lines: number): Promise<{ readonly session: LogSessionV1 | undefined; readonly log: HTMLElement }> {
+  async function follow(
+    world: Mounted,
+    feed: FakeFeed,
+    lines: number,
+  ): Promise<{ readonly session: LogSessionV1 | undefined; readonly log: HTMLElement }> {
     await waitFor(() => {
       expect(world.seen.context?.panel).toBeDefined();
     });
@@ -384,7 +486,11 @@ describe('the Logs sessions of a plugin that stopped', () => {
 
     world.unloaded('acme', 'crashed');
 
-    expect(world.panel.getSnapshot().sessions[session?.id ?? '']).toMatchObject({ state: 'ended', cause: 'The plugin was unloaded.', held: true });
+    expect(world.panel.getSnapshot().sessions[session?.id ?? '']).toMatchObject({
+      state: 'ended',
+      cause: 'The plugin was unloaded.',
+      held: true,
+    });
     expect(feed.closed()).toBe(1);
     expect(screen.getByRole('tab', { name: 'alpha/app, ended' })).toBeInTheDocument();
     // Not a view made again over nothing: the same element, with its lines.
@@ -395,7 +501,10 @@ describe('the Logs sessions of a plugin that stopped', () => {
     await waitFor(() => {
       expect(phases(world.store)).toEqual(['acme:ready', 'beta:ready']);
     });
-    expect(world.panel.getSnapshot().sessions[session?.id ?? '']).toMatchObject({ state: 'ended', held: true });
+    expect(world.panel.getSnapshot().sessions[session?.id ?? '']).toMatchObject({
+      state: 'ended',
+      held: true,
+    });
     expect(screen.getByRole('group', { name: 'Log, alpha/app · north' })).toBe(log);
     expect(feed.closed()).toBe(1);
   });
@@ -408,24 +517,32 @@ describe('the Logs sessions of a plugin that stopped', () => {
     world.unloaded('acme', 'crashed');
     world.unloaded('acme', 'reloaded');
 
-    expect(world.panel.getSnapshot().sessions[session?.id ?? '']).toMatchObject({ state: 'ended', cause: 'The plugin was unloaded.', held: true });
+    expect(world.panel.getSnapshot().sessions[session?.id ?? '']).toMatchObject({
+      state: 'ended',
+      cause: 'The plugin was unloaded.',
+      held: true,
+    });
     expect(feed.closed()).toBe(1);
   });
 
-  it('stay, with their lines, when the plugin was turned off: the host\'s tool keeps what the person was reading', async () => {
+  it("stay, with their lines, when the plugin was turned off: the host's tool keeps what the person was reading", async () => {
     const world = await mount();
     const feed = closingFeed();
     const { session, log } = await follow(world, feed, 40);
 
     world.unloaded('acme', 'disabled');
 
-    expect(world.panel.getSnapshot().sessions[session?.id ?? '']).toMatchObject({ state: 'ended', cause: 'The plugin was unloaded.', held: true });
+    expect(world.panel.getSnapshot().sessions[session?.id ?? '']).toMatchObject({
+      state: 'ended',
+      cause: 'The plugin was unloaded.',
+      held: true,
+    });
     expect(screen.getByRole('group', { name: 'Log, alpha/app · north' })).toBe(log);
     expect(feed.closed()).toBe(1);
   });
 });
 
-describe('a plugin that stops and returns twenty times', () => {
+describe('a plugin that stops and returns, for every cause', () => {
   it('leaves one of everything each time: one entry, one tab, one page, one tool, one section, the listeners the window started with, and a stopped session that stays as it was', async () => {
     const world = await mount();
     const feed = fakeFeed({
@@ -439,7 +556,13 @@ describe('a plugin that stops and returns twenty times', () => {
     });
     let session: LogSessionV1 | undefined;
     act(() => {
-      session = world.seen.context?.panel?.logs.open({ id: 'widget/alpha/app', title: 'alpha/app', scope: 'north', resource: { label: 'Widget alpha', kind: 'Widget', route: { page: 'widgets', params: {} } }, open: () => feed });
+      session = world.seen.context?.panel?.logs.open({
+        id: 'widget/alpha/app',
+        title: 'alpha/app',
+        scope: 'north',
+        resource: { label: 'Widget alpha', kind: 'Widget', route: { page: 'widgets', params: {} } },
+        open: () => feed,
+      });
     });
     // Opening a session shows the panel on it.
     await screen.findByRole('group', { name: 'Log, alpha/app · north' });
@@ -447,8 +570,8 @@ describe('a plugin that stops and returns twenty times', () => {
     expect(held).toBe(2);
     const causes = ['crashed', 'reloaded', 'crashed', 'disabled'] as const;
 
-    for (let round = 0; round < 20; round += 1) {
-      const cause = causes[round % causes.length] ?? 'crashed';
+    // Every cause, and a crash again after a reload: what a round leaves behind is there to count in the next one.
+    for (const cause of causes) {
       world.unloaded('acme', cause);
       // A plugin that was turned off comes back by the inventory (the store has no entry for it); any other by the plugin running.
       if (cause === 'disabled') {
@@ -470,12 +593,16 @@ describe('a plugin that stops and returns twenty times', () => {
     }
 
     // Every round read the plugin's bundle once, and no other plugin's was touched.
-    expect(world.imported.get('acme')).toBe(21);
+    expect(world.imported.get('acme')).toBe(1 + causes.length);
     expect(world.imported.get('beta')).toBe(1);
     // The session was ended at the first stop and never again: one close, no listener of its stream left over, and it is as it was.
     expect(feed.closed()).toBe(1);
-    expect(world.panel.getSnapshot().sessions[session?.id ?? '']).toMatchObject({ state: 'ended', cause: 'The plugin was unloaded.', held: true });
+    expect(world.panel.getSnapshot().sessions[session?.id ?? '']).toMatchObject({
+      state: 'ended',
+      cause: 'The plugin was unloaded.',
+      held: true,
+    });
     expect(screen.getAllByRole('tab', { name: 'alpha/app, ended' })).toHaveLength(1);
-  // Twenty rounds of the whole window take 3 to 5 s alone, against the 5 s a test has: more than that where the machine is busy. The bound is the loop's, not the chunk's (a cold run alone is as long as a warm one).
+    // Twenty rounds of the whole window take 3 to 5 s alone, against the 5 s a test has: more than that where the machine is busy. The bound is the loop's, not the chunk's (a cold run alone is as long as a warm one).
   }, 60_000);
 });

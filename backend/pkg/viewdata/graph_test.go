@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 )
@@ -55,16 +56,6 @@ func TestStateOfGraphMapsWhatTheHubSaysOntoTheOneState(t *testing.T) {
 		{
 			name: "an answer that nothing follows is stale",
 			in:   GraphObservation{Answered: true, Followed: false, ReadAt: readAt},
-			want: DataState{Phase: PhaseReady, Freshness: FreshnessStale, Coverage: CoverageComplete, AsOf: readAt},
-		},
-		{
-			name: "an answer that is followed while every panel that reads it is hidden is paused",
-			in:   GraphObservation{Answered: true, Followed: true, Paused: true, ReadAt: readAt},
-			want: DataState{Phase: PhaseReady, Freshness: FreshnessPaused, Coverage: CoverageComplete, AsOf: readAt},
-		},
-		{
-			name: "an answer that nothing follows is stale whether or not its panels are hidden",
-			in:   GraphObservation{Answered: true, Followed: false, Paused: true, ReadAt: readAt},
 			want: DataState{Phase: PhaseReady, Freshness: FreshnessStale, Coverage: CoverageComplete, AsOf: readAt},
 		},
 		{
@@ -128,7 +119,7 @@ func TestStateOfGraphMapsWhatTheHubSaysOntoTheOneState(t *testing.T) {
 			name: "a refusal tells nothing of what it withholds, not even when it was read",
 			in:   GraphObservation{Answered: true, Followed: true, Code: "FORBIDDEN", Reason: graphquery.ReadCatalog, ReadAt: readAt},
 			want: DataState{
-				Phase: PhaseDenied, Freshness: FreshnessStale, Coverage: CoverageUnknown, Error: &StateError{Code: "FORBIDDEN", Message: "Access to this data was refused."},
+				Phase: PhaseDenied, Freshness: FreshnessStale, Coverage: CoverageUnknown, Error: &StateError{Code: "FORBIDDEN", Class: apperror.ClassDenied, Message: "Access to this data was refused."},
 			},
 		},
 		{
@@ -136,7 +127,7 @@ func TestStateOfGraphMapsWhatTheHubSaysOntoTheOneState(t *testing.T) {
 			in:   GraphObservation{Answered: true, Followed: true, Code: "UNAVAILABLE", Settled: settled, Reason: "untrusted provider detail"},
 			want: DataState{
 				Phase: PhaseUnavailable, Freshness: FreshnessStale, Coverage: CoverageUnknown, AsOf: settledAt,
-				Error: &StateError{Code: "UNAVAILABLE", Message: "This data cannot be reached right now."},
+				Error: &StateError{Code: "UNAVAILABLE", Class: apperror.ClassOffline, Message: "This data cannot be reached right now."},
 			},
 		},
 		{
@@ -144,14 +135,22 @@ func TestStateOfGraphMapsWhatTheHubSaysOntoTheOneState(t *testing.T) {
 			in:   GraphObservation{Code: "RESOURCE_LIMIT", Reason: graphquery.ReadBusy},
 			want: DataState{
 				Phase: PhaseFailed, Freshness: FreshnessStale, Coverage: CoverageUnknown,
-				Error: &StateError{Code: "RESOURCE_LIMIT", Message: "Too many graph requests are running. Retry in a moment.", Reason: "read_busy"},
+				Error: &StateError{Code: "RESOURCE_LIMIT", Class: apperror.ClassBusy, Message: "Too many graph requests are running. Retry in a moment.", Reason: "read_busy"},
+			},
+		},
+		{
+			name: "a kind outside the graph says so, though the read did not end as unavailable",
+			in:   GraphObservation{Code: "UNSUPPORTED", Reason: graphquery.ReadOutsideGraph},
+			want: DataState{
+				Phase: PhaseFailed, Freshness: FreshnessStale, Coverage: CoverageUnknown,
+				Error: &StateError{Code: "UNSUPPORTED", Class: apperror.ClassInvalid, Message: "Omniview has no live relationships for this kind.", Reason: "outside_graph"},
 			},
 		},
 		{
 			name: "any other code is a failure in the host's own words",
 			in:   GraphObservation{Code: "RESOURCE_LIMIT"},
 			want: DataState{
-				Phase: PhaseFailed, Freshness: FreshnessStale, Coverage: CoverageUnknown, Error: &StateError{Code: "RESOURCE_LIMIT", Message: "This data could not be read."},
+				Phase: PhaseFailed, Freshness: FreshnessStale, Coverage: CoverageUnknown, Error: &StateError{Code: "RESOURCE_LIMIT", Class: apperror.ClassInvalid, Message: "This data could not be read."},
 			},
 		},
 	}
@@ -183,7 +182,7 @@ func graphObservations() []GraphObservation {
 	causes := [][]graphquery.Cause{nil, {graphquery.CauseNodes}, {graphquery.CauseScan}}
 	skips := []graphquery.SkipReason{"", graphquery.SkipNotConnected, graphquery.SkipNeverRecorded, graphquery.SkipNotPermitted, graphquery.SkipNotObserved, graphquery.SkipCapped}
 	codes := []string{"", "NOT_FOUND", "FORBIDDEN", "UNAVAILABLE", "INTERNAL", "SOMETHING_ELSE"}
-	const flags = 1 << 7
+	const flags = 1 << 6
 	observations := make([]GraphObservation, 0, flags*len(causes)*len(skips)*len(codes))
 	for n := range flags * len(causes) * len(skips) * len(codes) {
 		bits, rest := n%flags, n/flags
@@ -192,7 +191,7 @@ func graphObservations() []GraphObservation {
 		skip := skips[rest%len(skips)]
 		code := codes[rest/len(skips)]
 		o := GraphObservation{
-			Answered: bits&1 != 0, Followed: bits&2 != 0, Degraded: bits&4 != 0, Unavailable: bits&8 != 0, Paused: bits&64 != 0, Code: code, Settled: "", ReadAt: readAt,
+			Answered: bits&1 != 0, Followed: bits&2 != 0, Degraded: bits&4 != 0, Unavailable: bits&8 != 0, Code: code, Settled: "", ReadAt: readAt,
 			Coverage:   graphquery.Coverage{Partial: bits&16 != 0, BeforeHistoryStart: bits&32 != 0},
 			Truncation: graphquery.Truncation{Truncated: cause != nil, Causes: cause},
 		}
@@ -228,17 +227,15 @@ func requireCompleteWasAnswered(t *testing.T, s DataState, o GraphObservation) {
 	require.Equal(t, TruncationNone, s.Truncated, "%+v", o)
 }
 
-// A state that says live rests on a watch that is held, a window within its budget, a history that is served and recorded and a panel that is shown; one that says paused rests on all of
-// that but the panel.
+// A state that says live rests on a watch that is held, a window within its budget and a history that is served and recorded. The hub's answers are never paused: a panel that stays hidden
+// has its view closed, so there is no reader left to say it to.
 func requireLiveWasHeld(t *testing.T, s DataState, o GraphObservation) {
 	t.Helper()
 	held := o.Answered && o.Followed && !o.Degraded && !o.Unavailable && o.Code == "" && skipReasonOf(o) != graphquery.SkipNeverRecorded
 	if s.Freshness == FreshnessLive {
-		require.True(t, held && !o.Paused, "%+v", o)
+		require.True(t, held, "%+v", o)
 	}
-	if s.Freshness == FreshnessPaused {
-		require.True(t, held && o.Paused, "%+v", o)
-	}
+	require.NotEqual(t, FreshnessPaused, s.Freshness, "%+v", o)
 }
 
 // Only a failure carries an error.

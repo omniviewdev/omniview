@@ -30,6 +30,10 @@ type fakeFollow struct {
 	stopped bool
 	record  *FollowRecord
 	changes *graphquery.WatchChanges
+	// owner is the owner of the principal that the follow was asked for, as the host would admit it: the one that its context carries.
+	owner string
+	// ctx is the context that the follow was asked under: a test reads whether it has ended.
+	ctx context.Context
 }
 
 // readHostFake is the host of a read arm: it has the descriptors and the catalog a test gives it, admits through a boundary that refuses the owners a test names, runs the action as a test
@@ -44,6 +48,7 @@ type readHostFake struct {
 	refused     map[string]bool
 	admitted    []string
 	upstreams   []access.Audience
+	issued      []string // the owners of the principals that the upstreams run under, in the order that they were issued
 	audit       []ReadAudit
 	runs        []resourcev2.ActionRequest
 	answer      func(n int) (resourcev2.Value, error)
@@ -131,6 +136,9 @@ func (h *readHostFake) Upstream(ctx context.Context, audience access.Audience, p
 	h.mu.Unlock()
 	scope := invocation.NewScope(invocation.KindWindow)
 	issued, err := h.boundary.Admit(scope.Context(ctx), readRunOperation, targetOf(plugin, request))
+	h.mu.Lock()
+	h.issued = append(h.issued, scope.Principal().Owner())
+	h.mu.Unlock()
 	if gate != nil {
 		<-gate
 	}
@@ -158,13 +166,14 @@ func (h *readHostFake) Run(ctx context.Context, _ string, request resourcev2.Act
 	return answer(n)
 }
 
-func (h *readHostFake) follow(record *FollowRecord, changes *graphquery.WatchChanges, changed func(error)) (func(), error) {
+func (h *readHostFake) follow(ctx context.Context, record *FollowRecord, changes *graphquery.WatchChanges, changed func(error)) (func(), error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.followErr != nil {
 		return nil, h.followErr
 	}
-	f := &fakeFollow{changed: changed, stopped: false, record: record, changes: changes}
+	asked, _ := invocation.FromContext(ctx)
+	f := &fakeFollow{changed: changed, stopped: false, record: record, changes: changes, owner: asked.Principal().Owner(), ctx: ctx}
 	h.follows = append(h.follows, f)
 	return func() {
 		h.mu.Lock()
@@ -173,12 +182,12 @@ func (h *readHostFake) follow(record *FollowRecord, changes *graphquery.WatchCha
 	}, nil
 }
 
-func (h *readHostFake) FollowRecord(_ context.Context, follow FollowRecord, changed func(error)) (func(), error) {
-	return h.follow(&follow, nil, changed)
+func (h *readHostFake) FollowRecord(ctx context.Context, follow FollowRecord, changed func(error)) (func(), error) {
+	return h.follow(ctx, &follow, nil, changed)
 }
 
-func (h *readHostFake) FollowChanges(_ context.Context, changes graphquery.WatchChanges, changed func(error)) (func(), error) {
-	return h.follow(nil, &changes, changed)
+func (h *readHostFake) FollowChanges(ctx context.Context, changes graphquery.WatchChanges, changed func(error)) (func(), error) {
+	return h.follow(ctx, nil, &changes, changed)
 }
 
 func (h *readHostFake) runCount() int {
@@ -359,12 +368,20 @@ func kindsOf(events []Event) []string {
 	return kinds
 }
 
+// upstream is the upstream that the caller reads the binding through: its window's own when the action follows types, and the audience's otherwise.
 func (r *readRig) upstream(binding ReadBinding, c caller) *readUpstream {
 	r.t.Helper()
 	key := keyOf(r.t, access.AudienceOf(c.scope.Principal()), binding)
 	r.arm.mu.Lock()
 	defer r.arm.mu.Unlock()
-	return r.arm.upstreams[key]
+	g := r.arm.groups[key]
+	if g == nil {
+		return nil
+	}
+	if g.windowed {
+		return g.byWindow[c.owner]
+	}
+	return g.byWindow[""]
 }
 
 func valueText(t *testing.T, event Event) string {
@@ -718,6 +735,53 @@ func TestReadAnEqualAnswerIsNotToldAndADifferentOneIsNeverHeldBack(t *testing.T)
 	})
 }
 
+func TestReadAnEqualAnswerIsToldAfterAFailedRunAndNotWhileSteadyARefreshIncluded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newReadRig(t)
+		r.host.setDescriptors(inspectDescriptor(&sdkaction.Follows{Self: true}, 250))
+		r.host.answer = func(n int) (resourcev2.Value, error) {
+			if n == 3 {
+				return resourcev2.Value{}, resourcev2.NewError(codeForbidden, "private refusal")
+			}
+			return textValue("a"), nil
+		}
+		reader := r.window()
+		opened := r.open(reader, inspectBinding(instanceTarget()))
+		r.sync(reader, opened.ViewID)
+		follow := r.host.followOf(0)
+		require.NotNil(t, follow.record)
+		changes := func() int {
+			count := 0
+			for _, event := range r.events(reader, opened.ViewID) {
+				if event.Kind == KindChanges {
+					count++
+				}
+			}
+			return count
+		}
+		run := func() {
+			time.Sleep(250 * time.Millisecond)
+			follow.changed(nil)
+			synctest.Wait()
+		}
+
+		run()
+		assert.Equal(t, 0, changes(), "the same answer while steady is told to nobody")
+		run()
+		events := r.events(reader, opened.ViewID)
+		require.Equal(t, PhaseFailed, events[len(events)-1].State.Phase)
+		assert.Equal(t, 0, changes(), "a failed run tells a state, and no answer")
+		run()
+		assert.Equal(t, 1, changes(), "after a failed run the next answer is told, equal as it is")
+		run()
+		assert.Equal(t, 1, changes(), "and steady again")
+		time.Sleep(ReadRefreshInterval)
+		require.NoError(t, r.arm.Refresh(reader.ctx, opened.ViewID))
+		synctest.Wait()
+		assert.Equal(t, 1, changes(), "a refresh that the host takes, in steady state, tells an equal answer to nobody")
+	})
+}
+
 func TestReadARefusesAnActionThatIsNotAFiniteReadWithNoQuestionAndNamesTheField(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		for name, mutate := range map[string]func(*sdkaction.Descriptor){
@@ -801,8 +865,7 @@ func TestReadFollowedTypesMustBeInTheConnectionsCatalogAndScopeIsWhatTheDeclarat
 func TestReadTheOpenerClosingFirstKeepsTheBindingForTheOthers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newReadRig(t)
-		r.host.catalog = widgetCatalog()
-		r.host.setDescriptors(inspectDescriptor(&sdkaction.Follows{Self: true, Types: []string{"widgets"}, Where: sdkaction.FollowEverywhere}, 250))
+		r.host.setDescriptors(inspectDescriptor(&sdkaction.Follows{Self: true}, 250))
 		r.host.answer = func(n int) (resourcev2.Value, error) { return textValue([]string{"a", "b"}[min(n, 2)-1]), nil }
 		opener, other := r.window(), r.window()
 		binding := inspectBinding(instanceTarget())
@@ -814,11 +877,10 @@ func TestReadTheOpenerClosingFirstKeepsTheBindingForTheOthers(t *testing.T) {
 		_, err := r.arm.Open(opener.ctx, binding, Reader{})
 		assert.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(err), "a window that was retired opens nothing")
 		synctest.Wait()
-		assert.False(t, r.host.isStopped(0), "the follows are the upstream's, and the upstream stays for the reader that is left")
-		assert.False(t, r.host.isStopped(1))
+		assert.False(t, r.host.isStopped(0), "the follow is the upstream's, and the upstream stays for the reader that is left")
 
 		time.Sleep(time.Second)
-		r.host.followOf(1).changed(nil)
+		r.host.followOf(0).changed(nil)
 		synctest.Wait()
 		events := r.events(other, second.ViewID)
 		require.Equal(t, []string{kindSnapshot, kindSnapshotEnd, KindChanges}, kindsOf(events), "the reader that is left hears the next answer")
@@ -827,8 +889,7 @@ func TestReadTheOpenerClosingFirstKeepsTheBindingForTheOthers(t *testing.T) {
 
 		require.NoError(t, r.arm.Close(other.ctx, second.ViewID))
 		synctest.Wait()
-		assert.True(t, r.host.isStopped(0), "the last reader to leave ends the follows")
-		assert.True(t, r.host.isStopped(1))
+		assert.True(t, r.host.isStopped(0), "the last reader to leave ends the follow")
 		assert.Nil(t, r.upstream(binding, other), "and the upstream")
 		assert.Zero(t, r.delivery.Timers())
 	})
@@ -875,8 +936,7 @@ func TestReadAuditPairsOneStartAndEndAcrossWindowsAndReruns(t *testing.T) {
 func TestReadAReaderWhoseAccessLapsedIsRetiredAloneToldItWasDeniedAndNeverGivenTheNextAnswer(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newReadRig(t)
-		r.host.catalog = widgetCatalog()
-		r.host.setDescriptors(inspectDescriptor(&sdkaction.Follows{Types: []string{"widgets"}, Where: sdkaction.FollowEverywhere}, 250))
+		r.host.setDescriptors(inspectDescriptor(&sdkaction.Follows{Self: true}, 250))
 		r.host.answer = func(n int) (resourcev2.Value, error) { return textValue([]string{"a", "b"}[min(n, 2)-1]), nil }
 		kept, lapsed := r.window(), r.window()
 		binding := inspectBinding(instanceTarget())
@@ -986,9 +1046,9 @@ func TestReadAFailedRunKeepsTheLastAnswerSaysItFailedInTheHostsWordsAndARecovery
 		follow.changed(nil)
 		synctest.Wait()
 		events = r.events(reader, opened.ViewID)
-		require.Equal(t, []string{kindSnapshot, kindSnapshotEnd, kindStatus, kindStatus}, kindsOf(events), "the answer after the recovery is the one the reader holds: only the state is told")
-		assert.Equal(t, PhaseReady, events[3].State.Phase)
-		assert.Equal(t, FreshnessLive, events[3].State.Freshness)
+		require.Equal(t, []string{kindSnapshot, kindSnapshotEnd, kindStatus, KindChanges, kindStatus}, kindsOf(events), "the answer after the recovery is told though it is the one the reader holds, and before the state that says ready")
+		assert.Equal(t, PhaseReady, events[4].State.Phase)
+		assert.Equal(t, FreshnessLive, events[4].State.Freshness)
 	})
 }
 
@@ -1236,8 +1296,8 @@ func TestReadOwnerShareCountsDistinctBindingsIncludingJoins(t *testing.T) {
 		r.open(first, next)
 		r.arm.RetireOwner(first.owner)
 		r.arm.RetireOwner(other.owner)
-		// Five windows can fill their independent shares of the same plugin.
-		for window := range 5 {
+		// Four full shares exhaust the plugin's upstreams, but not the ability to join.
+		for window := range 4 {
 			other = r.window()
 			for i := range MaxReadUpstreamsOwner {
 				r.open(other, binding(window*MaxReadUpstreamsOwner+i))
@@ -1245,8 +1305,10 @@ func TestReadOwnerShareCountsDistinctBindingsIncludingJoins(t *testing.T) {
 			require.Equal(t, reason, refuse(other, binding(-1)))
 		}
 		outsider := r.window()
-		r.open(outsider, binding(-1))
+		require.Equal(t, reason, refuse(outsider, binding(-1)))
 		r.open(outsider, binding(0))
+		r.arm.RetireOwner(other.owner)
+		r.open(outsider, binding(-1))
 	})
 }
 
@@ -1269,18 +1331,58 @@ func TestReadDuplicateViewsStillCountAgainstTheWindowViewLimit(t *testing.T) {
 	})
 }
 
-func TestReadVisibleRecordsWhetherThePanelIsShown(t *testing.T) {
+func TestReadAPanelThatStaysHiddenHasItsViewClosedAndTheUpstreamGoesWithItsLastView(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newReadRig(t)
 		r.host.setDescriptors(inspectDescriptor(nil, 0))
 		reader := r.window()
 		opened := r.open(reader, inspectBinding(instanceTarget()))
-		require.NoError(t, r.arm.Visible(reader.ctx, opened.ViewID, true))
-		r.arm.mu.Lock()
-		view := r.arm.views[opened.ViewID]
-		r.arm.mu.Unlock()
-		view.up.mu.Lock()
-		assert.True(t, view.visible)
-		view.up.mu.Unlock()
+		require.Equal(t, 1, r.slotsHeld(reader))
+		require.Equal(t, 1, r.upstreamCount())
+
+		require.NoError(t, r.arm.Visible(reader.ctx, opened.ViewID, false))
+		time.Sleep(HiddenPause - time.Nanosecond)
+		synctest.Wait()
+		assert.Equal(t, 1, r.viewCount(reader), "a panel that has been hidden for less than the pause keeps its view")
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		assert.Zero(t, r.viewCount(reader), "the pause ended: the view is closed")
+		assert.Zero(t, r.upstreamCount(), "and its upstream with it, which was its last view")
+		assert.Zero(t, r.slotsHeld(reader), "and the window gets back its place")
+
+		told := len(r.events(reader, opened.ViewID))
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		assert.Len(t, r.events(reader, opened.ViewID), told, "a view that was closed for its hidden panel is told nothing, and is told no word of its close")
+		assert.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(r.arm.Visible(reader.ctx, opened.ViewID, true)), "and a reader that is shown again asks for a view again")
+		assert.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(r.arm.Sync(reader.ctx, opened.ViewID)))
+		require.NoError(t, r.arm.Close(reader.ctx, opened.ViewID), "and its own close closes nothing twice")
+		assert.Zero(t, r.slotsHeld(reader))
+	})
+}
+
+func TestReadAPanelThatIsShownAgainWithinThePauseKeepsItsViewAndAHiddenOneLeavesTheUpstreamToTheOthers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newReadRig(t)
+		r.host.setDescriptors(inspectDescriptor(nil, 0))
+		reader := r.window()
+		binding := inspectBinding(instanceTarget())
+		hidden := r.open(reader, binding)
+		shown := r.open(reader, binding)
+		require.Equal(t, 1, r.upstreamCount(), "two views of one binding share an upstream")
+
+		require.NoError(t, r.arm.Visible(reader.ctx, hidden.ViewID, false))
+		time.Sleep(HiddenPause - time.Nanosecond)
+		require.NoError(t, r.arm.Visible(reader.ctx, hidden.ViewID, true))
+		time.Sleep(10 * HiddenPause)
+		synctest.Wait()
+		assert.Equal(t, 2, r.viewCount(reader), "the pause that was ended by showing the panel closes nothing")
+
+		require.NoError(t, r.arm.Visible(reader.ctx, hidden.ViewID, false))
+		time.Sleep(HiddenPause)
+		synctest.Wait()
+		assert.Equal(t, 1, r.viewCount(reader), "the panel that stayed hidden has its view closed")
+		assert.Equal(t, 1, r.upstreamCount(), "and the upstream stays for the reader that is shown")
+		require.NoError(t, r.arm.Visible(reader.ctx, shown.ViewID, true))
 	})
 }

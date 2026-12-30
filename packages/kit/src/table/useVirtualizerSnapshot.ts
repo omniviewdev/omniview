@@ -6,10 +6,11 @@ import {
   Virtualizer,
   elementScroll,
   observeElementOffset,
-  observeElementRect,
   type VirtualItem,
   type VirtualizerOptions,
 } from '@tanstack/react-virtual';
+import { addListener } from '../shared/listen';
+import { followSize } from '../shared/useMeasure';
 
 type DefaultedOptions = 'observeElementRect' | 'observeElementOffset' | 'scrollToFn';
 export type VirtualizerSnapshotOptions<TScroll extends Element, TItem extends Element> = Omit<
@@ -17,6 +18,16 @@ export type VirtualizerSnapshotOptions<TScroll extends Element, TItem extends El
   DefaultedOptions
 > &
   Partial<Pick<VirtualizerOptions<TScroll, TItem>, DefaultedOptions>>;
+
+// The core's own observer is a second one on the scroll element, and one that is told of an element a render of the measures' observer has
+// just resized is a page error. So the size is followed through that one observer.
+function observeElementRect<TScroll extends Element, TItem extends Element>(
+  instance: Virtualizer<TScroll, TItem>,
+  report: (rect: { width: number; height: number }) => void,
+) {
+  const element = instance.scrollElement;
+  return element === null ? undefined : followSize(element as Element as HTMLElement, report);
+}
 
 const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
 
@@ -34,10 +45,7 @@ function createVirtualizerStore<TScroll extends Element, TItem extends Element>(
   return {
     instance,
     subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return addListener(listeners, listener);
     },
     notify() {
       for (const listener of listeners) {
@@ -76,7 +84,7 @@ export function useVirtualizerSnapshot<TScroll extends Element, TItem extends El
   });
   useIsomorphicLayoutEffect(() => instance._didMount(), [instance]);
   useIsomorphicLayoutEffect(() => {
-    instance._willUpdate(); 
+    instance._willUpdate();
   });
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   return {

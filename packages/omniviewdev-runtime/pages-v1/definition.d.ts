@@ -1,25 +1,17 @@
-import type { ChipTone, DataTableColumn, DataTableSort, FacetVisual, IconName, KindTileTone, MenuItem, PageHeaderCommands } from '@omniviewdev/kit';
+import type {
+  ChipTone,
+  DataTableColumn,
+  DataTableSort,
+  FacetVisual,
+  IconName,
+  KindTileTone,
+  MenuItem,
+  PageHeaderCommands,
+} from '@omniviewdev/kit';
 
 // What a list page is, and what feeds it. Plain data and one function per question, so a plugin states its page as a value and the host draws
 // it (slice 1a plan 2.4: the shape of the mock's definition record). The page is a pure function of `(definition, source)`: the source is a
 // prop, never a hook the definition calls, so the page reads no data layer and knows no plugin.
-
-/** One state filter of the strip: a chip with the count of the rows it matches. */
-export type ListQuickFilter<TRow> = {
-  readonly id: string;
-  /** The filter in the user's words ("Running"), never a column name (design 13 QF1). */
-  readonly label: string;
-  /** The state the chip stands for; it paints the chip only while the filter has rows in it. */
-  readonly tone: ChipTone;
-  readonly test: (row: TRow) => boolean;
-};
-
-export type ListQuickFilters<TRow> = {
-  /** The strip's accessible name: what the filters are about ("Item state"). */
-  readonly label: string;
-  /** The filters after All, in order. The strip always starts with All. */
-  readonly filters: ReadonlyArray<ListQuickFilter<TRow>>;
-};
 
 /** Display label shared by a filter field and its fixed choices. */
 export type ListFilterLabel = {
@@ -35,47 +27,68 @@ export type ListFilterField<TRow> = ListFilterLabel & {
   /** Alternate names for finding this field in the picker. */
   readonly aliases?: readonly string[];
 } & (
-  | { readonly kind: 'choice'; readonly options: ReadonlyArray<ListFilterLabel & { readonly value: string }>; readonly read: (row: TRow) => string | undefined | null }
-  | { readonly kind: 'string'; readonly suggest: 'observed'; readonly read: (row: TRow) => string | undefined | null }
-  | {
-    readonly kind: 'keyed';
-    /** Lazily enumerate known opaque keys. Use `complete: false` for a partial set and null for unknown coverage. The host may close the iterator early. */
-    readonly keys: (row: TRow) => { readonly names: Iterable<string>; readonly complete: boolean } | null;
-    /** Undefined means absent, null means unknown, and true means present without a value. */
-    readonly read: (row: TRow, key: string) => string | true | undefined | null;
-    /** Static owner policy: hide this key, allow presence checks, or allow presence and value checks. */
-    readonly keyMode: (key: string) => 'hidden' | 'presence' | 'values';
-  }
-);
+    | {
+        readonly kind: 'choice';
+        readonly options: ReadonlyArray<ListFilterLabel & { readonly value: string }>;
+        readonly read: (row: TRow) => string | undefined | null;
+      }
+    | {
+        readonly kind: 'string';
+        readonly suggest: 'observed';
+        readonly read: (row: TRow) => string | undefined | null;
+      }
+    | {
+        readonly kind: 'keyed';
+        /** Lazily enumerate known opaque keys. Use `complete: false` for a partial set and null for unknown coverage. The host may close the iterator early. */
+        readonly keys: (
+          row: TRow,
+        ) => { readonly names: Iterable<string>; readonly complete: boolean } | null;
+        /** Undefined means absent, null means unknown, and true means present without a value. */
+        readonly read: (row: TRow, key: string) => string | true | undefined | null;
+        /** Static owner policy: hide this key, allow presence checks, or allow presence and value checks. */
+        readonly keyMode: (key: string) => 'hidden' | 'presence' | 'values';
+      }
+  );
 
-/** Owner-declared fields in display order, recommended pins and explicit old preset mappings. */
+/** Owner-declared fields in display order and recommended pins. */
 export type ListFilterCatalog<TRow> = {
   readonly fields: ReadonlyArray<ListFilterField<TRow>>;
   readonly primary?: string;
   readonly pinned?: readonly string[];
-  readonly legacy?: Readonly<Record<string, { readonly field: string; readonly value: string }>>;
 };
 
 /** One menu point an owner gives contributors, and the facts it gives for it: the point's local ID and its declared fields (strings, numbers and lists of strings). The SDK's `menuOutlet(point, facts)` builds it and checks the point's exact fields before its type is erased here. */
-export type MenuOutlet = { readonly point: string; readonly context: Readonly<Record<string, unknown>> };
+export type MenuOutlet = {
+  readonly point: string;
+  readonly context: Readonly<Record<string, unknown>>;
+};
 
 /**
  * Where the page of a row's object is, in the words of a link to it (`Link`'s `to`: `page` and `params`, which a link may leave out), so that a list builds the link of a row and `rowDetail` with ONE function and the two cannot disagree. `params` name the object as the detail page's `identity` does (its name and
  * the facets it lists) and nothing else: the page opens in the connection the list is read in, so a parameter that names a connection, and one the page does not address an object by, would be overridden or dropped, and a row whose `rowDetail` names one has no tab item (the console says which parameter).
  * `key` is the key the detail page gives its object (its view's `extensionScopeKey`), which is not a list's row key where the page names its objects by an identity of its own (a uid); absent, it is `getRowKey(row)`.
  */
-export type RowDetail = { readonly page: string; readonly params?: Readonly<Record<string, string>> | undefined; readonly key?: string | undefined };
+export type RowDetail = {
+  readonly page: string;
+  readonly params?: Readonly<Record<string, string>> | undefined;
+  readonly key?: string | undefined;
+};
 
 export type ListPageDefinition<TRow> = {
   /** The plural name of what the page lists ("Items"): the page's one heading, the name of its table, and the word of its states and of its Refresh command. */
   readonly title: string;
   /** The footer's count: "1 Item", "89 Items". */
   readonly nouns: { readonly one: string; readonly other: string };
-  /** A kind tile before the heading. A list's header has none in the design; a page may. `type` is the key of the type's visual (`typeVisualKey`); the glyph and tone are its fallback. */
-  readonly tile?: { readonly icon: IconName; readonly tone?: KindTileTone | undefined; readonly type?: string | undefined } | undefined;
+  /** A kind tile before the heading. Absent: the header draws the glyph and visual of the page's tab. `type` is the key of the type's visual (`typeVisualKey`); the glyph and tone are its fallback. */
+  readonly tile?:
+    | {
+        readonly icon: IconName;
+        readonly tone?: KindTileTone | undefined;
+        readonly type?: string | undefined;
+      }
+    | undefined;
   /** The page's own commands. The Refresh command is the page's, not the definition's: it is not here. A command that acts on one of several targets gives them as its `menu` (the kit Menu's items) and its button then opens them; an overflow entry with `items` opens a submenu of its own. The `onSelect` of a target is the plugin's callback, like a command's. */
   readonly commands?: Omit<PageHeaderCommands, 'utility'> | undefined;
-  readonly quickFilters?: ListQuickFilters<TRow> | undefined;
   readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
   /**
    * The order the page opens in: a column of `columns` and a direction. A column sorts only where it declares a `sortKey` (and a `sortKind` where its keys are numbers): its header is then a button that says
@@ -99,9 +112,21 @@ export type ListPageDefinition<TRow> = {
    */
   readonly rowMenu?: ((row: TRow) => readonly MenuItem[]) | undefined;
   /**
+   * The items of `rowMenu` that a person can add to the rows as buttons: each `id` is the id of an item `rowMenu` gives. The page says them here, without a row, so that the same buttons stand on every row; a press on a row whose menu has
+   * no such item says so. An `icon` the host does not have is drawn as a neutral glyph, with the label as its tip. `destructive` draws the button as the menu draws its item. At most 32.
+   */
+  readonly rowActions?:
+    | ReadonlyArray<{
+        readonly id: string;
+        readonly label: string;
+        readonly icon?: string | undefined;
+        readonly destructive?: boolean | undefined;
+      }>
+    | undefined;
+  /**
    * The extension point a row's menu has, and the facts of the row for it: the point's local ID and the declared fields as strings, numbers and lists of strings. The host calls it when a row's menu opens, with the row that is already in memory (nothing is read for it), and
    * adds what contributors offer for the point after the page's own items, behind a separator. While the menu is open it is called again when the rows change, so that facts that changed under it are placed again; `undefined`: this row's menu has no point. The scope key of the
-   * placement is `getRowKey(row)`.
+   * placement is `getRowKey(row)`. It is called of one row, too, when a person opens the list's Columns command: the point it names says which of other plugins' items can be added to the rows as buttons.
    */
   readonly rowOutlet?: ((row: TRow) => MenuOutlet | undefined) | undefined;
   /**
@@ -125,10 +150,10 @@ export type ListPageDefinition<TRow> = {
   readonly rowLabel?: ((row: TRow) => string | undefined) | undefined;
 };
 
-/** Opt-in list with structured local filters instead of the old predicate strip. */
-export type ListFilterDefinition<TRow> = Omit<ListPageDefinition<TRow>, 'quickFilters'> & {
+/** A list with structured local filters. */
+// `Omit` of nothing computes the members, so the contract index lists those of the definition under this name too.
+export type ListFilterDefinition<TRow> = Omit<ListPageDefinition<TRow>, never> & {
   readonly filters: ListFilterCatalog<TRow>;
-  readonly quickFilters?: never;
 };
 
 /** Where the source is, as the page words it. */
@@ -139,9 +164,17 @@ export type ListSourceState =
   | { readonly kind: 'ready' }
   /**
    * A read failed. With no rows the failure is the page's body; beside rows they stay and the page keeps listing them. `retry` is
-   * given only when asking again can help; without it the page draws no Retry (a button that does nothing is a stub).
+   * given only when asking again can help; without it the page draws no Retry (a button that does nothing is a stub). It is a
+   * person's press. `reread` is what the host calls by itself, once the login is done and the connection is up: it reads, and never starts a
+   * connection. Absent: `retry`, else the source's `refresh`. A source whose `retry` may start the connection gives it. An older host ignores it.
    */
-  | { readonly kind: 'failed'; readonly message?: string | undefined; readonly retry?: (() => void) | undefined };
+  | {
+      readonly kind: 'failed';
+      readonly traceId?: string;
+      readonly message?: string | undefined;
+      readonly retry?: (() => void) | undefined;
+      readonly reread?: (() => void) | undefined;
+    };
 
 /** What the page lists, and what it can ask of it. The page reads it and never writes back. */
 export type ListSource<TRow> = {
@@ -168,6 +201,7 @@ export type ListFilterSource<TRow> = ListSource<TRow> & {
   readonly filtering: {
     /** Opaque identity of the authorized target and catalog, stable through page-to-snapshot handoff. */
     readonly contextKey: string;
+    /** What the rows are of: no reply yet, the first rows of a snapshot that is still read, or the snapshot. The rows of a `page` are listed and filtered, and none can be selected until the snapshot replaces them. */
     readonly received: 'none' | 'page' | 'snapshot';
     readonly enumeration: 'unknown' | 'partial' | 'exhausted';
     /**

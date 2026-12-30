@@ -49,7 +49,9 @@ export function mixedText(base: string, seq: number): string {
 
 /** A line of `bytes` characters, all ASCII, with `GIANT_MARK` at its head and spaces where the rows can break. */
 export function giantText(bytes: number): string {
-  return `${GIANT_MARK}${FILLER}`.repeat(Math.ceil(bytes / (GIANT_MARK.length + FILLER.length))).slice(0, bytes);
+  return `${GIANT_MARK}${FILLER}`
+    .repeat(Math.ceil(bytes / (GIANT_MARK.length + FILLER.length)))
+    .slice(0, bytes);
 }
 
 /**
@@ -60,7 +62,9 @@ export function lengthenLines(feed: object): void {
   const target = feed as { makeLine?: (at: number) => LogFeedLine };
   const make = target.makeLine;
   if (typeof make !== 'function') {
-    throw new TypeError("the feed has no makeLine(): the wrap cells make its lines longer by it (bench/log/page/mixedText.ts), and the synthetic feed has changed");
+    throw new TypeError(
+      'the feed has no makeLine(): the wrap cells make its lines longer by it (bench/log/page/mixedText.ts), and the synthetic feed has changed',
+    );
   }
 
   const original = make.bind(feed);

@@ -35,7 +35,7 @@ func testSourceUpdateFailedReadiness(t *testing.T, stage string) {
 	packageJSON := `{"name":"fixture","private":true,"packageManager":"pnpm@12.14.0",` +
 		`"scripts":{"build":"fixture-compiler"}}`
 	writeGraphFixture(t, filepath.Join(source, "package.json"), packageJSON)
-	for _, name := range []string{"runtime", "providers", "vite-plugin"} {
+	for _, name := range []string{"runtime", "vite-plugin"} {
 		path := filepath.Join(source, "packages", "omniviewdev-"+name, "package.json")
 		writeGraphFixture(t, path, `{"name":"@omniviewdev/`+name+`","version":"1.0.0"}`)
 	}
@@ -161,7 +161,7 @@ func testSourceUpdateFailedReadiness(t *testing.T, stage string) {
 	require.NoError(t, os.WriteFile(record.TokenFile, token, 0600))
 	require.NoError(t, rawSaveLaunchJSON(launchPath(w, "supervisor.json"), record))
 	_, err = m.supervisorCommand(ctx, w.Manifest.WorkspaceID, "source-update")
-	require.ErrorContains(t, err, "failed readiness stage")
+	require.ErrorContains(t, err, "managed plugin kubernetes ("+stage+"): plugin is not ready")
 	require.Equal(t, 1, builds)
 	require.Positive(t, audits, "the actual composition audit must run before readiness fails")
 	artifact, err := os.ReadFile(filepath.Join(host, "dist", "index.js"))

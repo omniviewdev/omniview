@@ -16,7 +16,10 @@ describe('bulletsOf', () => {
 
 describe('replaceRange', () => {
   it('puts the text in place of the range and says where the caret goes', () => {
-    expect(replaceRange('hello world', 6, 11, 'there')).toEqual({ secret: 'hello there', caret: 11 });
+    expect(replaceRange('hello world', 6, 11, 'there')).toEqual({
+      secret: 'hello there',
+      caret: 11,
+    });
     expect(replaceRange('ab', 1, 1, 'XY')).toEqual({ secret: 'aXYb', caret: 3 });
     expect(replaceRange('ab', 5, 9, 'c')).toEqual({ secret: 'abc', caret: 3 });
   });

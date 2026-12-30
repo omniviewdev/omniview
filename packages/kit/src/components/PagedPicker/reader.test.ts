@@ -8,7 +8,11 @@ type Query = { readonly text: string };
 type Meta = { readonly matching: number };
 
 const item = (id: string, text = id): Item => ({ id, text });
-const page = (items: readonly Item[], next?: string, meta?: Meta): ReaderPage<Item, Meta> => ({ items, next, meta });
+const page = (items: readonly Item[], next?: string, meta?: Meta): ReaderPage<Item, Meta> => ({
+  items,
+  next,
+  meta,
+});
 
 type Call = {
   readonly query: Query;
@@ -34,7 +38,7 @@ function setup(cap = 100) {
           },
           fail: async (error) => {
             // A loader may reject with any value, and the reader tells it by its text.
-            // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+            // oxlint-disable-next-line typescript/prefer-promise-reject-errors
             reject(error);
             await settle();
           },

@@ -10,10 +10,11 @@ import (
 	"testing"
 
 	"cel.dev/cel-go/cel"
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog/celtypes"
+	"github.com/omniviewdev/plugin-sdk/pkg/celprofile"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 const benchmarkPodRoot = "#/components/schemas/io.k8s.api.core.v1.Pod"
@@ -106,7 +107,7 @@ func BenchmarkNavigatePodSpec(b *testing.B) {
 
 func BenchmarkCELCompileEvalPod(b *testing.B) {
 	snapshot, entry, schema := resolvePod(b, resourcecatalog.NewCatalog(resourcecatalog.DefaultPolicy()), kubernetesCoreV1(b))
-	resource, err := celtypes.ToCEL(mustValue(b, benchmarkPod))
+	resource, err := celprofile.ToCEL(mustValue(b, benchmarkPod))
 	if err != nil {
 		b.Fatal(err)
 	}

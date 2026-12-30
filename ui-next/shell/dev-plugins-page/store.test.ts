@@ -19,18 +19,41 @@ const settle = async (): Promise<void> => {
   await vi.advanceTimersByTimeAsync(0);
 };
 
-const refusal = (detail: string) => ({ type: 'omniview:internal', title: 'Could not run', status: 409, detail });
+const refusal = (detail: string) => ({
+  type: 'omniview:internal',
+  title: 'Could not run',
+  status: 409,
+  detail,
+});
 
-type World = { readonly host: MemoryHost; readonly store: DevPluginsStore; readonly warn: Mock<(message: string, error?: unknown) => void> };
+type World = {
+  readonly host: MemoryHost;
+  readonly store: DevPluginsStore;
+  readonly warn: Mock<(message: string, error?: unknown) => void>;
+};
 
-function world(plugins = [devPlugin({ id: 'orders', name: 'Orders' }), stoppedPlugin({ id: 'billing', name: 'Billing' })]): World {
+function world(
+  plugins = [
+    devPlugin({ id: 'orders', name: 'Orders' }),
+    stoppedPlugin({ id: 'billing', name: 'Billing' }),
+  ],
+): World {
   const host = createMemoryHost(plugins);
   const warn = vi.fn<(message: string, error?: unknown) => void>();
-  return { host, warn, store: createDevPluginsStore({ client: host.client, warn, clock: () => Date.parse('2026-12-08T11:00:00Z') }) };
+  return {
+    host,
+    warn,
+    store: createDevPluginsStore({
+      client: host.client,
+      warn,
+      clock: () => Date.parse('2026-12-08T11:00:00Z'),
+    }),
+  };
 }
 
 /** Listens to the store the way a page does, and answers what stops it. */
-const listen = (store: DevPluginsStore, listener: () => void = () => undefined): (() => void) => store.subscribe(listener);
+const listen = (store: DevPluginsStore, listener: () => void = () => undefined): (() => void) =>
+  store.subscribe(listener);
 
 describe('what the store listens to', () => {
   it('listens to nothing, and reads nothing, until somebody listens to it', () => {
@@ -40,7 +63,7 @@ describe('what the store listens to', () => {
     expect(store.getSnapshot().status).toBe('loading');
   });
 
-  it('subscribes to the host\'s event and its reconnection, and reads the list, when the first listener comes; a second adds nothing', async () => {
+  it("subscribes to the host's event and its reconnection, and reads the list, when the first listener comes; a second adds nothing", async () => {
     const { host, store } = world();
     listen(store);
     listen(store);
@@ -79,7 +102,10 @@ describe('what the store listens to', () => {
 
 describe('what the store holds', () => {
   it('is loading until the first read ends, and then holds every plugin in the order the host sent them, with the phase that most needs attention', async () => {
-    const { store } = world([devPlugin({ id: 'b', name: 'Beta' }), devPlugin({ id: 'a', name: 'Alpha', phase: 'failed' })]);
+    const { store } = world([
+      devPlugin({ id: 'b', name: 'Beta' }),
+      devPlugin({ id: 'a', name: 'Alpha', phase: 'failed' }),
+    ]);
     listen(store);
     expect(store.getSnapshot()).toMatchObject({ status: 'loading', plugins: [] });
     await settle();
@@ -109,7 +135,7 @@ describe('what the store holds', () => {
     expect(store.getSnapshot().plugins).toHaveLength(2);
   });
 
-  it('takes the snapshot the host\'s event brings, and is told once for it', async () => {
+  it("takes the snapshot the host's event brings, and is told once for it", async () => {
     const { host, store } = world();
     const listener = vi.fn();
     listen(store, listener);
@@ -117,16 +143,22 @@ describe('what the store holds', () => {
     listener.mockClear();
     host.set([devPlugin({ id: 'orders', name: 'Orders', phase: 'building' })]);
     expect(listener).toHaveBeenCalledTimes(1);
-    expect(store.getSnapshot().plugins.map((plugin) => [plugin.id, plugin.phase])).toEqual([['orders', 'building']]);
+    expect(store.getSnapshot().plugins.map((plugin) => [plugin.id, plugin.phase])).toEqual([
+      ['orders', 'building'],
+    ]);
   });
 
-  it('keeps the later snapshot when an earlier one comes after it: the host\'s events may arrive out of order, and a read may return after one', async () => {
+  it("keeps the later snapshot when an earlier one comes after it: the host's events may arrive out of order, and a read may return after one", async () => {
     const { host, store } = world();
     listen(store);
     await settle();
     host.set([devPlugin({ id: 'orders', phase: 'building' })]);
     const newest = store.getSnapshot();
-    host.say({ revision: newest.revision - 1, plugins: [devPlugin({ id: 'orders', phase: 'stopped' })], worst: 'stopped' });
+    host.say({
+      revision: newest.revision - 1,
+      plugins: [devPlugin({ id: 'orders', phase: 'stopped' })],
+      worst: 'stopped',
+    });
     expect(store.getSnapshot()).toBe(newest);
     expect(store.getSnapshot().plugins[0]?.phase).toBe('building');
   });
@@ -147,7 +179,15 @@ describe('what the store holds', () => {
     listen(store);
     await settle();
     const [orders, billing] = store.getSnapshot().plugins;
-    host.set([devPlugin({ id: 'orders', name: 'Orders' }), stoppedPlugin({ id: 'billing', name: 'Billing', error: 'The start failed.', phase: 'failed' })]);
+    host.set([
+      devPlugin({ id: 'orders', name: 'Orders' }),
+      stoppedPlugin({
+        id: 'billing',
+        name: 'Billing',
+        error: 'The start failed.',
+        phase: 'failed',
+      }),
+    ]);
     const [ordersNow, billingNow] = store.getSnapshot().plugins;
     expect(ordersNow).toBe(orders);
     expect(billingNow).not.toBe(billing);
@@ -161,7 +201,10 @@ describe('what the store holds', () => {
     const plugins = store.getSnapshot().plugins;
     host.set(host.snapshot().plugins ?? []);
     expect(store.getSnapshot().plugins).toBe(plugins);
-    const noisy: WirePlugin & { readonly token: string } = { ...devPlugin({ id: 'orders' }), token: 'secret' };
+    const noisy: WirePlugin & { readonly token: string } = {
+      ...devPlugin({ id: 'orders' }),
+      token: 'secret',
+    };
     host.set([noisy]);
     expect(JSON.stringify(store.getSnapshot())).not.toContain('secret');
   });
@@ -200,13 +243,15 @@ describe('an action', () => {
     expect(host.calls).toEqual(['list', 'run:rebuild:orders', 'list']);
   });
 
-  it('says why it failed, in the host\'s sentence, and keeps it until the next action or until the person dismisses it', async () => {
+  it("says why it failed, in the host's sentence, and keeps it until the next action or until the person dismisses it", async () => {
     const { host, store, warn } = world();
     listen(store);
     await settle();
     host.fail('run', refusal('The plugin is running: stop it first.'));
     await store.run('billing', 'start');
-    expect(store.getSnapshot().failures).toEqual({ billing: 'Couldn\u2019t start Billing. The plugin is running: stop it first.' });
+    expect(store.getSnapshot().failures).toEqual({
+      billing: 'Couldn\u2019t start Billing. The plugin is running: stop it first.',
+    });
     expect(store.getSnapshot().asked).toEqual({});
     expect(warn).toHaveBeenCalledTimes(1);
     store.dismiss('billing');
@@ -218,13 +263,15 @@ describe('an action', () => {
     expect(store.getSnapshot().failures).toEqual({});
   });
 
-  it('names the action and the plugin first, then says what the host said: a failure that is no envelope has only the runtime\'s own words', async () => {
+  it("names the action and the plugin first, then says what the host said: a failure that is no envelope has only the runtime's own words", async () => {
     const { host, store } = world();
     listen(store);
     await settle();
     host.fail('run', new Error('connection reset'));
     await store.run('orders', 'reload');
-    expect(store.getSnapshot().failures.orders).toBe('Couldn\u2019t reload Orders. The operation could not be completed.');
+    expect(store.getSnapshot().failures.orders).toBe(
+      'Couldn\u2019t reload Orders. The operation could not be completed.',
+    );
     expect(store.getSnapshot().failures.orders).not.toContain('connection reset');
   });
 
@@ -259,7 +306,7 @@ describe('the output of a plugin', () => {
     expect(host.calls).toEqual([]);
   });
 
-  it('shares one listener of the host\'s output event between every output that is read, and lets go of it when the last one is not', async () => {
+  it("shares one listener of the host's output event between every output that is read, and lets go of it when the last one is not", async () => {
     const { host, store } = world();
     const orders = store.output('orders').subscribe(() => undefined);
     const billing = store.output('billing').subscribe(() => undefined);
@@ -283,11 +330,35 @@ describe('the output of a plugin', () => {
     orders.getFeed().read(10);
     billing.getFeed().read(10);
     host.emit([
-      { seq: 1, timestamp: '', source: 'vite', level: 'info', message: 'for orders', pluginID: 'orders' },
-      { seq: 1, timestamp: '', source: 'vite', level: 'info', message: 'for billing', pluginID: 'billing' },
+      {
+        seq: 1,
+        timestamp: '',
+        source: 'vite',
+        level: 'info',
+        message: 'for orders',
+        pluginID: 'orders',
+      },
+      {
+        seq: 1,
+        timestamp: '',
+        source: 'vite',
+        level: 'info',
+        message: 'for billing',
+        pluginID: 'billing',
+      },
     ]);
-    expect(orders.getFeed().read(10).lines.map((line) => line.text)).toEqual(['for orders']);
-    expect(billing.getFeed().read(10).lines.map((line) => line.text)).toEqual(['for billing']);
+    expect(
+      orders
+        .getFeed()
+        .read(10)
+        .lines.map((line) => line.text),
+    ).toEqual(['for orders']);
+    expect(
+      billing
+        .getFeed()
+        .read(10)
+        .lines.map((line) => line.text),
+    ).toEqual(['for billing']);
   });
 
   it('is told what its plugin is as the snapshot changes: a plugin started again is a new session, read from its start', async () => {
@@ -298,12 +369,25 @@ describe('the output of a plugin', () => {
     const output = store.output('orders');
     output.subscribe(() => undefined);
     await settle();
-    expect(output.getFeed().read(10).lines.map((line) => line.text)).toEqual(['old 1', 'old 2']);
+    expect(
+      output
+        .getFeed()
+        .read(10)
+        .lines.map((line) => line.text),
+    ).toEqual(['old 1', 'old 2']);
     host.newSession('orders');
     host.write('orders', ['new 1'], { quiet: true });
-    host.set([devPlugin({ id: 'orders', name: 'Orders', generation: 'orders-g2' }), stoppedPlugin({ id: 'billing', name: 'Billing' })]);
+    host.set([
+      devPlugin({ id: 'orders', name: 'Orders', generation: 'orders-g2' }),
+      stoppedPlugin({ id: 'billing', name: 'Billing' }),
+    ]);
     await settle();
-    expect(output.getFeed().read(10).lines.map((line) => line.text)).toEqual([RESTARTED, 'new 1']);
+    expect(
+      output
+        .getFeed()
+        .read(10)
+        .lines.map((line) => line.text),
+    ).toEqual([RESTARTED, 'new 1']);
   });
 
   it('reads from its cursor again when the events connection came back', async () => {
@@ -318,6 +402,11 @@ describe('the output of a plugin', () => {
     host.write('orders', ['two while away'], { quiet: true });
     host.reconnect();
     await settle();
-    expect(output.getFeed().read(10).lines.map((line) => line.text)).toEqual(['two while away']);
+    expect(
+      output
+        .getFeed()
+        .read(10)
+        .lines.map((line) => line.text),
+    ).toEqual(['two while away']);
   });
 });

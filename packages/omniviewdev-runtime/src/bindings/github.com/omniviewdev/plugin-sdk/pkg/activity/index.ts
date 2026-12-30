@@ -4,7 +4,6 @@
 export {
     ActionPin,
     Alert,
-    Presentation,
     Record,
     ResolveAlertRequest,
     SetPresentationRequest,

@@ -1,4 +1,4 @@
-import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useRef } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { isTyping, typeahead, type Typed } from '../../shared/typeahead';
 import { FacetLabel, type FacetVisual } from '../FacetLabel';
@@ -6,6 +6,8 @@ import faceStyles from '../FormControl/control.module.css';
 import { useFieldControl } from '../FormControl/useFieldControl';
 import { Icon } from '../Icon';
 import { tip } from '../TooltipHost';
+import { usePicker } from '../ValuePicker/usePicker';
+import type { IdentityRef } from '../../shared/identityRef';
 import { reasonOf, ValuePickerPopup } from '../ValuePicker/ValuePickerPopup';
 import styles from './RichSelect.module.css';
 
@@ -16,6 +18,8 @@ export type RichSelectOption = {
   readonly label: string;
   /** What stands before the label, in the row and in the closed select: a registered glyph in a hue, or the identity's own image (`FacetLabel`). */
   readonly visual?: FacetVisual | undefined;
+  /** The connection the option is: its tile stands before the label, in place of `visual`. */
+  readonly identity?: IdentityRef | undefined;
   /** A second line under the label, muted: when any option has one, every row is two lines high. */
   readonly description?: string | undefined;
   /** Why the option cannot be chosen. It stays in the list and the arrows reach it, it is `aria-disabled` and never chosen, and the reason is what its row says in its second line and in its tooltip. An empty reason is no reason. */
@@ -52,41 +56,30 @@ export type RichSelectProps = {
  * @category Pickers
  * @icon layout-list
  */
-export function RichSelect({ value, onValueChange, options, placeholder, label, invalid, readOnly, disabledReason, ...rest }: RichSelectProps) {
-  const control = useFieldControl({ label, invalid, readOnly, disabledReason: disabledReason ?? (readOnly === true ? 'Read-only.' : undefined) });
-  const trigger = useRef<HTMLButtonElement>(null);
-  const anchor = useCallback(() => trigger.current, []);
+export function RichSelect({
+  value,
+  onValueChange,
+  options,
+  placeholder,
+  label,
+  invalid,
+  readOnly,
+  disabledReason,
+  ...rest
+}: RichSelectProps) {
+  const control = useFieldControl({
+    label,
+    invalid,
+    readOnly,
+    disabledReason: disabledReason ?? (readOnly === true ? 'Read-only.' : undefined),
+  });
+  const { trigger, anchor, open, setOpen, close } = usePicker(control.locked);
   const listId = useId();
-  const [open, setOpen] = useState(false);
   /** What was typed while the select is closed, to choose the option that starts with it. */
   const typed = useRef<Typed | undefined>(undefined);
-  // A select that becomes unavailable while it is open closes, and does not open again when it is available. The list had the focus: its going leaves it on the document, and the layout effect below gives it back.
-  const [locked, setLocked] = useState(control.locked);
-  const [lockClosed, setLockClosed] = useState(false);
-  if (locked !== control.locked) {
-    setLocked(control.locked);
-    setLockClosed(control.locked && open);
-    if (control.locked) {
-      setOpen(false);
-    }
-  }
-
-  useLayoutEffect(() => {
-    // The focus the person has put elsewhere stays: only a focus that fell to the document, with the list, comes back to the select, as it does when the list closes by a key.
-    if (lockClosed && (document.activeElement === null || document.activeElement === document.body)) {
-      trigger.current?.focus({ preventScroll: true });
-    }
-  }, [lockClosed]);
 
   // A value that matches no option is not another option's: the placeholder stands, whatever the caller holds.
   const chosen = options.find((option) => option.value === value);
-  const close = (restoreFocus: boolean) => {
-    if (restoreFocus) {
-      trigger.current?.focus({ preventScroll: true });
-    }
-
-    setOpen(false);
-  };
 
   return (
     <span className={styles.root} data-ov-part="rich-select">
@@ -125,7 +118,13 @@ export function RichSelect({ value, onValueChange, options, placeholder, label, 
           }
 
           // The arrows open it, as they open a select; Enter and Space are the button's own click.
-          if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+          if (
+            (event.key === 'ArrowDown' || event.key === 'ArrowUp') &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.shiftKey &&
+            !event.altKey
+          ) {
             event.preventDefault();
             typed.current = undefined;
             setOpen(true);
@@ -136,7 +135,14 @@ export function RichSelect({ value, onValueChange, options, placeholder, label, 
           const now = Date.now();
           if (isTyping(event, typed.current, now)) {
             event.preventDefault();
-            const found = typeahead(typed.current, event.key, now, options.map((option) => option.label), (index) => reasonOf(options[index]) !== undefined, options.findIndex((option) => option.value === value));
+            const found = typeahead(
+              typed.current,
+              event.key,
+              now,
+              options.map((option) => option.label),
+              (index) => reasonOf(options[index]) !== undefined,
+              options.findIndex((option) => option.value === value),
+            );
             typed.current = found.typed;
             const next = options[found.index];
             if (next !== undefined && next.value !== value) {
@@ -149,7 +155,9 @@ export function RichSelect({ value, onValueChange, options, placeholder, label, 
           {chosen === undefined ? (
             <span className={styles.placeholder}>{placeholder}</span>
           ) : (
-            <FacetLabel visual={chosen.visual}>{chosen.label}</FacetLabel>
+            <FacetLabel visual={chosen.visual} identity={chosen.identity}>
+              {chosen.label}
+            </FacetLabel>
           )}
         </span>
         <span className={styles.chevron} aria-hidden="true">

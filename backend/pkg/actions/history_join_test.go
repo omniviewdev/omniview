@@ -14,7 +14,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -306,7 +305,7 @@ func TestJoinedRunHistoryReturnsReservationsOnEveryTerminalPath(t *testing.T) {
 	}
 	children[3].Observe(ActionSnapshot{Sequence: 1, Terminal: true, Event: cancelledActionEvent()})
 	denyRecording(children[4], nil)
-	skipBatchRecording(children[5], sdkactivity.Presentation{})
+	skipBatchRecording(children[5], resourcev2.ActivityPresentation{})
 	denyRecording(parent, nil)
 	ctx, agent, err := NewAgentRecorder(service, history).Begin(t.Context(), access.Confirmation{
 		PluginID: pipelineGuardPlugin, SessionID: agentTestSession, Effect: string(sdkaction.EffectWrite),

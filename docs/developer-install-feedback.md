@@ -66,13 +66,13 @@ UI smoke scenarios:
 7. Switch between versions and changelog, then overview and reviews. Verify one shared version fetch and no inactive review/readme/stats calls.
 8. Open a healthy built-in plugin. Verify an intrinsic-width Enable/Disable button, inspection under Plugin actions, visible connection-profile actions, and no duplicate Running status. Disable and re-enable it; verify pending status and failed-startup retry remain available.
 
-Focused coverage: `ui/pages/plugins/versionPolicy.test.ts`, `ui/hooks/plugin/usePluginManager.test.tsx`, and `e2e/tests/plugins/plugins.spec.ts`.
+Focused coverage: the tests beside `ui-next/shell/plugins-page/`.
 
 ## Marketplace archive identity and version
 
 Marketplace installation holds the requested plugin's operation lock through download, archive validation, publication, and completion. Local archive installation and uninstall use that same per-plugin lock. A downloaded package whose manifest ID differs from the requested ID is rejected before staging, unloading, or replacing either installation.
 
-Registry download verification still authenticates the original archive. After verification, the installer writes the authoritative marketplace version into the private extracted `plugin.yaml` and syncs that file before publication. Unknown manifest fields remain intact. Loading, durable inventory, and completion events consume the same candidate version. The signed archive is not rewritten. Local archives retain their own manifest version.
+Registry download verification still authenticates the original archive. The signature covers the archive, not the version the registry lists it under, so the installer refuses an archive whose `plugin.yaml` names another version than the one requested. The extracted `plugin.yaml` is installed as it was signed. Loading, durable inventory, and completion events consume the same candidate version. The signed archive is not rewritten. Local archives retain their own manifest version.
 
 Archive rollback remains conditional on successful restoration of the captured installation, runtime, and durable state. Publication uncertainty and committed backup-cleanup failures retain their existing explicit recovery errors; neither means that the previous version was restored.
 

@@ -60,13 +60,15 @@ export type Session = {
    * session, so that a name survives a reload. Absent: the owner names it.
    */
   readonly titlePinned?: true | undefined;
-  /** The muted qualifier after the name (the connection a twin is told apart by); empty when there is none. */
+  /** The muted qualifier after the name, as the plugin worded it, which tells twins apart; empty when there is none. Which connection the session is in is `context`'s to say. */
   readonly scope: string;
   readonly state: SessionState;
   /** When it entered its state, epoch milliseconds: the card says "Streaming · since 08:41". Only a change of state moves it. */
   readonly since: number;
   /** Why it ended or failed, in a sentence: what the card says under a failure. Empty while it runs. */
   readonly cause: string;
+  /** What a move of its connection to another cluster says (`sayMoved`): why a shell or a log of it is over. A fact of this run: the saved panel never writes it. Absent otherwise. */
+  readonly moved?: string | undefined;
   /** The resource the session belongs to, as a link the card opens through the tab model (SCD1). Absent for a session that belongs to no resource. */
   readonly route?: Route | undefined;
   /** What the session is about, for its glyph: the resource's keys in the window's visual store, and the glyph to draw until the store says more (`VisualSubject`). The tab and the card draw the tool's glyph with the resource as a badge. Absent for a session that is about no resource. */
@@ -120,6 +122,43 @@ export type PaneGroup = {
   readonly active: PaneId;
   /** The number the next slot is made from. */
   readonly seq: number;
+  /** The least a pane of it may be along the axis, in pixels, where that is not `PANE_MIN_PX`. */
+  readonly min?: number | undefined;
+};
+
+/**
+ * Two tools on screen at once: a log beside a shell. Each has its own strip and shows the session it is on, so a session that is chosen fills only the pane of its own tool. The tool on screen (`PanelState.tool`) is the
+ * one whose strip is drawn; `active` is the one the keyboard was last in.
+ */
+export type PanelPair = {
+  readonly tools: readonly [ToolId, ToolId];
+  /** What the first has of the room. */
+  readonly share: number;
+  readonly active: ToolId;
+};
+
+/**
+ * What the user chose for the sidebar: the width (`null`: the default; what is drawn is this one within the window's limits, `resolveWidth`, and a width that no longer fits the window is brought within
+ * it and kept so, `fitSidebar`), and whether it is collapsed to its column of icons. Collapsing keeps the width, so that expanding brings it back.
+ */
+export type SidebarLayout = {
+  readonly width: number | null;
+  readonly collapsed: boolean;
+  /** What the person changed of the panes of a sidebar with more trees, by `<plugin>/<pane>`, the last changed last. Absent: every pane is at its default. */
+  readonly panes?: Readonly<Record<string, SidebarPaneLayout>> | undefined;
+};
+
+/** A pane of a sidebar: whether it is closed to its header, and its share of the height against the others' once a person has sized it. */
+export type SidebarPaneLayout = {
+  readonly weight?: number | undefined;
+  readonly collapsed: boolean;
+};
+
+/** A pane as its plugin starts it. */
+export type SidebarPaneDefault = {
+  readonly id: string;
+  readonly weight: number;
+  readonly collapsed?: boolean | undefined;
 };
 
 export type PanelState = {
@@ -132,6 +171,11 @@ export type PanelState = {
    * (`resolveHeight`, the twin of the stylesheet's `clamp()`), and a size that no longer fits the window is brought within it and kept so (`fitHeight`: the mock re-clamps on load and on resize).
    */
   readonly height: number | null;
+  /**
+   * The window's sidebar, sized with the panel and saved with it: one width for the window, whatever plugin's sidebar is on screen. The model is the window's layout of its
+   * two resizable regions; the sidebar is not part of the panel otherwise.
+   */
+  readonly sidebar: SidebarLayout;
   /** The tool the user chose. The tool on screen is this one while it is visible, else the first visible tool: a tool that went away leaves the choice standing for when it returns. */
   readonly tool: ToolId | null;
   /** Per tool, the session the user chose; the session on screen is this one while it is visible, else the first visible session of the tool. */
@@ -147,6 +191,8 @@ export type PanelState = {
   readonly mounted: readonly SessionId[];
   /** Per tool that shows more than one session at once, its panes (`PaneGroup`). A tool that is not here shows the one session `active` names. */
   readonly panes: Readonly<Record<ToolId, PaneGroup>>;
+  /** The two tools that show side by side, while each has a session and neither has panes of its own. */
+  readonly pair: PanelPair | null;
   /**
    * The plugins whose tools and sessions show (`host` always does), in the order the caller listed them (`syncPlugins`): a plugin's place in this list is the place its tools take among the tools that tie in
    * `order`. The host lists them in the order of the rail, so the place does not depend on the order the plugins arrived in.
@@ -159,11 +205,17 @@ export type PanelState = {
 export const LIMITS = Object.freeze({
   /** Sessions the saved session keeps, the newest first: a plugin that is never installed again must not keep its sessions for ever. */
   persistedSessions: 50,
+  /** Panes of sidebars the window keeps, the last changed: a plugin that is gone keeps its own until others need the room. */
+  sidebarPanes: 256,
+  /** The most a pane's saved share is: far above what any drag makes of the 100 of a main tree, and far below where sums of shares lose their value. */
+  paneWeight: 10_000,
   /** Characters of a title or a scope that the model keeps. */
   text: 200,
 });
 
-export type Done<T extends Record<string, unknown> = Record<string, unknown>> = { readonly status: 'done' } & T;
+export type Done<T extends Record<string, unknown> = Record<string, unknown>> = {
+  readonly status: 'done';
+} & T;
 /** A legal request that changed nothing: the state is the same object, nobody is notified. */
 export type Noop = { readonly status: 'noop' };
 export type RefusedReason =
@@ -181,12 +233,18 @@ export type RefusedReason =
   | 'axis'
   /** The person named the session (`renameSession`): its owner may not name it again. */
   | 'pinned';
-export type Refused = { readonly status: 'refused'; readonly reason: RefusedReason; readonly message: string };
+export type Refused = {
+  readonly status: 'refused';
+  readonly reason: RefusedReason;
+  readonly message: string;
+};
 
 export type PanelResult = Done | Noop | Refused;
 export type OpenResult = Done<{ readonly id: SessionId }> | Refused;
 /** A session closed: which, and the session now on its tool's strip (`null` when it was the last). */
-export type CloseResult = Done<{ readonly closed: SessionId; readonly active: SessionId | null }> | Refused;
+export type CloseResult =
+  | Done<{ readonly closed: SessionId; readonly active: SessionId | null }>
+  | Refused;
 
 /** A pane added: the new session and the slot that shows it. */
 export type SplitResult = Done<{ readonly id: SessionId; readonly pane: PaneId }> | Refused;
@@ -195,8 +253,8 @@ export type SplitResult = Done<{ readonly id: SessionId; readonly pane: PaneId }
 export type Resize = { readonly size: number } | { readonly collapse: true };
 
 /**
- * What a session tab shows (SCT1, TI1) and its accessible name: the words it DRAWS, and no others. The same object while the session and its twins are the same. The scope is drawn only when two listed sessions of
- * the tool share a title and not a scope (the mock's `labelParts`), so it is empty on a tab that has no such twin, whatever scope its session has (`Session.scope`: what its card and the saved panel read).
+ * What a session tab shows (SCT1, TI1) and its accessible name: the words it DRAWS, and no others. The same object while it says the same. Where the session is (`scope`) is
+ * its connection, wherever that could be mistaken (another than the page's, or two in the strip), and the scope its plugin gave it, only when two listed sessions of the tool share a title and not a scope (the mock's `labelParts`).
  */
 export type SessionItem = {
   readonly id: SessionId;
@@ -207,9 +265,15 @@ export type SessionItem = {
   readonly head: string;
   /** The end of the name that stays whole, with the ordinal of a twin (` (2)`). */
   readonly tail: string;
-  /** The muted qualifier the tab draws after its name: the session's scope while another session of its tool has its title and another scope, else empty. */
+  /** The name with its ordinal in the parts of `cutNames`, where the model cuts it so that no two of the strip are drawn alike. Absent: the tab draws `head` and `tail`. */
+  readonly short?: readonly string[] | undefined;
+  /** The muted qualifier the tab draws after its name: the connection, the plugin's scope, both (`north · blue`), or empty. */
   readonly scope: string;
-  /** The whole name, as drawn: title, ordinal and the scope the tab draws. No two tabs of a tool have one name. The tab's accessible name adds the state. */
+  /** The part of `scope` that is the plugin's own word, for a tab that draws the connection as its tile. */
+  readonly qualifier: string;
+  /** `scope` in the parts of `cutNames`, where it is too long to be drawn whole beside the others of the strip. */
+  readonly cut?: readonly string[] | undefined;
+  /** The whole name, before any cut: title, ordinal and the scope the tab draws. No two tabs of a tool have one name. The tab's accessible name adds the state. */
   readonly name: string;
   readonly state: SessionState;
   readonly since: number;
@@ -231,6 +295,8 @@ export type PaneLayout = {
   readonly panes: readonly Pane[];
   readonly ratios: readonly number[];
   readonly active: PaneId;
+  /** The least a pane may be along the axis, in pixels, where that is not `PANE_MIN_PX`. */
+  readonly min?: number | undefined;
 };
 
 /** What each part of the panel subscribes to. All are functions of the snapshot; the memoised ones return the same object while their slice is the same. */
@@ -244,7 +310,14 @@ export type Selectors = {
   readonly activeTool: (state: PanelState) => ToolId | null;
   /** The session tabs of a tool, in the strip's order: the visible sessions. */
   readonly sessionIds: (state: PanelState, tool: ToolId) => readonly SessionId[];
-  readonly sessionItem: (state: PanelState, id: SessionId) => SessionItem | undefined;
+  /**
+   * What the tab of a session draws while the page on screen is `page` (where the active tab is: its face's context). A reader that stands apart from the page (a notice, a question before a close) gives none, and the session names its connection.
+   */
+  readonly sessionItem: (
+    state: PanelState,
+    id: SessionId,
+    page?: TabContext,
+  ) => SessionItem | undefined;
   /** The session the tool's strip marks selected: `null` while it has none. */
   readonly activeSession: (state: PanelState, tool: ToolId) => SessionId | null;
   /** The record of a visible session: what its body and its card read. */
@@ -302,4 +375,8 @@ export type PersistedPanel = {
   readonly sessions: readonly PersistedSession[];
   /** Only a panel that has a tool with more than one pane writes it: every other panel saves exactly what it saved before panes. */
   readonly layout?: PersistedLayout | undefined;
+  /** Only a panel with two tools side by side writes it. */
+  readonly pair?: Pick<PanelPair, 'tools' | 'share'> | undefined;
+  /** Only a window whose sidebar is not the default (a width chosen, collapsed, or a pane changed) writes it. */
+  readonly sidebar?: SidebarLayout | undefined;
 };

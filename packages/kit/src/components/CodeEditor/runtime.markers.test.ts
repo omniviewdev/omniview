@@ -7,28 +7,50 @@ type Lease = ReturnType<typeof fakeLease>;
 
 const vendor = vi.hoisted(() => {
   const leases: unknown[] = [];
-  const actions: Array<{ readonly id: string; readonly keybindings: readonly number[]; readonly precondition: string; readonly run: () => void; readonly dispose: ReturnType<typeof vi.fn> }> = [];
+  const actions: Array<{
+    readonly id: string;
+    readonly keybindings: readonly number[];
+    readonly precondition: string;
+    readonly run: () => void;
+    readonly dispose: ReturnType<typeof vi.fn>;
+  }> = [];
   const widget = {
     updateOptions: vi.fn(),
     onDidCompositionStart: vi.fn(() => ({ dispose: vi.fn() })),
     onDidCompositionEnd: vi.fn(() => ({ dispose: vi.fn() })),
-    addAction: vi.fn((action: { id: string; keybindings: number[]; precondition: string; run: () => void }) => {
-      const added = { ...action, dispose: vi.fn() };
-      actions.push(added);
-      return added;
-    }),
+    onDidChangeCursorSelection: vi.fn((_listener: () => void) => ({ dispose: vi.fn() })),
+    getSelection: vi.fn(
+      (): {
+        getStartPosition: () => { lineNumber: number; column: number };
+        getEndPosition: () => { lineNumber: number; column: number };
+      } | null => null,
+    ),
+    addAction: vi.fn(
+      (action: { id: string; keybindings: number[]; precondition: string; run: () => void }) => {
+        const added = { ...action, dispose: vi.fn() };
+        actions.push(added);
+        return added;
+      },
+    ),
     setModel: vi.fn(),
     layout: vi.fn(),
     focus: vi.fn(),
     setSelection: vi.fn(),
     revealRangeInCenterIfOutsideViewport: vi.fn(),
+    getScrollTop: vi.fn(() => 0),
+    getSelections: vi.fn(() => null),
     dispose: vi.fn(),
   };
   return { leases, actions, widget, setModelMarkers: vi.fn() };
 });
 
 vi.mock('monaco-editor/esm/vs/editor/editor.api.js', () => ({
-  editor: { create: () => vendor.widget, setModelMarkers: vendor.setModelMarkers, onDidChangeMarkers: () => ({ dispose: vi.fn() }), getModelMarkers: () => [] },
+  editor: {
+    create: () => vendor.widget,
+    setModelMarkers: vendor.setModelMarkers,
+    onDidChangeMarkers: () => ({ dispose: vi.fn() }),
+    getModelMarkers: () => [],
+  },
   KeyCode: { Escape: 9, Enter: 3 },
   KeyMod: { CtrlCmd: 2048 },
   MarkerSeverity: { Hint: 1, Info: 2, Warning: 4, Error: 8 },
@@ -43,7 +65,10 @@ vi.mock('./platform', () => ({
 vi.mock('./presentation', () => ({ createPresentation: vi.fn() }));
 
 function fakeLease(text: string) {
-  const watch: { change?: () => void } = {};
+  // What the model says of a change: whether it is its own Undo or Redo. Typing and a paste are neither.
+  const watch: {
+    change?: (event?: { readonly isUndoing: boolean; readonly isRedoing: boolean }) => void;
+  } = {};
   return {
     model: {
       uri: { toString: () => 'inmemory://ov-editor/1.text' },
@@ -54,8 +79,21 @@ function fakeLease(text: string) {
         const lines = text.slice(0, offset).split('\n');
         return { lineNumber: lines.length, column: (lines.at(-1)?.length ?? 0) + 1 };
       },
-      onDidChangeContent: (listener: () => void) => {
-        watch.change = listener;
+      // The offset of a one-based line and column, as the editor's model says it.
+      getOffsetAt: (position: { lineNumber: number; column: number }) =>
+        text
+          .split('\n')
+          .slice(0, position.lineNumber - 1)
+          .reduce((offset, line) => offset + line.length + 1, 0) +
+        position.column -
+        1,
+      onDidChangeContent: (
+        listener: (event: { readonly isUndoing: boolean; readonly isRedoing: boolean }) => void,
+      ) => {
+        watch.change = (event = { isUndoing: false, isRedoing: false }) => {
+          listener(event);
+        };
+
         return { dispose: vi.fn() };
       },
     },
@@ -70,8 +108,19 @@ function fakeLease(text: string) {
 
 const { createSource } = await import('./runtime');
 
-const ERROR: CodeEditorMarker = { startLineNumber: 1, startColumn: 8, severity: 'error', message: 'Unexpected character.' };
-const props = (more: Partial<CodeEditorProps> = {}): CodeEditorProps => ({ uri: 'statement', language: 'text', value: 'MATCH (¤', accessibleLabel: 'Statement', ...more });
+const ERROR: CodeEditorMarker = {
+  startLineNumber: 1,
+  startColumn: 8,
+  severity: 'error',
+  message: 'Unexpected character.',
+};
+const props = (more: Partial<CodeEditorProps> = {}): CodeEditorProps => ({
+  uri: 'statement',
+  language: 'text',
+  value: 'MATCH (¤',
+  accessibleLabel: 'Statement',
+  ...more,
+});
 
 /** A surface over a fresh lease, made visible with `input`. */
 function surface(input: CodeEditorProps) {
@@ -94,8 +143,18 @@ describe('the markers of a caller in the source editor', () => {
     const markers = [ERROR];
     const { made, lease } = surface(props({ markers }));
     expect(vendor.setModelMarkers).toHaveBeenCalledTimes(1);
-    expect(vendor.setModelMarkers).toHaveBeenLastCalledWith(lease.model, 'ov-caller-markers', [expect.objectContaining({ startLineNumber: 1, startColumn: 8, endColumn: 9, severity: 8, message: 'Unexpected character.' })]);
-    expect(vendor.widget.updateOptions).toHaveBeenCalledWith(expect.objectContaining({ renderValidationDecorations: 'on' }));
+    expect(vendor.setModelMarkers).toHaveBeenLastCalledWith(lease.model, 'ov-caller-markers', [
+      expect.objectContaining({
+        startLineNumber: 1,
+        startColumn: 8,
+        endColumn: 9,
+        severity: 8,
+        message: 'Unexpected character.',
+      }),
+    ]);
+    expect(vendor.widget.updateOptions).toHaveBeenCalledWith(
+      expect.objectContaining({ renderValidationDecorations: 'on' }),
+    );
 
     made.update(props({ markers }), true);
     expect(vendor.setModelMarkers).toHaveBeenCalledTimes(1);
@@ -107,7 +166,9 @@ describe('the markers of a caller in the source editor', () => {
     surface(props());
 
     expect(vendor.setModelMarkers).toHaveBeenCalledTimes(0);
-    expect(vendor.widget.updateOptions).toHaveBeenCalledWith(expect.objectContaining({ renderValidationDecorations: 'off' }));
+    expect(vendor.widget.updateOptions).toHaveBeenCalledWith(
+      expect.objectContaining({ renderValidationDecorations: 'off' }),
+    );
   });
 
   it('clears them at the first edit of a person, which also reaches the caller, and does not draw them again for the same array; a change the caller made leaves them', () => {
@@ -124,13 +185,16 @@ describe('the markers of a caller in the source editor', () => {
     lease.watch.change?.();
     expect(vendor.setModelMarkers).toHaveBeenCalledTimes(1);
     expect(vendor.setModelMarkers).toHaveBeenLastCalledWith(lease.model, 'ov-caller-markers', []);
-    expect(onChange).toHaveBeenCalledWith('MATCH (¤');
+    expect(onChange).toHaveBeenCalledWith('MATCH (¤', { history: false });
 
     // The caller passes the same markers again, as the text of the person is the caller's: they are not drawn on text they no longer describe.
     made.update(props({ markers, onChange, value: 'MATCH (x' }), true);
     expect(vendor.setModelMarkers).toHaveBeenCalledTimes(1);
     // Others, for the new text, are.
-    made.update(props({ markers: [{ ...ERROR, message: 'Another.' }], onChange, value: 'MATCH (x' }), true);
+    made.update(
+      props({ markers: [{ ...ERROR, message: 'Another.' }], onChange, value: 'MATCH (x' }),
+      true,
+    );
     expect(vendor.setModelMarkers).toHaveBeenCalledTimes(2);
   });
 
@@ -141,7 +205,76 @@ describe('the markers of a caller in the source editor', () => {
     made.update(props({ uri: 'other', value: 'other', markers: [ERROR] }), true);
 
     expect(vendor.setModelMarkers).toHaveBeenCalledWith(lease.model, 'ov-caller-markers', []);
-    expect(vendor.setModelMarkers).toHaveBeenLastCalledWith(next.model, 'ov-caller-markers', [expect.objectContaining({ message: 'Unexpected character.' })]);
+    expect(vendor.setModelMarkers).toHaveBeenLastCalledWith(next.model, 'ov-caller-markers', [
+      expect.objectContaining({ message: 'Unexpected character.' }),
+    ]);
+  });
+});
+
+describe('a text from outside where the caller restarts undo, in the source editor', () => {
+  it('is written without a step to undo, and as a step where the caller holds an edit', () => {
+    const onChange = vi.fn();
+    const { made, lease } = surface(props({ onChange }));
+
+    made.update(props({ onChange, value: 'stored', undoRestarts: true }), true);
+    expect(lease.sync).toHaveBeenLastCalledWith('stored', false);
+    made.update(props({ onChange, value: 'other', undoRestarts: false }), true);
+    expect(lease.sync).toHaveBeenLastCalledWith('other', true);
+  });
+});
+
+describe('what the source editor tells the caller of a change', () => {
+  it('says that typing and a paste are not history, that Undo and Redo are, and nothing of a text that arrived', () => {
+    const onChange = vi.fn();
+    const { lease } = surface(props({ onChange }));
+
+    lease.watch.change?.();
+    lease.watch.change?.();
+    lease.watch.change?.({ isUndoing: true, isRedoing: false });
+    lease.watch.change?.({ isUndoing: false, isRedoing: true });
+    lease.muted = true;
+    lease.watch.change?.();
+
+    expect(onChange.mock.calls).toEqual(
+      [false, false, true, true].map((history) => ['MATCH (¤', { history }]),
+    );
+  });
+});
+
+describe('a text that changes outside while the person composes, in the source editor', () => {
+  const compose = () => {
+    (vendor.widget.onDidCompositionStart.mock.calls[0] as unknown as [() => void])[0]();
+  };
+
+  const commit = () => {
+    (vendor.widget.onDidCompositionEnd.mock.calls[0] as unknown as [() => void])[0]();
+  };
+
+  it('waits for the composition to end before it is applied', () => {
+    const onChange = vi.fn();
+    const { made, lease } = surface(props({ onChange }));
+    lease.sync.mockClear();
+
+    compose();
+    made.update(props({ onChange, value: 'outside' }), true);
+    expect(lease.sync).not.toHaveBeenCalled();
+    commit();
+
+    expect(lease.sync).toHaveBeenCalledWith('outside', true);
+  });
+
+  it('gives way to what the person composes after it arrived, which the caller has been told', () => {
+    const onChange = vi.fn();
+    const { made, lease } = surface(props({ onChange }));
+    lease.sync.mockClear();
+
+    compose();
+    made.update(props({ onChange, value: 'outside' }), true);
+    lease.watch.change?.();
+    commit();
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(lease.sync).not.toHaveBeenCalled();
   });
 });
 
@@ -199,15 +332,30 @@ describe('the place a caller asks the source editor to select', () => {
     surface(props({ value: TEXT, select: LIMIT }));
 
     expect(vendor.widget.setSelection).toHaveBeenCalledTimes(1);
-    expect(vendor.widget.setSelection).toHaveBeenCalledWith({ startLineNumber: 3, startColumn: 1, endLineNumber: 3, endColumn: 9 });
-    expect(vendor.widget.revealRangeInCenterIfOutsideViewport).toHaveBeenCalledWith({ startLineNumber: 3, startColumn: 1, endLineNumber: 3, endColumn: 9 });
+    expect(vendor.widget.setSelection).toHaveBeenCalledWith({
+      startLineNumber: 3,
+      startColumn: 1,
+      endLineNumber: 3,
+      endColumn: 9,
+    });
+    expect(vendor.widget.revealRangeInCenterIfOutsideViewport).toHaveBeenCalledWith({
+      startLineNumber: 3,
+      startColumn: 1,
+      endLineNumber: 3,
+      endColumn: 9,
+    });
     expect(vendor.widget.focus).toHaveBeenCalled();
   });
 
   it('selects what spans lines as one range', () => {
     surface(props({ value: TEXT, select: { start: 6, end: TEXT.indexOf('\nLIMIT') } }));
 
-    expect(vendor.widget.setSelection).toHaveBeenCalledWith({ startLineNumber: 1, startColumn: 7, endLineNumber: 2, endColumn: 9 });
+    expect(vendor.widget.setSelection).toHaveBeenCalledWith({
+      startLineNumber: 1,
+      startColumn: 7,
+      endLineNumber: 2,
+      endColumn: 9,
+    });
   });
 
   it('asks again for a new request, even for the same place, and never for the one it has answered', () => {
@@ -224,7 +372,12 @@ describe('the place a caller asks the source editor to select', () => {
   it('ends a range that goes past the text at the end of it, and begins one before it at the start', () => {
     surface(props({ value: TEXT, select: { start: -4, end: TEXT.length + 100 } }));
 
-    expect(vendor.widget.setSelection).toHaveBeenCalledWith({ startLineNumber: 1, startColumn: 1, endLineNumber: 3, endColumn: 9 });
+    expect(vendor.widget.setSelection).toHaveBeenCalledWith({
+      startLineNumber: 1,
+      startColumn: 1,
+      endLineNumber: 3,
+      endColumn: 9,
+    });
   });
 
   it('reads the range from the text as the caller sent it with the request: the text is in sync first', () => {
@@ -233,7 +386,9 @@ describe('the place a caller asks the source editor to select', () => {
 
     expect(lease.sync).toHaveBeenCalledTimes(2);
     expect(vendor.widget.setSelection).toHaveBeenCalledTimes(1);
-    expect(lease.sync.mock.invocationCallOrder.at(-1)).toBeLessThan(vendor.widget.setSelection.mock.invocationCallOrder[0] ?? 0);
+    expect(lease.sync.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      vendor.widget.setSelection.mock.invocationCallOrder[0] ?? 0,
+    );
   });
 
   it('does nothing while the editor is not the one that is shown', () => {
@@ -247,7 +402,10 @@ describe('the place a caller asks the source editor to select', () => {
 describe('the wrapping of long lines in the source editor', () => {
   type Controls = { readonly wrapping: boolean; readonly run: (command: 'wrap') => void };
   type Options = { readonly wordWrap?: string };
-  const wordWrap = (): unknown[] => vendor.widget.updateOptions.mock.calls.flatMap((call: Options[]) => (call[0]?.wordWrap === undefined ? [] : [call[0].wordWrap]));
+  const wordWrap = (): unknown[] =>
+    vendor.widget.updateOptions.mock.calls.flatMap((call: Options[]) =>
+      call[0]?.wordWrap === undefined ? [] : [call[0].wordWrap],
+    );
   const controlsOf = (controls: Mock): Controls => controls.mock.calls.at(-1)?.[0] as Controls;
 
   it('wraps when the caller asks, and the toolbar says that lines wrap', () => {
@@ -294,12 +452,122 @@ describe('the wrapping of long lines in the source editor', () => {
   it('draws the markers of a caller at the same lines and columns wrapped or not: a line and a column are those of the text', () => {
     const drawn = (wrap: boolean): unknown => {
       vendor.setModelMarkers.mockClear();
-      surface(props({ wrap, markers: [{ ...ERROR, startLineNumber: 2, startColumn: 120, endColumn: 121 }] }));
+      surface(
+        props({
+          wrap,
+          markers: [{ ...ERROR, startLineNumber: 2, startColumn: 120, endColumn: 121 }],
+        }),
+      );
       return vendor.setModelMarkers.mock.calls.at(-1)?.[2];
     };
 
     expect(drawn(true)).toEqual(drawn(false));
-    expect(drawn(true)).toEqual([expect.objectContaining({ startLineNumber: 2, startColumn: 120, endLineNumber: 2, endColumn: 121 })]);
+    expect(drawn(true)).toEqual([
+      expect.objectContaining({
+        startLineNumber: 2,
+        startColumn: 120,
+        endLineNumber: 2,
+        endColumn: 121,
+      }),
+    ]);
+  });
+});
+
+describe('where a document is opened', () => {
+  const TEXT = 'RETURN 1;\nRETURN 2';
+
+  it('has its caret where the caller says, and the focus stays where it was', () => {
+    surface(props({ value: TEXT, openAt: { start: 12, end: 14 } }));
+
+    expect(vendor.widget.setSelection).toHaveBeenCalledTimes(1);
+    expect(vendor.widget.setSelection).toHaveBeenCalledWith({
+      startLineNumber: 2,
+      startColumn: 3,
+      endLineNumber: 2,
+      endColumn: 5,
+    });
+    expect(vendor.widget.focus).not.toHaveBeenCalled();
+  });
+
+  it('is put there once for a document, and not again when the caller says another place for the one that is open', () => {
+    const { made } = surface(props({ value: TEXT, openAt: { start: 12, end: 12 } }));
+    made.update(props({ value: TEXT, openAt: { start: 2, end: 2 } }), true);
+    expect(vendor.widget.setSelection).toHaveBeenCalledTimes(1);
+
+    const next = fakeLease(TEXT);
+    vendor.leases.push(next);
+    made.update(props({ uri: 'other', value: TEXT, openAt: { start: 2, end: 2 } }), true);
+    expect(vendor.widget.setSelection).toHaveBeenCalledTimes(2);
+  });
+
+  it('is told to the caller as the caret of the document, after it is put there', () => {
+    vendor.widget.setSelection.mockImplementation(() => {
+      vendor.widget.getSelection.mockReturnValue({
+        getStartPosition: () => ({ lineNumber: 2, column: 3 }),
+        getEndPosition: () => ({ lineNumber: 2, column: 3 }),
+      });
+    });
+    const onSelectionChange = vi.fn();
+    surface(props({ value: TEXT, openAt: { start: 12, end: 12 }, onSelectionChange }));
+
+    expect(onSelectionChange).toHaveBeenLastCalledWith({ start: 12, end: 12 });
+    vendor.widget.setSelection.mockReset();
+  });
+});
+
+describe('the selection the source editor tells the caller of', () => {
+  const TEXT = 'RETURN 1;\nRETURN 2';
+  const select = (
+    from: { lineNumber: number; column: number },
+    to: { lineNumber: number; column: number },
+  ) => {
+    vendor.widget.getSelection.mockReturnValue({
+      getStartPosition: () => from,
+      getEndPosition: () => to,
+    });
+    (vendor.widget.onDidChangeCursorSelection.mock.calls[0] as unknown as [() => void])[0]();
+  };
+
+  it('is the caret or the range, as offsets of the text, each time it moves', () => {
+    const onSelectionChange = vi.fn();
+    surface(props({ value: TEXT, onSelectionChange }));
+
+    select({ lineNumber: 2, column: 3 }, { lineNumber: 2, column: 3 });
+    expect(onSelectionChange).toHaveBeenLastCalledWith({ start: 12, end: 12 });
+    select({ lineNumber: 1, column: 1 }, { lineNumber: 2, column: 9 });
+    expect(onSelectionChange).toHaveBeenLastCalledWith({ start: 0, end: TEXT.length });
+  });
+
+  it('is told for the document that is opened, so that the caller does not keep the place of the one before', () => {
+    vendor.widget.getSelection.mockReturnValue({
+      getStartPosition: () => ({ lineNumber: 1, column: 1 }),
+      getEndPosition: () => ({ lineNumber: 1, column: 1 }),
+    });
+    const onSelectionChange = vi.fn();
+    surface(props({ value: TEXT, onSelectionChange }));
+
+    expect(onSelectionChange).toHaveBeenCalledWith({ start: 0, end: 0 });
+  });
+
+  it('asks the caller’s latest function, and is silent while the editor is not the one that is shown or the caller wants none', () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const { made } = surface(props({ value: TEXT, onSelectionChange: first }));
+    made.update(props({ value: TEXT, onSelectionChange: second }), true);
+    first.mockClear();
+    select({ lineNumber: 1, column: 2 }, { lineNumber: 1, column: 2 });
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenLastCalledWith({ start: 1, end: 1 });
+
+    made.update(props({ value: TEXT, onSelectionChange: second }), false);
+    second.mockClear();
+    select({ lineNumber: 1, column: 3 }, { lineNumber: 1, column: 3 });
+    expect(second).not.toHaveBeenCalled();
+
+    made.update(props({ value: TEXT }), true);
+    expect(() => {
+      select({ lineNumber: 1, column: 4 }, { lineNumber: 1, column: 4 });
+    }).not.toThrow();
   });
 });
 

@@ -1,9 +1,11 @@
-import { useCallback, useId, useRef, useState } from 'react';
+import { useId } from 'react';
 import commandStyles from '../../shared/command.module.css';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import type { IdentityRef } from '../../shared/identityRef';
 import { useFieldControl } from '../FormControl/useFieldControl';
 import { Icon } from '../Icon';
 import { tip } from '../TooltipHost';
+import { usePicker } from './usePicker';
 import styles from './ValuePicker.module.css';
 import { ValuePickerPopup } from './ValuePickerPopup';
 
@@ -14,11 +16,15 @@ export type ValuePickerOption = {
   readonly label: string;
   /** A second line under the label, muted: a count, an identifier. The search reads it. When any option has a second line (this, or a reason), every row is two lines high. */
   readonly description?: string | undefined;
+  /** Whether the second line is in the code face, for an identifier or a figure. Default true; `false` for words. */
+  readonly mono?: boolean | undefined;
   /**
    * Why the option cannot be chosen. It stays in the list and the arrows reach it, it is `aria-disabled` and never chosen, and the reason is what the row says in its second line (in the place of
    * its description) and in its tooltip; the search reads the reason, not the description. Print the same reason where the user reads the page (design P2, 04 DR1). An empty reason is no reason.
    */
   readonly disabledReason?: string | undefined;
+  /** The connection the option is: its tile stands before the label. */
+  readonly identity?: IdentityRef | undefined;
 };
 
 export type ValuePickerProps = {
@@ -53,33 +59,29 @@ export type ValuePickerProps = {
  * @category Pickers
  * @icon select-all
  */
-export function ValuePicker({ label, options, value, onValueChange, allOption, searchable = true, disabledReason, ...rest }: ValuePickerProps) {
-  const control = useFieldControl({ label, invalid: undefined, readOnly: undefined, disabledReason });
-  const trigger = useRef<HTMLButtonElement>(null);
-  const anchor = useCallback(() => trigger.current, []);
+export function ValuePicker({
+  label,
+  options,
+  value,
+  onValueChange,
+  allOption,
+  searchable = true,
+  disabledReason,
+  ...rest
+}: ValuePickerProps) {
+  const control = useFieldControl({
+    label,
+    invalid: undefined,
+    readOnly: undefined,
+    disabledReason,
+  });
+  const { trigger, anchor, open, setOpen, close } = usePicker(control.locked);
   const listId = useId();
   const summaryId = useId();
-  const [open, setOpen] = useState(false);
-  // A picker that becomes unavailable while it is open closes, and does not open again when it is available.
-  const [locked, setLocked] = useState(control.locked);
-  if (locked !== control.locked) {
-    setLocked(control.locked);
-    if (control.locked) {
-      setOpen(false);
-    }
-  }
 
   // The mock's multi-select trigger (`H.valuePicker`, core.js:1811) says "N selected" for one value as for many, "None selected" for an empty set and the all row's name for no narrowing: it never says the one value's label.
   const summary = value.length === 0 ? (allOption ?? 'None selected') : `${value.length} selected`;
   const describedBy = [summaryId, control.describedBy].filter((id) => id !== undefined).join(' ');
-
-  const close = (restoreFocus: boolean) => {
-    if (restoreFocus) {
-      trigger.current?.focus({ preventScroll: true });
-    }
-
-    setOpen(false);
-  };
 
   return (
     <div className={styles.root} data-ov-part="value-picker">
@@ -90,6 +92,7 @@ export function ValuePicker({ label, options, value, onValueChange, allOption, s
         id={control.id}
         type="button"
         role="combobox"
+        tabIndex={0}
         className={`${commandStyles.root} ${styles.trigger}`}
         data-ov-variant="secondary"
         data-ov-tone="neutral"
@@ -116,7 +119,14 @@ export function ValuePicker({ label, options, value, onValueChange, allOption, s
         }}
         onKeyDown={(event) => {
           // The arrows open it, as they open a select; Enter and Space are the button's own click.
-          if (!control.locked && !open && (event.key === 'ArrowDown' || event.key === 'ArrowUp') && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+          if (
+            !control.locked &&
+            !open &&
+            (event.key === 'ArrowDown' || event.key === 'ArrowUp') &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.shiftKey
+          ) {
             event.preventDefault();
             setOpen(true);
           }

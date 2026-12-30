@@ -1,4 +1,8 @@
 export type { DataAttributes } from './dataAttributes';
+export { closeAfterBlur } from './closeAfterBlur';
+export type { ClosesAfterBlur } from './closeAfterBlur';
+export { focusEntry, focusSearch, requestEntry } from './entry';
+export type { IdentityRef } from './identityRef';
 export type { VisualRef } from './visualRef';
 export {
   MAX_WORDS as TEXT_MATCH_MAX_WORDS,
@@ -10,4 +14,9 @@ export {
   scoreCandidate as scoreTextMatch,
   wordsOf as searchWords,
 } from './textMatch';
-export type { Fields as TextMatchFields, LabelPart as TextMatchPart, Range as TextMatchRange } from './textMatch';
+export type {
+  Fields as TextMatchFields,
+  LabelPart as TextMatchPart,
+  Range as TextMatchRange,
+} from './textMatch';
+export { useWidth } from './useMeasure';

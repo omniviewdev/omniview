@@ -11,6 +11,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -59,29 +60,120 @@ func TestMCPResourceActionRejectsIneligibleDirectCalls(t *testing.T) {
 	}
 }
 
-// What a lane offers is decided by the descriptor, not by its id: each lane that names a tool holds its ids to its own rule (the relay's tests). A host id is as eligible as any
-// other, and a descriptor that an agent cannot call is not eligible whatever its id is.
-func TestMCPEligibleLooksAtNoID(t *testing.T) {
-	base := sdkaction.Descriptor{ID: "check", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: &sdkaction.Schema{AdditionalProperties: new(false)}}
-	for _, id := range []string{"check", "omniview/graph.find.v1", "omniview/dev.plugins.v1", "", "Not A Tool"} {
-		d := base
-		d.ID = id
-		require.True(t, MCPEligible(&d), "an id of %q", id)
-	}
-
-	stream, hidden, optedOut, local, undeclared := base, base, base, base, base
-	stream.Streaming = true
-	hidden.Hidden = true
-	optedOut.Presentation = &sdkaction.Presentation{Agent: new(false)}
-	local.Effect = sdkaction.EffectOpenUI
-	undeclared.ParamsSchema = nil
-	for name, descriptor := range map[string]*sdkaction.Descriptor{
-		"stream": &stream, "hidden": &hidden, "opted out": &optedOut, "local presentation": &local, "no input declaration": &undeclared, "unavailable": nil,
+// The description an agent reads is the provider's own, cleaned, and then on a line of its own the host's one sentence on
+// how to write the input. The host writes no id, type, route or destructive notice into it: those are members of the
+// catalog entry.
+func TestMCPResourceActionDescriptionIsTheProvidersWords(t *testing.T) {
+	const encoding = "Values use canonical tagged resource Value encoding."
+	typ := resourcev2.ResourceType{Type: "widgets", DisplayName: "Widgets"}
+	target := resourcev2.ReadTarget{Route: resourcev2.AccessRoute{Connection: "route-a"}, Type: typ.Type, Provider: "native", Authority: "authority-a"}
+	for name, c := range map[string]struct{ provider, want string }{
+		"with words":        {provider: "  Restart every widget. ", want: "Restart every widget.\n" + encoding},
+		"no final period":   {provider: "Add a mark to the widget", want: "Add a mark to the widget\n" + encoding},
+		"ends in a scheme":  {provider: "Sends the Bearer", want: "Sends the Bearer\n" + encoding},
+		"hidden characters": {provider: "Re\u200bstart\u202e every\x1b[31m widget\x00.", want: "Restart every widget.\n" + encoding},
+		"split credential":  {provider: "Uses Bear\u200ber abc123secretvalue", want: "Uses Bearer [REDACTED]\n" + encoding},
+		"over the bound":    {provider: strings.Repeat("w", 6<<10), want: strings.Repeat("w", 2<<10) + "\n" + encoding},
+		"only hidden":       {provider: "\u200b\u2060", want: encoding},
+		"without words":     {provider: "  ", want: encoding},
 	} {
-		if descriptor != nil {
-			descriptor.ID = "omniview/graph.find.v1"
+		t.Run(name, func(t *testing.T) {
+			descriptor := sdkaction.Descriptor{
+				ID: "restart", Scope: sdkaction.ScopeType, Description: c.provider, Effect: sdkaction.EffectDestructive,
+				ParamsSchema: &sdkaction.Schema{AdditionalProperties: new(false)},
+			}
+			projected, ok := ProjectMCPResourceAction(&descriptor, &typ, &target)
+			require.True(t, ok)
+			require.Equal(t, c.want, projected.Description)
+			require.True(t, projected.Destructive)
+			require.Equal(t, c.provider, projected.Descriptor.Description, "consent reads the pinned descriptor, which is unchanged")
+		})
+	}
+}
+
+// A resource action's title holds names the provider wrote, and its input schema describes each input in the provider's
+// words. All are cleaned; a bound that the host states after them is on a line of its own, and plain words are unchanged.
+func TestMCPResourceActionTitleAndParameterDescriptionsAreCleaned(t *testing.T) {
+	target := resourcev2.ReadTarget{Route: resourcev2.AccessRoute{Connection: "route-a"}, Type: "widgets", Provider: "native", Authority: "authority-a"}
+	for name, c := range map[string]struct{ display, label, words, title, described, bounded string }{
+		"plain": {
+			display: "Big  Widgets", label: "Restart (all)", words: "First line.\nSecond  line. ",
+			title: "Big  Widgets: Restart (all)", described: "First line.\nSecond  line. ", bounded: "First line.\nSecond  line. \nNative numeric minimum: 1.",
+		},
+		"hidden": {
+			display: "Wid\u200bgets", label: "Re\u202estart\x1b[31m\nnow", words: "Sends the Bear\u200ber",
+			title: "Widgets: Restart now", described: "Sends the Bearer", bounded: "Sends the Bearer\nNative numeric minimum: 1.",
+		},
+		"over the bound": {
+			display: strings.Repeat("d", 1<<10), label: strings.Repeat("l", 1<<10), words: strings.Repeat("w", 6<<10),
+			title: strings.Repeat("d", 256) + ": " + strings.Repeat("l", 256), described: strings.Repeat("w", 2<<10),
+			bounded: strings.Repeat("w", 2<<10) + "\nNative numeric minimum: 1.",
+		},
+		"only hidden": {display: "Widgets", label: "\u200b", words: "\u2060", title: "Widgets action_restart", bounded: "Native numeric minimum: 1."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			descriptor := sdkaction.Descriptor{
+				ID: "restart", Scope: sdkaction.ScopeType, Label: c.label, Effect: sdkaction.EffectWrite,
+				ParamsSchema: &sdkaction.Schema{
+					Description: c.words, AdditionalProperties: new(false),
+					Properties: map[string]sdkaction.SchemaProperty{"count": {Type: sdkaction.SchemaInteger, Description: c.words, Minimum: sdkaction.Number("1")}},
+				},
+			}
+			projected, ok := ProjectMCPResourceAction(&descriptor, &resourcev2.ResourceType{Type: "widgets", DisplayName: c.display}, &target)
+			require.True(t, ok)
+			require.Equal(t, c.title, projected.Title)
+			encoded, err := json.Marshal(projected.InputSchema)
+			require.NoError(t, err)
+			var schema struct {
+				Properties struct {
+					Input struct {
+						Description string `json:"description"`
+						Properties  struct {
+							Value struct {
+								Properties struct {
+									Count struct {
+										Description string `json:"description"`
+									} `json:"count"`
+								} `json:"properties"`
+							} `json:"value"`
+						} `json:"properties"`
+					} `json:"input"`
+				} `json:"properties"`
+			}
+			require.NoError(t, json.Unmarshal(encoded, &schema))
+			require.Equal(t, c.described, schema.Properties.Input.Description)
+			require.Equal(t, c.bounded, schema.Properties.Input.Properties.Value.Properties.Count.Description)
+			require.Equal(t, descriptor, *projected.Descriptor, "the pinned declaration is the provider's own")
+		})
+	}
+}
+
+// No text of a provider's that is in a resource action shows a credential that a line break or another character splits
+// from its name.
+func TestMCPResourceActionShowsNoSplitCredential(t *testing.T) {
+	const token = "abcdef0123456789abcdef"
+	target := resourcev2.ReadTarget{Route: resourcev2.AccessRoute{Connection: "route-a"}, Type: "widgets", Provider: "native", Authority: "authority-a"}
+	for _, between := range []string{"\n", "\r\n", "\u2028", "\v"} {
+		words := "Send Bearer" + between + token
+		descriptor := sdkaction.Descriptor{
+			ID: "restart", Scope: sdkaction.ScopeType, Label: words, Description: words, Effect: sdkaction.EffectWrite,
+			ParamsSchema: &sdkaction.Schema{
+				Description: words, AdditionalProperties: new(false),
+				Properties: map[string]sdkaction.SchemaProperty{"name": {Type: sdkaction.SchemaString, Description: words}},
+			},
 		}
-		require.False(t, MCPEligible(descriptor), name)
+		projected, ok := ProjectMCPResourceAction(&descriptor, &resourcev2.ResourceType{Type: "widgets", DisplayName: words}, &target)
+		require.True(t, ok)
+		shown, err := json.Marshal([]any{projected.Title, projected.Description, projected.InputSchema})
+		require.NoError(t, err)
+		require.NotContains(t, string(shown), token, "%q", between)
+
+		cleaned, valid := toolcatalog.ObjectSchema(descriptor.ParamsSchema)
+		require.True(t, valid)
+		toolcatalog.CleanSchema(cleaned)
+		shown, err = json.Marshal(cleaned)
+		require.NoError(t, err)
+		require.NotContains(t, string(shown), token, "%q", between)
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -69,6 +70,44 @@ func TestDowngradedRecordRespectsTheWrappedLevel(t *testing.T) {
 	}
 }
 
+// Wails logs the whole problem that a bound method returned, and a problem holds words that a plugin wrote: its title and sentence,
+// suggestions, a denial's reason, a field map. Only the host's classification, code and correlation ids are logged.
+func TestOnlyTheHostsClassificationOfAProblemIsLogged(t *testing.T) {
+	problem := apperror.New(apperror.TypeValidation, 400, "SENTINEL-title", "SENTINEL-detail")
+	problem.Code, problem.RequestID, problem.Instance = "INVALID_REQUEST", "request-7", "SENTINEL-instance"
+	problem.Suggestions = []string{"SENTINEL-suggestion"}
+	problem.ProviderAccess = &apperror.ProviderAccessDenial{Reason: "SENTINEL-reason", Denied: 1, Targets: 1}
+	problem.Fields = map[string]string{"/passphrase": "SENTINEL-field"}
+	nested := apperror.New(apperror.TypeInternal, 500, "Internal", `{"cause":{"fields":{"/a":"SENTINEL-nested"}}}`)
+	nested.Code = "INTERNAL"
+
+	for name, message := range map[string]string{
+		"one problem":       bindingFailure(problem),
+		"a wrapped problem": bindingFailure(fmt.Errorf("apply: %w", problem)),
+		"two problems":      bindingFailure(errors.Join(problem, nested)),
+		"a nested map":      bindingFailure(nested),
+		"a provider's error": bindingFailure(errors.New(
+			`{"code":"INVALID_INPUT","title":"SENTINEL-title","message":"SENTINEL-message","suggestions":["SENTINEL-hint"]}`)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := levelOf(t, slog.LevelInfo, message)
+			if strings.Contains(got, "SENTINEL") || strings.Contains(got, "passphrase") {
+				t.Fatalf("a plugin's words were logged: %q", got)
+			}
+			if !strings.Contains(got, "level=ERROR") || !strings.Contains(got, "Bound method returned an error") || !strings.Contains(got, "code") {
+				t.Fatalf("the failure lost its classification: %q", got)
+			}
+		})
+	}
+
+	got := levelOf(t, slog.LevelInfo, bindingFailure(problem))
+	for _, kept := range []string{"omniview:validation", "INVALID_REQUEST", "request-7", "400"} {
+		if !strings.Contains(got, kept) {
+			t.Fatalf("%s was not logged: %q", kept, got)
+		}
+	}
+}
+
 func TestAttributesAndGroupsReachTheWrappedHandler(t *testing.T) {
 	var out bytes.Buffer
 	logger := slog.New(New(slog.NewTextHandler(&out, nil))).With("component", "wails").WithGroup("call")
@@ -105,9 +144,10 @@ func attrsOf(record slog.Record) []slog.Attr {
 }
 
 // The wrapper only ever lowers Error records of user outcomes. No record is raised, whatever its message, and no attribute is
-// added to, removed from or changed in any record.
+// added to, removed from or changed in any record. A problem that holds nothing but what is logged keeps its message.
 func TestNoRecordIsRaisedAndNoAttributeIsAdded(t *testing.T) {
-	messages := map[string]string{"a user outcome": bindingFailure(apperror.Cancelled()), "another message": "Binding call complete"}
+	outcome := bindingFailure(errors.New(`{"type":"omniview:cancelled","status":499}`))
+	messages := map[string]string{"a user outcome": outcome, "another message": "Binding call complete"}
 	for _, level := range []slog.Level{slog.LevelDebug - 4, slog.LevelDebug, slog.LevelInfo, slog.LevelWarn, slog.LevelError, slog.LevelError + 4} {
 		for name, message := range messages {
 			t.Run(name+" at "+level.String(), func(t *testing.T) {
@@ -150,5 +190,103 @@ func requireOnlyLevelChanged(t *testing.T, got, sent slog.Record, want slog.Leve
 	}
 	if before, after := attrsOf(sent), attrsOf(got); !slices.EqualFunc(before, after, slog.Attr.Equal) {
 		t.Fatalf("the attributes changed: %v became %v", before, after)
+	}
+}
+
+// The texts below are the ones that Wails 3.1.0 logs in processFailed (pkg/application/webview_window_windows.go): the formats are copied
+// from its source, and the two errors are expanded as its App.error does before it logs them.
+const (
+	wailsRecoveryAttempt = "webview2: process failed (kind=%d); recovery attempt %d of %d"
+	wailsGivingUp        = "webview2: process failed (kind=%d) and %d consecutive recovery attempts have not restored the webview; giving up, the window will stay blank until the application restarts"
+	wailsLeftToBrowser   = "webview2: process failed (kind=%d); leaving recovery to the browser process"
+)
+
+// wailsInfo logs as App.info does: the format is not expanded and the arguments follow as they are.
+func wailsInfof(l *slog.Logger, format string, args ...any) { l.Info(format, args...) }
+
+func failures(t *testing.T, minimum slog.Level, log func(*slog.Logger)) ([]int, string) {
+	t.Helper()
+	var kinds []int
+	var buf bytes.Buffer
+	OnProcessFailed(func(kind int) { kinds = append(kinds, kind) })
+	t.Cleanup(func() { OnProcessFailed(nil) })
+	log(slog.New(New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: minimum}))))
+	return kinds, buf.String()
+}
+
+func TestProcessFailuresAreFoundInWailsLogRecords(t *testing.T) {
+	// App.error expands the format, then logs the text at Error; App.info passes the format as it is and the kind as the one argument.
+	kinds, out := failures(t, slog.LevelInfo, func(l *slog.Logger) {
+		l.Error(fmt.Errorf(wailsRecoveryAttempt, 1, 2, 3).Error())
+		l.Error(fmt.Errorf(wailsGivingUp, 9, 3).Error())
+		wailsInfof(l, wailsLeftToBrowser, uint32(6)) // Wails passes its own uint32 kind type
+	})
+	if !slices.Equal(kinds, []int{1, 9, 6}) {
+		t.Fatalf("kinds = %v", kinds)
+	}
+	if strings.Count(out, "level=ERROR") != 2 || !strings.Contains(out, "level=INFO") {
+		t.Fatalf("the wrapped handler lost a record: %q", out)
+	}
+}
+
+func TestInfoFailureReachesTheWrappedHandlerAtItsLevel(t *testing.T) {
+	kinds, out := failures(t, slog.LevelInfo, func(l *slog.Logger) { wailsInfof(l, wailsLeftToBrowser, 4) })
+	if !slices.Equal(kinds, []int{4}) || !strings.Contains(out, "level=INFO") {
+		t.Fatalf("kinds = %v, out = %q", kinds, out)
+	}
+}
+
+func TestOtherRecordsAreNotProcessFailures(t *testing.T) {
+	kinds, _ := failures(t, slog.LevelDebug, func(l *slog.Logger) {
+		l.Error("webview2: process failed and failure kind unavailable: boom")
+		l.Error("webview2: no navigation available for renderer recovery")
+		l.Error("webview2: process failed (kind=x); recovery attempt 1 of 3")
+		l.Error("webview2: process failed (kind=-1); recovery attempt 1 of 3")
+		wailsInfof(l, wailsLeftToBrowser, "not a number")
+		l.Error("unrelated webview2: process failed (kind=1)")
+	})
+	if len(kinds) != 0 {
+		t.Fatalf("kinds = %v", kinds)
+	}
+}
+
+func TestProcessFailedIsDroppedWhileNoSinkIsSet(t *testing.T) {
+	OnProcessFailed(nil)
+	var buf bytes.Buffer
+	logger := slog.New(New(slog.NewTextHandler(&buf, nil)))
+	logger.Error(fmt.Errorf(wailsRecoveryAttempt, 1, 1, 3).Error())
+	if !strings.Contains(buf.String(), "recovery attempt") {
+		t.Fatalf("the record was lost: %q", buf.String())
+	}
+}
+
+type boundMethod string
+
+func (m boundMethod) String() string { return string(m) }
+
+// Wails logs a bound method as a value with a String, and its arguments and result as JSON.
+func TestTheContentOfACallThatHoldsWhatIsTypedIsNotLogged(t *testing.T) {
+	for method, logged := range map[string]bool{
+		"github.com/omniviewdev/omniview/backend/pkg/activity.FrontendService.ReadRun":    false,
+		"github.com/omniviewdev/omniview/backend/pkg/organization/desktop.Service.Change": false,
+		"github.com/omniviewdev/omniview/backend/pkg/organization/desktop.Service.Card":   false,
+		"github.com/omniviewdev/omniview/backend/pkg/other.Service.Read":                  true,
+	} {
+		sent := slog.NewRecord(time.Unix(1, 0), slog.LevelDebug, "Binding call complete:", 0)
+		sent.Add("id", "7", "method", boundMethod(method), "args", `["hunter2"]`, "result", `{"log":["hunter2"]}`)
+		got := map[string]string{}
+		passedOn(t, sent).Attrs(func(attr slog.Attr) bool {
+			got[attr.Key] = attr.Value.String()
+			return true
+		})
+		if got["id"] != "7" || got["method"] != method {
+			t.Errorf("%s: lost what the call was: %v", method, got)
+		}
+		if _, ok := got["args"]; ok != logged {
+			t.Errorf("%s: arguments logged = %v, want %v", method, ok, logged)
+		}
+		if _, ok := got["result"]; ok != logged {
+			t.Errorf("%s: result logged = %v, want %v", method, ok, logged)
+		}
 	}
 }

@@ -1,9 +1,15 @@
-import { Button } from '@omniviewdev/kit';
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { platformOf } from '../../core/chords';
-import type { Session, SessionId } from '../../core/panel';
+import { type Session, type SessionId } from '../../core/panel';
+import { focusIsFree } from '../bodyFocus';
 import { copyToClipboard } from '../logs/clipboard';
-import { PanelEmpty } from '../PanelEmpty';
+import { useOptionalPanel } from '../context';
+import { PRESS } from '../linkPress';
+import { useBesideEntry } from '../Beside';
+import { useOtherPage } from '../SessionPlace';
+import { GoneSession } from '../SessionRow';
+import { useStatusSeat } from '../status';
 import { usePaneRoom, usePaneSeat } from '../panes/room';
 import { useMaybeRenaming } from '../renaming';
 import { useCommandChord } from '../../chords/useKeymap';
@@ -17,6 +23,7 @@ import { fileManagerName } from './links/links';
 import { integrationWords } from './integration';
 import type { BellMarks } from './bells';
 import type { PasteGuard } from './pasteGuard';
+import { keyOf } from '../../organization/environment';
 import { readLayout, type KeyboardHost } from './layout';
 import type { PreferencesSource } from './preferences';
 import { loadXtermEngine } from './loadEngine';
@@ -24,15 +31,23 @@ import { useTerminalLinks, useTerminalMenu } from './menu';
 import { createScreen } from './screen';
 import { screenReaderWords, type ScreenReaderSource } from './screenReader';
 import { laneOf } from './state';
-import { HELD_RENAME, NO_DIRECTORY, NO_PANES, NO_ROOM, TerminalToolbar } from './TerminalToolbar';
+import { TerminalRow } from './TerminalRow';
+import { HELD_RENAME, NO_DIRECTORY, NO_PANES, NO_ROOM } from './TerminalToolbar';
 import type { TerminalSessions } from './TerminalSessions';
-import { TERMINAL_GONE, TERMINAL_ICON } from './tool';
+import {
+  TERMINAL_GONE,
+  TERMINAL_ICON,
+  TERMINAL_SOUGHT,
+  TERMINAL_UNREAD,
+  UNREAD_CAUSE,
+} from './tool';
 import styles from './TerminalBody.module.css';
+import { atMost } from '../../within';
 
-// The body of a terminal session in the panel (docs/ui-next/status/T1.md, "The body"): the toolbar, the screen over its fixed status lane, and the words a person who cannot see them is told. The panel keeps
+// The body of a terminal session in the panel (docs/ui-next/status/T1.md, "The body"): one row with whose terminal it is, how it stands and the tools, the screen under it, and the words a person who cannot see them is told. The panel keeps
 // every body mounted from the first time it is shown until its session closes, so what a body does while it is NOT on screen is decided here and in `screen.ts`: it draws nothing, and it does not stop reading. The
 // emulator's state (its screen, its scrollback) stays, and so does the screen's own listener on the feed: a hidden screen goes on reading, parsing and acknowledging what the process writes, in frames of a smaller share,
-// so that a build in a session that is not shown is never stalled by the view (docs/ui-next/status/T2a.md). What is released while it is hidden is what only a screen on show needs: the lane's listener on the feed, the
+// so that a build in a session that is not shown is never stalled by the view. What is released while it is hidden is what only a screen on show needs: the lane's listener on the feed, the
 // size observer and the measure, and the GPU context.
 //
 // The feed is the REGISTRY's, and the registry may change which feed a session has: it adopts a terminal that came back after a reload (the body of the saved tab can render before it did), it swaps the feed for a fresh attach feed
@@ -43,7 +58,10 @@ import styles from './TerminalBody.module.css';
 /** How long Copy confirms itself with a check (the mock's `confirmCopy`, and the Logs toolbar's). */
 const CONFIRM_MS = 2_000;
 
-const COPY_FAILED = 'Couldn\'t copy. The clipboard isn\'t available here. Copy the selection with the keyboard.';
+/** The width of a pane, in px, under which its row keeps the tools a hand reaches for and leaves the others to the menu. */
+
+const COPY_FAILED =
+  "Couldn't copy. The clipboard isn't available here. Copy the selection with the keyboard.";
 
 /** The theme's own attributes on the root: a change to any of them is a new look for the screen. */
 const LOOK = ['data-ov-theme', 'data-ov-theme-revision', 'data-ov-text-size', 'data-ov-density'];
@@ -78,18 +96,10 @@ const fontsReady = async (font: string): Promise<void> => {
     return;
   }
 
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await Promise.race([
-      fonts.load(font),
-      new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, 1_500);
-      }),
-    ]);
+    await atMost(fonts.load(font), 1_500);
   } catch {
     // A font that cannot load is the fallback's.
-  } finally {
-    clearTimeout(timer);
   }
 };
 
@@ -119,7 +129,11 @@ function keyOfFeed(feed: TerminalFeedHandle, sessions: TerminalSessions): number
  * Whether the lane offers to take the session's terminal back now: the registry can, and the tab that took it from this page has gone (`free`). While that tab lives there is no button: the tab that lost the terminal offers it
  * when the taker closes or detaches. The registry answers by the feed's status, so the status is an argument: the compiler keeps a call by what it is given, and a status that changed is a new object.
  */
-function canTakeBack(sessions: TerminalSessions, id: SessionId, status: TerminalFeedSnapshot): boolean {
+function canTakeBack(
+  sessions: TerminalSessions,
+  id: SessionId,
+  status: TerminalFeedSnapshot,
+): boolean {
   return status.state === 'ended' && offersTakeBack(status.detached) && sessions.canTakeBack(id);
 }
 
@@ -127,14 +141,12 @@ function canTakeBack(sessions: TerminalSessions, id: SessionId, status: Terminal
  * Whether the lane offers Restart now: the session's terminal is over for good (the producer says so: its feed has a restart) and the registry can make a new one. The status is an argument, as for `canTakeBack`: the compiler keeps a call by what it
  * is given, and a status that changed is a new object.
  */
-function canRestart(sessions: TerminalSessions, id: SessionId, status: TerminalFeedSnapshot): boolean {
+function canRestart(
+  sessions: TerminalSessions,
+  id: SessionId,
+  status: TerminalFeedSnapshot,
+): boolean {
   return (status.state === 'ended' || status.state === 'failed') && sessions.canRestart(id);
-}
-
-/** The keyboard goes into a terminal the user started when it is not somewhere else: nowhere in particular (the page after a click), or in the panel (its `+`, its empty state's button, its tabs). */
-function focusIsFree(): boolean {
-  const active = document.activeElement;
-  return active === null || active === document.body || active.closest('[data-shell-region="panel"]') !== null;
 }
 
 type TerminalBodyProps = {
@@ -164,23 +176,45 @@ type TerminalBodyProps = {
 };
 
 /**
- * The body of a Terminal session. A session with no feed (restored from the last run: the host keeps no output across a restart, or its terminal is not adopted yet) has nothing to draw: it says that the earlier output is gone
+ * The body of a Terminal session. A session with no feed (restored from the last run: the host keeps no output across a restart, or its terminal is not adopted yet) has nothing to draw: it says that the terminal is looked for, or could not be read, or else that the earlier output is gone
  * and how to get a shell again, in the empty state the panel has for it, and draws the screen when the registry gives it a feed.
  */
-export function TerminalBody({ sessions, session, visible, load, screenReader, preferences, bells, pastes, name, onNewHere, onSplit, canSplit }: TerminalBodyProps) {
+export function TerminalBody({
+  sessions,
+  session,
+  visible,
+  load,
+  screenReader,
+  preferences,
+  bells,
+  pastes,
+  name,
+  onNewHere,
+  onSplit,
+  canSplit,
+}: TerminalBodyProps) {
   const feed = useSyncExternalStore(sessions.subscribeFeeds, () => sessions.feedOf(session.id));
   // The person pressed a control in the lane (Take it back) and wants the keyboard in the screen the registry makes for it: the request lives here, which that screen does not replace.
-  const keyboard = useRef(false);
+  const keyboard = useRef<Element | null>(null);
   if (feed === undefined) {
-    return <PanelEmpty icon={TERMINAL_ICON} title={TERMINAL_GONE.title} hint={TERMINAL_GONE.hint} />;
+    // Nothing is said of a saved terminal that the host has not spoken of (`createTerminals`).
+    const said =
+      session.state === 'starting'
+        ? TERMINAL_SOUGHT
+        : session.cause === UNREAD_CAUSE
+          ? TERMINAL_UNREAD
+          : TERMINAL_GONE;
+    return (
+      <GoneSession session={session} icon={TERMINAL_ICON} title={said.title} hint={said.hint} />
+    );
   }
 
   const takeBack = () => {
-    keyboard.current = true;
+    keyboard.current = document.activeElement;
     // The registry says whether it gave the session another feed. A press that left the feed as it was leaves no new screen to take the keyboard, and the request must not wait for another feed that comes by itself.
     void sessions.takeBack(session.id).then((swapped) => {
       if (!swapped) {
-        keyboard.current = false;
+        keyboard.current = null;
       }
     });
   };
@@ -188,19 +222,25 @@ export function TerminalBody({ sessions, session, visible, load, screenReader, p
   // The person restarts the session (the lane's Restart, or Enter in its screen) and wants the keyboard in the new shell: the request lives here, which the screen that goes on with the new feed does not replace. A press that starts nothing
   // leaves no request behind.
   const restart = (): boolean => {
-    keyboard.current = true;
+    keyboard.current = document.activeElement;
     const done = sessions.restart(session.id);
     if (!done) {
-      keyboard.current = false;
+      keyboard.current = null;
     }
 
     return done;
   };
 
   const takeKeyboard = () => {
-    const asked = keyboard.current;
-    keyboard.current = false;
-    return asked;
+    const owner = keyboard.current;
+    keyboard.current = null;
+    // Replacing the screen removes its focused control. A different control,
+    // even another panel button, is a new choice and keeps the keyboard.
+    return (
+      owner !== null &&
+      (document.activeElement === owner ||
+        (!owner.isConnected && document.activeElement === document.body))
+    );
   };
 
   return (
@@ -249,13 +289,31 @@ type TerminalViewProps = {
   readonly canSplit: boolean;
 };
 
-function TerminalView({ sessions, session, feed, visible, load, screenReader, preferences, bells, pastes, name, takeBack, restart, takeKeyboard, onNewHere, onSplit, canSplit }: TerminalViewProps) {
+function TerminalView({
+  sessions,
+  session,
+  feed,
+  visible,
+  load,
+  screenReader,
+  preferences,
+  bells,
+  pastes,
+  name,
+  takeBack,
+  restart,
+  takeKeyboard,
+  onNewHere,
+  onSplit,
+  canSplit,
+}: TerminalViewProps) {
   const host = useRef<HTMLDivElement>(null);
   const room = usePaneRoom();
   const seat = usePaneSeat();
   const hintId = useId();
   const platform = platformOf(navigator);
-  const label = name ?? (session.scope === '' ? session.title : `${session.title} · ${session.scope}`);
+  const label =
+    name ?? (session.scope === '' ? session.title : `${session.title} · ${session.scope}`);
   // In a group of panes the input says which pane it is in and how many there are, so that a screen reader announces it when the keyboard arrives (the pane chords).
   const input = `Terminal input, ${seat === null || seat.count < 2 ? '' : `pane ${String(seat.index + 1)} of ${String(seat.count)}, `}${label}`;
   // The find bar's session is made before the screen: the screen's keys (the find chord, F3, Escape) open the bar, step the find and close the bar through it, and `useTerminalFind` below draws the bar once the screen is there.
@@ -267,15 +325,27 @@ function TerminalView({ sessions, session, feed, visible, load, screenReader, pr
       feed,
       load,
       // The swatches are in the body, around the screen's element: found from it, so no ref is read while this renders.
-      appearance: (element) => readAppearance(element.closest('[data-shell-part="terminalBody"]') ?? element, preferences?.getSnapshot()),
+      appearance: (element) =>
+        readAppearance(
+          element.closest('[data-shell-part="terminalBody"]') ?? element,
+          preferences?.getSnapshot(),
+        ),
       preferences,
       layout: async () => readLayout(navigator as KeyboardHost),
       onBell: () => {
         bells?.ring(session.id);
       },
-      askPaste: pastes === undefined ? undefined : (request) => {
-        pastes.ask({ ...request, name: label, owner: session.id });
-      },
+      askPaste:
+        pastes === undefined
+          ? undefined
+          : (request) => {
+              pastes.ask({
+                ...request,
+                name: label,
+                of: keyOf(session.context),
+                owner: session.id,
+              });
+            },
       platform,
       label: input,
       descriptionId: hintId,
@@ -317,10 +387,15 @@ function TerminalView({ sessions, session, feed, visible, load, screenReader, pr
   // The lane reads the feed's status only while the body is on screen: this listener is the lane's, and it is released while the body is hidden. The screen keeps its own (it goes on reading and acknowledging while hidden), besides the registry's.
   const status = useSyncExternalStore(visible ? feed.subscribe : nothing, feed.getSnapshot);
   // The description says whether the output is read aloud: the same rule as the lane, so a hidden body holds no listener on the window's choice, and reads it again when it is shown.
-  const reading = useSyncExternalStore(visible ? screenReader.subscribe : nothing, screenReader.getSnapshot);
+  const reading = useSyncExternalStore(
+    visible ? screenReader.subscribe : nothing,
+    screenReader.getSnapshot,
+  );
   const [copies, setCopies] = useState(0);
   const [copied, setCopied] = useState(false);
-  const [announcement, setAnnouncement] = useState<{ readonly id: number; readonly text: string } | undefined>(undefined);
+  const [announcement, setAnnouncement] = useState<
+    { readonly id: number; readonly text: string } | undefined
+  >(undefined);
 
   // The element the emulator draws in is this component's; the screen is gone with it (once), and so are the emulator and its listeners.
   useEffect(() => {
@@ -383,21 +458,27 @@ function TerminalView({ sessions, session, feed, visible, load, screenReader, pr
 
   // The user started this session and wants to type in it (S116a), or pressed Take it back in the lane and wants to type in the terminal the registry made a screen for: once its screen is there and its process is, the
   // keyboard goes in, unless the person went somewhere else meanwhile. Both requests are spent when the keyboard is due, wherever it goes.
-  const running = status.state === 'running';
+  // Finished screens still accept pane navigation for scrollback and restart.
+  const canEnter =
+    status.state === 'running' || status.state === 'ended' || status.state === 'failed';
+  // A press can ask for the keyboard of a terminal that is already on screen and running (the same command pressed twice, its tab chosen again): nothing else changes for this body then, so it watches the panel's asks and wakes on one.
+  const keyboardAsked = useSyncExternalStore(sessions.subscribeKeyboard, sessions.keyboardAsks);
   useEffect(() => {
-    if (!visible || !view.ready || !running) {
+    if (!visible || !view.ready || !canEnter) {
       return;
     }
 
     const started = sessions.takeFocus(session.id);
     const pressed = takeKeyboard();
-    if ((started || pressed) && focusIsFree()) {
+    if (started || (pressed && focusIsFree())) {
       screen.focus();
     }
-  }, [screen, sessions, session.id, visible, view.ready, running, takeKeyboard]);
+  }, [screen, sessions, session.id, visible, view.ready, canEnter, takeKeyboard, keyboardAsked]);
   // A request to show a command (the finished-command notice's Show): once this body is on screen and its screen is there, the view moves to the command, and the keyboard goes in the terminal, which the person asked for by pressing Show,
   // wherever it was. The registry keeps the request until it is taken; a command the screen no longer holds is said, and the request is spent all the same.
-  const jump = useSyncExternalStore(sessions.subscribeJumps, () => sessions.pendingJump(session.id));
+  const jump = useSyncExternalStore(sessions.subscribeJumps, () =>
+    sessions.pendingJump(session.id),
+  );
   useEffect(() => {
     if (jump === undefined || !visible || !view.ready) {
       return;
@@ -411,7 +492,9 @@ function TerminalView({ sessions, session, feed, visible, load, screenReader, pr
     }
   }, [screen, sessions, session.id, jump, visible, view.ready]);
   // A request for the accessible scrollback view (the palette's command): once this body is on screen and its screen is there, the view opens and takes the keyboard. A request for a body that is not shown waits for it.
-  const readingAsked = useSyncExternalStore(sessions.subscribeReadings, () => sessions.pendingReading(session.id));
+  const readingAsked = useSyncExternalStore(sessions.subscribeReadings, () =>
+    sessions.pendingReading(session.id),
+  );
   useEffect(() => {
     if (readingAsked && visible && view.ready && sessions.takeReading(session.id)) {
       openReaderNow();
@@ -466,14 +549,15 @@ function TerminalView({ sessions, session, feed, visible, load, screenReader, pr
 
   // The context menu on the window's menu host and the links in the output (T3a): the screen's element carries the menu's trigger, Find is the bar's, and Copy is the toolbar's own copy, so it confirms itself the same way. A link's
   // tooltip is drawn where the pointer is on one, and the screen is given links only when the window can open an address.
-  const here = onNewHere === undefined
-    ? undefined
-    : {
-      open: () => {
-        onNewHere(session.id);
-      },
-      available: feed.directory !== undefined,
-    };
+  const here =
+    onNewHere === undefined
+      ? undefined
+      : {
+          open: () => {
+            onNewHere(session.id);
+          },
+          available: feed.directory !== undefined,
+        };
   // The file links (#696 steps 4 and 5): the session's feed resolves a candidate on the host's disk (a terminal of a plugin has no such feed: no file links), and following one is the host's `openFile` (the window's default reveals the file in the
   // file manager and copies the path; an editor registers its own). The terminal never calls the reveal binding itself.
   const fileLinks = useMemo(
@@ -481,7 +565,10 @@ function TerminalView({ sessions, session, feed, visible, load, screenReader, pr
       feed,
       fileManager: fileManagerName(navigator.platform),
       openFile: (file: ResolvedFile) => {
-        void sessions.openFile({ path: file.path, line: file.line, col: file.col }, { session: session.id, rowDirectory: file.rowDirectory ?? '' });
+        void sessions.openFile(
+          { path: file.path, line: file.line, col: file.col },
+          { session: session.id, rowDirectory: file.rowDirectory ?? '' },
+        );
       },
     }),
     [feed, sessions, session.id],
@@ -501,85 +588,147 @@ function TerminalView({ sessions, session, feed, visible, load, screenReader, pr
       ...(viewFiles === undefined
         ? {}
         : {
-          files: { ...viewFiles, open: fileLinks.openFile, fileManager: fileLinks.fileManager },
-        }),
+            files: { ...viewFiles, open: fileLinks.openFile, fileManager: fileLinks.fileManager },
+          }),
     };
   }, [sessions, viewFiles, fileLinks]);
-  const menu = useTerminalMenu({ sessionId: session.id, screen, status, openFind: find.open, copy, here, links: menuLinks });
+  const splitReason =
+    onSplit === undefined
+      ? undefined
+      : !canSplit
+        ? NO_DIRECTORY
+        : room === null
+          ? NO_PANES
+          : room.fits
+            ? undefined
+            : NO_ROOM;
+  const splitNow =
+    onSplit === undefined || room === null || splitReason !== undefined
+      ? undefined
+      : () => {
+          onSplit(session.id, room.extent());
+        };
+  const other = useOtherPage(session.context);
+  const panel = useOptionalPanel();
+  const { route } = session;
+  const connection = session.context?.connection?.name;
+  const shows =
+    other === undefined || route === undefined || panel === null ? undefined : connection;
+  const showPage = () => {
+    if (route !== undefined) {
+      panel?.linkOf(route).open(PRESS);
+    }
+  };
+  const besideEntry = useBesideEntry(session.id);
+  const menu = useTerminalMenu({
+    mend: takeable
+      ? { label: 'Take it back', run: takeBack }
+      : restartable
+        ? { label: 'Restart', run: restartNow }
+        : undefined,
+    show: shows === undefined ? undefined : { label: `Show ${shows}`, run: showPage },
+    beside:
+      besideEntry === undefined
+        ? undefined
+        : {
+            label: besideEntry.label,
+            ...(besideEntry.reason === undefined
+              ? { run: besideEntry.run }
+              : { reason: besideEntry.reason }),
+          },
+    rename:
+      renaming === null
+        ? undefined
+        : session.held === true
+          ? { reason: HELD_RENAME }
+          : { run: rename },
+    split:
+      splitNow !== undefined
+        ? { run: splitNow }
+        : splitReason === undefined
+          ? undefined
+          : { reason: splitReason },
+    sessionId: session.id,
+    screen,
+    status,
+    openFind: find.open,
+    copy,
+    here,
+    links: menuLinks,
+  });
   // The marks of the shell's integration: the tooltip of a command's mark, and what a jump or a selection did said in the live region.
   const gutter = useCommandGutter({ screen, say });
 
-  const lane = view.error === undefined ? laneOf(status) : { words: 'The terminal view could not be loaded.', note: `${view.error}.` };
+  const own =
+    view.error === undefined
+      ? laneOf(status)
+      : { words: 'The terminal view could not be loaded.', note: `${view.error}.` };
+  // A shell that its connection's move ended says that, and not only that it ended.
+  const lane =
+    session.moved !== undefined && (session.state === 'ended' || session.state === 'failed')
+      ? { words: own.words, note: session.moved }
+      : own;
   const tier = integrationWords(status);
   const toggle = useCommandChord('host.panel.toggle', { platform, native: true });
   const hint = `Escape and Tab go to the shell. Press F6 to move to the next part of the window${platform === 'mac' && toggle !== undefined ? `, or ${toggle.text} to hide the panel` : ''}. ${screenReaderWords(reading, platform)} ${accessibleViewWords(platform)}${tier === undefined ? '' : ` Shell integration. ${tier.text}`}`;
+
+  const seatInBar = useStatusSeat(visible && (seat === null || seat.active));
+  const said = lane.words === '' ? 'Running' : lane.words;
 
   return (
     // The keyboard comes in: the file links of the lines in view are asked about now, so that the first Open link of a person who never touches the pointer already lists them (the host answers from its cache of 10 s).
     <div
       className={styles.terminal}
       data-shell-part="terminalBody"
+      data-shell-keyboard="own"
       onFocus={() => {
         void viewFiles?.warm();
       }}
     >
-      <div className={styles.tools} data-shell-part="terminalTools">
-        <TerminalToolbar
-          selected={view.selected}
-          copied={copied}
-          finding={find.isOpen}
-          platform={platform}
-          onFind={find.isOpen ? find.close : find.open}
-          onClear={() => {
-            screen.clear();
-          }}
-          onCopy={copy}
-          onRename={renaming === null || session.held === true ? undefined : rename}
-          renameReason={session.held === true ? HELD_RENAME : undefined}
-          onSplit={
-            onSplit === undefined || room === null || !room.fits || !canSplit
-              ? undefined
-              : () => {
-                onSplit(session.id, room.extent());
-              }
-          }
-          splitReason={onSplit === undefined ? undefined : !canSplit ? NO_DIRECTORY : room === null ? NO_PANES : NO_ROOM}
-        />
-      </div>
+      <TerminalRow
+        session={session}
+        other={other}
+        lane={lane}
+        onTakeBack={takeable ? takeBack : undefined}
+        onRestart={restartable ? restartNow : undefined}
+        shows={shows}
+        onShow={showPage}
+        menu={menu.button}
+        selected={view.selected}
+        copied={copied}
+        finding={find.isOpen}
+        platform={platform}
+        onFind={find.isOpen ? find.close : find.open}
+        onClear={() => {
+          screen.clear();
+        }}
+        onCopy={copy}
+        onRename={renaming === null || session.held === true ? undefined : rename}
+        renameReason={session.held === true ? HELD_RENAME : undefined}
+        onSplit={splitNow}
+        splitReason={splitReason}
+      />
       <div className={styles.main}>
-        <div ref={host} className={styles.screen} data-shell-part="terminalScreen" tabIndex={-1} {...menu.host} />
+        <div
+          ref={host}
+          className={styles.screen}
+          data-shell-part="terminalScreen"
+          tabIndex={-1}
+          {...menu.host}
+        />
         {find.element}
         {reader.element}
         {links.element}
         {gutter.element}
-        <div className={styles.lane} role="status" data-shell-part="terminalLane">
-          {lane.words === '' ? null : (
-            <>
-              <span className={styles.laneWords}>{lane.words}</span>
-              {lane.note === '' ? null : (
-                <>
-                  {' '}
-                  <span className={styles.laneNote}>{lane.note}</span>
-                </>
-              )}
-            </>
-          )}
-          {takeable ? (
-            <div className={styles.laneActions}>
-              <Button size="row" data-shell-part="terminalTakeBack" onClick={takeBack}>
-                Take it back
-              </Button>
-            </div>
-          ) : null}
-          {restartable ? (
-            <div className={styles.laneActions}>
-              <Button size="row" data-shell-part="terminalRestart" onClick={restartNow}>
-                Restart
-              </Button>
-            </div>
-          ) : null}
-        </div>
       </div>
+      {seatInBar === null
+        ? null
+        : createPortal(
+            <span className={styles.said}>
+              <span>{said}</span>
+            </span>,
+            seatInBar,
+          )}
       <span id={hintId} className={styles.hint}>
         {hint}
       </span>

@@ -54,7 +54,7 @@ func TestAStartDirectoryThatIsAFileOrGoneOrRelativeStartsNothing(t *testing.T) {
 	for name, cwd := range map[string]string{"file": file, "gone": gone, "below a file": file + string(filepath.Separator) + "..", "relative": "work/link"} {
 		t.Run(name, func(t *testing.T) {
 			before := len(m.running())
-			_, err := m.Start(Options{Command: []string{sh(t)}, Cwd: cwd}, nil)
+			_, err := m.Start(Options{Command: []string{sh(t)}, Cwd: cwd})
 			problem := appErr(t, err)
 			assert.Equal(t, "INVALID_REQUEST", problem.Code)
 			assert.Contains(t, problem.Detail, "cwd", "the detail names cwd")
@@ -82,7 +82,7 @@ func TestEveryShellStartedThroughALinkAndDotDotIsWhereTheSystemLeadsThePath(t *t
 			}
 			m, rec := newTestManager(t)
 			require.NoError(t, os.WriteFile(filepath.Join(os.Getenv("HOME"), ".zshrc"), nil, 0o600), "zsh asks a user with no startup file to set one up")
-			info, startErr := m.Start(Options{Command: []string{path, "-c", "echo a-$(pwd)-a; echo b-$(pwd -P)-b; cd .; echo c-$(pwd -P)-c; echo d-$(pwd)-d; echo end"}, Cwd: requested}, nil)
+			info, startErr := m.Start(Options{Command: []string{path, "-c", "echo a-$(pwd)-a; echo b-$(pwd -P)-b; cd .; echo c-$(pwd -P)-c; echo d-$(pwd)-d; echo end"}, Cwd: requested})
 			require.NoError(t, startErr)
 			text := rec.waitFor(t, info.ID, "end")
 			assert.Contains(t, text, "a-"+data+"-a", "pwd")

@@ -1,6 +1,10 @@
 package diagnostics
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
+)
 
 const pluginDimension = "plugin"
 
@@ -12,6 +16,14 @@ func SourceAudienceClasses() [4]string {
 
 func safeProtocolDimension(key, value string) bool {
 	switch key {
+	case string(telemetrykeys.AttrProcessType):
+		return slices.Contains(telemetrykeys.ProcessTypeValues, value)
+	case string(telemetrykeys.AttrAppState):
+		return slices.Contains(telemetrykeys.AppStateValues, value)
+	case string(telemetrykeys.AttrDisplayRefreshClass):
+		return slices.Contains(telemetrykeys.DisplayRefreshClassValues, value)
+	case string(telemetrykeys.AttrUISurface):
+		return slices.Contains(telemetrykeys.UISurfaceValues, value)
 	case "audience":
 		classes := SourceAudienceClasses()
 		return slices.Contains(classes[:], value)

@@ -7,8 +7,13 @@ import { activity, type ActivityHandle } from '../shell/activity';
 type Observation = { readers: number; task?: ActivityHandle };
 const observations = new Map<string, Observation>();
 
-export function useRecordingActivity(plugin: string, connection: string, recording: GraphHistoryRecording | undefined) {
-  const key = recording?.connected && !recording.clearing ? JSON.stringify([plugin, connection]) : undefined;
+export function useRecordingActivity(
+  plugin: string,
+  connection: string,
+  recording: GraphHistoryRecording | undefined,
+) {
+  const key =
+    recording?.connected && !recording.clearing ? JSON.stringify([plugin, connection]) : undefined;
   useEffect(() => {
     if (!key) {
       return;
@@ -49,14 +54,17 @@ export function useRecordingActivity(plugin: string, connection: string, recordi
     }
 
     if (!recording.environment || starting > 0) {
-      entry.task ??= activity.start('Starting graph recording');
+      entry.task ??= activity.start('Starting graph recording', key);
       if (!recording.environment) {
         entry.task.update('Waiting for the recording environment');
       } else {
         entry.task.update('Kinds recording', running, running + starting + blocked);
       }
     } else if (entry.task) {
-      entry.task.finish(blocked ? 'failed' : 'done', `${running} recording · ${blocked} stopped, incomplete or interrupted`);
+      entry.task.finish(
+        blocked ? 'failed' : 'done',
+        `${running} recording · ${blocked} stopped, incomplete or interrupted`,
+      );
       delete entry.task;
     }
   }, [key, recording]);

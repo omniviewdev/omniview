@@ -7,13 +7,17 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -31,6 +35,12 @@ type sourceEpochSnapshot struct {
 	Connection string
 	Epoch      uint64
 }
+
+// The host's refusals of a call whose connection changes under it. A plugin's own error is neither, whatever its class.
+var (
+	errRouteChanging = resourcev2.NewError("UNAVAILABLE", "Connection configuration is changing.")
+	errRouteChanged  = resourcev2.NewError("RESET_REQUIRED", "Connection configuration changed.")
+)
 
 // operationGeneration joins native plugin ownership to the actual invocation.
 // A target label is never consulted for authorization, lookup, or source access.
@@ -62,7 +72,7 @@ func (c *controller) operationGenerationExpected(ctx context.Context, pluginID s
 	}
 	if generation.sourceTransitioning(route.Connection) {
 		c.pluginsMu.RUnlock()
-		return nil, nil, nil, nil, resourcev2.NewError("UNAVAILABLE", "Connection configuration is changing.")
+		return nil, nil, nil, nil, errRouteChanging
 	}
 	epoch := sourceEpochSnapshot{Connection: route.Connection, Epoch: generation.sourceEpoch[route.Connection]}
 	provider := generation.provider
@@ -95,28 +105,29 @@ func (c *controller) currentGenerationLocked(ctx context.Context, pluginID strin
 		return resourcev2.NewError("RESET_REQUIRED", "Provider generation retired.")
 	}
 	if epoch, ok := ctx.Value(sourceEpochKey{}).(sourceEpochSnapshot); ok && generation.sourceEpoch[epoch.Connection] != epoch.Epoch {
-		return resourcev2.NewError("RESET_REQUIRED", "Connection configuration changed.")
+		return errRouteChanged
 	}
 	if epoch, ok := ctx.Value(sourceEpochKey{}).(sourceEpochSnapshot); ok && generation.sourceTransitioning(epoch.Connection) {
-		return resourcev2.NewError("UNAVAILABLE", "Connection configuration is changing.")
+		return errRouteChanging
 	}
 	return nil
 }
 
 func (c *controller) admitOperationCatalog(ctx context.Context, pluginID string, provider ResourceProvider, generation *pluginState, route resourcev2.AccessRoute, authority, canonicalProvider string, request any) (context.Context, resourcev2.ResourceType, error) {
-	catalog, err := provider.Catalog(ctx, resourcev2.CatalogRequest{Route: route})
+	defer c.beginCatalogRead()()
+	catalog, read, err := c.askCatalog(ctx, provider, resourcev2.CatalogRequest{Route: route, Refresh: false})
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
-	return c.admitFetchedOperationCatalog(ctx, pluginID, generation, route, catalog, authority, canonicalProvider, request, nil)
+	return c.admitFetchedOperationCatalog(ctx, pluginID, generation, route, catalog, read, authority, canonicalProvider, request, nil)
 }
 
-func (c *controller) admitFetchedOperationCatalog(ctx context.Context, pluginID string, generation *pluginState, route resourcev2.AccessRoute, catalog resourcev2.Catalog, authority, canonicalProvider string, request any, expectedCatalog *observedSearchCatalog) (context.Context, resourcev2.ResourceType, error) {
+func (c *controller) admitFetchedOperationCatalog(ctx context.Context, pluginID string, generation *pluginState, route resourcev2.AccessRoute, catalog resourcev2.Catalog, read uint64, authority, canonicalProvider string, request any, expectedCatalog *observedSearchCatalog) (context.Context, resourcev2.ResourceType, error) {
 	expected := catalogBindingExpectation{revision: expectedCatalog, authorityChanges: nil, input: nil}
-	return c.admitBoundOperationCatalog(ctx, pluginID, generation, route, catalog, authority, canonicalProvider, request, expected, nil)
+	return c.admitBoundOperationCatalog(ctx, pluginID, generation, route, catalog, read, authority, canonicalProvider, request, expected, nil)
 }
 
-func (c *controller) admitBoundOperationCatalog(ctx context.Context, pluginID string, generation *pluginState, route resourcev2.AccessRoute, catalog resourcev2.Catalog, authority, canonicalProvider string, request any, expected catalogBindingExpectation, stamp *actions.Stamp) (context.Context, resourcev2.ResourceType, error) {
+func (c *controller) admitBoundOperationCatalog(ctx context.Context, pluginID string, generation *pluginState, route resourcev2.AccessRoute, catalog resourcev2.Catalog, read uint64, authority, canonicalProvider string, request any, expected catalogBindingExpectation, stamp *actions.Stamp) (context.Context, resourcev2.ResourceType, error) {
 	if err := resourcev2.ValidateCatalog(catalog); err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
@@ -126,6 +137,7 @@ func (c *controller) admitBoundOperationCatalog(ctx context.Context, pluginID st
 	if err := c.currentGeneration(ctx, pluginID, generation); err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
+	c.observeReadCatalog(ctx, pluginID, route, captureCatalogAdmission(ctx, generation), catalog, read)
 	// A changed catalog need not support the old plan's operation. Observe
 	// it under the plan's stamp, then require replanning instead of dispatch.
 	changed := expected.revision != nil && catalog.Revision != expected.revision.revision
@@ -137,7 +149,7 @@ func (c *controller) admitBoundOperationCatalog(ctx context.Context, pluginID st
 			return ctx, resourcev2.ResourceType{}, err
 		}
 	}
-	admission := captureCatalogAdmission(ctx, generation)
+	admission := catalogAcquisition{catalogAdmission: captureCatalogAdmission(ctx, generation), read: read}
 	authorities, err := c.resolveCatalogAuthoritySetWithProof(ctx, pluginID, route, catalog, admission, expected)
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err
@@ -149,7 +161,7 @@ func (c *controller) admitBoundOperationCatalog(ctx context.Context, pluginID st
 		return ctx, resourcev2.ResourceType{}, resourcev2.NewError("INVALID_REQUEST", "Request provider is not bound to this route.")
 	}
 	if authorities.byType[descriptor.Type].Authority != authority {
-		return ctx, resourcev2.ResourceType{}, resourcev2.NewError("RESET_REQUIRED", "Request authority is not current for this route.")
+		return ctx, resourcev2.ResourceType{}, errRouteChanged
 	}
 	if stamp != nil {
 		*stamp = admission.actionStamp(authorities.stamp, authorities.binding, authorities.authorityChanges)
@@ -162,9 +174,8 @@ func (c *controller) Get(ctx context.Context, pluginID string, input HostGetRequ
 		ctx,
 		"resource.Get",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", input.Request.Route.Connection),
+		telemetryutil.ConnectionID(input.Request.Route.Connection),
 		attribute.String("resource_type", input.Request.Reference.Address.Type),
-		attribute.String("resource_id", input.Request.Reference.Address.ID),
 	)
 	defer end(&retErr)
 	ctx = telemetry.WithPlugin(ctx, pluginID)
@@ -225,7 +236,7 @@ func (c *controller) getAdmitted(ctx context.Context, pluginID string, input *Ho
 	record, err := getter.Get(ctx, request)
 	if err != nil {
 		check.noteGetFailure(err)
-		c.checkConnectionError(pluginID, err)
+		c.checkConnectionError(pluginID, generation, err)
 		return noRecord, err
 	}
 	if err = resourcev2.ValidateOperationResult(request, record, descriptor); err != nil {
@@ -287,6 +298,7 @@ func exactReadTarget(request resourcev2.GetRequest, descriptor resourcev2.Resour
 }
 
 func (c *controller) Enumerate(ctx context.Context, pluginID string, input HostEnumerateRequest) (HostSourcePage, error) {
+	defer c.pageLoading(ctx, pluginID, input.Request.Target.Route.Connection)()
 	return c.enumerate(ctx, pluginID, input, nil, nil)
 }
 
@@ -309,7 +321,7 @@ func (c *controller) enumerate(ctx context.Context, pluginID string, input HostE
 		ctx,
 		"resource.Enumerate",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", input.Request.Target.Route.Connection),
+		telemetryutil.ConnectionID(input.Request.Target.Route.Connection),
 		attribute.String("resource_type", input.Request.Target.Type),
 	)
 	var err error
@@ -435,6 +447,13 @@ func (c *controller) enumeratePage(ctx context.Context, pluginID string, input H
 	if search.shared.page != nil {
 		return c.handOffPage(ctx, pluginID, generation, request, search, admission)
 	}
+	held, isHeld, err := c.heldInventoryPage(ctx, pluginID, generation, descriptor, search.inventory, request)
+	if err != nil {
+		return empty, err
+	}
+	if isHeld {
+		return c.admitInventoryPage(ctx, search.inventory, held, admission)
+	}
 	reach, release := search.reach(ctx, generation)
 	page, err := enumerator.Enumerate(reach, request)
 	cut := reach.Err() != nil
@@ -442,7 +461,7 @@ func (c *controller) enumeratePage(ctx context.Context, pluginID string, input H
 	if err != nil {
 		search.keepFailure(cut, err, false)
 		search.failure(ctx, c, pluginID, generation, request.Target, err)
-		c.checkConnectionError(pluginID, err)
+		c.checkConnectionError(pluginID, generation, err)
 		return empty, err
 	}
 	if err = resourcev2.ValidateOperationResult(request, page, descriptor); err != nil {
@@ -454,12 +473,8 @@ func (c *controller) enumeratePage(ctx context.Context, pluginID string, input H
 		return empty, err
 	}
 	if search.inventory != nil {
-		*admission, err = c.observeInventoryPage(ctx, search.inventory, page)
-		if err != nil {
-			return empty, err
-		}
 		telemetry.RecordResourceRecords(ctx, "enumerate", int64(len(page.Records)))
-		return HostSourcePage{Records: nil, SourcePage: sourcePageMetadata(page)}, nil
+		return c.admitInventoryPage(ctx, search.inventory, page, admission)
 	}
 	out, err := c.hostPage(ctx, generation, input.TargetID, request.Target, page)
 	if err != nil {
@@ -478,7 +493,7 @@ func (c *controller) NativeQuery(ctx context.Context, pluginID string, input Hos
 		ctx,
 		"resource.NativeQuery",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", input.Request.Target.Route.Connection),
+		telemetryutil.ConnectionID(input.Request.Target.Route.Connection),
 		attribute.String("resource_type", input.Request.Target.Type),
 	)
 	defer end(&retErr)
@@ -522,7 +537,7 @@ func (c *controller) NativeQuery(ctx context.Context, pluginID string, input Hos
 	page, err := querier.NativeQuery(ctx, request)
 	if err != nil {
 		c.observeSearchPageFailure(ctx, pluginID, generation, request.Target, searchCatalog, searchRead, err)
-		c.checkConnectionError(pluginID, err)
+		c.checkConnectionError(pluginID, generation, err)
 		return _result, err
 	}
 	if err := resourcev2.ValidateOperationResult(request, page, descriptor); err != nil {
@@ -569,9 +584,8 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 		ctx,
 		"resource.Mutate",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", request.Route.Connection),
+		telemetryutil.ConnectionID(request.Route.Connection),
 		attribute.String("resource_type", request.Reference.Address.Type),
-		attribute.String("resource_id", request.Reference.Address.ID),
 	)
 	defer end(&retErr)
 	ctx = telemetry.WithPlugin(ctx, pluginID)
@@ -579,7 +593,13 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 	defer func() { op.End(retErr) }()
 	var sent bool
 	var consent *actions.DeleteConsent
-	defer func() { finishMutation(retErr, sent, consent) }()
+	defer func() {
+		deletion := request.Operation == string(resourcev2.OperationDelete)
+		finishMutation(retErr, sent, deletion, consent)
+		if sent && !deletion && !request.DryRun { // The end of a delete is that of its run.
+			c.sources.wroteWithoutRun(pluginID, request)
+		}
+	}()
 	ctx, err := c.admit(ctx, "resource.Mutate", mutationTarget(pluginID, request))
 	if err != nil {
 		return _result, err
@@ -587,6 +607,12 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 	defer finishResource(ctx, &retErr)
 	if err := resourcev2.ValidateMutationRequest(request); err != nil {
 		return _result, err
+	}
+	// Not an update: its CONFLICT is of the revision that it was made from.
+	if request.Operation == string(resourcev2.OperationDelete) {
+		if err = (actionHost{c}).ConnectionMoved(pluginID, request.Route.Connection); err != nil {
+			return _result, err
+		}
 	}
 	provider, generation, ctx, cleanup, err := c.operationGeneration(ctx, pluginID, request.Route)
 	if err != nil {
@@ -603,36 +629,85 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 		return _result, err
 	}
 	needsConsent := human && actions.MutationRequiresConfirmation(request.Operation)
+	if request.Operation == mutationUpdate {
+		// The schema that guards the update is read under the catalog that admits it, not another of its own.
+		var release func()
+		ctx, release = WithReleasableAdmissionBatch(ctx)
+		defer release()
+	}
 	source := actionCatalogSource{ctrl: c, plugin: pluginID, route: request.Route, provider: provider, admission: captureCatalogAdmission(ctx, generation)}
 	var stamp actions.Stamp
-	var proof *actions.Stamp
-	if needsConsent {
-		proof = &stamp
-	}
-	ctx, descriptor, err := c.admitMutation(ctx, source, request, proof)
+	unread := ctx
+	ctx, descriptor, err := c.admitMutation(ctx, source, request, &stamp)
 	if err != nil {
 		return _result, err
 	}
 
 	if needsConsent {
-		request, descriptor, consent, err = c.confirmDelete(ctx, source, stamp, request, descriptor)
+		request, descriptor, consent, err = c.confirmDelete(unread, source, &stamp, request, descriptor)
 		if err != nil {
 			return _result, err
 		}
+		ctx = resourcev2.WithCatalogRevision(unread, stamp.Revision)
+	}
+	stillCleared := func() error { return nil }
+	if request.Operation == mutationUpdate {
+		if request, stillCleared, err = c.guardWriteOnly(ctx, source, generation, descriptor, request, stamp); err != nil {
+			return _result, err
+		}
+	}
+	var proof *actions.Stamp
+	if needsConsent {
+		proof = &stamp
 	}
 	if err = c.commitMutation(ctx, source, proof, human, consent); err != nil {
+		return _result, err
+	}
+	// Last: the recheck above can wait, and what cleared an update can change while it does.
+	if err = stillCleared(); err != nil {
+		return _result, err
+	}
+	// Nothing else ends a write that no window's call ends.
+	write, stop := context.WithTimeout(ctx, actions.ExecutionDeadline)
+	defer stop()
+	write, answered, err := c.AwaitWrite(write, pluginID, "", writeLabel(request), nil)
+	defer answered()
+	if err != nil {
+		return _result, err
+	}
+	pass, err := c.mayWrite(write, pluginID, request.Route.Connection)
+	if err != nil {
+		return _result, err
+	}
+	// From here the window's call ends it no more; a call that ended before this, while the gate was asked too, sends nothing.
+	if err = actions.KeepRunning(ctx); err != nil {
 		return _result, err
 	}
 	sent = true
 	if request.Operation == string(resourcev2.OperationDelete) {
 		actions.MarkDeleteDispatched(ctx, consent)
 	}
-	result, err := c.dispatchMutation(ctx, source, mutator, request, descriptor)
+	var result resourcev2.Record
+	if needsConsent {
+		var asked offered
+		asked.descriptor, asked.stamp = descriptor, stamp
+		result, err = c.dispatchOnceMore(write, unread, pass, source, mutator, asked, request)
+	} else {
+		result, err = c.dispatchMutation(write, pass, source, mutator, request, descriptor)
+	}
 	if err == nil && request.Operation == string(resourcev2.OperationDelete) &&
 		request.Reference.Incarnation == nil && result.Reference.Incarnation != nil {
 		actions.BindDeleteResultReference(ctx, consent, result.Reference)
 	}
 	return result, err
+}
+
+// writeLabel names a mutation in the question of an end.
+func writeLabel(request resourcev2.MutationRequest) string {
+	if request.Operation == "" {
+		return request.Reference.Address.ID
+	}
+	return strings.ToUpper(request.Operation[:1]) + request.Operation[1:] + " " + request.Reference.Address.ID
 }
 
 // mutationCaller says whether a mutation is a person's, held to the consent and the recheck of a window. The host's own
@@ -649,10 +724,19 @@ func mutationCaller(kind invocation.Kind) (bool, error) {
 	return false, resourcev2.NewError("FORBIDDEN", "Human confirmation requires an admitted window.")
 }
 
-func (c *controller) dispatchMutation(ctx context.Context, source actionCatalogSource, mutator resourcev2.Mutator, request resourcev2.MutationRequest, descriptor resourcev2.ResourceType) (resourcev2.Record, error) {
+// mayWrite asks the gate for one write on a connection of the plugin, before anything notes it as sent. ctx is the context the write is sent on.
+func (c *controller) mayWrite(ctx context.Context, pluginID, connectionID string) (writegate.Pass, error) {
+	return c.WriteGate().Ask(ctx, pluginID, connectionID, writegate.Write)
+}
+
+// dispatchMutation makes the one call of a mutation to the plugin.
+func (c *controller) dispatchMutation(ctx context.Context, pass writegate.Pass, source actionCatalogSource, mutator resourcev2.Mutator, request resourcev2.MutationRequest, descriptor resourcev2.ResourceType) (resourcev2.Record, error) {
+	if err := pass.Take(source.plugin, request.Route.Connection); err != nil {
+		return resourcev2.Record{}, actions.MarkRefused(err)
+	}
 	record, err := mutator.Mutate(ctx, request)
 	if err != nil {
-		return resourcev2.Record{}, err
+		return resourcev2.Record{}, actions.MarkRefused(err)
 	}
 	if err := resourcev2.ValidateOperationResult(request, record, descriptor); err != nil {
 		return resourcev2.Record{}, err
@@ -667,14 +751,58 @@ func (c *controller) dispatchMutation(ctx context.Context, source actionCatalogS
 	return record, nil
 }
 
-func finishMutation(err error, sent bool, consent *actions.DeleteConsent) {
+// sendAgainWithin is how soon a plugin's refusal must come for its write to go out again: a yes is not for long, and a plugin reads its catalog first.
+const sendAgainWithin = 5 * time.Second
+
+// dispatchOnceMore sends a write that a person said yes to, and sends it a second time where the plugin proves that it did not make it because the catalog
+// had moved, and the same change is offered under another one now. unread is ctx without a revision of the catalog. pass is for the first send: the second
+// asks the gate again.
+func (c *controller) dispatchOnceMore(ctx, unread context.Context, pass writegate.Pass, source actionCatalogSource, mutator resourcev2.Mutator, sent offered, request resourcev2.MutationRequest) (resourcev2.Record, error) {
+	first := time.Now()
+	record, err := c.dispatchMutation(ctx, pass, source, mutator, request, sent.descriptor)
+	if !actions.RefusedForCatalog(err) || time.Since(first) > sendAgainWithin {
+		return record, err
+	}
+	digest, digestErr := deleteDescriptorDigest(sent.descriptor)
+	if digestErr != nil {
+		return record, err
+	}
+	now, lookErr := c.offeredAgain(unread, source, sent.stamp, digest, request)
+	if lookErr != nil || now.stamp.Revision == sent.stamp.Revision || c.finalMutationFence(unread, source, now.stamp) != nil {
+		return record, err
+	}
+	// What ends the write (ctx) does not end the look, and an end that has a yes lets nothing more start.
+	ended := func() bool {
+		return ctx.Err() != nil || actions.Stopped(ctx) || c.Runs().Refuses(source.plugin, request.Route.Connection) != nil
+	}
+	if ended() {
+		return record, actions.UnsentIfStopped(ctx, err)
+	}
+	pass, refused := c.mayWrite(ctx, source.plugin, request.Route.Connection)
+	switch {
+	case refused != nil:
+		return resourcev2.Record{}, actions.MarkRefused(refused)
+	case ended(): // The gate can wait too.
+		return record, actions.UnsentIfStopped(ctx, err)
+	}
+	return c.dispatchMutation(resourcev2.WithCatalogRevision(ctx, now.stamp.Revision), pass, source, mutator, request, now.descriptor)
+}
+
+func finishMutation(err error, sent, deletion bool, consent *actions.DeleteConsent) {
 	// Called after finishResource: only the native dispatch gate, not any
 	// provider field, can tell us that the mutation was never attempted.
 	var problem *apperror.AppError
 	if errors.As(err, &problem) {
 		problem.NotDispatched = !sent
-		if sent {
+		// Only what does not say how the write ended: a refusal is one, to a person and to an agent's record. A delete takes fewer classes for one.
+		if sent && (deletion && !actions.WriteRefused(problem.Err) || !deletion && actions.WriteUnsettled(problem.Err)) {
+			cause := problem.Err
 			problem.Err = actions.MarkOutcomeUnknown(problem.Err)
+			if deletion {
+				actions.UntoldDeletion(problem, cause)
+			} else {
+				problem.Detail = actions.UntoldChange(problem.Detail)
+			}
 		}
 	}
 	if consent != nil {
@@ -702,53 +830,115 @@ func (c *controller) admitMutation(ctx context.Context, source actionCatalogSour
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
-	catalog, err := source.provider.Catalog(ctx, resourcev2.CatalogRequest{Route: request.Route, Refresh: false})
+	defer c.beginCatalogRead()()
+	catalog, read, err := c.askCatalog(ctx, source.provider, resourcev2.CatalogRequest{Route: request.Route, Refresh: false})
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
 	address := request.Reference.Address
-	return c.admitBoundOperationCatalog(ctx, source.plugin, source.admission.generation, request.Route, catalog, address.Authority, address.Provider, request, expected, stamp)
+	ctx, descriptor, err := c.admitBoundOperationCatalog(ctx, source.plugin, source.admission.generation, request.Route, catalog, read, address.Authority, address.Provider, request, expected, stamp)
+	if batch := admissionBatchFrom(ctx); batch != nil && err == nil {
+		admitted := captureCatalogAdmission(ctx, source.admission.generation)
+		key := admissionBatchKey{plugin: source.plugin, route: request.Route, generation: source.admission.generation, epoch: admitted.epoch, typ: address.Type}
+		batch.store(key, ancillaryCatalogAdmission{catalog: catalog, authority: address.Authority, read: read})
+	}
+	return ctx, descriptor, err
 }
 
-func (c *controller) confirmDelete(ctx context.Context, source actionCatalogSource, stamp actions.Stamp, input resourcev2.MutationRequest, descriptor resourcev2.ResourceType) (resourcev2.MutationRequest, resourcev2.ResourceType, *actions.DeleteConsent, error) {
+// confirmDelete asks the person, and leaves in stamp what the change is offered under after the yes. ctx observes no revision of the catalog.
+func (c *controller) confirmDelete(ctx context.Context, source actionCatalogSource, stamp *actions.Stamp, input resourcev2.MutationRequest, descriptor resourcev2.ResourceType) (resourcev2.MutationRequest, resourcev2.ResourceType, *actions.DeleteConsent, error) {
 	digest, err := deleteDescriptorDigest(descriptor)
 	if err != nil {
 		return input, descriptor, nil, err
 	}
-	if err = source.checkStamp(ctx, stamp); err != nil {
+	if err = source.checkStamp(ctx, *stamp); err != nil {
 		return input, descriptor, nil, err
 	}
 	generation := source.admission.generation
-	owned, consent, err := c.ConfirmDelete(ctx, generation.ctx, generation.generationID, digest, descriptor.DisplayName, stamp.Changes, input)
+	owned, consent, err := c.ConfirmDelete(ctx, generation.ctx, generation.generationID, digest, descriptor.DisplayName, descriptor.DeletesContents, stamp.Changes, input)
 	if err != nil {
 		return input, descriptor, nil, err
 	}
-	descriptor, err = recheckDelete(consent.Context(), source, stamp, digest, owned)
-	return owned, descriptor, consent, err
+	now, err := c.offeredAgain(consent.Context(), source, *stamp, digest, owned)
+	if err == nil {
+		*stamp = now.stamp
+	}
+	return owned, now.descriptor, consent, err
 }
 
-func recheckDelete(ctx context.Context, source actionCatalogSource, stamp actions.Stamp, digest string, request resourcev2.MutationRequest) (resourcev2.ResourceType, error) {
+// offered is a change as the route offers it: the catalog, its type and the stamp of both.
+type offered struct {
+	catalog    resourcev2.Catalog
+	descriptor resourcev2.ResourceType
+	stamp      actions.Stamp
+}
+
+// offeredAgain reads after a person's yes what the route offers now. The yes is held to the type it was given for (digest), on the same system and by
+// the same start of the plugin and the connection. What else came to the catalog or left it says nothing of the change. ctx observes no earlier
+// revision of the catalog: the caller goes on under the one that is answered.
+func (c *controller) offeredAgain(ctx context.Context, source actionCatalogSource, asked actions.Stamp, digest string, request resourcev2.MutationRequest) (offered, error) {
+	var now offered
+	err := actions.LookUntilStill(ctx, func() (bool, error) {
+		var moving bool
+		var err error
+		if now, moving, err = c.readOffer(ctx, source, asked, digest, request); err == nil && source.checkStamp(ctx, now.stamp) != nil {
+			return true, errCatalogRevisionChanged
+		}
+		return moving, err
+	})
+	return now, err
+}
+
+// readOffer is one look of offeredAgain. True says that the host was taking over another catalog meanwhile, so that another look can answer.
+func (c *controller) readOffer(ctx context.Context, source actionCatalogSource, asked actions.Stamp, digest string, request resourcev2.MutationRequest) (offered, bool, error) {
+	var none offered
 	if err := invocation.Recheck(ctx); err != nil {
-		return resourcev2.ResourceType{}, err
+		return none, false, err
 	}
-	catalog, err := currentDeleteCatalog(ctx, source, stamp)
+	expected, err := mutationCatalogExpectation(ctx, source)
 	if err != nil {
-		return resourcev2.ResourceType{}, err
+		return none, false, err
 	}
-	return verifyDeleteDescriptor(catalog, digest, request)
+	defer c.beginCatalogRead()()
+	catalog, read, err := c.askCatalog(ctx, source.provider, resourcev2.CatalogRequest{Route: source.route, Refresh: false})
+	if err != nil {
+		return none, false, err
+	}
+	if err = resourcev2.ValidateCatalog(catalog); err != nil {
+		return none, false, err
+	}
+	descriptor, err := verifyDeleteDescriptor(catalog, digest, request)
+	if err != nil {
+		c.observeReadCatalog(ctx, source.plugin, source.route, source.admission, catalog, read)
+		return none, false, err
+	}
+	now := offered{catalog: catalog, descriptor: descriptor, stamp: asked}
+	if catalog.Revision == asked.Revision && source.checkStamp(ctx, asked) == nil {
+		return now, false, nil
+	}
+	address := request.Reference.Address
+	if _, _, err = c.admitBoundOperationCatalog(ctx, source.plugin, source.admission.generation, source.route, catalog, read, address.Authority, address.Provider, request, expected, &now.stamp); err != nil {
+		return none, resourcev2.ErrorCode(err) == scopeCodeResetRequired, err
+	}
+	if now.stamp.Generation != asked.Generation || now.stamp.Epoch != asked.Epoch || now.stamp.Binding != asked.Binding {
+		return none, false, errCatalogRevisionChanged
+	}
+	return now, false, nil
 }
 
 func currentDeleteCatalog(ctx context.Context, source actionCatalogSource, stamp actions.Stamp) (resourcev2.Catalog, error) {
 	if err := source.checkStamp(ctx, stamp); err != nil {
 		return resourcev2.Catalog{}, err
 	}
-	catalog, err := source.provider.Catalog(ctx, resourcev2.CatalogRequest{Route: source.route, Refresh: false})
+	defer source.ctrl.beginCatalogRead()()
+	catalog, read, err := source.ctrl.askCatalog(ctx, source.provider, resourcev2.CatalogRequest{Route: source.route, Refresh: false})
 	if err != nil {
 		return resourcev2.Catalog{}, err
 	}
 	if err = resourcev2.ValidateCatalog(catalog); err != nil {
 		return resourcev2.Catalog{}, err
 	}
+	source.ctrl.observeReadCatalog(ctx, source.plugin, source.route, source.admission, catalog, read)
 	if err = checkObservedCatalog(ctx, source.plugin, source.route, catalog); err != nil {
 		return resourcev2.Catalog{}, err
 	}
@@ -771,6 +961,12 @@ func (c *controller) commitMutation(ctx context.Context, source actionCatalogSou
 	if consent != nil {
 		ctx = consent.Context()
 	}
+	if stamp != nil {
+		if err := c.finalMutationFence(ctx, source, *stamp); err != nil {
+			return err
+		}
+		return consent.Commit()
+	}
 	if human {
 		if err := invocation.Recheck(ctx); err != nil {
 			return err
@@ -779,17 +975,23 @@ func (c *controller) commitMutation(ctx context.Context, source actionCatalogSou
 	if c.Runs().Blocked(source.plugin) {
 		return resourcev2.NewError("UNAVAILABLE", "Provider generation retired.")
 	}
-	if stamp != nil {
-		if err := source.checkStamp(ctx, *stamp); err != nil {
-			return err
-		}
-		return consent.Commit()
-	}
 	if _, retained := ctx.Value(observationKey{}).(Observation); retained {
 		_, err := source.stamp(ctx)
 		return err
 	}
 	return source.current(ctx)
+}
+
+// finalMutationFence is the last check before a write a person approved is sent, after every read of the catalog: the caller is still admitted, the
+// plugin's generation is live, and the catalog stamp, the connection's epoch included, is the one the person was asked under.
+func (c *controller) finalMutationFence(ctx context.Context, source actionCatalogSource, stamp actions.Stamp) error {
+	if err := invocation.Recheck(ctx); err != nil {
+		return err
+	}
+	if c.Runs().Blocked(source.plugin) {
+		return resourcev2.NewError("UNAVAILABLE", "Provider generation retired.")
+	}
+	return source.checkStamp(ctx, stamp)
 }
 
 func deleteDescriptorDigest(descriptor resourcev2.ResourceType) (string, error) {

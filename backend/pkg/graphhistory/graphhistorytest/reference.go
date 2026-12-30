@@ -66,6 +66,8 @@ type Reference struct {
 	closing  bool
 	reads    int
 	given    int
+	// planned are the statements that a reference broken to reuse a plan keeps.
+	planned map[string]bool
 
 	handler atomic.Pointer[func(graphhistory.Event)]
 	queue   chan graphhistory.Event

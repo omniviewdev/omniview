@@ -1,11 +1,29 @@
-import { useContext, useEffect, useEffectEvent, useId, useInsertionEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useInsertionEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { EditorWorkspaceContext } from '../EditorWorkspace/EditorWorkspace';
+import { followEditorAppChords } from './appChords';
 import type { EditorControls, EditorScope, EditorSurface } from './editorState';
 import type * as EditorRuntime from './runtime';
 
-type Create<T> = (runtime: typeof EditorRuntime, node: HTMLElement, scope: EditorScope, publish: (controls: EditorControls) => void) => EditorSurface<T>;
+type Create<T> = (
+  runtime: typeof EditorRuntime,
+  node: HTMLElement,
+  scope: EditorScope,
+  publish: (controls: EditorControls) => void,
+) => EditorSurface<T>;
 
-type LoadedRuntime = { readonly runtime: typeof EditorRuntime; readonly primeFont: () => Promise<void> | undefined };
+type LoadedRuntime = {
+  readonly runtime: typeof EditorRuntime;
+  readonly primeFont: () => Promise<void> | undefined;
+};
 let loading: Promise<LoadedRuntime> | undefined;
 
 async function initializeRuntime() {
@@ -13,18 +31,24 @@ async function initializeRuntime() {
   // would charge every kit consumer for the editor.
   await import('monaco-editor/esm/vs/editor/editor.api.js');
   const runtime = await import('./runtime');
+  followEditorAppChords(runtime.yieldKeys);
   const primeFont = await runtime.waitForStyles();
   return { runtime, primeFont };
 }
 
 export async function loadRuntime() {
-  return loading ??= initializeRuntime().catch((error: unknown) => {
+  return (loading ??= initializeRuntime().catch((error: unknown) => {
     loading = undefined;
     throw error;
-  });
+  }));
 }
 
-export function useEditorSurface<T>(slot: 'source' | 'review', input: T, create: Create<T>, autoFocus?: boolean) {
+export function useEditorSurface<T>(
+  slot: 'source' | 'review',
+  input: T,
+  create: Create<T>,
+  autoFocus?: boolean,
+) {
   const container = useRef<HTMLDivElement>(null);
   const surface = useRef<EditorSurface<T> | null>(null);
   const controls = useRef<EditorControls | null>(null);
@@ -36,26 +60,37 @@ export function useEditorSurface<T>(slot: 'source' | 'review', input: T, create:
   const scope = workspace?.scope;
   const active = workspace?.view === slot;
   const wantsFocus = useEffectEvent(() => autoFocus === true);
-  const mount = useEffectEvent((runtime: typeof EditorRuntime, element: HTMLElement, modelScope: EditorScope, notify: (controls: EditorControls) => void, canFocus: boolean) => {
-    const mounted = create(runtime, element, modelScope, notify);
-    try {
-      mounted.update(input, active, canFocus);
-      return mounted;
-    } catch (error) {
-      mounted.dispose();
-      throw error;
-    }
-  });
+  const mount = useEffectEvent(
+    (
+      runtime: typeof EditorRuntime,
+      element: HTMLElement,
+      modelScope: EditorScope,
+      notify: (controls: EditorControls) => void,
+      canFocus: boolean,
+    ) => {
+      const mounted = create(runtime, element, modelScope, notify);
+      try {
+        mounted.update(input, active, canFocus);
+        return mounted;
+      } catch (error) {
+        mounted.dispose();
+        throw error;
+      }
+    },
+  );
   const deactivate = useEffectEvent(() => surface.current?.update(input, false));
 
   // Activity disconnects layout and passive effects while retaining the editor's DOM.
   // Use the actual mount lifetime for Monaco's model, undo history, and view state.
-  useInsertionEffect(() => () => {
-    connected.current = false;
-    surface.current?.dispose();
-    surface.current = null;
-    controls.current = null;
-  }, [owner, publish, scope, slot]);
+  useInsertionEffect(
+    () => () => {
+      connected.current = false;
+      surface.current?.dispose();
+      surface.current = null;
+      controls.current = null;
+    },
+    [owner, publish, scope, slot],
+  );
 
   useLayoutEffect(() => {
     connected.current = true;
@@ -76,11 +111,20 @@ export function useEditorSurface<T>(slot: 'source' | 'review', input: T, create:
       return;
     }
 
-    const claim = wantsFocus() ? new AbortController() : undefined;
+    // Tab panels own entry. A standalone editor may claim an idle document, but never displace an existing control.
+    const doc = element.ownerDocument;
+    const claim =
+      wantsFocus() && doc.activeElement === doc.body && !element.closest('[role="tabpanel"]')
+        ? new AbortController()
+        : undefined;
     if (claim) {
-      element.ownerDocument.addEventListener('focusin', () => {
-        claim.abort();
-      }, { signal: claim.signal, once: true });
+      doc.addEventListener(
+        'focusin',
+        () => {
+          claim.abort();
+        },
+        { signal: claim.signal, once: true },
+      );
     }
 
     let cancelled = false;
@@ -92,23 +136,25 @@ export function useEditorSurface<T>(slot: 'source' | 'review', input: T, create:
     };
 
     // Wait until this effect survives StrictMode's discarded setup before creating an editor.
-    void loadRuntime().then(({ runtime }) => {
-      if (cancelled || !connected.current) {
-        return;
-      }
+    void loadRuntime()
+      .then(({ runtime }) => {
+        if (cancelled || !connected.current) {
+          return;
+        }
 
-      const canFocus = claim?.signal.aborted === false;
-      claim?.abort();
-      surface.current = mount(runtime, element, scope, notify, canFocus);
-      setPhase('ready');
-    }).catch(() => {
-      claim?.abort();
-      if (!cancelled && connected.current) {
-        controls.current = null;
-        publish?.(slot, owner, null);
-        setPhase('error');
-      }
-    });
+        const canFocus = claim?.signal.aborted === false;
+        claim?.abort();
+        surface.current = mount(runtime, element, scope, notify, canFocus);
+        setPhase('ready');
+      })
+      .catch(() => {
+        claim?.abort();
+        if (!cancelled && connected.current) {
+          controls.current = null;
+          publish?.(slot, owner, null);
+          setPhase('error');
+        }
+      });
     return () => {
       claim?.abort();
       cancelled = true;

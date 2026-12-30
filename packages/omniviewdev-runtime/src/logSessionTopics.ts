@@ -13,7 +13,8 @@
 
 import { Events } from '@wailsio/runtime';
 import { decodePayload, recordLogAnomaly } from './logSessionEvents';
-import { dropsOf, isRecord, seqOf } from './logSessionWire';
+import { dropsOf, seqOf } from './logSessionWire';
+import { isRecord } from './values';
 
 /** How much of what is heard before a store takes over is kept. */
 export interface EarlyBounds {
@@ -61,7 +62,10 @@ const COMPACT_AFTER = 1024;
 /**
  * Subscribes to the topics of the session, both, or neither: when the second subscription throws the first is released, and the failure is recorded (`frontend.event.anomaly`) and thrown. What is heard is kept until `attach`.
  */
-export function subscribeSessionTopics(sessionId: string, bounds: EarlyBounds = EARLY_BOUNDS): SessionTopics {
+export function subscribeSessionTopics(
+  sessionId: string,
+  bounds: EarlyBounds = EARLY_BOUNDS,
+): SessionTopics {
   let handlers: SessionHandlers | undefined;
   let released = false;
 
@@ -83,7 +87,10 @@ export function subscribeSessionTopics(sessionId: string, bounds: EarlyBounds = 
 
   const keepLine = (value: Record<string, unknown>, n: number, chars: number): void => {
     // A line that cannot fit must still make room: the oldest go first, and everything that is older than it goes if it alone is over the bound.
-    while (lines.length > head && (lines.length - head >= bounds.lines || heldChars + chars > bounds.chars)) {
+    while (
+      lines.length > head &&
+      (lines.length - head >= bounds.lines || heldChars + chars > bounds.chars)
+    ) {
       const oldest = lines[head] as HeardLine;
       lines[head++] = undefined as never;
       heldChars -= oldest.chars;
@@ -213,8 +220,14 @@ export function subscribeSessionTopics(sessionId: string, bounds: EarlyBounds = 
     handlers = next;
     const heardLines = lines.slice(head, lines.length).map(({ value }) => value);
     const heard = [...events, ...lifecycle.values()].sort((a, b) => a.order - b.order);
-    const payload = { ...(heardSeq > 0 ? { seq: heardSeq } : {}), sources: entries, lines: heardLines, ...(dropped.size > 0 ? { dropped: Object.fromEntries(dropped) } : {}) };
-    const anything = heardSeq > 0 || entries.length > 0 || heardLines.length > 0 || dropped.size > 0;
+    const payload = {
+      ...(heardSeq > 0 ? { seq: heardSeq } : {}),
+      sources: entries,
+      lines: heardLines,
+      ...(dropped.size > 0 ? { dropped: Object.fromEntries(dropped) } : {}),
+    };
+    const anything =
+      heardSeq > 0 || entries.length > 0 || heardLines.length > 0 || dropped.size > 0;
     // The payload is handed over whole, and what was kept is let go before the store is told anything: a store that closes the session as it hears it must not find the topics still holding the output.
     entries = [];
     lines = [];

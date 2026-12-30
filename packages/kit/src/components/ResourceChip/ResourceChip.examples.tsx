@@ -12,11 +12,14 @@ import {
   type IconName,
   type LinkHandler,
   type PageLinkTarget,
+  VisualSourceProvider,
 } from '@omniviewdev/kit';
 import styles from './ResourceChip.examples.module.css';
 
 const hrefOf = (target: PageLinkTarget) => {
-  const params = Object.entries<string>(target.params ?? {}).map(([key, value]) => `${key}=${value}`);
+  const params = Object.entries<string>(target.params ?? {}).map(
+    ([key, value]) => `${key}=${value}`,
+  );
   return `#/${target.page}${params.length === 0 ? '' : `?${params.join('&')}`}`;
 };
 
@@ -33,7 +36,11 @@ export const Static = () => (
 /** A reference to a thing that has a page: the name in the link colour, a link with the address and the clicks of a `Link`, and the name underlined while the pointer is on it. Hover, Tab to it, or click it. */
 export const Linked = () => (
   <LinkProvider handler={QUIET}>
-    <ResourceChip kind="Document" icon="scroll-text" to={{ page: 'documents', params: { name: 'quarterly-report' } }}>
+    <ResourceChip
+      kind="Document"
+      icon="scroll-text"
+      to={{ page: 'documents', params: { name: 'quarterly-report' } }}
+    >
       quarterly-report
     </ResourceChip>
   </LinkProvider>
@@ -61,7 +68,15 @@ export const Narrow = () => (
   <div className={styles.narrow}>
     <LinkProvider handler={QUIET}>
       <Stack gap={4} align="start">
-        <ResourceChip kind="Document" icon="scroll-text" tail={8} to={{ page: 'documents', params: { name: 'quarterly-report-for-the-reconciliation-team-7x5nx' } }}>
+        <ResourceChip
+          kind="Document"
+          icon="scroll-text"
+          tail={8}
+          to={{
+            page: 'documents',
+            params: { name: 'quarterly-report-for-the-reconciliation-team-7x5nx' },
+          }}
+        >
           quarterly-report-for-the-reconciliation-team-7x5nx
         </ResourceChip>
         <ResourceChip icon="folder" mono tail={12}>
@@ -93,14 +108,50 @@ const process = (name: string): ChipRowItem => ({
     </ResourceChip>
   ),
 });
-const memory: ChipRowItem = { key: 'memory', label: 'Shared memory · 64 MiB', node: <span className={styles.fact}>Shared memory · 64 MiB</span> };
+const memory: ChipRowItem = {
+  key: 'memory',
+  label: 'Shared memory · 64 MiB',
+  node: <span className={styles.fact}>Shared memory · 64 MiB</span>,
+};
 
 const FILE = { icon: 'scroll-text', word: 'File', name: 'Regular file' } as const;
 const ROWS: readonly Row[] = [
-  { key: 'report', name: 'report.csv', first: true, kind: FILE, owners: [process('indexer')], path: '/home/user/data/report.csv', access: 'read-only' },
-  { key: 'log#1', name: 'app.log', first: true, kind: FILE, owners: [process('exporter'), process('indexer')], path: '/var/log/app.log', access: 'read-write' },
-  { key: 'log#2', name: 'app.log', first: false, kind: FILE, owners: [], path: '/var/log/app.log.1', access: 'read-only' },
-  { key: 'queue', name: 'queue', first: true, kind: { icon: 'split', word: 'Pipe', name: 'Pipe' }, owners: [memory], path: '/run/queue', access: 'read-write' },
+  {
+    key: 'report',
+    name: 'report.csv',
+    first: true,
+    kind: FILE,
+    owners: [process('indexer')],
+    path: '/home/user/data/report.csv',
+    access: 'read-only',
+  },
+  {
+    key: 'log#1',
+    name: 'app.log',
+    first: true,
+    kind: FILE,
+    owners: [process('exporter'), process('indexer')],
+    path: '/var/log/app.log',
+    access: 'read-write',
+  },
+  {
+    key: 'log#2',
+    name: 'app.log',
+    first: false,
+    kind: FILE,
+    owners: [],
+    path: '/var/log/app.log.1',
+    access: 'read-only',
+  },
+  {
+    key: 'queue',
+    name: 'queue',
+    first: true,
+    kind: { icon: 'split', word: 'Pipe', name: 'Pipe' },
+    owners: [memory],
+    path: '/run/queue',
+    access: 'read-write',
+  },
 ];
 
 const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
@@ -117,14 +168,51 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
         </KindLabel>
       ) : null,
   },
-  { id: 'owners', header: 'Opened by', fit: 'flex', text: (row) => row.owners.map((item) => item.label).join(' '), cell: (row) => (row.first ? <ChipRow items={row.owners} /> : null) },
-  { id: 'path', header: 'Path', fit: 'flex', text: (row) => [{ text: row.path, font: 'mono' }], cell: (row) => <code>{row.path}</code> },
-  { id: 'access', header: 'Access', fit: 'fixed', width: 72, cell: (row) => <AccessChip mode={row.access} /> },
+  {
+    id: 'owners',
+    header: 'Opened by',
+    fit: 'flex',
+    text: (row) => row.owners.map((item) => item.label).join(' '),
+    cell: (row) => (row.first ? <ChipRow items={row.owners} /> : null),
+  },
+  {
+    id: 'path',
+    header: 'Path',
+    fit: 'flex',
+    text: (row) => [{ text: row.path, font: 'mono' }],
+    cell: (row) => <code>{row.path}</code>,
+  },
+  {
+    id: 'access',
+    header: 'Access',
+    fit: 'fixed',
+    width: 72,
+    cell: (row) => <AccessChip mode={row.access} />,
+  },
 ];
 
 /** The parts in the cells of a table: each is as tall as a line of text, so the rows stay 24 px; a file with two handles is two rows with a rule above its first; a link and a plain chip sit in one cell. */
 export const InTable = () => (
   <LinkProvider handler={QUIET}>
-    <DataTable label="Open files" rows={ROWS} getRowKey={(row) => row.key} columns={COLUMNS} groupStart={(row) => row.first} rowsAreImmutable />
+    <DataTable
+      label="Open files"
+      rows={ROWS}
+      getRowKey={(row) => row.key}
+      columns={COLUMNS}
+      groupStart={(row) => row.first}
+      rowsAreImmutable
+    />
   </LinkProvider>
+);
+
+const IMAGE_VISUAL = { src: '/favicon.svg' };
+const IMAGE = { get: () => IMAGE_VISUAL, subscribe: () => () => undefined };
+
+/** A visual that is an image (a product's mark) is drawn as one, in the glyph's box; the glyph stands in if it fails. */
+export const WithImage = () => (
+  <VisualSourceProvider source={IMAGE}>
+    <ResourceChip kind="Deployment" icon="box" visual="res:grafana">
+      omniview-metrics-grafana
+    </ResourceChip>
+  </VisualSourceProvider>
 );

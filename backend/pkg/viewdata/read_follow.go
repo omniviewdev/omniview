@@ -7,14 +7,14 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 )
 
-// ChangeWatcher is what a follow of changes asks of the graph hub, for the one principal that follows: the host admits each call as the hub's service admits a window's. It never tells a
+// ChangeWatcher is what a follow of changes asks of the graph hub, for the one principal that follows: the host admits each read as the hub's service admits a window's. It never tells a
 // window: a follow is held by a goroutine of the host, and the hub says what changed when it is asked.
 type ChangeWatcher interface {
 	// Watch takes a watch of the changes. It asks for no nudge: nothing is told to a window, and the follow reads the watch itself.
 	Watch(ctx context.Context, changes graphquery.WatchChanges) (graphquery.Watch, error)
 	// Next waits for a change after the cursor, loss of coverage or cancellation. It never polls.
 	Next(ctx context.Context, token, cursor string) (graphquery.Delta, error)
-	// Unwatch lets go of the watch.
+	// Unwatch releases the opener's token even after read permission lapses.
 	Unwatch(ctx context.Context, token string) error
 }
 

@@ -1,24 +1,71 @@
-import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
+import type {
+  ExtensionEdge,
+  ExtensionManifest,
+  ExtensionOffer,
+  ExtensionPoint,
+} from '@omniviewdev/runtime/internal/extensions-v2';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ExtensionAuthority, type ExtensionSource, type ExtensionSwitches } from '../extensionAuthority';
-import type { ExtensionSettings, SwitchWrite } from '../extensionSettings';
+import {
+  ExtensionAuthority,
+  type ExtensionSource,
+  type ExtensionSwitches,
+} from '../extensions/extensionAuthority';
+import type { ExtensionSettings, SwitchWrite } from '../extensions/extensionSettings';
+import { NO_FILTER } from './model';
 import { createExtensionsStore, type ExtensionsStoreDeps } from './store';
 
 // What the Extensions page holds (EX5b): that it listens to each of the four things it reads only while somebody listens to it, that what it builds follows them, and that a switch's answer is told as the host gave it while the switch shows what is live.
 
 const point = 'owner/tabs';
 const definition = { protocol: 'owner/item@1', kind: 'view', fields: { kind: 'string' } } as const;
-const tabs = { ...definition, id: 'tabs', placement: 'detail-tab', label: 'Detail tabs', contract: { package: '@unit/points', version: '1.2.0', export: 'tabs' } } as const satisfies ExtensionPoint;
-const detail = { ...definition, id: 'detail', label: 'Detail', requests: ['kind'] } as const satisfies ExtensionOffer;
-const quiet = { ...definition, id: 'quiet', label: 'Quiet', requests: ['kind'] } as const satisfies ExtensionOffer;
+const tabs = {
+  ...definition,
+  id: 'tabs',
+  placement: 'detail-tab',
+  label: 'Detail tabs',
+  contract: { package: '@unit/points', version: '1.2.0', export: 'tabs' },
+} as const satisfies ExtensionPoint;
+const detail = {
+  ...definition,
+  id: 'detail',
+  label: 'Detail',
+  requests: ['kind'],
+} as const satisfies ExtensionOffer;
+const quiet = {
+  ...definition,
+  id: 'quiet',
+  label: 'Quiet',
+  requests: ['kind'],
+} as const satisfies ExtensionOffer;
 
-function source(id: string, points: readonly ExtensionPoint[], offers: readonly ExtensionOffer[], bindings: readonly ExtensionEdge[], name: string): ExtensionSource {
-  const manifest: ExtensionManifest = { schemaVersion: 1, id, points, offers, bindings };
-  return { id, generation: `g-${id}`, manifest: JSON.stringify(manifest), ordinaryReady: points.length > 0, name };
+function source(
+  id: string,
+  points: readonly ExtensionPoint[],
+  offers: readonly ExtensionOffer[],
+  bindings: readonly ExtensionEdge[],
+  name: string,
+): ExtensionSource {
+  const manifest: ExtensionManifest = { schemaVersion: 2, id, points, offers, bindings };
+  return {
+    id,
+    generation: `g-${id}`,
+    manifest: JSON.stringify(manifest),
+    ordinaryReady: points.length > 0,
+    name,
+  };
 }
 
 const owner = source('owner', [tabs], [], [], 'Owner');
-const peer = source('peer', [], [detail, quiet], [{ offer: 'detail', target: point }, { offer: 'quiet', target: point }], 'Peer');
+const peer = source(
+  'peer',
+  [],
+  [detail, quiet],
+  [
+    { offer: 'detail', target: point },
+    { offer: 'quiet', target: point },
+  ],
+  'Peer',
+);
 
 const nothingOff: ExtensionSwitches = { enabled: true, disabled: new Set() };
 
@@ -26,17 +73,18 @@ const nothingOff: ExtensionSwitches = { enabled: true, disabled: new Set() };
 function switches(answer: () => Promise<SwitchWrite>) {
   let live = nothingOff;
   const listeners = new Set<() => void>();
-  const store: Pick<ExtensionSettings, 'getSnapshot' | 'subscribe' | 'setOfferOff' | 'setEnabled'> = {
-    getSnapshot: () => live,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    setOfferOff: vi.fn(async () => answer()),
-    setEnabled: vi.fn(async () => answer()),
-  };
+  const store: Pick<ExtensionSettings, 'getSnapshot' | 'subscribe' | 'setOfferOff' | 'setEnabled'> =
+    {
+      getSnapshot: () => live,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+      setOfferOff: vi.fn(async () => answer()),
+      setEnabled: vi.fn(async () => answer()),
+    };
   return {
     store,
     set: (next: ExtensionSwitches) => {
@@ -50,14 +98,16 @@ function switches(answer: () => Promise<SwitchWrite>) {
 }
 
 /** A subscription that counts itself while it is held: added when it is asked for, taken away when it is let go. */
-const counted = <Args extends unknown[]>(held: { n: number }, subscribe: (...args: Args) => () => void) => (...args: Args): (() => void) => {
-  held.n += 1;
-  const stop = subscribe(...args);
-  return () => {
-    held.n -= 1;
-    stop();
+const counted =
+  <Args extends unknown[]>(held: { n: number }, subscribe: (...args: Args) => () => void) =>
+  (...args: Args): (() => void) => {
+    held.n += 1;
+    const stop = subscribe(...args);
+    return () => {
+      held.n -= 1;
+      stop();
+    };
   };
-};
 
 const made = async (patch: Partial<ExtensionsStoreDeps> = {}) => {
   const authority = new ExtensionAuthority();
@@ -65,10 +115,20 @@ const made = async (patch: Partial<ExtensionsStoreDeps> = {}) => {
   const held = switches(async () => ({ applied: true, message: '' }));
   // What the store asks of the authority, its diagnostics and the plugins, counted: all four are held only while somebody listens to the store.
   const live = { catalogue: { n: 0 }, diagnostics: { n: 0 }, plugins: { n: 0 } };
-  const [subscribeCatalogue, subscribeDiagnostics] = [authority.subscribeCatalogue.bind(authority), authority.diagnostics.subscribe.bind(authority.diagnostics)];
-  vi.spyOn(authority, 'subscribeCatalogue').mockImplementation(counted(live.catalogue, subscribeCatalogue));
-  vi.spyOn(authority.diagnostics, 'subscribe').mockImplementation(counted(live.diagnostics, subscribeDiagnostics));
-  const plugins = { getSnapshot: () => [], subscribe: counted(live.plugins, () => () => undefined) };
+  const [subscribeCatalogue, subscribeDiagnostics] = [
+    authority.subscribeCatalogue.bind(authority),
+    authority.diagnostics.subscribe.bind(authority.diagnostics),
+  ];
+  vi.spyOn(authority, 'subscribeCatalogue').mockImplementation(
+    counted(live.catalogue, subscribeCatalogue),
+  );
+  vi.spyOn(authority.diagnostics, 'subscribe').mockImplementation(
+    counted(live.diagnostics, subscribeDiagnostics),
+  );
+  const plugins = {
+    getSnapshot: () => [],
+    subscribe: counted(live.plugins, () => () => undefined),
+  };
   const store = createExtensionsStore({ authority, settings: held.store, plugins, ...patch });
   const holding = () => [live.catalogue.n, live.diagnostics.n, live.plugins.n, held.listening()];
   return { authority, store, held, holding };
@@ -113,13 +173,17 @@ describe('listening', () => {
     expect(told).toHaveBeenCalled();
     const second = store.getSnapshot();
     expect(second).not.toBe(first);
-    expect(second.view.counts.failed).toBe(1);
+    expect(second.view.subjects.filter(({ state }) => state === 'failed')).toHaveLength(1);
     expect(catalogue).toHaveBeenCalledTimes(2);
     // The screen tells the authority what the host's switches say as they change; the catalogue then says `off`, and the store is told of it.
     const off = { enabled: true, disabled: new Set(['peer/quiet']) };
     authority.setSwitches(off);
     held.set(off);
-    expect(store.getSnapshot().view.rows.find((row) => row.kind === 'entry' && row.offer === 'peer/quiet')).toMatchObject({ state: 'off', on: false });
+    expect(
+      store
+        .getSnapshot()
+        .view.rows.find((row) => row.kind === 'entry' && row.offer === 'peer/quiet'),
+    ).toMatchObject({ state: 'off', on: false });
     authority.dispose();
   });
 });
@@ -127,11 +191,14 @@ describe('listening', () => {
 describe('what a person chose', () => {
   it('filters the rows by what is typed and by a state, and says what was chosen', async () => {
     const { authority, store } = await made();
-    store.setFilter({ query: 'quiet' });
-    expect(store.getSnapshot().filter).toEqual({ query: 'quiet', state: null });
+    const typed = { ...NO_FILTER, text: 'quiet' };
+    store.setFilter(typed);
+    expect(store.getSnapshot().filter).toBe(typed);
     const rows = store.getSnapshot().view.rows;
-    expect(rows.filter((row) => row.kind === 'entry').map((row) => row.key)).toEqual([`${point}|peer/quiet`]);
-    store.setFilter({ state: 'failed' });
+    expect(rows.filter((row) => row.kind === 'entry').map((row) => row.key)).toEqual([
+      `${point}|peer/quiet`,
+    ]);
+    store.setFilter({ ...typed, clauses: [{ field: 'state', values: ['failed'] }] });
     expect(store.getSnapshot().view.rows).toEqual([]);
     expect(store.getSnapshot().view.active).toBe(true);
     authority.dispose();
@@ -150,13 +217,26 @@ describe('a switch', () => {
   it('tells the host\u2019s own sentence when it saved a change and did not take it into effect, and the switch shows what is live', async () => {
     const authority = new ExtensionAuthority();
     await authority.replaceSources([owner, peer]);
-    const held = switches(async () => ({ applied: false, message: 'Saved. It takes effect when Omniview restarts.' }));
-    const store = createExtensionsStore({ authority, settings: held.store, plugins: { getSnapshot: () => [], subscribe: () => () => undefined } });
+    const held = switches(async () => ({
+      applied: false,
+      message: 'Saved. It takes effect when Omniview restarts.',
+    }));
+    const store = createExtensionsStore({
+      authority,
+      settings: held.store,
+      plugins: { getSnapshot: () => [], subscribe: () => () => undefined },
+    });
     store.subscribe(() => undefined);
     await store.toggle({ offer: 'peer/quiet', label: 'Quiet', contributorName: 'Peer' }, false);
     const snapshot = store.getSnapshot();
-    expect(snapshot.feedback).toEqual({ tone: 'warning', title: 'Peer › Quiet is not off yet', text: 'Saved. It takes effect when Omniview restarts.' });
-    expect(snapshot.view.rows.find((row) => row.kind === 'entry' && row.offer === 'peer/quiet')).toMatchObject({ state: 'active', on: true });
+    expect(snapshot.feedback).toEqual({
+      tone: 'warning',
+      title: 'Peer › Quiet is not off yet',
+      text: 'Saved. It takes effect when Omniview restarts.',
+    });
+    expect(
+      snapshot.view.rows.find((row) => row.kind === 'entry' && row.offer === 'peer/quiet'),
+    ).toMatchObject({ state: 'active', on: true });
     store.dismiss();
     expect(store.getSnapshot().feedback).toBeUndefined();
     authority.dispose();
@@ -168,10 +248,14 @@ describe('a switch', () => {
     const held = switches(async () => {
       throw new Error('secret thrown text');
     });
-    const store = createExtensionsStore({ authority, settings: held.store, plugins: { getSnapshot: () => [], subscribe: () => () => undefined } });
+    const store = createExtensionsStore({
+      authority,
+      settings: held.store,
+      plugins: { getSnapshot: () => [], subscribe: () => () => undefined },
+    });
     await store.setEnabled(false);
     const { feedback } = store.getSnapshot();
-    expect(feedback).toMatchObject({ tone: 'error', title: 'Couldn\'t change Extensions' });
+    expect(feedback).toMatchObject({ tone: 'error', title: "Couldn't change Extensions" });
     expect(feedback?.text).not.toContain('secret thrown text');
     authority.dispose();
   });
@@ -180,7 +264,11 @@ describe('a switch', () => {
     const { authority, store } = await made({ settings: null });
     const snapshot = store.getSnapshot();
     expect(snapshot.switchable).toBe(false);
-    expect(snapshot.view.rows.filter((row) => row.kind === 'entry').every((row) => row.locked === 'This window does not keep the switches.')).toBe(true);
+    expect(
+      snapshot.view.rows
+        .filter((row) => row.kind === 'entry')
+        .every((row) => row.locked === 'This window does not keep the switches.'),
+    ).toBe(true);
     await store.toggle({ offer: 'peer/quiet', label: 'Quiet', contributorName: 'Peer' }, false);
     expect(store.getSnapshot().feedback).toBeUndefined();
     authority.dispose();

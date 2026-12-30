@@ -13,7 +13,14 @@ const userEvent = { setup: () => events.setup({ delay: null }) };
 // The bar as a person meets it: one search landmark that holds the field (with its count lane inside) and one roving row of buttons. What it says for a screen reader (names, pressed, invalid, the live count), what each
 // control asks of its caller, and the keys it takes before the field can take them. The rules it is built from are `findModel.test.ts`; when it is opened and what it looks for is `findSession.test.ts`.
 
-const NAMES = ['Match case', 'Use regular expression', 'Match whole word', 'Previous match', 'Next match', 'Close find'];
+const NAMES = [
+  'Match case',
+  'Use regular expression',
+  'Match whole word',
+  'Previous match',
+  'Next match',
+  'Close find',
+];
 
 function mount(over: Partial<FindBarProps> = {}, input: Partial<FindInput> = {}) {
   const onQuery: Mock<(query: string) => void> = vi.fn();
@@ -21,7 +28,19 @@ function mount(over: Partial<FindBarProps> = {}, input: Partial<FindInput> = {})
   const onStep: Mock<(direction: string) => void> = vi.fn();
   const onFind: Mock<() => void> = vi.fn();
   const onClose: Mock<() => void> = vi.fn();
-  const props: FindBarProps = { input: { ...INITIAL_FIND, ...input }, valid: true, unavailable: false, result: undefined, platform: 'other', onQuery, onToggle, onStep, onFind, onClose, ...over };
+  const props: FindBarProps = {
+    input: { ...INITIAL_FIND, ...input },
+    valid: true,
+    unavailable: false,
+    result: undefined,
+    platform: 'other',
+    onQuery,
+    onToggle,
+    onStep,
+    onFind,
+    onClose,
+    ...over,
+  };
   const view = render(<FindBar {...props} />);
   return {
     onQuery,
@@ -55,19 +74,39 @@ describe('what the bar is', () => {
   it('draws the six buttons in the order of the written spec, each with its own name: Match case, Use regular expression, Match whole word, Previous match, Next match, Close find', () => {
     mount();
     const group = screen.getByRole('group', { name: FIND_OPTIONS_LABEL });
-    expect(within(group).getAllByRole('button').map((one) => one.getAttribute('aria-label'))).toEqual(NAMES);
+    expect(
+      within(group)
+        .getAllByRole('button')
+        .map((one) => one.getAttribute('aria-label')),
+    ).toEqual(NAMES);
   });
 
   it('holds the field and the buttons as ONE group: nothing else is in it', () => {
     mount();
     const landmark = screen.getByRole('search');
-    const own = [...landmark.querySelectorAll('input, button')].filter((one) => one.getAttribute('tabindex') !== '-1' || one.tagName === 'BUTTON');
+    const own = [...landmark.querySelectorAll('input, button')].filter(
+      (one) => one.getAttribute('tabindex') !== '-1' || one.tagName === 'BUTTON',
+    );
     expect(own.filter((one) => one.tagName === 'INPUT')).toHaveLength(1);
   });
 
   it('gives its root to the ref it is given', () => {
     const ref = createRef<HTMLDivElement>();
-    render(<FindBar input={INITIAL_FIND} valid unavailable={false} result={undefined} platform="other" onQuery={vi.fn()} onToggle={vi.fn()} onStep={vi.fn()} onFind={vi.fn()} onClose={vi.fn()} ref={ref} />);
+    render(
+      <FindBar
+        input={INITIAL_FIND}
+        valid
+        unavailable={false}
+        result={undefined}
+        platform="other"
+        onQuery={vi.fn()}
+        onToggle={vi.fn()}
+        onStep={vi.fn()}
+        onFind={vi.fn()}
+        onClose={vi.fn()}
+        ref={ref}
+      />,
+    );
     expect(ref.current).toBe(screen.getByRole('search'));
   });
 
@@ -94,7 +133,9 @@ describe('what the bar is', () => {
 
   it('writes the keys of the tips with the glyphs of a Mac', () => {
     mount({ platform: 'mac' });
-    expect(button('Previous match').getAttribute('data-ov-tip')).toBe('Previous match\n\u21E7\u21B5');
+    expect(button('Previous match').getAttribute('data-ov-tip')).toBe(
+      'Previous match\n\u21E7\u21B5',
+    );
     expect(button('Next match').getAttribute('data-ov-tip')).toBe('Next match\n\u21B5');
     expect(button('Close find').getAttribute('data-ov-tip')).toBe('Close find\nEsc');
   });
@@ -116,8 +157,16 @@ describe('the count lane', () => {
     ['the position of a match from 1', { index: 2, count: 12, capped: false }, '3 of 12'],
     ['thousands with a comma', { index: 1_233, count: 5_678, capped: false }, '1,234 of 5,678'],
     ['that nothing was found', { index: -1, count: 0, capped: false }, 'No results'],
-    ['a count that is a floor when the engine stopped at its limit', { index: 4, count: 20_000, capped: true }, '5 of 20,000+'],
-    ['that the position is not known when the match is not among those counted', { index: -1, count: 20_000, capped: true }, '? of 20,000+'],
+    [
+      'a count that is a floor when the engine stopped at its limit',
+      { index: 4, count: 20_000, capped: true },
+      '5 of 20,000+',
+    ],
+    [
+      'that the position is not known when the match is not among those counted',
+      { index: -1, count: 20_000, capped: true },
+      '? of 20,000+',
+    ],
   ])('says %s', (_name, result, words) => {
     mount({ result }, { query: 'a' });
     expect(lane()).toHaveTextContent(words);
@@ -138,7 +187,10 @@ describe('the count lane', () => {
   });
 
   it('marks the field invalid and says "Invalid pattern" in the lane for a pattern that does not parse, and the field is described by it', () => {
-    mount({ valid: false, result: { index: 0, count: 3, capped: false } }, { query: '(', regex: true });
+    mount(
+      { valid: false, result: { index: 0, count: 3, capped: false } },
+      { query: '(', regex: true },
+    );
     expect(field()).toHaveAttribute('aria-invalid', 'true');
     expect(lane()?.textContent).toBe('Invalid pattern');
     expect(field()).toHaveAccessibleDescription('Invalid pattern');
@@ -189,7 +241,7 @@ describe('what each control asks', () => {
 });
 
 describe('the keys the bar takes before the field can', () => {
-  it('steps forward on Enter and back on Shift Enter in the field, and the key is the bar\'s: its default is cancelled', async () => {
+  it("steps forward on Enter and back on Shift Enter in the field, and the key is the bar's: its default is cancelled", async () => {
     const user = userEvent.setup();
     const { onStep } = mount({}, { query: 'a' });
     const seen: KeyboardEvent[] = [];
@@ -202,10 +254,12 @@ describe('the keys the bar takes before the field can', () => {
     await user.keyboard('{Enter}{Shift>}{Enter}{/Shift}');
     window.removeEventListener('keydown', listen, { capture: true });
     expect(onStep.mock.calls).toEqual([['next'], ['previous']]);
-    expect(seen.filter((event) => event.key === 'Enter').every((event) => event.defaultPrevented)).toBe(true);
+    expect(
+      seen.filter((event) => event.key === 'Enter').every((event) => event.defaultPrevented),
+    ).toBe(true);
   });
 
-  it('steps on F3 and Shift F3 from the field and from a button, and cancels the key (the browser\'s own find-next is not run)', () => {
+  it("steps on F3 and Shift F3 from the field and from a button, and cancels the key (the browser's own find-next is not run)", () => {
     const { onStep } = mount({}, { query: 'a' });
     // The keyboard of user-event has no function keys: the key is made as a browser makes it, with its code.
     const pressed = [
@@ -217,7 +271,10 @@ describe('the keys the bar takes before the field can', () => {
     expect(pressed).toEqual([false, false, false]);
   });
 
-  it.each<[Platform, boolean]>([['mac', true], ['other', false]])('on %s, Command G steps: %s', async (platform, steps) => {
+  it.each<[Platform, boolean]>([
+    ['mac', true],
+    ['other', false],
+  ])('on %s, Command G steps: %s', async (platform, steps) => {
     const user = userEvent.setup();
     const { onStep } = mount({ platform }, { query: 'a' });
     await user.click(field());
@@ -237,26 +294,32 @@ describe('the keys the bar takes before the field can', () => {
   });
 
   // With text the field would stop the key itself (it clears the text first); with none it lets it go to the page. The bar takes it before either, so it is the bar that stops it.
-  it.each([['text in the field', 'hello'], ['an empty field', '']])('cancels the Escape it takes and stops it with %s: the page\'s own Escape (the shell moves the keyboard to the page) never sees it', async (_where, query) => {
-    const user = userEvent.setup();
-    const { onClose } = mount({}, { query });
-    const reached = vi.fn();
-    document.addEventListener('keydown', reached);
-    const seen: KeyboardEvent[] = [];
-    const capture = (event: KeyboardEvent) => {
-      seen.push(event);
-    };
+  it.each([
+    ['text in the field', 'hello'],
+    ['an empty field', ''],
+  ])(
+    "cancels the Escape it takes and stops it with %s: the page's own Escape (the shell moves the keyboard to the page) never sees it",
+    async (_where, query) => {
+      const user = userEvent.setup();
+      const { onClose } = mount({}, { query });
+      const reached = vi.fn();
+      document.addEventListener('keydown', reached);
+      const seen: KeyboardEvent[] = [];
+      const capture = (event: KeyboardEvent) => {
+        seen.push(event);
+      };
 
-    window.addEventListener('keydown', capture, { capture: true });
-    await user.click(field());
-    await user.keyboard('{Escape}');
-    document.removeEventListener('keydown', reached);
-    window.removeEventListener('keydown', capture, { capture: true });
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(seen).toHaveLength(1);
-    expect(seen[0]?.defaultPrevented).toBe(true);
-    expect(reached).not.toHaveBeenCalled();
-  });
+      window.addEventListener('keydown', capture, { capture: true });
+      await user.click(field());
+      await user.keyboard('{Escape}');
+      document.removeEventListener('keydown', reached);
+      window.removeEventListener('keydown', capture, { capture: true });
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(seen).toHaveLength(1);
+      expect(seen[0]?.defaultPrevented).toBe(true);
+      expect(reached).not.toHaveBeenCalled();
+    },
+  );
 
   it('closes on Escape with an empty field, and from a button', async () => {
     const user = userEvent.setup();
@@ -274,7 +337,7 @@ describe('the keys the bar takes before the field can', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('presses a button once on Enter or Space: the key of a button is its press, not the bar\'s step', async () => {
+  it("presses a button once on Enter or Space: the key of a button is its press, not the bar's step", async () => {
     const user = userEvent.setup();
     const { onStep, onToggle } = mount();
     button('Next match').focus();
@@ -321,7 +384,9 @@ describe('the keyboard', () => {
     mount({}, { query: 'a' });
     await user.tab();
     await user.tab();
-    const reached: Array<string | null> = [document.activeElement?.getAttribute('aria-label') ?? null];
+    const reached: Array<string | null> = [
+      document.activeElement?.getAttribute('aria-label') ?? null,
+    ];
     for (let step = 0; step < 5; step += 1) {
       await user.keyboard('{ArrowRight}');
       reached.push(document.activeElement?.getAttribute('aria-label') ?? null);
@@ -332,7 +397,10 @@ describe('the keyboard', () => {
     expect(document.activeElement).toBe(button('Match case'));
     await user.keyboard('{End}');
     expect(document.activeElement).toBe(button('Close find'));
-    expect(screen.getByRole('button', { name: 'Clear search', hidden: true })).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('button', { name: 'Clear search', hidden: true })).toHaveAttribute(
+      'tabindex',
+      '-1',
+    );
   });
 
   it('gives every control an accessible name', () => {
@@ -384,16 +452,19 @@ describe('the find chord pressed in the bar', () => {
     ['Command F', 'mac', { key: 'f', code: 'KeyF', metaKey: true }],
   ];
 
-  it.each(CHORDS)('asks for the field on %s pressed in the field, and takes the key: it is cancelled and goes no further', (_name, platform, init) => {
-    const { onFind } = mount({ platform }, { query: 'hello' });
-    const reached = vi.fn();
-    document.addEventListener('keydown', reached);
-    const goesOn = fireEvent.keyDown(field(), init);
-    document.removeEventListener('keydown', reached);
-    expect(onFind).toHaveBeenCalledTimes(1);
-    expect(goesOn).toBe(false);
-    expect(reached).not.toHaveBeenCalled();
-  });
+  it.each(CHORDS)(
+    'asks for the field on %s pressed in the field, and takes the key: it is cancelled and goes no further',
+    (_name, platform, init) => {
+      const { onFind } = mount({ platform }, { query: 'hello' });
+      const reached = vi.fn();
+      document.addEventListener('keydown', reached);
+      const goesOn = fireEvent.keyDown(field(), init);
+      document.removeEventListener('keydown', reached);
+      expect(onFind).toHaveBeenCalledTimes(1);
+      expect(goesOn).toBe(false);
+      expect(reached).not.toHaveBeenCalled();
+    },
+  );
 
   it.each(CHORDS)('asks for the field on %s pressed on a button too', (_name, platform, init) => {
     const { onFind } = mount({ platform });
@@ -404,7 +475,7 @@ describe('the find chord pressed in the bar', () => {
     expect(onFind).toHaveBeenCalledTimes(NAMES.length);
   });
 
-  it('leaves a chord that is not the find chord on the platform alone: Control F on a Mac moves the field\'s cursor, and Command F elsewhere is the window\'s', () => {
+  it("leaves a chord that is not the find chord on the platform alone: Control F on a Mac moves the field's cursor, and Command F elsewhere is the window's", () => {
     const mac = mount({ platform: 'mac' });
     expect(fireEvent.keyDown(field(), { key: 'f', code: 'KeyF', ctrlKey: true })).toBe(true);
     expect(mac.onFind).not.toHaveBeenCalled();

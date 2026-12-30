@@ -1,6 +1,39 @@
-import type { Engine, EngineAppearance, EngineBehaviour, GpuPolicy, PasteGuard, EngineDecoration, EngineLoader, EngineMarker, EngineOptions, EngineRenderer, EngineViewport, FindOptions, FindState, Finder, FileCandidates, FileLinkHandler, LinkHandler, LinkHover } from './engine';
+import type {
+  Engine,
+  EngineAppearance,
+  EngineBehaviour,
+  GpuPolicy,
+  PasteGuard,
+  EngineDecoration,
+  EngineLoader,
+  EngineMarker,
+  EngineOptions,
+  EngineRenderer,
+  EngineViewport,
+  FindOptions,
+  FindState,
+  Finder,
+  FileCandidates,
+  FileLinkHandler,
+  LinkHandler,
+  LinkHover,
+} from './engine';
 import type { ChannelEvents, ChannelLink, TerminalChannels } from './channel';
-import type { PlacedMark, TerminalBusy, TerminalDirectory, TerminalFeedHandle, TerminalLink, TerminalReveal, TerminalFeedSnapshot, TerminalOutput, TerminalReplay, TerminalRestart, TerminalShellAttempt } from './feed';
+import type {
+  PlacedMark,
+  TerminalBusy,
+  TerminalDirectory,
+  TerminalFeedHandle,
+  TerminalLink,
+  TerminalReveal,
+  TerminalFeedSnapshot,
+  TerminalOutput,
+  TerminalReplay,
+  TerminalRestart,
+  TerminalShellAttempt,
+} from './feed';
+import { addListener, tellAll } from '../../../listen';
+import { errorMessage } from '../../core/values';
 
 // A feed for the tests of the Terminal tool: it has the contract of a real one (a reader that reads what is held, a wake-up once between two reads, a status that is the same object until it changes) and the
 // counters a test asks for: how many listeners it has, how many times it was closed and read, what was typed, which sizes were asked for. Invented bytes; nothing here is a backend.
@@ -46,11 +79,17 @@ export type FakeTerminalFeedOptions = {
   /** What the feed answers when it is asked where a new terminal opened from it starts; default: the feed cannot tell (it has no such member). */
   readonly directory?: (() => Promise<TerminalDirectory>) | undefined;
   /** What the feed answers when it is asked what a candidate link names; default: the feed has no disk to look at (it has no such member). */
-  readonly resolveLink?: ((rowDirectory: string, text: string) => Promise<TerminalLink>) | undefined;
+  readonly resolveLink?:
+    | ((rowDirectory: string, text: string) => Promise<TerminalLink>)
+    | undefined;
   /** What the feed answers when it is asked to show a file in the file manager; default: the feed has no such member. */
-  readonly revealFile?: ((rowDirectory: string, path: string) => Promise<TerminalReveal>) | undefined;
+  readonly revealFile?:
+    | ((rowDirectory: string, path: string) => Promise<TerminalReveal>)
+    | undefined;
   /** What the feed says it was asked to start with (`launch`); default: the feed says nothing. */
-  readonly launch?: { readonly command?: readonly string[]; readonly env?: Readonly<Record<string, string>> } | undefined;
+  readonly launch?:
+    | { readonly command?: readonly string[]; readonly env?: Readonly<Record<string, string>> }
+    | undefined;
   /** The producer's own id for the terminal (`TerminalFeedHandle.id`); default: the feed says none. */
   readonly id?: string | undefined;
   /** What the feed says a restart of it is made from (`restart`); default: the feed says nothing (it has no such member). A function is asked every time, as the real feed's is. */
@@ -92,9 +131,7 @@ export function fakeTerminalFeed(options: FakeTerminalFeedOptions = {}): FakeTer
   let redraws = 0;
 
   const tell = () => {
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   /** The reader takes the replay that waits, once: the second call finds none. */
@@ -107,7 +144,9 @@ export function fakeTerminalFeed(options: FakeTerminalFeedOptions = {}): FakeTer
   const offerReplay = (replay: TerminalReplay) => {
     // A feed with no `takeReplay` has nobody to give the replay to: offering one is a mistake of the test, and it is made before anything changes.
     if (options.replay === undefined && options.takeReplay !== true) {
-      throw new Error('this fake feed has no `takeReplay`: make it with `takeReplay: true` or a `replay` before offering it one');
+      throw new Error(
+        'this fake feed has no `takeReplay`: make it with `takeReplay: true` or a `replay` before offering it one',
+      );
     }
 
     waiting = replay;
@@ -166,7 +205,9 @@ export function fakeTerminalFeed(options: FakeTerminalFeedOptions = {}): FakeTer
       const bytes = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
       const before = readBytes;
       readBytes += bytes;
-      const marks = heldMarks.filter((one) => one.at <= readBytes).map((one): PlacedMark => ({ mark: one.mark, at: Math.max(0, one.at - before) }));
+      const marks = heldMarks
+        .filter((one) => one.at <= readBytes)
+        .map((one): PlacedMark => ({ mark: one.mark, at: Math.max(0, one.at - before) }));
       heldMarks = heldMarks.filter((one) => one.at > readBytes);
       return marks.length === 0 ? { chunks, bytes } : { chunks, bytes, marks };
     },
@@ -177,13 +218,21 @@ export function fakeTerminalFeed(options: FakeTerminalFeedOptions = {}): FakeTer
       }
 
       // A real feed takes what is typed while the process starts or runs, and not a call with nothing in it, nor anything once it was closed or the session is over.
-      if (text !== '' && closed === 0 && (status.state === 'starting' || status.state === 'running')) {
+      if (
+        text !== '' &&
+        closed === 0 &&
+        (status.state === 'starting' || status.state === 'running')
+      ) {
         taken += 1;
       }
     },
     writeBinary: (bytes) => {
       binaries.push(bytes);
-      if (bytes.length > 0 && closed === 0 && (status.state === 'starting' || status.state === 'running')) {
+      if (
+        bytes.length > 0 &&
+        closed === 0 &&
+        (status.state === 'starting' || status.state === 'running')
+      ) {
         taken += 1;
       }
     },
@@ -203,7 +252,14 @@ export function fakeTerminalFeed(options: FakeTerminalFeedOptions = {}): FakeTer
     ...(options.revealFile === undefined ? {} : { revealFile: options.revealFile }),
     ...(options.id === undefined ? {} : { id: options.id }),
     ...(options.launch === undefined ? {} : { launch: () => options.launch }),
-    ...(options.restart === undefined ? {} : { restart: typeof options.restart === 'function' ? options.restart : () => options.restart as TerminalRestart }),
+    ...(options.restart === undefined
+      ? {}
+      : {
+          restart:
+            typeof options.restart === 'function'
+              ? options.restart
+              : () => options.restart as TerminalRestart,
+        }),
     ...(options.replay === undefined && options.takeReplay !== true ? {} : { takeReplay }),
     ...(options.leave === true ? { leave } : {}),
     ...(options.redraw === true ? { redraw } : {}),
@@ -247,7 +303,6 @@ export function fakeTerminalFeed(options: FakeTerminalFeedOptions = {}): FakeTer
 
 // ---- an emulator for the tests of the screen --------------------------------------------------------------------------------------------------------------------------------------------------------------
 
-
 export type FakeEngine = Engine & {
   /** Every call of `write`, in order. */
   readonly writes: ReadonlyArray<Uint8Array | string>;
@@ -287,7 +342,23 @@ export type FakeEngine = Engine & {
   /** The program rang the bell: tells the listeners. */
   readonly ring: () => void;
   /** Runs the key handler on an event (a keydown unless `type` says another), as the emulator does, and says what it answered. */
-  readonly key: (init: Partial<Pick<KeyboardEvent, 'type' | 'key' | 'code' | 'keyCode' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'isComposing' | 'repeat'>>) => { readonly handled: boolean; readonly defaultPrevented: boolean };
+  readonly key: (
+    init: Partial<
+      Pick<
+        KeyboardEvent,
+        | 'type'
+        | 'key'
+        | 'code'
+        | 'keyCode'
+        | 'metaKey'
+        | 'ctrlKey'
+        | 'altKey'
+        | 'shiftKey'
+        | 'isComposing'
+        | 'repeat'
+      >
+    >,
+  ) => { readonly handled: boolean; readonly defaultPrevented: boolean };
   /** How many key events the handler stopped from propagating (`stopPropagation`): what the window's own key handlers then do not see. */
   readonly keysStopped: () => number;
   /** What the host measures now (`undefined`: no size). */
@@ -300,7 +371,11 @@ export type FakeEngine = Engine & {
   /** Everything the emulator sent to its listeners, in order: what the user typed and what it answered to a query it parsed, whether or not anything kept it. */
   readonly emitted: readonly string[];
   /** Every step of the finder (`next` and `previous`), in order. */
-  readonly finds: ReadonlyArray<{ readonly direction: 'next' | 'previous'; readonly query: string; readonly options: FindOptions }>;
+  readonly finds: ReadonlyArray<{
+    readonly direction: 'next' | 'previous';
+    readonly query: string;
+    readonly options: FindOptions;
+  }>;
   /** How many times the finder was cleared. */
   readonly findClears: () => number;
   /** How many times the emulator was asked for its finder (`find`). */
@@ -336,7 +411,11 @@ export type FakeEngine = Engine & {
    * when it is made, so that a marker made before the bytes before it are parsed has their line missing, as in the real emulator.
    */
   readonly markers: () => readonly EngineMarker[];
-  readonly decorations: () => ReadonlyArray<{ readonly marker: EngineMarker; readonly element: HTMLElement; readonly disposed: () => boolean }>;
+  readonly decorations: () => ReadonlyArray<{
+    readonly marker: EngineMarker;
+    readonly element: HTMLElement;
+    readonly disposed: () => boolean;
+  }>;
   /** The buffer drops its oldest `count` lines (the scrollback is full), and clears (`clear` of the emulator): the markers on the lines that are gone are disposed. */
   readonly scrollOut: (count: number) => void;
   /** A program takes the alternate screen, or leaves it. */
@@ -385,7 +464,10 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
   let keys: ((event: KeyboardEvent) => boolean) | undefined;
   let host: HTMLElement | undefined;
   let size = { cols: options.cols, rows: options.rows };
-  let measured: { readonly cols: number; readonly rows: number } | undefined = { cols: options.cols, rows: options.rows };
+  let measured: { readonly cols: number; readonly rows: number } | undefined = {
+    cols: options.cols,
+    rows: options.rows,
+  };
   let selected = '';
   let disposed = 0;
   let clears = 0;
@@ -393,7 +475,11 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
   let focuses = 0;
   let focused = false;
   let keysStopped = 0;
-  const finds: Array<{ readonly direction: 'next' | 'previous'; readonly query: string; readonly options: FindOptions }> = [];
+  const finds: Array<{
+    readonly direction: 'next' | 'previous';
+    readonly query: string;
+    readonly options: FindOptions;
+  }> = [];
   const findListeners = new Set<(state: FindState) => void>();
   const pastes: string[] = [];
   let pasteGuard: PasteGuard | undefined;
@@ -413,18 +499,25 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
   let alternate = false;
   const scrolls: Array<number | 'bottom'> = [];
   const lineSelections: Array<readonly [number, number]> = [];
-  type MarkerRecord = { at: number; gone: boolean; readonly listeners: Set<() => void>; readonly marker: EngineMarker };
+  type MarkerRecord = {
+    at: number;
+    gone: boolean;
+    readonly listeners: Set<() => void>;
+    readonly marker: EngineMarker;
+  };
   const records: MarkerRecord[] = [];
-  const decorations: Array<{ readonly marker: EngineMarker; readonly element: HTMLElement; disposed: boolean }> = [];
+  const decorations: Array<{
+    readonly marker: EngineMarker;
+    readonly element: HTMLElement;
+    disposed: boolean;
+  }> = [];
   const goneRecord = (record: MarkerRecord) => {
     if (record.gone) {
       return;
     }
 
     record.gone = true;
-    for (const listener of [...record.listeners]) {
-      listener();
-    }
+    tellAll(record.listeners);
 
     record.listeners.clear();
   };
@@ -444,7 +537,12 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
       }
 
       // Plain text: a line feed ends a line, a carriage return and the other controls draw nothing.
-      const parts = text.slice(reset === -1 ? 0 : reset + 2).replaceAll('\u001bc', '').replaceAll('\r', '').split('\n').map((part) => part.replace(/[\u0000-\u001f]/g, ''));
+      const parts = text
+        .slice(reset === -1 ? 0 : reset + 2)
+        .replaceAll('\u001bc', '')
+        .replaceAll('\r', '')
+        .split('\n')
+        .map((part) => part.replace(/[\u0000-\u001f]/g, ''));
       buffer[buffer.length - 1] = `${buffer[buffer.length - 1] ?? ''}${parts[0] ?? ''}`;
       for (const part of parts.slice(1)) {
         buffer.push(part);
@@ -462,19 +560,12 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
     clear: () => {
       findClears += 1;
     },
-    onChange: (listener) => {
-      findListeners.add(listener);
-      return () => {
-        findListeners.delete(listener);
-      };
-    },
+    onChange: (listener) => addListener(findListeners, listener),
   };
 
   const emit = (data: string, user: boolean) => {
     emitted.push(data);
-    for (const listener of [...dataListeners]) {
-      listener(data, user);
-    }
+    tellAll(dataListeners, data, user);
   };
 
   const answer = (data: Uint8Array | string) => {
@@ -495,9 +586,16 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
     writes,
     writeSizes,
     emitted,
-    resets: () => writes.reduce((sum, data) => sum + (typeof data === 'string' ? data.split('\u001bc').length - 1 : 0), 0),
+    resets: () =>
+      writes.reduce(
+        (sum, data) => sum + (typeof data === 'string' ? data.split('\u001bc').length - 1 : 0),
+        0,
+      ),
     screenReaderModes,
-    text: () => writes.map((data) => (typeof data === 'string' ? data : new TextDecoder().decode(data))).join(''),
+    text: () =>
+      writes
+        .map((data) => (typeof data === 'string' ? data : new TextDecoder().decode(data)))
+        .join(''),
     parsedBytes: () => parsedBytes,
     pendingWrites: () => waiting.filter((done) => done !== undefined).length,
     complete: (count = Number.POSITIVE_INFINITY) => {
@@ -549,30 +647,10 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
         waiting.push(done === undefined && answers.length === 0 ? undefined : parsed);
       }
     },
-    onData: (listener) => {
-      dataListeners.add(listener);
-      return () => {
-        dataListeners.delete(listener);
-      };
-    },
-    onBinary: (listener) => {
-      binaryListeners.add(listener);
-      return () => {
-        binaryListeners.delete(listener);
-      };
-    },
-    onSelection: (listener) => {
-      selectionListeners.add(listener);
-      return () => {
-        selectionListeners.delete(listener);
-      };
-    },
-    onBell: (listener) => {
-      bellListeners.add(listener);
-      return () => {
-        bellListeners.delete(listener);
-      };
-    },
+    onData: (listener) => addListener(dataListeners, listener),
+    onBinary: (listener) => addListener(binaryListeners, listener),
+    onSelection: (listener) => addListener(selectionListeners, listener),
+    onBell: (listener) => addListener(bellListeners, listener),
     setKeys: (handler) => {
       keys = handler;
     },
@@ -645,10 +723,7 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
               return () => undefined;
             }
 
-            record.listeners.add(listener);
-            return () => {
-              record.listeners.delete(listener);
-            };
+            return addListener(record.listeners, listener);
           },
           dispose: () => {
             goneRecord(record);
@@ -693,15 +768,22 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
     lines: (from, to, columns) => {
       sync();
       const rows = buffer.slice(Math.max(0, from), Math.max(0, to));
-      return rows.map((line, at) => (at === rows.length - 1 && columns?.to !== undefined ? line.slice(0, columns.to) : line).slice(at === 0 ? (columns?.from ?? 0) : 0).trimEnd()).join('\n');
+      return rows
+        .map((line, at) =>
+          (at === rows.length - 1 && columns?.to !== undefined ? line.slice(0, columns.to) : line)
+            .slice(at === 0 ? (columns?.from ?? 0) : 0)
+            .trimEnd(),
+        )
+        .join('\n');
     },
     selectLines: (from, to) => {
       sync();
       lineSelections.push([from, to]);
-      selected = buffer.slice(Math.max(0, from), Math.max(0, to)).map((line) => line.trimEnd()).join('\n');
-      for (const listener of [...selectionListeners]) {
-        listener();
-      }
+      selected = buffer
+        .slice(Math.max(0, from), Math.max(0, to))
+        .map((line) => line.trimEnd())
+        .join('\n');
+      tellAll(selectionListeners);
     },
     scrollTo: (line) => {
       scrolls.push(line);
@@ -716,38 +798,44 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
       emit(data, true);
     },
     binary: (bytes) => {
-      for (const listener of [...binaryListeners]) {
-        listener(bytes);
-      }
+      tellAll(binaryListeners, bytes);
     },
     say: (data) => {
       emit(data, false);
     },
     select: (text) => {
       selected = text;
-      for (const listener of [...selectionListeners]) {
-        listener();
-      }
+      tellAll(selectionListeners);
     },
     ring: () => {
-      for (const listener of [...bellListeners]) {
-        listener();
-      }
+      tellAll(bellListeners);
     },
     key: (init) => {
       let defaultPrevented = false;
-      const event = { type: 'keydown', key: '', code: '', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...init, preventDefault: () => {
-        defaultPrevented = true;
-      }, stopPropagation: () => {
-        keysStopped += 1;
-      } } as unknown as KeyboardEvent;
+      const event = {
+        type: 'keydown',
+        key: '',
+        code: '',
+        metaKey: false,
+        ctrlKey: false,
+        altKey: false,
+        shiftKey: false,
+        ...init,
+        preventDefault: () => {
+          defaultPrevented = true;
+        },
+        stopPropagation: () => {
+          keysStopped += 1;
+        },
+      } as unknown as KeyboardEvent;
       return { handled: keys?.(event) ?? true, defaultPrevented };
     },
     keysStopped: () => keysStopped,
     measured: (next) => {
       measured = next;
     },
-    listeners: () => dataListeners.size + binaryListeners.size + selectionListeners.size + bellListeners.size,
+    listeners: () =>
+      dataListeners.size + binaryListeners.size + selectionListeners.size + bellListeners.size,
     find: async () => {
       findAsks += 1;
       return Promise.resolve(finder);
@@ -764,19 +852,12 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
     setPasteGuard: (guard) => {
       pasteGuard = guard;
     },
-    onSelectionEnd: (listener) => {
-      selectionEndListeners.add(listener);
-      return () => {
-        selectionEndListeners.delete(listener);
-      };
-    },
+    onSelectionEnd: (listener) => addListener(selectionEndListeners, listener),
     bracketedPaste: (on) => {
       bracketed = on;
     },
     endSelection: (text) => {
-      for (const listener of [...selectionEndListeners]) {
-        listener(text);
-      }
+      tellAll(selectionEndListeners, text);
     },
     decorateInput: (next) => {
       attributes = { ...next };
@@ -797,9 +878,7 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
     findClears: () => findClears,
     findAsks: () => findAsks,
     found: (state) => {
-      for (const listener of [...findListeners]) {
-        listener(state);
-      }
+      tellAll(findListeners, state);
     },
     findListeners: () => findListeners.size,
     mouseReports: (on) => {
@@ -818,7 +897,12 @@ export function fakeEngine(options: EngineOptions, config: FakeEngineOptions = {
       linkHandler?.activate(uri, event);
     },
     markers: () => records.map((record) => record.marker),
-    decorations: () => decorations.map((one) => ({ marker: one.marker, element: one.element, disposed: () => one.disposed })),
+    decorations: () =>
+      decorations.map((one) => ({
+        marker: one.marker,
+        element: one.element,
+        disposed: () => one.disposed,
+      })),
     scrollOut: (count) => {
       sync();
       const kept = Math.min(count, Math.max(0, buffer.length - 1));
@@ -858,9 +942,14 @@ export type FakeEngineLoader = {
 };
 
 /** An emulator loader: immediate, or `deferred` until `release`. */
-export function fakeEngineLoader(config: FakeEngineOptions & { readonly deferred?: boolean | undefined } = {}): FakeEngineLoader {
+export function fakeEngineLoader(
+  config: FakeEngineOptions & { readonly deferred?: boolean | undefined } = {},
+): FakeEngineLoader {
   const engines: FakeEngine[] = [];
-  const waiting: Array<{ readonly resolve: (factory: (options: EngineOptions) => Engine) => void; readonly reject: (error: unknown) => void }> = [];
+  const waiting: Array<{
+    readonly resolve: (factory: (options: EngineOptions) => Engine) => void;
+    readonly reject: (error: unknown) => void;
+  }> = [];
   let loads = 0;
   const factory = (options: EngineOptions): Engine => {
     const engine = fakeEngine(options, config);
@@ -964,7 +1053,10 @@ export type FakeStream = {
   /** Another stream took the terminal: this stream stays open as a watcher, which hears `released` or `ended` and nothing else. */
   readonly takenOver: () => void;
   /** Frames the host may never send, for a test of how the feed takes a host that breaks the protocol: they reach the feed with no check of the stream's state. */
-  readonly raw: { readonly released: () => void; readonly title: (title: string, program: boolean) => void };
+  readonly raw: {
+    readonly released: () => void;
+    readonly title: (title: string, program: boolean) => void;
+  };
   /** `close-refused`: the stream's close ended nothing, it does not hold the terminal. The stream goes on (as a watcher). */
   readonly closeRefused: () => void;
   /** To a watcher: the terminal is running and free. The stream is over. */
@@ -996,22 +1088,32 @@ export type FakeStream = {
 /** A call that is not a stream, in the order the feed made them. */
 export type ChannelCall =
   | {
-    readonly kind: 'create';
-    readonly id: string;
-    readonly cols: number;
-    readonly rows: number;
-    readonly leaseMs: number | undefined;
-    readonly command?: readonly string[];
-    readonly cwd?: string;
-    readonly env?: Readonly<Record<string, string>>;
-    readonly params?: Readonly<Record<string, string>>;
-  }
+      readonly kind: 'create';
+      readonly id: string;
+      readonly cols: number;
+      readonly rows: number;
+      readonly leaseMs: number | undefined;
+      readonly command?: readonly string[];
+      readonly cwd?: string;
+      readonly env?: Readonly<Record<string, string>>;
+      readonly params?: Readonly<Record<string, string>>;
+    }
   | { readonly kind: 'close'; readonly id: string }
   | { readonly kind: 'dismiss'; readonly id: string }
   | { readonly kind: 'busy'; readonly id: string }
   | { readonly kind: 'cwd'; readonly id: string }
-  | { readonly kind: 'resolve'; readonly id: string; readonly rowDirectory: string; readonly text: string }
-  | { readonly kind: 'reveal'; readonly id: string; readonly rowDirectory: string; readonly path: string }
+  | {
+      readonly kind: 'resolve';
+      readonly id: string;
+      readonly rowDirectory: string;
+      readonly text: string;
+    }
+  | {
+      readonly kind: 'reveal';
+      readonly id: string;
+      readonly rowDirectory: string;
+      readonly path: string;
+    }
   | { readonly kind: 'listed'; readonly id: string }
   | { readonly kind: 'list' };
 
@@ -1038,20 +1140,36 @@ export type FakeChannels = TerminalChannels & {
   readonly stream: () => FakeStream;
   readonly calls: () => readonly ChannelCall[];
   /** The calls of one kind. */
-  readonly of: <K extends ChannelCall['kind']>(kind: K) => ReadonlyArray<Extract<ChannelCall, { readonly kind: K }>>;
+  readonly of: <K extends ChannelCall['kind']>(
+    kind: K,
+  ) => ReadonlyArray<Extract<ChannelCall, { readonly kind: K }>>;
 };
 
 /** An error of the host that `isGone` recognises. */
 export const goneError = (): Error => Object.assign(new Error('Session not found'), { gone: true });
 
-const PLAIN_MODES = { alt_screen: false, bracketed_paste: false, application_cursor: false, focus_events: false, cursor_hidden: false, mouse_tracking: 0, mouse_encoding: 0, kitty_keyboard: [] as number[] };
+const PLAIN_MODES = {
+  alt_screen: false,
+  bracketed_paste: false,
+  application_cursor: false,
+  focus_events: false,
+  cursor_hidden: false,
+  mouse_tracking: 0,
+  mouse_encoding: 0,
+  kitty_keyboard: [] as number[],
+};
 
 export function fakeChannels(options: FakeChannelsOptions = {}): FakeChannels {
   const streams: FakeStream[] = [];
   const calls: ChannelCall[] = [];
   const text = new TextDecoder();
 
-  const connect = (id: string, fromOffset: number | undefined, events: ChannelEvents, writer?: string): ChannelLink => {
+  const connect = (
+    id: string,
+    fromOffset: number | undefined,
+    events: ChannelEvents,
+    writer?: string,
+  ): ChannelLink => {
     const sent: SentFrame[] = [];
     let open = true;
     let byFeed = false;
@@ -1070,7 +1188,9 @@ export function fakeChannels(options: FakeChannelsOptions = {}): FakeChannels {
     const holder = (what: string): void => {
       alive(what);
       if (watching) {
-        throw new Error(`the test spoke on a watcher: the host sends it only released or ended (${what})`);
+        throw new Error(
+          `the test spoke on a watcher: the host sends it only released or ended (${what})`,
+        );
       }
     };
 
@@ -1119,7 +1239,20 @@ export function fakeChannels(options: FakeChannelsOptions = {}): FakeChannels {
           start_modes: { ...PLAIN_MODES, ...init.startModes },
           cwd: { path: '/home/u' },
           busy: { state: 'idle' },
-          session: { id, pid: 4242, shell: { path: init.shellPath ?? `/bin/${init.shell ?? 'zsh'}`, name: init.shell ?? 'zsh', ...(init.shellRequested === undefined ? {} : { requested: init.shellRequested }) }, cwd: init.startedIn ?? '/home/u', cols: size.cols, rows: size.rows, lease_ms: 300_000, ...(init.integration === undefined ? {} : { integration: init.integration }) },
+          session: {
+            id,
+            pid: 4242,
+            shell: {
+              path: init.shellPath ?? `/bin/${init.shell ?? 'zsh'}`,
+              name: init.shell ?? 'zsh',
+              ...(init.shellRequested === undefined ? {} : { requested: init.shellRequested }),
+            },
+            cwd: init.startedIn ?? '/home/u',
+            cols: size.cols,
+            rows: size.rows,
+            lease_ms: 300_000,
+            ...(init.integration === undefined ? {} : { integration: init.integration }),
+          },
           lease_ms: 300_000,
           ended: init.ended ?? null,
           ...init.raw,
@@ -1208,7 +1341,8 @@ export function fakeChannels(options: FakeChannelsOptions = {}): FakeChannels {
       },
       sent: () => sent,
       dropped: () => dropped,
-      typed: () => sent.reduce((all, frame) => (frame.kind === 'input' ? all + frame.text : all), ''),
+      typed: () =>
+        sent.reduce((all, frame) => (frame.kind === 'input' ? all + frame.text : all), ''),
       acks: () => sent.flatMap((frame) => (frame.kind === 'ack' ? [frame.bytes] : [])),
       open: () => open,
       closedByFeed: () => byFeed,
@@ -1260,7 +1394,9 @@ export function fakeChannels(options: FakeChannelsOptions = {}): FakeChannels {
         ...(launch.env === undefined ? {} : { env: launch.env }),
         ...(launch.params === undefined ? {} : { params: launch.params }),
       });
-      return options.create === undefined ? { id, shell: { path: '/bin/zsh', name: 'zsh' }, cwd: launch.cwd ?? '/home/u' } : options.create(id);
+      return options.create === undefined
+        ? { id, shell: { path: '/bin/zsh', name: 'zsh' }, cwd: launch.cwd ?? '/home/u' }
+        : options.create(id);
     },
     connect,
     close: async (id) => {
@@ -1281,11 +1417,15 @@ export function fakeChannels(options: FakeChannelsOptions = {}): FakeChannels {
     },
     revealFile: async (id, rowDirectory, path) => {
       calls.push({ kind: 'reveal', id, rowDirectory, path });
-      return options.revealFile === undefined ? { revealed: true } : options.revealFile(id, rowDirectory, path);
+      return options.revealFile === undefined
+        ? { revealed: true }
+        : options.revealFile(id, rowDirectory, path);
     },
     resolveLink: async (id, rowDirectory, text) => {
       calls.push({ kind: 'resolve', id, rowDirectory, text });
-      return options.resolveLink === undefined ? { kind: 'unknown', reason: 'not-found' } : options.resolveLink(id, rowDirectory, text);
+      return options.resolveLink === undefined
+        ? { kind: 'unknown', reason: 'not-found' }
+        : options.resolveLink(id, rowDirectory, text);
     },
     list: async () => {
       calls.push({ kind: 'list' });
@@ -1295,14 +1435,17 @@ export function fakeChannels(options: FakeChannelsOptions = {}): FakeChannels {
       calls.push({ kind: 'listed', id });
       return options.listed?.(id);
     },
-    describe: (error) => (error instanceof Error ? error.message : String(error)),
-    isGone: (error) => typeof error === 'object' && error !== null && Reflect.get(error, 'gone') === true,
+    describe: errorMessage,
+    isGone: (error) =>
+      typeof error === 'object' && error !== null && Reflect.get(error, 'gone') === true,
     codeOf: (error) => {
-      const code: unknown = typeof error === 'object' && error !== null ? Reflect.get(error, 'code') : undefined;
+      const code: unknown =
+        typeof error === 'object' && error !== null ? Reflect.get(error, 'code') : undefined;
       return typeof code === 'string' ? code : undefined;
     },
     triedOf: (error) => {
-      const tried: unknown = typeof error === 'object' && error !== null ? Reflect.get(error, 'tried') : undefined;
+      const tried: unknown =
+        typeof error === 'object' && error !== null ? Reflect.get(error, 'tried') : undefined;
       return Array.isArray(tried) ? (tried as readonly TerminalShellAttempt[]) : undefined;
     },
     streams: () => streams,
@@ -1315,6 +1458,9 @@ export function fakeChannels(options: FakeChannelsOptions = {}): FakeChannels {
       return latest;
     },
     calls: () => calls,
-    of: <K extends ChannelCall['kind']>(kind: K) => calls.filter((call): call is Extract<ChannelCall, { readonly kind: K }> => call.kind === kind),
+    of: <K extends ChannelCall['kind']>(kind: K) =>
+      calls.filter(
+        (call): call is Extract<ChannelCall, { readonly kind: K }> => call.kind === kind,
+      ),
   };
 }

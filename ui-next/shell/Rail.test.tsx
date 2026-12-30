@@ -9,19 +9,38 @@ import type { ShellRail, ShellRailEntry } from './registration';
 // (through `clientHeight`, which `Rail` counts once, and a `ResizeObserver` the test fires), and each entry the box it would have. What only an engine can say (the geometry, the paint) is the probe's (probes/rail-probe.mjs).
 
 const ENTRY = 40;
-const entry = (id: string, extra: Partial<ShellRailEntry> = {}): ShellRailEntry => ({ id, label: `Entry ${id}`, icon: 'box', ...extra });
+const entry = (id: string, extra: Partial<ShellRailEntry> = {}): ShellRailEntry => ({
+  id,
+  label: `Entry ${id}`,
+  icon: 'box',
+  ...extra,
+});
 const FIVE = ['a', 'b', 'c', 'd', 'e'].map((id) => entry(id));
-const railOf = (entries: readonly ShellRailEntry[], extra: Partial<ShellRail> = {}): ShellRail => ({ label: 'Plugins', moreLabel: 'More plugins', entries, current: 'b', ...extra });
+const railOf = (entries: readonly ShellRailEntry[], extra: Partial<ShellRail> = {}): ShellRail => ({
+  label: 'Plugins',
+  moreLabel: 'More plugins',
+  entries,
+  current: 'b',
+  ...extra,
+});
 
 let columnHeight = 0;
 class Observer {
   static readonly live = new Set<Observer>();
-  constructor(private readonly callback: (changes: ReadonlyArray<{ readonly contentRect: { readonly height: number } }>) => void) {
+  constructor(
+    private readonly callback: (
+      changes: ReadonlyArray<{ readonly contentRect: { readonly height: number } }>,
+    ) => void,
+  ) {
     Observer.live.add(this);
   }
 
   observe(): void {
     // The column is counted when the observer is attached, as a browser would report it.
+  }
+
+  unobserve(): void {
+    /* what is watched here is never taken back */
   }
 
   disconnect(): void {
@@ -68,10 +87,14 @@ beforeEach(() => {
   vi.stubGlobal('cancelAnimationFrame', (id: number) => {
     frames.delete(id);
   });
-  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function height(this: HTMLElement) {
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function height(
+    this: HTMLElement,
+  ) {
     return this.getAttribute('data-shell-part') === 'rail' ? columnHeight : 0;
   });
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function box(this: HTMLElement) {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function box(
+    this: HTMLElement,
+  ) {
     const id = this.getAttribute('data-ov-sortable-item');
     const index = id === null ? -1 : FIVE.findIndex((one) => one.id === id);
     if (this.getAttribute('data-shell-part') === 'rail') {
@@ -87,18 +110,35 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-type Handlers = { readonly onSelect?: (id: string) => void; readonly onSelectFooter?: (id: string) => void; readonly onMove?: (id: string, before: string | undefined) => void; readonly onHide?: (id: string, hidden: boolean) => void };
+type Handlers = {
+  readonly onSelect?: (id: string) => void;
+  readonly onSelectFooter?: (id: string) => void;
+  readonly onMove?: (id: string, before: string | undefined) => void;
+  readonly onHide?: (id: string, hidden: boolean) => void;
+};
 
 const view = (rail: ShellRail, handlers: Handlers = {}) => (
   <MenuHost>
-    <Rail rail={rail} onSelect={handlers.onSelect} onSelectFooter={handlers.onSelectFooter} onMove={handlers.onMove} onHide={handlers.onHide} />
+    <Rail
+      rail={rail}
+      onSelect={handlers.onSelect}
+      onSelectFooter={handlers.onSelectFooter}
+      onMove={handlers.onMove}
+      onHide={handlers.onHide}
+    />
   </MenuHost>
 );
 const mount = (rail: ShellRail, handlers: Handlers = {}) => render(view(rail, handlers));
 const group = () => screen.getByRole('group', { name: 'Plugins' });
-const names = () => within(group()).getAllByRole('button').map((one) => one.getAttribute('aria-label'));
+const names = () =>
+  within(group())
+    .getAllByRole('button')
+    .map((one) => one.getAttribute('aria-label'));
 const button = (name: string) => within(group()).getByRole('button', { name });
-const menuNames = () => [...screen.getByRole('menu').querySelectorAll('[role^="menuitem"]')].map((one) => one.getAttribute('aria-label'));
+const menuNames = () =>
+  [...screen.getByRole('menu').querySelectorAll('[role^="menuitem"]')].map((one) =>
+    one.getAttribute('aria-label'),
+  );
 const open = (name: string) => {
   fireEvent.click(button(name), { button: 0 });
 };
@@ -107,21 +147,34 @@ describe('the entries of the rail', () => {
   it('are buttons named for what they stand for, in the order the host gave them, in a named group that is one tab stop', () => {
     mount(railOf(FIVE));
     expect(names()).toEqual(['Entry a', 'Entry b', 'Entry c', 'Entry d', 'Entry e']);
-    const stops = within(group()).getAllByRole('button').filter((one) => one.getAttribute('tabindex') === '0');
+    const stops = within(group())
+      .getAllByRole('button')
+      .filter((one) => one.getAttribute('tabindex') === '0');
     expect(stops.map((one) => one.getAttribute('aria-label'))).toEqual(['Entry b']);
   });
 
   it('say which one is shown with aria-current, and which one F6 lands on: that one', () => {
     mount(railOf(FIVE));
     expect(button('Entry b').getAttribute('aria-current')).toBe('true');
-    expect(within(group()).getAllByRole('button').filter((one) => one.hasAttribute('aria-current'))).toHaveLength(1);
+    expect(
+      within(group())
+        .getAllByRole('button')
+        .filter((one) => one.hasAttribute('aria-current')),
+    ).toHaveLength(1);
     const landing = document.querySelectorAll('[data-shell-part="rail"] [data-shell-focus]');
     expect([...landing].map((one) => one.getAttribute('aria-label'))).toEqual(['Entry b']);
   });
 
   it('are named in a tip that opens at once, with what is wrong under the name', () => {
-    mount(railOf([entry('a', { label: 'Alpha, did not load', problem: 'The interface could not be read.' }), entry('b')]));
-    expect(button('Alpha, did not load').getAttribute('data-ov-tip')).toBe('Alpha, did not load\nThe interface could not be read.');
+    mount(
+      railOf([
+        entry('a', { label: 'Alpha, did not load', problem: 'The interface could not be read.' }),
+        entry('b'),
+      ]),
+    );
+    expect(button('Alpha, did not load').getAttribute('data-ov-tip')).toBe(
+      'Alpha, did not load\nThe interface could not be read.',
+    );
     expect(button('Alpha, did not load').getAttribute('data-ov-tip-delay')).toBe('0');
   });
 
@@ -144,27 +197,64 @@ describe('the entries of the rail', () => {
 });
 
 const FOOT = [entry('x', { label: 'Page x', icon: 'key-round' }), entry('y', { label: 'Page y' })];
-const footerOf = (entries: readonly ShellRailEntry[] = FOOT, current?: string): ShellRail => railOf(FIVE, { footer: { label: 'Pages', entries, current } });
+const footerOf = (entries: readonly ShellRailEntry[] = FOOT, current?: string): ShellRail =>
+  railOf(FIVE, { footer: { label: 'Pages', entries, current } });
 const foot = () => screen.getByRole('group', { name: 'Pages' });
 const footButton = (name: string) => within(foot()).getByRole('button', { name });
 
 describe('the bottom group', () => {
   it('is a group of its own after the entries, named for what the host says, with its entries in the order given and one tab stop', () => {
     mount(footerOf());
-    expect(within(foot()).getAllByRole('button').map((one) => one.getAttribute('aria-label'))).toEqual(['Page x', 'Page y']);
+    expect(
+      within(foot())
+        .getAllByRole('button')
+        .map((one) => one.getAttribute('aria-label')),
+    ).toEqual(['Page x', 'Page y']);
     expect(names()).toEqual(['Entry a', 'Entry b', 'Entry c', 'Entry d', 'Entry e']);
     expect(group().compareDocumentPosition(foot()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(foot()).getAllByRole('button').filter((one) => one.getAttribute('tabindex') === '0')).toHaveLength(1);
-    expect(within(group()).getAllByRole('button').filter((one) => one.getAttribute('tabindex') === '0').map((one) => one.getAttribute('aria-label'))).toEqual(['Entry b']);
+    expect(
+      within(foot())
+        .getAllByRole('button')
+        .filter((one) => one.getAttribute('tabindex') === '0'),
+    ).toHaveLength(1);
+    expect(
+      within(group())
+        .getAllByRole('button')
+        .filter((one) => one.getAttribute('tabindex') === '0')
+        .map((one) => one.getAttribute('aria-label')),
+    ).toEqual(['Entry b']);
   });
 
   it('chooses with its own callback, naming the entry among its own: a plugin of the same id is not chosen', () => {
     const onSelect = vi.fn();
     const onSelectFooter = vi.fn();
-    mount(railOf([entry('x')], { footer: { label: 'Pages', entries: FOOT, current: undefined } }), { onSelect, onSelectFooter });
+    mount(railOf([entry('x')], { footer: { label: 'Pages', entries: FOOT, current: undefined } }), {
+      onSelect,
+      onSelectFooter,
+    });
     fireEvent.click(footButton('Page x'));
     expect(onSelectFooter).toHaveBeenCalledExactlyOnceWith('x');
     expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('says how many things behind a page need a person: a count in the corner of its mark, up to 9+, and in its name and tip, and nothing for a page with none', () => {
+    const badged = [
+      entry('x', { label: 'Page x', badge: { count: 3, label: '3 need your action' } }),
+      entry('y', { label: 'Page y', badge: { count: 12, label: '12 need your action' } }),
+      entry('z', { label: 'Page z' }),
+    ];
+    mount(railOf(FIVE, { footer: { label: 'Pages', entries: badged, current: undefined } }));
+    expect(
+      within(foot())
+        .getAllByRole('button')
+        .map((one) => one.getAttribute('aria-label')),
+    ).toEqual(['Page x, 3 need your action', 'Page y, 12 need your action', 'Page z']);
+    const counts = (name: string) =>
+      footButton(name).querySelector('[data-ov-part="rail-count"]')?.textContent;
+    expect(counts('Page x, 3 need your action')).toBe('3');
+    expect(counts('Page y, 12 need your action')).toBe('9+');
+    expect(counts('Page z')).toBeUndefined();
+    expect(group().querySelector('[data-ov-part="rail-count"]')).toBeNull();
   });
 
   it('marks the page on screen with aria-current, and F6 lands on it and on no entry above', () => {
@@ -195,7 +285,11 @@ describe('the bottom group', () => {
   });
 
   it('is named by a tip that opens at once, with its problem and its badge, as an entry is', () => {
-    mount(footerOf([entry('x', { label: 'Page x', status: 'attention', problem: 'It needs a person.' })]));
+    mount(
+      footerOf([
+        entry('x', { label: 'Page x', status: 'attention', problem: 'It needs a person.' }),
+      ]),
+    );
     expect(footButton('Page x').getAttribute('data-ov-tip')).toBe('Page x\nIt needs a person.');
     expect(footButton('Page x').getAttribute('data-ov-tip-delay')).toBe('0');
   });
@@ -211,7 +305,11 @@ describe('the bottom group', () => {
     mount(footerOf(), { onMove: vi.fn(), onHide: vi.fn() });
     fireEvent.contextMenu(footButton('Page x'), { button: 2, clientX: 20, clientY: 700 });
     expect(screen.queryByRole('menu')).toBeNull();
-    expect(within(foot()).getAllByRole('button').some((one) => one.hasAttribute('data-ov-sortable-item'))).toBe(false);
+    expect(
+      within(foot())
+        .getAllByRole('button')
+        .some((one) => one.hasAttribute('data-ov-sortable-item')),
+    ).toBe(false);
     // The entries above keep their menu.
     fireEvent.contextMenu(button('Entry b'), { button: 2, clientX: 20, clientY: 80 });
     expect(menuNames()).toContain('Move up');
@@ -259,7 +357,9 @@ describe('the overflow button', () => {
   it('is named for what the host says, and for "More" when it says nothing', () => {
     columnHeight = ENTRY * 2;
     const { unmount } = mount(railOf(FIVE));
-    expect(screen.getByRole('button', { name: 'More plugins' }).getAttribute('aria-haspopup')).toBe('menu');
+    expect(screen.getByRole('button', { name: 'More plugins' }).getAttribute('aria-haspopup')).toBe(
+      'menu',
+    );
     unmount();
     mount(railOf(FIVE, { moreLabel: undefined }));
     expect(screen.getByRole('button', { name: 'More' })).toBeDefined();
@@ -271,8 +371,14 @@ describe('the overflow button', () => {
     const more = button('More plugins');
     expect(more.getAttribute('aria-current')).toBe('true');
     expect(more.getAttribute('tabindex')).toBe('0');
-    expect([...document.querySelectorAll('[data-shell-part="rail"] [data-shell-focus]')]).toEqual([more]);
-    expect(within(group()).getAllByRole('button').filter((one) => one.hasAttribute('aria-current'))).toHaveLength(1);
+    expect([...document.querySelectorAll('[data-shell-part="rail"] [data-shell-focus]')]).toEqual([
+      more,
+    ]);
+    expect(
+      within(group())
+        .getAllByRole('button')
+        .filter((one) => one.hasAttribute('aria-current')),
+    ).toHaveLength(1);
   });
 
   it('chooses an entry that is in its menu', () => {
@@ -286,7 +392,13 @@ describe('the overflow button', () => {
 });
 
 describe('the entries that were taken off the rail', () => {
-  const marked = [entry('a'), entry('b', { hidden: true }), entry('c'), entry('d', { hidden: true }), entry('e')];
+  const marked = [
+    entry('a'),
+    entry('b', { hidden: true }),
+    entry('c'),
+    entry('d', { hidden: true }),
+    entry('e'),
+  ];
 
   it('are not drawn on the rail and are in the menu of the overflow button, which is there although everything fits', () => {
     mount(railOf(marked, { current: 'a' }), { onHide: vi.fn() });
@@ -300,8 +412,14 @@ describe('the entries that were taken off the rail', () => {
     mount(railOf(marked, { current: 'a' }), { onHide });
     open('More plugins');
     const boxes = screen.getAllByRole('menuitemcheckbox');
-    expect(boxes.map((one) => [one.getAttribute('aria-label'), one.getAttribute('aria-checked')])).toEqual([
-      ['Entry a', 'true'], ['Entry b', 'false'], ['Entry c', 'true'], ['Entry d', 'false'], ['Entry e', 'true'],
+    expect(
+      boxes.map((one) => [one.getAttribute('aria-label'), one.getAttribute('aria-checked')]),
+    ).toEqual([
+      ['Entry a', 'true'],
+      ['Entry b', 'false'],
+      ['Entry c', 'true'],
+      ['Entry d', 'false'],
+      ['Entry e', 'true'],
     ]);
     fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Entry b' }));
     expect(onHide).toHaveBeenLastCalledWith('b', false);
@@ -324,7 +442,10 @@ describe('the menu of an entry', () => {
   it('opens with a right click, moves the entry one place among the ones on the rail, and takes it off the rail', () => {
     const onMove = vi.fn();
     const onHide = vi.fn();
-    mount(railOf([entry('a'), entry('b'), entry('c', { hidden: true }), entry('d')], { current: 'a' }), { onMove, onHide });
+    mount(
+      railOf([entry('a'), entry('b'), entry('c', { hidden: true }), entry('d')], { current: 'a' }),
+      { onMove, onHide },
+    );
     fireEvent.contextMenu(button('Entry b'), { button: 2, clientX: 20, clientY: 80 });
     expect(menuNames()).toEqual(['Move up', 'Move down', 'Hide from rail']);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Move down' }));
@@ -343,8 +464,12 @@ describe('the menu of an entry', () => {
   it('says that an entry at an end has no place to move to', () => {
     mount(railOf(FIVE, { current: 'a' }), { onMove: vi.fn(), onHide: vi.fn() });
     fireEvent.contextMenu(button('Entry a'), { button: 2, clientX: 20, clientY: 50 });
-    expect(screen.getByRole('menuitem', { name: 'Move up' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('menuitem', { name: 'Move down' }).getAttribute('aria-disabled')).not.toBe('true');
+    expect(screen.getByRole('menuitem', { name: 'Move up' }).getAttribute('aria-disabled')).toBe(
+      'true',
+    );
+    expect(
+      screen.getByRole('menuitem', { name: 'Move down' }).getAttribute('aria-disabled'),
+    ).not.toBe('true');
   });
 
   it('is not there where the rail cannot be arranged: no right click opens anything, and no entry is draggable', () => {
@@ -363,7 +488,17 @@ describe('the menu of an entry', () => {
 describe('moving an entry', () => {
   const pointer = (type: string, target: Element | Window, init: PointerEventInit = {}) => {
     act(() => {
-      target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, ...init }));
+      target.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 1,
+          pointerType: 'mouse',
+          isPrimary: true,
+          button: 0,
+          ...init,
+        }),
+      );
       flush();
     });
   };
@@ -424,7 +559,10 @@ describe('moving an entry', () => {
 
   it('counts the place among the entries that are on the rail, not among the ones that were taken off it', () => {
     const onMove = vi.fn();
-    mount(railOf([entry('a'), entry('b', { hidden: true }), entry('c'), entry('d')], { current: 'a' }), { onMove, onHide: vi.fn() });
+    mount(
+      railOf([entry('a'), entry('b', { hidden: true }), entry('c'), entry('d')], { current: 'a' }),
+      { onMove, onHide: vi.fn() },
+    );
     act(() => {
       button('Entry a').focus();
     });
@@ -469,11 +607,24 @@ describe('the menus of the rail while the entries change under them', () => {
     fireEvent.contextMenu(button('Entry c'), { button: 2, clientX: 20, clientY: 120 });
     expect(screen.getByRole('menu')).toBeDefined();
 
-    rerender(view(railOf(three.map((one) => ({ ...one })), { current: 'a' }), { ...handlers, onMove }));
+    rerender(
+      view(
+        railOf(
+          three.map((one) => ({ ...one })),
+          { current: 'a' },
+        ),
+        { ...handlers, onMove },
+      ),
+    );
     expect(screen.getByRole('menu')).toBeDefined();
 
     // Another window moved the entries: b, a, c. The menu of c was opened on a, b, c, where Move up is before b.
-    rerender(view(railOf([three[1], three[0], three[2]] as ShellRailEntry[], { current: 'a' }), { ...handlers, onMove }));
+    rerender(
+      view(railOf([three[1], three[0], three[2]] as ShellRailEntry[], { current: 'a' }), {
+        ...handlers,
+        onMove,
+      }),
+    );
     expect(screen.queryByRole('menu')).toBeNull();
 
     fireEvent.contextMenu(button('Entry c'), { button: 2, clientX: 20, clientY: 120 });
@@ -487,10 +638,25 @@ describe('the menus of the rail while the entries change under them', () => {
     open('More plugins');
     expect(menuNames()).toEqual(['Entry b', 'Entry c', 'Entry a', 'Entry b', 'Entry c']);
 
-    rerender(view(railOf(three.map((one) => ({ ...one, status: 'progress' as const })), { current: 'a' }), handlers));
+    rerender(
+      view(
+        railOf(
+          three.map((one) => ({ ...one, status: 'progress' as const })),
+          { current: 'a' },
+        ),
+        handlers,
+      ),
+    );
     expect(screen.getByRole('menu')).toBeDefined();
 
-    rerender(view(railOf([three[0], { ...three[1], hidden: true }, three[2]] as ShellRailEntry[], { current: 'a' }), handlers));
+    rerender(
+      view(
+        railOf([three[0], { ...three[1], hidden: true }, three[2]] as ShellRailEntry[], {
+          current: 'a',
+        }),
+        handlers,
+      ),
+    );
     expect(screen.queryByRole('menu')).toBeNull();
   });
 });
@@ -503,7 +669,8 @@ describe('the focus when a cell goes away', () => {
     return one;
   };
 
-  const active = () => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName;
+  const active = () =>
+    document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName;
 
   it('goes to the overflow button when the column has no room for the cell that had it any more', () => {
     columnHeight = ENTRY * 5;
@@ -533,7 +700,14 @@ describe('the focus when a cell goes away', () => {
     act(() => {
       button('Entry b').focus();
     });
-    rerender(view(railOf([three[0], { ...three[1], hidden: true }, three[2]] as ShellRailEntry[], { current: 'a' }), handlers));
+    rerender(
+      view(
+        railOf([three[0], { ...three[1], hidden: true }, three[2]] as ShellRailEntry[], {
+          current: 'a',
+        }),
+        handlers,
+      ),
+    );
     expect(active()).toBe('More plugins');
   });
 
@@ -575,10 +749,16 @@ describe('the focus when a cell goes away', () => {
 
 describe('the rail with nothing to show', () => {
   it('is an empty track that no assistive technology reads, for a rail that is absent or has no entries', () => {
-    const { container, rerender } = render(<Rail rail={undefined} onSelect={undefined} onMove={undefined} onHide={undefined} />);
-    expect(container.querySelector('[data-shell-part="rail"]')?.getAttribute('aria-hidden')).toBe('true');
+    const { container, rerender } = render(
+      <Rail rail={undefined} onSelect={undefined} onMove={undefined} onHide={undefined} />,
+    );
+    expect(container.querySelector('[data-shell-part="rail"]')?.getAttribute('aria-hidden')).toBe(
+      'true',
+    );
     rerender(<Rail rail={railOf([])} onSelect={undefined} onMove={undefined} onHide={undefined} />);
-    expect(container.querySelector('[data-shell-part="rail"]')?.getAttribute('aria-hidden')).toBe('true');
+    expect(container.querySelector('[data-shell-part="rail"]')?.getAttribute('aria-hidden')).toBe(
+      'true',
+    );
     expect(screen.queryAllByRole('button')).toEqual([]);
   });
 

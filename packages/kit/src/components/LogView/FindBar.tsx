@@ -7,6 +7,8 @@ import { RovingGroup } from '../RovingGroup';
 import { SearchField } from '../SearchField';
 import styles from './LogView.module.css';
 
+const IN_FIELD = ['caseSensitive', 'regex'] as const;
+
 type FindBarProps = {
   readonly options: SearchOptions;
   readonly onOptionsChange: (options: SearchOptions) => void;
@@ -14,6 +16,12 @@ type FindBarProps = {
   readonly model: LogViewModel;
   /** The list: Escape in an empty field goes back to it. */
   readonly listRef: RefObject<HTMLDivElement | null>;
+  /** The modes stand in the field, and only the steps beside it. */
+  readonly inField: boolean;
+  /** The buttons for the previous and the next match have room. Enter and Shift+Enter in the field do the same. */
+  readonly steps: boolean;
+  /** The keyboard left the bar, or Escape found the field empty. */
+  readonly onLeave?: (() => void) | undefined;
 };
 
 /**
@@ -22,24 +30,51 @@ type FindBarProps = {
  * toggles and the steps are one roving row, one tab stop. In the field Enter and Shift+Enter step to the next and the previous match, Escape clears the
  * query and, with the field empty, returns to the list.
  */
-export function FindBar({ options, onOptionsChange, search, model, listRef }: FindBarProps) {
+export function FindBar({
+  options,
+  onOptionsChange,
+  search,
+  model,
+  listRef,
+  inField,
+  steps,
+  onLeave,
+}: FindBarProps) {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.nativeEvent.isComposing || event.target !== event.currentTarget.querySelector('input')) {
+    if (
+      event.nativeEvent.isComposing ||
+      event.target !== event.currentTarget.querySelector('input')
+    ) {
       return;
     }
 
     if (event.key === 'Enter' && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
       model.stepMatch(event.shiftKey ? -1 : 1);
-    } else if (event.key === 'Escape' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+    } else if (
+      event.key === 'Escape' &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !event.shiftKey
+    ) {
       // The field took the Escape that cleared its text; one that arrives here found it empty.
       event.preventDefault();
       listRef.current?.focus();
+      onLeave?.();
     }
   };
 
   return (
-    <div className={styles.find} onKeyDown={onKeyDown}>
+    <div
+      className={styles.find}
+      onKeyDown={onKeyDown}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          onLeave?.();
+        }
+      }}
+    >
       <div className={styles.field}>
         <SearchField
           label="Search logs"
@@ -49,44 +84,59 @@ export function FindBar({ options, onOptionsChange, search, model, listRef }: Fi
           }}
           count={countText(search)}
           invalid={search.status === 'invalid'}
+          modes={inField ? options : undefined}
+          modeOptions={inField ? IN_FIELD : undefined}
+          onModesChange={
+            inField
+              ? ({ caseSensitive, regex }) => {
+                  onOptionsChange({ ...options, caseSensitive, regex });
+                }
+              : undefined
+          }
         />
       </div>
-      <RovingGroup label="Search options" kind="row" gap={4} align="center">
-        <IconButton
-          icon="case-sensitive"
-          label="Match case"
-          variant="ghost"
-          pressed={options.caseSensitive}
-          onClick={() => {
-            onOptionsChange({ ...options, caseSensitive: !options.caseSensitive });
-          }}
-        />
-        <IconButton
-          icon="regex"
-          label="Use regular expression"
-          variant="ghost"
-          pressed={options.regex}
-          onClick={() => {
-            onOptionsChange({ ...options, regex: !options.regex });
-          }}
-        />
-        <IconButton
-          icon="chevron-up"
-          label="Previous match"
-          variant="ghost"
-          onClick={() => {
-            model.stepMatch(-1);
-          }}
-        />
-        <IconButton
-          icon="chevron-down"
-          label="Next match"
-          variant="ghost"
-          onClick={() => {
-            model.stepMatch(1);
-          }}
-        />
-      </RovingGroup>
+      {inField && !steps ? null : (
+        <RovingGroup label="Search options" kind="row" gap={4} align="center">
+          {inField ? null : (
+            <>
+              <IconButton
+                icon="case-sensitive"
+                label="Match case"
+                variant="ghost"
+                pressed={options.caseSensitive}
+                onClick={() => {
+                  onOptionsChange({ ...options, caseSensitive: !options.caseSensitive });
+                }}
+              />
+              <IconButton
+                icon="regex"
+                label="Use regular expression"
+                variant="ghost"
+                pressed={options.regex}
+                onClick={() => {
+                  onOptionsChange({ ...options, regex: !options.regex });
+                }}
+              />
+            </>
+          )}
+          <IconButton
+            icon="chevron-up"
+            label="Previous match"
+            variant="ghost"
+            onClick={() => {
+              model.stepMatch(-1);
+            }}
+          />
+          <IconButton
+            icon="chevron-down"
+            label="Next match"
+            variant="ghost"
+            onClick={() => {
+              model.stepMatch(1);
+            }}
+          />
+        </RovingGroup>
+      )}
     </div>
   );
 }

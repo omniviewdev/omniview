@@ -1,12 +1,30 @@
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+} from 'react';
+import { dataAttributes } from '../../shared/dataAttributes';
 import { restoreFocus } from '../../shared/restoreFocus';
 import { domId, partsOf, type Range } from '../../shared/textMatch';
+import { Avatar } from '../Avatar';
 import { Icon } from '../Icon';
+import { menuTrigger } from '../Menu';
 import { Status } from '../Status';
 import { filterOptions, type Matched } from './core/filter';
 import { offered, toggled } from './core/many';
 import { placePicker, type Placement } from './core/place';
-import type { ScopePickerMany, ScopePickerModel, ScopePickerOption, ScopePickerProps } from './types';
+import type {
+  ScopePickerAction,
+  ScopePickerMany,
+  ScopePickerModel,
+  ScopePickerOption,
+  ScopePickerProps,
+} from './types';
 import styles from './ScopePicker.module.css';
 
 // Mount only while open. The native popover uses the top layer, so no ancestor clips it and no z-index is needed.
@@ -44,8 +62,13 @@ function countText(title: string, shown: number, total: number, query: string): 
 /** What the live region says of a query: the count, and where the list keeps nothing but offers the typed value as its one row, that row. */
 function typedText(picker: ScopePickerModel, query: string): string {
   const shown = filterOptions(picker.options, query).length;
-  const value = shown === 0 && picker.many?.accept === true ? offered(query, picker.options, picker.many.chosen) : undefined;
-  return value === undefined ? countText(picker.title, shown, picker.options.length, query) : `Use "${value}"`;
+  const value =
+    shown === 0 && picker.many?.accept === true
+      ? offered(query, picker.options, picker.many.chosen)
+      : undefined;
+  return value === undefined
+    ? countText(picker.title, shown, picker.options.length, query)
+    : `Use "${value}"`;
 }
 
 /** What the list says, and the live region with it, when a query keeps nothing. */
@@ -54,15 +77,28 @@ const noMatches = (query: string): string => `No matches for "${query}"`;
 /** The keys of the two rows that are no option. An option's id never holds a NUL, so neither key is one's. */
 const ALL_KEY = '\u0000all';
 const USE_KEY = '\u0000use';
+const ACTION_KEY = '\u0000action';
 
 /** A row of the list: an option, and in a picker of several choices also the row of every value (first) and the row that takes what was typed (last). */
 type Row =
   | { readonly kind: 'all'; readonly key: typeof ALL_KEY }
   | { readonly kind: 'use'; readonly key: typeof USE_KEY; readonly value: string }
-  | { readonly kind: 'option'; readonly key: string; readonly option: ScopePickerOption; readonly ranges: Matched<ScopePickerOption>['ranges'] };
+  | { readonly kind: 'action'; readonly key: string; readonly action: ScopePickerAction }
+  | {
+      readonly kind: 'option';
+      readonly key: string;
+      readonly option: ScopePickerOption;
+      readonly ranges: Matched<ScopePickerOption>['ranges'];
+    };
 
 /** The rows a query leaves. The row of every value is only there while nothing is typed, and the row of a typed value only where the picker takes one. */
-function rowsOf(results: ReadonlyArray<Matched<ScopePickerOption>>, many: ScopePickerMany | undefined, query: string, options: readonly ScopePickerOption[]): Row[] {
+function rowsOf(
+  results: ReadonlyArray<Matched<ScopePickerOption>>,
+  many: ScopePickerMany | undefined,
+  query: string,
+  options: readonly ScopePickerOption[],
+  actions: readonly ScopePickerAction[],
+): Row[] {
   const rows: Row[] = [];
   if (many !== undefined && query.trim() === '') {
     rows.push({ kind: 'all', key: ALL_KEY });
@@ -79,6 +115,12 @@ function rowsOf(results: ReadonlyArray<Matched<ScopePickerOption>>, many: ScopeP
     }
   }
 
+  if (query.trim() === '') {
+    for (const [index, action] of actions.entries()) {
+      rows.push({ kind: 'action', key: `${ACTION_KEY}${String(index)}`, action });
+    }
+  }
+
   return rows;
 }
 
@@ -86,7 +128,10 @@ function rowsOf(results: ReadonlyArray<Matched<ScopePickerOption>>, many: ScopeP
  * What a change of the options says aloud: an option that has turned busy says its state and its name ("Connecting… north"), one that has gained a reason says its name and the reason ("north: certificate has expired"). Text
  * that did not change is not here, so it is not said again. When several things changed at once, the last one is what is said.
  */
-function changeText(before: readonly ScopePickerOption[], after: readonly ScopePickerOption[]): string | undefined {
+function changeText(
+  before: readonly ScopePickerOption[],
+  after: readonly ScopePickerOption[],
+): string | undefined {
   const was = new Map(before.map((option) => [option.id, option]));
   let said: string | undefined;
   for (const option of after) {
@@ -116,7 +161,11 @@ type Told = { readonly text: string; readonly counts: boolean };
 function placeNow(popup: HTMLElement, anchor: HTMLElement): Placement {
   const { documentElement } = popup.ownerDocument;
   const size = popup.getBoundingClientRect();
-  return placePicker(anchor.getBoundingClientRect(), { width: size.width, height: size.height }, { width: documentElement.clientWidth, height: documentElement.clientHeight });
+  return placePicker(
+    anchor.getBoundingClientRect(),
+    { width: size.width, height: size.height },
+    { width: documentElement.clientWidth, height: documentElement.clientHeight },
+  );
 }
 
 /** A label as the filter cut it: the matched runs in weight 600 and the rest plain. The runs never move, so the place of a run in the text is its key. */
@@ -136,7 +185,7 @@ function Label({ text, ranges }: { readonly text: string; readonly ranges: reado
  * @category Pickers
  * @icon building-2
  */
-export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopePickerProps) {
+export function ScopePicker({ picker, anchor, id, onClose, menu, onFocusLost }: ScopePickerProps) {
   const ids = useId();
   const root = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -154,7 +203,10 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
   // What the picker says about itself when it opens: its note, then how many options there are.
   const [said, setSaid] = useState<Told>(() => {
     const count = countText(picker.title, picker.options.length, picker.options.length, '');
-    return { text: picker.note === undefined || picker.note === '' ? count : `${picker.note} ${count}`, counts: true };
+    return {
+      text: picker.note === undefined || picker.note === '' ? count : `${picker.note} ${count}`,
+      counts: true,
+    };
   });
   const [seen, setSeen] = useState(picker.options);
 
@@ -174,10 +226,15 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
   }
 
   const results = filterOptions(picker.options, query);
-  const rows = rowsOf(results, many, query, picker.options);
+  const rows = rowsOf(results, many, query, picker.options, [
+    ...(picker.action === undefined ? [] : [picker.action]),
+    ...(picker.actions ?? []),
+  ]);
   const found = rows.findIndex((row) => row.key === activeId);
   const activeIndex = found >= 0 ? found : rows.length > 0 ? 0 : -1;
   const activeRow = rows[activeIndex];
+  const triggerOf = (row: Row | undefined) =>
+    menu === undefined || row?.kind !== 'option' ? {} : menuTrigger(menu, row.option.id, 'context');
   const listId = `${ids}-list`;
   const hintId = `${ids}-hint`;
   const hinted = picker.note !== undefined && picker.note !== '';
@@ -185,7 +242,13 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
   const empty = picker.options.length === 0;
   // What the list says where it has no row for what is asked: that it is empty, or that nothing matches. Where the picker takes what is typed, its row is what the list says (`Use "west"`), and neither notice is.
   const takesTyped = rows.some((row) => row.kind === 'use');
-  const note = takesTyped ? '' : empty ? picker.empty : results.length === 0 ? noMatches(query.trim()) : '';
+  const note = takesTyped
+    ? ''
+    : empty
+      ? picker.empty
+      : results.length === 0
+        ? noMatches(query.trim())
+        : '';
 
   // Mounting is opening: the popover goes to the top layer, is placed from the rectangle of the face and its own (and again when a clamp moves the face, below), and the field takes the keyboard. The popup is `position: fixed` whether or not the engine has the Popover API, so
   // where it has none (an engine that does not know the attribute) it is simply the open box it is drawn as, which clips only under an ancestor with a transform, a filter or containment.
@@ -205,13 +268,22 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
   }, [anchor]);
 
   // Return focus only when it was lost. A press or Tab that moved it to another control keeps it there.
-  useLayoutEffect(() => () => {
-    queueMicrotask(() => {
-      restoreFocus(anchor.ownerDocument, anchor, onFocusLost === undefined ? undefined : () => {
-        onFocusLost(anchor);
+  useLayoutEffect(
+    () => () => {
+      queueMicrotask(() => {
+        restoreFocus(
+          anchor.ownerDocument,
+          anchor,
+          onFocusLost === undefined
+            ? undefined
+            : () => {
+                onFocusLost(anchor);
+              },
+        );
       });
-    });
-  }, [anchor, onFocusLost]);
+    },
+    [anchor, onFocusLost],
+  );
 
   // Where the group was scrolled to when the popup opened, and at each scroll since. A group whose content gets narrower (a choice made the face's text shorter) has its offset clamped by the browser, which fires `scroll` with no one having scrolled. The group's
   // furthest offset also moves when the content gets wider or narrower and nothing scrolls, so it says nothing of a scroll: a scroll is a clamp when the offset before it is past the furthest the group can go now, and every other is the person's.
@@ -258,7 +330,9 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
   useLayoutEffect(() => {
     if (reveal.current) {
       reveal.current = false;
-      root.current?.querySelector<HTMLElement>('[role="option"][data-active]')?.scrollIntoView?.({ block: 'nearest' });
+      root.current
+        ?.querySelector<HTMLElement>('[role="option"][data-active]')
+        ?.scrollIntoView?.({ block: 'nearest' });
     }
   });
 
@@ -294,10 +368,13 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
       setSaid({ text: `${row.value} chosen`, counts: false });
       setQuery('');
       setActiveId(undefined);
-    } else if (row !== undefined && row.option.busy !== true && row.option.disabled !== true) {
+    } else if (row?.kind === 'option' && row.option.busy !== true && row.option.disabled !== true) {
       const next = toggled(choice.chosen, row.option.id);
       choice.onChange(next);
-      setSaid({ text: `${row.option.label} ${next.includes(row.option.id) ? 'chosen' : 'removed'}${next.length === 0 ? `. ${choice.all}` : ''}`, counts: false });
+      setSaid({
+        text: `${row.option.label} ${next.includes(row.option.id) ? 'chosen' : 'removed'}${next.length === 0 ? `. ${choice.all}` : ''}`,
+        counts: false,
+      });
     }
   };
 
@@ -305,6 +382,9 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
   const press = (row: Row | undefined): void => {
     if (picker.many !== undefined) {
       toggle(row, picker.many);
+    } else if (row?.kind === 'action') {
+      onClose();
+      row.action.onSelect();
     } else {
       choose(row?.kind === 'option' ? row.option : undefined, picker.onChoose);
     }
@@ -461,6 +541,7 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
             setSaid({ text: typedText(picker, typed), counts: true });
           }}
           onKeyDown={onKeyDown}
+          {...dataAttributes(triggerOf(activeRow))}
         />
       </div>
       <div className={styles.heading} aria-hidden="true" data-ov-scope-picker="heading">
@@ -477,12 +558,23 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
             {note}
           </p>
         )}
-        <div id={listId} className={styles.list} role="listbox" aria-label={picker.title} aria-multiselectable={many === undefined ? undefined : true} data-ov-scope-picker="list">
+        <div
+          id={listId}
+          className={styles.list}
+          role="listbox"
+          aria-label={picker.title}
+          aria-multiselectable={many === undefined ? undefined : true}
+          data-ov-scope-picker="list"
+        >
           {rows.map((row, index) => {
             const option = row.kind === 'option' ? row.option : undefined;
-            const isCurrent = row.kind === 'all'
-              ? many?.chosen.length === 0
-              : option !== undefined && (many === undefined ? option.id === picker.current : many.chosen.includes(option.id));
+            const isCurrent =
+              row.kind === 'all'
+                ? many?.chosen.length === 0
+                : option !== undefined &&
+                  (many === undefined
+                    ? option.id === picker.current
+                    : many.chosen.includes(option.id));
             const reason = option?.reason ?? '';
             const detail = option?.detail ?? '';
             return (
@@ -492,9 +584,12 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
                 className={styles.option}
                 role="option"
                 aria-selected={isCurrent}
-                aria-disabled={option?.busy === true || option?.disabled === true ? true : undefined}
+                aria-disabled={
+                  option?.busy === true || option?.disabled === true ? true : undefined
+                }
                 data-active={index === activeIndex ? '' : undefined}
                 data-ov-scope-picker={row.kind}
+                {...dataAttributes(triggerOf(row))}
                 onClick={() => {
                   press(row);
                 }}
@@ -502,17 +597,25 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
                   onPointerMove(event, row.key);
                 }}
               >
-                {row.kind === 'option' && many === undefined ? (
+                {(row.kind === 'option' || row.kind === 'action') && many === undefined ? (
                   <span className={styles.mark} aria-hidden="true">
                     {isCurrent ? '•' : ''}
                   </span>
                 ) : (
-                  <span className={styles.box} data-checked={isCurrent ? '' : undefined} aria-hidden="true">
+                  <span
+                    className={styles.box}
+                    data-checked={isCurrent ? '' : undefined}
+                    aria-hidden="true"
+                  >
                     {isCurrent ? <Icon name="check" size={12} /> : null}
                   </span>
                 )}
                 <span className={styles.icon}>
-                  <Icon name={picker.icon} />
+                  {option?.identity === undefined ? (
+                    <Icon name={row.kind === 'action' ? row.action.icon : picker.icon} />
+                  ) : (
+                    <Avatar identity={option.identity} size={16} />
+                  )}
                 </span>
                 {row.kind === 'option' ? (
                   <>
@@ -521,18 +624,28 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
                       <Label text={row.option.label} ranges={row.ranges} />
                     </span>{' '}
                     <span className={styles.state} data-ov-scope-picker="state">
-                      <Status role={row.option.state.role} refinement={row.option.state.refinement}>{row.option.state.word}</Status>
+                      <Status role={row.option.state.role} refinement={row.option.state.refinement}>
+                        {row.option.state.word}
+                      </Status>
                     </span>
                   </>
                 ) : (
                   <span className={styles.label} data-ov-clip="">
-                    {row.kind === 'all' ? many?.all : `Use "${row.value}"`}
+                    {row.kind === 'action'
+                      ? row.action.label
+                      : row.kind === 'all'
+                        ? many?.all
+                        : `Use "${row.value}"`}
                   </span>
                 )}
                 {reason === '' ? null : (
                   <>
                     {' '}
-                    <span className={styles.reason} data-ov-scope-picker="reason" data-ov-tip={reason.trim() === '' ? undefined : reason}>
+                    <span
+                      className={styles.reason}
+                      data-ov-scope-picker="reason"
+                      data-ov-tip={reason.trim() === '' ? undefined : reason}
+                    >
                       {reason}
                     </span>
                   </>
@@ -540,7 +653,11 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
                 {reason !== '' || detail === '' ? null : (
                   <>
                     {' '}
-                    <span className={styles.detail} data-ov-scope-picker="detail" data-ov-tip={detail.trim() === '' ? undefined : detail}>
+                    <span
+                      className={styles.detail}
+                      data-ov-scope-picker="detail"
+                      data-ov-tip={detail.trim() === '' ? undefined : detail}
+                    >
                       {detail}
                     </span>
                   </>
@@ -550,7 +667,13 @@ export function ScopePicker({ picker, anchor, id, onClose, onFocusLost }: ScopeP
           })}
         </div>
       </div>
-      <div className={styles.hidden} role="status" aria-live="polite" aria-atomic="true" data-ov-scope-picker="live">
+      <div
+        className={styles.hidden}
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        data-ov-scope-picker="live"
+      >
         {said.text}
       </div>
     </div>

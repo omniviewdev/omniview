@@ -122,8 +122,8 @@ func TestAGracefulShutdownHangsUpTheBackgroundJobsOfEveryShell(t *testing.T) {
 			sink := newChunkSink()
 			ctx, cancel := context.WithCancel(context.Background())
 			t.Cleanup(cancel)
-			m := liveEnvironment(NewManager(ctx, logging.NewNop(), sink))
-			info, err := m.Start(Options{Command: []string{path}}, nil)
+			m := watchWith(liveEnvironment(NewManager(ctx, logging.NewNop())), sink)
+			info, err := m.Start(Options{Command: []string{path}})
 			require.NoError(t, err)
 			pidFile := filepath.Join(t.TempDir(), "job")
 			send(t, m, info.ID, "sleep 60011 & echo $! > "+pidFile)
@@ -135,7 +135,7 @@ func TestAGracefulShutdownHangsUpTheBackgroundJobsOfEveryShell(t *testing.T) {
 			sink.waitFor(t, info.ID, "ready-42")
 			// With the integration, the shell is at its prompt once the prompt after that line has been drawn (its input-start mark;
 			// the first two are the first prompt and the one after the job's line): the host's quit is not signalled into the
-			// moment the hooks of bash run, which are a non-interactive shell for a hangup (T5-inject-bash.md, the known gap).
+			// moment the hooks of bash run, which are a non-interactive shell for a hangup.
 			if bytes.Contains(sink.output(info.ID), []byte("\x1b]133;A")) {
 				require.Eventually(t, func() bool { return bytes.Count(sink.output(info.ID), []byte("\x1b]133;B")) >= 3 },
 					20*time.Second, 5*time.Millisecond, "the prompt after the line was never drawn")
@@ -162,7 +162,7 @@ func TestAGracefulShutdownHangsUpTheBackgroundJobsOfEveryShell(t *testing.T) {
 
 // S-b. The kill at the end of the grace goes to the foreground group that is there THEN. A shell that
 // ignores the hangup and starts a program after it began (here: when the first foreground program ends,
-// which the test lets happen 300 ms into the grace) used to keep that program: the group was read once,
+// which the test lets happen after SIGTERM) used to keep that program: the group was read once,
 // at the start, and signalled by number 1.5 s later.
 func TestTheKillAtTheGraceTargetsTheForegroundThatIsThereThenAndNotTheOneTheHangupFound(t *testing.T) {
 	shells := loginShells(t)
@@ -191,19 +191,31 @@ func killAtGrace(t *testing.T, path, profile string) {
 	require.NoError(t, unix.Mkfifo(gate, 0o600))
 	sink := newChunkSink()
 	m := newChunkManager(t, sink)
-	info, err := m.Start(Options{Command: []string{path}}, nil)
+	clock := withFakeClock(m)
+	info, err := m.Start(Options{Command: []string{path}})
 	require.NoError(t, err)
-	send(t, m, info.ID, "trap '' HUP")
-	send(t, m, info.ID, "cat "+gate+"; sh -c 'echo $$ > "+pidFile+"; exec sleep 60012'")
+	t.Cleanup(func() { clock.Advance(HangupGrace) })
+	send(t, m, info.ID, "trap '' HUP TERM")
+	send(t, m, info.ID, "sh -c 'trap \"\" HUP TERM; exec cat "+gate+"'; sh -c 'echo $$ > "+pidFile+"; exec sleep 60012'")
 	require.True(t, busyAs(m, info.ID, "cat", 20*time.Second), "cat never became the foreground")
 
+	s := m.session(t, info.ID)
 	closed := make(chan error, 1)
-	begin := time.Now()
-	go func() { closed <- m.CloseSession(info.ID) }()
-	time.Sleep(300 * time.Millisecond)
-	// The first foreground program ends now, after the hangup began and was ignored.
+	leases := clock.pending()
+	go func() { closed <- m.closeByID(info.ID) }()
+	require.Eventually(t, func() bool { return clock.pending() == leases+2 }, 10*time.Second, time.Millisecond)
+	// The terminate step runs synchronously after the hangup. Only the kill can see the new group.
+	clock.Advance(HangupTerm)
 	openGate(t, gate)
 	pid := pidIn(t, pidFile)
+	require.Eventually(t, func() bool {
+		fg := s.holding()
+		return fg.PGID == pid && fg.Name == "sleep"
+	}, 10*time.Second, time.Millisecond, "the new program never took the foreground")
+	clock.Advance(HangupGrace - HangupTerm - time.Millisecond)
+	assert.False(t, ended(info.PID), "the shell lived to the grace")
+	assert.False(t, ended(pid), "the new foreground lived to the grace")
+	clock.Advance(time.Millisecond)
 
 	select {
 	case closeErr := <-closed:
@@ -211,7 +223,6 @@ func killAtGrace(t *testing.T, path, profile string) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("CloseSession did not return")
 	}
-	assert.GreaterOrEqual(t, time.Since(begin), HangupGrace-200*time.Millisecond, "the shell ignored the hangup: it lived to the grace")
 	require.Eventually(t, func() bool { return ended(pid) }, 10*time.Second, 20*time.Millisecond,
 		"the program the shell started after the hangup began was not killed")
 	assert.True(t, ended(info.PID))
@@ -222,7 +233,7 @@ func killAtGrace(t *testing.T, path, profile string) {
 func busyAs(m *Manager, id, name string, within time.Duration) bool {
 	deadline := time.Now().Add(within)
 	for time.Now().Before(deadline) {
-		if busy, err := m.Busy(id); err == nil && busy.State == StateBusy && busy.Name == name {
+		if busy, err := m.busyByID(id); err == nil && busy.State == StateBusy && busy.Name == name {
 			return true
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -271,9 +282,12 @@ func TestASessionEndsAfterTheDrainCapEvenWhileAnOrphanKeepsTheTerminalOpenAndWri
 			sink := &countSink{}
 			ctx, cancel := context.WithCancel(context.Background())
 			t.Cleanup(cancel)
-			m := liveEnvironment(NewManager(ctx, logging.NewNop(), sink))
-			info, startErr := m.Start(Options{Command: []string{bash}}, nil)
+			m := watchWith(liveEnvironment(NewManager(ctx, logging.NewNop())), sink)
+			// Keep the cap beyond a full idle timeout so ticking must sustain the drain.
+			m.drainCap = drainWait + 250*time.Millisecond
+			info, startErr := m.Start(Options{Command: []string{bash}})
 			require.NoError(t, startErr)
+			done := m.session(t, info.ID).done
 			send(t, m, info.ID, job+" echo $! > "+pidFile)
 			_ = pidIn(t, pidFile)
 
@@ -290,13 +304,13 @@ func TestASessionEndsAfterTheDrainCapEvenWhileAnOrphanKeepsTheTerminalOpenAndWri
 					assert.Positive(t, end.DroppedBytes, "what the flood wrote after the cap is counted")
 				}
 			}
-			_, listed := m.sessionOf(info.ID)
-			assert.False(t, listed, "the session is gone")
-			assert.Equal(t, 404, appErr(t, m.CloseSession(info.ID)).Status, "a session that ended is not found")
-
 			_, _, late := sink.snapshot()
 			assert.Zero(t, late, "no output after the CLOSE")
-			time.Sleep(500 * time.Millisecond)
+			waitSessionDone(t, done)
+			_, listed := m.sessionOf(info.ID)
+			assert.False(t, listed, "the session is gone")
+			assert.Equal(t, 404, appErr(t, m.closeByID(info.ID)).Status, "a session that ended is not found")
+
 			_, _, late = sink.snapshot()
 			assert.Zero(t, late, "no output after the CLOSE, later either")
 		})
@@ -329,7 +343,7 @@ func TestTheShellGetsTheLaunchEnvironmentAndNothingTheHostAddedAfterLaunch(t *te
 		"ALACRITTY_WINDOW_ID=1", "GHOSTTY_RESOURCES_DIR=/x", "VSCODE_INJECTION=1", "VSCODE_GIT_ASKPASS_NODE=/x",
 		"TERMINAL_EMULATOR=JetBrains-JediTerm", "WT_SESSION=x", "__CFBundleIdentifier=com.example", "TERM_SESSION_ID=abc",
 		"TMUX=/tmp/tmux-1/default,1,0", "TMUX_PANE=%1", "STY=1.x", "VTE_VERSION=1", "COLUMNS=211", "LINES=50",
-		"OMNIVIEW_UI=next", "PLUGIN_ID=x", "GOWORK=off",
+		"OMNIVIEW_CHANNEL=next", "PLUGIN_ID=x", "GOWORK=off",
 	}
 	sink := newChunkSink()
 	m := newChunkManager(t, sink)
@@ -337,7 +351,7 @@ func TestTheShellGetsTheLaunchEnvironmentAndNothingTheHostAddedAfterLaunch(t *te
 	// its own flags, what a framework publishes). None of it is the user's.
 	added := []string{
 		"HOST_ADDED_AFTER_LAUNCH", "WAILS_ADDED_AFTER_LAUNCH", "OMNIVIEW_ADDED_AFTER_LAUNCH", "XDG_DATA_HOME", "XDG_CACHE_HOME",
-		"TMPDIR", "OMNIVIEW_STARTUP_REPORT", "ANYTHING_ELSE_THE_HOST_SETS",
+		"TMPDIR", "OMNIVIEW_STARTUP_EXIT", "ANYTHING_ELSE_THE_HOST_SETS",
 	}
 	for _, key := range added {
 		t.Setenv(key, "set-by-the-host")
@@ -345,7 +359,7 @@ func TestTheShellGetsTheLaunchEnvironmentAndNothingTheHostAddedAfterLaunch(t *te
 
 	dump := func(base []string, label string) map[string]string {
 		m.base = func() ([]string, error) { return base, nil }
-		info, startErr := m.Start(Options{Command: []string{shell, "-c", "env"}}, nil)
+		info, startErr := m.Start(Options{Command: []string{shell, "-c", "env"}})
 		require.NoError(t, startErr, label)
 		require.Equal(t, EndExited, sink.waitEnd(t, info.ID, 20*time.Second).Reason, label)
 		got := map[string]string{}
@@ -376,7 +390,7 @@ func TestTheShellGetsTheLaunchEnvironmentAndNothingTheHostAddedAfterLaunch(t *te
 		"WAILS_MCP_TOKEN", "WAILS_MCP_HOST", "WAILS_MCP_PORT", "WAILS_SERVER_HOST", "WAILS_SERVER_PORT", "WAILS_VITE_PORT", "FRONTEND_DEVSERVER_URL",
 		"ITERM_SESSION_ID", "ITERM_PROFILE", "LC_TERMINAL", "KITTY_WINDOW_ID", "WEZTERM_PANE", "ALACRITTY_WINDOW_ID", "GHOSTTY_RESOURCES_DIR",
 		"VSCODE_INJECTION", "VSCODE_GIT_ASKPASS_NODE", "TERMINAL_EMULATOR", "WT_SESSION", "TERM_SESSION_ID",
-		"TMUX", "TMUX_PANE", "STY", "VTE_VERSION", "COLUMNS", "LINES", "OMNIVIEW_UI", "PLUGIN_ID", "GOWORK",
+		"TMUX", "TMUX_PANE", "STY", "VTE_VERSION", "COLUMNS", "LINES", "OMNIVIEW_CHANNEL", "PLUGIN_ID", "GOWORK",
 	} {
 		_, present := child[key]
 		assert.False(t, present, "%s reached the shell", key)

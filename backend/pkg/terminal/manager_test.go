@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,15 +21,13 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"golang.org/x/sys/unix"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/internal/shellenv"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
-// recorder is a Sink that keeps what each session said, in order, and notes any output that
-// arrives after the session's CLOSE.
+// recorder keeps what the host read of each session, in order, and notes any output that arrives after the session's end.
 type recorder struct {
 	mu     sync.Mutex
 	output map[string][]byte
@@ -104,10 +104,10 @@ func newTestManager(t *testing.T) (*Manager, *recorder) {
 	t.Setenv("HOME", t.TempDir())
 	ctx, cancel := context.WithCancel(context.Background())
 	rec := newRecorder()
-	m := liveEnvironment(NewManager(ctx, logging.NewNop(), rec))
+	m := watchWith(liveEnvironment(NewManager(ctx, logging.NewNop())), rec)
 	t.Cleanup(func() {
 		for _, s := range m.running() {
-			_ = m.CloseSession(s)
+			_ = m.closeByID(s)
 		}
 		cancel()
 	})
@@ -137,7 +137,7 @@ func (m *Manager) session(t *testing.T, id string) *session {
 func (m *Manager) run(t *testing.T, script string, opts Options) Session {
 	t.Helper()
 	opts.Command = []string{sh(t), "-c", script}
-	info, err := m.Start(opts, nil)
+	info, err := m.Start(opts)
 	require.NoError(t, err)
 	return info
 }
@@ -199,16 +199,16 @@ func TestStartRefusesAnAbsurdSizeBeforeAnythingStarts(t *testing.T) {
 		"negative columns": {Options{Cols: -1}, "cols"},
 		"negative rows":    {Options{Rows: -80}, "rows"},
 	} {
-		_, err := m.Start(Options{Command: []string{sh(t)}, Cols: tc.opts.Cols, Rows: tc.opts.Rows}, nil)
+		_, err := m.Start(Options{Command: []string{sh(t)}, Cols: tc.opts.Cols, Rows: tc.opts.Rows})
 		require.ErrorIs(t, err, ErrInvalid, name)
 		app := appErr(t, err)
 		assert.Equal(t, apperror.TypeValidation, app.Type, name)
 		assert.Equal(t, "INVALID_REQUEST", app.Code, name)
 		assert.Contains(t, app.Detail, tc.field, name+": the detail names the field")
 	}
-	assert.Empty(t, m.ListSessions(), "a refused size starts nothing")
+	assert.Empty(t, m.Running(), "a refused size starts nothing")
 	assert.Equal(t, before, openDescriptors(t), "a refused size leaks no descriptor")
-	_, err := m.Start(Options{Command: []string{sh(t)}, Cols: MaxDimension, Rows: MaxDimension}, nil)
+	_, err := m.Start(Options{Command: []string{sh(t)}, Cols: MaxDimension, Rows: MaxDimension})
 	require.NoError(t, err, "the largest size is a size")
 }
 
@@ -221,11 +221,11 @@ var sizeAnswer = regexp.MustCompile(`(\d+) (\d+)\r\n`)
 
 func TestResizeAppliesInOrderAndRefusesWhatIsNotASize(t *testing.T) {
 	m, rec := newTestManager(t)
-	info, err := m.Start(Options{Command: []string{sh(t)}, Cols: 80, Rows: 24}, nil)
+	info, err := m.Start(Options{Command: []string{sh(t)}, Cols: 80, Rows: 24})
 	require.NoError(t, err)
 	say := func(line, marker string) string {
 		t.Helper()
-		require.NoError(t, m.Write(info.ID, 0, []byte(line+"\n")))
+		require.NoError(t, m.writeTo(info.ID, []byte(line+"\n")))
 		return rec.waitFor(t, info.ID, marker)
 	}
 	answers := func(text string) []string {
@@ -236,10 +236,10 @@ func TestResizeAppliesInOrderAndRefusesWhatIsNotASize(t *testing.T) {
 		return out
 	}
 	say("echo ready-$((1000+12))", "ready-1012")
-	require.NoError(t, m.Resize(info.ID, 0, 33, 117))
+	require.NoError(t, m.resizeTo(info.ID, 33, 117))
 	assert.Equal(t, []string{"33 117"}, answers(say("stty size; echo end-$((40+1))", "end-41")), "the shell sees the size that was asked for")
 	for _, bad := range [][2]int{{0, 80}, {24, 0}, {-1, 80}, {MaxDimension + 1, 80}, {24, MaxDimension + 1}} {
-		resizeErr := m.Resize(info.ID, 0, bad[0], bad[1])
+		resizeErr := m.resizeTo(info.ID, bad[0], bad[1])
 		require.ErrorIs(t, resizeErr, ErrInvalid, "rows %d cols %d", bad[0], bad[1])
 	}
 	assert.Equal(t, []string{"33 117", "33 117"}, answers(say("stty size; echo end-$((40+2))", "end-42")), "a refused resize leaves the size as it was")
@@ -312,7 +312,11 @@ func TestKilledBySignalsIsTypedWithNameAndNumber(t *testing.T) {
 			info := m.run(t, tc.script, Options{})
 			if strings.Contains(tc.script, "exec sleep") {
 				rec.waitFor(t, info.ID, "up-1004")
-				time.Sleep(100 * time.Millisecond) // the exec has happened once the echo before it is out and the shell is in sleep
+				if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+					require.Eventually(t, func() bool { return processName(info.PID) == "sleep" }, 10*time.Second, time.Millisecond)
+				} else {
+					time.Sleep(100 * time.Millisecond) // No process names on this platform.
+				}
 			}
 			require.NoError(t, tc.from(info.PID))
 			end := rec.waitEnd(t, info.ID)
@@ -326,12 +330,23 @@ func TestKilledBySignalsIsTypedWithNameAndNumber(t *testing.T) {
 	}
 }
 
+// The session closes done after its output pump has finished and released its resources.
+func waitSessionDone(t *testing.T, done <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("session did not finish after CLOSE")
+	}
+}
+
 // What a close of the session by its caller did, and nothing else, is what it says.
 func TestClosedByCloseSessionIsTypedAndNothingFollowsTheCall(t *testing.T) {
 	m, rec := newTestManager(t)
 	info := m.run(t, "yes flood-$((1000+5))", Options{})
 	rec.waitFor(t, info.ID, "flood-1005")
-	require.NoError(t, m.CloseSession(info.ID))
+	done := m.session(t, info.ID).done
+	require.NoError(t, m.closeByID(info.ID))
 	ends := rec.closes(info.ID)
 	require.Len(t, ends, 1, "the CLOSE has been delivered when the call returns")
 	assert.Equal(t, EndClosed, ends[0].Reason)
@@ -339,57 +354,23 @@ func TestClosedByCloseSessionIsTypedAndNothingFollowsTheCall(t *testing.T) {
 	assert.Nil(t, ends[0].ExitCode)
 	requireGone(t, info.PID, "the shell")
 	delivered := len(rec.text(info.ID))
-	time.Sleep(300 * time.Millisecond)
+	waitSessionDone(t, done)
 	assert.Len(t, rec.text(info.ID), delivered, "no output follows the call, even from a flood")
 	assert.Zero(t, rec.afterClose(info.ID))
 	assert.Len(t, rec.closes(info.ID), 1, "one CLOSE only")
-	err := m.CloseSession(info.ID)
+	err := m.closeByID(info.ID)
 	require.Error(t, err)
 	assert.Equal(t, apperror.TypeSessionNotFound, appErr(t, err).Type, "a closed session is not found")
-	assert.Empty(t, m.ListSessions())
-}
-
-// A session that is closed is not "exited" however it died: the host's request is what ended it.
-func TestClosedByTheWindowIsTypedAndEndsEveryShellOfTheOwnerOnly(t *testing.T) {
-	m, rec := newTestManager(t)
-	var mine, theirs []Session
-	for range 3 {
-		info, err := m.Start(Options{Command: []string{sh(t)}}, "window-1")
-		require.NoError(t, err)
-		mine = append(mine, info)
-	}
-	for range 2 {
-		info, err := m.Start(Options{Command: []string{sh(t)}}, "window-2")
-		require.NoError(t, err)
-		theirs = append(theirs, info)
-	}
-	free, err := m.Start(Options{Command: []string{sh(t)}}, nil)
-	require.NoError(t, err)
-
-	assert.Equal(t, Released{Detached: 0, Ended: 3}, m.ReleaseOwned("window-1", ClosedByWindow))
-	for _, info := range mine {
-		ends := rec.closes(info.ID)
-		require.Len(t, ends, 1, "delivered when ReleaseOwned returns")
-		assert.Equal(t, EndClosed, ends[0].Reason)
-		assert.Equal(t, ClosedByWindow, ends[0].ClosedBy)
-		requireGone(t, info.PID, "a shell of the retired window")
-	}
-	assert.Len(t, m.ListSessions(), 3, "the other window's shells and the unowned one are still there")
-	for _, info := range append(theirs, free) {
-		assert.False(t, gone(info.PID))
-		assert.Empty(t, rec.closes(info.ID))
-	}
-	assert.Equal(t, Released{Detached: 0, Ended: 0}, m.ReleaseOwned("window-1", ClosedByWindow), "ending a window's shells twice ends none twice")
-	assert.Equal(t, Released{Detached: 0, Ended: 0}, m.ReleaseOwned(nil, ClosedByWindow), "no owner is no owner")
+	assert.Empty(t, m.Running())
 }
 
 // The pty is the session's: when it fails under a shell that is still running, the session says it
 // failed and the shell does not outlive it.
 func TestAFailedPtyIsTypedAndTheShellIsEnded(t *testing.T) {
 	m, rec := newTestManager(t)
-	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
+	info, err := m.Start(Options{Command: []string{sh(t)}})
 	require.NoError(t, err)
-	require.NoError(t, m.Write(info.ID, 0, []byte("echo ready-$((1000+13))\n")))
+	require.NoError(t, m.writeTo(info.ID, []byte("echo ready-$((1000+13))\n")))
 	rec.waitFor(t, info.ID, "ready-1013")
 	require.NoError(t, m.session(t, info.ID).master.Close(), "something closes the pty under the session")
 	end := rec.waitEnd(t, info.ID)
@@ -406,19 +387,18 @@ func TestAFailedPtyIsTypedAndTheShellIsEnded(t *testing.T) {
 // (The reader is held where it is until the shell has gone, so that the order is the one that went wrong about one run in a hundred.)
 func TestAFailedPtyIsTypedWhenTheShellIsReapedBeforeTheReadSaysSo(t *testing.T) {
 	m, rec := newTestManager(t)
-	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
+	pause := newPauser(rec, "held-2007")
+	watchWith(m, pause)
+	info, err := m.Start(Options{Command: []string{sh(t)}})
 	require.NoError(t, err)
-	require.NoError(t, m.Write(info.ID, 0, []byte("echo ready-$((1000+13))\n")))
+	require.NoError(t, m.writeTo(info.ID, []byte("echo ready-$((1000+13))\n")))
 	rec.waitFor(t, info.ID, "ready-1013")
 	s := m.session(t, info.ID)
-	s.flow.hold()
-	require.NoError(t, m.Write(info.ID, 0, []byte("echo held-$((2000+7))\n")))
-	require.Eventually(t, func() bool {
-		s.flow.mu.Lock()
-		defer s.flow.mu.Unlock()
-		return s.flow.paused
-	}, 5*time.Second, time.Millisecond, "the reader never stopped at the hold")
+	require.NoError(t, m.writeTo(info.ID, []byte("echo held-$((2000+7))\n")))
+	<-pause.reached
 	require.NoError(t, s.master.Close(), "something closes the pty under the session")
+	<-s.exited
+	close(pause.letGo)
 	end := rec.waitEnd(t, info.ID)
 	assert.Equal(t, EndFailed, end.Reason)
 	require.NotNil(t, end.Failure)
@@ -429,23 +409,21 @@ func TestAFailedPtyIsTypedWhenTheShellIsReapedBeforeTheReadSaysSo(t *testing.T) 
 
 // The host had already decided to close the session when the pty failed under it: the close stands, whoever asked for it.
 func TestARequestedCloseStandsOverAFailedPty(t *testing.T) {
-	for _, by := range []ClosedBy{ClosedByRequest, ClosedByWindow, ClosedByShutdown, ClosedByDetachTimeout} {
+	for _, by := range []ClosedBy{ClosedByRequest, ClosedByShutdown, ClosedByDetachTimeout} {
 		t.Run(string(by), func(t *testing.T) {
 			m, rec := newTestManager(t)
-			info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
+			pause := newPauser(rec, "held-2008")
+			watchWith(m, pause)
+			info, err := m.Start(Options{Command: []string{sh(t)}})
 			require.NoError(t, err)
-			require.NoError(t, m.Write(info.ID, 0, []byte("echo ready-$((1000+13))\n")))
+			require.NoError(t, m.writeTo(info.ID, []byte("echo ready-$((1000+13))\n")))
 			rec.waitFor(t, info.ID, "ready-1013")
 			s := m.session(t, info.ID)
-			s.flow.hold()
-			require.NoError(t, m.Write(info.ID, 0, []byte("echo held\n")))
-			require.Eventually(t, func() bool {
-				s.flow.mu.Lock()
-				defer s.flow.mu.Unlock()
-				return s.flow.paused
-			}, 5*time.Second, time.Millisecond, "the reader never stopped at the hold")
+			require.NoError(t, m.writeTo(info.ID, []byte("echo held-$((2000+8))\n")))
+			<-pause.reached
 			require.True(t, s.decide(fate{set: true, closedBy: by, failure: nil}))
 			require.NoError(t, s.master.Close(), "something closes the pty under the session")
+			close(pause.letGo)
 			end := rec.waitEnd(t, info.ID)
 			assert.Equal(t, EndClosed, end.Reason)
 			assert.Equal(t, by, end.ClosedBy)
@@ -463,7 +441,7 @@ func TestAMissingShellIsRefusedTypedAndLeavesNothing(t *testing.T) {
 	m.resolve = func(command []string) (string, []string, error) {
 		return "", nil, fmt.Errorf("%w: tried the shell asked for %q: not found; $SHELL \"/x/fish\": not found", shellenv.ErrUnavailable, command[0])
 	}
-	_, err := m.Start(Options{Command: []string{"/nonexistent/bin/zsh"}}, nil)
+	_, err := m.Start(Options{Command: []string{"/nonexistent/bin/zsh"}})
 	require.ErrorIs(t, err, shellenv.ErrUnavailable)
 	app := appErr(t, err)
 	assert.Equal(t, TypeShellUnavailable, app.Type)
@@ -472,12 +450,12 @@ func TestAMissingShellIsRefusedTypedAndLeavesNothing(t *testing.T) {
 	assert.Contains(t, app.Detail, "/nonexistent/bin/zsh", "the refusal names the path it tried")
 	m.resolve = shellenv.Resolve
 
-	_, err = m.Start(Options{Command: []string{"/bin/cat"}}, nil)
+	_, err = m.Start(Options{Command: []string{"/bin/cat"}})
 	require.ErrorIs(t, err, shellenv.ErrUnsupported)
 	assert.Equal(t, TypeShellUnsupported, appErr(t, err).Type)
 	assert.Equal(t, "SHELL_UNSUPPORTED", appErr(t, err).Code)
 
-	assert.Empty(t, m.ListSessions())
+	assert.Empty(t, m.Running())
 	assert.Equal(t, before, openDescriptors(t), "a shell that does not start leaks no pty")
 	m.mu.RLock()
 	assert.Empty(t, m.starting, "its id is not held")
@@ -500,7 +478,7 @@ func TestTheLastOutputIsDeliveredBeforeTheCloseWhateverTheShellDoes(t *testing.T
 // 3. WHAT HOLDS THE TERMINAL.
 
 func busyState(m *Manager, id string) Foreground {
-	got, err := m.Busy(id)
+	got, err := m.busyByID(id)
 	if err != nil {
 		return Foreground{State: "error", Cause: "", Name: err.Error(), PGID: 0, Jobs: 0, Stopped: 0, Reason: ""}
 	}
@@ -509,16 +487,19 @@ func busyState(m *Manager, id string) Foreground {
 
 func TestForegroundIsIdleForAShellAtItsPromptBusyForAProgramAndBusyForItsChildrenForABackgroundJob(t *testing.T) {
 	m, rec := newTestManager(t)
-	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
+	info, err := m.Start(Options{Command: []string{sh(t)}})
 	require.NoError(t, err)
-	require.NoError(t, m.Write(info.ID, 0, []byte("echo ready-$((1000+6))\n")))
+	require.NoError(t, m.writeTo(info.ID, []byte("echo ready-$((1000+6))\n")))
 	rec.waitFor(t, info.ID, "ready-1006")
 	assert.Equal(t, StateIdle, busyState(m, info.ID).State, "a shell at its prompt")
 
-	// The program is a shell that holds the foreground for a moment before it becomes sleep: the window between a fork and
-	// its exec, where the foreground is busy and still named for the shell, is made long enough that a test that reads the
-	// name at the first busy reading sees it every time.
-	require.NoError(t, m.Write(info.ID, 0, []byte("sh -c 'sleep 1; exec sleep 59'\n")))
+	// Hold the foreground before exec until we have observed the child shell, whatever its executable is named.
+	require.NoError(t, m.writeTo(info.ID, []byte("sh -c 'echo child-$((1000+7)); read gate; exec sleep 59'\n")))
+	rec.waitFor(t, info.ID, "child-1007")
+	before := busyState(m, info.ID)
+	require.Equal(t, CauseForeground, before.Cause)
+	require.NotEqual(t, "sleep", before.Name)
+	require.NoError(t, m.writeTo(info.ID, []byte("go\n")))
 	// Busy comes first and the name follows the exec: wait for the program by its name.
 	require.True(t, busyAs(m, info.ID, "sleep", 10*time.Second), "the platform names the foreground program")
 	got := busyState(m, info.ID)
@@ -528,11 +509,11 @@ func TestForegroundIsIdleForAShellAtItsPromptBusyForAProgramAndBusyForItsChildre
 	assert.Empty(t, got.Reason)
 	assert.Equal(t, CauseForeground, got.Cause)
 
-	require.NoError(t, m.Write(info.ID, 0, []byte{3})) // ^C ends it
+	require.NoError(t, m.writeTo(info.ID, []byte{3})) // ^C ends it
 	require.Eventually(t, func() bool { return busyState(m, info.ID).State == StateIdle }, 10*time.Second, 10*time.Millisecond,
 		"the shell has the terminal back")
 
-	require.NoError(t, m.Write(info.ID, 0, []byte("sleep 58 & echo bg-$!\n")))
+	require.NoError(t, m.writeTo(info.ID, []byte("sleep 58 & echo bg-$!\n")))
 	// The typed command contains "bg-$!": only the shell's own output is "bg-" and a number.
 	bgPid := regexp.MustCompile(`bg-(\d+)`)
 	require.Eventually(t, func() bool { return bgPid.MatchString(rec.text(info.ID)) }, 20*time.Second, 5*time.Millisecond)
@@ -553,7 +534,7 @@ func TestForegroundOfASessionThatIsGoneIsNotFound(t *testing.T) {
 	m, rec := newTestManager(t)
 	info := m.run(t, "exit 0", Options{})
 	rec.waitEnd(t, info.ID)
-	_, err := m.Busy(info.ID)
+	_, err := m.busyByID(info.ID)
 	require.Error(t, err)
 	assert.Equal(t, apperror.TypeSessionNotFound, appErr(t, err).Type)
 }
@@ -592,7 +573,7 @@ func TestTheShellNameIsTheTargetOfALinkAndTheLoginShellIsNamedWhenNoCommandIsGiv
 	m, _ := newTestManager(t)
 	link := filepath.Join(t.TempDir(), "my-favourite-shell")
 	require.NoError(t, os.Symlink(sh(t), link))
-	info, err := m.Start(Options{Command: []string{link}}, nil)
+	info, err := m.Start(Options{Command: []string{link}})
 	require.NoError(t, err)
 	assert.Equal(t, link, info.Shell.Path, "the path is the executable the caller named")
 	target, err := filepath.EvalSymlinks(sh(t))
@@ -600,117 +581,49 @@ func TestTheShellNameIsTheTargetOfALinkAndTheLoginShellIsNamedWhenNoCommandIsGiv
 	assert.Equal(t, filepath.Base(target), info.Shell.Name)
 
 	t.Setenv("SHELL", sh(t))
-	login, err := m.Start(Options{}, nil)
+	login, err := m.Start(Options{})
 	require.NoError(t, err)
 	assert.Equal(t, sh(t), login.Shell.Path, "the account's login shell when no command is given")
 }
 
 func TestASessionIdInUseIsRefusedAndTheFirstShellIsKept(t *testing.T) {
 	m, rec := newTestManager(t)
-	first, err := m.Start(Options{ID: "chosen-by-the-caller", Command: []string{sh(t)}}, nil)
+	first, err := m.Start(Options{ID: "chosen-by-the-caller", Command: []string{sh(t)}})
 	require.NoError(t, err)
 	assert.Equal(t, "chosen-by-the-caller", first.ID)
-	_, err = m.Start(Options{ID: "chosen-by-the-caller", Command: []string{sh(t)}}, nil)
+	_, err = m.Start(Options{ID: "chosen-by-the-caller", Command: []string{sh(t)}})
 	require.ErrorIs(t, err, ErrIDInUse)
 	assert.Equal(t, "ALREADY_EXISTS", appErr(t, err).Code)
 	assert.False(t, gone(first.PID), "the first shell is not orphaned by the second start")
-	assert.Len(t, m.ListSessions(), 1)
-	require.NoError(t, m.CloseSession(first.ID))
+	assert.Len(t, m.Running(), 1)
+	require.NoError(t, m.closeByID(first.ID))
 	assert.Len(t, rec.closes(first.ID), 1)
-	_, err = m.Start(Options{ID: "chosen-by-the-caller", Command: []string{sh(t)}}, nil)
+	_, err = m.Start(Options{ID: "chosen-by-the-caller", Command: []string{sh(t)}})
 	require.NoError(t, err, "the id is free once the session is gone")
 
-	_, err = m.Start(Options{ID: strings.Repeat("x", maxIDLength+1), Command: []string{sh(t)}}, nil)
-	require.ErrorIs(t, err, ErrInvalid)
-	_, err = m.Start(Options{Command: []string{sh(t)}}, []string{"not", "comparable"})
+	_, err = m.Start(Options{ID: strings.Repeat("x", maxIDLength+1), Command: []string{sh(t)}})
 	require.ErrorIs(t, err, ErrInvalid)
 }
 
-func TestListGetAttachAndDetachKeepTheirMeaning(t *testing.T) {
+// What runs is named for a quit and an update: every shell that runs, whether or not a page holds it, and none that ended.
+func TestRunningNamesEveryTerminalThatRunsAndTheProgramInIt(t *testing.T) {
 	m, rec := newTestManager(t)
-	info := m.run(t, "echo history-$((1000+8)); sleep 60", Options{})
-	rec.waitFor(t, info.ID, "history-1008")
-	listed := m.ListSessions()
-	require.Len(t, listed, 1)
-	assert.Equal(t, info.ID, listed[0].ID)
-	assert.False(t, listed[0].Attached)
-	got, err := m.GetSession(info.ID)
+	assert.Empty(t, m.Running())
+	first := m.run(t, "exec sleep 60", Options{})
+	second, err := m.Start(Options{Command: []string{sh(t)}}) // At its prompt.
 	require.NoError(t, err)
-	assert.Equal(t, info.ID, got.ID)
-	var attachedFlag bool
-	var buffer []byte
+	m.attach(t, second.Cap, nil).waitReady()
 	require.Eventually(t, func() bool {
-		attachedSession, history, attachErr := m.AttachSession(info.ID)
-		if attachErr != nil || !strings.Contains(string(history), "history-1008") {
-			return false
-		}
-		attachedFlag, buffer = attachedSession.Attached, history
-		return true
-	}, 10*time.Second, 10*time.Millisecond, "attach returns what the session printed so far")
-	assert.True(t, attachedFlag)
-	assert.Contains(t, string(buffer), "history-1008", "attach returns what the session printed so far")
-	detached, err := m.DetachSession(info.ID)
-	require.NoError(t, err)
-	assert.False(t, detached.Attached)
+		return slices.Equal([]Named{{ID: first.ID, Name: first.Shell.Name + " (running sleep)"}, {ID: second.ID, Name: second.Shell.Name, AtPrompt: true}}, m.Running())
+	}, settle, 10*time.Millisecond, "it says %v", m.Running())
+	assert.Equal(t, 2, m.CountRunning())
+	require.NoError(t, m.closeByID(first.ID))
+	rec.waitEnd(t, first.ID)
+	assert.Equal(t, []Named{{ID: second.ID, Name: second.Shell.Name, AtPrompt: true}}, m.Running())
+	assert.Equal(t, 1, m.CountRunning())
 }
 
-// 5. ORDER AND BOUND, ON A REAL PTY.
-
-// 1,000 writes and resizes from 16 callers at once, numbered: the shell reads every line in the order
-// the lines were numbered and the pty ends at the size of the last resize.
-func TestInputAndResizeReachTheShellInTheOrderTheyWereNumbered(t *testing.T) {
-	const total = 1000
-	m, rec := newTestManager(t)
-	info := m.run(t, "stty -echo; echo ready-$((40+2)); cat", Options{Cols: 80, Rows: 24})
-	rec.waitFor(t, info.ID, "ready-42")
-	var next int
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	lastRows, lastCols := 0, 0
-	for range 16 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for {
-				mu.Lock()
-				next++
-				seq := next
-				mu.Unlock()
-				if seq > total {
-					return
-				}
-				var err error
-				if seq%2 == 0 {
-					err = m.Write(info.ID, uint64(seq), []byte(fmt.Sprintf("n%04d\n", seq)))
-				} else {
-					rows, cols := 10+seq%90, 20+seq%180
-					err = m.Resize(info.ID, uint64(seq), rows, cols)
-					if seq == total-1 {
-						lastRows, lastCols = rows, cols
-					}
-				}
-				assert.NoError(t, err, "operation %d", seq)
-			}
-		}()
-	}
-	wg.Wait()
-	rec.waitFor(t, info.ID, fmt.Sprintf("n%04d", total))
-	lines := strings.Fields(strings.Replace(rec.text(info.ID), "ready-42", "", 1))
-	want := make([]string, 0, total/2)
-	for seq := 2; seq <= total; seq += 2 {
-		want = append(want, fmt.Sprintf("n%04d", seq))
-	}
-	assert.Equal(t, want, lines, "the lines came in the order they were numbered")
-
-	var winsize *unix.Winsize
-	require.NoError(t, control(m.session(t, info.ID).master, func(fd int) error {
-		var err error
-		winsize, err = unix.IoctlGetWinsize(fd, unix.TIOCGWINSZ)
-		return err
-	}))
-	assert.Equal(t, lastRows, int(winsize.Row), "the pty has the size of the last resize that was sent")
-	assert.Equal(t, lastCols, int(winsize.Col))
-}
+// 5. BOUND, ON A REAL PTY.
 
 // A shell that does not read stalls its own session's input and nothing else: another session answers,
 // a third starts, a fourth closes, and the stalled session itself closes and lets its writer go.
@@ -720,22 +633,22 @@ func TestASessionWhoseShellDoesNotReadDoesNotBlockAnother(t *testing.T) {
 	rec.waitFor(t, stuck.ID, "up-1009")
 	flood := make([]byte, 16<<20)
 	blocked := make(chan error, 1)
-	go func() { blocked <- m.Write(stuck.ID, 0, flood) }()
+	go func() { blocked <- m.writeTo(stuck.ID, flood) }()
 	select {
 	case err := <-blocked:
 		require.FailNow(t, "a 16 MiB write into a shell that does not read cannot complete", "%v", err)
 	case <-time.After(500 * time.Millisecond):
 	}
 
-	other, err := m.Start(Options{Command: []string{sh(t)}}, nil)
+	other, err := m.Start(Options{Command: []string{sh(t)}})
 	require.NoError(t, err, "a start is not blocked by another session's stalled write")
-	require.NoError(t, m.Write(other.ID, 0, []byte("echo alive-$((1000+10))\n")))
+	require.NoError(t, m.writeTo(other.ID, []byte("echo alive-$((1000+10))\n")))
 	rec.waitFor(t, other.ID, "alive-1010")
-	require.NoError(t, m.Resize(other.ID, 0, 30, 100))
-	require.NoError(t, m.CloseSession(other.ID), "a close is not blocked by another session's stalled write")
+	require.NoError(t, m.resizeTo(other.ID, 30, 100))
+	require.NoError(t, m.closeByID(other.ID), "a close is not blocked by another session's stalled write")
 
 	stopped := m.session(t, stuck.ID).queue.stopped
-	require.NoError(t, m.CloseSession(stuck.ID), "the stalled session closes")
+	require.NoError(t, m.closeByID(stuck.ID), "the stalled session closes")
 	select {
 	case writeErr := <-blocked:
 		require.Error(t, writeErr, "its writer is answered when the session ends, not left waiting")
@@ -750,38 +663,11 @@ func TestASessionWhoseShellDoesNotReadDoesNotBlockAnother(t *testing.T) {
 	requireGone(t, stuck.PID, "the stalled shell")
 }
 
-// Flooding a session whose shell does not read is answered with a typed refusal, not silence.
-func TestFloodingASessionIsRefusedTypedWhileTheShellDoesNotRead(t *testing.T) {
-	m, rec := newTestManager(t)
-	stuck := m.run(t, "stty raw -echo; echo up-$((1000+11)); sleep 600", Options{})
-	rec.waitFor(t, stuck.ID, "up-1011")
-	big := make([]byte, 16<<20)
-	var wg sync.WaitGroup
-	for range 4 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			_ = m.Write(stuck.ID, 0, big)
-		}()
-	}
-	// The first write blocks inside the pty; the others wait behind it until the bytes bound is met.
-	queue := m.session(t, stuck.ID).queue
-	require.Eventually(t, func() bool {
-		queue.mu.Lock()
-		defer queue.mu.Unlock()
-		return queue.bytes >= MaxPendingBytes
-	}, 10*time.Second, 10*time.Millisecond, "the flood must fill the bytes the session may hold")
-	err := m.Write(stuck.ID, 0, []byte("x"))
-	require.ErrorIs(t, err, ErrInputBacklog)
-	assert.Equal(t, "INPUT_BACKLOG", appErr(t, err).Code)
-	require.NoError(t, m.CloseSession(stuck.ID))
-	wg.Wait()
-}
-
 // A shell that is starting when the host shuts down is not in the index yet: Shutdown waits for it and ends it
 // with the others, so that when it returns no shell of the host is left.
 func TestShutdownWaitsForAShellThatIsStartingAndEndsIt(t *testing.T) {
 	m, _ := newTestManager(t)
+	clock := withFakeClock(m)
 	shellPath := sh(t)
 	entered := make(chan struct{})
 	gate := make(chan struct{})
@@ -796,7 +682,7 @@ func TestShutdownWaitsForAShellThatIsStartingAndEndsIt(t *testing.T) {
 	}
 	result := make(chan started, 1)
 	go func() {
-		info, err := m.Start(Options{Command: []string{shellPath, "-c", "sleep 600"}}, nil)
+		info, err := m.Start(Options{Command: []string{shellPath, "-c", "sleep 600"}})
 		result <- started{info: info, err: err}
 	}()
 	<-entered
@@ -813,11 +699,15 @@ func TestShutdownWaitsForAShellThatIsStartingAndEndsIt(t *testing.T) {
 	}
 
 	close(gate)
-	select {
-	case <-done:
-	case <-time.After(15 * time.Second):
-		require.FailNow(t, "Shutdown never returned")
-	}
+	require.Eventually(t, func() bool {
+		clock.Advance(HangupGrace)
+		select {
+		case <-done:
+			return true
+		default:
+			return false
+		}
+	}, 15*time.Second, time.Millisecond, "Shutdown never returned")
 	got := <-result
 	if got.err == nil {
 		assert.True(t, gone(got.info.PID), "the shell that was starting is gone when Shutdown returns")

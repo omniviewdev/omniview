@@ -15,6 +15,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/themepack"
 	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 type archiveThemePack struct {
@@ -50,7 +51,7 @@ func readArchiveSource(source, pluginID string) (sdkconfig.PluginMeta, archiveTh
 	if meta.ID != pluginID {
 		return meta, pack, fmt.Errorf("source metadata declares %q", meta.ID)
 	}
-	pack.only = themepack.IsDataOnly(meta)
+	pack.only = meta.IsThemeBundle()
 	if _, err = themepack.Validate(meta, func(name string) ([]byte, error) {
 		data, readErr := readArchiveThemeFile(root, name, pack.only)
 		if readErr != nil {
@@ -76,7 +77,7 @@ func (pack *archiveThemePack) collectVisualData(root *os.Root, meta sdkconfig.Pl
 		total += len(entry.contents)
 	}
 	var seen map[string]int
-	return derived.ValidateDataPacks(meta, func(name string, limit int) ([]byte, error) {
+	_, err := visuals.ValidateDeclared(meta, func(name string, limit int) ([]byte, error) {
 		key := strings.ToLower(name)
 		if index, ok := seen[key]; ok {
 			entry := pack.entries[index]
@@ -100,6 +101,7 @@ func (pack *archiveThemePack) collectVisualData(root *os.Root, meta sdkconfig.Pl
 		pack.entries = append(pack.entries, archiveEntry{name: name, path: "", mode: pluginArchiveFileMode, contents: data})
 		return data, nil
 	})
+	return err
 }
 
 func readArchiveManifest(root *os.Root) (sdkconfig.PluginMeta, []byte, error) {
@@ -120,23 +122,6 @@ func readArchiveManifest(root *os.Root) (sdkconfig.PluginMeta, []byte, error) {
 		return meta, nil, fmt.Errorf("decode plugin.yaml: %w", err)
 	}
 	return meta, raw, nil
-}
-
-func archiveSourceThemeOnly(source string) (bool, error) {
-	root, err := openArchiveRoot(source)
-	if os.IsNotExist(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	defer root.Close()
-	meta, _, err := readArchiveManifest(root)
-	if os.IsNotExist(err) {
-		// Planning also supports source skeletons without plugin.yaml.
-		return false, nil
-	}
-	return themepack.IsDataOnly(meta), err
 }
 
 func openArchiveRoot(source string) (*os.Root, error) {

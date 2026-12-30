@@ -14,6 +14,8 @@
 // WHAT IS KNOWN OF A SOCKET THE WRAPPER NEVER SAW. The socket the runtime opens at load is made before anything listens, as a rule, and a page that asks later has no way to tell whether that socket is open: the wrapper has not seen it. That is
 // not the same as a socket that is down, and `observeLink` says so (`unknown`), where `observeTransport` takes a connection it did not see for one that is not there, since what it is asked for is whether an authority may rest on it.
 
+import { tellAll } from './listen';
+
 const EVENTS_PATH = '/wails/events';
 
 /** The parts of the page this needs: a scope is the page's global object, or a stand-in for one. */
@@ -71,16 +73,12 @@ export function createEventsReconnect(scope: EventsScope): EventsReconnect {
     const now = linkNow();
     if (now !== heard) {
       heard = now;
-      for (const listener of [...links]) {
-        listener(now);
-      }
+      tellAll(links, now);
     }
   };
 
   const tell = (): void => {
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   const install = (): void => {
@@ -92,7 +90,11 @@ export function createEventsReconnect(scope: EventsScope): EventsReconnect {
     const observed: typeof WebSocket = new Proxy(current, {
       construct: (target, args: unknown[], newTarget) => {
         // The real instance, made as the native constructor makes it for whoever asked; the socket that is returned is never one of ours.
-        const socket = Reflect.construct(target, args, newTarget === observed ? target : newTarget) as WebSocket;
+        const socket = Reflect.construct(
+          target,
+          args,
+          newTarget === observed ? target : newTarget,
+        ) as WebSocket;
         if (!listened.has(socket) && isEventsSocket(args[0], scope.location?.href)) {
           listened.add(socket);
           seen = true;
@@ -102,9 +104,7 @@ export function createEventsReconnect(scope: EventsScope): EventsReconnect {
               active = socket;
               // Those who came back with the connection are told first, as they were before the link was kept: what they do then sees the connection as it was.
               tell();
-              for (const notify of [...transport]) {
-                notify(true);
-              }
+              tellAll(transport, true);
 
               moved();
             },
@@ -115,9 +115,7 @@ export function createEventsReconnect(scope: EventsScope): EventsReconnect {
             () => {
               if (active === socket) {
                 active = undefined;
-                for (const notify of [...transport]) {
-                  notify(false);
-                }
+                tellAll(transport, false);
               }
 
               moved();

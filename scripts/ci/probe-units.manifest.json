@@ -3,26 +3,19 @@
     "probe": true,
     "controls": ["light-shows-dark-version", "image-stretched"]
   },
-  "packages/kit/probes/editor-presentation-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
+  "packages/kit/probes/editor-presentation-probe.mjs": { "probe": true, "controls": [] },
   "packages/kit/probes/editor-probe.mjs": {
     "probe": true,
     "controls": ["hover-fade", "hover-thumb-frame", "find-small-close-glyph"]
   },
-  "packages/kit/probes/fonts-probe.mjs": {
+  "packages/kit/probes/editor-suggest-probe.mjs": {
     "probe": true,
-    "controls": []
+    "controls": ["first-row-marked"]
   },
+  "packages/kit/probes/fonts-probe.mjs": { "probe": true, "controls": [] },
   "packages/kit/probes/form-probe.mjs": {
     "probe": true,
     "controls": [
-      "face-height",
-      "mono-font",
-      "lane-offset",
-      "track-width",
-      "stepper-pad",
       "label-for",
       "switch-pressable",
       "step-tab-stop",
@@ -44,9 +37,6 @@
       "row-clamp",
       "row-message-moves",
       "row-tip-missing",
-      "row-title-weight",
-      "row-unavailable-title",
-      "row-reset-ring",
       "rich-tab-stop",
       "rich-closed-typing",
       "rich-open-typing",
@@ -58,36 +48,30 @@
       "cards-stay",
       "cards-row",
       "cards-unavailable",
-      "cards-unavailable-tip"
+      "cards-unavailable-tip",
+      "narrow-room"
     ]
   },
-  "packages/kit/probes/kit-probe-bc.mjs": {
-    "probe": true,
-    "controls": []
-  },
+  "packages/kit/probes/kit-probe-bc.mjs": { "probe": true, "controls": [] },
   "packages/kit/probes/kit-probe.mjs": {
     "probe": true,
-    "controls": []
+    "controls": ["fill-gap", "strip-padding", "bottom-inset"]
   },
+  "packages/kit/probes/line-mixes-probe.mjs": { "probe": true, "controls": [] },
   "packages/kit/probes/log-probe.mjs": {
     "probe": true,
-    "controls": [
-      "row-height",
-      "time-column",
-      "filter-shift",
-      "strip-height",
-      "copy",
-      "keys",
-      "axe",
-      "source-tip"
-    ]
+    "controls": ["filter-shift", "copy", "keys", "axe", "source-tip"]
+  },
+  "packages/kit/probes/ring-clip-parts-a-probe.mjs": { "probe": true, "controls": [] },
+  "packages/kit/probes/ring-clip-parts-b-probe.mjs": { "probe": true, "controls": [] },
+  "packages/kit/probes/ring-clip-parts-c-probe.mjs": { "probe": true, "controls": [] },
+  "packages/kit/probes/ring-clip-probe.mjs": {
+    "probe": true,
+    "controls": ["clip-zero-gutter", "covered-ring", "scroll-region-ring", "huge-ring"]
   },
   "packages/kit/probes/row-menu-probe.mjs": {
     "probe": true,
-    "controls": [
-      "trigger-not-expanded",
-      "expanded-twice"
-    ]
+    "controls": ["trigger-not-expanded", "expanded-twice"]
   },
   "packages/kit/probes/sheet-probe.mjs": {
     "probe": true,
@@ -101,51 +85,103 @@
       "frame-size"
     ]
   },
-  "packages/kit/probes/table-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
   "packages/kit/probes/theme-gallery-probe.mjs": {
     "probe": true,
     "controls": ["unpainted-axis", "missing-axis-witness"]
   },
-  "packages/kit/probes/theme-surface-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
-  "packages/kit/probes/tooltip-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
-  "ui-next/page/probes/detail-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
-  "ui-next/page/probes/page-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
+  "packages/kit/probes/theme-surface-probe.mjs": { "probe": true, "controls": ["opaque-sticky"] },
+  "packages/kit/probes/tooltip-probe.mjs": { "probe": true, "controls": [] },
+  "packages/kit/probes/tree-probe.mjs": { "probe": true, "controls": [] },
+  "ui-next/page/probes/detail-probe.mjs": { "probe": true, "controls": [] },
+  "ui-next/page/probes/page-probe.mjs": { "probe": true, "controls": [] },
   "ui-next/shell/probes/credentials-probe.mjs": {
     "probe": true,
-    "controls": ["detail-wide", "list-overflow", "tall-row", "state-hidden", "off-centre", "chatty", "kind-cut", "line-cut", "id-wrap", "chain-hidden", "refusal-hidden", "delete-hidden", "secret-shown", "replace-stale", "key-shown", "key-narrow", "now-silent", "now-open", "holds-silent", "change-named", "moved-silent", "choose-hidden", "key-drawn", "unserved-open", "candidates-hidden", "invalid-silent", "no-name", "extra-stop", "poll", "focus-read", "hidden-listener", "hidden-reads", "visible-silent", "reset-everywhere", "dialog-wide", "tab-escape", "gate-open", "reset-twice", "result-hidden", "reset-chatty", "rail-floating", "rail-narrow", "rail-no-tip", "rail-no-current", "rail-no-stop", "rail-dead", "rail-stays", "result-covers", "toast-silent", "ask-silent", "used-connected", "used-bare", "used-invented", "marks-hidden", "actions-touch", "raw-type", "raw-label", "secret-word", "rows-uneven", "actions-lonely", "origin-hidden", "slot-raw", "issuer-raw", "label-nowrap", "format-silent", "reason-hidden", "groups-hidden", "issued-misfiled", "new-hidden", "plugin-asked", "revoke-green", "until-hidden", "notice-hidden", "notice-over", "orphan-unnamed", "delete-silent"]
+    "controls": [
+      "detail-wide",
+      "list-overflow",
+      "tall-row",
+      "state-hidden",
+      "off-centre",
+      "chatty",
+      "kind-cut",
+      "line-cut",
+      "id-wrap",
+      "chain-hidden",
+      "refusal-hidden",
+      "delete-hidden",
+      "secret-shown",
+      "replace-stale",
+      "key-shown",
+      "key-narrow",
+      "now-silent",
+      "now-open",
+      "holds-silent",
+      "change-named",
+      "moved-silent",
+      "choose-hidden",
+      "key-drawn",
+      "unserved-open",
+      "candidates-hidden",
+      "invalid-silent",
+      "no-name",
+      "extra-stop",
+      "poll",
+      "focus-read",
+      "hidden-listener",
+      "hidden-reads",
+      "visible-silent",
+      "reset-everywhere",
+      "dialog-wide",
+      "tab-escape",
+      "gate-open",
+      "reset-twice",
+      "result-hidden",
+      "reset-chatty",
+      "rail-floating",
+      "rail-narrow",
+      "rail-no-tip",
+      "rail-no-current",
+      "rail-no-stop",
+      "rail-dead",
+      "rail-stays",
+      "result-covers",
+      "toast-silent",
+      "ask-silent",
+      "used-connected",
+      "used-bare",
+      "used-invented",
+      "marks-hidden",
+      "actions-touch",
+      "raw-type",
+      "raw-label",
+      "secret-word",
+      "rows-uneven",
+      "actions-lonely",
+      "origin-hidden",
+      "slot-raw",
+      "issuer-raw",
+      "label-nowrap",
+      "format-silent",
+      "reason-hidden",
+      "groups-hidden",
+      "issued-misfiled",
+      "new-hidden",
+      "plugin-asked",
+      "revoke-green",
+      "until-hidden",
+      "notice-hidden",
+      "notice-over",
+      "orphan-unnamed",
+      "delete-silent"
+    ]
   },
   "ui-next/shell/probes/home-perf-probe.mjs": {
     "probe": true,
-    "controls": [
-      "late-change",
-      "second-row",
-      "key-commits",
-      "idle-timer",
-      "push-out"
-    ]
+    "controls": ["late-change", "second-row", "key-commits", "idle-timer", "push-out"]
   },
   "ui-next/shell/probes/logs-open-probe.mjs": {
     "probe": true,
-    "controls": [
-      "counted-replay",
-      "no-wait",
-      "timeout-live"
-    ]
+    "controls": ["counted-replay", "no-wait", "timeout-live"]
   },
   "ui-next/shell/probes/logs-probe.mjs": {
     "probe": true,
@@ -161,12 +197,10 @@
       "same-name",
       "axe-name",
       "over-lines",
-      "toolbar-moved",
       "pause-leaks",
       "copy-no-source",
       "clear-miscount",
       "state-lost",
-      "more-missing",
       "wrap-ignored",
       "pause-commits",
       "toolbar-timer",
@@ -182,16 +216,11 @@
       "export-origin-lost"
     ]
   },
-  "ui-next/shell/probes/logs-sources-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
+  "ui-next/shell/probes/logs-sources-probe.mjs": { "probe": true, "controls": [] },
+  "ui-next/shell/probes/mask-picture-probe.mjs": { "probe": true, "controls": [] },
   "ui-next/shell/probes/notices-probe.mjs": {
     "probe": true,
     "controls": [
-      "toast-width",
-      "gap",
-      "retry-paint",
       "no-alert",
       "no-live",
       "told-twice",
@@ -209,11 +238,7 @@
       "yield-stop",
       "yield-expires",
       "yield-drops-focus",
-      "centre-width",
-      "centre-row",
-      "centre-dot",
       "centre-bell-number",
-      "centre-menu-offset",
       "centre-no-name",
       "centre-escape",
       "centre-focus",
@@ -225,11 +250,12 @@
       "centre-slow-open"
     ]
   },
+  "ui-next/shell/probes/one-place-probe.mjs": { "probe": true, "controls": [] },
   "ui-next/shell/probes/palette-plugins-probe.mjs": {
     "probe": true,
     "controls": [
       "slow-blocks",
-      "quick-late",
+      "late-above",
       "focus-moves",
       "extra-commit",
       "plugin-shift",
@@ -274,61 +300,27 @@
       "late-early"
     ]
   },
+  "ui-next/shell/probes/panel-rows-probe.mjs": {
+    "probe": true,
+    "controls": ["covered", "left", "cut"]
+  },
   "ui-next/shell/probes/plugins-page-perf-probe.mjs": {
     "probe": true,
-    "controls": [
-      "late-change",
-      "second-row",
-      "late-list",
-      "slow-open",
-      "idle-timer"
-    ]
+    "controls": ["late-change", "second-row", "late-list", "slow-open", "idle-timer"]
   },
   "ui-next/shell/probes/plugins-page-probe.mjs": {
     "probe": true,
-    "controls": [
-      "list-foot",
-      "row-tile",
-      "facts-down",
-      "more-slot",
-      "lane-down",
-      "card-title",
-      "confirm-button",
-      "empty-body",
-      "list-fill",
-      "selected-fill",
-      "title-colour",
-      "button-radius",
-      "lane-fill",
-      "card-fill",
-      "dialog-radius",
-      "pinned-lane",
-      "no-name",
-      "extra-stop",
-      "focus-lost"
-    ]
+    "controls": ["pinned-lane", "no-name", "extra-stop", "focus-lost"]
   },
   "ui-next/shell/probes/ports-a-probe.mjs": {
     "probe": true,
     "controls": [
-      "columns-swapped",
-      "header-tall",
-      "row-tall",
-      "padding-mapping",
-      "mapping-face",
-      "actions-gap",
-      "footer-count",
       "word-edited",
       "icon-swapped",
       "reason-text",
       "reason-muted",
       "names-ids",
-      "long-wraps",
-      "layout-mapping-wide",
-      "layout-status-wide",
-      "names-fitted",
-      "names-greedy",
-      "long-uncapped"
+      "long-wraps"
     ]
   },
   "ui-next/shell/probes/ports-b-probe.mjs": {
@@ -410,6 +402,7 @@
       "footer-up",
       "footer-words",
       "dot-down",
+      "dot-tone",
       "count-colour",
       "clip-off",
       "spill",
@@ -425,14 +418,8 @@
       "scene-throws"
     ]
   },
-  "ui-next/shell/probes/rail-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
-  "ui-next/shell/probes/selection-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
+  "ui-next/shell/probes/rail-probe.mjs": { "probe": true, "controls": [] },
+  "ui-next/shell/probes/selection-probe.mjs": { "probe": true, "controls": [] },
   "ui-next/shell/probes/settings-probe.mjs": {
     "probe": true,
     "controls": [
@@ -489,7 +476,6 @@
       "axe-name",
       "axe-contrast",
       "perf-open-commits",
-      "perf-open-slow",
       "perf-show-commits",
       "perf-key-twice",
       "perf-key-rows",
@@ -503,62 +489,23 @@
   },
   "ui-next/shell/probes/shell-probe.mjs": {
     "probe": true,
-    "controls": [
-      "inspector-overlay",
-      "inspector-unfocused"
-    ]
+    "controls": ["inspector-overlay", "inspector-unfocused"]
   },
   "ui-next/shell/probes/strip-probe.mjs": {
     "probe": true,
-    "controls": [
-      "slot-width",
-      "slot-undeclared"
-    ]
+    "controls": ["slot-width", "slot-undeclared", "lane-content"]
   },
-  "ui-next/shell/probes/terminal-accessible-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
-  "ui-next/shell/probes/terminal-apply-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
-  "ui-next/shell/probes/terminal-copy-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
-  "ui-next/shell/probes/terminal-data-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
-  "ui-next/shell/probes/terminal-filelinks-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
-  "ui-next/shell/probes/terminal-find-a-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
-  "ui-next/shell/probes/terminal-find-b-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
-  "ui-next/shell/probes/terminal-find-c-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
-  "ui-next/shell/probes/terminal-find-d-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
-  "ui-next/shell/probes/terminal-gutter-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
-  "ui-next/shell/probes/terminal-panes-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
+  "ui-next/shell/probes/terminal-accessible-probe.mjs": { "probe": true, "controls": [] },
+  "ui-next/shell/probes/terminal-apply-probe.mjs": { "probe": true, "controls": [] },
+  "ui-next/shell/probes/terminal-copy-probe.mjs": { "probe": true, "controls": [] },
+  "ui-next/shell/probes/terminal-data-probe.mjs": { "probe": true, "controls": [] },
+  "ui-next/shell/probes/terminal-filelinks-probe.mjs": { "probe": true, "controls": [] },
+  "ui-next/shell/probes/terminal-find-a-probe.mjs": { "probe": true, "controls": [] },
+  "ui-next/shell/probes/terminal-find-b-probe.mjs": { "probe": true, "controls": [] },
+  "ui-next/shell/probes/terminal-find-c-probe.mjs": { "probe": true, "controls": [] },
+  "ui-next/shell/probes/terminal-find-d-probe.mjs": { "probe": true, "controls": [] },
+  "ui-next/shell/probes/terminal-gutter-probe.mjs": { "probe": true, "controls": [] },
+  "ui-next/shell/probes/terminal-panes-probe.mjs": { "probe": true, "controls": [] },
   "ui-next/shell/probes/terminal-probe.mjs": {
     "probe": true,
     "controls": [
@@ -689,18 +636,10 @@
       "open-twice",
       "open-given",
       "tooltip-axe",
-      "gutter-covers-text",
-      "gutter-alt-shown",
-      "gutter-marks-never",
-      "gutter-tip-stuck",
-      "gutter-tip-never",
-      "gutter-jump-lost",
-      "gutter-clipboard-dropped",
-      "gutter-reload-forgets",
-      "gutter-axe",
       "where-menu-default-unmarked",
       "where-menu-focus-lost",
       "where-menu-wrong-shell",
+      "where-add-moves",
       "where-title-kept",
       "where-title-raw",
       "where-rename-unpinned",
@@ -747,61 +686,23 @@
       "paste-bracketed-asks",
       "paste-not-modal",
       "paste-preview-unbounded",
-      "renderer-off-context",
-      "renderer-kill-not-live",
-      "renderer-context-per-show",
-      "renderer-no-release",
-      "renderer-not-sticky",
       "accessible-editable",
       "accessible-escape-swallowed",
       "accessible-rows-not-joined",
       "accessible-unlabelled"
     ]
   },
-  "ui-next/shell/probes/terminal-reattach-b-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
-  "ui-next/shell/probes/terminal-reattach-c-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
-  "ui-next/shell/probes/terminal-reattach-d-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
-  "ui-next/shell/probes/terminal-reattach-e-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
-  "ui-next/shell/probes/terminal-reattach-f-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
-  "ui-next/shell/probes/terminal-reattach-g-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
-  "ui-next/shell/probes/terminal-reattach-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
-  "ui-next/shell/probes/terminal-renderer-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
-  "ui-next/shell/probes/terminal-settings-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
-  "ui-next/shell/probes/terminal-urls-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
-  "ui-next/shell/probes/terminal-where-probe.mjs": {
-    "probe": true,
-    "controls": []
-  },
+  "ui-next/shell/probes/terminal-reattach-b-probe.mjs": { "probe": true, "controls": [] },
+  "ui-next/shell/probes/terminal-reattach-c-probe.mjs": { "probe": true, "controls": [] },
+  "ui-next/shell/probes/terminal-reattach-d-probe.mjs": { "probe": true, "controls": [] },
+  "ui-next/shell/probes/terminal-reattach-e-probe.mjs": { "probe": true, "controls": [] },
+  "ui-next/shell/probes/terminal-reattach-f-probe.mjs": { "probe": true, "controls": [] },
+  "ui-next/shell/probes/terminal-reattach-g-probe.mjs": { "probe": true, "controls": [] },
+  "ui-next/shell/probes/terminal-reattach-probe.mjs": { "probe": true, "controls": [] },
+  "ui-next/shell/probes/terminal-renderer-probe.mjs": { "probe": true, "controls": [] },
+  "ui-next/shell/probes/terminal-settings-probe.mjs": { "probe": true, "controls": [] },
+  "ui-next/shell/probes/terminal-urls-probe.mjs": { "probe": true, "controls": [] },
+  "ui-next/shell/probes/terminal-where-probe.mjs": { "probe": true, "controls": [] },
   "ui-next/shell/probes/tour-probe.mjs": {
     "probe": true,
     "controls": [

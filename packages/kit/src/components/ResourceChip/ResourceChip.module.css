@@ -1,5 +1,5 @@
 @layer ov.components {
-  /* A reference as a chip: a `Chip` of the small size with the control edge, in a box of its own that holds the words a screen reader reads before the name. The box is as wide as the chip and shrinks with
+  /* A reference as a chip: a `Chip` of the small size with a quiet edge, in a box of its own that holds the words a screen reader reads before the name. The box is as wide as the chip and shrinks with
      it, so the name (the one part that gives way, in the middle) is cut and the glyph stays. The chip is the plain text colour, and the link's when the box is in a link. */
   .root {
     position: relative;

@@ -9,9 +9,9 @@ import (
 	"cel.dev/cel-go/common/types/ref"
 	"cel.dev/cel-go/interpreter"
 
-	"github.com/omniviewdev/omniview/backend/pkg/celprofile"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog/celtypes"
+	"github.com/omniviewdev/plugin-sdk/pkg/celprofile"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -111,7 +111,7 @@ func (p *FinitePlan) bindingOptions(ctx context.Context, options []cel.EnvOption
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return contextError(ctxErr)
 		}
-		native, convertErr := celtypes.ToCEL(value)
+		native, convertErr := celprofile.ToCEL(value)
 		if convertErr != nil {
 			return convertErr
 		}
@@ -149,7 +149,11 @@ func (p *FinitePlan) planProgram(ctx context.Context, env *cel.Env, ast *cel.Ast
 	if err := celprofile.AdmitRegex(checked); err != nil {
 		return err
 	}
-	program, programErr := env.Program(checked, celprofile.ProgramOptions()...)
+	options, err := celprofile.ProgramOptions()
+	if err != nil {
+		return err
+	}
+	program, programErr := env.Program(checked, options...)
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return contextError(ctxErr)
 	}
@@ -205,7 +209,7 @@ func (a *finiteActivation) ResolveName(name string) (any, bool) {
 		return v, present
 	}
 	if a.resource == nil && a.err == nil {
-		a.resource, a.err = celtypes.ToCEL(a.body)
+		a.resource, a.err = celprofile.ToCEL(a.body)
 	}
 	return a.resource, a.err == nil
 }

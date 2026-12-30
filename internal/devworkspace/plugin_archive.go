@@ -19,11 +19,14 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/internal/devcompose"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devoutputs"
 	"github.com/omniviewdev/omniview/internal/instance"
 	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 const (
@@ -73,6 +76,13 @@ func (g *BuildGraph) publishPluginSource(ctx context.Context, plugin devcontract
 		return g.publishThemeArchive(plugin, metadata, themePack)
 	}
 	backend, frontend := g.archivePluginNodes(plugin.ID)
+	// The source manifest may have changed since graph construction. Never
+	// package an old UI node for a plugin that no longer declares one.
+	if _, includeUI := devcompose.PluginParticipation(&metadata); !includeUI {
+		frontend = nil
+	} else if frontend == nil && metadata.HasUICapabilities() {
+		return "", receipt, fmt.Errorf("archive plugin %s declares UI capabilities but has no selected frontend", plugin.ID)
+	}
 	wantsBackend := metadata.HasBackendCapabilities()
 	if wantsBackend && backend == nil {
 		return "", receipt, fmt.Errorf("archive plugin %s declares backend capabilities but has no selected Go backend", plugin.ID)
@@ -381,17 +391,20 @@ func archivePluginReady(info sdktypes.PluginInfo) (bool, error) {
 		return false, nil
 	}
 	negotiated := map[string]bool{}
-	for _, capability := range info.Capabilities {
-		negotiated[strings.ToLower(string(capability))] = true
+	for _, negotiatedCapability := range info.Capabilities {
+		negotiated[strings.ToLower(string(negotiatedCapability))] = true
 	}
-	for _, capability := range info.Metadata.Capabilities {
-		if archiveBackendCapability(capability) && !negotiated[strings.ToLower(capability)] {
+	for _, declared := range info.Metadata.Capabilities {
+		if archiveBackendCapability(declared) && !negotiated[strings.ToLower(declared)] {
 			return false, nil
 		}
 	}
 	return true, nil
 }
 
-func archiveBackendCapability(capability string) bool {
-	return sdktypes.Capability(capability).IsBackend()
+// archiveBackendCapability is a declared capability that a running plugin must have negotiated: a backend capability that the
+// host serves. One the host does not serve is never active, so readiness does not wait for it.
+func archiveBackendCapability(name string) bool {
+	c := capability.Capability(name)
+	return c.IsBackend() && plugintypes.HostServes(c)
 }

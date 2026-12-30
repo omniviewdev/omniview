@@ -3,11 +3,14 @@ package derived
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 // Visual key prefixes. Keys are built here and in the runtime helpers only.
@@ -88,6 +91,8 @@ type Observed struct {
 	Labels    map[string]string
 	HasLabels bool
 	Facts     *FactSet
+	// Version is the representation the object was served in.
+	Version string
 }
 
 // Engine is the derived-metadata store and its visual projection.
@@ -101,32 +106,61 @@ type Engine struct {
 	children map[string][]*entity
 	members  map[string][]memberRef
 	releases map[*entity]struct{}
-	pins     map[string]int
+	// logos are the entities whose own facts name a logo; providers are those that a plugin brought.
+	logos     map[*entity]struct{}
+	providers map[string]struct{}
+	pins      map[string]int
+	// checkSaid is what each connection says of the findings on its objects, and checked what that comes to for each
+	// address key that has one, an entity held or not.
+	checkSaid map[checkConnection]map[string][]CheckFinding
+	checked   map[string]checkSummary
 
-	user       *ruleset
-	pack       *ruleset
-	rules      map[typeKey]*typeRules
-	userRules  Rules
+	user      *ruleset
+	pack      *ruleset
+	rules     map[typeKey]*typeRules
+	userRules Rules
+	// changes are the person's changes of pack rules that are in force.
+	changes map[string]packChange
+	// The images that each of the person's documents named when it was last read.
+	rulePictures, typePictures heldPictures
+	settingsUnread             bool
+	// userRead are the problems of the person's document, and userIssues those and what its rules met here.
+	userRead   []Issue
 	userIssues []Issue
 	packs      map[string][]*loadedPack
 	disabled   []string
 	entries    []typeEntry
+	// exact and wide index entries: by the one type that an entry names, and those that cover more than one.
+	exact      map[typeKey][]*typeEntry
+	wide       []*typeEntry
+	graphHints graphIndex
 	defaults   map[typeKey]*typeDefault
 	known      map[typeKey]*typeInfo
 	typeKeys   map[string]*typeInfo
 	named      map[string]*namedEntity
-	art        map[string]*assetRef
-	catalogs   map[catalogRoute]string
+	// saved are the looks that the host has on file of connections, by key: those of a connection that is not in named are told.
+	saved map[string]*namedEntity
+	art   map[string]*assetRef
+	// borrowed counts the described things that name a logo, by its address.
+	borrowed map[string]int
+	catalogs map[catalogRoute]string
 	// folderSource reads a plugin's folders; folderReads orders its reads.
 	folderSource func(plugin string) []NamedInput
 	folderReads  map[string]uint64
 	// document and remoteArtwork are the settings last applied.
 	document      string
+	overrides     string
 	remoteArtwork bool
+	// reading counts the open sessions that read a whole type, by it.
+	reading map[typeKey]int
 
 	styles styles
 	pass   uint64
 	walk   uint64
+
+	// watches are those told of a key's labels, and told the ones to tell at the next unlock (labels.go).
+	watches map[string]map[*watcher]struct{}
+	told    []func()
 
 	local   []*entity
 	queue   []*entity
@@ -144,15 +178,17 @@ func NewEngine(opts Options) *Engine {
 	return &Engine{
 		mu: sync.RWMutex{}, opts: opts, sink: nil,
 		entities: map[string]*entity{}, byType: map[typeKey]map[*entity]struct{}{}, children: map[string][]*entity{},
-		members: map[string][]memberRef{}, releases: map[*entity]struct{}{}, pins: map[string]int{},
+		members: map[string][]memberRef{}, releases: map[*entity]struct{}{}, logos: map[*entity]struct{}{}, providers: map[string]struct{}{}, pins: map[string]int{},
+		checkSaid: map[checkConnection]map[string][]CheckFinding{}, checked: map[string]checkSummary{},
 		user: newRuleset(), pack: newRuleset(), rules: map[typeKey]*typeRules{},
-		userRules: Rules{revision: 0, rules: nil, index: nil, disabled: nil}, userIssues: nil,
-		packs: map[string][]*loadedPack{}, disabled: nil, entries: nil,
+		userRules: Rules{revision: 0, rules: nil, index: nil, disabled: nil, overrides: Overrides{types: nil, packs: nil, issues: nil, unread: nil, unreadable: false, left: nil}, unreadable: false, left: nil},
+		changes:   nil, rulePictures: heldPictures{named: nil, read: false}, typePictures: heldPictures{named: nil, read: false}, settingsUnread: false, userRead: nil, userIssues: nil,
+		packs: map[string][]*loadedPack{}, disabled: nil, entries: nil, exact: nil, wide: nil, graphHints: nil,
 		defaults: map[typeKey]*typeDefault{}, known: map[typeKey]*typeInfo{}, typeKeys: map[string]*typeInfo{},
-		named: map[string]*namedEntity{}, art: map[string]*assetRef{}, catalogs: map[catalogRoute]string{},
-		folderSource: nil, folderReads: map[string]uint64{}, document: "", remoteArtwork: false,
+		named: map[string]*namedEntity{}, saved: map[string]*namedEntity{}, art: map[string]*assetRef{}, borrowed: map[string]int{}, catalogs: map[catalogRoute]string{},
+		folderSource: nil, folderReads: map[string]uint64{}, document: "", overrides: "", remoteArtwork: false, reading: map[typeKey]int{},
 		styles: styles{byKey: nil, next: 0}, pass: 0, walk: 0,
-		local: nil, queue: nil, head: 0, graph: nil, path: nil,
+		local: nil, queue: nil, head: 0, graph: nil, path: nil, watches: nil, told: nil,
 		wake: make(chan struct{}, 1), stop: nil, stopped: sync.WaitGroup{}, cancel: nil,
 	}
 }
@@ -235,7 +271,12 @@ func (e *Engine) signal() {
 // unlockAndWake releases the lock and wakes the worker when work is queued.
 func (e *Engine) unlockAndWake() {
 	more := e.head < len(e.queue)
+	told := e.told
+	e.told = nil
 	e.mu.Unlock()
+	for _, changed := range told {
+		go changed()
+	}
 	if more {
 		e.signal()
 	}
@@ -247,11 +288,81 @@ func (e *Engine) unlockAndWake() {
 type Holder struct {
 	engine *Engine
 	owners []string
+	// says is whether the session ever said facts of anything. The format of one that never did has none: an index of names.
+	says bool
+	// labels is the same for labels: a format without metadata has none.
+	labels bool
+	// plugin and connection are the route the session reads, "" when nobody said (On).
+	plugin     string
+	connection string
+	// reads is the type whose every resource the session read (Read).
+	reads typeKey
 }
 
 // NewHolder returns the membership handle of one source session. It routes
 // changes to nobody until SetOwners names the owners that read the session.
-func (e *Engine) NewHolder() *Holder { return &Holder{engine: e, owners: nil} }
+func (e *Engine) NewHolder() *Holder {
+	return &Holder{engine: e, owners: nil, says: false, labels: false, plugin: "", connection: "", reads: typeKey{provider: "", typ: "", part: ""}}
+}
+
+// On names the route the session reads, so that a preview can say where a match is. Call it before the first batch.
+func (h *Holder) On(plugin, connection string) *Holder {
+	h.plugin, h.connection = plugin, connection
+	return h
+}
+
+// Read says that the session has read its whole type, so that none of it is an
+// answer and not a gap. Unread takes it back.
+func (h *Holder) Read(provider, typ string) {
+	h.reading(typeKey{provider: provider, typ: typ, part: ""})
+}
+
+// Unread says that the session reads nothing any more.
+func (h *Holder) Unread() { h.reading(typeKey{provider: "", typ: "", part: ""}) }
+
+func (h *Holder) reading(key typeKey) {
+	e, none := h.engine, typeKey{provider: "", typ: "", part: ""}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if h.reads == key {
+		return
+	}
+	if h.reads != none {
+		if e.reading[h.reads]--; e.reading[h.reads] == 0 {
+			delete(e.reading, h.reads)
+		}
+	}
+	if h.reads = key; key != none {
+		e.reading[key]++
+	}
+}
+
+// readTypes are the types of which the store read something.
+func (e *Engine) readTypes() []typeKey {
+	out := make([]typeKey, 0, len(e.reading))
+	for key := range e.reading {
+		out = append(out, key)
+	}
+	for key, members := range e.byType {
+		if e.reading[key] != 0 {
+			continue
+		}
+		for n := range members {
+			if !n.described {
+				out = append(out, key)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// reachesRead reports whether a target names a type that was read. Connections
+// and folders always are.
+func reachesRead(target visuals.Target, read []typeKey) bool {
+	return target.Connection != nil || target.Folder != nil ||
+		slices.ContainsFunc(read, func(key typeKey) bool { return target.Provider == key.provider && matchesPattern(target.Type, key.typ) })
+}
 
 // SetOwners records the owners that have views open on the session; only they
 // are sent its changes, and a session with no view sends them to nobody. The
@@ -350,19 +461,34 @@ func (e *Engine) touchLocal(n *entity, flags uint8) {
 // held ones (another session's set for the same resource) keep the held set.
 func (t Tx) Upsert(o Observed) {
 	e := t.e
+	t.h.says, t.h.labels = t.h.says || o.Facts != nil, t.h.labels || o.HasLabels
 	n := e.entities[o.Key]
 	if n == nil {
 		n = e.addEntity(o)
+		e.changedAt(o.Key)
 		n.holders = append(n.holders, t.h)
 		e.touchLocal(n, flagUser|flagPack|flagParts|flagDirty)
 		return
 	}
+	if len(n.holders) == 0 {
+		e.changedAt(o.Key) // held again (Held)
+	}
 	if !slices.Contains(n.holders, t.h) {
 		n.holders = append(n.holders, t.h)
+	}
+	if !t.h.says && slices.ContainsFunc(n.holders, func(h *Holder) bool { return h.says }) {
+		o.Facts = n.facts // what another session says of it stays
+	}
+	if !t.h.labels && slices.ContainsFunc(n.holders, func(h *Holder) bool { return h.labels }) {
+		o.Labels, o.HasLabels = n.labels, n.hasLabels
 	}
 	if o.Facts != n.facts && n.facts.equal(o.Facts) {
 		o.Facts = n.facts
 	}
+	if n.hasLabels != o.HasLabels || !sameDict(n.labels, o.Labels) || n.name != o.Name || n.version != o.Version || incarnation(o.Reference) != n.uid || n.facts != o.Facts {
+		e.changedAt(o.Key)
+	}
+	n.version = o.Version
 	if n.name != o.Name || n.hasLabels != o.HasLabels || n.facts != o.Facts || !sameDict(n.labels, o.Labels) {
 		if flags := e.observeChange(n, o); flags != 0 {
 			e.touchLocal(n, flags)
@@ -402,7 +528,8 @@ func (e *Engine) drop(key string, h *Holder, removed bool) {
 	}
 	if e.pins[key] > 0 {
 		if !removed {
-			return // watched: keep the last values
+			e.changedAt(key) // watched: keep the last values, which no session holds any more (Held)
+			return
 		}
 		e.retract(n, nil, routeWatchers)
 	}
@@ -434,12 +561,12 @@ func incarnation(reference *resourcev2.ResourceReference) string {
 func (e *Engine) addEntity(o Observed) *entity {
 	address := o.Reference.Address
 	n := &entity{
-		key: o.Key, visualKey: ResourceKeyPrefix + o.Key, provider: address.Provider, typ: address.Type, scope: address.Scope,
-		uid: incarnation(o.Reference), name: o.Name, labels: o.Labels, hasLabels: o.HasLabels, facts: o.Facts,
+		key: o.Key, visualKey: ResourceKeyPrefix + o.Key, authority: address.Authority, provider: address.Provider, typ: address.Type, scope: address.Scope,
+		uid: incarnation(o.Reference), name: o.Name, labels: o.Labels, hasLabels: o.HasLabels, facts: o.Facts, version: o.Version, checks: e.checked[o.Key],
 		holders: nil, deleted: false, flags: 0,
 		parentKey: "", parentUID: "", parent: nil, cycle: nil, graphWalk: 0, graphFrom: 0, settled: 0,
 		user: nil, pack: nil, inherited: nil, lastParent: nil, style: nil, parts: nil, visuals: nil,
-		layers: nil,
+		layers: nil, described: false,
 	}
 	e.entities[o.Key] = n
 	key := n.typeOf()
@@ -452,6 +579,7 @@ func (e *Engine) addEntity(o Observed) *entity {
 	e.knowType(n.provider, n.typ)
 	e.updateParts(n)
 	e.updateLinks(n, nil)
+	e.followLogo(n)
 	e.relinkChildren(n)
 	return n
 }
@@ -459,6 +587,11 @@ func (e *Engine) addEntity(o Observed) *entity {
 func (e *Engine) deleteEntity(n *entity) {
 	n.deleted = true
 	delete(e.entities, n.key)
+	delete(e.logos, n)
+	if n.described {
+		e.giveBack(n)
+	}
+	e.changedAt(n.key)
 	key := n.typeOf()
 	if members := e.byType[key]; members != nil {
 		delete(members, n)
@@ -492,15 +625,16 @@ func (e *Engine) deleteEntity(n *entity) {
 // watches them, even when no session holds them.
 func (e *Engine) pin(keys []string) {
 	for _, key := range keys {
-		if address, ok := cutResource(key); ok {
+		if address, ok := cutPinned(key); ok {
 			e.pins[address]++
+			e.describe(key)
 		}
 	}
 }
 
 func (e *Engine) unpin(keys []string) {
 	for _, key := range keys {
-		address, ok := cutResource(key)
+		address, ok := cutPinned(key)
 		if !ok || e.pins[address] == 0 {
 			continue
 		}
@@ -511,6 +645,14 @@ func (e *Engine) unpin(keys []string) {
 			}
 		}
 	}
+}
+
+// cutPinned is what the pins of a key are counted by: a resource's address key, or a described thing's whole key.
+func cutPinned(key string) (string, bool) {
+	if strings.HasPrefix(key, DescribedKeyPrefix) {
+		return key, true
+	}
+	return cutResource(key)
 }
 
 // cutResource returns the address key of a resource visual key (parts too).
@@ -567,38 +709,48 @@ func addressEnd(key string) int {
 
 func (e *Engine) artworkArrived(url string, asset visualassets.Asset) {
 	e.mu.Lock()
-	e.art[url] = &assetRef{id: asset.ID, url: asset.URL, mode: ModeImage}
+	e.art[url] = &assetRef{id: asset.ID, url: asset.URL, mode: visuals.ModeImage}
 	for release := range e.releases {
 		if release.usesArtwork(url) {
 			e.invalidateRelease(release)
 		}
 	}
+	for n := range e.logos {
+		if textOr(n, chartIconFact) == url {
+			e.enqueue(n, flagDirty)
+		}
+	}
 	e.unlockAndWake()
 }
 
-// artwork is the stored chart icon for url, when artwork is enabled and cached.
-func (e *Engine) artwork(url string) *assetRef {
+// artwork is the stored chart icon for url, when artwork is enabled and cached;
+// borrow is for a described thing.
+func (e *Engine) artwork(url string, borrow bool) *assetRef {
 	if url == "" || e.opts.Artwork == nil {
 		return nil
 	}
-	asset, ok := e.opts.Artwork.Resolve(context.Background(), url)
+	find := e.opts.Artwork.Resolve
+	if borrow {
+		find = e.opts.Artwork.Borrow
+	}
+	asset, ok := find(context.Background(), url)
 	if !ok {
 		return nil
 	}
 	if held := e.art[url]; held != nil && held.id == asset.ID {
 		return held
 	}
-	ref := &assetRef{id: asset.ID, url: asset.URL, mode: ModeImage}
+	ref := &assetRef{id: asset.ID, url: asset.URL, mode: visuals.ModeImage}
 	e.art[url] = ref
 	return ref
 }
 
-// ApplySettings applies the person's rule document and chart-icon switch. An
-// unchanged document keeps the compiled rules; a changed switch reapplies
+// ApplySettings applies the person's rule document, their overrides and the
+// chart-icon switch. An unchanged pair of documents keeps the compiled rules; a changed switch reapplies
 // every release's artwork.
-func (e *Engine) ApplySettings(document string, remoteArtwork bool) {
+func (e *Engine) ApplySettings(document, overrides string, remoteArtwork bool) {
 	e.mu.RLock()
-	same := e.document == document
+	same := e.document == document && e.overrides == overrides
 	e.mu.RUnlock()
 	if !same {
 		var rules Rules
@@ -606,18 +758,33 @@ func (e *Engine) ApplySettings(document string, remoteArtwork bool) {
 		if document != "" {
 			rules, issues = ParseUserRules([]byte(document))
 		}
-		e.SetUserRules(rules, issues)
+		changes, _ := ParseOverrides([]byte(overrides)) // the catalog tells its problems
+		if e.opts.Logger != nil {
+			for _, cause := range changes.unread {
+				e.opts.Logger.Warnw(context.Background(), "a change of the visual packs cannot be read", "error.type", telemetryutil.ErrorClass(cause))
+				// It names what the person wrote, so it stays on this computer.
+				e.opts.Logger.Debugw(context.Background(), "a change of the visual packs cannot be read", "error", cause)
+			}
+		}
+		e.SetUserRules(rules.With(changes), issues)
 	}
 	e.mu.Lock()
-	e.document = document
+	e.document, e.overrides = document, overrides
 	if e.remoteArtwork == remoteArtwork {
 		e.mu.Unlock()
 		return
 	}
 	e.remoteArtwork = remoteArtwork
+	if !remoteArtwork && e.opts.Artwork != nil {
+		// It learns here that it is off, also when nothing is shown that has a logo, and tries all again once it is on.
+		e.opts.Artwork.Resolve(context.Background(), "")
+	}
 	clear(e.art)
 	for release := range e.releases {
 		e.invalidateRelease(release)
+	}
+	for n := range e.logos {
+		e.enqueue(n, flagDirty)
 	}
 	e.unlockAndWake()
 }

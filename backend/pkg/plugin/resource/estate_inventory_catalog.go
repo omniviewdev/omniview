@@ -10,9 +10,14 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// Catalog checks share ordinary lane pacing and worker limits, but do not wait
-// for a scan to exhaust. Providers may throttle the underlying rediscovery.
-const estateInventoryCatalogInterval = 15 * time.Second
+const (
+	// Catalog checks share ordinary lane pacing and worker limits, but do not wait
+	// for a scan to exhaust. A check reads what the provider serves now.
+	estateInventoryCatalogInterval = 15 * time.Second
+	// A provider that watches its types serves a change of them by itself, and a
+	// check finds it. Any other is asked to discover them again this often.
+	estateInventoryDiscoveryInterval = 5 * time.Minute
+)
 
 // Account for paced probe slots during a cursor chain without extending its
 // budget for slow provider replies. One initial probe may already be due.
@@ -43,7 +48,7 @@ type estateInventoryCatalogRefresh struct {
 
 // claimCatalogRefresh is called only after both inventory and catalog admission.
 // Windows still read their own catalog, but just one asks the provider to
-// rediscover per route and source epoch in each interval.
+// rediscover per route and source epoch in each discovery interval.
 func (s *EstateInventory) claimCatalogRefresh(ctx context.Context, batch *estateInventoryBatch) bool {
 	if s == nil {
 		return false
@@ -59,13 +64,13 @@ func (s *EstateInventory) claimCatalogRefresh(ctx context.Context, batch *estate
 	if lane.catalogRefresh.admission != batch.admission {
 		// Start already acquired the catalog. Do not compete with first use
 		// by triggering another underlying discovery during initial planning.
-		lane.catalogRefresh = estateInventoryCatalogRefresh{admission: batch.admission, after: batch.catalog.checkAt}
+		lane.catalogRefresh = estateInventoryCatalogRefresh{admission: batch.admission, after: now.Add(estateInventoryDiscoveryInterval)}
 		return false
 	}
 	if lane.catalogRefresh.after.After(now) || s.ctrl.calls.busy(lane.key.pluginID) {
 		return false
 	}
-	lane.catalogRefresh = estateInventoryCatalogRefresh{admission: batch.admission, after: now.Add(estateInventoryCatalogInterval)}
+	lane.catalogRefresh = estateInventoryCatalogRefresh{admission: batch.admission, after: now.Add(estateInventoryDiscoveryInterval)}
 	return true
 }
 

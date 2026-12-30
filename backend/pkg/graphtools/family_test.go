@@ -3,9 +3,6 @@ package graphtools
 import (
 	"context"
 	"encoding/json"
-	"go/parser"
-	"go/token"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -14,11 +11,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/actions/actionstest"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -46,6 +44,16 @@ func requireClosed(t *testing.T, id string, raw []byte) {
 		}
 	}
 	walk("", schema)
+}
+
+// Each tool declares the words a search matches besides its label and description, under the SDK's rules for them.
+func TestEveryToolOfTheFamilyDeclaresKeywords(t *testing.T) {
+	w := newWorld(t, false)
+	for _, tool := range w.family.Tools() {
+		require.NotEmpty(t, tool.Keywords, tool.ID)
+		require.NoError(t, sdkaction.ValidateKeywords(tool.Keywords), tool.ID)
+		require.NoError(t, sdkaction.Validate(tool.Descriptor), tool.ID)
+	}
 }
 
 // The tools an agent is offered, by id and name, with what each says of itself and the schema of what it takes: pinned, as they are what an agent reads before it calls anything.
@@ -76,6 +84,7 @@ func TestTheFamilyOffersItsReadTools(t *testing.T) {
 		require.Nil(t, d.OutputSchema, d.ID)
 		first, _, _ := strings.Cut(d.Description, ". ")
 		require.LessOrEqual(t, len(first), 160, d.ID)
+		require.NoError(t, actionstest.SearchLimits(d), d.ID)
 		params, err := json.Marshal(d.ParamsSchema)
 		require.NoError(t, err)
 		requireClosed(t, d.ID, params)
@@ -99,6 +108,7 @@ type probe struct {
 func (w *world) probes() []probe {
 	return []probe{
 		{"neighbourhood", map[string]any{"target": resourceArg("replicasets", "rs-1", ""), "up": 1, "down": 1}},
+		{"linked", map[string]any{"targets": []targetArg{resourceArg("replicasets", "rs-1", ""), resourceArg("nodes", "node-1", ""), podArg("web-0"), podArg("ghost")}, "kinds": []string{"pods"}}},
 		{"path", map[string]any{"from": podArg("web-0"), "to": podArg("web-1"), "hops": 2}},
 		{"explain", map[string]any{"a": podArg("web-0"), "b": podArg("web-1"), "hops": 2}},
 		{"diff", map[string]any{"target": podArg("web-0"), "from": rfc3339(graphquery.Instant(w.began))}},
@@ -107,6 +117,7 @@ func (w *world) probes() []probe {
 		{"find", map[string]any{"connections": connectionsArg(readable), "type": "pods"}},
 		{"catalog", map[string]any{"connections": connectionsArg(readable)}},
 		{"coverage", map[string]any{"connections": connectionsArg(readable), "types": []string{"pods"}}},
+		{"statement", map[string]any{"text": podStatement("web-0"), "connections": connectionsArg(readable)}},
 		{"action_runs", map[string]any{"target": podArg("web-0")}},
 	}
 }
@@ -123,6 +134,7 @@ func BenchmarkGraphTools(b *testing.B) {
 	w.addCrowd(graphquery.MaxNeighbourhoodNodes, graphquery.MaxHistoryVersions+5)
 	for _, p := range []probe{
 		{"neighbourhood", map[string]any{"target": resourceArg("replicasets", "rs-big", ""), "down": 1}},
+		{"linked", map[string]any{"targets": []targetArg{resourceArg("replicasets", "rs-big", "")}, "kinds": []string{"pods"}, "per_root": graphquery.MaxLinkedPerRoot}},
 		{"history", map[string]any{"target": podArg("web-0"), "limit": graphquery.MaxHistoryVersions}},
 		{"find", map[string]any{"connections": connectionsArg(readable), "type": "pods", "limit": graphquery.MaxFindResults}},
 	} {
@@ -187,12 +199,18 @@ func (w *world) benchHub(ctx context.Context, verb string, large bool) func() er
 	}
 	root := resourceArg("replicasets", set, "").hub()
 	history := graphquery.HistoryRequest{Target: pod, Limit: versions}
+	linked := graphquery.LinkedRequest{Target: connection, Roots: []resourcev2.ResourceReference{*root.Reference}, Types: []string{"pods"}, PerRoot: graphquery.DefaultLinkedPerRoot}
+	if large {
+		linked.PerRoot = graphquery.MaxLinkedPerRoot
+	}
 	coverage := graphquery.CoverageRequest{Target: connection, Units: []graphquery.Unit{{Type: "pods"}}}
 	return func() error {
 		var err error
 		switch verb {
 		case "neighbourhood":
 			_, err = w.hub.Neighbourhood(ctx, principal, graphquery.NeighbourhoodRequest{Target: root, Up: 1, Down: 1, Links: graphquery.LinksOff})
+		case "linked":
+			_, err = w.hub.Linked(ctx, principal, linked)
 		case "path":
 			_, err = w.hub.Path(ctx, principal, graphquery.PathRequest{From: pod, To: other, Direction: graphquery.PathAny, Hops: 2})
 		case "explain":
@@ -209,6 +227,8 @@ func (w *world) benchHub(ctx context.Context, verb string, large bool) func() er
 			_, err = w.hub.Catalog(ctx, principal, graphquery.CatalogRequest{Target: connection})
 		case "coverage":
 			_, err = w.hub.Coverage(ctx, principal, coverage)
+		case "statement":
+			_, err = w.hub.Statement(ctx, principal, graphquery.StatementRequest{Target: connection, Text: podStatement("web-0"), MaxRows: graphquery.GuestStatementRows})
 		case "action_runs":
 			_, err = w.hub.ActionRuns(ctx, principal, graphquery.ActionRunsRequest{Target: pod, TrimRuns: true}, graphquery.DetailTrimmed)
 		default:
@@ -227,8 +247,7 @@ func TestEachToolAnswersTheFixtureAsPinned(t *testing.T) {
 			reply := w.call(p.verb, p.arguments)
 			require.False(t, reply.IsError, quoted(reply))
 			require.Equal(t, sdkaction.OutcomeSucceeded, reply.Outcome)
-			source := agentout.Source{Plugin: ident.HostPlugin, Kind: "graph." + p.verb, Connection: ""}
-			require.Equal(t, agentout.Quote(source, structured(t, reply)), quoted(reply))
+			require.Equal(t, structured(t, reply), quoted(reply), "the text is the structured content: the relay quotes it: %s", p.verb)
 			text := quoted(reply)
 			for _, hiddenThing := range []string{handleOwn, handleOther, string(w.env), string(w.other), "token", "secrets", "db-0", credentialName, "a1b2c3d4"} {
 				require.NotContains(t, text, hiddenThing, p.verb)
@@ -253,16 +272,26 @@ type switchingFinder struct {
 	graphquery.Live
 	recording bool
 	matches   []graphquery.Match
+	// listed is how many resources of a type the connection lists now, for a find that counts.
+	listed map[string]int
 }
 
 func (s *switchingFinder) Enabled(string, string) bool { return s.recording }
 
-func (s *switchingFinder) Find(context.Context, graphquery.LiveRequest, graphquery.FindRequest) (graphquery.Matches, error) {
-	return graphquery.Matches{Matches: s.matches}, nil
+func (s *switchingFinder) Find(_ context.Context, request graphquery.LiveRequest, query graphquery.FindRequest) (graphquery.Matches, error) {
+	if query.Count == nil {
+		return graphquery.Matches{Matches: s.matches}, nil
+	}
+	rows := make([]graphquery.CountRow, len(query.Count.Types))
+	for i, typ := range query.Count.Types {
+		n := graphquery.Count{N: s.listed[typ]}
+		rows[i] = graphquery.CountRow{Plugin: request.Target.PluginID, Connection: request.Target.Route.Connection, Type: typ, Count: &n}
+	}
+	return graphquery.Matches{Counts: rows}, nil
 }
 
 func TestAgentFindDistinguishesRecordedAndLiveMatches(t *testing.T) {
-	pod := resourceArg("pods", "web-0", "").hub()
+	pod := resourceArg("pods", "web-0", "uid-web-0").hub()
 	key, err := resourcev2.AddressKey(pod.Reference.Address)
 	require.NoError(t, err)
 	row := graphquery.Resource{PluginID: pod.PluginID, Subject: resourcev2.Subject{Route: pod.Route, Reference: pod.Reference}, AddressKey: key}
@@ -297,14 +326,16 @@ func TestAgentFindDistinguishesRecordedAndLiveMatches(t *testing.T) {
 // A connection that the session may not read is refused as one that does not exist, in the same words, before anything is read, whichever end of the call it is.
 func TestAHiddenConnectionIsRefusedAsAnAbsentOne(t *testing.T) {
 	w := newWorld(t, false)
-	for _, verb := range []string{"find", "catalog", "coverage", "changes", "action_runs"} {
-		with := func(id string) actions.MCPHostResult {
+	for _, verb := range []string{"find", "catalog", "coverage", "changes", "action_runs", "statement"} {
+		with := func(id string) toolcatalog.HostResult {
 			arguments := map[string]any{"connections": connectionsArg(id)}
 			switch verb {
 			case "find":
 				arguments["type"] = "pods"
 			case "coverage":
 				arguments["types"] = []string{"pods"}
+			case "statement":
+				arguments["text"] = podStatement("web-0")
 			}
 			return w.call(verb, arguments)
 		}
@@ -325,6 +356,11 @@ func TestAHiddenConnectionIsRefusedAsAnAbsentOne(t *testing.T) {
 	}
 	foreign, missing := w.call("history", map[string]any{"target": remote}), w.call("history", map[string]any{"target": ghost})
 	require.Equal(t, quoted(missing), quoted(foreign))
+	foreign = w.call("linked", map[string]any{"targets": []targetArg{remote}, "kinds": []string{"pods"}})
+	missing = w.call("linked", map[string]any{"targets": []targetArg{ghost}, "kinds": []string{"pods"}})
+	require.True(t, foreign.IsError)
+	require.Equal(t, quoted(missing), quoted(foreign))
+	require.Equal(t, sdkaction.OutcomeDenied, foreign.Outcome)
 	for _, verb := range []string{"path", "explain"} {
 		ends := map[string]any{"from": podArg("web-0"), "to": remote}
 		if verb == "explain" {
@@ -360,6 +396,8 @@ func TestALaterHiddenConnectionIsLeftOutAndNamed(t *testing.T) {
 // What the session may not read changes nothing in what it reads: with a secret that the pods hold a relationship to, and without it, every answer is the same.
 func TestWhatTheSessionMayNotReadChangesNothing(t *testing.T) {
 	without, with := newWorld(t, false), newWorld(t, true)
+	at := rfc3339(graphquery.Instant(with.ref.Clock()))
+	relationships := []string{"owns", "runs_on", "protects"}
 	calls := []probe{
 		{"neighbourhood", map[string]any{"target": podArg("web-1"), "up": 2, "down": 2}},
 		{"history", map[string]any{"target": podArg("web-1")}},
@@ -371,10 +409,35 @@ func TestWhatTheSessionMayNotReadChangesNothing(t *testing.T) {
 		{"changes", map[string]any{"target": podArg("web-1"), "up": 2, "down": 2}},
 		{"changes", map[string]any{"connections": connectionsArg(readable)}},
 		{"action_runs", map[string]any{"connections": connectionsArg(readable)}},
+		{"diff", map[string]any{"target": podArg("web-1"), "from": rfc3339(graphquery.Instant(without.began))}},
+		{"action_runs", map[string]any{"target": podArg("web-1")}},
+		{"linked", map[string]any{"targets": []targetArg{podArg("web-1"), podArg("web-0")}, "kinds": []string{"pods", "secrets", "replicasets", "nodes"}, "attributes": []string{"phase"}}},
+		{"linked", map[string]any{"targets": []targetArg{resourceArg("secrets", "token", "")}, "kinds": []string{"pods"}}},
+		{"neighbourhood", map[string]any{"target": podArg("web-1"), "up": 1, "down": 1, "counts": true, "count_by": "phase", "attributes": []string{"phase", "restarts"}}},
+		// The first pod has a holder that the session may not read: the secret holds a relationship into it, so that what is linked to the pod from above, and how many resources there are one step away,
+		// are asked of a resource that has a hidden holder.
+		{"neighbourhood", map[string]any{"target": podArg("web-0"), "up": 2, "down": 2, "counts": true, "count_by": "phase", "attributes": []string{"phase"}}},
+		{"linked", map[string]any{"targets": []targetArg{podArg("web-0")}, "kinds": []string{"secrets"}}},
+		{"linked", map[string]any{
+			"targets": []targetArg{podArg("web-0")}, "kinds": []string{"secrets", "nodes", "replicasets"}, "per_root": 1, "relationships": relationships, "at": at,
+		}},
+		{"neighbourhood", map[string]any{"target": podArg("web-0"), "counts": true, "count_by": "phase", "max_nodes": 1, "relationships": relationships, "at": at}},
+		{"find", map[string]any{
+			"connections": connectionsArg(readable, hidden), "count": map[string]any{"types": []string{"pods", "secrets"}}, "scope": podArg("web-0").Reference.Address.Scope, "at": at,
+		}},
+		{"find", map[string]any{"connections": connectionsArg(readable), "count": map[string]any{"types": []string{"pods", "nodes", "secrets"}}}},
+		{"find", map[string]any{"connections": connectionsArg(readable), "type": "pods", "attributes": []string{"phase"}}},
+		{"history", map[string]any{"target": podArg("web-1"), "count": true}},
+		{"history", map[string]any{"target": podArg("web-1"), "attributes": []string{"phase"}}},
 	}
 	for _, c := range calls {
 		t.Run(c.verb, func(t *testing.T) {
-			require.Equal(t, masked(quoted(without.call(c.verb, c.arguments))), masked(quoted(with.call(c.verb, c.arguments))))
+			left, right := without.call(c.verb, c.arguments), with.call(c.verb, c.arguments)
+			if _, fixed := c.arguments["at"]; fixed {
+				require.False(t, left.IsError, quoted(left))
+				require.False(t, right.IsError, quoted(right))
+			}
+			require.Equal(t, masked(quoted(left)), masked(quoted(right)))
 		})
 	}
 }
@@ -419,10 +482,19 @@ func TestRunsAreTrimmed(t *testing.T) {
 		require.NotContains(t, quoted(reply), left)
 	}
 	require.NotContains(t, answer(t, w.call("history", map[string]any{"target": podArg("web-0")})), "runs")
+	// The runs between the two instants of a diff are the trimmed ones as well, and an agent chooses no more detail of them.
 	diff := map[string]any{"target": podArg("web-0"), "from": rfc3339(graphquery.Instant(w.began))}
-	require.NotContains(t, answer(t, w.call("diff", diff)), "runs")
+	reply = w.call("diff", diff)
+	between := asList(t, answer(t, reply)["runs"])
+	require.Len(t, between, 1)
+	for key := range asObject(t, between[0]) {
+		require.Contains(t, []string{"at", "run_id", "action_id", "actor_kind", "started", "finished", "outcome", "incomplete", "links"}, key)
+	}
+	for _, left := range []string{"a1b2c3d4", strings.Repeat("a", 64), "session", "params"} {
+		require.NotContains(t, quoted(reply), left)
+	}
 	diff["runs"] = true
-	require.True(t, w.call("diff", diff).IsError, "only action_runs offers run history to the relay")
+	require.True(t, w.call("diff", diff).IsError, "an agent names no detail of runs")
 }
 
 func TestAgentReadmissionHidesProviderDiagnostics(t *testing.T) {
@@ -464,6 +536,19 @@ func TestAgentGraphsNeverIncludeTheFactsOfAnEdge(t *testing.T) {
 	require.NotContains(t, string(encoded), "classified")
 }
 
+// What follows a line break can be the rest of a credential: such a label is hidden whole.
+func TestAnEdgeLabelOfTwoLinesThatHoldsACredentialIsHidden(t *testing.T) {
+	for _, label := range []string{"Bearer s3cr3tHEAD\rvalueTAIL", "Bearer s3cr3tHEAD\nvalueTAIL", "Bearer s3cr3tHEAD\u2028valueTAIL"} {
+		_, links, ok := newMapper().graph([]graphquery.Node{{Resource: graphquery.Resource{
+			PluginID: "acme", Subject: resourcev2.Subject{Reference: new(podArg("web-0").Reference)},
+		}}}, []graphquery.Edge{{Label: label}})
+		require.True(t, ok)
+		require.Len(t, links, 1)
+		require.NotContains(t, links[0].Label, "HEAD", "%q", label)
+		require.NotContains(t, links[0].Label, "TAIL", "%q", label)
+	}
+}
+
 func TestAgentEdgeLabelsCannotReassembleCredentials(t *testing.T) {
 	split := credentialName[:7] + "\u202e" + credentialName[7:]
 	_, links, ok := newMapper().graph([]graphquery.Node{{Resource: graphquery.Resource{
@@ -483,7 +568,7 @@ func TestWhatTheGraphSaysOfItselfIsData(t *testing.T) {
 	history := w.call("history", map[string]any{"target": podArg("web-2")})
 	text := quoted(history)
 	require.NotContains(t, text, credentialName)
-	require.Equal(t, 1, strings.Count(text, "</omniview-data>"), "only the envelope ends the envelope")
+	require.NotContains(t, text, "</omniview-data>", "the family's text holds no tag that could end the envelope the relay puts it in")
 	require.Contains(t, text, "password", "the key of a label whose value is withheld is named")
 	hood := answer(t, w.call("neighbourhood", map[string]any{"target": resourceArg("replicasets", "rs-1", ""), "down": 1, "up": 0}))
 	nodes, edges := asList(t, hood["nodes"]), asList(t, hood["edges"])
@@ -532,7 +617,7 @@ func TestAgentGraphWithholdsBrokenAndOversizedChains(t *testing.T) {
 		if p.verb == "explain" {
 			chain = &explainResult{Related: true, Nodes: nodes}
 		}
-		text, cut, err := fitted(agentout.Source{Plugin: ident.HostPlugin, Kind: "graph." + p.verb}, chain)
+		text, cut, err := fitted(agent(), chain)
 		require.NoError(t, err)
 		require.True(t, cut)
 		var got map[string]any
@@ -557,8 +642,7 @@ func TestALargeAnswerIsCutByWholeEntriesAndSaysSo(t *testing.T) {
 			require.Less(t, asNumber(t, asObject(t, e)["from"]), len(nodes))
 			require.Less(t, asNumber(t, asObject(t, e)["to"]), len(nodes))
 		}
-		source := agentout.Source{Plugin: ident.HostPlugin, Kind: "graph.neighbourhood", Connection: ""}
-		require.Equal(t, agentout.Quote(source, structured(t, reply)), quoted(reply))
+		require.Equal(t, structured(t, reply), quoted(reply), "the text is the structured content: the relay quotes it")
 	})
 	t.Run("history", func(t *testing.T) {
 		reply := w.call("history", map[string]any{"target": podArg("web-0"), "limit": graphquery.MaxHistoryVersions})
@@ -585,12 +669,13 @@ func TestALargeAnswerIsCutByWholeEntriesAndSaysSo(t *testing.T) {
 func TestOnlyAnAgentReads(t *testing.T) {
 	w := newWorld(t, false)
 	arguments := map[string]any{"connections": connectionsArg(readable), "type": "pods"}
+	linked := map[string]any{"targets": []targetArg{podArg("web-0")}, "kinds": []string{"pods"}}
 	for name, ctx := range map[string]context.Context{
 		"a window": invocation.NewScope(invocation.KindWindow).Context(context.Background()),
 		"nobody":   context.Background(),
 	} {
-		reply := w.callAs(ctx, "find", arguments)
-		require.True(t, reply.IsError, name)
+		require.True(t, w.callAs(ctx, "find", arguments).IsError, name)
+		require.True(t, w.callAs(ctx, "linked", linked).IsError, name)
 	}
 	require.Zero(t, w.reader.reached())
 	require.Zero(t, w.pool.runs)
@@ -626,24 +711,4 @@ func TestErrorsAreToldInTheHostsWords(t *testing.T) {
 	reply := w.call("history", map[string]any{"target": podArg("web-0"), "cursor": "ZZTOP-not-a-cursor"})
 	require.True(t, reply.IsError)
 	require.NotContains(t, quoted(reply), "ZZTOP")
-}
-
-// The family reads the graph through the hub and nothing else: it knows no window, no relay and no rule of reach.
-func TestTheFamilyImportsOnlyWhatItMay(t *testing.T) {
-	entries, err := os.ReadDir(".")
-	require.NoError(t, err)
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
-			continue
-		}
-		file, parseErr := parser.ParseFile(token.NewFileSet(), entry.Name(), nil, parser.ImportsOnly)
-		require.NoError(t, parseErr)
-		for _, spec := range file.Imports {
-			path := strings.Trim(spec.Path.Value, `"`)
-			require.NotContains(t, path, "wails", entry.Name())
-			require.NotContains(t, path, "internal/mcprelay", entry.Name())
-			require.NotContains(t, path, "graphhistory", entry.Name())
-			require.NotEqual(t, "github.com/omniviewdev/omniview/backend/pkg/access/accesstest", path, entry.Name())
-		}
-	}
 }

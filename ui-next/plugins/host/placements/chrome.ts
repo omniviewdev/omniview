@@ -1,19 +1,31 @@
 import type { ColumnChooserColumn } from '@omniviewdev/kit';
-import { OFFER_ORDER } from '@omniviewdev/runtime/internal/extensions-v1';
+import { OFFER_ORDER } from '@omniviewdev/runtime/internal/extensions-v2';
 import type { ArrangedItem, ChromeLayoutStore, ColumnLayouts } from '../../../page/columnLayout';
 import { StatusItems, TopItems } from '../../../shell/chrome/kinds';
-import type { ChromeBar, ChromeBindings, ChromeChoices, ChromeCustomizing } from '../../../shell/chrome/types';
-import type { ExtensionAuthority } from '../extensionAuthority';
-import { commandActs } from '../extensionMenu';
-import { contributorName } from '../notices';
-import { hintOf, hostOrder, type Ranked } from '../extensionOrder';
-import { chromeItemsOf, hidingItem, itemsOfLayout, layoutOfItems, withChromeItems } from './arrange';
+import type {
+  ChromeBar,
+  ChromeBindings,
+  ChromeChoices,
+  ChromeCustomizing,
+} from '../../../shell/chrome/types';
+import type { ExtensionAuthority } from '../extensions/extensionAuthority';
+import { commandActs } from '../extensions/extensionMenu';
+import { contributorName } from '../notices/notices';
+import { hintOf, hostOrder, type Ranked } from '../extensions/extensionOrder';
+import {
+  chromeItemsOf,
+  hidingItem,
+  itemsOfLayout,
+  layoutOfItems,
+  withChromeItems,
+} from './arrange';
 import { createChromeFacts } from './chromeFacts';
-import type { HostItemStore } from './hostItems';
-import type { ItemPlacement } from './itemResult';
+import type { HostItemStore } from '../../../shell/chrome/hostItems';
+import type { ItemPlacement } from '../../../shell/chrome/itemFace';
 import { createItemController, type ChromeNavigation, type ItemController } from './items';
 import { hasItems, pointOf } from './points';
 import type { ChromeSources } from './useChromeBindings';
+import { addListener, tellAll } from '../../../listen';
 
 // The bars as the shell reads them (the status bar and the top row), made from the item controller and what a person can do with a bar: the controller says which items stand in a bar, and this adds Hide, the list of Customize layout and the report of an item that
 // did not draw. The shell knows none of it: it is given `ChromeBindings` (`shell/chrome/types.ts`) and draws what they say, with the components that are here, in the same chunk as the controller. This module is what `useChromeBindings` reads after the window's first
@@ -33,9 +45,19 @@ type Parts = {
  * What the list of Customize layout shows for one bar: the offers there are at its point now (the ones the person hid included: hiding does not turn an offer off, so it is still active) and the host's own items, in the order the bar draws them when
  * nothing was arranged, and what the person arranged. Made when the list asks, and made again only when the document, the host's items or the catalogue changed.
  */
-function choicesOf(placement: ItemPlacement, { authority, layouts, hostItems }: Parts): () => ChromeChoices {
+function choicesOf(
+  placement: ItemPlacement,
+  { authority, layouts, hostItems }: Parts,
+): () => ChromeChoices {
   const point = pointOf(placement);
-  let kept: { readonly document: unknown; readonly catalogue: unknown; readonly specs: unknown; readonly choices: ChromeChoices } | undefined;
+  let kept:
+    | {
+        readonly document: unknown;
+        readonly catalogue: unknown;
+        readonly specs: unknown;
+        readonly choices: ChromeChoices;
+      }
+    | undefined;
   return () => {
     const document = layouts.snapshot();
     const catalogue = authority.catalogue();
@@ -44,13 +66,27 @@ function choicesOf(placement: ItemPlacement, { authority, layouts, hostItems }: 
       return kept.choices;
     }
 
-    const hints = new Map(authority.point(point).map((binding) => [binding.offer, hintOf(binding.declaration)]));
+    const hints = new Map(
+      authority.point(point).map((binding) => [binding.offer, hintOf(binding.declaration)]),
+    );
     const entries = catalogue.points.find((candidate) => candidate.point === point)?.entries ?? [];
     const rows: Array<Ranked & { readonly header: string }> = [
-      ...entries.filter((entry) => entry.state === 'active').map((entry) => ({ id: entry.offer, hint: hints.get(entry.offer) ?? OFFER_ORDER.default, header: entry.label })),
-      ...specs.map((spec) => ({ id: spec.id, hint: spec.order ?? OFFER_ORDER.default, header: spec.label })),
+      ...entries
+        .filter((entry) => entry.state === 'active')
+        .map((entry) => ({
+          id: entry.offer,
+          hint: hints.get(entry.offer) ?? OFFER_ORDER.default,
+          header: entry.label,
+        })),
+      ...specs.map((spec) => ({
+        id: spec.id,
+        hint: spec.order ?? OFFER_ORDER.default,
+        header: spec.label,
+      })),
     ];
-    const items: readonly ColumnChooserColumn[] = rows.sort(hostOrder).map(({ id, header }) => ({ id, header }));
+    const items: readonly ColumnChooserColumn[] = rows
+      .sort(hostOrder)
+      .map(({ id, header }) => ({ id, header }));
     const choices: ChromeChoices = {
       items,
       layout: layoutOfItems(chromeItemsOf(document, placement)),
@@ -67,18 +103,11 @@ function customizeOf(): ChromeBar['customize'] {
   const listeners = new Set<() => void>();
   const set = (next: ChromeCustomizing | undefined) => {
     state = next;
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   return {
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     getSnapshot: () => state,
     open: () => {
       if (state === undefined) {
@@ -101,7 +130,19 @@ function barOf(placement: ItemPlacement, parts: Parts): ChromeBar {
   };
 
   return {
-    subscribe: store.subscribe,
+    // The controller tells of what is drawn. What there is to arrange is more than that: an item the person hid comes and goes with nothing drawn.
+    subscribe: (listener) => {
+      const stops = [
+        store.subscribe(listener),
+        hostItems.subscribe(listener),
+        authority.subscribePoint(pointOf(placement), listener),
+      ];
+      return () => {
+        for (const stop of stops) {
+          stop();
+        }
+      };
+    },
     ids: store.ids,
     entry: store.entry,
     arrangeable: () => hasItems(authority, hostItems, placement),
@@ -135,7 +176,10 @@ function barOf(placement: ItemPlacement, parts: Parts): ChromeBar {
 
 /** The bars a window draws, from its item controller: each bar and the component that draws its items. */
 export function createChromeBindings(parts: Parts): ChromeBindings {
-  return { statusBar: { bar: barOf('status-bar', parts), Items: StatusItems }, topBar: { bar: barOf('top-bar', parts), Items: TopItems } };
+  return {
+    statusBar: { bar: barOf('status-bar', parts), Items: StatusItems },
+    topBar: { bar: barOf('top-bar', parts), Items: TopItems },
+  };
 }
 
 /** What a window that has what the bars are made from starts them with. */
@@ -150,12 +194,28 @@ export type ChromeStart = {
 };
 
 /** An item controller for the window, started, and the bars it makes; `stop` lets go of it. The controller starts working when it is made. */
-export function startChrome({ authority, layouts, hostItems, now, navigated }: ChromeStart): { readonly bindings: ChromeBindings; readonly stop: () => void } {
+export function startChrome({ authority, layouts, hostItems, now, navigated }: ChromeStart): {
+  readonly bindings: ChromeBindings;
+  readonly stop: () => void;
+} {
   const { tabs, notices, plugins } = now();
   const navigation: ChromeNavigation = { current: () => now().navigation, subscribe: navigated };
   // What runs a command is the one every surface is given: the window's record of what runs, and the run itself, which asks the person when the offer says so, runs the code and tells them in the contributor's name. A bar is the window's own: its scope never ends before the window does.
-  const command = commandActs(authority, notices, () => true, (plugin) => contributorName(plugins.getSnapshot(), authority, plugin), navigation.current);
-  const controller = createItemController({ authority, facts: createChromeFacts(tabs), layouts: layouts.chrome, hostItems, command, navigation });
+  const command = commandActs(
+    authority,
+    notices,
+    () => true,
+    (plugin) => contributorName(plugins.getSnapshot(), authority, plugin),
+    navigation.current,
+  );
+  const controller = createItemController({
+    authority,
+    facts: createChromeFacts(tabs),
+    layouts: layouts.chrome,
+    hostItems,
+    command,
+    navigation,
+  });
   return {
     bindings: createChromeBindings({ controller, authority, layouts: layouts.chrome, hostItems }),
     stop: () => {

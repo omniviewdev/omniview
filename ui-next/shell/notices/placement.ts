@@ -1,11 +1,11 @@
-// Where the stack stands (ch16 S79, P7; the mock's `place()` in shell-notify.js, whose rule is in its header and is kept whole): a toast never covers a control. Pure: the DOM adapter (./usePlacement.ts) measures
+// Where the stack stands (ch16 S79, P7; the mock's `place()` in shell-notify.js, whose rule is in its header and is kept whole but for one exception: a current spot that is not inside the window is not kept): a toast never covers a control. Pure: the DOM adapter (./usePlacement.ts) measures
 // the page and asks, this decides. Nothing here reads a document or holds a timer.
 //
 // The stack is HOME, at the bottom right above the status bar, 420 px wide. It CONFLICTS when any control is nearer than 4 px to it. A control is a visible, enabled thing the user can act on that really answers at its
 // centre (the adapter asks the browser; one clipped by a scroll area does not count). The decision is made again after every change to the stack, a resize, a scroll and a change of layout, and the first of these that
 // is free wins:
 //   1. HOME, when no control is within 4 px of it;
-//   2. where it already stands ("moved"), while no control is within 4 px of that;
+//   2. where it already stands ("moved"), while that is inside the window (12 px from its sides, 8 px from its top, not lower than home) and no control is within 4 px of it;
 //   3. the nearest spot to home, by distance, that is 8 px clear of every control, tried at 420, 360, 320, 280 and 240 px wide (a narrower stack wraps its text, so it is taller) on the right edge, the centre,
 //      the left edge and beside every control;
 //   4. YIELD: nothing fits. The stack is hidden and inert, and says so once.
@@ -23,15 +23,23 @@ const WRAP = { every: 120, line: 16 } as const;
 /** Most spots tried at one width, nearest to home first. */
 const CANDIDATES = 80;
 
-export type Box = { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
+export type Box = {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+};
 
 /** One control of the page: its box, and whether the point at its centre really reaches it. The answer is asked lazily, and only for a control that is near enough to matter. */
 export type Control = { readonly box: Box; readonly reached: () => boolean };
 
 /** Where the stack stands: `default` is home, `moved` is a box of its own (physical pixels from the window's top left corner), `yield` is nowhere. */
-export type Place = { readonly mode: 'default' } | { readonly mode: 'yield' } | { readonly mode: 'moved'; readonly x: number; readonly y: number; readonly w: number };
+export type Place =
+  | { readonly mode: 'default' }
+  | { readonly mode: 'yield' }
+  | { readonly mode: 'moved'; readonly x: number; readonly y: number; readonly w: number };
 
-export const HOME: Place = { mode: 'default' };
+export const HOME = { mode: 'default' } as const satisfies Place;
 
 export type Situation = {
   /** The controls of the page, the stack's own not among them. */
@@ -47,18 +55,59 @@ export type Situation = {
   readonly current: Place;
 };
 
-export const samePlace = (a: Place, b: Place): boolean => a.mode === b.mode && (a.mode !== 'moved' || (b.mode === 'moved' && a.x === b.x && a.y === b.y && a.w === b.w));
+/** The lines each toast wraps beyond those it has at home. */
+const lines = (w: number, homeWidth: number): number =>
+  w < homeWidth ? Math.ceil((homeWidth - w) / WRAP.every) : 0;
 
-const meets = (box: Box, other: Box, pad: number): boolean => box.left < other.right + pad && box.right > other.left - pad && box.top < other.bottom + pad && box.bottom > other.top - pad;
+/** How tall the stack is at width `w`: its measure at the width it has now, less and plus what wrapping costs (`WRAP`). */
+export function heightAt(
+  w: number,
+  {
+    count,
+    height,
+    home,
+    current,
+  }: Pick<Situation, 'count' | 'height' | 'current'> & {
+    readonly home: { readonly width: number };
+  },
+): number {
+  return (
+    height +
+    WRAP.line *
+      count *
+      (lines(w, home.width) - lines(current.mode === 'moved' ? current.w : home.width, home.width))
+  );
+}
 
-const clearOf = (controls: readonly Control[], box: Box): boolean => !controls.some((control) => meets(control.box, box, PLACE.pad) && control.reached());
+const meets = (box: Box, other: Box, pad: number): boolean =>
+  box.left < other.right + pad &&
+  box.right > other.left - pad &&
+  box.top < other.bottom + pad &&
+  box.bottom > other.top - pad;
+
+const clearOf = (controls: readonly Control[], box: Box): boolean =>
+  !controls.some((control) => meets(control.box, box, PLACE.pad) && control.reached());
 
 /** The lowest gap in the column [left, left + w] that is `gap` clear of every control and `h` tall, not lower than `limit`: the top of the stack there, or `undefined`. */
-function slide(controls: readonly Control[], left: number, w: number, h: number, limit: number): number | undefined {
+function slide(
+  controls: readonly Control[],
+  left: number,
+  w: number,
+  h: number,
+  limit: number,
+): number | undefined {
   const right = left + w;
   const spans = controls
-    .filter((control) => control.box.left < right + PLACE.gap && control.box.right > left - PLACE.gap && control.reached())
-    .map((control): [number, number] => [control.box.top - PLACE.gap, control.box.bottom + PLACE.gap])
+    .filter(
+      (control) =>
+        control.box.left < right + PLACE.gap &&
+        control.box.right > left - PLACE.gap &&
+        control.reached(),
+    )
+    .map((control): [number, number] => [
+      control.box.top - PLACE.gap,
+      control.box.bottom + PLACE.gap,
+    ])
     .sort((a, z) => a[0] - z[0]);
   let best: number | undefined;
   let cursor: number = PLACE.top;
@@ -85,21 +134,42 @@ export function decide(situation: Situation): Place {
     return HOME;
   }
 
-  const lines = (w: number): number => (w < home.width ? Math.ceil((home.width - w) / WRAP.every) : 0);
-  const natural = height - WRAP.line * count * lines(current.mode === 'moved' ? current.w : home.width);
+  const natural = heightAt(home.width, situation);
   const homeX = (w: number): number => home.right - w;
-  const box = (x: number, y: number, w: number, h: number): Box => ({ left: x, top: y, right: x + w, bottom: y + h });
+  const box = (x: number, y: number, w: number, h: number): Box => ({
+    left: x,
+    top: y,
+    right: x + w,
+    bottom: y + h,
+  });
 
   if (clearOf(controls, box(homeX(home.width), home.bottom - natural, home.width, natural))) {
     return HOME;
   }
 
-  if (current.mode === 'moved' && clearOf(controls, box(current.x, current.y, current.w, height))) {
+  const inside = ({
+    x,
+    y,
+    w,
+  }: {
+    readonly x: number;
+    readonly y: number;
+    readonly w: number;
+  }): boolean =>
+    x >= PLACE.edge &&
+    x + w <= viewport - PLACE.edge &&
+    y >= PLACE.top &&
+    y + height <= home.bottom;
+  if (
+    current.mode === 'moved' &&
+    inside(current) &&
+    clearOf(controls, box(current.x, current.y, current.w, height))
+  ) {
     return current;
   }
 
   for (const w of [home.width, ...WIDTHS.filter((width) => width < home.width)]) {
-    const h = natural + WRAP.line * count * lines(w);
+    const h = heightAt(w, situation);
     const xs = new Set<number>([homeX(w), Math.round((viewport - w) / 2), PLACE.edge]);
     for (const control of controls) {
       if (control.reached()) {

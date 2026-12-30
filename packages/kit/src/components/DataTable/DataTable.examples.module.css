@@ -8,4 +8,10 @@
   [data-example='DataTable/CommandsInReach'] {
     grid-column: span 2;
   }
+
+  /* A row of buttons above a table, and a name that is a button, need more than a cell. */
+  [data-example='DataTable/ColumnLayout'],
+  [data-example='DataTable/RowMenu'] {
+    grid-column: 1 / -1;
+  }
 }

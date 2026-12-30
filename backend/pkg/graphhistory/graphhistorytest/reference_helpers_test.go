@@ -202,7 +202,7 @@ func TestAHandlerThatDoesNotReturnHoldsUpNoFrameCallAndLosesNoCommit(t *testing.
 		stamp := ref.Clock()
 		given <- ref.RecordActionRun(context.Background(), graphhistory.ActionRun{
 			Environment: env, RunID: "run-0", PluginID: "kubernetes", ActionID: "drain", DescriptorDigest: strings.Repeat("a", 2*sha256.Size),
-			ParamsHash: strings.Repeat("b", 2*sha256.Size), ActorKind: "agent", SessionLabel: "a1234bcd", Outcome: "failed", RetryOf: "", ParentID: "",
+			ActorKind: "agent", SessionLabel: "a1234bcd", Outcome: "failed", RetryOf: "", ParentID: "",
 			Started: stamp, Finished: stamp, Admitted: "", Incomplete: false,
 			Links: []graphhistory.ActionLink{targetLink(graphhistory.Population{Environment: env, Type: "nodes", Scope: ""}, "worker", "node-uid")},
 		})

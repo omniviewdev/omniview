@@ -11,7 +11,32 @@ export type SelectOption = {
   readonly label: string;
   /** The option stays in the list, announced as unavailable, and cannot be chosen. */
   readonly disabled?: boolean | undefined;
+  /** The heading the option stands under. A run of options that share a group is drawn in one native group; options with no group stand at the top level. */
+  readonly group?: string | undefined;
 };
+
+type Run = { readonly group: string | undefined; readonly options: SelectOption[] };
+
+/** The options in order, as runs of options that share a group. */
+function runsOf(options: readonly SelectOption[]): readonly Run[] {
+  const runs: Run[] = [];
+  for (const option of options) {
+    const last = runs.at(-1);
+    if (last !== undefined && last.group === option.group) {
+      last.options.push(option);
+    } else {
+      runs.push({ group: option.group, options: [option] });
+    }
+  }
+
+  return runs;
+}
+
+const renderOption = (option: SelectOption) => (
+  <option key={option.value} value={option.value} disabled={option.disabled}>
+    {option.label}
+  </option>
+);
 
 /** `normal` is a select in a settings row: at least the mock's 200 px, as wide as its longest option needs. `fill` takes the width of its place. */
 export type SelectWidth = 'normal' | 'fill';
@@ -27,6 +52,8 @@ export type SelectProps = {
   /** The accessible name when the select has no Field around it; inside a Field the Field's label names it. */
   readonly label?: string | undefined;
   readonly width?: SelectWidth | undefined;
+  /** `standard` is as high as a field, the control height. `row` is the choice of a dense lane, such as the heading of a section beside its search: the row target high (24 px, 22 px in compact density), as a `SearchField` of the row size is. */
+  readonly size?: 'standard' | 'row' | undefined;
   /** An identifier: the code face. */
   readonly mono?: boolean | undefined;
   readonly invalid?: boolean | undefined;
@@ -44,14 +71,38 @@ export type SelectProps = {
  * @category Pickers
  * @icon chevron-down
  */
-export function Select({ value, onValueChange, options, placeholder, label, width = 'fill', mono, invalid, readOnly, disabledReason, ...rest }: SelectProps) {
+export function Select({
+  value,
+  onValueChange,
+  options,
+  placeholder,
+  label,
+  width = 'fill',
+  size = 'standard',
+  mono,
+  invalid,
+  readOnly,
+  disabledReason,
+  ...rest
+}: SelectProps) {
   // The mock paints and exposes a read-only select as an unavailable one (`lockControls`, core.js:188: any control but a text field is `aria-disabled`).
-  const control = useFieldControl({ label, invalid, readOnly, disabledReason: disabledReason ?? (readOnly === true ? 'Read-only.' : undefined) });
+  const control = useFieldControl({
+    label,
+    invalid,
+    readOnly,
+    disabledReason: disabledReason ?? (readOnly === true ? 'Read-only.' : undefined),
+  });
   // A value that matches no option shows the placeholder, whatever the caller holds: the select must not say that another option is chosen.
-  const shown = placeholder !== undefined && !options.some((option) => option.value === value) ? '' : value;
+  const shown =
+    placeholder !== undefined && !options.some((option) => option.value === value) ? '' : value;
 
   return (
-    <span className={styles.root} data-ov-part="select" data-ov-width={width}>
+    <span
+      className={styles.root}
+      data-ov-part="select"
+      data-ov-width={width}
+      data-ov-size={size === 'row' ? 'row' : undefined}
+    >
       <select
         {...dataAttributes(rest)}
         id={control.id}
@@ -87,11 +138,15 @@ export function Select({ value, onValueChange, options, placeholder, label, widt
             {placeholder}
           </option>
         )}
-        {options.map((option) => (
-          <option key={option.value} value={option.value} disabled={option.disabled}>
-            {option.label}
-          </option>
-        ))}
+        {runsOf(options).map(({ group, options: run }) =>
+          group === undefined ? (
+            run.map(renderOption)
+          ) : (
+            <optgroup key={`group:${group}:${run[0]?.value ?? ''}`} label={group}>
+              {run.map(renderOption)}
+            </optgroup>
+          ),
+        )}
       </select>
       <span className={styles.chevron} aria-hidden="true">
         <Icon name="chevron-down" size={12} />

@@ -382,7 +382,7 @@ func actionBaselineReceive[T any](ctx context.Context, from <-chan T) (T, error)
 
 func (f *actionBaselineExecution) start(ctx context.Context, request sdkresource.ActionRequest) (sdkactivity.Record, error) {
 	return f.ctrl.StartResourceAction(ctx, sdkactivity.StartResourceActionRequest{
-		PluginID: actionBaselinePlugin, Request: request, Presentation: sdkactivity.Presentation{Title: f.descriptor.Label},
+		PluginID: actionBaselinePlugin, Request: request, Presentation: sdkresource.ActivityPresentation{Title: f.descriptor.Label},
 	})
 }
 
@@ -475,7 +475,7 @@ type actionBaselineDiskCapture struct {
 func (f *actionBaselineExecution) captureDispatch() *atomic.Pointer[actionBaselineDiskCapture] {
 	var captured atomic.Pointer[actionBaselineDiskCapture]
 	f.wire.beforeDispatch = func() {
-		data, err := f.store.ReadFile("activities.json")
+		data, err := f.store.ReadFile("activity-history.json")
 		var file struct {
 			Records map[string]actionBaselineDiskRecord `json:"records"`
 		}
@@ -901,7 +901,7 @@ func runActionBaselinePagedReadIsQuiet(ctx context.Context, t *testing.T, fixtur
 	require.NoError(t, err)
 	_, err = activities.Attach(owner, sub.ID)
 	require.NoError(t, err)
-	before, err := store.ReadFile("activities.json")
+	before, err := store.ReadFile("activity-history.json")
 	require.NoError(t, err)
 	request, err := actionBaselineDiscover(ctx, ctrl, actionBaselineRBACRole, fixture.Descriptor.ID)
 	require.NoError(t, err)
@@ -910,7 +910,7 @@ func runActionBaselinePagedReadIsQuiet(ctx context.Context, t *testing.T, fixtur
 	request.Input = fixture.Input
 	request.Input.Map["cursor"] = sdkresource.Value{Kind: "string"}
 	_, err = ctrl.StartResourceAction(ctx, sdkactivity.StartResourceActionRequest{
-		PluginID: actionBaselinePlugin, Request: request, Presentation: sdkactivity.Presentation{Title: fixture.Descriptor.Label},
+		PluginID: actionBaselinePlugin, Request: request, Presentation: sdkresource.ActivityPresentation{Title: fixture.Descriptor.Label},
 	})
 	require.Equal(t, "UNSUPPORTED", requireAppError(t, err).Code)
 	require.Zero(t, wire.since(mark), "a quiet read cannot enter the tracked lane")
@@ -959,7 +959,7 @@ func runActionBaselinePagedReadIsQuiet(ctx context.Context, t *testing.T, fixtur
 	require.Zero(t, history.bindings.Load(), "quiet pages and cancellation must not bind ActionRun history")
 	require.Empty(t, activities.Snapshot().Records)
 	require.Zero(t, changes.Load(), "quiet pages and cancellation must not publish activity changes")
-	after, err := store.ReadFile("activities.json")
+	after, err := store.ReadFile("activity-history.json")
 	require.NoError(t, err)
 	require.Equal(t, before, after, "quiet pages must not write the activity store")
 }

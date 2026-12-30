@@ -316,7 +316,7 @@ func newFixture(t *testing.T, withOutside bool) *fixture {
 	stamp := ref.Clock()
 	digest := strings.Repeat("a", 64)
 	require.NoError(t, ref.RecordActionRun(ctx, graphhistory.ActionRun{
-		Environment: env, RunID: "run-1", PluginID: "kubernetes", ActionID: "restart", DescriptorDigest: digest, ParamsHash: digest, ActorKind: "agent", SessionLabel: "a1b2c3d4",
+		Environment: env, RunID: "run-1", PluginID: "kubernetes", ActionID: "restart", DescriptorDigest: digest, ActorKind: "agent", SessionLabel: "a1b2c3d4",
 		Outcome: "succeeded", Started: stamp, Finished: stamp, Links: []graphhistory.ActionLink{{Node: podRef(env, "web-0"), Incarnation: "uid-web-0", Role: graphhistory.ActionRoleTarget, Disposition: ""}},
 	}))
 	if withOutside {
@@ -349,18 +349,19 @@ func newAgentFixture(t *testing.T, withOutside bool) *fixture {
 	return f
 }
 
-// recordOutside records the population of the secret that the second pod mounts.
+// recordOutside records the population of the secret that the second pod mounts. The secret holds a relationship of its own, into the first pod: a holder that the caller may not read, of a
+// resource that it may.
 func (f *fixture) recordOutside(t *testing.T) {
 	t.Helper()
 	population := graphhistory.Population{Environment: f.env, Type: "secrets", Scope: ""}
 	secret := graphhistory.Ref{Environment: f.env, Type: "secrets", Scope: namespaceDefault, Name: "token"}
 	f.ref.Advance(time.Second)
-	listing(t, f.ref, population, upsertOf(namespaceDefault, "token", "1", "uid-token"))
+	listing(t, f.ref, population, upsertOf(namespaceDefault, "token", "1", "uid-token", edgeOf(podRef(f.env, "web-0"), "protects", graphhistory.SenseForward)))
 	// A run of an action touched the secret and nothing the caller may read: no read of runs tells of it.
 	f.ref.Advance(time.Second)
 	stamp, digest := f.ref.Clock(), strings.Repeat("a", 64)
 	require.NoError(t, f.ref.RecordActionRun(context.Background(), graphhistory.ActionRun{
-		Environment: f.env, RunID: "run-secret", PluginID: "kubernetes", ActionID: "rotate", DescriptorDigest: digest, ParamsHash: digest, ActorKind: "person", Outcome: "succeeded",
+		Environment: f.env, RunID: "run-secret", PluginID: "kubernetes", ActionID: "rotate", DescriptorDigest: digest, ActorKind: "person", Outcome: "succeeded",
 		Started: stamp, Finished: stamp, Links: []graphhistory.ActionLink{{Node: secret, Incarnation: "uid-token", Role: graphhistory.ActionRoleTarget, Disposition: ""}},
 	}))
 }
@@ -493,6 +494,9 @@ func (f *fixture) answers() map[string]string {
 	put("explain", explanation, err)
 	unexplained, err := f.hub.Explain(ctx(OperationExplain), p, ExplainRequest{From: f.pod("web-0"), To: f.secret("token")})
 	put("explainOutOfReach", unexplained, err)
+	if p.Kind() == invocation.KindPlugin {
+		require.Equal(f.t, ExplainNotRecorded, unexplained.Reason)
+	}
 	diff, err := f.hub.Diff(ctx(OperationDiff), p, DiffRequest{Target: f.pod("web-0"), Up: 1, Down: 1, From: Instant(f.began), Runs: true}, WithDetail(DetailFull))
 	put("diff", diff, err)
 	filtered, err := f.hub.Find(ctx(OperationFind), p, FindRequest{Target: f.connection(), Labels: map[string]string{"rev": "1"}})
@@ -543,9 +547,11 @@ func (f *fixture) answers() map[string]string {
 	}
 	catalog, err := f.hub.Catalog(ctx(OperationCatalog), p, CatalogRequest{Target: f.connection()})
 	put("catalog", catalog, err)
-	if p.Kind() == invocation.KindHost || p.Kind() == invocation.KindWindow {
+	if p.Kind() == invocation.KindHost || p.Kind() == invocation.KindWindow || p.Kind() == invocation.KindAgent {
 		linked, linkedErr := f.hub.Linked(ctx(OperationLinked), p, LinkedRequest{Target: f.connection(), Roots: f.linkedRoots(), Types: []string{"nodes", "pods", "replicasets", "secrets"}, Attributes: []string{"ready", "replicas"}})
 		put("linked", linked, linkedErr)
+	}
+	if p.Kind() == invocation.KindHost || p.Kind() == invocation.KindWindow {
 		dependents, depsErr := f.hub.Dependents(ctx(OperationDependents), p, DependentsRequest{Target: f.node()})
 		put("dependents", dependents, depsErr)
 	}

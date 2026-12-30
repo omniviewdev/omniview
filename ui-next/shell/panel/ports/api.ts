@@ -1,7 +1,12 @@
 import { NetworkerClient } from '@omniviewdev/runtime/api';
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
-import { STATE_CHANGE_EVENT, UNLOADED_EVENT, type EventSource } from '../../../plugins/host/lifecycle';
+import {
+  STATE_CHANGE_EVENT,
+  UNLOADED_EVENT,
+  type EventSource,
+} from '../../../plugins/loader/lifecycle';
+import { ENDED_EVENT, reasonWords } from './ends';
 import { copyToClipboard } from '../logs/clipboard';
 
 // What the Ports tool asks of the window and the host, as far as it asks it: the host's calls on port forwards and the events that say the list changed, what opens an address outside the app, what puts text on the clipboard, and
@@ -10,22 +15,30 @@ import { copyToClipboard } from '../logs/clipboard';
 /** The host's two events on forwards (`backend/pkg/plugin/networker/controller.go`: `PortForwardSessionCreated`, `PortForwardSessionClosed`): the payload of each is the session. */
 export const CREATED_EVENT = 'core/networker/portforward/created';
 export const CLOSED_EVENT = 'core/networker/portforward/closed';
+/** The host's event of a forward that runs and lost its tunnel, or has it again (`backend/pkg/plugin/networker/ends.go`: `PortForwardSessionChanged`). */
+export const CHANGED_EVENT = 'core/networker/portforward/changed';
+/** The host's event of a forward that ended and was not closed: the same that a page's `ended` hears. */
+export { ENDED_EVENT };
 /** The host's event that the status of a connection changed (`backend/pkg/plugin/resource/controller.go`: `EventConnectionStatus`). A connection that is retired ends its forwards with no event of their own, so a change of status is a reason to read the list again. */
 export const CONNECTION_EVENT = 'connection/status';
-/** The plugin lifecycle events the window already hears (`plugins/host/lifecycle.ts`): a plugin that stopped, and one that runs again. */
+/** The plugin lifecycle events the window already hears (`plugins/loader/lifecycle.ts`): a plugin that stopped, and one that runs again. */
 export { STATE_CHANGE_EVENT, UNLOADED_EVENT };
 
 /** What of the runtime's `NetworkerClient` the tool uses. A session is read from what the host answers (`readForward`), so the answer is `unknown`. */
 export type PortsClient = {
-  /** Every forward the host holds, whatever started it and in whichever window: the list is global (docs/ui-next/status/PF1.md, W-PF1). An entry may be null. */
+  /** Every forward the host holds, whatever started it and in whichever window: the list is global. An entry may be null. */
   readonly ListAllPortForwardSessions: () => PromiseLike<readonly unknown[] | null | undefined>;
-  /** Closes a forward: the host ends the tunnel, forgets the session and tells every window that it is closed. */
-  readonly ClosePortForwardSession: (sessionId: string) => PromiseLike<unknown>;
+  /** Closes the forward of the id that was created at `created` (Unix milliseconds; 0 where nothing says when): the host refuses a later one that has the id now. It ends the tunnel, forgets the session and tells every window that it is closed. */
+  readonly ClosePortForwardSession: (sessionId: string, created: number) => PromiseLike<unknown>;
+  /** Starts a forward that ended again, on the port it had, and takes the ended one off the list. */
+  readonly RestartPortForwardSession: (sessionId: string, created: number) => PromiseLike<unknown>;
 };
 
 /** The name a window knows for a connection of a plugin, and when one of them changes. */
 export type PortNames = {
   readonly of: (plugin: string, connection: string) => string | undefined;
+  /** Whether it is connected; `undefined` for one the window does not list. */
+  readonly connected: (plugin: string, connection: string) => boolean | undefined;
   readonly subscribe: (listener: () => void) => () => void;
 };
 
@@ -100,10 +113,13 @@ const regained = (listener: () => void): (() => void) => {
   };
 };
 
-/** The host's error as the runtime reads it: the type says whether the session is not there, and the detail is the public structured cause, which the host has already made safe to show. */
+/** The host's error as the runtime reads it: the type says whether the session is not there, the code why the plugin refused, where it said so, and the detail is the public structured cause, which the host has already made safe to show. */
 const explain = (error: unknown): Explained => {
   const read = parseAppError(error);
-  return { gone: read.type === SESSION_NOT_FOUND, text: read.detail };
+  return {
+    gone: read.type === SESSION_NOT_FOUND,
+    text: reasonWords(read.code ?? '') ?? read.detail,
+  };
 };
 
 /**

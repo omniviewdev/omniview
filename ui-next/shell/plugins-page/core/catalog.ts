@@ -1,6 +1,13 @@
 import { THEME_FAMILY_CONTRACT } from '@omniviewdev/kit/theme';
 import type { RowView } from './model';
 import type { Installed, StateKind } from './types';
+import { compareText } from '../../core/values';
+
+export type ChannelBuild = {
+  readonly channel: string;
+  readonly version: string;
+  readonly published_at?: string | null | undefined;
+};
 
 export type CatalogPlugin = {
   readonly id: string;
@@ -19,13 +26,26 @@ export type CatalogPlugin = {
   readonly review_count: number;
   readonly latest_version: string;
   readonly latest_release_at?: string | null | undefined;
+  /** The newest build of each feature channel. Only for a plugin with no stable release, which has no `latest_version`, and only while the setting shows feature channels. */
+  readonly channel_builds?: readonly ChannelBuild[] | null | undefined;
   /** Manifest declarations for the catalog release, if the registry recorded them. */
   readonly capabilities?: readonly string[] | null | undefined;
-  readonly theme_summary?: {
-    readonly contracts: readonly number[] | null;
-    readonly schemes: readonly string[] | null;
-    readonly high_contrast: boolean;
-  } | null | undefined;
+  readonly theme_summary?:
+    | {
+        readonly contracts: readonly number[] | null;
+        readonly schemes: readonly string[] | null;
+        readonly high_contrast: boolean;
+      }
+    | null
+    | undefined;
+  /** Set for a plugin that is shared with the person and not public. */
+  readonly shared?: true | undefined;
+  /** The person's tester groups. None for a member of the publisher. */
+  readonly group_names?: readonly string[] | null | undefined;
+  /** When testers stop being offered the latest build. */
+  readonly offered_until?: string | undefined;
+  /** Why no build is offered: `no_build`, `omniview_too_old` or `incompatible`. */
+  readonly unavailable?: string | undefined;
 };
 
 export type RegistryThemeVariant = {
@@ -54,7 +74,10 @@ export type RegistryThemePresentation = {
 };
 
 export function isPortableTheme(capabilities: readonly string[] | null | undefined): boolean {
-  return capabilities?.includes('themes') === true && capabilities.every((capability) => capability === 'themes' || capability === 'visuals');
+  return (
+    capabilities?.includes('themes') === true &&
+    capabilities.every((capability) => capability === 'themes' || capability === 'visuals')
+  );
 }
 
 export function ratingOf(plugin: CatalogPlugin): number | undefined {
@@ -72,15 +95,39 @@ export type Release = {
   readonly published_at?: string | null | undefined;
   readonly compatible: boolean;
   readonly compatibility_reason: string;
+  /** Set for a release of the plugin format before this Omniview's, so that no older one fits either: what the page says, where `compatibility_reason` says why. */
+  readonly no_version_yet?: string | undefined;
   readonly artifact_size: number;
   readonly artifact_checksum: string;
   readonly registry_source: string;
   readonly platform_available?: boolean | null | undefined;
+  /** What the testers of a shared build should try. */
+  readonly test_notes?: string | undefined;
+  /** The release as data, as its publisher sent it: `omniview.release/v1` as JSON. */
+  readonly release?: string | undefined;
 };
 
-export type ReleaseHistory = { readonly versions: readonly Release[]; readonly effectiveChannel: string; readonly showFeatureChannels?: boolean | undefined; readonly more?: boolean | undefined };
-export type InstalledRelease = { readonly version: string; readonly channel: string; readonly revision: string };
-export type Review = { readonly id: string; readonly rating: number; readonly title: string; readonly body: string; readonly created_at: string };
+export type ReleaseHistory = {
+  readonly versions: readonly Release[];
+  readonly effectiveChannel: string;
+  readonly showFeatureChannels?: boolean | undefined;
+  readonly more?: boolean | undefined;
+  /** Prereleases are recommended too: they are what a shared build is for. */ readonly prereleases?:
+    | true
+    | undefined;
+};
+export type InstalledRelease = {
+  readonly version: string;
+  readonly channel: string;
+  readonly revision: string;
+};
+export type Review = {
+  readonly id: string;
+  readonly rating: number;
+  readonly title: string;
+  readonly body: string;
+  readonly created_at: string;
+};
 
 export type RegistryRef = {
   readonly id: string;
@@ -93,24 +140,56 @@ export type RegistryRef = {
 export type RegistryClient = {
   readonly registry?: RegistryRef | undefined;
   readonly catalog: () => Promise<readonly CatalogPlugin[]>;
-  readonly releases: (id: string, channel: string, page: number, signal: AbortSignal) => Promise<ReleaseHistory>;
+  readonly releases: (
+    id: string,
+    channel: string,
+    page: number,
+    signal: AbortSignal,
+  ) => Promise<ReleaseHistory>;
   readonly channels: (id: string) => Promise<readonly string[]>;
   readonly readme: (id: string) => Promise<string>;
   readonly reviews: (id: string, page: number) => Promise<readonly Review[]>;
-  readonly themePresentation?: ((id: string, release: Release, signal: AbortSignal) => Promise<RegistryThemePresentation | null>) | undefined;
-  readonly themeImage?: ((id: string, release: Release, family: string, variant: RegistryThemeVariant, signal: AbortSignal) => Promise<string>) | undefined;
-  readonly install: (id: string, release: Release, explicitChannel: boolean, previous: InstalledRelease | undefined) => Promise<unknown>;
+  readonly themePresentation?:
+    | ((
+        id: string,
+        release: Release,
+        signal: AbortSignal,
+      ) => Promise<RegistryThemePresentation | null>)
+    | undefined;
+  readonly themeImage?:
+    | ((
+        id: string,
+        release: Release,
+        family: string,
+        variant: RegistryThemeVariant,
+        signal: AbortSignal,
+      ) => Promise<string>)
+    | undefined;
+  readonly install: (
+    id: string,
+    release: Release,
+    explicitChannel: boolean,
+    previous: InstalledRelease | undefined,
+  ) => Promise<unknown>;
 };
 
 export type Source = 'installed' | 'registry';
 export type Sort = 'name' | 'status' | 'downloads' | 'rating' | 'updated';
-export type Facet = 'category' | 'status' | 'publisher' | 'origin' | 'themeScheme' | 'themeContrast' | 'themeContract';
+export type Facet =
+  | 'category'
+  | 'status'
+  | 'publisher'
+  | 'origin'
+  | 'themeScheme'
+  | 'themeContrast'
+  | 'themeContract';
 export type Filters = Readonly<Partial<Record<Facet, readonly string[]>>>;
 export type ReleaseVerb = 'Install' | 'Update' | 'Downgrade' | 'Reinstall' | 'Switch channel';
 
-const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+const SEMVER =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const DIGITS = /^\d+$/;
-const integerOrder = (a: string, b: string): number => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
+const integerOrder = (a: string, b: string): number => a.length - b.length || compareText(a, b);
 
 /** Compare SemVer precedence, not publication time or lexicographic version strings. */
 function versionOrder(a: string, b: string): number | undefined {
@@ -168,26 +247,61 @@ function versionOrder(a: string, b: string): number | undefined {
   return left.length - right.length;
 }
 
+/** The builds of a plugin with no stable release, the newest first. */
+export const channelBuilds = (plugin: CatalogPlugin | undefined): readonly ChannelBuild[] =>
+  [...(plugin?.channel_builds ?? [])].sort((a, b) => versionOrder(b.version, a.version) ?? 0);
+
 export const channelOf = (release: Release): string => release.channel || 'stable';
 export const releaseId = (release: Release): string => `${channelOf(release)}:${release.version}`;
 // The host reports a release channel separately from install provenance.
-export const originOf = (plugin: Installed): string => plugin.builtin ? 'Built-in' : plugin.devMode ? 'Dev-linked' : 'External';
-export const availableRelease = (release: Release): boolean => release.compatible && release.platform_available === true && release.artifact_checksum !== '';
+export const originOf = (plugin: Installed): string =>
+  plugin.builtin ? 'Built-in' : plugin.devMode ? 'Dev-linked' : 'External';
+export const availableRelease = (release: Release): boolean =>
+  release.compatible && release.platform_available === true && release.artifact_checksum !== '';
 
-export function otherRegistry(row: RowView | undefined, registry: RegistryRef | undefined): string | undefined {
+export function otherRegistry(
+  row: RowView | undefined,
+  registry: RegistryRef | undefined,
+): string | undefined {
   const receipt = row?.plugin.archiveProvenance;
-  return registry === undefined || receipt?.kind !== 'registry' ||
+  return registry === undefined ||
+    receipt?.kind !== 'registry' ||
     (receipt.registryID === registry.id && receipt.registryURL === registry.url)
-    ? undefined : receipt.registryName ?? 'another registry';
+    ? undefined
+    : (receipt.registryName ?? 'another registry');
 }
 
 /** Only an installed archive from this registry participates in its registry view. */
-export function registryInstallation(row: RowView | undefined, registry?: RegistryRef): RowView | undefined {
-  return row === undefined || row.plugin.revision === '' || row.plugin.builtin || row.plugin.devMode ||
-    otherRegistry(row, registry) !== undefined ? undefined : row;
+export function registryInstallation(
+  row: RowView | undefined,
+  registry?: RegistryRef,
+): RowView | undefined {
+  return row === undefined ||
+    row.plugin.revision === '' ||
+    row.plugin.builtin ||
+    row.plugin.devMode ||
+    otherRegistry(row, registry) !== undefined
+    ? undefined
+    : row;
 }
 
-export function releaseChangeBlocked(row: RowView | undefined, registry?: RegistryRef): string | undefined {
+/**
+ * What a registry's view says of an installed archive that no receipt of the registry ties to its listing, or nothing where one does: any file may name any ID.
+ * Such a package is still offered the registry's releases (`registryInstallation`), and is never shown as the listing's installed copy.
+ */
+export function unverifiedInstallation(installed: RowView | undefined): string | undefined {
+  const kind = installed?.plugin.archiveProvenance?.kind;
+  return installed === undefined || kind === 'registry'
+    ? undefined
+    : kind === 'local'
+      ? 'Installed from a file, not from this registry.'
+      : 'Installed. Where it came from is not recorded.';
+}
+
+export function releaseChangeBlocked(
+  row: RowView | undefined,
+  registry?: RegistryRef,
+): string | undefined {
   if (row === undefined) {
     return undefined;
   }
@@ -198,11 +312,13 @@ export function releaseChangeBlocked(row: RowView | undefined, registry?: Regist
   }
 
   if (registryInstallation(row) === undefined) {
-    return row.plugin.revision === '' ? 'Wait for the host to report the installed package.' : 'This plugin is not managed as a registry package.';
+    return row.plugin.revision === ''
+      ? 'Wait for the host to report the installed package.'
+      : 'This plugin is not managed as a registry package.';
   }
 
   if (row.op !== null || row.state.busy) {
-    return 'Wait for the current plugin operation to finish.';
+    return 'Wait for the current plugin activity to finish.';
   }
 
   // An archive install loads the selected package. Never start a disabled plugin by replacing it.
@@ -222,44 +338,91 @@ export function releaseVerb(installed: Installed | undefined, release: Release):
   return order === undefined || order === 0 ? 'Switch channel' : order < 0 ? 'Downgrade' : 'Update';
 }
 
-const stablePackage = (release: Release): boolean => channelOf(release) === 'stable' && !release.version.split('+', 1)[0]?.includes('-');
+const stablePackage = (release: Release): boolean =>
+  channelOf(release) === 'stable' && !release.version.split('+', 1)[0]?.includes('-');
 
-/** The registry orders versions within each channel; feature hosts prefer their channel, then stable. */
-export function recommendedRelease(history: ReleaseHistory | undefined): Release | undefined {
+/** The registry orders versions within each channel. A plugin on a feature channel takes its newest build, or stable where that is newer or the channel has none. A `channel` that was asked for is the only one. */
+export function recommendedRelease(
+  history: ReleaseHistory | undefined,
+  channel?: string,
+): Release | undefined {
   if (history === undefined) {
     return undefined;
   }
 
-  return history.versions.find((release) => channelOf(release) === history.effectiveChannel &&
-    (history.effectiveChannel !== 'stable' || stablePackage(release)) && availableRelease(release))
-    ?? (history.more === true ? undefined : history.versions.find((release) => stablePackage(release) && availableRelease(release)));
+  if (channel !== undefined) {
+    return history.versions.find(
+      (release) => channelOf(release) === channel && availableRelease(release),
+    );
+  }
+
+  if (history.prereleases === true) {
+    return history.versions.find(availableRelease);
+  }
+
+  const stable = history.versions.find(
+    (release) => stablePackage(release) && availableRelease(release),
+  );
+  if (history.effectiveChannel === 'stable') {
+    return stable;
+  }
+
+  const own = history.versions.find(
+    (release) => channelOf(release) === history.effectiveChannel && availableRelease(release),
+  );
+  if (own === undefined) {
+    // A build of the channel may be further back.
+    return history.more === true ? undefined : stable;
+  }
+
+  return stable !== undefined && (versionOrder(stable.version, own.version) ?? 0) > 0
+    ? stable
+    : own;
 }
 
 export function blockedRelease(release: Release): string | undefined {
   if (!release.compatible) {
-    return release.compatibility_reason || 'This release is incompatible with this version of Omniview.';
+    return (
+      release.compatibility_reason || 'This release is incompatible with this version of Omniview.'
+    );
   }
 
-  return availableRelease(release) ? undefined
-    : release.platform_available === false ? 'No package for this platform.' : 'The registry did not report a reviewable package for this platform.';
+  return availableRelease(release)
+    ? undefined
+    : release.platform_available === false
+      ? 'No package for this platform.'
+      : 'The registry did not report a reviewable package for this platform.';
 }
 
-export function hasNewerPublication(row: RowView | undefined, plugin: CatalogPlugin | undefined): boolean {
+export function hasNewerPublication(
+  row: RowView | undefined,
+  plugin: CatalogPlugin | undefined,
+): boolean {
   const installed = registryInstallation(row)?.plugin;
   if (installed === undefined || plugin === undefined) {
     return false;
   }
 
-  if (installed.releaseChannel !== '' && installed.releaseChannel !== 'stable') {
-    return false;
-  }
-
-  return !plugin.latest_version.split('+', 1)[0]?.includes('-') && (versionOrder(plugin.latest_version, installed.versionIdentity) ?? 0) > 0;
+  return (
+    (plugin.shared === true || !plugin.latest_version.split('+', 1)[0]?.includes('-')) &&
+    (versionOrder(plugin.latest_version, installed.versionIdentity) ?? 0) > 0
+  );
 }
 
-export const SORTS: Readonly<Record<Source, ReadonlyArray<{ readonly id: Sort; readonly label: string }>>> = {
-  installed: [{ id: 'name', label: 'Name' }, { id: 'status', label: 'Status' }, { id: 'updated', label: 'Recently updated' }],
-  registry: [{ id: 'name', label: 'Name' }, { id: 'downloads', label: 'Most downloaded' }, { id: 'rating', label: 'Highest rated' }, { id: 'updated', label: 'Recently updated' }],
+export const SORTS: Readonly<
+  Record<Source, ReadonlyArray<{ readonly id: Sort; readonly label: string }>>
+> = {
+  installed: [
+    { id: 'name', label: 'Name' },
+    { id: 'status', label: 'Status' },
+    { id: 'updated', label: 'Recently updated' },
+  ],
+  registry: [
+    { id: 'name', label: 'Name' },
+    { id: 'downloads', label: 'Most downloaded' },
+    { id: 'rating', label: 'Highest rated' },
+    { id: 'updated', label: 'Recently updated' },
+  ],
 };
 const FACETS = [
   { id: 'category', label: 'Category' },
@@ -270,8 +433,23 @@ const FACETS = [
   { id: 'themeContrast', label: 'Theme contrast' },
   { id: 'themeContract', label: 'Theme contract' },
 ] as const;
-const ATTENTION: Readonly<Partial<Record<StateKind, true>>> = { failed: true, incompatible: true, degraded: true, stopped: true, unknown: true };
-const RANK: Readonly<Partial<Record<StateKind, number>>> = { failed: 0, incompatible: 1, degraded: 2, stopped: 3, starting: 5, stopping: 5, removing: 5, disabled: 6 };
+const ATTENTION: Readonly<Partial<Record<StateKind, true>>> = {
+  failed: true,
+  incompatible: true,
+  degraded: true,
+  stopped: true,
+  unknown: true,
+};
+const RANK: Readonly<Partial<Record<StateKind, number>>> = {
+  failed: 0,
+  incompatible: 1,
+  degraded: 2,
+  stopped: 3,
+  starting: 5,
+  stopping: 5,
+  removing: 5,
+  disabled: 6,
+};
 const BY_NAME = new Intl.Collator('en-US', { sensitivity: 'base' });
 const DATE = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
 const COMPACT = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
@@ -292,7 +470,12 @@ export type ListEntry = {
   readonly catalog: CatalogPlugin | undefined;
 };
 
-export function listEntry(id: string, installed: RowView | undefined, catalog: CatalogPlugin | undefined, source: Source): ListEntry {
+export function listEntry(
+  id: string,
+  installed: RowView | undefined,
+  catalog: CatalogPlugin | undefined,
+  source: Source,
+): ListEntry {
   const local = source === 'installed' ? installed?.plugin : undefined;
   return {
     id,
@@ -334,24 +517,40 @@ function statusValues(entry: ListEntry, source: Source): string[] {
 
 export function facetValues(entry: ListEntry, source: Source, facet: Facet): readonly string[] {
   switch (facet) {
-    case 'category': return entry.category === '' ? [] : [entry.category];
-    case 'publisher': return entry.publisher === '' ? [] : [entry.publisher];
-    case 'origin': return source === 'installed' && entry.installed !== undefined ? [originOf(entry.installed.plugin)] : [];
-    case 'status': return statusValues(entry, source);
+    case 'category':
+      return entry.category === '' ? [] : [entry.category];
+    case 'publisher':
+      return entry.publisher === '' ? [] : [entry.publisher];
+    case 'origin':
+      return source === 'installed' && entry.installed !== undefined
+        ? [originOf(entry.installed.plugin)]
+        : [];
+    case 'status':
+      return statusValues(entry, source);
     case 'themeScheme': {
       const schemes = source === 'registry' ? entry.catalog?.theme_summary?.schemes : undefined;
-      return schemes?.flatMap((scheme) => scheme === 'dark' ? ['Dark'] : scheme === 'light' ? ['Light'] : []) ?? [];
+      return (
+        schemes?.flatMap((scheme) =>
+          scheme === 'dark' ? ['Dark'] : scheme === 'light' ? ['Light'] : [],
+        ) ?? []
+      );
     }
 
-    case 'themeContrast': return source === 'registry' && entry.catalog?.theme_summary?.high_contrast === true ? ['High contrast'] : [];
+    case 'themeContrast':
+      return source === 'registry' && entry.catalog?.theme_summary?.high_contrast === true
+        ? ['High contrast']
+        : [];
     case 'themeContract': {
       const contracts = source === 'registry' ? entry.catalog?.theme_summary?.contracts : undefined;
       if (contracts == null || contracts.length === 0) {
         return [];
       }
 
-      return [contracts.every((contract) => contract === THEME_FAMILY_CONTRACT)
-        ? 'Supported by this version' : 'Not supported by this version'];
+      return [
+        contracts.every((contract) => contract === THEME_FAMILY_CONTRACT)
+          ? 'Supported by this version'
+          : 'Not supported by this version',
+      ];
     }
   }
 }
@@ -369,46 +568,80 @@ export function facetsOf(entries: readonly ListEntry[], source: Source, filters:
   }).filter(({ values }) => values.length !== 0);
 }
 
-export const filterCount = (filters: Filters): number => Object.values(filters).reduce((count, values) => count + values.length, 0);
+export const filterCount = (filters: Filters): number =>
+  Object.values(filters).reduce((count, values) => count + values.length, 0);
 
-export function visibleIds(entries: readonly ListEntry[], source: Source, query: string, filters: Filters, sort: Sort): readonly string[] {
+export function visibleIds(
+  entries: readonly ListEntry[],
+  source: Source,
+  query: string,
+  filters: Filters,
+  sort: Sort,
+): readonly string[] {
   const words = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
   const active = FACETS.filter(({ id }) => (filters[id]?.length ?? 0) !== 0);
   const visible = entries.filter((entry) => {
     if (words.length !== 0) {
-      const searchable = [entry.name, entry.id, entry.description, entry.category, entry.publisher, ...(entry.tags ?? [])].join(' ').toLocaleLowerCase();
+      const searchable = [
+        entry.name,
+        entry.id,
+        entry.description,
+        entry.category,
+        entry.publisher,
+        ...(entry.tags ?? []),
+      ]
+        .join(' ')
+        .toLocaleLowerCase();
       if (words.some((word) => !searchable.includes(word))) {
         return false;
       }
     }
 
-    return active.every(({ id }) => facetValues(entry, source, id).some((value) => filters[id]?.includes(value)));
+    return active.every(({ id }) =>
+      facetValues(entry, source, id).some((value) => filters[id]?.includes(value)),
+    );
   });
   const rank = (entry: ListEntry): number => {
     const kind = entry.installed?.state.kind;
-    return (kind === undefined ? undefined : RANK[kind]) ?? (hasNewerPublication(entry.installed, entry.catalog) ? 4 : 9);
+    return (
+      (kind === undefined ? undefined : RANK[kind]) ??
+      (hasNewerPublication(entry.installed, entry.catalog) ? 4 : 9)
+    );
   };
 
   const publishedAt = (entry: ListEntry): number => {
     const catalog = entry.catalog;
-    if (catalog === undefined || (source === 'installed' && entry.installed?.plugin.versionIdentity !== catalog.latest_version)) {
+    if (
+      catalog === undefined ||
+      (source === 'installed' && entry.installed?.plugin.versionIdentity !== catalog.latest_version)
+    ) {
       return Number.NEGATIVE_INFINITY;
     }
 
-    const timestamp = Date.parse(catalog.latest_release_at ?? '');
-    return Number.isFinite(timestamp) ? timestamp : Number.NEGATIVE_INFINITY;
+    const dates = [
+      catalog.latest_release_at,
+      ...(catalog.channel_builds ?? []).map((build) => build.published_at),
+    ];
+    return Math.max(...dates.map((date) => Date.parse(date ?? '') || Number.NEGATIVE_INFINITY));
   };
 
   const compare = (a: ListEntry, b: ListEntry): number => {
     switch (sort) {
-      case 'status': return rank(a) - rank(b);
-      case 'downloads': return (b.catalog?.download_count ?? -1) - (a.catalog?.download_count ?? -1);
-      case 'rating': return (b.catalog?.average_rating ?? -1) - (a.catalog?.average_rating ?? -1);
-      case 'updated': return publishedAt(b) - publishedAt(a);
-      case 'name': return 0;
+      case 'status':
+        return rank(a) - rank(b);
+      case 'downloads':
+        return (b.catalog?.download_count ?? -1) - (a.catalog?.download_count ?? -1);
+      case 'rating':
+        return (b.catalog?.average_rating ?? -1) - (a.catalog?.average_rating ?? -1);
+      case 'updated':
+        return publishedAt(b) - publishedAt(a);
+      case 'name':
+        return 0;
     }
   };
 
-  visible.sort((a, b) => compare(a, b) || BY_NAME.compare(a.name, b.name) || BY_NAME.compare(a.id, b.id));
+  visible.sort(
+    (a, b) => compare(a, b) || BY_NAME.compare(a.name, b.name) || BY_NAME.compare(a.id, b.id),
+  );
   return visible.map(({ id }) => id);
 }

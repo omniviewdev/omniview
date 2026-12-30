@@ -93,7 +93,7 @@ func TestDeletingARowThroughTheActionHubRefreshesTheListThatShowsIt(t *testing.T
 	rig.awaitCurrentRows(t, view, "web-1", "web-2")
 
 	activity := newTestActionRecorder(t, rig.ctrl)
-	rig.ctrl.SetRecorder(actions.NewRecorder(activity, nil, actions.WithRunParamsKey(rig.ctrl.RefreshAfterRuns())))
+	rig.ctrl.SetRecorder(actions.NewRecorder(activity, nil, rig.ctrl.RefreshAfterRuns()))
 	rig.ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(context.Context, access.Confirmation) (bool, error) { return true, nil })))
 	rig.provider.MutateFunc = func(_ context.Context, request resourcev2.MutationRequest) (resourcev2.Record, error) {
 		address := request.Reference.Address
@@ -136,7 +136,7 @@ func TestAnActionRunThatEndsRefreshesTheSessionThatReadsItsTargetOnceForEveryWin
 	})
 }
 
-func TestAnActionRunDoesNotRefreshASessionThatIsToldItsChangesOrOneThatDoesNotHoldItsTarget(t *testing.T) {
+func TestAnActionRunDoesNotRefreshASessionThatIsToldItsChangesOrOneOfAnotherConnectionOrPlugin(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		following := newAudienceRig(t, nil)
 		_, fctx := following.window(t)
@@ -160,7 +160,6 @@ func TestAnActionRunDoesNotRefreshASessionThatIsToldItsChangesOrOneThatDoesNotHo
 		snapshot(first[0], "web-1")
 		synctest.Wait()
 		for name, end := range map[string]func(){
-			"another row":        func() { rig.runEnds(t, "p1", "conn-1", "db-1", sdkaction.OutcomeSucceeded) },
 			"another connection": func() { rig.runEnds(t, "p1", "conn-2", "web-1", sdkaction.OutcomeSucceeded) },
 			"another plugin":     func() { rig.runEnds(t, "p2", "conn-1", "web-1", sdkaction.OutcomeSucceeded) },
 		} {
@@ -399,6 +398,9 @@ func checkRefreshHandoff(t *testing.T, sink string) {
 		require.Len(t, first.Cursors, 2)
 		since = first.Cursors
 		require.Empty(t, pull())
+	} else {
+		// The window has spent its budget, so the refresh is still to be told when the host refuses the reader.
+		d.exhaustBudget(t, b.Principal().Owner())
 	}
 	rig.runEnds(t, "p1", "conn-1", "old", sdkaction.OutcomeSucceeded)
 	synctest.Wait()
@@ -417,7 +419,7 @@ func checkRefreshHandoff(t *testing.T, sink string) {
 	var events []viewdata.Event
 	if sink == "native" {
 		before := len(wb.batches)
-		d.run(t, viewdata.BatchInterval)
+		d.run(t, time.Second)
 		events = slices.Concat(wb.batches[before:]...)
 	} else {
 		events = pull().Events

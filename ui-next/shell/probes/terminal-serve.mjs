@@ -16,11 +16,27 @@ import { fromBase64, toBase64 } from './terminal-host.mjs';
 export async function serveContext(context, host) {
   /** For each page: the load that is current (`windowId`), the streams it opened (by the page's own id), and the frames waiting to be handed to it. */
   const pages = new Map();
+  /** The streams of the page loads that are over, by load (`windowId`): the request that carries a page's farewell can come after the page was replaced, and the host is handed it then too. */
+  const gone = new Map();
+
+  /** A page load is over: its streams end. */
+  const end = (state) => {
+    for (const stream of state.streams.values()) stream.close();
+    gone.set(state.windowId, state.streams);
+    state.streams = new Map();
+  };
 
   const stateOf = (page) => {
     let state = pages.get(page);
     if (state === undefined) {
-      state = { windowId: undefined, path: undefined, streams: new Map(), pending: [], chain: Promise.resolve(), scheduled: false };
+      state = {
+        windowId: undefined,
+        path: undefined,
+        streams: new Map(),
+        pending: [],
+        chain: Promise.resolve(),
+        scheduled: false,
+      };
       pages.set(page, state);
     }
 
@@ -44,18 +60,14 @@ export async function serveContext(context, host) {
     const state = pages.get(page);
     if (state === undefined) return;
     pages.delete(page);
-    for (const stream of state.streams.values()) stream.close();
-    state.streams.clear();
+    end(state);
   };
 
   await context.exposeBinding('__host', async ({ page }, windowId, method, args) => {
     const state = stateOf(page);
     if (method === 'hello') {
       // A page that loaded again is a new load of the same page: the streams of the old one end.
-      if (state.windowId !== undefined && state.windowId !== windowId) {
-        for (const stream of state.streams.values()) stream.close();
-        state.streams.clear();
-      }
+      if (state.windowId !== undefined && state.windowId !== windowId) end(state);
 
       state.windowId = windowId;
       state.path = new URL(page.url()).pathname;
@@ -129,7 +141,12 @@ export async function serveContext(context, host) {
         return;
       }
 
-      if (typeof body?.windowId !== 'string' || typeof body.id !== 'string' || typeof body.payload !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(body.payload)) {
+      if (
+        typeof body?.windowId !== 'string' ||
+        typeof body.id !== 'string' ||
+        typeof body.payload !== 'string' ||
+        !/^[A-Za-z0-9+/]*={0,2}$/.test(body.payload)
+      ) {
         refuse(400);
         return;
       }
@@ -138,6 +155,7 @@ export async function serveContext(context, host) {
       for (const state of pages.values()) {
         if (state.windowId === body.windowId) state.streams.get(body.id)?.send(frame);
       }
+      gone.get(body.windowId)?.get(body.id)?.send(frame);
 
       response.writeHead(200, { 'content-type': 'application/json' }).end('{}');
     });
@@ -149,7 +167,9 @@ export async function serveContext(context, host) {
   };
 
   try {
-    await context.addInitScript(`window.__hostBeacon = 'http://127.0.0.1:${String(server.address().port)}/frame';`);
+    await context.addInitScript(
+      `window.__hostBeacon = 'http://127.0.0.1:${String(server.address().port)}/frame';`,
+    );
   } catch (error) {
     // The bridge was not set up: the listener does not stay open.
     await shutDown();
@@ -161,7 +181,11 @@ export async function serveContext(context, host) {
       if (frame !== page.mainFrame()) return;
       // A document that replaces the fixture's (another path, or a blank page) ends the streams of the old one, whether or not the page said it was leaving; a navigation inside the same document (the address's query or hash) does not.
       const state = pages.get(page);
-      if (frame.url() === 'about:blank' || (state?.path !== undefined && new URL(frame.url()).pathname !== state.path)) retire(page);
+      if (
+        frame.url() === 'about:blank' ||
+        (state?.path !== undefined && new URL(frame.url()).pathname !== state.path)
+      )
+        retire(page);
     });
     page.on('close', () => {
       retire(page);

@@ -267,7 +267,7 @@ func TestPluginCrash_SettingsPreserved(t *testing.T) {
 	ctrl.schemaCache["testplugin"] = map[string]pkgsettings.Setting{
 		"theme": {ID: "theme"}, "lang": {ID: "lang"},
 	}
-	snapshot, err := ctrl.Snapshot("testplugin")
+	snapshot, err := rootSnapshot(ctrl, "testplugin")
 	require.NoError(t, err)
 	assert.Equal(t, "dark", snapshot.Settings["theme"].Value)
 	assert.Equal(t, "en", snapshot.Settings["lang"].Value)
@@ -324,7 +324,7 @@ func TestSnapshot_UsesSavedValuesWithoutRemoteRead(t *testing.T) {
 	ctrl.schemaCache["testplugin"] = map[string]pkgsettings.Setting{
 		"theme": {ID: "theme"}, "lang": {ID: "lang"},
 	}
-	snapshot, err := ctrl.Snapshot("testplugin")
+	snapshot, err := rootSnapshot(ctrl, "testplugin")
 	require.NoError(t, err)
 	assert.Equal(t, "dark", snapshot.Settings["theme"].Value)
 	assert.Equal(t, "en", snapshot.Settings["lang"].Value)

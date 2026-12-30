@@ -1,5 +1,11 @@
 import type { AccessRoute, ResourceReference, TypeActionTarget } from '../resource/v2/domain';
-import type { ActivityChange, ActivityPresentation, ActivityRecord, ActivitySnapshot, ResourceActionProposal } from './types';
+import type {
+  ActivityChange,
+  ActivityPresentation,
+  ActivityRecord,
+  ActivitySnapshot,
+  ResourceActionProposal,
+} from './types';
 
 type WireProposalTarget = {
   route?: AccessRoute;
@@ -7,9 +13,11 @@ type WireProposalTarget = {
   typeTarget?: TypeActionTarget;
 };
 
+/** The members that hold one dispatch to what was read for it. A proposal carries none of them. */
+const dispatchPins = ['expectedDescriptor', 'operationId', 'expectedRevision'];
+
 function hasDispatchPin(request: ResourceActionProposal): boolean {
-  return Object.prototype.hasOwnProperty.call(request, 'expectedDescriptor') ||
-    Object.prototype.hasOwnProperty.call(request, 'operationId');
+  return dispatchPins.some((pin) => Object.prototype.hasOwnProperty.call(request, pin));
 }
 
 function hasCanonicalTarget({ route, reference, typeTarget }: WireProposalTarget): boolean {
@@ -25,14 +33,23 @@ function hasCanonicalTarget({ route, reference, typeTarget }: WireProposalTarget
     }
 
     // Go's value-typed Reference may serialize an empty address alongside TypeTarget.
-    return reference === undefined || (
-      reference.incarnation === undefined &&
-      address?.provider === '' && address.authority === '' && address.type === '' &&
-      address.id === '' && (address.scope?.length ?? 0) === 0
+    return (
+      reference === undefined ||
+      (reference.incarnation === undefined &&
+        address?.provider === '' &&
+        address.authority === '' &&
+        address.type === '' &&
+        address.id === '' &&
+        (address.scope?.length ?? 0) === 0)
     );
   }
-  return address !== undefined && address.provider !== '' && address.authority !== '' &&
-    address.type !== '' && address.id !== '';
+  return (
+    address !== undefined &&
+    address.provider !== '' &&
+    address.authority !== '' &&
+    address.type !== '' &&
+    address.id !== ''
+  );
 }
 
 function projectList<T>(source: T[], project: (item: T) => T | undefined): T[] {
@@ -50,15 +67,16 @@ function projectList<T>(source: T[], project: (item: T) => T | undefined): T[] {
 }
 
 /** Presentation intents propose actions; only fresh discovery may pin a dispatch. */
-export function projectActivityPresentation(presentation: ActivityPresentation): ActivityPresentation {
+export function projectActivityPresentation(
+  presentation: ActivityPresentation,
+): ActivityPresentation {
   if (!presentation.actions) return presentation;
-  const actions = projectList(presentation.actions, action => {
+  const actions = projectList(presentation.actions, (action) => {
     if (action.kind !== 'resource-action') return action;
     if (!hasCanonicalTarget(action.intent.request)) return undefined;
     if (!hasDispatchPin(action.intent.request)) return action;
     const request = { ...action.intent.request };
-    Reflect.deleteProperty(request, 'expectedDescriptor');
-    Reflect.deleteProperty(request, 'operationId');
+    dispatchPins.forEach((pin) => Reflect.deleteProperty(request, pin));
     return { ...action, intent: { ...action.intent, request } };
   });
   return actions === presentation.actions ? presentation : { ...presentation, actions };
@@ -69,7 +87,9 @@ export function projectActivityRecord(record: ActivityRecord): ActivityRecord {
   return presentation === record.presentation ? record : { ...record, presentation };
 }
 
-export function projectActivityRecords<T extends ActivitySnapshot | ActivityChange>(snapshot: T): T {
+export function projectActivityRecords<T extends ActivitySnapshot | ActivityChange>(
+  snapshot: T,
+): T {
   if (!snapshot.records) return snapshot;
   const records = projectList(snapshot.records, projectActivityRecord);
   return records === snapshot.records ? snapshot : { ...snapshot, records };
@@ -79,7 +99,9 @@ export function assertActivityProposals(presentation: ActivityPresentation | und
   if (!presentation?.actions) return;
   for (const action of presentation.actions) {
     if (action.kind === 'resource-action' && hasDispatchPin(action.intent.request)) {
-      throw new TypeError('Activity action proposals cannot carry a descriptor pin or operation ID.');
+      throw new TypeError(
+        'Activity action proposals cannot carry a descriptor pin or operation ID.',
+      );
     }
   }
 }

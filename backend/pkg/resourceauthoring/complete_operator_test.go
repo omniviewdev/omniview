@@ -23,11 +23,14 @@ func concat(lists ...[]string) []string {
 	return out
 }
 
-func mustApply(t *testing.T, source string, edit Edit) string {
+// mustApply returns source with the edit applied, and holds the edit to the wire contract: UTF-8 byte offsets on scalar boundaries, in order.
+func mustApply(t testing.TB, source string, edit Edit) string {
 	t.Helper()
-	out, err := ApplyEdit(source, edit)
-	require.NoError(t, err)
-	return out
+	require.Equal(t, UnitUTF8Byte, edit.Unit)
+	require.NoError(t, ValidateOffset(source, edit.Start))
+	require.NoError(t, ValidateOffset(source, edit.End))
+	require.LessOrEqual(t, edit.Start, edit.End)
+	return source[:edit.Start] + edit.Text + source[edit.End:]
 }
 
 // Types govern operators: a string offers string calls, an integer does not;

@@ -8,6 +8,8 @@
  * store leaves.
  */
 
+import { tellAll } from '../../shared/listen';
+
 /** What a formatter says about a date at one instant. */
 export type AgeLabel = {
   readonly text: string;
@@ -71,11 +73,13 @@ type Pending = { readonly handle: unknown; readonly at: number };
 
 export function createAgeClock(options: AgeClockOptions = {}): AgeClock {
   const readNow = options.now ?? (() => Date.now());
-  const setTimer = options.setTimeout ?? ((handler, delay) => globalThis.setTimeout(handler, delay));
+  const setTimer =
+    options.setTimeout ?? ((handler, delay) => globalThis.setTimeout(handler, delay));
   // The type of a handle is the supplier's: `clearTimeout` is given only what `setTimeout` returned.
-  const clearTimer = (options.clearTimeout ?? ((handle: never) => {
-    globalThis.clearTimeout(handle);
-  })) as (handle: unknown) => void;
+  const clearTimer = (options.clearTimeout ??
+    ((handle: never) => {
+      globalThis.clearTimeout(handle);
+    })) as (handle: unknown) => void;
   const getDocument = (): AgeClockDocument | undefined =>
     options.document ?? (typeof document === 'undefined' ? undefined : document);
 
@@ -200,9 +204,7 @@ export function createAgeClock(options: AgeClockOptions = {}): AgeClock {
         }
 
         text = label.text;
-        for (const listener of [...listeners]) {
-          listener();
-        }
+        tellAll(listeners);
       },
       subscribe(listener) {
         listeners.add(listener);
@@ -235,13 +237,15 @@ export function createAgeClock(options: AgeClockOptions = {}): AgeClock {
   // Stores are held weakly: one that no cell holds any more (a render that never committed, an unmounted cell) is collected, and
   // its key is dropped from the map.
   const byFormatter = new WeakMap<AgeFormatter, Map<number, WeakRef<Entry>>>();
-  const keys = new FinalizationRegistry<{ readonly stores: Map<number, WeakRef<Entry>>; readonly timestamp: number; readonly ref: WeakRef<Entry> }>(
-    ({ stores, timestamp, ref }) => {
-      if (stores.get(timestamp) === ref) {
-        stores.delete(timestamp);
-      }
-    },
-  );
+  const keys = new FinalizationRegistry<{
+    readonly stores: Map<number, WeakRef<Entry>>;
+    readonly timestamp: number;
+    readonly ref: WeakRef<Entry>;
+  }>(({ stores, timestamp, ref }) => {
+    if (stores.get(timestamp) === ref) {
+      stores.delete(timestamp);
+    }
+  });
 
   return {
     store(timestamp, formatter) {

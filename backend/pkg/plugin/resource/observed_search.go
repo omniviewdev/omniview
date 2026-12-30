@@ -311,11 +311,6 @@ func (s *ObservedResourceSearch) resolve(ctx context.Context, principal invocati
 	if !current {
 		return out, unavailableObservedSearchResult()
 	}
-	// A matching address alone cannot verify the instance the window saw.
-	if claim.reference.Incarnation == nil {
-		c.rejectObservedClaim(ctx, &claim, false)
-		return out, unavailableObservedSearchResult()
-	}
 	// Get independently admits the exact reference and pins the catalog
 	// revision as well as the expected native generation and route epoch.
 	get := resourcev2.GetRequest{Route: route, Reference: copySourceReference(claim.reference), Representation: claim.representation}
@@ -339,8 +334,10 @@ func (s *ObservedResourceSearch) resolve(ctx context.Context, principal invocati
 		c.retireFailedObservedGet(ctx, &claim, read, check.contradicted, err)
 		return out, unavailableObservedSearchResult()
 	}
+	// The instance the window saw, where its record states one, else the record at its address that still states none. A type that states no incarnation says nothing of a replacement, so its page shows what is at the address now.
 	if record.AddressKey != claim.hit.AddressKey || !sameIncarnation(record.Record.Reference.Incarnation, claim.reference.Incarnation) {
-		c.rejectObservedClaim(ctx, &claim, record.AddressKey == claim.hit.AddressKey)
+		// A claim that states no incarnation is not contradicted by a record that states one: to retire every observation at the address would retire that record's own.
+		c.rejectObservedClaim(ctx, &claim, record.AddressKey == claim.hit.AddressKey && claim.reference.Incarnation != nil)
 		return out, unavailableObservedSearchResult()
 	}
 	if !s.allowResolution(ctx, &claim, resolveTarget) {

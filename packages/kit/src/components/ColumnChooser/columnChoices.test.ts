@@ -3,11 +3,27 @@
 import { describe, expect, it } from 'vitest';
 import { resolveColumns } from '../DataTable/resolveColumns';
 import type { DataTableColumn, DataTableLayout } from '../DataTable/types';
-import { canReset, chosenOnly, moved, readChoices, reset, sized, toggled, withOffered, type Choices } from './columnChoices';
+import {
+  canReset,
+  chosenOnly,
+  moved,
+  readChoices,
+  reset,
+  sized,
+  toggled,
+  withOffered,
+  type Choices,
+} from './columnChoices';
 
 type Row = { readonly key: string };
 
-const column = (id: string, more: Partial<DataTableColumn<Row>> = {}): DataTableColumn<Row> => ({ id, header: id, fit: 'flex', cell: () => id, ...more });
+const column = (id: string, more: Partial<DataTableColumn<Row>> = {}): DataTableColumn<Row> => ({
+  id,
+  header: id,
+  fit: 'flex',
+  cell: () => id,
+  ...more,
+});
 
 const kind = column('kind', { fit: 'fixed', width: 24 });
 const name = column('name', { fit: 'id' });
@@ -16,10 +32,21 @@ const status = column('status');
 const node = column('node', { defaultHidden: true });
 const age = column('age', { fit: 'fixed', width: 59 });
 const actions = column('actions', { fit: 'fixed', width: 40, hideHeader: true });
-const declared: ReadonlyArray<DataTableColumn<Row>> = [kind, name, ready, status, node, age, actions];
+const declared: ReadonlyArray<DataTableColumn<Row>> = [
+  kind,
+  name,
+  ready,
+  status,
+  node,
+  age,
+  actions,
+];
 
 const ids = (list: ReadonlyArray<{ readonly id: string }>) => list.map((entry) => entry.id);
-const tableIds = (columns: ReadonlyArray<DataTableColumn<Row>>, layout: DataTableLayout | undefined) => ids(resolveColumns(columns, layout));
+const tableIds = (
+  columns: ReadonlyArray<DataTableColumn<Row>>,
+  layout: DataTableLayout | undefined,
+) => ids(resolveColumns(columns, layout));
 
 describe('readChoices', () => {
   it('lists the columns in the order the table keeps them, the lead and the identity first, and not the commands column', () => {
@@ -36,7 +63,10 @@ describe('readChoices', () => {
   });
 
   it('draws a column the person has not seen as its declaration says, and the identity and the required ones always', () => {
-    const choices = readChoices([name, ready, { ...status, required: true }, node], { order: ['name'], hidden: ['name', 'status', 'ready'] });
+    const choices = readChoices([name, ready, { ...status, required: true }, node], {
+      order: ['name'],
+      hidden: ['name', 'status', 'ready'],
+    });
 
     // `ready` is unseen (not in `order`), so `hidden` does not apply to it; `status` is required; `node` is unseen and hidden by default.
     expect(choices.rows.map((row) => [row.id, row.shown, row.required])).toEqual([
@@ -48,7 +78,10 @@ describe('readChoices', () => {
   });
 
   it('draws a column the person has seen unless `hidden` names it, whatever its default is', () => {
-    const choices = readChoices(declared, { order: ['name', 'node', 'ready', 'status', 'age'], hidden: ['ready'] });
+    const choices = readChoices(declared, {
+      order: ['name', 'node', 'ready', 'status', 'age'],
+      hidden: ['ready'],
+    });
 
     expect(choices.rows.filter((row) => !row.shown).map((row) => row.id)).toEqual(['ready']);
     expect(choices.rows.find((row) => row.id === 'node')?.shown).toBe(true);
@@ -57,11 +90,21 @@ describe('readChoices', () => {
   it('places the columns the person has not seen after the column declared before them, and lists what they chose in their order', () => {
     const choices = readChoices(declared, { order: ['name', 'age', 'ready'], hidden: ['ready'] });
 
-    expect(choices.rows.map((row) => row.id)).toEqual(['kind', 'name', 'age', 'ready', 'status', 'node']);
+    expect(choices.rows.map((row) => row.id)).toEqual([
+      'kind',
+      'name',
+      'age',
+      'ready',
+      'status',
+      'node',
+    ]);
   });
 
   it('lists an id the person has seen that the table does not declare now, last, and keeps it in the order it writes where it was', () => {
-    const choices = readChoices(declared, { order: ['name', 'labels:app', 'ready', 'status', 'age', 'node'], hidden: ['node'] });
+    const choices = readChoices(declared, {
+      order: ['name', 'labels:app', 'ready', 'status', 'age', 'node'],
+      hidden: ['node'],
+    });
 
     expect(choices.rows.map((row) => [row.id, row.kind])).toEqual([
       ['kind', 'lead'],
@@ -76,7 +119,7 @@ describe('readChoices', () => {
     expect(choices.order).toEqual(['kind', 'name', 'labels:app', 'ready', 'status', 'age', 'node']);
   });
 
-  it('leaves the commands column out of what it writes, wherever the person\'s list had it', () => {
+  it("leaves the commands column out of what it writes, wherever the person's list had it", () => {
     const choices = readChoices(declared, { order: ['name', 'actions', 'ready'] });
 
     expect(choices.order).not.toContain('actions');
@@ -84,13 +127,26 @@ describe('readChoices', () => {
   });
 
   it('takes a column that can be sorted, though it has no word to show, for a column and not for the commands', () => {
-    const sortable = column('sortable', { fit: 'fixed', width: 40, hideHeader: true, sortKey: () => 1 });
+    const sortable = column('sortable', {
+      fit: 'fixed',
+      width: 40,
+      hideHeader: true,
+      sortKey: () => 1,
+    });
 
-    expect(readChoices([name, sortable], undefined).rows.map((row) => row.id)).toEqual(['name', 'sortable']);
+    expect(readChoices([name, sortable], undefined).rows.map((row) => row.id)).toEqual([
+      'name',
+      'sortable',
+    ]);
   });
 
   it('names the groups in the order the columns declare them', () => {
-    const grouped = [{ ...name, group: 'Fields' }, { ...ready, group: 'Tags' }, { ...status, group: 'Fields' }, age];
+    const grouped = [
+      { ...name, group: 'Fields' },
+      { ...ready, group: 'Tags' },
+      { ...status, group: 'Fields' },
+      age,
+    ];
 
     expect(readChoices(grouped, undefined).groups).toEqual(['Fields', 'Tags']);
     expect(readChoices(declared, undefined).groups).toEqual([]);
@@ -101,30 +157,70 @@ describe('toggled', () => {
   it('writes the whole choice on the first change, so that a column the person has not seen keeps its default', () => {
     const next = toggled(readChoices(declared, undefined), undefined, 'status');
 
-    expect(next).toEqual({ order: ['kind', 'name', 'ready', 'status', 'node', 'age'], hidden: ['status', 'node'] });
+    expect(next).toEqual({
+      order: ['kind', 'name', 'ready', 'status', 'node', 'age'],
+      hidden: ['status', 'node'],
+    });
     // Hiding `status` did not show `node`, which was hidden by default: the table agrees.
     expect(tableIds(declared, next)).toEqual(['kind', 'name', 'ready', 'age', 'actions']);
   });
 
   it('shows a column that is hidden, and a column added later does not undo it', () => {
     const first = toggled(readChoices(declared, undefined), undefined, 'node');
-    expect(first).toEqual({ order: ['kind', 'name', 'ready', 'status', 'node', 'age'], hidden: [] });
+    expect(first).toEqual({
+      order: ['kind', 'name', 'ready', 'status', 'node', 'age'],
+      hidden: [],
+    });
 
     // A plugin adds a column hidden by default, and one drawn by default, after the person chose.
-    const plugin = [kind, name, ready, column('queue'), status, column('owner', { defaultHidden: true }), node, age, actions];
-    expect(tableIds(plugin, first)).toEqual(['kind', 'name', 'ready', 'queue', 'status', 'node', 'age', 'actions']);
+    const plugin = [
+      kind,
+      name,
+      ready,
+      column('queue'),
+      status,
+      column('owner', { defaultHidden: true }),
+      node,
+      age,
+      actions,
+    ];
+    expect(tableIds(plugin, first)).toEqual([
+      'kind',
+      'name',
+      'ready',
+      'queue',
+      'status',
+      'node',
+      'age',
+      'actions',
+    ]);
     const second = toggled(readChoices(plugin, first), first, 'age');
-    expect(tableIds(plugin, second)).toEqual(['kind', 'name', 'ready', 'queue', 'status', 'node', 'actions']);
+    expect(tableIds(plugin, second)).toEqual([
+      'kind',
+      'name',
+      'ready',
+      'queue',
+      'status',
+      'node',
+      'actions',
+    ]);
   });
 
   it('keeps the widths, and any other key, of the layout it is given', () => {
-    const next = toggled(readChoices(declared, { widths: { status: 200 } }), { widths: { status: 200 } }, 'age');
+    const next = toggled(
+      readChoices(declared, { widths: { status: 200 } }),
+      { widths: { status: 200 } },
+      'age',
+    );
 
     expect(next?.widths).toEqual({ status: 200 });
   });
 
   it('writes the very lists the layout holds when it holds what it would write, so that nothing that compares them sees a change', () => {
-    const layout: DataTableLayout = { order: ['kind', 'name', 'ready', 'status', 'node', 'age'], hidden: ['node', 'status'] };
+    const layout: DataTableLayout = {
+      order: ['kind', 'name', 'ready', 'status', 'node', 'age'],
+      hidden: ['node', 'status'],
+    };
     // `status` is hidden by the layout; showing it leaves `order` as it is, and `hidden` is new.
     const next = toggled(readChoices(declared, layout), layout, 'status');
 
@@ -143,7 +239,10 @@ describe('toggled', () => {
   });
 
   it('hides a column that is not offered now and shown, and cannot show one that is not offered and hidden', () => {
-    const layout: DataTableLayout = { order: ['name', 'gone', 'dropped', 'ready'], hidden: ['dropped'] };
+    const layout: DataTableLayout = {
+      order: ['name', 'gone', 'dropped', 'ready'],
+      hidden: ['dropped'],
+    };
     const choices = readChoices(declared, layout);
 
     const hidden = toggled(choices, layout, 'gone');
@@ -159,7 +258,10 @@ describe('moved', () => {
   it('moves a column before another, and the unseen defaults come along', () => {
     const next = moved(choices, undefined, 'age', { before: 'ready' });
 
-    expect(next).toEqual({ order: ['kind', 'name', 'age', 'ready', 'status', 'node'], hidden: ['node'] });
+    expect(next).toEqual({
+      order: ['kind', 'name', 'age', 'ready', 'status', 'node'],
+      hidden: ['node'],
+    });
     expect(tableIds(declared, next)).toEqual(['kind', 'name', 'age', 'ready', 'status', 'actions']);
   });
 
@@ -186,7 +288,14 @@ describe('moved', () => {
     expect(moved(choices, undefined, 'ready', { after: 'kind' })).toBeUndefined();
     expect(moved(choices, undefined, 'ready', { before: 'actions' })).toBeUndefined();
     // After the identity is the first place there is.
-    expect(moved(choices, undefined, 'age', { after: 'name' })?.order).toEqual(['kind', 'name', 'age', 'ready', 'status', 'node']);
+    expect(moved(choices, undefined, 'age', { after: 'name' })?.order).toEqual([
+      'kind',
+      'name',
+      'age',
+      'ready',
+      'status',
+      'node',
+    ]);
   });
 
   it('changes nothing for a move that leaves the column where it is', () => {
@@ -197,7 +306,10 @@ describe('moved', () => {
   });
 
   it('keeps an id the table does not declare now where it was, between the columns it was between', () => {
-    const layout: DataTableLayout = { order: ['name', 'ready', 'gone', 'status', 'age', 'node'], hidden: ['node'] };
+    const layout: DataTableLayout = {
+      order: ['name', 'ready', 'gone', 'status', 'age', 'node'],
+      hidden: ['node'],
+    };
     const next = moved(readChoices(declared, layout), layout, 'age', { before: 'ready' });
 
     expect(next?.order).toEqual(['kind', 'name', 'age', 'ready', 'gone', 'status', 'node']);
@@ -205,7 +317,9 @@ describe('moved', () => {
   });
 
   it('keeps the widths', () => {
-    expect(moved(choices, { widths: { age: 90 } }, 'age', { before: 'ready' })?.widths).toEqual({ age: 90 });
+    expect(moved(choices, { widths: { age: 90 } }, 'age', { before: 'ready' })?.widths).toEqual({
+      age: 90,
+    });
   });
 });
 
@@ -213,12 +327,20 @@ describe('sized', () => {
   it('writes the whole choice with the widths, as a toggle does: the first width of a layout with no choice writes the declared order, and what is hidden by default hidden', () => {
     const next = sized(readChoices(declared, undefined), undefined, { status: 200 });
 
-    expect(next).toEqual({ order: ['kind', 'name', 'ready', 'status', 'node', 'age'], hidden: ['node'], widths: { status: 200 } });
+    expect(next).toEqual({
+      order: ['kind', 'name', 'ready', 'status', 'node', 'age'],
+      hidden: ['node'],
+      widths: { status: 200 },
+    });
     expect(tableIds(declared, next)).toEqual(tableIds(declared, undefined));
   });
 
   it('keeps what the person chose, and writes the very lists the layout holds when they say what it would write', () => {
-    const layout: DataTableLayout = { order: ['kind', 'name', 'age', 'ready', 'status', 'node'], hidden: ['status'], widths: { age: 90 } };
+    const layout: DataTableLayout = {
+      order: ['kind', 'name', 'age', 'ready', 'status', 'node'],
+      hidden: ['status'],
+      widths: { age: 90 },
+    };
     const next = sized(readChoices(declared, layout), layout, { age: 90, ready: 100 });
 
     expect(next.order).toBe(layout.order);
@@ -226,14 +348,23 @@ describe('sized', () => {
     expect(next.widths).toEqual({ age: 90, ready: 100 });
   });
 
-  it('puts the widths it is given in place of the layout\'s, which is how a width is dropped', () => {
-    const layout: DataTableLayout = { order: ['kind', 'name', 'ready', 'status', 'node', 'age'], hidden: ['node'], widths: { age: 90, ready: 100 } };
+  it("puts the widths it is given in place of the layout's, which is how a width is dropped", () => {
+    const layout: DataTableLayout = {
+      order: ['kind', 'name', 'ready', 'status', 'node', 'age'],
+      hidden: ['node'],
+      widths: { age: 90, ready: 100 },
+    };
 
-    expect(sized(readChoices(declared, layout), layout, { ready: 100 }).widths).toEqual({ ready: 100 });
+    expect(sized(readChoices(declared, layout), layout, { ready: 100 }).widths).toEqual({
+      ready: 100,
+    });
   });
 
   it('keeps an id the table does not declare now where it was, hidden or not, as a move does', () => {
-    const layout: DataTableLayout = { order: ['name', 'gone', 'ready', 'status', 'age', 'node'], hidden: ['gone', 'node'] };
+    const layout: DataTableLayout = {
+      order: ['name', 'gone', 'ready', 'status', 'age', 'node'],
+      hidden: ['gone', 'node'],
+    };
     const next = sized(readChoices(declared, layout), layout, { status: 120 });
 
     expect(next.order).toEqual(['kind', 'name', 'gone', 'ready', 'status', 'age', 'node']);
@@ -242,8 +373,12 @@ describe('sized', () => {
 });
 
 describe('reset', () => {
-  it('forgets what is drawn and in which order, and keeps the widths, as the mock\'s reset does: the widths are written with the declared order and what is hidden by default, hidden', () => {
-    expect(reset(declared, { order: ['name'], hidden: ['age'], widths: { name: 200 } })).toEqual({ order: ['kind', 'name', 'ready', 'status', 'node', 'age'], hidden: ['node'], widths: { name: 200 } });
+  it("forgets what is drawn and in which order, and keeps the widths, as the mock's reset does: the widths are written with the declared order and what is hidden by default, hidden", () => {
+    expect(reset(declared, { order: ['name'], hidden: ['age'], widths: { name: 200 } })).toEqual({
+      order: ['kind', 'name', 'ready', 'status', 'node', 'age'],
+      hidden: ['node'],
+      widths: { name: 200 },
+    });
   });
 
   it('says nothing when there is no width to keep', () => {
@@ -265,16 +400,34 @@ describe('reset', () => {
     const written = sized(readChoices(declared, undefined), undefined, { status: 200 });
 
     expect(canReset(declared, written)).toBe(false);
-    expect(canReset(declared, reset(declared, { order: ['name', 'age'], hidden: ['age'], widths: { status: 200 } }))).toBe(false);
+    expect(
+      canReset(
+        declared,
+        reset(declared, { order: ['name', 'age'], hidden: ['age'], widths: { status: 200 } }),
+      ),
+    ).toBe(false);
   });
 
   it('draws what the declarations say afterwards, and no width brings a column back or moves one', () => {
-    const layout: DataTableLayout = { order: ['name', 'age'], hidden: ['age'], widths: { name: 200, node: 90 } };
+    const layout: DataTableLayout = {
+      order: ['name', 'age'],
+      hidden: ['age'],
+      widths: { name: 200, node: 90 },
+    };
 
     expect(tableIds(declared, layout)).not.toContain('age');
-    expect(tableIds(declared, reset(declared, layout))).toEqual(['kind', 'name', 'ready', 'status', 'age', 'actions']);
+    expect(tableIds(declared, reset(declared, layout))).toEqual([
+      'kind',
+      'name',
+      'ready',
+      'status',
+      'age',
+      'actions',
+    ]);
     // `node` is hidden by default and has a width the person gave it when it was shown: the width does not show it.
-    expect(readChoices(declared, reset(declared, layout)).rows.find((row) => row.id === 'node')?.shown).toBe(false);
+    expect(
+      readChoices(declared, reset(declared, layout)).rows.find((row) => row.id === 'node')?.shown,
+    ).toBe(false);
   });
 });
 
@@ -292,7 +445,8 @@ describe('agreement with the table', () => {
     };
   }
 
-  const pick = <T>(next: () => number, list: readonly T[]): T | undefined => list[Math.floor(next() * list.length)];
+  const pick = <T>(next: () => number, list: readonly T[]): T | undefined =>
+    list[Math.floor(next() * list.length)];
 
   function world(next: () => number) {
     const count = 2 + Math.floor(next() * 7);
@@ -312,20 +466,29 @@ describe('agreement with the table', () => {
 
     const every = [...columns.map((one) => one.id), 'gone-1', 'gone-2'];
     const kept = every.filter(() => next() < 0.6);
-    const order = kept.map((id) => ({ id, at: next() })).sort((a, b) => a.at - b.at).map((entry) => entry.id);
+    const order = kept
+      .map((id) => ({ id, at: next() }))
+      .sort((a, b) => a.at - b.at)
+      .map((entry) => entry.id);
     const hidden = [...order, 'c-unseen'].filter(() => next() < 0.4);
     const layout: DataTableLayout | undefined = next() < 0.15 ? undefined : { order, hidden };
     return { columns, commands, layout };
   }
 
-  const expectedDrawn = (choices: Choices, commands: boolean, flip?: string) =>
-    [...choices.rows.filter((row) => row.kind !== 'missing' && (row.id === flip ? !row.shown : row.shown)).map((row) => row.id), ...(commands ? ['actions'] : [])];
+  const expectedDrawn = (choices: Choices, commands: boolean, flip?: string) => [
+    ...choices.rows
+      .filter((row) => row.kind !== 'missing' && (row.id === flip ? !row.shown : row.shown))
+      .map((row) => row.id),
+    ...(commands ? ['actions'] : []),
+  ];
 
   it('lists as drawn, in order, the columns the table draws', () => {
     for (let seed = 0; seed < 400; seed += 1) {
       const { columns, commands, layout } = world(random(seed));
       const choices = readChoices(columns, layout);
-      expect(expectedDrawn(choices, commands), `seed ${String(seed)}`).toEqual(tableIds(columns, layout));
+      expect(expectedDrawn(choices, commands), `seed ${String(seed)}`).toEqual(
+        tableIds(columns, layout),
+      );
     }
   });
 
@@ -334,7 +497,10 @@ describe('agreement with the table', () => {
       const next = random(seed + 20_000);
       const { columns, layout } = world(next);
       const id = pick(next, [...columns.map((one) => one.id), 'gone-1']);
-      const after = sized(readChoices(columns, layout), layout, { ...layout?.widths, ...(id === undefined ? {} : { [id]: 120 }) });
+      const after = sized(readChoices(columns, layout), layout, {
+        ...layout?.widths,
+        ...(id === undefined ? {} : { [id]: 120 }),
+      });
       const label = `seed ${String(seed)}`;
       expect(tableIds(columns, after), label).toEqual(tableIds(columns, layout));
       // What the person had chosen about an id the table does not declare now is kept (the commands column, which is never in an order, is the one id that goes).
@@ -376,12 +542,24 @@ describe('agreement with the table', () => {
           expect(after !== undefined, label).toBe(flips);
           expected = expectedDrawn(choices, commands, flips ? row.id : undefined);
         } else {
-          after = moved(choices, layout, row.id, before ? { before: anchor.id } : { after: anchor.id });
+          after = moved(
+            choices,
+            layout,
+            row.id,
+            before ? { before: anchor.id } : { after: anchor.id },
+          );
           const listed = choices.rows.filter((one) => one.kind !== 'missing');
           const rest = listed.filter((one) => one.id !== row.id);
-          const target = row.id === anchor.id ? -1 : rest.findIndex((one) => one.id === anchor.id) + (before ? 0 : 1);
-          const arranged = target < 0 ? listed : [...rest.slice(0, target), row, ...rest.slice(target)];
-          expected = [...arranged.filter((one) => one.shown).map((one) => one.id), ...(commands ? ['actions'] : [])];
+          const target =
+            row.id === anchor.id
+              ? -1
+              : rest.findIndex((one) => one.id === anchor.id) + (before ? 0 : 1);
+          const arranged =
+            target < 0 ? listed : [...rest.slice(0, target), row, ...rest.slice(target)];
+          expected = [
+            ...arranged.filter((one) => one.shown).map((one) => one.id),
+            ...(commands ? ['actions'] : []),
+          ];
           // A move that leaves the order as it is writes nothing.
           expect(after === undefined, label).toBe(ids(arranged).join() === ids(listed).join());
         }
@@ -407,9 +585,26 @@ describe('withOffered', () => {
   const env = { id: 'tags:env', header: 'env', group: 'Tags' };
 
   it('puts the offered columns after the declared ones and before the commands column, hidden by default, once each, and names them', () => {
-    const { columns, extra } = withOffered(declared, [team, env, team, { id: 'status', header: 'again' }]);
-    expect(ids(columns)).toEqual(['kind', 'name', 'ready', 'status', 'node', 'age', 'tags:team', 'tags:env', 'actions']);
-    expect(columns.filter((one) => extra.has(one.id)).every((one) => one.defaultHidden === true)).toBe(true);
+    const { columns, extra } = withOffered(declared, [
+      team,
+      env,
+      team,
+      { id: 'status', header: 'again' },
+    ]);
+    expect(ids(columns)).toEqual([
+      'kind',
+      'name',
+      'ready',
+      'status',
+      'node',
+      'age',
+      'tags:team',
+      'tags:env',
+      'actions',
+    ]);
+    expect(
+      columns.filter((one) => extra.has(one.id)).every((one) => one.defaultHidden === true),
+    ).toBe(true);
     expect([...extra]).toEqual(['tags:team', 'tags:env']);
   });
 
@@ -422,25 +617,45 @@ describe('withOffered', () => {
 
 describe('chosenOnly', () => {
   const extra = new Set(['tags:team', 'tags:env']);
-  const offered = withOffered(declared, [{ id: 'tags:team', header: 'team' }, { id: 'tags:env', header: 'env' }]).columns;
+  const offered = withOffered(declared, [
+    { id: 'tags:team', header: 'team' },
+    { id: 'tags:env', header: 'env' },
+  ]).columns;
 
   it('keeps the offered column the person showed and leaves out the ones they did not choose', () => {
     const choices = readChoices(offered, undefined);
     const next = chosenOnly(toggled(choices, undefined, 'tags:team')!, extra, undefined);
-    expect(next).toEqual({ order: ['kind', 'name', 'ready', 'status', 'node', 'age', 'tags:team'], hidden: ['node'] });
+    expect(next).toEqual({
+      order: ['kind', 'name', 'ready', 'status', 'node', 'age', 'tags:team'],
+      hidden: ['node'],
+    });
   });
 
   it('keeps an offered column the layout named already, shown or hidden', () => {
-    const layout: DataTableLayout = { order: ['kind', 'name', 'ready', 'status', 'node', 'age', 'tags:team', 'tags:env'], hidden: ['node', 'tags:env'] };
+    const layout: DataTableLayout = {
+      order: ['kind', 'name', 'ready', 'status', 'node', 'age', 'tags:team', 'tags:env'],
+      hidden: ['node', 'tags:env'],
+    };
     const next = chosenOnly(toggled(readChoices(offered, layout), layout, 'ready')!, extra, layout);
     expect(next).toEqual({ order: layout.order, hidden: ['ready', 'node', 'tags:env'] });
   });
 
   it('says nothing for a change that leaves the layout as it was once the unchosen columns are out', () => {
-    const layout: DataTableLayout = { order: ['kind', 'name', 'ready', 'status', 'node', 'age', 'tags:team'], hidden: ['node'] };
+    const layout: DataTableLayout = {
+      order: ['kind', 'name', 'ready', 'status', 'node', 'age', 'tags:team'],
+      hidden: ['node'],
+    };
     const choices = readChoices(offered, layout);
     const next = moved(choices, layout, 'tags:team', { after: 'tags:env' })!;
     expect(next.order?.at(-1)).toBe('tags:team');
     expect(chosenOnly(next, extra, layout)).toBeUndefined();
+  });
+});
+
+describe('reset', () => {
+  it('keeps the row buttons of the layout: they are not columns', () => {
+    expect(
+      reset([{ id: 'a', header: 'A' }], { order: ['a'], hidden: ['a'], rowButtons: ['x'] }),
+    ).toEqual({ rowButtons: ['x'] });
   });
 });

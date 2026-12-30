@@ -10,7 +10,40 @@ import { Create as $Create } from "@wailsio/runtime";
 import * as config$0 from "../../../../../plugin-sdk/pkg/config/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as types$0 from "../../../../../plugin-sdk/pkg/types/models.js";
+import * as capability$0 from "../../../../../plugin-sdk/pkg/types/capability/models.js";
+
+/**
+ * AccessPair is an operation on a type of an owner, as the manifest of the plugin that asks writes them.
+ */
+export class AccessPair {
+    "operation": string;
+    "type": string;
+
+    /**
+     * Partly says of a group that the owner exports some of it.
+     */
+    "partly"?: boolean;
+
+    /** Creates a new AccessPair instance. */
+    constructor($$source: Partial<AccessPair> = {}) {
+        if (!("operation" in $$source)) {
+            this["operation"] = "";
+        }
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new AccessPair instance from a string or object.
+     */
+    static createFrom($$source: any = {}): AccessPair {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new AccessPair($$parsedSource as Partial<AccessPair>);
+    }
+}
 
 /**
  * ArchiveProvenance is an install receipt issued by the host, never by plugin.yaml.
@@ -38,6 +71,39 @@ export class ArchiveProvenance {
     static createFrom($$source: any = {}): ArchiveProvenance {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new ArchiveProvenance($$parsedSource as Partial<ArchiveProvenance>);
+    }
+}
+
+/**
+ * ConnectionAccess is what a plugin gets of one owner's connections: the pairs that the grant of the two manifests
+ * gives, made by the function that makes the grant. Empty pairs mean that nothing is given.
+ */
+export class ConnectionAccess {
+    "plugin": string;
+    "pairs": AccessPair[];
+
+    /** Creates a new ConnectionAccess instance. */
+    constructor($$source: Partial<ConnectionAccess> = {}) {
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+        if (!("pairs" in $$source)) {
+            this["pairs"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ConnectionAccess instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ConnectionAccess {
+        const $$createField1_0 = $$createType1;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("pairs" in $$parsedSource) {
+            $$parsedSource["pairs"] = $$createField1_0($$parsedSource["pairs"]);
+        }
+        return new ConnectionAccess($$parsedSource as Partial<ConnectionAccess>);
     }
 }
 
@@ -70,7 +136,64 @@ export class ExtensionSource {
 }
 
 /**
- * Incompatibility is why the host refused a plugin by protocol number, as numbers and nothing else: public-safe values that travel to the window with the event (`plugin/unloaded`) and in the plugin's inventory
+ * HostVersion is a release of Omniview as three numbers, so that no word of a plugin's travels in it.
+ */
+export class HostVersion {
+    "major": number;
+    "minor": number;
+    "patch": number;
+
+    /** Creates a new HostVersion instance. */
+    constructor($$source: Partial<HostVersion> = {}) {
+        if (!("major" in $$source)) {
+            this["major"] = 0;
+        }
+        if (!("minor" in $$source)) {
+            this["minor"] = 0;
+        }
+        if (!("patch" in $$source)) {
+            this["patch"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new HostVersion instance from a string or object.
+     */
+    static createFrom($$source: any = {}): HostVersion {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new HostVersion($$parsedSource as Partial<HostVersion>);
+    }
+}
+
+/**
+ * IDRefusal is why the host refused a plugin by its ID: the sentence of the rule that the ID breaks (ident.CheckPluginID), which holds no text of the ID. It rides the plugin's inventory entry
+ * (PluginInfo.IDRefused); the event that tells the window the load failed carries only a code (plugin.UnloadIDRefused).
+ */
+export class IDRefusal {
+    "rule": string;
+
+    /** Creates a new IDRefusal instance. */
+    constructor($$source: Partial<IDRefusal> = {}) {
+        if (!("rule" in $$source)) {
+            this["rule"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new IDRefusal instance from a string or object.
+     */
+    static createFrom($$source: any = {}): IDRefusal {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new IDRefusal($$parsedSource as Partial<IDRefusal>);
+    }
+}
+
+/**
+ * Incompatibility is why the host refused a plugin by protocol number, or for the Omniview its manifest needs, as numbers and nothing else: public-safe values that travel to the window with the event (`plugin/unloaded`) and in the plugin's inventory
  * entry, where the window words them. Nothing of go-plugin's, the plugin's or an error's text is in it.
  */
 export class Incompatibility {
@@ -83,6 +206,34 @@ export class Incompatibility {
      * Accepted is the range of plugin protocols this host runs.
      */
     "accepted": ProtocolRange;
+
+    /**
+     * Wire says that the plugin's protocol is one of these and what it answered or reported over it is of another host's build: it refused the resource wire, or it reports a capability this host no longer has. The
+     * numbers then say nothing to a person.
+     */
+    "wire"?: boolean;
+
+    /**
+     * WaitsFor is the id of the plugin this one reads through, where that one needs an update and this one cannot start before it has it.
+     */
+    "waitsFor"?: string;
+
+    /**
+     * MinOmniview is the oldest Omniview that runs the plugin, or the one it waits for, where this one is older (its manifest's min_ide_version). The protocol numbers then say nothing.
+     */
+    "minOmniview"?: HostVersion | null;
+
+    /**
+     * Contract marks a refusal by the contract.json of this plugin, or of the one it waits for. Which way it does not
+     * fit, and what it lacks, are on the plugin's inventory entry (PluginInfo.unfit), not here: these facts hold no names.
+     */
+    "contract"?: boolean;
+
+    /**
+     * Fit is which way, one of the check's three words (too-new, too-old, missing), so that the window says the right
+     * thing before it has read the inventory again.
+     */
+    "fit"?: string;
 
     /** Creates a new Incompatibility instance. */
     constructor($$source: Partial<Incompatibility> = {}) {
@@ -100,12 +251,137 @@ export class Incompatibility {
      * Creates a new Incompatibility instance from a string or object.
      */
     static createFrom($$source: any = {}): Incompatibility {
-        const $$createField1_0 = $$createType0;
+        const $$createField1_0 = $$createType2;
+        const $$createField4_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("accepted" in $$parsedSource) {
             $$parsedSource["accepted"] = $$createField1_0($$parsedSource["accepted"]);
         }
+        if ("minOmniview" in $$parsedSource) {
+            $$parsedSource["minOmniview"] = $$createField4_0($$parsedSource["minOmniview"]);
+        }
         return new Incompatibility($$parsedSource as Partial<Incompatibility>);
+    }
+}
+
+/**
+ * InterruptedProcess is the process that may still use what an interrupted installation left. Every plugin's program has the same file name, so both are what tells it apart; they are empty where the record of it cannot be read.
+ */
+export class InterruptedProcess {
+    "pid"?: number;
+    "path"?: string;
+
+    /** Creates a new InterruptedProcess instance. */
+    constructor($$source: Partial<InterruptedProcess> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new InterruptedProcess instance from a string or object.
+     */
+    static createFrom($$source: any = {}): InterruptedProcess {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new InterruptedProcess($$parsedSource as Partial<InterruptedProcess>);
+    }
+}
+
+/**
+ * KeptPluginFiles are the folders under the plugins directory that hold what recoveries of one plugin's interrupted installations set aside.
+ */
+export class KeptPluginFiles {
+    "pluginID": string;
+
+    /**
+     * Name is the plugin's name as a package that was kept says it, for one that is no longer listed; empty where none was kept.
+     */
+    "name"?: string;
+    "folders": string[];
+
+    /**
+     * Stays are those of Folders that the uninstall under way leaves: an uninstall deletes the others.
+     */
+    "stays"?: string[];
+
+    /** Creates a new KeptPluginFiles instance. */
+    constructor($$source: Partial<KeptPluginFiles> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("folders" in $$source)) {
+            this["folders"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new KeptPluginFiles instance from a string or object.
+     */
+    static createFrom($$source: any = {}): KeptPluginFiles {
+        const $$createField2_0 = $$createType5;
+        const $$createField3_0 = $$createType5;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("folders" in $$parsedSource) {
+            $$parsedSource["folders"] = $$createField2_0($$parsedSource["folders"]);
+        }
+        if ("stays" in $$parsedSource) {
+            $$parsedSource["stays"] = $$createField3_0($$parsedSource["stays"]);
+        }
+        return new KeptPluginFiles($$parsedSource as Partial<KeptPluginFiles>);
+    }
+}
+
+/**
+ * Lack is one thing a plugin uses that this build does not offer: a surface, or an item of one. Needs and Has are the
+ * revisions where the plugin needs a later one. The names are of the format of facts, which holds no free text.
+ */
+export class Lack {
+    "surface": string;
+    "item"?: string;
+    "needs"?: number;
+    "has"?: number;
+
+    /** Creates a new Lack instance. */
+    constructor($$source: Partial<Lack> = {}) {
+        if (!("surface" in $$source)) {
+            this["surface"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Lack instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Lack {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Lack($$parsedSource as Partial<Lack>);
+    }
+}
+
+/**
+ * LentType is one type pattern of an export, and whether any grant lends changing it.
+ */
+export class LentType {
+    "type": string;
+    "changes"?: boolean;
+
+    /** Creates a new LentType instance. */
+    constructor($$source: Partial<LentType> = {}) {
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new LentType instance from a string or object.
+     */
+    static createFrom($$source: any = {}): LentType {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new LentType($$parsedSource as Partial<LentType>);
     }
 }
 
@@ -119,7 +395,7 @@ export class PluginInfo {
     "enabled": boolean;
     "devMode": boolean;
     "devPath"?: string;
-    "capabilities": types$0.Capability[];
+    "capabilities": capability$0.Capability[];
     "lastError"?: string;
     "origin": string;
     "frontendModule": string;
@@ -149,6 +425,57 @@ export class PluginInfo {
      * Incompatible is set on a plugin the host refused because its process speaks a plugin protocol the host does not run: the two numbers the window words itself, and no text.
      */
     "incompatible"?: Incompatibility | null;
+
+    /**
+     * Unfit says how the plugin, or the one it waits for, does not fit this build, where its contract.json is why.
+     */
+    "unfit"?: Unfit | null;
+
+    /**
+     * Lends are the types of its connections that the plugin lends to others, each once, as the SDK reads its exports
+     * (config.ConnectionExport.Pairs): the window shows these and reads no grant of the manifest itself.
+     */
+    "lends"?: LentType[];
+
+    /**
+     * Fits says that the plugin's contract.json was judged when it was loaded and everything it uses is here. False is
+     * not a refusal: it was not judged.
+     */
+    "fits"?: boolean;
+
+    /**
+     * UndeclaredCapabilities lists the capabilities the running process reports and its manifest does not declare. The host does not activate them. The names come from the host's own capability list, never from plugin text, and the window words the notice itself.
+     */
+    "undeclaredCapabilities"?: capability$0.Capability[];
+
+    /**
+     * RefusedRequirements are the connection requirements that give less than they ask now: an optional one that gives
+     * nothing or a part, and a required one of which the owner does not export all. Like IconURL, it is made by the inventory
+     * reads (ListPlugins, GetPlugin).
+     */
+    "refusedRequirements"?: RefusedRequirement[];
+
+    /**
+     * ConnectionAccess is what each connection requirement of the manifest gives, made by the inventory reads. It is what a
+     * page shows: no window works it out from the manifest.
+     */
+    "connectionAccess"?: ConnectionAccess[];
+
+    /**
+     * IDRefused is set on a plugin the host refused because its ID breaks the plugin ID rule: the rule's sentence, never the ID. The window words the refusal itself and draws no Retry.
+     */
+    "idRefused"?: IDRefusal | null;
+
+    /**
+     * Interrupted is set on a plugin whose installation was cut off and that the start could not end: it is held back until a person ends
+     * it (ResolveInterruptedInstall). InterruptedRestorable or InterruptedRemovable.
+     */
+    "interrupted"?: string;
+
+    /**
+     * InterruptedProcess says that it is held back, or also held back, because a process of it may still run: nothing of it moves while one may.
+     */
+    "interruptedProcess"?: InterruptedProcess | null;
 
     /**
      * ExtensionsOff is true when the host started with every UI extension turned off (OMNIVIEW_DISABLE_UI_EXTENSIONS=1): it publishes no
@@ -199,11 +526,18 @@ export class PluginInfo {
      * Creates a new PluginInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): PluginInfo {
-        const $$createField1_0 = $$createType1;
-        const $$createField6_0 = $$createType2;
-        const $$createField13_0 = $$createType3;
-        const $$createField17_0 = $$createType5;
-        const $$createField18_0 = $$createType7;
+        const $$createField1_0 = $$createType6;
+        const $$createField6_0 = $$createType7;
+        const $$createField13_0 = $$createType8;
+        const $$createField17_0 = $$createType10;
+        const $$createField18_0 = $$createType12;
+        const $$createField19_0 = $$createType14;
+        const $$createField20_0 = $$createType16;
+        const $$createField22_0 = $$createType7;
+        const $$createField23_0 = $$createType18;
+        const $$createField24_0 = $$createType20;
+        const $$createField25_0 = $$createType22;
+        const $$createField27_0 = $$createType24;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("metadata" in $$parsedSource) {
             $$parsedSource["metadata"] = $$createField1_0($$parsedSource["metadata"]);
@@ -219,6 +553,27 @@ export class PluginInfo {
         }
         if ("incompatible" in $$parsedSource) {
             $$parsedSource["incompatible"] = $$createField18_0($$parsedSource["incompatible"]);
+        }
+        if ("unfit" in $$parsedSource) {
+            $$parsedSource["unfit"] = $$createField19_0($$parsedSource["unfit"]);
+        }
+        if ("lends" in $$parsedSource) {
+            $$parsedSource["lends"] = $$createField20_0($$parsedSource["lends"]);
+        }
+        if ("undeclaredCapabilities" in $$parsedSource) {
+            $$parsedSource["undeclaredCapabilities"] = $$createField22_0($$parsedSource["undeclaredCapabilities"]);
+        }
+        if ("refusedRequirements" in $$parsedSource) {
+            $$parsedSource["refusedRequirements"] = $$createField23_0($$parsedSource["refusedRequirements"]);
+        }
+        if ("connectionAccess" in $$parsedSource) {
+            $$parsedSource["connectionAccess"] = $$createField24_0($$parsedSource["connectionAccess"]);
+        }
+        if ("idRefused" in $$parsedSource) {
+            $$parsedSource["idRefused"] = $$createField25_0($$parsedSource["idRefused"]);
+        }
+        if ("interruptedProcess" in $$parsedSource) {
+            $$parsedSource["interruptedProcess"] = $$createField27_0($$parsedSource["interruptedProcess"]);
         }
         return new PluginInfo($$parsedSource as Partial<PluginInfo>);
     }
@@ -252,12 +607,107 @@ export class ProtocolRange {
     }
 }
 
+/**
+ * RefusedRequirement is a connection requirement that gives less than it asks: its owner's id, the host's own code, and
+ * the pairs that the owner does not offer.
+ */
+export class RefusedRequirement {
+    "plugin": string;
+    "code": string;
+
+    /**
+     * Missing are the asked pairs that the owner does not export; empty where the reason is another.
+     */
+    "missing"?: AccessPair[];
+
+    /** Creates a new RefusedRequirement instance. */
+    constructor($$source: Partial<RefusedRequirement> = {}) {
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+        if (!("code" in $$source)) {
+            this["code"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RefusedRequirement instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RefusedRequirement {
+        const $$createField2_0 = $$createType1;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("missing" in $$parsedSource) {
+            $$parsedSource["missing"] = $$createField2_0($$parsedSource["missing"]);
+        }
+        return new RefusedRequirement($$parsedSource as Partial<RefusedRequirement>);
+    }
+}
+
+/**
+ * Unfit is why a plugin's contract.json does not fit this build. It is apart from Incompatibility because it holds names,
+ * and the facts that travel with `plugin/unloaded` hold none.
+ */
+export class Unfit {
+    /**
+     * Fit is the check's word (contract.Fit: too-new, too-old, missing).
+     */
+    "fit": string;
+
+    /**
+     * Lacks are the first of what this build does not offer, and More the number of the rest.
+     */
+    "lacks"?: Lack[];
+    "more"?: number;
+
+    /** Creates a new Unfit instance. */
+    constructor($$source: Partial<Unfit> = {}) {
+        if (!("fit" in $$source)) {
+            this["fit"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Unfit instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Unfit {
+        const $$createField1_0 = $$createType26;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("lacks" in $$parsedSource) {
+            $$parsedSource["lacks"] = $$createField1_0($$parsedSource["lacks"]);
+        }
+        return new Unfit($$parsedSource as Partial<Unfit>);
+    }
+}
+
 // Private type creation functions
-const $$createType0 = ProtocolRange.createFrom;
-const $$createType1 = config$0.PluginMeta.createFrom;
-const $$createType2 = $Create.Array($Create.Any);
-const $$createType3 = ArchiveProvenance.createFrom;
-const $$createType4 = ExtensionSource.createFrom;
-const $$createType5 = $Create.Nullable($$createType4);
-const $$createType6 = Incompatibility.createFrom;
-const $$createType7 = $Create.Nullable($$createType6);
+const $$createType0 = AccessPair.createFrom;
+const $$createType1 = $Create.Array($$createType0);
+const $$createType2 = ProtocolRange.createFrom;
+const $$createType3 = HostVersion.createFrom;
+const $$createType4 = $Create.Nullable($$createType3);
+const $$createType5 = $Create.Array($Create.Any);
+const $$createType6 = config$0.PluginMeta.createFrom;
+const $$createType7 = $Create.Array($Create.Any);
+const $$createType8 = ArchiveProvenance.createFrom;
+const $$createType9 = ExtensionSource.createFrom;
+const $$createType10 = $Create.Nullable($$createType9);
+const $$createType11 = Incompatibility.createFrom;
+const $$createType12 = $Create.Nullable($$createType11);
+const $$createType13 = Unfit.createFrom;
+const $$createType14 = $Create.Nullable($$createType13);
+const $$createType15 = LentType.createFrom;
+const $$createType16 = $Create.Array($$createType15);
+const $$createType17 = RefusedRequirement.createFrom;
+const $$createType18 = $Create.Array($$createType17);
+const $$createType19 = ConnectionAccess.createFrom;
+const $$createType20 = $Create.Array($$createType19);
+const $$createType21 = IDRefusal.createFrom;
+const $$createType22 = $Create.Nullable($$createType21);
+const $$createType23 = InterruptedProcess.createFrom;
+const $$createType24 = $Create.Nullable($$createType23);
+const $$createType25 = Lack.createFrom;
+const $$createType26 = $Create.Array($$createType25);

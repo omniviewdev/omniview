@@ -21,8 +21,19 @@ export default function Raw({ envelope }: { readonly envelope: unknown }) {
 
   return (
     <>
-      {preview.cut ? <div className={styles.answerMarks}><Badge icon="triangle-alert" tone="warning" label={STATEMENT.previewCut} /></div> : null}
-      <CodeEditor uri={`raw-${id.replaceAll(/[^A-Za-z0-9_-]/gu, '')}.json`} language="json" accessibleLabel={STATEMENT.raw} readOnly diagnostics={false} value={preview.text} />
+      {preview.cut ? (
+        <div className={styles.answerMarks}>
+          <Badge icon="triangle-alert" tone="warning" label={STATEMENT.previewCut} />
+        </div>
+      ) : null}
+      <CodeEditor
+        uri={`raw-${id.replaceAll(/[^A-Za-z0-9_-]/gu, '')}.json`}
+        language="json"
+        accessibleLabel={STATEMENT.raw}
+        readOnly
+        diagnostics={false}
+        value={preview.text}
+      />
     </>
   );
 }

@@ -17,7 +17,7 @@ func TestChangeCloneIsolatesRecordsAndTombstones(t *testing.T) {
 		Data: &resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
 			"value": {Kind: "list", List: []resourcev2.Value{{Kind: "string", String: "original"}}},
 		}},
-		Presentation: sdk.Presentation{
+		Presentation: resourcev2.ActivityPresentation{
 			Title:    "work",
 			Progress: &resourcev2.ActivityProgress{Kind: "units", Current: "1", Total: "100", Unit: "bytes"},
 			Metrics:  []resourcev2.ActivityMetric{{ID: "bytes", Label: "Bytes", Value: "1"}},

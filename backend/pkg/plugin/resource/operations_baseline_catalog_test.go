@@ -172,7 +172,7 @@ func BenchmarkActionBaselineCatalogAdmission(b *testing.B) {
 		mark := wire.since(actionBaselineCounts{})
 		b.ReportAllocs()
 		for b.Loop() {
-			if _, _, admitErr := ctrl.admitFetchedOperationCatalog(ctx, actionBaselinePlugin, generation, request.Route, catalog, authority, canonicalProvider, request, nil); admitErr != nil {
+			if _, _, admitErr := ctrl.admitFetchedOperationCatalog(ctx, actionBaselinePlugin, generation, request.Route, catalog, ctrl.readNow(catalogAdmission{}).read, authority, canonicalProvider, request, nil); admitErr != nil {
 				b.Fatal(admitErr)
 			}
 		}

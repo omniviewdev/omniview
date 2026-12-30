@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
-import styles from './Pending.module.css';
+import reveal from '../../shared/reveal.module.css';
 
 export type PendingProps = {
   /** The indicator: a word ("Reading connections…") or a `Status`. */
@@ -16,7 +16,7 @@ export type PendingProps = {
  */
 export function Pending({ children, ...rest }: PendingProps) {
   return (
-    <span {...dataAttributes(rest)} className={styles.root} data-ov-part="pending">
+    <span {...dataAttributes(rest)} className={reveal.reveal} data-ov-part="pending">
       {children}
     </span>
   );

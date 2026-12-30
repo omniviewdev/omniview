@@ -1,6 +1,28 @@
-import { Button, Field, FormActions, Notice, SectionCard, SecretInput, Select, Sheet, TextArea, TextInput } from '@omniviewdev/kit';
+import {
+  Button,
+  Field,
+  FormActions,
+  Notice,
+  SectionCard,
+  SecretInput,
+  Select,
+  Sheet,
+  TextArea,
+  TextInput,
+} from '@omniviewdev/kit';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { inLabels, materialOf, problemsOf, reasonOf, sectionsOf, startOf, withoutSecrets, withPlain, type Declared, type EntryField } from './core/entry';
+import {
+  inLabels,
+  materialOf,
+  problemsOf,
+  reasonOf,
+  sectionsOf,
+  startOf,
+  withoutSecrets,
+  withPlain,
+  type Declared,
+  type EntryField,
+} from './core/entry';
 import { warningOf } from './core/formats';
 import { applyKind, cardsOf, groupsOf, startsWarning, type Card } from './core/gallery';
 import type { IssuerFacts } from './core/issuers';
@@ -8,6 +30,7 @@ import type { Row } from './core/types';
 import { ENTRY, FORM, GALLERY } from './core/words';
 import { Gallery } from './Gallery';
 import type { CredentialsStore } from './store';
+import { useHeldDraft } from '../useHeldDraft';
 
 // The form that enters a stored credential, replaces what one holds, or renames it: kit `Sheet`, one `Field` for each field the plugin declares for the type (`GetCredentialDeclarations`), grouped in the kit's sections. A new credential starts with the gallery of kinds
 // (`Gallery`): the person chooses what to keep before anything is asked, and the form is that kind's (`applyKind`: its words, examples and sections over the type the plugin declares); a card of an issuer goes to the sheet that makes an issued credential instead. A field is drawn as it
@@ -33,7 +56,10 @@ type EntrySheetProps = {
   readonly unread: boolean;
   /** The issuers the plugins declare: a card each. */
   readonly issuers: readonly IssuerFacts[];
-  readonly store: Pick<CredentialsStore, 'create' | 'declareMissing' | 'declared' | 'plain' | 'rename' | 'replace'>;
+  readonly store: Pick<
+    CredentialsStore,
+    'create' | 'declareMissing' | 'declared' | 'plain' | 'rename' | 'replace'
+  >;
   /** An issuer's card was gone on with: the page closes this sheet and opens the one that makes an issued credential, with the issuer chosen. */
   readonly onIssued: (issuer: string) => void;
   readonly onClose: () => void;
@@ -50,11 +76,31 @@ export function EntrySheet(props: EntrySheetProps) {
   const [query, setQuery] = useState('');
   const [chosen, setChosen] = useState('');
   const [step, setStep] = useState<Step>(mode.kind === 'create' ? 'kind' : 'form');
-  const cards = useMemo(() => cardsOf({ offering, declared, declaredAll, unread, issuers }), [offering, declared, declaredAll, unread, issuers]);
+  const cards = useMemo(
+    () => cardsOf({ offering, declared, declaredAll, unread, issuers }),
+    [offering, declared, declaredAll, unread, issuers],
+  );
   // The card that is chosen, unless a search has left it out.
-  const card = mode.kind === 'create' ? groupsOf(cards, query).flatMap((group) => group.cards).find((candidate) => candidate.value === chosen) : undefined;
+  const card =
+    mode.kind === 'create'
+      ? groupsOf(cards, query)
+          .flatMap((group) => group.cards)
+          .find((candidate) => candidate.value === chosen)
+      : undefined;
   const plugin = mode.kind === 'create' ? (card?.plugins[0] ?? '') : mode.row.plugin;
-  return <EntryForm {...props} cards={cards} card={card} step={step} query={query} plugin={plugin} onQuery={setQuery} onChoose={setChosen} onStep={setStep} />;
+  return (
+    <EntryForm
+      {...props}
+      cards={cards}
+      card={card}
+      step={step}
+      query={query}
+      plugin={plugin}
+      onQuery={setQuery}
+      onChoose={setChosen}
+      onStep={setStep}
+    />
+  );
 }
 
 type EntryFormProps = EntrySheetProps & {
@@ -80,17 +126,43 @@ const NOTHING_TYPED: ReadonlyMap<string, string> = new Map();
 /** How long what a person typed rests before the form says that its shape is not its format's: a value that is still being typed is not told it is wrong at every key. */
 const SETTLE_MS = 600;
 
-function EntryForm({ mode, store, onClose, onIssued, cards, card, step, query, plugin, unread, declared: known, onQuery, onChoose, onStep }: EntryFormProps) {
+function EntryForm({
+  mode,
+  store,
+  onClose,
+  onIssued,
+  cards,
+  card,
+  step,
+  query,
+  plugin,
+  unread,
+  declared: known,
+  onQuery,
+  onChoose,
+  onStep,
+}: EntryFormProps) {
   const creating = mode.kind === 'create';
   const row = mode.kind === 'create' ? undefined : mode.row;
   // What the plugin declares for a person to enter. A new credential is made of what the page read for the gallery (the kind that was chosen is one that a running plugin declares), so its form is drawn at once; a replacement or a rename asks the host. `null` is not
   // answered yet, and `undefined` a host that could not say.
-  const [read, setRead] = useState<{ readonly plugin: string; readonly declared: Declared | undefined } | undefined>(undefined);
-  const declared = plugin === '' ? null : creating ? known(plugin) : read?.plugin === plugin ? read.declared : null;
+  const [read, setRead] = useState<
+    { readonly plugin: string; readonly declared: Declared | undefined } | undefined
+  >(undefined);
+  const declared =
+    plugin === ''
+      ? null
+      : creating
+        ? known(plugin)
+        : read?.plugin === plugin
+          ? read.declared
+          : null;
   const [label, setLabel] = useState(mode.kind === 'rename' ? mode.row.label : '');
   const [values, setValues] = useState(NOTHING_TYPED);
   // What was typed a moment ago: the warnings of the formats are said of this, and only for a field that still holds it.
   const [settled, setSettled] = useState(NOTHING_TYPED);
+  // What a replacement was filled with from the credential: not the person's.
+  const [filled, setFilled] = useState(NOTHING_TYPED);
   useEffect(() => {
     const timer = setTimeout(() => {
       setSettled(values);
@@ -132,10 +204,15 @@ function EntryForm({ mode, store, onClose, onIssued, cards, card, step, query, p
   const labelled = mode.kind !== 'replace';
   const withFields = mode.kind !== 'rename';
   const ready = declared ?? undefined;
-  const declaredType = ready?.types.find((candidate) => candidate.id === (row === undefined ? (card?.type ?? '') : row.type));
+  const declaredType = ready?.types.find(
+    (candidate) => candidate.id === (row === undefined ? (card?.type ?? '') : row.type),
+  );
   // A new credential's form is its kind's: the type as the plugin declares it, with the kind's words and sections over it. It is the same object until the plugin's declaration or the kind changes, so what is worked out from it is worked out once.
   const kind = card?.kind;
-  const type = useMemo(() => (creating && declaredType !== undefined ? applyKind(declaredType, kind) : declaredType), [creating, declaredType, kind]);
+  const type = useMemo(
+    () => (creating && declaredType !== undefined ? applyKind(declaredType, kind) : declaredType),
+    [creating, declaredType, kind],
+  );
   // What the form holds: what was typed over what a new credential starts a field with.
   const held = creating ? new Map([...startOf(type), ...values]) : values;
 
@@ -151,6 +228,7 @@ function EntryForm({ mode, store, onClose, onIssued, cards, card, step, query, p
     void store.plain(plugin, replacing).then((plain) => {
       if (live && plain !== undefined) {
         setValues((current) => withPlain(current, replacedType, plain));
+        setFilled(withPlain(NOTHING_TYPED, replacedType, plain));
       }
     });
     return () => {
@@ -158,14 +236,31 @@ function EntryForm({ mode, store, onClose, onIssued, cards, card, step, query, p
     };
   }, [plugin, replacing, replacedType, store]);
 
-  const problems = problemsOf(withFields ? type : undefined, { label, values: held }, ready?.maxLabel ?? LABEL_BYTES, labelled);
+  const problems = problemsOf(
+    withFields ? type : undefined,
+    { label, values: held },
+    ready?.maxLabel ?? LABEL_BYTES,
+    labelled,
+  );
+  const started = creating ? new Map(startOf(type)) : filled;
+  const typedInto =
+    (label !== '' && label !== (mode.kind === 'rename' ? mode.row.label : '')) ||
+    [...values].some(([name, value]) => value !== (started.get(name) ?? ''));
+  useHeldDraft(
+    typedInto
+      ? label.trim() === ''
+        ? (row?.label ?? ENTRY[mode.kind].title)
+        : label.trim()
+      : undefined,
+  );
   // What the kind says of how each value that has rested begins, and what its format says it looks like: asked once for each value that rests (a check may read 64 KiB), and not at every render, which a key in another field causes as well.
   const warnings = useMemo(
     () =>
       new Map(
         (type?.fields ?? []).flatMap((field): Array<[string, string]> => {
           const text = settled.get(field.name) ?? '';
-          const warning = text === '' ? undefined : (startsWarning(field, text) ?? warningOf(field.format, text));
+          const warning =
+            text === '' ? undefined : (startsWarning(field, text) ?? warningOf(field.format, text));
           return warning === undefined ? [] : [[field.name, warning]];
         }),
       ),
@@ -173,13 +268,26 @@ function EntryForm({ mode, store, onClose, onIssued, cards, card, step, query, p
   );
   const sections = withFields ? sectionsOf(type) : [];
   // The first thing to do, in the order the form is drawn: choose the kind, wait for what the plugin declares, then the name and each required field.
-  const blocked =
-    choosingKind ? (card === undefined ? GALLERY.choose : undefined)
-      : creating && card === undefined ? GALLERY.choose
-        : declared === null ? ENTRY.reading
-          : ready === undefined ? ENTRY.unread
-            : withFields && type === undefined ? (creating ? ENTRY.noType : ENTRY.replace.untyped)
-              : reasonOf(withFields ? type : undefined, { label, values: held }, ready.maxLabel, labelled);
+  const blocked = choosingKind
+    ? card === undefined
+      ? GALLERY.choose
+      : undefined
+    : creating && card === undefined
+      ? GALLERY.choose
+      : declared === null
+        ? ENTRY.reading
+        : ready === undefined
+          ? ENTRY.unread
+          : withFields && type === undefined
+            ? creating
+              ? ENTRY.noType
+              : ENTRY.replace.untyped
+            : reasonOf(
+                withFields ? type : undefined,
+                { label, values: held },
+                ready.maxLabel,
+                labelled,
+              );
   // A line of a key does not fit the narrow sheet: a type with a field of several lines is drawn in the standard one, as the gallery is.
   const several = withFields && type?.fields.some((field) => field.multiline) === true;
   const reading = plugin !== '' && declared === null;
@@ -213,9 +321,12 @@ function EntryForm({ mode, store, onClose, onIssued, cards, card, step, query, p
     setFailure(undefined);
     const draft = { label, values: held };
     const sent =
-      mode.kind === 'create' && type !== undefined ? store.create(plugin, type.id, label.trim(), materialOf(type, draft))
-        : mode.kind === 'replace' && type !== undefined ? store.replace(plugin, mode.row.id, materialOf(type, draft))
-          : mode.kind === 'rename' ? store.rename(plugin, mode.row.id, label.trim())
+      mode.kind === 'create' && type !== undefined
+        ? store.create(plugin, type.id, label.trim(), materialOf(type, draft))
+        : mode.kind === 'replace' && type !== undefined
+          ? store.replace(plugin, mode.row.id, materialOf(type, draft))
+          : mode.kind === 'rename'
+            ? store.rename(plugin, mode.row.id, label.trim())
             : undefined;
     void sent?.then((why) => {
       setPending(false);
@@ -234,14 +345,22 @@ function EntryForm({ mode, store, onClose, onIssued, cards, card, step, query, p
     const text = held.get(field.name) ?? '';
     const problem = text === '' ? undefined : problems.fields.get(field.name);
     // What a value that has rested is held against, how the kind says it begins and what its format says it looks like (`warnings`): a warning, never a refusal (the host's check of the material has the last word), and none while the field is refused for its size.
-    const warning = text === '' || problem !== undefined || settled.get(field.name) !== text ? undefined : warnings.get(field.name);
+    const warning =
+      text === '' || problem !== undefined || settled.get(field.name) !== text
+        ? undefined
+        : warnings.get(field.name);
     const limit = field.maxBytes > 0 ? field.maxBytes : undefined;
     const example = field.placeholder === '' ? undefined : field.placeholder;
     // A value that the credential holds and the type does not offer (a replacement starts from what it holds) is offered too, so that the select never says another value than the one that is sent. A field that may be left empty can be returned to empty: its list has an
     // option for it, where a required field's select has a placeholder that cannot be chosen again.
     const offered = field.choices.map((choice) => ({ value: choice.value, label: choice.label }));
-    const heldChoices = text === '' || offered.some((choice) => choice.value === text) ? offered : [...offered, { value: text, label: text }];
-    const choices = field.required ? heldChoices : [{ value: '', label: FORM.none }, ...heldChoices];
+    const heldChoices =
+      text === '' || offered.some((choice) => choice.value === text)
+        ? offered
+        : [...offered, { value: text, label: text }];
+    const choices = field.required
+      ? heldChoices
+      : [{ value: '', label: FORM.none }, ...heldChoices];
     const change = (next: string): void => {
       setValue(field.name, next);
     };
@@ -252,17 +371,57 @@ function EntryForm({ mode, store, onClose, onIssued, cards, card, step, query, p
     };
 
     return (
-      <Field key={field.name} label={field.label} required={field.required} mark={field.secret ? FORM.secret : undefined} help={field.help === '' ? undefined : field.help} layout="stacked" lane message={problem !== undefined ? { kind: 'error', text: problem } : warning === undefined ? undefined : { kind: 'warning', text: warning }}>
+      <Field
+        key={field.name}
+        label={field.label}
+        required={field.required}
+        mark={field.secret ? FORM.secret : undefined}
+        help={field.help === '' ? undefined : field.help}
+        layout="stacked"
+        lane
+        message={
+          problem !== undefined
+            ? { kind: 'error', text: problem }
+            : warning === undefined
+              ? undefined
+              : { kind: 'warning', text: warning }
+        }
+      >
         {field.secret ? (
           field.multiline ? (
-            <SecretInput multiline presence="unset" changed={text !== ''} rows={LINES} maxBytes={limit} onValueChange={change} onRevert={forget} />
+            <SecretInput
+              multiline
+              presence="unset"
+              changed={text !== ''}
+              rows={LINES}
+              maxBytes={limit}
+              onValueChange={change}
+              onRevert={forget}
+            />
           ) : (
-            <SecretInput presence="unset" changed={text !== ''} onValueChange={change} onRevert={forget} />
+            <SecretInput
+              presence="unset"
+              changed={text !== ''}
+              onValueChange={change}
+              onRevert={forget}
+            />
           )
         ) : field.multiline ? (
-          <TextArea mono value={text} rows={LINES} maxBytes={limit} placeholder={example} onValueChange={change} />
+          <TextArea
+            mono
+            value={text}
+            rows={LINES}
+            maxBytes={limit}
+            placeholder={example}
+            onValueChange={change}
+          />
         ) : field.choices.length > 0 ? (
-          <Select value={text} onValueChange={change} options={choices} placeholder={field.required ? (example ?? FORM.choose) : undefined} />
+          <Select
+            value={text}
+            onValueChange={change}
+            options={choices}
+            placeholder={field.required ? (example ?? FORM.choose) : undefined}
+          />
         ) : (
           <TextInput value={text} onValueChange={change} placeholder={example} />
         )}
@@ -280,6 +439,7 @@ function EntryForm({ mode, store, onClose, onIssued, cards, card, step, query, p
       onClose={onClose}
       closeDisabledReason={pending ? 'Working' : undefined}
       data-cu-part="entry"
+      data-ov-form={choosingKind ? 'gallery' : usable ? 'fields' : undefined}
       footer={
         choosingKind ? (
           <FormActions
@@ -298,16 +458,21 @@ function EntryForm({ mode, store, onClose, onIssued, cards, card, step, query, p
             secondary={
               creating
                 ? [
-                  {
-                    label: GALLERY.change,
-                    onSelect: () => {
-                      onStep('kind');
+                    {
+                      label: GALLERY.change,
+                      onSelect: () => {
+                        onStep('kind');
+                      },
                     },
-                  },
-                ]
+                  ]
                 : undefined
             }
-            primary={{ label: ENTRY[mode.kind].confirm, onSelect: submit, busy: pending, disabledReason: blocked }}
+            primary={{
+              label: ENTRY[mode.kind].confirm,
+              onSelect: submit,
+              busy: pending,
+              disabledReason: blocked,
+            }}
           />
         )
       }
@@ -330,7 +495,14 @@ function EntryForm({ mode, store, onClose, onIssued, cards, card, step, query, p
               {GALLERY.unreadNote}
             </Notice>
           ) : null}
-          <Gallery cards={cards} query={query} onQuery={onQuery} value={cardValue} onValue={onChoose} onGo={go} />
+          <Gallery
+            cards={cards}
+            query={query}
+            onQuery={onQuery}
+            value={cardValue}
+            onValue={onChoose}
+            onGo={go}
+          />
         </>
       ) : (
         <>
@@ -340,8 +512,24 @@ function EntryForm({ mode, store, onClose, onIssued, cards, card, step, query, p
           {ready?.types.length === 0 ? <Notice tone="info">{ENTRY.nothing}</Notice> : null}
           {labelled && usable ? (
             <SectionCard title="Credential" level={3} pad>
-              <Field label={nameWords?.label ?? 'Name'} required layout="stacked" lane help={nameWords?.help} message={label.trim() !== '' && problems.label !== undefined ? { kind: 'error', text: problems.label } : undefined}>
-                <TextInput value={label} onValueChange={setLabel} placeholder={nameWords?.placeholder} />
+              <Field
+                label={nameWords?.label ?? 'Name'}
+                required
+                layout="stacked"
+                lane
+                help={nameWords?.help}
+                message={
+                  label.trim() !== '' && problems.label !== undefined
+                    ? { kind: 'error', text: problems.label }
+                    : undefined
+                }
+              >
+                <TextInput
+                  autoFocus={creating}
+                  value={label}
+                  onValueChange={setLabel}
+                  placeholder={nameWords?.placeholder}
+                />
               </Field>
             </SectionCard>
           ) : null}

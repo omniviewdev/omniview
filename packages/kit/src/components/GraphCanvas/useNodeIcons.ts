@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import { isIconName } from '../Icon';
 import { isLocalSource, type TileVisual } from '../KindTile/KindTile';
-import { useVisualSource, type VisualSource } from '../ResourceGlyph/ResourceGlyph';
+import { chosenVisual, useVisualSource, type VisualSource } from '../ResourceGlyph/ResourceGlyph';
 import type { GraphSceneIcon } from './engine';
 import type { GraphModel } from './model';
 import { kindOf } from './scene';
@@ -15,11 +15,14 @@ const lastHeld = new WeakMap<readonly string[], Held>();
 /** What `source` holds for each of `keys`: the same map while no visual of them changed (a source answers the same object until a key's visual does), so that React can tell a change from none. */
 function heldOf(source: VisualSource | undefined, keys: readonly string[]): Held {
   const before = lastHeld.get(keys);
-  if (before !== undefined && keys.every((key) => before.get(key) === source?.get(key))) {
+  if (
+    before !== undefined &&
+    keys.every((key) => before.get(key) === chosenVisual(source?.get(key)))
+  ) {
     return before;
   }
 
-  const next: Held = new Map(keys.map((key) => [key, source?.get(key)]));
+  const next: Held = new Map(keys.map((key) => [key, chosenVisual(source?.get(key))]));
   lastHeld.set(keys, next);
   return next;
 }
@@ -29,7 +32,13 @@ function heldOf(source: VisualSource | undefined, keys: readonly string[]): Held
  * keys are read through the window's `VisualSourceProvider` (the nearest one: without one a node draws its kind's glyph), and every key of the graph is followed by one subscription each, so a visual that changes in the source
  * draws the graph again, once, and no other part does. A picture that fails to load is drawn as its glyph from then on. Nodes that name no visual are not in the map: the scene gives them the glyph of their kind.
  */
-export function useNodeIcons(model: GraphModel, kinds: Readonly<Record<string, GraphKind>>): { readonly icons: ReadonlyMap<string, GraphSceneIcon>; readonly onImageError: (src: string) => void } {
+export function useNodeIcons(
+  model: Pick<GraphModel, 'nodes'>,
+  kinds: Readonly<Record<string, GraphKind>>,
+): {
+  readonly icons: ReadonlyMap<string, GraphSceneIcon>;
+  readonly onImageError: (src: string) => void;
+} {
   const source = useVisualSource();
   const keys = useMemo(() => {
     const wanted = new Set<string>();
@@ -79,10 +88,22 @@ export function useNodeIcons(model: GraphModel, kinds: Readonly<Record<string, G
         continue;
       }
 
-      const visual = (ref.visual === undefined ? undefined : visuals.get(ref.visual)) ?? (ref.type === undefined ? undefined : visuals.get(ref.type));
-      const glyph = typeof visual?.icon === 'string' && isIconName(visual.icon) ? visual.icon : typeof ref.fallback === 'string' && isIconName(ref.fallback) ? ref.fallback : kindOf(kinds, node.kind).glyph;
+      const visual =
+        (ref.visual === undefined ? undefined : visuals.get(ref.visual)) ??
+        (ref.type === undefined ? undefined : visuals.get(ref.type));
+      const glyph =
+        typeof visual?.icon === 'string' && isIconName(visual.icon)
+          ? visual.icon
+          : typeof ref.fallback === 'string' && isIconName(ref.fallback)
+            ? ref.fallback
+            : kindOf(kinds, node.kind).glyph;
       const src = isLocalSource(visual?.src) && !failed.has(visual.src) ? visual.src : undefined;
-      resolved.set(node.id, { glyph, src, mode: src === undefined ? undefined : (visual?.mode ?? 'image'), tone: visual?.tone });
+      resolved.set(node.id, {
+        glyph,
+        src,
+        mode: src === undefined ? undefined : (visual?.mode ?? 'image'),
+        tone: visual?.tone,
+      });
     }
 
     return resolved;

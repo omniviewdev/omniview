@@ -12,6 +12,7 @@ import (
 
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 const (
@@ -72,7 +73,7 @@ func PrepareExportBundle(familyID string, source, portable []byte) (ExportBundle
 	familyPath := themesDirectory + "/" + family.ID + ".theme.json"
 	manifest, err := yaml.Marshal(config.PluginMeta{
 		ID: pluginID, Name: to.Name, Version: "1.0.0", Description: to.Description,
-		Category: theme.Capability, Capabilities: []string{theme.Capability},
+		Category: string(capability.Themes), Capabilities: []string{string(capability.Themes)},
 		Themes: &config.ThemesSpec{Families: []string{familyPath}},
 	})
 	if err != nil {

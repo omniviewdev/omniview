@@ -48,7 +48,7 @@ func TestAWindowThatWatchesTheHostEnvironmentIsToldWhenAConnectionAppearsAndWhen
 	t.Cleanup(rig.ingest.closeWatches)
 	recorder := newWatchWindow(1)
 	caller := &watchCaller{
-		service: NewGraphQueryService(admission, hub, policy), ctx: context.WithValue(context.Background(), application.WindowKey, recorder),
+		service: NewGraphQueryService(admission, hub, policy, nil), ctx: context.WithValue(context.Background(), application.WindowKey, recorder),
 		scope: scope, window: recorder, principal: scope.Principal(),
 	}
 

@@ -16,15 +16,6 @@ import (
 // `omniview:resource/conflict` for an id in use). A caller branches on `type` or `code`, never on
 // the text.
 const (
-	// TypeInputBacklog (code INPUT_BACKLOG, 429): the session holds as much input as it may; the
-	// operation was not applied and may be sent again.
-	TypeInputBacklog = "omniview:terminal/input-backlog"
-	// TypeSequenceStale (code SEQUENCE_STALE, 409): the sequence number was already applied, or was
-	// given up after GapWait; the operation was not applied.
-	TypeSequenceStale = "omniview:terminal/sequence-stale"
-	// TypeSequenceAhead (code SEQUENCE_AHEAD, 400): the sequence number is more than MaxSeqAhead past
-	// the next expected one; the operation was not applied.
-	TypeSequenceAhead = "omniview:terminal/sequence-ahead"
 	// TypeShellUnavailable (code SHELL_UNAVAILABLE, 422): the shell is not installed.
 	TypeShellUnavailable = "omniview:terminal/shell-unavailable"
 	// TypeShellUnsupported (code SHELL_UNSUPPORTED, 422): the program is not a shell the host starts.
@@ -35,53 +26,23 @@ const (
 	// launched with, so no shell starts: the process environment holds what the host added after launch, secrets among it.
 	TypeLaunchEnvironmentUnrecorded = "omniview:terminal/launch-environment-unrecorded"
 	// TypeCloseTimeout (code CLOSE_TIMEOUT, 504): the close was ordered and the session was not gone when the wait for it
-	// ended (a sink that holds the last output): the session is still ending and its CLOSE may still come.
+	// ended: the session is still ending.
 	TypeCloseTimeout = "omniview:terminal/close-timeout"
 	// TypeUnsupported (code UNSUPPORTED, 501): this build cannot run local terminals (Windows).
 	TypeUnsupported = "omniview:terminal/unsupported"
-	// TypeNotReattachable (code NOT_REATTACHABLE, 409): the terminal was opened without a page key, so it ends with
-	// its window and cannot be attached or detached.
-	TypeNotReattachable = "omniview:terminal/not-reattachable"
 )
 
 // The causes behind those errors, for errors.Is.
 var (
-	ErrInputBacklog  = errors.New("terminal input backlog is full")
-	ErrSequenceStale = errors.New("terminal input sequence number is stale")
-	ErrSequenceAhead = errors.New("terminal input sequence number is too far ahead")
-	ErrCloseTimeout  = errors.New("terminal session was still ending when the close stopped waiting")
-	ErrUnsupported   = errors.New("terminal sessions are not supported on this platform")
-	ErrIDInUse       = errors.New("terminal session id is in use")
-	ErrInvalid       = errors.New("invalid terminal option")
+	ErrCloseTimeout = errors.New("terminal session was still ending when the close stopped waiting")
+	ErrUnsupported  = errors.New("terminal sessions are not supported on this platform")
+	ErrIDInUse      = errors.New("terminal session id is in use")
+	ErrInvalid      = errors.New("invalid terminal option")
 )
-
-// ErrNotReattachable is the cause behind NOT_REATTACHABLE.
-var ErrNotReattachable = errors.New("terminal was opened without a page key")
 
 func coded(err *apperror.AppError, code string) *apperror.AppError {
 	err.Code = code
 	return err
-}
-
-func backlogError() error {
-	return coded(apperror.WrapWithDetail(ErrInputBacklog, TypeInputBacklog, http.StatusTooManyRequests,
-		"Terminal input backlog",
-		fmt.Sprintf("The terminal holds %d operations or %d bytes of input it has not applied yet. Send it again later.", MaxPendingOps, MaxPendingBytes)),
-		"INPUT_BACKLOG")
-}
-
-func staleError(seq, next uint64) error {
-	return coded(apperror.WrapWithDetail(ErrSequenceStale, TypeSequenceStale, http.StatusConflict,
-		"Stale input sequence number",
-		fmt.Sprintf("Sequence number %d was already applied or given up; the next expected is %d.", seq, next)),
-		"SEQUENCE_STALE")
-}
-
-func aheadError(seq, next uint64) error {
-	return coded(apperror.WrapWithDetail(ErrSequenceAhead, TypeSequenceAhead, http.StatusBadRequest,
-		"Input sequence number too far ahead",
-		fmt.Sprintf("Sequence number %d is more than %d past the next expected, %d.", seq, MaxSeqAhead, next)),
-		"SEQUENCE_AHEAD")
 }
 
 func invalidError(detail string) error {
@@ -93,7 +54,7 @@ func invalidError(detail string) error {
 func closeTimeoutError(id string, waited time.Duration) error {
 	return coded(apperror.WrapWithDetail(ErrCloseTimeout, TypeCloseTimeout, http.StatusGatewayTimeout,
 		"Terminal close timed out",
-		fmt.Sprintf("Terminal %q was ordered to close and was still ending after %s. It is ending: its CLOSE may still come.", id, waited)),
+		fmt.Sprintf("Terminal %q was ordered to close and was still ending after %s.", id, waited)),
 		"CLOSE_TIMEOUT")
 }
 
@@ -102,14 +63,6 @@ func IDInUse(id string) error {
 	return coded(apperror.WrapWithDetail(ErrIDInUse, apperror.TypeResourceConflict, http.StatusConflict,
 		"Session id in use", fmt.Sprintf("A terminal session with id %q exists.", id)),
 		"ALREADY_EXISTS")
-}
-
-// notReattachableError is the refusal to attach or detach a terminal that was opened without a page key.
-func notReattachableError(id string) error {
-	return coded(apperror.WrapWithDetail(ErrNotReattachable, TypeNotReattachable, http.StatusConflict,
-		"Terminal cannot be attached",
-		fmt.Sprintf("Terminal %q was opened without a page key: it ends with its window and cannot be detached or attached.", id)),
-		"NOT_REATTACHABLE")
 }
 
 // maxShellDetail is the most bytes of the sentence of a shell refusal: the list in the problem has every path,

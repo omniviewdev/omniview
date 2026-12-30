@@ -40,6 +40,15 @@ export function Close(name: string): $CancellablePromise<void> {
 }
 
 /**
+ * ConfirmDiscard asks in the app's question window whether the unsaved changes of these tabs of the named window may be lost, for a close of them
+ * in the page: the same question as a close of the window. A host that has no window to ask in says no; one whose window could not be opened says so
+ * with an error, and the page asks itself.
+ */
+export function ConfirmDiscard(name: string, tabs: $models.UnsavedTab[]): $CancellablePromise<boolean> {
+    return $Call.ByID(1510100513, name, tabs);
+}
+
+/**
  * EndDrag drops the tab on the window under the pointer (given in the source
  * window's client space) and waits for that window's RespondDrop. It returns
  * a not-accepted result when no other window is under the pointer, the
@@ -68,11 +77,21 @@ export function Focus(name: string): $CancellablePromise<void> {
 }
 
 /**
+ * GetReportLaunch returns the last request for the Report a problem window, for
+ * a page that loaded after the event.
+ */
+export function GetReportLaunch(): $CancellablePromise<$models.ReportLaunch> {
+    return $Call.ByID(3281215916).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+/**
  * GetSettingsState returns the current routing request and native visibility.
  */
 export function GetSettingsState(): $CancellablePromise<$models.SettingsState> {
     return $Call.ByID(2119827301).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType2($result);
     });
 }
 
@@ -82,7 +101,7 @@ export function GetSettingsState(): $CancellablePromise<$models.SettingsState> {
  */
 export function GetState(name: string): $CancellablePromise<{ [_ in string]?: string }> {
     return $Call.ByID(2822783534, name).then(($result: any) => {
-        return $$createType2($result);
+        return $$createType3($result);
     });
 }
 
@@ -98,7 +117,7 @@ export function HideSettings(): $CancellablePromise<void> {
  */
 export function List(): $CancellablePromise<$models.Info[]> {
     return $Call.ByID(914742443).then(($result: any) => {
-        return $$createType4($result);
+        return $$createType5($result);
     });
 }
 
@@ -107,7 +126,7 @@ export function List(): $CancellablePromise<$models.Info[]> {
  */
 export function ListStates(): $CancellablePromise<{ [_ in string]?: { [_ in string]?: string } }> {
     return $Call.ByID(3392737293).then(($result: any) => {
-        return $$createType5($result);
+        return $$createType6($result);
     });
 }
 
@@ -139,12 +158,31 @@ export function Open(req: $models.OpenRequest): $CancellablePromise<string> {
 }
 
 /**
+ * OpenReport shows the single Report a problem window for a launch. A second
+ * call focuses the open window and gives it the new launch (event
+ * report/launch); it never opens a second window. The window is an ordinary
+ * one: closing it destroys it, and it is not part of the saved session.
+ */
+export function OpenReport(launch: $models.ReportLaunch): $CancellablePromise<string> {
+    return $Call.ByID(2724529425, launch);
+}
+
+/**
  * OpenSettings shows the single settings window. Empty targets preserve its location.
  * A new request is shown once the page says it has drawn it, or after a short grace
  * without that word, so the window never shows the page it held before.
  */
 export function OpenSettings(target: string): $CancellablePromise<string> {
     return $Call.ByID(520255202, target);
+}
+
+/**
+ * PageStarted ends what the page before this one held in the window that calls: its log sessions and its metric observations, which nothing would end before the window closes. The top document of a window calls it
+ * once, with the time that it began, and asks for nothing of the kind before the answer. It is the page that says so, for the host cannot tell: a frame that loads the window's address sends the very request that the window's own document
+ * sends. A page of a browser is a window of its own to the host, and ends with its events socket: its call does nothing.
+ */
+export function PageStarted(began: number): $CancellablePromise<void> {
+    return $Call.ByID(705424757, began);
 }
 
 /**
@@ -174,10 +212,10 @@ export function SaveState(name: string, slot: string, stateJSON: string): $Cance
 }
 
 /**
- * SetSettingsLocation records only navigation accepted for the current request.
+ * SetUnsaved says which tabs of the named window hold unsaved changes, by their titles. An empty list says that none does.
  */
-export function SetSettingsLocation(target: string, requestID: number): $CancellablePromise<void> {
-    return $Call.ByID(1547965995, target, requestID);
+export function SetUnsaved(name: string, tabs: $models.UnsavedTab[]): $CancellablePromise<void> {
+    return $Call.ByID(1994747509, name, tabs);
 }
 
 /**
@@ -192,8 +230,9 @@ export function SettingsRendered(requestID: number): $CancellablePromise<void> {
 
 // Private type creation functions
 const $$createType0 = $models.DropResult.createFrom;
-const $$createType1 = $models.SettingsState.createFrom;
-const $$createType2 = $Create.Map($Create.Any, $Create.Any);
-const $$createType3 = $models.Info.createFrom;
-const $$createType4 = $Create.Array($$createType3);
-const $$createType5 = $Create.Map($Create.Any, $$createType2);
+const $$createType1 = $models.ReportLaunch.createFrom;
+const $$createType2 = $models.SettingsState.createFrom;
+const $$createType3 = $Create.Map($Create.Any, $Create.Any);
+const $$createType4 = $models.Info.createFrom;
+const $$createType5 = $Create.Array($$createType4);
+const $$createType6 = $Create.Map($Create.Any, $$createType3);

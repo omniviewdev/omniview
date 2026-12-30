@@ -5,6 +5,7 @@ package hubtest
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sync"
 
@@ -49,7 +50,7 @@ var _ signals.Provider = (*Fake)(nil)
 // NewFake returns a provider with no script.
 func NewFake() *Fake {
 	return &Fake{
-		mu: sync.Mutex{}, catalog: signals.Catalog{Descriptors: nil, Epoch: ""}, describe: nil, query: nil, gate: nil,
+		mu: sync.Mutex{}, catalog: signals.Catalog{Descriptors: nil, Epoch: "", Evaluators: nil, Configure: false}, describe: nil, query: nil, gate: nil,
 		describeError: nil, queryError: nil, calls: nil,
 	}
 }
@@ -150,14 +151,14 @@ func (f *Fake) Describe(ctx context.Context, request signals.DescribeRequest) (s
 	gate := f.gate
 	f.mu.Unlock()
 	if err := wait(ctx, gate); err != nil {
-		return signals.Catalog{Descriptors: nil, Epoch: ""}, err
+		return signals.Catalog{Descriptors: nil, Epoch: "", Evaluators: nil, Configure: false}, err
 	}
 	f.mu.Lock()
 	script, failure, catalog := f.describe, f.describeError, f.catalog
 	f.mu.Unlock()
 	switch {
 	case failure != nil:
-		return signals.Catalog{Descriptors: nil, Epoch: ""}, failure
+		return signals.Catalog{Descriptors: nil, Epoch: "", Evaluators: nil, Configure: false}, failure
 	case script != nil:
 		return script(ctx, request)
 	}
@@ -259,6 +260,152 @@ func NumericFrame(source signals.Source, signal string, subjects []signals.Query
 		builder.Value(n, values[i], observedAt)
 	}
 	frame, err := builder.Frame()
+	if err != nil {
+		panic(err)
+	}
+	return frame
+}
+
+// StreamFake is a [Fake] that serves live sessions too. Without a script it opens every session at once.
+type StreamFake struct {
+	*Fake
+	streamMu sync.Mutex
+	open     func(context.Context, *Session) error
+	sessions []*Session
+}
+
+var _ signals.Streamer = (*StreamFake)(nil)
+
+// NewStreamFake returns a streaming provider with no script.
+func NewStreamFake() *StreamFake {
+	return &StreamFake{Fake: NewFake(), streamMu: sync.Mutex{}, open: nil, sessions: nil}
+}
+
+// OnOpen sets the script of Open, which runs before Open returns. It may send on the session's sink and set the session's scripts. Its error is the error of Open.
+func (f *StreamFake) OnOpen(script func(context.Context, *Session) error) {
+	f.streamMu.Lock()
+	defer f.streamMu.Unlock()
+	f.open = script
+}
+
+// Sessions returns the sessions that Open was called for, in order, whatever Open answered.
+func (f *StreamFake) Sessions() []*Session {
+	f.streamMu.Lock()
+	defer f.streamMu.Unlock()
+	return slices.Clone(f.sessions)
+}
+
+// Open logs the session and runs the script.
+func (f *StreamFake) Open(ctx context.Context, request signals.OpenRequest, sink signals.Sink) (signals.Session, error) {
+	session := new(Session)
+	session.Request, session.Sink, session.Context = request, sink, ctx
+	f.streamMu.Lock()
+	f.sessions = append(f.sessions, session)
+	script := f.open
+	f.streamMu.Unlock()
+	if script != nil {
+		if err := script(ctx, session); err != nil {
+			return nil, err
+		}
+	}
+	return session, nil
+}
+
+// Session is one session of a [StreamFake]. Its scripts are set by the script of Open, or by the test after Open has returned and before the calls that use them.
+type Session struct {
+	// Request and Sink are what Open was given, and Context the context that it was given.
+	Request signals.OpenRequest
+	Sink    signals.Sink
+	Context context.Context //nolint:containedctx // The test reads whether the hub ended it.
+
+	// The scripts. A nil one answers with nothing.
+	OnUpdate          func(context.Context, signals.Selection) (signals.SelectionResult, error)
+	OnListSources     func(context.Context, signals.SourcesRequest) (signals.SourcePage, error)
+	OnListFacetValues func(context.Context, signals.FacetValuesRequest) (signals.FacetValuePage, error)
+	OnClose           func(context.Context) error
+
+	mu     sync.Mutex
+	closes int
+}
+
+var _ signals.Session = (*Session)(nil)
+
+// Closes is how many times Close was called.
+func (s *Session) Closes() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.closes
+}
+
+// Update answers with its script, or with the first revision and the default limit.
+func (s *Session) Update(ctx context.Context, selection signals.Selection) (signals.SelectionResult, error) {
+	if s.OnUpdate != nil {
+		return s.OnUpdate(ctx, selection)
+	}
+	return signals.SelectionResult{Revision: 1, Limit: signals.DefaultSourceLimit}, nil
+}
+
+// ListSources answers with its script, or with an empty page.
+func (s *Session) ListSources(ctx context.Context, request signals.SourcesRequest) (signals.SourcePage, error) {
+	if s.OnListSources != nil {
+		return s.OnListSources(ctx, request)
+	}
+	return signals.SourcePage{Sources: nil, Next: "", Revision: 0, Total: nil, Matching: nil, Facets: nil}, nil
+}
+
+// ListFacetValues answers with its script, or with an empty page.
+func (s *Session) ListFacetValues(ctx context.Context, request signals.FacetValuesRequest) (signals.FacetValuePage, error) {
+	if s.OnListFacetValues != nil {
+		return s.OnListFacetValues(ctx, request)
+	}
+	return signals.FacetValuePage{Values: nil, Next: ""}, nil
+}
+
+// Close counts the call and runs its script.
+func (s *Session) Close(ctx context.Context) error {
+	s.mu.Lock()
+	s.closes++
+	s.mu.Unlock()
+	if s.OnClose != nil {
+		return s.OnClose(ctx)
+	}
+	return nil
+}
+
+// LogsFrame returns the stream frame at the numbers that brings one new subject and one new log source of the id, with a line for each body.
+func LogsFrame(source signals.Source, at signals.Stream, subject signals.QuerySubject, id string, bodies ...string) signals.Frame {
+	builder := signals.NewLogs(signals.LogsSpec{Source: source, Stream: &at, Rows: len(bodies), Bytes: 0})
+	n, err := builder.AddSubject(subject.PluginID, subject.Subject)
+	if err != nil {
+		panic(err)
+	}
+	from, err := builder.AddSource(id, n, true)
+	if err != nil {
+		panic(err)
+	}
+	for _, body := range bodies {
+		builder.Line(signals.Line{Source: from, Time: 0, Body: []byte(body), Severity: "", Origin: "", Replay: false})
+	}
+	return built(builder.Frame())
+}
+
+// EventsFrame returns the stream frame at the numbers that brings one new subject, with an event at each time, in microseconds.
+func EventsFrame(source signals.Source, at signals.Stream, subject signals.QuerySubject, times ...int64) signals.Frame {
+	builder := signals.NewEvents(signals.EventsSpec{Source: source, Stream: &at, Rows: len(times)})
+	n, err := builder.AddSubject(subject.PluginID, subject.Subject)
+	if err != nil {
+		panic(err)
+	}
+	for i, at64 := range times {
+		builder.Event(signals.Event{
+			Time: at64, Last: 0, Severity: "warning", Reason: "Restarted", Message: "", Subject: n, Count: 0,
+			ID: fmt.Sprintf("event-%d-%d", at.Seq, i), Origin: "",
+		})
+	}
+	return built(builder.Frame())
+}
+
+func built(frame signals.Frame, err error) signals.Frame {
 	if err != nil {
 		panic(err)
 	}

@@ -9,14 +9,29 @@ import type {} from "../github.com/wailsapp/wails/v3/internal/eventdata.js";
 import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
 
 /**
+ * Name of the custom event "action/host-catalog/changed".
+ */
+export const ActionHostCatalogChanged = "action/host-catalog/changed";
+
+/**
  * Name of the custom event "appearance/changed".
  */
 export const AppearanceChanged = "appearance/changed";
 
 /**
+ * Name of the custom event "connection/held".
+ */
+export const ConnectionHeld = "connection/held";
+
+/**
  * Name of the custom event "connection/status".
  */
 export const ConnectionStatus = "connection/status";
+
+/**
+ * Name of the custom event "core/networker/portforward/changed".
+ */
+export const CoreNetworkerPortforwardChanged = "core/networker/portforward/changed";
 
 /**
  * Name of the custom event "core/networker/portforward/closed".
@@ -27,6 +42,16 @@ export const CoreNetworkerPortforwardClosed = "core/networker/portforward/closed
  * Name of the custom event "core/networker/portforward/created".
  */
 export const CoreNetworkerPortforwardCreated = "core/networker/portforward/created";
+
+/**
+ * Name of the custom event "core/networker/portforward/ended".
+ */
+export const CoreNetworkerPortforwardEnded = "core/networker/portforward/ended";
+
+/**
+ * Name of the custom event "crash/notice".
+ */
+export const CrashNotice = "crash/notice";
 
 /**
  * Name of the custom event "credential/binding_changed".
@@ -194,11 +219,6 @@ export const PluginInstallStarted = "plugin/install_started";
 export const PluginInventoryChanged = "plugin/inventory_changed";
 
 /**
- * Name of the custom event "plugin/process/log".
- */
-export const PluginProcessLog = "plugin/process/log";
-
-/**
  * Name of the custom event "plugin/rail_changed".
  */
 export const PluginRailChanged = "plugin/rail_changed";
@@ -239,9 +259,29 @@ export const PluginUpdateError = "plugin/update_error";
 export const PluginUpdateStarted = "plugin/update_started";
 
 /**
+ * Name of the custom event "plugin/updates_changed".
+ */
+export const PluginUpdatesChanged = "plugin/updates_changed";
+
+/**
+ * Name of the custom event "report/launch".
+ */
+export const ReportLaunch = "report/launch";
+
+/**
  * Name of the custom event "resource-visuals".
  */
 export const ResourceVisuals = "resource-visuals";
+
+/**
+ * Name of the custom event "resource/catalog/presentation".
+ */
+export const ResourceCatalogPresentation = "resource/catalog/presentation";
+
+/**
+ * Name of the custom event "resource/catalog/revision".
+ */
+export const ResourceCatalogRevision = "resource/catalog/revision";
 
 /**
  * Name of the custom event "resource/connection/metadata".
@@ -259,9 +299,19 @@ export const ResourceEstateInventoryChanged = "resource/estate-inventory/changed
 export const ResourceGraphWatchChanged = "resource/graph-watch/changed";
 
 /**
+ * Name of the custom event "resource/linked/changed".
+ */
+export const ResourceLinkedChanged = "resource/linked/changed";
+
+/**
  * Name of the custom event "resource/scope-values/changed".
  */
 export const ResourceScopeValuesChanged = "resource/scope-values/changed";
+
+/**
+ * Name of the custom event "resource/shown/changed".
+ */
+export const ResourceShownChanged = "resource/shown/changed";
 
 /**
  * Name of the custom event "settings/changed".
@@ -279,14 +329,39 @@ export const SettingsState = "settings/state";
 export const SourceSTATE = "source/STATE";
 
 /**
+ * Name of the custom event "telemetry/level".
+ */
+export const TelemetryLevel = "telemetry/level";
+
+/**
+ * Name of the custom event "telemetry/ping".
+ */
+export const TelemetryPing = "telemetry/ping";
+
+/**
  * Name of the custom event "themes/changed".
  */
 export const ThemesChanged = "themes/changed";
 
 /**
+ * Name of the custom event "update/open".
+ */
+export const UpdateOpen = "update/open";
+
+/**
+ * Name of the custom event "update/status_changed".
+ */
+export const UpdateStatusChanged = "update/status_changed";
+
+/**
  * Name of the custom event "viewdata/batch".
  */
 export const ViewdataBatch = "viewdata/batch";
+
+/**
+ * Name of the custom event "webview/notice".
+ */
+export const WebviewNotice = "webview/notice";
 
 /**
  * Name of the custom event "windows/changed".
@@ -297,6 +372,11 @@ export const WindowsChanged = "windows/changed";
  * Name of the custom event "windows/closed".
  */
 export const WindowsClosed = "windows/closed";
+
+/**
+ * Name of the custom event "windows/drafts/agreed".
+ */
+export const WindowsDraftsAgreed = "windows/drafts/agreed";
 
 /**
  * Name of the custom event "windows/drag/begin".

@@ -1,4 +1,14 @@
-import type { Availability, Destination, Json, ModifierEvent, OpenHow, OpenOptions, OpenResult, Route, RouteInput } from '../tabs/types';
+import type {
+  Availability,
+  Destination,
+  Json,
+  ModifierEvent,
+  OpenHow,
+  OpenOptions,
+  OpenResult,
+  Route,
+  RouteInput,
+} from '../tabs/types';
 
 // The notification model's data and host seam (design chapter 16 section E), including legacy operation history.
 
@@ -6,11 +16,31 @@ export const NOTICES_VERSION = 1;
 
 /** The four severities of ch16 S74. An operation's follows its state; a producer may raise it and never lower it. */
 export type Severity = 'info' | 'success' | 'warning' | 'error';
-export const SEVERITIES: readonly Severity[] = Object.freeze<Severity[]>(['info', 'success', 'warning', 'error']);
+export const SEVERITIES: readonly Severity[] = Object.freeze<Severity[]>([
+  'info',
+  'success',
+  'warning',
+  'error',
+]);
 
 /** The seven states of an operation (S74). A message is `succeeded` from the moment it is posted. */
-export type State = 'queued' | 'running' | 'paused' | 'succeeded' | 'failed' | 'cancelled' | 'unknown';
-export const STATES: readonly State[] = Object.freeze<State[]>(['queued', 'running', 'paused', 'succeeded', 'failed', 'cancelled', 'unknown']);
+export type State =
+  | 'queued'
+  | 'running'
+  | 'paused'
+  | 'succeeded'
+  | 'failed'
+  | 'cancelled'
+  | 'unknown';
+export const STATES: readonly State[] = Object.freeze<State[]>([
+  'queued',
+  'running',
+  'paused',
+  'succeeded',
+  'failed',
+  'cancelled',
+  'unknown',
+]);
 
 /** `message` is one-shot (an event that happened); `operation` has a state (work). A condition is not a record (S74): it is derived from health, and is not built here. */
 export type Kind = 'message' | 'operation';
@@ -32,12 +62,14 @@ export type CommandRef = {
 };
 
 /** The produced or affected object (S74 `target`): its label, the kind of thing it is, and where it opens. `removed`: the operation deleted it, so there is nothing to open. */
-export type TargetInput = string | {
-  readonly label: string;
-  readonly kind?: string | undefined;
-  readonly route?: RouteInput | undefined;
-  readonly removed?: boolean | undefined;
-};
+export type TargetInput =
+  | string
+  | {
+      readonly label: string;
+      readonly kind?: string | undefined;
+      readonly route?: RouteInput | undefined;
+      readonly removed?: boolean | undefined;
+    };
 
 export type Target = {
   readonly label: string;
@@ -47,10 +79,7 @@ export type Target = {
 };
 
 /** Where the work started, as the host stamped it: the tab, and the `data-key` of the control, row or page that shows its progress and outcome (the inline presenter). A hint, never authority (P5: dropped at restart). */
-export type Origin = {
-  readonly tab?: string | undefined;
-  readonly anchor?: string | undefined;
-};
+export type Origin = { readonly tab?: string | undefined; readonly anchor?: string | undefined };
 
 export type ActionKind = 'cancel' | 'retry' | 'open' | 'custom';
 
@@ -97,20 +126,55 @@ export type ActionView = {
   readonly command: CommandRef | undefined;
 };
 
-export type Field = { readonly label: string; readonly value: string; readonly unit?: string | undefined };
+export type Field = {
+  readonly label: string;
+  readonly value: string;
+  readonly unit?: string | undefined;
+};
 
 export type Progress =
   | { readonly kind: 'indeterminate' }
-  | { readonly kind: 'determinate'; readonly current: number; readonly total: number; readonly unit: string }
-  | { readonly kind: 'steps'; readonly current: number; readonly total: number; readonly label: string; readonly steps: readonly string[] | undefined };
+  | {
+      readonly kind: 'determinate';
+      readonly current: number;
+      readonly total: number;
+      readonly unit: string;
+    }
+  | {
+      readonly kind: 'steps';
+      readonly current: number;
+      readonly total: number;
+      readonly label: string;
+      readonly steps: readonly string[] | undefined;
+    };
 
 /** What a screen reader is told about a bar (S86): `aria-valuenow` (absent when the work cannot be measured) and `aria-valuetext`. It changes at most once a second, whatever the ticks. `current` and `total` are the counts the text was made from (a sum of several bars reads them, so every bar of one sample says the same). */
-export type A11y = { readonly now: number | null; readonly text: string; readonly current: number; readonly total: number };
+export type A11y = {
+  readonly now: number | null;
+  readonly text: string;
+  readonly current: number;
+  readonly total: number;
+};
 
 export type ProgressView =
   | { readonly kind: 'indeterminate'; readonly fraction: null; readonly a11y: A11y }
-  | { readonly kind: 'determinate'; readonly fraction: number; readonly current: number; readonly total: number; readonly unit: string; readonly a11y: A11y }
-  | { readonly kind: 'steps'; readonly fraction: number; readonly current: number; readonly total: number; readonly label: string; readonly steps: readonly string[] | undefined; readonly a11y: A11y };
+  | {
+      readonly kind: 'determinate';
+      readonly fraction: number;
+      readonly current: number;
+      readonly total: number;
+      readonly unit: string;
+      readonly a11y: A11y;
+    }
+  | {
+      readonly kind: 'steps';
+      readonly fraction: number;
+      readonly current: number;
+      readonly total: number;
+      readonly label: string;
+      readonly steps: readonly string[] | undefined;
+      readonly a11y: A11y;
+    };
 
 /** A message as a producer posts it (S75 `Shell.notify`). */
 export type NoticeInput = {
@@ -119,6 +183,8 @@ export type NoticeInput = {
   /** One sentence of cause or effect, at most 120 characters. */
   readonly detail?: string | undefined;
   readonly severity?: Severity | undefined;
+  /** A question of the host's: its toast stays until it is answered or dismissed, whatever its severity. A plugin's is not one. */
+  readonly asks?: boolean | undefined;
   /** Diagnostics, behind a disclosure and an explicit Copy; may hold secrets or paths. */
   readonly details?: string | undefined;
   readonly target?: TargetInput | undefined;
@@ -133,6 +199,41 @@ export type NoticeInput = {
   readonly source?: string | undefined;
 };
 
+/** A run as the activity service has it, for the toasts and the list. The same object while it says the same. */
+export type RunRow = Pick<
+  NoticeInput,
+  'title' | 'detail' | 'details' | 'severity' | 'actions' | 'initiator'
+> & {
+  readonly id: string;
+  /** The plugin whose own work it is, or `host` for what a person or an agent started. */
+  readonly source: string;
+  /** Who told it, where the row says so: drawn with the mark of a plugin or of Omniview. */
+  readonly from?: { readonly name: string; readonly isHost?: true } | undefined;
+  /** What it may share a line with (`foldsOf`). */
+  readonly pile?: string | undefined;
+  /** When it ended, or began to ask. */
+  readonly at: number;
+  readonly read: boolean;
+  /** Its toast stays until it is answered. */
+  readonly asks: boolean;
+  /** Where it stands among what is unread: the lowest first. What a window tells of itself stands with the highest. */
+  readonly rank: number;
+  /** It has a toast and no row in the list. */
+  readonly toastOnly: boolean;
+};
+
+/**
+ * The second source of the toasts and the list: rows made from the activity service, which keeps them. The store draws them as its own records, and saves nothing of them; what is read, cleared or brought back is asked of the source, and is so once its rows say it.
+ * They have no limit of rate and may ask whatever their source. The host has this, and no plugin.
+ */
+export type RunSource = {
+  readonly rows: () => readonly RunRow[];
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly read: (ids: readonly string[]) => void;
+  readonly clear: (ids: readonly string[]) => void;
+  readonly restore: (ids: readonly string[]) => void;
+};
+
 /** One record as every rendering reads it. A record that did not change is the same object in the next snapshot. */
 export type RecordView = {
   readonly id: string;
@@ -141,6 +242,10 @@ export type RecordView = {
   /** `host`, or the id of the plugin that owns the record: stamped by the host. */
   readonly source: string;
   readonly sourceName: string;
+  /** Who told it, where the row says so (`RunRow.from`). */
+  readonly from?: RunRow['from'];
+  /** What it may share a line with (`foldsOf`). */
+  readonly pile?: string | undefined;
   readonly initiator: Initiator;
   readonly severity: Severity;
   readonly state: State;
@@ -183,11 +288,23 @@ export type RecordView = {
   readonly urgent: boolean;
   /** A toast was raised for it at some time. */
   readonly toasted: boolean;
+  /** The run it is drawn from, by the id of its record in the activity service. */
+  readonly run?: string | undefined;
+  /** `RunRow.rank`. */
+  readonly rank: number;
+  /** It waits for an answer, so it cannot be cleared. */
+  readonly asks?: boolean | undefined;
   /** The page header's slot let it go (its Dismiss, or the clock of its presenter); it stays in the history. */
   readonly inlineDismissed: boolean;
 };
 
-export type ToastSummary = { readonly count: number; readonly severity: Severity; readonly ids: readonly string[] };
+/** `asks`: it stands for questions, so it cannot be dismissed. */
+export type ToastSummary = {
+  readonly count: number;
+  readonly severity: Severity;
+  readonly ids: readonly string[];
+  readonly asks: boolean;
+};
 
 /** One toast of the stack. `record` is absent for the summary toast ("3 more notifications", whose button Show opens the centre). */
 export type ToastItem = {
@@ -222,7 +339,12 @@ export type Bell = {
 };
 
 /** The counts of the centre's segmented control (S80): All, Active, Needs attention. */
-export type Counts = { readonly all: number; readonly active: number; readonly attention: number; readonly unread: number };
+export type Counts = {
+  readonly all: number;
+  readonly active: number;
+  readonly attention: number;
+  readonly unread: number;
+};
 
 /** The bar of the status area (S90, ch05 177): one operation's own, or the sum of several that count the same unit; never an average. Absent when nothing can be measured. */
 export type ActivityBar = {
@@ -244,18 +366,24 @@ export type Activity = {
   readonly tooltip: string;
   readonly bar: ActivityBar | undefined;
   /** The Cancel beside the widget: only when exactly one operation runs and it can be cancelled (S94, never nested in the widget). */
-  readonly cancel: { readonly id: string; readonly label: string; readonly disabled: string } | undefined;
+  readonly cancel:
+    | { readonly id: string; readonly label: string; readonly disabled: string }
+    | undefined;
 };
 
 /** A source that is muted: its toasts and bell dot stop, its records are kept (Settings > Notifications). */
-export type Muted = { readonly source: string; readonly name: string; readonly until: number | 'forever' };
+export type Muted = {
+  readonly source: string;
+  readonly name: string;
+  readonly until: number | 'forever';
+};
 
 /** The whole model as data. */
 export type NoticesState = {
   readonly version: typeof NOTICES_VERSION;
   /** Operations that have not finished: running first, then paused, then queued; newest first inside a state. */
   readonly active: readonly RecordView[];
-  /** Everything else, newest first: finished operations and messages, bounded. */
+  /** Everything else: finished operations and messages, bounded, the newest first. */
   readonly recent: readonly RecordView[];
   readonly counts: Counts;
   readonly bell: Bell;
@@ -282,19 +410,25 @@ export type PageOperationView = {
   readonly state: State;
   readonly text: string;
   readonly progress?: number | 'indeterminate' | undefined;
-  readonly actions?: ReadonlyArray<{
-    readonly id: string;
-    readonly label: string;
-    readonly kind?: 'cancel' | 'retry' | 'custom' | undefined;
-    readonly onSelect: () => void;
-    readonly disabledReason?: string | undefined;
-  }> | undefined;
+  readonly actions?:
+    | ReadonlyArray<{
+        readonly id: string;
+        readonly label: string;
+        readonly kind?: 'cancel' | 'retry' | 'custom' | undefined;
+        readonly onSelect: () => void;
+        readonly disabledReason?: string | undefined;
+      }>
+    | undefined;
   readonly onDismiss?: (() => void) | undefined;
 };
 
 export type RunResult =
   | { readonly status: 'done'; readonly opened?: OpenResult | undefined }
-  | { readonly status: 'refused'; readonly reason: 'missing' | 'none' | 'disabled' | 'unavailable' | 'failed'; readonly message: string };
+  | {
+      readonly status: 'refused';
+      readonly reason: 'missing' | 'none' | 'disabled' | 'unavailable' | 'failed';
+      readonly message: string;
+    };
 
 export type RemoveResult = { readonly removed: number; readonly undo: () => boolean };
 
@@ -350,9 +484,13 @@ export type Producer = {
 /** What the model needs of the host. Every member is optional. */
 export type NoticesSeam = {
   /** Where an `open` action goes (S64): the tab model's `open`, with `source: 'notification'`. */
-  readonly open?: ((destination: Destination, options: OpenOptions) => OpenResult | undefined) | undefined;
+  readonly open?:
+    | ((destination: Destination, options: OpenOptions) => OpenResult | undefined)
+    | undefined;
   /** Runs a command of the host's registry. Revalidated by the host immediately before it runs. */
-  readonly run?: ((command: CommandRef, context: { readonly source: 'notification' }) => unknown) | undefined;
+  readonly run?:
+    | ((command: CommandRef, context: { readonly source: 'notification' }) => unknown)
+    | undefined;
   /** Whether a route can open (S65): the tab model's own `Contributions.availability`. Absent: every route is available. */
   readonly availability?: ((route: Route) => Availability) | undefined;
   readonly commandAvailability?: ((command: CommandRef) => Availability) | undefined;
@@ -401,8 +539,6 @@ export const LIMITS = Object.freeze({
   detail: 120,
   /** Diagnostics (the mock keeps 64 KiB; P5 keeps 8 KiB persisted). */
   details: 8192,
-  /** What a record saves of its diagnostics. */
-  storedDetails: 4096,
   field: 60,
   fieldLabel: 24,
   unit: 16,
@@ -420,7 +556,8 @@ export const LIMITS = Object.freeze({
   children: 20,
   /** Toasts on screen, the summary toast included (S79). */
   toasts: 3,
-  source: 40,
+  /** A source is a plugin's id, which is compared and never cut: the SDK's longest (`MaxPluginIDBytes`). */
+  source: 63,
   key: 64,
 });
 
@@ -436,8 +573,6 @@ export const TIMING = Object.freeze({
   key: 600_000,
   /** Clear and Dismiss offer Undo this long (S80). */
   undo: 10_000,
-  /** The centre must have been open this long for what it listed to count as read (S81). */
-  seen: 1000,
   /** The listeners are called at most once in this long: one snapshot per frame. */
   frame: 16,
   /** Mute for an hour (S82). */
@@ -473,8 +608,14 @@ export type PersistedRecord = {
   readonly title: string;
   readonly doneTitle: string;
   readonly detail: string;
-  readonly details: string;
-  readonly target?: { readonly label: string; readonly kind: string; readonly route?: Route | undefined; readonly removed?: boolean | undefined } | undefined;
+  readonly target?:
+    | {
+        readonly label: string;
+        readonly kind: string;
+        readonly route?: Route | undefined;
+        readonly removed?: boolean | undefined;
+      }
+    | undefined;
   readonly fields: readonly Field[];
   readonly actions: readonly PersistedAction[];
   readonly count: number;
@@ -497,4 +638,14 @@ export type PersistedNotices = {
   readonly muted: Readonly<Record<string, number>>;
 };
 
-export type { Availability, Destination, Json, ModifierEvent, OpenHow, OpenOptions, OpenResult, Route, RouteInput };
+export type {
+  Availability,
+  Destination,
+  Json,
+  ModifierEvent,
+  OpenHow,
+  OpenOptions,
+  OpenResult,
+  Route,
+  RouteInput,
+};

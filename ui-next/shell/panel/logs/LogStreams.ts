@@ -1,10 +1,28 @@
-import type { PanelStore, SessionId } from '../../core/panel';
+import type { LogSessionOpenRequest } from '@omniviewdev/runtime/ui/v2';
+import type { PanelResult, PanelStore, SessionId } from '../../core/panel';
+import { askBodyFocus, dropBodyFocus, takeBodyFocus } from '../bodyFocus';
 import { subjectOfResource } from '../resourceSubject';
 import { DEFAULT_SELECTION, type LogSelectionResult, type LogSourceSelection } from './catalog';
-import type { LogFeedHandle, LogFeedStatus, LogOpenOptions, LogSourceListing, LogSupportedOptions, LogTarget } from './feed';
-import { SINCE_CHOICES, SOURCES_BUSY, type LogReadChange, type LogReads, type LogReadWords, type LogSince } from './reads';
+import type {
+  LogFeedHandle,
+  LogFeedStatus,
+  LogOpenOptions,
+  LogSourceListing,
+  LogSupportedOptions,
+  LogTarget,
+} from './feed';
+import type { KeptLog, LogKeep } from './kept';
+import {
+  SINCE_CHOICES,
+  SOURCES_BUSY,
+  type LogReadChange,
+  type LogReads,
+  type LogReadWords,
+  type LogSince,
+} from './reads';
 import { sessionStateOf } from './state';
-import { LOGS_TOOL_ID } from './tool';
+import { followedAgain, LOGS_RELOADED, LOGS_TOOL_ID } from './tool';
+import { addListener, tellAll } from '../../../listen';
 
 // The registry of the feeds of the Logs tool, beside the panel model (framework-free: no React, no DOM). A plugin hands the host a TARGET (`open(target)`, the one entry point: a plugin's page or command
 // today, a registry and a picker one day, decision A20) and the registry makes the session in the panel and owns the feed from then on, until the session goes:
@@ -79,20 +97,31 @@ export type LogFeedStatusStore = {
 };
 
 /** What a reading of a session again came to: the session has the new feed (`reopened`), or the reading was refused or failed and the session is as it was, with the reason in a sentence. */
-export type LogReadOutcome = { readonly status: 'reopened' } | { readonly status: 'refused'; readonly message: string };
+export type LogReadOutcome =
+  | { readonly status: 'reopened' }
+  | { readonly status: 'refused'; readonly message: string };
 
 /**
  * What `reopen` answers: the outcome when it is known at once, or `reading` when the new feed is made and is still starting: the session goes on with its own feed, and `outcome` answers when the new feed has left `starting` (the session has it
  * from then on) or failed there, or the session went (the new feed is let go of): the reader is told what became of what they asked for when it does.
  */
-export type LogReopened = LogReadOutcome | { readonly status: 'reading'; readonly outcome: Promise<LogReadOutcome> };
+export type LogReopened =
+  | LogReadOutcome
+  | { readonly status: 'reading'; readonly outcome: Promise<LogReadOutcome> };
 
 export type LogStreamsOptions = {
   /** Makes a session id. Default: a random UUID. */
   readonly newId?: (() => SessionId) | undefined;
   /** Where the host says what it could not do for a plugin. Default: the console, with the `[panel]` prefix the panel's other messages have. */
   readonly warn?: ((message: string, error?: unknown) => void) | undefined;
+  /** Where the logs that are open are kept over a reload of the window, and what opens one again from what was kept (`openLogSession`). Absent: none is. */
+  readonly keep?:
+    | (LogKeep & { readonly open: (request: LogSessionOpenRequest) => LogFeedHandle })
+    | undefined;
 };
+
+/** How often what is kept of the open logs is brought up to their latest line. A page that crashes tells nobody, and what was read twice is better than what was not. */
+const KEEP_EVERY_MS = 5000;
 
 export type LogStreams = {
   /**
@@ -107,11 +136,16 @@ export type LogStreams = {
    * closes. `undefined` when it could not, and why is in the log: the target is not well formed, the plugin's `open` threw or answered something that is not a feed, or the panel refused the session (the plugin
    * is not live); the stream is closed again in the last two cases.
    */
-  readonly open: (target: LogTarget, options?: Pick<LogOpenOptions, 'selection' | 'limit'>) => LogOpened | undefined;
+  readonly open: (
+    target: LogTarget,
+    options?: Pick<LogOpenOptions, 'selection' | 'limit'>,
+  ) => LogOpened | undefined;
   /** The stream of a session the registry holds, by identity: the stream of a live session, or the closed one of a held session (A21); `undefined` for a session that has none (one that closed, one restored from the last run, one hidden with its plugin and back). */
   readonly feedOf: (session: SessionId) => LogFeedHandle | undefined;
   /** What stops this session and keeps its tab, which then says it ended (Stop session): `undefined` for a session that holds no stream now. */
   readonly stopOf: (session: SessionId) => (() => void) | undefined;
+  /** What follows the log of this session again, in its tab, from its latest line on: for a log that was open when the window loaded again. `undefined` for any other. It has no change to tell: it goes with the session's new feed (`subscribeFeeds`). */
+  readonly followOf: (session: SessionId) => (() => void) | undefined;
   /** What the card of a session needs of its stream; `undefined` when it has none. */
   readonly recordOf: (session: SessionId) => LogSessionRecord | undefined;
   /**
@@ -131,6 +165,11 @@ export type LogStreams = {
    */
   readonly releasedOf: (session: SessionId) => AbortSignal | undefined;
   /**
+   * Whether this session's body may take the keyboard now: the press that opened or showed the session asked for it, and the focus is somewhere the panel may take (`../bodyFocus.ts`).
+   * True once, and only for a session the person opened: one the panel restored, or a stream a reload left, asks for nothing.
+   */
+  readonly takeFocus: (session: SessionId) => boolean;
+  /**
    * Reads a session again with other options (Since, Previous; LOGS-MS 3.3): opens the target again with the selection and the limit the session has, the time the reader asked for (worked out from the range and the clock at every reading, so
    * that a range that is asked for again, or kept while the other option changes, is counted back from now) and whether the previous instance is read, puts the new feed in the session in place of the old one and lets the old one go. The panel session stays: its tab, its title and its place; its
    * state follows the new feed. A feed that has calls to choose with is asked once for the selection and the limit, as when a target is opened with them. The reading is refused, and the session is as it was (nothing is closed, nothing is
@@ -144,7 +183,11 @@ export type LogStreams = {
    * record; of two calls in flight, the later one's stands whichever answers first. Rejects, asking nothing of the feed, when the session is not here, has ended, or its feed has no calls to choose with; rejects with the feed's own
    * reason when it refuses, and the record is as it was.
    */
-  readonly select: (session: SessionId, selection: LogSourceSelection, limit?: number) => Promise<LogSelectionResult>;
+  readonly select: (
+    session: SessionId,
+    selection: LogSourceSelection,
+    limit?: number,
+  ) => Promise<LogSelectionResult>;
 };
 
 /** A reading that waits for its feed to start: the feed made for the session, the registry's listener on it, what the session is read with when it has the feed, what the status says of it, and what answers the reader. */
@@ -173,7 +216,16 @@ type Entry = {
    */
   ended: boolean;
   /** What a view reads when it is not the feed's own status: the status of the stream the registry closed, which says `ended` in the feed's place, what the feeds of the session said they support when the feed in it has not said, the listing of the stream that went when the feed in it lists none, and that the session is being read again (see `viewOf`). */
-  closed: { readonly from: LogFeedStatus; readonly options: LogSupportedOptions | undefined; readonly over: boolean; readonly carried: LogCarried | undefined; readonly reading: LogReadWords | undefined; readonly view: LogSessionStatus } | undefined;
+  closed:
+    | {
+        readonly from: LogFeedStatus;
+        readonly options: LogSupportedOptions | undefined;
+        readonly over: boolean;
+        readonly carried: LogCarried | undefined;
+        readonly reading: LogReadWords | undefined;
+        readonly view: LogSessionStatus;
+      }
+    | undefined;
   /** The listing of the stream the session had before this one, which `viewOf` gives the views until this one lists its own. */
   carried: LogCarried | undefined;
   /** The reading that waits for its feed to start; none when no reading is under way. The feed in `feed` is the session's until the reading's has left `starting`. */
@@ -200,21 +252,34 @@ const CATALOG = ['list', 'facetValues', 'select'] as const;
 
 /** A feed has all seven members, and when it has calls to choose its sources with, all three of them. A plugin that hands over less has made a mistake the host names, and does not run. */
 function isFeed(value: unknown): value is LogFeedHandle {
-  if (typeof value !== 'object' || value === null || !MEMBERS.every((name) => typeof Reflect.get(value, name) === 'function')) {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !MEMBERS.every((name) => typeof Reflect.get(value, name) === 'function')
+  ) {
     return false;
   }
 
   const sources: unknown = Reflect.get(value, 'sources');
-  return sources === undefined || (typeof sources === 'object' && sources !== null && CATALOG.every((name) => typeof Reflect.get(sources, name) === 'function'));
+  return (
+    sources === undefined ||
+    (typeof sources === 'object' &&
+      sources !== null &&
+      CATALOG.every((name) => typeof Reflect.get(sources, name) === 'function'))
+  );
 }
 
 /** Whether a feed says its resource supports anything: a feed that has not heard from its plugin says none, and says nothing. */
 function hasOptions(options: LogSupportedOptions | undefined): options is LogSupportedOptions {
-  return options !== undefined && (options.since !== undefined || options.previous !== undefined || options.tail !== undefined);
+  return (
+    options !== undefined &&
+    (options.since !== undefined || options.previous !== undefined || options.tail !== undefined)
+  );
 }
 
 /** Whether a feed has said what its sources are: it lists some, or it has told its counts. */
-const hasListed = (status: LogFeedStatus): boolean => (status.sources?.length ?? 0) > 0 || status.summary !== undefined;
+const hasListed = (status: LogFeedStatus): boolean =>
+  (status.sources?.length ?? 0) > 0 || status.summary !== undefined;
 
 /**
  * What a view reads of a session's stream: the feed's own status, and, for a stream the registry closed (the session was stopped, or its plugin unloaded), that it ended: a feed that publishes nothing as it closes is over all the same,
@@ -238,7 +303,13 @@ function viewOf(entry: Entry | undefined, own: LogFeedStatus): LogSessionStatus 
   }
 
   const cached = entry.closed;
-  if (cached?.from === own && cached.options === options && cached.over === over && cached.carried === carried && cached.reading === reading) {
+  if (
+    cached?.from === own &&
+    cached.options === options &&
+    cached.over === over &&
+    cached.carried === carried &&
+    cached.reading === reading
+  ) {
     return cached.view;
   }
 
@@ -255,18 +326,24 @@ function viewOf(entry: Entry | undefined, own: LogFeedStatus): LogSessionStatus 
 
 /** Something that can at least be closed: what a feed that is not one may still hold in the backend. */
 function hasClose(value: unknown): value is { readonly close: () => unknown } {
-  return typeof value === 'object' && value !== null && typeof Reflect.get(value, 'close') === 'function';
+  return (
+    typeof value === 'object' && value !== null && typeof Reflect.get(value, 'close') === 'function'
+  );
 }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
 /** What a plugin's refusal says, in its own words: an error's message, or a text that was thrown; nothing when it said none. */
-const said = (error: unknown): string => (error instanceof Error ? error.message.trim() : text(error));
+const said = (error: unknown): string =>
+  error instanceof Error ? error.message.trim() : text(error);
 
 const refused = (message: string): LogReadOutcome => ({ status: 'refused', message });
 
 /** What a feed that failed says as its reason: the cause's own words, or a sentence of the host's when it gave none. */
-const startFailure = (status: LogFeedStatus): string => (status.cause?.message.trim() ?? '') === '' ? 'The plugin could not start the log again.' : (status.cause?.message.trim() ?? '');
+const startFailure = (status: LogFeedStatus): string =>
+  (status.cause?.message.trim() ?? '') === ''
+    ? 'The plugin could not start the log again.'
+    : (status.cause?.message.trim() ?? '');
 
 /** The platform's `crypto`, which every engine the app runs in has, and a test environment may not. */
 const platform: { readonly crypto?: Crypto | undefined } = globalThis;
@@ -293,6 +370,43 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
   const newId = options.newId ?? newUuid;
   const warn = options.warn ?? consoleWarn;
   const entries = new Map<SessionId, Entry>();
+  const { keep } = options;
+  /** The logs that were open when the window loaded again, and were not followed since. */
+  const left = new Map<SessionId, KeptLog>(Object.entries(keep?.read() ?? {}));
+  let keeping: ReturnType<typeof setInterval> | undefined;
+  /** The window goes: what it lets go of now stays kept, for it may only load again. */
+  let leaving = false;
+
+  /** Keeps what is open now, and what was left. A log that ended is over: there is nothing to follow. */
+  const keepOpen = (): void => {
+    if (keep === undefined || leaving) {
+      return;
+    }
+
+    const open = new Map(left);
+    for (const [id, entry] of entries) {
+      const on =
+        entry.ended || entry.last.state === 'ended' || entry.last.state === 'failed'
+          ? undefined
+          : entry.feed.continuation?.();
+      if (on !== undefined) {
+        open.set(id, {
+          target: entry.target,
+          resource: entry.resource,
+          request: { ...on.request, selection: entry.selection, limit: entry.limit },
+          missing: on.missing,
+        });
+      }
+    }
+
+    keep.write(Object.fromEntries(open));
+    if (entries.size === 0) {
+      clearInterval(keeping);
+      keeping = undefined;
+    } else {
+      keeping ??= setInterval(keepOpen, KEEP_EVERY_MS);
+    }
+  };
 
   /** Closes a feed. A close that throws or rejects is the plugin's: it goes to the log, and the feed is closed either way. */
   const closeFeed = (plugin: string, close: () => unknown): void => {
@@ -307,9 +421,7 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
 
   /** The views that read a session's status are told that it may have changed: the registry's own listener on the feed is the only one the feed has. */
   const tell = (entry: Entry): void => {
-    for (const watcher of [...entry.watchers]) {
-      watcher();
-    }
+    tellAll(entry.watchers);
   };
 
   const feedListeners = new Set<() => void>();
@@ -366,6 +478,7 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
     // A reading that waits for its feed is over with the session: the feed made for it is closed too, and the reader is told that the session ended.
     abandon(entry, 'The log session has ended.');
     letGo(entry.plugin, entry.feed, entry.stop);
+    keepOpen();
     // A stream that is closed says it ended (and how): a view that reads the status from the registry reads it from the closed feed, and is told once.
     tell(entry);
   };
@@ -378,8 +491,10 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
     }
 
     entries.delete(id);
+    dropBodyFocus(store, id);
     entry.released.abort();
     end(entry);
+    keepOpen();
   };
 
   /**
@@ -387,11 +502,18 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
    * read: its stream is closed once and its entry stays, until its tab closes.
    */
   const reconcile = (): void => {
-    if (entries.size === 0) {
+    if (entries.size === 0 && left.size === 0) {
       return;
     }
 
     const state = store.getSnapshot();
+    for (const id of [...left.keys()]) {
+      if (!Object.hasOwn(state.sessions, id)) {
+        left.delete(id);
+        keepOpen();
+      }
+    }
+
     for (const [id, entry] of [...entries]) {
       if (!Object.hasOwn(state.sessions, id)) {
         release(id);
@@ -423,12 +545,18 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
     }
 
     // What was carried is let go of once the feed says its sources, or is over: no view reads it from then on (`viewOf`).
-    if (entry.carried !== undefined && (hasListed(snapshot) || snapshot.state === 'ended' || snapshot.state === 'failed')) {
+    if (
+      entry.carried !== undefined &&
+      (hasListed(snapshot) || snapshot.state === 'ended' || snapshot.state === 'failed')
+    ) {
       entry.carried = undefined;
     }
 
     store.setSessionState(id, sessionStateOf(snapshot));
     tell(entry);
+    if (snapshot.state === 'ended' || snapshot.state === 'failed') {
+      keepOpen();
+    }
   };
 
   /**
@@ -442,7 +570,14 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
     let found: SessionId | undefined;
     for (const [id, entry] of entries) {
       const session = Object.hasOwn(sessions, id) ? sessions[id] : undefined;
-      if (entry.plugin === plugin && entry.target === target && !entry.ended && session !== undefined && session.held !== true && (session.state === 'starting' || session.state === 'running')) {
+      if (
+        entry.plugin === plugin &&
+        entry.target === target &&
+        !entry.ended &&
+        session !== undefined &&
+        session.held !== true &&
+        (session.state === 'starting' || session.state === 'running')
+      ) {
         found = id;
       }
     }
@@ -458,7 +593,11 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
   });
 
   /** Changes which sources a session streams: the call of the feed, and the record it keeps (see `LogStreams.select`). */
-  const choose = async (session: SessionId, selection: LogSourceSelection, limit?: number): Promise<LogSelectionResult> => {
+  const choose = async (
+    session: SessionId,
+    selection: LogSourceSelection,
+    limit?: number,
+  ): Promise<LogSelectionResult> => {
     const entry = entries.get(session);
     if (entry === undefined) {
       throw new Error('There is no log session to choose the sources of.');
@@ -502,7 +641,10 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
    */
   const restoreChoice = (id: SessionId, entry: Entry): void => {
     choose(id, entry.selection, entry.limit).catch((error: unknown) => {
-      warn(`[panel] ${entry.plugin} could not choose the sources of ${entry.target} that its log stream was reopened with`, error);
+      warn(
+        `[panel] ${entry.plugin} could not choose the sources of ${entry.target} that its log stream was reopened with`,
+        error,
+      );
     });
   };
 
@@ -510,10 +652,20 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
    * The session has the feed a reading made from here, listened to before the old one goes: the old one is let go of (stopped listening to first, so that what it publishes as it closes is not the session's), the session's state is the new
    * feed's, and the views that read the status or follow the feeds are told. The strip goes on showing the sources the old feed listed (what its own status listed, or what that one was carrying) until the new feed lists its own.
    */
-  const take = (session: SessionId, entry: Entry, feed: LogFeedHandle, stop: () => void, first: LogFeedStatus, reads: LogReads): void => {
+  const take = (
+    session: SessionId,
+    entry: Entry,
+    feed: LogFeedHandle,
+    stop: () => void,
+    first: LogFeedStatus,
+    reads: LogReads,
+  ): void => {
     const old = { feed: entry.feed, stop: entry.stop };
     const before = old.feed.getSnapshot();
-    entry.carried = (before.sources?.length ?? 0) > 0 ? { sources: before.sources ?? [], dimensions: before.dimensions } : viewOf(entry, before).carried;
+    entry.carried =
+      (before.sources?.length ?? 0) > 0
+        ? { sources: before.sources ?? [], dimensions: before.dimensions }
+        : viewOf(entry, before).carried;
     entry.feed = feed;
     entry.stop = stop;
     entry.last = first;
@@ -560,12 +712,178 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
     reading.settle({ status: 'reopened' });
   };
 
+  /** Opens the stream of a target for the session `id`, which `show` puts in the panel; see `LogStreams.open` for what it answers. */
+  const start = (
+    id: SessionId,
+    target: LogTarget,
+    targetId: string,
+    options: Pick<LogOpenOptions, 'selection' | 'limit'> | undefined,
+    show: (id: SessionId, first: LogFeedStatus) => PanelResult,
+  ): LogOpened | undefined => {
+    const plugin = text(target.plugin);
+    let feed: unknown;
+    try {
+      feed = options === undefined ? target.open() : target.open(options);
+    } catch (error) {
+      warn(`[panel] ${plugin} could not open a log stream for ${targetId}`, error);
+      return undefined;
+    }
+
+    if (!isFeed(feed)) {
+      // Whatever it is, it may hold something in the backend: close it if it can be.
+      if (hasClose(feed)) {
+        closeFeed(plugin, () => feed.close());
+      }
+
+      warn(
+        `[panel] ${plugin} gave no log feed for ${targetId}: a feed has ${MEMBERS.join(', ')} and, when it has sources, list, facetValues and select`,
+      );
+      return undefined;
+    }
+
+    // The registry knows the session before the panel does, so nothing that hears of the new session (a render, a listener) can find it without its stream.
+    let first: LogFeedStatus;
+    try {
+      first = feed.getSnapshot();
+    } catch (error) {
+      closeFeed(plugin, (): Promise<void> | void => feed.close());
+      warn(
+        `[panel] ${plugin} gave a log stream for ${targetId} whose status cannot be read`,
+        error,
+      );
+      return undefined;
+    }
+
+    const watchers = new Set<() => void>();
+    const entry: Entry = {
+      plugin,
+      target: targetId,
+      source: target,
+      resource: target.resource,
+      feed,
+      stop: () => undefined,
+      last: first,
+      ended: false,
+      closed: undefined,
+      carried: undefined,
+      reading: undefined,
+      selection: options?.selection ?? DEFAULT_SELECTION,
+      limit: options?.limit,
+      applied: 0,
+      calls: 0,
+      inflight: 0,
+      since: undefined,
+      previous: false,
+      options: hasOptions(first.options) ? first.options : undefined,
+      status: undefined,
+      watchers,
+      released: new AbortController(),
+    };
+    entry.status = {
+      subscribe: (listener) => addListener(watchers, listener),
+      getSnapshot: () => viewOf(entries.get(id), entry.feed.getSnapshot()),
+    };
+    entries.set(id, entry);
+    const opened = show(id, first);
+    if (opened.status === 'refused') {
+      entries.delete(id);
+      closeFeed(plugin, (): Promise<void> | void => feed.close());
+      warn(`[panel] ${plugin} could not open a log stream for ${targetId}: ${opened.message}`);
+      return undefined;
+    }
+
+    try {
+      entry.stop = feed.subscribe(() => {
+        heard(id);
+      });
+    } catch (error) {
+      // A feed that cannot be listened to cannot be followed: the session goes with its stream.
+      warn(`[panel] ${plugin} gave a log stream for ${targetId} that cannot be listened to`, error);
+      store.closeSession(id);
+      release(id);
+      return undefined;
+    }
+
+    // A status that changed since the first read (while the panel announced the session) is the session's state now: a subscription only tells of what changes after it.
+    heard(id);
+
+    // A target that was opened with a selection or a limit on a feed that has calls to choose with is asked for them once more through that feed (see `restoreChoice`).
+    if (
+      feed.sources !== undefined &&
+      (options?.selection !== undefined || options?.limit !== undefined)
+    ) {
+      restoreChoice(id, entry);
+    }
+
+    // The press that opened these logs wants to read them: the keyboard goes to the session it made (./bodyFocus.ts), which takes it once its view is drawn.
+    askBodyFocus(store, id);
+    keepOpen();
+    return handleOf(id);
+  };
+
+  const follow = (id: SessionId, { target, resource, request, missing }: KeptLog): void => {
+    const session = store.getSnapshot().sessions[id];
+    if (session === undefined || keep === undefined) {
+      return;
+    }
+
+    // The person opened the same log meanwhile: a target has one live session.
+    const existing = sessionOf(session.plugin, target);
+    if (existing !== undefined) {
+      store.revealSession(existing);
+      return;
+    }
+
+    const { sinceTime, tailBudget, ...rest } = request;
+    const { selection, limit, previous } = request;
+    const again: LogTarget = {
+      plugin: session.plugin,
+      id: target,
+      title: session.title,
+      scope: session.scope,
+      resource,
+      // The first opening reads on; a later one is the reader's own choice of Since and Previous.
+      open: (asked) =>
+        keep.open({
+          ...rest,
+          selection: asked?.selection,
+          limit: asked?.limit,
+          ...(asked?.previous === undefined
+            ? { sinceTime, tailBudget, opening: followedAgain(sinceTime, missing) }
+            : { sinceTime: asked.since, previous: asked.previous }),
+        }),
+    };
+    if (
+      start(id, again, target, { selection, limit }, (_, first) =>
+        store.setSessionState(id, sessionStateOf(first)),
+      ) !== undefined
+    ) {
+      left.delete(id);
+      const entry = entries.get(id);
+      if (entry !== undefined) {
+        entry.previous = previous === true;
+      }
+
+      keepOpen();
+      feedsChanged();
+    }
+  };
+
   return {
     attach: () => {
+      leaving = false;
       const stop = store.subscribe(reconcile);
       reconcile();
+      for (const id of left.keys()) {
+        store.setSessionState(id, { state: 'ended', cause: `${LOGS_RELOADED.title}.` });
+      }
+
       return () => {
         stop();
+        keepOpen();
+        leaving = true;
+        clearInterval(keeping);
+        keeping = undefined;
         for (const id of [...entries.keys()]) {
           release(id);
         }
@@ -576,8 +894,15 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
       const plugin = text(target.plugin);
       // The id is the plugin's own and is compared exactly as it gave it (CodeRabbit, #609): `item/a` and `item/a ` are two targets, each with its own stream. Only a blank one is refused.
       const targetId = typeof target.id === 'string' ? target.id : '';
-      if (plugin === '' || targetId.trim() === '' || text(target.title) === '' || typeof target.open !== 'function') {
-        warn(`[panel] ${plugin === '' ? 'a plugin' : plugin} could not open a log stream: a target needs a plugin, an id, a title and a way to open it`);
+      if (
+        plugin === '' ||
+        targetId.trim() === '' ||
+        text(target.title) === '' ||
+        typeof target.open !== 'function'
+      ) {
+        warn(
+          `[panel] ${plugin === '' ? 'a plugin' : plugin} could not open a log stream: a target needs a plugin, an id, a title and a way to open it`,
+        );
         return undefined;
       }
 
@@ -586,106 +911,37 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
       const existing = sessionOf(plugin, targetId);
       if (existing !== undefined) {
         store.revealSession(existing);
+        // The press that asked for this target's logs wants to read them: the keyboard goes to the session on screen (./bodyFocus.ts), which takes it once its view is drawn.
+        askBodyFocus(store, existing);
         return handleOf(existing);
       }
 
-      let feed: unknown;
-      try {
-        feed = options === undefined ? target.open() : target.open(options);
-      } catch (error) {
-        warn(`[panel] ${plugin} could not open a log stream for ${targetId}`, error);
-        return undefined;
-      }
-
-      if (!isFeed(feed)) {
-        // Whatever it is, it may hold something in the backend: close it if it can be.
-        if (hasClose(feed)) {
-          closeFeed(plugin, () => feed.close());
-        }
-
-        warn(`[panel] ${plugin} gave no log feed for ${targetId}: a feed has ${MEMBERS.join(', ')} and, when it has sources, list, facetValues and select`);
-        return undefined;
-      }
-
-      // The registry knows the session before the panel does, so nothing that hears of the new session (a render, a listener) can find it without its stream.
-      const id = newId();
-      let first: LogFeedStatus;
-      try {
-        first = feed.getSnapshot();
-      } catch (error) {
-        closeFeed(plugin, (): Promise<void> | void => feed.close());
-        warn(`[panel] ${plugin} gave a log stream for ${targetId} whose status cannot be read`, error);
-        return undefined;
-      }
-
-      const watchers = new Set<() => void>();
-      const entry: Entry = {
-        plugin,
-        target: targetId,
-        source: target,
-        resource: target.resource,
-        feed,
-        stop: () => undefined,
-        last: first,
-        ended: false,
-        closed: undefined,
-        carried: undefined,
-        reading: undefined,
-        selection: options?.selection ?? DEFAULT_SELECTION,
-        limit: options?.limit,
-        applied: 0,
-        calls: 0,
-        inflight: 0,
-        since: undefined,
-        previous: false,
-        options: hasOptions(first.options) ? first.options : undefined,
-        status: undefined,
-        watchers,
-        released: new AbortController(),
-      };
-      entry.status = {
-        subscribe: (listener) => {
-          watchers.add(listener);
-          return () => {
-            watchers.delete(listener);
-          };
-        },
-        getSnapshot: () => viewOf(entries.get(id), entry.feed.getSnapshot()),
-      };
-      entries.set(id, entry);
-      const opened = store.openSession({ id, tool: LOGS_TOOL_ID, plugin, title: target.title, scope: target.scope, route: target.resource?.route, subject: subjectOfResource(target.resource), context: target.context, ...sessionStateOf(first) });
-      if (opened.status === 'refused') {
-        entries.delete(id);
-        closeFeed(plugin, (): Promise<void> | void => feed.close());
-        warn(`[panel] ${plugin} could not open a log stream for ${targetId}: ${opened.message}`);
-        return undefined;
-      }
-
-      try {
-        entry.stop = feed.subscribe(() => {
-          heard(id);
-        });
-      } catch (error) {
-        // A feed that cannot be listened to cannot be followed: the session goes with its stream.
-        warn(`[panel] ${plugin} gave a log stream for ${targetId} that cannot be listened to`, error);
-        store.closeSession(id);
-        release(id);
-        return undefined;
-      }
-
-      // A status that changed since the first read (while the panel announced the session) is the session's state now: a subscription only tells of what changes after it.
-      heard(id);
-
-      // A target that was opened with a selection or a limit on a feed that has calls to choose with is asked for them once more through that feed (see `restoreChoice`).
-      if (feed.sources !== undefined && (options?.selection !== undefined || options?.limit !== undefined)) {
-        restoreChoice(id, entry);
-      }
-
-      return handleOf(id);
+      return start(newId(), target, targetId, options, (id, first) =>
+        store.openSession({
+          id,
+          tool: LOGS_TOOL_ID,
+          plugin,
+          title: target.title,
+          scope: target.scope,
+          route: target.resource?.route,
+          subject: subjectOfResource(target.resource),
+          context: target.context,
+          ...sessionStateOf(first),
+        }),
+      );
     },
 
     feedOf: (session) => entries.get(session)?.feed,
     releasedOf: (session) => entries.get(session)?.released.signal,
+    takeFocus: (session) => takeBodyFocus(store, session),
+    followOf: (session) => {
+      const log = left.get(session);
+      return log === undefined
+        ? undefined
+        : () => {
+            follow(session, log);
+          };
+    },
 
     stopOf: (session) => {
       const entry = entries.get(session);
@@ -704,26 +960,21 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
       return entry === undefined
         ? undefined
         : {
-          id: entry.target,
-          plugin: entry.plugin,
-          resource: entry.resource,
-          snapshot: entry.feed.getSnapshot(),
-          selection: entry.selection,
-          limit: entry.limit,
-          since: entry.since,
-          previous: entry.previous,
-          options: entry.options,
-        };
+            id: entry.target,
+            plugin: entry.plugin,
+            resource: entry.resource,
+            snapshot: entry.feed.getSnapshot(),
+            selection: entry.selection,
+            limit: entry.limit,
+            since: entry.since,
+            previous: entry.previous,
+            options: entry.options,
+          };
     },
 
     statusOf: (session) => entries.get(session)?.status,
 
-    subscribeFeeds: (listener) => {
-      feedListeners.add(listener);
-      return () => {
-        feedListeners.delete(listener);
-      };
-    },
+    subscribeFeeds: (listener) => addListener(feedListeners, listener),
 
     reopen: (session, change) => {
       const entry = entries.get(session);
@@ -752,8 +1003,13 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
 
       // What the reader asks for must be what the feed says its resource supports (turning an option off is always allowed), and must be a change.
       const { since: asked, previous: wanted } = change;
-      const choice = typeof asked === 'string' ? SINCE_CHOICES.find((one) => one.id === asked) : undefined;
-      if ((typeof asked === 'string' && (choice === undefined || entry.options?.since === undefined)) || (wanted === true && entry.options?.previous === undefined)) {
+      const choice =
+        typeof asked === 'string' ? SINCE_CHOICES.find((one) => one.id === asked) : undefined;
+      if (
+        (typeof asked === 'string' &&
+          (choice === undefined || entry.options?.since === undefined)) ||
+        (wanted === true && entry.options?.previous === undefined)
+      ) {
         return refused('This log cannot be read that way.');
       }
 
@@ -765,17 +1021,27 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
       }
 
       // The time is worked out from the range now, at each reading: a range that is kept while the other option changes is counted back from this reading, so that what the control says is what is read.
-      const range = choice ?? (asked === undefined ? SINCE_CHOICES.find((one) => one.id === entry.since?.id) : undefined);
+      const range =
+        choice ??
+        (asked === undefined ? SINCE_CHOICES.find((one) => one.id === entry.since?.id) : undefined);
       const reads: LogReads = {
-        since: range === undefined ? undefined : { id: range.id, from: new Date(Date.now() - range.ms) },
+        since:
+          range === undefined ? undefined : { id: range.id, from: new Date(Date.now() - range.ms) },
         previous: wanted ?? entry.previous,
       };
       let feed: unknown;
       try {
-        feed = entry.source.open({ selection: entry.selection, limit: entry.limit, since: reads.since?.from, previous: reads.previous });
+        feed = entry.source.open({
+          selection: entry.selection,
+          limit: entry.limit,
+          since: reads.since?.from,
+          previous: reads.previous,
+        });
       } catch (error) {
         warn(`[panel] ${entry.plugin} could not read the log again for ${entry.target}`, error);
-        return refused(said(error) === '' ? 'The plugin could not open the log again.' : said(error));
+        return refused(
+          said(error) === '' ? 'The plugin could not open the log again.' : said(error),
+        );
       }
 
       if (!isFeed(feed)) {
@@ -784,7 +1050,9 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
           closeFeed(entry.plugin, () => feed.close());
         }
 
-        warn(`[panel] ${entry.plugin} gave no log feed for ${entry.target}: a feed has ${MEMBERS.join(', ')} and, when it has sources, list, facetValues and select`);
+        warn(
+          `[panel] ${entry.plugin} gave no log feed for ${entry.target}: a feed has ${MEMBERS.join(', ')} and, when it has sources, list, facetValues and select`,
+        );
         return refused('The plugin gave no log stream.');
       }
 
@@ -793,7 +1061,10 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
         first = feed.getSnapshot();
       } catch (error) {
         closeFeed(entry.plugin, (): Promise<void> | void => feed.close());
-        warn(`[panel] ${entry.plugin} gave a log stream for ${entry.target} whose status cannot be read`, error);
+        warn(
+          `[panel] ${entry.plugin} gave a log stream for ${entry.target} whose status cannot be read`,
+          error,
+        );
         return refused('The plugin gave a log stream whose status cannot be read.');
       }
 
@@ -809,7 +1080,10 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
         });
       } catch (error) {
         closeFeed(entry.plugin, (): Promise<void> | void => feed.close());
-        warn(`[panel] ${entry.plugin} gave a log stream for ${entry.target} that cannot be listened to`, error);
+        warn(
+          `[panel] ${entry.plugin} gave a log stream for ${entry.target} that cannot be listened to`,
+          error,
+        );
         return refused('The plugin gave a log stream that cannot be listened to.');
       }
 
@@ -827,7 +1101,13 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
 
       // The promise of the outcome is made here and its resolver kept in the reading: the executor runs at once.
       const outcome = new Promise<LogReadOutcome>((settle) => {
-        entry.reading = { feed, stop, reads, words: { since: reads.since?.id, previous: reads.previous }, settle };
+        entry.reading = {
+          feed,
+          stop,
+          reads,
+          words: { since: reads.since?.id, previous: reads.previous },
+          settle,
+        };
       });
       tell(entry);
       return { status: 'reading', outcome };
@@ -836,4 +1116,3 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
     select: choose,
   };
 }
-

@@ -18,7 +18,7 @@ The method behind every terminal pull request on `main`, written so that a fresh
 ## 2. Who is who
 
 - **The owner** decides what the product is. Their rulings are in `README.md`, section 4, word for word.
-- **The lead** merges green pull requests, cuts SDK tags, updates `docs/ui-next/TRACKER.md` from the status files and writes the backend catalog. If you are the engineer who took the epic, you are the lead for your own pull requests: the merge gate (section 15) is yours to run.
+- **The lead** merges green pull requests, cuts SDK tags, and keeps `docs/ui-next/TRACKER.md` and the backend catalog. If you are the engineer who took the epic, you are the lead for your own pull requests: the merge gate (section 15) is yours to run.
 - **You** (an agent or an engineer with agents) build one step at a time. You may use subagents for independent slices (section 3); you stay responsible for the whole result.
 - **A reviewer** is a fresh agent that has not seen your work: independent, read-only, with its own worktrees (section 13).
 - **CodeRabbit** is the automated reviewer on every pull request. Its comments are read, fixed or answered (section 12).
@@ -34,8 +34,8 @@ The method behind every terminal pull request on `main`, written so that a fresh
 ## 4. Worktrees and the machine
 
 - Work in a `git worktree` from `origin/main`: `git worktree add -b <branch> <path> origin/main`, by default under `~/Repos/omniviewdev/worktrees/<branch>`. Leave it in place and record its path in your status file (AGENTS 6). Set no upstream that points at `main`; push with `git push origin <branch>:<branch>`.
-- Write `docs/ui-next/status/<step>.md` before you start (goal, worktree, branch) and append a dated line after each meaningful step; on finish: the pull request URL, the exit test, what was not verified, a "Dev tools" heading for every script, probe or fixture you used or wrote, and a "Backend catalog" heading for what belongs in the SDK, a plugin or the host (AGENTS 12, 18, 22).
-- Once per worktree: `pnpm install --frozen-lockfile`, then `task packages` (builds the providers, the runtime, the vite plugin and the kit; the new UI imports the BUILT kit), then `git checkout -- packages/omniviewdev-vite-plugin/shims/_omniviewdev__runtime__models.mjs` (the build dirties that tracked shim; never commit it). Every frontend build deletes tracked `dist/.gitkeep`: `git checkout -- dist/.gitkeep`.
+- Write `docs/ui-next/status/<step>.md` before you start (goal, worktree, branch) and append a dated line after each meaningful step, with a "Dev tools" heading for every script, probe or fixture you used or wrote and a "Backend catalog" heading for what belongs in the SDK, a plugin or the host. The pull request that finishes the step carries the exit test and what was not verified in its description, moves lasting decisions to `decisions.md` and open items to `TRACKER.md` or `backend-catalog.md`, and deletes the status file (AGENTS 12, 18, 22).
+- Once per worktree: `pnpm install --frozen-lockfile`, then `task packages` (builds the kit, the runtime and the Vite plugin; the UI imports the BUILT kit). Every frontend build deletes tracked `dist/.gitkeep`: `git checkout -- dist/.gitkeep`.
 - Go: `GOWORK=off GOTOOLCHAIN=local`. Wails bindings only through `task bindings`. Lint blocks on the lines you changed, so reproduce it before you push (AGENTS 31): commit, then `git diff --no-ext-diff --no-color origin/main...HEAD > /tmp/changes.patch && GOWORK=off golangci-lint run --new=false --new-from-patch=/tmp/changes.patch --path-prefix=` with golangci-lint v2.15.0 (`docs/ui-next/status/N24-L2.md`).
 - Before you replace or rewrite a terminal, a log viewer, a table or a startup path, read `docs/ui-next/optimisations.md` (section 4 for the terminal) and keep every item of its "must not regress" list (AGENTS 14).
 
@@ -47,17 +47,17 @@ The method behind every terminal pull request on `main`, written so that a fresh
 
 ## 6. The real surface first
 
-- Component tests and screenshots do not prove a screen (AGENTS 8). Before you design a UI change, run the real host and open it in a real browser: `OMNIVIEW_UI=next task build:server`, then `HOME="$(mktemp -d)" OMNIVIEW_CHANNEL=feature-ui-next bin/Omniview-server` (http://localhost:34115/), or the probes' fixture (`node ui-next/shell/probes/terminal-look.mjs` builds the fixture, opens it in WebKit and Chromium and photographs it). Use Playwright's WebKit and Chromium. A native WKWebView window is a different claim: say which you ran and which you did not.
+- Component tests and screenshots do not prove a screen (AGENTS 8). Before you design a UI change, run the real host and open it in a real browser: `task build:server`, then `HOME="$(mktemp -d)" OMNIVIEW_CHANNEL=feature-ui-next bin/Omniview-server` (http://localhost:34115/), or the probes' fixture (`node ui-next/shell/probes/terminal-look.mjs` builds the fixture, opens it in WebKit and Chromium and photographs it). Use Playwright's WebKit and Chromium. A native WKWebView window is a different claim: say which you ran and which you did not.
 - Take a screenshot and **look at it** (open the image; do not infer from the DOM). Compare it with the mock where the mock has the part. The mock is a guide for placement, tokens and words; for the terminal it does not limit what the terminal can do (README, section 4, the owner's ruling of 2026-11-22).
-- Check `uptime` before a timing-sensitive probe or bench and write the load in the status file (AGENTS 27). Start probes and the seam from a clean environment: no `ENGINES`, `VIEWPORTS`, `NEGATIVE_CONTROL`, `REPORT` or `DIST` left over from an earlier run, the kit built with `OMNIVIEW_UI=next` (AGENTS 35). `FONT_DELAY_MS=40` in front of any probe holds the fonts back, as a runner does.
+- Check `uptime` before a timing-sensitive probe or bench and write the load in the status file (AGENTS 27). Start probes and the seam from a clean environment: no `ENGINES`, `VIEWPORTS`, `NEGATIVE_CONTROL`, `REPORT` or `DIST` left over from an earlier run, the kit built from this checkout (AGENTS 35). `FONT_DELAY_MS=40` in front of any probe holds the fonts back, as a runner does.
 
 ## 7. The seam: the real host, both engines
 
-`ui-next/plugins/e2e/seam.check.mjs` drives the REAL Go host (server mode, built with `OMNIVIEW_UI=next`) with a browser. It is the only check that does, and CI runs it (`.github/workflows/ui-next-seam.yml`, every phase and every control in both engines, in the jobs `scripts/ci/seam-units.mjs` packs to). The terminal scenarios are `r` (the tool), `r2` (the emulator against the programs of the machine: less, vim, top, resize, paste, mouse, wide characters), `r3` (a reload), `r4` (a second tab, a host restart, a lease) and `r5` (take it back, events-socket blips and outages, a shell killed while the page is away).
+`ui-next/plugins/e2e/seam.check.mjs` drives the REAL Go host (server mode) with a browser. It is the only check that does, and CI runs it (`.github/workflows/ui-next-seam.yml`, every phase and every control in both engines, in the jobs `scripts/ci/seam-units.mjs` packs to). The terminal scenarios are `r` (the tool), `r2` (the emulator against the programs of the machine: less, vim, top, resize, paste, mouse, wide characters), `r3` (a reload), `r4` (a second tab, a host restart, a lease) and `r5` (take it back, events-socket blips and outages, a shell killed while the page is away).
 
 ```sh
 task packages
-OMNIVIEW_UI=next GOWORK=off GOFLAGS= GOTOOLCHAIN=local task build:server
+GOWORK=off GOFLAGS= GOTOOLCHAIN=local task build:server
 env -i HOME="$HOME" PATH="$PATH" ENGINES=webkit node ui-next/plugins/e2e/seam.check.mjs     # then ENGINES=chromium
 env -i HOME="$HOME" PATH="$PATH" ENGINES=webkit SEAM_TERMINAL_ONLY=r3,r5 SEAM_TERMINAL_REPEAT=5 node ui-next/plugins/e2e/seam.check.mjs
 env -i HOME="$HOME" PATH="$PATH" ENGINES=webkit SEAM_CONTROL=<control name> node ui-next/plugins/e2e/seam.check.mjs
@@ -170,7 +170,7 @@ You merge only when all of this is true; the lead's script checks it the same wa
 - A search of `docs/**` for the symptom first (AGENTS 33): "the host stops answering" was the 64-window limit of server mode, already written down.
 - A native window reload keeps its window identity and a server-mode reload does not; a server-mode socket reconnect is a new window and is not a reload (B-79, B-87, B-114). Anything keyed on a window identity fails on a reconnect.
 - A macOS process cannot finish exiting while its tty holds output nobody reads: a close must give the paused session credit or close the master. Linux does not wait. Test both.
-- xterm.js 6.0.0 had paste, IME and WebGL gaps that are fixed in the 6.1 beta line the terminal now runs (`prior-art.md`, section 5, pitfall 3 is the study that found them; `status/T8-xterm61.md` is the move). A bump of the pinned beta is its own change: re-run every terminal probe unit and the seam units, and check the three fixes in the built bundle again.
+- xterm.js 6.0.0 had paste, IME and WebGL gaps that are fixed in the 6.1 beta line the terminal now runs (`prior-art.md`, section 5, pitfall 3 is the study that found them). A bump of the pinned beta is its own change: re-run every terminal probe unit and the seam units, and check the three fixes in the built bundle again.
 
 ## 15. What CI runs on a pull request, and what you run before you push
 

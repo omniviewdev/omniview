@@ -8,7 +8,7 @@
 #   sh bench/table/columns-after.sh > bench/table/results/after-campaign.log
 #
 # Tags: `after-*` / `after2-*` / `after3-*` (counts, B5, B1: the baseline's `base-*` and `base2-*`), `after15-*` (the baseline's `base15-*`: 15 rounds of S and C, real cells), `after1-*` (campaign 1's `cam1-*`:
-# 10 rounds of the shipped kit `s` against the old table `r` and the resize prototype `pb`, the controls that did not change since campaign 1). Nothing else of yours may time while it runs (about 2 hours 30 minutes);
+# 10 rounds of the shipped kit `s` against the resize prototype `pb`, the control that did not change since campaign 1). Nothing else of yours may time while it runs (about 2 hours 30 minutes);
 # `uptime` is written before each run and every trial records the load before and after itself. A run that fails is logged and the next one runs.
 set -u
 cd "$(dirname "$0")/../.."
@@ -78,11 +78,11 @@ for engine in webkit chromium; do
   counts "$engine" "after3-counts-$engine"
 done
 
-# 4. The column workloads of campaign 1, with the shipped kit (s) and the controls (r, the old table; pb, the resize prototype: both unchanged since campaign 1).
+# 4. The column workloads of campaign 1, with the shipped kit (s) and the control (pb, the resize prototype, unchanged since campaign 1).
 for engine in chromium webkit; do
-  cols "$engine" cr0 "after1-$engine-cr0" --rounds 10 --dist "$N" --configs s,r,pb
-  cols "$engine" cr1 "after1-$engine-cr1" --rounds 10 --dist "$N" --configs s,r,pb
-  cols "$engine" cr0 "after1-$engine-cr0-identity" --rounds 10 --dist "$N" --column identity --configs s,r,pb
+  cols "$engine" cr0 "after1-$engine-cr0" --rounds 10 --dist "$N" --configs s,pb
+  cols "$engine" cr1 "after1-$engine-cr1" --rounds 10 --dist "$N" --configs s,pb
+  cols "$engine" cr0 "after1-$engine-cr0-identity" --rounds 10 --dist "$N" --column identity --configs s,pb
   cols "$engine" cr0 "after1-$engine-cr0-net150" --rounds 10 --dist "$N" --net-px 150 --configs s,pb
   cols "$engine" cv "after1-$engine-cv" --rounds 10 --dist "$N" --configs s,pb
   cols "$engine" co "after1-$engine-co" --rounds 10 --dist "$N" --configs s,pb
@@ -90,14 +90,14 @@ for engine in chromium webkit; do
   cols "$engine" co-drag "after1-$engine-co-drag" --rounds 10 --dist "$N" --configs s
   cols "$engine" co-drag "after1-$engine-co-drag-drop" --rounds 10 --dist "$N" --drop --configs s
   # The counts: React commits and renders (the profiling build). Deterministic: three rounds.
-  cols "$engine" cr0 "after1-$engine-cr0-count" --count --rounds 3 --dist "$P" --configs s,r,pb
-  cols "$engine" cr0 "after1-$engine-cr0-identity-count" --count --rounds 3 --dist "$P" --column identity --configs s,r,pb
+  cols "$engine" cr0 "after1-$engine-cr0-count" --count --rounds 3 --dist "$P" --configs s,pb
+  cols "$engine" cr0 "after1-$engine-cr0-identity-count" --count --rounds 3 --dist "$P" --column identity --configs s,pb
   cols "$engine" cv "after1-$engine-cv-count" --count --rounds 3 --dist "$P" --configs s,pb
   cols "$engine" co "after1-$engine-co-count" --count --rounds 3 --dist "$P" --configs s,pb
   cols "$engine" co-drag "after1-$engine-co-drag-count" --count --rounds 3 --dist "$P" --configs s
   cols "$engine" co-drag "after1-$engine-co-drag-count-drop" --count --rounds 3 --dist "$P" --drop --configs s
 done
 # At 4x CPU throttle (Chromium only).
-cols chromium cr0 after1-chromium-cr0-4x --cpu 4 --rounds 10 --dist "$N" --configs s,r,pb
+cols chromium cr0 after1-chromium-cr0-4x --cpu 4 --rounds 10 --dist "$N" --configs s,pb
 
 log "DONE ALL"

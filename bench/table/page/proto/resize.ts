@@ -1,7 +1,12 @@
 // The resize strategies of bench/table's prototypes. They share the gesture (`startDrag`: pointer capture, one step per animation frame), the
 // limits (`widths.ts`) and the planner (`planFit.ts`); they differ only in how a width reaches the screen while the pointer moves, and when
 // React is asked to commit it. Each takes the table's facts through `ResizeEnv` and reads them when a drag starts, never during a render.
-import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, RefObject, TouchEvent as ReactTouchEvent } from 'react';
+import type {
+  MouseEvent as ReactMouseEvent,
+  PointerEvent as ReactPointerEvent,
+  RefObject,
+  TouchEvent as ReactTouchEvent,
+} from 'react';
 import { flushSync } from 'react-dom';
 import type { DataTableFit } from '../../../../packages/kit/src/components/DataTable/types';
 import { planFit, type FitInput, type FitPlan } from './planFit';
@@ -32,7 +37,10 @@ export type ResizeEnv = {
 };
 
 export type StartPointer = (id: string, event: ReactPointerEvent<HTMLElement>) => void;
-export type StartMouse = (id: string, event: ReactMouseEvent<HTMLElement> | ReactTouchEvent<HTMLElement>) => void;
+export type StartMouse = (
+  id: string,
+  event: ReactMouseEvent<HTMLElement> | ReactTouchEvent<HTMLElement>,
+) => void;
 
 /** The pin slots the table writes (`--_pin-0` to `--_pin-4`). */
 const PIN_SLOTS = 5;
@@ -78,7 +86,8 @@ function startDrag({
   const startX = event.clientX;
   let latest = startX;
   let frame = 0;
-  const widthAt = (x: number) => Math.round(Math.min(MAX_WIDTH, Math.max(floor, startWidth + x - startX)));
+  const widthAt = (x: number) =>
+    Math.round(Math.min(MAX_WIDTH, Math.max(floor, startWidth + x - startX)));
   const step = () => {
     frame = 0;
     onMove(widthAt(latest));
@@ -148,14 +157,28 @@ export function resizeByState(env: ResizeEnv, flush: 'sync' | 'async'): StartPoi
 // ---- P-E: the naive caller ---------------------------------------------------------------------------------------------------------------
 
 /** Every step is a new `columns` array from the parent: the table's inputs change, so its rows render again and the fit starts over. */
-export function resizeByColumns(env: ResizeEnv, onColumnWidth: (id: string, width: number) => void): StartPointer {
+export function resizeByColumns(
+  env: ResizeEnv,
+  onColumnWidth: (id: string, width: number) => void,
+): StartPointer {
   return (id, event) => {
     const t = target(env, id);
     if (t === null) {
       return;
     }
 
-    startDrag({ handle: event.currentTarget, event: event.nativeEvent, startWidth: t.width, floor: t.floor, onMove: (width) => { onColumnWidth(id, width); }, onEnd: (width) => { onColumnWidth(id, width); } });
+    startDrag({
+      handle: event.currentTarget,
+      event: event.nativeEvent,
+      startWidth: t.width,
+      floor: t.floor,
+      onMove: (width) => {
+        onColumnWidth(id, width);
+      },
+      onEnd: (width) => {
+        onColumnWidth(id, width);
+      },
+    });
   };
 }
 
@@ -182,7 +205,10 @@ export function resizeByDom(env: ResizeEnv): StartPointer {
       startWidth: t.width,
       floor: t.floor,
       onMove: (width) => {
-        const next = planFit(withUserWidths(t.live.base, withWidth(t.live.overrides, id, width)), t.live.available);
+        const next = planFit(
+          withUserWidths(t.live.base, withWidth(t.live.overrides, id, width)),
+          t.live.available,
+        );
         for (let slot = 0; slot < next.widths.length; slot += 1) {
           if (next.widths[slot] !== last.widths[slot]) {
             (cols[slot] as HTMLElement).style.width = `${next.widths[slot] ?? 0}px`;
@@ -275,12 +301,24 @@ export function resizeAtEnd(env: ResizeEnv): StartPointer {
 /** What of a TanStack table instance the strategy touches. */
 export type SizingTable = {
   readonly atoms: {
-    readonly columnSizing: { readonly get: () => Readonly<Record<string, number>>; readonly subscribe: (next: () => void) => { readonly unsubscribe: () => void } };
-    readonly columnResizing: { readonly subscribe: (next: (state: { readonly isResizingColumn: false | string }) => void) => { readonly unsubscribe: () => void } };
+    readonly columnSizing: {
+      readonly get: () => Readonly<Record<string, number>>;
+      readonly subscribe: (next: () => void) => { readonly unsubscribe: () => void };
+    };
+    readonly columnResizing: {
+      readonly subscribe: (
+        next: (state: { readonly isResizingColumn: false | string }) => void,
+      ) => { readonly unsubscribe: () => void };
+    };
   };
-  readonly setColumnSizing: (updater: (old: Record<string, number>) => Record<string, number>) => void;
+  readonly setColumnSizing: (
+    updater: (old: Record<string, number>) => Record<string, number>,
+  ) => void;
   readonly resetColumnSizing: (defaultState?: boolean) => void;
-  readonly getFlatHeaders: () => ReadonlyArray<{ readonly column: { readonly id: string }; readonly getResizeHandler: () => (event: unknown) => void }>;
+  readonly getFlatHeaders: () => ReadonlyArray<{
+    readonly column: { readonly id: string };
+    readonly getResizeHandler: () => (event: unknown) => void;
+  }>;
 };
 
 /** The person's widths in TanStack's state, held to the same limits as every other strategy. */
@@ -297,9 +335,16 @@ function fromSizing(live: Live, sizing: Readonly<Record<string, number>>): Map<s
 }
 
 /** The TanStack pattern: the widths of every column (and the table's, and the pins') as custom properties of the `<table>`, written with `setProperty`. */
-function writeVars(table: HTMLTableElement, fitted: ReadonlyArray<{ readonly id: string }>, plan: FitPlan) {
+function writeVars(
+  table: HTMLTableElement,
+  fitted: ReadonlyArray<{ readonly id: string }>,
+  plan: FitPlan,
+) {
   for (let slot = 0; slot < fitted.length; slot += 1) {
-    table.style.setProperty(`--col-${fitted[slot]?.id ?? slot}-size`, String(plan.widths[slot] ?? 0));
+    table.style.setProperty(
+      `--col-${fitted[slot]?.id ?? slot}-size`,
+      String(plan.widths[slot] ?? 0),
+    );
   }
 
   table.style.setProperty('--_table-width', `${plan.total}px`);
@@ -316,7 +361,10 @@ export function applySizing(env: ResizeEnv, table: SizingTable) {
     return;
   }
 
-  const plan = planFit(withUserWidths(live.base, fromSizing(live, table.atoms.columnSizing.get())), live.available);
+  const plan = planFit(
+    withUserWidths(live.base, fromSizing(live, table.atoms.columnSizing.get())),
+    live.available,
+  );
   writeVars(element, live.fitted, plan);
 }
 

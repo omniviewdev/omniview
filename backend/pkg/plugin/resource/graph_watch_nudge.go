@@ -12,7 +12,7 @@ import (
 )
 
 // EventGraphWatchChanged tells a window that a watch of its has something to read: the hub's [graphquery.Nudge]. It carries no instant, no count, no resource and no population:
-// whatever it says is nothing a window may not know, and the delta is read with [GraphQueryService.WatchNext], under the window's own principal and its reach of that moment.
+// whatever it says is nothing a window may not know, and the delta is read from the hub, under the window's own principal and its reach of that moment.
 //
 // It has two shapes, by what the host can address. A native window is told through its own and by no other, with the token of the watch, which of its parts have something (the
 // changes, what Info says of the connection, what the host's record says of it) and, when the watch no longer exists, why. The page of a browser cannot be addressed: Wails sends an

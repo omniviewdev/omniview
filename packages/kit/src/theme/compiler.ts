@@ -1,17 +1,38 @@
 import { COLOR_ROLES, THEMES, type ColorRole, type ThemeScheme } from '../generated/tokenNames.js';
 import { THEME_PALETTES } from '../generated/themePalettes.js';
-import { checkColorVision, type ContrastFinding, type ContrastTheme } from '../../tokens/contrast.js';
+import {
+  checkColorVision,
+  type ContrastFinding,
+  type ContrastTheme,
+} from '../../tokens/contrast.js';
 import { contrastPairs } from '../../tokens/contrastPairs.js';
 import {
-  THEME_FAMILY_CONTRACT, THEME_FAMILY_FORMAT, THEME_SYNTAX_STYLES,
-  type ThemeFamilyInput, type ThemeContrast, type ThemeMaterial, type ThemeShape, type ThemeSyntaxStyle, type SyntaxRole,
+  THEME_FAMILY_CONTRACT,
+  THEME_FAMILY_FORMAT,
+  THEME_SYNTAX_STYLES,
+  type ThemeFamilyInput,
+  type ThemeContrast,
+  type ThemeMaterial,
+  type ThemeShape,
+  type ThemeSyntaxStyle,
+  type SyntaxRole,
 } from '../../tokens/family.js';
-import { COLOR_ROLE_DEFAULTS, REQUIRED_COLOR_ROLES } from '../../tokens/manifest.js';
+import {
+  COLOR_ROLE_DEFAULTS,
+  isThemeColorRole,
+  REQUIRED_COLOR_ROLES,
+} from '../../tokens/manifest.js';
 import { mixTint, tintPercentage } from './deriveColors.js';
 import { isThemeColor } from './pluginColor.js';
 import {
-  builtinContrast, colorDerivations, isColorRole, mergeResolvedPalette, validateResolvedPalette,
-  type PaletteIssue, type ResolvedColors, type ResolvedPaletteContrast,
+  builtinContrast,
+  colorDerivations,
+  isColorRole,
+  mergeResolvedPalette,
+  validateResolvedPalette,
+  type PaletteIssue,
+  type ResolvedColors,
+  type ResolvedPaletteContrast,
 } from './resolvedPalette.js';
 import { themeOwnerPrefix, themeVariantOwner, type ThemeOwner } from './themeOwner.js';
 
@@ -69,27 +90,52 @@ export type ThemeRoleProvenance =
   | ({ readonly kind: 'authored' } & AuthorSource)
   | ({ readonly kind: 'inherited'; readonly from: 'variant' } & AuthorSource)
   | { readonly kind: 'inherited'; readonly from: 'builtin'; readonly builtinId: string }
-  | { readonly kind: 'inherited'; readonly from: 'theme'; readonly themeId: string; readonly origin?: ThemeRoleProvenance }
+  | {
+      readonly kind: 'inherited';
+      readonly from: 'theme';
+      readonly themeId: string;
+      readonly origin?: ThemeRoleProvenance;
+    }
   | { readonly kind: 'derived'; readonly source: ColorRole; readonly backdrop?: 'bg-island' }
   | { readonly kind: 'derived'; readonly source: 'kit-default'; readonly backdrop?: never };
 
 type DeclarationIssue =
   | { readonly code: 'colors_invalid' }
   | { readonly code: 'palette_unknown'; readonly role: string; readonly paletteKey: string }
-  | { readonly code: 'metadata_invalid'; readonly field: 'scheme' | 'contrast' | 'syntaxStyle' | 'presets.shape' | 'material'; readonly role?: string };
+  | {
+      readonly code: 'metadata_invalid';
+      readonly field: 'scheme' | 'contrast' | 'syntaxStyle' | 'presets.shape' | 'material';
+      readonly role?: string;
+    };
 
-type Diagnostic<Code extends string, Detail> = { [Tag in Code]: Detail & { readonly code: Tag } }[Code];
+type Diagnostic<Code extends string, Detail> = {
+  [Tag in Code]: Detail & { readonly code: Tag };
+}[Code];
 
 export type ThemeCompileError = { readonly message: string } & (
   | { readonly code: 'schema_unsupported'; readonly schema: string }
   | { readonly code: 'contract_unsupported'; readonly contract: number }
   | { readonly code: 'owner_invalid'; readonly owner: string }
-  | { readonly code: 'id_invalid'; readonly field: 'family' | 'variant' | 'qualified'; readonly id: string }
+  | {
+      readonly code: 'id_invalid';
+      readonly field: 'family' | 'variant' | 'qualified';
+      readonly id: string;
+    }
   | Diagnostic<'variant_unknown' | 'variant_duplicate', { readonly variantId: string }>
-  | Diagnostic<'extends_unknown' | 'extends_scheme', { readonly variantId: string; readonly parent: string }>
-  | Diagnostic<'extends_cycle' | 'extends_depth', { readonly variantId: string; readonly chain: readonly string[] }>
+  | Diagnostic<
+      'extends_unknown' | 'extends_scheme',
+      { readonly variantId: string; readonly parent: string }
+    >
+  | Diagnostic<
+      'extends_cycle' | 'extends_depth',
+      { readonly variantId: string; readonly chain: readonly string[] }
+    >
   | ({ readonly variantId: string } & (PaletteIssue | DeclarationIssue))
-  | { readonly code: 'contrast_failed'; readonly variantId: string; readonly finding: ContrastFinding }
+  | {
+      readonly code: 'contrast_failed';
+      readonly variantId: string;
+      readonly finding: ContrastFinding;
+    }
 );
 
 export type ThemeCompileReport = {
@@ -99,16 +145,20 @@ export type ThemeCompileReport = {
 };
 
 export type ThemeCompileResult =
-  | { readonly ok: true; readonly definition: CompiledThemeDefinition; readonly report: ThemeCompileReport }
   | {
-    readonly ok: false;
-    readonly errors: readonly ThemeCompileError[];
-    readonly report: ThemeCompileReport;
-    /** Resolved draft available for preview only when contrast is the sole failure. */
-    readonly draft?: CompiledThemeDefinition;
-    /** Safe display for a saved variant whose missing base made its own edits fail contrast. Never admitted or cached. */
-    readonly fallback?: CompiledThemeDefinition;
-  };
+      readonly ok: true;
+      readonly definition: CompiledThemeDefinition;
+      readonly report: ThemeCompileReport;
+    }
+  | {
+      readonly ok: false;
+      readonly errors: readonly ThemeCompileError[];
+      readonly report: ThemeCompileReport;
+      /** Resolved draft available for preview only when contrast is the sole failure. */
+      readonly draft?: CompiledThemeDefinition;
+      /** Safe display for a saved variant whose missing base made its own edits fail contrast. Never admitted or cached. */
+      readonly fallback?: CompiledThemeDefinition;
+    };
 
 const maxDepth = 3;
 const maxIDLength = 256;
@@ -121,7 +171,11 @@ function refused(...errors: ThemeCompileError[]): ThemeCompileResult {
   return { ok: false, errors, report: { roles: {}, warnings: [], info: [] } };
 }
 
-function derivedRole(role: ColorRole, colors: ResolvedColors, percent: number): ThemeRoleProvenance | undefined {
+function derivedRole(
+  role: ColorRole,
+  colors: ResolvedColors,
+  percent: number,
+): ThemeRoleProvenance | undefined {
   const derivation = colorDerivations.get(role);
   if (derivation) {
     const [, source, operation] = derivation;
@@ -136,7 +190,9 @@ function derivedRole(role: ColorRole, colors: ResolvedColors, percent: number): 
   }
 
   const fallback = defaults[role];
-  return fallback !== undefined && colors[role] === fallback ? { kind: 'derived', source: 'kit-default' } : undefined;
+  return fallback !== undefined && colors[role] === fallback
+    ? { kind: 'derived', source: 'kit-default' }
+    : undefined;
 }
 
 function followsDerivation(origin: ThemeRoleProvenance | undefined): boolean {
@@ -149,7 +205,11 @@ function compileReport(
   roles: ThemeCompileReport['roles'],
   contrast: ResolvedPaletteContrast,
 ): ThemeCompileReport {
-  return { roles, info: contrast.info, warnings: [...contrast.warnings, ...checkColorVision(theme, contrastPairs)] };
+  return {
+    roles,
+    info: contrast.info,
+    warnings: [...contrast.warnings, ...checkColorVision(theme, contrastPairs)],
+  };
 }
 
 const builtinDefinitions = new Map<string, BuiltinThemeDefinition>();
@@ -161,7 +221,7 @@ export function getBuiltinDefinition(id: string): BuiltinThemeDefinition | undef
     return prior;
   }
 
-  const palette = THEME_PALETTES.find(theme => theme.id === id);
+  const palette = THEME_PALETTES.find((theme) => theme.id === id);
   if (!palette) {
     return undefined;
   }
@@ -169,13 +229,24 @@ export function getBuiltinDefinition(id: string): BuiltinThemeDefinition | undef
   const roles: Partial<Record<ColorRole, ThemeRoleProvenance>> = {};
   const percent = tintPercentage(id);
   for (const role of COLOR_ROLES) {
-    roles[role] = derivedRole(role, palette.colors, percent) ?? { kind: 'inherited', from: 'builtin', builtinId: id };
+    roles[role] = derivedRole(role, palette.colors, percent) ?? {
+      kind: 'inherited',
+      from: 'builtin',
+      builtinId: id,
+    };
   }
 
   const theme = { ...palette, contrast: builtinContrast(id) };
   const definition: BuiltinThemeDefinition = {
-    ...theme, name: THEMES.find(summary => summary.id === id)!.name, schemaVersion: THEME_FAMILY_CONTRACT,
-    base: id, owner: { kind: 'builtin' }, pluginColors: {}, syntaxStyle: {}, presets: { shape: 'default' }, material: 'any',
+    ...theme,
+    name: THEMES.find((summary) => summary.id === id)!.name,
+    schemaVersion: THEME_FAMILY_CONTRACT,
+    base: id,
+    owner: { kind: 'builtin' },
+    pluginColors: {},
+    syntaxStyle: {},
+    presets: { shape: 'default' },
+    material: 'any',
     report: compileReport(theme, roles, validateResolvedPalette(theme)),
   };
   builtinDefinitions.set(id, definition);
@@ -183,30 +254,58 @@ export function getBuiltinDefinition(id: string): BuiltinThemeDefinition | undef
 }
 
 /** Compile one original family variant without the DOM. Validate the file structure against the family schema first. */
-export function compileThemeVariant(family: CompileThemeFamily, variantId: string, context: ThemeCompileContext): ThemeCompileResult {
+export function compileThemeVariant(
+  family: CompileThemeFamily,
+  variantId: string,
+  context: ThemeCompileContext,
+): ThemeCompileResult {
   const schema: string = family.schema;
   if (schema !== THEME_FAMILY_FORMAT) {
-    return refused({ code: 'schema_unsupported', schema, message: `Expected theme schema ${THEME_FAMILY_FORMAT}.` });
+    return refused({
+      code: 'schema_unsupported',
+      schema,
+      message: `Expected theme schema ${THEME_FAMILY_FORMAT}.`,
+    });
   }
 
   if (family.contract !== THEME_FAMILY_CONTRACT) {
-    return refused({ code: 'contract_unsupported', contract: family.contract, message: `Unsupported theme contract ${family.contract}.` });
+    return refused({
+      code: 'contract_unsupported',
+      contract: family.contract,
+      message: `Unsupported theme contract ${family.contract}.`,
+    });
   }
 
   const ownerPrefix = themeOwnerPrefix(context.owner);
   if (ownerPrefix === undefined) {
-    return refused({ code: 'owner_invalid', owner: typeof context.owner === 'string' ? context.owner : '', message: 'Theme owner must be a nonempty, valid Unicode plugin ID.' });
+    return refused({
+      code: 'owner_invalid',
+      owner: typeof context.owner === 'string' ? context.owner : '',
+      message: 'Theme owner must be a nonempty, valid Unicode plugin ID.',
+    });
   }
 
-  const owner = typeof context.owner === 'string' ? { kind: 'plugin', id: context.owner } as const : context.owner;
+  const owner =
+    typeof context.owner === 'string'
+      ? ({ kind: 'plugin', id: context.owner } as const)
+      : context.owner;
   if (!slug.test(family.id) || family.id !== family.id.trim()) {
-    return refused({ code: 'id_invalid', field: 'family', id: family.id, message: `Invalid theme family ID "${family.id}".` });
+    return refused({
+      code: 'id_invalid',
+      field: 'family',
+      id: family.id,
+      message: `Invalid theme family ID "${family.id}".`,
+    });
   }
 
   const variants = new Map<string, FamilyVariant>();
   for (const variant of family.variants) {
     if (variants.has(variant.id)) {
-      return refused({ code: 'variant_duplicate', variantId: variant.id, message: `Duplicate variant ID "${variant.id}".` });
+      return refused({
+        code: 'variant_duplicate',
+        variantId: variant.id,
+        message: `Duplicate variant ID "${variant.id}".`,
+      });
     }
 
     variants.set(variant.id, variant);
@@ -214,7 +313,11 @@ export function compileThemeVariant(family: CompileThemeFamily, variantId: strin
 
   const selected = variants.get(variantId);
   if (selected === undefined) {
-    return refused({ code: 'variant_unknown', variantId, message: `Unknown variant "${variantId}".` });
+    return refused({
+      code: 'variant_unknown',
+      variantId,
+      message: `Unknown variant "${variantId}".`,
+    });
   }
 
   const prefix = `${ownerPrefix}${family.id}/`;
@@ -227,18 +330,33 @@ export function compileThemeVariant(family: CompileThemeFamily, variantId: strin
   let current = selected;
   while (true) {
     if (lineage.includes(current)) {
-      const chain = [...lineage.map(variant => variant.id), current.id];
-      return refused({ code: 'extends_cycle', variantId, chain, message: `Theme inheritance cycle: ${chain.join(' -> ')}.` });
+      const chain = [...lineage.map((variant) => variant.id), current.id];
+      return refused({
+        code: 'extends_cycle',
+        variantId,
+        chain,
+        message: `Theme inheritance cycle: ${chain.join(' -> ')}.`,
+      });
     }
 
     lineage.push(current);
     if (!slug.test(current.id) || current.id !== current.id.trim()) {
-      return refused({ code: 'id_invalid', field: 'variant', id: current.id, message: `Invalid theme variant ID "${current.id}".` });
+      return refused({
+        code: 'id_invalid',
+        field: 'variant',
+        id: current.id,
+        message: `Invalid theme variant ID "${current.id}".`,
+      });
     }
 
     if (prefix.length + current.id.length > maxIDLength) {
       const id = prefix + current.id;
-      return refused({ code: 'id_invalid', field: 'qualified', id, message: `Theme ID exceeds ${maxIDLength} characters.` });
+      return refused({
+        code: 'id_invalid',
+        field: 'qualified',
+        id,
+        message: `Theme ID exceeds ${maxIDLength} characters.`,
+      });
     }
 
     const parent = current.extends;
@@ -248,27 +366,46 @@ export function compileThemeVariant(family: CompileThemeFamily, variantId: strin
 
     const sibling = parent.startsWith('variant:') ? variants.get(parent.slice(8)) : undefined;
     if (parent.startsWith('builtin:')) {
-      builtin = THEME_PALETTES.find(theme => theme.id === parent.slice(8));
+      builtin = THEME_PALETTES.find((theme) => theme.id === parent.slice(8));
     }
 
-    if (owner.kind === 'user' && parent.startsWith('theme:plugin:') && themeVariantOwner(parent.slice(6))) {
+    if (
+      owner.kind === 'user' &&
+      parent.startsWith('theme:plugin:') &&
+      themeVariantOwner(parent.slice(6))
+    ) {
       parentId = parent.slice(6);
       const candidate = context.resolveParent?.(parentId);
-      if (candidate?.family && candidate.owner.kind === 'plugin' && candidate.id === parentId && candidate.scheme === current.scheme) {
+      if (
+        candidate?.family &&
+        candidate.owner.kind === 'plugin' &&
+        candidate.id === parentId &&
+        candidate.scheme === current.scheme
+      ) {
         external = candidate;
       } else {
         missingParent = parentId;
-        builtin = THEME_PALETTES.find(theme => theme.id === schemeDefault);
+        builtin = THEME_PALETTES.find((theme) => theme.id === schemeDefault);
       }
     }
 
     const parentScheme = sibling?.scheme ?? external?.scheme ?? builtin?.scheme;
     if (parentScheme === undefined) {
-      return refused({ code: 'extends_unknown', variantId: current.id, parent, message: `Unknown theme parent "${parent}".` });
+      return refused({
+        code: 'extends_unknown',
+        variantId: current.id,
+        parent,
+        message: `Unknown theme parent "${parent}".`,
+      });
     }
 
     if (current.scheme !== parentScheme) {
-      return refused({ code: 'extends_scheme', variantId: current.id, parent, message: `Theme parent "${parent}" must use the same scheme.` });
+      return refused({
+        code: 'extends_scheme',
+        variantId: current.id,
+        parent,
+        message: `Theme parent "${parent}" must use the same scheme.`,
+      });
     }
 
     if (sibling === undefined) {
@@ -281,14 +418,19 @@ export function compileThemeVariant(family: CompileThemeFamily, variantId: strin
   // A compiled external parent is one terminal edge, just like a built-in.
   const depth = lineage.length - (builtin === undefined && external === undefined ? 1 : 0);
   if (depth > maxDepth) {
-    const chain = lineage.map(variant => variant.id);
+    const chain = lineage.map((variant) => variant.id);
     if (parentId) {
       chain.push(`theme:${parentId}`);
     } else if (builtin) {
       chain.push(`builtin:${builtin.id}`);
     }
 
-    return refused({ code: 'extends_depth', variantId, chain, message: `Theme inheritance exceeds ${maxDepth} edges.` });
+    return refused({
+      code: 'extends_depth',
+      variantId,
+      chain,
+      message: `Theme inheritance exceeds ${maxDepth} edges.`,
+    });
   }
 
   const overrides: Partial<Record<ColorRole, string>> = {};
@@ -308,7 +450,9 @@ export function compileThemeVariant(family: CompileThemeFamily, variantId: strin
   let material: ThemeMaterial = external?.material ?? 'any';
 
   for (const variant of lineage.reverse()) {
-    const record = (issue: (PaletteIssue | DeclarationIssue) & { readonly message: string }): void => {
+    const record = (
+      issue: (PaletteIssue | DeclarationIssue) & { readonly message: string },
+    ): void => {
       errors.push({ variantId: variant.id, ...issue });
     };
 
@@ -317,7 +461,12 @@ export function compileThemeVariant(family: CompileThemeFamily, variantId: strin
       let color: string | undefined = input;
       if (paletteKey !== undefined && input.endsWith('}')) {
         if (family.palette === undefined || !Object.hasOwn(family.palette, paletteKey)) {
-          record({ code: 'palette_unknown', role, paletteKey, message: `Unknown palette key "${paletteKey}" for "${role}".` });
+          record({
+            code: 'palette_unknown',
+            role,
+            paletteKey,
+            message: `Unknown palette key "${paletteKey}" for "${role}".`,
+          });
           return undefined;
         }
 
@@ -325,11 +474,19 @@ export function compileThemeVariant(family: CompileThemeFamily, variantId: strin
       }
 
       if (!isThemeColor(color)) {
-        record({ code: 'color_invalid', role, message: `Color role "${role}" requires a hex literal or a valid palette reference.` });
+        record({
+          code: 'color_invalid',
+          role,
+          message: `Color role "${role}" requires a hex literal or a valid palette reference.`,
+        });
         return undefined;
       }
 
-      authors[role] = { variantId: variant.id, declaredRole: role, ...(paletteKey !== undefined && { paletteKey }) };
+      authors[role] = {
+        variantId: variant.id,
+        declaredRole: role,
+        ...(paletteKey !== undefined && { paletteKey }),
+      };
       return color;
     };
 
@@ -340,8 +497,12 @@ export function compileThemeVariant(family: CompileThemeFamily, variantId: strin
     }
 
     for (const [role, input] of Object.entries(colors ?? {})) {
-      if (!isColorRole(role)) {
-        record({ code: 'role_unknown', role, message: `Unknown color role "${role}" for contract ${family.contract}.` });
+      if (!isColorRole(role) || !isThemeColorRole(role)) {
+        record({
+          code: 'role_unknown',
+          role,
+          message: `Unknown color role "${role}" for contract ${family.contract}.`,
+        });
         continue;
       }
 
@@ -354,7 +515,11 @@ export function compileThemeVariant(family: CompileThemeFamily, variantId: strin
     if (variant.extends === undefined) {
       for (const role of REQUIRED_COLOR_ROLES) {
         if (colors === undefined || !Object.hasOwn(colors, role)) {
-          record({ code: 'role_missing', role, message: `Variant without a parent must declare color role "${role}".` });
+          record({
+            code: 'role_missing',
+            role,
+            message: `Variant without a parent must declare color role "${role}".`,
+          });
         }
       }
     }
@@ -363,7 +528,12 @@ export function compileThemeVariant(family: CompileThemeFamily, variantId: strin
       for (const [plugin, inputs] of Object.entries(variant.pluginColors)) {
         for (const [key, input] of Object.entries(inputs)) {
           const role = `${plugin}.${key}` as const;
-          if (!slug.test(plugin) || plugin !== plugin.trim() || !slug.test(key) || key !== key.trim()) {
+          if (
+            !slug.test(plugin) ||
+            plugin !== plugin.trim() ||
+            !slug.test(key) ||
+            key !== key.trim()
+          ) {
             record({ code: 'role_unknown', role, message: `Invalid plugin color role "${role}".` });
             continue;
           }
@@ -377,11 +547,23 @@ export function compileThemeVariant(family: CompileThemeFamily, variantId: strin
     }
 
     if (variant.scheme !== 'dark' && variant.scheme !== 'light') {
-      record({ code: 'metadata_invalid', field: 'scheme', message: 'Scheme must be dark or light.' });
+      record({
+        code: 'metadata_invalid',
+        field: 'scheme',
+        message: 'Scheme must be dark or light.',
+      });
     }
 
-    if (variant.contrast !== undefined && variant.contrast !== 'normal' && variant.contrast !== 'high') {
-      record({ code: 'metadata_invalid', field: 'contrast', message: 'Contrast must be normal or high.' });
+    if (
+      variant.contrast !== undefined &&
+      variant.contrast !== 'normal' &&
+      variant.contrast !== 'high'
+    ) {
+      record({
+        code: 'metadata_invalid',
+        field: 'contrast',
+        message: 'Contrast must be normal or high.',
+      });
     }
 
     if (variant.syntaxStyle !== undefined) {
@@ -389,7 +571,12 @@ export function compileThemeVariant(family: CompileThemeFamily, variantId: strin
         if (role.startsWith('syntax-') && isColorRole(role) && syntaxStyles.has(style)) {
           syntaxStyle[role as SyntaxRole] = style;
         } else {
-          record({ code: 'metadata_invalid', field: 'syntaxStyle', role, message: `Invalid syntax style for "${role}".` });
+          record({
+            code: 'metadata_invalid',
+            field: 'syntaxStyle',
+            role,
+            message: `Invalid syntax style for "${role}".`,
+          });
         }
       }
     }
@@ -399,7 +586,11 @@ export function compileThemeVariant(family: CompileThemeFamily, variantId: strin
       if (nextShape === 'default' || nextShape === 'sharp' || nextShape === 'round') {
         shape = nextShape;
       } else {
-        record({ code: 'metadata_invalid', field: 'presets.shape', message: 'Shape must be default, sharp or round.' });
+        record({
+          code: 'metadata_invalid',
+          field: 'presets.shape',
+          message: 'Shape must be default, sharp or round.',
+        });
       }
     }
 
@@ -407,7 +598,11 @@ export function compileThemeVariant(family: CompileThemeFamily, variantId: strin
       if (variant.material === 'any' || variant.material === 'opaque-only') {
         material = variant.material;
       } else {
-        record({ code: 'metadata_invalid', field: 'material', message: 'Material must be any or opaque-only.' });
+        record({
+          code: 'metadata_invalid',
+          field: 'material',
+          message: 'Material must be any or opaque-only.',
+        });
       }
     }
   }
@@ -420,13 +615,14 @@ export function compileThemeVariant(family: CompileThemeFamily, variantId: strin
   const base = external?.base ?? builtin?.id ?? schemeDefault;
   const merged = mergeResolvedPalette(external?.colors ?? builtin?.colors, overrides, base);
   if (!merged.ok) {
-    return refused(...merged.errors.map(issue => ({ ...issue, variantId })));
+    return refused(...merged.errors.map((issue) => ({ ...issue, variantId })));
   }
 
   const roles: Partial<Record<ColorRole | PluginColorRole, ThemeRoleProvenance>> = {};
-  const sourceOf = (author: AuthorSource): ThemeRoleProvenance => author.variantId === variantId
-    ? { kind: 'authored', ...author }
-    : { kind: 'inherited', from: 'variant', ...author };
+  const sourceOf = (author: AuthorSource): ThemeRoleProvenance =>
+    author.variantId === variantId
+      ? { kind: 'authored', ...author }
+      : { kind: 'inherited', from: 'variant', ...author };
   const externalSource = (role: ColorRole | PluginColorRole): ThemeRoleProvenance | undefined => {
     if (!external) {
       return undefined;
@@ -439,10 +635,13 @@ export function compileThemeVariant(family: CompileThemeFamily, variantId: strin
   const percent = tintPercentage(base);
   for (const role of COLOR_ROLES) {
     const author = authors[role];
-    const source = author ? sourceOf(author)
-      : ((!external || followsDerivation(external.report.roles[role])) ? derivedRole(role, merged.colors, percent) : undefined)
-        ?? externalSource(role)
-        ?? (builtin && { kind: 'inherited', from: 'builtin', builtinId: builtin.id } as const);
+    const source = author
+      ? sourceOf(author)
+      : ((!external || followsDerivation(external.report.roles[role])
+          ? derivedRole(role, merged.colors, percent)
+          : undefined) ??
+        externalSource(role) ??
+        (builtin && ({ kind: 'inherited', from: 'builtin', builtinId: builtin.id } as const)));
     if (source) {
       roles[role] = source;
     }
@@ -456,24 +655,46 @@ export function compileThemeVariant(family: CompileThemeFamily, variantId: strin
     }
   }
 
-  const theme = { colors: merged.colors, scheme: selected.scheme, contrast: selected.contrast ?? 'normal' } as const;
+  const theme = {
+    colors: merged.colors,
+    scheme: selected.scheme,
+    contrast: selected.contrast ?? 'normal',
+  } as const;
   const contrast = validateResolvedPalette(theme);
   const report = compileReport(theme, roles, contrast);
   const identity = {
-    id: prefix + selected.id, name: selected.name, family: { id: family.id, name: family.name }, owner,
-    ...(parentId !== undefined && { parent: parentId }), ...(missingParent !== undefined && { missingParent }),
+    id: prefix + selected.id,
+    name: selected.name,
+    family: { id: family.id, name: family.name },
+    owner,
+    ...(parentId !== undefined && { parent: parentId }),
+    ...(missingParent !== undefined && { missingParent }),
   };
   const definition: CompiledThemeDefinition = {
-    ...theme, ...identity, schemaVersion: THEME_FAMILY_CONTRACT, base, report,
-    pluginColors, syntaxStyle, presets: { shape }, material,
+    ...theme,
+    ...identity,
+    schemaVersion: THEME_FAMILY_CONTRACT,
+    base,
+    report,
+    pluginColors,
+    syntaxStyle,
+    presets: { shape },
+    material,
   };
   if (contrast.errors.length) {
     // If a saved edit relies on its plugin base for contrast, show the known
     // scheme default until that base returns rather than stale or illegible paint.
     const safe = missingParent && getBuiltinDefinition(schemeDefault);
     return {
-      ok: false, report, draft: definition,
-      errors: contrast.errors.map(finding => ({ code: 'contrast_failed', variantId, finding, message: finding.message })),
+      ok: false,
+      report,
+      draft: definition,
+      errors: contrast.errors.map((finding) => ({
+        code: 'contrast_failed',
+        variantId,
+        finding,
+        message: finding.message,
+      })),
       ...(safe && { fallback: { ...safe, ...identity } }),
     };
   }

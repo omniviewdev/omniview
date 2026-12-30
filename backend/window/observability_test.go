@@ -51,8 +51,8 @@ func TestSaveStateSpanAndRejection(t *testing.T) {
 	})
 	exporter.Reset()
 
-	require.NoError(t, h.service.SaveState(MainWindowName, "layout", `{"secret":"state-token-123"}`))
-	require.Error(t, h.service.SaveState("missing-window", "layout", `{}`))
+	require.NoError(t, h.service.SaveState(t.Context(), MainWindowName, "layout", `{"secret":"state-token-123"}`))
+	require.Error(t, h.service.SaveState(t.Context(), "missing-window", "layout", `{}`))
 
 	var ok, failed *tracetest.SpanStub
 	spans := exporter.GetSpans()

@@ -1,0 +1,403 @@
+{
+  "id": "sdk/visuals@1",
+  "native": "visuals/v1",
+  "revision": 1,
+  "kind": [
+    "wire-json"
+  ],
+  "direction": "produced",
+  "items": [
+    {
+      "key": "json:assets",
+      "since": 0
+    },
+    {
+      "key": "json:assets.file",
+      "since": 0
+    },
+    {
+      "key": "json:assets.id",
+      "since": 0
+    },
+    {
+      "key": "json:assets.mode",
+      "since": 0
+    },
+    {
+      "key": "json:connections",
+      "since": 0
+    },
+    {
+      "key": "json:connections.id",
+      "since": 0
+    },
+    {
+      "key": "json:connections.order",
+      "since": 0
+    },
+    {
+      "key": "json:connections.style",
+      "since": 0
+    },
+    {
+      "key": "json:connections.style.asset",
+      "since": 0
+    },
+    {
+      "key": "json:connections.style.icon",
+      "since": 0
+    },
+    {
+      "key": "json:connections.style.identity",
+      "since": 0
+    },
+    {
+      "key": "json:connections.style.tone",
+      "since": 0
+    },
+    {
+      "key": "json:connections.target",
+      "since": 0
+    },
+    {
+      "key": "json:connections.target.plugin",
+      "since": 0
+    },
+    {
+      "key": "json:connections.when",
+      "since": 0
+    },
+    {
+      "key": "json:connections.when.field",
+      "since": 0
+    },
+    {
+      "key": "json:connections.when.key",
+      "since": 0
+    },
+    {
+      "key": "json:connections.when.op",
+      "since": 0
+    },
+    {
+      "key": "json:connections.when.value",
+      "since": 0
+    },
+    {
+      "key": "json:connections.when.values",
+      "since": 0
+    },
+    {
+      "key": "json:graph",
+      "since": 1
+    },
+    {
+      "key": "json:graph.lenses",
+      "since": 1
+    },
+    {
+      "key": "json:graph.lenses.boundaries",
+      "since": 1
+    },
+    {
+      "key": "json:graph.lenses.boundaries.by",
+      "since": 1
+    },
+    {
+      "key": "json:graph.lenses.boundaries.dimension",
+      "since": 1
+    },
+    {
+      "key": "json:graph.lenses.boundaries.name",
+      "since": 1
+    },
+    {
+      "key": "json:graph.lenses.boundaries.type",
+      "since": 1
+    },
+    {
+      "key": "json:graph.lenses.direction",
+      "since": 1
+    },
+    {
+      "key": "json:graph.lenses.fold",
+      "since": 1
+    },
+    {
+      "key": "json:graph.lenses.fold.dock",
+      "since": 1
+    },
+    {
+      "key": "json:graph.lenses.fold.stackAt",
+      "since": 1
+    },
+    {
+      "key": "json:graph.lenses.groupBy",
+      "since": 1
+    },
+    {
+      "key": "json:graph.lenses.groupBy.by",
+      "since": 1
+    },
+    {
+      "key": "json:graph.lenses.groupBy.dimension",
+      "since": 1
+    },
+    {
+      "key": "json:graph.lenses.groupBy.name",
+      "since": 1
+    },
+    {
+      "key": "json:graph.lenses.groupBy.type",
+      "since": 1
+    },
+    {
+      "key": "json:graph.lenses.id",
+      "since": 1
+    },
+    {
+      "key": "json:graph.lenses.keepTogether",
+      "since": 1
+    },
+    {
+      "key": "json:graph.lenses.label",
+      "since": 1
+    },
+    {
+      "key": "json:graph.lenses.lanes",
+      "since": 1
+    },
+    {
+      "key": "json:graph.lenses.relations",
+      "since": 1
+    },
+    {
+      "key": "json:graph.lenses.spine",
+      "since": 1
+    },
+    {
+      "key": "json:graph.relations",
+      "since": 1
+    },
+    {
+      "key": "json:graph.relations.first",
+      "since": 1
+    },
+    {
+      "key": "json:graph.relations.role",
+      "since": 1
+    },
+    {
+      "key": "json:graph.relations.type",
+      "since": 1
+    },
+    {
+      "key": "json:graph.types",
+      "since": 1
+    },
+    {
+      "key": "json:graph.types.chips",
+      "since": 1
+    },
+    {
+      "key": "json:graph.types.chips.attentionAbove",
+      "since": 1
+    },
+    {
+      "key": "json:graph.types.chips.fact",
+      "since": 1
+    },
+    {
+      "key": "json:graph.types.chips.format",
+      "since": 1
+    },
+    {
+      "key": "json:graph.types.fold",
+      "since": 1
+    },
+    {
+      "key": "json:graph.types.fold.atLeast",
+      "since": 1
+    },
+    {
+      "key": "json:graph.types.form",
+      "since": 1
+    },
+    {
+      "key": "json:graph.types.groupBy",
+      "since": 1
+    },
+    {
+      "key": "json:graph.types.groupBy.fact",
+      "since": 1
+    },
+    {
+      "key": "json:graph.types.target",
+      "since": 1
+    },
+    {
+      "key": "json:graph.types.target.provider",
+      "since": 1
+    },
+    {
+      "key": "json:graph.types.target.type",
+      "since": 1
+    },
+    {
+      "key": "json:graph.types.tier",
+      "since": 1
+    },
+    {
+      "key": "json:graph.types.when",
+      "since": 1
+    },
+    {
+      "key": "json:graph.types.when.field",
+      "since": 1
+    },
+    {
+      "key": "json:graph.types.when.key",
+      "since": 1
+    },
+    {
+      "key": "json:graph.types.when.op",
+      "since": 1
+    },
+    {
+      "key": "json:graph.types.when.value",
+      "since": 1
+    },
+    {
+      "key": "json:graph.types.when.values",
+      "since": 1
+    },
+    {
+      "key": "json:id",
+      "since": 0
+    },
+    {
+      "key": "json:rules",
+      "since": 0
+    },
+    {
+      "key": "json:rules.enabled",
+      "since": 0
+    },
+    {
+      "key": "json:rules.id",
+      "since": 0
+    },
+    {
+      "key": "json:rules.label",
+      "since": 0
+    },
+    {
+      "key": "json:rules.order",
+      "since": 0
+    },
+    {
+      "key": "json:rules.part",
+      "since": 0
+    },
+    {
+      "key": "json:rules.propagate",
+      "since": 0
+    },
+    {
+      "key": "json:rules.style",
+      "since": 0
+    },
+    {
+      "key": "json:rules.style.asset",
+      "since": 0
+    },
+    {
+      "key": "json:rules.style.icon",
+      "since": 0
+    },
+    {
+      "key": "json:rules.style.identity",
+      "since": 0
+    },
+    {
+      "key": "json:rules.style.tone",
+      "since": 0
+    },
+    {
+      "key": "json:rules.target",
+      "since": 0
+    },
+    {
+      "key": "json:rules.target.provider",
+      "since": 0
+    },
+    {
+      "key": "json:rules.target.type",
+      "since": 0
+    },
+    {
+      "key": "json:rules.when",
+      "since": 0
+    },
+    {
+      "key": "json:rules.when.field",
+      "since": 0
+    },
+    {
+      "key": "json:rules.when.key",
+      "since": 0
+    },
+    {
+      "key": "json:rules.when.op",
+      "since": 0
+    },
+    {
+      "key": "json:rules.when.value",
+      "since": 0
+    },
+    {
+      "key": "json:rules.when.values",
+      "since": 0
+    },
+    {
+      "key": "json:schema",
+      "since": 0
+    },
+    {
+      "key": "json:types",
+      "since": 0
+    },
+    {
+      "key": "json:types.style",
+      "since": 0
+    },
+    {
+      "key": "json:types.style.asset",
+      "since": 0
+    },
+    {
+      "key": "json:types.style.icon",
+      "since": 0
+    },
+    {
+      "key": "json:types.style.identity",
+      "since": 0
+    },
+    {
+      "key": "json:types.style.tone",
+      "since": 0
+    },
+    {
+      "key": "json:types.target",
+      "since": 0
+    },
+    {
+      "key": "json:types.target.provider",
+      "since": 0
+    },
+    {
+      "key": "json:types.target.type",
+      "since": 0
+    }
+  ]
+}

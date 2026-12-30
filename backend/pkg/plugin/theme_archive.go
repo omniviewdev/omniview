@@ -5,16 +5,21 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
+	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 const (
 	archiveReadmeFile      = "README.md"
 	archiveLicenseFile     = "LICENSE"
+	archiveFactsFile       = "contract.json" // what the plugin uses, written by its packager
 	archiveDataPermissions = 0o666
 	// Root and theme directories plus the manifest, README and license.
 	themeArchiveEnvelopeEntries = 5
@@ -24,19 +29,30 @@ const (
 // duplicate entries and special files skipped by the general extractor.
 // Retain only a bounded set of names until we know the staged capabilities.
 type themeArchiveEntries struct {
-	members map[string]bool // true for directories
-	folded  map[string]bool
-	err     error
-	size    int64
-	strict  bool
-	visuals bool
+	members       map[string]bool // true for directories
+	folded        map[string]bool
+	err           error
+	executableErr error
+	size          int64
+	strict        bool
+	visuals       bool
+	facts         bool // the root holds contract.json
 }
 
 func (entries *themeArchiveEntries) observe(header *tar.Header) {
+	// Only the extracted manifest decides which policy applies. A valid check
+	// pack can fail the theme allowlist before a later executable is seen.
+	if !entries.strict && entries.executableErr == nil {
+		entries.executableErr = executableMemberError(header)
+	}
 	if entries.err != nil {
 		return
 	}
 	name := strings.TrimPrefix(header.Name, "./")
+	if name == archiveFactsFile && header.Typeflag == tar.TypeReg {
+		entries.err = entries.observeFacts(header)
+		return
+	}
 	switch header.Typeflag {
 	case tar.TypeReg:
 		if entries.err = entries.validateFile(header, name); entries.err != nil {
@@ -73,13 +89,36 @@ func (entries *themeArchiveEntries) observe(header *tar.Header) {
 	entries.members[name] = header.Typeflag == tar.TypeDir
 }
 
+// observeFacts admits the plugin's facts, which the host does not read: one regular file of at most a facts file's
+// size, not executable. It is no member of the bundle, so it counts against none of the bundle's caps.
+func (entries *themeArchiveEntries) observeFacts(header *tar.Header) error {
+	if entries.facts || header.Mode&^archiveDataPermissions != 0 || header.Size > contract.MaxIndexBytes {
+		return fmt.Errorf("data-only archive disallows %q (expected one non-executable file of at most %d bytes)",
+			header.Name, contract.MaxIndexBytes)
+	}
+	entries.facts = true
+	return nil
+}
+
+func executableMemberError(header *tar.Header) error {
+	name := filepath.ToSlash(filepath.Clean(header.Name))
+	top, rest, _ := strings.Cut(strings.TrimLeft(name, "/"), "/")
+	sub, _, _ := strings.Cut(rest, "/")
+	if strings.EqualFold(top, "bin") || (strings.EqualFold(top, "backend") && strings.EqualFold(sub, "bin")) ||
+		(header.Typeflag == tar.TypeReg && (header.Mode&^archiveDataPermissions != 0 ||
+			strings.EqualFold(path.Base(name), plugintypes.BinaryName()))) {
+		return fmt.Errorf("data-only archive disallows executable member %q", header.Name)
+	}
+	return nil
+}
+
 func (entries *themeArchiveEntries) validateFile(header *tar.Header, name string) error {
 	var limit int
 	switch {
 	case name == pluginMetaFile || name == archiveReadmeFile || name == archiveLicenseFile || theme.ValidFamilyPath(name):
 		limit = theme.MaxFileSize
 	case entries.visuals:
-		limit = derived.DataPackMemberLimit(name)
+		limit = visuals.MemberLimit(name)
 	}
 	if limit == 0 || header.Mode&^archiveDataPermissions != 0 {
 		return fmt.Errorf("data-only archive disallows file %q (expected declared, non-executable data)", header.Name)
@@ -114,7 +153,7 @@ func (entries *themeArchiveEntries) validate(meta config.PluginMeta, families []
 	for _, family := range families {
 		allowed[family] = false
 	}
-	if err := derived.ValidateDataPacks(meta, func(name string, limit int) ([]byte, error) {
+	if _, err := visuals.ValidateDeclared(meta, func(name string, limit int) ([]byte, error) {
 		if dir, found := entries.members[name]; !found || dir {
 			return nil, fmt.Errorf("missing declared visual file %q", name)
 		}

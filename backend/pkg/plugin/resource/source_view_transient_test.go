@@ -58,8 +58,7 @@ func TestSourceViewBacklogCannotConsumeAnotherWindowsScratch(t *testing.T) {
 		synctest.Wait()
 		d.run(t, viewdata.BatchInterval)
 		s := rig.sessionOf(viewA)
-		// Keep two large charges in A's unpulled outbox while B keeps up.
-		// Model the scratch cost without allocating the corresponding bodies.
+		// A does not pull and B keeps up. Model the scratch that A's backlog and each change take without allocating the corresponding bodies.
 		change := func(views ...viewdata.Opened) {
 			t.Helper()
 			require.True(t, s.lockAdmitted(true, false))
@@ -71,11 +70,19 @@ func TestSourceViewBacklogCannotConsumeAnotherWindowsScratch(t *testing.T) {
 				}
 			}
 		}
+		held := func() int {
+			s.viewTransientLedger.mu.Lock()
+			defer s.viewTransientLedger.mu.Unlock()
+			return s.viewTransientLedger.used
+		}
 		change(viewA)
 		synctest.Wait()
 		d.run(t, viewdata.BatchInterval)
-		require.False(t, s.viewTransientLedger.reserve(maxSourceTransientBytes-(100<<20)),
-			"A's outbox still counts against the session cap")
+		require.Positive(t, held(), "what waits for A's page still counts against the session cap")
+		require.Less(t, held(), 1<<20, "and is charged as what it is, once it is encoded")
+		backlog := s.views[viewA.ViewID].transientLedger
+		require.True(t, backlog.reserve(100<<20))
+		defer backlog.release(100 << 20)
 		before := len(window.batches)
 		change(viewA, viewB)
 		synctest.Wait()

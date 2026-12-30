@@ -5,6 +5,7 @@
         "acm DescribeCertificate (floci) x2",
         "acm ListCertificates (floci) x1",
         "ec2 DescribeInstances (floci) x1",
+        "ec2 DescribeRegions (floci) x1",
         "ec2 DescribeSecurityGroups (floci) x1",
         "ec2 DescribeVolumes (floci) x1",
         "ecr DescribeRepositories (floci) x1",

@@ -178,7 +178,11 @@ func TestSupervisorWaitPluginReadyRejectsTerminalStages(t *testing.T) {
 			defer cancel()
 			err := s.waitPluginReady(ctx, "plugin", state.Generation)
 			var failure *devcontract.Error
-			if !errors.As(err, &failure) || failure.Code != "plugin_not_ready" {
+			wantCode := "plugin_not_ready"
+			if stage == "last-error" {
+				wantCode = "dependency_failed"
+			}
+			if !errors.As(err, &failure) || failure.Code != wantCode || failure.Details["pluginID"] != "plugin" || failure.Exit != 5 {
 				t.Fatalf("terminal %s failure must stop readiness rather than wait for cancellation: %v", stage, err)
 			}
 			err = s.waitPluginReady(ctx, "plugin", "replaced-generation")

@@ -34,11 +34,6 @@
     overscroll-behavior: contain;
   }
 
-  .scroller:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
-  }
-
   .window {
     min-width: 0;
   }
@@ -57,7 +52,7 @@
     justify-content: space-between;
     gap: var(--ov-spacing-8);
     padding: var(--ov-spacing-8) var(--ov-spacing-12) var(--ov-spacing-4);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
     line-height: var(--ov-lh-16);
@@ -109,7 +104,7 @@
   }
 
   .item[aria-selected] {
-    cursor: pointer;
+    cursor: default;
   }
 
   .item:hover {
@@ -123,8 +118,8 @@
 
   /* While the list has the focus, the active row says so: the stronger selection fill and a ring, as the picker's rows do. */
   .scroller:focus-visible [data-ov-active] {
-    outline: 1px solid var(--ov-focus-ring);
-    outline-offset: -1px;
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
   }
 
   .scroller:focus-visible .item[data-ov-active] {
@@ -181,7 +176,7 @@
     height: 16px;
     border: 1px solid var(--ov-border-raised);
     border-radius: 50%;
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
     color: var(--ov-fg);
   }
 
@@ -321,11 +316,19 @@
   }
 
   .gap {
-    background-image: repeating-linear-gradient(135deg, transparent 0 6px, var(--ov-hover-row) 6px 7px);
+    background-image: repeating-linear-gradient(
+      135deg,
+      transparent 0 6px,
+      var(--ov-hover-row) 6px 7px
+    );
   }
 
   .start {
-    background-image: repeating-linear-gradient(45deg, transparent 0 6px, var(--ov-hover-row) 6px 7px);
+    background-image: repeating-linear-gradient(
+      45deg,
+      transparent 0 6px,
+      var(--ov-hover-row) 6px 7px
+    );
   }
 
   .gap .mark,
@@ -390,40 +393,6 @@
   .skeleton {
     flex: 1 1 auto;
     min-width: 0;
-  }
-
-  :where(:root:not([data-ov-motion='reduced'])) .skeleton {
-    animation: reveal-fade 150ms ease-out 250ms both;
-  }
-
-  @keyframes reveal-fade {
-    from {
-      opacity: 0;
-      visibility: hidden;
-    }
-
-    to {
-      opacity: 1;
-      visibility: visible;
-    }
-  }
-
-  :where(:root[data-ov-motion='reduced']) .skeleton {
-    visibility: hidden;
-    animation: reveal-step 0s linear 250ms forwards;
-  }
-
-  @keyframes reveal-step {
-    to {
-      visibility: visible;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    :where(:root:not([data-ov-motion='normal'])) .skeleton {
-      visibility: hidden;
-      animation: reveal-step 0s linear 250ms forwards;
-    }
   }
 
   .skeletonRow {

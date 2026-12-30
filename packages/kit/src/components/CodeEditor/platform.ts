@@ -14,6 +14,7 @@ import yamlWorker from 'monaco-yaml/yaml.worker.js?worker&url';
 import { THEME_TOKEN_PREFIX } from '../../generated/themePalettes';
 import { tokenVar } from '../../theme/tokenVar';
 import { createModels } from './models';
+import { choosing } from './surfaces';
 import { opaqueTokenColor, themeRulesOf, type SyntaxRule } from './syntax';
 
 // Vite's library build supplies a relative URL for the separate vendor stylesheet. Source-mode
@@ -69,18 +70,29 @@ const environment: monaco.Environment = {
     return new Worker(url, { type: 'module', name: `ov-${label}` });
   },
 };
-(globalThis as typeof globalThis & { MonacoEnvironment?: monaco.Environment }).MonacoEnvironment = environment;
+(globalThis as typeof globalThis & { MonacoEnvironment?: monaco.Environment }).MonacoEnvironment =
+  environment;
 
-const yaml = configureMonacoYaml(monaco, {
-  enableSchemaRequest: false,
-  completion: true,
-  hover: true,
-  hoverSchemaSource: false,
-  validate: true,
-  yamlVersion: '1.2',
-  format: { enable: false },
-  schemas: [],
-});
+const yaml = configureMonacoYaml(
+  {
+    ...monaco,
+    languages: {
+      ...monaco.languages,
+      registerCompletionItemProvider: (selector, provider) =>
+        monaco.languages.registerCompletionItemProvider(selector, choosing(provider)),
+    },
+  },
+  {
+    enableSchemaRequest: false,
+    completion: true,
+    hover: true,
+    hoverSchemaSource: false,
+    validate: true,
+    yamlVersion: '1.2',
+    format: { enable: false },
+    schemas: [],
+  },
+);
 const jsonOptions = { validate: true, allowComments: false, enableSchemaRequest: false } as const;
 jsonDefaults.setDiagnosticsOptions(jsonOptions);
 jsonDefaults.setModeConfiguration({
@@ -103,7 +115,10 @@ export const models = createModels((language, schemas) => {
   }
 });
 
-type FontOptions = Pick<monaco.editor.IEditorOptions, 'fontFamily' | 'fontSize' | 'lineHeight' | 'suggestFontSize' | 'suggestLineHeight'>;
+type FontOptions = Pick<
+  monaco.editor.IEditorOptions,
+  'fontFamily' | 'fontSize' | 'lineHeight' | 'suggestFontSize' | 'suggestLineHeight'
+>;
 const colors = {
   'editor.background': tokenVar('--ov-bg-editor'),
   'editor.foreground': tokenVar('--ov-fg-editor'),
@@ -128,7 +143,7 @@ const colors = {
   'editorInfo.foreground': tokenVar('--ov-link'),
   'diffEditor.insertedTextBackground': tokenVar('--ov-diff-added-bg'),
   'diffEditor.removedTextBackground': tokenVar('--ov-diff-removed-bg'),
-  'focusBorder': tokenVar('--ov-focus-ring'),
+  focusBorder: tokenVar('--ov-focus-ring'),
 };
 const syntax: readonly SyntaxRule[] = [
   { token: 'keyword', role: 'keyword' },
@@ -154,7 +169,8 @@ let priming: Promise<void> | undefined;
 /** The tokens of the languages that callers defined, each with the role of its colour: the theme draws them beside the kit's own. */
 const languageRules: SyntaxRule[] = [];
 
-const readToken = (computed: CSSStyleDeclaration) => (reference: string) => computed.getPropertyValue(reference.slice(4, -1)).trim();
+const readToken = (computed: CSSStyleDeclaration) => (reference: string) =>
+  computed.getPropertyValue(reference.slice(4, -1)).trim();
 
 /** Defines the editor's theme from the tokens of the theme that is on, and sets it. Nothing is defined while the theme has no tokens. */
 function defineTheme(computed: CSSStyleDeclaration) {
@@ -164,18 +180,33 @@ function defineTheme(computed: CSSStyleDeclaration) {
   }
 
   // Monaco also uses editor colors as token defaults, which require full hex.
-  const color = (reference: string) => read(reference).replace(/^#[0-9a-f]{3,4}$/i, (short) =>
-    `#${short.slice(1).replace(/./g, '$&$&')}`);
-  const editorBackground = opaqueTokenColor(color(colors['editor.background']), color(tokenVar('--ov-bg-window')));
+  const color = (reference: string) =>
+    read(reference).replace(
+      /^#[0-9a-f]{3,4}$/i,
+      (short) => `#${short.slice(1).replace(/./g, '$&$&')}`,
+    );
+  const editorBackground = opaqueTokenColor(
+    color(colors['editor.background']),
+    color(tokenVar('--ov-bg-window')),
+  );
   const tokenColor = (reference: string) => opaqueTokenColor(color(reference), editorBackground);
   const root = document.documentElement;
   const themeBase = root.getAttribute('data-ov-theme-base') ?? theme;
   const contrast = root.getAttribute('data-ov-theme-contrast');
-  const high = contrast === 'high' || (contrast === null && (themeBase === 'high-contrast-light' || themeBase === 'high-contrast-dark'));
-  const base = computed.colorScheme === 'light' ? (high ? 'hc-light' : 'vs') : (high ? 'hc-black' : 'vs-dark');
-  const tokenStyle = (role: SyntaxRule['role']) => computed.getPropertyValue(`${THEME_TOKEN_PREFIX}syntax-${role}-style`).trim();
-  const editorColors = Object.fromEntries(Object.entries(colors).map(([name, token]) =>
-    [name, name === 'editor.foreground' ? tokenColor(token) : color(token)]));
+  const high =
+    contrast === 'high' ||
+    (contrast === null &&
+      (themeBase === 'high-contrast-light' || themeBase === 'high-contrast-dark'));
+  const base =
+    computed.colorScheme === 'light' ? (high ? 'hc-light' : 'vs') : high ? 'hc-black' : 'vs-dark';
+  const tokenStyle = (role: SyntaxRule['role']) =>
+    computed.getPropertyValue(`${THEME_TOKEN_PREFIX}syntax-${role}-style`).trim();
+  const editorColors = Object.fromEntries(
+    Object.entries(colors).map(([name, token]) => [
+      name,
+      name === 'editor.foreground' ? tokenColor(token) : color(token),
+    ]),
+  );
   // Monaco's HC defaults force black or white selected glyphs regardless of the author's fill.
   // Use the same editor-backdrop composite as the high-contrast selection audit.
   if (high) {
@@ -183,9 +214,13 @@ function defineTheme(computed: CSSStyleDeclaration) {
   }
 
   monaco.editor.defineTheme('ov-editor', {
-    base, inherit: true,
+    base,
+    inherit: true,
     colors: editorColors,
-    rules: [...themeRulesOf(syntax, tokenColor, tokenStyle), ...themeRulesOf(languageRules, tokenColor, tokenStyle)],
+    rules: [
+      ...themeRulesOf(syntax, tokenColor, tokenStyle),
+      ...themeRulesOf(languageRules, tokenColor, tokenStyle),
+    ],
   });
   monaco.editor.setTheme('ov-editor');
 }
@@ -226,8 +261,10 @@ function syncAppearance() {
   const scale = nextSize === null ? 1 : Number(nextSize) / 100;
   font = {
     fontFamily,
-    fontSize: 13 * scale, lineHeight: Math.round(18 * scale),
-    suggestFontSize: 13 * scale, suggestLineHeight: Math.round(24 * scale),
+    fontSize: 13 * scale,
+    lineHeight: Math.round(18 * scale),
+    suggestFontSize: 13 * scale,
+    suggestLineHeight: Math.round(24 * scale),
   };
   for (const update of fontUsers) {
     update(font);
@@ -240,7 +277,7 @@ function primeFont(): Promise<void> | undefined {
   }
 
   syncAppearance();
-  return priming ??= measureFont(font);
+  return (priming ??= measureFont(font));
 }
 
 async function measureFont(current: Required<FontOptions>) {
@@ -258,12 +295,16 @@ async function measureFont(current: Required<FontOptions>) {
   // Match Monaco 0.52.2's EditorConfiguration cache key, validating only the options it reads.
   const options: monaco.editor.IEditorOptions = current;
   const defaults: monaco.editor.IEditorOptions = sharedOptions;
-  const key = BareFontInfo.createFromValidatedSettings({
-    get(id) {
-      const option = editorOptionsRegistry[id];
-      return option.validate(options[option.name] ?? defaults[option.name]);
+  const key = BareFontInfo.createFromValidatedSettings(
+    {
+      get(id) {
+        const option = editorOptionsRegistry[id];
+        return option.validate(options[option.name] ?? defaults[option.name]);
+      },
     },
-  }, PixelRatio.getInstance(window).value, false);
+    PixelRatio.getInstance(window).value,
+    false,
+  );
   FontMeasurements.readFontInfo(window, key);
 }
 
@@ -277,7 +318,10 @@ export function initialFont() {
 export function mountAppearance(update: (options: FontOptions) => void) {
   if (!observer) {
     observer = new MutationObserver(syncAppearance);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-ov-theme', 'data-ov-theme-revision', 'data-ov-text-size'] });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-ov-theme', 'data-ov-theme-revision', 'data-ov-text-size'],
+    });
     // Remeasure only if the first layout could have used a fallback font.
     if (document.fonts.status === 'loading') {
       void document.fonts.ready.then(() => {

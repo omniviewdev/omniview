@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/omniviewdev/omniview/internal/devcontract"
 )
 
@@ -125,7 +127,8 @@ func (c *Client) Wait(ctx context.Context, operationID string, timeout time.Dura
 				continue
 			}
 			if response.OperationID == "" {
-				if e, ok := err.(*devcontract.Error); ok {
+				var e *devcontract.Error
+				if errors.As(err, &e) {
 					last.Error = e
 				}
 				return last, err
@@ -147,9 +150,9 @@ func errorExit(code string) int {
 		return 6
 	case "timeout":
 		return 7
-	case "invalid_request", "invalid_params", "validation_failed", "unknown_operation", "invalid_configuration", "invalid_endpoint", "extensions_unsupported":
+	case "invalid_request", "invalid_params", "validation_failed", "unknown_operation", "invalid_configuration", "invalid_endpoint":
 		return 2
-	case "not_found", "setting_not_found", "operation_not_found", "control_unreachable", "extensions_unavailable":
+	case "not_found", "setting_not_found", "operation_not_found", "control_unreachable", "document_unavailable":
 		return 3
 	case "stale_target", "conflict", "operation_capacity", "shutting_down":
 		return 4

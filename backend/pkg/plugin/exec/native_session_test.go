@@ -9,6 +9,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -46,12 +47,16 @@ type nativePlanFixture struct {
 	failure     error
 	context     *sdktypes.PluginContext
 	labels      map[string]string
+	during      func()
 }
 
 func (p *nativePlanFixture) PlanNativeCommand(pc *sdktypes.PluginContext, opts execsdk.SessionOptions) (*execsdk.NativeCommand, error) {
 	p.calls++
 	p.context = pc
 	p.labels = opts.Labels
+	if p.during != nil {
+		p.during()
+	}
 	return p.plan, p.failure
 }
 
@@ -93,6 +98,7 @@ func nativeSessionController(t *testing.T) (*controller, *nativePlanFixture, *na
 	launcher := &nativeLaunchFixture{supported: true}
 	ctrl.clients = map[string]Provider{"installed-plugin": provider}
 	ctrl.nativeLauncher = launcher
+	ctrl.SetWriteGate(writegate.New())
 	ctrl.referenceAdmitter = func(ctx context.Context, operation, plugin string, route resourcev2.AccessRoute, ref resourcev2.ResourceReference) (context.Context, error) {
 		require.Equal(t, "exec.CreateSession", operation, "native and built-in use the same host admission")
 		require.Equal(t, "installed-plugin", plugin)
@@ -105,7 +111,6 @@ func nativeSessionController(t *testing.T) (*controller, *nativePlanFixture, *na
 
 func TestOpenNativeSessionPreservesAdmissionAndAllocatesNoSession(t *testing.T) {
 	ctrl, provider, launcher := nativeSessionController(t)
-	ctrl.sessionIndex["existing"] = sessionIndex{pluginID: "installed-plugin", connectionID: "selected-connection"}
 	opts := nativeSessionOptions()
 	encoded, err := json.Marshal(opts)
 	require.NoError(t, err)
@@ -122,8 +127,6 @@ func TestOpenNativeSessionPreservesAdmissionAndAllocatesNoSession(t *testing.T) 
 	require.Equal(t, "terminal", launcher.application)
 	require.Same(t, provider.plan, launcher.plan)
 	require.Zero(t, provider.createCalls)
-	require.Len(t, ctrl.sessionIndex, 1)
-	require.Contains(t, ctrl.sessionIndex, "existing")
 	require.Empty(t, ctrl.inChans)
 }
 
@@ -174,7 +177,6 @@ func TestOpenNativeSessionRejectsBeforePlanning(t *testing.T) {
 			require.Zero(t, provider.calls)
 			require.Zero(t, provider.createCalls)
 			require.Zero(t, launcher.calls)
-			require.Empty(t, ctrl.sessionIndex)
 		})
 	}
 }
@@ -198,25 +200,17 @@ func TestOpenNativeSessionProviderAndLaunchErrorsNeverFallback(t *testing.T) {
 			require.Equal(t, test.code, resourcev2.ErrorCode(err))
 			require.Equal(t, 1, provider.calls)
 			require.Zero(t, provider.createCalls)
-			require.Empty(t, ctrl.sessionIndex)
 			require.Empty(t, ctrl.inChans)
 		})
 	}
 }
 
-func TestNativeMissingPluginAndBuiltinSessionUnaffected(t *testing.T) {
-	ctrl, provider, _ := nativeSessionController(t)
+func TestOpenNativeSessionOfAPluginThatIsNotThere(t *testing.T) {
+	ctrl, _, _ := nativeSessionController(t)
 	delete(ctrl.clients, "installed-plugin")
 	var appError *apperror.AppError
 	require.ErrorAs(t, ctrl.OpenNativeSession(context.Background(), "installed-plugin", "selected-connection", nativeSessionOptions()), &appError)
 	require.Equal(t, apperror.TypePluginNotFound, appError.Type)
-	ctrl.clients["installed-plugin"] = provider
-	session, err := ctrl.CreateSession(context.Background(), "installed-plugin", "selected-connection", nativeSessionOptions())
-	require.NoError(t, err)
-	require.Equal(t, "builtin-created", session.ID)
-	require.Contains(t, ctrl.sessionIndex, session.ID)
-	require.Equal(t, 1, provider.createCalls)
-	require.Zero(t, provider.calls)
 }
 
 func TestOpenNativeSessionDecodeRejectsArbitraryAndUnboundedInput(t *testing.T) {
@@ -256,7 +250,6 @@ func TestOpenNativeSessionRejectsUnavailableOrInvalidSetting(t *testing.T) {
 			require.Equal(t, want, resourcev2.ErrorCode(err))
 			require.Zero(t, provider.calls)
 			require.Zero(t, launcher.calls)
-			require.Empty(t, ctrl.sessionIndex)
 		})
 	}
 }
@@ -271,90 +264,69 @@ func (w *capabilityWindow) OnWindowEvent(events.WindowEventType, func(*applicati
 	return func() {}
 }
 
-func TestWindowRealmExecBindingsPreserveWindowAndSessionLifetime(t *testing.T) {
+func TestOpenNativeSessionPreservesTheCallingWindow(t *testing.T) {
 	realm := invocation.NewWindowRealm(nil)
 	window := &capabilityWindow{id: 1}
 	owner := realm.ScopeForWindow(window).Principal().Owner()
-	for _, native := range []bool{false, true} {
-		t.Run(map[bool]string{false: "builtin", true: "native"}[native], func(t *testing.T) {
-			for _, test := range []struct {
-				name    string
-				window  application.Window
-				allowed bool
-			}{
-				{"owner", window, true},
-				{"missing", nil, false},
-				{"other", &capabilityWindow{id: 2}, false},
-			} {
-				t.Run(test.name, func(t *testing.T) {
-					ctrl, provider, launcher := nativeSessionController(t)
-					ctrl.resourceClient = nativeConnectionFixture{t: t, owner: owner}
-					boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(principal invocation.Principal, _ string, _ invocation.Target) error {
-						if principal.Owner() != owner {
-							return resourcev2.NewError("FORBIDDEN", "Reference belongs to another window.")
-						}
-						return nil
-					}))
-					ctrl.SetReferenceAdmitter(func(ctx context.Context, operation, plugin string, route resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
-						return boundary.Admit(realm.Context(ctx), operation, invocation.Target{Provider: plugin, Connection: route.Connection})
-					})
-					ctx, cancel := context.WithCancel(context.Background())
-					defer cancel()
-					if test.window != nil {
-						ctx = context.WithValue(ctx, application.WindowKey, test.window)
-					}
-					encoded, err := json.Marshal(nativeSessionOptions())
-					require.NoError(t, err)
-					wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: realm}
-					if native {
-						err = wrapper.OpenNativeSession(ctx, "installed-plugin", "selected-connection", string(encoded))
-					} else {
-						_, err = wrapper.CreateSession(ctx, "installed-plugin", "selected-connection", string(encoded))
-					}
-					if !test.allowed {
-						require.Error(t, err)
-						require.Zero(t, provider.calls)
-						require.Zero(t, provider.createCalls)
-						require.Zero(t, launcher.calls)
-						return
-					}
-					require.NoError(t, err)
-					request, ok := invocation.FromContext(provider.context.Context)
-					require.True(t, ok)
-					require.Equal(t, owner, request.Principal().Owner())
-					require.Same(t, window, provider.context.Context.Value(application.WindowKey))
-					if !native {
-						cancel()
-						require.NoError(t, provider.context.Context.Err())
-					}
-				})
+	for _, test := range []struct {
+		name    string
+		window  application.Window
+		allowed bool
+	}{
+		{"owner", window, true},
+		{"missing", nil, false},
+		{"other", &capabilityWindow{id: 2}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			ctrl, provider, launcher := nativeSessionController(t)
+			ctrl.resourceClient = nativeConnectionFixture{t: t, owner: owner}
+			boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(principal invocation.Principal, _ string, _ invocation.Target) error {
+				if principal.Owner() != owner {
+					return resourcev2.NewError("FORBIDDEN", "Reference belongs to another window.")
+				}
+				return nil
+			}))
+			ctrl.SetReferenceAdmitter(func(ctx context.Context, operation, plugin string, route resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
+				return boundary.Admit(realm.Context(ctx), operation, invocation.Target{Provider: plugin, Connection: route.Connection})
+			})
+			ctx := context.Background()
+			if test.window != nil {
+				ctx = context.WithValue(ctx, application.WindowKey, test.window)
 			}
+			encoded, err := json.Marshal(nativeSessionOptions())
+			require.NoError(t, err)
+			wrapper := &ServiceWrapper{Ctrl: ctrl, Realm: realm}
+			err = wrapper.OpenNativeSession(ctx, "installed-plugin", "selected-connection", string(encoded))
+			if !test.allowed {
+				require.Error(t, err)
+				require.Zero(t, provider.calls)
+				require.Zero(t, launcher.calls)
+				return
+			}
+			require.NoError(t, err)
+			request, ok := invocation.FromContext(provider.context.Context)
+			require.True(t, ok)
+			require.Equal(t, owner, request.Principal().Owner())
+			require.Same(t, window, provider.context.Context.Value(application.WindowKey))
 		})
 	}
 }
 
 func TestExecControllerPreservesHeadlessReferenceAuthority(t *testing.T) {
-	for _, native := range []bool{false, true} {
-		ctrl, provider, _ := nativeSessionController(t)
-		scope := invocation.NewScope(invocation.KindAgent)
-		boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(principal invocation.Principal, _ string, _ invocation.Target) error {
-			require.Equal(t, invocation.KindAgent, principal.Kind())
-			require.Equal(t, scope.Principal().Owner(), principal.Owner())
-			return nil
-		}))
-		ctrl.SetReferenceAdmitter(func(ctx context.Context, operation, plugin string, route resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
-			return boundary.Admit(ctx, operation, invocation.Target{Provider: plugin, Connection: route.Connection})
-		})
-		ctx := scope.Context(context.Background())
-		if native {
-			require.NoError(t, ctrl.OpenNativeSession(ctx, "installed-plugin", "selected-connection", nativeSessionOptions()))
-		} else {
-			_, err := ctrl.CreateSession(ctx, "installed-plugin", "selected-connection", nativeSessionOptions())
-			require.NoError(t, err)
-		}
-		request, ok := invocation.FromContext(provider.context.Context)
-		require.True(t, ok)
-		require.Equal(t, invocation.KindAgent, request.Principal().Kind())
-		require.Equal(t, scope.Principal().Owner(), request.Principal().Owner())
-	}
+	ctrl, provider, _ := nativeSessionController(t)
+	scope := invocation.NewScope(invocation.KindAgent)
+	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(principal invocation.Principal, _ string, _ invocation.Target) error {
+		require.Equal(t, invocation.KindAgent, principal.Kind())
+		require.Equal(t, scope.Principal().Owner(), principal.Owner())
+		return nil
+	}))
+	ctrl.SetReferenceAdmitter(func(ctx context.Context, operation, plugin string, route resourcev2.AccessRoute, _ resourcev2.ResourceReference) (context.Context, error) {
+		return boundary.Admit(ctx, operation, invocation.Target{Provider: plugin, Connection: route.Connection})
+	})
+	ctx := scope.Context(context.Background())
+	require.NoError(t, ctrl.OpenNativeSession(ctx, "installed-plugin", "selected-connection", nativeSessionOptions()))
+	request, ok := invocation.FromContext(provider.context.Context)
+	require.True(t, ok)
+	require.Equal(t, invocation.KindAgent, request.Principal().Kind())
+	require.Equal(t, scope.Principal().Owner(), request.Principal().Owner())
 }

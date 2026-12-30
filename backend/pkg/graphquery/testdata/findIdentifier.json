@@ -1,0 +1,40 @@
+{
+  "coverage": {
+    "beforeHistoryStart": false,
+    "historyStart": "1700000000000004",
+    "partial": false,
+    "skipped": [],
+    "unobserved": [],
+    "unobservedTotal": 0
+  },
+  "matches": [
+    {
+      "removed": false,
+      "removedAt": "",
+      "removedGap": "",
+      "resource": {
+        "addressKey": "[\"omniview.address.v1\",\"globex\",\"authority:c-globex-env\",\"groups\",[],\"group-1\"]",
+        "pluginID": "globex",
+        "reference": {
+          "address": {
+            "authority": "authority:c-globex-env",
+            "id": "group-1",
+            "provider": "globex",
+            "scope": [],
+            "type": "groups"
+          }
+        },
+        "route": {
+          "connection": "c-globex-env"
+        }
+      },
+      "state": "live"
+    }
+  ],
+  "next": "",
+  "settled": "1700000000000009",
+  "truncation": {
+    "causes": [],
+    "truncated": false
+  }
+}

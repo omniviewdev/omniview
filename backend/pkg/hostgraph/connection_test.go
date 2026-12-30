@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -508,6 +509,48 @@ func TestConnectionWriterRecordsTheKeysOfWhatAConnectionReachesAsKeysItHolds(t *
 	assert.Equal(t, "acme/east", holders[0].Ref.Name, "a key of a connection finds the connection, and what else holds it")
 }
 
+// The host answers with the keys that it listed last, and says when they are others, whatever the history was given of them: a listing past the updates of an interval waits, and the answer does not.
+func TestTheHostSaysWhenTheConnectionsItListsHoldOtherKeys(t *testing.T) {
+	r := newConnectionRig(t)
+	list := func(name, cluster string) {
+		r.source.set(hostgraph.PluginConnections{Plugin: "acme", Connections: []hostgraph.Connection{
+			{ID: "east", Name: name, Keys: []graphhistory.Key{{Kind: "acme.cluster", Value: cluster}}}, {ID: "west", Name: "West"},
+		}})
+		r.host.WakeTopic("acme")
+		r.settle()
+	}
+	keyed := func(cluster string) []hostgraph.Node {
+		return []hostgraph.Node{{Type: hostgraph.ConnectionType, Scope: scope("acme", "east"), Name: "acme/east", Keys: []graphhistory.Key{{Kind: "acme.cluster", Value: cluster}}}}
+	}
+	r.source.set(pluginOf("acme", "west"))
+	r.start(t)
+	r.settle()
+	assert.Zero(t, r.gate.keysChanged.Load(), "no connection carries a key")
+
+	list("East", "cluster-1")
+	assert.Equal(t, keyed("cluster-1"), r.host.Keyed())
+	assert.EqualValues(t, 1, r.gate.keysChanged.Load())
+	list("East", "cluster-1")
+	list("The east", "cluster-1")
+	assert.EqualValues(t, 1, r.gate.keysChanged.Load(), "another name is no other key")
+	for i := range hostgraph.ChangesPerInterval {
+		list("East "+strconv.Itoa(i), "cluster-1")
+	}
+	parts := len(r.sink.of("part"))
+	list("East", "cluster-2")
+	assert.Len(t, r.sink.of("part"), parts, "the listing waits for the interval")
+	assert.Equal(t, keyed("cluster-2"), r.host.Keyed())
+	assert.EqualValues(t, 2, r.gate.keysChanged.Load())
+	list("East", "cluster-1")
+	assert.EqualValues(t, 3, r.gate.keysChanged.Load(), "and what is taken back is said too")
+
+	r.source.set(pluginOf("acme", "west"))
+	r.host.WakeTopic("acme")
+	r.settle()
+	assert.Empty(t, r.host.Keyed(), "a connection that ended is not joined")
+	assert.EqualValues(t, 4, r.gate.keysChanged.Load())
+}
+
 func TestConnectionWriterCountsTheKeysTheSourceWithheldAndRecordsNoValueOfThem(t *testing.T) {
 	r := newConnectionRig(t)
 	r.source.set(hostgraph.PluginConnections{Plugin: "acme", Total: 0, Removed: false, Connections: []hostgraph.Connection{
@@ -628,4 +671,33 @@ func TestConnectionWriterCountsTheConfiguredKeysTheSourceRefusedForTheConnection
 	r.settle()
 
 	assert.Equal(t, hostgraph.Marks{OverCap: 0, Withheld: 1, Invalid: 0, KeysRefused: 2}, r.host.Marks(), "a connection that the source no longer lists is no part of the count")
+}
+
+// A node holds as many keys as a resource: those that the connection holds come first, so that what it refers to never takes
+// their place. A value that is listed to refer to and names no relationship is no key that the connection holds.
+func TestConnectionWriterKeepsTheHeldKeysBeforeTheReferencesAtTheBound(t *testing.T) {
+	r := newConnectionRig(t)
+	key := func(value, relationship string) graphhistory.Key {
+		return graphhistory.Key{Kind: "acme.serial", Value: value, Relationship: relationship}
+	}
+	var held []graphhistory.Key
+	for i := range graphhistory.MaxKeys - 1 {
+		held = append(held, key(fmt.Sprintf("held-%02d", i), ""))
+	}
+	first, second := key("first", "authenticates_with"), key("second", "authenticates_with")
+	unnamed := key("unnamed", "")
+	r.source.set(hostgraph.PluginConnections{Plugin: "acme", Total: 0, Removed: false, Connections: []hostgraph.Connection{
+		{ID: "east", Name: "East", Keys: held, References: []graphhistory.Key{unnamed, first, second}},
+	}})
+	r.installed.set("acme")
+	r.start(t)
+	r.waitEvents(t, 1)
+	r.settle()
+
+	for _, kept := range []graphhistory.Key{held[0], held[len(held)-1], first} {
+		assert.Len(t, r.read(t, graphhistory.FindQuery{Key: kept}), 1, kept.Value)
+	}
+	for _, left := range []graphhistory.Key{second, unnamed} {
+		assert.Empty(t, r.read(t, graphhistory.FindQuery{Key: left}), left.Value)
+	}
 }

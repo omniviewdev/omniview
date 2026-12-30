@@ -15,13 +15,16 @@ type GraphQueryInfo struct {
 	graphquery.Info
 	// Recording says what the host records of the connection the request names, when recording is on for it.
 	Recording *GraphHistoryRecording `json:"recording,omitempty"`
+	// Heard says, in the view of a request that names no connection, how many times the hub told the window that what a connection records, or what the host's record says of it, changed since the
+	// window began to read: such an answer holds neither, and moves with this count, so that a reader of the whole of the history is told that either did. It is zero in every other answer.
+	Heard uint64 `json:"heard,omitempty"`
 }
 
 // GraphQueryService reads the graph the host has recorded, for a window: the versions of one resource, the resources around it as of an instant, the shortest chain of
 // relationships between two resources and whether they are related, the resources of a type whose names begin with a prefix or that carry labels, hold a key or have a name,
 // what changed in a window and what differs between two instants, since when each population was observed, the runs of actions that touched a resource, the types
-// the history holds and the statements a person writes over it. It also tells a window when something it follows changed: the window takes a watch ([GraphQueryService.Watch]),
-// is told by an event that carries no data ([EventGraphWatchChanged]), and reads what changed ([GraphQueryService.WatchNext]) under its own reach. It is the only way a window
+// the history holds and the statements a person writes over it. What a window follows of it is told through its views
+// ([GraphViewArm]), which watch the hub over this service's admission. It is the only way a window
 // reaches the history, and it records nothing: the ingest of the host does. What a person does to the history, clearing it, removing older details or compacting it, is
 // [GraphHistoryAdminService]'s.
 //
@@ -31,18 +34,19 @@ type GraphQueryInfo struct {
 // that were not observed, whether it reaches before the history starts, and which bound cut it. The services of the graph history share one admission, so they
 // draw on the same slots.
 //
-// The runs of actions are the one answer that depends on who asks: a window of the host that the transport authenticated is shown the session and the parameters
-// of a run, and every other caller the same runs without them.
+// Only a window of the host that the transport authenticated sees the session and parameters of a run or the findings badges of a live neighbourhood.
 type GraphQueryService struct {
 	*GraphHistoryAdmission
 	hub    *graphquery.Hub
 	policy *access.Policy
+	// checks puts the findings badges on a person's own graph. Nil shows none.
+	checks *CheckHost
 }
 
 // NewGraphQueryService returns the service that reads the graph, over the admission it shares with the service that maintains the history
 // ([NewGraphHistoryAdminService]), the hub that reads it for the host, and the policy that says which windows the transport authenticated.
-func NewGraphQueryService(admission *GraphHistoryAdmission, hub *graphquery.Hub, policy *access.Policy) *GraphQueryService {
-	return &GraphQueryService{GraphHistoryAdmission: admission, hub: hub, policy: policy}
+func NewGraphQueryService(admission *GraphHistoryAdmission, hub *graphquery.Hub, policy *access.Policy, checks *CheckHost) *GraphQueryService {
+	return &GraphQueryService{GraphHistoryAdmission: admission, hub: hub, policy: policy, checks: checks}
 }
 
 // read admits a call that reads the graph and runs it under a deadline, with the principal the admission made of its caller. The target is checked before the host is
@@ -58,12 +62,32 @@ func (s *GraphQueryService) read(
 }
 
 func (s *GraphQueryService) readEnds(
-	ctx context.Context, operation string, from, to graphquery.Target, run func(context.Context, invocation.Principal) error,
+	ctx context.Context, operation string, from, to graphquery.Target, mode graphquery.LinkMode, relationships []string,
+	run func(context.Context, invocation.Principal) error,
 ) error {
-	if err := graphquery.ValidateEnds(from, to); err != nil {
-		return err
+	caller := requireWindow
+	if invalid := graphquery.ValidateEnds(from, to); invalid != nil {
+		window, authenticated := s.policy.AuthenticatedWindow(ctx)
+		if !authenticated || !s.hub.FollowsLinks(ctx, window, mode, relationships) {
+			return invalid
+		}
+		for _, end := range [...]graphquery.Target{from, to} {
+			if err := graphquery.ValidateTarget(end, graphquery.TargetResource); err != nil {
+				return err
+			}
+		}
+		// The boundary supplies the actual principal. Check both ends once, before the first catalog lookup.
+		checked := false
+		caller = func(ctx context.Context) error {
+			if err := requireWindow(ctx); err != nil || checked {
+				return err
+			}
+			checked = true
+			return s.hub.CheckLinkedEnds(ctx, principalOf(ctx), operation, from, to, mode, relationships)
+		}
 	}
-	return s.serve(ctx, operation, from, []graphquery.Target{to}, s.readTimeout, func(ctx context.Context, _ *graphHistoryCall) error { return run(ctx, principalOf(ctx)) })
+	return s.serveWith(ctx, s.realm, operation, from, []graphquery.Target{to}, s.readTimeout, true, caller,
+		func(ctx context.Context, _ *graphHistoryCall) error { return run(ctx, principalOf(ctx)) })
 }
 
 // readRoots is read for a call about several resources of one connection: every root is checked before the host is asked about any, and admitted as the target of a call is, each by its own
@@ -125,7 +149,7 @@ func (s *GraphQueryService) History(ctx context.Context, request graphquery.Hist
 
 // ActionRuns returns the completed attempts linked to one exact resource incarnation, newest first, or those that touched resources of the populations of a connection, oldest first:
 // see [graphquery.Hub.ActionRuns]. A window of the host that the transport authenticated is shown the
-// session label and the parameter hash of each run, and every other caller that is admitted the same runs without them.
+// session label of each run, and every other caller that is admitted the same runs without it.
 func (s *GraphQueryService) ActionRuns(ctx context.Context, request graphquery.ActionRunsRequest) (graphquery.ActionRunsResult, error) {
 	var result graphquery.ActionRunsResult
 	kind := graphquery.TargetResource
@@ -154,7 +178,11 @@ func (s *GraphQueryService) actionDetail(ctx context.Context) graphquery.Detail 
 // ownWindow says whether the caller of an admitted call is a window the host created itself that the transport authenticated for the call: the person's own, which
 // is shown what is the person's own to see, the whole of an action run and the size of the history on disk. Without authenticated windows nobody is.
 func (s *GraphQueryService) ownWindow(ctx context.Context) bool {
-	principal := principalOf(ctx)
+	return s.ownsWindow(ctx, principalOf(ctx))
+}
+
+// A queued answer belongs to the principal that opened the view, not to a later occupant of the same window.
+func (s *GraphQueryService) ownsWindow(ctx context.Context, principal invocation.Principal) bool {
 	window, authenticated := s.policy.AuthenticatedWindow(ctx)
 	hosts := hostWindowsOf(s.realm)
 	return authenticated && window == principal && hosts != nil && hosts.HostWindow(principal)
@@ -169,6 +197,9 @@ func (s *GraphQueryService) Neighbourhood(ctx context.Context, request graphquer
 		// once: no other caller is told of either.
 		if s.ownWindow(ctx) {
 			result, err = s.hub.Neighbourhood(ctx, principal, request, graphquery.WithPerson(), graphquery.WithStubs())
+			if err == nil && request.At == "" {
+				s.projectFindings(ctx, &result, nil)
+			}
 			return err
 		}
 		result, err = s.hub.Neighbourhood(ctx, principal, request)
@@ -177,10 +208,10 @@ func (s *GraphQueryService) Neighbourhood(ctx context.Context, request graphquer
 	return result, err
 }
 
-// Path returns the shortest chain of relationships between two resources of one connection, as of an instant or now. See [graphquery.Hub.Path].
+// Path returns the shortest chain of relationships between two resources, as of an instant or now: of one connection, or, for a window that follows links, of two. See [graphquery.Hub.Path].
 func (s *GraphQueryService) Path(ctx context.Context, request graphquery.PathRequest) (graphquery.Path, error) {
 	var result graphquery.Path
-	err := s.readEnds(ctx, graphquery.OperationPath, request.From, request.To, func(ctx context.Context, principal invocation.Principal) error {
+	err := s.readEnds(ctx, graphquery.OperationPath, request.From, request.To, request.Links, request.Relationships, func(ctx context.Context, principal invocation.Principal) error {
 		var err error
 		result, err = s.hub.Path(ctx, principal, request)
 		return err
@@ -188,10 +219,10 @@ func (s *GraphQueryService) Path(ctx context.Context, request graphquery.PathReq
 	return result, err
 }
 
-// Explain says whether two resources of one connection are related as of an instant or now, how, and why not when they are not. See [graphquery.Hub.Explain].
+// Explain says whether two resources are related as of an instant or now, how, and why not when they are not: of one connection, or, for a window that follows links, of two. See [graphquery.Hub.Explain].
 func (s *GraphQueryService) Explain(ctx context.Context, request graphquery.ExplainRequest) (graphquery.Explanation, error) {
 	var result graphquery.Explanation
-	err := s.readEnds(ctx, graphquery.OperationExplain, request.From, request.To, func(ctx context.Context, principal invocation.Principal) error {
+	err := s.readEnds(ctx, graphquery.OperationExplain, request.From, request.To, request.Links, nil, func(ctx context.Context, principal invocation.Principal) error {
 		var err error
 		result, err = s.hub.Explain(ctx, principal, request)
 		return err
@@ -211,7 +242,7 @@ func (s *GraphQueryService) Diff(ctx context.Context, request graphquery.DiffReq
 	return result, err
 }
 
-// Find returns the resources of one type whose names begin with a prefix, or that carry labels, hold a key or have a name, as of an instant or now, a page at a time. See [graphquery.Hub.Find].
+// Find returns the resources of one type whose names begin with a prefix, or that carry labels, hold a key or an identifier or have a name, as of an instant or now, a page at a time. See [graphquery.Hub.Find].
 func (s *GraphQueryService) Find(ctx context.Context, request graphquery.FindRequest) (graphquery.Matches, error) {
 	var result graphquery.Matches
 	err := s.read(ctx, graphquery.OperationFind, request.Target, graphquery.TargetConnection, s.readTimeout, func(ctx context.Context, principal invocation.Principal) error {
@@ -225,10 +256,17 @@ func (s *GraphQueryService) Find(ctx context.Context, request graphquery.FindReq
 // Linked returns, for each of up to fifty resources of one connection, the resources linked to it one relationship away in either direction, as of an instant or now, with how many there are in
 // all. See [graphquery.Hub.Linked]. Every root is admitted as the resource of a call is, before the call takes a slot.
 func (s *GraphQueryService) Linked(ctx context.Context, request graphquery.LinkedRequest) (graphquery.Linked, error) {
+	return s.linked(ctx, request)
+}
+
+func (s *GraphQueryService) linked(ctx context.Context, request graphquery.LinkedRequest, options ...graphquery.Option) (graphquery.Linked, error) {
 	var result graphquery.Linked
 	err := s.readRoots(ctx, &request, func(ctx context.Context, principal invocation.Principal) error {
 		var err error
-		result, err = s.hub.Linked(ctx, principal, request)
+		if s.ownWindow(ctx) {
+			options = append(options, graphquery.WithPerson())
+		}
+		result, err = s.hub.Linked(ctx, principal, request, options...)
 		return err
 	})
 	return result, err
@@ -300,10 +338,14 @@ func (s *GraphQueryService) Statement(ctx context.Context, request graphquery.St
 
 // Catalog lists the resource types, relationships and label keys that what the caller may read holds, with counts. See [graphquery.Hub.Catalog].
 func (s *GraphQueryService) Catalog(ctx context.Context, request graphquery.CatalogRequest) (graphquery.CatalogResult, error) {
+	return s.catalog(ctx, request)
+}
+
+func (s *GraphQueryService) catalog(ctx context.Context, request graphquery.CatalogRequest, opts ...graphquery.Option) (graphquery.CatalogResult, error) {
 	var result graphquery.CatalogResult
 	err := s.read(ctx, graphquery.OperationCatalog, request.Target, graphquery.TargetOptional, s.readTimeout, func(ctx context.Context, principal invocation.Principal) error {
 		var err error
-		result, err = s.hub.Catalog(ctx, principal, request)
+		result, err = s.hub.Catalog(ctx, principal, request, opts...)
 		return err
 	})
 	return result, err

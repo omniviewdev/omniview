@@ -1,22 +1,29 @@
-import type { IconName, LogTimestamps, LogViewState } from '@omniviewdev/kit';
+import type { IconName, LogTimestamps, LogViewRoom, LogViewState } from '@omniviewdev/kit';
 import { EXPORT_FORMATS, type ExportFormat } from './export';
 
-// The buttons of the Logs tool's vertical toolbar for the controls the kit's log view has (P1b-4a), as the mock draws them (shell-panel.js 2467-2483 `logsToolbar`, shell-regions.js 298-320 `toolbarHtml`): 28 px
-// icon buttons in a 40 px column at the left of the body, in the mock's order, a toggle with one fixed name and its state in `aria-pressed` (ch16 S117), and a button that cannot apply says why. Pure: the
-// component draws what this says. What the mock has and this slice does not (Display options, Jump to time, Filter, the `⋯` that holds what does not fit) is in docs/ui-next/status/P1b-4a.md; Wrap lines is LOGS-MS D11, and Export,
-// the last button, which opens a menu of two formats as the mock's does (`Export logs`: its two entries are `Download as .log` and `Download as .json`), is LOGS-MS D12.
+// The tools of a log, at the end of its one row: Follow, Pause, Wrap lines and Clear as buttons, and the rest behind More actions. A toggle has one fixed name and its state in `aria-pressed` (ch16 S117), and a button that cannot apply says why.
+// Pure: the component draws what this says.
 
 /** The toolbar's accessible name: the tool, then `tools` (the mock's `aria-label="${title} tools"`). */
 export const LOG_TOOLS_LABEL = 'Logs tools';
 /** The button that holds what does not fit, and the menu it opens (the mock's `More actions`, shell-regions.js 318, and its menu `Logs actions`). */
 export const MORE_LABEL = 'More actions';
 export const MORE_MENU_LABEL = 'Logs actions';
-/** The menu the Export button opens (the mock's `Export logs`). */
-export const EXPORT_MENU_LABEL = 'Export logs';
 /** Why Export cannot be pressed while a file is being written. */
 export const EXPORT_BUSY = 'An export is already running';
 
-export type LogToolId = 'follow' | 'pause' | 'wrap' | 'timestamps' | 'clear' | 'copy' | 'export';
+export type LogToolId =
+  | 'previous-match'
+  | 'next-match'
+  | 'follow'
+  | 'pause'
+  | 'wrap'
+  | 'clear'
+  | 'timestamps'
+  | 'written'
+  | 'copy'
+  | 'export'
+  | 'beside';
 
 /** One entry of the menu a button opens. */
 export type LogToolChoice = { readonly id: ExportFormat; readonly label: string };
@@ -43,10 +50,12 @@ export type LogToolsInput = {
   readonly timestamps: LogTimestamps;
   /** The list wraps its long lines (the session's choice, `LogView`'s `wrap`). */
   readonly wrap: boolean;
-  /** A copy was just made: the Copy button confirms itself with a check, for two seconds (the mock's `confirmCopy`). */
-  readonly copied: boolean;
+  /** The row has no room for the buttons of the previous and the next match: they are behind More actions. */
+  readonly steps?: boolean | undefined;
   /** An export is being written. */
   readonly exporting: boolean;
+  /** The shell that can stand beside the log. Absent: there is no panel to stand in. */
+  readonly beside?: { readonly label: string; readonly reason: string | undefined } | undefined;
 };
 
 const NO_LINES = 'There are no lines yet';
@@ -57,11 +66,17 @@ const EXPORT_CHOICES: readonly LogToolChoice[] = [
 ];
 
 /**
- * The buttons, in the mock's order: Wrap lines stands after Pause, where the mock draws it, and Export after Copy. The timestamps toggle stands where the mock's Display options button does: that menu (timestamps, source badges, line
- * numbers, colours, density) is a later slice. Wrap lines draws the mock's soft wrap (`wrap-text`) and Export its download (`download`), both Int UI's. Copy and Export write the same rows,
- * so they cannot apply for the same reasons.
+ * The tools in their order: what a person reaches for while a log runs comes first and stands in the row; what is done once in a while comes after. The choice of raw JSON is there once the list drew a line of JSON. Copy and Export write the same rows, so
+ * they cannot apply for the same reasons.
  */
-export function logToolsOf({ state, timestamps, wrap, copied, exporting }: LogToolsInput): readonly LogTool[] {
+export function logToolsOf({
+  state,
+  timestamps,
+  wrap,
+  steps = false,
+  exporting,
+  beside,
+}: LogToolsInput): readonly LogTool[] {
   const copyReason = state.drawn ? undefined : state.held ? 'No lines match the filters' : NO_LINES;
   return [
     { id: 'follow', label: 'Follow', icon: 'arrow-down-to-line', pressed: state.following },
@@ -71,13 +86,54 @@ export function logToolsOf({ state, timestamps, wrap, copied, exporting }: LogTo
       icon: 'pause',
       pressed: state.paused,
       // The mock disables it for a stream that has ended ('The stream has ended'); one that failed is as over, and a pause on it holds nothing.
-      disabledReason: state.feed === 'ended' ? 'The stream has ended' : state.feed === 'failed' ? 'The stream has failed' : undefined,
+      disabledReason:
+        state.feed === 'ended'
+          ? 'The stream has ended'
+          : state.feed === 'failed'
+            ? 'The stream has failed'
+            : undefined,
     },
     { id: 'wrap', label: 'Wrap lines', icon: 'wrap-text', pressed: wrap },
-    { id: 'timestamps', label: 'Show timestamps in UTC', icon: 'globe', pressed: timestamps === 'utc' },
-    { id: 'clear', label: 'Clear', icon: 'eraser', disabledReason: state.held ? undefined : NO_LINES },
-    { id: 'copy', label: 'Copy', icon: copied ? 'check' : 'copy', disabledReason: copyReason },
-    { id: 'export', label: 'Export', icon: 'download', busy: exporting, choices: EXPORT_CHOICES, disabledReason: exporting ? EXPORT_BUSY : copyReason },
+    {
+      id: 'clear',
+      label: 'Clear',
+      icon: 'eraser',
+      disabledReason: state.held ? undefined : NO_LINES,
+    },
+    ...(steps
+      ? ([
+          { id: 'previous-match', label: 'Previous match', icon: 'chevron-up' },
+          { id: 'next-match', label: 'Next match', icon: 'chevron-down' },
+        ] as const)
+      : []),
+    {
+      id: 'timestamps',
+      label: 'Show timestamps in UTC',
+      icon: 'globe',
+      pressed: timestamps === 'utc',
+    },
+    ...(state.asWritten === undefined
+      ? []
+      : [{ id: 'written', label: 'Raw JSON', icon: 'braces', pressed: state.asWritten } as const]),
+    { id: 'copy', label: 'Copy', icon: 'copy', disabledReason: copyReason },
+    {
+      id: 'export',
+      label: 'Export',
+      icon: 'download',
+      busy: exporting,
+      choices: EXPORT_CHOICES,
+      disabledReason: exporting ? EXPORT_BUSY : copyReason,
+    },
+    ...(beside === undefined
+      ? []
+      : [
+          {
+            id: 'beside',
+            label: beside.label,
+            icon: 'columns',
+            disabledReason: beside.reason,
+          } as const,
+        ]),
   ];
 }
 
@@ -85,45 +141,33 @@ export function logToolsOf({ state, timestamps, wrap, copied, exporting }: LogTo
  * The tooltip of a button: its name, and under it the reason when it cannot apply (the mock's `H.tip({ label, keys, reason })`: the reason is a second muted line). No key hint: the mock gives these four commands
  * no chord (shell-panel.js 2815-2844 binds only Find and Close session in the panel) and its toolbar buttons pass none (shell-regions.js 312).
  */
-export const tipOf = (tool: LogTool): string => (tool.disabledReason === undefined ? tool.label : `${tool.label}\n${tool.disabledReason}`);
+export const tipOf = (tool: LogTool): string =>
+  tool.disabledReason === undefined ? tool.label : `${tool.label}\n${tool.disabledReason}`;
 
 /** What a person who cannot see the toolbar is told: a copy that was made, and one that was not. */
-export type LogAnnouncement = { readonly kind: 'copied'; readonly lines: number } | { readonly kind: 'copy-failed' };
+export type LogAnnouncement =
+  | { readonly kind: 'copied'; readonly lines: number }
+  | { readonly kind: 'copy-failed' };
 
-const plural = (count: number, word: string): string => `${count.toLocaleString('en-US')} ${word}${count === 1 ? '' : 's'}`;
+const plural = (count: number, word: string): string =>
+  `${count.toLocaleString('en-US')} ${word}${count === 1 ? '' : 's'}`;
 
 /** The polite announcement: the mock's `N lines copied` (shell-panel.js 1450), and its failure in the words of its toast (1452), which the host has no toast layer for yet. */
 export function announcementOf(announcement: LogAnnouncement): string {
   if (announcement.kind === 'copy-failed') {
-    return 'Couldn\'t copy. The clipboard isn\'t available here. Select the lines and copy them with the keyboard.';
+    return "Couldn't copy. The clipboard isn't available here. Select the lines and copy them with the keyboard.";
   }
 
   // The mock says `N lines copied` with the count of all its lines, also when a level filter wrote fewer (shell-panel.js 2067: `rt.lineCount`); this says how many were written.
   return `${plural(announcement.lines, 'line')} copied`;
 }
 
-/** What a button takes of the column: its 32 px slot, its 28 px and the 4 px gap; the column keeps 4 px above (the mock's `TOOL_PITCH` and `TOOL_PAD`, shell-regions.js 300). */
-const TOOL_PITCH = 32;
-const TOOL_PAD = 4;
-
-/** How many buttons a body of this height holds (the mock's `slotsFor`, shell-regions.js 302). */
-export const slotsFor = (height: number): number => Math.max(0, Math.floor((height - TOOL_PAD) / TOOL_PITCH));
+/** How many tools stand in the row: Clear gives way where it is narrow, and Wrap lines too where the sources need their room there or it is tight. The rest are behind More actions. */
+export const toolsInRow = (room: LogViewRoom): number =>
+  room === 'wide' ? 4 : room === 'narrow' ? 2 : room === 'last' || room === 'bare' ? 0 : 1;
 
 /**
- * The buttons that stay in the column and the ones behind the More button (the mock's `toolbarOf`, shell-regions.js 303-308): all of them when they fit, else the first ones, and the More button takes the last slot,
- * so the buttons that hide first are the last ones. A body that holds none keeps none: every button is behind it.
- */
-export function fitTools<T>(tools: readonly T[], slots: number): { readonly shown: readonly T[]; readonly rest: readonly T[] } {
-  if (tools.length <= slots) {
-    return { shown: tools, rest: [] };
-  }
-
-  const keep = Math.max(0, slots - 1);
-  return { shown: tools.slice(0, keep), rest: tools.slice(keep) };
-}
-
-/**
- * What an overflow entry says for a button. A toggle in the column keeps one name and says its state in `aria-pressed`; the overflow uses command labels that say what pressing the entry does.
+ * What an overflow entry says for a button. A toggle in the row keeps one name and says its state in `aria-pressed`; the overflow uses command labels that say what pressing the entry does.
  */
 export function menuLabelOf(tool: LogTool): string {
   const name = nameInMenu(tool);
@@ -141,9 +185,14 @@ function nameInMenu(tool: LogTool): string {
       return tool.pressed === true ? 'Stop wrapping lines' : tool.label;
     case 'timestamps':
       return tool.pressed === true ? 'Show timestamps in local time' : tool.label;
+    case 'written':
+      return tool.pressed === true ? 'Show JSON as message and fields' : 'Show raw JSON';
+    case 'previous-match':
+    case 'next-match':
     case 'clear':
     case 'copy':
     case 'export':
+    case 'beside':
       return tool.label;
   }
 }

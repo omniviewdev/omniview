@@ -5,7 +5,8 @@ import type { Selection } from './types';
 /** The canvas draws this many distinct resources, plus one mark for any it leaves out. */
 export const RESULT_NODES = 300;
 
-export const graphAvailable = ({ nodes, edges }: Envelope): boolean => nodes.length !== 0 || edges.length !== 0;
+export const graphAvailable = ({ nodes, edges }: Envelope): boolean =>
+  nodes.length !== 0 || edges.length !== 0;
 
 export function defaultToGraph({ nodes, edges }: Envelope): boolean {
   if (edges.length === 0 || nodes.length <= RESULT_NODES) {
@@ -24,10 +25,16 @@ export function defaultToGraph({ nodes, edges }: Envelope): boolean {
 }
 
 /** Distinct facts can look identical after redaction. Number occurrences within a read, not over the growing scene: reading a neighbourhood twice must not double it. */
-export function resultEdgeId(edge: Pick<GraphEdge, 'type' | 'from' | 'label' | 'sense'>, from: string, to: string, seen: Map<string, number>): string {
+export function resultEdgeId(
+  edge: Pick<GraphEdge, 'type' | 'from' | 'label' | 'sense'>,
+  from: string,
+  to: string,
+  seen: Map<string, number>,
+): string {
   const id = idOfEdge(edge, from, to);
   const sense = edge.sense ?? 'forward';
-  const key = sense === 'forward' && edge.label === '' ? id : id + JSON.stringify([sense, edge.label]);
+  const key =
+    sense === 'forward' && edge.label === '' ? id : id + JSON.stringify([sense, edge.label]);
   const count = seen.get(key) ?? 0;
   seen.set(key, count + 1);
   return count === 0 ? key : `${key}:${String(count)}`;
@@ -45,7 +52,10 @@ export function resultEdgeIds(envelope: Envelope): ReadonlyMap<EnvelopeEdge, str
   const seen = new Map<string, number>();
   const ids = new Map<EnvelopeEdge, string>();
   for (const edge of envelope.edges) {
-    ids.set(edge, resultEdgeId(edge, edge.source.resource.addressKey, edge.target.resource.addressKey, seen));
+    ids.set(
+      edge,
+      resultEdgeId(edge, edge.source.resource.addressKey, edge.target.resource.addressKey, seen),
+    );
   }
 
   indexes.set(envelope, ids);
@@ -60,8 +70,16 @@ function inCell(envelope: Envelope, cell: Cell, wanted: Selection): Selection {
   }
 
   if (cell.tag === 'node' || cell.tag === 'path') {
-    const node = cell.tag === 'node' ? cell.node : wanted === undefined ? cell.nodes[0] : cell.nodes.find((member) => member.resource.addressKey === wanted.id);
-    if (node !== undefined && (wanted === undefined || (wanted.kind === 'node' && wanted.id === node.resource.addressKey))) {
+    const node =
+      cell.tag === 'node'
+        ? cell.node
+        : wanted === undefined
+          ? cell.nodes[0]
+          : cell.nodes.find((member) => member.resource.addressKey === wanted.id);
+    if (
+      node !== undefined &&
+      (wanted === undefined || (wanted.kind === 'node' && wanted.id === node.resource.addressKey))
+    ) {
       return { kind: 'node', id: node.resource.addressKey };
     }
   } else if (cell.tag === 'edge') {
@@ -71,10 +89,7 @@ function inCell(envelope: Envelope, cell: Cell, wanted: Selection): Selection {
       return wanted.id === from || wanted.id === to ? wanted : undefined;
     }
 
-    if (from === to && wanted === undefined) {
-      return { kind: 'node', id: from };
-    }
-
+    // A loop is the relationship in the selection, as any other is. Structure draws it, and Rings count it on its resource: `drawnTarget` says so there.
     const id = resultEdgeIds(envelope).get(cell.edge)!;
     return wanted === undefined || wanted.id === id ? { kind: 'edge', id } : undefined;
   } else if (cell.tag === 'list') {
@@ -92,7 +107,11 @@ function inCell(envelope: Envelope, cell: Cell, wanted: Selection): Selection {
 }
 
 /** The first thing in a row the graph can select, or the thing already selected wherever it occurs in the row. */
-export function targetOf(envelope: Envelope, cells: readonly Cell[], wanted?: Selection): Selection {
+export function targetOf(
+  envelope: Envelope,
+  cells: readonly Cell[],
+  wanted?: Selection,
+): Selection {
   for (const cell of cells) {
     const found = inCell(envelope, cell, wanted);
     if (found !== undefined) {
@@ -104,9 +123,16 @@ export function targetOf(envelope: Envelope, cells: readonly Cell[], wanted?: Se
 }
 
 /** A row's key is its index in the answer, not its position after sorting. A read of more rows may move a resource. */
-export function rowFor(envelope: Envelope, target: NonNullable<Selection>, preferred?: string): string | undefined {
+export function rowFor(
+  envelope: Envelope,
+  target: NonNullable<Selection>,
+  preferred?: string,
+): string | undefined {
   const { rows } = envelope;
-  if (preferred !== undefined && targetOf(envelope, rows[Number(preferred)] ?? [], target) !== undefined) {
+  if (
+    preferred !== undefined &&
+    targetOf(envelope, rows[Number(preferred)] ?? [], target) !== undefined
+  ) {
     return preferred;
   }
 

@@ -1,0 +1,33 @@
+[
+  {
+    "id": "estate",
+    "name": "estate",
+    "labels": {
+      "region": "eu-west-1",
+      "type": "credentials"
+    },
+    "keys": [
+      {
+        "kind": "aws.profile",
+        "value": "estate@528f6bf8814cc6f4"
+      }
+    ]
+  },
+  {
+    "id": "estate-sso",
+    "name": "estate-sso",
+    "labels": {
+      "account_id": "111122223333",
+      "region": "eu-west-1",
+      "role": "EstateReadOnly",
+      "sso_region": "eu-west-1",
+      "type": "sso"
+    },
+    "keys": [
+      {
+        "kind": "aws.profile",
+        "value": "estate-sso@528f6bf8814cc6f4"
+      }
+    ]
+  }
+]

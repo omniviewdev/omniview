@@ -4,11 +4,35 @@
  * tests read them with the same ones: MiniSearch does not store its tokenizer, so both sides must pass the same.
  * Nothing here touches React or the DOM.
  */
-import MiniSearch, { type AsPlainObject, type Options, type SearchOptions, type SearchResult } from 'minisearch';
+import MiniSearch, {
+  type AsPlainObject,
+  type Options,
+  type SearchOptions,
+  type SearchResult,
+} from 'minisearch';
 
-export type SearchKind = 'component' | 'example' | 'prop' | 'export' | 'token' | 'icon' | 'theme' | 'guide' | 'usage';
+export type SearchKind =
+  | 'component'
+  | 'example'
+  | 'prop'
+  | 'export'
+  | 'token'
+  | 'icon'
+  | 'theme'
+  | 'guide'
+  | 'usage';
 
-export const KINDS: readonly SearchKind[] = ['component', 'example', 'prop', 'export', 'token', 'icon', 'theme', 'guide', 'usage'];
+export const KINDS: readonly SearchKind[] = [
+  'component',
+  'example',
+  'prop',
+  'export',
+  'token',
+  'icon',
+  'theme',
+  'guide',
+  'usage',
+];
 
 export type ShardName = 'core' | 'api';
 
@@ -34,6 +58,8 @@ export type Stored = {
   readonly a?: string;
   /** How many parts use a token. */
   readonly u?: number;
+  /** A component or an export of a subpath: the subpath it is imported from. */
+  readonly f?: string;
 };
 
 /** A record as the build writes it: what is stored, plus the words that are indexed and not kept. */
@@ -53,7 +79,8 @@ export type Hit = Stored & { readonly id: number; readonly score: number; readon
 const STOP = /^(?:a|an|and|as|at|by|for|in|is|it|of|on|or|the|to|with)$/;
 
 /** `DataTable` as `Data Table`, `onRowActivate` as `on Row Activate`. */
-const splitHumps = (text: string) => text.replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2');
+const splitHumps = (text: string) =>
+  text.replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2');
 
 /** Words, with `-` and `_` kept inside them: `--ov-accent`, `arrow-down` and `use_theme` are one token to `processTerm`, which splits them. */
 export const tokenize = (text: string) => text.split(/[^\p{L}\p{N}_-]+/u).filter(Boolean);
@@ -64,16 +91,27 @@ export const tokenize = (text: string) => text.split(/[^\p{L}\p{N}_-]+/u).filter
  * finds `DataTable`; a query is always its words, so a typed `DataTable` is `data` and `table`.
  */
 export function processTerm(term: string, field?: string): string[] | null {
-  const words = splitHumps(term.replace(/^--ov-/i, '').replace(/^[-_]+|[-_]+$/g, '')).split(/[-_\s]+/)
-    .map((word) => word.toLowerCase()).filter(Boolean);
+  const words = splitHumps(term.replace(/^--ov-/i, '').replace(/^[-_]+|[-_]+$/g, ''))
+    .split(/[-_\s]+/)
+    .map((word) => word.toLowerCase())
+    .filter(Boolean);
   const terms = new Set<string>();
   if (field !== undefined && words.length > 1 && !/[-_]/.test(term)) terms.add(words.join(''));
-  for (const word of words) if (!STOP.test(word) && (word.length > 1 || /\d/.test(word))) terms.add(word);
+  for (const word of words)
+    if (!STOP.test(word) && (word.length > 1 || /\d/.test(word))) terms.add(word);
   return terms.size > 0 ? [...terms] : null;
 }
 
 const KIND_BOOST: Readonly<Record<SearchKind, number>> = {
-  component: 3, example: 1.5, prop: 1.2, export: 1.2, token: 1, icon: 1, theme: 1, guide: 1, usage: 0.6,
+  component: 3,
+  example: 1.5,
+  prop: 1.2,
+  export: 1.2,
+  token: 1,
+  icon: 1,
+  theme: 1,
+  guide: 1,
+  usage: 0.6,
 };
 
 const defaultSearch = {
@@ -81,7 +119,8 @@ const defaultSearch = {
   boost: { name: 4, alias: 3, keywords: 2, text: 1 },
   prefix: true,
   combineWith: 'AND',
-  boostDocument: (_id: number, _term: string, stored?: Record<string, unknown>) => KIND_BOOST[stored?.k as SearchKind] ?? 1,
+  boostDocument: (_id: number, _term: string, stored?: Record<string, unknown>) =>
+    KIND_BOOST[stored?.k as SearchKind] ?? 1,
 } satisfies SearchOptions;
 
 const INDEXED = ['name', 'alias', 'keywords', 'text'];
@@ -89,23 +128,42 @@ const INDEXED = ['name', 'alias', 'keywords', 'text'];
 export const indexOptions: Options<SearchDoc> = {
   idField: 'id',
   fields: INDEXED,
-  storeFields: ['k', 'n', 'p', 's', 'd', 'a', 'u'],
+  storeFields: ['k', 'n', 'p', 's', 'd', 'a', 'u', 'f'],
   // The name is the stored `n`, kept once to keep the shards small. A usage tip is its own text, so it has no name to count twice.
   // Only a component keeps the whole of its camel-case name; the words of every other record are cut apart here, so that none of them adds a term of its own.
   extractField: (doc, field): unknown => {
     if (!INDEXED.includes(field)) return (doc as Record<string, unknown>)[field];
-    const value: unknown = field === 'name' ? (doc.k === 'usage' ? undefined : doc.n) : (doc as Record<string, unknown>)[field];
-    return typeof value === 'string' && !(doc.k === 'component' && field === 'name') ? splitHumps(value) : value;
+    const value: unknown =
+      field === 'name'
+        ? doc.k === 'usage'
+          ? undefined
+          : doc.n
+        : (doc as Record<string, unknown>)[field];
+    return typeof value === 'string' && !(doc.k === 'component' && field === 'name')
+      ? splitHumps(value)
+      : value;
   },
   tokenize,
   processTerm,
   searchOptions: defaultSearch,
 };
 
-export type GroupId = 'components' | 'examples' | 'api' | 'tokens' | 'icons' | 'themes' | 'guides' | 'usage';
+export type GroupId =
+  | 'components'
+  | 'examples'
+  | 'api'
+  | 'tokens'
+  | 'icons'
+  | 'themes'
+  | 'guides'
+  | 'usage';
 
 /** The groups of the dialog, in their fixed order. */
-export const GROUPS: readonly { readonly id: GroupId; readonly label: string; readonly kinds: readonly SearchKind[] }[] = [
+export const GROUPS: readonly {
+  readonly id: GroupId;
+  readonly label: string;
+  readonly kinds: readonly SearchKind[];
+}[] = [
   { id: 'components', label: 'Components', kinds: ['component'] },
   { id: 'examples', label: 'Examples', kinds: ['example'] },
   { id: 'api', label: 'Props & API', kinds: ['prop', 'export'] },
@@ -116,10 +174,22 @@ export const GROUPS: readonly { readonly id: GroupId; readonly label: string; re
   { id: 'usage', label: 'Usage', kinds: ['usage'] },
 ];
 
-export type ScopeId = 'all' | 'components' | 'examples' | 'api' | 'tokens' | 'icons' | 'themes' | 'guides';
+export type ScopeId =
+  | 'all'
+  | 'components'
+  | 'examples'
+  | 'api'
+  | 'tokens'
+  | 'icons'
+  | 'themes'
+  | 'guides';
 
 /** The scope chips. Guides cover the tips of a part's usage too. */
-export const SCOPES: readonly { readonly id: ScopeId; readonly label: string; readonly kinds: readonly SearchKind[] }[] = [
+export const SCOPES: readonly {
+  readonly id: ScopeId;
+  readonly label: string;
+  readonly kinds: readonly SearchKind[];
+}[] = [
   { id: 'all', label: 'All', kinds: GROUPS.flatMap(({ kinds }) => kinds) },
   { id: 'components', label: 'Components', kinds: ['component'] },
   { id: 'examples', label: 'Examples', kinds: ['example'] },
@@ -151,13 +221,18 @@ export function parseQuery(raw: string): ParsedQuery {
   const match = /^\s*(p|t|i|e|api):\s*/i.exec(raw);
   const prefix = match ? PREFIXES[match[1].toLowerCase()] : undefined;
   const text = (match ? raw.slice(match[0].length) : raw).trim();
-  const shape = text.startsWith('--') ? 'token' : /^[a-z]+[A-Z]\w*$/.test(text) ? 'identifier' : 'plain';
+  const shape = text.startsWith('--')
+    ? 'token'
+    : /^[a-z]+[A-Z]\w*$/.test(text)
+      ? 'identifier'
+      : 'plain';
   return { text, ...(prefix ? { prefix } : {}), shape };
 }
 
 /** The order of the groups for a query: the same, unless the query says what it is. */
 export function groupOrder(shape: ParsedQuery['shape']): readonly GroupId[] {
-  const first: GroupId | undefined = shape === 'token' ? 'tokens' : shape === 'identifier' ? 'api' : undefined;
+  const first: GroupId | undefined =
+    shape === 'token' ? 'tokens' : shape === 'identifier' ? 'api' : undefined;
   const ids = GROUPS.map(({ id }) => id);
   return first ? [first, ...ids.filter((id) => id !== first)] : ids;
 }
@@ -167,7 +242,15 @@ export type Shards = Partial<Record<ShardName, MiniSearch<SearchDoc>>>;
 // A shard is MiniSearch's own serialization laid out for the wire: ids are the positions of the documents, so there is no id table;
 // a document's stored fields are one row; and the postings of a term are runs of ids, as differences, with the frequencies only when
 // one is not 1. `loadShard` puts back what `MiniSearch.loadJS` wants.
-type Row = [kind: number, name: string, part?: string, detail?: string, subtitle?: string, anchor?: string, used?: number];
+type Row = [
+  kind: number,
+  name: string,
+  part?: string,
+  detail?: string,
+  subtitle?: string,
+  anchor?: string,
+  used?: number,
+];
 type Run = [field: number, ids: number[], frequencies?: number[]];
 type Wire = { v: number[]; l: number[][]; s: Row[]; t: [term: string, ...runs: Run[]][] };
 
@@ -176,20 +259,38 @@ export function encodeShard(index: MiniSearch<SearchDoc>): string {
   const count = plain.documentCount;
   const wire: Wire = { v: plain.averageFieldLength, l: [], s: [], t: [] };
   for (let id = 0; id < count; id++) {
-    if (plain.documentIds[id] !== id) throw new Error(`Shard ids must be the positions of the documents; document ${id} has id ${String(plain.documentIds[id])}`);
+    if (plain.documentIds[id] !== id)
+      throw new Error(
+        `Shard ids must be the positions of the documents; document ${id} has id ${String(plain.documentIds[id])}`,
+      );
     wire.l.push(plain.fieldLength[id]);
     const stored = plain.storedFields[id] as Stored;
-    const row: Row = [KINDS.indexOf(stored.k), stored.n, stored.p ?? '', stored.d ?? '', stored.s ?? '', stored.a ?? '', stored.u ?? 0];
+    const row: Row = [
+      KINDS.indexOf(stored.k),
+      stored.n,
+      stored.p ?? '',
+      stored.d ?? '',
+      stored.s ?? '',
+      stored.a ?? '',
+      stored.u ?? 0,
+    ];
     while (row.length > 2 && (row.at(-1) === '' || row.at(-1) === 0)) row.pop();
     wire.s.push(row);
   }
   for (const [term, fields] of plain.index) {
-    wire.t.push([term, ...Object.entries(fields).map(([field, postings]): Run => {
-      const ids = Object.keys(postings).map(Number).sort((a, b) => a - b);
-      const frequencies = ids.map((id) => postings[id]);
-      const deltas = ids.map((id, at) => id - (ids[at - 1] ?? 0));
-      return frequencies.every((frequency) => frequency === 1) ? [Number(field), deltas] : [Number(field), deltas, frequencies];
-    })]);
+    wire.t.push([
+      term,
+      ...Object.entries(fields).map(([field, postings]): Run => {
+        const ids = Object.keys(postings)
+          .map(Number)
+          .sort((a, b) => a - b);
+        const frequencies = ids.map((id) => postings[id]);
+        const deltas = ids.map((id, at) => id - (ids[at - 1] ?? 0));
+        return frequencies.every((frequency) => frequency === 1)
+          ? [Number(field), deltas]
+          : [Number(field), deltas, frequencies];
+      }),
+    ]);
   }
   return JSON.stringify(wire);
 }
@@ -204,14 +305,33 @@ export function loadShard(json: string): MiniSearch<SearchDoc> {
     fieldIds: Object.fromEntries(indexOptions.fields.map((field, id) => [field, id])),
     fieldLength: Object.fromEntries(wire.l.map((lengths, id) => [id, lengths])),
     averageFieldLength: wire.v,
-    storedFields: Object.fromEntries(wire.s.map(([kind, n, p, d, s, a, u], id) => [id, {
-      k: KINDS[kind], n, ...(p ? { p } : {}), ...(s ? { s } : {}), ...(d ? { d } : {}), ...(a ? { a } : {}), ...(u ? { u } : {}),
-    }])),
+    storedFields: Object.fromEntries(
+      wire.s.map(([kind, n, p, d, s, a, u], id) => [
+        id,
+        {
+          k: KINDS[kind],
+          n,
+          ...(p ? { p } : {}),
+          ...(s ? { s } : {}),
+          ...(d ? { d } : {}),
+          ...(a ? { a } : {}),
+          ...(u ? { u } : {}),
+        },
+      ]),
+    ),
     dirtCount: 0,
-    index: wire.t.map(([term, ...runs]) => [term, Object.fromEntries(runs.map(([field, deltas, frequencies]) => {
-      let id = 0;
-      return [field, Object.fromEntries(deltas.map((delta, at) => [id += delta, frequencies?.[at] ?? 1]))];
-    }))]),
+    index: wire.t.map(([term, ...runs]) => [
+      term,
+      Object.fromEntries(
+        runs.map(([field, deltas, frequencies]) => {
+          let id = 0;
+          return [
+            field,
+            Object.fromEntries(deltas.map((delta, at) => [(id += delta), frequencies?.[at] ?? 1])),
+          ];
+        }),
+      ),
+    ]),
     serializationVersion: 2,
   };
   return MiniSearch.loadJS<SearchDoc>(plain, indexOptions);
@@ -242,7 +362,12 @@ const compareHits = (a: Hit, b: Hit) => Number(b.exact) - Number(a.exact) || b.s
  * in names only: its words are in a hundred summaries. A typo is forgiven (one edit in a word of five letters or more) only when
  * nothing else matches, so that the near misses never outrank what was typed.
  */
-function collect(shards: Shards, parsed: ParsedQuery, kinds: ReadonlySet<SearchKind>, fuzzy: boolean) {
+function collect(
+  shards: Shards,
+  parsed: ParsedQuery,
+  kinds: ReadonlySet<SearchKind>,
+  fuzzy: boolean,
+) {
   const found: Hit[] = [];
   let pending = false;
   const key = normalize(parsed.text);
@@ -257,10 +382,10 @@ function collect(shards: Shards, parsed: ParsedQuery, kinds: ReadonlySet<SearchK
     // With nothing typed a scope lists everything it has, in the order the build wrote it.
     const results = parsed.text
       ? index.search(parsed.text, {
-        filter,
-        ...(parsed.shape === 'plain' ? {} : { fields: ['name', 'alias'] }),
-        ...(fuzzy ? { fuzzy: (term: string) => (term.length >= 5 ? 1 : false) } : {}),
-      })
+          filter,
+          ...(parsed.shape === 'plain' ? {} : { fields: ['name', 'alias'] }),
+          ...(fuzzy ? { fuzzy: (term: string) => (term.length >= 5 ? 1 : false) } : {}),
+        })
       : index.search(MiniSearch.wildcard, { filter, boostDocument: undefined });
     for (const result of results) {
       const stored = result as unknown as Stored & { id: number; score: number };
@@ -279,13 +404,25 @@ export function search(shards: Shards, query: string, scope: ScopeId = 'all'): O
   found.sort(compareHits);
 
   const exact = found.filter((hit) => hit.exact);
-  const pinned = exact.filter((hit) => PINNABLE.includes(hit.k)).sort((a, b) => PINNABLE.indexOf(a.k) - PINNABLE.indexOf(b.k) || compareHits(a, b));
+  const pinned = exact
+    .filter((hit) => PINNABLE.includes(hit.k))
+    .sort((a, b) => PINNABLE.indexOf(a.k) - PINNABLE.indexOf(b.k) || compareHits(a, b));
   // An identifier names one thing, so a prop of that name (`onRowActivate`) is the hit if only one part has it.
-  const top = pinned[0] ?? (parsed.shape === 'identifier' && exact.length === 1 ? exact[0] : undefined);
+  const top =
+    pinned[0] ?? (parsed.shape === 'identifier' && exact.length === 1 ? exact[0] : undefined);
   const groups = groupOrder(parsed.shape).flatMap((id) => {
     const group = GROUPS.find((candidate) => candidate.id === id)!;
     const members = found.filter((hit) => group.kinds.includes(hit.k));
-    return members.length ? [{ id, label: group.label, hits: members.filter((hit) => hit !== top), count: members.length }] : [];
+    return members.length
+      ? [
+          {
+            id,
+            label: group.label,
+            hits: members.filter((hit) => hit !== top),
+            count: members.length,
+          },
+        ]
+      : [];
   });
   return { parsed, ...(top && parsed.text ? { top } : {}), groups, total: found.length, pending };
 }
@@ -298,12 +435,22 @@ export function suggest(shards: Shards, query: string, limit = 3): string[] {
   for (const index of Object.values(shards)) {
     if (!index) continue;
     const filter = (result: SearchResult) => PINNABLE.includes(result.k);
-    for (const result of index.search(text, { fields: ['name'], combineWith: 'OR', prefix: true, fuzzy: 0.3, maxFuzzy: 3, filter })) {
+    for (const result of index.search(text, {
+      fields: ['name'],
+      combineWith: 'OR',
+      prefix: true,
+      fuzzy: 0.3,
+      maxFuzzy: 3,
+      filter,
+    })) {
       const name = (result as unknown as Stored).n;
       names.set(name, Math.max(names.get(name) ?? 0, result.score));
     }
   }
-  return [...names].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([name]) => name);
+  return [...names]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([name]) => name);
 }
 
 /** The words of a query as they appear in a name or a caption, longest first, for marking what matched. */
@@ -323,7 +470,8 @@ export function highlight(text: string, terms: readonly string[]): Segment[] {
   const lower = text.toLowerCase();
   const marked = new Array<boolean>(text.length).fill(false);
   for (const term of terms) {
-    for (let at = lower.indexOf(term); at >= 0; at = lower.indexOf(term, at + term.length)) marked.fill(true, at, at + term.length);
+    for (let at = lower.indexOf(term); at >= 0; at = lower.indexOf(term, at + term.length))
+      marked.fill(true, at, at + term.length);
   }
   const segments: { text: string; hit: boolean }[] = [];
   for (let index = 0; index < text.length; index++) {

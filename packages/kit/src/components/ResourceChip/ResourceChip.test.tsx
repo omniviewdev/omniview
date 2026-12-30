@@ -11,24 +11,37 @@ import * as examples from './ResourceChip.examples';
 
 // jsdom has no layout: the region of the table example is given the size of a window's main column, so that its rows are in view (as the table's own tests do).
 const isRegion = (element: HTMLElement) => element.getAttribute('role') === 'region';
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return isRegion(this) ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return isRegion(this) ? 1117 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return isRegion(this) ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return isRegion(this) ? 1117 : 0;
+  },
+});
 
 const TARGET: PageLinkTarget = { page: 'documents', params: { name: 'quarterly-report' } };
 
 function handlerOf() {
   const onOpen = vi.fn<(target: PageLinkTarget, activation: LinkActivation) => void>();
-  const handler: LinkHandler = { hrefOf: (target) => `#/${target.page}/${target.params?.name ?? ''}`, onOpen };
+  const handler: LinkHandler = {
+    hrefOf: (target) => `#/${target.page}/${target.params?.name ?? ''}`,
+    onOpen,
+  };
   return { handler, onOpen };
 }
 
-const chipOf = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-ov-part="resource-chip"]');
+const chipOf = (container: HTMLElement) =>
+  container.querySelector<HTMLElement>('[data-ov-part="resource-chip"]');
 /** The elements that carry a tip: the tooltip host reads the nearest one to the pointer, so each must say the same. */
-const tipsOf = (root: Element | null) => Array.from(root?.querySelectorAll('[data-ov-tip]') ?? [], (element) => element.getAttribute('data-ov-tip'));
+const tipsOf = (root: Element | null) =>
+  Array.from(root?.querySelectorAll('[data-ov-tip]') ?? [], (element) =>
+    element.getAttribute('data-ov-tip'),
+  );
 
 describe('as text', () => {
   it('says the kind in words before the name, so the glyph is never the only way to know it', () => {
@@ -46,13 +59,18 @@ describe('as text', () => {
     expect(tipsOf(container)).toEqual(['Document budget-2026', 'Document budget-2026']);
     // The chip's own element and the clipping name inside it both carry it, whatever the length of the name.
     const longer = render(<ResourceChip kind="Document">quarterly-report-7x5nx</ResourceChip>);
-    expect(tipsOf(longer.container)).toEqual(['Document quarterly-report-7x5nx', 'Document quarterly-report-7x5nx']);
+    expect(tipsOf(longer.container)).toEqual([
+      'Document quarterly-report-7x5nx',
+      'Document quarterly-report-7x5nx',
+    ]);
   });
 
   it('has no tip of its own without a kind or a tip: a name that is cut is shown whole by the clip signal', () => {
     const { container } = render(<ResourceChip>quarterly-report-7x5nx</ResourceChip>);
     expect(tipsOf(container)).toEqual([]);
-    expect(container.querySelector('[data-ov-clip]')?.getAttribute('data-ov-full')).toBe('quarterly-report-7x5nx');
+    expect(container.querySelector('[data-ov-clip]')?.getAttribute('data-ov-full')).toBe(
+      'quarterly-report-7x5nx',
+    );
   });
 
   it('starts the tip with the whole name, so a chip that is cut never has a tip that leaves the name out', () => {
@@ -65,7 +83,9 @@ describe('as text', () => {
   });
 
   it('keeps a tip that already says the name, in any case', () => {
-    const { container } = render(<ResourceChip tip="Access token for the account">Token</ResourceChip>);
+    const { container } = render(
+      <ResourceChip tip="Access token for the account">Token</ResourceChip>,
+    );
     expect(tipsOf(container)[0]).toBe('Access token for the account');
   });
 
@@ -145,7 +165,9 @@ describe('the cut', () => {
   });
 
   it('is at the end of a phrase, which has no distinguishing end to keep', () => {
-    const { container } = render(<ResourceChip cut="end">Access token for the account</ResourceChip>);
+    const { container } = render(
+      <ResourceChip cut="end">Access token for the account</ResourceChip>,
+    );
     expect(container.querySelector('[data-ov-shape="split"]')).toBeNull();
     expect(container.textContent).toBe('Access token for the account');
   });
@@ -161,7 +183,10 @@ describe('the glyph', () => {
     return markup;
   };
 
-  const source = (visuals: Readonly<Record<string, { readonly icon: string }>>) => ({ get: (key: string) => visuals[key], subscribe: () => () => undefined });
+  const source = (visuals: Readonly<Record<string, { readonly icon: string }>>) => ({
+    get: (key: string) => visuals[key],
+    subscribe: () => () => undefined,
+  });
 
   it('is the glyph a person chose for the type, over the fallback icon', () => {
     const { container } = render(
@@ -176,7 +201,9 @@ describe('the glyph', () => {
 
   it('is the thing’s own visual over the type’s', () => {
     const { container } = render(
-      <VisualSourceProvider source={source({ 'type:documents': { icon: 'folder' }, 'res:reports': { icon: lock } })}>
+      <VisualSourceProvider
+        source={source({ 'type:documents': { icon: 'folder' }, 'res:reports': { icon: lock } })}
+      >
         <ResourceChip type="type:documents" visual="res:reports">
           reports
         </ResourceChip>
@@ -205,12 +232,18 @@ describe('the glyph', () => {
 const css = await readFile(path.join(import.meta.dirname, 'ResourceChip.module.css'), 'utf8');
 
 describe('the stylesheet', () => {
-  it('lets the anchor of a linked chip give way to the line: a flex item keeps the width of its content, so a link in a row of chips cut a long name hard at the row\'s edge with no ellipsis', () => {
-    expect(declarationsOf(css, 'a:has(> .root)')).toMatchObject({ display: 'inline-block', 'min-width': '0', 'max-width': '100%' });
+  it("lets the anchor of a linked chip give way to the line: a flex item keeps the width of its content, so a link in a row of chips cut a long name hard at the row's edge with no ellipsis", () => {
+    expect(declarationsOf(css, 'a:has(> .root)')).toMatchObject({
+      display: 'inline-block',
+      'min-width': '0',
+      'max-width': '100%',
+    });
   });
 
   it('draws the ring of a linked chip 1 px off its edge, so the ring is whole inside the padding of a cell of a 24 px row', () => {
-    expect(declarationsOf(css, 'a:has(> .root):focus-visible')).toMatchObject({ 'outline-offset': '1px' });
+    expect(declarationsOf(css, 'a:has(> .root):focus-visible')).toMatchObject({
+      'outline-offset': '1px',
+    });
   });
 });
 
@@ -219,5 +252,23 @@ describe('the examples', () => {
     const { container, unmount } = render(<Example />);
     expect(container.querySelectorAll('[data-ov-part="resource-chip"]').length).toBeGreaterThan(0);
     unmount();
+  });
+});
+
+describe('a visual with an image', () => {
+  it('draws the image in place of the glyph, and the glyph when the image fails', () => {
+    const visual = { src: '/_visuals/a.png' };
+    const { container } = render(
+      <VisualSourceProvider source={{ get: () => visual, subscribe: () => () => undefined }}>
+        <ResourceChip kind="Prometheus" icon="activity" visual="res:a">
+          metrics
+        </ResourceChip>
+      </VisualSourceProvider>,
+    );
+    const image = container.querySelector('img');
+    expect(image?.getAttribute('src')).toBe('/_visuals/a.png');
+    expect(container.querySelector('[data-ov-glyph]')).toBeNull();
+    fireEvent.error(image!);
+    expect(container.querySelector('[data-ov-glyph="activity"]')).not.toBeNull();
   });
 });

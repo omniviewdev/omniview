@@ -89,7 +89,7 @@ In a trusted scenario bundled with the app, await normal probe attachment and wr
 import { Call } from '@wailsio/runtime';
 
 const report = await window.__omniviewWKPerf.traceWailsCalls(async () => {
-  await Call.ByName('main.AppService.GetOperatingSystem');
+  await Call.ByName('github.com/omniviewdev/omniview/internal/telemetry.TelemetryBinding.GetSharing');
 });
 ```
 
@@ -103,7 +103,7 @@ Only in-window `wails.bridge.<stage>:<id>` measures are converted to begin/end N
 pnpm install --frozen-lockfile
 task packages
 GOWORK=off task bindings
-GOWORK=off go test -tags wkperf ./internal/wkperf ./internal/instance ./internal/auditgate . \
+GOWORK=off go test -tags wkperf ./internal/wkperf ./internal/instance ./internal/auditgate ./backend/host ./internal/repolayout \
   -run 'TestOptInAndListener|TestBridgeTransactionTrace|TestBootScriptTellsThePage|TestBootMiddleware|TestWKPerfControlsRemainHostOnly|TestEveryBoundMethodIsClassified|TestMainRecordsTheLaunchEnvironment|TestStartupAuditCheckCoversRegisteredServices|TestBoundServiceTypesDeclareEveryRegisteredService|TestPolicyMatchesGeneratedBindings'
 pnpm exec tsc -p tsconfig.app.json --noEmit
 node --test internal/wkperf/boot.test.mjs

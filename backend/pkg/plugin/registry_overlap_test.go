@@ -35,10 +35,10 @@ func testRegistryInstall(t *testing.T, republished, revoked bool) {
 	installExtension(t, pm, id)
 	current, lookupErr := pm.GetPlugin(id)
 	require.NoError(t, lookupErr)
-	data, checksum, signature, key := signedArtifact(t, extensionPackage(t, id, ""))
+	data, checksum, signature, key := signedArtifact(t, extensionRelease(t, id, "2.0.0", ""))
 	reviewedChecksum := checksum
 	if republished {
-		oldPackage := extensionPackage(t, id, "", tarEntry{name: "assets/reviewed.js", mode: 0644, body: "reviewed package"})
+		oldPackage := extensionRelease(t, id, "2.0.0", "", tarEntry{name: "assets/reviewed.js", mode: 0644, body: "reviewed package"})
 		_, oldChecksum, inspectErr := inspectLocalArchive(oldPackage)
 		require.NoError(t, inspectErr)
 		reviewedChecksum = oldChecksum

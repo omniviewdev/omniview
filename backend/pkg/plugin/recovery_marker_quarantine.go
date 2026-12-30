@@ -8,6 +8,15 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 )
 
+// setAsidePrefix goes before the name of a marker that was moved aside. v0.36.0 loads no plugin while a name in the
+// state folder begins as an archive recovery marker and does not end in ".json".
+const setAsidePrefix = ".set-aside"
+
+// setAsideMarker moves a recovery marker, unchanged, out of the names that are read as markers.
+func (pm *pluginManager) setAsideMarker(name string) (string, error) {
+	return pm.stateRoot.QuarantineAs(name, setAsidePrefix+name)
+}
+
 // quarantineBadRecoveryMarker moves a recovery marker that cannot be read or
 // validated next to its original name, so one bad marker does not stop every
 // plugin from loading. The marker is kept in place, with its mode, because it
@@ -15,7 +24,7 @@ import (
 // held back this run and shows the notice as its load error. An error means the
 // marker could not be moved and the caller must keep failing startup.
 func (pm *pluginManager) quarantineBadRecoveryMarker(markerName, id string, cause error) error {
-	quarantine, err := pm.stateRoot.Quarantine(markerName)
+	quarantine, err := pm.setAsideMarker(markerName)
 	if err != nil {
 		return fmt.Errorf("quarantine recovery marker %s: %w", markerName, err)
 	}

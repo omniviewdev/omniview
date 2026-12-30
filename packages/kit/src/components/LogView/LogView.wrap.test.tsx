@@ -21,26 +21,38 @@ const bodies = new Map<number, number>();
 const bodyReads: number[] = [];
 
 const isList = (element: Element) => element.getAttribute('role') === 'grid';
-const isProbe = (element: Element) => element.getAttribute('aria-hidden') === 'true' && element.parentElement !== null && isList(element.parentElement);
+const isProbe = (element: Element) =>
+  element.getAttribute('aria-hidden') === 'true' &&
+  element.parentElement !== null &&
+  isList(element.parentElement);
 
 beforeAll(() => {
-  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-    return isList(this) ? LIST.height : 0;
-  } });
-  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: function get(this: HTMLElement) {
-    return this.getAttribute('aria-rowindex') === '1' ? LIST.header : 0;
-  } });
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get: function get(this: HTMLElement) {
+      return isList(this) ? LIST.height : 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+    configurable: true,
+    get: function get(this: HTMLElement) {
+      return this.getAttribute('aria-rowindex') === '1' ? LIST.header : 0;
+    },
+  });
   // jsdom has no layout, and no max-height: a box is as tall as its text, which a browser's is not. The block of the text is capped by its stylesheet at the rows its row was given (`max-height: --_rows x a line`), so
   // its box never says it is taller than the rows that were estimated; only its scroll height says how tall its text is. The stubs are what a browser answers: the box capped, the scroll height whole.
-  Object.defineProperty(Element.prototype, 'scrollHeight', { configurable: true, get: function get(this: Element) {
-    if (!this.hasAttribute('data-ov-body')) {
-      return 0;
-    }
+  Object.defineProperty(Element.prototype, 'scrollHeight', {
+    configurable: true,
+    get: function get(this: Element) {
+      if (!this.hasAttribute('data-ov-body')) {
+        return 0;
+      }
 
-    const n = Number(this.closest('[data-n]')?.getAttribute('data-n'));
-    bodyReads.push(n);
-    return bodies.get(n) ?? 0;
-  } });
+      const n = Number(this.closest('[data-n]')?.getAttribute('data-n'));
+      bodyReads.push(n);
+      return bodies.get(n) ?? 0;
+    },
+  });
   Element.prototype.getBoundingClientRect = function rect(this: Element) {
     let width = 0;
     let height = isProbe(this) ? LIST.row : 0;
@@ -55,10 +67,23 @@ beforeAll(() => {
     } else if (this.hasAttribute('data-ov-body')) {
       const row = this.closest<HTMLElement>('[data-n]');
       const cap = Number(row?.style.getPropertyValue('--_rows')) * CELL.line;
-      height = Math.min(bodies.get(Number(row?.getAttribute('data-n'))) ?? 0, Number.isFinite(cap) ? cap : Number.POSITIVE_INFINITY);
+      height = Math.min(
+        bodies.get(Number(row?.getAttribute('data-n'))) ?? 0,
+        Number.isFinite(cap) ? cap : Number.POSITIVE_INFINITY,
+      );
     }
 
-    return { x: 0, y: 0, top: 0, left: 0, right: width, bottom: height, width, height, toJSON: () => ({}) };
+    return {
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: width,
+      bottom: height,
+      width,
+      height,
+      toJSON: () => ({}),
+    };
   };
 });
 
@@ -72,7 +97,18 @@ beforeEach(() => {
   bodies.clear();
   bodyReads.length = 0;
   observers.clear();
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
+  vi.useFakeTimers({
+    toFake: [
+      'setTimeout',
+      'clearTimeout',
+      'setInterval',
+      'clearInterval',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'performance',
+      'Date',
+    ],
+  });
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -122,9 +158,13 @@ const run = (change: () => void, frames = 1) => {
 function stubScroll(list: HTMLElement) {
   let top = 0;
   let height = 0;
-  Object.defineProperty(list, 'scrollTop', { configurable: true, get: () => top, set: (value: number) => {
-    top = value;
-  } });
+  Object.defineProperty(list, 'scrollTop', {
+    configurable: true,
+    get: () => top,
+    set: (value: number) => {
+      top = value;
+    },
+  });
   Object.defineProperty(list, 'scrollHeight', { configurable: true, get: () => height });
   return {
     setContent: (value: number) => {
@@ -140,18 +180,41 @@ function stubScroll(list: HTMLElement) {
   };
 }
 
-function mount(options: { readonly texts?: readonly string[]; readonly wrap?: boolean | undefined; readonly feed?: SyntheticFeed; readonly defaultQuery?: string; readonly statusNote?: string; readonly onCommit?: () => void } = {}) {
+function mount(
+  options: {
+    readonly texts?: readonly string[];
+    readonly wrap?: boolean | undefined;
+    readonly feed?: SyntheticFeed;
+    readonly defaultQuery?: string;
+    readonly statusNote?: string;
+    readonly onCommit?: () => void;
+  } = {},
+) {
   const feed = options.feed ?? new SyntheticFeed({ rate: 0, clock: CLOCK });
   if (options.texts !== undefined) {
     feed.push(options.texts.map((text) => feed.line(text, 'info')));
   }
 
-  const ui = (wrap: boolean | undefined = options.wrap, statusNote: string | undefined = options.statusNote): ReactElement => (
+  const ui = (
+    wrap: boolean | undefined = options.wrap,
+    statusNote: string | undefined = options.statusNote,
+  ): ReactElement => (
     <Profiler id="log" onRender={() => options.onCommit?.()}>
       {wrap === undefined ? (
-        <LogView label="worker-0 · app" feed={feed} defaultQuery={options.defaultQuery} statusNote={statusNote} />
+        <LogView
+          label="worker-0 · app"
+          feed={feed}
+          defaultQuery={options.defaultQuery}
+          statusNote={statusNote}
+        />
       ) : (
-        <LogView label="worker-0 · app" feed={feed} wrap={wrap} defaultQuery={options.defaultQuery} statusNote={statusNote} />
+        <LogView
+          label="worker-0 · app"
+          feed={feed}
+          wrap={wrap}
+          defaultQuery={options.defaultQuery}
+          statusNote={statusNote}
+        />
       )}
     </Profiler>
   );
@@ -162,7 +225,8 @@ function mount(options: { readonly texts?: readonly string[]; readonly wrap?: bo
   return { view, feed, list, scroll, ui };
 }
 
-const rowsOf = (view: RenderResult) => [...view.container.querySelectorAll('[role="row"][data-n]')] as HTMLElement[];
+const rowsOf = (view: RenderResult) =>
+  [...view.container.querySelectorAll('[role="row"][data-n]')] as HTMLElement[];
 const row = (view: RenderResult, n: number): HTMLElement => {
   const found = rowsOf(view).find((candidate) => candidate.getAttribute('data-n') === String(n));
   if (found === undefined) {
@@ -185,8 +249,13 @@ const blocksOf = (view: RenderResult) => {
 };
 
 /** The rule: a line of N characters is ceil(N / columns) rows, the density's 24 px for the first and 18 for each after it. */
-const heightAt = (text: string, columns: number) => 24 + (Math.max(1, Math.ceil(text.length / columns)) - 1) * 18;
-const varied = (count: number, from = 0): string[] => Array.from({ length: count }, (_, index) => `${String(from + index)}:${'x'.repeat(((from + index) * 53) % 440)}`);
+const heightAt = (text: string, columns: number) =>
+  24 + (Math.max(1, Math.ceil(text.length / columns)) - 1) * 18;
+const varied = (count: number, from = 0): string[] =>
+  Array.from(
+    { length: count },
+    (_, index) => `${String(from + index)}:${'x'.repeat(((from + index) * 53) % 440)}`,
+  );
 const placed = (texts: readonly string[], columns: number) => {
   const tops: number[] = [];
   let total = 0;
@@ -221,7 +290,9 @@ function structureOf(element: Element, depth = 0): string {
     .filter((node) => node.nodeType === 3)
     .map((node) => (node.textContent ?? '').replace(/^\d\d:\d\d:\d\d\.\d{3}Z?$/, '<clock>'))
     .join('');
-  const lines = [`${'  '.repeat(depth)}<${element.tagName.toLowerCase()}${attributes.map((attribute) => ` ${attribute}`).join('')}>${own === '' ? '' : ` ${JSON.stringify(own)}`}`];
+  const lines = [
+    `${'  '.repeat(depth)}<${element.tagName.toLowerCase()}${attributes.map((attribute) => ` ${attribute}`).join('')}>${own === '' ? '' : ` ${JSON.stringify(own)}`}`,
+  ];
   // A glyph is a picture: its paths are not the structure.
   if (element.tagName.toLowerCase() !== 'svg') {
     for (const child of element.children) {
@@ -234,7 +305,7 @@ function structureOf(element: Element, depth = 0): string {
 
 /** The list of `recorded`, as the view drew it before wrap existed (the pixels, the hashes of the names of the classes, the ids and the zone of the clock are not in it). */
 const GOLDEN_PLAIN = [
-  '<div aria-colcount="3" aria-label="Log lines, worker-0 · app" aria-multiselectable="true" aria-rowcount="7" class="list" role="grid" tabindex="0">',
+  '<div aria-colcount="3" aria-label="Log lines, worker-0 · app" aria-multiselectable="true" aria-rowcount="7" class="list" data-ov-part="log-list" data-ov-scroll-region="" role="grid" tabindex="0">',
   '  <div class="canvas">',
   '    <div aria-rowindex="1" class="header" role="row">',
   '      <span class="head" data-ov-column="time" role="columnheader"> "Time"',
@@ -244,16 +315,16 @@ const GOLDEN_PLAIN = [
   '      <div class="window" style="--_start: 0;">',
   '        <div aria-rowindex="2" class="marker" data-n="1" data-ov-kind="gap" id="#" role="row">',
   '          <span aria-colspan="3" class="markerCell" role="gridcell"> "5 lines dropped"',
-  '            <svg aria-hidden="true" class="root" data-ov-glyph="status-info" data-ov-size="16" viewBox="0 0 16 16">',
+  '            <svg aria-hidden="true" class="root" data-ov-glyph="status-info" data-ov-size="16" viewBox="0 0 24 24">',
   '        <div aria-rowindex="3" class="row" data-n="2" data-ov-level="info" id="#" role="row">',
   '          <span class="time" data-ov-tip="2024-01-15T10:30:00.000Z" role="gridcell"> "<clock>"',
   '          <span class="level" role="gridcell"> "INFO"',
-  '            <svg aria-hidden="true" class="root" data-ov-glyph="status-info" data-ov-size="16" viewBox="0 0 16 16">',
+  '            <svg aria-hidden="true" class="root" data-ov-glyph="status-info" data-ov-size="16" viewBox="0 0 24 24">',
   '          <span class="text" data-ov-selectable="true" role="gridcell"> "first line"',
   '        <div aria-rowindex="4" class="row" data-n="3" data-ov-level="error" id="#" role="row">',
   '          <span class="time" data-ov-tip="2024-01-15T10:30:00.000Z" role="gridcell"> "<clock>"',
   '          <span class="level" role="gridcell"> "ERROR"',
-  '            <svg aria-hidden="true" class="root" data-ov-glyph="status-error" data-ov-size="16" viewBox="0 0 16 16">',
+  '            <svg aria-hidden="true" class="root" data-ov-glyph="status-error" data-ov-size="16" viewBox="0 0 24 24">',
   '          <span class="text" data-ov-selectable="true" role="gridcell"> "second  line"',
   '            <span data-ov-hue="red"> "red"',
   '        <div aria-rowindex="5" class="row" data-n="4" id="#" role="row">',
@@ -264,18 +335,18 @@ const GOLDEN_PLAIN = [
   '        <div aria-rowindex="6" class="row" data-n="5" data-ov-level="warn" id="#" role="row">',
   '          <span class="time" data-ov-tip="2024-01-15T10:30:00.000Z" role="gridcell"> "<clock>"',
   '          <span class="level" role="gridcell"> "WARN"',
-  '            <svg aria-hidden="true" class="root" data-ov-glyph="status-warning" data-ov-size="16" viewBox="0 0 16 16">',
+  '            <svg aria-hidden="true" class="root" data-ov-glyph="status-warning" data-ov-size="16" viewBox="0 0 24 24">',
   '          <span class="text" data-ov-selectable="true" role="gridcell"> "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"',
   '        <div aria-rowindex="7" class="row" data-n="6" data-ov-level="info" id="#" role="row">',
   '          <span class="time" data-ov-tip="2024-01-15T10:30:00.000Z" role="gridcell"> "<clock>"',
   '          <span class="level" role="gridcell"> "INFO"',
-  '            <svg aria-hidden="true" class="root" data-ov-glyph="status-info" data-ov-size="16" viewBox="0 0 16 16">',
+  '            <svg aria-hidden="true" class="root" data-ov-glyph="status-info" data-ov-size="16" viewBox="0 0 24 24">',
   '          <span class="text" data-ov-selectable="true" role="gridcell"> "after the gap"',
   '  <div aria-hidden="true" class="probe">',
 ].join('\n');
 
 const GOLDEN_SOURCES = [
-  '<div aria-colcount="4" aria-label="Log lines, worker-0 · app" aria-multiselectable="true" aria-rowcount="3" class="list" role="grid" tabindex="0">',
+  '<div aria-colcount="4" aria-label="Log lines, worker-0 · app" aria-multiselectable="true" aria-rowcount="3" class="list" data-ov-part="log-list" data-ov-scroll-region="" role="grid" tabindex="0">',
   '  <div class="canvas">',
   '    <div aria-rowindex="1" class="header" role="row">',
   '      <span class="head" data-ov-column="time" role="columnheader"> "Time"',
@@ -287,7 +358,7 @@ const GOLDEN_SOURCES = [
   '        <div aria-rowindex="2" class="row" data-n="1" data-ov-level="info" id="#" role="row">',
   '          <span class="time" data-ov-tip="2024-01-15T10:30:00.000Z" role="gridcell"> "<clock>"',
   '          <span class="level" role="gridcell"> "INFO"',
-  '            <svg aria-hidden="true" class="root" data-ov-glyph="status-info" data-ov-size="16" viewBox="0 0 16 16">',
+  '            <svg aria-hidden="true" class="root" data-ov-glyph="status-info" data-ov-size="16" viewBox="0 0 24 24">',
   '          <span class="source" role="gridcell">',
   '            <span class="chip" data-ov-hue="blue">',
   '              <span class="root" data-ov-clip="" data-ov-shape="plain"> "app"',
@@ -295,7 +366,7 @@ const GOLDEN_SOURCES = [
   '        <div aria-rowindex="3" class="row" data-n="2" data-ov-level="warn" id="#" role="row">',
   '          <span class="time" data-ov-tip="2024-01-15T10:30:00.000Z" role="gridcell"> "<clock>"',
   '          <span class="level" role="gridcell"> "WARN"',
-  '            <svg aria-hidden="true" class="root" data-ov-glyph="status-warning" data-ov-size="16" viewBox="0 0 16 16">',
+  '            <svg aria-hidden="true" class="root" data-ov-glyph="status-warning" data-ov-size="16" viewBox="0 0 24 24">',
   '          <span class="source" role="gridcell">',
   '            <span class="chip" data-ov-hue="purple">',
   '              <span class="root" data-ov-clip="" data-ov-shape="plain"> "sidecar"',
@@ -306,7 +377,12 @@ const GOLDEN_SOURCES = [
 /** The log the structures were recorded from: four lines (the second with an escape for colour, the third with no level), a marker where five were dropped, and a line after it. */
 function recorded(wrap: boolean | undefined) {
   const feed = new SyntheticFeed({ rate: 0, clock: CLOCK });
-  feed.push([feed.line('first line', 'info'), feed.line('second \u001b[31mred\u001b[0m line', 'error'), feed.line('third line'), feed.line('y'.repeat(60), 'warn')]);
+  feed.push([
+    feed.line('first line', 'info'),
+    feed.line('second \u001b[31mred\u001b[0m line', 'error'),
+    feed.line('third line'),
+    feed.line('y'.repeat(60), 'warn'),
+  ]);
   feed.drop(5);
   feed.push([feed.line('after the gap', 'info')]);
   return mount({ feed, wrap });
@@ -324,8 +400,18 @@ describe('a view without wrap', () => {
   });
 
   it('is that DOM with a Source column, too', () => {
-    const feed = new SyntheticFeed({ rate: 0, clock: CLOCK, sources: [{ id: 'orders/app', label: 'app' }, { id: 'orders/sidecar', label: 'sidecar' }] });
-    feed.push([feed.line('first line', 'info', 'orders/app'), feed.line('second line', 'warn', 'orders/sidecar')]);
+    const feed = new SyntheticFeed({
+      rate: 0,
+      clock: CLOCK,
+      sources: [
+        { id: 'orders/app', label: 'app' },
+        { id: 'orders/sidecar', label: 'sidecar' },
+      ],
+    });
+    feed.push([
+      feed.line('first line', 'info', 'orders/app'),
+      feed.line('second line', 'warn', 'orders/sidecar'),
+    ]);
     const { list } = mount({ feed });
     frame(30);
     expect(structureOf(list)).toBe(GOLDEN_SOURCES);
@@ -346,10 +432,14 @@ describe('a view with wrap', () => {
   it('says so on its list, and has the probes of the message cell that the model is told its columns by', () => {
     const { list } = mount({ texts: ['short'], wrap: true });
     expect(list.getAttribute('data-ov-wrap')).toBe('true');
-    const probes = [...list.querySelectorAll('[data-ov-probe]')].map((probe) => probe.getAttribute('data-ov-probe'));
+    const probes = [...list.querySelectorAll('[data-ov-probe]')].map((probe) =>
+      probe.getAttribute('data-ov-probe'),
+    );
     expect(probes).toEqual(['width', 'char', 'line']);
     // They are in a row that no one reads and that takes no room.
-    expect(list.querySelector('[data-ov-probe="width"]')?.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(
+      list.querySelector('[data-ov-probe="width"]')?.closest('[aria-hidden="true"]'),
+    ).not.toBeNull();
   });
 
   it('has a row as high as the rows its text makes at 80 columns, and a block as high as all of them', () => {
@@ -386,7 +476,9 @@ describe('a view with wrap', () => {
     feed.drop(7);
     feed.push([feed.line('y'.repeat(300), 'info')]);
     const { view } = mount({ feed, wrap: true });
-    const marker = rowsOf(view).find((candidate) => candidate.getAttribute('data-ov-kind') === 'gap');
+    const marker = rowsOf(view).find(
+      (candidate) => candidate.getAttribute('data-ov-kind') === 'gap',
+    );
     expect(marker?.hasAttribute('style')).toBe(false);
     expect(marker?.querySelector('[data-ov-body]')).toBeNull();
     expect(marker?.textContent).toBe('7 lines dropped');
@@ -458,9 +550,13 @@ describe('a line of more than 50 rows', () => {
     scroll.scrollTo(0);
     expect(row(view, 2).hasAttribute('aria-description')).toBe(false);
     fireEvent.click(row(view, 2).querySelector<HTMLElement>('[data-ov-body]')!);
-    expect(row(view, 2).getAttribute('aria-description')).toBe('This line is cut after 50 rows. Press Enter to show more.');
+    expect(row(view, 2).getAttribute('aria-description')).toBe(
+      'This line is cut after 50 rows. Press Enter to show more.',
+    );
     fireEvent.keyDown(list, { key: 'Enter' });
-    expect(row(view, 2).getAttribute('aria-description')).toBe('This line is shown whole. Press Enter to show less.');
+    expect(row(view, 2).getAttribute('aria-description')).toBe(
+      'This line is shown whole. Press Enter to show less.',
+    );
     // An active row with no control has no description, and a row with a control that is not active has none.
     fireEvent.click(row(view, 1).querySelector<HTMLElement>('[data-ov-body]')!);
     expect(row(view, 1).hasAttribute('aria-description')).toBe(false);
@@ -513,7 +609,9 @@ describe('a line of more than 50 rows', () => {
   it('does not select the row it is in: the control is its own', () => {
     const { view } = mount({ texts: [long], wrap: true });
     fireEvent.click(view.getByRole('button', { name: 'Show more' }));
-    expect(rowsOf(view).some((candidate) => candidate.getAttribute('aria-selected') === 'true')).toBe(false);
+    expect(
+      rowsOf(view).some((candidate) => candidate.getAttribute('aria-selected') === 'true'),
+    ).toBe(false);
     // A click on the text still selects the line.
     fireEvent.click(row(view, 1).querySelector<HTMLElement>('[data-ov-body]')!);
     expect(row(view, 1).getAttribute('aria-selected')).toBe('true');
@@ -533,12 +631,16 @@ describe('a line of more than 50 rows', () => {
 
   it('draws the colours of a line that is cut up to the cut, and marks the match in what is drawn', () => {
     const feed = new SyntheticFeed({ rate: 0, clock: CLOCK });
-    feed.push([feed.line(`\u001b[31m${'r'.repeat(3000)}\u001b[0m${'g'.repeat(5000)} needle`, 'info')]);
+    feed.push([
+      feed.line(`\u001b[31m${'r'.repeat(3000)}\u001b[0m${'g'.repeat(5000)} needle`, 'info'),
+    ]);
     const { view } = mount({ feed, wrap: true, defaultQuery: 'rrr' });
     frame(4);
     const body = row(view, 1).querySelector<HTMLElement>('[data-ov-body]')!;
     expect(body.textContent?.length).toBe(4000);
-    expect(body.querySelector('[data-ov-hue="red"]')?.textContent?.length).toBeLessThanOrEqual(3000);
+    expect(body.querySelector('[data-ov-hue="red"]')?.textContent?.length).toBeLessThanOrEqual(
+      3000,
+    );
     expect(body.querySelector('[data-ov-mark]')).not.toBeNull();
   });
 });
@@ -672,7 +774,9 @@ describe('a view with wrap that is resized', () => {
     CELL.width = 320;
     resized();
     const after = placed(texts, 40);
-    expect(scroll.top()).toBe((after.tops[at] ?? 0) + Math.min(25, heightAt(texts[at] ?? '', 40) - 1));
+    expect(scroll.top()).toBe(
+      (after.tops[at] ?? 0) + Math.min(25, heightAt(texts[at] ?? '', 40) - 1),
+    );
   });
 });
 
@@ -692,7 +796,11 @@ describe('a view with wrap that has no width', () => {
 
   it('keeps its rows when it is hidden and shown again: a hidden list measures no width, and nothing is laid out again or drawn again', () => {
     const commits = vi.fn();
-    const { view } = mount({ texts: ['short', 'x'.repeat(200), 'y'.repeat(500)], wrap: true, onCommit: commits });
+    const { view } = mount({
+      texts: ['short', 'x'.repeat(200), 'y'.repeat(500)],
+      wrap: true,
+      onCommit: commits,
+    });
     const heights = () => rowsOf(view).map((candidate) => custom(candidate, '--_h'));
     expect(heights()).toEqual(['24', '60', '132']);
     commits.mockClear();
@@ -721,7 +829,14 @@ describe('a view with wrap that has no width', () => {
   it('draws a line cut in every commit when wrap is turned on over the lines the view holds: the commit that turns it on has no rows, and the one that measures the list has them', () => {
     const widest: number[] = [];
     const onCommit = () => {
-      widest.push(Math.max(0, ...[...document.querySelectorAll('[data-ov-body]')].map((body) => body.textContent?.length ?? 0)));
+      widest.push(
+        Math.max(
+          0,
+          ...[...document.querySelectorAll('[data-ov-body]')].map(
+            (body) => body.textContent?.length ?? 0,
+          ),
+        ),
+      );
     };
 
     const { view, ui } = mount({ texts: ['short', 'k'.repeat(8000)], wrap: false, onCommit });
@@ -741,7 +856,10 @@ describe('a view with wrap whose log is too tall for its long lines to show 50 r
    */
   const tall = Array.from({ length: 20_000 }, () => 'k'.repeat(60));
   const WORDS = 'Long lines show 43 rows: the log is too tall for more';
-  const note = (view: RenderResult) => within(within(view.container).getByRole('group', { name: 'Session status' })).getByRole('status');
+  const note = (view: RenderResult) =>
+    within(within(view.container).getByRole('group', { name: 'Session status' })).getByRole(
+      'status',
+    );
 
   beforeEach(() => {
     CELL.width = 8;
@@ -779,9 +897,38 @@ describe('a view with wrap whose log is too tall for its long lines to show 50 r
   });
 
   it('leaves the note to the host when it has one, and says it when the host has none again', () => {
-    const { view, ui } = mount({ texts: tall, wrap: true, statusNote: 'The read ended: 3 sources were not read.' });
+    const { view, ui } = mount({
+      texts: tall,
+      wrap: true,
+      statusNote: 'The read ended: 3 sources were not read.',
+    });
     expect(note(view).textContent).toBe('The read ended: 3 sources were not read.');
     view.rerender(ui(true, ''));
+    expect(note(view).textContent).toBe(WORDS);
+  });
+
+  it("gives way to why the log is still when no source is read, keeps to the host's note where there is one, and is back with a source", () => {
+    const feed = new SyntheticFeed({
+      rate: 0,
+      clock: CLOCK,
+      sources: [{ id: 'a', state: 'streaming' }],
+    });
+    const { view, ui } = mount({ texts: tall, wrap: true, feed });
+    const strip = () => within(view.container).getByRole('group', { name: 'Session status' });
+    const why = () => strip().querySelector('[data-ov-part="log-unread"]')?.textContent ?? '';
+    expect(note(view).textContent).toBe(WORDS);
+    run(() => {
+      feed.setSources([{ id: 'a', label: 'a', state: 'removed' }]);
+    });
+    expect(why()).toBe('No source is left');
+    expect(note(view).textContent).toBe('');
+    view.rerender(ui(true, 'The sources were not changed.'));
+    expect(note(view).textContent).toBe('The sources were not changed.');
+    expect(why()).toBe('');
+    view.rerender(ui(true, ''));
+    run(() => {
+      feed.setSources([{ id: 'a', label: 'a', state: 'streaming' }]);
+    });
     expect(note(view).textContent).toBe(WORDS);
   });
 
@@ -864,7 +1011,12 @@ describe('a view with wrap renders as a view without it does (HLT-2, MNR-L2, MNR
     };
 
     const observer = new MutationObserver(record);
-    observer.observe(view.container, { subtree: true, childList: true, attributes: true, characterData: true });
+    observer.observe(view.container, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true,
+    });
     work();
     record(observer.takeRecords());
     observer.disconnect();
@@ -904,7 +1056,11 @@ describe('a view with wrap renders as a view without it does (HLT-2, MNR-L2, MNR
 
     commits.mockClear();
     run(() => {
-      feed.push(Array.from({ length: 60 }, (_, index) => feed.line(`${String(index)}\t${'x'.repeat(200)}`, 'info')));
+      feed.push(
+        Array.from({ length: 60 }, (_, index) =>
+          feed.line(`${String(index)}\t${'x'.repeat(200)}`, 'info'),
+        ),
+      );
     });
     // The commit of the frame, and the one more that the measure of its rows takes.
     expect(commits).toHaveBeenCalledTimes(2);
@@ -933,7 +1089,11 @@ describe('a view with wrap renders as a view without it does (HLT-2, MNR-L2, MNR
     scroll.setContent(300 * 924);
     scroll.scrollTo(150 * 924 + 100);
     // The view is 600 px, and the overscan is 240 px at each side (ten rows of 24 px), rounded out to steps of 96 px: the first of the three lines holds the top of that, and the last holds the bottom.
-    expect(rowsOf(view).map((candidate) => candidate.getAttribute('data-n'))).toEqual(['150', '151', '152']);
+    expect(rowsOf(view).map((candidate) => candidate.getAttribute('data-n'))).toEqual([
+      '150',
+      '151',
+      '152',
+    ]);
   });
 });
 
@@ -957,7 +1117,9 @@ describe('the rules of a view with wrap', () => {
     expect(body['max-height']).toBe('calc(var(--_rows, 1) * var(--ov-lh-18))');
     expect(body.overflow).toBe('hidden');
     // Half a px more than the cells: a width that the layout rounds up by a 64th at the last column still has them.
-    expect((await wrapped(' .window[data-ov-columns] .body')).width).toBe('calc(var(--_cols, 1) * 1ch + 0.5px)');
+    expect((await wrapped(' .window[data-ov-columns] .body')).width).toBe(
+      'calc(var(--_cols, 1) * 1ch + 0.5px)',
+    );
   });
 
   it('has the height of each row from the model, and the height of the content and the place of the window', async () => {
@@ -973,7 +1135,7 @@ describe('the rules of a view with wrap', () => {
     expect((await wrapped(' .canvas')).width).toBe('100%');
   });
 
-  it('draws the control as a link in the interface\'s own type, one line high, with the focus ring of every control', async () => {
+  it("draws the control as a link in the interface's own type, one line high, with the focus ring of every control", async () => {
     const more = await rule('.more');
     expect(more.color).toBe('var(--ov-link)');
     expect(more.height).toBe('var(--ov-lh-18)');
@@ -991,8 +1153,36 @@ describe('the rules of a view with wrap', () => {
 });
 
 describe('the row of a line that is cut', () => {
-  const entry = { kind: 'line', n: 1, seq: 1, source: '', timestamp: '', text: 'k'.repeat(8000), level: undefined, runs: undefined } as const;
-  const props: LogWrappedRowProps = { entry, id: 'row-1', position: 2, selected: false, current: false, active: false, pattern: undefined, sourceColumn: false, source: undefined, timestamps: 'local', height: 924, rows: 50, control: 'more', refused: false, cut: 4000, measure: false };
+  const entry = {
+    kind: 'line',
+    n: 1,
+    seq: 1,
+    source: '',
+    timestamp: '',
+    text: 'k'.repeat(8000),
+    level: undefined,
+    runs: undefined,
+  } as const;
+  const props: LogWrappedRowProps = {
+    entry,
+    id: 'row-1',
+    position: 2,
+    selected: false,
+    current: false,
+    active: false,
+    pattern: undefined,
+    sourceColumn: false,
+    timeColumn: true,
+    levelColumn: true,
+    source: undefined,
+    timestamps: 'local',
+    height: 924,
+    rows: 50,
+    control: 'more',
+    refused: false,
+    cut: 4000,
+    measure: false,
+  };
 
   it('says why the line cannot be expanded beside its control, in a status the row already has when there is nothing to say: a live region that appears together with its words is not announced', () => {
     const view = render(<LogWrappedRow {...props} />);
@@ -1007,7 +1197,9 @@ describe('the row of a line that is cut', () => {
   });
 
   it('has no status in a row that has no control', () => {
-    const view = render(<LogWrappedRow {...props} control={undefined} height={24} rows={1} cut={0} />);
+    const view = render(
+      <LogWrappedRow {...props} control={undefined} height={24} rows={1} cut={0} />,
+    );
     expect(within(view.container).queryByRole('status')).toBeNull();
     expect(view.container.querySelector('button')).toBeNull();
   });

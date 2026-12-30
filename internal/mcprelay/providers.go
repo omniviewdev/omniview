@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
 
 // uriScheme starts every URI of the content the host serves to agents: omniview://<area>/….
@@ -28,10 +29,6 @@ var (
 	// ErrUnavailable is what a provider answers for content it has but cannot give just now.
 	ErrUnavailable = errors.New("mcprelay: content unavailable")
 )
-
-// promptLocalName is the name of a plugin's prompt within the plugin: it starts with a letter or a digit, which is what
-// lets [PromptName] tell where the id of the plugin ends.
-var promptLocalName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 
 // mimeType is a MIME type with no parameters.
 var mimeType = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}$`)
@@ -61,16 +58,16 @@ func (a Area) known() bool {
 
 // ResourceSpec describes one resource, or one template of resources, that a provider serves.
 //
-// An entry whose Plugin is set is the content of that plugin, which a person can keep from agents: it is listed and read only
+// An entry whose Plugin is a plugin's id ([ident.CheckPluginID]) is the content of that plugin, which a person can keep from agents: it is listed and read only
 // while the plugin is on, it is data of the plugin and the relay quotes it as such, and a fault in it never stops the host.
-// One whose Plugin is empty is the host's own. No URI of one plugin's entry may be stood for by an entry of another plugin
+// One whose Plugin is [ident.HostPlugin] is the host's own. An entry has one or the other: an empty Plugin is a fault in the host's code. No URI of one plugin's entry may be stood for by an entry of another plugin
 // or of the host: a template that overlaps another entry with a different Plugin is refused, so that no template serves what
 // a person switched off. A provider that serves the content of a plugin through an entry of the host's asks
 // [BoundRead.PluginContent] for that plugin itself.
 type ResourceSpec struct {
 	// Area is the area of the URI space the resource lives in.
 	Area Area
-	// Plugin is the plugin whose content this is, and empty for the host's own.
+	// Plugin is the plugin whose content this is, and [ident.HostPlugin] for the host's own.
 	Plugin string
 	// URI is a fixed URI of the area. Exactly one of URI and URITemplate is set.
 	URI string
@@ -111,14 +108,13 @@ type PromptArgument struct {
 
 // PromptSpec describes one prompt that a provider serves.
 //
-// The identity of a prompt is its Plugin and its Name. The relay makes the name a client sees from them ([PromptName]), so
+// The identity of a prompt is its Plugin and its Name. The relay makes the name a client sees from them ([ident.MCPName]: <plugin>_<name>, and omniview_<name> for the host's own), so
 // that a plugin cannot choose a name that is another plugin's, and a fault in the prompt of a plugin never stops the host.
 type PromptSpec struct {
-	// Plugin is the plugin whose prompt this is, and empty for the host's own. A plugin's prompt is listed and served only
+	// Plugin is the plugin whose prompt this is, and [ident.HostPlugin] for the host's own. A plugin's prompt is listed and served only
 	// while the person lets agents be told of that plugin.
 	Plugin string
-	// Name is the name of the prompt within its plugin, which starts with a letter or a digit, or for the host's own prompt
-	// the name a client sees.
+	// Name is the name of the prompt within its plugin ([ident.ValidContentName]). The host's own prompt has one too: a client sees it as omniview_<name>.
 	Name string
 	// Title and Description are cut, defused and have their credentials removed by the relay, whatever the provider did.
 	Title       string
@@ -126,15 +122,15 @@ type PromptSpec struct {
 	Arguments   []PromptArgument
 }
 
-// PromptName is the name of a prompt as a client sees it. The host's own prompt has the name it is given. A plugin's is
-// <plugin>_<name>, with each underscore of the plugin's id written twice: the id of a plugin can hold any character that a
-// name can, so this is the way to tell where the id ends, and no two prompts have one name. (The name within a plugin
-// never starts with an underscore.)
-func PromptName(plugin, name string) string {
-	if plugin == "" {
-		return name
+// hostOwned says that a spec is the host's own: a fault in it is a fault in the host's code, and what it serves is not the content of a plugin.
+func hostOwned(plugin string) bool { return plugin == ident.HostPlugin }
+
+// checkPlugin says why the plugin of a spec cannot be served: it is the host or a plugin's id. A spec with no plugin is a fault in the host's code.
+func checkPlugin(plugin, name string) *specError {
+	if hostOwned(plugin) || ident.CheckPluginID(plugin) == nil {
+		return nil
 	}
-	return strings.ReplaceAll(plugin, "_", "__") + "_" + name
+	return specProblem("invalid plugin", name, plugin == "")
 }
 
 // PromptRef names a prompt of a provider by its identity.
@@ -170,8 +166,8 @@ type PromptProvider interface {
 type specError struct {
 	reason string
 	detail string
-	// fatal is a fault of the host's own code: an area that does not exist or that two providers claim, or a fault in an
-	// entry that has no plugin. A fault in the entry of a plugin is the plugin's, and never panics.
+	// fatal is a fault of the host's own code: an area that does not exist or that two providers claim, a fault in an
+	// entry of the host's ([ident.HostPlugin]), or an entry with no plugin. A fault in the entry of a plugin is the plugin's, and never panics.
 	fatal bool
 }
 
@@ -183,7 +179,10 @@ func specProblem(reason, detail string, fatal bool) *specError {
 
 // check says why the spec cannot be served, or answers nil.
 func (s ResourceSpec) check() *specError {
-	hostOwn := s.Plugin == ""
+	if problem := checkPlugin(s.Plugin, s.Name); problem != nil {
+		return problem
+	}
+	hostOwn := hostOwned(s.Plugin)
 	switch {
 	case !s.Area.known():
 		return specProblem("unknown area", string(s.Area), true)
@@ -258,22 +257,19 @@ func uriByte(c byte) bool {
 
 // check says why the spec cannot be served, or answers nil.
 func (s PromptSpec) check() *specError {
-	hostOwn := s.Plugin == ""
-	local := promptLocalName
-	if hostOwn {
-		local = mcpToolNamePattern
+	if problem := checkPlugin(s.Plugin, s.Name); problem != nil {
+		return problem
 	}
+	hostOwn := hostOwned(s.Plugin)
 	switch {
-	case !local.MatchString(s.Name):
+	case !ident.ValidContentName(s.Name):
 		return specProblem("invalid prompt name", s.Name, hostOwn)
-	case !mcpToolNamePattern.MatchString(PromptName(s.Plugin, s.Name)):
-		return specProblem("invalid prompt name", PromptName(s.Plugin, s.Name), hostOwn)
 	case len(s.Arguments) > maxPromptArguments:
 		return specProblem("too many prompt arguments", s.Name, hostOwn)
 	}
 	for i, argument := range s.Arguments {
 		switch {
-		case !mcpToolNamePattern.MatchString(argument.Name):
+		case !ident.ValidMCPName(argument.Name):
 			return specProblem("invalid prompt argument name", s.Name+" "+argument.Name, hostOwn)
 		case slices.ContainsFunc(s.Arguments[:i], func(earlier PromptArgument) bool { return earlier.Name == argument.Name }):
 			return specProblem("duplicate prompt argument", s.Name+" "+argument.Name, hostOwn)

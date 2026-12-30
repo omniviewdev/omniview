@@ -1,16 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import { checkInvariants } from './index';
-import { boot, cloudPage, dest, doneId, hostPage, makeWorld, pageTabOf as tab, stackPage, type Harness } from './testing';
+import {
+  boot,
+  cloudPage,
+  dest,
+  doneId,
+  hostPage,
+  makeWorld,
+  pageTabOf as tab,
+  stackPage,
+  type Harness,
+} from './testing';
 
 // Closing and reopening (ch16 S30, S41 to S43), the guard for unsaved changes (S27) and duplicating (S37).
 // Ported from the design lab's harness (tests/shell-model-harness/R2Store/unit.cjs).
 
 const sound = (h: Harness) => {
-  expect(checkInvariants(h.state())).toEqual([]); 
+  expect(checkInvariants(h.state())).toEqual([]);
 };
 
 describe('close (ch16 S30)', () => {
-  it('activates the right neighbour, else the left, and keeps the closed tabs newest first with the index they had', () => {
+  it('activates the right neighbour in its area, else the left, and keeps the closed tabs newest first with the index they had', () => {
     const h = boot();
     const [a, b, c] = h.openAll(['instances', 'buckets', 'volumes']);
     h.store.activate(b);
@@ -18,7 +28,10 @@ describe('close (ch16 S30)', () => {
     expect(h.active()).toBe(c);
     expect(h.store.close(c)).toMatchObject({ status: 'done', active: a });
     expect(h.active()).toBe(a);
-    expect(h.state().closed.map((entry) => [entry.id, entry.index])).toEqual([[c, 2], [b, 2]]);
+    expect(h.state().closed.map((entry) => [entry.id, entry.index])).toEqual([
+      [c, 2],
+      [b, 2],
+    ]);
 
     // Closing a tab that is not on screen leaves the one that is.
     const d = h.open(cloudPage('images'), { how: 'new' });
@@ -69,7 +82,7 @@ describe('close (ch16 S30)', () => {
   });
 
   it('closes the last tab of several the same way: closing all the others, then the one that is left', () => {
-    const h = boot();
+    const h = boot({ home: false });
     const [a] = h.openAll(['instances', 'buckets']);
     h.store.closeMany('others', a);
     expect(h.ids()).toEqual([a]);
@@ -101,7 +114,9 @@ describe('close (ch16 S30)', () => {
   it('keeps 25 closed tabs, newest first', () => {
     const h = boot();
     const keep = h.current();
-    const made = Array.from({ length: 30 }, (_, i) => h.open(cloudPage('instances', { item: `i-${i}` }), { how: 'new' }));
+    const made = Array.from({ length: 30 }, (_, i) =>
+      h.open(cloudPage('instances', { item: `i-${i}` }), { how: 'new' }),
+    );
     for (const id of made) {
       h.store.close(id);
     }
@@ -163,14 +178,19 @@ describe('reopen (ch16 S43)', () => {
   });
 
   it('rebuilds the strip exactly when many tabs were closed at once (S42, S43)', () => {
-    const h = boot();
-    const home = h.current();
-    const [a, b, c, d] = h.openAll(['instances', 'buckets', 'volumes', 'images']);
+    const h = boot({ home: false });
+    const [home, a, b, c, d] = h.openAll(['objects', 'instances', 'buckets', 'volumes', 'images']);
     h.store.activate(a);
-    expect(h.store.closeMany('others', a)).toMatchObject({ status: 'done', closed: [home, b, c, d] });
+    expect(h.store.closeMany('others', a)).toMatchObject({
+      status: 'done',
+      closed: [home, b, c, d],
+    });
     expect(h.ids()).toEqual([a]);
     expect(h.active()).toBe(a);
-    const order = [1, 2, 3, 4, 5].map(() => h.store.reopen()).filter((result) => result.status === 'done').map(doneId);
+    const order = [1, 2, 3, 4, 5]
+      .map(() => h.store.reopen())
+      .filter((result) => result.status === 'done')
+      .map(doneId);
     expect(order).toEqual([d, c, b, home]);
     expect(h.ids()).toEqual([home, a, b, c, d]);
     sound(h);
@@ -200,13 +220,24 @@ describe('reopen (ch16 S43)', () => {
     expect(h.store.canReopen()).toEqual({ ok: true });
 
     const closedStack = h.state().closed.find((entry) => entry.location.route.plugin === 'stack');
-    expect(h.store.canReopen({ id: closedStack?.id })).toMatchObject({ ok: false, reason: 'unavailable' });
-    expect(h.store.reopen({ id: closedStack?.id })).toEqual({ status: 'refused', reason: 'unavailable', message: 'Services: Stack is disabled in Plugins' });
+    expect(h.store.canReopen({ id: closedStack?.id })).toMatchObject({
+      ok: false,
+      reason: 'unavailable',
+    });
+    expect(h.store.reopen({ id: closedStack?.id })).toEqual({
+      status: 'refused',
+      reason: 'unavailable',
+      message: 'Services: Stack is disabled in Plugins',
+    });
     expect(h.state().closed).toHaveLength(2);
 
     expect(h.store.reopen()).toEqual({ status: 'done', id: a });
     expect(h.state().closed).toHaveLength(1);
-    expect(h.store.canReopen()).toEqual({ ok: false, reason: 'unavailable', message: 'Services: Stack is disabled in Plugins' });
+    expect(h.store.canReopen()).toEqual({
+      ok: false,
+      reason: 'unavailable',
+      message: 'Services: Stack is disabled in Plugins',
+    });
     expect(h.store.reopen()).toMatchObject({ status: 'refused', reason: 'unavailable' });
 
     h.world.report('stack', undefined);
@@ -224,7 +255,11 @@ describe('reopen (ch16 S43)', () => {
     h.store.close(id);
     expect(h.store.canReopen()).toEqual({ ok: true });
     world.uninstall('tmp');
-    expect(h.store.canReopen()).toMatchObject({ ok: false, reason: 'unavailable', message: 'Temp page: tmp is not installed' });
+    expect(h.store.canReopen()).toMatchObject({
+      ok: false,
+      reason: 'unavailable',
+      message: 'Temp page: tmp is not installed',
+    });
     expect(h.store.reopen()).toMatchObject({ status: 'refused', reason: 'unavailable' });
     expect(h.state().closed).toHaveLength(1);
   });
@@ -236,7 +271,12 @@ describe('reopen (ch16 S43)', () => {
       id: 'moved',
       name: 'Moved',
       describe: (route) => ({ title: `Page ${route.contribution}` }),
-      restore: (route) => (route.contribution === 'gone' ? false : route.contribution === 'old' ? { ...route, contribution: 'new' } : route),
+      restore: (route) =>
+        route.contribution === 'gone'
+          ? false
+          : route.contribution === 'old'
+            ? { ...route, contribution: 'new' }
+            : route,
     });
     const gone = h.open(dest('moved', 'gone'));
     const old = h.open(dest('moved', 'old'), { how: 'new' });
@@ -255,17 +295,26 @@ describe('reopen (ch16 S43)', () => {
 
 describe('close variants (ch16 S42): pinned tabs are skipped, unsaved tabs ask once', () => {
   it('lists others, right, left and unpinned without the pinned tabs', () => {
-    const h = boot();
-    const ids = [h.current(), ...h.openAll(['instances', 'buckets', 'volumes', 'images', 'snapshots'])];
+    const h = boot({ home: false });
+    const ids = h.openAll(['objects', 'instances', 'buckets', 'volumes', 'images', 'snapshots']);
     h.store.pin(ids[1]);
     expect(h.ids()).toEqual([ids[1], ids[0], ids[2], ids[3], ids[4], ids[5]]);
 
     expect(h.store.closeMany('right', ids[5])).toEqual({ status: 'noop' });
-    expect(h.store.closeMany('right', ids[3])).toMatchObject({ status: 'done', closed: [ids[4], ids[5]] });
+    expect(h.store.closeMany('right', ids[3])).toMatchObject({
+      status: 'done',
+      closed: [ids[4], ids[5]],
+    });
     expect(h.ids()).toEqual([ids[1], ids[0], ids[2], ids[3]]);
-    expect(h.store.closeMany('left', ids[3])).toMatchObject({ status: 'done', closed: [ids[0], ids[2]] });
+    expect(h.store.closeMany('left', ids[3])).toMatchObject({
+      status: 'done',
+      closed: [ids[0], ids[2]],
+    });
     expect(h.ids()).toEqual([ids[1], ids[3]]);
-    expect(h.store.closeMany('unpinned', ids[3])).toMatchObject({ status: 'done', closed: [ids[3]] });
+    expect(h.store.closeMany('unpinned', ids[3])).toMatchObject({
+      status: 'done',
+      closed: [ids[3]],
+    });
     expect(h.ids()).toEqual([ids[1]]);
     expect(h.active()).toBe(ids[1]);
 
@@ -281,7 +330,12 @@ describe('close variants (ch16 S42): pinned tabs are skipped, unsaved tabs ask o
     h.open(cloudPage('buckets'), { how: 'new' });
     h.open(stackPage('services'));
     expect(h.store.closePlugin('cloud')).toMatchObject({ status: 'done' });
-    expect(h.ids().map((id) => tab(h, id).location.route.plugin).sort()).toEqual(['host', 'stack']);
+    expect(
+      h
+        .ids()
+        .map((id) => tab(h, id).location.route.plugin)
+        .sort(),
+    ).toEqual(['host', 'stack']);
     expect(h.state().closed).toHaveLength(2);
     expect(h.store.closePlugin('cloud')).toEqual({ status: 'noop' });
     sound(h);
@@ -311,32 +365,26 @@ describe('the guard for unsaved changes (ch16 S27)', () => {
   });
 
   it('asks once for a whole batch, in strip order', () => {
-    const h = boot();
+    const h = boot({ home: false });
     const [a, b, c] = h.openAll(['instances', 'buckets', 'volumes']);
     h.store.setUnsaved(a, true);
     h.store.setUnsaved(c, true);
-    expect(h.store.closeMany('others', b)).toEqual({ status: 'confirm', action: 'close', tabs: [a, c] });
+    expect(h.store.closeMany('others', b)).toEqual({
+      status: 'confirm',
+      action: 'close',
+      tabs: [a, c],
+    });
     expect(h.store.closeMany('others', b, { confirmed: true })).toMatchObject({ status: 'done' });
     expect(h.ids()).toEqual([b]);
     sound(h);
   });
 
-  it('guards leaving the page: in-place navigation, Back and Reload, and clears the flag once discarded', () => {
+  it('guards a reload, and clears the flag once discarded', () => {
     const h = boot({ home: false });
     const b = h.open(cloudPage('instances'));
     h.store.navigate(b, cloudPage('buckets'));
     h.store.setUnsaved(b, true);
 
-    expect(h.store.open(cloudPage('objects'), { how: 'here' })).toEqual({ status: 'confirm', action: 'navigate', tabs: [b] });
-    expect(h.store.open(cloudPage('objects'), { how: 'here', confirmed: true })).toMatchObject({ status: 'done', id: b, change: 'navigated' });
-    expect(tab(h, b).face.title).toBe('Objects');
-    expect(tab(h, b).flags.unsaved).toBe(false);
-
-    h.store.setUnsaved(b, true);
-    expect(h.store.back(b)).toEqual({ status: 'confirm', action: 'navigate', tabs: [b] });
-    expect(h.store.back(b, { confirmed: true })).toMatchObject({ status: 'done' });
-
-    h.store.setUnsaved(b, true);
     expect(h.store.reload(b)).toEqual({ status: 'confirm', action: 'reload', tabs: [b] });
     expect(h.store.reload(b, { confirmed: true })).toMatchObject({ status: 'done' });
     expect(tab(h, b).flags.unsaved).toBe(false);
@@ -407,7 +455,8 @@ describe('detach (a tab that moved to another window)', () => {
 });
 
 describe('adopt (a tab that arrives from another window)', () => {
-  const moved = (h: Harness, id: string) => h.store.serialise().tabs.find((saved) => saved.id === id);
+  const moved = (h: Harness, id: string) =>
+    h.store.serialise().tabs.find((saved) => saved.id === id);
 
   it('shows the tab with its id, route, history and pin, in the pinned zone when it was pinned', () => {
     const source = boot();

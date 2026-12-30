@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/internal/testexec"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -38,8 +39,8 @@ func TestManager_StartupFailureRetainsOutputAfterCleanup(t *testing.T) {
 	source := managedSourceFixture(t, "install-failure")
 	require.NoError(t, os.MkdirAll(filepath.Join(source, "ui"), 0700))
 	tools := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(tools, "pnpm"), []byte("#!/bin/sh\nprintf 'dependency resolution failed: incompatible peer\\n' >&2\nexit 1\n"), 0700))
-	require.NoError(t, os.WriteFile(filepath.Join(tools, "node"), []byte("#!/bin/sh\nexit 0\n"), 0700))
+	require.NoError(t, testexec.WriteFile(filepath.Join(tools, "pnpm"), []byte("#!/bin/sh\nprintf 'dependency resolution failed: incompatible peer\\n' >&2\nexit 1\n"), 0700))
+	require.NoError(t, testexec.WriteFile(filepath.Join(tools, "node"), []byte("#!/bin/sh\nexit 0\n"), 0700))
 	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	_, err := mgr.StartDevServerForPath("install-failure", source)
@@ -89,35 +90,6 @@ func TestManager_GetDevServerState_NoInstance(t *testing.T) {
 	state := mgr.GetDevServerState("nonexistent")
 	assert.Equal(t, "nonexistent", state.PluginID)
 	assert.Equal(t, DevServerModeIdle, state.Mode)
-}
-
-func TestManager_ListDevServerStates_Empty(t *testing.T) {
-	mgr := newTestManager(t)
-	states := mgr.ListDevServerStates()
-	assert.Empty(t, states)
-}
-
-func TestManager_ListDevServerStates_WithInstances(t *testing.T) {
-	mgr := newTestManager(t)
-
-	// Insert instances with known state.
-	ctx := context.Background()
-	noop := func(string, DevServerState) {}
-	noopLogs := func(string, []LogEntry) {}
-	noopErrors := func(string, []Problem) {}
-
-	inst := NewDevServerInstance(
-		ctx, logging.NewNop(), "plugin-a", "/dev/path", 15173, BuildOpts{}, nil, nil, noop, noopLogs, noopErrors,
-	)
-
-	mgr.mu.Lock()
-	mgr.instances["plugin-a"] = inst
-	mgr.mu.Unlock()
-
-	states := mgr.ListDevServerStates()
-	require.Len(t, states, 1)
-	assert.Equal(t, "plugin-a", states[0].PluginID)
-	assert.Equal(t, DevServerModeManaged, states[0].Mode)
 }
 
 func TestManager_GetDevServerLogs_NoInstance(t *testing.T) {
@@ -184,6 +156,7 @@ func TestManager_StopDevServer_NotRunning(t *testing.T) {
 func TestManager_StartDevServer_AlreadyRunning(t *testing.T) {
 	mgr := newTestManager(t)
 	source := managedSourceFixture(t, "same")
+	installFixtureOf(t, mgr, "same", source)
 	inst, _, _ := newTestInstance(t, "same")
 	inst.devPath = source
 	mgr.instances["same"] = inst
@@ -192,6 +165,29 @@ func TestManager_StartDevServer_AlreadyRunning(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, inst.generation, state.Generation)
 	assert.Zero(t, mgr.ports.GetPort("same"))
+}
+
+func TestManager_StartDevServer_RunningServerReportsItsStateWithoutItsInstallation(t *testing.T) {
+	mgr := newTestManager(t)
+	source := managedSourceFixture(t, "same")
+	inst, _, _ := newTestInstance(t, "same")
+	inst.devPath = source
+	mgr.instances["same"] = inst
+	mgr.pluginRef = &mockPluginRef{devMode: true, devPath: source}
+	state, err := mgr.StartDevServer("same")
+	require.NoError(t, err)
+	assert.Equal(t, inst.generation, state.Generation)
+}
+
+func TestManager_StartDevServer_LinkWithoutInstallationSaysToLinkAgain(t *testing.T) {
+	mgr := newTestManager(t)
+	source := managedSourceFixture(t, "gone")
+	mgr.pluginRef = &mockPluginRef{devMode: true, devPath: source}
+	_, err := mgr.StartDevServer("gone")
+	require.ErrorIs(t, err, errLinkedInstallationMissing)
+	assert.Contains(t, err.Error(), "link the plugin's source folder again")
+	assert.NotContains(t, err.Error(), "openat")
+	assert.Empty(t, mgr.instances)
 }
 
 func TestManager_StartDevServer_PluginNotFound(t *testing.T) {
@@ -347,25 +343,13 @@ func TestManager_EmitProblems_EmptyProblems(t *testing.T) {
 func TestManager_StartDevServer_PortExhaustion(t *testing.T) {
 	mgr := newTestManager(t)
 	source := managedSourceFixture(t, "new-plugin")
+	installFixtureOf(t, mgr, "new-plugin", source)
 	mgr.pluginRef = &mockPluginRef{devMode: true, devPath: source}
 	for port := PortRangeStart; port < PortRangeEnd; port++ {
 		mgr.ports.assigned[port] = fmt.Sprint(port)
 	}
 	_, err := mgr.StartDevServer("new-plugin")
 	require.ErrorContains(t, err, "no free managed Vite port")
-}
-
-func TestManager_RestartDevServer_NotRunning(t *testing.T) {
-	mgr := newTestManager(t)
-	mgr.pluginRef = &mockPluginRef{err: errors.New("not found")}
-
-	// Restart when not running: Stop returns error (ignored), Start returns error.
-	_, err := mgr.RestartDevServer("missing")
-	require.Error(t, err)
-	var appErr *apperror.AppError
-	require.ErrorAs(t, err, &appErr)
-	assert.Equal(t, apperror.TypePluginNotFound, appErr.Type)
-	assert.Equal(t, 404, appErr.Status)
 }
 
 // ============================================================================
@@ -375,7 +359,7 @@ func TestManager_RestartDevServer_NotRunning(t *testing.T) {
 func TestManager_RebuildPlugin_NotRunning(t *testing.T) {
 	mgr := newTestManager(t)
 
-	err := mgr.RebuildPlugin("nonexistent-plugin")
+	err := mgr.RebuildPlugin(t.Context(), "nonexistent-plugin")
 	require.Error(t, err)
 	var appErr *apperror.AppError
 	require.ErrorAs(t, err, &appErr)
@@ -402,7 +386,7 @@ func TestManager_RebuildPlugin_WithInstance(t *testing.T) {
 	mgr.mu.Unlock()
 
 	// Should succeed (TriggerRebuild is no-op with nil goWatcher, but no error).
-	err := mgr.RebuildPlugin("rebuild-plugin")
+	err := mgr.RebuildPlugin(t.Context(), "rebuild-plugin")
 	assert.NoError(t, err)
 }
 
@@ -442,4 +426,17 @@ func TestManager_StartDevServerForPath_PortExhaustion(t *testing.T) {
 	}
 	_, err := mgr.StartDevServerForPath("new-plugin", source)
 	require.ErrorContains(t, err, "no free managed Vite port")
+}
+
+// The installed declarations of a data-only link are read as an installed plugin's are.
+func TestALinkedPluginInstalledByAnEarlierHostStartsFromItsInstalledDeclarations(t *testing.T) {
+	m := newTestManager(t)
+	require.NoError(t, m.pluginsRoot.MkdirAll("arctic", 0o755))
+	require.NoError(t, m.pluginsRoot.WriteFile("arctic/plugin.yaml",
+		[]byte("id: arctic\ncapabilities: [themes]\nthemes:\n  families: [themes/arctic.theme.json]\ntheme:\n  colors:\n    primary: \"#336699\"\n"), 0o644))
+
+	metadata, err := m.startupMetadata("arctic", t.TempDir())
+
+	require.NoError(t, err)
+	assert.Equal(t, "#336699", metadata.Accent.Colors.Primary)
 }

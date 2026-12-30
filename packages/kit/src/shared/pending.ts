@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /**
  * Whether the collection a toolbar belongs to has nothing to work on yet (its rows are on their way). A `DataView` provides it from its `loading` state, so the controls in its toolbar
@@ -15,6 +15,9 @@ export function usePending(own: boolean | undefined): boolean {
 /** How long a wait runs before its indicator shows: the stylesheets' 250 ms, as one constant. A load that is quicker never shows one. */
 export const PENDING_DELAY_MS = 250;
 
+/** How long a skeleton takes to fade in (`reveal.module.css`): one that has begun to show stays for as long. */
+export const PENDING_FADE_MS = 150;
+
 /** How long a standalone indicator, once shown, stays: it is not drawn for a blink and gone. */
 export const PENDING_MIN_VISIBLE_MS = 300;
 
@@ -22,7 +25,10 @@ export const PENDING_MIN_VISIBLE_MS = 300;
 export const SLOW_PENDING_MS = 1000;
 
 /** A stable source of raw pending edges. Subscribing does not itself render: `usePendingVisible` publishes only visible changes. */
-export type PendingSource = { readonly getSnapshot: () => boolean; readonly subscribe: (listener: () => void) => () => void };
+export type PendingSource = {
+  readonly getSnapshot: () => boolean;
+  readonly subscribe: (listener: () => void) => () => void;
+};
 
 export type PendingVisibleOptions = {
   /** How long the wait runs before the indicator shows. `PENDING_DELAY_MS` when absent. */
@@ -46,11 +52,15 @@ type Machine = {
  * holding (the rest of the minimum), idle. A wait shorter than the delay makes no render of its own; a longer one makes two (show, hide).
  * A subscribable boolean feeds the same timer directly: changing its raw snapshot need not rerender a collection or its controls.
  */
-export function usePendingVisible(pending: boolean | PendingSource, { delayMs = PENDING_DELAY_MS, minVisibleMs = PENDING_MIN_VISIBLE_MS }: PendingVisibleOptions = {}): boolean {
+export function usePendingVisible(
+  pending: boolean | PendingSource,
+  { delayMs = PENDING_DELAY_MS, minVisibleMs = PENDING_MIN_VISIBLE_MS }: PendingVisibleOptions = {},
+): boolean {
   const [visible, setVisible] = useState(false);
   const machine = useRef<Machine>({ phase: 'idle', timer: undefined, shownAt: 0 });
 
-  useEffect(() => {
+  // In the commit that draws the answer, and not after it: on a busy machine an overdue delay runs before any passive effect, and would put the indicator over what was just drawn.
+  useLayoutEffect(() => {
     const update = (busy: boolean) => {
       const state = machine.current;
       if (busy) {

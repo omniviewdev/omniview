@@ -13,6 +13,9 @@ import * as json$0 from "../../../../../../../encoding/json/models.js";
 import * as apperror$0 from "../../apperror/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as derived$0 from "../../derived/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as graphquery$0 from "../../graphquery/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -60,6 +63,342 @@ export class AuthorityEvidence {
 }
 
 /**
+ * CatalogPresentationChange is the payload of EventCatalogPresentation.
+ */
+export class CatalogPresentationChange {
+    /**
+     * PluginID and ConnectionID are empty in what a page of a browser is told: any catalog it holds may have changed.
+     */
+    "pluginId": string;
+    "connectionId": string;
+
+    /**
+     * Type is the type whose hints changed. Empty is every type of the connection.
+     */
+    "type"?: string;
+
+    /**
+     * Withdrawn says that a hint a window may hold no longer holds: it is to be dropped now. Without it the catalog only
+     * has more to show.
+     */
+    "withdrawn": boolean;
+
+    /** Creates a new CatalogPresentationChange instance. */
+    constructor($$source: Partial<CatalogPresentationChange> = {}) {
+        if (!("pluginId" in $$source)) {
+            this["pluginId"] = "";
+        }
+        if (!("connectionId" in $$source)) {
+            this["connectionId"] = "";
+        }
+        if (!("withdrawn" in $$source)) {
+            this["withdrawn"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CatalogPresentationChange instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CatalogPresentationChange {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CatalogPresentationChange($$parsedSource as Partial<CatalogPresentationChange>);
+    }
+}
+
+/**
+ * CatalogRevisionChange is the payload of EventCatalogRevision.
+ */
+export class CatalogRevisionChange {
+    /**
+     * Every member is empty in what a page of a browser is told: any catalog it holds may have changed.
+     */
+    "pluginId": string;
+    "connectionId": string;
+    "revision": string;
+
+    /** Creates a new CatalogRevisionChange instance. */
+    constructor($$source: Partial<CatalogRevisionChange> = {}) {
+        if (!("pluginId" in $$source)) {
+            this["pluginId"] = "";
+        }
+        if (!("connectionId" in $$source)) {
+            this["connectionId"] = "";
+        }
+        if (!("revision" in $$source)) {
+            this["revision"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CatalogRevisionChange instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CatalogRevisionChange {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CatalogRevisionChange($$parsedSource as Partial<CatalogRevisionChange>);
+    }
+}
+
+/**
+ * ColumnLabel is one label of one row. Value is there for ColumnLabelValue alone.
+ */
+export class ColumnLabel {
+    "state": ColumnLabelState;
+    "value"?: string;
+
+    /** Creates a new ColumnLabel instance. */
+    constructor($$source: Partial<ColumnLabel> = {}) {
+        if (!("state" in $$source)) {
+            this["state"] = ColumnLabelState.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ColumnLabel instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ColumnLabel {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ColumnLabel($$parsedSource as Partial<ColumnLabel>);
+    }
+}
+
+/**
+ * ColumnLabelRow is what the host holds of a row: the incarnation of the object it read, and one label for each asked.
+ */
+export class ColumnLabelRow {
+    "incarnation"?: string;
+    "labels": ColumnLabel[];
+
+    /** Creates a new ColumnLabelRow instance. */
+    constructor($$source: Partial<ColumnLabelRow> = {}) {
+        if (!("labels" in $$source)) {
+            this["labels"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ColumnLabelRow instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ColumnLabelRow {
+        const $$createField1_0 = $$createType2;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("labels" in $$parsedSource) {
+            $$parsedSource["labels"] = $$createField1_0($$parsedSource["labels"]);
+        }
+        return new ColumnLabelRow($$parsedSource as Partial<ColumnLabelRow>);
+    }
+}
+
+/**
+ * ColumnLabelState says what of a label of a row is answered.
+ */
+export enum ColumnLabelState {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * ColumnLabelValue is a label the row has, with its value.
+     */
+    ColumnLabelValue = "value",
+
+    /**
+     * ColumnLabelNone is a label the row does not have.
+     */
+    ColumnLabelNone = "none",
+
+    /**
+     * ColumnLabelUnknown is a label the host cannot tell: it does not hold the row's labels.
+     */
+    ColumnLabelUnknown = "unknown",
+
+    /**
+     * ColumnLabelRefused is a label that may not be told: its type is sensitive or withholds it, it names a credential or is
+     * shaped like one, or it is longer than a label that is recorded ([resourcev2.MaxHistoryLabelValueBytes]).
+     */
+    ColumnLabelRefused = "refused",
+};
+
+/**
+ * Concealed is what a page is told of one record: the values it covers, and the names that are the type's own. Each is
+ * the steps to it from the root of the body: a member name for each object on the way, and an index for each list.
+ */
+export class Concealed {
+    "covered": string[][];
+
+    /**
+     * Declared are the members whose name the schema declares. Any other name is a key of a value, which a page draws as
+     * it is written.
+     */
+    "declared": string[][];
+
+    /** Creates a new Concealed instance. */
+    constructor($$source: Partial<Concealed> = {}) {
+        if (!("covered" in $$source)) {
+            this["covered"] = [];
+        }
+        if (!("declared" in $$source)) {
+            this["declared"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Concealed instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Concealed {
+        const $$createField0_0 = $$createType3;
+        const $$createField1_0 = $$createType3;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("covered" in $$parsedSource) {
+            $$parsedSource["covered"] = $$createField0_0($$parsedSource["covered"]);
+        }
+        if ("declared" in $$parsedSource) {
+            $$parsedSource["declared"] = $$createField1_0($$parsedSource["declared"]);
+        }
+        return new Concealed($$parsedSource as Partial<Concealed>);
+    }
+}
+
+/**
+ * ConnectionHeldPayload is EventConnectionHeld's: whether the host holds the connection.
+ */
+export class ConnectionHeldPayload {
+    "pluginID": string;
+    "connectionID": string;
+    "held": boolean;
+
+    /** Creates a new ConnectionHeldPayload instance. */
+    constructor($$source: Partial<ConnectionHeldPayload> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("connectionID" in $$source)) {
+            this["connectionID"] = "";
+        }
+        if (!("held" in $$source)) {
+            this["held"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ConnectionHeldPayload instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ConnectionHeldPayload {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ConnectionHeldPayload($$parsedSource as Partial<ConnectionHeldPayload>);
+    }
+}
+
+/**
+ * ConnectionIdentityChange is what a person changed of who a connection is. What is absent was not changed and stays as it is, whoever
+ * changed it since.
+ */
+export class ConnectionIdentityChange {
+    /**
+     * Name is the name that a person typed, and empty gives the connection its source's own name back.
+     */
+    "name"?: string | null;
+
+    /**
+     * Was is the name that Name replaces, empty for the source's own.
+     */
+    "was"?: string;
+
+    /**
+     * Look is all that is chosen of its look now, and Revision that of the look it replaces.
+     */
+    "look"?: derived$0.ConnectionLook | null;
+    "revision"?: string;
+
+    /** Creates a new ConnectionIdentityChange instance. */
+    constructor($$source: Partial<ConnectionIdentityChange> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ConnectionIdentityChange instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ConnectionIdentityChange {
+        const $$createField2_0 = $$createType5;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("look" in $$parsedSource) {
+            $$parsedSource["look"] = $$createField2_0($$parsedSource["look"]);
+        }
+        return new ConnectionIdentityChange($$parsedSource as Partial<ConnectionIdentityChange>);
+    }
+}
+
+/**
+ * ConnectionLookState is what an editor of a connection's look starts from.
+ */
+export class ConnectionLookState {
+    /**
+     * Name is the name the person gave the connection, empty for none: what SetIdentity compares.
+     */
+    "name"?: string;
+
+    /**
+     * Look is what the person chose, and Src is the address of its image.
+     */
+    "look": derived$0.ConnectionLook;
+    "src"?: string;
+
+    /**
+     * Default is how the connection is drawn when nothing is chosen, under the name that was asked about.
+     */
+    "default": derived$0.VisualStyle | null;
+
+    /**
+     * Revision is another for every other Look: what SetIdentity compares.
+     */
+    "revision": string;
+
+    /** Creates a new ConnectionLookState instance. */
+    constructor($$source: Partial<ConnectionLookState> = {}) {
+        if (!("look" in $$source)) {
+            this["look"] = (new derived$0.ConnectionLook());
+        }
+        if (!("default" in $$source)) {
+            this["default"] = null;
+        }
+        if (!("revision" in $$source)) {
+            this["revision"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ConnectionLookState instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ConnectionLookState {
+        const $$createField1_0 = $$createType4;
+        const $$createField3_0 = $$createType7;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("look" in $$parsedSource) {
+            $$parsedSource["look"] = $$createField1_0($$parsedSource["look"]);
+        }
+        if ("default" in $$parsedSource) {
+            $$parsedSource["default"] = $$createField3_0($$parsedSource["default"]);
+        }
+        return new ConnectionLookState($$parsedSource as Partial<ConnectionLookState>);
+    }
+}
+
+/**
  * ConnectionProfile separates source facts, explicit desired state, and passive
  * legacy review candidates. Active means effective source inventory membership,
  * not connected/readiness. Disabled native configurations never mutate source files.
@@ -69,6 +408,13 @@ export class ConnectionProfile {
     "source": string;
     "connection"?: types$0.Connection | null;
     "active": boolean;
+
+    /**
+     * SignInAgain says that a sign-in was saved for this connection under an id it had before, and was not carried to it:
+     * the plugin's configuration of it is not what it was saved for. A person enters it again. A screen that asks for it
+     * shows first where the connection goes, which may not be where the old sign-in went.
+     */
+    "signInAgain"?: boolean;
 
     /** Creates a new ConnectionProfile instance. */
     constructor($$source: Partial<ConnectionProfile> = {}) {
@@ -89,7 +435,7 @@ export class ConnectionProfile {
      * Creates a new ConnectionProfile instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionProfile {
-        const $$createField2_0 = $$createType2;
+        const $$createField2_0 = $$createType9;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connection" in $$parsedSource) {
             $$parsedSource["connection"] = $$createField2_0($$parsedSource["connection"]);
@@ -142,7 +488,7 @@ export class ConnectionProfileResult {
      * Creates a new ConnectionProfileResult instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionProfileResult {
-        const $$createField1_0 = $$createType3;
+        const $$createField1_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("profile" in $$parsedSource) {
             $$parsedSource["profile"] = $$createField1_0($$parsedSource["profile"]);
@@ -170,11 +516,51 @@ export class ConnectionState {
     "sourceName"?: string;
 
     /**
+     * Moved says that the connection now reaches another system than the one a person last had it connected to
+     * (connection_target.go): it is not started until a person has seen that.
+     */
+    "moved"?: boolean;
+
+    /**
+     * MoveID names the last move of the connection since the application started, at random: a person's answer to the notice says it
+     * (AcceptConnectionTarget), and it stays after the answer, so that a window that did not give it sees that the connection moved.
+     */
+    "moveID"?: string;
+
+    /**
+     * MoveCause says of a move that waits what the host knows of it: "replaced", another system was found behind the same address;
+     * "unchecked", what the connection reached before is not known, so that it may be the same. Empty where only its target differs.
+     */
+    "moveCause"?: string;
+
+    /**
+     * Reaches is the host's word for the system that the connection reaches, for what is said of a move: cluster, account or system.
+     */
+    "reaches": string;
+
+    /**
      * Registered native-client state, not network health. UNKNOWN is not stopped.
      * A connection whose last start failed reads FAILED here, whatever else the provider reports
      * for it, unless the provider reports it CONNECTED.
      */
     "readiness": types$0.ConnectionStatusCode;
+
+    /**
+     * Unanswered: the plugin did not say the state now (it was silent, or answered an error), and ReadinessError says why. No start
+     * failed, the next read may have an answer, and a start that answered connected stands beside it.
+     */
+    "unanswered"?: boolean;
+
+    /**
+     * Held: a person disconnected it, or its plugin keeps stopping (it then reads FAILED), and the host starts it for no one until a window asks with ConnectConnection (connection_held.go).
+     */
+    "held"?: boolean;
+
+    /**
+     * ListUnread: the host could not read the list of the plugin's connections. This one is known from before or was started since, and
+     * there may be others: one that is not said is not known to be gone. The same for every connection of the plugin.
+     */
+    "listUnread"?: boolean;
 
     /**
      * Why the connection is not ready. For a connection whose last start failed it is the error of
@@ -191,6 +577,11 @@ export class ConnectionState {
      * When the host found the connection not answering (connection_health.go). Set only with a ReadinessError that is a loss of health, never for a failed start.
      */
     "readinessSince"?: string | null;
+
+    /**
+     * Pending: the connection is started, and its last check was not done, or its start runs and waits for a login: `login` where the plugin says that a login is under way, such as one that waits for a person in a browser, else `connecting` (connection_health.go).
+     */
+    "pending"?: string;
 
     /**
      * Per-resource source states (resource key → source state).
@@ -220,6 +611,9 @@ export class ConnectionState {
         if (!("connection" in $$source)) {
             this["connection"] = (new types$0.Connection());
         }
+        if (!("reaches" in $$source)) {
+            this["reaches"] = "";
+        }
         if (!("readiness" in $$source)) {
             this["readiness"] = types$0.ConnectionStatusCode.$zero;
         }
@@ -246,22 +640,22 @@ export class ConnectionState {
      * Creates a new ConnectionState instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionState {
-        const $$createField0_0 = $$createType1;
-        const $$createField3_0 = $$createType5;
-        const $$createField5_0 = $$createType6;
-        const $$createField6_0 = $$createType8;
+        const $$createField0_0 = $$createType8;
+        const $$createField10_0 = $$createType12;
+        const $$createField13_0 = $$createType13;
+        const $$createField14_0 = $$createType15;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connection" in $$parsedSource) {
             $$parsedSource["connection"] = $$createField0_0($$parsedSource["connection"]);
         }
         if ("readinessError" in $$parsedSource) {
-            $$parsedSource["readinessError"] = $$createField3_0($$parsedSource["readinessError"]);
+            $$parsedSource["readinessError"] = $$createField10_0($$parsedSource["readinessError"]);
         }
         if ("resources" in $$parsedSource) {
-            $$parsedSource["resources"] = $$createField5_0($$parsedSource["resources"]);
+            $$parsedSource["resources"] = $$createField13_0($$parsedSource["resources"]);
         }
         if ("resourceCounts" in $$parsedSource) {
-            $$parsedSource["resourceCounts"] = $$createField6_0($$parsedSource["resourceCounts"]);
+            $$parsedSource["resourceCounts"] = $$createField14_0($$parsedSource["resourceCounts"]);
         }
         return new ConnectionState($$parsedSource as Partial<ConnectionState>);
     }
@@ -314,7 +708,7 @@ export class ConnectionStatusPayload {
      * Creates a new ConnectionStatusPayload instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionStatusPayload {
-        const $$createField4_0 = $$createType5;
+        const $$createField4_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("error" in $$parsedSource) {
             $$parsedSource["error"] = $$createField4_0($$parsedSource["error"]);
@@ -385,75 +779,12 @@ export class EditorSchemaResult {
      * Creates a new EditorSchemaResult instance from a string or object.
      */
     static createFrom($$source: any = {}): EditorSchemaResult {
-        const $$createField8_0 = $$createType10;
+        const $$createField8_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("document" in $$parsedSource) {
             $$parsedSource["document"] = $$createField8_0($$parsedSource["document"]);
         }
         return new EditorSchemaResult($$parsedSource as Partial<EditorSchemaResult>);
-    }
-}
-
-export class ExtensionReadPage {
-    "rows": { [_ in string]?: any }[];
-    "coverage": string;
-    "truncated": boolean;
-
-    /** Creates a new ExtensionReadPage instance. */
-    constructor($$source: Partial<ExtensionReadPage> = {}) {
-        if (!("rows" in $$source)) {
-            this["rows"] = [];
-        }
-        if (!("coverage" in $$source)) {
-            this["coverage"] = "";
-        }
-        if (!("truncated" in $$source)) {
-            this["truncated"] = false;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new ExtensionReadPage instance from a string or object.
-     */
-    static createFrom($$source: any = {}): ExtensionReadPage {
-        const $$createField0_0 = $$createType12;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("rows" in $$parsedSource) {
-            $$parsedSource["rows"] = $$createField0_0($$parsedSource["rows"]);
-        }
-        return new ExtensionReadPage($$parsedSource as Partial<ExtensionReadPage>);
-    }
-}
-
-/**
- * ExtensionReadResult is the entire renderer response. No native error, citation,
- * count, continuation, target, or provider-specific metadata crosses this boundary.
- */
-export class ExtensionReadResult {
-    "state": string;
-    "page"?: ExtensionReadPage | null;
-
-    /** Creates a new ExtensionReadResult instance. */
-    constructor($$source: Partial<ExtensionReadResult> = {}) {
-        if (!("state" in $$source)) {
-            this["state"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new ExtensionReadResult instance from a string or object.
-     */
-    static createFrom($$source: any = {}): ExtensionReadResult {
-        const $$createField1_0 = $$createType14;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("page" in $$parsedSource) {
-            $$parsedSource["page"] = $$createField1_0($$parsedSource["page"]);
-        }
-        return new ExtensionReadResult($$parsedSource as Partial<ExtensionReadResult>);
     }
 }
 
@@ -489,9 +820,9 @@ export class FiniteQueryResult {
      * Creates a new FiniteQueryResult instance from a string or object.
      */
     static createFrom($$source: any = {}): FiniteQueryResult {
-        const $$createField0_0 = $$createType16;
-        const $$createField1_0 = $$createType7;
-        const $$createField3_0 = $$createType17;
+        const $$createField0_0 = $$createType19;
+        const $$createField1_0 = $$createType14;
+        const $$createField3_0 = $$createType20;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rows" in $$parsedSource) {
             $$parsedSource["rows"] = $$createField0_0($$parsedSource["rows"]);
@@ -543,9 +874,9 @@ export class FiniteQueryRow {
      * Creates a new FiniteQueryRow instance from a string or object.
      */
     static createFrom($$source: any = {}): FiniteQueryRow {
-        const $$createField2_0 = $$createType18;
-        const $$createField3_0 = $$createType19;
-        const $$createField6_0 = $$createType21;
+        const $$createField2_0 = $$createType21;
+        const $$createField3_0 = $$createType22;
+        const $$createField6_0 = $$createType24;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField2_0($$parsedSource["reference"]);
@@ -645,8 +976,8 @@ export class GraphHistoryClearRequest {
      * Creates a new GraphHistoryClearRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphHistoryClearRequest {
-        const $$createField0_0 = $$createType22;
-        const $$createField1_0 = $$createType24;
+        const $$createField0_0 = $$createType25;
+        const $$createField1_0 = $$createType27;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
@@ -886,7 +1217,7 @@ export class GraphHistoryConnectionClear {
      * Creates a new GraphHistoryConnectionClear instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphHistoryConnectionClear {
-        const $$createField5_0 = $$createType24;
+        const $$createField5_0 = $$createType27;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("also" in $$parsedSource) {
             $$parsedSource["also"] = $$createField5_0($$parsedSource["also"]);
@@ -927,7 +1258,7 @@ export class GraphHistoryConnectionOlderDetails {
      * Creates a new GraphHistoryConnectionOlderDetails instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphHistoryConnectionOlderDetails {
-        const $$createField2_0 = $$createType26;
+        const $$createField2_0 = $$createType29;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("types" in $$parsedSource) {
             $$parsedSource["types"] = $$createField2_0($$parsedSource["types"]);
@@ -1125,7 +1456,7 @@ export class GraphHistoryOlderDetails {
      * Creates a new GraphHistoryOlderDetails instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphHistoryOlderDetails {
-        const $$createField11_0 = $$createType24;
+        const $$createField11_0 = $$createType27;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("also" in $$parsedSource) {
             $$parsedSource["also"] = $$createField11_0($$parsedSource["also"]);
@@ -1165,8 +1496,8 @@ export class GraphHistoryOlderDetailsDecision {
      * Creates a new GraphHistoryOlderDetailsDecision instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphHistoryOlderDetailsDecision {
-        const $$createField0_0 = $$createType22;
-        const $$createField1_0 = $$createType28;
+        const $$createField0_0 = $$createType25;
+        const $$createField1_0 = $$createType31;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
@@ -1331,7 +1662,7 @@ export class GraphHistoryRecordedType {
      * Creates a new GraphHistoryRecordedType instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphHistoryRecordedType {
-        const $$createField4_0 = $$createType29;
+        const $$createField4_0 = $$createType32;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("olderDetails" in $$parsedSource) {
             $$parsedSource["olderDetails"] = $$createField4_0($$parsedSource["olderDetails"]);
@@ -1412,7 +1743,7 @@ export class GraphHistoryRecording {
      * Creates a new GraphHistoryRecording instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphHistoryRecording {
-        const $$createField4_0 = $$createType31;
+        const $$createField4_0 = $$createType34;
         const $$createField5_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("types" in $$parsedSource) {
@@ -1574,6 +1905,12 @@ export class GraphQueryInfo {
      */
     "recording"?: GraphHistoryRecording | null;
 
+    /**
+     * Heard says, in the view of a request that names no connection, how many times the hub told the window that what a connection records, or what the host's record says of it, changed since the
+     * window began to read: such an answer holds neither, and moves with this count, so that a reader of the whole of the history is told that either did. It is zero in every other answer.
+     */
+    "heard"?: number;
+
     /** Creates a new GraphQueryInfo instance. */
     constructor($$source: Partial<GraphQueryInfo> = {}) {
         if (!("available" in $$source)) {
@@ -1608,11 +1945,11 @@ export class GraphQueryInfo {
      * Creates a new GraphQueryInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphQueryInfo {
-        const $$createField3_0 = $$createType32;
-        const $$createField4_0 = $$createType33;
-        const $$createField6_0 = $$createType35;
-        const $$createField9_0 = $$createType37;
-        const $$createField10_0 = $$createType39;
+        const $$createField3_0 = $$createType35;
+        const $$createField4_0 = $$createType36;
+        const $$createField6_0 = $$createType38;
+        const $$createField9_0 = $$createType40;
+        const $$createField10_0 = $$createType42;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("usage" in $$parsedSource) {
             $$parsedSource["usage"] = $$createField3_0($$parsedSource["usage"]);
@@ -1656,7 +1993,7 @@ export class GraphRefreshLinksRequest {
      * Creates a new GraphRefreshLinksRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphRefreshLinksRequest {
-        const $$createField1_0 = $$createType40;
+        const $$createField1_0 = $$createType43;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -1731,72 +2068,6 @@ export enum GraphRefreshOutcome {
 };
 
 /**
- * GraphWatchRequest says what a window asks to be told of, and by which page load: see [GraphQueryService.Watch].
- */
-export class GraphWatchRequest {
-    /**
-     * Changes says what the window follows of the graph: the populations that it may read of some connections, or the neighbourhood of one resource. A window that follows the state alone,
-     * as the Settings pages do, leaves it out.
-     */
-    "changes"?: graphquery$0.WatchChanges | null;
-
-    /**
-     * State says that the window follows what the host says of the history of a connection, which is whether it records and what the host's record says of it, or, with no connection
-     * named, of every connection it may read. It never carries data, and it is told with the same nudge. A request leaves it out for a window that reads no state.
-     */
-    "state"?: graphquery$0.WatchState | null;
-
-    /**
-     * Load names the page load that asks: an identifier the page made when it loaded and keeps until it is gone, which every watch of a page carries. The watches of one load are let go
-     * together, when the page lets go of the last or when the host is told that the load was replaced.
-     */
-    "load": string;
-
-    /**
-     * Replaces names the load this one took the place of, when the page knows it: the same tab, loaded again. The watches that load left behind are let go, so that a window that is
-     * reloaded does not leave a watch for each reload.
-     */
-    "replaces": string;
-
-    /**
-     * Cursor continues a watch that ended, or one that another page held: the cursor that a delta of a watch of the same changes gave. The watch then begins where that watch left
-     * off, and its first nudge says so at once. It is empty for a watch that begins now, and for one that follows no changes.
-     */
-    "cursor": string;
-
-    /** Creates a new GraphWatchRequest instance. */
-    constructor($$source: Partial<GraphWatchRequest> = {}) {
-        if (!("load" in $$source)) {
-            this["load"] = "";
-        }
-        if (!("replaces" in $$source)) {
-            this["replaces"] = "";
-        }
-        if (!("cursor" in $$source)) {
-            this["cursor"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new GraphWatchRequest instance from a string or object.
-     */
-    static createFrom($$source: any = {}): GraphWatchRequest {
-        const $$createField0_0 = $$createType42;
-        const $$createField1_0 = $$createType44;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("changes" in $$parsedSource) {
-            $$parsedSource["changes"] = $$createField0_0($$parsedSource["changes"]);
-        }
-        if ("state" in $$parsedSource) {
-            $$parsedSource["state"] = $$createField1_0($$parsedSource["state"]);
-        }
-        return new GraphWatchRequest($$parsedSource as Partial<GraphWatchRequest>);
-    }
-}
-
-/**
  * HostConnectionMetadata adds transport identity without changing SDK-owned facts.
  * A provider-wide event omits ConnectionID and Snapshot.
  */
@@ -1832,7 +2103,7 @@ export class HostConnectionMetadata {
      * Creates a new HostConnectionMetadata instance from a string or object.
      */
     static createFrom($$source: any = {}): HostConnectionMetadata {
-        const $$createField6_0 = $$createType46;
+        const $$createField6_0 = $$createType45;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("snapshot" in $$parsedSource) {
             $$parsedSource["snapshot"] = $$createField6_0($$parsedSource["snapshot"]);
@@ -1861,7 +2132,7 @@ export class HostEnumerateRequest {
      * Creates a new HostEnumerateRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): HostEnumerateRequest {
-        const $$createField1_0 = $$createType47;
+        const $$createField1_0 = $$createType46;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("request" in $$parsedSource) {
             $$parsedSource["request"] = $$createField1_0($$parsedSource["request"]);
@@ -1890,45 +2161,12 @@ export class HostGetRequest {
      * Creates a new HostGetRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): HostGetRequest {
-        const $$createField1_0 = $$createType48;
+        const $$createField1_0 = $$createType47;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("request" in $$parsedSource) {
             $$parsedSource["request"] = $$createField1_0($$parsedSource["request"]);
         }
         return new HostGetRequest($$parsedSource as Partial<HostGetRequest>);
-    }
-}
-
-export class HostSourcePage {
-    "records": viewdata$0.HostRecord[];
-    "sourcePage": SourcePageMetadata;
-
-    /** Creates a new HostSourcePage instance. */
-    constructor($$source: Partial<HostSourcePage> = {}) {
-        if (!("records" in $$source)) {
-            this["records"] = [];
-        }
-        if (!("sourcePage" in $$source)) {
-            this["sourcePage"] = (new SourcePageMetadata());
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new HostSourcePage instance from a string or object.
-     */
-    static createFrom($$source: any = {}): HostSourcePage {
-        const $$createField0_0 = $$createType50;
-        const $$createField1_0 = $$createType51;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("records" in $$parsedSource) {
-            $$parsedSource["records"] = $$createField0_0($$parsedSource["records"]);
-        }
-        if ("sourcePage" in $$parsedSource) {
-            $$parsedSource["sourcePage"] = $$createField1_0($$parsedSource["sourcePage"]);
-        }
-        return new HostSourcePage($$parsedSource as Partial<HostSourcePage>);
     }
 }
 
@@ -1960,8 +2198,8 @@ export class HostSourceStateEvent {
      * Creates a new HostSourceStateEvent instance from a string or object.
      */
     static createFrom($$source: any = {}): HostSourceStateEvent {
-        const $$createField1_0 = $$createType40;
-        const $$createField3_0 = $$createType52;
+        const $$createField1_0 = $$createType43;
+        const $$createField3_0 = $$createType48;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -1993,8 +2231,8 @@ export class HostSourceStates {
      * Creates a new HostSourceStates instance from a string or object.
      */
     static createFrom($$source: any = {}): HostSourceStates {
-        const $$createField0_0 = $$createType40;
-        const $$createField1_0 = $$createType53;
+        const $$createField0_0 = $$createType43;
+        const $$createField1_0 = $$createType49;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField0_0($$parsedSource["route"]);
@@ -2003,6 +2241,76 @@ export class HostSourceStates {
             $$parsedSource["types"] = $$createField1_0($$parsedSource["types"]);
         }
         return new HostSourceStates($$parsedSource as Partial<HostSourceStates>);
+    }
+}
+
+/**
+ * LabelAnswer is one of the three answers.
+ */
+export enum LabelAnswer {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    LabelYes = "yes",
+    LabelNo = "no",
+    LabelUnknown = "unknown",
+};
+
+/**
+ * LabelTest asks whether a resource has a label, or has it with a value.
+ */
+export class LabelTest {
+    "label": string;
+    "equals"?: string | null;
+
+    /** Creates a new LabelTest instance. */
+    constructor($$source: Partial<LabelTest> = {}) {
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new LabelTest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): LabelTest {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new LabelTest($$parsedSource as Partial<LabelTest>);
+    }
+}
+
+/**
+ * LinkedChangedPayload names the connection of an [EventLinkedChanged].
+ */
+export class LinkedChangedPayload {
+    /**
+     * Both are empty in what a page of a browser is told: any connection may have changed.
+     */
+    "pluginID": string;
+    "connectionID": string;
+
+    /** Creates a new LinkedChangedPayload instance. */
+    constructor($$source: Partial<LinkedChangedPayload> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("connectionID" in $$source)) {
+            this["connectionID"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new LinkedChangedPayload instance from a string or object.
+     */
+    static createFrom($$source: any = {}): LinkedChangedPayload {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new LinkedChangedPayload($$parsedSource as Partial<LinkedChangedPayload>);
     }
 }
 
@@ -2081,7 +2389,7 @@ export class ObservedResourceKindHints {
      * Creates a new ObservedResourceKindHints instance from a string or object.
      */
     static createFrom($$source: any = {}): ObservedResourceKindHints {
-        const $$createField0_0 = $$createType6;
+        const $$createField0_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("priorities" in $$parsedSource) {
             $$parsedSource["priorities"] = $$createField0_0($$parsedSource["priorities"]);
@@ -2179,8 +2487,8 @@ export class ObservedResourceResolution {
      * Creates a new ObservedResourceResolution instance from a string or object.
      */
     static createFrom($$source: any = {}): ObservedResourceResolution {
-        const $$createField10_0 = $$createType18;
-        const $$createField11_0 = $$createType40;
+        const $$createField10_0 = $$createType21;
+        const $$createField11_0 = $$createType43;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField10_0($$parsedSource["reference"]);
@@ -2214,8 +2522,8 @@ export class ObservedResourceScope {
      * Creates a new ObservedResourceScope instance from a string or object.
      */
     static createFrom($$source: any = {}): ObservedResourceScope {
-        const $$createField4_0 = $$createType55;
-        const $$createField5_0 = $$createType57;
+        const $$createField4_0 = $$createType51;
+        const $$createField5_0 = $$createType53;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("rankingContext" in $$parsedSource) {
             $$parsedSource["rankingContext"] = $$createField4_0($$parsedSource["rankingContext"]);
@@ -2268,12 +2576,45 @@ export class ObservedResourceSearchResult {
      * Creates a new ObservedResourceSearchResult instance from a string or object.
      */
     static createFrom($$source: any = {}): ObservedResourceSearchResult {
-        const $$createField0_0 = $$createType59;
+        const $$createField0_0 = $$createType55;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("hits" in $$parsedSource) {
             $$parsedSource["hits"] = $$createField0_0($$parsedSource["hits"]);
         }
         return new ObservedResourceSearchResult($$parsedSource as Partial<ObservedResourceSearchResult>);
+    }
+}
+
+/**
+ * PluginGraphCaller names the page that asks: the plugin it is a page of. It is an attribution and no proof (see [PluginGraphService]).
+ */
+export class PluginGraphCaller {
+    "plugin": string;
+
+    /**
+     * Subject is the resource of the page that the plugin contributes to, and nil for the plugin's own page.
+     */
+    "subject"?: graphquery$0.Target | null;
+
+    /** Creates a new PluginGraphCaller instance. */
+    constructor($$source: Partial<PluginGraphCaller> = {}) {
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PluginGraphCaller instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PluginGraphCaller {
+        const $$createField1_0 = $$createType56;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("subject" in $$parsedSource) {
+            $$parsedSource["subject"] = $$createField1_0($$parsedSource["subject"]);
+        }
+        return new PluginGraphCaller($$parsedSource as Partial<PluginGraphCaller>);
     }
 }
 
@@ -2307,8 +2648,8 @@ export class ResolveReferenceRequest {
      * Creates a new ResolveReferenceRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): ResolveReferenceRequest {
-        const $$createField0_0 = $$createType40;
-        const $$createField2_0 = $$createType61;
+        const $$createField0_0 = $$createType43;
+        const $$createField2_0 = $$createType58;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField0_0($$parsedSource["route"]);
@@ -2345,7 +2686,7 @@ export class ResolveTargetRequest {
      * Creates a new ResolveTargetRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): ResolveTargetRequest {
-        const $$createField0_0 = $$createType40;
+        const $$createField0_0 = $$createType43;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField0_0($$parsedSource["route"]);
@@ -2394,9 +2735,9 @@ export class ResolvedReference {
      * Creates a new ResolvedReference instance from a string or object.
      */
     static createFrom($$source: any = {}): ResolvedReference {
-        const $$createField0_0 = $$createType18;
-        const $$createField1_0 = $$createType40;
-        const $$createField6_0 = $$createType62;
+        const $$createField0_0 = $$createType21;
+        const $$createField1_0 = $$createType43;
+        const $$createField6_0 = $$createType59;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
@@ -2439,8 +2780,8 @@ export class ResolvedTarget {
      * Creates a new ResolvedTarget instance from a string or object.
      */
     static createFrom($$source: any = {}): ResolvedTarget {
-        const $$createField1_0 = $$createType63;
-        const $$createField2_0 = $$createType62;
+        const $$createField1_0 = $$createType60;
+        const $$createField2_0 = $$createType59;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField1_0($$parsedSource["target"]);
@@ -2475,7 +2816,7 @@ export class SchemaFieldsRequest {
      * Creates a new SchemaFieldsRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaFieldsRequest {
-        const $$createField1_0 = $$createType65;
+        const $$createField1_0 = $$createType62;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("path" in $$parsedSource) {
             $$parsedSource["path"] = $$createField1_0($$parsedSource["path"]);
@@ -2527,8 +2868,8 @@ export class SchemaFieldsResult {
      * Creates a new SchemaFieldsResult instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaFieldsResult {
-        const $$createField6_0 = $$createType66;
-        const $$createField7_0 = $$createType68;
+        const $$createField6_0 = $$createType63;
+        const $$createField7_0 = $$createType65;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("overlay" in $$parsedSource) {
             $$parsedSource["overlay"] = $$createField6_0($$parsedSource["overlay"]);
@@ -2572,6 +2913,184 @@ export class ScopeValuesChangedPayload {
     }
 }
 
+/**
+ * ShownAnswers are the answers about one resource: one for each label test, and the host's reading of the resource, which
+ * is nil while the host holds none of it in the asking connection.
+ */
+export class ShownAnswers {
+    "labels": LabelAnswer[];
+    "resource": ShownResource | null;
+
+    /** Creates a new ShownAnswers instance. */
+    constructor($$source: Partial<ShownAnswers> = {}) {
+        if (!("labels" in $$source)) {
+            this["labels"] = [];
+        }
+        if (!("resource" in $$source)) {
+            this["resource"] = null;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ShownAnswers instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ShownAnswers {
+        const $$createField0_0 = $$createType66;
+        const $$createField1_0 = $$createType68;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("labels" in $$parsedSource) {
+            $$parsedSource["labels"] = $$createField0_0($$parsedSource["labels"]);
+        }
+        if ("resource" in $$parsedSource) {
+            $$parsedSource["resource"] = $$createField1_0($$parsedSource["resource"]);
+        }
+        return new ShownAnswers($$parsedSource as Partial<ShownAnswers>);
+    }
+}
+
+/**
+ * ShownAsk is one resource a window asks about: the count of the ask in the life of its page, the label tests and the
+ * names of the facts to tell with the reading.
+ */
+export class ShownAsk {
+    "key": string;
+    "number": number;
+    "tests": LabelTest[];
+    "facts": string[];
+
+    /** Creates a new ShownAsk instance. */
+    constructor($$source: Partial<ShownAsk> = {}) {
+        if (!("key" in $$source)) {
+            this["key"] = "";
+        }
+        if (!("number" in $$source)) {
+            this["number"] = 0;
+        }
+        if (!("tests" in $$source)) {
+            this["tests"] = [];
+        }
+        if (!("facts" in $$source)) {
+            this["facts"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ShownAsk instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ShownAsk {
+        const $$createField2_0 = $$createType70;
+        const $$createField3_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("tests" in $$parsedSource) {
+            $$parsedSource["tests"] = $$createField2_0($$parsedSource["tests"]);
+        }
+        if ("facts" in $$parsedSource) {
+            $$parsedSource["facts"] = $$createField3_0($$parsedSource["facts"]);
+        }
+        return new ShownAsk($$parsedSource as Partial<ShownAsk>);
+    }
+}
+
+/**
+ * ShownChange is the payload of EventShownChanged.
+ */
+export class ShownChange {
+    "pluginId": string;
+    "connectionId": string;
+    "key": string;
+
+    /** Creates a new ShownChange instance. */
+    constructor($$source: Partial<ShownChange> = {}) {
+        if (!("pluginId" in $$source)) {
+            this["pluginId"] = "";
+        }
+        if (!("connectionId" in $$source)) {
+            this["connectionId"] = "";
+        }
+        if (!("key" in $$source)) {
+            this["key"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ShownChange instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ShownChange {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ShownChange($$parsedSource as Partial<ShownChange>);
+    }
+}
+
+/**
+ * ShownResource is the host's reading of a resource it holds.
+ */
+export class ShownResource {
+    /**
+     * Reference is the address and the incarnation the host holds at the key.
+     */
+    "reference": resourcev2$0.ResourceReference;
+
+    /**
+     * Name is what the host calls the object: the plugin's name for it where that may be told, else its id. It is absent
+     * where it is longer than a fact may be.
+     */
+    "name"?: string;
+
+    /**
+     * Scope is "<dimension>=<value>" in the order of the type's identity dimensions, and nil where a fact could not carry it.
+     */
+    "scope": string[];
+
+    /**
+     * Version is the representation the object was served in.
+     */
+    "version"?: string;
+
+    /**
+     * Facts are those of the named facts that the object has: a text, a number or a list of texts. None is told of a type
+     * that is sensitive or hidden from agents.
+     */
+    "facts"?: { [_ in string]?: any };
+
+    /** Creates a new ShownResource instance. */
+    constructor($$source: Partial<ShownResource> = {}) {
+        if (!("reference" in $$source)) {
+            this["reference"] = (new resourcev2$0.ResourceReference());
+        }
+        if (!("scope" in $$source)) {
+            this["scope"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ShownResource instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ShownResource {
+        const $$createField0_0 = $$createType21;
+        const $$createField2_0 = $$createType0;
+        const $$createField4_0 = $$createType71;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("reference" in $$parsedSource) {
+            $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
+        }
+        if ("scope" in $$parsedSource) {
+            $$parsedSource["scope"] = $$createField2_0($$parsedSource["scope"]);
+        }
+        if ("facts" in $$parsedSource) {
+            $$parsedSource["facts"] = $$createField4_0($$parsedSource["facts"]);
+        }
+        return new ShownResource($$parsedSource as Partial<ShownResource>);
+    }
+}
+
 export class SourcePageMetadata {
     "nextCursor"?: string | null;
     "count": resourcev2$0.Count;
@@ -2598,7 +3117,7 @@ export class SourcePageMetadata {
      * Creates a new SourcePageMetadata instance from a string or object.
      */
     static createFrom($$source: any = {}): SourcePageMetadata {
-        const $$createField1_0 = $$createType7;
+        const $$createField1_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("count" in $$parsedSource) {
             $$parsedSource["count"] = $$createField1_0($$parsedSource["count"]);
@@ -2680,7 +3199,7 @@ export class TargetEditorSchemaResult {
      * Creates a new TargetEditorSchemaResult instance from a string or object.
      */
     static createFrom($$source: any = {}): TargetEditorSchemaResult {
-        const $$createField8_0 = $$createType10;
+        const $$createField8_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("document" in $$parsedSource) {
             $$parsedSource["document"] = $$createField8_0($$parsedSource["document"]);
@@ -2689,73 +3208,153 @@ export class TargetEditorSchemaResult {
     }
 }
 
+/**
+ * WindowCatalog is the catalog a window is answered: the plugin's, as the host admits it, and what the host found in
+ * the schemas of its types.
+ */
+export class WindowCatalog {
+    "catalog": resourcev2$0.Catalog;
+
+    /**
+     * WriteOnly holds the types whose write-only places the host knows, by type: a type with none has an empty entry. A
+     * type that is not here is one the host cannot yet say it of. It is what the host's screens do not draw, not an
+     * access boundary: a record holds what it held.
+     */
+    "writeOnly"?: { [_ in string]?: resourcecatalog$0.WriteOnly };
+
+    /** Creates a new WindowCatalog instance. */
+    constructor($$source: Partial<WindowCatalog> = {}) {
+        if (!("catalog" in $$source)) {
+            this["catalog"] = null;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new WindowCatalog instance from a string or object.
+     */
+    static createFrom($$source: any = {}): WindowCatalog {
+        const $$createField1_0 = $$createType73;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("writeOnly" in $$parsedSource) {
+            $$parsedSource["writeOnly"] = $$createField1_0($$parsedSource["writeOnly"]);
+        }
+        return new WindowCatalog($$parsedSource as Partial<WindowCatalog>);
+    }
+}
+
+/**
+ * WindowSourcePage is a [HostSourcePage] as the window that read it is told it.
+ */
+export class WindowSourcePage {
+    "records": viewdata$0.ReadRecord[];
+    "sourcePage": SourcePageMetadata;
+
+    /** Creates a new WindowSourcePage instance. */
+    constructor($$source: Partial<WindowSourcePage> = {}) {
+        if (!("records" in $$source)) {
+            this["records"] = [];
+        }
+        if (!("sourcePage" in $$source)) {
+            this["sourcePage"] = (new SourcePageMetadata());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new WindowSourcePage instance from a string or object.
+     */
+    static createFrom($$source: any = {}): WindowSourcePage {
+        const $$createField0_0 = $$createType75;
+        const $$createField1_0 = $$createType76;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("records" in $$parsedSource) {
+            $$parsedSource["records"] = $$createField0_0($$parsedSource["records"]);
+        }
+        if ("sourcePage" in $$parsedSource) {
+            $$parsedSource["sourcePage"] = $$createField1_0($$parsedSource["sourcePage"]);
+        }
+        return new WindowSourcePage($$parsedSource as Partial<WindowSourcePage>);
+    }
+}
+
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
-const $$createType1 = types$0.Connection.createFrom;
-const $$createType2 = $Create.Nullable($$createType1);
-const $$createType3 = ConnectionProfile.createFrom;
-const $$createType4 = apperror$0.AppError.createFrom;
+const $$createType1 = ColumnLabel.createFrom;
+const $$createType2 = $Create.Array($$createType1);
+const $$createType3 = $Create.Array($$createType0);
+const $$createType4 = derived$0.ConnectionLook.createFrom;
 const $$createType5 = $Create.Nullable($$createType4);
-const $$createType6 = $Create.Map($Create.Any, $Create.Any);
-const $$createType7 = resourcev2$0.Count.createFrom;
-const $$createType8 = $Create.Map($Create.Any, $$createType7);
-const $$createType9 = EditorSchemaDocument.createFrom;
-const $$createType10 = $Create.Nullable($$createType9);
-const $$createType11 = $Create.Map($Create.Any, $Create.Any);
-const $$createType12 = $Create.Array($$createType11);
-const $$createType13 = ExtensionReadPage.createFrom;
-const $$createType14 = $Create.Nullable($$createType13);
-const $$createType15 = FiniteQueryRow.createFrom;
-const $$createType16 = $Create.Array($$createType15);
-const $$createType17 = FiniteQuerySource.createFrom;
-const $$createType18 = resourcev2$0.ResourceReference.createFrom;
-const $$createType19 = resourcev2$0.Representation.createFrom;
-const $$createType20 = query$0.ProjectedValue.createFrom;
-const $$createType21 = $Create.Map($Create.Any, $$createType20);
-const $$createType22 = graphquery$0.Target.createFrom;
-const $$createType23 = GraphHistoryCoveredConnection.createFrom;
-const $$createType24 = $Create.Array($$createType23);
-const $$createType25 = GraphHistoryOlderDetails.createFrom;
-const $$createType26 = $Create.Array($$createType25);
-const $$createType27 = GraphHistoryOlderDetailsQuestion.createFrom;
-const $$createType28 = $Create.Array($$createType27);
-const $$createType29 = $Create.Nullable($$createType25);
-const $$createType30 = GraphHistoryRecordedType.createFrom;
+const $$createType6 = derived$0.VisualStyle.createFrom;
+const $$createType7 = $Create.Nullable($$createType6);
+const $$createType8 = types$0.Connection.createFrom;
+const $$createType9 = $Create.Nullable($$createType8);
+const $$createType10 = ConnectionProfile.createFrom;
+const $$createType11 = apperror$0.AppError.createFrom;
+const $$createType12 = $Create.Nullable($$createType11);
+const $$createType13 = $Create.Map($Create.Any, $Create.Any);
+const $$createType14 = resourcev2$0.Count.createFrom;
+const $$createType15 = $Create.Map($Create.Any, $$createType14);
+const $$createType16 = EditorSchemaDocument.createFrom;
+const $$createType17 = $Create.Nullable($$createType16);
+const $$createType18 = FiniteQueryRow.createFrom;
+const $$createType19 = $Create.Array($$createType18);
+const $$createType20 = FiniteQuerySource.createFrom;
+const $$createType21 = resourcev2$0.ResourceReference.createFrom;
+const $$createType22 = resourcev2$0.Representation.createFrom;
+const $$createType23 = query$0.ProjectedValue.createFrom;
+const $$createType24 = $Create.Map($Create.Any, $$createType23);
+const $$createType25 = graphquery$0.Target.createFrom;
+const $$createType26 = GraphHistoryCoveredConnection.createFrom;
+const $$createType27 = $Create.Array($$createType26);
+const $$createType28 = GraphHistoryOlderDetails.createFrom;
+const $$createType29 = $Create.Array($$createType28);
+const $$createType30 = GraphHistoryOlderDetailsQuestion.createFrom;
 const $$createType31 = $Create.Array($$createType30);
-const $$createType32 = graphquery$0.Usage.createFrom;
-const $$createType33 = graphquery$0.Size.createFrom;
-const $$createType34 = graphquery$0.Setting.createFrom;
-const $$createType35 = $Create.Array($$createType34);
-const $$createType36 = graphquery$0.Skipped.createFrom;
-const $$createType37 = $Create.Array($$createType36);
-const $$createType38 = GraphHistoryRecording.createFrom;
-const $$createType39 = $Create.Nullable($$createType38);
-const $$createType40 = resourcev2$0.AccessRoute.createFrom;
-const $$createType41 = graphquery$0.WatchChanges.createFrom;
+const $$createType32 = $Create.Nullable($$createType28);
+const $$createType33 = GraphHistoryRecordedType.createFrom;
+const $$createType34 = $Create.Array($$createType33);
+const $$createType35 = graphquery$0.Usage.createFrom;
+const $$createType36 = graphquery$0.Size.createFrom;
+const $$createType37 = graphquery$0.Setting.createFrom;
+const $$createType38 = $Create.Array($$createType37);
+const $$createType39 = graphquery$0.Skipped.createFrom;
+const $$createType40 = $Create.Array($$createType39);
+const $$createType41 = GraphHistoryRecording.createFrom;
 const $$createType42 = $Create.Nullable($$createType41);
-const $$createType43 = graphquery$0.WatchState.createFrom;
-const $$createType44 = $Create.Nullable($$createType43);
-const $$createType45 = resourcev2$0.ConnectionMetadataSnapshot.createFrom;
-const $$createType46 = $Create.Nullable($$createType45);
-const $$createType47 = resourcev2$0.EnumerateRequest.createFrom;
-const $$createType48 = resourcev2$0.GetRequest.createFrom;
-const $$createType49 = viewdata$0.HostRecord.createFrom;
-const $$createType50 = $Create.Array($$createType49);
-const $$createType51 = SourcePageMetadata.createFrom;
-const $$createType52 = viewdata$0.HostSourceStatus.createFrom;
+const $$createType43 = resourcev2$0.AccessRoute.createFrom;
+const $$createType44 = resourcev2$0.ConnectionMetadataSnapshot.createFrom;
+const $$createType45 = $Create.Nullable($$createType44);
+const $$createType46 = resourcev2$0.EnumerateRequest.createFrom;
+const $$createType47 = resourcev2$0.GetRequest.createFrom;
+const $$createType48 = viewdata$0.HostSourceStatus.createFrom;
+const $$createType49 = $Create.Map($Create.Any, $$createType48);
+const $$createType50 = ObservedResourceRankingContext.createFrom;
+const $$createType51 = $Create.Nullable($$createType50);
+const $$createType52 = ObservedResourceKindHints.createFrom;
 const $$createType53 = $Create.Map($Create.Any, $$createType52);
-const $$createType54 = ObservedResourceRankingContext.createFrom;
-const $$createType55 = $Create.Nullable($$createType54);
-const $$createType56 = ObservedResourceKindHints.createFrom;
-const $$createType57 = $Create.Map($Create.Any, $$createType56);
-const $$createType58 = ObservedResourceHit.createFrom;
-const $$createType59 = $Create.Array($$createType58);
-const $$createType60 = resourcev2$0.ScopeEntry.createFrom;
-const $$createType61 = $Create.Array($$createType60);
-const $$createType62 = AuthorityEvidence.createFrom;
-const $$createType63 = resourcev2$0.ReadTarget.createFrom;
-const $$createType64 = resourcecatalog$0.PathSegment.createFrom;
+const $$createType54 = ObservedResourceHit.createFrom;
+const $$createType55 = $Create.Array($$createType54);
+const $$createType56 = $Create.Nullable($$createType25);
+const $$createType57 = resourcev2$0.ScopeEntry.createFrom;
+const $$createType58 = $Create.Array($$createType57);
+const $$createType59 = AuthorityEvidence.createFrom;
+const $$createType60 = resourcev2$0.ReadTarget.createFrom;
+const $$createType61 = resourcecatalog$0.PathSegment.createFrom;
+const $$createType62 = $Create.Array($$createType61);
+const $$createType63 = resourcecatalog$0.TypeOverlay.createFrom;
+const $$createType64 = resourcecatalog$0.FieldInfo.createFrom;
 const $$createType65 = $Create.Array($$createType64);
-const $$createType66 = resourcecatalog$0.TypeOverlay.createFrom;
-const $$createType67 = resourcecatalog$0.FieldInfo.createFrom;
-const $$createType68 = $Create.Array($$createType67);
+const $$createType66 = $Create.Array($Create.Any);
+const $$createType67 = ShownResource.createFrom;
+const $$createType68 = $Create.Nullable($$createType67);
+const $$createType69 = LabelTest.createFrom;
+const $$createType70 = $Create.Array($$createType69);
+const $$createType71 = $Create.Map($Create.Any, $Create.Any);
+const $$createType72 = resourcecatalog$0.WriteOnly.createFrom;
+const $$createType73 = $Create.Map($Create.Any, $$createType72);
+const $$createType74 = viewdata$0.ReadRecord.createFrom;
+const $$createType75 = $Create.Array($$createType74);
+const $$createType76 = SourcePageMetadata.createFrom;

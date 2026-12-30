@@ -4,8 +4,13 @@ import { createPasteGuard } from './pasteGuard';
 // The question a paste asks (#697 step 5): ONE question is on screen at a time, and the person's answer is for it. The text is held until the person says Paste, Paste as one line or Cancel; what is sent goes through the callback
 // the terminal gave, which is the emulator's one paste path. A question that comes while another is on screen waits, in the order it came; one whose terminal was closed meanwhile is dropped.
 
-const ask = (guard: ReturnType<typeof createPasteGuard>, text: string, send = vi.fn(), name = 'zsh') => {
-  guard.ask({ text, name, send });
+const ask = (
+  guard: ReturnType<typeof createPasteGuard>,
+  text: string,
+  send = vi.fn(),
+  name = 'zsh',
+) => {
+  guard.ask({ text, name, of: undefined, send });
   return send;
 };
 
@@ -14,7 +19,10 @@ describe('the paste question', () => {
     const guard = createPasteGuard();
     expect(guard.getSnapshot()).toBeNull();
     ask(guard, 'one\ntwo\nthree\nfour');
-    expect(guard.getSnapshot()).toMatchObject({ name: 'zsh', preview: { lines: ['one', 'two', 'three'], more: 1, total: 4 } });
+    expect(guard.getSnapshot()).toMatchObject({
+      name: 'zsh',
+      preview: { lines: ['one', 'two', 'three'], more: 1, total: 4 },
+    });
   });
 
   it('sends the text as it was for Paste, and the question is gone', () => {
@@ -66,8 +74,8 @@ describe('the paste question', () => {
     const guard = createPasteGuard();
     const gone = vi.fn();
     const stays = vi.fn();
-    guard.ask({ text: 'a\nb', name: 'gone', send: gone, owner: 'g' });
-    guard.ask({ text: 'c\nd', name: 'stays', send: stays, owner: 's' });
+    guard.ask({ text: 'a\nb', name: 'gone', of: undefined, send: gone, owner: 'g' });
+    guard.ask({ text: 'c\nd', name: 'stays', of: undefined, send: stays, owner: 's' });
     guard.drop('g');
     expect(guard.getSnapshot()?.name).toBe('stays');
     guard.paste();

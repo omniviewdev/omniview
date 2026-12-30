@@ -47,6 +47,16 @@ for (const channel of ['omniview', 'omniview-nightly']) {
       ['  depends_on macos: :ventura'],
     );
   });
+
+  test(`${channel}: keep auto_updates so Homebrew leaves in-app updates alone`, () => {
+    const input = source(channel).replace('  app ', '  auto_updates true\n\n  app ');
+    const result = updateCask(input, '0.26.0', sha);
+    assert.deepEqual(
+      result.split('\n').filter((line) => line.includes('auto_updates')),
+      ['  auto_updates true'],
+    );
+    assert.match(result, /^ {2}version "0\.26\.0"$/m);
+  });
 }
 
 test('reject invalid release data and ambiguous cask ownership', () => {
@@ -55,14 +65,37 @@ test('reject invalid release data and ambiguous cask ownership', () => {
   }
   assert.throws(() => updateCask(source('omniview'), '0.8.0', 'broken'), Error);
   for (const stanza of ['version', 'sha256', 'app']) {
-    const line = source('omniview').split('\n').find((value) => value.startsWith(`  ${stanza} `));
+    const line = source('omniview')
+      .split('\n')
+      .find((value) => value.startsWith(`  ${stanza} `));
     assert.throws(() => updateCask(source('omniview').replace(line, ''), '0.8.0', sha), Error);
-    assert.throws(() => updateCask(source('omniview').replace(line, `${line}\n${line}`), '0.8.0', sha), Error);
+    assert.throws(
+      () => updateCask(source('omniview').replace(line, `${line}\n${line}`), '0.8.0', sha),
+      Error,
+    );
   }
-  assert.throws(() => updateCask(source('omniview').replace('Omniview.app', 'Other.app'), '0.8.0', sha), Error);
-  assert.throws(() => updateCask(source('omniview').replace('  app ', '  binary "wrong"\n  app '), '0.8.0', sha), Error);
-  assert.throws(() => updateCask(source('omniview').replace('  app ', `${cli}\n${cli}\n  app `), '0.8.0', sha), Error);
-  assert.throws(() => updateCask(source('omniview').replace('darwin_universal.dmg', 'darwin_arm64.dmg'), '0.8.0', sha), Error);
+  assert.throws(
+    () => updateCask(source('omniview').replace('Omniview.app', 'Other.app'), '0.8.0', sha),
+    Error,
+  );
+  assert.throws(
+    () =>
+      updateCask(source('omniview').replace('  app ', '  binary "wrong"\n  app '), '0.8.0', sha),
+    Error,
+  );
+  assert.throws(
+    () => updateCask(source('omniview').replace('  app ', `${cli}\n${cli}\n  app `), '0.8.0', sha),
+    Error,
+  );
+  assert.throws(
+    () =>
+      updateCask(
+        source('omniview').replace('darwin_universal.dmg', 'darwin_arm64.dmg'),
+        '0.8.0',
+        sha,
+      ),
+    Error,
+  );
 });
 
 test('publication command leaves precise unsupported tap policy untouched', () => {
@@ -70,11 +103,16 @@ test('publication command leaves precise unsupported tap policy untouched', () =
   const file = join(directory, 'omniview.rb');
   try {
     for (const minimum of ['13.3', '13.3.1', '26.0.1']) {
-      const original = source('omniview').replace('  app ', `  depends_on macos: ">= ${minimum}"\n  app `);
+      const original = source('omniview').replace(
+        '  app ',
+        `  depends_on macos: ">= ${minimum}"\n  app `,
+      );
       writeFileSync(file, original);
-      const command = spawnSync(process.execPath, [
-        fileURLToPath(new URL('./update-cask.mjs', import.meta.url)), file, '0.27.1', sha,
-      ], { encoding: 'utf8' });
+      const command = spawnSync(
+        process.execPath,
+        [fileURLToPath(new URL('./update-cask.mjs', import.meta.url)), file, '0.27.1', sha],
+        { encoding: 'utf8' },
+      );
       assert.notEqual(command.status, 0);
       assert.equal(readFileSync(file, 'utf8'), original);
     }

@@ -11,6 +11,16 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
+// lists publishes connections as a list of the plugin that has them with another configuration does.
+func lists(ctrl *controller, pluginID string, listed ...types.Connection) {
+	for _, connection := range listed {
+		ctrl.removeRetiredConnection(pluginID, connection.ID)
+	}
+	ctrl.connsMu.Lock()
+	ctrl.connections[pluginID] = listed
+	ctrl.connsMu.Unlock()
+}
+
 func TestScheduleAutoConnect_StartsEligibleConnection(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 
@@ -35,6 +45,7 @@ func TestScheduleAutoConnect_StartsEligibleConnection(t *testing.T) {
 		},
 	}
 
+	lists(ctrl, "p1", conn)
 	ctrl.scheduleAutoConnect("p1", []types.Connection{conn}, types.ConnectionAutoConnectTriggerPluginStart)
 
 	require.Eventually(t, func() bool { return starts.Load() == 1 }, time.Second, 10*time.Millisecond)
@@ -115,6 +126,7 @@ func TestScheduleAutoConnect_RetryNoneAttemptsOnce(t *testing.T) {
 		},
 	}
 
+	lists(ctrl, "p1", conn)
 	ctrl.scheduleAutoConnect("p1", []types.Connection{conn}, types.ConnectionAutoConnectTriggerPluginStart)
 	require.Eventually(t, func() bool { return starts.Load() == 1 }, time.Second, 10*time.Millisecond)
 
@@ -148,6 +160,7 @@ func TestScheduleAutoConnect_RetryOnChangeAttemptsOnSignatureChange(t *testing.T
 		},
 	}
 
+	lists(ctrl, "p1", conn)
 	ctrl.scheduleAutoConnect("p1", []types.Connection{conn}, types.ConnectionAutoConnectTriggerPluginStart)
 	require.Eventually(t, func() bool { return starts.Load() == 1 }, time.Second, 10*time.Millisecond)
 
@@ -156,6 +169,7 @@ func TestScheduleAutoConnect_RetryOnChangeAttemptsOnSignatureChange(t *testing.T
 	require.EqualValues(t, 1, starts.Load())
 
 	conn.Data["docker_host"] = "unix:///tmp/docker.sock"
+	lists(ctrl, "p1", conn)
 	ctrl.scheduleAutoConnect("p1", []types.Connection{conn}, types.ConnectionAutoConnectTriggerPluginStart)
 	require.Eventually(t, func() bool { return starts.Load() == 2 }, time.Second, 10*time.Millisecond)
 }

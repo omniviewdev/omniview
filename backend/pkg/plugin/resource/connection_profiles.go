@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"slices"
 	"sort"
 	"unicode/utf8"
 
@@ -35,6 +36,10 @@ type ConnectionProfile struct {
 	Source     string            `json:"source"`
 	Connection *types.Connection `json:"connection,omitempty"`
 	Active     bool              `json:"active"`
+	// SignInAgain says that a sign-in was saved for this connection under an id it had before, and was not carried to it:
+	// the plugin's configuration of it is not what it was saved for. A person enters it again. A screen that asks for it
+	// shows first where the connection goes, which may not be where the old sign-in went.
+	SignInAgain bool `json:"signInAgain,omitempty"`
 }
 
 type ConnectionProfileResult struct {
@@ -67,6 +72,8 @@ type desiredConnectionProfile struct {
 	Configuration  profileConfiguration `json:"configuration"`
 	CredentialsRef string               `json:"credentialsRef,omitempty"`
 	credentials    map[string]any
+	// carried says the credentials were read from a profile saved under a former id: they are bound to that id on disk.
+	carried bool
 }
 type desiredConnectionState struct {
 	Version     uint32                     `json:"version"`
@@ -106,7 +113,7 @@ func validateDesiredConnections(state desiredConnectionState) error {
 		return errors.New("connection profiles: entry limit exceeded")
 	}
 	for _, profile := range state.Profiles {
-		if profile.Source != "manual" && profile.Source != "override" {
+		if profile.Source != profileSourceManual && profile.Source != profileSourceOverride {
 			return errors.New("connection profiles: invalid profile origin")
 		}
 		if profile.Configuration.ID == "" || !utf8.ValidString(profile.Configuration.ID) {
@@ -289,37 +296,46 @@ func syncStoreDirectory(root interface {
 	return directory.Sync()
 }
 
-func (c *controller) connectionProfileSource(ctx context.Context, pluginID string) (connectionProfileSource, error) {
+// connectionProfileSource answers what takes the profiles of a plugin, and whether the plugin states the former ids of
+// its connections.
+func (c *controller) connectionProfileSource(ctx context.Context, pluginID string) (connectionProfileSource, bool, error) {
 	provider, err := c.getProvider(pluginID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	features, err := c.providerFeatures(ctx, pluginID, provider)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if !features.Has(resourcev2.FeatureConnectionOverlay) {
-		return nil, resourcev2.NewError("UNSUPPORTED", "Explicit connection profiles are not supported by this provider.")
+		return nil, false, resourcev2.NewError("UNSUPPORTED", "Explicit connection profiles are not supported by this provider.")
 	}
 	source, ok := provider.(connectionProfileSource)
 	if !ok {
-		return nil, resourcev2.NewError("UNSUPPORTED", "Explicit connection profiles are not supported by this provider.")
+		return nil, false, resourcev2.NewError("UNSUPPORTED", "Explicit connection profiles are not supported by this provider.")
 	}
-	return source, nil
+	c.pluginsMu.RLock()
+	process := c.plugins[pluginID]
+	c.pluginsMu.RUnlock()
+	if process == nil {
+		return nil, false, resourcev2.NewError("RESET_REQUIRED", "Provider generation retired.")
+	}
+	return laidSource{connectionProfileSource: source, process: process, listing: c.profiles.listing}, features.Has(resourcev2.FeatureConnectionFormerIDs), nil
 }
 
 // replayConnectionProfiles is called after native discovery and before host
 // auto-connect. NativeConnections is authoritative; the supplied Load result may
 // already contain the SDK overlay and must never be persisted as desired state.
 func (c *controller) replayConnectionProfiles(ctx context.Context, pluginID string, loaded []types.Connection) ([]types.Connection, error) {
-	if err := c.lockProfilesQuiescent(ctx, pluginID); err != nil {
+	lock, err := c.lockProfilesQuiescent(ctx, pluginID)
+	if err != nil {
 		return nil, err
 	}
-	defer c.profilesMu.Unlock()
+	defer lock.release()
 	return c.replayConnectionProfilesLocked(ctx, pluginID, loaded)
 }
 
-// Caller holds profilesMu across native discovery and overlay replay.
+// Caller holds the profile lock across native discovery and overlay replay.
 func (c *controller) replayConnectionProfilesLocked(ctx context.Context, pluginID string, loaded []types.Connection) ([]types.Connection, error) {
 	_, generation, ctx, cleanup, err := c.operationGeneration(ctx, pluginID, resourcev2.AccessRoute{})
 	if err != nil {
@@ -337,7 +353,7 @@ func (c *controller) replayConnectionProfilesLocked(ctx context.Context, pluginI
 	if err := collectProfileCredentialOrphans(root, state); err != nil {
 		return nil, err
 	}
-	source, err := c.connectionProfileSource(ctx, pluginID)
+	source, states, err := c.connectionProfileSource(ctx, pluginID)
 	if err != nil {
 		if resourcev2.ErrorCode(err) == "UNSUPPORTED" && len(state.Profiles) == 0 && len(state.DisabledIDs) == 0 {
 			return loaded, nil
@@ -352,7 +368,8 @@ func (c *controller) replayConnectionProfilesLocked(ctx context.Context, pluginI
 	if err != nil {
 		return nil, err
 	}
-	routes, retire := profileConnectionChanges(current, native, state)
+	effectiveState := claimsOfFormerIDs(native, states).resolve(state).state
+	routes, retire := profileConnectionChanges(current, native, effectiveState)
 	release, err := c.beginConfigurationChanges(ctx, pluginID, generation, routes, retire)
 	if err != nil {
 		return nil, err
@@ -360,14 +377,15 @@ func (c *controller) replayConnectionProfilesLocked(ctx context.Context, pluginI
 	if release != nil {
 		defer release()
 	}
-	if err := source.ApplyConnectionOverlay(ctx, state.overlay()); err != nil {
-		return nil, err
+	if applyErr := source.ApplyConnectionOverlay(ctx, effectiveState.overlay()); applyErr != nil {
+		return nil, applyErr
 	}
 	return c.refreshProfileConnections(ctx, pluginID, source, generation)
 }
 
 func (c *controller) refreshProfileConnections(ctx context.Context, pluginID string, source connectionProfileSource, generation *pluginState) ([]types.Connection, error) {
-	native, err := source.NativeConnections(ctx)
+	// What the plugin lists itself is read on both sides of the list: a list is published with the one it was made of.
+	before, err := source.NativeConnections(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -375,10 +393,23 @@ func (c *controller) refreshProfileConnections(ctx context.Context, pluginID str
 	if err != nil {
 		return nil, err
 	}
-	if err := c.publishProfileConnections(ctx, pluginID, generation, native, effective); err != nil {
+	native, err := source.NativeConnections(ctx)
+	if err != nil {
 		return nil, err
 	}
-	return effective, nil
+	if !sameOwnConnections(before, native) {
+		return nil, changedWhileRead()
+	}
+	// The overlay was judged on an earlier read of the list: what the plugin lists now is judged before it is published.
+	judged, err := c.followWatchedClaims(ctx, pluginID, generation, native, effective)
+	if err != nil {
+		return nil, err
+	}
+	defer judged.release()
+	if err = c.publishListedConnections(ctx, pluginID, generation, judged.native, judged.listed); err != nil {
+		return nil, err
+	}
+	return judged.listed, nil
 }
 
 // legacyConnectionCandidates reads the existing mixed cache only for explicit
@@ -402,19 +433,26 @@ func legacyConnectionCandidates(root *appstate.ScopedRoot, pluginID string) ([]t
 	return state[pluginID], nil
 }
 
-func listConnectionProfiles(state desiredConnectionState, native, effective, candidates []types.Connection) []ConnectionProfile {
+func listConnectionProfiles(claims formerClaims, stored desiredConnectionState, effective, candidates []types.Connection) []ConnectionProfile {
+	resolved := claims.resolve(stored)
+	state, native := resolved.state, claims.native
 	profiles := make(map[string]ConnectionProfile)
 	active := make(map[string]types.Connection, len(effective))
 	for _, connection := range effective {
 		active[connection.ID] = connection
 	}
 	for _, connection := range candidates {
+		// What a connection claims is shown as that connection.
+		if claims.moved(connection.ID) {
+			continue
+		}
 		copy := profileConfig(connection).connection()
 		profiles[connection.ID] = ConnectionProfile{ID: connection.ID, Source: "review", Connection: &copy}
 	}
 	for _, connection := range native {
 		copy := connection
 		copy.SetSensitiveData(nil)
+		forWindow(&copy)
 		_, exists := active[connection.ID]
 		profiles[connection.ID] = ConnectionProfile{ID: connection.ID, Source: "native", Connection: &copy, Active: exists}
 	}
@@ -424,8 +462,15 @@ func listConnectionProfiles(state desiredConnectionState, native, effective, can
 		if current, ok := active[connection.ID]; ok {
 			connection = current
 		}
+		forWindow(&connection)
 		connection.SetSensitiveData(nil)
 		profiles[connection.ID] = ConnectionProfile{ID: connection.ID, Source: desired.Source, Connection: &connection, Active: exists}
+	}
+	for _, unclear := range resolved.unclear {
+		connection := unclear.Configuration.connection()
+		profiles[connection.ID] = ConnectionProfile{
+			ID: connection.ID, Source: "review", Connection: &connection, Active: false, SignInAgain: false,
+		}
 	}
 	for _, id := range state.DisabledIDs {
 		profile := profiles[id]
@@ -435,7 +480,8 @@ func listConnectionProfiles(state desiredConnectionState, native, effective, can
 		profiles[id] = profile
 	}
 	result := make([]ConnectionProfile, 0, len(profiles))
-	for _, profile := range profiles {
+	for id, profile := range profiles {
+		profile.SignInAgain = resolved.signInAgain[id]
 		result = append(result, profile)
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].ID < result[j].ID })
@@ -450,8 +496,11 @@ func (c *controller) ListConnectionProfiles(ctx context.Context, pluginID string
 		return nil, err
 	}
 	defer finishResource(ctx, &retErr)
-	c.profilesMu.Lock()
-	defer c.profilesMu.Unlock()
+	lock, err := c.profiles.take(ctx, pluginID)
+	if err != nil {
+		return nil, err
+	}
+	defer lock.release()
 	// Listing review data must work even when initial source discovery fails.
 	// It must not publish a source snapshot as effective configuration.
 	root, err := c.pluginStoreFn(pluginID)
@@ -463,7 +512,8 @@ func (c *controller) ListConnectionProfiles(ctx context.Context, pluginID string
 		return nil, err
 	}
 	var native []types.Connection
-	if source, sourceErr := c.connectionProfileSource(ctx, pluginID); sourceErr == nil {
+	source, states, sourceErr := c.connectionProfileSource(ctx, pluginID)
+	if sourceErr == nil {
 		var nativeErr error
 		native, nativeErr = source.NativeConnections(ctx)
 		if nativeErr != nil && c.logger != nil {
@@ -496,20 +546,20 @@ func (c *controller) ListConnectionProfiles(ctx context.Context, pluginID string
 	if err != nil {
 		return nil, err
 	}
-	return listConnectionProfiles(state, native, effective, candidates), nil
+	return listConnectionProfiles(claimsOfFormerIDs(native, states), state, effective, candidates), nil
 }
 
 // applyDesiredConnections reports success only after both source application and
 // durable host save. A failed second phase reapplies the previous desired state.
 // Rollback failure is explicit unknown source state, never endpoint success.
-func applyDesiredConnections(ctx context.Context, source connectionProfileSource, root *appstate.ScopedRoot, previous, next desiredConnectionState) ([]types.Connection, error) {
+func applyDesiredConnections(ctx context.Context, source connectionProfileSource, root *appstate.ScopedRoot, claims formerClaims, previous, next desiredConnectionState) ([]types.Connection, error) {
 	data, err := encodeDesiredConnections(next)
 	if err != nil {
 		return nil, err
 	}
-	if err := source.ApplyConnectionOverlay(ctx, next.overlay()); err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return nil, err
+	if applyErr := source.ApplyConnectionOverlay(ctx, claims.resolve(next).state.overlay()); applyErr != nil {
+		if errors.Is(applyErr, context.Canceled) || errors.Is(applyErr, context.DeadlineExceeded) {
+			return nil, applyErr
 		}
 		return nil, resourcev2.NewError("CONFLICT", "Connection profile was not applied; the source rejected the configuration.")
 	}
@@ -531,8 +581,14 @@ func applyDesiredConnections(ctx context.Context, source connectionProfileSource
 		return effective, err
 	}
 	// An owning cancellation must not prevent compensating an already-applied
-	// source change. The source still owns its normal per-call operation limits.
-	if rollback := source.ApplyConnectionOverlay(context.WithoutCancel(ctx), previous.overlay()); rollback != nil {
+	// source change. It is bounded, as the plugin's profile lock is held meanwhile.
+	bound := listingTimeout
+	if budget, ok := ctx.Value(listingBudgetKey{}).(*listingBudget); ok {
+		bound = budget.whole
+	}
+	undoing, cancel := context.WithTimeout(context.WithoutCancel(ctx), bound)
+	defer cancel()
+	if rollback := source.ApplyConnectionOverlay(undoing, claims.resolve(previous).state.overlay()); rollback != nil {
 		return nil, resourcev2.NewError("RESET_REQUIRED", "Connection profile was not applied durably and source rollback failed; actual source state is unknown. Reload before using this connection.")
 	}
 	return nil, resourcev2.NewError("CONFLICT", "Connection profile was not applied; the previous source configuration was restored after a host commit failure.")
@@ -558,12 +614,12 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 	// about a connection that was configured otherwise, or is gone. The plugin's file is read before any lock is taken.
 	lastKnown := c.lastKnownOf(pluginID)
 	defer c.notifyInventory()
-	// The name of a connection that is removed goes once the profile lock is let go (deferred calls run in reverse order), so that a disk
-	// that is slow does not hold up the profile changes of every plugin. The removal is recorded before, under the lock, in no time.
+	// The name and the look of a connection that is removed go once the profile lock is let go (deferred calls run in reverse order), so that a disk
+	// that is slow does not hold up the profile changes of the plugin. The removal is recorded before, under the lock, in no time.
 	flushNames := false
 	defer func() {
 		if flushNames {
-			c.names.flush(pluginID)
+			c.identities.flush(pluginID)
 		}
 	}()
 	// The credentials a removed connection was bound to are let go the same way, for the same reason: the host's credential records
@@ -574,20 +630,32 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 			forgetBindings()
 		}
 	}()
+	// What is kept of a removed connection outside the controller is written once the lock is let go, and before the credential cleanup, which may wait for a person.
+	var writeRemoval func() error
+	defer func() {
+		if writeRemoval == nil {
+			return
+		}
+		if err := writeRemoval(); err != nil && retErr == nil {
+			retErr = resourcev2.NewError("RESET_REQUIRED", "Connection profile changed but what was shared about it could not be removed from the disk. The host tries again.")
+		}
+	}()
 	if id == "" || !utf8.ValidString(id) {
 		return ConnectionProfileResult{}, resourcev2.NewError("INVALID_REQUEST", "An explicit UTF-8 connection ID is required.")
 	}
 	c.retireConnectionCalls(pluginID, id)
-	if err := c.lockProfilesQuiescent(ctx, pluginID); err != nil {
+	lock, err := c.lockProfilesQuiescent(ctx, pluginID)
+	if err != nil {
 		return ConnectionProfileResult{}, err
 	}
-	defer c.profilesMu.Unlock()
+	defer lock.release()
+	ctx = c.profiles.budgeted(ctx)
 	_, generation, ctx, cleanup, err := c.operationGeneration(ctx, pluginID, resourcev2.AccessRoute{Connection: id})
 	if err != nil {
 		return ConnectionProfileResult{}, err
 	}
 	defer cleanup()
-	source, err := c.connectionProfileSource(ctx, pluginID)
+	source, states, err := c.connectionProfileSource(ctx, pluginID)
 	if err != nil {
 		return ConnectionProfileResult{}, err
 	}
@@ -603,12 +671,14 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 	if err != nil {
 		return ConnectionProfileResult{}, err
 	}
+	claims := claimsOfFormerIDs(native, states)
+	resolved := claims.resolve(previous)
 	next := withoutDesiredConnection(previous, id)
-	origin := "manual"
+	origin := profileSourceManual
 	known := false
 	for _, item := range native {
 		if item.ID == id {
-			origin = "override"
+			origin = profileSourceOverride
 			known = true
 			break
 		}
@@ -622,12 +692,15 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 	}
 	for _, disabled := range previous.DisabledIDs {
 		if disabled == id {
-			origin = "override"
+			origin = profileSourceOverride
 			known = true
 			break
 		}
 	}
 	if operation == "import" {
+		if claims.moved(id) {
+			return ConnectionProfileResult{}, resourcev2.NewError("INVALID_REQUEST", "A listed connection was called this before; review that connection instead.")
+		}
 		for _, profile := range previous.Profiles {
 			if profile.Configuration.ID == id {
 				return ConnectionProfileResult{}, resourcev2.NewError("INVALID_REQUEST", "This connection already has explicit desired configuration.")
@@ -664,10 +737,23 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 		if connection == nil {
 			return ConnectionProfileResult{}, resourcev2.NewError("INVALID_REQUEST", "Connection configuration is required.")
 		}
-		profile, err := prepareProfileCredentials(root, previous, origin, *connection, credentials)
-		if err != nil {
-			return ConnectionProfileResult{}, err
+		// A removed connection is laid over nothing, and its own entry still holds its sign-in: that entry is looked at first.
+		priors := resolved.state
+		priors.Profiles = nil
+		for _, profile := range previous.Profiles {
+			if profile.Configuration.ID == id {
+				priors.Profiles = append(priors.Profiles, profile)
+			}
 		}
+		priors.Profiles = append(priors.Profiles, resolved.state.Profiles...)
+		profile, prepareErr := prepareProfileCredentials(root, priors, origin, *connection, credentials)
+		if prepareErr != nil {
+			if errors.Is(prepareErr, errPrivateFileLeft) && c.logger != nil {
+				c.logger.Warnw(ctx, "connection profile save left a private file behind", "pluginID", pluginID)
+			}
+			return ConnectionProfileResult{}, prepareErr
+		}
+		next = claims.lift(next, id)
 		next.Profiles = append(next.Profiles, profile)
 		if profile.CredentialsRef != "" {
 			defer func() {
@@ -679,7 +765,7 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 			}()
 		}
 	case "remove":
-		if origin == "override" {
+		if origin == profileSourceOverride {
 			next.DisabledIDs = append(next.DisabledIDs, id)
 		} else {
 			found := false
@@ -697,6 +783,7 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 		if !known {
 			return ConnectionProfileResult{}, resourcev2.NewError("NOT_FOUND", "No native or desired connection profile has this ID.")
 		}
+		next = claims.release(next, id)
 	default:
 		return ConnectionProfileResult{}, resourcev2.NewError("INVALID_REQUEST", "Unknown connection profile operation.")
 	}
@@ -704,7 +791,8 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 	if err != nil {
 		return ConnectionProfileResult{}, err
 	}
-	routes, retire := profileConnectionChanges(current, native, next)
+	routes, retire := profileConnectionChanges(current, native, claims.resolve(next).state)
+	held := slices.Clone(c.getConnections(pluginID))
 	release, err := c.beginConfigurationChanges(ctx, pluginID, generation, routes, retire)
 	if err != nil {
 		return ConnectionProfileResult{}, err
@@ -712,12 +800,18 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 	if release != nil {
 		defer release()
 	}
-	effective, err := applyDesiredConnections(ctx, source, root, previous, next)
+	effective, err := applyDesiredConnections(ctx, source, root, claims, previous, next)
 	if err != nil {
+		// The plugin has the configuration it had, so the host lists what it listed. A caller that gave up while the plugin
+		// did not answer heard nothing: what the change retired is put back too.
+		if resourcev2.ErrorCode(err) == applyConflictCode || ctx.Err() != nil {
+			c.settleFailedList(pluginID, generation, true, held, current)
+			defer c.emitConnectionSync(pluginID)
+		}
 		if effective != nil && resourcev2.ErrorCode(err) == "RESET_REQUIRED" {
 			// Host durability is uncertain, but the listed source state is known.
 			// Preserve the original reset error even if publication also fails.
-			if publishErr := c.publishProfileConnections(
+			if publishErr := c.publishListedConnections(
 				context.WithoutCancel(ctx),
 				pluginID,
 				generation,
@@ -739,21 +833,40 @@ func (c *controller) changeConnectionProfile(ctx context.Context, pluginID, id, 
 	committed = true
 	lastKnown.forget(id)
 	if operation == "remove" {
-		// The removal is recorded for the connection's name now, whatever becomes of the publication and of the credential cleanup below.
+		// The removal is recorded for the connection's name and look now, whatever becomes of the publication and of the credential cleanup below.
 		// A rename of the connection once it is back does the removal first and keeps its own name; one that looked at the list before
 		// the change began does not outrank the removal.
-		c.names.forget(pluginID, id)
+		c.identities.forget(pluginID, id, claims)
 		flushNames = true
 		forgetBindings = c.forgettingCredentialBindings(ctx, pluginID, id)
 	}
-	if err := c.publishProfileConnections(context.WithoutCancel(ctx), pluginID, generation, native, effective); err != nil {
+	listedUnder := func(connections []types.Connection) bool {
+		return slices.ContainsFunc(connections, func(connection types.Connection) bool { return connection.ID == id })
+	}
+	// Told under the lock: a connection that is made under the id from here on is another one.
+	if operation == "remove" || operation == "reset" && !listedUnder(native) && !listedUnder(effective) {
+		writes := make([]func() error, len(c.connectionRemovedHooks))
+		for i, removed := range c.connectionRemovedHooks {
+			writes[i] = removed(pluginID, id)
+		}
+		eraseChecks := c.checkHost.Load().connectionRemoved(pluginID, id)
+		writeRemoval = func() error {
+			eraseChecks()
+			var failed error
+			for _, write := range writes {
+				failed = errors.Join(failed, write())
+			}
+			return failed
+		}
+	}
+	if err = c.publishListedConnections(context.WithoutCancel(ctx), pluginID, generation, native, effective); err != nil {
 		return ConnectionProfileResult{}, err
 	}
 	if err := removeUnreferencedProfileCredentials(root, next, previous); err != nil {
 		return ConnectionProfileResult{}, err
 	}
 	result := ConnectionProfile{ID: id, Source: "absent", Active: false}
-	for _, profile := range listConnectionProfiles(next, native, effective, nil) {
+	for _, profile := range listConnectionProfiles(claims, next, effective, nil) {
 		if profile.ID == id {
 			result = profile
 			break
@@ -767,7 +880,7 @@ func (c *controller) SaveConnectionProfile(ctx context.Context, pluginID string,
 		ctx,
 		"resource.SaveConnectionProfile",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", connection.ID),
+		telemetryutil.ConnectionID(connection.ID),
 	)
 	defer end(&retErr)
 	ctx, err := c.admit(ctx, "resource.SaveConnectionProfile", invocation.Target{Provider: pluginID, Connection: connection.ID})
@@ -782,7 +895,7 @@ func (c *controller) ImportConnectionProfile(ctx context.Context, pluginID, conn
 		ctx,
 		"resource.ImportConnectionProfile",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", connectionID),
+		telemetryutil.ConnectionID(connectionID),
 	)
 	defer end(&retErr)
 	ctx, err := c.admit(ctx, "resource.ImportConnectionProfile", invocation.Target{Provider: pluginID, Connection: connectionID})
@@ -797,7 +910,7 @@ func (c *controller) ResetConnectionProfile(ctx context.Context, pluginID, conne
 		ctx,
 		"resource.ResetConnectionProfile",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", connectionID),
+		telemetryutil.ConnectionID(connectionID),
 	)
 	defer end(&retErr)
 	ctx, err := c.admit(ctx, "resource.ResetConnectionProfile", invocation.Target{Provider: pluginID, Connection: connectionID})
@@ -812,7 +925,7 @@ func (c *controller) RemoveConnection(ctx context.Context, pluginID, connectionI
 		ctx,
 		"resource.RemoveConnection",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", connectionID),
+		telemetryutil.ConnectionID(connectionID),
 	)
 	defer end(&retErr)
 	ctx, err := c.admit(ctx, "resource.RemoveConnection", invocation.Target{Provider: pluginID, Connection: connectionID})
@@ -823,11 +936,15 @@ func (c *controller) RemoveConnection(ctx context.Context, pluginID, connectionI
 	// The name a window says of the connection is read before the removal takes it out of the list: the record keeps it for the history the connection leaves.
 	ingest, name := c.graphIngest.Load(), c.connectionNameOf(pluginID, connectionID)
 	ingest.connectionRemoving(pluginID, connectionID)
-	_, err = c.changeConnectionProfile(ctx, pluginID, connectionID, "remove", nil, nil)
-	if err != nil {
+	result, err := c.changeConnectionProfile(ctx, pluginID, connectionID, "remove", nil, nil)
+	// An error beside a removal that was made says what of its cleanup is left.
+	if err != nil && !result.Applied {
 		ingest.connectionKept(pluginID, connectionID)
 		return err
 	}
+	c.ReleaseConnection(pluginID, connectionID)
+	c.forgetRefusal(pluginID, connectionID)
+	c.cameBack(pluginID, connectionID)
 	ingest.connectionRemoved(pluginID, connectionID, name)
-	return nil
+	return err
 }

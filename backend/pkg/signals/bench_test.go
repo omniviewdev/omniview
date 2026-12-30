@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -42,7 +43,38 @@ func BenchmarkHubQuery(b *testing.B) {
 	}
 }
 
-func benchQuery(b *testing.B, subjects int, hit bool) {
+// BenchmarkHubRecipeQuery is BenchmarkHubQuery's uncached read where the values are a recipe of one plugin that another
+// evaluates on a connection bound to it: the claim is derived and the recipe handed to the evaluator on every read.
+func BenchmarkHubRecipeQuery(b *testing.B) {
+	b.Run("subjects="+strconv.Itoa(signals.MaxSubjects)+"/uncached", func(b *testing.B) {
+		q := pageOfCurrent(signals.MaxSubjects)
+		owner, evaluator := plain(owned(recipeDescriptor("cpu", "a"), recipeDescriptor("memory", "b"))), evaluating()
+		config := withSources(owner, evaluator)
+		config.Policy = hubtest.Policy(nil, route(hubtest.Alpha, connection), route(hubtest.Beta, "provider-route"))
+		h, err := hub.New(config)
+		if err != nil {
+			b.Fatal(err)
+		}
+		defer h.Close()
+		// The claim is derived from what both providers said of themselves, which the first answer of the catalog waits for.
+		if _, err = h.Catalog(b.Context(), host(), catalogRequest(connection)); err != nil {
+			b.Fatal(err)
+		}
+		time.Sleep(hub.DispatchInterval)
+		var built sync.Once
+		var response signals.QueryResponse
+		evaluator.OnQuery(func(_ context.Context, asked signals.QueryRequest) (signals.QueryResponse, error) {
+			built.Do(func() {
+				response = respond(numeric(evaluated(), "cpu", asked.Subjects, micro(0)), numeric(evaluated(), "memory", asked.Subjects, micro(0)))
+			})
+			return response, nil
+		})
+		measureQuery(b, h, evaluator, q, false)
+	})
+}
+
+// pageOfCurrent is a current read of CPU and memory for that many resources.
+func pageOfCurrent(subjects int) hub.QueryRequest {
 	q := current("a", "cpu", "memory")
 	q.Subjects = make([]signals.QuerySubject, subjects)
 	for i := range q.Subjects {
@@ -52,11 +84,21 @@ func benchQuery(b *testing.B, subjects int, hit bool) {
 		ref.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "default"}}
 		ref.Incarnation = new("uid-" + id)
 	}
+	return q
+}
+
+func benchQuery(b *testing.B, subjects int, hit bool) {
+	q := pageOfCurrent(subjects)
 	h, f := benchHub(b, q.Signals...)
 	defer h.Close()
 	source := hubtest.Source(hubtest.Alpha)
 	response := respond(numeric(source, "cpu", q.Subjects, micro(0)), numeric(source, "memory", q.Subjects, micro(0)))
 	f.OnQuery(func(context.Context, signals.QueryRequest) (signals.QueryResponse, error) { return response, nil })
+	measureQuery(b, h, f, q, hit)
+}
+
+// measureQuery reads q again and again from the hub, whose reads of the source are served by f.
+func measureQuery(b *testing.B, h *hub.Hub, f *hubtest.Fake, q hub.QueryRequest, hit bool) {
 	caller := invocation.NewScope(invocation.KindWindow).Principal()
 	ctx := b.Context()
 	query := func() {

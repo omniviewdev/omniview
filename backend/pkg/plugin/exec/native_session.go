@@ -8,7 +8,9 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	execsdk "github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
 )
 
@@ -52,7 +54,7 @@ func (c *controller) OpenNativeSession(
 ) (err error) {
 	ctx, end := telemetryutil.StartOp(ctx, tracer, "exec.OpenNativeSession",
 		attribute.String("plugin_id", plugin),
-		attribute.String("connection_id", connectionID),
+		telemetryutil.ConnectionID(connectionID),
 	)
 	defer end(&err)
 	if err := execsdk.ValidateNativeCommandOptions(opts); err != nil {
@@ -67,6 +69,11 @@ func (c *controller) OpenNativeSession(
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	// Read before anything is looked up: what is admitted or found from here on may be of the connection as it was before a move.
+	closes := c.closesOf(plugin, connectionID)
+	if err = c.notMoved(plugin, connectionID); err != nil {
+		return err
+	}
 	ctx, err = c.admitSessionReference(ctx, plugin, connectionID, opts.Reference, opts.Route)
 	if err != nil {
 		return err
@@ -98,12 +105,33 @@ func (c *controller) OpenNativeSession(
 	if opts.Labels, err = c.withRemoteShells(opts.Labels); err != nil {
 		return err
 	}
-	command, err := provider.PlanNativeCommand(pc, opts)
+	pass, err := c.gate.Ask(ctx, plugin, connectionID, writegate.Session)
+	if err != nil {
+		return err
+	}
+	if err = c.sameSystem(plugin, connectionID, pc.Connection, closes); err != nil {
+		return err
+	}
+	command, err := planNativeCommand(pc, pass, provider, plugin, opts)
 	if err != nil {
 		return err
 	}
 	if err := execsdk.ValidateNativeCommand(command); err != nil {
 		return err
 	}
+	// Nothing can call this shell back once it is open.
+	if err = c.sameSystem(plugin, connectionID, pc.Connection, closes); err != nil {
+		return err
+	}
 	return launcher.Launch(ctx, application, command)
+}
+
+// planNativeCommand makes the call that has a plugin plan a shell for a terminal outside this app, which nothing can call back once it is open.
+func planNativeCommand(
+	pc *sdktypes.PluginContext, pass writegate.Pass, provider execsdk.NativeCommandProvider, plugin string, opts execsdk.SessionOptions,
+) (*execsdk.NativeCommand, error) {
+	if err := pass.Take(plugin, pc.Connection.ID); err != nil {
+		return nil, err
+	}
+	return provider.PlanNativeCommand(pc, opts)
 }

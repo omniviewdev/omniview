@@ -1,6 +1,12 @@
 import { useEffectEvent, useLayoutEffect } from 'react';
-import { chordFromEvent, ignoresChord, isHostChord, platformOf, type Platform } from '../core/chords';
-import type { Keymap } from '../core/keymap/keymap';
+import {
+  chordFromEvent,
+  ignoresChord,
+  isHostChord,
+  platformOf,
+  type Platform,
+} from '../core/chords';
+import { isPageSearchKey, type Keymap } from '../core/keymap/keymap';
 import { isNativeWindow } from '../core/native';
 import { keymapOf } from './bindings';
 
@@ -9,13 +15,14 @@ import { keymapOf } from './bindings';
 // before the shell's bubbling commands. Registration order has no meaning.
 //
 // A route does not match a chord itself: it asks the window's keymap (`../core/keymap/keymap.ts`, `Keymap.route`) for the commands of its contexts and runs what it is told. There is no other
-// dispatcher and no other listener: one `keydown` listener for each phase, here. To make a host command bindable, give it a palette id (`plugins/host/palette.ts`); add a row to
-// `internal/keymap/defaults.json` only if it has a default chord, and a route here only if it needs a phase of its own.
+// dispatcher and no other listener: one `keydown` listener for each phase, here. To make a host command bindable, give it a palette id (`plugins/host/palette/palette.ts`); add a row to
+// `internal/keymap/schemes/omniview.json` only if it has a default chord, and a route here only if it needs a phase of its own.
 const PHASE = {
   'terminal-clear': 'window-capture',
   settings: 'window-capture',
   palette: 'window-capture',
   slots: 'window-capture',
+  zoom: 'window-capture',
   panel: 'document-capture',
   regions: 'document-bubble',
   tabs: 'document-bubble',
@@ -24,7 +31,7 @@ const PHASE = {
   actions: 'window-bubble',
 } as const;
 type Route = keyof typeof PHASE;
-type Phase = typeof PHASE[Route];
+type Phase = (typeof PHASE)[Route];
 const ORDER = Object.keys(PHASE) as Route[];
 
 export type ChordContext = {
@@ -45,11 +52,29 @@ const SETTINGS_LAYER = '[data-settings-part="sheet"]';
 const PALETTE_LAYER = '[data-palette-part="scrim"]';
 const INACTIVE_LAYER = '[hidden], [inert]';
 const WIDGET = [
-  'input', 'textarea', 'select', '[contenteditable]:not([contenteditable="false"])',
-  '[role="textbox"]', '[role="searchbox"]', '[role="combobox"]', '[role="menu"]', '[role="listbox"]', '[popover]',
-  '[data-ov-editor-input]', '[data-ov-editor-diff]', '.monaco-editor', '.cm-editor', '.xterm',
-  '[data-shell-part="terminalBody"]', '[data-shell-part="terminalScreen"]', '[hidden]', '[inert]',
+  'input',
+  'textarea',
+  'select',
+  '[contenteditable]:not([contenteditable="false"])',
+  '[role="textbox"]',
+  '[role="searchbox"]',
+  '[role="combobox"]',
+  '[role="menu"]',
+  '[role="listbox"]',
+  '[popover]',
+  '[data-ov-editor-input]',
+  '[data-ov-editor-diff]',
+  '.monaco-editor',
+  '.cm-editor',
+  '.xterm',
+  '[data-shell-part="terminalBody"]',
+  '[data-shell-part="terminalScreen"]',
+  '[hidden]',
+  '[inert]',
 ].join(', ');
+
+/** A code editor: the application's own chords are its even here (`Keymap.takesFromEditor`). */
+const EDITOR = '[data-ov-editor-input], [data-ov-editor-diff], .monaco-editor, .cm-editor';
 
 /** The event originates inside this widget, possibly below a shadow boundary. */
 export function withinChordTarget(target: Element | null, selector: string): boolean {
@@ -77,20 +102,32 @@ function focusOf(doc: Document): Element | null {
   }
 }
 
-function modalOf(doc: Document, routes: ReadonlyMap<Route, Registration>, path: readonly EventTarget[]): Modal | undefined {
+function modalOf(
+  doc: Document,
+  routes: ReadonlyMap<Route, Registration>,
+  path: readonly EventTarget[],
+): Modal | undefined {
   // Document selectors do not enter shadow roots. The composed path includes
   // shadow dialogs even when their focused control is slotted light DOM.
-  if (path.some(node => node instanceof ShadowRoot)) {
+  if (path.some((node) => node instanceof ShadowRoot)) {
     for (const node of path) {
-      if (node instanceof Element && node.matches(MODAL_LAYER) &&
-          node.getRootNode() instanceof ShadowRoot && !withinChordTarget(node, INACTIVE_LAYER)) {
+      if (
+        node instanceof Element &&
+        node.matches(MODAL_LAYER) &&
+        node.getRootNode() instanceof ShadowRoot &&
+        !withinChordTarget(node, INACTIVE_LAYER)
+      ) {
         return 'other';
       }
     }
   }
 
-  let modal: Modal | undefined = routes.get('settings')?.open?.() === true ? 'settings'
-    : routes.get('palette')?.open?.() === true ? 'palette' : undefined;
+  let modal: Modal | undefined =
+    routes.get('settings')?.open?.() === true
+      ? 'settings'
+      : routes.get('palette')?.open?.() === true
+        ? 'palette'
+        : undefined;
   for (const layer of doc.querySelectorAll(MODAL_LAYER)) {
     if (layer.closest(INACTIVE_LAYER) !== null) {
       continue;
@@ -114,7 +151,7 @@ function createRouter(scope: Window): Register {
   const doc = scope.document;
 
   const watch = (phase: Phase): (() => void) => {
-    const ordered = ORDER.filter(route => PHASE[route] === phase);
+    const ordered = ORDER.filter((route) => PHASE[route] === phase);
     const capture = phase.endsWith('capture');
     const source: Window | Document = phase.startsWith('window') ? scope : doc;
     const keydown = (event: KeyboardEvent): void => {
@@ -124,7 +161,7 @@ function createRouter(scope: Window): Register {
 
       // A key that nothing in the window is bound to, with the modifiers it is pressed with, is no route's: it costs one lookup, with no path to read and no document to query.
       const keymap = keymapOf(scope);
-      if (!keymap.binds(event)) {
+      if (!keymap.binds(event) && !isPageSearchKey(event)) {
         return;
       }
 
@@ -158,9 +195,24 @@ function createRouter(scope: Window): Register {
       const context = { target, platform, nativeWindow, keymap };
       // A terminal, an editor and a text field take every key but the host's own (the header of `../core/keymap/keymap.ts`): in every phase, a route leaves them what a person bound that is not a host chord (^D is
       // the terminal's, and J or Alt+N is typed, whatever Next Tab was given). The terminal's own clear is the one route that is for them.
-      const widgetKeys = inWidget && !isHostChord(chordFromEvent(event, platform) ?? '');
+      // A code editor keeps less: the application's own chords are taken from it (the person's too), as the editor's engine is told to hold nothing on them.
+      const widgetKeys =
+        inWidget &&
+        !isHostChord(chordFromEvent(event, platform) ?? '') &&
+        !(withinChordTarget(target, EDITOR) && keymap.takesFromEditor(event));
       for (const name of ordered) {
-        if ((modal !== undefined && name !== modal) || (name === 'actions' && event.key === 'Escape') || (widgetKeys && name !== 'terminal-clear')) {
+        // Settings opens in search. Its remapped window shortcut must still work there,
+        // without claiming printable keys, editor shortcuts or a field's handled Escape.
+        const windowShortcut =
+          name === 'settings-window' &&
+          (event.ctrlKey || event.metaKey) &&
+          target?.matches('[data-settings-part="search"]');
+        // The text size is the window's, not the page's: it is zoomed behind a dialog too.
+        if (
+          (modal !== undefined && name !== modal && name !== 'zoom') ||
+          (name === 'actions' && event.key === 'Escape') ||
+          (widgetKeys && name !== 'terminal-clear' && !windowShortcut)
+        ) {
           continue;
         }
 
@@ -172,15 +224,19 @@ function createRouter(scope: Window): Register {
 
       // Settings and Search claim the browser default for their old tab/panel chords. The native New Terminal accelerator and dialog-local keys stay free, and so does every key a text
       // entry takes: the field of an open palette or of Settings types a chord with no modifier that a person bound, as every other field does (`widgetKeys` is the one rule).
-      if (!widgetKeys && (modal === 'settings' || modal === 'palette') &&
-          (keymap.blocks(event) || (modal === 'settings' && keymap.route('palette', event) !== undefined))) {
+      if (
+        !widgetKeys &&
+        (modal === 'settings' || modal === 'palette') &&
+        (keymap.blocks(event) ||
+          (modal === 'settings' && keymap.route('palette', event) !== undefined))
+      ) {
         event.preventDefault();
       }
     };
 
     source.addEventListener('keydown', keydown as EventListener, capture);
     return () => {
-      source.removeEventListener('keydown', keydown as EventListener, capture); 
+      source.removeEventListener('keydown', keydown as EventListener, capture);
     };
   };
 
@@ -198,7 +254,7 @@ function createRouter(scope: Window): Register {
       }
 
       routes.delete(name);
-      if (ORDER.some(route => PHASE[route] === phase && routes.has(route))) {
+      if (ORDER.some((route) => PHASE[route] === phase && routes.has(route))) {
         return;
       }
 
@@ -211,7 +267,12 @@ function createRouter(scope: Window): Register {
 const routers = new WeakMap<Window, Register>();
 
 /** Register one host route in this window; the last route in each phase releases its listener. */
-export function registerChordRoute(scope: Window, name: Route, handle: Handler, open?: () => boolean): () => void {
+export function registerChordRoute(
+  scope: Window,
+  name: Route,
+  handle: Handler,
+  open?: () => boolean,
+): () => void {
   let router = routers.get(scope);
   if (router === undefined) {
     router = createRouter(scope);
@@ -221,7 +282,11 @@ export function registerChordRoute(scope: Window, name: Route, handle: Handler, 
   return router(name, handle, open);
 }
 
-export function useChordRoute(name: Route, handle: Handler, { open, enabled = true }: { readonly open?: () => boolean; readonly enabled?: boolean } = {}): void {
+export function useChordRoute(
+  name: Route,
+  handle: Handler,
+  { open, enabled = true }: { readonly open?: () => boolean; readonly enabled?: boolean } = {},
+): void {
   const dispatch = useEffectEvent(handle);
   const isOpen = useEffectEvent(() => open?.() === true);
   useLayoutEffect(() => {
@@ -229,8 +294,13 @@ export function useChordRoute(name: Route, handle: Handler, { open, enabled = tr
       return undefined;
     }
 
-    return registerChordRoute(window, name, (event, context) => {
-      dispatch(event, context); 
-    }, () => isOpen());
+    return registerChordRoute(
+      window,
+      name,
+      (event, context) => {
+        dispatch(event, context);
+      },
+      () => isOpen(),
+    );
   }, [name, enabled]);
 }

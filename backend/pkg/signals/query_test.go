@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -198,6 +200,23 @@ func TestPartiallyAbandonedJobCachesOnlyLivePairs(t *testing.T) {
 	})
 }
 
+// holdEverySlot leaves a canceled read in each place of the hub. One source may hold only [hub.MaxSourceJobs] of them, so it takes two.
+func holdEverySlot(t *testing.T, h *hub.Hub) {
+	t.Helper()
+	_, err := h.Catalog(t.Context(), host(), catalogRequest("other"))
+	require.NoError(t, err)
+	for i := range hub.MaxJobs {
+		q := current("a", "cpu")
+		q.Subjects = []signals.QuerySubject{hubtest.Subject(hubtest.Alpha, []string{connection, "other"}[i%2], "pods", strconv.Itoa(i))}
+		ctx, cancel := context.WithCancel(t.Context())
+		read := start(ctx, h, host(), q)
+		synctest.Wait()
+		advance(hub.DispatchInterval)
+		cancel()
+		require.ErrorIs(t, (<-read).err, context.Canceled)
+	}
+}
+
 func TestCanceledProvidersKeepSlotsAndQueuedCatalogsWait(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h, fake := setup(t, "cpu")
@@ -207,21 +226,14 @@ func TestCanceledProvidersKeepSlotsAndQueuedCatalogsWait(t *testing.T) {
 			<-gate // Deliberately ignores cancellation.
 			return echo(ctx, q)
 		})
-		for i := range hub.MaxJobs {
-			ctx, cancel := context.WithCancel(t.Context())
-			read := start(ctx, h, host(), current(strconv.Itoa(i), "cpu"))
-			synctest.Wait()
-			advance(hub.DispatchInterval)
-			cancel()
-			require.ErrorIs(t, (<-read).err, context.Canceled)
-		}
+		holdEverySlot(t, h)
 		require.Len(t, fake.Queries(), hub.MaxJobs)
 		oldest := discover(t.Context(), h, "waiting")
 		synctest.Wait()
 		next := discover(t.Context(), h, "after")
 		synctest.Wait()
-		advance(2 * hub.MetricDeadline)
-		require.Len(t, fake.Describes(), 1, "a hung provider holds its slot beyond cancellation and deadline")
+		advance(hub.MetricDeadline + 2*hub.DeadlineGrace)
+		require.Len(t, fake.Describes(), 2, "a hung provider holds its slot beyond cancellation and deadline")
 		close(gate)
 		require.NoError(t, (<-oldest).err)
 		advance(hub.DispatchInterval - time.Nanosecond)
@@ -243,14 +255,7 @@ func TestPendingExpiryDoesNotBorrowHungSlots(t *testing.T) {
 			<-gate
 			return echo(ctx, q)
 		})
-		for i := range hub.MaxJobs {
-			ctx, cancel := context.WithCancel(t.Context())
-			read := start(ctx, h, host(), current(strconv.Itoa(i), "cpu"))
-			synctest.Wait()
-			advance(hub.DispatchInterval)
-			cancel()
-			require.ErrorIs(t, (<-read).err, context.Canceled)
-		}
+		holdEverySlot(t, h)
 		read := start(t.Context(), h, host(), current("waiting", "cpu"))
 		synctest.Wait()
 		advance(hub.PendingTTL - time.Nanosecond)
@@ -314,7 +319,7 @@ func TestDeadlinePreservesPartialFramesAndDropsLateReply(t *testing.T) {
 		advance(hub.CoalesceDelay)
 		require.Equal(t, []string{"memory"}, fake.Queries()[1].Signals)
 		require.Equal(t, hub.MetricDeadline, fake.Queries()[1].Deadline)
-		advance(hub.MetricDeadline - time.Nanosecond)
+		advance(hub.MetricDeadline + hub.DeadlineGrace - time.Nanosecond)
 		require.Empty(t, read)
 		advance(time.Nanosecond)
 		reply := <-read
@@ -347,7 +352,7 @@ func TestRowsUseTheirDeadlineAndRejectUnsealedCursor(t *testing.T) {
 		q.Window = rowsAsk(q.Subjects[0]).Request.Window
 		startTime := time.Now()
 		answer := mustQuery(t, h, q)
-		require.Equal(t, hub.RowsDeadline+hub.CoalesceDelay, time.Since(startTime))
+		require.Equal(t, hub.RowsDeadline+hub.DeadlineGrace+hub.CoalesceDelay, time.Since(startTime))
 		require.Equal(t, hub.RowsDeadline, fake.Queries()[0].Deadline)
 		require.Equal(t, signals.StatusFailed, answer.Frames[0].Meta.Status)
 		q.Window.Rows.Cursor = "untrusted"
@@ -706,6 +711,32 @@ func TestUnexpectedUnionOverflowSplitsAndIsolatesOneBadPair(t *testing.T) {
 		require.ErrorIs(t, (<-b).err, hub.NewError(hub.ClassTooLarge))
 		require.Len(t, fake.Queries(), 3, "split strictly shrinks and stops at one pair")
 		require.Len(t, fake.Queries()[0].Subjects, 2)
+	})
+}
+
+// A provider that cannot say which signal of a response a gap is of asks for it in parts: the parts are by signal, so
+// that the reads stay few however many subjects there are.
+func TestASplitBatchAsksForOneSignalAtATime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h, fake := setup(t, "cpu", "memory")
+		warm(t, h)
+		fake.OnQuery(func(ctx context.Context, q signals.QueryRequest) (signals.QueryResponse, error) {
+			if len(q.Signals) > 1 {
+				// What the SDK's transport makes of a provider's refusal of a size.
+				return signals.QueryResponse{}, status.Error(codes.ResourceExhausted, "ask in parts")
+			}
+			return echo(ctx, q)
+		})
+		q := current("0", "cpu")
+		for i := 1; i < 100; i++ {
+			q.Subjects = append(q.Subjects, pods(strconv.Itoa(i))[0])
+		}
+		q.Signals = []string{"cpu", "memory"}
+
+		reply := <-start(t.Context(), h, host(), q)
+
+		require.NoError(t, reply.err)
+		require.Len(t, fake.Queries(), 3, "the refused read, and one for each signal")
 	})
 }
 

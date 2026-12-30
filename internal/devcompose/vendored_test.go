@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -792,7 +793,7 @@ func placements(p Plan) string {
 		}
 	}
 	var importers strings.Builder
-	for _, key := range sortedKeys(byImporter) {
+	for _, key := range slices.Sorted(maps.Keys(byImporter)) {
 		importers.WriteString("  " + key + ":\n    dependencies:\n" + byImporter[key])
 	}
 	return importers.String()
@@ -950,8 +951,12 @@ func TestFileDependenciesThatAreNotVendoredTarballsStayRefused(t *testing.T) {
 			must(t, os.Remove(filepath.Join(w.Root, pluginLock)))
 			put(t, w.Root, pluginYAML, "packages: ['widgets/*']\n")
 			put(t, w.Root, pluginJSON, `{"name":"plugin-ui","private":true,"dependencies":{"@test/unlocked":"`+tc.specifier+`"}}`)
-			if _, err := New(w, roots, targets); err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("not refused as before (%q): %v", tc.want, err)
+			_, err := New(w, roots, targets)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "@test/unlocked") || !strings.Contains(err.Error(), pluginJSON) {
+				t.Fatalf("missing dependency or importer in %q refusal: %v", tc.want, err)
+			}
+			if tc.want == "file dependency" && (!strings.Contains(err.Error(), "file:*.tgz") || strings.Contains(err.Error(), tc.specifier)) {
+				t.Fatalf("non-archive diagnostic must describe supported formats, not echo arbitrary paths: %v", err)
 			}
 		})
 	}
@@ -1168,6 +1173,45 @@ func TestPeerSettingsOfARootThatVendorsAHostPackage(t *testing.T) {
 	put(t, w.Root, pluginYAML, pointsPolicy+peerSettings)
 	if _, err = New(w, roots, targets); err == nil || !strings.Contains(err.Error(), peerRules) {
 		t.Fatalf("ignoreMissing of a root that vendors no host package was not refused as before: %v", err)
+	}
+}
+
+// A root that takes the host package from npm is in the same position: the workspace's own package replaces it.
+func TestPeerSettingsOfARootThatTakesAHostPackageFromNpm(t *testing.T) {
+	npm := func(policy string) (devcontract.ResolvedWorkspace, []Root, map[string]string) {
+		w, roots, targets := vendoring(t)
+		put(t, w.Root, pluginJSON, `{"name":"plugin-ui","private":true,"dependencies":{"@test/runtime":"1.0.0"}}`)
+		put(t, w.Root, pluginLock, `lockfileVersion: '9.0'
+settings: {autoInstallPeers: false, excludeLinksFromLockfile: false}
+importers:
+  .:
+    dependencies:
+      '@test/runtime':
+        specifier: 1.0.0
+        version: 1.0.0
+packages:
+  '@test/runtime@1.0.0':
+    resolution: {integrity: `+integrityOf(npmTarball(t, runtimeName))+`}
+snapshots:
+  '@test/runtime@1.0.0': {}
+`)
+		put(t, w.Root, pluginYAML, "packages: ['widgets/*']\n"+policy)
+		return w, roots, targets
+	}
+	w, roots, targets := npm(peerSettings)
+	policy := policyAfter(t, w, roots, targets)
+	if policy[autoInstallPeers] != nil || policy[peerRules] != nil {
+		t.Fatalf("the root's peer settings were applied to every importer of the feature: %+v", policy)
+	}
+	if mapping(policy["overrides"])[runtimeName] != "workspace:*" {
+		t.Fatalf("the workspace's package does not replace the published one: %+v", policy)
+	}
+	p, err := New(w, roots, targets)
+	must(t, err)
+	must(t, CheckInputs(p))
+	w, roots, targets = npm("peerDependencyRules:\n  allowAny: ['react']\n")
+	if _, err = New(w, roots, targets); err == nil || !strings.Contains(err.Error(), peerRules) {
+		t.Fatalf("allowAny was not refused: %v", err)
 	}
 }
 

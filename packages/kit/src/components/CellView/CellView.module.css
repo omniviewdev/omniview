@@ -5,6 +5,8 @@
     display: block;
     max-width: 100%;
     overflow: hidden;
+    /* A line of its own: in the line of 1 that a table gives a span, the clip takes the descenders off. */
+    line-height: var(--ov-lh-16);
     text-overflow: ellipsis;
     white-space: nowrap;
   }

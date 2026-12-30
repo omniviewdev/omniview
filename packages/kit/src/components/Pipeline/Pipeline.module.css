@@ -71,7 +71,7 @@
     letter-spacing: normal;
     line-height: var(--ov-lh-18);
     text-align: start;
-    cursor: pointer;
+    cursor: default;
   }
 
   .stage[data-ov-active='true'] {
@@ -156,11 +156,17 @@
   }
 
   @keyframes settle {
-    from { opacity: 0.6; transform: translateY(2px); }
+    from {
+      opacity: 0.6;
+      transform: translateY(2px);
+    }
   }
 
   @keyframes settleAgain {
-    from { opacity: 0.6; transform: translateY(2px); }
+    from {
+      opacity: 0.6;
+      transform: translateY(2px);
+    }
   }
 
   /* Removing the transition properties also cancels ink already in flight. */
@@ -179,8 +185,14 @@
   }
 
   @keyframes signal {
-    from { transform: scale(1); opacity: 1; }
-    to { transform: scale(1.72); opacity: 0; }
+    from {
+      transform: scale(1);
+      opacity: 1;
+    }
+    to {
+      transform: scale(1.72);
+      opacity: 0;
+    }
   }
 
   .words {

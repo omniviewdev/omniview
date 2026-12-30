@@ -158,7 +158,7 @@ Line counts are from the files at the stated commits. "Fate" is the plan's clean
 
 | # | Path | What it computes | Fate |
 | --- | --- | --- | --- |
-| H1 | `ui-next/plugins/host/conditions.ts` (237 lines): `pluginConditions`, `connectionConditions` (severity table `CONNECTION_SEVERITY`), `alertConditions`, `activityConditions`, `extensionConditions`, `devPluginConditions`; wired in `ui-next/plugins/host/panelTools.ts:345-383` (`problems.set(...)`), with fix offers from `panelTools.ts:258` (`fixesOf`) | The six Problems producers | Moved to Go sources in C4; the TypeScript producers and `createProblems().set` are deleted. The model is `ui-next/shell/panel/problems/model.ts` (249 lines) |
+| H1 | `ui-next/plugins/host/panel/conditions.ts` (237 lines): `pluginConditions`, `connectionConditions` (severity table `CONNECTION_SEVERITY`), `alertConditions`, `activityConditions`, `extensionConditions`, `devPluginConditions`; wired in `ui-next/plugins/host/panel/panelTools.ts:345-383` (`problems.set(...)`), with fix offers from `panelTools.ts:258` (`fixesOf`) | The six Problems producers | Moved to Go sources in C4; the TypeScript producers and `createProblems().set` are deleted. The model is `ui-next/shell/panel/problems/model.ts` (249 lines) |
 | H2 | `backend/pkg/plugin/devserver/problems.go` | Go compiler and Vite output turned into problems (`parseGoProblems`, `viteProblems`) | Publishes to the registry as the devtools source (C4) |
 | H3 | `backend/pkg/activity/observations.go:589` and `frontend.go:347` (`UpsertAlert`) | A plugin's activity alert, one host-wide record each | The `alerts` source in C4 |
 | H4 | SDK `HealthProvider` (`github.com/omniviewdev/plugin-sdk@v0.43.0/pkg/resource/v2/ancillary.go:117-130`: `GetHealth`, `GetResourceEvents`) | The optional plugin interface for health and events | See the next table |
@@ -193,7 +193,7 @@ Read from `main` at `cc4ef4617`.
 | --- | --- | --- |
 | P0 to P7 | Merged | #1077, #1081, #1085, #1087 to #1104 in the history; `backend/pkg/actions` has the registry, broker, consent pipeline and action-runs journal; benchmarks `BenchmarkRegistryLookup`, `BenchmarkCatalogAdmit` (`registry_test.go`), `BenchmarkActivityProgressPersist` (`backend/pkg/activity/action_baseline_test.go`), `BenchmarkMCPProjection` (`internal/mcprelay/action_baseline_test.go`) exist; the graph reader has `ActionRuns` (`backend/pkg/graphhistory/reader.go:74`) |
 | P8 | Merged | #1105 (`598c3e391`); `mcpObservedIncarnationSchema` is in `backend/pkg/actions/mcp_schema.go`. Native approval hardening is #1111 (`4cfcaaa7f`) |
-| P9, host catalog | **Not shipped** | `@host/` ids are still in code: `backend/pkg/actions/delete.go:20-25` (`hostActionPrefix`, `DeleteActionID`, `reservedHostActionID`), `mcp.go:21`, `registry.go:284` and `:820`, `ui-next/plugins/host/actions/types.ts:3`, `project/rowMenu.ts:9`, `project/bulk.ts:20`, and `history.go:133` still hashes `@host/delete` |
+| P9, host catalog | **Not shipped** | The old host prefix is still in code: `backend/pkg/actions/delete.go:20-25` (`hostActionPrefix`, `DeleteActionID`, `reservedHostActionID`), `mcp.go:21`, `registry.go:284` and `:820`, `ui-next/plugins/host/actions/types.ts:3`, `project/rowMenu.ts:9`, `project/bulk.ts:20`, and `history.go:133` still hashes the old delete id |
 | P10, no-shims clean-up | Not shipped | Not checked in detail; P10 does not gate any checks phase |
 | P11, fix runs | **Not shipped** | `backend/pkg/invocation/invocation.go:14-19` has only the `host`, `trusted-ui` and `external-agent` origins; the broker takes `access.Approver` (`backend/pkg/access/approver.go`, P11 PR 1); there is no `RunRequest.Origin`; plugin-sdk `v0.43.0` `pkg/action.Descriptor` has no `Preview` field; the actions package has no Preview lane or pre-image |
 
@@ -212,10 +212,38 @@ Checks plan, "Changes this plan needs in the action model", against the action p
 
 Confirmed: the six changes are P11's scope, and P11 is the only action phase checks C5, C6 (Helm dry run) and C9 wait on. The checks plan's open question 13 (one SDK minor carries all six) is answered in the plan. P9 is a dependency of C4 (host actions and the `omniview/` ids) and is not shipped either, so both P9 and P11 are still ahead of the checks phases that need them. The dependencies of P11 in other plans (graph G1 for the six principal kinds, graph G2 for `backend/pkg/access`) also do not exist yet.
 
+## C3 measurements (checks on every connection)
+
+The figures are taken in the 2-CPU container, and none has been taken yet. They are benchmarks, never unit tests. The nightly run does not list them yet: it measures against a pinned earlier commit, which has none of them. They are added to `scripts/ci/action-benchmarks.sh` when that pin moves past them.
+
+| Row | Target | Benchmark or test | Measured |
+| --- | --- | --- | --- |
+| First findings after connect, 10,000 objects (5,000 findings, the most one check holds) | none | `BenchmarkFirstFindings` (`plugin/resource`) | Not recorded |
+| Follower memory per 10,000 objects, facts only and with 1 KiB bodies | none | `BenchmarkFollowerMemory` (`plugin/resource`) | Not recorded |
+| One body evaluation on a 20 KiB object, decode and withholding included | none | `BenchmarkBodyEvaluation` (`plugin/resource`) | Not recorded |
+| `List`, one page of 500 over 10,000 findings | none | `BenchmarkListOnePage` (`checks/desktop`) | Not recorded |
+| Events | at most 10 a second | `TestChangesAreToldAtMostOnceInAHundredMillisecondsAndTheLastAlways` (`checks/desktop`) | holds |
+| Idle | no change and no clock check: no evaluation and no timer | `TestIdleQuiet` (`checks`) | holds |
+
 ## Notes found while measuring (not changed)
 
 - The existing CEL window stops a scan at 16,384 rows and at 100,000 cumulative cost units, so the checks engine needs its own per-pass accounting rather than reusing `FiniteWindow`.
 - Two workers gave 1.5 times the throughput of one, not 2 times. Allocation in the CEL path is the likely limit [INFERENCE]; C2's benchmark should report allocations per evaluation.
+
+## C1 measurements (the evaluator in the SDK)
+
+The C2 rows above were measured on the host's own evaluator. The evaluator is `plugin-sdk/pkg/check/eval` now. No benchmark has been run again in the container, so no row has a figure.
+
+| Row | Benchmark | Where | Measured |
+| --- | --- | --- | --- |
+| Pack compile, 1,000 checks under 200 ms | `BenchmarkCompilePack` | SDK `pkg/check/eval` | Not recorded |
+| The engine's load of 1,000 checks | `BenchmarkCompilePackLoad` | `backend/pkg/checks` | Not recorded |
+| One evaluation | `BenchmarkEvaluate`, `BenchmarkEvaluateSubject`, `BenchmarkEvaluatePack` | SDK `pkg/check/eval` | Not recorded |
+| Cost unit | `BenchmarkCostUnit` | SDK `pkg/check/eval` | Not recorded |
+| Full pass, incremental, memory | `BenchmarkFullPass`, `BenchmarkIncremental`, `BenchmarkMemory` | `backend/pkg/checks` | Not recorded |
+| Typed facts: compile time for a type with 10 facts, cache hit rate over a full pass | none yet | | Not recorded |
+
+The review of the cutover counted 9.07 allocations for an evaluation of the full pass before it and 9.09 after.
 
 ## Ideas for a later optimization pass
 
@@ -257,3 +285,23 @@ What the numbers say, in one place: wall time is evaluations times a roughly con
    - What: after a relist, re-evaluate only subjects whose read facts differ from the last evaluation's record (the plan's `usedChanged` idea), and let a full pass run in the order of what the person has open (visible types and connections first), in resumable chunks.
    - Why: the full pass is a start-up and relist cost; steady state is the incremental path, which the baseline measured at p95 109 to 143 µs for 50 checks on one changed object. A relist where 1 in 100 objects changed should cost about the changed objects, not all of them.
    - Measure: a relist fixture with a known share of changed objects; count evaluations done against subjects times applicable checks. Falsified if evaluations done exceed changed subjects times applicable checks by more than the dependents the plan requeues (the 1,024 dependents rule).
+
+## C4 and C5 measurements
+
+Local approximation on Apple arm64 (macOS, 18 cores, a loaded machine), 20 iterations each: allocations and bytes only. No time has been measured in the 2-CPU container, so no time is recorded.
+
+| Path | Bound | Benchmark or test | Measured |
+| --- | --- | --- | --- |
+| Registry: apply one source's change, 20,000 records | allocates for changed records only | `BenchmarkPublishOneChange` (`backend/pkg/problems`) | 14 allocations, 1,192 B |
+| Registry memory, 20,000 open records | under 32 MiB, no evidence | `BenchmarkRegistryMemory` and `TestTwentyThousandBareOpenRecordsAreHeldWithinTheBound` (`backend/pkg/problems`) | Records that hold little more than their names: 27.5 MiB, 1,441 B a record (39.1 MiB, 2,049 B while a shown record was held twice). **Records like a check's finding, with labels and a reference: 45.3 MiB, 2,377 B a record (56.9 MiB before): over the bound. The bound holds for the bare records only** |
+| Search, 20,000 records, none matching, with facets | one pass; no allocation for a record that does not match | `BenchmarkSearchNoMatch` (`backend/pkg/problems/query`) | 5 allocations, 2,096 B |
+| Rebuild of one connection, 20,000 findings, one change | reuses the records that did not change | `BenchmarkRebuildOneChange` (`backend/pkg/checks/problemsource`); the reuse is held by `TestAFindingIsARecordThatStaysWhileItSaysTheSame` | One object changes, on which four checks fire, so four findings change. 40,227 allocations and 29.4 MB a rebuild, about 1.5 KB a row: an unchanged record is kept, and each row is still listed, sorted and compared |
+| `problems:changes` | at most 10 a second | `TestManyChangesAreAtMostTenEventsASecondAndCarryNoRow` (`backend/pkg/problems/desktop`) | held by test |
+| Panel, 10,000 rows | no backend call while a row renders | `ProblemsBody.test.tsx` holds which rows render | frame rate not recorded |
+| Idle | no publish, no event, no timer | `TestManyChangesAreOneRebuildInAWhileAndAnIdleSourceDoesNothing` (`backend/pkg/checks/problemsource`) | held by test for the source of checks |
+| Time from the end of a fix run to the first re-check | no wait | `backend/pkg/checks/fix` tests with a clock of the test | held by test |
+| The section of an object's findings | one `ForSubject` per subject | `FindingsSection.test.tsx` holds what is asked, not how often | Not recorded |
+| The list of a window | one read in flight | `has one read out however often the host says it changed` (`ui-next/plugins/host/problems/store.test.ts`) | held by test |
+| Ledger of fix runs | 256 entries, 32 under way for a connection | `TestThirtyTwoRunsOfAConnectionAtOnceAndNoMore` (`backend/pkg/checks/fix`) | held by test |
+| Memory of a ledger entry | at most 64 KiB | `TestAnEntryOfTheLedgerHoldsAtMostItsBound` (`backend/pkg/checks/fix`) | held by test, with every param the settings take and every change of a preview |
+| Preview latency | | | Not recorded |

@@ -1,0 +1,20 @@
+{
+  "id": "host/react-compiler-runtime@19",
+  "native": "react/compiler-runtime",
+  "revision": 0,
+  "kind": [
+    "shared-module"
+  ],
+  "direction": "provided",
+  "digest": "sha256:670f4296242f7c5b691db72416967ff25b73404dc636dd1e15464ec36a8fd8f4",
+  "items": [
+    {
+      "key": "export:c",
+      "since": 0
+    },
+    {
+      "key": "export:default",
+      "since": 0
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "kind": "ref",
+  "text": "orders-api",
+  "to": {
+    "resource": {
+      "plugin": "orders",
+      "connection": "north",
+      "reference": {
+        "address": {
+          "provider": "orders",
+          "type": "services",
+          "scope": [
+            {
+              "dimension": "d0",
+              "value": "v0"
+            },
+            {
+              "dimension": "d1",
+              "value": "v1"
+            },
+            {
+              "dimension": "d2",
+              "value": "v2"
+            },
+            {
+              "dimension": "d3",
+              "value": "v3"
+            },
+            {
+              "dimension": "d4",
+              "value": "v4"
+            },
+            {
+              "dimension": "d5",
+              "value": "v5"
+            },
+            {
+              "dimension": "d6",
+              "value": "v6"
+            },
+            {
+              "dimension": "d7",
+              "value": "v7"
+            }
+          ],
+          "id": "orders-api"
+        }
+      },
+      "part": {
+        "kind": "column",
+        "name": "status"
+      }
+    }
+  }
+}

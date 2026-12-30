@@ -21,9 +21,10 @@ func PathOfPointer(ctx context.Context, schema *Schema, pointer string, policy P
 	if len(tokens) == 0 {
 		return nil, nil, nil
 	}
-	n := navigator{ctx: ctx, doc: schema.Document, policy: policy, visits: 0, exhausted: false}
+	n := navigator{ctx: ctx, doc: schema.Document, policy: policy, visits: 0, exhausted: false, scopeVisits: 0, scopeSeen: nil}
 	positions := []position{{node: schema.Root, conditions: nil, dynamic: celChecking(schema.Document, schema.Root) == CELCheckingDynamic}}
 	path := make([]PathSegment, 0, len(tokens))
+	at := n.rootScope(schema.Root)
 	var group fieldGroup
 	for i, token := range tokens {
 		if ctx.Err() != nil {
@@ -36,12 +37,20 @@ func PathOfPointer(ctx context.Context, schema *Schema, pointer string, policy P
 		if len(group.decls) == 0 {
 			return nil, nil, invalidf("schema pointer does not resolve at step %d", i)
 		}
-		path = append(path, group.segment)
+		segment := group.segment
+		if segment.Kind == SegmentMapValue {
+			// The path keeps the key, so that navigating it again reads the
+			// key's scope and not that of any key.
+			segment.Name = token
+		}
+		path = append(path, segment)
+		at = n.childScope(at, scopeKey{token: token, any: ""})
 		if i+1 < len(tokens) {
 			positions = n.positionsOf(group.decls)
 		}
 	}
 	described := n.fieldInfo(&group)
+	withholdHints(&described, at)
 	return path, &described, nil
 }
 

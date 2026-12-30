@@ -109,13 +109,16 @@
     grid-column: 1;
     grid-row: 1;
     align-self: start;
-    margin-block-start: var(--ov-spacing-4);
+    min-width: 20px;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- on the middle of the title's line, which grows with the text size */
+    margin-block-start: calc(var(--ov-spacing-4) + (var(--ov-lh-24) - 24px) / 2);
   }
 
   /* With an identity line the tile is the 32 px one and stands beside both lines, centred on the two: no empty space is left under a glyph that sits on the title row alone. */
   .row[data-ov-tile='tall'] > [data-ov-header-tile] {
     grid-row: 1 / span 2;
     align-self: center;
+    min-width: 32px;
     margin-block-start: 0;
   }
 
@@ -199,7 +202,23 @@
     align-items: center;
     min-width: 0;
     overflow: clip;
-    overflow-clip-margin: 4px;
+  }
+
+  /* With linked facts the box takes the room that is left, whatever it shows: what folds is decided from it and never changes it. The facts that only say give way first. */
+  .facts[data-ov-linked] {
+    position: relative;
+    flex: 1 1 0;
+  }
+
+  /* A tight line stops drawing its plain Copy buttons: it keeps their height, else it would resize what its `ResizeObserver` watches. */
+  .facts[data-ov-linked]:has(> .fact > button) {
+    min-height: var(--ov-control-height);
+  }
+
+  /* The lane clips: a fact's Copy draws its ring inside itself. */
+  .facts button:focus-visible,
+  .facts a:focus-visible {
+    outline-offset: -2px;
   }
 
   .fact {
@@ -212,6 +231,57 @@
 
   .fact:last-child {
     flex: 0 1 auto;
+  }
+
+  .facts[data-ov-linked] > .fact:not([data-ov-link]) {
+    flex: none;
+  }
+
+  /* One longer than the least gives way, down to it (measured and set: `Facts.tsx`). */
+  .facts[data-ov-linked] > .fact[data-ov-long]:not([data-ov-link]) {
+    flex: 0 1 auto;
+  }
+
+  /* Where even their least would push the `+n` button out of the line, the plain facts give way past it, each clipped to what it keeps. */
+  .facts[data-ov-linked][data-ov-tight] > .fact:not([data-ov-link]) {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: clip;
+  }
+
+  /* No Tab stop on a button that is cut: its action is in the `+n` menu (`Facts.tsx`). */
+  .facts[data-ov-linked][data-ov-tight] > .fact:not([data-ov-link]) > button {
+    display: none;
+  }
+
+  .fact[data-ov-link],
+  .fact[data-ov-link]:last-child {
+    flex: none;
+  }
+
+  /* Folded into the `+n` menu: out of the flow and out of sight, as wide as it is, so that it can be measured. */
+  .fact[data-ov-folded] {
+    position: absolute;
+    inline-size: max-content;
+    visibility: hidden;
+  }
+
+  .more {
+    flex: none;
+    margin: 0;
+    margin-inline-start: var(--ov-spacing-8);
+    padding: 0 var(--ov-spacing-4);
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background: transparent;
+    color: var(--ov-fg-secondary);
+    font: inherit;
+    cursor: default;
+  }
+
+  .more:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
   }
 
   .fact + .fact::before {
@@ -263,7 +333,19 @@
     min-width: 0;
   }
 
+  .gone {
+    display: inline-flex;
+    visibility: hidden;
+  }
+
   /* A lane with nothing in it, as a stale page with no command has until its mark appears, is not drawn and names nothing: an empty group would still be read out. */
+  .read {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
   .commands:empty {
     display: none;
   }
@@ -277,7 +359,6 @@
     min-inline-size: 0;
     min-block-size: var(--ov-control-height);
     margin-inline-start: auto;
-    overflow: hidden;
   }
 
   .reason + .slot {
@@ -288,7 +369,6 @@
     flex: 0 1 var(--_op-size);
     inline-size: auto;
     min-inline-size: min(240px, 100%);
-    overflow: visible;
   }
 
   /* At rest the slot is a box of no width with 12 px before it: the one gap between the title and the commands. While an operation shows it has 12 px on
@@ -311,7 +391,7 @@
      490 px, and the facts keep what is left): while an operation shows, it takes the place of the facts and the reason (the state chip stays) and fills
      the rest of the line, so its sentence has room to read; when it is gone the facts are back. The line is the same 28 px either way. */
   @container (width < 1000px) {
-    .meta[data-ov-op] > .facts,
+    .meta[data-ov-op] > .facts:not([data-ov-linked]),
     .meta[data-ov-op] > .reason {
       display: none;
     }
@@ -334,6 +414,10 @@
       justify-content: flex-start;
       margin-block-start: var(--ov-spacing-8);
     }
+
+    .root[data-ov-lane='default'] .commands > [data-ov-part='stale'] {
+      order: 1;
+    }
   }
 
   @container (width < 700px) {
@@ -343,6 +427,10 @@
       justify-content: flex-start;
       margin-block-start: var(--ov-spacing-8);
     }
+
+    .root[data-ov-lane='beside'] .commands > [data-ov-part='stale'] {
+      order: 1;
+    }
   }
 
   @container (width < 520px) {
@@ -351,6 +439,10 @@
       grid-row: 3;
       justify-content: flex-start;
       margin-block-start: var(--ov-spacing-8);
+    }
+
+    .root[data-ov-lane='short'] .commands > [data-ov-part='stale'] {
+      order: 1;
     }
   }
 }

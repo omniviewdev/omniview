@@ -1,11 +1,10 @@
 package menus
 
 import (
-	"fmt"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -44,11 +43,11 @@ func rendered(chord string) string {
 func fileItems(goos string) []menuRow {
 	switch goos {
 	case "darwin":
-		return []menuRow{{Label: "Close Tab"}, {Label: "Reopen Closed Tab", Accelerator: rendered("Cmd+Shift+T")}}
+		return []menuRow{{Label: "New Tab"}, {Label: "Close Tab"}, {Label: "Reopen Closed Tab", Accelerator: rendered("Cmd+Shift+T")}}
 	case "windows":
-		return []menuRow{{Label: "Close Tab\tCtrl+W"}, {Label: "Reopen Closed Tab\tCtrl+Alt+Shift+T"}}
+		return []menuRow{{Label: "New Tab\tCtrl+T"}, {Label: "Close Tab\tCtrl+W"}, {Label: "Reopen Closed Tab\tCtrl+Alt+Shift+T"}}
 	default:
-		return []menuRow{{Label: "Close Tab"}, {Label: "Reopen Closed Tab"}}
+		return []menuRow{{Label: "New Tab"}, {Label: "Close Tab"}, {Label: "Reopen Closed Tab"}}
 	}
 }
 
@@ -60,6 +59,7 @@ func viewItems(goos string) []menuRow {
 			{Label: "Search…"},
 			{Label: "Toggle Panel", Accelerator: rendered("Cmd+J")},
 			{Label: "Toggle Maximized Panel", Accelerator: rendered("Cmd+Shift+J")},
+			{Label: "Toggle Sidebar", Accelerator: rendered("Cmd+B")},
 			{Label: "New Terminal", Accelerator: rendered("Ctrl+Shift+`")},
 			{Label: "Next Tab", Accelerator: rendered("Cmd+Shift+]")},
 			{Label: "Previous Tab", Accelerator: rendered("Cmd+Shift+[")},
@@ -69,6 +69,7 @@ func viewItems(goos string) []menuRow {
 			{Label: "Search…\tCtrl+K"},
 			{Label: "Toggle Panel\tCtrl+J"},
 			{Label: "Toggle Maximized Panel", Accelerator: rendered("Ctrl+Alt+Shift+J")},
+			{Label: "Toggle Sidebar\tCtrl+B"},
 			{Label: "New Terminal", Accelerator: rendered("Ctrl+Shift+T")},
 			{Label: "Next Tab\tCtrl+Tab"},
 			{Label: "Previous Tab\tCtrl+Shift+Tab"},
@@ -78,6 +79,7 @@ func viewItems(goos string) []menuRow {
 			{Label: "Search…"},
 			{Label: "Toggle Panel"},
 			{Label: "Toggle Maximized Panel", Accelerator: rendered("Ctrl+Alt+Shift+J")},
+			{Label: "Toggle Sidebar"},
 			{Label: "New Terminal", Accelerator: rendered("Ctrl+Shift+T")},
 			{Label: "Next Tab"},
 			{Label: "Previous Tab"},
@@ -149,7 +151,10 @@ func hasAccelerator(rows []menuRow, accelerator string) bool {
 // recordedEvents records what a click emits.
 type recordedEvents struct {
 	emitted [][]any
+	window  commandTarget
 }
+
+func (r *recordedEvents) front() commandTarget { return r.window }
 
 func (r *recordedEvents) Emit(name string, data ...any) bool {
 	r.emitted = append(r.emitted, append([]any{name}, data...))
@@ -187,7 +192,7 @@ func TestReloadAcceleratorOnlyInDevelopment(t *testing.T) {
 
 func TestCommandRowsHaveALabelAndAnID(t *testing.T) {
 	ids := map[string]bool{}
-	for _, row := range append(fileCommands(), viewCommands()...) {
+	for _, row := range slices.Concat(fileCommands(), viewCommands(), zoomCommands()) {
 		assert.NotEmpty(t, row.label)
 		assert.NotEmpty(t, row.id, row.label)
 		assert.False(t, ids[row.id], "%s is the id of two rows", row.id)
@@ -216,20 +221,44 @@ func TestCommandItemsOnEachOS(t *testing.T) {
 	}
 }
 
-func TestCommandClickTellsEveryWindowTheCommand(t *testing.T) {
+func TestACommandGoesToTheWindowItWasChosenInAlone(t *testing.T) {
 	// New Terminal and Toggle Panel also send the event the old shell listens to for the same action.
-	old := map[string]string{"host.terminal.new": EventTerminalCreate, "host.panel.toggle": EventBottomDrawerMinimize}
+	old := map[string]string{
+		"host.terminal.new": EventTerminalCreate, "host.panel.toggle": EventBottomDrawerMinimize,
+		"host.view.zoomIn": EventZoomIn, "host.view.zoomOut": EventZoomOut, "host.view.zoomReset": EventZoomReset,
+	}
 
-	for _, row := range append(fileCommands(), viewCommands()...) {
-		events := &recordedEvents{}
+	rows := slices.Concat(fileCommands(), viewCommands(), zoomCommands())
+	require.Len(t, rows, len(fileCommands())+len(viewCommands())+3)
+	for _, row := range rows {
+		first, second := &commandedWindow{}, &commandedWindow{}
+		events := &recordedEvents{window: second}
 		commandClick(row, events)(nil)
 
-		want := [][]any{{EventCommand, row.id}}
+		assert.Empty(t, first.heard, row.id)
+		assert.Equal(t, [][2]any{{EventCommand, row.id}}, second.heard, row.id)
+		var want [][]any
 		if legacy, ok := old[row.id]; ok {
-			want = append(want, []any{legacy})
+			want = [][]any{{legacy}}
 		}
-		assert.Equal(t, want, events.emitted, row.id)
+		assert.Equal(t, want, events.emitted, "only the old shell's event is every window's: %s", row.id)
 	}
+}
+
+// With no window in front, as when every window is hidden, a command runs nowhere.
+func TestACommandWithNoWindowInFrontRunsNowhere(t *testing.T) {
+	assert.NotPanics(t, func() {
+		commandClick(viewCommands()[0], &recordedEvents{})(nil)
+	})
+}
+
+// commandedWindow records the events sent to it alone.
+type commandedWindow struct {
+	heard [][2]any
+}
+
+func (w *commandedWindow) DispatchWailsEvent(event *application.CustomEvent) {
+	w.heard = append(w.heard, [2]any{event.Name, event.Data})
 }
 
 func TestFileMenu(t *testing.T) {
@@ -393,12 +422,66 @@ func TestAClearedChordLeavesTheItemWithNone(t *testing.T) {
 	}
 }
 
+// boundKeys is the application's key bindings as the menu leaves them, by accelerator.
+type boundKeys map[string]func(application.Window)
+
+func (k boundKeys) Add(accelerator string, callback func(application.Window)) {
+	k[accelerator] = callback
+}
+
+func (k boundKeys) Remove(accelerator string) {
+	delete(k, accelerator)
+}
+
+// A frameless window on Windows has no menu bar, and Wails binds an item's accelerator while it builds one: every accelerator the
+// menu shows is then a key binding of the application that does what a click on its item does, and a person's new chord moves it.
+func TestTheMenuBindsItsKeysWhereNoWindowDrawsIt(t *testing.T) {
+	keys := boundKeys{}
+	follow := newFollower(keymap.New(nil))
+	follow.bindings = keys
+	menu := application.NewMenu()
+	clicked := make(chan string, 1)
+	click := func(name string) func(*application.Context) {
+		return func(*application.Context) { clicked <- name }
+	}
+	follow.add(menu, "New Tab", "host.tab.new", windows, click("New Tab"))
+	follow.add(menu, "Settings…", "host.settings.open", windows, click("Settings"))
+	follow.add(menu, "Force Reload", "host.window.forceReload", windows, click("Force Reload"))
+	settings, forceReload, custom := accel("", ","), accel("Shift", "F"), accel("Alt", "S")
+	requireKeys := func(want map[string]string) {
+		t.Helper()
+		require.Len(t, keys, len(want))
+		for accelerator, name := range want {
+			require.Contains(t, keys, accelerator)
+			keys[accelerator](nil)
+			require.Equal(t, name, <-clicked)
+		}
+	}
+	// New Tab draws its chord as text and leaves the key to the page.
+	requireKeys(map[string]string{settings: "Settings", forceReload: "Force Reload"})
+
+	moved := "Mod+Alt+S"
+	follow.update(keymap.New(keymap.Bound{"host.settings.open": &moved}))
+	requireKeys(map[string]string{custom: "Settings", forceReload: "Force Reload"})
+
+	// Two items trade chords in one change, and each keeps the one it took.
+	taken, given := "Mod+Shift+F", "Mod+,"
+	follow.update(keymap.New(keymap.Bound{"host.settings.open": &taken, "host.window.forceReload": &given}))
+	requireKeys(map[string]string{forceReload: "Settings", settings: "Force Reload"})
+
+	follow.update(keymap.New(keymap.Bound{"host.settings.open": nil}))
+	requireKeys(map[string]string{forceReload: "Force Reload"})
+
+	follow.update(keymap.New(nil))
+	requireKeys(map[string]string{settings: "Settings", forceReload: "Force Reload"})
+}
+
 // The windows' menus are drawn again only for a change they show: a commit that wrote the chord of an action a person accepted, or a chord for a command the menu has no item for, or the chord
 // an item already shows, changes no item.
 func TestAnUpdateSaysWhetherAnyItemShowsSomethingElse(t *testing.T) {
 	custom, same := "Mod+Shift+Y", "Mod+J"
 	var none *string
-	accepted := keymap.ParseBound(`{"version":1,"revision":4,"bindings":[{"kind":"action","pluginID":"acme","action":"restart","scope":"plugin","chord":"Mod+Alt+R","revision":"r"}]}`)
+	accepted := keymap.ParseSelection(`{"version":2,"revision":4,"active":"omniview","schemes":[{"id":"mine","title":"Mine","parent":"omniview","bindings":[],"actions":[{"kind":"action","pluginID":"acme","action":"restart","scope":"plugin","chord":"Mod+Alt+R","revision":"r"}]}]}`).Bound
 	require.Empty(t, accepted)
 	for _, tc := range []struct {
 		name    string
@@ -480,171 +563,18 @@ func TestAcceleratorsAndTextAreWrittenAsTheLibraryAndTheMenuTakeThem(t *testing.
 	assert.Equal(t, "Ctrl+W", textOf("Mod+W"))
 }
 
-// boundKeys is the application's key bindings as the menu leaves them, by accelerator.
-type boundKeys map[string]func(application.Window)
-
-func (k boundKeys) Add(accelerator string, callback func(application.Window)) {
-	k[accelerator] = callback
+func TestHelpMenuHoldsTheTwoReportItems(t *testing.T) {
+	rows := submenuRows(t, "Help", func(menu *application.Menu) {
+		addHelpMenu(menu, func(string) {})
+	})
+	assert.Equal(t, []menuRow{{Label: "Report a Problem…"}, {Label: "Report Slowness…"}}, rows)
 }
 
-func (k boundKeys) Remove(accelerator string) {
-	delete(k, accelerator)
-}
-
-// effects is what a click does, as the test sees it: an event every window hears, a call on the focused window, Settings
-// opened. A click runs on a goroutine of its own, so each effect arrives on the channel.
-type effects chan string
-
-func (e effects) Emit(name string, data ...any) bool {
-	e <- strings.TrimSpace(fmt.Sprintln(append([]any{name}, data...)...))
-	return false
-}
-
-// focusedEffects is the focused window: it reports the calls the View menu makes on it.
-type focusedEffects struct {
-	application.Window
-	effects effects
-}
-
-func (w focusedEffects) Reload()      { w.effects <- "Reload" }
-func (w focusedEffects) ForceReload() { w.effects <- "ForceReload" }
-func (w focusedEffects) EmitEvent(name string, _ ...any) bool {
-	w.effects <- "focused " + name
-	return false
-}
-
-// keyMenu builds the File menu of Windows and the development View menu with a follower made with options, which binds
-// what the items show in keys.
-func keyMenu(keys boundKeys, options AppMenuOptions, seen effects) (*application.Menu, *follower) {
-	follow := followerFor(keymap.New(nil), options, keys)
-	menu := application.NewMenu()
-	file := menu.AddSubmenu("File")
-	addSettings(file, follow, windows, func() { seen <- "Settings" })
-	addCommands(file, fileCommands(), seen, windows, follow)
-	addViewMenu(menu, seen, func() application.Window { return focusedEffects{effects: seen} }, true, follow)
-	return menu, follow
-}
-
-// keyRows reads every item of a menu and of its submenus that has an accelerator.
-func keyRows(menu *application.Menu) []menuRow {
-	var rows []menuRow
-	for _, item := range itemsOf(menu) {
-		if !item.IsSubmenu() && item.GetAccelerator() != "" {
-			rows = append(rows, menuRow{Label: item.Label(), Accelerator: item.GetAccelerator()})
-		}
-	}
-	return rows
-}
-
-// receive waits for the n effects of one press.
-func receive(t *testing.T, seen effects, n int) []string {
-	t.Helper()
-	var got []string
-	for len(got) < n {
-		select {
-		case effect := <-seen:
-			got = append(got, effect)
-		case <-time.After(time.Second):
-			t.Fatalf("got %q, want %d effects", got, n)
-		}
-	}
-	return got
-}
-
-// press runs the key binding of an accelerator and returns what it did.
-func press(t *testing.T, keys boundKeys, seen effects, accelerator string) string {
-	t.Helper()
-	callback, ok := keys[accelerator]
-	require.True(t, ok, "no key binding runs %s", accelerator)
-	callback(nil)
-	return receive(t, seen, 1)[0]
-}
-
-// requireBoundAsShown checks that the key bindings are the accelerators the menu shows, no more and no fewer.
-func requireBoundAsShown(t *testing.T, menu *application.Menu, keys boundKeys) {
-	t.Helper()
-	shown := map[string]bool{}
-	for _, row := range keyRows(menu) {
-		shown[row.Accelerator] = true
-	}
-	bound := map[string]bool{}
-	for accelerator := range keys {
-		bound[accelerator] = true
-	}
-	require.Equal(t, shown, bound)
-}
-
-// A frameless window on Windows has no menu bar, and Wails binds an item's accelerator while it builds one: every
-// accelerator the menu shows must then be an application key binding that does what a click on its item does.
-func TestMenuKeysAreBoundWhenNoWindowDrawsTheMenu(t *testing.T) {
-	// What a click does, by the label of each item that has an accelerator on some system.
-	clicks := map[string][]string{
-		"Settings…":              {"Settings"},
-		"Toggle Panel":           {EventCommand + " host.panel.toggle", EventBottomDrawerMinimize},
-		"Toggle Maximized Panel": {EventCommand + " host.panel.maximize"},
-		"New Terminal":           {EventCommand + " host.terminal.new", EventTerminalCreate},
-		"Next Tab":               {EventCommand + " host.tab.next"},
-		"Previous Tab":           {EventCommand + " host.tab.previous"},
-		"Reload":                 {"Reload"},
-		"Force Reload":           {"ForceReload"},
-		"Zoom In":                {"focused " + EventZoomIn},
-		"Zoom Out":               {"focused " + EventZoomOut},
-		"Reset Zoom":             {"focused " + EventZoomReset},
-	}
-	keys := boundKeys{}
-	seen := make(effects, 4)
-	menu, _ := keyMenu(keys, AppMenuOptions{WindowsHaveNoMenuBar: true}, seen)
-	rows := keyRows(menu)
-	require.Contains(t, rows, menuRow{Label: "Settings…", Accelerator: accel("", ",")})
-	requireBoundAsShown(t, menu, keys)
-
-	for _, row := range rows {
-		want, ok := clicks[row.Label]
-		require.True(t, ok, "%s has an accelerator the test does not know", row.Label)
-		keys[row.Accelerator](nil)
-		assert.Equal(t, want, receive(t, seen, len(want)), row.Label)
-	}
-	select {
-	case effect := <-seen:
-		t.Fatalf("a press did more than its click: %q", effect)
-	case <-time.After(50 * time.Millisecond):
-	}
-}
-
-// A person's new chord moves the key binding with it: the chord the item showed no longer runs it, the one it shows now does,
-// and two items that trade chords in one change each keep the one they took.
-func TestMenuKeysFollowTheKeymapWhenNoWindowDrawsTheMenu(t *testing.T) {
-	keys := boundKeys{}
-	seen := make(effects, 4)
-	menu, follow := keyMenu(keys, AppMenuOptions{WindowsHaveNoMenuBar: true}, seen)
-	settings, forceReload, custom := accel("", ","), accel("Shift", "F"), accel("Alt", "S")
-
-	moved := "Mod+Alt+S"
-	require.True(t, follow.update(keymap.New(keymap.Bound{"host.settings.open": &moved})).changed)
-	assert.NotContains(t, keys, settings, "the chord Settings… gave up still opens it")
-	assert.Equal(t, "Settings", press(t, keys, seen, custom))
-	requireBoundAsShown(t, menu, keys)
-
-	traded, back := "Mod+Shift+F", "Mod+,"
-	follow.update(keymap.New(keymap.Bound{"host.settings.open": &traded, "host.window.forceReload": &back}))
-	assert.NotContains(t, keys, custom)
-	assert.Equal(t, "Settings", press(t, keys, seen, forceReload))
-	assert.Equal(t, "ForceReload", press(t, keys, seen, settings))
-	requireBoundAsShown(t, menu, keys)
-
-	follow.update(keymap.New(nil))
-	assert.Equal(t, "Settings", press(t, keys, seen, settings))
-	assert.Equal(t, "ForceReload", press(t, keys, seen, forceReload))
-	requireBoundAsShown(t, menu, keys)
-}
-
-// While the windows' bars bind the accelerators, the menu binds none itself, before or after a change of chord.
-func TestMenuKeysAreLeftToTheMenuBar(t *testing.T) {
-	keys := boundKeys{}
-	_, follow := keyMenu(keys, AppMenuOptions{}, make(effects, 4))
-	assert.Empty(t, keys, "the menu bar binds its keys")
-
-	moved := "Mod+Alt+S"
-	require.True(t, follow.update(keymap.New(keymap.Bound{"host.settings.open": &moved})).changed)
-	assert.Empty(t, keys, "the menu bar binds its keys")
+// With a dialog up no window is in front on Linux, and nothing behind it is reloaded.
+func TestNothingIsActedOnBehindADialogOnLinux(t *testing.T) {
+	main, front := &application.WebviewWindow{}, &application.WebviewWindow{}
+	assert.Same(t, front, inFrontOrMain(front, main, "linux"))
+	assert.Nil(t, inFrontOrMain(nil, main, "linux"))
+	assert.Same(t, main, inFrontOrMain(nil, main, "darwin"), "elsewhere none in front is no window focused")
+	assert.NotPanics(t, func() { reloadInFront(func() application.Window { return nil }, true)(nil) })
 }

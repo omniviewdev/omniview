@@ -74,6 +74,11 @@ func sentenceLinkedReadsDependOnEveryEnvironmentOfTheList(t T, harness Harness) 
 		{"a diff", func(allow []graphhistory.Population, links bool) graphhistory.Coverage {
 			return k.diff(allow, w.r0, w.from, "", links).Coverage
 		}},
+		{"a linked read", func(allow []graphhistory.Population, links bool) graphhistory.Coverage {
+			query := linkedQuery(allow, []graphhistory.Ref{w.r0}, typeHolders)
+			query.At, query.Links = w.at, links
+			return k.linked(query).Coverage
+		}},
 	}
 	both, near := []graphhistory.Population{w.near, w.far}, []graphhistory.Population{w.near}
 	for _, reading := range reads {

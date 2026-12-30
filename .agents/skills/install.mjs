@@ -9,6 +9,7 @@ const names = [
   'omniview-instance-verification',
   'omniview-ui-mocks',
   'omniview-performance-profiling',
+  'omniview-webkit',
   'omniview-ui-implementation',
 ];
 const skills = dirname(fileURLToPath(import.meta.url));
@@ -28,7 +29,7 @@ async function install() {
   if (args.length !== 2 || args[0] !== '--client' || !['codex', 'claude'].includes(args[1])) {
     throw new Error('Usage: node .agents/skills/install.mjs --client codex|claude');
   }
-  if (await realpath(root) !== root || await realpath(skills) !== skills) {
+  if ((await realpath(root)) !== root || (await realpath(skills)) !== skills) {
     throw new Error('Refusing an aliased checkout or skill source directory');
   }
   for (const name of names) {
@@ -58,7 +59,7 @@ async function install() {
     const target = relative(destination, join(skills, name));
     const info = await statOrMissing(path);
     if (info) {
-      if (!info.isSymbolicLink() || await readlink(path) !== target) {
+      if (!info.isSymbolicLink() || (await readlink(path)) !== target) {
         throw new Error(`Existing unrelated skill entry retained: ${path}`);
       }
     } else {

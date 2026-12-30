@@ -486,7 +486,7 @@ func (c *clusters) answersOf(named ...invocation.Target) map[string]string {
 	stamp := c.ref.Clock()
 	digest := strings.Repeat("b", 64)
 	require.NoError(c.t, c.ref.RecordActionRun(c.ctx, graphhistory.ActionRun{
-		Environment: c.east, RunID: "run-1", PluginID: "kubernetes", ActionID: "restart", DescriptorDigest: digest, ParamsHash: digest, ActorKind: "agent", SessionLabel: "a1b2c3d4",
+		Environment: c.east, RunID: "run-1", PluginID: "kubernetes", ActionID: "restart", DescriptorDigest: digest, ActorKind: "agent", SessionLabel: "a1b2c3d4",
 		Outcome: "succeeded", Started: stamp, Finished: stamp,
 		Links: []graphhistory.ActionLink{{Node: podRef(c.east, "web-0"), Incarnation: "uid-web-0", Role: graphhistory.ActionRoleTarget}},
 	}))

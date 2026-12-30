@@ -204,11 +204,7 @@ func TestPublishedVerificationRefusesReleasesBelowTheFloorAndNonReleases(t *test
 	}
 }
 
-// The refusal of a release names the one command that fixes the consumer's own go.mod, with
-// the floor as the version: whoever reads it (a plugin author whose workspace is refused the
-// day the floor moves) does not have to find it in a document. The controller's own rebuild
-// stays one of the ways forward, for a release newer than the table.
-func TestReleaseRefusalNamesTheCommandThatFixesTheConsumer(t *testing.T) {
+func TestReleaseRefusalNamesOnlyTheApplicableRemedy(t *testing.T) {
 	remedy := "go get " + devsdk.Module + "@" + devsdk.FloorVersion + " && go mod tidy"
 	for version, cause := range map[string]string{
 		"v0.16.0":                               "below the accepted floor",
@@ -226,8 +222,8 @@ func TestReleaseRefusalNamesTheCommandThatFixesTheConsumer(t *testing.T) {
 			typed := refusal(t, err)
 			require.Equal(t, devsdk.CodeReleaseUntrusted, typed.Code, typed.Message)
 			require.Contains(t, typed.Message, cause)
-			require.Contains(t, typed.Message, remedy)
-			require.Contains(t, typed.Message, "rebuild the controller from a host checkout that adopts this release")
+			require.Equal(t, version == "v0.16.0", strings.Contains(typed.Message, remedy))
+			require.Equal(t, version == "v0.99.0", strings.Contains(typed.Message, "GOWORK=off task --silent dev:cli:build"))
 		})
 	}
 }
@@ -245,7 +241,9 @@ func TestPublishedVerificationAdmitsOnlyReviewedReleases(t *testing.T) {
 		require.Equal(t, devsdk.CodeReleaseUntrusted, typed.Code, typed.Message)
 		require.ErrorIs(t, err, devsdk.ErrNotAccepted)
 		require.Contains(t, typed.Message, "not a release this controller has reviewed")
-		require.Contains(t, typed.Message, "rebuild the controller from a host checkout that adopts this release")
+		require.Equal(t, "unreviewed", typed.Details["reason"])
+		require.Contains(t, typed.Message, "printed immutable executable path")
+		require.NotContains(t, typed.Message, "go get")
 		require.NotContains(t, typed.Message, "at or above "+devsdk.FloorVersion+" works", "the message must not promise that any later tag works")
 		require.Equal(t, devsdk.Identity{}, identity)
 		require.Empty(t, world.Commands())
@@ -327,6 +325,10 @@ func TestPublishedVerificationRefusesChecksumsThatDifferFromTheReviewedRelease(t
 			require.Equal(t, 4, typed.Exit)
 			require.ErrorIs(t, err, devsdk.ErrNotAccepted)
 			require.Contains(t, typed.Message, "differ from the reviewed release")
+			require.Equal(t, "checksum_mismatch", typed.Details["reason"])
+			require.Contains(t, typed.Message, "investigate")
+			require.NotContains(t, typed.Message, "go get")
+			require.NotContains(t, typed.Message, "dev:cli:build")
 			require.Equal(t, devsdk.Identity{}, identity)
 			require.Len(t, f.world.Commands(), before, "the recorded tuple decides this: no Go command may run")
 		})
@@ -433,6 +435,10 @@ func TestPublishedVerificationRefusesAReleaseWithoutTheIsolationCapability(t *te
 			typed := refusal(t, err)
 			require.Equal(t, devsdk.CodeReleaseUntrusted, typed.Code, typed.Message)
 			require.Contains(t, typed.Message, devsdk.Capability)
+			require.Equal(t, "capability_mismatch", typed.Details["reason"])
+			require.Contains(t, typed.Message, "investigate")
+			require.NotContains(t, typed.Message, "go get")
+			require.NotContains(t, typed.Message, "dev:cli:build")
 			require.ErrorIs(t, err, devsdk.ErrNotAccepted)
 		})
 	}

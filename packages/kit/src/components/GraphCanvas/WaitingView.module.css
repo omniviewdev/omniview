@@ -1,0 +1,52 @@
+@layer ov.components {
+  /* Occupy the same grid cell as the flow viewport. Clip without introducing a scroll container:
+     tabbing to a control must never move the drawing. */
+  .layer {
+    position: relative;
+    grid-area: 2 / 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: clip;
+    pointer-events: none;
+  }
+
+  [data-ov-preview='true'] + .layer {
+    visibility: hidden;
+  }
+
+  .marker {
+    --_inset: min(50%, calc(var(--ov-control-height) / 2 + var(--ov-spacing-4)));
+
+    position: absolute;
+    left: clamp(var(--_inset), var(--_x, 0px), calc(100% - var(--_inset)));
+    top: clamp(var(--_inset), var(--_y, 0px), calc(100% - var(--_inset)));
+    transform: translate(-50%, -50%);
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    width: var(--ov-control-height);
+    height: var(--ov-control-height);
+    padding: 0;
+    border: 1px solid var(--ov-graph-selected);
+    border-radius: 50%;
+    background-color: var(--ov-surface-sheet-raised-cover);
+    box-shadow: var(--ov-shadow-tooltip);
+    color: var(--ov-graph-selected);
+    pointer-events: auto;
+    cursor: default;
+  }
+
+  .marker > svg {
+    transform: rotate(var(--_angle, 0rad));
+  }
+
+  .marker:hover {
+    background-color: var(--ov-selection-active);
+    color: var(--ov-fg);
+  }
+
+  .marker:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 2px;
+  }
+}

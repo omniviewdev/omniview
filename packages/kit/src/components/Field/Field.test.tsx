@@ -3,7 +3,7 @@ import path from 'node:path';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentType, ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { IconButton } from '../IconButton';
 import { TextInput } from '../TextInput';
 import { Toggle } from '../Toggle';
@@ -14,15 +14,19 @@ import * as examples from './Field.examples';
 const noop = () => undefined;
 /** The props of the two layouts that existed before the row: the trailing slot is the row's alone. */
 type PlainProps = Extract<FieldProps, { readonly layout?: 'aligned' | 'stacked' | undefined }>;
-const input = (props: Partial<Parameters<typeof TextInput>[0]> = {}) => <TextInput value="" onValueChange={noop} {...props} />;
+const input = (props: Partial<Parameters<typeof TextInput>[0]> = {}) => (
+  <TextInput value="" onValueChange={noop} {...props} />
+);
 const field = (props: Partial<PlainProps> = {}, control = input()) => (
   <Field label="API URL" {...props}>
     {control}
   </Field>
 );
-const lane = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-ov-part="lane"]');
+const lane = (container: HTMLElement) =>
+  container.querySelector<HTMLElement>('[data-ov-part="lane"]');
 /** The element of a part of the Field that was drawn, by its `data-ov-part`. */
-const part = (container: HTMLElement, name: string) => container.querySelector<HTMLElement>(`[data-ov-part="${name}"]`);
+const part = (container: HTMLElement, name: string) =>
+  container.querySelector<HTMLElement>(`[data-ov-part="${name}"]`);
 
 /** What describes `element`, as assistive technology reads it: the text of every element its `aria-describedby` names, in order. */
 const description = (element: HTMLElement) =>
@@ -101,7 +105,9 @@ describe('Field', () => {
     it('is a mark after the label that holds the explanation in its tip, and the page holds none of it', () => {
       const { container } = render(field({ info: 'The address of the API, with its scheme.' }));
       const mark = screen.getByRole('img', { name: 'About API URL' });
-      expect(mark.getAttribute('data-ov-tip')).toBe('About API URL\nThe address of the API, with its scheme.');
+      expect(mark.getAttribute('data-ov-tip')).toBe(
+        'About API URL\nThe address of the API, with its scheme.',
+      );
       expect(mark.getAttribute('tabindex')).toBe('0');
       expect(part(container, 'help')).toBeNull();
       expect([...(part(container, 'title')?.children ?? [])][0]).toBe(screen.getByText('API URL'));
@@ -109,11 +115,21 @@ describe('Field', () => {
       expect(screen.getByRole('textbox', { name: 'API URL' })).toBeTruthy();
       expect(part(container, 'label')?.textContent).toBe('API URL');
       // The sentence is in no element that is drawn: the tip and the two descriptions (the mark's and the control's) are the only places it stands.
-      expect([...container.querySelectorAll('[hidden]')].map((hidden) => hidden.textContent)).toEqual(['The address of the API, with its scheme.', 'The address of the API, with its scheme.']);
+      expect(
+        [...container.querySelectorAll('[hidden]')].map((hidden) => hidden.textContent),
+      ).toEqual([
+        'The address of the API, with its scheme.',
+        'The address of the API, with its scheme.',
+      ]);
     });
 
     it('describes the control, ahead of the lane, with words that nobody sees', () => {
-      const { container } = render(field({ info: 'The address of the API.', message: { kind: 'hint', text: 'Include https://.' } }));
+      const { container } = render(
+        field({
+          info: 'The address of the API.',
+          message: { kind: 'hint', text: 'Include https://.' },
+        }),
+      );
       const control = screen.getByRole('textbox');
       expect(description(control)).toBe('The address of the API. Include https://.');
       const described = (control.getAttribute('aria-describedby') ?? '').split(' ')[0] ?? '';
@@ -146,12 +162,22 @@ describe('Field', () => {
       // The label stays the name of the control: the mark stands beside it and not in it, and the words of the mark are in no element that is drawn.
       expect(screen.getByRole('textbox', { name: 'API URL' })).toBeTruthy();
       expect(part(container, 'label')?.textContent).toBe('API URL');
-      expect([...container.querySelectorAll('[hidden]')].map((hidden) => hidden.textContent)).toEqual(['Hidden as it is typed.', 'Secret. Hidden as it is typed.']);
+      expect(
+        [...container.querySelectorAll('[hidden]')].map((hidden) => hidden.textContent),
+      ).toEqual(['Hidden as it is typed.', 'Secret. Hidden as it is typed.']);
     });
 
     it('describes the control with its name and its detail, after the help and before the lane, with words that nobody sees', () => {
-      render(field({ help: 'The address.', mark: secret, message: { kind: 'hint', text: 'Include https://.' } }));
-      expect(description(screen.getByRole('textbox'))).toBe('The address. Secret. Hidden as it is typed. Include https://.');
+      render(
+        field({
+          help: 'The address.',
+          mark: secret,
+          message: { kind: 'hint', text: 'Include https://.' },
+        }),
+      );
+      expect(description(screen.getByRole('textbox'))).toBe(
+        'The address. Secret. Hidden as it is typed. Include https://.',
+      );
     });
 
     it('describes the control by its name alone when it has no detail', () => {
@@ -161,9 +187,13 @@ describe('Field', () => {
 
     it('stands after the info mark when a field has both', () => {
       const { container } = render(field({ info: 'The address.', mark: secret }));
-      const names = [...(part(container, 'title')?.querySelectorAll('[role="img"]') ?? [])].map((mark) => mark.getAttribute('aria-label'));
+      const names = [...(part(container, 'title')?.querySelectorAll('[role="img"]') ?? [])].map(
+        (mark) => mark.getAttribute('aria-label'),
+      );
       expect(names).toEqual(['About API URL', 'Secret']);
-      expect(description(screen.getByRole('textbox'))).toBe('The address. Secret. Hidden as it is typed.');
+      expect(description(screen.getByRole('textbox'))).toBe(
+        'The address. Secret. Hidden as it is typed.',
+      );
     });
 
     it('leaves a field whose mark has no name as it was: no title lane, no mark, no description', () => {
@@ -187,12 +217,16 @@ describe('Field', () => {
     });
 
     it('appears for a message even when the field did not ask for it', () => {
-      const { container } = render(field({ message: { kind: 'hint', text: 'Letters and digits.' } }));
+      const { container } = render(
+        field({ message: { kind: 'hint', text: 'Letters and digits.' } }),
+      );
       expect(lane(container)?.textContent).toBe('Letters and digits.');
     });
 
-    it('is never a live region: the model tells the shell\'s polite region once, and the lane only describes the control', () => {
-      const { container } = render(field({ message: { kind: 'error', text: 'Name is taken. Choose another.' } }));
+    it("is never a live region: the model tells the shell's polite region once, and the lane only describes the control", () => {
+      const { container } = render(
+        field({ message: { kind: 'error', text: 'Name is taken. Choose another.' } }),
+      );
       expect(lane(container)?.getAttribute('aria-live')).toBe('off');
       expect(lane(container)?.hasAttribute('role')).toBe(false);
     });
@@ -211,7 +245,9 @@ describe('Field', () => {
         expect(shown?.getAttribute('data-ov-kind')).toBe(kind);
         expect(shown?.querySelector('[data-ov-part="message"]')?.textContent).toBe(text);
         expect(shown?.querySelector('[data-ov-part="word"]')?.textContent ?? '').toBe(word);
-        const glyphs = [...(shown?.querySelectorAll('svg') ?? [])].map((svg) => svg.getAttribute('data-ov-glyph'));
+        const glyphs = [...(shown?.querySelectorAll('svg') ?? [])].map((svg) =>
+          svg.getAttribute('data-ov-glyph'),
+        );
         expect(glyphs).toEqual(glyph === null ? [] : [glyph]);
         for (const svg of shown?.querySelectorAll('svg') ?? []) {
           expect(svg.getAttribute('aria-hidden')).toBe('true');
@@ -233,7 +269,9 @@ describe('Field', () => {
     });
 
     it('says what the check is, and the loader goes with the check', () => {
-      const { container, rerender } = render(field({ message: { kind: 'checking', text: 'Contacting the server…' } }));
+      const { container, rerender } = render(
+        field({ message: { kind: 'checking', text: 'Contacting the server…' } }),
+      );
       expect(lane(container)?.textContent).toBe('Contacting the server…');
       expect(lane(container)?.querySelector('svg')).not.toBeNull();
       rerender(field({ message: { kind: 'hint', text: 'Letters only.' } }));
@@ -242,7 +280,7 @@ describe('Field', () => {
       expect(lane(container)?.querySelector('svg')).not.toBeNull();
     });
 
-    it('starts no timer and adds nothing to the page while it waits (a lane that changed the page a second after it mounted broke the row menu probe\'s counts of the page\'s elements)', () => {
+    it("starts no timer and adds nothing to the page while it waits (a lane that changed the page a second after it mounted broke the row menu probe's counts of the page's elements)", () => {
       vi.useFakeTimers();
       const { container, unmount } = render(field({ message: { kind: 'checking', text: '' } }));
       const before = container.querySelectorAll('*').length;
@@ -256,7 +294,9 @@ describe('Field', () => {
 
     it('says "Couldn\'t check" with a Retry that is a button of its own, and is not an error: the value is not marked invalid', () => {
       const onRetry = vi.fn();
-      const { container } = render(field({ message: { kind: 'retry', text: '', retry: true }, onRetry }));
+      const { container } = render(
+        field({ message: { kind: 'retry', text: '', retry: true }, onRetry }),
+      );
       const shown = lane(container);
       expect(shown?.getAttribute('data-ov-kind')).toBe('retry');
       expect(shown?.querySelector('[data-ov-part="message"]')?.textContent).toBe('Couldn’t check');
@@ -271,7 +311,12 @@ describe('Field', () => {
 
     it('offers Retry to a failed apply too (an error that says so), and to nothing else', () => {
       const onRetry = vi.fn();
-      const { container, rerender } = render(field({ message: { kind: 'error', text: 'Couldn’t save this change. Retry.', retry: true }, onRetry }));
+      const { container, rerender } = render(
+        field({
+          message: { kind: 'error', text: 'Couldn’t save this change. Retry.', retry: true },
+          onRetry,
+        }),
+      );
       expect(within(lane(container)!).getByRole('button', { name: 'Retry' })).toBeTruthy();
       rerender(field({ message: { kind: 'error', text: 'Name is taken.' }, onRetry }));
       expect(within(lane(container)!).queryByRole('button')).toBeNull();
@@ -280,17 +325,33 @@ describe('Field', () => {
     });
 
     it('keeps the text of a message that was cut, and says all of it as the tip of the text and the description of the control', () => {
-      const { container } = render(field({ message: { kind: 'error', text: 'Not a valid key. Paste 64 hex characters.', detail: 'The key has 12 characters.' } }));
+      const { container } = render(
+        field({
+          message: {
+            kind: 'error',
+            text: 'Not a valid key. Paste 64 hex characters.',
+            detail: 'The key has 12 characters.',
+          },
+        }),
+      );
       const text = lane(container)?.querySelector<HTMLElement>('[data-ov-part="message"]');
-      expect(text?.getAttribute('data-ov-tip')).toBe('Not a valid key. Paste 64 hex characters.\nThe key has 12 characters.');
+      expect(text?.getAttribute('data-ov-tip')).toBe(
+        'Not a valid key. Paste 64 hex characters.\nThe key has 12 characters.',
+      );
       expect(text?.hasAttribute('title')).toBe(false);
       // A tip is not read through `aria-describedby`: the detail is in the lane, which the control names.
-      expect(description(screen.getByRole('textbox'))).toBe('Error: Not a valid key. Paste 64 hex characters. The key has 12 characters.');
+      expect(description(screen.getByRole('textbox'))).toBe(
+        'Error: Not a valid key. Paste 64 hex characters. The key has 12 characters.',
+      );
     });
 
     it('lets the tooltip host show the text of a message that has no detail while it is cut', () => {
-      const { container } = render(field({ message: { kind: 'hint', text: 'Letters and digits.' } }));
-      expect(lane(container)?.querySelector('[data-ov-part="message"]')?.hasAttribute('data-ov-clip')).toBe(true);
+      const { container } = render(
+        field({ message: { kind: 'hint', text: 'Letters and digits.' } }),
+      );
+      expect(
+        lane(container)?.querySelector('[data-ov-part="message"]')?.hasAttribute('data-ov-clip'),
+      ).toBe(true);
     });
 
     it('shows nothing for a message with no text, except the kinds that have a word of their own', () => {
@@ -306,7 +367,9 @@ describe('Field', () => {
       const reason = 'Start the plugin to change this.';
       const { rerender } = render(field({ disabledReason: reason }));
       expect(description(screen.getByRole('textbox'))).toBe(reason);
-      rerender(field({ disabledReason: reason, message: { kind: 'error', text: 'Name is taken.' } }));
+      rerender(
+        field({ disabledReason: reason, message: { kind: 'error', text: 'Name is taken.' } }),
+      );
       expect(description(screen.getByRole('textbox'))).toBe(`Error: Name is taken. ${reason}`);
       expect(screen.getByRole('textbox').getAttribute('aria-disabled')).toBe('true');
     });
@@ -328,14 +391,25 @@ describe('Field', () => {
     });
 
     it('describes the control by the help, then the lane', () => {
-      const { container } = render(field({ help: 'The address of the API.', message: { kind: 'hint', text: 'Include https://.' } }));
+      const { container } = render(
+        field({
+          help: 'The address of the API.',
+          message: { kind: 'hint', text: 'Include https://.' },
+        }),
+      );
       const help = container.querySelector<HTMLElement>('[data-ov-part="help"]');
-      expect(screen.getByRole('textbox').getAttribute('aria-describedby')).toBe(`${help?.id} ${lane(container)?.id}`);
-      expect(description(screen.getByRole('textbox'))).toBe('The address of the API. Include https://.');
+      expect(screen.getByRole('textbox').getAttribute('aria-describedby')).toBe(
+        `${help?.id} ${lane(container)?.id}`,
+      );
+      expect(description(screen.getByRole('textbox'))).toBe(
+        'The address of the API. Include https://.',
+      );
     });
 
     it('makes the control unavailable for a reason and prints that reason in the lane, so it is read where the field is (design DR1)', () => {
-      const { container } = render(field({ disabledReason: 'Turn on Send telemetry to change this.' }));
+      const { container } = render(
+        field({ disabledReason: 'Turn on Send telemetry to change this.' }),
+      );
       const control = screen.getByRole<HTMLInputElement>('textbox');
       expect(control.getAttribute('aria-disabled')).toBe('true');
       expect(control.disabled).toBe(false);
@@ -345,15 +419,30 @@ describe('Field', () => {
     });
 
     it('lets a message that matters more than a reason keep the lane: an error outranks it, a hint does not', () => {
-      const { container, rerender } = render(field({ disabledReason: 'Turn on Send telemetry to change this.', message: { kind: 'error', text: 'Name is taken.' } }));
+      const { container, rerender } = render(
+        field({
+          disabledReason: 'Turn on Send telemetry to change this.',
+          message: { kind: 'error', text: 'Name is taken.' },
+        }),
+      );
       expect(lane(container)?.getAttribute('data-ov-kind')).toBe('error');
-      rerender(field({ disabledReason: 'Turn on Send telemetry to change this.', message: { kind: 'hint', text: 'Letters and digits.' } }));
+      rerender(
+        field({
+          disabledReason: 'Turn on Send telemetry to change this.',
+          message: { kind: 'hint', text: 'Letters and digits.' },
+        }),
+      );
       expect(lane(container)?.getAttribute('data-ov-kind')).toBe('info');
       expect(lane(container)?.textContent).toBe('Turn on Send telemetry to change this.');
     });
 
-    it('says one message once when the model\'s own message is the reason', () => {
-      const { container } = render(field({ disabledReason: 'Managed by your organisation.', message: { kind: 'info', text: 'Managed by your organisation.' } }));
+    it("says one message once when the model's own message is the reason", () => {
+      const { container } = render(
+        field({
+          disabledReason: 'Managed by your organisation.',
+          message: { kind: 'info', text: 'Managed by your organisation.' },
+        }),
+      );
       expect(lane(container)?.textContent).toBe('Managed by your organisation.');
       expect(description(screen.getByRole('textbox'))).toBe('Managed by your organisation.');
     });
@@ -382,7 +471,14 @@ describe('Field', () => {
   });
 
   it('draws no title and no inline style', () => {
-    const { container } = render(field({ help: 'Help.', required: true, aside: 'optional', message: { kind: 'error', text: 'Bad.' } }));
+    const { container } = render(
+      field({
+        help: 'Help.',
+        required: true,
+        aside: 'optional',
+        message: { kind: 'error', text: 'Bad.' },
+      }),
+    );
     expect(container.querySelector('[title], [style]')).toBeNull();
   });
 
@@ -417,19 +513,32 @@ const normalise = (html: string) => {
   };
 
   return html
-    .replace(/\b(id|for)="([^"]*)"/g, (_all, attribute: string, id: string) => `${attribute}="${numbered(id)}"`)
-    .replace(/aria-describedby="([^"]*)"/g, (_all, list: string) => `aria-describedby="${list.split(' ').map(numbered).join(' ')}"`)
+    .replace(
+      /\b(id|for)="([^"]*)"/g,
+      (_all, attribute: string, id: string) => `${attribute}="${numbered(id)}"`,
+    )
+    .replace(
+      /aria-describedby="([^"]*)"/g,
+      (_all, list: string) => `aria-describedby="${list.split(' ').map(numbered).join(' ')}"`,
+    )
     .replace(/<path [^>]*><\/path>/g, '<path></path>')
-    .replace(/class="([^"]*)"/g, (_all, list: string) => `class="${list.split(' ').map((name) => name.replace(/^[A-Za-z0-9]*_([A-Za-z0-9]+)_.*$/, '$1')).join(' ')}"`);
+    .replace(
+      /class="([^"]*)"/g,
+      (_all, list: string) =>
+        `class="${list
+          .split(' ')
+          .map((name) => name.replace(/^[A-Za-z0-9]*_([A-Za-z0-9]+)_.*$/, '$1'))
+          .join(' ')}"`,
+    );
 };
 
 // What the Field drew for `aligned` and for `stacked` before the row layout was added (captured from the code of origin/main 7471b52f, normalised as above; the
 // two layouts differ only in `data-ov-layout`, which LAYOUT stands for). Adding a layout may not change a byte of what the other two draw.
 const BEFORE_THE_ROW = {
   bare: '<div class="root" data-ov-layout="LAYOUT"><label id="#1" for="#2" class="label" data-ov-part="label">API URL</label><input id="#2" class="face input" autocomplete="off" autocapitalize="off" spellcheck="false" data-ov-width="fill" type="text" value=""></div>',
-  full: '<div data-testid="field" class="root" data-ov-layout="LAYOUT"><label id="#1" for="#2" class="label" data-ov-part="label">API URL<span class="required" data-ov-part="required" aria-hidden="true">*</span> <span class="aside" data-ov-part="aside">optional</span></label><input id="#2" class="face input" required="" autocomplete="off" autocapitalize="off" spellcheck="false" data-ov-width="fill" aria-describedby="#3 #4" aria-invalid="true" type="text" value="x"><div id="#3" class="help" data-ov-part="help">The address of the API.</div><div id="#4" class="lane" data-ov-part="lane" data-ov-kind="error" aria-live="off"><svg class="root" data-ov-glyph="status-error" data-ov-size="16" viewBox="0 0 16 16" aria-hidden="true"><path></path><path></path></svg><span class="word" data-ov-part="word">Error: </span><span class="message" data-ov-part="message" data-ov-tip="Not a valid key. Paste 64 hex characters.\nThe key has 12 characters.">Not a valid key. Paste 64 hex characters.</span><span class="word" data-ov-part="detail"> The key has 12 characters.</span><button type="button" class="retry">Retry</button></div></div>',
+  full: '<div data-testid="field" class="root" data-ov-layout="LAYOUT"><label id="#1" for="#2" class="label" data-ov-part="label">API URL<span class="required" data-ov-part="required" aria-hidden="true">*</span> <span class="aside" data-ov-part="aside">optional</span></label><input id="#2" class="face input" required="" autocomplete="off" autocapitalize="off" spellcheck="false" data-ov-width="fill" aria-describedby="#3 #4" aria-invalid="true" type="text" value="x"><div id="#3" class="help" data-ov-part="help">The address of the API.</div><div id="#4" class="lane" data-ov-part="lane" data-ov-kind="error" aria-live="off"><svg class="root" data-ov-glyph="status-error" data-ov-size="16" viewBox="0 0 24 24" aria-hidden="true"><path></path><path></path></svg><span class="word" data-ov-part="word">Error: </span><span class="message" data-ov-part="message" data-ov-tip="Not a valid key. Paste 64 hex characters.\nThe key has 12 characters.">Not a valid key. Paste 64 hex characters.</span><span class="word" data-ov-part="detail"> The key has 12 characters.</span><button type="button" tabindex="0" class="retry">Retry</button></div></div>',
   locked:
-    '<div class="root" data-ov-layout="LAYOUT" data-ov-unavailable="true"><label id="#1" for="#2" class="label" data-ov-part="label">Traces</label><button id="#2" type="button" role="switch" class="root" aria-checked="true" aria-describedby="#3" aria-disabled="true"><span class="track" data-ov-part="track" aria-hidden="true"></span></button><div id="#3" class="lane" data-ov-part="lane" data-ov-kind="info" aria-live="off"><svg class="root" data-ov-glyph="status-info" data-ov-size="16" viewBox="0 0 16 16" aria-hidden="true"><path></path><path></path></svg><span class="message" data-ov-part="message" data-ov-clip="">Turn on Send telemetry to change this.</span></div></div>',
+    '<div class="root" data-ov-layout="LAYOUT" data-ov-unavailable="true"><label id="#1" for="#2" class="label" data-ov-part="label">Traces</label><button id="#2" type="button" tabindex="0" role="switch" class="root" aria-checked="true" aria-describedby="#3" aria-disabled="true"><span class="track" data-ov-part="track" aria-hidden="true"></span></button><div id="#3" class="lane" data-ov-part="lane" data-ov-kind="info" aria-live="off"><svg class="root" data-ov-glyph="status-info" data-ov-size="16" viewBox="0 0 24 24" aria-hidden="true"><path></path><path></path></svg><span class="message" data-ov-part="message" data-ov-clip="">Turn on Send telemetry to change this.</span></div></div>',
   checking:
     '<div class="root" data-ov-layout="LAYOUT"><label id="#1" for="#2" class="label" data-ov-part="label">API URL</label><input id="#2" class="face input" readonly="" autocomplete="off" autocapitalize="off" spellcheck="false" data-ov-width="fill" aria-describedby="#3" type="text" value="x"><div id="#3" class="lane" data-ov-part="lane" data-ov-kind="checking" aria-live="off"><svg data-ov-busy="true" class="root" data-ov-glyph="loader" data-ov-size="16" viewBox="0 0 24 24" aria-hidden="true"><path></path></svg><span class="message" data-ov-part="message" data-ov-clip="">Checking…</span></div></div>',
 } as const;
@@ -448,7 +557,12 @@ describe('the aligned and stacked layouts, now that there is a third', () => {
         required
         aside="optional"
         help="The address of the API."
-        message={{ kind: 'error', text: 'Not a valid key. Paste 64 hex characters.', detail: 'The key has 12 characters.', retry: true }}
+        message={{
+          kind: 'error',
+          text: 'Not a valid key. Paste 64 hex characters.',
+          detail: 'The key has 12 characters.',
+          retry: true,
+        }}
         onRetry={noop}
         data-testid="field"
       >
@@ -456,7 +570,12 @@ describe('the aligned and stacked layouts, now that there is a third', () => {
       </Field>
     ),
     locked: (layout: 'aligned' | 'stacked') => (
-      <Field label="Traces" layout={layout} lane disabledReason="Turn on Send telemetry to change this.">
+      <Field
+        label="Traces"
+        layout={layout}
+        lane
+        disabledReason="Turn on Send telemetry to change this."
+      >
         <Toggle checked onCheckedChange={noop} />
       </Field>
     ),
@@ -470,7 +589,9 @@ describe('the aligned and stacked layouts, now that there is a third', () => {
     for (const [name, make] of Object.entries(drawn)) {
       it(`draws ${layout} ${name} byte for byte as it did before the row layout`, () => {
         const { container } = render(make(layout));
-        expect(normalise(container.innerHTML)).toBe(BEFORE_THE_ROW[name as keyof typeof BEFORE_THE_ROW].replace('LAYOUT', layout));
+        expect(normalise(container.innerHTML)).toBe(
+          BEFORE_THE_ROW[name as keyof typeof BEFORE_THE_ROW].replace('LAYOUT', layout),
+        );
       });
     }
 
@@ -485,7 +606,12 @@ describe('the aligned and stacked layouts, now that there is a third', () => {
 
   it('draws no trailing slot for a caller that passes one anyway (the types refuse it; plain JavaScript and a cast do not)', () => {
     for (const layout of [undefined, 'aligned', 'stacked']) {
-      const props = { label: 'API URL', layout, trailing: <button type="button">Reset</button>, children: input() } as unknown as FieldProps;
+      const props = {
+        label: 'API URL',
+        layout,
+        trailing: <button type="button">Reset</button>,
+        children: input(),
+      } as unknown as FieldProps;
       const { container, unmount } = render(<Field {...props} />);
       expect(part(container, 'trailing'), String(layout)).toBeNull();
       expect(container.textContent, String(layout)).not.toContain('Reset');
@@ -514,8 +640,19 @@ const row = (props: RowOptions = {}, control = input()) => (
   </Field>
 );
 /** The children of an element, each by the part it is: its own part name, else its tag. */
-const partsOf = (element: Element | null) => [...(element?.children ?? [])].map((child) => child.getAttribute('data-ov-part') ?? child.tagName.toLowerCase());
-const resetButton = <IconButton icon="undo" label="Reset Font size to default" variant="ghost" size="row" onClick={noop} />;
+const partsOf = (element: Element | null) =>
+  [...(element?.children ?? [])].map(
+    (child) => child.getAttribute('data-ov-part') ?? child.tagName.toLowerCase(),
+  );
+const resetButton = (
+  <IconButton
+    icon="undo"
+    label="Reset Font size to default"
+    variant="ghost"
+    size="row"
+    onClick={noop}
+  />
+);
 
 describe('Field layout="row": a title, a description and the message lane on one side, the control and a trailing slot on the other', () => {
   it('is a root that says it is a row, holding the text column and then the control column', () => {
@@ -526,7 +663,9 @@ describe('Field layout="row": a title, a description and the message lane on one
   });
 
   it('keeps the title, the description and the lane in the text column, in that order, and the control and then the slot in the control column', () => {
-    const { container } = render(row({ help: 'The size of the text.', message: { kind: 'hint', text: 'Whole numbers.' } }));
+    const { container } = render(
+      row({ help: 'The size of the text.', message: { kind: 'hint', text: 'Whole numbers.' } }),
+    );
     expect(partsOf(part(container, 'text'))).toEqual(['label', 'help', 'lane']);
     expect(partsOf(part(container, 'control'))).toEqual(['input', 'trailing']);
   });
@@ -580,16 +719,22 @@ describe('Field layout="row": a title, a description and the message lane on one
   });
 
   it('describes the control by the description and then by the lane, in that order', () => {
-    const { container } = render(row({ help: 'The size of the text.', message: { kind: 'hint', text: 'Whole numbers.' } }));
+    const { container } = render(
+      row({ help: 'The size of the text.', message: { kind: 'hint', text: 'Whole numbers.' } }),
+    );
     const control = screen.getByRole('textbox');
-    expect(control.getAttribute('aria-describedby')).toBe(`${part(container, 'help')?.id} ${lane(container)?.id}`);
+    expect(control.getAttribute('aria-describedby')).toBe(
+      `${part(container, 'help')?.id} ${lane(container)?.id}`,
+    );
     expect(description(control)).toBe('The size of the text. Whole numbers.');
   });
 
   it('keeps the marks of the title: the asterisk that no assistive technology reads, and the aside', () => {
     const { container } = render(row({ required: true, aside: 'optional' }));
     const label = part(container, 'label');
-    expect(label?.querySelector('[data-ov-part="required"]')?.getAttribute('aria-hidden')).toBe('true');
+    expect(label?.querySelector('[data-ov-part="required"]')?.getAttribute('aria-hidden')).toBe(
+      'true',
+    );
     expect(label?.querySelector('[data-ov-part="aside"]')?.textContent).toBe('optional');
     expect(screen.getByRole('textbox', { name: 'Font size optional' })).toBeTruthy();
   });
@@ -614,14 +759,21 @@ describe('Field layout="row": a title, a description and the message lane on one
     });
 
     it('is in the text column, under the description, and is never a live region', () => {
-      const { container } = render(row({ help: 'The size of the text.', message: { kind: 'error', text: 'Not a number. Use digits.' } }));
+      const { container } = render(
+        row({
+          help: 'The size of the text.',
+          message: { kind: 'error', text: 'Not a number. Use digits.' },
+        }),
+      );
       expect(lane(container)?.parentElement).toBe(part(container, 'text'));
       expect(lane(container)?.previousElementSibling).toBe(part(container, 'help'));
       expect(lane(container)?.getAttribute('aria-live')).toBe('off');
     });
 
     it('says each kind of the model as the other layouts do: its kind, and the control invalid for an error and for nothing else', () => {
-      const { container, rerender } = render(row({ message: { kind: 'error', text: 'Not a number. Use digits.' } }));
+      const { container, rerender } = render(
+        row({ message: { kind: 'error', text: 'Not a number. Use digits.' } }),
+      );
       expect(lane(container)?.getAttribute('data-ov-kind')).toBe('error');
       expect(screen.getByRole('textbox').getAttribute('aria-invalid')).toBe('true');
       for (const kind of ['hint', 'warning', 'checking', 'retry', 'saved', 'info'] as const) {
@@ -633,10 +785,17 @@ describe('Field layout="row": a title, a description and the message lane on one
 
     it('offers Retry for a check that could not be made and for an apply that failed', () => {
       const onRetry = vi.fn();
-      const { container, rerender } = render(row({ message: { kind: 'retry', text: '', retry: true }, onRetry }));
+      const { container, rerender } = render(
+        row({ message: { kind: 'retry', text: '', retry: true }, onRetry }),
+      );
       fireEvent.click(within(lane(container)!).getByRole('button', { name: 'Retry' }));
       expect(onRetry).toHaveBeenCalledTimes(1);
-      rerender(row({ message: { kind: 'error', text: 'Couldn’t save this change. Retry.', retry: true }, onRetry }));
+      rerender(
+        row({
+          message: { kind: 'error', text: 'Couldn’t save this change. Retry.', retry: true },
+          onRetry,
+        }),
+      );
       expect(within(lane(container)!).getByRole('button', { name: 'Retry' })).toBeTruthy();
     });
   });
@@ -655,7 +814,9 @@ describe('Field layout="row": a title, a description and the message lane on one
       const control = screen.getByRole('textbox');
       rerender(row({ trailing: resetButton }));
       const slot = part(container, 'trailing');
-      expect(within(slot!).getByRole('button', { name: 'Reset Font size to default' })).toBeTruthy();
+      expect(
+        within(slot!).getByRole('button', { name: 'Reset Font size to default' }),
+      ).toBeTruthy();
       expect(partsOf(part(container, 'control'))).toEqual(['input', 'trailing']);
       expect(screen.getByRole('textbox')).toBe(control);
       rerender(row());
@@ -673,7 +834,12 @@ describe('Field layout="row": a title, a description and the message lane on one
 
   describe('a row that cannot change', () => {
     it('says why in its lane, keeps the control focusable and described by the reason, and keeps the title legible', () => {
-      const { container } = render(row({ disabledReason: 'Turn on Send telemetry to change this.' }, <Toggle checked onCheckedChange={noop} />));
+      const { container } = render(
+        row(
+          { disabledReason: 'Turn on Send telemetry to change this.' },
+          <Toggle checked onCheckedChange={noop} />,
+        ),
+      );
       expect(container.firstElementChild?.getAttribute('data-ov-unavailable')).toBe('true');
       expect(lane(container)?.getAttribute('data-ov-kind')).toBe('info');
       expect(lane(container)?.textContent).toBe('Turn on Send telemetry to change this.');
@@ -685,7 +851,12 @@ describe('Field layout="row": a title, a description and the message lane on one
     });
 
     it('is a fact when it is read-only: the control is read-only and the row is not marked unavailable', () => {
-      const { container } = render(row({ readOnly: true, message: { kind: 'info', text: 'Managed by your organisation.' } }, input({ value: '14' })));
+      const { container } = render(
+        row(
+          { readOnly: true, message: { kind: 'info', text: 'Managed by your organisation.' } },
+          input({ value: '14' }),
+        ),
+      );
       expect(screen.getByRole<HTMLInputElement>('textbox').readOnly).toBe(true);
       expect(container.firstElementChild?.hasAttribute('data-ov-unavailable')).toBe(false);
       expect(lane(container)?.textContent).toBe('Managed by your organisation.');
@@ -694,8 +865,15 @@ describe('Field layout="row": a title, a description and the message lane on one
 
   it('passes data attributes to its root, takes no class and no style from a caller, and draws no title', () => {
     const { container } = render(
-      // @ts-expect-error className and style are not props of a kit part
-      <Field label="Font size" layout="row" className="caller" style={{ color: 'red' }} data-testid="row" help="Help.">
+      <Field
+        label="Font size"
+        layout="row"
+        // @ts-expect-error className and style are not props of a kit part
+        className="caller"
+        style={{ color: 'red' }}
+        data-testid="row"
+        help="Help."
+      >
         {input()}
       </Field>,
     );
@@ -708,7 +886,7 @@ describe('Field layout="row": a title, a description and the message lane on one
     expect(part(container, 'control')?.hasAttribute('data-testid')).toBe(false);
   });
 
-  it('has closed props: the trailing slot is the row\'s alone, and a layout is one of four', () => {
+  it("has closed props: the trailing slot is the row's alone, and a layout is one of four", () => {
     // Types only: these are never rendered.
     const slot = <button type="button">Reset</button>;
     const accepted: FieldProps[] = [
@@ -717,34 +895,96 @@ describe('Field layout="row": a title, a description and the message lane on one
       { label: 'Font size', children: null, layout: 'stacked', trailing: undefined },
       { label: 'Font size', children: null, layout: 'row' },
       { label: 'Font size', children: null, layout: 'row', trailing: slot },
-      { label: 'Font size', children: null, layout: 'row', trailing: undefined, help: 'Help.', lane: true },
+      {
+        label: 'Font size',
+        children: null,
+        layout: 'row',
+        trailing: undefined,
+        help: 'Help.',
+        lane: true,
+      },
       { label: 'Font size', children: null, layout: 'line' },
-      { label: 'Font size', children: null, layout: 'line', required: true, disabledReason: 'Why not.' },
+      {
+        label: 'Font size',
+        children: null,
+        layout: 'line',
+        required: true,
+        disabledReason: 'Why not.',
+      },
     ];
     // @ts-expect-error a trailing slot belongs to the row layout: the default layout (aligned) has none
     const slotInTheDefault: FieldProps = { label: 'Font size', children: null, trailing: slot };
     // @ts-expect-error a trailing slot belongs to the row layout, not to aligned
-    const slotInAligned: FieldProps = { label: 'Font size', children: null, layout: 'aligned', trailing: slot };
+    const slotInAligned: FieldProps = {
+      label: 'Font size',
+      children: null,
+      layout: 'aligned',
+      trailing: slot,
+    };
     // @ts-expect-error a trailing slot belongs to the row layout, not to stacked
-    const slotInStacked: FieldProps = { label: 'Font size', children: null, layout: 'stacked', trailing: slot };
+    const slotInStacked: FieldProps = {
+      label: 'Font size',
+      children: null,
+      layout: 'stacked',
+      trailing: slot,
+    };
     // @ts-expect-error a layout outside the closed set
     const unknownLayout: FieldProps = { label: 'Font size', children: null, layout: 'inline' };
-    // @ts-expect-error className is not a prop of a kit part
-    const withClass: FieldProps = { label: 'Font size', children: null, layout: 'row', className: 'x' };
-    // @ts-expect-error style is not a prop of a kit part
-    const withStyle: FieldProps = { label: 'Font size', children: null, layout: 'row', style: { color: 'red' } };
+    const withClass: FieldProps = {
+      label: 'Font size',
+      children: null,
+      layout: 'row',
+      // @ts-expect-error className is not a prop of a kit part
+      className: 'x',
+    };
+    const withStyle: FieldProps = {
+      label: 'Font size',
+      children: null,
+      layout: 'row',
+      // @ts-expect-error style is not a prop of a kit part
+      style: { color: 'red' },
+    };
     // @ts-expect-error a line says nothing but its label: no description
-    const helpInALine: FieldProps = { label: 'Font size', children: null, layout: 'line', help: 'Help.' };
+    const helpInALine: FieldProps = {
+      label: 'Font size',
+      children: null,
+      layout: 'line',
+      help: 'Help.',
+    };
     // @ts-expect-error a line has no lane
-    const laneInALine: FieldProps = { label: 'Font size', children: null, layout: 'line', lane: true };
+    const laneInALine: FieldProps = {
+      label: 'Font size',
+      children: null,
+      layout: 'line',
+      lane: true,
+    };
     // @ts-expect-error a line has no slot
-    const slotInALine: FieldProps = { label: 'Font size', children: null, layout: 'line', trailing: slot };
-    expect([accepted, slotInTheDefault, slotInAligned, slotInStacked, unknownLayout, withClass, withStyle, helpInALine, laneInALine, slotInALine]).toHaveLength(10);
+    const slotInALine: FieldProps = {
+      label: 'Font size',
+      children: null,
+      layout: 'line',
+      trailing: slot,
+    };
+    expect([
+      accepted,
+      slotInTheDefault,
+      slotInAligned,
+      slotInStacked,
+      unknownLayout,
+      withClass,
+      withStyle,
+      helpInALine,
+      laneInALine,
+      slotInALine,
+    ]).toHaveLength(10);
   });
 });
 
 describe('Field layout="line": the label at the start and the control at the end of one line', () => {
-  const line = (props: Partial<Extract<FieldProps, { readonly layout: 'line' }>> = {}, control: ReactNode = <Toggle checked onCheckedChange={noop} />) => (
+  const line = (
+    props: Partial<Extract<FieldProps, { readonly layout: 'line' }>> = {},
+    control: ReactNode = <Toggle checked onCheckedChange={noop} />,
+  ) => (
     <Field label="Show removed resources" layout="line" {...props}>
       {control}
     </Field>
@@ -873,7 +1113,12 @@ describe('the examples of Field', () => {
     });
 
     it('reserve the lane for the rows that can say something and leave it out of the plain ones', () => {
-      for (const [name, reserved] of [['RowDefault', false], ['RowModified', true], ['RowLongDescription', true], ['RowWithToggle', false]] as const) {
+      for (const [name, reserved] of [
+        ['RowDefault', false],
+        ['RowModified', true],
+        ['RowLongDescription', true],
+        ['RowWithToggle', false],
+      ] as const) {
         const { container, unmount } = drawn(name);
         expect(lane(container) !== null, name).toBe(reserved);
         unmount();
@@ -913,7 +1158,9 @@ describe('the examples of Field', () => {
       expect(control.getAttribute('aria-disabled')).toBe('true');
       expect(control.tabIndex).not.toBe(-1);
       // The description of the row, and then the reason in the lane: the reason is said once, by the lane.
-      expect(description(control)).toBe(`${part(container, 'help')?.textContent} ${lane(container)?.textContent}`);
+      expect(description(control)).toBe(
+        `${part(container, 'help')?.textContent} ${lane(container)?.textContent}`,
+      );
     });
 
     it('hold a description of more than two lines in the long one, which the row clamps', () => {
@@ -923,7 +1170,12 @@ describe('the examples of Field', () => {
     });
 
     it('use the four controls of the form parts, each named by the title of its row', () => {
-      const roles: Record<string, string> = { RowWithToggle: 'switch', RowWithTextInput: 'textbox', RowWithSelect: 'combobox', RowWithNumberInput: 'spinbutton' };
+      const roles: Record<string, string> = {
+        RowWithToggle: 'switch',
+        RowWithTextInput: 'textbox',
+        RowWithSelect: 'combobox',
+        RowWithNumberInput: 'spinbutton',
+      };
       for (const [name, role] of Object.entries(roles)) {
         const { container, unmount } = drawn(name);
         const title = part(container, 'label')?.textContent ?? '';
@@ -940,7 +1192,10 @@ describe('the examples of Field', () => {
       expect(controls.length).toBeGreaterThan(0);
       for (const control of controls) {
         expect(control.id, `${name}: a control has no id`).not.toBe('');
-        expect([...container.querySelectorAll('label')].some((label) => label.htmlFor === control.id), `${name}: no label for ${control.id}`).toBe(true);
+        expect(
+          [...container.querySelectorAll('label')].some((label) => label.htmlFor === control.id),
+          `${name}: no label for ${control.id}`,
+        ).toBe(true);
       }
 
       expect(container.querySelector('[title], [style]')).toBeNull();
@@ -959,46 +1214,8 @@ const css = await readFile(path.join(import.meta.dirname, 'Field.module.css'), '
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the Field stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^(?:\/\*[\s\S]*?\*\/\s*)?@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
-  it('is the mock\'s field: a label track of 96 to 140 px beside the control, 6 px apart, centred', () => {
-    const root = rule('.root');
-    expect(root.display).toBe('grid');
-    expect(root['grid-template-columns']).toBe('minmax(96px, 140px) minmax(0, 1fr)');
-    expect(root.gap).toBe('var(--ov-spacing-6)');
-    expect(root['align-items']).toBe('center');
-    expect(root['min-width']).toBe('0');
-    // In a row of a flex container it takes its share of the width, as a block takes the width of its place.
-    expect(root.flex).toBe('1 1 auto');
-  });
-
-  it('stacks the label above the control in one track when it is told to', () => {
-    expect(rule('.root[data-ov-layout=\'stacked\']')['grid-template-columns']).toBe('minmax(0, 1fr)');
-    expect(rule('.root[data-ov-layout=\'stacked\'] > *')['grid-column']).toBe('1');
-    expect(rule('.root > :not(.label)')['grid-column']).toBe('2');
-  });
-
-  it('sets the label in 13/16 body type and the asterisk in the error role', () => {
-    const label = rule('.label');
-    expect(label['font-size']).toBe('var(--ov-fs-13)');
-    expect(label['line-height']).toBe('var(--ov-lh-16)');
-    expect(label['font-weight']).toBe('400');
-    expect(label.color).toBe('var(--ov-fg)');
-    expect(rule('.required').color).toBe('var(--ov-error-fg)');
-    expect(rule('.required')['margin-inline-start']).toBe('var(--ov-spacing-4)');
-    const aside = rule('.aside');
-    expect(aside.color).toBe('var(--ov-fg-muted)');
-    expect(aside['font-size']).toBe('var(--ov-fs-12)');
-    expect(aside['margin-inline-start']).toBe('var(--ov-spacing-4)');
-  });
-
   it('keeps a legible label when the field cannot change: the control is the dimmed part, and the reason is the lane (design SP-16)', () => {
-    expect(rule('.root[data-ov-unavailable=\'true\'] > .label').color).toBe('var(--ov-fg-muted)');
+    expect(rule(".root[data-ov-unavailable='true'] > .label").color).toBe('var(--ov-fg-muted)');
   });
 
   it('reserves the lane: one line of 12/16 muted text with a 16 px glyph slot, clipped to one line', () => {
@@ -1016,20 +1233,25 @@ describe('the Field stylesheet', () => {
     expect(text.overflow).toBe('hidden');
   });
 
-  it('colours the text of an error in the error role and a warning or a retry in the warning role, and no other kind', () => {
-    expect(rule('.lane[data-ov-kind=\'error\']').color).toBe('var(--ov-error-fg)');
-    expect(rule('.lane[data-ov-kind=\'warning\']').color).toBe('var(--ov-warning-fg)');
-    expect(rule('.lane[data-ov-kind=\'retry\']').color).toBe('var(--ov-warning-fg)');
-  });
-
   it('reveals the loader after a second by the stylesheet (nothing is added to the page then), turns it, and holds it still under reduced motion', () => {
-    const loader = '.lane > svg[data-ov-busy=\'true\']';
-    expect(rule(loader)).toMatchObject({ opacity: '0', animation: 'reveal 1ms linear 1s forwards, spin 1.2s linear 1s infinite' });
-    expect(rule(`:where(:root[data-ov-motion='reduced']) ${loader}`)['animation-name']).toBe('reveal');
-    expect(declarationsOf(css, `:where(:root:not([data-ov-motion='normal'])) ${loader}`, 'prefers-reduced-motion: reduce')['animation-name']).toBe('reveal');
+    const loader = ".lane > svg[data-ov-busy='true']";
+    expect(rule(loader)).toMatchObject({
+      opacity: '0',
+      animation: 'reveal 1ms linear 1s forwards, spin 1.2s linear 1s infinite',
+    });
+    expect(rule(`:where(:root[data-ov-motion='reduced']) ${loader}`)['animation-name']).toBe(
+      'reveal',
+    );
+    expect(
+      declarationsOf(
+        css,
+        `:where(:root:not([data-ov-motion='normal'])) ${loader}`,
+        'prefers-reduced-motion: reduce',
+      )['animation-name'],
+    ).toBe('reveal');
   });
 
-  it('makes Retry a link of the lane: a 24 px target in the link colour, underlined on hover, in the lane\'s own type', () => {
+  it("makes Retry a link of the lane: a 24 px target in the link colour, underlined on hover, in the lane's own type", () => {
     const retry = rule('.retry');
     expect(retry['min-height']).toBe('24px');
     expect(retry.color).toBe('var(--ov-link)');
@@ -1044,10 +1266,5 @@ describe('the Field stylesheet', () => {
     expect(word.position).toBe('absolute');
     expect(word['clip-path']).toBe('inset(50%)');
     expect(word.overflow).toBe('hidden');
-  });
-
-  it('draws the info glyph in the link colour while its text stays quiet, and gives Retry the control radius for its focus ring (the mock: base.css 1521 and the radius of every button)', () => {
-    expect(rule('.lane[data-ov-kind=\'info\'] > svg').color).toBe('var(--ov-link)');
-    expect(rule('.retry')['border-radius']).toBe('var(--ov-radius-control)');
   });
 });

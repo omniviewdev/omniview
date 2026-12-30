@@ -28,7 +28,7 @@ func TestTheUIsCopyOfTheTerminalCategoryHasEverySettingTheHostDeclares(t *testin
 	text := string(raw)
 	start := strings.Index(text, "export const TERMINAL = category('terminal'")
 	require.GreaterOrEqual(t, start, 0, "the fixture has the terminal category")
-	end := strings.Index(text[start:], "\n]);")
+	end := strings.Index(text[start:], "\n]")
 	require.Positive(t, end)
 
 	copied := map[string][4]string{}

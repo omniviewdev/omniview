@@ -1,0 +1,8 @@
+{
+  "contexts": {
+    "arn:aws:eks:eu-west-1:111122223333:cluster/estate-eks-small": [
+      {"kind":"http.origin","value":"https://0a1b2c3d4e5f60718293a4b5c6d7e8f9.gr7.eu-west-1.eks.amazonaws.com"},
+      {"kind":"x509.spki","value":"720b6ec1599f28db3900db81019618273738224f69ee6885a088746d466a9773"}
+    ]
+  }
+}

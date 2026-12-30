@@ -1,6 +1,7 @@
 import { Button } from '@omniviewdev/kit';
-import { useId, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
-import { rememberFocus, restoreFocus } from '../../palette/focus';
+import { useId, useSyncExternalStore } from 'react';
+import { ConnectionInWords } from '../../organization/environment';
+import { useModalFocus } from '../../useModalFocus';
 import type { PasteGuard, PastePrompt as Prompt } from './pasteGuard';
 import styles from './PastePrompt.module.css';
 
@@ -14,30 +15,12 @@ const count = (n: number): string => n.toLocaleString('en-US');
 type PromptDialogProps = { readonly guard: PasteGuard; readonly prompt: Prompt };
 
 function PromptDialog({ guard, prompt }: PromptDialogProps) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useModalFocus('[data-paste-prompt="cancel"]');
   const ids = useId();
   const titleId = `${ids}-title`;
   const bodyId = `${ids}-body`;
+  const nameId = `${ids}-name`;
   const { preview } = prompt;
-
-  useLayoutEffect(() => {
-    const element = dialog.current;
-    if (element === null) {
-      return undefined;
-    }
-
-    const remembered = rememberFocus();
-    if (!element.open) {
-      element.showModal();
-    }
-
-    element.querySelector<HTMLElement>('[data-paste-prompt="cancel"]')?.focus({ preventScroll: true });
-    return () => {
-      queueMicrotask(() => {
-        restoreFocus(remembered);
-      });
-    };
-  }, []);
 
   return (
     <dialog
@@ -45,7 +28,7 @@ function PromptDialog({ guard, prompt }: PromptDialogProps) {
       className={styles.scrim}
       role="alertdialog"
       aria-labelledby={titleId}
-      aria-describedby={bodyId}
+      aria-describedby={`${nameId} ${bodyId}`}
       data-shell-part="pastePrompt"
       onCancel={(event) => {
         // Escape: the browser would close the dialog itself, and the guard would still be asking.
@@ -63,9 +46,12 @@ function PromptDialog({ guard, prompt }: PromptDialogProps) {
         <h2 id={titleId} className={styles.title}>
           {`Paste ${count(preview.total)} lines?`}
         </h2>
-        <p className={styles.name} dir="auto">
-          {prompt.name}
-        </p>
+        <div id={nameId} className={styles.who}>
+          <p className={styles.name} dir="auto">
+            {prompt.name}
+          </p>
+          <ConnectionInWords of={prompt.of} />
+        </div>
         <div id={bodyId}>
           <ul className={styles.preview} aria-label="The first lines of the text">
             {preview.lines.map((line, index) => (
@@ -75,7 +61,11 @@ function PromptDialog({ guard, prompt }: PromptDialogProps) {
               </li>
             ))}
           </ul>
-          {preview.more === 0 ? null : <p className={styles.more}>{`and ${count(preview.more)} more ${preview.more === 1 ? 'line' : 'lines'}`}</p>}
+          {preview.more === 0 ? null : (
+            <p
+              className={styles.more}
+            >{`and ${count(preview.more)} more ${preview.more === 1 ? 'line' : 'lines'}`}</p>
+          )}
         </div>
         <div className={styles.actions}>
           <Button
@@ -114,5 +104,11 @@ function PromptDialog({ guard, prompt }: PromptDialogProps) {
 /** The dialog of a window's paste guard: nothing while nothing is asked, and a new dialog for each question. */
 export function PastePrompt({ guard }: { readonly guard: PasteGuard }) {
   const prompt = useSyncExternalStore(guard.subscribe, guard.getSnapshot);
-  return prompt === null ? null : <PromptDialog key={`${prompt.name}:${String(prompt.preview.total)}:${prompt.preview.lines.join('|')}`} guard={guard} prompt={prompt} />;
+  return prompt === null ? null : (
+    <PromptDialog
+      key={`${prompt.name}:${String(prompt.preview.total)}:${prompt.preview.lines.join('|')}`}
+      guard={guard}
+      prompt={prompt}
+    />
+  );
 }

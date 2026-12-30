@@ -1,13 +1,13 @@
 version: '3'
 
 env:
-  GOWORK: "off"
-  GOFLAGS: ""
+  GOWORK: 'off'
+  GOFLAGS: ''
 
 tasks:
   install:frontend:deps:
     summary: Install frontend dependencies
-    dir: "{{.ROOT_DIR}}"
+    dir: '{{.ROOT_DIR}}'
     sources:
       - package.json
       - pnpm-lock.yaml
@@ -18,22 +18,20 @@ tasks:
 
   prepare:frontend:
     internal: true
-    dir: "{{.ROOT_DIR}}"
+    dir: '{{.ROOT_DIR}}'
     cmds:
       - task: install:frontend:deps
       - |
-        if [ "${OMNIVIEW_UI:-current}" = next ]; then
-          {{if and (eq .DEV "true") (ne .RELEASE "true") (eq OS "darwin") -}}
-          node scripts/native-kit.mjs
-          {{else -}}
-          pnpm --filter @omniviewdev/kit run build
-          {{end -}}
-        fi
+        {{if and (eq .DEV "true") (ne .RELEASE "true") (eq OS "darwin") -}}
+        node scripts/native-kit.mjs
+        {{else -}}
+        pnpm --filter @omniviewdev/kit run build
+        {{end -}}
 
   build:frontend:
     label: build:frontend (DEV={{.DEV}})
     summary: Build the frontend project
-    dir: "{{.ROOT_DIR}}"
+    dir: '{{.ROOT_DIR}}'
     # Kit has no dependency on host bindings. Only the app needs both outputs.
     deps:
       - task: prepare:frontend
@@ -46,6 +44,7 @@ tasks:
             ref: .BUILD_FLAGS
     cmds:
       - GOWORK=off GOFLAGS= pnpm run {{.BUILD_COMMAND}}
+      - '{{if ne .DEV "true"}}node scripts/strip-sourcemaps.mjs{{end}}'
     env:
       PRODUCTION: '{{if eq .DEV "true"}}false{{else}}true{{end}}'
     vars:
@@ -53,22 +52,8 @@ tasks:
 
   compile:host:
     internal: true
-    dir: "{{.ROOT_DIR}}"
+    dir: '{{.ROOT_DIR}}'
     vars:
-      # Preserve caller quoting (especially -ldflags). Resolve Go's last -tags
-      # as an argument, not a substring of some other flag, then pass that list
-      # plus ui_next as the final authoritative -tags to both Go and Wails.
-      FLAGS_FOR_UI: &flagsForUI >-
-        {{- $flags := .BUILD_FLAGS -}}
-        {{- if eq (env "OMNIVIEW_UI") "next" -}}
-          {{- $args := splitArgs $flags -}}{{- $tags := "" -}}
-          {{- range $i, $arg := $args -}}
-            {{- if or (eq $arg "-tags") (eq $arg "--tags") -}}{{- $tags = index $args (add1 $i) -}}
-            {{- else if regexMatch `^--?tags=` $arg -}}{{- $tags = regexReplaceAll `^--?tags=` $arg "" -}}{{- end -}}
-          {{- end -}}
-          {{- $list := splitList "," (regexReplaceAll "[,[:space:]]+" $tags ",") | compact -}}
-          {{ $flags }} -tags {{ append $list "ui_next" | uniq | join "," | shellQuote }}
-        {{- else -}}{{ $flags }}{{- end -}}
       TARGET_ENV: >-
         {{- if ne .HOST_TARGET "server" -}}
         GOOS={{.HOST_TARGET | shellQuote}} GOARCH={{.HOST_ARCH | shellQuote}} CGO_ENABLED={{if eq .HOST_TARGET "windows"}}0{{else}}1{{end}}
@@ -81,16 +66,15 @@ tasks:
         # A graph that links a history provider has its overlay beside the module file, under the same stem (docs/development-native-toolchain.md).
         HOST_OVERLAY="${HOST_MODFILE%.mod}.overlay.json"
         [ -f "$HOST_OVERLAY" ] || HOST_OVERLAY=
-        {{.TARGET_ENV}} GOWORK=off GOFLAGS= go build {{.FLAGS_FOR_UI}} -modfile="$HOST_MODFILE" ${HOST_OVERLAY:+-overlay="$HOST_OVERLAY"} -o {{.OUTPUT | shellQuote}} .
+        {{.TARGET_ENV}} GOWORK=off GOFLAGS= go build {{.BUILD_FLAGS}} -modfile="$HOST_MODFILE" ${HOST_OVERLAY:+-overlay="$HOST_OVERLAY"} -o {{.OUTPUT | shellQuote}} .
         if [ -n "$HOST_OVERLAY" ]; then {{.HOST_BOOTSTRAP}} --verify-binary {{.OUTPUT | shellQuote}}; fi
 
   generate:bindings:
     label: generate:bindings (BUILD_FLAGS={{.BUILD_FLAGS}})
     summary: Generates bindings for the frontend
-    dir: "{{.ROOT_DIR}}"
+    dir: '{{.ROOT_DIR}}'
     vars:
       BUILD_FLAGS: '{{if eq .RELEASE "true"}}{{.COMPOSED_BUILD_FLAGS}}{{else}}{{.BUILD_FLAGS | default .COMPOSED_BUILD_FLAGS}}{{end}}'
-      FLAGS_FOR_UI: *flagsForUI
       BINDINGS_OUTPUT_DIRECTORY: '{{.BINDINGS_OUTPUT_DIRECTORY | default "packages/omniviewdev-runtime/src/bindings"}}'
     cmds:
       - |
@@ -98,17 +82,17 @@ tasks:
         HOST_MODFILE="$({{.HOST_BOOTSTRAP}})"
         GOWORK=off GOFLAGS= go mod tidy -modfile="$HOST_MODFILE"
         HOST_BINDING_GOFLAGS="$({{.HOST_BOOTSTRAP}} --host-modfile="$HOST_MODFILE" --format goflags)"
-        BINDING_FLAGS={{.FLAGS_FOR_UI | shellQuote}}
+        BINDING_FLAGS={{.BUILD_FLAGS | shellQuote}}
         {{.WAILS_CLI}} generate bindings -d {{.BINDINGS_OUTPUT_DIRECTORY | shellQuote}} -f "$BINDING_FLAGS $HOST_BINDING_GOFLAGS" -clean=true -ts
 
   generate:icons:
     summary: Generates platform icons from appicon.png
     dir: build
     sources:
-      - "appicon.png"
+      - 'appicon.png'
     generates:
-      - "darwin/icons.icns"
-      - "windows/icon.ico"
+      - 'darwin/icons.icns'
+      - 'windows/icon.ico'
     cmds:
       - '{{.WAILS_CLI}} generate icons -input appicon.png -macfilename darwin/icons.icns -windowsfilename windows/icon.ico'
 

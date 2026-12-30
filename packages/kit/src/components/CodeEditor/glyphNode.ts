@@ -2,9 +2,9 @@ import { fallbackOf, type VisualRef } from '../../shared/visualRef';
 import { isIconName, type IconName } from '../Icon';
 import { attributePaint, rolePaint } from '../Icon/Icon';
 import iconStyles from '../Icon/Icon.module.css';
-import { GLYPHS } from '../Icon/glyphs';
+import { GLYPHS, STROKE } from '../Icon/glyphs';
 import { isLocalSource, type TileVisual } from '../KindTile/KindTile';
-import type { VisualSource } from '../ResourceGlyph/ResourceGlyph';
+import { chosenVisual, type VisualSource } from '../ResourceGlyph/ResourceGlyph';
 import styles from './Editor.module.css';
 
 // The glyph of a completion, as a node. The list of completions is the engine's, not React's, so a glyph is drawn the way `ResourceGlyph` and `Icon` draw it, with the same rules: the visual the window's source holds for the item's own key, else for its type's,
@@ -29,10 +29,9 @@ export function iconNode(name: IconName): SVGSVGElement {
       ['data-ov-fill', rolePaint(layer.fill)],
       ['stroke', attributePaint(layer.stroke)],
       ['data-ov-stroke', rolePaint(layer.stroke)],
-      ['stroke-width', layer.width === undefined ? undefined : String(layer.width)],
+      ['stroke-width', layer.stroke === undefined ? undefined : String(STROKE)],
       ['stroke-linecap', layer.cap],
       ['stroke-linejoin', layer.join],
-      ['fill-rule', layer.evenodd === true ? 'evenodd' : undefined],
     ];
     for (const [attribute, value] of attributes) {
       if (value !== undefined) {
@@ -48,7 +47,8 @@ export function iconNode(name: IconName): SVGSVGElement {
 
 /** What a visual draws: its picture when it names a path on the window's own origin (an image, or a mask when it is monochrome), else its registered glyph, else `fallback`. A picture that fails to load is the glyph from then on. */
 function visualNode(visual: TileVisual | undefined, fallback: IconName): Node {
-  const glyph = typeof visual?.icon === 'string' && isIconName(visual.icon) ? visual.icon : fallback;
+  const glyph =
+    typeof visual?.icon === 'string' && isIconName(visual.icon) ? visual.icon : fallback;
   const src = visual?.src;
   if (!isLocalSource(src)) {
     return iconNode(glyph);
@@ -63,6 +63,7 @@ function visualNode(visual: TileVisual | undefined, fallback: IconName): Node {
     probe.addEventListener('error', () => {
       mask.replaceWith(iconNode(glyph));
     });
+    probe.crossOrigin = 'anonymous';
     probe.src = src;
     return mask;
   }
@@ -81,7 +82,9 @@ function visualNode(visual: TileVisual | undefined, fallback: IconName): Node {
 /** The node that draws the glyph a reference means in the window's visual source, in a square the height of the row of the list, which centres it. */
 export function glyphNodeOf(source: VisualSource | undefined): (ref: VisualRef) => HTMLElement {
   return (ref) => {
-    const visual = (ref.visual === undefined ? undefined : source?.get(ref.visual)) ?? (ref.type === undefined ? undefined : source?.get(ref.type));
+    const visual =
+      (ref.visual === undefined ? undefined : chosenVisual(source?.get(ref.visual))) ??
+      (ref.type === undefined ? undefined : source?.get(ref.type));
     const slot = document.createElement('span');
     slot.className = styles.glyph ?? '';
     slot.append(visualNode(visual, fallbackOf(ref)));

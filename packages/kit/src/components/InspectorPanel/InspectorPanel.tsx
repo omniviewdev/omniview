@@ -13,6 +13,7 @@ import { Notice, type NoticeTone } from '../Notice';
 import type { PageHeaderState } from '../PageHeader';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { Status } from '../Status';
+import { NoPageLine } from '../PageHeader/line';
 import styles from './InspectorPanel.module.css';
 
 /** One fact of the panel: its label and its value. */
@@ -83,7 +84,10 @@ export type InspectorPanelProps = {
 } & DataAttributes;
 
 /** The rows of the key-value list: a list of texts becomes chips, an empty one is a missing value, and a text with a `copyLabel` gets its Copy button. */
-function factRows(rows: readonly InspectorPanelRow[], onCopy: InspectorPanelProps['onCopy']): readonly KeyValueRow[] {
+function factRows(
+  rows: readonly InspectorPanelRow[],
+  onCopy: InspectorPanelProps['onCopy'],
+): readonly KeyValueRow[] {
   return rows.map(({ label, value, mono, copyLabel }) => {
     if (typeof value === 'string' || value === undefined) {
       return {
@@ -140,7 +144,23 @@ function factRows(rows: readonly InspectorPanelRow[], onCopy: InspectorPanelProp
  * @category Page structure
  * @icon panel-right-open
  */
-export function InspectorPanel({ title, onClose, icon, visual, lead, meta, status, stateMark, rows, notice, primary, menu, onCopy, children, ...rest }: InspectorPanelProps) {
+export function InspectorPanel({
+  title,
+  onClose,
+  icon,
+  visual,
+  lead,
+  meta,
+  status,
+  stateMark,
+  rows,
+  notice,
+  primary,
+  menu,
+  onCopy,
+  children,
+  ...rest
+}: InspectorPanelProps) {
   const titleId = useId();
   const hasMeta = meta !== undefined && meta !== '';
   const hasMark = stateMark !== undefined && stateMark !== null && stateMark !== false;
@@ -179,7 +199,11 @@ export function InspectorPanel({ title, onClose, icon, visual, lead, meta, statu
 
   return (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="inspector-panel">
-      <div className={styles.header} data-ov-part="header" data-ov-icon={icon === undefined && visual === undefined && !led ? undefined : 'true'}>
+      <div
+        className={styles.header}
+        data-ov-part="header"
+        data-ov-icon={icon === undefined && visual === undefined && !led ? undefined : 'true'}
+      >
         {led ? (
           <span className={styles.lead} data-ov-part="icon" aria-hidden="true">
             {lead}
@@ -189,7 +213,16 @@ export function InspectorPanel({ title, onClose, icon, visual, lead, meta, statu
             <KindTile icon={icon} data-ov-part="icon" />
           )
         ) : (
-          <ResourceGlyph visual={visual.visual} type={visual.type} fallback={visual.fallback === undefined ? (icon ?? fallbackOf(visual)) : fallbackOf(visual)} size={20} data-ov-part="icon" />
+          <ResourceGlyph
+            visual={visual.visual}
+            type={visual.type}
+            fallback={
+              visual.fallback === undefined ? (icon ?? fallbackOf(visual)) : fallbackOf(visual)
+            }
+            marked={visual.marked}
+            size={20}
+            data-ov-part="icon"
+          />
         )}
         <h2 id={titleId} className={styles.title} data-ov-part="title">
           {title}
@@ -198,11 +231,18 @@ export function InspectorPanel({ title, onClose, icon, visual, lead, meta, statu
           <div className={styles.meta} data-ov-part="meta">
             {hasMark ? stateMark : null}
             {status === undefined ? null : status.role === 'progress' ? (
-              <Status role="progress" queued={status.queued} refinement={status.refinement} motion={status.motion}>
+              <Status
+                role="progress"
+                queued={status.queued}
+                refinement={status.refinement}
+                motion={status.motion}
+              >
                 {status.label}
               </Status>
             ) : (
-              <Status role={status.role} refinement={status.refinement}>{status.label}</Status>
+              <Status role={status.role} refinement={status.refinement}>
+                {status.label}
+              </Status>
             )}
             {hasMeta ? meta : null}
           </div>
@@ -220,14 +260,22 @@ export function InspectorPanel({ title, onClose, icon, visual, lead, meta, statu
           />
         )}
       </div>
-      <div ref={body} className={styles.body} data-ov-part="body" role={scrolls ? 'group' : undefined} aria-labelledby={scrolls ? titleId : undefined} tabIndex={scrolls ? 0 : undefined}>
+      <div
+        ref={body}
+        className={styles.body}
+        data-ov-part="body"
+        role={scrolls ? 'group' : undefined}
+        aria-labelledby={scrolls ? titleId : undefined}
+        data-ov-scroll-region={scrolls ? '' : undefined}
+        tabIndex={scrolls ? 0 : undefined}
+      >
         {rows === undefined ? null : <KeyValue rows={factRows(rows, onCopy)} />}
         {notice === undefined ? null : (
           <Notice tone={notice.tone} title={notice.title}>
             {notice.message}
           </Notice>
         )}
-        {children}
+        <NoPageLine>{children}</NoPageLine>
       </div>
       {primary === undefined && menu === undefined ? null : (
         <div className={styles.footer} data-ov-part="footer">
@@ -246,7 +294,12 @@ export function InspectorPanel({ title, onClose, icon, visual, lead, meta, statu
             </Button>
           )}
           {menu === undefined ? null : (
-            <Button icon="ellipsis" data-ov-part="menu" data-ov-menu-label={`Actions for ${title}`} {...menuTrigger(menu.id, menu.key)}>
+            <Button
+              icon="ellipsis"
+              data-ov-part="menu"
+              data-ov-menu-label={`Actions for ${title}`}
+              {...menuTrigger(menu.id, menu.key)}
+            >
               More actions
             </Button>
           )}

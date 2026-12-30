@@ -102,8 +102,11 @@ func (c *controller) discoveryCatalog(ctx context.Context, pluginID string, rout
 	return o, true, checkCatalogContextRevision(ctx, route, o.discovery.catalog)
 }
 
-// WithObservation retains discovery provenance until the actual native admission.
+// WithObservation retains discovery provenance until the actual native admission. The epoch of the observed connection
+// replaces the one that ctx holds: the call of a plugin that borrows a connection holds its own epoch for the same
+// connection id, which says nothing about the owner's.
 func WithObservation(ctx context.Context, observation Observation) context.Context {
+	ctx = context.WithValue(ctx, sourceEpochKey{}, observation.admission.epoch)
 	return context.WithValue(ctx, observationKey{}, observation)
 }
 
@@ -133,6 +136,11 @@ func (c *controller) ObserveCatalog(ctx context.Context, pluginID string, route 
 	if err := json.Unmarshal(encoded, &owned); err != nil {
 		return resourcev2.Catalog{}, Observation{}, err
 	}
+	// A presentation is for the window's own screens. The connection broker hands this catalog to another plugin and
+	// the agent relay reads it: neither is sent one.
+	for i := range retained.Types {
+		retained.Types[i].Presentation = nil
+	}
 	set, err := c.resolveCatalogAuthoritySetWithProof(context.WithValue(ctx, sourceEpochKey{}, admission.epoch), pluginID, route, owned, admission, expected)
 	if err != nil {
 		return resourcev2.Catalog{}, Observation{}, err
@@ -141,7 +149,7 @@ func (c *controller) ObserveCatalog(ctx context.Context, pluginID string, route 
 		controller: c, catalog: owned, authorities: set.byType,
 		stamp: set.stamp, authorityChanges: set.authorityChanges,
 	}
-	return retained, Observation{admission: admission, plugin: pluginID, route: route, digest: sha256.Sum256(encoded), discovery: discovery}, nil
+	return retained, Observation{admission: admission.catalogAdmission, plugin: pluginID, route: route, digest: sha256.Sum256(encoded), discovery: discovery}, nil
 }
 
 func checkCatalogContextRevision(ctx context.Context, route resourcev2.AccessRoute, catalog resourcev2.Catalog) error {
@@ -196,7 +204,8 @@ func (c *controller) ResolveToolTarget(ctx context.Context, pluginID string, rou
 	if err != nil {
 		return _target, err
 	}
-	admission, catalog := observed.admission, resourcev2.Catalog{}
+	var catalog resourcev2.Catalog
+	admission := catalogAcquisition{catalogAdmission: observed.admission, read: 0}
 	if reused {
 		catalog = observed.discovery.catalog
 	} else {

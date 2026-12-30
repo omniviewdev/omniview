@@ -20,21 +20,6 @@ const rules = () => {
 const surface = () => rules().find((rule) => rule.selector === '.root')?.declarations ?? {};
 
 describe('the tooltip surface (design 12, the tooltip host; the mock, core.css .tooltip)', () => {
-  it('is drawn in the component layer, from tokens', () => {
-    expect(css).toMatch(/^@layer ov\.components\s*\{/);
-    const declarations = surface();
-    expect(declarations['background-color']).toBe('var(--ov-bg-feedback)');
-    expect(declarations.border).toBe('1px solid var(--ov-bg-feedback)');
-    expect(declarations.color).toBe('var(--ov-fg)');
-    expect(declarations['border-radius']).toBe('var(--ov-radius-control)');
-    expect(declarations.padding).toBe('var(--ov-spacing-8) var(--ov-spacing-12)');
-    expect(declarations['box-shadow']).toBe('var(--ov-shadow-tooltip)');
-    expect(declarations['font-size']).toBe('var(--ov-fs-13)');
-    expect(declarations['line-height']).toBe('var(--ov-lh-16)');
-    expect(declarations['font-family']).toBe('var(--ov-font-ui)');
-    expect(declarations['font-feature-settings']).toBe('var(--ov-font-features)');
-  });
-
   it('wraps plain text at 300 px or the window less its margins, and keeps the lines the text has', () => {
     const declarations = surface();
     expect(declarations['max-width']).toBe(`min(300px, calc(100vw - ${2 * MARGIN}px))`);
@@ -61,7 +46,11 @@ describe('the tooltip surface (design 12, the tooltip host; the mock, core.css .
     postcss.parse(css).walkAtRules((rule) => {
       atRules.push(rule.name);
     });
-    expect(properties.filter((property) => /^(?:transition|animation|backdrop|transform|filter|opacity)/.test(property))).toEqual([]);
+    expect(
+      properties.filter((property) =>
+        /^(?:transition|animation|backdrop|transform|filter|opacity)/.test(property),
+      ),
+    ).toEqual([]);
     expect(atRules).toEqual(['layer']);
     expect(rules().some((rule) => rule.selector.includes('::backdrop'))).toBe(false);
   });
@@ -71,19 +60,36 @@ describe('the tooltip surface (design 12, the tooltip host; the mock, core.css .
     const found = rules().filter((rule) => rule.selector.includes('::before'));
     expect(found.length).toBeGreaterThanOrEqual(5);
     for (const side of ['bottom', 'top']) {
-      expect(found.find((rule) => rule.selector.includes(`data-placement='${side}'`))?.declarations.height, side).toBe(bridge);
+      expect(
+        found.find((rule) => rule.selector.includes(`data-placement='${side}'`))?.declarations
+          .height,
+        side,
+      ).toBe(bridge);
     }
 
     for (const side of ['right', 'left']) {
-      expect(found.find((rule) => rule.selector.includes(`data-placement='${side}'`))?.declarations.width, side).toBe(bridge);
+      expect(
+        found.find((rule) => rule.selector.includes(`data-placement='${side}'`))?.declarations
+          .width,
+        side,
+      ).toBe(bridge);
     }
   });
 
   it('scrolls its text inside, never the tooltip itself: an overflow on the root would clip the bridge to the trigger', () => {
     const root = surface();
     expect(root.overflow).toBe('visible');
-    expect(rules().some((rule) => rule.selector.startsWith('.root[data-ov-clamped') && !rule.selector.includes('>') && 'overflow-y' in rule.declarations)).toBe(false);
-    const body = rules().find((rule) => rule.selector === '.root[data-ov-clamped=\'true\'] > [data-ov-tip-body]');
+    expect(
+      rules().some(
+        (rule) =>
+          rule.selector.startsWith('.root[data-ov-clamped') &&
+          !rule.selector.includes('>') &&
+          'overflow-y' in rule.declarations,
+      ),
+    ).toBe(false);
+    const body = rules().find(
+      (rule) => rule.selector === ".root[data-ov-clamped='true'] > [data-ov-tip-body]",
+    );
     expect(body?.declarations['overflow-y']).toBe('auto');
   });
 

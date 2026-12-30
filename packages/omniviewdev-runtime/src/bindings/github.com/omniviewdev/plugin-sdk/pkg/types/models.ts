@@ -13,81 +13,6 @@ import * as link$0 from "../link/models.js";
 import * as time$0 from "../../../../../time/models.js";
 
 /**
- * Capability represents a plugin capability as a string type.
- * Using strings allows direct matching with YAML/JSON config values
- * and makes adding new capabilities non-breaking.
- */
-export enum Capability {
-    /**
-     * The Go zero value for the underlying type of the enum.
-     */
-    $zero = "",
-
-    /**
-     * CapabilityResource enables resource discovery and operations.
-     */
-    CapabilityResource = "resource",
-
-    /**
-     * CapabilityExec enables remote command execution.
-     */
-    CapabilityExec = "exec",
-
-    /**
-     * CapabilityNetworker enables network forwarding.
-     */
-    CapabilityNetworker = "networker",
-
-    /**
-     * CapabilityLog enables log streaming.
-     */
-    CapabilityLog = "log",
-
-    /**
-     * CapabilityLogV2 enables log streaming for a set of sources, contract v2 (package
-     * pkg/v2/logs). A plugin registers it beside "log", or instead of it.
-     */
-    CapabilityLogV2 = "log.v2",
-
-    /**
-     * CapabilityMetric enables metric queries.
-     */
-    CapabilityMetric = "metric",
-
-    /**
-     * CapabilitySettings enables plugin settings.
-     */
-    CapabilitySettings = "settings",
-
-    /**
-     * CapabilityTools enables tool execution.
-     */
-    CapabilityTools = "tools",
-
-    /**
-     * CapabilityCredential enables credential type, issuer, or consumer slot declarations.
-     */
-    CapabilityCredential = "credential",
-
-    /**
-     * CapabilityUI enables frontend components without requiring a backend process.
-     */
-    CapabilityUI = "ui",
-
-    /**
-     * CapabilityVisuals ships declarative visual packs (plugin.yaml visuals.packs).
-     * It requires neither a backend process nor frontend components.
-     */
-    CapabilityVisuals = "visuals",
-
-    /**
-     * CapabilityThemes ships declarative theme families (plugin.yaml themes.families).
-     * It requires neither a backend process nor frontend components.
-     */
-    CapabilityThemes = "themes",
-};
-
-/**
  * Connection holds the current state (and configuration data) for an
  * connection target for a plugin (e.g. a Kubernetes cluster, a cloud role, etc)
  * 
@@ -140,6 +65,70 @@ export class Connection {
      * +optional
      */
     "keys"?: link$0.ConnectionKey[];
+
+    /**
+     * SignIn is the ways that the configuration of the connection says it signs in, at most [link.MaxSignIns]. Like
+     * Keys, it is read from the plugin's own configuration, holds no secret, is never written by a host and travels
+     * only to a host that announced the connection sign-in trait.
+     */
+    "signIn"?: link$0.SignIns;
+
+    /**
+     * FormerIDs are the ids that this same connection had before, at most [MaxFormerIDs], each at most
+     * ident.MaxConnectionIDBytes: a plugin that changes how it makes ids says what a connection was called, so that a
+     * host keeps what a person set for it. When to state resourcev2.FeatureConnectionFormerIDs, and why a missed id
+     * matters, is said there. They are the plugin's: a host never writes them, and they travel only to a host that
+     * announced the trait. An effective connection carries those of the native connection with its id, whatever an
+     * override changed, and keeps them while that connection is no longer listed.
+     * 
+     * A host is told only that each is text of a bounded size. An id may name the connection itself or be given twice
+     * (the SDK's controller leaves both out), may be another connection's present id, and may be claimed by two
+     * connections. It is about the ids of the same plugin only, and it may only narrow access, never widen it. A
+     * connection that the host added, or an override whose native connection is gone (as after a restart of the
+     * plugin), counts as if the trait were not stated. An id may hold control or bidirectional characters: clean it
+     * before it is shown.
+     * +optional
+     */
+    "formerIds"?: FormerIDs;
+
+    /**
+     * Target says which system the connection points at, as opaque text of at most [MaxConnectionTargetBytes] bytes of
+     * visible ASCII: a digest of the parts of the configuration that choose the system, such as "sha256:..." of a
+     * cluster's server address and the public keys of its certificate authority. It never holds a secret and needs no
+     * address, but it is treated as the address is: not logged, sent as telemetry, recorded or shown to an agent.
+     * 
+     * The same ID with another Target now reaches another system: a host that sees it change ends the connection and
+     * does not connect it again by itself. Empty says that the plugin does not know, and nothing follows from it, so a
+     * host compares with the last Target it knew for the connection: one that was unknown in between is still a change.
+     * 
+     * The plugin computes it from its own configuration, without a call to the target, so it is known while the
+     * connection is not connected. It changes exactly when the system does: a new credential, user, namespace or
+     * display name leaves it as it is. It is the plugin's: a host never writes it, and it travels only to a host that
+     * announced resourcev2.FeatureConnectionTarget. An override that keeps the client configuration of a native
+     * connection keeps its Target, as it keeps its Keys; one that changes the configuration has none.
+     * +optional
+     */
+    "target"?: string;
+
+    /**
+     * UnpromptedSignIn says two things about the configuration of the connection, which a plugin knows together or not
+     * at all: which connections use one sign-in, as an opaque key of at most [MaxUnpromptedSignInBytes] bytes of
+     * visible ASCII, and that a start of this connection with it asks nobody, in everything the start does: no browser,
+     * no program or dialog that prompts, no code to type, no security key to touch, no fingerprint, no keychain or
+     * password manager to unlock. A host compares the value only between connections of one plugin. It may then start a
+     * connection that was refused for that sign-in once another one with the same key is proven good. Empty says neither.
+     * 
+     * State it only where both are certain from the configuration, read without a call to the target and without
+     * running the login. Where a login program could prompt under any condition, leave it empty. Equal keys mean one
+     * sign-in: derive it (a digest) from what the sign-in is, never from the name of a connection, and put in it no
+     * secret, account or profile name, since a host treats it as it treats Target: not logged, recorded or shown.
+     * 
+     * It is the plugin's: a host never writes it, and it travels only to a host that announced
+     * resourcev2.FeatureConnectionUnpromptedSignIn. An override that keeps the client configuration of a native
+     * connection keeps it; one that changes the configuration has none.
+     * +optional
+     */
+    "unpromptedSignIn"?: string;
 
     /**
      * ID is the unique identifier for the connection that makes sense to the plugin implementation.
@@ -230,6 +219,8 @@ export class Connection {
         const $$createField2_0 = $$createType0;
         const $$createField3_0 = $$createType1;
         const $$createField4_0 = $$createType3;
+        const $$createField5_0 = $$createType4;
+        const $$createField6_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("data" in $$parsedSource) {
             $$parsedSource["data"] = $$createField1_0($$parsedSource["data"]);
@@ -242,6 +233,12 @@ export class Connection {
         }
         if ("keys" in $$parsedSource) {
             $$parsedSource["keys"] = $$createField4_0($$parsedSource["keys"]);
+        }
+        if ("signIn" in $$parsedSource) {
+            $$parsedSource["signIn"] = $$createField5_0($$parsedSource["signIn"]);
+        }
+        if ("formerIds" in $$parsedSource) {
+            $$parsedSource["formerIds"] = $$createField6_0($$parsedSource["formerIds"]);
         }
         return new Connection($$parsedSource as Partial<Connection>);
     }
@@ -274,7 +271,7 @@ export class ConnectionAutoConnect {
      * Creates a new ConnectionAutoConnect instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionAutoConnect {
-        const $$createField1_0 = $$createType4;
+        const $$createField1_0 = $$createType9;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("triggers" in $$parsedSource) {
             $$parsedSource["triggers"] = $$createField1_0($$parsedSource["triggers"]);
@@ -339,7 +336,7 @@ export class ConnectionLifecycle {
      * Creates a new ConnectionLifecycle instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionLifecycle {
-        const $$createField0_0 = $$createType6;
+        const $$createField0_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("auto_connect" in $$parsedSource) {
             $$parsedSource["auto_connect"] = $$createField0_0($$parsedSource["auto_connect"]);
@@ -372,6 +369,18 @@ export class ConnectionStatus {
      */
     "details": string;
 
+    /**
+     * WaitsFor is what a PENDING status waits for, if the plugin says so. Empty is not said.
+     */
+    "waitsFor"?: ConnectionWait;
+
+    /**
+     * ClientID names the client that the status of a start, a check or a status read speaks of: equal is the same
+     * client, different is another one, and empty is not said. It is 1 to 64 of [A-Za-z0-9._-], holds no secret and is
+     * derived from none.
+     */
+    "clientId"?: string;
+
     /** Creates a new ConnectionStatus instance. */
     constructor($$source: Partial<ConnectionStatus> = {}) {
         if (!("connection" in $$source)) {
@@ -394,7 +403,7 @@ export class ConnectionStatus {
      * Creates a new ConnectionStatus instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionStatus {
-        const $$createField0_0 = $$createType8;
+        const $$createField0_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connection" in $$parsedSource) {
             $$parsedSource["connection"] = $$createField0_0($$parsedSource["connection"]);
@@ -478,13 +487,53 @@ export enum ConnectionStatusCode {
     ConnectionStatusRequestEntityTooLarge = "REQUEST_ENTITY_TOO_LARGE",
 };
 
+/**
+ * ConnectionWait is what a connection that is PENDING waits for: a code, and never words. The
+ * set is closed for a plugin and open for a reader: a later release may add one, and what is
+ * no code of the set is not sent, and read as not said.
+ */
+export enum ConnectionWait {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * ConnectionWaitsForLogin is a login that is under way: a program that signs in runs, runs
+     * again in a while, or waits for a person, as in a browser.
+     */
+    ConnectionWaitsForLogin = "LOGIN",
+};
+
+/**
+ * FormerIDs are the ids that one connection had before. Decoding them from JSON holds [MaxFormerIDs] as each is read,
+ * makes no string longer than an id may be written, and keeps only ids that are text, not empty and at most
+ * ident.MaxConnectionIDBytes.
+ */
+export type FormerIDs = string[];
+
 // Private type creation functions
 const $$createType0 = $Create.Map($Create.Any, $Create.Any);
 const $$createType1 = ConnectionLifecycle.createFrom;
 const $$createType2 = link$0.ConnectionKey.createFrom;
 const $$createType3 = $Create.Array($$createType2);
-const $$createType4 = $Create.Array($Create.Any);
-const $$createType5 = ConnectionAutoConnect.createFrom;
-const $$createType6 = $Create.Nullable($$createType5);
-const $$createType7 = Connection.createFrom;
-const $$createType8 = $Create.Nullable($$createType7);
+var $$createType4 = (function $$initCreateType4(...args: any[]): any {
+    if ($$createType4 === $$initCreateType4) {
+        $$createType4 = $$createType6;
+    }
+    return $$createType4(...args);
+});
+const $$createType5 = link$0.SignIn.createFrom;
+const $$createType6 = $Create.Array($$createType5);
+var $$createType7 = (function $$initCreateType7(...args: any[]): any {
+    if ($$createType7 === $$initCreateType7) {
+        $$createType7 = $$createType8;
+    }
+    return $$createType7(...args);
+});
+const $$createType8 = $Create.Array($Create.Any);
+const $$createType9 = $Create.Array($Create.Any);
+const $$createType10 = ConnectionAutoConnect.createFrom;
+const $$createType11 = $Create.Nullable($$createType10);
+const $$createType12 = Connection.createFrom;
+const $$createType13 = $Create.Nullable($$createType12);

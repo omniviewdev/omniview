@@ -1,0 +1,10 @@
+/* A tool column beside a table is wider than a cell of the parts page. */
+@layer ov.plugin {
+  .beside {
+    min-width: 0;
+  }
+
+  [data-example='ColumnChooser/InToolColumn'] {
+    grid-column: 1 / -1;
+  }
+}

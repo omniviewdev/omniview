@@ -1,9 +1,32 @@
-import { highlightText as highlight, splitMatchedText as partsOf, type TextMatchRange as Range } from '@omniviewdev/kit';
+import {
+  highlightText as highlight,
+  splitMatchedText as partsOf,
+  type TextMatchRange as Range,
+} from '@omniviewdev/kit';
 import { isObject, strictJson } from '../tabs/json';
 import { normaliseRoute } from '../tabs/route';
 import { keyFits, member, normaliseSubject } from '../tabs/subject';
 import type { VisualSubject } from '../tabs/types';
-import { isOpener, isTone, LIMITS, type Availability, type Chip, type CommandRef, type Into, type Json, type Label, type ResultKind, type Route, type Row, type RowAction, type RowKind, type SectionId, type Suggestion, type TabId, type Tone } from './types';
+import {
+  isOpener,
+  isTone,
+  LIMITS,
+  type Availability,
+  type Chip,
+  type CommandRef,
+  type Into,
+  type Json,
+  type Label,
+  type ResultKind,
+  type Route,
+  type Row,
+  type RowAction,
+  type RowKind,
+  type SectionId,
+  type Suggestion,
+  type TabId,
+  type Tone,
+} from './types';
 
 // A provider's candidate becomes a row only through here (ch16 S63, S68). What a plugin hands over is not trusted: a candidate that is not valid data is dropped (and counted by the
 // caller), and what is kept is a frozen copy the plugin can no longer change, its route in canonical form and the argument of its command copied deep. A row is DATA: the label cut at
@@ -36,6 +59,8 @@ export type Cand = {
   readonly aliases: string;
   readonly icon: string;
   readonly tone: Tone;
+  /** The brand mark of the row (`Candidate.brand`), or that of its plugin where the row has no glyph of its own. */
+  readonly brand: string | undefined;
   /** What the row is about, for its glyph (`Candidate.subject`), read: a closed, bounded copy, or none. */
   readonly subject: VisualSubject | undefined;
   readonly noun: string;
@@ -70,7 +95,17 @@ export const NOUNS: Readonly<Record<RowKind, string>> = Object.freeze({
   source: 'Source',
 });
 
-const RESULT_KINDS: readonly string[] = ['tab', 'page', 'home', 'scope', 'type', 'resource', 'command', 'setting', 'tool'];
+const RESULT_KINDS: readonly string[] = [
+  'tab',
+  'page',
+  'home',
+  'scope',
+  'type',
+  'resource',
+  'command',
+  'setting',
+  'tool',
+];
 const STEPS: readonly string[] = ['scope', 'type', 'resource'];
 
 /** The text of a field that must be a non-empty string, trimmed; `undefined` when it is not one. */
@@ -109,12 +144,17 @@ function readCommand(raw: unknown): CommandRef | undefined {
 
   const arg = raw.arg === undefined ? undefined : strictJson(raw.arg);
   const target = raw.target === undefined ? undefined : strictJson(raw.target);
-  if ((raw.arg !== undefined && arg === undefined) || (raw.target !== undefined && target === undefined)) {
+  if (
+    (raw.arg !== undefined && arg === undefined) ||
+    (raw.target !== undefined && target === undefined)
+  ) {
     return undefined;
   }
 
   return Object.freeze({
-    id, ...(arg === undefined ? {} : { arg }), ...(target === undefined ? {} : { target }),
+    id,
+    ...(arg === undefined ? {} : { arg }),
+    ...(target === undefined ? {} : { target }),
     ...(raw.keepOpen === true ? { keepOpen: true } : {}),
     ...(raw.requireReselection === true ? { requireReselection: true } : {}),
   });
@@ -133,7 +173,13 @@ function readInto(raw: unknown): Into | undefined {
 
   const noun = nonEmpty(raw.noun);
   const icon = nonEmpty(raw.icon);
-  return Object.freeze({ kind: raw.kind as Into['kind'], id, label, ...(noun === undefined ? {} : { noun }), ...(icon === undefined ? {} : { icon }) });
+  return Object.freeze({
+    kind: raw.kind as Into['kind'],
+    id,
+    label,
+    ...(noun === undefined ? {} : { noun }),
+    ...(icon === undefined ? {} : { icon }),
+  });
 }
 
 /** The candidate, read: or `undefined` when it is not valid data (the caller counts it against its provider). */
@@ -144,7 +190,12 @@ export function candidateOf(raw: unknown, owner: Owner): Cand | undefined {
 
   const id = nonEmpty(raw.id);
   const title = nonEmpty(raw.title);
-  if (id === undefined || title === undefined || typeof raw.kind !== 'string' || !RESULT_KINDS.includes(raw.kind)) {
+  if (
+    id === undefined ||
+    title === undefined ||
+    typeof raw.kind !== 'string' ||
+    !RESULT_KINDS.includes(raw.kind)
+  ) {
     return undefined;
   }
 
@@ -173,7 +224,10 @@ export function candidateOf(raw: unknown, owner: Owner): Cand | undefined {
     return undefined;
   }
 
-  const openRef = owner.plugin === 'host' && kind === 'resource' && route === undefined ? nonEmpty(raw.openRef) : undefined;
+  const openRef =
+    owner.plugin === 'host' && kind === 'resource' && route === undefined
+      ? nonEmpty(raw.openRef)
+      : undefined;
   if (isOpener(kind) && kind !== 'tab' && route === undefined && openRef === undefined) {
     return undefined;
   }
@@ -186,8 +240,12 @@ export function candidateOf(raw: unknown, owner: Owner): Cand | undefined {
   const offered = isObject(raw.suggestion) ? raw.suggestion : undefined;
   const accept = readCommand(offered?.accept);
   const chord = nonEmpty(offered?.chord);
-  const suggestion = kind === 'command' && accept !== undefined && chord !== undefined ? Object.freeze({ chord, accept }) : undefined;
-  const metadata = openRef !== undefined && isObject(raw.resourceContext) ? raw.resourceContext : undefined;
+  const suggestion =
+    kind === 'command' && accept !== undefined && chord !== undefined
+      ? Object.freeze({ chord, accept })
+      : undefined;
+  const metadata =
+    openRef !== undefined && isObject(raw.resourceContext) ? raw.resourceContext : undefined;
   const kindLabel = nonEmpty(metadata?.kindLabel);
   const scope = optional(metadata?.scope);
   const connection = optional(metadata?.connection);
@@ -199,19 +257,35 @@ export function candidateOf(raw: unknown, owner: Owner): Cand | undefined {
     section: owner.section,
     kind,
     title,
-    context: kindLabel === undefined ? optional(raw.context) : `${kindLabel}${scope === '' ? '' : `, ${scope}`}${connection === '' ? '' : `, ${connection}`}`,
-    ...(kindLabel === undefined ? {} : { resourceContext: Object.freeze({ kindLabel, kindVisual: member(metadata?.kindVisual, keyFits), scope, connection }) }),
+    context:
+      kindLabel === undefined
+        ? optional(raw.context)
+        : `${kindLabel}${scope === '' ? '' : `, ${scope}`}${connection === '' ? '' : `, ${connection}`}`,
+    ...(kindLabel === undefined
+      ? {}
+      : {
+          resourceContext: Object.freeze({
+            kindLabel,
+            kindVisual: member(metadata?.kindVisual, keyFits),
+            scope,
+            connection,
+          }),
+        }),
     matchContext,
     keywords,
     aliases,
     icon: nonEmpty(raw.icon) ?? owner.pluginIcon ?? '',
     tone: isTone(raw.tone) ? raw.tone : 'neutral',
+    brand:
+      nonEmpty(raw.brand) ?? (nonEmpty(raw.icon) === undefined ? owner.pluginBrand : undefined),
     subject: normaliseSubject(raw.subject),
     noun: nonEmpty(raw.noun) ?? NOUNS[kind],
     route,
     reveal,
     ...(openRef === undefined ? {} : { openRef }),
-    ...(owner.plugin === 'host' && typeof raw.rank === 'number' && Number.isFinite(raw.rank) ? { rank: raw.rank } : {}),
+    ...(owner.plugin === 'host' && typeof raw.rank === 'number' && Number.isFinite(raw.rank)
+      ? { rank: raw.rank }
+      : {}),
     command,
     tab,
     into: kind === 'command' || kind === 'tool' ? undefined : readInto(raw.into),
@@ -224,14 +298,30 @@ export function candidateOf(raw: unknown, owner: Owner): Cand | undefined {
 
 /** The chip a step inward adds (S69), its label cut at 24 characters. */
 export function chipOf(into: Into, plugin: string): Chip {
-  return { kind: into.kind, id: into.id, label: clip(into.label, LIMITS.chipLabel), plugin, noun: into.noun ?? (into.kind === 'type' ? 'resource type' : into.kind), icon: into.icon ?? '' };
+  return {
+    kind: into.kind,
+    id: into.id,
+    label: clip(into.label, LIMITS.chipLabel),
+    plugin,
+    noun: into.noun ?? (into.kind === 'type' ? 'resource type' : into.kind),
+    icon: into.icon ?? '',
+  };
 }
 
-const WORD: Readonly<Record<Availability['state'], string>> = { available: '', degraded: 'Degraded', unavailable: 'Unavailable' };
+const WORD: Readonly<Record<Availability['state'], string>> = {
+  available: '',
+  degraded: 'Degraded',
+  unavailable: 'Unavailable',
+};
 export const wordOf = (availability: Availability): string => WORD[availability.state];
 
 /** The accessible name of a row: `<kind>: <title>`, where it is, and what its state says. */
-export function nameOf(noun: string, title: string, context: string, availability: Availability): string {
+export function nameOf(
+  noun: string,
+  title: string,
+  context: string,
+  availability: Availability,
+): string {
   let said = '';
   if (availability.state === 'unavailable') {
     said = availability.reason === '' ? 'Unavailable' : `Unavailable. ${availability.reason}`;
@@ -244,7 +334,11 @@ export function nameOf(noun: string, title: string, context: string, availabilit
 
 /** A text and the ranges of it a query matched, as the data a view draws. */
 export function labelOf(text: string, ranges: readonly Range[]): Label {
-  return Object.freeze({ text, ranges: Object.freeze(ranges.map((range): Range => Object.freeze([range[0], range[1]]))), parts: Object.freeze(partsOf(text, ranges).map((part) => Object.freeze(part))) });
+  return Object.freeze({
+    text,
+    ranges: Object.freeze(ranges.map((range): Range => Object.freeze([range[0], range[1]]))),
+    parts: Object.freeze(partsOf(text, ranges).map((part) => Object.freeze(part))),
+  });
 }
 
 export type RowOptions = {
@@ -255,6 +349,8 @@ export type RowOptions = {
   readonly availability: (route: Route) => Availability;
   readonly inert: boolean;
   readonly score: number;
+  /** What it opens is in another connection than the palette is narrowed to. */
+  readonly elsewhere?: boolean | undefined;
 };
 
 function actionOf(cand: Cand): RowAction {
@@ -266,7 +362,13 @@ function actionOf(cand: Cand): RowAction {
     return { type: 'resolve', ref: cand.openRef };
   }
 
-  const destination = cand.route === undefined ? undefined : Object.freeze({ route: cand.route, ...(cand.reveal === undefined ? {} : { reveal: cand.reveal }) });
+  const destination =
+    cand.route === undefined
+      ? undefined
+      : Object.freeze({
+          route: cand.route,
+          ...(cand.reveal === undefined ? {} : { reveal: cand.reveal }),
+        });
   if (cand.tab !== undefined) {
     return { type: 'activate', tab: cand.tab, destination };
   }
@@ -283,7 +385,10 @@ export function rowFor(cand: Cand, options: RowOptions): Row {
     availability = options.availability(cand.route);
   }
 
-  const marks = options.words.length === 0 ? { title: [], context: [] } : highlight(options.words, cand.title, cand.context, cand.openRef === undefined);
+  const marks =
+    options.words.length === 0
+      ? { title: [], context: [] }
+      : highlight(options.words, cand.title, cand.context, cand.openRef === undefined);
   return Object.freeze({
     id: `${options.section}|${cand.key}`,
     key: cand.key,
@@ -293,7 +398,15 @@ export function rowFor(cand: Cand, options: RowOptions): Row {
     title: labelOf(cand.title, marks.title),
     context: labelOf(cand.context, marks.context),
     ...(cand.resourceContext === undefined ? {} : { resourceContext: cand.resourceContext }),
-    tile: cand.icon === '' && cand.subject === undefined ? undefined : Object.freeze({ icon: cand.icon, tone: cand.tone, ...(cand.subject === undefined ? {} : { subject: cand.subject }) }),
+    tile:
+      cand.icon === '' && cand.subject === undefined
+        ? undefined
+        : Object.freeze({
+            icon: cand.icon,
+            tone: cand.tone,
+            ...(cand.subject === undefined ? {} : { subject: cand.subject }),
+            ...(cand.brand === undefined ? {} : { brand: cand.brand }),
+          }),
     plugin: cand.plugin,
     route: cand.route,
     action: Object.freeze(actionOf(cand)),
@@ -305,6 +418,7 @@ export function rowFor(cand: Cand, options: RowOptions): Row {
     shortcut: cand.shortcut,
     suggestion: cand.shortcut === undefined ? cand.suggestion : undefined,
     name: nameOf(cand.noun, cand.title, cand.context, availability),
+    ...(options.elsewhere === true ? { elsewhere: true } : {}),
     score: options.score,
   });
 }
@@ -342,7 +456,12 @@ export function ownRow(fields: OwnRow): Row {
     shortcut: undefined,
     suggestion: undefined,
     // A source row says what the source is doing in its word (Searching…, Unavailable, Partial results), and the name says the same word: the state the model keeps for it is not what a person reads.
-    name: fields.word === '' ? nameOf(NOUNS[fields.kind], fields.title, fields.context, fields.availability) : [`${NOUNS[fields.kind]}: ${fields.title}`, fields.context, fields.word].filter((part) => part !== '').join(', '),
+    name:
+      fields.word === ''
+        ? nameOf(NOUNS[fields.kind], fields.title, fields.context, fields.availability)
+        : [`${NOUNS[fields.kind]}: ${fields.title}`, fields.context, fields.word]
+            .filter((part) => part !== '')
+            .join(', '),
     score: 0,
   });
 }

@@ -2,7 +2,14 @@
 // message cell, and the height of those rows is the density's row and the text's line height. Nothing here reads the DOM: the list measures a character cell and a width once, and
 // the rest is computed. A line that holds a character that is not one cell wide is the one the DOM has to say the rows of.
 import { describe, expect, it } from 'vitest';
-import { columnsOf, everyCharacterIsOneCell, visualRows, WRAP_MAX_HEIGHT, WRAP_MAX_ROWS, wrappedHeight } from './wrapRows';
+import {
+  columnsOf,
+  everyCharacterIsOneCell,
+  visualRows,
+  WRAP_MAX_HEIGHT,
+  WRAP_MAX_ROWS,
+  wrappedHeight,
+} from './wrapRows';
 
 describe('the columns of the message cell', () => {
   it('are the whole character cells in its width: a cell that does not fit is not a column', () => {
@@ -46,7 +53,7 @@ describe('the height of a wrapped row', () => {
   // The density's row is 24 px and a line of the message is 18 px: the first row of text sits in the 24 px, and each row after it adds 18.
   const metrics = { rowHeight: 24, lineHeight: 18 };
 
-  it('is the density\'s row for one row of text, and a line more for each row after it', () => {
+  it("is the density's row for one row of text, and a line more for each row after it", () => {
     expect(wrappedHeight(1, false, metrics)).toBe(24);
     expect(wrappedHeight(2, false, metrics)).toBe(42);
     expect(wrappedHeight(3, false, metrics)).toBe(60);
@@ -66,7 +73,8 @@ describe('the height of a wrapped row', () => {
 describe('what the cap of 50 rows allows', () => {
   it('is 92,400,000 px of rows at 100,000 lines if every line is cut, at 24 and 18 px: more than an engine can scroll, which is what the guard of the list is for', () => {
     expect(WRAP_MAX_ROWS).toBe(50);
-    const everyLineCut = 100_000 * wrappedHeight(WRAP_MAX_ROWS, true, { rowHeight: 24, lineHeight: 18 });
+    const everyLineCut =
+      100_000 * wrappedHeight(WRAP_MAX_ROWS, true, { rowHeight: 24, lineHeight: 18 });
     expect(everyLineCut).toBe(92_400_000);
     expect(everyLineCut).toBeGreaterThan(WRAP_MAX_HEIGHT);
   });
@@ -80,7 +88,9 @@ describe('what the cap of 50 rows allows', () => {
 describe('a line whose rows are computed', () => {
   it('is one in which every character is one cell: the printable ASCII, and nothing else', () => {
     expect(everyCharacterIsOneCell('')).toBe(true);
-    expect(everyCharacterIsOneCell('GET /api/v1/items?limit=500 200 12ms {"a":[1,2,3]} ~!@#$%^&*()_+')).toBe(true);
+    expect(
+      everyCharacterIsOneCell('GET /api/v1/items?limit=500 200 12ms {"a":[1,2,3]} ~!@#$%^&*()_+'),
+    ).toBe(true);
     expect(everyCharacterIsOneCell(' '.repeat(5) + '~')).toBe(true);
     expect(everyCharacterIsOneCell('x'.repeat(1_048_576))).toBe(true);
   });

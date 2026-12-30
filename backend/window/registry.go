@@ -13,12 +13,21 @@ type windowEntry struct {
 	viewportWidth  float64
 	viewportHeight float64
 	hasViewport    bool
-	// hidden windows (hidden or minimised) are never drag targets.
+	// hidden windows are never drag targets: hidden, minimised, or on macOS also covered or on another Space, which the
+	// platform says as it says hidden.
 	hidden bool
+	// shut is a window the person closed that is kept, hidden: the main window and the Settings window.
+	shut bool
+	// away says that the person hid or minimised the window, which is what page context asks: a window that is only
+	// covered is still the one they have open.
+	away bool
 	// bounds is the last known native frame in global px; nil until known.
 	bounds *Bounds
 	// states maps slot -> JSON.
 	states map[string]string
+	// unsaved is the window's tabs that hold unsaved changes, as its page last said. leaving says that the close that is on its way was allowed.
+	unsaved []UnsavedTab
+	leaving bool
 }
 
 // newWindowEntry builds an entry with no reported viewport; states are
@@ -32,6 +41,8 @@ func newWindowEntry(name string, kind Kind, native nativeWindow, bounds *Bounds,
 		viewportHeight: 0,
 		hasViewport:    false,
 		hidden:         false,
+		shut:           false,
+		away:           false,
 		bounds:         bounds,
 		states:         cloneStates(states),
 	}
@@ -153,7 +164,7 @@ func (r *windowRegistry) dropTargetAt(source string, globalX, globalY float64) s
 	if topmost == source {
 		return ""
 	}
-	if entry, ok := r.entries[topmost]; ok && entry.kind == KindSettings {
+	if entry, ok := r.entries[topmost]; ok && (entry.kind == KindSettings || entry.kind == KindReport) {
 		return ""
 	}
 	return topmost

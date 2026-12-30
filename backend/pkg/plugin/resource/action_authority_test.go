@@ -20,6 +20,14 @@ func (p *actionAuthorityProvider) ActionPrepared(ctx context.Context, request re
 	return p.Action(ctx, request)
 }
 
+func (*actionAuthorityProvider) Features(context.Context) (resourcev2.FeatureSet, error) {
+	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeaturePreparedActions, resourcev2.FeatureStreamingActions}}, nil
+}
+
+func (p *actionAuthorityProvider) StreamActionPrepared(ctx context.Context, request resourcev2.ActionRequest, _ resourcev2.ResourceType, stream chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
+	return p.StreamAction(ctx, request, stream)
+}
+
 func newActionAuthorityProvider(catalog func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error)) *actionAuthorityProvider {
 	return &actionAuthorityProvider{&bindingTestProvider{
 		catalog: catalog,

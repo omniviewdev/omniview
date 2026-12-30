@@ -51,7 +51,8 @@ type readView struct {
 	// toldVersion and toldState are the answer and the state that the reader holds.
 	toldVersion uint64
 	toldState   DataState
-	visible     bool
+	// hidden is the clock of the reader's panel ([Hidden]): a panel that stays hidden for [HiddenPause] has its view closed.
+	hidden *Hidden
 }
 
 var _ View = (*readView)(nil)
@@ -143,9 +144,9 @@ func (v *readView) take() ([]Item, bool) {
 	defer u.mu.Unlock()
 	if v.closed {
 		switch {
-		case !v.denied || v.finished:
+		case v.finished:
 			return nil, true
-		case !v.denialSent:
+		case v.denied && !v.denialSent:
 			v.denialSent = true
 			return v.denialLocked(), false
 		}
@@ -236,7 +237,7 @@ func (v *readView) denialLocked() []Item {
 	status := u.denialStatus(sentence)
 	var state DataState
 	state.Phase, state.Freshness, state.Coverage, state.Truncated = PhaseDenied, FreshnessStale, CoverageUnknown, TruncationNone
-	state.Source, state.Error = StateSource{Owner: OwnerActions, Key: u.key.String()}, &StateError{Code: codeForbidden, Message: sentence, Reason: ""}
+	state.Source, state.Error = StateSource{Owner: OwnerActions, Key: u.key.String()}, NewStateError(codeForbidden, sentence)
 	var items []Item
 	if !v.synced {
 		v.generation, v.sequence = uuid.NewString(), 0
@@ -254,7 +255,7 @@ func (v *readView) denialLocked() []Item {
 func (u *readUpstream) denialStatus(sentence string) HostSourceStatus {
 	return HostSourceStatus{
 		State: string(SessionFailed), Mode: modeSnapshot, Continuity: "", Coverage: nil, Count: resourcev2.Count{Kind: countUnknown, Value: nil},
-		Error: &resourcev2.ResourceOperationError{Code: codeForbidden, Message: sentence, Err: nil, Title: "", Suggestions: nil}, Degraded: false,
+		Error: &resourcev2.ResourceOperationError{Code: codeForbidden, Message: sentence, Err: nil, Title: "", Suggestions: nil, Fields: nil}, Degraded: false, Answers: 0,
 	}
 }
 
@@ -263,7 +264,7 @@ func (u *readUpstream) denialStatus(sentence string) HostSourceStatus {
 func (u *readUpstream) statusLocked() HostSourceStatus {
 	run := u.runStatusLocked()
 	status := HostSourceStatus{
-		State: string(SessionFinished), Mode: modeSnapshot, Continuity: "", Coverage: nil, Count: resourcev2.Count{Kind: countUnknown, Value: nil}, Error: nil, Degraded: false,
+		State: string(SessionFinished), Mode: modeSnapshot, Continuity: "", Coverage: nil, Count: resourcev2.Count{Kind: countUnknown, Value: nil}, Error: nil, Degraded: false, Answers: 0,
 	}
 	switch run.State {
 	case RunLoading:

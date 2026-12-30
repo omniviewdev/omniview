@@ -23,17 +23,6 @@ import (
 // scratch world: a file:// module proxy and module cache serving real plugin SDK
 // releases. Every identifier here carries the pub prefix.
 
-// pubAmbientGoCache is the Go build cache this test binary started with. Build
-// outputs are content addressed, so sharing it keeps compiles fast without
-// touching the scratch module cache.
-var pubAmbientGoCache = func() string {
-	output, err := exec.Command("go", "env", "GOCACHE").Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(output))
-}()
-
 // pubGoBinary is the real go executable resolved before any test moves PATH.
 var pubGoBinary = func() string {
 	path, err := exec.LookPath("go")
@@ -89,7 +78,6 @@ func (e *pubEnv) activate() {
 	e.t.Setenv("USERPROFILE", e.home)
 	e.t.Setenv("XDG_CONFIG_HOME", filepath.Join(e.home, ".config"))
 	e.t.Setenv("XDG_CACHE_HOME", filepath.Join(e.home, ".cache"))
-	e.t.Setenv("GOCACHE", pubAmbientGoCache)
 	e.t.Setenv("SDK_SOURCE", "/ambient/sdk")
 	e.t.Setenv(devcontract.WorkspaceEnvironment, "")
 }
@@ -157,7 +145,7 @@ func (e *pubEnv) workspace() Workspace {
 	pubWrite(t, filepath.Join(plugin, "go.mod"), pubGoMod("example.com/plugin", "", e.sdk, e.uuid))
 	pubWrite(t, filepath.Join(plugin, "go.sum"), pubSums(e.sdk, e.uuid))
 	pubWrite(t, filepath.Join(plugin, "pkg", "main.go"), pubProfileMain)
-	pubWrite(t, filepath.Join(plugin, "plugin.yaml"), "id: plugin\nname: Plugin\nversion: 0.1.0\nschema_version: 1\nsdk_protocol_version: 1\ncapabilities:\n  - resource\n")
+	pubWrite(t, filepath.Join(plugin, "plugin.yaml"), "id: plugin\nname: Plugin\nversion: 0.1.0\ncapabilities:\n  - resource\n")
 	registerCompositionFixture(t, &w)
 	// The default profile of the workspace under the test's private HOME, which
 	// is where the host's artifact evidence is recorded and read.
@@ -249,7 +237,7 @@ func (e *pubEnv) graph(w Workspace, hostBuild func(context.Context, HostBuildReq
 	t := e.t
 	t.Helper()
 	g := &BuildGraph{workspace: w, plan: linkPlan{SDK: devsdk.PublishedSelection()}, options: BuildOptions{
-		Generation: uuid.NewString(), GoBuildCacheDirectory: pubAmbientGoCache,
+		Generation: uuid.NewString(), GoBuildCacheDirectory: sdktest.BuildCache(),
 		VerifySDK: devsdk.NewVerifier(e.policy), HostBuild: hostBuild,
 	}}
 	g.run, g.runProducer = g.command, g.commandWithEnvironment

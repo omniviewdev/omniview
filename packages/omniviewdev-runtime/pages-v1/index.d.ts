@@ -1,18 +1,59 @@
 import type { ComponentType, ReactNode } from 'react';
-import type { DataTableLayout, IconName, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderCommand, PageHeaderState, PageLinkTarget, StackBarPart, StatItem, StatusRefinement, StatusRole, VisualRef } from '@omniviewdev/kit';
-import type { ExtensionRootV1, HistoryHostV1, HostRecord, ResourceReference, ScopeEntry, TypeActionTarget, Value, VisualKey } from '@omniviewdev/runtime/ui/v2';
-import type { ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource, MenuOutlet } from './definition.js';
+import type {
+  DataTableLayout,
+  IconName,
+  IdentityRef,
+  KindTileTone,
+  LogFeed,
+  LogFeedSnapshot,
+  LogFeedSourceReplay,
+  LogFeedSourceState,
+  MenuItem,
+  MenuSource,
+  NoticeTone,
+  PageHeaderCommand,
+  PageHeaderState,
+  PageLinkTarget,
+  StackBarPart,
+  StatItem,
+  StatusRefinement,
+  StatusRole,
+  VisualRef,
+} from '@omniviewdev/kit';
+import type {
+  ExtensionRootV1,
+  FindingsHostV1,
+  GraphHostV1,
+  HostRecord,
+  ResourceReference,
+  ScopeEntry,
+  TypeActionTarget,
+  Value,
+  VisualKey,
+} from '@omniviewdev/runtime/ui/v2';
+import type {
+  ListFilterDefinition,
+  ListFilterSource,
+  ListPageDefinition,
+  ListSource,
+  MenuOutlet,
+} from './definition.js';
 import type { DetailPageDefinition, DetailSource, DetailTab } from './detailDefinition.js';
-import type { ShellAccent, ShellScopeFace, ShellTreeNode } from './shell.js';
+import type { ShellAccent, ShellRowStatus, ShellScopeFace, ShellTreeNode } from './shell.js';
 
 // A plugin writes its contribution against this one module: the types of the list page, the detail page, the overview page and the shell it fills in come out of it.
 export type {
   DetailBarSection,
+  DetailBucketsSection,
   DetailChartSection,
   DetailDonutSection,
+  DetailEvent,
   DetailIdentity,
+  DetailKvRow,
   DetailKvSection,
+  DetailListRow,
   DetailListSection,
+  DetailMetersSection,
   DetailOutlet,
   DetailPageDefinition,
   DetailPlacement,
@@ -22,6 +63,7 @@ export type {
   DetailState,
   DetailStatsSection,
   DetailTab,
+  DetailTableColumn,
   DetailTableSection,
   DetailTabContent,
   DetailTagsSection,
@@ -34,15 +76,20 @@ export type {
   ListFilterLabel,
   ListFilterSource,
   ListPageDefinition,
-  ListQuickFilter,
-  ListQuickFilters,
   ListSource,
   ListSourceState,
   MenuOutlet,
   RowDetail,
 } from './definition.js';
-export type { ShellAccent, ShellApproximateCount, ShellCount, ShellRowStatus, ShellScopeFace, ShellTreeNode } from './shell.js';
-export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v1';
+export type {
+  ShellAccent,
+  ShellApproximateCount,
+  ShellCount,
+  ShellRowStatus,
+  ShellScopeFace,
+  ShellTreeNode,
+} from './shell.js';
+export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 
 // The first contribution contract, version 1: what a plugin's new-UI bundle hands the host, and nothing else. This entry defines only types;
 // the host admits the bundle's contribution at run time.
@@ -60,6 +107,10 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 // member that becomes required of an existing kind, a hook whose input or answer changes meaning. The detail page is minor: a new page kind and a new member (`RouteV1.params`) the
 // older hooks ignore, no list page changes, and an older host answers a plugin that uses it with its named refusal, where a second export would have made the plugin build and keep
 // a list-only contribution for hosts that, on the feature channel, update together with their plugins.
+//
+// ONE member became required of an existing kind in version 1, against the rule above: `DetailPageV1.resourceType` (decision V5-7), which says what type a detail page shows. The host and the first-party plugins update together, so there is no second export: a bundle with a detail page
+// that names no type is refused at admission, by naming the page. The `resourceType` of a list stays optional. In the same change admission became stricter about what routes are made from. A page id is ASCII letters and digits in parts joined by one of `.`, `_`, `-` or `/`, at most 128
+// characters, and one that begins `omniview.` in any case is the host's. `pages`, `home` and `landing`, and each page, its definition and the definition's `identity` and `list`, are plain data (no accessor, nothing inherited), which the host reads once into its own copy.
 //
 // The rail entry (S2a) is minor on the same terms. `rail` grows from `true` to `true | RailV1`, a new optional shape that names the glyph, the name and the place of the plugin's entry in the
 // window's rail. (1) `true` and an absent `rail` are still accepted and read nothing new: the entry gets the host's own glyph and the plugin's name. (2) Every bundle written before it is
@@ -247,6 +298,9 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 // (data, labels, description) goes on following the source, and a started client stays started. An empty `name` gives the source's own name back. A refusal answers the host's own sentence ("A connection name is 120 characters at most.", "<plugin> is restarting; try again in a moment."), which the page shows as it is: it changes nothing and tells no window.
 // The answer comes once the window's list was read again, as long as that read takes; a read that fails leaves the view as it was and the answer is still ok. The host draws no dialog: the plugin draws its own field.
 //
+// The identity of a connection: `ConnectionV1` gains one optional member, `identity`, which a page hands to the kit's part that names the connection (`connectionIdentity` of `@omniviewdev/runtime/ui/v2` makes one where a page has only the key and the name); `ConnectionsHostV1` gains two optional members, `editIdentity` and `offerTone`; `ShellTreeNode`, `ShellScopeFace` and `InspectRecordV1` gain `identity`. A colour that is offered stands under every visual rule and under what a person chooses. Nothing
+// that exists is removed or given another meaning: `connectionVisualKey` and the forms of the kit's `Avatar` without an `identity` are deprecated and draw as before (MIGRATING.md). The host makes the letters and the colour of a connection and keeps what a person chose.
+//
 // The source's name (LH8) is minor, on the terms of the rename verb: `ConnectionV1` gains ONE NEW optional member, `sourceName`, the name the connection's source gave it, present only while a person's own name is `name`. (1) Nothing that exists is removed, renamed or given another meaning: `name` is still what a person reads. (2) Every bundle written before it is admitted and drawn as before.
 // (3) Rule (3) cannot be kept by the letter, as for `rename`: a host that predates it leaves `sourceName` absent, which a name field tests for. It is absent for a connection nobody named and once the name is given back (`rename(key, '')`), is cut as a name is (200 characters) and follows the source. The host tells it to the page of the connection's own plugin and to no other, and to no contributor, the MCP relay, the console or a log.
 //
@@ -267,7 +321,7 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 // opens a submenu of them, and a secondary command beyond the two that are drawn, if it has a `menu`, goes into the overflow menu as such an entry. (1) Nothing that exists is removed, renamed or given another meaning: a command with no `menu`, or an empty one, is the button it was, an entry with an `onSelect` is the entry it was, and `onSelect` stays required of a command
 // (it is what a command with no targets does). (2) Every bundle written before it is admitted and drawn as before: the host reads no header command at admission (a hook answers its commands anew on every render), and the kit's `PageHeader.test.tsx` and `pageFailures.test.ts` keep commands with no target. (3) Rule (3) cannot be kept by the letter for new members, as for `keywords`: admission never refused
 // a member it does not know, so a host that predates them admits a bundle that uses them. It draws a command that has a `menu` as the plain button that calls its `onSelect` (a plugin gives such a command the `onSelect` that is right when no target is chosen, or one that does nothing), and an entry with `items` as an entry that has nothing to run, so that choosing it is an error
-// (the failure notice, where the host guards the page's commands) and never another action. The host that ships them opens a menu of targets through the window's `MenuHost`, as the overflow menu is opened, and dismisses it when what it draws changes (a target's label, glyph, state text or availability, or one more or fewer).
+// (the failure notice, where the host guards the page's commands) and never another action. The host that ships them opens a menu of targets through the window's `MenuHost`, as the overflow menu is opened, and keeps it open while the header is of the same page or object: its targets are drawn again as the newest view has them (a target's label, glyph, state text or availability), and the one that is chosen runs that view's `onSelect`, or nothing where the newest view no longer offers it.
 //
 // The title of a resource shell's tab (action-target-menus) is minor, on the terms of the target menus: `ResourceShellRequestV1` gains ONE NEW optional member, `title`, what the session's tab is called. A resource that a shell opens in one place of several (a worker of one item) is named by its owner for that place, in the form a log
 // session of one place has (`orders-api/app`), where the host's own name for the tab, the resource's id, made two such shells one name told apart only as twins (`orders-api`, `orders-api (2)`). (1) Nothing that exists is removed, renamed or given another meaning: a request with no `title` is named by the resource's id as it was, and the title is no
@@ -279,6 +333,16 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 // It is the OWNER's: a detail page and a custom page have it, and a contributor, a list page, an overview and a sidebar never do (decision A29). The host binds it to the plugin whose page it is, so a page names a connection of its own plugin and of no other (a key that is not one of its connections in this window is answered `failed`). A refusal is an answer and never a rejection: `invalid` has the plugin's own words for each setting it refused (at most 16, each cut to 256 characters) and changes nothing; `corrupt` is stored values the host cannot read, which only `resetAll` clears, and it empties EVERY connection's values of the plugin, which a page says where it asks. `write` with `clearAll: true` clears every value ONE connection holds, those the plugin no longer uses too, which `clear` cannot name.
 // A plugin that ran in this session and has stopped answers from the host's store with `running: false`, and one that has not run in it is `notRunning`; a `value` is in effect only while `running` and `inSync`. An integer or a float is its DIGITS, a string (`'9007199254740993'`), because a page's JSON.parse rounds it. `subscribe` takes no key, for the events are the plugin's: it calls its listener in every window after a change of the plugin's settings, of either level, when the plugin starts, stops or falls out of or into step with its stored values, and when the window's connection to the host's events comes back (a change may have gone by while it was down), and tells nothing of what changed; a listener that throws does not stop the others. What it reads is the person's own and goes nowhere else: not to another plugin, a contributor's facts, the console or a log.
 //
+// Asking the person for a folder is minor, on the terms of the open verbs (LH1): a custom page's `settings` gains ONE NEW optional member that the HOST fills in, `pickFolder`. (1) Nothing that exists is removed, renamed or given another meaning. (2) Every bundle written before it is admitted and drawn as before. (3) A host that predates it leaves
+// the member absent, which a plugin that uses it tests for. It names a setting of the page's own plugin and of no other, and it answers what came of it, never a path.
+//
+// Stopping a run is minor, on the same terms: a custom page's context gains ONE NEW optional member that the HOST fills in, `stopRun`. It names a run of the page's own plugin, in the page's connection, on one object or, by its id, on one type, and it stops nothing that the person cannot stop in Activity: the host asks its question first, as it does there.
+//
+// Taking back a start is minor, on the terms of the open verbs (LH1): `ConnectionsHostV1` gains ONE NEW optional member that the HOST fills in, `cancel`, and a start that waits for a login is told in `word` without `busy`, which a page would draw over it.
+//
+// `reread` of a failed source (`ListSourceState`, `DetailState`) is minor: an optional member that an older host ignores. A host that has it never calls the `retry` of a source that gives `reread` by itself, which the runtime tells a plugin by
+// `useConnectionReadiness().retryByPress`: where that is absent, a page's `retry` must not start a connection, for the host calls it when a login ends.
+//
 // Confirmed resource deletion adds optional members only. An older host leaves `context.deleteResources` absent and ignores list and detail answers about deletion. The host binds the action to the owner's current page and connection, asks before sending any mutation, and reports each outcome. Acceptance does not mean the resource disappeared.
 //
 // The log feed of a set of sources (LOGS-MS S4b) is minor, on the terms of the panel handle: what a plugin hands over to `ctx.panel.logs.open` says more, and every member it says it with is NEW and optional. `LogFeedSourceV1` gains `label`, `state`, `message`, `replay`, `selected`, `pinned`, `waitingReason` and `code`;
@@ -289,11 +353,18 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 // drawn with before; a feed that lists no source and says no summary has no strip, as before. (3) Rule (3) turns round, as for `ctx.panel`: the members are in no artifact, a host that predates them never reads them, and a plugin that uses them has a feed that such a host draws as the feed it always drew (the lines, and the sources it lists). The host reads every word of them as the plugin
 // wrote it and invents none: it has no vocabulary of what a source is.
 //
-// The history of the plugin's own connection (resource history) is minor, on the terms of the panel handle: `ContextV1` gains ONE NEW optional member that the HOST fills in, `history` (`HistoryHostV1`, declared in the runtime's entry with the shapes of every read), and `DetailView` ONE NEW optional member, `extraTabs`.
-// (1) Nothing that exists is removed, renamed or given another meaning. (2) Every bundle written before them is admitted and drawn as before: a hook that never reads `ctx.history` is unchanged, and a view with no `extraTabs` has the tabs its definition names. (3) Rule (3) turns round, as for `ctx.panel`: there is nothing in the artifact for an older
-// admission to refuse, a host that predates the handle leaves `ctx.history` absent, and a host that predates `extraTabs` never reads it and draws the strip of the definition, so a tab that a plugin offers only where the window has a history is never drawn with nothing behind it. The host fills the handle in only in a window that has a history
-// and records the page's connection (`ContextV1.route.connection`, or, when the route names none, the plugin's only connection), made for that plugin and that connection alone: no request names either, so a page reads the history of its own connection and no other, and a resource of another provider is refused. The handle reads and never writes, and holds no
-// statement of the history's own language: a statement is the host's. Where it is absent a plugin offers no view of the history: no tab, no section, no command. What `extraTabs` is for, and how a tab that is not in the definition is selected and restored, is written at `DetailView.extraTabs`.
+// Why a log feed goes on trying (`LogFeedSnapshotV1.retrying`) is minor: a NEW and optional member. A feed without it is drawn as before, and a host that predates it never reads it.
+//
+// The graph of the plugin's own connections is `ContextV1.graph` (`GraphHostV1`, declared in the runtime's entry), a member that the HOST fills in on every page: a host that predates it leaves it absent, so a plugin tests for it. It REPLACES the `history` member of
+// the context, which is gone: a bundle that reads that finds it absent, as on a host with no history, and offers no view of it (docs/graph/MIGRATING.md has the member table). Its requests name the connection, and the resource where a read is about one, as the hub's reads do, and the host refuses any plugin's but the page's. It reads and never writes,
+// and holds no statement of the history's own language: a statement is the host's. A page follows what changes through `useBinding({ source: 'graph' })`.
+//
+// What a page reads of its own checks' findings (C4 PR 9) is minor, on the terms of the panel handle: `ContextV1` gains ONE NEW optional member that the HOST fills in on a list, detail, overview and custom page, `findings` (`FindingsHostV1`, declared in the
+// runtime's entry and read with its `useFindings`). (1) Nothing that exists is removed, renamed or given another meaning. (2) Every bundle written before it is admitted and drawn as before. (3) A host that predates it leaves the member absent, which
+// `useFindings` answers as `unavailable`, never as no findings; its entry has no `useFindings` either, so a plugin tests for the name. It reads and never writes, holds no evidence and answers for the plugin's own objects and checks alone.
+//
+// `DetailView.extraTabs` is minor, on the terms of the panel handle: (1) nothing that exists is removed, renamed or given another meaning; (2) a view with no `extraTabs` has the tabs its definition names; (3) a host that predates it never reads it and draws the
+// strip of the definition. What `extraTabs` is for, and how a tab that is not in the definition is selected and restored, is written at `DetailView.extraTabs`.
 //
 // The figures of a list and of an Overview (pages-summary) are minor, on the terms of the panel handle: `ListPageViewV1` gains ONE NEW optional member, `summary` (`ListSummaryV1`: the kit's `StatStrip` items and a `StackBar` with its key, which
 // the page's hook computes from the rows it lists), and `DetailSection` TWO NEW kinds, `stats` (`DetailStatsSection`, a `StatStrip`) and `bar` (`DetailBarSection`, a `StackBar` with its key). (1) Nothing that exists is removed, renamed or given
@@ -307,7 +378,28 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 // (1) Nothing that exists is removed, renamed or given another meaning: the six kinds of section that were there are what they were. (2) Every bundle written before them is admitted and drawn as before: admission reads no section
 // (`DetailPage.sections.test.tsx` keeps the sections it had). (3) Rule (3) turns round, as for `stats` and `bar`: the kinds are in no artifact, so a host that predates them leaves out a section of a kind it does not know (`hasContent`:
 // nothing to show, not a crash), never a wrong figure. The host that ships them draws a `chart` or a `donut` section in the kit's section card, as it draws the others, in either column, and leaves out one with no series or no parts.
-// A chart's points are the runtime's prepared metric points as they are (`PreparedMetricPoint`, `{ timeMs, value }`, a `null` a gap), so a page passes a range result's `points` without a copy.
+//
+// The buckets of an Overview (VIS-09) are minor, on the terms of the charts: `DetailSection` gains ONE NEW kind, `buckets` (`DetailBucketsSection`, the kit's `BarChart`). (1) Nothing that exists is removed, renamed or given another meaning. (2) Every bundle written before it is
+// admitted and drawn as before. (3) Rule (3) turns round, as for `chart`: a host that predates the kind leaves the section out, never a wrong figure. That is why it is a kind and not a member of `chart`, which such a host would draw as a line through amounts that are not a level. With it the host bounds the series
+// and the points of a `chart` section, as it bounds the rows of the others: what is within the bounds is drawn as before, and a section that is cut says so.
+//
+// The events of an Overview (VIS-07) are minor, on the terms of the charts: the typed content of a tab gains ONE NEW optional member, `events` (`DetailEvent`), which its charts draw. (1) Nothing that exists is removed, renamed or given another meaning. (2) Every bundle written before it is admitted
+// and drawn as before. (3) Rule (3) turns round, as for `extraTabs`: a host that predates it never reads it and draws the charts without the events.
+//
+// The meters of an Overview are minor, on the terms of the figures: `DetailSection` gains ONE NEW kind, `meters` (`DetailMetersSection`, the kit's `MeterStrip`). (1) Nothing that exists is removed, renamed or given another meaning. (2) Every
+// bundle written before it is admitted and drawn as before. (3) Rule (3) turns round, as for `stats`: the kind is in no artifact, so a host that predates it leaves such a section out (`hasContent`), never a wrong figure; a plugin that states it
+// in place of another raises the least host version it installs on. The host that ships it draws the section in the kit's section card, in either column, and leaves out one with no items.
+//
+// The object of a custom page is minor, on the terms of the subject of a page (LH8): `CustomPageV1` gains ONE NEW optional member, `definition`, the `kind`, `tile`, `identity` and `list` of a detail page's definition, for a page of scope `connection` that the plugin draws itself and that is the page of ONE object. (1) Nothing that exists is removed, renamed or given another meaning: a page that declares none is described by its `title` and `icon` as it was.
+// (2) Every bundle written before it is admitted and drawn as before (`admit.test.ts` keeps one). (3) Rule (3) cannot be kept by the letter, as for `subject`: admission never refused a member it does not know, so a host that predates it admits the page and calls each of its tabs by `title`, which is why `title` and `icon` stay required. A host that has it gives the page what a detail page has from its route: the tab `{name} · {Kind}` with the
+// shortest qualifier and the type's glyph, the path with a link to the list, and the list's entry current in the sidebar; a connection chosen on the tab opens the list there, because the object is the old connection's. The Body, its layout, `setParams` and the page's key are as they were: a change of the parameters that `identity` does not name changes nothing the host says. `list.page` may name a custom page of scope `connection` that names no object. The page
+// claims no resource type (`resourceType` stays a detail page's), and has no typed sections, contributed tabs or Relationships.
+// A chart's points are `{ timeMs, value }`, a `null` value a gap.
+//
+// The rows of a key-value, list and table section are cells (V4 PR 4) and the one contract break of this version that is NOT given a `contributionV2`: the owner decided (Roadmap 2026, V4-11) that until the contract is snapshotted a break that moves every caller in one effort is allowed, with an entry in
+// `docs/views/MIGRATING.md` instead of a second export. `DetailKvSection.rows` are `DetailKvRow` (`cell`, no `value` or `mono`), `DetailListSection.rows` are `DetailListRow` (`title` and `meta` are cells, `lead` is a `status` or `finding` cell, `to` is a `LinkTarget`, no `icon`, `aside` or `onActivate`),
+// `DetailTableSection.columns` are `DetailTableColumn` (`cell` returns a `Cell`, `keepEnd` is kept; no `fit`, `sortKey` or `text`), and `DetailView` gains `layer`. A host from before this change misdraws a bundle written for it (its cells are not what that host's kit reads), and one from after it draws an older bundle's
+// values as the dash, so a plugin and the host it is built against are updated together.
 //
 // The columns a person chose for a custom page's tables (TC6b) are minor, on the terms of the open verbs (LH1): `CustomPageContextV1` gains ONE NEW optional member that the HOST fills in, `columns` (`ColumnLayoutsHostV1`), and the types of what it hands over are NEW. (1) Nothing that exists is removed, renamed or given another
 // meaning. (2) Every bundle written before it is admitted and drawn as before (`admit.test.ts` keeps one). (3) Rule (3) cannot be kept by the letter, as for `openPage`: admission never refused a member it does not know, so a host that predates it leaves `columns` absent from the Body's context, which a page that offers its table's columns
@@ -319,16 +411,27 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v1';
 // when the host did not answer in time (the answer is applied when it comes). `unreadable()` is true when the host cannot read the choices (its read failed, or it holds a document of another build): the page draws the columns it declares and says why it offers no change. The handle is bound to the plugin whose page it is given to, so a page reads and writes
 // the choices of its own plugin's lists and of no other's, and it is the same object for as long as the page is drawn. It has no way to start, stop or write out the store, which are the window's. A contributor never has it (decision A29): the page context is made in one place, `CustomContribution`, for the owner's Body.
 //
+// The panes of a sidebar are minor, on the terms of the object of a custom page: `SidebarV1` gains TWO NEW optional members, `panes`, more trees under the main one, as many as the plugin has, and `usePanes`, those that are known only at run time. (1) Nothing that exists is removed, renamed or given another meaning: a sidebar without it is drawn as it was, with no pane around its tree.
+// (2) Every bundle written before it is admitted and drawn as before (`admit.test.ts` keeps one). (3) Rule (3) cannot be kept by the letter, as for `definition`: admission never refused a member it does not know, so a host that predates it draws the main tree alone, and what a plugin has in a pane cannot be reached from its sidebar there. A
+// plugin that moves entries to a pane raises the least host version it installs on. The host that ships it refuses malformed panes by name.
+//
+// The parameters that name a page are minor, on the terms of the object of a custom page: `CustomPageV1` gains ONE NEW optional member, `pageParams`. (1) Nothing that exists is removed, renamed or given another meaning. (2) Every bundle written before it is admitted and drawn as before (`admit.test.ts` keeps one).
+// (3) Rule (3) cannot be kept by the letter, as for `definition`: admission never refused a member it does not know, so a host that predates it goes to the tab that shows the target for every press, as it did. The host that ships it refuses a malformed one by name.
+//
 // Everything a plugin may use at run time is on the host's shared module list: React, the kit and, with the curated runtime entry, the
 // data hooks. A contribution is plain data and functions; it never reaches into the shell's DOM and never imports the host.
 
 /**
  * A node of the sidebar's tree: an entry (a leaf) or a group (it has `children`). A leaf opens one PLACE; by default it is the page whose key is the leaf's `id`, and (KL5) a leaf says another place with one of two targets: a page with the
- * route parameters it is opened with (`page` and `params`), or one of the plugin's connections (`connection`). A leaf names one target: `connection` with `page` or `params` is not a leaf the window can open, and it is left out. A group opens
+ * route parameters it is opened with (`page` and `params`), or one of the plugin's connections (`connection`). `connection` with `page` is that page in that connection, for an entry a hook answers. With `params` and no `page` it is not a leaf the window can open, and it is left out. A group opens
  * nothing, whatever it names: it only expands (a group that both opens a place and expands is not built).
  *
  * Which leaf is selected is a question of place: the leaf whose page and `params` are those of the page on screen is, and where none has the very parameters of the page on screen, the leaf of that page that names none (a page opened with a parameter nobody
  * listed, and an object's page, whose list is selected: a detail page's parameters are its object's). A leaf that opens a connection is never selected.
+ *
+ * A leaf that a hook answers may open the page of one object (a detail page, or a custom page with a `definition`) when its `params` have the object's name and every facet of `definition.identity`; it is then current while that object is on screen. One whose `params` do not is
+ * left out, and the plugin's author is told in the log, once. A leaf of the static skeleton opens no such page: admission refuses it. The object is one of the connection the tree is read in, unless the leaf names another with `connection`. Where the tree is read in none (a
+ * page of scope `plugin`, or several connections and a route that names none) the leaf must name it, and is left out when it does not.
  *
  * `keywords` (C1e) are the other names the entry's page is known by, which its label does not say: the short name a tool gives the thing (`ws` for Workshops, `rk` for Racks), or its kind written out. The window's palette
  * finds the page by them as it finds it by its label: typed whole, a keyword ranks the page with an exact match on its label, and typed as the start of one, with a prefix of it; nothing of them is drawn. A keyword is
@@ -353,6 +456,8 @@ export type SidebarNodeV1 = Omit<ShellTreeNode, 'children'> & {
    * The key of one of the plugin's connections (KL5, `ConnectionV1.key`): the leaf opens it as `ConnectionsHostV1.open` does, the plugin's `home` in that connection, and the host starts the connection first when it is not connected (a leaf is pressed by a person: Enter, Space,
    * a click, and Command or Control with a click opens a tab in the background). A start that fails, and an open the window refuses, are told in the window's own notice, `Couldn't open <name>`, with the reason; nothing of the leaf changes. The keywords of such a leaf are not read, and it is no
    * row of the palette (the palette lists the connections itself).
+   *
+   * With `page`, in an entry that a hook answers: the connection that page is opened in, whatever the tab on screen is read in. It does not start the connection. The entry is current only in that connection. A page that is read in no connection has none to name.
    */
   readonly connection?: string | undefined;
   readonly children?: readonly SidebarNodeV1[];
@@ -397,7 +502,10 @@ export type RouteV1 = {
   readonly params: Readonly<Record<string, string>>;
 };
 
-/** One observed resource to name in a deletion confirmation. Its label is never used to resolve the mutation target. */
+/**
+ * One observed resource to name in a deletion confirmation. Its label is never used to resolve the mutation target. The delete is of the object its `reference` names, at whatever version
+ * it is by then: `expectedRevision` protects nothing. The window still refuses a target that states none.
+ */
 export type ResourceDeleteTargetV1 = {
   readonly reference: ResourceReference;
   readonly name: string;
@@ -413,9 +521,11 @@ export type ContextV1 = {
   readonly route: RouteV1;
   /** What the plugin asks of the bottom panel (P1b-3a). Absent on a host that predates it: a plugin that needs it tests for it. A hook and a command's callback both close over the context, so both reach it. */
   readonly panel?: PanelHostV1 | undefined;
-  /** What a page asks of the window's resource history, for the connection it is read in (`HistoryHostV1`): the versions of a resource, the resources around it at an instant, what changed, and since when each kind was observed. Absent on a host that predates it, in a window that has no history, and for a connection the window does not record: a plugin that offers a view of the history tests for it and offers none where it is absent. */
-  readonly history?: HistoryHostV1 | undefined;
-  /** What a detail or custom page asks of the settings of its own plugin (LH5): `connection`, the values each connection holds of the settings the plugin lets them override. Absent on a host that predates it, and on any other page. */
+  /** What a page reads of the graph of its plugin's own connections (`GraphHostV1`): the resources around a resource, its versions, what changed, what was observed, and the way to the Graph page. The hub answers every connection, recorded or not, and says in each answer what was not recorded. Absent on a host that predates it. */
+  readonly graph?: GraphHostV1 | undefined;
+  /** What a page reads of what its plugin's own checks found on its plugin's own resources (`FindingsHostV1`): read it with `useFindings`. A list, detail, overview and custom page is given it; a sidebar hook and `usePrefetch` are not. Absent on a host that predates it. */
+  readonly findings?: FindingsHostV1 | undefined;
+  /** What a detail or custom page asks of the settings of its own plugin (LH5): `connection`, the values each connection holds of the settings the plugin lets them override. A list page is given it too, for what its `layer` asks. Absent on a host that predates it, and on any other page. */
   readonly settings?: { readonly connection?: ConnectionSettingsV1 | undefined } | undefined;
   /** What the person chose in the connection the page is read in (SC1): the one its route names, else the plugin's only connection. One entry for each dimension of `ContributionV1.scopes`; the shape is a query scope's, so it is handed to a read as it is. Absent: a host that predates it, or a page that is read in no connection (its route names none and the plugin has not exactly one); read it as every value. */
   readonly scope?: readonly ScopeSelectionV1[] | undefined;
@@ -432,7 +542,11 @@ export type FrameV1 = {
    * The tab's title and glyph. `visual` is the key of the visual of the object the page shows (`resourceVisualKey(record.addressKey)`), once the page has read it: the tab draws it over its glyph, as the page's header does, and keeps
    * it when the tab is restored. Absent: the glyph, or the type's visual when the page's definition names its type.
    */
-  readonly tab: { readonly title: string; readonly icon: IconName; readonly visual?: string | undefined };
+  readonly tab: {
+    readonly title: string;
+    readonly icon: IconName;
+    readonly visual?: string | undefined;
+  };
   /** Root first; the last crumb is the page. */
   readonly path: readonly string[];
   /** At most two faces (ch16 S10). Absent or empty: no lane. */
@@ -440,7 +554,10 @@ export type FrameV1 = {
 };
 
 /** A plugin command for the whole current selection of visible rows, independent of host Delete. */
-export type ListSelectionActionV1<TRow> = Pick<PageHeaderCommand, 'id' | 'label' | 'icon' | 'disabledReason' | 'busy'> & {
+export type ListSelectionActionV1<TRow> = Pick<
+  PageHeaderCommand,
+  'id' | 'label' | 'icon' | 'disabledReason' | 'busy'
+> & {
   /** Called on invocation, with all the selected rows in the current list, or not at all. */
   readonly onSelect: (rows: readonly TRow[]) => void;
 };
@@ -457,15 +574,15 @@ export type ListSummaryV1 = {
   /** The parts of the whole the rows make, in one bar with its key under it, drawn with the kit's `StackBar`. */
   readonly bar?:
     | {
-      /** What the bar divides ("Capacity mix"): the start of its accessible name. */
-      readonly label: string;
-      /** The parts, in the order they are drawn. A part of zero has no segment and keeps its item of the key. */
-      readonly parts: readonly StackBarPart[];
-      /** The value of a full track. Default: the total of the parts, so that the bar is their proportions. */
-      readonly max?: number | undefined;
-      /** The key: on lines that wrap (`row`, the default) or one part a row with its figure at the end (`column`). */
-      readonly legend?: 'row' | 'column' | undefined;
-    }
+        /** What the bar divides ("Capacity mix"): the start of its accessible name. */
+        readonly label: string;
+        /** The parts, in the order they are drawn. A part of zero has no segment and keeps its item of the key. */
+        readonly parts: readonly StackBarPart[];
+        /** The value of a full track. Default: the total of the parts, so that the bar is their proportions. */
+        readonly max?: number | undefined;
+        /** The key: on lines that wrap (`row`, the default) or one part a row with its figure at the end (`column`). */
+        readonly legend?: 'row' | 'column' | undefined;
+      }
     | undefined;
 };
 
@@ -473,6 +590,11 @@ export type ListSummaryV1 = {
 export type ListPageViewV1<TRow> = {
   readonly frame: FrameV1;
   readonly source: ListSource<TRow>;
+  /**
+   * The sheets and dialogs the page's row menus open, as `DetailView.layer` is of a detail page: mounted once beside the list, in a boundary of its own. A surface in the top layer takes no room. A host that predates it draws none, so a page offers an
+   * item that needs it only once what it put here is mounted.
+   */
+  readonly layer?: ReactNode;
   /** The figures of the list (pages-summary): what its rows add up to, drawn between the page header and the toolbar. An older host ignores this member. */
   readonly summary?: ListSummaryV1 | undefined;
   /**
@@ -520,6 +642,9 @@ export type ListFilterPageViewV1<TRow> = Omit<ListPageViewV1<TRow>, 'source'> & 
 /**
  * An opt-in list with typed local filters. A host that predates this kind refuses the bundle at admission rather than drawing an unfiltered list.
  * The host owns the filter and does not ask the hook to acquire a different source when it changes.
+ *
+ * A link to the page may ask for some of its rows: the parameter `filter` is values of its choice and text fields as JSON (`{"state":["unavailable"]}`). The person sees it as a filter of the list and can clear it.
+ * A field or a value the list does not have asks for nothing.
  */
 export type FilterListPageV1<TRow> = {
   readonly kind: 'filter-list';
@@ -559,6 +684,12 @@ export type DetailPageViewV1 = {
  */
 export type DetailPageV1 = {
   readonly kind: 'detail';
+  /**
+   * The exact `typeVisualKey` of the one native resource type whose object the page shows, at most 1,024 bytes. Required: admission refuses a detail page without it, by naming the page. The provider in the key is the one the plugin's catalog answers with.
+   * The provider is ASCII letters, digits, `.`, `_` and `-`; the type is one or more such parts, which may also hold `:`, joined by `/`. No part is empty or dots only.
+   * The host reads nothing by it alone, and a type that the plugin's catalog does not have is the page of no type there.
+   */
+  readonly resourceType: VisualKey;
   readonly definition: DetailPageDefinition;
   readonly usePage: (context: ContextV1) => DetailPageViewV1;
   /** A read-only warm-up of what `usePage` reads (the paragraph at the head of this file): the host mounts it while a person shows intent to open the page, and unmounts it whenever it likes. It must not connect, record, publish counts, open sessions or write, and it draws nothing. */
@@ -576,7 +707,7 @@ export type OverviewPageDefinition = {
    * ("Loading", "Couldn't load north").
    */
   readonly title: string;
-  /** The tile of the page, before the heading: it is the tab's glyph as well. */
+  /** The tile of the page, before the heading: it is the tab's glyph too where no sidebar entry opens the page. */
   readonly tile: DetailPageDefinition['tile'];
   /** The page's tabs, in order, at least one: the first opens first. The strip is drawn from this before any data is read, so nothing moves when the data arrives. */
   readonly tabs: readonly DetailTab[];
@@ -595,7 +726,7 @@ export type OverviewPageDefinition = {
 export type OverviewPageV1 = {
   readonly kind: 'overview';
   readonly definition: OverviewPageDefinition;
-  readonly usePage: (context: ContextV1) => DetailPageViewV1;
+  readonly usePage: (context: OverviewContextV1) => DetailPageViewV1;
   /** A read-only warm-up of what `usePage` reads (the paragraph at the head of this file): the host mounts it while a person shows intent to open the page, and unmounts it whenever it likes. It must not connect, record, publish counts, open sessions or write, and it draws nothing. */
   readonly usePrefetch?: ((context: ContextV1) => void) | undefined;
 };
@@ -604,13 +735,23 @@ export type OverviewPageV1 = {
  * Where a connection stands, as the host says it (HM1): connected; being connected; not connected; or a start that failed, by the class of the failure, which is what the person can do about it (sign in, ask for access, trust the server's certificate, wait for the server). The class is read from the host's own
  * error, never from the text a plugin wrote. `certificate` was added by KL4: the host sends a certificate failure as the code CERTIFICATE_ERROR, which it used to draw as `unreachable`. A plugin that does not know a state treats it as `failed`: the word and the role are the host's and do not depend on it.
  */
-export type ConnectionStateV1 = 'connected' | 'connecting' | 'disconnected' | 'unauthorized' | 'forbidden' | 'certificate' | 'unreachable' | 'failed';
+export type ConnectionStateV1 =
+  | 'connected'
+  | 'connecting'
+  | 'disconnected'
+  | 'unauthorized'
+  | 'forbidden'
+  | 'certificate'
+  | 'unreachable'
+  | 'failed';
 
 /** What the host is doing to a connection for this window now: a start (`connecting`), or the verb of `ConnectionsHostV1` that holds it (`checking`, `disconnecting`, `removing`). One at a time: a second verb on a connection that is busy is refused. */
 export type ConnectionBusyV1 = 'connecting' | 'checking' | 'disconnecting' | 'removing';
 
 /** One connection of the plugin, as the host holds it: what the SDK gives every connection (a key, a name, a description, a readiness) and the host's own words for where it stands. Nothing of what a connection is (a cluster, an account, a database) is known to the host. */
 export type ConnectionV1 = {
+  /** What stands for it: hand it to the `identity` of the kit's part that says its name, which then draws its tile. The same object until the connection changes. Absent on a host that predates it. */
+  readonly identity?: IdentityRef | undefined;
   /** The plugin's id for the connection: what `ConnectionsHostV1.open` takes and what a route carries. It is never drawn: a connection is said by its `name`. */
   readonly key: string;
   /** What a person reads. Never empty and never the key. */
@@ -630,7 +771,7 @@ export type ConnectionV1 = {
   readonly reason?: string | undefined;
   /** Set when the host refused to start the connection on its credential (not valid for the server, approved for another, its issuer not running, a record damaged, the store unreadable): `reason` says why in the host's words and `state` is `failed`, never `unauthorized`, because signing in does not end it. The credential is dealt with on the Credentials page (`ConnectionsHostV1.openCredentials`). Absent otherwise. */
   readonly credentialRefused?: true | undefined;
-  /** What the host is doing to the connection now, when it is doing something: `connecting` while a start runs, else the verb that holds it. Absent when it is doing nothing, which is when a verb runs: a page draws it over the state's word ("Disconnecting…") and may disable what would be refused. */
+  /** What the host is doing to the connection now, when it is doing something: `connecting` while a start of this window runs, else the verb that holds it. Absent when it is doing nothing, and while a start waits for a login, which `word` says and `state` says as `connecting`: a page draws it over the state's word ("Disconnecting…") and may disable what would be refused. */
   readonly busy?: ConnectionBusyV1 | undefined;
 };
 
@@ -656,10 +797,14 @@ export type ConnectionOpenOptionsV1 = {
 };
 
 /** What opening a connection came to: done, or why not, in a sentence a person reads. */
-export type ConnectionOpenResultV1 = { readonly ok: true } | { readonly ok: false; readonly reason: string };
+export type ConnectionOpenResultV1 =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly reason: string };
 
 /** What a verb on a connection came to: done, or why not, in a sentence a person reads. `cancelled` is set when the person answered the host's question with no: nothing ran, and there is nothing to tell them. */
-export type ConnectionVerbResultV1 = { readonly ok: true } | { readonly ok: false; readonly reason: string; readonly cancelled?: true | undefined };
+export type ConnectionVerbResultV1 =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly reason: string; readonly cancelled?: true | undefined };
 
 /**
  * What a custom page asks of the window about its plugin's connections (KL2): the host's own store, words and actions, for this plugin alone, so a plugin that draws its connections (a landing) holds no second store and words no state of its own. It is read the way React reads
@@ -679,9 +824,14 @@ export type ConnectionsHostV1 = {
    * connected is routed to, and a page is never left to start the connection it finds stopped. Call it from a person's action (a press, a menu item), not from an effect. Resolves when the tab has opened or when it could not; it never rejects. A key that is not one of this plugin's
    * connections is a failed start like any other.
    */
-  readonly open: (key: string, options?: ConnectionOpenOptionsV1) => Promise<ConnectionOpenResultV1>;
-  /** Starts the connection and opens no page, for a plugin that connects from its own landing. Resolves when it is connected (a connection that is connected already is), or why not; `state` and `busy` say `connecting` meanwhile. Call it from a person's action. */
+  readonly open: (
+    key: string,
+    options?: ConnectionOpenOptionsV1,
+  ) => Promise<ConnectionOpenResultV1>;
+  /** Starts the connection and opens no page, for a plugin that connects from its own landing. Resolves when it is connected (a connection that is connected already is), or why not; `state` says `connecting` meanwhile, and `busy` too, except while the start waits for a login. Call it from a person's action. */
   readonly connect: (key: string) => Promise<ConnectionVerbResultV1>;
+  /** Takes back a start of the connection that runs, as `Cancel` on Home does, with the login that it waits for. Resolves when the host has, or did not: the view says what the connection is then. Call it from a person's action, while `state` is `connecting`. Absent on a host that predates it: a plugin tests for it. */
+  readonly cancel?: ((key: string) => Promise<void>) | undefined;
   /** Asks the plugin whether the connection is healthy and reads the host's list again, so the view is current: `{ ok: true }` when it is, else what is wrong with it. `busy` says `checking` while it runs. The host's list does not change for the answer: a check says what it found to the page that asked. */
   readonly check: (key: string) => Promise<ConnectionVerbResultV1>;
   /** Asks the person, in the host's dialog (the connection's name and how many open tabs and sessions of it will lose it), and then stops the connection. `busy` says `disconnecting` while it runs; a person who says no is answered `cancelled`. */
@@ -693,6 +843,15 @@ export type ConnectionsHostV1 = {
    * `{ ok: true }`, or why not in the host's own sentence (a name it does not accept, a plugin that is restarting, a name it could not save). THIS plugin's connection only: the host binds the call to the plugin whose handle this is, and, like the other verbs, does not hold it to the page that made it. The host draws no dialog: the page draws its own field. Absent on a host that predates it: a plugin tests for it.
    */
   readonly rename?: ((key: string, name: string) => Promise<ConnectionVerbResultV1>) | undefined;
+  /** Opens the host's editor of how the connection looks (its name, letters, glyph, picture and colour), for a menu item or a button that says `Edit identity…`. The host saves what the person chooses and every window draws it. Absent on a host that predates it: a plugin tests for it. */
+  readonly editIdentity?: ((key: string) => void) | undefined;
+  /**
+   * Hands over a colour that the plugin itself kept for the connection before the host did, once: the host takes it when the person has chosen none, and leaves it otherwise. `{ ok: true }` says that the host has dealt with it, so the plugin drops its own; on `{ ok: false }` the plugin keeps it and offers it again the next time.
+   * Absent on a host that predates it: a plugin tests for it.
+   */
+  readonly offerTone?:
+    | ((key: string, tone: KindTileTone) => Promise<ConnectionVerbResultV1>)
+    | undefined;
   /** Opens the window's Credentials page, where the credential a connection was refused on (`ConnectionV1.credentialRefused`) is chosen, replaced or bound again: a tab, and the tab that shows it is shown. For a person's action (a press, a menu item). Absent on a host that predates it: a plugin tests for it. */
   readonly openCredentials?: (() => void) | undefined;
   /** Asks the plugin's backend to load its connections again (it may find new ones and lose others) and reads the host's list; calls that overlap share one. It used to read only what the host already holds (KL4), so call it from a person's action, not from an effect. It never rejects: a load that failed is `failed: true` in the view. */
@@ -703,19 +862,57 @@ export type ConnectionsHostV1 = {
 export type ConnectionSettingValueV1 = string | boolean | ReadonlyArray<string | number>;
 
 /** A setting of this plugin that each connection may hold its own value of (LH5): `inherited` is what a connection without one uses, `value` its own. `type` is the SDK's (`text`, `integer`, `float`, `toggle`, `select`, `multiselect`, `color`, `datetime`). */
-export type ConnectionSettingV1 = { readonly id: string; readonly label: string; readonly type: string; readonly inherited: ConnectionSettingValueV1; readonly value?: ConnectionSettingValueV1 | undefined };
+export type ConnectionSettingV1 = {
+  readonly id: string;
+  readonly label: string;
+  readonly type: string;
+  readonly inherited: ConnectionSettingValueV1;
+  readonly value?: ConnectionSettingValueV1 | undefined;
+};
 
 /** What a read or a write of one connection's settings came to (LH5). `withheld` counts the stored values, of any connection, that the plugin's version does not use: kept until cleared or edited. */
 export type ConnectionSettingsResultV1 =
-  | { readonly ok: true; readonly settings: readonly ConnectionSettingV1[]; readonly running: boolean; readonly inSync: boolean; readonly withheld: number }
-  | { readonly ok: false; readonly reason: 'invalid' | 'notRunning' | 'unsupported' | 'corrupt' | 'failed'; readonly fields?: Readonly<Partial<Record<string, string>>> | undefined };
+  | {
+      readonly ok: true;
+      readonly settings: readonly ConnectionSettingV1[];
+      readonly running: boolean;
+      readonly inSync: boolean;
+      readonly withheld: number;
+    }
+  | {
+      readonly ok: false;
+      readonly reason: 'invalid' | 'notRunning' | 'unsupported' | 'corrupt' | 'failed';
+      readonly fields?: Readonly<Partial<Record<string, string>>> | undefined;
+    };
 
-export type ConnectionSettingsResetV1 = { readonly ok: true } | { readonly ok: false; readonly reason: 'invalid' | 'notRunning' | 'unsupported' | 'corrupt' | 'failed' };
+export type ConnectionSettingsResetV1 =
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly reason: 'invalid' | 'notRunning' | 'unsupported' | 'corrupt' | 'failed';
+    };
+
+/** What came of `settings.pickFolder`: the folder is in the setting now, it is saved there and in effect only after a restart (the plugin did not take it, or may not have: the page says so), it was there already, the person chose none, it could not be added, another dialog is open, or the window has no dialog for it. */
+export type PickFolderResultV1 =
+  | 'added'
+  | 'saved'
+  | 'there'
+  | 'cancelled'
+  | 'failed'
+  | 'busy'
+  | 'unavailable';
 
 /** The settings of each connection of this plugin (LH5), for a person's action or a read; `key` is `ConnectionV1.key`. `write` sets the values of `set` and clears the settings of `clear`, or with `clearAll` clears everything the connection holds and does nothing else. `resetAll` empties EVERY connection's values of the plugin and never refuses as `invalid`. `subscribe` takes no key: its listener is called after any change of the plugin's connection settings. */
 export type ConnectionSettingsV1 = {
   readonly read: (key: string) => Promise<ConnectionSettingsResultV1>;
-  readonly write: (key: string, change: { readonly set?: Readonly<Record<string, ConnectionSettingValueV1>> | undefined; readonly clear?: readonly string[] | undefined; readonly clearAll?: boolean | undefined }) => Promise<ConnectionSettingsResultV1>;
+  readonly write: (
+    key: string,
+    change: {
+      readonly set?: Readonly<Record<string, ConnectionSettingValueV1>> | undefined;
+      readonly clear?: readonly string[] | undefined;
+      readonly clearAll?: boolean | undefined;
+    },
+  ) => Promise<ConnectionSettingsResultV1>;
   readonly resetAll: () => Promise<ConnectionSettingsResetV1>;
   readonly subscribe: (listener: () => void) => () => void;
 };
@@ -748,37 +945,116 @@ export type ColumnLayoutsHostV1 = {
 };
 
 /**
+ * What an overview page's hook is told beyond `ContextV1`: the plugin's connections, as a custom page has them, for what the page says of its own (`context.route.connection`): the state and the host's word for it, the labels. A host that predates the member gives none:
+ * a page says nothing of the connection then, and never "not connected".
+ */
+export type OverviewContextV1 = ContextV1 & {
+  readonly connections?: ConnectionsHostV1 | undefined;
+};
+
+/**
+ * The run to stop, as the action that started it named what it runs on: an object (`reference`), where `activityId` (`ActionOutcome.activityId`) names one of several, or a type (`typeTarget`), as an install does, where `activityId` is needed: a type alone names no run.
+ */
+export type StopRunTargetV1 =
+  | {
+      readonly reference: ResourceReference;
+      readonly activityId?: string | undefined;
+      readonly typeTarget?: undefined;
+    }
+  | {
+      readonly typeTarget: TypeActionTarget;
+      readonly activityId: string;
+      readonly reference?: undefined;
+    };
+
+/**
+ * What is known of a stop. None of these says that the work has stopped, which the plugin says in the run itself.
+ *
+ * - `reached`: the plugin has it.
+ * - `asked`: it is not known to have reached the plugin. The host gives it again while the run lives. The plugin can still refuse it, and the run goes on then.
+ * - `ended`: the run is over, however it ended.
+ * - `unfollowed`: a stop of this run ends only the watching. The work goes on, so do not offer to start it again.
+ * - `cancelled`: the person said no.
+ * - `several`: there is more than one run on the object, and the call named none. A page that knows no id tells the person to stop it in Activity.
+ * - `none`: the host has no run there that the person may stop: there is none, or it cannot be stopped, or it is one of a batch, or the target is not the one it was started with. A page may use its own way then, and where that is refused too, tells the person to look in Activity.
+ * - `failed`: it could not be asked, or was refused, or there was no press for it: none yet, or one that has asked already.
+ *
+ * A later host may answer another word: a page treats one that it does not know as `failed`.
+ */
+export type StopRunResultV1 =
+  | 'reached'
+  | 'asked'
+  | 'ended'
+  | 'unfollowed'
+  | 'cancelled'
+  | 'several'
+  | 'none'
+  | 'failed';
+
+/**
  * What a custom page's Body is told: the context every hook of the plugin gets, and the plugin's connections. The route names a page, its parameters (`route.params`: the route's, as text; empty when it names none) and, for a page of scope `connection`, the connection; for a page of scope `plugin`, `route.connection` is
  * `undefined`. A change of the parameters alone keeps the Body (KL7): the place a tab is at is still its page and its parameters (it is saved with the tab, and a tab that shows it is shown), but the page host draws a custom page again from scratch only when its page, its connection or the tab's generation changes,
  * and otherwise gives the same Body the new `context`. Two tabs of one page with different parameters are two pages: each keeps its own.
  */
 export type CustomPageContextV1 = ContextV1 & {
+  /**
+   * Stops a run that an action of THIS plugin started on an object or a type of this page's connection, for a person's action, as Stop in Activity does: it asks the person first, once for a press, and it reaches the plugin also while the connection does not answer. The host binds the plugin and the connection. It never rejects. Absent on a host that
+   * predates it and on a page that is read in no connection: a plugin tests for it, and has its own way for `none`.
+   */
+  readonly stopRun?: ((target: StopRunTargetV1) => Promise<StopRunResultV1>) | undefined;
   readonly connections: ConnectionsHostV1;
   /**
    * Changes this page's own route parameters (KL7), where a link to the same page with other ones would do the same but would draw nothing in place: the tab's route changes (the sidebar's current entry follows it, a saved window comes back at it, and Back and Forward step through it by the tab's own
    * history rules) and the SAME Body, with what it keeps in state (a search, an open picker, the focus), is given the new `context.route.params`. `next` is the whole set: the parameters it does not name are gone, an empty value names nothing, and a call that names the parameters the page has changes
-   * nothing. It is text only, and a parameter cannot be called `connection` (the connection a page is read in is never changed by it): a call that holds anything else is ignored, with a line in the console. `options.history` is `replace` (the default: the page's own entry in the tab's history takes the new
+   * nothing. It is text only, and a parameter cannot be called `connection` (the connection a page is read in is never changed by it, nor is the one that its `subject` names): a call that holds anything else is ignored, with a line in the console. `options.history` is `replace` (the default: the page's own entry in the tab's history takes the new
    * parameters, nothing is pushed, and the tab's page memory stays) or `push` (a new entry: Back returns to the parameters it left, as it does for a link). A call is held to the page that made it: it never throws and does nothing once that page is gone (the tab is at another plugin, page or connection, or the page was drawn again: a reload of the tab, a return to the page, a plugin that came back) or while it is not on screen, so a callback a page left behind is dropped. Absent on a host that predates it: a plugin tests for it.
    */
-  readonly setParams: (next: Readonly<Record<string, string>>, options?: SetParamsOptionsV1) => void;
+  readonly setParams: (
+    next: Readonly<Record<string, string>>,
+    options?: SetParamsOptionsV1,
+  ) => void;
   /**
    * Opens another page of THIS plugin (LH1), as a link to it would, for a person's action (a press, a menu item) where the kit's `Link` cannot be put. `target.page` is a key of the plugin's `pages` and `target.params` the route parameters it opens with, text only and never `connection` (the connection a page is read in is the host's;
    * a page of a connection opens in the one this page is read in, and where this page is read in none the window completes the route as it completes any that names none). The plugin is not in the target: the host binds the call to the plugin whose page makes it, so no other plugin's page can be named. It lands where a link
-   * does: by default as the open model's smart open (a tab that shows the place is shown, else this tab goes there, else a tab opens), and `options.newTab` always opens a new tab, at most 8 from one page in any second. A page the plugin does not have, parameters that are not text, more than 16 of them or a name or a value of more than 1,024 characters (a contributed command's `openPage` is bounded the same), and a ninth new tab in a second, are a developer's error, CONTAINED: the call is ignored with one line in the
+   * does: this tab goes there; Back returns. If the page is read in another connection, the tab there that shows it comes on screen, or a new one opens. If this tab is pinned or holds unsaved changes, the page opens in the tab beside it, so a form clears its unsaved mark before it opens its next step. A page that exists once is shown where it is. `options.newTab` always opens a new tab. At most 8 calls of `newTab`, or to a page of another connection, are answered from one page in any second. A page the plugin does not have, parameters that are not text, more than 16 of them or a name or a value of more than 1,024 characters (a contributed command's `openPage` is bounded the same), and a ninth such call in a second, are a developer's error, CONTAINED: the call is ignored with one line in the
    * console (`[plugins] <plugin> page <page>: openPage was ignored: <why>`; a burst of refused tabs says it once) and throws nothing. A call is held to the page that made it, as `setParams` is: it does nothing once that page is gone or while it is not on screen. Absent on a host that predates it: a plugin tests for it.
    */
   readonly openPage?: ((target: OpenPageTargetV1, options?: OpenPageOptionsV1) => void) | undefined;
   /**
+   * Opens an address outside the app, in the system's browser. Use the kit's `ExternalLink` where a link can stand: it calls the same, always shows the host that opens, says a refusal beside itself and has Copy address. The call is for a button that
+   * does more than open, and such a page shows the address and the refusal itself. The host checks the address: `http` and `https` only, no user name or password in it, none of the host's own servers, at most 2,083 bytes.
+   *
+   * It is taken from a person's press in the window that has the focus, and a press opens one address. That is a guard against mistakes, such as a call from an effect or a loop. It does not hold off script: the code of a plugin shares the window.
+   *
+   * It never rejects: a refusal is an answer (`OpenExternalRefusalV1`). No agent is offered it. Absent on a host that predates it: a plugin tests for it, and offers Copy.
+   */
+  readonly openExternal?: ((address: string) => Promise<OpenExternalResultV1>) | undefined;
+  /**
    * What the page asks of the window's Settings (LH1). `open` shows Settings on THIS plugin's own page and no other: in the desktop app the Settings window, on that page, and in a browser the Settings sheet, which it opens on that page. The plugin is not in the call: the host binds it to the plugin whose page makes it. A plugin
    * that declares no settings has no page there, and Settings opens on its first page. For a person's action; a call is held to the page that made it, as `setParams` is. Absent on a host that predates it: a plugin tests for it.
    */
-  readonly settings?: { readonly open: () => void } | undefined;
+  readonly settings?:
+    | {
+        readonly open: () => void;
+        /**
+         * Asks the person, in the native dialog of this window, for a folder to add to the setting `setting` of THIS plugin, which must be declared as a list with `AllowFolders`. The host adds the folder; the page is told what came of it and never
+         * the path, so it asks its own plugin for what it may show. It opens for a person's press, once for each, and one dialog is open at a time: a press for another folder meanwhile is answered `busy`. It never rejects. `unavailable`: the window has no such dialog, as in a browser; `open` shows the
+         * setting, where a path is typed. No agent is offered it. Absent on a host that predates it: a plugin tests for it.
+         */
+        readonly pickFolder?: ((setting: string) => Promise<PickFolderResultV1>) | undefined;
+      }
+    | undefined;
   /**
    * The quick view of one thing the page shows (LH4c): `show(record)` draws it in the window's right region beside the page, `show(null)` drops it, and a new record replaces the old in place. Its admission, its lifecycle (what drops it, and that the host does not call `onClose` for that), its callbacks and its bounds are written once, in the paragraph at the head of this file and in `InspectRecordV1`. Call it from a
    * person's action or from `useEffect`, never while rendering. A page that keeps something open mirrors its own state, which brings the view back after the host dropped it with the page: `useEffect(() => { inspector?.show(open === undefined ? null : { ...recordOf(open), onClose: () => { setOpen(undefined); } }); }, [inspector, open]);` where `onClose` only means "the person closed it". A call is held to
    * the page that made it, as `setParams` is. Absent on a host that predates it: a plugin tests for it. `hasRoom()` says, before anything is shown, whether the window can draw the region now (see the paragraph at the head of this file); absent on a host that predates it.
    */
-  readonly inspector?: { readonly show: (record: InspectRecordV1 | null) => void; readonly hasRoom?: (() => boolean) | undefined } | undefined;
+  readonly inspector?:
+    | {
+        readonly show: (record: InspectRecordV1 | null) => void;
+        readonly hasRoom?: (() => boolean) | undefined;
+      }
+    | undefined;
   /**
    * What the page asks of the host to let other plugins add to the menus it registers itself (EX7b). `menu` is called INSIDE a menu's opening (the definition of a kit `useMenu`, or a `PageHeader`'s `extendMenu.items`) and nowhere else: not while the page renders and not in an effect. It takes the outlet
    * that the plugin's SDK builds for one of its own menu points (`menuOutlet(point, facts)`, the value a list's `rowOutlet` and a header's `headerMenuOutlet` hold), the key of what the menu is about (`scopeKey`: a card's or a row's key, at most 256 characters; the page's own for a menu of the page) and the
@@ -789,9 +1065,16 @@ export type CustomPageContextV1 = ContextV1 & {
    * says through its text gate in one line of at most 80) is the name of the card or the row the menu is of, and where the page gives none (or gives what is not text of at most 256 characters, which is its error and is said once in the console) it is the page's own `title`; text that is nothing once cleaned is a name that says nothing, not an omission: no
    * subject is said and the title is not put in its place. The key (`scopeKey`) is never said, for it is an identity and no name. Absent on a host that predates it: a plugin tests for it.
    */
-  readonly extensions?: {
-    readonly menu: (outlet: MenuOutlet, scopeKey: string, own: readonly MenuItem[], about?: string) => readonly MenuItem[] | MenuSource;
-  } | undefined;
+  readonly extensions?:
+    | {
+        readonly menu: (
+          outlet: MenuOutlet,
+          scopeKey: string,
+          own: readonly MenuItem[],
+          about?: string,
+        ) => readonly MenuItem[] | MenuSource;
+      }
+    | undefined;
   /**
    * The person's choices of columns for the tables this page draws itself (TC6b): the plugin's own store of them, the one its list pages draw from, so that a table of a custom page has what a list page's has: the Columns chooser (the kit's `ColumnChooser`), the width of a column the person dragged, the order they gave, and all of it kept
    * for the next time. A table is filed under a scope (`ColumnLayoutsHostV1`: the key of the visual of the type it shows, else `page:<page id>`), so each table of a page, and each type a page shows, keeps its own; hand the table the snapshot's `layout` and `columns.writer(scope)` as `layout` and `onLayoutChange`. Absent on a host that predates it and in a window that keeps no
@@ -819,11 +1102,26 @@ export type InspectRowV1 = {
 export type InspectRecordV1 = {
   readonly title: string;
   readonly icon?: IconName | undefined;
+  /** The connection the record is about (`ConnectionV1.identity`): its tile stands in place of `icon`. One without a key of the visual store or a name is refused, with the record. */
+  readonly identity?: IdentityRef | undefined;
   readonly meta?: string | undefined;
   readonly status?: PageHeaderState | undefined;
   readonly rows?: readonly InspectRowV1[] | undefined;
-  readonly notice?: { readonly tone?: NoticeTone | undefined; readonly title?: string | undefined; readonly message: string } | undefined;
-  readonly primary?: { readonly label: string; readonly onSelect: () => void; readonly disabled?: string | undefined; readonly busy?: boolean | undefined } | undefined;
+  readonly notice?:
+    | {
+        readonly tone?: NoticeTone | undefined;
+        readonly title?: string | undefined;
+        readonly message: string;
+      }
+    | undefined;
+  readonly primary?:
+    | {
+        readonly label: string;
+        readonly onSelect: () => void;
+        readonly disabled?: string | undefined;
+        readonly busy?: boolean | undefined;
+      }
+    | undefined;
   readonly menu?: { readonly id: string; readonly key: string } | undefined;
   readonly onClose?: (() => void) | undefined;
 };
@@ -840,6 +1138,33 @@ export type OpenPageTargetV1 = {
   readonly params?: Readonly<Record<string, string>> | undefined;
 };
 
+/** What `CustomPageContextV1.openExternal` answers: the browser was started, or why not. */
+export type OpenExternalResultV1 =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly reason: OpenExternalRefusalV1 };
+
+/** Why an address was not opened. A later host may add one: a `switch` has a `default`. */
+export type OpenExternalRefusalV1 =
+  /** Not `http` or `https`. */
+  | 'scheme'
+  /** A user name or a password is in the address: it can show one host and open another. */
+  | 'userinfo'
+  /** A server of the host itself, in any spelling. */
+  | 'own-server'
+  /** Not an address, or one with a space, a control character or a character the system's opener does not take. */
+  | 'malformed'
+  | 'too-long'
+  /** No press of a person is under way, or an address was opened for it already. */
+  | 'no-press'
+  /** The window has not the focus, or the page is not on screen. */
+  | 'not-in-front'
+  /** Another address is being opened. */
+  | 'busy'
+  /** The host did not answer within 10 seconds. The browser may still open. */
+  | 'timeout'
+  /** The browser could not be started. */
+  | 'failed';
+
 /** How `CustomPageContextV1.openPage` places the page. */
 export type OpenPageOptionsV1 = {
   /** Opens a new tab even where a tab already shows the place. Absent or `false`: the open model's smart open. */
@@ -851,6 +1176,19 @@ export type OpenPageOptionsV1 = {
  * of connections, with the picker every lane has); the Body is the page: its header, its data and its states are the plugin's. A Body is a component, so it may use hooks, the kit (a `PageHeader`, a `DataView`, cards, rows, `useMenu` and `menuTrigger` as Home does, a `Link` that names a page of
  * this plugin, which the host's `LinkProvider` opens) and the runtime's data hooks, and it is given its `context`. The host runs it inside the page's own error boundary: a Body that throws is replaced, alone, by `This page failed to display.` with a Retry, and the frame, the sidebar and the
  * other tabs stay. It is kept alive, and loses what it keeps in state when the tab's page is evicted, as every page does (the tab model's keep-alive policy, which keeps pages by tab). A change of its parameters alone (KL7: `context.setParams`, a link, an entry of the sidebar, Back and Forward) does not draw it again.
+ *
+ * Opening a page STARTS NO CONNECTION: a page that reads one asks for it, once, so that a connection which a person then disconnects stays so.
+ *
+ * ```tsx
+ * const { phase, connect } = useConnectionReadiness({ connectionID: context.route.connection ?? '' });
+ * const asked = useRef(false);
+ * useEffect(() => {
+ *   if (phase === 'disconnected' && !asked.current) {
+ *     asked.current = true;
+ *     void connect();
+ *   }
+ * }, [phase, connect]);
+ * ```
  *
  * `scope: 'plugin'` is a page read in NO connection: the route names none (a connection that a link or a sidebar entry carries to it is dropped, so the page is one place whoever opened it), there is no scope lane, the panel handle it is given has no `ports` member (nothing says which connection to
  * forward in), and the tab is told from another plugin's by the plugin's name. While it is on screen the plugin's rail entry is current, and the window draws the plugin's sidebar only as the sidebar's hook answers it for the page (`SidebarV1`: the skeleton's entries are pages of a connection, and there is
@@ -869,6 +1207,23 @@ export type CustomPageV1 = {
   readonly layout?: 'document' | 'pane' | 'frame' | undefined;
   /** For a page of scope `plugin` (LH8, the paragraph at the head of this file): the name of the route parameter that holds the key of the one connection of THIS plugin the page is about. The host says that connection by its name in the page's tabs, so two tabs of the page differ, and follows a rename by itself. Ignored on a page of scope `connection`. */
   readonly subject?: string | undefined;
+  /**
+   * The names of the route parameters that say which page this is, beside its id: a page with several lists names the one that says which list it shows. A press on a link to another value of one goes to the tab that shows it, as for another page. The other parameters are filters:
+   * a press that changes them alone stays in its tab, as a step that Back leaves. Absent: every parameter of a page with `layout: 'pane'` is a filter, and of another page nothing is known, so such a press goes to the tab that shows the target. `definition` and `subject` say it for the page of one object and of one connection.
+   */
+  readonly pageParams?: readonly string[] | undefined;
+  /**
+   * For the page of ONE object: the words a detail page's definition names its object with. The host then gives the tab what it gives a detail page's, from the route and this alone, before the Body has run:
+   * the title `{name} · {Kind}` with the shortest qualifier, the type's visual, the path with a link to the list, and the list's entry current in the sidebar. `list.page` may be a custom page of the same scope, and for a page of scope `plugin` it is one; its tab and its path then name no connection. A host that predates that refuses a page of scope `plugin` with a definition. Absent, or a host that predates it: the page is called by its `title`.
+   */
+  readonly definition?:
+    | Pick<DetailPageDefinition, 'kind' | 'tile' | 'identity' | 'list'>
+    | undefined;
+  /**
+   * For a page of scope `connection` that is read in what a person chose (`ContextV1.scope`): the dimension of the contribution's `scopes` it follows, by name. The host draws its control in the scope lane beside the connection, as it does for a list page whose frame has a face
+   * with that `dimension`. At most one: the lane has two faces, and the connection is the first. A page that does not read the choice names none, because the control would change nothing. Absent, empty, or a host that predates it: the lane has the connection alone.
+   */
+  readonly dimensions?: readonly string[] | undefined;
   readonly Body: ComponentType<{ readonly context: CustomPageContextV1 }>;
   /** A read-only warm-up of what `usePage` reads (the paragraph at the head of this file): the host mounts it while a person shows intent to open the page, and unmounts it whenever it likes. It must not connect, record, publish counts, open sessions or write, and it draws nothing. */
   readonly usePrefetch?: ((context: ContextV1) => void) | undefined;
@@ -913,7 +1268,21 @@ export type SidebarV1 = {
   /** Local ID of the owner's sidebar extension point. This declaration does not grant or mount an offer. */
   readonly outlet?: string | undefined;
   readonly nodes: readonly SidebarNodeV1[];
-  readonly useNodes?: ((context: SidebarContextV1) => readonly SidebarNodeV1[] | undefined) | undefined;
+  readonly useNodes?:
+    | ((context: SidebarContextV1) => readonly SidebarNodeV1[] | undefined)
+    | undefined;
+  /**
+   * More trees under the main one, in this order, as many as the plugin has. A person sizes, closes and opens each, moves it and hides it, and the host remembers it. Absent: one tree, drawn as it always was. A pane is for another way of working with a scope of its own ("Orders" under "Parts"), or
+   * for one of several like things that is worked in by itself, not for a kind of thing, which is a group of the main tree. How many the host draws is the host's to say, and never a reason to refuse the plugin. The host's Extensions group stays in the main tree.
+   */
+  readonly panes?: readonly SidebarPaneV1[] | undefined;
+  /**
+   * More panes, after those of `panes`: for as many as there are now, such as one for each of what the plugin has found. It is mounted for as long as the sidebar is on the rail, so it reads what the plugin holds or needs to know which panes there are, and never what is in one. `undefined`:
+   * not known yet, and the panes that were there in this connection stay. A pane it leaves out goes, and its size, its place, its open groups and whether the person hid it are kept for its `id`. The hooks of a pane are the ones it was first answered with: give one function, and read `context.pane` in it.
+   */
+  readonly usePanes?:
+    | ((context: SidebarContextV1) => readonly SidebarPaneV1[] | undefined)
+    | undefined;
   /**
    * The facts of the sidebar's extension point (`outlet`) for the connection the sidebar is for: what a contributor's entry may test (`{ field: 'capabilities', includes: 'logs' }`) and be told, by the names the point declares. A string, a finite number, or a list of at most 64 strings of
    * at most 256 characters; a fact that is anything else is no fact, and a field the point does not declare reaches nobody. It is called with the context `useNodes` is, in a component of its own inside the sidebar's boundary, where it may read a hook of the plugin's own.
@@ -921,8 +1290,86 @@ export type SidebarV1 = {
    * view that is open stays open and an entry that was listed stays listed, lists no entry with a condition before the first object, and says a restored view is loading, not unavailable, until it comes. A hook that throws or suspends, and a sidebar with no hook, give NO FACTS: every
    * condition fails and an entry with none is listed all the same. Unknown is never taken as true. The facts are read when a condition is tested, not when they are answered: a new object with the same facts withdraws nothing, and answering the same object while they do not change spares the host testing every condition again.
    */
-  readonly useOutletContext?: ((context: SidebarContextV1) => Readonly<Record<string, string | number | readonly string[]>> | undefined) | undefined;
+  readonly useOutletContext?:
+    | ((
+        context: SidebarContextV1,
+      ) => Readonly<Record<string, string | number | readonly string[]>> | undefined)
+    | undefined;
 };
+
+/** What the hooks of a pane are told: what the main tree's hook is, and which pane it is, so that one function serves panes made from data. `open` has the open groups of this tree. */
+export type PaneContextV1 = SidebarContextV1 & { readonly pane: string };
+
+/**
+ * What the hook of a tree answers. `loading`: the pane's `nodes` stand, else the host says that it loads. `ready`: the tree, whole each time; with no entry that opens anything the host says that nothing is here. `unavailable`: why there is no live tree, which the host says in its own words
+ * under the pane's `nodes`, and never as an empty tree. A hook that throws is told so too, with a Retry, and costs no other tree anything. The host draws a bounded number of nodes and levels, says to the person what it left out, and takes a bounded number of answers a second (the last one always).
+ */
+export type TreeV1 =
+  | { readonly state: 'loading' }
+  | {
+      readonly state: 'ready';
+      readonly nodes: readonly SidebarNodeV1[];
+      /** Commands of the open pane, after those of `useHeader`. */
+      readonly actions?: readonly SidebarPaneActionV1[] | undefined;
+    }
+  | {
+      readonly state: 'unavailable';
+      readonly reason: 'no-access' | 'not-lent' | 'not-running' | 'failed';
+    };
+
+/**
+ * One more tree of the sidebar, in a pane of its own under the main one. It stays the same pane when the tree above it changes from a page to another: its size and its open groups are kept by the plugin and `id`.
+ *
+ * The page on screen has one current entry in all the trees together: the trees are read in order, and the first entry that fits is it. The tree of a pane that was closed is known as its hook last answered in this connection. A pane with no `useTree` is not drawn where none of its
+ * `nodes` can be opened (a page that is read in no connection). The palette lists the entries of `nodes`, by the pane's title and the entry's groups, and never those of the hook alone.
+ */
+export type SidebarPaneV1 = {
+  /** 1 to 128 characters, none of them a control character (the host keeps those for its own keys), unique among the plugin's panes: a word of the plugin's (`orders`), or the name of what the pane is of. The size and the open groups are kept under it, so it stays the same. `main` is the main tree's. */
+  readonly id: string;
+  /** The pane's header, the accessible name of its tree and the heading of its flyout. One or two words. */
+  readonly title: string;
+  /** Its one entry in the collapsed sidebar, whose flyout holds the tree. */
+  readonly icon: IconName;
+  readonly visual?: string | undefined;
+  /** The whole tree of a pane with no `useTree`; else what is drawn until the hook has answered. On a page that is read in no connection, only its entries that need none are there. The id of a node is unique in this tree. */
+  readonly nodes?: readonly SidebarNodeV1[] | undefined;
+  /** The live tree. The host mounts it while the tree can be seen (the pane is open, or its flyout is) and only then, so a closed pane reads nothing. It is one function for as long as the pane is there: what differs between panes is `context.pane`. */
+  readonly useTree?: ((context: PaneContextV1) => TreeV1) | undefined;
+  /** What the pane's header has. It is mounted while the pane is closed too, so it reads nothing the window does not hold already. */
+  readonly useHeader?: ((context: PaneContextV1) => SidebarPaneHeaderV1 | undefined) | undefined;
+  /** Its share of the height against the 100 of the main tree, 25 to 100, until the person sizes it. A pane is no higher than what is in it before that. Default 80. */
+  readonly size?: number | undefined;
+  /** The pane is closed until the person opens it. */
+  readonly collapsed?: true | undefined;
+};
+
+export type SidebarPaneHeaderV1 = {
+  /** What a closed pane still has to say ("2 failed"). It is drawn while the pane is closed. */
+  readonly status?: ShellRowStatus | undefined;
+  /** The first two are buttons, and the others are in the header's More menu, where the host has Collapse all groups and Reset pane sizes. */
+  readonly actions?: readonly SidebarPaneActionV1[] | undefined;
+};
+
+/** A command of a pane's header: it opens a page of the plugin, as an entry of the tree does, or runs a function. */
+export type SidebarPaneActionV1 = {
+  /** Unique in the header. */
+  readonly id: string;
+  readonly label: string;
+  readonly icon: IconName;
+  /** Why it cannot run now: it stays where it is, and says so. */
+  readonly disabledReason?: string | undefined;
+  readonly busy?: boolean | undefined;
+} & (
+  | {
+      readonly page: string;
+      readonly params?: Readonly<Record<string, string>> | undefined;
+      /** As an entry's: the connection the page is opened in. */ readonly connection?:
+        | string
+        | undefined;
+      readonly onSelect?: undefined;
+    }
+  | { readonly onSelect: () => void; readonly page?: undefined }
+);
 
 /**
  * What a sidebar is called on a page that is read in no connection (KL7: a custom page of scope `plugin`, such as the landing). A member that is left out is the sidebar's own: `title` heads the sidebar, and `label` names its landmark and its tree. A label of its own makes the tree another tree than the one of a page of a
@@ -936,7 +1383,12 @@ export type SidebarPluginScopeV1 = {
 /**
  * A page of any kind and any row type. Each list definition and hook share their row type where the plugin declares them; only this union erases it.
  */
-export type PageV1 = ListPageV1<any> | FilterListPageV1<any> | DetailPageV1 | OverviewPageV1 | CustomPageV1;
+export type PageV1 =
+  | ListPageV1<any>
+  | FilterListPageV1<any>
+  | DetailPageV1
+  | OverviewPageV1
+  | CustomPageV1;
 
 /**
  * The plugin's entry in the window's rail, the 40 px column left of the sidebar: one entry for every plugin that contributes, and choosing it shows this plugin's sidebar. The entries are
@@ -1008,11 +1460,20 @@ export type PanelCardV1 = {
   readonly kind?: string | undefined;
   readonly icon?: IconName | undefined;
   /** The resource, by its whole display text ("Item orders-api-7d8c6f49b-f8q4m"): a link when it has a `route`, which opens the page through the tab model. */
-  readonly resource?: { readonly label: string; readonly kind?: string | undefined; readonly icon?: IconName | undefined; readonly route?: RouteV1 | undefined } | undefined;
+  readonly resource?:
+    | {
+        readonly label: string;
+        readonly kind?: string | undefined;
+        readonly icon?: IconName | undefined;
+        readonly route?: RouteV1 | undefined;
+      }
+    | undefined;
   /** The rows between the resource and the state: a label and its text. A fact with no text is left out. */
   readonly facts?: ReadonlyArray<readonly [label: string, text: string]> | undefined;
   /** The plugin's words for the state ("Streaming") and, for a failure, the cause and the next step in one or two sentences. Default: the state's own word and the session's cause. */
-  readonly state?: { readonly label?: string | undefined; readonly reason?: string | undefined } | undefined;
+  readonly state?:
+    | { readonly label?: string | undefined; readonly reason?: string | undefined }
+    | undefined;
   readonly actions?: readonly PanelCardActionV1[] | undefined;
 };
 
@@ -1028,7 +1489,9 @@ export type PanelToolV1 = {
   /** What the card of a session of this tool says. Absent: the host's own card. */
   readonly card?: ((session: PanelSessionV1) => PanelCardV1 | undefined) | undefined;
   /** How a session starts from the tool: the label of the `+` and of the button an empty tool shows, and what opens. `undefined` from `open` opens nothing. Absent: the tool has no `+`. */
-  readonly newSession?: { readonly label: string; readonly open: () => PanelSessionOpenV1 | undefined } | undefined;
+  readonly newSession?:
+    | { readonly label: string; readonly open: () => PanelSessionOpenV1 | undefined }
+    | undefined;
 };
 
 /** How the card of a session this plugin opened in a tool of the HOST reads. The body of a host tool is the host's. */
@@ -1049,12 +1512,17 @@ export type TerminalMenuOutletV1 = {
   readonly extensionScopeKey: string;
   /** Opaque witness for the current row used to derive these facts. Host-only; never part of the contributor's input. */
   readonly extensionRoot: ExtensionRootV1;
-  readonly outlet: { readonly point: string; readonly context: Readonly<Record<string, string | number | readonly string[]>> };
+  readonly outlet: {
+    readonly point: string;
+    readonly context: Readonly<Record<string, string | number | readonly string[]>>;
+  };
 };
 
 /** Session cards and the optional menu outlet for the host's terminal tool. */
 export type TerminalSessionsV1 = PanelSessionsV1 & {
-  readonly useMenuOutlet?: ((origin: TerminalMenuOriginV1) => TerminalMenuOutletV1 | undefined) | undefined;
+  readonly useMenuOutlet?:
+    | ((origin: TerminalMenuOriginV1) => TerminalMenuOutletV1 | undefined)
+    | undefined;
 };
 
 /** Open the producer's integrated resource shell, never an arbitrary command. The host supplies the connection. */
@@ -1075,10 +1543,12 @@ export type ResourceShellRequestV1 = {
 export type PanelV1 = {
   readonly tools?: Readonly<Record<string, PanelToolV1>> | undefined;
   /** Session cards remain open to host tool IDs. Only the actual terminal slot admits a menu hook at runtime. */
-  readonly sessions?: (Readonly<Record<string, PanelSessionsV1 | TerminalSessionsV1>> & {
-    readonly terminal?: TerminalSessionsV1;
-    readonly logs?: PanelSessionsV1 & { readonly useMenuOutlet?: never };
-  }) | undefined;
+  readonly sessions?:
+    | (Readonly<Record<string, PanelSessionsV1 | TerminalSessionsV1>> & {
+        readonly terminal?: TerminalSessionsV1;
+        readonly logs?: PanelSessionsV1 & { readonly useMenuOutlet?: never };
+      })
+    | undefined;
 };
 
 /**
@@ -1107,7 +1577,7 @@ export type LogFeedSourceV1 = {
   readonly code?: string | undefined;
   /**
    * What the source is drawn as where it is a control of its own: the glyph beside its name in a chip and in a row of the picker, from the window's visual store (a part's key is its resource's with `#<category>/<name>`).
-   * Never drawn on a line. Each key is `res:`, `type:`, `conn:` or `folder:`; `fallback` is a glyph of the kit's registry.
+   * Never drawn on a line. Each key is `res:`, `like:`, `type:`, `conn:` or `folder:`; `fallback` is a glyph of the kit's registry.
    */
   readonly visual?: VisualRef | undefined;
 };
@@ -1139,6 +1609,8 @@ export type LogFeedSummaryV1 = {
   readonly revision: number;
   /** The feed has stopped following its catalog: the list is no longer live, and the sources that stream keep streaming. */
   readonly catalogStopped?: boolean | undefined;
+  /** How many sources the catalog leaves out, when the feed says. */
+  readonly unlisted?: number | undefined;
 };
 
 /** Which of the options a session may be opened with the feed's resource supports, each with the word a view shows for it. A view offers an option only when it is here. */
@@ -1146,6 +1618,13 @@ export type LogFeedOptionsV1 = {
   readonly since?: { readonly label: string } | undefined;
   readonly previous?: { readonly label: string } | undefined;
   readonly tail?: { readonly label: string } | undefined;
+};
+
+/** Why nothing streams while the feed goes on trying: no source streams, and the sources that are followed are opened again after a failure that may pass. Held through each new attempt. */
+export type LogFeedRetryingV1 = {
+  readonly failureClass?: string | undefined;
+  /** One sentence to show: the class of the failure in words. */
+  readonly message: string;
 };
 
 /** Why nothing streams while the session stays open: every selected source failed, and none waits for a slot or is not openable yet, so nothing starts by itself. */
@@ -1169,6 +1648,9 @@ export type LogFeedSnapshotV1 = LogFeedSnapshot & {
   readonly summary?: LogFeedSummaryV1 | undefined;
   readonly options?: LogFeedOptionsV1 | undefined;
   readonly stalled?: LogFeedStalledV1 | undefined;
+  readonly retrying?: LogFeedRetryingV1 | undefined;
+  /** True, and for good, once what the feed gave may no longer be shown: a view lets go of every line, source and copy at once. */
+  readonly revoked?: boolean | undefined;
   /** The words the end of the session carried, whatever its cause. Absent while it runs and when the end carried none. */
   readonly endMessage?: string | undefined;
 };
@@ -1227,10 +1709,7 @@ export type LogSourceRowV1 = {
 };
 
 /** A value of a dimension, with how many sources have it when the feed knows. */
-export type LogFacetValueV1 = {
-  readonly value: string;
-  readonly count?: number | undefined;
-};
+export type LogFacetValueV1 = { readonly value: string; readonly count?: number | undefined };
 
 /** The values of one dimension among the sources that match every filter but its own: at most twenty, the most frequent first. */
 export type LogFacetV1 = {
@@ -1262,10 +1741,7 @@ export type LogFacetValuePageV1 = {
 };
 
 /** What a new selection did: the revision it produced (a summary with this revision or a later one reflects it) and the limit after the feed clamped it. */
-export type LogSelectionResultV1 = {
-  readonly revision: number;
-  readonly limit: number;
-};
+export type LogSelectionResultV1 = { readonly revision: number; readonly limit: number };
 
 /**
  * The calls that page the catalog of a session and change its selection: what the host's picker asks, and what its chips and its Apply tell. `openLogSession(...)`'s `sources` is this as it is. A call that takes a signal is
@@ -1273,9 +1749,18 @@ export type LogSelectionResultV1 = {
  */
 export type LogFeedSourcesV1 = {
   /** One page of the catalog: the sources that match the query, from the cursor the previous page gave (undefined for the first). */
-  readonly list: (query: LogSourceQueryV1, cursor: string | undefined, signal?: AbortSignal) => Promise<LogSourcePageV1>;
+  readonly list: (
+    query: LogSourceQueryV1,
+    cursor: string | undefined,
+    signal?: AbortSignal,
+  ) => Promise<LogSourcePageV1>;
   /** One page of the values of a dimension that hold `text`, from a cursor (undefined for the first). */
-  readonly facetValues: (key: string, text: string, cursor: string | undefined, signal?: AbortSignal) => Promise<LogFacetValuePageV1>;
+  readonly facetValues: (
+    key: string,
+    text: string,
+    cursor: string | undefined,
+    signal?: AbortSignal,
+  ) => Promise<LogFacetValuePageV1>;
   /**
    * Replaces the selection, and the limit unless it is left out. It answers the revision it produced and never waits for output; it rejects when the feed refuses, and the host puts the sources back as they were. What the host
    * relies on a feed to honour:
@@ -1286,7 +1771,10 @@ export type LogFeedSourcesV1 = {
    * - A source that is selected and live (it streams, waits for a slot or is not openable yet) stays in the listing, whatever the size of the catalog. A feed that lists only some of its sources (`summary.total` is more) lists the
    *   ones that are selected; the host takes a source it saw listed that is no longer listed to be selected still, and hides its lines only when the selection leaves it out.
    */
-  readonly select: (selection: LogSourceSelectionV1, limit?: number) => Promise<LogSelectionResultV1>;
+  readonly select: (
+    selection: LogSourceSelectionV1,
+    limit?: number,
+  ) => Promise<LogSelectionResultV1>;
 };
 
 /**
@@ -1337,14 +1825,16 @@ export type LogTargetV1 = {
    * The resource the lines belong to: its whole display text ("Item orders-api"), the word of the card's button ("Item" makes "Open Item") and its page, a link in the card that opens through the tab model. `addressKey` (the record's
    * `HostRecord.addressKey`) and `type` (its provider and type) give the session's tab the resource's visual as a badge on the tool's glyph, and its type's default when it has none.
    */
-  readonly resource?: {
-    readonly label: string;
-    readonly kind?: string | undefined;
-    readonly icon?: IconName | undefined;
-    readonly route?: RouteV1 | undefined;
-    readonly addressKey?: string | undefined;
-    readonly type?: { readonly provider: string; readonly type: string } | undefined;
-  } | undefined;
+  readonly resource?:
+    | {
+        readonly label: string;
+        readonly kind?: string | undefined;
+        readonly icon?: IconName | undefined;
+        readonly route?: RouteV1 | undefined;
+        readonly addressKey?: string | undefined;
+        readonly type?: { readonly provider: string; readonly type: string } | undefined;
+      }
+    | undefined;
   /**
    * Starts the stream, once, when the host opens the session, and again when it reopens the target (with the options it reopens it with). A throw opens no session and is logged. For a real plugin:
    * `(options) => openLogSession({ ..., selection: options?.selection, limit: options?.limit, sinceTime: options?.since, previous: options?.previous })`. The host asks a feed that has `sources` for the selection and the limit it
@@ -1416,7 +1906,25 @@ export type PortForwardSessionV1 = {
    * SDK, and not of this contract's shape. It is the page's way to clean up after what it started, as the `close` of a Logs session is, and nothing calls it for the page (see `PanelHostV1.ports`).
    */
   readonly stop: () => Promise<void>;
+  /**
+   * Settles once, when the forward has ended, and never rejects. For a forward that has ended already it settles at once. It is the page's: when the page goes away, what
+   * waits goes with it and is not called. A page of a tab that is only hidden still hears. Absent on a host that predates it: a plugin tests for it.
+   */
+  readonly ended?: Promise<{ readonly reason: PortForwardEndReasonV1 }>;
 };
+
+/** Why a forward ended (`PortForwardSessionV1.ended`). */
+export type PortForwardEndReasonV1 =
+  /** Closed through the host: `stop()`, the Ports tool, another window, or the host itself when the connection came to reach another system. */
+  | 'stopped'
+  /** The tunnel broke, as when what it reaches goes. */
+  | 'failed'
+  /** Its connection is no longer connected. */
+  | 'connection'
+  /** Its plugin stopped, crashed or was unloaded. */
+  | 'plugin'
+  /** It no longer runs, and nothing says why. */
+  | 'unknown';
 
 /**
  * The classes of refusal a forward meets (PF1). A code is the host's own when the host's answer has one (the classes of `backend/pkg/apperror`, which the plugin's SDK uses too, read as the runtime's `parseAppError` reads them), and
@@ -1477,12 +1985,14 @@ export type PortForwardErrorV1 = Error & {
  * that a plugin is live after the page's own first effects have run, so a call made there is refused. `logs.open` opens a session in the host's Logs tool for a target and answers it, or `undefined` when the host could not (the plugin is not live,
  * the target is not well formed, its `open` threw): the reason is in the console. The panel opens on the new session, as it does for any session the user starts. A target whose session is starting or running is not opened again (A22): that session is answered and `open` is not called, and the panel shows it when it can: a returned handle is the session's, not proof that it is on screen (the host's Logs tool may be gone).
  *
- * The handle is the plugin's and, for `ports`, the connection's too, and every page of that plugin in that connection is given the same one: it and each member it holds are frozen, so a page cannot replace a member for the others.
+ * The handle is the plugin's and, for `ports`, the connection's too, and a page is given the same one for as long as it lives. It and each member it holds are frozen, so a page cannot replace a member for the others.
  */
 export type PanelHostV1 = {
   readonly logs: { readonly open: (target: LogTargetV1) => LogSessionV1 | undefined };
   /** User-initiated, owner-only launch on an attested resource. No session or I/O capability is returned. */
-  readonly terminal?: { readonly open: (request: ResourceShellRequestV1) => Promise<void> } | undefined;
+  readonly terminal?:
+    | { readonly open: (request: ResourceShellRequestV1) => Promise<void> }
+    | undefined;
   /**
    * PF1, PF2. `forward` forwards a port of one of the plugin's resources to this computer and answers the forward (`PortForwardSessionV1`: its id, the port it listens on and a way to stop it, and the address when the producer states one) once the
    * host has started it, and the Ports tool is shown then. It is bound to the plugin and to the connection the page is read in, and fills both in: the request names neither. It rejects with a `PortForwardErrorV1`, in the host's own code and plain
@@ -1509,9 +2019,11 @@ export type PanelHostV1 = {
    * - its plugin stops, or the app quits: the host stops every tunnel of a plugin that stops (`OnPluginStop`), and of every plugin at shutdown (`ServiceShutdown`); a host that is killed outright is not covered here;
    * - its connection stops or is retired: the SDK cancels the tunnels of a connection that retires, and the session stays listed as Stopped until it is closed [INFERENCE: what retires a connection is the connection's own, and was not read here];
    * - its tunnel ends on its own or fails: the session stays listed as Stopped or Failed until it is closed, which is why the Ports tool can show it and `stop()` can remove it.
-   * This contract has no event for a forward's end: a page that holds a forward cannot hear that it ended, and what it holds may be one that no longer runs.
+   * A page hears of each of these ends by `PortForwardSessionV1.ended`.
    */
-  readonly ports?: { readonly forward: (request: PortForwardRequestV1) => Promise<PortForwardSessionV1> } | undefined;
+  readonly ports?:
+    | { readonly forward: (request: PortForwardRequestV1) => Promise<PortForwardSessionV1> }
+    | undefined;
 };
 
 /** One chip of the chain that narrows a palette search under the plugin's own (ch16 S69): the connection, then a type, then an object. */
@@ -1535,7 +2047,13 @@ export type PaletteScopeV1 = {
 };
 
 /** What a command's argument is made of: JSON, and at most 1,024 characters of it. */
-export type PaletteJsonV1 = string | number | boolean | null | readonly PaletteJsonV1[] | { readonly [key: string]: PaletteJsonV1 };
+export type PaletteJsonV1 =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly PaletteJsonV1[]
+  | { readonly [key: string]: PaletteJsonV1 };
 
 /**
  * A result as data (C1c): what the palette draws and what choosing it does. A row opens ONE of two things: `route`, a page of this plugin (a list page or an overview page with no parameters, or a detail page with the parameter that names
@@ -1557,7 +2075,7 @@ export type PaletteRowV1 = {
   readonly route?: RouteV1 | undefined;
   /** One of this plugin's commands, by the id it is registered under, with an argument the host copies. */
   readonly command?: { readonly id: string; readonly arg?: PaletteJsonV1 | undefined } | undefined;
-  /** What the row is about, drawn over its glyph from the window's visual store: the object's key, its type's, and the glyph that stands in. Each key is `res:`, `type:`, `conn:` or `folder:`; a subject that is not valid makes the row not valid. */
+  /** What the row is about, drawn over its glyph from the window's visual store: the object's key, its type's, and the glyph that stands in. Each key is `res:`, `like:`, `type:`, `conn:` or `folder:`; a subject that is not valid makes the row not valid. */
   readonly subject?: VisualRef | undefined;
 };
 
@@ -1598,13 +2116,20 @@ export type PaletteMatchProviderV1 = PaletteProviderBaseV1 & {
  */
 export type PaletteSearchProviderV1 = PaletteProviderBaseV1 & {
   readonly kind: 'search';
-  readonly search: (query: string, scope: PaletteScopeV1, signal: AbortSignal) => Promise<readonly PaletteRowV1[] | PaletteAnswerV1>;
+  readonly search: (
+    query: string,
+    scope: PaletteScopeV1,
+    signal: AbortSignal,
+  ) => Promise<readonly PaletteRowV1[] | PaletteAnswerV1>;
 };
 
 export type PaletteProviderV1 = PaletteMatchProviderV1 | PaletteSearchProviderV1;
 
 /** What a command's `run` may answer: `false`, or `{ ok: false, reason }` (a plain sentence of at most 160 characters), refuses; the palette stays open and says why. Anything else is done. */
-export type PaletteCommandResultV1 = { readonly ok?: boolean | undefined; readonly reason?: string | undefined };
+export type PaletteCommandResultV1 = {
+  readonly ok?: boolean | undefined;
+  readonly reason?: string | undefined;
+};
 
 /** What a command is told: the plugin it belongs to, and, on a host that has it, what the plugin may ask of the bottom panel (as `ContextV1.panel`). A command runs from the palette and not from a page, so the handle it is given is read in no connection and has no `ports` member: a member that could only refuse is left out. */
 export type PaletteCommandContextV1 = {
@@ -1617,13 +2142,17 @@ export type PaletteCommandContextV1 = {
  * it no longer has, is refused with a reason. A throw or a rejection is the command's failure: the palette stays open and says so in the host's words; the plugin's are in the console.
  */
 export type PaletteCommandV1 = {
-  readonly run: (arg: PaletteJsonV1 | undefined, context: PaletteCommandContextV1) => void | boolean | PaletteCommandResultV1 | Promise<void | boolean | PaletteCommandResultV1>;
+  readonly run: (
+    arg: PaletteJsonV1 | undefined,
+    context: PaletteCommandContextV1,
+  ) => void | boolean | PaletteCommandResultV1 | Promise<void | boolean | PaletteCommandResultV1>;
 };
 
 /** An exact observed resource address, without access routing. */
-export type PaletteResourceAddressV1 = Pick<Readonly<ResourceReference['address']>, 'provider' | 'type' | 'id'> & {
-  readonly scope: ReadonlyArray<Readonly<ScopeEntry>>;
-};
+export type PaletteResourceAddressV1 = Pick<
+  Readonly<ResourceReference['address']>,
+  'provider' | 'type' | 'id'
+> & { readonly scope: ReadonlyArray<Readonly<ScopeEntry>> };
 
 /**
  * What a plugin brings to the command palette (C1c, minor: the rule is at the head of this file): providers of results, by id (no colon, at most 64 characters; at most four), and the commands their rows may name. A provider's
@@ -1643,7 +2172,9 @@ export type PaletteV1 = {
    * The host calls this synchronously after verifying the exact resource and binds the result to the verified plugin and connection.
    * Return undefined when no page exists. The target has the same shape as an in-page link; it cannot name a connection.
    */
-  readonly resourceTarget?: ((address: PaletteResourceAddressV1) => PageLinkTarget | undefined) | undefined;
+  readonly resourceTarget?:
+    | ((address: PaletteResourceAddressV1) => PageLinkTarget | undefined)
+    | undefined;
 };
 
 export type ContributionV1 = {

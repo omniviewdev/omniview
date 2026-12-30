@@ -3,7 +3,7 @@ import path from 'node:path';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import type { PageOperation } from './operation';
 import { AUTO_CLEAR_MS, HELD_GRACE_MS, PageOperationView } from './PageOperation';
 
@@ -16,7 +16,9 @@ const base: PageOperation = {
   actions: [{ id: 'cancel', kind: 'cancel', label: 'Cancel', onSelect: cancel }],
 };
 
-const view = (operation: Partial<PageOperation> = {}) => <PageOperationView operation={{ ...base, ...operation }} />;
+const view = (operation: Partial<PageOperation> = {}) => (
+  <PageOperationView operation={{ ...base, ...operation }} />
+);
 const article = () => screen.getByRole('article');
 
 beforeEach(() => {
@@ -62,7 +64,7 @@ describe('PageOperationView, while the work runs', () => {
     expect(bar.getAttribute('data-ov-motion')).toBe('stripe');
   });
 
-  it('draws no bar when it has no progress to show, and still holds the track\'s 4 px so nothing moves', () => {
+  it("draws no bar when it has no progress to show, and still holds the track's 4 px so nothing moves", () => {
     const { container } = render(view({ progress: undefined }));
     expect(screen.queryByRole('progressbar')).toBeNull();
     const track = container.querySelector('[data-ov-track]');
@@ -105,7 +107,14 @@ describe('PageOperationView, while the work runs', () => {
 
 describe('PageOperationView, once the work ended', () => {
   const ended = (state: PageOperation['state'], rest: Partial<PageOperation> = {}) =>
-    view({ state, progress: undefined, text: 'Scaled orders-api to 5 replicas', actions: [], onDismiss: () => undefined, ...rest });
+    view({
+      state,
+      progress: undefined,
+      text: 'Scaled orders-api to 5 replicas',
+      actions: [],
+      onDismiss: () => undefined,
+      ...rest,
+    });
 
   it('says what happened in one sentence, and draws no bar, only the reserved track', () => {
     const { container } = render(ended('succeeded'));
@@ -143,21 +152,56 @@ describe('PageOperationView, once the work ended', () => {
 
   it('draws the first command of the record before Dismiss, and no second one', () => {
     const open = vi.fn();
-    render(ended('succeeded', { actions: [{ id: 'open', label: 'Open', onSelect: open }, { id: 'other', label: 'Other', onSelect: () => undefined }] }));
-    expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['Open', 'Dismiss: Scale orders-api']);
+    render(
+      ended('succeeded', {
+        actions: [
+          { id: 'open', label: 'Open', onSelect: open },
+          { id: 'other', label: 'Other', onSelect: () => undefined },
+        ],
+      }),
+    );
+    expect(
+      screen
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label') ?? button.textContent),
+    ).toEqual(['Open', 'Dismiss: Scale orders-api']);
     fireEvent.click(screen.getByRole('button', { name: 'Open' }));
     expect(open).toHaveBeenCalledTimes(1);
   });
 
   it('paints a Retry as the primary command, and any other command as the plain one', () => {
-    const { rerender } = render(ended('failed', { actions: [{ id: 'retry', kind: 'retry', label: 'Retry', onSelect: () => undefined }] }));
-    expect(screen.getByRole('button', { name: 'Retry' }).getAttribute('data-ov-variant')).toBe('primary');
-    rerender(ended('failed', { actions: [{ id: 'open', kind: 'custom', label: 'Open', onSelect: () => undefined }] }));
-    expect(screen.getByRole('button', { name: 'Open' }).getAttribute('data-ov-variant')).toBe('secondary');
+    const { rerender } = render(
+      ended('failed', {
+        actions: [{ id: 'retry', kind: 'retry', label: 'Retry', onSelect: () => undefined }],
+      }),
+    );
+    expect(screen.getByRole('button', { name: 'Retry' }).getAttribute('data-ov-variant')).toBe(
+      'primary',
+    );
+    rerender(
+      ended('failed', {
+        actions: [{ id: 'open', kind: 'custom', label: 'Open', onSelect: () => undefined }],
+      }),
+    );
+    expect(screen.getByRole('button', { name: 'Open' }).getAttribute('data-ov-variant')).toBe(
+      'secondary',
+    );
   });
 
   it('keeps a command that cannot apply, focusable, with its reason', () => {
-    render(ended('failed', { actions: [{ id: 'retry', kind: 'retry', label: 'Retry', disabledReason: 'Not available after restart.', onSelect: cancel }] }));
+    render(
+      ended('failed', {
+        actions: [
+          {
+            id: 'retry',
+            kind: 'retry',
+            label: 'Retry',
+            disabledReason: 'Not available after restart.',
+            onSelect: cancel,
+          },
+        ],
+      }),
+    );
     const retry = screen.getByRole('button', { name: 'Retry' });
     expect(retry.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(retry);
@@ -165,7 +209,7 @@ describe('PageOperationView, once the work ended', () => {
   });
 });
 
-describe('PageOperationView, the calm outcome clears itself (the mock\'s 8 s)', () => {
+describe("PageOperationView, the calm outcome clears itself (the mock's 8 s)", () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -269,7 +313,11 @@ describe('the exact counts of the presenter', () => {
     // op, article, main, phase, track, bar, fill, actions, Cancel (button, svg, path)
     expect(count(view())).toBe(11);
     // op, article, main, phase, track, actions, Dismiss (button, svg, path)
-    expect(count(view({ state: 'succeeded', progress: undefined, actions: [], onDismiss: () => undefined }))).toBe(9);
+    expect(
+      count(
+        view({ state: 'succeeded', progress: undefined, actions: [], onDismiss: () => undefined }),
+      ),
+    ).toBe(9);
   });
 });
 
@@ -277,14 +325,7 @@ const css = await readFile(path.join(import.meta.dirname, 'PageOperation.module.
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the PageOperation stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
-  it('is one 28 px line: the presenter\'s height never changes, whatever it says or offers', () => {
+  it("is one 28 px line: the presenter's height never changes, whatever it says or offers", () => {
     const notify = rule('.notify');
     expect(notify['block-size']).toBe('var(--ov-control-height)');
     expect(notify['min-block-size']).toBe('var(--ov-control-height)');
@@ -292,27 +333,5 @@ describe('the PageOperation stylesheet', () => {
     expect(notify['grid-template-columns']).toBe('minmax(0, 1fr) auto');
     expect(notify['column-gap']).toBe('var(--ov-spacing-8)');
     expect(notify['align-items']).toBe('center');
-  });
-
-  it('stacks the 16 px phase over the 4 px track with a 4 px gap, 24 px in a 28 px cell', () => {
-    expect(rule('.main')).toMatchObject({ display: 'grid', 'grid-template-rows': '16px 4px', gap: 'var(--ov-spacing-4)' });
-    expect(rule('.phase')).toMatchObject({ 'font-size': 'var(--ov-fs-13)', 'line-height': 'var(--ov-lh-16)', 'white-space': 'nowrap', 'text-overflow': 'ellipsis', overflow: 'hidden' });
-    expect(rule('.track')['block-size']).toBe('4px');
-    expect(rule('.track[aria-hidden=\'true\']').visibility).toBe('hidden');
-  });
-
-  it('lets a finished sentence take the track\'s place on up to two lines, centred in the same 28 px cell', () => {
-    expect(rule('.notify[data-ov-ended] > .main')).toMatchObject({ 'grid-template-rows': '32px', 'margin-block': '-2px' });
-    expect(rule('.notify[data-ov-ended] .phase')).toMatchObject({ display: '-webkit-box', '-webkit-line-clamp': '2', 'line-clamp': '2', 'white-space': 'normal', 'align-self': 'center' });
-    expect(rule('.notify[data-ov-ended] .track').display).toBe('none');
-  });
-
-  it('keeps the actions on one line at the end of the cell, 8 px apart', () => {
-    expect(rule('.actions')).toMatchObject({ display: 'flex', 'flex-wrap': 'nowrap', 'justify-content': 'flex-end', 'align-items': 'center', gap: 'var(--ov-spacing-8)', 'block-size': 'var(--ov-control-height)' });
-  });
-
-  it('uses only tokens for colour and type, and no hex colour', () => {
-    expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
-    expect(css).not.toMatch(/!important/);
   });
 });

@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,6 +28,7 @@ import (
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/status"
 
+	hostlifecycle "github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -182,6 +184,84 @@ func channelWrapperFor(t *testing.T, childTest string, before *pluginFixtureBeha
 	return root
 }
 
+// A running plugin whose process ends is recovered at the exit: no health probe runs here. The plugin's own words that
+// its process exited recover nothing.
+func TestAPluginProcessThatEndsIsRecoveredAtItsExit(t *testing.T) {
+	root := channelWrapperFixture(t, nil)
+	pm := newTestManager(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // the fallback retry returns immediately
+	pm.ctx = ctx
+	const id = "activity-broker-test"
+	backend, err := pm.createBackend(id, config.PluginMeta{ID: id}, root)
+	require.NoError(t, err)
+	t.Cleanup(backend.Kill)
+	record := types.NewPluginRecord(id, config.PluginMeta{ID: id}, hostlifecycle.PhaseRunning)
+	record.Backend = backend
+	pm.recordsMu.Lock()
+	pm.records[id] = record
+	pm.recordsMu.Unlock()
+	phase := func() hostlifecycle.PluginPhase {
+		pm.recordsMu.RLock()
+		defer pm.recordsMu.RUnlock()
+		return record.Phase
+	}
+
+	said := make(chan struct{}, 1)
+	watched := make(chan struct{})
+	go func() {
+		defer close(watched)
+		pm.watchProcessExit(id, backend, said)
+	}()
+	said <- struct{}{}
+	require.Never(t, func() bool { return phase() != hostlifecycle.PhaseRunning }, endedReapBound+200*time.Millisecond, 20*time.Millisecond)
+
+	external, ok := backend.(*types.ExternalBackend)
+	require.True(t, ok)
+	observed, err := external.ProcessObservation()
+	require.NoError(t, err)
+	process, err := os.FindProcess(observed.PID)
+	require.NoError(t, err)
+	require.NoError(t, process.Kill())
+	require.Eventually(t, func() bool { return phase() == hostlifecycle.PhaseRecovering }, 5*time.Second, 10*time.Millisecond)
+
+	said <- struct{}{} // the watcher of this test, which the exit has not spoken to
+	<-watched
+}
+
+// A process that a reload or an unload ends exits too, and that is no crash: nothing is told of one and nothing counts.
+func TestAStopTheHostMakesIsNoCrash(t *testing.T) {
+	root := channelWrapperFixture(t, nil)
+	pm, _ := signalsManager(t)
+	const id = "activity-broker-test"
+	pm.healthChecker = NewHealthChecker(testLogger(t), pm)
+	installPluginFixture(t, pm, id, []string{"settings"}, true)
+	var factory func(config.PluginMeta, string) (types.PluginBackend, error)
+	factory = func(meta config.PluginMeta, _ string) (types.PluginBackend, error) {
+		pm.backendFactory = nil // loads are one at a time
+		defer func() { pm.backendFactory = factory }()
+		return pm.createBackend(meta.ID, meta, root)
+	}
+	pm.backendFactory = factory
+	var reports, crashes atomic.Int32
+	pm.crashReported = func() { reports.Add(1) }
+	pm.emitter = extensionEventFunc(func(event string, _ ...any) {
+		if event == EventCrash {
+			crashes.Add(1)
+		}
+	})
+
+	_, err := pm.LoadPlugin(id, nil)
+	require.NoError(t, err)
+	_, err = pm.ReloadPlugin(id)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return reports.Load() == 1 }, 5*time.Second, 10*time.Millisecond, "the reloaded process's exit is reported")
+	require.NoError(t, pm.UnloadPlugin(id))
+	require.Eventually(t, func() bool { return reports.Load() == 2 }, 5*time.Second, 10*time.Millisecond, "the unloaded process's exit is reported")
+
+	require.Never(t, func() bool { return crashes.Load() > 0 || pm.healthChecker.IsInCrashCycle(id) }, 500*time.Millisecond, 20*time.Millisecond)
+}
+
 // TestCreateBackendChannelIsMutuallyAuthenticated starts a real child through
 // the production path and inspects both ends of the channel.
 func TestCreateBackendChannelIsMutuallyAuthenticated(t *testing.T) {
@@ -269,6 +349,8 @@ func TestCreateBackendRefusesPluginThatIgnoresChannelCertificate(t *testing.T) {
 	backend, err := pm.createBackend("activity-broker-test", config.PluginMeta{ID: "activity-broker-test"}, root)
 	require.NoError(t, err, "go-plugin dials lazily: createBackend returns, the first call must fail")
 	defer backend.Kill()
+	// The rejected channel cannot carry a graceful shutdown. End the child before reaping it.
+	defer pm.quit.cancel()
 
 	// The main channel itself must refuse: the plugin answers in plaintext, the
 	// host speaks TLS. A bare error assertion would also pass when only the

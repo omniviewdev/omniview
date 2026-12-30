@@ -21,7 +21,7 @@ import (
 func resourcesBindingOf(target ResolvedTarget) viewdata.ResourcesBinding {
 	return viewdata.ResourcesBinding{
 		Plugin: "p1", Connection: target.Target.Route.Connection, Type: target.Target.Type, Scope: target.Target.Scope,
-		Representation: target.Target.Representation, Updates: viewdata.UpdatesIfSupported, First: viewdata.FirstNone,
+		Representation: target.Target.Representation, Updates: viewdata.UpdatesIfSupported,
 	}
 }
 
@@ -40,37 +40,41 @@ func viewOf(ctrl *controller, id string) *sourceView {
 }
 
 func TestTheResourcesArmTellsTheReaderTheStateOfItsBindingWithTheStatusOfItsView(t *testing.T) {
-	ctrl, events, provider, target := sourceTestFixture(t)
-	confirmed := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
-	ctrl.sources.now = func() time.Time { return confirmed }
-	arm := ctrl.ViewArm()
-	scope, ctx := windowScope(t, ctrl)
-	binding := resourcesBindingOf(target)
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, events, provider, target := sourceTestFixture(t)
+		confirmed := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+		ctrl.sources.now = func() time.Time { return confirmed }
+		arm := ctrl.ViewArm()
+		scope, ctx := windowScope(t, ctrl)
+		binding := resourcesBindingOf(target)
 
-	opened, err := arm.Open(ctx, binding, viewdata.Reader{TargetID: "page-label", ExpectedProvider: &target.Target.Provider, ExpectedAuthority: &target.Target.Authority})
-	require.NoError(t, err)
-	require.NoError(t, arm.Sync(ctx, opened.ViewID))
-	snapshot(sourceNextOpen(t, provider), "a")
+		opened, err := arm.Open(ctx, binding, viewdata.Reader{TargetID: "page-label", ExpectedProvider: &target.Target.Provider, ExpectedAuthority: &target.Target.Authority})
+		require.NoError(t, err)
+		// The reader listens once the snapshot is committed: rows that are told while it is read carry the status.
+		snapshot(sourceNextOpen(t, provider), "a")
+		synctest.Wait()
+		require.NoError(t, arm.Sync(ctx, opened.ViewID))
 
-	end := waitSourceView(t, events, opened.ViewID, func(e viewdata.Event) bool {
-		return e.Kind == "snapshotEnd" && e.Status != nil && e.Status.State == "following"
+		end := waitSourceView(t, events, opened.ViewID, func(e viewdata.Event) bool {
+			return e.Kind == "snapshotEnd" && e.Status != nil && e.Status.State == "following"
+		})
+		key, err := viewdata.KeyOf(access.AudienceOf(scope.Principal()), binding, graphquery.DetailTrimmed)
+		require.NoError(t, err)
+		require.NotNil(t, end.State)
+		require.True(t, end.State.AsOf.Equal(confirmed), "the data stands as of the end of the snapshot the session read")
+		end.State.AsOf = time.Time{}
+		require.Equal(t, viewdata.DataState{
+			Phase: viewdata.PhaseReady, Freshness: viewdata.FreshnessLive, Coverage: viewdata.CoverageComplete,
+			Source: viewdata.StateSource{Owner: viewdata.OwnerSessions, Key: key.String()},
+		}, *end.State, "the table of the source sessions, for the key of this binding and this audience")
+
+		chunk := waitSourceView(t, events, opened.ViewID, func(e viewdata.Event) bool { return e.Kind == "snapshot" })
+		require.Nil(t, chunk.State, "an event that carries no status is told as it is")
+		require.Equal(t, "page-label", opened.TargetID, "the view tells the label the reader gave once, with its open")
+		require.Equal(t, "page-label", end.TargetID, "and with the event that ends its snapshot, with the route, so that no record carries either")
+		require.Equal(t, target.Target.Route, *end.Route)
+		require.NotEmpty(t, chunk.Records[0].Key)
 	})
-	key, err := viewdata.KeyOf(access.AudienceOf(scope.Principal()), binding, graphquery.DetailTrimmed)
-	require.NoError(t, err)
-	require.NotNil(t, end.State)
-	require.True(t, end.State.AsOf.Equal(confirmed), "the data stands as of the end of the snapshot the session read")
-	end.State.AsOf = time.Time{}
-	require.Equal(t, viewdata.DataState{
-		Phase: viewdata.PhaseReady, Freshness: viewdata.FreshnessLive, Coverage: viewdata.CoverageComplete,
-		Source: viewdata.StateSource{Owner: viewdata.OwnerSessions, Key: key.String()},
-	}, *end.State, "the table of the source sessions, for the key of this binding and this audience")
-
-	chunk := waitSourceView(t, events, opened.ViewID, func(e viewdata.Event) bool { return e.Kind == "snapshot" })
-	require.Nil(t, chunk.State, "an event that carries no status is told as it is")
-	require.Equal(t, "page-label", opened.TargetID, "the view tells the label the reader gave once, with its open")
-	require.Equal(t, "page-label", end.TargetID, "and with the event that ends its snapshot, with the route, so that no record carries either")
-	require.Equal(t, target.Target.Route, *end.Route)
-	require.NotEmpty(t, chunk.Records[0].Key)
 }
 
 func TestAViewOpenedForALabelNamesTheProviderAndAuthorityOfTheTargetItStandsFor(t *testing.T) {
@@ -162,7 +166,7 @@ func TestAReaderTheHostRefusesDoesNotJoinTheUpstreamAnotherWindowReads(t *testin
 	waitSourceView(t, events, opened.ViewID, func(e viewdata.Event) bool { return e.Kind == "changes" && len(e.Upserts) == 1 })
 }
 
-func TestAViewOfABindingIsTheOwnersAndTheHostOnlyRecordsWhetherItsPanelIsShown(t *testing.T) {
+func TestAViewOfABindingIsTheOwnersAndOnlyItsOwnerStartsAndEndsThePauseOfItsPanel(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
 	arm := ctrl.ViewArm()
 	_, owner := windowScope(t, ctrl)
@@ -183,12 +187,12 @@ func TestAViewOfABindingIsTheOwnersAndTheHostOnlyRecordsWhetherItsPanelIsShown(t
 	}
 	require.NoError(t, arm.Close(other, opened.ViewID), "closing another window's view is no error and no effect")
 	require.NotNil(t, viewOf(ctrl, opened.ViewID))
-	require.True(t, view.isVisible(), "a panel is shown until it says it is hidden")
+	require.False(t, view.hidden.Armed(), "a panel is shown until it says it is hidden, and a panel that is shown holds no timer")
 
 	require.NoError(t, arm.Visible(owner, opened.ViewID, false))
-	require.False(t, view.isVisible())
+	require.True(t, view.hidden.Armed(), "a panel that is hidden starts the pause")
 	require.NoError(t, arm.Visible(owner, opened.ViewID, true))
-	require.True(t, view.isVisible())
+	require.False(t, view.hidden.Armed(), "and one that is shown again ends it")
 
 	require.NoError(t, arm.Close(owner, opened.ViewID))
 	require.Nil(t, viewOf(ctrl, opened.ViewID))
@@ -346,13 +350,7 @@ func TestObjectBindingKeysSurviveSourceRecovery(t *testing.T) {
 		require.Len(t, opens, len(bindings))
 		_, other := rig.window(t)
 		for i, binding := range bindings {
-			// Object sessions belong to one window across recovery. The
-			// collection is still shared by all windows of the audience.
-			owner := ctx
-			if _, collection := binding.(viewdata.ResourcesBinding); collection {
-				owner = other
-			}
-			view, err := arm.Open(owner, binding, viewdata.Reader{})
+			view, err := arm.Open(other, binding, viewdata.Reader{})
 			require.NoError(t, err)
 			require.Same(t, sessions[i], rig.sessionOf(view))
 		}
@@ -568,12 +566,6 @@ func TestTheArmRefusesWhatItCannotReadAsTheFormatSaysAndAStaleAddress(t *testing
 	_, err = arm.Open(ctx, unproven, viewdata.Reader{TargetID: "page-label"})
 	require.Equal(t, "INVALID_REQUEST", resourcev2.ErrorCode(err), "an object binding is read for a label as a resources binding is")
 	require.Contains(t, err.Error(), "targetId")
-
-	early := resourcesBindingOf(target)
-	early.First = viewdata.FirstPage
-	_, err = arm.Open(ctx, early, viewdata.Reader{})
-	require.Equal(t, "UNSUPPORTED", resourcev2.ErrorCode(err))
-	require.Contains(t, err.Error(), "first")
 
 	_, err = arm.Open(ctx, viewdata.SchemaBinding{Plugin: "p1", Connection: "conn-1", Type: "acme::Widget"}, viewdata.Reader{})
 	require.Equal(t, "UNSUPPORTED", resourcev2.ErrorCode(err), "the arm of the source sessions reads no schema")

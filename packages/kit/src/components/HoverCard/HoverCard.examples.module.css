@@ -1,0 +1,10 @@
+/* A row of tabs is wider than a cell of the parts page. */
+@layer ov.plugin {
+  .tabs {
+    min-width: 0;
+  }
+
+  [data-example='HoverCard/TabsWithCards'] {
+    grid-column: span 2;
+  }
+}

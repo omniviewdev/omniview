@@ -1,10 +1,72 @@
+import type { GraphEdgeRole } from '@omniviewdev/kit';
+import type { GraphLens } from '../graph/lenses';
 import type { VisualKey } from './keys';
 
 /** The colour of a glyph: the icon role, or one of the seven brand hues. */
-export type VisualTone = 'neutral' | 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal';
+export type VisualTone =
+  | 'neutral'
+  | 'orange'
+  | 'green'
+  | 'blue'
+  | 'purple'
+  | 'pink'
+  | 'red'
+  | 'teal';
 
 /** How `src` is drawn: a monochrome glyph tinted by the tone (`mask`), or full-colour artwork (`image`). */
 export type VisualMode = 'mask' | 'image';
+
+/** A relationship declared by a plugin. Core relationships keep their built-in roles. */
+export type GraphRelationHint = {
+  readonly type: string;
+  readonly role: GraphEdgeRole;
+  readonly first: 'source' | 'target';
+};
+
+/** The visual pack's existing fact selector, retained until the scene has the recorded facts. */
+export type GraphSelector = {
+  readonly field: string;
+  readonly key?: string;
+  readonly op: 'eq' | 'in' | 'present';
+  readonly value?: string | number | boolean;
+  readonly values?: readonly (string | number | boolean)[];
+};
+
+/** The SDK units, plus duration, whose input is milliseconds. */
+export type GraphChipFormat =
+  | 'none'
+  | 'cores'
+  | 'bytes'
+  | 'seconds'
+  | 'count'
+  | 'ratio'
+  | 'percent'
+  | 'bytes_per_second'
+  | 'count_per_second'
+  | 'duration';
+
+export type GraphChipHint = {
+  readonly fact: string;
+  readonly format?: GraphChipFormat;
+  readonly attentionAbove?: number;
+};
+
+export type GraphTypeHint = {
+  readonly target: { readonly provider: string; readonly type: string };
+  readonly when?: readonly GraphSelector[];
+  readonly tier?: number;
+  readonly fold?: { readonly atLeast: number };
+  readonly form?: 'card' | 'dot';
+  readonly groupBy?: { readonly fact: string };
+  readonly chips?: readonly GraphChipHint[];
+};
+
+/** The host has already matched the type. Conditional hints retain their precedence order. */
+export type GraphHints = {
+  readonly relations?: readonly GraphRelationHint[];
+  readonly types?: readonly GraphTypeHint[];
+  readonly lenses?: readonly GraphLens[];
+};
 
 /**
  * A visual the host resolved. Each property is resolved on its own, so any may be absent: the caller's fallback fills the rest.
@@ -20,6 +82,12 @@ export type VisualStyle = {
   readonly tone?: VisualTone | undefined;
   /** What the visual says the object is ("Grafana"), when a rule names it. */
   readonly identity?: string | undefined;
+  /** The one or two letters of a connection, for where it has no glyph and no picture. */
+  readonly letters?: string | undefined;
+  /** The host made it for a connection of which nobody chose anything: `useVisual` answers none for it, and the kit's `Avatar` alone draws it. */
+  readonly auto?: boolean | undefined;
+  /** Present only on a type default, never on a record or connection. */
+  readonly graph?: GraphHints | undefined;
 };
 
 /** The non-default visuals of one record: its own, and its parts' by `<category>/<name>`. Absent: every one is the default. */

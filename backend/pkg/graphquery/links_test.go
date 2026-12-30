@@ -59,6 +59,30 @@ func widget(id, name string, live, refused bool) linktest.Resource {
 	}
 }
 
+// The keys that join two resources of one connection are read while the person does not record it, as those that join it with another connection are.
+func TestAKeyJoinsTwoResourcesOfOneConnectionThatIsNotRecorded(t *testing.T) {
+	root, far := gadget(), widget("part", "part-1", true, false)
+	root.Live, far.Plugin, far.Environment = true, root.Plugin, root.Environment
+	for name, tc := range map[string]struct {
+		refused bool
+		want    []string
+	}{
+		"a far end that the caller reads":        {false, []string{"gadget", "part"}},
+		"a far end that the host's rules refuse": {true, []string{"gadget"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			far.Outside = tc.refused
+			w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, []linktest.Resource{root, far}, 1, access.WithRecording(func(string, string) bool { return false }))
+			clear(w.gate.recorded)
+
+			hood, err := w.read(invocation.NewScope(invocation.KindWindow), "gadget", NeighbourhoodRequest{Up: 1, Down: 1, Links: LinksStrong})
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, nodeIDs(w, hood))
+		})
+	}
+}
+
 // seen is what a caller is shown of a link whose far end it may or may not read.
 type seen string
 
@@ -216,8 +240,14 @@ func compareHiddenHolder(t *testing.T, kind caller, liveRoot bool, recorded, tot
 	hidden := widget("hidden", "000-hidden", recorded == 0 && total != 0, true)
 	read := func(resources []linktest.Resource) Neighbourhood {
 		w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, resources, 1, kind.policy...)
-		hood, err := w.read(kind.scope(), "gadget", NeighbourhoodRequest{Up: 1, Down: 1}, kind.options...)
-		require.NoError(t, err)
+		scope := kind.scope()
+		hood, err := w.read(scope, "gadget", NeighbourhoodRequest{Up: 1, Down: 1}, kind.options...)
+		if caller := scope.Principal().Kind(); liveRoot && (caller == invocation.KindPlugin || caller == invocation.KindAutomation) {
+			require.EqualError(t, err, NotRecorded("c-"+acmeEnv).Error())
+			assert.Empty(t, w.src.asked())
+		} else {
+			require.NoError(t, err)
+		}
 		return hood
 	}
 	a, b := read(append(slices.Clone(shared), hidden)), read(shared)
@@ -315,7 +345,7 @@ func TestAReadOfAnotherInstantSaysWhichLiveEndsItLeftOut(t *testing.T) {
 // that asks the host to list again, and it asks only for the connections the person reads.
 func TestACallSaysWhatTheIndexDoesNotKnowYet(t *testing.T) {
 	w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, []linktest.Resource{gadget(), widget("far", farName, true, false)}, 1)
-	w.src.Follow(graphextract.KeySource{Plugin: "globex", Connection: "c-" + globexEnv, Type: "gadgets", Session: 2, Polled: true})
+	w.src.Follow(graphextract.KeySource{Plugin: "globex", Connection: "c-" + globexEnv, Type: "gadgets", Session: 2, Polled: true}, nil)
 	w.src.left[access.Key{Plugin: "globex", Connection: "c-" + globexEnv}] = []KeyLeft{{Kind: serialKind, Reason: "unresolved", Count: 2}}
 
 	hood, err := w.read(invocation.NewScope(invocation.KindWindow), "gadget", NeighbourhoodRequest{Up: 1, Down: 1}, WithPerson())
@@ -352,7 +382,7 @@ func TestALinkIntoTheHostEnvironmentIsShownToTheHostAlone(t *testing.T) {
 		want   seen
 	}{
 		{"the host", func() *invocation.Scope { return invocation.NewScope(invocation.KindHost) }, nil, seenNamed},
-		{"a window that is not one the host made", func() *invocation.Scope { return invocation.NewScope(invocation.KindWindow) }, nil, seenNothing},
+		{"a window that is not one the host made", func() *invocation.Scope { return invocation.NewScope(invocation.KindWindow) }, []access.Option{access.WithHostWindows(nil)}, seenNothing},
 		{"a plugin", func() *invocation.Scope { return invocation.ForPlugin("acme") }, nil, seenNothing},
 		{"an agent whose policy allows the host's own key", func() *invocation.Scope { return invocation.ForAgent("session-1") }, []access.Option{everyConnection}, seenNothing},
 	} {
@@ -377,7 +407,7 @@ func TestALinkIntoTheHostEnvironmentIsShownToTheHostAlone(t *testing.T) {
 func TestAnAgentThatMayReadBothConnectionsAsksNoConnectionToListAgainAndIsToldNothingOfTheIndex(t *testing.T) {
 	bothConnections := access.WithAgents(accesstest.NewAgents("session-1", access.Key{Plugin: "acme", Connection: "c-" + acmeEnv}, access.Key{Plugin: "globex", Connection: "c-" + globexEnv}))
 	w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, []linktest.Resource{gadget(), widget("far", farName, true, false)}, 1, bothConnections)
-	w.src.Follow(graphextract.KeySource{Plugin: "globex", Connection: "c-" + globexEnv, Type: "gadgets", Session: 2, Polled: true})
+	w.src.Follow(graphextract.KeySource{Plugin: "globex", Connection: "c-" + globexEnv, Type: "gadgets", Session: 2, Polled: true}, nil)
 	w.src.left[access.Key{Plugin: "globex", Connection: "c-" + globexEnv}] = []KeyLeft{{Kind: serialKind, Reason: "unresolved", Count: 2}}
 
 	person, err := w.read(invocation.NewScope(invocation.KindWindow), "gadget", NeighbourhoodRequest{Up: 1, Down: 1, Links: LinksAll}, WithPerson(), WithStubs())
@@ -411,7 +441,7 @@ func TestLinkedConnectionAdmissionPrecedesTheWalkAndCoverage(t *testing.T) {
 			t.Run(fmt.Sprintf("liveRoot=%v/%s", live, deny), func(t *testing.T) {
 				w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, []linktest.Resource{root, widget("far", farName, false, false)}, 1,
 					access.WithRecording(func(plugin, _ string) bool { return deny != "recording" || plugin != "globex" }))
-				w.src.Follow(graphextract.KeySource{Plugin: "globex", Connection: "c-" + globexEnv, Type: "another", Session: 2, Polled: true})
+				w.src.Follow(graphextract.KeySource{Plugin: "globex", Connection: "c-" + globexEnv, Type: "another", Session: 2, Polled: true}, nil)
 				scope := invocation.NewScope(invocation.KindWindow)
 				boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
 					if deny == "boundary" && target.Provider == "globex" {
@@ -419,7 +449,7 @@ func TestLinkedConnectionAdmissionPrecedesTheWalkAndCoverage(t *testing.T) {
 					}
 					return nil
 				}))
-				ctx, err := boundary.Admit(scope.Context(t.Context()), OperationNeighbourhood, invocation.Target{Provider: "acme", Connection: "c-" + acmeEnv})
+				ctx, err := boundary.Admit(linkContext(t.Context(), scope), OperationNeighbourhood, invocation.Target{Provider: "acme", Connection: "c-" + acmeEnv})
 				require.NoError(t, err)
 				answer, err := w.hub.Neighbourhood(ctx, scope.Principal(), NeighbourhoodRequest{Target: w.target(&root), Down: 1}, WithPerson())
 				require.NoError(t, err)
@@ -472,7 +502,7 @@ func TestLinkedPopulationRequiresListedScopeAndType(t *testing.T) {
 				other.Observed = nil
 				other.Unobserved = []access.Unobserved{{Type: far.Type, Reason: access.Refused}}
 			}
-			w.hub.policy = access.New(accesstest.NewSources(near, other))
+			w.hub.policy = linkPolicy(accesstest.NewSources(near, other))
 			answer, err := w.read(invocation.NewScope(invocation.KindWindow), "gadget", NeighbourhoodRequest{Down: 1})
 			require.NoError(t, err)
 			assert.Len(t, answer.Nodes, 1)
@@ -525,7 +555,7 @@ func TestLinkedStallsSkipOnlyThatConnectionAndBackOff(t *testing.T) {
 				admissions := 0
 				switch stall {
 				case "observe":
-					w.hub.policy = access.New(source)
+					w.hub.policy = linkPolicy(source)
 					w.hub.links = binding
 				case "bind":
 					w.hub.links = binding
@@ -602,7 +632,7 @@ func TestLinkedStubLookupListsANamedStallOnce(t *testing.T) {
 			accesstest.Observing("acme", "c-"+acmeEnv, w.envs[acmeEnv], "gadgets"),
 			accesstest.Observing("globex", "c-"+globexEnv, w.envs[globexEnv], "widgets"),
 		)}
-		w.hub.policy = access.New(source)
+		w.hub.policy = linkPolicy(source)
 		extra := WithTargets(invocation.Target{Provider: "globex", Connection: "c-" + globexEnv})
 		for range 2 {
 			answer, err := w.read(invocation.NewScope(invocation.KindWindow), "gadget", NeighbourhoodRequest{Down: 1}, extra, WithStubs())
@@ -741,7 +771,7 @@ func TestLinkedBeyondDoesNotHideAnotherValuesLiveResolution(t *testing.T) {
 	w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, []linktest.Resource{root, far, outside}, 1)
 	other := accesstest.Observing("globex", "c-"+globexEnv, w.envs[globexEnv], outside.Type)
 	other.Observed[0].Scopes = []string{scopeKeyOf("visible")}
-	w.hub.policy = access.New(accesstest.NewSources(accesstest.Observing("acme", "c-"+acmeEnv, w.envs[acmeEnv], root.Type), other))
+	w.hub.policy = linkPolicy(accesstest.NewSources(accesstest.Observing("acme", "c-"+acmeEnv, w.envs[acmeEnv], root.Type), other))
 	answer, err := w.read(invocation.NewScope(invocation.KindWindow), "gadget", NeighbourhoodRequest{Down: 1}, WithStubs())
 	require.NoError(t, err)
 	assert.Len(t, answer.Edges, 2)

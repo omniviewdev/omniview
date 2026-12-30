@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { mountWindow, teardown, type MountedWindow } from './testing';
 
@@ -9,9 +9,14 @@ afterEach(teardown);
 
 const bell = (): HTMLElement => screen.getByRole('button', { name: /^Notifications/ });
 const dialog = (): HTMLElement => screen.getByRole('dialog', { name: 'Notifications' });
-const rows = (): HTMLElement[] => [...dialog().querySelectorAll<HTMLElement>('[data-notices-part="row"]')];
-const toggleOf = (row: HTMLElement | undefined): HTMLElement => row!.querySelector<HTMLElement>('[data-notices-part="rowToggle"]')!;
-const titleOf = (row: HTMLElement | undefined): string => row?.querySelector('[data-notices-part="rowTitle"]')?.textContent.replace(/^[A-Za-z]+: /, '') ?? '';
+const rows = (): HTMLElement[] => [
+  ...dialog().querySelectorAll<HTMLElement>('[data-notices-part="row"]'),
+];
+const toggleOf = (row: HTMLElement | undefined): HTMLElement =>
+  row!.querySelector<HTMLElement>('[data-notices-part="rowToggle"]')!;
+const titleOf = (row: HTMLElement | undefined): string =>
+  row?.querySelector('[data-notices-part="rowTitle"]')?.textContent.replace(/^[A-Za-z]+: /, '') ??
+  '';
 
 async function three(m: MountedWindow): Promise<void> {
   act(() => {
@@ -73,7 +78,18 @@ describe('closing', () => {
     expect(screen.getByRole('button', { name: 'Inside the page' })).toHaveFocus();
   });
 
-  it('stays open for a press inside it, and the bell\'s own press closes it once and does not open it again', async () => {
+  it('gives the focus back to the bell after a press on a place that takes none', async () => {
+    const m = mountWindow();
+    await three(m);
+    await m.user.click(bell());
+    await m.user.click(document.body);
+    expect(screen.queryByRole('dialog', { name: 'Notifications' })).toBeNull();
+    await waitFor(() => {
+      expect(bell()).toHaveFocus();
+    });
+  });
+
+  it("stays open for a press inside it, and the bell's own press closes it once and does not open it again", async () => {
     const m = mountWindow();
     await three(m);
     await m.user.click(bell());
@@ -90,8 +106,14 @@ describe('the list is one stop', () => {
     const m = mountWindow();
     await three(m);
     await m.user.click(bell());
-    const stops = rows().map((row) => [...row.querySelectorAll('button')].map((control) => control.getAttribute('tabindex')));
-    expect(stops).toEqual([['0', '0'], ['-1', '-1'], ['-1', '-1']]);
+    const stops = rows().map((row) =>
+      [...row.querySelectorAll('button')].map((control) => control.getAttribute('tabindex')),
+    );
+    expect(stops).toEqual([
+      ['0', '0'],
+      ['-1', '-1'],
+      ['-1', '-1'],
+    ]);
   });
 
   it('moves between rows with the arrows, Home and End, and the stop goes with the focus', async () => {
@@ -132,7 +154,9 @@ describe('the list is one stop', () => {
     });
     await m.flush();
     expect(titleOf(rows()[0])).toBe('Brand new');
-    const stopped = rows().filter((row) => row.querySelector('button')?.getAttribute('tabindex') === '0');
+    const stopped = rows().filter(
+      (row) => row.querySelector('button')?.getAttribute('tabindex') === '0',
+    );
     expect(stopped.map(titleOf)).toEqual(['Middle']);
   });
 });
@@ -170,7 +194,9 @@ describe('the tools and the Filter menu', () => {
     const m = mountWindow();
     await three(m);
     await m.user.click(bell());
-    const tools = within(within(dialog()).getByRole('group', { name: 'Notification actions' })).getAllByRole('button');
+    const tools = within(
+      within(dialog()).getByRole('group', { name: 'Notification actions' }),
+    ).getAllByRole('button');
     expect(tools.map((tool) => tool.getAttribute('tabindex'))).toEqual(['0', '-1', '-1']);
     tools[0]?.focus();
     await m.user.keyboard('{ArrowRight}');

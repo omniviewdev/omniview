@@ -20,7 +20,7 @@ func TestSVGRasterizesToTransparentSquarePreservingAspect(t *testing.T) {
   <metadata><sodipodi:namedview/></metadata>
   <rect x="10" y="10" width="200" height="100" fill="#ff0000"/>
   <path d="M10 10 a 5 5 0 1 0 10 0" stroke="#000" stroke-width="2" stroke-linecap="round" fill="none"/>
-</svg>`))
+</svg>`), Side)
 	require.NoError(t, err)
 	picture, err := png.Decode(bytes.NewReader(stored(t, d, asset.ID)))
 	require.NoError(t, err)
@@ -32,7 +32,7 @@ func TestSVGRasterizesToTransparentSquarePreservingAspect(t *testing.T) {
 	r, g, _, _ := picture.At(Side-2, Side/2).RGBA()
 	require.Greater(t, r, g, "the viewBox origin maps to the square, not off canvas")
 
-	again, err := d.Put(t.Context(), "", []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 10 200 100"><rect x="10" y="10" width="200" height="100" fill="#ff0000"/><path d="M10 10 a 5 5 0 1 0 10 0" stroke="#000" stroke-width="2" stroke-linecap="round" fill="none"/></svg>`))
+	again, err := d.Put(t.Context(), "", []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 10 200 100"><rect x="10" y="10" width="200" height="100" fill="#ff0000"/><path d="M10 10 a 5 5 0 1 0 10 0" stroke="#000" stroke-width="2" stroke-linecap="round" fill="none"/></svg>`), Side)
 	require.NoError(t, err)
 	require.Equal(t, asset.ID, again.ID, "dropped metadata does not change the stored image")
 }
@@ -41,11 +41,11 @@ func TestSVGWithoutViewBoxUsesItsSize(t *testing.T) {
 	d, err := Open(t.TempDir())
 	require.NoError(t, err)
 	defer d.Close()
-	_, err = d.Put(t.Context(), "a.svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10"/></svg>`))
+	_, err = d.Put(t.Context(), "a.svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10"/></svg>`), Side)
 	require.NoError(t, err)
-	_, err = d.Put(t.Context(), "b.svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="10"/></svg>`))
+	_, err = d.Put(t.Context(), "b.svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="10"/></svg>`), Side)
 	require.ErrorIs(t, err, ErrInvalidImage)
-	_, err = d.Put(t.Context(), "c.svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><text>only text</text></svg>`))
+	_, err = d.Put(t.Context(), "c.svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><text>only text</text></svg>`), Side)
 	require.ErrorIs(t, err, ErrInvalidImage, "nothing visible is drawn")
 }
 
@@ -75,6 +75,36 @@ func TestSVGRefusesActiveAndExternalContent(t *testing.T) {
 	} {
 		_, err := sanitizeSVG([]byte(body))
 		require.ErrorIs(t, err, ErrUnsafe, name)
+	}
+}
+
+func TestSVGGradientIsKnownWhereverItStands(t *testing.T) {
+	const gradient = `<defs><linearGradient id="g" x1="0" y1="0" x2="24" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient></defs>`
+	const shape = `<g><path d="M0 0h24v24H0z" fill="url(#g)"/></g>`
+	const open, end = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">`, `</svg>`
+	before, err := rasterizeSVG([]byte(open+gradient+shape+end), Side)
+	require.NoError(t, err)
+	after, err := rasterizeSVG([]byte(open+shape+gradient+end), Side)
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+}
+
+func TestSVGKeepsNothingOfAPlainDoctype(t *testing.T) {
+	const shape = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24"/></svg>`
+	want, err := sanitizeSVG([]byte(shape))
+	require.NoError(t, err)
+	for _, doctype := range []string{`<!DOCTYPE svg>`, `<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">`} {
+		clean, refused := sanitizeSVG([]byte(`<?xml version="1.0" encoding="utf-8"?>` + "\n" + doctype + shape))
+		require.NoError(t, refused, doctype)
+		require.Equal(t, string(want), string(clean))
+	}
+	for _, doctype := range []string{
+		`<!DOCTYPE html>`, `<!DOCTYPE svg SYSTEM "file:///etc/passwd">`,
+		`<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "https://evil.dev/svg11.dtd">`,
+		`<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [<!ENTITY a "b">]>`,
+	} {
+		_, refused := sanitizeSVG([]byte(doctype + shape))
+		require.ErrorIs(t, refused, ErrUnsafe, doctype)
 	}
 }
 

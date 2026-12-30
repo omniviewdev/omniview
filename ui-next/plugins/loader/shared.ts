@@ -1,4 +1,5 @@
 import type { ElementType, Key } from 'react';
+import { noPluginTelemetry } from '../../telemetry/pluginAttribution';
 import type { SharedSpecifierV1 } from './specifiers';
 
 // How the host serves each shared module (`specifiers.ts`): a function that imports the host's OWN instance on first use. A bundler keeps one
@@ -12,7 +13,7 @@ type JsxRuntime = { readonly jsx: JsxFactory } & Record<string, unknown>;
 
 /**
  * The development JSX runtime a development server's modules import. A production build may replace `react/jsx-dev-runtime` with the production
- * runtime, which has no `jsxDEV`; the same function is made from `jsx` then (the old list does the same, ui/features/plugins/api/shared_dependencies.ts:11-26).
+ * runtime, which has no `jsxDEV`; the same function is made from `jsx` then.
  */
 async function jsxDevRuntime(): Promise<Record<string, unknown>> {
   const development: Record<string, unknown> = await import('react/jsx-dev-runtime');
@@ -21,7 +22,10 @@ async function jsxDevRuntime(): Promise<Record<string, unknown>> {
   }
 
   const production: JsxRuntime = await import('react/jsx-runtime');
-  const jsxDEV: JsxFactory = (type, props, key) => (key === undefined ? production.jsx(type, props) : production.jsx(type, Object.assign({}, props, { key })));
+  const jsxDEV: JsxFactory = (type, props, key) =>
+    key === undefined
+      ? production.jsx(type, props)
+      : production.jsx(type, Object.assign({}, props, { key }));
   return { ...production, jsxDEV };
 }
 
@@ -31,7 +35,8 @@ export const SHARED_V1: Readonly<Record<SharedSpecifierV1, Loader>> = {
   'react/compiler-runtime': async () => import('react/compiler-runtime'),
   'react/jsx-dev-runtime': jsxDevRuntime,
   '@omniviewdev/kit': async () => import('@omniviewdev/kit'),
-  // The curated entry, never the runtime's barrel: a dynamic import of the barrel would put the previous UI library into this build (specifiers.ts).
+  '@omniviewdev/kit/cells': async () => import('@omniviewdev/kit/cells'),
+  // The curated entry, never the runtime's own root entry, which is the host's (specifiers.ts).
   [UI_RUNTIME_V2]: async () => import('@omniviewdev/runtime/ui/v2'),
 };
 
@@ -43,10 +48,15 @@ export type SharedRegistry = Pick<typeof System, 'register' | 'addImportMap'>;
 
 const registered = new WeakSet<Record<string, unknown>>();
 
-/** What a page is given when no plugin owns it: the call that acts for a plugin is left out (`importBundle.ts` gives a page load its own, bound to its plugin). */
+/** What a page is given when no plugin owns it: the calls that act for a plugin are left out, and `telemetry()` answers a frozen handle that records nothing (`importBundle.ts` gives a page load its own of both, bound to its plugin). */
 async function unscopedRuntime(): Promise<Record<string, unknown>> {
-  const { callAction: _ownerAction, ...unscoped } = await SHARED_V1[UI_RUNTIME_V2]();
-  return unscoped;
+  const {
+    callAction: _ownerAction,
+    runAction: _ownerRun,
+    ...unscoped
+  } = await SHARED_V1[UI_RUNTIME_V2]();
+  const handle = noPluginTelemetry('');
+  return { ...unscoped, telemetry: () => handle };
 }
 
 /** Registers every shared name in `registry` and maps the bare specifiers to them. Once per registry. */

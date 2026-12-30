@@ -107,7 +107,8 @@ describe('formatUnit', () => {
     // as it does every other number (`1,023.5 GiB`); the oracle groups it too.
     const mock = (bytes: number): string => {
       const grouped = (value: number) => Math.round(value).toLocaleString('en-US');
-      const decimal = (value: number) => Number(value.toFixed(1)).toLocaleString('en-US', { maximumFractionDigits: 1 });
+      const decimal = (value: number) =>
+        Number(value.toFixed(1)).toLocaleString('en-US', { maximumFractionDigits: 1 });
       if (bytes >= KIB ** 4) {
         return `${decimal(bytes / KIB ** 4)} TiB`;
       }

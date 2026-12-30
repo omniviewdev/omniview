@@ -1,21 +1,43 @@
 import type { PopoverWidth } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
-import { HOST_OWNER, OFFER_ORDER, PLACEMENTS, PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v1';
-import type { ArrangedItem, ChromeLayoutSnapshot, ChromeLayoutStore } from '../../../page/columnLayout';
+import {
+  HOST_OWNER,
+  OFFER_ORDER,
+  PLACEMENTS,
+  PLACEMENTS_BY_KIND,
+} from '@omniviewdev/runtime/internal/extensions-v2';
+import type {
+  ArrangedItem,
+  ChromeLayoutSnapshot,
+  ChromeLayoutStore,
+} from '../../../page/columnLayout';
 import { line } from '../../../shell/core/notices/text';
-import { EXTENSION_INPUT_CHANGED, type ExtensionAuthority, type ExtensionBinding, type ExtensionDemand, type ExtensionOutlet, type ExtensionPlacement } from '../extensionAuthority';
-import { commandKey } from '../extensionCommand';
-import { commandActionOf, openViewActionOf } from '../extensionDeclarations';
-import { messageOf, tell } from '../extensionDiagnostics';
-import type { MenuActs } from '../extensionMenu';
-import type { ExtensionMenuNavigation } from '../extensionMenuNavigation';
-import { arranged, hintOf, type Arranged } from '../extensionOrder';
-import { EXTENSION_DEADLINE_MS, loadExtensionFeature, type Feature } from '../extensionRoleLoader';
+import {
+  EXTENSION_INPUT_CHANGED,
+  type ExtensionAuthority,
+  type ExtensionBinding,
+  type ExtensionDemand,
+  type ExtensionOutlet,
+  type ExtensionPlacement,
+} from '../extensions/extensionAuthority';
+import { commandKey } from '../extensions/extensionCommand';
+import { commandActionOf, openViewActionOf } from '../extensions/extensionDeclarations';
+import { messageOf, tell } from '../extensions/extensionDiagnostics';
+import type { MenuActs } from '../extensions/extensionMenu';
+import type { ExtensionMenuNavigation } from '../extensions/extensionMenuNavigation';
+import { arranged, hintOf, type Arranged } from '../extensions/extensionOrder';
+import {
+  EXTENSION_DEADLINE_MS,
+  loadExtensionFeature,
+  type Feature,
+} from '../extensions/extensionRoleLoader';
 import { arrangeBar, arrangementOf, chromeItemsOf } from './arrange';
 import type { ChromeFacts, ChromeFactsStore } from './chromeFacts';
-import type { HostBarSpec, HostItemStore } from './hostItems';
-import { sameFace } from './face';
-import { readItem, refusal, type BarFace, type ItemPlacement, type ItemRead } from './itemResult';
+import type { HostBarSpec, HostItemStore } from '../../../shell/chrome/hostItems';
+import { sameFace } from '../../../shell/chrome/face';
+import { readItem, refusal, type ItemRead } from './itemResult';
+import { type BarFace, type ItemPlacement } from '../../../shell/chrome/itemFace';
+import { addListener } from '../../../listen';
 
 // The items of the window's bars (the status bar and the top row): what plugins offer at the host's points `host/status-bar` and `host/top-bar`, kept live, and what the host itself says (`hostItems.tsx`), as one set of entries for each bar, in the order a
 // person arranged. One controller for the window, no React: the shell reads it as an external store. It owns, for every placement of the catalogue that takes items, one lease of the extension authority (so a placement added to the catalogue needs no code here),
@@ -196,7 +218,10 @@ function afterPaint(then: () => void): () => void {
 }
 
 const pressOf = ({ declaration }: ExtensionBinding, openable: boolean): BarEntry['press'] => {
-  if (commandActionOf(declaration) !== undefined || (openViewActionOf(declaration) !== undefined && openable)) {
+  if (
+    commandActionOf(declaration) !== undefined ||
+    (openViewActionOf(declaration) !== undefined && openable)
+  ) {
     return 'press';
   }
 
@@ -235,7 +260,14 @@ class Items implements ItemController {
   #queued = false;
   #disposed = false;
 
-  constructor({ authority, facts, layouts, hostItems, command, navigation }: ItemControllerOptions) {
+  constructor({
+    authority,
+    facts,
+    layouts,
+    hostItems,
+    command,
+    navigation,
+  }: ItemControllerOptions) {
     this.#authority = authority;
     this.#layouts = layouts;
     this.#hostItems = hostItems;
@@ -246,10 +278,26 @@ class Items implements ItemController {
     this.#hidden = document.hidden;
     this.#waiting = layouts.waiting();
     this.#slots = PLACEMENTS_BY_KIND.item.map((placement): Slot => ({
-      placement, point: `${HOST_OWNER}/${PLACEMENTS[placement].hostPoint.id}`, place: `chrome/${placement}`, holder: {}, token: undefined,
-      list: NO_ITEMS, held: undefined, items: new Map(), view: NO_VIEW,
+      placement,
+      point: `${HOST_OWNER}/${PLACEMENTS[placement].hostPoint.id}`,
+      place: `chrome/${placement}`,
+      holder: {},
+      token: undefined,
+      list: NO_ITEMS,
+      held: undefined,
+      items: new Map(),
+      view: NO_VIEW,
     }));
-    this.#bars = new Map(this.#slots.map((slot) => [slot.placement, { subscribe: this.#subscribe, ids: () => slot.view.ids, entry: (id: string) => slot.view.entries.get(id) }]));
+    this.#bars = new Map(
+      this.#slots.map((slot) => [
+        slot.placement,
+        {
+          subscribe: this.#subscribe,
+          ids: () => slot.view.ids,
+          entry: (id: string) => slot.view.entries.get(id),
+        },
+      ]),
+    );
     this.#stops.push(
       facts.subscribe(this.#onFacts),
       layouts.subscribe(this.#onLayout),
@@ -338,12 +386,8 @@ class Items implements ItemController {
     console.error(`[placements] ${id} at ${placement} failed to render`, error);
   }
 
-  readonly #subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => {
-      this.#listeners.delete(listener);
-    };
-  };
+  readonly #subscribe = (listener: () => void): (() => void) =>
+    addListener(this.#listeners, listener);
 
   // ── the window ───────────────────────────────────────────────────────────────
 
@@ -416,7 +460,17 @@ class Items implements ItemController {
 
   /** What a bar's lease is placed as: the host's point, no connection and no scope key of its own, and the facts as they are. */
   #outlet({ point, placement, place }: Slot): ExtensionOutlet {
-    return { point, owner: HOST_OWNER, placement, ready: true, visible: true, visit: this.#visit, subject: HOST_OWNER, place, context: this.#facts };
+    return {
+      point,
+      owner: HOST_OWNER,
+      placement,
+      ready: true,
+      visible: true,
+      visit: this.#visit,
+      subject: HOST_OWNER,
+      place,
+      context: this.#facts,
+    };
   }
 
   /** The leases, with the facts as they are. Placing one again with the same visit keeps it and checks every demand of it: the authority ends the ones whose input is not what it was (`EXTENSION_INPUT_CHANGED`). */
@@ -437,7 +491,8 @@ class Items implements ItemController {
     }
 
     const lease = this.#authority.setPlacement({}, this.#outlet(slot));
-    const demand = lease === undefined ? undefined : this.#authority.beginDemand(lease, item.binding);
+    const demand =
+      lease === undefined ? undefined : this.#authority.beginDemand(lease, item.binding);
     if (lease === undefined || demand === undefined) {
       end();
       if (lease !== undefined) {
@@ -545,12 +600,25 @@ class Items implements ItemController {
       for (const binding of eligible) {
         let item = slot.items.get(binding);
         if (item === undefined) {
-          const key = commandActionOf(binding.declaration) === undefined ? undefined : commandKey(binding, { subject: HOST_OWNER });
+          const key =
+            commandActionOf(binding.declaration) === undefined
+              ? undefined
+              : commandKey(binding, { subject: HOST_OWNER });
           const opens = openViewActionOf(binding.declaration) !== undefined;
           item = {
-            binding, placement: slot.placement, shown: BLANK, want: BLANK, at: 0, run: undefined, entry: undefined, reported: undefined,
+            binding,
+            placement: slot.placement,
+            shown: BLANK,
+            want: BLANK,
+            at: 0,
+            run: undefined,
+            entry: undefined,
+            reported: undefined,
             // Where it opens is asked of the window with what every bar shows, at the end of this.
-            key, busy: key !== undefined && this.#command.commands.running(key), opens, openable: false,
+            key,
+            busy: key !== undefined && this.#command.commands.running(key),
+            opens,
+            openable: false,
           };
           slot.items.set(binding, item);
         }
@@ -574,9 +642,13 @@ class Items implements ItemController {
 
     const run: Run = { demand, ended: false, answered: false, began: 0, deadline: undefined };
     item.run = run;
-    demand.signal.addEventListener('abort', () => {
-      this.#ended(item, run);
-    }, { once: true });
+    demand.signal.addEventListener(
+      'abort',
+      () => {
+        this.#ended(item, run);
+      },
+      { once: true },
+    );
     void this.#start(item, run);
   }
 
@@ -649,7 +721,12 @@ class Items implements ItemController {
 
   async #load(item: Item, run: Run): Promise<Feature | undefined> {
     try {
-      return await loadExtensionFeature(this.#authority, run.demand, item.binding.declaration.id, run.demand.signal);
+      return await loadExtensionFeature(
+        this.#authority,
+        run.demand,
+        item.binding.declaration.id,
+        run.demand.signal,
+      );
     } catch {
       // The loader said why it failed, in the record of the offer; a demand that was withdrawn meanwhile is nobody's failure.
       if (this.#live(run)) {
@@ -672,9 +749,13 @@ class Items implements ItemController {
     this.#arm();
     let returned: unknown;
     try {
-      returned = feature(demand.input, (value: unknown) => {
-        this.#emitted(item, run, value);
-      }, demand.signal);
+      returned = feature(
+        demand.input,
+        (value: unknown) => {
+          this.#emitted(item, run, value);
+        },
+        demand.signal,
+      );
     } catch (thrown) {
       this.#fail(item, run, thrown);
       return;
@@ -724,7 +805,10 @@ class Items implements ItemController {
     run.answered = true;
     run.deadline = undefined;
     item.reported = undefined;
-    this.#want(item, read.face === undefined ? BLANK : Object.freeze({ face: read.face, failed: false }));
+    this.#want(
+      item,
+      read.face === undefined ? BLANK : Object.freeze({ face: read.face, failed: false }),
+    );
   }
 
   /** A failure of stage `evaluate`, said once in the record of the offer for as long as it is the same, and drawn as the item's failure look. The `watch` is left running: a later valid value ends it. */
@@ -754,7 +838,9 @@ class Items implements ItemController {
       return undefined;
     }
 
-    return item.shown.face !== undefined && item.want.face !== undefined ? item.at + ITEM_REPAINT_MS : now;
+    return item.shown.face !== undefined && item.want.face !== undefined
+      ? item.at + ITEM_REPAINT_MS
+      : now;
   }
 
   /** The one thing the controller waits for: a frame when something may be shown now, else a timer for the earliest of what may be shown later and a first value's deadline, else nothing. */
@@ -840,7 +926,13 @@ class Items implements ItemController {
 
         const due = this.#due(item, now);
         // What is shown is rechecked at display: a face of a demand that does not hold is nobody's.
-        if (due === undefined || due > now || (item.want.face !== undefined && item.run !== undefined && !this.#authority.current(item.run.demand))) {
+        if (
+          due === undefined ||
+          due > now ||
+          (item.want.face !== undefined &&
+            item.run !== undefined &&
+            !this.#authority.current(item.run.demand))
+        ) {
           continue;
         }
 
@@ -865,7 +957,14 @@ class Items implements ItemController {
 
   #entryOf(item: Item): BarEntry {
     const { binding, shown } = item;
-    item.entry ??= Object.freeze({ id: binding.offer, label: line(binding.declaration.label, 256), face: shown.face, failed: shown.failed, press: pressOf(binding, item.openable), busy: item.busy });
+    item.entry ??= Object.freeze({
+      id: binding.offer,
+      label: line(binding.declaration.label, 256),
+      face: shown.face,
+      failed: shown.failed,
+      press: pressOf(binding, item.openable),
+      busy: item.busy,
+    });
     return item.entry;
   }
 
@@ -874,8 +973,15 @@ class Items implements ItemController {
     if (entry === undefined) {
       const { press } = spec;
       entry = Object.freeze({
-        id: spec.id, label: spec.label, face: spec.face, failed: false, press: press === undefined ? 'none' : press.kind, busy: false,
-        ...(press?.kind === 'popover' ? { content: press.content, ...(press.width === undefined ? {} : { width: press.width }) } : {}),
+        id: spec.id,
+        label: spec.label,
+        face: spec.face,
+        failed: false,
+        press: press === undefined ? 'none' : press.kind,
+        busy: false,
+        ...(press?.kind === 'popover'
+          ? { content: press.content, ...(press.width === undefined ? {} : { width: press.width }) }
+          : {}),
       });
       this.#hostEntries.set(spec, entry);
     }
@@ -887,11 +993,17 @@ class Items implements ItemController {
   #commit(): void {
     let changed = false;
     for (const slot of this.#slots) {
-      const candidates: Array<{ readonly id: string; readonly hint: number; readonly entry: BarEntry }> = [];
+      const candidates: Array<{
+        readonly id: string;
+        readonly hint: number;
+        readonly entry: BarEntry;
+      }> = [];
       for (const item of slot.items.values()) {
         const busy = item.key !== undefined && this.#command.commands.running(item.key);
         // Somewhere to open the view it names: in the sidebar the window has mounted, for the connection of the tab on screen.
-        const openable = item.opens && this.#navigation.current()?.canOpenSidebar(item.binding, this.#facts.connection) === true;
+        const openable =
+          item.opens &&
+          this.#navigation.current()?.canOpenSidebar(item.binding, this.#facts.connection) === true;
         if (busy !== item.busy || openable !== item.openable) {
           item.busy = busy;
           item.openable = openable;
@@ -899,18 +1011,34 @@ class Items implements ItemController {
         }
 
         if (item.shown.face !== undefined || item.shown.failed) {
-          candidates.push({ id: item.binding.offer, hint: hintOf(item.binding.declaration), entry: this.#entryOf(item) });
+          candidates.push({
+            id: item.binding.offer,
+            hint: hintOf(item.binding.declaration),
+            entry: this.#entryOf(item),
+          });
         }
       }
 
       for (const spec of this.#hostItems.items(slot.placement)) {
-        candidates.push({ id: spec.id, hint: spec.order ?? OFFER_ORDER.default, entry: this.#hostEntryOf(spec) });
+        candidates.push({
+          id: spec.id,
+          hint: spec.order ?? OFFER_ORDER.default,
+          entry: this.#hostEntryOf(spec),
+        });
       }
 
       const ordered = arrangeBar(candidates, slot.held, slot.placement);
-      const same = ordered.length === slot.view.ids.length && ordered.every(({ id, entry }, i) => slot.view.ids[i] === id && slot.view.entries.get(id) === entry);
+      const same =
+        ordered.length === slot.view.ids.length &&
+        ordered.every(
+          ({ id, entry }, i) => slot.view.ids[i] === id && slot.view.entries.get(id) === entry,
+        );
       if (!same) {
-        const ids = ordered.length === slot.view.ids.length && ordered.every(({ id }, i) => slot.view.ids[i] === id) ? slot.view.ids : Object.freeze(ordered.map(({ id }) => id));
+        const ids =
+          ordered.length === slot.view.ids.length &&
+          ordered.every(({ id }, i) => slot.view.ids[i] === id)
+            ? slot.view.ids
+            : Object.freeze(ordered.map(({ id }) => id));
         slot.view = { ids, entries: new Map(ordered.map(({ id, entry }) => [id, entry])) };
         changed = true;
       }

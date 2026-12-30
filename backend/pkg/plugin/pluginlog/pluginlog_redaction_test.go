@@ -13,9 +13,8 @@ import (
 // A plugin's stderr is plugin-authored text: an upstream error that echoes a
 // request header, a debug line that prints its configuration. Stream.Write is
 // the only place that text enters the host, so it is where credentials have to
-// go. Everything downstream of it (the rotated file, the ring buffer the UI
-// reads with GetLogs and SearchLogs, the live event and the OTel shipping sink)
-// is fed from the same bytes.
+// go. Everything downstream of it (the rotated file, the ring buffer and the OTel
+// shipping sink) is fed from the same bytes.
 
 const (
 	leakedBearer   = "Authorization: Bearer abc123def456ghi789"
@@ -47,10 +46,8 @@ func TestStreamRedactsCredentialsBeforeEverySink(t *testing.T) {
 	}
 	defer mgr.Close()
 
-	var emitted, shipped []LogEntry
-	mgr.OnEmit(func(e LogEntry) { emitted = append(emitted, e) })
+	var shipped []LogEntry
 	mgr.OnRemote(func(e LogEntry) { shipped = append(shipped, e) })
-	mgr.Subscribe("alpha")
 
 	line := leakingLine()
 	n, err := mgr.Stream("alpha").Write([]byte(line))
@@ -65,11 +62,10 @@ func TestStreamRedactsCredentialsBeforeEverySink(t *testing.T) {
 	requireNoLeak(t, "plugin.alpha.log", string(raw))
 
 	buffered := mgr.GetLogs("alpha", 0)
-	if len(buffered) != 1 || len(emitted) != 1 || len(shipped) != 1 {
-		t.Fatalf("one line must reach the buffer, the UI event and the shipping sink once each: %d, %d, %d",
-			len(buffered), len(emitted), len(shipped))
+	if len(buffered) != 1 || len(shipped) != 1 {
+		t.Fatalf("one line must reach the buffer and the shipping sink once each: %d, %d", len(buffered), len(shipped))
 	}
-	sinks := map[string]LogEntry{"GetLogs": buffered[0], "UI event": emitted[0], "shipping sink": shipped[0]}
+	sinks := map[string]LogEntry{"GetLogs": buffered[0], "shipping sink": shipped[0]}
 	for where, entry := range sinks {
 		requireNoLeak(t, where, entry.Message)
 		// The line is still a line: its fields are parsed, and the text around the
@@ -78,14 +74,6 @@ func TestStreamRedactsCredentialsBeforeEverySink(t *testing.T) {
 		if !structured || !strings.Contains(entry.Message, "request failed") {
 			t.Errorf("%s lost the structure of the line: %+v", where, entry)
 		}
-	}
-
-	matches, err := mgr.SearchLogs("alpha", "hunter2|abc123def456ghi789")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(matches) != 0 {
-		t.Errorf("SearchLogs finds a credential that was supposed to be gone: %+v", matches)
 	}
 }
 

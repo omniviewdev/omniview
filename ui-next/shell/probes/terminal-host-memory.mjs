@@ -3,7 +3,7 @@
 // of the stream is written here by hand, with the frame table of the protocol written out again in literal numbers, over a plain TCP socket that speaks the WebSocket of the server build (`/wails/stream/ws?name=terminal`). The socket
 // is a raw one on purpose: a reader that stalls has to stop reading the kernel's buffer, so that the host's `Send` really parks, and a WebSocket client library gives no such control.
 //
-// Every case starts a host of its own (a fresh HOME, a free port, no plugin installed, the pid of the child this tool spawned), makes a channel terminal through the bound call `CreateTerminal` (`launch.channel`, which answers the
+// Every case starts a host of its own (a fresh HOME, a free port, no plugin installed, the pid of the child this tool spawned), makes a terminal through the bound call `CreateTerminal` (which answers the
 // capability) with the user's shell, attaches with the capability, types `exec yes` into it (the host runs only known shells, so `yes` cannot be the terminal's command), and takes one sample a second of the host process's resident set (`ps -o rss= -p <pid>`) for --seconds, with the bytes the reader has received.
 //
 //   node ui-next/shell/probes/terminal-host-memory.mjs                                     the cases a, b, c and d, 30 s each, with 20 s of stall in d
@@ -14,7 +14,7 @@
 //   --stall=20       case d: seconds the reader stalls, after --stall-at seconds of reading
 //   --stall-at=2     case d: seconds of reading before the stall begins
 //   --limit-mib=100  the acceptance of #693: the most the resident set may pass its start by. The report says PASS or FAIL against it in the `memory` column, and the exit code does not depend on it; the `integrity` column (the flood ran, every byte and offset exact, exactly one gap in case d) does set the exit code
-//   --server=<path>  the host's binary (default bin/Omniview-server, which `OMNIVIEW_UI=next GOWORK=off GOFLAGS= GOTOOLCHAIN=local task build:server` builds)
+//   --server=<path>  the host's binary (default bin/Omniview-server, which `GOWORK=off GOFLAGS= GOTOOLCHAIN=local task build:server` builds)
 //   --json=<file>    every sample of every case, and the figures, as JSON
 //
 // The cases:
@@ -61,7 +61,10 @@ const { values: flags } = parseArgs({
 
 function number(name, least) {
   const value = Number(flags[name]);
-  if (!Number.isFinite(value) || value < least) throw new Error(`--${name} must be a number of at least ${String(least)}, it is ${JSON.stringify(flags[name])}`);
+  if (!Number.isFinite(value) || value < least)
+    throw new Error(
+      `--${name} must be a number of at least ${String(least)}, it is ${JSON.stringify(flags[name])}`,
+    );
   return value;
 }
 
@@ -69,11 +72,21 @@ const SECONDS = Math.floor(number('seconds', 1));
 const STALL = number('stall', 1);
 const STALL_AT = number('stall-at', 1);
 const LIMIT_MIB = number('limit-mib', 0);
-const CASES = { a: 'reads, never acknowledges', b: 'reads and acknowledges', c: 'two terminals, the second never reads', d: `reads ${String(STALL_AT)} s, stalls ${String(STALL)} s, resumes` };
+const CASES = {
+  a: 'reads, never acknowledges',
+  b: 'reads and acknowledges',
+  c: 'two terminals, the second never reads',
+  d: `reads ${String(STALL_AT)} s, stalls ${String(STALL)} s, resumes`,
+};
 const CASE_IDS = flags.cases.split(',').map((id) => id.trim());
-for (const id of CASE_IDS) if (CASES[id] === undefined) throw new Error(`--cases names a, b, c and d, it has ${JSON.stringify(id)}`);
+for (const id of CASE_IDS)
+  if (CASES[id] === undefined)
+    throw new Error(`--cases names a, b, c and d, it has ${JSON.stringify(id)}`);
 // The reader pauses right after the sample of second floor(stall-at) and resumes at its own deadline, --stall seconds later, which the loop wakes for in the middle of a wait: that is at about floor(stall-at) + stall, and it has to be at most SECONDS - 1, so that a whole second and a sample follow the resume.
-if (CASE_IDS.includes('d') && Math.floor(STALL_AT) + Math.ceil(STALL) > SECONDS - 1) throw new Error(`--stall-at (${String(STALL_AT)}) and --stall (${String(STALL)}) leave no sample after the resume inside --seconds (${String(SECONDS)})`);
+if (CASE_IDS.includes('d') && Math.floor(STALL_AT) + Math.ceil(STALL) > SECONDS - 1)
+  throw new Error(
+    `--stall-at (${String(STALL_AT)}) and --stall (${String(STALL)}) leave no sample after the resume inside --seconds (${String(SECONDS)})`,
+  );
 
 const EXEC_SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/plugin/exec.ServiceWrapper';
 const PROMPT = 'READY> ';
@@ -111,7 +124,10 @@ async function uptime() {
 /** The resident set of one process in KiB, as `ps -o rss= -p <pid>` says; null when the process is not there. */
 async function rssOf(pid) {
   try {
-    const value = Number.parseInt((await exec('ps', ['-o', 'rss=', '-p', String(pid)])).stdout.trim(), 10);
+    const value = Number.parseInt(
+      (await exec('ps', ['-o', 'rss=', '-p', String(pid)])).stdout.trim(),
+      10,
+    );
     return Number.isFinite(value) ? value : null;
   } catch {
     return null;
@@ -155,7 +171,16 @@ async function startHost(work) {
   const port = await freePort();
   const { PATH, TMPDIR, LANG, USER } = process.env;
   const child = spawn(flags.server, [], {
-    env: { PATH, TMPDIR, LANG, USER, HOME: home, OMNIVIEW_CHANNEL: 'feature-ui-next', WAILS_SERVER_HOST: '127.0.0.1', WAILS_SERVER_PORT: String(port) },
+    env: {
+      PATH,
+      TMPDIR,
+      LANG,
+      USER,
+      HOME: home,
+      OMNIVIEW_CHANNEL: 'feature-ui-next',
+      WAILS_SERVER_HOST: '127.0.0.1',
+      WAILS_SERVER_PORT: String(port),
+    },
     stdio: ['ignore', 'ignore', 'ignore'],
   });
   const exited = new Promise((resolve) => {
@@ -167,14 +192,26 @@ async function startHost(work) {
       resolve({ code: null, signal: null });
     });
   });
-  if (child.pid === undefined) throw new Error(`the host could not be started (OMNIVIEW_UI=next GOWORK=off GOFLAGS= GOTOOLCHAIN=local task build:server builds ${flags.server})`);
+  if (child.pid === undefined)
+    throw new Error(
+      `the host could not be started (GOWORK=off GOFLAGS= GOTOOLCHAIN=local task build:server builds ${flags.server})`,
+    );
   live.add(child.pid);
   const host = { child, pid: child.pid, port, exited };
   const deadline = Date.now() + 60_000;
   try {
     for (;;) {
-      if (child.exitCode !== null || child.signalCode !== null) throw new Error('the host exited while starting');
-      if (await fetch(`http://127.0.0.1:${String(port)}/`, { signal: AbortSignal.timeout(10_000) }).then((response) => response.ok, () => false)) return host;
+      if (child.exitCode !== null || child.signalCode !== null)
+        throw new Error('the host exited while starting');
+      if (
+        await fetch(`http://127.0.0.1:${String(port)}/`, {
+          signal: AbortSignal.timeout(10_000),
+        }).then(
+          (response) => response.ok,
+          () => false,
+        )
+      )
+        return host;
       if (Date.now() >= deadline) throw new Error('the host did not answer in 60 s');
       await sleep(250);
     }
@@ -196,7 +233,15 @@ async function stopHost(host) {
     outcome = await Promise.race([host.exited, sleep(5000).then(() => null)]);
   }
 
-  return { exit: outcome === null ? 'did not exit' : `code ${String(outcome.code)} signal ${String(outcome.signal)}`, killed, seconds: round((Date.now() - before) / 1000), gone: !isAlive(host.pid) };
+  return {
+    exit:
+      outcome === null
+        ? 'did not exit'
+        : `code ${String(outcome.code)} signal ${String(outcome.signal)}`,
+    killed,
+    seconds: round((Date.now() - before) / 1000),
+    gone: !isAlive(host.pid),
+  };
 }
 
 /** A bound call as the page's runtime makes one, by name: the answer parsed, or an error with the method's name and the status (never the arguments, which can hold a capability). */
@@ -205,18 +250,30 @@ async function call(port, method, ...args) {
   const response = await fetch(`http://127.0.0.1:${String(port)}/wails/runtime`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-wails-client-id': 'host-memory' },
-    body: JSON.stringify({ object: 0, method: 0, args: { 'call-id': `host-memory-${method}-${Date.now()}`, methodName: `${EXEC_SERVICE}.${method}`, args } }),
+    body: JSON.stringify({
+      object: 0,
+      method: 0,
+      args: {
+        'call-id': `host-memory-${method}-${Date.now()}`,
+        methodName: `${EXEC_SERVICE}.${method}`,
+        args,
+      },
+    }),
     signal,
   });
   const text = await response.text();
-  if (response.status !== 200) throw new Error(`${method} was answered ${String(response.status)}: ${text.replaceAll(/[A-Za-z0-9_-]{43}/g, '<43 characters>')}`);
+  if (response.status !== 200)
+    throw new Error(
+      `${method} was answered ${String(response.status)}: ${text.replaceAll(/[A-Za-z0-9_-]{43}/g, '<43 characters>')}`,
+    );
   return text === '' ? null : JSON.parse(text);
 }
 
 /** A channel terminal with the user's shell (the host runs no other program: a command that is not a known shell is refused `SHELL_UNSUPPORTED`): the answer carries the capability, which stays inside this tool. */
 async function createChannelTerminal(port) {
-  const session = await call(port, 'CreateTerminal', {}, { channel: true, cols: 100, rows: 30 });
-  if (typeof session?.cap !== 'string' || session.cap.length === 0) throw new Error('CreateTerminal answered no capability');
+  const session = await call(port, 'CreateTerminal', {}, { cols: 100, rows: 30 });
+  if (typeof session?.cap !== 'string' || session.cap.length === 0)
+    throw new Error('CreateTerminal answered no capability');
   return session.cap;
 }
 
@@ -224,7 +281,12 @@ async function createChannelTerminal(port) {
 function clientFrame(payload) {
   const mask = randomBytes(4);
   const size = payload.length;
-  const head = size < 126 ? Buffer.from([0x82, 0x80 | size]) : size < 65_536 ? Buffer.from([0x82, 0x80 | 126, size >> 8, size & 0xff]) : undefined;
+  const head =
+    size < 126
+      ? Buffer.from([0x82, 0x80 | size])
+      : size < 65_536
+        ? Buffer.from([0x82, 0x80 | 126, size >> 8, size & 0xff])
+        : undefined;
   if (head === undefined) throw new Error('a frame of this tool is at most 64 KiB');
   const body = Buffer.allocUnsafe(size);
   for (let index = 0; index < size; index += 1) body[index] = payload[index] ^ mask[index % 4];
@@ -243,7 +305,9 @@ async function openStream(port, cap, { ack }) {
     socket.once('error', reject);
   });
   const key = randomBytes(16).toString('base64');
-  socket.write(`GET /wails/stream/ws?name=terminal HTTP/1.1\r\nHost: 127.0.0.1:${String(port)}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n\r\n`);
+  socket.write(
+    `GET /wails/stream/ws?name=terminal HTTP/1.1\r\nHost: 127.0.0.1:${String(port)}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n\r\n`,
+  );
   const stream = {
     socket,
     ack,
@@ -323,7 +387,8 @@ async function openStream(port, cap, { ack }) {
         }
       } else {
         const phase = (offset - stream.floodStart) % 3;
-        if (!PATTERN.subarray(phase, phase + bytes.length).equals(bytes)) stream.badBytes += bytes.length;
+        if (!PATTERN.subarray(phase, phase + bytes.length).equals(bytes))
+          stream.badBytes += bytes.length;
       }
 
       if (stream.ack) {
@@ -344,7 +409,10 @@ async function openStream(port, cap, { ack }) {
         stream.next = to;
       }
     } else if (type === ENDED || type === TAKEN_OVER || type === NOT_FOUND) {
-      stream.ended = { type: `0x${type.toString(16)}`, body: type === ENDED ? frame.subarray(1).toString('utf8') : '' };
+      stream.ended = {
+        type: `0x${type.toString(16)}`,
+        body: type === ENDED ? frame.subarray(1).toString('utf8') : '',
+      };
       readyReject(new Error(`the host sent ${stream.ended.type} before ready was taken`));
     }
   };
@@ -394,7 +462,9 @@ async function openStream(port, cap, { ack }) {
         return;
       }
 
-      const accept = createHash('sha1').update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
+      const accept = createHash('sha1')
+        .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+        .digest('base64');
       if (!head.includes(accept)) {
         readyReject(new Error('the upgrade answer has not the accept key of this request'));
         socket.destroy();
@@ -430,9 +500,12 @@ async function openStream(port, cap, { ack }) {
   // The caller has no handle until this returns, so a failed open destroys the socket itself; the timer is cleared on either outcome.
   const timer = new AbortController();
   try {
-    stream.readyFrame = await Promise.race([readyPromise, delay(30_000, undefined, { signal: timer.signal }).then(() => {
-      throw new Error('no ready in 30 s');
-    })]);
+    stream.readyFrame = await Promise.race([
+      readyPromise,
+      delay(30_000, undefined, { signal: timer.signal }).then(() => {
+        throw new Error('no ready in 30 s');
+      }),
+    ]);
   } catch (error) {
     socket.destroy();
     throw error;
@@ -447,9 +520,14 @@ async function openStream(port, cap, { ack }) {
 async function flooded(stream, what) {
   const timer = new AbortController();
   try {
-    await Promise.race([stream.flooding, delay(30_000, undefined, { signal: timer.signal }).then(() => {
-      throw new Error(`workload setup failed: no output of \`yes\` on ${what} in 30 s (the shell did not show the prompt \`${PROMPT.trim()}\`, or did not run \`exec yes\`)`);
-    })]);
+    await Promise.race([
+      stream.flooding,
+      delay(30_000, undefined, { signal: timer.signal }).then(() => {
+        throw new Error(
+          `workload setup failed: no output of \`yes\` on ${what} in 30 s (the shell did not show the prompt \`${PROMPT.trim()}\`, or did not run \`exec yes\`)`,
+        );
+      }),
+    ]);
   } finally {
     timer.abort();
   }
@@ -458,7 +536,15 @@ async function flooded(stream, what) {
 const mib = (kib) => kib / 1024;
 
 async function runCase(id) {
-  const result = { id, title: CASES[id], uptimeBefore: await uptime(), samples: [], marks: {}, error: null, cleanup: null };
+  const result = {
+    id,
+    title: CASES[id],
+    uptimeBefore: await uptime(),
+    samples: [],
+    marks: {},
+    error: null,
+    cleanup: null,
+  };
   console.log(`\ncase ${id}: ${result.title}\n  ${result.uptimeBefore}`);
   const work = await mkdtemp(path.join(os.tmpdir(), 'omniview-host-memory-'));
   let host;
@@ -468,7 +554,8 @@ async function runCase(id) {
     host = await startHost(work);
     result.hostPid = host.pid;
     const terminals = id === 'c' ? 2 : 1;
-    for (let index = 0; index < terminals; index += 1) caps.push(await createChannelTerminal(host.port));
+    for (let index = 0; index < terminals; index += 1)
+      caps.push(await createChannelTerminal(host.port));
     const startKiB = await rssOf(host.pid);
     if (startKiB === null) throw new Error('the host has no resident set to read');
     result.samples.push({ second: 0, rssKiB: startKiB, received: 0, gaps: 0 });
@@ -522,10 +609,13 @@ async function runCase(id) {
       if (rssKiB === null) throw new Error(`the host was gone at second ${String(second)}`);
       const sample = { second, rssKiB, received: reader.received, gaps: reader.gaps.length };
       result.samples.push(sample);
-      process.stdout.write(`  ${String(second).padStart(2)} s  rss ${mib(rssKiB).toFixed(1)} MiB  received ${(reader.received / MIB).toFixed(1)} MiB  gaps ${String(reader.gaps.length)}\n`);
+      process.stdout.write(
+        `  ${String(second).padStart(2)} s  rss ${mib(rssKiB).toFixed(1)} MiB  received ${(reader.received / MIB).toFixed(1)} MiB  gaps ${String(reader.gaps.length)}\n`,
+      );
     }
 
-    for (const stream of streams) if (stream.failure !== null) throw new Error(`a stream failed: ${stream.failure}`);
+    for (const stream of streams)
+      if (stream.failure !== null) throw new Error(`a stream failed: ${stream.failure}`);
     result.marks.stalledAtSecond = stalledAt;
     result.marks.resumedAtSecond = resumedAt;
     if (id === 'd') result.marks.gapsAtPause = gapsAtPause;
@@ -534,12 +624,20 @@ async function runCase(id) {
       const second = streams[1];
       second.resume();
       const until = Date.now() + 30_000;
-      while (!(second.gaps.length > 0 && second.gaps.at(-1).after > 0) && Date.now() < until && !second.closed) await sleep(100);
+      while (
+        !(second.gaps.length > 0 && second.gaps.at(-1).after > 0) &&
+        Date.now() < until &&
+        !second.closed
+      )
+        await sleep(100);
     }
 
     result.uptimeAfter = await uptime();
   } catch (error) {
-    result.error = String(error?.stack ?? error).replaceAll(/[A-Za-z0-9_-]{43}/g, '<43 characters>');
+    result.error = String(error?.stack ?? error).replaceAll(
+      /[A-Za-z0-9_-]{43}/g,
+      '<43 characters>',
+    );
     console.log(`  ERROR ${result.error}`);
   } finally {
     // Whatever happened, what the streams counted is kept: a case that failed halfway still reports its figures and its error.
@@ -560,13 +658,18 @@ async function runCase(id) {
     }));
     for (const stream of streams) stream.close();
     if (host !== undefined) {
-      for (const cap of caps) await call(host.port, 'CloseChannelTerminal', cap).catch(() => undefined);
+      for (const cap of caps)
+        await call(host.port, 'CloseChannelTerminal', cap).catch(() => undefined);
       const stopped = await stopHost(host);
       result.cleanup = { ...stopped, pidLeft: isAlive(host.pid) };
-      console.log(`  host ${String(host.pid)} stopped by its pid: ${stopped.exit}, ${String(stopped.seconds)} s${stopped.killed ? ', killed' : ''}${result.cleanup.pidLeft ? '; STILL ALIVE' : ''}`);
+      console.log(
+        `  host ${String(host.pid)} stopped by its pid: ${stopped.exit}, ${String(stopped.seconds)} s${stopped.killed ? ', killed' : ''}${result.cleanup.pidLeft ? '; STILL ALIVE' : ''}`,
+      );
     }
 
-    await rm(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }).catch(() => undefined);
+    await rm(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }).catch(
+      () => undefined,
+    );
   }
 
   return result;
@@ -582,21 +685,31 @@ function integrity(result) {
     if (stream.failure !== null) problems.push(`${name} failed: ${stream.failure}`);
     if (stream.floodStart === null) problems.push(`${name} saw no flood`);
     if (stream.badBytes !== 0) problems.push(`${name} has ${String(stream.badBytes)} bad bytes`);
-    if (stream.badOffsets !== 0) problems.push(`${name} has ${String(stream.badOffsets)} bad offsets`);
+    if (stream.badOffsets !== 0)
+      problems.push(`${name} has ${String(stream.badOffsets)} bad offsets`);
     // A measured stream that ends while the window is open leaves the rest of it sampling an idle host. (The tool's own teardown closes the sockets after these counters are taken.)
-    if (stream.ended !== null) problems.push(`${name} was ended by the host (${stream.ended.type}) before the window closed`);
+    if (stream.ended !== null)
+      problems.push(
+        `${name} was ended by the host (${stream.ended.type}) before the window closed`,
+      );
     if (stream.closed) problems.push(`${name} closed before the window closed`);
   }
 
   // The stall must have given one new gap, with output after it: in case d the first stream, in case c the second (it never read until the drain).
   const recovering = result.id === 'd' ? streams[0] : result.id === 'c' ? streams[1] : undefined;
   if (recovering !== undefined) {
-    const before = result.id === 'd' ? result.marks.gapsAtPause ?? 0 : 0;
+    const before = result.id === 'd' ? (result.marks.gapsAtPause ?? 0) : 0;
     const fresh = recovering.gaps.slice(before);
-    if (result.id === 'd' && result.marks.resumedAtSecond === null) problems.push('the reader of case d never resumed inside the window');
-    if (fresh.length !== 1) problems.push(`the stalled reader had ${String(fresh.length)} gaps after its stall, it must have exactly one`);
-    else if (fresh[0].after === 0) problems.push('no output followed the gap of the stalled reader');
-    if (result.id === 'd' && (result.marks.stalledSeconds ?? 0) < STALL) problems.push(`the stall lasted ${String(result.marks.stalledSeconds)} s, less than --stall`);
+    if (result.id === 'd' && result.marks.resumedAtSecond === null)
+      problems.push('the reader of case d never resumed inside the window');
+    if (fresh.length !== 1)
+      problems.push(
+        `the stalled reader had ${String(fresh.length)} gaps after its stall, it must have exactly one`,
+      );
+    else if (fresh[0].after === 0)
+      problems.push('no output followed the gap of the stalled reader');
+    if (result.id === 'd' && (result.marks.stalledSeconds ?? 0) < STALL)
+      problems.push(`the stall lasted ${String(result.marks.stalledSeconds)} s, less than --stall`);
   }
 
   return problems;
@@ -624,29 +737,77 @@ function figures(result) {
 }
 
 function printReport(results) {
-  console.log(`\n=== host resident set (ps -o rss= of the pid this tool started) under \`yes\` on the terminal channel; MiB = 1,048,576 bytes; limit: at most ${String(LIMIT_MIB)} MiB over the start; ${String(SECONDS)} s a case ===`);
-  const rows = [['case', 'start', 'max', 'end', 'max-start', 'received MiB', 'gaps', 'bad bytes', 'bad offsets', 'memory', 'integrity']];
+  console.log(
+    `\n=== host resident set (ps -o rss= of the pid this tool started) under \`yes\` on the terminal channel; MiB = 1,048,576 bytes; limit: at most ${String(LIMIT_MIB)} MiB over the start; ${String(SECONDS)} s a case ===`,
+  );
+  const rows = [
+    [
+      'case',
+      'start',
+      'max',
+      'end',
+      'max-start',
+      'received MiB',
+      'gaps',
+      'bad bytes',
+      'bad offsets',
+      'memory',
+      'integrity',
+    ],
+  ];
   for (const result of results) {
     const f = figures(result);
     const sound = integrity(result).length === 0 && result.error === null ? 'PASS' : 'FAIL';
     const count = (value) => (value === null ? '-' : String(value));
-    rows.push(f === undefined ? [result.id, 'no samples', '', '', '', '', '', '', '', 'ERROR', sound] : [result.id, f.startMiB.toFixed(1), f.maxMiB.toFixed(1), f.endMiB.toFixed(1), f.maxOverStartMiB.toFixed(1), count(f.receivedMiB), f.gaps === null ? '-' : String(f.gaps.length), count(f.badBytes), count(f.badOffsets), f.complete ? (f.pass ? 'PASS' : 'FAIL') : 'INCOMPLETE', sound]);
+    rows.push(
+      f === undefined
+        ? [result.id, 'no samples', '', '', '', '', '', '', '', 'ERROR', sound]
+        : [
+            result.id,
+            f.startMiB.toFixed(1),
+            f.maxMiB.toFixed(1),
+            f.endMiB.toFixed(1),
+            f.maxOverStartMiB.toFixed(1),
+            count(f.receivedMiB),
+            f.gaps === null ? '-' : String(f.gaps.length),
+            count(f.badBytes),
+            count(f.badOffsets),
+            f.complete ? (f.pass ? 'PASS' : 'FAIL') : 'INCOMPLETE',
+            sound,
+          ],
+    );
   }
 
-  const widths = rows[0].map((_, column) => Math.max(...rows.map((row) => String(row[column]).length)));
-  for (const row of rows) console.log(row.map((cell, column) => String(cell).padStart(widths[column])).join('  '));
+  const widths = rows[0].map((_, column) =>
+    Math.max(...rows.map((row) => String(row[column]).length)),
+  );
+  for (const row of rows)
+    console.log(row.map((cell, column) => String(cell).padStart(widths[column])).join('  '));
   for (const result of results) {
     console.log(`\ncase ${result.id} (${result.title}), host pid ${String(result.hostPid)}`);
     console.log(`  ${result.uptimeBefore}`);
     for (const [index, stream] of (result.marks.streams ?? []).entries()) {
-      const gaps = stream.gaps.map((gap) => `[${String(gap.from)}, ${String(gap.to)}) ${String(gap.bytes)} bytes, ${String(gap.after)} bytes of output after it`).join('; ');
-      console.log(`  stream ${String(index + 1)}: ready start ${String(stream.readyStart)} end ${String(stream.readyEnd)} lost ${String(stream.readyLost)}; received ${String(stream.received)} bytes in ${String(stream.outputFrames)} frames; gaps ${String(stream.gaps.length)}${gaps === '' ? '' : ` (${gaps})`}; next offset ${String(stream.nextOffset)}; received + gaps = ${String(stream.received + stream.gaps.reduce((sum, gap) => sum + gap.bytes, 0))} (+ start ${String(stream.readyStart)}); bad bytes ${String(stream.badBytes)}, bad offsets ${String(stream.badOffsets)}; ended ${stream.ended === null ? 'no' : stream.ended.type}; closed ${String(stream.closed)}`);
+      const gaps = stream.gaps
+        .map(
+          (gap) =>
+            `[${String(gap.from)}, ${String(gap.to)}) ${String(gap.bytes)} bytes, ${String(gap.after)} bytes of output after it`,
+        )
+        .join('; ');
+      console.log(
+        `  stream ${String(index + 1)}: ready start ${String(stream.readyStart)} end ${String(stream.readyEnd)} lost ${String(stream.readyLost)}; received ${String(stream.received)} bytes in ${String(stream.outputFrames)} frames; gaps ${String(stream.gaps.length)}${gaps === '' ? '' : ` (${gaps})`}; next offset ${String(stream.nextOffset)}; received + gaps = ${String(stream.received + stream.gaps.reduce((sum, gap) => sum + gap.bytes, 0))} (+ start ${String(stream.readyStart)}); bad bytes ${String(stream.badBytes)}, bad offsets ${String(stream.badOffsets)}; ended ${stream.ended === null ? 'no' : stream.ended.type}; closed ${String(stream.closed)}`,
+      );
     }
 
-    if (result.marks.stalledAtSecond !== undefined && result.marks.stalledAtSecond !== null) console.log(`  paused after second ${String(result.marks.stalledAtSecond)}, resumed after second ${String(result.marks.resumedAtSecond)}, paused for ${String(result.marks.stalledSeconds)} s by the clock of the pause and resume calls`);
+    if (result.marks.stalledAtSecond !== undefined && result.marks.stalledAtSecond !== null)
+      console.log(
+        `  paused after second ${String(result.marks.stalledAtSecond)}, resumed after second ${String(result.marks.resumedAtSecond)}, paused for ${String(result.marks.stalledSeconds)} s by the clock of the pause and resume calls`,
+      );
     for (const problem of integrity(result)) console.log(`  INTEGRITY ${problem}`);
     if (result.error !== null) console.log(`  ERROR ${result.error.split('\n')[0]}`);
-    if (result.cleanup !== null) console.log(`  cleanup: host ${result.cleanup.exit}${result.cleanup.killed ? ' (killed by pid)' : ''}${result.cleanup.pidLeft ? '; PID LEFT' : '; pid gone'}`);
+    if (result.cleanup !== null)
+      console.log(
+        `  cleanup: host ${result.cleanup.exit}${result.cleanup.killed ? ' (killed by pid)' : ''}${result.cleanup.pidLeft ? '; PID LEFT' : '; pid gone'}`,
+      );
   }
 }
 
@@ -654,8 +815,16 @@ const results = [];
 for (const id of CASE_IDS) results.push(await runCase(id));
 printReport(results);
 if (flags.json !== undefined) {
-  await writeFile(flags.json, `${JSON.stringify({ seconds: SECONDS, limitMiB: LIMIT_MIB, results: results.map((result) => ({ ...result, figures: figures(result) ?? null })) }, null, 1)}\n`);
+  await writeFile(
+    flags.json,
+    `${JSON.stringify({ seconds: SECONDS, limitMiB: LIMIT_MIB, results: results.map((result) => ({ ...result, figures: figures(result) ?? null })) }, null, 1)}\n`,
+  );
   console.log(`\nwritten: ${flags.json}`);
 }
 
-process.exitCode = results.some((result) => result.error !== null || integrity(result).length > 0 || result.cleanup?.pidLeft === true) ? 1 : 0;
+process.exitCode = results.some(
+  (result) =>
+    result.error !== null || integrity(result).length > 0 || result.cleanup?.pidLeft === true,
+)
+  ? 1
+  : 0;

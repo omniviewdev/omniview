@@ -18,6 +18,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/window"
 )
 
@@ -25,17 +26,17 @@ const (
 	profilePrefix   = "omniview-consent-"
 	windowWidth     = 460
 	windowHeight    = 300
-	windowMinWidth  = 380
+	windowMinWidth  = windowWidth // The page is sized for this width.
 	windowMinHeight = 220
 	// windowMaxHeight is the tallest the window grows to fit its content. A
 	// taller page scrolls its details inside the window.
-	windowMaxHeight = 560
+	windowMaxHeight = 720
 	// dragHeight is the strip along the top edge that moves the window where
 	// the title bar is hidden: the page is the whole window.
 	dragHeight = 28
 	// halves is the number of equal parts that centering splits a span into.
 	halves = 2
-	// The host window's colour (main.go): the first frame is never white.
+	// The host window's colour (backend/host): the first frame is never white.
 	backgroundRed   = 13
 	backgroundGreen = 17
 	backgroundBlue  = 23
@@ -48,6 +49,9 @@ func RunChild(args []string, assets embed.FS) (bool, int) {
 	}
 	if len(args) != 1 {
 		return true, exitFailure
+	}
+	if args[0] == systemArgument {
+		return true, runSystemChild()
 	}
 	return true, runChild(assets)
 }
@@ -91,7 +95,7 @@ func pipe(file *os.File) bool {
 }
 
 // receive reads the one frame the parent sends and arms the dialog with it,
-// then holds the pipe. EOF or any unexpected data is revocation, never another
+// then holds the pipe, on which only the changes of a followed prompt may come, and for another one the wish to see its window. EOF or any unexpected data is revocation, never another
 // prompt or decision; so is EOF, or a frame that cannot be shown, before the
 // prompt. Either way the dialog ends without a proof.
 func (d *dialog) receive(parent io.Reader) {
@@ -101,8 +105,27 @@ func (d *dialog) receive(parent io.Reader) {
 		return
 	}
 	d.arm(frame)
-	var unexpected [1]byte
-	_, _ = parent.Read(unexpected[:])
+	for frame.Followed {
+		var change access.EndChange
+		if readPacket(parent, maxPromptBytes, &change) != nil {
+			return
+		}
+		d.follow(change)
+	}
+	var more [1]byte
+	for {
+		if n, _ := parent.Read(more[:]); n != 1 || more[0] != raise {
+			return
+		}
+		isMeant, err := readRaise(parent, frame.Request.ID)
+		if err != nil {
+			return
+		}
+		// The window comes to the front for its own question alone.
+		if isMeant {
+			d.toFront()
+		}
+	}
 }
 
 func consentFiles(assets embed.FS) (fs.FS, error) {
@@ -128,14 +151,20 @@ func newWailsDialog(profile string, d *dialog, handler http.Handler, output io.W
 	if !ok {
 		return nil, nil, false
 	}
+	var writing sync.Mutex
+	finished := false
+	d.beat = func() {
+		writing.Lock()
+		defer writing.Unlock()
+		if !finished {
+			_, _ = output.Write(beat[:])
+		}
+	}
 	finish := sync.OnceFunc(func() {
-		if !d.isArmed() {
-			// A child that never received a prompt has no decision to report.
-			return
-		}
-		if proof, err := encodePayload(d.proof(), maxProofBytes); err == nil {
-			_ = writePacket(output, proof)
-		}
+		writing.Lock()
+		defer writing.Unlock()
+		finished = true
+		d.report(output)
 	})
 	options := application.Options{
 		Name:    "Omniview Action Confirmation",
@@ -155,13 +184,39 @@ func newWailsDialog(profile string, d *dialog, handler http.Handler, output io.W
 	return application.New(options), finish, true
 }
 
+// report writes the decision. A child that never received a prompt has none, and one that lost its page has none of the person.
+func (d *dialog) report(output io.Writer) {
+	if !d.isArmed() || d.unanswered() {
+		return
+	}
+	if proof, err := encodePayload(d.proof(), maxProofBytes); err == nil {
+		_ = writePacket(output, proof)
+	}
+}
+
 func openConsentWindow(app *application.App, d *dialog) *application.WebviewWindow {
 	view := window.NewWebviewWindow(app, consentWindowOptions())
 	d.bindWindow(view.ID())
 	d.onResize = func() {
 		application.InvokeAsync(func() { fitToContent(app, view, d) })
 	}
+	d.onRaise = func() {
+		application.InvokeAsync(func() {
+			if view.IsVisible() {
+				d.bringForward(func() { offerClose(view, true) }, func() { view.Focus() })
+			}
+		})
+	}
 	view.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) { d.revoke() })
+	d.onDrawn = func() {
+		// Before the page is answered: a covered window has its size when the page waits for it to be painted.
+		application.InvokeSync(func() {
+			offerClose(view, false)
+			if d.canShow() && d.isCovered() {
+				d.given = placeWindow(app, view, d.placement(), d.contentHeight())
+			}
+		})
+	}
 	prepareNativeWindow(view, d)
 	go showConsentWhenReady(app, view, d)
 	return view
@@ -173,7 +228,7 @@ func openConsentWindow(app *application.App, d *dialog) *application.WebviewWind
 // close hook, the Deny button or Quit.
 func consentWindowOptions() application.WebviewWindowOptions {
 	options := application.WebviewWindowOptions{
-		Name: "action-consent", Title: "Omniview — Action Confirmation", URL: consentStartURL,
+		Name: "action-consent", Title: windowTitle, URL: consentStartURL,
 		Width: windowWidth, Height: windowHeight, MinWidth: windowMinWidth, MinHeight: windowMinHeight,
 		Hidden: true, AlwaysOnTop: true, DefaultContextMenuDisabled: true,
 		BackgroundColour:      application.NewRGB(backgroundRed, backgroundGreen, backgroundBlue),
@@ -218,18 +273,43 @@ func consentWindowsOptions() application.WindowsWindow {
 }
 
 // showConsentWhenReady shows the window only once its page has the prompt and
-// has drawn it, so nothing blank or half-styled ever flashes.
+// has drawn it, or painted it where the window can wait unseen on the screen, so
+// that nothing blank or half-styled ever flashes.
 func showConsentWhenReady(app *application.App, view *application.WebviewWindow, d *dialog) {
-	if !d.awaitRendered() {
+	var cover func()
+	if coversWindow {
+		cover = func() {
+			application.InvokeAsync(func() {
+				// The window that was uncovered meanwhile stays as it is.
+				if d.isCovered() {
+					view.SetTitle(d.title())
+					coverWindow(view)
+				}
+			})
+		}
+	}
+	if !d.awaitShowable(cover) {
 		return
 	}
 	application.InvokeAsync(func() {
 		// Recheck once queued to the main thread: a revoked document must
 		// not flash onto the screen after the window began to close.
 		if d.canShow() {
-			placeWindow(app, view, d.placement(), d.contentHeight())
-			view.Show()
-			view.Focus()
+			d.given = placeWindow(app, view, d.placement(), d.contentHeight())
+			// No smaller than it is shown: its facts and its commands stay in view together.
+			view.SetMinSize(windowMinWidth, view.Bounds().Height)
+			// A page that has not drawn has no Cancel: the window then has its own way to say no.
+			if !d.isDrawn() {
+				offerClose(view, true)
+			}
+			d.show(func() {
+				if coversWindow {
+					view.SetTitle(d.title())
+					uncoverWindow(view)
+				}
+				view.Show()
+				view.Focus()
+			})
 		}
 	})
 }
@@ -238,7 +318,7 @@ func showConsentWhenReady(app *application.App, view *application.WebviewWindow,
 // it over the host window that asked, so it is shown once, at its final size
 // and place. Without an anchor the window stays centered on the screen where it
 // was created, and without a reported height it keeps the default one.
-func placeWindow(app *application.App, view *application.WebviewWindow, anchor *application.Rect, content int) {
+func placeWindow(app *application.App, view *application.WebviewWindow, anchor *application.Rect, content int) givenSize {
 	frame := view.Bounds()
 	around := center(frame)
 	if anchor != nil {
@@ -259,22 +339,36 @@ func placeWindow(app *application.App, view *application.WebviewWindow, anchor *
 	case height != frame.Height:
 		view.Center()
 	}
+	return givenSize{width: frame.Width, height: height, before: frame.Height}
+}
+
+// givenSize is the size that the host gave the window, and the height it had before: some platforms still say that one for a moment.
+type givenSize struct{ width, height, before int }
+
+// byHand says that the window has another size than the host gave it, so a person sized it. A scaled screen can round by one.
+func (g givenSize) byHand(frame application.Rect) bool {
+	near := func(a, b int) bool { return a-b <= 1 && b-a <= 1 }
+	return !near(frame.Width, g.width) || !near(frame.Height, g.height) && !near(frame.Height, g.before)
 }
 
 // fitToContent resizes the shown window to the latest height its page asked
 // for, keeping its top edge where the user sees it. A window not shown yet takes
-// the height when it is shown.
+// the height when it is shown, and one that a person sized keeps its size.
 func fitToContent(app *application.App, view *application.WebviewWindow, d *dialog) {
 	content := d.contentHeight()
 	if content == 0 || !view.IsVisible() {
 		return
 	}
 	frame := view.Bounds()
+	if d.given.byHand(frame) {
+		return
+	}
 	top, height := fitted(frame.Y, content, workAreaAt(app, center(frame)))
 	if height == frame.Height && top == frame.Y {
 		return
 	}
 	view.SetSize(frame.Width, height)
+	d.given.height, d.given.before = height, frame.Height
 	// Platforms differ in which edge a resize keeps. The top is the one that stays.
 	view.SetPosition(frame.X, top)
 }
@@ -335,7 +429,9 @@ func runWailsDialog(app *application.App, view *application.WebviewWindow, dialo
 		application.InvokeAsync(func() {
 			// The decision is made. Do not leave the dialog up while the
 			// process shuts down and the host reads the proof.
-			view.Hide()
+			if view != nil {
+				view.Hide()
+			}
 			app.Quit()
 		})
 	}()

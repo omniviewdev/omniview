@@ -326,7 +326,7 @@ func TestRPCFailureLogsCarryTheClassNotTheProviderSentence(t *testing.T) {
 		require.ErrorAs(t, err, &restored)
 		require.Equal(t, sinkHostile, restored.Message, "the premise: the SDK client restores the sentence")
 
-		ctrl.triggerCrashRecovery("p1", err, "connection")
+		ctrl.triggerCrashRecovery("p1", nil, err, "connection")
 
 		record := recordNamed(t, sink, "plugin event stream died")
 		class, ok := fieldOf(record, "errorClass")
@@ -341,14 +341,14 @@ func TestRPCFailureLogsCarryTheClassNotTheProviderSentence(t *testing.T) {
 func TestProviderSentenceInASourceAndAWatchFailureReachesNoUngatedSink(t *testing.T) {
 	ctrl, emitter, sink := newSinkController(t)
 	provider := &failingSourceProvider{mockProvider: failingProvider(providerFailure("NOT_FOUND", sinkHostile))}
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog := canonicalTestCatalog("p1", "native::Pod")
 		for i := range catalog.Types {
 			catalog.Types[i].DefaultRepresentation = "native"
 			catalog.Types[i].Capabilities = append(catalog.Types[i].Capabilities, resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Scope: resourcev2.QueryScope{}, Guarantee: resourcev2.ContinuityBestEffort})
 		}
 		return catalog, nil
-	}
+	})
 	provider.fail = providerFailure("NOT_FOUND", sinkHostile)
 	registerMockPlugin(ctrl, "p1", setupGRPCProvider(t, provider))
 	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
@@ -410,6 +410,7 @@ func TestProviderSentenceInAnAutoConnectFailureReachesNoUngatedSink(t *testing.T
 		Retry:    types.ConnectionAutoConnectRetryNone,
 	}}}
 
+	lists(ctrl, "p1", connection)
 	ctrl.scheduleAutoConnect("p1", []types.Connection{connection}, types.ConnectionAutoConnectTriggerPluginStart)
 
 	require.Eventually(t, func() bool { return loggedRecord(sink, "auto-connect attempt failed") }, 10*time.Second, 10*time.Millisecond,

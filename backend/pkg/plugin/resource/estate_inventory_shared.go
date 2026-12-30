@@ -10,7 +10,6 @@ import (
 
 	"google.golang.org/grpc/metadata"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/extensionread"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 )
@@ -23,7 +22,7 @@ import (
 func estateInventoryGrant(ctx context.Context, provider any, route resourcev2.AccessRoute) ([sha256.Size]byte, bool) {
 	var digest [sha256.Size]byte
 	switch p := provider.(type) {
-	case *resourceplugin.Client, *extensionread.Client:
+	case *resourceplugin.Client:
 		md, _ := metadata.FromOutgoingContext(ctx)
 		return digest, len(md) == 0
 	case interface {
@@ -154,6 +153,7 @@ type estateInventoryCatalogKey struct {
 
 type estateInventorySharedCatalog struct {
 	catalog   resourcev2.Catalog
+	read      uint64 // the number of the read that got it
 	refreshed bool
 }
 
@@ -347,7 +347,7 @@ func (cost *estateInventoryCost) catalogFits(v reflect.Value, depth int) bool {
 }
 
 // A refresh must never be answered by an ordinary observation.
-func (share *estateInventoryShare) readCatalog(ctx, plugin context.Context, key estateInventoryCatalogKey, refresh bool, read func(context.Context) (resourcev2.Catalog, error)) (resourcev2.Catalog, error) {
+func (share *estateInventoryShare) readCatalog(ctx, plugin context.Context, key estateInventoryCatalogKey, refresh bool, read func(context.Context) (resourcev2.Catalog, uint64, error)) (resourcev2.Catalog, uint64, error) {
 	if share == nil {
 		return read(ctx)
 	}
@@ -360,30 +360,30 @@ func (share *estateInventoryShare) readCatalog(ctx, plugin context.Context, key 
 	wave := share.wave
 	share.mu.Unlock()
 	if ok {
-		return held.catalog, nil
+		return held.catalog, held.read, nil
 	}
 	reach, release := share.reach(ctx, plugin)
 	defer release()
-	catalog, err := read(reach)
+	catalog, number, err := read(reach)
 	if err != nil {
-		return catalog, err
+		return catalog, number, err
 	}
 	share.mu.Lock()
 	eligible := share.multiple && share.wave == wave
 	share.mu.Unlock()
 	cost := estateInventoryCost{entries: 1, bytes: estateInventoryEntryBytes + len(key.generation)}
 	if !eligible || !cost.catalogFits(reflect.ValueOf(catalog), 0) {
-		return catalog, nil
+		return catalog, number, nil
 	}
 	share.mu.Lock()
 	if share.wave == wave && share.budget.reserve(&share.planCost, cost) {
 		if share.catalogs == nil {
 			share.catalogs = make(map[estateInventoryCatalogKey]estateInventorySharedCatalog)
 		}
-		share.catalogs[key] = estateInventorySharedCatalog{catalog: catalog, refreshed: refresh}
+		share.catalogs[key] = estateInventorySharedCatalog{catalog: catalog, read: number, refreshed: refresh}
 	}
 	share.mu.Unlock()
-	return catalog, nil
+	return catalog, number, nil
 }
 
 // Discovery results are immutable. Do not copy an unbounded provider reply
@@ -508,6 +508,7 @@ func (search *enumerationObservation) keepFailure(cut bool, err error, invalid b
 func (c *controller) handOffPage(ctx context.Context, pluginID string, generation *pluginState, request resourcev2.EnumerateRequest, search *enumerationObservation, admission *inventoryPageAdmission) (HostSourcePage, error) {
 	var empty HostSourcePage
 	shared, run := search.shared.page, search.inventory
+	run.replayed = true
 	if shared.failure != "" {
 		run.sharedFloor = shared.seq
 		failure := resourcev2.NewError(shared.failure, "Inventory enumeration failed.")
@@ -523,11 +524,16 @@ func (c *controller) handOffPage(ctx context.Context, pluginID string, generatio
 	if shared.point.run < run.point.run {
 		run.point = shared.point
 	}
-	page := shared.sourcePage()
+	return c.admitInventoryPage(ctx, run, shared.sourcePage(), admission)
+}
+
+// admitInventoryPage writes the names of a page to the store of the window, wherever the page came from.
+func (c *controller) admitInventoryPage(ctx context.Context, run *inventorySearchRun, page resourcev2.SourcePage, admission *inventoryPageAdmission) (HostSourcePage, error) {
+	var out HostSourcePage
 	var err error
-	*admission, err = c.observeInventoryPage(ctx, run, page)
-	if err != nil {
-		return empty, err
+	if *admission, err = c.observeInventoryPage(ctx, run, page); err != nil {
+		return out, err
 	}
-	return HostSourcePage{Records: nil, SourcePage: sourcePageMetadata(page)}, nil
+	out.SourcePage = sourcePageMetadata(page)
+	return out, nil
 }

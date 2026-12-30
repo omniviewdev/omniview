@@ -725,10 +725,10 @@ func TestTheBindIsInPlaceBeforeAnyControllerStartsAndSaysWhatTheHostOffers(t *te
 	}, fake.offered)
 	require.Equal(t, 1, fake.services, "the service the bind was given is the registry's, with nothing bound")
 	require.Zero(t, fake.stopped())
-	require.Equal(t, []string{credential.PluginID}, counting.dispenses(), "the client is dispensed once, and kept")
+	require.Equal(t, []string{credential.PluginID}, counting.dispensesOf(credential.PluginID), "the client is dispensed once, and kept")
 	require.Same(t, fake, requireBoundCredential(t, pm, credentialPluginID).client)
 	require.NoError(t, pm.UnloadPlugin(credentialPluginID))
-	require.Equal(t, []string{credential.PluginID}, counting.dispenses(), "and never dispensed again, not even to retire it")
+	require.Equal(t, []string{credential.PluginID}, counting.dispensesOf(credential.PluginID), "and never dispensed again, not even to retire it")
 }
 
 // credentialProbeManager is a plugin manager of the host that runs what it is given at the steps of a load.
@@ -776,6 +776,18 @@ func (b *dispenseCountingBackend) dispenses() []string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return append([]string(nil), b.dispensed...)
+}
+
+// dispensesOf is the dispenses of one capability; other bindings, such as the telemetry
+// level's lifecycle client, dispense their own.
+func (b *dispenseCountingBackend) dispensesOf(name string) []string {
+	var of []string
+	for _, dispensed := range b.dispenses() {
+		if dispensed == name {
+			of = append(of, dispensed)
+		}
+	}
+	return of
 }
 
 // A plugin whose manifest does not declare the capability is not dispensed a client of it, though its process advertises
@@ -1000,9 +1012,9 @@ func TestEveryPathThatRetiresAPluginProcessRetiresItsCredentialBind(t *testing.T
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel() // the manager's own retry gives up at once
 		pm.ctx = ctx
-		pm.HandlePluginCrash(credentialPluginID)
+		pm.reportCrash(credentialPluginID)
 		retiredOnce(t, pm, fake)
-		pm.HandlePluginCrash(credentialPluginID)
+		pm.reportCrash(credentialPluginID)
 		retiredOnce(t, pm, fake)
 	})
 	t.Run("a fatal source transport, for the process that is the plugin's own", func(t *testing.T) {
@@ -1065,7 +1077,7 @@ func TestACrashRetiresTheCredentialBindBeforeAnythingIsToldOrRecovered(t *testin
 		require.False(t, bound, "the bind has left the holder, and its stop is under way, when the crash is announced")
 	})
 
-	pm.HandlePluginCrash(credentialPluginID)
+	pm.reportCrash(credentialPluginID)
 
 	require.True(t, announced)
 	pm.credentialBinds.stopping.Wait()
@@ -1260,10 +1272,13 @@ func TestACrashedProcessIsRetiredWithoutWaitingForIt(t *testing.T) {
 	pm, _, _ := newCredentialBindManager(t)
 	pids := installCredentialPlugin(t, pm, credentialModeSDK)
 	before := goroutinesByCreator()
-	loadCredentialPlugin(t, pm)
+	// The manager's context is set before the load, as Initialize sets it before any plugin operation: the goroutine that
+	// waits for the bind (watchCredential) reads it when it sees the loss of the process, and nothing orders that read
+	// after a write the test made once the load had started it.
 	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
 	pm.ctx = ctx
+	loadCredentialPlugin(t, pm)
+	cancel() // the manager's own retry gives up at once
 	for _, pid := range pidsIn(t, pids) {
 		killProcess(pid)
 		requireProcessEnds(t, pid)
@@ -1272,7 +1287,7 @@ func TestACrashedProcessIsRetiredWithoutWaitingForIt(t *testing.T) {
 	finished := make(chan struct{})
 	go func() {
 		defer close(finished)
-		pm.HandlePluginCrash(credentialPluginID)
+		pm.reportCrash(credentialPluginID)
 	}()
 
 	select {
@@ -1283,4 +1298,64 @@ func TestACrashedProcessIsRetiredWithoutWaitingForIt(t *testing.T) {
 	_, bound := boundCredentialOf(pm, credentialPluginID)
 	require.False(t, bound)
 	requireGoroutinesBackTo(t, before, "the goroutines of the bind end with the bind", credentialBindCreators()...)
+}
+
+// A crash whose bind loss the manager sees before the crash is reported is recovered once, by the goroutine that saw the loss
+// (watchCredential), and the report that follows finds the plugin being recovered and returns without waiting for the recovery
+// or the process. The recovery is held where it tells the window of the crash, so that the report comes while it runs.
+func TestACrashWhoseBindLossIsSeenFirstIsRecoveredOnceAndItsReportWaitsForNothing(t *testing.T) {
+	pm, events, _ := newCredentialBindManager(t)
+	pids := installCredentialPlugin(t, pm, credentialModeSDK)
+	told := make(chan struct{})
+	release := make(chan struct{})
+	var tell, free sync.Once
+	pm.emitter = extensionEventFunc(func(event string, args ...any) {
+		events.Emit(event, args...)
+		if event == EventCrash {
+			tell.Do(func() { close(told) })
+			<-release
+		}
+	})
+	// The watch over the process may see the same crash first: its report is held until the loss of the bind was.
+	pm.crashReported = func() {
+		select {
+		case <-told:
+		case <-t.Context().Done():
+		}
+	}
+	before := goroutinesByCreator()
+	// Set before the load, for the reason TestACrashedProcessIsRetiredWithoutWaitingForIt gives.
+	ctx, cancel := context.WithCancel(t.Context())
+	pm.ctx = ctx
+	loadCredentialPlugin(t, pm)
+	// The recovery holds the plugin's lock while it is held, and the unload of the cleanup above waits for that lock.
+	t.Cleanup(func() { free.Do(func() { close(release) }) })
+	cancel() // the manager's own retry gives up at once
+	for _, pid := range pidsIn(t, pids) {
+		killProcess(pid)
+		requireProcessEnds(t, pid)
+	}
+	select {
+	case <-told:
+	case <-time.After(30 * time.Second):
+		require.FailNow(t, "the loss of the bind was not handed to recovery")
+	}
+
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		pm.reportCrash(credentialPluginID)
+	}()
+	select {
+	case <-finished:
+	case <-time.After(30 * time.Second):
+		require.FailNow(t, "the report of the crash waited for the recovery of the lost bind")
+	}
+	free.Do(func() { close(release) })
+
+	_, bound := boundCredentialOf(pm, credentialPluginID)
+	require.False(t, bound)
+	require.Equal(t, 1, countEvents(events.getEvents(), EventCrash), "the crash was told once")
+	requireGoroutinesBackTo(t, before, "the goroutines of the bind and of its recovery end with them",
+		append(credentialBindCreators(), "(*pluginManager).bindCredential", "(*pluginManager).watchCredential")...)
 }

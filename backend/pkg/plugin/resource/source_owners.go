@@ -11,7 +11,7 @@ import (
 )
 
 // Lists are shared by every owner of one audience: the windows of the person, the callers of one plugin, the calls of one agent session.
-// Object views also key by window, so only that window's own list may feed a detail. A reader of another audience never joins either session.
+// A reader of another audience never joins them.
 //
 // What a session keeps of the callers that read it is kept per owner: its views, its search actor, the owners the derived store routes visuals to. What it keeps of
 // the upstream is kept once. The session runs under a principal of its own, never under a reader's, which a window's close would end with the window.
@@ -22,6 +22,9 @@ import (
 //	session.mu         one session: its members, its views, its status, its search actors
 //	coordinator.mu     the sessions, the interests, the views and the retired owners; the owner set of every session changes only under it
 //	pluginsMu, view.mu, the search store's mu, the derived engine's mu, the demand's mu   after both, in any order none of them holds across another's callback
+//	health.mu          the checks of the connections: the last, it is held across no call but the one that arms a timer
+//
+// health.pub, which orders what the checks find, is before all of them.
 //
 // A reader of the owner set needs none of them: a set is never changed once a session has published it, so it is read with a load. The host's authorizer is never
 // asked while the session's lock or the coordinator's is held (see frameAdmission): what it says of an owner is asked of the owner's own principal, under no lock, and
@@ -127,31 +130,32 @@ func (s *sourceSession) dropOwnerLocked(interest *sourceInterest) {
 		next[interest.owner] = held
 	}
 	s.owners.Store(&next)
-	if interest.holdsView && next[interest.owner].views == 0 && s.object == nil {
-		s.settleTaps(interest.owner)
-	}
 	if visual && held.visualReaders == 0 {
 		s.coordinator.ctrl.visualDemand.readersChanged(s)
 	}
 }
 
 // forgetOwnerLocked ends what the session keeps for an owner that left it: its views, its search actor and its route in the derived store. The caller holds the
-// session's lock. The owner's views are closed with the owner, who is gone, and a view of another owner is not touched.
-func (s *sourceSession) forgetOwnerLocked(owner string) {
+// session's lock. The owner's views are taken out with the owner, who is gone, and returned for the caller to close once it holds no lock; a view of another owner is
+// not touched.
+func (s *sourceSession) forgetOwnerLocked(owner string) []*sourceView {
+	var views []*sourceView
 	for id, v := range s.views {
 		if v.owner == owner {
 			delete(s.views, id)
-			v.close()
+			views = append(views, v)
 		}
 	}
 	s.visualViewsLocked()
 	delete(s.searchActors, owner)
+	return views
 }
 
-// hasViewOfLocked says that the owner reads the session through a view. The caller holds the session's lock.
-func (s *sourceSession) hasViewOfLocked(owner string) bool {
+// hasListOfLocked says that a view of the owner reads the session for more than one object that a list holds: what the session holds is then searchable in its window. The caller holds the
+// session's lock.
+func (s *sourceSession) hasListOfLocked(owner string) bool {
 	for _, v := range s.views {
-		if v.owner == owner {
+		if v.owner == owner && (v.part == nil || v.part.object == nil) {
 			return true
 		}
 	}
@@ -169,12 +173,12 @@ func (s *sourceSession) viewOwnersLocked() []string {
 	return owners
 }
 
-// attachInterestLocked makes the interest read the session, and its owner one of the session's owners. A session that lingers has a reader again, and stops lingering. The caller
+// attachInterestLocked makes the interest read the session, and its owner one of the session's owners. An idle session has a reader again. The caller
 // holds the coordinator's lock.
 func (sc *sourceCoordinator) attachInterestLocked(interest *sourceInterest, s *sourceSession) {
 	interest.session = s
 	s.addOwnerLocked(interest)
-	sc.stopLingerLocked(s)
+	s.endIdleLocked()
 }
 
 // closeInterestLocked ends an interest, and counts it out of the owners of its session. An interest that is closed is not closed again. The caller holds the

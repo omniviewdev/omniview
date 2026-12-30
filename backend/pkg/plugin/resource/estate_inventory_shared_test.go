@@ -74,8 +74,8 @@ func estateSharedFixtureBounded(t *testing.T, namespaces []string, pagesPerNames
 	}
 	seen := new(estateSharedProvider)
 	seen.pages = make(map[string]int)
-	catalog := provider.CatalogFunc
-	provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	catalog := provider.currentCatalog()
+	provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		seen.catalogs.Add(1)
 		seen.mu.Lock()
 		planning := seen.planning
@@ -90,7 +90,7 @@ func estateSharedFixtureBounded(t *testing.T, namespaces []string, pagesPerNames
 		wide := resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeAny}}
 		typ.Capabilities = []resourcev2.Capability{{Operation: resourcev2.OperationGet, Scope: wide}, {Operation: resourcev2.OperationEnumerate, Scope: wide}}
 		return out, err
-	}
+	})
 	provider.ScopeValuesFunc = func(context.Context, resourcev2.AccessRoute, string) ([]string, error) {
 		seen.scopeValues.Add(1)
 		return slices.Clone(namespaces), nil
@@ -158,6 +158,23 @@ func estateSharedFinds(t *testing.T, ctrl *controller, window *invocation.Scope,
 	return len(searchObserved(t, NewObservedResourceSearch(ctrl, window), row, ObservedResourceScope{}).Hits) == 1
 }
 
+// estateSharedWindows attaches count windows before any of them has planned, so that all of them wait for the reads of one pass. A window that attaches while the pass is under way does not take what
+// was read before it came.
+func estateSharedWindows(t *testing.T, inv *EstateInventory, seen *estateSharedProvider, count int) []*invocation.Scope {
+	t.Helper()
+	planning := make(chan struct{})
+	seen.mu.Lock()
+	seen.planning = planning
+	seen.mu.Unlock()
+	windows := make([]*invocation.Scope, count)
+	for i := range windows {
+		windows[i], _ = estateSharedWindow(t, inv)
+	}
+	synctest.Wait()
+	close(planning)
+	return windows
+}
+
 // What one pass asks of the provider must not depend on how many windows wait for it. Before the windows shared the pass, each of them read it again: with one, two and three windows the pass
 // made 12, 24 and 36 reads of a page, 14, 27 and 40 reads of the catalog, and 1, 2 and 3 discoveries of the namespaces.
 func TestEstateInventoryPassCostDoesNotGrowWithWindows(t *testing.T) {
@@ -221,7 +238,7 @@ func testEstateInventoryProviderGrants(t *testing.T, first, proof string) {
 	}
 	entered, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
-	provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		if grant(ctx) == first {
 			once.Do(func() { close(entered); <-release })
 		}
@@ -230,19 +247,19 @@ func testEstateInventoryProviderGrants(t *testing.T, first, proof string) {
 			catalog.Types = catalog.Types[:1]
 		}
 		return catalog, err
-	}
+	})
 	provider.ScopeValuesFunc = func(ctx context.Context, _ resourcev2.AccessRoute, _ string) ([]string, error) {
 		if grant(ctx) == "narrow" {
 			return []string{"shared"}, nil
 		}
 		return []string{"shared", "private"}, nil
 	}
-	provider.EnumerateFunc = func(ctx context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+	provider.EnumerateFunc = estateTestByNamespace(func(ctx context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 		if req.Target.Type == estateTestFixedKind {
 			return estateTestPage(req, "extra-kind", nil), nil
 		}
 		return estateTestPage(req, grant(ctx)+"-"+(*req.Target.Scope[0].Values)[0], nil), nil
-	}
+	})
 	estateTestStart(t, ctrl, "route")
 	inv := ctrl.ConfigureEstateInventory(nil)
 	defer inv.Close()
@@ -353,7 +370,7 @@ func TestEstateInventoryRotatingWindowsSeeCreate(t *testing.T) {
 				catalog.Types[i].Capabilities = catalog.Types[i].Capabilities[:1]
 			}
 		}
-		provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+		provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 		var created atomic.Bool
 		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 			if created.Load() && req.Target.Type == catalog.Types[0].Type {
@@ -561,9 +578,7 @@ func TestEstateInventoryFailureReachesEachWindowAsItsOwnState(t *testing.T) {
 				}
 				return nil
 			})
-			for range 3 {
-				estateSharedWindow(t, inv)
-			}
+			estateSharedWindows(t, inv, seen, 3)
 			report := estateTestReport(t, inv, func(r EstateInventoryReport) bool {
 				return r.Exhausted+r.Partial == 9 && r.Pending+r.Running == 0
 			})
@@ -583,15 +598,84 @@ func TestEstateInventoryFailureReachesEachWindowAsItsOwnState(t *testing.T) {
 				}
 				return nil
 			})
-			first, _ := estateSharedWindow(t, inv)
-			second, _ := estateSharedWindow(t, inv)
+			windows := estateSharedWindows(t, inv, seen, 2)
 			report := estateTestReport(t, inv, func(r EstateInventoryReport) bool { return r.Exhausted == 6 && r.Pending+r.Running == 0 })
 			require.EqualValues(t, 2, report.Retries, "each window takes the failure as its own and retries")
 			require.Equal(t, 2, seen.enumerated("b"), "the failure and the retry that the other window is given")
+			for _, window := range windows {
+				require.True(t, estateSharedFinds(t, ctrl, window, "b-row-0"))
+			}
+		})
+	})
+	t.Run("retried before the other window came", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			ctrl, inv, seen := estateSharedFixture(t, []string{"a", "b", "c"}, 1)
+			var attempts atomic.Int32
+			seen.holdReads(func(_ context.Context, namespace string, _ int) error {
+				if namespace == "b" && attempts.Add(1) == 1 {
+					return resourcev2.NewError("UNAVAILABLE", "try again")
+				}
+				return nil
+			})
+			first, _ := estateSharedWindow(t, inv)
+			synctest.Wait() // The first has taken the failure and waits to retry.
+			second, _ := estateSharedWindow(t, inv)
+			report := estateTestReport(t, inv, func(r EstateInventoryReport) bool { return r.Exhausted == 6 && r.Pending+r.Running == 0 })
+			require.EqualValues(t, 1, report.Retries, "the window that came later is given the answer of the retry")
+			require.Equal(t, 2, seen.enumerated("b"))
 			for _, window := range []*invocation.Scope{first, second} {
 				require.True(t, estateSharedFinds(t, ctrl, window, "b-row-0"))
 			}
 		})
+	})
+}
+
+func TestEstateInventoryRouteBackoffAcrossPartitions(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		_, inv, seen := estateSharedFixture(t, []string{"a", "b", "c", "d", "e", "f"}, 1)
+		var down atomic.Bool
+		down.Store(true)
+		seen.holdReads(func(context.Context, string, int) error {
+			if down.Load() {
+				return resourcev2.NewError("UNAVAILABLE", "offline")
+			}
+			return nil
+		})
+		estateSharedWindow(t, inv)
+		time.Sleep(time.Second)
+		synctest.Wait()
+		t.Logf("provider calls in first second: %d", seen.enumerations.Load())
+		require.EqualValues(t, 4, seen.enumerations.Load())
+		down.Store(false)
+		report := estateTestReportWithin(t, inv, 700*time.Millisecond, func(r EstateInventoryReport) bool {
+			return r.Exhausted == 6
+		})
+		require.EqualValues(t, 4, report.Retries)
+		require.EqualValues(t, 10, seen.enumerations.Load())
+	})
+}
+
+func TestEstateInventoryPersistentFailureCapsProbeDelay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		_, inv, seen := estateSharedFixture(t, []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m"}, 1)
+		calls := make(chan time.Time, 13)
+		seen.holdReads(func(context.Context, string, int) error {
+			calls <- time.Now()
+			return resourcev2.NewError("TIMEOUT", "offline")
+		})
+		estateSharedWindow(t, inv)
+		previous := <-calls
+		delay := 100 * time.Millisecond
+		for range 12 {
+			select {
+			case now := <-calls:
+				require.GreaterOrEqual(t, now.Sub(previous), delay)
+				previous = now
+				delay = min(2*delay, time.Minute)
+			case <-time.After(delay + time.Second):
+				t.Fatal("route did not probe within its bounded delay")
+			}
+		}
 	})
 }
 
@@ -618,7 +702,7 @@ func testEstateInventoryDiscoveryFence(t *testing.T, op string) {
 		<-release
 		return true
 	}
-	provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog, err := estateTestMixedCatalog(ctx, req)
 		catalog.Types = catalog.Types[:1]
 		if interim.Load() {
@@ -628,16 +712,16 @@ func testEstateInventoryDiscoveryFence(t *testing.T, op string) {
 			catalog.Types = nil
 		}
 		return catalog, err
-	}
+	})
 	provider.ScopeValuesFunc = func(ctx context.Context, _ resourcev2.AccessRoute, _ string) ([]string, error) {
 		if delay(ctx, "values") {
 			return []string{"stale"}, nil
 		}
 		return []string{"current"}, nil
 	}
-	provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+	provider.EnumerateFunc = estateTestByNamespace(func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 		return estateTestPage(req, (*req.Target.Scope[0].Values)[0]+"-row", nil), nil
-	}
+	})
 	estateTestStart(t, ctrl, "route")
 	inv := ctrl.ConfigureEstateInventory(nil)
 	defer inv.Close()
@@ -669,15 +753,15 @@ func TestEstateInventoryLastDetachBeforeProviderRead(t *testing.T) {
 				<-release
 			}
 		}})
-		read := provider.CatalogFunc
-		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		read := provider.currentCatalog()
+		provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			call, _ := invocation.FromContext(ctx)
 			if call.Principal() == starter.Principal() {
 				<-ctx.Done()
 				return resourcev2.Catalog{}, ctx.Err()
 			}
 			return read(ctx, req)
-		}
+		})
 		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 			return estateTestPage(req, "fresh-window", nil), nil
 		}

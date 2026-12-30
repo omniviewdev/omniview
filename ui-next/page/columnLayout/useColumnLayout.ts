@@ -1,12 +1,16 @@
 import type { DataTableLayout } from '@omniviewdev/kit';
 import { createContext, useSyncExternalStore } from 'react';
-import { INERT, INERT_DETAIL, type ColumnLayouts, type ColumnLayoutStore, type DetailArrangement, type DetailLayoutStore } from './store';
+import {
+  INERT,
+  INERT_DETAIL,
+  type ColumnLayouts,
+  type ColumnLayoutStore,
+  type DetailArrangement,
+  type DetailLayoutStore,
+} from './store';
 
 /** What a list is told of where its column choices are kept: its owner's view of the window's layout store and the scope the list's choices are filed under. */
-export type ColumnLayoutBinding = {
-  readonly store: ColumnLayoutStore;
-  readonly scope: string;
-};
+export type ColumnLayoutBinding = { readonly store: ColumnLayoutStore; readonly scope: string };
 
 /** The window's layout store, for the host's pages to find the view of their owner. Absent: a page that has no owner to keep them (a test, a standalone page) draws the columns it declares. */
 export const ColumnLayoutsContext = createContext<ColumnLayouts | undefined>(undefined);
@@ -24,6 +28,8 @@ export type ColumnLayoutState = {
   readonly layout: DataTableLayout | undefined;
   /** What the table calls when the person changes the layout; `undefined` while a choice cannot be kept, and then the table offers none. */
   readonly onLayoutChange: ((next: DataTableLayout) => void) | undefined;
+  /** What columns of other owners were last called, by id. */
+  readonly names?: Readonly<Record<string, string>> | undefined;
 };
 
 /**
@@ -34,14 +40,15 @@ export function useColumnLayout(binding: ColumnLayoutBinding | undefined): Colum
   const store = binding?.store ?? INERT;
   const scope = binding?.scope ?? '';
   const state = useSyncExternalStore(store.subscribe, () => store.snapshot(scope));
-  return { layout: state.layout, onLayoutChange: state.writable ? store.writer(scope) : undefined };
+  return {
+    layout: state.layout,
+    onLayoutChange: state.writable ? store.writer(scope) : undefined,
+    names: state.names,
+  };
 }
 
 /** What a detail page is told of where its tab and section choices are kept: its owner's view of the window's layout store and the scope the page's choices are filed under (`layoutScope`). The same shape as a list's. */
-export type DetailLayoutBinding = {
-  readonly store: DetailLayoutStore;
-  readonly scope: string;
-};
+export type DetailLayoutBinding = { readonly store: DetailLayoutStore; readonly scope: string };
 
 export type DetailLayoutState = {
   /** The person's order and hiding of the page's tabs and sections; nothing arranged says nothing. The same object until the scope's content changes. */
@@ -55,7 +62,10 @@ export function useDetailLayout(binding: DetailLayoutBinding | undefined): Detai
   const store = binding?.store ?? INERT_DETAIL;
   const scope = binding?.scope ?? '';
   const state = useSyncExternalStore(store.subscribe, () => store.snapshot(scope));
-  return { arrangement: state, onArrangementChange: state.writable ? store.writer(scope) : undefined };
+  return {
+    arrangement: state,
+    onArrangementChange: state.writable ? store.writer(scope) : undefined,
+  };
 }
 
 /** Whether the list's choices cannot be read (the owner's first read failed, or its document is another build's), as opposed to late: the list is drawn with the columns it declares and says which of the two it is. */

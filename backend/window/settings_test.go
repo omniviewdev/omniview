@@ -66,30 +66,26 @@ func TestSettingsConcurrentOpenCreatesOneNativeWindow(t *testing.T) {
 	assert.Equal(t, requests, h.native(SettingsWindowName).activations)
 }
 
-func TestSettingsRequestsPreserveAcceptedLocationAndDraftWindow(t *testing.T) {
+func TestSettingsRequestsPreserveTheirTargetAndDraftWindow(t *testing.T) {
 	h := newTestHarness(t, "", time.Second)
 	name, err := h.service.OpenSettings("")
 	require.NoError(t, err)
 	assert.Equal(t, SettingsState{RequestID: 1, Target: "/settings?category=general", Visible: true}, h.service.GetSettingsState())
 	native := h.native(name)
-	require.NoError(t, h.service.SetSettingsLocation("/settings?category=appearance", 1))
 	require.NoError(t, h.service.Close(name))
 	assert.False(t, h.service.GetSettingsState().Visible)
 	assert.Same(t, native, h.native(name))
-	assert.Len(t, h.service.List(), 2)
+	assert.Len(t, h.service.List(t.Context()), 2)
 	assert.Empty(t, h.emitter.eventsNamed(EventWindowClosed))
 	_, err = h.service.OpenSettings("")
 	require.NoError(t, err)
-	assert.Equal(t, SettingsState{RequestID: 1, Target: "/settings?category=appearance", Visible: true}, h.service.GetSettingsState())
+	assert.Equal(t, SettingsState{RequestID: 1, Target: "/settings?category=general", Visible: true}, h.service.GetSettingsState())
 	for _, id := range []uint64{2, 3} {
 		_, err = h.service.OpenSettings("/settings?plugin=example")
 		require.NoError(t, err)
 		assert.Equal(t, id, h.service.GetSettingsState().RequestID)
 	}
-	require.NoError(t, h.service.SetSettingsLocation("/settings?category=stale", 2))
 	assert.Equal(t, "/settings?plugin=example", h.service.GetSettingsState().Target)
-	require.NoError(t, h.service.SetSettingsLocation("/settings?plugin=accepted", 3))
-	assert.Equal(t, "/settings?plugin=accepted", h.service.GetSettingsState().Target)
 	assert.Len(t, h.host.specs, 1)
 	events := h.emitter.eventsNamed(EventSettingsState)
 	require.NotEmpty(t, events)
@@ -100,25 +96,6 @@ func TestSettingsRequestsPreserveAcceptedLocationAndDraftWindow(t *testing.T) {
 		}
 	}
 	assert.True(t, foundHidden)
-}
-
-func TestSettingsLocationRaceRejectsOldRequest(t *testing.T) {
-	h := newTestHarness(t, "", time.Second)
-	_, err := h.service.OpenSettings("/settings?category=general")
-	require.NoError(t, err)
-	var workers sync.WaitGroup
-	workers.Add(2)
-	go func() {
-		defer workers.Done()
-		_, openErr := h.service.OpenSettings("/settings?category=appearance")
-		assert.NoError(t, openErr)
-	}()
-	go func() {
-		defer workers.Done()
-		assert.NoError(t, h.service.SetSettingsLocation("/settings?category=old", 1))
-	}()
-	workers.Wait()
-	assert.Equal(t, SettingsState{RequestID: 2, Target: "/settings?category=appearance", Visible: true}, h.service.GetSettingsState())
 }
 
 func TestSettingsRejectsNonLocalTargetsWithoutChangingWindow(t *testing.T) {
@@ -139,7 +116,6 @@ func TestSettingsRejectsNonLocalTargetsWithoutChangingWindow(t *testing.T) {
 			activations := h.native(name).activations
 			_, err = h.service.OpenSettings(target)
 			require.Error(t, err)
-			require.Error(t, h.service.SetSettingsLocation(target, before.RequestID))
 			assert.Equal(t, before, h.service.GetSettingsState())
 			assert.Equal(t, activations, h.native(name).activations)
 			assert.Len(t, h.host.specs, 1)
@@ -163,7 +139,7 @@ func TestSettingsExcludedFromSessionAndTransfer(t *testing.T) {
 	h := newTestHarness(t, "", time.Second)
 	_, err := h.service.OpenSettings("")
 	require.NoError(t, err)
-	require.ErrorIs(t, h.service.SaveState(SettingsWindowName, "draft", `{}`), ErrInvalidState)
+	require.ErrorIs(t, h.service.SaveState(t.Context(), SettingsWindowName, "draft", `{}`), ErrInvalidState)
 	assert.NotContains(t, h.service.ListStates(), SettingsWindowName)
 	snapshot := h.service.snapshotSession()
 	assert.NotContains(t, snapshot.States, SettingsWindowName)
@@ -179,7 +155,9 @@ func TestSettingsExcludedFromSessionAndTransfer(t *testing.T) {
 	h.service.mu.Lock()
 	assert.Empty(t, h.service.registry.dropTargetAt(MainWindowName, 650, 100))
 	h.service.mu.Unlock()
+	// As its close does (hideOnClose): hidden, and said to be put away.
 	h.native(SettingsWindowName).Hide()
+	h.service.windowPutAway(SettingsWindowName, true)
 	assert.False(t, h.service.GetSettingsState().Visible)
 	require.NoError(t, h.service.ServiceShutdown())
 	assert.True(t, h.service.shutdownStarted())
@@ -193,7 +171,7 @@ func TestSettingsNeverRestoredIncludingOrphanSlots(t *testing.T) {
 		Windows: []persistedWindow{{Name: SettingsWindowName, Kind: KindSettings}, {Name: "old-settings", Kind: KindSettings}},
 		States:  map[string]map[string]string{SettingsWindowName: {"draft": `{}`}, "old-settings": {"draft": `{}`}},
 	})
-	assert.Len(t, h.service.List(), 1)
+	assert.Len(t, h.service.List(t.Context()), 1)
 	assert.Empty(t, h.service.pendingRestores)
 	assert.NotContains(t, h.service.snapshotSession().States, SettingsWindowName)
 	assert.NotContains(t, h.service.snapshotSession().States, "old-settings")
@@ -238,12 +216,12 @@ func TestSettingsPrewarmIsHiddenEverywhere(t *testing.T) {
 	assert.Equal(t, []Info{
 		{Name: MainWindowName, Kind: KindWorkspace, Focused: true},
 		{Name: SettingsWindowName, Kind: KindSettings, Focused: false},
-	}, h.service.List(), "the person is still in main")
+	}, h.service.List(t.Context()), "the person is still in main")
 	changed := h.emitter.eventsNamed(EventWindowsChanged)
 	require.Len(t, changed, 1)
 	event, ok := changed[0].data.(WindowsChangedEvent)
 	require.True(t, ok)
-	assert.Equal(t, h.service.List(), event.Windows)
+	assert.Equal(t, h.service.List(t.Context()), event.Windows)
 
 	snapshot := h.service.snapshotSession()
 	assert.NotContains(t, snapshot.States, SettingsWindowName)
@@ -264,7 +242,7 @@ func TestSettingsPrewarmIsHiddenEverywhere(t *testing.T) {
 	assert.Len(t, h.host.specs, 1, "the open takes the window that is there")
 	assert.Equal(t, 1, native.activated())
 	assert.Equal(t, SettingsState{RequestID: 1, Target: "/settings?category=general", Visible: true}, h.service.GetSettingsState())
-	for _, info := range h.service.List() {
+	for _, info := range h.service.List(t.Context()) {
 		assert.Equal(t, info.Name == SettingsWindowName, info.Focused, "the opened window is the focused one")
 	}
 	h.service.mu.Lock()
@@ -283,7 +261,7 @@ func TestSettingsPrewarmDoesNotOutliveShutdownOrOpen(t *testing.T) {
 	require.NoError(t, late.service.ServiceShutdown())
 	late.service.prewarmSettings()
 	assert.Empty(t, late.host.specs, "nothing is created once the application is shutting down")
-	assert.Len(t, late.service.List(), 1)
+	assert.Len(t, late.service.List(t.Context()), 1)
 }
 
 func openSettingsAsync(h *testHarness, target string) <-chan error {
@@ -432,5 +410,19 @@ func TestSettingsIgnoresDelayedVisibilityEventsAfterReopen(t *testing.T) {
 	require.NoError(t, h.service.HideSettings())
 	h.service.windowFocused(SettingsWindowName)
 	h.service.windowVisibilityChanged(SettingsWindowName, true)
+	assert.False(t, h.service.GetSettingsState().Visible)
+}
+
+// macOS says "hidden" of a window that another one only covers, and IsVisible reads the same: the page of a covered Settings window keeps drawing. A window
+// that was put away, by its close or by a minimise, is told so.
+func TestACoveredSettingsWindowKeepsItsPage(t *testing.T) {
+	h := newTestHarness(t, "", time.Second)
+	_, err := h.service.OpenSettings("")
+	require.NoError(t, err)
+	native := h.native(SettingsWindowName)
+	native.cover()
+	assert.True(t, h.service.GetSettingsState().Visible)
+
+	h.service.windowPutAway(SettingsWindowName, true)
 	assert.False(t, h.service.GetSettingsState().Visible)
 }

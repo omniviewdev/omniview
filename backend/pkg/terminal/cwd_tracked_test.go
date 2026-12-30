@@ -115,7 +115,7 @@ func TestATerminalWithoutIntegrationAnswersWithTheSystemsDirectory(t *testing.T)
 	k := newMarked(t)
 	off := newIntegrationFixture(t, "zsh", filepath.Join(k.dir, "zsh"), "MARKS_DIR="+k.dir)
 	off.m.SetIntegration(func() (bool, error) { return false, nil })
-	info, err := off.m.Start(Options{Command: []string{filepath.Join(k.dir, "zsh")}, Cwd: off.home, Cols: 100, Rows: 30, Channel: true}, nil)
+	info, err := off.m.Start(Options{Command: []string{filepath.Join(k.dir, "zsh")}, Cwd: off.home, Cols: 100, Rows: 30})
 	require.NoError(t, err)
 	require.Equal(t, IntegrationOff, info.Integration.State)
 	elsewhere := t.TempDir()
@@ -139,59 +139,4 @@ func physicalPath(t *testing.T, path string) string {
 	resolved, err := filepath.EvalSymlinks(path)
 	require.NoError(t, err)
 	return resolved
-}
-
-// The events lane (a terminal with no channel, asked by its id) gives the same answer from the same record.
-func TestTheEventsLanesDirectoryFollowsTheSameRule(t *testing.T) {
-	dir := t.TempDir()
-	shell := filepath.Join(dir, "zsh")
-	require.NoError(t, os.WriteFile(shell, []byte(marksShellScript), 0o700))
-	f := newIntegrationFixture(t, "zsh", shell, "MARKS_DIR="+dir)
-	info, err := f.m.Start(Options{Command: []string{shell}, Cwd: f.home, Cols: 100, Rows: 30}, nil)
-	require.NoError(t, err)
-	require.Equal(t, IntegrationOn, info.Integration.State)
-	s := f.m.session(t, info.ID)
-	nonce := s.nonce.Reveal()
-	require.NotEmpty(t, nonce)
-	tracked, elsewhere := t.TempDir(), t.TempDir()
-	// The system's answer is the physical path (on darwin the temporary root is reached through /var -> /private/var); only the proved claim keeps the shell's spelling.
-
-	send := func(line string) {
-		t.Helper()
-		_, writeErr := s.master.Write([]byte(line + "\n"))
-		require.NoError(t, writeErr)
-	}
-	say := func(text string) {
-		t.Helper()
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "say"), []byte(text), 0o600))
-		want := s.next() + uint64(len(text))
-		send("say")
-		require.Eventually(t, func() bool { return s.next() >= want }, settle, time.Millisecond, "the shell printed it")
-	}
-	moveTo := func(to string) {
-		t.Helper()
-		send("cd:" + to)
-		require.Eventually(t, func() bool {
-			got, pullErr := processCwd(s.cmd.Process.Pid)
-			want, evalErr := filepath.EvalSymlinks(to)
-			return pullErr == nil && evalErr == nil && got == want
-		}, settle, time.Millisecond)
-	}
-	moveTo(tracked)
-	say(osc("633;P;Cwd=" + tracked + ";" + strings.Repeat("f", len(nonce))))
-	got, err := f.m.Cwd(info.ID)
-	require.NoError(t, err)
-	assert.Equal(t, Directory{Path: physicalPath(t, tracked)}, got, "a wrong nonce changes nothing: the system says so")
-	say(osc("633;P;Cwd=" + tracked + ";" + nonce))
-	got, err = f.m.Cwd(info.ID)
-	require.NoError(t, err)
-	guarded(t, "events-tracked", func() {
-		assert.Equal(t, Directory{Path: tracked}, got)
-	})
-	moveTo(elsewhere)
-	got, err = f.m.Cwd(info.ID)
-	require.NoError(t, err)
-	guarded(t, "events-stale-proof", func() {
-		assert.Equal(t, Directory{Path: physicalPath(t, elsewhere)}, got, "the proof names a directory the shell left")
-	})
 }

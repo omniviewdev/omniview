@@ -1,19 +1,39 @@
-import { IconButton, tip, useField } from '@omniviewdev/kit';
+import { Button, IconButton, tip, useField } from '@omniviewdev/kit';
 import { useRef, useState } from 'react';
 import type { FieldState, FormStore } from '../../core/fields';
 import styles from './SettingRow.module.css';
+import { useHeldDraft } from '../../useHeldDraft';
 
 type Slot = number | 'new';
 
 /** Each entry is one string, even if it contains a comma, a space or a newline. Only finished edits reach the list model, which applies each change immediately. */
-export function ListControl({ field, form }: { readonly field: FieldState; readonly form: FormStore }) {
+export function ListControl({
+  field,
+  form,
+  browse,
+  browsing,
+}: {
+  readonly field: FieldState;
+  readonly form: FormStore;
+  readonly browse?: (() => void) | undefined;
+  readonly browsing?: boolean | undefined;
+}) {
   const binding = useField();
   const add = useRef<HTMLTextAreaElement>(null);
-  const [draft, setDraft] = useState<{ readonly base: FieldState['value']; readonly slot: Slot; readonly value: string }>();
+  const [draft, setDraft] = useState<{
+    readonly base: FieldState['value'];
+    readonly slot: Slot;
+    readonly value: string;
+  }>();
   // The field model accepts only string arrays for this kind.
   const items: readonly string[] = Array.isArray(field.value) ? field.value : [];
   const noun = field.spec.item === 'path' ? 'path' : 'value';
   const locked = binding?.disabledReason ?? (field.readonly ? 'Read-only.' : undefined);
+  useHeldDraft(
+    draft !== undefined && draft.value !== (draft.slot === 'new' ? '' : items[draft.slot])
+      ? field.label
+      : undefined,
+  );
 
   // Slots belong to one immutable list. A new list invalidates even a draft whose slot still exists.
   if (draft && draft.base !== field.value) {
@@ -31,7 +51,11 @@ export function ListControl({ field, form }: { readonly field: FieldState; reado
       }
 
       setDraft(undefined);
-      if (locked !== undefined || pending.value === item || form.field(field.id)?.value !== pending.base) {
+      if (
+        locked !== undefined ||
+        pending.value === item ||
+        form.field(field.id)?.value !== pending.base
+      ) {
         return;
       }
 
@@ -46,7 +70,13 @@ export function ListControl({ field, form }: { readonly field: FieldState; reado
           ref={adding ? add : undefined}
           rows={1}
           id={first ? binding?.controlId : undefined}
-          aria-label={first ? undefined : adding ? `Add a ${noun} to ${field.label}` : `${field.label}, ${noun} ${slot + 1}`}
+          aria-label={
+            first
+              ? undefined
+              : adding
+                ? `Add a ${noun} to ${field.label}`
+                : `${field.label}, ${noun} ${slot + 1}`
+          }
           aria-describedby={binding?.describedBy}
           aria-invalid={binding?.invalid ? true : undefined}
           aria-disabled={binding?.disabledReason ? true : undefined}
@@ -55,12 +85,18 @@ export function ListControl({ field, form }: { readonly field: FieldState; reado
           spellCheck={field.spec.mono ? false : undefined}
           placeholder={adding && !locked ? `Add a ${noun}` : undefined}
           value={pending?.value ?? item}
-          onChange={event => {
+          onChange={(event) => {
             setDraft({ base: field.value, slot, value: event.currentTarget.value });
           }}
           onBlur={commit}
-          onKeyDown={event => {
-            if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+          onKeyDown={(event) => {
+            if (
+              event.nativeEvent.isComposing ||
+              event.altKey ||
+              event.ctrlKey ||
+              event.metaKey ||
+              event.shiftKey
+            ) {
               return;
             }
 
@@ -76,10 +112,20 @@ export function ListControl({ field, form }: { readonly field: FieldState; reado
           }}
         />
         {!adding && locked === undefined && (
-          <IconButton icon="close" size="row" variant="ghost" label={removeLabel} {...tip(removeLabel)} onClick={() => {
-            add.current?.focus();
-            form.setValue(field.id, items.filter((_, index) => index !== slot));
-          }} />
+          <IconButton
+            icon="close"
+            size="row"
+            variant="ghost"
+            label={removeLabel}
+            {...tip(removeLabel)}
+            onClick={() => {
+              add.current?.focus();
+              form.setValue(
+                field.id,
+                items.filter((_, index) => index !== slot),
+              );
+            }}
+          />
         )}
       </div>
     );
@@ -89,6 +135,18 @@ export function ListControl({ field, form }: { readonly field: FieldState; reado
     <div className={styles.list} role="group" aria-labelledby={binding?.labelId}>
       {items.map((item, index) => entry(index, item))}
       {(locked === undefined || items.length === 0) && entry('new', '')}
+      {browse !== undefined && locked === undefined && (
+        <div>
+          <Button
+            size="compact"
+            busy={browsing === true}
+            description={`Add a ${field.spec.pathKind === 'directory' ? 'folder' : 'file'} to ${field.label}`}
+            onClick={browse}
+          >
+            Browse…
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

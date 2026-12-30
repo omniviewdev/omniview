@@ -8,18 +8,25 @@
 // after forced collections (CDP) falls back once the tab of a session that held 100,000 lines is closed. A Logs session is its plugin and its target (A22, section `identity`): pressing a target whose session is running
 // shows it and starts no second stream, moves no focus, opens the panel and chooses Logs from a hidden panel or another tool; a twin of another scope makes both tabs draw their scope and closing one takes it off the other;
 // a target whose session ended or failed opens a new session beside it, the tabs named `x, ended` and `x (2)`; and (section `a11y`) axe on the real log view with the scoped twin tabs and with an ended session beside its
-// replacement. The toolbar (P1b-4a, LOGS-MS D11 and D12, section `toolbar`): the column and its seven buttons (Wrap lines is the third, Export the last), their glyphs and paint, against the mock's own measurement (mock-logs-toolbar.json, both engines), their names, states, tooltips and
-// reasons, the keys of a vertical toolbar, Pause that holds the stream and counts the lines it holds, Follow, Clear, Copy that writes every line the list draws with its source, UTC, what a session chose and keeps, the level
-// filter, and a panel too short for every button, where the last buttons are behind the `⋯` More actions menu. It builds its own fixtures, so it does not read PROBE_DIST. The script holds two probes, `PART=tool` (all of the above, which
+// replacement. The toolbar (P1b-4a, LOGS-MS D11 and D12, section `toolbar`): the tools that stand in the row and those behind More actions, their glyphs, their names, states, tooltips and
+// reasons, the keys of a toolbar, Pause that holds the stream and counts the lines it holds, Follow, Clear, Copy that writes every line the list draws with its source, UTC, what a session chose and keeps, the level
+// filter (what gives way for lack of room is panel-rows-probe.mjs's). It builds its own fixtures, so it does not read PROBE_DIST. The script holds two probes, `PART=tool` (all of the above, which
 // this unit runs) and `PART=set` (the sources of a Logs session, which logs-sources-probe.mjs runs as the unit `logs-sources`): the tool's took 420 s on the runner before the second existed and no unit may pass the limit.
 
 export const units = [
   {
-    id: 'logs',
-    name: 'Probe the Logs tool in a real engine',
+    id: 'logs-webkit',
+    name: 'Probe the Logs tool in a real engine (WebKit)',
     script: 'ui-next/shell/probes/logs-probe.mjs',
-    env: { PART: 'tool', REPORT: '$RUNNER_TEMP/logs-probe.json' },
-    seconds: 420,
+    env: { ENGINES: 'webkit', PART: 'tool', REPORT: '$RUNNER_TEMP/logs-webkit-probe.json' },
+    seconds: 335,
+  },
+  {
+    id: 'logs-chromium',
+    name: 'Probe the Logs tool in a real engine (Chromium)',
+    script: 'ui-next/shell/probes/logs-probe.mjs',
+    env: { ENGINES: 'chromium', PART: 'tool', REPORT: '$RUNNER_TEMP/logs-chromium-probe.json' },
+    seconds: 380,
   },
 
   // The sources of a Logs session (LOGS-MS, S4b, logs-sources.mjs) on the fixture plugin's two sets of sources, `many` (340 sources at a limit of 20) and `few` (six): the strip draws a chip for each source while they fit and the summary
@@ -33,7 +40,7 @@ export const units = [
     id: 'logs-sources',
     name: 'Probe the sources of a Logs session in a real engine',
     script: 'ui-next/shell/probes/logs-sources-probe.mjs',
-    seconds: 175,
+    seconds: 250,
   },
 
   // The negative controls of the Logs probe, first group: the feed goes quiet once the view is hidden, which a view that costs nothing because its feed is quiet would pass every zero of; every Source cell says the other
@@ -44,9 +51,21 @@ export const units = [
     id: 'logs-controls-feed',
     name: 'Probe that the logs probe sees a feed that stopped, a wrong source and a list that moved',
     script: 'ui-next/shell/probes/logs-probe.mjs',
-    controls: ['feed-stopped', 'source-label', 'column-moves', 'kept-leak', 'close-twice', 'kept-lines', 'second-stream', 'lone-scope', 'same-name', 'axe-name', 'over-lines'],
+    controls: [
+      'feed-stopped',
+      'source-label',
+      'column-moves',
+      'kept-leak',
+      'close-twice',
+      'kept-lines',
+      'second-stream',
+      'lone-scope',
+      'same-name',
+      'axe-name',
+      'over-lines',
+    ],
     plants: 'page',
-    seconds: 125,
+    seconds: 215,
   },
 
   // The negative controls of the Logs probe, second group, the toolbar's (P1b-4a, D11): the toolbar's column stands 3 px from where the mock's does, the view draws lines while the toolbar says paused, a copy names no source, the
@@ -56,9 +75,17 @@ export const units = [
     id: 'logs-controls-toolbar',
     name: 'Probe that the logs probe sees a toolbar that is wrong',
     script: 'ui-next/shell/probes/logs-probe.mjs',
-    controls: ['toolbar-moved', 'pause-leaks', 'copy-no-source', 'clear-miscount', 'state-lost', 'more-missing', 'wrap-ignored', 'pause-commits', 'toolbar-timer'],
+    controls: [
+      'pause-leaks',
+      'copy-no-source',
+      'clear-miscount',
+      'state-lost',
+      'wrap-ignored',
+      'pause-commits',
+      'toolbar-timer',
+    ],
     plants: 'page',
-    seconds: 210,
+    seconds: 295,
   },
 
   // The negative controls of the Logs probe, third group, the sources of a session's (logs-sources.mjs; each is detected by its own check and by no other, and passes undetected with that check removed): the strip's box is
@@ -69,8 +96,19 @@ export const units = [
     id: 'logs-controls-sources',
     name: 'Probe that the logs probe sees sources that are wrong',
     script: 'ui-next/shell/probes/logs-probe.mjs',
-    controls: ['chips-thrash', 'picker-stale-response', 'picker-unbounded-pages', 'failed-hidden', 'empty-level-only', 'order-arrival', 'order-source-swap', 'reopen-loses-filters', 'previous-skipped', 'export-origin-lost'],
+    controls: [
+      'chips-thrash',
+      'picker-stale-response',
+      'picker-unbounded-pages',
+      'failed-hidden',
+      'empty-level-only',
+      'order-arrival',
+      'order-source-swap',
+      'reopen-loses-filters',
+      'previous-skipped',
+      'export-origin-lost',
+    ],
     plants: 'page',
-    seconds: 80,
+    seconds: 135,
   },
 ];

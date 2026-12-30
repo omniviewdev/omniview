@@ -8,12 +8,15 @@ import { boot, cloudPage, doneId, stackPage, tabOf, type Harness } from './testi
 // (unmount it, or hide it with its effects released) is its own decision.
 
 const sound = (h: Harness) => {
-  expect(checkInvariants(h.state())).toEqual([]); 
+  expect(checkInvariants(h.state())).toEqual([]);
 };
 
 const mounted = (h: Harness) => h.store.selectors.mounted(h.state());
 /** Opens `count` tabs, each shown in turn, and returns their ids. */
-const showAll = (h: Harness, count: number) => Array.from({ length: count }, (_, i) => doneId(h.store.open(cloudPage('instances', { item: `i-${i}` }), { how: 'new' })));
+const showAll = (h: Harness, count: number) =>
+  Array.from({ length: count }, (_, i) =>
+    doneId(h.store.open(cloudPage('instances', { item: `i-${i}` }), { how: 'new' })),
+  );
 
 describe('the default policy', () => {
   it('is documented data in the snapshot: at most 5 pages mounted, the one on screen and four hidden, and a tab with unsaved changes is never evicted', () => {
@@ -43,7 +46,9 @@ describe('mounted: which pages stay mounted', () => {
     const first = boot({ home: false });
     showAll(first, 10);
 
-    const restored = restoreTabs(first.store.serialise(), { contributions: first.world.contributions });
+    const restored = restoreTabs(first.store.serialise(), {
+      contributions: first.world.contributions,
+    });
     if (!restored.ok) {
       throw new Error('not restored');
     }
@@ -90,7 +95,9 @@ describe('mounted: which pages stay mounted', () => {
     const h = boot({ home: false, keepAlive: { cap: 2 } });
     const a = h.open(cloudPage('instances', { item: 'a' }), { how: 'new' });
     h.store.setUnsaved(a, true);
-    const [b, c, d] = ['b', 'c', 'd'].map((item) => h.open(cloudPage('instances', { item }), { how: 'new' }));
+    const [b, c, d] = ['b', 'c', 'd'].map((item) =>
+      h.open(cloudPage('instances', { item }), { how: 'new' }),
+    );
     expect(mounted(h)).toEqual([a, c, d]);
     expect(h.state().tabs[b ?? '']).toBeDefined();
 
@@ -100,22 +107,13 @@ describe('mounted: which pages stay mounted', () => {
     sound(h);
   });
 
-  it('keeps a dirty preview when another search result is previewed', () => {
-    const h = boot({ home: false });
-    const draft = doneId(h.store.open(cloudPage('instances', { item: 'a' }), { source: 'search' }));
-    expect(tabOf(h, draft).flags.preview).toBe(true);
-    h.store.setUnsaved(draft, true);
-    const next = doneId(h.store.open(stackPage('services'), { source: 'search' }));
-    expect(tabOf(h, draft).flags).toMatchObject({ unsaved: true, preview: false });
-    expect(mounted(h)).toContain(draft);
-    expect(tabOf(h, next).flags.preview).toBe(true);
-  });
-
   it('lets the policy not exempt unsaved tabs', () => {
     const h = boot({ home: false, keepAlive: { cap: 2, keepUnsaved: false } });
     const a = h.open(cloudPage('instances', { item: 'a' }), { how: 'new' });
     h.store.setUnsaved(a, true);
-    const [, c, d] = ['b', 'c', 'd'].map((item) => h.open(cloudPage('instances', { item }), { how: 'new' }));
+    const [, c, d] = ['b', 'c', 'd'].map((item) =>
+      h.open(cloudPage('instances', { item }), { how: 'new' }),
+    );
     expect(mounted(h)).toEqual([c, d]);
   });
 

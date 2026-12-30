@@ -2,6 +2,7 @@ package apperror
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 )
@@ -13,20 +14,73 @@ const statusClientClosedRequest = 499
 // Its Error() method returns a JSON string so the structured fields survive
 // the Wails IPC boundary (Wails calls .Error() and sends the string to JS).
 type AppError struct {
-	Err         error     `json:"-"`
-	Type        string    `json:"type"`
-	Title       string    `json:"title"`
-	Status      int       `json:"status"`
-	Detail      string    `json:"detail"`
-	Instance    string    `json:"instance,omitempty"`
-	Suggestions []string  `json:"suggestions,omitempty"`
-	Actions     []Action  `json:"actions,omitempty"`
-	Code        string    `json:"code,omitempty"`
-	RequestID   string    `json:"requestId,omitempty"`
-	Recovery    string    `json:"recovery,omitempty"`
-	Location    *Location `json:"location,omitempty"`
+	Err         error    `json:"-"`
+	Type        string   `json:"type"`
+	Title       string   `json:"title"`
+	Status      int      `json:"status"`
+	Detail      string   `json:"detail"`
+	Instance    string   `json:"instance,omitempty"`
+	Suggestions []string `json:"suggestions,omitempty"`
+	Actions     []Action `json:"actions,omitempty"`
+	Code        string   `json:"code,omitempty"`
+	// Class says what the failure asks of whoever meets it. Only [ForResource] sets it.
+	Class     Class     `json:"class,omitempty"`
+	RequestID string    `json:"requestId,omitempty"`
+	Recovery  string    `json:"recovery,omitempty"`
+	Location  *Location `json:"location,omitempty"`
 	// NotDispatched is a host attestation, never copied from provider errors.
 	NotDispatched bool `json:"notDispatched,omitempty"`
+	// RetryAfterSeconds is how long the host answers the same call without asking the person, after they refused it or the like of it. It is
+	// set where nobody was asked, and is zero for a refusal of the person.
+	RetryAfterSeconds int `json:"retryAfterSeconds,omitempty"`
+	// ProviderAccess is set when a plugin said that the person's own credential does not allow the action. It is the
+	// structured home of the plugin's sentence: FORBIDDEN shows the class's words in Detail, whatever a plugin says.
+	ProviderAccess *ProviderAccessDenial `json:"providerAccess,omitempty"`
+	// Fields is what a plugin said is wrong with the input of its action: a JSON Pointer into it, and one sentence
+	// the plugin wrote, cleaned by [PublicText]. It is plugin text: show it at its place in a form, attributed to the plugin, never
+	// as the host's prose. Only [WithFields] sets it, for the person who gave the input; nothing logs or spans it.
+	Fields map[string]string `json:"fields,omitempty"`
+}
+
+// ProviderAccessDenial is what a plugin's "denied" answer comes to for one run or one batch. Reason is the plugin's own
+// sentence, cleaned by [PublicText] and at most 200 characters: show it as quoted data under the plugin's name, never as
+// the host's prose. Denied and Targets are the host's counts: a run is 1 of 1, a batch N of M.
+type ProviderAccessDenial struct {
+	Reason  string `json:"reason,omitempty"`
+	Denied  int    `json:"denied"`
+	Targets int    `json:"targets"`
+}
+
+// ProviderAccessDenied is implemented by an error that carries a plugin's denial. [ForResource] copies it into
+// [AppError.ProviderAccess], cleaned again, wherever the error is made into an AppError.
+type ProviderAccessDenied interface {
+	ProviderAccessDenial() ProviderAccessDenial
+}
+
+const (
+	maxDenialReasonRunes = 200
+	maxDenialTargets     = 1024
+)
+
+// carriedDenial returns the denial an error carries, or one an AppError in its chain already holds, cleaned again: the
+// reason by [PublicText], and counts that make no sense dropped to zero. It is nil for an error that carries none.
+func carriedDenial(err error) *ProviderAccessDenial {
+	var carried ProviderAccessDenial
+	var denied ProviderAccessDenied
+	var prior *AppError
+	switch {
+	case errors.As(err, &denied):
+		carried = denied.ProviderAccessDenial()
+	case errors.As(err, &prior) && prior.ProviderAccess != nil:
+		carried = *prior.ProviderAccess
+	default:
+		return nil
+	}
+	reason, _ := PublicText(carried.Reason, maxDenialReasonRunes)
+	if carried.Denied < 0 || carried.Denied > carried.Targets || carried.Targets > maxDenialTargets {
+		carried.Denied, carried.Targets = 0, 0
+	}
+	return &ProviderAccessDenial{Reason: reason, Denied: carried.Denied, Targets: carried.Targets}
 }
 
 // Error returns a JSON-encoded representation so the structured fields
@@ -107,11 +161,6 @@ func WrapWithDetail(err error, errType string, status int, title, detail string)
 
 // --- Status-based constructors ---
 
-// NotFound creates a 404 error.
-func NotFound(title, detail string) *AppError {
-	return New(TypeResourceNotFound, http.StatusNotFound, title, detail)
-}
-
 // Forbidden creates a 403 error.
 func Forbidden(title, detail string) *AppError {
 	return New(TypeResourceForbidden, http.StatusForbidden, title, detail)
@@ -136,11 +185,6 @@ func Cancelled() *AppError {
 	}
 }
 
-// NotImplemented creates a 501 error for features not yet implemented.
-func NotImplemented(title, detail string) *AppError {
-	return New(TypeNotImplemented, http.StatusNotImplemented, title, detail)
-}
-
 // --- Domain-specific constructors ---
 
 // PluginNotFound creates a structured error for a missing plugin.
@@ -150,20 +194,6 @@ func PluginNotFound(pluginID string) *AppError {
 		Status:      http.StatusNotFound,
 		Title:       "Plugin not found",
 		Detail:      fmt.Sprintf("No plugin with id '%s' was found.", pluginID),
-		Instance:    pluginID,
-		Err:         nil,
-		Suggestions: nil,
-		Actions:     nil,
-	}
-}
-
-// PluginAlreadyLoaded creates a 409 conflict error for a plugin that is already loaded.
-func PluginAlreadyLoaded(pluginID string) *AppError {
-	return &AppError{
-		Type:        TypePluginAlreadyLoaded,
-		Status:      http.StatusConflict,
-		Title:       "Plugin already loaded",
-		Detail:      fmt.Sprintf("Plugin '%s' is already loaded.", pluginID),
 		Instance:    pluginID,
 		Err:         nil,
 		Suggestions: nil,
@@ -196,20 +226,5 @@ func SessionNotFound(sessionID string) *AppError {
 		Err:         nil,
 		Suggestions: nil,
 		Actions:     nil,
-	}
-}
-
-// ConfigMissing creates a 422 error for a missing configuration setting,
-// with an auto-attached "Open Settings" action.
-func ConfigMissing(setting, detail string) *AppError {
-	return &AppError{
-		Type:        TypeSettingsMissingConfig,
-		Status:      http.StatusUnprocessableEntity,
-		Title:       "Missing configuration: " + setting,
-		Detail:      detail,
-		Actions:     []Action{OpenSettingsAction("developer")},
-		Err:         nil,
-		Instance:    "",
-		Suggestions: nil,
 	}
 }

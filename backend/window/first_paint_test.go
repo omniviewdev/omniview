@@ -11,6 +11,7 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+	"unsafe"
 
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -29,6 +30,9 @@ type paintTestWindow struct {
 }
 
 func (w *paintTestWindow) ID() uint { return w.id }
+
+// NativeWindow is none: there is no panel on it to end.
+func (w *paintTestWindow) NativeWindow() unsafe.Pointer { return nil }
 
 func (w *paintTestWindow) OnWindowEvent(event events.WindowEventType, fn func(*application.WindowEvent)) func() {
 	if event == events.Common.WindowClosing {
@@ -481,8 +485,14 @@ type closeSink struct {
 }
 
 func (s *closeSink) windowFocused(string)               {}
+func (s *closeSink) windowLoaded(string)                {}
 func (s *closeSink) windowBoundsChanged(string, Bounds) {}
 func (s *closeSink) windowClosed(string)                {}
+func (s *closeSink) keeps(string) bool                  { return false }
+func (s *closeSink) holdClose(string) bool              { return false }
+func (s *closeSink) closeQuits(string) bool             { return false }
+func (s *closeSink) windowPutAway(string, bool)         {}
+func (s *closeSink) applicationPutAway(bool)            {}
 func (s *closeSink) shutdownStarted() bool              { return s.shutdown.Load() }
 func (s *closeSink) windowVisibilityChanged(name string, visible bool) {
 	if !visible {
@@ -527,4 +537,64 @@ func TestNativeFirstPaintShutdown(t *testing.T) {
 		advanceFirstPaint(firstPaintDeadline)
 		requirePaintActions(t, gate, w, nil, "no native presentation after application shutdown")
 	})
+}
+
+// The main window's first show is the gate's first order-in, whether the page's
+// reply or the deadline released it, or an activation after it was released
+// hidden: never before it, and once.
+func TestNativeFirstPaintReportsTheFirstShowOnce(t *testing.T) {
+	t.Parallel()
+	for _, release := range []string{"ready", "deadline", "hidden then activated"} {
+		t.Run(release, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				gate, windows := newPaintTestGate(t.Context())
+				gate.start()
+				w, native := windows.open(gate, 1)
+				begin := time.Now()
+				var mu sync.Mutex
+				var shown []time.Time
+				// Set as NewService sets it for main: on the native thread, before the window is released.
+				gate.invoke(func() {
+					native.paint.firstShown = func(at time.Time) {
+						mu.Lock()
+						defer mu.Unlock()
+						shown = append(shown, at)
+					}
+				})
+				count := func() int {
+					synctest.Wait()
+					mu.Lock()
+					defer mu.Unlock()
+					return len(shown)
+				}
+				if release == "hidden then activated" {
+					native.Hide()
+				}
+				advanceFirstPaint(time.Second)
+				require.Equal(t, 0, count(), "not shown while the page has not replied")
+
+				releasedAt := time.Now()
+				switch release {
+				case "ready":
+					gate.handoff(w, testBackdrop)
+				case "deadline":
+					releasedAt = begin.Add(firstPaintDeadline)
+					advanceFirstPaint(firstPaintDeadline)
+				case "hidden then activated":
+					gate.handoff(w, testBackdrop)
+					require.Equal(t, 0, count(), "a window released hidden is not shown")
+					native.Activate()
+				}
+				require.Equal(t, 1, count(), "the first order-in is the first show")
+				mu.Lock()
+				require.Equal(t, releasedAt, shown[0], "the time of the order-in")
+				mu.Unlock()
+
+				native.Hide()
+				native.Activate()
+				require.Equal(t, 1, count(), "later shows are not reported")
+			})
+		})
+	}
 }

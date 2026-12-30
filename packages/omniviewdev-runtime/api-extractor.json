@@ -22,7 +22,8 @@
     "enabled": true,
     "reportFolder": "<projectFolder>/api/",
     "reportFileName": "ui-v2.api.md",
-    "reportTempFolder": "<projectFolder>/node_modules/.cache/api-extractor/"
+    "includeForgottenExports": true,
+    "reportTempFolder": "<projectFolder>/.tool-cache/api-extractor/"
   },
   "docModel": { "enabled": false },
   "dtsRollup": { "enabled": false },

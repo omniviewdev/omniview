@@ -13,6 +13,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/hostgraph"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -84,7 +85,7 @@ func hostWindowsOf(realm invocation.ContextScope) invocation.HostWindows {
 
 // graphHistoryBusy is what a call is refused with when it finds no place of its principal and no slot of the pool in the time it may wait.
 func graphHistoryBusy() error {
-	return apperror.ForResource(graphquery.ReadBusy.Wrap(resourcev2.NewError("RESOURCE_LIMIT", "Too many graph history requests are running.")), "")
+	return apperror.ForResource(apperror.Busy(resourcev2.NewError("RESOURCE_LIMIT", "Too many graph history requests are running.")), "")
 }
 
 // graphHistoryWait is the one wait of a call for a place and a slot together: the timer is started when the call first has to wait, and the same time is all it has
@@ -155,6 +156,8 @@ func graphReadFailure(err error) (string, graphquery.ReadReason) {
 	code := graphErrorCode(err)
 	reason := graphquery.ReadReasonOf(err)
 	switch {
+	case apperror.IsBusy(err):
+		reason = graphquery.ReadBusy
 	case code == graphTimeoutCode && reason == "":
 		reason = graphquery.ReadTimeout
 	case code == scopeCodeConnectionNotStarted:
@@ -165,6 +168,9 @@ func graphReadFailure(err error) (string, graphquery.ReadReason) {
 
 func (s *GraphHistoryAdmission) reportGraphRead(ctx context.Context, operation string, started time.Time, err error) {
 	code, reason := graphReadFailure(err)
+	if reason == graphquery.ReadOutsideGraph {
+		return
+	}
 	switch code {
 	case graphTimeoutCode, sourceReadUnavailableCode, graphConnectionCode, scopeCodeConnectionNotStarted,
 		"CERTIFICATE_ERROR", graphLimitCode, graphInternalCode, scopeCodeResetRequired, scopeCodeUnsupported:
@@ -188,11 +194,12 @@ func (s *GraphHistoryAdmission) serveWith(
 ) error {
 	ctx, end := h3StartOperation(ctx, operation,
 		attribute.String("plugin_id", target.PluginID),
-		attribute.String("connection_id", target.Route.Connection),
+		telemetryutil.ConnectionID(target.Route.Connection),
 	)
 	started := time.Now()
 	err := s.serveAdmitted(ctx, realm, operation, target, ends, timeout, slotted, caller, run)
-	if err != nil && operation == graphquery.OperationNeighbourhood {
+	// Plugin reads already have an admission slot and a rate-limited audit.
+	if err != nil && slotted && operation == graphquery.OperationNeighbourhood {
 		s.reportGraphRead(ctx, operation, started, err)
 	}
 	end(&err)

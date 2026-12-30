@@ -27,19 +27,31 @@ type Service interface {
 	Catalog(ctx context.Context, pluginID string, request resourcev2.CatalogRequest) (resourcev2.Catalog, error)
 	ResolveTarget(ctx context.Context, pluginID string, request ResolveTargetRequest) (ResolvedTarget, error)
 	ResolveReference(ctx context.Context, pluginID string, request ResolveReferenceRequest) (ResolvedReference, error)
+	ConcealedValues(ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string, body resourcev2.Value) (Concealed, error)
 	Get(ctx context.Context, pluginID string, request HostGetRequest) (viewdata.HostRecord, error)
 	Enumerate(ctx context.Context, pluginID string, request HostEnumerateRequest) (HostSourcePage, error)
 	NativeQuery(ctx context.Context, pluginID string, request HostNativeQueryRequest) (HostSourcePage, error)
 	QueryOnce(ctx context.Context, pluginID string, encoded string) (FiniteQueryResult, error)
 	Mutate(ctx context.Context, pluginID string, request resourcev2.MutationRequest) (resourcev2.Record, error)
 	Action(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (resourcev2.Value, error)
+	// CheckProviderAccess asks the plugin, before a caller asks a person or records a run, whether the person's own
+	// credential allows the exact pinned action, when the action declares the provider arm. A denial is FORBIDDEN.
+	CheckProviderAccess(ctx context.Context, pluginID string, request resourcev2.ActionRequest) error
 
 	StartConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error)
+	// AcceptConnectionTarget is a person's answer to the notice that a connection reaches another system: the move it named, and no other.
+	AcceptConnectionTarget(ctx context.Context, pluginID, connectionID, moveID string) error
 	StopConnection(ctx context.Context, pluginID string, connectionID string) (types.Connection, error)
+	// HoldConnection keeps every start of the connection from being made until ReleaseConnection (connection_held.go). It answers the
+	// function that takes this hold back.
+	HoldConnection(pluginID, connectionID string) func()
+	ReleaseConnection(pluginID, connectionID string)
 	CheckConnection(ctx context.Context, pluginID string, connectionID string) (types.ConnectionStatus, error)
 	LoadConnections(ctx context.Context, pluginID string) ([]types.Connection, error)
 	ListConnections(ctx context.Context, pluginID string) ([]types.Connection, error)
 	ListAllConnections(ctx context.Context) (map[string][]types.Connection, error)
+	// ListConnectionIdentities is what the agent policy decides connections by. It is never a page's: no wrapper exposes it.
+	ListConnectionIdentities(ctx context.Context) (map[string][]ConnectionIdentity, error)
 	GetAllConnectionStates(ctx context.Context) (map[string][]ConnectionState, error)
 	GetConnection(ctx context.Context, pluginID string, connectionID string) (types.Connection, error)
 	GetConnectionMetadata(ctx context.Context, pluginID, connectionID string) (HostConnectionMetadata, error)
@@ -73,11 +85,18 @@ type Service interface {
 	GetHealth(ctx context.Context, pluginID string, request resourcev2.GetRequest, body resourcev2.Value) (*resourcev2.ResourceHealth, error)
 	GetResourceEvents(ctx context.Context, pluginID string, request resourcev2.GetRequest, limit uint32) ([]resourcev2.ResourceEvent, error)
 	GetActions(ctx context.Context, pluginID string, route resourcev2.AccessRoute, resourceType string) ([]sdkaction.Descriptor, error)
+	GetBorrowedActions(ctx context.Context, pluginID, owner string, route resourcev2.AccessRoute) ([]sdkaction.Descriptor, error)
 	RunBulk(ctx context.Context, pluginID string, request actions.BulkRequest) (sdkactivity.Record, error)
 	RetryAction(ctx context.Context, pluginID string, request actions.RetryRequest) (sdkactivity.Record, error)
 	RunDeleteBatch(ctx context.Context, pluginID string, request actions.DeleteBatchRequest) (actions.DeleteBatchResult, error)
+	RunApply(ctx context.Context, pluginID string, request actions.ApplyRequest) (sdkactivity.Record, error)
 	WithdrawDelete(ctx context.Context, pluginID, token string) (bool, error)
+	WithdrawPageApply(ctx context.Context, pluginID string, request actions.ApplyRequest, nonce string) (bool, error)
 	ConfirmExtensionCommand(ctx context.Context, windows invocation.AuthenticatedWindows, resolver actions.CommandResolver, pluginID string, request actions.CommandRequest) (bool, error)
+	Preview(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (sdkaction.Preview, actions.ActionObservation, error)
+	PreviewApply(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (actions.ApplyPreview, error)
+	Access(ctx context.Context, target actions.Target, actionIDs []string) ([]resourcev2.ActionAccess, actions.ActionObservation, error)
+	RunPageAction(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (resourcev2.Value, string, error)
 	StreamAction(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (string, error)
 	AttachStreamAction(ctx context.Context, handleID string) (actions.ActionSnapshot, error)
 	CancelStreamAction(ctx context.Context, handleID string) error

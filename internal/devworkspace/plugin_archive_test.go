@@ -16,12 +16,13 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/internal/devcompose"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsdk"
 	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 func TestArchiveRuntimeLaunchValidation(t *testing.T) {
@@ -92,17 +93,24 @@ func TestArchiveRuntimeChangesHostReuseFingerprint(t *testing.T) {
 func TestArchiveReadinessIsCapabilityAware(t *testing.T) {
 	backend := sdkconfig.PluginMeta{ID: "p", Capabilities: []string{"resource", "ui"}}
 	frontend := sdkconfig.PluginMeta{ID: "f", Capabilities: []string{"ui"}}
+	// The host serves signals, so readiness waits for a declared "signals" as for every backend capability.
+	signals := sdkconfig.PluginMeta{ID: "s", Capabilities: []string{"resource", "signals"}}
+	// The host serves nothing for agent guidance, so it is never active and readiness does not wait for it.
+	agent := sdkconfig.PluginMeta{ID: "a", Capabilities: []string{"agent"}, Agent: &sdkconfig.AgentSpec{Instructions: "agent/instructions.md"}}
 	for name, tc := range map[string]struct {
 		info  sdktypes.PluginInfo
 		ready bool
 		code  string
 	}{
-		"backend running with negotiated capability":  {info: sdktypes.PluginInfo{ID: "p", Metadata: backend, Enabled: true, Phase: "Running", Capabilities: []sdktypes.Capability{"resource"}}, ready: true},
+		"backend running with negotiated capability":  {info: sdktypes.PluginInfo{ID: "p", Metadata: backend, Enabled: true, Phase: "Running", Capabilities: []capability.Capability{"resource"}}, ready: true},
 		"backend running without negotiated provider": {info: sdktypes.PluginInfo{ID: "p", Metadata: backend, Enabled: true, Phase: "Running"}},
 		"backend still starting":                      {info: sdktypes.PluginInfo{ID: "p", Metadata: backend, Enabled: true, Phase: "Starting"}},
 		"frontend only installed":                     {info: sdktypes.PluginInfo{ID: "f", Metadata: frontend, Enabled: true, Phase: "Installed"}, ready: true},
+		"declared signals not negotiated":             {info: sdktypes.PluginInfo{ID: "s", Metadata: signals, Enabled: true, Phase: "Running", Capabilities: []capability.Capability{"resource"}}},
+		"declared signals negotiated":                 {info: sdktypes.PluginInfo{ID: "s", Metadata: signals, Enabled: true, Phase: "Running", Capabilities: []capability.Capability{"resource", "signals"}}, ready: true},
+		"agent guidance only":                         {info: sdktypes.PluginInfo{ID: "a", Metadata: agent, Enabled: true, Phase: "Running"}, ready: true},
 		"failed":                                      {info: sdktypes.PluginInfo{ID: "p", Metadata: backend, Enabled: true, Phase: "Failed"}, code: "plugin_not_ready"},
-		"dev linked source is not an archive":         {info: sdktypes.PluginInfo{ID: "p", Metadata: backend, Enabled: true, DevMode: true, Phase: "Running", Capabilities: []sdktypes.Capability{"resource"}}, code: "archive_runtime_conflict"},
+		"dev linked source is not an archive":         {info: sdktypes.PluginInfo{ID: "p", Metadata: backend, Enabled: true, DevMode: true, Phase: "Running", Capabilities: []capability.Capability{"resource"}}, code: "archive_runtime_conflict"},
 	} {
 		ready, err := archivePluginReady(tc.info)
 		var failure *devcontract.Error
@@ -289,7 +297,7 @@ func TestPublishPluginArchiveFrontendOnlyThroughOwnedOutputs(t *testing.T) {
 	f := newReuseFixture(t)
 	g := f.g
 	source := filepath.Join(g.workspace.Root, "plugin")
-	const manifest = "id: plugin\nversion: 0.1.0\nname: Plugin\nschema_version: 1\nsdk_protocol_version: 1\n" +
+	const manifest = "id: plugin\nversion: 0.1.0\nname: Plugin\n" +
 		"roles:\n  - {id: outage, refines: status-error, default: {dark: '#EBAABB'}}\naccent: {colors: {primary: '#123456'}}\n"
 	writeGraphFixture(t, filepath.Join(source, "plugin.yaml"), manifest+"capabilities: [ui]\n")
 	fixtureGit(t, source, "add", "plugin.yaml")
@@ -367,14 +375,13 @@ func TestThemeOnlyArchiveFromWorkspace(t *testing.T) {
 	plugin := w.Manifest.Plugins[0]
 	source, err := w.RepositoryPath(plugin.RepositoryID)
 	require.NoError(t, err)
-	const manifest = `# This comment and unknown metadata must survive.
+	const manifest = `# This comment must survive.
 id: kubernetes
 version: 1.0.0
 name: Arctic
 capabilities: [themes]
 themes:
   families: [themes/arctic.theme.json]
-future_metadata: preserved
 `
 	const family = `{"schema":"omniview.theme/v1","contract":3,"id":"arctic","name":"Arctic","variants":[{"id":"night","name":"Night","scheme":"dark","extends":"builtin:void","colors":{"accent":"#81A1C1"}}]}`
 	const familyPath = "themes/arctic.theme.json"
@@ -459,7 +466,7 @@ func TestThemeAndVisualWorkspaceArchiveUsesDeclaredFileGraph(t *testing.T) {
 	require.NoError(t, err)
 	const manifest = "id: plugin\ncapabilities: [themes, visuals]\nthemes: {families: [themes/arctic.theme.json]}\nvisuals: {packs: [visuals/nested/brand.json]}\n"
 	const family = `{"schema":"omniview.theme/v1","contract":3,"id":"arctic","name":"Arctic","variants":[{"id":"night","name":"Night","scheme":"dark","extends":"builtin:void","colors":{"accent":"#81A1C1"}}]}`
-	const visual = `{"schema":"` + derived.PackSchema + `","id":"plugin/brand","assets":[{"id":"logo","file":"icons/logo.svg","mode":"mask"}]}`
+	const visual = `{"schema":"` + visuals.PackSchema + `","id":"plugin/brand","assets":[{"id":"logo","file":"icons/logo.svg","mode":"mask"}]}`
 	const svg = `<svg xmlns="http://www.w3.org/2000/svg"/>`
 	want := map[string][]byte{
 		"plugin.yaml":                   []byte(manifest),
@@ -485,7 +492,23 @@ func TestThemeAndVisualWorkspaceArchiveUsesDeclaredFileGraph(t *testing.T) {
 	require.Equal(t, want, readArchiveFiles(t, archive), "a failed rebuild leaves the prior archive published")
 }
 
-func TestThemeToolingExcludedFromLinkPlan(t *testing.T) {
+func TestDevDataOnlyToolingExcludedFromLinkPlan(t *testing.T) {
+	const checks = "checks: {packs: [checks/rules.yaml]}\n"
+	const themes = "themes: {families: [themes/arctic.theme.json]}\n"
+	for name, declaration := range map[string]string{
+		"T":  "capabilities: [themes]\n" + themes,
+		"C":  "capabilities: [checks]\n" + checks,
+		"TC": "capabilities: [themes, checks]\n" + themes + checks,
+		"V":  "capabilities: [visuals]\nvisuals: {packs: [visuals/brand.json]}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			checkDataOnlyTooling(t, "id: plugin\n"+declaration)
+		})
+	}
+}
+
+func checkDataOnlyTooling(t *testing.T, manifest string) {
+	t.Helper()
 	g := graphFixture(t, graphFixtureOptions{Stage: graphFixturePlanned})
 	w := g.workspace
 	plugin := w.Manifest.Plugins[0]
@@ -493,8 +516,7 @@ func TestThemeToolingExcludedFromLinkPlan(t *testing.T) {
 	require.NoError(t, err)
 	host, err := w.RepositoryPath("omniview")
 	require.NoError(t, err)
-	writeGraphFixture(t, filepath.Join(source, "plugin.yaml"),
-		"id: plugin\ncapabilities: [themes]\nthemes: {families: [themes/arctic.theme.json]}\n")
+	writeGraphFixture(t, filepath.Join(source, "plugin.yaml"), manifest)
 	writeGraphFixture(t, filepath.Join(source, "themes/arctic.theme.json"),
 		`{"schema":"omniview.theme/v1","contract":3,"id":"arctic","name":"Arctic","variants":[{"id":"night","name":"Night","scheme":"dark","extends":"builtin:void","colors":{"accent":"#81A1C1"}}]}`)
 	writeGraphFixture(t, filepath.Join(source, "go.mod"), "module tools")
@@ -511,6 +533,12 @@ func TestThemeToolingExcludedFromLinkPlan(t *testing.T) {
 		require.NotEqual(t, frontend, consumer.Path)
 	}
 	require.NoError(t, validateRuntimeUIContracts(w, plan))
+	nodes, err := planBuildNodes(w)
+	require.NoError(t, err)
+	for _, node := range nodes {
+		require.NotEqual(t, source, node.Directory)
+		require.NotEqual(t, frontend, node.Directory)
+	}
 	writeGraphFixture(t, filepath.Join(frontend, "package.json"), "changed incidental tooling")
 	require.NoError(t, devcompose.CheckInputs(*plan.Composition))
 }

@@ -1,10 +1,25 @@
 import { HOST, type PanelStore, type Session, type SessionId } from '../../core/panel';
+import {
+  askBodyFocus,
+  bodyFocusGeneration,
+  dropBodyFocus,
+  subscribeBodyFocus,
+  takeBodyFocus,
+} from '../bodyFocus';
 import { subjectOfResource } from '../resourceSubject';
-import { offersTakeBack, type TerminalFeedHandle, type TerminalFeedSnapshot, type TerminalFinished, type TerminalRestart, type TerminalTarget } from './feed';
+import {
+  offersTakeBack,
+  type TerminalFeedHandle,
+  type TerminalFeedSnapshot,
+  type TerminalFinished,
+  type TerminalRestart,
+  type TerminalTarget,
+} from './feed';
 import { sessionStateOf } from './state';
 import type { OpenFile, OpenFileOrigin, OpenFileTarget } from './openFile';
 import { isOwnServer, isWebAddress, type Origin } from './links/links';
 import { TERMINAL_TOOL_ID } from './tool';
+import { addListener, tellAll } from '../../../listen';
 
 // The registry of the feeds of the Terminal tool, beside the panel model (framework-free: no React, no DOM, no xterm). A caller hands the host a TARGET (`open(target)`, the one entry point: the host's own
 // shell today, a plugin's exec target one day) and the registry makes the session in the panel and owns the feed from then on, until the session goes. It is the Logs registry's sibling and keeps its rules
@@ -63,7 +78,9 @@ export type TerminalSessionsOptions = {
    * Makes the target that attaches the terminal of a session again (T2d), given the id of the terminal (the feed's own `id`, else the session's): what `takeBack` opens for a session whose terminal another tab took over and the person wants back. The host's own shell makes it with the page's
    * key. Absent: a terminal this window lost cannot be taken back.
    */
-  readonly reattach?: ((session: SessionId, lost?: TerminalFeedHandle) => TerminalTarget) | undefined;
+  readonly reattach?:
+    | ((session: SessionId, lost?: TerminalFeedHandle) => TerminalTarget)
+    | undefined;
   /** Makes the target that starts a terminal in place of an ended one (#695 step 5): what `restart` opens for a session, given what the ended feed said a restart is made from and the session's id. Absent: nothing is restarted. */
   readonly restart?: ((restart: TerminalRestart, session: SessionId) => TerminalTarget) | undefined;
   /**
@@ -79,7 +96,9 @@ export type TerminalSessionsOptions = {
    * A command finished in a session's terminal (`TerminalFeedSnapshot.finished`: a live end mark, in the producer's times), told once for each, in the order the feed says them. What the host makes of it (a notice) is the window's: the registry
    * only passes it on. A listener that throws is one warning.
    */
-  readonly finished?: ((session: SessionId, finished: TerminalFinished, generation: number) => void) | undefined;
+  readonly finished?:
+    | ((session: SessionId, finished: TerminalFinished, generation: number) => void)
+    | undefined;
 };
 
 export type OpenTerminalOptions = {
@@ -127,13 +146,26 @@ export type TerminalSessions = {
    * a session that cannot have this terminal (another tool's or plugin's, one a plugin's unload kept, one of a plugin that is not live, or one this registry holds a terminal for already: nothing is started for any of
    * these), its `open` threw or answered something that is not a feed, or the panel refused the session (its plugin is not live); the process is closed again in the last two cases.
    */
-  readonly open: (target: TerminalTarget, options?: OpenTerminalOptions) => TerminalOpened | undefined;
+  readonly open: (
+    target: TerminalTarget,
+    options?: OpenTerminalOptions,
+  ) => TerminalOpened | undefined;
   /** The feed of a session the registry holds, by identity: the live one, or the closed one of a held session (A21); the one a terminal was taken back with after the one it lost (`takeBack`); `undefined` for a session that has none (one that closed, one restored from the last run that no terminal was found for). The same value until the next change (`subscribeFeeds`). */
   readonly feedOf: (session: SessionId) => TerminalFeedHandle | undefined;
   /** What the card of a session needs of its feed; `undefined` when it has none. */
   readonly recordOf: (session: SessionId) => TerminalSessionRecord | undefined;
-  /** Whether the user asked for the keyboard in this session when it opened and nobody took the request yet: true once. */
+  /**
+   * Whether this session's body may take the keyboard now: an opening the user asked for (`open(target, { focus: true })`) is still waiting for it, and the focus is somewhere the panel may take.
+   * True once: the ask is spent here, on the panel's one rule for an ask (`../bodyFocus.ts`), which is what keeps a body that is only drawn again from stealing the keys.
+   */
   readonly takeFocus: (session: SessionId) => boolean;
+  /**
+   * Watches the panel's keyboard asks, so a body that is already drawn, ready and running — and so has no effect left that a later press would wake — takes an ask that arrives after it: a second press
+   * on a command whose terminal is already the one on screen, or a tab chosen while the panel stayed open (an external store with `keyboardAsks`).
+   */
+  readonly subscribeKeyboard: (listener: () => void) => () => void;
+  /** How often the panel's asks changed, whether taken, dropped or newly made: the count a body watches with `subscribeKeyboard`, which changes on every one of them. */
+  readonly keyboardAsks: () => number;
   /**
    * Whether the terminal of this session was lost by this page and may be taken back now: the host's own terminal, whose feed is over for this page with a `detached` that says the tab that took it has gone (`free`: nobody
    * holds it), with no end known for the terminal itself (an ended terminal has nothing to take back), in a window that can attach a terminal again (`TerminalSessionsOptions.reattach`). The status of the feed decides it, so it
@@ -235,16 +267,31 @@ type Entry = {
 /** What stands where a target says its session is (`claim`): a saved tab to give the feed to, or nothing there (`saved` is undefined: a session is made), or why this terminal cannot have that id. */
 type Claim = { readonly saved: Session | undefined } | { readonly why: string };
 
-const MEMBERS = ['subscribe', 'getSnapshot', 'read', 'ack', 'write', 'writeBinary', 'resize', 'close'] as const;
+const MEMBERS = [
+  'subscribe',
+  'getSnapshot',
+  'read',
+  'ack',
+  'write',
+  'writeBinary',
+  'resize',
+  'close',
+] as const;
 
 /** A feed has all eight members (what it can say about what runs in it is optional). A supplier that hands over less has made a mistake the host names, and does not run. */
 function isFeed(value: unknown): value is TerminalFeedHandle {
-  return typeof value === 'object' && value !== null && MEMBERS.every((name) => typeof Reflect.get(value, name) === 'function');
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    MEMBERS.every((name) => typeof Reflect.get(value, name) === 'function')
+  );
 }
 
 /** Something that can at least be closed: what a feed that is not one may still hold in the backend. */
 function hasClose(value: unknown): value is { readonly close: () => unknown } {
-  return typeof value === 'object' && value !== null && typeof Reflect.get(value, 'close') === 'function';
+  return (
+    typeof value === 'object' && value !== null && typeof Reflect.get(value, 'close') === 'function'
+  );
 }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
@@ -276,14 +323,16 @@ const consoleWarn = (message: string, error?: unknown): void => {
   }
 };
 
-export function createTerminalSessions(store: PanelStore, options: TerminalSessionsOptions = {}): TerminalSessions {
+export function createTerminalSessions(
+  store: PanelStore,
+  options: TerminalSessionsOptions = {},
+): TerminalSessions {
   const newId = options.newId ?? newUuid;
   const warn = options.warn ?? consoleWarn;
   const external = options.openExternal;
   /** Where the page is served from, read when a link is followed: a window that moves is still the page it was. A window with no `location` (a test's) has no server to point at. */
   const ownOrigin = (): Origin => options.origin ?? page.location ?? NOWHERE;
   const entries = new Map<SessionId, Entry>();
-  const wanted = new Set<SessionId>();
   /** The command each session's view is asked to move to, until its body takes the request; and who follows them. */
   const jumps = new Map<SessionId, { readonly command: string; readonly generation: number }>();
   const jumpListeners = new Set<() => void>();
@@ -291,15 +340,11 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
   const readings = new Set<SessionId>();
   const readingListeners = new Set<() => void>();
   const tellReadings = (): void => {
-    for (const listener of [...readingListeners]) {
-      listener();
-    }
+    tellAll(readingListeners);
   };
 
   const tellJumps = (): void => {
-    for (const listener of [...jumpListeners]) {
-      listener();
-    }
+    tellAll(jumpListeners);
   };
 
   /** The feed each feed made for a restart continues: its screen keeps the transcript. */
@@ -363,7 +408,10 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
     }
 
     entry.ended = true;
-    entry.final = entry.last.state === 'starting' || entry.last.state === 'running' ? { state: 'ended' } : entry.last;
+    entry.final =
+      entry.last.state === 'starting' || entry.last.state === 'running'
+        ? { state: 'ended' }
+        : entry.last;
     try {
       entry.stop();
     } catch (error) {
@@ -382,7 +430,7 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
   /** Lets a session's process go: out of the registry first (a feed that publishes as it closes finds nobody), then its listener, then the feed (closed, or left: `end`), unless an unload already ended it. */
   const release = (id: SessionId, how: 'close' | 'leave' = 'close'): void => {
     const entry = entries.get(id);
-    wanted.delete(id);
+    dropBodyFocus(store, id);
     if (jumps.delete(id)) {
       tellJumps();
     }
@@ -412,7 +460,9 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
     }
 
     const state = store.getSnapshot();
-    const session: Session | undefined = Object.hasOwn(state.sessions, id) ? state.sessions[id] : undefined;
+    const session: Session | undefined = Object.hasOwn(state.sessions, id)
+      ? state.sessions[id]
+      : undefined;
     if (session === undefined) {
       return { saved: undefined };
     }
@@ -422,10 +472,14 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
     }
 
     if (session.held === true) {
-      return { why: `the session ${id} ended when its plugin was unloaded and is kept as it is until it is closed` };
+      return {
+        why: `the session ${id} ended when its plugin was unloaded and is kept as it is until it is closed`,
+      };
     }
 
-    return plugin !== HOST && !state.live.includes(plugin) ? { why: `the plugin ${plugin} is not live` } : { saved: session };
+    return plugin !== HOST && !state.live.includes(plugin)
+      ? { why: `the plugin ${plugin} is not live` }
+      : { saved: session };
   };
 
   /**
@@ -505,7 +559,11 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
     store.setSessionState(id, sessionStateOf(snapshot));
     retitle(id, entry, snapshot);
     // A command that finished is told to the window once: the feed says a new object for each.
-    if (snapshot.finished !== undefined && snapshot.finished !== before && options.finished !== undefined) {
+    if (
+      snapshot.finished !== undefined &&
+      snapshot.finished !== before &&
+      options.finished !== undefined
+    ) {
       try {
         options.finished(id, snapshot.finished, entry.generation);
       } catch (error) {
@@ -520,12 +578,19 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
    */
   const lostEntry = (id: SessionId): Entry | undefined => {
     const entry = entries.get(id);
-    if (entry === undefined || entry.ended || entry.plugin !== HOST || options.reattach === undefined) {
+    if (
+      entry === undefined ||
+      entry.ended ||
+      entry.plugin !== HOST ||
+      options.reattach === undefined
+    ) {
       return undefined;
     }
 
     const status = entry.feed.getSnapshot();
-    return status.state === 'ended' && offersTakeBack(status.detached) && status.exit === undefined ? entry : undefined;
+    return status.state === 'ended' && offersTakeBack(status.detached) && status.exit === undefined
+      ? entry
+      : undefined;
   };
 
   /**
@@ -533,16 +598,26 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
    * failed. An entry the registry has let go of is restarted all the same (a session that was stopped: its process is over, and its feed is closed already), but not one that was LEFT because the page is going away: that terminal belongs to the
    * page that comes back. One whose restart is in flight is not restartable again.
    */
-  const restartEntry = (id: SessionId): { readonly entry: Entry; readonly spec: TerminalRestart } | undefined => {
+  const restartEntry = (
+    id: SessionId,
+  ): { readonly entry: Entry; readonly spec: TerminalRestart } | undefined => {
     const entry = entries.get(id);
-    if (entry === undefined || entry.left || entry.restarting || entry.plugin !== HOST || options.restart === undefined) {
+    if (
+      entry === undefined ||
+      entry.left ||
+      entry.restarting ||
+      entry.plugin !== HOST ||
+      options.restart === undefined
+    ) {
       return undefined;
     }
 
     try {
       const { state } = entry.feed.getSnapshot();
       const spec = entry.feed.restart?.();
-      return spec !== undefined && (state === 'ended' || state === 'failed') ? { entry, spec } : undefined;
+      return spec !== undefined && (state === 'ended' || state === 'failed')
+        ? { entry, spec }
+        : undefined;
     } catch (error) {
       warn(`[panel] ${entry.plugin} could not say whether the terminal can be restarted`, error);
       return undefined;
@@ -554,7 +629,12 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
    * listens to it, and, when the session is still what it was, replaces the entry, lets the old feed go and tells whoever follows the feeds. The new feed is made and listened to before the old one is let go of, so that one that cannot be made
    * leaves the session as it was and the person can try again. `what` is what the supplier could not do, for the log. A feed made for a restart continues the one it replaced (`restartedFrom`), whose screen the body keeps. Whether a feed was published.
    */
-  const replaceFeed = (session: SessionId, old: Entry, target: () => TerminalTarget, what: 'take the terminal back' | 'restart the terminal'): boolean => {
+  const replaceFeed = (
+    session: SessionId,
+    old: Entry,
+    target: () => TerminalTarget,
+    what: 'take the terminal back' | 'restart the terminal',
+  ): boolean => {
     let feed: unknown;
     try {
       feed = target().open();
@@ -601,7 +681,23 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
 
     // The session is the same one: its entry is replaced, with what the tab was named and what the card knows, and the feed that was lost is let go of (it sends the host nothing for a terminal it lost, and nobody hears it
     // any more). The entry is the new one before the panel hears of the first status, as when a session opens.
-    const next: Entry = { plugin: old.plugin, target: old.target, resource: old.resource, feed, stop, retitle: old.retitle, title: old.title, named: old.named, last: old.last, ended: false, left: false, announced: true, taking: false, restarting: false, generation: what === 'restart the terminal' ? old.generation + 1 : old.generation };
+    const next: Entry = {
+      plugin: old.plugin,
+      target: old.target,
+      resource: old.resource,
+      feed,
+      stop,
+      retitle: old.retitle,
+      title: old.title,
+      named: old.named,
+      last: old.last,
+      ended: false,
+      left: false,
+      announced: true,
+      taking: false,
+      restarting: false,
+      generation: what === 'restart the terminal' ? old.generation + 1 : old.generation,
+    };
     entries.set(session, next);
     if (what === 'restart the terminal') {
       continuations.set(feed, old.feed);
@@ -658,7 +754,12 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
         }
 
         if (state === 'running' || state === 'starting') {
-          replaceFeed(session, entry, () => reattach(entry.feed.id ?? session, entry.feed), 'take the terminal back');
+          replaceFeed(
+            session,
+            entry,
+            () => reattach(entry.feed.id ?? session, entry.feed),
+            'take the terminal back',
+          );
         }
       }
     },
@@ -673,14 +774,21 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
         let unwatched = false;
         try {
           const status = entry.feed.getSnapshot();
-          unwatched = status.state === 'ended' && status.exit === undefined && status.detached?.unwatched === true;
+          unwatched =
+            status.state === 'ended' &&
+            status.exit === undefined &&
+            status.detached?.unwatched === true;
         } catch (error) {
           warn(`[panel] ${entry.plugin} could not ask who holds the terminal`, error);
         }
 
         if (unwatched) {
           asked = true;
-          tellFeed(entry.plugin, (): Promise<void> | undefined => entry.feed.refresh?.({ fresh: true }), 'could not ask who holds the terminal');
+          tellFeed(
+            entry.plugin,
+            (): Promise<void> | undefined => entry.feed.refresh?.({ fresh: true }),
+            'could not ask who holds the terminal',
+          );
         }
       }
 
@@ -690,8 +798,15 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
     open: (target, opening = {}) => {
       const plugin = text(target.plugin);
       const targetId = typeof target.id === 'string' ? target.id : '';
-      if (plugin === '' || targetId.trim() === '' || text(target.title) === '' || typeof target.open !== 'function') {
-        warn(`[panel] ${plugin === '' ? 'a supplier' : plugin} could not open a terminal: a target needs a plugin, an id, a title and a way to open it`);
+      if (
+        plugin === '' ||
+        targetId.trim() === '' ||
+        text(target.title) === '' ||
+        typeof target.open !== 'function'
+      ) {
+        warn(
+          `[panel] ${plugin === '' ? 'a supplier' : plugin} could not open a terminal: a target needs a plugin, an id, a title and a way to open it`,
+        );
         return undefined;
       }
 
@@ -699,7 +814,9 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
       // before anything starts: a process is never started for a session that cannot have it.
       const named = target.sessionId;
       if (named !== undefined && (typeof named !== 'string' || named.trim() === '')) {
-        warn(`[panel] ${plugin} could not open a terminal for ${targetId}: its session id is not an id`);
+        warn(
+          `[panel] ${plugin} could not open a terminal for ${targetId}: its session id is not an id`,
+        );
         return undefined;
       }
 
@@ -725,7 +842,9 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
           closeFeed(plugin, () => feed.close());
         }
 
-        warn(`[panel] ${plugin} gave no terminal feed for ${targetId}: a feed has ${MEMBERS.join(', ')}`);
+        warn(
+          `[panel] ${plugin} gave no terminal feed for ${targetId}: a feed has ${MEMBERS.join(', ')}`,
+        );
         return undefined;
       }
 
@@ -736,7 +855,10 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
         first = feed.getSnapshot();
       } catch (error) {
         closeFeed(plugin, (): Promise<void> | void => feed.close());
-        warn(`[panel] ${plugin} gave a terminal for ${targetId} whose status cannot be read`, error);
+        warn(
+          `[panel] ${plugin} gave a terminal for ${targetId} whose status cannot be read`,
+          error,
+        );
         return undefined;
       }
 
@@ -760,8 +882,23 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
       };
       entries.set(id, entry);
       if (saved === undefined) {
-        const input = { id, plugin, title: target.title, scope: target.scope, route: target.resource?.route, subject: subjectOfResource(target.resource), context: target.context, ...sessionStateOf(first) };
-        const opened = opening.split === undefined ? store.openSession({ ...input, tool: TERMINAL_TOOL_ID }, { reveal: opening.reveal }) : store.splitPane(TERMINAL_TOOL_ID, input, { extent: opening.split.extent, beside: opening.split.beside });
+        const input = {
+          id,
+          plugin,
+          title: target.title,
+          scope: target.scope,
+          route: target.resource?.route,
+          subject: subjectOfResource(target.resource),
+          context: target.context,
+          ...sessionStateOf(first),
+        };
+        const opened =
+          opening.split === undefined
+            ? store.openSession({ ...input, tool: TERMINAL_TOOL_ID }, { reveal: opening.reveal })
+            : store.splitPane(TERMINAL_TOOL_ID, input, {
+                extent: opening.split.extent,
+                beside: opening.split.beside,
+              });
         if (opened.status === 'refused') {
           entries.delete(id);
           closeFeed(plugin, (): Promise<void> | void => feed.close());
@@ -793,7 +930,7 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
       }
 
       if (opening.focus === true) {
-        wanted.add(id);
+        askBodyFocus(store, id);
       }
 
       // The first status names the session when the feed already says what it runs, and a status that changed since the first read (while the panel announced the session) is the session's state now: a subscription
@@ -818,19 +955,25 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
 
     feedOf: (session) => entries.get(session)?.feed,
 
-    subscribeFeeds: (listener) => {
-      feedListeners.add(listener);
-      return () => {
-        feedListeners.delete(listener);
-      };
-    },
+    subscribeFeeds: (listener) => addListener(feedListeners, listener),
 
     recordOf: (session) => {
       const entry = entries.get(session);
-      return entry === undefined ? undefined : { id: entry.target, plugin: entry.plugin, resource: entry.resource, snapshot: entry.final ?? entry.feed.getSnapshot() };
+      return entry === undefined
+        ? undefined
+        : {
+            id: entry.target,
+            plugin: entry.plugin,
+            resource: entry.resource,
+            snapshot: entry.final ?? entry.feed.getSnapshot(),
+          };
     },
 
-    takeFocus: (session) => wanted.delete(session),
+    takeFocus: (session) => takeBodyFocus(store, session),
+
+    subscribeKeyboard: (listener) => subscribeBodyFocus(store, listener),
+
+    keyboardAsks: () => bodyFocusGeneration(store),
 
     requestJump: (session, command, generation = 0) => {
       if (!entries.has(session)) {
@@ -856,12 +999,7 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
       return request?.command;
     },
 
-    subscribeJumps: (listener) => {
-      jumpListeners.add(listener);
-      return () => {
-        jumpListeners.delete(listener);
-      };
-    },
+    subscribeJumps: (listener) => addListener(jumpListeners, listener),
 
     requestReading: (session) => {
       if (!entries.has(session)) {
@@ -884,12 +1022,7 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
       return asked;
     },
 
-    subscribeReadings: (listener) => {
-      readingListeners.add(listener);
-      return () => {
-        readingListeners.delete(listener);
-      };
-    },
+    subscribeReadings: (listener) => addListener(readingListeners, listener),
 
     canTakeBack: (session) => lostEntry(session) !== undefined,
 
@@ -916,10 +1049,23 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
       old.taking = true;
       try {
         // The page's word that nobody holds the terminal may be old (a tab may have attached it since), and attaching takes a terminal from whoever holds it: the feed that lost it asks the host and puts the answer in its status.
-        await askFeed(old.plugin, (): Promise<void> | undefined => old.feed.refresh?.({ fresh: true }), 'could not ask who holds the terminal');
+        await askFeed(
+          old.plugin,
+          (): Promise<void> | undefined => old.feed.refresh?.({ fresh: true }),
+          'could not ask who holds the terminal',
+        );
         // The answer came, and the session may not be what it was: its tab closed, the window stopped, the terminal ended, or somebody holds it now. Then nothing is attached.
         // The answer is the host's: a terminal it did not say is free (a holder it names, or no answer at all) is not attached, because attaching takes a terminal from whoever holds it.
-        return lostEntry(session) === old && old.feed.getSnapshot().detached?.free === true && replaceFeed(session, old, () => reattach(old.feed.id ?? session, old.feed), 'take the terminal back');
+        return (
+          lostEntry(session) === old &&
+          old.feed.getSnapshot().detached?.free === true &&
+          replaceFeed(
+            session,
+            old,
+            () => reattach(old.feed.id ?? session, old.feed),
+            'take the terminal back',
+          )
+        );
       } finally {
         old.taking = false;
       }
@@ -961,7 +1107,8 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
       }
     },
 
-    canFollow: (uri) => external !== undefined && isWebAddress(uri) && !isOwnServer(uri, ownOrigin()),
+    canFollow: (uri) =>
+      external !== undefined && isWebAddress(uri) && !isOwnServer(uri, ownOrigin()),
 
     openExternal: (uri) => {
       if (external === undefined) {
@@ -974,7 +1121,7 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
       }
 
       if (isOwnServer(uri, ownOrigin())) {
-        warn('[terminal] the link could not be opened: it points at this app\'s own server');
+        warn("[terminal] the link could not be opened: it points at this app's own server");
         return;
       }
 

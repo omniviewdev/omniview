@@ -34,10 +34,10 @@ func (r *ingressRig) linkSource(rules []graphhistory.KeyLinkRule) *worldSource {
 // feedType tells the index that a connection lists a type whose members bear a key, as the ingest does.
 func feedType(source *worldSource, plugin, connection, typ string) {
 	key := graphextract.KeySource{Plugin: plugin, Connection: connection, Type: typ, Session: 1, Polled: false}
-	source.Follow(key)
+	source.Follow(key, nil)
 	source.Begin(key, "")
 	source.Part(key, "", []graphextract.KeyMember{{Scope: "", Name: typ + "-1", Keys: []graphhistory.Key{{Kind: graphhistorytest.KeyVPCID, Value: "sg-0", Relationship: ""}}}})
-	source.End(key, "", true, time.Unix(1, 0))
+	source.End(key, true, time.Unix(1, 0))
 }
 
 // changesOfIngress asks for the changes of the Ingress, since the history began, as a window does.
@@ -45,7 +45,7 @@ func (r *ingressRig) changesOfIngress(mode LinkMode) (Changes, error) {
 	r.t.Helper()
 	scope := invocation.NewScope(invocation.KindWindow)
 	allowAll := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
-	ctx, err := invocation.NewBoundary(allowAll).Admit(scope.Context(context.Background()), OperationChanges, invocation.Target{
+	ctx, err := invocation.NewBoundary(allowAll).Admit(linkContext(r.t.Context(), scope), OperationChanges, invocation.Target{
 		Provider: "kubernetes", Connection: "k1", ResourceType: "", Object: "", Action: "", Scope: nil,
 	})
 	require.NoError(r.t, err)
@@ -191,7 +191,7 @@ func TestChangesLinksHiddenConnectionDoesNotChangePages(t *testing.T) {
 		}
 		return nil
 	}))
-	ctx, err := boundary.Admit(scope.Context(t.Context()), OperationChanges, invocation.Target{})
+	ctx, err := boundary.Admit(linkContext(t.Context(), scope), OperationChanges, invocation.Target{})
 	require.NoError(t, err)
 	read := func(resources ...linktest.Resource) []Changes {
 		w := newHubWorld(t, []linktest.Rule{usesSerialRule()}, nil, resources, 1)

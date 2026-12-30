@@ -304,7 +304,7 @@ func (s *exactScan) str() ([]byte, bool, error) {
 			return s.src[start:i], plain, nil
 		case c == '\\':
 			plain = false
-			n, ok := escapeLength(s.src[i+1:])
+			n, ok := EscapeLength(s.src[i+1:])
 			if !ok {
 				return nil, false, notAnObject()
 			}
@@ -316,32 +316,6 @@ func (s *exactScan) str() ([]byte, bool, error) {
 		}
 	}
 	return nil, false, notAnObject()
-}
-
-// escapeLength says how long the escape is that follows a backslash, in bytes, and whether it is one JSON writes.
-func escapeLength(after []byte) (int, bool) {
-	if len(after) == 0 {
-		return 0, false
-	}
-	switch after[0] {
-	case '"', '\\', '/', 'b', 'f', 'n', 'r', 't':
-		return 1, true
-	case 'u':
-		if len(after) <= hexDigitsOfEscape {
-			return 0, false
-		}
-		for _, digit := range after[1 : 1+hexDigitsOfEscape] {
-			if !isHexDigit(digit) {
-				return 0, false
-			}
-		}
-		return 1 + hexDigitsOfEscape, true
-	}
-	return 0, false
-}
-
-func isHexDigit(c byte) bool {
-	return '0' <= c && c <= '9' || 'a' <= c|caseBit && c|caseBit <= 'f'
 }
 
 // value skips the JSON value at the position, and holds it to the grammar of JSON.
@@ -447,31 +421,10 @@ func (s *exactScan) literal(word string) error {
 
 // number reads a number as JSON writes one: an integer part with no leading zero, and then a fraction and an exponent, each with a digit at least.
 func (s *exactScan) number() error {
-	if s.at() == '-' {
-		s.pos++
-	}
-	switch c := s.at(); {
-	case c == '0':
-		s.pos++
-	case '1' <= c && c <= '9':
-		s.digits()
-	default:
+	end, ok := NumberEnd(s.src, s.pos)
+	s.pos = end
+	if !ok {
 		return notAnObject()
-	}
-	if s.at() == '.' {
-		s.pos++
-		if !s.digits() {
-			return notAnObject()
-		}
-	}
-	if c := s.at(); c == 'e' || c == 'E' {
-		s.pos++
-		if c = s.at(); c == '+' || c == '-' {
-			s.pos++
-		}
-		if !s.digits() {
-			return notAnObject()
-		}
 	}
 	return nil
 }

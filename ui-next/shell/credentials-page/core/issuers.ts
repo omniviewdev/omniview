@@ -3,6 +3,7 @@ import { choicesOf, SAY, type EntryChoice, type SlotDeclaration } from './entry'
 import { BOUNDS, countOf, exactly, plain } from './text';
 import type { ChangeOutcome, Row, WireCandidate, WireIssuedRequest, WireIssuer } from './types';
 import { ISSUED } from './words';
+import { compareText } from '../../core/values';
 
 // What the page makes of the issuers the plugins declare and the candidates an issuer offers, and what it checks of a recipe before it asks the host to keep one. Every text here is a plugin's own (the issuer's id, its parameters and inputs, a candidate's label, provenance,
 // tier and claims): it is bounded and cleaned before it enters the page, and is drawn as text and nothing else. The host checks the same again and has the last word.
@@ -24,7 +25,12 @@ export type IssuerParameter = {
 };
 
 /** An input of an issuer: the credential of the issuer's plugin it reads, by the name it declares it by, the ids of the types it takes, and what a person calls it (its name where its plugin states no title) and what it is for, in one line or none. */
-export type IssuerInput = { readonly name: string; readonly accepts: readonly string[]; readonly title: string; readonly description: string };
+export type IssuerInput = {
+  readonly name: string;
+  readonly accepts: readonly string[];
+  readonly title: string;
+  readonly description: string;
+};
 
 /** An issuer a running plugin declares, as the page holds it. `reason` is empty for one the host serves. */
 export type IssuerFacts = {
@@ -63,7 +69,8 @@ const MAX_ACCEPTS = 16;
 const MAX_CANDIDATES = 200;
 const MAX_CLAIMS = 8;
 
-export const issuerKeyOf = (plugin: string, issuer: string): string => JSON.stringify([plugin, issuer]);
+export const issuerKeyOf = (plugin: string, issuer: string): string =>
+  JSON.stringify([plugin, issuer]);
 
 const names = <T extends { readonly name: string }>(list: readonly T[]): readonly T[] => {
   const seen = new Set<string>();
@@ -78,7 +85,10 @@ const names = <T extends { readonly name: string }>(list: readonly T[]): readonl
 };
 
 /** The parameters of an issuer in the order a form shows them: those that state an order first, the lowest first, then the others in the order they were declared. */
-const inOrder = (list: readonly IssuerParameter[]): readonly IssuerParameter[] => [...list.filter((parameter) => parameter.order > 0).sort((a, b) => a.order - b.order), ...list.filter((parameter) => parameter.order === 0)];
+const inOrder = (list: readonly IssuerParameter[]): readonly IssuerParameter[] => [
+  ...list.filter((parameter) => parameter.order > 0).sort((a, b) => a.order - b.order),
+  ...list.filter((parameter) => parameter.order === 0),
+];
 
 /** The issuers the host listed, in its order, one for each plugin and id, each with its parameters and inputs once by name and the words its plugin declares for them. */
 export function issuersOf(wire: readonly WireIssuer[] | null | undefined): readonly IssuerFacts[] {
@@ -103,7 +113,11 @@ export function issuersOf(wire: readonly WireIssuer[] | null | undefined): reado
         icon: plain(entry.icon, BOUNDS.type),
         produces: plain(entry.produces, BOUNDS.type),
         serving: entry.serving,
-        reason: entry.serving ? '' : entry.reason === 'asks-a-person' || entry.reason === 'revokes' ? entry.reason : 'unknown',
+        reason: entry.serving
+          ? ''
+          : entry.reason === 'asks-a-person' || entry.reason === 'revokes'
+            ? entry.reason
+            : 'unknown',
         parameters: inOrder(
           names(
             (entry.parameters ?? []).slice(0, MAX_NAMES).map((parameter): IssuerParameter => {
@@ -127,7 +141,10 @@ export function issuersOf(wire: readonly WireIssuer[] | null | undefined): reado
             const name = plain(input.name, BOUNDS.slot);
             return {
               name,
-              accepts: (input.accepts ?? []).slice(0, MAX_ACCEPTS).map((id) => plain(id, BOUNDS.type)).filter((id) => id !== ''),
+              accepts: (input.accepts ?? [])
+                .slice(0, MAX_ACCEPTS)
+                .map((id) => plain(id, BOUNDS.type))
+                .filter((id) => id !== ''),
               title: plain(input.title, SAY.title) || name,
               description: plain(input.description, SAY.description),
             };
@@ -138,61 +155,111 @@ export function issuersOf(wire: readonly WireIssuer[] | null | undefined): reado
   });
 }
 
-const raw = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
 /**
  * The candidates an issuer offered, in the order a person reads them: by the scale of the privilege tier and, within a scale, the lower level first (a tier orders the candidates of one issuer, for display: it is never a grant), a candidate with no tier after
  * those that have one, then by what it is called. A candidate with no key cannot be asked for and is left out, and a key that appears twice is one candidate.
  */
-export function candidatesOf(wire: readonly WireCandidate[] | null | undefined): readonly CandidateFacts[] {
+export function candidatesOf(
+  wire: readonly WireCandidate[] | null | undefined,
+): readonly CandidateFacts[] {
   const seen = new Set<string>();
   return (wire ?? [])
     .slice(0, MAX_CANDIDATES)
     .flatMap((entry): CandidateFacts[] => {
-      const key = plain(entry.key, BOUNDS.candidate);
+      // What a recipe asks the issuer for, so it is kept as declared: cleaning would change it, and the host would not find it.
+      const key = exactly(entry.key, BOUNDS.candidate);
       if (key === '' || seen.has(key)) {
         return [];
       }
 
       seen.add(key);
-      const tier = entry.privilegeTier === null || entry.privilegeTier === undefined ? undefined : { scale: plain(entry.privilegeTier.scale, BOUNDS.slot), ordinal: countOf(entry.privilegeTier.ordinal) };
+      const tier =
+        entry.privilegeTier === null || entry.privilegeTier === undefined
+          ? undefined
+          : {
+              scale: plain(entry.privilegeTier.scale, BOUNDS.slot),
+              ordinal: countOf(entry.privilegeTier.ordinal),
+            };
       return [
         {
           key,
-          label: plain(entry.identityLabel, BOUNDS.label) || key,
+          label: plain(entry.identityLabel, BOUNDS.label) || plain(key, BOUNDS.label),
           provenance: plain(entry.provenance, BOUNDS.label),
           tier,
-          claims: (entry.targetClaims ?? []).slice(0, MAX_CLAIMS).map((claim) => ({ kind: plain(claim.kind, BOUNDS.slot), value: plain(claim.value, BOUNDS.label) })).filter((claim) => claim.kind !== '' || claim.value !== ''),
+          claims: (entry.targetClaims ?? [])
+            .slice(0, MAX_CLAIMS)
+            .map((claim) => ({
+              kind: plain(claim.kind, BOUNDS.slot),
+              value: plain(claim.value, BOUNDS.label),
+            }))
+            .filter((claim) => claim.kind !== '' || claim.value !== ''),
         },
       ];
     })
     .sort((a, b) => {
       if (a.tier === undefined || b.tier === undefined) {
-        return a.tier === b.tier ? raw(a.label.toLowerCase(), b.label.toLowerCase()) : a.tier === undefined ? 1 : -1;
+        return a.tier === b.tier
+          ? compareText(a.label.toLowerCase(), b.label.toLowerCase())
+          : a.tier === undefined
+            ? 1
+            : -1;
       }
 
-      return raw(a.tier.scale, b.tier.scale) || a.tier.ordinal - b.tier.ordinal || raw(a.label.toLowerCase(), b.label.toLowerCase()) || raw(a.key, b.key);
+      return (
+        compareText(a.tier.scale, b.tier.scale) ||
+        a.tier.ordinal - b.tier.ordinal ||
+        compareText(a.label.toLowerCase(), b.label.toLowerCase()) ||
+        compareText(a.key, b.key)
+      );
     });
 }
 
 /** What a candidate's tier says: a level of the issuer's own scale. It is for order and for reading, never a grant. */
-export const tierWords = (tier: { readonly scale: string; readonly ordinal: number }): string => `level ${String(tier.ordinal)} of ${tier.scale}`;
+export const tierWords = (tier: { readonly scale: string; readonly ordinal: number }): string =>
+  `level ${String(tier.ordinal)} of ${tier.scale}`;
 
 /** A claim as the sheet shows it: its kind, and what the issuer says of it. */
-export const claimWords = (claim: { readonly kind: string; readonly value: string }): string => (claim.kind === '' ? claim.value : claim.value === '' ? claim.kind : `${claim.kind}: ${claim.value}`);
+export const claimWords = (claim: { readonly kind: string; readonly value: string }): string =>
+  claim.kind === ''
+    ? claim.value
+    : claim.value === ''
+      ? claim.kind
+      : `${claim.kind}: ${claim.value}`;
 
 /** The plugins a credential of this issuer may be made for: the ones that have a slot that takes the type the issuer makes. The others are listed with why. */
-export function pluginsFor(issuer: IssuerFacts, offering: ReadonlyArray<{ readonly id: string; readonly name: string }>, slotsOf: (plugin: string) => ReadonlyArray<Pick<SlotDeclaration, 'accepts'>>): ReadonlyArray<{ readonly id: string; readonly name: string; readonly takes: boolean }> {
-  return offering.map((plugin) => ({ ...plugin, takes: slotsFor(slotsOf(plugin.id), issuer.produces).length > 0 }));
+export function pluginsFor(
+  issuer: IssuerFacts,
+  offering: ReadonlyArray<{ readonly id: string; readonly name: string }>,
+  slotsOf: (plugin: string) => ReadonlyArray<Pick<SlotDeclaration, 'accepts'>>,
+): ReadonlyArray<{ readonly id: string; readonly name: string; readonly takes: boolean }> {
+  return offering.map((plugin) => ({
+    ...plugin,
+    takes: slotsFor(slotsOf(plugin.id), issuer.produces).length > 0,
+  }));
 }
 
 /**
  * The credentials of the issuer's plugin a person may choose for an input: the ones that were ENTERED (a person entered it for that plugin: an issued credential does not fill an input) and that the host can read, of a type the input takes, by name.
  */
-export function inputChoices(rows: readonly Row[], issuerPlugin: string, accepts: readonly string[]): readonly Row[] {
+export function inputChoices(
+  rows: readonly Row[],
+  issuerPlugin: string,
+  accepts: readonly string[],
+): readonly Row[] {
   return rows
-    .filter((row) => row.plugin === issuerPlugin && row.form === 'credential' && row.kind === 'stored' && accepts.includes(row.type))
-    .sort((a, b) => raw(a.label.toLowerCase(), b.label.toLowerCase()) || raw(a.label, b.label) || raw(a.id, b.id));
+    .filter(
+      (row) =>
+        row.plugin === issuerPlugin &&
+        row.form === 'credential' &&
+        row.kind === 'stored' &&
+        accepts.includes(row.type),
+    )
+    .sort(
+      (a, b) =>
+        compareText(a.label.toLowerCase(), b.label.toLowerCase()) ||
+        compareText(a.label, b.label) ||
+        compareText(a.id, b.id),
+    );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -225,7 +292,11 @@ export type IssuedProblems = {
   readonly inputs: ReadonlyMap<string, string>;
 };
 
-export const hasIssuedProblems = (problems: IssuedProblems): boolean => problems.label !== undefined || problems.lease !== undefined || problems.parameters.size > 0 || problems.inputs.size > 0;
+export const hasIssuedProblems = (problems: IssuedProblems): boolean =>
+  problems.label !== undefined ||
+  problems.lease !== undefined ||
+  problems.parameters.size > 0 ||
+  problems.inputs.size > 0;
 
 /** The seconds a text says, when it is a whole number of them: `undefined` for anything else. */
 export function secondsOf(text: string): number | undefined {
@@ -236,7 +307,9 @@ export function secondsOf(text: string): number | undefined {
 /** A lease is 0, for the host's default, or from 2 to 86,400 seconds. */
 export function leaseProblem(text: string): string | undefined {
   const seconds = secondsOf(text);
-  return seconds !== undefined && (seconds === 0 || (seconds >= LEASE_MIN && seconds <= LEASE_MAX)) ? undefined : ISSUED.problems.seconds;
+  return seconds !== undefined && (seconds === 0 || (seconds >= LEASE_MIN && seconds <= LEASE_MAX))
+    ? undefined
+    : ISSUED.problems.seconds;
 }
 
 /**
@@ -246,7 +319,12 @@ export function leaseProblem(text: string): string | undefined {
  */
 export const printable = (text: string): boolean => /^[\p{L}\p{M}\p{N}\p{P}\p{S} ]*$/u.test(text);
 
-export function problemsOfIssued(issuer: IssuerFacts, draft: IssuedDraft, choices: (input: string) => readonly Row[], maxLabel: number): IssuedProblems {
+export function problemsOfIssued(
+  issuer: IssuerFacts,
+  draft: IssuedDraft,
+  choices: (input: string) => readonly Row[],
+  maxLabel: number,
+): IssuedProblems {
   const parameters = new Map<string, string>();
   for (const parameter of issuer.parameters) {
     // What was typed is what is sent: the host keeps a value as it is (a space at its end is a character of it), so nothing is trimmed here, and only an empty value is no value.
@@ -256,7 +334,10 @@ export function problemsOfIssued(issuer: IssuerFacts, draft: IssuedDraft, choice
         parameters.set(parameter.name, ISSUED.problems.value);
       }
     } else if (bytesOf(value) > MAX_PARAMETER_BYTES) {
-      parameters.set(parameter.name, `Too long. Use ${String(MAX_PARAMETER_BYTES)} bytes or fewer.`);
+      parameters.set(
+        parameter.name,
+        `Too long. Use ${String(MAX_PARAMETER_BYTES)} bytes or fewer.`,
+      );
     } else if (!printable(value)) {
       parameters.set(parameter.name, ISSUED.problems.line);
     }
@@ -270,14 +351,24 @@ export function problemsOfIssued(issuer: IssuerFacts, draft: IssuedDraft, choice
     }
   }
 
-  // A name is trimmed as the entry form trims it (it is a name, not a value an issuer reads), and what is checked is what is sent.
-  const label = draft.label.trim();
   return {
-    label: label === '' ? ISSUED.problems.name : bytesOf(label) > maxLabel ? `Too long. Use ${String(maxLabel)} bytes or fewer.` : !printable(label) ? ISSUED.problems.line : undefined,
+    label: labelProblem(draft.label, maxLabel),
     lease: leaseProblem(draft.lease),
     parameters,
     inputs,
   };
+}
+
+/** A name is trimmed as the entry form trims it (it is a name, not a value an issuer reads), and what is checked is what is sent. */
+export function labelProblem(text: string, maxLabel: number): string | undefined {
+  const label = text.trim();
+  return label === ''
+    ? ISSUED.problems.name
+    : bytesOf(label) > maxLabel
+      ? `Too long. Use ${String(maxLabel)} bytes or fewer.`
+      : !printable(label)
+        ? ISSUED.problems.line
+        : undefined;
 }
 
 /** What is sent to the host for a draft that has no problem: the issuer, the candidate and the cap, the values that were given exactly as they were typed (an optional parameter nobody gave is not sent: the host refuses an empty one), the credentials for the inputs, and the name. */
@@ -295,17 +386,34 @@ export function requestOf(issuer: IssuerFacts, draft: IssuedDraft): WireIssuedRe
     inputs[input.name] = draft.inputs.get(input.name) ?? '';
   }
 
-  return { issuerPlugin: issuer.plugin, issuer: issuer.issuer, parameters: { candidate: draft.candidate, maxLeaseSeconds: secondsOf(draft.lease) ?? 0 }, issuerParameters, inputs, label: draft.label.trim() };
+  return {
+    issuerPlugin: issuer.plugin,
+    issuer: issuer.issuer,
+    parameters: { candidate: draft.candidate, maxLeaseSeconds: secondsOf(draft.lease) ?? 0 },
+    issuerParameters,
+    inputs,
+    label: draft.label.trim(),
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // How it ended, in the words of the window's short confirmation.
 
 /** What the window says when the host kept the recipe: nothing is issued yet. */
-export const createdOutcome = (): ChangeOutcome => ({ severity: 'success', ...ISSUED.outcome.created });
+export const createdOutcome = (): ChangeOutcome => ({
+  severity: 'success',
+  ...ISSUED.outcome.created,
+});
 
 /** What the window says of asking the issuer again: the host says whether it had stopped asking. Where it asked, it is under way: the lease is the issuer's to answer. */
-export const askedOutcome = (reset: boolean): ChangeOutcome => ({ severity: 'info', ...(reset ? ISSUED.outcome.asked : ISSUED.outcome.notStopped) });
+export const askedOutcome = (reset: boolean): ChangeOutcome => ({
+  severity: 'info',
+  ...(reset ? ISSUED.outcome.asked : ISSUED.outcome.notStopped),
+});
 
 /** What the window says when the host refused to ask again, with its own sentence. There is no sheet to say it in. */
-export const refusedAskOutcome = (text: string): ChangeOutcome => ({ severity: 'error', title: ISSUED.outcome.refused.again, line: text });
+export const refusedAskOutcome = (text: string): ChangeOutcome => ({
+  severity: 'error',
+  title: ISSUED.outcome.refused.again,
+  line: text,
+});

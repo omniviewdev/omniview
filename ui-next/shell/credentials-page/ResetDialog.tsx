@@ -1,8 +1,9 @@
-import { ConfirmDialog, Notice } from '@omniviewdev/kit';
+import { Notice } from '@omniviewdev/kit';
 import { resetRevocationsSaid, stakesOf } from './core/revocations';
 import { RESET } from './core/words';
 import styles from './CredentialsPage.module.css';
 import type { Revocations } from './store';
+import { Question } from '../Question';
 
 // The confirmation of the reset of the credential store: kit `ConfirmDialog`, destructive tier, the phrase typed before Reset works, one line of what it erases. The reset is asked for here and nowhere else: the page's only path to `store.reset` is this
 // dialog's confirm command (or Enter in its field once the phrase matches). It says nothing of how the reset ended: the main area does (`StatePanel`). Under the line it says what the host does about the leases that are revoked, from the host's journal: what it
@@ -19,10 +20,17 @@ type ResetDialogProps = {
   readonly onCancel: () => void;
 };
 
-export function ResetDialog({ revocations, usable, pending, onConfirm, onCancel }: ResetDialogProps) {
+export function ResetDialog({
+  revocations,
+  usable,
+  pending,
+  onConfirm,
+  onCancel,
+}: ResetDialogProps) {
   const said = resetRevocationsSaid(stakesOf(revocations.entries, revocations.now()), usable);
   return (
-    <ConfirmDialog
+    <Question
+      of="credential store"
       tier="destructive"
       tone="danger"
       icon="triangle-alert"

@@ -3,7 +3,10 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"iter"
+	"maps"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -12,22 +15,35 @@ import (
 	"unsafe"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	"github.com/omniviewdev/omniview/internal/telemetry"
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
+
+// sourceEventSnapshot is the kind of the events that carry the rows of a snapshot.
+const sourceEventSnapshot = "snapshot"
 
 // sourceResetClosed is the reason of the reset that tells a window that a view was closed.
 const sourceResetClosed = "closed"
 
+// sourceResetReopen is the reason of the reset that asks a window to open its binding again: the view tells it nothing more, and what it asked for may still be read.
+const sourceResetReopen = "reopen"
+
 type queuedSourceViewEvent struct {
 	event viewdata.Event
-	// fields and projection are what the view's reader takes of each record (see sourceView.projection). The worker sets them when it takes the event off the queue.
+	// fields and projection are what the view's reader takes of each record (see sourceView.projection), and lent is what a contributor's view lends. The worker sets them when it
+	// takes the event off the queue.
 	fields     sourceFieldMask
 	projection viewdata.Projection
-	// Capture sensitivity with the binding under the session lock so sizing and delivery agree.
-	sensitive  bool
+	lent       *lentRead
+	member     *unionMember
+	// Capture whether names are told with the binding under the session lock so sizing and delivery agree.
+	named      bool
 	bytes      int
 	transient  int
 	members    []sourceMember
@@ -35,6 +51,31 @@ type queuedSourceViewEvent struct {
 	binding    resourcev2.Representation
 	generation string
 	provenance *sourceMemberProvenance
+}
+
+// deliveryCopies is how many copies of its bytes an event is charged on its way to its window: the encoded records, the copy that the bridge makes, and the room that both grow in.
+const deliveryCopies = 4
+
+// viewCharge is what an event takes of its window's scratch before it is encoded. The worker decodes one record at a time, so the event is charged for the largest of its records alone, and for the
+// bytes of them all.
+type viewCharge struct {
+	decode int
+	bytes  int
+}
+
+// with is the charge of the event with one more record.
+func (c viewCharge) with(decode, bytes int) viewCharge {
+	return viewCharge{decode: max(c.decode, decode), bytes: c.bytes + bytes}
+}
+
+func (c viewCharge) total() int { return c.decode + deliveryCopies*c.bytes }
+
+// settle gives back what an encoded event was charged and does not hold: its records are decoded, and its bytes are known.
+func (item *queuedSourceViewEvent) settle(ledger *sourceWindowScratch) {
+	if held := deliveryCopies * item.bytes; held < item.transient {
+		ledger.release(item.transient - held)
+		item.transient = held
+	}
 }
 
 type sourceSnapshotChunk struct {
@@ -59,7 +100,9 @@ type sourceView struct {
 	ctrl                *controller
 	transientLedger     *sourceWindowScratch
 	id, owner, targetID string
+	viewKey             viewdata.Key // Fixed when the view is published: the key of the binding it reads, or none.
 	mu                  sync.Mutex
+	syncParent          trace.SpanContext
 	wake                chan struct{}
 	queue               []queuedSourceViewEvent
 	bytes               int
@@ -82,12 +125,14 @@ type sourceView struct {
 	snapshotStatus      *sourceViewSnapshotStatus
 	snapshotTarget      resourcev2.ReadTarget
 	snapshotBinding     resourcev2.Representation
-	snapshotSensitive   bool
+	snapshotNamed       bool
 	snapshotGeneration  string
 	retryCancel         chan struct{}
 	snapshotMode        string
 	// resync says that the window was not told what the view made while it could not be reached, so the worker builds the view again (resyncLater).
 	resync bool
+	// refreshes counts the refreshes of the view's reader that the host has taken. The session's lock guards it.
+	refreshes uint64
 	// announce says that what the budget of the view's window says of the view changed, so the worker tells the window the view's status again (announceLater).
 	announce bool
 	// Only the owner's window queue reads and advances these, under its lock.
@@ -96,8 +141,25 @@ type sourceView struct {
 	// when the worker builds it, and the session's own members are never touched, so the view of a reader that names none is told whole bodies.
 	projection viewdata.Projection
 	fields     sourceFieldMask
-	// visible says that the reader's panel is shown, as the reader last told the host (visibleView). The mu guards it.
-	visible bool
+	// lent is set for the view of a contributor, and does not change after publication: what the view tells is a copy as the owner lends it (lent_view.go).
+	lent *lentRead
+	// member is set for the view of one connection of a list of several (union_view.go), and does not change after publication.
+	member *unionMember
+	// loaded ends the pause that the view's first load puts on background reads (pageLoading). A view that no window opened has none.
+	loaded func()
+	// hidden is the clock of the reader's panel (visibleView): a panel that stays hidden for viewdata.HiddenPause has its view closed.
+	hidden *viewdata.Hidden
+	// part is nil when the session reads just what the reader asked for. It does not change after publication.
+	part *sourcePart
+	// quiet says that the reader is not told that the view closed: its panel is hidden (hiddenView), or it was asked to open its binding again (leaveLocked). The mu guards it.
+	quiet bool
+	// A binding's listener is installed between Open and Sync. Under session.mu,
+	// hold its first successful delivery until the listener is ready.
+	awaitListener bool
+	// streamed is how many entries of the session's stagedOrder the view was told of, or passed over, while the session has no snapshot. The view's lock guards it.
+	streamed int
+	// rowsReady says that the worker has a chunk of a loading session's rows to make (loadingRows). The view's lock guards it.
+	rowsReady bool
 }
 
 // A window shares its slice of the session's scratch among all of its views.
@@ -197,37 +259,181 @@ func newSourceView(s *sourceSession, id, owner, targetID string) *sourceView {
 	v := new(sourceView)
 	v.session, v.ctrl, v.transientLedger = s, s.coordinator.ctrl, s.attachScratch(owner)
 	v.id, v.owner, v.targetID = id, owner, targetID
-	v.visible = true
+	v.hidden = new(viewdata.Hidden)
 	v.wake = make(chan struct{}, 1)
 	return v
 }
 
-// setVisible records that the reader's panel is shown or hidden.
-func (v *sourceView) setVisible(visible bool) {
+// sourcePart is what the reader of a view asked for of a session that reads more (joinWider): the rows of a scope, or one object. The host tells the reader that part alone, and its count.
+type sourcePart struct {
+	// scope is the scope of a list.
+	scope resourcev2.QueryScope
+	// named are the keys of the rows, for a list that names them by their IDs (namedRowKeys), and nil for any other.
+	named map[string]struct{}
+	// object is the one object, with its phase in what the session holds, and nil for a list. The session's lock guards the phase.
+	object *sourceObject
+}
+
+// holds says that the row is one the reader asked for.
+func (v *sourceView) holds(header *sourceMemberHeader) bool {
+	switch {
+	case v.part == nil:
+		return true
+	case v.part.object != nil:
+		return header.key == v.part.object.key && v.part.object.phase == viewdata.PhaseReady
+	case v.part.named != nil:
+		_, named := v.part.named[header.key]
+		return named
+	default:
+		return addressWithinScope(header.reference.Address, v.part.scope)
+	}
+}
+
+// selects says that a reference is of a row of the list that the reader asked for.
+func (p *sourcePart) selects(ref resourcev2.ResourceReference) bool {
+	if p.named == nil {
+		return addressWithinScope(ref.Address, p.scope)
+	}
+	key, err := sourceReferenceKey(ref)
+	_, named := p.named[key]
+	return err == nil && named
+}
+
+// rowsLocked are the rows of the session that the reader asked for, and how many there are. The caller holds the session's lock.
+func (v *sourceView) rowsLocked() (iter.Seq[sourceMember], int) {
+	members := v.session.members
+	if v.part == nil {
+		return maps.Values(members), len(members)
+	}
+	if object := v.part.object; object != nil {
+		members = map[string]sourceMember{}
+		if member := v.session.members[object.key]; member.header != nil {
+			members[object.key] = member
+		}
+	} else if named := v.part.named; named != nil {
+		members = make(map[string]sourceMember, len(named))
+		for key := range named {
+			if member := v.session.members[key]; member.header != nil {
+				members[key] = member
+			}
+		}
+	}
+	count := 0
+	for _, member := range members {
+		if v.holds(member.header) {
+			count++
+		}
+	}
+	return func(yield func(sourceMember) bool) {
+		for _, member := range members {
+			if v.holds(member.header) && !yield(member) {
+				return
+			}
+		}
+	}, count
+}
+
+// changesOfPartLocked is what of a change of the session the reader is told, and whether it is told anything: an object that goes, comes back or is replaced is told with its new phase
+// even when no row is. The caller holds the session's lock, and the change is made.
+func (v *sourceView) changesOfPartLocked(members []sourceMember, refs []resourcev2.ResourceReference) ([]sourceMember, []resourcev2.ResourceReference, bool) {
+	object := v.part.object
+	if object == nil {
+		members = slices.DeleteFunc(slices.Clone(members), func(member sourceMember) bool { return !v.holds(member.header) })
+		refs = slices.DeleteFunc(slices.Clone(refs), func(ref resourcev2.ResourceReference) bool { return !v.part.selects(ref) })
+		return members, refs, len(members)+len(refs) != 0
+	}
+	refs = slices.DeleteFunc(slices.Clone(refs), func(ref resourcev2.ResourceReference) bool {
+		if ref.Address.ID != object.reference.Address.ID {
+			return true
+		}
+		key, err := sourceReferenceKey(ref)
+		return err != nil || key != object.key
+	})
+	at := slices.IndexFunc(members, func(member sourceMember) bool { return member.header.key == object.key })
+	if at < 0 && len(refs) == 0 {
+		return nil, nil, false
+	}
+	if object.phase != viewdata.PhaseReady {
+		refs = nil // The reader was told no row that could go.
+	}
+	if at < 0 {
+		object.observe(nil, true)
+		return nil, refs, true
+	}
+	if !object.observe(members[at].header, true) {
+		return nil, refs, true
+	}
+	return members[at : at+1], refs, true
+}
+
+// object is the one object that the view reads, and nil for a list.
+func (v *sourceView) object() *sourceObject {
+	if v.part != nil {
+		return v.part.object
+	}
+	return v.session.object
+}
+
+// lostRowLocked says that a list that was read again no longer holds the one object of the view, or a row that the view names, and says that rows are missing: it cannot tell whether the row
+// is gone. The caller holds the session's lock.
+func (v *sourceView) lostRowLocked() bool {
+	s := v.session
+	lost := !s.holdsRowsLocked(v.part.named)
+	if v.part.object != nil {
+		lost = s.members[v.part.object.key].header == nil
+	}
+	return lost && s.status.State == sourceStateFollowing &&
+		s.provenance != nil && s.provenance.coverage.Enumeration != resourcev2.EnumerationExhausted
+}
+
+// leaveLocked asks the reader of a part to open its binding again, because the session no longer reads the whole for it: the session failed or cannot tell of the object, or the host refuses
+// the reader all that the session reads. The new view then reads a session of its own, which fails or is refused for what the reader asked and for nothing else. It does nothing for a view that reads
+// all of its session. The caller holds the session's lock.
+func (v *sourceView) leaveLocked() {
+	if v.part == nil {
+		return
+	}
+	v.resetLocked(sourceResetReopen, "The source of this view reads more than it, and ended.")
 	v.mu.Lock()
-	v.visible = visible
+	v.quiet = true
 	v.mu.Unlock()
 }
 
-// isVisible says what the reader last told the host of its panel: shown, until it says it is hidden.
-func (v *sourceView) isVisible() bool {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	return v.visible
+// statusNowLocked is the status of the session as the reader is told it: with the budget of its window, and the count of the rows it asked for. The caller holds the session's lock.
+func (v *sourceView) statusNowLocked() viewdata.HostSourceStatus {
+	status := v.session.status
+	status.Degraded = v.degraded() || v.session.quietUntoldLocked()
+	status.Unanswered = v.session.unansweredLocked()
+	if status.State == sourceStateFollowing || status.State == sourceStateFinished || status.State == sourceStateFailed {
+		status.Answers = v.refreshes
+	}
+	if v.part != nil && status.Count.Kind == sourceCountExact {
+		_, rows := v.rowsLocked()
+		count := strconv.Itoa(rows)
+		status.Count.Value = &count
+	}
+	if v.part != nil && v.part.object != nil && status.Coverage != nil {
+		coverage := pointCoverage(*status.Coverage)
+		status.Coverage = &coverage
+	}
+	return status
 }
 
 // Capture the object's disposition with the rows, under the session lock. A
 // later update can replace or remove the object before the worker emits them.
 func (v *sourceView) objectStateLocked(status viewdata.HostSourceStatus) *viewdata.DataState {
-	object := v.session.object
+	object := v.object()
 	if object == nil || status.State != sourceStateFollowing && status.State != sourceStateFinished {
 		return nil
 	}
-	state := viewdata.StateOfSession(v.session.viewKey, status, v.session.confirmedAt())
-	state.Phase = object.phase
-	if state.Phase == viewdata.PhaseUnavailable {
+	state := viewdata.StateOfSession(v.viewKey, status, v.session.confirmedAt())
+	// An object that is there, of a server that stopped answering, stays unavailable.
+	if object.phase != viewdata.PhaseReady || status.Unanswered.IsZero() {
+		state.Phase = object.phase
+	}
+	if object.phase == viewdata.PhaseUnavailable {
 		state.Freshness = viewdata.FreshnessStale
-		state.Error = &viewdata.StateError{Code: sourceReadUnavailableCode, Message: "The source did not confirm the requested object.", Reason: ""}
+		state.Error = viewdata.NewStateError(sourceReadUnavailableCode, "The source did not confirm the requested object.")
 	}
 	return &state
 }
@@ -236,13 +442,16 @@ func (v *sourceView) objectStateLocked(status viewdata.HostSourceStatus) *viewda
 // state is the table of the source sessions (viewdata.StateOfSession) applied to the status the event carries and to when the session last confirmed its snapshot. An event of a
 // view that reads no binding, and one that carries no status, is told as it is.
 func (v *sourceView) withState(event *viewdata.Event) int {
-	if event.Status == nil || event.State != nil || v.session.viewKey.Audience().None() {
+	if event.Status == nil || event.State != nil || v.viewKey.Audience().None() {
 		return 0
 	}
-	state := viewdata.StateOfSession(v.session.viewKey, *event.Status, v.session.confirmedAt())
+	state := viewdata.StateOfSession(v.viewKey, *event.Status, v.session.confirmedAt())
 	if sourceStatusDenied(event.Status) {
 		// A denial outlives its view, and tells the reader nothing of what the others read: no time of the rows that it is not told.
-		state.AsOf = time.Time{}
+		state.AsOf, state.HeldCoverage = time.Time{}, ""
+	}
+	if event.Kind == sourceEventSnapshot {
+		state.Coverage = viewdata.CoveragePartial // Rows of a session that is still read (loadingRows).
 	}
 	event.State = &state
 	return viewdata.StateBytes
@@ -270,7 +479,7 @@ func (v *sourceView) resyncLater() {
 func (v *sourceView) takeResync() bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	resync := v.resync && !v.closed && v.synced
+	resync := v.resync && !v.closed && (v.synced || v.streamed > 0)
 	v.resync = false
 	return resync
 }
@@ -314,8 +523,7 @@ func (v *sourceView) announceStatus() {
 		return
 	}
 	event := v.nextLocked("status")
-	status := s.status
-	status.Degraded = v.degraded()
+	status := v.statusNowLocked()
 	event.Status = &status
 	event.State = v.objectStateLocked(status)
 	if !v.appendLocked(event) {
@@ -464,10 +672,6 @@ func sourceViewSize(value any, limit int) (int, bool) {
 }
 
 func (v *sourceView) appendLocked(event viewdata.Event) bool {
-	return v.appendReservedLocked(event, 0)
-}
-
-func (v *sourceView) appendReservedLocked(event viewdata.Event, transient int) bool {
 	if len(v.queue) >= sourceViewQueueItems {
 		return false
 	}
@@ -492,7 +696,7 @@ func (v *sourceView) appendReservedLocked(event viewdata.Event, transient int) b
 		return false
 	}
 	var control queuedSourceViewEvent
-	control.event, control.bytes, control.transient = event, size, transient
+	control.event, control.bytes = event, size
 	v.queue = append(v.queue, control)
 	v.bytes += size
 	v.signal()
@@ -516,16 +720,20 @@ func (item queuedSourceViewEvent) release(ledger *sourceWindowScratch) {
 	ledger.release(item.transient)
 }
 
-// Compile the reader's RFC 6901 pointers once. A nil subtree selects the
+// A sourceFieldMask is the pointers of a reader, compiled once. A nil subtree selects the
 // entire value, including when another pointer names one of its children.
 type sourceFieldMask map[string]sourceFieldMask
 
-func sourceFields(paths []string) sourceFieldMask {
-	if len(paths) == 0 {
+// anyElement names every element of a list in a pointer of a projection. In a map it is the name of a member, like any other.
+const anyElement = "*"
+
+// sourceFields is the mask of what a projection takes of a body: nil takes all of it, and a mask that selects no member takes none.
+func sourceFields(projection viewdata.Projection) sourceFieldMask {
+	if !projection.CutsBody() {
 		return nil
 	}
 	root := make(sourceFieldMask)
-	for _, path := range paths {
+	for _, path := range projection.Fields {
 		node := root
 		path = strings.TrimPrefix(path, "/")
 		for {
@@ -548,39 +756,61 @@ func sourceFields(paths []string) sourceFieldMask {
 	return root
 }
 
-// Decoding gives each delivery its own mutable tree. Prune it in place;
-// keep array indexes stable without exposing unrequested elements.
-func (mask sourceFieldMask) keep(value *resourcev2.Value) bool {
+// and takes what either mask takes.
+func (mask sourceFieldMask) and(other sourceFieldMask) sourceFieldMask {
+	if mask == nil || other == nil {
+		return nil
+	}
+	both := maps.Clone(mask)
+	for name, child := range other {
+		if held, exists := both[name]; exists {
+			child = held.and(child)
+		}
+		both[name] = child
+	}
+	return both
+}
+
+// cut takes out of a decoded value what the mask does not take, as the decoder does of a packed one (decodeSourceBody).
+func (mask sourceFieldMask) cut(value *resourcev2.Value) {
 	if mask == nil {
-		return true
+		return
 	}
 	switch value.Kind {
 	case packedSourceMapKind:
-		for name, child := range value.Map {
-			fields, ok := mask[name]
-			if !ok || !fields.keep(&child) {
+		for name, member := range value.Map {
+			next, selected := mask[name]
+			if !selected || !next.reaches(member) {
 				delete(value.Map, name)
-			} else if child.Kind == packedSourceListKind {
-				value.Map[name] = child
+				continue
 			}
+			next.cut(&member)
+			value.Map[name] = member
 		}
-		return len(value.Map) != 0
 	case packedSourceListKind:
-		var null resourcev2.Value
-		null.Kind = packedSourceNullKind
 		end := 0
 		for i := range value.List {
-			if fields, ok := mask[strconv.Itoa(i)]; ok && fields.keep(&value.List[i]) {
-				end = i + 1
-			} else {
+			next, selected := mask.element(i)
+			if !selected || !next.reaches(value.List[i]) {
+				var null resourcev2.Value
+				null.Kind = packedSourceNullKind
 				value.List[i] = null
+				continue
 			}
+			next.cut(&value.List[i])
+			end = i + 1
 		}
 		value.List = value.List[:end]
-		return end != 0
 	default:
-		return false
+		var none resourcev2.Value
+		none.Kind, none.Map = packedSourceMapKind, map[string]resourcev2.Value{}
+		*value = none
 	}
+}
+
+// reaches says whether the value can hold what the mask names, as within does of a packed one.
+func (mask sourceFieldMask) reaches(value resourcev2.Value) bool {
+	return mask == nil || value.Kind == packedSourceMapKind || value.Kind == packedSourceListKind
 }
 
 // Count the encoder's output without retaining a second copy of the value.
@@ -599,15 +829,56 @@ func sourceJSONSize(value any) (int, error) {
 	return int(encoded) - 1, nil // Encode appends one newline.
 }
 
+// sourceCovers is what a delivery covers of each record: the fields its reader draws, by the places of the type.
+type sourceCovers struct {
+	fields [][]string
+	places resourcecatalog.WriteOnly
+}
+
+// of takes out of body what is to be covered and names it; a nil receiver covers nothing.
+func (c *sourceCovers) of(body *resourcev2.Value) []string {
+	if c == nil {
+		return nil
+	}
+	return coverFields(body, c.fields, c.places)
+}
+
+// coversOf is nil for a reader that did not ask to have covered what may be secret. A type whose schema the host has not
+// read has every text of it covered: what the host has not judged is not shown. A plugin that resolves no schema marks
+// nothing, so that names and shapes judge its values, as on the page of one object (ConcealedValues).
+func (item *queuedSourceViewEvent) coversOf(ctrl *controller, pluginID string) *sourceCovers {
+	// A list of several connections is told no value of a type that holds credentials, whatever its page asks for. The schema says which those are; until it is read every text is one (UnionArm.judge).
+	withheld := item.member != nil && item.member.sensitive
+	if !item.projection.Conceal && !withheld {
+		return nil
+	}
+	places, _, known := ctrl.sensitivePlaces(pluginID, item.target.Route.Connection, item.target.Type)
+	if !known && ctrl.resolvesSchemas(context.Background(), pluginID) {
+		places = resourcecatalog.WriteOnly{Everything: true, Paths: nil}
+	}
+	covers := &sourceCovers{fields: make([][]string, 0, len(item.projection.Fields)), places: places}
+	for _, pointer := range item.projection.Fields {
+		steps := strings.Split(strings.TrimPrefix(pointer, "/"), "/")
+		for i := range steps {
+			steps[i] = strings.ReplaceAll(strings.ReplaceAll(steps[i], "~1", "/"), "~0", "~")
+		}
+		covers.fields = append(covers.fields, steps)
+	}
+	return covers
+}
+
 // Only the delivery worker materializes bodies. Captured immutable handles and
 // all decode/output scratch remain charged through synchronous delivery. Each
 // record carries its visuals as the derived store holds them now, so a record is
 // never older than a visual change emitted before it.
-func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID string) (viewdata.Event, error) {
+func (item *queuedSourceViewEvent) materialize(ctrl *controller, pluginID, owner, targetID string) (viewdata.Event, error) {
 	event := item.event
 	if event.Status != nil && event.Status.Coverage != nil {
 		status := event.Status.CopyCoverage()
 		event.Status = &status
+	}
+	if item.lent != nil {
+		item.lent.clean(&event)
 	}
 	if len(item.members) == 0 {
 		return event, nil
@@ -616,45 +887,83 @@ func (item *queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID
 	if h := item.members[0].header; h != nil && h.memberRevision != "" {
 		event.MemberRevisions = make([]string, len(item.members))
 	}
-	for i, member := range item.members {
-		record, err := materializeSourceRecord(member)
-		if err != nil {
-			return event, err
-		}
-		item.fields.keep(&record.Body)
-		row, err := item.viewRecord(owner, targetID, member, resourcev2.Record{
+	covers := item.coversOf(ctrl, pluginID)
+	// What is lent and what is covered is judged by the whole record: what names a value secret may lie beside it and be drawn by no column. Any other reader's is cut as it is decoded.
+	whole := item.lent != nil || covers != nil
+	mask := item.fields
+	if whole {
+		mask = nil
+	}
+	read := func(member sourceMember) (resourcev2.Record, error) {
+		record, err := materializeSourceRecord(member, mask)
+		return resourcev2.Record{
 			Reference: record.Reference, Body: record.Body, Representation: item.binding,
 			Coverage: record.Coverage, SourceRevision: record.SourceRevision, Derived: nil,
-		})
+		}, err
+	}
+	// The records of a lent view are withheld together, so that the schema is read once for them, and before anything else looks at a body.
+	var lent []resourcev2.Record
+	var masked [][]string
+	if item.lent != nil {
+		lent = make([]resourcev2.Record, len(item.members))
+		var err error
+		for i, member := range item.members {
+			if lent[i], err = read(member); err != nil {
+				return event, err
+			}
+		}
+		if lent, masked, err = item.lent.withhold(ctrl, item.binding.ID, lent); err != nil {
+			return event, err
+		}
+	}
+	for i, member := range item.members {
+		var record resourcev2.Record
+		var err error
+		if lent != nil {
+			record = lent[i]
+		} else if record, err = read(member); err != nil {
+			return event, err
+		}
+		covered := covers.of(&record.Body)
+		if whole {
+			item.fields.cut(&record.Body)
+		}
+		row, err := item.viewRecord(owner, targetID, member, record)
 		if err != nil {
 			return event, err
 		}
-		row.Visuals = ctrl.visualsOf(row.AddressKey)
+		if item.lent != nil {
+			// What the owner's plugin and the host made of the object beside its body is not lent.
+			row.DisplayName, row.Facts = "", nil
+		} else {
+			row.Visuals = ctrl.visualsOf(row.AddressKey)
+		}
+		row.Covered = covered
+		if masked != nil {
+			row.Covered = slices.Concat(masked[i], covered)
+		}
 		records = append(records, row)
 		if event.MemberRevisions != nil {
 			event.MemberRevisions[i] = member.header.memberRevision
 		}
 	}
-	if event.Kind == "snapshot" {
+	if event.Kind == sourceEventSnapshot {
 		event.Records = records
 	} else {
 		event.Upserts = records
 	}
-	// A projection pays for the event it actually receives. Check an indivisible record whose reservation
-	// exceeded a batch the same way, while the worker still holds its scratch charge.
-	if item.fields != nil || item.bytes > viewdata.BatchBytes {
-		size, err := sourceJSONSize(event)
-		if err != nil {
-			return event, err
-		}
-		if item.bytes > viewdata.BatchBytes {
-			size += viewdata.ControlBytes
-		}
-		if size > viewdata.BatchBytes {
-			return event, resourcev2.NewError(scopeCodeResourceLimit, "Source view record exceeds the delivery limit.")
-		}
-		item.bytes = size
+	// The reservation was a worst case, made before the row was encoded. The window pays for the event it actually receives.
+	size, err := sourceJSONSize(event)
+	if err != nil {
+		return event, err
 	}
+	if item.bytes > viewdata.BatchBytes {
+		size += viewdata.ControlBytes // An indivisible record leaves room for its controls.
+	}
+	if size > viewdata.BatchBytes {
+		return event, resourcev2.NewError(scopeCodeResourceLimit, "Source view record exceeds the delivery limit.")
+	}
+	item.bytes = size
 	return event, nil
 }
 
@@ -690,6 +999,7 @@ func (v *sourceView) releaseSnapshotLocked() {
 // waiting under either the session or view lock. The full required capacity
 // includes the array released here, avoiding self-wakeup retry loops.
 func (v *sourceView) retrySnapshotLocked(required int) {
+	v.withdrawStreamedLocked()
 	v.releaseSnapshotLocked()
 	v.snapshotBinding = resourcev2.Representation{}
 	v.snapshotTarget = resourcev2.ReadTarget{}
@@ -757,6 +1067,7 @@ func (v *sourceView) retirementPendingLocked() bool {
 // The session admitted the reader for a new authority. Keep its view and private pull cursor, but never reuse a label pinned to the old authority.
 // Repeat the new identity on later resets too: the original reset may have been replaced or lost while the window was away.
 func (v *sourceView) reopenLocked(target resourcev2.ReadTarget, mode string) {
+	v.member.moved()
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.closed {
@@ -806,12 +1117,19 @@ func (v *sourceView) queueResetLocked(reason, message string) {
 	v.snapshotStatus = nil
 	v.control = &event
 	v.synced = false
+	v.streamed, v.rowsReady = 0, false
 	v.signal()
 }
 
 // failSnapshotLocked emits a terminal, empty snapshot rather than repeatedly
 // resynchronizing an envelope that can never fit.
 func (v *sourceView) failSnapshotLocked(message string) {
+	// Envelope construction can fail on the delivery worker after Sync returned.
+	if v.syncParent.IsValid() {
+		ctx := trace.ContextWithSpanContext(context.Background(), v.syncParent)
+		_, span := tracer.Start(ctx, telemetrykeys.SpanViewdataSync)
+		endSourceSpan(span, "SOURCE_SYNC_FAILED")
+	}
 	if v.ctrl != nil && v.ctrl.logger != nil {
 		v.ctrl.logger.Warnw(
 			context.Background(),
@@ -822,6 +1140,7 @@ func (v *sourceView) failSnapshotLocked(message string) {
 			"other",
 		)
 	}
+	v.withdrawStreamedLocked()
 	v.retireDeliveryLocked()
 	v.releaseSnapshotLocked()
 	v.snapshotBinding = resourcev2.Representation{}
@@ -838,6 +1157,9 @@ func (v *sourceView) failSnapshotLocked(message string) {
 			Count:      resourcev2.Count{Kind: sourceCountUnknown, Value: nil},
 			Error:      &resourcev2.ResourceOperationError{Err: nil, Code: scopeCodeResourceLimit, Title: "", Message: message, Suggestions: nil},
 			Degraded:   false,
+			Answers:    v.refreshes,
+			// The view holds no answer once it failed to make one.
+			HeldEnumeration: "",
 		},
 		state:        nil,
 		bytes:        viewdata.ControlBytes,
@@ -861,6 +1183,8 @@ func (v *sourceView) snapshotMemberTransient(member sourceMember) (int, bool) {
 	return cost, cost >= 0 && cost <= maxSourceTransientBytes
 }
 
+// sourceViewRecordSize is a bound of what a record adds to an event. It adds up what the member was measured at when it was admitted, because a snapshot asks it for every row that the
+// session holds, under the session's lock.
 func (v *sourceView) sourceViewRecordSize(member sourceMember, binding resourcev2.Representation, limit int) (int, bool) {
 	h := member.header
 	if h == nil {
@@ -889,25 +1213,17 @@ func (v *sourceView) sourceViewRecordSize(member sourceMember, binding resourcev
 		return 0, false
 	}
 	output += visuals
-	// What the reader's projection takes of the record besides its body: the facts it names, whose size is exact, and the display name, which the walk below counts.
 	facts := factBytes(member.facts, v.projection.Facts)
 	if facts > limit-output {
 		return 0, false
 	}
 	output += facts
-	// Row digests have a fixed length. The canonical address key is admitted
-	// once; no body reconstruction or view-specific key is needed for sizing.
-	record := viewdata.ViewRecord{
-		Key:        "row:" + "0000000000000000000000000000000000000000000000000000000000000000",
-		AddressKey: h.key, Visuals: nil, DisplayName: "", Facts: nil, ProjectedFrom: "",
-		Record: resourcev2.Record{
-			Reference: h.reference, Representation: binding,
-			Coverage: h.coverage, SourceRevision: h.sourceRevision,
-		},
+	name := h.toldName(v.projection, v.session.searchNamed)
+	output += h.output + (len(binding.ID)+len(binding.Revision)+len(name))*jsonByteExpansion
+	if v.lent != nil && v.lent.marked.Load() {
+		output *= lentGrowth
 	}
-	projectRecordHeader(&record, h, v.projection, v.session.searchSensitive)
-	size, ok := sourceViewSize(record, limit-output)
-	return size + output, ok
+	return output, output <= limit
 }
 
 func (v *sourceView) logError(stage string, err error) {
@@ -938,9 +1254,20 @@ func (v *sourceView) snapshotRecordSize(member sourceMember, cost, limit int) (i
 }
 
 func (v *sourceView) syncLocked(reason string) {
+	if v.part != nil && (v.session.status.State == sourceStateFailed || v.lostRowLocked()) {
+		v.leaveLocked()
+		return
+	}
 	// No source membership is authoritative before the first snapshot boundary.
 	// Keep an established snapshot available while a refresh is in progress.
 	if !v.session.hasSnapshot && v.session.status.State != "failed" && v.session.status.State != "finished" {
+		if reason != "" {
+			v.restartStreamed(reason, "Source view resynchronized.")
+		}
+		v.offerRowsLocked()
+		return
+	}
+	if !v.member.admits(v) {
 		return
 	}
 	// The rows the session holds are copied out only for a reader that the host admitted in this critical section (see admitsLocked). A session that holds no rows has none
@@ -966,14 +1293,24 @@ func (v *sourceView) syncLocked(reason string) {
 	} else if reason != "" && v.synced {
 		v.queueResetLocked(reason, "Source view resynchronized.")
 	}
-	v.retireDeliveryLocked()
-	v.generation = uuid.NewString()
-	v.sequence = 0
+	streamed := v.streamed
+	if streamed == 0 {
+		v.retireDeliveryLocked()
+		v.generation = uuid.NewString()
+		v.sequence = 0
+		v.releaseQueueLocked()
+	}
 	v.synced = true
-	v.releaseQueueLocked()
+	v.rowsReady = false
 	v.releaseSnapshotLocked()
 	v.snapshotMode = v.session.mode
-	count := len(v.session.members)
+	if object := v.object(); v.part != nil && object != nil {
+		object.observe(v.session.members[object.key].header, v.session.provenance != nil && v.session.provenance.coverage.Enumeration == resourcev2.EnumerationExhausted)
+	}
+	rows, count := v.rowsLocked()
+	if streamed > 0 {
+		rows, count = v.session.unstreamedLocked(streamed)
+	}
 	limit := v.transientLedger.limit()
 	if count > 0 {
 		const arrayOverhead = 256
@@ -991,18 +1328,17 @@ func (v *sourceView) syncLocked(reason string) {
 	}
 	v.snapshot = make([]sourceMember, 0, count)
 	v.snapshotTarget = v.session.target
-	v.snapshotSensitive = v.session.searchSensitive
+	v.snapshotNamed = v.session.searchNamed
 	v.snapshotGeneration = v.session.pluginGeneration.generationID
 	if len(v.session.members) > 0 {
 		v.snapshotBinding = v.session.ctx.Value(sourceBindingKey{}).(sourceBinding).Representation
 	}
-	base := newViewEvent(v.id, v.generation, "18446744073709551615", "snapshot")
+	base := newViewEvent(v.id, v.generation, "18446744073709551615", sourceEventSnapshot)
 	baseBytes, ok := sourceViewSize(base, sourceViewQueueBytes)
-	chunkBytes := baseBytes
-	chunkTransient := 0
+	chunk := viewCharge{decode: 0, bytes: baseBytes}
 	chunkTransientLimit := limit - v.snapshotArrayBytes
 	chunkStart := 0
-	for _, member := range v.session.members {
+	for member := range rows {
 		cost, valid := v.snapshotMemberTransient(member)
 		if !valid || cost > chunkTransientLimit {
 			v.failSnapshotLocked("Source view record transient exceeds host limits.")
@@ -1020,23 +1356,20 @@ func (v *sourceView) syncLocked(reason string) {
 			v.failSnapshotLocked(failure)
 			return
 		}
-		if len(v.snapshot) > chunkStart && (len(v.snapshot)-chunkStart == sourceViewChunkRecords || size+1 > viewdata.BatchBytes-chunkBytes || cost > chunkTransientLimit-chunkTransient) {
-			v.snapshotChunks = append(v.snapshotChunks, sourceSnapshotChunk{end: len(v.snapshot), bytes: chunkBytes, transient: chunkTransient})
+		if len(v.snapshot) > chunkStart && (len(v.snapshot)-chunkStart == sourceViewChunkRecords || size+1 > viewdata.BatchBytes-chunk.bytes || chunk.with(cost, size+1).total() > chunkTransientLimit) {
+			v.snapshotChunks = append(v.snapshotChunks, sourceSnapshotChunk{end: len(v.snapshot), bytes: chunk.bytes, transient: chunk.total()})
 			chunkStart = len(v.snapshot)
-			chunkBytes = baseBytes
-			chunkTransient = 0
+			chunk = viewCharge{decode: 0, bytes: baseBytes}
 		}
 		member.retain()
 		v.snapshot = append(v.snapshot, member)
-		chunkBytes += size + 1
-		chunkTransient += cost
+		chunk = chunk.with(cost, size+1)
 	}
 	if len(v.snapshot) > chunkStart {
-		v.snapshotChunks = append(v.snapshotChunks, sourceSnapshotChunk{end: len(v.snapshot), bytes: chunkBytes, transient: chunkTransient})
+		v.snapshotChunks = append(v.snapshotChunks, sourceSnapshotChunk{end: len(v.snapshot), bytes: chunk.bytes, transient: chunk.total()})
 	}
 	route := v.snapshotTarget.Route
-	status := &sourceViewSnapshotStatus{HostSourceStatus: v.session.status, state: nil, bytes: 0, provenance: nil, route: &route, syncFailed: false, syncDeferred: false}
-	status.Degraded = v.degraded()
+	status := &sourceViewSnapshotStatus{HostSourceStatus: v.statusNowLocked(), state: nil, bytes: 0, provenance: nil, route: &route, syncFailed: false, syncDeferred: false}
 	status.state = v.objectStateLocked(status.HostSourceStatus)
 	base.Kind = "snapshotEnd"
 	base.Status, base.State = &status.HostSourceStatus, status.state
@@ -1053,12 +1386,14 @@ func (v *sourceView) syncLocked(reason string) {
 		v.pinSnapshotLocked(v.snapshotArrayBytes)
 	}
 	v.synced = !v.retirementPendingLocked()
+	v.streamed = 0
 	v.snapshotOffset = 0
-	v.snapshotSequence = 0
-	v.sequence = uint64(len(v.snapshotChunks) + 1)
+	v.snapshotSequence = v.sequence
+	v.sequence += uint64(len(v.snapshotChunks) + 1)
 	v.signal()
 }
 func (v *sourceView) statusLocked() {
+	v.member.tell(v)
 	v.mu.Lock()
 	if v.rootRead != nil && (v.session.status.State != sourceStateFollowing || v.session.status.Error != nil) {
 		v.cancelRootReadLocked()
@@ -1067,16 +1402,16 @@ func (v *sourceView) statusLocked() {
 		v.mu.Unlock()
 		return
 	}
-	if !v.synced {
+	failed := v.session.status.State == sourceStateFailed
+	if !v.synced || v.part != nil && failed {
 		v.mu.Unlock()
-		if v.session.status.State == "failed" {
+		if failed {
 			v.syncLocked("")
 		}
 		return
 	}
 	event := v.nextLocked("status")
-	status := v.session.status
-	status.Degraded = v.degraded()
+	status := v.statusNowLocked()
 	event.Status = &status
 	event.State = v.objectStateLocked(status)
 	if !v.appendLocked(event) {
@@ -1112,20 +1447,28 @@ func (v *sourceView) failChangesLocked(event viewdata.Event, message string) {
 	v.failSnapshotLocked(message)
 }
 
-func (v *sourceView) changeOutputSize(event viewdata.Event, members []sourceMember) (int, bool) {
+// viewChangeEvents is how many events of several changes a reader's scratch holds at least, so that a few of large objects can wait for a slow reader.
+const viewChangeEvents = 8
+
+// changeOutputSize is the size of the event with the members that go in it, and how many those are: as many, in order, as one batch and a share of the scratch hold.
+// It is false when the event alone is over a batch.
+func (v *sourceView) changeOutputSize(event viewdata.Event, members []sourceMember) (int, int, bool) {
 	size, ok := sourceViewSize(event, viewdata.BatchBytes)
 	if !ok {
-		return 0, false
+		return 0, 0, false
 	}
 	binding := v.session.ctx.Value(sourceBindingKey{}).(sourceBinding).Representation
-	for _, member := range members {
-		record, fits := v.sourceViewRecordSize(member, binding, viewdata.BatchBytes-size-1)
-		if !fits {
-			return 0, false
+	share := v.transientLedger.limit() / viewChangeEvents
+	charge := viewCharge{decode: 0, bytes: size}
+	for held, member := range members {
+		record, fits := v.sourceViewRecordSize(member, binding, viewdata.BatchBytes-charge.bytes-1)
+		next := charge.with(member.transient, record+1)
+		if !fits || held > 0 && next.total() > share {
+			return charge.bytes, held, true
 		}
-		size += record + 1
+		charge = next
 	}
-	return size, true
+	return charge.bytes, len(members), true
 }
 
 func (v *sourceView) changeTransientEstimate(members []sourceMember, refs []resourcev2.ResourceReference, input int) (int, bool) {
@@ -1159,10 +1502,12 @@ func (v *sourceView) changeTransientEstimate(members []sourceMember, refs []reso
 			return 0, false
 		}
 	}
+	decode := 0 // The worker decodes one record at a time.
 	for _, member := range members {
-		if !add(member.transient, 1) {
-			return 0, false
-		}
+		decode = max(decode, member.transient)
+	}
+	if !add(decode, 1) {
+		return 0, false
 	}
 	for _, ref := range refs {
 		member, err := sourceMemberTransientEstimate(resourcev2.SourceObservation{Record: resourcev2.SourceRecord{Reference: ref}}, maxSourceTransientBytes)
@@ -1173,84 +1518,112 @@ func (v *sourceView) changeTransientEstimate(members []sourceMember, refs []reso
 	return size, true
 }
 
+// changesLocked tells the reader of a batch of changes, in as many events as their bytes need. The removals go with the first.
 func (v *sourceView) changesLocked(members []sourceMember, refs []resourcev2.ResourceReference) {
 	if !v.session.admitsLocked(v.owner) {
 		return
 	}
-	overflow := func() bool {
-		v.mu.Lock()
-		defer v.mu.Unlock()
-		if w := v.rootRead; w != nil && v.session.members[w.header.key].header != w.header {
-			v.cancelRootReadLocked()
+	if v.part != nil {
+		var told bool
+		if members, refs, told = v.changesOfPartLocked(members, refs); !told {
+			return
 		}
-		if v.closed || !v.synced {
-			return false
+	}
+	v.member.tell(v)
+	for {
+		told, overflow := v.queueChangesLocked(members, refs)
+		if overflow {
+			v.resetLocked("overflow", "Source view queue overflowed.")
+			v.syncLocked("")
+			return
 		}
-		event := v.nextLocked("changes")
-		if v.session.object != nil {
-			status := v.session.status
-			status.Degraded = v.degraded()
-			event.State = v.objectStateLocked(status)
+		if members, refs = members[told:], nil; len(members) == 0 {
+			return
 		}
-		input, ok := v.changeOutputSize(event, members)
-		if !ok {
-			return true
-		}
-		referenceBytes, ok := sourceViewSize(refs, sourceViewQueueBytes-input)
-		if !ok {
-			return true
-		}
-		transient, ok := v.changeTransientEstimate(members, refs, input+referenceBytes)
-		if !ok {
-			v.failChangesLocked(event, "Source view transient exceeds host limits.")
-			return false
-		}
-		if !v.transientLedger.reserve(transient) {
-			return true
-		}
-		defer func() {
-			if transient > 0 {
-				v.transientLedger.release(transient)
-			}
-		}()
-		for _, ref := range refs {
-			key, address, err := rowIdentity(v.session.pluginGeneration.generationID, v.owner, v.targetID, v.session.target, ref)
-			if err != nil {
-				v.logError("removal_identity", err)
-				v.failChangesLocked(event, "Source view removal could not be enveloped.")
-				return false
-			}
-			event.Removes = append(event.Removes, viewdata.HostRecordRemoval{Key: key, AddressKey: address})
-		}
-		size := input
-		if len(refs) > 0 {
-			size, ok = v.changeOutputSize(event, members)
-		}
-		if !ok || len(v.queue) >= sourceViewQueueItems || size > sourceViewQueueBytes-v.bytes {
-			return true
-		}
-		owned := append([]sourceMember(nil), members...)
-		for _, member := range owned {
-			member.retain()
-		}
-		v.queue = append(v.queue, queuedSourceViewEvent{
-			event: event, bytes: size, transient: transient, members: owned, sensitive: v.session.searchSensitive,
-			target: v.session.target, binding: v.session.ctx.Value(sourceBindingKey{}).(sourceBinding).Representation,
-			generation: v.session.pluginGeneration.generationID,
-		})
-		v.bytes += size
-		if len(v.snapshotChunks) > 0 {
-			v.pinSnapshotLocked(transient)
-		}
-		transient = 0
-		v.signal()
-		return false
-	}()
-	if overflow {
-		v.resetLocked("overflow", "Source view queue overflowed.")
-		v.syncLocked("")
 	}
 }
+
+// removals names the rows of the view that the references are of.
+func (v *sourceView) removals(refs []resourcev2.ResourceReference) ([]viewdata.HostRecordRemoval, error) {
+	removes := make([]viewdata.HostRecordRemoval, len(refs))
+	for i, ref := range refs {
+		key, address, err := v.member.rowIdentity(v.session.pluginGeneration.generationID, v.owner, v.targetID, v.session.target, ref)
+		if err != nil {
+			return nil, err
+		}
+		removes[i] = viewdata.HostRecordRemoval{Key: key, AddressKey: address}
+	}
+	return removes, nil
+}
+
+// queueChangesLocked queues one event with the removals and the members that fit beside them, and says how many those are. An overflow says that the queue cannot
+// hold the event, or that no event can hold the first member.
+func (v *sourceView) queueChangesLocked(members []sourceMember, refs []resourcev2.ResourceReference) (int, bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if w := v.rootRead; w != nil && v.session.members[w.header.key].header != w.header {
+		v.cancelRootReadLocked()
+	}
+	if v.closed || !v.synced {
+		return len(members), false
+	}
+	event := v.nextLocked("changes")
+	if v.object() != nil {
+		event.State = v.objectStateLocked(v.statusNowLocked())
+	}
+	size, told, ok := v.changeOutputSize(event, members)
+	if !ok {
+		return 0, true
+	}
+	referenceBytes, ok := sourceViewSize(refs, sourceViewQueueBytes-size)
+	if !ok {
+		return 0, true
+	}
+	transient, ok := v.changeTransientEstimate(members[:told], refs, size+referenceBytes)
+	if !ok {
+		v.failChangesLocked(event, "Source view transient exceeds host limits.")
+		return len(members), false
+	}
+	if !v.transientLedger.reserve(transient) {
+		return 0, true
+	}
+	defer func() {
+		if transient > 0 {
+			v.transientLedger.release(transient)
+		}
+	}()
+	if len(refs) > 0 {
+		removes, err := v.removals(refs)
+		if err != nil {
+			v.logError("removal_identity", err)
+			v.failChangesLocked(event, "Source view removal could not be enveloped.")
+			return len(members), false
+		}
+		event.Removes = removes
+		// The removals take room: what no longer fits beside them goes in the next event.
+		size, told, ok = v.changeOutputSize(event, members[:told])
+	}
+	if !ok || told == 0 && len(refs) == 0 && len(members) > 0 || len(v.queue) >= sourceViewQueueItems || size > sourceViewQueueBytes-v.bytes {
+		return 0, true
+	}
+	for _, member := range members[:told] {
+		member.retain()
+	}
+	binding, _ := v.session.ctx.Value(sourceBindingKey{}).(sourceBinding)
+	var queued queuedSourceViewEvent
+	queued.event, queued.bytes, queued.transient, queued.members = event, size, transient, slices.Clone(members[:told])
+	queued.named, queued.generation = v.session.searchNamed, v.session.pluginGeneration.generationID
+	queued.target, queued.binding = v.session.target, binding.Representation
+	v.queue = append(v.queue, queued)
+	v.bytes += size
+	if len(v.snapshotChunks) > 0 {
+		v.pinSnapshotLocked(transient)
+	}
+	transient = 0
+	v.signal()
+	return told, false
+}
+
 func (v *sourceView) close() {
 	v.stop(false)
 }
@@ -1258,6 +1631,11 @@ func (v *sourceView) close() {
 // A page that explicitly closed its view will never pull its final controls.
 // A host-initiated close, in contrast, must tell a still-mounted consumer.
 func (v *sourceView) stop(unsubscribe bool) {
+	// The pause of the reader's panel ends with its view, on every path that closes it.
+	v.hidden.Stop()
+	if v.lent != nil {
+		v.lent.cancel()
+	}
 	v.mu.Lock()
 	v.unsubscribed = v.unsubscribed || unsubscribe
 	if !v.closed {
@@ -1269,7 +1647,11 @@ func (v *sourceView) stop(unsubscribe bool) {
 		}
 	}
 	v.mu.Unlock()
+	if v.loaded != nil {
+		v.loaded()
+	}
 	v.session.coordinator.delivery.Cancel(v)
+	v.member.ended()
 }
 
 func (v *sourceView) finishCloseLocked() {
@@ -1284,7 +1666,9 @@ func (v *sourceView) finishCloseLocked() {
 	v.snapshotBinding = resourcev2.Representation{}
 	v.snapshotTarget = resourcev2.ReadTarget{}
 	v.snapshotStatus = nil
-	v.control = &event
+	if !v.quiet {
+		v.control = &event
+	}
 	v.signal()
 }
 
@@ -1313,6 +1697,7 @@ func (v *sourceView) waitChunkLocked(transient int) {
 }
 
 func (v *sourceView) emitLoop() {
+	// A snapshot cannot display its rows until snapshotEnd, so its end is never paced. Chunks, resets and live changes are.
 	defer func() {
 		v.mu.Lock()
 		defer v.mu.Unlock()
@@ -1338,6 +1723,7 @@ func (v *sourceView) emitLoop() {
 			v.mu.Lock()
 			var item queuedSourceViewEvent
 			var retirement *sourceViewSnapshotStatus
+			immediate, awaitEnd := false, false
 			switch {
 			case v.control != nil:
 				item.event = *v.control
@@ -1349,10 +1735,11 @@ func (v *sourceView) emitLoop() {
 						v.waitChunkLocked(chunk.transient)
 						continue
 					}
-					item.event.Kind = "snapshot"
+					item.event.Kind = sourceEventSnapshot
+					awaitEnd = len(v.snapshotChunks) == 1
 					item.transient, item.bytes = chunk.transient, chunk.bytes
 					item.target, item.binding, item.generation = v.snapshotTarget, v.snapshotBinding, v.snapshotGeneration
-					item.sensitive = v.snapshotSensitive
+					item.named = v.snapshotNamed
 					// Transfer references into a bounded chunk. A concurrent reset
 					// cannot release these handles or retain the full snapshot array.
 					members := v.snapshot[v.snapshotOffset:chunk.end]
@@ -1362,6 +1749,7 @@ func (v *sourceView) emitLoop() {
 					v.snapshotChunks = v.snapshotChunks[1:]
 				} else {
 					item.event.Kind = "snapshotEnd"
+					immediate = true
 					item.bytes = v.snapshotStatus.bytes
 					item.event.Status = &v.snapshotStatus.HostSourceStatus
 					item.event.State = v.snapshotStatus.state
@@ -1383,6 +1771,17 @@ func (v *sourceView) emitLoop() {
 				v.snapshotSequence++
 				item.event.ViewID, item.event.ViewGeneration = v.id, v.generation
 				item.event.Sequence = strconv.FormatUint(v.snapshotSequence, 10)
+			case v.rowsReady:
+				v.rowsReady = false
+				v.mu.Unlock()
+				rows, current := v.loadingRows()
+				v.mu.Lock()
+				if len(rows.members) == 0 || current != v.deliveryRevision {
+					v.mu.Unlock()
+					rows.release(v.transientLedger)
+					continue
+				}
+				item = rows
 			case len(v.queue) > 0:
 				item = v.queue[0]
 				v.queue[0] = queuedSourceViewEvent{}
@@ -1397,14 +1796,16 @@ func (v *sourceView) emitLoop() {
 				break drain
 			}
 			revision, targetID := v.deliveryRevision, v.targetID
-			item.fields, item.projection = v.fields, v.projection
+			item.fields, item.projection, item.lent, item.member = v.fields, v.projection, v.lent, v.member
 			v.mu.Unlock()
 			func() {
 				// The event gives back what it holds (its members, its provenance and its transient charge) when the window has been told it, or it is let go.
 				release := func() { item.release(v.transientLedger) }
-				event, err := item.materialize(v.ctrl, v.owner, targetID)
+				event, err := item.materialize(v.ctrl, v.session.pluginID, v.owner, targetID)
 				if err != nil {
 					v.logError("materialize", err)
+				} else {
+					item.settle(v.transientLedger)
 				}
 				v.mu.Lock()
 				// Resets are controls for the next generation, not payloads
@@ -1443,8 +1844,11 @@ func (v *sourceView) emitLoop() {
 				bytes := max(item.bytes, viewdata.ControlBytes) + v.withState(&event)
 				v.session.coordinator.delivery.Add(viewdata.Item{
 					View: v, Revision: revision, Event: event, Bytes: bytes,
-					Retained: event.Status != nil && sourceStatusDenied(event.Status), Immediate: false, Done: release,
+					Retained: event.Status != nil && sourceStatusDenied(event.Status), Immediate: immediate, AwaitImmediate: awaitEnd && err == nil, Done: release,
 				})
+				if immediate && v.loaded != nil {
+					v.loaded()
+				}
 				if retirement != nil && (!retirement.syncFailed || retirement.syncDeferred) {
 					s := v.session
 					// The catch-up builds the snapshot again from the rows the session holds: the host is asked about the reader first.

@@ -61,6 +61,15 @@ func TestPluginTelemetryEnvLogLevel(t *testing.T) {
 	require.Contains(t, without, "OMNIVIEW_TELEMETRY_ENABLED=false")
 }
 
+func TestPluginTelemetryEnvLevel(t *testing.T) {
+	with := pluginTelemetryEnv(TelemetryEnvConfig{Level: "local"})
+	require.Contains(t, with, "OMNIVIEW_TELEMETRY_LEVEL=local")
+
+	for _, entry := range pluginTelemetryEnv(TelemetryEnvConfig{}) {
+		require.NotContains(t, entry, "OMNIVIEW_TELEMETRY_LEVEL")
+	}
+}
+
 func TestLoadPluginMissingEmitsFailedSpanWithClassOnly(t *testing.T) {
 	recorder := recordLifecycleSpans(t)
 	pm := newTestManager(t)
@@ -72,9 +81,9 @@ func TestLoadPluginMissingEmitsFailedSpanWithClassOnly(t *testing.T) {
 	id, ok := lifecycleSpanAttr(span, "plugin_id")
 	require.True(t, ok)
 	require.Equal(t, "nonexistent", id.AsString())
-	outcome, _ := lifecycleSpanAttr(span, "outcome")
-	require.Equal(t, "failure", outcome.AsString())
-	class, ok := lifecycleSpanAttr(span, "error_class")
+	outcome, _ := lifecycleSpanAttr(span, "omniview.outcome")
+	require.Equal(t, "error", outcome.AsString())
+	class, ok := lifecycleSpanAttr(span, "error.type")
 	require.True(t, ok)
 	require.NotEmpty(t, class.AsString())
 	require.Equal(t, class.AsString(), span.Status().Description)
@@ -175,7 +184,7 @@ func TestHandlePluginCrashSpanClassifiesExit(t *testing.T) {
 	record.Backend = &exitedBackend{}
 	pm.records["crashy"] = record
 
-	pm.HandlePluginCrash("crashy")
+	pm.reportCrash("crashy")
 
 	span := lifecycleSpanByName(t, recorder, "plugin.Crash")
 	exit, ok := lifecycleSpanAttr(span, "exit_class")
@@ -185,4 +194,56 @@ func TestHandlePluginCrashSpanClassifiesExit(t *testing.T) {
 	require.True(t, ok)
 	require.False(t, cycle.AsBool())
 	require.Equal(t, lifecycle.PhaseRecovering, record.Phase)
+}
+
+// A crash is noticed at once, so a plugin that crashes again soon waits longer before it is started again.
+func TestASecondCrashWaitsLongerThanTheFirst(t *testing.T) {
+	recorder := recordLifecycleSpans(t)
+	pm := newTestManager(t)
+	pm.healthChecker = NewHealthChecker(testLogger(t), pm)
+	waits := func() []int64 {
+		var found []int64
+		for _, span := range recorder.Ended() {
+			if value, ok := lifecycleSpanAttr(span, "backoff_ms"); ok {
+				found = append(found, value.AsInt64())
+			}
+		}
+		return found
+	}
+	for crash := 1; crash <= 2; crash++ {
+		ctx, cancel := context.WithCancel(context.Background())
+		pm.ctx = ctx
+		record := plugintypes.NewPluginRecord("crashy", config.PluginMeta{ID: "crashy"}, lifecycle.PhaseRunning)
+		record.Backend = &exitedBackend{}
+		pm.records["crashy"] = record
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			pm.reportCrash("crashy")
+		}()
+		require.Eventually(t, func() bool { return pm.healthChecker.recovering("crashy") }, time.Second, time.Millisecond)
+		cancel() // the wait ends, and its attempt's span with it
+		<-done
+		require.Len(t, waits(), crash)
+	}
+	require.Equal(t, initialCrashBackoff.Milliseconds(), waits()[0])
+	require.Greater(t, waits()[1], waits()[0])
+}
+
+// A probe can fail on a process that lives: nothing says how it ends.
+func TestHandlePluginCrashDoesNotNameTheExitOfALivingProcess(t *testing.T) {
+	recorder := recordLifecycleSpans(t)
+	pm := newTestManager(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // the fallback retry returns immediately
+	pm.ctx = ctx
+	record := plugintypes.NewPluginRecord("crashy", config.PluginMeta{ID: "crashy"}, lifecycle.PhaseRunning)
+	record.Backend = &capDetectingBackend{}
+	pm.records["crashy"] = record
+
+	pm.reportCrash("crashy")
+
+	exit, ok := lifecycleSpanAttr(lifecycleSpanByName(t, recorder, "plugin.Crash"), "exit_class")
+	require.True(t, ok)
+	require.Equal(t, "unknown", exit.AsString())
 }

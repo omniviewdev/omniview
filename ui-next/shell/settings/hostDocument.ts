@@ -2,6 +2,7 @@ import { onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import { isPlainObject } from '../core/tabs/json';
 import { HOST_SCOPE, type HostCommit, type HostSnapshot, type SettingsClient } from './model/types';
 import { runtimeClient } from './runtime';
+import { tellPresent } from '../../listen';
 
 // The window's client of ONE document that a host settings category keeps as a text setting (`internal/settings/layout.go` is the model: a JSON object with a `version` and a `revision`, and a commit guard that accepts only the next revision).
 // It knows no member of the document but its `revision`: what the document holds is the caller's. The read is the host's snapshot (`SettingsService.GetSnapshot`), the write a commit of the whole text (`Commit`), and the window follows
@@ -68,7 +69,10 @@ const rank = (revision: string): number => (revision === '' ? -1 : Number(revisi
 type Read = { readonly value: Record<string, unknown>; readonly revision: string };
 
 /** The document a snapshot holds. Nothing for a host that declares no such setting, a text that is not a JSON object, or a document with no revision. */
-function documentOf(snapshot: HostSnapshot, { category, setting }: HostDocumentId): Read | undefined {
+function documentOf(
+  snapshot: HostSnapshot,
+  { category, setting }: HostDocumentId,
+): Read | undefined {
   const held = snapshot.categories[category]?.settings[setting];
   const text = held?.value ?? held?.default;
   if (typeof text !== 'string') {
@@ -82,7 +86,12 @@ function documentOf(snapshot: HostSnapshot, { category, setting }: HostDocumentI
     return undefined;
   }
 
-  if (!isPlainObject(value) || typeof value.revision !== 'number' || !Number.isSafeInteger(value.revision) || value.revision < 0) {
+  if (
+    !isPlainObject(value) ||
+    typeof value.revision !== 'number' ||
+    !Number.isSafeInteger(value.revision) ||
+    value.revision < 0
+  ) {
     return undefined;
   }
 
@@ -103,16 +112,15 @@ export function createHostDocument(client: HostDocumentClient, id: HostDocumentI
 
   /** Makes `next` what the window holds, and tells the listeners when its phase or its revision is new to them. A lower revision is an old answer that came late and is not published, unless `restart` says that the host's revisions start again. */
   const publish = (next: HostDocumentSnapshot, restart = false): void => {
-    if ((!restart && rank(next.revision) < rank(current.revision)) || (next.phase === current.phase && next.revision === current.revision)) {
+    if (
+      (!restart && rank(next.revision) < rank(current.revision)) ||
+      (next.phase === current.phase && next.revision === current.revision)
+    ) {
       return;
     }
 
     current = next;
-    for (const listener of [...listeners]) {
-      if (listeners.has(listener)) {
-        listener();
-      }
-    }
+    tellPresent(listeners);
   };
 
   /**
@@ -233,14 +241,19 @@ export function createHostDocument(client: HostDocumentClient, id: HostDocumentI
     swap: async (expectedRevision, value) => {
       const revision = Number(expectedRevision);
       if (expectedRevision === '' || !Number.isSafeInteger(revision) || !isPlainObject(value)) {
-        return { kind: 'failed', error: new Error('The document has not been read, so it is not written.') };
+        return {
+          kind: 'failed',
+          error: new Error('The document has not been read, so it is not written.'),
+        };
       }
 
       // A question asked before the write took the document as it was before it.
       asked += 1;
       const mine = asked;
       try {
-        const answer = await client.commit({ [`${id.category}.${id.setting}`]: JSON.stringify({ ...value, revision: revision + 1 }) });
+        const answer = await client.commit({
+          [`${id.category}.${id.setting}`]: JSON.stringify({ ...value, revision: revision + 1 }),
+        });
         // The commit's snapshot is the document as the host took it with this write: the revision after the one that was read, unless another window has written since. A question asked while the write was out is not dropped (the event of
         // another window's write asks one): its answer brings this revision or a later one. A snapshot that holds no document (the host could not make it) is asked for again.
         const read = documentOf(answer.snapshot, id);
@@ -253,22 +266,27 @@ export function createHostDocument(client: HostDocumentClient, id: HostDocumentI
         return { kind: 'swapped' };
       } catch (error) {
         const fresh = await readAgain();
-        return fresh !== undefined && fresh.revision !== expectedRevision ? { kind: 'conflict' } : { kind: 'failed', error };
+        return fresh !== undefined && fresh.revision !== expectedRevision
+          ? { kind: 'conflict' }
+          : { kind: 'failed', error };
       }
     },
   };
 }
 
 /** The host's settings service as a document reads it: the runtime's own calls and its `settings/changed`, for the host's scope only. */
-export function runtimeHostDocumentClient(settings: SettingsClient = runtimeClient()): HostDocumentClient {
+export function runtimeHostDocumentClient(
+  settings: SettingsClient = runtimeClient(),
+): HostDocumentClient {
   return {
     snapshot: async () => settings.snapshot(HOST_SCOPE),
     commit: async (values) => settings.commit(HOST_SCOPE, values),
-    onChanged: (listener) => settings.onChanged((change) => {
-      if (change.kind === 'host') {
-        listener(change.categories);
-      }
-    }),
+    onChanged: (listener) =>
+      settings.onChanged((change) => {
+        if (change.kind === 'host') {
+          listener(change.categories);
+        }
+      }),
     onReconnect: (listener) => onEventsReconnect(listener),
   };
 }

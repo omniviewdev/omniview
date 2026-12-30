@@ -16,11 +16,11 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/access/accesstest"
-	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 )
 
@@ -29,7 +29,7 @@ import (
 
 // called is the reply of a call that ran on a goroutine of its own.
 type called struct {
-	reply actions.MCPHostResult
+	reply toolcatalog.HostResult
 	err   error
 }
 
@@ -219,7 +219,7 @@ func TestFollowOnlyReturnsForProjectedChanges(t *testing.T) {
 				w.pool.limit = access.CallLimit(invocation.KindAgent)
 				follow := followOf(t, w.window(connectionScope()))
 				args := with(connectionScope(), map[string]any{"follow": follow, "wait_seconds": 30})
-				run := func(hiddenInput bool) (actions.MCPHostResult, time.Duration) {
+				run := func(hiddenInput bool) (toolcatalog.HostResult, time.Duration) {
 					start := w.clock.Now()
 					finished := w.callAsync(agent(), "changes", args)
 					synctest.Wait()
@@ -247,7 +247,7 @@ func TestFollowOnlyReturnsForProjectedChanges(t *testing.T) {
 						return got.reply, w.clock.Now().Sub(start)
 					default:
 						t.Fatal("the original deadline was extended")
-						return actions.MCPHostResult{}, 0
+						return toolcatalog.HostResult{}, 0
 					}
 				}
 				without, quiet := run(false)
@@ -286,7 +286,7 @@ func (w *world) hiddenChange(input string) {
 	case "hidden run":
 		digest := strings.Repeat("c", 64)
 		require.NoError(w.t, w.ref.RecordActionRun(context.Background(), graphhistory.ActionRun{
-			Environment: w.env, RunID: "hidden", PluginID: "kubernetes", ActionID: "rotate", DescriptorDigest: digest, ParamsHash: digest,
+			Environment: w.env, RunID: "hidden", PluginID: "kubernetes", ActionID: "rotate", DescriptorDigest: digest,
 			ActorKind: "agent", SessionLabel: "a1b2c3d4", Outcome: "succeeded", Started: w.ref.Clock(), Finished: w.ref.Clock(),
 			Links: []graphhistory.ActionLink{
 				{Node: graphhistory.Ref{Environment: w.env, Type: "secrets", Scope: defaultScope(), Name: "token"}, Incarnation: "secret", Role: graphhistory.ActionRoleTarget},
@@ -596,7 +596,7 @@ func TestARunInADeltaIsTrimmed(t *testing.T) {
 	w.ref.Advance(time.Second)
 	digest := strings.Repeat("b", 64)
 	require.NoError(t, w.ref.RecordActionRun(context.Background(), graphhistory.ActionRun{
-		Environment: w.env, RunID: "run-2", PluginID: "kubernetes", ActionID: "restart", DescriptorDigest: digest, ParamsHash: digest, ActorKind: "agent", SessionLabel: "e5f6a7b8",
+		Environment: w.env, RunID: "run-2", PluginID: "kubernetes", ActionID: "restart", DescriptorDigest: digest, ActorKind: "agent", SessionLabel: "e5f6a7b8",
 		Outcome: "succeeded", Started: w.ref.Clock(), Finished: w.ref.Clock(),
 		Links: []graphhistory.ActionLink{{Node: podRef(w.env, "web-0"), Incarnation: "uid-web-0", Role: graphhistory.ActionRoleTarget, Disposition: ""}},
 	}))
@@ -629,7 +629,7 @@ func TestAFollowAroundAResourceTellsWhatChangedAroundIt(t *testing.T) {
 	require.Equal(t, []string{"modified web-1"}, changedOf(t, read))
 	require.NotContains(t, read, "runs", "a follow around a resource tells no runs")
 	text := quoted(w.call("changes", with(scope, map[string]any{"follow": followOf(t, read), "wait_seconds": 0})))
-	require.Equal(t, 1, strings.Count(text, "</omniview-data>"))
+	require.NotContains(t, text, "</omniview-data>", "the family's text holds no tag that could end the envelope the relay puts it in")
 	require.NotContains(t, text, credentialName)
 }
 
@@ -809,7 +809,7 @@ func TestAFollowTellsARunThatIsLargerThanAReplyWithTheLinksThatFit(t *testing.T)
 	w.ref.Advance(time.Second)
 	digest := strings.Repeat("d", 64)
 	require.NoError(t, w.ref.RecordActionRun(context.Background(), graphhistory.ActionRun{
-		Environment: w.env, RunID: "run-wide", PluginID: "kubernetes", ActionID: "scale", DescriptorDigest: digest, ParamsHash: digest, ActorKind: "agent", SessionLabel: "0a1b2c3d",
+		Environment: w.env, RunID: "run-wide", PluginID: "kubernetes", ActionID: "scale", DescriptorDigest: digest, ActorKind: "agent", SessionLabel: "0a1b2c3d",
 		Outcome: "succeeded", Started: w.ref.Clock(), Finished: w.ref.Clock(), Links: links,
 	}))
 	w.commit("web-1", "2")
@@ -839,6 +839,42 @@ func TestAFollowTellsARunThatIsLargerThanAReplyWithTheLinksThatFit(t *testing.T)
 	require.NotContains(t, next, "runs")
 	require.NotContains(t, next, "more")
 	require.Equal(t, false, asObject(t, next["truncation"])["truncated"])
+}
+
+// When the run that was trimmed is the only change there is, nothing is left for another call: the follow says no more and goes on from the cursor that the history gave, and not from one
+// that was cut into the run.
+func TestAFollowThatTrimsTheOnlyRunHasNothingMore(t *testing.T) {
+	w := newWorld(t, false)
+	scope := connectionScope()
+	names := make([]string, graphquery.MaxWatchRunLinks)
+	upserts := make([]graphhistory.Upsert, len(names))
+	for i := range names {
+		names[i] = fmt.Sprintf("workload-%02d-%s", i, strings.Repeat("name-", 90))
+		upserts[i] = upsertOf(defaultScope(), names[i], "1", "uid-"+names[i])
+	}
+	require.NoError(t, w.ref.Update(population(w.env, "pods"), upserts, nil))
+	require.True(t, w.ref.Drain(time.Minute))
+	follow := followOf(t, w.window(with(scope, map[string]any{"limit": 5})))
+
+	links := make([]graphhistory.ActionLink, len(names))
+	for i, name := range names {
+		links[i] = graphhistory.ActionLink{Node: podRef(w.env, name), Incarnation: "uid-" + name, Role: graphhistory.ActionRoleAffected, Disposition: graphhistory.ActionDispositionAccepted}
+	}
+	links[0].Role, links[0].Disposition = graphhistory.ActionRoleTarget, ""
+	w.ref.Advance(time.Second)
+	digest := strings.Repeat("d", 64)
+	require.NoError(t, w.ref.RecordActionRun(context.Background(), graphhistory.ActionRun{
+		Environment: w.env, RunID: "run-wide", PluginID: "kubernetes", ActionID: "scale", DescriptorDigest: digest, ActorKind: "agent", SessionLabel: "0a1b2c3d",
+		Outcome: "succeeded", Started: w.ref.Clock(), Finished: w.ref.Clock(), Links: links,
+	}))
+
+	read := answer(t, w.call("changes", with(scope, map[string]any{"follow": follow, "wait_seconds": 0})))
+	require.Len(t, asList(t, read["runs"]), 1, "the run is told")
+	require.Equal(t, true, asObject(t, read["truncation"])["truncated"], "with the links that fit, and it says so")
+	require.NotContains(t, read, "more", "nothing is left for another call")
+	next := answer(t, w.call("changes", with(scope, map[string]any{"follow": followOf(t, read), "wait_seconds": 0})))
+	require.Empty(t, changedOf(t, next))
+	require.NotContains(t, next, "runs")
 }
 
 // What no read would accept is refused in the host's words, before the history is asked.
@@ -911,8 +947,7 @@ func TestActionRunsListTheRunsOfConnections(t *testing.T) {
 		require.NotContains(t, quoted(reply), left)
 	}
 	require.Equal(t, sdkaction.OutcomeSucceeded, reply.Outcome)
-	source := agentout.Source{Plugin: "omniview", Kind: "graph.action_runs", Connection: ""}
-	require.Equal(t, agentout.Quote(source, structured(t, reply)), quoted(reply))
+	require.Equal(t, structured(t, reply), quoted(reply), "the text is the structured content: the relay quotes it")
 
 	later := answer(t, w.call("action_runs", map[string]any{"connections": connectionsArg(readable), "from": read["settled"]}))
 	require.Empty(t, asList(t, later["runs"]), "a window that begins where another settled holds no run twice")

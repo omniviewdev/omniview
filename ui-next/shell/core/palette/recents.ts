@@ -4,7 +4,15 @@ import { normaliseRoute, paramsText } from '../tabs/route';
 import { normaliseSubject, sameSubject } from '../tabs/subject';
 import type { CrumbInput, Description, Route, VisualSubject } from '../tabs/types';
 import { NOUNS } from './results';
-import { isTone, LIMITS, PALETTE_VERSION, type PersistedPalette, type PersistedRecent, type RecordInput, type Recent } from './types';
+import {
+  isTone,
+  LIMITS,
+  PALETTE_VERSION,
+  type PersistedPalette,
+  type PersistedRecent,
+  type RecordInput,
+  type Recent,
+} from './types';
 
 // The recent destinations (ch16 S73): the last eight opened anywhere in the app, newest first, one for each place; they are also the recent-tab switcher. A recent is what draws before
 // its plugin has loaded (its title, glyph and where it is) and what opens it again (its route); a plugin that is loaded describes it again. The saved form carries its version, and
@@ -14,10 +22,18 @@ import { isTone, LIMITS, PALETTE_VERSION, type PersistedPalette, type PersistedR
 /** The steps from every older version, keyed by the version they start from. Empty at version 1: the first release has nothing to migrate from. */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = Object.freeze({});
 
-const KINDS: ReadonlyArray<Recent['kind']> = ['page', 'home', 'scope', 'type', 'resource', 'setting'];
+const KINDS: ReadonlyArray<Recent['kind']> = [
+  'page',
+  'home',
+  'scope',
+  'type',
+  'resource',
+  'setting',
+];
 
 /** What a place is, by its route: the same whatever order its parameters were written in. */
-export const routeKey = (route: Route): string => `${route.plugin}|${route.contribution}|${paramsText(route.params)}`;
+export const routeKey = (route: Route): string =>
+  `${route.plugin}|${route.contribution}|${paramsText(route.params)}`;
 
 /**
  * A list of places as one text: a place another part already named is said once ("Stack · prod-eu › Services", never "prod-eu" twice). A part is a list of places joined by ` › `; the
@@ -52,7 +68,8 @@ function places(...parts: readonly string[]): string {
   return out.join(' · ');
 }
 
-const labelOfCrumb = (crumb: CrumbInput): string => (typeof crumb === 'string' ? crumb : crumb.label);
+const labelOfCrumb = (crumb: CrumbInput): string =>
+  typeof crumb === 'string' ? crumb : crumb.label;
 
 /** Where a described place is: its plugin, the path above it (without the plugin's own name again) and its scope. A host page says no plugin name and no path, and so has no context. */
 export function contextOf(description: Description): string {
@@ -67,18 +84,43 @@ export function contextOf(description: Description): string {
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 
-function make(route: Route, kind: Recent['kind'], noun: string, title: string, context: string, icon: string, tone: Recent['tone'], subject: VisualSubject | undefined): Recent {
-  return Object.freeze({ key: routeKey(route), route, kind, noun: noun === '' ? NOUNS[kind] : noun, title, context, icon, tone, ...(subject === undefined ? {} : { subject }) });
+function make(
+  route: Route,
+  kind: Recent['kind'],
+  noun: string,
+  title: string,
+  context: string,
+  icon: string,
+  tone: Recent['tone'],
+  subject: VisualSubject | undefined,
+): Recent {
+  return Object.freeze({
+    key: routeKey(route),
+    route,
+    kind,
+    noun: noun === '' ? NOUNS[kind] : noun,
+    title,
+    context,
+    icon,
+    tone,
+    ...(subject === undefined ? {} : { subject }),
+  });
 }
 
 /** The recent for a place, from what the caller knows and what its plugin says; `undefined` for a route that is not valid data or a place that has no name. */
-export function recentOf(input: RecordInput, describe?: (route: Route) => Description | undefined): Recent | undefined {
+export function recentOf(
+  input: RecordInput,
+  describe?: (route: Route) => Description | undefined,
+): Recent | undefined {
   const route = normaliseRoute(input.route);
   if (route === undefined) {
     return undefined;
   }
 
-  const said = text(input.title) === '' || input.context === undefined || input.icon === undefined ? describe?.(route) : undefined;
+  const said =
+    text(input.title) === '' || input.context === undefined || input.icon === undefined
+      ? describe?.(route)
+      : undefined;
   const title = text(input.title) || text(said?.title);
   if (title === '') {
     return undefined;
@@ -97,24 +139,40 @@ export function recentOf(input: RecordInput, describe?: (route: Route) => Descri
 }
 
 const same = (a: Recent, b: Recent): boolean =>
-  a.kind === b.kind && a.noun === b.noun && a.title === b.title && a.context === b.context && a.icon === b.icon && a.tone === b.tone && sameSubject(a.subject, b.subject);
+  a.kind === b.kind &&
+  a.noun === b.noun &&
+  a.title === b.title &&
+  a.context === b.context &&
+  a.icon === b.icon &&
+  a.tone === b.tone &&
+  sameSubject(a.subject, b.subject);
 
 /**
  * The list with a place first, once, and at most `LIMITS.recents` long. The same list when the place is already first and says the same, so that remembering a place the user is
- * already on changes nothing and saves nothing.
+ * already on changes nothing and saves nothing. `placeOf` says which routes are one place: the last of them that was opened is the one that is kept.
  */
-export function record(list: readonly Recent[], recent: Recent): readonly Recent[] {
+export function record(
+  list: readonly Recent[],
+  recent: Recent,
+  placeOf: (route: Route) => string = routeKey,
+): readonly Recent[] {
   const first = list[0];
   if (first?.key === recent.key && same(first, recent)) {
     return list;
   }
 
-  return Object.freeze([recent, ...list.filter((item) => item.key !== recent.key)].slice(0, LIMITS.recents));
+  const place = placeOf(recent.route);
+  return Object.freeze(
+    [recent, ...list.filter((item) => placeOf(item.route) !== place)].slice(0, LIMITS.recents),
+  );
 }
 
 /** What the session saves of the recents. */
 export function serialiseRecents(list: readonly Recent[]): PersistedPalette {
-  return { version: PALETTE_VERSION, recents: list.slice(0, LIMITS.recents).map(({ key: _key, ...rest }): PersistedRecent => rest) };
+  return {
+    version: PALETTE_VERSION,
+    recents: list.slice(0, LIMITS.recents).map(({ key: _key, ...rest }): PersistedRecent => rest),
+  };
 }
 
 export type RestoreRecentsOptions = {
@@ -124,8 +182,17 @@ export type RestoreRecentsOptions = {
 };
 
 export type RestoreRecentsResult =
-  | { readonly ok: true; readonly recents: readonly Recent[]; /** Something was dropped or fixed. */ readonly repaired: boolean; readonly problems: readonly string[] }
-  | { readonly ok: false; readonly reason: 'missing' | 'unreadable' | 'foreign-version'; readonly detail: string };
+  | {
+      readonly ok: true;
+      readonly recents: readonly Recent[];
+      /** Something was dropped or fixed. */ readonly repaired: boolean;
+      readonly problems: readonly string[];
+    }
+  | {
+      readonly ok: false;
+      readonly reason: 'missing' | 'unreadable' | 'foreign-version';
+      readonly detail: string;
+    };
 
 /** One saved entry, read; `undefined` when it cannot be (said to `note`). A field that is wrong is made right: it is the route and the name that make an entry. */
 function readRecent(entry: unknown, note: (why: string) => void): Recent | undefined {
@@ -141,7 +208,10 @@ function readRecent(entry: unknown, note: (why: string) => void): Recent | undef
     return undefined;
   }
 
-  const kind = typeof entry.kind === 'string' ? KINDS.find((candidate) => candidate === entry.kind) : undefined;
+  const kind =
+    typeof entry.kind === 'string'
+      ? KINDS.find((candidate) => candidate === entry.kind)
+      : undefined;
   if (kind === undefined || !isTone(entry.tone)) {
     note('had a kind or a tone that is not known');
   }
@@ -154,15 +224,30 @@ function readRecent(entry: unknown, note: (why: string) => void): Recent | undef
     }
   }
 
-  return make(route, kind ?? 'page', text(entry.noun), title, text(entry.context), text(entry.icon), isTone(entry.tone) ? entry.tone : 'neutral', subject);
+  return make(
+    route,
+    kind ?? 'page',
+    text(entry.noun),
+    title,
+    text(entry.context),
+    text(entry.icon),
+    isTone(entry.tone) ? entry.tone : 'neutral',
+    subject,
+  );
 }
 
 /**
  * Reads a saved document back. Nothing saved is `missing`; text that is not a versioned document is `unreadable`; a version newer than this build, or older with no way up, is
  * `foreign-version`: it is never half used. A list that cannot be read at all is an empty one, said in `problems`.
  */
-export function restoreRecents(raw: unknown, options: RestoreRecentsOptions = {}): RestoreRecentsResult {
-  const migrated = migrate(raw, { current: options.current ?? PALETTE_VERSION, steps: options.steps ?? MIGRATIONS });
+export function restoreRecents(
+  raw: unknown,
+  options: RestoreRecentsOptions = {},
+): RestoreRecentsResult {
+  const migrated = migrate(raw, {
+    current: options.current ?? PALETTE_VERSION,
+    steps: options.steps ?? MIGRATIONS,
+  });
   if (!migrated.ok) {
     return migrated;
   }
@@ -194,5 +279,10 @@ export function restoreRecents(raw: unknown, options: RestoreRecentsOptions = {}
     problems.push(`there were more than ${String(LIMITS.recents)} recents`);
   }
 
-  return { ok: true, recents: Object.freeze(kept.slice(0, LIMITS.recents)), repaired: problems.length > 0, problems };
+  return {
+    ok: true,
+    recents: Object.freeze(kept.slice(0, LIMITS.recents)),
+    repaired: problems.length > 0,
+    problems,
+  };
 }

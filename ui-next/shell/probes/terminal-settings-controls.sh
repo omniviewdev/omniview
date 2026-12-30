@@ -30,9 +30,9 @@ dist="${FIXTURE_DIST:-}"
 if [ -z "$dist" ]; then
   dist="$(mktemp -d)"
   rmdir "$dist"
-  OMNIVIEW_UI=next node ui-next/shell/probes/terminal-build.mjs "$dist" >/dev/null 2>&1 || { echo "the fixture did not build"; exit 1; }
+  node ui-next/shell/probes/terminal-build.mjs "$dist" >/dev/null 2>&1 || { echo "the fixture did not build"; exit 1; }
 fi
-probe_env=(env -i PATH="$PATH" HOME="$HOME" LD_LIBRARY_PATH=/tmp/c-libs/ex/usr/lib/x86_64-linux-gnu OMNIVIEW_UI=next FONT_DELAY_MS=40 FIXTURE_DIST="$dist")
+probe_env=(env -i PATH="$PATH" HOME="$HOME" LD_LIBRARY_PATH=/tmp/c-libs/ex/usr/lib/x86_64-linux-gnu FONT_DELAY_MS=40 FIXTURE_DIST="$dist")
 probe() { # name assertion
   local name="$1" assertion="$2" with without
   with="$("${probe_env[@]}" NEGATIVE_CONTROL="$name" node ui-next/shell/probes/terminal-probe.mjs 2>&1)"; local with_status=$?
@@ -100,10 +100,10 @@ control "page applies what it was not told" $terminal/screen.ts 's/    if (now =
 control "page cursor not applied" $terminal/xtermEngine.ts '/terminal.options.cursorStyle = next.cursorStyle;/d' vt $terminal/xtermEngine.test.ts -t "the person's settings"
 control "page reads the legacy blink" $terminal/preferences.ts "s/read('blinkingCursor')/read('cursorBlink')/" vt $terminal/preferences.test.ts
 control "page bound not held" $terminal/preferences.ts 's/fontSize: { min: 6, max: 72 }/fontSize: { min: 6, max: 7200 }/' vt $terminal/preferences.test.ts
-control "page font names not cleaned" $terminal/preferences.ts 's/ || !\/.*\.test(bare)//' vt $terminal/preferences.test.ts
+control "page font names not cleaned" $terminal/preferences.ts '/!\/.*\.test(bare) ||$/d' vt $terminal/preferences.test.ts
 control "page next terminal reads stale settings" $terminal/preferences.ts 's/^      if (listeners.size === 0 || client.healthy?.() === false) {$/      if (false) {/' vt $terminal/preferences.test.ts
-control "page font names not quoted" $terminal/preferences.ts 's/: `"${bare}"`);/: bare);/' vt $terminal/preferences.test.ts
-control "page keywords accepted" $terminal/preferences.ts "s/ || RESERVED_WORDS.includes(bare.toLowerCase())//" vt $terminal/preferences.test.ts
+control "page font names not quoted" $terminal/preferences.ts 's/: `"${bare}"`,$/: bare,/' vt $terminal/preferences.test.ts
+control "page keywords accepted" $terminal/preferences.ts "s/RESERVED_WORDS\.includes(bare\.toLowerCase())$/false/" vt $terminal/preferences.test.ts
 control "go keyword accepted" internal/settings/terminal.go 's/slices.Contains(reservedFontWords, strings.ToLower/slices.Contains(reservedFontWords[:0], strings.ToLower/' go test ./internal/settings/ -run TestTheTerminal
 control "page settled releases early" $terminal/preferences.ts 's/while (inflight !== undefined) {/if (inflight !== undefined) {/' vt $terminal/preferences.test.ts
 control "page canonical form re-limited" $terminal/appearance.ts 's/canonicalFontFamily, type/sanitiseFontFamily, type/;s/canonicalFontFamily(preferences/sanitiseFontFamily(preferences/' vt $terminal/appearance.test.ts

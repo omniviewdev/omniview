@@ -1,0 +1,23 @@
+{
+  "kind": "tags",
+  "items": [
+    {
+      "text": "orders-api",
+      "to": {
+        "resource": {
+          "plugin": "orders",
+          "connection": "north",
+          "reference": {
+            "address": {
+              "provider": "orders",
+              "type": "services",
+              "scope": [],
+              "id": "orders-api"
+            },
+            "incarnation": "2"
+          }
+        }
+      }
+    }
+  ]
+}

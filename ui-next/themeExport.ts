@@ -3,6 +3,7 @@ import {
   THEME_FAMILY_CONTRACT,
   THEME_FAMILY_FORMAT,
   THEME_FAMILY_SCHEMA_ID,
+  isThemeColorRole,
   type ColorRole,
   type CompiledThemeDefinition,
   type CompileThemeFamily,
@@ -19,7 +20,10 @@ type PortableThemeFamily = Extract<ThemeFamilyInput, { contract: typeof THEME_FA
 export class ThemeExportError extends Error {}
 
 function describeExportError(variant: string, issue: ThemeCompileError): string {
-  const pair = issue.code === 'contrast_failed' ? ` (${issue.finding.foreground} / ${issue.finding.background})` : '';
+  const pair =
+    issue.code === 'contrast_failed'
+      ? ` (${issue.finding.foreground} / ${issue.finding.background})`
+      : '';
   return `${variant}${pair}: ${issue.message}`;
 }
 
@@ -50,7 +54,7 @@ function splitPluginColors(colors: CompiledThemeDefinition['pluginColors']) {
   const owners = Object.create(null) as Record<string, Record<string, Hex>>;
   for (const [key, value] of Object.entries(colors)) {
     const dot = key.indexOf('.');
-    const roles = owners[key.slice(0, dot)] ??= {};
+    const roles = (owners[key.slice(0, dot)] ??= {});
     roles[key.slice(dot + 1)] = value as Hex;
   }
 
@@ -58,7 +62,10 @@ function splitPluginColors(colors: CompiledThemeDefinition['pluginColors']) {
 }
 
 /** Freeze every effective palette, including inherited and derived values, into a dependency-free family. */
-export function portableThemeFamily(family: CompileThemeFamily, resolveParent: ParentLookup): PortableThemeFamily {
+export function portableThemeFamily(
+  family: CompileThemeFamily,
+  resolveParent: ParentLookup,
+): PortableThemeFamily {
   const variants: Array<PortableThemeFamily['variants'][number]> = [];
   compileForExport(family, { owner: { kind: 'user' }, resolveParent }, (id, definition) => {
     variants.push({
@@ -68,7 +75,9 @@ export function portableThemeFamily(family: CompileThemeFamily, resolveParent: P
       contrast: definition.contrast,
       material: definition.material,
       presets: definition.presets,
-      colors: definition.colors as Readonly<Record<ColorRole, Hex>>,
+      colors: Object.fromEntries(
+        Object.entries(definition.colors).filter(([role]) => isThemeColorRole(role as ColorRole)),
+      ) as Readonly<Record<ColorRole, Hex>>,
       syntaxStyle: definition.syntaxStyle,
       pluginColors: splitPluginColors(definition.pluginColors),
     });
@@ -87,6 +96,10 @@ export function portableThemeFamily(family: CompileThemeFamily, resolveParent: P
   return portable;
 }
 
-export async function exportUserTheme(family: CompileThemeFamily, sourceRevision: string, resolveParent: ParentLookup): Promise<string> {
+export async function exportUserTheme(
+  family: CompileThemeFamily,
+  sourceRevision: string,
+  resolveParent: ParentLookup,
+): Promise<string> {
   return ExportUserTheme(family.id, sourceRevision, portableThemeFamily(family, resolveParent));
 }

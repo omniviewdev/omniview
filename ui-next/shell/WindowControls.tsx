@@ -47,13 +47,18 @@ function Glyph({ children }: { readonly children: ReactNode }) {
 
 /**
  * The caption buttons of the app's window on Windows, at the end of the top row as Windows 11 draws them: Minimize, Maximize or Restore, and Close, 46 px each and the row's full height.
- * That window is frameless (`isFramelessWindow`), so these are its only ones. Close is the window's close, the same as the native one: the main window hides, any other window closes.
+ * That window is frameless (`isFramelessWindow`), so these are its only ones. Close is the window's close, the same as the native one: it asks about unsaved changes, and the last window's quits the app.
  */
 export function WindowControls() {
   const maximised = useMaximised();
   const restore = maximised ? 'Restore' : 'Maximize';
   return (
-    <div className={styles.controls} role="group" aria-label="Window controls" data-shell-part="windowControls">
+    <div
+      className={styles.controls}
+      role="group"
+      aria-label="Window controls"
+      data-shell-part="windowControls"
+    >
       <button
         type="button"
         className={styles.button}

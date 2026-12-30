@@ -29,9 +29,9 @@ dist="${FIXTURE_DIST:-}"
 if [ -z "$dist" ]; then
   dist="$(mktemp -d)"
   rmdir "$dist"
-  OMNIVIEW_UI=next node ui-next/shell/probes/terminal-build.mjs "$dist" >/dev/null 2>&1 || { echo "the fixture did not build"; exit 1; }
+  node ui-next/shell/probes/terminal-build.mjs "$dist" >/dev/null 2>&1 || { echo "the fixture did not build"; exit 1; }
 fi
-probe_env=(env -i PATH="$PATH" HOME="$HOME" LD_LIBRARY_PATH=/tmp/c-libs/ex/usr/lib/x86_64-linux-gnu OMNIVIEW_UI=next FONT_DELAY_MS=40 FIXTURE_DIST="$dist")
+probe_env=(env -i PATH="$PATH" HOME="$HOME" LD_LIBRARY_PATH=/tmp/c-libs/ex/usr/lib/x86_64-linux-gnu FONT_DELAY_MS=40 FIXTURE_DIST="$dist")
 probe() { # name assertion
   local name="$1" assertion="$2" with without
   with="$("${probe_env[@]}" NEGATIVE_CONTROL="$name" node ui-next/shell/probes/terminal-probe.mjs 2>&1)"; local with_status=$?
@@ -91,10 +91,10 @@ control() {
 
 vt() { npx vitest run "$@"; }
 terminal=ui-next/shell/panel/terminal
-control "page the view is editable" $terminal/accessible/useAccessibleView.tsx 's/ readOnly spellCheck/ spellCheck/' vt $terminal/accessible/useAccessibleView.test.tsx -t "is read only"
+control "page the view is editable" $terminal/accessible/useAccessibleView.tsx '/^ *readOnly$/d' vt $terminal/accessible/useAccessibleView.test.tsx -t "is read only"
 control "page Escape does not return" $terminal/accessible/useAccessibleView.tsx "s/(event.key === 'Escape' \&\& plain) || chord/chord/" vt $terminal/accessible/useAccessibleView.test.tsx -t "Escape closes it"
 control "page the chord does not open it" $terminal/keys.ts "s/return 'accessibleView';/return 'terminal';/" vt $terminal/keys.test.ts -t "accessible scrollback"
-control "page the command is not offered" ui-next/plugins/host/palette.ts "s/if (terminalAccessibleView !== undefined) {/if (false) {/" vt ui-next/plugins/host/palette.test.ts -t "accessible scrollback"
+control "page the command is not offered" ui-next/plugins/host/palette/palette.ts "s/if (terminalAccessibleView !== undefined) {/if (false) {/" vt ui-next/plugins/host/palette/palette.test.ts -t "accessible scrollback"
 control "page rows are not joined" $terminal/xtermEngine.ts 's/if (line.isWrapped \&\& out.length > 0 \&\& index > from) {/if (false) {/' vt $terminal/accessible/scrollbackText.test.ts -t "joins the rows"
 control "page the blank rows below stay" $terminal/accessible/scrollbackText.ts 's/\.trimEnd();/;/' vt $terminal/accessible/scrollbackText.test.ts -t "cuts the blank end"
 control "page the view has no name" $terminal/accessible/useAccessibleView.tsx 's/ aria-label={ACCESSIBLE_VIEW_LABEL}//' vt $terminal/accessible/useAccessibleView.test.tsx -t "holds the buffer as plain text"

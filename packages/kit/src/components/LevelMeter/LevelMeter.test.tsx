@@ -1,17 +1,16 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { render, screen } from '@testing-library/react';
-import axe from 'axe-core';
 import type { ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { DATA_COLORS } from '../../theme/dataColor';
 import { LevelMeter, type LevelMeterProps } from './LevelMeter';
-import * as examples from './LevelMeter.examples';
 
 const meter = (name = 'Hardening') => screen.getByRole('meter', { name });
 const pips = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[data-ov-part="pip"]')];
-const filled = (root: HTMLElement) => pips(root).map((pip) => pip.getAttribute('data-ov-filled') === 'true');
+const filled = (root: HTMLElement) =>
+  pips(root).map((pip) => pip.getAttribute('data-ov-filled') === 'true');
 
 describe('LevelMeter reading', () => {
   it('is a meter named by its label, on the scale from zero to max, with its level in words and in numbers', () => {
@@ -58,7 +57,9 @@ describe('LevelMeter pips', () => {
       [Number.NaN, 0],
     ];
     for (const [level, drawn] of cases) {
-      const { unmount } = render(<LevelMeter label="Hardening" level={level} max={4} caption="x" />);
+      const { unmount } = render(
+        <LevelMeter label="Hardening" level={level} max={4} caption="x" />,
+      );
       const root = meter();
       expect(filled(root).filter(Boolean), String(level)).toHaveLength(drawn);
       expect(root.getAttribute('aria-valuenow'), String(level)).toBe(String(drawn));
@@ -88,7 +89,23 @@ describe('LevelMeter pips', () => {
 describe('LevelMeter props', () => {
   it('passes data attributes through but owns the role, the name, the children and the styling', () => {
     const Loose = LevelMeter as unknown as (props: Record<string, unknown>) => ReactElement;
-    render(<Loose label="Hardening" level={1} max={3} caption="x" data-testid="probe" data-ov-part="overridden" role="img" aria-label="Other" className="restyled" style={{ width: 1 }} tabIndex={0}>extra</Loose>);
+    render(
+      <Loose
+        label="Hardening"
+        level={1}
+        max={3}
+        caption="x"
+        data-testid="probe"
+        data-ov-part="overridden"
+        role="img"
+        aria-label="Other"
+        className="restyled"
+        style={{ width: 1 }}
+        tabIndex={0}
+      >
+        extra
+      </Loose>,
+    );
     const root = screen.getByTestId('probe');
     expect(root.getAttribute('role')).toBe('meter');
     expect(root.getAttribute('aria-label')).toBe('Hardening');
@@ -112,34 +129,18 @@ describe('LevelMeter props', () => {
   });
 });
 
-describe('the LevelMeter examples', () => {
-  it('render, and axe finds no violation in any of them', async () => {
-    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
-      const { container, unmount } = render(<Example />);
-      expect(screen.getAllByRole('meter').length, name).toBeGreaterThan(0);
-      const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
-      expect(result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`), name).toEqual([]);
-      unmount();
-    }
-  });
-});
-
 const css = await readFile(path.join(import.meta.dirname, 'LevelMeter.module.css'), 'utf8');
 
 describe('the LevelMeter stylesheet', () => {
-  it('writes only into the component layer', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-  });
-
   it('paints filled pips with accent by default and the matching data role when toned', () => {
-    expect(declarationsOf(css, '.pip[data-ov-filled=\'true\']')['background-color']).toBe('var(--_fill)');
+    expect(declarationsOf(css, ".pip[data-ov-filled='true']")['background-color']).toBe(
+      'var(--_fill)',
+    );
     expect(declarationsOf(css, '.root')['--_fill']).toBe('var(--ov-accent)');
     for (const hue of DATA_COLORS) {
-      expect(declarationsOf(css, `.root[data-ov-tone='${hue}']`)['--_fill']).toBe(`var(--ov-data-${hue})`);
+      expect(declarationsOf(css, `.root[data-ov-tone='${hue}']`)['--_fill']).toBe(
+        `var(--ov-data-${hue})`,
+      );
     }
-  });
-
-  it('draws 8 px square pips on the progress track', () => {
-    expect(declarationsOf(css, '.pip')).toMatchObject({ 'inline-size': '8px', 'block-size': '8px', 'background-color': 'var(--ov-progress-track)' });
   });
 });

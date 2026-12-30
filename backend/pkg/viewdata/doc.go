@@ -14,7 +14,9 @@
 //	graph       read, request
 //	read        plugin, action, target, params
 //	schema      plugin, connection, type, path
-//	problems    reserved
+//	problems    plugin, filter, limit
+//	organization read, page, plugin, connection
+//	union       plugin, type, connections, folder, scope, representation
 //	telemetry   reserved
 //
 // The members are:
@@ -30,8 +32,20 @@
 //     action and nothing for a plugin action. params is the action's input, as the tagged resource value that every action input is. Omitted, it is the null value.
 //   - path is an RFC 6901 pointer into the body of a record of the type. Empty asks for the whole type.
 //
-// The problems and telemetry sources are names that the format reserves. A binding that uses one is refused as UNSUPPORTED until the checks phase (C4) adds the
-// problems arm and the signals phase (S4) adds the telemetry arm.
+// The members of problems are: filter, a search of the list of problems in its own grammar, empty for every problem of it, those snoozed and suppressed among them; limit, the most rows, 50 by default and at most 500; and
+// plugin, which the page or document of a plugin has and nothing else: its rows are those about that plugin. The telemetry source is a name that the format reserves. A
+// binding that uses it is refused as UNSUPPORTED until the signals phase (S4) adds the telemetry arm.
+//
+// The members of organization are: read, home, which is what the first page of the app shows, or card, which is what a person said of the one connection that plugin and connection name; and page, of home alone, counted from zero, because a window is told a small answer sooner than a large
+// one. Each answer says how many pages there are and the version of what they are pages of, and a reader puts pages of one version together. Only a window of the host reads it: the UI of
+// a plugin, an agent and an automation are refused.
+//
+// The members of union are: plugin and type, which name one type of one plugin; connections, at most [MaxUnionConnections] of it in the order in which a person chose them, or folder, the key of a folder of Home, and
+// never both; and scope and representation, as in resources, for every connection alike. It needs a projection that names fields, so that nothing is told that its page does not read, and only a window of the host
+// opens it. Its view tells how each connection stands ([UnionPayload]) and never a row: the rows of a connection come in a view of its own, which the payload names. The connections of an open view can be
+// changed ([Service.Change]), and those that stay are not read again.
+//
+// An answer is read again when the list changes and not because time passed: a since or until of a filter is worked out then.
 //
 // # Decoding
 //
@@ -46,13 +60,14 @@
 //
 // # The key
 //
-// [KeyOf] makes the key of a binding for an audience, as [access.AudienceOf] says it for a caller. Two readers share one upstream when their keys are equal. The key is
+// [KeyOf] makes the key of a binding for an audience, as [access.AudienceOf] says it for a caller. Two readers normally share one upstream when their keys are equal. The key is
 // the audience and the SHA-256 digest of the canonical JSON of the binding's source fields. A reader's projection, whether its panel is shown and the first member of a
 // resources binding are not part of the key, so panels that draw other columns of one source share it. The audience is part of the key, so two audiences never share
 // an upstream: a window and an agent, two agents, and the UI of two plugins read apart. The access epoch joins the key when the permission model adds it. The detail that a
 // graph read is told with is part of the key as well ([KeyOf]): the authenticated window of the host is told a neighbourhood in full and every other window in the
 // trimmed form, and the two never share an upstream. What the graph hub computes (the reach, the links that join resources, the stubs, the detail) is the caller's, so the graph arm
-// keeps one upstream for each window and key and reads the hub as that window does: two windows never share one, whatever their keys.
+// keeps one upstream for each window and key and reads the hub as that window does. A read action that follows types also needs the window's own watch of the hub:
+// it runs once per window and key, shared by that window's views. Other read actions, including ones that follow only their target's record, run once per key.
 //
 // An explicit unrestricted dimension of a collection and an omitted dimension give the same key. The binding keeps every explicit dimension for the arm to
 // check against the catalog before looking up an upstream. Graph page sizes, walk depths and bounds use exact integers and the hub's defaults. The key keeps
@@ -81,12 +96,31 @@
 // A window holds at most [MaxWindowViews] views, in every arm together: an arm takes a place with [Delivery.TakeView] before it makes a view, and gives it back with
 // [Delivery.ReleaseView].
 //
+// A view of a source session is told the rows of the session's first snapshot while the session still reads it, as chunks of that snapshot. The first chunk carries the status, and a state that
+// is loading with partial coverage. The end of the snapshot follows with the rows that no chunk held, and a reset takes back what was told.
+//
 // A window has one queue and one byte budget, whatever the number of its views and the arms they read. It is told at most one batch in an interval, and never two at once.
 // A native window is told the batch through its own. A page of a browser cannot be addressed: it is sent the topic with no data, and pulls the events of its own views with
 // a private cursor for each view ([Delivery.Pull]). Both ways, the delivery asks again at hand-off whether the event is still of its view's current delivery, and whether the
 // host still admits the recipient of the rows ([Admitter]). An arm with a rhythm of its own marks its events [Item.Immediate], and the delivery adds no second delay to them:
 // they are told at once, in order with what waits ahead of them and within the window's budget. The type [Delivery] states the order, the budget, the hand-off and the lock
 // order.
+//
+// # Visibility
+//
+// A reader tells the host that its panel is hidden or shown ([Service.Visible]), and a panel is shown until it says it is hidden. A panel that stays hidden for [HiddenPause] (5 s) has its view
+// closed by the host, in every arm, as the reader's own close does: the reader is told nothing (a panel that is hidden gets no delta, no status and no word of the close), the view's place in
+// its window is given back, and the upstream goes with its last view. A panel that is shown again within the pause loses nothing: the pause is cancelled. A reader that is shown after the
+// pause asks for a view again, and the view it held answers not found (as every call on a view that is gone does, so the runtime opens another and shows the rows it held, as stale, until the
+// new snapshot arrives): it is told the upstream's current snapshot, whatever the upstream did while the panel was hidden, a reset included. A source session stays after its
+// last reader for one that returns, for as long as the host has the memory for it. The runtime keeps the rows of a view that its page
+// released for its own linger (300 s) and counts the released view as hidden; that is its own clock and this package does not change it.
+//
+// A reader that leaves before its view has told it anything closes the view, or cancels the open that has not answered ([Service.Open]). A view whose window never asks to sync it is closed after the
+// same pause.
+//
+// The pause is one timer for each view whose panel is hidden, on the clock of the arm, and none for a view whose panel is shown ([Hidden]): a host with 1,000 idle bindings holds no timer. A
+// timer ends with its view on every path that closes it (the reader's close, a retirement, a refusal, the window's end), so none outlives its subject.
 //
 // # The service
 //

@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"errors"
+	"io"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -103,13 +104,13 @@ func TestFeatureStartupFailedCleanupCannotEraseReplacement(t *testing.T) {
 	replacement := &mockProvider{LoadConnectionsFunc: func(context.Context) ([]types.Connection, error) {
 		return []types.Connection{{ID: "replacement"}}, nil
 	}}
-	replacement.CatalogFunc = func(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
+	replacement.setCatalog(func(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
 		catalog, err := lifecycleTestCatalog(resourceType, "replacement-target")(ctx, request)
 		for i := range catalog.Types {
 			catalog.Types[i].DefaultRepresentation = "native"
 		}
 		return catalog, err
-	}
+	})
 	replacement.GetRelationshipsFunc = func(_ context.Context, _ resource.AccessRoute, sourceType string) ([]resource.RelationshipDescriptor, error) {
 		if sourceType != resourceType {
 			return []resource.RelationshipDescriptor{}, nil
@@ -128,7 +129,7 @@ func TestFeatureStartupFailedCleanupCannotEraseReplacement(t *testing.T) {
 	}
 	replaced := make(chan error, 1)
 	replacementBackend := &replacementAttemptBackend{
-		PluginBackend: plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": replacement}}),
+		PluginBackend: plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": preparedMock{replacement}}}),
 		requested:     make(chan struct{}),
 	}
 	go func() {
@@ -208,8 +209,8 @@ func TestFeatureStartupFailurePreservesDesiredProfilesThroughFailedUnloadAndRelo
 	}
 	unrelated := []types.Connection{{ID: "other", Name: "Unrelated configuration", Data: map[string]any{"marker": "untouched"}}}
 	retiringProvider := connectionOverlayTestProvider()
-	retiringProvider.CatalogFunc = lifecycleTestCatalog(resourceKey)
-	registerMockPlugin(ctrl, pluginID, retiringProvider)
+	retiringProvider.setCatalog(lifecycleTestCatalog(resourceKey))
+	registerMockPlugin(ctrl, pluginID, setupGRPCProvider(t, &grpcSourceProvider{mockProvider: retiringProvider}))
 	registerMockPlugin(ctrl, otherID, connectionOverlayTestProvider())
 	for _, connection := range saved {
 		requireSavedConnectionProfile(t, ctrl, pluginID, connection)
@@ -226,8 +227,11 @@ func TestFeatureStartupFailurePreservesDesiredProfilesThroughFailedUnloadAndRelo
 	require.ElementsMatch(t, expected, loaded, "explicit save must apply effective source configuration and persist desired profiles")
 
 	otherDeclaration := resource.RelationshipDescriptor{Type: resource.RelUses, TargetType: "proof::v1::Unrelated", TargetScope: []resource.ScopeEntry{}}
-	otherProvider := &readinessCloseProvider{mockProvider: connectionOverlayTestProvider()}
-	otherProvider.CatalogFunc = lifecycleTestCatalog(resourceKey, "proof::v1::Unrelated")
+	otherProvider := struct {
+		*grpcSourceProvider
+		io.Closer
+	}{&grpcSourceProvider{mockProvider: connectionOverlayTestProvider()}, io.NopCloser(nil)}
+	otherProvider.setCatalog(lifecycleTestCatalog(resourceKey, "proof::v1::Unrelated"))
 	otherProvider.GetRelationshipsFunc = func(context.Context, resource.AccessRoute, string) ([]resource.RelationshipDescriptor, error) {
 		return []resource.RelationshipDescriptor{otherDeclaration}, nil
 	}
@@ -238,8 +242,8 @@ func TestFeatureStartupFailurePreservesDesiredProfilesThroughFailedUnloadAndRelo
 		resolved := admittedReadTarget(t, ctrl, plugin, connection, resourceKey)
 		admitted, admitErr := ctrl.admit(testInvocationContext(), "viewdata.Open", readTarget(plugin, resolved.Target))
 		require.NoError(t, admitErr)
-		_, generation, ctx, cancel, mode, err := ctrl.sources.prepare(admitted, plugin, resolved.Target, "ifSupported")
-		require.NoError(t, err)
+		_, generation, ctx, cancel, mode, prepareErr := ctrl.sources.prepare(admitted, plugin, resolved.Target, "ifSupported", nil)
+		require.NoError(t, prepareErr)
 		t.Cleanup(cancel)
 		reader, _ := invocation.FromContext(admitted)
 		session := &sourceSession{

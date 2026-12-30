@@ -3,7 +3,10 @@
 
 export {
     Category,
+    Condition,
+    DisplayHint,
     Effect,
+    Group,
     Setting,
     SettingFileSelection,
     SettingOption,

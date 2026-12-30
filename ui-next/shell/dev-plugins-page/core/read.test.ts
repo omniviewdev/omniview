@@ -61,15 +61,17 @@ describe('pluginOf', () => {
     expect(pluginOf(wire({ name: '' }))?.name).toBe('orders');
   });
 
-  it('keeps a word of the host\'s that it promised and reads another as unknown', () => {
+  it("keeps a word of the host's that it promised and reads another as unknown", () => {
     expect(pluginOf(wire({ phase: 'building' }))?.phase).toBe('building');
     expect(pluginOf(wire({ phase: 'melting' }))?.phase).toBe('unknown');
     expect(pluginOf(wire({ busy: 'rebuild' }))?.busy).toBe('rebuild');
     expect(pluginOf(wire({ busy: 'dance' }))?.busy).toBeUndefined();
   });
 
-  it('drops an action it has no words for, and keeps the host\'s order of the others', () => {
-    const actions = pluginOf(wire({ actions: [{ action: 'rebuild' }, { action: 'dance' }, { action: 'start' }] }))?.actions;
+  it("drops an action it has no words for, and keeps the host's order of the others", () => {
+    const actions = pluginOf(
+      wire({ actions: [{ action: 'rebuild' }, { action: 'dance' }, { action: 'start' }] }),
+    )?.actions;
     expect(actions?.map((action) => action.action)).toEqual(['rebuild', 'start']);
   });
 
@@ -79,8 +81,12 @@ describe('pluginOf', () => {
   });
 
   it('is no build for a time that is not a time, and for the zero time the host sends where it knows none', () => {
-    expect(pluginOf(wire({ lastBuild: { at: 'yesterday', durationMs: 1 } }))?.lastBuild).toBeUndefined();
-    expect(pluginOf(wire({ lastBuild: { at: '0001-01-01T00:00:00Z', durationMs: 1 } }))?.lastBuild).toBeUndefined();
+    expect(
+      pluginOf(wire({ lastBuild: { at: 'yesterday', durationMs: 1 } }))?.lastBuild,
+    ).toBeUndefined();
+    expect(
+      pluginOf(wire({ lastBuild: { at: '0001-01-01T00:00:00Z', durationMs: 1 } }))?.lastBuild,
+    ).toBeUndefined();
   });
 
   it('cleans and bounds the text of a plugin and of what its tools said', () => {
@@ -88,7 +94,14 @@ describe('pluginOf', () => {
       wire({
         name: `\u001b[31mOrders\u001b[0m\u202eevil\n${'n'.repeat(500)}`,
         error: `Build failed:\n  ${'e'.repeat(2000)}`,
-        problems: [{ source: 'go-build', severity: 'error', location: 'src/main.go:1:1', message: `undefined:\tfoo ${'m'.repeat(5000)}` }],
+        problems: [
+          {
+            source: 'go-build',
+            severity: 'error',
+            location: 'src/main.go:1:1',
+            message: `undefined:\tfoo ${'m'.repeat(5000)}`,
+          },
+        ],
       }),
     );
     expect(plugin?.name).not.toMatch(/[\u001b\u202e\n]/);
@@ -115,14 +128,18 @@ describe('pluginOf', () => {
     ]);
   });
 
-  it('keeps at most the problems it can hold, and the host\'s own counts', () => {
-    const many = Array.from({ length: MAX_PROBLEMS + 50 }, (_, index) => ({ source: 'go-build', severity: 'error', message: `m${String(index)}` }));
+  it("keeps at most the problems it can hold, and the host's own counts", () => {
+    const many = Array.from({ length: MAX_PROBLEMS + 50 }, (_, index) => ({
+      source: 'go-build',
+      severity: 'error',
+      message: `m${String(index)}`,
+    }));
     const plugin = pluginOf(wire({ problems: many, errors: MAX_PROBLEMS + 50 }));
     expect(plugin?.problems).toHaveLength(MAX_PROBLEMS);
     expect(plugin?.errors).toBe(MAX_PROBLEMS + 50);
   });
 
-  it('reads a count that is not a whole number of the host\'s as none', () => {
+  it("reads a count that is not a whole number of the host's as none", () => {
     const plugin = pluginOf(wire({ errors: -1, warnings: 1.5 }));
     expect(plugin).toMatchObject({ errors: 0, warnings: 0 });
   });
@@ -130,7 +147,16 @@ describe('pluginOf', () => {
 
 describe('snapshotOf', () => {
   it('reads each plugin once by id, the first of a repeated id, in the order the host sent them', () => {
-    const snapshot = snapshotOf({ revision: 4, plugins: [wire({ id: 'b' }), wire({ id: 'a' }), wire({ id: 'b', name: 'Again' }), { name: 'no id' }], worst: 'failed' });
+    const snapshot = snapshotOf({
+      revision: 4,
+      plugins: [
+        wire({ id: 'b' }),
+        wire({ id: 'a' }),
+        wire({ id: 'b', name: 'Again' }),
+        { name: 'no id' },
+      ],
+      worst: 'failed',
+    });
     expect(snapshot.plugins.map((plugin) => [plugin.id, plugin.name])).toEqual([
       ['b', 'Orders'],
       ['a', 'Orders'],
@@ -139,16 +165,33 @@ describe('snapshotOf', () => {
   });
 
   it('has no worst phase with no plugin, whatever the host says', () => {
-    expect(snapshotOf({ revision: 1, plugins: null, worst: 'ready' })).toEqual({ revision: 1, plugins: [], worst: undefined });
+    expect(snapshotOf({ revision: 1, plugins: null, worst: 'ready' })).toEqual({
+      revision: 1,
+      plugins: [],
+      worst: undefined,
+    });
     expect(snapshotOf(undefined)).toEqual({ revision: 0, plugins: [], worst: undefined });
   });
 });
 
 describe('the output', () => {
-  const entry = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({ seq: 1, timestamp: '2026-12-08T10:30:00Z', source: 'go-build', level: 'info', message: 'hello', pluginID: 'orders', ...overrides });
+  const entry = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+    seq: 1,
+    timestamp: '2026-12-08T10:30:00Z',
+    source: 'go-build',
+    level: 'info',
+    message: 'hello',
+    pluginID: 'orders',
+    ...overrides,
+  });
 
   it('reads a line as it was written, with its colours, and its level when the host promised it', () => {
-    expect(lineOfEntry(entry({ message: '\u001b[32mok\u001b[0m', level: 'warn' }))).toEqual({ seq: 1, timestamp: '2026-12-08T10:30:00Z', level: 'warn', text: '\u001b[32mok\u001b[0m' });
+    expect(lineOfEntry(entry({ message: '\u001b[32mok\u001b[0m', level: 'warn' }))).toEqual({
+      seq: 1,
+      timestamp: '2026-12-08T10:30:00Z',
+      level: 'warn',
+      text: '\u001b[32mok\u001b[0m',
+    });
     expect(lineOfEntry(entry({ level: 'loud' }))?.level).toBeUndefined();
   });
 
@@ -163,12 +206,24 @@ describe('the output', () => {
   });
 
   it('reads a page in the order the host sent it, with its cursor and whether there is more', () => {
-    expect(logPageOf({ entries: [entry({ seq: 5 }), entry({ seq: 6 })], next: 6, more: true })).toMatchObject({ next: 6, more: true, lines: [{ seq: 5 }, { seq: 6 }] });
-    expect(logPageOf({ entries: null, next: 0, more: false })).toEqual({ lines: [], next: 0, more: false });
+    expect(
+      logPageOf({ entries: [entry({ seq: 5 }), entry({ seq: 6 })], next: 6, more: true }),
+    ).toMatchObject({ next: 6, more: true, lines: [{ seq: 5 }, { seq: 6 }] });
+    expect(logPageOf({ entries: null, next: 0, more: false })).toEqual({
+      lines: [],
+      next: 0,
+      more: false,
+    });
   });
 
   it('takes the lines of one plugin out of a batch that carries those of every plugin', () => {
-    const batch = [entry({ seq: 1, pluginID: 'orders' }), entry({ seq: 1, pluginID: 'billing' }), entry({ seq: 2, pluginID: 'orders' }), 'junk', null];
+    const batch = [
+      entry({ seq: 1, pluginID: 'orders' }),
+      entry({ seq: 1, pluginID: 'billing' }),
+      entry({ seq: 2, pluginID: 'orders' }),
+      'junk',
+      null,
+    ];
     expect(linesOfBatch(batch, 'orders').map((line) => line.seq)).toEqual([1, 2]);
     expect(linesOfBatch(batch, 'billing').map((line) => line.seq)).toEqual([1]);
     expect(linesOfBatch(batch, 'nobody')).toEqual([]);
@@ -176,6 +231,13 @@ describe('the output', () => {
   });
 
   it('names the plugins a batch has lines of, once each, in the order they first appear', () => {
-    expect(pluginsOfBatch([entry({ pluginID: 'b' }), entry({ pluginID: 'a' }), entry({ pluginID: 'b' }), entry({ pluginID: '' })])).toEqual(['b', 'a']);
+    expect(
+      pluginsOfBatch([
+        entry({ pluginID: 'b' }),
+        entry({ pluginID: 'a' }),
+        entry({ pluginID: 'b' }),
+        entry({ pluginID: '' }),
+      ]),
+    ).toEqual(['b', 'a']);
   });
 });

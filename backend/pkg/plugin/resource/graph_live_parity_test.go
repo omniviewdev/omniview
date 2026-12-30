@@ -315,7 +315,7 @@ func liveKubernetesOwners(t *testing.T, rig *ingestRig, namespaced, clusterScope
 	binding.Type = "k8s:/bindings"
 	binding.Capabilities = []resourcev2.Capability{{Operation: resourcev2.OperationCreate, Scope: catalog.Types[0].Capabilities[0].Scope}}
 	catalog.Types = append(catalog.Types, binding)
-	rig.provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+	rig.provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 	rig.provider.GetFunc = func(_ context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
 		return batchDeleteRecord(request), nil
 	}
@@ -410,13 +410,31 @@ func liveKubernetesRows(t *testing.T, rig *ingestRig, kinds []string) (map[strin
 }
 
 func TestGraphLiveKubernetesOwners(t *testing.T) {
+	t.Parallel()
 	rig := newIngestRig(t, resourcev2.QueryScope{})
 	// Stock Kubernetes v1.34: twelve listable namespaced core resources and nineteen grouped, plus cluster-scoped and request-only kinds.
 	const namespaced = 31
 	kinds, refs := liveKubernetesOwners(t, rig, namespaced, maxGraphPopulations-namespaced-1, "")
 	rig.ingest.connectionReady("p1", reachFull)
-	rig.waitFrames(t, "every declared endpoint listed", func(sink *ingestSink) bool {
-		return !slices.ContainsFunc(kinds, func(typ string) bool { return len(sink.of("end", typ)) == 0 })
+	// If the Service is listed before the Pods, its selector edges arrive in an update
+	// after both snapshots end. Wait for those edges before replaying the frames once.
+	rig.waitFrames(t, "every declared endpoint listed and web-svc's selector recorded", func(sink *ingestSink) bool {
+		listed := make(map[string]bool, len(kinds))
+		var selected []string
+		for _, frame := range sink.all() {
+			if frame.kind == "end" {
+				listed[frame.population.Type] = true
+			}
+			if frame.population.Type != k8sServices {
+				continue
+			}
+			for _, service := range frame.upserts {
+				if service.Name == "web-svc" {
+					selected = selectedOf(service)
+				}
+			}
+		}
+		return len(selected) > 0 && !slices.ContainsFunc(kinds, func(typ string) bool { return !listed[typ] })
 	})
 	kit := graphhistorytest.NewReference()
 	t.Cleanup(func() { assert.NoError(t, kit.Close(context.Background())) })
@@ -507,7 +525,7 @@ func TestGraphLiveKubernetesOwners(t *testing.T) {
 				return false, nil
 			})))
 			_, err := rig.ctrl.RunDeleteBatch(scope.Context(t.Context()), "p1", actions.DeleteBatchRequest{
-				Route: route, Token: nativeDeleteBatchToken(), Targets: []actions.DeleteBatchTarget{{Reference: refs[test.id], ExpectedRevision: new("revision-" + test.id)}},
+				Route: route, Token: nativeDeleteBatchToken(), Targets: []actions.DeleteBatchTarget{{Reference: refs[test.id]}},
 			})
 			require.Equal(t, "DECLINED", requireAppError(t, err).Code)
 			var shown struct {
@@ -619,10 +637,11 @@ func serveReviewSnapshots(t *testing.T, rig *ingestRig, scope resourcev2.QuerySc
 func TestDeleteReviewSecretProjection(t *testing.T) {
 	for _, enumeration := range []string{resourcev2.EnumerationPartial, resourcev2.EnumerationExhausted} {
 		t.Run(enumeration, func(t *testing.T) {
+			t.Parallel()
 			rig := newIngestRig(t, resourcev2.QueryScope{})
 			rig.ctrl.logger = logging.New(logging.Config{Backend: logging.NewSinkBackend(rig.logs), Level: logging.NewLevelController(logging.LevelDebug)})
 			catalog := kubernetesReviewCatalog()
-			rig.provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+			rig.provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 			rig.provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
 				record := batchDeleteRecord(req)
 				record.Representation = resourcev2.Representation{ID: req.Representation, Revision: req.Representation}
@@ -657,8 +676,8 @@ func TestDeleteReviewSecretProjection(t *testing.T) {
 			})))
 			_, err := rig.ctrl.RunDeleteBatch(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "p1", actions.DeleteBatchRequest{
 				Route: pods.Route, Token: nativeDeleteBatchToken(), Targets: []actions.DeleteBatchTarget{
-					{Reference: owner.Record.Reference, ExpectedRevision: new("revision-private-owner")},
-					{Reference: leaf.Record.Reference, ExpectedRevision: new("revision-private-leaf")},
+					{Reference: owner.Record.Reference},
+					{Reference: leaf.Record.Reference},
 				},
 			})
 			require.Equal(t, "DECLINED", requireAppError(t, err).Code)
@@ -691,9 +710,10 @@ func TestDeleteReviewSecretProjection(t *testing.T) {
 	}
 }
 
-func TestDeleteReviewMoreKindsThanSourceSessions(t *testing.T) {
+func TestDeleteReviewOfManyKinds(t *testing.T) {
+	t.Parallel()
 	rig := newIngestRig(t, resourcev2.QueryScope{})
-	_, refs := liveKubernetesOwners(t, rig, maxSourceSessions+1, 0, "")
+	_, refs := liveKubernetesOwners(t, rig, 65, 0, "")
 	live := NewGraphLive(rig.ctrl, rig.ctrl.boundary)
 	var listed atomic.Int32
 	rig.provider.refusing(func(req resourcev2.SourceOpenRequest) error {
@@ -708,7 +728,7 @@ func TestDeleteReviewMoreKindsThanSourceSessions(t *testing.T) {
 	owned, complete := walk.owned(ctx, refs["web-a"])
 	assert.Empty(t, owned)
 	assert.True(t, complete)
-	assert.Equal(t, int32(maxSourceSessions+1), listed.Load())
+	assert.Equal(t, int32(65), listed.Load())
 }
 
 func TestDeleteReviewSharesThePodListWithoutTakingItsVisuals(t *testing.T) {
@@ -748,7 +768,7 @@ func TestDeleteReviewSharesThePodListWithoutTakingItsVisuals(t *testing.T) {
 	assert.Equal(t, 1, keptOpenFor(rig.ctrl, scope, k8sCustomOwners))
 }
 
-func deploymentBatch(web resourcev2.ResourceReference, laterScope bool) actions.DeleteBatchRequest {
+func deploymentBatch(web resourcev2.ResourceReference) actions.DeleteBatchRequest {
 	targets := make([]actions.DeleteBatchTarget, 50)
 	for i := range targets {
 		ref := web
@@ -756,10 +776,7 @@ func deploymentBatch(web resourcev2.ResourceReference, laterScope bool) actions.
 			ref.Address.ID = fmt.Sprintf("other-%d", i)
 			ref.Incarnation = new("uid-" + ref.Address.ID)
 		}
-		if laterScope && i == len(targets)-1 {
-			ref.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "later"}}
-		}
-		targets[i] = actions.DeleteBatchTarget{Reference: ref, ExpectedRevision: new("revision-" + ref.Address.ID)}
+		targets[i] = actions.DeleteBatchTarget{Reference: ref}
 	}
 	return actions.DeleteBatchRequest{Route: resourcev2.AccessRoute{Connection: reachFull}, Token: nativeDeleteBatchToken(), Targets: targets}
 }
@@ -769,7 +786,8 @@ func TestDeleteReviewBatchSharesListingsAndStillPromptsAtTheDeadline(t *testing.
 		t.Run("stall "+stall, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				rig := newIngestRig(t, resourcev2.QueryScope{})
-				rig.ctrl.sources.linger = sourceSessionLinger
+				rig.ctrl.sources.maxIdle = maxIdleBytes
+				rig.ctrl.ownershipWait = 0 // The wait itself is what is checked.
 				const kinds = 10
 				_, refs := liveKubernetesOwners(t, rig, kinds, 0, stall)
 				NewGraphLive(rig.ctrl, rig.ctrl.boundary)
@@ -781,7 +799,7 @@ func TestDeleteReviewBatchSharesListingsAndStillPromptsAtTheDeadline(t *testing.
 					return nil
 				})
 				rig.provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
-					assert.Equal(t, k8sNamespace, req.Reference.Address.Scope[0].Value, "no evidence reads for a later scope after the budget")
+					assert.Equal(t, k8sNamespace, req.Reference.Address.Scope[0].Value)
 					return batchDeleteRecord(req), nil
 				}
 				var arguments string
@@ -789,11 +807,11 @@ func TestDeleteReviewBatchSharesListingsAndStillPromptsAtTheDeadline(t *testing.
 					arguments = confirmation.ArgumentsJSON
 					return false, nil
 				})))
-				input := deploymentBatch(refs["web"], stall != "")
+				input := deploymentBatch(refs["web"])
 				start := time.Now()
 				_, err := rig.ctrl.RunDeleteBatch(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "p1", input)
 				require.Equal(t, "DECLINED", requireAppError(t, err).Code)
-				require.LessOrEqual(t, time.Since(start), deleteReadTimeout)
+				require.Less(t, time.Since(start), 2*time.Second, "a stalled walk takes a moment, not the review's time")
 				var shown struct {
 					Targets []struct {
 						Evidence actions.DeleteEvidence `json:"evidence"`
@@ -828,7 +846,7 @@ func TestDeleteReviewBatchSharesListingsAndStillPromptsAtTheDeadline(t *testing.
 func TestGraphLiveHubPopulationLimits(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	provider := &refusingMemberProvider{demandOwnershipRelationshipProvider: demandOwnershipTestProvider(), refused: "native::Pod"}
-	catalog, err := provider.CatalogFunc(t.Context(), resourcev2.CatalogRequest{})
+	catalog, err := provider.currentCatalog()(t.Context(), resourcev2.CatalogRequest{})
 	require.NoError(t, err)
 	for i := range maxGraphPopulations {
 		carrier := catalog.Types[0]
@@ -838,7 +856,7 @@ func TestGraphLiveHubPopulationLimits(t *testing.T) {
 	bystander := catalog.Types[0]
 	bystander.Type, bystander.Links = "native::Bystander", []string{resourcev2.LinkRelationOwns}
 	catalog.Types = append(catalog.Types, bystander)
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 	provider.GetRelationshipsFunc = func(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]resourcev2.RelationshipDescriptor, error) {
 		if strings.HasPrefix(typ, "native::Child") {
 			return []resourcev2.RelationshipDescriptor{reachField(resourcev2.RelUses, "native::Peer", "name")}, nil
@@ -870,6 +888,8 @@ func TestGraphLiveHubPopulationLimits(t *testing.T) {
 	_, err = hub.Neighbourhood(ctx, scope.Principal(), request)
 	assert.Equal(t, "UNSUPPORTED", resourcev2.ErrorCode(err), "a type with only link facts is outside the graph, not a complete empty answer")
 	require.ErrorContains(t, err, "The connection does not support a live graph for this resource.")
+	// A window tells this apart from a read that failed: the kind has nothing for a walk to read.
+	assert.Equal(t, graphquery.ReadReason("outside_graph"), graphquery.ReadReasonOf(err))
 }
 
 func TestGraphLiveParityWithTheHistoryOfTheSameMembers(t *testing.T) {

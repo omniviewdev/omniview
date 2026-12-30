@@ -1,5 +1,6 @@
 import { Button, compactAge, Icon, IconButton, tip, useAge } from '@omniviewdev/kit';
 import { useId, type MouseEvent } from 'react';
+import { SourceName } from '../activity/SourceName';
 import type { RecordView } from '../core/notices';
 import { timeOf } from './centreList';
 import { tipAge } from './centreWords';
@@ -18,14 +19,16 @@ export type RowProps = {
   readonly onToggle: (id: string) => void;
   /** The row's Dismiss: it leaves the history (it can be brought back for ten seconds). */
   readonly onRemove: (id: string) => void;
+  readonly onReport?: (() => void) | undefined;
   /** One of the row's actions was pressed. */
   readonly onRun: (id: string, action: string, event: MouseEvent<HTMLButtonElement>) => void;
 };
 
 /** The colour of the dot of an unread row: the worst of its severities, as the bell's (S81). */
-const toneOf = (record: RecordView): 'error' | 'warning' | 'info' => (record.severity === 'error' ? 'error' : record.severity === 'warning' ? 'warning' : 'info');
+const toneOf = (record: RecordView): 'error' | 'warning' | 'info' =>
+  record.severity === 'error' ? 'error' : record.severity === 'warning' ? 'warning' : 'info';
 
-export function CentreRow({ record, expanded, onToggle, onRemove, onRun }: RowProps) {
+export function CentreRow({ record, expanded, onToggle, onRemove, onRun, onReport }: RowProps) {
   const detail = useId();
   const at = timeOf(record);
   const label = useAge(at, compactAge);
@@ -38,6 +41,7 @@ export function CentreRow({ record, expanded, onToggle, onRemove, onRun }: RowPr
       className={styles.row}
       data-notices-part="row"
       data-notices-id={record.id}
+      data-run={record.id}
       data-severity={record.severity}
       data-kind={record.kind}
       data-unread={record.unread ? '' : undefined}
@@ -53,7 +57,12 @@ export function CentreRow({ record, expanded, onToggle, onRemove, onRun }: RowPr
           onToggle(record.id);
         }}
       >
-        <span className={styles.glyph} data-notices-part="rowGlyph" data-busy={glyph.busy} aria-hidden="true">
+        <span
+          className={styles.glyph}
+          data-notices-part="rowGlyph"
+          data-busy={glyph.busy}
+          aria-hidden="true"
+        >
           <Icon name={glyph.name} />
         </span>
         <span className={styles.column}>
@@ -61,8 +70,13 @@ export function CentreRow({ record, expanded, onToggle, onRemove, onRun }: RowPr
             <span className={styles.hidden}>{`${SEVERITY_WORD[record.severity]}: `}</span>
             {record.title}
           </span>
-          {record.word === '' && record.text === '' ? null : (
+          {record.word === '' && record.text === '' && record.from === undefined ? null : (
             <span className={styles.message} data-notices-part="rowText" dir="auto">
+              {record.from === undefined ? null : (
+                <>
+                  <SourceName source={record.from} />{' '}
+                </>
+              )}
               {record.word === '' ? null : <span className={styles.state}>{record.word}</span>}
               {join === 'dot' ? <span aria-hidden="true"> · </span> : join === 'space' ? ' ' : null}
               {record.text === '' ? null : <span>{record.text}</span>}
@@ -70,7 +84,12 @@ export function CentreRow({ record, expanded, onToggle, onRemove, onRun }: RowPr
           )}
         </span>
         <span className={styles.meta}>
-          <time className={styles.time} data-notices-part="rowTime" dateTime={new Date(at).toISOString()} {...tip(stamp)}>
+          <time
+            className={styles.time}
+            data-notices-part="rowTime"
+            dateTime={new Date(at).toISOString()}
+            {...tip(stamp)}
+          >
             {label}
           </time>
           <span className={styles.unread} data-notices-part="rowDot" data-tone={toneOf(record)}>
@@ -85,32 +104,44 @@ export function CentreRow({ record, expanded, onToggle, onRemove, onRun }: RowPr
           </p>
         ) : null}
       </div>
-      <div className={styles.actions} role="group" aria-label={`Actions: ${record.title}`} data-notices-part="rowActions">
+      <div
+        className={styles.actions}
+        role="group"
+        aria-label={`Actions: ${record.title}`}
+        data-notices-part="rowActions"
+      >
         {expanded
           ? actions.map((action) => (
-            <Button
-              key={action.id}
-              tone={action.danger ? 'danger' : 'neutral'}
-              icon={actionIconOf(action)}
-              onClick={(event) => {
-                onRun(record.id, action.id, event);
-              }}
-            >
-              {action.label}
-            </Button>
-          ))
+              <Button
+                key={action.id}
+                tone={action.danger ? 'danger' : 'neutral'}
+                icon={actionIconOf(action)}
+                onClick={(event) => {
+                  onRun(record.id, action.id, event);
+                }}
+              >
+                {action.label}
+              </Button>
+            ))
           : null}
-        <IconButton
-          data-notices-part="rowDismiss"
-          icon="close"
-          variant="ghost"
-          size="row"
-          label={dismissLabel(record.title)}
-          {...tip('Dismiss')}
-          onClick={() => {
-            onRemove(record.id);
-          }}
-        />
+        {expanded && record.severity === 'error' && onReport !== undefined ? (
+          <Button tone="neutral" onClick={onReport}>
+            Report…
+          </Button>
+        ) : null}
+        {record.asks === true ? null : (
+          <IconButton
+            data-notices-part="rowDismiss"
+            icon="close"
+            variant="ghost"
+            size="row"
+            label={dismissLabel(record.title)}
+            {...tip('Dismiss')}
+            onClick={() => {
+              onRemove(record.id);
+            }}
+          />
+        )}
       </div>
     </article>
   );

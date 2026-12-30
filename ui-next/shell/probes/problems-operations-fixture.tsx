@@ -9,6 +9,7 @@
 //   ?read=hold       what the host's `markRead` does: `hold` (default) records the call and leaves the record as it was, so a dot stays; `apply` is the host's: the record comes back read
 //   ?columns=1       the window keeps the person's choices of columns, as the real one does (`PluginHostScreen`): the layout store over the host's document client, the host's settings service kept in memory, started with the window.
 //                    Each tool then draws its column of tools with the Columns command (default 0: the bodies as a window with no store draws them, which is what the other sections read)
+//   ?bar=1           the status bar reads the Operations model, as the real window's does (default 0: the other sections count what a TOOL costs, and the bar draws each change of its own)
 //   ?control=...     the probe's perturbations, each the fault one of its assertions is there to see (the others are made in the loaded page, by the probe, as stylesheets and one-off scripts):
 //                      per-record      what arrives, arrives one record at a time with a task between two (`arrive`): a producer that hands its records over as they come and not as one list
 //                      all-rows        the Operations snapshot is made of new row objects after the first change: a body that gives every row a new object on every change (a tick renders every row in view)
@@ -32,11 +33,30 @@ import { createRoot } from 'react-dom/client';
 import { ColumnLayoutsContext, type ColumnLayouts } from '../../page/columnLayout';
 import { createWindowLayouts } from '../../plugins/host/layout/windowLayouts';
 import { memoryLayoutHost } from '../../plugins/host/layout/testing';
-import { badgesOf } from '../../plugins/host/panelTools';
+import { badgesOf } from '../../plugins/host/panel/panelTools';
+import { activity } from '../activity';
+import { isSection, keyOf, rowsOf, runsOf } from '../activity/rows';
 import type { ToolInput } from '../core/panel';
-import { createActivityFeed, HOST_SOURCE, type ActivityProgress, type ActivityRecordLike, type SourceResolver, type TaskState } from '../panel/activity';
-import { createOperations, OperationsBody, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, type Operations } from '../panel/operations';
-import { createProblems, ProblemsBody, PROBLEMS_TOOL, PROBLEMS_TOOL_ID, type Condition, type Problems } from '../panel/problems';
+import {
+  createActivityFeed,
+  HOST_SOURCE,
+  type ActivityProgress,
+  type ActivityRecordLike,
+  type SourceResolver,
+  type TaskState,
+} from '../panel/activity';
+import {
+  createOperations,
+  OPERATIONS_TOOL,
+  OPERATIONS_TOOL_ID,
+  type Operations,
+} from '../panel/operations';
+import { OperationsBody } from '../panel/operations/OperationsBody';
+import { PROBLEMS_TOOL, PROBLEMS_TOOL_ID, type Condition, type Problems } from '../panel/problems';
+import { ProblemsBody } from '../panel/problems/ProblemsBody';
+import { createProblems, tabOf } from '../panel/problems/testing';
+import { resolvedOf } from '../../plugins/host/problems/resolved';
+import { resolvedWorld } from '../../plugins/host/probes/resolved-world';
 import type { OpenSubject, Subject } from '../panel/subject';
 import { staticPanel } from '../panel/testing';
 import { STATIC_RAIL, StaticShell } from '../testing';
@@ -45,10 +65,16 @@ type Kind = 'problems' | 'operations';
 
 const params = new URLSearchParams(window.location.search);
 const CONTROL = params.get('control') ?? '';
+/** `?resolved=1` adds what resolved under the open problems: for pictures, and counted by no probe. */
+const RESOLVED =
+  params.get('resolved') === null
+    ? undefined
+    : resolvedOf(resolvedWorld(params.get('resolved') ?? ''));
 const TOOL = params.get('tool') ?? PROBLEMS_TOOL_ID;
 const PANEL_OPEN = params.get('open') !== '0';
 const APPLY_READ = params.get('read') === 'apply';
 const KEEPS_COLUMNS = params.get('columns') === '1';
+const HAS_BAR = params.get('bar') === '1';
 
 /** The window's layout store, as `PluginHostScreen` makes it: over the host's document client, the host's settings service kept in memory, started with the window. */
 function hostLayouts(): ColumnLayouts | undefined {
@@ -65,11 +91,25 @@ function hostLayouts(): ColumnLayouts | undefined {
 // What the window knows of plugins and connections: invented names. Two plugins with short names, and one whose name and connection are longer than any column.
 const ALPHA = { id: 'alpha', name: 'Alpha Cloud' };
 const BETA = { id: 'beta', name: 'Beta Works' };
-const LONG = { id: 'long', name: 'A plugin whose name is much longer than the room its column gives it' };
-const NAMES: Readonly<Record<string, string>> = { alpha: ALPHA.name, beta: BETA.name, long: LONG.name };
-const CONNECTIONS: Readonly<Record<string, string>> = { 'alpha/c-1': 'north', 'beta/c-2': 'south', 'long/c-9': 'A connection with a name much longer than the room its column gives it' };
+const LONG = {
+  id: 'long',
+  name: 'A plugin whose name is much longer than the room its column gives it',
+};
+const NAMES: Readonly<Record<string, string>> = {
+  alpha: ALPHA.name,
+  beta: BETA.name,
+  long: LONG.name,
+};
+const CONNECTIONS: Readonly<Record<string, string>> = {
+  'alpha/c-1': 'north',
+  'beta/c-2': 'south',
+  'long/c-9': 'A connection with a name much longer than the room its column gives it',
+};
 const resolve: SourceResolver = {
-  plugin: (id) => (id === undefined || id === '' ? { id: HOST_SOURCE, name: 'Omniview' } : { id, name: NAMES[id] ?? id }),
+  plugin: (id) =>
+    id === undefined || id === ''
+      ? { id: HOST_SOURCE, name: 'Omniview' }
+      : { id, name: NAMES[id] ?? id },
   connection: (plugin, key) => CONNECTIONS[`${plugin}/${key}`],
 };
 
@@ -84,7 +124,14 @@ type Shape = { readonly prefix?: string; readonly severity?: Condition['severity
 function conditions(count: number, { prefix = 'c', severity = 'error' }: Shape = {}): Condition[] {
   return Array.from({ length: count }, (_, index) => {
     const source = SOURCES[index % 2] ?? ALPHA;
-    const subject: Subject = index % 3 === 0 ? { kind: 'connection', plugin: source.id, connection: source.id === 'alpha' ? 'c-1' : 'c-2' } : { kind: 'plugin', plugin: source.id };
+    const subject: Subject =
+      index % 3 === 0
+        ? {
+            kind: 'connection',
+            plugin: source.id,
+            connection: source.id === 'alpha' ? 'c-1' : 'c-2',
+          }
+        : { kind: 'plugin', plugin: source.id };
     return {
       key: `${prefix}:${pad(index)}`,
       severity,
@@ -118,20 +165,40 @@ type TaskShape = {
   readonly index?: number;
 };
 
-function task(id: string, { title = `Work ${id}`, state = 'running', cancellation = 'unsupported', severity = 'info', read = false, plugin = 'alpha', connection, message, progress, index = 0 }: TaskShape = {}): ActivityRecordLike {
+function task(
+  id: string,
+  {
+    title = `Work ${id}`,
+    state = 'running',
+    cancellation = 'unsupported',
+    severity = 'info',
+    read = false,
+    plugin = 'alpha',
+    connection,
+    message,
+    progress,
+    index = 0,
+  }: TaskShape = {},
+): ActivityRecordLike {
   return {
     id,
     kind: 'task',
     severity,
     createdAt: startedAt(index),
     source: { pluginID: plugin, connectionID: connection },
+    via: (plugin ?? '') === '' ? 'host' : 'process',
     presentation: { title, message, progress },
     task: { state, cancellation },
     visibility: { read },
   };
 }
 
-const units = (current: number, total: number, unit: string): ActivityProgress => ({ kind: 'units', current: String(current), total: String(total), unit });
+const units = (current: number, total: number, unit: string): ActivityProgress => ({
+  kind: 'units',
+  current: String(current),
+  total: String(total),
+  unit,
+});
 
 /** `count` running tasks, from the two plugins in turn, a third of them cancellable and a third on a connection, each a count of 200 files of which `index` are done. */
 function records(count: number, prefix = 't'): ActivityRecordLike[] {
@@ -148,42 +215,144 @@ function records(count: number, prefix = 't'): ActivityRecordLike[] {
 }
 
 /** Longer than the widest room any column has at any window size the probe uses (1,430 px of table at 1440 px, about 90 characters in 600 px): every cell that draws words has to cut it. */
-const WORDS = 'A name much too long for the room it is given, in every column that has to cut it, and then some more words after that, so that the sentence is longer than the whole table is wide even in the widest window of all. '.repeat(2).trim();
+const WORDS =
+  'A name much too long for the room it is given, in every column that has to cut it, and then some more words after that, so that the sentence is longer than the whole table is wide even in the widest window of all. '
+    .repeat(2)
+    .trim();
 
 /** What the layout scenes draw: words longer than any column in every cell that draws words, one row of each shape. */
 function layoutConditions(): Condition[] {
   if (CONTROL === 'long-one') {
     // The control `long-one`: every row's long words are in the Condition column and in no other: 5 of them, as many as a total over the whole table could ask for, all in ONE column.
-    return Array.from({ length: 5 }, (_, index): Condition => ({ key: `l:${pad(index)}`, severity: 'error', label: WORDS, title: `${WORDS}.`, source: { ...ALPHA }, target: 'north', subject: { kind: 'plugin', plugin: 'alpha' } }));
+    return Array.from({ length: 5 }, (_, index): Condition => ({
+      key: `l:${pad(index)}`,
+      severity: 'error',
+      label: WORDS,
+      title: `${WORDS}.`,
+      source: { ...ALPHA },
+      target: 'north',
+      subject: { kind: 'plugin', plugin: 'alpha' },
+    }));
   }
 
   const alpha = { ...ALPHA };
   return [
-    { key: 'l:long', severity: 'error', label: WORDS, title: `${WORDS}.`, source: { ...LONG }, target: `A target with a name much longer than the room its column gives it, ${WORDS}`, subject: { kind: 'plugin', plugin: 'long' } },
-    { key: 'l:short', severity: 'error', label: 'Did not load', title: 'Alpha Cloud: the plugin did not load.', source: alpha, target: 'north', subject: { kind: 'connection', plugin: 'alpha', connection: 'c-1' } },
-    { key: 'l:none', severity: 'warning', label: 'Needs sign-in', title: 'Alpha Cloud: needs you to sign in.', source: alpha, target: undefined, subject: undefined },
-    { key: 'l:info', severity: 'info', label: 'Update available', title: 'Alpha Cloud: a newer version is available.', source: { ...BETA }, target: 'Beta Works', subject: { kind: 'plugin', plugin: 'beta' } },
-    { key: 'l:same', severity: 'warning', label: 'Same', title: 'Same', source: alpha, target: 'item', subject: { kind: 'plugin', plugin: 'alpha' } },
+    {
+      key: 'l:long',
+      severity: 'error',
+      label: WORDS,
+      title: `${WORDS}.`,
+      source: { ...LONG },
+      target: `A target with a name much longer than the room its column gives it, ${WORDS}`,
+      subject: { kind: 'plugin', plugin: 'long' },
+    },
+    {
+      key: 'l:short',
+      severity: 'error',
+      label: 'Did not load',
+      title: 'Alpha Cloud: the plugin did not load.',
+      source: alpha,
+      target: 'north',
+      subject: { kind: 'connection', plugin: 'alpha', connection: 'c-1' },
+    },
+    {
+      key: 'l:none',
+      severity: 'warning',
+      label: 'Needs sign-in',
+      title: 'Alpha Cloud: needs you to sign in.',
+      source: alpha,
+      target: undefined,
+      subject: undefined,
+    },
+    {
+      key: 'l:info',
+      severity: 'info',
+      label: 'Update available',
+      title: 'Alpha Cloud: a newer version is available.',
+      source: { ...BETA },
+      target: 'Beta Works',
+      subject: { kind: 'plugin', plugin: 'beta' },
+    },
+    {
+      key: 'l:same',
+      severity: 'warning',
+      label: 'Same',
+      title: 'Same',
+      source: alpha,
+      target: 'item',
+      subject: { kind: 'plugin', plugin: 'alpha' },
+    },
   ];
 }
 
 function layoutRecords(): ActivityRecordLike[] {
   if (CONTROL === 'long-one') {
     // The control `long-one`: every task's title is long (the Operation column) and nothing else in the row is: 10 of them, all in ONE column.
-    return Array.from({ length: 10 }, (_, index) => task(`l${String(index + 1)}`, { title: `Reindexing: ${WORDS}`, plugin: 'alpha', connection: 'c-1', cancellation: 'available', progress: units(index, 100, 'items'), index }));
+    return Array.from({ length: 10 }, (_, index) =>
+      task(`l${String(index + 1)}`, {
+        title: `Reindexing: ${WORDS}`,
+        plugin: 'alpha',
+        connection: 'c-1',
+        cancellation: 'available',
+        progress: units(index, 100, 'items'),
+        index,
+      }),
+    );
   }
 
   return [
-    task('l1', { title: `Reindexing: ${WORDS}`, plugin: 'long', connection: 'c-9', cancellation: 'available', progress: units(1_234_567, 9_999_999, 'items processed so far'), index: 0 }),
-    task('l2', { title: 'Syncing the catalogue', plugin: 'alpha', connection: 'c-1', cancellation: 'available', progress: { kind: 'steps', current: '2', total: '5', label: 'steps' }, index: 1 }),
+    task('l1', {
+      title: `Reindexing: ${WORDS}`,
+      plugin: 'long',
+      connection: 'c-9',
+      cancellation: 'available',
+      progress: units(1_234_567, 9_999_999, 'items processed so far'),
+      index: 0,
+    }),
+    task('l2', {
+      title: 'Syncing the catalogue',
+      plugin: 'alpha',
+      connection: 'c-1',
+      cancellation: 'available',
+      progress: { kind: 'steps', current: '2', total: '5', label: 'steps' },
+      index: 1,
+    }),
     task('l3', { title: 'Waiting for a slot', state: 'starting', plugin: 'beta', index: 2 }),
-    task('l4', { title: 'Exporting', state: 'paused', plugin: 'beta', connection: 'c-2', progress: units(50, 100, '%'), index: 3 }),
-    task('l5', { title: 'Backing up', plugin: 'alpha', cancellation: 'requested', progress: { kind: 'indeterminate' }, index: 4 }),
+    task('l4', {
+      title: 'Exporting',
+      state: 'paused',
+      plugin: 'beta',
+      connection: 'c-2',
+      progress: units(50, 100, '%'),
+      index: 3,
+    }),
+    task('l5', {
+      title: 'Backing up',
+      plugin: 'alpha',
+      cancellation: 'requested',
+      progress: { kind: 'indeterminate' },
+      index: 4,
+    }),
     task('l6', { title: 'Restoring', state: 'succeeded', plugin: 'alpha', index: 5 }),
-    task('l7', { title: 'Cleaning up', state: 'failed', severity: 'error', plugin: 'alpha', connection: 'c-1', message: 'The server did not answer', index: 6 }),
+    task('l7', {
+      title: 'Cleaning up',
+      state: 'failed',
+      severity: 'error',
+      plugin: 'alpha',
+      connection: 'c-1',
+      message: 'The server did not answer',
+      index: 6,
+    }),
     task('l8', { title: 'Compacting', state: 'cancelled', plugin: 'beta', index: 7 }),
-    task('l9', { title: 'Verifying', state: 'unknown', severity: 'warning', plugin: 'alpha', message: 'The producer was lost', index: 8 }),
-    task('l10', { title: 'The host\'s own work', plugin: '', index: 9 }),
+    task('l9', {
+      title: 'Verifying',
+      state: 'unknown',
+      severity: 'warning',
+      plugin: 'alpha',
+      message: 'The producer was lost',
+      index: 8,
+    }),
+    task('l10', { title: "The host's own work", plugin: '', index: 9 }),
   ];
 }
 
@@ -194,16 +363,44 @@ const opened: Opened[] = [];
 const cancelled: string[] = [];
 const read: string[] = [];
 
+const cleared: string[] = [];
+
+/** The host's answer to Clear and its undo: the record comes back through the feed. */
+function dismiss(id: string, toastDismissed: boolean): void {
+  control.push(
+    control.feed
+      .getSnapshot()
+      .map((record) =>
+        record.id === id
+          ? { ...record, visibility: { ...record.visibility, toastDismissed } }
+          : record,
+      ),
+  );
+}
+
 const control = createActivityFeed({
   cancel: async (id) => {
     cancelled.push(id);
   },
-  markRead: async (id) => {
-    read.push(id);
+  markRead: async (ids) => {
+    read.push(...ids);
     if (APPLY_READ) {
       // The host's answer: the record comes back read, through the feed.
-      control.push(control.feed.getSnapshot().map((record) => (record.id === id ? { ...record, visibility: { read: true } } : record)));
+      control.push(
+        control.feed
+          .getSnapshot()
+          .map((record) =>
+            ids.includes(record.id) ? { ...record, visibility: { read: true } } : record,
+          ),
+      );
     }
+  },
+  clear: async (id) => {
+    cleared.push(id);
+    dismiss(id, true);
+  },
+  restore: async (id) => {
+    dismiss(id, false);
   },
 });
 
@@ -250,19 +447,40 @@ const leaky = <T extends Subscribable>(target: T): T => ({
   },
 });
 
-const tallies: Record<'problems' | 'operations' | 'feed', Tally> = { problems: tally(), operations: tally(), feed: tally() };
+const tallies: Record<'problems' | 'operations' | 'feed', Tally> = {
+  problems: tally(),
+  operations: tally(),
+  feed: tally(),
+};
 const feed = counted(control.feed, tallies.feed);
 const problemsModel = createProblems();
-const problems: Problems = counted(CONTROL === 'leaky-model' ? leaky(problemsModel) : problemsModel, tallies.problems);
+const problems: Problems = counted(
+  CONTROL === 'leaky-model' ? leaky(problemsModel) : problemsModel,
+  tallies.problems,
+);
 const operationsModel = createOperations({ feed, resolve });
-let operations: Operations = counted(CONTROL === 'leaky-model' ? leaky(operationsModel) : operationsModel, tallies.operations);
+let operations: Operations = counted(
+  CONTROL === 'leaky-model' ? leaky(operationsModel) : operationsModel,
+  tallies.operations,
+);
 // The window's own subscription to the feed for as long as it is on screen (`attachPanelTools`).
 const detach = operations.attach();
 
-const modifiersOf = (event: Parameters<OpenSubject>[1]): string => [event?.metaKey === true ? 'meta' : '', event?.ctrlKey === true ? 'ctrl' : '', event?.altKey === true ? 'alt' : '', event?.shiftKey === true ? 'shift' : ''].filter(Boolean).join('+');
+const modifiersOf = (event: Parameters<OpenSubject>[1]): string =>
+  [
+    event?.metaKey === true ? 'meta' : '',
+    event?.ctrlKey === true ? 'ctrl' : '',
+    event?.altKey === true ? 'alt' : '',
+    event?.shiftKey === true ? 'shift' : '',
+  ]
+    .filter(Boolean)
+    .join('+');
 const open: OpenSubject = (subject, event) => {
   // The control `shift-other`: with the shift key down the call carries another subject than the row's (a row that opens something else than itself when it is shift-clicked).
-  const given: Subject = CONTROL === 'shift-other' && event?.shiftKey === true ? { kind: 'plugin', plugin: 'elsewhere' } : subject;
+  const given: Subject =
+    CONTROL === 'shift-other' && event?.shiftKey === true
+      ? { kind: 'plugin', plugin: 'elsewhere' }
+      : subject;
   opened.push({ subject: given, modifiers: modifiersOf(event) });
   if (CONTROL === 'open-twice') {
     opened.push({ subject, modifiers: modifiersOf(event) });
@@ -305,24 +523,39 @@ function Looping(): ReactElement {
     };
   }, []);
 
-  return <OperationsBody operations={operations} open={open} />;
+  return <OperationsBody finding={() => null} operations={operations} open={open} />;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // The panel: the host's tools in the host's order (Terminal 10, Logs 20, Problems 30, Operations 40). Terminal and Logs are tools with no sessions here: they stand for the tool a person looks at instead.
-const TOOLS: readonly ToolInput[] = [{ id: 'terminal', label: 'Terminal', icon: 'server', order: 10 }, { id: 'logs', label: 'Logs', icon: 'layers', order: 20 }, PROBLEMS_TOOL, OPERATIONS_TOOL];
+const TOOLS: readonly ToolInput[] = [
+  { id: 'terminal', label: 'Terminal', icon: 'server', order: 10 },
+  { id: 'logs', label: 'Logs', icon: 'layers', order: 20 },
+  PROBLEMS_TOOL,
+  OPERATIONS_TOOL,
+];
 
 const panel = staticPanel({
   tools: TOOLS,
   open: PANEL_OPEN,
-  badges: badgesOf(problems, operations),
+  badges: badgesOf(tabOf(problems), operations),
   renderTool: (tool) => {
     if (tool === PROBLEMS_TOOL_ID) {
-      return profiled('problems', <ProblemsBody problems={problems} open={open} />);
+      return profiled(
+        'problems',
+        <ProblemsBody details={() => null} problems={problems} open={open} resolved={RESOLVED} />,
+      );
     }
 
     if (tool === OPERATIONS_TOOL_ID) {
-      return profiled('operations', CONTROL === 'render-loop' ? <Looping /> : <OperationsBody operations={operations} open={open} />);
+      return profiled(
+        'operations',
+        CONTROL === 'render-loop' ? (
+          <Looping />
+        ) : (
+          <OperationsBody finding={() => null} operations={operations} open={open} />
+        ),
+      );
     }
 
     return undefined;
@@ -334,18 +567,36 @@ panel.store.activateTool(TOOL);
 // The cells the tables render. The body hands the kit's table its columns, and the table calls a column's `cell` to render a row: wrapping them counts the rows that rendered, by the key of the row (the body tests do the same in
 // jsdom, `watchCells`). The columns are found from the table's own element through React's link from a node to its fiber, as the DevTools find them.
 type Fiber = { readonly memoizedProps?: unknown; readonly return: Fiber | null };
-const isFiber = (value: unknown): value is Fiber => typeof value === 'object' && value !== null && 'return' in value;
-type Table = { readonly columns: ReadonlyArray<Record<string, unknown>>; readonly keyOf: (row: unknown) => string };
+const isFiber = (value: unknown): value is Fiber =>
+  typeof value === 'object' && value !== null && 'return' in value;
+type Table = {
+  readonly columns: ReadonlyArray<Record<string, unknown>>;
+  readonly keyOf: (row: unknown) => string;
+};
 
 function tableOf(label: string): Table | undefined {
   const region = document.querySelector(`[role="region"][aria-label="${label}"]`);
-  const name = region === null ? undefined : Object.keys(region).find((key) => key.startsWith('__reactFiber$'));
-  const start: unknown = region === null || name === undefined ? undefined : Reflect.get(region, name);
+  const name =
+    region === null
+      ? undefined
+      : Object.keys(region).find((key) => key.startsWith('__reactFiber$'));
+  const start: unknown =
+    region === null || name === undefined ? undefined : Reflect.get(region, name);
   for (let fiber = isFiber(start) ? start : null; fiber !== null; fiber = fiber.return) {
     const props = fiber.memoizedProps;
-    if (typeof props === 'object' && props !== null && 'columns' in props && Array.isArray(props.columns) && 'getRowKey' in props && typeof props.getRowKey === 'function') {
+    if (
+      typeof props === 'object' &&
+      props !== null &&
+      'columns' in props &&
+      Array.isArray(props.columns) &&
+      'getRowKey' in props &&
+      typeof props.getRowKey === 'function'
+    ) {
       const getRowKey = props.getRowKey as (row: unknown) => unknown;
-      return { columns: props.columns as ReadonlyArray<Record<string, unknown>>, keyOf: (row) => String(getRowKey(row)) };
+      return {
+        columns: props.columns as ReadonlyArray<Record<string, unknown>>,
+        keyOf: (row) => String(getRowKey(row)),
+      };
     }
   }
 
@@ -451,7 +702,7 @@ const api = {
       const all = conditions(count, { prefix: 'bulk' });
       const say = (list: readonly Condition[]): void => {
         bulk = [...list];
-        problems.set('bulk', bulk);
+        problemsModel.say('bulk', bulk);
       };
 
       if (CONTROL === 'per-record') {
@@ -479,7 +730,7 @@ const api = {
   /** A few rows that are on screen before anything arrives, so that the table is drawn already. */
   seed: (kind: Kind, count: number): void => {
     if (kind === 'problems') {
-      problems.set('seed', conditions(count, { prefix: 'seed' }));
+      problemsModel.say('seed', conditions(count, { prefix: 'seed' }));
       return;
     }
 
@@ -487,36 +738,146 @@ const api = {
   },
   /** The progress of one task of the feed: one record is new, and the others are the objects they were. */
   tick: (id: string, current: number): void => {
-    control.push(control.feed.getSnapshot().map((record) => (record.id === id ? { ...record, presentation: { ...record.presentation, progress: units(current, 200, 'files') } } : record)));
+    control.push(
+      control.feed
+        .getSnapshot()
+        .map((record) =>
+          record.id === id
+            ? {
+                ...record,
+                presentation: { ...record.presentation, progress: units(current, 200, 'files') },
+              }
+            : record,
+        ),
+    );
   },
   /** The words of one condition of the bulk list: the producer says all of them again, as new objects, and this one's label is another. */
   change: (key: string, label: string): void => {
-    bulk = conditions(bulk.length, { prefix: 'bulk' }).map((condition) => (condition.key === key ? { ...condition, label } : condition));
-    problems.set('bulk', bulk);
+    bulk = conditions(bulk.length, { prefix: 'bulk' }).map((condition) =>
+      condition.key === key ? { ...condition, label } : condition,
+    );
+    problemsModel.say('bulk', bulk);
   },
   /** A failure that nobody has read, which the Operations tab draws a dot for. */
   fail: (id: string): void => {
-    control.push([...control.feed.getSnapshot(), task(id, { title: 'A failed export', state: 'failed', severity: 'error', message: 'The server did not answer', plugin: 'alpha', connection: 'c-1', index: 0 })]);
+    control.push([
+      ...control.feed.getSnapshot(),
+      task(id, {
+        title: 'A failed export',
+        state: 'failed',
+        severity: 'error',
+        message: 'The server did not answer',
+        plugin: 'alpha',
+        connection: 'c-1',
+        index: 0,
+      }),
+    ]);
   },
   /** Long words in every cell that draws words, and one task of every state, with the conditions and tasks of the layout scenes. */
   layout: (): void => {
-    problems.set('layout', layoutConditions());
+    problemsModel.say('layout', layoutConditions());
     control.push([...control.feed.getSnapshot(), ...layoutRecords()]);
   },
   clear: (): void => {
     bulk = [];
     for (const producer of ['bulk', 'seed', 'layout']) {
-      problems.set(producer, []);
+      problemsModel.say(producer, []);
     }
 
     control.push([]);
   },
   /** Each row of a tool in the model's order: its key (a condition's key, a task's id), the words its first cell says and where it goes. */
-  rows: (kind: Kind): Array<{ readonly key: string; readonly name: string; readonly subject: Subject | undefined }> =>
+  rows: (
+    kind: Kind,
+  ): Array<{
+    readonly key: string;
+    readonly name: string;
+    readonly subject: Subject | undefined;
+  }> =>
     kind === 'problems'
-      ? problems.getSnapshot().rows.map((row) => ({ key: row.key, name: row.label, subject: row.subject }))
-      : operations.getSnapshot().rows.map((row) => ({ key: row.id, name: row.title, subject: row.subject })),
-  subscribers: (): Record<keyof typeof tallies, Tally> => ({ problems: { ...tallies.problems }, operations: { ...tallies.operations }, feed: { ...tallies.feed } }),
+      ? problems
+          .getSnapshot()
+          .rows.map((row) => ({ key: row.key, name: row.label, subject: row.subject }))
+      : operations
+          .getSnapshot()
+          .rows.map((row) => ({ key: row.id, name: row.title, subject: row.subject })),
+  /** The rows as the tool draws them: those of Operations with their headings among them. */
+  drawn: (
+    kind: Kind,
+  ): Array<{
+    readonly key: string;
+    readonly name: string;
+    readonly subject: Subject | undefined;
+  }> =>
+    kind === 'problems'
+      ? api.rows(kind)
+      : rowsOf(
+          runsOf(operations.getSnapshot(), activity.getSnapshot()),
+          'all',
+          new Date().setHours(0, 0, 0, 0),
+        ).map((row) => ({
+          key: keyOf(row),
+          name: row.title,
+          subject: isSection(row) ? undefined : row.subject,
+        })),
+  /** How many the tool on screen says it lists: Problems in its footer, Operations in its headings (all of the table's rows but the headings, which are in view only where it is scrolled to). */
+  said: (kind: Kind): string | null => {
+    if (kind === 'problems') {
+      return (
+        document.querySelector('[data-shell-part="panelDeck"] [data-ov-part="footer"]')
+          ?.textContent ?? null
+      );
+    }
+
+    const count = document
+      .querySelector('[data-shell-part="panelDeck"] table')
+      ?.getAttribute('aria-rowcount');
+    return count === null || count === undefined
+      ? null
+      : `${String(Number(count) - 1 - api.drawn(kind).filter(({ key }) => key.startsWith('section:')).length)} operations`;
+  },
+  subscribers: (): Record<keyof typeof tallies, Tally> => ({
+    problems: { ...tallies.problems },
+    operations: { ...tallies.operations },
+    feed: { ...tallies.feed },
+  }),
+  /** Tasks as the bar's scenes tell them, newest last: `[id, state]`. */
+  tell: (tasks: ReadonlyArray<readonly [id: string, state: TaskState]>): void => {
+    control.push(
+      tasks.map(([id, state], index) => ({
+        ...task(id, {
+          title: `Work ${id}`,
+          state,
+          plugin: 'alpha',
+          connection: 'c-1',
+          message: state === 'failed' ? 'No answer' : undefined,
+          index: tasks.length - index,
+        }),
+        actor: { kind: 'you' as const },
+      })),
+    );
+  },
+  /** Five classes at once, in numbers of up to three digits. */
+  classes: (): void => {
+    const of = (prefix: string, count: number, state: TaskState): ActivityRecordLike[] =>
+      Array.from({ length: count }, (_, index) => ({
+        ...task(`${prefix}${String(index)}`, { state, plugin: 'alpha', index }),
+        actor: { kind: 'you' as const },
+      }));
+    const batch = (id: string): ActivityRecordLike[] => [
+      { ...of(id, 1, 'running')[0], id, batchSize: 2 },
+      { ...of(`${id}-m`, 1, 'failed')[0], parentId: id, batchChild: true },
+    ];
+    control.push([
+      ...of('f', 12, 'failed'),
+      ...of('u', 3, 'unknown'),
+      ...batch('p1'),
+      ...batch('p2'),
+      ...of('r', 228, 'running'),
+      ...of('o', 24, 'running').map((record) => ({ ...record, actor: undefined })),
+    ]);
+  },
+  cleared,
   opened,
   cancelled,
   read,
@@ -535,7 +896,11 @@ const api = {
             commits.push({ phase, actualDuration });
           }}
         >
-          {kind === 'problems' ? <ProblemsBody problems={problems} open={open} /> : <OperationsBody operations={operations} open={open} />}
+          {kind === 'problems' ? (
+            <ProblemsBody details={() => null} problems={problems} open={open} />
+          ) : (
+            <OperationsBody finding={() => null} operations={operations} open={open} />
+          )}
         </Profiler>
       </ThemeProvider>,
     );
@@ -559,7 +924,7 @@ Reflect.set(window, '__po', api);
 const layouts = hostLayouts();
 const root = createRoot(document.getElementById('root')!);
 root.render(
-  <ThemeProvider>
+  <ThemeProvider themeId={params.get('theme') ?? undefined}>
     <ColumnLayoutsContext.Provider value={layouts}>
       <Profiler
         id="window"
@@ -567,7 +932,15 @@ root.render(
           commits.push({ phase, actualDuration });
         }}
       >
-        <StaticShell registration={{ plugin: { name: 'Acme' }, rail: STATIC_RAIL }} panel={panel} />
+        <StaticShell
+          registration={{ plugin: { name: 'Acme' }, rail: STATIC_RAIL }}
+          panel={panel}
+          activity={
+            HAS_BAR
+              ? { operations: operationsModel, open, clearFailed: () => undefined }
+              : undefined
+          }
+        />
       </Profiler>
     </ColumnLayoutsContext.Provider>
     <TooltipHost />

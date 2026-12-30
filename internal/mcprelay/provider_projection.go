@@ -6,6 +6,8 @@ import (
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
 
 // providerLists are the lists of every provider that the relay can serve, as they were when it last asked them. They hold
@@ -71,7 +73,7 @@ type repeat struct {
 }
 
 // duplicates says which of the entries, each with a key and a plugin, are left out because another entry has their key. An
-// entry of the host's own, whose plugin is empty, stays over those of plugins, which cannot knock it out; entries that are all
+// entry of the host's own, whose plugin is [ident.HostPlugin], stays over those of plugins, which cannot knock it out; entries that are all
 // of one kind leave each other out, so that none of them wins by coming first.
 func duplicates(keys, plugins []string) ([]bool, []repeat) {
 	dropped := make([]bool, len(keys))
@@ -90,12 +92,12 @@ func duplicates(keys, plugins []string) ([]bool, []repeat) {
 	for key, group := range groups {
 		hosts := 0
 		for _, i := range group {
-			if plugins[i] == "" {
+			if hostOwned(plugins[i]) {
 				hosts++
 			}
 		}
 		for _, i := range group {
-			dropped[i] = hosts != 1 || plugins[i] != ""
+			dropped[i] = hosts != 1 || !hostOwned(plugins[i])
 		}
 		repeated = append(repeated, repeat{key: key, hostOwn: hosts > 1})
 	}
@@ -214,7 +216,7 @@ func askPrompts(lists *providerLists, providers []PromptProvider) ([]*specError,
 				continue
 			}
 			spec.Arguments = slices.Clone(spec.Arguments) // The provider's own array can change; the list the relay serves cannot.
-			found = append(found, listedPrompt{provider: i, spec: spec, name: PromptName(spec.Plugin, spec.Name), prompt: nil})
+			found = append(found, listedPrompt{provider: i, spec: spec, name: ident.MCPName(spec.Plugin, spec.Name), prompt: nil})
 		}
 	}
 	keys, plugins := make([]string, len(found)), make([]string, len(found))
@@ -240,8 +242,8 @@ type heldEntry[E any] struct {
 	pass  uint64
 }
 
-// surface is what one MCP server holds of the providers' lists. Only the relay's lock reaches it. The relay has one
-// server; a relay with several calls [Relay.projectProviders] for the surface of each.
+// surface is what one MCP server holds of the providers' lists. Only the relay's lock reaches it. The relay has a server
+// for each live generation (generations.go) and calls [Relay.projectProviders] for the surface of each.
 type surface struct {
 	server    *mcp.Server
 	pass      uint64
@@ -296,11 +298,18 @@ func (r *Relay) projectProviders(s *surface, lists *providerLists, cfg *Config) 
 	r.projectPrompts(s, lists.prompts, cfg)
 }
 
-// projectProvidersLocked projects the lists and the policy of the relay on its server, and ends the subscriptions that a read of
-// their URI would no longer be admitted for.
+// hasProviders says whether the host registered a provider of resources or of prompts.
+func (r *Relay) hasProviders() bool {
+	return len(r.resourceProviders) > 0 || len(r.promptProviders) > 0
+}
+
+// projectProvidersLocked projects the lists and the policy of the relay on the server of every live generation, and ends the
+// subscriptions that a read of their URI would no longer be admitted for.
 func (r *Relay) projectProvidersLocked() {
-	if len(r.resourceProviders) > 0 || len(r.promptProviders) > 0 {
-		r.projectProviders(r.surface, &r.lists, &r.cfg)
+	if r.hasProviders() {
+		for _, g := range r.gens.liveGenerations() {
+			r.projectProviders(g.surface, &r.lists, &r.cfg)
+		}
 		r.subs.revalidate(r.servedSource, &r.lists, &r.cfg, r.authority.policyRevision())
 	}
 }
@@ -310,7 +319,7 @@ func (r *Relay) projectProvidersLocked() {
 // capability whose first entry does not exist yet. The handlers of a subscription are set together, as the SDK requires, and
 // only when a provider can watch its resources. With no provider the options are not changed.
 func (r *Relay) advertise(options *mcp.ServerOptions) {
-	if len(r.resourceProviders) == 0 && len(r.promptProviders) == 0 {
+	if !r.hasProviders() {
 		return
 	}
 	capabilities := new(mcp.ServerCapabilities)
@@ -392,10 +401,9 @@ func (p *listRefresh) close() {
 // wireProviders reads the lists of the providers for the first time and subscribes to their changes. It is the pass that
 // runs while New returns: a change that arrives meanwhile is owed one more.
 func (r *Relay) wireProviders() {
-	if len(r.resourceProviders) == 0 && len(r.promptProviders) == 0 {
+	if !r.hasProviders() {
 		return
 	}
-	r.server.AddReceivingMiddleware(r.auditUnservedReads())
 	r.refresh.begin()
 	for _, provider := range r.resourceProviders {
 		r.unsubscribeProviders = append(r.unsubscribeProviders, provider.Changed(r.providersChanged))

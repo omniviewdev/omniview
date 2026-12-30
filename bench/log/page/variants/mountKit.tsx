@@ -7,7 +7,14 @@ import type { Probe } from '../harness';
 import Kit, { probe } from './Kit';
 
 /** `profiled` wraps the kit in a Profiler that counts its commits into `window.__benchProfileCommits` (the cross-check of the DevTools hook's count). `host` mounts it where the order cells drive it (see Kit.tsx). `wrap` makes the list wrap its lines. */
-export function mountKit(stage: HTMLElement, feed: SyntheticFeed, profiled: boolean, toolbar: boolean, host: boolean, wrap: boolean): { probe: Probe; unmount: () => void } {
+export function mountKit(
+  stage: HTMLElement,
+  feed: SyntheticFeed,
+  profiled: boolean,
+  toolbar: boolean,
+  host: boolean,
+  wrap: boolean,
+): { probe: Probe; unmount: () => void } {
   const root = createRoot(stage);
   root.render(
     profiled ? (

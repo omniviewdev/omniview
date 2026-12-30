@@ -9,8 +9,8 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/memports"
-	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog/celtypes"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
+	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -161,7 +161,7 @@ func TestSchemaRevisionRescansTheChecksThatReadTheBody(t *testing.T) {
 			t.Fatalf("evaluations after the same revision = %d, want 2", got)
 		}
 
-		r.inputs.SetSchema(connA(), widgetType, nil, errors.New("the schema is not available"))
+		r.inputs.SetSchema(connA(), widgetType, eval.Env{}, errors.New("the schema is not available"))
 		r.settle()
 		wantLive(t, r, "conn-a", c.ID+"|w1|stale:unavailable")
 		r.inputs.SetSchema(connA(), widgetType, environment("k2"), nil)
@@ -170,6 +170,7 @@ func TestSchemaRevisionRescansTheChecksThatReadTheBody(t *testing.T) {
 	})
 }
 
-func environment(key string) *celtypes.Environment {
-	return &celtypes.Environment{Options: []cel.EnvOption{cel.Variable("resource", cel.DynType)}, ContentKey: key, Revision: key}
+func environment(key string) eval.Env {
+	body := &eval.Body{Options: []cel.EnvOption{cel.Variable("resource", cel.DynType)}, ContentKey: key}
+	return eval.Env{Facts: nil, Body: body}
 }

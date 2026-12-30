@@ -217,7 +217,7 @@ func endedFrame(end End) ([]byte, error) {
 
 // ---- a stream as the manager holds it ----
 
-// channelConn is one stream that holds, or held, a channel terminal. Its counters are atomics, because the pump reads them
+// channelConn is one stream that holds, or held, a terminal. Its counters are atomics, because the pump reads them
 // without waiting for the stream.
 type channelConn struct {
 	ch    Channel
@@ -501,7 +501,6 @@ func (s *session) claim(c *channelConn, from *uint64) (replayView, error) {
 	s.channel.holder = c
 	s.channel.holderPtr.Store(c)
 	s.endLeaseLocked()
-	s.attachment++
 	c.progress()
 	s.channel.signalPump()
 	return view, nil
@@ -527,8 +526,8 @@ func (m *Manager) release(s *session, c *channelConn) {
 	m.log.Debugw(m.ctx, "channel released", "session", s.id, "lost", c.lost.Load(), "overwritten", s.channelStats().overwritten)
 }
 
-// channelEnded is what the end of a channel terminal does for the stream that holds it: the end is set after the last byte of
-// output is in the ring (the stream sends it after the output), and the sender is woken. No event of the events lane goes out.
+// channelEnded is what the end of a terminal does for the stream that holds it: the end is set after the last byte of
+// output is in the ring (the stream sends it after the output), and the sender is woken.
 func (m *Manager) channelEnded(s *session, end End) {
 	s.channel.ended.Store(&end)
 	if holder := s.channel.holderPtr.Load(); holder != nil {
@@ -607,13 +606,13 @@ func (m *Manager) takeFrame(s *session, c *channelConn, frame []byte) bool {
 }
 
 func writeOp(data []byte) *op {
-	o := newOp(opWrite, 0)
+	o := newOp(opWrite)
 	o.data = data
 	return o
 }
 
 func resizeOp(rows, cols uint16) *op {
-	o := newOp(opResize, 0)
+	o := newOp(opResize)
 	o.rows, o.cols = rows, cols
 	return o
 }
@@ -850,10 +849,23 @@ func (sd *sender) step() bool {
 		return false
 	case c.closeRefused.Swap(false):
 		return c.ch.Send([]byte{frameCloseRefused}) == nil
-	case c.displaced.Load():
+	}
+	// The count first, and then whether the stream still holds the terminal. The stream that holds it next does so before any input of
+	// its own is admitted: a count that holds such input is read by a sender that then sees this stream holds the terminal no longer,
+	// because it was displaced or because it let the terminal go. The holder is looked at before the mark of the displaced, which is
+	// set before the holder changes: a stream that was displaced is always read as displaced, and is told.
+	n := c.writer.applied.Load()
+	if sd.m.onAppliedLook != nil {
+		sd.m.onAppliedLook()
+	}
+	holds := sd.s.channel.holderPtr.Load() == c
+	if c.displaced.Load() {
 		return sd.watch()
 	}
-	if n := c.writer.applied.Load(); n > sd.reported {
+	if !holds {
+		return false
+	}
+	if n > sd.reported {
 		// At most one frame for the writes that returned since the last: a page that takes frames slowly is told once, with the total.
 		sd.reported = n
 		return c.ch.Send(appliedFrame(n)) == nil

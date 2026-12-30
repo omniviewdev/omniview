@@ -1,6 +1,28 @@
-import { readRunning, readUnloaded } from '../../../plugins/host/lifecycle';
-import { CLOSED_EVENT, CONNECTION_EVENT, CREATED_EVENT, STATE_CHANGE_EVENT, UNLOADED_EVENT, type PortsDeps } from './api';
-import { availabilityOf, browserUrlOf, readForward, rowOf, sameRow, sameSession, type Facts, type Forward, type PortRow } from './model';
+import { readRunning, readUnloaded } from '../../../plugins/loader/lifecycle';
+import {
+  CHANGED_EVENT,
+  CLOSED_EVENT,
+  CONNECTION_EVENT,
+  CREATED_EVENT,
+  ENDED_EVENT,
+  STATE_CHANGE_EVENT,
+  UNLOADED_EVENT,
+  type PortsDeps,
+} from './api';
+import {
+  availabilityOf,
+  browserUrlOf,
+  isOver,
+  isRemovable,
+  readForward,
+  rowOf,
+  sameRow,
+  sameSession,
+  type Facts,
+  type Forward,
+  type PortRow,
+} from './model';
+import { tellPresent } from '../../../listen';
 
 // The store of the Ports tool: the forwards the host holds, as rows, kept true by the host's events for as long as somebody looks. Framework-free, like the connections' store (`plugins/host/connections/store.ts`): React reads it through
 // `useSyncExternalStore` and the host is injected (`PortsDeps`), so its rules are tests with no runtime and no host.
@@ -9,8 +31,8 @@ import { availabilityOf, browserUrlOf, readForward, rowOf, sameRow, sameSession,
 // last one stops it (every handler is taken off, the clock of a press is cancelled, what was held is let go). A store that is looked at again starts from loading: what it held while nobody listened is not known to be true. That is the
 // tool's idle cost: a window with the tool out of sight has no call, no listener and no timer of it.
 //
-// THE LIST is the host's own (`ListAllPortForwardSessions`: every forward of every window and every plugin: the host gives a forward no owner, docs/ui-next/status/PF1.md W-PF1). The host says two things as they happen,
-// that a forward was created and that one was closed; it does not say that a forward failed, that a connection ended it or that its plugin died (W-PF2). So the tool reads the list again when it hears that a connection changed or that
+// THE LIST is the host's own (`ListAllPortForwardSessions`: every forward of every window and every plugin: the host gives a forward no owner). The host says two things as they happen,
+// that a forward was created and that one was closed; it says too that a forward ended by itself, but not that its plugin died. So the tool reads the list again when it hears that a connection changed or that
 // a plugin stopped or runs again, and says of a plugin's forwards what the host says of the plugin: that it stopped (the host drops a plugin's forwards from its list when the plugin goes, so the rows are kept and said as Stopped
 // until the plugin runs again, when they are gone: its new process has none). One read is on its way at a time, and a question asked while it is gets one more read, not one for each: no timer is needed to gather a burst. An answer that
 // an event overtook is not taken (it may be older than the event) and the host is asked again.
@@ -26,10 +48,18 @@ import { availabilityOf, browserUrlOf, readForward, rowOf, sameRow, sameSession,
 export const COPIED_MS = 2_000;
 
 /** A press of Copy that was made: the row, which session of it and at which endpoint, what was written (`text`) and what it is called (`noun`: the port alone, or an address with its host): what the mark and the words are for. */
-type Press = { readonly id: string; readonly incarnation: number; readonly endpoint: string; readonly text: string; readonly noun: 'port' | 'address' };
+type Press = {
+  readonly id: string;
+  readonly incarnation: number;
+  readonly endpoint: string;
+  readonly text: string;
+  readonly noun: 'port' | 'address';
+};
 
 /** How many times a press asks the host again when what it answers may be older than an event, before the press is not confirmed. */
 const CONFIRMATIONS = 3;
+/** How many forwards Remove ended asks the host to close at a time. */
+const SWEEPERS = 8;
 
 /** What a person who cannot see the table is told: said once, in the order it happened. A new `id` makes the words new, so that the same words said twice are read twice. */
 export type Announcement = { readonly id: number; readonly text: string };
@@ -55,6 +85,10 @@ export type PortsStore = {
    * that has since lost the id to another is not made, so a button that is on the screen never acts on a forward the person did not choose.
    */
   readonly stop: (id: string, session?: number) => void;
+  /** Starts a forward that ended again. Until the host answers the row waits; a host that refuses leaves the row, which says why. Bound to the session the button was drawn for, as Stop is. */
+  readonly again: (id: string, session?: number) => void;
+  /** Removes every forward that ended and is not being started again. */
+  readonly removeEnded: () => void;
   /** Opens a forward that runs over TCP in the system's browser. Bound to the session the button was drawn for, as Stop is. */
   readonly open: (id: string, session?: number) => void;
   /** Puts what names a forward's local end on the clipboard (its port, or its host and port when the producer states a host), and marks the row for a moment. Bound to the session the button was drawn for, as Stop is. */
@@ -69,7 +103,15 @@ type Held = {
   readonly incarnation: number;
 };
 
-type Outcome = { readonly ok: true; readonly sessions: readonly unknown[] | null | undefined } | { readonly ok: false };
+/** What the host was asked to close a forward for: Stop, Remove, or Remove ended, which says one thing for all. */
+type Closing = 'stop' | 'remove' | 'sweep';
+
+/** A start again that is under way. `stopped`: Stop was pressed meanwhile, so what it comes to is not wanted. */
+type Start = { stopped: boolean };
+
+type Outcome =
+  | { readonly ok: true; readonly sessions: readonly unknown[] | null | undefined }
+  | { readonly ok: false };
 
 /** Everything the store holds while it is looked at: one object, thrown away with the last listener, so that nothing that an old look started can touch the next. */
 type Live = {
@@ -77,11 +119,11 @@ type Live = {
   held: Map<string, Held>;
   /** The plugins the host said stopped, and has not said run again. */
   gone: Set<string>;
-  /** The plugins said stopped that the events connection may have missed running again: the next list the host gives decides, and a plugin it lists forwards of serves. */
-  recheck: Set<string>;
-  /** The forwards Stop was pressed for and the host has not closed. */
-  stopping: Set<string>;
-  /** Why the last Stop of a forward could not end it. */
+  /** The forwards Stop or Remove was pressed for and the host has not closed. */
+  stopping: Map<string, Closing>;
+  /** The forwards Start again was pressed for and the host has not answered. */
+  starting: Map<string, Start>;
+  /** Why the last Stop of a forward could not end it, or the last Start again could not start it. */
   failures: Map<string, string>;
   /** The row whose port or address was copied a moment ago, which session of it and what was copied: the mark is for that, and goes when either changes. */
   copied: Press | undefined;
@@ -102,14 +144,26 @@ type Live = {
   snapshot: PortsSnapshot;
 };
 
-const IDLE: PortsSnapshot = Object.freeze({ status: 'loading', rows: Object.freeze([]), copied: undefined, announcement: undefined });
+const IDLE: PortsSnapshot = Object.freeze({
+  status: 'loading',
+  rows: Object.freeze([]),
+  copied: undefined,
+  announcement: undefined,
+});
 
 /** The words the tool says aloud. The mapping names the forward: two forwards of one resource are told apart by it. */
 const SAYS = {
   copied: { port: 'Port copied', address: 'Address copied' },
-  copyFailed: { port: 'Couldn\'t copy the port', address: 'Couldn\'t copy the address' },
+  copyFailed: { port: "Couldn't copy the port", address: "Couldn't copy the address" },
   stopped: (mapping: string) => `Stopped ${mapping}`,
   stopFailed: (mapping: string) => `Couldn't stop ${mapping}`,
+  removed: (mapping: string) => `Removed ${mapping}`,
+  removeFailed: (mapping: string) => `Couldn't remove ${mapping}`,
+  swept: (count: number) =>
+    `Removed ${String(count)} ended ${count === 1 ? 'forward' : 'forwards'}`,
+  sweepFailed: (count: number) => `Couldn't remove ${String(count)}`,
+  againFailed: (mapping: string) => `Couldn't start ${mapping} again`,
+  started: (mapping: string) => `Started ${mapping} again`,
   openFailed: (endpoint: string) => `Couldn't open ${endpoint} in the browser`,
   notOpened: 'Not opened: the forward is not running.',
   copiedNotRunning: 'Copied, but the forward is not running.',
@@ -123,18 +177,21 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
   let live: Live | undefined;
 
   const notify = (): void => {
-    for (const listener of [...listeners]) {
-      if (listeners.has(listener)) {
-        listener();
-      }
-    }
+    tellPresent(listeners);
   };
 
   const factsOf = (mine: Live, forward: Forward): Facts => ({
-    stopping: mine.stopping.has(forward.id),
+    stopping: mine.stopping.get(forward.id) === 'stop',
+    removing: mine.stopping.has(forward.id) && mine.stopping.get(forward.id) !== 'stop',
     pluginStopped: forward.plugin !== '' && mine.gone.has(forward.plugin),
     failure: mine.failures.get(forward.id),
-    connectionName: forward.kind === 'resource' ? deps.names?.of(forward.plugin, forward.connection) : undefined,
+    connectionName:
+      forward.kind === 'resource' ? deps.names?.of(forward.plugin, forward.connection) : undefined,
+    connected:
+      forward.kind === 'resource'
+        ? deps.names?.connected(forward.plugin, forward.connection)
+        : undefined,
+    starting: mine.starting.has(forward.id),
     session: mine.held.get(forward.id)?.incarnation,
   });
 
@@ -149,13 +206,17 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
         const known = before.get(row.id);
         return known !== undefined && sameRow(known, row) ? known : row;
       });
-    return rows.length === previous.length && rows.every((row, index) => row === previous[index]) ? previous : rows;
+    return rows.length === previous.length && rows.every((row, index) => row === previous[index])
+      ? previous
+      : rows;
   };
 
   /** The row of a forward as it reads now, for what a press needs to know of it. A press that names the session its button was drawn for is for that session only: the forward held under the id may be another that took it since. */
   const rowFor = (mine: Live, id: string, session?: number): PortRow | undefined => {
     const held = mine.held.get(id);
-    return held === undefined || (session !== undefined && held.incarnation !== session) ? undefined : rowOf(held.forward, factsOf(mine, held.forward));
+    return held === undefined || (session !== undefined && held.incarnation !== session)
+      ? undefined
+      : rowOf(held.forward, factsOf(mine, held.forward));
   };
 
   /** The snapshot, made again from what is held and the listeners told, now: the same object when it says what it said, and then nobody is told. A frame that waited for it is not wanted any more. */
@@ -167,7 +228,10 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
     mine.cancelFrame?.();
     mine.cancelFrame = undefined;
     // The mark of a copy is for what was copied, on the session it was copied from: a row that changed either has none, and the timer of the mark goes with it.
-    if (mine.copied !== undefined && rowFor(mine, mine.copied.id, mine.copied.incarnation)?.endpoint !== mine.copied.endpoint) {
+    if (
+      mine.copied !== undefined &&
+      rowFor(mine, mine.copied.id, mine.copied.incarnation)?.endpoint !== mine.copied.endpoint
+    ) {
       mine.copied = undefined;
       mine.cancelCopied?.();
       mine.cancelCopied = undefined;
@@ -181,11 +245,21 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
 
     const before = mine.snapshot;
     const rows = rowsOf(mine);
-    if (before.status === mine.status && before.rows === rows && before.copied === mine.copied?.id && before.announcement === mine.announcement) {
+    if (
+      before.status === mine.status &&
+      before.rows === rows &&
+      before.copied === mine.copied?.id &&
+      before.announcement === mine.announcement
+    ) {
       return;
     }
 
-    mine.snapshot = { status: mine.status, rows, copied: mine.copied?.id, announcement: mine.announcement };
+    mine.snapshot = {
+      status: mine.status,
+      rows,
+      copied: mine.copied?.id,
+      announcement: mine.announcement,
+    };
     notify();
   };
 
@@ -205,13 +279,15 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
     mine.said.push(text);
   };
 
-  /** A forward is gone: its row, and what the window said of it. When Stop was pressed for it, that is said aloud, once. Whoever calls it says that something changed (`publish`, or `touch` for what the host said). */
+  /** A forward is gone: its row, and what the window said of it. When Stop or Remove was pressed for it, that is said aloud, once. Whoever calls it says that something changed (`publish`, or `touch` for what the host said). */
   const remove = (mine: Live, id: string, aloud: boolean): void => {
     const row = rowFor(mine, id);
-    const waited = mine.stopping.delete(id);
+    const waited = mine.stopping.get(id);
+    mine.stopping.delete(id);
+    mine.starting.delete(id);
     mine.failures.delete(id);
-    if (row !== undefined && aloud && waited) {
-      say(mine, SAYS.stopped(row.mapping));
+    if (row !== undefined && aloud && (waited === 'stop' || waited === 'remove')) {
+      say(mine, waited === 'stop' ? SAYS.stopped(row.mapping) : SAYS.removed(row.mapping));
     }
 
     mine.held.delete(id);
@@ -219,44 +295,36 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
 
   /**
    * The forward the host states, held. The session that is held already keeps its place and its incarnation; another session that took its id (a plugin that restarts may hand an id out again) is a new row with an incarnation of its own,
-   * and nothing the window said of the first (a Stop on its way, why one could not end) is said of it.
+   * and nothing the window said of the first (a Stop or a start on its way, why one could not end) is said of it.
    */
   const hold = (mine: Live, forward: Forward): Held => {
     const previous = mine.held.get(forward.id);
     if (previous !== undefined && sameSession(previous.forward, forward)) {
       // A read that says nothing of when the session was made does not undo the time that is known: it is what tells this session from another that takes its id.
-      const known = forward.created === 0 && previous.forward.created !== 0 ? { ...forward, created: previous.forward.created } : forward;
+      const known =
+        forward.created === 0 && previous.forward.created !== 0
+          ? { ...forward, created: previous.forward.created }
+          : forward;
       return { forward: known, seq: previous.seq, incarnation: previous.incarnation };
     }
 
     mine.stopping.delete(forward.id);
+    mine.starting.delete(forward.id);
     mine.failures.delete(forward.id);
     return { forward, seq: ++mine.seq, incarnation: ++mine.incarnations };
   };
 
-  /** What the host answered: the forwards it holds now. A plugin that is gone keeps the rows it had, and a forward that Stop was pressed for and is not listed any more is closed. */
+  /** What the host answered: the forwards it holds now. It lists those whose plugin is gone too. A forward that Stop was pressed for and is not listed any more is closed. */
   const take = (mine: Live, sessions: readonly unknown[] | null | undefined): void => {
     const next = new Map<string, Held>();
     for (const raw of sessions ?? []) {
       const forward = readForward(raw);
       if (forward !== undefined) {
-        // A forward the host lists is the proof that its plugin serves: the host reaches only the plugins that run. A plugin that was said stopped, and that may have run again while the events were down, is no longer stopped when the list names
-        // forwards of it.
-        if (mine.recheck.delete(forward.plugin)) {
-          mine.gone.delete(forward.plugin);
-        }
-
         next.set(forward.id, hold(mine, forward));
       }
     }
 
-    for (const [id, held] of mine.held) {
-      if (!next.has(id) && held.forward.plugin !== '' && mine.gone.has(held.forward.plugin)) {
-        next.set(id, held);
-      }
-    }
-
-    for (const id of [...mine.stopping]) {
+    for (const id of [...mine.stopping.keys()]) {
       if (!next.has(id)) {
         remove(mine, id, true);
       }
@@ -270,7 +338,6 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
 
     mine.held = next;
     mine.status = 'ready';
-    mine.recheck.clear();
   };
 
   const landed = (mine: Live, started: number, outcome: Outcome): void => {
@@ -330,6 +397,15 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
     touch(mine);
   };
 
+  /** The session as it is now that it ended, lost its tunnel or found it: the row takes it as it takes any word of the host on a session. */
+  const restated = (mine: Live, data: unknown): void => {
+    const forward = readForward(data);
+    const held = forward === undefined ? undefined : mine.held.get(forward.id);
+    if (forward !== undefined && held !== undefined && sameSession(held.forward, forward)) {
+      created(mine, data);
+    }
+  };
+
   const closed = (mine: Live, data: unknown): void => {
     const forward = readForward(data);
     if (forward === undefined) {
@@ -347,7 +423,7 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
     touch(mine);
   };
 
-  /** The host says a plugin stopped: what it held stopped with it. A Stop that waited for it will not end, so the row stops waiting. The list is read again, which will no longer name them. */
+  /** The host says a plugin stopped: what it held stopped with it. A Stop that waited for it will not end, so the row stops waiting. The list is read again, which says it of them. */
   const unloaded = (mine: Live, data: unknown): void => {
     const stopped = readUnloaded(data);
     if (stopped === undefined) {
@@ -366,19 +442,11 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
     read(mine);
   };
 
-  /** The host says a plugin runs again: what it held before is gone for good (its process is a new one), so its rows go, and the list says what the new one holds. */
+  /** The host says a plugin runs again: what it held before stays ended (its process is a new one), and can be started again. */
   const running = (mine: Live, data: unknown): void => {
     const plugin = readRunning(data);
     if (plugin === undefined || !mine.gone.delete(plugin)) {
       return;
-    }
-
-    for (const [id, { forward }] of [...mine.held]) {
-      if (forward.plugin === plugin) {
-        mine.held.delete(id);
-        mine.stopping.delete(id);
-        mine.failures.delete(id);
-      }
     }
 
     mine.generation += 1;
@@ -391,8 +459,8 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
       status: 'loading',
       held: new Map(),
       gone: new Set(),
-      recheck: new Set(),
-      stopping: new Set(),
+      stopping: new Map(),
+      starting: new Map(),
       failures: new Map(),
       copied: undefined,
       announcement: undefined,
@@ -422,6 +490,14 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
           created(mine, data);
         }),
       () =>
+        deps.events.On(CHANGED_EVENT, ({ data }) => {
+          restated(mine, data);
+        }),
+      () =>
+        deps.events.On(ENDED_EVENT, ({ data }) => {
+          restated(mine, data);
+        }),
+      () =>
         deps.events.On(CLOSED_EVENT, ({ data }) => {
           closed(mine, data);
         }),
@@ -446,11 +522,9 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
       () =>
         deps.reconnect(() => {
           // What the host did while the events connection was down was not told, and an answer that began before it is not the truth either: the read that follows says what is so. What was said of the plugins that stopped may have
-          // been overtaken the same way (one may have run again), and the list decides that.
+          // been overtaken the same way: one may have run again, and the list says which forwards ended with one.
           mine.generation += 1;
-          for (const plugin of mine.gone) {
-            mine.recheck.add(plugin);
-          }
+          mine.gone.clear();
 
           read(mine);
         }),
@@ -487,11 +561,17 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
       return;
     }
 
-    const incarnation = mine.held.get(id)?.incarnation;
-    mine.stopping.add(id);
+    const held = mine.held.get(id);
+    const incarnation = held?.incarnation;
+    mine.stopping.set(id, isOver(row) ? 'remove' : 'stop');
+    const start = mine.starting.get(id);
+    if (start !== undefined) {
+      start.stopped = true;
+    }
+
     mine.failures.delete(id);
     publish(mine);
-    void attempt(() => deps.client.ClosePortForwardSession(id)).then(
+    void attempt(() => deps.client.ClosePortForwardSession(id, held?.forward.created ?? 0)).then(
       () => {
         // The host's answer is its word that it closed the forward; its event may be on its way or may never come. An answer about a session that another took the id of says nothing of the row that has it now.
         if (live === mine && mine.held.get(id)?.incarnation === incarnation) {
@@ -508,6 +588,83 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
     );
   };
 
+  const again = (id: string, session?: number): void => {
+    const mine = live;
+    const row = mine === undefined ? undefined : rowFor(mine, id, session);
+    if (
+      mine === undefined ||
+      row === undefined ||
+      availabilityOf(row).again?.blocked !== undefined ||
+      availabilityOf(row).again === undefined
+    ) {
+      return;
+    }
+
+    const held = mine.held.get(id);
+    const incarnation = held?.incarnation;
+    const start: Start = { stopped: false };
+    mine.starting.set(id, start);
+    mine.failures.delete(id);
+    publish(mine);
+    void attempt(() => deps.client.RestartPortForwardSession(id, held?.forward.created ?? 0)).then(
+      (answer) => {
+        // The host ends a start that a Stop overtakes; this is for a Stop that reached it after the start was done.
+        const started = start.stopped ? readForward(answer) : undefined;
+        if (started !== undefined) {
+          void attempt(() =>
+            deps.client.ClosePortForwardSession(started.id, started.created),
+          ).catch((error: unknown) => {
+            console.warn(
+              '[ports] a forward that was stopped while it started could not be closed',
+              error,
+            );
+          });
+        }
+
+        // The new forward and the end of the old one are told as events; the list is read for a window that missed one.
+        if (live === mine) {
+          if (mine.held.get(id)?.incarnation === incarnation) {
+            mine.starting.delete(id);
+          }
+
+          if (!start.stopped) {
+            say(mine, SAYS.started(row.mapping));
+          }
+
+          mine.generation += 1;
+          publish(mine);
+          read(mine);
+        }
+      },
+      (error: unknown) => {
+        if (live === mine && mine.held.get(id)?.incarnation === incarnation) {
+          mine.starting.delete(id);
+          if (start.stopped) {
+            publish(mine);
+            return;
+          }
+
+          const why = deps.explain(error);
+          if (why.gone) {
+            say(mine, SAYS.againFailed(row.mapping));
+            mine.generation += 1;
+            remove(mine, id, false);
+            publish(mine);
+            return;
+          }
+
+          const detail = why.text.trim();
+          mine.failures.set(
+            id,
+            detail === '' ? "Couldn't start it again." : `Couldn't start it again. ${detail}`,
+          );
+          say(mine, SAYS.againFailed(row.mapping));
+          publish(mine);
+        }
+      },
+    );
+  };
+
   /** The host would not end a forward: it goes back to what it was, and says why in plain words. A forward the host does not have is closed: there is nothing to refuse. */
   const refused = (mine: Live, id: string, error: unknown): void => {
     const why = deps.explain(error);
@@ -519,14 +676,86 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
     }
 
     const row = rowFor(mine, id);
-    if (row === undefined || !mine.stopping.delete(id)) {
+    const how = mine.stopping.get(id);
+    if (row === undefined || how === undefined) {
       return;
     }
 
+    mine.stopping.delete(id);
     const detail = why.text.trim();
-    mine.failures.set(id, detail === '' ? 'Couldn\'t stop it.' : `Couldn't stop it. ${detail}`);
-    say(mine, SAYS.stopFailed(row.mapping));
+    const could = how === 'stop' ? "Couldn't stop it." : "Couldn't remove it.";
+    mine.failures.set(id, detail === '' ? could : `${could} ${detail}`);
+    if (how !== 'sweep') {
+      say(mine, how === 'stop' ? SAYS.stopFailed(row.mapping) : SAYS.removeFailed(row.mapping));
+    }
+
     publish(mine);
+  };
+
+  const removeEnded = (): void => {
+    const mine = live;
+    if (mine === undefined) {
+      return;
+    }
+
+    const over = [...mine.held].filter(([id]) => {
+      const row = rowFor(mine, id);
+      return row !== undefined && isRemovable(row);
+    });
+    if (over.length === 0) {
+      return;
+    }
+
+    for (const [id] of over) {
+      mine.stopping.set(id, 'sweep');
+      mine.failures.delete(id);
+    }
+
+    publish(mine);
+    const same = (id: string, incarnation: number): boolean =>
+      live === mine && mine.held.get(id)?.incarnation === incarnation;
+    let removed = 0;
+    let kept = 0;
+    const waiting = over.values();
+    const next = async (): Promise<void> => {
+      for (const [id, { incarnation, forward }] of waiting) {
+        // It may have gone, or another forward may have its id, since the press.
+        if (live === mine && !same(id, incarnation)) {
+          continue;
+        }
+
+        try {
+          await deps.client.ClosePortForwardSession(id, forward.created);
+          removed += 1;
+          if (same(id, incarnation)) {
+            mine.generation += 1;
+            remove(mine, id, false);
+            touch(mine);
+          }
+        } catch (error) {
+          if (same(id, incarnation)) {
+            if (deps.explain(error).gone) {
+              removed += 1;
+            } else {
+              kept += 1;
+            }
+
+            refused(mine, id, error);
+          }
+        }
+      }
+    };
+
+    void Promise.all(Array.from({ length: SWEEPERS }, next)).then(() => {
+      if (live === mine) {
+        const said = [
+          removed > 0 ? SAYS.swept(removed) : '',
+          kept > 0 ? SAYS.sweepFailed(kept) : '',
+        ];
+        mine.said.push(...said.filter((text) => text !== ''));
+        publish(mine);
+      }
+    });
   };
 
   /**
@@ -535,7 +764,11 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
    * when the forward is still the session that was pressed and runs, and `undefined` when it is not: it failed, stopped, is gone, or another session has its id. An answer that came after an event, or after another answer was taken, may be
    * older than it: it is not taken, and the host is asked again (a few times, and then the press is not confirmed). A host that cannot be asked leaves what the events hold, when that is still the session that was pressed and runs.
    */
-  const confirmed = async (mine: Live, pressed: PortRow, incarnation: number): Promise<PortRow | undefined> => {
+  const confirmed = async (
+    mine: Live,
+    pressed: PortRow,
+    incarnation: number,
+  ): Promise<PortRow | undefined> => {
     for (let tries = 0; tries < CONFIRMATIONS; tries += 1) {
       const started = mine.generation;
       let sessions: readonly unknown[] | null | undefined;
@@ -567,7 +800,12 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
     const mine = live;
     const held = mine?.held.get(id);
     const row = mine === undefined ? undefined : rowFor(mine, id, session);
-    if (mine === undefined || held === undefined || row === undefined || availabilityOf(row).open !== undefined) {
+    if (
+      mine === undefined ||
+      held === undefined ||
+      row === undefined ||
+      availabilityOf(row).open !== undefined
+    ) {
       return;
     }
 
@@ -576,7 +814,8 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
         return;
       }
 
-      const url = now === undefined || availabilityOf(now).open !== undefined ? undefined : browserUrlOf(now);
+      const url =
+        now === undefined || availabilityOf(now).open !== undefined ? undefined : browserUrlOf(now);
       if (now === undefined || url === undefined) {
         say(mine, SAYS.notOpened);
         publish(mine);
@@ -624,12 +863,23 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
     const mine = live;
     const held = mine?.held.get(id);
     const row = mine === undefined ? undefined : rowFor(mine, id, session);
-    if (mine === undefined || held === undefined || row === undefined || availabilityOf(row).copy !== undefined) {
+    if (
+      mine === undefined ||
+      held === undefined ||
+      row === undefined ||
+      availabilityOf(row).copy !== undefined
+    ) {
       return;
     }
 
     const address = row.listens === 'loopback';
-    const press: Press = { id, incarnation: held.incarnation, endpoint: row.endpoint, text: address ? row.endpoint : String(row.local), noun: address ? 'address' : 'port' };
+    const press: Press = {
+      id,
+      incarnation: held.incarnation,
+      endpoint: row.endpoint,
+      text: address ? row.endpoint : String(row.local),
+      noun: address ? 'address' : 'port',
+    };
     // What is copied is written now, inside the press: a window that is WebKit lets a page write to the clipboard only while the user's gesture lasts, and the host's answer comes after it. The host is asked meanwhile.
     const written = attempt(() => deps.copy(press.text)).then(
       (done) => done,
@@ -675,6 +925,8 @@ export function createPortsStore(deps: PortsDeps): PortsStore {
       }
     },
     stop,
+    again,
+    removeEnded,
     open,
     copy,
   };

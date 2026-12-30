@@ -27,7 +27,7 @@ import (
 	regclient "github.com/omniviewdev/registry"
 )
 
-const extensionTestManifest = `{"schemaVersion":1,"id":"flux","points":[],"offers":[{"id":"note","kind":"menu","label":"Note","protocol":"owner/actions@1","fields":{},"requests":[],"action":{"kind":"info"}},{"id":"peer-view","kind":"view","label":"View","protocol":"owner/view@1","fields":{},"requests":[]}],"bindings":[{"offer":"note","target":"owner/actions"},{"offer":"peer-view","target":"owner/sidebar"}]}`
+const extensionTestManifest = `{"schemaVersion":2,"id":"flux","points":[],"offers":[{"id":"note","kind":"menu","label":"Note","protocol":"owner/actions@1","fields":{},"requests":[],"action":{"kind":"info"}},{"id":"peer-view","kind":"view","label":"View","protocol":"owner/view@1","fields":{},"requests":[]}],"bindings":[{"offer":"note","target":"owner/actions"},{"offer":"peer-view","target":"owner/sidebar"}]}`
 const extensionTestFeatures = `System.register([], (function (ex) { 'use strict'; return {execute: (function () { ex('note', note); function note() { throw 1; } })}; }));`
 const extensionTestViews = `System.register(['react/jsx-runtime','@omniviewdev/kit'], (function (ex) { 'use strict'; var jsx, Card; return {setters: [function(m){jsx=m.jsx;},function(m){Card=m.Card;}],execute: (function () { ex({'peer-view': Body}); function Body() { return jsx(Card, {}); } })}; }));`
 
@@ -42,12 +42,19 @@ func extensionViewsFor(id string) string { return extensionTestViews + "\n/* " +
 // stands for the plugin's standard one.
 func extensionPackage(t *testing.T, id, manifest string, additional ...tarEntry) string {
 	t.Helper()
+	return extensionRelease(t, id, "0.3.0", manifest, additional...)
+}
+
+// extensionRelease is extensionPackage at a version: the host refuses a registry archive that names another version than
+// the release.
+func extensionRelease(t *testing.T, id, version, manifest string, additional ...tarEntry) string {
+	t.Helper()
 	if manifest == "" {
 		manifest = extensionManifestFor(id)
 	}
 	entries := []tarEntry{
-		{name: "plugin.yaml", mode: 0644, body: strings.Replace(uiOnlyYaml, "id: flux", "id: "+id, 1)},
-		{name: "assets/extensions.v1.json", mode: 0644, body: manifest},
+		{name: "plugin.yaml", mode: 0644, body: "id: " + id + "\nversion: " + version + "\ncapabilities:\n  - ui\n"},
+		{name: "assets/extensions.v2.json", mode: 0644, body: manifest},
 		{name: "assets/extensions.js", mode: 0644, body: extensionTestFeatures},
 		{name: "assets/views.js", mode: 0644, body: extensionViewsFor(id)},
 	}
@@ -145,7 +152,7 @@ func TestExtensionSourceFromRegistryAndArchiveInstalls(t *testing.T) {
 	t.Setenv("OMNIVIEW_DISABLE_UI_EXTENSIONS", "")
 	pm := newTestManager(t)
 	// The registry: the download's signature and checksum are verified, and so is the extracted archive.
-	installSignedExtension(t, pm, "from-registry", extensionPackage(t, "from-registry", ""))
+	installSignedExtension(t, pm, "from-registry", extensionRelease(t, "from-registry", "1.0.0", ""))
 	// A local archive carries no signature and no digest.
 	archive := extensionPackage(t, "from-archive", "")
 	_, err := pm.InstallPluginFromPath(archive)
@@ -264,7 +271,7 @@ func TestExtensionHasPageFollowsTheManifest(t *testing.T) {
 	require.NoError(t, err)
 	_, err = pm.InstallPluginFromPath(writeTestTarball(t, []tarEntry{
 		{name: "plugin.yaml", mode: 0644, body: strings.Replace(uiOnlyYaml, "id: flux", "id: broken", 1)},
-		{name: "assets/extensions.v1.json", mode: 0644, dir: true},
+		{name: "assets/extensions.v2.json", mode: 0644, dir: true},
 	}))
 	require.NoError(t, err)
 
@@ -286,11 +293,11 @@ func TestExtensionHasPageFollowsTheManifest(t *testing.T) {
 	require.NotNil(t, heavy.Extension)
 	require.NotEmpty(t, heavy.Extension.Generation)
 	require.Empty(t, heavy.Extension.Manifest)
-	require.Equal(t, "extensions.v1.json is larger than 256 KiB.", heavy.Extension.Error)
+	require.Equal(t, "extensions.v2.json is larger than 256 KiB.", heavy.Extension.Error)
 
 	broken := listedPlugin(t, pm, "broken")
 	require.NotNil(t, broken.Extension)
-	require.Equal(t, "extensions.v1.json could not be read.", broken.Extension.Error)
+	require.Equal(t, "extensions.v2.json could not be read.", broken.Extension.Error)
 
 	// The page is known, not guessed, while the plugin runs no more: a window never tries to load a page that is not there.
 	pm.retireExtension("route-less")
@@ -300,7 +307,7 @@ func TestExtensionHasPageFollowsTheManifest(t *testing.T) {
 	require.False(t, *crashed.HasPage)
 
 	// A manifest of exactly the limit is published.
-	require.NoError(t, pm.pluginsRoot.WriteFile("owner/assets/extensions.v1.json", []byte(strings.Repeat(" ", extensionManifestLimit)), 0644))
+	require.NoError(t, pm.pluginsRoot.WriteFile("owner/assets/extensions.v2.json", []byte(strings.Repeat(" ", extensionManifestLimit)), 0644))
 	_, err = pm.ReloadPlugin("owner")
 	require.NoError(t, err)
 	exact := listedPlugin(t, pm, "owner")
@@ -309,35 +316,46 @@ func TestExtensionHasPageFollowsTheManifest(t *testing.T) {
 	require.Len(t, exact.Extension.Manifest, extensionManifestLimit)
 }
 
-// A manifest that offers to the points the host declares against the rules of the catalogue is published as the sentence that says so, as one that is too large is: the
-// window refuses the source with it and decodes nothing. The digest it pinned stays pinned, so other bytes under the same load are no manifest either.
-func TestAManifestThatOffersWronglyToTheHostIsPublishedAsItsSentence(t *testing.T) {
+// A file that is not UTF-8 is not JSON. Published, its bytes would be replaced on the way to the window, which would then run a manifest that no check of the host had read.
+func TestAManifestThatIsNotUTF8IsNotPublished(t *testing.T) {
 	pm := newTestManager(t)
-	item := func(id, more string) string {
-		return `{"schemaVersion":1,"id":"` + id + `","points":[],"offers":[{"id":"cost","kind":"item","label":"Cost","protocol":"host/status-item@1","requests":["plugin"]` + more +
+	item := func(label string) string {
+		return `{"schemaVersion":2,"id":"raw","points":[],"offers":[{"id":"cost","kind":"item","label":"` + label + `","protocol":"host/status-item@1","requests":["plugin"],"order":101}],"bindings":[{"offer":"cost","target":"host/status-bar"}]}`
+	}
+	_, err := pm.InstallPluginFromPath(extensionPackage(t, "raw", item("Cost \xff")))
+	require.NoError(t, err)
+
+	raw := listedPlugin(t, pm, "raw")
+	require.NotNil(t, raw.Extension)
+	require.Empty(t, raw.Extension.Manifest)
+	require.Equal(t, "extensions.v2.json could not be read.", raw.Extension.Error)
+
+	// Nothing was pinned for the load: the file made right is read, and held to the rules of the host.
+	require.NoError(t, pm.pluginsRoot.WriteFile("raw/assets/extensions.v2.json", []byte(item("Cost")), 0644))
+	require.Equal(t, item("Cost"), listedPlugin(t, pm, "raw").Extension.Manifest)
+}
+
+// What the host's rules or a later host would make of a part of a manifest is the window's to leave out: the manifest is published as it is. The digest it pinned stays
+// pinned, so other bytes under the same load are no manifest.
+func TestAManifestWithPartsTheHostDoesNotTakeIsPublishedAsItIs(t *testing.T) {
+	pm := newTestManager(t)
+	item := func(more string) string {
+		return `{"schemaVersion":2,"id":"later","points":[],"offers":[{"id":"cost","kind":"item","label":"Cost","protocol":"host/status-item@1","requests":["plugin"]` + more +
 			`}],"bindings":[{"offer":"cost","target":"host/status-bar"}]}`
 	}
-	for id, manifest := range map[string]string{"good": item("good", `,"order":10`), "bad": item("bad", `,"order":101`)} {
-		_, err := pm.InstallPluginFromPath(extensionPackage(t, id, manifest))
-		require.NoError(t, err)
-	}
+	_, err := pm.InstallPluginFromPath(extensionPackage(t, "later", item(`,"order":101,"badge":1`)))
+	require.NoError(t, err)
 
-	good := listedPlugin(t, pm, "good")
-	require.NotNil(t, good.Extension)
-	require.Empty(t, good.Extension.Error)
-	require.Equal(t, item("good", `,"order":10`), good.Extension.Manifest)
+	listed := listedPlugin(t, pm, "later")
+	require.NotNil(t, listed.Extension)
+	require.Empty(t, listed.Extension.Error)
+	require.Equal(t, item(`,"order":101,"badge":1`), listed.Extension.Manifest)
 
-	bad := listedPlugin(t, pm, "bad")
-	require.NotNil(t, bad.Extension)
-	require.NotEmpty(t, bad.Extension.Generation)
-	require.Empty(t, bad.Extension.Manifest)
-	require.Equal(t, `Extension manifest order of offer "cost": expected a whole number from 0 to 100`, bad.Extension.Error)
-
-	require.NoError(t, pm.pluginsRoot.WriteFile("bad/assets/extensions.v1.json", []byte(item("bad", "")), 0644))
-	changed := listedPlugin(t, pm, "bad")
+	require.NoError(t, pm.pluginsRoot.WriteFile("later/assets/extensions.v2.json", []byte(item("")), 0644))
+	changed := listedPlugin(t, pm, "later")
 	require.NotNil(t, changed.Extension)
 	require.Empty(t, changed.Extension.Manifest)
-	require.Equal(t, "extensions.v1.json changed. Reload the plugin to publish it.", changed.Extension.Error)
+	require.Equal(t, "extensions.v2.json changed. Reload the plugin to publish it.", changed.Extension.Error)
 }
 
 func TestExtensionAssetReadIsBoundedAndContained(t *testing.T) {
@@ -392,7 +410,7 @@ func TestExtensionAssetReadIsBoundedAndContained(t *testing.T) {
 	})
 	t.Run("a FIFO", func(t *testing.T) {
 		pm, generation := fresh(t)
-		for _, name := range []string{"views.js", "extensions.v1.json"} {
+		for _, name := range []string{"views.js", "extensions.v2.json"} {
 			member := pm.pluginsRoot.ResolvePath("flux/assets/" + name)
 			require.NoError(t, os.Remove(member))
 			if err := makeFIFO(member); err != nil {
@@ -503,7 +521,7 @@ func TestExtensionSourceFollowsAnArchiveUpdate(t *testing.T) {
 	})
 	_, err := pm.InstallPluginFromPath(writeTestTarball(t, []tarEntry{
 		{name: "plugin.yaml", mode: 0644, body: uiOnlyYaml},
-		{name: "assets/extensions.v1.json", mode: 0644, body: extensionManifestFor("flux")},
+		{name: "assets/extensions.v2.json", mode: 0644, body: extensionManifestFor("flux")},
 		{name: "assets/extensions.js", mode: 0644, body: extensionTestFeatures},
 		{name: "assets/views.js", mode: 0644, body: extensionViewsFor("flux") + "\n/* second */"},
 	}))
@@ -522,7 +540,7 @@ func TestExtensionSourceFollowsAnArchiveRollback(t *testing.T) {
 	pm := newTestManager(t)
 	installPluginFixture(t, pm, "flux", []string{"resource", "ui"}, true)
 	require.NoError(t, pm.pluginsRoot.MkdirAll("flux/assets", 0755))
-	require.NoError(t, pm.pluginsRoot.WriteFile("flux/assets/extensions.v1.json", []byte(extensionManifestFor("flux")), 0644))
+	require.NoError(t, pm.pluginsRoot.WriteFile("flux/assets/extensions.v2.json", []byte(extensionManifestFor("flux")), 0644))
 	require.NoError(t, pm.pluginsRoot.WriteFile("flux/assets/views.js", []byte("original module"), 0644))
 	pm.backendFactory = func(metadata config.PluginMeta, _ string) (plugintypes.PluginBackend, error) {
 		if metadata.Version == "0.4.0" {
@@ -543,7 +561,7 @@ func TestExtensionSourceFollowsAnArchiveRollback(t *testing.T) {
 	})
 	_, err = pm.InstallPluginFromPath(writeTestTarball(t, []tarEntry{
 		{name: "plugin.yaml", mode: 0644, body: "id: flux\nversion: 0.4.0\ncapabilities: [resource, ui]\n"},
-		{name: "assets/extensions.v1.json", mode: 0644, body: extensionManifestFor("flux")},
+		{name: "assets/extensions.v2.json", mode: 0644, body: extensionManifestFor("flux")},
 		{name: "assets/views.js", mode: 0644, body: "candidate module"},
 		{name: "bin/", mode: 0755, dir: true},
 		{name: "bin/plugin", mode: 0755, body: "candidate executable"},
@@ -588,4 +606,25 @@ func TestUnpackPluginArchiveChecksTheVerifiedDigest(t *testing.T) {
 	err = unpackPluginArchive(archive, t.TempDir(), strings.Repeat("a", sha256.Size*2), nil)
 	require.ErrorContains(t, err, "does not match the reviewed package")
 	require.NoError(t, unpackPluginArchive(archive, t.TempDir(), "", nil), "an archive that was not downloaded has no digest to check")
+}
+
+// A package that ships only the manifest of extensions v1 offers nothing to this host: that is said of it, and its page is what it was.
+func TestAPackageBuiltOnExtensionsV1IsToldToRebuild(t *testing.T) {
+	pm := newTestManager(t)
+	for id, entries := range map[string][]tarEntry{"paged": {{name: "assets/entry.js", mode: 0644, body: "page"}}, "route-less": nil} {
+		all := append([]tarEntry{
+			{name: "plugin.yaml", mode: 0644, body: strings.Replace(uiOnlyYaml, "id: flux", "id: "+id, 1)},
+			{name: "assets/extensions.v1.json", mode: 0644, body: `{"schemaVersion":1}`},
+		}, entries...)
+		_, err := pm.InstallPluginFromPath(writeTestTarball(t, all))
+		require.NoError(t, err)
+
+		row := listedPlugin(t, pm, id)
+		require.NotNil(t, row.HasPage, id)
+		require.Equal(t, id == "paged", *row.HasPage, id)
+		require.NotNil(t, row.Extension, id)
+		require.NotEmpty(t, row.Extension.Generation, id)
+		require.Empty(t, row.Extension.Manifest, id)
+		require.Equal(t, "Built on extensions v1. Rebuild it for v2.", row.Extension.Error, id)
+	}
 }

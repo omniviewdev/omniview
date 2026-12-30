@@ -640,6 +640,12 @@ func (j *leaseJournal) listIn(ctx context.Context, view *OwnerRecords) ([]*journ
 	if err != nil {
 		return nil, err
 	}
+	return journalEntriesOf(summaries), nil
+}
+
+// journalEntriesOf is the entries of the journal among the host's records that were listed, oldest first, with no secret: a record that is not
+// an entry of the journal, one that fails authentication and one that this host cannot read are not among them.
+func journalEntriesOf(summaries []credentialstore.Summary) []*journalEntry {
 	var entries []*journalEntry
 	for _, summary := range summaries {
 		operation, named := journalOperationOf(summary.ID)
@@ -659,7 +665,7 @@ func (j *leaseJournal) listIn(ctx context.Context, view *OwnerRecords) ([]*journ
 		}
 		return strings.Compare(a.operation, b.operation)
 	})
-	return entries, nil
+	return entries
 }
 
 // countLive is how many of the entries are live.

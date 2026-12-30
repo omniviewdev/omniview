@@ -140,6 +140,21 @@ func verifyPNPMToolchain(tool pnpmToolchain) error {
 // Never pass that bin to Node or ask Corepack to install another manager.
 // Explicit configuration names one executable, not a shell command or shim.
 func (g *BuildGraph) resolveNativePNPM(ctx context.Context, pin string) (string, error) {
+	actual, err := nativePNPMExecutable(pin)
+	if err != nil {
+		return "", err
+	}
+	raw, err := g.commandWithEnvironment(ctx, g.workspace.Root, []string{"pnpm_config_pm_on_fail=error"}, actual, "--version")
+	if err != nil {
+		return "", fmt.Errorf("cannot attest installed native pnpm %s: %w", pin, err)
+	}
+	if strings.TrimSpace(string(raw)) != pin {
+		return "", fmt.Errorf("native pnpm version mismatch: selected %s (untrusted executable output withheld)", pin)
+	}
+	return actual, nil
+}
+
+func nativePNPMExecutable(pin string) (string, error) {
 	selected := os.Getenv("OMNIVIEW_PNPM_EXECUTABLE")
 	explicit := selected != ""
 	if !explicit {
@@ -190,13 +205,6 @@ func (g *BuildGraph) resolveNativePNPM(ctx context.Context, pin string) (string,
 		header != "\xca\xfe\xba\xbf" && header != "\xbf\xba\xfe\xca" {
 		return "", fmt.Errorf("selected pnpm must be its native executable, not a script or Corepack shim: %s", actual)
 	}
-	raw, err := g.commandWithEnvironment(ctx, g.workspace.Root, []string{"pnpm_config_pm_on_fail=error"}, actual, "--version")
-	if err != nil {
-		return "", fmt.Errorf("cannot attest installed native pnpm %s: %w", pin, err)
-	}
-	if strings.TrimSpace(string(raw)) != pin {
-		return "", fmt.Errorf("native pnpm version mismatch: selected %s (untrusted executable output withheld)", pin)
-	}
 	return actual, nil
 }
 
@@ -216,6 +224,11 @@ const compositionInstallEnvironment = "OMNIVIEW_PNPM_COMPOSITION_INSTALL"
 const launcherDependencyWriteGuard = `const dependencyWriteCommands = new Set(['add', 'approve-builds', 'ci', 'clean-install', 'dedupe', 'deploy', 'fetch', 'i', 'import', 'install', 'install-test', 'it', 'link', 'ln', 'patch-commit', 'patch-remove', 'prune', 'rb', 'rebuild', 'remove', 'rm', 'un', 'uni', 'uninstall', 'unlink', 'up', 'update', 'upgrade']);
 const optionsWithValues = new Set(['-C', '--dir', '-F', '--filter', '--filter-prod', '--reporter', '--loglevel', '--test-pattern', '--changed-files-ignore-pattern', '--workspace-concurrency']);
 const requestedArgs = process.argv.slice(2);
+const protectedSetting = /^--(?:config[.-])?(?:workspace[-_]?dir|verify[-_]?deps[-_]?before[-_]?run)(?:=|$)/i;
+if (requestedArgs.some(arg => protectedSetting.test(arg))) {
+  console.error('The managed pnpm launcher fixes the workspace directory and requires dependency verification. Use workspace pnpm-lock for canonical lock updates.');
+  process.exit(1);
+}
 let requestedCommand;
 for (let i = 0; i < requestedArgs.length; i++) {
   if (optionsWithValues.has(requestedArgs[i])) { i++; continue; }
@@ -224,7 +237,7 @@ for (let i = 0; i < requestedArgs.length; i++) {
   break;
 }
 if (dependencyWriteCommands.has(requestedCommand) && env.` + compositionInstallEnvironment + ` !== '1') {
-  console.error('pnpm ' + requestedCommand + ' would rewrite node_modules that the Omniview workspace supervisor owns in ' + workspaceRoot + '. Change dependencies through the workspace lifecycle (omniview-dev workspace refresh), and run tools from node_modules/.bin.');
+  console.error('This pnpm launcher is bound to the Omniview workspace ' + workspaceRoot + ' even outside its directory. It cannot update canonical locks, even with --lockfile-only. After editing manifests, preview with omniview-dev workspace pnpm-lock --consumer <relative-directory>. Use omniview-dev workspace refresh for managed installs only. For independent packaging use standalone pinned pnpm outside the workspace with workspace overrides cleared. Global pnpm is not guarded.');
   process.exit(1);
 }
 `

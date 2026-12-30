@@ -13,6 +13,7 @@ func catalogSpec() spec {
 		label: "List what is recorded",
 		description: "List the resource types, relationships and label keys recorded for the connections you may read, with how many of each. " +
 			"Use it to learn the names that the other graph tools take.",
+		keywords:  []string{"catalog", "schema", "links", "labels", "discover"},
 		operation: graphquery.OperationCatalog,
 		params: closed(map[string]sdkaction.SchemaProperty{
 			argConnections: connectionsSchema("The connections to list. Omit for every connection the session may read. " +

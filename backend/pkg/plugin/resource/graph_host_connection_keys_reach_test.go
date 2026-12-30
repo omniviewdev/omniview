@@ -16,6 +16,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/hostgraph"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/links"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -256,13 +257,13 @@ func TestHostConnectionsConfiguredKeysReachDecidesBeforeTheBoundAndBuildsNothing
 // closed when the plugin is absent.
 func TestKeyRulesConfiguredKeysReachNothingForAPluginThatIsAbsent(t *testing.T) {
 	catalog := newGraphKeyCatalog(newIngestSink(), logging.NewNop())
-	held := map[ingestConnectionKey][]string{{pluginID: "acme", connection: "north"}: {link.KindHTTPOrigin, link.KindX509SPKI}}
+	held := map[ingestConnectionKey]configuredKinds{{pluginID: "acme", connection: "north"}: holding(link.KindHTTPOrigin, link.KindX509SPKI)}
 	catalog.replaceConfigured("acme", held)
 	require.Equal(t, []string{pairRuleName}, ruleNames(catalog.rules()))
 
 	catalog.replaceConfigured("widgets", held)
 	assert.Equal(t, []string{pairRuleName}, ruleNames(catalog.rules()), "a listing of one plugin sets what the connections of that plugin hold and of no other")
-	catalog.replaceConfigured("acme", map[ingestConnectionKey][]string{{pluginID: "widgets", connection: "gear"}: {link.KindHTTPOrigin, link.KindX509SPKI}})
+	catalog.replaceConfigured("acme", map[ingestConnectionKey]configuredKinds{{pluginID: "widgets", connection: "gear"}: holding(link.KindHTTPOrigin, link.KindX509SPKI)})
 	assert.Empty(t, catalog.rules(), "and a connection that the listing does not name holds nothing, so that what a name does not say is not in force")
 }
 
@@ -311,6 +312,9 @@ func newConnectionNodeWorld(t *testing.T, connectionKeys []link.ConnectionKey) *
 		func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil }, windows.WindowRealm, boundary, rig.settings, rig.ingest, logging.NewNop(),
 	)
 	address := resourcev2.ResourceAddress{Provider: "widgets", Authority: "authority-of-z", Type: "clusters", Scope: nil, ID: "edge-cluster"}
+	index := links.New(links.DefaultLimits())
+	t.Cleanup(index.Close)
+	rig.ingest.SetLinks(index)
 	return &connectionNodeWorld{
 		hub:    NewGraphHub(rig.sink, admission, policy, nil),
 		target: graphquery.Target{PluginID: "widgets", Route: resourcev2.AccessRoute{Connection: "z"}, Reference: &resourcev2.ResourceReference{Address: address, Incarnation: nil}},
@@ -438,7 +442,7 @@ func TestKeyKindsToldToACallerCountConfiguredKeysOnlyForTheConnectionsOfItsReach
 		return names
 	}
 	catalog := newGraphKeyCatalog(newIngestSink(), logging.NewNop())
-	catalog.replaceConfigured("", map[ingestConnectionKey][]string{north: {link.KindHTTPOrigin, link.KindX509SPKI}, south: {link.KindAWSAccount}})
+	catalog.replaceConfigured("", map[ingestConnectionKey]configuredKinds{north: holding(link.KindHTTPOrigin, link.KindX509SPKI), south: holding(link.KindAWSAccount)})
 
 	assert.Equal(t, []string{link.KindHTTPOrigin, link.KindX509SPKI}, named(catalog.kinds([]access.Key{host, northKey})), "the host is told the kinds that the keys of a connection of its reach hold")
 	assert.Equal(t, []string{link.KindAWSAccount, link.KindHTTPOrigin, link.KindX509SPKI}, named(catalog.kinds([]access.Key{host, northKey, southKey})), "and merges them over the connections of its reach")

@@ -1,0 +1,102 @@
+{
+  "note": "Written by hand. What the declarations of links need of the Kubernetes objects of the estate that the fixture (graphhistorytest/testdata/estate-eks-small/kubernetes/objects.json, which belongs to the history seam and is only read) does not hold: a Service says its type, since the plugin reads the keys of a Service of type LoadBalancer only; and objects that the three faults of the first declarations need, and the objects of the controllers of the cluster network. Each patch is a JSON merge patch (RFC 7386) of the object of the fixture that it names; each addition is an object of its own. Every value is made up: the account, the cluster and the identifiers are those of the synthetic estate.",
+  "patches": [
+    {
+      "id": "kubernetes/k8s:/services/edge",
+      "merge": {"spec": {"type": "LoadBalancer"}}
+    },
+    {
+      "id": "kubernetes/k8s:/services/legacy",
+      "merge": {"spec": {"type": "LoadBalancer"}}
+    }
+  ],
+  "additions": [
+    {
+      "plugin": "kubernetes",
+      "type": "k8s:/services",
+      "name": "stale",
+      "scope": {"namespace": "shop"},
+      "why": "a ClusterIP Service that kept the annotations and the status of the load balancer it had before it was changed: it refers to nothing",
+      "body": {
+        "metadata": {
+          "name": "stale",
+          "namespace": "shop",
+          "annotations": {
+            "service.beta.kubernetes.io/aws-load-balancer-security-groups": "sg-0a1b2c3d4e5f60004",
+            "service.beta.kubernetes.io/aws-load-balancer-ssl-cert": "arn:aws:acm:eu-west-1:111122223333:certificate/11111111-2222-3333-4444-555555555555"
+          }
+        },
+        "spec": {"type": "ClusterIP", "clusterIP": "10.100.7.7"},
+        "status": {"loadBalancer": {"ingress": [{"hostname": "k8s-bare-9f8e7d6c5b-0987654321.eu-west-1.elb.amazonaws.com"}]}}
+      }
+    },
+    {
+      "plugin": "kubernetes",
+      "type": "k8s:/services",
+      "name": "upper",
+      "scope": {"namespace": "shop"},
+      "why": "a security group written with an upper-case prefix, which the load balancer controller reads as a name: it joins no group",
+      "body": {
+        "metadata": {
+          "name": "upper",
+          "namespace": "shop",
+          "annotations": {
+            "service.beta.kubernetes.io/aws-load-balancer-security-groups": "SG-0a1b2c3d4e5f60004"
+          }
+        },
+        "spec": {"type": "LoadBalancer"}
+      }
+    },
+    {
+      "plugin": "kubernetes",
+      "type": "k8s:/services",
+      "name": "dual",
+      "scope": {"namespace": "shop"},
+      "why": "a load balancer that the status names by its dual-stack alias: it joins the load balancer of the bare Ingress",
+      "body": {
+        "metadata": {"name": "dual", "namespace": "shop"},
+        "spec": {"type": "LoadBalancer"},
+        "status": {"loadBalancer": {"ingress": [{"hostname": "dualstack.k8s-bare-9f8e7d6c5b-0987654321.eu-west-1.elb.amazonaws.com"}]}}
+      }
+    },
+    {
+      "plugin": "kubernetes",
+      "type": "k8s:/services",
+      "name": "faraway",
+      "scope": {"namespace": "shop"},
+      "why": "a certificate named by the ARN of the estate's certificate in another region: the identifier is the same and the ARN is not, so it joins nothing",
+      "body": {
+        "metadata": {
+          "name": "faraway",
+          "namespace": "shop",
+          "annotations": {
+            "service.beta.kubernetes.io/aws-load-balancer-ssl-cert": "arn:aws:acm:us-east-1:111122223333:certificate/11111111-2222-3333-4444-555555555555"
+          }
+        },
+        "spec": {"type": "LoadBalancer"}
+      }
+    },
+    {
+      "plugin": "kubernetes",
+      "type": "k8s:crd.k8s.amazonaws.com/eniconfigs",
+      "name": "eu-west-1a",
+      "scope": {},
+      "why": "the pod network of one zone: a subnet that the estate does not list, and the security group of the node group's instances",
+      "body": {
+        "metadata": {"name": "eu-west-1a"},
+        "spec": {"subnet": "subnet-0a1b2c3d4e5f60001", "securityGroups": ["sg-0a1b2c3d4e5f60005"]}
+      }
+    },
+    {
+      "plugin": "kubernetes",
+      "type": "k8s:vpcresources.k8s.aws/securitygrouppolicies",
+      "name": "web",
+      "scope": {"namespace": "shop"},
+      "why": "the security groups of the pods of one workload: one by identifier, and one by a name, which is no key",
+      "body": {
+        "metadata": {"name": "web", "namespace": "shop"},
+        "spec": {"podSelector": {"matchLabels": {"app": "web"}}, "securityGroups": {"groupIds": ["sg-0a1b2c3d4e5f60004", "web-pods"]}}
+      }
+    }
+  ]
+}

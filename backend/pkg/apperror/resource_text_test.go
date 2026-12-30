@@ -68,18 +68,18 @@ type kubernetesCase struct {
 // object. The request id is the host's, here fixed.
 var kubernetesCases = []kubernetesCase{
 	{"NOT_FOUND", codes.NotFound, "The requested resource or API group was not found.",
-		`{"type":"omniview:resource/not-found","title":"Not found","status":404,"detail":"The requested resource or API group was not found.","code":"NOT_FOUND","requestId":"req-1","recovery":"none"}`,
-		`{"type":"omniview:resource/not-found","title":"Not found","status":404,"detail":"The requested resource was not found.","code":"NOT_FOUND","requestId":"req-1","recovery":"none"}`},
+		`{"type":"omniview:resource/not-found","title":"Not found","status":404,"detail":"The requested resource or API group was not found.","code":"NOT_FOUND","class":"invalid","requestId":"req-1","recovery":"none"}`,
+		`{"type":"omniview:resource/not-found","title":"Not found","status":404,"detail":"The requested resource was not found.","code":"NOT_FOUND","class":"invalid","requestId":"req-1","recovery":"none"}`},
 	{"FORBIDDEN", codes.PermissionDenied, "You do not have permission to perform this resource operation.",
 		// A denial always speaks with the host's words.
-		`{"type":"omniview:resource/forbidden","title":"Access denied","status":403,"detail":"The operation is not permitted.","code":"FORBIDDEN","requestId":"req-1","recovery":"none"}`,
-		`{"type":"omniview:resource/forbidden","title":"Access denied","status":403,"detail":"The operation is not permitted.","code":"FORBIDDEN","requestId":"req-1","recovery":"none"}`},
+		`{"type":"omniview:resource/forbidden","title":"Access denied","status":403,"detail":"The operation is not permitted.","code":"FORBIDDEN","class":"denied","requestId":"req-1","recovery":"none"}`,
+		`{"type":"omniview:resource/forbidden","title":"Access denied","status":403,"detail":"The operation is not permitted.","code":"FORBIDDEN","class":"denied","requestId":"req-1","recovery":"none"}`},
 	{"CONFLICT", codes.Aborted, "The resource operation conflicts with the current cluster state.",
-		`{"type":"omniview:resource/conflict","title":"Conflict","status":409,"detail":"The resource operation conflicts with the current cluster state.","code":"CONFLICT","requestId":"req-1","recovery":"refreshContract"}`,
-		`{"type":"omniview:resource/conflict","title":"Conflict","status":409,"detail":"The operation conflicts with current state.","code":"CONFLICT","requestId":"req-1","recovery":"refreshContract"}`},
+		`{"type":"omniview:resource/conflict","title":"Conflict","status":409,"detail":"The resource operation conflicts with the current cluster state.","code":"CONFLICT","class":"retrying","requestId":"req-1","recovery":"refreshContract"}`,
+		`{"type":"omniview:resource/conflict","title":"Conflict","status":409,"detail":"The operation conflicts with current state.","code":"CONFLICT","class":"retrying","requestId":"req-1","recovery":"refreshContract"}`},
 	{"TIMEOUT", codes.DeadlineExceeded, "The cluster did not complete the request in time.",
-		`{"type":"omniview:resource/timeout","title":"Timed out","status":408,"detail":"The cluster did not complete the request in time.","code":"TIMEOUT","requestId":"req-1","recovery":"none"}`,
-		`{"type":"omniview:resource/timeout","title":"Timed out","status":408,"detail":"The operation exceeded its deadline.","code":"TIMEOUT","requestId":"req-1","recovery":"none"}`},
+		`{"type":"omniview:resource/timeout","title":"Timed out","status":408,"detail":"The cluster did not complete the request in time.","code":"TIMEOUT","class":"offline","requestId":"req-1","recovery":"none"}`,
+		`{"type":"omniview:resource/timeout","title":"Timed out","status":408,"detail":"The operation exceeded its deadline.","code":"TIMEOUT","class":"offline","requestId":"req-1","recovery":"none"}`},
 }
 
 func TestKubernetesStyleErrorsReachTheUI(t *testing.T) {
@@ -109,7 +109,7 @@ func TestTheActionPlaceholderIsNotASentence(t *testing.T) {
 // Whatever a plugin says, these classes speak with the host's words and nothing of
 // the plugin's reaches the envelope.
 func TestHostOwnedClassesNeverShowProviderText(t *testing.T) {
-	for _, code := range []string{"FORBIDDEN", "UNAUTHORIZED", "INTERNAL", "PROVIDER_ERROR", "CANCELLED", CodeDeclined, "GRANT_DENIED", "DELEGATION_NOT_ACTIVE", "OWNER_UNAVAILABLE", "CONNECTION_NOT_STARTED", "A_CLASS_THAT_DOES_NOT_EXIST"} {
+	for _, code := range []string{"FORBIDDEN", "UNAUTHORIZED", "INTERNAL", "PROVIDER_ERROR", "CANCELLED", CodeDeclined, CodeConfirmationUnavailable, "GRANT_DENIED", "DELEGATION_NOT_ACTIVE", "OWNER_UNAVAILABLE", "CONNECTION_NOT_STARTED", "A_CLASS_THAT_DOES_NOT_EXIST"} {
 		t.Run(code, func(t *testing.T) {
 			for name, err := range map[string]error{
 				"the SDK client": grpcplugin.ResourceDomainError(pluginStatus(t, codes.Internal, code, "PLUGIN-SENTENCE")),
@@ -191,5 +191,24 @@ func TestHostAuthoredDetailIsHeldToTheSameGate(t *testing.T) {
 	fine := New(TypeConnectionFailed, 503, "Source unavailable", "The connection is not started.")
 	if got := ForResource(fine, "req-1"); got.Detail != "The connection is not started." {
 		t.Fatalf("detail %q", got.Detail)
+	}
+}
+
+// Only the host says that it could not ask: an AppError that a provider in the host's process built with the code carries no mark of the host's, and is a fault of the provider's.
+func TestAProviderCannotSayThatTheHostCouldNotAskWithAnAppError(t *testing.T) {
+	got := ForResource(&AppError{Code: CodeConfirmationUnavailable, Title: "PLUGIN-TITLE", Detail: "PLUGIN-SENTENCE"}, "request-1")
+	if got.Code != "INTERNAL" || strings.Contains(got.Title+got.Detail, "PLUGIN") {
+		t.Fatalf("published %q: %q %q", got.Code, got.Title, got.Detail)
+	}
+}
+
+// The host says itself what an end that nobody could be asked about would have ended.
+func TestTheHostSaysWhatAnUnaskedEndWouldHaveEnded(t *testing.T) {
+	got := ForResource(ConfirmationUnavailableOver("1 terminal, 2 port forwards"), "request-1")
+	if want := "The question could not be shown, so nothing was done: it would have ended 1 terminal, 2 port forwards."; got.Code != CodeConfirmationUnavailable || got.Detail != want {
+		t.Fatalf("published %q: %q", got.Code, got.Detail)
+	}
+	if got = ForResource(ConfirmationUnavailable(), "request-1"); got.Detail != "The question could not be shown." {
+		t.Fatalf("published %q", got.Detail)
 	}
 }

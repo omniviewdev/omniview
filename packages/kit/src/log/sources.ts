@@ -30,7 +30,15 @@ import type { LogFeedDimension, LogFeedSource, LogHue } from './types';
  * The hues of the series, in the order a new value takes them. Owner decision D9: the hues that double as status roles (green for success, amber for a warning, red for an error, gray for the absence of one) come last,
  * so a log of a few sources draws none of them. The mock's own order (`SRC_COLORS`, shell-panel.js 332: blue, green, amber, purple, cyan, red, gray) put three of them second, third and sixth: a mock erratum.
  */
-export const SOURCE_HUES: readonly LogHue[] = ['blue', 'purple', 'cyan', 'green', 'amber', 'red', 'gray'];
+export const SOURCE_HUES: readonly LogHue[] = [
+  'blue',
+  'purple',
+  'cyan',
+  'green',
+  'amber',
+  'red',
+  'gray',
+];
 
 /** What stands between the values of the dimensions in what a column says. */
 const JOINER = ' · ';
@@ -40,6 +48,24 @@ const SEPARATORS = '-_./:';
 
 /** The fewest characters a value keeps when the column leaves a start out of it: a rest that is shorter (`1`, `02`) tells nothing without the words before it. */
 const LEAST_KEPT = 4;
+
+/** The longest end that a row keeps of a source's words: a longer one fills the cell, and leaves nothing of the start (`primary-0` and `replica-0` would both say `0`). */
+const MOST_KEPT = 16;
+
+/**
+ * How many characters at the end of a source's words stay whole when a row cuts them: from the last word of its first value on. Two instances of one set differ there and nowhere before it. Undefined for the words of one value, or of a
+ * first value that is one word, and for an end that is too long to keep: the end that any name keeps does.
+ */
+export function wholeEnd(text: string): number | undefined {
+  const first = text.indexOf(JOINER);
+  let from = first;
+  while (from > 0 && !SEPARATORS.includes(text.charAt(from - 1))) {
+    from -= 1;
+  }
+
+  const kept = Array.from(text.slice(from)).length;
+  return from > 0 && kept <= MOST_KEPT ? kept : undefined;
+}
 
 /** A source as a row draws it. The same object for a source until what a row says of it changes: a row compares it by identity, so a flush that appends lines changes no row that was there (HLT-2). */
 export type SourceTag = {
@@ -93,7 +119,10 @@ type Earlier = {
 export const NO_VALUES: Readonly<Record<string, string>> = Object.freeze({});
 
 /** The value a source has for a key: undefined when it has none or an empty one. */
-function valueOf(labels: Readonly<Record<string, string>> | undefined, key: string): string | undefined {
+function valueOf(
+  labels: Readonly<Record<string, string>> | undefined,
+  key: string,
+): string | undefined {
   if (labels === undefined || !Object.hasOwn(labels, key)) {
     return undefined;
   }
@@ -110,18 +139,25 @@ function nameOf(source: LogFeedSource): string {
 /** The values a source the feed lists has for the dimensions: its labels when they are a record, and nothing otherwise (a Go nil map reaches a view as null). */
 function labelsOf(source: LogFeedSource): Readonly<Record<string, string>> | undefined {
   const labels: unknown = source.labels;
-  return typeof labels === 'object' && labels !== null && !Array.isArray(labels) ? (labels as Readonly<Record<string, string>>) : undefined;
+  return typeof labels === 'object' && labels !== null && !Array.isArray(labels)
+    ? (labels as Readonly<Record<string, string>>)
+    : undefined;
 }
 
 /** Whether two sources have the same values of the dimensions. */
-function sameValues(a: Readonly<Record<string, string>> | undefined, b: Readonly<Record<string, string>> | undefined): boolean {
+function sameValues(
+  a: Readonly<Record<string, string>> | undefined,
+  b: Readonly<Record<string, string>> | undefined,
+): boolean {
   if (a === b) {
     return true;
   }
 
   const left = Object.entries(a ?? {});
   const right = b ?? {};
-  return left.length === Object.keys(right).length && left.every(([key, value]) => right[key] === value);
+  return (
+    left.length === Object.keys(right).length && left.every(([key, value]) => right[key] === value)
+  );
 }
 
 /** The longest start that two texts have in common. */
@@ -372,7 +408,11 @@ export class LogSources {
   memory(): ReadonlyMap<string, SourceMemory> {
     const memory = new Map<string, SourceMemory>();
     for (const known of this.order) {
-      memory.set(known.id, { label: known.label, labels: known.labels ?? NO_VALUES, says: known.says });
+      memory.set(known.id, {
+        label: known.label,
+        labels: known.labels ?? NO_VALUES,
+        says: known.says,
+      });
     }
 
     for (const [id, was] of this.earlier) {
@@ -452,14 +492,20 @@ export class LogSources {
    * in the log). A source listed as `available` is in the catalog and not selected: it is not heard of until its state moves on or a line names it (and then it has the name and values this listing gave it). The same
    * list and declaration read again change nothing. Returns whether anything a row draws changed.
    */
-  learn(list: readonly LogFeedSource[] | undefined, dimensions?: readonly LogFeedDimension[]): boolean {
+  learn(
+    list: readonly LogFeedSource[] | undefined,
+    dimensions?: readonly LogFeedDimension[],
+  ): boolean {
     if (list === undefined || (list === this.listed && dimensions === this.declared)) {
       return false;
     }
 
     this.listed = list;
     this.declared = dimensions;
-    this.declaredKeys = dimensions === undefined || dimensions.length === 0 ? undefined : dimensions.map((dimension) => dimension.key);
+    this.declaredKeys =
+      dimensions === undefined || dimensions.length === 0
+        ? undefined
+        : dimensions.map((dimension) => dimension.key);
     this.listing_.clear();
     for (const source of list) {
       if (source.id === '') {
@@ -486,7 +532,12 @@ export class LogSources {
   private hear(id: string): Known {
     const listed = this.listing_.get(id);
     const was = this.earlier.get(id);
-    const known = this.register(id, listed === undefined ? (was?.label ?? id) : nameOf(listed), listed === undefined ? was?.labels : labelsOf(listed), true);
+    const known = this.register(
+      id,
+      listed === undefined ? (was?.label ?? id) : nameOf(listed),
+      listed === undefined ? was?.labels : labelsOf(listed),
+      true,
+    );
     this.refresh();
     return known;
   }
@@ -508,10 +559,24 @@ export class LogSources {
     }
   }
 
-  private register(id: string, label: string, labels: Readonly<Record<string, string>> | undefined, hued: boolean): Known {
+  private register(
+    id: string,
+    label: string,
+    labels: Readonly<Record<string, string>> | undefined,
+    hued: boolean,
+  ): Known {
     const slot = this.order.length + 1;
     const was = this.earlier.get(id);
-    const known: Known = { id, slot, label, labels, hued, tag: undefined, says: hued || was?.says === true, text: was?.says === true ? was.text : '' };
+    const known: Known = {
+      id,
+      slot,
+      label,
+      labels,
+      hued,
+      tag: undefined,
+      says: hued || was?.says === true,
+      text: was?.says === true ? was.text : '',
+    };
     this.known.set(id, known);
     this.order.push(known);
     // The values it has now are counted before the ones an earlier view knew of it are let go, so that a value it keeps is never out of the set.
@@ -541,7 +606,10 @@ export class LogSources {
   }
 
   /** Counts the values of a source's labels into the sets of their keys, or takes them out. */
-  private countValues(labels: Readonly<Record<string, string>> | undefined, how: 'add' | 'remove'): void {
+  private countValues(
+    labels: Readonly<Record<string, string>> | undefined,
+    how: 'add' | 'remove',
+  ): void {
     if (labels === undefined) {
       return;
     }
@@ -571,7 +639,9 @@ export class LogSources {
    * column says, and gives a new tag to each of those whose name, words or hue is not what its tag says. Returns whether any did (a source that is new has none, and does).
    */
   private refresh(): boolean {
-    this.varying = (this.declaredKeys ?? this.keysOfLabels()).filter((key) => this.valueSets.get(key)?.varies === true);
+    this.varying = (this.declaredKeys ?? this.keysOfLabels()).filter(
+      (key) => this.valueSets.get(key)?.varies === true,
+    );
     this.lefts = this.varying.map((key) => this.valueSets.get(key)?.prefix.length ?? 0);
     const hueBy = this.varying[0];
     if (hueBy !== this.hueBy) {
@@ -618,7 +688,10 @@ export class LogSources {
   private keysOfLabels(): readonly string[] {
     const keys: string[] = [];
     const seen = new Set<string>();
-    for (const labels of [...this.order.map((known) => known.labels), ...[...this.earlier.values()].map((was) => was.labels)]) {
+    for (const labels of [
+      ...this.order.map((known) => known.labels),
+      ...[...this.earlier.values()].map((was) => was.labels),
+    ]) {
       for (const key of labels === undefined ? [] : Object.keys(labels)) {
         if (!seen.has(key)) {
           seen.add(key);

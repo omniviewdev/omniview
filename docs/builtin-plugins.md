@@ -31,6 +31,24 @@ The current implementation covers infrastructure phases 1–4. The production ca
 9. Do not use Go shared-object plugins, reflection-based factories, global self-registration through `init`, hidden host imports, or a parallel internal SDK.
 10. In-process code shares host memory and crash fate. Subprocess execution is crash isolation, not an operating-system permission sandbox.
 
+## Credentials of a built-in
+
+Who can be bound a credential:
+
+| Who | How it declares slots | What a slot is bound for | How it reads the secret |
+|---|---|---|---|
+| A plugin process | The `credential` capability: its bind | A resource connection | The host attaches the credential to the running connection |
+| A built-in | `CatalogEntry.Credentials` in Go | An id of its own, such as a datasource | Its `CredentialPort`, at each request |
+
+A person binds both through the same credential service, and is asked for the same grant. For a built-in:
+
+- It declares slots that accept the SDK's canonical types. It has no types or issuers of its own, and neither the `resource` nor the `credential` capability.
+- It gets the port from its backend factory, one for each activation. The port answers nothing once that activation has ended, and no plugin process or frontend module can reach it.
+- It keeps no secret. An unbinding, a removed grant and a deleted credential take effect at the next request, with no restart.
+- It calls `Forget` before it deletes a datasource, so that a later one of the same id starts with no binding. A `Forget` that answers an error forgot nothing: the built-in keeps the removal pending and repeats it on the next activation's port before the id is used again. A disabled built-in keeps its bindings.
+- It reports no destination for a request, so a slot has no origin pin: a bound secret goes wherever the datasource that a person bound it for sends it. A lease that its issuer restricts to an audience is refused.
+- The grant is of a credential to the built-in, not to a datasource. A second datasource bound to a credential that is already granted raises no question, so the token goes to that datasource's address.
+
 ## Starting seams and constraints
 
 - `backend/pkg/plugin/types/backend.go`: shared backend and capability detection contracts.
@@ -39,10 +57,9 @@ The current implementation covers infrastructure phases 1–4. The production ca
 - `backend/pkg/plugin/resource/controller.go`: resource sources may expose `Close`; the resource controller already owns that cleanup.
 - `backend/pkg/plugin/exec/controller.go`: exec stop closes its provider. An aggregate backend must not automatically close every dispensed capability again.
 - SDK registration binds utility consumers to resource connection context. A direct provider map does not reproduce that binding by itself.
-- `ui/features/plugins/adapters/importPlugin.ts`: production SystemJS and development Vite module loading are separate from backend execution.
-- `ui/features/plugins/core/PluginService.ts`: common validation, extension registration, and contribution ordering must remain shared.
-- `ui/features/plugins/react/PluginServiceProvider.tsx`: currently starts `loadAll`; lazy module activation requires explicit work rather than assuming bundling makes it lazy.
-- `main.go`, `plugin_asset_handler.go`, and release workflows: host embeds its frontend; installed plugin assets come from profile storage. Built-in asset packaging needs an explicit production path.
+- `ui-next/plugins/loader/importBundle.ts`: an installed bundle and a development one load through SystemJS, separate from backend execution.
+- `ui-next/plugins/loader/pluginStore.ts`: reads the installed plugins, loads their interfaces and keeps their contributions; validation and ordering must remain shared.
+- `main.go`, `backend/host`, `backend/pkg/plugin/plugin_asset_handler.go`, and release workflows: host embeds its frontend; installed plugin assets come from profile storage. Built-in asset packaging needs an explicit production path.
 
 ## Code organization
 

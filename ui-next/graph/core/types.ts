@@ -1,4 +1,10 @@
-import type { CodeEditorMarker, RangePresetValue, TimeBand, TimeBucket, TimeSpan } from '@omniviewdev/kit';
+import type {
+  CodeEditorMarker,
+  RangePresetValue,
+  TimeBand,
+  TimeBucket,
+  TimeSpan,
+} from '@omniviewdev/kit';
 import type {
   GraphActionRun,
   GraphActionRunsResult,
@@ -10,9 +16,12 @@ import type {
   GraphCoverageRequest,
   GraphCoverageResult,
   GraphDiagnostic,
+  GraphExplainRequest,
+  GraphExplanation,
   GraphFindRequest,
   GraphHistoryInfo,
   GraphHistoryInfoRequest,
+  GraphLinkMode,
   GraphMatches,
   GraphNeighbourhood,
   GraphNeighbourhoodRequest,
@@ -27,7 +36,13 @@ import type {
   GraphHistoryResult,
   ResourceAddress,
 } from '@omniviewdev/runtime/models';
-import type { RecordedWhen, VersionDetail, VersionRows } from '@omniviewdev/runtime/api';
+import type {
+  GraphBinding,
+  RecordedWhen,
+  VersionDetail,
+  VersionRows,
+} from '@omniviewdev/runtime/api';
+import type { DataState, GraphLens } from '@omniviewdev/runtime/ui/v2';
 import type { Carrier } from './carriers';
 import type { ChangeRows, CompareData } from './compare';
 import type { Details, Gone } from './inspector';
@@ -57,13 +72,20 @@ export type HistoryPort = {
   readonly statement: (request: GraphStatementRequest) => Cancellable<GraphStatementResult>;
   /** What the history of the connection holds: its kinds, relationships and label keys, with how many of each. */
   readonly catalog: (request: GraphCatalogRequest) => Cancellable<GraphCatalogResult>;
+  /** Whether two resources of the connection are related, and by what: asked of the two ends of a relationship by a card that says why they are linked. The resources it names carry the authority that the read of the picture gave them, so no other is resolved for them. */
+  readonly explain?: (request: GraphExplainRequest) => Cancellable<GraphExplanation>;
 };
 
 /**
  * A resource a find matched: its address, the host's key for it (what the window's visual store is keyed by) and how it stands now compared with the time that was read: `live` when it still exists. `removed`: it did not exist at the time that
  * was read and had existed before (a find that asked for the removed resources): when its last state ended, as far as the history knows (`after`: the start of the gap it ended in, when the host noticed it only after a gap).
  */
-export type Found = { readonly address: ResourceAddress; readonly addressKey: string; readonly state: GraphHistoryNodeState; readonly removed: RecordedWhen | undefined };
+export type Found = {
+  readonly address: ResourceAddress;
+  readonly addressKey: string;
+  readonly state: GraphHistoryNodeState;
+  readonly removed: RecordedWhen | undefined;
+};
 
 /** What the page asks of a connection's plugin besides the history: the names of its kinds, from its catalog, by the type token the history names them with, and the provider that serves them (what the address of a resource names). */
 export type Kinds = { readonly provider: string; readonly names: ReadonlyMap<string, string> };
@@ -71,9 +93,33 @@ export type Kinds = { readonly provider: string; readonly names: ReadonlyMap<str
 export type KindsPort = (plugin: string, connection: string) => Cancellable<Kinds>;
 
 /** The timer the model runs on, so that a test chooses when it fires: one-shot only, since nothing the page reads is read by the clock. It answers the function that cancels it. */
-export type Timers = {
-  readonly after: (ms: number, run: () => void) => () => void;
+export type Timers = { readonly after: (ms: number, run: () => void) => () => void };
+
+/** What the hub says of a connection, as the page follows it: the answer changes when the host connects it, records it, clears it or records another kind of it. */
+export type InfoBinding = Extract<GraphBinding, { readonly read: 'info' }>;
+
+/** The changes of what the page shows, as the host tells them: the first page of the changes, and then each delta of the host's watch, in order. */
+export type FeedBinding = Extract<GraphBinding, { readonly read: 'changes' }>;
+
+/** The graph that shows now: the host reads it for the binding, once for a change, and tells an answer that differs. */
+export type NeighbourhoodBinding = Extract<GraphBinding, { readonly read: 'neighbourhood' }>;
+
+/** The history of the one resource the inspector is on: a change of it alone is what reads its versions again. */
+export type VersionsBinding = Extract<GraphBinding, { readonly read: 'history' }>;
+
+/**
+ * What the page asks the host to keep it told of while it is attached. The page binds each of them (`useGraphBinding`) and says what they answer (`GraphModel.hearInfo`, `hearFeed`, `hearGraph`, `hearDetails`): the model holds no watch, no follower and no timer of its own, and a page that is
+ * not attached follows nothing.
+ */
+export type Follows = {
+  readonly info: InfoBinding | undefined;
+  readonly feed: FeedBinding | undefined;
+  readonly graph: NeighbourhoodBinding | undefined;
+  readonly details: VersionsBinding | undefined;
 };
+
+/** What a binding says: its answer, and the one state it is in. */
+export type Heard<Answer> = { readonly data: Answer | undefined; readonly state: DataState };
 
 // ---- What the model tells the view ----
 
@@ -85,6 +131,8 @@ export type Choice = {
   readonly connected: boolean;
   /** A start of the connection is running, here or in another window. */
   readonly connecting: boolean;
+  /** It is disconnected, and nobody disconnected it: a page opened on it starts it. */
+  readonly stopped: boolean;
   /** The last start failed: the host's one line for it, empty when it gave none. Absent when the connection did not fail. */
   readonly failure: string | undefined;
   readonly recorded: boolean;
@@ -94,7 +142,12 @@ export type Choice = {
 export type ConnectionsView =
   | { readonly kind: 'loading' }
   | { readonly kind: 'failed' }
-  | { readonly kind: 'ready'; readonly choices: readonly Choice[]; readonly current: Choice | undefined; readonly nothingRecorded: boolean };
+  | {
+      readonly kind: 'ready';
+      readonly choices: readonly Choice[];
+      readonly current: Choice | undefined;
+      readonly nothingRecorded: boolean;
+    };
 
 /** Whether the history can be read for the connection, and why not when it cannot. */
 export type Access =
@@ -115,11 +168,18 @@ export type Access =
   | { readonly kind: 'clearing' }
   /** Recording is on, and the host follows no kind with this connection: each kind it planned is one it will not record, or one the connection's own access does not let it read. Nothing is recorded with the connection, and what other connections to the same system recorded is not read with it, so nothing will be shown until that changes. The kinds are listed with their state. */
   | { readonly kind: 'unrecordable'; readonly recording: GraphHistoryRecording }
-  | { readonly kind: 'ready'; readonly recording: GraphHistoryRecording; readonly historyStart: string; readonly depth: number };
+  | {
+      readonly kind: 'ready';
+      readonly recording: GraphHistoryRecording;
+      readonly historyStart: string;
+      readonly depth: number;
+    };
 
 /** What was read of the neighbourhood, and when. */
 export type GraphData = {
   readonly read: GraphNeighbourhood;
+  /** This answer includes a current status projection. Never infer it from facts on a retained or historical read. */
+  readonly liveStatus?: boolean;
   /** The instant it was read as of, or `undefined` for now. */
   readonly at: string | undefined;
   /** How long the host took, in milliseconds. */
@@ -188,7 +248,14 @@ export type FinderResults =
   | { readonly kind: 'idle' }
   | { readonly kind: 'waiting'; readonly state: GraphHistoryTypeState }
   | { readonly kind: 'loading' }
-  | { readonly kind: 'ready'; readonly found: readonly Found[]; readonly more: FinderMore; readonly coverage: GraphCoverage; readonly scanCut: boolean; readonly pages: number }
+  | {
+      readonly kind: 'ready';
+      readonly found: readonly Found[];
+      readonly more: FinderMore;
+      readonly coverage: GraphCoverage;
+      readonly scanCut: boolean;
+      readonly pages: number;
+    }
   | { readonly kind: 'failed'; readonly problem: Problem };
 
 export type FinderView = {
@@ -219,7 +286,12 @@ export type VersionsMore =
 export type VersionsView =
   | { readonly kind: 'idle' }
   | { readonly kind: 'loading' }
-  | { readonly kind: 'ready'; readonly versions: readonly GraphVersion[]; readonly more: VersionsMore; readonly scanCut: boolean }
+  | {
+      readonly kind: 'ready';
+      readonly versions: readonly GraphVersion[];
+      readonly more: VersionsMore;
+      readonly scanCut: boolean;
+    }
   | { readonly kind: 'failed'; readonly problem: Problem }
   /** The host has no history of this resource. */
   | { readonly kind: 'absent'; readonly problem: Problem };
@@ -235,13 +307,13 @@ export type GapsView =
 export type ActionsView =
   | { readonly kind: 'idle' | 'unavailable' | 'loading' | 'failed' }
   | {
-    readonly kind: 'ready';
-    readonly runs: readonly GraphActionRun[];
-    readonly more: 'end' | 'available' | 'reading' | 'failed';
-    /** Older pages are held until an explicit refresh or an invalidation of the read's scope. */
-    readonly browsing: boolean;
-    readonly refresh: 'idle' | 'reading' | 'failed';
-  };
+      readonly kind: 'ready';
+      readonly runs: readonly GraphActionRun[];
+      readonly more: 'end' | 'available' | 'reading' | 'failed';
+      /** Older pages are held until an explicit refresh or an invalidation of the read's scope. */
+      readonly browsing: boolean;
+      readonly refresh: 'idle' | 'reading' | 'failed';
+    };
 
 /** The versions, gaps and selected row of the History view, and the action runs of that row's incarnation. */
 export type HistoryView = {
@@ -268,7 +340,11 @@ export type CompareView =
 export type CompareDetail =
   | { readonly kind: 'idle' }
   | { readonly kind: 'loading' }
-  | { readonly kind: 'ready'; readonly before: GraphVersion | undefined; readonly after: GraphVersion | undefined }
+  | {
+      readonly kind: 'ready';
+      readonly before: GraphVersion | undefined;
+      readonly after: GraphVersion | undefined;
+    }
   | { readonly kind: 'failed' };
 
 /**
@@ -283,13 +359,35 @@ export type CompareState = {
   readonly detail: CompareDetail;
 };
 
+/**
+ * The person's choices of one drawing. Rings keep the structure choices, so that returning to Structure finds them, but use none of them. Without a `lens` a flow uses the types' own defaults. `groupBy`: an empty list means no frames and `undefined` leaves the frames to the lens or the types.
+ * `direction` overrides the lens's; `undefined` leaves it to the lens.
+ */
+export type StructureProjection = {
+  readonly layout: 'rings' | 'flow';
+  readonly lens: GraphLens | undefined;
+  readonly groupBy: GraphLens['groupBy'] | undefined;
+  readonly direction: GraphLens['direction'] | undefined;
+};
+
+/** The graph of a statement has its own drawing and list, independent of the explorer's. */
+export type QueryProjection = StructureProjection & { readonly display?: UiState['display'] };
+
+/** The links the page can ask for, in the order the choice lists them. */
+export const LINK_MODES: readonly GraphLinkMode[] = ['off', 'strong', 'all'];
+
 /** What the person chose that is the page's and not the route's: it lives in the tab's memory. */
 export type UiState = {
   /** How the graph is shown: drawn, or as the list that is its text alternative. */
   readonly display: 'graph' | 'list';
+  /** Which of the links that keys make the page asks the hub to cross, for every read of the neighbourhood it draws: `strong`, the hub's own default (no mode is named), `off`, or `all`, which adds the weak ones. What is linked, and what the window may read of it, is the hub's. */
+  readonly links: GraphLinkMode;
   readonly hiddenKinds: readonly string[];
   readonly hiddenRelationships: readonly string[];
   readonly showRemoved: boolean;
+  /** The person's choice about the details pane, when they have made one: History's is apart, since its versions are read there. */
+  readonly details: 'open' | 'closed' | undefined;
+  readonly historyDetails: 'open' | 'closed' | undefined;
   readonly axisHidden: boolean;
   readonly zone: ZoneMode;
   readonly preset: RangePresetValue;
@@ -307,13 +405,29 @@ export type CatalogView =
   | { readonly kind: 'idle' }
   | { readonly kind: 'loading' }
   /** `stale`: it was read again and that failed, and what is listed is the list read before. */
-  | { readonly kind: 'ready'; readonly catalog: GraphCatalogResult; readonly stale: Problem | undefined }
+  | {
+      readonly kind: 'ready';
+      readonly catalog: GraphCatalogResult;
+      readonly stale: Problem | undefined;
+    }
   | { readonly kind: 'failed'; readonly problem: Problem };
 
 /** What the Query view is: the statement in the editor, what came of running it, and what the history holds. */
 export type QueryState = {
   /** The text in the editor. */
   readonly text: string;
+  /** The part of the text a run would send now: the selection, or the statement at the caret when the text holds more than one. None when it is all of the text; an empty range when the selection is space only, which runs nothing. */
+  readonly part: { readonly start: number; readonly end: number } | undefined;
+  /** Where the caret or the selection is in the text, as of the last time anything else changed: what an editor opened on this tab starts at. */
+  readonly caret: { readonly start: number; readonly end: number };
+  /** The statement tabs of the Graph tab, in order, each with the text it holds (the open one's is the text in the editor). The same list is answered until a tab opens, closes or its text changes. */
+  readonly tabs: ReadonlyArray<{ readonly id: string; readonly text: string }>;
+  /** The id of the tab that is open. */
+  readonly activeTab: string;
+  /** No tab can be opened: the Graph tab holds as many as it may. */
+  readonly tabsFull: boolean;
+  /** The statements that were run in the window, whichever Graph page ran them, the latest first: only what the person typed and sent, and none of what it read. */
+  readonly recent: readonly string[];
   /** Names in the editor and their drafts, kept only in this tab. */
   readonly parameters: readonly Parameter[];
   readonly params: Drafts;
@@ -349,4 +463,7 @@ export type QueryState = {
   readonly provider: string;
 };
 
-export type InspectorView = { readonly selection: Selection; readonly details: Details | undefined };
+export type InspectorView = {
+  readonly selection: Selection;
+  readonly details: Details | undefined;
+};

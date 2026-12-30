@@ -10,15 +10,144 @@
   }
 
   .view {
+    display: flex;
     flex: 1 1 auto;
+    flex-direction: column;
     min-inline-size: 0;
     min-block-size: 0;
   }
 
-  /* The data view lays out three lanes, a header, the body and a footer, and this slice draws no header (no filter row, no toolbar): its two children took the first two tracks, the body the `auto` one and the footer the `1fr` one, so
-     the footer stood under the rows and, with a full table, under the panel (the probe saw it 33 px out). The two lanes it has: the body takes what is left and the footer is the pane's last lane, as the mock's `.data-view` is. */
-  .view > [data-ov-state] {
-    grid-template-rows: minmax(0, 1fr) auto;
+  /* The table takes what the search and the group under it leave. */
+  .view > [data-ov-view] {
+    flex: 1 1 0;
+    min-block-size: 0;
+  }
+
+  .search {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    padding: var(--ov-spacing-4);
+  }
+
+  .facet {
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+  }
+
+  .facet[aria-pressed='true'] {
+    outline: 1px solid var(--ov-fg-muted);
+  }
+
+  /* Under the foot of a list of rows, its words where those of the foot begin. */
+  .unread {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    margin: 0;
+    padding-block: var(--ov-spacing-4);
+    padding-inline: var(--ov-spacing-4);
+  }
+
+  .leftOut {
+    padding: var(--ov-spacing-4);
+    color: var(--ov-fg-muted);
+  }
+
+  /* No open problem, said over what resolved: one line with no space of its own, its words where those of the rows begin. */
+  .noneOpen {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    margin: 0;
+    padding-block: var(--ov-spacing-4);
+    padding-inline: var(--ov-spacing-12);
+    color: var(--ov-fg-muted);
+  }
+
+  .refusal {
+    color: var(--ov-fg-muted);
+  }
+
+  .unsure {
+    max-block-size: 40%;
+    overflow: auto;
+    padding-inline: var(--ov-spacing-8);
+    color: var(--ov-fg-muted);
+  }
+
+  /* One that resolved is no alarm: the glyph of its severity keeps its shape and loses its colour. */
+  .gone {
+    display: flex;
+    align-items: baseline;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .gone svg {
+    color: var(--ov-fg-muted);
+  }
+
+  .word {
+    flex: 0 1 auto;
+    min-inline-size: 3em;
+    overflow: hidden;
+  }
+
+  .when {
+    flex: none;
+    color: var(--ov-fg-muted);
+  }
+
+  /* How many are under one that lists none: beside a muted cause it is never cut, as the count of a head is not. Of one that
+     resolved it gives way before the word does, and the time stays whole. */
+  .under {
+    flex: none;
+    color: var(--ov-fg-muted);
+  }
+
+  .gone .under {
+    flex: 0 100 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .more {
+    flex: 0 1000 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .head {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: default;
+  }
+
+  .lineText {
+    margin-inline-start: var(--ov-spacing-8);
+    color: var(--ov-fg-muted);
+  }
+
+  .unsure li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ov-spacing-8);
   }
 
   /* The Condition cell's status is an inline-flex box, an atomic inline, and the cell's ellipsis is not drawn for one: a word wider than the cell was cut with none (the probe saw it in both engines). Made an inline box, the glyph and the
@@ -27,8 +156,69 @@
     display: inline;
   }
 
-  .view td > [data-ov-role] > svg {
+  /* A row listed under its folded row stands in from it. */
+  .view td > [data-problem-member] {
+    margin-inline-start: var(--ov-spacing-16);
+  }
+
+  /* Under a head the table's own tree indents. */
+  .view tr[aria-level]:not([aria-level='1']) [data-problem-member] {
+    margin-inline-start: 0;
+  }
+
+  .beside {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .beside .word,
+  .gone .word {
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The word ends in "…" where it is cut: the status is a line of text there, as a direct child of a cell is. */
+  .beside .word > [data-ov-role],
+  .gone .word > [data-ov-role] {
+    display: inline;
+  }
+
+  .count,
+  .cause {
+    flex: none;
+    color: var(--ov-fg-muted);
+  }
+
+  .cause {
+    flex: 0 1 auto;
+    min-inline-size: 0;
+    max-inline-size: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .count[data-severity='fatal'],
+  .count[data-severity='error'] {
+    color: var(--ov-status-error);
+  }
+
+  .count[data-severity='warning'] {
+    color: var(--ov-status-attention);
+  }
+
+  .member {
+    padding-inline-start: var(--ov-spacing-16);
+  }
+
+  .view td > [data-ov-role] > svg,
+  .beside .word > [data-ov-role] > svg,
+  .gone .word > [data-ov-role] > svg {
     margin-inline-end: var(--ov-spacing-4);
+    /* In an inline box the glyph's own baseline offset makes Chromium's 16 px line 16.27 px: the row grew past the 24 px the table windows by, so End stopped short of the last row. */
+    vertical-align: top;
   }
 
   /* The Source is a fixed column, which does not clip its cells (the table clips a flexible column's). A name wider than its column is cut here with an ellipsis, in a box that carries the clip marker, so
@@ -44,6 +234,11 @@
   .actions {
     display: flex;
     align-items: center;
+  }
+
+  /* In a table the buttons are in a box, so the cell cannot give its padding back to them: the box takes the cell's line and the buttons reach into the padding, as in Operations. Else a row of two is 32 px beside rows of 24. */
+  .view td > .actions {
+    block-size: var(--ov-lh-16);
   }
 
   /* The full sentence of a condition, for a screen reader: in the cell and read, never drawn. It takes no room and holds no focus. */

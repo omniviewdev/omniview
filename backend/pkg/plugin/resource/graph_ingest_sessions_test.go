@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -11,6 +12,46 @@ import (
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
+
+func TestIngestVisualDemandStartsOnlyWhenAViewerJoins(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider, resolved, _, _ := visualFixture(t)
+		target := resolved.Target
+		catalog, err := provider.Catalog(t.Context(), resourcev2.CatalogRequest{})
+		require.NoError(t, err)
+		source := &ingestSource{
+			conn: &ingestConnection{
+				ingest: &GraphIngest{ctrl: ctrl},
+				key:    ingestConnectionKey{pluginID: "p1", connection: target.Route.Connection},
+			},
+			ctx:      t.Context(),
+			typ:      ingestType{typ: target.Type, target: target},
+			revision: catalog.Revision,
+		}
+		interest, err := source.acquire()
+		require.NoError(t, err)
+		defer ctrl.sources.releaseInterest(interest)
+		open := sourceNextOpen(t, provider)
+		link := resourcev2.DerivedLink{
+			Relation: resourcev2.LinkRelationOwns, Direction: resourcev2.EdgeIncoming, UID: "owner-1",
+			Target: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{
+				Provider: target.Provider, Authority: target.Authority, Type: visualOwnerType, ID: "owner", Scope: []resourcev2.ScopeEntry{},
+			}},
+		}
+		ingestSnapshot(open, resourcev2.EnumerationExhausted, tiered(target, "item", "gold", nil, link))
+		synctest.Wait()
+		require.Empty(t, provider.opens, "standing ingest must not open visual sources")
+
+		view := sourceTestOpen(t, ctrl, resolved)
+		defer func() { require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID)) }()
+		synctest.Wait()
+		require.Len(t, provider.opens, 2)
+		require.ElementsMatch(t, []string{visualOwnerType, visualReleaseType}, []string{
+			sourceNextOpen(t, provider).request.Target.Type,
+			sourceNextOpen(t, provider).request.Target.Type,
+		}, "the viewer shares the existing source and follows its already published links")
+	})
+}
 
 // ingestListAgain lists the node and the pods a test names to the sessions that the ingest opens when it starts observing a
 // connection again, waits until both types are listed for the second time, and returns the session of the pods.

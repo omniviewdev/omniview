@@ -1,4 +1,12 @@
-import type { Action, DevPluginsClient, WireLogEntry, WireLogPage, WirePlugin, WireSnapshot } from './core/types';
+import type {
+  Action,
+  DevPluginsClient,
+  WireLogEntry,
+  WireLogPage,
+  WirePlugin,
+  WireSnapshot,
+} from './core/types';
+import { addListener, tellAll } from '../../listen';
 
 // The development service in memory, for tests and probes: a host that holds plugins and their output, tells what changed in its events as the real one does, and answers the calls of the seam (`DevPluginsClient`) from what it holds. It keeps the behaviours the page
 // depends on: the output of a plugin is numbered from 1 and kept up to a capacity (the oldest lines roll off, and a read after a number the host no longer holds starts at the oldest it has), `Logs` returns at most `limit` lines after the one numbered `after` and says whether
@@ -28,14 +36,29 @@ export function devPlugin(overrides: Partial<WirePlugin> & { readonly id: string
     problems: [],
     errors: 0,
     warnings: 0,
-    actions: [{ action: 'restart' }, { action: 'rebuild' }, { action: 'reload' }, { action: 'stop' }],
+    actions: [
+      { action: 'restart' },
+      { action: 'rebuild' },
+      { action: 'reload' },
+      { action: 'stop' },
+    ],
     ...overrides,
   };
 }
 
 /** A plugin that is linked and not running: no session, no stage, and the one action it offers. */
-export const stoppedPlugin = (overrides: Partial<WirePlugin> & { readonly id: string }): WirePlugin =>
-  devPlugin({ phase: 'stopped', devServer: undefined, generation: undefined, stages: [], lastBuild: undefined, actions: [{ action: 'start' }], ...overrides });
+export const stoppedPlugin = (
+  overrides: Partial<WirePlugin> & { readonly id: string },
+): WirePlugin =>
+  devPlugin({
+    phase: 'stopped',
+    devServer: undefined,
+    generation: undefined,
+    stages: [],
+    lastBuild: undefined,
+    actions: [{ action: 'start' }],
+    ...overrides,
+  });
 
 export type MemoryHost = {
   readonly client: DevPluginsClient;
@@ -48,7 +71,11 @@ export type MemoryHost = {
   /** The host started over: it holds these plugins, and its revisions begin at 1 again. Nothing is told: a window learns of it when its connection comes back. */
   readonly restart: (plugins: readonly WirePlugin[]) => void;
   /** Writes lines into the output of a plugin: each is numbered after the last, and, unless `quiet`, told in the host's output event, as one batch. Answers the entries written. */
-  readonly write: (id: string, lines: ReadonlyArray<string | { readonly text: string; readonly level?: string }>, options?: { readonly quiet?: boolean }) => readonly WireLogEntry[];
+  readonly write: (
+    id: string,
+    lines: ReadonlyArray<string | { readonly text: string; readonly level?: string }>,
+    options?: { readonly quiet?: boolean },
+  ) => readonly WireLogEntry[];
   /** Tells the output event a batch the test makes up: a line of another plugin, a line out of order, a number that jumps. */
   readonly emit: (entries: readonly WireLogEntry[]) => void;
   /** A new development session of a plugin: its output is empty and numbered from 1 again. */
@@ -58,7 +85,11 @@ export type MemoryHost = {
   /** Every call the client got, in order: `list`, `run:rebuild:orders`, `tail:orders:1000`, `logs:orders:5:1000`. */
   readonly calls: string[];
   /** How many listeners each event has now. */
-  readonly listening: () => { readonly changed: number; readonly log: number; readonly reconnect: number };
+  readonly listening: () => {
+    readonly changed: number;
+    readonly log: number;
+    readonly reconnect: number;
+  };
   /** Holds the next call by this name until the test lets it go. */
   readonly hold: (name: Call) => { readonly release: () => void };
   /** Makes the next call by this name reject with the error. */
@@ -74,9 +105,13 @@ type Call = 'list' | 'tail' | 'logs' | 'run';
 /** A promise that rejects with the reason a signal ended with. */
 const endedBy = async (signal: AbortSignal): Promise<never> =>
   new Promise<never>((_resolve, reject) => {
-    signal.addEventListener('abort', () => {
-      reject(signal.reason as Error);
-    }, { once: true });
+    signal.addEventListener(
+      'abort',
+      () => {
+        reject(signal.reason as Error);
+      },
+      { once: true },
+    );
   });
 
 export function createMemoryHost(initial: readonly WirePlugin[] = []): MemoryHost {
@@ -92,9 +127,20 @@ export function createMemoryHost(initial: readonly WirePlugin[] = []): MemoryHos
   let behaviour: (action: Action, id: string, host: MemoryHost) => void = noop;
   const calls: string[] = [];
 
-  const snapshot = (): WireSnapshot => ({ revision, plugins, worst: plugins.length === 0 ? undefined : plugins.reduce((worst, plugin) => (rank(plugin.phase) < rank(worst) ? plugin.phase : worst), plugins[0]?.phase ?? 'stopped') });
+  const snapshot = (): WireSnapshot => ({
+    revision,
+    plugins,
+    worst:
+      plugins.length === 0
+        ? undefined
+        : plugins.reduce(
+            (worst, plugin) => (rank(plugin.phase) < rank(worst) ? plugin.phase : worst),
+            plugins[0]?.phase ?? 'stopped',
+          ),
+  });
 
-  const rank = (phase: string): number => ['failed', 'building', 'starting', 'stopped', 'ready'].indexOf(phase);
+  const rank = (phase: string): number =>
+    ['failed', 'building', 'starting', 'stopped', 'ready'].indexOf(phase);
 
   const entriesOf = (id: string): WireLogEntry[] => {
     let list = outputs.get(id);
@@ -106,7 +152,11 @@ export function createMemoryHost(initial: readonly WirePlugin[] = []): MemoryHos
     return list;
   };
 
-  const page = (entries: readonly WireLogEntry[], after: number, more: boolean): WireLogPage => ({ entries: [...entries], next: entries.at(-1)?.seq ?? after, more });
+  const page = (entries: readonly WireLogEntry[], after: number, more: boolean): WireLogPage => ({
+    entries: [...entries],
+    next: entries.at(-1)?.seq ?? after,
+    more,
+  });
 
   const host: MemoryHost = {
     calls,
@@ -121,9 +171,7 @@ export function createMemoryHost(initial: readonly WirePlugin[] = []): MemoryHos
       }
     },
     say: (told) => {
-      for (const listener of [...changed]) {
-        listener(told);
-      }
+      tellAll(changed, told);
     },
     restart: (next) => {
       plugins = next;
@@ -134,7 +182,14 @@ export function createMemoryHost(initial: readonly WirePlugin[] = []): MemoryHos
       const written = lines.map((line): WireLogEntry => {
         const seq = (counters.get(id) ?? 0) + 1;
         counters.set(id, seq);
-        const entry = { seq, timestamp: '2026-12-08T10:30:00Z', source: 'go-build', level: typeof line === 'string' ? 'info' : (line.level ?? 'info'), message: typeof line === 'string' ? line : line.text, pluginID: id };
+        const entry = {
+          seq,
+          timestamp: '2026-12-08T10:30:00Z',
+          source: 'go-build',
+          level: typeof line === 'string' ? 'info' : (line.level ?? 'info'),
+          message: typeof line === 'string' ? line : line.text,
+          pluginID: id,
+        };
         entries.push(entry);
         return entry;
       });
@@ -149,18 +204,14 @@ export function createMemoryHost(initial: readonly WirePlugin[] = []): MemoryHos
       return written;
     },
     emit: (entries) => {
-      for (const listener of [...log]) {
-        listener(entries);
-      }
+      tellAll(log, entries);
     },
     newSession: (id) => {
       outputs.set(id, []);
       counters.set(id, 0);
     },
     reconnect: () => {
-      for (const listener of [...reconnects]) {
-        listener();
-      }
+      tellAll(reconnects);
     },
     listening: () => ({ changed: changed.size, log: log.size, reconnect: reconnects.size }),
     hold: (name) => {
@@ -201,24 +252,9 @@ export function createMemoryHost(initial: readonly WirePlugin[] = []): MemoryHos
         const newer = entriesOf(id).filter((entry) => entry.seq > after);
         return page(newer.slice(0, limit), after, newer.length > limit);
       },
-      onChanged: (listener) => {
-        changed.add(listener);
-        return () => {
-          changed.delete(listener);
-        };
-      },
-      onLog: (listener) => {
-        log.add(listener);
-        return () => {
-          log.delete(listener);
-        };
-      },
-      onReconnect: (listener) => {
-        reconnects.add(listener);
-        return () => {
-          reconnects.delete(listener);
-        };
-      },
+      onChanged: (listener) => addListener(changed, listener),
+      onLog: (listener) => addListener(log, listener),
+      onReconnect: (listener) => addListener(reconnects, listener),
     },
   };
 
@@ -232,7 +268,7 @@ export function createMemoryHost(initial: readonly WirePlugin[] = []): MemoryHos
 
     const error = failures.get(name)?.shift();
     if (error !== undefined) {
-      // eslint-disable-next-line @typescript-eslint/only-throw-error -- the host rejects with its parsed envelope, a plain object, and that is what the store reads
+      // oxlint-disable-next-line typescript/only-throw-error -- the host rejects with its parsed envelope, a plain object, and that is what the store reads
       throw error;
     }
   }

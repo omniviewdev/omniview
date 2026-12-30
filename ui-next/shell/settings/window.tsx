@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { reportDrafts } from '../core/drafts';
 import { useInstalledKeymap } from '../chords/windowBindings';
 import { createPageMemory } from './host';
 import type { SettingsSession } from './model/session';
 import { pageOfTarget } from './model/target';
 import type { SettingsClient, SettingsRequest, SettingsWindowClient } from './model/types';
 import { createSession, runtimeWindowClient } from './runtime';
-import { FindMoreThemesContext } from './useFindMoreThemes';
+import { WorkspacePagesContext } from './workspacePages';
 import { WindowSurface } from './view/WindowSurface';
+import { addListener, tellAll } from '../../listen';
 
 // Settings as the content of its own window: the lazy chunk the entry loads when the window it is in is of kind `settings` (`WindowKindScreen`). The window is the host's, recycled for the life of the app: created hidden once the main window
 // has painted, opened and hidden, never destroyed, so this component, its session and the page it is on are kept while it is hidden and nothing in it runs (no timer, no poll). The host's requests reach it as `settings/state` events: a new
@@ -25,18 +27,11 @@ function createLifetime(client: SettingsClient | undefined) {
   const listeners = new Set<() => void>();
   return {
     get: () => session,
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener: () => void) => addListener(listeners, listener),
     start: () => {
       const made = createSession(client);
       session = made;
-      for (const listener of [...listeners]) {
-        listener();
-      }
+      tellAll(listeners);
 
       return () => {
         made.dispose();
@@ -56,6 +51,9 @@ export default function SettingsWindow({ client, windows }: SettingsWindowProps)
   const session = useSyncExternalStore(lifetime.subscribe, lifetime.get);
   const [page] = useState(createPageMemory);
   const [source] = useState(() => windows ?? runtimeWindowClient());
+  // What is typed and not saved in this window, which the host asks about before a quit.
+  const tell = source.unsaved;
+  useEffect(() => (tell === undefined ? undefined : reportDrafts(tell).stop), [tell]);
   const [request, setRequest] = useState(0);
   const [visible, setVisible] = useState(true);
   // What the host last asked, as it was applied: the request the page tells the host it has drawn once it has committed it.
@@ -141,8 +139,14 @@ export default function SettingsWindow({ client, windows }: SettingsWindowProps)
   }, [source]);
 
   return session === undefined ? null : (
-    <FindMoreThemesContext value={source.findMoreThemes}>
-      <WindowSurface session={session} page={page} onClose={close} request={request} visible={visible} />
-    </FindMoreThemesContext>
+    <WorkspacePagesContext value={source.openPage}>
+      <WindowSurface
+        session={session}
+        page={page}
+        onClose={close}
+        request={request}
+        visible={visible}
+      />
+    </WorkspacePagesContext>
   );
 }

@@ -20,7 +20,8 @@ const Items = ({ order }: { readonly order: readonly string[] }) => (
 
 const button = (name: string) => screen.getByRole('button', { name });
 /** The Tab stops of the group: the items that are in the tab order. */
-const stops = () => ['A', 'B', 'C', 'D'].filter((name) => button(name).getAttribute('tabindex') === '0');
+const stops = () =>
+  ['A', 'B', 'C', 'D'].filter((name) => button(name).getAttribute('tabindex') === '0');
 
 afterEach(() => {
   // The tests focus elements of a document that outlives them.

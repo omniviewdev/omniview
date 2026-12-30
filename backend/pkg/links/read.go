@@ -2,6 +2,7 @@ package links
 
 import (
 	"cmp"
+	"context"
 	"slices"
 )
 
@@ -13,32 +14,53 @@ type Reader interface {
 	Keys(resource Resource, into []Key) ([]Key, bool)
 	// Lookup appends to into every resource of every connection that holds the key a digest names or refers to it, with the relationship it refers under, in no particular order.
 	Lookup(digest Digest, into []Hit) []Hit
+	// Holders fills a bounded page with holders (not references) from one connection. Start at zero and stop when next is zero.
+	// A page examines at most len(page) postings, so an empty page can have a successor.
+	// The index can change between pages. No caller code runs under its lock.
+	Holders(ctx context.Context, plugin, connection string, digest Digest, offset int, page []Resource) (n, next int, err error)
 	// States appends to into what the index knows of each type of each connection that bears keys, sorted by plugin, connection and type. A type that is not in the answer is not
 	// followed for its keys; a type that is, and says it is cold, is one whose links are not known yet.
 	States(into []TypeState) []TypeState
+	// Entry is what the index holds of one resource, read at one time, its keys appended to into. It reports false for a resource it does not hold.
+	Entry(resource Resource, into []Key) (Entry, bool)
+}
+
+// Entry is what the index holds of a resource.
+type Entry struct {
+	// Incarnation is what the source said of the object with the keys, empty when it said none.
+	Incarnation string
+	Keys        []Key
 }
 
 // Keys appends the keys that a resource carries to into, as [Reader] says.
 func (x *Index) Keys(resource Resource, into []Key) ([]Key, bool) {
+	entry, held := x.Entry(resource, into)
+	return entry.Keys, held
+}
+
+// Entry reads one resource, as [Reader] says.
+func (x *Index) Entry(resource Resource, into []Key) (Entry, bool) {
+	none := Entry{Incarnation: "", Keys: into}
 	sh := x.find(resource.Plugin, resource.Connection)
 	if sh == nil {
-		return into, false
+		return none, false
 	}
 	sh.mu.RLock()
 	defer sh.mu.RUnlock()
 	c := sh.cells[resource.Type]
 	if c == nil {
-		return into, false
+		return none, false
 	}
 	id, found := sh.find(c, resource.Scope, resource.Name)
 	if !found {
-		return into, false
+		return none, false
 	}
-	for _, held := range sh.res[id].keys {
+	r := &sh.res[id]
+	for _, held := range r.keys {
 		v := &sh.values[held.value]
 		into = append(into, Key{Kind: sh.strs.get(v.kind), Digest: v.digest, Relationship: sh.strs.get(held.rel)})
 	}
-	return into, true
+	return Entry{Incarnation: r.incarnation, Keys: into}, true
 }
 
 // Lookup appends the resources that carry the key a digest names to into, as [Reader] says.
@@ -47,6 +69,39 @@ func (x *Index) Lookup(digest Digest, into []Hit) []Hit {
 		into = sh.lookup(digest, into)
 	}
 	return into
+}
+
+// Holders reads just the requested shard. Do not collect other connections' postings even temporarily.
+func (x *Index) Holders(ctx context.Context, plugin, connection string, digest Digest, offset int, page []Resource) (int, int, error) {
+	sh := x.find(plugin, connection)
+	if sh == nil || len(page) == 0 {
+		return 0, 0, ctx.Err()
+	}
+	sh.mu.RLock()
+	defer sh.mu.RUnlock()
+	vid, held := sh.byDigest[digest]
+	if !held {
+		return 0, 0, ctx.Err()
+	}
+	posts := sh.values[vid].posts
+	n := 0
+	end := min(len(posts), offset+len(page))
+	for ; offset < end; offset++ {
+		if err := ctx.Err(); err != nil {
+			return 0, 0, err
+		}
+		p := posts[offset]
+		if sh.strs.get(p.rel) != "" {
+			continue
+		}
+		r := &sh.res[p.res]
+		page[n] = Resource{Plugin: plugin, Connection: connection, Type: sh.strs.get(r.typ), Scope: sh.strs.get(r.scope), Name: r.name}
+		n++
+	}
+	if offset < len(posts) {
+		return n, offset, nil
+	}
+	return n, 0, ctx.Err()
 }
 
 // lookup appends the resources of the connection that carry the key a digest names.

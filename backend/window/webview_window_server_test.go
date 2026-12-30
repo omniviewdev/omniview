@@ -36,10 +36,16 @@ const (
 type inertSink struct{}
 
 func (inertSink) windowFocused(string)                 {}
+func (inertSink) windowLoaded(string)                  {}
 func (inertSink) windowVisibilityChanged(string, bool) {}
+func (inertSink) windowPutAway(string, bool)           {}
+func (inertSink) applicationPutAway(bool)              {}
 func (inertSink) windowBoundsChanged(string, Bounds)   {}
 func (inertSink) shutdownStarted() bool                { return false }
 func (inertSink) windowClosed(string)                  {}
+func (inertSink) keeps(string) bool                    { return false }
+func (inertSink) holdClose(string) bool                { return false }
+func (inertSink) closeQuits(string) bool               { return false }
 
 // recordingSink records what the window service would be told: a window that
 // closed, and one that hid. A headless window reports on the caller's
@@ -116,7 +122,7 @@ var serverProcess struct {
 	windows atomic.Int32
 }
 
-// theServerApplication starts the application the way main.go does: the main
+// theServerApplication starts the application the way backend/host does: the main
 // window is created before Run and is the first window of the registry.
 func theServerApplication(t *testing.T) (*application.App, int) {
 	t.Helper()

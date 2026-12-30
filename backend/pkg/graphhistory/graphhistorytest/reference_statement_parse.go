@@ -68,21 +68,59 @@ type token struct {
 	quoted bool
 }
 
+// commentOpening is the length of the mark that opens a comment.
+const commentOpening = len("//")
+
+// The words that write and that the kit writes too.
+const (
+	wordCreate = "CREATE"
+	wordMerge  = "MERGE"
+	wordDelete = "DELETE"
+	wordRemove = "REMOVE"
+	wordDetach = "DETACH"
+)
+
 // lexer cuts the text of a statement into tokens.
 type lexer struct {
 	text   string
 	offset int
+	// stopsAtComment is set by a reference that is broken to read nothing of a statement from its first comment on.
+	stopsAtComment bool
+}
+
+// skip passes the spaces and the comments before the next token: one from // to the end of its line, or from /* to */. It stops at a
+// comment that never ends.
+func (l *lexer) skip() {
+	for l.offset < len(l.text) {
+		rest := l.text[l.offset:]
+		block := strings.HasPrefix(rest, "/*")
+		if block || strings.HasPrefix(rest, "//") {
+			mark := "\n"
+			if block {
+				mark = "*/"
+			}
+			end := strings.Index(rest[commentOpening:], mark)
+			switch {
+			case l.stopsAtComment || !block && end < 0:
+				l.offset = len(l.text)
+			case end < 0:
+				return
+			default:
+				l.offset += commentOpening + end + len(mark)
+			}
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(rest)
+		if !unicode.IsSpace(r) {
+			return
+		}
+		l.offset += size
+	}
 }
 
 // next returns the next token, and ok false for text that is not part of the subset.
 func (l *lexer) next() (token, bool) {
-	for l.offset < len(l.text) {
-		r, size := utf8.DecodeRuneInString(l.text[l.offset:])
-		if !unicode.IsSpace(r) {
-			break
-		}
-		l.offset += size
-	}
+	l.skip()
 	start := l.offset
 	if start >= len(l.text) {
 		return token{kind: tokenEnd, text: "", at: span{start: start, end: start}, quoted: false}, true
@@ -104,7 +142,7 @@ func (l *lexer) next() (token, bool) {
 		l.offset += 2
 		return token{kind: tokenPunct, text: l.text[start:l.offset], at: span{start: start, end: l.offset}, quoted: false}, true
 	}
-	if strings.IndexByte("()[]{}:,.-*", c) >= 0 {
+	if strings.IndexByte("()[]{}:,.-+*;", c) >= 0 {
 		l.offset++
 		return token{kind: tokenPunct, text: l.text[start:l.offset], at: span{start: start, end: l.offset}, quoted: false}, true
 	}
@@ -145,7 +183,7 @@ func (l *lexer) quoted(start int, quote byte) (token, bool) {
 // environmentIn finds the first place in the text where the word env stands, outside backticks and quotes. Text that holds a character the subset does not read is
 // not read past it: the fault that is first is that character.
 func environmentIn(text string) (span, bool) {
-	scan := lexer{text: text, offset: 0}
+	scan := lexer{text: text, offset: 0, stopsAtComment: false}
 	for {
 		next, ok := scan.next()
 		if !ok || next.kind == tokenEnd {
@@ -239,8 +277,64 @@ func placeOf(text string, offset int) (int, int) {
 	return line, column
 }
 
+// The words of a statement that the reference tells apart from the rest: the one that calls a procedure, and those that stand before it.
+const (
+	wordProcedure = "CALL"
+	wordExplain   = "EXPLAIN"
+	wordProfile   = "PROFILE"
+)
+
+// isWord reports whether a token is a word of the language, in any case.
+func isWord(t token, word string) bool {
+	return t.kind == tokenName && !t.quoted && strings.EqualFold(t.text, word)
+}
+
+// callIn finds where a statement calls a procedure: the word CALL that begins its body, after EXPLAIN and AS OF when it has them.
+func callIn(text string) (span, bool) {
+	scan := lexer{text: text, offset: 0, stopsAtComment: false}
+	next, ok := scan.next()
+	if ok && isWord(next, wordExplain) {
+		next, ok = scan.next()
+	}
+	if ok && isWord(next, "AS") {
+		// The instant of AS OF is an expression of its own, a text, a parameter or now(), moved by a duration or not: the body begins at the
+		// first CALL or MATCH after it.
+		for ok && next.kind != tokenEnd && !isWord(next, wordProcedure) && !isWord(next, "MATCH") {
+			next, ok = scan.next()
+		}
+	}
+	return next.at, ok && isWord(next, wordProcedure)
+}
+
+// writeIn finds the first word that changes the graph in the text of a statement, outside quotes, backticks and comments.
+func writeIn(text string) (span, bool) {
+	scan := lexer{text: text, offset: 0, stopsAtComment: false}
+	for {
+		next, ok := scan.next()
+		if !ok || next.kind == tokenEnd {
+			return span{start: 0, end: 0}, false
+		}
+		if next.kind == tokenName && !next.quoted && isWriteWord(next.text) {
+			return next.at, true
+		}
+	}
+}
+
+// writes reports whether a word that changes the graph stands in the text of a statement.
+func writes(text string) bool {
+	_, found := writeIn(text)
+	return found
+}
+
 // flaws are the ways in which a reference that is broken reads a statement.
 type flaws struct {
+	// noProcedures is what the query asks, and no flaw: a call of a procedure is refused as one that the query does not run. refusesTheWord
+	// says that a reference broken to tell a call by its letters refuses every text that holds them.
+	noProcedures, refusesTheWord bool
+	// writeNotTold says that a write word that stands after the start of a statement is refused as a fault of its shape, foreachNotAWrite that
+	// FOREACH is no write word, ignoresRest that what follows a semicolon is not read, stopsAtComment that nothing is read from a comment on, and
+	// stopsAtProfile that a write behind PROFILE is not told.
+	writeNotTold, foreachNotAWrite, ignoresRest, stopsAtComment, stopsAtProfile bool
 	// anyProperty says that a node of a pattern may name any property: a reference that is broken to ignore the properties that it does not read sets it.
 	anyProperty bool
 	// readsEnvironment says that env is a word of the language, as a property of a node of a pattern and of what a statement returns: a reference that is broken to
@@ -266,6 +360,17 @@ func (p *parser) advance() {
 	}
 }
 
+// writeAt reports whether the token is a word that changes the graph.
+func (p *parser) writeAt() bool {
+	if p.flaws.foreachNotAWrite && p.keyword("FOREACH") {
+		return false
+	}
+	return p.token.kind == tokenName && !p.token.quoted && isWriteWord(p.token.text)
+}
+
+// messageWrite says that a statement writes.
+const messageWrite = "the statement writes, and this history is read only"
+
 // keyword reports whether the token is a word, in any case.
 func (p *parser) keyword(word string) bool {
 	return p.token.kind == tokenName && strings.EqualFold(p.token.text, word)
@@ -290,11 +395,17 @@ func (p *parser) expectKeyword(word string) {
 	p.fail("the statement is not the shape this history reads: expected " + word)
 }
 
-// fail refuses the statement at the token that is not the one the shape asks for, when nothing has refused it before.
+// fail refuses the statement at the token that is not the one the shape asks for, when nothing has refused it before. A word that writes is told as a write wherever
+// it stands.
 func (p *parser) fail(message string) {
-	if p.err == nil {
-		p.err = refusal(p.lexer.text, codeSyntax, message, p.token.at)
+	if p.err != nil {
+		return
 	}
+	code := codeSyntax
+	if p.writeAt() && !p.flaws.writeNotTold {
+		code, message = codeWriteClause, messageWrite
+	}
+	p.err = refusal(p.lexer.text, code, message, p.token.at)
 }
 
 // name takes a name, or fails.
@@ -317,7 +428,7 @@ func (p *parser) nameAt() (string, span) {
 // parseStatement reads the text of a statement. A statement that writes is refused as one that this history does not read, and so is one that names an environment, wherever it does.
 func parseStatement(text string, broken flaws) (statementText, error) {
 	p := &parser{
-		lexer: lexer{text: text, offset: 0}, token: token{kind: tokenEnd, text: "", at: span{start: 0, end: 0}, quoted: false},
+		lexer: lexer{text: text, offset: 0, stopsAtComment: broken.stopsAtComment}, token: token{kind: tokenEnd, text: "", at: span{start: 0, end: 0}, quoted: false},
 		previous: token{kind: tokenEnd, text: "", at: span{start: 0, end: 0}, quoted: false}, ok: true, err: nil, flaws: broken,
 	}
 	parsed := statementText{
@@ -327,14 +438,27 @@ func parseStatement(text string, broken flaws) (statementText, error) {
 	if at, found := environmentIn(text); found && !broken.readsEnvironment {
 		return parsed, refusal(text, codeUnknownProperty, "the statement language names no environment: a call reads the connection that it names", at)
 	}
+	if broken.noProcedures {
+		at, calls := callIn(text)
+		if found := strings.Index(strings.ToUpper(text), wordProcedure); !calls && broken.refusesTheWord && found >= 0 {
+			at, calls = span{start: found, end: found + len(wordProcedure)}, true
+		}
+		if calls {
+			return parsed, refusal(text, codeUnsupportedClause, "the statement calls a procedure, and this query runs none", at)
+		}
+	}
 	p.advance()
-	if p.keyword("EXPLAIN") {
+	if p.keyword(wordExplain) {
 		parsed.explain = true
 		p.advance()
 	}
 	if p.err == nil && !p.keyword("MATCH") {
-		if p.token.kind == tokenName && isWriteWord(p.token.text) {
-			return parsed, refusal(text, codeWriteClause, "the statement writes, and this history is read only", p.token.at)
+		if p.writeAt() {
+			return parsed, refusal(text, codeWriteClause, messageWrite, p.token.at)
+		}
+		// PROFILE is no word that this history reads, and a write behind it is told as a write.
+		if at, found := writeIn(text); found && p.keyword(wordProfile) && !broken.stopsAtProfile {
+			return parsed, refusal(text, codeWriteClause, messageWrite, at)
 		}
 		return parsed, refusal(text, codeUnsupportedClause, "the statement is not one that this history reads", p.token.at)
 	}
@@ -359,6 +483,15 @@ func parseStatement(text string, broken flaws) (statementText, error) {
 		p.advance()
 		parsed.limit, parsed.limitAt = p.integer()
 	}
+	if p.punct(";") {
+		if p.flaws.ignoresRest {
+			return parsed, p.err
+		}
+		p.advance()
+		if p.token.kind != tokenEnd {
+			p.fail("send one statement per call")
+		}
+	}
 	if p.err == nil && p.token.kind != tokenEnd {
 		p.fail("the statement has more than this history reads")
 	}
@@ -367,7 +500,7 @@ func parseStatement(text string, broken flaws) (statementText, error) {
 
 // isWriteWord reports whether a word begins a statement that changes the graph.
 func isWriteWord(word string) bool {
-	for _, writes := range [...]string{"CREATE", "MERGE", "DELETE", "DETACH", "SET", "REMOVE", "DROP", "LOAD"} {
+	for _, writes := range [...]string{wordCreate, wordMerge, wordDelete, wordDetach, "SET", wordRemove, "DROP", "LOAD", "FOREACH"} {
 		if strings.EqualFold(word, writes) {
 			return true
 		}

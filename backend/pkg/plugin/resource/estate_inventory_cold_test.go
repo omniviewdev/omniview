@@ -18,7 +18,7 @@ func TestEstateInventoryColdCursorTracksDiscoveredLayout(t *testing.T) {
 	wide := resourcev2.QueryScope{catalogInventoryAny("x"), catalogInventoryAny("y")}
 	catalog := canonicalTestCatalog(estateTestPlugin, estateTestKind)
 	catalog.Types[0] = catalogInventoryType(estateTestKind, dims, dims, wide, wide)
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 	axis, values := "x", []string{"b", "a"}
 	provider.ScopeValuesFunc = func(_ context.Context, _ resourcev2.AccessRoute, dimension string) ([]string, error) {
 		if dimension == axis {
@@ -28,6 +28,7 @@ func TestEstateInventoryColdCursorTracksDiscoveredLayout(t *testing.T) {
 	}
 	estateTestStart(t, ctrl, "route")
 	batch := coldInventoryTestBatch(t, ctrl, invocation.NewScope(invocation.KindWindow), 1)
+	batch.refused = map[string]struct{}{estateTestKind: {}} // Only a type refused as a whole is listed by its values.
 	next := func(want resourcev2.QueryScope) {
 		t.Helper()
 		plan, err := ctrl.planEstateInventory(batch.ctx, batch)
@@ -54,7 +55,7 @@ func TestEstateInventoryColdNarrowScanSurvivesBroadFailure(t *testing.T) {
 	for _, scenario := range []estateInventoryColdBroadFailure{
 		{name: "resolve denied", deniedOp: "resource.ResolveTarget", budget: 2, turns: 1},
 		{name: "enumerate denied", deniedOp: "resource.Enumerate", broadError: "FORBIDDEN", budget: 2, turns: 1},
-		{name: "prior provider failure", broadError: "UNSUPPORTED", budget: 1, turns: 2},
+		{name: "prior provider failure", broadError: "UNSUPPORTED", budget: 1, turns: 3},
 	} {
 		t.Run(scenario.name, func(t *testing.T) { testEstateInventoryColdNarrowScan(t, scenario) })
 	}
@@ -70,7 +71,7 @@ func testEstateInventoryColdNarrowScan(t *testing.T, scenario estateInventoryCol
 	typ.Capabilities = append(typ.Capabilities, resourcev2.Capability{Operation: resourcev2.OperationEnumerate, Scope: narrow})
 	catalog := canonicalTestCatalog(estateTestPlugin, estateTestKind)
 	catalog.Types[0] = typ
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 	provider.ScopeValuesFunc = func(context.Context, resourcev2.AccessRoute, string) ([]string, error) {
 		return nil, resourcev2.NewError("UNSUPPORTED", "No namespace discovery.")
 	}
@@ -94,6 +95,7 @@ func testEstateInventoryColdNarrowScan(t *testing.T, scenario estateInventoryCol
 	inv := &EstateInventory{ctrl: ctrl, options: normalizedEstateInventoryOptions(nil)}
 	// A one-slot plan leaves the failed broad scope registered before planning the narrow scope.
 	for range scenario.turns {
+		batch.refused = batch.lane.refused
 		plan, err := ctrl.planEstateInventory(batch.ctx, batch)
 		require.NoError(t, err)
 		inv.installPlanLocked(batch, &plan)

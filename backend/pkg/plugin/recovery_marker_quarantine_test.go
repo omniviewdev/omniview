@@ -38,7 +38,7 @@ func quarantined(t *testing.T, pm *pluginManager, name string) []string {
 	require.NoError(t, err)
 	var found []string
 	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), name+".invalid.") {
+		if strings.HasPrefix(entry.Name(), setAsidePrefix+name+".invalid.") {
 			found = append(found, entry.Name())
 		}
 	}

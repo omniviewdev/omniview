@@ -1,18 +1,42 @@
-import { MenuHost } from '@omniviewdev/kit';
-import { act, cleanup, fireEvent, render, screen as page } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { BodyFrame } from '../../testing';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render as renderAlone,
+  screen as page,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { createPanelStore, HOST } from '../../../core/panel';
 import type { EngineLoader } from '../engine';
 import { copyToClipboard } from '../../logs/clipboard';
-import type { PlacedMark, TerminalMark, TerminalBusy, TerminalDirectory, TerminalFeedSnapshot, TerminalLink, TerminalReveal, TerminalTarget } from '../feed';
+import type {
+  PlacedMark,
+  TerminalMark,
+  TerminalBusy,
+  TerminalDirectory,
+  TerminalFeedSnapshot,
+  TerminalLink,
+  TerminalReveal,
+  TerminalTarget,
+} from '../feed';
 import { createOpenFile, type OpenFile } from '../openFile';
 import { createScreenReaderChoice } from '../screenReader';
-import { fakeEngineLoader, fakeTerminalFeed, type FakeEngineLoader, type FakeTerminalFeed } from '../testing';
+import {
+  fakeEngineLoader,
+  fakeTerminalFeed,
+  type FakeEngineLoader,
+  type FakeTerminalFeed,
+} from '../testing';
 import { TerminalBody } from '../TerminalBody';
 import { createTerminalSessions, type TerminalSessions } from '../TerminalSessions';
 import { TERMINAL_TOOL } from '../tool';
 import { createXtermEngine } from '../xtermEngine';
 import '../canvasStandIn';
+
+/** A body as the window has it. */
+const render = (ui: ReactElement) => renderAlone(ui, { wrapper: BodyFrame });
 
 // The terminal's context menu and its links in the body that draws them: the real body, screen and registry, the kit's real menu host, and a fake emulator for the first two sections, the real one (xterm.js, in jsdom: no layout, no
 // drawing) for the last. What is checked here is the hook-up: that the body's elements and the screen carry what the two hooks give them, and that what a person does reaches the emulator and the registry. What a real renderer
@@ -40,25 +64,54 @@ let counter = 0;
 let shown: HTMLStyleElement;
 
 function mount(
-  options: { readonly platform?: string; readonly links?: boolean; readonly state?: TerminalFeedSnapshot['state']; readonly real?: boolean; readonly here?: { readonly directory: boolean }; readonly resolveLink?: (rowDirectory: string, text: string) => Promise<TerminalLink>; readonly revealFile?: (rowDirectory: string, path: string) => Promise<TerminalReveal>; readonly openFile?: OpenFile; readonly parsed?: boolean } = {},
+  options: {
+    readonly platform?: string;
+    readonly links?: boolean;
+    readonly state?: TerminalFeedSnapshot['state'];
+    readonly real?: boolean;
+    readonly here?: { readonly directory: boolean };
+    readonly resolveLink?: (rowDirectory: string, text: string) => Promise<TerminalLink>;
+    readonly revealFile?: (rowDirectory: string, path: string) => Promise<TerminalReveal>;
+    readonly openFile?: OpenFile;
+    readonly parsed?: boolean;
+  } = {},
 ): Mounted {
   counter = 0;
   const openExternal = vi.fn<(url: string) => void>();
-  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: vi.fn(async () => Promise.resolve()), readText: vi.fn(async () => Promise.resolve('echo hi')) }, platform: options.platform ?? MAC });
+  vi.stubGlobal('navigator', {
+    ...navigator,
+    clipboard: {
+      writeText: vi.fn(async () => Promise.resolve()),
+      readText: vi.fn(async () => Promise.resolve('echo hi')),
+    },
+    platform: options.platform ?? MAC,
+  });
   const store = createPanelStore({ now: () => 1_000, newId: () => `s${String(++counter)}` });
   store.registerTool(TERMINAL_TOOL);
   // The window's default of `openFile` (`terminals.ts` makes it for a window): reveal through the session's feed and copy.
   const sessions: TerminalSessions = createTerminalSessions(store, {
     newId: () => `term-${String(++counter)}`,
     ...(options.links === false ? {} : { openExternal }),
-    openFile: options.openFile ?? createOpenFile({ feedOf: (id) => sessions.feedOf(id), copy: copyToClipboard }),
+    openFile:
+      options.openFile ??
+      createOpenFile({ feedOf: (id) => sessions.feedOf(id), copy: copyToClipboard }),
   });
   sessions.attach();
   const feed = fakeTerminalFeed({
     state: options.state ?? 'running',
-    ...(options.resolveLink === undefined ? {} : { resolveLink: options.resolveLink, busy: async () => Promise.resolve<TerminalBusy>({ state: 'idle' }) }),
+    ...(options.resolveLink === undefined
+      ? {}
+      : {
+          resolveLink: options.resolveLink,
+          busy: async () => Promise.resolve<TerminalBusy>({ state: 'idle' }),
+        }),
     ...(options.revealFile === undefined ? {} : { revealFile: options.revealFile }),
-    ...(options.here?.directory === true ? { directory: async () => Promise.resolve<TerminalDirectory>({ state: 'known', path: '/usr', source: 'shell' }) } : {}),
+    ...(options.here?.directory === true
+      ? {
+          directory: async () =>
+            Promise.resolve<TerminalDirectory>({ state: 'known', path: '/usr', source: 'shell' }),
+        }
+      : {}),
   });
   const loader = fakeEngineLoader(options.parsed === true ? { auto: true } : {});
   const target: TerminalTarget = { plugin: HOST, id: 'local', title: 'Terminal', open: () => feed };
@@ -70,16 +123,14 @@ function mount(
 
   const newHere = vi.fn<(session: string) => void>();
   render(
-    <MenuHost>
-      <TerminalBody
-        sessions={sessions}
-        session={session}
-        visible
-        load={options.real === true ? real : loader.load}
-        screenReader={createScreenReaderChoice()}
-        {...(options.here === undefined ? {} : { onNewHere: newHere })}
-      />
-    </MenuHost>,
+    <TerminalBody
+      sessions={sessions}
+      session={session}
+      visible
+      load={options.real === true ? real : loader.load}
+      screenReader={createScreenReaderChoice()}
+      {...(options.here === undefined ? {} : { onNewHere: newHere })}
+    />,
   );
   return {
     loader,
@@ -99,7 +150,9 @@ function mount(
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'] });
+  vi.useFakeTimers({
+    toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'],
+  });
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   // jsdom has no Popover API: the setup's stand-in marks an element and nothing shows it, and a popover is `display: none` until a rule says otherwise, which makes it inaccessible to the queries (the notices' tests do the same).
   shown = document.createElement('style');
@@ -124,10 +177,11 @@ const flush = async () => {
 
 const menu = () => page.queryByRole('menu', { name: 'Terminal actions' });
 const item = (name: string) => page.getByRole('menuitem', { name });
-const rightClick = (element: Element, init: MouseEventInit = {}) => fireEvent.contextMenu(element, { button: 2, clientX: 30, clientY: 40, ...init });
+const rightClick = (element: Element, init: MouseEventInit = {}) =>
+  fireEvent.contextMenu(element, { button: 2, clientX: 30, clientY: 40, ...init });
 
 describe('the menu in the body', () => {
-  it('makes the screen\'s element a context trigger, and gives the emulator\'s input the same attributes once the emulator is made', async () => {
+  it("makes the screen's element a context trigger, and gives the emulator's input the same attributes once the emulator is made", async () => {
     const { loader, screen } = mount();
     expect(screen().getAttribute('data-ov-menu-mode')).toBe('context');
     expect(screen().getAttribute('data-ov-menu')).toMatch(/\S/);
@@ -144,7 +198,14 @@ describe('the menu in the body', () => {
     await flush();
     rightClick(screen());
     expect(menu()).toBeInTheDocument();
-    expect(page.getAllByRole('menuitem').map((entry) => entry.getAttribute('aria-label'))).toEqual(['Copy', 'Paste', 'Select all', 'Clear', 'Find', 'Open link']);
+    expect(page.getAllByRole('menuitem').map((entry) => entry.getAttribute('aria-label'))).toEqual([
+      'Copy',
+      'Paste',
+      'Select all',
+      'Clear',
+      'Find',
+      'Open link',
+    ]);
   });
 
   // The kit names an item by its label alone and draws a shortcut after it, so an item that draws one fails "Label in Name" (WCAG 2.5.3; axe `label-content-name-mismatch`, found by the probe in a real browser). The terminal takes its
@@ -165,15 +226,20 @@ describe('the menu in the body', () => {
       loader.engines[0]?.linksInView(['https://example.com/docs', 'https://b.example/login']);
       rightClick(screen());
       fireEvent.keyDown(item('Open link'), { key: 'ArrowRight' });
-      expect(page.getAllByRole('menuitem').map((entry) => entry.getAttribute('aria-label'))).toContain('https://b.example/login');
+      expect(
+        page.getAllByRole('menuitem').map((entry) => entry.getAttribute('aria-label')),
+      ).toContain('https://b.example/login');
       fireEvent.click(item('https://b.example/login'));
       expect(openExternal).toHaveBeenCalledExactlyOnceWith('https://b.example/login');
     });
 
-    it('does not offer the host\'s own server, which the registry will not open', async () => {
+    it("does not offer the host's own server, which the registry will not open", async () => {
       const { screen, loader } = mount();
       await flush();
-      loader.engines[0]?.linksInView([`http://${location.hostname}:${location.port || '80'}/api`, 'https://example.com/']);
+      loader.engines[0]?.linksInView([
+        `http://${location.hostname}:${location.port || '80'}/api`,
+        'https://example.com/',
+      ]);
       rightClick(screen());
       fireEvent.keyDown(item('Open link'), { key: 'ArrowRight' });
       const labels = page.getAllByRole('menuitem').map((entry) => entry.getAttribute('aria-label'));
@@ -194,14 +260,16 @@ describe('the menu in the body', () => {
       const { screen, newHere, sessionId } = mount({ here: { directory: true } });
       await flush();
       rightClick(screen());
-      expect(page.getAllByRole('menuitem').map((entry) => entry.getAttribute('aria-label'))).toEqual(['Copy', 'Paste', 'Select all', 'Clear', 'Find', 'Open link', 'New terminal here']);
+      expect(
+        page.getAllByRole('menuitem').map((entry) => entry.getAttribute('aria-label')),
+      ).toEqual(['Copy', 'Paste', 'Select all', 'Clear', 'Find', 'Open link', 'New terminal here']);
       expect(item('New terminal here')).not.toHaveAttribute('aria-disabled');
       fireEvent.click(item('New terminal here'));
       expect(newHere).toHaveBeenCalledTimes(1);
       expect(newHere).toHaveBeenCalledWith(sessionId);
     });
 
-    it('is unavailable when the session\'s feed cannot say where it is, and opens nothing', async () => {
+    it("is unavailable when the session's feed cannot say where it is, and opens nothing", async () => {
       const { screen, newHere } = mount({ here: { directory: false } });
       await flush();
       rightClick(screen());
@@ -229,7 +297,7 @@ describe('the menu in the body', () => {
     expect(loader.engines[0]?.clears()).toBe(1);
   });
 
-  it('opens the find bar from Find, with the keyboard in its field: the item is the bar\'s own way in, as the toolbar\'s Find button is', async () => {
+  it("opens the find bar from Find, with the keyboard in its field: the item is the bar's own way in, as the toolbar's Find button is", async () => {
     const { screen } = mount();
     await flush();
     expect(page.queryByRole('search')).toBeNull();
@@ -241,7 +309,7 @@ describe('the menu in the body', () => {
     expect(page.getByRole('searchbox', { name: 'Find in terminal' })).toHaveFocus();
   });
 
-  it('pastes what the clipboard holds through the emulator, as the person\'s own input', async () => {
+  it("pastes what the clipboard holds through the emulator, as the person's own input", async () => {
     const { loader, screen } = mount();
     await flush();
     rightClick(screen());
@@ -261,7 +329,7 @@ describe('the menu in the body', () => {
     expect(loader.engines[0]?.pastes).toEqual([]);
   });
 
-  it('copies the selection as the toolbar\'s button does: it is the same copy, and it says so to a person who cannot see it', async () => {
+  it("copies the selection as the toolbar's button does: it is the same copy, and it says so to a person who cannot see it", async () => {
     const { loader, screen } = mount();
     await flush();
     act(() => {
@@ -276,7 +344,7 @@ describe('the menu in the body', () => {
     expect(document.querySelector('[aria-live="polite"]')).toHaveTextContent('Selection copied');
   });
 
-  it('puts away an open menu when the terminal ends, and the next opening has no Paste: the body\'s own status reaches the menu', async () => {
+  it("puts away an open menu when the terminal ends, and the next opening has no Paste: the body's own status reaches the menu", async () => {
     const { feed, screen } = mount();
     await flush();
     rightClick(screen());
@@ -324,7 +392,7 @@ describe('the links in the body', () => {
     expect(page.queryByRole('tooltip')).toBeNull();
   });
 
-  it('are followed with the platform\'s click, through the registry, and not with a plain one', async () => {
+  it("are followed with the platform's click, through the registry, and not with a plain one", async () => {
     const { loader, openExternal } = mount({ platform: OTHER });
     await flush();
     loader.engines[0]?.linkActivate(ADDRESS, new MouseEvent('click'));
@@ -368,15 +436,25 @@ describe('the links in the body', () => {
 
 // THE FILE LINKS IN THE BODY (#696 step 4): the body gives the screen a handler only when the session's feed can resolve a link, and the handler asks that feed.
 describe('the file links in the body', () => {
-  it('asks the session\'s own feed to resolve a candidate, with an empty directory for a row no command owns, and reveals the file and copies the path with the platform\'s click', async () => {
-    const resolveLink = vi.fn(async (_directory: string, _text: string) => Promise.resolve<TerminalLink>({ kind: 'file', path: '/work/src/a.go', line: 12, col: 3 }));
-    const revealFile = vi.fn(async (_directory: string, _path: string) => Promise.resolve<TerminalReveal>({ revealed: true }));
+  it("asks the session's own feed to resolve a candidate, with an empty directory for a row no command owns, and reveals the file and copies the path with the platform's click", async () => {
+    const resolveLink = vi.fn(async (_directory: string, _text: string) =>
+      Promise.resolve<TerminalLink>({ kind: 'file', path: '/work/src/a.go', line: 12, col: 3 }),
+    );
+    const revealFile = vi.fn(async (_directory: string, _path: string) =>
+      Promise.resolve<TerminalReveal>({ revealed: true }),
+    );
     const { loader } = mount({ platform: OTHER, resolveLink, revealFile });
     await flush();
     const handler = loader.engines[0]?.fileLinks();
     expect(handler).toBeDefined();
     const [resolved] = (await handler?.resolve(0, ['src/a.go:12:3'])) ?? [];
-    expect(resolved).toEqual({ path: '/work/src/a.go', kind: 'file', line: 12, col: 3, rowDirectory: '' });
+    expect(resolved).toEqual({
+      path: '/work/src/a.go',
+      kind: 'file',
+      line: 12,
+      col: 3,
+      rowDirectory: '',
+    });
     expect(resolveLink).toHaveBeenCalledExactlyOnceWith('', 'src/a.go:12:3');
     if (resolved !== undefined) {
       handler?.activate(resolved, new MouseEvent('click', { ctrlKey: true }));
@@ -385,11 +463,15 @@ describe('the file links in the body', () => {
     await flush();
     // The click is the host's `openFile`: the file is revealed through the session's own feed with the directory the link was asked with, and the path is copied.
     expect(revealFile).toHaveBeenCalledExactlyOnceWith('', '/work/src/a.go');
-    expect(vi.mocked(navigator.clipboard.writeText)).toHaveBeenCalledExactlyOnceWith('/work/src/a.go:12:3');
+    expect(vi.mocked(navigator.clipboard.writeText)).toHaveBeenCalledExactlyOnceWith(
+      '/work/src/a.go:12:3',
+    );
   });
 
   it('asks the host about the file links of the lines in view when the keyboard comes into the body, and lists what it found in Open link', async () => {
-    const resolveLink = vi.fn(async (_directory: string, _text: string) => Promise.resolve<TerminalLink>({ kind: 'file', path: '/work/src/a.go', line: 12, col: 3 }));
+    const resolveLink = vi.fn(async (_directory: string, _text: string) =>
+      Promise.resolve<TerminalLink>({ kind: 'file', path: '/work/src/a.go', line: 12, col: 3 }),
+    );
     const { loader, screen } = mount({ platform: OTHER, resolveLink });
     await flush();
     loader.engines[0]?.filesInView([{ row: 3, texts: ['src/a.go:12:3'] }]);
@@ -400,12 +482,18 @@ describe('the file links in the body', () => {
     expect(resolveLink).toHaveBeenCalledExactlyOnceWith('', 'src/a.go:12:3');
     rightClick(screen());
     fireEvent.keyDown(item('Open link'), { key: 'ArrowRight' });
-    expect(page.getAllByRole('menuitem').map((entry) => entry.getAttribute('aria-label'))).toContain('Reveal in file manager and copy path /work/src/a.go:12:3');
+    expect(
+      page.getAllByRole('menuitem').map((entry) => entry.getAttribute('aria-label')),
+    ).toContain('Reveal in file manager and copy path /work/src/a.go:12:3');
   });
 
-  it('gives the click to the host\'s registered `openFile` and to nothing else: the terminal never calls the reveal itself, nor copies', async () => {
-    const resolveLink = vi.fn(async (_directory: string, _text: string) => Promise.resolve<TerminalLink>({ kind: 'file', path: '/work/src/a.go', line: 12, col: 3 }));
-    const revealFile = vi.fn(async (_directory: string, _path: string) => Promise.resolve<TerminalReveal>({ revealed: true }));
+  it("gives the click to the host's registered `openFile` and to nothing else: the terminal never calls the reveal itself, nor copies", async () => {
+    const resolveLink = vi.fn(async (_directory: string, _text: string) =>
+      Promise.resolve<TerminalLink>({ kind: 'file', path: '/work/src/a.go', line: 12, col: 3 }),
+    );
+    const revealFile = vi.fn(async (_directory: string, _path: string) =>
+      Promise.resolve<TerminalReveal>({ revealed: true }),
+    );
     const openFile = vi.fn<OpenFile>();
     const { loader, sessionId } = mount({ platform: OTHER, resolveLink, revealFile, openFile });
     await flush();
@@ -416,17 +504,33 @@ describe('the file links in the body', () => {
     }
 
     await flush();
-    expect(openFile).toHaveBeenCalledExactlyOnceWith({ path: '/work/src/a.go', line: 12, col: 3 }, { session: sessionId, rowDirectory: '' });
+    expect(openFile).toHaveBeenCalledExactlyOnceWith(
+      { path: '/work/src/a.go', line: 12, col: 3 },
+      { session: sessionId, rowDirectory: '' },
+    );
     expect(revealFile).not.toHaveBeenCalled();
     expect(vi.mocked(navigator.clipboard.writeText)).not.toHaveBeenCalled();
   });
 
-  it('passes the directory of the ROW the link was asked with to the host\'s openFile (the shell\'s proof of the command that printed it), not the empty one nor the shell\'s present one', async () => {
-    const resolveLink = vi.fn(async (_directory: string, _text: string) => Promise.resolve<TerminalLink>({ kind: 'file', path: '/srv/src/a.go', line: 12, col: 3 }));
+  it("passes the directory of the ROW the link was asked with to the host's openFile (the shell's proof of the command that printed it), not the empty one nor the shell's present one", async () => {
+    const resolveLink = vi.fn(async (_directory: string, _text: string) =>
+      Promise.resolve<TerminalLink>({ kind: 'file', path: '/srv/src/a.go', line: 12, col: 3 }),
+    );
     const openFile = vi.fn<OpenFile>();
-    const { loader, feed, sessionId } = mount({ platform: OTHER, resolveLink, openFile, parsed: true });
+    const { loader, feed, sessionId } = mount({
+      platform: OTHER,
+      resolveLink,
+      openFile,
+      parsed: true,
+    });
     await flush();
-    const mark = (kind: TerminalMark['kind'], extra: Partial<TerminalMark> = {}): TerminalMark => ({ kind, at: 0, end: 1, trust: 'unverified', ...extra });
+    const mark = (kind: TerminalMark['kind'], extra: Partial<TerminalMark> = {}): TerminalMark => ({
+      kind,
+      at: 0,
+      end: 1,
+      trust: 'unverified',
+      ...extra,
+    });
     // A command the shell proved ran in /srv (the nonce); its output is row 1.
     feed.push('$ ls\r\nsrc/a.go:12:3\r\n', [
       { at: 0, mark: mark('cwd', { cwd: '/srv', trust: 'nonce' }) },
@@ -444,7 +548,10 @@ describe('the file links in the body', () => {
     }
 
     await flush();
-    expect(openFile).toHaveBeenCalledExactlyOnceWith({ path: '/srv/src/a.go', line: 12, col: 3 }, { session: sessionId, rowDirectory: '/srv' });
+    expect(openFile).toHaveBeenCalledExactlyOnceWith(
+      { path: '/srv/src/a.go', line: 12, col: 3 },
+      { session: sessionId, rowDirectory: '/srv' },
+    );
   });
 
   it('makes no file links for a session whose feed has no disk to look at', async () => {
@@ -465,12 +572,14 @@ describe('with the real emulator', () => {
     return element;
   };
 
-  it('has the menu\'s attributes on its own input, and Shift F10 pressed in it opens the menu: the emulator leaves the key to the window, and the focus comes back to the input', async () => {
+  it("has the menu's attributes on its own input, and Shift F10 pressed in it opens the menu: the emulator leaves the key to the window, and the focus comes back to the input", async () => {
     const { screen } = mount({ real: true, platform: OTHER });
     await flush();
     expect(input().getAttribute('data-ov-menu')).toBe(screen().getAttribute('data-ov-menu'));
     input().focus();
-    expect(fireEvent.keyDown(input(), { key: 'F10', code: 'F10', keyCode: 121, shiftKey: true })).toBe(false);
+    expect(
+      fireEvent.keyDown(input(), { key: 'F10', code: 'F10', keyCode: 121, shiftKey: true }),
+    ).toBe(false);
     expect(menu()).toBeInTheDocument();
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     expect(menu()).toBeNull();
@@ -481,7 +590,9 @@ describe('with the real emulator', () => {
     mount({ real: true, platform: MAC });
     await flush();
     input().focus();
-    expect(fireEvent.keyDown(input(), { key: 'ContextMenu', code: 'ContextMenu', keyCode: 93 })).toBe(false);
+    expect(
+      fireEvent.keyDown(input(), { key: 'ContextMenu', code: 'ContextMenu', keyCode: 93 }),
+    ).toBe(false);
     expect(menu()).toBeInTheDocument();
   });
 
@@ -529,11 +640,16 @@ describe('with the real emulator', () => {
       feed.push('hello\r\nworld\r\n');
     });
     await flush();
-    expect(page.getByRole('button', { name: 'Copy selection' })).toHaveAttribute('aria-disabled', 'true');
+    expect(page.getByRole('button', { name: 'Copy selection' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     rightClick(screen());
     fireEvent.click(item('Select all'));
     await flush();
-    expect(page.getByRole('button', { name: 'Copy selection' })).not.toHaveAttribute('aria-disabled');
+    expect(page.getByRole('button', { name: 'Copy selection' })).not.toHaveAttribute(
+      'aria-disabled',
+    );
   });
 });
 
@@ -541,7 +657,10 @@ describe('with the real emulator', () => {
 // every item is named), what the pointer does on a mark is the tooltip, and what an action did is said in the body's live region. A fake emulator draws nothing: where a mark is drawn is the probes' to prove.
 
 describe('the commands in the body', () => {
-  const mark = (kind: 'prompt-start' | 'input-start' | 'command-start' | 'command-end', extra: Record<string, unknown> = {}) => ({ kind, at: 0, end: 1, id: 'c1', trust: 'unverified' as const, ...extra });
+  const mark = (
+    kind: 'prompt-start' | 'input-start' | 'command-start' | 'command-end',
+    extra: Record<string, unknown> = {},
+  ) => ({ kind, at: 0, end: 1, id: 'c1', trust: 'unverified' as const, ...extra });
   const ran = async (m: Mounted) => {
     m.feed.push('$ make test\r\nout1\r\nout2\r\n', [
       { mark: mark('prompt-start'), at: 0 },
@@ -585,7 +704,9 @@ describe('the commands in the body', () => {
     fireEvent.click(item('Previous command'));
     await flush();
     expect(m.loader.engines.at(-1)?.scrolls).toEqual([0]);
-    expect(page.getByText('Command 1 of 1, Failed, exit 2, took 3.0 s: make test')).toBeInTheDocument();
+    expect(
+      page.getByText('Command 1 of 1, Failed, exit 2, took 3.0 s: make test'),
+    ).toBeInTheDocument();
   });
 
   it('selects the output of the command, copies it, and runs it again, from the menu', async () => {

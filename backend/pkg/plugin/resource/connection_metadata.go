@@ -226,6 +226,10 @@ func (c *controller) admitMetadata(pluginID string, state *pluginState, event re
 	// Event subscribers and native callers must never own the mirror's maps.
 	published := cloneMetadata(owned)
 	c.emitMetadata(published)
+	if !event.Removed {
+		// A plugin publishes facts of a connection when its catalog changes too.
+		go c.recheckCatalog(state.ctx, pluginID, snapshot.ConnectionID)
+	}
 	if stream {
 		return HostConnectionMetadata{}, nil
 	}
@@ -255,7 +259,7 @@ func (c *controller) connectionMetadata(ctx context.Context, pluginID, connectio
 		ctx,
 		operation,
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", connectionID),
+		telemetryutil.ConnectionID(connectionID),
 	)
 	defer end(&retErr)
 	ctx, err := c.admit(ctx, operation, invocation.Target{Provider: pluginID, Connection: connectionID})

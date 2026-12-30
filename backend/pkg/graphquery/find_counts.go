@@ -21,7 +21,7 @@ func validateFindCount(request *FindRequest) ([]string, string, error) {
 	if err := ValidateTarget(request.Target, TargetConnection); err != nil {
 		return nil, "", err
 	}
-	if request.Type != "" || request.Prefix != "" || request.Name != "" || len(request.Labels) > 0 || request.Key != nil || request.Cursor != "" || request.Limit != 0 ||
+	if request.Type != "" || request.Prefix != "" || request.Name != "" || request.Identifier != "" || len(request.Labels) > 0 || request.Key != nil || request.Cursor != "" || request.Limit != 0 ||
 		request.IncludeRemoved || len(request.Attributes) > 0 {
 		return nil, "", Invalid("A find that counts names the types to count, a scope and an instant, and nothing else.")
 	}
@@ -163,6 +163,9 @@ func (h *Hub) findCounts(ctx context.Context, principal invocation.Principal, re
 		return c.liveCount(ctx, request, types)
 	}
 	counted, totals := c.countedPopulations(ctx, types, scope)
+	if len(counted) == 0 && principal.Kind() == invocation.KindPlugin {
+		return Matches{}, c.noRecording()
+	}
 	asked := graphhistory.CountQuery{Allow: countable(counted, totals), At: graphhistory.Instant(request.At)}
 	var out graphhistory.CountResult
 	if len(asked.Allow) > 0 {

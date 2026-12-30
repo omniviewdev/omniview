@@ -20,7 +20,7 @@ import (
 // arm is told when a window is retired and when a window missed what its views made, as the source views are.
 func (c *controller) ReadArm(hub *graphquery.Hub) *viewdata.ReadArm {
 	arm := viewdata.NewReadArm(&readHost{c: c, hub: hub}, c.sources.delivery)
-	c.joinViewOwners(viewOwnerHooks{retire: arm.RetireOwner, resync: arm.ResyncOwner, announce: nil})
+	c.joinViewOwners(viewOwnerHooks{retire: arm.RetireOwner, viewsOf: arm.ViewsOf, resync: arm.ResyncOwner, announce: nil})
 	return arm
 }
 
@@ -44,7 +44,11 @@ func (h *readHost) Catalog(ctx context.Context, plugin string, route resourcev2.
 
 // Admit asks whether the caller of ctx may do the operation on the action's target. The target is the one the action hub admits a run for.
 func (h *readHost) Admit(ctx context.Context, operation, plugin string, request resourcev2.ActionRequest) (context.Context, error) {
-	return h.c.admit(ctx, operation, actions.RunTarget(plugin, request))
+	target, err := actions.RunTarget(plugin, request)
+	if err != nil {
+		return ctx, err
+	}
+	return h.c.admit(ctx, operation, target)
 }
 
 func (h *readHost) CheckRead(ctx context.Context, plugin string, request resourcev2.ActionRequest) error {
@@ -59,7 +63,11 @@ func (h *readHost) Upstream(ctx context.Context, audience access.Audience, plugi
 		return nil, resourcev2.NewError("FORBIDDEN", "Read bindings are not opened for this caller.")
 	}
 	scope := sessionScope(caller.Principal(), audience)
-	return h.c.admit(scope.Context(context.WithoutCancel(ctx)), actions.RunOperation, actions.RunTarget(plugin, request))
+	target, err := actions.RunTarget(plugin, request)
+	if err != nil {
+		return nil, err
+	}
+	return h.c.admit(scope.Context(context.WithoutCancel(ctx)), actions.RunOperation, target)
 }
 
 func (h *readHost) AuditRead(ctx context.Context, record viewdata.ReadAudit) {
@@ -82,8 +90,8 @@ func (h *readHost) FollowChanges(ctx context.Context, changes graphquery.WatchCh
 	return viewdata.FollowChanges(ctx, readWatcher{c: h.c, hub: h.hub}, changes, changed)
 }
 
-// readWatcher is the graph hub as a follow of changes asks it, for one principal: each call is admitted for that principal as a window's call of the graph service is, for the operation of
-// the call, and the hub is asked under the admitted call. It asks for no nudge: nothing is told to a window.
+// readWatcher admits Watch and Next as a window's calls of the graph service.
+// Releasing the token reads nothing and requires only the original owner.
 type readWatcher struct {
 	c   *controller
 	hub *graphquery.Hub
@@ -128,16 +136,19 @@ func (w readWatcher) Next(ctx context.Context, token, cursor string) (graphquery
 }
 
 func (w readWatcher) Unwatch(ctx context.Context, token string) error {
-	admitted, principal, err := w.admitted(ctx, operationUnwatch)
-	if err != nil {
-		return err
+	// FollowChanges keeps the opening call for cleanup. The hub checks that
+	// this principal holds the token, even after all read access was revoked.
+	opener, ok := invocation.FromContext(ctx)
+	if !ok || !opener.OwnedBy(ctx) {
+		return resourcev2.NewError("FORBIDDEN", "Only the opening window can release this watch.")
 	}
-	return w.hub.Unwatch(admitted, principal, token)
+	return w.hub.Unwatch(ctx, opener.Principal(), token)
 }
 
 // FollowRecord follows the record that the reference names, for the principal of ctx, through an interest in the object's source: the session that the host keeps for the object, which is the
 // session of the collection that holds it when one does, and the same one a window's view of the object reads. The follow tells that the record has a new revision, appeared, or is gone, and it
-// asks the plugin for nothing that a window's view of the object does not.
+// asks the plugin for nothing that a window's view of the object does not: the one record when the type declares the dimension that selects its id (a point read, admitted for that
+// record alone), and the collection that holds it otherwise.
 func (h *readHost) FollowRecord(ctx context.Context, follow viewdata.FollowRecord, changed func(error)) (func(), error) {
 	c := h.c
 	address := follow.Reference.Address
@@ -149,7 +160,7 @@ func (h *readHost) FollowRecord(ctx context.Context, follow viewdata.FollowRecor
 	if err != nil {
 		return nil, err
 	}
-	scope, err := objectScope(catalog, address)
+	scope, point, err := objectScope(catalog, address)
 	if err != nil {
 		return nil, err
 	}
@@ -160,12 +171,16 @@ func (h *readHost) FollowRecord(ctx context.Context, follow viewdata.FollowRecor
 	if address.Provider != resolved.Target.Provider || address.Authority != resolved.Target.Authority {
 		return nil, resourcev2.NewError("RESET_REQUIRED", "The reference is not current for this route.")
 	}
-	admitted, err := c.admit(ctx, viewdata.OperationOpen, readTarget(follow.Plugin, resolved.Target))
+	read := readTarget(follow.Plugin, resolved.Target)
+	if point {
+		read = referenceTarget(follow.Plugin, follow.Route, follow.Reference)
+	}
+	admitted, err := c.admit(ctx, viewdata.OperationOpen, read)
 	if err != nil {
 		return nil, err
 	}
 	binding := viewdata.ObjectBinding{Plugin: follow.Plugin, Subject: resourcev2.Subject{Route: follow.Route, Reference: &follow.Reference, Part: nil}, Representation: ""}
-	interest, err := c.sources.acquireBinding(admitted, follow.Plugin, resolved.Target, string(viewdata.UpdatesIfSupported), binding)
+	interest, err := c.sources.acquireBinding(admitted, follow.Plugin, resolved.Target, string(viewdata.UpdatesIfSupported), binding, point)
 	if err != nil {
 		return nil, err
 	}
@@ -175,6 +190,7 @@ func (h *readHost) FollowRecord(ctx context.Context, follow viewdata.FollowRecor
 	}
 	record := recordFollow{key: key, mark: sourceReadWatermark{epoch: "", revision: 0}, touched: false}
 	if err = record.baseline(admitted, interest); err != nil {
+		interest.refuseDenied(err)
 		c.sources.releaseInterest(interest)
 		return nil, err
 	}
@@ -183,6 +199,7 @@ func (h *readHost) FollowRecord(ctx context.Context, follow viewdata.FollowRecor
 	go func() {
 		defer close(done)
 		if ended := followRecordChanges(loop, interest, &record, func() { changed(nil) }); loop.Err() == nil {
+			interest.refuseDenied(ended)
 			changed(ended)
 		}
 	}()
@@ -198,11 +215,15 @@ func (h *readHost) FollowRecord(ctx context.Context, follow viewdata.FollowRecor
 
 // followRecordChanges reads the interest whenever its session says that something changed, and calls changed when the record at the address key has a new revision, appeared or is gone. The
 // first read that the session has synchronized is the baseline: what the record was is no change. A session that says it lost its place says the record may have changed, and the next read
-// is the baseline again. It returns the error that ended the interest, and nothing when its context did.
+// is the baseline again. A follow holds no view, so its principal is asked again before every read (readmit): a follow that may no longer read what it follows ends.
+// It returns the error that ended the interest, and nothing when its context did.
 func followRecordChanges(ctx context.Context, interest *sourceInterest, follow *recordFollow, changed func()) error {
 	changes := interest.changes()
 	for {
 		if err := waitForRecord(ctx, interest, changes); err != nil {
+			return err
+		}
+		if err := interest.readmit(); err != nil {
 			return err
 		}
 		follow.touched = false
@@ -240,6 +261,10 @@ type recordFollow struct {
 func (f *recordFollow) baseline(ctx context.Context, interest *sourceInterest) error {
 	changes := interest.changes()
 	for {
+		// The wait for the source can be long: the follower is asked again before every read, this one included.
+		if err := interest.readmit(); err != nil {
+			return err
+		}
 		if err := interest.view(ctx, f.consume); err != nil {
 			return err
 		}

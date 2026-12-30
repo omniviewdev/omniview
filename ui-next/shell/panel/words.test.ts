@@ -6,7 +6,20 @@ import { bodyId, sessionName, sessionTabId, stateWord, toolTabId } from './words
 
 const PREFIX = ':r1:-panel';
 
-const item = (extra: Partial<SessionItem> = {}): SessionItem => ({ id: 's1', tool: 'terminal', title: 'zsh', head: 'zsh', tail: '', scope: '', name: 'zsh', state: 'running', since: 1, context: {}, ...extra });
+const item = (extra: Partial<SessionItem> = {}): SessionItem => ({
+  id: 's1',
+  tool: 'terminal',
+  title: 'zsh',
+  head: 'zsh',
+  tail: '',
+  scope: '',
+  qualifier: '',
+  name: 'zsh',
+  state: 'running',
+  since: 1,
+  context: {},
+  ...extra,
+});
 
 describe('the DOM ids of the panel (CodeRabbit, words.ts:18)', () => {
   const MAKERS = { tool: toolTabId, session: sessionTabId, body: bodyId };
@@ -33,7 +46,21 @@ describe('the DOM ids of the panel (CodeRabbit, words.ts:18)', () => {
   });
 
   it('are one to one over a large set of ids that look alike (ASCII punctuation, plain letters, escapes, astral characters)', () => {
-    const alphabet = ['a', 'b', '-', '_', ':', ' ', '/', '.', '\u03AB', '\u00EB', '\u{1F600}', '0', 'f'];
+    const alphabet = [
+      'a',
+      'b',
+      '-',
+      '_',
+      ':',
+      ' ',
+      '/',
+      '.',
+      '\u03AB',
+      '\u00EB',
+      '\u{1F600}',
+      '0',
+      'f',
+    ];
     const ids = new Set<string>();
     const build = (prefix: string, depth: number): void => {
       ids.add(prefix);
@@ -51,7 +78,10 @@ describe('the DOM ids of the panel (CodeRabbit, words.ts:18)', () => {
     for (const id of ids) {
       const dom = sessionTabId('p', id);
       const clash = made.get(dom);
-      expect(clash, `${JSON.stringify(id)} and ${JSON.stringify(clash)} are both ${dom}`).toBeUndefined();
+      expect(
+        clash,
+        `${JSON.stringify(id)} and ${JSON.stringify(clash)} are both ${dom}`,
+      ).toBeUndefined();
       made.set(dom, id);
     }
 
@@ -73,7 +103,9 @@ describe('the DOM ids of the panel (CodeRabbit, words.ts:18)', () => {
 describe('the words of a session tab', () => {
   it('names a session by its whole name, and adds its state when it is not steady', () => {
     expect(sessionName(item())).toBe('zsh');
-    expect(sessionName(item({ state: 'starting', name: 'zsh (2) · dev' }))).toBe('zsh (2) · dev, starting');
+    expect(sessionName(item({ state: 'starting', name: 'zsh (2) · dev' }))).toBe(
+      'zsh (2) · dev, starting',
+    );
     expect(sessionName(item({ state: 'ended' }))).toBe('zsh, ended');
     expect(sessionName(item({ state: 'failed' }))).toBe('zsh, failed');
     expect(stateWord('running')).toBe('');

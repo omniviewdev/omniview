@@ -104,17 +104,23 @@ func TestSameToolComparesWhatAdvertisesAndBinds(t *testing.T) {
 		"OutputSchema":         func(t *ToolInfo) { t.OutputSchema = map[string]any{"type": "string"} },
 		"BuiltIn":              func(t *ToolInfo) { t.BuiltIn = !t.BuiltIn },
 		"Status":               func(t *ToolInfo) { t.Status = StatusConflict },
-		"Generation":           func(t *ToolInfo) { t.Generation++ },
+		"refusal":              func(t *ToolInfo) { t.refusal += "x" },
 		"Group":                func(t *ToolInfo) { t.Group += "x" },
 		"Host":                 func(t *ToolInfo) { t.Host = !t.Host },
+		"offering":             func(t *ToolInfo) { t.offering++ },
 		"nativeOperations":     func(t *ToolInfo) { t.nativeOperations = []string{"graphquery.Neighbourhood"} },
 		"Resource":             func(t *ToolInfo) { t.Resource = nil },
+		"actionPin":            func(t *ToolInfo) { t.actionPin = &sdkaction.Descriptor{ID: "pinned"} },
 		"descriptorDigest":     func(t *ToolInfo) { t.descriptorDigest = "different" },
 		"explicitConfirmation": func(t *ToolInfo) { t.explicitConfirmation = !t.explicitConfirmation },
 		"confirmation":         func(t *ToolInfo) { t.confirmation = &sdkaction.Confirmation{Title: "Review"} },
+		"outputValidator":      nil, // compiled from the descriptor that the digest and OutputSchema already compare
 	}
 	assertCoversEveryField(t, reflect.TypeOf(ToolInfo{}), mutations)
 	for name, mutate := range mutations {
+		if mutate == nil {
+			continue
+		}
 		changed := resourceTool(reader)
 		mutate(&changed)
 		require.False(t, sameTool(resourceTool(reader), changed), "ToolInfo.%s must make a tool different", name)
@@ -133,6 +139,7 @@ func TestSameToolComparesWhatAdvertisesAndBinds(t *testing.T) {
 		"Language":          func(b *ResourceBinding) { b.Language += "x" },
 		"Action":            func(b *ResourceBinding) { b.Action += "x" },
 		"TypeAction":        func(b *ResourceBinding) { b.TypeAction = !b.TypeAction },
+		"SharedName":        func(b *ResourceBinding) { b.SharedName = !b.SharedName },
 		"Dimensions":        func(b *ResourceBinding) { b.Dimensions = []string{"other"} },
 		"Logs":              func(b *ResourceBinding) { b.Logs = newLiveLogsReader() },
 		"LogsV2":            func(b *ResourceBinding) { b.LogsV2 = &fakeLogsV2{} },
@@ -143,6 +150,7 @@ func TestSameToolComparesWhatAdvertisesAndBinds(t *testing.T) {
 		"Metrics":           func(b *ResourceBinding) { b.Metrics = &fakeMetricReader{} },
 		"Facts":             func(b *ResourceBinding) { b.Facts = derived.NewEngine(derived.Options{}) },
 		"MetricDescriptors": func(b *ResourceBinding) { b.MetricDescriptors = []sdkmetric.MetricDescriptor{{ID: "cpu"}} },
+		"metricsLeftOut":    func(b *ResourceBinding) { b.metricsLeftOut.overBound++ },
 		"Types":             func(b *ResourceBinding) { b.Types = map[string]RouteType{"pods": {}} },
 	}
 	assertCoversEveryField(t, reflect.TypeOf(ResourceBinding{}), bindings)

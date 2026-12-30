@@ -32,12 +32,25 @@ export type IconButtonProps = {
  * @category Actions
  * @icon settings
  */
-export function IconButton({ icon, label, variant = 'secondary', tone = 'neutral', size = 'standard', busy, pressed, disabledReason, 'aria-haspopup': hasPopup, onClick, ...rest }: IconButtonProps) {
+export function IconButton({
+  icon,
+  label,
+  variant = 'secondary',
+  tone = 'neutral',
+  size = 'standard',
+  busy,
+  pressed,
+  disabledReason,
+  'aria-haspopup': hasPopup,
+  onClick,
+  ...rest
+}: IconButtonProps) {
   const command = useCommand({ busy, disabledReason, onClick });
   return (
     <button
       {...dataAttributes(rest)}
       type="button"
+      tabIndex={0}
       className={styles.root}
       data-ov-shape="icon"
       data-ov-variant={variant}
@@ -51,7 +64,11 @@ export function IconButton({ icon, label, variant = 'secondary', tone = 'neutral
       aria-describedby={command.reason === undefined ? undefined : command.reasonId}
       onClick={command.onClick}
     >
-      <Icon name={command.loader ? 'loader' : icon} motion={command.loader ? 'spin' : undefined} data-ov-busy={command.loader ? 'true' : undefined} />
+      <Icon
+        name={command.loader ? 'loader' : icon}
+        motion={command.loader ? 'spin' : undefined}
+        data-ov-busy={command.loader ? 'true' : undefined}
+      />
       {command.reason === undefined ? null : (
         <span id={command.reasonId} hidden>
           {command.reason}

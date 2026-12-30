@@ -11,6 +11,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/themepack"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 const linkedThemeInterval = 125 * time.Millisecond
@@ -25,7 +26,7 @@ type linkedThemeWatch struct {
 
 func (pm *pluginManager) readInitialThemes(id, source string, meta config.PluginMeta) (themepack.Pack, *linkedThemeWatch, error) {
 	var pack themepack.Pack
-	if !themepack.DeclaresThemes(meta) {
+	if !meta.DeclaresThemes() {
 		return pack, nil, nil
 	}
 	linked := source != ""
@@ -44,7 +45,7 @@ func (pm *pluginManager) readInitialThemes(id, source string, meta config.Plugin
 		pack, err = themepack.LoadRoot(root, meta)
 	}
 	if err == nil && pack.Only {
-		err = derived.ValidateDataPacks(meta, func(name string, limit int) ([]byte, error) {
+		_, err = visuals.ValidateDeclared(meta, func(name string, limit int) ([]byte, error) {
 			return derived.ReadDataPackMember(root, name, limit)
 		})
 	}

@@ -2,9 +2,17 @@ import { describe, expect, it, vi } from 'vitest';
 import { createPushLogFeed } from './pushFeed';
 import type { LogFeedLine } from './types';
 
-const line = (seq: number, text = `line ${String(seq)}`): LogFeedLine => ({ seq, source: '', timestamp: '2026-12-08T10:30:00Z', text, level: undefined });
-const lines = (from: number, to: number): LogFeedLine[] => Array.from({ length: to - from + 1 }, (_, index) => line(from + index));
-const seqs = (batch: { readonly lines: readonly LogFeedLine[] }): number[] => batch.lines.map((entry) => entry.seq);
+const line = (seq: number, text = `line ${String(seq)}`): LogFeedLine => ({
+  seq,
+  source: '',
+  timestamp: '2026-12-08T10:30:00Z',
+  text,
+  level: undefined,
+});
+const lines = (from: number, to: number): LogFeedLine[] =>
+  Array.from({ length: to - from + 1 }, (_, index) => line(from + index));
+const seqs = (batch: { readonly lines: readonly LogFeedLine[] }): number[] =>
+  batch.lines.map((entry) => entry.seq);
 
 describe('createPushLogFeed reading', () => {
   it('gives the lines pushed, oldest first, at most the number asked, and says how many are still held', () => {
@@ -177,7 +185,7 @@ describe('createPushLogFeed pausing', () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
-  it('stays paused when its stream ends while the reader holds it: the pause is the reader\'s, whatever the state says', () => {
+  it("stays paused when its stream ends while the reader holds it: the pause is the reader's, whatever the state says", () => {
     const feed = createPushLogFeed();
     feed.pause();
     feed.push(lines(1, 1));

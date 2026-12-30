@@ -1,5 +1,13 @@
 import { Icon, PopoverPanel, RovingGroup, menuTrigger, tip, useMenu } from '@omniviewdev/kit';
-import { useCallback, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import {
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from 'react';
 import { BarItem, popoverContent } from './BarItem';
 import { Customize } from './Customize';
 import type { BarKind } from './kinds';
@@ -16,7 +24,12 @@ import { useFit } from './useFit';
  * The bar is the trigger of its own menu (a right click on it, or the menu key on a control of it), and the kit's menu host finds a trigger by its attributes. The region is the shell's element and this part a guest of it: the attributes are set on it while the
  * bar has something to arrange and taken off when it has not or the part goes, so a bar that has nothing is the bar it was.
  */
-function useBarTrigger(region: RefObject<HTMLElement | null>, menu: string, on: boolean, name: string): void {
+function useBarTrigger(
+  region: RefObject<HTMLElement | null>,
+  menu: string,
+  on: boolean,
+  name: string,
+): void {
   useLayoutEffect(() => {
     const element = region.current;
     if (element === null || !on) {
@@ -50,7 +63,9 @@ export function BarItems({ bar, kind, yields, region }: BarItemsProps) {
   const list = useId();
   const overflow = useMenu(() => moreMenu(bar, held, setOpened), held.join('\u0001'));
   const menu = useMenu((key) => barMenu(bar, key, bar.customize.open), bar);
-  useBarTrigger(region, menu, bar.arrangeable(), kind.region);
+  // Each is a read of its own: the compiler keeps what a plain call answered for as long as the bar is the same.
+  const arrangeable = useSyncExternalStore(bar.subscribe, bar.arrangeable);
+  useBarTrigger(region, menu, arrangeable, kind.region);
   // The control that has the focus, for as long as it has it: an item the person hides, or one that leaves for More, takes the focus with it and no event says so, so the focus is put back on the toolbar.
   const group = useRef<HTMLDivElement | null>(null);
   const attach = useCallback(
@@ -70,11 +85,15 @@ export function BarItems({ bar, kind, yields, region }: BarItemsProps) {
     focused.current = null;
     const { activeElement, body } = lost.ownerDocument;
     if (activeElement === null || activeElement === body) {
-      group.current?.querySelector<HTMLElement>('button, [data-roving-item]')?.focus({ preventScroll: true });
+      group.current
+        ?.querySelector<HTMLElement>('button, [data-roving-item]')
+        ?.focus({ preventScroll: true });
     }
   });
 
-  const shown = opened !== undefined && held.includes(opened) ? bar.entry(opened) : undefined;
+  const shown = useSyncExternalStore(bar.subscribe, () =>
+    opened !== undefined && held.includes(opened) ? bar.entry(opened) : undefined,
+  );
   const content = shown === undefined ? undefined : popoverContent(shown);
   return (
     <>
@@ -90,7 +109,13 @@ export function BarItems({ bar, kind, yields, region }: BarItemsProps) {
             focused.current = null;
           }}
         >
-          <RovingGroup role="toolbar" label={kind.toolbar} gap={4} align="center" data-shell-part="barItems">
+          <RovingGroup
+            role="toolbar"
+            label={kind.toolbar}
+            gap={4}
+            align="center"
+            data-shell-part="barItems"
+          >
             {drawn.map((id) => (
               <BarItem key={id} bar={bar} kind={kind} id={id} menu={menu} measure={measure} />
             ))}
@@ -121,7 +146,11 @@ export function BarItems({ bar, kind, yields, region }: BarItemsProps) {
           align="end"
           onClose={(restoreFocus) => {
             bar.customize.close();
-            if (restoreFocus && customizing.from instanceof HTMLElement && customizing.from.isConnected) {
+            if (
+              restoreFocus &&
+              customizing.from instanceof HTMLElement &&
+              customizing.from.isConnected
+            ) {
               customizing.from.focus({ preventScroll: true });
             }
           }}

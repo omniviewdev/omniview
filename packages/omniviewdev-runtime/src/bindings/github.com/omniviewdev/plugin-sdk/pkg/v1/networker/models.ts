@@ -104,8 +104,20 @@ export class PortForwardSession {
     "connection_type": PortForwardConnectionType;
     "encryption": PortForwardSessionEncryption;
     "local_host"?: string;
+
+    /**
+     * Reason is why the session looks for its tunnel again, or why it FAILED, if the
+     * plugin says so. A session that failed without one ended, and why is not known.
+     */
+    "reason"?: Reason;
     "local_port": number;
     "remote_port": number;
+
+    /**
+     * Reconnecting means that nothing is forwarded while the plugin looks for the
+     * tunnel of an ACTIVE session again.
+     */
+    "reconnecting"?: boolean;
 
     /** Creates a new PortForwardSession instance. */
     constructor($$source: Partial<PortForwardSession> = {}) {
@@ -195,6 +207,86 @@ export class PortForwardSessionEncryption {
         return new PortForwardSessionEncryption($$parsedSource as Partial<PortForwardSessionEncryption>);
     }
 }
+
+/**
+ * Reason says why a session looks for its tunnel again, why it failed, or why one was refused
+ * its start. It is a code and never words of the plugin: what a login or a tunnel says can
+ * hold a sign-in code, a credential or an address, and no filter finds every one. A reader
+ * has words of its own for each. The set is closed for a plugin and open for a reader: a
+ * later release may add one, and a reader takes a code that it does not know as
+ * ReasonUnspecified.
+ */
+export enum Reason {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * ReasonUnspecified says nothing of the cause.
+     */
+    ReasonUnspecified = "",
+
+    /**
+     * ReasonTargetDeleted means that what was forwarded to does not exist any more.
+     */
+    ReasonTargetDeleted = "TARGET_DELETED",
+
+    /**
+     * ReasonTargetFinished means that it ran to its end.
+     */
+    ReasonTargetFinished = "TARGET_FINISHED",
+
+    /**
+     * ReasonTargetNotRunning means that it exists and nothing of it runs.
+     */
+    ReasonTargetNotRunning = "TARGET_NOT_RUNNING",
+
+    /**
+     * ReasonTargetScaledToZero means that it exists and is set to run nothing: a person
+     * scales it up.
+     */
+    ReasonTargetScaledToZero = "TARGET_SCALED_TO_ZERO",
+
+    /**
+     * ReasonTargetStarting means that it does not run yet: a session that reconnects waits
+     * for it, and a start can be made in a while.
+     */
+    ReasonTargetStarting = "TARGET_STARTING",
+
+    /**
+     * ReasonPortRemoved means that it does not serve the forwarded port any more.
+     */
+    ReasonPortRemoved = "PORT_REMOVED",
+
+    /**
+     * ReasonLoginFailed means that the login of the connection was refused: a person
+     * logs in again.
+     */
+    ReasonLoginFailed = "LOGIN_FAILED",
+
+    /**
+     * ReasonLoginPending means that a login that a person may have to give, as in a browser,
+     * is awaited. A session that FAILED never says it.
+     */
+    ReasonLoginPending = "LOGIN_PENDING",
+
+    /**
+     * ReasonAccessDenied means that the login is good and may not forward: another
+     * login does not help, a right does.
+     */
+    ReasonAccessDenied = "ACCESS_DENIED",
+
+    /**
+     * ReasonUnreachable means that the system behind the connection does not answer.
+     */
+    ReasonUnreachable = "UNREACHABLE",
+
+    /**
+     * ReasonTunnelLost means that the tunnel broke.
+     */
+    ReasonTunnelLost = "TUNNEL_LOST",
+};
 
 /**
  * SessionState describes tunnel availability; stopped and failed states are terminal.

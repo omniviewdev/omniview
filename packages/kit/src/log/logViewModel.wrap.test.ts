@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SyntheticFeed } from '../components/LogView/syntheticFeed';
 import { LineBuffer } from './lineBuffer';
+import { LEVEL_RANK } from './level';
 import { LogViewModel, STATS_INTERVAL_MS, type ViewModelOptions } from './logViewModel';
 import type { LogFeedSource } from './types';
 
@@ -61,7 +62,8 @@ class Clock {
 }
 
 /** The rows of a line at `columns`, the heights of rows, and the position of every row of a list: the rule, written out. */
-const rowsOf = (text: string, columns: number): number => Math.max(1, Math.ceil(text.length / columns));
+const rowsOf = (text: string, columns: number): number =>
+  Math.max(1, Math.ceil(text.length / columns));
 const heightOf = (text: string, columns: number, open = false): number => {
   const rows = rowsOf(text, columns);
   const cut = rows > 50;
@@ -69,7 +71,11 @@ const heightOf = (text: string, columns: number, open = false): number => {
 };
 
 type Placed = { readonly heights: number[]; readonly tops: number[]; readonly total: number };
-function place(texts: readonly string[], columns: number, open: ReadonlySet<number> = new Set()): Placed {
+function place(
+  texts: readonly string[],
+  columns: number,
+  open: ReadonlySet<number> = new Set(),
+): Placed {
   const heights = texts.map((text, index) => heightOf(text, columns, open.has(index)));
   const tops: number[] = [];
   let total = 0;
@@ -82,9 +88,15 @@ function place(texts: readonly string[], columns: number, open: ReadonlySet<numb
 }
 
 /** The row a scroll offset is in, and how far into it. */
-function rowAt(placed: Placed, offset: number): { readonly index: number; readonly within: number } {
+function rowAt(
+  placed: Placed,
+  offset: number,
+): { readonly index: number; readonly within: number } {
   let index = 0;
-  while (index + 1 < placed.tops.length && (placed.tops[index + 1] ?? Number.POSITIVE_INFINITY) <= offset) {
+  while (
+    index + 1 < placed.tops.length &&
+    (placed.tops[index + 1] ?? Number.POSITIVE_INFINITY) <= offset
+  ) {
     index += 1;
   }
 
@@ -92,17 +104,35 @@ function rowAt(placed: Placed, offset: number): { readonly index: number; readon
 }
 
 /** Lines of every length from a few characters to a few hundred, in an order that is not sorted: 1 to 6 rows at 80 columns. */
-const varied = (count: number, from = 0): string[] => Array.from({ length: count }, (_, index) => `${String(from + index)}:${'x'.repeat(((from + index) * 53) % 440)}`);
+const varied = (count: number, from = 0): string[] =>
+  Array.from(
+    { length: count },
+    (_, index) => `${String(from + index)}:${'x'.repeat(((from + index) * 53) % 440)}`,
+  );
 
-type Options = Partial<ViewModelOptions> & { readonly sources?: readonly LogFeedSource[] | undefined; readonly width?: number | undefined };
+type Options = Partial<ViewModelOptions> & {
+  readonly sources?: readonly LogFeedSource[] | undefined;
+  readonly width?: number | undefined;
+};
 
 function setup(options: Options = {}) {
   const { sources, width = WIDTH, ...over } = options;
   const clock = new Clock();
   // Each line is stamped a millisecond after the one before it: lines of several sources are put in the order of their clocks, and lines that share one are put by source.
   let tick = 0;
-  const feed = new SyntheticFeed({ rate: 0, clock: () => BASE + (tick += 1), ...(sources === undefined ? {} : { sources }) });
-  const model = new LogViewModel(feed, { maxLines: 100_000, now: () => clock.now, schedule: clock.schedule, timer: clock.timer, wrap: true, ...over });
+  const feed = new SyntheticFeed({
+    rate: 0,
+    clock: () => BASE + (tick += 1),
+    ...(sources === undefined ? {} : { sources }),
+  });
+  const model = new LogViewModel(feed, {
+    maxLines: 100_000,
+    now: () => clock.now,
+    schedule: clock.schedule,
+    timer: clock.timer,
+    wrap: true,
+    ...over,
+  });
   model.setRowHeight(ROW);
   model.setViewport(VIEWPORT);
   model.setWrapMetrics({ lineHeight: LINE, cellWidth: CELL, width });
@@ -119,6 +149,26 @@ function setup(options: Options = {}) {
 
   return { clock, feed, model, published, push };
 }
+
+describe('a list that wraps at the bound of characters', () => {
+  it('keeps a reader who scrolled back on the line they read, in px', () => {
+    const { clock, model, push } = setup();
+    const long = 'x'.repeat(1024 * 1024);
+    push(Array.from({ length: 32 }, () => long));
+    const each = (model.getSnapshot().wrap?.height ?? 0) / 32;
+    model.followOff();
+    model.onScroll(each * 20);
+    push(Array.from({ length: 5 }, () => long));
+    clock.advance(FRAME_MS * 2);
+
+    expect(each).toBeGreaterThan(ROW);
+    expect(model.getSnapshot()).toMatchObject({
+      following: false,
+      count: 32,
+      scroll: { top: each * 15 },
+    });
+  });
+});
 
 /** What the list says it is: the height of its content and the offset of its window, from the snapshot. */
 const wrapOf = (model: LogViewModel) => {
@@ -209,9 +259,13 @@ describe('a wrapped list', () => {
     const texts = varied(100);
     push(texts);
     model.setRowHeight(32);
-    expect(wrapOf(model).height).toBe(texts.reduce((total, text) => total + 32 + (rowsOf(text, 80) - 1) * LINE, 0));
+    expect(wrapOf(model).height).toBe(
+      texts.reduce((total, text) => total + 32 + (rowsOf(text, 80) - 1) * LINE, 0),
+    );
     model.setWrapMetrics({ lineHeight: 20, cellWidth: CELL, width: WIDTH });
-    expect(wrapOf(model).height).toBe(texts.reduce((total, text) => total + 32 + (rowsOf(text, 80) - 1) * 20, 0));
+    expect(wrapOf(model).height).toBe(
+      texts.reduce((total, text) => total + 32 + (rowsOf(text, 80) - 1) * 20, 0),
+    );
   });
 });
 
@@ -266,7 +320,19 @@ describe('a wrapped list mounts its overscan in px: about ten rows of the densit
       }
 
       const total = 500 * density;
-      for (const top of [0, 1, density - 1, density, 4 * density, 100 * density, 100 * density + 1, 7777, total - VIEWPORT - 1, total - VIEWPORT, total]) {
+      for (const top of [
+        0,
+        1,
+        density - 1,
+        density,
+        4 * density,
+        100 * density,
+        100 * density + 1,
+        7777,
+        total - VIEWPORT - 1,
+        total - VIEWPORT,
+        total,
+      ]) {
         wrapped.model.onScroll(top);
         plain.model.onScroll(top);
         expect(wrapped.model.getSnapshot().window).toEqual(plain.model.getSnapshot().window);
@@ -298,7 +364,11 @@ describe('a wrapped list whose message cell has no width', () => {
     const placed = place(texts, 80);
     // The line of 7 rows (132 px) is first in view, 60 px down.
     model.onScroll((placed.tops[30] ?? 0) + 60);
-    const kept = { published: published.length, scroll: model.getSnapshot().scroll?.id, wrap: wrapOf(model) };
+    const kept = {
+      published: published.length,
+      scroll: model.getSnapshot().scroll?.id,
+      wrap: wrapOf(model),
+    };
     model.setWrapMetrics(HIDDEN);
     expect(published.length).toBe(kept.published);
     model.setWrapMetrics({ lineHeight: LINE, cellWidth: CELL, width: WIDTH });
@@ -313,7 +383,10 @@ describe('a wrapped list whose message cell has no width', () => {
     const asked = () => model.getSnapshot().rows.filter((row) => row.wrap?.measure === true).length;
     expect(asked()).toBe(2);
     // Each is 103 characters, which are 2 rows at 80 columns: the DOM says 3.
-    model.measureRows([[1, 3 * LINE], [2, 3 * LINE]]);
+    model.measureRows([
+      [1, 3 * LINE],
+      [2, 3 * LINE],
+    ]);
     expect(asked()).toBe(0);
     model.setWrapMetrics(HIDDEN);
     model.setWrapMetrics({ lineHeight: LINE, cellWidth: CELL, width: WIDTH });
@@ -343,7 +416,9 @@ describe('a list that begins to wrap over the lines it holds', () => {
     const before = published.length;
     model.setWrapMetrics({ lineHeight: LINE, cellWidth: CELL, width: WIDTH });
     expect(published.length).toBe(before + 1);
-    const long = model.getSnapshot().rows.find((row) => row.entry.kind === 'line' && row.entry.text.length === 100_000);
+    const long = model
+      .getSnapshot()
+      .rows.find((row) => row.entry.kind === 'line' && row.entry.text.length === 100_000);
     expect(long?.wrap).toMatchObject({ rows: 50, control: 'more', cut: 4000 });
   });
 });
@@ -405,7 +480,12 @@ describe('a wrapped list that was scrolled back', () => {
   }
 
   /** The list scrolled so that line `index` of `texts` is the first in view, `into` px down its own rows (which is a place in the line). */
-  function scrolledTo(texts: readonly string[], index: number, into: number, options: Options = {}) {
+  function scrolledTo(
+    texts: readonly string[],
+    index: number,
+    into: number,
+    options: Options = {},
+  ) {
     const world = setup(options);
     world.push(texts);
     const columns = Math.floor((options.width ?? WIDTH) / CELL);
@@ -439,7 +519,9 @@ describe('a wrapped list that was scrolled back', () => {
     model.setWrapMetrics({ lineHeight: LINE, cellWidth: CELL, width: 1600 });
     const after = place(texts, 200);
     expect(rowAt(after, commanded(model)).index).toBe(at);
-    expect(commanded(model)).toBe((after.tops[at] ?? 0) + Math.min(55, (after.heights[at] ?? 0) - 1));
+    expect(commanded(model)).toBe(
+      (after.tops[at] ?? 0) + Math.min(55, (after.heights[at] ?? 0) - 1),
+    );
     // The line is two rows at 200 columns, or one: 55 px is past its end if it is one.
     expect(after.heights[at]).toBeLessThanOrEqual(60);
   });
@@ -457,7 +539,9 @@ describe('a wrapped list that was scrolled back', () => {
     const SOURCES: readonly LogFeedSource[] = [{ id: 'a' }, { id: 'b' }];
     const world = setup({ sources: SOURCES });
     const texts = varied(400);
-    world.feed.push(texts.map((text, index) => world.feed.line(text, 'info', index % 2 === 0 ? 'a' : 'b')));
+    world.feed.push(
+      texts.map((text, index) => world.feed.line(text, 'info', index % 2 === 0 ? 'a' : 'b')),
+    );
     world.clock.advance(400);
     expect(world.model.getSnapshot().count).toBe(400);
     const before = place(texts, 80);
@@ -470,7 +554,9 @@ describe('a wrapped list that was scrolled back', () => {
     const at = shown.indexOf(texts[201] ?? '');
     expect(world.model.getSnapshot().count).toBe(200);
     expect(wrapOf(world.model).height).toBe(after.total);
-    expect(commanded(world.model)).toBe((after.tops[at] ?? 0) + Math.min(12, (after.heights[at] ?? 0) - 1));
+    expect(commanded(world.model)).toBe(
+      (after.tops[at] ?? 0) + Math.min(12, (after.heights[at] ?? 0) - 1),
+    );
     // Hidden, the line it was in is gone: the next one that shows is first in view, from its top.
     world.model.setHiddenSources(new Set());
     world.clock.advance(FRAME_MS * 2);
@@ -488,14 +574,16 @@ describe('a wrapped list that was scrolled back', () => {
     clock.advance(100);
     const before = place(texts, 80);
     model.onScroll((before.tops[150] ?? 0) + 7);
-    model.setMinRank(3);
+    model.setMinRank(LEVEL_RANK.error);
     const errors = texts.filter((_, index) => index % 3 === 0);
     const after = place(errors, 80);
     // 150 is an error line (150 % 3 === 0).
     const at = errors.indexOf(texts[150] ?? '');
     expect(model.getSnapshot().count).toBe(100);
     expect(wrapOf(model).height).toBe(after.total);
-    expect(commanded(model)).toBe((after.tops[at] ?? 0) + Math.min(7, (after.heights[at] ?? 0) - 1));
+    expect(commanded(model)).toBe(
+      (after.tops[at] ?? 0) + Math.min(7, (after.heights[at] ?? 0) - 1),
+    );
   });
 
   it('keeps it when the head goes: the offset moves up by the px of the rows that left, line for line', () => {
@@ -540,7 +628,12 @@ describe('a wrapped list whose lines are measured by the DOM', () => {
   it('asks the row of a line with a tab to measure, and asks no other', () => {
     const { model, push } = setup();
     push(['plain', tabbed(2), 'also plain', 'caf\u00e9 ok']);
-    expect(model.getSnapshot().rows.map((row) => row.wrap?.measure)).toEqual([false, true, false, true]);
+    expect(model.getSnapshot().rows.map((row) => row.wrap?.measure)).toEqual([
+      false,
+      true,
+      false,
+      true,
+    ]);
   });
 
   it('takes what the DOM says as the rows of the line, once: the list is as high as the rows say, and the row is not asked again', () => {
@@ -554,7 +647,11 @@ describe('a wrapped list whose lines are measured by the DOM', () => {
     model.measureRows([[n, 72]]);
     expect(published.length).toBe(before + 1);
     expect(wrapOf(model).height).toBe(24 + 78 + 24 + 42);
-    expect(model.getSnapshot().rows[1]?.wrap).toMatchObject({ rows: 4, height: 78, measure: false });
+    expect(model.getSnapshot().rows[1]?.wrap).toMatchObject({
+      rows: 4,
+      height: 78,
+      measure: false,
+    });
     // Told again, it is the same: nothing changes and nothing is published.
     model.measureRows([[n, 72]]);
     expect(published.length).toBe(before + 1);
@@ -577,7 +674,12 @@ describe('a wrapped list whose lines are measured by the DOM', () => {
     ]);
     expect(published.length).toBe(before + 1);
     expect(wrapOf(model).height).toBe(24 + 78 + 24 + 96);
-    expect(model.getSnapshot().rows.map((row) => row.wrap?.measure)).toEqual([false, false, false, false]);
+    expect(model.getSnapshot().rows.map((row) => row.wrap?.measure)).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 
   it('says nothing of a row that is not in the list, a marker, or a measure of no height', () => {
@@ -605,7 +707,11 @@ describe('a wrapped list whose lines are measured by the DOM', () => {
     const placed = place(texts, 80);
     // The first line in view is line 4, 3 px into it.
     model.onScroll((placed.tops[4] ?? 0) + 3);
-    const n = model.getSnapshot().rows.find((row) => row.entry.kind === 'line' && row.entry.text === tabbed(1))?.entry.n ?? 0;
+    const n =
+      model
+        .getSnapshot()
+        .rows.find((row) => row.entry.kind === 'line' && row.entry.text === tabbed(1))?.entry.n ??
+      0;
     expect(n).toBeGreaterThan(0);
     // The tab line was drawn in 6 rows, not the 2 that were estimated: 72 px taller.
     model.measureRows([[n, 108]]);
@@ -619,7 +725,11 @@ describe('a wrapped list whose lines are measured by the DOM', () => {
     const placed = place(texts, 80);
     model.onScroll((placed.tops[2] ?? 0) + 5);
     const id = model.getSnapshot().scroll?.id;
-    const n = model.getSnapshot().rows.find((row) => row.entry.kind === 'line' && row.entry.text === tabbed(2))?.entry.n ?? 0;
+    const n =
+      model
+        .getSnapshot()
+        .rows.find((row) => row.entry.kind === 'line' && row.entry.text === tabbed(2))?.entry.n ??
+      0;
     model.measureRows([[n, 108]]);
     expect(model.getSnapshot().scroll?.id).toBe(id);
     expect(model.getSnapshot().wrap?.height).toBe(placed.total + 72);
@@ -650,8 +760,12 @@ describe('a wrapped list whose lines are measured by the DOM', () => {
 
   describe('a measurement that is made in the commit of a measurement', () => {
     /** The rows of the window the snapshot asks to be measured, as the list reads them: each said to be one row of text, where its count says 3. */
-    const measuresOf = (model: LogViewModel) => model.getSnapshot().rows.flatMap((row) => (row.wrap?.measure === true ? [[row.entry.n, LINE] as const] : []));
-    const longTabs = (count: number) => Array.from({ length: count }, (_, index) => `${String(index)}\t${'x'.repeat(200)}`);
+    const measuresOf = (model: LogViewModel) =>
+      model
+        .getSnapshot()
+        .rows.flatMap((row) => (row.wrap?.measure === true ? [[row.entry.n, LINE] as const] : []));
+    const longTabs = (count: number) =>
+      Array.from({ length: count }, (_, index) => `${String(index)}\t${'x'.repeat(200)}`);
 
     it('is taken, and published in the next frame: a frame has one commit more than its own for the rows it mounted, and the rows that came into view after it wait', () => {
       const { model, push, published, clock } = setup();
@@ -675,8 +789,17 @@ describe('a wrapped list whose lines are measured by the DOM', () => {
       expect(published.length).toBe(before + 2);
       const third = model.getSnapshot();
       expect(third.version).toBeGreaterThan(second.version);
-      expect(third.rows.filter((row) => row.wrap?.measure === true).length).toBeLessThan(more.length + asked.length);
-      expect(third.rows.filter((row) => row.wrap !== undefined && row.entry.n >= (more[0]?.[0] ?? 0) && !row.wrap.measure).every((row) => row.wrap?.height === 24)).toBe(true);
+      expect(third.rows.filter((row) => row.wrap?.measure === true).length).toBeLessThan(
+        more.length + asked.length,
+      );
+      expect(
+        third.rows
+          .filter(
+            (row) =>
+              row.wrap !== undefined && row.entry.n >= (more[0]?.[0] ?? 0) && !row.wrap.measure,
+          )
+          .every((row) => row.wrap?.height === 24),
+      ).toBe(true);
     });
 
     it('is published at once when it is not made in the commit of a measurement: a reader who scrolls, or lines that come, mount rows of their own', () => {
@@ -700,7 +823,8 @@ describe('a wrapped list with a line of more than 50 rows', () => {
   const long = 'y'.repeat(8000);
 
   /** The row of the long line, when the snapshot mounts it: a line of 924 px fills the view, and a short line beside it is more than the overscan (240 px) from the view, so it is not mounted. `model.entryAt(0)` is the first line, mounted or not. */
-  const rowOfLong = (model: LogViewModel) => model.getSnapshot().rows.find((row) => row.entry.kind === 'line' && row.entry.text === long);
+  const rowOfLong = (model: LogViewModel) =>
+    model.getSnapshot().rows.find((row) => row.entry.kind === 'line' && row.entry.text === long);
 
   it('draws 50 rows of it and a control, and 100 rows and a control when it is expanded; and says how many characters are drawn while it is cut', () => {
     const { model, push } = setup();
@@ -709,7 +833,12 @@ describe('a wrapped list with a line of more than 50 rows', () => {
     expect(row?.wrap).toMatchObject({ rows: 50, control: 'more', height: 924, cut: 4000 });
     expect(wrapOf(model).height).toBe(24 + 924 + 24);
     model.toggleLine(row?.entry.n ?? 0);
-    expect(rowOfLong(model)?.wrap).toMatchObject({ rows: 100, control: 'less', height: 24 + 99 * 18 + 18, cut: 0 });
+    expect(rowOfLong(model)?.wrap).toMatchObject({
+      rows: 100,
+      control: 'less',
+      height: 24 + 99 * 18 + 18,
+      cut: 0,
+    });
     expect(wrapOf(model).height).toBe(24 + 1824 + 24);
     model.toggleLine(row?.entry.n ?? 0);
     expect(rowOfLong(model)?.wrap).toMatchObject({ rows: 50, control: 'more' });
@@ -723,7 +852,9 @@ describe('a wrapped list with a line of more than 50 rows', () => {
     // 700 px into the line, which is 924 px tall.
     const placed = place(texts, 80);
     model.onScroll((placed.tops[50] ?? 0) + 700);
-    const n = model.getSnapshot().rows.find((row) => row.entry.kind === 'line' && row.entry.text === long)?.entry.n ?? 0;
+    const n =
+      model.getSnapshot().rows.find((row) => row.entry.kind === 'line' && row.entry.text === long)
+        ?.entry.n ?? 0;
     expect(n).toBeGreaterThan(0);
     model.toggleLine(n);
     const open = place(texts, 80, new Set([50]));
@@ -744,7 +875,11 @@ describe('a wrapped list with a line of more than 50 rows', () => {
     expect(rowOfLong(model)?.wrap).toMatchObject({ control: 'less', rows: 134 });
     feed.push([feed.line('next', 'info'), feed.line('after', 'info')]);
     clock.advance(100);
-    expect(model.getSnapshot().rows.map((row) => row.wrap?.control)).toEqual([undefined, undefined, undefined]);
+    expect(model.getSnapshot().rows.map((row) => row.wrap?.control)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
   });
 
   it('does nothing for a line that is not cut, a row that is not there, or a list that is not wrapped', () => {
@@ -764,14 +899,19 @@ describe('a wrapped list with a line of more than 50 rows', () => {
     expect(snapshot.wrap?.height).toBeLessThanOrEqual(5000);
     const cap = snapshot.rows[0]?.wrap?.rows ?? 0;
     expect(cap).toBeLessThan(50);
-    expect(snapshot.rows.every((row) => row.wrap?.rows === cap && row.wrap.control === 'more')).toBe(true);
+    expect(
+      snapshot.rows.every((row) => row.wrap?.rows === cap && row.wrap.control === 'more'),
+    ).toBe(true);
     // 100 rows would be more than the bound.
     model.toggleLine(snapshot.rows[0]?.entry.n ?? 0);
     expect(model.getSnapshot().rows[0]?.wrap?.control).toBe('more');
   });
 
   /** The line at the top of the view and how far into it, read from the rows the snapshot mounts: where the DOM would put them. */
-  function lineAtTop(model: LogViewModel, top: number): { readonly text: string; readonly within: number } {
+  function lineAtTop(
+    model: LogViewModel,
+    top: number,
+  ): { readonly text: string; readonly within: number } {
     const snapshot = model.getSnapshot();
     let at = snapshot.wrap?.top ?? 0;
     for (const row of snapshot.rows) {
@@ -793,13 +933,21 @@ describe('a wrapped list with a line of more than 50 rows', () => {
     expect(scrolled.model.getSnapshot().wrap?.height).toBeLessThan(12_000);
     // The first line in view is the 26th line, 5 px into it, below the ten lines that are cut.
     scrolled.model.onScroll((place(lines, 80).tops[25] ?? 0) + 5);
-    expect(lineAtTop(scrolled.model, (place(lines, 80).tops[25] ?? 0) + 5)).toEqual({ text: lines[25], within: 5 });
+    expect(lineAtTop(scrolled.model, (place(lines, 80).tops[25] ?? 0) + 5)).toEqual({
+      text: lines[25],
+      within: 5,
+    });
     scrolled.push(Array.from({ length: 10 }, () => long));
     const after = scrolled.model.getSnapshot();
     expect(after.wrap?.height).toBeLessThanOrEqual(12_000);
-    const cap = after.rows.find((row) => row.entry.kind === 'line' && row.entry.text === long)?.wrap?.rows ?? 50;
+    const cap =
+      after.rows.find((row) => row.entry.kind === 'line' && row.entry.text === long)?.wrap?.rows ??
+      50;
     expect(cap).toBeLessThan(50);
-    expect(lineAtTop(scrolled.model, commanded(scrolled.model))).toEqual({ text: lines[25], within: 5 });
+    expect(lineAtTop(scrolled.model, commanded(scrolled.model))).toEqual({
+      text: lines[25],
+      within: 5,
+    });
     expect(after.following).toBe(false);
 
     const following = setup({ wrapMaxHeight: 12_000 });
@@ -810,7 +958,9 @@ describe('a wrapped list with a line of more than 50 rows', () => {
   });
 
   describe('expanded or cut again by a reader who follows the end', () => {
-    const nOf = (model: LogViewModel) => model.getSnapshot().rows.find((row) => row.entry.kind === 'line' && row.entry.text === long)?.entry.n ?? 0;
+    const nOf = (model: LogViewModel) =>
+      model.getSnapshot().rows.find((row) => row.entry.kind === 'line' && row.entry.text === long)
+        ?.entry.n ?? 0;
 
     it('stops following and keeps the rows they were looking at: they are as far into the line as they were, and the rows the expansion adds are below the view', () => {
       const { model, push } = setup();
@@ -824,7 +974,9 @@ describe('a wrapped list with a line of more than 50 rows', () => {
       expect(model.getSnapshot().following).toBe(false);
       expect(model.getSnapshot().scroll?.top).not.toBe('end');
       expect(commanded(model)).toBe(top + (placed.total - VIEWPORT - top));
-      expect(model.getSnapshot().rows.find((row) => row.entry.n === nOf(model))?.wrap).toMatchObject({ rows: 100, control: 'less' });
+      expect(
+        model.getSnapshot().rows.find((row) => row.entry.n === nOf(model))?.wrap,
+      ).toMatchObject({ rows: 100, control: 'less' });
       // The strip counts the lines that come from here as unseen: the reader is not at the end.
       push(['after']);
       expect(model.getSnapshot().following).toBe(false);
@@ -912,19 +1064,24 @@ describe('a wrapped list whose rows are taller than an engine scrolls', () => {
   });
 
   /** What the rows of the window say of their lines: the rows they draw and their control. */
-  const shapesOf = (model: LogViewModel) => model.getSnapshot().rows.flatMap((row) => (row.wrap === undefined ? [] : [row.wrap]));
+  const shapesOf = (model: LogViewModel) =>
+    model.getSnapshot().rows.flatMap((row) => (row.wrap === undefined ? [] : [row.wrap]));
 
   it('shows 50 rows of a line that is cut again when the width is back: the cap is chosen from 50 at every build, and not kept from the narrowest width', () => {
     // Eight lines of 2,000 characters: 25 rows at 80 columns, 456 px each and 3,648 together under the bound of 3,700 px; at 10 columns they are 200 rows, cut at the 24 that fit.
     const { model, push } = setup({ wrapMaxHeight: 3700 });
     push(Array.from({ length: 8 }, () => 'z'.repeat(2000)));
     expect(shapesOf(model).length).toBeGreaterThan(0);
-    expect(shapesOf(model).every((wrap) => wrap.rows === 25 && wrap.control === undefined)).toBe(true);
+    expect(shapesOf(model).every((wrap) => wrap.rows === 25 && wrap.control === undefined)).toBe(
+      true,
+    );
     model.setWrapMetrics({ lineHeight: LINE, cellWidth: CELL, width: 80 });
     expect(shapesOf(model).every((wrap) => wrap.rows === 24 && wrap.control === 'more')).toBe(true);
     expect(wrapOf(model).height).toBe(8 * 456);
     model.setWrapMetrics({ lineHeight: LINE, cellWidth: CELL, width: WIDTH });
-    expect(shapesOf(model).every((wrap) => wrap.rows === 25 && wrap.control === undefined)).toBe(true);
+    expect(shapesOf(model).every((wrap) => wrap.rows === 25 && wrap.control === undefined)).toBe(
+      true,
+    );
     expect(wrapOf(model).height).toBe(8 * 456);
   });
 
@@ -955,7 +1112,9 @@ describe('a wrapped list asked to show a match, to move by a page, or to show th
     const placed = place(texts, 80);
     const top = placed.tops[250] ?? 0;
     const height = placed.heights[250] ?? 0;
-    expect(commanded(model)).toBe(Math.min(Math.max(0, top + height / 2 - VIEWPORT / 2), placed.total - VIEWPORT));
+    expect(commanded(model)).toBe(
+      Math.min(Math.max(0, top + height / 2 - VIEWPORT / 2), placed.total - VIEWPORT),
+    );
     // The line is in the view.
     expect(commanded(model)).toBeLessThanOrEqual(top);
     expect(commanded(model) + VIEWPORT).toBeGreaterThanOrEqual(top + height);
@@ -971,7 +1130,9 @@ describe('a wrapped list asked to show a match, to move by a page, or to show th
       world.model.setSearch(NEEDLE);
       world.clock.advance(100);
       expect(world.model.stepMatch(1)).toBe(true);
-      const shape = world.model.getSnapshot().rows.find((row) => row.entry.kind === 'line' && row.entry.text.includes('needle'))?.wrap;
+      const shape = world.model
+        .getSnapshot()
+        .rows.find((row) => row.entry.kind === 'line' && row.entry.text.includes('needle'))?.wrap;
       return { ...world, shape };
     }
 
@@ -981,7 +1142,9 @@ describe('a wrapped list asked to show a match, to move by a page, or to show th
       const { model } = found(texts);
       const placed = place(texts, 80);
       // The match is at the character 801, the row of the line that begins at 800: its 11th, 180 px down the rows of text, whose first is in the 3 px the density's row has over a line.
-      expect(commanded(model)).toBe((placed.tops[60] ?? 0) + 3 + 10 * LINE + LINE / 2 - VIEWPORT / 2);
+      expect(commanded(model)).toBe(
+        (placed.tops[60] ?? 0) + 3 + 10 * LINE + LINE / 2 - VIEWPORT / 2,
+      );
     });
 
     it('shows a match near the top of a line that is taller than the view: the row of the match is in view, and the middle of the line would have left it above', () => {
@@ -1075,7 +1238,10 @@ describe('a wrapped list asked to show a match, to move by a page, or to show th
     const { model, push } = setup({ wrapMaxHeight: 16_000_000 });
     const tall = 'q'.repeat(8000);
     push([...varied(30), tall, 'after']);
-    model.toggleLine(model.getSnapshot().rows.find((row) => row.entry.kind === 'line' && row.entry.text === tall)?.entry.n ?? 0);
+    model.toggleLine(
+      model.getSnapshot().rows.find((row) => row.entry.kind === 'line' && row.entry.text === tall)
+        ?.entry.n ?? 0,
+    );
     const placed = place([...varied(30), tall, 'after'], 80, new Set([30]));
     model.onScroll(placed.tops[29] ?? 0);
     model.select(30, false);
@@ -1201,7 +1367,12 @@ describe('a wrapped list with markers and several sources', () => {
     clock.advance(STATS_INTERVAL_MS);
     model.setHiddenSources(new Set(['b']));
     clock.advance(FRAME_MS * 2);
-    expect(wrapOf(model).height).toBe(place(texts.filter((_, index) => index % 2 === 0), 80).total);
+    expect(wrapOf(model).height).toBe(
+      place(
+        texts.filter((_, index) => index % 2 === 0),
+        80,
+      ).total,
+    );
   });
 });
 
@@ -1247,11 +1418,18 @@ describe('a wrapped list whose oldest entry is the marker of lines that were dro
 describe('a list that begins to wrap over lines with wide characters', () => {
   it('asks the DOM to measure the lines the list held before: a tab, a wide character and a combining mark are found when wrap is turned on, and the line of ASCII beside them is not asked', () => {
     const { model, push } = setup({ wrap: false });
-    const wide = [`a\t${'x'.repeat(100)}`, `デプロイ${'x'.repeat(100)}`, `e\u0301${'x'.repeat(100)}`];
+    const wide = [
+      `a\t${'x'.repeat(100)}`,
+      `デプロイ${'x'.repeat(100)}`,
+      `e\u0301${'x'.repeat(100)}`,
+    ];
     push([...wide, `plain ${'x'.repeat(100)}`]);
     model.setWrap(true);
     model.setWrapMetrics({ lineHeight: LINE, cellWidth: CELL, width: WIDTH });
-    const asked = model.getSnapshot().rows.filter((row) => row.wrap?.measure === true).map((row) => (row.entry.kind === 'line' ? row.entry.text : ''));
+    const asked = model
+      .getSnapshot()
+      .rows.filter((row) => row.wrap?.measure === true)
+      .map((row) => (row.entry.kind === 'line' ? row.entry.text : ''));
     expect(asked).toEqual(wide);
   });
 });
@@ -1267,7 +1445,7 @@ describe('a wrapped list that is built again for a change of what shows or of wh
     feed.push(texts.map((text, index) => feed.line(text, index % 3 === 0 ? 'error' : 'info')));
     clock.advance(100);
     const reads = vi.spyOn(LineBuffer.prototype, 'at');
-    model.setMinRank(3);
+    model.setMinRank(LEVEL_RANK.error);
     // The 400 entries, once, and the few rows of the window the snapshot is made of.
     expect(reads.mock.calls.length).toBeGreaterThanOrEqual(400);
     expect(reads.mock.calls.length).toBeLessThanOrEqual(400 + 100);
@@ -1309,7 +1487,11 @@ describe('a wrapped list that is built again for a change of what shows or of wh
       return { count, published: world.published.length - before, model: world.model };
     };
 
-    const askedFor = (model: LogViewModel) => model.getSnapshot().rows.filter((row) => row.wrap?.measure === true).map((row) => (row.entry.kind === 'line' ? row.entry.text : ''));
+    const askedFor = (model: LogViewModel) =>
+      model
+        .getSnapshot()
+        .rows.filter((row) => row.wrap?.measure === true)
+        .map((row) => (row.entry.kind === 'line' ? row.entry.text : ''));
     // 100 and 120 are both 128 slots: the rows are the rows they were, and nothing is published.
     const same = reading(true, 120);
     expect(same.count).toBe(reading(false, 120).count);
@@ -1329,7 +1511,10 @@ describe('a wrapped list that holds as many lines as it keeps', () => {
     for (let from = 0; from < 400; from += 17) {
       feed.push(texts.slice(from, from + 17).map((text) => feed.line(text, 'info')));
       clock.advance(FRAME_MS * 2);
-      const held = texts.slice(Math.max(0, Math.min(from + 17, 400) - 50), Math.min(from + 17, 400));
+      const held = texts.slice(
+        Math.max(0, Math.min(from + 17, 400) - 50),
+        Math.min(from + 17, 400),
+      );
       expect(model.getSnapshot().count).toBe(held.length);
       expect(wrapOf(model).height).toBe(place(held, 80).total);
       const { window } = model.getSnapshot();

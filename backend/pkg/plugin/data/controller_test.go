@@ -2,9 +2,12 @@ package data
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -235,5 +238,119 @@ func TestFailedReadsNeverOverwrite(t *testing.T) {
 	}
 	if ok, err := c.CompareAndSwap("test", "counts", "", 2); ok || err == nil || errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("unreadable CAS: %v, %v", ok, err)
+	}
+}
+
+// said keeps the lines of a controller, each with its level.
+type said struct {
+	logging.Logger
+	lines *[]string
+}
+
+func (s said) Named(string) logging.Logger          { return s }
+func (s said) With(...logging.Field) logging.Logger { return s }
+func (s said) Errorw(_ context.Context, message string, _ ...any) {
+	*s.lines = append(*s.lines, "error: "+message)
+}
+func (s said) Infow(_ context.Context, message string, _ ...any) {
+	*s.lines = append(*s.lines, "info: "+message)
+}
+
+func TestAFileThatCannotBeReadIsSaidOnceAndSoIsItsRecovery(t *testing.T) {
+	lines := []string{}
+	state := appstate.NewTestService(t)
+	c := NewController(said{logging.NewNop(), &lines}, state, nil)
+	root, err := state.PluginData("test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := func(text string) {
+		if err = root.WriteFile("counts.json", []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	failure, recovery := "error: failed to unmarshal data", "info: a data file can be read again"
+	for range 2 {
+		lines = lines[:0]
+		write("{")
+		for range 3 {
+			if _, err = c.GetSnapshot("test", "counts"); err == nil {
+				t.Fatal("a broken file was read")
+			}
+		}
+		write("1")
+		for range 2 {
+			if _, err = c.Get("test", "counts"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !slices.Equal(lines, []string{failure, recovery}) {
+			t.Fatalf("said: %q", lines)
+		}
+	}
+}
+
+// leaving is a state whose plugin can be gone.
+type leaving struct {
+	*appstate.Service
+	gone bool
+}
+
+func (l *leaving) PluginDataIfExists(id string) (*appstate.ScopedRoot, bool, error) {
+	if l.gone {
+		return nil, false, nil
+	}
+	return l.Service.PluginDataIfExists(id)
+}
+
+func TestWhatIsRememberedOfFilesThatCannotBeRead(t *testing.T) {
+	lines := []string{}
+	state := &leaving{Service: appstate.NewTestService(t), gone: false}
+	c := NewController(said{logging.NewNop(), &lines}, state, nil)
+	broken := func() string {
+		root, err := state.PluginData("test")
+		if err == nil {
+			err = root.WriteFile("counts.json", []byte("{"), 0o600)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines = lines[:0]
+		_, _ = c.Get("test", "counts")
+		return strings.Join(lines, "; ")
+	}
+	const failure = "error: failed to unmarshal data"
+	if got := broken(); got != failure {
+		t.Fatalf("said: %q", got)
+	}
+	state.gone, lines = true, lines[:0]
+	if _, err := c.Get("test", "counts"); err != nil || len(lines) != 0 {
+		t.Fatalf("a file that is gone: %v, said %q", err, lines)
+	}
+	state.gone = false
+	if got := broken(); got != failure {
+		t.Fatalf("a plugin that was installed again said: %q", got)
+	}
+
+	for i := range 3 * maxFailing {
+		if _, err := c.Get("test", "../x"+strconv.Itoa(i)); err == nil {
+			t.Fatal("a key outside the folder was read")
+		}
+	}
+	made, is := c.(*controller)
+	if held := len(made.failing); !is || held > maxFailing {
+		t.Fatalf("remembers %d files", held)
+	}
+}
+
+func TestAnotherCauseIsSaidToo(t *testing.T) {
+	lines := []string{}
+	c := &controller{logger: said{logging.NewNop(), &lines}, failing: map[Changed]string{}}
+	file := Changed{PluginID: "test", Key: "counts"}
+	for _, err := range []error{os.ErrPermission, os.ErrPermission, io.ErrUnexpectedEOF, nil, nil} {
+		c.note(file, "failed to read data file", err)
+	}
+	if len(lines) != 3 {
+		t.Fatalf("said: %q", lines)
 	}
 }

@@ -2,6 +2,7 @@ package checks
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"runtime"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
+	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 	"github.com/omniviewdev/plugin-sdk/pkg/severity"
 )
 
@@ -39,9 +41,24 @@ type Options struct {
 	// Workers is how many evaluations run at the same time. Zero means half the cores, and at least one and at most
 	// MaxWorkers.
 	Workers int
-	// Turn is the most evaluations that a worker makes before it gives its place to another pass. Zero means DefaultTurn.
+	// Turn is the most evaluations that a worker makes before it gives its place to another pass. Zero means DefaultTurn. A
+	// check with Each is evaluated once for each part of a subject, and each part counts.
 	Turn int
+	// PluginFindings is how many live findings the checks of one plugin may hold on one connection. Zero means
+	// MaxPluginFindings.
+	PluginFindings int
+	// MinClockStep is the shortest time between two steps of a clock, and between its start and its first: a shorter step
+	// is taken at this one, and still reads now rounded to its own. A change of an object is judged at once, whenever the
+	// clock last stepped. Zero means no floor beyond what the check format sets.
+	MinClockStep time.Duration
 }
+
+// sleepGap is how late a timer of the engine fires for it to have slept, and not only been kept waiting; sleepSettle is how long after that the age of what is held is
+// not judged, unless a list comes first.
+const (
+	sleepGap    = time.Minute
+	sleepSettle = 2 * time.Minute
+)
 
 // cadence is the time of the clock of the checks that share one step.
 type cadence struct {
@@ -65,7 +82,9 @@ type Engine struct {
 	store  *Store
 	sched  *scheduler
 	turn   int
-	seeds  seeds
+	// minStep is Options.MinClockStep.
+	minStep time.Duration
+	seeds   seeds
 	// evaluations counts the evaluations of a check on a subject, and prefiltered the ones that an anchor of the check decided
 	// without a run of CEL.
 	evaluations atomic.Uint64
@@ -77,14 +96,16 @@ type Engine struct {
 	watchStop   func()
 
 	// mu guards what follows. It is held only to read or change it, never across a call of a port or of the store.
-	mu          sync.Mutex
-	closed      bool
-	conns       map[string]*connState
-	envUses     map[string]int
-	breaches    breachLog
-	cadences    map[time.Duration]*cadence
-	armed       []time.Time
-	expiry      time.Time
+	mu       sync.Mutex
+	closed   bool
+	conns    map[string]*connState
+	envUses  map[string]int
+	breaches breachLog
+	cadences map[time.Duration]*cadence
+	armed    []time.Time
+	expiry   time.Time
+	// release is when the hold that a sleep put on the types ends, or zero.
+	release     time.Time
 	dirty       map[string]struct{}
 	reconciling bool
 
@@ -102,17 +123,26 @@ func New(ctx context.Context, ports Ports, options Options) *Engine {
 	e := new(Engine)
 	e.ports = ports
 	e.ctx, e.cancel = context.WithCancel(ctx)
-	e.lib = newLibrary()
-	e.store = NewStore(ctx, ports.Clock, ports.Sink)
+	var kinds []check.Kind
+	if ports.Bindings != nil {
+		kinds = ports.Bindings.Kinds()
+	}
+	e.lib = newLibrary(kinds...)
+	budget := options.PluginFindings
+	if budget <= 0 {
+		budget = MaxPluginFindings
+	}
+	e.store = newStore(ctx, ports.Clock, ports.Sink, Retention, budget)
 	workers := options.Workers
 	if workers <= 0 {
 		workers = min(MaxWorkers, max(1, runtime.GOMAXPROCS(0)/coresPerWorker))
 	}
+	e.minStep = options.MinClockStep
 	e.turn = options.Turn
 	if e.turn <= 0 {
 		e.turn = DefaultTurn
 	}
-	e.sched = newScheduler(workers, ports.Redactor)
+	e.sched = newScheduler(workers, ports.Redactor, ports.Bindings)
 	e.seeds = newSeeds()
 	e.conns = make(map[string]*connState)
 	e.envUses = make(map[string]int)
@@ -125,17 +155,43 @@ func New(ctx context.Context, ports Ports, options Options) *Engine {
 // LoadPacks loads the checks of the packs of a plugin, replacing what the plugin had loaded, and returns what could not
 // be loaded. The connections change to match: a check that is new is judged on the objects the engine knows, one that is
 // gone or whose major version changed has its findings withdrawn, and one that changed is judged again.
-func (e *Engine) LoadPacks(plugin string, packs []check.Pack) []LoadError {
-	errs := e.lib.load(plugin, packs)
+func (e *Engine) LoadPacks(plugin string, packs []check.Pack) []check.Issue {
+	issues := e.lib.load(plugin, packs)
 	e.reconcileMu.Lock()
 	defer e.reconcileMu.Unlock()
 	if e.ctx.Err() != nil {
-		return errs
+		return issues
 	}
 	for _, c := range e.connections() {
 		_ = e.reconcile(c)
 	}
-	return errs
+	return issues
+}
+
+// Target is a loaded check and the type it reads.
+type Target struct {
+	Check CheckInfo
+	// Body says the check reads the body of its objects.
+	Body bool
+	// Type is the type pattern of the check's target, and Provider the provider it targets.
+	Type     string
+	Provider string
+	// Severity is what a person set for the check on a connection, in the coverage of one: empty for the declared one.
+	Severity severity.Severity
+}
+
+// Targets lists what the loaded checks of an owner read, whether or not a connection is watched.
+func (e *Engine) Targets(owner string) []Target {
+	var targets []Target
+	for _, ck := range e.lib.checks() {
+		if data := ck.Data(); ck.Owner() == owner {
+			targets = append(targets, Target{
+				Check: CheckInfo{ID: data.ID, Maturity: data.Maturity}, Type: data.Target.Type, Provider: data.Target.Provider,
+				Body: ck.NeedsBody(),
+			})
+		}
+	}
+	return targets
 }
 
 // connections returns the connections the engine watches, ordered by id.
@@ -165,6 +221,7 @@ func (e *Engine) Observe(connection Connection) error {
 		return ErrObserved
 	}
 	c := newConnState(connection)
+	c.lender, _ = e.ports.Inputs.(Lender)
 	e.conns[connection.ID] = c
 	e.mu.Unlock()
 	err := e.startWatch()
@@ -203,6 +260,46 @@ func (e *Engine) Forget(connection string) {
 	}
 }
 
+// WithdrawType takes back what the engine holds of one type of a connection: the findings on it are withdrawn and
+// forgotten, evidence, sentence and all, and what is fed of it next is judged as new. It is for a type that reads
+// otherwise than when they were found, so that what they hold may not be kept. The adapter has stopped feeding the type
+// as it was before the call. stands, when set, is asked once the engine's locks are held: a caller whose reason has
+// passed while it waited for them takes nothing back, and is answered false: what it meant to take back is still held.
+func (e *Engine) WithdrawType(connection, typ string, stands func() bool) bool {
+	e.reconcileMu.Lock()
+	defer e.reconcileMu.Unlock()
+	e.mu.Lock()
+	c := e.conns[connection]
+	e.mu.Unlock()
+	if c == nil {
+		return true
+	}
+	held := false
+	// Deferred before the unlock of the turns, so that the port hears of it once nothing more is asked of the type.
+	defer func() {
+		if held {
+			e.changed(connection)
+		}
+	}()
+	// The turns that are recording what they found end first.
+	c.turns.Lock()
+	defer c.turns.Unlock()
+	if stands != nil && !stands() {
+		return false
+	}
+	if ts := c.typeState(typ, false); ts != nil {
+		held = true
+		c.detach(ts)
+		ts.mu.Lock()
+		e.dropEnvs(ts.env)
+		e.dropLent(ts)
+		ts.env = eval.Env{Facts: nil, Body: nil}
+		ts.mu.Unlock()
+	}
+	e.store.ForgetType(connection, typ)
+	return true
+}
+
 // forget drops a connection. reconcileMu is held.
 func (e *Engine) forget(c *connState) {
 	c.closing.Store(true)
@@ -225,7 +322,8 @@ func (e *Engine) forget(c *connState) {
 	e.store.Forget(c.conn.ID)
 	for _, ts := range c.typeStates() {
 		ts.mu.Lock()
-		e.dropEnv(envKey(ts.env))
+		e.dropEnvs(ts.env)
+		e.dropLent(ts)
 		ts.mu.Unlock()
 	}
 	now := e.ports.Clock.Now()
@@ -238,13 +336,14 @@ func (e *Engine) forget(c *connState) {
 	e.rebuildCadences(now)
 	e.armLocked()
 	e.mu.Unlock()
+	e.changed(c.conn.ID)
 }
 
 // Evaluate judges one subject now, with every check that runs on its connection and targets its type, and records what it
 // finds like any other evaluation. It returns the evaluations, which the caller must not change: the findings hold
 // the evidence of the ones that fired. It is the re-check after a fix, a tool's question and the tests'. The subject is
 // lent for the call, as everywhere. The connection must be observed.
-func (e *Engine) Evaluate(ctx context.Context, subject Subject) ([]Evaluation, error) {
+func (e *Engine) Evaluate(ctx context.Context, subject Subject) ([]eval.Evaluation, error) {
 	e.mu.Lock()
 	c := e.conns[subject.Connection]
 	e.mu.Unlock()
@@ -269,6 +368,37 @@ func (e *Engine) Evaluate(ctx context.Context, subject Subject) ([]Evaluation, e
 	return p.out, nil
 }
 
+// LoadedCheck is one check the engine has loaded. Its data is not to be changed.
+type LoadedCheck struct {
+	Owner string
+	Major int
+	Data  check.Check
+
+	compiled *eval.Check
+}
+
+// Accepts says the check runs with what a person set for its parameters.
+func (c LoadedCheck) Accepts(params map[string]json.RawMessage) bool {
+	_, err := c.compiled.BindParams(params)
+	return err == nil
+}
+
+// Checks lists every loaded check, ordered by id.
+func (e *Engine) Checks() []LoadedCheck {
+	compiled := e.lib.checks()
+	loaded := make([]LoadedCheck, len(compiled))
+	for i, one := range compiled {
+		loaded[i] = LoadedCheck{Owner: one.Owner(), Major: one.Major(), Data: one.Data(), compiled: one}
+	}
+	return loaded
+}
+
+// Check is the loaded check of an id, which declares the links between findings: see [eval.DeclaredLinks].
+func (e *Engine) Check(id string) (*eval.Check, bool) {
+	c := e.lib.find(id)
+	return c, c != nil
+}
+
 // Findings answers a query with the findings of every connection, in the order of a Snapshot.
 func (e *Engine) Findings(query Query) Snapshot { return e.store.Findings(query) }
 
@@ -279,6 +409,11 @@ func (e *Engine) Coverage(connection string) Coverage { return e.store.Coverage(
 // growing says the sink is slower than the engine: the queue is not bounded, because dropping a transition would lose a
 // record of what happened.
 func (e *Engine) Stats() Stats { return e.store.Stats() }
+
+// Undecided counts the checks that could not decide of one subject; see [Store.Undecided].
+func (e *Engine) Undecided(connection, typ, key string) int {
+	return e.store.Undecided(connection, typ, key)
+}
 
 // Evaluations returns how many evaluations of a check on a subject the engine has made. It does not move while nothing
 // changes.
@@ -358,17 +493,55 @@ type feed struct {
 	c *connState
 	// live says the observation has not been stopped.
 	live atomic.Bool
+	// replaces is the observation that this one takes over from, while it is being set up. From the first list, event or
+	// reset of a type that this one delivers, that one is muted for the type, so that one observation at a time delivers it.
+	// A type this one has not joined yet is still heard from that one.
+	replaces atomic.Pointer[feed]
+	// mu guards muted, the types another observation took over.
+	mu    sync.Mutex
+	muted map[string]bool
 }
 
 var _ InputSink = (*feed)(nil)
 
-func (f *feed) enter() bool { return f.live.Load() && f.e.enter(f.c, false) }
+// enter admits a delivery of a type and, with takesOver set, takes the type over from the observation this one replaces.
+func (f *feed) enter(typ string, takesOver bool) bool {
+	if !f.live.Load() || f.isMuted(typ) {
+		return false
+	}
+	if old := f.replaces.Load(); old != nil && takesOver {
+		old.mute(typ)
+	}
+	return f.e.enter(f.c, false)
+}
+
+func (f *feed) isMuted(typ string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.muted[typ]
+}
+
+func (f *feed) mute(typ string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.muted == nil {
+		f.muted = make(map[string]bool)
+	}
+	f.muted[typ] = true
+}
+
+// unmute gives the observation back what one that failed to be set up had taken over.
+func (f *feed) unmute() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	clear(f.muted)
+}
 
 func (f *feed) leave() { f.e.leave(f.c) }
 
 // Upsert implements InputSink.
 func (f *feed) Upsert(typ string, subjects []Subject) {
-	if !f.enter() {
+	if !f.enter(typ, true) {
 		return
 	}
 	defer f.leave()
@@ -382,7 +555,7 @@ func (f *feed) Upsert(typ string, subjects []Subject) {
 
 // Remove implements InputSink.
 func (f *feed) Remove(typ string, keys []string) {
-	if !f.enter() {
+	if !f.enter(typ, true) {
 		return
 	}
 	defer f.leave()
@@ -401,7 +574,7 @@ func (f *feed) Remove(typ string, keys []string) {
 
 // Snapshot implements InputSink.
 func (f *feed) Snapshot(typ string, subjects []Subject) {
-	if !f.enter() {
+	if !f.enter(typ, true) {
 		return
 	}
 	defer f.leave()
@@ -415,11 +588,12 @@ func (f *feed) Snapshot(typ string, subjects []Subject) {
 		return
 	}
 	p.complete()
+	f.e.listReleased(p)
 }
 
 // Reset implements InputSink.
 func (f *feed) Reset(typ string) {
-	if !f.enter() {
+	if !f.enter(typ, true) {
 		return
 	}
 	defer f.leave()
@@ -427,15 +601,36 @@ func (f *feed) Reset(typ string) {
 		return
 	}
 	ts := f.c.typeState(typ, true)
+	defer f.e.announce(f.c, ts)
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	ts.relisting = true
 	f.e.store.Relist(f.c.conn.ID, typ)
 }
 
+// Partial implements InputSink.
+func (f *feed) Partial(typ string, subjects []Subject) {
+	if !f.enter(typ, true) {
+		return
+	}
+	defer f.leave()
+	runs := f.c.runsFor(typ)
+	if len(runs) == 0 {
+		return
+	}
+	p := f.e.newPass(f.c, f.c.typeState(typ, true), classEvent, modeEvents)
+	p.beginPart(subjects, runs)
+	if err := p.run(f.e.ctx, subjects); err != nil {
+		return
+	}
+	p.completePart()
+	f.e.listReleased(p)
+}
+
 // Schema implements InputSink.
 func (f *feed) Schema(typ string) {
-	if !f.enter() {
+	// A schema says nothing of what the observation lists: it takes nothing over.
+	if !f.enter(typ, false) {
 		return
 	}
 	defer f.leave()
@@ -446,8 +641,9 @@ func (f *feed) Schema(typ string) {
 	ts.mu.Lock()
 	changed := f.e.readSchema(f.e.ctx, f.c, ts)
 	ts.mu.Unlock()
-	if changed {
-		f.e.scanBody(f.c, typ)
+	f.e.announce(f.c, ts)
+	if changed.facts || changed.body {
+		f.e.scanSchema(f.c, typ, changed)
 	}
 }
 
@@ -456,21 +652,123 @@ func (f *feed) Schema(typ string) {
 func (p *pass) begin(subjects []Subject, runs []*checkRun) {
 	ts := p.ts
 	ts.mu.Lock()
+	first := p.number()
+	p.removeAbsent(subjects)
+	ts.mu.Unlock()
+	p.start(first, subjects, runs)
+}
+
+// number numbers a list of the type and finds what it confirms. It says the type was never listed. ts.mu is held.
+func (p *pass) number() bool {
+	ts := p.ts
 	ts.gen++
 	p.gen = ts.gen
 	first := !ts.listed
 	ts.listed = true
+	// A list is fresh.
+	p.woke = !ts.heldUntil.IsZero()
+	ts.heldUntil, ts.listedAt = time.Time{}, p.e.ports.Clock.Now().Round(0)
 	if ts.relisting {
 		p.restale = p.relistStale()
 	}
-	ts.mu.Unlock()
+	return first
+}
+
+// start is what a pass over a list does before it judges the first object.
+func (p *pass) start(first bool, subjects []Subject, runs []*checkRun) {
+	ts := p.ts
+	p.covered = runs
 	if first {
 		for _, run := range runs {
 			p.e.store.BeginPass(p.c.conn.ID, ts.typ, run.fc.ID)
 		}
 	}
+	p.prepare(runs)
 	p.budgeted = true
 	p.allow = PassBudget * uint64(len(subjects))
+}
+
+// beginPart starts a pass over a part of a list. What the part does not name is marked unconfirmed and forgotten by the
+// table, and resolves nothing.
+func (p *pass) beginPart(subjects []Subject, runs []*checkRun) {
+	ts := p.ts
+	named := make(map[digest]struct{}, len(subjects))
+	for i := range subjects {
+		named[p.e.seeds.key(subjects[i].Key)] = struct{}{}
+	}
+	ts.mu.Lock()
+	// What an earlier list left unconfirmed is found before this one marks more, so that what it names of that is judged.
+	first := p.number()
+	p.e.store.Unlisted(p.c.conn.ID, ts.typ, func(key string) bool {
+		_, listed := named[p.e.seeds.key(key)]
+		return listed
+	})
+	for d := range ts.table {
+		if _, listed := named[d]; !listed {
+			delete(ts.table, d)
+		}
+	}
+	ts.mu.Unlock()
+	p.start(first, subjects, runs)
+}
+
+// completePart ends the pass of a part of a list that was judged: what it named is confirmed or resolved, and nothing
+// more of the type waits for a list. What it did not name has no entry in the table, so a later list judges it as new.
+func (p *pass) completePart() {
+	ts := p.ts
+	ts.mu.Lock()
+	ts.relisting = false
+	ts.mu.Unlock()
+	p.e.store.Settle(p.c.conn.ID, ts.typ)
+	p.done()
+	p.finish()
+}
+
+// done records that a pass over all the objects of the type has ended, of the checks that it covered from its start.
+func (p *pass) done() {
+	ids := make([]string, 0, len(p.covered))
+	// A run that stopped may have been switched on again, and the row is then its successor's: no run is replaced while
+	// the lock is held.
+	p.c.turns.RLock()
+	defer p.c.turns.RUnlock()
+	for _, run := range p.covered {
+		if !run.retired.Load() {
+			ids = append(ids, run.fc.ID)
+		}
+	}
+	p.e.store.PassDone(p.c.conn.ID, p.ts.typ, ids...)
+}
+
+// prepare says which of the checks of a pass the facts of the type refuse, before the pass judges an object, so that a
+// type with none says it too.
+func (p *pass) prepare(runs []*checkRun) {
+	ts := p.ts
+	// A run is retired, and its findings and coverage withdrawn, only while no turn is under way.
+	p.standing(func() {
+		ts.mu.Lock()
+		defer ts.mu.Unlock()
+		if !ts.envRead {
+			p.e.readSchema(p.e.ctx, p.c, ts)
+		}
+		p.refuse(runs, p.e.programs(p.c, ts, runs, nil))
+	})
+}
+
+// refuse tells the store which of the runs the facts of the type refuse. c.turns and ts.mu are held.
+func (p *pass) refuse(runs []*checkRun, programs []typeProgram) {
+	var refused map[string][]check.Issue
+	for i, prog := range programs {
+		if len(prog.refused) == 0 || runs[i].retired.Load() {
+			continue
+		}
+		if refused == nil {
+			refused = make(map[string][]check.Issue)
+		}
+		refused[runs[i].fc.ID] = prog.refused
+	}
+	if refused != nil {
+		p.e.store.Refuse(p.c.conn.ID, p.ts.typ, refused)
+	}
 }
 
 // relistStale returns the objects of the type that have a finding the relist marked stale. ts.mu is held.
@@ -501,8 +799,28 @@ func (p *pass) complete() {
 	if settle {
 		p.e.store.Settle(p.c.conn.ID, ts.typ)
 	}
-	p.e.store.PassDone(p.c.conn.ID)
+	p.done()
 	p.finish()
+}
+
+// removeAbsent resolves the findings on the subjects of the type that a whole list does not name, before an object of
+// the list is judged: what is gone takes no room of a budget from what replaced it. ts.mu is held.
+func (p *pass) removeAbsent(subjects []Subject) {
+	keys := p.e.store.liveSubjects(p.c.conn.ID, p.ts.typ)
+	if len(keys) == 0 {
+		return
+	}
+	absent := make(map[digest]string, len(keys))
+	for _, key := range keys {
+		absent[p.e.seeds.key(key)] = key
+	}
+	for i := range subjects {
+		delete(absent, p.e.seeds.key(subjects[i].Key))
+	}
+	for _, key := range slices.Sorted(maps.Values(absent)) {
+		delete(p.ts.table, p.e.seeds.key(key))
+		p.e.store.Gone(p.c.conn.ID, key)
+	}
 }
 
 // connectionQuery asks for the live findings of one connection.
@@ -510,14 +828,16 @@ func connectionQuery(connection string) Query {
 	return Query{Connection: connection, Check: "", Subject: "", ID: "", State: "", MinSeverity: ""}
 }
 
-// gone resolves the findings on the subjects of the type that the list does not name. ts.mu is held.
+// gone resolves the findings on the subjects of the type that the list does not name, and forgets that a check could not
+// decide of them. ts.mu is held.
 func (p *pass) gone() {
-	var keys []string
+	listed := func(key string) bool {
+		held, ok := p.ts.table[p.e.seeds.key(key)]
+		return ok && held.gen == p.gen
+	}
+	keys := p.e.store.undecidedUnlisted(p.c.conn.ID, p.ts.typ, listed)
 	for f := range p.e.store.Findings(connectionQuery(p.c.conn.ID)).All() {
-		if f.Type != p.ts.typ {
-			continue
-		}
-		if held, ok := p.ts.table[p.e.seeds.key(f.Key)]; !ok || held.gen != p.gen {
+		if f.Type == p.ts.typ && !listed(f.Key) {
 			keys = append(keys, f.Key)
 		}
 	}
@@ -527,23 +847,45 @@ func (p *pass) gone() {
 	}
 }
 
-// readSchema asks for the schema of a type and makes it the one the checks judge bodies of the type with. It reports
-// whether the schema changed after it had been read once. ts.mu is held.
-func (e *Engine) readSchema(ctx context.Context, c *connState, ts *typeState) bool {
+// readSchema asks for the schema of a type and makes it the one the checks judge the objects of the type with. It reports
+// what changed after it had been read once: the declarations of the facts, those of the body. ts.mu is held.
+func (e *Engine) readSchema(ctx context.Context, c *connState, ts *typeState) schemaChange {
 	env, err := e.ports.Inputs.Schema(ctx, c.conn, ts.typ)
-	changed := !ts.envRead || !sameEnvironment(ts.env, ts.envErr, env, err)
-	retired := envKey(ts.env)
-	read := ts.envRead
-	ts.env, ts.envErr, ts.envRead = env, err, true
-	if changed {
-		e.useEnv(envKey(env))
-		e.dropEnv(retired)
+	if err != nil {
+		env = eval.Env{Facts: nil, Body: nil}
 	}
-	return changed && read
+	oldFacts, oldBody := envKeys(ts.env)
+	newFacts, newBody := envKeys(env)
+	read := ts.envRead
+	factsChanged := !read || oldFacts != newFacts
+	bodyChanged := !read || oldBody != newBody || (ts.envErr == nil) != (err == nil)
+	ts.env, ts.envErr, ts.envRead = env, err, true
+	ts.declared.Store(env.Facts)
+	if factsChanged {
+		// What the facts refuse is not what it was, or was not known of a type the port has heard of already.
+		ts.told.Store(false)
+		e.useEnv(newFacts)
+		e.dropEnv(oldFacts)
+	}
+	if bodyChanged {
+		e.useEnv(newBody)
+		e.dropEnv(oldBody)
+	}
+	return schemaChange{facts: read && factsChanged, body: read && bodyChanged}
 }
 
-// useEnv and dropEnv count the types that declare their bodies with a schema revision. When the last one lets go, the
-// programs that the checks compiled for the revision are forgotten.
+// schemaChange says which declarations of a type are not the ones it had.
+type schemaChange struct{ facts, body bool }
+
+// dropEnvs lets go of the declarations of a type.
+func (e *Engine) dropEnvs(env eval.Env) {
+	facts, body := envKeys(env)
+	e.dropEnv(facts)
+	e.dropEnv(body)
+}
+
+// useEnv and dropEnv count the types that declare their facts or bodies with a content key. When the last one lets go,
+// the programs that the checks compiled for it are forgotten.
 func (e *Engine) useEnv(key string) {
 	if key == "" {
 		return
@@ -566,18 +908,45 @@ func (e *Engine) dropEnv(key string) {
 	e.mu.Unlock()
 	if retired {
 		for _, c := range e.lib.checks() {
-			c.release(key)
+			c.Release(key)
 		}
 	}
 }
 
-// programs returns the program of each run for the type: nil where the check has none, because the schema of the type is not
-// available to a check that reads the body, or the check does not compile against it.
-func (e *Engine) programs(ts *typeState, runs []*checkRun, dst []*program) []*program {
+// typeProgram is what a check has for one type: its program, or why the facts of the type refuse it.
+type typeProgram struct {
+	program *eval.Program
+	// loan is how the run reads the type where it is lent to its plugin, and nil where it reads it as it is. unread says
+	// the run does not run on the type: it judges none of it and nothing is said of it here.
+	loan   *Loan
+	unread bool
+	// refused says which facts the check reads that the type does not declare.
+	refused []check.Issue
+}
+
+// programs returns the program of each run for the type: none where the check has none, because the schema of the type is not
+// available to a check that reads the body, or the check does not compile against it. ts.mu is held.
+func (e *Engine) programs(c *connState, ts *typeState, runs []*checkRun, dst []typeProgram) []typeProgram {
 	for _, run := range runs {
-		var p *program
-		if !run.c.needsBody || ts.envErr == nil {
-			p, _ = run.c.programFor(ts.env)
+		var p typeProgram
+		loan, runs := c.loanOf(run, ts.typ)
+		// A run that does not run on the type any more judges nothing: what takes the loan back tells the engine next.
+		if !runs {
+			dst = append(dst, typeProgram{program: nil, loan: nil, unread: true, refused: nil})
+			continue
+		}
+		if loan != nil {
+			dst = append(dst, e.lentProgram(ts, run, loan))
+			continue
+		}
+		if !run.c.NeedsBody() || ts.envErr == nil {
+			p.program, _ = run.c.Program(ts.env)
+		}
+		// Without the body, only the facts can refuse a check that compiled when it was loaded.
+		if p.program == nil && ts.env.Facts != nil {
+			if typed, issues := run.c.Program(eval.Env{Facts: ts.env.Facts, Body: nil}); typed == nil {
+				p.refused = issues
+			}
 		}
 		dst = append(dst, p)
 	}
@@ -644,7 +1013,7 @@ type plan struct {
 	retired  []*checkRun
 	withdraw []string
 	scan     []*checkRun
-	patterns []string
+	wants    []Want
 }
 
 // reconcile brings a connection to what the settings and the loaded packs say. reconcileMu is held. The error is the one
@@ -652,20 +1021,16 @@ type plan struct {
 func (e *Engine) reconcile(c *connState) error {
 	desired := e.desiredRuns(c)
 	suppressions, suppressionsErr := e.ports.Settings.Suppressions(e.ctx, c.conn.ID)
-	// The types whose objects the engine may have judged without a check that is new: the ones that are listed after the
-	// install are judged with it.
-	known := c.typeStates()
-	pl := e.install(c, desired)
-	e.retire(c, pl)
+	pl, known := e.publish(c, desired)
 	if suppressionsErr == nil {
 		e.suppress(c, suppressions)
 	}
-	err := e.observe(c, pl.patterns)
+	err := e.observe(c, pl.wants)
 	e.dropTypes(c)
 	for _, run := range pl.scan {
 		for _, ts := range known {
-			if run.c.matches(c.conn.Provider, ts.typ) {
-				e.requestScan(c, ts.typ, run.fc.ID)
+			if c.judges(run, ts.typ) {
+				e.request(c, ts.typ, true, run.fc.ID)
 			}
 		}
 	}
@@ -674,15 +1039,56 @@ func (e *Engine) reconcile(c *connState) error {
 	e.rebuildCadences(now)
 	e.armLocked()
 	e.mu.Unlock()
+	if len(pl.retired) > 0 || len(pl.scan) > 0 {
+		e.changed(c.conn.ID)
+	}
 	return err
 }
 
-// retire stops the runs that were replaced or turned off, and withdraws the findings of the checks that are gone. It waits for
-// the turns that are recording what they found, so that none of them records a result of a run after it was withdrawn.
-func (e *Engine) retire(c *connState, pl plan) {
-	c.turns.Lock()
-	for _, run := range pl.retired {
+// publish makes the desired runs the ones of the connection: it stops the runs that were replaced or turned off, withdraws the
+// findings of the checks that are gone, and starts the counts of the new ones. It returns what that asks of the connection,
+// and the types whose objects may have been judged without a new check: the ones listed afterwards are judged with it.
+//
+// It waits for the turns that are recording what they found, so that none of them records a result of a run after it was
+// withdrawn, and none reads a new run before its counts have started. The runs that stop do so first: a turn that is under way
+// judges no further object with them, so that the wait is for the evaluation it is in and not for the rest of its turn, with
+// the locks of whoever turns a plugin off held. A connection whose runs do not change waits for no turn: every load of a pack
+// visits every connection, and what one plugin's checks do on theirs is no business of another's.
+func (e *Engine) publish(c *connState, desired map[string]*checkRun) (plan, []*typeState) {
+	var stopping []*checkRun
+	c.mu.Lock()
+	changes := len(desired) != len(c.runs)
+	for id, run := range c.runs {
+		if desired[id] != run {
+			stopping, changes = append(stopping, run), true
+		}
+	}
+	c.mu.Unlock()
+	if !changes {
+		return e.install(c, desired), c.typeStates()
+	}
+	for _, run := range stopping {
 		run.retired.Store(true)
+	}
+	c.turns.Lock()
+	known := c.typeStates()
+	pl := e.install(c, desired)
+	e.withdraw(c, pl)
+	for _, run := range pl.scan {
+		for _, ts := range known {
+			if c.judges(run, ts.typ) {
+				e.store.BeginPass(c.conn.ID, ts.typ, run.fc.ID)
+			}
+		}
+	}
+	c.turns.Unlock()
+	e.forgetBreaches(c.conn.ID, pl.retired)
+	return pl, known
+}
+
+// withdraw takes back what the runs that stopped hold. c.turns is held for writing.
+func (e *Engine) withdraw(c *connState, pl plan) {
+	for _, run := range pl.retired {
 		if run.quarantined.Load() {
 			e.store.Release(c.conn.ID, run.fc.ID)
 		}
@@ -690,8 +1096,6 @@ func (e *Engine) retire(c *connState, pl plan) {
 	for _, id := range pl.withdraw {
 		e.store.Withdraw(c.conn.ID, id)
 	}
-	c.turns.Unlock()
-	e.forgetBreaches(c.conn.ID, pl.retired)
 }
 
 // desiredRuns returns the runs that the loaded checks and the settings ask for on a connection.
@@ -701,11 +1105,12 @@ func (e *Engine) desiredRuns(c *connState) map[string]*checkRun {
 	c.mu.Unlock()
 	desired := make(map[string]*checkRun)
 	for _, ck := range e.lib.checks() {
-		if ck.data.Target.Provider != c.conn.Provider {
+		data := ck.Data()
+		if data.Target.Provider != c.conn.Provider {
 			continue
 		}
-		if run := e.runOf(c, ck, held[ck.data.ID]); run != nil {
-			desired[ck.data.ID] = run
+		if run := e.runOf(c, ck, held[data.ID]); run != nil {
+			desired[data.ID] = run
 		}
 	}
 	return desired
@@ -713,22 +1118,23 @@ func (e *Engine) desiredRuns(c *connState) map[string]*checkRun {
 
 // runOf returns the run of a check on a connection from what the settings say: nil when it is off, and the run it had
 // when the settings cannot be read or its parameters cannot be bound, if that run is of the same check.
-func (e *Engine) runOf(c *connState, ck *compiled, held *checkRun) *checkRun {
+func (e *Engine) runOf(c *connState, ck *eval.Check, held *checkRun) *checkRun {
 	keep := func() *checkRun {
 		if held != nil && held.c == ck {
 			return held
 		}
 		return nil
 	}
-	settings, err := e.ports.Settings.Check(e.ctx, c.conn.ID, CheckInfo{ID: ck.data.ID, Maturity: ck.data.Maturity})
+	data := ck.Data()
+	settings, err := e.ports.Settings.Check(e.ctx, c.conn.ID, CheckInfo{ID: data.ID, Maturity: data.Maturity})
 	if err != nil {
 		return keep()
 	}
 	if !settings.Enabled {
 		return nil
 	}
-	params, err := ck.params.bind(settings.Params)
-	if err != nil {
+	params, err := ck.BindParams(settings.Params)
+	if err != nil || tooLong(ck, params) {
 		return keep()
 	}
 	run := newCheckRun(ck, settings.Params, params, findingCheck(ck, settings.Severity))
@@ -738,14 +1144,21 @@ func (e *Engine) runOf(c *connState, ck *compiled, held *checkRun) *checkRun {
 	return run
 }
 
+// tooLong reports whether the params give a binding a window that looks back further than it may. The evaluation of every
+// object would then be over budget, which counts against the check, so the engine does not take such params.
+func tooLong(ck *eval.Check, params eval.Params) bool {
+	return slices.ContainsFunc(ck.Reads(params), func(read eval.Read) bool { return read.Reason == check.ReasonOverBudget })
+}
+
 // findingCheck is what a finding of a check records of it on a connection: the declared severity, or the one a person gave.
-func findingCheck(ck *compiled, given severity.Severity) FindingCheck {
+func findingCheck(ck *eval.Check, given severity.Severity) FindingCheck {
+	data := ck.Data()
 	fc := FindingCheck{
-		Plugin: ck.owner, ID: ck.data.ID, Version: ck.data.Version, Major: ck.major,
-		Severity: ck.data.Severity, Declared: "",
+		Plugin: ck.Owner(), ID: data.ID, Version: data.Version, Major: ck.Major(),
+		Severity: data.Severity, Declared: "",
 	}
-	if given != "" && given != ck.data.Severity && check.ValidSeverity(given) == nil {
-		fc.Severity, fc.Declared = given, ck.data.Severity
+	if given != "" && given != data.Severity && check.ValidSeverity(given) == nil {
+		fc.Severity, fc.Declared = given, data.Severity
 	}
 	return fc
 }
@@ -761,17 +1174,18 @@ func (e *Engine) install(c *connState, desired map[string]*checkRun) plan {
 			continue
 		}
 		pl.retired = append(pl.retired, old)
-		if next == nil || next.c.major != old.c.major {
+		if next == nil || next.c.Major() != old.c.Major() {
 			pl.withdraw = append(pl.withdraw, id)
 		}
 	}
-	patterns := make(map[string]struct{})
+	patterns := make(map[string]bool)
 	for _, id := range slices.Sorted(maps.Keys(desired)) {
 		next := desired[id]
 		if c.runs[id] != next {
 			pl.scan = append(pl.scan, next)
 		}
-		patterns[next.c.data.Target.Type] = struct{}{}
+		pattern := next.c.Data().Target.Type
+		patterns[pattern] = patterns[pattern] || next.c.NeedsBody()
 	}
 	if len(pl.scan) > 0 {
 		c.epoch++
@@ -779,7 +1193,9 @@ func (e *Engine) install(c *connState, desired map[string]*checkRun) plan {
 			run.since.Store(c.epoch)
 		}
 	}
-	pl.patterns = slices.Sorted(maps.Keys(patterns))
+	for _, pattern := range slices.Sorted(maps.Keys(patterns)) {
+		pl.wants = append(pl.wants, Want{Type: pattern, Body: patterns[pattern]})
+	}
 	c.runs = desired
 	c.byType = make(map[string][]*checkRun)
 	return pl
@@ -824,29 +1240,38 @@ func (e *Engine) refreshExpiry() {
 	e.armLocked()
 }
 
-// observe asks the adapter for the types the checks of the connection target, if they are not the ones it observes. The new
+// observe asks the adapter for what the checks of the connection read, if it is not what it observes. The new
 // observation starts before the old one stops, so that what the two share is not listed again for nothing.
-func (e *Engine) observe(c *connState, patterns []string) error {
+func (e *Engine) observe(c *connState, wants []Want) error {
 	c.mu.Lock()
-	same := slices.Equal(c.patterns, patterns)
+	same := slices.Equal(c.wants, wants)
 	c.mu.Unlock()
 	if same {
 		return nil
 	}
 	var next *feed
 	var stop func()
-	if len(patterns) > 0 {
-		next = &feed{e: e, c: c, live: atomic.Bool{}}
+	if len(wants) > 0 {
+		next = &feed{e: e, c: c, live: atomic.Bool{}, replaces: atomic.Pointer[feed]{}, mu: sync.Mutex{}, muted: nil}
 		next.live.Store(true)
+		c.mu.Lock()
+		old := c.feed
+		c.mu.Unlock()
+		next.replaces.Store(old)
 		var err error
-		if stop, err = e.ports.Inputs.Observe(e.ctx, c.conn, patterns, next); err != nil {
+		stop, err = e.ports.Inputs.Observe(e.ctx, c.conn, wants, next)
+		next.replaces.Store(nil)
+		if err != nil {
 			next.live.Store(false)
+			if old != nil {
+				old.unmute()
+			}
 			return err
 		}
 	}
 	c.mu.Lock()
 	previous, previousStop := c.feed, c.stop
-	c.feed, c.stop, c.patterns = next, stop, patterns
+	c.feed, c.stop, c.wants = next, stop, wants
 	c.mu.Unlock()
 	if previous != nil {
 		previous.live.Store(false)
@@ -861,32 +1286,38 @@ func (e *Engine) dropTypes(c *connState) {
 		if len(c.runsFor(ts.typ)) > 0 {
 			continue
 		}
-		c.mu.Lock()
-		delete(c.types, ts.typ)
-		c.mu.Unlock()
+		c.detach(ts)
 		ts.mu.Lock()
-		e.dropEnv(envKey(ts.env))
-		ts.env = nil
+		e.dropEnvs(ts.env)
+		e.dropLent(ts)
+		ts.env = eval.Env{Facts: nil, Body: nil}
 		ts.mu.Unlock()
 	}
 }
 
-// scanRuns judges the objects of every type a run targets again with that run.
-func (e *Engine) scanRuns(c *connState, run *checkRun) {
-	c.rejudge(run)
+// scanRuns judges the objects of every type that the runs target again with them.
+func (e *Engine) scanRuns(c *connState, runs ...*checkRun) {
+	if len(runs) == 0 {
+		return
+	}
+	c.rejudge(runs...)
 	for _, ts := range c.typeStates() {
-		if run.c.matches(c.conn.Provider, ts.typ) {
-			e.requestScan(c, ts.typ, run.fc.ID)
+		var ids []string
+		for _, run := range runs {
+			if c.judges(run, ts.typ) {
+				ids = append(ids, run.fc.ID)
+			}
 		}
+		e.requestScan(c, ts.typ, ids...)
 	}
 }
 
-// scanBody judges the objects of a type again with the checks that read the body, after its schema changed.
-func (e *Engine) scanBody(c *connState, typ string) {
+// scanSchema judges the objects of a type again with the checks that read what its schema changed: the facts, the body.
+func (e *Engine) scanSchema(c *connState, typ string, changed schemaChange) {
 	var runs []*checkRun
 	var ids []string
 	for _, run := range c.runsFor(typ) {
-		if run.c.needsBody {
+		if (changed.body && run.c.NeedsBody()) || (changed.facts && run.facts) {
 			runs = append(runs, run)
 			ids = append(ids, run.fc.ID)
 		}
@@ -901,6 +1332,12 @@ func (e *Engine) scanBody(c *connState, typ string) {
 // requestScan asks for the objects of a type to be judged again with checks. The checks that are asked for while a scan of the
 // type runs join the next one, so a burst of changes is one scan and a type has at most one goroutine.
 func (e *Engine) requestScan(c *connState, typ string, ids ...string) {
+	e.request(c, typ, false, ids...)
+}
+
+// request is requestScan, or with join the scan of checks that joined the type, which leaves out what they have judged
+// since. A check that is also asked for without it judges every object.
+func (e *Engine) request(c *connState, typ string, join bool, ids ...string) {
 	if len(ids) == 0 {
 		return
 	}
@@ -911,7 +1348,9 @@ func (e *Engine) requestScan(c *connState, typ string, ids ...string) {
 		return
 	}
 	for _, id := range ids {
-		ts.pending[id] = struct{}{}
+		if was, waits := ts.pending[id]; !waits || was {
+			ts.pending[id] = join
+		}
 	}
 	start := !ts.scanning
 	ts.scanning = true
@@ -934,56 +1373,85 @@ func (e *Engine) scanLoop(c *connState, ts *typeState) {
 	defer e.scans.Done()
 	defer e.leave(c)
 	for {
-		runs := e.takePending(c, ts)
+		runs, join := e.takePending(c, ts)
 		if runs == nil {
 			return
 		}
-		e.scan(c, ts, runs)
+		e.scan(c, ts, runs, join)
 	}
 }
 
 // takePending returns the runs that wait for a scan of a type, ordered by check id, and clears the wait. It returns nil, and
 // ends the scanning, when none is left or the engine is closing.
-func (e *Engine) takePending(c *connState, ts *typeState) []*checkRun {
+func (e *Engine) takePending(c *connState, ts *typeState) ([]*checkRun, map[*checkRun]bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for len(ts.pending) > 0 && e.ctx.Err() == nil && !c.closing.Load() {
 		var runs []*checkRun
+		join := make(map[*checkRun]bool)
 		for _, id := range slices.Sorted(maps.Keys(ts.pending)) {
-			if run := c.runs[id]; run != nil && !run.retired.Load() {
+			// The check may have been loaded again, for another type, since it was asked to wait.
+			if run := c.runs[id]; run != nil && !run.retired.Load() && c.judges(run, ts.typ) {
 				runs = append(runs, run)
+				join[run] = ts.pending[id]
 			}
 		}
 		clear(ts.pending)
 		if len(runs) > 0 {
-			return runs
+			return runs, join
 		}
 	}
 	ts.scanning = false
 	clear(ts.pending)
-	return nil
+	return nil, nil
 }
 
 // scan is one pass over the objects of a type with some checks: the objects are asked of the adapter, and the checks start
 // their counts over.
-func (e *Engine) scan(c *connState, ts *typeState, runs []*checkRun) {
+func (e *Engine) scan(c *connState, ts *typeState, runs []*checkRun, join map[*checkRun]bool) {
+	// Whatever asked for the scan, no age is judged of a type that is held: its clock checks are asked again when the hold ends.
+	if ts.held() {
+		runs = slices.DeleteFunc(runs, func(run *checkRun) bool { return e.cadenceOf(run.c) > 0 })
+		if len(runs) == 0 {
+			return
+		}
+	}
 	p := e.newPass(c, ts, classBackground, modeScan)
-	p.scan = runs
+	p.scan, p.join, p.covered = runs, join, runs
 	ts.mu.Lock()
 	p.budgeted = true
 	p.allow = PassBudget * uint64(len(ts.table))
 	ts.mu.Unlock()
-	for _, run := range runs {
-		if !run.retired.Load() {
-			e.store.BeginPass(c.conn.ID, ts.typ, run.fc.ID)
+	p.standing(func() {
+		for _, run := range runs {
+			// Which checks run on the type may have changed since they were taken.
+			if !run.retired.Load() && !join[run] && c.judges(run, ts.typ) {
+				e.store.BeginPass(c.conn.ID, ts.typ, run.fc.ID)
+			}
 		}
+	})
+	p.prepare(runs)
+	visit := func(batch []Subject) bool { return p.run(e.ctx, batch) == nil }
+	err := e.ports.Inputs.Subjects(e.ctx, c.conn, ts.typ, visit)
+	// A scan judges what the engine holds and resolves nothing by absence, so it reads what is held of a part.
+	if parts, ok := e.ports.Inputs.(PartInputs); ok && errors.Is(err, ErrPartial) {
+		err = parts.PartSubjects(e.ctx, c.conn, ts.typ, visit)
 	}
-	err := e.ports.Inputs.Subjects(e.ctx, c.conn, ts.typ, func(batch []Subject) bool { return p.run(e.ctx, batch) == nil })
 	if err != nil || e.ctx.Err() != nil || c.closing.Load() {
 		return
 	}
-	e.store.PassDone(c.conn.ID)
+	p.done()
 	p.finish()
+}
+
+// cadenceOf is how often a check is judged again for the sake of its clock: its step, but no more often than the floor
+// of the engine. It is zero for a check that reads no clock.
+func (e *Engine) cadenceOf(c *eval.Check) time.Duration {
+	step := c.ClockStep()
+	if step <= 0 {
+		return 0
+	}
+	return max(step, e.minStep)
 }
 
 // rebuildCadences makes the cadences the distinct steps of the clock checks that run. A step that is new starts at the
@@ -993,8 +1461,8 @@ func (e *Engine) rebuildCadences(now time.Time) {
 	for _, c := range e.conns {
 		c.mu.Lock()
 		for _, run := range c.runs {
-			if run.c.step > 0 {
-				steps[run.c.step] = struct{}{}
+			if step := e.cadenceOf(run.c); step > 0 {
+				steps[step] = struct{}{}
 			}
 		}
 		c.mu.Unlock()
@@ -1006,15 +1474,23 @@ func (e *Engine) rebuildCadences(now time.Time) {
 	}
 	for step := range steps {
 		if e.cadences[step] == nil {
-			e.cadences[step] = &cadence{last: now.Truncate(step)}
+			last := now.Truncate(step)
+			// What starts the clock has just judged: a step that would follow it closer than the floor is left out.
+			if last.Add(step).Sub(now) < e.minStep {
+				last = last.Add(step)
+			}
+			e.cadences[step] = &cadence{last: last}
 		}
 	}
 }
 
-// nextDue returns the earliest time something is due: a suppression ends or a clock steps. It is the zero time when nothing
+// nextDue returns the earliest time something is due: a suppression ends, a clock steps or a hold ends. It is the zero time when nothing
 // is. e.mu is held.
 func (e *Engine) nextDue() time.Time {
 	next := e.expiry
+	if !e.release.IsZero() && (next.IsZero() || e.release.Before(next)) {
+		next = e.release
+	}
 	for step, cd := range e.cadences {
 		if due := cd.last.Add(step); next.IsZero() || due.Before(next) {
 			next = due
@@ -1054,6 +1530,11 @@ func (e *Engine) wait(fire <-chan time.Time, deadline time.Time) {
 // due does what the time that a timer was armed for asks: it lifts the suppressions that ended, judges the checks whose
 // clock stepped again, and arms the timer for what is next.
 func (e *Engine) due(deadline time.Time) {
+	// By the wall clock, and by the time now: a timer whose time has long passed slept through it. What the channel sends does not say so everywhere: it is the time
+	// now less how late the timer is by its own clock, which on Windows counts the sleep.
+	if now := e.ports.Clock.Now(); now.Round(0).Sub(deadline.Round(0)) > sleepGap {
+		e.sleptThrough(now, deadline)
+	}
 	e.mu.Lock()
 	if at := slices.IndexFunc(e.armed, deadline.Equal); at >= 0 {
 		e.armed = slices.Delete(e.armed, at, at+1)
@@ -1076,24 +1557,93 @@ func (e *Engine) due(deadline time.Time) {
 			steps = append(steps, step)
 		}
 	}
+	released := !e.release.IsZero() && !now.Before(e.release)
+	if released {
+		e.release = time.Time{}
+	}
 	e.armLocked()
 	e.mu.Unlock()
+	if released {
+		e.releaseHeld(now)
+	}
 	for _, step := range steps {
 		e.tick(step)
 	}
+}
+
+// sleptThrough holds the clock checks back from what was held before the machine slept: its age would be judged as if it had stood so all the while. The sources
+// notice within sleepSettle that their streams are gone and say so. A type that was listed after the timer's time was listed after waking.
+func (e *Engine) sleptThrough(now, deadline time.Time) {
+	for _, c := range e.connections() {
+		for _, ts := range c.typeStates() {
+			ts.mu.Lock()
+			if !ts.listedAt.After(deadline) {
+				ts.heldUntil = now.Add(sleepSettle)
+			}
+			ts.mu.Unlock()
+		}
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.release = now.Add(sleepSettle)
+}
+
+// releaseHeld ends the hold of the types whose source did not say that it lost its place, and judges their ages: a step of a clock that passed while they were held is
+// not waited for again.
+func (e *Engine) releaseHeld(now time.Time) {
+	for _, c := range e.connections() {
+		for _, ts := range c.typeStates() {
+			if ts.release(now) {
+				e.requestScan(c, ts.typ, e.clockChecks(c, ts.typ, 0)...)
+			}
+		}
+	}
+}
+
+// listReleased judges the ages of a type whose hold a list has just ended: the list itself judges only what it changed.
+func (e *Engine) listReleased(p *pass) {
+	if p.woke {
+		e.requestScan(p.c, p.ts.typ, e.clockChecks(p.c, p.ts.typ, 0)...)
+	}
+}
+
+// clockChecks are the ids of the checks of a type that read the clock, with the given step, or with any where it is 0.
+func (e *Engine) clockChecks(c *connState, typ string, step time.Duration) []string {
+	var ids []string
+	for _, run := range c.runsFor(typ) {
+		if cadence := e.cadenceOf(run.c); cadence > 0 && (step == 0 || cadence == step) && !run.quarantined.Load() {
+			ids = append(ids, run.fc.ID)
+		}
+	}
+	return ids
+}
+
+// held says whether the age of what the table of the type holds is not to be judged yet.
+func (ts *typeState) held() bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	return !ts.heldUntil.IsZero()
+}
+
+// release ends a hold that has had its time, unless the source lost its place and has not listed again, and says whether it did.
+func (ts *typeState) release(now time.Time) bool {
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	if ts.heldUntil.IsZero() || ts.relisting || now.Before(ts.heldUntil) {
+		return false
+	}
+	ts.heldUntil = time.Time{}
+	return true
 }
 
 // tick judges the objects again with the checks whose clock has a step, on every type they target.
 func (e *Engine) tick(step time.Duration) {
 	for _, c := range e.connections() {
 		for _, ts := range c.typeStates() {
-			var ids []string
-			for _, run := range c.runsFor(ts.typ) {
-				if run.c.step == step && !run.quarantined.Load() {
-					ids = append(ids, run.fc.ID)
-				}
+			if ts.held() {
+				continue
 			}
-			e.requestScan(c, ts.typ, ids...)
+			e.requestScan(c, ts.typ, e.clockChecks(c, ts.typ, step)...)
 		}
 	}
 }

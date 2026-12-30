@@ -7,4 +7,9 @@
     width: 100%;
     min-width: 0;
   }
+
+  /* A field in a row, its label beside its control, is wider than a cell of the parts page. */
+  [data-example^='Field/Row'] {
+    grid-column: 1 / -1;
+  }
 }

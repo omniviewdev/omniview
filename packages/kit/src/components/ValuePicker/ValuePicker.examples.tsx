@@ -1,4 +1,12 @@
-import { Button, Field, FormActions, Sheet, ValuePicker, WorkspaceToolbar, type ValuePickerOption } from '@omniviewdev/kit';
+import {
+  Button,
+  Field,
+  FormActions,
+  Sheet,
+  ValuePicker,
+  WorkspaceToolbar,
+  type ValuePickerOption,
+} from '@omniviewdev/kit';
 import { useState } from 'react';
 
 // A picker written the way a consumer writes it: the caller owns the choice, and every change applies at once. The popup opens with a press, Enter,
@@ -15,7 +23,11 @@ const MEMBERS: readonly ValuePickerOption[] = [
   { value: 'connection-a', label: 'Connection A', description: 'production · account-1' },
   { value: 'connection-b', label: 'Connection B', description: 'staging · account-1' },
   { value: 'connection-c', label: 'Connection C', description: 'production · account-2' },
-  { value: 'connection-d', label: 'Connection D', disabledReason: 'Archived connections cannot be members.' },
+  {
+    value: 'connection-d',
+    label: 'Connection D',
+    disabledReason: 'Archived connections cannot be members.',
+  },
 ];
 
 const COLOURS: readonly ValuePickerOption[] = [
@@ -24,14 +36,23 @@ const COLOURS: readonly ValuePickerOption[] = [
   { value: 'blue', label: 'Blue' },
 ];
 
-const LONG: readonly ValuePickerOption[] = Array.from({ length: 5000 }, (_, index) => ({ value: `item-${index + 1}`, label: `Item ${index + 1}` }));
+const LONG: readonly ValuePickerOption[] = Array.from({ length: 5000 }, (_, index) => ({
+  value: `item-${index + 1}`,
+  label: `Item ${index + 1}`,
+}));
 
 /** A filter in the lane of a collection: the all row says no narrowing, the trigger says it while nothing else is chosen, and each option says how many it holds. */
 export const Facet = () => {
   const [value, setValue] = useState<readonly string[]>([]);
   return (
     <WorkspaceToolbar label="Filter connections">
-      <ValuePicker label="Platform" options={PLATFORMS} value={value} onValueChange={setValue} allOption="All platforms" />
+      <ValuePicker
+        label="Platform"
+        options={PLATFORMS}
+        value={value}
+        onValueChange={setValue}
+        allOption="All platforms"
+      />
     </WorkspaceToolbar>
   );
 };
@@ -41,7 +62,13 @@ export const FacetWithChoice = () => {
   const [value, setValue] = useState<readonly string[]>(['cloud-b', 'local']);
   return (
     <WorkspaceToolbar label="Filter connections">
-      <ValuePicker label="Platform" options={PLATFORMS} value={value} onValueChange={setValue} allOption="All platforms" />
+      <ValuePicker
+        label="Platform"
+        options={PLATFORMS}
+        value={value}
+        onValueChange={setValue}
+        allOption="All platforms"
+      />
     </WorkspaceToolbar>
   );
 };
@@ -50,8 +77,18 @@ export const FacetWithChoice = () => {
 export const FormField = () => {
   const [value, setValue] = useState<readonly string[]>([]);
   return (
-    <Field label="Members" layout="stacked" help="Members stay included, even when the rules do not match." lane>
-      <ValuePicker label="Folder members" options={MEMBERS} value={value} onValueChange={setValue} />
+    <Field
+      label="Members"
+      layout="stacked"
+      help="Members stay included, even when the rules do not match."
+      lane
+    >
+      <ValuePicker
+        label="Folder members"
+        options={MEMBERS}
+        value={value}
+        onValueChange={setValue}
+      />
     </Field>
   );
 };
@@ -61,7 +98,13 @@ export const WithoutSearch = () => {
   const [value, setValue] = useState<readonly string[]>(['green']);
   return (
     <Field label="Colours" layout="stacked">
-      <ValuePicker label="Colours" options={COLOURS} value={value} onValueChange={setValue} searchable={false} />
+      <ValuePicker
+        label="Colours"
+        options={COLOURS}
+        value={value}
+        onValueChange={setValue}
+        searchable={false}
+      />
     </Field>
   );
 };
@@ -79,14 +122,26 @@ export const LongList = () => {
 /** A picker that cannot change does not open, keeps its choice, stays focusable, and says why: the lane prints the reason. */
 export const Disabled = () => (
   <Field label="Members" layout="stacked" disabledReason="Resolve the current operation first.">
-    <ValuePicker label="Folder members" options={MEMBERS} value={['connection-a']} onValueChange={() => undefined} />
+    <ValuePicker
+      label="Folder members"
+      options={MEMBERS}
+      value={['connection-a']}
+      onValueChange={() => undefined}
+    />
   </Field>
 );
 
 /** A filter that cannot change on its own says why in its tooltip. */
 export const DisabledFacet = () => (
   <WorkspaceToolbar label="Filter connections">
-    <ValuePicker label="Platform" options={PLATFORMS} value={[]} onValueChange={() => undefined} allOption="All platforms" disabledReason="There are no connections to filter." />
+    <ValuePicker
+      label="Platform"
+      options={PLATFORMS}
+      value={[]}
+      onValueChange={() => undefined}
+      allOption="All platforms"
+      disabledReason="There are no connections to filter."
+    />
   </WorkspaceToolbar>
 );
 
@@ -95,7 +150,12 @@ export const NoMatches = () => {
   const [value, setValue] = useState<readonly string[]>([]);
   return (
     <Field label="Members" layout="stacked">
-      <ValuePicker label="Folder members" options={MEMBERS} value={value} onValueChange={setValue} />
+      <ValuePicker
+        label="Folder members"
+        options={MEMBERS}
+        value={value}
+        onValueChange={setValue}
+      />
     </Field>
   );
 };
@@ -129,9 +189,30 @@ export const InSheet = () => {
         Open sheet with a picker
       </Button>
       {open ? (
-        <Sheet title="New group" icon="folder-plus" size="narrow" onClose={close} footer={<FormActions cancel={{ label: 'Cancel', onSelect: close }} primary={{ label: 'Create', onSelect: close }} />}>
-          <Field label="Members" layout="stacked" help="Members stay included, even when the rules do not match." lane>
-            <ValuePicker label="Group members" options={MEMBERS} value={value} onValueChange={setValue} />
+        <Sheet
+          title="New group"
+          icon="folder-plus"
+          size="narrow"
+          onClose={close}
+          footer={
+            <FormActions
+              cancel={{ label: 'Cancel', onSelect: close }}
+              primary={{ label: 'Create', onSelect: close }}
+            />
+          }
+        >
+          <Field
+            label="Members"
+            layout="stacked"
+            help="Members stay included, even when the rules do not match."
+            lane
+          >
+            <ValuePicker
+              label="Group members"
+              options={MEMBERS}
+              value={value}
+              onValueChange={setValue}
+            />
           </Field>
         </Sheet>
       ) : null}

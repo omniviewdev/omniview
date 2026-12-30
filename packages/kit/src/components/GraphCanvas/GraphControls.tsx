@@ -1,6 +1,13 @@
+import type { ReactElement } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { IconButton } from '../IconButton';
 import { RovingGroup } from '../RovingGroup';
+import { SegmentedControl } from '../SegmentedControl';
+import { tip } from '../TooltipHost';
+import styles from './GraphControls.module.css';
+import { graphChoices, GraphViewToggle, LAYOUTS } from './GraphViewToggle';
+import type { GraphCanvasReady } from './types';
+import { WORDS } from './words';
 
 export type GraphControlsProps = {
   /** The name of the group of tools. */
@@ -11,25 +18,172 @@ export type GraphControlsProps = {
   readonly onZoomIn: () => void;
   readonly onZoomOut: () => void;
   readonly onFit: () => void;
-  /** The fit tool is the call to action: the picture has outgrown the view or drifted from a whole layout, and pressing it fits and tidies. The tool is the same glyph with the same name; only its weight changes. */
+  /** Emphasise Fit when the drawing has outgrown the view. In rings, Fit also tidies. */
   readonly offered?: boolean | undefined;
-  /** Where the graph can be opened instead (the caller's command, in the caller's words): a fourth tool. */
-  readonly openElsewhere?: { readonly label: string; readonly onOpen: () => void } | undefined;
-  /** A narrow canvas has room for one tool: fit, and the command that opens elsewhere. The zoom tools drop out (the wheel, the pinch and the keys zoom). */
+  /** Close gaps and make room for waiting nodes in the current flow order. */
+  readonly onTidy?: (() => void) | undefined;
+  /** Draw the flow again from scratch. */
+  readonly onRearrange?: (() => void) | undefined;
+  /** Holes and waiting nodes per drawn node. Above 0.15, a dot suggests Tidy. */
+  readonly score?: number | undefined;
+  /** A narrow canvas uses glyphs for the choices and keeps the layout commands and fit. The wheel, pinch and keys still zoom. */
   readonly compact?: boolean | undefined;
-} & DataAttributes;
+} & Pick<
+  GraphCanvasReady,
+  | 'layout'
+  | 'onLayoutChange'
+  | 'direction'
+  | 'onDirectionChange'
+  | 'view'
+  | 'onViewChange'
+  | 'openElsewhere'
+> &
+  DataAttributes;
+
+const DIRECTIONS = graphChoices([
+  { value: 'right', label: WORDS.directionRight, icon: 'arrow-right' },
+  { value: 'down', label: WORDS.directionDown, icon: 'arrow-down' },
+]);
 
 /**
- * The tools of a graph viewer, in a column: zoom in, zoom out, fit and tidy, and a command that opens the graph elsewhere when the caller has one. They are one Tab stop (a toolbar: the arrows move between them), and each is an
- * `IconButton` named in the caller's words. The part calls back and keeps no state; `GraphCanvas` wires them to its viewport. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * One toolbar for the graph and its text alternative. Tab reaches each offered choice and the commands as a group. Arrows choose a radio option or move between commands.
+ * The caller owns each value. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function GraphControls({ label, zoomInLabel, zoomOutLabel, fitLabel, onZoomIn, onZoomOut, onFit, offered = false, openElsewhere, compact = false, ...rest }: GraphControlsProps) {
+export function GraphControls(props: GraphControlsProps) {
+  return <GraphToolbar controls={props} />;
+}
+
+/** Only the canvas has a drawing to choose outlines from. Keep that command in the same keyboard group. */
+export function GraphToolbar({
+  controls,
+  boundaryPicker,
+}: {
+  readonly controls: GraphControlsProps;
+  readonly boundaryPicker?: ReactElement | undefined;
+}) {
+  const {
+    label,
+    zoomInLabel,
+    zoomOutLabel,
+    fitLabel,
+    onZoomIn,
+    onZoomOut,
+    onFit,
+    offered = false,
+    onTidy,
+    onRearrange,
+    score = 0,
+    openElsewhere,
+    compact = false,
+    layout = 'rings',
+    onLayoutChange,
+    direction = 'right',
+    onDirectionChange,
+    view = 'graph',
+    onViewChange,
+    ...rest
+  } = controls;
+  const graph = view === 'graph';
+  const flow = graph && layout === 'flow';
+  if (!graph && onViewChange === undefined && openElsewhere === undefined) {
+    return null;
+  }
+
   return (
-    <RovingGroup {...dataAttributes(rest)} label={label} role="toolbar" kind="column" gap={4}>
-      {compact ? null : <IconButton icon="plus" label={zoomInLabel} onClick={onZoomIn} />}
-      {compact ? null : <IconButton icon="minus" label={zoomOutLabel} onClick={onZoomOut} />}
-      <IconButton icon="scaling" label={fitLabel} variant={offered ? 'primary' : 'secondary'} data-ov-offered={offered ? 'true' : undefined} onClick={onFit} />
-      {openElsewhere === undefined ? null : <IconButton icon="external-link" label={openElsewhere.label} onClick={openElsewhere.onOpen} />}
-    </RovingGroup>
+    <div className={styles.surface}>
+      <RovingGroup
+        {...dataAttributes(rest)}
+        label={label}
+        role="toolbar"
+        align="center"
+        gap={4}
+        wrap
+      >
+        {graph && onLayoutChange !== undefined ? (
+          <SegmentedControl
+            label={WORDS.layout}
+            value={layout}
+            onValueChange={onLayoutChange}
+            options={compact ? LAYOUTS.compact : LAYOUTS.full}
+          />
+        ) : null}
+        {boundaryPicker}
+        {flow && onDirectionChange !== undefined ? (
+          <SegmentedControl
+            label={WORDS.direction}
+            value={direction}
+            onValueChange={onDirectionChange}
+            options={compact ? DIRECTIONS.compact : DIRECTIONS.full}
+          />
+        ) : null}
+        {flow && (onTidy !== undefined || onRearrange !== undefined) ? (
+          <div className={styles.arrange}>
+            {onTidy === undefined ? null : (
+              <IconButton
+                {...dataAttributes(tip(WORDS.tidy))}
+                icon="layout-grid"
+                label={WORDS.tidy}
+                data-ov-offered={score > 0.15 ? 'true' : undefined}
+                onClick={onTidy}
+              />
+            )}
+            {onRearrange === undefined ? null : (
+              <IconButton
+                {...dataAttributes(tip(WORDS.rearrange))}
+                icon="refresh"
+                label={WORDS.rearrange}
+                onClick={onRearrange}
+              />
+            )}
+          </div>
+        ) : null}
+        {graph || openElsewhere !== undefined ? (
+          <div className={styles.commands}>
+            {graph && !compact ? (
+              <IconButton
+                {...dataAttributes(tip(zoomInLabel))}
+                icon="plus"
+                label={zoomInLabel}
+                onClick={onZoomIn}
+              />
+            ) : null}
+            {graph && !compact ? (
+              <IconButton
+                {...dataAttributes(tip(zoomOutLabel))}
+                icon="minus"
+                label={zoomOutLabel}
+                onClick={onZoomOut}
+              />
+            ) : null}
+            {graph ? (
+              <IconButton
+                {...dataAttributes(tip(fitLabel))}
+                icon="scaling"
+                label={fitLabel}
+                variant={offered ? 'primary' : 'secondary'}
+                data-ov-offered={offered ? 'true' : undefined}
+                onClick={onFit}
+              />
+            ) : null}
+            {openElsewhere === undefined ? null : (
+              <IconButton
+                {...dataAttributes(tip(openElsewhere.label))}
+                icon="external-link"
+                label={openElsewhere.label}
+                onClick={openElsewhere.onOpen}
+              />
+            )}
+          </div>
+        ) : null}
+        {onViewChange === undefined ? null : (
+          <GraphViewToggle
+            label={WORDS.view}
+            view={view}
+            onViewChange={onViewChange}
+            compact={compact}
+          />
+        )}
+      </RovingGroup>
+    </div>
   );
 }

@@ -112,8 +112,8 @@ func TestPolledLinkIndexSweepsUnmentionedMemberScopesOnlyAfterAWholeList(t *test
 		t.Cleanup(index.Close)
 		rig.ingest.SetLinks(index)
 		rig.provider.declareKeys("r1", map[string][]link.KeyField{"gadgets": {{Kind: link.KindAWSVPCID, Path: "spec.groups", Relationship: "uses"}}}, nil, nil)
-		catalog := rig.provider.CatalogFunc
-		rig.provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		catalog := rig.provider.currentCatalog()
+		rig.provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			result, err := catalog(ctx, req)
 			regions := []string{"east"}
 			for i := range result.Types {
@@ -129,7 +129,7 @@ func TestPolledLinkIndexSweepsUnmentionedMemberScopesOnlyAfterAWholeList(t *test
 				}
 			}
 			return result, err
-		}
+		})
 		rig.ingest.connectionReady("p1", "conn-1")
 		list := func(enumeration string, groups ...string) {
 			open := rig.open(t, "gadgets")
@@ -193,7 +193,7 @@ func TestLinkIndexRejectsASessionFromAReplacedPlanner(t *testing.T) {
 	current := idleLinkSource(t, rig.ingest)
 	index.Begin(current.keySource(), "")
 	index.Part(current.keySource(), "", []graphextract.KeyMember{{Name: "g", Keys: []graphhistory.Key{{Kind: link.KindAWSVPCID, Value: groupA}}}})
-	index.End(current.keySource(), "", true, rig.clock.Now())
+	index.End(current.keySource(), true, rig.clock.Now())
 
 	late := newIngestSource(old.conn, old.typ, "", "r1", nil)
 	defer late.cancel()
@@ -212,7 +212,7 @@ func TestPolledLinkOpenFailureMarksColdAndListedTypesFailed(t *testing.T) {
 	first := rig.clock.Now()
 	index.Begin(s.keySource(), "")
 	index.Part(s.keySource(), "", []graphextract.KeyMember{{Name: "g", Keys: []graphhistory.Key{{Kind: link.KindAWSVPCID, Value: groupA}}}})
-	index.End(s.keySource(), "", true, first)
+	index.End(s.keySource(), true, first)
 	rig.clock.move(time.Hour)
 	require.True(t, s.listEnded(err))
 	state := mustState(t, index, "gadgets")
@@ -294,8 +294,7 @@ func TestTheLiveIndexIsFedByASourceOfUpdatesWhetherOrNotItIsRecordedAndLosesWhat
 	assert.Equal(t, []links.Hit{{Resource: links.Resource{Plugin: "p1", Connection: "conn-1", Type: "pods", Scope: "", Name: "pod-1"}, Relationship: "uses"}}, groupHits(index, groupA))
 	assert.False(t, state.Polled)
 	view := graphLinkSource{ingest: rig.ingest}
-	_, eligible := view.LiveScopes("p1", "conn-1", "pods")
-	assert.False(t, eligible, "recorded sources need an admitted population; the live-only route cannot bypass it")
+	assert.False(t, view.LiveOnly("p1", "conn-1", "pods"), "recorded sources need an admitted population; the live-only route cannot bypass it")
 
 	// A source of updates keeps it current as it updates.
 	next := ingestObservation(pods, "pod-1", "uid-1", keyedBody(map[string]string{"groups": groupB}), nil)
@@ -329,16 +328,13 @@ func TestTheLiveIndexIsFedByASourceOfUpdatesWhetherOrNotItIsRecordedAndLosesWhat
 	ingestSnapshot(pods, resourcev2.EnumerationExhausted, ingestObservation(pods, "pod-1", "uid-1", keyedBody(map[string]string{"groups": groupB}), nil))
 	require.Eventually(t, func() bool { return len(groupHits(index, groupB)) == 1 }, 10*time.Second, time.Millisecond, "links show for a connection that is not recorded")
 	assert.Len(t, rig.sink.of("part", "pods"), recorded, "and nothing of it is written to the history")
-	scopes, eligible := view.LiveScopes("p1", "conn-1", "pods")
-	require.True(t, eligible, "a live-only source with a current listing can supply a link")
-	assert.Contains(t, scopes, "")
+	require.True(t, view.LiveOnly("p1", "conn-1", "pods"), "a live-only source can supply a link")
 
 	// A connection that is not connected has no key in the index.
 	rig.ingest.connectionStopped("p1", "conn-1")
 	require.Eventually(t, func() bool { return len(index.States(nil)) == 0 }, 10*time.Second, time.Millisecond, "a source that ends tells the index")
 	assert.Empty(t, groupHits(index, groupB))
-	_, eligible = view.LiveScopes("p1", "conn-1", "pods")
-	assert.False(t, eligible)
+	assert.False(t, view.LiveOnly("p1", "conn-1", "pods"))
 }
 
 func TestAPolledTypeIsIndexedByOneListAndRefreshedOnlyWhenAPersonAsksOrReadsPastTheBound(t *testing.T) {
@@ -438,7 +434,7 @@ func TestTheKeysOfASensitiveKindAreInTheIndexOnlyAsTheDigestOfTheirHashAndTheCov
 	second := rig.open(t, "gadgets")
 	polledSnapshot(second, resourcev2.EnumerationExhausted, ingestObservation(second, "g-1", "", body, nil))
 	hashed := fmt.Sprintf("h1:p1.token:%d", len(tokenA))
-	require.Eventually(t, func() bool { return len(index.Lookup(links.DigestOf("p1.token", hashed), nil)) == 1 }, 10*time.Second, time.Millisecond)
+	require.Eventually(t, func() bool { return len(index.Lookup(links.DigestOf("p1.token", hashed), nil)) == 1 && !source.busy() }, 10*time.Second, time.Millisecond)
 
 	held := indexMemory(index)
 	assert.NotContains(t, held, tokenA, "the plain value of a sensitive kind is never in the index")
@@ -535,7 +531,7 @@ func TestRefreshLinksAsksTheConnectionThroughTheServiceAndSaysWhatItDid(t *testi
 	rig, index := newLinksRig(t)
 	admission := NewGraphHistoryAdmission(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
 		newCallersRealm([]string{"browser", "host"}, "host"), ingestAdmitAll(), rig.settings, rig.ingest, logging.NewNop())
-	service := NewGraphQueryService(admission, nil, access.New(rig.ingest))
+	service := NewGraphQueryService(admission, nil, access.New(rig.ingest), nil)
 	rig.ingest.connectionReady("p1", "conn-1")
 	landed(t, rig, index, rig.open(t, "gadgets"), groupA)
 	request := GraphRefreshLinksRequest{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: "conn-1"}}

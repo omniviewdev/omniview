@@ -8,14 +8,14 @@ fi
 mkdir -p -- "$1"
 output=$(cd -- "$1" && pwd -P)
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.."
-proof=$(mktemp -d /tmp/ov-theme-proof.XXXXXX)
+proof=$(mktemp -d /tmp/ov-proof.XXXXXX)
 trap 'rm -rf -- "$proof"' EXIT
 
 export GOWORK=off CGO_ENABLED=0 GOOS=linux
 export GOARCH
 GOARCH=$(go env GOHOSTARCH)
 go build -tags server -trimpath -o "$proof/" \
-  ./cmd/omniview-dev github.com/omniviewdev/plugin-sdk/cmd/ov-theme ./scripts/ci/theme-preview
+  github.com/omniviewdev/plugin-sdk/cmd/ov ./scripts/ci/theme-preview
 cp scripts/ci/theme-preview/{smoke.sh,proof.theme.json} "$proof/"
 
 # Pin Chromium, system libraries and fallback fonts together.

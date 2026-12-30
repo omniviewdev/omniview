@@ -1,16 +1,49 @@
 import type { TextMatchFields, TextMatchPart, TextMatchRange } from '@omniviewdev/kit';
-import type { Availability, Description, Destination, Json, ModifierEvent, OpenHow, OpenOptions, OpenResult, Route, RouteInput, TabId, TabResult, VisualSubject } from '../tabs/types';
+import type {
+  ContextIdentity,
+  Availability,
+  Description,
+  Destination,
+  Json,
+  ModifierEvent,
+  OpenHow,
+  OpenOptions,
+  OpenResult,
+  Route,
+  RouteInput,
+  TabId,
+  TabResult,
+  VisualSubject,
+} from '../tabs/types';
 
 // The command palette's model: its data, and the seam it calls through (ch16 section D, SE1; design lab `shell-search.js`). Plain data only: no React, no DOM, nothing a
 // plugin owns. A provider hands the model CANDIDATES; the model hands the view ROWS, which are data: label parts with the ranges that matched, a tile, a route or a command,
 // and what the row says about itself (its availability, whether it is inert). The view decides nothing about ranking, order, focus or what a key does.
 
 /** What a result is (S68). `tool` and `command` run something; the others are places. */
-export type ResultKind = 'tab' | 'page' | 'home' | 'scope' | 'type' | 'resource' | 'command' | 'setting' | 'tool';
+export type ResultKind =
+  | 'tab'
+  | 'page'
+  | 'home'
+  | 'scope'
+  | 'type'
+  | 'resource'
+  | 'command'
+  | 'setting'
+  | 'tool';
 
 /** The kinds of result that open a page through the tab model (S64). A command and a tool are not places: they run on Enter and ignore the modifiers. */
-export const OPENER_KINDS: readonly ResultKind[] = ['tab', 'page', 'home', 'scope', 'type', 'resource', 'setting'];
-export const isOpener = (kind: string): boolean => (OPENER_KINDS as readonly string[]).includes(kind);
+export const OPENER_KINDS: readonly ResultKind[] = [
+  'tab',
+  'page',
+  'home',
+  'scope',
+  'type',
+  'resource',
+  'setting',
+];
+export const isOpener = (kind: string): boolean =>
+  (OPENER_KINDS as readonly string[]).includes(kind);
 
 /** The rows the model makes for itself, beside the results of the providers. */
 export type RowKind = ResultKind | 'more' | 'everywhere' | 'source';
@@ -27,15 +60,26 @@ export type KindInfo = {
 };
 
 export const KINDS: readonly KindInfo[] = Object.freeze<KindInfo[]>([
-  Object.freeze({ id: 'all', label: 'All', prefix: undefined, placeholder: 'Search pages, resources, commands and settings' }),
-  Object.freeze({ id: 'goto', label: 'Go to', prefix: '#', placeholder: 'Search pages and resources' }),
+  Object.freeze({
+    id: 'all',
+    label: 'All',
+    prefix: undefined,
+    placeholder: 'Search pages, resources, commands and settings',
+  }),
+  Object.freeze({
+    id: 'goto',
+    label: 'Go to',
+    prefix: '#',
+    placeholder: 'Search pages and resources',
+  }),
   Object.freeze({ id: 'tabs', label: 'Tabs', prefix: '@', placeholder: 'Search tabs' }),
   Object.freeze({ id: 'commands', label: 'Commands', prefix: '>', placeholder: 'Search commands' }),
   Object.freeze({ id: 'settings', label: 'Settings', prefix: '/', placeholder: 'Search settings' }),
 ]);
 
 /** The kind a typed prefix selects, or `undefined`. */
-export const kindOfPrefix = (character: string): PaletteKind | undefined => KINDS.find((kind) => kind.prefix === character)?.id;
+export const kindOfPrefix = (character: string): PaletteKind | undefined =>
+  KINDS.find((kind) => kind.prefix === character)?.id;
 
 /** The sections the host owns, in the order they lead when they match equally well (SE1: Recent, Tabs, Go to, Commands, Settings, then one section per plugin source). */
 export type BuiltinSection = 'tabs' | 'goto' | 'commands' | 'settings';
@@ -59,14 +103,30 @@ export const SOURCES = 'sources';
 
 /** A tone of the kit's `KindTile`: the colour of a kind's glyph. The model knows no kind; the provider says which. */
 export type Tone = 'neutral' | 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal';
-export const TONE_NAMES: readonly Tone[] = ['neutral', 'orange', 'green', 'blue', 'purple', 'pink', 'red', 'teal'];
-export const isTone = (value: unknown): value is Tone => typeof value === 'string' && (TONE_NAMES as readonly string[]).includes(value);
+export const TONE_NAMES: readonly Tone[] = [
+  'neutral',
+  'orange',
+  'green',
+  'blue',
+  'purple',
+  'pink',
+  'red',
+  'teal',
+];
+export const isTone = (value: unknown): value is Tone =>
+  typeof value === 'string' && (TONE_NAMES as readonly string[]).includes(value);
 
 /**
  * What draws before a label: a glyph from the kit's registry in a tone (the `KindTile`). A name the kit does not have draws the host's own glyph, as a tab's does. A row that is about a resource says so in `subject`: the view draws the
  * resource as the window's visual store has it (its own visual, else its type's), and the glyph is what stands until the store has one.
  */
-export type Tile = { readonly icon: string; readonly tone: Tone; readonly subject?: VisualSubject | undefined };
+export type Tile = {
+  readonly icon: string;
+  readonly tone: Tone;
+  readonly subject?: VisualSubject | undefined;
+  /** The brand mark the row draws in place of `icon` (the kit's brand mark ids): the plugin's own, for a row that says its plugin or has no glyph of its own. */
+  readonly brand?: string | undefined;
+};
 
 /** The command a row runs: a registry id, never supplied code (S68). `arg` and `target` are plain data, copied and frozen. */
 export type CommandRef = {
@@ -100,6 +160,8 @@ export type Chip = {
   readonly icon: string;
   /** The brand mark the chip draws in place of `icon` (the plugin's, when it is the product of a brand the kit has a mark for). */
   readonly brand?: string | undefined;
+  /** The connection the chip is: its tile is drawn in place of either. */
+  readonly identity?: ContextIdentity | undefined;
 };
 
 /** What a provider is asked in: the plugin the palette is narrowed to, the chips under it, and the kind filter. */
@@ -130,6 +192,8 @@ export type Candidate = TextMatchFields & {
   readonly resourceContext?: ResourceContext | undefined;
   readonly icon?: string | undefined;
   readonly tone?: Tone | undefined;
+  /** The brand the row stands for (the kit's brand mark ids): the row draws its mark in place of `icon`. Absent: the row draws the brand of its plugin when it has no `icon` of its own, else `icon`. */
+  readonly brand?: string | undefined;
   /** What the row is about, for its glyph: the keys of a resource and of its type in the visual store (`VisualSubject`). The row draws the resource as the store has it; `icon` stands until then. Absent: the row draws `icon`. */
   readonly subject?: VisualSubject | undefined;
   /** What the kind is called in the row's accessible name ("Resource", "Workload"). Default: the kind's own word. */
@@ -141,6 +205,8 @@ export type Candidate = TextMatchFields & {
   readonly openRef?: string | undefined;
   /** A host-only match score on the palette's scale, for a local index that does its own matching. */
   readonly rank?: number | undefined;
+  /** Host-only: the aliases are words a plugin wrote, so a match by them never reaches the score of an exact title. */
+  readonly aliasesYield?: boolean | undefined;
   readonly command?: CommandRef | undefined;
   readonly tab?: TabId | undefined;
   readonly into?: Into | undefined;
@@ -190,17 +256,27 @@ export type Provider = {
   readonly title?: string | undefined;
   readonly section: BuiltinSection | CustomSection;
   readonly match?: ((query: string, scope: SearchScope) => readonly Candidate[]) | undefined;
-  readonly search?: ((query: string, scope: SearchScope, signal: AbortSignal) => Promise<readonly Candidate[] | ProviderAnswer>) | undefined;
+  readonly search?:
+    | ((
+        query: string,
+        scope: SearchScope,
+        signal: AbortSignal,
+      ) => Promise<readonly Candidate[] | ProviderAnswer>)
+    | undefined;
   /** An asynchronous provider's rows at most; never above `LIMITS.rowsPerProvider`. */
   readonly limit?: number | undefined;
   /** False: the provider has nothing to say for this scope or query and is not asked (S69). */
   readonly supports?: ((scope: SearchScope, query: string) => boolean) | undefined;
-  /** The host's local index need not wait for the remote-provider debounce. */
+  /** The host's local index need not wait for the remote-provider debounce, and the list waits `TIMING.localWait` for it. */
   readonly local?: true | undefined;
 };
 
 /** Where a provider's rows go: the section's id, heading and kind filter. */
-export type SectionRef = { readonly id: SectionId; readonly title: string; readonly kind: 'tabs' | 'goto' | 'commands' | 'settings' };
+export type SectionRef = {
+  readonly id: SectionId;
+  readonly title: string;
+  readonly kind: 'tabs' | 'goto' | 'commands' | 'settings';
+};
 
 export const LIMITS = Object.freeze({
   /** The input's `maxlength`. */
@@ -232,6 +308,8 @@ export const TIMING = Object.freeze({
   debounce: 150,
   /** Coalesce quick keystrokes without waiting for the remote-provider debounce. */
   localDebounce: 24,
+  /** The longest a search waits for the host's local index before it shows what else is in memory. */
+  localWait: 150,
   /** The time an asynchronous batch may spend answering after debounce (S71). */
   timeout: 5000,
   /** The result sentence is announced once the results have been still this long (S86). */
@@ -239,17 +317,27 @@ export const TIMING = Object.freeze({
 });
 
 /** A label as data: its text, the ranges of it that matched the query, and the text cut at them. The view draws the matched parts in weight 600, never in colour alone. */
-export type Label = { readonly text: string; readonly ranges: readonly TextMatchRange[]; readonly parts: readonly TextMatchPart[] };
+export type Label = {
+  readonly text: string;
+  readonly ranges: readonly TextMatchRange[];
+  readonly parts: readonly TextMatchPart[];
+};
 
 /** What `Enter` (or a click) does with a row. A view reads this and nothing else. */
 export type RowAction =
   | { readonly type: 'open'; readonly destination: Destination }
   | { readonly type: 'resolve'; readonly ref: string }
-  | { readonly type: 'activate'; readonly tab: TabId; readonly destination: Destination | undefined }
+  | {
+      readonly type: 'activate';
+      readonly tab: TabId;
+      readonly destination: Destination | undefined;
+    }
   | { readonly type: 'run'; readonly command: CommandRef }
   | { readonly type: 'kind'; readonly kind: PaletteKind }
   | { readonly type: 'everywhere' }
   | { readonly type: 'retry'; readonly source: string }
+  /** Shows all a searched source found, where the list left it room for some only. */
+  | { readonly type: 'expand'; readonly source: string }
   | { readonly type: 'none' };
 
 export type Row = {
@@ -275,12 +363,16 @@ export type Row = {
   readonly word: string;
   /** The row's own action is running. A retained search frame is gated separately by `frameCurrent`. */
   readonly inert: boolean;
+  /** A row of the query before, greyed in its place while its source is asked about this one: it cannot be moved to or used. */
+  readonly stale?: boolean | undefined;
   /** The step `→` and the row's `›` take inward (S69); absent for a row that cannot be searched inside, and for one that cannot open. */
   readonly into: Into | undefined;
   readonly shortcut: string | undefined;
   readonly suggestion: Suggestion | undefined;
   /** `<noun>: <title>, <context>, <what the state says>`. */
   readonly name: string;
+  /** The row opens in another connection than the search is narrowed to (`PaletteSeam.isElsewhere`). It stands under every row of the scope, and it is never active unless the person chose it. */
+  readonly elsewhere?: true | undefined;
   /** The rank score of this row for the query, `0` for an unranked row. For tests and diagnostics: a view does not read it. */
   readonly score: number;
 };
@@ -295,9 +387,18 @@ export type Section = {
   readonly to: PaletteKind | undefined;
   /** The source of an asynchronous section. */
   readonly source: string | undefined;
+  /** A source that answers after what is in memory: its group stands below, and nothing that comes later moves a row above it. */
+  readonly below?: boolean | undefined;
 };
 
-export type SourceState = 'idle' | 'pending' | 'ready' | 'partial' | 'limited' | 'error' | 'timeout';
+export type SourceState =
+  | 'idle'
+  | 'pending'
+  | 'ready'
+  | 'partial'
+  | 'limited'
+  | 'error'
+  | 'timeout';
 
 /** What the model knows of one provider for the current search (S72). */
 export type Source = {
@@ -367,13 +468,14 @@ export const PALETTE_VERSION = 1;
 export type PersistedRecent = Omit<Recent, 'key'>;
 
 /** What the session saves of the palette: the version first, then the recents, newest first. Nothing else is remembered: a query, the chips and the kind mean "now". */
-export type PersistedPalette = { readonly version: typeof PALETTE_VERSION; readonly recents: readonly PersistedRecent[] };
+export type PersistedPalette = {
+  readonly version: typeof PALETTE_VERSION;
+  readonly recents: readonly PersistedRecent[];
+};
 
 export type PaletteState = {
   readonly version: typeof PALETTE_VERSION;
   readonly open: boolean;
-  /** The palette closed after choosing an already open tab without changing its page. Background opens do not count. */
-  readonly reusedTab: boolean;
   /** The labels of an isolated host picker, absent for ordinary search. */
   readonly picker?: Pick<PalettePicker, 'title' | 'placeholder'> | undefined;
   /** What the input shows. A typed prefix is consumed: it is in `kind`. */
@@ -389,13 +491,13 @@ export type PaletteState = {
   readonly frameQuery: string;
   /** Identifies the visible frame, so gestures from an older rendering cannot act on its replacement. */
   readonly frameRevision: number;
-  /** The visible rows can be used. Retained results, IME drafts and a deferred open's frame are display-only. */
+  /** The visible rows can be used. Those of the search before (while the local index is asked), IME drafts and a deferred open's frame are display-only. */
   readonly frameCurrent: boolean;
   /** The source sections, in order for the grouped view. */
   readonly sections: readonly Section[];
   /** Rows in visual and keyboard order. A typed All query ranks rows across sections. */
   readonly rows: readonly Row[];
-  /** The selected row in the visible frame. Enter can use it only while the frame is current. */
+  /** The selected row in the visible frame. Enter can use it while the frame is current. */
   readonly active: string;
   readonly activeIndex: number;
   /** The user chose a row; keep it by id while the list changes. Until then, select the first row that can be opened. */
@@ -405,6 +507,10 @@ export type PaletteState = {
   readonly total: number;
   /** A source has not answered. */
   readonly searching: boolean;
+  /** Sources that add rows below what is in memory take part in this search. */
+  readonly later: boolean;
+  /** The one line that says which sources are still searched and have shown nothing yet (`Searching 3 plugins…`); `''` when none. */
+  readonly waiting: string;
   /** The runs beyond the three the status band shows: they fold into one `+N` that opens the Sources list (S72). */
   readonly folded: number;
   readonly sources: readonly Source[];
@@ -412,6 +518,8 @@ export type PaletteState = {
   readonly hints: readonly Hint[];
   /** "12 results", "No results. 1 source didn't answer": what a live region says about the list as it stands. The model tells `PaletteSeam.announce` once, when the results have settled. */
   readonly sentence: string;
+  /** The scope has nothing of what was typed, as far as all its sources say, and other connections do. Said in All alone, which shows all it has: `Nothing in <connection>`. Else empty. */
+  readonly nothing: string;
   /** What the last refusal said ("Stack: needs an update"), until the next change. */
   readonly notice: string;
   /** The id of the row whose command is running; one command at a time. */
@@ -420,18 +528,36 @@ export type PaletteState = {
 };
 
 /** What a command answers. `false` or `{ ok: false }` refuses (the palette stays open and says why). */
-export type CommandOutcome = boolean | void | { readonly ok?: boolean | undefined; readonly reason?: string | undefined; readonly keepOpen?: boolean | undefined; readonly refresh?: boolean | undefined };
+export type CommandOutcome =
+  | boolean
+  | void
+  | {
+      readonly ok?: boolean | undefined;
+      readonly reason?: string | undefined;
+      readonly keepOpen?: boolean | undefined;
+      readonly refresh?: boolean | undefined;
+    };
 
 export type ActivateResult =
   /** A place went through the tab model; the palette closed unless the model refused. */
   | { readonly status: 'opened'; readonly result: OpenResult | TabResult }
   | { readonly status: 'resolving'; readonly done: Promise<OpenResult | undefined> }
-  | { readonly status: 'ran'; readonly outcome: 'done' | 'refused' | 'pending'; readonly done: Promise<CommandOutcome> | undefined }
+  | {
+      readonly status: 'ran';
+      readonly outcome: 'done' | 'refused' | 'pending';
+      readonly done: Promise<CommandOutcome> | undefined;
+    }
   /** The row changed the palette itself: a kind, the scope, a retry. */
   | { readonly status: 'changed' }
-  | { readonly status: 'refused'; readonly reason: 'none' | 'inert' | 'unavailable' | 'closed' | 'busy' | 'invalid'; readonly message: string };
+  | {
+      readonly status: 'refused';
+      readonly reason: 'none' | 'inert' | 'unavailable' | 'closed' | 'busy' | 'invalid';
+      readonly message: string;
+    };
 
-export type Focus = { readonly target: 'input'; readonly caret: 'start' | 'end' } | { readonly target: 'chip'; readonly index: number };
+export type Focus =
+  | { readonly target: 'input'; readonly caret: 'start' | 'end' }
+  | { readonly target: 'chip'; readonly index: number };
 
 /** A chord a command's owner suggests, in the SDK's notation, and the command that accepts it. */
 export type Suggestion = { readonly chord: string; readonly accept: CommandRef };
@@ -452,7 +578,11 @@ export type KeyInput = ModifierEvent & {
 };
 
 /** What a key did: whether the model took it (the view calls `preventDefault`), and where the focus goes next. */
-export type KeyOutcome = { readonly handled: boolean; readonly focus?: Focus | undefined; readonly result?: ActivateResult | undefined };
+export type KeyOutcome = {
+  readonly handled: boolean;
+  readonly focus?: Focus | undefined;
+  readonly result?: ActivateResult | undefined;
+};
 
 /** What the palette needs of the host. Every member but `tabs` is optional. */
 export type PaletteSeam = {
@@ -460,13 +590,33 @@ export type PaletteSeam = {
   readonly open: (destination: Destination, options: OpenOptions) => OpenResult;
   readonly activate?: ((id: TabId) => TabResult) | undefined;
   /** Resolves an indexed place to a synchronous dispatch, called only while the result is still authorized. */
-  readonly openDeferred?: ((ref: string, options: OpenOptions, signal: AbortSignal) => Promise<(() => OpenResult | undefined) | undefined>) | undefined;
+  readonly openDeferred?:
+    | ((
+        ref: string,
+        options: OpenOptions,
+        signal: AbortSignal,
+      ) => Promise<(() => OpenResult | undefined) | undefined>)
+    | undefined;
   /** Runs a command of the host's registry. Revalidated by the host immediately before it runs. */
-  readonly run?: ((command: CommandRef, context: { readonly source: 'palette' }) => CommandOutcome | Promise<CommandOutcome>) | undefined;
+  readonly run?:
+    | ((
+        command: CommandRef,
+        context: { readonly source: 'palette' },
+      ) => CommandOutcome | Promise<CommandOutcome>)
+    | undefined;
   /** Whether a route can open (S65). The tab model's own `Contributions.availability`. Absent: every route is available. */
   readonly availability?: ((route: Route) => Availability) | undefined;
   /** What a plugin says about a route now; the recent list is described again with it (title, glyph, path). */
   readonly describe?: ((route: Route) => Description | undefined) | undefined;
+  /** What place a route is, for the recent list: routes that answer the same are one, listed once and opened where it was last (an object, whichever part of its page the route names). Absent, or `undefined`: the route is its own. */
+  readonly placeOf?: ((route: Route) => string | undefined) | undefined;
+  /** Whether what a row opens is in another connection than the palette is narrowed to. The one place that decides it, for every row wherever it comes from. Asked only while a chip names a connection. Absent: none is. */
+  readonly isElsewhere?:
+    | ((
+        opens: { readonly tab?: TabId | undefined; readonly route?: Route | undefined },
+        scope: SearchScope,
+      ) => boolean)
+    | undefined;
   /** Where a live region is told something: a refusal, and the result sentence once it has settled. */
   readonly announce?: ((text: string) => void) | undefined;
 };
@@ -518,4 +668,17 @@ export type Scheduler = {
 
 export type ErrorHook = (error: unknown, where: string) => void;
 
-export type { Availability, Description, Destination, Json, ModifierEvent, OpenHow, OpenOptions, OpenResult, Route, RouteInput, TabId, TabResult };
+export type {
+  Availability,
+  Description,
+  Destination,
+  Json,
+  ModifierEvent,
+  OpenHow,
+  OpenOptions,
+  OpenResult,
+  Route,
+  RouteInput,
+  TabId,
+  TabResult,
+};

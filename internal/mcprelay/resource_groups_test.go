@@ -7,9 +7,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/stretchr/testify/require"
 
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -125,11 +123,8 @@ func TestResourceGroupCatalogDescriptorsListOnlyTheirPlugin(t *testing.T) {
 	require.Equal(t, "beta_resource_read", beta[0].Name)
 }
 
-func TestAPluginToolNamedLikeAGroupIsNotOne(t *testing.T) {
-	catalog := BuildCatalog(map[string]tools.PluginTools{"alpha": {
-		Meta:  config.PluginMeta{ID: "alpha", Name: "Alpha"},
-		Tools: []sdkaction.Descriptor{{ID: "resource_read", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}},
-	}})
+func TestAPluginActionNamedLikeAGroupIsNotOne(t *testing.T) {
+	catalog := withListConnections(actionCatalog(map[string][]sdkaction.Descriptor{"alpha": {pluginDescriptor("resource_read", sdkaction.ScopeConnection)}}))
 	require.Len(t, catalog, 2) // the plugin's own list_connections and its tool
 	for _, tool := range catalog {
 		require.Empty(t, tool.Group, tool.MCPName)
@@ -194,11 +189,18 @@ func TestGroupedActionRetainsExactProofWithLargeCatalog(t *testing.T) {
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true), Confirm: new(false)}))
 	session := h.connect(t, nil)
 	done := asyncRelayTool(t.Context(), session, groupChangeCall())
-	exact := h.presenter.next(t)
+	// Every pass over this catalog is slow on a loaded machine, so neither wait has a clock of its own: each ends at
+	// what the call does next, and the test binary's timeout catches a call that does nothing.
+	var exact shownConsent
+	select {
+	case exact = <-h.presenter.shown:
+	case early := <-done:
+		t.Fatalf("the call ended without asking for consent: %v %v", early.result, early.err)
+	}
 	require.Equal(t, "opaque/items", exact.request.Target.ResourceType)
 	exact.decide <- true
 
-	reply := receiveRelay(t, done)
+	reply := <-done
 	require.NoError(t, reply.err)
 	require.NotNil(t, reply.result)
 	require.False(t, reply.result.IsError, "%v", reply.result.Content)

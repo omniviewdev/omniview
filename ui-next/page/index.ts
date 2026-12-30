@@ -2,7 +2,8 @@
 export { ListPage } from './ListPage';
 export type { ListPageProps } from './ListPage';
 export type { PageMemory } from './memory';
-export { PlacementBoundary } from './PlacementBoundary';
+export { PlacementBoundary, PlacementReportContext } from './PlacementBoundary';
+export type { PlacementReport } from './PlacementBoundary';
 export { MAX_OFFERED_LISTS, recallOffered, rememberOffered } from './offered';
 export type { OfferedAction } from './offered';
 export {
@@ -16,8 +17,15 @@ export {
   restoreListFilterMemory,
   startListFilterOptions,
 } from './listFilters';
-export type { AppliedListFilter, CompiledListFilter, ListFilterMatch, ListFilterMemoryChange, ListFilterOptions } from './listFilters';
-export { DetailPage } from './DetailPage';
+export type {
+  AppliedListFilter,
+  CompiledListFilter,
+  ListFilterMatch,
+  ListFilterMemoryChange,
+  ListFilterOptions,
+} from './listFilters';
+export { DetailPage, PageLayer } from './DetailPage';
+export { ConnectedContext, SignInContext } from './signIn';
 export type { DetailPageProps } from './DetailPage';
 export { facetsOf, headingOf, nameOf, titleOf } from './detailIdentity';
 export type { RouteParams } from './detailIdentity';

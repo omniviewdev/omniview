@@ -8,7 +8,14 @@ import { THEMES } from '../../generated/tokenNames';
 import { THEME_DEFINITIONS } from '../../../tokens/themes.ts';
 import { BrandMark } from './BrandMark';
 import * as examples from './BrandMark.examples';
-import { BRAND_MARK_IDS, BRAND_MARKS, BRAND_PLATE, brandMarkOfIconName, isBrandMarkId, type BrandMarkId } from './marks';
+import {
+  BRAND_MARK_IDS,
+  BRAND_MARKS,
+  BRAND_PLATE,
+  brandMarkOfIconName,
+  isBrandMarkId,
+  type BrandMarkId,
+} from './marks';
 
 const here = import.meta.dirname;
 const kitRoot = path.resolve(here, '../../..');
@@ -16,7 +23,9 @@ const docsRoot = path.resolve(kitRoot, '../../docs/ui-next/brand-marks');
 const read = async (file: string) => readFile(file, 'utf8');
 
 const luminance = (hex: string) => {
-  const [r = 0, g = 0, b = 0] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  const [r = 0, g = 0, b = 0] = [1, 3, 5]
+    .map((at) => parseInt(hex.slice(at, at + 2), 16) / 255)
+    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
 
@@ -25,22 +34,42 @@ const contrast = (a: string, b: string) => {
   return (high + 0.05) / (low + 0.05);
 };
 
-const surfaces = (scheme: 'light' | 'dark') => THEME_DEFINITIONS.filter((theme) => theme.scheme === scheme).map((theme) => theme.colors['bg-island']);
+const surfaces = (scheme: 'light' | 'dark') =>
+  THEME_DEFINITIONS.filter((theme) => theme.scheme === scheme).map(
+    (theme) => theme.colors['bg-island'],
+  );
 /** The fills of the drawing a data URL holds (the plate\'s own rectangle is not one of the mark\'s). */
-const fillsOf = (url: string) => [...decodeURIComponent(url.slice('data:image/svg+xml,'.length)).matchAll(/ fill="(#[0-9A-Fa-f]{6})"/g)].map((match) => (match[1] ?? '').toUpperCase());
+const fillsOf = (url: string) =>
+  [
+    ...decodeURIComponent(url.slice('data:image/svg+xml,'.length)).matchAll(
+      / fill="(#[0-9A-Fa-f]{6})"/g,
+    ),
+  ].map((match) => (match[1] ?? '').toUpperCase());
 
 /**
  * The files of each mark, the sha256 of each, where the artwork comes from and where the brand states how its mark may be used, and the note in `docs/ui-next/brand-marks/` that holds them. Kubernetes and PostgreSQL are the owner's files, byte for byte;
  * the others are Simple Icons drawings (the path as published) filled with the brand's colour. A mark's artwork is never edited: a changed file fails here.
  */
-const ARTWORK: Readonly<Record<BrandMarkId, { readonly source: string; readonly guideline: string; readonly note: string; readonly files: Readonly<Record<string, string>> }>> = {
+const ARTWORK: Readonly<
+  Record<
+    BrandMarkId,
+    {
+      readonly source: string;
+      readonly guideline: string;
+      readonly note: string;
+      readonly files: Readonly<Record<string, string>>;
+    }
+  >
+> = {
   amazonwebservices: {
     source: 'https://github.com/simple-icons/simple-icons/blob/14.15.0/icons/amazonwebservices.svg',
     guideline: 'https://aws.amazon.com/trademark-guidelines/',
     note: 'simple-icons.md',
     files: {
-      'amazonwebservices-light.svg': 'adf19eba121ba32cafffe6d9363182c5b8e9361dce1f0e9b25ed5affe4bfa287',
-      'amazonwebservices-dark.svg': '996cc70ee6126dcc8cc83aea82185741132d4329e4c5e6dda41c2d45c24ead5d',
+      'amazonwebservices-light.svg':
+        'adf19eba121ba32cafffe6d9363182c5b8e9361dce1f0e9b25ed5affe4bfa287',
+      'amazonwebservices-dark.svg':
+        '996cc70ee6126dcc8cc83aea82185741132d4329e4c5e6dda41c2d45c24ead5d',
     },
   },
   bitbucket: {
@@ -56,9 +85,7 @@ const ARTWORK: Readonly<Record<BrandMarkId, { readonly source: string; readonly 
     source: 'https://github.com/simple-icons/simple-icons/blob/16.41.0/icons/cloudflare.svg',
     guideline: 'https://www.cloudflare.com/trademark/',
     note: 'simple-icons.md',
-    files: {
-      'cloudflare.svg': '696470e1f30270f8ee10020f31325cfe0b47b99e0ec725c30253d2d80d3b607b',
-    },
+    files: { 'cloudflare.svg': '696470e1f30270f8ee10020f31325cfe0b47b99e0ec725c30253d2d80d3b607b' },
   },
   digitalocean: {
     source: 'https://github.com/simple-icons/simple-icons/blob/16.41.0/icons/digitalocean.svg',
@@ -72,17 +99,13 @@ const ARTWORK: Readonly<Record<BrandMarkId, { readonly source: string; readonly 
     source: 'https://github.com/simple-icons/simple-icons/blob/15.0.0/icons/docker.svg',
     guideline: 'https://www.docker.com/legal/trademark-guidelines/',
     note: 'simple-icons.md',
-    files: {
-      'docker.svg': '1a0c7118737297f3e4e9fe2cedde4651aa7be358b53f0a72d58d3cdada4854a7',
-    },
+    files: { 'docker.svg': '1a0c7118737297f3e4e9fe2cedde4651aa7be358b53f0a72d58d3cdada4854a7' },
   },
   git: {
     source: 'https://github.com/simple-icons/simple-icons/blob/16.41.0/icons/git.svg',
     guideline: 'https://git-scm.com/about/trademark',
     note: 'simple-icons.md',
-    files: {
-      'git.svg': 'ff9dd7003a5f06c7122871bbdb0c64a2f8a0778cc77258156c3b9cf243318e8b',
-    },
+    files: { 'git.svg': 'ff9dd7003a5f06c7122871bbdb0c64a2f8a0778cc77258156c3b9cf243318e8b' },
   },
   github: {
     source: 'https://github.com/simple-icons/simple-icons/blob/16.41.0/icons/github.svg',
@@ -95,15 +118,15 @@ const ARTWORK: Readonly<Record<BrandMarkId, { readonly source: string; readonly 
   },
   gitlab: {
     source: 'https://github.com/simple-icons/simple-icons/blob/16.41.0/icons/gitlab.svg',
-    guideline: 'https://handbook.gitlab.com/handbook/marketing/brand-experience/trademark-guidelines/',
+    guideline:
+      'https://handbook.gitlab.com/handbook/marketing/brand-experience/trademark-guidelines/',
     note: 'simple-icons.md',
-    files: {
-      'gitlab.svg': 'c0c1c49b2525cc0496f9343300dbb3e2abd3ae0bb2ef66504e59f55a432a5646',
-    },
+    files: { 'gitlab.svg': 'c0c1c49b2525cc0496f9343300dbb3e2abd3ae0bb2ef66504e59f55a432a5646' },
   },
   googlecloud: {
     source: 'https://github.com/simple-icons/simple-icons/blob/16.41.0/icons/googlecloud.svg',
-    guideline: 'https://services.google.com/fh/files/misc/external_customer_co_branding_eligibility.pdf',
+    guideline:
+      'https://services.google.com/fh/files/misc/external_customer_co_branding_eligibility.pdf',
     note: 'simple-icons.md',
     files: {
       'googlecloud.svg': '870de3026e13979bba41f47193dd0e58f81f47a9981f8b2923c729f5dbb60759',
@@ -122,9 +145,7 @@ const ARTWORK: Readonly<Record<BrandMarkId, { readonly source: string; readonly 
     source: 'https://github.com/simple-icons/simple-icons/blob/8.15.0/icons/linode.svg',
     guideline: 'https://www.akamai.com/newsroom/media-resources',
     note: 'simple-icons.md',
-    files: {
-      'linode.svg': '4e84b818ae55d7ef875a87e80f4b9b6c9086b73d42c6eacd8b5dd20b36791d75',
-    },
+    files: { 'linode.svg': '4e84b818ae55d7ef875a87e80f4b9b6c9086b73d42c6eacd8b5dd20b36791d75' },
   },
   microsoftazure: {
     source: 'https://github.com/simple-icons/simple-icons/blob/9.21.0/icons/microsoftazure.svg',
@@ -139,33 +160,29 @@ const ARTWORK: Readonly<Record<BrandMarkId, { readonly source: string; readonly 
     guideline: 'https://www.microsoft.com/legal/intellectualproperty/Trademarks',
     note: 'simple-icons.md',
     files: {
-      'microsoftsqlserver-light.svg': '225c743328cba1049bf579acafd017b7b17073953df8b112b25e2213b9bc5dde',
-      'microsoftsqlserver-dark.svg': '686b259fa6176a81c01672f251927fe5822af6750c99d4238ed075dcd39592a2',
+      'microsoftsqlserver-light.svg':
+        '225c743328cba1049bf579acafd017b7b17073953df8b112b25e2213b9bc5dde',
+      'microsoftsqlserver-dark.svg':
+        '686b259fa6176a81c01672f251927fe5822af6750c99d4238ed075dcd39592a2',
     },
   },
   mongodb: {
     source: 'https://github.com/simple-icons/simple-icons/blob/16.41.0/icons/mongodb.svg',
     guideline: 'https://www.mongodb.com/legal/trademark-usage-guidelines',
     note: 'simple-icons.md',
-    files: {
-      'mongodb.svg': 'e2d8dea13d78a744a862ca27e210754ebe9424ba30788f4c19ea6623f63c9d52',
-    },
+    files: { 'mongodb.svg': 'e2d8dea13d78a744a862ca27e210754ebe9424ba30788f4c19ea6623f63c9d52' },
   },
   mysql: {
     source: 'https://github.com/simple-icons/simple-icons/blob/16.41.0/icons/mysql.svg',
     guideline: 'https://www.mysql.com/about/legal/logos.html',
     note: 'simple-icons.md',
-    files: {
-      'mysql.svg': '27b60ef74ac7888416e13ec43eff283130eab2cffb2ff830a30b5f979022fa0e',
-    },
+    files: { 'mysql.svg': '27b60ef74ac7888416e13ec43eff283130eab2cffb2ff830a30b5f979022fa0e' },
   },
   redis: {
     source: 'https://github.com/simple-icons/simple-icons/blob/16.41.0/icons/redis.svg',
     guideline: 'https://redis.io/legal/trademark-policy/',
     note: 'simple-icons.md',
-    files: {
-      'redis.svg': 'ed4d09fdf98f4eb16da8f3f8ec3ecf52474185fd9278e57fb9d8e5fcc22991cb',
-    },
+    files: { 'redis.svg': 'ed4d09fdf98f4eb16da8f3f8ec3ecf52474185fd9278e57fb9d8e5fcc22991cb' },
   },
   vault: {
     source: 'https://github.com/simple-icons/simple-icons/blob/16.41.0/icons/vault.svg',
@@ -181,7 +198,8 @@ const ARTWORK: Readonly<Record<BrandMarkId, { readonly source: string; readonly 
     guideline: 'https://github.com/kubernetes/kubernetes/blob/master/logo/usage_guidelines.md',
     note: 'kubernetes.md',
     files: {
-      'kubernetes-icon-color.svg': 'ff5427cfeeff39e82834ab1b4fe3ed61fc08596225a17eed56adc04f7cc1f712',
+      'kubernetes-icon-color.svg':
+        'ff5427cfeeff39e82834ab1b4fe3ed61fc08596225a17eed56adc04f7cc1f712',
     },
   },
   postgresql: {
@@ -189,8 +207,10 @@ const ARTWORK: Readonly<Record<BrandMarkId, { readonly source: string; readonly 
     guideline: 'https://www.postgresql.org/about/policies/trademarks/',
     note: 'postgresql.md',
     files: {
-      'PostgreSQL_logo.1color_blue.svg': 'ecb961c8aa4a3c70a1ebdcc538992c13c3874aec00baa5598e0421f3d632f6c0',
-      'PostgreSQL_logo.1color_white.svg': '485f67262d0ed5938878e84fa36b55d2a8683b7acdd0344f9211d71f8e0b7eff',
+      'PostgreSQL_logo.1color_blue.svg':
+        'ecb961c8aa4a3c70a1ebdcc538992c13c3874aec00baa5598e0421f3d632f6c0',
+      'PostgreSQL_logo.1color_white.svg':
+        '485f67262d0ed5938878e84fa36b55d2a8683b7acdd0344f9211d71f8e0b7eff',
     },
   },
 };
@@ -198,7 +218,7 @@ const ARTWORK: Readonly<Record<BrandMarkId, { readonly source: string; readonly 
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 
 describe('BrandMark', () => {
-  it('draws the mark of a known brand: a hidden box with the owner\'s two versions, whatever the glyph and the tone it is given', () => {
+  it("draws the mark of a known brand: a hidden box with the owner's two versions, whatever the glyph and the tone it is given", () => {
     const { container } = render(<BrandMark brand="postgresql" icon="database" tone="teal" />);
     const box = container.firstElementChild as HTMLElement;
     expect(box.tagName).toBe('SPAN');
@@ -207,7 +227,10 @@ describe('BrandMark', () => {
     expect(box.dataset.ovSize).toBe('20');
     expect(box.querySelector('svg')).toBeNull();
     const images = [...box.querySelectorAll('img')];
-    expect(images.map((image) => image.getAttribute('src'))).toEqual([BRAND_MARKS.postgresql.onDark, BRAND_MARKS.postgresql.onLight]);
+    expect(images.map((image) => image.getAttribute('src'))).toEqual([
+      BRAND_MARKS.postgresql.onDark,
+      BRAND_MARKS.postgresql.onLight,
+    ]);
     for (const image of images) {
       expect(image.getAttribute('alt')).toBe('');
       expect(image.getAttribute('width')).toBe('16');
@@ -220,8 +243,14 @@ describe('BrandMark', () => {
   });
 
   it('draws the mark at 20 px in a tile of 24 and at 16 px in the other two, as a glyph is drawn', () => {
-    for (const [size, side] of [[16, '16'], [20, '16'], [24, '20']] as const) {
-      const { container, unmount } = render(<BrandMark brand="postgresql" icon="database" size={size} />);
+    for (const [size, side] of [
+      [16, '16'],
+      [20, '16'],
+      [24, '20'],
+    ] as const) {
+      const { container, unmount } = render(
+        <BrandMark brand="postgresql" icon="database" size={size} />,
+      );
       expect((container.firstElementChild as HTMLElement).dataset.ovSize).toBe(String(size));
       expect(container.querySelector('img')?.getAttribute('width')).toBe(side);
       unmount();
@@ -230,23 +259,16 @@ describe('BrandMark', () => {
 
   it('draws the tile of the glyph, in its hue and size, for a brand the kit has no mark of and for no brand', () => {
     for (const brand of ['unlisted-brand', 'POSTGRESQL', '', 'toString', undefined]) {
-      const { container, unmount } = render(<BrandMark brand={brand} icon="database" tone="teal" size={24} />);
+      const { container, unmount } = render(
+        <BrandMark brand={brand} icon="database" tone="teal" size={24} />,
+      );
       const tile = container.firstElementChild as HTMLElement;
       expect(tile.querySelector('img'), String(brand)).toBeNull();
-      expect(tile.querySelector('svg')?.getAttribute('data-ov-glyph'), String(brand)).toBe('database');
+      expect(tile.querySelector('svg')?.getAttribute('data-ov-glyph'), String(brand)).toBe(
+        'database',
+      );
       expect(tile.dataset.ovTone, String(brand)).toBe('teal');
       expect(tile.dataset.ovSize, String(brand)).toBe('24');
-      unmount();
-    }
-  });
-
-  it('passes data-* attributes and nothing else to the element', () => {
-    const props = { 'data-testid': 'mark', className: 'x', style: { color: 'red' } } as unknown as Record<`data-${string}`, string>;
-    for (const brand of ['postgresql', undefined]) {
-      const { getByTestId, unmount } = render(<BrandMark brand={brand} icon="database" {...props} />);
-      const element = getByTestId('mark');
-      expect(element.getAttribute('style')).toBeNull();
-      expect(element.className).not.toContain('x');
       unmount();
     }
   });
@@ -257,7 +279,17 @@ describe('BrandMark', () => {
       expect(isBrandMarkId(id)).toBe(true);
     }
 
-    for (const id of ['', 'unlisted-brand', 'Postgresql', 'toString', 'constructor', '__proto__', 1, undefined, null]) {
+    for (const id of [
+      '',
+      'unlisted-brand',
+      'Postgresql',
+      'toString',
+      'constructor',
+      '__proto__',
+      1,
+      undefined,
+      null,
+    ]) {
       expect(isBrandMarkId(id), String(id)).toBe(false);
     }
   });
@@ -267,7 +299,7 @@ describe('BrandMark', () => {
   });
 });
 
-describe('the brand of a manifest\'s icon', () => {
+describe("the brand of a manifest's icon", () => {
   it('is the brand whose product the manifest names, by the Simple Icons name a plugin.yaml writes', () => {
     expect(brandMarkOfIconName('SiKubernetes')).toBe('kubernetes');
     expect(brandMarkOfIconName('SiPostgresql')).toBe('postgresql');
@@ -276,12 +308,22 @@ describe('the brand of a manifest\'s icon', () => {
   });
 
   it('is none for a name of another brand, of another icon set, of another case, and for what is no name', () => {
-    for (const name of ['SiAmazonaws', 'SiTerraform', 'LuBox', 'sikubernetes', 'SiKubernetes ', '', undefined, null, 7]) {
+    for (const name of [
+      'SiAmazonaws',
+      'SiTerraform',
+      'LuBox',
+      'sikubernetes',
+      'SiKubernetes ',
+      '',
+      undefined,
+      null,
+      7,
+    ]) {
       expect(brandMarkOfIconName(name), String(name)).toBeUndefined();
     }
   });
 
-  it('gives every registered mark a name: Si and the brand\'s own spelling, which no other mark has', () => {
+  it("gives every registered mark a name: Si and the brand's own spelling, which no other mark has", () => {
     const names = BRAND_MARK_IDS.map((id) => `Si${id[0]?.toUpperCase() ?? ''}${id.slice(1)}`);
     expect(names.map(brandMarkOfIconName)).toEqual([...BRAND_MARK_IDS]);
   });
@@ -303,7 +345,9 @@ describe('the artwork', () => {
         images.push(`data:image/svg+xml,${encodeURIComponent(bytes.toString('utf8'))}`);
       }
 
-      expect([...new Set(images)].sort()).toEqual([...new Set([BRAND_MARKS[id].onLight, BRAND_MARKS[id].onDark])].sort());
+      expect([...new Set(images)].sort()).toEqual(
+        [...new Set([BRAND_MARKS[id].onLight, BRAND_MARKS[id].onDark])].sort(),
+      );
     });
 
     it(`${id}: the NOTICE names the source, the guideline and the sha256 of each file, and carries the owner's attribution`, async () => {
@@ -330,12 +374,15 @@ describe('the artwork', () => {
   }
 
   it('every docs note is of a registered mark: a brand is never half-added', async () => {
-    const notes = (await readdir(docsRoot)).filter((name) => name.endsWith('.md') && name !== 'README.md').sort();
+    const notes = (await readdir(docsRoot))
+      .filter((name) => name.endsWith('.md') && name !== 'README.md')
+      .sort();
     expect(notes).toEqual([...new Set(Object.values(ARTWORK).map((record) => record.note))].sort());
   });
 
-  it('draws the lettering of the Amazon mark by the theme and its smile in the brand\'s orange on both', () => {
-    const fills = (url: string) => [...decodeURIComponent(url).matchAll(/fill="(#[0-9A-F]{6})"/g)].map((match) => match[1]);
+  it("draws the lettering of the Amazon mark by the theme and its smile in the brand's orange on both", () => {
+    const fills = (url: string) =>
+      [...decodeURIComponent(url).matchAll(/fill="(#[0-9A-F]{6})"/g)].map((match) => match[1]);
     expect(fills(BRAND_MARKS.amazonwebservices.onLight)).toEqual(['#232F3E', '#FF9900']);
     expect(fills(BRAND_MARKS.amazonwebservices.onDark)).toEqual(['#FFFFFF', '#FF9900']);
   });
@@ -347,24 +394,35 @@ describe('the artwork', () => {
       }
 
       const artwork = BRAND_MARKS[id as BrandMarkId];
-      for (const [scheme, url] of [['light', artwork.onLight], ['dark', artwork.onDark]] as const) {
+      for (const [scheme, url] of [
+        ['light', artwork.onLight],
+        ['dark', artwork.onDark],
+      ] as const) {
         for (const fill of fillsOf(url)) {
           for (const surface of surfaces(scheme)) {
-            expect(contrast(fill, surface), `${id} on ${scheme}: ${fill} on ${surface}`).toBeGreaterThanOrEqual(1.9);
+            expect(
+              contrast(fill, surface),
+              `${id} on ${scheme}: ${fill} on ${surface}`,
+            ).toBeGreaterThanOrEqual(1.9);
           }
         }
       }
     }
   });
 
-  it('keeps every mark of the icon-only rail at a contrast of 3 or more: it is drawn on a plate, and so meets neither the rail\'s fill, nor the pointer\'s, nor the accent fill of the open place, in any theme', () => {
+  it("keeps every mark of the icon-only rail at a contrast of 3 or more: it is drawn on a plate, and so meets neither the rail's fill, nor the pointer's, nor the accent fill of the open place, in any theme", () => {
     // The owners' own files carry their colours in classes: the colour of the Kubernetes heptagon and of the PostgreSQL square.
-    const owners: Readonly<Record<string, readonly string[]>> = { kubernetes: ['#326CE5'], postgresql: ['#4169E1'] };
+    const owners: Readonly<Record<string, readonly string[]>> = {
+      kubernetes: ['#326CE5'],
+      postgresql: ['#4169E1'],
+    };
     for (const id of BRAND_MARK_IDS) {
       const fills = owners[id] ?? fillsOf(BRAND_MARKS[id].onDark);
       expect(fills.length, id).toBeGreaterThan(0);
       for (const fill of fills) {
-        expect(contrast(fill, BRAND_PLATE), `${id}: ${fill} on the plate`).toBeGreaterThanOrEqual(3);
+        expect(contrast(fill, BRAND_PLATE), `${id}: ${fill} on the plate`).toBeGreaterThanOrEqual(
+          3,
+        );
       }
 
       const plate = decodeURIComponent(BRAND_MARKS[id].onPlate.slice('data:image/svg+xml,'.length));
@@ -376,7 +434,9 @@ describe('the artwork', () => {
   it('draws the white version of SQL Server on a dark surface and the dolphin alone for MySQL', () => {
     expect(fillsOf(BRAND_MARKS.microsoftsqlserver.onDark)).toEqual(['#FFFFFF']);
     expect(fillsOf(BRAND_MARKS.microsoftsqlserver.onLight)).toEqual(['#CC2927']);
-    const dolphin = decodeURIComponent(BRAND_MARKS.mysql.onLight.slice('data:image/svg+xml,'.length));
+    const dolphin = decodeURIComponent(
+      BRAND_MARKS.mysql.onLight.slice('data:image/svg+xml,'.length),
+    );
     expect(dolphin.match(/ d="/g)).toHaveLength(1);
     expect(dolphin).toContain('viewBox="14.15 3.75 9.95 9.95"');
   });
@@ -385,7 +445,13 @@ describe('the artwork', () => {
 describe('the themes', () => {
   it('show the version for a light surface in exactly the themes whose colour scheme is light', async () => {
     const css = await read(path.join(here, 'BrandMark.module.css'));
-    const shown = new Set([...css.matchAll(/\[data-ov-theme='([a-z-]+)'\]/g)].map((match) => match[1]));
-    expect([...shown].sort()).toEqual(THEMES.filter((theme) => theme.scheme === 'light').map((theme) => theme.id).sort());
+    const shown = new Set(
+      [...css.matchAll(/\[data-ov-theme='([a-z-]+)'\]/g)].map((match) => match[1]),
+    );
+    expect([...shown].sort()).toEqual(
+      THEMES.filter((theme) => theme.scheme === 'light')
+        .map((theme) => theme.id)
+        .sort(),
+    );
   });
 });

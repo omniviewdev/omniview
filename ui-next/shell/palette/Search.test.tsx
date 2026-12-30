@@ -25,7 +25,13 @@ type PageFixture = (tabs: TabsStore) => {
   readonly openDeferred: PaletteSeam['openDeferred'];
 };
 
-function mountShell(platform = 'MacIntel', withPalette = true, pages: readonly string[] = ['instances', 'volumes', 'buckets'], panel?: PanelBindings, page?: PageFixture) {
+function mountShell(
+  platform = 'MacIntel',
+  withPalette = true,
+  pages: readonly string[] = ['instances', 'volumes', 'buckets'],
+  panel?: PanelBindings,
+  page?: PageFixture,
+) {
   installDialog();
   vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
   const h = boot({ home: false });
@@ -33,31 +39,61 @@ function mountShell(platform = 'MacIntel', withPalette = true, pages: readonly s
   h.store.goto(1);
   const announcer = createAnnouncer();
   const { renderPage = () => <input aria-label="A field" />, openDeferred } = page?.(h.store) ?? {};
-  const f = makePalette({ tabs: h, announce: announcer.announce, platform: platform.startsWith('Mac') ? 'mac' : 'other', openDeferred });
+  const f = makePalette({
+    tabs: h,
+    announce: announcer.announce,
+    platform: platform.startsWith('Mac') ? 'mac' : 'other',
+    openDeferred,
+  });
   for (const provider of providers(f)) {
     f.palette.registerProvider(provider);
   }
 
   const palette: PaletteBindings = { store: f.palette, announcer, opening: () => ({}) };
   const view = render(
-    <Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={renderPage} empty={null} panel={panel} palette={withPalette ? palette : undefined} />,
+    <Shell
+      registration={{ plugin: { name: 'Cloud' } }}
+      tabs={h.store}
+      renderPage={renderPage}
+      empty={null}
+      panel={panel}
+      palette={withPalette ? palette : undefined}
+    />,
   );
   return { h, f, view, user: userEvent.setup() };
 }
 
 function mountDetail() {
-  const mounted = mountShell('MacIntel', true, ['instances', 'volumes'], undefined, tabs => ({
+  const mounted = mountShell('MacIntel', true, ['instances', 'volumes'], undefined, (tabs) => ({
     renderPage: ({ id }) => (
       <>
-        <Tabs id={id} label="Detail sections" tabs={[{ id: 'overview', label: 'Overview' }]} selected="overview" onSelect={() => undefined} />
-        <TabPanel id={id} selected="overview"><button type="button">Detail action</button></TabPanel>
+        <Tabs
+          id={id}
+          label="Detail sections"
+          tabs={[{ id: 'overview', label: 'Overview' }]}
+          selected="overview"
+          onSelect={() => undefined}
+        />
+        <TabPanel id={id} selected="overview">
+          <button type="button">Detail action</button>
+        </TabPanel>
       </>
     ),
-    openDeferred: async (_ref, options) => () => tabs.open({ route: { plugin: 'cloud', contribution: 'instances' } }, options),
+    openDeferred: async (_ref, options) => () =>
+      tabs.open({ route: { plugin: 'cloud', contribution: 'instances' } }, options),
   }));
   mounted.f.palette.registerProvider({
-    id: 'host:resources', plugin: 'host', section: 'goto',
-    match: () => [{ id: 'observed-instance', kind: 'resource', title: 'Observed instance', openRef: 'instance' }],
+    id: 'host:resources',
+    plugin: 'host',
+    section: 'goto',
+    match: () => [
+      {
+        id: 'observed-instance',
+        kind: 'resource',
+        title: 'Observed instance',
+        openRef: 'instance',
+      },
+    ],
   });
   return mounted;
 }
@@ -65,28 +101,24 @@ function mountDetail() {
 const control = (): HTMLElement => screen.getByRole('button', { name: /^Search/ });
 
 describe('the Search control', () => {
-  it('is a button named Search in the top row, with its chord as text and as a keyboard shortcut, and opens a dialog', () => {
+  it('is a square icon button named Search in the top row, with its chord in its tip and as a keyboard shortcut, and opens a dialog', () => {
     mountShell();
     const button = control();
     expect(button).toHaveAttribute('aria-haspopup', 'dialog');
     expect(button).toHaveAttribute('aria-keyshortcuts', 'Meta+K');
-    expect(button.querySelector('kbd')).toHaveTextContent('⌘K');
+    expect(button.querySelector('kbd')).toBeNull();
     expect(button).toHaveAttribute('data-ov-tip', 'Search\n⌘K');
+    expect(button).toHaveAttribute('data-ov-tip-shortcut', '⌘K');
     expect(button.closest('[data-shell-region="topRow"]')).not.toBeNull();
     expect(button).toHaveAttribute('data-shell-part', 'search');
-  });
-
-  it('is named by its label and the chord it shows, so the name holds what is drawn: a voice user who reads "Search ⌘K" can say it (WCAG 2.5.3)', () => {
-    mountShell();
-    expect(control()).toHaveAccessibleName('Search ⌘K');
   });
 
   it('says Control K elsewhere', () => {
     mountShell('Linux x86_64');
     expect(control()).toHaveAttribute('aria-keyshortcuts', 'Control+K');
-    expect(control().querySelector('kbd')).toHaveTextContent('Ctrl+K');
-    expect(control()).toHaveAccessibleName('Search Ctrl+K');
+    expect(control()).toHaveAccessibleName('Search');
     expect(control()).toHaveAttribute('data-ov-tip', 'Search\nCtrl+K');
+    expect(control()).toHaveAttribute('data-ov-tip-shortcut', 'Ctrl+K');
   });
 
   it('is one Tab stop of its own, reached with Tab after the tab strip: a disabled or skipped control would not be', async () => {
@@ -100,7 +132,9 @@ describe('the Search control', () => {
     }
 
     expect(control()).toHaveFocus();
-    expect(strip.compareDocumentPosition(control()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      strip.compareDocumentPosition(control()) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it('opens the palette when it is pressed, and Escape gives the focus back to it', async () => {
@@ -142,14 +176,16 @@ describe('the Search control', () => {
 });
 
 describe('the palette in the window', () => {
-  it('opens with Command K from a field in the page, and the chord is the palette\'s alone: the page does not see it', async () => {
+  it("opens with Command K from a field in the page, and the chord is the palette's alone: the page does not see it", async () => {
     const { user } = mountShell();
     const seen = vi.fn();
     document.addEventListener('keydown', seen);
     screen.getAllByLabelText('A field')[0].focus();
     await user.keyboard('{Meta>}k{/Meta}');
     expect(screen.getByRole('dialog', { name: 'Search' })).toBeInTheDocument();
-    expect(seen.mock.calls.filter(([event]) => (event as KeyboardEvent).key === 'k')).toHaveLength(0);
+    expect(seen.mock.calls.filter(([event]) => (event as KeyboardEvent).key === 'k')).toHaveLength(
+      0,
+    );
     document.removeEventListener('keydown', seen);
     await user.keyboard('{Escape}');
     await waitFor(() => {
@@ -188,7 +224,9 @@ describe('the palette in the window', () => {
     await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(h.titles()).toContain('Buckets');
-    const opened = within(screen.getByRole('tablist', { name: 'Open tabs' })).getAllByRole('tab').find((tab) => tab.getAttribute('aria-label') === 'Buckets');
+    const opened = within(screen.getByRole('tablist', { name: 'Open tabs' }))
+      .getAllByRole('tab')
+      .find((tab) => tab.getAttribute('aria-label') === 'Buckets');
     expect(opened).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tabpanel', { name: 'Buckets' })).toHaveFocus();
   });
@@ -197,26 +235,29 @@ describe('the palette in the window', () => {
     ['a page result', '#Instances'],
     ['a tab result', '@Instances'],
     ['a deferred resource result', '#Observed instance'],
-  ])('keeps the keyboard position when %s reuses the current page from its focused panel', async (_result, query) => {
-    const { h, user } = mountDetail();
-    const panel = screen.getByRole('tabpanel', { name: 'Overview' });
-    const active = h.active();
-    await user.click(panel);
-    expect(panel).toHaveFocus();
-
-    await user.keyboard('{Meta>}k{/Meta}');
-    await user.keyboard(`${query}{Enter}`);
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  ])(
+    'keeps the keyboard position when %s reuses the current page from its focused panel',
+    async (_result, query) => {
+      const { h, user } = mountDetail();
+      const panel = screen.getByRole('tabpanel', { name: 'Overview' });
+      const active = h.active();
+      await user.click(panel);
       expect(panel).toHaveFocus();
-    });
-    expect(h.active()).toBe(active);
 
-    await user.tab();
-    expect(screen.getByRole('button', { name: 'Detail action' })).toHaveFocus();
-    await user.tab({ shift: true });
-    expect(panel).toHaveFocus();
-  });
+      await user.keyboard('{Meta>}k{/Meta}');
+      await user.keyboard(`${query}{Enter}`);
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(panel).toHaveFocus();
+      });
+      expect(h.active()).toBe(active);
+
+      await user.tab();
+      expect(screen.getByRole('button', { name: 'Detail action' })).toHaveFocus();
+      await user.tab({ shift: true });
+      expect(panel).toHaveFocus();
+    },
+  );
 
   it.each([
     ['Escape', '{Escape}', 0],

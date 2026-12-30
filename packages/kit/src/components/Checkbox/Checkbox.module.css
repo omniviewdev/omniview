@@ -17,7 +17,7 @@
     border: 0;
     border-radius: var(--ov-radius-control);
     background: transparent;
-    cursor: pointer;
+    cursor: default;
     vertical-align: middle;
   }
 
@@ -33,7 +33,7 @@
     height: 16px;
     border: 1px solid var(--ov-border-raised);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
   }
 
   .box:checked::before,
@@ -79,7 +79,7 @@
   .box[aria-disabled='true']:checked::before,
   .box[aria-disabled='true']:indeterminate::before {
     border-color: var(--ov-border-disabled);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
   }
 
   .box[aria-disabled='true']::after {
@@ -100,12 +100,18 @@
     font-weight: 400;
     letter-spacing: normal;
     line-height: var(--ov-lh-16);
-    cursor: pointer;
+    cursor: default;
   }
 
   .root[data-ov-locked='true'] {
     color: var(--ov-fg-disabled);
     cursor: default;
+  }
+
+  /* The tile is on the middle of the first line of the text, which has 4 px over it. */
+  .root > [data-ov-part='avatar'] {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- half of what the line, which grows with the text size, has over the 16 px of the tile */
+    margin-block-start: calc(var(--ov-spacing-4) + (var(--ov-lh-16) - 16px) / 2);
   }
 
   .text {

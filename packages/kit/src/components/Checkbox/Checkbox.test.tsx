@@ -6,7 +6,9 @@ import { Checkbox } from './Checkbox';
 describe('Checkbox', () => {
   it('is a native checkbox named by its text, and asks for the other state when it is pressed', () => {
     const onCheckedChange = vi.fn();
-    const { rerender } = render(<Checkbox label="Match case" checked={false} onCheckedChange={onCheckedChange} />);
+    const { rerender } = render(
+      <Checkbox label="Match case" checked={false} onCheckedChange={onCheckedChange} />,
+    );
     const box = screen.getByRole('checkbox', { name: 'Match case' });
     expect(box.tagName).toBe('INPUT');
     expect(box.tabIndex).toBe(0);
@@ -40,13 +42,30 @@ describe('Checkbox', () => {
 
   it('stays focusable and does nothing when it is unavailable for a reason, which describes it', () => {
     const onCheckedChange = vi.fn();
-    render(<Checkbox label="Match case" checked={false} disabledReason="The pattern is not text." onCheckedChange={onCheckedChange} />);
+    render(
+      <Checkbox
+        label="Match case"
+        checked={false}
+        disabledReason="The pattern is not text."
+        onCheckedChange={onCheckedChange}
+      />,
+    );
     const box = screen.getByRole('checkbox', { name: 'Match case' });
     expect(box.getAttribute('aria-disabled')).toBe('true');
     expect(box.hasAttribute('disabled')).toBe(false);
     expect(box.tabIndex).toBe(0);
-    expect(document.getElementById(box.getAttribute('aria-describedby') ?? '')?.textContent).toBe('The pattern is not text.');
+    expect(document.getElementById(box.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
+      'The pattern is not text.',
+    );
     fireEvent.click(box);
     expect(onCheckedChange).not.toHaveBeenCalled();
+  });
+});
+
+// WebKit leaves a checkbox with no tabindex out of the Tab order (decision A14: every control is a Tab stop).
+describe('Checkbox in WebKit', () => {
+  it('is a Tab stop by its own tabindex', () => {
+    render(<Checkbox label="Wrap" checked={false} onCheckedChange={() => undefined} />);
+    expect(screen.getByRole('checkbox', { name: 'Wrap' }).getAttribute('tabindex')).toBe('0');
   });
 });

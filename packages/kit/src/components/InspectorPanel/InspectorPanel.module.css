@@ -10,7 +10,6 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
-    background-color: var(--ov-bg-island);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);
@@ -99,12 +98,6 @@
     padding: var(--ov-spacing-12);
     overflow: auto;
     overscroll-behavior: contain;
-  }
-
-  /* The body is a tab stop while its content overflows it, so that the facts can be scrolled from the keyboard (axe `scrollable-region-focusable`): its focus is drawn inside it, as a tab panel's is. */
-  .body:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
   }
 
   /* A list of short texts: chips that wrap, 8 px across and 4 px down. A chip gives way to the line with an ellipsis. */

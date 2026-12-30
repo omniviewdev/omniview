@@ -133,6 +133,9 @@ func (e *recordingEmitter) Reset() {
 
 // mockProvider exposes canonical operations through test closures.
 type mockProvider struct {
+	// catalogMu guards CatalogFunc once the provider is serving: a test swaps it through setCatalog while the controller's goroutines read it through currentCatalog. A test that builds the
+	// provider sets the field in its literal, which nothing reads yet.
+	catalogMu                  sync.RWMutex
 	catalogEpochOnce           sync.Once
 	catalogEpoch               string
 	catalogEpochErr            error
@@ -163,7 +166,6 @@ type mockProvider struct {
 	ResolveSchemaFunc          func(ctx context.Context, request resource.SchemaRequest) (resource.SchemaBinding, error)
 	GetSchemaDocumentFunc      func(ctx context.Context, route resource.AccessRoute, reference resource.SchemaDocumentReference) (resource.SchemaDocument, error)
 	GetRelationshipsFunc       func(ctx context.Context, route resource.AccessRoute, resourceType string) ([]resource.RelationshipDescriptor, error)
-	ResolveRelationshipsFunc   func(ctx context.Context, request resource.RelationshipResolutionRequest) ([]resource.ResolvedRelationship, error)
 	GetHealthFunc              func(ctx context.Context, request resource.GetRequest, body resource.Value) (*resource.ResourceHealth, error)
 	GetResourceEventsFunc      func(ctx context.Context, request resource.GetRequest, limit uint32) ([]resource.ResourceEvent, error)
 }
@@ -221,7 +223,7 @@ func canonicalTestRecord(provider, authority, resourceType, id string) resource.
 	}
 }
 
-func admittedReadTarget(t *testing.T, ctrl *controller, pluginID, connectionID, resourceType string) ResolvedTarget {
+func admittedReadTarget(t testing.TB, ctrl *controller, pluginID, connectionID, resourceType string) ResolvedTarget {
 	t.Helper()
 	route := resource.AccessRoute{Connection: connectionID}
 	catalog, err := ctrl.Catalog(testInvocationContext(), pluginID, resource.CatalogRequest{Route: route})
@@ -263,9 +265,23 @@ func advertiseTestActions(descriptors ...sdkaction.Descriptor) func(context.Cont
 	}
 }
 
+// currentCatalog is the catalog function the provider answers with now.
+func (m *mockProvider) currentCatalog() func(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
+	m.catalogMu.RLock()
+	defer m.catalogMu.RUnlock()
+	return m.CatalogFunc
+}
+
+// setCatalog replaces the catalog function of a provider that may be serving: a test that wraps the one it has reads it with currentCatalog first.
+func (m *mockProvider) setCatalog(catalog func(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error)) {
+	m.catalogMu.Lock()
+	defer m.catalogMu.Unlock()
+	m.CatalogFunc = catalog
+}
+
 func (m *mockProvider) Catalog(ctx context.Context, request resource.CatalogRequest) (resource.Catalog, error) {
-	if m.CatalogFunc != nil {
-		catalog, err := m.CatalogFunc(ctx, request)
+	if read := m.currentCatalog(); read != nil {
+		catalog, err := read(ctx, request)
 		if err != nil {
 			return resource.Catalog{}, err
 		}
@@ -542,14 +558,6 @@ func (m *mockProvider) GetRelationships(ctx context.Context, route resource.Acce
 	return zero, nil
 }
 
-func (m *mockProvider) ResolveRelationships(ctx context.Context, request resource.RelationshipResolutionRequest) ([]resource.ResolvedRelationship, error) {
-	if m.ResolveRelationshipsFunc != nil {
-		return m.ResolveRelationshipsFunc(ctx, request)
-	}
-	var zero []resource.ResolvedRelationship
-	return zero, nil
-}
-
 func (m *mockProvider) GetHealth(ctx context.Context, request resource.GetRequest, body resource.Value) (*resource.ResourceHealth, error) {
 	if m.GetHealthFunc != nil {
 		return m.GetHealthFunc(ctx, request, body)
@@ -672,9 +680,12 @@ func newTestControllerWithEmitter(t testing.TB) (*controller, *recordingEmitter)
 	svc := appstate.NewTestService(t)
 	ctrl := NewController(logging.NewNop(), nil, svc.PluginStore, nil).(*controller)
 	ctrl.emitter = emitter
+	// Tests check what the ownership walk of a delete finds, on whatever machine: only those of the wait itself leave it at its own.
+	ctrl.ownershipWait = time.Minute
 	tellViewsTo(ctrl.sources, emitter)
 	ctrl.schemaArm = viewdata.NewSchemaArm(ctrl.schemaViews, ctrl.sources.delivery)
-	t.Cleanup(func() { endLingers(ctrl) })
+	ctrl.countsArm = viewdata.NewCountsArm(ctrl.countViews, ctrl.sources.delivery)
+	t.Cleanup(func() { keepNoneIdle(ctrl) })
 	t.Cleanup(ctrl.Hub.Runs().StopAll)
 	// The state service closes after this cleanup: no write of the last-known metadata may be left to fire after it.
 	t.Cleanup(ctrl.lastKnown.close)

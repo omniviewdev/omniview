@@ -1,0 +1,54 @@
+@layer ov.shell {
+  .sketch {
+    display: block;
+    inline-size: 120px;
+    block-size: 76px;
+    fill: none;
+    stroke: var(--ov-border-subtle);
+    stroke-width: 1;
+  }
+
+  /* Every part is drawn muted; the marked surfaces are filled with the accent. */
+  .sketch [data-part='frame'] {
+    fill: var(--ov-bg-window);
+    stroke: var(--ov-border-control);
+  }
+
+  .sketch [data-part='dot'] {
+    fill: var(--ov-border-control);
+    stroke: none;
+  }
+
+  .sketch [data-part='content'] {
+    fill: var(--ov-bg-island);
+  }
+
+  .sketch [data-part='menu'] {
+    fill: var(--ov-bg-popup);
+    stroke: var(--ov-border-popup);
+  }
+
+  .sketch [data-part='sheet'] {
+    fill: var(--ov-bg-dialog);
+    stroke: var(--ov-border-popup);
+  }
+
+  /* Only the surface a setting paints is drawn: a menu or a sheet that is not the subject is left out so the picture says one thing. */
+  .sketch:not([data-surface='menu']) [data-part='menu'],
+  .sketch:not([data-surface='sheet']) [data-part='sheet'] {
+    display: none;
+  }
+
+  .sketch[data-surface='chrome'] [data-part='frame'],
+  .sketch[data-surface='content'] [data-part='content'],
+  .sketch[data-surface='menu'] [data-part='menu'],
+  .sketch[data-surface='sheet'] [data-part='sheet'],
+  .sketch[data-surface='window'] [data-part] {
+    fill: var(--ov-accent);
+    stroke: var(--ov-accent);
+  }
+
+  .sketch[data-surface='window'] [data-part='dot'] {
+    fill: var(--ov-fg-over-accent);
+  }
+}

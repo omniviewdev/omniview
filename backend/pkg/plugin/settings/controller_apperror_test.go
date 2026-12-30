@@ -18,7 +18,7 @@ func newTestController() Controller {
 func TestSnapshot_PluginNotFound(t *testing.T) {
 	c := newTestController()
 
-	_, err := c.Snapshot("nonexistent")
+	_, err := rootSnapshot(c, "nonexistent")
 	require.Error(t, err)
 
 	var appErr *apperror.AppError

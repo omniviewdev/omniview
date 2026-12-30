@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { standInSeat } from './chrome/testing';
 import type { ChromeBindings } from './chrome/types';
 import { createTabsStore, type TabsStore } from './core/tabs';
@@ -50,12 +50,11 @@ type Extras = {
   readonly onSidebarIntent?: (id: string, phase: 'on' | 'off') => void;
   readonly onNewTab?: () => void;
   readonly onSelectRail?: (id: string) => void;
-  readonly onCloseWindow?: () => void;
   readonly chrome?: ChromeBindings;
 };
 
 const shellOf = (value: ShellRegistration, tabs: TabsStore, extras: Extras = {}) => (
-  <Shell registration={value} tabs={tabs} renderPage={() => page} empty={null} onChoose={extras.onChoose} onSidebarIntent={extras.onSidebarIntent} onNewTab={extras.onNewTab} onSelectRail={extras.onSelectRail} onCloseWindow={extras.onCloseWindow} chrome={extras.chrome} />
+  <Shell registration={value} tabs={tabs} renderPage={() => page} empty={null} onChoose={extras.onChoose} onSidebarIntent={extras.onSidebarIntent} onNewTab={extras.onNewTab} onSelectRail={extras.onSelectRail} chrome={extras.chrome} />
 );
 
 /** The shell over the real tab model; `again` hands it another registration, keeping the tabs and the state under them. */
@@ -72,15 +71,33 @@ function renderShell(value: ShellRegistration = registration, extras: Extras = {
 }
 
 /** A shell whose model has no tab and no page to open: the host's own words are in the page region. */
-function renderEmpty(extras: Pick<Extras, 'onNewTab' | 'onCloseWindow'> = {}) {
+function renderEmpty(extras: Pick<Extras, 'onNewTab'> = {}) {
   const tabs = createTabsStore({ contributions: { describe: () => undefined } });
   return render(
-    <Shell registration={{ plugin: { name: 'Acme' } }} tabs={tabs} renderPage={() => page} empty={<p>Nothing open</p>} onNewTab={extras.onNewTab} onCloseWindow={extras.onCloseWindow} />,
+    <Shell registration={{ plugin: { name: 'Acme' } }} tabs={tabs} renderPage={() => page} empty={<p>Nothing open</p>} onNewTab={extras.onNewTab} />,
   );
 }
 
 afterEach(() => {
   cleanup();
+});
+
+describe('a window without the system focus', () => {
+  it('is marked on blur and unmarked on focus', () => {
+    const focused = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    renderShell();
+    const shell = document.querySelector('[data-shell-part="window"]');
+
+    focused.mockReturnValue(false);
+    fireEvent.blur(window);
+    expect(shell).toHaveAttribute('data-window-inactive');
+    expect(document.documentElement).not.toHaveAttribute('data-window-inactive');
+
+    focused.mockReturnValue(true);
+    fireEvent.focus(window);
+    expect(shell).not.toHaveAttribute('data-window-inactive');
+    focused.mockRestore();
+  });
 });
 
 describe('regions are landmarks with names', () => {
@@ -266,13 +283,25 @@ describe('the window controls', () => {
   // The native window's web view carries the bridge the Wails runtime talks to the app through, and a browser does not (core/native.ts).
   const webKit = { webkit: { messageHandlers: { external: { postMessage: () => undefined } } } };
   const webView2 = { chrome: { webview: { postMessage: () => undefined } } };
+  // The drag lane as the stylesheet makes it, which a test does not load: a region that moves the window.
+  const drags = (container: HTMLElement) => {
+    const lane = container.querySelector<HTMLElement>('[data-shell-part="dragLane"]')!;
+    lane.style.setProperty('--wails-draggable', 'drag');
+    return lane;
+  };
   // A window as large as its screen: fullscreen, or on Windows a maximised window whose taskbar hides itself.
   const screenSized = () => {
     const size = { width: window.innerWidth, height: window.innerHeight };
     vi.spyOn(window, 'screen', 'get').mockReturnValue(size as Screen);
   };
 
+  // jsdom names the platform the tests run on, which can be Linux.
+  beforeEach(() => {
+    vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
+  });
+
   afterEach(() => {
+    vi.restoreAllMocks();
     for (const key of ['webkit', 'chrome']) {
       Reflect.deleteProperty(window, key);
     }
@@ -290,7 +319,7 @@ describe('the window controls', () => {
     expect(screen.queryByRole('group', { name: 'Window controls' })).not.toBeInTheDocument();
   });
 
-  it('keeps the safe area the real controls draw in the macOS and Linux window, and drops it in fullscreen', () => {
+  it('keeps the safe area the real controls draw in the macOS window, and drops it in fullscreen', () => {
     Object.assign(window, webKit);
     const { container, unmount } = renderShell();
 
@@ -301,6 +330,14 @@ describe('the window controls', () => {
 
     screenSized();
     expect(renderShell().container.querySelector('[data-shell-part="safeArea"]')).toBeNull();
+  });
+
+  it('leaves no safe area on Linux, where the desktop draws the controls in a title bar above the page', () => {
+    vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('Linux x86_64');
+    Object.assign(window, webKit);
+    const { container } = renderShell();
+
+    expect(container.querySelector('[data-shell-part="safeArea"]')).toBeNull();
   });
 
   it('ends the row with the caption buttons in the frameless window on Windows, which has no safe area, and keeps them in a window as large as its screen', async () => {
@@ -338,21 +375,22 @@ describe('the window controls', () => {
     Object.assign(window, webView2);
     const { container } = renderShell();
     await act(async () => undefined);
+    const lane = drags(container);
 
     fireEvent.doubleClick(screen.getByRole('tab', { name: 'Widgets' }));
     fireEvent.doubleClick(screen.getByRole('button', { name: 'Back' }));
     fireEvent.doubleClick(screen.getByRole('button', { name: 'Minimize' }));
     expect(appWindow.ToggleMaximise).not.toHaveBeenCalled();
 
-    fireEvent.doubleClick(container.querySelector('[data-shell-part="dragLane"]')!);
+    fireEvent.doubleClick(lane);
     expect(appWindow.ToggleMaximise).toHaveBeenCalledOnce();
   });
 
-  it('leaves the double click to the OS in the macOS and Linux window', () => {
+  it('leaves the double click to the runtime and the desktop in the macOS and Linux window', () => {
     Object.assign(window, webKit);
     const { container } = renderShell();
 
-    fireEvent.doubleClick(container.querySelector('[data-shell-part="dragLane"]')!);
+    fireEvent.doubleClick(drags(container));
     expect(appWindow.ToggleMaximise).not.toHaveBeenCalled();
   });
 });
@@ -364,7 +402,7 @@ describe('the sidebar tree', () => {
     const items = within(tree).getAllByRole('treeitem');
 
     expect(items.map((item) => item.textContent)).toEqual(['Group', 'Widgets 89', 'Gadgets', 'Other']);
-    expect(items.filter((item) => item.hasAttribute('aria-label'))).toEqual([]);
+    expect(items.map((item) => item.getAttribute('aria-label'))).toEqual(['Group', 'Widgets, 89', 'Gadgets', 'Other']);
     expect(items[0]).toHaveAttribute('aria-level', '1');
     expect(items[0]).toHaveAttribute('aria-expanded', 'true');
     expect(items[1]).toHaveAttribute('aria-level', '2');
@@ -383,7 +421,7 @@ describe('the sidebar tree', () => {
 
   it('opens the groups above the current entry even when the registration did not ask', () => {
     renderShell({ ...registration, sidebar: { ...(registration.sidebar!), open: [] } });
-    expect(screen.getByRole('treeitem', { name: 'Widgets 89' })).toBeInTheDocument();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 89' })).toBeInTheDocument();
   });
 
   it('has one tab stop, on the current entry, and Tab reaches it after the rail and before the page', async () => {
@@ -391,7 +429,7 @@ describe('the sidebar tree', () => {
     renderShell(registration, { onNewTab: vi.fn() });
     const stops = screen.getAllByRole('treeitem').filter((item) => item.getAttribute('tabindex') === '0');
     expect(stops).toHaveLength(1);
-    expect(stops[0]).toHaveAccessibleName('Widgets 89');
+    expect(stops[0]).toHaveAccessibleName('Widgets, 89');
 
     // Back, Forward (focusable, though they say there is nowhere to go), the tab, the new-tab control, the rail (one stop), the tree, the page. The close control is not a stop of its own.
     await user.tab();
@@ -405,7 +443,7 @@ describe('the sidebar tree', () => {
     await user.tab();
     expect(screen.getByRole('button', { name: 'Acme' })).toHaveFocus();
     await user.tab();
-    expect(screen.getByRole('treeitem', { name: 'Widgets 89' })).toHaveFocus();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 89' })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole('tabpanel', { name: 'Widgets' })).toHaveFocus();
     await user.tab();
@@ -416,13 +454,13 @@ describe('the sidebar tree', () => {
     const user = userEvent.setup();
     renderShell();
     act(() => {
-      screen.getByRole('treeitem', { name: 'Widgets 89' }).focus();
+      screen.getByRole('treeitem', { name: 'Widgets, 89' }).focus();
     });
 
     await user.keyboard('{ArrowDown}');
     expect(screen.getByRole('treeitem', { name: 'Gadgets' })).toHaveFocus();
     expect(screen.getByRole('treeitem', { name: 'Gadgets' })).toHaveAttribute('tabindex', '0');
-    expect(screen.getByRole('treeitem', { name: 'Widgets 89' })).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 89' })).toHaveAttribute('tabindex', '-1');
 
     await user.keyboard('{End}');
     expect(screen.getByRole('treeitem', { name: 'Other' })).toHaveFocus();
@@ -442,11 +480,11 @@ describe('the sidebar tree', () => {
 
     await user.keyboard('{ArrowLeft}');
     expect(group()).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('treeitem', { name: 'Widgets 89' })).toBeNull();
+    expect(screen.queryByRole('treeitem', { name: 'Widgets, 89' })).toBeNull();
 
     await user.keyboard('{ArrowRight}');
     expect(group()).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByRole('treeitem', { name: 'Widgets 89' })).toBeInTheDocument();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 89' })).toBeInTheDocument();
 
     await user.keyboard('{Enter}');
     expect(group()).toHaveAttribute('aria-expanded', 'false');
@@ -461,19 +499,19 @@ describe('the sidebar tree', () => {
     const user = userEvent.setup();
     renderShell();
     act(() => {
-      screen.getByRole('treeitem', { name: 'Widgets 89' }).focus();
+      screen.getByRole('treeitem', { name: 'Widgets, 89' }).focus();
     });
 
     await user.keyboard('{ArrowLeft}');
     expect(screen.getByRole('treeitem', { name: 'Group' })).toHaveFocus();
     await user.keyboard('{ArrowRight}');
-    expect(screen.getByRole('treeitem', { name: 'Widgets 89' })).toHaveFocus();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 89' })).toHaveFocus();
   });
 
   it('leaves the keys it does not own to the browser, and Enter on an entry changes nothing', async () => {
     const user = userEvent.setup();
     renderShell();
-    const entry = screen.getByRole('treeitem', { name: 'Widgets 89' });
+    const entry = screen.getByRole('treeitem', { name: 'Widgets, 89' });
     act(() => {
       entry.focus();
     });
@@ -498,7 +536,7 @@ describe('the sidebar tree', () => {
     expect(onChoose).toHaveBeenLastCalledWith('gadgets', expect.objectContaining({ type: 'click', ctrlKey: false, metaKey: false }));
 
     act(() => {
-      screen.getByRole('treeitem', { name: 'Widgets 89' }).focus();
+      screen.getByRole('treeitem', { name: 'Widgets, 89' }).focus();
     });
     await user.keyboard('{Enter}');
     expect(onChoose).toHaveBeenLastCalledWith('widgets', undefined);
@@ -519,7 +557,7 @@ describe('the sidebar tree', () => {
     await user.unhover(screen.getByRole('treeitem', { name: 'Gadgets' }));
     await user.hover(screen.getByRole('treeitem', { name: 'Group' }));
     act(() => {
-      screen.getByRole('treeitem', { name: 'Widgets 89' }).focus();
+      screen.getByRole('treeitem', { name: 'Widgets, 89' }).focus();
     });
 
     expect(onSidebarIntent.mock.calls).toEqual([['gadgets', 'on', 'pointer'], ['gadgets', 'off', 'pointer'], ['widgets', 'on', 'focus']]);
@@ -531,7 +569,7 @@ describe('the sidebar tree', () => {
 
     await user.click(screen.getByRole('treeitem', { name: 'Gadgets' }));
     expect(screen.getByRole('treeitem', { name: 'Gadgets' })).toHaveAttribute('aria-selected', 'false');
-    expect(screen.getByRole('treeitem', { name: 'Widgets 89' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 89' })).toHaveAttribute('aria-selected', 'true');
 
     again({ ...registration, sidebar: { ...registration.sidebar!, current: 'gadgets' } });
     expect(screen.getByRole('treeitem', { name: 'Gadgets' })).toHaveAttribute('aria-selected', 'true');
@@ -544,7 +582,7 @@ describe('the sidebar tree', () => {
       screen.getByRole('treeitem', { name: 'Group' }).focus();
     });
     await user.keyboard('{ArrowLeft}');
-    expect(screen.queryByRole('treeitem', { name: 'Widgets 89' })).toBeNull();
+    expect(screen.queryByRole('treeitem', { name: 'Widgets, 89' })).toBeNull();
 
     const sidebar = registration.sidebar!;
     const nodes = [{ ...sidebar.nodes[0], children: [{ id: 'widgets', label: 'Widgets', icon: 'box' as const, count: 90 }, ...(sidebar.nodes[0].children ?? []).slice(1)] }, ...sidebar.nodes.slice(1)];
@@ -552,15 +590,15 @@ describe('the sidebar tree', () => {
     expect(screen.getByRole('treeitem', { name: 'Group' })).toHaveAttribute('aria-expanded', 'false');
 
     await user.keyboard('{ArrowRight}');
-    expect(screen.getByRole('treeitem', { name: 'Widgets 90' })).toBeInTheDocument();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 90' })).toBeInTheDocument();
   });
 
   it('tints the glyphs with the accent the registration names, and draws none without one', () => {
     renderShell();
-    expect(screen.getByRole('tree')).toHaveAttribute('data-accent', 'blue');
+    expect(screen.getByRole('tree')).toHaveAttribute('data-ov-accent', 'blue');
     cleanup();
     renderShell({ ...registration, sidebar: { ...registration.sidebar!, accent: undefined } });
-    expect(screen.getByRole('tree')).not.toHaveAttribute('data-accent');
+    expect(screen.getByRole('tree')).not.toHaveAttribute('data-ov-accent');
   });
 });
 
@@ -820,7 +858,7 @@ describe('F6, Shift+F6 and Escape (ch16 S12)', () => {
     await user.keyboard('{F6}');
     expect(screen.getByRole('button', { name: 'Acme' })).toHaveFocus();
     await user.keyboard('{F6}');
-    expect(screen.getByRole('treeitem', { name: 'Widgets 89' })).toHaveFocus();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 89' })).toHaveFocus();
     await user.keyboard('{F6}');
     expect(screen.getByRole('main')).toHaveFocus();
     await user.keyboard('{F6}');
@@ -879,7 +917,7 @@ describe('F6, Shift+F6 and Escape (ch16 S12)', () => {
     const user = userEvent.setup();
     renderShell();
     act(() => {
-      screen.getByRole('treeitem', { name: 'Widgets 89' }).focus();
+      screen.getByRole('treeitem', { name: 'Widgets, 89' }).focus();
     });
     await user.keyboard('{Escape}');
     expect(screen.getByRole('main')).toHaveFocus();
@@ -898,7 +936,7 @@ describe('F6, Shift+F6 and Escape (ch16 S12)', () => {
 
   it('does not take an Escape that something else already took', () => {
     renderShell();
-    const entry = screen.getByRole('treeitem', { name: 'Widgets 89' });
+    const entry = screen.getByRole('treeitem', { name: 'Widgets, 89' });
     act(() => {
       entry.focus();
     });

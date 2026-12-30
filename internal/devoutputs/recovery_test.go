@@ -3,10 +3,13 @@ package devoutputs
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestPublicationRecordRejectsIllegalOperationPhases(t *testing.T) {
@@ -106,11 +109,11 @@ func TestPublicationInspectionRevalidatesBeforeMutation(t *testing.T) {
 
 func TestPublicationPreflightRejectsOccupiedBackupBeforeAnyRename(t *testing.T) {
 	w, repo := outputFixture(t)
-	stage, err := Prepare(context.Background(), w, repo, YAMLWorker)
+	stage, err := Prepare(context.Background(), w, repo, Bindings)
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeOutput(t, filepath.Join(stage.Directory, "yaml.worker.bundle.js"), "generated worker")
+	writeOutput(t, filepath.Join(stage.Directory, "generated.ts"), "generated bindings")
 	err = locked(context.Background(), stage.s, func(j *journal) error {
 		entry := j.Entries[stage.key]
 		entry.Pending.After, err = snapshotPath(stageSpec(entry), nil)
@@ -125,17 +128,18 @@ func TestPublicationPreflightRejectsOccupiedBackupBeforeAnyRename(t *testing.T) 
 			return err
 		}
 		entry.Pending.Phase = "captured"
-		original, err := os.ReadFile(entry.Spec.Target)
-		if err != nil {
-			return err
+		reviewed := filepath.Join(entry.Spec.Target, "model.ts")
+		original, readErr := os.ReadFile(reviewed)
+		if readErr != nil {
+			return readErr
 		}
-		writeOutput(t, entry.Pending.Backup, string(original))
+		writeOutput(t, entry.Pending.Backup, "occupied")
 		if err = validatePending(context.Background(), entry); err == nil {
 			t.Fatal("preflight authorized an occupied backup that execution cannot use")
 		}
-		current, err := os.ReadFile(entry.Spec.Target)
-		if err != nil || string(current) != string(original) {
-			t.Fatalf("preflight changed original output: %s %v", current, err)
+		current, readErr := os.ReadFile(reviewed)
+		if readErr != nil || string(current) != string(original) {
+			t.Fatalf("preflight changed original output: %s %v", current, readErr)
 		}
 		return nil
 	})
@@ -174,7 +178,7 @@ func TestPublicationStatePreservesLegacyEncoding(t *testing.T) {
 }
 
 func TestPublicationDecisionsFollowFilesystemEvidenceAcrossUnsavedRenames(t *testing.T) {
-	for _, kind := range []Producer{Distribution, YAMLWorker} {
+	for _, kind := range []Producer{Distribution, Bindings} {
 		t.Run(string(kind), func(t *testing.T) {
 			w, repo := outputFixture(t)
 			stage, err := Prepare(context.Background(), w, repo, kind)
@@ -182,9 +186,6 @@ func TestPublicationDecisionsFollowFilesystemEvidenceAcrossUnsavedRenames(t *tes
 				t.Fatal(err)
 			}
 			leaf := "index.js"
-			if kind == YAMLWorker {
-				leaf = "yaml.worker.bundle.js"
-			}
 			writeOutput(t, filepath.Join(stage.Directory, leaf), "generated output")
 			err = locked(context.Background(), stage.s, func(j *journal) error {
 				entry := j.Entries[stage.key]
@@ -218,24 +219,16 @@ func TestPublicationDecisionsFollowFilesystemEvidenceAcrossUnsavedRenames(t *tes
 					return err
 				}
 				assertAction(publishCapturedStage)
-				source := p.Directory
-				if entry.Spec.Mode == "file" {
-					source = filepath.Join(source, filepath.Base(entry.Spec.Target))
-				}
-				if err = os.Rename(source, entry.Spec.Target); err != nil {
+				if err = os.Rename(p.Directory, entry.Spec.Target); err != nil {
 					return err
 				}
 				assertAction(recordPublication)
 				if err = completePublication(context.Background(), stage.s, j, stage.key); err != nil {
 					return err
 				}
-				target := entry.Spec.Target
-				if entry.Spec.Mode != "file" {
-					target = filepath.Join(target, leaf)
-				}
-				raw, err := os.ReadFile(target)
-				if err != nil || string(raw) != "generated output" {
-					t.Fatalf("recovery lost captured output: %s %v", raw, err)
+				raw, readErr := os.ReadFile(filepath.Join(entry.Spec.Target, leaf))
+				if readErr != nil || string(raw) != "generated output" {
+					t.Fatalf("recovery lost captured output: %s %v", raw, readErr)
 				}
 				if _, err = os.Lstat(p.Backup); !os.IsNotExist(err) {
 					t.Fatalf("recovery retained backup: %v", err)
@@ -258,25 +251,21 @@ func TestPublishPreflightsEveryCapturedDestination(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	worker, err := Prepare(context.Background(), w, repo, YAMLWorker)
+	bindings, err := Prepare(context.Background(), w, repo, Bindings)
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeOutput(t, filepath.Join(dist.Directory, "index.js"), "generated distribution")
-	writeOutput(t, filepath.Join(worker.Directory, "yaml.worker.bundle.js"), "generated worker")
-	err = locked(context.Background(), worker.s, func(j *journal) error {
-		entry := j.Entries[worker.key]
-		original, err := os.ReadFile(entry.Spec.Target)
-		if err != nil {
-			return err
-		}
-		writeOutput(t, entry.Pending.Backup, string(original))
+	writeOutput(t, filepath.Join(bindings.Directory, "generated.ts"), "generated bindings")
+	err = locked(context.Background(), bindings.s, func(j *journal) error {
+		entry := j.Entries[bindings.key]
+		writeOutput(t, entry.Pending.Backup, "occupied")
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = Publish(context.Background(), dist, worker); err == nil {
+	if err = Publish(context.Background(), dist, bindings); err == nil {
 		t.Fatal("publication ignored occupied backup in later destination")
 	}
 	if _, err = os.Lstat(filepath.Join(repo, "dist/index.js")); !os.IsNotExist(err) {
@@ -422,4 +411,95 @@ func TestRemovalLeavesRehashEditsAfterWholeTreeAdmission(t *testing.T) {
 	if data, err := os.ReadFile(path); err != nil || string(data) != "human bytes" {
 		t.Fatal("leaf removal changed later user bytes", err)
 	}
+}
+
+// The YAML worker and the Vite plugin's shims are tracked in the checkouts that
+// still generate them, and a build rewrites them. A workspace that holds such a
+// record gets the committed bytes back, also when the checkout has moved on to a
+// commit without them.
+func TestRestorePutsBackTheTrackedOutputsOfEarlierCheckouts(t *testing.T) {
+	const worker, shims = "ui/providers/monaco/yaml.worker.bundle.js", "packages/omniviewdev-vite-plugin/shims"
+	for name, output := range map[string]trackedOutput{
+		"shims":       {Shims, "packages/omniviewdev-vite-plugin", shims, shims + "/runtime.mjs"},
+		"yaml worker": {YAMLWorker, "", worker, worker},
+	} {
+		for _, checkout := range []string{"same commit", "moved on", "moved on and gone"} {
+			t.Run(name+", "+checkout, func(t *testing.T) { restoreTrackedOutput(t, output, checkout) })
+		}
+	}
+}
+
+type trackedOutput struct {
+	kind                   Producer
+	consumer, target, file string
+}
+
+func restoreTrackedOutput(t *testing.T, output trackedOutput, checkout string) {
+	t.Helper()
+	ctx := context.Background()
+	w, repo := outputFixture(t)
+	file := filepath.Join(repo, output.file)
+	writeOutput(t, file, "committed\n")
+	outputGit(t, repo, "add", ".")
+	outputCommit(t, repo, "an earlier host")
+
+	stage, err := Prepare(ctx, w, filepath.Join(repo, output.consumer), output.kind)
+	require.NoError(t, err)
+	writeOutput(t, filepath.Join(stage.Directory, filepath.Base(output.file)), "generated by a build\n")
+	require.NoError(t, Publish(ctx, stage))
+	require.NotEmpty(t, outputGit(t, repo, "status", "--porcelain"), "the build changed no tracked file: this proves nothing")
+	if checkout != "same commit" {
+		outputGit(t, repo, "rm", "-rq", "--cached", output.target)
+		outputCommit(t, repo, "the host without it")
+	}
+	if checkout == "moved on and gone" {
+		require.NoError(t, os.RemoveAll(filepath.Dir(file)))
+	}
+	// Another command reads and saves the journal first.
+	require.NoError(t, locked(ctx, stage.s, func(j *journal) error { return save(stage.s, j) }))
+
+	require.NoError(t, Restore(ctx, w))
+	require.Empty(t, outputGit(t, repo, "status", "--porcelain"), "the checkout is not clean after the restore")
+	if checkout != "same commit" {
+		require.NoFileExists(t, file)
+		return
+	}
+	data, err := os.ReadFile(file)
+	require.NoError(t, err)
+	require.Equal(t, "committed\n", string(data))
+}
+
+// A workspace holds records of trees in packages that the host has removed since:
+// its end-to-end suite and the providers. They stay readable, and a restore
+// deletes the trees, or forgets them when the folder is gone too.
+func TestRestoreDeletesTheTreesOfRemovedPackages(t *testing.T) {
+	for _, removed := range []string{"e2e", "packages/omniviewdev-providers"} {
+		for _, gone := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, folder gone: %v", removed, gone), func(t *testing.T) { restoreRemovedPackage(t, removed, gone) })
+		}
+	}
+}
+
+func restoreRemovedPackage(t *testing.T, removed string, gone bool) {
+	t.Helper()
+	ctx := context.Background()
+	w, repo := outputFixture(t)
+	consumer := filepath.Join(repo, filepath.FromSlash(removed))
+	manifest := filepath.Join(consumer, "package.json")
+	writeOutput(t, manifest, "{}")
+	stage, err := Prepare(ctx, w, consumer, Distribution)
+	require.NoError(t, err)
+	writeOutput(t, filepath.Join(stage.Directory, "index.js"), "generated distribution")
+	require.NoError(t, Publish(ctx, stage))
+	require.NoError(t, os.Remove(manifest))
+	if gone {
+		require.NoError(t, os.RemoveAll(consumer))
+	}
+	_, err = Inspect(ctx, w, []Request{ModuleRequest(consumer)})
+	require.NoError(t, err, "inspection of a plan that names the removed package")
+	require.NoError(t, Restore(ctx, w))
+	require.NoDirExists(t, filepath.Join(consumer, "dist"))
+	j, err := readJournal(stage.s)
+	require.NoError(t, err)
+	require.Empty(t, j.Entries)
 }

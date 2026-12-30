@@ -4,13 +4,26 @@ import type { VisualRef } from '../../shared/visualRef';
 export type EditorLanguage = 'yaml' | 'json' | 'text';
 
 /** The colours a language may ask for, by role: the syntax tokens of the theme (`--ov-syntax-*`). A language names a role and never a colour, so it follows every theme. */
-export type EditorSyntaxRole = 'keyword' | 'string' | 'number' | 'comment' | 'type' | 'variable' | 'key' | 'operator' | 'annotation' | 'function';
+export type EditorSyntaxRole =
+  | 'keyword'
+  | 'string'
+  | 'number'
+  | 'comment'
+  | 'type'
+  | 'variable'
+  | 'key'
+  | 'operator'
+  | 'annotation'
+  | 'function';
 
 /** A token of one line: the units it covers (UTF-16, from `start` up to `end`, counted in the line) and its name, which the language lists in `tokens`. The units no token covers are plain text. */
 export type EditorToken = { readonly start: number; readonly end: number; readonly token: string };
 
 /** What a tokenizer says of one line: its tokens, and the state the next line starts in. */
-export type EditorLineTokens<State> = { readonly tokens: readonly EditorToken[]; readonly end: State };
+export type EditorLineTokens<State> = {
+  readonly tokens: readonly EditorToken[];
+  readonly end: State;
+};
 
 /**
  * Reads a language one line at a time, as the editor does. A state is a value that the tokenizer never changes: it is what a line leaves to the next (an open comment, a clause). The editor stops reading the lines after an edit as soon as one
@@ -26,7 +39,17 @@ export type EditorTokenizer<State = unknown> = {
 };
 
 /** What a completion item stands for. The editor draws the icon of its kind, unless the item has a `glyph`. */
-export type EditorCompletionKind = 'keyword' | 'function' | 'method' | 'class' | 'type' | 'property' | 'field' | 'variable' | 'constant' | 'snippet';
+export type EditorCompletionKind =
+  | 'keyword'
+  | 'function'
+  | 'method'
+  | 'class'
+  | 'type'
+  | 'property'
+  | 'field'
+  | 'variable'
+  | 'constant'
+  | 'snippet';
 
 /** One thing the caller offers at the caret: what is shown, and what it puts in the text. */
 export type EditorCompletionItem = {
@@ -61,7 +84,9 @@ export type EditorCompletionRequest = {
 };
 
 /** What the caller offers at the caret, in the order it should be listed. It is called for each request: answer from what is in memory. */
-export type EditorCompletion = (request: EditorCompletionRequest) => readonly EditorCompletionItem[] | PromiseLike<readonly EditorCompletionItem[]>;
+export type EditorCompletion = (
+  request: EditorCompletionRequest,
+) => readonly EditorCompletionItem[] | PromiseLike<readonly EditorCompletionItem[]>;
 
 /**
  * A language the caller defines: how it is read (the tokenizer), how each token is coloured (a role of the theme, in every theme), and the few facts the editor needs to edit it (comments, brackets, the characters that open the list). The kit
@@ -73,10 +98,21 @@ export type EditorLanguageDefinition = {
   readonly tokenizer: EditorTokenizer;
   /** What each token the tokenizer names is drawn as. A token that is not listed is plain text. */
   readonly tokens: Readonly<Record<string, EditorSyntaxRole>>;
-  readonly comments?: { readonly line?: string | undefined; readonly block?: readonly [open: string, close: string] | undefined } | undefined;
+  readonly comments?:
+    | {
+        readonly line?: string | undefined;
+        readonly block?: readonly [open: string, close: string] | undefined;
+      }
+    | undefined;
   readonly brackets?: ReadonlyArray<readonly [open: string, close: string]> | undefined;
   /** Pairs the editor closes as they are typed; `notIn` leaves a pair alone inside a string or a comment. */
-  readonly autoClosing?: ReadonlyArray<{ readonly open: string; readonly close: string; readonly notIn?: ReadonlyArray<'string' | 'comment'> | undefined }> | undefined;
+  readonly autoClosing?:
+    | ReadonlyArray<{
+        readonly open: string;
+        readonly close: string;
+        readonly notIn?: ReadonlyArray<'string' | 'comment'> | undefined;
+      }>
+    | undefined;
   /** A word of the language, for the editor's own commands (select a word, double-click). Default: a run of letters, digits and underscores. */
   readonly word?: RegExp | undefined;
   /** The characters whose typing opens the list of completions. */
@@ -87,7 +123,17 @@ export type EditorLanguageDefinition = {
 
 export type EditorSchema = Readonly<Record<string, unknown>>;
 export type EditorScope = Readonly<Record<string, never>>;
-export type EditorCommand = 'find' | 'symbols' | 'previous' | 'next' | 'line' | 'fold' | 'unfold' | 'wrap' | 'annotations' | 'commands';
+export type EditorCommand =
+  | 'find'
+  | 'symbols'
+  | 'previous'
+  | 'next'
+  | 'line'
+  | 'fold'
+  | 'unfold'
+  | 'wrap'
+  | 'annotations'
+  | 'commands';
 
 export type EditorControls = {
   readonly run: (command: EditorCommand) => void;
@@ -167,7 +213,10 @@ export type CodeEditorProps = {
   /** One of the kit's languages, or one the caller defines (`EditorLanguageDefinition`): how the text is read, coloured and completed. Give the same definition each time: it is registered by its name. */
   readonly language: EditorLanguage | EditorLanguageDefinition;
   readonly value: string;
-  readonly onChange?: ((value: string) => void) | undefined;
+  /** A new `value` from outside is where undo begins: what could be undone before it is forgotten, and the caret, the selection, the folds and the scroll stay. For a stored text that is shown while the caller holds no edit of it. */
+  readonly undoRestarts?: boolean | undefined;
+  /** Told of each change the person makes, never of a new `value`. `history` is true when the change is the editor's Undo or Redo, not something typed or pasted. */
+  readonly onChange?: ((value: string, change: { readonly history: boolean }) => void) | undefined;
   readonly accessibleLabel: string;
   readonly readOnly?: boolean | undefined;
   /** Optional local JSON Schema. External references are not loaded. Diagnostics are editing assistance, not submission validation. */
@@ -176,7 +225,7 @@ export type CodeEditorProps = {
   readonly diagnostics?: boolean | undefined;
   /** Source-only gutter annotations and initial folds. Does not change document text. */
   readonly presentation?: CodeEditorPresentation | undefined;
-  /** Focus on the first visible mount. Leave off for an editor embedded in a passive read view. */
+  /** Request focus on first visible mount if the keyboard is unclaimed. Inside a tab panel the owner decides when to enter: use kit Tabs or call `focusEntry` on the panel on activation. Leave off for passive views. */
   readonly autoFocus?: boolean | undefined;
   /** Escape outside the editor's tools and popups. */
   readonly onDismiss?: (() => void) | undefined;
@@ -184,14 +233,39 @@ export type CodeEditorProps = {
   readonly markers?: readonly CodeEditorMarker[] | undefined;
   /** Command or Control and Enter while the editor has the focus and no composition is in progress: the person asks to run what they wrote. `runChord()` writes the chord for a control that offers the same. */
   readonly onRun?: (() => void) | undefined;
+  /** Where the caret or the selection is, as offsets of the text the editor holds (`start` is the earlier end), told each time it moves and for each document that is opened. A caller that runs part of the text (the statement at the caret, a selection) keeps the latest. Only while the editor is the one that is shown. */
+  readonly onSelectionChange?: ((selection: CodeEditorSelection) => void) | undefined;
+  /** Where the caret is when a document is opened (a new `uri`): it is put there, and the focus is not taken. Ignored for the document that is open. A caller whose documents keep a place of their own gives it here. */
+  readonly openAt?: CodeEditorSelection | undefined;
   /** Selects a place in the text and gives the editor the focus, so that the caller can point at a clause it names (a control that stands for it). A new object asks again, even for the same place; the same object never does. A range past the end of the text ends at the end of it. */
   readonly select?: CodeEditorSelection | undefined;
   /** Completions for a custom `EditorLanguageDefinition` only. Built-in YAML and JSON use their own schema services. */
   readonly completion?: EditorCompletion | undefined;
+  /**
+   * What Enter and Tab take from the list of completions, those of a schema included. `first` (the default): the first row is marked when the list opens. `chosen`: no row is marked until the person moves to one with an arrow
+   * key, so a line break stays a line break, and the list opens as a word is typed or when it is asked for. In YAML a name brings
+   * no default of the schema with it. For a text where a value that nobody chose does harm.
+   */
+  readonly suggestions?: 'first' | 'chosen' | undefined;
   /** Plain text about the range under the pointer, in UTF-16 offsets. Custom languages only. */
-  readonly hover?: ((request: EditorCompletionRequest) => (CodeEditorSelection & { readonly lines: readonly string[] }) | undefined) | undefined;
+  readonly hover?:
+    | ((
+        request: EditorCompletionRequest,
+      ) => (CodeEditorSelection & { readonly lines: readonly string[] }) | undefined)
+    | undefined;
   /** The enclosing call and its zero-based active parameter. Custom languages only. */
-  readonly signature?: ((request: EditorCompletionRequest) => { readonly label: string; readonly parameters: readonly string[]; readonly activeParameter: number; readonly detail?: string | undefined } | undefined) | undefined;
+  readonly signature?:
+    | ((
+        request: EditorCompletionRequest,
+      ) =>
+        | {
+            readonly label: string;
+            readonly parameters: readonly string[];
+            readonly activeParameter: number;
+            readonly detail?: string | undefined;
+          }
+        | undefined)
+    | undefined;
   /** Wrap long lines to the width of the editor instead of scrolling sideways. It is where the editor starts, and what it goes back to when the caller changes it: the Wrap command of the toolbar still switches it, and what the person chose stands until the caller asks for the other. The text is not changed, and a line and a column stay those of the text, so a marker is under the same character wrapped or not. Default: off. */
   readonly wrap?: boolean | undefined;
 };

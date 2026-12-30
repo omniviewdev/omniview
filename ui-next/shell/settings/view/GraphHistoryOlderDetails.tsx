@@ -1,14 +1,33 @@
-import { Chip, EmptyState, Line, Notice, StaleIndicator, Stack, Text, tip } from '@omniviewdev/kit';
-import { GraphHistoryAdminClient, type GraphHistoryFollower } from '@omniviewdev/runtime/api';
-import type { GraphHistoryConnectionOlderDetails, GraphHistoryOlderDetails as OlderDetails, GraphHistoryOlderDetailsDecision } from '@omniviewdev/runtime/models';
-import { parseAppError } from '@omniviewdev/runtime/ui/v2';
-import { useContext, useEffect, useState } from 'react';
-import { runtimeConnections, type ConnectionsClient, type ListedPlugin } from '../connectionsService';
+import {
+  Chip,
+  EmptyState,
+  Line,
+  Notice,
+  StaleIndicator,
+  Stack,
+  Text,
+  tip,
+  Avatar,
+  type IdentityRef,
+} from '@omniviewdev/kit';
+import { GraphHistoryAdminClient } from '@omniviewdev/runtime/api';
+import type {
+  GraphHistoryConnectionOlderDetails,
+  GraphHistoryOlderDetails as OlderDetails,
+  GraphHistoryOlderDetailsDecision,
+} from '@omniviewdev/runtime/models';
+import { parseAppError, connectionIdentity } from '@omniviewdev/runtime/ui/v2';
+import { useContext, useEffect, useRef, useState } from 'react';
+import {
+  runtimeConnections,
+  type ConnectionsClient,
+  type ListedPlugin,
+} from '../connectionsService';
 import { SettingsWindowShown } from '../context';
-import { NotLive } from '../../core/history/NotLive';
+import { NotLiveMark } from '../../core/history/NotLive';
 import { useCompaction } from './compaction';
 import { hostCompact, hostCompactionCost, type CompactionCostSource } from './compactionCost';
-import { hostChanges } from './historySignal';
+import { useHistoryChanges } from './historySignal';
 import { CHOICE, OLDER, OLDER_PROBLEM, SECTION } from './historyWords';
 import { ORDER, rowOf } from './olderDetailsView';
 import { OlderDetailsChoice, type Choice } from './OlderDetailsChoice';
@@ -25,10 +44,16 @@ type Level = 'h3' | 'h4';
 
 type Listed =
   | { readonly phase: 'loading' }
-  | { readonly phase: 'ready'; readonly entries: readonly GraphHistoryConnectionOlderDetails[]; readonly stale: boolean }
+  | {
+      readonly phase: 'ready';
+      readonly entries: readonly GraphHistoryConnectionOlderDetails[];
+      readonly stale: boolean;
+    }
   | { readonly phase: 'failed' };
 
-type Decide = (decision: GraphHistoryOlderDetailsDecision) => Promise<GraphHistoryConnectionOlderDetails>;
+type Decide = (
+  decision: GraphHistoryOlderDetailsDecision,
+) => Promise<GraphHistoryConnectionOlderDetails>;
 
 export type GraphHistoryOlderDetailsClient = {
   /** What stands of the older details of every connection the host has something to say of. */
@@ -49,8 +74,6 @@ export type GraphHistoryOlderDetailsProps = {
   readonly compact?: (() => Promise<void>) | undefined;
   /** Reads what compacting asks of the disk. Absent: the host's. */
   readonly cost?: CompactionCostSource | undefined;
-  /** What tells the list that the host's record changed, so that it reads again and never by the clock, and that the window is no longer told. Absent: the window's own. */
-  readonly changes?: GraphHistoryFollower | undefined;
 };
 
 const hostClient: GraphHistoryOlderDetailsClient = {
@@ -60,7 +83,10 @@ const hostClient: GraphHistoryOlderDetailsClient = {
 };
 
 /** What a choice is about: the questions the row showed, each type and the instant its details stopped being recorded from. */
-const decisionOf = (entry: GraphHistoryConnectionOlderDetails, types: readonly OlderDetails[]): GraphHistoryOlderDetailsDecision => ({
+const decisionOf = (
+  entry: GraphHistoryConnectionOlderDetails,
+  types: readonly OlderDetails[],
+): GraphHistoryOlderDetailsDecision => ({
   target: { pluginID: entry.pluginID, route: { connection: entry.connection } },
   types: types.map(({ type, stopped }) => ({ type, stopped })),
 });
@@ -68,12 +94,30 @@ const decisionOf = (entry: GraphHistoryConnectionOlderDetails, types: readonly O
 /** What a choice came to. `changed` is the host's refusal of a question that is another by now. */
 type Outcome = 'saved' | 'changed' | 'failed';
 
-export function GraphHistoryOlderDetails({ level, client = hostClient, connections = runtimeConnections, compact = hostCompact, cost = hostCompactionCost, changes = hostChanges }: GraphHistoryOlderDetailsProps) {
+export function GraphHistoryOlderDetails({
+  level,
+  client = hostClient,
+  connections = runtimeConnections,
+  compact = hostCompact,
+  cost = hostCompactionCost,
+}: GraphHistoryOlderDetailsProps) {
   const shown = useContext(SettingsWindowShown);
-  return shown ? <Editor level={level} client={client} connections={connections} compact={compact} cost={cost} changes={changes} /> : null;
+  return shown ? (
+    <Editor level={level} client={client} connections={connections} compact={compact} cost={cost} />
+  ) : null;
 }
 
-function Editor({ level, client, connections, compact, cost, changes }: Required<GraphHistoryOlderDetailsProps>) {
+function Editor({
+  level,
+  client,
+  connections,
+  compact,
+  cost,
+}: Required<GraphHistoryOlderDetailsProps>) {
+  // What the host says of the history, and whether it keeps this page told: the list is read again for it, and never by the clock.
+  const { serial: heard, live: told } = useHistoryChanges();
+  // The list is asked again when the host says another thing of the history, at once, or when the read that is waiting ends.
+  const reread = useRef<(() => void) | undefined>(undefined);
   const [listed, setListed] = useState<Listed>({ phase: 'loading' });
   const [plugins, setPlugins] = useState<readonly ListedPlugin[]>([]);
   const [serial, setSerial] = useState(0);
@@ -108,7 +152,9 @@ function Editor({ level, client, connections, compact, cost, changes }: Required
           },
           () => {
             if (live) {
-              setListed((now) => (now.phase === 'ready' ? { ...now, stale: true } : { phase: 'failed' }));
+              setListed((now) =>
+                now.phase === 'ready' ? { ...now, stale: true } : { phase: 'failed' },
+              );
             }
           },
         )
@@ -122,16 +168,19 @@ function Editor({ level, client, connections, compact, cost, changes }: Required
     };
 
     ask();
-    const stop = changes.onChange(undefined, ({ record }) => {
-      if (record) {
-        ask();
-      }
-    });
+    reread.current = ask;
     return () => {
       live = false;
-      stop();
+      reread.current = undefined;
     };
-  }, [client, changes, serial]);
+  }, [client, serial]);
+  const heardBefore = useRef(heard);
+  useEffect(() => {
+    if (heardBefore.current !== heard) {
+      heardBefore.current = heard;
+      reread.current?.();
+    }
+  }, [heard]);
 
   // The names of the connections are for reading: a connection the host no longer lists is named by its id.
   useEffect(() => {
@@ -156,12 +205,24 @@ function Editor({ level, client, connections, compact, cost, changes }: Required
   }, [connections]);
 
   /** Sends a choice about the questions a row showed and takes the host's answer into the list: the host refuses it when a question has changed since. */
-  const decide = async (decider: Decide, entry: GraphHistoryConnectionOlderDetails, types: readonly OlderDetails[]): Promise<Outcome> => {
+  const decide = async (
+    decider: Decide,
+    entry: GraphHistoryConnectionOlderDetails,
+    types: readonly OlderDetails[],
+  ): Promise<Outcome> => {
     try {
       const answered = await decider(decisionOf(entry, types));
       setListed((now) =>
         now.phase === 'ready'
-          ? { phase: 'ready', stale: false, entries: now.entries.map((held) => (held.pluginID === answered.pluginID && held.connection === answered.connection ? answered : held)) }
+          ? {
+              phase: 'ready',
+              stale: false,
+              entries: now.entries.map((held) =>
+                held.pluginID === answered.pluginID && held.connection === answered.connection
+                  ? answered
+                  : held,
+              ),
+            }
           : now,
       );
       // A choice about a history is a choice for every connection that records into it, so the others are asked again too.
@@ -181,7 +242,11 @@ function Editor({ level, client, connections, compact, cost, changes }: Required
 
     setSaving('dialog');
     setFailure(undefined);
-    const outcome = await decide(choice.kind === 'remove' ? client.remove : client.keep, choice.entry, choice.types);
+    const outcome = await decide(
+      choice.kind === 'remove' ? client.remove : client.keep,
+      choice.entry,
+      choice.types,
+    );
     setSaving(undefined);
     if (outcome === 'failed') {
       setFailure(CHOICE.failed);
@@ -193,7 +258,11 @@ function Editor({ level, client, connections, compact, cost, changes }: Required
   };
 
   /** Retry asks the host to go on with a removal at once: choosing to remove what is being removed already changes nothing and wakes the loop that does it. */
-  const retry = async (key: string, entry: GraphHistoryConnectionOlderDetails, types: readonly OlderDetails[]): Promise<void> => {
+  const retry = async (
+    key: string,
+    entry: GraphHistoryConnectionOlderDetails,
+    types: readonly OlderDetails[],
+  ): Promise<void> => {
     setSaving(key);
     setNotice(undefined);
     const outcome = await decide(client.remove, entry, types);
@@ -208,7 +277,9 @@ function Editor({ level, client, connections, compact, cost, changes }: Required
   if (listed.phase === 'failed') {
     return (
       <Stack gap={8}>
-        <Text as={level} variant="title">{SECTION.older}</Text>
+        <Text as={level} variant="title">
+          {SECTION.older}
+        </Text>
         <EmptyState
           compact
           icon="triangle-alert"
@@ -225,13 +296,20 @@ function Editor({ level, client, connections, compact, cost, changes }: Required
     );
   }
 
-  const connectionName = (pluginID: string, id: string): string => plugins.find(({ plugin }) => plugin === pluginID)?.connections.find((one) => one.id === id)?.name ?? id;
-  /** The other connections whose history this is, once each, by name. */
-  const sharedWith = (types: readonly OlderDetails[]): readonly string[] => {
-    const others = new Map<string, string>();
+  const connectionName = (pluginID: string, id: string): string =>
+    plugins.find(({ plugin }) => plugin === pluginID)?.connections.find((one) => one.id === id)
+      ?.name ?? id;
+  const identityOf = (plugin: string, key: string): IdentityRef =>
+    connectionIdentity({ plugin, key, name: connectionName(plugin, key) });
+  /** The other connections whose history this is, once each. */
+  const sharedWith = (types: readonly OlderDetails[]): readonly IdentityRef[] => {
+    const others = new Map<string, IdentityRef>();
     for (const { also } of types) {
       for (const other of also) {
-        others.set(`${other.pluginID}\u0000${other.connection}`, connectionName(other.pluginID, other.connection));
+        others.set(
+          `${other.pluginID}\u0000${other.connection}`,
+          identityOf(other.pluginID, other.connection),
+        );
       }
     }
 
@@ -244,13 +322,21 @@ function Editor({ level, client, connections, compact, cost, changes }: Required
   }
 
   const blocked = saving !== undefined || compaction.phase === 'running' ? OLDER.busy : undefined;
-  const asked = choice === undefined ? undefined : { name: connectionName(choice.entry.pluginID, choice.entry.connection), shared: sharedWith(choice.types) };
+  const asked =
+    choice === undefined
+      ? undefined
+      : {
+          connection: identityOf(choice.entry.pluginID, choice.entry.connection),
+          shared: sharedWith(choice.types),
+        };
   return (
     <Stack gap={8}>
       <div className={styles.lane}>
-        <Text as={level} variant="title">{SECTION.older}</Text>
+        <Text as={level} variant="title">
+          {SECTION.older}
+        </Text>
         {listed.stale ? <StaleIndicator label={OLDER_PROBLEM.staleDetail} graceMs={0} /> : null}
-        <NotLive changes={changes} />
+        <NotLiveMark live={told} />
       </div>
       {notice === undefined ? null : (
         <Notice
@@ -273,8 +359,13 @@ function Editor({ level, client, connections, compact, cost, changes }: Required
           return (
             <li key={`${entry.pluginID}\u0000${entry.connection}`} className={styles.group}>
               <Line as="div" gap={8}>
-                <Text as="p" variant="title" data-ov-prose="data">{name}</Text>
-                <Chip size="small" tone="muted" data-ov-prose="data">{entry.pluginID}</Chip>
+                <Avatar identity={identityOf(entry.pluginID, entry.connection)} size={16} />
+                <Text as="p" variant="title" data-ov-prose="data">
+                  {name}
+                </Text>
+                <Chip size="small" tone="muted" data-ov-prose="data">
+                  {entry.pluginID}
+                </Chip>
               </Line>
               <ul className={styles.rows} aria-label={OLDER.groupOf(name)}>
                 {ORDER.map((state) => {
@@ -290,7 +381,13 @@ function Editor({ level, client, connections, compact, cost, changes }: Required
                       view={rowOf(state, types, sharedWith(types))}
                       connection={name}
                       blocked={blocked}
-                      working={saving === retryKey ? 'retry' : compaction.phase === 'running' ? 'compact' : undefined}
+                      working={
+                        saving === retryKey
+                          ? 'retry'
+                          : compaction.phase === 'running'
+                            ? 'compact'
+                            : undefined
+                      }
                       compaction={compaction.phase}
                       actions={{
                         remove: () => {
@@ -321,7 +418,7 @@ function Editor({ level, client, connections, compact, cost, changes }: Required
       {choice === undefined || asked === undefined ? null : (
         <OlderDetailsChoice
           choice={choice}
-          connection={asked.name}
+          connection={asked.connection}
           shared={asked.shared}
           saving={saving === 'dialog'}
           error={failure}

@@ -4,7 +4,7 @@ import type { PluginMeta } from '../../bindings/github.com/omniviewdev/plugin-sd
 export interface PluginContextType {
   /** The runtime instance ID for this plugin (e.g. "kubernetes-dev" or "kubernetes"). */
   pluginId: string;
-  meta: PluginMeta
+  meta: PluginMeta;
   settings: Record<string, any>;
 }
 

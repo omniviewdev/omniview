@@ -93,7 +93,7 @@ func (d *GraphHistoryDetailsRecord) trimRemovedLocked() bool {
 	for _, one := range oldest[:len(d.removed)-graphHistoryDetailsRemoved] {
 		gone = append(gone, detailsCover{Plugin: one.Plugin, Connection: one.Connection})
 		d.log.Warnw(context.Background(), "graph history forgot the oldest removed connection it kept the history of, and cannot offer to clear it from its row any more",
-			"pluginID", one.Plugin, "connectionID", one.Connection, "kept", graphHistoryDetailsRemoved)
+			"pluginID", one.Plugin, "connection_id", one.Connection, "kept", graphHistoryDetailsRemoved)
 	}
 	d.forgetRemovedLocked(gone)
 	return true

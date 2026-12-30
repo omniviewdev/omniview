@@ -70,6 +70,20 @@ type Marked interface {
 	Marks() Marks
 }
 
+// Keyed is what a writer that lists nodes that hold keys also implements: it returns them, for the joins of those keys with the resources that no history holds.
+type Keyed interface {
+	Keyed() []Node
+}
+
+// Node is a node of the host environment that carries keys, as its writer listed it last. Whether the history holds it, and who may read it, is not said.
+type Node struct {
+	Type  string
+	Scope string
+	Name  string
+	// Keys are not the caller's to change.
+	Keys []graphhistory.Key
+}
+
 // Writer is the one writer of one type of the host environment. See the package documentation for how the host runs it and how a later writer copies it.
 type Writer interface {
 	// Name is the name of the writer and the type of its populations: "omniview/" and a word, as "omniview/connection". No two writers have one name, so that a type
@@ -82,8 +96,9 @@ type Writer interface {
 	// scopes and no other. A scope that a call leaves out is left as it is. It fails only when it cannot say what the listings are: the host then records nothing, says that
 	// it lost its place (what it observed of the populations is no longer known), and asks again after a wait. It never takes the failure for an empty list.
 	Lists(ctx context.Context, topic string) ([]Listing, error)
-	// Remembers tells the writer, once in each run of the host and before the first listing, the scopes of its type that the history holds a live resource of from the runs before:
-	// what an earlier run recorded and this one lists no more is the writer's to end, with an [Ended] listing, and nothing else will, for the history keeps live state for good.
+	// Remembers tells the writer the scopes of its type that the history holds a live resource of, before the first listing of a run and again when the history asks for a
+	// population: what an earlier run recorded, or the history refused to close, and the writer lists no more is its to end, with an [Ended] listing, and nothing else will, for
+	// the history keeps live state for good.
 	Remembers(scopes []string)
 }
 

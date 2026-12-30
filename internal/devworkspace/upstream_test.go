@@ -180,6 +180,38 @@ func TestUpstreamTargetPluginIdentityCannotChange(t *testing.T) {
 	require.Contains(t, p.BlockerPaths, "plugin.yaml")
 }
 
+func TestUpdateManifestRefusalNamesPluginAndKeyInsteadOfIdentityChange(t *testing.T) {
+	t.Parallel()
+	m, w, remote, _ := upstreamFixture(t)
+	j, err := loadJournal(w.Root)
+	require.NoError(t, err)
+	w.Manifest.Plugins = []devcontract.Plugin{{ID: "expected", RepositoryID: "omniview", Mode: "managed"}}
+	upstreamCommit(t, remote, "plugin.yaml", "id: expected\nauthor:\n  nick: private-value\n")
+	p := m.planRepository(t.Context(), w, j.Resources[0], w.Manifest.Repositories[0], nil)
+	require.Equal(t, "invalid_plugin_metadata", p.BlockedReason)
+	require.Contains(t, p.BlockerPaths, "plugin.yaml")
+	require.Contains(t, p.BlockedDetail, "expected")
+	require.Contains(t, p.BlockedDetail, "line 3")
+	require.Contains(t, p.BlockedDetail, "author.nick")
+	require.NotContains(t, p.BlockedDetail, "private-value")
+	refusal := validateCapturedPlugins(t.Context(), w, &j.Resources[0], p)
+	require.NotNil(t, refusal)
+	require.Equal(t, p.BlockedReason, refusal.Code)
+	require.Equal(t, p.BlockedDetail, refusal.Message)
+}
+
+func TestCreateManifestRefusalNamesRegisteredSourceAndKey(t *testing.T) {
+	t.Parallel()
+	m, root := fixtureManager(t, "omniview", "kubernetes")
+	upstreamCommit(t, filepath.Join(root, "omniview-plugin-kubernetes"), "plugin.yaml", "id: kubernetes\nauthor:\n  nick: private-value\n")
+	reg, err := LoadRegistry(t.Context(), root)
+	require.NoError(t, err)
+	_, err = m.plan(t.Context(), reg, CreateOptions{Slug: "manifest", Plugins: []string{"kubernetes"}})
+	require.ErrorContains(t, err, "kubernetes")
+	require.ErrorContains(t, err, "line 3")
+	require.ErrorContains(t, err, "author.nick")
+}
+
 func TestUpstreamCheckRejectsUnknownCohortBeforeFetch(t *testing.T) {
 	t.Parallel()
 	m, w, remote, source := upstreamFixture(t)

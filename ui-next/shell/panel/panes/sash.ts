@@ -1,6 +1,14 @@
-import { fitRatios, minRatio, moveBoundary, type PaneAxis, type PanelStore, type ToolId } from '../../core/panel';
+import {
+  fitRatios,
+  minRatio,
+  paneGroupOf,
+  moveBoundary,
+  type PaneAxis,
+  type PanelStore,
+  type ToolId,
+} from '../../core/panel';
 
-// The sash between two panes of a tool's group: its geometry, its drag and its keys. The model owns the shares (`moveSash`); this owns pixels. What a drag costs is the panel splitter's rule (./../splitter.ts, HLT-34): a pointer
+// The sash between two panes of a tool's group: its geometry, its drag and its keys. The model owns the shares (`moveSash`); this owns pixels. What a drag costs is the panel splitter's rule (`@omniviewdev/kit/splitter`, HLT-34): a pointer
 // move writes no state and renders nothing, one animation frame writes ONE style on each of the two panes beside the sash (`flex-grow`), the model is committed once, on release, and the inline value is given back to the stylesheet once
 // React has drawn the committed shares. Escape and a cancelled pointer put the shares back as they were. The minimum is the layout's 80 px, enforced here in pixels (`minRatio`) as the model enforces it in shares.
 
@@ -23,19 +31,36 @@ export type Geometry = {
  * `boundary` is the index of the pane before the sash.
  */
 export function positionOf(pointer: number, geometry: Geometry, boundary: number): number {
-  return (pointer - geometry.start - boundary * geometry.sash - geometry.sash / 2) / geometry.extent;
+  return (
+    (pointer - geometry.start - boundary * geometry.sash - geometry.sash / 2) / geometry.extent
+  );
 }
 
 /** The shares as a sash drag or key would leave them: within the minimum for the extent, the two panes beside the sash given what they had together. */
-export function sharesAfter(ratios: readonly number[], boundary: number, position: number, extent: number): readonly number[] {
-  const min = minRatio(extent, ratios.length);
+export function sharesAfter(
+  ratios: readonly number[],
+  boundary: number,
+  position: number,
+  extent: number,
+  least?: number,
+): readonly number[] {
+  const min = minRatio(extent, ratios.length, least);
   return moveBoundary(fitRatios(ratios, min), boundary, position, min);
 }
 
 /** The share of the whole at a boundary's centre: the shares before it, plus the share of the pane before it. */
-export const boundaryOf = (ratios: readonly number[], boundary: number): number => ratios.slice(0, boundary + 1).reduce((total, one) => total + one, 0);
+export const boundaryOf = (ratios: readonly number[], boundary: number): number =>
+  ratios.slice(0, boundary + 1).reduce((total, one) => total + one, 0);
 
-export type SashKey = { readonly key: string; readonly shiftKey: boolean; readonly altKey: boolean; readonly ctrlKey: boolean; readonly metaKey: boolean; readonly isComposing?: boolean | undefined; readonly preventDefault: () => void };
+export type SashKey = {
+  readonly key: string;
+  readonly shiftKey: boolean;
+  readonly altKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly metaKey: boolean;
+  readonly isComposing?: boolean | undefined;
+  readonly preventDefault: () => void;
+};
 
 export type SashPointer = {
   readonly button: number;
@@ -44,7 +69,10 @@ export type SashPointer = {
   readonly clientX: number;
   readonly clientY: number;
   readonly preventDefault: () => void;
-  readonly currentTarget: { setPointerCapture?: ((id: number) => void) | undefined; readonly focus: (options?: FocusOptions) => void };
+  readonly currentTarget: {
+    setPointerCapture?: ((id: number) => void) | undefined;
+    readonly focus: (options?: FocusOptions) => void;
+  };
 };
 
 /** Where a sash is now: the tool it divides, the pane before it and the axis the panes lie on. It is asked at the start of each gesture and each key, never kept: the same sash (the one before a pane) is between other panes after a split or a close. */
@@ -81,17 +109,21 @@ type Drag = Place & {
   readonly pointerId: number;
   geometry: Geometry;
   readonly ratios: readonly number[];
+  readonly least: number | undefined;
   raw: number;
   applied: readonly number[] | undefined;
   dirty: boolean;
   frame: number;
 };
 
-const groupOf = (store: PanelStore, tool: ToolId) => (Object.hasOwn(store.getSnapshot().panes, tool) ? store.getSnapshot().panes[tool] : undefined);
+const groupOf = (store: PanelStore, tool: ToolId) => paneGroupOf(store.getSnapshot(), tool);
 
 export function createSash({ store, place, geometry, panes, marked }: SashOptions): Sash {
   let drag: Drag | null = null;
-  const coordinate = (event: { readonly clientX: number; readonly clientY: number }, axis: PaneAxis): number => (axis === 'row' ? event.clientX : event.clientY);
+  const coordinate = (
+    event: { readonly clientX: number; readonly clientY: number },
+    axis: PaneAxis,
+  ): number => (axis === 'row' ? event.clientX : event.clientY);
 
   const write = (session: Drag): void => {
     session.frame = 0;
@@ -101,7 +133,13 @@ export function createSash({ store, place, geometry, panes, marked }: SashOption
 
     session.dirty = false;
     const { boundary } = session;
-    const shares = sharesAfter(session.ratios, boundary, positionOf(session.raw, session.geometry, boundary), session.geometry.extent);
+    const shares = sharesAfter(
+      session.ratios,
+      boundary,
+      positionOf(session.raw, session.geometry, boundary),
+      session.geometry.extent,
+      session.least,
+    );
     if (session.applied?.[boundary] === shares[boundary]) {
       return;
     }
@@ -147,7 +185,9 @@ export function createSash({ store, place, geometry, panes, marked }: SashOption
     const final = raw ?? session.raw;
     // The window may have changed while the pointer was down: the shares committed are read against the deck as it is when the pointer is released (its start and its length), as the panel splitter reads the window's height again then.
     const now = geometry() ?? session.geometry;
-    const answer = commit ? store.moveSash(tool, boundary, positionOf(final, now, boundary), now.extent) : undefined;
+    const answer = commit
+      ? store.moveSash(tool, boundary, positionOf(final, now, boundary), now.extent)
+      : undefined;
     // A commit that changed the shares is drawn by React in a moment, and the deck hands the inline value back then; any other end gives it back here.
     if (answer?.status !== 'done') {
       clear(boundary);
@@ -160,11 +200,28 @@ export function createSash({ store, place, geometry, panes, marked }: SashOption
       const here = place();
       const { tool, boundary, axis } = here;
       const group = groupOf(store, tool);
-      if (drag !== null || event.button !== 0 || !event.isPrimary || measured === null || group === undefined || boundary + 1 >= group.panes.length) {
+      if (
+        drag !== null ||
+        event.button !== 0 ||
+        !event.isPrimary ||
+        measured === null ||
+        group === undefined ||
+        boundary + 1 >= group.panes.length
+      ) {
         return;
       }
 
-      drag = { ...here, pointerId: event.pointerId, geometry: measured, ratios: group.ratios, raw: coordinate(event, axis), applied: undefined, dirty: false, frame: 0 };
+      drag = {
+        ...here,
+        pointerId: event.pointerId,
+        geometry: measured,
+        ratios: group.ratios,
+        least: group.min,
+        raw: coordinate(event, axis),
+        applied: undefined,
+        dirty: false,
+        frame: 0,
+      };
       // WebKit starts a selection on the first move whatever `user-select` the handle has, so the press is cancelled; the focus a press gives is given by hand.
       event.preventDefault();
       event.currentTarget.focus({ preventScroll: true });
@@ -201,7 +258,13 @@ export function createSash({ store, place, geometry, panes, marked }: SashOption
       end(false, undefined);
     },
     key: (event) => {
-      if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing === true || drag !== null) {
+      if (
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.isComposing === true ||
+        drag !== null
+      ) {
         return;
       }
 

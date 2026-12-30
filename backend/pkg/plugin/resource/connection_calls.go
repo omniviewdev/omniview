@@ -2,8 +2,10 @@ package resource
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
+	"time"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -11,7 +13,7 @@ import (
 // connectionCallKey names the connection of one plugin that a start or stop
 // call works on. It deliberately does not name a provider generation: a call
 // that outlives its generation keeps its connection until its plugin call
-// returns, as it did while it held profilesMu.
+// returns, as it did while it held the plugin's profile lock.
 type connectionCallKey struct {
 	plugin     string
 	connection string
@@ -37,7 +39,7 @@ const (
 )
 
 // connectionCalls registers the connection start and stop calls that run
-// without profilesMu, and orders them against the profile transactions of the
+// without the profile lock of their plugin, and orders them against the profile transactions of the
 // same plugin. Its mutex is a leaf: nothing else is acquired while it is held.
 //
 // Ordering. Starts and stops of different connections of a plugin overlap
@@ -65,8 +67,8 @@ const (
 //
 //   - Safe, because they never wait for a registered call: every exported
 //     controller path not listed below, ListConnectionProfiles among them (it
-//     takes profilesMu only to read), and the start or stop of a connection of
-//     another plugin.
+//     takes the profile lock only to read), and the start or stop of a
+//     connection of another plugin.
 //   - Safe with the mark of the call, because a profile transaction of P that
 //     waits for the call holds back the new calls of P that have no mark: the
 //     start or stop of another connection of P.
@@ -83,16 +85,15 @@ const (
 // and always for OnPluginStart, it waits for the registered calls until its own
 // context ends.
 //
-// What ends with the caller's context, and what does not. The wait for a
-// registered call holds no lock and ends with the context. The plain
-// profilesMu.Lock that every start, stop and profile transaction takes first,
-// and takes again after each wake-up, does not: sync.Mutex cannot be waited on
-// with a context, so a caller whose context has ended keeps waiting there until
-// the holder unlocks. The holders that matter keep profilesMu across their own
-// plugin calls: a profile transaction, discovery (LoadConnections and the watch
-// refresh) and ListConnectionProfiles (its NativeConnections call). A start or
-// stop whose context was cancelled returns only after such a plugin call
-// returns, as it did before the registry existed.
+// The profile lock. Every start, stop and profile transaction of a plugin takes
+// the plugin's profile lock first, and takes it again after each wake-up. There
+// is one for each plugin (profileLocks), and the holders that matter keep it
+// across their own plugin calls: a profile transaction, discovery
+// (LoadConnections and the watch refresh) and ListConnectionProfiles (its
+// NativeConnections call). So a plugin that is slow to answer one of those holds
+// up its own starts and stops, and nothing of another plugin. What it lists is
+// waited for no longer than listingTimeout, and every wait, for the lock as for a
+// registered call, ends with the context of its caller.
 type connectionCalls struct {
 	mu     sync.Mutex
 	active map[connectionCallKey]struct{}
@@ -300,23 +301,124 @@ func connectionCallReentry() error {
 			"so it can never finish. Call it from outside the start or stop, or use a read operation instead.")
 }
 
-// connectionCall is one connection start or stop. It holds profilesMu from
-// beginConnectionCall until releaseProfiles, and its connection until end.
+// profileLocks are the profile locks, one for each plugin, so that a plugin that is slow to answer under its own holds up no
+// other. A lock is there while somebody holds it or waits for it, whatever process of the plugin that is about: none is left of an
+// id that is no plugin's. The mutex is a leaf: nothing else is acquired while it is held.
+type profileLocks struct {
+	mu sync.Mutex
+	of map[string]*profileLock
+	// listingWait is how long a plugin has to say what its connections are under its lock; zero is [listingTimeout].
+	listingWait time.Duration
+	// startWait is how long the start of a plugin waits for its first list; zero is [listingStartWait].
+	startWait time.Duration
+}
+
+type profileLock struct {
+	locks    *profileLocks
+	pluginID string
+	// held holds its one value while the lock is taken: a channel, so that who waits for it can give up.
+	held chan struct{}
+	// users are who holds the lock or waits for it, under locks.mu; wanted are those of them that a patient ask gives way
+	// to, and yield ends the ask that holds it, where one does.
+	users, wanted int
+	yield         context.CancelCauseFunc
+}
+
+// yieldKey marks a context as of a patient ask.
+type yieldKey struct{}
+
+// errGaveWay is why a patient ask ended: somebody else wanted the profile lock that it held.
+var errGaveWay = errors.New("the ask gave way to another that wants the lock")
+
+// patiently is ctx for an ask that is given longer than any other has: it holds the plugin's profile lock only while nobody
+// else wants it, so that a person's call does not wait for a plugin that does not answer. It ends then, with errGaveWay.
+func patiently(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	return context.WithValue(ctx, yieldKey{}, cancel), func() { cancel(context.Canceled) }
+}
+
+// take takes the profile lock of the plugin. A lock that is free is taken whatever became of ctx; the wait for one that is not
+// ends with ctx.
+func (locks *profileLocks) take(ctx context.Context, pluginID string) (*profileLock, error) {
+	yield, _ := ctx.Value(yieldKey{}).(context.CancelCauseFunc)
+	locks.mu.Lock()
+	lock := locks.of[pluginID]
+	if lock == nil {
+		if locks.of == nil {
+			locks.of = make(map[string]*profileLock)
+		}
+		lock = &profileLock{locks: locks, pluginID: pluginID, held: make(chan struct{}, 1), users: 0, wanted: 0, yield: nil}
+		locks.of[pluginID] = lock
+	}
+	lock.users++
+	if yield == nil {
+		lock.wanted++
+		if lock.yield != nil {
+			lock.yield(errGaveWay)
+		}
+	}
+	locks.mu.Unlock()
+	select {
+	case lock.held <- struct{}{}:
+	default:
+		select {
+		case lock.held <- struct{}{}:
+		case <-ctx.Done():
+			lock.leave(yield == nil)
+			return nil, ctx.Err()
+		}
+	}
+	if yield != nil {
+		locks.mu.Lock()
+		defer locks.mu.Unlock()
+		lock.yield = yield
+		if lock.wanted > 0 {
+			yield(errGaveWay)
+		}
+	}
+	return lock, nil
+}
+
+func (lock *profileLock) release() {
+	lock.locks.mu.Lock()
+	patient := lock.yield != nil
+	lock.yield = nil
+	lock.locks.mu.Unlock()
+	<-lock.held
+	lock.leave(!patient)
+}
+
+// leave is one user less; wanted says one that a patient ask gives way to.
+func (lock *profileLock) leave(wanted bool) {
+	lock.locks.mu.Lock()
+	defer lock.locks.mu.Unlock()
+	lock.users--
+	if wanted {
+		lock.wanted--
+	}
+	if lock.users == 0 {
+		delete(lock.locks.of, lock.pluginID)
+	}
+}
+
+// connectionCall is one connection start or stop. It holds its plugin's profile
+// lock from beginConnectionCall until releaseProfiles, and its connection until
+// end.
 type connectionCall struct {
-	ctrl    *controller
-	key     connectionCallKey
-	holding bool
+	ctrl *controller
+	key  connectionCallKey
+	// held is the profile lock while the call holds it.
+	held *profileLock
 }
 
 // beginConnectionCall registers a start or stop of one connection. It waits for
 // an earlier call on the same connection and, unless ctx is marked with a
 // registered call of the same plugin, for the profile transactions that wait for
-// the plugin (see connectionCalls). It returns with profilesMu held so the
-// caller can run its pre-call checks and fences atomically with respect to
-// profile transactions. The waits for calls and transactions hold no lock and
-// end with ctx. The plain profilesMu.Lock before them does not end with ctx (see
-// connectionCalls). A ctx marked with the call it would wait for gets
-// connectionCallReentry instead.
+// the plugin (see connectionCalls). It returns with the plugin's profile lock
+// held so the caller can run its pre-call checks and fences atomically with
+// respect to profile transactions. Every wait, for the lock too, ends with ctx.
+// A ctx marked with the call it would wait for gets connectionCallReentry
+// instead.
 // The returned context is marked with the new call and is the one to hand to the
 // provider. The caller must run end, and should run releaseProfiles before its
 // first plugin call so that the lock is not held across it.
@@ -326,12 +428,15 @@ func (c *controller) beginConnectionCall(
 	key := connectionCallKey{plugin: pluginID, connection: connectionID}
 	inside := insideConnectionCall(ctx)
 	for {
-		c.profilesMu.Lock()
+		lock, err := c.profiles.take(ctx, pluginID)
+		if err != nil {
+			return ctx, nil, err
+		}
 		wake, answer := c.calls.begin(key, inside)
 		if answer == verdictProceed {
-			return WithinConnectionCall(ctx, pluginID, connectionID), &connectionCall{ctrl: c, key: key, holding: true}, nil
+			return WithinConnectionCall(ctx, pluginID, connectionID), &connectionCall{ctrl: c, key: key, held: lock}, nil
 		}
-		c.profilesMu.Unlock()
+		lock.release()
 		if answer == verdictReentry {
 			return ctx, nil, connectionCallReentry()
 		}
@@ -343,15 +448,15 @@ func (c *controller) beginConnectionCall(
 	}
 }
 
-// releaseProfiles releases profilesMu. It is safe to call more than once.
+// releaseProfiles releases the profile lock. It is safe to call more than once.
 func (call *connectionCall) releaseProfiles() {
-	if call.holding {
-		call.holding = false
-		call.ctrl.profilesMu.Unlock()
+	if call.held != nil {
+		call.held.release()
+		call.held = nil
 	}
 }
 
-// end releases profilesMu if it is still held, then the connection. Run it
+// end releases the profile lock if it is still held, then the connection. Run it
 // after the call's other cleanup so that the next call on the connection starts
 // from a fully released state.
 func (call *connectionCall) end() {
@@ -359,35 +464,36 @@ func (call *connectionCall) end() {
 	call.ctrl.calls.end(call.key)
 }
 
-// lockProfilesQuiescent takes profilesMu once no start or stop of the plugin is
-// registered, and returns with the lock held. Profile transactions use it
-// because a start or stop runs its plugin calls without profilesMu: the
-// transaction must not overlap them. A transaction that has to wait takes its
-// place in line: new starts and stops of the plugin wait behind it, and the
-// transactions of the plugin run in the order in which they began to wait (see
-// connectionCalls). The wait for the registered calls holds no lock and ends
-// with ctx, in which case profilesMu is not held and the place in line is given
-// up. The plain profilesMu.Lock before and after it does not end with ctx (see
-// connectionCalls). A ctx marked with a registered call of the plugin gets
-// connectionCallReentry instead of a wait for that call.
-func (c *controller) lockProfilesQuiescent(ctx context.Context, pluginID string) error {
+// lockProfilesQuiescent takes the profile lock of the plugin once no start or
+// stop of it is registered, and returns it held: the caller releases it. Profile
+// transactions use it because a start or stop runs its plugin calls without the
+// lock: the transaction must not overlap them. A transaction that has to wait
+// takes its place in line: new starts and stops of the plugin wait behind it,
+// and the transactions of the plugin run in the order in which they began to
+// wait (see connectionCalls). Every wait ends with ctx, in which case the lock is
+// not held and the place in line is given up. A ctx marked with a registered
+// call of the plugin gets connectionCallReentry instead of a wait for that call.
+func (c *controller) lockProfilesQuiescent(ctx context.Context, pluginID string) (*profileLock, error) {
 	inside := insideConnectionCall(ctx)
 	wait := &transactionWait{plugin: pluginID}
 	defer c.calls.leave(wait)
 	for {
-		c.profilesMu.Lock()
+		lock, err := c.profiles.take(ctx, pluginID)
+		if err != nil {
+			return nil, err
+		}
 		wake, answer := c.calls.quiesce(wait, inside)
 		if answer == verdictProceed {
-			return nil
+			return lock, nil
 		}
-		c.profilesMu.Unlock()
+		lock.release()
 		if answer == verdictReentry {
-			return connectionCallReentry()
+			return nil, connectionCallReentry()
 		}
 		select {
 		case <-wake:
 		case <-ctx.Done():
-			return ctx.Err()
+			return nil, ctx.Err()
 		}
 	}
 }

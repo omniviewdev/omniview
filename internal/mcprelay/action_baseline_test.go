@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	hostactions "github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
@@ -99,6 +100,17 @@ func (s *actionBaselineSource) GetActions(_ context.Context, _ resourcev2.Access
 	return s.actions[resourceType], nil
 }
 
+func (s *actionBaselineSource) Features(ctx context.Context) (resourcev2.FeatureSet, error) {
+	return preparedFeatures(ctx, struct {
+		*actionBaselineSource
+		noFeatures
+	}{actionBaselineSource: s})
+}
+
+func (*actionBaselineSource) ActionPrepared(context.Context, resourcev2.ActionRequest, resourcev2.ResourceType) (resourcev2.Value, error) {
+	panic("a listing ran an action")
+}
+
 func actionBaselineController(tb testing.TB, source *actionBaselineSource) resource.Controller {
 	tb.Helper()
 	state := appstate.NewTestService(tb)
@@ -147,6 +159,10 @@ func (s *actionBaselineSnapshot) ResolveToolTarget(_ context.Context, _ string, 
 
 func (s *actionBaselineSnapshot) ObserveActions(_ context.Context, _ string, _ resourcev2.AccessRoute, resourceType string) ([]sdkaction.Descriptor, hostactions.ActionObservation, error) {
 	return s.actions[resourceType], hostactions.ActionObservation{}, nil
+}
+
+func (s *actionBaselineSnapshot) ListTypeActions(_ context.Context, _ string, _ resourcev2.AccessRoute, resourceType string) ([]sdkaction.Descriptor, error) {
+	return s.actions[resourceType], nil
 }
 
 func BenchmarkActionBaselineMCPProjection(b *testing.B) {
@@ -252,7 +268,7 @@ func benchmarkMCPProjection(b *testing.B, source *actionBaselineSource) {
 }
 
 func actionBaselineGroupList(relay *Relay, configured map[string][]string) []ToolInfo {
-	catalog := withListConnections(relay.resourceGroupCatalog(configured, nil))
+	catalog := withListConnections(relay.resourceGroupCatalog(configured))
 	finalizeCatalog(catalog)
 	return catalog
 }
@@ -281,6 +297,18 @@ func actionBaselineDecodeCatalog(tb testing.TB, result *mcp.CallToolResult) ([]r
 	return catalog.Tools, len(payload)
 }
 
+// actionBaselineCatalogCut is the notice of a catalog answer that left tools out, or nil for one that is whole.
+func actionBaselineCatalogCut(tb testing.TB, result *mcp.CallToolResult) *cutNotice {
+	tb.Helper()
+	var catalog struct {
+		Cut *cutNotice `json:"cut"`
+	}
+	payload, ok := result.StructuredContent.(json.RawMessage)
+	require.True(tb, ok, "catalog payload type %T", result.StructuredContent)
+	require.NoError(tb, json.Unmarshal(payload, &catalog))
+	return catalog.Cut
+}
+
 func BenchmarkActionBaselineGroupedDiscovery(b *testing.B) {
 	configured := map[string][]string{actionBaselinePlugin: {actionBaselineConnection}}
 	b.Run("ToolList", func(b *testing.B) {
@@ -299,11 +327,12 @@ func BenchmarkActionBaselineGroupedDiscovery(b *testing.B) {
 		// and encodes its response. The provider has no connection lifecycle,
 		// and no network, MCP transport, or relay policy runs here.
 		source := newActionBaselineSource(b)
-		relay := &Relay{connections: actionBaselineController(b, source)}
+		relay := &Relay{connections: actionBaselineController(b, source), authority: openAuthority()}
 		tool := actionBaselineDiscoverTool(b, actionBaselineGroupList(relay, configured))
 		connection := &sdktypes.Connection{ID: actionBaselineConnection}
 		args := []byte(`{"operation":"catalog","arguments":{}}`)
-		ctx := invocation.HostContext(b.Context())
+		// The reply is what an agent gets at the most that a person can allow: the catalog is cut to it.
+		ctx := agentout.WithResponseBytes(invocation.HostContext(b.Context()), agentout.MaxResponseBytes)
 		result, err := relay.dispatchResourceGroup(ctx, tool, connection, args)
 		require.NoError(b, err)
 		require.False(b, result.IsError, "%v", result.Content)
@@ -316,7 +345,8 @@ func BenchmarkActionBaselineGroupedDiscovery(b *testing.B) {
 			}
 		}
 		catalog, responseBytes := actionBaselineDecodeCatalog(b, result)
-		require.Len(b, catalog, actionBaselineActions)
+		require.NotEmpty(b, catalog)
+		require.LessOrEqual(b, len(catalog), actionBaselineActions)
 		b.ReportMetric(float64(len(catalog)), "actions/op")
 		b.ReportMetric(float64(responseBytes), "response-B/op")
 		b.ReportMetric(float64(source.catalogReads.Load()-catalogBefore)/float64(b.N), "catalog-reads/op")
@@ -363,7 +393,7 @@ func TestActionBaselineGroupedDiscovery(t *testing.T) {
 	stream.ID, stream.Streaming = "restart-stream", true
 	source.actions[firstType] = append(source.actions[firstType], stream)
 	ctrl := actionBaselineController(t, source)
-	relay := &Relay{connections: ctrl}
+	relay := &Relay{connections: ctrl, authority: openAuthority()}
 	groups := actionBaselineGroupList(relay, map[string][]string{route.PluginID: {route.Route.Connection}})
 	var names []string
 	for _, tool := range groups {
@@ -382,9 +412,33 @@ func TestActionBaselineGroupedDiscovery(t *testing.T) {
 
 	tool := actionBaselineDiscoverTool(t, groups)
 	connection := &sdktypes.Connection{ID: route.Route.Connection}
-	result, err := relay.dispatchResourceGroup(ctx, tool, connection, []byte(`{"operation":"catalog","arguments":{}}`))
+	// The catalog is the largest answer there is: even at the most that a person can allow, 500 actions do not fit one reply. A call that
+	// names a resource type gets that type's tools first, whole, so the types asked for one by one are the whole catalog.
+	largest := agentout.WithResponseBytes(ctx, agentout.MaxResponseBytes)
+	result, err := relay.dispatchResourceGroup(largest, tool, connection, []byte(`{"operation":"catalog","arguments":{}}`))
 	require.NoError(t, err)
-	catalog, _ := actionBaselineDecodeCatalog(t, result)
+	listed, _ := actionBaselineDecodeCatalog(t, result)
+	cut := actionBaselineCatalogCut(t, result)
+	require.NotNil(t, cut, "500 actions are more than the most a reply holds")
+	require.True(t, cut.Truncated)
+	require.Equal(t, actionBaselineActions-len(listed), cut.Omitted)
+	require.Equal(t, agentout.MaxResponseBytes, cut.Budget.ResponseBytes)
+	var catalog []resourceGroupDescriptor
+	for _, descriptor := range source.catalog.Types {
+		result, err = relay.dispatchResourceGroup(largest, tool, connection,
+			[]byte(`{"operation":"catalog","resource_type":`+strconv.Quote(descriptor.Type)+`,"arguments":{}}`))
+		require.NoError(t, err)
+		answer, _ := actionBaselineDecodeCatalog(t, result)
+		var ofType int
+		for _, item := range answer {
+			if item.ResourceType != descriptor.Type {
+				break
+			}
+			ofType++
+		}
+		require.Equal(t, actionBaselineActionsPerType, ofType, "the tools of the requested type come first and whole")
+		catalog = append(catalog, answer[:ofType]...)
+	}
 	require.Len(t, catalog, actionBaselineActions)
 	want := make(map[string]string, actionBaselineActions)
 	for resourceType, actions := range source.actions {
@@ -427,4 +481,13 @@ func TestActionBaselineGroupedDiscovery(t *testing.T) {
 	require.NoError(t, resolved.Validate(args))
 	delete(params, "reason")
 	require.Error(t, resolved.Validate(args))
+}
+
+// openAuthority is the authority of a relay that is on, with every tool.
+func openAuthority() *Authority {
+	cfg := DefaultConfig("baseline")
+	cfg.Enabled, cfg.Global.Preset = true, hostactions.PresetAll
+	authority := NewAuthority()
+	authority.UpdatePolicy(cfg)
+	return authority
 }

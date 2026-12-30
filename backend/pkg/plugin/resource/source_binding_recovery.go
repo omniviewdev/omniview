@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"errors"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -29,7 +30,8 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	sc.mu.Lock()
 	sc.ctrl.pluginsMu.RLock()
 	current := sc.bindingRecoveryCurrentLocked(s, generation, epoch)
-	if !current || sc.sessions[s.key] != s || s.closed {
+	if !current || sc.sessions[s.key] != s || s.closed || s.objectRetired {
+		// A retired object session is never bound again (retireObjectReadLocked).
 		sc.ctrl.pluginsMu.RUnlock()
 		sc.mu.Unlock()
 		s.mu.Unlock()
@@ -52,7 +54,7 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 		}
 	}
 	if len(interests) == 0 {
-		// Neither a lingering session nor a terminal native reservation owns a replacement.
+		// Neither an idle session nor a terminal native reservation owns a replacement.
 		sc.removeSessionLocked(s)
 		sc.mu.Unlock()
 		s.mu.Unlock()
@@ -65,7 +67,7 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	ctx := context.WithValue(context.WithoutCancel(oldCtx), sourceEpochKey{}, sourceEpochSnapshot{Connection: target.Route.Connection, Epoch: epoch})
 	admission, catalog, err := sc.ctrl.routeCatalog(ctx, s.pluginID, target.Route)
 	if err == nil {
-		err = sc.observeConnectionPolicies(ctx, s.pluginID, target.Route, catalog, admission)
+		err = sc.observeConnectionPolicies(ctx, s.pluginID, target.Route, catalog, admission.catalogAdmission)
 	}
 	if err == nil {
 		var authority AuthorityResolution
@@ -78,7 +80,7 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 			target.Authority = authority.Authority
 		}
 	}
-	var retired []*sourceInterest
+	var retired, refused []*sourceInterest
 	for _, interest := range interests {
 		if err != nil {
 			break
@@ -89,7 +91,19 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 		if closed {
 			continue
 		}
-		if observed, pinned := interest.ctx.Value(observationKey{}).(Observation); pinned && observed.admission != admission {
+		if observed, pinned := interest.ctx.Value(observationKey{}).(Observation); pinned && observed.admission != admission.catalogAdmission {
+			retired = append(retired, interest)
+			continue
+		}
+		if interest.part != nil && interest.part.object != nil {
+			if address := interest.part.object.reference.Address; address.Provider != target.Provider || address.Authority != target.Authority {
+				// The list is read on under its new authority. The object that the reader names is not of it, which the reader is told when it opens its binding again.
+				retired = append(retired, interest)
+				continue
+			}
+		}
+		if interest.part != nil && interest.part.named != nil && (interest.target.Provider != target.Provider || interest.target.Authority != target.Authority) {
+			// The rows that it names are of the former authority too (namedRowKeys).
 			retired = append(retired, interest)
 			continue
 		}
@@ -97,8 +111,8 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 		// replacement. Every original operation must admit the actual target. A
 		// reader that its own principal refuses leaves the session alone: its
 		// interest is retired with its views, and the other readers keep reading.
-		if admitErr := s.admitReader(context.WithoutCancel(interest.ctx), interest.operation, readTarget(s.pluginID, target)); admitErr != nil {
-			retired = append(retired, interest)
+		if admitErr := s.admitReader(context.WithoutCancel(interest.ctx), interest.operation, target); admitErr != nil {
+			refused = append(refused, interest)
 		}
 	}
 	updates := "none"
@@ -111,14 +125,15 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	var cancel context.CancelFunc
 	var nextMode string
 	if err == nil {
-		opener, nextGeneration, nextCtx, cancel, nextMode, err = sc.prepare(ctx, s.pluginID, target, updates)
+		opener, nextGeneration, nextCtx, cancel, nextMode, err = sc.prepare(ctx, s.pluginID, target, updates, s.object)
 	}
 	s.mu.Lock()
 	sc.mu.Lock()
 	sc.ctrl.pluginsMu.RLock()
 	current = sc.bindingRecoveryCurrentLocked(s, generation, epoch)
 	sc.ctrl.pluginsMu.RUnlock()
-	if !current || sc.sessions[s.key] != s || s.closed {
+	// A retirement while the recovery ran unlocked kept the session's captured epoch and key entry, so it is checked again here.
+	if !current || sc.sessions[s.key] != s || s.closed || s.objectRetired {
 		// Another recovery replaced this one, or the session is gone: what this one found is about a binding that is not the session's, and retires nobody.
 		sc.mu.Unlock()
 		s.mu.Unlock()
@@ -129,7 +144,10 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	}
 	// The readers that their own principals refuse leave with their views, in the step that finds the recovery current, so that no reader of a binding that is not the
 	// current one is retired, and no view of a retired reader is published after (retireReadersLocked).
-	retiredViews := sc.retireReadersLocked(s, retired)
+	for _, interest := range refused {
+		interest.refused = true
+	}
+	retiredViews := sc.retireReadersLocked(s, append(retired, refused...))
 	if !sc.hasRecoveryInterestsLocked(s) {
 		empty := !sc.hasInterestsLocked(s)
 		if empty {
@@ -148,19 +166,24 @@ func (sc *sourceCoordinator) recoverBindingSession(s *sourceSession, generation 
 	}
 	if err == nil {
 		nextBinding, _ := nextCtx.Value(sourceBindingKey{}).(sourceBinding)
-		key := boundSourceKey(s.pluginID, s.audience, target, nextMode, nextBinding, s.viewKey, s.object)
+		key := boundSourceKey(s.pluginID, s.audience, target, nextMode, nextBinding, s.selection, s.object)
 		if existing := sc.sessions[key]; existing != nil && existing != s {
 			err = resourcev2.NewError("RESET_REQUIRED", "A source session already exists for the new binding.")
 		} else {
 			delete(sc.sessions, s.key)
 			s.key = key
+			s.superseded = false
 			sc.sessions[key] = s
 			s.rebindLocked(target, opener, nextGeneration, nextCtx, cancel, nextMode)
 			cancel = nil
 		}
 	}
 	if err != nil {
-		s.rebindFailedLocked(err)
+		if errors.Is(err, errObjectReadChanged) {
+			s.retireObjectReadLocked()
+		} else {
+			s.rebindFailedLocked(err)
+		}
 		s.ctx = context.WithValue(s.ctx, sourceRecoveryFailureKey{}, sourceRecoveryFailure{epoch: epoch, message: s.status.Error.Message})
 	}
 	sc.mu.Unlock()

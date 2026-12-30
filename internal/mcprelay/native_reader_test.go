@@ -3,6 +3,8 @@ package mcprelay
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,15 +15,16 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/graphtools"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
+	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 // The graph family is a host family that reads through the hub, names the operations it asks the boundary to admit, and lets go of what it holds when a session ends.
 var (
-	_ HostTools    = (*graphtools.Family)(nil)
-	_ SessionEnder = (*graphtools.Family)(nil)
+	_ toolcatalog.HostTools    = (*graphtools.Family)(nil)
+	_ toolcatalog.SessionEnder = (*graphtools.Family)(nil)
 )
 
 const (
@@ -37,8 +40,8 @@ type nativeFamily struct {
 func (f *nativeFamily) ID() string              { return ident.HostPlugin }
 func (f *nativeFamily) Name() string            { return "Omniview" }
 func (f *nativeFamily) Subscribe(func()) func() { return func() {} }
-func (f *nativeFamily) Tools() []actions.MCPHostTool {
-	return []actions.MCPHostTool{{
+func (f *nativeFamily) Tools() []toolcatalog.HostTool {
+	return []toolcatalog.HostTool{{
 		NativeOperations: []string{"graphquery.Neighbourhood", "graphquery.Watch"},
 		Descriptor: sdkaction.Descriptor{
 			ID: nativeReadID, Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead,
@@ -48,20 +51,20 @@ func (f *nativeFamily) Tools() []actions.MCPHostTool {
 				"connection": {Type: sdkaction.SchemaString},
 			}, "operation"),
 		},
-		Handler: func(ctx context.Context, arguments json.RawMessage) (actions.MCPHostResult, error) {
+		Handler: func(ctx context.Context, arguments json.RawMessage) (toolcatalog.HostResult, error) {
 			var request struct {
 				Operation  string `json:"operation"`
 				Plugin     string `json:"plugin"`
 				Connection string `json:"connection"`
 			}
 			if err := json.Unmarshal(arguments, &request); err != nil {
-				return actions.MCPHostResult{}, err
+				return toolcatalog.HostResult{}, err
 			}
 			said, outcome := "admitted", sdkaction.OutcomeSucceeded
 			if _, err := f.boundary.Admit(ctx, request.Operation, invocation.Target{Provider: request.Plugin, Connection: request.Connection}); err != nil {
 				said, outcome = "refused", sdkaction.OutcomeDenied
 			}
-			return actions.MCPHostResult{Result: sdktools.TextResult(said), Outcome: outcome}, nil
+			return toolcatalog.HostResult{Reply: textReply(said), Outcome: outcome}, nil
 		},
 	}}
 }
@@ -70,17 +73,22 @@ func (f *nativeFamily) Tools() []actions.MCPHostTool {
 // connection that the settings block. The call is audited with the session that made it.
 func TestAHostFamilysDeclaredOperationsAreAdmittedAgainstTheSessionsSettings(t *testing.T) {
 	family := &nativeFamily{}
-	h := hostHarness(t, family, nil)
+	h := hostHarness(t, family, nil, func(o *Options) {
+		hub, ok := o.Connections.(*hubFake)
+		require.True(t, ok)
+		hub.connections = map[string][]sdktypes.Connection{"kubernetes": {{ID: "prod"}, {ID: "staging"}}}
+	})
 	family.boundary = invocation.NewBoundary(h.relay.authority)
 	require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "prod", AccessBlocked))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "prod", actions.AccessBlocked))
+	rediscover(h.relay)
 	session := h.connect(t, nil)
 	events := captureRelayAudit(h.relay)
 
 	ask := func(operation, plugin, connection string) string {
 		text, isError := callText(t, session, nativeReadName, map[string]any{"operation": operation, "plugin": plugin, "connection": connection})
 		require.False(t, isError, text)
-		return text
+		return dataIn(t, text)
 	}
 	require.Equal(t, "admitted", ask("graphquery.Neighbourhood", "kubernetes", "staging"))
 	require.Equal(t, "refused", ask("graphquery.Neighbourhood", "kubernetes", "prod"), "a connection the settings block")
@@ -108,7 +116,7 @@ func TestAHostFamilysDeclaredOperationsAreAdmittedAgainstTheSessionsSettings(t *
 func TestGraphAuditRecordsMalformedAndDisabledAttemptsWithoutArguments(t *testing.T) {
 	family := graphtools.New(graphtools.Config{Reads: idleReads{}})
 	h := hostHarness(t, family, nil)
-	catalog, _ := hostCatalog([]HostTools{family})
+	catalog, _ := catalogOf([]toolcatalog.HostTools{family})
 	var find ToolInfo
 	for _, tool := range catalog {
 		if tool.MCPName == "omniview_graph_find" {
@@ -138,7 +146,7 @@ func TestGraphAuditRecordsMalformedAndDisabledAttemptsWithoutArguments(t *testin
 
 func TestGraphFindCannotAdmitActionRuns(t *testing.T) {
 	family := graphtools.New(graphtools.Config{Reads: idleReads{}})
-	catalog, _ := hostCatalog([]HostTools{family})
+	catalog, _ := catalogOf([]toolcatalog.HostTools{family})
 	a, _ := reachFixture(t)
 	a.UpdateCatalog(catalog)
 	session := openSession(t, a)
@@ -163,7 +171,7 @@ func TestGraphFindCannotAdmitActionRuns(t *testing.T) {
 // A tool that declares two operations, as the changes tool does for its window and its follow, is certified for a whole population in each of them, and in none that it did not declare.
 func TestGraphPopulationIsCertifiedForEachOperationAToolDeclares(t *testing.T) {
 	family := graphtools.New(graphtools.Config{Reads: idleReads{}})
-	catalog, _ := hostCatalog([]HostTools{family})
+	catalog, _ := catalogOf([]toolcatalog.HostTools{family})
 	a, _ := reachFixture(t)
 	a.UpdateCatalog(catalog)
 	session := openSession(t, a)
@@ -190,6 +198,61 @@ func TestGraphPopulationIsCertifiedForEachOperationAToolDeclares(t *testing.T) {
 	t.Fatal("no graph changes tool")
 }
 
+// Each tool of the graph family is admitted for the operations it declares and certified for a whole population in each, and for no other operation of the hub: the table is the whole of what an
+// agent may ask the hub through the relay. The linked list and the statement are each the operation of one tool, and the dependents of a resource and the information of the history are the
+// operation of none. The hub requires the certificate of a whole population before it counts what a resource is linked to for an agent, and before it plans a statement for one.
+func TestEachGraphToolIsAdmittedForItsOwnOperationsAndNoOther(t *testing.T) {
+	declared := map[string][]string{
+		"neighbourhood": {graphquery.OperationNeighbourhood},
+		"linked":        {graphquery.OperationLinked},
+		"path":          {graphquery.OperationPath},
+		"explain":       {graphquery.OperationExplain},
+		"diff":          {graphquery.OperationDiff},
+		"changes":       {graphquery.OperationChanges, graphquery.OperationWatch},
+		"history":       {graphquery.OperationHistory},
+		"find":          {graphquery.OperationFind},
+		"catalog":       {graphquery.OperationCatalog},
+		"coverage":      {graphquery.OperationCoverage},
+		"statement":     {graphquery.OperationStatement},
+		"action_runs":   {graphquery.OperationActionRuns},
+	}
+	operations := []string{
+		graphquery.OperationInfo, graphquery.OperationHistory, graphquery.OperationActionRuns, graphquery.OperationNeighbourhood, graphquery.OperationFind, graphquery.OperationPath,
+		graphquery.OperationExplain, graphquery.OperationDiff, graphquery.OperationChanges, graphquery.OperationCoverage, graphquery.OperationStatement, graphquery.OperationCatalog,
+		graphquery.OperationLinked, graphquery.OperationDependents, graphquery.OperationWatch,
+	}
+	family := graphtools.New(graphtools.Config{Reads: idleReads{}})
+	catalog, _ := catalogOf([]toolcatalog.HostTools{family})
+	a, _ := reachFixture(t)
+	a.UpdateCatalog(catalog)
+	session := openSession(t, a)
+	checked := 0
+	for _, tool := range catalog {
+		verb, isGraph := strings.CutPrefix(tool.MCPName, "omniview_graph_")
+		if !isGraph {
+			continue
+		}
+		checked++
+		ctx, err := a.Bind(session.ctx, tool, "", nil)
+		require.NoError(t, err, verb)
+		require.NoError(t, a.Dispatch(ctx, func(ctx context.Context) error {
+			boundary := invocation.NewBoundary(a)
+			population := invocation.Target{Provider: "kubernetes", Connection: "staging", ResourceType: "pods"}
+			for _, operation := range operations {
+				admitted, admitErr := boundary.Admit(ctx, operation, population)
+				if slices.Contains(declared[verb], operation) {
+					require.NoError(t, admitErr, "%s is admitted for %s", verb, operation)
+					require.True(t, boundary.CoversGraphPopulation(admitted, operation, population), "%s covers a population for %s", verb, operation)
+					continue
+				}
+				require.Error(t, admitErr, "%s is not admitted for %s", verb, operation)
+			}
+			return nil
+		}))
+	}
+	require.Len(t, declared, checked, "every tool of the family is in the table, and the table has no tool the family lacks")
+}
+
 // idleReads is a pool of the graph services that runs what it is given and holds nothing.
 type idleReads struct{}
 
@@ -204,15 +267,15 @@ func TestGraphToolsRequireAnExplicitSwitchOutsideEveryBuiltInPreset(t *testing.T
 	require.NotContains(t, toolNames(t, session), find)
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, find, ToolOverride{Enabled: new(true)}))
 	require.NotContains(t, toolNames(t, session), find, "a dormant override cannot bypass the switch")
-	for _, preset := range []string{PresetAll, PresetNone, PresetReadOnly} {
+	for _, preset := range []string{actions.PresetAll, actions.PresetNone, actions.PresetReadOnly} {
 		require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))
 		require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, preset))
-		require.False(t, h.service.GetConfig().GraphReads)
+		require.False(t, h.service.configView().GraphReads)
 		require.NotContains(t, toolNames(t, session), find, preset)
 	}
 	require.NoError(t, h.service.SetGraphReads(h.settingsCtx, true))
 	names := toolNames(t, session)
-	for _, verb := range []string{"neighbourhood", "path", "explain", "diff", "history", "find", "catalog", "coverage", "action_runs"} {
+	for _, verb := range []string{"neighbourhood", "linked", "path", "explain", "diff", "changes", "history", "find", "catalog", "coverage", "statement", "action_runs"} {
 		require.Contains(t, names, "omniview_graph_"+verb)
 	}
 	require.NotContains(t, names, "omniview_graph_related")

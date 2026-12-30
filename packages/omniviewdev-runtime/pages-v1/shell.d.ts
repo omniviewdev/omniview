@@ -1,4 +1,4 @@
-import type { DataColor, IconName, StatusRole } from '@omniviewdev/kit';
+import type { DataColor, IconName, IdentityRef, StatusRole } from '@omniviewdev/kit';
 
 /**
  * A count that is only about right: the number of entries the source estimates there are (the API's own count of a collection it did not read to the end). It is drawn with a tilde before its
@@ -30,6 +30,10 @@ export type ShellTreeNode = {
    * pack that styles a type styles the entry in the sidebar too. `icon` is what draws until the store has a visual for it, and for an entry with no key. Absent: the entry draws `icon` as it is.
    */
   readonly visual?: string | undefined;
+  /** The connection the entry is (`connectionIdentity`): its tile is drawn in place of `icon`, `visual` and `tone`, in the tree, the collapsed sidebar and its menus. */
+  readonly identity?: IdentityRef | undefined;
+  /** The connection of `identity` is connected: a dot in the corner of its tile, for a row that says no state. */
+  readonly connected?: boolean | undefined;
   /**
    * The 12 px count slot at the end of an entry's row (ch12 SB1: every collection row has one). Absent: the row has no count and no slot. A number is drawn in grouped digits ("1,234"), an approximate
    * count with a tilde before them ("~1,234") and is named "about 1,234". `null`: a count is expected, draw nothing yet (the count is on its way, the source cannot say one, the user may not
@@ -64,6 +68,8 @@ export type ShellScopeFace = {
   /** What the value is, for assistive technology: read before the value. */
   readonly label: string;
   readonly icon: IconName;
+  /** The connection the value names (`connectionIdentity`): its tile is drawn in place of `icon`. The host says it itself for the face of the connection the page is read in. */
+  readonly identity?: IdentityRef | undefined;
   /** The value, at most 24 characters (ch16 S10). */
   readonly text: string;
   /** `connection`: this face says the connection the page is read in. Absent: the face's label says what it is (a face labelled Connection is read as the connection). */

@@ -56,6 +56,7 @@ export function PagedPicker(props: PagedPickerProps) {
         {...dataAttributes(props)}
         ref={anchor}
         type="button"
+        tabIndex={0}
         className={`${commandStyles.root} ${styles.trigger}`}
         data-ov-variant="secondary"
         data-ov-tone="neutral"
@@ -77,7 +78,15 @@ export function PagedPicker(props: PagedPickerProps) {
           <Icon name="chevron-down" />
         </span>
       </button>
-      {open ? <PagedPickerPopup ref={popup} anchor={anchor} popupId={popupId} settings={props} onClose={close} /> : null}
+      {open ? (
+        <PagedPickerPopup
+          ref={popup}
+          anchor={anchor}
+          popupId={popupId}
+          settings={props}
+          onClose={close}
+        />
+      ) : null}
     </span>
   );
 }

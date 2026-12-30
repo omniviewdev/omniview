@@ -1,12 +1,35 @@
 import userEvent from '@testing-library/user-event';
 import type { ISearchOptions, SearchAddon } from '@xterm/addon-search';
-import { Terminal, type IBuffer, type IDecoration, type ILink, type ILinkProvider } from '@xterm/xterm';
+import {
+  Terminal,
+  type IBuffer,
+  type IDecoration,
+  type ILink,
+  type ILinkProvider,
+} from '@xterm/xterm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FILE_LINK_SETTLE_MS, FIND_LIMIT, FULL_RESET, modesPrologue, type Engine, type FileLinkHandler, type FileLinkHover, type ResolvedFile, type EngineAppearance, type EngineLoader, type FindOptions, type FindState, type Finder, type LinkHandler, type LinkHover } from './engine';
+import {
+  FILE_LINK_SETTLE_MS,
+  FIND_LIMIT,
+  FULL_RESET,
+  modesPrologue,
+  type Engine,
+  type FileLinkHandler,
+  type FileLinkHover,
+  type ResolvedFile,
+  type EngineAppearance,
+  type EngineLoader,
+  type FindOptions,
+  type FindState,
+  type Finder,
+  type LinkHandler,
+  type LinkHover,
+} from './engine';
 import type { TerminalMark, TerminalModes, TerminalReplay } from './feed';
 import { findDecorations } from './findColours';
 import { createScreen, SCROLLBACK, type ScreenDeps, type TerminalScreen } from './screen';
 import { createScreenReaderChoice } from './screenReader';
+import { DEFAULT_WORD_SEPARATORS } from './preferences';
 import { fakeTerminalFeed, type FakeTerminalFeed } from './testing';
 import { createXtermEngine } from './xtermEngine';
 import './canvasStandIn';
@@ -27,9 +50,21 @@ vi.mock('@xterm/xterm', async (importOriginal) => {
 
 // The search addon as the module made it (T3a): how many times its code was asked for (the first find asks, nothing else does), and each addon the engine made, with what it was given and every step it was asked. The addon
 // underneath is the real one.
-const searched = vi.hoisted(() => ({ loads: 0, addons: [] as Array<{ readonly options: unknown; readonly steps: Array<{ readonly direction: 'next' | 'previous'; readonly term: string; readonly options: unknown }> }> }));
+const searched = vi.hoisted(() => ({
+  loads: 0,
+  addons: [] as Array<{
+    readonly options: unknown;
+    readonly steps: Array<{
+      readonly direction: 'next' | 'previous';
+      readonly term: string;
+      readonly options: unknown;
+    }>;
+  }>,
+}));
 /** The module the search addon is mocked as, one function so that a test that changes the mock can put it back: `vi.doUnmock` would take the `vi.mock` below away for every test that runs after it, and the order the tests run in would decide them. */
-async function recordedSearch(importOriginal: <T>() => Promise<T>): Promise<{ readonly SearchAddon: typeof SearchAddon }> {
+async function recordedSearch(
+  importOriginal: <T>() => Promise<T>,
+): Promise<{ readonly SearchAddon: typeof SearchAddon }> {
   searched.loads += 1;
   const actual = await importOriginal<{ readonly SearchAddon: typeof SearchAddon }>();
   class Recording extends actual.SearchAddon {
@@ -59,7 +94,10 @@ vi.mock('@xterm/addon-search', recordedSearch);
 
 // The GPU addon as the module made it (#698 item 15): each one the engine made, whether it was disposed, and a way to lose its context or to make the next one fail to be made. In 0.19.0 an addon's `dispose()` does not release
 // its GL context and WebKit allows 16 live ones in a page, so what counts is how many were made.
-const gpus = vi.hoisted(() => ({ made: [] as Array<{ disposed: boolean; lose: () => void }>, failNext: 0 }));
+const gpus = vi.hoisted(() => ({
+  made: [] as Array<{ disposed: boolean; lose: () => void }>,
+  failNext: 0,
+}));
 vi.mock('@xterm/addon-webgl', () => {
   class Fake {
     private readonly seen: { disposed: boolean; lose: () => void };
@@ -71,11 +109,13 @@ vi.mock('@xterm/addon-webgl', () => {
         throw new Error('no WebGL');
       }
 
-      this.seen = { disposed: false, lose: () => {
-        for (const listener of this.listeners) {
-          listener();
-        }
-      },
+      this.seen = {
+        disposed: false,
+        lose: () => {
+          for (const listener of this.listeners) {
+            listener();
+          }
+        },
       };
       gpus.made.push(this.seen);
     }
@@ -102,10 +142,27 @@ vi.mock('@xterm/addon-webgl', () => {
 // is replayed (the premise of muting what it says), that the screen keeps all of it from the shell and lets through what the emulator answers to the live output after it, and that the emulator DRAWS ITS CURSOR when a
 // replay has been applied, with the screen, the scrollback and the join with the live output exactly as the bytes alone make them. What the real renderer draws is the probes' to prove.
 
-const NO_MODES: TerminalModes = { altScreen: false, bracketedPaste: false, applicationCursor: false, focusEvents: false, cursorHidden: false, mouseTracking: 0, mouseEncoding: 0, kittyKeyboard: [] };
+const NO_MODES: TerminalModes = {
+  altScreen: false,
+  bracketedPaste: false,
+  applicationCursor: false,
+  focusEvents: false,
+  cursorHidden: false,
+  mouseTracking: 0,
+  mouseEncoding: 0,
+  kittyKeyboard: [],
+};
 
 const APPEARANCE: EngineAppearance = {
-  theme: { background: '#000', foreground: '#fff', cursor: '#fff', cursorAccent: '#000', selectionBackground: '#222', selectionInactiveBackground: '#111', palette: Array.from({ length: 16 }, () => '#888') },
+  theme: {
+    background: '#000',
+    foreground: '#fff',
+    cursor: '#fff',
+    cursorAccent: '#000',
+    selectionBackground: '#222',
+    selectionInactiveBackground: '#111',
+    palette: Array.from({ length: 16 }, () => '#888'),
+  },
   fontFamily: 'monospace',
   fontSize: 12,
   lineHeight: 1.33,
@@ -131,9 +188,20 @@ async function brought(modes: Partial<TerminalModes>, before = ''): Promise<Term
 }
 
 /** A replay of `data` for an emulator of 80 by 24 cells in no mode, whose end has the size and the modes it started with (`patch` changes what is given). */
-const replayOf = (data: string | Uint8Array, patch: Partial<TerminalReplay> = {}): TerminalReplay => {
+const replayOf = (
+  data: string | Uint8Array,
+  patch: Partial<TerminalReplay> = {},
+): TerminalReplay => {
   const kept = typeof data === 'string' ? new TextEncoder().encode(data) : data;
-  return { data: kept, startSize: { cols: 80, rows: 24 }, startModes: NO_MODES, size: { cols: 80, rows: 24 }, modes: NO_MODES, end: kept.length, ...patch };
+  return {
+    data: kept,
+    startSize: { cols: 80, rows: 24 },
+    startModes: NO_MODES,
+    size: { cols: 80, rows: 24 },
+    modes: NO_MODES,
+    end: kept.length,
+    ...patch,
+  };
 };
 
 /** The emulator's own input, which takes the keys, the text and the pastes that a browser sends to it. */
@@ -152,34 +220,67 @@ function inputOf(terminal: Terminal): HTMLTextAreaElement {
  * it leaves the keydown of an upper-case letter alone (for the input methods of a Mac) and takes the letter from the keypress.
  */
 function typeCharacter(input: HTMLElement, character: string): void {
-  const kept = input.dispatchEvent(new KeyboardEvent('keydown', { key: character, code: `Key${character.toUpperCase()}`, keyCode: character.toUpperCase().charCodeAt(0), bubbles: true, cancelable: true }));
+  const kept = input.dispatchEvent(
+    new KeyboardEvent('keydown', {
+      key: character,
+      code: `Key${character.toUpperCase()}`,
+      keyCode: character.toUpperCase().charCodeAt(0),
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
   if (kept) {
-    input.dispatchEvent(new KeyboardEvent('keypress', { key: character, charCode: character.charCodeAt(0), keyCode: character.charCodeAt(0), bubbles: true, cancelable: true }));
+    input.dispatchEvent(
+      new KeyboardEvent('keypress', {
+        key: character,
+        charCode: character.charCodeAt(0),
+        keyCode: character.charCodeAt(0),
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
   }
 }
 
 /** Enter pressed: a keydown, from which the emulator takes the carriage return. */
 function pressEnter(input: HTMLElement): void {
-  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true }));
+  input.dispatchEvent(
+    new KeyboardEvent('keydown', {
+      key: 'Enter',
+      code: 'Enter',
+      keyCode: 13,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
 }
 
 /** A paste of `text`: the event carries it on its clipboard data. */
 function pasteInto(input: HTMLElement, text: string): void {
   const event = new Event('paste', { bubbles: true, cancelable: true });
-  Object.defineProperty(event, 'clipboardData', { value: { getData: (type: string) => (type === 'text/plain' ? text : '') } });
+  Object.defineProperty(event, 'clipboardData', {
+    value: { getData: (type: string) => (type === 'text/plain' ? text : '') },
+  });
   input.dispatchEvent(event);
 }
 
 /** Text a keyboard or an input method inserted into the input with no key (an emoji picker, dictation): an input event. */
 function insertInto(input: HTMLElement, text: string): void {
-  input.dispatchEvent(new InputEvent('input', { data: text, inputType: 'insertText', bubbles: true }));
+  input.dispatchEvent(
+    new InputEvent('input', { data: text, inputType: 'insertText', bubbles: true }),
+  );
 }
 
 describe('the modes a prologue puts a real emulator in', () => {
   it('is the normal screen, no tracking and no mode for a terminal in no mode', async () => {
     const terminal = await brought({});
     expect(terminal.buffer.active.type).toBe('normal');
-    expect(terminal.modes).toMatchObject({ mouseTrackingMode: 'none', bracketedPasteMode: false, applicationCursorKeysMode: false, sendFocusMode: false });
+    expect(terminal.modes).toMatchObject({
+      mouseTrackingMode: 'none',
+      bracketedPasteMode: false,
+      applicationCursorKeysMode: false,
+      sendFocusMode: false,
+    });
     terminal.dispose();
   });
 
@@ -194,22 +295,41 @@ describe('the modes a prologue puts a real emulator in', () => {
     [2, 'drag'],
     [4, 'any'],
     [7, 'any'],
-  ] as const)('is the mouse tracking the bits %i stand for: %s (the largest of them rules)', async (bits, tracking) => {
-    const terminal = await brought({ mouseTracking: bits });
-    expect(terminal.modes.mouseTrackingMode).toBe(tracking);
-    terminal.dispose();
-  });
+  ] as const)(
+    'is the mouse tracking the bits %i stand for: %s (the largest of them rules)',
+    async (bits, tracking) => {
+      const terminal = await brought({ mouseTracking: bits });
+      expect(terminal.modes.mouseTrackingMode).toBe(tracking);
+      terminal.dispose();
+    },
+  );
 
   it('is bracketed paste, application cursor keys and focus events, each when the terminal has it', async () => {
-    const terminal = await brought({ bracketedPaste: true, applicationCursor: true, focusEvents: true });
-    expect(terminal.modes).toMatchObject({ bracketedPasteMode: true, applicationCursorKeysMode: true, sendFocusMode: true });
+    const terminal = await brought({
+      bracketedPaste: true,
+      applicationCursor: true,
+      focusEvents: true,
+    });
+    expect(terminal.modes).toMatchObject({
+      bracketedPasteMode: true,
+      applicationCursorKeysMode: true,
+      sendFocusMode: true,
+    });
     terminal.dispose();
   });
 
   it('starts from a full reset: what the emulator had switched on before is off unless the terminal has it, and the screen is the one the terminal has', async () => {
-    const terminal = await brought({ applicationCursor: true }, '\u001b[?1049h\u001b[?2004h\u001b[?1002h\u001b[?1004h');
+    const terminal = await brought(
+      { applicationCursor: true },
+      '\u001b[?1049h\u001b[?2004h\u001b[?1002h\u001b[?1004h',
+    );
     expect(terminal.buffer.active.type).toBe('normal');
-    expect(terminal.modes).toMatchObject({ mouseTrackingMode: 'none', bracketedPasteMode: false, sendFocusMode: false, applicationCursorKeysMode: true });
+    expect(terminal.modes).toMatchObject({
+      mouseTrackingMode: 'none',
+      bracketedPasteMode: false,
+      sendFocusMode: false,
+      applicationCursorKeysMode: true,
+    });
     terminal.dispose();
   });
 
@@ -233,7 +353,13 @@ describe('the modes a prologue puts a real emulator in', () => {
 describe('what a real emulator says on its own while it is replayed', () => {
   it('answers the queries in the bytes it is written, and reports focus when its mode is switched on: none of it was asked of it by the shell that is listening now, which is why it is muted', async () => {
     const heard: string[] = [];
-    const engine = createXtermEngine({ cols: 80, rows: 24, scrollback: 100, appearance: APPEARANCE, screenReaderMode: false });
+    const engine = createXtermEngine({
+      cols: 80,
+      rows: 24,
+      scrollback: 100,
+      appearance: APPEARANCE,
+      screenReaderMode: false,
+    });
     engine.onData((data) => {
       heard.push(data);
     });
@@ -265,7 +391,13 @@ describe('the search addon of a real emulator', () => {
     const { createXtermEngine: createFresh } = await import('./xtermEngine');
     const host = document.createElement('div');
     document.body.append(host);
-    const engine = createFresh({ cols: 80, rows: 24, scrollback: 100, appearance: APPEARANCE, screenReaderMode: false });
+    const engine = createFresh({
+      cols: 80,
+      rows: 24,
+      scrollback: 100,
+      appearance: APPEARANCE,
+      screenReaderMode: false,
+    });
     engine.open(host);
     const close = (): void => {
       engine.dispose();
@@ -338,8 +470,17 @@ describe('the screen over a real emulator', () => {
    * then it is opened there, and its own input takes the keys that are sent to it. With `frames` the screen's frames are the test's: they are collected there and nothing is drawn until the test runs them, and the emulator is
    * let come and no more. `extra` is more of what the screen is given (the find bar's handlers).
    */
-  async function showOver(feed: FakeTerminalFeed, host?: HTMLElement, frames?: Array<() => void>, extra: Partial<ScreenDeps> = {}): Promise<{ readonly screen: TerminalScreen; readonly terminal: Terminal }> {
-    const load: EngineLoader = async () => (options) => ({ ...createXtermEngine(options), ...(host === undefined ? { open: () => undefined } : {}), setRenderer: async () => undefined });
+  async function showOver(
+    feed: FakeTerminalFeed,
+    host?: HTMLElement,
+    frames?: Array<() => void>,
+    extra: Partial<ScreenDeps> = {},
+  ): Promise<{ readonly screen: TerminalScreen; readonly terminal: Terminal }> {
+    const load: EngineLoader = async () => (options) => ({
+      ...createXtermEngine(options),
+      ...(host === undefined ? { open: () => undefined } : {}),
+      setRenderer: async () => undefined,
+    });
     const screen = createScreen({
       feed,
       load,
@@ -382,7 +523,14 @@ describe('the screen over a real emulator', () => {
   }
 
   /** The screen over the real emulator, reading a feed that was reattached (and holds `live` after its replay), once everything it was given is parsed. */
-  async function shownOver(replay: TerminalReplay, live?: string | Uint8Array): Promise<{ readonly screen: TerminalScreen; readonly feed: FakeTerminalFeed; readonly terminal: Terminal }> {
+  async function shownOver(
+    replay: TerminalReplay,
+    live?: string | Uint8Array,
+  ): Promise<{
+    readonly screen: TerminalScreen;
+    readonly feed: FakeTerminalFeed;
+    readonly terminal: Terminal;
+  }> {
     const feed = reattachedFeed(replay);
     if (live !== undefined) {
       feed.push(live);
@@ -391,12 +539,20 @@ describe('the screen over a real emulator', () => {
     return { ...(await showOver(feed)), feed };
   }
 
-  const sum = (numbers: readonly number[]): number => numbers.reduce((total, value) => total + value, 0);
+  const sum = (numbers: readonly number[]): number =>
+    numbers.reduce((total, value) => total + value, 0);
 
   it('keeps every answer the emulator gives to a replay from the shell, and sends the answer to a query that is live: the emulator is the real one, and so are its answers', async () => {
     // A full-screen program's screen, as the host kept it: it asked the cursor position and the terminal's kind, and put the emulator's focus reports on.
     const kept = new TextEncoder().encode('vim screen\u001b[6n and more\u001b[c');
-    const replay: TerminalReplay = { data: kept, startSize: { cols: 80, rows: 24 }, startModes: { ...NO_MODES, altScreen: true, focusEvents: true }, size: { cols: 80, rows: 24 }, modes: { ...NO_MODES, altScreen: true, focusEvents: true }, end: kept.length };
+    const replay: TerminalReplay = {
+      data: kept,
+      startSize: { cols: 80, rows: 24 },
+      startModes: { ...NO_MODES, altScreen: true, focusEvents: true },
+      size: { cols: 80, rows: 24 },
+      modes: { ...NO_MODES, altScreen: true, focusEvents: true },
+      end: kept.length,
+    };
     const live = 'now\u001b[6n';
     // The emulator parses what it was given in order, on its own timer, and says it has: every live byte is acknowledged after the whole replay was parsed, and its answer to the live query was given by then.
     const { screen, feed } = await shownOver(replay, live);
@@ -417,19 +573,35 @@ describe('the screen over a real emulator', () => {
       const core: unknown = Reflect.get(terminal, '_core');
       if (typeof core === 'object' && core !== null && 'coreService' in core) {
         const service = core.coreService;
-        if (typeof service === 'object' && service !== null && 'isCursorInitialized' in service && typeof service.isCursorInitialized === 'boolean') {
+        if (
+          typeof service === 'object' &&
+          service !== null &&
+          'isCursorInitialized' in service &&
+          typeof service.isCursorInitialized === 'boolean'
+        ) {
           return service.isCursorInitialized;
         }
       }
 
-      throw new Error('xterm no longer keeps its cursor flag where this test reads it: terminal._core.coreService.isCursorInitialized');
+      throw new Error(
+        'xterm no longer keeps its cursor flag where this test reads it: terminal._core.coreService.isCursorInitialized',
+      );
     }
 
     /** Every line of a buffer, the scrollback first, as the text on it. */
-    const linesOf = (buffer: IBuffer): string[] => Array.from({ length: buffer.length }, (_, index) => buffer.getLine(index)?.translateToString(true) ?? '');
+    const linesOf = (buffer: IBuffer): string[] =>
+      Array.from(
+        { length: buffer.length },
+        (_, index) => buffer.getLine(index)?.translateToString(true) ?? '',
+      );
 
     /** Where the cursor is, and which part of the buffer is in view. */
-    const placeOf = (buffer: IBuffer) => ({ x: buffer.cursorX, y: buffer.cursorY, base: buffer.baseY, top: buffer.viewportY });
+    const placeOf = (buffer: IBuffer) => ({
+      x: buffer.cursorX,
+      y: buffer.cursorY,
+      base: buffer.baseY,
+      top: buffer.viewportY,
+    });
 
     const ALT: TerminalModes = { ...NO_MODES, altScreen: true };
 
@@ -438,7 +610,12 @@ describe('the screen over a real emulator', () => {
      * control that says what the bounce leaves as it was.
      */
     async function writtenOnly(replay: TerminalReplay, live?: Uint8Array): Promise<Terminal> {
-      const terminal = new Terminal({ allowProposedApi: true, cols: replay.startSize.cols, rows: replay.startSize.rows, scrollback: SCROLLBACK });
+      const terminal = new Terminal({
+        allowProposedApi: true,
+        cols: replay.startSize.cols,
+        rows: replay.startSize.rows,
+        scrollback: SCROLLBACK,
+      });
       terminal.write(`${FULL_RESET}${modesPrologue(replay.startModes)}`);
       terminal.write(replay.data);
       if (live !== undefined) {
@@ -450,7 +627,8 @@ describe('the screen over a real emulator', () => {
     }
 
     /** Sixty numbered lines and a prompt: more than the 24 rows of the screen, so some are in the scrollback. */
-    const session = (): string => `${Array.from({ length: 60 }, (_, index) => `line ${String(index)}\r\n`).join('')}prompt $ `;
+    const session = (): string =>
+      `${Array.from({ length: 60 }, (_, index) => `line ${String(index)}\r\n`).join('')}prompt $ `;
 
     it('has none in an emulator that was only written to, which is the premise of the bounce: a replay with the reset, the modes and the bytes leaves the flag false (xterm 6.0.0: if this goes red, the bounce is no longer needed)', async () => {
       const written = await writtenOnly(replayOf(session()));
@@ -467,7 +645,9 @@ describe('the screen over a real emulator', () => {
       expect(linesOf(terminal.buffer.normal).length).toBeGreaterThan(terminal.rows);
       expect(linesOf(terminal.buffer.normal)).toEqual(linesOf(written.buffer.normal));
       expect(placeOf(terminal.buffer.normal)).toEqual(placeOf(written.buffer.normal));
-      expect(terminal.buffer.normal.getLine(terminal.buffer.normal.length - 1)?.translateToString(true)).toContain('prompt $');
+      expect(
+        terminal.buffer.normal.getLine(terminal.buffer.normal.length - 1)?.translateToString(true),
+      ).toContain('prompt $');
       screen.dispose();
       written.dispose();
     });
@@ -480,7 +660,10 @@ describe('the screen over a real emulator', () => {
     });
 
     it('is drawn by the switch of screen itself for a replay that starts on the alternate screen, which stays the screen the emulator is on: a bounce there would take a full-screen program off its screen', async () => {
-      const replay = replayOf('\u001b[H\u001b[2Jnotes.txt  1,1  All', { startModes: ALT, modes: ALT });
+      const replay = replayOf('\u001b[H\u001b[2Jnotes.txt  1,1  All', {
+        startModes: ALT,
+        modes: ALT,
+      });
       const { screen, terminal } = await shownOver(replay);
       const written = await writtenOnly(replay);
       expect(cursorInitialised(terminal)).toBe(true);
@@ -492,7 +675,9 @@ describe('the screen over a real emulator', () => {
     });
 
     it('is drawn, and the screen is the normal one, for a replay that starts on the alternate screen and leaves it: the program ended in the bytes', async () => {
-      const replay = replayOf('\u001b[H\u001b[2Jnotes.txt\u001b[?1049l$ ls\r\nnotes.txt\r\n$ ', { startModes: ALT });
+      const replay = replayOf('\u001b[H\u001b[2Jnotes.txt\u001b[?1049l$ ls\r\nnotes.txt\r\n$ ', {
+        startModes: ALT,
+      });
       const { screen, terminal } = await shownOver(replay);
       const written = await writtenOnly(replay);
       expect(cursorInitialised(terminal)).toBe(true);
@@ -515,7 +700,7 @@ describe('the screen over a real emulator', () => {
       written.dispose();
     });
 
-    it('joins the live output with the escape sequence the replay began, and the colour is the one it asks for: a sequence cut at the end of a read is the emulator\'s to finish, and anything written between the two breaks it', async () => {
+    it("joins the live output with the escape sequence the replay began, and the colour is the one it asks for: a sequence cut at the end of a read is the emulator's to finish, and anything written between the two breaks it", async () => {
       const kept = new TextEncoder().encode('plain \u001b[3');
       const live = new TextEncoder().encode('1mred');
       const replay = replayOf(kept);
@@ -532,7 +717,7 @@ describe('the screen over a real emulator', () => {
     });
 
     // A replay that comes LATE (T2d): the emulator already holds output, and the screen applies the replay as the first one is applied. What the buffer is after it must be what that replay's bytes alone make.
-    it('brings an emulator that holds output to the host\'s ring when a replay comes late: the buffer is what the replay\'s bytes alone make, no line of what was drawn before it is left, the scrollback included, and the cursor is drawn', async () => {
+    it("brings an emulator that holds output to the host's ring when a replay comes late: the buffer is what the replay's bytes alone make, no line of what was drawn before it is left, the scrollback included, and the cursor is drawn", async () => {
       const feed = lateFeed();
       feed.push(session());
       const { screen, terminal } = await showOver(feed);
@@ -553,11 +738,14 @@ describe('the screen over a real emulator', () => {
       written.dispose();
     });
 
-    it('brings an emulator that holds output to a full-screen program the host\'s terminal has up: the alternate screen, and what is on it, as the replay\'s bytes alone make them', async () => {
+    it("brings an emulator that holds output to a full-screen program the host's terminal has up: the alternate screen, and what is on it, as the replay's bytes alone make them", async () => {
       const feed = lateFeed();
       feed.push(session());
       const { screen, terminal } = await showOver(feed);
-      const replay = replayOf('\u001b[H\u001b[2Jnotes.txt  1,1  All', { startModes: ALT, modes: ALT });
+      const replay = replayOf('\u001b[H\u001b[2Jnotes.txt  1,1  All', {
+        startModes: ALT,
+        modes: ALT,
+      });
       feed.give(replay);
       await settle();
       const written = await writtenOnly(replay);
@@ -614,10 +802,15 @@ describe('the screen over a real emulator', () => {
       await settle();
       feed.give(replayOf(replayed));
       runAll(frames);
-      return { feed, frames, input: inputOf(terminal), close: () => {
-        screen.dispose();
-        host.remove();
-      } };
+      return {
+        feed,
+        frames,
+        input: inputOf(terminal),
+        close: () => {
+          screen.dispose();
+          host.remove();
+        },
+      };
     }
 
     /** A screen over the real emulator, in the document, over a feed that holds the replay of a terminal the page took back: the frame that applies it has run, and nothing is parsed. */
@@ -628,10 +821,15 @@ describe('the screen over a real emulator', () => {
       const feed = reattachedFeed(replayOf(replayed));
       const { screen, terminal } = await showOver(feed, host, frames);
       runAll(frames);
-      return { feed, frames, input: inputOf(terminal), close: () => {
-        screen.dispose();
-        host.remove();
-      } };
+      return {
+        feed,
+        frames,
+        input: inputOf(terminal),
+        close: () => {
+          screen.dispose();
+          host.remove();
+        },
+      };
     }
 
     describe.each([
@@ -663,7 +861,7 @@ describe('the screen over a real emulator', () => {
         close();
       });
 
-      it('drops the emulator\'s answers for the replay alone: the answer to a query in the output that is live after it is sent to the shell', async () => {
+      it("drops the emulator's answers for the replay alone: the answer to a query in the output that is live after it is sent to the shell", async () => {
         const { feed, frames, input, close } = await begin(`old${QUERY}`);
         typeCharacter(input, 'a');
         await settle();
@@ -678,7 +876,7 @@ describe('the screen over a real emulator', () => {
     });
   });
 
-  it('finds a line the replay wrote: the replayed scrollback is the emulator\'s own buffer, so a find over a terminal that came back after a reload counts and selects what the host kept', async () => {
+  it("finds a line the replay wrote: the replayed scrollback is the emulator's own buffer, so a find over a terminal that came back after a reload counts and selects what the host kept", async () => {
     const kept = `${Array.from({ length: 60 }, (_, line) => `row ${String(line)}${line === 7 || line === 41 ? ' needle' : ''}\r\n`).join('')}$ `;
     const host = document.createElement('div');
     document.body.append(host);
@@ -704,7 +902,9 @@ describe('the screen over a real emulator', () => {
       const host = document.createElement('div');
       document.body.append(host);
       const feed = fakeTerminalFeed();
-      const { screen, terminal } = await showOver(feed, host, undefined, { onFindClose: () => takes });
+      const { screen, terminal } = await showOver(feed, host, undefined, {
+        onFindClose: () => takes,
+      });
       const seen: KeyboardEvent[] = [];
       const regions = (event: KeyboardEvent): void => {
         seen.push(event);
@@ -723,9 +923,16 @@ describe('the screen over a real emulator', () => {
       };
     }
 
-    const escape = (): KeyboardEvent => new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true });
+    const escape = (): KeyboardEvent =>
+      new KeyboardEvent('keydown', {
+        key: 'Escape',
+        code: 'Escape',
+        keyCode: 27,
+        bubbles: true,
+        cancelable: true,
+      });
 
-    it('does not send Escape to the shell when the bar takes it, and the event goes no further than the emulator\'s input', async () => {
+    it("does not send Escape to the shell when the bar takes it, and the event goes no further than the emulator's input", async () => {
       const { feed, input, seen, close } = await withBar(true);
       const event = escape();
       input.dispatchEvent(event);
@@ -745,9 +952,18 @@ describe('the screen over a real emulator', () => {
       close();
     });
 
-    it('sends the Escape of a key that is held with a modifier to the shell, whatever the bar says: Shift Escape is not the bar\'s', async () => {
+    it("sends the Escape of a key that is held with a modifier to the shell, whatever the bar says: Shift Escape is not the bar's", async () => {
       const { feed, input, close } = await withBar(true);
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, shiftKey: true, bubbles: true, cancelable: true }));
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Escape',
+          code: 'Escape',
+          keyCode: 27,
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
       expect(feed.typed()).toEqual(['\u001b']);
       close();
     });
@@ -756,7 +972,7 @@ describe('the screen over a real emulator', () => {
   // A terminal whose input is off (its shell ended, or it never started) has nothing to type in, yet xterm 6.0.0 takes the Tab that reaches its input and cancels it: the browser never moves the focus, so the focus stays in
   // the emulator for every Tab that follows, and the controls of the lane after the screen are out of reach (WCAG 2.1.1, a keyboard trap). The screen's key handler gives Tab to the browser then. The keys are sent to the
   // emulator's own input, as a browser sends them: what the emulator cancels is what the browser does not act on, and user-event does what a browser does with the Tab that is left (it moves the focus).
-  describe('the Tab of a real emulator\'s input', () => {
+  describe("the Tab of a real emulator's input", () => {
     /** The screen over the real emulator opened in the document, with a control before it (the panel's tools) and one after it (the lane's), and a way to take it all away. */
     async function opened(feed: FakeTerminalFeed) {
       const before = document.createElement('button');
@@ -779,11 +995,23 @@ describe('the screen over a real emulator', () => {
 
     /** What a Tab is pressed with: Shift, Option (which is how Safari reaches a button, as it leaves them out of the Tab order), both, or nothing. */
     type TabKeys = { readonly shiftKey?: boolean; readonly altKey?: boolean };
-    const TABS: readonly TabKeys[] = [{}, { shiftKey: true }, { altKey: true }, { altKey: true, shiftKey: true }];
+    const TABS: readonly TabKeys[] = [
+      {},
+      { shiftKey: true },
+      { altKey: true },
+      { altKey: true, shiftKey: true },
+    ];
 
     /** A Tab sent to the emulator's input, and whether the emulator cancelled it: the browser does nothing with a key the emulator cancelled, and the focus stays. */
     const cancelled = (input: HTMLElement, keys: TabKeys = {}): boolean => {
-      const event = new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', keyCode: 9, ...keys, bubbles: true, cancelable: true });
+      const event = new KeyboardEvent('keydown', {
+        key: 'Tab',
+        code: 'Tab',
+        keyCode: 9,
+        ...keys,
+        bubbles: true,
+        cancelable: true,
+      });
       input.dispatchEvent(event);
       return event.defaultPrevented;
     };
@@ -818,20 +1046,23 @@ describe('the screen over a real emulator', () => {
       ['has ended', { state: 'ended' }],
       ['has ended with an exit', { state: 'ended', exit: { code: 0 } }],
       ['has failed', { state: 'failed', cause: { stage: 'session', message: 'x' } }],
-    ] as const)('does not cancel the Tab and the Shift Tab of a session that %s, with Option or without, and sends nothing: the keys are the browser\'s, which moves the focus on', async (_name, patch) => {
-      const feed = fakeTerminalFeed();
-      const { input, close } = await opened(feed);
-      feed.set(patch);
-      await settle();
-      for (const keys of TABS) {
-        expect(cancelled(input, keys)).toBe(false);
-      }
+    ] as const)(
+      "does not cancel the Tab and the Shift Tab of a session that %s, with Option or without, and sends nothing: the keys are the browser's, which moves the focus on",
+      async (_name, patch) => {
+        const feed = fakeTerminalFeed();
+        const { input, close } = await opened(feed);
+        feed.set(patch);
+        await settle();
+        for (const keys of TABS) {
+          expect(cancelled(input, keys)).toBe(false);
+        }
 
-      expect(feed.typed()).toEqual([]);
-      close();
-    });
+        expect(feed.typed()).toEqual([]);
+        close();
+      },
+    );
 
-    it('moves the focus out of the emulator\'s input to the control after the screen with Tab or Option Tab, and to the one before it with Shift Tab, once the session has ended, and keeps it in the input while the session runs: the lane\'s Take it back can be reached', async () => {
+    it("moves the focus out of the emulator's input to the control after the screen with Tab or Option Tab, and to the one before it with Shift Tab, once the session has ended, and keeps it in the input while the session runs: the lane's Take it back can be reached", async () => {
       const user = userEvent.setup({ delay: null });
       const feed = fakeTerminalFeed();
       const { input, before, after, close } = await opened(feed);
@@ -877,7 +1108,7 @@ describe('the screen over a real emulator', () => {
       }
     };
 
-    it('answers a cursor position query of the NEW feed\'s output to the new feed while the old feed\'s bytes are still queued in the emulator: the muting ends at the barrier after the old writes, not when nothing is pending', async () => {
+    it("answers a cursor position query of the NEW feed's output to the new feed while the old feed's bytes are still queued in the emulator: the muting ends at the barrier after the old writes, not when nothing is pending", async () => {
       const frames: Array<() => void> = [];
       const feed = fakeTerminalFeed();
       const { screen, terminal } = await showOver(feed, undefined, frames);
@@ -896,7 +1127,7 @@ describe('the screen over a real emulator', () => {
       expect(terminal.buffer.active.type).toBe('normal');
     });
 
-    it('does not send to the new feed what the OLD feed\'s queued bytes make the emulator answer (a query that was in them)', async () => {
+    it("does not send to the new feed what the OLD feed's queued bytes make the emulator answer (a query that was in them)", async () => {
       const frames: Array<() => void> = [];
       const feed = fakeTerminalFeed();
       const { screen } = await showOver(feed, undefined, frames);
@@ -912,13 +1143,21 @@ describe('the screen over a real emulator', () => {
   });
 
   describe('an old multi-line command after a restart, on the real emulator with bracketed paste off (review of #791)', () => {
-    it('types nothing into the new shell: the emulator\'s paste turns the line feed into a carriage return, which would run the first line', async () => {
-      const at = (kind: TerminalMark['kind'], extra: Partial<TerminalMark>, offset: number) => ({ mark: { kind, at: 0, end: 1, trust: 'unverified' as const, ...extra }, at: offset });
+    it("types nothing into the new shell: the emulator's paste turns the line feed into a carriage return, which would run the first line", async () => {
+      const at = (kind: TerminalMark['kind'], extra: Partial<TerminalMark>, offset: number) => ({
+        mark: { kind, at: 0, end: 1, trust: 'unverified' as const, ...extra },
+        at: offset,
+      });
       const host = document.createElement('div');
       document.body.append(host);
       const feed = fakeTerminalFeed();
       const { screen, terminal } = await showOver(feed, host);
-      feed.push('$ a\r\n', [at('prompt-start', { id: 'c1' }, 0), at('input-start', { id: 'c1' }, 2), at('command-start', { id: 'c1', trust: 'nonce', command: 'touch /tmp/x\necho b' }, 5), at('command-end', { id: 'c1', exit: 0, durationMs: 5 }, 5)]);
+      feed.push('$ a\r\n', [
+        at('prompt-start', { id: 'c1' }, 0),
+        at('input-start', { id: 'c1' }, 2),
+        at('command-start', { id: 'c1', trust: 'nonce', command: 'touch /tmp/x\necho b' }, 5),
+        at('command-end', { id: 'c1', exit: 0, durationMs: 5 }, 5),
+      ]);
       await settle();
       feed.set({ state: 'ended', exit: { code: 0 } });
       await settle();
@@ -935,8 +1174,8 @@ describe('the screen over a real emulator', () => {
     });
   });
 
-  describe('two restarts before the middle feed\'s bytes are parsed, on the real emulator (review of #791)', () => {
-    it('sends nothing the middle feed\'s queued bytes make the emulator answer to the third feed: only the barrier of the LAST restart ends the muting', async () => {
+  describe("two restarts before the middle feed's bytes are parsed, on the real emulator (review of #791)", () => {
+    it("sends nothing the middle feed's queued bytes make the emulator answer to the third feed: only the barrier of the LAST restart ends the muting", async () => {
       const frames: Array<() => void> = [];
       const feed = fakeTerminalFeed();
       const { screen } = await showOver(feed, undefined, frames);
@@ -956,19 +1195,31 @@ describe('the screen over a real emulator', () => {
       screen.continueWith(third);
       await settle();
       expect(second.replies(), 'the middle feed ended').toEqual([]);
-      expect(third.replies(), 'what the middle feed\'s bytes drew is not for the third shell').toEqual([]);
+      expect(
+        third.replies(),
+        "what the middle feed's bytes drew is not for the third shell",
+      ).toEqual([]);
       // The third feed's own query is answered to it: the muting ended at the barrier of the last restart, and is not on for ever.
       third.push('\u001b[6n');
       run();
       await settle();
-      expect(third.replies().join(''), 'the third feed\'s own cursor position query is answered').toMatch(/^\u001b\[\d+;\d+R$/);
+      expect(
+        third.replies().join(''),
+        "the third feed's own cursor position query is answered",
+      ).toMatch(/^\u001b\[\d+;\d+R$/);
     });
   });
 
   describe('the separator of a restart, on the real emulator', () => {
-    const rows = (terminal: Terminal): string[] => Array.from({ length: terminal.buffer.normal.length }, (_, index) => terminal.buffer.normal.getLine(index)?.translateToString(true) ?? '');
+    const rows = (terminal: Terminal): string[] =>
+      Array.from(
+        { length: terminal.buffer.normal.length },
+        (_, index) => terminal.buffer.normal.getLine(index)?.translateToString(true) ?? '',
+      );
 
-    async function restarted(program: string): Promise<{ readonly terminal: Terminal; readonly next: FakeTerminalFeed }> {
+    async function restarted(
+      program: string,
+    ): Promise<{ readonly terminal: Terminal; readonly next: FakeTerminalFeed }> {
       const feed = fakeTerminalFeed();
       const { screen, terminal } = await showOver(feed);
       feed.push(`transcript one\r\ntranscript two\r\n$ ${program}`);
@@ -991,11 +1242,18 @@ describe('the screen over a real emulator', () => {
       expect(at('transcript two')).toBe(1);
       expect(at('[Restarted]')).toBeGreaterThan(at('transcript two'));
       expect(at('$ new')).toBe(at('[Restarted]') + 1);
-      expect(terminal.modes).toMatchObject({ mouseTrackingMode: 'none', bracketedPasteMode: false, sendFocusMode: false, applicationCursorKeysMode: false });
+      expect(terminal.modes).toMatchObject({
+        mouseTrackingMode: 'none',
+        bracketedPasteMode: false,
+        sendFocusMode: false,
+        applicationCursorKeysMode: false,
+      });
     };
 
     it('keeps the transcript above, the prompt after [Restarted] and every mode off, for vim killed on the alternate screen with the mouse on', async () => {
-      const { terminal } = await restarted('vim\r\n\u001b[?1049h\u001b[?1000h\u001b[?1002h\u001b[?1006h\u001b[?2004h\u001b[?1h\u001b[?1004hvim screen');
+      const { terminal } = await restarted(
+        'vim\r\n\u001b[?1049h\u001b[?1000h\u001b[?1002h\u001b[?1006h\u001b[?2004h\u001b[?1h\u001b[?1004hvim screen',
+      );
       expectKept(terminal);
     });
 
@@ -1033,7 +1291,13 @@ describe('who sends what a real emulator sends toward the shell: the person, or 
   function opened() {
     const host = document.createElement('div');
     document.body.append(host);
-    const engine = createXtermEngine({ cols: 80, rows: 24, scrollback: 100, appearance: APPEARANCE, screenReaderMode: false });
+    const engine = createXtermEngine({
+      cols: 80,
+      rows: 24,
+      scrollback: 100,
+      appearance: APPEARANCE,
+      screenReaderMode: false,
+    });
     engine.open(host);
     const terminal = made.at(-1);
     if (terminal === undefined) {
@@ -1044,17 +1308,25 @@ describe('who sends what a real emulator sends toward the shell: the person, or 
     engine.onData((data, user) => {
       sent.push([data, user]);
     });
-    return { engine, input: inputOf(terminal), sent, close: () => {
-      engine.dispose();
-      host.remove();
-    } };
+    return {
+      engine,
+      input: inputOf(terminal),
+      sent,
+      close: () => {
+        engine.dispose();
+        host.remove();
+      },
+    };
   }
 
   it('says the person typed a lower-case letter, and Enter: the emulator sends them from the keydown, inside the event that carried them', () => {
     const { input, sent, close } = opened();
     typeCharacter(input, 'l');
     pressEnter(input);
-    expect(sent).toEqual([['l', true], ['\r', true]]);
+    expect(sent).toEqual([
+      ['l', true],
+      ['\r', true],
+    ]);
     close();
   });
 
@@ -1081,16 +1353,47 @@ describe('who sends what a real emulator sends toward the shell: the person, or 
 
   it('says the person typed the text an input method inserted after a modifier key went down (#6200): Shift alone does not arm the emulator\'s "a key was seen" gate, so the first character of a composition is not dropped', () => {
     const { input, sent, close } = opened();
-    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', code: 'ShiftLeft', keyCode: 16, shiftKey: true, bubbles: true, cancelable: true }));
-    input.dispatchEvent(new InputEvent('input', { data: 'あ', inputType: 'insertText', composed: true, bubbles: true }));
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Shift',
+        code: 'ShiftLeft',
+        keyCode: 16,
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    input.dispatchEvent(
+      new InputEvent('input', {
+        data: 'あ',
+        inputType: 'insertText',
+        composed: true,
+        bubbles: true,
+      }),
+    );
     expect(sent).toEqual([['あ', true]]);
     close();
   });
 
-  it('drops a composed insertion that follows a key that was pressed (the gate #6200 left in place): the key\'s own keypress or composition sends it', () => {
+  it("drops a composed insertion that follows a key that was pressed (the gate #6200 left in place): the key's own keypress or composition sends it", () => {
     const { input, sent, close } = opened();
-    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Process', code: 'KeyA', keyCode: 229, bubbles: true, cancelable: true }));
-    input.dispatchEvent(new InputEvent('input', { data: 'あ', inputType: 'insertText', composed: true, bubbles: true }));
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Process',
+        code: 'KeyA',
+        keyCode: 229,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    input.dispatchEvent(
+      new InputEvent('input', {
+        data: 'あ',
+        inputType: 'insertText',
+        composed: true,
+        bubbles: true,
+      }),
+    );
     expect(sent).toEqual([]);
     close();
   });
@@ -1102,7 +1405,10 @@ describe('who sends what a real emulator sends toward the shell: the person, or 
     input.dispatchEvent(new CompositionEvent('compositionupdate', { data: 'あ', bubbles: true }));
     await vi.advanceTimersByTimeAsync(0);
     pressEnter(input);
-    expect(sent).toEqual([['あ', true], ['\r', true]]);
+    expect(sent).toEqual([
+      ['あ', true],
+      ['\r', true],
+    ]);
     close();
   });
 
@@ -1123,7 +1429,7 @@ describe('who sends what a real emulator sends toward the shell: the person, or 
     close();
   });
 
-  it('says the emulator itself sent the answers to the queries it parses: the position of the cursor and the kind of terminal are not the person\'s', async () => {
+  it("says the emulator itself sent the answers to the queries it parses: the position of the cursor and the kind of terminal are not the person's", async () => {
     const { engine, sent, close } = opened();
     engine.write(`${QUERY}\u001b[c`);
     await vi.advanceTimersByTimeAsync(0);
@@ -1133,17 +1439,20 @@ describe('who sends what a real emulator sends toward the shell: the person, or 
     close();
   });
 
-  it('says the emulator itself sent the report of its focus: when its mode is switched on, and when the input is focused with the mode on, which is an event that is not the person\'s typing', async () => {
+  it("says the emulator itself sent the report of its focus: when its mode is switched on, and when the input is focused with the mode on, which is an event that is not the person's typing", async () => {
     const { engine, input, sent, close } = opened();
     engine.write('\u001b[?1004h');
     await vi.advanceTimersByTimeAsync(0);
     expect(sent).toEqual([['\u001b[O', false]]);
     input.focus();
-    expect(sent).toEqual([['\u001b[O', false], ['\u001b[I', false]]);
+    expect(sent).toEqual([
+      ['\u001b[O', false],
+      ['\u001b[I', false],
+    ]);
     close();
   });
 
-  it('tells them apart by what causes them, and not by the order they come in: a key typed while the emulator holds a query it has not parsed is the person\'s, and the answer it sends when it parses the query is not', async () => {
+  it("tells them apart by what causes them, and not by the order they come in: a key typed while the emulator holds a query it has not parsed is the person's, and the answer it sends when it parses the query is not", async () => {
     const { engine, input, sent, close } = opened();
     engine.write(QUERY);
     typeCharacter(input, 'a');
@@ -1160,7 +1469,14 @@ describe('who sends what a real emulator sends toward the shell: the person, or 
 function emulator(findLimit?: number) {
   const host = document.createElement('div');
   document.body.append(host);
-  const engine = createXtermEngine({ cols: 80, rows: 24, scrollback: 100, appearance: APPEARANCE, screenReaderMode: false, findLimit });
+  const engine = createXtermEngine({
+    cols: 80,
+    rows: 24,
+    scrollback: 100,
+    appearance: APPEARANCE,
+    screenReaderMode: false,
+    findLimit,
+  });
   engine.open(host);
   const terminal = made.at(-1);
   if (terminal === undefined) {
@@ -1184,7 +1500,9 @@ function emulator(findLimit?: number) {
 }
 
 /** The finder of an engine, and every state it tells. */
-async function finding(engine: Engine): Promise<{ readonly finder: Finder; readonly states: FindState[] }> {
+async function finding(
+  engine: Engine,
+): Promise<{ readonly finder: Finder; readonly states: FindState[] }> {
   const finder = await engine.find();
   const states: FindState[] = [];
   finder.onChange((state) => {
@@ -1209,7 +1527,10 @@ function drawing(terminal: Terminal): { readonly live: () => Array<string | unde
     return decoration;
   };
 
-  return { live: () => [...asked].filter(([decoration]) => !decoration.isDisposed).map(([, colour]) => colour) };
+  return {
+    live: () =>
+      [...asked].filter(([decoration]) => !decoration.isDisposed).map(([, colour]) => colour),
+  };
 }
 
 // The find over a real emulator (T3a): the search addon over the buffer the emulator holds, which is the screen and the scrollback, a replayed one too. The addon draws its highlights with decorations and tells where the find
@@ -1223,7 +1544,9 @@ describe('the find of a real emulator', () => {
   it('counts the matches over the screen and the scrollback and says which one the screen is on: next steps down and wraps past the last, previous steps up and wraps past the first', async () => {
     const { engine, write, close } = emulator();
     // Forty lines scroll past the 24 rows: the first of them are in the scrollback. Every line has one match, and the last has two.
-    await write(`${Array.from({ length: 40 }, (_, line) => `line ${String(line)} foo\r\n`).join('')}last foo foo`);
+    await write(
+      `${Array.from({ length: 40 }, (_, line) => `line ${String(line)} foo\r\n`).join('')}last foo foo`,
+    );
     const { finder, states } = await finding(engine);
     finder.next('foo', OPTS);
     expect(states.at(-1)).toEqual({ index: 0, count: 42, capped: false });
@@ -1249,7 +1572,7 @@ describe('the find of a real emulator', () => {
     close();
   });
 
-  it('draws the highlights with decorations in the host\'s colours, and asks the addon for one match more than the limit, to know whether there are more: every step carries `#RRGGBB` colours, and a match has no border while its fill marks it', async () => {
+  it("draws the highlights with decorations in the host's colours, and asks the addon for one match more than the limit, to know whether there are more: every step carries `#RRGGBB` colours, and a match has no border while its fill marks it", async () => {
     const { engine, write, close } = emulator();
     await write('foo\r\n');
     const { finder } = await finding(engine);
@@ -1289,7 +1612,15 @@ describe('the find of a real emulator', () => {
     await write('foo\r\n');
     const { finder } = await finding(engine);
     finder.next('foo', OPTS);
-    engine.setAppearance({ ...APPEARANCE, theme: { ...APPEARANCE.theme, background: '#ffffff', foreground: '#111111', palette: Array.from({ length: 16 }, () => '#9a6700') } });
+    engine.setAppearance({
+      ...APPEARANCE,
+      theme: {
+        ...APPEARANCE.theme,
+        background: '#ffffff',
+        foreground: '#111111',
+        palette: Array.from({ length: 16 }, () => '#9a6700'),
+      },
+    });
     finder.next('foo', OPTS);
     const steps = searched.addons[0]?.steps ?? [];
     expect(steps.at(-1)?.options).not.toEqual(steps[0]?.options);
@@ -1305,7 +1636,9 @@ describe('the find of a real emulator', () => {
     finder.next('foo', OPTS);
     const before = findDecorations(APPEARANCE.theme);
     expect(drawn.live().filter((colour) => colour === before.matchBackground)).toHaveLength(40);
-    expect(drawn.live().filter((colour) => colour === before.activeMatchBackground)).toHaveLength(1);
+    expect(drawn.live().filter((colour) => colour === before.activeMatchBackground)).toHaveLength(
+      1,
+    );
     const selection = terminal.getSelectionPosition();
     const told = states.at(-1);
     // The screen is at the end, away from the current match (the first one, in the scrollback).
@@ -1325,7 +1658,16 @@ describe('the find of a real emulator', () => {
       scrollToLine(line);
     };
 
-    const next: EngineAppearance = { ...APPEARANCE, theme: { ...APPEARANCE.theme, background: '#ffffff', foreground: '#111111', selectionBackground: '#a0bef8', palette: Array.from({ length: 16 }, () => '#9a6700') } };
+    const next: EngineAppearance = {
+      ...APPEARANCE,
+      theme: {
+        ...APPEARANCE.theme,
+        background: '#ffffff',
+        foreground: '#111111',
+        selectionBackground: '#a0bef8',
+        palette: Array.from({ length: 16 }, () => '#9a6700'),
+      },
+    };
     const after = findDecorations(next.theme);
     expect(after.matchBackground).not.toBe(before.matchBackground);
     engine.setAppearance(next);
@@ -1355,7 +1697,15 @@ describe('the find of a real emulator', () => {
     const { engine, terminal, write, close } = emulator();
     const drawn = drawing(terminal);
     await write('foo\r\n');
-    const next: EngineAppearance = { ...APPEARANCE, theme: { ...APPEARANCE.theme, background: '#ffffff', foreground: '#111111', palette: Array.from({ length: 16 }, () => '#9a6700') } };
+    const next: EngineAppearance = {
+      ...APPEARANCE,
+      theme: {
+        ...APPEARANCE.theme,
+        background: '#ffffff',
+        foreground: '#111111',
+        palette: Array.from({ length: 16 }, () => '#9a6700'),
+      },
+    };
     engine.setAppearance(next);
     expect(searched.addons).toHaveLength(0);
     const { finder } = await finding(engine);
@@ -1374,7 +1724,15 @@ describe('the find of a real emulator', () => {
     finder.next('foo', OPTS);
     finder.next('', OPTS);
     terminal.select(4, 0, 3);
-    engine.setAppearance({ ...APPEARANCE, theme: { ...APPEARANCE.theme, background: '#ffffff', foreground: '#111111', palette: Array.from({ length: 16 }, () => '#9a6700') } });
+    engine.setAppearance({
+      ...APPEARANCE,
+      theme: {
+        ...APPEARANCE.theme,
+        background: '#ffffff',
+        foreground: '#111111',
+        palette: Array.from({ length: 16 }, () => '#9a6700'),
+      },
+    });
     expect(terminal.getSelection()).toBe('bar');
     close();
   });
@@ -1463,7 +1821,7 @@ describe('the find of a real emulator', () => {
     close();
   });
 
-  it('finds whole words past a partial match in the same line, which the addon\'s own option does not: of `foobar foo xfoo (foo) foo-bar foo_x` it finds `foo`, `(foo)` and `foo-bar`, between characters that are not part of a word', async () => {
+  it("finds whole words past a partial match in the same line, which the addon's own option does not: of `foobar foo xfoo (foo) foo-bar foo_x` it finds `foo`, `(foo)` and `foo-bar`, between characters that are not part of a word", async () => {
     const { engine, write, close } = emulator();
     await write('foobar foo xfoo (foo) foo-bar foo_x\r\n');
     const { finder, states } = await finding(engine);
@@ -1497,23 +1855,35 @@ describe('the find of a real emulator', () => {
       await write('xfoo foo\r\n');
       const { finder, states } = await finding(engine);
       finder.next('foo', OPTS);
-      expect(terminal.getSelectionPosition()).toEqual({ start: { x: 1, y: 0 }, end: { x: 4, y: 0 } });
+      expect(terminal.getSelectionPosition()).toEqual({
+        start: { x: 1, y: 0 },
+        end: { x: 4, y: 0 },
+      });
       expect(states.at(-1)).toEqual({ index: 0, count: 2, capped: false });
       finder.next('foo', WHOLE);
-      expect(terminal.getSelectionPosition()).toEqual({ start: { x: 5, y: 0 }, end: { x: 8, y: 0 } });
+      expect(terminal.getSelectionPosition()).toEqual({
+        start: { x: 5, y: 0 },
+        end: { x: 8, y: 0 },
+      });
       expect(states.at(-1)).toEqual({ index: 0, count: 1, capped: false });
       close();
     });
 
-    it('does the same for a selection of the person\'s that ends inside a word, going forward: the match after `foo` of `foofoo` is not a whole word', async () => {
+    it("does the same for a selection of the person's that ends inside a word, going forward: the match after `foo` of `foofoo` is not a whole word", async () => {
       const { engine, terminal, write, close } = emulator();
       await write('foofoo foo\r\n');
       const { finder, states } = await finding(engine);
       finder.next('foo', WHOLE);
-      expect(terminal.getSelectionPosition()).toEqual({ start: { x: 7, y: 0 }, end: { x: 10, y: 0 } });
+      expect(terminal.getSelectionPosition()).toEqual({
+        start: { x: 7, y: 0 },
+        end: { x: 10, y: 0 },
+      });
       terminal.select(0, 0, 3);
       finder.next('foo', WHOLE);
-      expect(terminal.getSelectionPosition()).toEqual({ start: { x: 7, y: 0 }, end: { x: 10, y: 0 } });
+      expect(terminal.getSelectionPosition()).toEqual({
+        start: { x: 7, y: 0 },
+        end: { x: 10, y: 0 },
+      });
       expect(states.at(-1)).toEqual({ index: 0, count: 1, capped: false });
       close();
     });
@@ -1525,7 +1895,10 @@ describe('the find of a real emulator', () => {
       finder.next('foo', WHOLE);
       terminal.select(3, 0, 3);
       finder.previous('foo', WHOLE);
-      expect(terminal.getSelectionPosition()).toEqual({ start: { x: 7, y: 0 }, end: { x: 10, y: 0 } });
+      expect(terminal.getSelectionPosition()).toEqual({
+        start: { x: 7, y: 0 },
+        end: { x: 10, y: 0 },
+      });
       expect(states.at(-1)).toEqual({ index: 0, count: 1, capped: false });
       close();
     });
@@ -1561,15 +1934,21 @@ describe('the find of a real emulator', () => {
       await write('日本語日本語 日本語\r\n');
       const { finder, states } = await finding(engine);
       finder.next('日本語', WHOLE);
-      expect(terminal.getSelectionPosition()).toEqual({ start: { x: 13, y: 0 }, end: { x: 19, y: 0 } });
+      expect(terminal.getSelectionPosition()).toEqual({
+        start: { x: 13, y: 0 },
+        end: { x: 19, y: 0 },
+      });
       terminal.select(0, 0, 6);
       finder.next('日本語', WHOLE);
-      expect(terminal.getSelectionPosition()).toEqual({ start: { x: 13, y: 0 }, end: { x: 19, y: 0 } });
+      expect(terminal.getSelectionPosition()).toEqual({
+        start: { x: 13, y: 0 },
+        end: { x: 19, y: 0 },
+      });
       expect(states.at(-1)).toEqual({ index: 0, count: 1, capped: false });
       close();
     });
 
-    it('keeps a selection at the edges of a word, which is where a find goes on from: `foo` after `foo` after `foo` steps on, and goes on from a selection of the person\'s that is a whole word', async () => {
+    it("keeps a selection at the edges of a word, which is where a find goes on from: `foo` after `foo` after `foo` steps on, and goes on from a selection of the person's that is a whole word", async () => {
       const { engine, terminal, write, close } = emulator();
       await write('foo foo foo\r\n');
       const { finder, states } = await finding(engine);
@@ -1592,7 +1971,10 @@ describe('the find of a real emulator', () => {
       finder.next('foo', WHOLE);
       finder.next('foo', WHOLE);
       expect(states.at(-1)).toEqual({ index: 1, count: 2, capped: false });
-      expect(terminal.getSelectionPosition()).toEqual({ start: { x: 0, y: 1 }, end: { x: 3, y: 1 } });
+      expect(terminal.getSelectionPosition()).toEqual({
+        start: { x: 0, y: 1 },
+        end: { x: 3, y: 1 },
+      });
       close();
     });
 
@@ -1602,9 +1984,15 @@ describe('the find of a real emulator', () => {
       const { finder, states } = await finding(engine);
       finder.next('foo', OPTS);
       finder.next('foo', OPTS);
-      expect(terminal.getSelectionPosition()).toEqual({ start: { x: 5, y: 0 }, end: { x: 8, y: 0 } });
+      expect(terminal.getSelectionPosition()).toEqual({
+        start: { x: 5, y: 0 },
+        end: { x: 8, y: 0 },
+      });
       finder.next('fo', OPTS);
-      expect(terminal.getSelectionPosition()).toEqual({ start: { x: 5, y: 0 }, end: { x: 7, y: 0 } });
+      expect(terminal.getSelectionPosition()).toEqual({
+        start: { x: 5, y: 0 },
+        end: { x: 7, y: 0 },
+      });
       expect(states.at(-1)).toEqual({ index: 1, count: 2, capped: false });
       close();
     });
@@ -1614,18 +2002,21 @@ describe('the find of a real emulator', () => {
     ['the case', 'Foo foo FOO', 'foo', { ...OPTS, caseSensitive: true }, 3, 1],
     ['whole words', 'foobar foo xfoo', 'foo', { ...OPTS, wholeWord: true }, 3, 1],
     ['a regular expression', 'a.c abc', 'a.c', { ...OPTS, regex: true }, 1, 2],
-  ] as const)('counts again when the person changes %s and the query is the same: the addon alone would keep the count of the options before', async (_name, text, query, changed, before, after) => {
-    const { engine, write, close } = emulator();
-    await write(`${text}\r\n`);
-    const { finder, states } = await finding(engine);
-    finder.next(query, OPTS);
-    expect(states.at(-1)?.count).toBe(before);
-    finder.next(query, changed);
-    expect(states.at(-1)?.count).toBe(after);
-    finder.next(query, OPTS);
-    expect(states.at(-1)?.count).toBe(before);
-    close();
-  });
+  ] as const)(
+    'counts again when the person changes %s and the query is the same: the addon alone would keep the count of the options before',
+    async (_name, text, query, changed, before, after) => {
+      const { engine, write, close } = emulator();
+      await write(`${text}\r\n`);
+      const { finder, states } = await finding(engine);
+      finder.next(query, OPTS);
+      expect(states.at(-1)?.count).toBe(before);
+      finder.next(query, changed);
+      expect(states.at(-1)?.count).toBe(after);
+      finder.next(query, OPTS);
+      expect(states.at(-1)?.count).toBe(before);
+      close();
+    },
+  );
 
   it('is incremental while a query is typed: the match the screen is on stays while the query grows and still matches there, and the same query again steps on', async () => {
     const { engine, write, close } = emulator();
@@ -1771,7 +2162,13 @@ describe('the find of a real emulator', () => {
       const { createXtermEngine: createFresh } = await import('./xtermEngine');
       const host = document.createElement('div');
       document.body.append(host);
-      const engine = createFresh({ cols: 80, rows: 24, scrollback: 100, appearance: APPEARANCE, screenReaderMode: false });
+      const engine = createFresh({
+        cols: 80,
+        rows: 24,
+        scrollback: 100,
+        appearance: APPEARANCE,
+        screenReaderMode: false,
+      });
       engine.open(host);
       const { finder, states } = await finding(engine);
       expect(() => {
@@ -1836,19 +2233,22 @@ describe('the mouse of a real emulator', () => {
     ['1002', 'a button and the motion while it is held'],
     ['1003', 'all the motion'],
     ['9', 'the old X10 presses'],
-  ] as const)('is reported while the program asked for %s (%s), and not before or after', async (mode, _what) => {
-    const { engine, write, close } = emulator();
-    expect(engine.mouseReporting()).toBe(false);
-    await write(`\u001b[?${mode}h`);
-    expect(engine.mouseReporting()).toBe(true);
-    await write(`\u001b[?${mode}l`);
-    expect(engine.mouseReporting()).toBe(false);
-    close();
-  });
+  ] as const)(
+    'is reported while the program asked for %s (%s), and not before or after',
+    async (mode, _what) => {
+      const { engine, write, close } = emulator();
+      expect(engine.mouseReporting()).toBe(false);
+      await write(`\u001b[?${mode}h`);
+      expect(engine.mouseReporting()).toBe(true);
+      await write(`\u001b[?${mode}l`);
+      expect(engine.mouseReporting()).toBe(false);
+      close();
+    },
+  );
 });
 
 describe('a paste into a real emulator', () => {
-  it('is the person\'s own input, with the line breaks as carriage returns: it reaches the listeners as typed', async () => {
+  it("is the person's own input, with the line breaks as carriage returns: it reaches the listeners as typed", async () => {
     const { engine, close } = emulator();
     const sent: Array<readonly [string, boolean]> = [];
     engine.onData((data, user) => {
@@ -1901,8 +2301,22 @@ describe('onBinary of a real emulator (#698 item 14)', () => {
     engine.resize(200, 24);
     await write('\u001b[?9h');
     // A press of the left button at column 150 (0-based 149), row 5: X10 sends the button and the 1-based cell, each plus 32, so column 150 is 182, above 127. In 6.1 the browser's mouse service owns the trigger (6.0.0: the core's).
-    const core = (terminal as unknown as { _core: { _mouseService: { _triggerMouseEvent: (event: unknown) => boolean } } })._core;
-    const taken = core._mouseService._triggerMouseEvent({ col: 149, row: 4, x: 0, y: 0, button: 0, action: 1, ctrl: false, alt: false, shift: false });
+    const core = (
+      terminal as unknown as {
+        _core: { _mouseService: { _triggerMouseEvent: (event: unknown) => boolean } };
+      }
+    )._core;
+    const taken = core._mouseService._triggerMouseEvent({
+      col: 149,
+      row: 4,
+      x: 0,
+      y: 0,
+      button: 0,
+      action: 1,
+      ctrl: false,
+      alt: false,
+      shift: false,
+    });
     expect(taken).toBe(true);
     expect(sent).toEqual([[0x1b, 0x5b, 0x4d, 0x20, 32 + 150, 32 + 5]]);
     expect(text).toEqual([]);
@@ -1921,7 +2335,12 @@ describe('the kitty keyboard protocol of a real emulator (#698 item 16)', () => 
 
   it('is the premise: an emulator made with the option ON answers the query of the protocol', async () => {
     const heard: string[] = [];
-    const on = new Terminal({ allowProposedApi: true, cols: 80, rows: 24, vtExtensions: { kittyKeyboard: true } });
+    const on = new Terminal({
+      allowProposedApi: true,
+      cols: 80,
+      rows: 24,
+      vtExtensions: { kittyKeyboard: true },
+    });
     on.onData((data) => heard.push(data));
     await parsed(on, '\u001b[?u');
     expect(heard).toEqual(['\u001b[?0u']);
@@ -1937,8 +2356,25 @@ describe('the kitty keyboard protocol of a real emulator (#698 item 16)', () => 
     await write('\u001b[>1u\u001b[?u');
     expect(sent).toEqual([]);
     const input = inputOf(terminal);
-    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true }));
-    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', code: 'KeyI', keyCode: 73, ctrlKey: true, bubbles: true, cancelable: true }));
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Escape',
+        code: 'Escape',
+        keyCode: 27,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'i',
+        code: 'KeyI',
+        keyCode: 73,
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
     expect(sent).toEqual(['\u001b', '\t']);
     close();
   });
@@ -1967,12 +2403,15 @@ describe('one paste path into a real emulator (#698 item 13)', () => {
     close();
   });
 
-  it('gives the same bytes for the menu\'s paste and the chord\'s paste event', async () => {
+  it("gives the same bytes for the menu's paste and the chord's paste event", async () => {
     const { engine, input, write, sent, close } = pasting();
     await write('\u001b[?2004h');
     engine.paste(HOSTILE);
     pasteInto(input, HOSTILE);
-    expect(sent).toEqual([[BRACKETED, true], [BRACKETED, true]]);
+    expect(sent).toEqual([
+      [BRACKETED, true],
+      [BRACKETED, true],
+    ]);
     close();
   });
 
@@ -1996,12 +2435,16 @@ describe('one paste path into a real emulator (#698 item 13)', () => {
 });
 
 describe('the input of a real emulator', () => {
-  it('has the attributes the host gives it, and only those: a call replaces what an earlier call set, and the emulator\'s own attributes stay', () => {
+  it("has the attributes the host gives it, and only those: a call replaces what an earlier call set, and the emulator's own attributes stay", () => {
     const { engine, terminal, close } = emulator();
     const input = inputOf(terminal);
     const own = input.getAttribute('aria-multiline');
     expect(own).not.toBeNull();
-    engine.decorateInput({ 'data-ov-menu': 'menu-1', 'data-ov-menu-mode': 'context', 'data-ov-menu-key': 'terminal' });
+    engine.decorateInput({
+      'data-ov-menu': 'menu-1',
+      'data-ov-menu-mode': 'context',
+      'data-ov-menu-key': 'terminal',
+    });
     expect(input.getAttribute('data-ov-menu')).toBe('menu-1');
     expect(input.getAttribute('data-ov-menu-mode')).toBe('context');
     expect(input.getAttribute('data-ov-menu-key')).toBe('terminal');
@@ -2018,11 +2461,19 @@ describe('the input of a real emulator', () => {
   it('has them from the moment it exists when they were asked for before the emulator was opened', () => {
     const host = document.createElement('div');
     document.body.append(host);
-    const engine = createXtermEngine({ cols: 80, rows: 24, scrollback: 100, appearance: APPEARANCE, screenReaderMode: false });
+    const engine = createXtermEngine({
+      cols: 80,
+      rows: 24,
+      scrollback: 100,
+      appearance: APPEARANCE,
+      screenReaderMode: false,
+    });
     engine.decorateInput({ 'data-ov-menu': 'menu-1' });
     engine.open(host);
     const terminal = made.at(-1);
-    expect(terminal === undefined ? undefined : inputOf(terminal).getAttribute('data-ov-menu')).toBe('menu-1');
+    expect(
+      terminal === undefined ? undefined : inputOf(terminal).getAttribute('data-ov-menu'),
+    ).toBe('menu-1');
     engine.dispose();
     host.remove();
   });
@@ -2032,7 +2483,8 @@ describe('the input of a real emulator', () => {
 const CELL = { width: 10, height: 20 } as const;
 
 /** A member of something the emulator keeps, or nothing: what a pointer is measured by is in private members that its public interface does not give. */
-const privately = (owner: unknown, name: string): unknown => (typeof owner === 'object' && owner !== null ? Reflect.get(owner, name) : undefined);
+const privately = (owner: unknown, name: string): unknown =>
+  typeof owner === 'object' && owner !== null ? Reflect.get(owner, name) : undefined;
 
 /** Gives the size of a cell to a member of the emulator that holds one, or fails in words when the emulator keeps it elsewhere now. */
 const sized = (holder: unknown, where: string): void => {
@@ -2049,27 +2501,52 @@ const sized = (holder: unknown, where: string): void => {
  * a mouse event into the cell it is on by the size of a cell, which jsdom has no layout to measure: the screen element has the rectangle a layout would give it and no padding (jsdom computes none for an element with no
  * style, which the emulator would read as not a number), and the two places the emulator reads the size of a cell from are set. Cells are counted from 1, as the emulator counts them.
  */
-function pointerOn(terminal: Terminal, rectangle = { left: 100, top: 50, width: 800, height: 480 }) {
+function pointerOn(
+  terminal: Terminal,
+  rectangle = { left: 100, top: 50, width: 800, height: 480 },
+) {
   const screen = terminal.element?.querySelector('.xterm-screen');
   if (!(screen instanceof HTMLElement)) {
     throw new Error('the emulator has no screen element');
   }
 
-  Object.defineProperty(screen, 'getBoundingClientRect', { value: () => ({ ...rectangle, right: rectangle.left + rectangle.width, bottom: rectangle.top + rectangle.height, x: rectangle.left, y: rectangle.top, toJSON: () => ({}) }) });
+  Object.defineProperty(screen, 'getBoundingClientRect', {
+    value: () => ({
+      ...rectangle,
+      right: rectangle.left + rectangle.width,
+      bottom: rectangle.top + rectangle.height,
+      x: rectangle.left,
+      y: rectangle.top,
+      toJSON: () => ({}),
+    }),
+  });
   screen.style.paddingLeft = '0px';
   screen.style.paddingTop = '0px';
   const core = privately(terminal, '_core');
-  sized(privately(core, '_charSizeService'), 'the size of a character (terminal._core._charSizeService)');
-  sized(privately(privately(privately(privately(core, '_renderService'), 'dimensions'), 'css'), 'cell'), 'the size of a cell (terminal._core._renderService.dimensions.css.cell)');
+  sized(
+    privately(core, '_charSizeService'),
+    'the size of a character (terminal._core._charSizeService)',
+  );
+  sized(
+    privately(privately(privately(privately(core, '_renderService'), 'dimensions'), 'css'), 'cell'),
+    'the size of a cell (terminal._core._renderService.dimensions.css.cell)',
+  );
   const event = (type: string, column: number, row: number, init: MouseEventInit): MouseEvent => {
-    const made = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: rectangle.left + (column - 0.5) * CELL.width, clientY: rectangle.top + (row - 0.5) * CELL.height, ...init });
+    const made = new MouseEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      clientX: rectangle.left + (column - 0.5) * CELL.width,
+      clientY: rectangle.top + (row - 0.5) * CELL.height,
+      ...init,
+    });
     screen.dispatchEvent(made);
     return made;
   };
 
   return {
     /** The pointer is on a cell: it moves there. */
-    over: (column: number, row: number, init: MouseEventInit = {}): MouseEvent => event('mousemove', column, row, init),
+    over: (column: number, row: number, init: MouseEventInit = {}): MouseEvent =>
+      event('mousemove', column, row, init),
     /** A press and a release on a cell, which a click is made of: the release is the event a link is activated with. */
     click: (column: number, row: number, init: MouseEventInit = {}): MouseEvent => {
       event('mousedown', column, row, init);
@@ -2139,26 +2616,31 @@ describe('the links of a real emulator', () => {
       disposals: () => disposals,
       close,
       /** The links of a line of the buffer (1-based), as the provider the engine registered finds them. */
-      linksOf: async (line: number): Promise<ILink[]> => new Promise((resolve) => {
-        const provider = providers.at(-1);
-        if (provider === undefined) {
-          resolve([]);
-          return;
-        }
+      linksOf: async (line: number): Promise<ILink[]> =>
+        new Promise((resolve) => {
+          const provider = providers.at(-1);
+          if (provider === undefined) {
+            resolve([]);
+            return;
+          }
 
-        provider.provideLinks(line, (links) => {
-          resolve(links ?? []);
-        });
-      }),
+          provider.provideLinks(line, (links) => {
+            resolve(links ?? []);
+          });
+        }),
     };
   }
 
   /** Text a program writes as a hyperlink (OSC 8): the address, and the words that are the link. */
-  const hyperlink = (uri: string, text: string): string => `\u001b]8;;${uri}\u001b\\${text}\u001b]8;;\u001b\\`;
+  const hyperlink = (uri: string, text: string): string =>
+    `\u001b]8;;${uri}\u001b\\${text}\u001b]8;;\u001b\\`;
 
   /** The two things the emulator's own handler of a hyperlink does, which a host never wants: it asks with `confirm`, and it opens a window. */
   function watchingTheWindow() {
-    return { asked: vi.spyOn(window, 'confirm').mockReturnValue(false), opened: vi.spyOn(window, 'open').mockImplementation(() => null) };
+    return {
+      asked: vi.spyOn(window, 'confirm').mockReturnValue(false),
+      opened: vi.spyOn(window, 'open').mockImplementation(() => null),
+    };
   }
 
   it('finds a web address in a line of the output, and its text is the address', async () => {
@@ -2197,13 +2679,16 @@ describe('the links of a real emulator', () => {
     const command = new MouseEvent('click', { metaKey: true });
     link?.activate(plain, link.text);
     link?.activate(command, link.text);
-    expect(clicks).toEqual([['https://example.com/docs', plain], ['https://example.com/docs', command]]);
+    expect(clicks).toEqual([
+      ['https://example.com/docs', plain],
+      ['https://example.com/docs', command],
+    ]);
     expect(open).not.toHaveBeenCalled();
     open.mockRestore();
     close();
   });
 
-  it('tells the handler where the pointer is on a link, at the link\'s first cell in the pixels of the viewport, and tells it when the pointer leaves', async () => {
+  it("tells the handler where the pointer is on a link, at the link's first cell in the pixels of the viewport, and tells it when the pointer leaves", async () => {
     const { write, linksOf, hovers, close } = linked();
     await write('see https://example.com/a now\r\n');
     const [link] = await linksOf(1);
@@ -2218,7 +2703,9 @@ describe('the links of a real emulator', () => {
 
   it('counts the rows from the top of what is in view: a link in the scrollback that has scrolled to the viewport is where it is drawn', async () => {
     const { write, linksOf, terminal, hovers, close } = linked();
-    await write(`${Array.from({ length: 40 }, (_, line) => `line ${String(line)}\r\n`).join('')}go https://example.com/z\r\n`);
+    await write(
+      `${Array.from({ length: 40 }, (_, line) => `line ${String(line)}\r\n`).join('')}go https://example.com/z\r\n`,
+    );
     // The address is on the 41st line of the buffer; the buffer has scrolled, so the viewport starts below the first lines.
     const top = terminal.buffer.active.viewportY;
     expect(top).toBeGreaterThan(0);
@@ -2337,14 +2824,17 @@ describe('the links of a real emulator', () => {
     // `see `, then eight cells of link (the fifth to the twelfth), then ` now`.
     const LINE = `see ${hyperlink(DOCS, 'the docs')} now\r\n`;
 
-    it('gives a click on one to the handler, as it gives a click on a printed address, the event as it came: the emulator\'s own handler (a question, then a window) is never used', async () => {
+    it("gives a click on one to the handler, as it gives a click on a printed address, the event as it came: the emulator's own handler (a question, then a window) is never used", async () => {
       const { asked, opened } = watchingTheWindow();
       const { write, pointer, clicks, close } = linked();
       await write(LINE);
       pointer.over(6, 1);
       const plain = pointer.click(6, 1);
       const command = pointer.click(6, 1, { metaKey: true });
-      expect(clicks).toEqual([[DOCS, plain], [DOCS, command]]);
+      expect(clicks).toEqual([
+        [DOCS, plain],
+        [DOCS, command],
+      ]);
       expect(command.metaKey).toBe(true);
       expect(asked).not.toHaveBeenCalled();
       expect(opened).not.toHaveBeenCalled();
@@ -2361,19 +2851,27 @@ describe('the links of a real emulator', () => {
       close();
     });
 
-    it.each(['javascript:alert(1)', 'file:///etc/passwd', 'ftp://example.com/file', 'data:text/html,hi'])('offers no link for %s, whatever the handler: a scheme that is not http or https is not one the emulator hands over', async (uri) => {
-      const { asked, opened } = watchingTheWindow();
-      const { write, pointer, clicks, hovers, close } = linked();
-      await write(`see ${hyperlink(uri, 'the docs')} now\r\n`);
-      pointer.over(6, 1);
-      expect(pointer.pointing()).toBe(false);
-      pointer.click(6, 1);
-      expect(hovers).toEqual([]);
-      expect(clicks).toEqual([]);
-      expect(asked).not.toHaveBeenCalled();
-      expect(opened).not.toHaveBeenCalled();
-      close();
-    });
+    it.each([
+      'javascript:alert(1)',
+      'file:///etc/passwd',
+      'ftp://example.com/file',
+      'data:text/html,hi',
+    ])(
+      'offers no link for %s, whatever the handler: a scheme that is not http or https is not one the emulator hands over',
+      async (uri) => {
+        const { asked, opened } = watchingTheWindow();
+        const { write, pointer, clicks, hovers, close } = linked();
+        await write(`see ${hyperlink(uri, 'the docs')} now\r\n`);
+        pointer.over(6, 1);
+        expect(pointer.pointing()).toBe(false);
+        pointer.click(6, 1);
+        expect(hovers).toEqual([]);
+        expect(clicks).toEqual([]);
+        expect(asked).not.toHaveBeenCalled();
+        expect(opened).not.toHaveBeenCalled();
+        close();
+      },
+    );
 
     it('does nothing for a click on one when there is no handler: no question, no window, and nothing thrown', async () => {
       const { asked, opened } = watchingTheWindow();
@@ -2426,24 +2924,41 @@ describe('the links of a real emulator', () => {
 
     it('lists a printed address and a hyperlink, in the order they are on the screen, and for the hyperlink its target and not its text', async () => {
       const { engine, write, close } = linked();
-      await write(`first https://example.com/one\r\nsecond ${hyperlink('https://b.example/login', 'https://a.example')} end\r\nthird http://localhost:3000/x.\r\n`);
-      expect(engine.viewLinks()).toEqual(['https://example.com/one', 'https://b.example/login', 'http://localhost:3000/x']);
+      await write(
+        `first https://example.com/one\r\nsecond ${hyperlink('https://b.example/login', 'https://a.example')} end\r\nthird http://localhost:3000/x.\r\n`,
+      );
+      expect(engine.viewLinks()).toEqual([
+        'https://example.com/one',
+        'https://b.example/login',
+        'http://localhost:3000/x',
+      ]);
       close();
     });
 
     it('lists an address once however many times it is printed, and does not list the text of a hyperlink that is not a link', async () => {
       const { engine, write, close } = linked();
-      await write(`${DOCS} ${DOCS}\r\n${hyperlink(DOCS, 'docs')} ${hyperlink(DOCS, 'docs again')}\r\n`);
+      await write(
+        `${DOCS} ${DOCS}\r\n${hyperlink(DOCS, 'docs')} ${hyperlink(DOCS, 'docs again')}\r\n`,
+      );
       expect(engine.viewLinks()).toEqual([DOCS]);
       close();
     });
 
-    it.each(['javascript:alert(1)', 'file:///etc/passwd', 'ftp://example.com/file', 'data:text/html,hi', 'vscode://file/etc/passwd'])('does not list a hyperlink to %s: the emulator does not hand such a link over, and neither does this', async (uri) => {
-      const { engine, write, close } = linked();
-      await write(`see ${hyperlink(uri, 'the docs')} now\r\n`);
-      expect(engine.viewLinks()).toEqual([]);
-      close();
-    });
+    it.each([
+      'javascript:alert(1)',
+      'file:///etc/passwd',
+      'ftp://example.com/file',
+      'data:text/html,hi',
+      'vscode://file/etc/passwd',
+    ])(
+      'does not list a hyperlink to %s: the emulator does not hand such a link over, and neither does this',
+      async (uri) => {
+        const { engine, write, close } = linked();
+        await write(`see ${hyperlink(uri, 'the docs')} now\r\n`);
+        expect(engine.viewLinks()).toEqual([]);
+        close();
+      },
+    );
 
     it('lists an address that wraps onto the next row, whole', async () => {
       const { engine, write, close } = linked();
@@ -2455,14 +2970,16 @@ describe('the links of a real emulator', () => {
 
     it('lists only what is in view: a link that has scrolled out is not, and one scrolled back into view is', async () => {
       const { engine, terminal, write, close } = linked();
-      await write(`${hyperlink('https://old.example/', 'old')} https://old.example/printed\r\n${'filler\r\n'.repeat(60)}https://new.example/\r\n`);
+      await write(
+        `${hyperlink('https://old.example/', 'old')} https://old.example/printed\r\n${'filler\r\n'.repeat(60)}https://new.example/\r\n`,
+      );
       expect(engine.viewLinks()).toEqual(['https://new.example/']);
       terminal.scrollToTop();
       expect(engine.viewLinks()).toEqual(['https://old.example/', 'https://old.example/printed']);
       close();
     });
 
-    it('lists none on the alternate screen for what the main screen holds, and its own there, and the main screen\'s again when it is left', async () => {
+    it("lists none on the alternate screen for what the main screen holds, and its own there, and the main screen's again when it is left", async () => {
       const { engine, write, close } = linked();
       await write('https://main.example/\r\n');
       await write('\u001b[?1049h');
@@ -2489,7 +3006,7 @@ describe('the links of a real emulator', () => {
       close();
     });
 
-    it('ignores a target over 2,083 characters, the emulator\'s own limit for one, and a printed address on a line over 2,000', async () => {
+    it("ignores a target over 2,083 characters, the emulator's own limit for one, and a printed address on a line over 2,000", async () => {
       const { engine, write, close } = linked();
       await write(`${hyperlink(`https://b.example/${'a'.repeat(2100)}`, 'long')}\r\n`);
       expect(engine.viewLinks()).toEqual([]);
@@ -2543,14 +3060,18 @@ describe('the links of a real emulator', () => {
 
     it('puts the text of a hyperlink with its own target after wide characters: the cells are counted, not the characters', async () => {
       const { engine, write, close } = linked();
-      await write(`\u6f22\u5b57\u6f22\u5b57\u6f22\u5b57 ${hyperlink('https://b.example/login', 'https://a.example')} end\r\n`);
+      await write(
+        `\u6f22\u5b57\u6f22\u5b57\u6f22\u5b57 ${hyperlink('https://b.example/login', 'https://a.example')} end\r\n`,
+      );
       expect(engine.viewLinks()).toEqual(['https://b.example/login']);
       close();
     });
 
     it('is told of no hover on a hyperlink whose target is over 2,083 characters', async () => {
       const { write, pointer, hovers, clicks, close } = linked();
-      await write(`see ${hyperlink(`https://b.example/${'a'.repeat(100_000)}`, 'the docs')} now\r\n`);
+      await write(
+        `see ${hyperlink(`https://b.example/${'a'.repeat(100_000)}`, 'the docs')} now\r\n`,
+      );
       pointer.over(6, 1);
       pointer.click(6, 1);
       expect(hovers).toEqual([]);
@@ -2581,7 +3102,9 @@ describe('the links of a real emulator', () => {
 
     it('keeps the hyperlinks of the screen when only the scrollback is erased (ED 3), and drops the scrolled-off ones', async () => {
       const { engine, terminal, write, close } = linked();
-      await write(`${hyperlink('https://old.example/', 'old')}\r\n${'filler\r\n'.repeat(40)}${hyperlink('https://screen.example/', 'screen')}\r\n`);
+      await write(
+        `${hyperlink('https://old.example/', 'old')}\r\n${'filler\r\n'.repeat(40)}${hyperlink('https://screen.example/', 'screen')}\r\n`,
+      );
       await write('\u001b[3J');
       expect(engine.viewLinks()).toEqual(['https://screen.example/']);
       terminal.scrollToTop();
@@ -2651,7 +3174,11 @@ describe('the file links of a real emulator (#696 step 4)', () => {
      * no frame come between two of its steps, or the emulator asks again about the row as it was. A frame that was asked for before the clock is taken stays the real clock's, so the test lets the frames of its writes pass first.
      */
     const timed = (frames = false) => {
-      vi.useFakeTimers({ toFake: frames ? ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] : ['setTimeout', 'clearTimeout'] });
+      vi.useFakeTimers({
+        toFake: frames
+          ? ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame']
+          : ['setTimeout', 'clearTimeout'],
+      });
     };
 
     /** The settle has passed and what the handler was asked is answered. */
@@ -2660,7 +3187,14 @@ describe('the file links of a real emulator (#696 step 4)', () => {
     };
 
     const press = (key: 'Meta' | 'Control', type: 'keydown' | 'keyup' = 'keydown') => {
-      window.dispatchEvent(new KeyboardEvent(type, { key, metaKey: key === 'Meta' && type === 'keydown', ctrlKey: key === 'Control' && type === 'keydown', bubbles: true }));
+      window.dispatchEvent(
+        new KeyboardEvent(type, {
+          key,
+          metaKey: key === 'Meta' && type === 'keydown',
+          ctrlKey: key === 'Control' && type === 'keydown',
+          bubbles: true,
+        }),
+      );
     };
 
     return { ...emulated, pointer, asked, hovers, clicks, handler, timed, settle, press };
@@ -2679,7 +3213,9 @@ describe('the file links of a real emulator (#696 step 4)', () => {
     // The path starts at the fifth cell of the first row: four cells of 10 pixels in, from the screen's corner at 100, 50.
     // The emulator draws the row again after the hover and asks again: it is the same link, from the answer the provider kept, and the host is asked once.
     expect(hovers.at(-1)).toEqual({ ...SRC, x: 140, y: 50 });
-    expect(hovers.filter((one) => one !== undefined && (one.x !== 140 || one.y !== 50))).toEqual([]);
+    expect(hovers.filter((one) => one !== undefined && (one.x !== 140 || one.y !== 50))).toEqual(
+      [],
+    );
     close();
   });
 
@@ -2765,7 +3301,9 @@ describe('the file links of a real emulator (#696 step 4)', () => {
 
   it('asks about at most 10 candidates of a line, however many it holds', async () => {
     const { write, pointer, asked, timed, settle, close } = filed();
-    await write(`${Array.from({ length: 30 }, (_, index) => `f${String(index)}.go:1`).join(' ')}\r\n`);
+    await write(
+      `${Array.from({ length: 30 }, (_, index) => `f${String(index)}.go:1`).join(' ')}\r\n`,
+    );
     timed();
     pointer.over(3, 1, CMD);
     await settle();
@@ -2790,7 +3328,9 @@ describe('the file links of a real emulator (#696 step 4)', () => {
   });
 
   it('joins a path that wraps over two rows into one link: the question is the whole path, from the first row, whichever row is hovered', async () => {
-    const { write, pointer, asked, hovers, timed, settle, close } = filed({ [`${'d'.repeat(70)}/src/a.go:12:3`]: SRC });
+    const { write, pointer, asked, hovers, timed, settle, close } = filed({
+      [`${'d'.repeat(70)}/src/a.go:12:3`]: SRC,
+    });
     await write(`${'d'.repeat(70)}/src/a.go:12:3\r\n`);
     timed();
     // The second row holds the end of the path: the first row is where the line starts.
@@ -2854,30 +3394,41 @@ describe('the file links of a real emulator (#696 step 4)', () => {
 
   // A question that waits for the key is a question the emulator has not had an answer to: it gives a link of a provider that was registered AFTER one that has not answered only when every provider registered before it has
   // answered, so a web link must be reported whichever provider the emulator was given first.
-  it.each([['file links first', true], ['web links first', false]])('reports a web link on the row while the file question waits for the key (%s)', async (_order, fileFirst) => {
-    const { engine, write, pointer, handler, timed, settle, close } = filed();
-    const web: Array<LinkHover | undefined> = [];
-    const webHandler: LinkHandler = { activate: () => undefined, hover: (hover) => web.push(hover) };
-    engine.setFileLinks(undefined);
-    if (fileFirst) {
-      engine.setFileLinks(handler);
-      engine.setLinks(webHandler);
-    } else {
-      engine.setLinks(webHandler);
-      engine.setFileLinks(handler);
-    }
+  it.each([
+    ['file links first', true],
+    ['web links first', false],
+  ])(
+    'reports a web link on the row while the file question waits for the key (%s)',
+    async (_order, fileFirst) => {
+      const { engine, write, pointer, handler, timed, settle, close } = filed();
+      const web: Array<LinkHover | undefined> = [];
+      const webHandler: LinkHandler = {
+        activate: () => undefined,
+        hover: (hover) => web.push(hover),
+      };
+      engine.setFileLinks(undefined);
+      if (fileFirst) {
+        engine.setFileLinks(handler);
+        engine.setLinks(webHandler);
+      } else {
+        engine.setLinks(webHandler);
+        engine.setFileLinks(handler);
+      }
 
-    await write('see https://example.com/docs and src/a.go:12:3 now\r\n');
-    timed();
-    pointer.over(12, 1);
-    await settle();
-    expect(web.filter((one) => one !== undefined).at(-1)?.uri).toBe('https://example.com/docs');
-    expect(pointer.pointing()).toBe(true);
-    close();
-  });
+      await write('see https://example.com/docs and src/a.go:12:3 now\r\n');
+      timed();
+      pointer.over(12, 1);
+      await settle();
+      expect(web.filter((one) => one !== undefined).at(-1)?.uri).toBe('https://example.com/docs');
+      expect(pointer.pointing()).toBe(true);
+      close();
+    },
+  );
 
   it('asks about the new text when a row is rewritten under a resting pointer: the answer the host gave for the old text is not given to the new', async () => {
-    const { engine, write, pointer, asked, hovers, timed, settle, close } = filed({ 'src/a.go:12:3': SRC });
+    const { engine, write, pointer, asked, hovers, timed, settle, close } = filed({
+      'src/a.go:12:3': SRC,
+    });
     await write('see src/a.go:12:3 now\r\n');
     // The write is drawn on a frame of the real clock: let it pass, so that no real frame waits when the fake clock is taken, and every frame after is the fake clock's.
     const drawn = Promise.withResolvers<void>();
@@ -2906,7 +3457,9 @@ describe('the file links of a real emulator (#696 step 4)', () => {
   });
 
   it('covers a link that ends on a wide character down to its last cell: the pointer on the second half of the last character is on the link', async () => {
-    const { write, pointer, hovers, timed, settle, close } = filed({ 'src/\u65e5\u672c': { path: '/work/src/\u65e5\u672c', kind: 'dir' } });
+    const { write, pointer, hovers, timed, settle, close } = filed({
+      'src/\u65e5\u672c': { path: '/work/src/\u65e5\u672c', kind: 'dir' },
+    });
     await write('open src/\u65e5\u672c now\r\n');
     timed();
     // `open ` is five cells, `src/` four more, then two wide characters of two cells each: the last cell is the thirteenth.
@@ -2941,7 +3494,7 @@ describe('the file links of a real emulator (#696 step 4)', () => {
     close();
   });
 
-  it('asks nothing about a path inside a web address: the address is the web link\'s, and the host is never asked to look at a URL', async () => {
+  it("asks nothing about a path inside a web address: the address is the web link's, and the host is never asked to look at a URL", async () => {
     const { write, pointer, asked, timed, settle, close } = filed({ 'src/a.go:12': SRC });
     await write('https://example.com/src/a.go:12 end\r\n');
     timed();
@@ -2966,8 +3519,16 @@ describe('the file links of a real emulator (#696 step 4)', () => {
   it('lists the candidates of the lines in view for a person with no pointer: newest line first, at most 20 lines and 40 candidates, and none on the alternate screen', async () => {
     const { engine, write, close } = filed();
     await write('first src/a.go:1\r\nplain words\r\nsecond src/b.go:2 src/c.go:3\r\n');
-    expect(engine.fileCandidatesInView()).toEqual([{ row: 2, texts: ['src/b.go:2', 'src/c.go:3'] }, { row: 0, texts: ['src/a.go:1'] }]);
-    await write(Array.from({ length: 60 }, (_, index) => `f${String(index)}.go:1 g${String(index)}.go:2 h${String(index)}.go:3\r\n`).join(''));
+    expect(engine.fileCandidatesInView()).toEqual([
+      { row: 2, texts: ['src/b.go:2', 'src/c.go:3'] },
+      { row: 0, texts: ['src/a.go:1'] },
+    ]);
+    await write(
+      Array.from(
+        { length: 60 },
+        (_, index) => `f${String(index)}.go:1 g${String(index)}.go:2 h${String(index)}.go:3\r\n`,
+      ).join(''),
+    );
     const many = engine.fileCandidatesInView();
     expect(many.length).toBeLessThanOrEqual(20);
     expect(many.reduce((sum, one) => sum + one.texts.length, 0)).toBeLessThanOrEqual(40);
@@ -2978,7 +3539,14 @@ describe('the file links of a real emulator (#696 step 4)', () => {
 });
 
 describe('the GPU renderer of a real emulator (#698 item 15)', () => {
-  const make = () => createXtermEngine({ cols: 80, rows: 24, scrollback: 100, appearance: APPEARANCE, screenReaderMode: false });
+  const make = () =>
+    createXtermEngine({
+      cols: 80,
+      rows: 24,
+      scrollback: 100,
+      appearance: APPEARANCE,
+      screenReaderMode: false,
+    });
   const live = () => gpus.made.filter((addon) => !addon.disposed).length;
 
   beforeEach(() => {
@@ -3077,7 +3645,15 @@ describe('the GPU renderer of a real emulator (#698 item 15)', () => {
 // tried again at the next showing), and `off` is the kill switch: the DOM's renderer for the life of the terminal, and no addon made. Applied live to a terminal that is open. The addon is the mock above (the real one needs a
 // GL context, which jsdom has not; the real contexts are the probe's, in real browsers).
 describe('the renderer the person chose, on a real emulator (#697 step 4)', () => {
-  const make = (gpu?: 'auto' | 'on' | 'off') => createXtermEngine({ cols: 80, rows: 24, scrollback: 100, appearance: APPEARANCE, screenReaderMode: false, ...(gpu === undefined ? {} : { gpu }) });
+  const make = (gpu?: 'auto' | 'on' | 'off') =>
+    createXtermEngine({
+      cols: 80,
+      rows: 24,
+      scrollback: 100,
+      appearance: APPEARANCE,
+      screenReaderMode: false,
+      ...(gpu === undefined ? {} : { gpu }),
+    });
   const live = () => gpus.made.filter((addon) => !addon.disposed).length;
 
   beforeEach(() => {
@@ -3209,7 +3785,7 @@ describe('the renderer the person chose, on a real emulator (#697 step 4)', () =
 
 // The person's settings reach a real emulator (#697 step 1): the font names, the size, the line height and the cursor are applied to the emulator that is there. It is the same object (the engine is not made again) and its
 // scrollback is untouched: the lines written before the change are the lines after it.
-describe('the person\'s settings on a real emulator', () => {
+describe("the person's settings on a real emulator", () => {
   const lines = (terminal: Terminal): string[] => {
     const out: string[] = [];
     const buffer = terminal.buffer.active;
@@ -3222,15 +3798,37 @@ describe('the person\'s settings on a real emulator', () => {
 
   it('is made in the cursor and the font of the settings', () => {
     const before = made.length;
-    const engine = createXtermEngine({ cols: 80, rows: 24, scrollback: 777, appearance: { ...APPEARANCE, cursorStyle: 'bar', fontFamily: 'Menlo, monospace', fontSize: 15 }, screenReaderMode: false });
+    const engine = createXtermEngine({
+      cols: 80,
+      rows: 24,
+      scrollback: 777,
+      appearance: {
+        ...APPEARANCE,
+        cursorStyle: 'bar',
+        fontFamily: 'Menlo, monospace',
+        fontSize: 15,
+      },
+      screenReaderMode: false,
+    });
     const terminal = made.at(-1);
     expect(made.length).toBe(before + 1);
-    expect(terminal?.options).toMatchObject({ cursorStyle: 'bar', fontFamily: 'Menlo, monospace', fontSize: 15, scrollback: 777 });
+    expect(terminal?.options).toMatchObject({
+      cursorStyle: 'bar',
+      fontFamily: 'Menlo, monospace',
+      fontSize: 15,
+      scrollback: 777,
+    });
     engine.dispose();
   });
 
   it('changes the font names, the size and the cursor of the emulator that is there: no second emulator, and every line it held is still held', async () => {
-    const engine = createXtermEngine({ cols: 20, rows: 4, scrollback: 100, appearance: APPEARANCE, screenReaderMode: false });
+    const engine = createXtermEngine({
+      cols: 20,
+      rows: 4,
+      scrollback: 100,
+      appearance: APPEARANCE,
+      screenReaderMode: false,
+    });
     const terminal = made.at(-1);
     if (terminal === undefined) {
       throw new Error('no emulator');
@@ -3247,9 +3845,18 @@ describe('the person\'s settings on a real emulator', () => {
     expect(held.length).toBeGreaterThan(20);
     const count = made.length;
 
-    engine.setAppearance({ ...APPEARANCE, fontFamily: 'JetBrains Mono, monospace', fontSize: 16, cursorStyle: 'underline' });
+    engine.setAppearance({
+      ...APPEARANCE,
+      fontFamily: 'JetBrains Mono, monospace',
+      fontSize: 16,
+      cursorStyle: 'underline',
+    });
     expect(made.length).toBe(count);
-    expect(terminal.options).toMatchObject({ fontFamily: 'JetBrains Mono, monospace', fontSize: 16, cursorStyle: 'underline' });
+    expect(terminal.options).toMatchObject({
+      fontFamily: 'JetBrains Mono, monospace',
+      fontSize: 16,
+      cursorStyle: 'underline',
+    });
     expect(lines(terminal)).toEqual(held);
     engine.dispose();
   });
@@ -3261,17 +3868,30 @@ describe('the behaviour of a real emulator', () => {
   const made_ = (extra: Partial<Parameters<typeof createXtermEngine>[0]> = {}) => {
     const host = document.createElement('div');
     document.body.append(host);
-    const engine = createXtermEngine({ cols: 20, rows: 4, scrollback: 50, appearance: APPEARANCE, screenReaderMode: false, ...extra });
+    const engine = createXtermEngine({
+      cols: 20,
+      rows: 4,
+      scrollback: 50,
+      appearance: APPEARANCE,
+      screenReaderMode: false,
+      ...extra,
+    });
     engine.open(host);
     const terminal = made.at(-1);
     if (terminal === undefined) {
       throw new Error('no emulator');
     }
 
-    return { engine, terminal, host, textarea: terminal.textarea!, close: () => {
-      engine.dispose();
-      host.remove();
-    } };
+    return {
+      engine,
+      terminal,
+      host,
+      textarea: terminal.textarea!,
+      close: () => {
+        engine.dispose();
+        host.remove();
+      },
+    };
   };
 
   const focus = (textarea: HTMLTextAreaElement, on: boolean) => {
@@ -3295,8 +3915,67 @@ describe('the behaviour of a real emulator', () => {
 
   it('is made in the blink, the scrollback and the Option it was given, and never blinks before it has the focus', () => {
     const { terminal, close } = made_({ scrollback: 321, cursorBlink: true, optionIsMeta: true });
-    expect(terminal.options).toMatchObject({ scrollback: 321, macOptionIsMeta: true, cursorBlink: false });
+    expect(terminal.options).toMatchObject({
+      scrollback: 321,
+      macOptionIsMeta: true,
+      cursorBlink: false,
+    });
     close();
+  });
+
+  it.each([
+    ['MacIntel', 'INPUT'],
+    ['Linux x86_64', 'TEXTAREA'],
+  ])(
+    'on %s takes the keyboard in the element %s, and sends what is typed, inserted, composed and pasted there',
+    async (platform, tag) => {
+      const spy = vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+      const { engine, terminal, host, textarea, close } = made_();
+      spy.mockRestore();
+      const sent: string[] = [];
+      engine.onData((data) => sent.push(data));
+      expect(textarea.tagName).toBe(tag);
+      expect(host.querySelectorAll('.xterm-helper-textarea')).toHaveLength(1);
+
+      engine.focus();
+      expect(engine.hasFocus()).toBe(true);
+      insertInto(textarea, '😀');
+      typeCharacter(textarea, 'a');
+      typeCharacter(textarea, 'B');
+      pasteInto(textarea, 'one\ntwo');
+      pressEnter(textarea);
+      textarea.value = '';
+      textarea.dispatchEvent(new CompositionEvent('compositionstart'));
+      textarea.value = 'é';
+      textarea.dispatchEvent(new CompositionEvent('compositionupdate', { data: 'é' }));
+      textarea.dispatchEvent(new CompositionEvent('compositionend', { data: 'é' }));
+      await vi.waitFor(() => {
+        expect(sent).toEqual(['😀', 'a', 'B', 'one\rtwo', '\r', 'é']);
+      });
+
+      await written(engine, 'drawn');
+      expect(lines(terminal)[0]).toBe('drawn');
+      close();
+    },
+  );
+
+  it('is made with the word separators it was given, and takes new ones live: a double click stops at them', () => {
+    const own = made_({ wordSeparators: '/:' });
+    expect(own.terminal.options.wordSeparator).toBe('/:');
+    own.engine.setBehaviour({
+      scrollback: 50,
+      cursorBlink: false,
+      optionIsMeta: false,
+      wordSeparators: ' ',
+    });
+    expect(own.terminal.options.wordSeparator).toBe(' ');
+    own.engine.setBehaviour({ scrollback: 50, cursorBlink: false, optionIsMeta: false });
+    expect(own.terminal.options.wordSeparator).toBe(' ');
+    own.close();
+
+    const plain = made_();
+    expect(plain.terminal.options.wordSeparator).toBe(DEFAULT_WORD_SEPARATORS);
+    plain.close();
   });
 
   it('blinks only with the focus and the setting both: the emulator is told to blink when it has the focus and told to stop when it has not, whatever the setting is (jsdom draws nothing, so the timer itself is counted by the probe in real browsers)', () => {
@@ -3327,9 +4006,12 @@ describe('the behaviour of a real emulator', () => {
     close();
   });
 
-  it('trims the scrollback when it is made smaller and keeps every line when it is made larger: the lines are counted, in the emulator\'s own buffer', async () => {
+  it("trims the scrollback when it is made smaller and keeps every line when it is made larger: the lines are counted, in the emulator's own buffer", async () => {
     const { engine, terminal, close } = made_({ scrollback: 50 });
-    await written(engine, Array.from({ length: 100 }, (_, index) => `line ${String(index)}`).join('\r\n'));
+    await written(
+      engine,
+      Array.from({ length: 100 }, (_, index) => `line ${String(index)}`).join('\r\n'),
+    );
     expect(terminal.buffer.active.length).toBe(54);
     const kept = lines(terminal);
     expect(kept[0]).toBe('line 46');
@@ -3342,7 +4024,10 @@ describe('the behaviour of a real emulator', () => {
     engine.setBehaviour({ scrollback: 200, cursorBlink: false, optionIsMeta: false });
     expect(terminal.buffer.active.length).toBe(14);
     expect(lines(terminal)[0]).toBe('line 86');
-    await written(engine, `\r\n${Array.from({ length: 60 }, (_, index) => `more ${String(index)}`).join('\r\n')}`);
+    await written(
+      engine,
+      `\r\n${Array.from({ length: 60 }, (_, index) => `more ${String(index)}`).join('\r\n')}`,
+    );
     expect(terminal.buffer.active.length).toBe(74);
     expect(lines(terminal)[0]).toBe('line 86');
     close();
@@ -3401,7 +4086,7 @@ describe('the paste guard and the copy on select of a real emulator', () => {
     close();
   });
 
-  it('asks the guard for the menu\'s paste too: the two ways in are one path', () => {
+  it("asks the guard for the menu's paste too: the two ways in are one path", () => {
     const { engine, asked, sent, close } = guarded(false);
     engine.paste('x\ny');
     expect(asked).toEqual([{ text: 'x\ny', bracketed: false }]);
@@ -3458,7 +4143,9 @@ describe('the paste guard and the copy on select of a real emulator', () => {
         copied.push(text);
       });
       const mouse = (target: EventTarget, type: string, x: number, y: number, button = 0) => {
-        target.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, button, bubbles: true, cancelable: true }));
+        target.dispatchEvent(
+          new MouseEvent(type, { clientX: x, clientY: y, button, bubbles: true, cancelable: true }),
+        );
       };
 
       return { engine, terminal, write, host, close, copied, mouse };

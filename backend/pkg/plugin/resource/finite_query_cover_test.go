@@ -311,16 +311,15 @@ func TestQueryOnceRefusesBestEffortCoverAfterChanges(t *testing.T) {
 	})
 }
 
-func TestQueryOnceDoesNotExtendCoverLinger(t *testing.T) {
+func TestQueryOnceLeavesAnIdleListIdle(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newCoverQueryRig(t)
 		_, ctx := rig.window(t)
 		list, _ := rig.serve(ctx, t, podRow(rig.target.Target, "old", "7", true, "1"))
 		require.NoError(t, rig.ctrl.closeView(ctx, "p1", list.ViewID))
 		synctest.Wait()
-		time.Sleep(sourceSessionLinger / 2)
 		rig.expectNewRead(ctx, t)
-		time.Sleep(sourceSessionLinger / 2)
+		keepNoneIdle(rig.ctrl)
 		synctest.Wait()
 		require.Zero(t, rig.sessions())
 	})

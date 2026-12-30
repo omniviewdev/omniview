@@ -25,9 +25,25 @@ export const CONTRACT_VERSION = 3;
 
 const coreColorRoleGroups = {
   /** Planes. The window plane around the work is lighter than the island that holds it. */
-  surface: ['bg-window', 'bg-island', 'bg-editor', 'bg-dialog', 'bg-inline', 'bg-popup', 'bg-feedback'],
+  surface: [
+    'bg-window',
+    'bg-island',
+    'bg-editor',
+    'bg-dialog',
+    'bg-inline',
+    'bg-popup',
+    'bg-feedback',
+  ],
   /** Text. `fg-secondary` is for nonessential text only; `fg-on-data` is the text on a solid data fill. */
-  text: ['fg', 'fg-muted', 'fg-secondary', 'fg-disabled', 'fg-editor', 'fg-over-accent', 'fg-on-data'],
+  text: [
+    'fg',
+    'fg-muted',
+    'fg-secondary',
+    'fg-disabled',
+    'fg-editor',
+    'fg-over-accent',
+    'fg-on-data',
+  ],
   icon: ['icon', 'icon-disabled', 'icon-active'],
   border: ['border-subtle', 'border-popup', 'border-control', 'border-disabled', 'border-raised'],
   /** Primary action and link. */
@@ -95,15 +111,20 @@ const coreColorRoleGroups = {
    * writes no colour function, so a theme carries each mix as a literal, and `tint.test.ts` holds every literal to the mix of its own
    * theme.
    */
-  tint: ['tint-blue', 'tint-green', 'tint-amber', 'tint-red', 'tint-purple', 'tint-cyan', 'tint-gray'],
+  tint: [
+    'tint-blue',
+    'tint-green',
+    'tint-amber',
+    'tint-red',
+    'tint-purple',
+    'tint-cyan',
+    'tint-gray',
+  ],
 } as const;
 
 const colorSources = {
   /** The outer focus ring and its inner separation from the control. */
-  focus: {
-    'focus-ring': 'accent',
-    'focus-ring-inner': 'bg-island',
-  },
+  focus: { 'focus-ring': 'accent', 'focus-ring-inner': 'bg-island' },
   /** The screen and ANSI palette, following the original terminal swatches. */
   terminal: {
     'terminal-bg': 'bg-editor',
@@ -176,10 +197,29 @@ const colorSources = {
   },
 } as const;
 
-const roleKeys = <Role extends string>(sources: Record<Role, unknown>): readonly Role[] => Object.keys(sources) as Role[];
+const roleKeys = <Role extends string>(sources: Record<Role, unknown>): readonly Role[] =>
+  Object.keys(sources) as Role[];
+
+/**
+ * The fills of an identity tile (`Avatar`), one for each visual tone, and the ink on them. They are of one luminance, 4.8:1 with the ink and 3:1 or more on every
+ * island, so a connection has one colour in every theme; the two high-contrast themes set their own, at 7:1. `identity.test.ts` holds both.
+ */
+const identityDefaults = {
+  'identity-ink': '#FFFFFF',
+  'identity-blue': '#3670CF',
+  'identity-purple': '#845BCD',
+  'identity-teal': '#0F7F7C',
+  'identity-pink': '#BE4487',
+  'identity-neutral': '#6D727D',
+  'identity-orange': '#AE5D17',
+  'identity-green': '#398041',
+  'identity-red': '#C94348',
+} as const;
+
+const elevationDefaults = { 'shadow-color': '#000000' } as const;
 
 /** These roles can be omitted even in a parentless variant. */
-export const COLOR_ROLE_DEFAULTS = { 'shadow-color': '#000000' } as const;
+export const COLOR_ROLE_DEFAULTS = { ...identityDefaults, ...elevationDefaults } as const;
 
 /** Canonical roles by group, in the order the generated CSS declares them. Every palette defines every role. */
 export const COLOR_ROLE_GROUPS = {
@@ -190,14 +230,24 @@ export const COLOR_ROLE_GROUPS = {
   data: roleKeys(colorSources.data),
   graph: roleKeys(colorSources.graph),
   diff: roleKeys(colorSources.diff),
-  elevation: roleKeys(COLOR_ROLE_DEFAULTS),
+  identity: roleKeys(identityDefaults),
+  elevation: roleKeys(elevationDefaults),
 } as const;
 
 export type ColorRoleGroup = keyof typeof COLOR_ROLE_GROUPS;
 export type ColorRole = (typeof COLOR_ROLE_GROUPS)[ColorRoleGroup][number];
 
 export const COLOR_ROLES: readonly ColorRole[] = Object.values(COLOR_ROLE_GROUPS).flat();
-export const REQUIRED_COLOR_ROLES = COLOR_ROLES.filter(role => !Object.hasOwn(COLOR_ROLE_DEFAULTS, role));
+const hostRoles: ReadonlySet<string> = new Set(COLOR_ROLE_GROUPS.identity);
+
+/** Whether a theme family may set the role. The identity fills are the kit's in every theme: a connection keeps its colour, and the fills their contrast, whatever theme a person installs. */
+export const isThemeColorRole = (role: ColorRole): boolean => !hostRoles.has(role);
+
+/** What a theme family may set, and all that the plugin SDK knows. */
+export const THEME_COLOR_ROLES: readonly ColorRole[] = COLOR_ROLES.filter(isThemeColorRole);
+export const REQUIRED_COLOR_ROLES = COLOR_ROLES.filter(
+  (role) => !Object.hasOwn(COLOR_ROLE_DEFAULTS, role),
+);
 
 const tintSources = {
   'tint-blue': 'data-blue',
@@ -209,8 +259,12 @@ const tintSources = {
   'tint-gray': 'data-gray',
 } as const satisfies Record<(typeof coreColorRoleGroups.tint)[number], ColorRole>;
 
-const copyRules = (sources: Readonly<Record<string, ColorRole | null>>): Array<ColorDerivation<ColorRole>> =>
-  Object.entries(sources).flatMap(([role, from]) => (from === null ? [] : [[role as ColorRole, from]]));
+const copyRules = (
+  sources: Readonly<Record<string, ColorRole | null>>,
+): Array<ColorDerivation<ColorRole>> =>
+  Object.entries(sources).flatMap(([role, from]) =>
+    from === null ? [] : [[role as ColorRole, from]],
+  );
 
 const { data: dataSources, ...dependentSources } = colorSources;
 
@@ -231,7 +285,10 @@ export const SURFACE_FILLS = {
   menu: { colour: 'bg-popup', opacity: 'menu' },
   sheet: { colour: 'bg-dialog', opacity: 'sheet' },
   'sheet-raised': { colour: 'bg-popup', opacity: 'sheet' },
-} as const satisfies Record<string, { colour: ColorRole; opacity: 'chrome' | 'content' | 'menu' | 'sheet' }>;
+} as const satisfies Record<
+  string,
+  { colour: ColorRole; opacity: 'chrome' | 'content' | 'menu' | 'sheet' }
+>;
 
 /**
  * Font families. The faces register under these aliases (`Int UI Inter` 400 and 600, `Int UI Mono` 400). Delivering the font
@@ -240,9 +297,9 @@ export const SURFACE_FILLS = {
  * multiplication sign and turn `->` into an arrow, and a name must read as it is stored.
  */
 export const FONTS = {
-  ui: '\'Int UI Inter\', -apple-system, BlinkMacSystemFont, \'Segoe UI\', sans-serif',
-  code: '\'Int UI Mono\', monospace',
-  features: '\'calt\' 0',
+  ui: "'Int UI Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+  code: "'Int UI Mono', monospace",
+  features: "'calt' 0",
 } as const;
 
 /**
@@ -267,11 +324,41 @@ export const RADII = { mark: 2, control: 4, tab: 6, popup: 8, island: 10 } as co
 export const CONTROL_HEIGHT = 28;
 
 /**
- * Motion: how long a part takes to move (`--ov-duration-<role>`, milliseconds) and how it eases (`--ov-easing-<role>`). `short` is a
- * part following the pointer inside itself (a tab strip's thumb). Under `prefers-reduced-motion: reduce` every duration is 0 ms, so a
- * transition written with these tokens does not run at all: no part needs a reduced-motion rule of its own.
+ * The widths of a field, in pixels (`--ov-field-width-<role>`): the mock's three widths of a field of a settings row
+ * (`shell-page-settings.css` 45 to 47). A part declares one for its WHOLE box, the buttons that belong to it inside, so that two fields of
+ * one width are one width wherever they stand and the fields of a column line up on both edges without a view counting anything.
+ * `fill` is not a step of this scale: it is the width of the place.
  */
-export const DURATIONS = { short: 150 } as const;
+export const FIELD_WIDTHS = { short: 112, normal: 280, wide: 320 } as const;
+
+/**
+ * The one indentation scale and the settings page measures, in pixels (`--ov-<name>`). A row of a hierarchical list starts at
+ * `row-inset + depth * indent-step`; `indent-step` is the disclosure slot plus `indent-gap`, so a child's chevron sits under its parent's
+ * glyph and a leaf's label aligns with its siblings' (kit README, "Indentation"). Nothing writes depth math with a literal: the
+ * stylelint config refuses it.
+ */
+export const LAYOUT_TOKENS = {
+  'indent-step': 20,
+  'disclosure-size': 16,
+  'indent-gap': 4,
+  'row-inset': 8,
+  'glyph-size': 16,
+  'settings-label-col': 200,
+  'settings-control-max': 420,
+  'page-pad': 24,
+} as const;
+
+/**
+ * Motion: how long a part takes to move (`--ov-duration-<role>`, milliseconds) and how it eases (`--ov-easing-<role>`). These are kit
+ * constants, never theme roles: a theme cannot set motion. `short` is a part following the pointer inside itself (a tab strip's thumb)
+ * and, in `GraphCanvas`, the entry of a card or line and the cross-fade of a status. `exit`, `move` (the reference time of a move, before
+ * its distance is taken into account) and `pulse` are used only by `GraphCanvas`.
+ *
+ * Either reduced-motion gate makes every duration 0 ms, so a transition written with these tokens does not run at all: no part needs a
+ * reduced-motion rule of its own. The gates are the app's motion setting (`data-ov-motion` on the root: `reduced` stops, `normal`
+ * overrides the system) and the system's `prefers-reduced-motion`. A script that plays a sequence with these numbers reads the same two gates.
+ */
+export const DURATIONS = { short: 150, exit: 120, move: 240, pulse: 600 } as const;
 export const EASINGS = { standard: 'cubic-bezier(0.2, 0, 0, 1)' } as const;
 
 /** Shadows keep the kit's geometry and original opacity multipliers. Only their ink is a theme role. */

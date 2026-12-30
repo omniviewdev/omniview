@@ -16,7 +16,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	lc "github.com/omniviewdev/plugin-sdk/pkg/v1/lifecycle"
 	lifecyclepb "github.com/omniviewdev/plugin-sdk/proto/v1/lifecycle"
 )
@@ -127,7 +127,7 @@ func TestControllerFailureFailsActualLoadAndKillsBackend(t *testing.T) {
 	installPluginFixture(t, pm, "controller-failure", []string{"exec"}, true)
 	backend := plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"exec": struct{}{}}})
 	pm.backendFactory = func(config.PluginMeta, string) (plugintypes.PluginBackend, error) { return backend, nil }
-	pm.connlessControllers[sdktypes.CapabilityExec] = &failingLifecycleController{}
+	pm.connlessControllers[capability.Exec] = &failingLifecycleController{}
 	_, err := pm.LoadPlugin("controller-failure", &LoadPluginOptions{DevMode: true, DevModePath: t.TempDir()})
 	require.ErrorContains(t, err, "controller initialization failed")
 	require.Equal(t, lifecycle.PhaseFailed, pm.records["controller-failure"].Phase)

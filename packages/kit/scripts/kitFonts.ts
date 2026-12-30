@@ -21,9 +21,15 @@ export const FONT_URL_PLACEHOLDER = '/__ov-font__/';
 const SOURCE_URL = /url\('\.\.\/\.\.\/fonts\/([^'/]+\.woff2)'\)/g;
 
 /** Points each font URL of the stylesheet at the placeholder, and names the files it found. */
-export function hideFontUrls(css: string): { readonly css: string; readonly files: readonly string[] } {
+export function hideFontUrls(css: string): {
+  readonly css: string;
+  readonly files: readonly string[];
+} {
   const files = [...css.matchAll(SOURCE_URL)].map((match) => match[1] ?? '');
-  return { css: css.replace(SOURCE_URL, (_url, file: string) => `url('${FONT_URL_PLACEHOLDER}${file}')`), files };
+  return {
+    css: css.replace(SOURCE_URL, (_url, file: string) => `url('${FONT_URL_PLACEHOLDER}${file}')`),
+    files,
+  };
 }
 
 /** The built stylesheet's font URLs: relative to the stylesheet, into `fonts/` of the package. The printer's quoting is left as it is. */
@@ -37,30 +43,41 @@ export function kitFonts(packageRoot: string): Plugin {
   return {
     name: 'ov-kit-fonts',
     enforce: 'pre',
-    transform(code, id) {
-      if (!id.split('?', 1)[0]?.endsWith('/src/styles/fonts.css')) {
-        return null;
-      }
+    transform: {
+      filter: { id: /[\\/]fonts\.css(?:\?|$)/ },
+      handler(code, id) {
+        if (!id.replaceAll('\\', '/').split('?', 1)[0]?.endsWith('/src/styles/fonts.css')) {
+          return null;
+        }
 
-      const hidden = hideFontUrls(code);
-      for (const file of hidden.files) {
-        files.add(file);
-      }
+        const hidden = hideFontUrls(code);
+        for (const file of hidden.files) {
+          files.add(file);
+        }
 
-      return { code: hidden.css, map: null };
+        return { code: hidden.css, map: null };
+      },
     },
     generateBundle: {
       // After Vite has emitted the stylesheet: in a library build that happens in this very hook.
       order: 'post',
       handler(_options, bundle) {
         for (const output of Object.values(bundle)) {
-          if (output.type === 'asset' && output.fileName.endsWith('.css') && typeof output.source === 'string') {
+          if (
+            output.type === 'asset' &&
+            output.fileName.endsWith('.css') &&
+            typeof output.source === 'string'
+          ) {
             output.source = showFontUrls(output.source);
           }
         }
 
         for (const file of files) {
-          this.emitFile({ type: 'asset', fileName: path.posix.join('fonts', file), source: readFileSync(path.join(packageRoot, 'fonts', file)) });
+          this.emitFile({
+            type: 'asset',
+            fileName: path.posix.join('fonts', file),
+            source: readFileSync(path.join(packageRoot, 'fonts', file)),
+          });
         }
       },
     },

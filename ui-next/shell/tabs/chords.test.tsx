@@ -1,13 +1,15 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { boot, type Harness } from '../core/tabs/testing';
+import { areaWorld, boot, stackPage, type Harness } from '../core/tabs/testing';
+import { askBodyFocus, pendingBodyFocus } from '../panel/bodyFocus';
+import { staticPanel } from '../panel/testing';
 import { Shell } from '../Shell';
 
 // `useTabChords` through the shell, with real key events on the document (the rules themselves are core/chords.test.ts). The model is the real one: five invented pages.
 
 const PAGES = ['one', 'two', 'three', 'four', 'five'] as const;
 
-function mount(platform: string | undefined = undefined, pages: readonly string[] = PAGES, onCloseWindow: (() => void) | undefined = undefined) {
+function mount(platform: string | undefined = undefined, pages: readonly string[] = PAGES) {
   if (platform !== undefined) {
     vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
   }
@@ -15,11 +17,19 @@ function mount(platform: string | undefined = undefined, pages: readonly string[
   const h = boot({ home: false });
   const ids = h.openAll(pages);
   h.store.goto(1);
-  const view = render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={() => <input aria-label="A field" />} empty={null} onCloseWindow={onCloseWindow} />);
+  const view = render(
+    <Shell
+      registration={{ plugin: { name: 'Cloud' } }}
+      tabs={h.store}
+      renderPage={() => <input aria-label="A field" />}
+      empty={null}
+    />,
+  );
   return { h, ids, view };
 }
 
-const press = (init: KeyboardEventInit, target: Element | Document = document) => fireEvent.keyDown(target, init);
+const press = (init: KeyboardEventInit, target: Element | Document = document) =>
+  fireEvent.keyDown(target, init);
 /** An input in a page: the pages that are hidden hold one each, so the first is the one on screen. */
 const field = (): HTMLElement => screen.getAllByLabelText('A field')[0];
 const titles = (h: Harness) => h.titles();
@@ -124,8 +134,14 @@ describe('reopen, next and previous', () => {
     };
 
     field().addEventListener('keydown', stop);
-    for (const init of [{ code: 'KeyT', metaKey: true, shiftKey: true }, { code: 'Tab', ctrlKey: true }, { code: 'ArrowRight', ctrlKey: true, altKey: true }]) {
-      field().dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true }));
+    for (const init of [
+      { code: 'KeyT', metaKey: true, shiftKey: true },
+      { code: 'Tab', ctrlKey: true },
+      { code: 'ArrowRight', ctrlKey: true, altKey: true },
+    ]) {
+      field().dispatchEvent(
+        new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true }),
+      );
     }
 
     expect(h.ids()).toHaveLength(4);
@@ -141,7 +157,12 @@ describe('what is not a chord', () => {
     expect(press({ code: 'KeyW', metaKey: true, isComposing: true })).toBe(true);
     expect(press({ code: 'KeyQ', metaKey: true })).toBe(true);
     expect(press({ code: 'Digit0', metaKey: true })).toBe(true);
-    const taken = new KeyboardEvent('keydown', { code: 'KeyW', metaKey: true, bubbles: true, cancelable: true });
+    const taken = new KeyboardEvent('keydown', {
+      code: 'KeyW',
+      metaKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
     const stop = (event: Event) => {
       event.preventDefault();
     };
@@ -189,66 +210,141 @@ describe('the binding', () => {
   });
 });
 
-describe('with no tab on screen (decision A17: an empty window is not a trap)', () => {
-  it('closes the window with Command W on a Mac once the last tab is closed: the tab first, the window next', () => {
-    const onCloseWindow = vi.fn();
-    const { h } = mount('MacIntel', ['solo'], onCloseWindow);
-    const chord = { code: 'KeyW', metaKey: true };
-
-    expect(press(chord)).toBe(false);
-    expect(h.ids()).toEqual([]);
-    expect(onCloseWindow).not.toHaveBeenCalled();
-
-    expect(press(chord)).toBe(false);
-    expect(onCloseWindow).toHaveBeenCalledTimes(1);
-    expect(h.ids()).toEqual([]);
-  });
-
-  it('does not close the window on Windows or Linux, where a main window that hides has no way back: the last tab closes, and the chord after it, the web alternate included, does nothing', () => {
-    const chords = [{ code: 'KeyW', ctrlKey: true }, { code: 'KeyW', ctrlKey: true, altKey: true }] as const;
-    for (const platform of ['Win32', 'Linux x86_64']) {
-      const onCloseWindow = vi.fn();
-      const { h } = mount(platform, ['solo'], onCloseWindow);
-
-      press(chords[0]);
+describe('with no tab on screen', () => {
+  it.each([
+    ['MacIntel', { code: 'KeyW', metaKey: true }],
+    ['MacIntel', { code: 'KeyW', ctrlKey: true, altKey: true }],
+    ['Win32', { code: 'KeyW', ctrlKey: true }],
+    ['Linux x86_64', { code: 'KeyW', ctrlKey: true, altKey: true }],
+  ])(
+    'does nothing with the close chord on %s, and keeps it from the browser',
+    (platform, chord) => {
+      const { h } = mount(platform, ['solo']);
+      press(chord);
       expect(h.ids()).toEqual([]);
-      for (const chord of chords) {
-        press(chord);
-      }
+      const before = h.state();
+      expect(press(chord)).toBe(false);
+      expect(h.state()).toBe(before);
+    },
+  );
 
-      expect(onCloseWindow).not.toHaveBeenCalled();
-      expect(h.ids()).toEqual([]);
-      cleanup();
-      vi.restoreAllMocks();
+  it('closes nothing of another connection, however often the chord comes', () => {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    const h = boot({ home: false, world: areaWorld() });
+    const us = h.open(stackPage('services', { connection: 'us' }));
+    h.open(stackPage('services', { connection: 'eu' }));
+    render(
+      <Shell
+        registration={{ plugin: { name: 'Cloud' } }}
+        tabs={h.store}
+        renderPage={() => null}
+        empty={<p>No pages open</p>}
+      />,
+    );
+    for (let n = 0; n < 4; n += 1) {
+      press({ code: 'KeyW', metaKey: true });
     }
+
+    expect(h.ids()).toEqual([us]);
+    expect(h.active()).toBeNull();
+    expect(screen.getByText('No pages open')).toBeVisible();
+  });
+});
+
+it('closes one tab for a key that is held', () => {
+  const { h } = mount('MacIntel');
+  press({ code: 'KeyW', metaKey: true });
+  for (let n = 0; n < 5; n += 1) {
+    expect(press({ code: 'KeyW', metaKey: true, repeat: true })).toBe(false);
+  }
+
+  expect(h.ids()).toHaveLength(4);
+});
+
+// G3: a page that arrives by itself leaves a shell its keyboard, and a person who changes the tab takes the keyboard with them: what they type next is for the page they went to, never for the shell of the tab they left.
+describe('the keyboard, when it is in a shell of the bottom panel', () => {
+  function inShell() {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    const h = boot({ home: false });
+    const ids = h.openAll(['one', 'two', 'three']);
+    h.store.goto(1);
+    const panel = staticPanel({
+      tools: [{ id: 'terminal', label: 'Terminal', icon: 'terminal' }],
+      sessions: [{ tool: 'terminal', title: 'zsh', state: 'running' }],
+      open: true,
+      renderBody: () => <textarea aria-label="Shell" />,
+    });
+    render(
+      <Shell
+        registration={{ plugin: { name: 'Cloud' } }}
+        tabs={h.store}
+        panel={panel}
+        renderPage={({ id }) => <input data-page-entry="" aria-label={`Page of ${id}`} />}
+        empty={null}
+      />,
+    );
+    const shell = screen.getByLabelText('Shell');
+    shell.focus();
+    return { h, ids, panel, shell };
+  }
+
+  it.each([
+    ['a jump', { code: 'Digit2', metaKey: true }, 1],
+    ['the last tab', { code: 'Digit9', metaKey: true }, 2],
+    ['the next tab', { code: 'Tab', ctrlKey: true }, 1],
+    ['the previous tab', { code: 'Tab', ctrlKey: true, shiftKey: true }, 2],
+  ])('goes to the page with %s', async (_what, chord, to) => {
+    const { h, ids, shell } = inShell();
+    press(chord, shell);
+    expect(h.active()).toBe(ids[to]);
+    await waitFor(() => {
+      expect(screen.getByLabelText(`Page of ${ids[to]}`)).toHaveFocus();
+    });
   });
 
-  it('never closes the window while a tab is open, however many close chords there are for the tabs', () => {
-    const onCloseWindow = vi.fn();
-    mount('MacIntel', ['one', 'two'], onCloseWindow);
-
-    press({ code: 'KeyW', metaKey: true });
-    press({ code: 'KeyW', metaKey: true });
-
-    expect(onCloseWindow).not.toHaveBeenCalled();
+  it('goes to the page of a tab that is reopened', async () => {
+    const { h, ids, shell } = inShell();
+    act(() => {
+      h.store.close(ids[2]);
+    });
+    press({ code: 'KeyT', metaKey: true, shiftKey: true }, shell);
+    await waitFor(() => {
+      expect(screen.getByLabelText(`Page of ${ids[2]}`)).toHaveFocus();
+    });
   });
 
-  it('closes it with the web alternate too, and leaves Command Shift W to the app menu', () => {
-    const onCloseWindow = vi.fn();
-    mount('MacIntel', ['solo'], onCloseWindow);
-    press({ code: 'KeyW', ctrlKey: true, altKey: true });
-
-    press({ code: 'KeyW', metaKey: true, shiftKey: true });
-    expect(onCloseWindow).not.toHaveBeenCalled();
-    press({ code: 'KeyW', ctrlKey: true, altKey: true });
-    expect(onCloseWindow).toHaveBeenCalledTimes(1);
+  it('goes to the page of the tab that is asked for when it is the one on screen: the person said where they want to type', async () => {
+    const { ids, shell } = inShell();
+    press({ code: 'Digit1', metaKey: true }, shell);
+    await waitFor(() => {
+      expect(screen.getByLabelText(`Page of ${ids[0]}`)).toHaveFocus();
+    });
   });
 
-  it('does nothing where the host has no window to close, a browser tab', () => {
-    const { h } = mount('MacIntel', ['solo']);
-    press({ code: 'KeyW', metaKey: true });
+  it('is not taken back by a shell that was still loading when the person left it', async () => {
+    const { ids, panel, shell } = inShell();
+    const [session] = panel.store.getSnapshot().order;
+    shell.remove();
+    act(() => {
+      askBodyFocus(panel.store, session);
+    });
+    expect(pendingBodyFocus(panel.store)).toBe(true);
+    press({ code: 'Digit2', metaKey: true });
+    await waitFor(() => {
+      expect(screen.getByLabelText(`Page of ${ids[1]}`)).toHaveFocus();
+    });
+    expect(pendingBodyFocus(panel.store)).toBe(false);
+  });
 
-    expect(() => press({ code: 'KeyW', metaKey: true })).not.toThrow();
-    expect(h.ids()).toEqual([]);
+  it('stays in the shell when a tab is shown by anything but the person, and for a chord that names no tab', async () => {
+    const { h, ids, shell } = inShell();
+    act(() => {
+      h.store.activate(ids[1]);
+    });
+    expect(shell).toHaveFocus();
+    press({ code: 'Digit8', metaKey: true }, shell);
+    await act(async () => Promise.resolve());
+    expect(h.active()).toBe(ids[1]);
+    expect(shell).toHaveFocus();
   });
 });

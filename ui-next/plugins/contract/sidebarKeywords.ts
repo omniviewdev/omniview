@@ -1,6 +1,6 @@
 // Admission of the keywords a sidebar node carries (C1e). A node is plugin data, and so is every answer of the sidebar's data hook, which the host reads again whenever the palette asks for the pages it can go to:
 // the keywords are read once, word by word, into a clean list or a problem that names the node and the rule it broke. Nothing here throws on what a plugin hands over, and a keyword that is not valid costs the node
-// that keyword and no other: never the node, the sidebar or the plugin. Pure: no React, no registry, no I/O. A keyword is a name the page is also known by (`ws` for Workshops); `host/palette.ts` hands the words to
+// that keyword and no other: never the node, the sidebar or the plugin. Pure: no React, no registry, no I/O. A keyword is a name the page is also known by (`ws` for Workshops); `host/palette/palette.ts` hands the words to
 // the palette, which uses the kit's text matcher to rank a page by one as it ranks it by its title.
 
 /** The bounds, in characters unless said otherwise. At most `count` words are kept, and `scan` entries are looked at, whatever the list holds: the rest were never read. */
@@ -29,7 +29,9 @@ type Fields = { readonly id?: unknown; readonly keywords?: unknown };
 function nameOf(fields: Fields): string {
   try {
     const { id } = fields;
-    return typeof id === 'string' && id !== '' ? `sidebar entry "${id.slice(0, MAX_ID)}"` : 'a sidebar entry';
+    return typeof id === 'string' && id !== ''
+      ? `sidebar entry "${id.slice(0, MAX_ID)}"`
+      : 'a sidebar entry';
   } catch {
     return 'a sidebar entry';
   }
@@ -42,10 +44,13 @@ function wordOf(entry: unknown): string | undefined {
   }
 
   const word = entry.trim();
-  return word === '' || word.length > SIDEBAR_KEYWORD_LIMITS.length || /\s/.test(word) ? undefined : word;
+  return word === '' || word.length > SIDEBAR_KEYWORD_LIMITS.length || /\s/.test(word)
+    ? undefined
+    : word;
 }
 
-const refused = (problem: string): KeywordsRead => Object.freeze({ words: Object.freeze([]), problems: Object.freeze([problem]) });
+const refused = (problem: string): KeywordsRead =>
+  Object.freeze({ words: Object.freeze([]), problems: Object.freeze([problem]) });
 
 /**
  * The keywords of a sidebar node. A node that has none (an older plugin) and anything that is not an object, which is the sidebar's problem and not the keywords', read as no words and no problem. Words are kept in the
@@ -81,7 +86,9 @@ export function readKeywords(node: unknown): KeywordsRead {
       if (word === undefined) {
         wrong += 1;
         if (bad.length < MAX_PROBLEMS - 1) {
-          bad.push(`${at}: keyword ${String(index + 1)} is not a word of 1 to ${String(SIDEBAR_KEYWORD_LIMITS.length)} characters, with no white space in it: it is left out`);
+          bad.push(
+            `${at}: keyword ${String(index + 1)} is not a word of 1 to ${String(SIDEBAR_KEYWORD_LIMITS.length)} characters, with no white space in it: it is left out`,
+          );
         }
 
         continue;
@@ -103,9 +110,14 @@ export function readKeywords(node: unknown): KeywordsRead {
 
     // A list longer than the scan was not read to its end: its rest is left out, as the words past the count are.
     over ||= raw.length > looked;
-    const problems = wrong > bad.length ? [...bad, `and ${String(wrong - bad.length)} more keywords that are not valid`] : bad;
+    const problems =
+      wrong > bad.length
+        ? [...bad, `and ${String(wrong - bad.length)} more keywords that are not valid`]
+        : bad;
     if (over) {
-      problems.push(`${at}: more than ${String(SIDEBAR_KEYWORD_LIMITS.count)} keywords: the rest are left out`);
+      problems.push(
+        `${at}: more than ${String(SIDEBAR_KEYWORD_LIMITS.count)} keywords: the rest are left out`,
+      );
     }
 
     return Object.freeze({ words: Object.freeze(words), problems: Object.freeze(problems) });

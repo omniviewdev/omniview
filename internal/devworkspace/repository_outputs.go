@@ -13,6 +13,8 @@ import (
 	"github.com/omniviewdev/omniview/internal/devoutputs"
 )
 
+const packageBuildScript = "build"
+
 // RestoreRepositoryOutputs runs only after the controller has stopped all owned
 // producers and acquired its existing lifecycle/profile guards. It restores the
 // current committed source, never a historic worktree snapshot.
@@ -49,7 +51,7 @@ func (g *BuildGraph) buildBindings(ctx context.Context, n BuildNode) (resultErr 
 	if g.options.Bindings != nil {
 		err = g.options.Bindings(ctx, n.Directory, stage.Directory)
 	} else {
-		_, err = g.run(ctx, n.Directory, "task", "bindings", "DEV=true", "BINDINGS_OUTPUT_DIRECTORY="+stage.Directory, "GO_BUILD_CACHE_DIRECTORY="+g.options.GoBuildCacheDirectory)
+		_, err = g.run(ctx, n.Directory, "task", bindingsNode, "DEV=true", "BINDINGS_OUTPUT_DIRECTORY="+stage.Directory, "GO_BUILD_CACHE_DIRECTORY="+g.options.GoBuildCacheDirectory)
 	}
 	if err != nil {
 		return err
@@ -64,12 +66,89 @@ func (g *BuildGraph) buildBindings(ctx context.Context, n BuildNode) (resultErr 
 		return err
 	}
 	published = true
+	if g.options.OnEvent != nil {
+		g.recordOutput(n.ID, string(devoutputs.Bindings)+"="+stage.PublicationDigest())
+	}
 	g.recordBuilt(n.ID, before)
 	return nil
 }
 
+// checkLiveFrontend uses the same cache ownership as a production build.
+// It must not publish or adopt new outputs.
+func (g *BuildGraph) checkLiveFrontend(ctx context.Context, host BuildNode) (resultErr error) {
+	if err := devcompose.CheckInputs(*g.plan.Composition); err != nil {
+		return err
+	}
+	writer, err := devoutputs.BeginVite(ctx, g.workspace.ResolvedWorkspace, host.Directory)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if !errors.Is(resultErr, errOwnedCommandUncertain) {
+			resultErr = errors.Join(resultErr, writer.Finish(context.WithoutCancel(ctx)))
+		}
+	}()
+	args := []string{runScriptCommand, "typecheck:live"}
+	for _, entry := range writer.Environment {
+		if cache, ok := strings.CutPrefix(entry, "OMNIVIEW_VITE_CACHE_DIRECTORY="); ok {
+			args = append(args, "--incremental", "--tsBuildInfoFile", filepath.Join(cache, "host-live.tsbuildinfo"))
+			break
+		}
+	}
+	if _, err = g.runProducer(ctx, host.Directory, writer.Environment, "pnpm", args...); err != nil {
+		return err
+	}
+	// Validate the original producer's outputs, not the check-only action.
+	host.Kind = javascriptKind
+	if !g.matchesPublication(ctx, host) {
+		return errors.New("host distribution changed during live feedback")
+	}
+	return devcompose.CheckInputs(*g.plan.Composition)
+}
+
+const (
+	shimsOutputEnvironment  = "OMNIVIEW_SHIMS_OUTPUT_DIRECTORY"
+	shimsSourceEnvironment  = "OMNIVIEW_SHIMS_SOURCE_DIRECTORY"
+	workerOutputEnvironment = "OMNIVIEW_YAML_WORKER_OUTPUT_FILE"
+)
+
+// earlierOutput is a tracked output that a build writes beside its dist in a
+// checkout that still holds its generator: the Vite plugin's shims (before
+// 0.38.0) and the host's YAML worker (before 0.37). Built without a stage it
+// would be a change of the person's.
+type earlierOutput struct {
+	producer    devoutputs.Producer
+	target      string
+	environment func(stage string) []string
+}
+
+func (n BuildNode) earlierOutput() *earlierOutput {
+	var generator string
+	var output earlierOutput
+	switch n.ID {
+	case vitePluginNode:
+		generator = "scripts/generate-shims.ts"
+		target := filepath.Join(n.Directory, "shims")
+		output = earlierOutput{producer: devoutputs.Shims, target: target, environment: func(stage string) []string {
+			return []string{shimsOutputEnvironment + "=" + stage, shimsSourceEnvironment + "=" + target}
+		}}
+	case hostFrontendNode:
+		generator = "scripts/bundle-yaml-worker.mjs"
+		target := filepath.Join(n.Directory, "ui", "providers", "monaco", "yaml.worker.bundle.js")
+		output = earlierOutput{producer: devoutputs.YAMLWorker, target: target, environment: func(stage string) []string {
+			return []string{workerOutputEnvironment + "=" + filepath.Join(stage, filepath.Base(target))}
+		}}
+	default:
+		return nil
+	}
+	if info, err := os.Lstat(filepath.Join(n.Directory, filepath.FromSlash(generator))); err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	return &output
+}
+
 // buildJavaScript typechecks and builds one package into exclusive staged
-// outputs (dist, plus shims or the YAML worker for their owners) and
+// outputs (dist, and what an earlier checkout still generates beside it) and
 // publishes them only after they validate.
 func (g *BuildGraph) buildJavaScript(ctx context.Context, n BuildNode) (resultErr error) {
 	if g.plan.Composition == nil {
@@ -83,7 +162,7 @@ func (g *BuildGraph) buildJavaScript(ctx context.Context, n BuildNode) (resultEr
 		return err
 	}
 	scripts, _ := pkg["scripts"].(map[string]any)
-	if _, ok := scripts["build"]; !ok {
+	if _, ok := scripts[packageBuildScript]; !ok {
 		return fmt.Errorf("selected frontend has no build script: %s", n.Directory)
 	}
 	// Register cache writers before the actual typechecker/config loader starts;
@@ -104,54 +183,46 @@ func (g *BuildGraph) buildJavaScript(ctx context.Context, n BuildNode) (resultEr
 			resultErr = errors.Join(resultErr, abortRepositoryStages(ctx, stages))
 		}
 	}()
-	prepare := func(kind devoutputs.Producer) (*devoutputs.Stage, error) {
-		stage, e := devoutputs.Prepare(ctx, g.workspace.ResolvedWorkspace, n.Directory, kind)
-		if e == nil {
-			stages = append(stages, stage)
-		}
-		return stage, e
-	}
-	dist, err := prepare(devoutputs.Distribution)
+	dist, err := devoutputs.Prepare(ctx, g.workspace.ResolvedWorkspace, n.Directory, devoutputs.Distribution)
 	if err != nil {
 		return err
 	}
+	stages = append(stages, dist)
 	environment := append([]string{}, writer.Environment...)
 	environment = append(environment, "OMNIVIEW_BUILD_OUTPUT_DIRECTORY="+dist.Directory)
-	var shims, worker *devoutputs.Stage
-	if n.ID == "vite-plugin" {
-		shims, err = prepare(devoutputs.Shims)
-		if err != nil {
-			return err
+	earlier := n.earlierOutput()
+	if earlier != nil {
+		stage, prepareErr := devoutputs.Prepare(ctx, g.workspace.ResolvedWorkspace, n.Directory, earlier.producer)
+		if prepareErr != nil {
+			return prepareErr
 		}
-		environment = append(environment, "OMNIVIEW_SHIMS_OUTPUT_DIRECTORY="+shims.Directory, "OMNIVIEW_SHIMS_SOURCE_DIRECTORY="+filepath.Join(n.Directory, "shims"))
+		stages = append(stages, stage)
+		environment = append(environment, earlier.environment(stage.Directory)...)
 	}
-	if n.ID == "host-frontend" {
-		worker, err = prepare(devoutputs.YAMLWorker)
-		if err != nil {
-			return err
-		}
-		environment = append(environment, "OMNIVIEW_YAML_WORKER_OUTPUT_FILE="+filepath.Join(worker.Directory, "yaml.worker.bundle.js"))
-	}
-	// A build script that already runs the typecheck script must not run it twice.
-	build, _ := scripts["build"].(string)
-	if _, ok := scripts["typecheck"]; ok && !buildRunsTypecheck.MatchString(build) {
-		if _, err = g.runProducer(ctx, n.Directory, environment, "pnpm", "run", "typecheck"); err != nil {
+	// New kits coordinate generation, checking and emission inside one
+	// producer. Older checkouts retain the sequential check-before-build path.
+	script := packageBuildScript
+	build, _ := scripts[script].(string)
+	if checked, _ := scripts["build:checked"].(string); n.ID == kitNode && strings.TrimSpace(checked) != "" {
+		script = "build:checked"
+	} else if _, ok := scripts["typecheck"]; ok && !buildRunsTypecheck.MatchString(build) {
+		if _, err = g.runProducer(ctx, n.Directory, environment, "pnpm", runScriptCommand, "typecheck"); err != nil {
 			return err
 		}
 	}
-	if _, err = g.runProducer(ctx, n.Directory, environment, "pnpm", "run", "build"); err != nil {
+	if n.overlap != nil {
+		err = n.overlap.run(ctx, g, n.Directory, environment)
+	} else {
+		_, err = g.runProducer(ctx, n.Directory, environment, "pnpm", runScriptCommand, script)
+	}
+	if err != nil {
 		return err
 	}
-	if err = validateDistribution(pkg, dist.Directory, n.ID == "host-frontend"); err != nil {
+	if err = validateDistribution(pkg, dist.Directory, n.ID == hostFrontendNode); err != nil {
 		return err
 	}
-	if shims != nil {
-		if err = requireProducerFiles(shims.Directory); err != nil {
-			return err
-		}
-	}
-	if worker != nil {
-		if err = requireProducerFile(filepath.Join(worker.Directory, "yaml.worker.bundle.js")); err != nil {
+	if earlier != nil {
+		if err = requireProducerFiles(stages[1].Directory); err != nil {
 			return err
 		}
 	}
@@ -162,6 +233,13 @@ func (g *BuildGraph) buildJavaScript(ctx context.Context, n BuildNode) (resultEr
 		return err
 	}
 	published = true
+	if g.options.OnEvent != nil {
+		digest := string(devoutputs.Distribution) + "=" + dist.PublicationDigest()
+		if earlier != nil {
+			digest += ";" + string(earlier.producer) + "=" + stages[1].PublicationDigest()
+		}
+		g.recordOutput(n.ID, digest)
+	}
 	return nil
 }
 

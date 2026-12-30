@@ -7,6 +7,9 @@ import (
 	"sync"
 )
 
+// lifecycleProvider is the name under which a backend registers its lifecycle service.
+const lifecycleProvider = "lifecycle"
+
 // InProcessBackendConfig defines the providers and lifetime of a direct backend.
 // Callbacks are fixed at construction and may inspect the backend's state.
 type InProcessBackendConfig struct {
@@ -123,11 +126,16 @@ func (b *InProcessBackend) NegotiatedVersion() int {
 	return CurrentProtocolVersion
 }
 
-// DetectCapabilities returns the names of all registered providers.
+// DetectCapabilities returns the names of the registered capability providers. The lifecycle
+// provider is the backend's own transport, not a capability, so it is not reported: the loader
+// fails a start on a reported name that is not on the capability list.
 func (b *InProcessBackend) DetectCapabilities() ([]string, error) {
 	// The provider map is immutable after construction.
 	caps := make([]string, 0, len(b.providers))
 	for name := range b.providers {
+		if name == lifecycleProvider {
+			continue
+		}
 		caps = append(caps, name)
 	}
 	return caps, nil

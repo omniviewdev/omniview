@@ -1,0 +1,3 @@
+# The text for agents that `prepack` writes (`../kit-docs/scripts/generate.ts --package`).
+/llms.txt
+/llms/

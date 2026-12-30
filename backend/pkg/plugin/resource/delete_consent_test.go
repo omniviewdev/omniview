@@ -68,7 +68,7 @@ func testNativeDeleteRefusal(t *testing.T, brokerAvailable bool) {
 	}
 	registerMockPlugin(ctrl, "p1", provider)
 	request := deleteConsentRequest(t, ctrl)
-	code, outcome := "UNAVAILABLE", sdkaction.OutcomeFailed
+	code, outcome := "CONFIRMATION_UNAVAILABLE", sdkaction.OutcomeFailed
 	if brokerAvailable {
 		code, outcome = "DECLINED", sdkaction.OutcomeDenied
 		ctrl.SetBroker(actions.NewBroker(deleteConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
@@ -138,7 +138,7 @@ func waitForDeleteConsent[T any](t *testing.T, ch <-chan T) T {
 	select {
 	case result := <-ch:
 		return result
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second): // Only for a stage that hangs: a busy machine takes seconds.
 		t.Fatal("deletion did not reach the expected stage")
 		var zero T
 		return zero
@@ -256,7 +256,7 @@ func TestDeleteApprovalBindsOwnedInputAndPreconditions(t *testing.T) {
 	dispatched := make(chan resourcev2.MutationRequest, 1)
 	catalog := canonicalTestCatalog("native", "pods")
 	catalog.Types[0].DisplayName = "Fixture Pod"
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 	provider.MutateFunc = func(_ context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
 		dispatched <- req
 		address := req.Reference.Address
@@ -285,7 +285,7 @@ func TestDeleteApprovalBindsOwnedInputAndPreconditions(t *testing.T) {
 	require.Equal(t, "exact", confirmation.Stage)
 	require.False(t, confirmation.ProviderDeclared)
 	require.Equal(t, "original-instance", confirmation.Incarnation)
-	require.Equal(t, &access.Subject{Name: "pod-1", Kind: "Fixture Pod", Meta: "Cached name (conn-1)"}, confirmation.Subject)
+	require.Equal(t, &access.Subject{Name: "pod-1", Kind: "Fixture Pod", Meta: "Cached name"}, confirmation.Subject)
 	require.Equal(t, "conn-1", confirmation.Target.Connection)
 	require.Equal(t, "delete", confirmation.Target.Action)
 	require.Equal(t, request.Reference.Address.ID, confirmation.Target.Object)
@@ -363,8 +363,8 @@ func testShutdownDuringDeleteValidation(t *testing.T, blocked bool) {
 	unblock := sync.OnceFunc(func() { close(releaseValidation) })
 	defer unblock()
 	var approved atomic.Bool
-	catalog := provider.CatalogFunc
-	provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	catalog := provider.currentCatalog()
+	provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		call, _ := invocation.FromContext(ctx)
 		if approved.Load() && call.Operation() == "resource.Mutate" {
 			close(checking)
@@ -376,7 +376,7 @@ func testShutdownDuringDeleteValidation(t *testing.T, blocked bool) {
 			return resourcev2.Catalog{}, ctx.Err()
 		}
 		return catalog(ctx, request)
-	}
+	})
 	var dispatches atomic.Int32
 	native := provider.MutateFunc
 	provider.MutateFunc = func(ctx context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {
@@ -447,7 +447,7 @@ func TestHumanWriteRechecksWindowAfterDiscoveryWithoutConsent(t *testing.T) {
 		dispatches.Add(1)
 		return resourcev2.Value{Kind: "null"}, nil
 	}
-	registerMockPlugin(ctrl, "p1", provider)
+	registerMockPlugin(ctrl, "p1", preparedMock{provider})
 	request := admittedActionRequest(t, ctrl, "p1", "conn-1", "pods", "update")
 	_, err := ctrl.Action(windows.Context(ctx), "p1", request)
 	problem := requireAppError(t, err)
@@ -462,13 +462,14 @@ func TestDeleteApprovalCannotDispatchAcrossCatalogChange(t *testing.T) {
 	provider := finiteTestProvider("native")
 	initial := canonicalTestCatalog("native", "pods")
 	var rotated atomic.Bool
-	provider.CatalogFunc = func(_ context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(_ context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog := initial
 		if rotated.Load() {
-			catalog.Revision = "replacement"
+			catalog = canonicalTestCatalog("native", "pods")
+			catalog.Revision, catalog.Types[0].DisplayName = "replacement", "Other pods"
 		}
 		return catalog, nil
-	}
+	})
 	var dispatches atomic.Int32
 	native := provider.MutateFunc
 	provider.MutateFunc = func(ctx context.Context, req resourcev2.MutationRequest) (resourcev2.Record, error) {

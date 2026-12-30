@@ -1,5 +1,5 @@
-import { OFFER_ORDER } from '@omniviewdev/runtime/internal/extensions-v1';
-import { useHostBarItem } from './plugins/host/placements/hostItems';
+import { OFFER_ORDER } from '@omniviewdev/runtime/internal/extensions-v2';
+import { useHostBarItem } from './shell/chrome/hostItems';
 import { useRegistryThemePreview } from './registryThemePreview';
 
 /**
@@ -12,13 +12,13 @@ export function RegistryThemePreviewItem() {
     session?.current === undefined
       ? undefined
       : {
-        id: 'host/theme-preview',
-        point: 'status-bar',
-        label: 'Theme preview',
-        order: OFFER_ORDER.max,
-        face: { icon: 'paintbrush', text: 'End theme preview', tip: 'Restore your saved theme' },
-        press: { kind: 'press', run: session.close },
-      },
+          id: 'host/theme-preview',
+          point: 'status-bar',
+          label: 'Theme preview',
+          order: OFFER_ORDER.max,
+          face: { icon: 'paintbrush', text: 'End theme preview', tip: 'Restore your saved theme' },
+          press: { kind: 'press', run: session.close },
+        },
   );
   return null;
 }

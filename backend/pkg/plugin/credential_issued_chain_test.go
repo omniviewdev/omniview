@@ -76,6 +76,7 @@ func (ic *issuedChain) requireNoSessionLeaked(texts ...string) {
 // A recipe whose issuer takes an input is served what the issuer made of the credential that the recipe names, which the issuer is served
 // once for the issue: connections that ask at once make one issue.
 func TestARecipeOfAnIssuerThatTakesAnInputIsServedWhatTheIssuerMadeOfItAndTenChecksMakeOneIssue(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	session := ic.session("good-session")
 	id := ic.chainedRecipe(session)
@@ -100,6 +101,7 @@ func TestARecipeOfAnIssuerThatTakesAnInputIsServedWhatTheIssuerMadeOfItAndTenChe
 // with the words of what it waits for, and the issuer is not asked again. The way out is another credential and a recipe over it that the
 // connection is bound to.
 func TestTheCredentialThatARecipeReadsIsDeletedAndTheLeaseIsWithdrawnTheRecipeIsStoppedAndAnotherRecipeServesTheConnection(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	session := ic.session("good-session")
 	id := ic.chainedRecipe(session)
@@ -131,6 +133,7 @@ func TestTheCredentialThatARecipeReadsIsDeletedAndTheLeaseIsWithdrawnTheRecipeIs
 // read rejected, so that the credential needs attention, and the recipe is not parked: it waits for the credential, and the issuer is not
 // asked again for a credential that needs attention.
 func TestACredentialThatTheServiceRejectsNeedsAttentionAndTheIssuerIsNotAskedAgainForIt(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	rejected := ic.session(credentialIssuerRejectedSession + "token")
 	id := ic.chainedRecipe(rejected)
@@ -150,6 +153,7 @@ func TestACredentialThatTheServiceRejectsNeedsAttentionAndTheIssuerIsNotAskedAga
 // credential that replaced it: the recipe finds that it is no longer in need of attention before it asks the issuer. A consumer that
 // holds a Watch is told of the lease that is made.
 func TestARecipeWaitsForTheCredentialThatNeedsAttentionAndIsServedOnceItIsReplaced(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	rejected := ic.session(credentialIssuerRejectedSession + "token")
 	id := ic.chainedRecipe(rejected)
@@ -172,6 +176,7 @@ func TestARecipeWaitsForTheCredentialThatNeedsAttentionAndIsServedOnceItIsReplac
 // A credential that the issuer cannot use at all parks the recipe as one that the issuer refused, and the credential's replacement starts
 // the recipe at once.
 func TestACredentialThatTheIssuerRefusesParksTheRecipeAndItsReplacementStartsItAtOnce(t *testing.T) {
+	t.Parallel()
 	ic := newIssuedChain(t)
 	malformed := ic.session(credentialIssuerMalformedSession + "token")
 	id := ic.chainedRecipe(malformed)

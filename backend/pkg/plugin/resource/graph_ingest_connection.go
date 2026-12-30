@@ -35,14 +35,18 @@ type ingestConnection struct {
 
 	// refreshMu orders concurrent refresh requests through selection and hand-off. It is never taken by the planner or a source.
 	refreshMu sync.Mutex
-	// mu guards the fields below. A source registration may take the ingest's registry lock or the record of details' lock, never the reverse.
+	// mu guards the fields below. A source registration may take the ingest's registry lock, the record of details' lock or the settings', never the reverse.
 	mu       sync.Mutex
 	revision string
 	// outdated says that a session read a catalog of another revision than the one the connection planned from, and that no plan
-	// from the new catalog has taken the place of the old since: what the sources of the old plan observe is not known to be what
+	// from the new catalog has taken the place of the old since, or that they read another one while the plan in place was made: what the sources of the old plan observe is not known to be what
 	// the catalog says now.
 	outdated bool
-	sources  map[string]*ingestSource
+	// read is the revision of the catalog that a session read last since the plan under way was begun, empty when none did, and readOthers says that they read
+	// more than one. A plan of another revision is outdated when it is made.
+	read       string
+	readOthers bool
+	sources    map[string]*ingestSource
 	// environments holds the handle the sink answered for each environment spec of the connection, so that the sink is
 	// asked once and not at every decision.
 	environments map[string]graphhistory.Environment
@@ -59,20 +63,86 @@ type ingestConnection struct {
 	handles map[string]graphhistory.Environment
 	// removing is set while a person removes the connection: what its sources read is then refused, which is the end of the removal and no warning.
 	removing atomic.Bool
+	// planned is set once the connection has tried to decide what it follows, whether it could or not.
+	planned atomic.Bool
 	// noting is held while a decision of the connection tells the record of the details what it decided, and by the removal while it takes the connection out of
 	// the record: a decision that was under way when the connection was removed is finished with the record before the removal forgets the connection, or finds the
 	// connection ended and writes nothing, so it never puts back what the removal forgot.
 	noting sync.Mutex
+	// unsureMu guards unsure, which holds the types whose keys the feed holds as last seen and no source vouches for, each with what ends its wait (see [ingestConnection.keysUnsure]). It is taken with no other lock held, and
+	// held across no call but the one that settles the feed.
+	unsureMu sync.Mutex
+	unsure   map[string]chan struct{}
 }
 
 // newConnection prepares the work for a connection. The caller starts it.
 func (g *GraphIngest) newConnection(key ingestConnectionKey) *ingestConnection {
 	ctx, cancel := context.WithCancel(g.ctx)
 	return &ingestConnection{
-		ingest: g, key: key, ctx: ctx, cancel: cancel, poke: make(chan struct{}, 1), refreshMu: sync.Mutex{}, mu: sync.Mutex{}, revision: "", outdated: false,
+		ingest: g, key: key, ctx: ctx, cancel: cancel, poke: make(chan struct{}, 1), refreshMu: sync.Mutex{}, mu: sync.Mutex{}, revision: "", outdated: false, read: "", readOthers: false,
 		sources: make(map[string]*ingestSource), environments: make(map[string]graphhistory.Environment), retired: make(map[string][]string),
 		index: graphextract.NewIndex(),
-		plan:  ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil, connectionKeys: nil, keysWithheld: 0, keyOnly: nil, contribution: nil}, handles: nil, removing: atomic.Bool{}, noting: sync.Mutex{},
+		plan:  ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil, connectionKeys: nil, keysWithheld: 0, keyOnly: nil, contribution: nil}, handles: nil, removing: atomic.Bool{}, planned: atomic.Bool{}, noting: sync.Mutex{},
+		unsureMu: sync.Mutex{}, unsure: make(map[string]chan struct{}),
+	}
+}
+
+// graphKeysUnsureBound is how long keys that no source vouches for stay as they were last seen: from the first listing that failed or was not whole, or from the loss of the session, until a whole
+// listing. It is long enough for a server that restarts or a region that is throttled, and short enough for what it may hide: a listing that is not whole does not say whether the person lost
+// access to what it leaves out.
+const graphKeysUnsureBound = 10 * time.Minute
+
+// graphKeysUnsureLook is how often a wait looks at the time of day: the timers of the runtime stand still while the machine sleeps, and what was seen the evening before is not to be shown for the
+// rest of the wait in the morning.
+const graphKeysUnsureLook = 10 * time.Second
+
+// keysUnsure says that what the feed of keys holds of a type is not known to be there any more. Unless a whole listing comes before the bound is over, the feed then lets go of what was not seen
+// again. The bound runs from the first time this is said: neither another listing that is not whole nor another source of the type starts it anew. The wait is the connection's and not the
+// source's, so that it ends also when no source comes back. It is called by a source or by the planner, whose work the ingest counts.
+func (c *ingestConnection) keysUnsure(typ string) {
+	c.unsureMu.Lock()
+	defer c.unsureMu.Unlock()
+	if c.unsure[typ] != nil {
+		return
+	}
+	sure := make(chan struct{})
+	c.unsure[typ] = sure
+	since := c.ingest.clock.Now()
+	c.ingest.work.Go(func() {
+		for {
+			select {
+			case <-sure:
+				return
+			case <-c.ctx.Done():
+				return
+			case <-c.ingest.clock.After(graphKeysUnsureLook):
+			}
+			// By the time of day, which goes on in a sleep, and by the runtime's own clock, which nobody sets back.
+			if now := c.ingest.clock.Now(); now.Round(0).Sub(since.Round(0)) < graphKeysUnsureBound && now.Sub(since) < graphKeysUnsureBound {
+				continue
+			}
+			// Held while the feed settles, which waits for nothing: a whole listing that ends now ends this wait or finds it over, so that what is seen last after it is given a wait of its own.
+			c.unsureMu.Lock()
+			defer c.unsureMu.Unlock()
+			if c.unsure[typ] != sure {
+				return
+			}
+			delete(c.unsure, typ)
+			if feed := c.ingest.keyFeed(); feed != nil {
+				feed.Settle(c.key.pluginID, c.key.connection, typ)
+			}
+			return
+		}
+	})
+}
+
+// keysSure ends the wait of a type: a whole listing of it ended, or its keys were forgotten.
+func (c *ingestConnection) keysSure(typ string) {
+	c.unsureMu.Lock()
+	defer c.unsureMu.Unlock()
+	if sure := c.unsure[typ]; sure != nil {
+		close(sure)
+		delete(c.unsure, typ)
 	}
 }
 
@@ -95,6 +165,24 @@ func (c *ingestConnection) dispatch() {
 	}
 }
 
+// askRefused marks the types whose source ended refused, so that the next decision begins another source for each, and says whether there is any that was refused.
+// One whose answer is still on its way is marked too: it is asked again if that answer is a refusal (see [ingestSource.finish]).
+func (c *ingestConnection) askRefused() bool {
+	refused := false
+	for _, source := range c.running() {
+		// Noted before the source is looked at: it says that it is parked before it reads the note, so that one of the two sees the other.
+		if !source.following() {
+			source.askedMeanwhile.Store(true)
+		}
+		if source.parked.Load() {
+			source.askedAgain.Store(true)
+		}
+		// Also the successor of a refused one, which waits for its answer.
+		refused = refused || source.refused.Load()
+	}
+	return refused
+}
+
 // wake asks the connection to decide again. It never waits.
 func (c *ingestConnection) wake() {
 	select {
@@ -104,10 +192,12 @@ func (c *ingestConnection) wake() {
 }
 
 // revisionChanged says that a catalog of another revision than the planned one was read, and marks the plan outdated until a plan
-// replaces it.
+// replaces it. It keeps every revision that is told, the planned one too, for the plan that is being made.
 func (c *ingestConnection) revisionChanged(revision string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.readOthers = c.readOthers || c.read != "" && c.read != revision
+	c.read = revision
 	changed := c.revision != "" && c.revision != revision
 	if changed {
 		c.outdated = true
@@ -160,6 +250,9 @@ func (c *ingestConnection) run() {
 	defer c.stopAll(graphhistory.ResetStopped)
 	for {
 		retry := c.reconcile()
+		if !c.planned.Swap(true) {
+			c.ingest.stateChangedOf(c.key)
+		}
 		select {
 		case <-c.ctx.Done():
 			return
@@ -186,10 +279,17 @@ func (c *ingestConnection) reconcile() <-chan time.Time {
 		// What was recorded ends as it does when nothing is followed: the units it wrote are reset as stopped, and the types that bear keys go on for their keys alone.
 		c.stopRecorded(graphhistory.ResetStopped)
 	}
+	c.mu.Lock()
+	c.read, c.readOthers = "", false
+	c.mu.Unlock()
 	route := resourcev2.AccessRoute{Connection: c.key.connection}
 	plan, err := g.loadPlan(c.ctx, c.key.pluginID, route)
 	if err != nil {
 		return c.retryLater("graph history could not plan a connection", err)
+	}
+	// The plugin may have taken long to answer. Nothing of a connection that is not recorded any more is named to the history or noted: the switch asked for the next decision.
+	if recording && !g.settings.Enabled(c.key.pluginID, c.key.connection) {
+		return nil
 	}
 	run := plan.running(recording, indexing)
 	var environments map[string]graphhistory.Environment
@@ -200,7 +300,6 @@ func (c *ingestConnection) reconcile() <-chan time.Time {
 		c.noteDetails(run, environments)
 	}
 	c.sync(run, environments)
-	g.ruleSet.set(c.key, run.contribution)
 	g.ruleSet.send(g.ctx)
 	return nil
 }
@@ -215,15 +314,18 @@ func (c *ingestConnection) retryLater(message string, err error) <-chan time.Tim
 		g.fail(err)
 		return nil
 	}
-	g.log.Warnw(c.ctx, message, "pluginID", c.key.pluginID, "connectionID", c.key.connection, "errorClass", telemetryutil.ErrorClass(err))
+	g.log.Warnw(c.ctx, message, "pluginID", c.key.pluginID, "connection_id", c.key.connection, "errorClass", telemetryutil.ErrorClass(err))
 	return g.clock.After(graphIngestPlanRetry)
 }
+
+// planningReadKey marks the context of the read of a catalog that a plan is made from.
+type planningReadKey struct{}
 
 // loadPlan reads the catalog of a connection and the relationships its plugin declares, and decides what to record.
 func (g *GraphIngest) loadPlan(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (ingestPlan, error) {
 	var none ingestPlan
 	c := g.ctrl
-	ctx = invocation.HostContext(ctx)
+	ctx = context.WithValue(invocation.HostContext(ctx), planningReadKey{}, true)
 	admission, catalog, err := c.routeCatalog(ctx, pluginID, route)
 	if err != nil {
 		return none, err
@@ -231,7 +333,7 @@ func (g *GraphIngest) loadPlan(ctx context.Context, pluginID string, route resou
 	if catalog.Coverage.Kind != readCoverageComplete {
 		return none, errIngestCatalogIncomplete
 	}
-	provider, generation, work, cleanup, err := c.operationGenerationExpected(ctx, pluginID, route, &admission)
+	provider, generation, work, cleanup, err := c.operationGenerationExpected(ctx, pluginID, route, &admission.catalogAdmission)
 	if err != nil {
 		return none, err
 	}
@@ -275,7 +377,7 @@ func (g *GraphIngest) loadPlan(ctx context.Context, pluginID string, route resou
 			return none, contextErr
 		}
 		if infoErr != nil {
-			g.log.Warnw(ctx, "graph history left out link facts because its capabilities were unavailable", "pluginID", pluginID, "connectionID", route.Connection, "errorClass", telemetryutil.ErrorClass(infoErr))
+			g.log.Warnw(ctx, "graph history left out link facts because its capabilities were unavailable", "pluginID", pluginID, "connection_id", route.Connection, "errorClass", telemetryutil.ErrorClass(infoErr))
 		}
 		if infoErr != nil || !info.Available || !info.EdgeAttributes {
 			for j := range plan.types {
@@ -290,7 +392,7 @@ func (g *GraphIngest) loadPlan(ctx context.Context, pluginID string, route resou
 	policy := g.keyPolicy()
 	keys, withheld, keysErr := connectionKeysOf(pluginID, catalog, policy, func() graphextract.KeyHasher { return policy.prepared(ctx, g.clock) })
 	if keysErr != nil {
-		g.log.Warnw(ctx, "graph history left out the keys of a connection whose declarations are not valid", "pluginID", pluginID, "connectionID", route.Connection, "errorClass", telemetryutil.ErrorClass(keysErr))
+		g.log.Warnw(ctx, "graph history left out the keys of a connection whose declarations are not valid", "pluginID", pluginID, "connection_id", route.Connection, "errorClass", telemetryutil.ErrorClass(keysErr))
 	}
 	plan.connectionKeys, plan.keysWithheld = keys, withheld
 	typeKeys, contribution, typeKeysErr := ingestKeysOf(pluginID, catalog, policy)
@@ -298,6 +400,11 @@ func (g *GraphIngest) loadPlan(ctx context.Context, pluginID string, route resou
 		return none, typeKeysErr
 	}
 	plan.bearKeys(catalog, typeKeys, contribution, maxGraphIngestTypes)
+	// The admitted catalog names the provider, which need not be the plugin ID.
+	// A change of provider must replace the old source even if its type is otherwise unchanged.
+	for i := range plan.types {
+		plan.types[i].target.Provider = catalog.Provider
+	}
 	return plan, nil
 }
 
@@ -378,12 +485,19 @@ func (c *ingestConnection) environmentSpec(identities []resourcev2.EnvironmentId
 // sync starts a source for each type of the plan that has none, and ends the sources of types that left the plan or
 // whose plan changed. A type that is replaced is ended before its successor begins, so that a unit has one writer. A type whose history
 // is being cleared has none: its source ends, and what it wrote is reset as stopped, and none begins until the clearing has ended and
-// the connection decides again.
+// the connection decides again. No source that records begins once the recording of the connection is off, whenever the plan was made.
 func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhistory.Environment) {
 	defer c.ingest.stateChangedOf(c.key)
 	c.mu.Lock()
-	wasOutdated := c.outdated
-	c.revision, c.outdated = plan.revision, false
+	// Of another catalog than the plan before it, or the first of the connection.
+	revised, wasOutdated := c.revision != plan.revision, c.outdated
+	// The plan is published with its rules in force, in one step: a connection that is read as planned adds no rule later, which a read takes as proof that nothing it did not join is linked.
+	c.ingest.ruleSet.set(c.key, plan.contribution)
+	c.revision, c.outdated = plan.revision, c.readOthers || c.read != "" && c.read != plan.revision
+	if c.outdated {
+		// The session that read the other catalog asked for a plan only if it was not the one that was in place then.
+		c.wake()
+	}
 	c.plan, c.handles = plan, environments
 	defer c.ingest.hostChangedFor(c.key.pluginID)
 	held := make(map[string]*ingestSource, len(c.sources))
@@ -391,6 +505,10 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 		held[typ] = source
 	}
 	c.mu.Unlock()
+	if views := c.ingest.views.Load(); views != nil && (revised || wasOutdated) {
+		// Once its sources are begun, below.
+		defer views.connectionReady()
+	}
 	if wasOutdated {
 		// A commit of what the connection's sources wrote may have been heard while the plan was outdated, when the connection observed nothing and the
 		// notice reached nobody. A plan that keeps every source lists nothing again, and changes no type or scope, so nothing else tells the windows that
@@ -404,6 +522,13 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 	for _, t := range plan.keyOnly {
 		wanted[t.typ] = t
 	}
+	// The keys that a replaced source fed stay for the one that takes its place, and go when none does.
+	left := make(map[string]*ingestSource)
+	defer func() {
+		for _, source := range left {
+			source.forgetKeys()
+		}
+	}()
 	for typ, source := range held {
 		if c.ingest.clearing(environments[typ]) || c.ingest.clearing(source.env) {
 			source.stop(graphhistory.ResetStopped)
@@ -416,11 +541,17 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 			continue
 		}
 		next, keep := wanted[typ]
-		if keep && source.alive() && source.ctx.Err() == nil && source.sameAs(next, environments[typ]) {
+		if keep && (source.alive() || source.parked.Load()) && !source.askedAgain.Load() && source.ctx.Err() == nil && source.sameAs(next, environments[typ]) {
 			delete(wanted, typ)
 			continue
 		}
 		source.stop(graphhistory.ResetBindingChanged)
+		// Of the same cluster or account alone: what the connection reached before is none of what it reaches now.
+		if was, is := source.typ.environment, next.environment; keep && next.keys.declared() && (resourcev2.SameEnvironment(was, is) || reflect.DeepEqual(was, is)) {
+			left[typ] = source
+		} else {
+			source.forgetKeys()
+		}
 		c.mu.Lock()
 		delete(c.sources, typ)
 		c.retired[typ] = ingestRetired(c.retired[typ], source, next, keep)
@@ -431,9 +562,9 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 			return
 		}
 		c.mu.Lock()
-		// A source is registered only while its history is not being cleared, and a clearing stops the sources it finds registered: a
-		// choice to clear that comes between the two is found by one or the other.
-		if c.ingest.clearing(environments[typ]) {
+		// A source is registered only while its history is not being cleared, and one that records only while the connection is recorded.
+		// A clearing and the switch end the sources they find registered: a choice that comes between the two is found by one or the other.
+		if c.ingest.clearing(environments[typ]) || t.recorded() && !c.ingest.settings.Enabled(c.key.pluginID, c.key.connection) {
 			c.mu.Unlock()
 			continue
 		}
@@ -443,6 +574,12 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 			source.cancel()
 			return
 		}
+		if old := held[typ]; old != nil && old.refused.Load() {
+			// Asked again after a refusal: it stays refused until the source says otherwise.
+			source.refused.Store(true)
+		}
+		source.succeeds = left[typ] != nil
+		delete(left, typ)
 		c.sources[typ] = source
 		c.mu.Unlock()
 		c.ingest.work.Add(1)
@@ -594,6 +731,9 @@ func (g *GraphIngest) connectionKept(pluginID, connection string) {
 func (g *GraphIngest) connectionRemoved(pluginID, connection, name string) {
 	if g == nil {
 		return
+	}
+	if views := g.views.Load(); views != nil {
+		views.connectionRemoved(pluginID, connection)
 	}
 	// A removed connection is not connected: the work of the ingest for it ends. A decision of it that is under way finishes with the record before it is
 	// forgotten, or finds the connection ended and writes nothing (see noteDetails), so nothing it decides after the removal takes the connection back.

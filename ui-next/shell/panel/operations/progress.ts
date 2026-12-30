@@ -1,3 +1,4 @@
+import { cleanText } from '../../core/fields/text';
 import type { ActivityProgress } from '../activity';
 import type { ProgressFace } from './types';
 
@@ -14,7 +15,8 @@ const SCALE = 1_000_000;
  * A count in the producer's own words, with its thousands grouped by a comma as the mock's `num()` and the collection footer do (the kit's `grouped`: `BigInt.toLocaleString`, exact for any size). Whatever is not decimal digits is not a
  * count and is said as it came.
  */
-const say = (value: string): string => (DIGITS.test(value) ? BigInt(value).toLocaleString('en-US') : value);
+const say = (value: string): string =>
+  DIGITS.test(value) ? BigInt(value).toLocaleString('en-US') : value;
 
 /** `min(current, total) / total`, exactly; `undefined` when either number is not decimal digits or the whole is zero (a part of nothing). */
 function fractionOf(current: string, total: string): number | undefined {
@@ -43,12 +45,19 @@ export function progressOf(progress: ActivityProgress | undefined): ProgressFace
   const { current, total } = progress;
   const fraction = fractionOf(current, total);
   if (progress.kind === 'steps') {
-    return { text: `${say(current)} of ${say(total)}`, fraction };
+    return {
+      text: `${say(current)} of ${say(total)}`,
+      fraction,
+      ...(progress.label === '' ? {} : { step: cleanText(progress.label, 120) }),
+    };
   }
 
   if (progress.unit === '%') {
     return { text: `${say(current)}%`, fraction };
   }
 
-  return { text: `${say(current)} of ${say(total)}${progress.unit === '' ? '' : ` ${progress.unit}`}`, fraction };
+  return {
+    text: `${say(current)} of ${say(total)}${progress.unit === '' ? '' : ` ${cleanText(progress.unit, 60)}`}`,
+    fraction,
+  };
 }

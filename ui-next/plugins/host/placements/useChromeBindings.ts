@@ -1,15 +1,17 @@
-import { PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v1';
+import { PLACEMENTS_BY_KIND } from '@omniviewdev/runtime/internal/extensions-v2';
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { ColumnLayouts } from '../../../page/columnLayout';
 import type { NoticesStore } from '../../../shell';
 import type { ChromeBindings } from '../../../shell/chrome/types';
 import type { TabsStore } from '../../../shell/core/tabs';
-import type { PluginSource } from '../contributions';
-import type { ExtensionAuthority } from '../extensionAuthority';
-import { tell } from '../extensionDiagnostics';
-import type { ExtensionMenuNavigation } from '../extensionMenuNavigation';
-import type { HostItemStore } from './hostItems';
+import { afterFrames } from '../detail/afterFrames';
+import type { PluginSource } from '../../loader/pluginSource';
+import type { ExtensionAuthority } from '../extensions/extensionAuthority';
+import { tell } from '../extensions/extensionDiagnostics';
+import type { ExtensionMenuNavigation } from '../extensions/extensionMenuNavigation';
+import type { HostItemStore } from '../../../shell/chrome/hostItems';
 import { hasItems, pointOf } from './points';
+import { addListener } from '../../../listen';
 
 // The window's bars, as the host gives them to the shell: the gate. What draws the items of the bars (the item controller, the components of the status bar and the top row and their list of Customize layout, and their styles) is a chunk of its own (`chrome.ts`), and
 // this is the only thing of it that the window's entry carries. The chunk is read once the window has painted and only when a bar has something to arrange: an offer admitted at the point of one of them or an item the host itself says. A window whose bars have none
@@ -32,16 +34,6 @@ export type ChromeSources = {
   readonly navigation: ExtensionMenuNavigation | null;
 };
 
-/** After the window's first paint: the frame that follows the next one is requested from the next, and runs once the first has been drawn. The answer cancels it. */
-function afterFrames(then: () => void): () => void {
-  let frame = requestAnimationFrame(() => {
-    frame = requestAnimationFrame(then);
-  });
-  return () => {
-    cancelAnimationFrame(frame);
-  };
-}
-
 /**
  * Once the window has painted, follows the points of the bars and the host's items until there is something to arrange; then reads the code that draws the bars, starts it and hands its bindings to `seat`. Answers what ends it: it lets go of what it follows, stops what it
  * started and takes the bindings back. What else the window has (its tabs, its notices, its plugins and the navigation of the moment) is read from `latest` when the code arrives and when a command or a press asks; `moved` hears when the navigation is another. Plain code, so that
@@ -50,7 +42,14 @@ function afterFrames(then: () => void): () => void {
  * A read that fails is said once, on the console (there is no bar to carry a mark, and no contributor to record it under: the way the item controller says what nothing records), and leaves the bars as they were. The gate then follows again, and the next change of what it
  * follows asks for the code again, as a failed item runs again when its input changes: nothing asks at once, because that would ask for ever, and nothing waits on a timer.
  */
-function watchBars(authority: ExtensionAuthority, layouts: NonNullable<ChromeSources['layouts']>, hostItems: HostItemStore, latest: RefObject<ChromeSources>, moved: Set<() => void>, seat: (bindings: ChromeBindings | undefined) => void): () => void {
+function watchBars(
+  authority: ExtensionAuthority,
+  layouts: NonNullable<ChromeSources['layouts']>,
+  hostItems: HostItemStore,
+  latest: RefObject<ChromeSources>,
+  moved: Set<() => void>,
+  seat: (bindings: ChromeBindings | undefined) => void,
+): () => void {
   let live = true;
   let stop: (() => void) | undefined;
   const following: Array<() => void> = [];
@@ -62,7 +61,10 @@ function watchBars(authority: ExtensionAuthority, layouts: NonNullable<ChromeSou
 
   /** What could give a bar something to arrange: the host's items and the point of each bar. */
   const follow = () => {
-    following.push(hostItems.subscribe(check), ...BARS.map((bar) => authority.subscribePoint(pointOf(bar), check)));
+    following.push(
+      hostItems.subscribe(check),
+      ...BARS.map((bar) => authority.subscribePoint(pointOf(bar), check)),
+    );
   };
 
   const check = () => {
@@ -73,13 +75,11 @@ function watchBars(authority: ExtensionAuthority, layouts: NonNullable<ChromeSou
         (chunk) => {
           if (live) {
             const started = chunk.startChrome({
-              authority, layouts, hostItems, now: () => latest.current,
-              navigated: (changed) => {
-                moved.add(changed);
-                return () => {
-                  moved.delete(changed);
-                };
-              },
+              authority,
+              layouts,
+              hostItems,
+              now: () => latest.current,
+              navigated: (changed) => addListener(moved, changed),
             });
             stop = started.stop;
             seat(started.bindings);
@@ -126,6 +126,12 @@ export function useChromeBindings(sources: ChromeSources): ChromeBindings | unde
       tell(moved);
     }
   });
-  useEffect(() => (authority === null || layouts === undefined || hostItems === undefined ? undefined : watchBars(authority, layouts, hostItems, latest, moved, setBindings)), [authority, layouts, hostItems, moved]);
+  useEffect(
+    () =>
+      authority === null || layouts === undefined || hostItems === undefined
+        ? undefined
+        : watchBars(authority, layouts, hostItems, latest, moved, setBindings),
+    [authority, layouts, hostItems, moved],
+  );
   return bindings;
 }

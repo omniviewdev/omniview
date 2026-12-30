@@ -1,0 +1,54 @@
+{
+  "fields": [
+    {
+      "display": "",
+      "labels": [],
+      "name": "time",
+      "type": "time",
+      "unit": "",
+      "values": []
+    },
+    {
+      "display": "",
+      "labels": [],
+      "name": "body",
+      "type": "string",
+      "unit": "",
+      "values": []
+    },
+    {
+      "display": "",
+      "labels": [],
+      "name": "severity",
+      "type": "enum",
+      "unit": "",
+      "values": []
+    },
+    {
+      "display": "",
+      "labels": [],
+      "name": "source",
+      "type": "source",
+      "unit": "",
+      "values": []
+    },
+    {
+      "display": "",
+      "labels": [],
+      "name": "origin",
+      "type": "enum",
+      "unit": "",
+      "values": []
+    },
+    {
+      "display": "",
+      "labels": [],
+      "name": "replay",
+      "type": "bool",
+      "unit": "",
+      "values": []
+    }
+  ],
+  "kind": "logs",
+  "rows": 0
+}

@@ -20,9 +20,12 @@ function open(m: Mounted, opening: Parameters<Mounted['store']['open']>[0] = {})
 
 const field = (): HTMLInputElement => screen.getByRole('combobox', { name: /^Search/ });
 const options = (): HTMLElement[] => screen.queryAllByRole('option');
-const optionNames = (): string[] => options().map((element) => element.getAttribute('aria-label') ?? '');
-const activeOption = (): HTMLElement | undefined => options().find((element) => element.getAttribute('aria-selected') === 'true');
-const titleOf = (element: HTMLElement | undefined): string => element?.getAttribute('aria-label')?.split(': ')[1]?.split(',')[0] ?? '';
+const optionNames = (): string[] =>
+  options().map((element) => element.getAttribute('aria-label') ?? '');
+const activeOption = (): HTMLElement | undefined =>
+  options().find((element) => element.getAttribute('aria-selected') === 'true');
+const titleOf = (element: HTMLElement | undefined): string =>
+  element?.getAttribute('aria-label')?.split(': ')[1]?.split(',')[0] ?? '';
 const optionOf = (title: string): HTMLElement => {
   const found = options().find((element) => titleOf(element) === title);
   if (found === undefined) {
@@ -52,7 +55,10 @@ describe('opening and closing', () => {
   it('opens as a modal dialog named Search, with the focus in its input', () => {
     const m = mount();
     // The shim that `mount` installs (jsdom has no `showModal`) is what is spied on: spying first throws when this test runs alone.
-    const showModal = vi.spyOn(HTMLDialogElement.prototype as unknown as { showModal: () => void }, 'showModal');
+    const showModal = vi.spyOn(
+      HTMLDialogElement.prototype as unknown as { showModal: () => void },
+      'showModal',
+    );
     const dialog = open(m);
     expect(dialog.tagName).toBe('DIALOG');
     expect(dialog).toHaveAttribute('open');
@@ -140,21 +146,23 @@ describe('opening and closing', () => {
     expect(m.store.getSnapshot().open).toBe(false);
   });
 
-  it('does not take Tab: the keys of moving between controls are the browser\'s (S67)', () => {
+  it("does not take Tab: the keys of moving between controls are the browser's (S67)", () => {
     const m = mount();
     open(m);
     expect(fireEvent.keyDown(field(), { key: 'Tab' })).toBe(true);
     expect(fireEvent.keyDown(field(), { key: 'Tab', shiftKey: true })).toBe(true);
   });
 
-  it('keeps the window\'s own chords from the page behind it: close, jump and toggle panel are taken while it is open, and left alone once it is closed', () => {
+  it("keeps the window's own chords from the page behind it: close, jump, toggle panel and toggle sidebar are taken while it is open, and left alone once it is closed", () => {
     const m = mount();
     const chords = [
       { code: 'KeyW', key: 'w' },
       { code: 'Digit2', key: '2' },
       { code: 'KeyJ', key: 'j' },
+      { code: 'KeyB', key: 'b' },
     ];
-    const press = (init: { code: string; key: string }): boolean => fireEvent.keyDown(document.body, { ...init, metaKey: true });
+    const press = (init: { code: string; key: string }): boolean =>
+      fireEvent.keyDown(document.body, { ...init, metaKey: true });
     for (const chord of chords) {
       expect(press(chord)).toBe(true);
     }
@@ -169,24 +177,65 @@ describe('opening and closing', () => {
 
   it('leaves nothing behind when it closes: it holds the one chord listener while closed, and no listener or timer after an open', () => {
     // The timers a palette could start. jsdom's own `setImmediate` (it queues a task to fire `select`) is not one of them, and React's scheduler is not counted either.
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+    vi.useFakeTimers({
+      toFake: [
+        'setTimeout',
+        'clearTimeout',
+        'setInterval',
+        'clearInterval',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+      ],
+    });
     try {
       // The window's listener methods are its own, and the prototype's are everything else's (documents and elements).
       const add = vi.spyOn(EventTarget.prototype, 'addEventListener');
       const remove = vi.spyOn(EventTarget.prototype, 'removeEventListener');
       const windowAdd = vi.spyOn(window, 'addEventListener');
       const windowRemove = vi.spyOn(window, 'removeEventListener');
-      const captures = (options: unknown): boolean => options === true || (typeof options === 'object' && options !== null && 'capture' in options && options.capture === true);
-      type Registration = { readonly target: unknown; readonly type: string; readonly listener: unknown; readonly capture: boolean };
+      const captures = (options: unknown): boolean =>
+        options === true ||
+        (typeof options === 'object' &&
+          options !== null &&
+          'capture' in options &&
+          options.capture === true);
+      type Registration = {
+        readonly target: unknown;
+        readonly type: string;
+        readonly listener: unknown;
+        readonly capture: boolean;
+      };
       type Operation = Registration & { readonly order: number; readonly adds: boolean };
-      type Calls = { readonly mock: { readonly calls: ReadonlyArray<readonly unknown[]>; readonly contexts: readonly unknown[]; readonly invocationCallOrder: readonly number[] } };
+      type Calls = {
+        readonly mock: {
+          readonly calls: ReadonlyArray<readonly unknown[]>;
+          readonly contexts: readonly unknown[];
+          readonly invocationCallOrder: readonly number[];
+        };
+      };
       const operations = (spy: Calls, own: unknown, adds: boolean): Operation[] =>
-        spy.mock.calls.map((call, index) => ({ target: own ?? spy.mock.contexts[index], type: String(call[0]), listener: call[1], capture: captures(call[2]), order: spy.mock.invocationCallOrder[index] ?? 0, adds }));
-      const same = (a: Registration, b: Registration): boolean => a.target === b.target && a.type === b.type && a.listener === b.listener && a.capture === b.capture;
+        spy.mock.calls.map((call, index) => ({
+          target: own ?? spy.mock.contexts[index],
+          type: String(call[0]),
+          listener: call[1],
+          capture: captures(call[2]),
+          order: spy.mock.invocationCallOrder[index] ?? 0,
+          adds,
+        }));
+      const same = (a: Registration, b: Registration): boolean =>
+        a.target === b.target &&
+        a.type === b.type &&
+        a.listener === b.listener &&
+        a.capture === b.capture;
       /** The listeners added and not removed, replayed in the order the calls were made (a callback added, removed and added again is held), on what is still part of the page (an element that left takes its own listeners with it). */
       const held = (): string[] => {
         const live: Registration[] = [];
-        const calls = [...operations(add, undefined, true), ...operations(windowAdd, window, true), ...operations(remove, undefined, false), ...operations(windowRemove, window, false)].sort((a, b) => a.order - b.order);
+        const calls = [
+          ...operations(add, undefined, true),
+          ...operations(windowAdd, window, true),
+          ...operations(remove, undefined, false),
+          ...operations(windowRemove, window, false),
+        ].sort((a, b) => a.order - b.order);
         for (const call of calls) {
           const at = live.findIndex((one) => same(one, call));
           if (!call.adds) {
@@ -199,12 +248,22 @@ describe('opening and closing', () => {
         }
 
         return live
-          .filter((one) => one.target === window || one.target === document || (one.target instanceof Node && one.target.isConnected))
-          .map((one) => `${one.target === window ? 'window' : one.target === document ? 'document' : 'node'}|${one.type}|${String(one.capture)}`);
+          .filter(
+            (one) =>
+              one.target === window ||
+              one.target === document ||
+              (one.target instanceof Node && one.target.isConnected),
+          )
+          .map(
+            (one) =>
+              `${one.target === window ? 'window' : one.target === document ? 'document' : 'node'}|${one.type}|${String(one.capture)}`,
+          );
       };
 
       const m = mount();
-      expect(held().filter((entry) => entry.startsWith('window|'))).toEqual(['window|keydown|true']);
+      expect(held().filter((entry) => entry.startsWith('window|'))).toEqual([
+        'window|keydown|true',
+      ]);
       const baseline = held();
       // What React's own scheduler holds is not the palette's: the claim is that opening, typing and closing leave no timer of its own, in the browser's clock or the model's.
       const timers = vi.getTimerCount();
@@ -248,7 +307,9 @@ describe('the combobox and the listbox', () => {
     const active = activeOption();
     expect(titleOf(active)).toBe('Instances');
     expect(field()).toHaveAttribute('aria-activedescendant', active?.id);
-    expect(options().filter((element) => element.getAttribute('aria-selected') === 'true')).toHaveLength(1);
+    expect(
+      options().filter((element) => element.getAttribute('aria-selected') === 'true'),
+    ).toHaveLength(1);
     expect(field()).toHaveFocus();
   });
 
@@ -257,7 +318,12 @@ describe('the combobox and the listbox', () => {
     const dialog = open(m, { kind: 'goto' });
     const group = within(dialog).getByRole('group', { name: 'Go to' });
     expect(within(group).getAllByRole('option')).toHaveLength(4);
-    expect(optionNames()).toEqual(['Page: Instances, Cloud · Compute', 'Page: Volumes, Cloud · Storage', 'Page: Buckets, Cloud · Storage', 'Plugin home: Cloud, Compute']);
+    expect(optionNames()).toEqual([
+      'Page: Instances, Cloud · Compute',
+      'Page: Volumes, Cloud · Storage',
+      'Page: Buckets, Cloud · Storage',
+      'Plugin home: Cloud, Compute',
+    ]);
   });
 
   it('moves the active row with Down and Up, wrapping at both ends, and reveals it', async () => {
@@ -280,10 +346,16 @@ describe('the combobox and the listbox', () => {
 
   it('moves a page with PageDown and PageUp and stops at the ends', async () => {
     const m = mount({ register: false });
-    m.f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => manyCommands(20) });
+    m.f.palette.registerProvider({
+      id: 'host:commands',
+      plugin: 'host',
+      section: 'commands',
+      match: () => manyCommands(20),
+    });
     open(m, { kind: 'commands' });
     expect(options()).toHaveLength(20);
-    const at = (): number => options().findIndex((element) => element.getAttribute('aria-selected') === 'true');
+    const at = (): number =>
+      options().findIndex((element) => element.getAttribute('aria-selected') === 'true');
     await m.user.keyboard('{PageDown}');
     expect(at()).toBe(8);
     await m.user.keyboard('{PageDown}{PageDown}{PageDown}');
@@ -304,7 +376,8 @@ describe('the combobox and the listbox', () => {
     await m.user.type(field(), 'o');
     await m.user.keyboard('{ArrowDown}');
     const second = titleOf(activeOption());
-    const at = (): number => options().findIndex((element) => element.getAttribute('aria-selected') === 'true');
+    const at = (): number =>
+      options().findIndex((element) => element.getAttribute('aria-selected') === 'true');
     // The caret is at the end of the text: End goes on to the last row, and Home moves the caret to the start first.
     await m.user.keyboard('{Home}');
     expect(field().selectionStart).toBe(0);
@@ -318,7 +391,7 @@ describe('the combobox and the listbox', () => {
     expect(at()).toBe(0);
   });
 
-  it('does not take the arrows with Alt or a command key: those are the platform\'s', () => {
+  it("does not take the arrows with Alt or a command key: those are the platform's", () => {
     const m = mount();
     open(m, { kind: 'goto' });
     expect(fireEvent.keyDown(field(), { key: 'ArrowDown', altKey: true })).toBe(true);
@@ -326,7 +399,7 @@ describe('the combobox and the listbox', () => {
     expect(titleOf(activeOption())).toBe('Instances');
   });
 
-  it('moves to a row the pointer really moved onto, and not to one a still pointer is over: the keyboard\'s row is not stolen (the mock: hover moves the active row only after the pointer really moved)', () => {
+  it("moves to a row the pointer really moved onto, and not to one a still pointer is over: the keyboard's row is not stolen (the mock: hover moves the active row only after the pointer really moved)", () => {
     const m = mount();
     open(m, { kind: 'goto' });
     const buckets = optionOf('Buckets');
@@ -372,12 +445,48 @@ describe('the combobox and the listbox', () => {
 });
 
 describe('opening a row', () => {
-  it('opens the active place on Enter through the tab model, closes, and gives the focus back', async () => {
+  it('opens the active place on Enter through the tab model, closes, and puts the keyboard in the page the person went to, not where it was', async () => {
     const m = mount();
     open(m, { kind: 'goto' });
     await m.user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(m.h.titles()).toContain('Buckets');
+    await waitFor(() => {
+      expect(screen.getByRole('main')).toHaveFocus();
+    });
+  });
+
+  it('puts the keyboard in the page for a command that shows another tab, however late the command is done', async () => {
+    const done = Promise.withResolvers<true>();
+    const m = mount({ run: async () => done.promise });
+    open(m, { kind: 'commands' });
+    await m.user.keyboard('{Enter}');
+    await act(async () => {
+      m.h.store.next();
+      done.resolve(true);
+      await done.promise;
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('main')).toHaveFocus();
+    });
+  });
+
+  it('gives the focus back when the row leaves the page on screen as it was: a tab opened in the background', async () => {
+    const m = mount();
+    open(m, { kind: 'goto' });
+    await m.user.keyboard('{ArrowDown}{ArrowDown}{Meta>}{Enter}{/Meta}');
+    await waitFor(() => {
+      expect(m.opener).toHaveFocus();
+    });
+  });
+
+  it('gives the focus back on Escape when a page arrived by itself while the search was open', async () => {
+    const m = mount();
+    open(m, { kind: 'goto' });
+    act(() => {
+      m.h.store.next();
+    });
+    await m.user.keyboard('{Escape}');
     await waitFor(() => {
       expect(m.opener).toHaveFocus();
     });
@@ -389,7 +498,7 @@ describe('opening a row', () => {
     open(m, { kind: 'goto' });
     await m.user.keyboard('{ArrowDown}{ArrowDown}{Meta>}{Enter}{/Meta}');
     expect(m.h.active()).toBe(on);
-    expect(m.h.titles()).toEqual(['Instances', 'Buckets', 'Volumes']);
+    expect(m.h.titles()).toEqual(['Instances', 'Volumes', 'Buckets']);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -399,7 +508,7 @@ describe('opening a row', () => {
     open(m, { kind: 'goto' });
     await m.user.keyboard('{ArrowDown}{ArrowDown}{Control>}{Enter}{/Control}');
     expect(m.h.active()).toBe(on);
-    expect(m.h.titles()).toEqual(['Instances', 'Buckets', 'Volumes']);
+    expect(m.h.titles()).toEqual(['Instances', 'Volumes', 'Buckets']);
   });
 
   it('opens here on Option Enter: the tab on screen goes to the place, and no tab is added', async () => {
@@ -418,7 +527,7 @@ describe('opening a row', () => {
     open(m, { kind: 'goto' });
     await m.user.keyboard('{ArrowDown}{ArrowDown}{Meta>}{Shift>}{Enter}{/Shift}{/Meta}');
     expect(m.h.active()).not.toBe(on);
-    expect(m.h.titles()).toEqual(['Instances', 'Buckets', 'Volumes']);
+    expect(m.h.titles()).toEqual(['Instances', 'Volumes', 'Buckets']);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
@@ -444,53 +553,187 @@ describe('opening a row', () => {
     expect(m.h.active()).not.toBe(volumes);
     fireEvent.click(optionOf('Volumes'));
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(m.h.active()).toBe(volumes);
-    expect(m.h.titles().filter((title) => title === 'Volumes')).toHaveLength(1);
+    expect(m.h.active()).toBe(on);
+    expect(m.h.titles()).toEqual(['Volumes', 'Volumes', 'Buckets']);
   });
 
-  it.each(['all', 'commands'] as const)('keeps the %s frame painted while blocking stale Enter, clicks and a press across frames', async (kind) => {
-    const m = mount({ register: false });
-    m.store.registerProvider({
-      id: 'host:commands', plugin: 'host', section: 'commands',
-      match: (query) => [command('action', `${query} action`, { command: { id: 'action', arg: query } })],
-    });
-    m.store.registerProvider({
-      id: 'cloud:lookup', plugin: 'cloud', section: { id: 'lookup', title: 'Lookup', kind: 'commands' },
-      supports: (_scope, query) => query === 'beta',
-      search: async () => [],
-    });
-    const dialog = open(m, { kind, query: 'alpha' });
-    const row = optionOf('alpha action');
-    const foot = partOf(dialog, 'foot').textContent;
-    expect(foot).toContain('Run');
+  it.each(['all', 'commands'] as const)(
+    'draws the new rows with the key in %s, one line under the list while a source is searched, and its rows below them when they come',
+    async (kind) => {
+      const m = mount({ register: false });
+      m.store.registerProvider({
+        id: 'host:commands',
+        plugin: 'host',
+        section: 'commands',
+        match: (query) => [
+          command('action', `${query} action`, { command: { id: 'action', arg: query } }),
+        ],
+      });
+      m.store.registerProvider({
+        id: 'cloud:lookup',
+        plugin: 'cloud',
+        pluginName: 'Cloud',
+        section: { id: 'lookup', title: 'Lookup', kind: 'commands' },
+        supports: (_scope, query) => query === 'beta',
+        search: async () => [command('found', 'beta found')],
+      });
+      const dialog = open(m, { kind, query: 'alpha' });
 
-    fireEvent.change(field(), { target: { value: 'beta' } });
-    expect(field()).toHaveValue('beta');
+      fireEvent.change(field(), { target: { value: 'beta' } });
+      const row = optionOf('beta action');
+      expect(field()).toHaveAttribute('aria-activedescendant', row.id);
+      expect(row).not.toHaveAttribute('aria-disabled');
+      expect(partOf(dialog, 'waiting')).toHaveTextContent('Searching Cloud\u2026');
+      expect(within(partOf(dialog, 'results')).queryByText(/Searching/)).toBeNull();
+      // The rows can be used: the list is not busy.
+      expect(screen.getByRole('listbox')).toHaveAttribute('aria-busy', 'false');
+
+      await act(async () => {
+        await m.f.clock.advance(TIMING.debounce);
+      });
+      expect(optionNames().map((name) => name.split(': ')[1]?.split(',')[0])).toEqual([
+        'beta action',
+        'beta found',
+      ]);
+      expect(dialog.querySelector('[data-palette-part="waiting"]')).toBeNull();
+      expect(field()).toHaveAttribute('aria-activedescendant', row.id);
+      await m.user.click(row);
+      expect(m.f.ran).toEqual([{ id: 'action', arg: 'beta', target: undefined }]);
+    },
+  );
+
+  it('draws each row once where a tab of another connection stands under a scope that is searched, and the first row found in the place of the line that said so', async () => {
+    let found = [page('found', 'beta found')];
+    const m = mount({ register: false, isElsewhere: ({ tab }) => tab !== undefined });
+    m.store.registerProvider({
+      id: 'host:tabs',
+      plugin: 'host',
+      section: 'tabs',
+      match: () => [{ id: 'tab', kind: 'tab', title: 'beta', tab: m.h.ids()[0] }],
+    });
+    m.store.registerProvider({
+      id: 'cloud:lookup',
+      plugin: 'cloud',
+      pluginName: 'Cloud',
+      section: { id: 'lookup', title: 'Lookup' },
+      search: async () => found,
+    });
+    const south = {
+      kind: 'scope',
+      id: 'south',
+      label: 'south',
+      plugin: 'cloud',
+      noun: 'scope',
+      icon: '',
+    } as const;
+    const dialog = open(m, { query: 'beta', scope: [south] });
+    const groups = () =>
+      within(screen.getByRole('listbox'))
+        .getAllByRole('group')
+        .map((group) => [
+          document.getElementById(group.getAttribute('aria-labelledby')!)?.textContent,
+          within(group)
+            .getAllByRole('option')
+            .map((row) => row.querySelector('[data-palette-part="text"]')?.textContent),
+        ]);
+    expect(groups()).toEqual([
+      ['Cloud \u00b7 Lookup', ['Searching\u2026']],
+      ['Other connections', ['beta']],
+    ]);
     expect(field()).not.toHaveAttribute('aria-activedescendant');
-    expect(optionOf('alpha action')).toBe(row);
-    expect(row).toHaveAttribute('aria-disabled', 'true');
-    expect(partOf(dialog, 'foot').textContent).toBe(foot);
-    expect(fireEvent.keyDown(field(), { key: 'Enter' })).toBe(false);
-    fireEvent.click(row);
-    fireEvent.pointerDown(row, { pointerType: 'mouse' });
-    expect(m.f.ran).toEqual([]);
 
     await act(async () => {
       await m.f.clock.advance(TIMING.debounce);
     });
-    expect(optionOf('beta action')).toBe(row);
-    expect(field()).toHaveAttribute('aria-activedescendant', row.id);
-    fireEvent.click(row, { detail: 1 });
+    expect(groups()).toEqual([
+      ['Cloud \u00b7 Lookup', ['beta found']],
+      ['Other connections', ['beta']],
+    ]);
+    expect(field()).toHaveAttribute('aria-activedescendant', screen.getAllByRole('option')[0]?.id);
+    expect(partOf(dialog, 'foot')).not.toHaveTextContent('Nothing');
+
+    found = [];
+    fireEvent.change(field(), { target: { value: 'bet' } });
+    await act(async () => {
+      await m.f.clock.advance(TIMING.debounce);
+    });
+    expect(groups()).toEqual([['Other connections', ['beta']]]);
+    expect(field()).not.toHaveAttribute('aria-activedescendant');
+    expect(partOf(dialog, 'foot')).toHaveTextContent(/^Nothing in south\.\s*\u2193.*to choose$/);
+  });
+
+  it("keeps the list of the query before drawn and unusable while the host's index is asked, and does the Enter that was pressed", async () => {
+    const m = mount({ register: false });
+    m.store.registerProvider({
+      id: 'host:commands',
+      plugin: 'host',
+      section: 'commands',
+      match: (query) => [
+        command('action', `${query} action`, { command: { id: 'action', arg: query } }),
+      ],
+    });
+    m.store.registerProvider({
+      id: 'host:resources',
+      plugin: 'host',
+      local: true,
+      section: { id: 'resources', title: 'Resources' },
+      search: async () => [],
+    });
+    open(m, { query: 'alpha' });
+    await act(async () => {
+      await m.f.clock.advance(TIMING.localDebounce);
+    });
+    const row = optionOf('alpha action');
+
+    fireEvent.change(field(), { target: { value: 'beta' } });
+    expect(row).toHaveAttribute('aria-disabled', 'true');
+    expect(field()).not.toHaveAttribute('aria-activedescendant');
+    fireEvent.click(row);
+    expect(fireEvent.keyDown(field(), { key: 'Enter' })).toBe(false);
     expect(m.f.ran).toEqual([]);
-    await m.user.click(row);
+
+    await act(async () => {
+      await m.f.clock.advance(TIMING.localDebounce);
+    });
     expect(m.f.ran).toEqual([{ id: 'action', arg: 'beta', target: undefined }]);
+  });
+
+  it('keeps the first row selected as a word is typed on, while a source is still asked, and Enter runs it', async () => {
+    const m = mount({ register: false });
+    m.store.registerProvider({
+      id: 'host:commands',
+      plugin: 'host',
+      section: 'commands',
+      match: () => [command('home', 'Home'), command('homily', 'Homily')],
+    });
+    m.store.registerProvider({
+      id: 'cloud:lookup',
+      plugin: 'cloud',
+      section: { id: 'lookup', title: 'Lookup' },
+      supports: (_scope, query) => query === 'home',
+      search: async () => new Promise<never>(() => undefined),
+    });
+    open(m, { query: 'hom' });
+    expect(titleOf(activeOption())).toBe('Home');
+
+    fireEvent.change(field(), { target: { value: 'home' } });
+
+    expect(screen.getByRole('listbox')).toHaveAttribute('aria-busy', 'false');
+    expect(titleOf(activeOption())).toBe('Home');
+    expect(field()).toHaveAttribute('aria-activedescendant', optionOf('Home').id);
+    expect(optionOf('Home')).not.toHaveAttribute('aria-disabled');
+    await m.user.keyboard('{Enter}');
+    expect(m.f.ran.map((run) => run.id)).toEqual(['home']);
   });
 
   it('opens a row with the middle button in the background', () => {
     const m = mount();
     const on = m.h.active();
     open(m, { kind: 'goto' });
-    fireEvent(optionOf('Buckets'), new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }));
+    fireEvent(
+      optionOf('Buckets'),
+      new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }),
+    );
     expect(m.h.active()).toBe(on);
     expect(m.h.titles()).toContain('Buckets');
   });
@@ -510,13 +753,27 @@ describe('opening a row', () => {
       plugin: 'cloud',
       section: 'goto',
       match: () => [
-        { id: 'a', kind: 'page' as const, title: 'Alpha', route: { plugin: 'cloud', contribution: 'alpha' }, unavailable: 'Needs an update' },
-        { id: 'b', kind: 'page' as const, title: 'Beta', route: { plugin: 'cloud', contribution: 'beta' } },
+        {
+          id: 'a',
+          kind: 'page' as const,
+          title: 'Alpha',
+          route: { plugin: 'cloud', contribution: 'alpha' },
+          unavailable: 'Needs an update',
+        },
+        {
+          id: 'b',
+          kind: 'page' as const,
+          title: 'Beta',
+          route: { plugin: 'cloud', contribution: 'beta' },
+        },
       ],
     });
     const dialog = open(m);
     await m.user.type(field(), 'a');
-    expect(optionNames().map((name) => name.split(': ')[1])).toEqual(['Beta', 'Alpha, Unavailable. Needs an update']);
+    expect(optionNames().map((name) => name.split(': ')[1])).toEqual([
+      'Beta',
+      'Alpha, Unavailable. Needs an update',
+    ]);
     expect(titleOf(activeOption())).toBe('Beta');
     const alpha = optionOf('Alpha');
     expect(alpha).toHaveAttribute('aria-disabled', 'true');
@@ -531,7 +788,12 @@ describe('opening a row', () => {
 
   it('says what a command that refused said, in the footer too: a live region alone leaves a sighted user with nothing', async () => {
     const m = mount({ register: false, run: () => ({ ok: false, reason: 'There is no panel.' }) });
-    m.f.palette.registerProvider({ id: 'host:commands', plugin: 'host', section: 'commands', match: () => [command('x.fail', 'Toggle panel')] });
+    m.f.palette.registerProvider({
+      id: 'host:commands',
+      plugin: 'host',
+      section: 'commands',
+      match: () => [command('x.fail', 'Toggle panel')],
+    });
     const dialog = open(m, { kind: 'commands' });
     await m.user.keyboard('{Enter}');
     expect(m.store.getSnapshot().open).toBe(true);
@@ -546,7 +808,9 @@ describe('what a row says', () => {
     const m = mount();
     open(m);
     await m.user.type(field(), 'ins');
-    const row = options().find((element) => element.getAttribute('aria-label')?.startsWith('Page: Instances') === true);
+    const row = options().find(
+      (element) => element.getAttribute('aria-label')?.startsWith('Page: Instances') === true,
+    );
     expect(row).toBeDefined();
     expect(row?.querySelector('b')?.textContent).toBe('Ins');
     expect(row?.textContent).toContain('Instances');
@@ -559,9 +823,43 @@ describe('what a row says', () => {
     const toggle = optionOf('Toggle panel');
     expect(close.querySelector('svg')).not.toBeNull();
     expect(within(close).getByText('Tabs')).toBeInTheDocument();
-    expect(close.querySelector('[data-palette-part="meta"] kbd')).toHaveTextContent(/^⌘W$/);
+    expect(
+      close.querySelector('[data-palette-part="meta"] kbd [aria-hidden="true"]'),
+    ).toHaveTextContent('⌘W');
     expect(close).toHaveAccessibleName('Command: Close tab, Tabs, ⌘W');
     expect(toggle.querySelector('kbd')).toBeNull();
+  });
+
+  it("draws the mark of the plugin's brand on a row that has no glyph of its own, and the row's own glyph on one that has", () => {
+    const m = mount({ register: false });
+    m.f.palette.registerProvider({
+      id: 'cloud:pages',
+      plugin: 'cloud',
+      pluginIcon: 'server',
+      pluginBrand: 'postgresql',
+      section: 'goto',
+      match: () => [
+        {
+          id: 'a',
+          kind: 'page' as const,
+          title: 'Alpha',
+          route: { plugin: 'cloud', contribution: 'alpha' },
+        },
+        {
+          id: 'b',
+          kind: 'page' as const,
+          title: 'Bravo',
+          icon: 'database',
+          route: { plugin: 'cloud', contribution: 'bravo' },
+        },
+      ],
+    });
+    open(m, { kind: 'goto' });
+    expect(optionOf('Alpha').querySelector('[data-ov-brand]')?.getAttribute('data-ov-brand')).toBe(
+      'postgresql',
+    );
+    expect(optionOf('Bravo').querySelector('[data-ov-brand]')).toBeNull();
+    expect(optionOf('Bravo').querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('database');
   });
 
   it('says a row that opens to a recovery page as a word, with the reason as its tip', () => {
@@ -570,7 +868,14 @@ describe('what a row says', () => {
       id: 'cloud:pages',
       plugin: 'cloud',
       section: 'goto',
-      match: () => [{ id: 'a', kind: 'page' as const, title: 'Alpha', route: { plugin: 'cloud', contribution: 'alpha' } }],
+      match: () => [
+        {
+          id: 'a',
+          kind: 'page' as const,
+          title: 'Alpha',
+          route: { plugin: 'cloud', contribution: 'alpha' },
+        },
+      ],
     });
     m.h.world.report('cloud', { state: 'degraded', reason: 'This plugin is loading.' });
     open(m, { kind: 'goto' });
@@ -591,7 +896,20 @@ describe('what a row says', () => {
     const shownRows = (): string[] => {
       const rows = options();
       expect(rows.length).toBeGreaterThan(0);
-      return rows.filter((row) => !curated(row.getAttribute('aria-label') ?? '').includes(curated(row.textContent ?? ''))).map((row) => `${row.getAttribute('aria-label') ?? ''} <- ${row.textContent ?? ''}`);
+      // What the row shows is its text without the words the keycaps hide from the eye (`data-ov-key-spoken`), which no eye reads.
+      const shownText = (row: Element): string => {
+        const copy = row.cloneNode(true) as HTMLElement;
+        copy.querySelectorAll('[data-ov-key-spoken]').forEach((node) => {
+          node.remove();
+        });
+        return copy.textContent ?? '';
+      };
+
+      return rows
+        .filter(
+          (row) => !curated(row.getAttribute('aria-label') ?? '').includes(curated(shownText(row))),
+        )
+        .map((row) => `${row.getAttribute('aria-label') ?? ''} <- ${shownText(row)}`);
     };
 
     const world = (): Mounted => {
@@ -602,7 +920,14 @@ describe('what a row says', () => {
         pluginName: 'Cloud',
         title: 'Pages',
         section: 'goto',
-        match: () => [page('instances', 'Instances', { context: 'Cloud · Compute' }), page('volumes', 'Volumes', { context: 'Cloud · Storage', unavailable: 'Needs an update' }), page('buckets', 'Buckets')],
+        match: () => [
+          page('instances', 'Instances', { context: 'Cloud · Compute' }),
+          page('volumes', 'Volumes', {
+            context: 'Cloud · Storage',
+            unavailable: 'Needs an update',
+          }),
+          page('buckets', 'Buckets'),
+        ],
       });
       m.f.palette.registerProvider({
         id: 'host:commands',
@@ -610,7 +935,10 @@ describe('what a row says', () => {
         pluginName: 'Omniview',
         title: 'Commands',
         section: 'commands',
-        match: () => [command('host.tab.close', 'Close tab', { context: 'Tabs', shortcut: '⌘W' }), ...manyCommands(12)],
+        match: () => [
+          command('host.tab.close', 'Close tab', { context: 'Tabs', shortcut: '⌘W' }),
+          ...manyCommands(12),
+        ],
       });
       for (const name of ['a', 'b', 'c', 'd', 'e']) {
         m.f.palette.registerProvider({
@@ -642,7 +970,9 @@ describe('what a row says', () => {
     it('does, in the list of commands: the chord of a command that has one', () => {
       const m = world();
       open(m, { kind: 'commands' });
-      expect(within(optionOf('Close tab')).getByText('⌘W')).toBeInTheDocument();
+      expect(
+        optionOf('Close tab').querySelector('[data-palette-part="meta"] kbd [aria-hidden="true"]'),
+      ).toHaveTextContent('⌘W');
       expect(shownRows()).toEqual([]);
     });
 
@@ -650,7 +980,9 @@ describe('what a row says', () => {
       const m = world();
       const dialog = open(m);
       await m.user.type(field(), 'e');
-      await m.user.click(within(partOf(dialog, 'band')).getByRole('button', { name: '+2 more, show all 5 sources' }));
+      await m.user.click(
+        within(partOf(dialog, 'band')).getByRole('button', { name: '+2 more, show all 5 sources' }),
+      );
       expect(optionNames().some((name) => name.startsWith('Source:'))).toBe(true);
       expect(shownRows()).toEqual([]);
     });
@@ -684,7 +1016,7 @@ describe('what a row says', () => {
   it('says the open keys that work and no other: a host that cannot open a window does not advertise one', () => {
     const m = mount();
     const foot = partOf(open(m, { kind: 'goto' }), 'foot');
-    for (const label of ['Open', 'Here', 'New tab', 'Background tab']) {
+    for (const label of ['Open', 'New tab', 'Background tab']) {
       expect(within(foot).getByText(label)).toBeInTheDocument();
     }
 
@@ -708,16 +1040,19 @@ describe('the states of the list', () => {
     expect(optionNames()).toEqual(['Plugin home: Cloud, Compute']);
   });
 
-  it('says Nothing to show yet in a kind that has no rows and no query, and offers the plugin homes as somewhere to go from (the mock\'s rule: `note = query ? No results for “q” : Nothing to show yet`, then Suggestions)', () => {
+  it("says Nothing to show yet in a kind that has no rows and no query, and offers the plugin homes as somewhere to go from (the mock's rule: `note = query ? No results for “q” : Nothing to show yet`, then Suggestions)", () => {
     const m = mount();
     const dialog = open(m, { kind: 'settings' });
     expect(partOf(dialog, 'note')).toHaveTextContent('Nothing to show yet');
-    expect(within(dialog).getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(dialog).getByRole('tab', { name: 'Settings' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     expect(within(dialog).getByRole('group', { name: 'Suggestions' })).toBeInTheDocument();
     expect(optionNames()).toEqual(['Plugin home: Cloud, Compute']);
   });
 
-  it('says what matched nothing, in the mock\'s quotes, and offers somewhere to go from', async () => {
+  it("says what matched nothing, in the mock's quotes, and offers somewhere to go from", async () => {
     const m = mount();
     const dialog = open(m);
     await m.user.type(field(), 'zzz');
@@ -726,9 +1061,17 @@ describe('the states of the list', () => {
     expect(m.store.getSnapshot().total).toBe(0);
   });
 
-  it('draws the plugin\'s chip with the mark of its brand in place of its glyph, and the glyph for a plugin with no brand', () => {
+  it("draws the plugin's chip with the mark of its brand in place of its glyph, and the glyph for a plugin with no brand", () => {
     const m = mount();
-    const dialog = open(m, { scope: seedChips({ plugin: 'cloud', pluginName: 'Cloud', pluginIcon: 'server', pluginBrand: 'postgresql', scope: { id: 'north', label: 'north' } }) });
+    const dialog = open(m, {
+      scope: seedChips({
+        plugin: 'cloud',
+        pluginName: 'Cloud',
+        pluginIcon: 'server',
+        pluginBrand: 'postgresql',
+        scope: { id: 'north', label: 'north' },
+      }),
+    });
     const [first, second] = [...dialog.querySelectorAll('[data-palette-part="chip"]')];
     expect(first?.querySelector('[data-ov-brand="postgresql"]')).not.toBeNull();
     expect(first?.querySelector('svg[data-ov-glyph="server"]')).toBeNull();
@@ -737,7 +1080,14 @@ describe('the states of the list', () => {
 
   it('puts Search everywhere first when the search is narrowed, and removing the scope is what it does', async () => {
     const m = mount();
-    open(m, { scope: seedChips({ plugin: 'cloud', pluginName: 'Cloud', pluginIcon: 'server', scope: { id: 'north', label: 'north' } }) });
+    open(m, {
+      scope: seedChips({
+        plugin: 'cloud',
+        pluginName: 'Cloud',
+        pluginIcon: 'server',
+        scope: { id: 'north', label: 'north' },
+      }),
+    });
     await m.user.type(field(), 'zzz');
     expect(optionNames()[0]).toContain('Search everywhere');
     expect(titleOf(activeOption())).toBe('Search everywhere');
@@ -753,8 +1103,20 @@ describe('the kinds and the input', () => {
     const dialog = open(m);
     const list = within(dialog).getByRole('tablist', { name: 'Result kinds' });
     const tabs = within(list).getAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['All', 'Go to', 'Tabs', 'Commands', 'Settings']);
-    expect(tabs.map((tab) => tab.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false', 'false', 'false']);
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      'All',
+      'Go to',
+      'Tabs',
+      'Commands',
+      'Settings',
+    ]);
+    expect(tabs.map((tab) => tab.getAttribute('aria-selected'))).toEqual([
+      'true',
+      'false',
+      'false',
+      'false',
+      'false',
+    ]);
     expect(tabs.filter((tab) => tab.getAttribute('tabindex') === '0')).toHaveLength(1);
   });
 
@@ -764,7 +1126,10 @@ describe('the kinds and the input', () => {
     await m.user.click(within(dialog).getByRole('tab', { name: 'Commands' }));
     expect(m.store.getSnapshot().kind).toBe('commands');
     expect(field()).toHaveAttribute('placeholder', 'Search commands');
-    expect(within(dialog).getByRole('tab', { name: 'Commands' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(dialog).getByRole('tab', { name: 'Commands' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
   });
 
   it('takes the first character that names a kind into the kind, and leaves the input without it', async () => {
@@ -801,23 +1166,37 @@ describe('the kinds and the input', () => {
 });
 
 describe('the chips of a narrowed search (S69)', () => {
-  const scoped = () => seedChips({ plugin: 'cloud', pluginName: 'Cloud', pluginIcon: 'server', scope: { id: 'north', label: 'north' } });
+  const scoped = () =>
+    seedChips({
+      plugin: 'cloud',
+      pluginName: 'Cloud',
+      pluginIcon: 'server',
+      scope: { id: 'north', label: 'north' },
+    });
 
   it('names the search by where it is, and draws a chip for the plugin and the scope, each with a named Remove', () => {
     const m = mount();
     const dialog = open(m, { scope: scoped() });
     expect(field()).toHaveAccessibleName('Search in Cloud › north');
     const group = within(dialog).getByRole('group', { name: 'Search scope' });
-    expect(within(group).getByRole('button', { name: 'Cloud', pressed: false })).toBeInTheDocument();
-    expect(within(group).getByRole('button', { name: 'scope north', pressed: false })).toBeInTheDocument();
-    expect(within(group).getByRole('button', { name: 'Remove Cloud and dependent scopes' })).toBeInTheDocument();
+    expect(
+      within(group).getByRole('button', { name: 'Cloud', pressed: false }),
+    ).toBeInTheDocument();
+    expect(
+      within(group).getByRole('button', { name: 'scope north', pressed: false }),
+    ).toBeInTheDocument();
+    expect(
+      within(group).getByRole('button', { name: 'Remove Cloud and dependent scopes' }),
+    ).toBeInTheDocument();
     expect(within(group).getByRole('button', { name: 'Remove scope north' })).toBeInTheDocument();
   });
 
   it('keeps the chips out of the Tab order: they are reached with the arrows from the input', () => {
     const m = mount();
     const dialog = open(m, { scope: scoped() });
-    for (const button of within(within(dialog).getByRole('group', { name: 'Search scope' })).getAllByRole('button')) {
+    for (const button of within(
+      within(dialog).getByRole('group', { name: 'Search scope' }),
+    ).getAllByRole('button')) {
       expect(button).toHaveAttribute('tabindex', '-1');
     }
   });
@@ -857,7 +1236,9 @@ describe('the chips of a narrowed search (S69)', () => {
   it('removes a chip and the ones under it with its Remove button, and the focus goes back to the input', async () => {
     const m = mount();
     const dialog = open(m, { scope: scoped() });
-    await m.user.click(within(dialog).getByRole('button', { name: 'Remove Cloud and dependent scopes' }));
+    await m.user.click(
+      within(dialog).getByRole('button', { name: 'Remove Cloud and dependent scopes' }),
+    );
     expect(m.store.getSnapshot().chips).toHaveLength(0);
     expect(field()).toHaveFocus();
   });
@@ -899,33 +1280,37 @@ describe('what the sources say (S72)', () => {
     expect(m.f.errors.length).toBeGreaterThan(calls);
   });
 
-  it('does not retry when a pointer release lands on the same button in a newer frame', async () => {
+  it('does not retry when a pointer pressed on the query before is released on the button of this one', async () => {
     const m = mount();
     const search = vi.fn(async (_query: string): Promise<never> => {
       throw new Error('It did not answer.');
     });
-    m.store.registerProvider({ id: 'flaky:lookup', plugin: 'flaky', title: 'Lookup', section: { id: 'lookup', title: 'Lookup' }, search });
-    const dialog = open(m, { query: 'vol' });
-    const settle = async () => act(async () => {
-      await m.f.clock.advance(TIMING.debounce);
+    m.store.registerProvider({
+      id: 'flaky:lookup',
+      plugin: 'flaky',
+      title: 'Lookup',
+      section: { id: 'lookup', title: 'Lookup' },
+      search,
     });
-    const retryButton = () => within(partOf(dialog, 'band')).getByRole('button', { name: 'Retry Flaky · Lookup' });
+    const dialog = open(m, { query: 'vol' });
+    const settle = async () =>
+      act(async () => {
+        await m.f.clock.advance(TIMING.debounce);
+      });
+    const retryButton = () =>
+      within(partOf(dialog, 'band')).getByRole('button', { name: 'Retry Flaky · Lookup' });
+    await settle();
+    fireEvent.pointerDown(retryButton(), { pointerType: 'mouse', button: 0 });
+    fireEvent.change(field(), { target: { value: 'ins' } });
     await settle();
     const button = retryButton();
-
-    fireEvent.change(field(), { target: { value: 'ins' } });
-    expect(button).toHaveAttribute('aria-disabled', 'true');
-    fireEvent.pointerDown(button, { pointerType: 'mouse', button: 0 });
-    await settle();
-    expect(retryButton()).toBe(button);
-    expect(button).not.toHaveAttribute('aria-disabled');
     fireEvent.pointerUp(button, { pointerType: 'mouse', button: 0 });
     fireEvent.click(button, { detail: 1 });
     expect(search.mock.calls.map(([query]) => query)).toEqual(['vol', 'ins']);
 
     await m.user.click(button);
     await settle();
-    button.focus();
+    retryButton().focus();
     await m.user.keyboard('{Enter}');
     await settle();
     expect(search.mock.calls.map(([query]) => query)).toEqual(['vol', 'ins', 'ins', 'ins']);
@@ -953,7 +1338,9 @@ describe('what the sources say (S72)', () => {
     await m.user.click(more);
     expect(within(dialog).getByRole('listbox', { name: 'Sources' })).toBeInTheDocument();
     expect(options()).toHaveLength(5);
-    expect(within(partOf(dialog, 'band')).getByRole('button', { name: 'Back to results' })).toBeInTheDocument();
+    expect(
+      within(partOf(dialog, 'band')).getByRole('button', { name: 'Back to results' }),
+    ).toBeInTheDocument();
     // The control that had the focus left with its markup: the input takes the keyboard back.
     expect(field()).toHaveFocus();
     await m.user.keyboard('{Escape}');
@@ -963,7 +1350,7 @@ describe('what the sources say (S72)', () => {
     expect(m.store.getSnapshot().open).toBe(false);
   });
 
-  it('takes the browser\'s own close request as the model takes Escape: the Sources list goes back to the results with the search kept, and the results close', async () => {
+  it("takes the browser's own close request as the model takes Escape: the Sources list goes back to the results with the search kept, and the results close", async () => {
     const m = mount();
     for (const name of ['A', 'B', 'C', 'D', 'E']) {
       m.f.palette.registerProvider(broken(`p${name.toLowerCase()}`, name));
@@ -971,7 +1358,9 @@ describe('what the sources say (S72)', () => {
 
     const dialog = open(m);
     await m.user.type(field(), 'ins');
-    await m.user.click(within(partOf(dialog, 'band')).getByRole('button', { name: '+2 more, show all 5 sources' }));
+    await m.user.click(
+      within(partOf(dialog, 'band')).getByRole('button', { name: '+2 more, show all 5 sources' }),
+    );
     expect(within(dialog).getByRole('listbox', { name: 'Sources' })).toBeInTheDocument();
     // The close request of the platform (Escape with the focus on a control that is not the input, a back gesture) is a cancel event on the dialog.
     const cancel = new Event('cancel', { cancelable: true });

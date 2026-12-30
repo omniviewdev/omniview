@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/themepack"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -133,7 +134,7 @@ func (inst *DevServerInstance) start(metadata config.PluginMeta) error {
 	inst.logger.Infow(context.Background(), "starting dev server instance")
 
 	hasUI, hasBackend := metadata.HasUICapabilities(), metadata.HasBackendCapabilities()
-	if themepack.DeclaresThemes(metadata) {
+	if metadata.DeclaresThemes() {
 		if _, err := themepack.LoadLinked(inst.devPath, metadata); err != nil {
 			return fmt.Errorf("invalid theme source: %w", err)
 		}
@@ -172,7 +173,10 @@ func (inst *DevServerInstance) start(metadata config.PluginMeta) error {
 	inst.goWatcher.runtimeError = func(err error) { inst.notifyLifecycle(false, false, err) }
 	if err := inst.goWatcher.Start(); err != nil {
 		if inst.vite != nil {
-			inst.vite.Stop()
+			if stopErr := inst.vite.Stop(); stopErr != nil {
+				inst.logger.Warnw(context.Background(), "cannot stop Vite after the Go watcher failed to start", "error.type", telemetryutil.ErrorClass(stopErr))
+				inst.logger.Debugw(context.Background(), "cannot stop Vite after the Go watcher failed to start", "error", stopErr)
+			}
 		}
 		inst.setGoStatus(DevProcessStatusError)
 		inst.setLastError(err.Error())
@@ -350,11 +354,11 @@ func (inst *DevServerInstance) VitePGID() int {
 }
 
 // TriggerRebuild triggers an explicit Go rebuild + transfer + reload cycle.
-func (inst *DevServerInstance) TriggerRebuild() error {
+func (inst *DevServerInstance) TriggerRebuild(gate func() (func(), error)) error {
 	if inst.goWatcher == nil {
 		return nil
 	}
-	return inst.goWatcher.handleRebuild("manual-trigger")
+	return inst.goWatcher.handleRebuild("manual-trigger", gate)
 }
 
 // ============================================================================

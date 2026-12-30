@@ -82,8 +82,8 @@ func firstLine(path string) string {
 func startClose(t *testing.T, m *Manager, clock *fakeClock, id string) <-chan error {
 	t.Helper()
 	closed := make(chan error, 1)
-	go func() { closed <- m.CloseSession(id) }()
-	require.Eventually(t, func() bool { return clock.pending() > 0 }, 20*time.Second, 5*time.Millisecond,
+	go func() { closed <- m.closeByID(id) }()
+	require.Eventually(t, func() bool { return len(clock.dueIn()) > 0 }, 20*time.Second, 5*time.Millisecond,
 		"the close put no step of its ladder on the manager's clock: the SIGTERM and the SIGKILL are not timed by it")
 	return closed
 }
@@ -138,7 +138,7 @@ func TestTheCloseLadderHangsUpAtOnceTerminatesAtHalfASecondAndKillsAtTheGrace(t 
 	})
 	bash, lookErr := exec.LookPath("bash")
 	require.NoError(t, lookErr, "the program of this test is bash: dash defers a trap until its wait ends")
-	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
+	info, err := m.Start(Options{Command: []string{sh(t)}})
 	require.NoError(t, err)
 	// The program records each signal it is sent and stays; its sleep ignores both, so that only the program's own traps are seen.
 	send(t, m, info.ID, bash+` -c 'trap "echo HUP >> \"$1\"" HUP; trap "echo TERM >> \"$1\"" TERM; echo $$ > "$2"; (trap "" HUP TERM; exec sleep 60020) & echo $! > "$3"; echo READY >> "$1"; while :; do wait; done' bash `+
@@ -169,7 +169,7 @@ func TestTheCloseLadderKillsAShellThatIgnoresHangupAndTerminateAndItsBackgroundJ
 	dir := t.TempDir()
 	jobPid := filepath.Join(dir, "job")
 	ready := filepath.Join(dir, "ready")
-	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
+	info, err := m.Start(Options{Command: []string{sh(t)}})
 	require.NoError(t, err)
 	send(t, m, info.ID, "trap '' HUP TERM")
 	send(t, m, info.ID, "set -m")
@@ -197,7 +197,7 @@ func TestTheCloseLadderKillsAChildThatLeftTheSessionWithSetsidAfterItsShellIsGon
 	dir := t.TempDir()
 	childPid := filepath.Join(dir, "child")
 	ready := filepath.Join(dir, "ready")
-	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
+	info, err := m.Start(Options{Command: []string{sh(t)}})
 	require.NoError(t, err)
 	send(t, m, info.ID, `setsid -w sh -c 'trap "" HUP TERM; echo $$ > "$1"; exec sleep 60022' sh `+shq(childPid)+` </dev/null >/dev/null 2>&1 &`)
 	send(t, m, info.ID, "echo READY >> "+shq(ready))
@@ -224,10 +224,10 @@ func TestAThousandOpenAndCloseCyclesLeaveNoPtyNoGoroutineNoTimerAndNoProcess(t *
 		return runtime.NumGoroutine()
 	}
 	// One cycle first: the manager and the runtime start what they keep for good (a poller, a reaper) on the first terminal.
-	warm, err := m.Start(Options{Command: []string{shell}}, nil)
+	warm, err := m.Start(Options{Command: []string{shell}})
 	require.NoError(t, err)
 	warmSession := m.session(t, warm.ID)
-	require.NoError(t, m.CloseSession(warm.ID))
+	require.NoError(t, m.closeByID(warm.ID))
 	// CloseSession can return while the ladder's observer is still running: the baseline is taken once it has finished.
 	awaitLadder(t, clock, warmSession)
 	startPtys, startGoroutines := ptyDescriptors(t), settle()
@@ -238,10 +238,10 @@ func TestAThousandOpenAndCloseCyclesLeaveNoPtyNoGoroutineNoTimerAndNoProcess(t *
 	}
 	pids := make([]int, 0, cycles)
 	for range cycles {
-		info, startErr := m.Start(Options{Command: []string{shell}}, nil)
+		info, startErr := m.Start(Options{Command: []string{shell}})
 		require.NoError(t, startErr)
 		pids = append(pids, info.PID)
-		require.NoError(t, m.CloseSession(info.ID))
+		require.NoError(t, m.closeByID(info.ID))
 	}
 	for _, pid := range pids {
 		require.True(t, ended(pid), "the shell %s is still alive", strconv.Itoa(pid))
@@ -252,12 +252,15 @@ func TestAThousandOpenAndCloseCyclesLeaveNoPtyNoGoroutineNoTimerAndNoProcess(t *
 	clock.Advance(HangupGrace)
 	assert.Zero(t, clock.pending(), "a timer of a ladder is left")
 	assert.Equal(t, startPtys, ptyDescriptors(t), "no pty descriptor is left")
-	// Polled here and not by require.Eventually, whose own goroutine would be counted.
-	deadline := time.Now().Add(20 * time.Second)
-	for settle() > startGoroutines && time.Now().Before(deadline) {
+	// Polled here and not by require.Eventually, whose own goroutine would be counted. One reading both ends the wait and is asserted:
+	// a second one can count a goroutine that lives for a moment, as a timer's function does.
+	left := settle()
+	for deadline := time.Now().Add(20 * time.Second); left > startGoroutines && time.Now().Before(deadline); left = settle() {
 		time.Sleep(10 * time.Millisecond)
 	}
-	assert.LessOrEqual(t, settle(), startGoroutines, "the goroutines are not back at the baseline")
+	if left > startGoroutines {
+		assert.Fail(t, "the goroutines are not back at the baseline", "%d before, %d now\n%s", startGoroutines, left, allStacks())
+	}
 }
 
 // A daemon (setsid from a job-control shell: the shell forks, the parent leaves) is in no group, no session and no tree of the terminal,
@@ -266,7 +269,7 @@ func TestTheCloseLadderKillsADaemonThatLeftEveryGroupButStillHoldsTheTerminal(t 
 	m, clock := ladderManager(t)
 	dir := t.TempDir()
 	daemonPid, ready := filepath.Join(dir, "daemon"), filepath.Join(dir, "ready")
-	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
+	info, err := m.Start(Options{Command: []string{sh(t)}})
 	require.NoError(t, err)
 	send(t, m, info.ID, "set -m")
 	send(t, m, info.ID, `setsid sh -c 'trap "" HUP TERM; echo $$ > "$1"; exec sleep 60023' sh `+shq(daemonPid)+` &`)
@@ -289,7 +292,7 @@ func TestShutdownWaitsForTheLadderAndEndsWhatOutlivesItsShell(t *testing.T) {
 	m := newChunkManager(t, newChunkSink())
 	dir := t.TempDir()
 	jobPid, ready := filepath.Join(dir, "job"), filepath.Join(dir, "ready")
-	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
+	info, err := m.Start(Options{Command: []string{sh(t)}})
 	require.NoError(t, err)
 	// The job says it is ready once it has its traps: a hangup that came before them would end it and the test would prove nothing.
 	send(t, m, info.ID, "(trap '' HUP TERM; echo READY >> "+shq(ready)+"; exec sleep 60024) & echo $! > "+shq(jobPid))
@@ -369,14 +372,14 @@ func TestThePtyHoldersAreFoundWhileTheMasterIsOpenAndNeverAfter(t *testing.T) {
 func TestTheCloseLadderIsDueAtHalfASecondAndAtOneAndAHalfAndNotAtAnythingElse(t *testing.T) {
 	m, clock := ladderManager(t)
 	// A shell that ignores the hangup stays, so that its ladder has both steps armed.
-	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
+	info, err := m.Start(Options{Command: []string{sh(t)}})
 	require.NoError(t, err)
 	send(t, m, info.ID, "trap '' HUP")
 	ready := filepath.Join(t.TempDir(), "ready")
 	send(t, m, info.ID, "echo READY >> "+shq(ready))
 	waitLines(t, ready, "READY")
 	_ = startClose(t, m, clock, info.ID)
-	require.Eventually(t, func() bool { return clock.pending() == 2 }, 20*time.Second, 5*time.Millisecond, "the ladder arms two steps")
+	require.Eventually(t, func() bool { return len(clock.dueIn()) == 2 }, 20*time.Second, 5*time.Millisecond, "the ladder arms two steps")
 	assert.Equal(t, []time.Duration{500 * time.Millisecond, 1500 * time.Millisecond}, clock.dueIn())
 	clock.Advance(1500 * time.Millisecond)
 	requireGone(t, info.PID, "the shell that ignored the hangup")
@@ -407,7 +410,7 @@ func TestTheCloseLadderLeavesAProcessThatHoldsTheSameNumberInAnotherDevptsInstan
 		require.FailNow(t, "the namespace probe failed for a reason that is not a refusal", "%v: %s", probeErr, probe)
 	}
 	m, clock := ladderManager(t)
-	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
+	info, err := m.Start(Options{Command: []string{sh(t)}})
 	require.NoError(t, err)
 	number := -1
 	require.NoError(t, control(m.session(t, info.ID).master, func(fd int) error {
@@ -462,7 +465,7 @@ time.sleep(600)
 	// Nothing of this terminal is left once its shell is gone, so its ladder may stop before a poll could see a step on the clock: the
 	// close is not waited for by its steps.
 	closed := make(chan error, 1)
-	go func() { closed <- m.CloseSession(info.ID) }()
+	go func() { closed <- m.closeByID(info.ID) }()
 	requireGone(t, info.PID, "the shell")
 	clock.Advance(HangupGrace)
 	select {
@@ -479,7 +482,7 @@ time.sleep(600)
 // step is not what is observed here (A has nothing left, so its ladder may have stopped).
 func TestTheCloseLadderNeverEndsAnotherTerminalsShellThatHoldsThisTerminalsPts(t *testing.T) {
 	m, clock := ladderManager(t)
-	a, err := m.Start(Options{Command: []string{sh(t)}}, nil)
+	a, err := m.Start(Options{Command: []string{sh(t)}})
 	require.NoError(t, err)
 	number := -1
 	require.NoError(t, control(m.session(t, a.ID).master, func(fd int) error {
@@ -488,7 +491,7 @@ func TestTheCloseLadderNeverEndsAnotherTerminalsShellThatHoldsThisTerminalsPts(t
 		return ioctlErr
 	}))
 	pts := "/dev/pts/" + strconv.Itoa(number)
-	b, err := m.Start(Options{Command: []string{sh(t)}}, nil)
+	b, err := m.Start(Options{Command: []string{sh(t)}})
 	require.NoError(t, err)
 	ready := filepath.Join(t.TempDir(), "ready")
 	send(t, m, b.ID, "exec 3>"+pts)
@@ -499,7 +502,7 @@ func TestTheCloseLadderNeverEndsAnotherTerminalsShellThatHoldsThisTerminalsPts(t
 	// A's shell ends at the hangup and nothing of A is left, so its ladder may stop before a poll could see a step on the clock: the close
 	// is not waited for by its steps. The clock is moved to the kill afterwards, which is when B's shell would be ended.
 	closed := make(chan error, 1)
-	go func() { closed <- m.CloseSession(a.ID) }()
+	go func() { closed <- m.closeByID(a.ID) }()
 	requireGone(t, a.PID, "A's shell")
 	clock.Advance(HangupGrace)
 	select {
@@ -662,7 +665,7 @@ func TestTheCloseLadderKillsAJobThatWasOrphanedBeforeTheCloseAndHoldsNoDescripto
 	m, clock := ladderManager(t)
 	dir := t.TempDir()
 	jobFile, ready := filepath.Join(dir, "job"), filepath.Join(dir, "ready")
-	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
+	info, err := m.Start(Options{Command: []string{sh(t)}})
 	require.NoError(t, err)
 	send(t, m, info.ID, `( ( sh -c 'trap "" HUP TERM; echo $$ > "$1"; exec sleep 60029' sh `+shq(jobFile)+` </dev/null >/dev/null 2>&1 & ) )`)
 	send(t, m, info.ID, "echo READY >> "+shq(ready))
@@ -671,7 +674,7 @@ func TestTheCloseLadderKillsAJobThatWasOrphanedBeforeTheCloseAndHoldsNoDescripto
 
 	// Nothing the shell has is left but the job, which no tree and no descriptor names: its ladder must not stop when the shell is gone.
 	closed := make(chan error, 1)
-	go func() { closed <- m.CloseSession(info.ID) }()
+	go func() { closed <- m.closeByID(info.ID) }()
 	requireGone(t, info.PID, "the shell")
 	assert.False(t, ended(job), "the job ignores the hangup")
 	clock.Advance(HangupGrace)
@@ -684,14 +687,15 @@ func TestTheCloseLadderKillsAJobThatWasOrphanedBeforeTheCloseAndHoldsNoDescripto
 	requireGone(t, job, "the job that was orphaned before the close")
 }
 
-// dueIn is when each timer that is still armed falls due, counted from now, in order.
+// dueIn is when each step of a close ladder that is still armed falls due, counted from now, in order. The lease of a terminal nobody holds
+// is on the same clock and is not one: it is due long after the kill.
 func (c *fakeClock) dueIn() []time.Duration {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	var due []time.Duration
 	for _, t := range c.timers {
-		if t.live {
-			due = append(due, t.at.Sub(c.now))
+		if in := t.at.Sub(c.now); t.live && in <= HangupGrace {
+			due = append(due, in)
 		}
 	}
 	slices.Sort(due)
@@ -705,14 +709,14 @@ func TestAwaitingALadderLetsItsKillComeWhenAProcessOutlivesItsShell(t *testing.T
 	m, clock := ladderManager(t)
 	dir := t.TempDir()
 	jobFile, ready := filepath.Join(dir, "job"), filepath.Join(dir, "ready")
-	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
+	info, err := m.Start(Options{Command: []string{sh(t)}})
 	require.NoError(t, err)
 	send(t, m, info.ID, `setsid -w sh -c 'trap "" HUP TERM; echo $$ > "$1"; exec sleep 60031' sh `+shq(jobFile)+` </dev/null >/dev/null 2>&1 &`)
 	send(t, m, info.ID, "echo READY >> "+shq(ready))
 	waitLines(t, ready, "READY")
 	job := pidIn(t, jobFile)
 	s := m.session(t, info.ID)
-	require.NoError(t, m.CloseSession(info.ID))
+	require.NoError(t, m.closeByID(info.ID))
 	select {
 	case <-s.ladderDone:
 		require.FailNow(t, "the ladder was over before its time: the process that ignores hangup and terminate is still there")

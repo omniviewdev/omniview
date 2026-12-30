@@ -35,14 +35,21 @@ func resolveSelectedCommit(ctx context.Context, common, ref string) (string, err
 	if IsPinnedRef(ref) {
 		return resolveCommit(ctx, common, ref)
 	}
+	if commit, fetched, err := refreshRemoteSelection(ctx, common, ref); fetched || err != nil {
+		return commit, err
+	}
+	return resolveCommit(ctx, common, ref)
+}
+
+func refreshRemoteSelection(ctx context.Context, common, ref string) (string, bool, error) {
 	remoteRef := strings.TrimPrefix(ref, "refs/remotes/")
 	// Explicit refs/heads and refs/tags must never be mistaken for remotes.
-	if strings.HasPrefix(remoteRef, "refs/") {
-		return resolveCommit(ctx, common, ref)
+	if strings.HasPrefix(remoteRef, "refs/") || !strings.Contains(remoteRef, "/") {
+		return "", false, nil
 	}
 	remotes, err := git(ctx, common, "", "remote")
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	for _, remote := range strings.Split(remotes, "\n") {
 		branch, ok := strings.CutPrefix(remoteRef, remote+"/")
@@ -50,15 +57,16 @@ func resolveSelectedCommit(ctx context.Context, common, ref string) (string, err
 			continue
 		}
 		if _, err = git(ctx, common, "", "check-ref-format", "refs/heads/"+branch); err != nil {
-			return "", devcontract.Fail(2, "invalid_ref", "remote branch selection is invalid")
+			return "", false, devcontract.Fail(upstreamExitUsage, "invalid_ref", "remote branch selection is invalid")
 		}
 		tracking := "refs/remotes/" + remote + "/" + branch
 		if err = fetchSelectedBranch(ctx, common, remote, branch, tracking); err != nil {
-			return "", err
+			return "", false, err
 		}
-		return resolveCommit(ctx, common, tracking)
+		commit, resolveErr := resolveCommit(ctx, common, tracking)
+		return commit, true, resolveErr
 	}
-	return resolveCommit(ctx, common, ref)
+	return "", false, nil
 }
 
 // fetchSelectedBranch imports only credential helper settings from global

@@ -1,0 +1,45 @@
+{
+  "fields": [
+    {
+      "display": "",
+      "labels": [],
+      "name": "time",
+      "type": "time",
+      "unit": "",
+      "values": [
+        1795000000000000,
+        1795000015000000,
+        1795000030000000,
+        1795000045000000,
+        1795000060000000,
+        1795000075000000
+      ]
+    },
+    {
+      "display": "CPU usage",
+      "labels": [
+        [
+          "toString",
+          "__proto__"
+        ],
+        [
+          "zone",
+          "\u003cb\u003ea\u003c/b\u003e"
+        ]
+      ],
+      "name": "cpu_usage",
+      "type": "number",
+      "unit": "cores",
+      "values": [
+        null,
+        0.125,
+        0.25,
+        null,
+        0.5,
+        0.625
+      ]
+    }
+  ],
+  "kind": "series",
+  "rows": 6
+}

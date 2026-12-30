@@ -26,7 +26,7 @@ vi.mock('./host', async () => {
 afterEach(cleanup);
 
 describe('useVisual', () => {
-  it('reads the object\'s visual, else its type\'s, and renders again only when one of its two keys changes', async () => {
+  it("reads the object's visual, else its type's, and renders again only when one of its two keys changes", async () => {
     const renders = vi.fn();
     function Probe() {
       const style = useVisual('res:a', 'type:k/pods');
@@ -50,6 +50,26 @@ describe('useVisual', () => {
       await Promise.resolve();
     });
     expect(renders.mock.calls).toEqual([['database']]);
+  });
+});
+
+describe('the default of a connection', () => {
+  it('is no visual: a page that reads the key draws what it drew before the host made one, and follows it once somebody chose', async () => {
+    const seen = vi.fn();
+    function Probe() {
+      seen(useVisual('conn:a/b')?.tone);
+      return null;
+    }
+
+    const get = vi
+      .spyOn(visualStore, 'get')
+      .mockReturnValue({ id: 9, letters: 'AB', tone: 'pink', auto: true });
+    const { rerender } = render(<Probe />);
+    expect(seen).toHaveBeenLastCalledWith(undefined);
+    get.mockReturnValue({ id: 10, letters: 'AB', tone: 'red' });
+    rerender(<Probe />);
+    expect(seen).toHaveBeenLastCalledWith('red');
+    get.mockRestore();
   });
 });
 

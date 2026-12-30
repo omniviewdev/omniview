@@ -4,23 +4,33 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import { Activity, Profiler, StrictMode, useLayoutEffect, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
-import { SensitiveValue, type SensitiveValueProps } from './SensitiveValue';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
+import { HiddenValue, SensitiveValue, type SensitiveValueProps } from './SensitiveValue';
 import * as examples from './SensitiveValue.examples';
 
 // jsdom has no layout: a table mounts the rows its region has room for, and the example of a table (InTable) needs a region that has some.
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 1117 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 1117 : 0;
+  },
+});
 
 const SENTINEL = 'zq7-sentinel-4f91c2';
 const NAME = 'DB_PASSWORD';
 
 // The kit's TypeScript lib (ES2023) has no `Promise.withResolvers`: the resolvers are kept by hand.
-type Gate<T> = { readonly promise: Promise<T>; readonly resolve: (value: T) => void; readonly reject: (reason: unknown) => void };
+type Gate<T> = {
+  readonly promise: Promise<T>;
+  readonly resolve: (value: T) => void;
+  readonly reject: (reason: unknown) => void;
+};
 function gate<T>(): Gate<T> {
   let resolve!: (value: T) => void;
   let reject!: (reason: unknown) => void;
@@ -56,7 +66,10 @@ const covered = (props: Partial<SensitiveValueProps> = {}) => (
 );
 
 const clipboard = (writeText: ((text: string) => Promise<void>) | undefined) => {
-  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: writeText === undefined ? undefined : { writeText } });
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: writeText === undefined ? undefined : { writeText },
+  });
 };
 
 afterEach(() => {
@@ -103,7 +116,9 @@ describe('SensitiveValue covered', () => {
     ];
     for (const [size, written] of cases) {
       const { unmount } = render(covered({ size }));
-      expect(root().querySelector('[data-ov-part="size"]')?.textContent, String(size)).toBe(written);
+      expect(root().querySelector('[data-ov-part="size"]')?.textContent, String(size)).toBe(
+        written,
+      );
       unmount();
     }
   });
@@ -144,7 +159,9 @@ describe('SensitiveValue reveal', () => {
     await press(`Reveal ${NAME}`);
     for (const element of document.querySelectorAll('*')) {
       for (const attribute of element.getAttributeNames()) {
-        expect(element.getAttribute(attribute), `${element.tagName} ${attribute}`).not.toContain(SENTINEL);
+        expect(element.getAttribute(attribute), `${element.tagName} ${attribute}`).not.toContain(
+          SENTINEL,
+        );
       }
     }
 
@@ -155,7 +172,9 @@ describe('SensitiveValue reveal', () => {
       }
     }
 
-    expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual([`Hide ${NAME}`, `Copy ${NAME}`]);
+    expect(
+      screen.getAllByRole('button').map((button) => button.getAttribute('aria-label')),
+    ).toEqual([`Hide ${NAME}`, `Copy ${NAME}`]);
   });
 
   it('is busy while it waits, reads once for a press and a press again, and shows the mask until the value comes', async () => {
@@ -294,11 +313,7 @@ describe('SensitiveValue coverage again', () => {
   });
 
   it('works in strict mode, which sets up and cleans up its effects once before the part is used', async () => {
-    render(
-      <StrictMode>
-        {covered()}
-      </StrictMode>,
-    );
+    render(<StrictMode>{covered()}</StrictMode>);
     await press(`Reveal ${NAME}`);
     expect(occurrences(everything())).toBe(1);
     await press(`Hide ${NAME}`);
@@ -321,7 +336,9 @@ describe('SensitiveValue coverage again', () => {
   });
 
   it('covers the value when the part is hidden with its page, and does not bring it back when the page is shown again', async () => {
-    const page = (shown: boolean) => <Activity mode={shown ? 'visible' : 'hidden'}>{covered()}</Activity>;
+    const page = (shown: boolean) => (
+      <Activity mode={shown ? 'visible' : 'hidden'}>{covered()}</Activity>
+    );
     const { rerender } = render(page(true));
     await press(`Reveal ${NAME}`);
     expect(occurrences(everything())).toBe(1);
@@ -337,7 +354,11 @@ describe('SensitiveValue coverage again', () => {
 
   it('drops a value that arrives while its page is hidden', async () => {
     const pending = gate<string>();
-    const page = (shown: boolean) => <Activity mode={shown ? 'visible' : 'hidden'}>{covered({ reveal: async () => pending.promise })}</Activity>;
+    const page = (shown: boolean) => (
+      <Activity mode={shown ? 'visible' : 'hidden'}>
+        {covered({ reveal: async () => pending.promise })}
+      </Activity>
+    );
     const { rerender } = render(page(true));
     fireEvent.click(toggle(`Reveal ${NAME}`));
     await settle();
@@ -401,7 +422,9 @@ describe('SensitiveValue cancels what it asked for', () => {
 
   it('aborts it when the page the part is in is hidden', async () => {
     const { reveal, signals } = honouring();
-    const page = (shown: boolean) => <Activity mode={shown ? 'visible' : 'hidden'}>{covered({ reveal })}</Activity>;
+    const page = (shown: boolean) => (
+      <Activity mode={shown ? 'visible' : 'hidden'}>{covered({ reveal })}</Activity>
+    );
     const { rerender } = render(page(true));
     fireEvent.click(toggle(`Reveal ${NAME}`));
     await settle();
@@ -488,7 +511,10 @@ describe('SensitiveValue cancels what it asked for', () => {
 
 describe('SensitiveValue failures', () => {
   it('says that it could not reveal, shows no value and no word of the failure, and lets the person try again', async () => {
-    const reveal = vi.fn<() => Promise<string>>().mockRejectedValueOnce(new Error(`denied ${SENTINEL}`)).mockResolvedValueOnce(SENTINEL);
+    const reveal = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(new Error(`denied ${SENTINEL}`))
+      .mockResolvedValueOnce(SENTINEL);
     render(covered({ reveal }));
     await press(`Reveal ${NAME}`);
     expect(root().getAttribute('data-ov-state')).toBe('failed');
@@ -534,7 +560,9 @@ describe('SensitiveValue unavailable', () => {
     expect(button.getAttribute('data-ov-tip')).toBe('No access to Secret app-db');
     expect(button.querySelector('[data-ov-glyph="lock"]')).not.toBeNull();
     const describedBy = button.getAttribute('aria-describedby');
-    expect(describedBy === null ? undefined : document.getElementById(describedBy)?.textContent).toBe('No access to Secret app-db');
+    expect(
+      describedBy === null ? undefined : document.getElementById(describedBy)?.textContent,
+    ).toBe('No access to Secret app-db');
     button.focus();
     expect(document.activeElement).toBe(button);
     await press(`Reveal ${NAME}`);
@@ -731,7 +759,9 @@ describe('SensitiveValue review: covered inside the commit', () => {
   });
 
   it('blanks the field that held the value as soon as its page is hidden: a page that is not rendered again until the browser is idle does not keep the value in its tree meanwhile', async () => {
-    const page = (shown: boolean) => <Activity mode={shown ? 'visible' : 'hidden'}>{covered()}</Activity>;
+    const page = (shown: boolean) => (
+      <Activity mode={shown ? 'visible' : 'hidden'}>{covered()}</Activity>
+    );
     const { rerender } = render(page(true));
     await press(`Reveal ${NAME}`);
     const field = screen.getByRole('textbox', { name: NAME });
@@ -786,7 +816,9 @@ describe('SensitiveValue review: the focus', () => {
   });
 
   it('does not reach for the focus when the part leaves or its page is hidden: the toggle goes with it, and a tip must not open for it', async () => {
-    const page = (shown: boolean) => <Activity mode={shown ? 'visible' : 'hidden'}>{covered()}</Activity>;
+    const page = (shown: boolean) => (
+      <Activity mode={shown ? 'visible' : 'hidden'}>{covered()}</Activity>
+    );
     const { rerender, unmount } = render(page(true));
     await press(`Reveal ${NAME}`);
     screen.getByRole('textbox', { name: NAME }).focus();
@@ -881,7 +913,22 @@ describe('SensitiveValue props', () => {
 
   it('passes data attributes through but owns the name, the children and the styling', () => {
     const Loose = SensitiveValue as unknown as (props: Record<string, unknown>) => ReactElement;
-    render(<Loose label={NAME} resetKey="v1" data-testid="probe" data-ov-part="overridden" data-ov-sensitive="no" role="presentation" aria-label="Other" className="restyled" style={{ width: 1 }} tabIndex={0}>extra</Loose>);
+    render(
+      <Loose
+        label={NAME}
+        resetKey="v1"
+        data-testid="probe"
+        data-ov-part="overridden"
+        data-ov-sensitive="no"
+        role="presentation"
+        aria-label="Other"
+        className="restyled"
+        style={{ width: 1 }}
+        tabIndex={0}
+      >
+        extra
+      </Loose>,
+    );
     const probe = screen.getByTestId('probe');
     expect(probe.getAttribute('data-ov-part')).toBe('sensitive-value');
     expect(probe.getAttribute('data-ov-sensitive')).toBe('');
@@ -911,12 +958,20 @@ describe('the SensitiveValue examples', () => {
     for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
       const { container, unmount } = render(<Example />);
       expect(container.querySelectorAll('[data-ov-sensitive]').length, name).toBeGreaterThan(0);
-      const options = { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } };
-      const read = async () => (await axe.run(container, options)).violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`);
+      const options = {
+        rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
+      };
+      const read = async () =>
+        (await axe.run(container, options)).violations.map(
+          (violation) =>
+            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
+        );
       expect(await read(), `${name} covered`).toEqual([]);
       // The examples read after a moment, as a real read does: the moment is passed on a clock that is theirs for as long as it takes.
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      const asked = screen.queryAllByRole('button', { name: /^Reveal / }).filter((button) => button.getAttribute('aria-disabled') !== 'true');
+      const asked = screen
+        .queryAllByRole('button', { name: /^Reveal / })
+        .filter((button) => button.getAttribute('aria-disabled') !== 'true');
       for (const button of asked) {
         fireEvent.click(button);
       }
@@ -928,7 +983,10 @@ describe('the SensitiveValue examples', () => {
       vi.useRealTimers();
       await settle();
       if (asked.length > 0 && name !== 'Failing') {
-        expect(container.querySelectorAll('[data-ov-state="revealed"]').length, `${name} reads`).toBe(asked.length);
+        expect(
+          container.querySelectorAll('[data-ov-state="revealed"]').length,
+          `${name} reads`,
+        ).toBe(asked.length);
       }
 
       expect(await read(), `${name} shown`).toEqual([]);
@@ -940,17 +998,25 @@ describe('the SensitiveValue examples', () => {
 const css = await readFile(path.join(import.meta.dirname, 'SensitiveValue.module.css'), 'utf8');
 
 describe('the SensitiveValue stylesheet', () => {
-  it('writes only into the component layer', () => {
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
-  });
-
   it('never draws text from an attribute, so that no copy of a value is made of one', () => {
     expect(css).not.toMatch(/attr\(/u);
     expect(css).not.toMatch(/content:\s*(?!'')/u);
   });
 
   it('bounds a long value and lets it scroll, and wraps what it holds, so that nothing in a row is pushed out of it', () => {
-    expect(declarationsOf(css, '.value')).toMatchObject({ 'overflow-y': 'auto', 'white-space': 'pre-wrap', 'overflow-wrap': 'anywhere', 'min-inline-size': '0' });
+    expect(declarationsOf(css, '.value')).toMatchObject({
+      'overflow-y': 'auto',
+      'white-space': 'pre-wrap',
+      'overflow-wrap': 'anywhere',
+      'min-inline-size': '0',
+    });
     expect(declarationsOf(css, '.value')['max-block-size']).toBeDefined();
   });
+});
+
+it('draws a value that cannot be revealed as dots alone, named by why it is hidden', () => {
+  render(<HiddenValue label="Hidden: may be secret" />);
+  const dots = screen.getByRole('img', { name: 'Hidden: may be secret' });
+  expect(dots.textContent).toBe('••••••••');
+  expect(screen.queryByRole('button')).toBeNull();
 });

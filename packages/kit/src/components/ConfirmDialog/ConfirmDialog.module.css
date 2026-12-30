@@ -18,6 +18,7 @@
 
   .who {
     display: flex;
+    flex: 1 1 auto;
     flex-direction: column;
     min-width: 0;
     overflow-wrap: anywhere;
@@ -25,6 +26,11 @@
 
   .name {
     font-weight: 600;
+  }
+
+  /* The mark follows the last word of the name and goes with no part of it. */
+  .marked > :last-child {
+    vertical-align: -2px;
   }
 
   .kind {

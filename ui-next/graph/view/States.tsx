@@ -1,7 +1,17 @@
-import { Button, Disclosure, EmptyState, KeyValue, ListRows, Notice, Status } from '@omniviewdev/kit';
+import { FailureFacts } from './FailureFacts';
+import { Button, Disclosure, EmptyState, ListRows, Notice, Status } from '@omniviewdev/kit';
 import { useId, type ReactNode } from 'react';
 import type { GraphModel, GraphSnapshot } from '../core/model';
-import { connectionName, failureRows, problemLine, recordedKinds, recordedMarksOf, recordedOf, withoutAccess, type Say } from '../core/present';
+import {
+  connectionName,
+  failureRows,
+  problemLine,
+  recordedKinds,
+  recordedMarksOf,
+  recordedOf,
+  withoutAccess,
+  type Say,
+} from '../core/present';
 import { ACCESS, FAILURE, typeStateLabel } from '../words';
 import { Marks } from './Marks';
 import styles from './Page.module.css';
@@ -13,10 +23,21 @@ import styles from './Page.module.css';
 const SETTINGS_TARGET = '/settings?category=graphHistory';
 
 /** One screen: what stands in it, and the sentence it does not draw (what a screen reader reads after its title; a screen has no tip). `compact` is the form that stands inside a pane, where it fills no more than its own glyph and title. */
-export function Screen({ description, compact = false, children }: { readonly description?: string | undefined; readonly compact?: boolean | undefined; readonly children: ReactNode }) {
+export function Screen({
+  description,
+  compact = false,
+  children,
+}: {
+  readonly description?: string | undefined;
+  readonly compact?: boolean | undefined;
+  readonly children: ReactNode;
+}) {
   const id = useId();
   return (
-    <div className={compact ? styles.screenCompact : styles.screen} aria-describedby={description === undefined ? undefined : id}>
+    <div
+      className={compact ? styles.screenCompact : styles.screen}
+      aria-describedby={description === undefined ? undefined : id}
+    >
       {description === undefined ? null : (
         <span id={id} hidden>
           {description}
@@ -38,9 +59,15 @@ type ScreenProps = {
 export function AccessScreen({ model, state, say, openSettings }: ScreenProps) {
   const { access } = state;
   const name = connectionName(state);
-  const settings = openSettings === undefined ? undefined : { label: ACCESS.nothingRecorded.action, onSelect: () => {
-    openSettings(SETTINGS_TARGET); 
-  } };
+  const settings =
+    openSettings === undefined
+      ? undefined
+      : {
+          label: ACCESS.nothingRecorded.action,
+          onSelect: () => {
+            openSettings(SETTINGS_TARGET);
+          },
+        };
   switch (access.kind) {
     case 'ready':
       return null;
@@ -59,7 +86,11 @@ export function AccessScreen({ model, state, say, openSettings }: ScreenProps) {
     case 'none':
       return access.why === 'nothing-recorded' ? (
         <Screen description={ACCESS.nothingRecorded.description}>
-          <EmptyState icon={ACCESS.nothingRecorded.icon} title={ACCESS.nothingRecorded.title} action={settings} />
+          <EmptyState
+            icon={ACCESS.nothingRecorded.icon}
+            title={ACCESS.nothingRecorded.title}
+            action={settings}
+          />
         </Screen>
       ) : access.why === 'none-connected' ? (
         <Screen description={ACCESS.noneConnected.description}>
@@ -89,7 +120,7 @@ export function AccessScreen({ model, state, say, openSettings }: ScreenProps) {
             }
           />
           <Disclosure title={FAILURE.title}>
-            <KeyValue rows={failureRows(state, 'access', name).map((row) => ({ label: row.label, value: row.value, mono: row.mono }))} />
+            <FailureFacts state={state} rows={failureRows(state, 'access', name)} />
           </Disclosure>
         </Screen>
       );
@@ -156,13 +187,29 @@ export function AccessScreen({ model, state, say, openSettings }: ScreenProps) {
       }
 
       // A connection the window does not list cannot be started from here: the screen says it is not connected and offers nothing.
-      const connect = current === undefined ? undefined : { label: ACCESS.notConnected.connect, onSelect: () => {
-        void model.connect();
-      } };
+      const connect =
+        current === undefined
+          ? undefined
+          : {
+              label: ACCESS.notConnected.connect,
+              onSelect: () => {
+                void model.connect();
+              },
+            };
       return (
         <Screen description={ACCESS.notConnected.description}>
-          <EmptyState icon={ACCESS.notConnected.icon} title={ACCESS.notConnected.title} action={connect} />
-          {current?.failure === undefined ? null : <Notice tone="error" title={ACCESS.notConnected.failedTitle} description={current.failure === '' ? ACCESS.notConnected.failed : current.failure} />}
+          <EmptyState
+            icon={ACCESS.notConnected.icon}
+            title={ACCESS.notConnected.title}
+            action={connect}
+          />
+          {current?.failure === undefined ? null : (
+            <Notice
+              tone="error"
+              title={ACCESS.notConnected.failedTitle}
+              description={current.failure === '' ? ACCESS.notConnected.failed : current.failure}
+            />
+          )}
         </Screen>
       );
     }
@@ -172,7 +219,14 @@ export function AccessScreen({ model, state, say, openSettings }: ScreenProps) {
       const { recorded, meant } = recordedKinds(access.recording);
       return (
         <Screen description={ACCESS.starting.description}>
-          <EmptyState icon={ACCESS.starting.icon} title={meant === 0 ? ACCESS.starting.title : `${ACCESS.starting.title} ${String(recorded)}/${String(meant)}`} />
+          <EmptyState
+            icon={ACCESS.starting.icon}
+            title={
+              meant === 0
+                ? ACCESS.starting.title
+                : `${ACCESS.starting.title} ${String(recorded)}/${String(meant)}`
+            }
+          />
         </Screen>
       );
     }
@@ -190,7 +244,12 @@ export function AccessScreen({ model, state, say, openSettings }: ScreenProps) {
           <EmptyState icon={words.icon} title={words.title} />
           <ListRows
             label={words.kinds}
-            rows={(recordedOf(state)?.kinds ?? []).map((kind) => ({ id: kind.id, title: kind.label, tip: typeStateLabel(kind.state), meta: <Marks marks={recordedMarksOf(kind, say).slice(0, 1)} focusable={false} /> }))}
+            rows={(recordedOf(state)?.kinds ?? []).map((kind) => ({
+              id: kind.id,
+              title: kind.label,
+              tip: typeStateLabel(kind.state),
+              meta: <Marks marks={recordedMarksOf(kind, say).slice(0, 1)} focusable={false} />,
+            }))}
           />
         </Screen>
       );

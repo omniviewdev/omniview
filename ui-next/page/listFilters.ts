@@ -1,8 +1,15 @@
+import { PAGE_ASKED_FILTER } from '../shell/core/tabs/resolve';
 import { fitsUtf8, isPlainObject, jsonBytes } from '../shell/core/tabs/json';
 import { LIMITS } from '../shell/core/tabs/types';
-import type { ListFilterCatalog, ListFilterDefinition, ListFilterField, ListFilterSource } from '@omniviewdev/runtime/ui/pages/v1';
-import { keptSearch, SEARCH_KEPT_MAX } from './kept';
+import type {
+  ListFilterCatalog,
+  ListFilterDefinition,
+  ListFilterField,
+  ListFilterSource,
+} from '@omniviewdev/runtime/ui/pages/v1';
+import { SEARCH_KEPT_MAX } from './kept';
 import { normalizeSearch } from './view';
+import { compareText } from '../shell/core/values';
 
 const FILTER_MEMBER = 'listFilters';
 const MEMBER_MAX_BYTES = 8 * 1024;
@@ -21,7 +28,12 @@ type KeyOperator = 'exists' | 'absent' | 'oneOf';
 
 type AppliedClause =
   | { readonly field: string; readonly values: readonly string[] }
-  | { readonly field: string; readonly key: string; readonly op: KeyOperator; readonly values: readonly string[] };
+  | {
+      readonly field: string;
+      readonly key: string;
+      readonly op: KeyOperator;
+      readonly values: readonly string[];
+    };
 
 export type AppliedListFilter = {
   readonly version: 1;
@@ -30,12 +42,19 @@ export type AppliedListFilter = {
   readonly clauses: readonly AppliedClause[];
 };
 
-export const EMPTY_LIST_FILTER: AppliedListFilter = Object.freeze({ version: 1, text: '', clauses: EMPTY });
+/** What a filter needs of a list's definition: its fields and what its search reads. A page that is not a plugin's list states no more. */
+type FilterDefinition<TRow> = Pick<ListFilterDefinition<TRow>, 'filters' | 'searchText'>;
+
+export const EMPTY_LIST_FILTER: AppliedListFilter = Object.freeze({
+  version: 1,
+  text: '',
+  clauses: EMPTY,
+});
 
 /** Display an exact operand without changing what the filter matches. */
 export function listFilterValueLabel<TRow>(field: ListFilterField<TRow>, value: string): string {
   if (field.kind === 'choice') {
-    return field.options.find(option => option.value === value)?.label ?? value;
+    return field.options.find((option) => option.value === value)?.label ?? value;
   }
 
   if (value === '') {
@@ -44,17 +63,23 @@ export function listFilterValueLabel<TRow>(field: ListFilterField<TRow>, value: 
 
   // Quoted names reserve their own prefix. Escape whitespace that an accessible name would collapse or trim.
   return value.startsWith('"') || /^\s|\s$| {2}|[^\S ]/u.test(value)
-    ? JSON.stringify(value).replace(/\s/gu, (space) => `\\u${space.charCodeAt(0).toString(16).padStart(4, '0')}`)
+    ? JSON.stringify(value).replace(
+        /\s/gu,
+        (space) => `\\u${space.charCodeAt(0).toString(16).padStart(4, '0')}`,
+      )
     : value;
 }
 
 const hasMembers = (value: Record<string, unknown>, ...members: string[]): boolean =>
-  Object.keys(value).length === members.length && members.every(member => Object.hasOwn(value, member));
+  Object.keys(value).length === members.length &&
+  members.every((member) => Object.hasOwn(value, member));
 
 // A JSON string adds two quotes and uses at most six bytes per UTF-16 unit.
 function fitsOperand(value: string, maxBytes = MEMBER_MAX_BYTES): boolean {
-  return value.length * 6 + 2 <= maxBytes ||
-    (value.length + 2 <= maxBytes && fitsUtf8(JSON.stringify(value), maxBytes));
+  return (
+    value.length * 6 + 2 <= maxBytes ||
+    (value.length + 2 <= maxBytes && fitsUtf8(JSON.stringify(value), maxBytes))
+  );
 }
 
 function keyModeFor<TRow>(field: KeyedField<TRow>, key: string): KeyMode | undefined {
@@ -78,17 +103,22 @@ type ScopedFilterRecord = Record<string, unknown> & { readonly contextKey: strin
 type StoredListFilter = AppliedListFilter & { readonly contextKey: string };
 type MemoryProblem = 'invalid' | 'limit';
 type Restored =
-  // A migrated, nonempty query is not bound in storage yet. The host binds it to its first readable context in memory.
-  | { readonly kind: 'ready'; readonly query: AppliedListFilter; readonly legacy?: true }
+  | { readonly kind: 'ready'; readonly query: AppliedListFilter }
   | { readonly kind: 'unavailable'; readonly reason: 'incompatible' | 'context' };
-export type ListFilterMemoryChange = { readonly kind: 'ready'; readonly value: unknown } | { readonly kind: 'rejected'; readonly reason: MemoryProblem };
+export type ListFilterMemoryChange =
+  | { readonly kind: 'ready'; readonly value: unknown }
+  | { readonly kind: 'rejected'; readonly reason: MemoryProblem };
 const INCOMPATIBLE = { kind: 'unavailable', reason: 'incompatible' } as const;
 
 function scopedQuery(query: AppliedListFilter, contextKey: string): StoredListFilter {
   return { ...query, contextKey };
 }
 
-function queryShapeProblem<TRow>(query: Record<string, unknown>, catalog: ListFilterCatalog<TRow>, contextKey: string): MemoryProblem | undefined {
+function queryShapeProblem<TRow>(
+  query: Record<string, unknown>,
+  catalog: ListFilterCatalog<TRow>,
+  contextKey: string,
+): MemoryProblem | undefined {
   if (query.version !== 1 || typeof query.text !== 'string' || !Array.isArray(query.clauses)) {
     return 'invalid';
   }
@@ -109,7 +139,11 @@ function queryShapeProblem<TRow>(query: Record<string, unknown>, catalog: ListFi
 
   const seen = new Map<string, Set<string> | null>();
   for (const clause of query.clauses as readonly unknown[]) {
-    if (!isPlainObject(clause) || typeof clause.field !== 'string' || !Array.isArray(clause.values)) {
+    if (
+      !isPlainObject(clause) ||
+      typeof clause.field !== 'string' ||
+      !Array.isArray(clause.values)
+    ) {
       return 'invalid';
     }
 
@@ -122,15 +156,19 @@ function queryShapeProblem<TRow>(query: Record<string, unknown>, catalog: ListFi
       return 'limit';
     }
 
-    const field = catalog.fields.find(field => field.id === clause.field);
+    const field = catalog.fields.find((field) => field.id === clause.field);
     if (field === undefined) {
       return 'invalid';
     }
 
     const prior = seen.get(field.id);
     if (field.kind === 'keyed') {
-      if (!hasMembers(clause, 'field', 'key', 'op', 'values') || typeof clause.key !== 'string' || !isKeyOperator(clause.op) ||
-          (clause.op === 'oneOf') !== (clause.values.length > 0)) {
+      if (
+        !hasMembers(clause, 'field', 'key', 'op', 'values') ||
+        typeof clause.key !== 'string' ||
+        !isKeyOperator(clause.op) ||
+        (clause.op === 'oneOf') !== clause.values.length > 0
+      ) {
         return 'invalid';
       }
 
@@ -149,7 +187,11 @@ function queryShapeProblem<TRow>(query: Record<string, unknown>, catalog: ListFi
         prior.add(clause.key);
       }
     } else {
-      if (!hasMembers(clause, 'field', 'values') || clause.values.length === 0 || prior !== undefined) {
+      if (
+        !hasMembers(clause, 'field', 'values') ||
+        clause.values.length === 0 ||
+        prior !== undefined
+      ) {
         return 'invalid';
       }
 
@@ -171,7 +213,10 @@ function queryShapeProblem<TRow>(query: Record<string, unknown>, catalog: ListFi
         return 'limit';
       }
 
-      if (seenValues?.has(value) === true || (field.kind === 'choice' && !field.options.some(option => option.value === value))) {
+      if (
+        seenValues?.has(value) === true ||
+        (field.kind === 'choice' && !field.options.some((option) => option.value === value))
+      ) {
         return 'invalid';
       }
 
@@ -183,23 +228,103 @@ function queryShapeProblem<TRow>(query: Record<string, unknown>, catalog: ListFi
 }
 
 function isScopedFilterRecord(value: unknown): value is ScopedFilterRecord {
-  return isPlainObject(value) && hasMembers(value, 'version', 'text', 'clauses', 'contextKey') &&
-    typeof value.contextKey === 'string' && value.contextKey !== '';
+  return (
+    isPlainObject(value) &&
+    hasMembers(value, 'version', 'text', 'clauses', 'contextKey') &&
+    typeof value.contextKey === 'string' &&
+    value.contextKey !== ''
+  );
 }
 
-function storedFilter<TRow>(value: ScopedFilterRecord, catalog: ListFilterCatalog<TRow>): StoredListFilter | undefined {
-  if (queryShapeProblem(value, catalog, value.contextKey) !== undefined || !fitsUtf8(JSON.stringify(value), MEMBER_MAX_BYTES)) {
+function storedFilter<TRow>(
+  value: ScopedFilterRecord,
+  catalog: ListFilterCatalog<TRow>,
+): StoredListFilter | undefined {
+  if (
+    queryShapeProblem(value, catalog, value.contextKey) !== undefined ||
+    !fitsUtf8(JSON.stringify(value), MEMBER_MAX_BYTES)
+  ) {
     return undefined;
   }
 
   return value as StoredListFilter;
 }
 
+/**
+ * The page's record with what its route asks the list to show (`{"state":["failed"]}`: values of its choice and text fields) taken into it as the applied filter, which the person sees and can clear. It is taken
+ * once for a visit of the page; nothing where there is nothing to take, or the words are no filter of this list. A route is
+ * anybody's text: it is held to the catalog like a kept filter.
+ */
+export function takenFilter<TRow>(
+  kept: unknown,
+  asked: string | undefined,
+  catalog: ListFilterCatalog<TRow>,
+  contextKey: string | undefined,
+): Record<string, unknown> | undefined {
+  if (asked === undefined || contextKey === undefined) {
+    return undefined;
+  }
+
+  try {
+    const clauses = Object.entries(JSON.parse(asked) as Record<string, unknown>).map(
+      ([field, values]) => ({ field, values: values as readonly string[] }),
+    );
+    if (
+      (isPlainObject(kept) && kept[PAGE_ASKED_FILTER] === asked) ||
+      clauses.length === 0 ||
+      clauses.some(({ values }) => !Array.isArray(values) || values.length === 0)
+    ) {
+      return undefined;
+    }
+
+    const result = prepareListFilterMemory(kept, catalog, contextKey, {
+      version: 1,
+      text: '',
+      clauses,
+    });
+    return result.kind === 'ready'
+      ? { ...(result.value as Record<string, unknown>), [PAGE_ASKED_FILTER]: asked }
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What was taken from the route is the page's to keep, like a filter the person set: written beside what the page wrote meanwhile, and never over what the person did with it. */
+export function keepTaken(
+  memory: { read: () => unknown; write: (value: Record<string, unknown>) => void } | undefined,
+  taken: unknown,
+  asked: string | undefined,
+): void {
+  const filter = isPlainObject(taken) ? taken[FILTER_MEMBER] : undefined;
+  if (
+    asked === undefined ||
+    !isPlainObject(taken) ||
+    taken[PAGE_ASKED_FILTER] !== asked ||
+    !isPlainObject(filter)
+  ) {
+    return;
+  }
+
+  const kept = memory?.read();
+  if (!isPlainObject(kept) || kept[PAGE_ASKED_FILTER] !== asked) {
+    memory?.write({
+      ...taken,
+      ...(isPlainObject(kept) ? kept : {}),
+      [FILTER_MEMBER]: filter,
+      [PAGE_ASKED_FILTER]: asked,
+    });
+  }
+}
+
 /** The owner may only see keys from a query already bound to the current scope. */
-function keyPoliciesAllow<TRow>(query: AppliedListFilter, catalog: ListFilterCatalog<TRow>): boolean {
+function keyPoliciesAllow<TRow>(
+  query: AppliedListFilter,
+  catalog: ListFilterCatalog<TRow>,
+): boolean {
   for (const clause of query.clauses) {
     if ('key' in clause) {
-      const field = catalog.fields.find(candidate => candidate.id === clause.field);
+      const field = catalog.fields.find((candidate) => candidate.id === clause.field);
       if (field?.kind !== 'keyed' || !allowsKeyOperator(keyModeFor(field, clause.key), clause.op)) {
         return false;
       }
@@ -209,61 +334,36 @@ function keyPoliciesAllow<TRow>(query: AppliedListFilter, catalog: ListFilterCat
   return true;
 }
 
-function legacyQuery<TRow>(kept: Record<string, unknown>, catalog: ListFilterCatalog<TRow>, contextKey = ''): AppliedListFilter | undefined {
-  const text = Object.hasOwn(kept, 'search') ? keptSearch(kept) : '';
-  const preset = Object.hasOwn(kept, 'filter') ? kept.filter : undefined;
-  let clauses: AppliedListFilter['clauses'] = EMPTY;
-  if (preset !== undefined && preset !== null) {
-    const migration = catalog.legacy;
-    if (typeof preset !== 'string' || migration === undefined || !Object.hasOwn(migration, preset)) {
-      return undefined;
-    }
-
-    const mapped = migration[preset];
-    clauses = [{ field: mapped.field, values: [mapped.value] }];
-  }
-
-  if (text === '' && clauses.length === 0) {
-    return EMPTY_LIST_FILTER;
-  }
-
-  const query: AppliedListFilter = { version: 1, text, clauses };
-  return queryShapeProblem(query, catalog, contextKey) === undefined && fitsUtf8(JSON.stringify(scopedQuery(query, contextKey)), MEMBER_MAX_BYTES) ? query : undefined;
-}
-
 /** Gate both list kinds before their data hook runs, without asking owner code about saved keys. */
-export function checkListFilterMemory<TRow>(kept: unknown, catalog?: ListFilterCatalog<TRow>): boolean {
+export function checkListFilterMemory<TRow>(
+  kept: unknown,
+  catalog?: ListFilterCatalog<TRow>,
+): boolean {
   if (!isPlainObject(kept)) {
     return true;
   }
 
-  const versioned = Object.hasOwn(kept, FILTER_MEMBER);
-  // Legacy lists cannot verify the authority bound to a versioned member, even for text alone.
-  if (catalog === undefined) {
-    return !versioned;
+  if (!Object.hasOwn(kept, FILTER_MEMBER)) {
+    return true;
   }
 
-  if (!versioned) {
-    return legacyQuery(kept, catalog) !== undefined;
-  }
-
+  // A list without a catalog cannot verify the authority bound to a saved filter, even for text alone.
   const stored = kept[FILTER_MEMBER];
-  return isScopedFilterRecord(stored) && storedFilter(stored, catalog) !== undefined;
+  return (
+    catalog !== undefined &&
+    isScopedFilterRecord(stored) &&
+    storedFilter(stored, catalog) !== undefined
+  );
 }
 
 /** Return accepted state without writing. Never return a previous context's values. */
-export function restoreListFilterMemory<TRow>(kept: unknown, catalog: ListFilterCatalog<TRow>, contextKey: string): Restored {
-  if (!isPlainObject(kept)) {
+export function restoreListFilterMemory<TRow>(
+  kept: unknown,
+  catalog: ListFilterCatalog<TRow>,
+  contextKey: string,
+): Restored {
+  if (!isPlainObject(kept) || !Object.hasOwn(kept, FILTER_MEMBER)) {
     return { kind: 'ready', query: EMPTY_LIST_FILTER };
-  }
-
-  if (!Object.hasOwn(kept, FILTER_MEMBER)) {
-    const query = legacyQuery(kept, catalog, contextKey);
-    if (query === undefined) {
-      return INCOMPATIBLE;
-    }
-
-    return query === EMPTY_LIST_FILTER ? { kind: 'ready', query } : { kind: 'ready', query, legacy: true };
   }
 
   const saved = kept[FILTER_MEMBER];
@@ -283,11 +383,13 @@ export function restoreListFilterMemory<TRow>(kept: unknown, catalog: ListFilter
   return { kind: 'ready', query: { version: 1, text: stored.text, clauses: stored.clauses } };
 }
 
-function withFilterMemory(kept: unknown, stored?: StoredListFilter): Record<string, unknown> | null {
+function withFilterMemory(
+  kept: unknown,
+  stored?: StoredListFilter,
+): Record<string, unknown> | null {
   const next = isPlainObject(kept) ? { ...kept } : {};
   delete next.listFilters;
   delete next.search;
-  delete next.filter;
   if (stored !== undefined) {
     next[FILTER_MEMBER] = stored;
   }
@@ -307,8 +409,18 @@ function boundedChange(value: Record<string, unknown> | null): ListFilterMemoryC
 }
 
 /** Validate the complete replacement before callers change either PageMemory or their applied query. */
-export function prepareListFilterMemory<TRow>(kept: unknown, catalog: ListFilterCatalog<TRow>, contextKey: string, query: AppliedListFilter): ListFilterMemoryChange {
-  if (typeof contextKey !== 'string' || contextKey === '' || !isPlainObject(query) || !hasMembers(query, 'version', 'text', 'clauses')) {
+export function prepareListFilterMemory<TRow>(
+  kept: unknown,
+  catalog: ListFilterCatalog<TRow>,
+  contextKey: string,
+  query: AppliedListFilter,
+): ListFilterMemoryChange {
+  if (
+    typeof contextKey !== 'string' ||
+    contextKey === '' ||
+    !isPlainObject(query) ||
+    !hasMembers(query, 'version', 'text', 'clauses')
+  ) {
     return { kind: 'rejected', reason: 'invalid' };
   }
 
@@ -333,7 +445,7 @@ export function prepareListFilterMemory<TRow>(kept: unknown, catalog: ListFilter
   return boundedChange(withFilterMemory(kept, stored));
 }
 
-/** Clear all representations together, so an old preset cannot reappear. */
+/** Clear the saved filter and the plain search together, so neither reappears. */
 export function clearListFilterMemory(kept: unknown): ListFilterMemoryChange {
   return boundedChange(withFilterMemory(kept));
 }
@@ -345,17 +457,18 @@ type CompiledMembers = {
 
 type CompiledClause<TRow> =
   | (CompiledMembers & {
-    readonly field: ScalarField<TRow>;
-    readonly key?: undefined;
-    readonly choices: ReadonlySet<string> | undefined;
-  })
-  | ({
-    readonly field: KeyedField<TRow>;
-    readonly key: string;
-  } & (
-    | (CompiledMembers & { readonly op: 'oneOf' })
-    | { readonly op: 'exists' | 'absent'; readonly values?: undefined; readonly members?: undefined }
-  ));
+      readonly field: ScalarField<TRow>;
+      readonly key?: undefined;
+      readonly choices: ReadonlySet<string> | undefined;
+    })
+  | ({ readonly field: KeyedField<TRow>; readonly key: string } & (
+      | (CompiledMembers & { readonly op: 'oneOf' })
+      | {
+          readonly op: 'exists' | 'absent';
+          readonly values?: undefined;
+          readonly members?: undefined;
+        }
+    ));
 
 type FilterFault = {
   /** Field ID, or the empty string for a broken text reader. */
@@ -365,14 +478,17 @@ type FilterFault = {
 };
 
 export type CompiledListFilter<TRow> = {
-  readonly definition: ListFilterDefinition<TRow>;
+  readonly definition: FilterDefinition<TRow>;
   readonly text: string;
   readonly clauses: ReadonlyArray<CompiledClause<TRow>>;
   readonly fault?: FilterFault;
 };
 
 /** Compile an accepted query once for matching rows and for the open field's options. */
-export function compileListFilter<TRow>(definition: ListFilterDefinition<TRow>, query: AppliedListFilter): CompiledListFilter<TRow> {
+export function compileListFilter<TRow>(
+  definition: FilterDefinition<TRow>,
+  query: AppliedListFilter,
+): CompiledListFilter<TRow> {
   const text = normalizeSearch(query.text);
   if (query.clauses.length === 0) {
     return { definition, text, clauses: EMPTY };
@@ -380,21 +496,29 @@ export function compileListFilter<TRow>(definition: ListFilterDefinition<TRow>, 
 
   const clauses: Array<CompiledClause<TRow>> = [];
   for (const clause of query.clauses) {
-    const field = definition.filters.fields.find(candidate => candidate.id === clause.field);
+    const field = definition.filters.fields.find((candidate) => candidate.id === clause.field);
     if (field === undefined) {
       throw new Error('Cannot compile an unknown list filter field');
     }
 
     if ('key' in clause) {
-      if (field.kind !== 'keyed' || typeof clause.key !== 'string' || !fitsOperand(clause.key) || !isKeyOperator(clause.op)) {
-        const fault = typeof clause.key === 'string' ? { fault: field.id, faultKey: clause.key } : { fault: field.id };
+      if (
+        field.kind !== 'keyed' ||
+        typeof clause.key !== 'string' ||
+        !fitsOperand(clause.key) ||
+        !isKeyOperator(clause.op)
+      ) {
+        const fault =
+          typeof clause.key === 'string'
+            ? { fault: field.id, faultKey: clause.key }
+            : { fault: field.id };
         return { definition, text, clauses: EMPTY, fault };
       }
 
       const { key, op, values } = clause;
-      clauses.push(op === 'oneOf'
-        ? { field, key, op, values, members: new Set(values) }
-        : { field, key, op });
+      clauses.push(
+        op === 'oneOf' ? { field, key, op, values, members: new Set(values) } : { field, key, op },
+      );
       continue;
     }
 
@@ -419,7 +543,10 @@ export function compileListFilter<TRow>(definition: ListFilterDefinition<TRow>, 
 const BAD_PROJECTION = Symbol('bad list filter projection');
 const SEARCH_FAULT = { fault: '' } as const;
 
-function project<TRow>(field: ScalarField<TRow>, row: TRow): string | undefined | null | typeof BAD_PROJECTION {
+function project<TRow>(
+  field: ScalarField<TRow>,
+  row: TRow,
+): string | undefined | null | typeof BAD_PROJECTION {
   try {
     const read = field.read(row);
     return read === undefined || read === null || typeof read === 'string' ? read : BAD_PROJECTION;
@@ -428,10 +555,16 @@ function project<TRow>(field: ScalarField<TRow>, row: TRow): string | undefined 
   }
 }
 
-function projectKey<TRow>(field: KeyedField<TRow>, row: TRow, key: string): string | true | undefined | null | typeof BAD_PROJECTION {
+function projectKey<TRow>(
+  field: KeyedField<TRow>,
+  row: TRow,
+  key: string,
+): string | true | undefined | null | typeof BAD_PROJECTION {
   try {
     const read = field.read(row, key);
-    return read === true || read === undefined || read === null || typeof read === 'string' ? read : BAD_PROJECTION;
+    return read === true || read === undefined || read === null || typeof read === 'string'
+      ? read
+      : BAD_PROJECTION;
   } catch {
     return BAD_PROJECTION;
   }
@@ -443,7 +576,10 @@ function planFault<TRow>(plan: CompiledListFilter<TRow>): FilterFault | undefine
   }
 
   for (const clause of plan.clauses) {
-    if (clause.key !== undefined && !allowsKeyOperator(keyModeFor(clause.field, clause.key), clause.op)) {
+    if (
+      clause.key !== undefined &&
+      !allowsKeyOperator(keyModeFor(clause.field, clause.key), clause.op)
+    ) {
       return { fault: clause.field.id, faultKey: clause.key };
     }
   }
@@ -452,7 +588,10 @@ function planFault<TRow>(plan: CompiledListFilter<TRow>): FilterFault | undefine
 }
 
 function rowMatch<TRow>(
-  plan: CompiledListFilter<TRow>, row: TRow, exceptField?: ListFilterField<TRow>, exceptKey?: string,
+  plan: CompiledListFilter<TRow>,
+  row: TRow,
+  exceptField?: ListFilterField<TRow>,
+  exceptKey?: string,
 ): boolean | null | FilterFault {
   if (plan.text !== '') {
     try {
@@ -483,9 +622,13 @@ function rowMatch<TRow>(
 
       if (value === null || (value === true && clause.op === 'oneOf')) {
         unavailable = true;
-      } else if (clause.op === 'oneOf'
-        ? typeof value !== 'string' || value.length > MEMBER_MAX_BYTES || !clause.members.has(value)
-        : (value === undefined) !== (clause.op === 'absent')) {
+      } else if (
+        clause.op === 'oneOf'
+          ? typeof value !== 'string' ||
+            value.length > MEMBER_MAX_BYTES ||
+            !clause.members.has(value)
+          : (value === undefined) !== (clause.op === 'absent')
+      ) {
         return false;
       }
 
@@ -494,7 +637,10 @@ function rowMatch<TRow>(
 
     const { field, choices, members } = clause;
     const value = project(field, row);
-    if (value === BAD_PROJECTION || (typeof value === 'string' && choices !== undefined && !choices.has(value))) {
+    if (
+      value === BAD_PROJECTION ||
+      (typeof value === 'string' && choices !== undefined && !choices.has(value))
+    ) {
       return { fault: field.id };
     }
 
@@ -517,19 +663,33 @@ export type ListFilterMatch<TRow> = {
 } & Partial<FilterFault>;
 
 const isReadable = (filtering: ListFilterSource<never>['filtering']): boolean =>
-  filtering.access === 'readable' && (filtering.received === 'page' || filtering.received === 'snapshot');
+  filtering.access === 'readable' &&
+  (filtering.received === 'page' || filtering.received === 'snapshot');
 
 /**
  * Matches the rows of a reply that holds some: a current one, and a stale one, whose rows the page keeps on screen with the saved filters applied but never acts on or counts. Their coverage is never complete: what is out of date is not all there is.
  * A refusal, and a reply that has not come, have no rows to read.
  */
-export function matchListFilter<TRow>(source: FilterInput<TRow>, plan: CompiledListFilter<TRow>): ListFilterMatch<TRow> {
+export function matchListFilter<TRow>(
+  source: FilterInput<TRow>,
+  plan: CompiledListFilter<TRow>,
+): ListFilterMatch<TRow> {
   const { rows, filtering } = source;
-  if ((filtering.access !== 'readable' && filtering.access !== 'stale') || (filtering.received !== 'page' && filtering.received !== 'snapshot')) {
+  if (
+    (filtering.access !== 'readable' && filtering.access !== 'stale') ||
+    (filtering.received !== 'page' && filtering.received !== 'snapshot')
+  ) {
     return { rows: EMPTY, coverage: 'unknown', unavailable: false };
   }
 
-  const coverage = filtering.access === 'stale' ? 'unknown' : filtering.enumeration === 'exhausted' ? 'complete' : filtering.enumeration === 'partial' ? 'partial' : 'unknown';
+  const coverage =
+    filtering.access === 'stale'
+      ? 'unknown'
+      : filtering.enumeration === 'exhausted'
+        ? 'complete'
+        : filtering.enumeration === 'partial'
+          ? 'partial'
+          : 'unknown';
   const fault = planFault(plan);
   if (fault !== undefined) {
     return { rows: EMPTY, coverage, unavailable: false, ...fault };
@@ -566,11 +726,20 @@ export function matchListFilter<TRow>(source: FilterInput<TRow>, plan: CompiledL
     index += 1;
   }
 
-  return { rows: firstMiss === rows.length ? rows : matches ?? (firstMiss === 0 ? EMPTY : rows.slice(0, firstMiss)), coverage, unavailable };
+  return {
+    rows:
+      firstMiss === rows.length
+        ? rows
+        : (matches ?? (firstMiss === 0 ? EMPTY : rows.slice(0, firstMiss))),
+    coverage,
+    unavailable,
+  };
 }
 
 export type ListFilterOptions = {
-  readonly options: ReadonlyArray<ChoiceField<never>['options'][number] & { readonly count?: number }>;
+  readonly options: ReadonlyArray<
+    ChoiceField<never>['options'][number] & { readonly count?: number }
+  >;
   readonly more: boolean;
   readonly partial: boolean;
   readonly total?: number;
@@ -591,7 +760,9 @@ const END_KEYS = Symbol('end of list filter keys');
 
 const metadataHintCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
-function nextKey(names: Iterator<string, unknown>): string | typeof END_KEYS | typeof BAD_PROJECTION {
+function nextKey(
+  names: Iterator<string, unknown>,
+): string | typeof END_KEYS | typeof BAD_PROJECTION {
   try {
     const next = names.next();
     if (next.done) {
@@ -605,21 +776,44 @@ function nextKey(names: Iterator<string, unknown>): string | typeof END_KEYS | t
   }
 }
 
-function hintOperandBudget(field: string, contextKey: string, keyNames: boolean, key: string | undefined): number {
+function hintOperandBudget(
+  field: string,
+  contextKey: string,
+  keyNames: boolean,
+  key: string | undefined,
+): number {
   if (field.length + contextKey.length + (key?.length ?? 0) > MEMBER_MAX_BYTES) {
     return 0;
   }
 
-  const clause: AppliedClause = key !== undefined ? { field, key, op: 'oneOf', values: [''] }
-    : keyNames ? { field, key: '', op: 'exists', values: EMPTY } : { field, values: [''] };
+  const clause: AppliedClause =
+    key !== undefined
+      ? { field, key, op: 'oneOf', values: [''] }
+      : keyNames
+        ? { field, key: '', op: 'exists', values: EMPTY }
+        : { field, values: [''] };
   const stored = scopedQuery({ ...EMPTY_LIST_FILTER, clauses: [clause] }, contextKey);
   // Replace the encoded empty operand (two quotes) with the encoded candidate.
   return MEMBER_MAX_BYTES - jsonBytes(stored) + 2;
 }
 
 /** Scan one open field or key. Abort on close or replacement of any request input. */
-export function startListFilterOptions<TRow>({ source, plan, contextKey, field, key, draft, signal, onResult }: OptionsRequest<TRow>): void {
-  if (field == null || signal.aborted || !isReadable(source.filtering) || !plan.definition.filters.fields.includes(field)) {
+export function startListFilterOptions<TRow>({
+  source,
+  plan,
+  contextKey,
+  field,
+  key,
+  draft,
+  signal,
+  onResult,
+}: OptionsRequest<TRow>): void {
+  if (
+    field == null ||
+    signal.aborted ||
+    !isReadable(source.filtering) ||
+    !plan.definition.filters.fields.includes(field)
+  ) {
     return;
   }
 
@@ -627,7 +821,10 @@ export function startListFilterOptions<TRow>({ source, plan, contextKey, field, 
   const keyed = field.kind === 'keyed' ? field : undefined;
   const keyNames = keyed !== undefined && key === undefined;
   const keyFits = key === undefined || fitsOperand(key);
-  const active = keyNames || field.kind === 'choice' ? undefined : plan.clauses.find(clause => clause.field === field && clause.key === key);
+  const active =
+    keyNames || field.kind === 'choice'
+      ? undefined
+      : plan.clauses.find((clause) => clause.field === field && clause.key === key);
   let activeKeys: Set<string> | undefined;
   if (keyNames) {
     for (const clause of plan.clauses) {
@@ -637,7 +834,10 @@ export function startListFilterOptions<TRow>({ source, plan, contextKey, field, 
     }
   }
 
-  const term = field.kind !== 'choice' && draft.length <= MEMBER_MAX_BYTES ? normalizeSearch(draft) : undefined;
+  const term =
+    field.kind !== 'choice' && draft.length <= MEMBER_MAX_BYTES
+      ? normalizeSearch(draft)
+      : undefined;
   const counts = field.kind === 'choice' ? new Map<string, number>() : undefined;
   if (field.kind === 'choice') {
     for (const option of field.options) {
@@ -695,7 +895,12 @@ export function startListFilterOptions<TRow>({ source, plan, contextKey, field, 
   };
 
   const offer = (value: string): boolean => {
-    if (value.length > MEMBER_MAX_BYTES || active?.members?.has(value) === true || activeKeys?.has(value) === true || hints?.has(value) === true) {
+    if (
+      value.length > MEMBER_MAX_BYTES ||
+      active?.members?.has(value) === true ||
+      activeKeys?.has(value) === true ||
+      hints?.has(value) === true
+    ) {
       return true;
     }
 
@@ -706,7 +911,12 @@ export function startListFilterOptions<TRow>({ source, plan, contextKey, field, 
       }
     }
 
-    if (!fitsOperand(value, operandBudget ??= hintOperandBudget(field.id, contextKey, keyNames, key))) {
+    if (
+      !fitsOperand(
+        value,
+        (operandBudget ??= hintOperandBudget(field.id, contextKey, keyNames, key)),
+      )
+    ) {
       return true;
     }
 
@@ -734,7 +944,11 @@ export function startListFilterOptions<TRow>({ source, plan, contextKey, field, 
     }
 
     // A row or a single iterator step uses one unit, even for hidden or nonmatching names.
-    for (let remaining = scan ? WORK_PER_TURN : 0; remaining > 0 && overflow === undefined && !signal.aborted; remaining -= 1) {
+    for (
+      let remaining = scan ? WORK_PER_TURN : 0;
+      remaining > 0 && overflow === undefined && !signal.aborted;
+      remaining -= 1
+    ) {
       if (names !== undefined) {
         const iterator = names;
         // If the owner aborts during next(), wait for it to unwind before closing the iterator.
@@ -873,7 +1087,12 @@ export function startListFilterOptions<TRow>({ source, plan, contextKey, field, 
     }
 
     if (field.kind === 'choice') {
-      finish({ options: field.options.map(option => ({ ...option, count: counts!.get(option.value)! })), total, partial, more: false });
+      finish({
+        options: field.options.map((option) => ({ ...option, count: counts!.get(option.value)! })),
+        total,
+        partial,
+        more: false,
+      });
     } else {
       const options = [];
       for (const value of activeKeys ?? active?.values ?? EMPTY) {
@@ -898,9 +1117,10 @@ export function startListFilterOptions<TRow>({ source, plan, contextKey, field, 
           }
         }
 
-        const offered = keyed !== undefined && hints.size > 1
-          ? [...hints].sort((a, b) => metadataHintCollator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0))
-          : hints;
+        const offered =
+          keyed !== undefined && hints.size > 1
+            ? [...hints].sort((a, b) => metadataHintCollator.compare(a, b) || compareText(a, b))
+            : hints;
         for (const value of offered) {
           options.push({ value, label: listFilterValueLabel(field, value) });
         }

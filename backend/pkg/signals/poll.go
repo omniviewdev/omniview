@@ -2,6 +2,7 @@ package signals
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -28,10 +29,51 @@ type Interest struct {
 	hub  *Hub
 	r    *reader // Cleared on detach under hub.mu; a closed handle retains no query or sink.
 	done <-chan struct{}
+	// Guarded by hub.mu.
+	err   error
+	cause EndCause
 }
 
 // Done closes when the interest ends, including on retirement or loss of permission.
 func (i *Interest) Done() <-chan struct{} { return i.done }
+
+// Err says why the interest ended, and is nil while it has not: a denial when its caller lost the rule, unavailable when what it read was retired or the hub closed,
+// [context.Canceled] after Close, and otherwise the error of the read that could not be made.
+func (i *Interest) Err() error {
+	i.hub.mu.Lock()
+	defer i.hub.mu.Unlock()
+	return i.err
+}
+
+// Cause says how the interest ended in the words of a live session's end, and is empty while it has not: [EndRestarted] for a plugin that is retired or has no provider,
+// [EndReconfigured] for a connection that is retired or whose catalog is another, [EndClosed] after Close of the interest or of the hub, [EndDenied] for a lost rule and
+// [EndFailed] for any other read that could not be made.
+func (i *Interest) Cause() EndCause {
+	i.hub.mu.Lock()
+	defer i.hub.mu.Unlock()
+	return i.cause
+}
+
+// readCause is the cause of an end that a read brought about itself. An unavailable one is a plugin that has no provider.
+func readCause(err error) EndCause {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return EndClosed
+	case ClassOf(err) == ClassDenied:
+		return EndDenied
+	case ClassOf(err) == ClassUnavailable:
+		return EndRestarted
+	}
+	return EndFailed
+}
+
+// retireReaderLocked ends a reader whose ground is gone, as unavailable, and an observation with the cause.
+func (h *Hub) retireReaderLocked(r *reader, cause EndCause) {
+	if p := h.pollers[r]; p != nil {
+		p.interest.cause = cause
+	}
+	h.abortLocked(r, NewError(ClassUnavailable))
+}
 
 // Close stops the read and releases its share. It may be called from the sink or more than once.
 func (i *Interest) Close() {
@@ -63,11 +105,15 @@ type poll struct {
 	stage    pollStage
 	order    uint64
 	skipped  bool
-	due      time.Time
-	last     time.Time
-	elapsed  int64
-	query    QueryRequest
-	interval time.Duration
+	// restart says that a lender of what the cycle under way reads stopped, and discarded counts the cycles that were
+	// put down for that since the last delivery.
+	restart   bool
+	discarded int
+	due       time.Time
+	last      time.Time
+	elapsed   int64
+	query     QueryRequest
+	interval  time.Duration
 }
 
 // Observe reserves the same reader and pair quota as Query and schedules an immediate first
@@ -75,7 +121,7 @@ type poll struct {
 // idle interests have no goroutine and do not pin catalogs or completed samples.
 func (h *Hub) Observe(caller invocation.Principal, request ObserveRequest, sink Sink) (*Interest, error) {
 	ctx, cancel := context.WithCancel(context.Background())
-	r, err := h.openQuery(ctx, caller, request.QueryRequest)
+	r, err := h.openQuery(ctx, caller, &request.QueryRequest)
 	if err != nil {
 		cancel()
 		return nil, err
@@ -97,7 +143,7 @@ func (h *Hub) Observe(caller invocation.Principal, request ObserveRequest, sink 
 		cancel()
 		return nil, r.err
 	}
-	interest := &Interest{hub: h, r: r, done: ctx.Done()}
+	interest := &Interest{hub: h, r: r, done: ctx.Done(), err: nil, cause: ""}
 	p := new(poll)
 	p.interest, p.cancel, p.sink, p.request = interest, cancel, sink, request
 	p.due, p.order = time.Now(), h.sequenceLocked()
@@ -161,7 +207,8 @@ func (h *Hub) schedulePollsLocked(next time.Time) time.Time {
 		stage := p.stage
 		p.stage = pollBusy
 		h.workers++
-		go h.runPoll(chosen, p, stage)
+		reading := chosen
+		h.work.Go(func() { h.runPoll(reading, p, stage) })
 		if h.workers == MaxJobs {
 			return next
 		}
@@ -217,16 +264,14 @@ func (h *Hub) runPoll(r *reader, p *poll, stage pollStage) {
 	if err != nil {
 		h.abortLocked(r, err)
 	} else if h.readers[r] {
+		if p.restart {
+			p.restart, stage = false, pollDue
+			p.discarded++
+		}
 		p.stage = stage
 		p.previous = p.previous[:0]
 		if stage == pollDue || stage == pollDelivering {
-			h.leaveCatalogsLocked(r)
-			// Keep only the keys for Retire until the next reach. Do not pin an old epoch.
-			for key := range r.catalogs {
-				r.catalogs[key] = nil
-			}
-			r.pairs, r.ready, r.points, r.bytes = nil, nil, 0, 0
-			clear(r.serving)
+			h.quietPollLocked(r)
 		}
 	}
 	h.scheduleLocked()
@@ -238,12 +283,38 @@ func (h *Hub) runPoll(r *reader, p *poll, stage pollStage) {
 	}
 }
 
+// quietPollLocked puts down what a cycle holds: its descriptions, its demands and what it made of them.
+func (h *Hub) quietPollLocked(r *reader) {
+	h.leaveCatalogsLocked(r)
+	for i := range r.pairs {
+		for d := range r.pairs[i].demands {
+			h.dropLocked(r, d)
+		}
+	}
+	// Keep only the keys for Retire until the next reach. Do not pin an old epoch.
+	for key := range r.catalogs {
+		r.catalogs[key] = nil
+	}
+	r.pairs, r.ready, r.missing, r.points, r.bytes = nil, nil, 0, 0, 0
+	clear(r.serving)
+	for key, route := range r.routes {
+		route.chosen = nil
+		r.routes[key] = route
+	}
+}
+
 func (h *Hub) beginPoll(r *reader, p *poll) error {
 	h.mu.Lock()
 	for key := range r.catalogs {
-		p.previous = append(p.previous, key)
+		// A lender's retirement ends no watch.
+		if !r.lent[key] {
+			p.previous = append(p.previous, key)
+		}
 	}
 	clear(r.catalogs)
+	clear(r.lent)
+	// A lender that stops faster than a cycle is made would keep the watch from ever answering.
+	r.alone = p.discarded > 1
 	h.mu.Unlock()
 	clear(r.serving)
 	clear(r.routes)
@@ -300,6 +371,9 @@ func (h *Hub) planPoll(r *reader, p *poll) (pollStage, error) {
 	if err := r.waitCatalogs(); err != nil {
 		return pollDue, err
 	}
+	if err := h.admitted(r, p.request.Current); err != nil {
+		return pollDue, err
+	}
 	ids, err := identities(p.query.Subjects, r.routes)
 	if err != nil {
 		return pollDue, err
@@ -326,6 +400,16 @@ func (h *Hub) deliverPoll(r *reader, p *poll, answer Answer) {
 			meta.Truncated = signals.Cut(append(meta.Truncated.Causes, signals.CauseBudget)...)
 		}
 	}
+	h.mu.Lock()
+	if p.restart {
+		// A lender stopped since the answer was made: it is not delivered, and is made again.
+		p.restart, p.stage = false, pollDue
+		p.discarded++
+		h.scheduleLocked()
+		h.mu.Unlock()
+		return
+	}
+	h.mu.Unlock()
 	p.elapsed = p.offset()
 	p.last = time.Now()
 	p.due = p.last.Add(p.interval)
@@ -341,7 +425,7 @@ func (h *Hub) deliverPoll(r *reader, p *poll, answer Answer) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.readers[r] {
-		p.stage = pollDue
+		p.stage, p.restart, p.discarded = pollDue, false, 0
 		h.scheduleLocked()
 	}
 }

@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { Seat, Seated, useFrameSeats } from '../PageHeader/line';
+import line from '../PageHeader/line.module.css';
 import styles from './ViewFrame.module.css';
 
 export type ViewFrameProps = {
@@ -23,13 +25,22 @@ export type ViewFrameProps = {
  * the host's `layout: 'pane'`, or a flex column with a definite height); the min-height chain is the kit's, so a view never writes it. The frame owns its 12 px inline inset and
  * the scrollbar's 8 px lane (the shell's one slim scrollbar, always on): the chrome reserves the same lane as the body, so their content ends at the same edge. The parent adds no inline inset (the host's `frame` layout).
  * The header has 12 px under it, or 2 when a strip follows: the strip's own 6 px of air make the 8 px between the header's last line and the faces.
+ * The frame alone owns the space between the chrome and the body and under the body: under a strip the content stands 8 px below it, filling or scrolling, and under the body there are 12 px. A view adds no outer inset of its own.
  *
  * Build a large view with this, not with a scrolling page: put the title, the actions and the tabs in `header` and `tabs`, the active section in `children`. A section that is itself a
  * virtualized table sets `fill` and lets the table scroll; a section that is a document leaves `fill` off and the frame scrolls it. Never nest a second scroller around a section.
  * Props are closed: no `className`, no `style`; `data-*` passes through.
  * @category Page structure
  */
-export function ViewFrame({ header, tabs, label, fill, resetKey, children, ...rest }: ViewFrameProps) {
+export function ViewFrame({
+  header,
+  tabs,
+  label,
+  fill,
+  resetKey,
+  children,
+  ...rest
+}: ViewFrameProps) {
   const body = useRef<HTMLDivElement>(null);
   const chrome = useRef<HTMLDivElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
@@ -45,7 +56,12 @@ export function ViewFrame({ header, tabs, label, fill, resetKey, children, ...re
         element.scrollTop = at?.top ?? 0;
         element.scrollLeft = at?.left ?? 0;
         // The view's content can arrive after the view (a section that renders later): the offset is put back once the body can reach it, unless the person has scrolled in the meantime.
-        if (at !== undefined && at.top > 0 && element.scrollTop < at.top && typeof ResizeObserver !== 'undefined') {
+        if (
+          at !== undefined &&
+          at.top > 0 &&
+          element.scrollTop < at.top &&
+          typeof ResizeObserver !== 'undefined'
+        ) {
           let put = element.scrollTop;
           const sized = new ResizeObserver(() => {
             if (element.scrollTop !== put) {
@@ -93,16 +109,25 @@ export function ViewFrame({ header, tabs, label, fill, resetKey, children, ...re
     const target = sentinel.current;
     const edge = chrome.current;
     // Without an IntersectionObserver (a test) there is no edge.
-    if (!scrolls || root === null || target === null || edge === null || typeof IntersectionObserver === 'undefined') {
+    if (
+      !scrolls ||
+      root === null ||
+      target === null ||
+      edge === null ||
+      typeof IntersectionObserver === 'undefined'
+    ) {
       return undefined;
     }
 
-    const observer = new IntersectionObserver((entries) => {
-      const last = entries[entries.length - 1];
-      if (last !== undefined) {
-        edge.toggleAttribute('data-ov-scrolled', !last.isIntersecting);
-      }
-    }, { root });
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const last = entries[entries.length - 1];
+        if (last !== undefined) {
+          edge.toggleAttribute('data-ov-scrolled', !last.isIntersecting);
+        }
+      },
+      { root },
+    );
     observer.observe(target);
     return () => {
       observer.disconnect();
@@ -110,13 +135,45 @@ export function ViewFrame({ header, tabs, label, fill, resetKey, children, ...re
     };
   }, [scrolls, hasChrome]);
 
+  const { seats, held } = useFrameSeats(true);
   const focusable = tabs === undefined;
-  return (
+  const strip =
+    tabs === undefined ? null : (
+      <div className={styles.tabs} data-ov-part="view-frame-tabs">
+        {tabs}
+      </div>
+    );
+  const frame = (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="view-frame">
       {!hasChrome ? null : (
-        <div ref={chrome} className={styles.chrome} data-ov-part="view-frame-chrome" data-ov-tabs={tabs === undefined ? undefined : ''}>
-          {header === undefined ? null : <div className={styles.header} data-ov-part="view-frame-header">{header}</div>}
-          {tabs === undefined ? null : <div className={styles.tabs} data-ov-part="view-frame-tabs">{tabs}</div>}
+        <div
+          ref={chrome}
+          className={styles.chrome}
+          data-ov-part="view-frame-chrome"
+          data-ov-tabs={tabs === undefined ? undefined : ''}
+          data-ov-line={held ? '' : undefined}
+        >
+          {header === undefined ? null : (
+            <div className={styles.header} data-ov-part="view-frame-header">
+              {header}
+            </div>
+          )}
+          {seats === null ? (
+            strip
+          ) : (
+            <>
+              <div
+                className={held ? line.line : undefined}
+                data-ov-part={held ? 'page-line' : undefined}
+              >
+                <Seat seats={seats} name="start" />
+                {strip}
+                <Seat seats={seats} name="facts" />
+                <Seat seats={seats} name="end" />
+              </div>
+              <Seat seats={seats} name="lead" />
+            </>
+          )}
         </div>
       )}
       <div
@@ -127,17 +184,41 @@ export function ViewFrame({ header, tabs, label, fill, resetKey, children, ...re
         data-ov-view={resetKey}
         role="region"
         aria-label={label}
+        data-ov-scroll-region=""
         tabIndex={focusable && fill !== true ? 0 : undefined}
         onScroll={(event) => {
           // A body with nothing to scroll (the view's content has not arrived, or the view was just shown) holds no offset: its start is not where the person left the view.
-          if (shown.current !== undefined && !(event.currentTarget.clientHeight > 0 && event.currentTarget.scrollHeight <= event.currentTarget.clientHeight)) {
-            left.current.set(shown.current, { top: event.currentTarget.scrollTop, left: event.currentTarget.scrollLeft });
+          if (
+            shown.current !== undefined &&
+            !(
+              event.currentTarget.clientHeight > 0 &&
+              event.currentTarget.scrollHeight <= event.currentTarget.clientHeight
+            )
+          ) {
+            left.current.set(shown.current, {
+              top: event.currentTarget.scrollTop,
+              left: event.currentTarget.scrollLeft,
+            });
           }
         }}
       >
-        {scrolls ? <div ref={sentinel} className={styles.sentinel} aria-hidden="true" data-ov-part="view-frame-sentinel" /> : null}
+        {scrolls ? (
+          <div
+            ref={sentinel}
+            className={styles.sentinel}
+            aria-hidden="true"
+            data-ov-part="view-frame-sentinel"
+          />
+        ) : null}
         {children}
       </div>
     </div>
+  );
+  return seats === null ? (
+    frame
+  ) : (
+    <Seated seats={seats} offered={header !== undefined}>
+      {frame}
+    </Seated>
   );
 }

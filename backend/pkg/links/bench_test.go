@@ -12,7 +12,7 @@ import (
 // The shapes the index is measured at. The Large estate has 266,819 live resources (graph budgets); the first shape is the part of it that declares keys the way BenchmarkIngestWithKeys/estate does,
 // with the conditions of the declarations (a quarter of it: nodes that refer to the instance they run on, service accounts that refer to a role, Ingresses with four keys and Services with two, a security
 // group and a load balancer). A Service holds those keys only when it is of type LoadBalancer, and one of another type holds none, so the Services of the shape are the most that the conditions let the estate hold.
-// The second shape is every resource of it, pods too, each referring to the repository of its images: one key for each distinct repository, and a pod runs few, which is the heaviest shape the plan allows.
+// The second shape is every resource of it, pods too, each referring to the repository and the digest of its image: one key for each distinct repository and one for each distinct digest, of a pod that runs one image.
 const (
 	largeResources = 266_819
 	estateResource = largeResources / 4
@@ -47,7 +47,9 @@ func benchMembers(shape benchShape, from, to int) []graphextract.KeyMember {
 		var keys []graphhistory.Key
 		switch {
 		case shape.pods && i%4 != 0:
-			keys = []graphhistory.Key{refers("oci.repository", fmt.Sprintf("registry.example/team/app-%d", i%400), relUses)}
+			keys = []graphhistory.Key{
+				refers("oci.repository", fmt.Sprintf("registry.example/team/app-%d", i%400), relUses), refers("oci.digest", fmt.Sprintf("sha256:%064x", i%2000), relUses),
+			}
 		case i%8 == 0:
 			keys = []graphhistory.Key{refers("aws.ec2.instance", fmt.Sprintf("i-%017x", i), relRunsOn)}
 		case i%8 == 4:
@@ -74,13 +76,13 @@ func benchBuild(shape benchShape) *Index {
 	}
 	x := New(limits)
 	source := from("estate", "resources", 1)
-	x.Follow(source)
+	x.Follow(source, nil)
 	x.Begin(source, "")
 	const part = 512
 	for start := 0; start < shape.resources; start += part {
 		x.Part(source, "", benchMembers(shape, start, min(start+part, shape.resources)))
 	}
-	x.End(source, "", true, epoch())
+	x.End(source, true, epoch())
 	return x
 }
 

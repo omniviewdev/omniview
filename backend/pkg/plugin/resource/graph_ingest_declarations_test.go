@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -49,6 +50,44 @@ func ingestFactsOfAPod(phase string, restarts float64, icon string) map[string]r
 // ingestPod is a pod on the first node, as a source observes it.
 func ingestPod(open scriptedSourceOpen, name string, labels map[string]string, facts map[string]resourcev2.FactValue) resourcev2.SourceObservation {
 	return ingestObservationFacts(open, name, "uid-"+name, ingestNodeName("node-1"), labels, facts)
+}
+
+// phaseFact says how it is tracked, so that a fact beside it that says so too changes nothing of what Info says.
+func phaseFact() resourcev2.FactField {
+	return resourcev2.FactField{Name: "phase", Kind: resourcev2.FactKindString, Track: resourcev2.FactTrackLatest}
+}
+
+// extraFact is one that the history records nothing of.
+func extraFact() resourcev2.FactField {
+	return resourcev2.FactField{Name: "extra", Kind: resourcev2.FactKindString, Track: resourcev2.FactTrackNone}
+}
+
+// Declarations that the history records nothing of are no part of what is recorded of a type: a fact that is not tracked
+// leaves its source as it was, and the history without a gap.
+func TestAnUntrackedFactDoesNotRestartASource(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newIngestRig(t, resourcev2.QueryScope{})
+		rig.provider.declare("pods", []resourcev2.FactField{phaseFact()}, nil)
+		ingestBaselineOfBoth(t, rig)
+		synctest.Wait()
+		connection := rig.ingest.connection("p1", "conn-1")
+		first, _, before := connection.decided()
+
+		rig.provider.declare("pods", []resourcev2.FactField{phaseFact(), extraFact()}, nil)
+		rig.provider.mu.Lock()
+		declarations := rig.provider.declarations
+		rig.provider.mu.Unlock()
+		rig.provider.set("r2", declarations)
+		for _, held := range rig.ingest.held() {
+			held.wake()
+		}
+		synctest.Wait()
+
+		plan, _, after := connection.decided()
+		require.NotEqual(t, first.revision, plan.revision, "the new catalog was planned")
+		assert.Same(t, before["pods"], after["pods"])
+		assert.Empty(t, rig.sink.of("reset", "pods"))
+	})
 }
 
 // ingestChanged sends a change of the session: the observations are upserted.
@@ -112,6 +151,13 @@ func ingestFlushed(t *testing.T, rig *ingestRig, pods scriptedSourceOpen, marker
 		return slices.ContainsFunc(ingestUpdatesOf(rig.sink, "pods"), func(upsert graphhistory.Upsert) bool { return upsert.Name == marker.Record.Reference.Address.ID })
 	}, 10*time.Second, time.Millisecond, "the update of the marker")
 	return ingestUpdatesOf(rig.sink, "pods")
+}
+
+// ingestPassReported returns once the pass that listed the pods has logged what it left out. A source logs that after the
+// sink has taken the end of the listing, and before the pass that sends a later change.
+func ingestPassReported(t *testing.T, rig *ingestRig, pods scriptedSourceOpen) {
+	t.Helper()
+	ingestFlushed(t, rig, pods, ingestPod(pods, "marker", nil, nil))
 }
 
 func TestIngestRecordsEachLabelAsTheDeclarationOfItsPluginAllows(t *testing.T) {
@@ -327,27 +373,41 @@ func TestIngestRecordsNothingMoreOfATypeFromTheObservationAfterItBecomesSensitiv
 }
 
 // ingestLosePlace makes the session of a type unable to say what changed since the place the ingest last acknowledged: the
-// next pass lists the type again.
-func ingestLosePlace(rig *ingestRig, typ string) {
-	rig.ctrl.sources.mu.Lock()
-	defer rig.ctrl.sources.mu.Unlock()
-	for _, interest := range rig.ctrl.sources.interests {
-		if interest.read != nil && interest.session != nil && interest.session.target.Type == typ {
+// next pass lists the type again. The sink is told inside a pass, which stores its place as it ends, so a test that has
+// seen the listing waits for that end: a place lost before it would be stored over.
+func ingestLosePlace(t *testing.T, rig *ingestRig, typ string) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		rig.ctrl.sources.mu.Lock()
+		var interests []*sourceInterest
+		for _, interest := range rig.ctrl.sources.interests {
+			if interest.read != nil && interest.session != nil && interest.session.target.Type == typ {
+				interests = append(interests, interest)
+			}
+		}
+		// A read that ends takes the session's lock and then this one.
+		rig.ctrl.sources.mu.Unlock()
+		lost := false
+		for _, interest := range interests {
 			interest.session.mu.Lock()
-			interest.read.baseline = sourceReadWatermark{epoch: "another", revision: 7}
+			if interest.read.active == nil && interest.read.baseline == interest.session.readWatermarkLocked() {
+				interest.read.baseline = sourceReadWatermark{epoch: "another", revision: 7}
+				lost = true
+			}
 			interest.session.mu.Unlock()
 		}
-	}
+		return lost
+	}, 10*time.Second, time.Millisecond, "the pass of the "+typ+" ends")
 }
 
 func TestIngestOpensNoVersionForFactsKeptAsLastKnownWhenItListsATypeAgain(t *testing.T) {
-	for name, relist := range map[string]func(rig *ingestRig, pods scriptedSourceOpen){
-		"the session lost its place": func(rig *ingestRig, pods scriptedSourceOpen) {
-			ingestLosePlace(rig, "pods")
+	for name, relist := range map[string]func(t *testing.T, rig *ingestRig, pods scriptedSourceOpen){
+		"the session lost its place": func(t *testing.T, rig *ingestRig, pods scriptedSourceOpen) {
+			ingestLosePlace(t, rig, "pods")
 			// What makes the ingest look again is a change, and it is one of the phase of another pod.
 			ingestChanged(pods, ingestPod(pods, "pod-3", nil, ingestFactsOfAPod("Failed", 7, "")))
 		},
-		"the history asked for the type to be listed again": func(rig *ingestRig, _ scriptedSourceOpen) {
+		"the history asked for the type to be listed again": func(_ *testing.T, rig *ingestRig, _ scriptedSourceOpen) {
 			rig.sink.emit(graphhistory.Event{Kind: graphhistory.EventRelist, Population: graphhistory.Population{Environment: "env-1", Type: "pods", Scope: ""}, Relist: graphhistory.RelistStale, Err: nil})
 		},
 	} {
@@ -369,7 +429,7 @@ func TestIngestOpensNoVersionForFactsKeptAsLastKnownWhenItListsATypeAgain(t *tes
 			sent := ingestFlushed(t, rig, pods, ingestPod(pods, "pod-9", nil, ingestFactsOfAPod("Running", 0, "")))
 			require.Len(t, sent, 1)
 
-			relist(rig, pods)
+			relist(t, rig, pods)
 			rig.waitFrames(t, "the type is listed again", func(sink *ingestSink) bool { return len(sink.of("end", "pods")) == 2 })
 
 			// The listing names every pod, and says of the ones whose counters moved what the history holds.
@@ -404,7 +464,7 @@ func TestIngestSendsAMemberThatChangedWhileNothingWasObservedAsItIsNow(t *testin
 	})
 
 	// While nothing is observed the phase of a pod changes, and the counter of another moves.
-	ingestLosePlace(rig, "pods")
+	ingestLosePlace(t, rig, "pods")
 	ingestChanged(pods, ingestPod(pods, "pod-1", map[string]string{"app": "web"}, ingestFactsOfAPod("Running", 9, "")), ingestPod(pods, "pod-3", nil, ingestFactsOfAPod("Failed", 4, "")))
 	rig.waitFrames(t, "the type is listed again", func(sink *ingestSink) bool { return len(sink.of("end", "pods")) == 2 })
 

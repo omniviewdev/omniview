@@ -197,6 +197,13 @@ func (r *registry) takeReachesLocked(now time.Time) ([]reachWork, time.Time) {
 		case now.Before(e.retryAt):
 			kept = append(kept, e)
 			retry = sooner(retry, e.retryAt)
+		case e.principal.Kind() == invocation.KindPlugin:
+			// Never ask the plugin for a catalog from a pump worker. Its
+			// next slotted read will refresh the index under its own deadline.
+			e.dirty, e.retryAt = false, time.Time{}
+			for _, w := range e.watches {
+				r.wakeLocked(w)
+			}
 		case e.computing || r.reaching >= MaxReachWorkers:
 			kept = append(kept, e)
 		default:
@@ -309,7 +316,9 @@ func (r *registry) applyReachedLocked(now time.Time) {
 		}
 		e.resolved, e.backoff = done.generation, 0
 		e.applied++
+		r.applyLiveLocked(e, done.reach)
 		changed := r.reindexLocked(e, done.reach, done.signature)
+		r.replayTicksLocked(e)
 		r.retryPartialLocked(e)
 		if e.deferred != nil {
 			r.replayLocked(e, changed)
@@ -377,7 +386,8 @@ func (r *registry) replayLocked(e *entry, changed bool) {
 	}
 }
 
-// A key change is coarser than a history commit. Coalesce it independently; it never spends a data interval.
+// Live graph changes are coarser than history commits. Coalesce them
+// independently; they never spend a data interval.
 const linkInterval = time.Second
 
 type linkWork struct {
@@ -459,10 +469,13 @@ func (r *registry) publishLinksLocked(work []linkWork, now time.Time) {
 }
 
 func (work *linkWork) forWatch(order uint64) *linkBatch {
-	var keys []access.Key
+	var keys []liveKey
 	for _, mark := range work.marks {
 		if order <= mark.order {
-			keys = append(keys, mark.key)
+			keys = append(keys, liveKey{key: mark.key, cause: resetLinks})
+		}
+		if order <= mark.liveOrder && work.e.reads(mark.key) {
+			keys = append(keys, liveKey{key: mark.key, cause: resetLive})
 		}
 	}
 	if len(keys) == 0 {
@@ -494,28 +507,78 @@ func (b *linkBatch) merged(previous *linkBatch) *linkBatch {
 	return &linkBatch{keys: keys}
 }
 
-func (b *linkBatch) permitted(ctx context.Context, e *entry) bool {
+func (b *linkBatch) permitted(ctx context.Context, e *entry, policy *access.Policy) bool {
 	if !permitsRoot(ctx, e.admission, e.changes.Root) {
 		return false
 	}
-	return slices.ContainsFunc(b.keys, func(key access.Key) bool { return permitsConnection(ctx, e.admission, key) })
+	return slices.ContainsFunc(b.keys, func(origin liveKey) bool {
+		if origin.cause == resetLive && !policy.Permits(e.admission.Principal(), access.HostKey()) {
+			return false
+		}
+		return permitsConnection(ctx, e.admission, origin.key)
+	})
 }
 
-func (b *linkBatch) readable(reach access.Reach, root *WatchRoot) bool {
-	return (root == nil || readsConnection(reach, rootKey(root))) &&
-		slices.ContainsFunc(b.keys, func(key access.Key) bool { return readsConnection(reach, key) })
+// Check each origin against the current reach, not the union of every origin
+// in the batch: losing one connection must not disclose its live reset through
+// an unrelated key change that remains readable. A read is told of findings only
+// when it is the person's own, for a watch that asked.
+func (b *linkBatch) readable(reach access.Reach, root *WatchRoot, findings bool) resets {
+	if root != nil && !readsConnection(reach, rootKey(root)) {
+		return 0
+	}
+	var causes resets
+	for _, origin := range b.keys {
+		if origin.cause == resetLinks {
+			if readsConnection(reach, origin.key) {
+				return resetLinks // A link reset takes precedence and also refreshes the picture.
+			}
+		} else if findings && readsConnection(reach, origin.key) {
+			causes = resetLive
+		}
+	}
+	if causes == resetLive && root != nil {
+		// A connection that is not recorded is served live, and checks judge it: only a refusal hides the root.
+		if _, why := reach.Ref(root.Target.PluginID, root.Target.Route, *root.Target.Reference); !readsReason(why) {
+			return 0
+		}
+	}
+	return causes
 }
 
 // A batch already published can still be waiting for a read, a watch interval or an outbox.
 func (b *linkBatch) retained(e *entry) *linkBatch {
-	if b == nil || !b.readable(e.reach, e.changes.Root) {
+	if b == nil {
 		return nil
 	}
-	denied := func(key access.Key) bool { return !e.reads(key) }
-	if !slices.ContainsFunc(b.keys, denied) {
+	if root := e.changes.Root; root != nil && !e.reads(rootKey(root)) {
+		return nil
+	}
+	return b.without(func(origin liveKey) bool {
+		return !e.reads(origin.key)
+	})
+}
+
+// A read without the window's stamp cannot see or consume a private mark.
+func (b *linkBatch) unread(findings bool) *linkBatch {
+	if findings {
+		return nil
+	}
+	return b.without(func(origin liveKey) bool { return origin.cause != resetLive })
+}
+
+func (b *linkBatch) without(drop func(liveKey) bool) *linkBatch {
+	if b == nil || !slices.ContainsFunc(b.keys, drop) {
 		return b
 	}
-	return &linkBatch{keys: slices.DeleteFunc(slices.Clone(b.keys), denied)}
+	if len(b.keys) == 1 {
+		return nil
+	}
+	keys := slices.DeleteFunc(slices.Clone(b.keys), drop)
+	if len(keys) == 0 {
+		return nil
+	}
+	return &linkBatch{keys: keys}
 }
 
 // stateLocked puts state on a watch: it holds it until a read takes it, and tells the watch when it is told of things.
@@ -565,7 +628,9 @@ func (r *registry) dueEntriesLocked(now time.Time) ([]*peekWork, time.Time, bool
 		case !e.interested():
 			// The mark goes before the entry is read, so that a commit that comes after the read marks it again and is not lost.
 			e.marked = false
-		case e.changes.Root == nil:
+		case e.changes.Root == nil || e.principal.Kind() == invocation.KindPlugin:
+			// A node-only peek would miss runs touching the neighbourhood of a plugin.
+			// Let the pooled stream read intersect both feeds with the walk.
 			e.marked, e.last = false, now
 			r.touchLocked(e)
 		case r.touchResetsLocked(e):
@@ -680,7 +745,30 @@ func (r *registry) peek(ctx context.Context, work *peekWork) peekDone {
 	}
 	// The page is dropped. What it says is that something changed, and a page that has more says it too.
 	changed := len(out.Nodes)+len(out.Links)+len(out.Keys) > 0 || out.Next != ""
+	// A page's feed is told of runs too, and a run can change nothing of the neighbourhood: one is looked for among what the walk holds.
+	if !changed && work.e.changes.Recorded {
+		if changed, err = r.ran(ctx, work, query); err != nil {
+			return peekDone{work: work, changed: false, settled: "", err: err}
+		}
+	}
 	return peekDone{work: work, changed: changed, settled: out.Settled, err: nil}
+}
+
+// ran says whether a run of an action touched the neighbourhood of the entry after what it last read, and says nothing of the run.
+func (r *registry) ran(ctx context.Context, work *peekWork, walk graphhistory.ChangesQuery) (bool, error) {
+	c := r.hub.begin(OperationWatch, work.e.principal, work.walk.Target, options{targets: nil, size: false, person: false, stubs: false, recorded: false, detail: DetailTrimmed, anchor: nil})
+	c.root, c.reach = work.root, work.reach
+	// The walk admits each neighbour, as the window that holds the entry.
+	scope := c.changeScope(work.e.admission)
+	var page graphhistory.ChangesResult
+	if err := scope.prepare(ctx, &walk, &page, true); err != nil {
+		return false, err
+	}
+	feed, err := scope.runPage(ctx, graphhistory.PopulationActionRunsQuery{Populations: scope.runPopulations(), From: walk.From, To: "", Limit: 1, Cursor: "", Allow: walk.Allow}, 0)
+	if err != nil {
+		return false, err
+	}
+	return len(feed.out.Runs) != 0 || feed.out.Next != "", nil
 }
 
 // applyPeeksLocked puts what the reads said on the entries. A read that was made for a reach that the entry no longer has says nothing of it.
@@ -729,7 +817,7 @@ func (r *registry) dueWatchesLocked(now time.Time) time.Time {
 		}
 		bits := w.nudge
 		if w.entry != nil && w.entry.suspended() {
-			bits &^= flagData | flagLinks
+			bits &^= flagData | flagLinks | flagLive
 			if bits == 0 {
 				kept = append(kept, w)
 				continue
@@ -747,7 +835,7 @@ func (r *registry) dueWatchesLocked(now time.Time) time.Time {
 		if w.notify {
 			r.tellLocked(w, Nudge{
 				Token: w.token, Data: bits&flagData != 0, Recording: bits&flagRecording != 0, Record: bits&flagRecord != 0, Ended: "",
-			}, links)
+			}, links, bits&flagLive != 0)
 		}
 		w.nudge &^= bits
 		w.queued, w.last = w.nudge != 0, now

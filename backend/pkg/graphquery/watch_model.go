@@ -36,6 +36,10 @@ type WatchRequest struct {
 	// Cursor continues a watch that ended, or one that another caller held: the cursor that a delta of a watch of the same changes, for the same principal, gave. The watch
 	// then begins where that watch left off, and its first nudge says so at once. It is empty for a watch that begins now. A watch with no changes part takes none.
 	Cursor string `json:"cursor"`
+	// Findings asks to be told, by a reset (see [ResetLive]), when the open findings of what the watch follows changed: they are the person's own to see, so only a window of
+	// the host that the transport authenticated is granted it, and any other caller is taken for one that did not ask. It is no detail of the runs a read is told: a feed that
+	// reads trimmed is told the same, and a watch that does not ask is never told. It is part of what an entry shares, so that watches that differ in it share none.
+	Findings bool `json:"findings"`
 }
 
 // WatchChanges says what a watch follows of the history: the populations that the caller may read of some connections, which the watch follows as the reach changes, or, with a
@@ -46,6 +50,12 @@ type WatchChanges struct {
 	Connections []WatchConnection `json:"connections"`
 	// Root follows the neighbourhood of one resource instead of the whole of the connections.
 	Root *WatchRoot `json:"root,omitempty"`
+	// Links is which links the read that the watch serves crosses, a host-only choice and no wire option: with [LinksAll] a change of the live key index is matched against the weak rules
+	// as well as the strong ones. Any other value follows the strong rules.
+	Links LinkMode `json:"-"`
+	// Recorded says that the watch follows what the history records and nothing else, a host-only choice and no wire option: it takes no live interest, so no source is opened for a population that
+	// the history does not record. A watch of a root tells the runs that touched its neighbourhood too, which the history records. The host sets it for the feeds that a plugin's page binds.
+	Recorded bool `json:"-"`
 }
 
 // WatchConnection names a connection of a plugin, and may narrow it to some of its resource types, and to some of their scopes. Each type counts as a connection against MaxWatchTargets.
@@ -120,6 +130,9 @@ const (
 	// ResetLinks means the host's live key index changed what it holds of a connection the watch reads, in keys of a kind that a link the watch follows is joined through, or how far
 	// the index knows a list: links that no history holds opened or closed, and no delta can hold them. The watcher reads again what it follows.
 	ResetLinks ResetCause = "links"
+	// ResetLive means that what the host reads beside the history changed, and no history holds what: a population that the history does not record, and that the watch follows in the source the host keeps open for it,
+	// changed there, or the open findings of a node that the watch follows did. The watcher reads again what it follows. Neither the nudge nor the delta carries the change.
+	ResetLive ResetCause = "live"
 	// ResetUnavailable means the history became unavailable, or became available again: off, closed, or failed.
 	ResetUnavailable ResetCause = "unavailable"
 )
@@ -169,9 +182,8 @@ type RunChange struct {
 	RunID     string `json:"runID"`
 	ActionID  string `json:"actionID"`
 	ActorKind string `json:"actorKind"`
-	// SessionLabel and ParamsHash are empty for a caller that is not shown the whole of a run.
+	// SessionLabel is empty for a caller that is not shown the whole of a run.
 	SessionLabel string  `json:"sessionLabel"`
-	ParamsHash   string  `json:"paramsHash"`
 	Started      Instant `json:"started"`
 	Finished     Instant `json:"finished"`
 	Outcome      string  `json:"outcome"`
@@ -281,6 +293,7 @@ const (
 	flagRecording
 	flagRecord
 	flagLinks
+	flagLive
 	flagsState = flagRecording | flagRecord
 )
 
@@ -310,6 +323,7 @@ const (
 	resetOverflow
 	resetUnavailable
 	resetLinks
+	resetLive
 )
 
 func (c ResetCause) bit() resets {
@@ -328,6 +342,8 @@ func (c ResetCause) bit() resets {
 		return resetUnavailable
 	case ResetLinks:
 		return resetLinks
+	case ResetLive:
+		return resetLive
 	}
 	return 0
 }
@@ -336,7 +352,7 @@ func (c ResetCause) bit() resets {
 // everything it follows, so the others are told with it.
 //
 //nolint:gochecknoglobals // A fixed order that nothing writes.
-var resetOrder = [...]ResetCause{ResetCleared, ResetUnavailable, ResetReach, ResetRules, ResetExpired, ResetOverflow, ResetLinks}
+var resetOrder = [...]ResetCause{ResetCleared, ResetUnavailable, ResetReach, ResetRules, ResetExpired, ResetOverflow, ResetLinks, ResetLive}
 
 // causeOf is the cause a read reports for the causes it holds: the first of resetOrder.
 func (s resets) causeOf() ResetCause {
@@ -452,7 +468,7 @@ func (c *WatchChanges) targets() []invocation.Target {
 }
 
 // key writes what two watches must share to share an entry, as text that no two requests write alike: each text with its length, each list with its count.
-func (c *WatchChanges) key(rk reachKey, detail Detail) string {
+func (c *WatchChanges) key(rk reachKey, detail Detail, findings bool) string {
 	var text strings.Builder
 	write := func(values ...string) {
 		for _, value := range values {
@@ -467,6 +483,21 @@ func (c *WatchChanges) key(rk reachKey, detail Detail) string {
 	}
 	write(rk.facts()...)
 	count(int(detail))
+	if findings {
+		count(1)
+	} else {
+		count(0)
+	}
+	if c.Links == LinksAll {
+		count(1)
+	} else {
+		count(0)
+	}
+	if c.Recorded {
+		count(1)
+	} else {
+		count(0)
+	}
 	count(len(c.Connections))
 	for i := range c.Connections {
 		connection := &c.Connections[i]

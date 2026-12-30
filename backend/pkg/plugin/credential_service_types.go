@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
@@ -29,7 +30,7 @@ import (
 //
 // What it cannot do, and nothing in Go can: Wails writes the arguments of every call that it binds to its own log at the debug
 // level, as the page sent them, before this type sees them (docs/development-audit-gateway.md, "What is not covered"). The host
-// never sets the level of that log (main.go leaves application.Options.LogLevel and Logger alone), and a test fails when it does.
+// never sets the level of that log (backend/host leaves application.Options.LogLevel and Logger alone), and a test fails when it does.
 // That log writes the result of a call as well as its arguments, so the guard has a second reason (B-34): a value that must not outlive the
 // press that asked for it, such as the key of a Secret that the page reveals through callAction (packages/omniviewdev-runtime/src/ui/callAction.ts),
 // is in the result of the binding call that carries it, though no type of this file holds it.
@@ -103,6 +104,18 @@ type CredentialStoreStatus struct {
 	Reason StoredReason `json:"reason"`
 	// Recovery says whether the cause clears by itself (retry) or needs a person (user), and is none when the store is usable.
 	Recovery StoreRecovery `json:"recovery"`
+	// Advice is what the keystore of the platform says is missing while the store cannot be used, a fixed sentence for a person,
+	// or empty. It is told in place of the words of the reason.
+	Advice string `json:"advice,omitempty"`
+	// Unrevoked and UnrevokedUntil are told only by the answer of ResetCredentialStore, and are empty in every other status: how many leases of
+	// issuers that revoke the host could not confirm revoked before it erased the store, which are no longer recorded and which nothing asks
+	// the issuer to revoke, and the latest instant that one of them can be valid at its service (nothing, when none is known). Unrevocable and
+	// UnrevocableUntil are the same of the leases that could never be revoked (the issuer states that it cannot revoke them, or the host gave
+	// up on them), which Unrevoked does not count: they can be valid until they expire all the same.
+	Unrevoked        int        `json:"unrevoked,omitempty"`
+	UnrevokedUntil   *time.Time `json:"unrevokedUntil,omitempty"`
+	Unrevocable      int        `json:"unrevocable,omitempty"`
+	UnrevocableUntil *time.Time `json:"unrevocableUntil,omitempty"`
 }
 
 // CredentialStoreErasure is what a person asks ResetCredentialStore to erase. It has one value, which names all of it, so that a call

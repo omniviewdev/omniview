@@ -18,6 +18,14 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 import * as $models from "./models.js";
 
 /**
+ * Change gives an open view of a union binding other connections. Those that stay are not read again and keep their views, and those that gave no rows are tried again: the binding that the
+ * view has asks for that alone. A binding of another type, scope or representation is refused: it is another list. Nothing is connected.
+ */
+export function Change(id: string, binding: string): $CancellablePromise<void> {
+    return $Call.ByID(509433345, id, binding);
+}
+
+/**
  * Close closes one of the window's views. An id that is none, or another window's, is no error and no effect.
  */
 export function Close(id: string): $CancellablePromise<void> {
@@ -28,6 +36,9 @@ export function Close(id: string): $CancellablePromise<void> {
  * Open opens one view of a binding for the calling window. The binding is read strictly: a member it does not define, a member of another source, a value over a cap is refused as
  * INVALID_REQUEST naming the field, and a source that no arm serves (or that the format only reserves) is refused as UNSUPPORTED. A projection that names fields for a source that
  * delivers no records is refused too.
+ * 
+ * A window that no longer wants the view cancels the call, which ends ctx: the arm stops what it does for it. An answer that was already on its way is lost with the call, and the window never
+ * learns the id to close: a view that its window has not asked to sync within [HiddenPause] is closed, as that of a hidden panel is.
  */
 export function Open(request: $models.OpenRequest): $CancellablePromise<$models.Opened> {
     return $Call.ByID(2345572845, request).then(($result: any) => {
@@ -47,8 +58,11 @@ export function Pull(ids: string[], since: { [_ in string]?: string }): $Cancell
 
 /**
  * Refresh reads the upstream of one of the window's views again. Every reader of the upstream is told the new snapshot: one read serves them all.
+ * 
+ * It answers when the host has taken the request. The read goes on, and what the view told of the read before may still reach the window: where the answer is above zero, the verdict
+ * that answers this request is the first status of the view that carries it, or a later mark (HostSourceStatus.Answers). Zero is an arm that marks no answer.
  */
-export function Refresh(id: string): $CancellablePromise<void> {
+export function Refresh(id: string): $CancellablePromise<number> {
     return $Call.ByID(1842359312, id);
 }
 
@@ -60,7 +74,8 @@ export function Sync(id: string): $CancellablePromise<void> {
 }
 
 /**
- * Visible tells the host that the panel of one of the window's views is shown or hidden.
+ * Visible tells the host that the panel of one of the window's views is shown or hidden. The host closes the view of a panel that stays hidden for [HiddenPause], in every arm, and tells nobody:
+ * the call that says the panel is shown again, or any other on that view, answers not found, as for every view that is gone.
  */
 export function Visible(id: string, visible: boolean): $CancellablePromise<void> {
     return $Call.ByID(3112964653, id, visible);

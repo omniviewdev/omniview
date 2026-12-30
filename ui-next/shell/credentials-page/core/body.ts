@@ -1,5 +1,6 @@
 import type { ResetOutcome } from './reset';
-import type { PanelTone, Row, StorePanel } from './types';
+import { resetLossSaid } from './revocations';
+import type { PanelTone, ResetLoss, Row, StorePanel } from './types';
 import { PAGE, RESET } from './words';
 
 // What the main area of the page is: the list, its skeleton while the first read is on its way, or ONE centred panel (a glyph, a title, one short line and, if there is one, the action that leads out of it) when there is no list to draw: the store
@@ -9,7 +10,17 @@ import { PAGE, RESET } from './words';
 export type PanelAction = 'retry' | 'stop' | 'reset' | 'new';
 
 export type Panel = {
-  readonly id: 'store' | 'reset' | 'resetFailed' | 'waiting' | 'stopped' | 'unreachable' | 'unlisted' | 'plugins' | 'empty' | 'failed';
+  readonly id:
+    | 'store'
+    | 'reset'
+    | 'resetFailed'
+    | 'waiting'
+    | 'stopped'
+    | 'unreachable'
+    | 'unlisted'
+    | 'plugins'
+    | 'empty'
+    | 'failed';
   readonly tone: PanelTone;
   readonly title: string;
   /** One short line, or empty. */
@@ -23,7 +34,10 @@ export type Panel = {
   readonly commands: boolean;
 };
 
-export type Body = { readonly kind: 'loading' } | { readonly kind: 'list' } | { readonly kind: 'panel'; readonly panel: Panel };
+export type Body =
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'list' }
+  | { readonly kind: 'panel'; readonly panel: Panel };
 
 export type BodyFacts = {
   /** The first read has ended, whatever it came to. */
@@ -40,12 +54,34 @@ export type BodyFacts = {
   readonly cancelled: boolean;
   /** How the last reset a person confirmed ended, until a person asks for a read. */
   readonly reset: ResetOutcome | undefined;
+  /** What that reset could not revoke, where it says so. */
+  readonly resetLoss: ResetLoss | undefined;
   readonly rows: readonly Row[];
 };
 
-const panel = (id: Panel['id'], tone: PanelTone, words: { readonly title: string; readonly hint?: string }, action: PanelAction | undefined, extra?: { readonly line?: string; readonly reason?: string; readonly recovery?: Panel['recovery']; readonly commands?: boolean }): Body => ({
+const panel = (
+  id: Panel['id'],
+  tone: PanelTone,
+  words: { readonly title: string; readonly hint?: string },
+  action: PanelAction | undefined,
+  extra?: {
+    readonly line?: string;
+    readonly reason?: string;
+    readonly recovery?: Panel['recovery'];
+    readonly commands?: boolean;
+  },
+): Body => ({
   kind: 'panel',
-  panel: { id, tone, title: words.title, line: extra?.line ?? words.hint ?? '', action, reason: extra?.reason ?? '', recovery: extra?.recovery ?? 'none', commands: extra?.commands ?? false },
+  panel: {
+    id,
+    tone,
+    title: words.title,
+    line: extra?.line ?? words.hint ?? '',
+    action,
+    reason: extra?.reason ?? '',
+    recovery: extra?.recovery ?? 'none',
+    commands: extra?.commands ?? false,
+  },
 });
 
 export function bodyOf(facts: BodyFacts): Body {
@@ -69,12 +105,29 @@ export function bodyOf(facts: BodyFacts): Body {
     return panel('resetFailed', 'error', RESET.failed, 'reset');
   }
 
-  if (facts.reset === 'done' && !facts.statusFailed && rows.length === 0 && (store === undefined || store.recovery === 'build')) {
-    return panel('reset', 'info', RESET.done, undefined, { commands: true });
+  if (
+    facts.reset === 'done' &&
+    !facts.statusFailed &&
+    rows.length === 0 &&
+    (store === undefined || store.recovery === 'build')
+  ) {
+    const lost = facts.resetLoss;
+    return lost === undefined
+      ? panel('reset', 'info', RESET.done, undefined, { commands: true })
+      : panel('reset', 'warning', RESET.done, undefined, {
+          commands: true,
+          line: `${RESET.done.hint} ${resetLossSaid(lost)}`,
+        });
   }
 
   if (store !== undefined) {
-    return panel('store', store.tone, { title: store.title }, store.recovery === 'clears' ? 'retry' : store.resettable ? 'reset' : undefined, { line: store.line, reason: store.reason, recovery: store.recovery });
+    return panel(
+      'store',
+      store.tone,
+      { title: store.title },
+      store.recovery === 'clears' ? 'retry' : store.resettable ? 'reset' : undefined,
+      { line: store.line, reason: store.reason, recovery: store.recovery },
+    );
   }
 
   if (facts.statusFailed && credentials.length === 0) {
@@ -95,7 +148,9 @@ export function bodyOf(facts: BodyFacts): Body {
       return panel('failed', 'error', PAGE.failed, 'retry', { line: problems[0]?.note ?? '' });
     }
 
-    return problems.length === 0 ? panel('empty', 'info', PAGE.empty, 'new', { commands: true }) : { kind: 'list' };
+    return problems.length === 0
+      ? panel('empty', 'info', PAGE.empty, 'new', { commands: true })
+      : { kind: 'list' };
   }
 
   return { kind: 'list' };

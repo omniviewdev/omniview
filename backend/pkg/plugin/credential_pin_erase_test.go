@@ -45,10 +45,10 @@ func TestTheResetOfTheCredentialStoreEndsEveryPin(t *testing.T) {
 	b := &f.pm.credentialBinds
 	require.NoError(t, b.admitTarget(t.Context(), f.use(connection, pinOrigins(t, "https://one.example.test:6443")), id, nil, true))
 
-	begun, err := f.pm.ResetCredentialStore(t.Context())
+	reset, err := f.pm.ResetCredentialStore(t.Context())
 
 	require.NoError(t, err)
-	require.True(t, begun)
+	require.True(t, reset.Began)
 	b.mu.Lock()
 	pins := len(b.pins)
 	b.mu.Unlock()

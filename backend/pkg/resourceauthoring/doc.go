@@ -11,9 +11,7 @@
 //
 // Units. Every offset on the wire is a zero-based, half-open UTF-8 byte offset
 // into the exact source of the request's document revision (unit "utf8-byte").
-// The CEL parser reports Unicode scalar offsets and browser editors count
-// UTF-16 code units; units.go converts between all three against an exact
-// source and rejects offsets that split a scalar or a surrogate pair.
+// An offset that splits a scalar is rejected, never clamped.
 //
 // Parser context. A tolerant lexer only delimits tokens and operand chains. The
 // grammatical role of the cursor (member, index, value, operator or expression

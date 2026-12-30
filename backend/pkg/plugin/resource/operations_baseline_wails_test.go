@@ -69,7 +69,7 @@ func newActionBaselineWailsFixture(ctx context.Context, t *testing.T, catalog sd
 	})
 	return actionBaselineWailsFixture{
 		owner: owner, other: other, resource: &ServiceWrapper{Ctrl: ctrl, Realm: windows.WindowRealm, MutationWindows: windows},
-		actions:  actions.NewService(ctrl, windows, nil),
+		actions:  actions.NewService(ctrl, windows, nil, actions.NewHostCatalog()),
 		activity: &hostactivity.FrontendService{Service: service, Realm: windows.WindowRealm}, wire: wire, events: events,
 		complete: complete, activityChanged: activityChanged,
 	}
@@ -110,7 +110,7 @@ func (f actionBaselineWailsFixture) warm(t *testing.T, descriptor sdkaction.Desc
 		Scope: []sdkresource.ScopeEntry{{Dimension: "namespace", Value: "baseline"}}, Representation: representation,
 	})
 	require.NoError(t, err)
-	catalogRoute := actions.CatalogRoute(resolved.Route)
+	catalogRoute := actions.CatalogRoute{Connection: resolved.Route.Connection, Owner: ""}
 	menu, err := f.actions.ListPinned(f.owner, actionBaselinePlugin, catalogRoute, actionBaselineType)
 	require.NoError(t, err)
 	var options []struct {
@@ -152,7 +152,7 @@ func (f actionBaselineWailsFixture) requireTracked(ctx context.Context, t *testi
 	_, err = f.activity.Attach(f.owner, sub.ID)
 	require.NoError(t, err)
 	input := sdkactivity.StartResourceActionRequest{
-		PluginID: actionBaselinePlugin, Request: request, Presentation: sdkactivity.Presentation{Title: request.ExpectedDescriptor.Label},
+		PluginID: actionBaselinePlugin, Request: request, Presentation: sdkresource.ActivityPresentation{Title: request.ExpectedDescriptor.Label},
 		TargetID: resolved.TargetID, Representation: resolved.Representation,
 	}
 	encoded := encodeActionBaselineWails(t, input)

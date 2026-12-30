@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { dataAttributes } from '../../shared/dataAttributes';
+import type { IdentityRef } from '../../shared/identityRef';
 import { FacetLabel, type FacetVisual } from '../FacetLabel';
 import { Icon } from '../Icon';
 import { tip } from '../TooltipHost';
@@ -14,8 +15,11 @@ type RowProps = {
   readonly size: number;
   readonly label: string;
   readonly description: string | undefined;
+  /** Whether the second line is in the code face. Default true. */
+  readonly mono?: boolean | undefined;
   /** What stands before the label: a glyph in a hue, or the identity's own image. */
   readonly visual?: FacetVisual | undefined;
+  readonly identity?: IdentityRef | undefined;
   /** Why the option cannot be chosen: the row is unavailable, says this in its second line in the place of its description, and has it as its tooltip. */
   readonly reason: string | undefined;
   readonly countLabel?: string | undefined;
@@ -31,7 +35,23 @@ type RowProps = {
  * One option of the list. It takes only plain values, and holds no handler of its own (the list has one for every row), so a change of the
  * choice renders only the rows whose own values changed: the one that was chosen or left, and the one that was active and the one that is.
  */
-export const OptionRow = memo(function OptionRow({ id, index, size, label, description, visual, reason, countLabel, checkable, single, selected, active, clip }: RowProps) {
+export const OptionRow = memo(function OptionRow({
+  id,
+  index,
+  size,
+  label,
+  description,
+  mono = true,
+  visual,
+  identity,
+  reason,
+  countLabel,
+  checkable,
+  single,
+  selected,
+  active,
+  clip,
+}: RowProps) {
   const detail = reason ?? description;
   return (
     <div
@@ -50,20 +70,38 @@ export const OptionRow = memo(function OptionRow({ id, index, size, label, descr
       aria-setsize={size}
     >
       <span className={styles.body}>
-        <span className={styles.label} data-ov-part="option-label" data-ov-clip={clip ? '' : undefined}>
-          {visual === undefined ? label : <FacetLabel visual={visual}>{label}</FacetLabel>}
+        <span
+          className={styles.label}
+          data-ov-part="option-label"
+          data-ov-clip={clip ? '' : undefined}
+        >
+          {visual === undefined && identity === undefined ? (
+            label
+          ) : (
+            <FacetLabel visual={visual} identity={identity}>
+              {label}
+            </FacetLabel>
+          )}
         </span>
         {detail === undefined ? null : (
           <>
             {' '}
-            <span className={styles.description} data-ov-clip={clip ? '' : undefined}>{detail}</span>
+            <span
+              className={styles.description}
+              data-ov-face={mono ? undefined : 'ui'}
+              data-ov-clip={clip ? '' : undefined}
+            >
+              {detail}
+            </span>
           </>
         )}
       </span>
       {countLabel === undefined ? null : (
         <>
           {' '}
-          <span className={styles.count} data-ov-part="option-count">{countLabel}</span>
+          <span className={styles.count} data-ov-part="option-count">
+            {countLabel}
+          </span>
         </>
       )}
       {checkable ? (

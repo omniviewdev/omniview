@@ -3,7 +3,18 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SWEEP_WIDTHS, giantFigures, layoutBytesPerLine, sweepFigures } from './wrapFigures.mjs';
 
-const step = (phase, rebuildMs, overrides = {}) => ({ phase, px: 800, columns: 100, rebuildMs, intervals: [16.7, 16.7], work: [1, 2], first: { n: 42 }, following: phase === 'end', atEnd: phase === 'end', ...overrides });
+const step = (phase, rebuildMs, overrides = {}) => ({
+  phase,
+  px: 800,
+  columns: 100,
+  rebuildMs,
+  intervals: [16.7, 16.7],
+  work: [1, 2],
+  first: { n: 42 },
+  following: phase === 'end',
+  atEnd: phase === 'end',
+  ...overrides,
+});
 
 test('SWEEP_WIDTHS: ten widths, each one different from the one before it (and from the 1,390 px the stage starts at)', () => {
   assert.equal(SWEEP_WIDTHS.length, 10);
@@ -36,15 +47,28 @@ test('sweepFigures: a scrolled-back step that shows no first line did not keep i
 });
 
 test('giantFigures: the row is bounded when the text in the DOM is no more than the characters of its rows and the control', () => {
-  const bounded = giantFigures({ rowTextLength: 6_200, bodyTextLength: 6_000, columns: 120, cap: 50 });
+  const bounded = giantFigures({
+    rowTextLength: 6_200,
+    bodyTextLength: 6_000,
+    columns: 120,
+    cap: 50,
+  });
   assert.equal(bounded.limit, 50 * 120);
   assert.equal(bounded.bounded, true);
-  assert.equal(giantFigures({ rowTextLength: 1_048_700, bodyTextLength: 1_048_576, columns: 120, cap: 50 }).bounded, false);
+  assert.equal(
+    giantFigures({ rowTextLength: 1_048_700, bodyTextLength: 1_048_576, columns: 120, cap: 50 })
+      .bounded,
+    false,
+  );
 });
 
 test('layoutBytesPerLine: the bytes of the index and of the per-line measures over the lines held, and what they add to the heap per line', () => {
   // A buffer of 100,000 lines has 131,072 slots: the heights (8 B) and the tree (8 B and one slot more), the flags (1 B) and the measures (4 B).
-  const figures = layoutBytesPerLine({ indexBytes: 131_072 * 8 + 131_073 * 8, measureBytes: 131_072 * 5 }, 100_000, 188);
+  const figures = layoutBytesPerLine(
+    { indexBytes: 131_072 * 8 + 131_073 * 8, measureBytes: 131_072 * 5 },
+    100_000,
+    188,
+  );
   assert.equal(figures.index, 21);
   assert.equal(figures.measures, 7);
   assert.equal(figures.layout, 28);

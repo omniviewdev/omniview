@@ -194,6 +194,9 @@ type credentialProcess struct {
 	attached     map[string]credentialAttachment
 	// agreed is the features that the plugin and the host agreed on when the bind was made (Negotiate).
 	agreed []protocol.Feature
+	// inProcess says that it is what a built-in declared (credential_builtin.go): it has no client, no registry and no
+	// process to stop, and no connection is attached.
+	inProcess bool
 }
 
 // credentialBinds holds the bind of every plugin process that has one. Its mutex guards the map and is never held
@@ -216,6 +219,8 @@ type credentialBinds struct {
 	// issued is the recipes of the credentials that plugins issue and the lease cache that serves them, once SetCredentialRecords
 	// has given the manager the host's credential records, and nil before.
 	issued *IssuedCredentials
+	// loans are the sign-ins that are lent to datasources that are not bound, and those that are given none (credential_loan.go).
+	loans signInLoans
 	// desired is what each connection of each plugin is bound to: plugin, connection, slot, credential. It is what the attach of
 	// a start reads (credential_attach.go), and the table that the manager's binding API writes (credential_binding.go) after it
 	// writes the credential records: with records wired, the table holds a plugin's bindings once they were read (read), and
@@ -245,6 +250,9 @@ type credentialBinds struct {
 	// pinning orders the first uses of one connection's bindings that record a pin, so that a use that finds another recording it waits for
 	// it and then finds the pin recorded (credential_pin.go). It is taken before writers, which it never waits for, and by nothing else.
 	pinning bindingLocks
+	// listed is what the plugins list of their connections, which suggestions are computed from (credential_suggest.go). It
+	// is set when the manager is made, and is nil for a manager that has no controller.
+	listed connectionLists
 	// changes is what the manager orders such a change by, the registration of the connection, and what it restarts a connection
 	// with. It is set when the manager is made (configureCredentialSources), and is nil for a manager that has no controller.
 	changes connectionCredentialChanges
@@ -254,6 +262,9 @@ type credentialBinds struct {
 	// reading is the turn of the starts to read the credential records (credential_binding_records.go, readRecords): a gate that a
 	// start leaves when its context ends, which is what a mutex of the door and of the store is not.
 	reading writeGate
+	// facting is the turn of the reads of the credential facts (credential_facts.go): at most one goroutine reads the store for
+	// them, so that a store that does not answer holds no more than one.
+	facting writeGate
 	// finishing is, for each connection whose change a goroutine makes the table of for a caller that gave up while it waited for the
 	// registration (credential_binding.go), what ends when the table is made: the starts of the connection wait for it. It is guarded
 	// by mu.
@@ -453,6 +464,7 @@ func (pm *pluginManager) bindCredential(id string, metadata config.PluginMeta, b
 	pm.credentialBinds.processes[id] = process
 	issued := pm.credentialBinds.issued
 	pm.credentialBinds.mu.Unlock()
+	pm.credentialDeclarationsChanged()
 	if issued != nil {
 		if declaresRevoking(inventory) {
 			// The first plugin that can have left a lease owed is bound: the journal is loaded, and what a run that ended left as served
@@ -518,18 +530,32 @@ func (pm *pluginManager) retireCredential(id string) bool {
 		return recovering
 	}
 	pm.endCredential(id, process)
+	pm.credentialDeclarationsChanged()
 	return false
+}
+
+// recoveringLostBind reports what retireCredential would, and changes nothing: the plugin has no bind because the host
+// lost it and is recovering the plugin.
+func (pm *pluginManager) recoveringLostBind(id string) bool {
+	pm.credentialBinds.mu.Lock()
+	defer pm.credentialBinds.mu.Unlock()
+	_, bound := pm.credentialBinds.processes[id]
+	_, recovering := pm.credentialBinds.recovering[id]
+	return !bound && recovering
 }
 
 // endCredential ends a bind that has left the holder: the steps of retireCredential after the first, whoever ended it, the
 // host or the plugin. What this run remembers of the plugin's grants that a target rejected ends with the bind: what the plugin reads next
 // it reads through the references of a bind that is new (StoredCredentials.forgetGrants).
 func (pm *pluginManager) endCredential(id string, process credentialProcess) {
+	if stored := pm.credentialBinds.stored; stored != nil {
+		defer stored.forgetGrants(id)
+	}
+	if process.inProcess {
+		return
+	}
 	process.client.Fence()
 	process.credentials.Close()
-	if stored := pm.credentialBinds.stored; stored != nil {
-		stored.forgetGrants(id)
-	}
 	pm.credentialBinds.stopping.Add(1)
 	go func() {
 		defer pm.credentialBinds.stopping.Done()
@@ -589,6 +615,7 @@ func (pm *pluginManager) watchCredential(id string, process credentialProcess) {
 		return
 	}
 	pm.endCredential(id, lost)
+	pm.credentialDeclarationsChanged()
 	go pm.recoverLostCredential(id, lost)
 }
 

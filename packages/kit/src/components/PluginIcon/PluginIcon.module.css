@@ -128,7 +128,8 @@
     height: 100%;
   }
 
-  /* The loader's arc is thick enough to read at the size of a badge. */
+  /* The one exception to the glyphs' single line weight (STROKE): a badge is 8 or 10 px, where the loader's arc at that weight is under
+     1 px wide, so it is drawn thicker to be read. */
   .badge[data-ov-role='progress'] path {
     stroke-width: 3;
   }

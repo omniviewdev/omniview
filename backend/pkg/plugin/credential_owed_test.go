@@ -432,6 +432,7 @@ func TestTheListIsKeptInTheFileTheIsolationTestsPlant(t *testing.T) {
 }
 
 func TestAnUninstallOverAnUnreadableStoreIsErasedByTheNextStartBeforeAnyPluginLoads(t *testing.T) {
+	t.Parallel()
 	for _, row := range unreadableStoreRows() {
 		t.Run(row.name, func(t *testing.T) {
 			s := newUnreadableScenario(t, row, keptPlugin)
@@ -473,6 +474,7 @@ func TestAnUninstallOverAnUnreadableStoreIsErasedByTheNextStartBeforeAnyPluginLo
 }
 
 func TestAPluginInstalledAgainOverAnUnreadableStoreCannotReadWhatTheOldOneLeft(t *testing.T) {
+	t.Parallel()
 	for _, row := range unreadableStoreRows() {
 		t.Run(row.name, func(t *testing.T) {
 			s := newUnreadableScenario(t, row, keptPlugin)
@@ -566,6 +568,7 @@ func TestAnUninstallThatErasesOrFindsNothingToEraseOwesNothing(t *testing.T) {
 }
 
 func TestAnUninstallWhoseErasureCannotBeRecordedStaysIncompleteAndIsRetried(t *testing.T) {
+	t.Parallel()
 	failure := errors.New("disk full at /private/state")
 	for _, step := range []string{owedStepCreate, owedStepWrite, owedStepSync, owedStepRename, owedStepDirSync} {
 		t.Run(step, func(t *testing.T) {
@@ -611,6 +614,7 @@ func killAtNth(target string, nth int) func(string) error {
 // The process can end at any step between the record of an erasure and the end of the uninstall that owes it. After the
 // start that follows, the erasure is on the list, and the uninstall is complete.
 func TestACrashWhileAnErasureIsRecordedLeavesItOwed(t *testing.T) {
+	t.Parallel()
 	row := unreadableStoreRows()[1]
 	kills := map[string]func(s *owedScenario){}
 	for _, step := range []string{owedStepCreate, owedStepWrite, owedStepSync, owedStepRename, owedStepDirSync} {
@@ -690,6 +694,7 @@ func crashDuringStart(t *testing.T, arm func(s *owedScenario, records *Credentia
 }
 
 func TestACrashWhileTheStoreErasesWhatIsOwedLeavesItOwedOrDischarged(t *testing.T) {
+	t.Parallel()
 	t.Run("before the store erases", func(t *testing.T) {
 		crashDuringStart(t, func(s *owedScenario, _ *CredentialRecords) { s.faults.panicBefore = uninstalledPlugin })
 	})
@@ -715,6 +720,7 @@ func crashesInTheChangeOfTheList(t *testing.T, steps []struct {
 
 // The first owner settled leaves a list of the other, which is written anew.
 func TestACrashWhileTheListIsRewrittenForWhatWasSettledLeavesItOwedOrDischarged(t *testing.T) {
+	t.Parallel()
 	crashesInTheChangeOfTheList(t, []struct {
 		step string
 		nth  int
@@ -723,6 +729,7 @@ func TestACrashWhileTheListIsRewrittenForWhatWasSettledLeavesItOwedOrDischarged(
 
 // The last owner settled leaves no list: the file is removed.
 func TestACrashWhileTheListIsRemovedForWhatWasSettledLeavesItOwedOrDischarged(t *testing.T) {
+	t.Parallel()
 	crashesInTheChangeOfTheList(t, []struct {
 		step string
 		nth  int

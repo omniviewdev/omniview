@@ -7,9 +7,11 @@ import (
 	jsonv2 "encoding/json/v2"
 	"slices"
 	"strconv"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/omniviewdev/omniview/backend/pkg/problems/query"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -22,6 +24,14 @@ const (
 	MaxParamsBytes = 64 << 10
 	// MaxScopeEntries is the most entries of a scope: the constraints of a query scope, and the identity dimensions of an address.
 	MaxScopeEntries = 64
+	// MaxCountTypes is the most types that a counts binding names.
+	MaxCountTypes = 256
+	// DefaultProblemRows is how many rows a problems binding that names no limit asks for, and MaxProblemRows the most it may ask for.
+	DefaultProblemRows = 50
+	MaxProblemRows     = 500
+
+	// MaxOrganizationPage is the last page that an organization binding may ask for.
+	MaxOrganizationPage = 127
 
 	maxTokenBytes     = 256
 	maxVerbBytes      = 32
@@ -171,7 +181,15 @@ func (r *reader) arm(source Source) (Binding, error) {
 		b = r.read()
 	case SourceSchema:
 		b = r.schema()
-	case SourceProblems, SourceTelemetry:
+	case SourceCounts:
+		b = r.counts()
+	case SourceProblems:
+		b = r.problems()
+	case SourceOrganization:
+		b = r.organization()
+	case SourceUnion:
+		b = r.union()
+	case SourceTelemetry:
 		return nil, resourcev2.NewError(codeUnsupported, "Binding field "+strconv.Quote(memberSource)+" names a source that this version reserves and does not read.")
 	default:
 		return nil, refuse(memberSource, "is not a source that this version defines")
@@ -255,14 +273,13 @@ func containsNull(raw []byte, statement bool) bool {
 
 func (r *reader) resources() Binding {
 	var b ResourcesBinding
-	b.Updates, b.First = UpdatesIfSupported, FirstNone
+	b.Updates = UpdatesIfSupported
 	readText(r, "plugin", &b.Plugin)
 	readText(r, "connection", &b.Connection)
 	readText(r, "type", &b.Type)
 	r.value(memberScope, &b.Scope)
 	readText(r, "representation", &b.Representation)
 	readText(r, "updates", &b.Updates)
-	readText(r, "first", &b.First)
 	if len(b.Scope) == 0 {
 		b.Scope = nil
 	}
@@ -274,11 +291,18 @@ func (r *reader) object() Binding {
 	readText(r, "plugin", &b.Plugin)
 	r.value("subject", &b.Subject)
 	readText(r, "representation", &b.Representation)
+	// A member that is written asks for something: empty, it is refused, so that only its omission reads with no requirement.
+	_, written := r.members["require"]
+	readText(r, "require", &b.Require)
+	if written && b.Require == "" {
+		r.fail(r.refuse("require", requireReason))
+	}
 	return b
 }
 
 func (r *reader) graph() Binding {
 	var b GraphBinding
+	readText(r, "plugin", &b.Plugin)
 	readText(r, "read", &b.Read)
 	b.Request, _ = r.take("request")
 	return b
@@ -300,6 +324,15 @@ func (r *reader) schema() Binding {
 	readText(r, "connection", &b.Connection)
 	readText(r, "type", &b.Type)
 	readText(r, "path", &b.Path)
+	return b
+}
+
+func (r *reader) counts() Binding {
+	var b CountsBinding
+	readText(r, "plugin", &b.Plugin)
+	readText(r, "connection", &b.Connection)
+	r.value("types", &b.Types)
+	r.value(memberScope, &b.Scope)
 	return b
 }
 
@@ -326,13 +359,11 @@ func (b ResourcesBinding) validate() error {
 	default:
 		return refuse("updates", "must be one of "+string(UpdatesIfSupported)+", "+string(UpdatesNone))
 	}
-	switch b.First {
-	case FirstNone, FirstPage:
-	default:
-		return refuse("first", "must be one of "+string(FirstNone)+", "+string(FirstPage))
-	}
 	return nil
 }
+
+// requireReason is why a requirement that is not one the host knows is refused.
+const requireReason = `must be "` + string(RequirePointNotSensitive) + `"`
 
 func (b ObjectBinding) validate() error {
 	if err := checkText("plugin", b.Plugin, true); err != nil {
@@ -341,7 +372,93 @@ func (b ObjectBinding) validate() error {
 	if err := checkSubject("subject", b.Subject); err != nil {
 		return err
 	}
-	return checkText("representation", b.Representation, false)
+	if err := checkText("representation", b.Representation, false); err != nil {
+		return err
+	}
+	if b.Require != "" && b.Require != RequirePointNotSensitive {
+		return refuse("require", requireReason)
+	}
+	return nil
+}
+
+func (r *reader) problems() Binding {
+	var b ProblemsBinding
+	readText(r, "plugin", &b.Plugin)
+	readText(r, "filter", &b.Filter)
+	if _, named := r.members["limit"]; named {
+		r.value("limit", &b.Limit)
+		// Zero stands for the default in a value made in Go; written, it asks for no row.
+		if r.err == nil && b.Limit == 0 {
+			r.fail(refuse("limit", reasonInvalid))
+		}
+	}
+	return b
+}
+
+func (b ProblemsBinding) validate() error {
+	if err := checkText("plugin", b.Plugin, false); err != nil {
+		return err
+	}
+	if b.Limit < 0 {
+		return refuse("limit", reasonInvalid)
+	}
+	if b.Limit > MaxProblemRows {
+		return overCap("limit", MaxProblemRows, "rows")
+	}
+	// The words of a search are read as the Problems tool reads them. What the search says of a bad one names a key of the host's and no value.
+	if _, err := query.Parse(b.Filter, time.Time{}, time.UTC); err != nil {
+		return refuse("filter", reasonInvalid)
+	}
+	return nil
+}
+
+func (r *reader) organization() Binding {
+	var b OrganizationBinding
+	readText(r, "read", &b.Read)
+	readText(r, "plugin", &b.Plugin)
+	readText(r, "connection", &b.Connection)
+	readText(r, "folder", &b.Folder)
+	if _, named := r.members["page"]; named {
+		r.value("page", &b.Page)
+	}
+	return b
+}
+
+func (b OrganizationBinding) validate() error {
+	if b.Folder != "" && b.Read != ReadFolder {
+		return refuse("folder", reasonInvalid)
+	}
+	if b.Page != 0 && b.Read != ReadHome {
+		return refuse("page", reasonInvalid)
+	}
+	switch b.Read {
+	case ReadHome, ReadFolder:
+		if b.Plugin != "" {
+			return refuse("plugin", reasonInvalid)
+		}
+		if b.Connection != "" {
+			return refuse("connection", reasonInvalid)
+		}
+		if b.Read == ReadFolder {
+			return checkText("folder", b.Folder, true)
+		}
+	case ReadCard:
+		if err := checkText("plugin", b.Plugin, true); err != nil {
+			return err
+		}
+		if err := checkText("connection", b.Connection, true); err != nil {
+			return err
+		}
+	default:
+		return refuse("read", `must be "`+ReadHome+`", "`+ReadCard+`" or "`+ReadFolder+`"`)
+	}
+	if b.Page < 0 {
+		return refuse("page", reasonInvalid)
+	}
+	if b.Page > MaxOrganizationPage {
+		return overCap("page", MaxOrganizationPage, "pages")
+	}
+	return nil
 }
 
 func (b GraphBinding) validate() error {
@@ -350,10 +467,18 @@ func (b GraphBinding) validate() error {
 	if err := checkVerb("read", b.Read); err != nil {
 		return err
 	}
+	if err := checkText("plugin", b.Plugin, false); err != nil {
+		return err
+	}
+	// The plugin member is charged only when it is written, so a binding without one keeps the whole allowance it always had.
+	marked := 0
+	if b.Plugin != "" {
+		marked = len(b.Plugin) + len(`"plugin":"",`)
+	}
 	switch {
 	case len(b.Request) == 0:
 		return refuse("request", reasonRequired)
-	case len(b.Request) > MaxBindingBytes-envelope-len(b.Read):
+	case len(b.Request) > MaxBindingBytes-envelope-len(b.Read)-marked:
 		return overCap(memberBinding, MaxBindingBytes, "bytes")
 	case b.Request.Kind() != jsontext.KindBeginObject || resourcev2.ValidateJSON(b.Request) != nil:
 		return refuse("request", "must be an object")
@@ -391,6 +516,27 @@ func (b SchemaBinding) validate() error {
 		return refuse("path", "must be an RFC 6901 pointer of at most "+strconv.Itoa(maxPointerBytes)+" bytes and "+strconv.Itoa(maxPointerTokens)+" steps")
 	}
 	return nil
+}
+
+func (b CountsBinding) validate() error {
+	if err := checkText("plugin", b.Plugin, true); err != nil {
+		return err
+	}
+	if err := checkText("connection", b.Connection, true); err != nil {
+		return err
+	}
+	switch {
+	case len(b.Types) == 0:
+		return refuse("types", reasonRequired)
+	case len(b.Types) > MaxCountTypes:
+		return overCap("types", MaxCountTypes, "entries")
+	}
+	for _, typ := range b.Types {
+		if err := checkText("types", typ, true); err != nil {
+			return err
+		}
+	}
+	return checkScope(memberScope, b.Scope)
 }
 
 // checkText holds a token of a binding: valid UTF-8 with no control character, at most maxTokenBytes long, and not empty when the field is required.

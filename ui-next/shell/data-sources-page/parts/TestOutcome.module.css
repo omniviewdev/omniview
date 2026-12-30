@@ -1,0 +1,16 @@
+@layer ov.shell {
+  .sample {
+    min-width: 0;
+    padding: var(--ov-spacing-12);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-tab);
+  }
+
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--ov-spacing-8);
+    margin: 0 0 var(--ov-spacing-8);
+  }
+}

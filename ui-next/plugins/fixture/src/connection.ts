@@ -19,7 +19,10 @@ export type PageConnection = {
 const UNNAMED = 'Unnamed';
 
 /** The connection a route names, or the first of the list. */
-export function chooseConnection(list: readonly Connection[], route: string | undefined): Connection | undefined {
+export function chooseConnection(
+  list: readonly Connection[],
+  route: string | undefined,
+): Connection | undefined {
   return list.find((candidate) => candidate.id === route) ?? list[0];
 }
 
@@ -33,7 +36,12 @@ export function useChosenConnection(plugin: string, route: string | undefined): 
   const list = connections.data ?? [];
   const chosen = chooseConnection(list, route);
   const pending = connections.isPending;
-  return { chosen, pending, named: chosen === undefined ? undefined : chosen.name.trim() || UNNAMED, source: chosen === undefined ? undefined : sourceOf(chosen) };
+  return {
+    chosen,
+    pending,
+    named: chosen === undefined ? undefined : chosen.name.trim() || UNNAMED,
+    source: chosen === undefined ? undefined : sourceOf(chosen),
+  };
 }
 
 /** What the Connection face says before the plugin's connections have answered, and when the plugin has none. */
@@ -41,6 +49,14 @@ const WAITING_TEXT = 'Loading…';
 const NO_CONNECTION_TEXT = 'None';
 
 /** The scope lane's one face, always there from the first render so the host never moves the page for it. */
-export function connectionFace({ named, pending }: Pick<PageConnection, 'named' | 'pending'>): ShellScopeFace {
-  return { label: 'Connection', icon: 'server', text: named ?? (pending ? WAITING_TEXT : NO_CONNECTION_TEXT), role: 'connection' };
+export function connectionFace({
+  named,
+  pending,
+}: Pick<PageConnection, 'named' | 'pending'>): ShellScopeFace {
+  return {
+    label: 'Connection',
+    icon: 'server',
+    text: named ?? (pending ? WAITING_TEXT : NO_CONNECTION_TEXT),
+    role: 'connection',
+  };
 }

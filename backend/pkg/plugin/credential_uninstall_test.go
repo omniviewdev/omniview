@@ -24,7 +24,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/keycustody"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/log/logtest"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 // An uninstall erases the plugin's records from the credential store, through the observer the application
@@ -160,6 +160,17 @@ func installLoadedUIPluginAs(t *testing.T, pm *pluginManager, id string) {
 	require.NoError(t, pm.pluginsRoot.MkdirAll(id+"/assets", 0o755))
 	_, err := pm.LoadPlugin(id, nil)
 	require.NoError(t, err)
+	require.NoError(t, pm.writePluginStateJSON())
+}
+
+// installRefusedUIPluginAs installs a plugin of an earlier release under an ID that the ID rule now refuses. Its load fails and it stays
+// listed as failed, with its files in place.
+func installRefusedUIPluginAs(t *testing.T, pm *pluginManager, id string) {
+	t.Helper()
+	installPluginFixture(t, pm, id, []string{"ui"}, false)
+	require.NoError(t, pm.pluginsRoot.MkdirAll(id+"/assets", 0o755))
+	_, err := pm.LoadPlugin(id, nil)
+	require.Error(t, err)
 	require.NoError(t, pm.writePluginStateJSON())
 }
 
@@ -600,13 +611,16 @@ func TestUninstallWhoseStoreCannotBeHadStaysIncompleteUntilItCan(t *testing.T) {
 	assert.Equal(t, "kept-secret", recordSecret(t, f.store, "kept-token"))
 }
 
-// An ID that the store cannot name owns no record: a plugin can be installed under an ID of any length, and the
-// store holds owners of up to credentialstore.MaxOwnerBytes. The uninstall of such a plugin must complete, as it does
-// where there is no store; the longest ID the store can name is erased like any other.
+// An ID that the store cannot name owns no record: a plugin of an earlier release can be installed under an ID of any
+// length (the ID rule now refuses one over 63 bytes at load), and the store holds owners of up to
+// credentialstore.MaxOwnerBytes. The uninstall of such a plugin must complete, as it does where there is no store; the
+// longest ID the store can name is erased like any other.
 func TestUninstallOfAPluginWhoseIDTheStoreCannotNameCompletes(t *testing.T) {
 	tooLong := strings.Repeat("a", credentialstore.MaxOwnerBytes+1)
 	longest := strings.Repeat("b", credentialstore.MaxOwnerBytes)
-	f := newCredentialStoreFixtureFor(t, tooLong, longest)
+	f := newCredentialStoreFixtureFor(t)
+	installRefusedUIPluginAs(t, f.pm, tooLong)
+	installRefusedUIPluginAs(t, f.pm, longest)
 	f.observe(storeOf(f.store))
 	f.put(t, longest, "long-record", "long-secret")
 	f.put(t, keptPlugin, "kept-token", "kept-secret")
@@ -738,8 +752,8 @@ func TestCredentialObserverRunsAfterTheControllersAfterDisposalAndBeforeTheMarke
 			}
 			connless, connfull := newUninstallObserverStub(), newUninstallObserverStub()
 			connless.onCall, connfull.onCall = func() { disposed("connless") }, func() { disposed("connfull") }
-			f.pm.connlessControllers[sdktypes.CapabilityExec] = connless
-			f.pm.connfullControllers[sdktypes.CapabilityResource] = connfull
+			f.pm.connlessControllers[capability.Exec] = connless
+			f.pm.connfullControllers[capability.Resource] = connfull
 			erasing := NewCredentialRecords(f.svc.RootDir(), storeOf(f.store), keycustody.KindDevelopmentFile, f.pm.logger)
 			f.pm.AddUninstallObserver(observerFunc(func(ctx context.Context, id string) error {
 				disposed("credentials")
@@ -793,7 +807,7 @@ func TestRegisteredObserversAreCalledInOrderAndTheirErrorsAreJoined(t *testing.T
 	controller := newUninstallObserverStub()
 	controller.err = errController
 	controller.onCall = func() { order = append(order, "controller") }
-	pm.connlessControllers[sdktypes.CapabilityExec] = controller
+	pm.connlessControllers[capability.Exec] = controller
 	calls := map[string]error{"first": errFirst, "second": nil, "third": errThird}
 	for _, name := range []string{"first", "second", "third"} {
 		pm.AddUninstallObserver(observerFunc(func(context.Context, string) error {

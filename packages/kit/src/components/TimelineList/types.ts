@@ -12,10 +12,7 @@ export type HistoryChangeKind = 'created' | 'first-seen' | 'removed' | 'updated'
 export type HistoryChipTone = 'added' | 'removed' | 'changed' | 'info' | 'muted';
 
 /** One word of what changed: `Restarts 0 → 1`, `Labels 3`. A row draws at most three, then a count. */
-export type HistoryChip = {
-  readonly text: string;
-  readonly tone?: HistoryChipTone | undefined;
-};
+export type HistoryChip = { readonly text: string; readonly tone?: HistoryChipTone | undefined };
 
 /** The time of a change: known (`at`), or not (a change found after a gap): then `between` says when it must have happened. */
 type KnownTime = { readonly at: TimeInstant; readonly between?: undefined };
@@ -91,16 +88,17 @@ export type ChangeListRow = ChangeEntry | HistoryGap | HistoryStart;
 export type TimelineRow = TimelineChange | HistoryGap | HistoryStart;
 
 /** A change row as the engine reads it: a headline from the title of a version, or from the subject of a change. */
-export type TimelineChange = HistoryChange & { readonly title?: string | undefined; readonly showTitle?: boolean | undefined; readonly subject?: ChangeEntry['subject'] | undefined };
+export type TimelineChange = HistoryChange & {
+  readonly title?: string | undefined;
+  readonly showTitle?: boolean | undefined;
+  readonly subject?: ChangeEntry['subject'] | undefined;
+};
 
 /** Why a list is empty. Each says a different thing, and the part never merges them: not seeing a change does not mean nothing happened. */
 export type HistoryEmptyReason = 'observed' | 'not-observed' | 'before-start';
 
 /** The one command that leads out of an empty list, in the caller's words. */
-export type HistoryAction = {
-  readonly label: string;
-  readonly onSelect: () => void;
-};
+export type HistoryAction = { readonly label: string; readonly onSelect: () => void };
 
 /**
  * The list holds only part of what exists. The footer says how many are shown and how many exist at least, and offers the way out:

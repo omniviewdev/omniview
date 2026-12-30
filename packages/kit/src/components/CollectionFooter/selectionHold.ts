@@ -15,7 +15,12 @@ export type SelectionHold = {
  * while the focus was held and nothing took it, `lost` is told, with `root`, where the focus has to go. `report` false lets go of the hold without telling
  * (another owner of the same controls tells); it is for a root that is not the footer's own lane.
  */
-export function useSelectionHold(root: RefObject<HTMLElement | null>, holding: boolean, lost: ((root: HTMLElement) => void) | undefined, report = true): SelectionHold {
+export function useSelectionHold(
+  root: RefObject<HTMLElement | null>,
+  holding: boolean,
+  lost: ((root: HTMLElement) => void) | undefined,
+  report = true,
+): SelectionHold {
   const held = useRef<Element | null>(null);
   // The callback of the selection that is held: the caller may drop `selection` altogether to end it, and the handoff still belongs to the selection that ended.
   const latest = useRef(lost);
@@ -24,6 +29,14 @@ export function useSelectionHold(root: RefObject<HTMLElement | null>, holding: b
   };
 
   const onBlur = (event: FocusEvent<HTMLElement>) => {
+    // Focus that went into the menu a control of the selection opened is still the selection's: ending it takes the control and the menu away together.
+    if (
+      event.target.getAttribute('aria-expanded') === 'true' &&
+      event.relatedTarget?.closest('[data-ov-menu-popup]') != null
+    ) {
+      return;
+    }
+
     if (event.relatedTarget !== null) {
       held.current = null;
       return;

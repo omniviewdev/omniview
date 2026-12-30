@@ -152,9 +152,9 @@ func testSourceRefreshDuringRetirement(t *testing.T, whileClosing bool) {
 		catalog := searchRecoveryCatalog(t, bindingTestEpoch(t), "before")
 		replacement := searchRecoveryCatalog(t, bindingTestEpoch(t), "after")
 		ctrl, _, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
-			p.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			p.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 				return catalog, nil
-			}
+			})
 		})
 		ctx := testInvocationContext()
 		view := sourceTestOpen(t, ctrl, target)

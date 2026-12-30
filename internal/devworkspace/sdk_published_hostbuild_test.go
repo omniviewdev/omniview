@@ -105,7 +105,7 @@ func (e *pubEnv) hostFixture(overrideMod, overrideSum string) *pubHostFixture {
 	e.activate()
 	f := &pubHostFixture{env: e, workspace: w, host: host, goLog: pubGoShim(t)}
 	f.supervisor = &workspaceSupervisor{
-		workspace: w, options: LaunchOptions{Mode: "browser"}, goBuildCache: pubAmbientGoCache,
+		workspace: w, options: LaunchOptions{Mode: "browser"}, goBuildCache: sdktest.BuildCache(),
 		manager: &Manager{options: Options{Home: sdktest.TempDir(t), SDKPolicy: e.policy}},
 	}
 	f.graph = e.graph(w, f.supervisor.buildHost)

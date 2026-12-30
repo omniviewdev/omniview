@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LAYOUT_LIMIT } from './document';
-import { createColumnLayoutStore, createColumnLayouts, FIRST_READ_MS, SAVE_DELAY_MS } from './store';
+import {
+  createColumnLayoutStore,
+  createColumnLayouts,
+  FIRST_READ_MS,
+  SAVE_DELAY_MS,
+} from './store';
 import { fakeBackend } from './testing';
 
 // The column layout store over a stand-in for the runtime's `pluginData` (`testing.ts`): the rules of reading, of what a list sees, and of writing, each with the host's answers decided by the test.
@@ -159,9 +164,24 @@ describe('reading: what is read is checked', () => {
   it('uses the columns that are columns and the widths that are widths, and nothing else, whatever the host held', () => {
     const { store } = ready({
       version: 1,
-      lists: { a: { columns: [{ id: 'name', width: 'wide' }, { id: 7 }, { id: 'age', hidden: 'yes', width: -3 }, { id: 'status', width: 99.6 }, { id: 'name' }, null] }, b: 'not a list' },
+      lists: {
+        a: {
+          columns: [
+            { id: 'name', width: 'wide' },
+            { id: 7 },
+            { id: 'age', hidden: 'yes', width: -3 },
+            { id: 'status', width: 99.6 },
+            { id: 'name' },
+            null,
+          ],
+        },
+        b: 'not a list',
+      },
     });
-    expect(store.snapshot('a').layout).toEqual({ order: ['name', 'age', 'status'], widths: { status: 100 } });
+    expect(store.snapshot('a').layout).toEqual({
+      order: ['name', 'age', 'status'],
+      widths: { status: 100 },
+    });
     expect(store.snapshot('b')).toEqual({ layout: undefined, writable: true });
   });
 
@@ -178,17 +198,23 @@ describe('reading: what is read is checked', () => {
     expect(store.snapshot('a')).toEqual({ layout: undefined, writable: true });
     store.writer('a')({ order: ['name'] });
     await settle(SAVE_DELAY_MS);
-    expect(backend.host().value).toEqual({ version: 1, lists: { a: { columns: [{ id: 'name' }] } } });
+    expect(backend.host().value).toEqual({
+      version: 1,
+      lists: { a: { columns: [{ id: 'name' }] } },
+    });
     expect(report).toHaveBeenCalledTimes(1);
   });
 });
 
-describe('what a list sees: one snapshot for each scope, the same object until that scope\'s content changes', () => {
-  it('leaves the snapshot of a scope as it was when the host\'s key changes in another scope', () => {
+describe("what a list sees: one snapshot for each scope, the same object until that scope's content changes", () => {
+  it("leaves the snapshot of a scope as it was when the host's key changes in another scope", () => {
     const { backend, store } = ready();
     const a = store.snapshot('a');
     const b = store.snapshot('b');
-    backend.remote({ ...DOC, lists: { ...DOC.lists, b: { columns: [{ id: 'x' }, { id: 'y', width: 91 }] } } });
+    backend.remote({
+      ...DOC,
+      lists: { ...DOC.lists, b: { columns: [{ id: 'x' }, { id: 'y', width: 91 }] } },
+    });
     expect(store.snapshot('a')).toBe(a);
     expect(store.snapshot('b')).not.toBe(b);
     expect(store.snapshot('b').layout).toEqual({ order: ['x', 'y'], widths: { y: 91 } });
@@ -207,13 +233,23 @@ describe('what a list sees: one snapshot for each scope, the same object until t
     expect(store.snapshot('a').layout).toBe(a.layout);
   });
 
-  it('gives a new snapshot, with a new layout, when the host\'s key changes this scope: an order, a hidden mark, a width', () => {
+  it("gives a new snapshot, with a new layout, when the host's key changes this scope: an order, a hidden mark, a width", () => {
     const { backend, store } = ready();
     const before = store.snapshot('a');
-    backend.remote({ ...DOC, lists: { ...DOC.lists, a: { columns: [{ id: 'status', width: 140 }, { id: 'name' }, { id: 'age', hidden: true }] } } });
+    backend.remote({
+      ...DOC,
+      lists: {
+        ...DOC.lists,
+        a: { columns: [{ id: 'status', width: 140 }, { id: 'name' }, { id: 'age', hidden: true }] },
+      },
+    });
     const after = store.snapshot('a');
     expect(after).not.toBe(before);
-    expect(after.layout).toEqual({ order: ['status', 'name', 'age'], hidden: ['age'], widths: { status: 140 } });
+    expect(after.layout).toEqual({
+      order: ['status', 'name', 'age'],
+      hidden: ['age'],
+      widths: { status: 140 },
+    });
   });
 
   it('keeps the same layout object when only whether the scope can be written changes', () => {
@@ -244,7 +280,10 @@ describe('writing: the choice is shown at once, and written once for a burst', (
     expect(store.snapshot('a')).toBe(shown);
     expect(backend.host().value).toEqual({
       version: 1,
-      lists: { a: { columns: [{ id: 'name' }, { id: 'status', width: 160 }, { id: 'age', hidden: true }] }, b: DOC.lists.b },
+      lists: {
+        a: { columns: [{ id: 'name' }, { id: 'status', width: 160 }, { id: 'age', hidden: true }] },
+        b: DOC.lists.b,
+      },
     });
   });
 
@@ -261,7 +300,10 @@ describe('writing: the choice is shown at once, and written once for a burst', (
     await settle(1);
     expect(backend.swaps).toHaveLength(1);
     expect(backend.swaps[0]?.expected).toBe('r0');
-    expect(backend.host().value).toEqual({ version: 1, lists: { a: { columns: [{ id: 'name', width: 220 }] }, b: DOC.lists.b } });
+    expect(backend.host().value).toEqual({
+      version: 1,
+      lists: { a: { columns: [{ id: 'name', width: 220 }] }, b: DOC.lists.b },
+    });
     await settle(SAVE_DELAY_MS * 4);
     expect(backend.swaps).toHaveLength(1);
   });
@@ -292,7 +334,10 @@ describe('writing: the choice is shown at once, and written once for a burst', (
     expect(backend.swaps[1]?.expected).toBe('r1');
     backend.settle();
     await settle();
-    expect(backend.host().value).toEqual({ version: 1, lists: { a: { columns: [{ id: 'name', width: 220 }] }, b: DOC.lists.b } });
+    expect(backend.host().value).toEqual({
+      version: 1,
+      lists: { a: { columns: [{ id: 'name', width: 220 }] }, b: DOC.lists.b },
+    });
     await settle(SAVE_DELAY_MS * 4);
     expect(backend.swaps).toHaveLength(2);
   });
@@ -313,7 +358,10 @@ describe('writing: the choice is shown at once, and written once for a burst', (
     expect(backend.swaps).toHaveLength(2);
     backend.settle();
     await settle();
-    expect(backend.host().value).toEqual({ version: 1, lists: { a: { columns: [{ id: 'name', width: 210 }] }, b: DOC.lists.b } });
+    expect(backend.host().value).toEqual({
+      version: 1,
+      lists: { a: { columns: [{ id: 'name', width: 210 }] }, b: DOC.lists.b },
+    });
     await settle(SAVE_DELAY_MS * 2);
     expect(backend.swaps).toHaveLength(2);
   });
@@ -326,7 +374,11 @@ describe('writing: the choice is shown at once, and written once for a burst', (
     expect(backend.swaps).toHaveLength(1);
     expect(backend.host().value).toEqual({
       version: 1,
-      lists: { a: { columns: [{ id: 'name' }] }, b: DOC.lists.b, c: { columns: [{ id: 'z', hidden: true }] } },
+      lists: {
+        a: { columns: [{ id: 'name' }] },
+        b: DOC.lists.b,
+        c: { columns: [{ id: 'z', hidden: true }] },
+      },
     });
   });
 
@@ -369,11 +421,22 @@ describe('writing: the choice is shown at once, and written once for a burst', (
   });
 
   it('writes the lists of other scopes back as they were read, the ones it could not read and what a later build added to them', async () => {
-    const raw = { version: 1, lists: { a: { columns: [{ id: 'name' }] }, odd: 'not a list', kept: { columns: [{ id: 'k', pinned: true }] } }, note: 'later build' };
+    const raw = {
+      version: 1,
+      lists: {
+        a: { columns: [{ id: 'name' }] },
+        odd: 'not a list',
+        kept: { columns: [{ id: 'k', pinned: true }] },
+      },
+      note: 'later build',
+    };
     const { backend, store } = ready(raw);
     store.writer('a')({ order: ['name', 'age'] });
     await settle(SAVE_DELAY_MS);
-    expect(backend.host().value).toEqual({ ...raw, lists: { ...raw.lists, a: { columns: [{ id: 'name' }, { id: 'age' }] } } });
+    expect(backend.host().value).toEqual({
+      ...raw,
+      lists: { ...raw.lists, a: { columns: [{ id: 'name' }, { id: 'age' }] } },
+    });
   });
 
   it('writes nothing, and shows nothing, before the host has answered a read: not on the delay, not when the page is hidden', async () => {
@@ -406,7 +469,13 @@ describe('writing: a conflict, a failure, a refusal, a limit', () => {
     expect(backend.swaps[1]?.expected).toBe('r1');
     backend.settle();
     await settle();
-    expect(backend.host().value).toEqual({ version: 1, lists: { a: { columns: [{ id: 'name', width: 180 }] }, b: { columns: [{ id: 'y' }, { id: 'x' }] } } });
+    expect(backend.host().value).toEqual({
+      version: 1,
+      lists: {
+        a: { columns: [{ id: 'name', width: 180 }] },
+        b: { columns: [{ id: 'y' }, { id: 'x' }] },
+      },
+    });
     expect(store.snapshot('a').layout).toEqual({ order: ['name'], widths: { name: 180 } });
     expect(store.snapshot('b').layout).toEqual({ order: ['y', 'x'] });
   });
@@ -418,12 +487,18 @@ describe('writing: a conflict, a failure, a refusal, a limit', () => {
     await settle(SAVE_DELAY_MS);
     expect(backend.swaps).toHaveLength(1);
     // Another window made the same choice and landed it while this one's write was out: the runtime reads the key again before it answers, and the host holds this window's list.
-    backend.remote({ ...DOC, lists: { ...DOC.lists, a: { columns: [{ id: 'name', width: 180 }] } } });
+    backend.remote({
+      ...DOC,
+      lists: { ...DOC.lists, a: { columns: [{ id: 'name', width: 180 }] } },
+    });
     backend.settle();
     await settle();
     await settle(SAVE_DELAY_MS * 2);
     expect(backend.swaps).toHaveLength(1);
-    expect(backend.host().value).toEqual({ version: 1, lists: { a: { columns: [{ id: 'name', width: 180 }] }, b: DOC.lists.b } });
+    expect(backend.host().value).toEqual({
+      version: 1,
+      lists: { a: { columns: [{ id: 'name', width: 180 }] }, b: DOC.lists.b },
+    });
     expect(store.snapshot('a').layout).toEqual({ order: ['name'], widths: { name: 180 } });
   });
 
@@ -434,13 +509,19 @@ describe('writing: a conflict, a failure, a refusal, a limit', () => {
     await settle(SAVE_DELAY_MS);
     expect(backend.swaps).toHaveLength(1);
     // The write landed, and the answer to it never came.
-    backend.remote({ ...DOC, lists: { ...DOC.lists, a: { columns: [{ id: 'name', width: 180 }] } } });
+    backend.remote({
+      ...DOC,
+      lists: { ...DOC.lists, a: { columns: [{ id: 'name', width: 180 }] } },
+    });
     backend.settle('failed');
     await settle();
     page.hide();
     await settle(SAVE_DELAY_MS * 2);
     expect(backend.swaps).toHaveLength(1);
-    expect(backend.host().value).toEqual({ version: 1, lists: { a: { columns: [{ id: 'name', width: 180 }] }, b: DOC.lists.b } });
+    expect(backend.host().value).toEqual({
+      version: 1,
+      lists: { a: { columns: [{ id: 'name', width: 180 }] }, b: DOC.lists.b },
+    });
     expect(store.snapshot('a').layout).toEqual({ order: ['name'], widths: { name: 180 } });
   });
 
@@ -449,7 +530,10 @@ describe('writing: a conflict, a failure, a refusal, a limit', () => {
     backend.hold();
     store.writer('a')({ order: ['name'], widths: { name: 180 } });
     await settle(SAVE_DELAY_MS);
-    backend.remote({ ...DOC, lists: { ...DOC.lists, a: { columns: [{ id: 'name', width: 180 }] } } });
+    backend.remote({
+      ...DOC,
+      lists: { ...DOC.lists, a: { columns: [{ id: 'name', width: 180 }] } },
+    });
     backend.settle('failed');
     await settle();
     store.writer('b')({ order: ['x'] });
@@ -458,11 +542,18 @@ describe('writing: a conflict, a failure, a refusal, a limit', () => {
     backend.settle();
     await settle();
     expect(backend.swaps).toHaveLength(2);
-    expect(backend.host().value).toEqual({ version: 1, lists: { a: { columns: [{ id: 'name', width: 180 }] }, b: { columns: [{ id: 'x' }] } } });
+    expect(backend.host().value).toEqual({
+      version: 1,
+      lists: { a: { columns: [{ id: 'name', width: 180 }] }, b: { columns: [{ id: 'x' }] } },
+    });
   });
 
   it('counts the lists the host holds when it checks a new choice against LAYOUT_LIMIT, not the ones that are owed no more', async () => {
-    const big = (count: number) => ({ columns: Array.from({ length: count }, (_, index) => ({ id: `${'c'.repeat(240)}${String(index)}` })) });
+    const big = (count: number) => ({
+      columns: Array.from({ length: count }, (_, index) => ({
+        id: `${'c'.repeat(240)}${String(index)}`,
+      })),
+    });
     const choice = (count: number) => ({ order: big(count).columns.map((column) => column.id) });
     // The host holds two lists of 512 columns: a little under the limit.
     const { backend, report, store } = ready({ version: 1, lists: { one: big(512), a: big(1) } });
@@ -500,7 +591,13 @@ describe('writing: a conflict, a failure, a refusal, a limit', () => {
     expect(backend.swaps[1]?.expected).toBe('r1');
     backend.settle();
     await settle();
-    expect(backend.host().value).toEqual({ version: 1, lists: { a: { columns: [{ id: 'name', width: 210 }] }, b: { columns: [{ id: 'y' }, { id: 'x' }] } } });
+    expect(backend.host().value).toEqual({
+      version: 1,
+      lists: {
+        a: { columns: [{ id: 'name', width: 210 }] },
+        b: { columns: [{ id: 'y' }, { id: 'x' }] },
+      },
+    });
     await settle(SAVE_DELAY_MS * 2);
     expect(backend.swaps).toHaveLength(2);
   });
@@ -534,7 +631,10 @@ describe('writing: a conflict, a failure, a refusal, a limit', () => {
     backend.settle();
     await settle();
     expect(backend.swaps).toHaveLength(2);
-    expect(backend.host().value).toEqual({ version: 1, lists: { a: { columns: [{ id: 'name' }] }, b: { columns: [{ id: 'x' }] } } });
+    expect(backend.host().value).toEqual({
+      version: 1,
+      lists: { a: { columns: [{ id: 'name' }] }, b: { columns: [{ id: 'x' }] } },
+    });
   });
 
   it('drops a choice the host refuses to keep, and says so once', async () => {
@@ -549,8 +649,15 @@ describe('writing: a conflict, a failure, a refusal, a limit', () => {
   });
 
   it('refuses a choice that would take the document past LAYOUT_LIMIT: nothing is shown, nothing is written, and it is said once', async () => {
-    const big = () => ({ columns: Array.from({ length: 512 }, (_, index) => ({ id: `${'c'.repeat(240)}${String(index)}` })) });
-    const { backend, page, report, store } = ready({ version: 1, lists: { one: big(), two: big(), three: big(), a: DOC.lists.a } });
+    const big = () => ({
+      columns: Array.from({ length: 512 }, (_, index) => ({
+        id: `${'c'.repeat(240)}${String(index)}`,
+      })),
+    });
+    const { backend, page, report, store } = ready({
+      version: 1,
+      lists: { one: big(), two: big(), three: big(), a: DOC.lists.a },
+    });
     expect(JSON.stringify(backend.host().value).length).toBeGreaterThan(LAYOUT_LIMIT);
     store.writer('a')({ order: ['name'] });
     expect(store.snapshot('a').layout).toEqual(A_LAYOUT);
@@ -572,7 +679,7 @@ describe('writing: a conflict, a failure, a refusal, a limit', () => {
     expect(report).toHaveBeenCalledTimes(1);
   });
 
-  it('drops what it owes when the host\'s document turns into another build\'s, and writes nothing over it', async () => {
+  it("drops what it owes when the host's document turns into another build's, and writes nothing over it", async () => {
     const { backend, page, store } = ready();
     store.writer('a')({ order: ['name'] });
     backend.remote({ version: 2, lists: {} });
@@ -586,18 +693,27 @@ describe('writing: a conflict, a failure, a refusal, a limit', () => {
 describe('following the host', () => {
   it('shows a change another window made to this scope, and takes a choice made here over it only until the host holds it', async () => {
     const { backend, store } = ready();
-    backend.remote({ ...DOC, lists: { ...DOC.lists, a: { columns: [{ id: 'name', width: 300 }] } } });
+    backend.remote({
+      ...DOC,
+      lists: { ...DOC.lists, a: { columns: [{ id: 'name', width: 300 }] } },
+    });
     expect(store.snapshot('a').layout).toEqual({ order: ['name'], widths: { name: 300 } });
     backend.hold();
     store.writer('a')({ order: ['name'], widths: { name: 310 } });
     await settle(SAVE_DELAY_MS);
-    backend.remote({ ...DOC, lists: { ...DOC.lists, a: { columns: [{ id: 'name', width: 320 }] } } });
+    backend.remote({
+      ...DOC,
+      lists: { ...DOC.lists, a: { columns: [{ id: 'name', width: 320 }] } },
+    });
     expect(store.snapshot('a').layout).toEqual({ order: ['name'], widths: { name: 310 } });
     backend.settle('conflict');
     await settle();
     backend.settle();
     await settle();
-    expect(backend.host().value).toEqual({ version: 1, lists: { a: { columns: [{ id: 'name', width: 310 }] }, b: DOC.lists.b } });
+    expect(backend.host().value).toEqual({
+      version: 1,
+      lists: { a: { columns: [{ id: 'name', width: 310 }] }, b: DOC.lists.b },
+    });
     expect(store.snapshot('a').layout).toEqual({ order: ['name'], widths: { name: 310 } });
   });
 
@@ -605,7 +721,10 @@ describe('following the host', () => {
     const { backend, store } = ready();
     store.writer('a')({ order: ['name'], widths: { name: 150 } });
     await settle(SAVE_DELAY_MS);
-    backend.remote({ ...DOC, lists: { ...DOC.lists, a: { columns: [{ id: 'name', width: 400 }] } } });
+    backend.remote({
+      ...DOC,
+      lists: { ...DOC.lists, a: { columns: [{ id: 'name', width: 400 }] } },
+    });
     expect(store.snapshot('a').layout).toEqual({ order: ['name'], widths: { name: 400 } });
   });
 
@@ -618,13 +737,19 @@ describe('following the host', () => {
     expect(store.snapshot('a').layout).toEqual({ order: ['name'], widths: { name: 150 } });
     backend.answer();
     expect(store.snapshot('a').layout).toEqual({ order: ['name'], widths: { name: 150 } });
-    backend.remote({ ...DOC, lists: { ...DOC.lists, a: { columns: [{ id: 'name', width: 400 }] } } });
+    backend.remote({
+      ...DOC,
+      lists: { ...DOC.lists, a: { columns: [{ id: 'name', width: 400 }] } },
+    });
     expect(store.snapshot('a').layout).toEqual({ order: ['name'], widths: { name: 400 } });
   });
 
-  it('stops showing a choice once its write has landed, when the key it reads again is already another window\'s later write', async () => {
+  it("stops showing a choice once its write has landed, when the key it reads again is already another window's later write", async () => {
     const { backend, store } = ready();
-    backend.interleave({ ...DOC, lists: { ...DOC.lists, a: { columns: [{ id: 'name', width: 400 }] } } });
+    backend.interleave({
+      ...DOC,
+      lists: { ...DOC.lists, a: { columns: [{ id: 'name', width: 400 }] } },
+    });
     store.writer('a')({ order: ['name'], widths: { name: 150 } });
     await settle(SAVE_DELAY_MS);
     expect(backend.swaps).toHaveLength(1);
@@ -655,7 +780,10 @@ describe('following the host', () => {
 
 const OWNED = {
   version: 1,
-  lists: { 'acme/a': { columns: [{ id: 'name' }, { id: 'age', hidden: true }] }, 'bolt/a': { columns: [{ id: 'x' }] } },
+  lists: {
+    'acme/a': { columns: [{ id: 'name' }, { id: 'age', hidden: true }] },
+    'bolt/a': { columns: [{ id: 'x' }] },
+  },
 };
 
 function windowLayouts(stored?: unknown) {
@@ -666,7 +794,7 @@ function windowLayouts(stored?: unknown) {
   return { backend, layouts };
 }
 
-describe('a window\'s store', () => {
+describe("a window's store", () => {
   it('is ONE store for the window: it follows the document once, however many owners ask for a view, and gives each owner the same view every time', () => {
     const backend = fakeBackend(OWNED);
     const layouts = createColumnLayouts({ backend, lifecycle: lifecycle(), report: vi.fn() });
@@ -681,17 +809,23 @@ describe('a window\'s store', () => {
     expect(acme.waiting()).toBe(true);
   });
 
-  it('files an owner\'s scopes under its name: it reads its own and no other owner\'s, and writes beside the others\' as they were', async () => {
+  it("files an owner's scopes under its name: it reads its own and no other owner's, and writes beside the others' as they were", async () => {
     const { backend, layouts } = windowLayouts(OWNED);
-    expect(layouts.of('acme').snapshot('a').layout).toEqual({ order: ['name', 'age'], hidden: ['age'] });
+    expect(layouts.of('acme').snapshot('a').layout).toEqual({
+      order: ['name', 'age'],
+      hidden: ['age'],
+    });
     expect(layouts.of('bolt').snapshot('a').layout).toEqual({ order: ['x'] });
     expect(layouts.of('other').snapshot('a').layout).toBeUndefined();
     layouts.of('other').writer('a')({ order: ['id'] });
     await settle(SAVE_DELAY_MS);
-    expect(backend.swaps[0]?.value).toEqual({ version: 1, lists: { ...OWNED.lists, 'other/a': { columns: [{ id: 'id' }] } } });
+    expect(backend.swaps[0]?.value).toEqual({
+      version: 1,
+      lists: { ...OWNED.lists, 'other/a': { columns: [{ id: 'id' }] } },
+    });
   });
 
-  it('gives a view that is not one owner nothing to read and nothing to write: an owner with a slash would reach another owner\'s scopes', async () => {
+  it("gives a view that is not one owner nothing to read and nothing to write: an owner with a slash would reach another owner's scopes", async () => {
     const { backend, layouts } = windowLayouts(OWNED);
     for (const owner of ['acme/a', '', 'acme/']) {
       const view = layouts.of(owner);
@@ -707,7 +841,7 @@ describe('a window\'s store', () => {
   it('disposes the one store: what it owes is written and it lets go of the host', async () => {
     const { backend, layouts } = windowLayouts(OWNED);
     layouts.of('acme').writer('a')({ order: ['name'] });
-    layouts.detailsOf('acme').writer('a')({ tabs: [{ id: 'logs' }], sections: [] });
+    layouts.detailsOf('acme').writer('a')({ tabs: [{ id: 'logs' }], sections: [], panels: [] });
     layouts.dispose();
     await settle();
     expect(backend.swaps).toHaveLength(1);
@@ -719,19 +853,38 @@ describe('detail pages and bars in the same document', () => {
   const DETAILS = {
     version: 1,
     lists: {},
-    details: { 'acme/widgets': { tabs: [{ id: 'logs' }, { id: 'events', hidden: true }], sections: [{ id: 'labels' }] } },
+    details: {
+      'acme/widgets': {
+        tabs: [{ id: 'logs' }, { id: 'events', hidden: true }],
+        sections: [{ id: 'labels' }],
+      },
+    },
     chrome: { statusBar: [{ id: 'clock' }, { id: 'sync', hidden: true }] },
     note: 'left by a later build',
   };
 
-  it('reads a scope\'s tabs and sections and the bars\' items, the same object until they change', async () => {
+  it("reads a scope's tabs and sections and the bars' items, the same object until they change", async () => {
     const { backend, layouts } = windowLayouts(DETAILS);
     const widgets = layouts.detailsOf('acme').snapshot('widgets');
-    expect(widgets).toEqual({ tabs: [{ id: 'logs' }, { id: 'events', hidden: true }], sections: [{ id: 'labels' }], writable: true });
+    expect(widgets).toEqual({
+      tabs: [{ id: 'logs' }, { id: 'events', hidden: true }],
+      sections: [{ id: 'labels' }],
+      panels: [],
+      writable: true,
+    });
     expect(layouts.detailsOf('acme').snapshot('widgets')).toBe(widgets);
-    expect(layouts.detailsOf('acme').snapshot('nodes')).toEqual({ tabs: [], sections: [], writable: true });
+    expect(layouts.detailsOf('acme').snapshot('nodes')).toEqual({
+      tabs: [],
+      sections: [],
+      panels: [],
+      writable: true,
+    });
     const bars = layouts.chrome.snapshot();
-    expect(bars).toEqual({ statusBar: [{ id: 'clock' }, { id: 'sync', hidden: true }], topBar: [], writable: true });
+    expect(bars).toEqual({
+      statusBar: [{ id: 'clock' }, { id: 'sync', hidden: true }],
+      topBar: [],
+      writable: true,
+    });
     backend.remote({ ...DETAILS, lists: { 'acme/x': { columns: [{ id: 'a' }] } } });
     expect(layouts.detailsOf('acme').snapshot('widgets')).toBe(widgets);
     expect(layouts.chrome.snapshot()).toBe(bars);
@@ -739,9 +892,20 @@ describe('detail pages and bars in the same document', () => {
 
   it('writes the choices of lists, detail pages and bars made in one burst as ONE write, and keeps what it does not own: ids nothing offers, other members, other scopes', async () => {
     const { backend, layouts } = windowLayouts(DETAILS);
-    layouts.detailsOf('acme').writer('widgets')({ tabs: [{ id: 'events' }, { id: 'ghost' }, { id: 'logs', hidden: true }], sections: [{ id: 'labels' }] });
-    layouts.detailsOf('acme').writer('nodes')({ tabs: [], sections: [{ id: 'taints', hidden: true }] });
-    layouts.chrome.writer()({ statusBar: [{ id: 'sync' }, { id: 'clock' }], topBar: [{ id: 'search', hidden: true }] });
+    layouts.detailsOf('acme').writer('widgets')({
+      tabs: [{ id: 'events' }, { id: 'ghost' }, { id: 'logs', hidden: true }],
+      sections: [{ id: 'labels' }],
+      panels: [],
+    });
+    layouts.detailsOf('acme').writer('nodes')({
+      tabs: [],
+      sections: [{ id: 'taints', hidden: true }],
+      panels: [],
+    });
+    layouts.chrome.writer()({
+      statusBar: [{ id: 'sync' }, { id: 'clock' }],
+      topBar: [{ id: 'search', hidden: true }],
+    });
     layouts.of('acme').writer('widgets')({ order: ['name'], widths: { name: 120 } });
     await settle(SAVE_DELAY_MS);
     expect(backend.swaps).toHaveLength(1);
@@ -749,23 +913,78 @@ describe('detail pages and bars in the same document', () => {
       version: 1,
       lists: { 'acme/widgets': { columns: [{ id: 'name', width: 120 }] } },
       details: {
-        'acme/widgets': { tabs: [{ id: 'events' }, { id: 'ghost' }, { id: 'logs', hidden: true }], sections: [{ id: 'labels' }] },
+        'acme/widgets': {
+          tabs: [{ id: 'events' }, { id: 'ghost' }, { id: 'logs', hidden: true }],
+          sections: [{ id: 'labels' }],
+        },
         'acme/nodes': { sections: [{ id: 'taints', hidden: true }] },
       },
-      chrome: { statusBar: [{ id: 'sync' }, { id: 'clock' }], topBar: [{ id: 'search', hidden: true }] },
+      chrome: {
+        statusBar: [{ id: 'sync' }, { id: 'clock' }],
+        topBar: [{ id: 'search', hidden: true }],
+      },
       note: 'left by a later build',
     });
-    expect(layouts.detailsOf('acme').snapshot('widgets').tabs.map(({ id }) => id)).toEqual(['events', 'ghost', 'logs']);
+    expect(
+      layouts
+        .detailsOf('acme')
+        .snapshot('widgets')
+        .tabs.map(({ id }) => id),
+    ).toEqual(['events', 'ghost', 'logs']);
+  });
+
+  it("keeps the trees of each plugin's sidebar, with the ids it does not know, and hears of another window", async () => {
+    const stored = {
+      ...DETAILS,
+      sidebars: {
+        acme: { trees: [{ id: 'main' }, { id: 'gone', hidden: true }], pinned: true },
+        other: { trees: [{ id: 'x' }] },
+      },
+    };
+    const { backend, layouts } = windowLayouts(stored);
+    const { snapshot, write } = layouts.sidebarOf('acme');
+    expect(snapshot()).toEqual({
+      trees: [{ id: 'main' }, { id: 'gone', hidden: true }],
+      writable: true,
+    });
+    expect(snapshot()).toBe(snapshot());
+    write([{ id: 'orders' }, { id: 'main' }, { id: 'gone', hidden: true }]);
+    await settle(SAVE_DELAY_MS);
+    expect(backend.swaps[0]?.value).toEqual({
+      ...stored,
+      sidebars: {
+        acme: {
+          trees: [{ id: 'orders' }, { id: 'main' }, { id: 'gone', hidden: true }],
+          pinned: true,
+        },
+        other: { trees: [{ id: 'x' }] },
+      },
+    });
+    backend.remote({ ...stored, sidebars: { acme: { trees: [{ id: 'main', hidden: true }] } } });
+    expect(snapshot().trees).toEqual([{ id: 'main', hidden: true }]);
+    expect(layouts.sidebarOf('other').snapshot().trees).toEqual([]);
   });
 
   it('takes a scope out of the document when its arrangement says nothing, and leaves the members of the entry it does not write', async () => {
-    const stored = { ...DETAILS, details: { 'acme/widgets': { tabs: [{ id: 'logs' }], sections: [], pinned: true }, 'acme/nodes': { tabs: [{ id: 'a' }] } } };
+    const stored = {
+      ...DETAILS,
+      details: {
+        'acme/widgets': { tabs: [{ id: 'logs' }], sections: [], pinned: true },
+        'acme/nodes': { tabs: [{ id: 'a' }] },
+      },
+    };
     const { backend, layouts } = windowLayouts(stored);
-    layouts.detailsOf('acme').writer('widgets')({ tabs: [{ id: 'logs' }, { id: 'events' }], sections: [] });
-    layouts.detailsOf('acme').writer('nodes')({ tabs: [], sections: [] });
+    layouts.detailsOf('acme').writer('widgets')({
+      tabs: [{ id: 'logs' }, { id: 'events' }],
+      sections: [],
+      panels: [],
+    });
+    layouts.detailsOf('acme').writer('nodes')({ tabs: [], sections: [], panels: [] });
     await settle(SAVE_DELAY_MS);
     const written = backend.swaps[0]?.value;
-    expect(written).toMatchObject({ details: { 'acme/widgets': { tabs: [{ id: 'logs' }, { id: 'events' }], pinned: true } } });
+    expect(written).toMatchObject({
+      details: { 'acme/widgets': { tabs: [{ id: 'logs' }, { id: 'events' }], pinned: true } },
+    });
     expect(written).not.toMatchObject({ details: { 'acme/nodes': expect.anything() as unknown } });
   });
 
@@ -776,20 +995,42 @@ describe('detail pages and bars in the same document', () => {
     layouts.activate();
     backend.answer();
     const tabs = Array.from({ length: 513 }, (_, index) => ({ id: `t${String(index)}` }));
-    layouts.detailsOf('acme').writer('widgets')({ tabs, sections: [] });
-    layouts.detailsOf('acme').writer('widgets')({ tabs: [{ id: 'logs' }, { id: 'events', hidden: true }], sections: [{ id: 'labels' }, { id: '' }, { id: 'labels' }] });
-    layouts.chrome.writer()({ statusBar: [{ id: 'clock' }, { id: 'sync', hidden: true }], topBar: [] });
+    layouts.detailsOf('acme').writer('widgets')({ tabs, sections: [], panels: [] });
+    layouts.detailsOf('acme').writer('widgets')({
+      tabs: [{ id: 'logs' }, { id: 'events', hidden: true }],
+      sections: [{ id: 'labels' }, { id: '' }, { id: 'labels' }],
+      panels: [],
+    });
+    layouts.chrome.writer()({
+      statusBar: [{ id: 'clock' }, { id: 'sync', hidden: true }],
+      topBar: [],
+    });
     await settle(SAVE_DELAY_MS);
-    expect(report).toHaveBeenCalledWith('This choice cannot be kept: its scope or its items are out of bounds', undefined);
+    expect(report).toHaveBeenCalledWith(
+      'This choice cannot be kept: its scope or its items are out of bounds',
+      undefined,
+    );
     expect(backend.swaps).toEqual([]);
   });
 
-  it('keeps the arrangements read-only while the host\'s document is a later build\'s, and unreadable', async () => {
-    const { backend, layouts } = windowLayouts({ version: 2, details: { 'acme/widgets': { tabs: [{ id: 'logs' }] } } });
-    expect(layouts.detailsOf('acme').snapshot('widgets')).toEqual({ tabs: [], sections: [], writable: false });
+  it("keeps the arrangements read-only while the host's document is a later build's, and unreadable", async () => {
+    const { backend, layouts } = windowLayouts({
+      version: 2,
+      details: { 'acme/widgets': { tabs: [{ id: 'logs' }] } },
+    });
+    expect(layouts.detailsOf('acme').snapshot('widgets')).toEqual({
+      tabs: [],
+      sections: [],
+      panels: [],
+      writable: false,
+    });
     expect(layouts.chrome.snapshot().writable).toBe(false);
     expect(layouts.chrome.unreadable()).toBe(true);
-    layouts.detailsOf('acme').writer('widgets')({ tabs: [{ id: 'events' }], sections: [] });
+    layouts.detailsOf('acme').writer('widgets')({
+      tabs: [{ id: 'events' }],
+      sections: [],
+      panels: [],
+    });
     layouts.chrome.writer()({ statusBar: [{ id: 'clock' }], topBar: [] });
     await settle(SAVE_DELAY_MS);
     expect(backend.swaps).toEqual([]);

@@ -3,8 +3,12 @@ package plugin
 import (
 	"context"
 	"errors"
+	"time"
+
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/omniviewdev/omniview/backend/pkg/settings"
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 )
 
 // ThemeAppearanceConfirmation applies a selection report in the caller's window.
@@ -72,10 +76,39 @@ func (s *ThemeService) DeleteUserTheme(ctx context.Context, id, expectedRevision
 	return s.UserThemes.delete(ctx, id, expectedRevision)
 }
 
-func (s *ThemeService) ListThemeFamilies() ThemeFamiliesSnapshot {
-	snapshot := s.Mgr.ListThemeFamilies()
+func (s *ThemeService) ListThemeFamilies(ctx context.Context) ThemeFamiliesSnapshot {
+	parent := trace.SpanFromContext(ctx)
+	pm, host := s.Mgr.(*pluginManager)
+	var times themeCatalogTimes
+	var snapshot ThemeFamiliesSnapshot
+	sampled := host && parent.IsRecording() && parent.SpanContext().IsSampled()
+	if sampled {
+		snapshot = pm.listThemeFamilies(&times)
+	} else {
+		snapshot = s.Mgr.ListThemeFamilies()
+	}
+	var read, done time.Time
 	if s.Cache != nil {
+		if sampled {
+			read = time.Now()
+		}
 		snapshot.LastSelected = s.Cache.LastSelected()
+		if sampled {
+			done = time.Now()
+		}
+	}
+	if sampled {
+		tracer := parent.TracerProvider().Tracer("omniview.binding")
+		phase := func(name string, start, end time.Time) {
+			_, span := tracer.Start(ctx, name, trace.WithTimestamp(start))
+			span.End(trace.WithTimestamp(end))
+		}
+		phase(telemetrykeys.SpanBindingThemeRecordsWait, times.wait, times.acquired)
+		phase(telemetrykeys.SpanBindingThemeCatalogLocked, times.acquired, times.released)
+		phase(telemetrykeys.SpanBindingThemeClone, times.released, times.cloned)
+		if s.Cache != nil {
+			phase(telemetrykeys.SpanBindingThemeReceiptRead, read, done)
+		}
 	}
 	return snapshot
 }

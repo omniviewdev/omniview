@@ -1,5 +1,20 @@
+import { connectionGroup } from '../tabs/context';
 import { RATIO_EPSILON } from './ratios';
-import { HOST, PANEL_VERSION, type Noop, type PaneGroup, type PanelState, type Refused, type RefusedReason, type Session, type SessionId, type Shown, type Tool, type ToolId } from './types';
+import {
+  HOST,
+  PANEL_VERSION,
+  type Noop,
+  type PaneGroup,
+  type PanelState,
+  type Refused,
+  type RefusedReason,
+  type Session,
+  type SessionId,
+  type Shown,
+  type SidebarLayout,
+  type Tool,
+  type ToolId,
+} from './types';
 
 // The state's shape and the helpers every operation uses. An operation is a function from a state to a new state and a result: it returns the same state object when it changed
 // nothing, so the store has nobody to notify (docs/ui-next/optimisations.md HLT-39, HSH-24), and everything it makes is frozen.
@@ -8,14 +23,15 @@ import { HOST, PANEL_VERSION, type Noop, type PaneGroup, type PanelState, type R
 export type Step<R> = { readonly state: PanelState; readonly result: R };
 
 /** What an operation needs of the world: an id for a new session and the time. Injected, so a test is deterministic. */
-export type Context = {
-  readonly newId: () => SessionId;
-  readonly now: () => number;
-};
+export type Context = { readonly newId: () => SessionId; readonly now: () => number };
 
 export const NOOP: Noop = Object.freeze({ status: 'noop' });
 export const unchanged = (state: PanelState): Step<Noop> => ({ state, result: NOOP });
-export const refuse = (state: PanelState, reason: RefusedReason, message: string): Step<Refused> => ({ state, result: { status: 'refused', reason, message } });
+export const refuse = (
+  state: PanelState,
+  reason: RefusedReason,
+  message: string,
+): Step<Refused> => ({ state, result: { status: 'refused', reason, message } });
 
 /**
  * What a dictionary of the model holds under an id: an entry of its own, never a member the prototype chain brings. The dictionaries (`tools`, `sessions`, `active`) are plain objects keyed by ids
@@ -30,7 +46,11 @@ export function own<T>(dictionary: Readonly<Record<string, T>>, key: string): T 
  * An identifier a caller gives (a tool id, a plugin id): trimmed, as the registry trims what it registers, and never cut. Only the words a person reads (a title, a scope) are limited in length:
  * an identifier cut to fit would name nothing that is registered. Empty for anything that is not a non-empty string.
  */
-export const identifier = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+export const identifier = (value: unknown): string =>
+  typeof value === 'string' ? value.trim() : '';
+
+/** The sidebar nobody has resized or collapsed. */
+export const DEFAULT_SIDEBAR: SidebarLayout = Object.freeze({ width: null, collapsed: false });
 
 export function emptyPanel(): PanelState {
   return Object.freeze({
@@ -38,6 +58,7 @@ export function emptyPanel(): PanelState {
     open: false,
     maximized: false,
     height: null,
+    sidebar: DEFAULT_SIDEBAR,
     tool: null,
     active: Object.freeze({}),
     tools: Object.freeze({}),
@@ -45,6 +66,7 @@ export function emptyPanel(): PanelState {
     order: Object.freeze([]),
     mounted: Object.freeze([]),
     panes: Object.freeze({}),
+    pair: null,
     live: Object.freeze([]),
     registered: 0,
   });
@@ -56,7 +78,8 @@ export function patch(state: PanelState, changes: Partial<PanelState>): PanelSta
 }
 
 /** Whether what a plugin brought shows: the host's own always does, a plugin's while it is live. */
-export const isLive = (state: PanelState, owner: string): boolean => owner === HOST || state.live.includes(owner);
+export const isLive = (state: PanelState, owner: string): boolean =>
+  owner === HOST || state.live.includes(owner);
 
 /** A tool is visible while its owner is live. */
 export const toolVisible = (state: PanelState, tool: Tool): boolean => isLive(state, tool.owner);
@@ -80,20 +103,37 @@ export function visibleTools(state: PanelState): Tool[] {
  */
 export function sessionVisible(state: PanelState, session: Session): boolean {
   const tool = own(state.tools, session.tool);
-  return tool !== undefined && toolVisible(state, tool) && (isLive(state, session.plugin) || session.held === true);
+  return (
+    tool !== undefined &&
+    toolVisible(state, tool) &&
+    (isLive(state, session.plugin) || session.held === true)
+  );
 }
 
-/** The visible sessions of a tool, in the strip's order. */
+/** The connection a session stands with in its strip; none for one of no connection (a shell of this computer). */
+export const groupOf = (session: Session): string =>
+  session.context === undefined ? '' : (connectionGroup(session.context) ?? '');
+
+/**
+ * The visible sessions of a tool, in the strip's order: those of no connection, then those of each connection together, in the order in which each connection first came, and in a connection in the order of `order`. The order that is kept is one list for
+ * all: what stands together is read from it here.
+ */
 export function visibleSessions(state: PanelState, tool: ToolId): Session[] {
-  const out: Session[] = [];
+  const groups = new Map<string, Session[]>([['', []]]);
   for (const id of state.order) {
     const session = own(state.sessions, id);
     if (session?.tool === tool && sessionVisible(state, session)) {
-      out.push(session);
+      const group = groupOf(session);
+      const beside = groups.get(group);
+      if (beside === undefined) {
+        groups.set(group, [session]);
+      } else {
+        beside.push(session);
+      }
     }
   }
 
-  return out;
+  return [...groups.values()].flat();
 }
 
 /** The tool on screen: the one the user chose while it is visible, else the first visible one. */
@@ -113,17 +153,75 @@ export function effectiveSession(state: PanelState, tool: ToolId): SessionId | n
   return sessions.find((session) => session.id === chosen)?.id ?? sessions[0]?.id ?? null;
 }
 
-/** What is on screen now, or `null` while the panel is hidden or has no tool to show. */
+/** The least a log or a shell beside another needs, in pixels: what its row of tools is wide. */
+const PAIR_MIN_PX = 360;
+const pairs = new WeakMap<PanelState, PaneGroup | null>();
+
+/** The pair as a group of panes, one for each of its tools and named for it, or null while it is not drawn: one of the two has no session to show, or has panes of its own. */
+function drawnPair(state: PanelState): PaneGroup | null {
+  const { pair } = state;
+  if (pair === null) {
+    return null;
+  }
+
+  const known = pairs.get(state);
+  if (known !== undefined) {
+    return known;
+  }
+
+  const panes = pair.tools.flatMap((tool) => {
+    const registered = own(state.tools, tool);
+    const session =
+      registered === undefined || !toolVisible(state, registered) || own(state.panes, tool)
+        ? null
+        : effectiveSession(state, tool);
+    return session === null ? [] : [Object.freeze({ id: tool, session })];
+  });
+  const group =
+    panes.length < 2
+      ? null
+      : Object.freeze({
+          axis: 'row' as const,
+          panes: Object.freeze(panes),
+          ratios: Object.freeze([pair.share, 1 - pair.share]),
+          active: pair.active,
+          seq: 0,
+          min: PAIR_MIN_PX,
+        });
+  pairs.set(state, group);
+  return group;
+}
+
+/** The panes a tool shows: its own, or those of the pair it is in. */
+export const paneGroupOf = (state: PanelState, tool: ToolId): PaneGroup | undefined =>
+  own(state.panes, tool) ??
+  (state.pair?.tools.includes(tool) === true ? (drawnPair(state) ?? undefined) : undefined);
+
+/** What makes `tool` the one on screen: in a pair the keyboard is then in its pane. */
+export const onTool = (state: PanelState, tool: ToolId): Pick<PanelState, 'tool' | 'pair'> => ({
+  tool,
+  pair:
+    state.pair?.tools.includes(tool) === true && state.pair.active !== tool
+      ? Object.freeze({ ...state.pair, active: tool })
+      : state.pair,
+});
+
+/** What is on screen now, or `null` while the panel is hidden or has no tool to show. In a pair it is the pane the keyboard was last in. */
 export function shownOf(state: PanelState): Shown | null {
   if (!state.open) {
     return null;
   }
 
-  const tool = effectiveTool(state);
+  const chosen = effectiveTool(state);
+  const tool =
+    chosen !== null && state.pair?.tools.includes(chosen) === true && drawnPair(state) !== null
+      ? state.pair.active
+      : chosen;
   return tool === null ? null : { tool, session: effectiveSession(state, tool) };
 }
 
-const sameIds = (a: readonly SessionId[], b: readonly SessionId[]): boolean => a.length === b.length && a.every((id, index) => id === b[index]);
+const sameIds = (a: readonly SessionId[], b: readonly SessionId[]): boolean =>
+  a.length === b.length && a.every((id, index) => id === b[index]);
 
 /**
  * What every operation ends with: the sessions whose body is mounted are the ones that were mounted and are still there and visible, and the one that is on screen. A body is mounted
@@ -137,17 +235,26 @@ export function settle(state: PanelState): PanelState {
   });
   const shown = shownOf(reconciled);
   // What is on screen is mounted: the tool's session, and every visible pane of its group.
-  const group = shown === null ? undefined : own(reconciled.panes, shown.tool);
-  const onScreen: SessionId[] = shown?.session === null || shown?.session === undefined ? [] : [shown.session];
+  const group = shown === null ? undefined : paneGroupOf(reconciled, shown.tool);
+  const onScreen: SessionId[] =
+    shown?.session === null || shown?.session === undefined ? [] : [shown.session];
   for (const pane of group?.panes ?? []) {
     const session = own(reconciled.sessions, pane.session);
-    if (session !== undefined && sessionVisible(reconciled, session) && !onScreen.includes(pane.session)) {
+    if (
+      session !== undefined &&
+      sessionVisible(reconciled, session) &&
+      !onScreen.includes(pane.session)
+    ) {
       onScreen.push(pane.session);
     }
   }
 
-  const next = onScreen.every((id) => keep.includes(id)) ? keep : [...keep, ...onScreen.filter((id) => !keep.includes(id))];
-  return sameIds(next, reconciled.mounted) ? reconciled : patch(reconciled, { mounted: Object.freeze(next) });
+  const next = onScreen.every((id) => keep.includes(id))
+    ? keep
+    : [...keep, ...onScreen.filter((id) => !keep.includes(id))];
+  return sameIds(next, reconciled.mounted)
+    ? reconciled
+    : patch(reconciled, { mounted: Object.freeze(next) });
 }
 
 /**
@@ -166,7 +273,12 @@ function reconcilePanes(state: PanelState): PanelState {
     const holding = group.panes.find((pane) => pane.session === chosen);
     let fixed: PaneGroup | undefined;
     if (holding === undefined) {
-      fixed = { ...group, panes: group.panes.map((pane) => (pane.id === group.active ? { id: pane.id, session: chosen } : pane)) };
+      fixed = {
+        ...group,
+        panes: group.panes.map((pane) =>
+          pane.id === group.active ? { id: pane.id, session: chosen } : pane,
+        ),
+      };
     } else if (holding.id !== group.active) {
       fixed = { ...group, active: holding.id };
     }
@@ -201,7 +313,9 @@ function paneProblems(state: PanelState): string[] {
 
       slots.add(pane.id);
       if (own(state.sessions, pane.session)?.tool !== tool) {
-        problems.push(`the pane ${pane.id} of ${tool} holds ${pane.session}, which is not a session of ${tool}`);
+        problems.push(
+          `the pane ${pane.id} of ${tool} holds ${pane.session}, which is not a session of ${tool}`,
+        );
       }
 
       if (heldBy.has(pane.session)) {
@@ -212,7 +326,9 @@ function paneProblems(state: PanelState): string[] {
     }
 
     if (group.ratios.length !== group.panes.length) {
-      problems.push(`${tool} has ${String(group.ratios.length)} ratios for ${String(group.panes.length)} panes`);
+      problems.push(
+        `${tool} has ${String(group.ratios.length)} ratios for ${String(group.panes.length)} panes`,
+      );
     }
 
     if (group.ratios.some((ratio) => !(Number.isFinite(ratio) && ratio > 0))) {
@@ -231,7 +347,13 @@ function paneProblems(state: PanelState): string[] {
 
     const chosen = own(state.active, tool);
     const chosenSession = chosen === undefined ? undefined : own(state.sessions, chosen);
-    if (active !== undefined && chosen !== undefined && chosenSession?.tool === tool && sessionVisible(state, chosenSession) && active.session !== chosen) {
+    if (
+      active !== undefined &&
+      chosen !== undefined &&
+      chosenSession?.tool === tool &&
+      sessionVisible(state, chosenSession) &&
+      active.session !== chosen
+    ) {
       problems.push(`the active session of ${tool} is not the session of its active pane`);
     }
   }
@@ -247,7 +369,11 @@ export function checkInvariants(state: PanelState): string[] {
   }
 
   const ids = Object.keys(state.sessions);
-  if (state.order.length !== ids.length || new Set(state.order).size !== state.order.length || state.order.some((id) => own(state.sessions, id) === undefined)) {
+  if (
+    state.order.length !== ids.length ||
+    new Set(state.order).size !== state.order.length ||
+    state.order.some((id) => own(state.sessions, id) === undefined)
+  ) {
     problems.push('the order is not the sessions, each once');
   }
 
@@ -273,7 +399,9 @@ export function checkInvariants(state: PanelState): string[] {
       }
 
       if (session.tool.includes(':')) {
-        problems.push(`the session ${id} is held in ${session.tool}, which is not a tool of the host`);
+        problems.push(
+          `the session ${id} is held in ${session.tool}, which is not a tool of the host`,
+        );
       }
     }
   }
@@ -284,7 +412,10 @@ export function checkInvariants(state: PanelState): string[] {
     }
   }
 
-  if (new Set(state.mounted).size !== state.mounted.length || state.mounted.some((id) => own(state.sessions, id) === undefined)) {
+  if (
+    new Set(state.mounted).size !== state.mounted.length ||
+    state.mounted.some((id) => own(state.sessions, id) === undefined)
+  ) {
     problems.push('the mounted list holds a session twice or one that is not there');
   }
 
@@ -319,6 +450,17 @@ export function checkInvariants(state: PanelState): string[] {
   }
 
   problems.push(...paneProblems(state));
+
+  const { pair } = state;
+  if (pair !== null) {
+    if (pair.tools[0] === pair.tools[1] || !pair.tools.includes(pair.active)) {
+      problems.push('the pair is not two tools with the keyboard in one of them');
+    }
+
+    if (!(pair.share > 0 && pair.share < 1)) {
+      problems.push(`the first of the pair has ${String(pair.share)} of the room`);
+    }
+  }
 
   return problems;
 }

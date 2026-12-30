@@ -1,4 +1,12 @@
-import { instantOf, MICROS, max, min, parseInstant, type TimeInstant, type TimeSpan } from './instant';
+import {
+  instantOf,
+  MICROS,
+  max,
+  min,
+  parseInstant,
+  type TimeInstant,
+  type TimeSpan,
+} from './instant';
 import type { TimeBand, TimeBucket } from './types';
 
 // What a `TimeAxis` is given, worked out from what a record of changes answers: the range a preset shows, the bars of the changes in it, the stretches that were and were not observed, and the change before or after an instant. The strip is
@@ -9,7 +17,8 @@ export type RangePresetValue = '24h' | '7d' | 'all';
 
 const PRESETS: readonly RangePresetValue[] = ['24h', '7d', 'all'];
 
-export const isRangePresetValue = (value: unknown): value is RangePresetValue => value === '24h' || value === '7d' || value === 'all';
+export const isRangePresetValue = (value: unknown): value is RangePresetValue =>
+  value === '24h' || value === '7d' || value === 'all';
 
 /** The least span a strip is drawn for: a record that began a moment ago is still drawn over a few minutes, so that its first bars have room. */
 const LEAST_SPAN = 5n * MICROS.minute;
@@ -23,8 +32,13 @@ const LEAD_IN = 50n;
  * preset is chosen (the smaller of the preset and the age of the record), not as a week of "before the record starts" with everything squeezed at the right edge. Never less than a few minutes. `now` and `recordStart` are counts of
  * microseconds; without a start the record's age is unknown and a day is shown.
  */
-export function presetRange(preset: RangePresetValue, now: bigint, recordStart: bigint | undefined): TimeSpan {
-  const wanted = preset === '24h' ? now - MICROS.day : preset === '7d' ? now - 7n * MICROS.day : undefined;
+export function presetRange(
+  preset: RangePresetValue,
+  now: bigint,
+  recordStart: bigint | undefined,
+): TimeSpan {
+  const wanted =
+    preset === '24h' ? now - MICROS.day : preset === '7d' ? now - 7n * MICROS.day : undefined;
   let from: bigint;
   if (recordStart === undefined) {
     from = wanted ?? now - MICROS.day;
@@ -37,17 +51,25 @@ export function presetRange(preset: RangePresetValue, now: bigint, recordStart: 
 }
 
 /** The presets that show something the others do not, by the age of the record: a day when it is older than a day, a week when it is older than a week, and all of it always. Without a start, all three. */
-export function presetsForRecord(now: bigint, recordStart: bigint | undefined): readonly RangePresetValue[] {
+export function presetsForRecord(
+  now: bigint,
+  recordStart: bigint | undefined,
+): readonly RangePresetValue[] {
   if (recordStart === undefined) {
     return PRESETS;
   }
 
   const age = now - recordStart;
-  return PRESETS.filter((preset) => (preset === '24h' ? age > MICROS.day : preset === '7d' ? age > 7n * MICROS.day : true));
+  return PRESETS.filter((preset) =>
+    preset === '24h' ? age > MICROS.day : preset === '7d' ? age > 7n * MICROS.day : true,
+  );
 }
 
 /** The preset in force: the one the person chose where it is offered, else all of the record, which is what a preset longer than the record shows. The choice itself is kept by the caller, for when the record is older. */
-export const presetInForce = (chosen: RangePresetValue, offered: readonly RangePresetValue[]): RangePresetValue => (offered.includes(chosen) ? chosen : 'all');
+export const presetInForce = (
+  chosen: RangePresetValue,
+  offered: readonly RangePresetValue[],
+): RangePresetValue => (offered.includes(chosen) ? chosen : 'all');
 
 /** The widths a bar of the density may have, in minutes: one, five, a quarter of an hour, an hour, four hours, twelve, a day, a week. */
 const BUCKETS = [1, 5, 15, 60, 240, 720, 1_440, 10_080] as const;
@@ -77,7 +99,10 @@ export function bucketMinutesFor(span: bigint): number {
 export type AxisChange = { readonly at: TimeInstant; readonly atGap: TimeInstant };
 
 /** The changes one read of a record holds: of the things in it and of the links between them. */
-export type AxisChangePage = { readonly nodes: readonly AxisChange[]; readonly edges: readonly AxisChange[] };
+export type AxisChangePage = {
+  readonly nodes: readonly AxisChange[];
+  readonly edges: readonly AxisChange[];
+};
 
 /** The instants of the changes the reads hold whose time is known, things and links together, in order and once each. A change found after a gap has no time of its own: see `undatedChangeTimes`. */
 export function changeTimes(pages: readonly AxisChangePage[]): readonly bigint[] {
@@ -110,7 +135,12 @@ export function undatedChangeTimes(pages: readonly AxisChangePage[]): readonly b
 }
 
 /** The bars of the density: how many changes fall in each bucket of `minutes` that starts inside the range. A change found after a gap (`undated`: where its gap starts) is counted apart and drawn as not dated: it happened some time after that instant. */
-export function changeDensityOf(times: readonly bigint[], range: TimeSpan, minutes: number, undated: readonly bigint[] = []): readonly TimeBucket[] {
+export function changeDensityOf(
+  times: readonly bigint[],
+  range: TimeSpan,
+  minutes: number,
+  undated: readonly bigint[] = [],
+): readonly TimeBucket[] {
   const from = parseInstant(range.from);
   const to = parseInstant(range.to);
   if (from === undefined || to === undefined) {
@@ -127,14 +157,20 @@ export function changeDensityOf(times: readonly bigint[], range: TimeSpan, minut
       }
     }
 
-    return [...counts].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([start, count]) => ({ from: instantOf(start), count, dated }));
+    return [...counts]
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([start, count]) => ({ from: instantOf(start), count, dated }));
   };
 
   return [...bars(times, true), ...bars(undated, false)];
 }
 
 /** The instant of the change before or after `from`, from the changes held (`times`, in order): what the strip asks to step by change. */
-export function adjacentChange(times: readonly bigint[], from: TimeInstant, direction: 'previous' | 'next'): TimeInstant | undefined {
+export function adjacentChange(
+  times: readonly bigint[],
+  from: TimeInstant,
+  direction: 'previous' | 'next',
+): TimeInstant | undefined {
   const point = parseInstant(from);
   if (point === undefined) {
     return undefined;
@@ -169,7 +205,10 @@ export function adjacentChange(times: readonly bigint[], from: TimeInstant, dire
 
 /** What a record says of what it observed: for each population (one kind of thing in one place) the stretches in which it was not observed, and whether the answer was cut. */
 export type AxisCoverage = {
-  readonly populations: ReadonlyArray<{ readonly population: { readonly type: string }; readonly gaps: readonly TimeSpan[] }>;
+  readonly populations: ReadonlyArray<{
+    readonly population: { readonly type: string };
+    readonly gaps: readonly TimeSpan[];
+  }>;
   readonly truncation: { readonly truncated: boolean };
 };
 
@@ -180,12 +219,23 @@ type Event = { readonly at: bigint; readonly population: number; readonly delta:
  * one where some were is `partial`, naming the kinds that were not (`kindName` writes a population's type as a word). Time no population answers for is never drawn as observed: the populations come from the read, and a read that was cut,
  * or one with no population, leaves no bands at all (`undefined`).
  */
-export function observedBandsOf(input: { readonly coverage: AxisCoverage; readonly range: TimeSpan; readonly recordStart: bigint | undefined; readonly kindName: (type: string) => string }): readonly TimeBand[] | undefined {
+export function observedBandsOf(input: {
+  readonly coverage: AxisCoverage;
+  readonly range: TimeSpan;
+  readonly recordStart: bigint | undefined;
+  readonly kindName: (type: string) => string;
+}): readonly TimeBand[] | undefined {
   const { coverage, range, recordStart, kindName } = input;
   const from = parseInstant(range.from);
   const to = parseInstant(range.to);
   const populations = coverage.populations;
-  if (from === undefined || to === undefined || to <= from || populations.length === 0 || coverage.truncation.truncated) {
+  if (
+    from === undefined ||
+    to === undefined ||
+    to <= from ||
+    populations.length === 0 ||
+    coverage.truncation.truncated
+  ) {
     return undefined;
   }
 
@@ -206,7 +256,10 @@ export function observedBandsOf(input: { readonly coverage: AxisCoverage; readon
       const gapFrom = parseInstant(gap.from);
       const gapTo = parseInstant(gap.to);
       if (gapFrom !== undefined && gapTo !== undefined && gapTo > start && gapFrom < to) {
-        events.push({ at: max(gapFrom, start), population, delta: 1 }, { at: min(gapTo, to), population, delta: -1 });
+        events.push(
+          { at: max(gapFrom, start), population, delta: 1 },
+          { at: min(gapTo, to), population, delta: -1 },
+        );
       }
     }
   });
@@ -214,7 +267,12 @@ export function observedBandsOf(input: { readonly coverage: AxisCoverage; readon
 
   const total = populations.length;
   const down = new Map<number, number>();
-  const pieces: Array<{ kind: 'observed' | 'not-observed' | 'partial'; from: bigint; to: bigint; note: string }> = [];
+  const pieces: Array<{
+    kind: 'observed' | 'not-observed' | 'partial';
+    from: bigint;
+    to: bigint;
+    note: string;
+  }> = [];
   let cursor = start;
   const sweep = (upTo: bigint): void => {
     if (upTo <= cursor) {
@@ -222,7 +280,18 @@ export function observedBandsOf(input: { readonly coverage: AxisCoverage; readon
     }
 
     const kind = down.size === 0 ? 'observed' : down.size >= total ? 'not-observed' : 'partial';
-    const note = kind === 'partial' ? [...new Set([...down.keys()].map((population) => kindName(populations[population]?.population.type ?? '')))].sort().join(', ') : '';
+    const note =
+      kind === 'partial'
+        ? [
+            ...new Set(
+              [...down.keys()].map((population) =>
+                kindName(populations[population]?.population.type ?? ''),
+              ),
+            ),
+          ]
+            .sort()
+            .join(', ')
+        : '';
     const last = pieces[pieces.length - 1];
     if (last?.kind === kind && last.note === note) {
       last.to = upTo;
@@ -256,7 +325,11 @@ export function observedBandsOf(input: { readonly coverage: AxisCoverage; readon
 
   for (const piece of pieces) {
     const span = { from: instantOf(piece.from), to: instantOf(piece.to) };
-    bands.push(piece.kind === 'partial' ? { kind: 'partial', span, note: piece.note } : { kind: piece.kind, span });
+    bands.push(
+      piece.kind === 'partial'
+        ? { kind: 'partial', span, note: piece.note }
+        : { kind: piece.kind, span },
+    );
   }
 
   return bands;

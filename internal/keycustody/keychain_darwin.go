@@ -492,14 +492,11 @@ static CFIndex takeDataProbe(const void *content, size_t size, int notData, void
 import "C"
 
 import (
+	"context"
 	"runtime"
 	"strings"
 	"unsafe"
 )
-
-// processGate is the gate that every custody of the process goes through: whether the keychain may wait for a person is a
-// setting of the whole process in the operating system, so one gate serves them all.
-var processGate = newGate() //nolint:gochecknoglobals // The setting that a call may not prompt is the process's, and so is the gate that keeps calls apart.
 
 // ForProduction returns the key custody of a production instance on this platform: the login keychain of the user, when the
 // marker is a production instance's. It does not touch the keychain: the first call that asks for a key does, and a build
@@ -524,7 +521,7 @@ type systemKeychain struct {
 	lock keychainLock
 }
 
-var _ keychainAPI = systemKeychain{path: "", ui: nil, lock: nil}
+var _ replaceableKeychain = systemKeychain{path: "", ui: nil, lock: nil}
 
 // userInterface is the process's setting of whether the keychain may wait for a person.
 type userInterface interface {
@@ -650,8 +647,12 @@ func cString(s string) (*C.char, func()) {
 	return copied, func() { C.free(unsafe.Pointer(copied)) }
 }
 
-func (s systemKeychain) add(item keychainItem, secret []byte, interactive bool) int32 {
+func (s systemKeychain) add(_ context.Context, item keychainItem, secret []byte, interactive bool) int32 {
 	return s.write(item, secret, interactive, false)
+}
+
+func (s systemKeychain) replace(_ context.Context, item keychainItem, secret []byte, interactive bool) int32 {
+	return s.write(item, secret, interactive, true)
 }
 
 func (s systemKeychain) write(item keychainItem, secret []byte, interactive, replace bool) int32 {
@@ -675,7 +676,7 @@ func (s systemKeychain) write(item keychainItem, secret []byte, interactive, rep
 	})
 }
 
-func (s systemKeychain) read(item keychainItem, buffer []byte, interactive bool) (int, int32) {
+func (s systemKeychain) read(_ context.Context, item keychainItem, buffer []byte, interactive bool) (int, int32) {
 	if len(buffer) == 0 {
 		return 0, int32(C.errSecParam)
 	}
@@ -692,7 +693,7 @@ func (s systemKeychain) read(item keychainItem, buffer []byte, interactive bool)
 	return int(length), status
 }
 
-func (s systemKeychain) remove(item keychainItem, interactive bool) int32 {
+func (s systemKeychain) remove(_ context.Context, item keychainItem, interactive bool) int32 {
 	path, freePath := cString(s.path)
 	defer freePath()
 	service, freeService := cString(item.service)

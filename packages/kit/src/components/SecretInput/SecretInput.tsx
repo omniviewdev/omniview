@@ -1,21 +1,47 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type CompositionEvent, type DragEvent, type FocusEvent, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ClipboardEvent,
+  type CompositionEvent,
+  type DragEvent,
+  type FocusEvent,
+  type KeyboardEvent,
+} from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import faceStyles from '../FormControl/control.module.css';
 import { FieldButton } from '../FormControl/FieldButton';
 import { bulletsOf, deletionRange, replaceRange } from '../FormControl/maskedText';
 import { pasteExactly } from '../FormControl/pasteExactly';
-import { describeSize, normalised, pasteRefusal, textSize, type TextSize } from '../FormControl/textSize';
+import {
+  describeSize,
+  normalised,
+  pasteRefusal,
+  textSize,
+  type TextSize,
+} from '../FormControl/textSize';
 import { useFieldControl } from '../FormControl/useFieldControl';
 import { useRefuseHistory } from '../FormControl/useRefuseHistory';
 import { Icon } from '../Icon';
 import styles from './SecretInput.module.css';
 
-/** The mock's three widths of a text field in a settings row (112, 280 and 320 px), or the width of its place. */
-export type SecretInputWidth = 'short' | 'normal' | 'wide' | 'fill';
+/**
+ * The mock's widths of a field in a settings row that a secret can be, or the width of its place: 280 px, 320 px, or the place.
+ *
+ * Not `short` (112 px): a secret always carries the Show button (28 px), and a saved one carries Replace beside it (at least 64 px), and a state
+ * never changes the box's size, so the room is counted in every state — 28 + 64 + two 4 px gaps is 100 of 112, leaving 12 px of field, which its own
+ * padding and border already exceed. A view that wants a secret that narrow has a field too narrow to type into whatever its presence.
+ */
+export type SecretInputWidth = 'normal' | 'wide' | 'fill';
 
 type SecretInputBase = {
   /** Whether the host holds a secret for this field: the model's `secret.presence`. It is all a view may know of one. */
   readonly presence: 'set' | 'unset';
+  /** What an empty field of an `unset` presence says where the word is not "Not set": the view was not told whether one is saved, and leaving it empty keeps what is. */
+  readonly unsetLabel?: string | undefined;
   /**
    * The user has typed a new value (or cleared the saved one) that is not applied yet: the model's `secret.changed`. This is also how the
    * part is told to let go: when it turns false (the value was applied, reverted, or the field is gone) the part empties its field.
@@ -99,7 +125,24 @@ const NOTHING_TYPED: TextSize = { lines: 0, bytes: 0 };
  * @category Inputs
  * @icon key-round
  */
-export function SecretInput({ presence, changed, onValueChange, onCommit, onBlur, onRevert, label, width = 'fill', invalid, readOnly, disabledReason, multiline, rows = 6, maxBytes, ...rest }: SecretInputProps) {
+export function SecretInput({
+  presence,
+  unsetLabel = 'Not set',
+  changed,
+  onValueChange,
+  onCommit,
+  onBlur,
+  onRevert,
+  label,
+  width = 'fill',
+  invalid,
+  readOnly,
+  disabledReason,
+  multiline,
+  rows = 6,
+  maxBytes,
+  ...rest
+}: SecretInputProps) {
   const control = useFieldControl({ label, invalid, readOnly, disabledReason });
   const input = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const sizeId = useId();
@@ -127,7 +170,6 @@ export function SecretInput({ presence, changed, onValueChange, onCommit, onBlur
     setRefusal(undefined);
   }
 
-
   if (seen !== changed) {
     // Told by the model: a typed value is held (the field opens), or it is gone (the field closes, covered and empty).
     setSeen(changed);
@@ -152,7 +194,16 @@ export function SecretInput({ presence, changed, onValueChange, onCommit, onBlur
 
   const editing = presence === 'unset' || replacing;
   const open = editing && !control.locked;
-  const state = presence === 'unset' ? (changed ? 'changed' : 'unset') : replacing ? (changed ? 'changed' : 'replacing') : 'locked';
+  const state =
+    presence === 'unset'
+      ? changed
+        ? 'changed'
+        : 'unset'
+      : replacing
+        ? changed
+          ? 'changed'
+          : 'replacing'
+        : 'locked';
   const name = control.name;
 
   const cancel = () => {
@@ -182,7 +233,11 @@ export function SecretInput({ presence, changed, onValueChange, onCommit, onBlur
       // One line: a plain Enter commits. Several: Enter is a line break, and a commit is Ctrl or Cmd with Enter.
       event.preventDefault();
       onCommit?.();
-    } else if (event.key === 'Escape' && !chord && (changed || typed || (replacing && presence === 'set'))) {
+    } else if (
+      event.key === 'Escape' &&
+      !chord &&
+      (changed || typed || (replacing && presence === 'set'))
+    ) {
       // The key is the field's while something is typed or being replaced: the dialog or page that would close on it does not see it.
       event.preventDefault();
       event.stopPropagation();
@@ -192,13 +247,15 @@ export function SecretInput({ presence, changed, onValueChange, onCommit, onBlur
 
   const masked = !(revealed && open);
   const over = multiline === true && maxBytes !== undefined && size.bytes > maxBytes;
-  const describedBy = [control.describedBy, multiline === true && open ? sizeId : undefined].filter((id) => id !== undefined).join(' ');
+  const describedBy = [control.describedBy, multiline === true && open ? sizeId : undefined]
+    .filter((id) => id !== undefined)
+    .join(' ');
   // A masked secret is copied from nowhere and dragged out to nowhere, as the browser does for a password field; a text that is shown can be.
   const keepIn =
     multiline === true && masked
       ? (event: ClipboardEvent<HTMLElement> | DragEvent<HTMLElement>) => {
-        event.preventDefault();
-      }
+          event.preventDefault();
+        }
       : undefined;
   useRefuseHistory(input, multiline === true);
 
@@ -305,8 +362,8 @@ export function SecretInput({ presence, changed, onValueChange, onCommit, onBlur
       : masked
         ? pasteMasked
         : (event: ClipboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-          pasteExactly(event, { maxBytes, refused: setRefusal });
-        };
+            pasteExactly(event, { maxBytes, refused: setRefusal });
+          };
 
   const onChange = (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     if (!open) {
@@ -333,27 +390,47 @@ export function SecretInput({ presence, changed, onValueChange, onCommit, onBlur
 
   const compositionStart = (event: CompositionEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     composing.current = true;
-    selection.current = [event.currentTarget.selectionStart ?? 0, event.currentTarget.selectionEnd ?? 0];
+    selection.current = [
+      event.currentTarget.selectionStart ?? 0,
+      event.currentTarget.selectionEnd ?? 0,
+    ];
   };
 
   const compositionEnd = (event: CompositionEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     composing.current = false;
     if (multiline === true && masked && open) {
       // The engine put the composed text in the textarea: it goes into the secret, and the field goes back to its bullets.
-      const next = replaceRange(held.current, selection.current[0], selection.current[1], normalised(event.data));
+      const next = replaceRange(
+        held.current,
+        selection.current[0],
+        selection.current[1],
+        normalised(event.data),
+      );
       update(next.secret, next.caret);
     }
   };
 
   const leaving = (event: FocusEvent<HTMLSpanElement>) => {
-    if (!composing.current && !control.locked && !event.currentTarget.contains(event.relatedTarget)) {
+    if (
+      !composing.current &&
+      !control.locked &&
+      !event.currentTarget.contains(event.relatedTarget)
+    ) {
       onBlur?.();
     }
   };
 
   const Control = multiline === true ? 'textarea' : 'input';
   return (
-    <span {...dataAttributes(rest)} className={styles.root} data-ov-part="secret" data-ov-state={state} data-ov-width={width} data-ov-multiline={multiline === true ? 'true' : undefined} onBlur={leaving}>
+    <span
+      {...dataAttributes(rest)}
+      className={styles.root}
+      data-ov-part="secret"
+      data-ov-state={state}
+      data-ov-width={width}
+      data-ov-multiline={multiline === true ? 'true' : undefined}
+      onBlur={leaving}
+    >
       <Control
         ref={(element: HTMLInputElement | HTMLTextAreaElement | null) => {
           input.current = element;
@@ -364,7 +441,7 @@ export function SecretInput({ presence, changed, onValueChange, onCommit, onBlur
         rows={multiline === true ? rows : undefined}
         readOnly={!open}
         required={control.required && presence === 'unset'}
-        placeholder={changed ? 'Changed' : presence === 'set' ? 'Saved · hidden' : 'Not set'}
+        placeholder={changed ? 'Changed' : presence === 'set' ? 'Saved · hidden' : unsetLabel}
         autoComplete="new-password"
         autoCapitalize="off"
         autoCorrect="off"
@@ -389,7 +466,12 @@ export function SecretInput({ presence, changed, onValueChange, onCommit, onBlur
         onCompositionEnd={compositionEnd}
       />
       {multiline === true && open ? (
-        <span id={sizeId} className={styles.size} data-ov-part="size" data-ov-over={over ? 'true' : undefined}>
+        <span
+          id={sizeId}
+          className={styles.size}
+          data-ov-part="size"
+          data-ov-over={over ? 'true' : undefined}
+        >
           {describeSize(size, maxBytes)}
         </span>
       ) : null}
@@ -435,7 +517,15 @@ export function SecretInput({ presence, changed, onValueChange, onCommit, onBlur
       {presence === 'set' && !control.readOnly ? (
         <FieldButton
           ref={action}
-          label={name === undefined ? (open ? 'Cancel replacing' : 'Replace') : open ? `Cancel replacing ${name}` : `Replace ${name}`}
+          label={
+            name === undefined
+              ? open
+                ? 'Cancel replacing'
+                : 'Replace'
+              : open
+                ? `Cancel replacing ${name}`
+                : `Replace ${name}`
+          }
           variant="secondary"
           size="compact"
           disabledReason={control.reason}

@@ -5,7 +5,9 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -23,6 +25,7 @@ func ancillaryUnsupported() error {
 type ancillaryCatalogAdmission struct {
 	catalog   resourcev2.Catalog
 	authority string
+	read      uint64 // the number of the read that got catalog
 }
 
 // admitAncillaryCatalog binds metadata admission without requiring Get support.
@@ -37,6 +40,8 @@ func (c *controller) admitAncillaryCatalog(ctx context.Context, pluginID string,
 			return c.admitCachedAncillaryCatalog(ctx, pluginID, generation, route, typ, reference, entry)
 		}
 	}
+	defer c.beginCatalogRead()()
+	order := c.hintOrder.Add(1)
 	catalog, err := provider.Catalog(ctx, resourcev2.CatalogRequest{Route: route})
 	if err == nil {
 		err = resourcev2.ValidateCatalog(catalog)
@@ -47,14 +52,19 @@ func (c *controller) admitAncillaryCatalog(ctx context.Context, pluginID string,
 	if err == nil {
 		err = c.currentGeneration(ctx, pluginID, generation)
 	}
-	admission := ancillaryCatalogAdmission{catalog: catalog, authority: ""}
+	admission := ancillaryCatalogAdmission{catalog: catalog, authority: "", read: order}
 	if err != nil {
 		return ctx, admission, err
 	}
+	// The schema that is read under this catalog is judged against it, so it is the route's as any other read's is.
+	if graphextract.AdmitKeys(pluginID, catalog) == nil {
+		c.observeHintCatalog(ctx, pluginID, route, captureCatalogAdmission(ctx, generation), catalog, order)
+	}
 	if typ != "" {
-		authority, err := c.resolveAuthority(ctx, pluginID, route, catalog, captureCatalogAdmission(ctx, generation), typ)
-		if err != nil {
-			return ctx, admission, err
+		acquisition := catalogAcquisition{catalogAdmission: captureCatalogAdmission(ctx, generation), read: order}
+		authority, resolveErr := c.resolveAuthority(ctx, pluginID, route, catalog, acquisition, typ)
+		if resolveErr != nil {
+			return ctx, admission, resolveErr
 		}
 		if err = checkAncillaryReference(catalog, authority.Authority, typ, reference); err != nil {
 			return ctx, admission, err
@@ -115,7 +125,7 @@ func checkAncillaryReference(catalog resourcev2.Catalog, authority string, typ s
 func (c *controller) GetResourceGroups(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (out []resourcev2.ResourceGroup, retErr error) {
 	ctx, end := h3StartOperation(ctx, "resource.GetResourceGroups",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", route.Connection),
+		telemetryutil.ConnectionID(route.Connection),
 	)
 	defer end(&retErr)
 	ctx, err := c.admit(ctx, "resource.GetResourceGroups", ancillaryTarget(pluginID, route, "", resourcev2.ResourceReference{}, ""))
@@ -143,7 +153,7 @@ func (c *controller) GetResourceGroups(ctx context.Context, pluginID string, rou
 func (c *controller) GetResourceDefinition(ctx context.Context, pluginID string, route resourcev2.AccessRoute, resourceType string) (out resourcev2.ResourceDefinition, retErr error) {
 	ctx, end := h3StartOperation(ctx, "resource.GetResourceDefinition",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", route.Connection),
+		telemetryutil.ConnectionID(route.Connection),
 		attribute.String("resource_type", resourceType),
 	)
 	defer end(&retErr)
@@ -172,7 +182,7 @@ func (c *controller) GetResourceDefinition(ctx context.Context, pluginID string,
 func (c *controller) GetRelationships(ctx context.Context, pluginID string, route resourcev2.AccessRoute, resourceType string) (out []resourcev2.RelationshipDescriptor, retErr error) {
 	ctx, end := h3StartOperation(ctx, "resource.GetRelationships",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", route.Connection),
+		telemetryutil.ConnectionID(route.Connection),
 		attribute.String("resource_type", resourceType),
 	)
 	defer end(&retErr)
@@ -201,7 +211,7 @@ func (c *controller) GetRelationships(ctx context.Context, pluginID string, rout
 func (c *controller) GetHealth(ctx context.Context, pluginID string, request resourcev2.GetRequest, value resourcev2.Value) (out *resourcev2.ResourceHealth, retErr error) {
 	ctx, end := h3StartOperation(ctx, "resource.GetHealth",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", request.Route.Connection),
+		telemetryutil.ConnectionID(request.Route.Connection),
 		attribute.String("resource_type", request.Reference.Address.Type),
 	)
 	defer end(&retErr)
@@ -236,7 +246,7 @@ func (c *controller) GetHealth(ctx context.Context, pluginID string, request res
 func (c *controller) GetResourceEvents(ctx context.Context, pluginID string, request resourcev2.GetRequest, limit uint32) (out []resourcev2.ResourceEvent, retErr error) {
 	ctx, end := h3StartOperation(ctx, "resource.GetResourceEvents",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", request.Route.Connection),
+		telemetryutil.ConnectionID(request.Route.Connection),
 		attribute.String("resource_type", request.Reference.Address.Type),
 	)
 	defer end(&retErr)
@@ -268,7 +278,7 @@ func (c *controller) GetResourceEvents(ctx context.Context, pluginID string, req
 func (c *controller) ResolveSchema(ctx context.Context, pluginID string, request resourcev2.SchemaRequest) (out resourcev2.SchemaBinding, retErr error) {
 	ctx, end := h3StartOperation(ctx, "resource.ResolveSchema",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", request.Route.Connection),
+		telemetryutil.ConnectionID(request.Route.Connection),
 		attribute.String("resource_type", request.Type),
 	)
 	defer end(&retErr)
@@ -299,7 +309,7 @@ func (c *controller) ResolveSchema(ctx context.Context, pluginID string, request
 func (c *controller) GetSchemaDocument(ctx context.Context, pluginID string, request resourcev2.SchemaDocumentRequest) (out resourcev2.SchemaDocument, retErr error) {
 	ctx, end := h3StartOperation(ctx, "resource.GetSchemaDocument",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", request.Request.Route.Connection),
+		telemetryutil.ConnectionID(request.Request.Route.Connection),
 		attribute.String("resource_type", request.Request.Type),
 	)
 	defer end(&retErr)

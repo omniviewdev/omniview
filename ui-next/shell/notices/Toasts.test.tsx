@@ -12,13 +12,22 @@ import { Toasts } from './Toasts';
 
 afterEach(teardown);
 
-const failure = { title: 'Timed out', detail: 'The cluster did not complete the request in time.', severity: 'error', initiator: 'user' } as const;
+const failure = {
+  title: 'Timed out',
+  detail: 'The cluster did not complete the request in time.',
+  severity: 'error',
+  initiator: 'user',
+} as const;
 const route = { plugin: 'cloud', contribution: 'instances', params: { id: 'i-1' } };
 
-const partOf = (toast: HTMLElement, part: string): HTMLElement | null => toast.querySelector<HTMLElement>(`[data-notices-part="${part}"]`);
-const buttonsOf = (toast: HTMLElement): HTMLElement[] => [...toast.querySelectorAll<HTMLElement>('[data-notices-part="actions"] button')];
+const partOf = (toast: HTMLElement, part: string): HTMLElement | null =>
+  toast.querySelector<HTMLElement>(`[data-notices-part="${part}"]`);
+const buttonsOf = (toast: HTMLElement): HTMLElement[] => [
+  ...toast.querySelectorAll<HTMLElement>('[data-notices-part="actions"] button'),
+];
 const titlesOf = (): string[] => toastsOf().map((toast) => wordsOf(partOf(toast, 'title')));
-const pageOf = (): HTMLElement => document.querySelector<HTMLElement>('[data-shell-region="island"]')!;
+const pageOf = (): HTMLElement =>
+  document.querySelector<HTMLElement>('[data-shell-region="island"]')!;
 
 describe('the layer', () => {
   it('is one live region, polite and not atomic, drawn before there is any toast and the same node after (S86)', async () => {
@@ -61,15 +70,38 @@ describe('a toast', () => {
   it('says its severity with a glyph and a word, then its title and its one sentence (S83)', async () => {
     const m = mount();
     act(() => {
-      m.f.store.notify({ title: 'Connection added', detail: 'prod-east is ready to use.', severity: 'info' });
+      m.f.store.notify({
+        title: 'Connection added',
+        detail: 'prod-east is ready to use.',
+        severity: 'info',
+      });
     });
     await m.flush();
     const toast = screen.getByRole('status', { name: 'Info: Connection added' });
     expect(partOf(toast, 'severity')?.textContent).toBe('Info: ');
-    expect(partOf(toast, 'glyph')?.querySelector('svg')).toHaveAttribute('data-ov-glyph', 'status-info');
+    expect(partOf(toast, 'glyph')?.querySelector('svg')).toHaveAttribute(
+      'data-ov-glyph',
+      'status-info',
+    );
     expect(wordsOf(partOf(toast, 'title'))).toBe('Connection added');
     expect(wordsOf(partOf(toast, 'message'))).toBe('prod-east is ready to use.');
     expect(toast).toHaveAttribute('data-severity', 'info');
+  });
+
+  it('has the whole of a sentence that is cut as its tip', async () => {
+    const m = mount();
+    act(() => {
+      m.f.store.notify({
+        title: 'Couldn’t delete resources',
+        detail: 'web: the workspace may not…',
+        details: 'web: the workspace may not be deleted.',
+        severity: 'error',
+      });
+    });
+    await m.flush();
+    expect(
+      partOf(screen.getByRole('status', { name: 'Error: Couldn’t delete resources' }), 'message'),
+    ).toHaveAttribute('data-ov-tip', 'web: the workspace may not be deleted.');
   });
 
   it('is a div, whose role is the one that announces it: ARIA in HTML allows neither alert nor status on an article (axe: aria-allowed-role)', async () => {
@@ -98,7 +130,12 @@ describe('a toast', () => {
 
   it('draws the shipped glyph and says the word of each severity, so no severity is a colour alone', async () => {
     const m = mount();
-    const severities = [['info', 'status-info', 'Info'], ['success', 'status-success', 'Success'], ['warning', 'status-warning', 'Warning'], ['error', 'status-error', 'Error']] as const;
+    const severities = [
+      ['info', 'status-info', 'Info'],
+      ['success', 'status-success', 'Success'],
+      ['warning', 'status-warning', 'Warning'],
+      ['error', 'status-error', 'Error'],
+    ] as const;
     for (const [severity, glyph, word] of severities) {
       act(() => {
         m.f.store.notify({ title: `A ${severity}`, severity, initiator: 'system' });
@@ -155,7 +192,9 @@ describe('a toast', () => {
     await m.user.tab();
     expect(document.activeElement).toBe(m.opener);
     await m.user.tab();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Dismiss: Snapshot created' }));
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Dismiss: Snapshot created' }),
+    );
   });
 
   it('keeps its words in a bidirectional text of its own: a right-to-left sentence aligns and clips at its own end', async () => {
@@ -184,7 +223,12 @@ describe('announced once', () => {
     const observer = new MutationObserver((list) => {
       records.push(...list);
     });
-    observer.observe(layer, { subtree: true, childList: true, characterData: true, attributes: true });
+    observer.observe(layer, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+    });
     act(() => {
       m.f.store.notify(failure);
     });
@@ -200,11 +244,13 @@ describe('announced once', () => {
     expect(wordsOf(partOf(after, 'title'))).toBe('Timed out 3 times');
     expect(records.length).toBeGreaterThan(0);
     expect(records.filter((record) => record.type === 'characterData')).toEqual([]);
-    expect(records.flatMap((record) => (record.type === 'childList' ? [...record.addedNodes] : []))).toEqual([]);
+    expect(
+      records.flatMap((record) => (record.type === 'childList' ? [...record.addedNodes] : [])),
+    ).toEqual([]);
     expect(after).toHaveAttribute('aria-label', 'Error: Timed out 3 times');
   });
 
-  it('draws the words of a toast that changed as generated content, the second line too (the mock\'s rule for a folded record)', async () => {
+  it("draws the words of a toast that changed as generated content, the second line too (the mock's rule for a folded record)", async () => {
     const m = mount();
     act(() => {
       m.f.store.notify(failure);
@@ -212,7 +258,9 @@ describe('announced once', () => {
     await m.flush();
     const [toast] = toastsOf();
     expect(partOf(toast, 'message')?.querySelector('[data-text]')).toBeNull();
-    expect(wordsOf(partOf(toast, 'message'))).toBe('The cluster did not complete the request in time.');
+    expect(wordsOf(partOf(toast, 'message'))).toBe(
+      'The cluster did not complete the request in time.',
+    );
     act(() => {
       m.f.store.notify(failure);
     });
@@ -248,7 +296,11 @@ describe('the buttons of a toast', () => {
   it('opens the page an action names through the tab model, as a notification (S64)', async () => {
     const m = mount();
     act(() => {
-      m.f.store.notify({ title: 'Disk is filling', severity: 'warning', actions: [{ id: 'go', label: 'Open instance', route }] });
+      m.f.store.notify({
+        title: 'Disk is filling',
+        severity: 'warning',
+        actions: [{ id: 'go', label: 'Open instance', route }],
+      });
     });
     await m.flush();
     await m.user.click(screen.getByRole('button', { name: 'Open instance' }));
@@ -259,10 +311,16 @@ describe('the buttons of a toast', () => {
     expect(toastsOf()).toEqual([]);
   });
 
-  it('runs the command an action names through the host\'s registry', async () => {
+  it("runs the command an action names through the host's registry", async () => {
     const m = mount();
     act(() => {
-      m.f.store.notify({ title: 'Signed out', severity: 'warning', actions: [{ id: 'in', label: 'Sign in', command: { id: 'host.signIn', arg: { who: 'me' } } }] });
+      m.f.store.notify({
+        title: 'Signed out',
+        severity: 'warning',
+        actions: [
+          { id: 'in', label: 'Sign in', command: { id: 'host.signIn', arg: { who: 'me' } } },
+        ],
+      });
     });
     await m.flush();
     await m.user.click(screen.getByRole('button', { name: 'Sign in' }));
@@ -272,7 +330,12 @@ describe('the buttons of a toast', () => {
   it('paints a Retry as the one primary button, with the glyph that turns', async () => {
     const m = mount();
     act(() => {
-      m.f.store.notify({ title: 'Reconnecting failed', severity: 'error', initiator: 'user', actions: [{ kind: 'retry', run: () => undefined }] });
+      m.f.store.notify({
+        title: 'Reconnecting failed',
+        severity: 'error',
+        initiator: 'user',
+        actions: [{ kind: 'retry', run: () => undefined }],
+      });
     });
     await m.flush();
     const [toast] = toastsOf();
@@ -286,20 +349,34 @@ describe('the buttons of a toast', () => {
     const m = mount();
     m.f.off.add('cloud');
     act(() => {
-      m.f.store.notify({ title: 'Disk is filling', severity: 'warning', actions: [{ id: 'go', label: 'Open instance', route }] });
+      m.f.store.notify({
+        title: 'Disk is filling',
+        severity: 'warning',
+        actions: [{ id: 'go', label: 'Open instance', route }],
+      });
     });
     await m.flush();
     const [toast] = toastsOf();
     expect(buttonsOf(toast)).toEqual([]);
     expect(screen.queryByRole('button', { name: 'Open instance' })).toBeNull();
-    expect(wordsOf(partOf(toast, 'reason'))).toBe('Open instance is unavailable. Cloud is turned off.');
+    expect(wordsOf(partOf(toast, 'reason'))).toBe(
+      'Open instance is unavailable. Cloud is turned off.',
+    );
   });
 
   it('draws at most two, and only the ones that can be used', async () => {
     const m = mount();
     const run = (): undefined => undefined;
     act(() => {
-      m.f.store.notify({ title: 'Three ways', severity: 'warning', actions: [{ id: 'a', label: 'First', run }, { id: 'b', label: 'Second', run }, { id: 'c', label: 'Third', run }] });
+      m.f.store.notify({
+        title: 'Three ways',
+        severity: 'warning',
+        actions: [
+          { id: 'a', label: 'First', run },
+          { id: 'b', label: 'Second', run },
+          { id: 'c', label: 'Third', run },
+        ],
+      });
     });
     await m.flush();
     const [toast] = toastsOf();
@@ -309,7 +386,11 @@ describe('the buttons of a toast', () => {
   it('tells the person when the host refuses an action, instead of doing nothing', async () => {
     const m = mount({ store: { run: undefined } });
     act(() => {
-      m.f.store.notify({ title: 'Signed out', severity: 'warning', actions: [{ id: 'in', label: 'Sign in', command: { id: 'host.signIn' } }] });
+      m.f.store.notify({
+        title: 'Signed out',
+        severity: 'warning',
+        actions: [{ id: 'in', label: 'Sign in', command: { id: 'host.signIn' } }],
+      });
     });
     await m.flush();
     await m.user.click(screen.getByRole('button', { name: 'Sign in' }));
@@ -328,7 +409,10 @@ describe('dismissing', () => {
     await m.user.click(screen.getByRole('button', { name: 'Dismiss: Snapshot created' }));
     await m.flush();
     expect(titlesOf()).toEqual(['Backup finished']);
-    expect(m.f.store.getSnapshot().recent.map((record) => [record.name, record.read])).toEqual([['Backup finished', false], ['Snapshot created', true]]);
+    expect(m.f.store.getSnapshot().recent.map((record) => [record.name, record.read])).toEqual([
+      ['Backup finished', false],
+      ['Snapshot created', true],
+    ]);
   });
 
   it('leaves the stack with no toast and no landmark when the last is dismissed, and the live region stays', async () => {
@@ -349,7 +433,13 @@ describe('the summary toast (S79)', () => {
   const five = async (m: ReturnType<typeof mount>, worst = 4): Promise<void> => {
     act(() => {
       for (let index = 1; index <= 5; index += 1) {
-        m.f.store.forSource(`p${String(index)}`).notify({ title: `Notice ${String(index)}`, severity: index === worst ? 'error' : 'info', initiator: 'system' });
+        m.f.store
+          .forSource(`p${String(index)}`)
+          .notify({
+            title: `Notice ${String(index)}`,
+            severity: index === worst ? 'error' : 'info',
+            initiator: 'system',
+          });
       }
     });
 
@@ -362,7 +452,10 @@ describe('the summary toast (S79)', () => {
     const [summary] = toastsOf();
     expect(summary).toHaveAttribute('role', 'status');
     expect(summary).toHaveAttribute('data-severity', 'error');
-    expect(partOf(summary, 'glyph')?.querySelector('svg')).toHaveAttribute('data-ov-glyph', 'status-error');
+    expect(partOf(summary, 'glyph')?.querySelector('svg')).toHaveAttribute(
+      'data-ov-glyph',
+      'status-error',
+    );
     expect(summary).toHaveAttribute('aria-label', 'Error: 3 more notifications');
   });
 
@@ -371,7 +464,9 @@ describe('the summary toast (S79)', () => {
     await five(m);
     const [summary] = toastsOf();
     expect(buttonsOf(summary)).toEqual([]);
-    expect(within(summary).getByRole('button', { name: 'Dismiss: 3 more notifications' })).toBeInTheDocument();
+    expect(
+      within(summary).getByRole('button', { name: 'Dismiss: 3 more notifications' }),
+    ).toBeInTheDocument();
   });
 
   it('has a Show that opens the centre when the window has one', async () => {
@@ -468,7 +563,11 @@ describe('the focus', () => {
     const m = mount();
     m.opener.focus();
     act(() => {
-      m.f.store.notify({ title: 'Disk is filling', severity: 'warning', actions: [{ id: 'fix', label: 'Fix it', run: () => undefined }] });
+      m.f.store.notify({
+        title: 'Disk is filling',
+        severity: 'warning',
+        actions: [{ id: 'fix', label: 'Fix it', run: () => undefined }],
+      });
     });
     await m.flush();
     await m.user.tab();
@@ -618,7 +717,11 @@ describe('the hold of the pointer and the focus on the clocks (S78)', () => {
   it('keeps the pause while the focus moves from one control of the stack to another', async () => {
     const m = mount();
     act(() => {
-      m.f.store.notify({ title: 'Disk is filling', severity: 'warning', actions: [{ id: 'fix', label: 'Fix it', run: () => undefined }] });
+      m.f.store.notify({
+        title: 'Disk is filling',
+        severity: 'warning',
+        actions: [{ id: 'fix', label: 'Fix it', run: () => undefined }],
+      });
     });
     await m.flush();
     await act(async () => {
@@ -695,11 +798,13 @@ describe('while a modal owns the window (S89a)', () => {
   });
 });
 
-describe('the window\'s live regions: a record that has no toast (S86)', () => {
-  const polite = (): HTMLElement => document.querySelector<HTMLElement>('[data-notices-part="live"]')!;
-  const assertive = (): HTMLElement => document.querySelector<HTMLElement>('[data-notices-part="alert"]')!;
+describe("the window's live regions: a record that has no toast (S86)", () => {
+  const polite = (): HTMLElement =>
+    document.querySelector<HTMLElement>('[data-notices-part="live"]')!;
+  const assertive = (): HTMLElement =>
+    document.querySelector<HTMLElement>('[data-notices-part="alert"]')!;
 
-  it('has a polite and an assertive live region, empty, visually hidden, always there, and with no role: the page\'s own status and alert are found by their roles alone', () => {
+  it("has a polite and an assertive live region, empty, visually hidden, always there, and with no role: the page's own status and alert are found by their roles alone", () => {
     mount();
     expect(polite()).toHaveAttribute('aria-live', 'polite');
     expect(polite()).toHaveAttribute('aria-atomic', 'true');

@@ -70,6 +70,8 @@ type AppearancePreferences struct {
 	TextSize       string `json:"textSize"`
 	Motion         string `json:"motion"`
 	TabLabels      string `json:"tabLabels"`
+	// ReduceTransparency asks for solid surfaces whatever material and opacities are chosen. The choices are kept.
+	ReduceTransparency bool `json:"reduceTransparency"`
 }
 
 type AppearanceSnapshot struct {
@@ -92,8 +94,10 @@ type appearanceProjection struct {
 func appearancePreferences(values map[string]any) AppearancePreferences {
 	text := func(key string) string { v, _ := values[key].(string); return v }
 	number := func(key string) int { v, _ := values[key].(int); return v }
+	reduce, _ := values["reduceTransparency"].(bool)
 	return AppearancePreferences{
-		WindowMaterial: text("windowMaterial"), GlassStyle: text("glassStyle"),
+		ReduceTransparency: reduce,
+		WindowMaterial:     text("windowMaterial"), GlassStyle: text("glassStyle"),
 		ChromeOpacity: number("chromeOpacity"), ContentOpacity: number("contentOpacity"),
 		MenuOpacity: number("menuOpacity"), SheetOpacity: number("sheetOpacity"),
 		Theme: text("theme"), ThemeMode: text("themeMode"), ThemeDark: text("themeDark"), ThemeLight: text("themeLight"),
@@ -102,8 +106,12 @@ func appearancePreferences(values map[string]any) AppearancePreferences {
 }
 
 func (p AppearancePreferences) request() AppearanceRequest {
+	material := p.WindowMaterial
+	if p.ReduceTransparency {
+		material = "opaque"
+	}
 	return AppearanceRequest{
-		WindowMaterial: p.WindowMaterial, GlassStyle: p.GlassStyle,
+		WindowMaterial: material, GlassStyle: p.GlassStyle,
 		Theme: p.Theme, ThemeMode: p.ThemeMode, ThemeDark: p.ThemeDark, ThemeLight: p.ThemeLight,
 	}
 }

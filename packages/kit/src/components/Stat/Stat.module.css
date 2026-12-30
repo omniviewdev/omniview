@@ -31,11 +31,17 @@
     align-items: baseline;
     gap: 0 var(--ov-spacing-4);
     min-width: 0;
+    /* A sign in a figure's place is smaller than the line: the line stays as tall, and the sign stands in its middle. */
+    min-height: var(--ov-lh-24);
     font-size: var(--ov-fs-18);
     font-variant-numeric: tabular-nums;
     font-weight: 600;
     line-height: var(--ov-lh-24);
     overflow-wrap: anywhere;
+  }
+
+  .value > [data-ov-words] {
+    align-self: center;
   }
 
   /* A tone is a state colour on the value: the words still say the state. The unit stays muted. */

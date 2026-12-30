@@ -50,7 +50,9 @@ describe('the toast layer in the shell frame', () => {
     const window = document.querySelector('[data-shell-part="window"]')!;
     const statusBar = screen.getByRole('contentinfo', { name: 'Status bar' });
     expect(window.contains(layer())).toBe(true);
-    expect(statusBar.compareDocumentPosition(layer()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      statusBar.compareDocumentPosition(layer()!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it('is visited by F6 after the page and before the top row, and by Shift+F6 before the page (S12: toasts last)', async () => {

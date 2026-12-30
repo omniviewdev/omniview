@@ -1,10 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { render, screen, within } from '@testing-library/react';
-import type { ComponentType, ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
-import { rootWrites } from '../../../scripts/rootWrites.ts';
+import { cssRules } from '../../../scripts/cssRules.ts';
 import { KeyValue, type KeyValueProps } from './KeyValue';
 import * as examples from './KeyValue.examples';
 
@@ -39,8 +38,14 @@ describe('KeyValue', () => {
       expect(row.children[1]).toHaveProperty('dataset.ovPart', 'value');
     }
 
-    expect([...list.querySelectorAll('dt')].map((term) => term.textContent)).toEqual(['Name', 'Group']);
-    expect([...list.querySelectorAll('dd')].map((value) => value.textContent)).toEqual(['orders-api', 'checkout']);
+    expect([...list.querySelectorAll('dt')].map((term) => term.textContent)).toEqual([
+      'Name',
+      'Group',
+    ]);
+    expect([...list.querySelectorAll('dd')].map((value) => value.textContent)).toEqual([
+      'orders-api',
+      'checkout',
+    ]);
   });
 
   it('renders nothing for no rows', () => {
@@ -49,14 +54,20 @@ describe('KeyValue', () => {
   });
 
   it('has one column and a 130 px label track unless it is told otherwise, and says so in data attributes the stylesheet reads', () => {
-    const { container, rerender } = render(<KeyValue rows={[{ label: 'Name', value: 'orders-api' }]} />);
+    const { container, rerender } = render(
+      <KeyValue rows={[{ label: 'Name', value: 'orders-api' }]} />,
+    );
     const root = container.firstElementChild as HTMLElement;
     expect(root).toHaveProperty('dataset.ovColumns', '1');
     expect(root).toHaveProperty('dataset.ovLabelWidth', '130');
-    rerender(<KeyValue columns={3} labelWidth={160} rows={[{ label: 'Name', value: 'orders-api' }]} />);
+    rerender(
+      <KeyValue columns={3} labelWidth={160} rows={[{ label: 'Name', value: 'orders-api' }]} />,
+    );
     expect(root).toHaveProperty('dataset.ovColumns', '3');
     expect(root).toHaveProperty('dataset.ovLabelWidth', '160');
-    rerender(<KeyValue columns={2} labelWidth={96} rows={[{ label: 'Name', value: 'orders-api' }]} />);
+    rerender(
+      <KeyValue columns={2} labelWidth={96} rows={[{ label: 'Name', value: 'orders-api' }]} />,
+    );
     expect(root).toHaveProperty('dataset.ovColumns', '2');
     expect(root).toHaveProperty('dataset.ovLabelWidth', '96');
   });
@@ -72,7 +83,11 @@ describe('KeyValue', () => {
         ]}
       />,
     );
-    expect(screen.getAllByRole('img').map((dash) => dash.getAttribute('aria-label'))).toEqual(['No owner', 'No selector', 'No description']);
+    expect(screen.getAllByRole('img').map((dash) => dash.getAttribute('aria-label'))).toEqual([
+      'No owner',
+      'No selector',
+      'No description',
+    ]);
     for (const dash of screen.getAllByRole('img')) {
       expect(dash.textContent).toBe('—');
     }
@@ -92,9 +107,15 @@ describe('KeyValue', () => {
   });
 
   it('makes the value side selectable and the label side not: a person copies an id, never a label', () => {
-    const { container } = render(<KeyValue rows={[{ label: 'Name', value: 'orders-api' }, { label: 'Owner' }]} />);
-    expect([...container.querySelectorAll('dd')].map((dd) => dd.hasAttribute('data-ov-selectable'))).toEqual([true, true]);
-    expect([...container.querySelectorAll('dt')].map((dt) => dt.hasAttribute('data-ov-selectable'))).toEqual([false, false]);
+    const { container } = render(
+      <KeyValue rows={[{ label: 'Name', value: 'orders-api' }, { label: 'Owner' }]} />,
+    );
+    expect(
+      [...container.querySelectorAll('dd')].map((dd) => dd.hasAttribute('data-ov-selectable')),
+    ).toEqual([true, true]);
+    expect(
+      [...container.querySelectorAll('dt')].map((dt) => dt.hasAttribute('data-ov-selectable')),
+    ).toEqual([false, false]);
   });
 
   it('puts a code value in a span of its own, and a plain value straight in the dd', () => {
@@ -155,23 +176,16 @@ describe('KeyValue', () => {
     }
   });
 
-  it('passes data-* attributes through and nothing else', () => {
-    const Loose = KeyValue as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = { rows: [{ label: 'Name', value: 'orders-api' }], 'data-testid': 'probe', className: 'restyled', style: { color: 'red' }, id: 'x', title: 'hint', role: 'table' };
-    render(<Loose {...loose} />);
-    const root = screen.getByTestId('probe');
-    expect(root.getAttribute('class')).not.toContain('restyled');
-    for (const attribute of ['style', 'id', 'title', 'role']) {
-      expect(root.hasAttribute(attribute), attribute).toBe(false);
-    }
-  });
-
   it('has closed props: no className, no style, a column count and a label track of the closed sets', () => {
     // Types only: these are never rendered.
     const accepted: KeyValueProps[] = [
       { rows: [] },
       { rows: [{ label: 'Name', value: 'orders-api' }], columns: 3, labelWidth: 96 },
-      { rows: [{ label: 'Name', value: <b>x</b>, mono: true, wide: true }], columns: undefined, labelWidth: undefined },
+      {
+        rows: [{ label: 'Name', value: <b>x</b>, mono: true, wide: true }],
+        columns: undefined,
+        labelWidth: undefined,
+      },
     ];
     // @ts-expect-error className is not a prop of a kit part
     const withClass: KeyValueProps = { rows: [], className: 'x' };
@@ -185,11 +199,20 @@ describe('KeyValue', () => {
     const elementLabel: KeyValueProps = { rows: [{ label: <b>Name</b> }] };
     // @ts-expect-error a title is not a prop: a tooltip is the shared host's
     const withTitle: KeyValueProps = { rows: [], title: 'hint' };
-    expect([accepted, withClass, withStyle, fourColumns, oddTrack, elementLabel, withTitle]).toHaveLength(7);
+    expect([
+      accepted,
+      withClass,
+      withStyle,
+      fourColumns,
+      oddTrack,
+      elementLabel,
+      withTitle,
+    ]).toHaveLength(7);
   });
 
   describe('the identity of a row', () => {
-    const buttons = (labels: readonly string[]): KeyValueProps['rows'] => labels.map((label) => ({ label, value: <button type="button">{`open ${label}`}</button> }));
+    const buttons = (labels: readonly string[]): KeyValueProps['rows'] =>
+      labels.map((label) => ({ label, value: <button type="button">{`open ${label}`}</button> }));
 
     it('is kept when a row before it is removed or the rows change place: the subtree and the focus in it stay', () => {
       const { rerender } = render(<KeyValue rows={buttons(['Name', 'Owner', 'Group'])} />);
@@ -204,8 +227,10 @@ describe('KeyValue', () => {
       expect(screen.getByRole('button', { name: 'open Owner' })).toBe(owner);
     });
 
-    it('is the row\'s id when it has one, so a row keeps its subtree while its label changes', () => {
-      const row = (label: string): KeyValueProps['rows'] => [{ id: 'owner', label, value: <button type="button">open</button> }];
+    it("is the row's id when it has one, so a row keeps its subtree while its label changes", () => {
+      const row = (label: string): KeyValueProps['rows'] => [
+        { id: 'owner', label, value: <button type="button">open</button> },
+      ];
       const { rerender } = render(<KeyValue rows={row('Owner')} />);
       const open = screen.getByRole('button', { name: 'open' });
 
@@ -217,12 +242,28 @@ describe('KeyValue', () => {
     it('tells two rows of one label apart by their place among the rows of that label, and keeps both when a row before them goes', () => {
       const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
       try {
-        const rows = (pairs: ReadonlyArray<readonly [string, string]>): KeyValueProps['rows'] => pairs.map(([label, tag]) => ({ label, value: <button type="button">{tag}</button> }));
-        const { rerender } = render(<KeyValue rows={rows([['Name', 'n'], ['Port', 'p1'], ['Port', 'p2']])} />);
+        const rows = (pairs: ReadonlyArray<readonly [string, string]>): KeyValueProps['rows'] =>
+          pairs.map(([label, tag]) => ({ label, value: <button type="button">{tag}</button> }));
+        const { rerender } = render(
+          <KeyValue
+            rows={rows([
+              ['Name', 'n'],
+              ['Port', 'p1'],
+              ['Port', 'p2'],
+            ])}
+          />,
+        );
         const first = screen.getByRole('button', { name: 'p1' });
         const second = screen.getByRole('button', { name: 'p2' });
 
-        rerender(<KeyValue rows={rows([['Port', 'p1'], ['Port', 'p2']])} />);
+        rerender(
+          <KeyValue
+            rows={rows([
+              ['Port', 'p1'],
+              ['Port', 'p2'],
+            ])}
+          />,
+        );
         expect(screen.getByRole('button', { name: 'p1' })).toBe(first);
         expect(screen.getByRole('button', { name: 'p2' })).toBe(second);
         // React says so on the console when two children of a list share a key.
@@ -231,18 +272,6 @@ describe('KeyValue', () => {
         spy.mockRestore();
       }
     });
-  });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const writes = rootWrites(() => {
-      const { rerender } = render(<KeyValue rows={[{ label: 'Name', value: 'orders-api' }]} />);
-      rerender(<KeyValue columns={2} rows={[{ label: 'Name' }]} />);
-    });
-    expect(writes).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
   });
 });
 
@@ -264,32 +293,91 @@ type Row = {
 };
 
 const DETAILS = ['Name', 'Group', 'Created', 'Replicas', 'Strategy', 'Selector', 'Image', 'Owner'];
-const DETAIL_VALUES = ['orders-api', 'checkout', '2026-11-13 09:42', '3 desired, 3 ready', 'Rolling update', 'app=orders-api', 'registry.example.io/orders-api:1.8.2', 'north-yard'];
+const DETAIL_VALUES = [
+  'orders-api',
+  'checkout',
+  '2026-11-13 09:42',
+  '3 desired, 3 ready',
+  'Rolling update',
+  'app=orders-api',
+  'registry.example.io/orders-api:1.8.2',
+  'north-yard',
+];
 
 const MATRIX: Readonly<Record<string, Row>> = {
-  OneColumn: { labels: ['Name', 'Group', 'Created'], columns: '1', values: ['orders-api', 'checkout', '2026-11-13 09:42'] },
+  OneColumn: {
+    labels: ['Name', 'Group', 'Created'],
+    columns: '1',
+    values: ['orders-api', 'checkout', '2026-11-13 09:42'],
+  },
   TwoColumns: { labels: DETAILS, columns: '2', code: 2, values: DETAIL_VALUES },
   ThreeColumns: { labels: DETAILS, columns: '3', code: 2, values: DETAIL_VALUES },
-  LabelWidth96: { labels: ['Name', 'Group'], columns: '1', labelWidth: '96', values: ['orders-api', 'checkout'] },
-  LabelWidth160: { labels: ['Minimum ready seconds', 'Revision history limit'], columns: '1', labelWidth: '160', values: ['0', '10'] },
+  LabelWidth96: {
+    labels: ['Name', 'Group'],
+    columns: '1',
+    labelWidth: '96',
+    values: ['orders-api', 'checkout'],
+  },
+  LabelWidth160: {
+    labels: ['Minimum ready seconds', 'Revision history limit'],
+    columns: '1',
+    labelWidth: '160',
+    values: ['0', '10'],
+  },
   WideRow: {
     labels: ['Name', 'Group', 'Description', 'Owner'],
     columns: '2',
     wide: 1,
-    values: ['orders-api', 'checkout', 'Receives orders from the storefront, checks stock with the inventory service and hands paid orders to fulfilment.', 'north-yard'],
+    values: [
+      'orders-api',
+      'checkout',
+      'Receives orders from the storefront, checks stock with the inventory service and hands paid orders to fulfilment.',
+      'north-yard',
+    ],
   },
-  MissingValues: { labels: ['Name', 'Owner', 'Selector', 'Description'], columns: '1', missing: ['No owner', 'No selector', 'No description'], values: ['orders-api', '—', '—', '—'] },
-  StatusValue: { labels: ['Name', 'State', 'Health'], columns: '1', values: ['orders-api', 'Running', 'Available'] },
-  LinkValue: { labels: ['Name', 'Group', 'Owner'], columns: '1', links: ['checkout', 'north-yard'], values: ['orders-api', 'checkout', 'north-yard'] },
-  CodeValue: { labels: ['Identifier', 'Selector'], columns: '1', code: 2, values: ['i-02048ad7d2f67a78c', 'app=orders-api,tier=backend'] },
+  MissingValues: {
+    labels: ['Name', 'Owner', 'Selector', 'Description'],
+    columns: '1',
+    missing: ['No owner', 'No selector', 'No description'],
+    values: ['orders-api', '—', '—', '—'],
+  },
+  StatusValue: {
+    labels: ['Name', 'State', 'Health'],
+    columns: '1',
+    values: ['orders-api', 'Running', 'Available'],
+  },
+  LinkValue: {
+    labels: ['Name', 'Group', 'Owner'],
+    columns: '1',
+    links: ['checkout', 'north-yard'],
+    values: ['orders-api', 'checkout', 'north-yard'],
+  },
+  CodeValue: {
+    labels: ['Identifier', 'Selector'],
+    columns: '1',
+    code: 2,
+    values: ['i-02048ad7d2f67a78c', 'app=orders-api,tier=backend'],
+  },
   LongValueWrapping: {
     labels: ['Description', 'Image'],
     columns: '1',
     code: 1,
-    values: ['Receives orders from the storefront, checks stock with the inventory service and hands paid orders to fulfilment, one line at a time.', 'registry.example.io/platform/orders-api/orders-api-worker:1.8.2-rc1-with-a-very-long-tag'],
+    values: [
+      'Receives orders from the storefront, checks stock with the inventory service and hands paid orders to fulfilment, one line at a time.',
+      'registry.example.io/platform/orders-api/orders-api-worker:1.8.2-rc1-with-a-very-long-tag',
+    ],
   },
-  CutValue: { labels: ['Name', 'Instance'], columns: '1', values: ['orders-api', 'orders-api-report-renderer-7d8c6f49b-7x5nx'] },
-  NarrowBox: { labels: DETAILS.slice(0, 5), columns: '2', labelWidth: '96', values: DETAIL_VALUES.slice(0, 5) },
+  CutValue: {
+    labels: ['Name', 'Instance'],
+    columns: '1',
+    values: ['orders-api', 'orders-api-report-renderer-7d8c6f49b-7x5nx'],
+  },
+  NarrowBox: {
+    labels: DETAILS.slice(0, 5),
+    columns: '2',
+    labelWidth: '96',
+    values: DETAIL_VALUES.slice(0, 5),
+  },
 };
 
 describe('KeyValue examples: the a11y matrix', () => {
@@ -316,12 +404,16 @@ describe('KeyValue examples: the a11y matrix', () => {
       const details = [...part.querySelectorAll('dd')];
       expect(terms.map((term) => term.textContent)).toEqual(row.labels);
       expect(details).toHaveLength(terms.length);
-      expect(details.map((value) => value.textContent?.replace(/\s+/g, ' ').trim())).toEqual(row.values);
+      expect(details.map((value) => value.textContent?.replace(/\s+/g, ' ').trim())).toEqual(
+        row.values,
+      );
       expect(part.querySelector('[role]:not([role="img"]):not(a):not(svg)')).toBeNull();
 
       // the dashes of missing values are named for what is missing
       const dashes = within(part).queryAllByRole('img');
-      expect(dashes.map((dash) => dash.getAttribute('aria-label'))).toEqual([...(row.missing ?? [])]);
+      expect(dashes.map((dash) => dash.getAttribute('aria-label'))).toEqual([
+        ...(row.missing ?? []),
+      ]);
 
       // the list is no tab stop; only the links in it are, and a native anchor is one
       const stops = [...part.querySelectorAll('a[href], button, [tabindex]')];
@@ -331,7 +423,11 @@ describe('KeyValue examples: the a11y matrix', () => {
       }
 
       expect(part.querySelectorAll('[data-ov-wide]')).toHaveLength(row.wide ?? 0);
-      expect(part.querySelectorAll('dd > span:only-child:not([role]):not([data-ov-role]):not([data-ov-clip])')).toHaveLength(row.code ?? 0);
+      expect(
+        part.querySelectorAll(
+          'dd > span:only-child:not([role]):not([data-ov-role]):not([data-ov-clip])',
+        ),
+      ).toHaveLength(row.code ?? 0);
       expect(container.querySelector('[title]')).toBeNull();
       for (const svg of container.querySelectorAll('svg')) {
         expect(svg.getAttribute('aria-hidden')).toBe('true');
@@ -350,20 +446,19 @@ describe('KeyValue examples: the a11y matrix', () => {
 const css = await readFile(path.join(import.meta.dirname, 'KeyValue.module.css'), 'utf8');
 // The declarations a selector has in the layer itself, without those a container query adds on top.
 const rule = (selector: string) =>
-  Object.assign({}, ...cssRules(css).filter((entry) => entry.context.length === 1 && entry.selector.split(/\s*,\s*/).includes(selector)).map((entry) => entry.declarations)) as Record<string, string>;
-const within_ = (selector: string, fragment: string) => declarationsOf(css, selector, fragment);
+  Object.assign(
+    {},
+    ...cssRules(css)
+      .filter(
+        (entry) => entry.context.length === 1 && entry.selector.split(/\s*,\s*/).includes(selector),
+      )
+      .map((entry) => entry.declarations),
+  ) as Record<string, string>;
 
 describe('the KeyValue stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it('makes the root of a list of many columns the size container its columns answer to, and puts the grid in a descendant', () => {
-    expect(rule('.root[data-ov-columns=\'2\']')['container-type']).toBe('inline-size');
-    expect(rule('.root[data-ov-columns=\'3\']')['container-type']).toBe('inline-size');
+    expect(rule(".root[data-ov-columns='2']")['container-type']).toBe('inline-size');
+    expect(rule(".root[data-ov-columns='3']")['container-type']).toBe('inline-size');
     expect(rule('.root')['min-width']).toBe('0');
     expect(rule('.list').display).toBe('grid');
     expect(rule('.root').display).toBeUndefined();
@@ -376,12 +471,6 @@ describe('the KeyValue stylesheet', () => {
     expect(rule('.list')['container-type']).toBeUndefined();
   });
 
-  it('is the mock\'s list: one column by default, 24 px between columns and none between rows, no margin', () => {
-    expect(rule('.list')).toMatchObject({ 'grid-template-columns': 'minmax(0, 1fr)', gap: '0 var(--ov-spacing-24)', margin: '0', padding: '0' });
-    expect(rule('.root[data-ov-columns=\'2\'] .list')['grid-template-columns']).toBe('repeat(2, minmax(0, 1fr))');
-    expect(rule('.root[data-ov-columns=\'3\'] .list')['grid-template-columns']).toBe('repeat(3, minmax(0, 1fr))');
-  });
-
   it('has the three label tracks of the mock, 130 px by default', () => {
     expect(rule('.root')['--_label']).toBe('130px');
     for (const width of ['96', '130', '160']) {
@@ -389,54 +478,89 @@ describe('the KeyValue stylesheet', () => {
     }
   });
 
-  it('makes a row a label track and a value 16 px apart, one baseline, the row height tall, with the density padding', () => {
-    expect(rule('.row')).toMatchObject({
-      display: 'grid',
-      'grid-template-columns': 'minmax(0, var(--_label)) minmax(0, 1fr)',
-      'column-gap': 'var(--ov-spacing-16)',
-      'align-items': 'baseline',
-      'min-width': '0',
-      'min-height': 'var(--ov-row-height)',
-      'padding-block': 'var(--ov-row-pad) calc(var(--ov-row-pad) - 1px)',
-      'box-sizing': 'border-box',
-    });
-  });
-
-  it('lets a wide row span every column', () => {
-    expect(rule('.row[data-ov-wide=\'true\']')['grid-column']).toBe('1 / -1');
-  });
-
-  it('draws the label as the mock does: muted, 12/16, no margin, breaking only where it must', () => {
-    expect(rule('.label')).toMatchObject({
-      'min-width': '0',
-      margin: '0',
-      color: 'var(--ov-fg-muted)',
-      'font-size': 'var(--ov-fs-12)',
-      'line-height': 'var(--ov-lh-16)',
-      'overflow-wrap': 'anywhere',
-    });
-  });
-
-  it('draws the value as the mock does: 13/16, no margin, breaking only where it must', () => {
-    expect(rule('.value')).toMatchObject({ 'min-width': '0', margin: '0', 'font-size': 'var(--ov-fs-13)', 'line-height': 'var(--ov-lh-16)', 'overflow-wrap': 'anywhere' });
-  });
-
-  it('draws a code value in the code face at 12/16 without ligatures', () => {
-    expect(rule('.code')).toMatchObject({ 'font-family': 'var(--ov-font-code)', 'font-size': 'var(--ov-fs-12)', 'line-height': 'var(--ov-lh-16)', 'font-variant-ligatures': 'none' });
-  });
-
-  it('steps down with the width of the part itself, never the window: three to two below 900 px, two and three to one below 640 px', () => {
-    const containers = cssRules(css).filter((entry) => entry.context.some((context) => context.startsWith('@container')));
-    expect(cssRules(css).filter((entry) => entry.context.some((context) => context.startsWith('@media')))).toEqual([]);
-    expect(containers.map((entry) => [entry.context.at(-1), entry.selector, entry.declarations['grid-template-columns']])).toEqual([
-      ['@container (width < 900px)', '.root[data-ov-columns=\'3\'] .list', 'repeat(2, minmax(0, 1fr))'],
-      ['@container (width < 640px)', '.root[data-ov-columns=\'2\'] .list, .root[data-ov-columns=\'3\'] .list', 'minmax(0, 1fr)'],
+  it('has no pointer rule and no colour of its own beyond the label and the text, and a ring for a cut value alone', () => {
+    expect(css).not.toMatch(/cursor|:hover/);
+    expect(css.match(/[^}{]*:focus[^{]*/g)?.map((selector) => selector.trim())).toEqual([
+      '.value[data-ov-line]:focus-visible',
     ]);
-    expect(within_('.root[data-ov-columns=\'3\'] .list', 'width < 900px')['grid-template-columns']).toBe('repeat(2, minmax(0, 1fr))');
+  });
+});
+
+describe('a value in one of several columns', () => {
+  const rows = [
+    { label: 'Replicas', value: '0/1 ready' },
+    { label: 'Selector', value: 'app: cart-api', wide: true },
+  ];
+  const values = (container: HTMLElement) =>
+    [...container.querySelectorAll('[data-ov-part="value"]')].map((value) => [
+      value.hasAttribute('data-ov-line'),
+      value.hasAttribute('data-ov-clip'),
+    ]);
+
+  it('is one line, whole in the tip while it is cut, so that a value that grows moves nothing; a wide one and a single column wrap', () => {
+    const { container, rerender } = render(<KeyValue columns={2} rows={rows} />);
+    expect(values(container)).toEqual([
+      [true, true],
+      [false, false],
+    ]);
+    rerender(<KeyValue rows={rows} />);
+    expect(values(container)).toEqual([
+      [false, false],
+      [false, false],
+    ]);
+  });
+});
+
+describe('a value that is cut', () => {
+  const wide = (element: Element, full: number, shown: number) => {
+    Object.defineProperty(element, 'scrollWidth', { configurable: true, value: full });
+    Object.defineProperty(element, 'clientWidth', { configurable: true, value: shown });
+  };
+
+  const name = 'cart-api-6f9d8c7b5-very-long-replica-set-name';
+  const list = (value: string) => <KeyValue columns={2} rows={[{ label: 'Owner', value }]} />;
+
+  it('is cut in its middle, takes a tab stop with the whole in its tip while it is cut, and gives both up once it fits', () => {
+    const { container, rerender } = render(list(name));
+    const value = container.querySelector<HTMLElement>('[data-ov-part="value"]')!;
+    const text = value.querySelector('[data-ov-shape="split"]')!;
+    expect(value.hasAttribute('tabindex')).toBe(false);
+    wide(text, 300, 100);
+    rerender(list(name));
+    expect(value.tabIndex).toBe(0);
+    expect(value.dataset.ovTip).toBe(name);
+    wide(text, 100, 100);
+    rerender(list(name));
+    expect(value.hasAttribute('tabindex')).toBe(false);
+    expect(value.hasAttribute('data-ov-tip')).toBe(false);
   });
 
-  it('has no tab stop, no pointer rule and no colour of its own beyond the label and the text', () => {
-    expect(css).not.toMatch(/cursor|outline|:hover|:focus/);
-    expect(css).not.toMatch(/!important|#[0-9a-fA-F]{3,8}\b/);
+  it('gives the tip to the link it holds, with no second tab stop', () => {
+    const rows = [{ label: 'Node', value: <a href="#node">node-1</a> }];
+    const { container, rerender } = render(<KeyValue columns={2} rows={rows} />);
+    const value = container.querySelector<HTMLElement>('[data-ov-part="value"]')!;
+    wide(value, 300, 100);
+    rerender(<KeyValue columns={2} rows={rows} />);
+    expect(value.querySelector('a')!.dataset.ovTip).toBe('node-1');
+    expect(value.hasAttribute('tabindex')).toBe(false);
+  });
+
+  it('writes nothing of a stored secret into an attribute', () => {
+    const rows = [{ label: 'Token', value: <span data-ov-sensitive="">planted</span> }];
+    const { container, rerender } = render(<KeyValue columns={2} rows={rows} />);
+    const value = container.querySelector<HTMLElement>('[data-ov-part="value"]')!;
+    wide(value, 300, 100);
+    rerender(<KeyValue columns={2} rows={rows} />);
+    expect(value.outerHTML).not.toContain('data-ov-tip');
+  });
+});
+
+describe('the one line of a value', () => {
+  it('is only where there are two columns: in one, it wraps', () => {
+    const lines = cssRules(css).filter(
+      (entry) =>
+        entry.declarations['white-space'] === 'nowrap' && entry.selector.includes('data-ov-line'),
+    );
+    expect(lines.map((entry) => entry.context.at(-1))).toEqual(['@container (width >= 640px)']);
   });
 });

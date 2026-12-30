@@ -1,0 +1,54 @@
+{
+  "type": "iam::v1::Role",
+  "coverage": "complete",
+  "records": [
+    {
+      "id": "estate-eks-small-cluster",
+      "body": {
+        "Arn": "arn:aws:iam::111122223333:role/estate-eks-small-cluster",
+        "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"eks.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
+        "CreateDate": "2026-12-01T09:00:00Z",
+        "Description": null,
+        "MaxSessionDuration": 3600,
+        "Path": "/",
+        "PermissionsBoundary": null,
+        "RoleId": "AROA0A1B2C3D4E5F60001",
+        "RoleLastUsed": null,
+        "RoleName": "estate-eks-small-cluster",
+        "Tags": null
+      }
+    },
+    {
+      "id": "estate-eks-small-nodes",
+      "body": {
+        "Arn": "arn:aws:iam::111122223333:role/estate-eks-small-nodes",
+        "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"eks.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
+        "CreateDate": "2026-12-01T09:00:00Z",
+        "Description": null,
+        "MaxSessionDuration": 3600,
+        "Path": "/",
+        "PermissionsBoundary": null,
+        "RoleId": "AROA0A1B2C3D4E5F60002",
+        "RoleLastUsed": null,
+        "RoleName": "estate-eks-small-nodes",
+        "Tags": null
+      }
+    },
+    {
+      "id": "shop-web-irsa",
+      "body": {
+        "Arn": "arn:aws:iam::111122223333:role/shop-web-irsa",
+        "AssumeRolePolicyDocument": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::111122223333:oidc-provider/oidc.eks.eu-west-1.amazonaws.com/id/0A1B2C3D4E5F60718293A4B5C6D7E8F9\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\"}]}",
+        "CreateDate": "2026-12-01T09:00:00Z",
+        "Description": null,
+        "MaxSessionDuration": 3600,
+        "Path": "/",
+        "PermissionsBoundary": null,
+        "RoleId": "AROA0A1B2C3D4E5F60003",
+        "RoleLastUsed": null,
+        "RoleName": "shop-web-irsa",
+        "Tags": null
+      }
+    }
+  ]
+}

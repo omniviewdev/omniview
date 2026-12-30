@@ -1,4 +1,4 @@
-import type { ActionItemV1 } from '../types';
+import { isHostActionID, isOfferedToPeople, type ActionItemV1 } from '../types';
 import type { AcceptedAction } from '../../../../shell/chords/bindings';
 import type { ActionIdentity } from '../../../../shell/core/keymap/document';
 import { actionChordKey } from './chords';
@@ -17,11 +17,15 @@ export const shortcutRowID = ({ pluginID, action, scope, resourceType }: ActionI
   JSON.stringify([pluginID, action, scope, resourceType]);
 
 /** Keep suggestions distinct from accepted bindings, including bindings outside the current context. */
-export function projectShortcutSettings(items: readonly ActionItemV1[], bindings: readonly AcceptedAction[]): readonly ActionShortcutRow[] {
+export function projectShortcutSettings(
+  items: readonly ActionItemV1[],
+  bindings: readonly AcceptedAction[],
+): readonly ActionShortcutRow[] {
   const rows = new Map<string, ActionShortcutRow>();
   for (const item of items) {
     const { descriptor } = item;
-    if (descriptor.hidden === true || (descriptor.effect === 'read' && descriptor.confirmation !== undefined)) {
+    // A host entry has no resource type to bind a chord to, and the generic run refuses its id: no chord can run it, so the list has no row for it.
+    if (!isOfferedToPeople(descriptor) || isHostActionID(descriptor.id)) {
       continue;
     }
 
@@ -30,7 +34,13 @@ export function projectShortcutSettings(items: readonly ActionItemV1[], bindings
     const existing = rows.get(id);
     if (existing === undefined) {
       const label = descriptor.label.trim();
-      rows.set(id, { id, key, available: true, label: label === '' ? key.action : label, suggestion: descriptor.keybinding });
+      rows.set(id, {
+        id,
+        key,
+        available: true,
+        label: label === '' ? key.action : label,
+        suggestion: descriptor.keybinding,
+      });
     } else if (existing.suggestion !== descriptor.keybinding) {
       rows.set(id, { ...existing, suggestion: undefined });
     }
@@ -39,7 +49,12 @@ export function projectShortcutSettings(items: readonly ActionItemV1[], bindings
   for (const binding of bindings) {
     const id = shortcutRowID(binding);
     const current = rows.get(id);
-    rows.set(id, current === undefined ? { id, key: binding, available: false, label: binding.action, binding } : { ...current, binding });
+    rows.set(
+      id,
+      current === undefined
+        ? { id, key: binding, available: false, label: binding.action, binding }
+        : { ...current, binding },
+    );
   }
 
   const repeated = new Map<string, boolean>();
@@ -48,7 +63,12 @@ export function projectShortcutSettings(items: readonly ActionItemV1[], bindings
   }
 
   const named = Array.from(rows.values(), (row): ActionShortcutRow =>
-    repeated.get(row.label) === true ? { ...row, ambiguousLabel: true } : row);
-  return named.sort((left, right) =>
-    left.label.localeCompare(right.label) || left.key.pluginID.localeCompare(right.key.pluginID) || left.id.localeCompare(right.id));
+    repeated.get(row.label) === true ? { ...row, ambiguousLabel: true } : row,
+  );
+  return named.sort(
+    (left, right) =>
+      left.label.localeCompare(right.label) ||
+      left.key.pluginID.localeCompare(right.key.pluginID) ||
+      left.id.localeCompare(right.id),
+  );
 }

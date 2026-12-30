@@ -3,7 +3,9 @@ import { useState } from 'react';
 import styles from './Disclosure.examples.module.css';
 
 /** Closed: the trigger alone, a chevron pointing right. The body is not mounted. */
-export const Closed = () => <Disclosure title="Advanced options">Options that most people leave as they are.</Disclosure>;
+export const Closed = () => (
+  <Disclosure title="Advanced options">Options that most people leave as they are.</Disclosure>
+);
 
 /** Open: the chevron turns down and the body follows, inset 4/8/8. */
 export const Open = () => (
@@ -21,7 +23,12 @@ export const WithMeta = () => (
 
 /** A control after the trigger: a sibling of the heading, so it is its own Tab stop. */
 export const WithAside = () => (
-  <Disclosure title="Rule 1" meta="Review rule" aside={<IconButton icon="trash" label="Remove rule 1" variant="ghost" />} defaultOpen>
+  <Disclosure
+    title="Rule 1"
+    meta="Review rule"
+    aside={<IconButton icon="trash" label="Remove rule 1" variant="ghost" />}
+    defaultOpen
+  >
     Name contains "orders".
   </Disclosure>
 );
@@ -30,7 +37,12 @@ export const WithAside = () => (
 export const Controlled = () => {
   const [open, setOpen] = useState(true);
   return (
-    <Disclosure title="Advanced options" meta={open ? 'Shown' : 'Hidden'} open={open} onOpenChange={setOpen}>
+    <Disclosure
+      title="Advanced options"
+      meta={open ? 'Shown' : 'Hidden'}
+      open={open}
+      onOpenChange={setOpen}
+    >
       Options that most people leave as they are.
     </Disclosure>
   );
@@ -40,10 +52,21 @@ export const Controlled = () => {
 export const NestedRuleRows = () => (
   <Disclosure title="Rules" count={2} level={3} defaultOpen>
     <Stack gap={4}>
-      <Disclosure title="Name contains orders" count={1} level={4} aside={<IconButton icon="trash" label="Remove rule 1" variant="ghost" />} defaultOpen>
+      <Disclosure
+        title="Name contains orders"
+        count={1}
+        level={4}
+        aside={<IconButton icon="trash" label="Remove rule 1" variant="ghost" />}
+        defaultOpen
+      >
         Matches on the name, ignoring case.
       </Disclosure>
-      <Disclosure title="Group is empty" meta="Review rule" level={4} aside={<IconButton icon="trash" label="Remove rule 2" variant="ghost" />} />
+      <Disclosure
+        title="Group is empty"
+        meta="Review rule"
+        level={4}
+        aside={<IconButton icon="trash" label="Remove rule 2" variant="ghost" />}
+      />
     </Stack>
   </Disclosure>
 );

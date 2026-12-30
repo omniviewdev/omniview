@@ -8,7 +8,9 @@
     inset-inline-start: calc(-1 * var(--ov-spacing-12));
     display: grid;
     flex: none;
-    grid-template-columns: 320px 5px minmax(0, 1fr);
+    /* The side panes give way to the graph on a narrow page, and are their full width from 1280 px. */
+    --_explorer: clamp(200px, 25%, 320px);
+    grid-template-columns: var(--_explorer) 5px minmax(0, 1fr);
     box-sizing: border-box;
     inline-size: calc(100% + 2 * var(--ov-spacing-12));
     block-size: calc(100% + var(--ov-spacing-12));
@@ -17,7 +19,7 @@
   }
 
   .page[data-panes='three'] {
-    grid-template-columns: 320px 5px minmax(0, 1fr) 5px 360px;
+    grid-template-columns: var(--_explorer) 5px minmax(0, 1fr) 5px clamp(240px, 30%, 360px);
   }
 
   .page > :first-child {
@@ -41,10 +43,14 @@
     box-sizing: border-box;
     min-inline-size: 0;
     min-block-size: 0;
-    overflow: hidden;
     border-radius: var(--ov-radius-island);
     background-color: var(--ov-surface-content);
     color: var(--ov-fg);
+  }
+
+  /* On a page too low for the toolbar, the graph at its least height and the axis, the pane scrolls rather than cut them off. */
+  .centre {
+    overflow-y: auto;
   }
 
   /* The left pane: the connection stays where it is, and the finder, the filters and what is recorded scroll under it. */
@@ -102,11 +108,12 @@
     padding: 0 var(--ov-spacing-12) var(--ov-spacing-8);
   }
 
+  /* The least height leaves the drawing, under the canvas's tools and over its footer, room for the Key beside the middle of it. */
   .canvas {
     display: flex;
     flex: 1 1 auto;
     flex-direction: column;
-    min-block-size: 280px;
+    min-block-size: 360px;
     padding: 0 var(--ov-spacing-12);
   }
 
@@ -151,7 +158,7 @@
     gap: var(--ov-spacing-8);
     min-height: var(--ov-control-height);
     font: inherit;
-    cursor: pointer;
+    cursor: default;
   }
 
   .failure {
@@ -226,7 +233,11 @@
 
   /* The strip that chooses the view, over the panel it switches: the panel takes what the pane has left and lays its content out as the pane does. */
   .views {
+    display: flex;
     flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ov-spacing-8);
     padding: var(--ov-spacing-4) var(--ov-spacing-12) 0;
   }
 
@@ -314,6 +325,23 @@
     display: flex;
     flex-direction: column;
     gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  /* The card of a resource or a relationship that the window's hover host draws over the canvas: what it is, and then the facts that the inspector says of it. */
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 240px;
+    max-inline-size: 360px;
+  }
+
+  .cardHead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-4) var(--ov-spacing-8);
     min-inline-size: 0;
   }
 
@@ -413,12 +441,20 @@
 
   .swatch[data-graph-swatch='hatch'] {
     border-color: var(--ov-fg-muted);
-    background-image: repeating-linear-gradient(135deg, var(--ov-fg-muted) 0 1px, transparent 1px 4px);
+    background-image: repeating-linear-gradient(
+      135deg,
+      var(--ov-fg-muted) 0 1px,
+      transparent 1px 4px
+    );
   }
 
   .swatch[data-graph-swatch='ring'] {
     border-radius: 50%;
-    background-image: repeating-linear-gradient(135deg, var(--ov-graph-edge) 0 1px, transparent 1px 4px);
+    background-image: repeating-linear-gradient(
+      135deg,
+      var(--ov-graph-edge) 0 1px,
+      transparent 1px 4px
+    );
   }
 
   /* The hatched band round the canvas of a time nobody observed: the hatch is the border, the inside is plain. */
@@ -426,7 +462,8 @@
     border: 3px solid transparent;
     background:
       linear-gradient(var(--ov-graph-canvas-past), var(--ov-graph-canvas-past)) padding-box,
-      repeating-linear-gradient(135deg, var(--ov-status-attention) 0 1px, transparent 1px 4px) border-box;
+      repeating-linear-gradient(135deg, var(--ov-status-attention) 0 1px, transparent 1px 4px)
+        border-box;
     outline: 1px solid var(--ov-status-attention);
     outline-offset: -1px;
   }
@@ -457,6 +494,27 @@
     border-radius: var(--ov-radius-control);
     color: var(--ov-fg);
     font-size: var(--ov-fs-12);
+  }
+
+  /* The Query view's statement tabs: the strip takes the width the commands beside it leave, and the panel under it lays its content out as the pane does. */
+  .statementTabs {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    padding: var(--ov-spacing-4) var(--ov-spacing-12) 0;
+  }
+
+  .statementTabs > :first-child {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+  }
+
+  .centre [data-graph-panel] > [data-graph-statements] {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-block-size: 0;
   }
 
   /* The Query view: the editor has the height of a few lines of a statement, the notes and the result take what is left, and the line under the result is the status line. The result is the answer's table, or the state that is not one. */
@@ -539,5 +597,61 @@
     gap: var(--ov-spacing-8);
     align-items: center;
     padding-block-end: var(--ov-spacing-8);
+  }
+
+  /* A page too narrow for two panes side by side (`STACK_ROOM`; a secondary or a zoomed window): they stand one above the other in the order of the keyboard. The page is the one scroller of the centre and the details, and each part that
+     takes what a pane has left is given a height of its own. */
+  .page[data-stacked] {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    overflow-y: auto;
+  }
+
+  /* The pane scrolls whole: a list that scrolled alone would have no height under the connection. */
+  .page[data-stacked] .explorer {
+    flex: none;
+    max-block-size: 40%;
+    overflow-y: auto;
+  }
+
+  .page[data-stacked] .explorer .scroll {
+    flex: none;
+    overflow: visible;
+  }
+
+  /* The changes of a comparison scroll inside their list, which needs a height of its own here. */
+  .page[data-stacked] .explorer .changes {
+    flex: none;
+    block-size: 320px;
+  }
+
+  .page[data-stacked] .centre,
+  .page[data-stacked] > .details {
+    flex: none;
+    overflow: visible;
+  }
+
+  .page[data-stacked] .centre > [data-graph-panel] {
+    flex: none;
+  }
+
+  /* The inspector's body scrolls, and keeps a wheel to itself even with nothing to scroll: here it grows with its content, and the page scrolls. */
+  .page[data-stacked] > .details [data-ov-part='body'] {
+    overflow: visible;
+    overscroll-behavior: auto;
+  }
+
+  /* The room beside the canvas, whose wheel zooms, is where a wheel scrolls the page past it. */
+  .page[data-stacked] .canvas {
+    flex: none;
+    block-size: 360px;
+    padding-inline: var(--ov-spacing-24);
+  }
+
+  .page[data-stacked] .versions,
+  .page[data-stacked] .results {
+    flex: none;
+    block-size: 320px;
   }
 }

@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// A channel terminal (Launch.Channel) is reached by a capability and by one stream, and by nothing else
+// A terminal is reached by a capability and by one stream, and by nothing else
 // (docs/ui-next/terminal-channel-protocol.md). This file is what the manager keeps for it and the calls that name it by its
 // capability; channel_serve.go is the stream (the handshake, who holds the terminal, the frames) and channel_pace.go is the
 // policy that never lets a page that sleeps block the shell.
@@ -26,7 +26,7 @@ const capabilityBytes = 32
 // redacted is what every formatting of a capability prints.
 const redacted = "[capability]"
 
-// capability is the secret of one channel terminal: 32 random bytes of the host's, base64url. It is a type of its own so that no
+// capability is the secret of one terminal: 32 random bytes of the host's, base64url. It is a type of its own so that no
 // verb can print it by accident: a struct, an error or a log field that holds one shows a placeholder. It is compared with
 // crypto/subtle, never with ==.
 //
@@ -41,9 +41,6 @@ func (capability) GoString() string { return redacted }
 // Format hides the capability from every verb, %v and %+v and %q and %x included.
 func (capability) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(redacted)) }
 
-// none says there is no capability: the terminal is not a channel terminal.
-func (c capability) none() bool { return c.secret == nil }
-
 // reveal is the secret, for the one answer that gives it and for a lookup that takes it back.
 func (c capability) reveal() string {
 	if c.secret == nil {
@@ -57,11 +54,8 @@ func (c capability) matches(want []byte) bool {
 	return c.secret != nil && subtle.ConstantTimeCompare([]byte(*c.secret), want) == 1
 }
 
-// mintCapability makes the capability of a channel terminal, and none for any other terminal.
-func mintCapability(channel bool) (capability, error) {
-	if !channel {
-		return capability{secret: nil}, nil
-	}
+// mintCapability makes the capability of a terminal.
+func mintCapability() (capability, error) {
 	var raw [capabilityBytes]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		return capability{secret: nil}, fmt.Errorf("the host could not make a capability: %w", err)
@@ -70,7 +64,7 @@ func mintCapability(channel bool) (capability, error) {
 	return capability{secret: &secret}, nil
 }
 
-// channelLimits are the numbers of a channel terminal's ring and its pacing, the manager's copy of the Channel constants of
+// channelLimits are the numbers of a terminal's ring and its pacing, the manager's copy of the Channel constants of
 // types.go: a test states smaller ones.
 type channelLimits struct {
 	ring     int
@@ -97,6 +91,7 @@ func defaultChannelLimits() channelLimits {
 // limits is what a new session says of the bounds that hold it: the constants of types.go and the manager's channel numbers.
 func (m *Manager) limits() Limits {
 	l := defaultLimits()
+	l.DrainCapMs = int(m.drainCap / time.Millisecond)
 	l.ChannelRingBytes = m.channel.ring
 	l.ChannelHighBytes = m.channel.high
 	l.ChannelLowBytes = m.channel.low
@@ -106,15 +101,7 @@ func (m *Manager) limits() Limits {
 	return l
 }
 
-// ringLimit is how much output the ring of a new terminal keeps: a channel terminal's own, and the replay's for the others.
-func (m *Manager) ringLimit(opts Options) int {
-	if opts.Channel {
-		return m.channel.ring
-	}
-	return m.replayBytes
-}
-
-// channelState is what a channel terminal has besides what every terminal has. The capability, the ended pointer and the
+// channelState is what the stream of a terminal and the terminal share. The capability, the ended pointer and the
 // counters are set once or atomic; the holder is guarded by the session's mu, and holderPtr is the same value as the pump reads
 // it, without the lock.
 type channelState struct {
@@ -147,10 +134,7 @@ type channelState struct {
 // be one more.
 const channelWatchers = 4
 
-func newChannelState(channel bool, secret capability) *channelState {
-	if !channel {
-		return nil
-	}
+func newChannelState(secret capability) *channelState {
 	return &channelState{
 		capability: secret, holder: nil, holderPtr: atomic.Pointer[channelConn]{}, ended: atomic.Pointer[End]{}, wake: make(chan struct{}, 1),
 		paused: false, stalled: false, waits: atomic.Uint64{}, stallReleases: atomic.Uint64{}, noHolderReleases: atomic.Uint64{},
@@ -244,19 +228,8 @@ func (c *channelState) signalPump() {
 	}
 }
 
-// capabilityOf is the capability of a channel terminal, and none for any other.
-func (s *session) capabilityOf() capability {
-	if s.channel == nil {
-		return capability{secret: nil}
-	}
-	return s.channel.capability
-}
-
-// beginLease puts a channel terminal that no stream holds yet on its lease, from the moment it is made.
+// beginLease puts a terminal that no stream holds yet on its lease, from the moment it is made.
 func (s *session) beginLease() {
-	if s.channel == nil {
-		return
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.armLeaseLocked(s.lease)
@@ -272,10 +245,9 @@ func (s *session) endLeaseLocked() {
 	}
 	s.detached = false
 	s.leaseEnd = time.Time{}
-	s.leaseLen = 0
 }
 
-// channelStats is what the manager counted for one channel terminal, read in one step: the ring's bounds and the holder's cursor
+// channelStats is what the manager counted for one terminal, read in one step: the ring's bounds and the holder's cursor
 // are read together under the output lock, so that end is never less than sent.
 type channelStats struct {
 	start, end, kept, overwritten uint64
@@ -290,9 +262,6 @@ type channelStats struct {
 func (s *session) channelStats() channelStats {
 	var st channelStats
 	ch := s.channel
-	if ch == nil {
-		return st
-	}
 	holder := ch.holderPtr.Load()
 	s.outMu.Lock()
 	st.start, st.end, st.kept, st.overwritten = s.ring.start(), s.ring.end, offset(s.ring.kept), s.ring.overwritten
@@ -313,7 +282,7 @@ func (s *session) channelStats() channelStats {
 // channelNudge wakes the pump, which looks again at what it waits for.
 func (s *session) channelNudge() { s.channel.signalPump() }
 
-// ---- the calls that name a channel terminal by its capability ----
+// ---- the calls that name a terminal by its capability ----
 
 // lookupCap finds the terminal, or the kept end of one, that a capability names. It compares the capability with every one the
 // manager holds, in constant time each, and does not stop at the first that matches, so that how long it takes says nothing about
@@ -326,7 +295,7 @@ func (m *Manager) lookupCap(presented string) (*session, *tombstone) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	for _, s := range m.sessions {
-		if s.channel != nil && s.channel.capability.matches(want) {
+		if s.channel.capability.matches(want) {
 			found = s
 		}
 	}
@@ -347,7 +316,7 @@ func (m *Manager) liveByCapability(presented string) (*session, error) {
 	return s, nil
 }
 
-// CloseChannel ends the channel terminal that the capability names, as a close does (the hangup, then the kill at the end of
+// CloseChannel ends the terminal that the capability names, as a close does (the hangup, then the kill at the end of
 // the grace), and returns when it is gone. The decision to end it is taken under the terminal's lock, so that a stream that
 // takes the terminal in the same instant either never held it or is told how it ended. A terminal that is already ending, or
 // ended, opens nothing.
@@ -363,7 +332,9 @@ func (m *Manager) CloseChannel(presented string) error {
 	return nil
 }
 
-// ChannelBusy says whether a channel terminal holds something a close would end, and why (Busy).
+// ChannelBusy says whether the terminal holds something a close would end, and why (holding): a program in the foreground process
+// group of the pty (TIOCGPGRP on its master, against the shell's own), a command the shell said is running, or a live child of the
+// shell in a group of its own (a job that is stopped or in the background). Nothing polls: the answer is read when it is asked for.
 func (m *Manager) ChannelBusy(presented string) (Foreground, error) {
 	s, err := m.liveByCapability(presented)
 	if err != nil {
@@ -376,7 +347,8 @@ func (m *Manager) ChannelBusy(presented string) (Foreground, error) {
 	return fg, nil
 }
 
-// ChannelCwd says which directory the shell of a channel terminal is in now.
+// ChannelCwd says which directory the shell is in now: its own current working directory, read from the system when asked
+// (`/proc/<pid>/cwd` on Linux, proc_info on macOS), so that a new terminal can open here and a tab can show it. Nothing polls.
 func (m *Manager) ChannelCwd(presented string) (Directory, error) {
 	s, err := m.liveByCapability(presented)
 	if err != nil {
@@ -434,7 +406,7 @@ func (s *session) channelListed() (ChannelListed, bool) {
 	}, !s.ending.Load()
 }
 
-// channelListed is the kept end of a channel terminal as a list shows it.
+// channelListed is the kept end of a terminal as a list shows it.
 func (t *tombstone) channelListed() ChannelListed {
 	return ChannelListed{
 		ID: t.id, CreatedAt: t.info.CreatedAt, PID: t.info.PID, Shell: t.info.Shell, Labels: nonNil(t.labels), Params: nonNil(t.params),
@@ -443,7 +415,7 @@ func (t *tombstone) channelListed() ChannelListed {
 	}
 }
 
-// DismissChannel forgets the end that a channel terminal left, which the host keeps until it is dismissed or the lease it was kept
+// DismissChannel forgets the end that a terminal left, which the host keeps until it is dismissed or the lease it was kept
 // under would have run out. A terminal that is alive is not dismissed (it is closed), and a capability that opens no kept end,
 // whatever the reason, gets the one not-found. It looks at every kept end, so that how long it takes says nothing about which.
 func (m *Manager) DismissChannel(presented string) error {
@@ -465,8 +437,7 @@ func (m *Manager) DismissChannel(presented string) error {
 	return nil
 }
 
-// HoldsID says the manager holds a terminal with the id, running or being started: an id that no other lane may take. A channel
-// terminal has no record in the controller's index, so the controller asks the manager.
+// HoldsID says the manager holds a terminal with the id, running or being started: an id that no resource shell may take.
 func (m *Manager) HoldsID(id string) bool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

@@ -4,7 +4,11 @@ import type { MatrixMark } from './Matrix';
 import styles from './Matrix.module.css';
 
 type Mode = 'hover' | 'focus' | 'content' | 'pinned';
-type Props = { readonly mark: MatrixMark; readonly details: NonNullable<MatrixMark['details'] | MatrixMark['detailContent']>; readonly children: ReactNode };
+type Props = {
+  readonly mark: MatrixMark;
+  readonly details: NonNullable<MatrixMark['details'] | MatrixMark['detailContent']>;
+  readonly children: ReactNode;
+};
 
 /** A preview does not steal focus. A press pins it and takes focus inside for keyboard scrolling. Only an open mark mounts a panel or reads the values. */
 export function MarkDetails({ mark, details, children }: Props) {
@@ -60,7 +64,8 @@ export function MarkDetails({ mark, details, children }: Props) {
     };
 
     const onMark = (event: PointerEvent) => {
-      const other = event.target instanceof Element && event.target.closest('button[data-ov-detail-trigger]');
+      const other =
+        event.target instanceof Element && event.target.closest('button[data-ov-detail-trigger]');
       if ((mode === 'hover' || mode === 'focus') && other && other !== anchor.current) {
         setMode(undefined);
       }
@@ -78,10 +83,22 @@ export function MarkDetails({ mark, details, children }: Props) {
   return (
     <>
       <button
-        ref={anchor} type="button" tabIndex={0} className={styles.mark} data-ov-part="mark" data-ov-detail-trigger="" data-ov-tone={mark.tone}
-        aria-label={mark.label} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? panelId : undefined}
+        ref={anchor}
+        type="button"
+        tabIndex={0}
+        className={styles.mark}
+        data-ov-part="mark"
+        data-ov-detail-trigger=""
+        data-ov-tone={mark.tone}
+        aria-label={mark.label}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
         onPointerEnter={(event) => {
-          if (event.pointerType === 'touch' || event.currentTarget.ownerDocument.activeElement?.closest('[data-ov-previewable]')) {
+          if (
+            event.pointerType === 'touch' ||
+            event.currentTarget.ownerDocument.activeElement?.closest('[data-ov-previewable]')
+          ) {
             return;
           }
 
@@ -91,23 +108,43 @@ export function MarkDetails({ mark, details, children }: Props) {
         onPointerLeave={leave}
         onFocus={() => {
           cancelLeave();
-          setMode((current) => current === 'pinned' ? current : 'focus');
+          setMode((current) => (current === 'pinned' ? current : 'focus'));
         }}
         onClick={() => {
           cancelLeave();
-          setMode((current) => current === 'pinned' ? undefined : 'pinned');
+          setMode((current) => (current === 'pinned' ? undefined : 'pinned'));
         }}
       >
         {children}
       </button>
       {open ? (
-        <PopoverPanel id={panelId} label={details.label} anchor={anchor} width={'render' in details ? details.width ?? 280 : 280} align="start" onClose={close} focus={mode === 'pinned'} onPointerEnter={cancelLeave} onPointerLeave={leave}>
-          <div className={styles.details} data-ov-part="mark-details" onFocus={() => {
-            cancelLeave();
-            setMode((current) => current === 'pinned' ? current : 'content');
-          }}>
+        <PopoverPanel
+          id={panelId}
+          label={details.label}
+          anchor={anchor}
+          width={'render' in details ? (details.width ?? 280) : 280}
+          align="start"
+          onClose={close}
+          focus={mode === 'pinned'}
+          onPointerEnter={cancelLeave}
+          onPointerLeave={leave}
+        >
+          <div
+            className={styles.details}
+            data-ov-part="mark-details"
+            onFocus={() => {
+              cancelLeave();
+              setMode((current) => (current === 'pinned' ? current : 'content'));
+            }}
+          >
             {'values' in details && <strong>{details.label}</strong>}
-            {'render' in details ? details.render() : <div className={styles.detailValues} data-ov-part="detail-values">{details.values.join('\n')}</div>}
+            {'render' in details ? (
+              details.render()
+            ) : (
+              <div className={styles.detailValues} data-ov-part="detail-values">
+                {details.values.join('\n')}
+              </div>
+            )}
           </div>
         </PopoverPanel>
       ) : null}

@@ -60,8 +60,12 @@ func (g *GraphIngest) stateChanged() {
 }
 
 // stateChangedOf says that something the host says of one connection's history may have changed: what its sources observe, or what Info records of it. It is called wherever one of
-// those can change, under any lock, and does nothing when no watch follows the connection.
+// those can change, under any lock, and does nothing when neither a watch nor a count follows the connection.
 func (g *GraphIngest) stateChangedOf(key ingestConnectionKey) {
+	if g.ctrl != nil {
+		g.ctrl.countViews.graphChanged(key.pluginID, key.connection)
+		g.linkedChanged(key)
+	}
 	if feed := g.watchFeed(); feed != nil {
 		feed.state.pokeConn(key)
 		feed.upkeep.ReachChanged(key.pluginID, key.connection)
@@ -106,6 +110,9 @@ func (g *GraphIngest) watchMaintained(change graphquery.Maintenance) {
 // retireWatches lets go of the watches of a window whose scope the realm retired, and of the window that its nudges were told to. The window goes first: it is gone, so the nudges that
 // tell its watches that they ended have nobody to be told to.
 func (g *GraphIngest) retireWatches(owner string) {
+	if g != nil {
+		g.linked.forget(owner)
+	}
 	if feed := g.watchFeed(); feed != nil {
 		feed.windows.forget(owner)
 		feed.upkeep.RetireOwner(owner)

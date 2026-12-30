@@ -3,6 +3,7 @@ package resource
 import (
 	"math"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -40,13 +41,20 @@ const (
 // decodeSourceBody reads only the immutable bytes makeSourceMember produced
 // with ToProtoValue and proto.Marshal. Provider ingress keeps its checked SDK
 // path. Retained reads allocate only the owned Value, not a protobuf tree.
-func decodeSourceBody(member sourceMember) (resourcev2.Value, error) {
+// Only what the mask takes is decoded: the rest is stepped over in the wire.
+func decodeSourceBody(member sourceMember, mask sourceFieldMask) (resourcev2.Value, error) {
 	if len(member.body) > resourcev2.MaxDocumentBytes {
 		return resourcev2.Value{}, packedSourceLimit()
 	}
+	if !mask.within(member.body) {
+		// The reader names members, and the body is no map or list.
+		var none resourcev2.Value
+		none.Kind, none.Map = packedSourceMapKind, map[string]resourcev2.Value{}
+		return none, nil
+	}
 	// The root consumes one semantic node and one oneof field.
 	d := packedSourceDecoder{nodes: resourcev2.MaxValueNodes - 1, fields: resourcev2.MaxWireFields - 1}
-	return d.value(member.body, 0)
+	return d.value(member.body, 0, mask)
 }
 
 func invalidPackedSource() error {
@@ -141,7 +149,7 @@ func packedSelection(wire []byte) (packedSourceField, error) {
 	return f, nil
 }
 
-func (d *packedSourceDecoder) value(wire []byte, depth int) (resourcev2.Value, error) {
+func (d *packedSourceDecoder) value(wire []byte, depth int, mask sourceFieldMask) (resourcev2.Value, error) {
 	f, err := packedSelection(wire)
 	if err != nil {
 		return resourcev2.Value{}, err
@@ -163,9 +171,9 @@ func (d *packedSourceDecoder) value(wire []byte, depth int) (resourcev2.Value, e
 	case packedTimestampTag:
 		return d.timestamp(f.data)
 	case packedListTag:
-		return d.list(f.data, depth)
+		return d.list(f.data, depth, mask)
 	case packedMapTag:
-		return d.object(f.data, depth)
+		return d.object(f.data, depth, mask)
 	default:
 		return resourcev2.Value{}, unexpectedPackedSource(f.tag, packedMapTag)
 	}
@@ -230,7 +238,7 @@ func (d *packedSourceDecoder) children(wire []byte, depth, fieldsPerChild int) (
 	return count, nil
 }
 
-func (d *packedSourceDecoder) list(wire []byte, depth int) (resourcev2.Value, error) {
+func (d *packedSourceDecoder) list(wire []byte, depth int, mask sourceFieldMask) (resourcev2.Value, error) {
 	const fieldsPerChild = 2
 	n, err := d.children(wire, depth, fieldsPerChild)
 	if err != nil {
@@ -238,42 +246,57 @@ func (d *packedSourceDecoder) list(wire []byte, depth int) (resourcev2.Value, er
 	}
 	var v resourcev2.Value
 	v.Kind, v.List = packedSourceListKind, make([]resourcev2.Value, n)
+	end := 0
 	for i := range v.List {
 		// children checked the one-byte tag and payload lengths.
 		data, consumed := protowire.ConsumeBytes(wire[1:])
-		v.List[i], err = d.value(data, depth+1)
+		wire = wire[1+consumed:]
+		next, selected := mask.element(i)
+		if !selected || !next.within(data) {
+			v.List[i].Kind = packedSourceNullKind // The indexes of the elements that the reader named stay.
+			continue
+		}
+		v.List[i], err = d.value(data, depth+1, next)
 		if err != nil {
 			return resourcev2.Value{}, err
 		}
-		wire = wire[1+consumed:]
+		end = i + 1
 	}
+	v.List = v.List[:end]
 	return v, nil
 }
 
-func (d *packedSourceDecoder) object(wire []byte, depth int) (resourcev2.Value, error) {
+func (d *packedSourceDecoder) object(wire []byte, depth int, mask sourceFieldMask) (resourcev2.Value, error) {
 	const fieldsPerChild = 3
 	n, err := d.children(wire, depth, fieldsPerChild)
 	if err != nil {
 		return resourcev2.Value{}, err
 	}
 	var v resourcev2.Value
+	if mask != nil {
+		n = min(n, len(mask))
+	}
 	v.Kind, v.Map = packedSourceMapKind, make(map[string]resourcev2.Value, n)
-	for range n {
+	for len(wire) != 0 {
 		raw, consumed := protowire.ConsumeBytes(wire[1:])
 		name, data, entryErr := d.entry(raw)
 		if entryErr != nil {
 			return resourcev2.Value{}, entryErr
 		}
+		wire = wire[1+consumed:]
+		next, selected := mask.member(name)
+		if !selected || !next.within(data) {
+			continue
+		}
 		key := string(name)
 		if _, exists := v.Map[key]; exists {
 			return resourcev2.Value{}, invalidPackedSource()
 		}
-		value, valueErr := d.value(data, depth+1)
+		value, valueErr := d.value(data, depth+1, next)
 		if valueErr != nil {
 			return resourcev2.Value{}, valueErr
 		}
 		v.Map[key] = value
-		wire = wire[1+consumed:]
 	}
 	return v, nil
 }
@@ -305,6 +328,37 @@ func (d *packedSourceDecoder) entry(wire []byte) ([]byte, []byte, error) {
 	return key, value, nil // An absent key is the protobuf default, an empty string.
 }
 
+// member is the mask of a member of a map, and whether the mask takes any of it.
+func (mask sourceFieldMask) member(name []byte) (sourceFieldMask, bool) {
+	if mask == nil {
+		return nil, true
+	}
+	next, selected := mask[string(name)]
+	return next, selected
+}
+
+// element is the mask of an element of a list, and whether the mask takes any of it: what is named of the element by its index, and of every element. Only here is it known that `*` stands in a list.
+func (mask sourceFieldMask) element(i int) (sourceFieldMask, bool) {
+	if mask == nil {
+		return nil, true
+	}
+	every, all := mask[anyElement]
+	next, selected := mask[strconv.Itoa(i)]
+	switch {
+	case all && selected:
+		return next.and(every), true
+	case selected:
+		return next, true
+	default:
+		return every, all
+	}
+}
+
+// within says whether the value can hold what the mask names: a pointer below a scalar names nothing.
+func (mask sourceFieldMask) within(wire []byte) bool {
+	return mask == nil || len(wire) != 0 && (uint64(wire[0]) == packedMapTag || uint64(wire[0]) == packedListTag)
+}
+
 // Include the wrapper, separator and longest timestamp or numeric payload. JSON strings and map keys
 // can expand to six bytes per input byte, as in sourceViewSize.
 const (
@@ -312,7 +366,20 @@ const (
 	jsonByteExpansion  = 6
 )
 
-// projectedBound bounds the tagged JSON of a cut body for queue admission. Walk only selected branches of
+// jsonNameBytes bounds a member's name in JSON, with its quotes, colon and comma. A body can be mostly names, so only a byte that may be escaped counts as an escape.
+func jsonNameBytes(name []byte) int {
+	size := len(`"":,`)
+	for _, b := range name {
+		if b < ' ' || b >= utf8.RuneSelf || strings.IndexByte(`"\<>&`, b) >= 0 {
+			size += jsonByteExpansion
+		} else {
+			size++
+		}
+	}
+	return size
+}
+
+// projectedBound bounds the JSON of a body and of its kinds, whole without a mask. Walk only selected branches of
 // the immutable, already checked wire tree. No body is decoded under the session lock. The worker charges
 // the window for the actual event after it prunes the tree, not for this reservation.
 func (mask sourceFieldMask) projectedBound(wire []byte, depth int) (int, bool) {
@@ -339,18 +406,18 @@ func (mask sourceFieldMask) projectedContainerBound(value packedSourceField, dep
 		}
 		children = rest
 		var next sourceFieldMask
-		data, extra, selected := child.data, 0, true
+		data, extra := child.data, 0
+		var selected bool
 		if value.tag == packedMapTag {
 			key, entry, entryErr := d.entry(data)
 			if entryErr != nil {
 				return 0, false
 			}
-			data, extra = entry, jsonByteExpansion*len(key)+len(`"":,`)
-			if mask != nil {
-				next, selected = mask[string(key)]
-			}
-		} else if mask != nil {
-			next, selected = mask[strconv.Itoa(i)]
+			name := jsonNameBytes(key)
+			data, extra = entry, name+name // The kinds can name the member too.
+			next, selected = mask.member(key)
+		} else {
+			next, selected = mask.element(i)
 		}
 		if !selected {
 			continue
@@ -364,7 +431,7 @@ func (mask sourceFieldMask) projectedContainerBound(value packedSourceField, dep
 		}
 		if value.tag == packedListTag {
 			// keep fills gaps before the last selected index with nulls and truncates the tail.
-			extra = (i - last) * len(`{"kind":"null"},`)
+			extra = (i - last) * len(`null,`)
 			last = i + 1
 		}
 		size += n + extra

@@ -40,15 +40,11 @@ func TestEstateInventoryCatalogDiscoversAndWithdrawsTypes(t *testing.T) {
 				if revision == "new-revision" {
 					present.Revision, withdrawn.Revision, removed.Revision = "added", "withdrawn", "removed"
 				}
-				var offered, visible atomic.Pointer[resourcev2.Catalog]
+				var offered atomic.Pointer[resourcev2.Catalog]
 				offered.Store(&empty)
-				visible.Store(&empty)
-				provider.CatalogFunc = func(_ context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-					if req.Refresh {
-						visible.Store(offered.Load())
-					}
-					return *visible.Load(), nil
-				}
+				provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+					return *offered.Load(), nil
+				})
 				provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 					return estateTestPage(req, name, nil), nil
 				}
@@ -92,6 +88,39 @@ func TestEstateInventoryCatalogDiscoversAndWithdrawsTypes(t *testing.T) {
 	}
 }
 
+func TestEstateInventoryAsksAProviderThatDoesNotWatchToDiscover(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, provider := estateTestProvider(t, "route")
+		var served, offered atomic.Pointer[resourcev2.Catalog]
+		present := canonicalTestCatalog(estateTestPlugin, "dynamic::Widget")
+		empty := present
+		empty.Types = nil
+		present.Revision = "added"
+		served.Store(&empty)
+		offered.Store(&empty)
+		provider.setCatalog(func(_ context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			if req.Refresh {
+				served.Store(offered.Load())
+			}
+			return *served.Load(), nil
+		})
+		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+			return estateTestPage(req, "found", nil), nil
+		}
+		estateTestStart(t, ctrl, "route")
+		inv := ctrl.ConfigureEstateInventory(nil)
+		defer inv.Close()
+		window, _ := estateSharedWindow(t, inv)
+		synctest.Wait()
+		offered.Store(&present)
+		time.Sleep(estateInventoryDiscoveryInterval - time.Second)
+		require.Zero(t, inv.Report().Pages)
+		time.Sleep(estateInventoryCatalogInterval + 2*time.Second)
+		synctest.Wait()
+		require.True(t, estateSharedFinds(t, ctrl, window, "found"))
+	})
+}
+
 func TestEstateInventoryUnfingerprintedCheckKeepsOnlyQualifiedCursors(t *testing.T) {
 	t.Run("Get grant", func(t *testing.T) { testUnfingerprintedCheckKeepsOnlyQualifiedCursors(t, false) })
 	t.Run("discovered partition", func(t *testing.T) { testUnfingerprintedCheckKeepsOnlyQualifiedCursors(t, true) })
@@ -122,9 +151,15 @@ func testUnfingerprintedCheckKeepsOnlyQualifiedCursors(t *testing.T, discover bo
 			}
 			return estateTestPage(req, req.Target.Type+"-"+strconv.Itoa(page), next), nil
 		}
+		var policy EstateInventoryPolicy
+		if discover {
+			whole, partitioned := estateTestRule(), estateTestRule()
+			whole.ResourceType, partitioned.ResourceType, partitioned.PartitionDimension = kept, revoked, "namespace"
+			policy = func(string) []EstateInventoryRule { return []EstateInventoryRule{whole, partitioned} }
+		}
 		estateTestStart(t, ctrl, "route")
 		owner := invocation.NewScope(invocation.KindWindow)
-		inv := ctrl.ConfigureEstateInventory(nil, EstateInventoryOptions{PageSize: 1})
+		inv := ctrl.ConfigureEstateInventory(policy, EstateInventoryOptions{PageSize: 1})
 		defer inv.Close()
 		_, err := inv.Attach(owner.Context(t.Context()))
 		require.NoError(t, err)
@@ -163,15 +198,17 @@ func unfingerprintedCursorCatalog(provider *mockProvider, kept, revoked string, 
 	} else {
 		withdrawn = catalogWithoutInventoryGet(catalog, 1)
 	}
-	provider.CatalogFunc = func(_ context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-		if req.Refresh {
+	var reads atomic.Int32
+	provider.setCatalog(func(ctx context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		// The window reads the catalog to plan, and then at each check.
+		if call, _ := invocation.FromContext(ctx); call.Principal().Kind() == invocation.KindWindow && call.Operation() == "resource.Catalog" && reads.Add(1) > 1 {
 			checked.Store(true)
 		}
 		if checked.Load() {
 			return withdrawn, nil
 		}
 		return catalog, nil
-	}
+	})
 	return &checked
 }
 
@@ -179,9 +216,9 @@ func TestEstateInventoryCatalogCheckFailureKeepsCursorRunnable(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const pages = 5
 		ctrl, provider := estateTestProvider(t, "route")
-		catalog := provider.CatalogFunc
+		catalog := provider.currentCatalog()
 		var plans, failures, firstContinuationFailures atomic.Int32
-		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			call, _ := invocation.FromContext(ctx)
 			if call.Principal().Kind() == invocation.KindWindow && call.Operation() == "resource.Catalog" {
 				// Let initial planning and the pages' own admission succeed.
@@ -191,7 +228,7 @@ func TestEstateInventoryCatalogCheckFailureKeepsCursorRunnable(t *testing.T) {
 				}
 			}
 			return catalog(ctx, req)
-		}
+		})
 		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 			i := estateTestCursor(t, req)
 			switch i {
@@ -243,7 +280,7 @@ func TestEstateInventoryCatalogRefreshCoalescesAuthorizedWindows(t *testing.T) {
 			return nil
 		}))
 		var refreshes, refused, stopped atomic.Int32
-		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			actor, _ := invocation.FromContext(ctx)
 			if actor.Principal().Kind() == invocation.KindWindow {
 				switch req.Route.Connection {
@@ -259,7 +296,7 @@ func TestEstateInventoryCatalogRefreshCoalescesAuthorizedWindows(t *testing.T) {
 			catalog := canonicalTestCatalog(estateTestPlugin, estateTestKind)
 			catalog.Types = nil
 			return catalog, nil
-		}
+		})
 		estateTestStart(t, ctrl, "allowed", "denied")
 		inv := ctrl.ConfigureEstateInventory(nil)
 		defer inv.Close()
@@ -269,17 +306,17 @@ func TestEstateInventoryCatalogRefreshCoalescesAuthorizedWindows(t *testing.T) {
 		require.NoError(t, err)
 		synctest.Wait()
 		require.Zero(t, refreshes.Load(), "initial planning should reuse the start's catalog")
-		time.Sleep(estateInventoryCatalogInterval + 3*DefaultEstateInventoryPagePace)
+		time.Sleep(estateInventoryDiscoveryInterval + estateInventoryCatalogInterval)
 		synctest.Wait()
 		require.EqualValues(t, 1, refreshes.Load(), "two windows should share one rediscovery")
 		require.Zero(t, refused.Load())
 		require.Zero(t, stopped.Load())
 		first()
-		time.Sleep(estateInventoryCatalogInterval)
+		time.Sleep(estateInventoryDiscoveryInterval + estateInventoryCatalogInterval)
 		synctest.Wait()
 		require.EqualValues(t, 2, refreshes.Load(), "the remaining window should still rediscover")
 		second()
-		time.Sleep(2 * estateInventoryCatalogInterval)
+		time.Sleep(2 * estateInventoryDiscoveryInterval)
 		require.EqualValues(t, 2, refreshes.Load(), "last detach must stop rediscovery")
 	})
 }
@@ -299,14 +336,14 @@ func TestEstateInventoryCatalogRefreshCannotOverwriteNewerObservation(t *testing
 		resume := sync.OnceFunc(func() { close(release) })
 		defer resume()
 		var first atomic.Bool
-		provider.CatalogFunc = func(_ context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		provider.setCatalog(func(_ context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			if req.Refresh && first.CompareAndSwap(false, true) {
 				close(entered)
 				<-release
 				return stale, nil
 			}
 			return *visible.Load(), nil
-		}
+		})
 		var stalePages atomic.Int32
 		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 			if req.Target.Type == stale.Types[0].Type {
@@ -323,7 +360,7 @@ func TestEstateInventoryCatalogRefreshCannotOverwriteNewerObservation(t *testing
 		require.NoError(t, err)
 		select {
 		case <-entered:
-		case <-time.After(estateInventoryCatalogInterval + time.Second):
+		case <-time.After(estateInventoryDiscoveryInterval + estateInventoryCatalogInterval):
 			t.Fatal("periodic catalog refresh did not start")
 		}
 		route := resourcev2.AccessRoute{Connection: "route"}
@@ -367,15 +404,15 @@ func (g *estateAuthorityGate) Rename(from, to string) error {
 
 const authorityIsolationType = "dynamic::Widget"
 
+// estateHang bounds a wait for an event that a correct host always sends: it ends a test that would hang, and says
+// nothing of how long the host may take.
+const estateHang = 30 * time.Second
+
 func TestEstateInventoryCatalogPersistenceIsolation(t *testing.T) {
 	for _, phase := range []string{"stage", "rename"} {
 		t.Run(phase, func(t *testing.T) {
-			ctrl, inv, gate, baseline := parkedEstateAuthority(t, phase == "stage")
-			hold := time.NewTimer(250 * time.Millisecond)
-			defer hold.Stop()
-			elapsed := startBesideParkedAuthority(t, ctrl, gate)
-			t.Logf("same-plugin first start: inventory off %s, during held %s %s (delta %s)", baseline, phase, elapsed, elapsed-baseline)
-			<-hold.C
+			ctrl, inv, gate := parkedEstateAuthority(t, phase == "stage")
+			startBesideParkedAuthority(t, ctrl, gate)
 			gate.resume()
 			estateTestReport(t, inv, func(r EstateInventoryReport) bool { return r.Pages >= 5 && r.Running+r.Pending == 0 })
 			requireDurableAuthority(t, ctrl, "inventory", authorityIsolationType)
@@ -385,7 +422,7 @@ func TestEstateInventoryCatalogPersistenceIsolation(t *testing.T) {
 }
 
 func TestEstateInventoryRetiresRouteWithoutFencingUnrelatedStart(t *testing.T) {
-	ctrl, inv, gate, _ := parkedEstateAuthority(t, false)
+	ctrl, inv, gate := parkedEstateAuthority(t, false)
 	done := make(chan error, 1)
 	defer gate.resume()
 	go func() {
@@ -400,7 +437,7 @@ func TestEstateInventoryRetiresRouteWithoutFencingUnrelatedStart(t *testing.T) {
 	select {
 	case err = <-done:
 		require.NoError(t, err)
-	case <-time.After(time.Second):
+	case <-time.After(estateHang):
 		t.Fatal("same-route retirement did not follow the parked writer")
 	}
 	store, err := ctrl.pluginStoreFn(estateTestPlugin)
@@ -412,7 +449,7 @@ func TestEstateInventoryRetiresRouteWithoutFencingUnrelatedStart(t *testing.T) {
 
 func awaitEstateAuthorityRetirement(t *testing.T, ctrl *controller, inv *EstateInventory) {
 	t.Helper()
-	timer := time.NewTimer(time.Second)
+	timer := time.NewTimer(estateHang)
 	defer timer.Stop()
 	for {
 		changed := inv.Changed()
@@ -430,18 +467,11 @@ func awaitEstateAuthorityRetirement(t *testing.T, ctrl *controller, inv *EstateI
 	}
 }
 
-func parkedEstateAuthority(t *testing.T, stage bool) (*controller, *EstateInventory, *estateAuthorityGate, time.Duration) {
+func parkedEstateAuthority(t *testing.T, stage bool) (*controller, *EstateInventory, *estateAuthorityGate) {
 	t.Helper()
 	ctrl, provider := estateTestProvider(t, "inventory", "ready", "fresh")
-	start := provider.StartConnectionFunc
-	provider.StartConnectionFunc = func(ctx context.Context, id string) (types.ConnectionStatus, error) {
-		if id == "baseline-fresh" || id == "fresh" {
-			time.Sleep(25 * time.Millisecond)
-		}
-		return start(ctx, id)
-	}
 	var installed atomic.Bool
-	provider.CatalogFunc = func(_ context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(_ context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		if req.Route.Connection == "inventory" && req.Refresh {
 			installed.Store(true)
 		}
@@ -451,7 +481,7 @@ func parkedEstateAuthority(t *testing.T, stage bool) (*controller, *EstateInvent
 			return catalog, nil
 		}
 		return canonicalTestCatalog(estateTestPlugin, estateTestKind), nil
-	}
+	})
 	provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {
 		address := req.Reference.Address
 		return canonicalTestRecord(address.Provider, address.Authority, address.Type, address.ID), nil
@@ -459,10 +489,7 @@ func parkedEstateAuthority(t *testing.T, stage bool) (*controller, *EstateInvent
 	provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 		return estateTestPage(req, "already-searchable", nil), nil
 	}
-	estateTestStart(t, ctrl, "inventory", "ready")
-	began := time.Now()
-	estateTestStart(t, ctrl, "baseline-fresh")
-	baseline := time.Since(began)
+	estateTestStart(t, ctrl, "inventory", "ready", "third")
 	inv := ctrl.ConfigureEstateInventory(nil)
 	t.Cleanup(inv.Close)
 	resolver := ctrl.finite.authorities[estateTestPlugin]
@@ -479,10 +506,10 @@ func parkedEstateAuthority(t *testing.T, stage bool) (*controller, *EstateInvent
 	makeEstateCatalogCheckDue(inv)
 	select {
 	case <-gate.entered:
-	case <-time.After(time.Second):
+	case <-time.After(estateHang):
 		t.Fatal("catalog change never reached the authority commit")
 	}
-	return ctrl, inv, gate, baseline
+	return ctrl, inv, gate
 }
 
 func makeEstateCatalogCheckDue(inv *EstateInventory) {
@@ -497,10 +524,12 @@ func makeEstateCatalogCheckDue(inv *EstateInventory) {
 	signalEstateInventory(inv.wake)
 }
 
-func startBesideParkedAuthority(t *testing.T, ctrl *controller, gate *estateAuthorityGate) time.Duration {
+// startBesideParkedAuthority uses the plugin's other routes while the inventory's commit is parked. Nothing but the
+// test lets the commit go, so what waits for it never returns; after estateHang it is let go to end the test.
+func startBesideParkedAuthority(t *testing.T, ctrl *controller, gate *estateAuthorityGate) {
 	t.Helper()
-	deadline := time.AfterFunc(time.Second, gate.resume)
-	defer deadline.Stop()
+	hung := time.AfterFunc(estateHang, gate.resume)
+	defer hung.Stop()
 	declined, err := ctrl.RestartRunningConnection(testInvocationContext(), estateTestPlugin, "ready")
 	require.NoError(t, err)
 	require.False(t, declined)
@@ -508,13 +537,10 @@ func startBesideParkedAuthority(t *testing.T, ctrl *controller, gate *estateAuth
 	record, err := ctrl.Get(testInvocationContext(), estateTestPlugin, input)
 	require.NoError(t, err)
 	require.Equal(t, "foreground", record.Record.Reference.Address.ID)
-	began := time.Now()
 	fresh, err := ctrl.StartConnection(testInvocationContext(), estateTestPlugin, "fresh")
-	elapsed := time.Since(began)
 	require.NoError(t, err)
 	require.Equal(t, types.ConnectionStatusConnected, fresh.Status)
-	require.True(t, deadline.Stop(), "first same-plugin start must finish while the other route's commit is still parked")
-	return elapsed
+	require.True(t, hung.Stop(), "first same-plugin start must finish while the other route's commit is still parked")
 }
 
 func requireDurableAuthority(t *testing.T, ctrl *controller, connection, typ string) {

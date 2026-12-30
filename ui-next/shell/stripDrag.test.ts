@@ -7,8 +7,14 @@ import { bindStripDrag, dropSlot, stripReceiver } from './stripDrag';
 
 describe('the place a drop asks for', () => {
   // Four faces 100 px wide and 4 px apart: their middles are at 50, 154, 258 and 362.
-  const spans = (places: ReadonlyArray<readonly [number, number]>) => places.map(([left, right]) => ({ left, right }));
-  const faces = spans([[0, 100], [104, 204], [208, 308], [312, 412]]);
+  const spans = (places: ReadonlyArray<readonly [number, number]>) =>
+    places.map(([left, right]) => ({ left, right }));
+  const faces = spans([
+    [0, 100],
+    [104, 204],
+    [208, 308],
+    [312, 412],
+  ]);
   const slot = (x: number, from = 0, zone = 0) => dropSlot(x, faces, from, zone, false);
 
   it('is the gap before the first face whose middle the pointer has not passed, and the marker stands in the middle of that gap, 2 px from the faces', () => {
@@ -26,13 +32,23 @@ describe('the place a drop asks for', () => {
   });
 
   it('says which side of the separator of the pinned tabs a drop is on, and puts the marker on that side: the one gap there is two', () => {
-    const pinned = spans([[0, 100], [104, 204], [213, 313], [317, 417]]);
+    const pinned = spans([
+      [0, 100],
+      [104, 204],
+      [213, 313],
+      [317, 417],
+    ]);
     expect(dropSlot(206, pinned, 3, 2, false)).toEqual({ to: 2, x: 206, pinned: true });
     expect(dropSlot(211, pinned, 3, 2, false)).toEqual({ to: 2, x: 211, pinned: false });
   });
 
   it('leaves it to the index everywhere else: inside the pinned tabs, after them, at the ends, and where nothing is pinned', () => {
-    expect([100, 300, 10, 400].map((x) => slot(x, 3, 2).pinned)).toEqual([undefined, undefined, undefined, undefined]);
+    expect([100, 300, 10, 400].map((x) => slot(x, 3, 2).pinned)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
     expect([10, 400].map((x) => slot(x, 3, 4).pinned)).toEqual([undefined, undefined]);
     expect([10, 200].map((x) => slot(x, 3, 0).pinned)).toEqual([undefined, undefined]);
   });
@@ -76,9 +92,30 @@ function frame(): void {
   }
 }
 
-const rect = (left: number, right: number) => () => ({ left, right, width: right - left, top: 6, bottom: 34, height: 28, x: left, y: 6, toJSON: () => ({}) });
-const pointer = (x: number, y = 20, extra: PointerEventInit = {}): PointerEventInit => ({ bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, pointerType: 'mouse', button: 0, clientX: x, clientY: y, ...extra });
-const fire = (target: EventTarget, type: string, x: number, y?: number, extra?: PointerEventInit) => target.dispatchEvent(new PointerEvent(type, pointer(x, y, extra)));
+const rect = (left: number, right: number) => () => ({
+  left,
+  right,
+  width: right - left,
+  top: 4,
+  bottom: 36,
+  height: 32,
+  x: left,
+  y: 4,
+  toJSON: () => ({}),
+});
+const pointer = (x: number, y = 20, extra: PointerEventInit = {}): PointerEventInit => ({
+  bubbles: true,
+  cancelable: true,
+  pointerId: 1,
+  isPrimary: true,
+  pointerType: 'mouse',
+  button: 0,
+  clientX: x,
+  clientY: y,
+  ...extra,
+});
+const fire = (target: EventTarget, type: string, x: number, y?: number, extra?: PointerEventInit) =>
+  target.dispatchEvent(new PointerEvent(type, pointer(x, y, extra)));
 
 /** The pointer travels to a point, and the frame that draws it runs. */
 const travel = (target: EventTarget, x: number, y?: number, extra?: PointerEventInit) => {
@@ -86,7 +123,7 @@ const travel = (target: EventTarget, x: number, y?: number, extra?: PointerEvent
   frame();
 };
 
-/** A window with a strip of four tabs, a, b, c and d, each in a face with its close control, and the page they control. jsdom lays nothing out: the faces are 100 px wide and 4 px apart from x = 0, the scroller 500 px wide and 28 px high from y = 6, the page 400 by 300 from (10, 50). */
+/** A window with a strip of four tabs, a, b, c and d, each in a face with its close control, and the page they control. jsdom lays nothing out: the faces are 100 px wide and 4 px apart from x = 0, the scroller 500 px wide and 32 px high from y = 4, the page 400 by 300 from (10, 50). */
 function setup(pinned = 0, onDragOut?: (id: string) => DragOut | undefined) {
   const onMove = vi.fn();
   const shell = document.createElement('div');
@@ -97,7 +134,7 @@ function setup(pinned = 0, onDragOut?: (id: string) => DragOut | undefined) {
     const face = document.createElement('div');
     face.dataset.tabId = id;
     face.toggleAttribute('data-pinned', at < pinned);
-    face.innerHTML = `<button type="button" role="tab" id="tab-${id}" aria-controls="page" data-tab-id="${id}">${id}</button><button type="button" aria-hidden="true">close</button>`;
+    face.innerHTML = `<button type="button" role="tab" id="tab-${id}" ${at === 3 ? 'aria-controls="page"' : ''} data-tab-id="${id}">${id}</button><button type="button" aria-hidden="true">close</button>`;
     face.getBoundingClientRect = rect(at * 104, at * 104 + 100);
     scroller.append(face);
   });
@@ -105,14 +142,35 @@ function setup(pinned = 0, onDragOut?: (id: string) => DragOut | undefined) {
   scroller.getBoundingClientRect = rect(0, 500);
   const page = document.createElement('div');
   page.id = 'page';
-  page.getBoundingClientRect = () => ({ left: 10, right: 410, width: 400, top: 50, bottom: 350, height: 300, x: 10, y: 50, toJSON: () => ({}) });
+  page.getBoundingClientRect = () => ({
+    left: 10,
+    right: 410,
+    width: 400,
+    top: 50,
+    bottom: 350,
+    height: 300,
+    x: 10,
+    y: 50,
+    toJSON: () => ({}),
+  });
   shell.append(page);
   document.body.append(shell);
   const unbind = bindStripDrag(scroller, onMove, onDragOut);
   unbinds.push(unbind);
   const part = (name: string) => shell.querySelector<HTMLElement>(`[data-shell-part="${name}"]`);
   const tab = (id: string) => shell.querySelector<HTMLElement>(`#tab-${id}`)!;
-  return { onMove, shell, scroller, unbind, tab, face: (id: string) => tab(id).parentElement!, layer: () => part('tabDrag'), marker: () => part('tabDrag')?.firstElementChild as HTMLElement | undefined, zone: () => part('tabDrag')?.firstElementChild as HTMLElement | undefined, ghost: () => part('tabGhost') };
+  return {
+    onMove,
+    shell,
+    scroller,
+    unbind,
+    tab,
+    face: (id: string) => tab(id).parentElement!,
+    layer: () => part('tabDrag'),
+    marker: () => part('tabDrag')?.firstElementChild as HTMLElement | undefined,
+    zone: () => part('tabDrag')?.firstElementChild as HTMLElement | undefined,
+    ghost: () => part('tabGhost'),
+  };
 }
 
 /** Presses on the tab `a` at x = 50 and travels to `to`: the drag is begun, and drawn once the frame runs. */
@@ -138,7 +196,7 @@ describe('a drag', () => {
     expect(shell).toHaveAttribute('data-tab-dragging');
   });
 
-  it('marks the window and the face and draws one layer, in the window: the marker and a copy of the tab, which has none of the tab\'s ids and is as wide as it', () => {
+  it("marks the window and the face and draws one layer, in the window: the marker and a copy of the tab, which has none of the tab's ids and is as wide as it", () => {
     const { shell, face, layer, ghost } = drag(300);
 
     expect(shell).toHaveAttribute('data-tab-dragging');
@@ -157,7 +215,7 @@ describe('a drag', () => {
     const before = root.getAttribute('style');
     const { marker, ghost } = drag(300);
 
-    expect(marker()?.style.translate).toBe('310px 6px');
+    expect(marker()?.style.translate).toBe('310px 4px');
     expect(ghost()?.style.translate).toBe('312px 32px');
     expect(root.hasAttribute('data-tab-dragging')).toBe(false);
     expect(root.getAttribute('style')).toBe(before);
@@ -165,7 +223,11 @@ describe('a drag', () => {
 
   it('writes one position for the marker and one for the ghost in a frame, however many moves come in it, and nothing before it', () => {
     const { scroller } = drag(300);
-    const writes = vi.spyOn(Object.getPrototypeOf(scroller.style) as CSSStyleDeclaration, 'translate', 'set');
+    const writes = vi.spyOn(
+      Object.getPrototypeOf(scroller.style) as CSSStyleDeclaration,
+      'translate',
+      'set',
+    );
     for (let x = 301; x <= 310; x += 1) {
       fire(scroller, 'pointermove', x);
     }
@@ -182,7 +244,11 @@ describe('a drag', () => {
     fire(scroller, 'pointerup', 300);
 
     expect(onMove.mock.calls).toEqual([['a', 2, undefined]]);
-    expect(shell.querySelector('[data-tab-dragging], [data-dragging], [data-shell-part="tabDrag"], [style]')).toBeNull();
+    expect(
+      shell.querySelector(
+        '[data-tab-dragging], [data-dragging], [data-shell-part="tabDrag"], [style]',
+      ),
+    ).toBeNull();
     expect(shell).not.toHaveAttribute('data-tab-dragging');
   });
 
@@ -203,7 +269,9 @@ describe('a drag', () => {
       fire(scroller, 'pointerup', 300);
 
       expect(onMove.mock.calls).toEqual([['a', 2, undefined]]);
-      expect(shell.querySelector('[data-tab-dragging], [data-dragging], [data-shell-part="tabDrag"]')).toBeNull();
+      expect(
+        shell.querySelector('[data-tab-dragging], [data-dragging], [data-shell-part="tabDrag"]'),
+      ).toBeNull();
     } finally {
       Object.defineProperty(HTMLElement.prototype, 'showPopover', popover!);
     }
@@ -214,12 +282,16 @@ describe('a drag', () => {
     const below = vi.fn();
     document.addEventListener('keydown', below);
 
-    expect(scroller.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))).toBe(false);
+    expect(
+      scroller.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      ),
+    ).toBe(false);
     expect(below).not.toHaveBeenCalled();
     document.removeEventListener('keydown', below);
   });
 
-  it('hides the marker 18 px below the strip and drops nothing there, and shows it again within 9 px of the strip, as the window\'s edge does too', () => {
+  it("hides the marker 18 px below the strip and drops nothing there, and shows it again within 9 px of the strip, as the window's edge does too", () => {
     const { scroller, marker, onMove } = drag(300);
     travel(scroller, 300, 58);
     expect(marker()?.hidden).toBe(false);
@@ -241,7 +313,11 @@ describe('a drag', () => {
   it('scrolls the strip at its edges, faster the nearer the edge, a step a frame for as long as it can', () => {
     const { scroller } = drag(300);
     let left = 0;
-    Object.defineProperty(scroller, 'scrollLeft', { configurable: true, get: () => left, set: (value: number) => (left = Math.min(40, Math.max(0, value))) });
+    Object.defineProperty(scroller, 'scrollLeft', {
+      configurable: true,
+      get: () => left,
+      set: (value: number) => (left = Math.min(40, Math.max(0, value))),
+    });
 
     travel(scroller, 490);
     expect(left).toBe(14);
@@ -290,7 +366,7 @@ describe('a drag', () => {
 
     fire(tab('a'), 'pointerdown', 450);
     travel(scroller, 300);
-    expect(marker()?.style.translate).toBe('294px 6px');
+    expect(marker()?.style.translate).toBe('294px 4px');
     fire(scroller, 'pointerup', 300);
     expect(onMove.mock.calls).toEqual([['a', 1, undefined]]);
   });
@@ -298,7 +374,7 @@ describe('a drag', () => {
   it('follows the pointer that pressed and no other', () => {
     const { scroller, onMove, marker } = drag(300);
     travel(scroller, 10, 20, { pointerId: 2 });
-    expect(marker()?.style.translate).toBe('310px 6px');
+    expect(marker()?.style.translate).toBe('310px 4px');
     fire(scroller, 'pointerup', 10, 20, { pointerId: 2 });
     expect(onMove).not.toHaveBeenCalled();
   });
@@ -307,7 +383,9 @@ describe('a drag', () => {
     const { shell, scroller, tab, unbind, onMove } = drag(300);
     unbind();
 
-    expect(shell.querySelector('[data-tab-dragging], [data-dragging], [data-shell-part="tabDrag"]')).toBeNull();
+    expect(
+      shell.querySelector('[data-tab-dragging], [data-dragging], [data-shell-part="tabDrag"]'),
+    ).toBeNull();
     fire(scroller, 'pointerup', 300);
     fire(tab('a'), 'pointerdown', 50);
     travel(scroller, 300);
@@ -318,7 +396,11 @@ describe('a drag', () => {
 
 /** What a strip is given to take a tab out of it: asked for when the pointer first leaves, and told the way the drag goes on. */
 const way = () => {
-  const session = { move: vi.fn<(x: number, y: number) => void>(), drop: vi.fn<(x: number, y: number) => void>(), cancel: vi.fn<() => void>() };
+  const session = {
+    move: vi.fn<(x: number, y: number) => void>(),
+    drop: vi.fn<(x: number, y: number) => void>(),
+    cancel: vi.fn<() => void>(),
+  };
   return { session, onDragOut: vi.fn<(id: string) => typeof session>(() => session) };
 };
 
@@ -331,16 +413,21 @@ describe('a drag out of the strip (ch16 S58)', () => {
     travel(scroller, 300, 60);
     travel(scroller, 320, 70);
     expect(onDragOut.mock.calls).toEqual([['a']]);
-    expect(session.move.mock.calls).toEqual([[300, 60], [320, 70]]);
+    expect(session.move.mock.calls).toEqual([
+      [300, 60],
+      [320, 70],
+    ]);
     fire(scroller, 'pointerup', 330, 72);
 
     expect(session.drop.mock.calls).toEqual([[330, 72]]);
     expect(session.cancel).not.toHaveBeenCalled();
     expect(onMove).not.toHaveBeenCalled();
-    expect(shell.querySelector('[data-tab-dragging], [data-dragging], [data-shell-part="tabDrag"]')).toBeNull();
+    expect(
+      shell.querySelector('[data-tab-dragging], [data-dragging], [data-shell-part="tabDrag"]'),
+    ).toBeNull();
   });
 
-  it('is out beyond the window\'s edge as well, and a release in the strip is a drop that has no way out to tell', () => {
+  it("is out beyond the window's edge as well, and a release in the strip is a drop that has no way out to tell", () => {
     const out = way();
     const edge = drag(-5, 20, out.onDragOut);
     fire(edge.scroller, 'pointerup', -5, 20);
@@ -365,7 +452,7 @@ describe('a drag out of the strip (ch16 S58)', () => {
 
   it.each([
     ['Escape', () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))],
-    ['the window\'s blur', () => window.dispatchEvent(new Event('blur'))],
+    ["the window's blur", () => window.dispatchEvent(new Event('blur'))],
     ['a cancelled pointer', () => fire(window, 'pointercancel', 300, 60)],
   ])('cancels the way out when %s ends the drag, and drops nothing', (_cause, end) => {
     const { session, onDragOut } = way();
@@ -411,6 +498,17 @@ describe('a drag out of the strip (ch16 S58)', () => {
     expect(gone?.isConnected).toBe(false);
   });
 
+  it('draws no outline with no tab on screen, whatever another strip of the window controls', () => {
+    const s = setup(0, way().onDragOut);
+    s.tab('d').removeAttribute('aria-controls');
+    const other = document.createElement('div');
+    other.innerHTML = '<button type="button" role="tab" aria-controls="page">Terminal</button>';
+    s.shell.append(other);
+    fire(s.tab('a'), 'pointerdown', 50);
+    travel(s.scroller, 300, 60);
+    expect(s.layer()?.children).toHaveLength(2);
+  });
+
   it('draws no outline where the strip has nowhere to take the tab: it only cancels there', () => {
     const { layer, scroller, marker, onMove } = drag(300, 60);
 
@@ -432,11 +530,11 @@ describe('a strip as the place a tab dragged in from another window lands (ch16 
 
     expect(receive({ x: 300, y: 20 })).toMatchObject({ to: 3, pinned: undefined });
     const marker = shell.querySelector<HTMLElement>('[data-shell-part="tabDrag"] > :first-child');
-    expect(marker?.style.translate).toBe('310px 6px');
+    expect(marker?.style.translate).toBe('310px 4px');
     expect(marker?.parentElement?.parentElement).toBe(shell);
     expect(receive({ x: 10, y: 20 })).toMatchObject({ to: 0 });
     expect(shell.querySelectorAll('[data-shell-part="tabDrag"]')).toHaveLength(1);
-    expect(marker?.style.translate).toBe('0px 6px');
+    expect(marker?.style.translate).toBe('0px 4px');
     expect(receive({ x: 450, y: 20 })).toMatchObject({ to: 4 });
   });
 
@@ -446,7 +544,7 @@ describe('a strip as the place a tab dragged in from another window lands (ch16 
     expect([205, 207].map((x) => receive({ x, y: 20 })?.pinned)).toEqual([true, false]);
   });
 
-  it('takes the marker away and answers nothing for a point that is not in the strip\'s row (6 px above or below it) and for none', () => {
+  it("takes the marker away and answers nothing for a point that is not in the strip's row (4 px above or below it) and for none", () => {
     const { shell, receive } = strip();
     const layer = () => shell.querySelector('[data-shell-part="tabDrag"]');
 

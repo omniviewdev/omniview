@@ -90,6 +90,14 @@ The prose helpers have the names and signatures of the copy a plugin kept in its
 | `isListFilterCatalog` from `ui-next/page/listFilters.ts` and `ui-next/page/index.ts` | removed from the host; `admit` calls it (`packages/omniviewdev-runtime/src/ui/contract/listFilterCatalog.ts`) |
 | `expectNoProse`, `proseOf`, `tipProse`, `watchTips`, `wordsOf`, `MAX_WORDS`, `MAX_NOTICE_WORDS`, `MAX_TIP_WORDS` and their types from `ui-next/testing/prose.ts` | the same names from `@omniviewdev/runtime/ui/testing` |
 
+`wordyLabels(contribution, { names })`, of the same entry, gives the static labels, titles and tips of a contribution that are too long, each with its place. A plugin's test expects none:
+
+```ts
+expect(wordyLabels(contributionV1)).toEqual([]);
+```
+
+Shorten what it finds. When the text is a name (a kind's), list it in `names`. A green result covers **static text only**: what a hook or a component makes is not read, and the pages that show it are tested with `expectNoProse`.
+
 `@omniviewdev/runtime/ui/testing` imports the root of the kit (for the glyph and status checks), and the kit's root imports React: loading `ui/testing` loads React, though no file of the entry reads React, the router, the query client or the host. The kit has an ES module and no CommonJS file, so the entry is a module only: it has no `require` condition and no `.cjs`, and the kit is a required peer of the runtime. The kit builds before the runtime (`task packages` does so), because the runtime's declarations and checks read the kit's built types. `pnpm --filter @omniviewdev/runtime run api:update` writes the entry's report, `api/testing.api.md`.
 
 ## Documentation
@@ -150,7 +158,7 @@ The replacement for what a utilization gauge was is a `ratio` cell, which does n
 
 Breaking: action shortcuts accepted before this change are not carried over. The `omniview.action-shortcuts.v1` key of `localStorage` is no longer read or written, and nothing migrates it. Accept them again on the Keyboard page, or from the palette row that suggests one.
 
-The chords of the window are one keymap now: `ui-next/shell/core/keymap/` over the defaults in `internal/keymap/defaults.json` (the file the native menu embeds and the window imports), and what a person chose, kept in the `keymap` settings category (`keymap.bindings`, one versioned document). The window reads and writes it through the client of a host document that the layout store uses too (`ui-next/shell/settings/hostDocument.ts`), which follows the commits that wrote to `keymap` and no others; the native menu shows them on the items it has, for those commits and no others. The Keyboard page (`ui-next/plugins/host/actions/KeyboardSettings.tsx`) replaces the Action Shortcuts page. A host command takes any chord that no overlapping binding holds and that is not one the browser, the operating system or text editing owns (`isOwnersChord` in `ui-next/shell/core/chords.ts`); an action keeps the rule it had.
+The chords of the window are one keymap now: `ui-next/shell/core/keymap/` over the defaults in `internal/keymap/schemes/omniview.json` (the file the native menu embeds and the window imports), and what a person chose, kept in the `keymap` settings category (`keymap.bindings`, one versioned document). The window reads and writes it through the client of a host document that the layout store uses too (`ui-next/shell/settings/hostDocument.ts`), which follows the commits that wrote to `keymap` and no others; the native menu shows them on the items it has, for those commits and no others. The Keyboard page (`ui-next/plugins/host/actions/KeyboardSettings.tsx`) replaces the Action Shortcuts page. A host command takes any chord that no overlapping binding holds and that is not one the browser, the operating system or text editing owns (`isOwnersChord` in `ui-next/shell/core/chords.ts`); an action keeps the rule it had.
 
 | Before | After |
 | --- | --- |
@@ -192,7 +200,7 @@ The status bar and the top bar take the `openView` action as well as `info` and 
 
 ## U2: the host's own items
 
-The host's own items of the bars (the profiling build's indicator and a registry theme preview) are items of the bars as the ones plugins offer are. A component of the window that has the state says the item with `useHostBarItem` (`ui-next/plugins/host/placements/hostItems.tsx`), inside `ChromeItemsProvider`, and the shell is given no node for them. They are not offers of the authority: they are not on the Extensions page, and no switch or cap of extensions takes them from a bar. Both ask for the end of the bar's order (`OFFER_ORDER.max`), where they have always stood; a person's arrangement may move or hide them. Nothing changes for a plugin.
+The host's own items of the bars (the profiling build's indicator and a registry theme preview) are items of the bars as the ones plugins offer are. A component of the window that has the state says the item with `useHostBarItem` (`ui-next/shell/chrome/hostItems.tsx`), inside `ChromeItemsProvider`, and the shell is given no node for them. They are not offers of the authority: they are not on the Extensions page, and no switch or cap of extensions takes them from a bar. Both ask for the end of the bar's order (`OFFER_ORDER.max`), where they have always stood; a person's arrangement may move or hide them. Nothing changes for a plugin.
 
 | Before | After |
 | --- | --- |

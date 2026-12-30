@@ -1,0 +1,1 @@
+{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"omniview"}}]},"scopeLogs":[{"logRecords":[{"body":{"stringValue":"record app.ready"},"eventName":"app.ready","severityNumber":9,"severityText":"INFO","timeUnixNano":"1796119201000000000"}],"scope":{"name":"test"}}]}]}

@@ -6,10 +6,12 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/omniview/backend/pkg/checks/memports"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
+	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -37,7 +39,11 @@ func (r *recorder) Snapshot(typ string, subjects []checks.Subject) {
 	r.events = append(r.events, "snapshot "+typ+" "+string(rune('0'+len(subjects))))
 }
 
-func (r *recorder) Reset(typ string)  { r.events = append(r.events, "reset "+typ) }
+func (r *recorder) Reset(typ string) { r.events = append(r.events, "reset "+typ) }
+func (r *recorder) Partial(typ string, subjects []checks.Subject) {
+	r.Snapshot(typ, subjects)
+	r.events[len(r.events)-1] = "part of " + r.events[len(r.events)-1]
+}
 func (r *recorder) Schema(typ string) { r.events = append(r.events, "schema "+typ) }
 
 func conn() checks.Connection { return checks.Connection{ID: "c", Provider: "p"} }
@@ -53,7 +59,7 @@ func TestInputsDeliverWhatChangedAndKeepTheVersionWhenOnlyTheBodyDid(t *testing.
 	in := memports.NewInputs()
 	in.Replace(conn(), "t", obj("a", "ok"), obj("b", "ok"))
 	sink := new(recorder)
-	stop, err := in.Observe(context.Background(), conn(), []string{"t"}, sink)
+	stop, err := in.Observe(context.Background(), conn(), []checks.Want{{Type: "t", Body: false}}, sink)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +71,7 @@ func TestInputsDeliverWhatChangedAndKeepTheVersionWhenOnlyTheBodyDid(t *testing.
 	in.Put(conn(), "t", withBody)
 	in.Remove(conn(), "t", "b")
 	in.Reset(conn(), "t")
-	in.SetSchema(conn(), "t", nil, nil)
+	in.SetSchema(conn(), "t", eval.Env{}, nil)
 	in.Put(conn(), "other", obj("z", "ok"))
 	stop()
 	in.Put(conn(), "t", obj("c", "ok"))
@@ -88,7 +94,7 @@ func TestInputsDeliverWhatChangedAndKeepTheVersionWhenOnlyTheBodyDid(t *testing.
 func TestInputsFindWhatTheEngineChanged(t *testing.T) {
 	in := memports.NewInputs()
 	sink := &recorder{mutate: true}
-	if _, err := in.Observe(context.Background(), conn(), []string{"*"}, sink); err != nil {
+	if _, err := in.Observe(context.Background(), conn(), []checks.Want{{Type: "*", Body: false}}, sink); err != nil {
 		t.Fatal(err)
 	}
 	in.Put(conn(), "t", obj("a", "ok"))
@@ -156,5 +162,37 @@ func TestRedactorWithholdsAndFailsByName(t *testing.T) {
 	}
 	if got := r.Asked(); !slices.Equal(got, []string{"plain", "secret", "broken"}) {
 		t.Fatalf("asked = %v", got)
+	}
+}
+
+// A version says that what a check reads of an object changed, and when it was made is part of that.
+func TestAnObjectMadeAtAnotherTimeHasANewVersion(t *testing.T) {
+	for name, deliver := range map[string]func(*memports.Inputs, memports.Object){
+		"put":     func(in *memports.Inputs, o memports.Object) { in.Put(conn(), "t", o) },
+		"replace": func(in *memports.Inputs, o memports.Object) { in.Replace(conn(), "t", o) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			in := memports.NewInputs()
+			in.Replace(conn(), "t", obj("a", "ok"))
+			versions := func() uint64 {
+				var version uint64
+				if err := in.Subjects(context.Background(), conn(), "t", func(batch []checks.Subject) bool {
+					version = batch[0].Version
+					return true
+				}); err != nil {
+					t.Fatal(err)
+				}
+				return version
+			}
+			before := versions()
+			made := obj("a", "ok")
+			made.Created = time.Date(2001, time.February, 3, 4, 5, 6, 0, time.UTC)
+
+			deliver(in, made)
+
+			if after := versions(); after == before {
+				t.Errorf("version %d of an object made at another time", after)
+			}
+		})
 	}
 }

@@ -1,5 +1,4 @@
 import { VisualSourceProvider } from '@omniviewdev/kit';
-import { connectionVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fakeVisuals } from '../testingVisuals';
@@ -10,40 +9,53 @@ import { TargetCell } from './TargetCell';
 afterEach(cleanup);
 
 const CONNECTION = { kind: 'connection', plugin: 'alpha', connection: 'c-1' } as const;
-const KEY = connectionVisualKey('alpha', 'c-1');
+const KEY = 'conn:alpha/c-1';
 
-const glyphsOf = (root: HTMLElement): Array<string | null> => [...root.querySelectorAll('[data-ov-glyph]')].map((glyph) => glyph.getAttribute('data-ov-glyph'));
+const tilesOf = (root: HTMLElement): Array<string | null> =>
+  [...root.querySelectorAll('[data-ov-part="avatar"]')].map(
+    (tile) => tile.querySelector('[data-ov-letters]')?.getAttribute('data-ov-letters') ?? null,
+  );
 
 describe('the target of a row', () => {
-  it('is the name in a box that carries the clip marker, with no glyph, for a row about a plugin and for one with no subject', () => {
-    const { container, rerender } = render(<TargetCell name="Alpha Cloud" subject={{ kind: 'plugin', plugin: 'alpha' }} />);
+  it('is the name in a box that carries the clip marker, with no tile, for a row about a plugin and for one with no subject', () => {
+    const { container, rerender } = render(
+      <TargetCell name="Alpha Cloud" subject={{ kind: 'plugin', plugin: 'alpha' }} />,
+    );
     expect(container.querySelector('[data-ov-clip]')?.textContent).toBe('Alpha Cloud');
-    expect(container.querySelector('[data-ov-glyph]')).toBeNull();
+    expect(tilesOf(container)).toEqual([]);
 
     rerender(<TargetCell name="Alpha Cloud" subject={undefined} />);
     expect(container.querySelector('[data-ov-clip]')?.textContent).toBe('Alpha Cloud');
-    expect(container.querySelector('[data-ov-glyph]')).toBeNull();
+    expect(tilesOf(container)).toEqual([]);
   });
 
-  it('is the connection\'s glyph before its name for a row about a connection: the server until the window\'s store has a visual for the connection\'s key', () => {
-    const { container } = render(<TargetCell name="north" subject={CONNECTION} />);
-    expect(glyphsOf(container)).toEqual(['server']);
+  it("is the connection's tile before its name for a row about a connection", () => {
+    const { container } = render(
+      <VisualSourceProvider source={fakeVisuals({ [KEY]: { letters: 'NY' } }).source}>
+        <TargetCell name="north" subject={CONNECTION} />
+      </VisualSourceProvider>,
+    );
+    expect(tilesOf(container)).toEqual(['NY']);
     expect(container.querySelector('[data-ov-clip]')?.textContent).toBe('north');
   });
 
-  it('is what the store has for the connection: its glyph, or its picture, and a change of it draws this glyph and no other connection\'s', () => {
-    const store = fakeVisuals({ [KEY]: { icon: 'database' } });
+  it("is what the store has for the connection, and a change of it draws this tile and no other connection's", () => {
+    const store = fakeVisuals({ [KEY]: { icon: 'database', tone: 'teal' } });
     const { container } = render(
       <VisualSourceProvider source={store.source}>
         <TargetCell name="north" subject={CONNECTION} />
-        <TargetCell name="south" subject={{ kind: 'connection', plugin: 'alpha', connection: 'c-2' }} />
+        <TargetCell
+          name="south"
+          subject={{ kind: 'connection', plugin: 'alpha', connection: 'c-2' }}
+        />
       </VisualSourceProvider>,
     );
-    expect(glyphsOf(container)).toEqual(['database', 'server']);
+    expect(container.querySelectorAll('[data-ov-glyph="database"]')).toHaveLength(1);
     expect(store.listeners(KEY)).toBe(1);
 
-    store.set(KEY, { src: '/_visuals/north.png' });
-    expect([...container.querySelectorAll('img')].map((picture) => picture.getAttribute('src'))).toEqual(['/_visuals/north.png']);
-    expect(glyphsOf(container)).toEqual(['server']);
+    store.set(KEY, { src: '/_visuals/north.png', tone: 'teal' });
+    expect(
+      [...container.querySelectorAll('img')].map((picture) => picture.getAttribute('src')),
+    ).toEqual(['/_visuals/north.png']);
   });
 });

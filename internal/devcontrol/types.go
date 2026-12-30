@@ -65,24 +65,27 @@ type Settings interface {
 	Set(SettingsParams) (settingsservice.CommitResult, error)
 	Bulk(SettingsParams) (settingsservice.CommitResult, error)
 }
-type Extensions interface {
-	Query(context.Context, string, string, extensiondiagnostics.Options) (json.RawMessage, error)
-	Windows(context.Context) ([]extensiondiagnostics.RuntimeInfo, error)
+
+// Documents asks the running windows what their documents mounted.
+type Documents interface {
+	Query(ctx context.Context, window, query string) (json.RawMessage, error)
+	Windows(ctx context.Context) ([]extensiondiagnostics.RuntimeInfo, error)
 }
 
-type ExtensionParams struct {
+type DocumentParams struct {
 	WindowName string `json:"windowName,omitempty"`
 	TimeoutMS  int    `json:"timeoutMS,omitempty"`
-	extensiondiagnostics.Options
+	Query      string `json:"query,omitempty"`
 }
 
 type Adapters struct {
-	Inspect    func(context.Context) (devcontract.InstanceDescriptor, error)
-	Plugins    Plugins
-	Dev        Dev
-	Settings   Settings
-	Extensions Extensions
-	// Credentials is optional, as Extensions is: without it every credential operation answers ErrCredentialsUnavailable.
+	Inspect     func(context.Context) (devcontract.InstanceDescriptor, error)
+	Plugins     Plugins
+	Dev         Dev
+	Settings    Settings
+	Documents   Documents
+	Connections Connections
+	// Credentials is optional, as Documents is: without it every credential operation answers ErrCredentialsUnavailable.
 	Credentials Credentials
 }
 type Config struct {

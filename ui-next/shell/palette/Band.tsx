@@ -7,7 +7,11 @@ import styles from './Palette.module.css';
 // runs fold into a `+N` that shows the Sources list in place of the results.
 // No Ready, no collapsed details. Kit part it should become: a link that is a button (the kit's `Link` is an anchor that opens a route).
 
-const GLYPHS: Readonly<Record<RunTone, IconName>> = { error: 'status-error', warning: 'status-warning', info: 'status-info' };
+const GLYPHS: Readonly<Record<RunTone, IconName>> = {
+  error: 'status-error',
+  warning: 'status-warning',
+  info: 'status-info',
+};
 
 type FrameKey = Pick<PaletteState, 'frameRevision' | 'frameCurrent'>;
 
@@ -26,12 +30,15 @@ function LinkButton({ children, frame, label, disabled = false, onPress }: LinkB
   const release = (press: RefObject<FrameKey | undefined>): boolean => {
     const began = press.current;
     press.current = undefined;
-    return began?.frameRevision === frame.frameRevision && began.frameCurrent === frame.frameCurrent;
+    return (
+      began?.frameRevision === frame.frameRevision && began.frameCurrent === frame.frameCurrent
+    );
   };
 
   return (
     <button
       type="button"
+      tabIndex={0}
       className={styles.linkButton}
       aria-label={label}
       aria-disabled={disabled ? true : undefined}
@@ -89,29 +96,49 @@ type BandProps = {
 };
 
 export function Band({ state, onRetry, onSources, onResults }: BandProps) {
-  const { runs, folded, frameCurrent, frameRevision, view } = state;
+  const { runs, folded, frameCurrent, frameRevision, view, waiting } = state;
   const frame = { frameRevision, frameCurrent };
   return (
     <div className={styles.band} data-palette-part="band">
       {view === 'sources' ? (
-        <LinkButton frame={frame} onPress={onResults}>Back to results</LinkButton>
+        <LinkButton frame={frame} onPress={onResults}>
+          Back to results
+        </LinkButton>
       ) : (
         <>
           {runs.slice(0, LIMITS.runs).map((run) => (
             <RunView key={run.id} run={run} frame={frame} onRetry={onRetry} />
           ))}
           {folded > 0 ? (
-            <LinkButton frame={frame} label={`+${String(folded)} more, show all ${String(runs.length)} sources`} onPress={onSources}>
+            <LinkButton
+              frame={frame}
+              label={`+${String(folded)} more, show all ${String(runs.length)} sources`}
+              onPress={onSources}
+            >
               {`+${String(folded)}`}
             </LinkButton>
           ) : null}
+          {/* Last, so that nothing moves when it goes. */}
+          {waiting === '' ? null : (
+            <span className={styles.waiting} data-palette-part="waiting">
+              {waiting}
+            </span>
+          )}
         </>
       )}
     </div>
   );
 }
 
-function RunView({ run, frame, onRetry }: { readonly run: Run; readonly frame: FrameKey; readonly onRetry: (source: string) => void }) {
+function RunView({
+  run,
+  frame,
+  onRetry,
+}: {
+  readonly run: Run;
+  readonly frame: FrameKey;
+  readonly onRetry: (source: string) => void;
+}) {
   return (
     <span className={styles.run} data-palette-part="run" {...tip(run.message)}>
       <Mark glyph={GLYPHS[run.tone]}>{run.label}</Mark>

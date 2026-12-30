@@ -100,7 +100,7 @@ func shortLivedServe() {
 		}
 	}()
 	goplugin.Serve(&goplugin.ServeConfig{
-		HandshakeConfig: (&config.PluginMeta{ID: shortLivedPluginID}).GenerateHandshakeConfig(),
+		HandshakeConfig: sdk.HandshakeConfig(shortLivedPluginID),
 		VersionedPlugins: map[int]goplugin.PluginSet{sdk.CurrentProtocolVersion: {
 			"log": &sdklogs.Plugin{Impl: manager},
 			"lifecycle": &lc.Plugin{Impl: &lc.Server{
@@ -245,7 +245,7 @@ func startShortLivedChild(t *testing.T) *shortLivedChild {
 	child.cmd.Env = append(os.Environ(), shortLivedChildEnv+"=1", shortLivedParentEnv+"="+strconv.Itoa(os.Getpid()))
 	clientLog := &shortLivedStderr{} // what go-plugin says, for a start that fails
 	child.client = goplugin.NewClient(&goplugin.ClientConfig{
-		HandshakeConfig: (&config.PluginMeta{ID: shortLivedPluginID}).GenerateHandshakeConfig(),
+		HandshakeConfig: sdk.HandshakeConfig(shortLivedPluginID),
 		VersionedPlugins: map[int]goplugin.PluginSet{
 			sdk.CurrentProtocolVersion: {"log": &sdklogs.Plugin{}, "lifecycle": &lc.Plugin{}},
 		},
@@ -525,7 +525,7 @@ func TestShortLivedStreamUpdateOfAnEndedSessionIsRefused(t *testing.T) {
 		envelope := apperror.ForResource(allErr, "")
 		t.Logf("the Wails call returns %s; apperror.ForResource: code=%q type=%q status=%d title=%q detail=%q recovery=%q",
 			allErr, envelope.Code, envelope.Type, envelope.Status, envelope.Title, envelope.Detail, envelope.Recovery)
-		assert.Equal(t, apperror.AppError{Err: allErr, Type: apperror.TypeResourceConflict, Status: 409, Code: shortLivedConflict, Title: "Conflict",
+		assert.Equal(t, apperror.AppError{Err: allErr, Type: apperror.TypeResourceConflict, Status: 409, Code: shortLivedConflict, Class: apperror.ClassRetrying, Title: "Conflict",
 			Detail: "The operation conflicts with current state.", Recovery: "refreshContract"}, *envelope)
 	}
 

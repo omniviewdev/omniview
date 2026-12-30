@@ -1,4 +1,15 @@
-import { DATA_COLORS, UNITS, isChipTone, isIconName, isStatusRole, type Cell, type CellKind, type TimeStyle } from '@omniviewdev/kit';
+import {
+  DATA_COLORS,
+  UNITS,
+  isChipTone,
+  isIconName,
+  isStatusRole,
+  type Cell,
+  type CellKind,
+  type LinkTarget,
+  type TimeStyle,
+} from '@omniviewdev/kit';
+import { isRecord } from '../../values';
 
 // The cells a plugin hands over as data (the sections of a detail page now; documents and offers later), checked where they cross into the host. The kit draws the closed set of cells (`CellView`, the types in
 // `@omniviewdev/kit`); this module says which values are one of them. It reads what a plugin sent and nothing else: no copy, no clock, no log, no throw for a value that is wrong. The golden corpus beside it
@@ -14,6 +25,8 @@ export const CELL_VOCABULARY = 'omniview.cell/v1';
 export const CELL_LIMITS = Object.freeze({
   /** A text, a label, a reason, a tag, the words of a part. */
   word: 128,
+  /** The text of a `text` cell and of a `ref` cell: a value that is read, not a word (an image reference, a path, an object's name, an annotation). It is drawn whole and cut by its box, its whole in the tip. */
+  text: 512,
   tip: 512,
   /** The tags of one cell. */
   tags: 64,
@@ -23,6 +36,8 @@ export const CELL_LIMITS = Object.freeze({
   sparkline: 256,
   /** The parts of one stack bar. */
   stackbar: 12,
+  /** A resource destination's scope: how many dimensions it names. */
+  scope: 8,
   /** A destination: the id of its page, how many parameters it has, and the longest name and value of a parameter. */
   page: 64,
   params: 8,
@@ -59,31 +74,55 @@ const HUES: ReadonlySet<string> = new Set(DATA_COLORS);
 
 // Each closed set is written as a record of every name it holds, so a name added to its type and left out here does not compile.
 const TIME_STYLES: Readonly<Record<TimeStyle, true>> = { time: true, datetime: true, date: true };
-const SEVERITIES: Readonly<Record<Extract<Cell, { kind: 'finding' }>['worst'], true>> = { error: true, warning: true, info: true };
-const MARK_STATES: Readonly<Record<Extract<Cell, { kind: 'mark' }>['state'], true>> = { all: true, some: true, none: true };
-
-const isRecord = (value: unknown): value is Members => typeof value === 'object' && value !== null && !Array.isArray(value);
+const SEVERITIES: Readonly<Record<Extract<Cell, { kind: 'finding' }>['worst'], true>> = {
+  error: true,
+  warning: true,
+  info: true,
+};
+const NOT_TOLD: Readonly<Record<NonNullable<Extract<Cell, { kind: 'none' }>['state']>, true>> = {
+  unknown: true,
+  refused: true,
+  forbidden: true,
+};
+const MARK_STATES: Readonly<Record<Extract<Cell, { kind: 'mark' }>['state'], true>> = {
+  all: true,
+  some: true,
+  none: true,
+};
 
 /** A table with no prototype: a member called `constructor` or `toString` is not a field. */
-const table = <T>(entries: Record<string, T>): Readonly<Record<string, T>> => Object.freeze(Object.assign(Object.create(null) as Record<string, T>, entries));
+const table = <T>(entries: Record<string, T>): Readonly<Record<string, T>> =>
+  Object.freeze(Object.assign(Object.create(null) as Record<string, T>, entries));
 
 /** A non-empty text of at most `limit` units. An empty text is a missing value, and a missing value is the `none` cell. */
 const words =
   (limit: number): Check =>
   (member) =>
-    typeof member !== 'string' || member === '' ? 'field' : member.length > limit ? 'cap' : undefined;
+    typeof member !== 'string' || member === ''
+      ? 'field'
+      : member.length > limit
+        ? 'cap'
+        : undefined;
 
 /** A finite number from `low` to `high`. */
 const finite =
   (low: number, high: number): Check =>
   (member) =>
-    typeof member !== 'number' || !Number.isFinite(member) ? 'field' : member < low || member > high ? 'cap' : undefined;
+    typeof member !== 'number' || !Number.isFinite(member)
+      ? 'field'
+      : member < low || member > high
+        ? 'cap'
+        : undefined;
 
 /** A whole number from `low` to `high`. */
 const whole =
   (low: number, high: number): Check =>
   (member) =>
-    typeof member !== 'number' || !Number.isInteger(member) ? 'field' : member < low || member > high ? 'cap' : undefined;
+    typeof member !== 'number' || !Number.isInteger(member)
+      ? 'field'
+      : member < low || member > high
+        ? 'cap'
+        : undefined;
 
 const oneOf =
   (names: Readonly<Record<string, true>>): Check =>
@@ -91,17 +130,23 @@ const oneOf =
     typeof member === 'string' && Object.hasOwn(names, member) ? undefined : 'field';
 
 const WORD = words(CELL_LIMITS.word);
+const TEXT = words(CELL_LIMITS.text);
 const TIP = words(CELL_LIMITS.tip);
 const AMOUNT = finite(-MAX_AMOUNT, MAX_AMOUNT);
 const INSTANT = finite(-MAX_INSTANT, MAX_INSTANT);
 const SHARE = finite(0, 1);
 const BOOLEAN: Check = (member) => (typeof member === 'boolean' ? undefined : 'field');
 const KIND: Check = () => undefined;
-const ROLE: Check = (member) => (typeof member !== 'string' ? 'field' : isStatusRole(member) ? undefined : 'role');
-const UNIT: Check = (member) => (typeof member !== 'string' ? 'field' : UNIT_IDS.has(member) ? undefined : 'unit');
-const TONE: Check = (member) => (typeof member === 'string' && isChipTone(member) ? undefined : 'field');
-const PART_TONE: Check = (member) => (typeof member === 'string' && (isChipTone(member) || HUES.has(member)) ? undefined : 'field');
-const GLYPH: Check = (member) => (typeof member === 'string' && isIconName(member) ? undefined : 'field');
+const ROLE: Check = (member) =>
+  typeof member !== 'string' ? 'field' : isStatusRole(member) ? undefined : 'role';
+const UNIT: Check = (member) =>
+  typeof member !== 'string' ? 'field' : UNIT_IDS.has(member) ? undefined : 'unit';
+const TONE: Check = (member) =>
+  typeof member === 'string' && isChipTone(member) ? undefined : 'field';
+const PART_TONE: Check = (member) =>
+  typeof member === 'string' && (isChipTone(member) || HUES.has(member)) ? undefined : 'field';
+const GLYPH: Check = (member) =>
+  typeof member === 'string' && isIconName(member) ? undefined : 'field';
 /** A sample of a series: a number, or `null` for a gap. */
 const SAMPLE: Check = (member) => (member === null ? undefined : AMOUNT(member));
 
@@ -135,10 +180,17 @@ function shapeRefusal(shape: Shape, cell: Members): CellRefusal | undefined {
 }
 
 /** The shape of a cell: its `kind` and the members of its kind. */
-const shape = (required: readonly string[], fields: Record<string, Check>, across?: Shape['across']): Shape => ({ required, fields: table({ kind: KIND, ...fields }), across });
+const shape = (
+  required: readonly string[],
+  fields: Record<string, Check>,
+  across?: Shape['across'],
+): Shape => ({ required, fields: table({ kind: KIND, ...fields }), across });
 
 /** The shape of an item a cell holds (a tag, a part, a destination): members only, no `kind`. */
-const itemShape = (required: readonly string[], fields: Record<string, Check>): Shape => ({ required, fields: table(fields) });
+const itemShape = (required: readonly string[], fields: Record<string, Check>): Shape => ({
+  required,
+  fields: table(fields),
+});
 
 const objectOf =
   (of: Shape): Check =>
@@ -194,33 +246,84 @@ const PARAMS: Check = (member) => {
   return undefined;
 };
 
-/** A destination the plugin resolved: the kit's `LinkTarget`. */
-const TARGET = objectOf(itemShape(['page'], { page: words(CELL_LIMITS.page), params: PARAMS }));
+const PAGE_TARGET = objectOf(
+  itemShape(['page'], { page: words(CELL_LIMITS.page), params: PARAMS }),
+);
+
+/** A resource of any plugin, as the kit's `LinkedResource` names it: its address (what tells it apart in its connection, no authority), the incarnation it was when the link was made and one part of it. */
+const ADDRESS = objectOf(
+  itemShape(['provider', 'type', 'scope', 'id'], {
+    provider: WORD,
+    type: WORD,
+    scope: listOf(
+      CELL_LIMITS.scope,
+      objectOf(itemShape(['dimension', 'value'], { dimension: WORD, value: PARAM_VALUE })),
+    ),
+    id: PARAM_VALUE,
+  }),
+);
+const RESOURCE = objectOf(
+  itemShape(['plugin', 'connection', 'reference'], {
+    plugin: WORD,
+    connection: WORD,
+    reference: objectOf(itemShape(['address'], { address: ADDRESS, incarnation: WORD })),
+    part: objectOf(itemShape(['kind', 'name'], { kind: WORD, name: WORD })),
+  }),
+);
+const RESOURCE_TARGET = objectOf(itemShape(['resource'], { resource: RESOURCE }));
+
+/** A destination the plugin resolved: the kit's `LinkTarget`, one of the plugin's own pages or a resource of any plugin. */
+const TARGET: Check = (member) =>
+  isRecord(member) && Object.hasOwn(member, 'resource')
+    ? RESOURCE_TARGET(member)
+    : PAGE_TARGET(member);
 const THRESHOLD = objectOf(itemShape(['at', 'tone'], { at: SHARE, tone: TONE }));
-const TAG = objectOf(itemShape(['text'], { text: WORD, value: WORD, tone: TONE, icon: GLYPH, to: TARGET }));
-const PART = objectOf(itemShape(['label', 'value'], { label: WORD, value: finite(0, MAX_AMOUNT), tone: PART_TONE }));
+const TAG = objectOf(
+  itemShape(['text'], { text: WORD, value: WORD, tone: TONE, icon: GLYPH, to: TARGET }),
+);
+const PART = objectOf(
+  itemShape(['label', 'value'], { label: WORD, value: finite(0, MAX_AMOUNT), tone: PART_TONE }),
+);
 
 /** One shape for each kind of the vocabulary. The record says every kind, so a kind added to the kit's types and left out here does not compile. */
 const SHAPES = {
-  text: shape(['text'], { text: WORD, mono: BOOLEAN, tip: TIP }),
-  status: shape(['label', 'role'], { label: WORD, role: ROLE, queued: BOOLEAN, tip: TIP }, (cell) => (cell.queued !== undefined && cell.role !== 'progress' ? 'field' : undefined)),
+  text: shape(['text'], { text: TEXT, mono: BOOLEAN, tip: TIP }),
+  status: shape(['label', 'role'], { label: WORD, role: ROLE, queued: BOOLEAN, tip: TIP }, (cell) =>
+    cell.queued !== undefined && cell.role !== 'progress' ? 'field' : undefined,
+  ),
   age: shape(['at'], { at: INSTANT }),
   elapsed: shape(['since'], { since: INSTANT, until: INSTANT }),
   time: shape(['at'], { at: INSTANT, show: oneOf(TIME_STYLES) }),
-  ref: shape(['text'], { text: WORD, to: TARGET, tip: TIP }),
-  none: shape([], { reason: WORD }),
+  ref: shape(['text'], { text: TEXT, to: TARGET, tip: TIP }),
+  none: shape([], { state: oneOf(NOT_TOLD), reason: WORD }),
   number: shape(['value'], { value: AMOUNT, unit: UNIT, precision: whole(0, 20) }),
   quantity: shape(['value', 'unit'], { value: AMOUNT, unit: UNIT }),
-  ratio: shape(['value', 'label'], { value: SHARE, label: WORD, text: WORD, thresholds: listOf(CELL_LIMITS.thresholds, THRESHOLD) }),
+  ratio: shape(['value', 'label'], {
+    value: SHARE,
+    label: WORD,
+    text: WORD,
+    thresholds: listOf(CELL_LIMITS.thresholds, THRESHOLD),
+  }),
   tags: shape(['items'], { items: listOf(CELL_LIMITS.tags, TAG) }),
   bool: shape(['value'], { value: BOOLEAN, trueLabel: WORD, falseLabel: WORD }),
   finding: shape(['worst', 'count'], { worst: oneOf(SEVERITIES), count: whole(1, MAX_AMOUNT) }),
   mark: shape(['state'], { state: oneOf(MARK_STATES), tip: TIP }),
-  sparkline: shape(['label', 'values'], { label: WORD, values: listOf(CELL_LIMITS.sparkline, SAMPLE), unit: UNIT }),
+  sparkline: shape(['label', 'values'], {
+    label: WORD,
+    values: listOf(CELL_LIMITS.sparkline, SAMPLE),
+    unit: UNIT,
+  }),
   stackbar: shape(['label', 'parts'], { label: WORD, parts: listOf(CELL_LIMITS.stackbar, PART) }),
 } satisfies Record<CellKind, Shape>;
 
 const BY_KIND: ReadonlyMap<string, Shape> = new Map(Object.entries(SHAPES));
+
+/**
+ * The destination a plugin gave, or the code of its first fault: the same check a cell's `to` has, for a boundary that holds a destination of its own (the row of a list section). It returns the plugin's own object, and never echoes what it read.
+ */
+export function admitLinkTarget(value: unknown): LinkTarget | CellRefusal {
+  return TARGET(value) ?? (value as LinkTarget);
+}
 
 /**
  * The cell a plugin sent, or the code of the first fault in it (`CellRefusal`; a cell is never a string, so `typeof` tells them apart). A cell is one of the vocabulary's kinds, holds the members its kind has and

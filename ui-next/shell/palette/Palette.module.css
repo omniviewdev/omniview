@@ -35,6 +35,7 @@
   }
 
   .frame {
+    container-type: inline-size;
     position: relative;
     grid-row: 2;
     display: grid;
@@ -128,7 +129,7 @@
     block-size: 28px;
     padding: 0 0 0 var(--ov-spacing-8);
     overflow: clip;
-    border: 1px solid var(--ov-border-control);
+    border: 1px solid var(--ov-border-rest);
     border-radius: var(--ov-radius-control);
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
@@ -225,7 +226,9 @@
     overflow-wrap: anywhere;
   }
 
+  /* As wide as the frame leaves it, whether or not the list has a scrollbar: its lane (8 px, ../../global.css) fills the padding at the end, and no row changes width when it comes. */
   .list {
+    inline-size: calc(100cqi - var(--ov-spacing-16));
     min-inline-size: 0;
   }
 
@@ -313,7 +316,9 @@
     --_meta-column: 5;
 
     display: grid;
-    grid-template-columns: 4px auto minmax(64px, 1fr) fit-content(min(40%, 256px)) var(--_connection-track,) var(--_trailing-track,) 4px;
+    grid-template-columns: 4px auto minmax(64px, 1fr) fit-content(min(40%, 256px)) var(
+        --_connection-track,
+      ) var(--_trailing-track,) 4px;
     column-gap: var(--ov-spacing-8);
   }
 
@@ -344,6 +349,27 @@
 
   .list[data-aligned-columns] .label {
     grid-column: 1 / -1;
+  }
+
+  /* Columns that do not depend on what is in them, for a list that searched sources add to: every group has them at the same place, and a row that comes moves none. */
+  .list[data-fixed-columns]:not([data-aligned-columns]) .group .rows {
+    --_text: 3;
+    --_body: 4;
+    --_meta: 5;
+
+    grid-template-columns: 4px var(--ov-spacing-16) minmax(64px, 1fr) minmax(
+        0,
+        min(38%, 232px)
+      ) minmax(96px, max-content) 4px;
+  }
+
+  /* With the columns of the observed resources, which the rows that come later share: what is added below sizes no column, and the trailing one has its place from the start. */
+  .list[data-fixed-columns][data-aligned-columns='memory']:has(.rows) {
+    --_trailing-track: minmax(64px, max-content);
+  }
+
+  .list[data-fixed-columns][data-aligned-columns='memory'] [data-below] :is(.body, .meta) {
+    contain: inline-size;
   }
 
   /* ---- a row (S68): 24 px, a glyph, the name (the matched run in weight 600), the muted context, the trailing slot. One native button with the role option; the container owns the keys. ---- */
@@ -384,7 +410,8 @@
   }
 
   /* Unavailable (S65): dimmed and still in the arrow order. Active, it keeps the retained-selection fill and a muted text, so its label stays legible while its reason is in the footer. */
-  .row[data-state='unavailable'] {
+  .row[data-state='unavailable'],
+  .row[data-stale] {
     --_sub: var(--ov-fg-disabled);
     --_glyph: var(--ov-icon-disabled);
 
@@ -501,6 +528,10 @@
     color: var(--ov-link);
   }
 
+  .row[data-stale] .action {
+    color: var(--ov-fg-disabled);
+  }
+
   .drill {
     display: inline-flex;
     color: var(--_glyph);
@@ -532,12 +563,16 @@
     gap: var(--ov-spacing-12);
     box-sizing: border-box;
     min-inline-size: 0;
-    padding: 0 var(--ov-spacing-12);
+    padding: var(--ov-spacing-4) var(--ov-spacing-12);
     overflow: hidden;
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
     line-height: var(--ov-lh-16);
     white-space: nowrap;
+  }
+
+  .waiting {
+    margin-inline-start: auto;
   }
 
   .run {
@@ -579,7 +614,7 @@
     align-items: center;
     box-sizing: border-box;
     min-inline-size: 0;
-    padding: 0 var(--ov-spacing-16);
+    padding: var(--ov-spacing-4) var(--ov-spacing-16);
     overflow: hidden;
     border-block-start: 1px solid var(--ov-border-popup);
     color: var(--ov-fg-muted);

@@ -21,7 +21,7 @@ func BenchmarkResourceUpdatedFanout(b *testing.B) {
 	clock := newFakeClock()
 	watched := newWatchedResources(fixtureResources()...)
 	relay := New(Options{
-		Log: logging.NewNop(), Tools: &fakeTools{}, Version: "bench", Clock: clock,
+		Log: logging.NewNop(), Version: "bench", Clock: clock,
 		Resources: []ResourceProvider{watched},
 	})
 	require.NoError(b, relay.loadConfig())
@@ -35,7 +35,7 @@ func BenchmarkResourceUpdatedFanout(b *testing.B) {
 	received := make(chan struct{}, sessions)
 	for range sessions {
 		clientTransport, serverTransport := mcp.NewInMemoryTransports()
-		server, err := relay.server.Connect(relay.authority.Authenticate(ctx), serverTransport, nil)
+		server, err := relay.gens.newestServer().Connect(relay.authority.Authenticate(ctx), serverTransport, nil)
 		require.NoError(b, err)
 		b.Cleanup(func() { _ = server.Close() })
 		client, err := mcp.NewClient(&mcp.Implementation{Name: "bench", Version: "0"}, &mcp.ClientOptions{

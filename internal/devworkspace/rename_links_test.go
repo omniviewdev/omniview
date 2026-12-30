@@ -178,7 +178,7 @@ func TestLinkedRenameRefusesChangedLinkJournalIdentity(t *testing.T) {
 	require.FileExists(t, filepath.Join(f.w.Root, "package.json"))
 }
 
-func TestApplyingModulesConflictGivesRetainedOrderedRecovery(t *testing.T) {
+func TestApplyingModulesConflictWithoutObservationDoesNotAuthorizeRepair(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow: dev workspace, real git worktrees and child processes")
 	}
@@ -202,8 +202,6 @@ func TestApplyingModulesConflictGivesRetainedOrderedRecovery(t *testing.T) {
 	require.Equal(t, [][]string{
 		{executable, "workspace", "ownership", "--workspace", f.w.ManifestPath, "--json"},
 		{executable, "workspace", "down", "--workspace", f.w.ManifestPath},
-		{executable, "workspace", "reset-modules", "--workspace", f.w.ManifestPath},
-		{executable, "workspace", "restart", "--workspace", f.w.ManifestPath},
 	}, conflict.NextCommands)
 }
 

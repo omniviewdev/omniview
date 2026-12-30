@@ -41,8 +41,35 @@ func (k Kind) Valid() bool {
 	return false
 }
 
+// HostOrWindow reports whether k is the host or a window of the host: the two kinds on the host's side of the boundary that a plugin, an
+// agent and an automation are outside of. The switch names every kind, so that one added without a case here is outside it too.
+// It says nothing of which window: a browser page, an audit session and a plugin's own view can be KindWindow too. Ask HostWindow before
+// giving what only the host's own windows may have.
+func (k Kind) HostOrWindow() bool {
+	switch k {
+	case KindHost, KindWindow:
+		return true
+	case KindPluginUI, KindPlugin, KindAgent, KindAutomation:
+		return false
+	}
+	return false
+}
+
 type principalKey struct{}
 type requestKey struct{}
+type carriedKey struct{}
+
+// carried is the call whose principal and request a context was given by [Carry].
+type carried struct {
+	principal Principal
+	call      context.Context
+}
+
+// callEnded says that ctx was given principal from a call that has ended.
+func callEnded(ctx context.Context, principal Principal) bool {
+	from, ok := ctx.Value(carriedKey{}).(carried)
+	return ok && from.principal == principal && from.call.Err() != nil
+}
 
 // Principal can only be issued by native host code. Initial generation reserves
 // an ownership slot; it does not implement revocation or policy change detection.
@@ -175,13 +202,19 @@ type Request struct {
 	boundary  *Boundary
 }
 
+// PrincipalOf returns the principal a context carries, admitted or not: who a call is from, for what must be decided before anything is admitted for it. It grants nothing.
+func PrincipalOf(ctx context.Context) (Principal, bool) {
+	principal, ok := ctx.Value(principalKey{}).(Principal)
+	return principal, ok && principal.owner != ""
+}
+
 func (r Request) ID() string           { return r.id }
 func (r Request) Operation() string    { return r.operation }
 func (r Request) Target() Target       { return r.target.clone() }
 func (r Request) Principal() Principal { return r.principal }
 func (r Request) OwnedBy(ctx context.Context) bool {
 	principal, ok := ctx.Value(principalKey{}).(Principal)
-	return ok && principal.owner != "" && principal == r.principal
+	return ok && principal.owner != "" && principal == r.principal && !callEnded(ctx, principal)
 }
 func FromContext(ctx context.Context) (Request, bool) {
 	if ctx == nil {
@@ -189,6 +222,22 @@ func FromContext(ctx context.Context) (Request, bool) {
 	}
 	request, ok := ctx.Value(requestKey{}).(Request)
 	return request, ok
+}
+
+// Carry gives ctx the principal and the admitted request of from, and keeps everything else of ctx, its lifetime included. It is for work that several admitted
+// callers share and that passes from the call of one to the call of another. It admits nothing, and says false, with ctx as it was, when from holds no request of
+// its own principal. What is carried is of the call of from: once from is done, the principal admits and owns nothing on the context returned.
+func Carry(ctx, from context.Context) (context.Context, bool) {
+	request, ok := FromContext(from)
+	if !ok || !request.OwnedBy(from) {
+		return ctx, false
+	}
+	call := from
+	if earlier, carries := from.Value(carriedKey{}).(carried); carries && earlier.principal == request.principal {
+		call = earlier.call
+	}
+	ctx = context.WithValue(ctx, carriedKey{}, carried{principal: request.principal, call: call})
+	return context.WithValue(context.WithValue(ctx, principalKey{}, request.principal), requestKey{}, request), true
 }
 
 type Authorizer interface {
@@ -218,6 +267,20 @@ func (b *Boundary) CoversResourceGets(ctx context.Context, target Target) bool {
 	}
 	policy, ok := b.authorizer.(interface{ CoversResourceGets(Principal, Target) bool })
 	return ok && policy.CoversResourceGets(request.principal, target.clone())
+}
+
+// Unconditional says that the principal of ctx's admitted request is admitted whatever it asks: the policy certifies it, or there is none and the principal is one
+// that needs none (the host and its windows). No change of the policy refuses such a principal. It admits nothing itself.
+func (b *Boundary) Unconditional(ctx context.Context) bool {
+	request, ok := FromContext(ctx)
+	if !ok || request.boundary != b || !request.OwnedBy(ctx) {
+		return false
+	}
+	if b == nil || b.authorizer == nil {
+		return request.principal.kind == KindWindow || request.principal.kind == KindHost
+	}
+	policy, ok := b.authorizer.(interface{ Unconditional(Principal) bool })
+	return ok && policy.Unconditional(request.principal)
 }
 
 // CoversGraphPopulation requires a policy that authorizes every resource of this type and scope for the
@@ -250,12 +313,18 @@ type delegationRegistrar interface {
 	RegisterDelegation(context.Context, Delegation) (func(), error)
 }
 
-// RegisterDelegation attaches a narrow owner grant to the already admitted call.
+// RegisterDelegation attaches a narrow owner grant to the already admitted call: a tool call, or the run of a connection
+// action that the hub admits. The authorizer still binds the grant to that call's own operation and exact target.
 func (b *Boundary) RegisterDelegation(ctx context.Context, grant Delegation) (func(), error) {
 	request, ok := FromContext(ctx)
-	if !ok || !request.OwnedBy(ctx) || request.Operation() != "tools.call" ||
+	if !ok || !request.OwnedBy(ctx) || (request.Operation() != "tools.call" && request.Operation() != "resource.Action") ||
 		request.Target().Provider != grant.Consumer || request.Target().Connection != grant.Connection {
 		return nil, apperror.Forbidden("Access denied", "A matching admitted tool call is required.")
+	}
+	// A window's run of an action on a borrowed connection: every call it leads to is the window's own, which the policy admits
+	// whatever it asks, so there is no authority to widen and nothing to register. What it borrows is held to its grant.
+	if request.Principal().Kind() == KindWindow && request.Operation() == "resource.Action" {
+		return func() {}, nil
 	}
 	if b == nil {
 		return nil, apperror.Forbidden("Access denied", "Delegated access is unavailable.")
@@ -286,6 +355,9 @@ func (b *Boundary) Admit(ctx context.Context, operation string, target Target) (
 	}
 	if operation == "" {
 		return ctx, apperror.ForResource(apperror.New(apperror.TypeValidation, 400, "Invalid request", "An operation is required."), requestID)
+	}
+	if callEnded(ctx, principal) {
+		return ctx, apperror.ForResource(apperror.Forbidden("Access denied", "The call of this request has ended."), requestID)
 	}
 	target = target.clone()
 	// Every caller but the host and its windows requires the host's authorizer. A missing

@@ -16,6 +16,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata/viewdatatest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -39,6 +40,7 @@ func (s *scriptedSourceStream) Recv() (resourcev2.SourceFrame, error) {
 func (s *scriptedSourceStream) Close() { s.once.Do(func() { close(s.closed) }) }
 
 type scriptedSourceOpen struct {
+	ctx      context.Context
 	request  resourcev2.SourceOpenRequest
 	stream   *scriptedSourceStream
 	revision string
@@ -50,16 +52,20 @@ type scriptedSourceProvider struct {
 }
 
 func (p *scriptedSourceProvider) Features(context.Context) (resourcev2.FeatureSet, error) {
-	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureConnections, resourcev2.FeatureSourceSessions}}, nil
+	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeaturePreparedActions, resourcev2.FeatureConnections, resourcev2.FeatureSourceSessions}}, nil
+}
+
+func (p *scriptedSourceProvider) ActionPrepared(ctx context.Context, request resourcev2.ActionRequest, _ resourcev2.ResourceType) (resourcev2.Value, error) {
+	return p.Action(ctx, request)
 }
 func (p *scriptedSourceProvider) OpenSourceStream(ctx context.Context, request resourcev2.SourceOpenRequest) (resourcev2.SourceStream, error) {
 	stream := &scriptedSourceStream{frames: make(chan resourcev2.SourceFrame, 16), closed: make(chan struct{}), request: request}
 	revision, _ := resourcev2.CatalogRevisionFromContext(ctx)
-	p.opens <- scriptedSourceOpen{request: request, stream: stream, revision: revision}
+	p.opens <- scriptedSourceOpen{ctx: ctx, request: request, stream: stream, revision: revision}
 	return stream, nil
 }
 
-func sourceTestFixture(t *testing.T, configure ...func(*scriptedSourceProvider)) (*controller, *recordingEmitter, *scriptedSourceProvider, ResolvedTarget) {
+func sourceTestFixture(t testing.TB, configure ...func(*scriptedSourceProvider)) (*controller, *recordingEmitter, *scriptedSourceProvider, ResolvedTarget) {
 	t.Helper()
 	ctrl, events := newTestControllerWithEmitter(t)
 	base := &mockProvider{
@@ -168,7 +174,7 @@ func TestSourceViewReopensOnlyUnderTheCurrentBrowserSocket(t *testing.T) {
 		requireClass(err, "UNAVAILABLE", "an old socket cannot use its own view after replacement")
 		err = service.Sync(call(foreign, old.client), opened.ViewID)
 		requireClass(err, "FORBIDDEN", "a different socket cannot claim the document")
-		err = service.Refresh(newCtx, opened.ViewID)
+		_, err = service.Refresh(newCtx, opened.ViewID)
 		requireClass(err, "NOT_FOUND", "the fresh scope does not adopt an old view")
 		select {
 		case closedOwner := <-retired:
@@ -321,7 +327,7 @@ func TestSourceCoordinatorSharesAndReleases(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
 	first := sourceTestOpen(t, ctrl, target)
 	open := sourceNextOpen(t, provider)
-	require.EqualValues(t, 16, open.request.Limits.MaxBatchItems)
+	require.EqualValues(t, resourcev2.MaxSourceBatchItems, open.request.Limits.MaxBatchItems)
 	second := sourceTestOpen(t, ctrl, target)
 	ctrl.sources.mu.Lock()
 	require.Len(t, ctrl.sources.sessions, 1)
@@ -345,7 +351,7 @@ func TestSourceNegotiatedChangeBatchLimit(t *testing.T) {
 	open := sourceNextOpen(t, provider)
 	defer func() { _ = ctrl.closeView(testInvocationContext(), "p1", view.ViewID) }()
 	request := open.request
-	require.EqualValues(t, 16, request.Limits.MaxBatchItems)
+	require.EqualValues(t, resourcev2.MaxSourceBatchItems, request.Limits.MaxBatchItems)
 	descriptor := canonicalTestCatalog("p1", "native::Pod").Types[0]
 	descriptor.Capabilities = append(descriptor.Capabilities, resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Scope: resourcev2.QueryScope{}, Guarantee: resourcev2.ContinuityBestEffort})
 	tracker := resourcev2.NewCatalogBoundSourcePhaseTracker(request, descriptor)
@@ -398,7 +404,7 @@ func TestSourceCoordinatorSyncWaitsForSnapshotBoundary(t *testing.T) {
 	end := waitSourceView(t, events, view.ViewID, func(event viewdata.Event) bool {
 		return event.Kind == "snapshotEnd" && event.Status != nil && event.Status.State == "following"
 	})
-	require.Equal(t, record, snapshot.Records[0].Record)
+	require.Equal(t, record, viewdatatest.Record(snapshot.Records[0].Record))
 	require.Equal(t, open.request.Binding.Representation, snapshot.Records[0].Record.Representation)
 	require.Equal(t, snapshot.ViewGeneration, end.ViewGeneration)
 	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
@@ -437,7 +443,7 @@ func TestSourceCoordinatorSnapshotAndRemove(t *testing.T) {
 	updated.Body.Map = map[string]resourcev2.Value{"name": {Kind: "string", String: "changed"}}
 	sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(updated)}}}}})
 	change := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool { return e.Kind == "changes" && len(e.Upserts) == 1 })
-	require.Equal(t, updated, change.Upserts[0].Record)
+	require.Equal(t, updated, viewdatatest.Record(change.Upserts[0].Record))
 	require.NoError(t, guard(testInvocationContext()), "old incarnation removal must not retire the current observed identity")
 	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 }
@@ -585,6 +591,7 @@ func (p *blockedSourceOpener) OpenSourceStream(ctx context.Context, _ resourcev2
 func TestSourceCoordinatorPendingOpenCancellation(t *testing.T) {
 	opener := &blockedSourceOpener{entered: make(chan struct{}), cancelled: make(chan struct{})}
 	s := sourceDirectTestSession(t, opener, resourcev2.SourceModeSnapshot)
+	sourceHold(t, s)
 	s.run()
 	select {
 	case <-opener.entered:
@@ -645,18 +652,21 @@ func (p blockedRecvOpener) OpenSourceStream(context.Context, resourcev2.SourceOp
 }
 
 func TestSourceCoordinatorCloseBoundedWhenRecvStalls(t *testing.T) {
-	stream := &blockedRecvStream{entered: make(chan struct{}), release: make(chan struct{})}
-	defer close(stream.release)
-	s := sourceDirectTestSession(t, blockedRecvOpener{stream}, resourcev2.SourceModeSnapshot)
-	s.run()
-	select {
-	case <-stream.entered:
-	case <-time.After(time.Second):
-		t.Fatal("Recv did not start")
-	}
-	started := time.Now()
-	s.close()
-	require.Less(t, time.Since(started), sourceCloseJoinTimeout+time.Second)
+	synctest.Test(t, func(t *testing.T) {
+		stream := &blockedRecvStream{entered: make(chan struct{}), release: make(chan struct{})}
+		defer close(stream.release)
+		s := sourceDirectTestSession(t, blockedRecvOpener{stream}, resourcev2.SourceModeSnapshot)
+		sourceHold(t, s)
+		s.run()
+		select {
+		case <-stream.entered:
+		case <-time.After(time.Second):
+			t.Fatal("Recv did not start")
+		}
+		started := time.Now()
+		s.close()
+		require.Equal(t, sourceCloseJoinTimeout, time.Since(started))
+	})
 }
 
 type lateSourceStream struct {
@@ -689,6 +699,7 @@ func TestSourceCoordinatorDropsOldGeneration(t *testing.T) {
 	opener.streams <- old
 	opener.streams <- current
 	s := sourceDirectTestSession(t, opener, resourcev2.SourceModeSnapshotAndUpdates)
+	sourceHold(t, s)
 	s.run()
 	<-opener.opened
 	require.Eventually(t, func() bool {

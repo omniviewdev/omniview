@@ -1,4 +1,4 @@
-// The timing matrix of the log bench (docs/ui-next/status/P1b-2.md, the rule written before any measurement; docs/ui-next/baseline/2026-11-19-log.md).
+// The timing matrix of the log bench (the rule written before any measurement; docs/ui-next/baseline/2026-11-19-log.md).
 //
 //   pnpm --filter @omniviewdev/kit run build                       # the page imports the BUILT kit
 //   node bench/log/run.mjs --engine chromium --workload follow --configs kit:1000,control:1000,kit:10000,control:10000,kit:50000,control:50000 --rounds 10 --tag m1-chromium-follow
@@ -45,7 +45,24 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import {
-  ENGINES, STAGE_HEIGHT, buildPage, calibrate, cdpMetrics, environment, here, load1, metricsDelta, openPage, pageIdentity, pointerOverList, quiet, scrollWindow, serve, series, sleep, wheel,
+  ENGINES,
+  STAGE_HEIGHT,
+  buildPage,
+  calibrate,
+  cdpMetrics,
+  environment,
+  here,
+  load1,
+  metricsDelta,
+  openPage,
+  pageIdentity,
+  pointerOverList,
+  quiet,
+  scrollWindow,
+  serve,
+  series,
+  sleep,
+  wheel,
 } from './lib.mjs';
 import { orderMetrics } from './order.mjs';
 import { SWEEP_WIDTHS, giantFigures, sweepFigures } from './wrapFigures.mjs';
@@ -121,13 +138,16 @@ if (text !== 'normal' && text !== 'mixed') {
 }
 
 /** The wrap cells read the layout of the model (its height index, its builds, its arrays): the same tap build. */
-const layoutCell = wrapped && (workload === 'follow' || workload === 'sweep' || workload === 'giant');
+const layoutCell =
+  wrapped && (workload === 'follow' || workload === 'sweep' || workload === 'giant');
 if ((workload === 'sweep' || workload === 'giant') && !wrapped) {
   throw new Error(`the ${workload} workload is a cell of a list that wraps: --wrap`);
 }
 
 if (wrapped && toolbar) {
-  throw new Error('--wrap is the bare LogView\'s: the host\'s LogSession (--toolbar) does not take it');
+  throw new Error(
+    "--wrap is the bare LogView's: the host's LogSession (--toolbar) does not take it",
+  );
 }
 
 const tapped = orderTapped || args['tap-build'] || layoutCell;
@@ -135,47 +155,67 @@ const lines = Number(args.lines);
 const toggles = Number(args.toggles);
 const bytes = Number(args.bytes);
 if (workload === 'giant' && lines > 100_000) {
-  throw new Error('the giant cell puts the line at a place of the buffer that it would lose its place in past the 100,000 lines the buffer holds: --lines at most 100000');
+  throw new Error(
+    'the giant cell puts the line at a place of the buffer that it would lose its place in past the 100,000 lines the buffer holds: --lines at most 100000',
+  );
 }
 
 if (hosted && sources < 2) {
   throw new Error(`the ${workload} workload is a log of several sources: --sources 100`);
 }
 
-const tag = args.tag ?? `${engine}-${workload}${cpu === 1 ? '' : `-${cpu}x`}${sources > 0 ? `-${String(sources)}src` : ''}${disorder.size > 0 ? `-${[...disorder].join('-')}` : ''}${toolbar ? '-toolbar' : ''}${wrapped ? '-wrap' : ''}${text === 'mixed' ? '-mixed' : ''}`;
+const tag =
+  args.tag ??
+  `${engine}-${workload}${cpu === 1 ? '' : `-${cpu}x`}${sources > 0 ? `-${String(sources)}src` : ''}${disorder.size > 0 ? `-${[...disorder].join('-')}` : ''}${toolbar ? '-toolbar' : ''}${wrapped ? '-wrap' : ''}${text === 'mixed' ? '-mixed' : ''}`;
 const out = path.join(here, 'results', tag);
 mkdirSync(out, { recursive: true });
 
-const configs = (args.configs ?? '').split(',').filter(Boolean).map((token) => {
-  const match = /^(kit|control)(?::(\d+))?(?:\/(\d+))?$/.exec(token);
-  if (match === null) {
-    throw new Error(`bad config ${token}`);
-  }
+const configs = (args.configs ?? '')
+  .split(',')
+  .filter(Boolean)
+  .map((token) => {
+    const match = /^(kit|control)(?::(\d+))?(?:\/(\d+))?$/.exec(token);
+    if (match === null) {
+      throw new Error(`bad config ${token}`);
+    }
 
-  const rate = Number(match[2] ?? 0);
-  if (workload === 'follow' && rate === 0) {
-    throw new Error(`config ${token}: the follow workload needs a rate (kit:10000)`);
-  }
+    const rate = Number(match[2] ?? 0);
+    if (workload === 'follow' && rate === 0) {
+      throw new Error(`config ${token}: the follow workload needs a rate (kit:10000)`);
+    }
 
-  if (tapped && (match[1] !== 'kit' || Number(match[3] ?? 10) !== 10)) {
-    throw new Error(`config ${token}: the cells that read the model (the order cells, --tap, --tap-build, --wrap's) read the model of the kit with its own overscan, so they have no control and no other overscan`);
-  }
+    if (tapped && (match[1] !== 'kit' || Number(match[3] ?? 10) !== 10)) {
+      throw new Error(
+        `config ${token}: the cells that read the model (the order cells, --tap, --tap-build, --wrap's) read the model of the kit with its own overscan, so they have no control and no other overscan`,
+      );
+    }
 
-  return { name: token, variant: match[1], rate, overscan: Number(match[3] ?? 10) };
-});
+    return { name: token, variant: match[1], rate, overscan: Number(match[3] ?? 10) };
+  });
 if (configs.length === 0) {
   throw new Error('--configs is required');
 }
 
 const baseDist = path.resolve(args.dist ?? path.join(here, '.dist-matrix'));
 /** The page of a config: the kit's overscan is a property of the build; the control takes its overscan as a query parameter. */
-const distOf = (config) => (config.variant !== 'kit' ? baseDist : tapped ? `${baseDist}-tap` : config.overscan !== 10 ? `${baseDist}-o${config.overscan}` : baseDist);
+const distOf = (config) =>
+  config.variant !== 'kit'
+    ? baseDist
+    : tapped
+      ? `${baseDist}-tap`
+      : config.overscan !== 10
+        ? `${baseDist}-o${config.overscan}`
+        : baseDist;
 if (!args['no-build']) {
   if (configs.some((config) => !tapped || config.variant !== 'kit')) {
     buildPage({ react: 'normal', dist: baseDist });
   }
 
-  for (const rows of new Set(configs.filter((config) => config.variant === 'kit' && config.overscan !== 10).map((config) => config.overscan))) {
+  for (const rows of new Set(
+    configs
+      .filter((config) => config.variant === 'kit' && config.overscan !== 10)
+      .map((config) => config.overscan),
+  )) {
     buildPage({ react: 'normal', dist: `${baseDist}-o${rows}`, overscan: rows });
   }
 
@@ -191,9 +231,17 @@ for (const dist of new Set(configs.map(distOf))) {
 
 const pageUrl = (config) => {
   const query = new URLSearchParams({
-    variant: config.variant, rate: String(config.rate), height: String(height), overscan: String(config.overscan), sources: String(sources),
-    ...(toolbar ? { toolbar: '1' } : {}), ...(jitterMs > 0 ? { jitter: String(jitterMs) } : {}), ...(skewMs > 0 ? { skew: String(skewMs) } : {}), ...(hosted ? { host: '1' } : {}),
-    ...(wrapped ? { wrap: '1' } : {}), ...(text === 'mixed' ? { text } : {}),
+    variant: config.variant,
+    rate: String(config.rate),
+    height: String(height),
+    overscan: String(config.overscan),
+    sources: String(sources),
+    ...(toolbar ? { toolbar: '1' } : {}),
+    ...(jitterMs > 0 ? { jitter: String(jitterMs) } : {}),
+    ...(skewMs > 0 ? { skew: String(skewMs) } : {}),
+    ...(hosted ? { host: '1' } : {}),
+    ...(wrapped ? { wrap: '1' } : {}),
+    ...(text === 'mixed' ? { text } : {}),
   });
   return `${servers.get(distOf(config)).url}?${query}`;
 };
@@ -217,7 +265,9 @@ const sum = (values) => values.reduce((total, value) => total + value, 0);
 async function requireModel(page) {
   const state = await page.evaluate(() => window.__bench.modelState());
   if (!state.tapped) {
-    throw new Error('the page did not tell of the kit\'s model: it is not the tap build (OV_BENCH_TAP=1, bench/log/vite.config.ts), or the head of `attach()` in the built kit is not what the patch looks for');
+    throw new Error(
+      "the page did not tell of the kit's model: it is not the tap build (OV_BENCH_TAP=1, bench/log/vite.config.ts), or the head of `attach()` in the built kit is not what the patch looks for",
+    );
   }
 
   return state;
@@ -230,15 +280,21 @@ async function requireModel(page) {
 async function requireWrap(page) {
   const state = await page.evaluate(() => window.__bench.wrapState());
   if (!state.tapped) {
-    throw new Error('the page did not tell of the kit\'s model: it is not the tap build (OV_BENCH_TAP=1, bench/log/vite.config.ts), or the head of `attach()` in the built kit is not what the patch looks for');
+    throw new Error(
+      "the page did not tell of the kit's model: it is not the tap build (OV_BENCH_TAP=1, bench/log/vite.config.ts), or the head of `attach()` in the built kit is not what the patch looks for",
+    );
   }
 
   if (!state.wrapped) {
-    throw new Error('the kit\'s model has no layout: the view was not mounted with `wrap` (?wrap=1)');
+    throw new Error(
+      "the kit's model has no layout: the view was not mounted with `wrap` (?wrap=1)",
+    );
   }
 
   if (!state.instrumented) {
-    throw new Error(`the layout of the kit's model could not be timed: ${state.problem ?? 'its members'} is not where the bench expects it (page/harness.ts instrumentLayout)`);
+    throw new Error(
+      `the layout of the kit's model could not be timed: ${state.problem ?? 'its members'} is not where the bench expects it (page/harness.ts instrumentLayout)`,
+    );
   }
 
   return state;
@@ -294,9 +350,24 @@ async function followTrial(browser, config) {
     const emitted = statsAfter.received - statsBefore.received;
     const work = record.work.filter((value) => !Number.isNaN(value));
     return {
-      engine, workload, cpu, sources, toolbar, disorder: { jitterMs, skewMs }, tapped, wrap: wrapped, text, config: config.name, variant: config.variant, rate: config.rate, overscan: config.overscan, height,
-      info, idle: { intervals: series(idle.intervals.map(round1)), frames: idle.frames },
-      geometry, filled,
+      engine,
+      workload,
+      cpu,
+      sources,
+      toolbar,
+      disorder: { jitterMs, skewMs },
+      tapped,
+      wrap: wrapped,
+      text,
+      config: config.name,
+      variant: config.variant,
+      rate: config.rate,
+      overscan: config.overscan,
+      height,
+      info,
+      idle: { intervals: series(idle.intervals.map(round1)), frames: idle.frames },
+      geometry,
+      filled,
       frames: {
         window: record.frames,
         windowMs: round1(windowMs),
@@ -326,9 +397,15 @@ async function followTrial(browser, config) {
       },
       following: { atEndSamples: record.atEndSamples, atEndTrue: record.atEndTrue, final },
       cdp: metricsDelta(metricsBefore, metricsAfter),
-      heapUsedMB: metricsAfter === null ? null : Math.round((metricsAfter.JSHeapUsedSize / 2 ** 20) * 10) / 10,
+      heapUsedMB:
+        metricsAfter === null
+          ? null
+          : Math.round((metricsAfter.JSHeapUsedSize / 2 ** 20) * 10) / 10,
       longTasks: record.longTasks.length,
-      longTaskMaxMs: record.longTasks.length === 0 ? 0 : round1(Math.max(...record.longTasks.map((task) => task.duration))),
+      longTaskMaxMs:
+        record.longTasks.length === 0
+          ? 0
+          : round1(Math.max(...record.longTasks.map((task) => task.duration))),
       longFrames: record.longFrames.length,
       rootWrites,
       shape,
@@ -392,10 +469,34 @@ async function scrollTrial(browser, config) {
     const scroll = scrollWindow(record);
     const work = scroll.work.filter((value) => !Number.isNaN(value));
     return {
-      engine, workload, cpu, config: config.name, variant: config.variant, rate: 0, overscan: config.overscan, height,
-      info, idle: { intervals: series(idle.intervals.map(round1)), frames: idle.frames }, geometry, filled, calibration,
-      drive: { requestedPx: drive.requestedPx, actualHz: drive.actualHz, lateness: drive.latenessMs, failures: drive.failures, pages, pxPerSec, durationMs },
-      scroll: { startTop, endTop, deliveredPx: endTop - startTop, deliveredPages: round1((endTop - startTop) / geometry.viewport) },
+      engine,
+      workload,
+      cpu,
+      config: config.name,
+      variant: config.variant,
+      rate: 0,
+      overscan: config.overscan,
+      height,
+      info,
+      idle: { intervals: series(idle.intervals.map(round1)), frames: idle.frames },
+      geometry,
+      filled,
+      calibration,
+      drive: {
+        requestedPx: drive.requestedPx,
+        actualHz: drive.actualHz,
+        lateness: drive.latenessMs,
+        failures: drive.failures,
+        pages,
+        pxPerSec,
+        durationMs,
+      },
+      scroll: {
+        startTop,
+        endTop,
+        deliveredPx: endTop - startTop,
+        deliveredPages: round1((endTop - startTop) / geometry.viewport),
+      },
       frames: {
         window: scroll.frames,
         recorded: record.frames,
@@ -407,8 +508,18 @@ async function scrollTrial(browser, config) {
         over33: scroll.intervals.filter((value) => value > 33.4).length,
       },
       rows: { ...series(scroll.rows, 0), histogram: histogram(scroll.rows) },
-      commits: { total: record.commitsTotal, frames: record.commitsPerFrame.length, maxInAFrame: Math.max(...record.commitsPerFrame) },
-      jumps: { pages: jumps.samples.length, page: jumps.page, samples: jumps.samples.map((value) => Math.round(value * 100) / 100), summary: series(jumps.samples, 2), mounted: series(jumps.mounted, 0) },
+      commits: {
+        total: record.commitsTotal,
+        frames: record.commitsPerFrame.length,
+        maxInAFrame: Math.max(...record.commitsPerFrame),
+      },
+      jumps: {
+        pages: jumps.samples.length,
+        page: jumps.page,
+        samples: jumps.samples.map((value) => Math.round(value * 100) / 100),
+        summary: series(jumps.samples, 2),
+        mounted: series(jumps.mounted, 0),
+      },
       cdp: metricsDelta(metricsBefore, metricsAfter),
       longTasks: record.longTasks.length,
       longFrames: record.longFrames.length,
@@ -430,7 +541,9 @@ async function backlogTrial(browser, config) {
     // The view goes behind another tab: its model lets go of the feed, which goes on holding what it is sent.
     const away = await page.evaluate(() => window.__bench.setVisible(false));
     if (away.attached) {
-      throw new Error('the view is still attached to the feed after it was hidden: the cell would measure a view that never left');
+      throw new Error(
+        'the view is still attached to the feed after it was hidden: the cell would measure a view that never left',
+      );
     }
 
     await page.evaluate((count) => {
@@ -452,14 +565,26 @@ async function backlogTrial(browser, config) {
     const statsEnd = await page.evaluate(() => window.__bench.stats());
     const ordering = orderMetrics(recorded);
     if (ordering.lines !== held) {
-      throw new Error(`the stage released ${ordering.lines} of the ${held} lines the feed held: the cell lost lines`);
+      throw new Error(
+        `the stage released ${ordering.lines} of the ${held} lines the feed held: the cell lost lines`,
+      );
     }
 
     const windowMs = sum(record.intervals);
     const work = record.work.filter((value) => !Number.isNaN(value));
     return {
-      engine, workload, cpu, sources, disorder: { jitterMs, skewMs }, tapped, config: config.name, variant: config.variant, height, lines,
-      info, idle: { intervals: series(idle.intervals.map(round1)), frames: idle.frames },
+      engine,
+      workload,
+      cpu,
+      sources,
+      disorder: { jitterMs, skewMs },
+      tapped,
+      config: config.name,
+      variant: config.variant,
+      height,
+      lines,
+      info,
+      idle: { intervals: series(idle.intervals.map(round1)), frames: idle.frames },
       held,
       back: { drainMs: round1(back.drainMs), frames: back.frames },
       frames: {
@@ -472,13 +597,20 @@ async function backlogTrial(browser, config) {
         over20: record.intervals.filter((value) => value > 20).length,
         over33: record.intervals.filter((value) => value > 33.4).length,
       },
-      commits: { total: record.commitsTotal, frames: record.commitsPerFrame.length, maxInAFrame: Math.max(...record.commitsPerFrame) },
+      commits: {
+        total: record.commitsTotal,
+        frames: record.commitsPerFrame.length,
+        maxInAFrame: Math.max(...record.commitsPerFrame),
+      },
       ordering,
       strip,
       heldAfter: statsEnd.held,
       cdp: metricsDelta(metricsBefore, metricsAfter),
       longTasks: record.longTasks.length,
-      longTaskMaxMs: record.longTasks.length === 0 ? 0 : round1(Math.max(...record.longTasks.map((task) => task.duration))),
+      longTaskMaxMs:
+        record.longTasks.length === 0
+          ? 0
+          : round1(Math.max(...record.longTasks.map((task) => task.duration))),
       longFrames: record.longFrames.length,
       problems,
     };
@@ -503,12 +635,17 @@ async function toggleTrial(browser, config) {
     await sleep(1000);
     const geometry = await page.evaluate(() => window.__bench.geometry());
     // The reader scrolls away from the end into the middle of the log, and reads from there.
-    await page.evaluate((top) => window.__bench.scrollTo(top), Math.floor(lines / 2) * geometry.rowHeight);
+    await page.evaluate(
+      (top) => window.__bench.scrollTo(top),
+      Math.floor(lines / 2) * geometry.rowHeight,
+    );
     await sleep(500);
     const anchor = await page.evaluate(() => window.__bench.firstVisible());
     const known = (await page.evaluate(() => window.__bench.modelState())).sources;
     if (anchor === undefined || anchor.source === '' || !known.includes(anchor.source)) {
-      throw new Error(`the first line the list shows (${JSON.stringify(anchor)}) is of none of the ${known.length} sources the feed lists`);
+      throw new Error(
+        `the first line the list shows (${JSON.stringify(anchor)}) is of none of the ${known.length} sources the feed lists`,
+      );
     }
 
     const other = known.find((id) => id !== anchor.source);
@@ -516,20 +653,49 @@ async function toggleTrial(browser, config) {
     const metricsBefore = await cdpMetrics(cdp);
     const steps = [];
     for (let round = 0; round < toggles; round += 1) {
-      for (const [step, hide] of [['hide 1', [other]], [`hide ${others.length}`, others], ['show all', []]]) {
+      for (const [step, hide] of [
+        ['hide 1', [other]],
+        [`hide ${others.length}`, others],
+        ['show all', []],
+      ]) {
         const result = await page.evaluate((ids) => window.__bench.setHidden(ids), hide);
-        steps.push({ round, step, hidden: hide.length, rebuildMs: round1(result.rebuildMs), frameMaxMs: round1(result.frameMaxMs), first: result.first, kept: result.first?.n === anchor.n });
+        steps.push({
+          round,
+          step,
+          hidden: hide.length,
+          rebuildMs: round1(result.rebuildMs),
+          frameMaxMs: round1(result.frameMaxMs),
+          first: result.first,
+          kept: result.first?.n === anchor.n,
+        });
       }
     }
 
     const metricsAfter = await cdpMetrics(cdp);
     const kinds = [...new Set(steps.map((entry) => entry.step))];
     return {
-      engine, workload, cpu, sources, tapped, config: config.name, variant: config.variant, height, lines, toggles,
-      info, filled, geometry, anchor,
+      engine,
+      workload,
+      cpu,
+      sources,
+      tapped,
+      config: config.name,
+      variant: config.variant,
+      height,
+      lines,
+      toggles,
+      info,
+      filled,
+      geometry,
+      anchor,
       steps,
       rebuild: series(steps.map((entry) => entry.rebuildMs)),
-      rebuildBy: Object.fromEntries(kinds.map((kind) => [kind, series(steps.filter((entry) => entry.step === kind).map((entry) => entry.rebuildMs))])),
+      rebuildBy: Object.fromEntries(
+        kinds.map((kind) => [
+          kind,
+          series(steps.filter((entry) => entry.step === kind).map((entry) => entry.rebuildMs)),
+        ]),
+      ),
       frameMax: series(steps.map((entry) => entry.frameMaxMs)),
       firstLineKept: { kept: steps.filter((entry) => entry.kept).length, of: steps.length },
       cdp: metricsDelta(metricsBefore, metricsAfter),
@@ -570,16 +736,24 @@ async function sweepTrial(browser, config) {
     const metricsBefore = await cdpMetrics(cdp);
     const steps = [];
     // The reader scrolls away from the end into the middle of the log, and reads from there.
-    await page.evaluate((top) => window.__bench.scrollTo(top), Math.floor(geometry.scrollHeight / 2));
+    await page.evaluate(
+      (top) => window.__bench.scrollTo(top),
+      Math.floor(geometry.scrollHeight / 2),
+    );
     await sleep(500);
     const anchor = await page.evaluate(() => window.__bench.firstVisible());
     const away = await page.evaluate(() => window.__bench.finalState());
     if (anchor === undefined || away.following) {
-      throw new Error(`the reader is not scrolled back (first line ${JSON.stringify(anchor)}, following ${String(away.following)}): the cell would measure another reader`);
+      throw new Error(
+        `the reader is not scrolled back (first line ${JSON.stringify(anchor)}, following ${String(away.following)}): the cell would measure another reader`,
+      );
     }
 
     for (const px of SWEEP_WIDTHS) {
-      steps.push({ phase: 'back', ...(await page.evaluate((width) => window.__bench.setWidth(width), px)) });
+      steps.push({
+        phase: 'back',
+        ...(await page.evaluate((width) => window.__bench.setWidth(width), px)),
+      });
     }
 
     // Back to the end: the list follows it, and goes on following it through the widths.
@@ -587,17 +761,37 @@ async function sweepTrial(browser, config) {
     await sleep(500);
     const atEnd = await page.evaluate(() => window.__bench.finalState());
     if (!atEnd.following || !atEnd.atEnd) {
-      throw new Error(`the list is not at its end and following it before the second half of the sweep (following ${String(atEnd.following)}, at the end ${String(atEnd.atEnd)})`);
+      throw new Error(
+        `the list is not at its end and following it before the second half of the sweep (following ${String(atEnd.following)}, at the end ${String(atEnd.atEnd)})`,
+      );
     }
 
     for (const px of SWEEP_WIDTHS) {
-      steps.push({ phase: 'end', ...(await page.evaluate((width) => window.__bench.setWidth(width), px)) });
+      steps.push({
+        phase: 'end',
+        ...(await page.evaluate((width) => window.__bench.setWidth(width), px)),
+      });
     }
 
     const metricsAfter = await cdpMetrics(cdp);
     return {
-      engine, workload, cpu, sources, tapped, wrap: wrapped, text, config: config.name, variant: config.variant, height, lines, widths: SWEEP_WIDTHS,
-      info, filled, geometry, anchor: { n: anchor.n }, before,
+      engine,
+      workload,
+      cpu,
+      sources,
+      tapped,
+      wrap: wrapped,
+      text,
+      config: config.name,
+      variant: config.variant,
+      height,
+      lines,
+      widths: SWEEP_WIDTHS,
+      info,
+      filled,
+      geometry,
+      anchor: { n: anchor.n },
+      before,
       steps,
       ...sweepFigures(steps, anchor.n),
       after: await page.evaluate(() => window.__bench.wrapState()),
@@ -623,9 +817,12 @@ async function giantTrial(browser, config) {
     }, position);
     await page.evaluate(() => window.__bench.drained());
     const arrival = await page.evaluate((count) => window.__bench.pushGiant(count), bytes);
-    await page.evaluate((count) => {
-      window.__bench.fill(count);
-    }, lines - position - 1);
+    await page.evaluate(
+      (count) => {
+        window.__bench.fill(count);
+      },
+      lines - position - 1,
+    );
     const filled = await page.evaluate(() => window.__bench.drained());
     await sleep(1000);
     const geometry = await page.evaluate(() => window.__bench.geometry());
@@ -633,25 +830,52 @@ async function giantTrial(browser, config) {
     const mount = await page.evaluate((place) => window.__bench.mountGiant(place), position);
     const figures = giantFigures(mount);
     if (mount.control !== 'Show more') {
-      throw new Error(`the row of the line of ${bytes} characters is drawn with the control ${JSON.stringify(mount.control)}, and not cut with "Show more"`);
+      throw new Error(
+        `the row of the line of ${bytes} characters is drawn with the control ${JSON.stringify(mount.control)}, and not cut with "Show more"`,
+      );
     }
 
     const toggled = [];
     for (const expected of ['Show more', 'Show less', 'Show more', 'Show less']) {
       const result = await page.evaluate(() => window.__bench.toggleGiant());
       if (result.pressed !== expected) {
-        throw new Error(`the control of the line of ${bytes} characters said ${JSON.stringify(result.pressed)} where ${JSON.stringify(expected)} was expected: the line did not go ${expected === 'Show more' ? 'open' : 'shut'}`);
+        throw new Error(
+          `the control of the line of ${bytes} characters said ${JSON.stringify(result.pressed)} where ${JSON.stringify(expected)} was expected: the line did not go ${expected === 'Show more' ? 'open' : 'shut'}`,
+        );
       }
 
-      toggled.push({ ...result, longTaskMaxMs: result.longTasks.length === 0 ? 0 : Math.max(...result.longTasks) });
+      toggled.push({
+        ...result,
+        longTaskMaxMs: result.longTasks.length === 0 ? 0 : Math.max(...result.longTasks),
+      });
     }
 
     const metricsAfter = await cdpMetrics(cdp);
     return {
-      engine, workload, cpu, sources, tapped, wrap: wrapped, text, config: config.name, variant: config.variant, height, lines, bytes,
-      info, filled, geometry, position,
-      arrival: { ...arrival, longTaskMaxMs: arrival.longTasks.length === 0 ? 0 : Math.max(...arrival.longTasks) },
-      mount: { ...mount, longTaskMaxMs: mount.longTasks.length === 0 ? 0 : Math.max(...mount.longTasks) },
+      engine,
+      workload,
+      cpu,
+      sources,
+      tapped,
+      wrap: wrapped,
+      text,
+      config: config.name,
+      variant: config.variant,
+      height,
+      lines,
+      bytes,
+      info,
+      filled,
+      geometry,
+      position,
+      arrival: {
+        ...arrival,
+        longTaskMaxMs: arrival.longTasks.length === 0 ? 0 : Math.max(...arrival.longTasks),
+      },
+      mount: {
+        ...mount,
+        longTaskMaxMs: mount.longTasks.length === 0 ? 0 : Math.max(...mount.longTasks),
+      },
       boundedText: figures,
       toggled,
       cdp: metricsDelta(metricsBefore, metricsAfter),
@@ -662,7 +886,14 @@ async function giantTrial(browser, config) {
   }
 }
 
-const trialOf = { follow: followTrial, scroll: scrollTrial, backlog: backlogTrial, toggle: toggleTrial, sweep: sweepTrial, giant: giantTrial };
+const trialOf = {
+  follow: followTrial,
+  scroll: scrollTrial,
+  backlog: backlogTrial,
+  toggle: toggleTrial,
+  sweep: sweepTrial,
+  giant: giantTrial,
+};
 const run = trialOf[workload];
 
 const orderWords = (ordering) =>
@@ -670,26 +901,50 @@ const orderWords = (ordering) =>
 
 /** What a trial says on one line, by workload: the frames of follow and scroll (follow with the order figures when the page was tapped), the catch-up of backlog, the rebuilds of toggle. */
 const wordsOf = {
-  follow: (result) => `${frameWords(result)}${result.ordering === undefined ? '' : orderWords(result.ordering)}`,
+  follow: (result) =>
+    `${frameWords(result)}${result.ordering === undefined ? '' : orderWords(result.ordering)}`,
   scroll: (result) => frameWords(result),
   backlog: (result) =>
     `held ${result.held}  drain ${result.back.drainMs} ms in ${result.back.frames} frames  frame p95 ${result.frames.interval.p95} max ${result.frames.interval.max}  work p95 ${result.frames.workSummary.p95} max ${result.frames.workSummary.max}  long tasks ${result.longTasks} (max ${result.longTaskMaxMs} ms)${orderWords(result.ordering)}`,
   toggle: (result) =>
-    `rebuild p95 ${result.rebuild.p95} max ${result.rebuild.max} ms (${Object.entries(result.rebuildBy).map(([step, figures]) => `${step} ${figures.max}`).join(', ')})  frame max ${result.frameMax.max} ms  first line kept ${result.firstLineKept.kept}/${result.firstLineKept.of}`,
+    `rebuild p95 ${result.rebuild.p95} max ${result.rebuild.max} ms (${Object.entries(
+      result.rebuildBy,
+    )
+      .map(([step, figures]) => `${step} ${figures.max}`)
+      .join(
+        ', ',
+      )})  frame max ${result.frameMax.max} ms  first line kept ${result.firstLineKept.kept}/${result.firstLineKept.of}`,
   sweep: (result) =>
     `index rebuild p95 ${result.rebuild.p95} max ${result.rebuild.max} ms (scrolled back max ${result.rebuildBy.back.max}, following max ${result.rebuildBy.end.max})  frames over 20 ms ${result.frames.over20} of ${result.frames.count} (over 33 ms ${result.frames.over33}, longest ${result.frames.intervalMax} ms, work max ${result.frames.workMax} ms)  first line kept ${result.keptFirstLine.kept}/${result.keptFirstLine.of}  end pinned ${result.pinnedEnd.pinned}/${result.pinnedEnd.of}`,
   giant: (result) =>
-    `arrival work max ${round1(result.arrival.workMax)} ms  mount ${round1(result.mount.toRowMs)} ms (frame work max ${round1(result.mount.workMax)}, interval max ${round1(result.mount.intervalMax)})  row text ${result.boundedText.rowTextLength} chars (limit ${result.boundedText.limit}, bounded ${String(result.boundedText.bounded)})  expand ${result.toggled.filter((entry) => entry.pressed === 'Show more').map((entry) => `${round1(entry.renderedMs)} ms to render + ${round1(entry.layoutMs)} layout, frame work max ${round1(entry.workMax)}, ${entry.rowTextLength} chars`).join(' | ')}  cut ${result.toggled.filter((entry) => entry.pressed === 'Show less').map((entry) => `${round1(entry.renderedMs)} ms to render + ${round1(entry.layoutMs)} layout, frame work max ${round1(entry.workMax)}`).join(' | ')}`,
+    `arrival work max ${round1(result.arrival.workMax)} ms  mount ${round1(result.mount.toRowMs)} ms (frame work max ${round1(result.mount.workMax)}, interval max ${round1(result.mount.intervalMax)})  row text ${result.boundedText.rowTextLength} chars (limit ${result.boundedText.limit}, bounded ${String(result.boundedText.bounded)})  expand ${result.toggled
+      .filter((entry) => entry.pressed === 'Show more')
+      .map(
+        (entry) =>
+          `${round1(entry.renderedMs)} ms to render + ${round1(entry.layoutMs)} layout, frame work max ${round1(entry.workMax)}, ${entry.rowTextLength} chars`,
+      )
+      .join(' | ')}  cut ${result.toggled
+      .filter((entry) => entry.pressed === 'Show less')
+      .map(
+        (entry) =>
+          `${round1(entry.renderedMs)} ms to render + ${round1(entry.layoutMs)} layout, frame work max ${round1(entry.workMax)}`,
+      )
+      .join(' | ')}`,
 };
 
 function frameWords(result) {
   const f = result.frames;
-  const index = result.index === undefined ? '' : `  index/frame p50 ${result.index.perFrameMs.p50} p95 ${result.index.perFrameMs.p95} max ${result.index.perFrameMs.max} ms (${round1(result.index.shareOfWindow * 100)}% of the window, ${result.index.callsPerFrame} calls/frame)`;
+  const index =
+    result.index === undefined
+      ? ''
+      : `  index/frame p50 ${result.index.perFrameMs.p50} p95 ${result.index.perFrameMs.p95} max ${result.index.perFrameMs.max} ms (${round1(result.index.shareOfWindow * 100)}% of the window, ${result.index.callsPerFrame} calls/frame)`;
   return `p50 ${f.interval.p50} p95 ${f.interval.p95} max ${f.interval.max}  work p95 ${f.workSummary.p95} max ${f.workSummary.max}  rows max ${result.rows.max}${result.commits.perSecond === undefined ? '' : `  commits/s ${result.commits.perSecond}`}${index}`;
 }
 const trials = [];
 const started = new Date().toISOString();
-process.stdout.write(`${tag}: ${rounds} rounds of ${configs.map((config) => config.name).join(' ')}, load ${load1()}\n`);
+process.stdout.write(
+  `${tag}: ${rounds} rounds of ${configs.map((config) => config.name).join(' ')}, load ${load1()}\n`,
+);
 for (let round = 0; round < rounds; round += 1) {
   const rotation = round % configs.length;
   const order = [...configs.slice(rotation), ...configs.slice(0, rotation)];
@@ -701,7 +956,7 @@ for (let round = 0; round < rounds; round += 1) {
     const failures = [];
     const loads = [];
     // The trial runs once more when the machine was busier than `--max-load` at its start or its end (the rule: rerun once if high), or when it threw.
-    for (; attempts < 2; ) {
+    for (; attempts < 2;) {
       attempts += 1;
       const waited = await quiet(maxLoad);
       const loadStart = load1();
@@ -710,20 +965,38 @@ for (let round = 0; round < rounds; round += 1) {
       } catch (error) {
         failures.push(String(error?.message ?? error).slice(0, 300));
         result = undefined;
-        loads.push({ started: waited.started, waitedMs: waited.waited, before: loadStart, after: load1(), threw: true });
+        loads.push({
+          started: waited.started,
+          waitedMs: waited.waited,
+          before: loadStart,
+          after: load1(),
+          threw: true,
+        });
         continue;
       }
 
       const loadEnd = load1();
-      loads.push({ started: waited.started, waitedMs: waited.waited, before: loadStart, after: loadEnd });
-      result.load = { before: loadStart, started: waited.started, waitedMs: waited.waited, after: loadEnd };
+      loads.push({
+        started: waited.started,
+        waitedMs: waited.waited,
+        before: loadStart,
+        after: loadEnd,
+      });
+      result.load = {
+        before: loadStart,
+        started: waited.started,
+        waitedMs: waited.waited,
+        after: loadEnd,
+      };
       if (loadStart <= maxLoad && loadEnd <= maxLoad) {
         break;
       }
     }
 
     if (result === undefined) {
-      throw new Error(`${config.name} round ${round} failed ${failures.length} times: ${failures.join(' | ')}`);
+      throw new Error(
+        `${config.name} round ${round} failed ${failures.length} times: ${failures.join(' | ')}`,
+      );
     }
 
     result.round = round;
@@ -734,8 +1007,16 @@ for (let round = 0; round < rounds; round += 1) {
     result.highLoad = result.load.before > maxLoad || result.load.after > maxLoad;
     result.browserVersion = browserVersion;
     trials.push(result);
-    writeFileSync(path.join(out, `trial-r${String(round).padStart(2, '0')}-${config.name.replace(/[:/]/g, '_')}.json`), JSON.stringify(result));
-    process.stdout.write(`  r${round} ${config.name.padEnd(14)} ${wordsOf[workload](result)}  load ${result.load.before}/${result.load.after}${attempts > 1 ? `  (attempt ${attempts})` : ''}\n`);
+    writeFileSync(
+      path.join(
+        out,
+        `trial-r${String(round).padStart(2, '0')}-${config.name.replace(/[:/]/g, '_')}.json`,
+      ),
+      JSON.stringify(result),
+    );
+    process.stdout.write(
+      `  r${round} ${config.name.padEnd(14)} ${wordsOf[workload](result)}  load ${result.load.before}/${result.load.after}${attempts > 1 ? `  (attempt ${attempts})` : ''}\n`,
+    );
   }
 
   await browser.close();
@@ -745,12 +1026,25 @@ for (const server of servers.values()) {
   await server.close();
 }
 
-const identities = Object.fromEntries([...servers.keys()].map((dist) => [path.basename(dist), pageIdentity(dist)]));
+const identities = Object.fromEntries(
+  [...servers.keys()].map((dist) => [path.basename(dist), pageIdentity(dist)]),
+);
 writeFileSync(
   path.join(out, 'meta.json'),
-  `${JSON.stringify({
-    tag, started, finished: new Date().toISOString(), command: `node bench/log/run.mjs ${process.argv.slice(2).join(' ')}`,
-    args, configs, identities, environment: environment({ [engine]: trials[0]?.browserVersion }), trials: trials.length,
-  }, null, 2)}\n`,
+  `${JSON.stringify(
+    {
+      tag,
+      started,
+      finished: new Date().toISOString(),
+      command: `node bench/log/run.mjs ${process.argv.slice(2).join(' ')}`,
+      args,
+      configs,
+      identities,
+      environment: environment({ [engine]: trials[0]?.browserVersion }),
+      trials: trials.length,
+    },
+    null,
+    2,
+  )}\n`,
 );
 process.stdout.write(`${tag}: done, ${trials.length} trials in ${out}\n`);

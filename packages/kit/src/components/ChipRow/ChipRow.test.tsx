@@ -9,7 +9,8 @@ import * as examples from './ChipRow.examples';
 
 // jsdom has no layout: the width of the box and of the items is given by stubs, and what is asserted is which items are drawn, what the +N chip says, and what the card and the tip carry.
 
-const items = (...names: readonly string[]): readonly ChipRowItem[] => names.map((name) => ({ key: name, label: name, node: <span>{name}</span> }));
+const items = (...names: readonly string[]): readonly ChipRowItem[] =>
+  names.map((name) => ({ key: name, label: name, node: <span>{name}</span> }));
 
 /** A box `room` px wide holding items of `width` px. */
 function layout(room: number, width: number) {
@@ -26,9 +27,25 @@ afterEach(() => {
 });
 
 describe('a row that fits', () => {
+  it('fits the returning group with the new widths after showing a single chip', () => {
+    layout(200, 90);
+    const group = items('alpha', 'beta', 'gamma');
+    const { rerender } = render(<ChipRow items={group} />);
+    expect(screen.getByRole('button').textContent).toBe('+2');
+    rerender(<ChipRow items={items('alpha')} />);
+    expect(screen.queryByText('alpha')).not.toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+    layout(200, 50);
+    rerender(<ChipRow items={group} />);
+    expect(screen.queryByText('gamma')).not.toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
   it('draws every item, and no +N chip, where the box has no width to measure', () => {
     render(<ChipRow items={items('alpha', 'beta', 'gamma')} />);
-    expect(['alpha', 'beta', 'gamma'].every((name) => screen.queryByText(name) !== null)).toBe(true);
+    expect(['alpha', 'beta', 'gamma'].every((name) => screen.queryByText(name) !== null)).toBe(
+      true,
+    );
     expect(screen.queryByRole('button')).toBeNull();
   });
 
@@ -76,7 +93,9 @@ describe('a row that does not fit', () => {
   it('lets only the last item that shows give way to the line', () => {
     layout(230, 90);
     const { container } = render(<ChipRow items={items('alpha', 'beta', 'gamma')} />);
-    const shown = Array.from(container.querySelectorAll('[data-ov-item]'), (item) => item.getAttribute('data-ov-shrink'));
+    const shown = Array.from(container.querySelectorAll('[data-ov-item]'), (item) =>
+      item.getAttribute('data-ov-shrink'),
+    );
     expect(shown).toEqual([null, 'true']);
   });
 
@@ -99,7 +118,9 @@ describe('a row whose sizes went stale', () => {
     expect(screen.queryByRole('button')).toBeNull();
     vi.restoreAllMocks();
     layout(200, 90);
-    rerender(<ChipRow items={three.map((item) => ({ ...item, label: `${item.label} and more` }))} />);
+    rerender(
+      <ChipRow items={three.map((item) => ({ ...item, label: `${item.label} and more` }))} />,
+    );
     expect(screen.getByRole('button').textContent).toBe('+2');
   });
 
@@ -144,7 +165,9 @@ describe('a row whose sizes went stale', () => {
     vi.restoreAllMocks();
     layout(200, 70);
     const first = container.querySelector('[data-ov-item]');
-    const watchOfItems = watching.findLast((watch) => watch.targets.some((target) => target.hasAttribute('data-ov-item')));
+    const watchOfItems = watching.findLast((watch) =>
+      watch.targets.some((target) => target.hasAttribute('data-ov-item')),
+    );
     if (first === null || watchOfItems === undefined) {
       throw new TypeError('the items are not watched');
     }
@@ -160,7 +183,9 @@ describe('a row whose sizes went stale', () => {
 
 describe('the run a table column measures for a row', () => {
   it('is the labels, and the room the chips and the gaps between them take beyond them', () => {
-    expect(chipRowRun([{ label: 'ab', chrome: 30 }, { label: 'cde', chrome: 14 }, { label: 'f' }])).toEqual({ text: 'abcdef', extra: 30 + 14 + 2 * 4 });
+    expect(
+      chipRowRun([{ label: 'ab', chrome: 30 }, { label: 'cde', chrome: 14 }, { label: 'f' }]),
+    ).toEqual({ text: 'abcdef', extra: 30 + 14 + 2 * 4 });
   });
 
   it('is nothing for a row with no items', () => {
@@ -172,9 +197,12 @@ describe('the run a table column measures for a row', () => {
 const css = await readFile(path.join(import.meta.dirname, 'ChipRow.module.css'), 'utf8');
 
 describe('the stylesheet', () => {
-  it('lets what an item holds give way to the line: a box with the width of its content never gave way, and a link in the last item was cut hard at the row\'s edge', () => {
-    expect(declarationsOf(css, '.item[data-ov-shrink=\'true\']')).toMatchObject({ flex: '0 1 auto' });
-    expect(declarationsOf(css, '.item > *')).toMatchObject({ 'min-width': '0', 'max-width': '100%' });
+  it("lets what an item holds give way to the line: a box with the width of its content never gave way, and a link in the last item was cut hard at the row's edge", () => {
+    expect(declarationsOf(css, ".item[data-ov-shrink='true']")).toMatchObject({ flex: '0 1 auto' });
+    expect(declarationsOf(css, '.item > *')).toMatchObject({
+      'min-width': '0',
+      'max-width': '100%',
+    });
   });
 
   it('does not clip, so the ring of a focused chip is whole: it is drawn in the padding of the cell the row is in', () => {

@@ -6,9 +6,12 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
+
+	sdktelemetry "github.com/omniviewdev/plugin-sdk/pkg/telemetry"
 )
 
-// Outcomes of an operation span. They are the values of the "outcome" attribute.
+// Outcomes of an operation as the legacy "outcome" log field states them.
+// Spans carry omniview.outcome from the SDK's errclass instead.
 const (
 	OutcomeSuccess  = "success"
 	OutcomeCanceled = "canceled"
@@ -28,30 +31,18 @@ func Outcome(err error) string {
 }
 
 // StartOp starts an operation span on tracer and returns a finisher that
-// records the outcome and a bounded error classification, then ends the span.
-// Call it as "defer end(&err)" with a named error result. A nil context is
-// replaced by context.Background().
+// records the outcome and error class, then ends the span. Call it as
+// "defer end(&err)" with a named error result. A nil context is replaced by
+// context.Background(). It is the SDK's telemetry.StartOp, with the host's
+// apperror codes registered with errclass, so host and plugins share one
+// vocabulary: omniview.outcome, error.type and omniview.error.go_type.
 func StartOp(ctx context.Context, tracer trace.Tracer, name string, attrs ...attribute.KeyValue) (context.Context, func(*error)) {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	ctx, span := tracer.Start(ctx, name, trace.WithAttributes(attrs...))
-	return ctx, func(errp *error) {
-		var err error
-		if errp != nil {
-			err = *errp
-		}
-		EndSpan(span, err)
-	}
+	registerErrorClasses()
+	return sdktelemetry.StartOp(ctx, tracer, name, attrs...)
 }
 
-// EndSpan records the outcome of err and its bounded classification on span,
-// then ends it.
+// EndSpan records the outcome of err and its class on span, then ends it.
 func EndSpan(span trace.Span, err error) {
-	defer span.End()
-	if !span.IsRecording() {
-		return
-	}
-	span.SetAttributes(attribute.String("outcome", Outcome(err)))
-	RecordError(span, err)
+	registerErrorClasses()
+	sdktelemetry.End(span, err)
 }

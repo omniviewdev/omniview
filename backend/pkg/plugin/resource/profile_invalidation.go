@@ -30,15 +30,30 @@ func (c *controller) invalidateSourceRoutesLocked(pluginID string, connections [
 	return c.invalidateSourceRoutesWithRecoveryLocked(context.Background(), pluginID, connections, removeConnections, !removeConnections)
 }
 
+// A stop told the change hook before it took any resource lock (StopConnection, a credential's stop), so its retirement is not
+// queued again.
 func (c *controller) invalidateStoppedSourceRoutesLocked(pluginID, connection string) error {
-	return c.invalidateSourceRoutesWithRecoveryLocked(context.Background(), pluginID, []string{connection}, false, false)
+	return c.retireSourceRoutesLocked(context.Background(), pluginID, []string{connection}, false, false, false)
 }
 
+// invalidateSourceRoutesWithRecoveryLocked retires the source of each route and tells the change hook of each, after the locks
+// (queueRouteRetirement): a native rediscovery, a rebinding, a profile change and the removal of a watched connection end what
+// waits on the route as a stop does.
 func (c *controller) invalidateSourceRoutesWithRecoveryLocked(ctx context.Context, pluginID string, connections []string, removeConnections, recoverBinding bool) error {
+	return c.retireSourceRoutesLocked(ctx, pluginID, connections, removeConnections, recoverBinding, true)
+}
+
+func (c *controller) retireSourceRoutesLocked(ctx context.Context, pluginID string, connections []string, removeConnections, recoverBinding, notify bool) error {
 	generation := c.plugins[pluginID]
 	routes, err := c.beginSourceRetirementLocked(pluginID, generation, connections, removeConnections, recoverBinding)
 	if err != nil {
 		return err
+	}
+	if notify {
+		// The epochs advanced: what waits on the routes ends, whatever the durable removal below answers.
+		for connection := range routes {
+			c.queueRouteRetirement(pluginID, connection)
+		}
 	}
 	c.finite.mu.Lock()
 	resolver := c.finite.authorities[pluginID]
@@ -50,7 +65,15 @@ func (c *controller) invalidateSourceRoutesWithRecoveryLocked(ctx context.Contex
 		err = c.retireRouteAuthorities(ctx, resolver, pluginID, generation, routes)
 		c.pluginsMu.Lock()
 	}
-	return c.finishSourceRetirementLocked(pluginID, generation, routes, removeConnections, recoverBinding, err)
+	err = c.finishSourceRetirementLocked(pluginID, generation, routes, removeConnections, recoverBinding, err)
+	// Told once the retirement fence is open again, so that a subscriber does not read into it. A stop closes the route
+	// again, and tells when it opens it (fenceStoppedRoute).
+	if notify {
+		for connection := range routes {
+			c.queueCatalogRetirement(pluginID, connection)
+		}
+	}
+	return err
 }
 
 func (c *controller) retireRouteAuthorities(ctx context.Context, resolver *AuthorityResolver, pluginID string, generation *pluginState, routes map[string]uint64) error {
@@ -169,6 +192,7 @@ func (c *controller) finishSourceRetirementLocked(pluginID string, generation *p
 
 func (c *controller) removeRetiredConnection(pluginID, connection string) {
 	c.connsMu.Lock()
+	delete(c.lostConnections[pluginID], connection)
 	cached := c.connections[pluginID]
 	for i := range cached {
 		if cached[i].ID == connection {

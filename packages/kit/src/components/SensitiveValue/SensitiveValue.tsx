@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type RefObject,
+} from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import hidden from '../../shared/visuallyHidden.module.css';
 import { Icon } from '../Icon';
@@ -6,7 +13,11 @@ import { IconButton } from '../IconButton';
 import { MissingValue } from '../MissingValue';
 import { tip } from '../TooltipHost';
 import styles from './SensitiveValue.module.css';
-import { bytesText, readValue, type Read, type SensitiveValueEncoding } from './value';
+import { formatUnit } from '../../signals/formatUnit';
+import { readValue, type Read, type SensitiveValueEncoding } from './value';
+
+/** A size as the kit says every amount of bytes, to one decimal. */
+const sizeOf = (bytes: number): string => formatUnit(bytes, 'bytes', { precision: 1 });
 
 export type SensitiveValueProps = {
   /** The name of what is stored ("DB_PASSWORD"): the names of Reveal, Hide and Copy are built from it, and it names the field that holds the value once it is shown. */
@@ -30,12 +41,29 @@ export type SensitiveValueProps = {
    * that is left out of the key leaves the value of the old read on the screen beside the new source. A new key (or another `label`) covers a value that is shown again, in the render that carries it, and drops and cancels a read that was out.
    */
   readonly resetKey: string;
+  /** Told whenever the value comes to be shown or is covered again, for a caller that names what holds the part. It is told no value. */
+  readonly onShownChange?: ((shown: boolean) => void) | undefined;
   /** The value is an identifier or a token: the code face. */
   readonly mono?: boolean | undefined;
 } & DataAttributes;
 
 /** What the part draws for a value that is covered: a fixed mask, never as long as the value, so that the page does not tell how long it is. */
 const MASK = '••••••••';
+
+/** The dots of a value that is not here to be revealed, as a cell of a list draws it: `label` says why, as the tip and as the name. */
+export function HiddenValue({ label }: { readonly label: string }) {
+  return (
+    <span
+      className={styles.mask}
+      role="img"
+      aria-label={label}
+      data-ov-tip={label}
+      data-ov-part="mask"
+    >
+      {MASK}
+    </span>
+  );
+}
 
 /** How long the copy glyph says Copied (or that the copy failed) before it is the copy glyph again. */
 const FEEDBACK_MS = 2000;
@@ -84,9 +112,23 @@ function Shown({ label, read, size, fieldRef, rootRef }: ShownProps) {
   }
 
   const bytes = read.bytes ?? size;
-  const text = read.text ?? (bytes === undefined || !Number.isFinite(bytes) || bytes < 0 ? 'binary' : `binary · ${bytesText(bytes)}`);
+  const text =
+    read.text ??
+    (bytes === undefined || !Number.isFinite(bytes) || bytes < 0
+      ? 'binary'
+      : `binary · ${sizeOf(bytes)}`);
   return (
-    <span ref={fieldRef} className={styles.value} role="textbox" aria-readonly="true" aria-multiline={text.includes('\n') ? 'true' : undefined} aria-label={label} tabIndex={0} data-ov-part="value" data-ov-selectable="">
+    <span
+      ref={fieldRef}
+      className={styles.value}
+      role="textbox"
+      aria-readonly="true"
+      aria-multiline={text.includes('\n') ? 'true' : undefined}
+      aria-label={label}
+      tabIndex={0}
+      data-ov-part="value"
+      data-ov-selectable=""
+    >
       {text}
     </span>
   );
@@ -102,7 +144,17 @@ function Shown({ label, read, size, fieldRef, rootRef }: ShownProps) {
  * @category Inputs
  * @icon eye-off
  */
-export function SensitiveValue({ label, size, reveal, encoding = 'text', unavailable, resetKey, mono, ...rest }: SensitiveValueProps): ReactElement {
+export function SensitiveValue({
+  label,
+  size,
+  reveal,
+  encoding = 'text',
+  unavailable,
+  resetKey,
+  onShownChange,
+  mono,
+  ...rest
+}: SensitiveValueProps): ReactElement {
   const [held, setHeld] = useState<Held | null>(null);
   const [wait, setWait] = useState<Wait>('idle');
   const [copying, setCopying] = useState<Copying>(undefined);
@@ -153,10 +205,14 @@ export function SensitiveValue({ label, size, reveal, encoding = 'text', unavail
   }, [copying]);
 
   // A value that was read for another key, or for another name, is not shown, whether or not the cleanup above has run yet.
-  const shown = held !== null && held.key === resetKey && held.label === label ? held.read : undefined;
+  const shown = held?.label === label && held.key === resetKey ? held.read : undefined;
   const revealed = shown !== undefined;
+  useEffect(() => {
+    onShownChange?.(revealed);
+  }, [revealed, onShownChange]);
   const reason = unavailable !== undefined && unavailable.trim() !== '' ? unavailable : undefined;
-  const sizeText = size !== undefined && Number.isFinite(size) && size >= 0 ? bytesText(size) : undefined;
+  const sizeText =
+    size !== undefined && Number.isFinite(size) && size >= 0 ? sizeOf(size) : undefined;
 
   const toggle = () => {
     if (revealed) {
@@ -228,12 +284,25 @@ export function SensitiveValue({ label, size, reveal, encoding = 'text', unavail
 
   const state = revealed ? 'revealed' : wait === 'idle' ? 'covered' : wait;
   // The live region says a second copy again because its text is another text: it ends in a no-break space for every second copy (a change that a reader announces, and that nobody sees).
-  const said = wait === 'failed' ? 'Couldn’t reveal' : copying === undefined ? '' : `${copying.result === 'copied' ? 'Copied' : 'Couldn’t copy'}${copying.count % 2 === 0 ? '\u00A0' : ''}`;
+  const said =
+    wait === 'failed'
+      ? 'Couldn’t reveal'
+      : copying === undefined
+        ? ''
+        : `${copying.result === 'copied' ? 'Copied' : 'Couldn’t copy'}${copying.count % 2 === 0 ? '\u00A0' : ''}`;
   const hasToggle = revealed || reveal !== undefined || reason !== undefined;
   const toggleName = `${revealed ? 'Hide' : 'Reveal'} ${label}`;
 
   return (
-    <span ref={rootRef} {...dataAttributes(rest)} className={styles.root} data-ov-part="sensitive-value" data-ov-sensitive="" data-ov-state={state} data-ov-mono={mono === true ? 'true' : undefined}>
+    <span
+      ref={rootRef}
+      {...dataAttributes(rest)}
+      className={styles.root}
+      data-ov-part="sensitive-value"
+      data-ov-sensitive=""
+      data-ov-state={state}
+      data-ov-mono={mono === true ? 'true' : undefined}
+    >
       {hasToggle ? (
         <IconButton
           {...dataAttributes(tip(revealed ? toggleName : (reason ?? toggleName)))}
@@ -250,7 +319,12 @@ export function SensitiveValue({ label, size, reveal, encoding = 'text', unavail
         <Shown label={label} read={shown} size={size} fieldRef={fieldRef} rootRef={rootRef} />
       ) : (
         <span className={styles.text}>
-          <span className={styles.mask} role="img" aria-label={`${label}, hidden`} data-ov-part="mask">
+          <span
+            className={styles.mask}
+            role="img"
+            aria-label={`${label}, hidden`}
+            data-ov-part="mask"
+          >
             {MASK}
           </span>
           {sizeText === undefined ? null : (
@@ -261,12 +335,31 @@ export function SensitiveValue({ label, size, reveal, encoding = 'text', unavail
         </span>
       )}
       {wait === 'failed' ? (
-        <span {...dataAttributes(tip('Couldn’t reveal'))} className={styles.problem} role="img" aria-label="Couldn’t reveal" data-ov-part="problem">
+        <span
+          {...dataAttributes(tip('Couldn’t reveal'))}
+          className={styles.problem}
+          role="img"
+          aria-label="Couldn’t reveal"
+          data-ov-part="problem"
+        >
           <Icon name="status-error" />
         </span>
       ) : null}
       {revealed ? (
-        <IconButton {...dataAttributes(tip(`Copy ${label}`))} variant="ghost" size="row" icon={copying?.result === 'copied' ? 'check' : copying?.result === 'failed' ? 'status-error' : 'copy'} label={`Copy ${label}`} onClick={copy} />
+        <IconButton
+          {...dataAttributes(tip(`Copy ${label}`))}
+          variant="ghost"
+          size="row"
+          icon={
+            copying?.result === 'copied'
+              ? 'check'
+              : copying?.result === 'failed'
+                ? 'status-error'
+                : 'copy'
+          }
+          label={`Copy ${label}`}
+          onClick={copy}
+        />
       ) : null}
       <span className={hidden.root} role="status">
         {said}

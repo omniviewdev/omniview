@@ -57,8 +57,12 @@
     line-height: calc(var(--ov-lh-16) - 2px);
   }
 
-  /* The glyph has no words: it is centred on the chip's line. */
-  .root[data-ov-shape='static'] > svg {
+  /* The glyph and the tile have no words: they are centred on the chip's line. On its baseline a tile would push the words out of the chip. */
+  .root[data-ov-shape='static'] > [data-ov-part='avatar'],
+  .root[data-ov-shape='static'] > svg,
+  .root[data-ov-shape='static'] > img,
+  .root[data-ov-shape='static'] > span[data-ov-size='12'] {
+    flex: none;
     align-self: center;
   }
 
@@ -90,17 +94,17 @@
 
   /* A toggle: the control height, the control edge and the pointer. */
   .root[data-ov-shape='action'] {
-    --_border: var(--ov-border-control);
+    --_border: var(--ov-border-rest);
 
     justify-content: flex-start;
     min-height: var(--ov-control-height);
     padding-inline: var(--ov-spacing-8);
-    cursor: pointer;
+    cursor: default;
   }
 
   /* A chip with a Remove button: the control height and edge, and no side of its own where the button sits. */
   .root[data-ov-shape='removable'] {
-    --_border: var(--ov-border-control);
+    --_border: var(--ov-border-rest);
 
     min-height: var(--ov-control-height);
     padding-inline: var(--ov-spacing-8) 0;
@@ -136,9 +140,12 @@
     --_fg: var(--ov-fg-muted);
   }
 
-  /* No state: the control edge, which stays visible on the inline fill in every theme (the subtle edge is the fill's own colour in Light), and the text colour of whatever the chip is in. */
+  /* Neutral labels inherit their text colour. Only static labels use the quieter edge; actions keep their resting edge. */
+  .root[data-ov-shape='static'][data-ov-tone='neutral'] {
+    --_border: var(--ov-border-popup);
+  }
+
   .root[data-ov-tone='neutral'] {
-    --_border: var(--ov-border-control);
     --_bg: var(--ov-bg-inline);
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the text colour of the context is the paint: inside a link the link's, inside a muted line the muted one */
     --_fg: currentcolor;
@@ -182,7 +189,7 @@
     color: var(--ov-icon);
     font: inherit;
     text-overflow: ellipsis;
-    cursor: pointer;
+    cursor: default;
   }
 
   .remove:hover {

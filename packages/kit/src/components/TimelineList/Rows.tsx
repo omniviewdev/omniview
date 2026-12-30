@@ -37,9 +37,23 @@ type Place = {
 };
 
 /** The header of a calendar day. It is decorative for assistive technology: every row of the day names its own date. */
-export function DayHeader({ entry, index, measure }: { readonly entry: DayEntry; readonly index: number; readonly measure: Measure }) {
+export function DayHeader({
+  entry,
+  index,
+  measure,
+}: {
+  readonly entry: DayEntry;
+  readonly index: number;
+  readonly measure: Measure;
+}) {
   return (
-    <div ref={measure} className={styles.day} data-ov-part="day" data-index={index} aria-hidden="true">
+    <div
+      ref={measure}
+      className={styles.day}
+      data-ov-part="day"
+      data-index={index}
+      aria-hidden="true"
+    >
       <span className={styles.dayLabel}>{entry.label}</span>
       {entry.summary === '' ? null : <span className={styles.daySummary}>{entry.summary}</span>}
     </div>
@@ -57,7 +71,14 @@ export function DayProbe({ probe }: { readonly probe: RefObject<HTMLDivElement |
 
 /** Empty room for the entries that are not mounted. */
 export function Spacer({ height }: { readonly height: number }) {
-  return <div className={styles.spacer} data-ov-part="spacer" aria-hidden="true" style={{ '--_height': `${String(height)}px` }} />;
+  return (
+    <div
+      className={styles.spacer}
+      data-ov-part="spacer"
+      aria-hidden="true"
+      style={{ '--_height': `${String(height)}px` }}
+    />
+  );
 }
 
 function Chips({ chips }: { readonly chips: readonly HistoryChip[] | undefined }) {
@@ -95,9 +116,24 @@ type ChangeProps = Place & {
  * version whose `showTitle` is `false` and that has chips draws the chips as its content and no headline: its rail sign and its chips say
  * what the headline would, and the headline stays in the row's name.
  */
-export function ChangeRow({ id, entry, row, face, index, size, selected, active, mark, dense, measure }: ChangeProps) {
+export function ChangeRow({
+  id,
+  entry,
+  row,
+  face,
+  index,
+  size,
+  selected,
+  active,
+  mark,
+  dense,
+  measure,
+}: ChangeProps) {
   const kind = KINDS[row.change];
-  const titled = row.subject !== undefined || row.showTitle !== false || visibleChips(row.chips).shown.length === 0;
+  const titled =
+    row.subject !== undefined ||
+    row.showTitle !== false ||
+    visibleChips(row.chips).shown.length === 0;
   return (
     <div
       ref={measure}
@@ -125,12 +161,22 @@ export function ChangeRow({ id, entry, row, face, index, size, selected, active,
           <Sign name={kind.sign} />
         </span>
       </span>
-      <div className={styles.body} data-ov-part="body" data-ov-titled={titled ? undefined : 'false'}>
+      <div
+        className={styles.body}
+        data-ov-part="body"
+        data-ov-titled={titled ? undefined : 'false'}
+      >
         {titled ? (
           <div className={styles.head}>
             {dense || row.visual === undefined ? null : (
               <span className={styles.glyph} data-ov-part="glyph" aria-hidden="true">
-                <ResourceGlyph visual={row.visual.visual} type={row.visual.type} fallback={fallbackOf(row.visual)} size={16} />
+                <ResourceGlyph
+                  visual={row.visual.visual}
+                  type={row.visual.type}
+                  fallback={fallbackOf(row.visual)}
+                  marked={row.visual.marked}
+                  size={16}
+                />
               </span>
             )}
             <span className={styles.what} data-ov-part="headline" data-ov-clip="">
@@ -153,7 +199,11 @@ export function ChangeRow({ id, entry, row, face, index, size, selected, active,
       </div>
       {mark === undefined ? null : (
         <span className={styles.meta} data-ov-part="meta">
-          <span {...dataAttributes(tip(`Compared as ${mark}`))} className={styles.badge} data-ov-ab={mark}>
+          <span
+            {...dataAttributes(tip(`Compared as ${mark}`))}
+            className={styles.badge}
+            data-ov-ab={mark}
+          >
             {mark}
           </span>
         </span>
@@ -205,10 +255,7 @@ export function GapRow({ id, entry, face, index, size, active, measure }: GapPro
   );
 }
 
-type StartProps = Place & {
-  readonly entry: RowEntry;
-  readonly face: StartFace;
-};
+type StartProps = Place & { readonly entry: RowEntry; readonly face: StartFace };
 
 /** The point where the history begins, at the oldest end: a start tick with its time, and nothing else on the page. Its tip says why it begins there and that nothing earlier was recorded, and so does its accessible name. It is an option that cannot be chosen. */
 export function StartRow({ id, entry, face, index, size, active, measure }: StartProps) {

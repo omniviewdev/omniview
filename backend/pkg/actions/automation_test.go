@@ -144,7 +144,7 @@ func TestAutomationIsAskedOfItsApproverWhateverTheDescriptorSays(t *testing.T) {
 			require.Equal(t, string(invocation.KindAutomation), question.Kind)
 			require.Equal(t, automationGrantID, question.GrantID)
 			require.Equal(t, scope.Principal().Owner(), question.SessionID)
-			require.Equal(t, actionTarget(pipelineGuardPlugin, rig.request), question.Target)
+			require.Equal(t, TargetOfRequest(pipelineGuardPlugin, rig.request).Invocation(rig.request.Action), question.Target)
 			require.Equal(t, string(sdkaction.EffectWrite), question.Effect)
 			require.Equal(t, "exact", question.Stage)
 			wire, err := json.Marshal(question)
@@ -166,7 +166,7 @@ func TestAutomationRevokedByItsApproverMakesNoPluginCall(t *testing.T) {
 		code  string
 	}{
 		{"the approver says no", &countedApprover{approved: false}, "DECLINED"},
-		{"the approver fails", &countedApprover{approved: true, err: errors.New("the grant cannot be read")}, "UNAVAILABLE"},
+		{"the approver fails", &countedApprover{approved: true, err: errors.New("the grant cannot be read")}, "CONFIRMATION_UNAVAILABLE"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rig := newAutomationRig(t, nil, automationAuthorizer(), WithAutomation(tc.grant))
@@ -189,7 +189,7 @@ func TestAutomationWithNoApproverIsUnavailableAndTheWindowIsNeverAsked(t *testin
 
 			_, err := rig.hub.Action(automationScope(pipelineGuardPlugin, automationConnection).Context(t.Context()), pipelineGuardPlugin, rig.request)
 
-			requirePipelineCode(t, err, "UNAVAILABLE")
+			requirePipelineCode(t, err, "CONFIRMATION_UNAVAILABLE")
 			require.Zero(t, rig.person.asked.Load(), "the window was asked an automation's question")
 			require.Zero(t, rig.provider.dispatches.Load())
 		})
@@ -197,7 +197,7 @@ func TestAutomationWithNoApproverIsUnavailableAndTheWindowIsNeverAsked(t *testin
 	rig := newAutomationRig(t, nil, automationAuthorizer())
 	rig.hub.SetBroker(nil)
 	_, err := rig.hub.Action(automationScope(pipelineGuardPlugin, automationConnection).Context(t.Context()), pipelineGuardPlugin, rig.request)
-	requirePipelineCode(t, err, "UNAVAILABLE")
+	requirePipelineCode(t, err, "CONFIRMATION_UNAVAILABLE")
 	require.Zero(t, rig.provider.dispatches.Load())
 }
 
@@ -223,7 +223,7 @@ type automationEntry struct {
 func automationEntries() []automationEntry {
 	tracked := func(ctx context.Context, rig *automationRig) error {
 		_, err := rig.hub.StartResourceAction(ctx, sdkactivity.StartResourceActionRequest{
-			PluginID: pipelineGuardPlugin, Request: rig.request, Presentation: sdkactivity.Presentation{Title: "Run action"},
+			PluginID: pipelineGuardPlugin, Request: rig.request, Presentation: resourcev2.ActivityPresentation{Title: "Run action"},
 		})
 		return err
 	}
@@ -343,7 +343,7 @@ func TestAutomationIsRefusedWhereOnlyAWindowAsks(t *testing.T) {
 	})
 	t.Run("deletion", func(t *testing.T) {
 		rig := newAutomationRig(t, nil, allowEverything(), WithAutomation(grant))
-		_, attempt, err := rig.hub.ConfirmDelete(admit(t, "resource.Mutate", target), t.Context(), "generation", "digest", "Object", 1, resourcev2.MutationRequest{})
+		_, attempt, err := rig.hub.ConfirmDelete(admit(t, "resource.Mutate", target), t.Context(), "generation", "digest", "Object", false, 1, resourcev2.MutationRequest{})
 		require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
 		require.Nil(t, attempt)
 		require.Zero(t, rig.person.asked.Load())
@@ -614,7 +614,14 @@ func TestConsentRefusalOfEveryReason(t *testing.T) {
 	require.Equal(t, "DECLINED", codeOf(confirmationDenied))
 	require.Equal(t, "TIMEOUT", codeOf(confirmationTimedOut))
 	require.Equal(t, "INTERNAL", codeOf(confirmationInternal))
-	require.Equal(t, "UNAVAILABLE", codeOf(confirmationUnavailable))
+	require.Equal(t, "CONFIRMATION_UNAVAILABLE", codeOf(confirmationUnavailable))
+	// A window reads the code, the status and the host's words; a provider that sends the code is not passed on as the host.
+	published := apperror.ForResource(consentRefusal(confirmationUnavailable), "request-1")
+	require.Equal(t, []any{"CONFIRMATION_UNAVAILABLE", 503, "none", "The question could not be shown."}, []any{published.Code, published.Status, published.Recovery, published.Detail})
+	require.Equal(t, "CONFIRMATION_UNAVAILABLE", apperror.ForResource(published, "request-2").Code, "published once more, it says the same")
+	forged := apperror.ForResource(&resourcev2.ResourceOperationError{Code: "CONFIRMATION_UNAVAILABLE", Title: "PLUGIN-TITLE", Message: "PLUGIN-SENTENCE"}, "request-3")
+	require.Equal(t, "INTERNAL", forged.Code)
+	require.NotContains(t, forged.Error(), "PLUGIN")
 	require.ErrorIs(t, consentRefusal(confirmationCancelled), context.Canceled)
 }
 
@@ -623,6 +630,10 @@ type holdingProvider struct {
 	*pipelineGuardProvider
 	started chan struct{}
 	release chan struct{}
+}
+
+func (p *holdingProvider) ActionPrepared(ctx context.Context, request resourcev2.ActionRequest, _ resourcev2.ResourceType) (resourcev2.Value, error) {
+	return p.Action(ctx, request)
 }
 
 func (p *holdingProvider) Action(ctx context.Context, request resourcev2.ActionRequest) (resourcev2.Value, error) {
@@ -696,7 +707,7 @@ func TestAutomationRunsOfOneGrantAreBoundOnTheTrackedAndStagedLanesToo(t *testin
 		scope := func() context.Context { return invocation.ForAutomation(handle).Context(t.Context()) }
 		tracked := func() error {
 			_, err := rig.hub.StartResourceAction(scope(), sdkactivity.StartResourceActionRequest{
-				PluginID: pipelineGuardPlugin, Request: rig.request, Presentation: sdkactivity.Presentation{Title: "Run action"},
+				PluginID: pipelineGuardPlugin, Request: rig.request, Presentation: resourcev2.ActivityPresentation{Title: "Run action"},
 			})
 			return err
 		}

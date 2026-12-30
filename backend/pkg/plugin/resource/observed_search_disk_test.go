@@ -75,11 +75,11 @@ func TestObservedDiskSearchDivergentGrantsAndDeliveryRevocation(t *testing.T) {
 	observeDiskRecords(t, ctrl, provider, green, greenTarget, 1, greenRow)
 
 	var reads, gets int
-	catalog := provider.CatalogFunc
-	provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	catalog := provider.currentCatalog()
+	provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		reads++
 		return catalog(ctx, req)
-	}
+	})
 	provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 		reads++
 		return resourcev2.SourcePage{}, resourcev2.NewError("UNAVAILABLE", "Unexpected inventory search read.")
@@ -339,6 +339,9 @@ func testObservedDiskExactReplacementFencesContinuation(t *testing.T) {
 	stale, admission := inventoryProofRead(t, run, ctrl, owner, target, first.NextCursor)
 	require.Equal(t, inventoryPageAdmission{Admitted: 1, Omitted: 1}, admission)
 	require.Empty(t, searchObserved(t, service, "cart", exact).Hits)
+	// The fence of the superseded incarnation is written to the disk by a worker after the page is admitted, and a row that the disk holds ahead of the acknowledgement of the page is provisional, not
+	// evidence: the unrelated row is searched once the worker is done.
+	synctest.Wait()
 	require.Len(t, searchObserved(t, service, "other-cart", ObservedResourceScope{ID: "other-cart"}).Hits, 1)
 	synctest.Wait()
 
@@ -369,9 +372,9 @@ func TestObservedDiskGetCatalogMissIsNotAbsence(t *testing.T) {
 	exact := ObservedResourceScope{ID: "cart"}
 	hits := searchObserved(t, service, "cart", exact).Hits
 	require.Len(t, hits, 1)
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		return resourcev2.Catalog{}, resourcev2.NewError(scopeCodeNotFound, "The route catalog is not available.")
-	}
+	})
 	provider.GetFunc = func(context.Context, resourcev2.GetRequest) (resourcev2.Record, error) {
 		t.Error("missing catalog must not dispatch Get")
 		return record, nil

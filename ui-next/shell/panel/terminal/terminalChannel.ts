@@ -2,7 +2,16 @@ import { ExecClient } from '@omniviewdev/runtime/api';
 import { parseAppError } from '@omniviewdev/runtime/ui/v2';
 import { Stream } from '@wailsio/runtime';
 import { isNativeWindow } from '../../core/native';
-import { CHANNEL_MARKS_VERSION, CHANNEL_TITLE_VERSION, CHANNEL_VERSION, type ChannelEvents, type ChannelLaunch, type ChannelLink, type TerminalChannels } from './channel';
+import {
+  CHANNEL_MARKS_VERSION,
+  CHANNEL_TITLE_VERSION,
+  CHANNEL_VERSION,
+  type ChannelEvents,
+  type ChannelLaunch,
+  type ChannelLink,
+  type TerminalChannels,
+} from './channel';
+import { isRecord, errorMessage } from '../../core/values';
 
 // The one place that holds the capabilities of the terminals of this page and their streams (docs/ui-next/terminal-channel-protocol.md; the contract with the feed is `channel.ts`). A capability is what reaches a
 // terminal, so it never leaves this file: it is not exported, not handed to the feed, and not in any note, error or address. It is kept in memory and in the sessionStorage of this tab (id to capability), which a reload keeps and no other window
@@ -54,8 +63,14 @@ export type ChannelSocket = {
   readonly bufferedAmount: number;
   send(data: Uint8Array<ArrayBuffer>): void;
   close(): void;
-  addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: Event) => void): void;
-  removeEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: Event) => void): void;
+  addEventListener(
+    type: 'open' | 'message' | 'close' | 'error',
+    listener: (event: Event) => void,
+  ): void;
+  removeEventListener(
+    type: 'open' | 'message' | 'close' | 'error',
+    listener: (event: Event) => void,
+  ): void;
 };
 
 /** What of `ExecClient` the channel uses. */
@@ -70,14 +85,28 @@ export type ChannelClient = {
       readonly resource_plugin: string;
       readonly resource_key: string;
     },
-    launch: { readonly channel: boolean; readonly cols: number; readonly rows: number; readonly lease_ms?: number; readonly cwd?: string; readonly env?: Readonly<Record<string, string>> },
+    launch: {
+      readonly cols: number;
+      readonly rows: number;
+      readonly lease_ms?: number;
+      readonly cwd?: string;
+      readonly env?: Readonly<Record<string, string>>;
+    },
   ): PromiseLike<unknown>;
   CloseChannelTerminal(capability: string): PromiseLike<unknown>;
   DismissChannelTerminal(capability: string): PromiseLike<unknown>;
   ChannelTerminalBusy(capability: string): PromiseLike<unknown>;
   ChannelTerminalCwd(capability: string): PromiseLike<unknown>;
-  ChannelTerminalResolveLink(capability: string, rowDirectory: string, text: string): PromiseLike<unknown>;
-  ChannelTerminalRevealFile(capability: string, rowDirectory: string, path: string): PromiseLike<unknown>;
+  ChannelTerminalResolveLink(
+    capability: string,
+    rowDirectory: string,
+    text: string,
+  ): PromiseLike<unknown>;
+  ChannelTerminalRevealFile(
+    capability: string,
+    rowDirectory: string,
+    path: string,
+  ): PromiseLike<unknown>;
   ListChannelTerminals(capabilities: string[]): PromiseLike<unknown>;
 };
 
@@ -114,10 +143,6 @@ const consoleWarn = (message: string): void => {
   console.warn(message);
 };
 
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-
 /** What the host answers for a call that names a terminal this page holds no capability for: what a capability that opens nothing gets, in the same words, so that `isGone` knows it and the feed treats it alike. */
 class TerminalGone extends Error {
   readonly type: string;
@@ -148,7 +173,8 @@ function frameOf(type: number, payload?: Uint8Array): Uint8Array<ArrayBuffer> {
 }
 
 /** Whole numbers in the range of a frame field. A value outside it is the nearest one inside, so that a frame is always one the host takes. */
-const clamped = (value: number, least: number, most: number): number => Math.min(most, Math.max(least, Number.isFinite(value) ? Math.trunc(value) : least));
+const clamped = (value: number, least: number, most: number): number =>
+  Math.min(most, Math.max(least, Number.isFinite(value) ? Math.trunc(value) : least));
 
 /** What the storage's text holds: the capabilities that can be used, and whether anything in it could not be. */
 function slotOf(text: string): { readonly saved: Record<string, string>; readonly whole: boolean } {
@@ -190,14 +216,17 @@ function createCore(deps: ChannelDeps): Core {
   const caps = new Map<string, string>(Object.entries(deps.saved ?? {}));
   // Every capability this page has held, for as long as the page lives: what the words of an error are cleaned of, in case the host or the slot echoes one.
   const seen = new Set<string>(caps.values());
-  const scrub = (text: string): string => [...seen].reduce((clean, cap) => clean.split(cap).join('the capability'), text);
+  const scrub = (text: string): string =>
+    [...seen].reduce((clean, cap) => clean.split(cap).join('the capability'), text);
 
   // The storage is written after every change, with the state at the change. A write that fails is a note: the terminals work from memory.
   const persist = (): void => {
     try {
       storage.write(JSON.stringify(Object.fromEntries(caps)));
     } catch (error) {
-      warn(`The terminal capabilities could not be saved (${scrub(messageOf(error))}), so the terminals of this tab cannot be found again after a reload.`);
+      warn(
+        `The terminal capabilities could not be saved (${scrub(errorMessage(error))}), so the terminals of this tab cannot be found again after a reload.`,
+      );
     }
   };
 
@@ -224,14 +253,19 @@ function createCore(deps: ChannelDeps): Core {
   const clean = (error: unknown): Error => {
     const read = parseAppError(error);
     const safe = JSON.parse(scrub(JSON.stringify(read))) as Record<string, unknown>;
-    return Object.assign(new Error(scrub(messageOf(error))), safe);
+    return Object.assign(new Error(scrub(errorMessage(error))), safe);
   };
 
   const isGone = (error: unknown): boolean => parseAppError(error).type === SESSION_NOT_FOUND;
   const isClosing = (error: unknown): boolean => parseAppError(error).type === CLOSE_TIMEOUT;
 
   /** A call that names a terminal: the host is asked with its capability, and a terminal the page holds none for is answered as the host answers a capability that opens nothing. */
-  async function named<T>(id: string, call: (cap: string) => PromiseLike<T>, forgetAfter = false, endedBy: (error: unknown) => boolean = isGone): Promise<T> {
+  async function named<T>(
+    id: string,
+    call: (cap: string) => PromiseLike<T>,
+    forgetAfter = false,
+    endedBy: (error: unknown) => boolean = isGone,
+  ): Promise<T> {
     const cap = caps.get(id);
     if (cap === undefined) {
       throw new TerminalGone();
@@ -255,9 +289,11 @@ function createCore(deps: ChannelDeps): Core {
 
   /** The host's listing of some capabilities, which is a list. */
   async function listing(capabilities: string[]): Promise<readonly unknown[]> {
-    const answer = await Promise.resolve(client.ListChannelTerminals(capabilities)).catch((error: unknown) => {
-      throw clean(error);
-    });
+    const answer = await Promise.resolve(client.ListChannelTerminals(capabilities)).catch(
+      (error: unknown) => {
+        throw clean(error);
+      },
+    );
     if (!Array.isArray(answer)) {
       throw new Error('The host did not answer the list of terminals with a list.');
     }
@@ -265,15 +301,23 @@ function createCore(deps: ChannelDeps): Core {
     return answer as readonly unknown[];
   }
 
-  const idOf = (entry: unknown): string | undefined => (isRecord(entry) && typeof entry.id === 'string' ? entry.id : undefined);
+  const idOf = (entry: unknown): string | undefined =>
+    isRecord(entry) && typeof entry.id === 'string' ? entry.id : undefined;
 
   const channels: TerminalChannels = {
     create: async (id: string, launch: ChannelLaunch) => {
       const session = await Promise.resolve(
         client.CreateTerminal(
-          { id, tty: true, command: launch.command === undefined ? [] : [...launch.command], labels: {}, params: launch.params === undefined ? {} : { ...launch.params }, resource_plugin: '', resource_key: '' },
           {
-            channel: true,
+            id,
+            tty: true,
+            command: launch.command === undefined ? [] : [...launch.command],
+            labels: {},
+            params: launch.params === undefined ? {} : { ...launch.params },
+            resource_plugin: '',
+            resource_key: '',
+          },
+          {
             cols: launch.cols,
             rows: launch.rows,
             ...(launch.leaseMs === undefined ? {} : { lease_ms: launch.leaseMs }),
@@ -303,7 +347,12 @@ function createCore(deps: ChannelDeps): Core {
 
     close: async (id) => {
       // A close that gave up waiting is a terminal that is closing and still going: the page has nothing more to ask of it, so it forgets the capability and the close is done (it is no failure to log).
-      await named(id, async (cap) => client.CloseChannelTerminal(cap), true, (error) => isGone(error) || isClosing(error)).catch((error: unknown) => {
+      await named(
+        id,
+        async (cap) => client.CloseChannelTerminal(cap),
+        true,
+        (error) => isGone(error) || isClosing(error),
+      ).catch((error: unknown) => {
         if (!isClosing(error)) {
           throw error;
         }
@@ -316,8 +365,10 @@ function createCore(deps: ChannelDeps): Core {
 
     busy: async (id) => named(id, async (cap) => client.ChannelTerminalBusy(cap)),
     cwd: async (id) => named(id, async (cap) => client.ChannelTerminalCwd(cap)),
-    resolveLink: async (id, rowDirectory, text) => named(id, async (cap) => client.ChannelTerminalResolveLink(cap, rowDirectory, text)),
-    revealFile: async (id, rowDirectory, path) => named(id, async (cap) => client.ChannelTerminalRevealFile(cap, rowDirectory, path)),
+    resolveLink: async (id, rowDirectory, text) =>
+      named(id, async (cap) => client.ChannelTerminalResolveLink(cap, rowDirectory, text)),
+    revealFile: async (id, rowDirectory, path) =>
+      named(id, async (cap) => client.ChannelTerminalRevealFile(cap, rowDirectory, path)),
 
     list: async () => {
       const held = [...caps];
@@ -328,7 +379,9 @@ function createCore(deps: ChannelDeps): Core {
       // Nothing is forgotten until the host has answered every part of the question: a failed listing says nothing about the terminals.
       const answered: unknown[] = [];
       for (let from = 0; from < held.length; from += MAX_LISTED) {
-        answered.push(...(await listing(held.slice(from, from + MAX_LISTED).map(([, cap]) => cap))));
+        answered.push(
+          ...(await listing(held.slice(from, from + MAX_LISTED).map(([, cap]) => cap))),
+        );
       }
 
       const present = new Set(answered.map(idOf));
@@ -373,7 +426,12 @@ function createCore(deps: ChannelDeps): Core {
     pending: () => 0,
   };
 
-  function connect(id: string, fromOffset: number | undefined, events: ChannelEvents, writer?: string): ChannelLink {
+  function connect(
+    id: string,
+    fromOffset: number | undefined,
+    events: ChannelEvents,
+    writer?: string,
+  ): ChannelLink {
     const cap = caps.get(id);
     let socket: ChannelSocket | undefined;
     if (cap !== undefined) {
@@ -448,7 +506,10 @@ function createCore(deps: ChannelDeps): Core {
     };
 
     /** Ends the stream in exactly one of five ways, once, and lets it go before the feed is told. A terminal that was taken is not an end: the stream stays, as a watcher, until one of these comes. */
-    function finish(how: 'ended' | 'released' | 'notFound' | 'unsupported' | 'closed', payload?: unknown): void {
+    function finish(
+      how: 'ended' | 'released' | 'notFound' | 'unsupported' | 'closed',
+      payload?: unknown,
+    ): void {
       if (over) {
         return;
       }
@@ -542,7 +603,12 @@ function createCore(deps: ChannelDeps): Core {
         case GAP: {
           const from = view.length === 17 ? Number(numbers.getBigUint64(1)) : undefined;
           const to = view.length === 17 ? Number(numbers.getBigUint64(9)) : undefined;
-          if (from === undefined || to === undefined || !Number.isSafeInteger(from) || !Number.isSafeInteger(to)) {
+          if (
+            from === undefined ||
+            to === undefined ||
+            !Number.isSafeInteger(from) ||
+            !Number.isSafeInteger(to)
+          ) {
             finish('closed');
           } else {
             events.gap(from, to);
@@ -614,7 +680,12 @@ function createCore(deps: ChannelDeps): Core {
           if (parsed === undefined) {
             finish('closed');
           } else {
-            finish('unsupported', typeof parsed.value === 'object' && parsed.value !== null ? Reflect.get(parsed.value, 'v') : undefined);
+            finish(
+              'unsupported',
+              typeof parsed.value === 'object' && parsed.value !== null
+                ? Reflect.get(parsed.value, 'v')
+                : undefined,
+            );
           }
 
           return;
@@ -634,7 +705,16 @@ function createCore(deps: ChannelDeps): Core {
     stream.addEventListener('error', listeners.error);
 
     // The attach is the first frame and nothing goes before it. An offset of 0 is an offset: it is said when it is given, and not when the page has nothing.
-    const request = { v: CHANNEL_VERSION, marks: CHANNEL_MARKS_VERSION, title: CHANNEL_TITLE_VERSION, cap, ...(writer === undefined ? {} : { writer }), ...(fromOffset !== undefined && Number.isSafeInteger(fromOffset) && fromOffset >= 0 ? { from_offset: fromOffset } : {}) };
+    const request = {
+      v: CHANNEL_VERSION,
+      marks: CHANNEL_MARKS_VERSION,
+      title: CHANNEL_TITLE_VERSION,
+      cap,
+      ...(writer === undefined ? {} : { writer }),
+      ...(fromOffset !== undefined && Number.isSafeInteger(fromOffset) && fromOffset >= 0
+        ? { from_offset: fromOffset }
+        : {}),
+    };
     send(frameOf(ATTACH, encoder.encode(JSON.stringify(request))));
 
     return {
@@ -696,14 +776,18 @@ function load(core: Core): TerminalChannels {
     text = core.storage.read();
   } catch {
     // The words of the failure are the storage's own, and could carry what it was asked for: only a sentence of ours is said.
-    core.warn('The saved terminal capabilities could not be read, so this tab starts with no terminals of an earlier page.');
+    core.warn(
+      'The saved terminal capabilities could not be read, so this tab starts with no terminals of an earlier page.',
+    );
     return core.channels;
   }
 
   if (text !== null && text !== undefined) {
     const { saved, whole } = slotOf(text);
     if (!whole) {
-      core.warn('The saved terminal capabilities could not all be used, so this tab starts without the ones it could not read.');
+      core.warn(
+        'The saved terminal capabilities could not all be used, so this tab starts without the ones it could not read.',
+      );
     }
 
     core.adopt(saved);
@@ -733,7 +817,10 @@ type StreamScope = {
  * host's `/wails/runtime.js`: the prelude the host puts in front of that script is what makes `Stream` a WebSocket of the host's stream route there (`stream_prelude_server.go` of Wails), and without it the runtime falls back to
  * its HTTP poll. So in a browser the page opens that route itself, as the prelude does: by name only (the name is in the address, and carries nothing secret), binary frames as array buffers.
  */
-export function streamOpener(scope: unknown, native: (name: string) => ChannelSocket): (name: string) => ChannelSocket {
+export function streamOpener(
+  scope: unknown,
+  native: (name: string) => ChannelSocket,
+): (name: string) => ChannelSocket {
   if (isNativeWindow(scope)) {
     return (name) => native(name);
   }
@@ -741,7 +828,9 @@ export function streamOpener(scope: unknown, native: (name: string) => ChannelSo
   const { location, WebSocket: Socket } = scope as StreamScope;
   return (name) => {
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const socket = new Socket(`${protocol}//${location.host}/wails/stream/ws?name=${encodeURIComponent(name)}`) as ChannelSocket;
+    const socket = new Socket(
+      `${protocol}//${location.host}/wails/stream/ws?name=${encodeURIComponent(name)}`,
+    ) as ChannelSocket;
     socket.binaryType = 'arraybuffer';
     return socket;
   };
@@ -751,7 +840,11 @@ let app: Core | undefined;
 
 /** The page's own channels: the host's `ExecClient`, the Wails stream, and the sessionStorage of this tab. Made when first asked for; its capabilities are those of this page until `loadAppTerminalChannels` has read the storage. */
 const appCore = (): Core => {
-  app ??= createCore({ client: ExecClient, openStream: streamOpener(window, (name) => Stream(name)), storage: sessionCapabilityStorage(window) });
+  app ??= createCore({
+    client: ExecClient,
+    openStream: streamOpener(window, (name) => Stream(name)),
+    storage: sessionCapabilityStorage(window),
+  });
   return app;
 };
 

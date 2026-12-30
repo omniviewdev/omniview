@@ -371,7 +371,7 @@ func (f *subscriptionsFixture) settled(t *testing.T, c *watchingClient) {
 	t.Helper()
 	f.relay.subs.sends.Wait()
 	var server *mcp.ServerSession
-	for session := range f.relay.server.Sessions() {
+	for _, session := range f.relay.gens.allSessions() {
 		if session.ID() == c.ID() {
 			server = session
 		}

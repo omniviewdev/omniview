@@ -32,32 +32,52 @@ import '../../global.css';
 import { isIconName, MenuHost, ThemeProvider, TooltipHost } from '@omniviewdev/kit';
 import { Profiler, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { PluginSource } from '../../plugins/host/contributions';
+import type { PluginSource } from '../../plugins/loader/pluginSource';
 import { PluginHost } from '../../plugins/host/PluginHost';
-import type { PluginEntry } from '../../plugins/host/pluginStore';
+import type { PluginEntry } from '../../plugins/loader/pluginStore';
 import type { PortsDeps } from '../panel/ports';
 import { productionPorts } from '../panel/ports/api';
+import { addListener, tellAll } from '../../listen';
+import { ExtensionFactsContext } from '../plugins-page/extensionFacts';
 
 const params = new URLSearchParams(window.location.search);
 const control = params.get('control');
 
 type Handler = (event: { readonly data?: unknown }) => void;
-type Read = { readonly resolve: (sessions: readonly unknown[]) => void; readonly reject: (error: unknown) => void };
-type Close = { readonly id: string; readonly resolve: () => void; readonly reject: (error: unknown) => void };
+type Read = {
+  readonly resolve: (sessions: readonly unknown[]) => void;
+  readonly reject: (error: unknown) => void;
+};
+type Close = {
+  readonly id: string;
+  readonly resolve: () => void;
+  readonly reject: (error: unknown) => void;
+};
 
 /** The error the host answers for a call it refuses: the typed envelope the runtime reads (`parseAppError`), whose `detail` is the sentence the row says. */
-const refusal = (type: string, title: string, detail: string, status: number): Error => new Error(JSON.stringify({ type, title, status, detail, code: 'FAILED' }));
+const refusal = (type: string, title: string, detail: string, status: number): Error =>
+  new Error(JSON.stringify({ type, title, status, detail, code: 'FAILED' }));
 const SESSION_NOT_FOUND = 'omniview:session/not-found';
 
 /** The id of a session as the runtime hands it over, or an empty word for a value that is not one. */
-const idOf = (session: unknown): string => (typeof session === 'object' && session !== null && 'id' in session && typeof session.id === 'string' ? session.id : '');
+const idOf = (session: unknown): string =>
+  typeof session === 'object' &&
+  session !== null &&
+  'id' in session &&
+  typeof session.id === 'string'
+    ? session.id
+    : '';
 
 let sessions: unknown[] = [];
 const handlers = new Map<string, Set<Handler>>();
 let on = 0;
 let off = 0;
 const held: Read[] = [];
-const reads = { mode: params.get('read') ?? 'ok', fails: Number(params.get('fails') ?? 1), listed: 0 };
+const reads = {
+  mode: params.get('read') ?? 'ok',
+  fails: Number(params.get('fails') ?? 1),
+  listed: 0,
+};
 const heldCloses: Close[] = [];
 const closes = { mode: params.get('close') ?? 'ok', ids: [] as string[] };
 const opened: string[] = [];
@@ -70,7 +90,9 @@ const commits: Array<{ phase: string; actualDuration: number }> = [];
 
 /** The ids of the connections, as the page knows them, for the names a row says. `?control=names-ids` says the id for every name. */
 const names: NonNullable<PortsDeps['names']> = {
-  of: (plugin, connection) => (control === 'names-ids' ? connection : known.get(JSON.stringify([plugin, connection]))),
+  of: (plugin, connection) =>
+    control === 'names-ids' ? connection : known.get(JSON.stringify([plugin, connection])),
+  connected: () => true,
   subscribe: (listener) => {
     heard.add(listener);
     return () => {
@@ -82,12 +104,7 @@ const names: NonNullable<PortsDeps['names']> = {
 };
 
 /** The page's events connection coming back after a gap: the probe tells it (`window.__ports.reconnected.fire()`), as the runtime's socket does when it reconnects. `?control=reconnect-ignored` is a page that never tells. */
-const reconnect: PortsDeps['reconnect'] = (listener) => {
-  reconnecting.add(listener);
-  return () => {
-    reconnecting.delete(listener);
-  };
-};
+const reconnect: PortsDeps['reconnect'] = (listener) => addListener(reconnecting, listener);
 
 /** The window coming back to a person: the product's own (the window's `focus` and the page's `visibilitychange`), counted, so that the probe can say how many listen. `?control=wake-leak` never lets go of what it listens with. */
 const wake: PortsDeps['wake'] = (listener) => {
@@ -123,6 +140,7 @@ const client: PortsDeps['client'] = {
 
     return Promise.resolve([...sessions]);
   },
+  RestartPortForwardSession: async () => null,
   ClosePortForwardSession: async (id) => {
     closes.ids.push(control === 'close-other' ? idOf(sessions[0]) : id);
     if (control === 'close-twice') {
@@ -142,7 +160,12 @@ const client: PortsDeps['client'] = {
     }
 
     if (closes.mode === 'refuse') {
-      throw refusal('omniview:plugin/call-failed', 'The plugin refused', 'The plugin is busy with another forward.', 500);
+      throw refusal(
+        'omniview:plugin/call-failed',
+        'The plugin refused',
+        'The plugin is busy with another forward.',
+        500,
+      );
     }
 
     if (closes.mode === 'gone') {
@@ -177,7 +200,10 @@ const emit = (name: string, data?: unknown): void => {
   }
 };
 
-const count = (name?: string): number => (name === undefined ? [...handlers.values()].reduce((total, set) => total + set.size, 0) : (handlers.get(name)?.size ?? 0));
+const count = (name?: string): number =>
+  name === undefined
+    ? [...handlers.values()].reduce((total, set) => total + set.size, 0)
+    : (handlers.get(name)?.size ?? 0);
 
 /** The way to open an address outside the window: the probe reads what it was asked for. `?control=open-twice` records each call twice, `open-wrong` names this computer another way. */
 const openExternal: PortsDeps['openExternal'] = async (url) => {
@@ -191,7 +217,11 @@ const openExternal: PortsDeps['openExternal'] = async (url) => {
 };
 
 /** Tells `count` events, each in a task of its own (a message channel: the task after this one, with no clock and no clamp), as the runtime's socket does for messages that arrive together; then the number of tasks that ran. */
-async function flood(name: string, make: (index: number) => unknown, total: number): Promise<number> {
+async function flood(
+  name: string,
+  make: (index: number) => unknown,
+  total: number,
+): Promise<number> {
   return new Promise((resolve) => {
     const channel = new MessageChannel();
     let done = 0;
@@ -206,7 +236,12 @@ async function flood(name: string, make: (index: number) => unknown, total: numb
       }
     };
 
-    channel.port2.postMessage(null);
+    // The first is posted just after a frame, so that the burst is whole before the next one. A frame inside it has a commit to draw, which on a runner outlasts a frame, and Chromium then runs one task a frame: the events arrive apart, and the count of commits says how the runner scheduled them and nothing of the product.
+    requestAnimationFrame(() => {
+      setTimeout(() => {
+        channel.port2.postMessage(null);
+      });
+    });
   });
 }
 
@@ -259,7 +294,14 @@ Object.assign(window, {
         }
 
         if (how === 'refuse') {
-          close.reject(refusal('omniview:plugin/call-failed', 'The plugin refused', 'The plugin is busy with another forward.', 500));
+          close.reject(
+            refusal(
+              'omniview:plugin/call-failed',
+              'The plugin refused',
+              'The plugin is busy with another forward.',
+              500,
+            ),
+          );
           return;
         }
 
@@ -269,7 +311,13 @@ Object.assign(window, {
     },
     emit,
     /** Tells `total` events of one name, each a session of the id `<prefix><n>` made by `make`, in a task of its own each: the answer is the number of tasks that ran. */
-    flood: async (name: string, prefix: string, total: number, make: Record<string, unknown>): Promise<number> => flood(name, (index) => ({ ...make, id: `${prefix}${String(index)}` }), total),
+    flood: async (
+      name: string,
+      prefix: string,
+      total: number,
+      make: Record<string, unknown>,
+    ): Promise<number> =>
+      flood(name, (index) => ({ ...make, id: `${prefix}${String(index)}` }), total),
     handlers: count,
     on: (): number => on,
     off: (): number => off,
@@ -283,9 +331,7 @@ Object.assign(window, {
           known.set(key, name);
         }
 
-        for (const listener of [...heard]) {
-          listener();
-        }
+        tellAll(heard);
       },
       listeners: (): number => heard.size,
     },
@@ -296,9 +342,7 @@ Object.assign(window, {
           return;
         }
 
-        for (const listener of [...reconnecting]) {
-          listener();
-        }
+        tellAll(reconnecting);
       },
       listeners: (): number => reconnecting.size,
     },
@@ -367,14 +411,24 @@ if (root !== null) {
           }}
         >
           {control === 'idle-commits' ? <IdleTicker /> : null}
-          <PluginHost
-            plugins={plugins}
-            inventory="ready"
-            link={{ plugin: undefined, page: undefined, connection: undefined, params: {} }}
-            onRetry={() => undefined}
-            onRetryInventory={() => undefined}
-            ports={{ client, events, openExternal, names, reconnect, wake, ...(control === 'flood-sync' ? { frame: atOnce } : {}) }}
-          />
+          <ExtensionFactsContext.Provider value={null}>
+            <PluginHost
+              plugins={plugins}
+              inventory="ready"
+              link={{ plugin: undefined, page: undefined, connection: undefined, params: {} }}
+              onRetry={() => undefined}
+              onRetryInventory={() => undefined}
+              ports={{
+                client,
+                events,
+                openExternal,
+                names,
+                reconnect,
+                wake,
+                ...(control === 'flood-sync' ? { frame: atOnce } : {}),
+              }}
+            />
+          </ExtensionFactsContext.Provider>
         </Profiler>
       </MenuHost>
       <TooltipHost />

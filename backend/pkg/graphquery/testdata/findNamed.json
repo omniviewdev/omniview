@@ -32,7 +32,8 @@
               }
             ],
             "id": "web-1"
-          }
+          },
+          "incarnation": "uid-web-1"
         },
         "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c1\",\"pods\",[[\"namespace\",\"default\"]],\"web-1\"]"
       },

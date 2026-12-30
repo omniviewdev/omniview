@@ -1,12 +1,10 @@
-// Structural limits come from the wire grammar. Check them during parsing, not after building an untrusted tree.
-export const MAX_DECLARATIONS = 1024;
-export const MAX_FIELDS = 64;
+import { GRAMMAR } from './manifest.gen.js';
+
+// Structural limits come from the schema (`extensions.v2.schema.json`, `manifest.gen.ts`). Check them during parsing, not after building an untrusted tree.
 /** A list fact holds at most this many strings, each at most this many UTF-16 units; a condition's `includes` string has the same bound. */
 export const MAX_LIST_ITEMS = 64;
 export const MAX_LIST_ITEM = 256;
-const MAX_BYTES = 256 * 1024;
 const BYTE_LIMIT_ERROR = 'Extension manifest: expected at most 256 KiB of UTF-8';
-const MAX_DEPTH = 5; // manifest → bindings → binding → when → comparison
 
 export function unsafeKey(key: string): boolean {
   return key === '__proto__' || key === 'constructor' || key === 'prototype';
@@ -15,7 +13,7 @@ export function unsafeKey(key: string): boolean {
 // No encoding allocation and no silent replacement of an unpaired surrogate by U+FFFD.
 function checkSize(text: string): void {
   if (typeof text !== 'string') throw new Error('Extension manifest: expected UTF-8 JSON text');
-  if (text.length > MAX_BYTES) throw new Error(BYTE_LIMIT_ERROR);
+  if (text.length > GRAMMAR.maxBytes) throw new Error(BYTE_LIMIT_ERROR);
   let bytes = 0;
   for (let i = 0; i < text.length; i++) {
     const unit = text.charCodeAt(i);
@@ -29,7 +27,7 @@ function checkSize(text: string): void {
       }
       bytes += 4;
     }
-    if (bytes > MAX_BYTES) throw new Error(BYTE_LIMIT_ERROR);
+    if (bytes > GRAMMAR.maxBytes) throw new Error(BYTE_LIMIT_ERROR);
   }
 }
 
@@ -45,7 +43,8 @@ export function parseManifestJson(text: string): unknown {
   }
 
   function whitespace(): void {
-    while (text[pos] === ' ' || text[pos] === '\n' || text[pos] === '\r' || text[pos] === '\t') pos++;
+    while (text[pos] === ' ' || text[pos] === '\n' || text[pos] === '\r' || text[pos] === '\t')
+      pos++;
   }
 
   function string(): string {
@@ -57,13 +56,19 @@ export function parseManifestJson(text: string): unknown {
         if (!escaped) return text.slice(start + 1, pos - 1);
         // Let the engine decode JSON escapes in this token only. Never expose its source-bearing SyntaxError.
         let result: string;
-        try { result = JSON.parse(text.slice(start, pos)) as string; }
-        catch { return fail('a valid JSON string escape'); }
+        try {
+          result = JSON.parse(text.slice(start, pos)) as string;
+        } catch {
+          return fail('a valid JSON string escape');
+        }
         if (/[\uD800-\uDFFF]/u.test(result)) fail('well-formed Unicode');
         return result;
       }
       if (c < 0x20) fail('an escaped control character');
-      if (c === 0x5c) { escaped = true; pos++; }
+      if (c === 0x5c) {
+        escaped = true;
+        pos++;
+      }
     }
     return fail('a closing quote');
   }
@@ -72,13 +77,16 @@ export function parseManifestJson(text: string): unknown {
     whitespace();
     switch (text[pos]) {
       case '{': {
-        if (depth >= MAX_DEPTH) fail(`at most ${MAX_DEPTH} nested containers`);
+        if (depth >= GRAMMAR.maxDepth) fail(`at most ${GRAMMAR.maxDepth} nested containers`);
         pos++;
         whitespace();
         const result: Record<string, unknown> = Object.create(null);
-        if (text[pos] === '}') { pos++; return result; }
+        if (text[pos] === '}') {
+          pos++;
+          return result;
+        }
         for (let count = 0; ; count++) {
-          if (count >= MAX_FIELDS) fail(`at most ${MAX_FIELDS} members per object`);
+          if (count >= GRAMMAR.maxMembers) fail(`at most ${GRAMMAR.maxMembers} members per object`);
           if (text[pos] !== '"') fail('a quoted member name');
           const key = string();
           if (unsafeKey(key)) fail('a safe member name');
@@ -94,13 +102,16 @@ export function parseManifestJson(text: string): unknown {
         }
       }
       case '[': {
-        if (depth >= MAX_DEPTH) fail(`at most ${MAX_DEPTH} nested containers`);
+        if (depth >= GRAMMAR.maxDepth) fail(`at most ${GRAMMAR.maxDepth} nested containers`);
         pos++;
         whitespace();
         const result: unknown[] = [];
-        if (text[pos] === ']') { pos++; return result; }
+        if (text[pos] === ']') {
+          pos++;
+          return result;
+        }
         for (;;) {
-          if (result.length >= MAX_DECLARATIONS) fail(`at most ${MAX_DECLARATIONS} items per list`);
+          if (result.length >= GRAMMAR.maxItems) fail(`at most ${GRAMMAR.maxItems} items per list`);
           result.push(value(depth + 1));
           whitespace();
           const end = text[pos++];
@@ -108,10 +119,26 @@ export function parseManifestJson(text: string): unknown {
           if (end !== ',') fail('a comma or closing bracket');
         }
       }
-      case '"': return string();
-      case 't': if (text.startsWith('true', pos)) { pos += 4; return true; } break;
-      case 'f': if (text.startsWith('false', pos)) { pos += 5; return false; } break;
-      case 'n': if (text.startsWith('null', pos)) { pos += 4; return null; } break;
+      case '"':
+        return string();
+      case 't':
+        if (text.startsWith('true', pos)) {
+          pos += 4;
+          return true;
+        }
+        break;
+      case 'f':
+        if (text.startsWith('false', pos)) {
+          pos += 5;
+          return false;
+        }
+        break;
+      case 'n':
+        if (text.startsWith('null', pos)) {
+          pos += 4;
+          return null;
+        }
+        break;
       default: {
         number.lastIndex = pos;
         const token = number.exec(text);

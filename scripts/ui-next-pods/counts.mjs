@@ -1,7 +1,7 @@
 // The sidebar's counts of the Kubernetes plugin (Q2), against kubectl: what a sidebar row's name says, and what the cluster says it must. Pure: no browser, no cluster, so every rule is a unit test and the controls
 // (counts.test.mjs) can try to fool it. The page reads the rows (parity.mjs `checkCounts`), kubectl is read before and after, and this compares.
 //
-// What the host draws in a row (ui-next/shell/Tree.tsx; docs/ui-next/status/Q2a.md): the row is named by its content, the label and then the count: `Pods 50` (an exact count, grouped digits: `Pods 1,234`),
+// What the host draws in a row (ui-next/shell/Tree.tsx over the kit Tree; docs/ui-next/status/Q2a.md): the row is named by its content, the label and then the count: `Pods 50` (an exact count, grouped digits: `Pods 1,234`),
 // `Deployments about 11` (an estimate, drawn `~11`), and just `Secrets` when there is no count to say (loading, unknown, a kind the user may not list).
 //
 // What the plugin may say (the backend's count, Q1): a read of one object ends in the page when the kind has none or one (exact), and above that is the API server's own estimate; the kind whose list is open
@@ -14,7 +14,11 @@ export function parseRowName(name) {
   const text = String(name).trim();
   const estimate = /^(.*\S) about (\S+)$/.exec(text);
   if (estimate !== null && NUMBER.test(estimate[2])) {
-    return { label: estimate[1], precision: 'estimate', value: Number(estimate[2].replaceAll(',', '')) };
+    return {
+      label: estimate[1],
+      precision: 'estimate',
+      value: Number(estimate[2].replaceAll(',', '')),
+    };
   }
 
   const exact = /^(.*\S) (\S+)$/.exec(text);
@@ -27,7 +31,9 @@ export function parseRowName(name) {
 
 /** How many objects `kubectl get <kind> [-A] --no-headers` printed: its non-blank lines. */
 export function countLines(output) {
-  return String(output).split('\n').filter((line) => line.trim() !== '').length;
+  return String(output)
+    .split('\n')
+    .filter((line) => line.trim() !== '').length;
 }
 
 /**
@@ -53,7 +59,9 @@ export function compareCounts({ rows, expected, open }) {
     } else if (row.value !== number) {
       problems.push(`${label}: the row says ${String(row.value)}, kubectl lists ${String(number)}`);
     } else if (row.precision !== 'exact' && mustBeExact(number, label === open)) {
-      problems.push(`${label}: the count is ${row.precision} where ${String(number)} objects are known exactly${label === open ? ' (the list is open)' : ''}`);
+      problems.push(
+        `${label}: the count is ${row.precision} where ${String(number)} objects are known exactly${label === open ? ' (the list is open)' : ''}`,
+      );
     }
   }
 

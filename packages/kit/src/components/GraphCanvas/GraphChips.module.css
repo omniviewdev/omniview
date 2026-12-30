@@ -1,0 +1,33 @@
+@layer ov.components {
+  .row {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: var(--ov-spacing-2);
+  }
+
+  /* The part draws the chips that the line has room for (`GraphChips.tsx`), so none shares the room with another: each keeps its natural width. A chip that is still too wide for the line, because the room was
+     worked out from the characters, gives way at its end, and only the last does; the count after the chips always stays. */
+  .values {
+    display: flex;
+    flex: 0 1 auto;
+    min-width: 0;
+    gap: var(--ov-spacing-2);
+    overflow: clip;
+  }
+
+  .values > [data-ov-part='chip'] {
+    flex: none;
+    padding-inline: var(--ov-spacing-2);
+  }
+
+  .values > [data-ov-part='chip']:last-child {
+    flex: 0 1 auto;
+  }
+
+  .more {
+    flex: none;
+    color: var(--ov-fg-muted);
+    font-weight: 600;
+  }
+}

@@ -30,7 +30,12 @@ export const Default = () => {
           { label: 'Kind', value: 'Deployment' },
           { label: 'Version', value: '1.8.2' },
           { label: 'Region', value: 'north-1' },
-          { label: 'Identifier', value: 'i-02048ad7d2f67a78c', mono: true, copyLabel: 'identifier' },
+          {
+            label: 'Identifier',
+            value: 'i-02048ad7d2f67a78c',
+            mono: true,
+            copyLabel: 'identifier',
+          },
           { label: 'Owner' },
           { label: 'Labels', value: ['checkout', 'backend', 'stable'] },
           { label: 'Created', value: '2026-11-13 08:42' },
@@ -64,7 +69,11 @@ export const WithNotice = () => (
         { label: 'Region', value: 'north-2' },
         { label: 'Last seen', value: '2026-11-29 22:10' },
       ]}
-      notice={{ tone: 'error', title: 'Cannot reach it.', message: 'The address did not answer. Check the network, then try again.' }}
+      notice={{
+        tone: 'error',
+        title: 'Cannot reach it.',
+        message: 'The address did not answer. Check the network, then try again.',
+      }}
       primary={{ label: 'Retry', icon: 'refresh', onSelect: noop }}
       onClose={noop}
     />
@@ -98,16 +107,49 @@ export const LongContent = () => (
       status={{ role: 'progress', label: 'Updating' }}
       rows={[
         { label: 'Kind', value: 'Deployment' },
-        { label: 'Image', value: 'registry.example.io/orders/orders-api:1.8.2-with-a-long-tag-and-a-digest', mono: true, copyLabel: 'image' },
-        { label: 'Description', value: 'Receives orders from the storefront, checks stock with the inventory service and hands paid orders to fulfilment.' },
+        {
+          label: 'Image',
+          value: 'registry.example.io/orders/orders-api:1.8.2-with-a-long-tag-and-a-digest',
+          mono: true,
+          copyLabel: 'image',
+        },
+        {
+          label: 'Description',
+          value:
+            'Receives orders from the storefront, checks stock with the inventory service and hands paid orders to fulfilment.',
+        },
         { label: 'Owner', value: 'The platform team of the checkout group' },
-        { label: 'Labels', value: ['checkout', 'backend', 'stable', 'tier-1', 'team-platform', 'region-north', 'cost-4410', 'tracing-enabled', 'canary-off', 'owner-checkout-platform-team', 'release-train-27'] },
+        {
+          label: 'Labels',
+          value: [
+            'checkout',
+            'backend',
+            'stable',
+            'tier-1',
+            'team-platform',
+            'region-north',
+            'cost-4410',
+            'tracing-enabled',
+            'canary-off',
+            'owner-checkout-platform-team',
+            'release-train-27',
+          ],
+        },
         { label: 'Created', value: '2026-11-13 08:42' },
         { label: 'Updated', value: '2026-11-29 22:10' },
         { label: 'Revision', value: '41' },
       ]}
-      notice={{ tone: 'info', title: 'Rolling out.', message: 'Two of three replicas run the new version. The rollout ends in about a minute.' }}
-      primary={{ label: 'Open', icon: 'arrow-right', disabledReason: 'The rollout is not finished.', onSelect: noop }}
+      notice={{
+        tone: 'info',
+        title: 'Rolling out.',
+        message: 'Two of three replicas run the new version. The rollout ends in about a minute.',
+      }}
+      primary={{
+        label: 'Open',
+        icon: 'arrow-right',
+        disabledReason: 'The rollout is not finished.',
+        onSelect: noop,
+      }}
       onCopy={noop}
       onClose={noop}
     />
@@ -131,15 +173,35 @@ export const WithVisual = () => (
 /** The owner's own mark in the icon's place (`lead`): here the icon of a plugin, which draws the plugin's own image and falls back to a glyph. It is decoration, and it wins over `icon` and `visual`. */
 export const WithLead = () => (
   <Region>
-    <InspectorPanel title="checkout-7f9c" lead={<PluginIcon fallback="package" tone="teal" size={20} tint />} meta="Deployment · north-1" status={{ role: 'running', label: 'Running' }} rows={[{ label: 'Region', value: 'checkout' }]} onClose={noop} />
+    <InspectorPanel
+      title="checkout-7f9c"
+      lead={<PluginIcon fallback="package" tone="teal" size={20} tint />}
+      meta="Deployment · north-1"
+      status={{ role: 'running', label: 'Running' }}
+      rows={[{ label: 'Region', value: 'checkout' }]}
+      onClose={noop}
+    />
   </Region>
 );
 
 /** The owner's own parts after the facts and the notice, in the body, 12 px from them: the labels of the thing and the things it is related to. They scroll with the facts. */
 export const WithBody = () => (
   <Region>
-    <InspectorPanel title="checkout-7f9c" icon="server" meta="Deployment · north-1" rows={[{ label: 'Region', value: 'checkout' }]} onClose={noop}>
-      <TagList label="Labels" items={[{ key: 'app', value: 'checkout' }, { key: 'tier', value: 'backend' }, { key: 'canary' }]} />
+    <InspectorPanel
+      title="checkout-7f9c"
+      icon="server"
+      meta="Deployment · north-1"
+      rows={[{ label: 'Region', value: 'checkout' }]}
+      onClose={noop}
+    >
+      <TagList
+        label="Labels"
+        items={[
+          { key: 'app', value: 'checkout' },
+          { key: 'tier', value: 'backend' },
+          { key: 'canary' },
+        ]}
+      />
       <ResourceChip kind="Service" icon="network">
         checkout-svc
       </ResourceChip>

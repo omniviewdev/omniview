@@ -85,12 +85,14 @@ func TestCaptureRestartMarksInterruptedAndPrivate(t *testing.T) {
 func TestCounterComparisonRejectsReset(t *testing.T) {
 	start := time.Unix(1, 0)
 	c := Capture{Samples: []Snapshot{{ElapsedSeconds: 1, Metrics: []Metric{{Name: "calls", Kind: "counter", Points: []Point{{Value: 100, StartTime: start}}}}}, {ElapsedSeconds: 3, Metrics: []Metric{{Name: "calls", Kind: "counter", Points: []Point{{Value: 110, StartTime: start}}}}}}}
-	v := summarize(c)["callsnull"]
+	values, _ := summarize(c)
+	v := values["callsnull"]
 	if !v.Valid || v.Baseline != 5 {
 		t.Fatalf("%+v", v)
 	}
 	c.Samples[1].Metrics[0].Points[0].StartTime = time.Unix(2, 0)
-	if summarize(c)["callsnull"].Valid {
+	values, continuous := summarize(c)
+	if continuous || values["callsnull"].Valid {
 		t.Fatal("reset accepted")
 	}
 }

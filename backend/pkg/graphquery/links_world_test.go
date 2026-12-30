@@ -16,6 +16,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory/graphhistorytest"
+	"github.com/omniviewdev/omniview/backend/pkg/hostgraph"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/links"
 	"github.com/omniviewdev/plugin-sdk/pkg/link/linktest"
@@ -25,6 +26,28 @@ import (
 // The world of a test of the links of the hub: the resources of a scenario of the SDK's conformance, laid out the way the host holds them. A resource that is recorded is in the reference
 // history; every resource that carries a key is in the live key index, which holds the keys of every open connection, recorded or not; a resource that is live only is in the index and nowhere
 // else. Each (plugin, environment) is a connection, and its resources are the ones it observes.
+
+// linkWindows stands for a native transport. Guest tests supply their own transport and host realm instead.
+type linkWindows struct{}
+
+func (linkWindows) HostWindow(p invocation.Principal) bool { return p.Kind() == invocation.KindWindow }
+
+func (linkWindows) AdmitCaller(ctx context.Context) (invocation.WindowIdentity, *invocation.Scope, error) {
+	scope, ok := ctx.Value(linkWindows{}).(*invocation.Scope)
+	if !ok {
+		return invocation.WindowIdentity{}, nil, access.ErrNotPermitted
+	}
+	return invocation.WindowIdentity{}, scope, nil
+}
+
+func linkContext(ctx context.Context, scope *invocation.Scope) context.Context {
+	return scope.Context(context.WithValue(ctx, linkWindows{}, scope))
+}
+
+func linkPolicy(sources access.Sources, policy ...access.Option) *access.Policy {
+	options := []access.Option{access.WithWindows(linkWindows{}), access.WithHostWindows(linkWindows{})}
+	return access.New(sources, append(options, policy...)...)
+}
 
 // worldGate says which connections record.
 type worldGate struct{ recorded map[access.Key]bool }
@@ -52,17 +75,90 @@ type worldSource struct {
 	*links.Index
 	rules     []graphhistory.KeyLinkRule
 	sensitive map[string]bool
+	// needs names, for a rule, the connections whose declarations make it: it is answered for some connections only when all of them are asked about. A rule it does not name is made by any.
+	needs map[string][]access.Key
 
 	kinds    []LinkKind
+	declared []ConnectionDeclarations
 	mu       sync.Mutex
 	left     map[access.Key][]KeyLeft
 	person   []access.Key
 	recorded map[access.Key][]string
+	// bearing are the connections of the world with the types of them that have a resource that holds a key, and unplanned the connections the host has not made a plan of.
+	bearing   []KeyBearing
+	unplanned map[access.Key]bool
+	// hosted are the nodes that the host records of itself.
+	hosted []hostgraph.Node
+	// holds says of each question, in order, whether the history has accepted the rules in force; past its end it has.
+	holds []bool
+}
+
+func (s *worldSource) HistoryHolds([]graphhistory.KeyLinkRule) bool {
+	if len(s.holds) == 0 {
+		return true
+	}
+	held := s.holds[0]
+	s.holds = s.holds[1:]
+	return held
+}
+
+func (s *worldSource) HostNodes() []hostgraph.Node { return s.hosted }
+
+func (s *worldSource) Follows() bool { return true }
+
+func (s *worldSource) Bearing() []KeyBearing {
+	out := slices.Clone(s.bearing)
+	for i := range out {
+		out[i].Planned = !s.unplanned[access.Key{Plugin: out[i].Plugin, Connection: out[i].Connection}]
+	}
+	return out
+}
+
+// bears lists the types of each connection of a world that have a resource that holds a key; the host's own source is no connection.
+func (w *hubWorld) bears() []KeyBearing {
+	var out []KeyBearing
+	for i := range w.resources {
+		r := &w.resources[i]
+		if r.Plugin == access.HostPlugin {
+			continue
+		}
+		connection := w.connectionOf(r)
+		at := slices.IndexFunc(out, func(one KeyBearing) bool { return one.Plugin == r.Plugin && one.Connection == connection })
+		if at < 0 {
+			out, at = append(out, KeyBearing{Plugin: r.Plugin, Connection: connection, Planned: true, Types: nil}), len(out)
+		}
+		if len(r.Keys) > 0 && !slices.Contains(out[at].Types, r.Type) {
+			out[at].Types = append(out[at].Types, r.Type)
+		}
+	}
+	return out
 }
 
 func (s *worldSource) Rules() []graphhistory.KeyLinkRule { return s.rules }
 
+func (s *worldSource) RulesFor(of []access.Key) []graphhistory.KeyLinkRule {
+	return slices.DeleteFunc(slices.Clone(s.rules), func(rule graphhistory.KeyLinkRule) bool {
+		return slices.ContainsFunc(s.needs[rule.Name], func(key access.Key) bool { return !slices.Contains(of, key) })
+	})
+}
+
 func (s *worldSource) Sensitive(kind string) bool { return s.sensitive[kind] }
+
+func (s *worldSource) Declared(allowed []access.Key) []ConnectionDeclarations {
+	var out []ConnectionDeclarations
+	// A world that declares nothing has a plan of each connection that says so.
+	if s.declared == nil {
+		for _, key := range allowed {
+			out = append(out, ConnectionDeclarations{Plugin: key.Plugin, Connection: key.Connection, Planned: true, Types: nil})
+		}
+	}
+	for _, one := range s.declared {
+		if slices.Contains(allowed, access.Key{Plugin: one.Plugin, Connection: one.Connection}) {
+			out = append(out, one)
+		}
+	}
+	return out
+}
 
 func (s *worldSource) Kinds(allowed []access.Key) []KeyKind {
 	var kinds []KeyKind
@@ -78,8 +174,8 @@ func (s *worldSource) Binding(_ context.Context, plugin, connection, _ string) (
 	return plugin, "authority:" + connection, true
 }
 
-func (s *worldSource) LiveScopes(plugin, connection, typ string) ([]string, bool) {
-	return []string{""}, !slices.Contains(s.recorded[access.Key{Plugin: plugin, Connection: connection}], typ)
+func (s *worldSource) LiveOnly(plugin, connection, typ string) bool {
+	return !slices.Contains(s.recorded[access.Key{Plugin: plugin, Connection: connection}], typ)
 }
 
 func (s *worldSource) Indexing(plugin, connection string, person bool) LinkIndexing {
@@ -109,6 +205,54 @@ func (s *worldSource) asked() []access.Key {
 type worldLive struct {
 	Live
 	w *hubWorld
+	// declared are the resources that the walk of a linked read finds that a resource declares a relationship to, by the resource.
+	declared map[string][]string
+	// asked is what the walk of the last linked read was asked for, when the test keeps it.
+	asked *LiveRequest
+}
+
+func (l worldLive) Linked(_ context.Context, request LiveRequest, roots []resourcev2.ResourceReference, _ []string) (LiveLinked, error) {
+	if l.asked != nil {
+		*l.asked = request
+	}
+	out := LiveLinked{Linked: Linked{Roots: make([]LinkedRoot, len(roots))}, Keys: nil, Rest: nil}
+	for i := range roots {
+		r := l.w.byName(roots[i].Address.Type, roots[i].Address.ID)
+		slot := LinkedRoot{Found: true, Nodes: []Node{}, Edges: []Edge{}, Count: Count{N: 0, AtLeast: false}}
+		for _, id := range l.declared[r.ID] {
+			far := l.w.target(l.w.byID(id))
+			key, err := resourcev2.AddressKey(far.Reference.Address)
+			if err != nil {
+				return LiveLinked{}, err
+			}
+			slot.Count.N++
+			if len(slot.Nodes) == request.MaxNodes {
+				if request.Keys {
+					out.Rest = uncounted(out.Rest, i, key)
+				}
+				continue
+			}
+			slot.Nodes = append(slot.Nodes, Node{
+				Resource: Resource{PluginID: far.PluginID, Subject: resourcev2.Subject{Route: far.Route, Reference: far.Reference, Part: nil}, AddressKey: key},
+				Depth:    1, State: NodeLive, Unresolved: false, Stub: nil,
+			})
+			slot.Edges = append(slot.Edges, Edge{Source: 0, Target: len(slot.Nodes), Type: "uses", Label: "", Sense: SenseForward})
+		}
+		out.Roots[i] = slot
+		if request.Keys {
+			out.Keys = append(out.Keys, LiveKeys{Node: i, Keys: l.w.keysOf(r)})
+		}
+	}
+	return out, nil
+}
+
+// uncounted names one more neighbour of a root that the walk counted and did not list.
+func uncounted(rest []LiveRest, node int, key string) []LiveRest {
+	if len(rest) == 0 || rest[len(rest)-1].Node != node {
+		rest = append(rest, LiveRest{Node: node, AddressKeys: nil})
+	}
+	rest[len(rest)-1].AddressKeys = append(rest[len(rest)-1].AddressKeys, key)
+	return rest
 }
 
 func (l worldLive) Neighbourhood(_ context.Context, request LiveRequest) (LiveNeighbourhood, error) {
@@ -143,6 +287,8 @@ type hubWorld struct {
 	// hostEnv and hostTypes are what the host records of itself: resources of the plugin that stands for the host are in the history, and are the host's own source, not a connection.
 	hostEnv   graphhistory.Environment
 	hostTypes []string
+	// sources are the connections the hub reads, which a test that reads through another connection of the same environment extends.
+	sources []accesstest.Connection
 }
 
 func graphRules(rules []linktest.Rule) []graphhistory.KeyLinkRule {
@@ -184,7 +330,11 @@ func newHubWorld(t testing.TB, rules []linktest.Rule, sensitive []string, resour
 	require.NoError(t, ref.SetKeyLinkRules(ctx, w.rules))
 	index := links.New(links.DefaultLimits())
 	t.Cleanup(index.Close)
-	w.src = &worldSource{Index: index, rules: w.rules, sensitive: w.sensitive, left: make(map[access.Key][]KeyLeft), recorded: make(map[access.Key][]string)}
+	w.src = &worldSource{
+		Index: index, rules: w.rules, sensitive: w.sensitive, left: make(map[access.Key][]KeyLeft), recorded: make(map[access.Key][]string),
+		bearing: nil, unplanned: make(map[access.Key]bool), holds: nil,
+	}
+	w.src.bearing = w.bears()
 	connections := w.record()
 	if len(w.hostTypes) > 0 {
 		policy = append(policy, access.WithHost(accesstest.Hosted(w.hostEnv, w.hostTypes...)))
@@ -197,8 +347,9 @@ func newHubWorld(t testing.TB, rules []linktest.Rule, sensitive []string, resour
 	}) {
 		sources = append(sources, connections[key])
 	}
+	w.sources = sources
 	w.hub, _ = New(Config{
-		Reader: ref, Policy: access.New(accesstest.NewSources(sources...), policy...), Admit: w.admit, Gate: w.gate, Depth: func() int { return 2 }, Report: w.failures,
+		Reader: ref, Policy: linkPolicy(accesstest.NewSources(sources...), policy...), Admit: w.admit, Gate: w.gate, Depth: func() int { return 2 }, Report: w.failures,
 		Live: worldLive{w: w}, Links: w.src,
 	})
 	return w
@@ -260,6 +411,7 @@ func (w *hubWorld) record() map[access.Key]accesstest.Connection {
 				w.hostTypes = append(w.hostTypes, r.Type)
 			}
 			upserts[population{r.Environment, r.Type}] = append(upserts[population{r.Environment, r.Type}], graphhistory.Upsert{Scope: scopeKeyOf(r.Scope), Name: r.Name, Keys: w.keysOf(r)})
+			w.src.hosted = append(w.src.hosted, hostgraph.Node{Type: r.Type, Scope: scopeKeyOf(r.Scope), Name: r.Name, Keys: w.keysOf(r)})
 			continue
 		}
 		w.gate.recorded[key] = true
@@ -298,10 +450,10 @@ func (w *hubWorld) feed() {
 	}
 	for id, held := range members {
 		key := graphextract.KeySource{Plugin: id.plugin, Connection: id.connection, Type: id.typ, Session: 1, Polled: false}
-		w.src.Follow(key)
+		w.src.Follow(key, nil)
 		w.src.Begin(key, "")
 		w.src.Part(key, "", keyMembers(held))
-		w.src.End(key, "", true, time.Unix(1, 0))
+		w.src.End(key, true, time.Unix(1, 0))
 	}
 }
 
@@ -364,7 +516,7 @@ func (w *hubWorld) caller(scope *invocation.Scope, r *linktest.Resource) (invoca
 func (w *hubWorld) callerFor(operation string, scope *invocation.Scope, r *linktest.Resource) (invocation.Principal, context.Context) {
 	w.t.Helper()
 	allowAll := invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })
-	ctx, err := invocation.NewBoundary(allowAll).Admit(scope.Context(context.Background()), operation, invocation.Target{
+	ctx, err := invocation.NewBoundary(allowAll).Admit(linkContext(w.t.Context(), scope), operation, invocation.Target{
 		Provider: r.Plugin, Connection: w.connectionOf(r), ResourceType: "", Object: "", Action: "", Scope: nil,
 	})
 	require.NoError(w.t, err)

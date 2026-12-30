@@ -14,14 +14,16 @@ const DAY = 24n * HOUR;
 /** The zone the examples read local time in. */
 export const ZONE = 'America/Chicago';
 
-const utc = (month: number, day: number, hour = 0, minute = 0, second = 0): bigint => BigInt(Date.UTC(2026, month - 1, day, hour, minute, second)) * 1000n;
+const utc = (month: number, day: number, hour = 0, minute = 0, second = 0): bigint =>
+  BigInt(Date.UTC(2026, month - 1, day, hour, minute, second)) * 1000n;
 
 /** Monday December 7 2026, 11:42:18 in Chicago. */
 export const NOW: bigint = utc(12, 7, 17, 42, 18);
 export const NOW_INSTANT: TimeInstant = instantOf(NOW);
 
 /** A time as Chicago's wall clock read it in winter: `local(12, 2, 14, 20, 7)` is December 2, 14:20:07. */
-export const local = (month: number, day: number, hour = 0, minute = 0, second = 0): TimeInstant => instantOf(utc(month, day, hour + 6, minute, second));
+export const local = (month: number, day: number, hour = 0, minute = 0, second = 0): TimeInstant =>
+  instantOf(utc(month, day, hour + 6, minute, second));
 
 const span = (from: TimeInstant, to: TimeInstant): TimeSpan => ({ from, to });
 
@@ -40,7 +42,11 @@ export const BANDS: readonly TimeBand[] = [
   { kind: 'observed', span: span(local(11, 30, 8, 47), local(12, 2, 18, 12)) },
   { kind: 'not-observed', span: span(local(12, 2, 18, 12), local(12, 3, 9, 40)), reason: CLOSED },
   { kind: 'observed', span: span(local(12, 3, 9, 40), local(12, 4, 16, 22)) },
-  { kind: 'not-observed', span: span(local(12, 4, 16, 22), local(12, 4, 16, 49)), reason: 'The connection was lost.' },
+  {
+    kind: 'not-observed',
+    span: span(local(12, 4, 16, 22), local(12, 4, 16, 49)),
+    reason: 'The connection was lost.',
+  },
   { kind: 'observed', span: span(local(12, 4, 16, 49), local(12, 5, 19, 30)) },
   { kind: 'not-observed', span: span(local(12, 5, 19, 30), local(12, 6, 8, 55)), reason: CLOSED },
   { kind: 'observed', span: span(local(12, 6, 8, 55), local(12, 6, 22, 40)) },
@@ -49,7 +55,11 @@ export const BANDS: readonly TimeBand[] = [
 ];
 
 /** The same fortnight with one stretch watched only in part: some of what could change was not read for a day. */
-export const PARTLY_BANDS: readonly TimeBand[] = BANDS.map((band): TimeBand => (band.kind === 'observed' && band.span.from === local(12, 3, 9, 40) ? { kind: 'partial', span: band.span, note: 'Some kinds could not be read.' } : band));
+export const PARTLY_BANDS: readonly TimeBand[] = BANDS.map((band): TimeBand =>
+  band.kind === 'observed' && band.span.from === local(12, 3, 9, 40)
+    ? { kind: 'partial', span: band.span, note: 'Some kinds could not be read.' }
+    : band,
+);
 
 function sequence(seed: number): () => number {
   let state = seed;
@@ -59,7 +69,11 @@ function sequence(seed: number): () => number {
   };
 }
 
-const parsed = BANDS.map((band) => ({ kind: band.kind, from: BigInt(band.span.from), to: BigInt(band.span.to) }));
+const parsed = BANDS.map((band) => ({
+  kind: band.kind,
+  from: BigInt(band.span.from),
+  to: BigInt(band.span.to),
+}));
 
 /** Every change of the fortnight, in time order: a few an hour while something was watching, and a burst on the afternoon of Dec 4. None fall in a gap. */
 export const CHANGES: readonly bigint[] = (() => {
@@ -108,19 +122,28 @@ export function densityOf(range: TimeSpan, bucketMinutes: number): readonly Time
     }
   }
 
-  const buckets: TimeBucket[] = [...counts].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([start, count]) => ({ from: instantOf(start), count, dated: true }));
+  const buckets: TimeBucket[] = [...counts]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([start, count]) => ({ from: instantOf(start), count, dated: true }));
   parsed
     .filter((band) => band.kind === 'not-observed')
     .forEach((gap, index) => {
       if (gap.to >= from && gap.to <= to) {
-        buckets.push({ from: instantOf((gap.to / width) * width), count: UNDATED[index] ?? 1, dated: false });
+        buckets.push({
+          from: instantOf((gap.to / width) * width),
+          count: UNDATED[index] ?? 1,
+          dated: false,
+        });
       }
     });
   return buckets;
 }
 
 /** The exact time of the change before or after an instant: what a caller answers `changeAt` from. */
-export function changeAt(from: TimeInstant, direction: 'previous' | 'next'): TimeInstant | undefined {
+export function changeAt(
+  from: TimeInstant,
+  direction: 'previous' | 'next',
+): TimeInstant | undefined {
   const point = BigInt(from);
   if (direction === 'previous') {
     for (let index = CHANGES.length - 1; index >= 0; index -= 1) {
@@ -153,7 +176,12 @@ export function presetOf(value: string): Preset {
 }
 
 /** A strip that is a stress for the drawing: some 4,900 buckets over 17 days and some 450 stretches of coverage. */
-export function denseScenario(): { readonly range: TimeSpan; readonly bands: readonly TimeBand[]; readonly density: readonly TimeBucket[]; readonly bucketMinutes: number } {
+export function denseScenario(): {
+  readonly range: TimeSpan;
+  readonly bands: readonly TimeBand[];
+  readonly density: readonly TimeBucket[];
+  readonly bucketMinutes: number;
+} {
   const random = sequence(11);
   const range = ALL;
   const from = BigInt(range.from);
@@ -162,9 +190,15 @@ export function denseScenario(): { readonly range: TimeSpan; readonly bands: rea
   let at = from;
   let watched = true;
   while (at < to) {
-    const length = watched ? BigInt(Math.floor((0.3 + random() * 2.2) * 60)) * MINUTE : BigInt(Math.floor(3 + random() * 37)) * MINUTE;
+    const length = watched
+      ? BigInt(Math.floor((0.3 + random() * 2.2) * 60)) * MINUTE
+      : BigInt(Math.floor(3 + random() * 37)) * MINUTE;
     const end = at + length < to ? at + length : to;
-    bands.push(watched ? { kind: 'observed', span: span(instantOf(at), instantOf(end)) } : { kind: 'not-observed', span: span(instantOf(at), instantOf(end)), reason: CLOSED });
+    bands.push(
+      watched
+        ? { kind: 'observed', span: span(instantOf(at), instantOf(end)) }
+        : { kind: 'not-observed', span: span(instantOf(at), instantOf(end)), reason: CLOSED },
+    );
     at = end;
     watched = !watched;
   }
@@ -172,7 +206,8 @@ export function denseScenario(): { readonly range: TimeSpan; readonly bands: rea
   const width = 5n * MINUTE;
   const density: TimeBucket[] = [];
   for (let start = (from / width) * width; start < to; start += width) {
-    const burst = start > BigInt(local(12, 4, 14, 0)) && start < BigInt(local(12, 4, 16, 0)) ? 20 : 0;
+    const burst =
+      start > BigInt(local(12, 4, 14, 0)) && start < BigInt(local(12, 4, 16, 0)) ? 20 : 0;
     const count = Math.floor(random() * 5) + burst;
     if (count > 0) {
       density.push({ from: instantOf(start), count, dated: random() > 0.02 });

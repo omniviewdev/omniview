@@ -14,8 +14,7 @@ import (
 
 // Rows reach a reader of a session through a short list of functions, and each of them runs only in a critical section that took the session's lock with the host's answers
 // (lockAdmitted), or for an empty snapshot, which carries no rows. This test lists, for each function that hands rows to a reader, every function that calls it. A new path
-// that hands rows to a reader fails here until it is added, which is the moment to say how it takes the ticket; and the two functions that copy rows out of the session into
-// a view ask the ticket before they do.
+// that hands rows to a reader fails here until it is added, which is the moment to say how it takes the ticket; and the functions that give rows to a view ask the ticket before they do.
 func TestEveryPathThatHandsRowsToAReaderIsListed(t *testing.T) {
 	// callee: the functions that may call it.
 	expected := map[string][]string{
@@ -30,8 +29,10 @@ func TestEveryPathThatHandsRowsToAReaderIsListed(t *testing.T) {
 			"(*sourceView).statusLocked",                     // the ticket of the caller's critical section, or no rows
 			"(*sourceView).changesLocked",                    // after a queue overflow, inside the ticket that admitted the changes
 			"(*sourceView).emitLoop",                         // lockAdmitted, in the catch-up
+			"(*sourceSession).refreshViewFor",                // lockAdmitted: the refresh of a page on a session that the host records
 		},
-		// A view is given a batch of changes.
+		// lockAdmitted: the worker asks for each chunk of the rows of a session that is still read.
+		"loadingRows":   {"(*sourceView).emitLoop"},
 		"changesLocked": {"(*sourceSession).deliverChangesLocked"},
 		// Both sinks, and the admission and cancellation of queued deliveries, check the view's revision.
 		"deliveryCurrent": {
@@ -40,17 +41,20 @@ func TestEveryPathThatHandsRowsToAReaderIsListed(t *testing.T) {
 		},
 		"readmitLocked": {"(*windowQueue).tell", "(*Delivery).Pull"},
 		// The session builds its views from the snapshot it holds, or from the changes it applied.
-		"deliverSnapshotLocked": {"(*sourceSession).commitSnapshotLocked", "(*sourceSession).refreshLocked", "(*sourceSession).resetLocked"},
-		"deliverChangesLocked":  {"(*sourceSession).applyLocked", "(*sourceSession).commitSnapshotLocked"},
+		"deliverSnapshotLocked": {
+			"(*sourceSession).commitSnapshotLocked", "(*sourceSession).refreshLocked", "(*sourceSession).resetLocked",
+			"(*sourceSession).tellAgainLocked", // lockAdmitted (describeFromCatalog, tellAgain): a new catalog changed what the rows may be named by
+		},
+		"deliverChangesLocked": {"(*sourceSession).applyLocked"},
 		// The search stores of the windows are fed.
-		"publishSearchSnapshotLocked": {"(*controller).openAdmitted", "(*sourceSession).observeSearchSnapshotLocked"},
+		"publishSearchSnapshotLocked": {"(*controller).openAdmitted", "(*sourceSession).observeSearchSnapshotLocked", "(*sourceSession).refreshSearchCatalog"},
 		"observeSearchSnapshotLocked": {"(*sourceSession).commitSnapshotLocked"},
 		"observeSearchChangesLocked":  {"(*sourceSession).applyLocked"},
 		// A session reads its source again and sends the rows it holds to its readers again: a refresh. Each of its callers takes the ticket first (lockAdmitted), which the check below
-		// holds them to: a reader's retry of the sources of a connection, a window's refresh of its view, the end of an action run (source_run_refresh.go) and the host's own reading
+		// holds them to: a reader's retry of the sources of a connection, a window's refresh of its view, a reader that joins a session that failed, the end of an action run (source_run_refresh.go) and the host's own reading
 		// again of a linked source that no view reads.
 		"refreshBoundLocked": {
-			"(*sourceSession).refresh", "(*sourceSession).refreshViewFor", "(*sourceSession).refreshAfterRun", "(*visualDemand).refresh",
+			"(*sourceSession).refresh", "(*sourceSession).refreshViewFor", "(*sourceSession).refreshAfterRun", "(*sourceSession).restartFailed", "(*visualDemand).refresh",
 		},
 	}
 	found, gates, calls := callSitesOf(t, expected)
@@ -60,6 +64,7 @@ func TestEveryPathThatHandsRowsToAReaderIsListed(t *testing.T) {
 	}
 	require.True(t, gates["(*sourceView).syncLocked"], "a view asks the ticket before it is built from the rows of the session")
 	require.True(t, gates["(*sourceView).changesLocked"], "and before it is given a batch of changes")
+	require.True(t, gates["(*sourceView).loadingRows"], "and before it is told rows of a session that is still read")
 	for _, refresher := range expected["refreshBoundLocked"] {
 		require.True(t, calls[refresher]["lockAdmitted"], "%s takes the session's lock with the host's answers (lockAdmitted) before it refreshes the session", refresher)
 	}

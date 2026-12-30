@@ -2,7 +2,7 @@
 //
 // The mock groups the thousands of every collection count (`H.count`: `groupedDecimal`, core.js:1874) and the kit's footer does the same with a comma, whatever the locale of the window
 // (`grouped` in CollectionCount.tsx): the sidebar's figures read as the footer's do, so "1,234" in the one is "1,234" in the other. An estimate in a footer is the words "About 120"; in the
-// sidebar's 12 px slot there is no room for words, and the owner approved a tilde (Q2a): "~1,234", which assistive technology hears as "about 1,234".
+// sidebar's 12 px slot there is no room for words, and the owner approved a tilde (Q2a): "~1,234", which assistive technology hears as "1,234 approximately".
 import type { ShellCount } from '@omniviewdev/runtime/ui/pages/v1';
 
 /** What a count is drawn as. */
@@ -17,7 +17,8 @@ export type CountText = {
 const GROUPED = new Intl.NumberFormat('en-US');
 
 /** A count is a whole number of at least zero that a number can hold exactly: a wrong count is worse than none, and a sidebar must never throw because a plugin sent one. */
-const isWhole = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+const isWhole = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
 /**
  * The text of an entry's count, or `undefined` when there is none to draw: no count, a slot that has no number yet (`null`), and anything that is not a count (a negative number, a fraction, `NaN`,
@@ -39,4 +40,23 @@ export function countText(count: ShellCount | null | undefined): CountText | und
   }
 
   return undefined;
+}
+
+/** What the kit's tree takes for a count: the number itself (`null` for a slot with no number yet or a count that is none) and whether it is an estimate. Never formatted and read back. */
+export function countValue(count: ShellCount | null | undefined): {
+  readonly count: number | null;
+  readonly countApproximate: boolean;
+} {
+  if (isWhole(count)) {
+    return { count, countApproximate: false };
+  }
+
+  if (typeof count === 'object' && count !== null) {
+    const { approximate, value }: Readonly<Record<string, unknown>> = count;
+    if (approximate === true && isWhole(value)) {
+      return { count: value, countApproximate: true };
+    }
+  }
+
+  return { count: null, countApproximate: false };
 }

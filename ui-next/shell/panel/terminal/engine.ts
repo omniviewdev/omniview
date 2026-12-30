@@ -37,6 +37,8 @@ export type EngineBehaviour = {
   readonly cursorBlink: boolean;
   /** Option is the Meta key (Option B sends ESC b) and types no character, on a Mac. */
   readonly optionIsMeta: boolean;
+  /** The characters a double click stops at. Absent: the emulator's own. */
+  readonly wordSeparators?: string | undefined;
 };
 
 export type EngineOptions = {
@@ -56,6 +58,8 @@ export type EngineOptions = {
   readonly cursorBlink?: boolean | undefined;
   /** Option is the Meta key. Default: it is not. */
   readonly optionIsMeta?: boolean | undefined;
+  /** The characters a double click stops at. Absent: the emulator's own. */
+  readonly wordSeparators?: string | undefined;
   /**
    * The most matches a find highlights and counts: `FIND_LIMIT` when it is absent. The emulator's search counts from the oldest line down and stops at the limit, so a find that has more matches than this is `capped`, and
    * the matches nearest the bottom are the ones that are not counted. A test gives a small one.
@@ -105,11 +109,7 @@ export type Finder = {
 };
 
 /** A link the pointer is on: its address, and where its first cell is, in the pixels of the viewport (the top left corner of the cell), for a tooltip. */
-export type LinkHover = {
-  readonly uri: string;
-  readonly x: number;
-  readonly y: number;
-};
+export type LinkHover = { readonly uri: string; readonly x: number; readonly y: number };
 
 /** How long the pointer rests on a line before the host is asked about it (ms): a pointer that crosses lines asks about none of them. */
 export const FILE_LINK_SETTLE_MS = 100;
@@ -135,7 +135,10 @@ export type FileLinkHandler = {
   /** Whether the pointer event holds the platform's modifier (Command on a Mac, Control elsewhere). Candidates are looked at only while it does. */
   readonly held: (event: Pick<MouseEvent, 'metaKey' | 'ctrlKey'>) => boolean;
   /** What the candidates of one line name: `row` is the buffer row the logical line starts on (0 is the oldest row of the scrollback), `texts` the candidates as printed (at most 10). One answer for each, in order; `undefined` for a candidate that is no link. */
-  readonly resolve: (row: number, texts: readonly string[]) => Promise<ReadonlyArray<ResolvedFile | undefined>>;
+  readonly resolve: (
+    row: number,
+    texts: readonly string[],
+  ) => Promise<ReadonlyArray<ResolvedFile | undefined>>;
   readonly hover: (hover: FileLinkHover | undefined) => void;
   readonly activate: (link: ResolvedFile, event: MouseEvent) => void;
 };
@@ -167,16 +170,10 @@ export type EngineMarker = {
 };
 
 /** Where the parse stands: a marker on the cursor's line, and the column the cursor is in. */
-export type EngineMark = {
-  readonly marker: EngineMarker;
-  readonly column: number;
-};
+export type EngineMark = { readonly marker: EngineMarker; readonly column: number };
 
 /** What `Engine.decorate` returns: a decoration is drawn beside its marker's line while the marker lives; `refresh` paints it again (its state changed). */
-export type EngineDecoration = {
-  readonly refresh: () => void;
-  readonly dispose: () => void;
-};
+export type EngineDecoration = { readonly refresh: () => void; readonly dispose: () => void };
 
 /** Where the screen's view is, in lines of the buffer: the top line it shows, how many it shows, and whether it is at the bottom (following the output). */
 export type EngineViewport = {
@@ -228,7 +225,11 @@ export type Engine = {
   /** Applies the renderer the person chose to the emulator that is there: `off` lets go of the GPU's addon at once and makes none again; `auto` or `on` makes it when the terminal is shown (now, if it is). No new emulator. */
   readonly setGpuPolicy: (policy: GpuPolicy) => void;
   /** What the emulator draws with now, and the failures it counted (lost contexts and addons that could not be made): `sticky` is the DOM's renderer for good after two of them with `auto`. */
-  readonly rendererState: () => { readonly renderer: EngineRenderer; readonly failures: number; readonly sticky: boolean };
+  readonly rendererState: () => {
+    readonly renderer: EngineRenderer;
+    readonly failures: number;
+    readonly sticky: boolean;
+  };
   /** The name of the input and what it says to a person who cannot see the screen. */
   readonly describe: (label: string, descriptionId: string) => void;
   readonly focus: () => void;
@@ -290,12 +291,19 @@ export type Engine = {
    * Draws a decoration in the gutter beside the line of `marker` (the column left of the first cell): `paint` gets its element, when the emulator draws it and again whenever it is drawn anew, and fills it. A decoration is a
    * DOM node of the emulator's for as long as its marker lives, so the caller caps them. The screen hides them while a program has the alternate screen up. `undefined` for a marker that is gone.
    */
-  readonly decorate: (marker: EngineMarker, paint: (element: HTMLElement) => void) => EngineDecoration | undefined;
+  readonly decorate: (
+    marker: EngineMarker,
+    paint: (element: HTMLElement) => void,
+  ) => EngineDecoration | undefined;
   /** The line of the buffer the cursor is on and its column, now (which, while a write waits, is not where the parse of the bytes after it will leave it). */
   readonly cursor: () => { readonly line: number; readonly column: number };
   readonly viewport: () => EngineViewport;
   /** The text of the lines `[from, to)` of the buffer: a wrapped line is joined to its continuation, the end of a line is trimmed, lines are joined with a line feed. Empty for a range with no line. `columns` cuts, in terminal cells (a wide character is two), the first row from a column and the last row at a column. */
-  readonly lines: (from: number, to: number, columns?: { readonly from?: number; readonly to?: number }) => string;
+  readonly lines: (
+    from: number,
+    to: number,
+    columns?: { readonly from?: number; readonly to?: number },
+  ) => string;
   /** Selects the lines `[from, to)` whole. */
   readonly selectLines: (from: number, to: number) => void;
   /** Scrolls so that `line` is the top of the view (as far as the buffer allows). */

@@ -7,12 +7,15 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 func (h *harness) keyOf(i item) string {
@@ -30,7 +33,7 @@ func (h *harness) keyOf(i item) string {
 func TestLinksBindToTheirTargetTypesAuthority(t *testing.T) {
 	for _, bound := range []bool{false, true} {
 		t.Run(fmt.Sprintf("bound=%v", bound), func(t *testing.T) {
-			h := newHarness(t, Rule{ID: "owner", Target: target("deployment"), Style: Style{Identity: "owner"}})
+			h := newHarness(t, visuals.Rule{ID: "owner", Target: target("deployment"), Style: visuals.Style{Identity: "owner"}})
 			if bound {
 				h.links = boundAuthorities{"deployment": "local:deployments"}
 			}
@@ -54,7 +57,7 @@ func TestLinksBindToTheirTargetTypesAuthority(t *testing.T) {
 // changes: the record would otherwise show it again after the clear.
 func TestRemovedStyledPartLeavesTheRecord(t *testing.T) {
 	h := newHarness(t)
-	h.userRules(Rule{ID: "a", Target: target("pod"), Part: "container", When: []Selector{eq("name", StringScalar("a"))}, Style: Style{Icon: "web"}})
+	h.userRules(visuals.Rule{ID: "a", Target: target("pod"), Part: "container", When: []visuals.Selector{eq("name", visuals.StringScalar("a"))}, Style: visuals.Style{Icon: "web"}})
 	container := func(name string) resourcev2.DerivedPart {
 		return resourcev2.DerivedPart{Category: "container", Name: name, Facts: map[string]resourcev2.FactValue{"image": str(name)}}
 	}
@@ -122,7 +125,7 @@ func (w *serviceWindow) OnWindowEvent(events.WindowEventType, func(*application.
 // and reported, never failing the others.
 func TestWatchAnswersDefaultsAndSkipsWhatItCannotFollow(t *testing.T) {
 	h := newHarness(t)
-	h.userRules(Rule{ID: "a", Target: target("pod"), Part: "container", When: []Selector{eq("name", StringScalar("a"))}, Style: Style{Icon: "web"}})
+	h.userRules(visuals.Rule{ID: "a", Target: target("pod"), Part: "container", When: []visuals.Selector{eq("name", visuals.StringScalar("a"))}, Style: visuals.Style{Icon: "web"}})
 	service := NewResourceVisuals(h.engine, invocation.NewWindowRealm(nil), nil)
 	pod := item{typ: "pod", id: "p", parts: []resourcev2.DerivedPart{{Category: "container", Name: "a"}, {Category: "container", Name: "b"}}}
 	h.upsert(nil, pod)
@@ -165,5 +168,36 @@ func TestWatchAnswersDefaultsAndSkipsWhatItCannotFollow(t *testing.T) {
 	}
 	if _, ok := answered[keys[maxKeysPerCall]]; ok {
 		t.Fatal("a key past the call's bound was answered")
+	}
+}
+
+// What is held of a resource is what a session holds now: the values kept for a watched key that no session holds any
+// more, as after a read that is refused, are not given, and the watcher is told both ways.
+func TestWhatIsHeldIsWhatASessionHoldsNow(t *testing.T) {
+	h := newHarness(t)
+	pod := item{typ: "pod", id: "p", labels: map[string]string{"app": "web"}}
+	key := h.key("pod", "p")
+	told := make(chan struct{}, 16)
+	defer h.engine.Watch(key, func() { told <- struct{}{} })()
+	h.upsert(nil, pod)
+	h.engine.Pin([]string{ResourceKeyPrefix + key})
+	<-told
+
+	h.detach(h.holder, key)
+	_, held := h.engine.Held(key)
+	assert.False(t, held, "no session holds it")
+	select {
+	case <-told:
+	case <-time.After(time.Second):
+		t.Fatal("the watcher is not told that nothing holds it")
+	}
+
+	h.upsert(nil, pod)
+	_, held = h.engine.Held(key)
+	assert.True(t, held)
+	select {
+	case <-told:
+	case <-time.After(time.Second):
+		t.Fatal("the watcher is not told that it is held again")
 	}
 }

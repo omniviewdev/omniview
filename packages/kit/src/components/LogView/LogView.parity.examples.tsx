@@ -13,16 +13,38 @@ import { SyntheticFeed } from './syntheticFeed';
 
 const BASE = Date.UTC(2026, 0, 15, 10, 0, 0);
 /** The three sources of the `Sources` fixture: two with a label, one whose id is its name and is too long for the cell (it is cut from its start, and its whole name is its tip). */
-const SOURCES: readonly LogFeedSource[] = [{ id: 'orders-7d8c6f49b-f8q4m/app', label: 'app' }, { id: 'orders-7d8c6f49b-f8q4m/sidecar', label: 'sidecar' }, { id: 'orders-7d8c6f49b-f8q4m/init-migrations' }];
-const LEVELS = ['info', 'warn', 'error', 'info', 'debug', 'info', 'warn', 'info', 'debug', 'info'] as const;
+const SOURCES: readonly LogFeedSource[] = [
+  { id: 'orders-7d8c6f49b-f8q4m/app', label: 'app' },
+  { id: 'orders-7d8c6f49b-f8q4m/sidecar', label: 'sidecar' },
+  { id: 'orders-7d8c6f49b-f8q4m/init-migrations' },
+];
+const LEVELS = [
+  'info',
+  'warn',
+  'error',
+  'info',
+  'debug',
+  'info',
+  'warn',
+  'info',
+  'debug',
+  'info',
+] as const;
 
 /** The mock's `L.lines(0, count)`, in a feed that holds them for the view's first frame; with `sources`, line `i` is written by source `i` modulo their number. */
 function mockFeed(count: number, sources?: readonly LogFeedSource[]): SyntheticFeed {
   let index = 0;
-  const feed = new SyntheticFeed({ rate: 0, clock: () => BASE + index * 1013, ...(sources === undefined ? {} : { sources }) });
+  const feed = new SyntheticFeed({
+    rate: 0,
+    clock: () => BASE + index * 1013,
+    ...(sources === undefined ? {} : { sources }),
+  });
   const lines = [];
   for (index = 0; index < count; index += 1) {
-    let text = index % 3 === 0 ? `request ${index} served in ${10 + ((index * 7) % 90)} ms` : `worker ${index % 5} reconciled ${index} objects`;
+    let text =
+      index % 3 === 0
+        ? `request ${index} served in ${10 + ((index * 7) % 90)} ms`
+        : `worker ${index % 5} reconciled ${index} objects`;
     if (index === 3) {
       text = `Applied \u001b[33mretry budget\u001b[0m to upstream ${index}`;
     }
@@ -31,7 +53,13 @@ function mockFeed(count: number, sources?: readonly LogFeedSource[]): SyntheticF
       text = `request ${index} ${'very-long-message-segment '.repeat(18)}end`;
     }
 
-    lines.push(feed.line(text, LEVELS[index % 10], sources === undefined ? undefined : sources[index % sources.length]?.id));
+    lines.push(
+      feed.line(
+        text,
+        LEVELS[index % 10],
+        sources === undefined ? undefined : sources[index % sources.length]?.id,
+      ),
+    );
   }
 
   feed.push(lines);
@@ -39,12 +67,24 @@ function mockFeed(count: number, sources?: readonly LogFeedSource[]): SyntheticF
 }
 
 /** The session is the stage's child, so its feed is made when the stage mounts it (near the screen), not when the page mounts every example. */
-function Session({ count, sources }: { readonly count: number; readonly sources?: readonly LogFeedSource[] | undefined }) {
+function Session({
+  count,
+  sources,
+}: {
+  readonly count: number;
+  readonly sources?: readonly LogFeedSource[] | undefined;
+}) {
   const [feed] = useState(() => mockFeed(count, sources));
   return <LogView label="Omniview host logs" feed={feed} />;
 }
 
-function Stage({ count, sources }: { readonly count: number; readonly sources?: readonly LogFeedSource[] | undefined }) {
+function Stage({
+  count,
+  sources,
+}: {
+  readonly count: number;
+  readonly sources?: readonly LogFeedSource[] | undefined;
+}) {
   return (
     <ExampleStage boxClass={styles.stage}>
       <Session count={count} sources={sources} />

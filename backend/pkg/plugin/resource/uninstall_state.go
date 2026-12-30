@@ -24,7 +24,14 @@ func (c *controller) OnPluginUninstalled(pluginID string) error {
 	c.finite.mu.Lock()
 	delete(c.finite.authorities, pluginID)
 	c.finite.mu.Unlock()
+	c.connsMu.Lock()
+	delete(c.stoppedOwners, pluginID)
+	c.connsMu.Unlock()
+	// What only a person ends for a connection is kept through a stop, and ends with the plugin.
+	c.forgetPlugin(pluginID)
+	c.heldChanged()
 	// The plugin's connections no longer exist: the host environment closes their nodes, as a plugin that is only stopped does not.
 	c.graphIngest.Load().connectionsRemoved(pluginID)
-	return errors.Join(c.lastKnown.erase(pluginID), c.names.erase(pluginID))
+	checksErr := c.checkHost.Load().pluginUninstalled(pluginID)
+	return errors.Join(checksErr, c.lastKnown.erase(pluginID), c.identities.erase(pluginID))
 }

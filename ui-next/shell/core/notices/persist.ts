@@ -4,13 +4,22 @@ import { normaliseRoute } from '../tabs/route';
 import { commandOf } from './actions';
 import { normFields, normSeverity, normSource } from './normalise';
 import { deriveSeverity, isActive, maxSeverity } from './policy';
-import { block, line } from './text';
-import { LIMITS, NOTICES_VERSION, STATES, type ActionKind, type FoldKind, type PersistedAction, type PersistedNotices, type PersistedRecord } from './types';
+import { line, name } from './text';
+import {
+  LIMITS,
+  NOTICES_VERSION,
+  STATES,
+  type ActionKind,
+  type FoldKind,
+  type PersistedAction,
+  type PersistedNotices,
+  type PersistedRecord,
+} from './types';
 
 // The history survives a restart (ch16 S74: "Records persist (at most 200, 7 days) and a record that was active reloads as unknown", with the bound the lead ruled on 2026-11-20 for the owner's decision B7: 500 records; the mock's `reload`). The saved form carries its version and
 // `migrate` (the tab model's) brings an older one up; what is read back is repaired rather than discarded: a damaged record is dropped alone and the rest is kept. The old app has 36 stores that
 // were never versioned; this is not the 37th. What is not saved: the code of an action (it cannot survive a restart: the action comes back disabled, with its reason, S84), the origin of the
-// work (a hint, P5), a toast (a restored record raises none) and the progress of work that was running (it is unknown now).
+// work (a hint, P5), its diagnostics (`details`: they may hold secrets), a toast (a restored record raises none) and the progress of work that was running (it is unknown now).
 
 /** The steps from every older version, keyed by the version they start from. Empty at version 1: the first release has nothing to migrate from. */
 export const MIGRATIONS: Readonly<Record<number, Migration>> = Object.freeze({});
@@ -25,7 +34,12 @@ const KINDS: readonly ActionKind[] = ['cancel', 'retry', 'open', 'custom'];
 const FOLDS: readonly FoldKind[] = ['', 'group', 'repeat', 'key', 'rate'];
 
 /** What the session saves: the records newest first, at most the history, and the mutes that have not ended. */
-export function serialiseNotices(records: readonly PersistedRecord[], muted: ReadonlyMap<string, number>, now: number, history: number = LIMITS.history): PersistedNotices {
+export function serialiseNotices(
+  records: readonly PersistedRecord[],
+  muted: ReadonlyMap<string, number>,
+  now: number,
+  history: number = LIMITS.history,
+): PersistedNotices {
   return {
     version: NOTICES_VERSION,
     records: records.slice(0, history),
@@ -46,11 +60,23 @@ export type RestoreOptions = {
 };
 
 export type RestoreResult =
-  | { readonly ok: true; readonly records: readonly PersistedRecord[]; readonly muted: Readonly<Record<string, number>>; /** Something was dropped or fixed. */ readonly repaired: boolean; readonly problems: readonly string[] }
-  | { readonly ok: false; readonly reason: 'missing' | 'unreadable' | 'foreign-version'; readonly detail: string };
+  | {
+      readonly ok: true;
+      readonly records: readonly PersistedRecord[];
+      readonly muted: Readonly<Record<string, number>>;
+      /** Something was dropped or fixed. */ readonly repaired: boolean;
+      readonly problems: readonly string[];
+    }
+  | {
+      readonly ok: false;
+      readonly reason: 'missing' | 'unreadable' | 'foreign-version';
+      readonly detail: string;
+    };
 
-const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
-const whole = (value: unknown): number => (typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : 1);
+const finite = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+const whole = (value: unknown): number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : 1;
 
 /** One saved action, read; `undefined` when it cannot be. The code of an action is not saved, so a command of code reads back as data with nothing behind it. */
 function readAction(entry: unknown): PersistedAction | undefined {
@@ -66,11 +92,15 @@ function readAction(entry: unknown): PersistedAction | undefined {
 
   const route = entry.route === undefined ? undefined : normaliseRoute(entry.route);
   const command = entry.command === undefined ? undefined : commandOf(entry.command);
-  if ((entry.route !== undefined && route === undefined) || (entry.command !== undefined && command === undefined)) {
+  if (
+    (entry.route !== undefined && route === undefined) ||
+    (entry.command !== undefined && command === undefined)
+  ) {
     return undefined;
   }
 
-  const reveal = route !== undefined && entry.reveal !== undefined ? strictJson(entry.reveal) : undefined;
+  const reveal =
+    route !== undefined && entry.reveal !== undefined ? strictJson(entry.reveal) : undefined;
   const icon = line(entry.icon, 64);
   const disabled = line(entry.disabled, 80);
   return {
@@ -113,7 +143,7 @@ function readRecord(entry: unknown, note: (why: string) => void): PersistedRecor
     return undefined;
   }
 
-  const title = line(entry.title, LIMITS.title);
+  const title = name(entry.title, LIMITS.title);
   if (title === '') {
     note('has no title');
     return undefined;
@@ -128,15 +158,30 @@ function readRecord(entry: unknown, note: (why: string) => void): PersistedRecor
   const updatedAt = finite(entry.updatedAt) ? entry.updatedAt : createdAt;
   const startedAt = finite(entry.startedAt) ? entry.startedAt : undefined;
   const ended = finite(entry.finishedAt) ? entry.finishedAt : undefined;
-  const raised = isObject(entry) && typeof entry.raised === 'string' ? normSeverity(entry.raised, 'info') : undefined;
+  const raised =
+    isObject(entry) && typeof entry.raised === 'string'
+      ? normSeverity(entry.raised, 'info')
+      : undefined;
   const wasActive = isActive(state);
   const finalState = wasActive ? 'unknown' : state;
-  const target = isPlainObject(entry.target) && typeof entry.target.label === 'string' && line(entry.target.label, 60) !== ''
-    ? { label: line(entry.target.label, 60), kind: line(entry.target.kind, 24).toLowerCase(), ...(entry.target.route === undefined || normaliseRoute(entry.target.route) === undefined ? {} : { route: normaliseRoute(entry.target.route) }), ...(entry.target.removed === true ? { removed: true } : {}) }
-    : undefined;
+  const target =
+    isPlainObject(entry.target) &&
+    typeof entry.target.label === 'string' &&
+    name(entry.target.label, 60) !== ''
+      ? {
+          label: name(entry.target.label, 60),
+          kind: line(entry.target.kind, 24).toLowerCase(),
+          ...(entry.target.route === undefined || normaliseRoute(entry.target.route) === undefined
+            ? {}
+            : { route: normaliseRoute(entry.target.route) }),
+          ...(entry.target.removed === true ? { removed: true } : {}),
+        }
+      : undefined;
   const actions: PersistedAction[] = [];
   const ids = new Set<string>();
-  for (const candidate of Array.isArray(entry.actions) ? (entry.actions as readonly unknown[]) : []) {
+  for (const candidate of Array.isArray(entry.actions)
+    ? (entry.actions as readonly unknown[])
+    : []) {
     const action = readAction(candidate);
     if (action !== undefined && !ids.has(action.id) && actions.length < LIMITS.actions) {
       ids.add(action.id);
@@ -150,12 +195,13 @@ function readRecord(entry: unknown, note: (why: string) => void): PersistedRecor
     kind,
     source: normSource(entry.source),
     initiator: entry.initiator === 'user' ? 'user' : 'system',
-    severity: wasActive ? maxSeverity('warning', raised ?? 'info') : deriveSeverity(kind, finalState, posted, raised),
+    severity: wasActive
+      ? maxSeverity('warning', raised ?? 'info')
+      : deriveSeverity(kind, finalState, posted, raised),
     state: finalState,
     title,
-    doneTitle: line(entry.doneTitle, LIMITS.title),
+    doneTitle: name(entry.doneTitle, LIMITS.title),
     detail: line(entry.detail, LIMITS.detail),
-    details: block(entry.details, LIMITS.storedDetails),
     ...(target === undefined ? {} : { target }),
     fields: normFields(entry.fields),
     actions,
@@ -164,7 +210,11 @@ function readRecord(entry: unknown, note: (why: string) => void): PersistedRecor
     attempt: whole(entry.attempt),
     createdAt,
     ...(startedAt === undefined ? {} : { startedAt }),
-    ...(wasActive ? { finishedAt: Math.max(updatedAt, startedAt ?? 0) } : ended === undefined ? {} : { finishedAt: ended }),
+    ...(wasActive
+      ? { finishedAt: Math.max(updatedAt, startedAt ?? 0) }
+      : ended === undefined
+        ? {}
+        : { finishedAt: ended }),
     updatedAt,
     read: wasActive ? false : entry.read === true,
     ...(raised === undefined ? {} : { raised }),
@@ -177,7 +227,10 @@ function readRecord(entry: unknown, note: (why: string) => void): PersistedRecor
  * beyond its bound, is dropped; a mute that ended is dropped. Only as many entries as could ever be kept are read.
  */
 export function restoreNotices(raw: unknown, options: RestoreOptions): RestoreResult {
-  const migrated = migrate(raw, { current: options.current ?? NOTICES_VERSION, steps: options.steps ?? MIGRATIONS });
+  const migrated = migrate(raw, {
+    current: options.current ?? NOTICES_VERSION,
+    steps: options.steps ?? MIGRATIONS,
+  });
   if (!migrated.ok) {
     return migrated;
   }
@@ -213,7 +266,9 @@ export function restoreNotices(raw: unknown, options: RestoreOptions): RestoreRe
       kept.push(read);
     });
     if (entries.length > history * READ_FACTOR) {
-      problems.push(`there were more than ${String(history * READ_FACTOR)} records: the rest were not read`);
+      problems.push(
+        `there were more than ${String(history * READ_FACTOR)} records: the rest were not read`,
+      );
     }
 
     if (expired > 0) {
@@ -231,12 +286,24 @@ export function restoreNotices(raw: unknown, options: RestoreOptions): RestoreRe
   if (isPlainObject(saved)) {
     let count = 0;
     for (const [source, until] of Object.entries(saved)) {
-      if (count < MUTES && source !== '' && source.length <= LIMITS.source && finite(until) && until > options.now) {
+      if (
+        count < MUTES &&
+        source !== '' &&
+        source.length <= LIMITS.source &&
+        finite(until) &&
+        until > options.now
+      ) {
         muted[source] = until;
         count += 1;
       }
     }
   }
 
-  return { ok: true, records: Object.freeze(kept.slice(0, history)), muted: Object.freeze(muted), repaired: problems.length > 0, problems };
+  return {
+    ok: true,
+    records: Object.freeze(kept.slice(0, history)),
+    muted: Object.freeze(muted),
+    repaired: problems.length > 0,
+    problems,
+  };
 }

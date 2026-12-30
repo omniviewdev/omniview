@@ -30,18 +30,22 @@ const (
 
 var errInventoryCatalogChanged = resourcev2.NewError(scopeCodeResetRequired, "Inventory catalog content changed without a new revision.")
 
+// errCatalogSuperseded says that a read which began later has bound something else.
+var errCatalogSuperseded = resourcev2.NewError(scopeCodeResetRequired, "The catalog changed while this was read.")
+
 func (c *controller) admitEnumerationCatalog(ctx context.Context, pluginID string, provider ResourceProvider, generation *pluginState, request resourcev2.EnumerateRequest, run *inventorySearchRun) (context.Context, resourcev2.ResourceType, error) {
 	target := request.Target
 	if run == nil {
 		return c.admitOperationCatalog(ctx, pluginID, provider, generation, target.Route, target.Authority, target.Provider, request)
 	}
-	catalog, err := provider.Catalog(ctx, resourcev2.CatalogRequest{Route: target.Route, Refresh: false})
+	defer c.beginCatalogRead()()
+	catalog, read, err := c.askCatalog(ctx, provider, resourcev2.CatalogRequest{Route: target.Route, Refresh: false})
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
 	expectedCatalog := &run.scope.key.catalog
 	if run.proof == nil || catalog.Revision != expectedCatalog.revision {
-		return c.admitFetchedOperationCatalog(ctx, pluginID, generation, target.Route, catalog, target.Authority, target.Provider, request, expectedCatalog)
+		return c.admitFetchedOperationCatalog(ctx, pluginID, generation, target.Route, catalog, read, target.Authority, target.Provider, request, expectedCatalog)
 	}
 	if err = checkObservedCatalog(ctx, pluginID, target.Route, catalog); err != nil {
 		return ctx, resourcev2.ResourceType{}, err
@@ -51,15 +55,21 @@ func (c *controller) admitEnumerationCatalog(ctx context.Context, pluginID strin
 	}
 	if digest, ok := inventoryCatalogFingerprint(catalog); !ok || digest != run.proof.digest {
 		// An equal revision is not proof of an equal catalog. Validate the new
-		// answer, but never use it to dispatch a page of the old plan.
-		return ctx, resourcev2.ResourceType{}, rejectChangedInventoryCatalog(catalog)
+		// answer and hold it, but never use it to dispatch a page of the old plan.
+		if err = resourcev2.ValidateCatalog(catalog); err != nil {
+			return ctx, resourcev2.ResourceType{}, errors.Join(errInventoryCatalogChanged, err)
+		}
+		c.observeReadCatalog(ctx, pluginID, target.Route, captureCatalogAdmission(ctx, generation), catalog, read)
+		// Neither the revision nor the binding says that what is held is other.
+		c.heldChanged()
+		return ctx, resourcev2.ResourceType{}, errInventoryCatalogChanged
 	}
 	current, err := c.inventoryCatalogAuthorityCurrent(ctx, generation, run)
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
 	if !current {
-		return c.admitFetchedOperationCatalog(ctx, pluginID, generation, target.Route, catalog, target.Authority, target.Provider, request, expectedCatalog)
+		return c.admitFetchedOperationCatalog(ctx, pluginID, generation, target.Route, catalog, read, target.Authority, target.Provider, request, expectedCatalog)
 	}
 
 	// The complete catalog was validated when the plan was admitted. SDK
@@ -76,13 +86,6 @@ func (c *controller) admitEnumerationCatalog(ctx context.Context, pluginID strin
 		return ctx, resourcev2.ResourceType{}, err
 	}
 	return resourcev2.WithCatalogRevision(ctx, catalog.Revision), descriptor, nil
-}
-
-func rejectChangedInventoryCatalog(catalog resourcev2.Catalog) error {
-	if err := resourcev2.ValidateCatalog(catalog); err != nil {
-		return errors.Join(errInventoryCatalogChanged, err)
-	}
-	return errInventoryCatalogChanged
 }
 
 func (c *controller) inventoryCatalogAuthorityCurrent(ctx context.Context, generation *pluginState, run *inventorySearchRun) (bool, error) {
@@ -171,13 +174,22 @@ func (s *inventoryCatalogDigest) visit(v reflect.Value, depth int) bool {
 		s.present(v.Bool())
 	case reflect.Float64:
 		s.word(math.Float64bits(v.Float()))
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		s.word(uint64(v.Int())) //nolint:gosec // The bits of the value, not a quantity: a negative number hashes as its two's complement.
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		s.word(v.Uint())
 	case reflect.Pointer:
 		return !s.present(!v.IsNil()) || s.visit(v.Elem(), depth+1)
 	case reflect.Slice:
 		return !s.present(!v.IsNil()) || s.sequence(v, depth+1)
 	case reflect.Struct:
 		for i := range v.NumField() {
-			if !s.visit(v.Field(i), depth+1) {
+			field := v.Field(i)
+			if field.IsZero() && unchargedWhenUnset(v.Type(), v.Type().Field(i).Name) {
+				s.word(0)
+				continue
+			}
+			if !s.visit(field, depth+1) {
 				return false
 			}
 		}
@@ -187,6 +199,21 @@ func (s *inventoryCatalogDigest) visit(v reflect.Value, depth int) bool {
 		return false
 	}
 	return true
+}
+
+// unchargedWhenUnset names the catalog members that SDK v0.59.0 and later added. Unset, each is proved by one presence word
+// and charges no node, so a catalog that does not use them costs what it cost before them; set, it is visited like any other
+// member. A member that a later SDK adds to a catalog belongs here too.
+func unchargedWhenUnset(owner reflect.Type, member string) bool {
+	switch owner {
+	case reflect.TypeFor[resourcev2.Catalog]():
+		return member == "Dropped" || member == "Unread"
+	case reflect.TypeFor[resourcev2.ResourceType]():
+		return member == "ShortNames" || member == "Categories" || member == "Keywords" || member == "Presentation" || member == "AgentValues" || member == "DeletesContents" || member == "Plural"
+	case reflect.TypeFor[resourcev2.Capability]():
+		return member == "DryRun" || member == "Patch"
+	}
+	return false
 }
 
 func (s *inventoryCatalogDigest) present(present bool) bool {

@@ -4,8 +4,10 @@ package devsession
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strconv"
 	"unsafe"
@@ -37,6 +39,59 @@ func darwinStartIdentity(pid int) (string, error) {
 		return "", fmt.Errorf("%w: Darwin start time unavailable", ErrUnsupportedIdentity)
 	}
 	return "darwin:" + strconv.FormatInt(start.Sec, 10) + ":" + strconv.FormatInt(int64(start.Usec), 10), nil
+}
+
+func processStartIdentity(pid int) (string, error) {
+	return darwinStartIdentity(pid)
+}
+
+func awaitProcessEnd(ctx context.Context, pid int, start string) error {
+	queue, err := unix.Kqueue()
+	if err != nil {
+		return fmt.Errorf("watch process: %w", err)
+	}
+	defer unix.Close(queue)
+	// Closing the write end wakes the wait when ctx ends.
+	ended, wake, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer ended.Close()
+	defer wake.Close()
+	var exit, cancelled unix.Kevent_t
+	unix.SetKevent(&exit, pid, unix.EVFILT_PROC, unix.EV_ADD)
+	exit.Fflags = unix.NOTE_EXIT
+	unix.SetKevent(&cancelled, int(ended.Fd()), unix.EVFILT_READ, unix.EV_ADD)
+	_, err = unix.Kevent(queue, []unix.Kevent_t{exit, cancelled}, nil, nil)
+	if errors.Is(err, unix.ESRCH) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("watch process: %w", err)
+	}
+	// The watch is of one process from here on, so a start read now says whether it is the recorded one.
+	current, err := darwinStartIdentity(pid)
+	if errors.Is(err, ErrProcessGone) || (err == nil && current != start) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	stop := context.AfterFunc(ctx, func() { _ = wake.Close() })
+	defer stop()
+	events := make([]unix.Kevent_t, 1)
+	for {
+		if _, err = unix.Kevent(queue, nil, events, nil); errors.Is(err, unix.EINTR) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("watch process: %w", err)
+		}
+		if events[0].Filter == unix.EVFILT_PROC {
+			return nil
+		}
+		return ctx.Err()
+	}
 }
 
 func inspectProcess(pid int) (string, string, error) {

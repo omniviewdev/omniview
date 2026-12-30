@@ -84,7 +84,7 @@ func TestHostEnvironmentIsReadByNoPluginNoAgentNoAutomationAndNoOtherWindow(t *t
 		{"a window the host did not create: a page of a browser or a session of the audit gateway", w.browser},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			source := &askedOf{HostSource: accesstest.Hosted(hostedEnvironment, hostedType)}
+			source := &askedOf{HostSource: accesstest.Hosted(hostedEnvironment, hostedType, "omniview/credential", "omniview/issuer")}
 			policy := access.New(estate(), access.WithAgents(accesstest.NewAgents(agentSession, key("p1", "a"))), access.WithHost(source), access.WithHostWindows(w))
 
 			named, err := policy.Reach(t.Context(), tc.caller, targets(access.HostKey()))

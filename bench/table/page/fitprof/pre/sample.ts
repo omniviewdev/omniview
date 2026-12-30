@@ -35,7 +35,10 @@ export type ColumnSample = {
 };
 
 /** The row indexes to measure, each once, in ascending order: the head, the tail and the window of rows in view. */
-export function sampleIndexes(count: number, visible?: { readonly first: number; readonly last: number }): number[] {
+export function sampleIndexes(
+  count: number,
+  visible?: { readonly first: number; readonly last: number },
+): number[] {
   if (count <= 0) {
     return [];
   }
@@ -50,7 +53,11 @@ export function sampleIndexes(count: number, visible?: { readonly first: number;
   }
 
   if (visible !== undefined) {
-    for (let index = Math.max(0, visible.first); index <= Math.min(count - 1, visible.last); index += 1) {
+    for (
+      let index = Math.max(0, visible.first);
+      index <= Math.min(count - 1, visible.last);
+      index += 1
+    ) {
       wanted.add(index);
     }
   }
@@ -110,13 +117,21 @@ export function measureSample<TRow>(
 }
 
 /** A width that was measured is only ever replaced by a larger one: a column does not shrink and grow while the user scrolls. */
-export function mergeSamples(previous: ReadonlyMap<string, ColumnSample> | undefined, next: ReadonlyMap<string, ColumnSample>): Map<string, ColumnSample> {
+export function mergeSamples(
+  previous: ReadonlyMap<string, ColumnSample> | undefined,
+  next: ReadonlyMap<string, ColumnSample>,
+): Map<string, ColumnSample> {
   const merged = new Map<string, ColumnSample>();
   for (const [id, sample] of next) {
     const before = previous?.get(id);
     merged.set(
       id,
-      before === undefined ? sample : { textWidth: Math.max(before.textWidth, sample.textWidth), tailWidth: Math.max(before.tailWidth, sample.tailWidth) },
+      before === undefined
+        ? sample
+        : {
+            textWidth: Math.max(before.textWidth, sample.textWidth),
+            tailWidth: Math.max(before.tailWidth, sample.tailWidth),
+          },
     );
   }
 
@@ -133,8 +148,15 @@ export type MeasuringContext = {
  * A measurer over a canvas context, with the CSS font of each face. Widths are rounded up to whole pixels (a column never gets one pixel
  * too few), and a width is remembered per face and string.
  */
-export function createTextMeasurer(fonts: Readonly<Record<FitFont, string>>, context: MeasuringContext): TextMeasurer {
-  const remembered: Record<FitFont, Map<string, number>> = { text: new Map(), small: new Map(), mono: new Map() };
+export function createTextMeasurer(
+  fonts: Readonly<Record<FitFont, string>>,
+  context: MeasuringContext,
+): TextMeasurer {
+  const remembered: Record<FitFont, Map<string, number>> = {
+    text: new Map(),
+    small: new Map(),
+    mono: new Map(),
+  };
   return (text, font) => {
     const cache = remembered[font];
     let width = cache.get(text);

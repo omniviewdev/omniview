@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 )
 
@@ -103,7 +104,7 @@ func signIns(issuer *signingIssuerFake, inventory credential.Inventory) *IssuedC
 			}
 			return credentialProcess{issuer: issuer, declarations: inventory}, true
 		},
-		bound: boundDiscovery, signIns: make(map[string]*signIn), signInsOf: make(map[signInKey]*signIn),
+		bound: boundDiscovery, cache: credentialhost.NewLeaseCache(nil, nil), signIns: make(map[string]*signIn), signInsOf: make(map[signInKey]*signIn),
 	}
 }
 

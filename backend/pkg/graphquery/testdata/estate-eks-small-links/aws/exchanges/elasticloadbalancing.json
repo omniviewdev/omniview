@@ -1,0 +1,74 @@
+[
+  {
+    "service": "elasticloadbalancing",
+    "region": "eu-west-1",
+    "operation": "DescribeListenerCertificates",
+    "origin": "handwritten",
+    "note": "the AWS plugin at G5b PR 10 asks for the certificates of each secure listener; the fixture was recorded before it did. The answer repeats the certificates that the recorded DescribeListeners response gives the listener, with the flag that marks the default one.",
+    "request": {
+      "method": "POST",
+      "path": "/",
+      "contentType": "application/x-www-form-urlencoded",
+      "body": [
+        "Action=DescribeListenerCertificates&",
+        "ListenerArn=arn%3Aaws%3Aelasticloadbalancing%3Aeu-west-1%3A111122223333%3Alistener%2Fapp%2Fk8s-bare-9f8e7d6c5b%2F6d1e4a2b7c9f3a85%2F0a9b8c7d6e5f4a3b&",
+        "Version=2015-12-01"
+      ]
+    },
+    "response": {
+      "status": 200,
+      "contentType": "application/xml",
+      "body": [
+        "<DescribeListenerCertificatesResponse xmlns=\"https://elasticloadbalancing.amazonaws.com/doc/2015-12-01/\">",
+        "<DescribeListenerCertificatesResult>",
+        "<Certificates>",
+        "<member>",
+        "<CertificateArn>arn:aws:acm:eu-west-1:111122223333:certificate/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee</CertificateArn>",
+        "<IsDefault>true</IsDefault>",
+        "</member>",
+        "</Certificates>",
+        "</DescribeListenerCertificatesResult>",
+        "<ResponseMetadata><RequestId>11111111-1111-4111-8111-111111111111</RequestId></ResponseMetadata>",
+        "</DescribeListenerCertificatesResponse>"
+      ]
+    }
+  },
+  {
+    "service": "elasticloadbalancing",
+    "region": "eu-west-1",
+    "operation": "DescribeListenerCertificates",
+    "origin": "handwritten",
+    "note": "as the bare listener's: the shared listener has the two certificates that the recorded DescribeListeners response gives it, and the first is the default one.",
+    "request": {
+      "method": "POST",
+      "path": "/",
+      "contentType": "application/x-www-form-urlencoded",
+      "body": [
+        "Action=DescribeListenerCertificates&",
+        "ListenerArn=arn%3Aaws%3Aelasticloadbalancing%3Aeu-west-1%3A111122223333%3Alistener%2Fapp%2Fk8s-shared-0a1b2c3d4e%2F50dc6c495c0c9188%2Ff2f7dc8efc522ab2&",
+        "Version=2015-12-01"
+      ]
+    },
+    "response": {
+      "status": 200,
+      "contentType": "application/xml",
+      "body": [
+        "<DescribeListenerCertificatesResponse xmlns=\"https://elasticloadbalancing.amazonaws.com/doc/2015-12-01/\">",
+        "<DescribeListenerCertificatesResult>",
+        "<Certificates>",
+        "<member>",
+        "<CertificateArn>arn:aws:acm:eu-west-1:111122223333:certificate/11111111-2222-3333-4444-555555555555</CertificateArn>",
+        "<IsDefault>true</IsDefault>",
+        "</member>",
+        "<member>",
+        "<CertificateArn>arn:aws:acm:eu-west-1:111122223333:certificate/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee</CertificateArn>",
+        "<IsDefault>false</IsDefault>",
+        "</member>",
+        "</Certificates>",
+        "</DescribeListenerCertificatesResult>",
+        "<ResponseMetadata><RequestId>11111111-1111-4111-8111-111111111111</RequestId></ResponseMetadata>",
+        "</DescribeListenerCertificatesResponse>"
+      ]
+    }
+  }
+]

@@ -21,7 +21,17 @@ const NEEDS_WORK = /[\u0000-\u001f"\\\u2028\u2029\ud800-\udfff]/;
 const isSurrogate = (unit: number): boolean => unit >= 0xd800 && unit <= 0xdfff;
 
 /** How Go writes the characters that have a short escape: the quote, the backslash, five of the control characters, and the two line separators. The other control characters are `\u00` and two lower-case hex digits. */
-const SHORT: Partial<Record<number, string>> = { 0x22: '\\"', 0x5c: '\\\\', 0x08: '\\b', 0x09: '\\t', 0x0a: '\\n', 0x0c: '\\f', 0x0d: '\\r', 0x2028: '\\u2028', 0x2029: '\\u2029' };
+const SHORT: Partial<Record<number, string>> = {
+  0x22: '\\"',
+  0x5c: '\\\\',
+  0x08: '\\b',
+  0x09: '\\t',
+  0x0a: '\\n',
+  0x0c: '\\f',
+  0x0d: '\\r',
+  0x2028: '\\u2028',
+  0x2029: '\\u2029',
+};
 
 /** Text as a JSON string, as Go writes it, or `undefined` for text with no UTF-8 form. */
 function quoted(text: string): string | undefined {
@@ -45,7 +55,8 @@ function quoted(text: string): string | undefined {
       continue;
     }
 
-    const escape = SHORT[unit] ?? (unit < 0x20 ? `\\u00${unit.toString(16).padStart(2, '0')}` : undefined);
+    const escape =
+      SHORT[unit] ?? (unit < 0x20 ? `\\u00${unit.toString(16).padStart(2, '0')}` : undefined);
     if (escape !== undefined) {
       out += text.slice(from, at) + escape;
       from = at + 1;
@@ -74,7 +85,7 @@ function compareText(a: string, b: string): number {
 }
 
 /** The scope in order of dimension, or `undefined` when a dimension is named twice. The scope given is not changed. */
-function orderedScope(scope: readonly ScopeEntry[]): readonly ScopeEntry[] | undefined {
+export function orderedScope(scope: readonly ScopeEntry[]): readonly ScopeEntry[] | undefined {
   // The usual scope is in order already, and one pass proves it: strictly ascending dimensions are in order and never repeat.
   let ascending = true;
   for (let at = 1; at < scope.length && ascending; at += 1) {
@@ -110,7 +121,13 @@ export function addressKey(address: ResourceAddress): string | undefined {
   const second = quoted(authority);
   const third = quoted(type);
   const last = quoted(id);
-  if (ordered === undefined || first === undefined || second === undefined || third === undefined || last === undefined) {
+  if (
+    ordered === undefined ||
+    first === undefined ||
+    second === undefined ||
+    third === undefined ||
+    last === undefined
+  ) {
     return undefined;
   }
 
@@ -133,7 +150,8 @@ export function addressKey(address: ResourceAddress): string | undefined {
 const KEY_LIMIT = 8 * 1024;
 const PART_LIMIT = 512;
 
-const isPart = (value: unknown): value is string => typeof value === 'string' && value.length <= PART_LIMIT;
+const isPart = (value: unknown): value is string =>
+  typeof value === 'string' && value.length <= PART_LIMIT;
 
 /** The address a key names, or `undefined` for text that is not a key the host writes: another version, another shape, a part that is too long, or anything but the exact bytes `addressKey` writes for the address it names. */
 export function addressOfKey(text: string): ResourceAddress | undefined {
@@ -153,7 +171,13 @@ export function addressOfKey(text: string): ResourceAddress | undefined {
   }
 
   const [, provider, authority, type, pairs, id]: unknown[] = value;
-  if (!isPart(provider) || !isPart(authority) || !isPart(type) || !isPart(id) || !Array.isArray(pairs)) {
+  if (
+    !isPart(provider) ||
+    !isPart(authority) ||
+    !isPart(type) ||
+    !isPart(id) ||
+    !Array.isArray(pairs)
+  ) {
     return undefined;
   }
 

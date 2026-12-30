@@ -113,6 +113,7 @@ export const iconTags: Partial<Record<IconName, readonly string[]>> = {
   package: ['bundle', 'box', 'module'],
   paintbrush: ['style', 'appearance', 'theme', 'color', 'paint'],
   'panel-bottom': ['drawer', 'terminal', 'pane'],
+  'panel-left': ['sidebar', 'navigation', 'collapse'],
   'panel-right-open': ['sidebar', 'inspector', 'drawer'],
   paste: ['clipboard', 'insert'],
   pause: ['halt', 'wait'],

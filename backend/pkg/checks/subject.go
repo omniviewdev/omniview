@@ -2,6 +2,7 @@ package checks
 
 import (
 	"context"
+	"time"
 
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -37,12 +38,19 @@ type Subject struct {
 	Reference resourcev2.ResourceReference
 	// Version changes if and only if the facts the engine can read changed.
 	Version uint64
+	// Revision is the provider's version of the object, opaque; for a provider that has none it is a mark of the facts,
+	// which differs where they do. Empty where neither is known. Read is when the
+	// object was taken in at that version.
+	Revision string
+	Read     time.Time
 	// BodyRevision is opaque and changes when the body did.
 	BodyRevision string
 	// Sensitive says that the type of the object may hold secrets, such as
 	// credentials. A check can read neither the body of such a subject nor keep
 	// the evidence of it, whatever the check asks for: self.body is forbidden.
 	Sensitive bool
+	// Created is when the object was made, and zero where its source does not say.
+	Created time.Time
 	// Facts reads the facts of the object. A nil Facts is a subject without any.
 	Facts FactReader
 	// Body reads the body of the object. It is called only by a check that needs

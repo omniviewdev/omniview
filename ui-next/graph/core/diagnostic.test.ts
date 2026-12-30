@@ -1,13 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { markersOf, normalised, utf16Column } from './diagnostic';
+import { inWhole, markersOf, normalised, rawOffset, utf16Column } from './diagnostic';
 
 // Where a refusal points, in the editor's columns: the history counts code points from one and the editor counts UTF-16 units from one. Each test names a text the two count differently, or the same.
 
-const refused = (line: number, column: number, message = 'Unexpected character.') => ({ message, line, column });
+const refused = (line: number, column: number, message = 'Unexpected character.') => ({
+  message,
+  line,
+  column,
+});
 
 /** The text of the line up to a marker's start and what it covers, to read a marker as a person would: the characters it is over. */
-const covered = (text: string, marker: { readonly startLineNumber: number; readonly startColumn: number; readonly endColumn?: number | undefined }): string =>
-  (normalised(text).split('\n')[marker.startLineNumber - 1] ?? '').slice(marker.startColumn - 1, (marker.endColumn ?? marker.startColumn + 1) - 1);
+const covered = (
+  text: string,
+  marker: {
+    readonly startLineNumber: number;
+    readonly startColumn: number;
+    readonly endColumn?: number | undefined;
+  },
+): string =>
+  (normalised(text).split('\n')[marker.startLineNumber - 1] ?? '').slice(
+    marker.startColumn - 1,
+    (marker.endColumn ?? marker.startColumn + 1) - 1,
+  );
 
 describe('the text that is sent', () => {
   it('has a line feed for every line break: a pair and a lone carriage return too, so the lines are the lines the history counts', () => {
@@ -38,7 +52,13 @@ describe('the markers of a refusal', () => {
     const [marker, ...more] = markersOf(refused(1, 18), text);
 
     expect(more).toEqual([]);
-    expect(marker).toMatchObject({ startLineNumber: 1, startColumn: 18, endColumn: 19, severity: 'error', message: 'Unexpected character.' });
+    expect(marker).toMatchObject({
+      startLineNumber: 1,
+      startColumn: 18,
+      endColumn: 19,
+      severity: 'error',
+      message: 'Unexpected character.',
+    });
     expect(covered(text, marker ?? { startLineNumber: 0, startColumn: 0 })).toBe('R');
   });
 
@@ -51,7 +71,7 @@ describe('the markers of a refusal', () => {
   });
 
   it('move to the right of each character outside the basic plane that comes before the fault on its line, and are over that character when it is the fault', () => {
-    const before = 'MATCH (n) WHERE n.name = \'😀😀\' AND ';
+    const before = "MATCH (n) WHERE n.name = '😀😀' AND ";
     const text = `${before}¤`;
     // The code point of the fault is counted with each emoji as one, and the editor counts each as two units.
     const [marker] = markersOf(refused(1, Array.from(before).length + 1), text);
@@ -59,7 +79,10 @@ describe('the markers of a refusal', () => {
     expect(marker?.startColumn).toBe(before.length + 1);
     expect(covered(text, marker ?? { startLineNumber: 0, startColumn: 0 })).toBe('¤');
 
-    const [onEmoji] = markersOf(refused(1, Array.from('MATCH (n) WHERE n.name = \'').length + 1), text);
+    const [onEmoji] = markersOf(
+      refused(1, Array.from("MATCH (n) WHERE n.name = '").length + 1),
+      text,
+    );
     expect(onEmoji?.endColumn).toBe((onEmoji?.startColumn ?? 0) + 2);
     expect(covered(text, onEmoji ?? { startLineNumber: 0, startColumn: 0 })).toBe('😀');
   });
@@ -90,7 +113,10 @@ describe('the markers of a refusal', () => {
   });
 
   it('are over a line that is empty', () => {
-    expect(markersOf(refused(2, 1), 'MATCH (n)\n')[0]).toMatchObject({ startLineNumber: 2, startColumn: 1 });
+    expect(markersOf(refused(2, 1), 'MATCH (n)\n')[0]).toMatchObject({
+      startLineNumber: 2,
+      startColumn: 1,
+    });
   });
 
   it('are at the line of the text and the column of the character on that line however long the line is: an editor that wraps the line draws the marker under the same character', () => {
@@ -110,5 +136,59 @@ describe('the markers of a refusal', () => {
 
     expect(marker).toMatchObject({ startLineNumber: 2, startColumn: 9 });
     expect(covered(text, marker ?? { startLineNumber: 0, startColumn: 0 })).toBe('.');
+  });
+});
+
+describe('an offset of the text as it is sent, in the text as it is written', () => {
+  it('counts a line break of two characters as one, and any other character as itself', () => {
+    const text = 'a\r\nb\rc\nd😀e';
+    for (let offset = 0; offset <= normalised(text).length; offset += 1) {
+      const at = rawOffset(text, offset);
+      expect(normalised(text.slice(0, at)).length, `offset ${offset}`).toBe(offset);
+    }
+
+    expect(rawOffset(text, 99)).toBe(text.length);
+  });
+});
+
+describe('a refusal of a part of the text, said of the text', () => {
+  const whole = 'RETURN 1;\n  😀 RETURN oops';
+  const within = { text: whole, start: whole.indexOf('RETURN oops') };
+
+  it('moves a place on the first line of the part by where the part starts on its line, in code points, and a place on a later line by the lines above it only', () => {
+    expect(inWhole({ message: 'm', line: 1, column: 8 }, within)).toMatchObject({
+      line: 2,
+      column: 8 + 4,
+    });
+    expect(inWhole({ message: 'm', line: 3, column: 8 }, within)).toMatchObject({
+      line: 4,
+      column: 8,
+    });
+  });
+
+  it('moves the end of a span as it moves the start, and leaves a column that is none and a diagnostic with no line', () => {
+    expect(
+      inWhole({ message: 'm', line: 1, column: 8, endLine: 1, endColumn: 12 }, within),
+    ).toMatchObject({ line: 2, column: 12, endLine: 2, endColumn: 16 });
+    expect(inWhole({ message: 'm', line: 1, column: 0 }, within)).toMatchObject({
+      line: 2,
+      column: 0,
+    });
+    expect(inWhole({ message: 'm', line: 0, column: 0 }, within)).toEqual({
+      message: 'm',
+      line: 0,
+      column: 0,
+    });
+  });
+
+  it('is marked where the part is in the text: the marker covers the same characters as the part’s own', () => {
+    const [marker] = markersOf(inWhole({ message: 'm', line: 1, column: 8 }, within), whole);
+    expect(covered(whole, marker ?? { startLineNumber: 0, startColumn: 0 })).toBe('o');
+  });
+
+  it('is the diagnostic as it is for a part that starts the text', () => {
+    expect(
+      inWhole({ message: 'm', line: 1, column: 4 }, { text: 'RETURN 1', start: 0 }),
+    ).toMatchObject({ line: 1, column: 4 });
   });
 });

@@ -23,6 +23,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v2/logs"
 )
 
@@ -64,6 +65,8 @@ type Controller interface {
 	AckLines(ctx context.Context, pluginID, connectionID, sessionID string, seq uint64)
 	// RetireWindow closes the sessions of a window that is gone, as CloseSession closes one.
 	RetireWindow(window invocation.WindowIdentity)
+	// EndPage closes the sessions of a window whose page is over, and returns before the plugins have answered: the next page of the window waits for it.
+	EndPage(window invocation.WindowIdentity)
 	ReadResourceLogs(ctx context.Context, pluginID string, request HeadlessRequest) (*hostlogs.HeadlessResult, error)
 }
 
@@ -170,7 +173,7 @@ func (c *controller) OnPluginInit(pluginID string, _ config.PluginMeta) {
 	ctx, end := startOp(context.Background(), "logs.v2.OnPluginInit", attribute.String("plugin_id", pluginID))
 	var err error
 	defer end(&err)
-	c.logger.With(logging.Any("pluginID", pluginID)).Debugw(ctx, "OnPluginInit")
+	c.logger.Debug(ctx, "OnPluginInit", logging.Any("pluginID", pluginID))
 }
 
 // dispenseProvider takes the provider of contract v2 out of the backend.
@@ -191,7 +194,7 @@ func dispenseProvider(backend internaltypes.PluginBackend) (sdklogs.Provider, er
 }
 
 // OnPluginStart takes the plugin's provider, learns what it supports and opens its one stream. A plugin that is started again is retired first.
-func (c *controller) OnPluginStart(pluginID string, _ config.PluginMeta, backend internaltypes.PluginBackend) error {
+func (c *controller) OnPluginStart(pluginID string, meta config.PluginMeta, backend internaltypes.PluginBackend) error {
 	ctx, span := startSpan(context.Background(), "logs.v2.OnPluginStart")
 	defer span.End()
 	span.SetAttributes(attribute.String("plugin_id", pluginID))
@@ -209,7 +212,7 @@ func (c *controller) OnPluginStart(pluginID string, _ config.PluginMeta, backend
 	if err != nil {
 		telemetryutil.RecordError(span, err)
 		logger.Errorw(ctx, "log provider could not say what it supports", "errorClass", telemetryutil.ErrorClass(err))
-		return c.startFailed(pluginID, backend, err)
+		return c.startFailed(pluginID, meta, backend, err)
 	}
 	// Retire the previous generation before publishing its replacement: a plugin has one stream, and its sessions do not outlive it.
 	if stopErr := c.OnPluginStop(pluginID, config.PluginMeta{}); stopErr != nil {
@@ -223,7 +226,7 @@ func (c *controller) OnPluginStart(pluginID string, _ config.PluginMeta, backend
 		cancel()
 		telemetryutil.RecordError(span, err)
 		logger.Errorw(ctx, "error opening log stream", "errorClass", telemetryutil.ErrorClass(err))
-		return c.startFailed(pluginID, backend, err)
+		return c.startFailed(pluginID, meta, backend, err)
 	}
 	stream := &pluginStream{
 		id: pluginID, provider: provider, resources: resources, cancel: cancel, in: in, done: make(chan struct{}), down: false,
@@ -238,22 +241,27 @@ func (c *controller) OnPluginStart(pluginID string, _ config.PluginMeta, backend
 
 // startFailed is the answer to a start of contract v2 that failed after the plugin's provider was found. A plugin that serves contract v1 as well keeps its start: it runs as a plugin of contract v1, without this
 // controller, and whatever generation of v2 it had is retired. A plugin that serves only v2 has nothing to run as, and its start fails.
-func (c *controller) startFailed(pluginID string, backend internaltypes.PluginBackend, err error) error {
-	if !servesV1(backend) {
+func (c *controller) startFailed(pluginID string, meta config.PluginMeta, backend internaltypes.PluginBackend, err error) error {
+	if !servesV1(meta, backend) {
 		return err
 	}
 	c.retirePlugin(pluginID)
 	return nil
 }
 
-// servesV1 says whether the plugin registered contract v1 of the logs beside contract v2.
-func servesV1(backend internaltypes.PluginBackend) bool {
+// servesV1 says whether contract v1 of the logs runs beside contract v2: the host starts a capability only when the
+// manifest declares it and the process reports it, so v1 is a fallback only for a plugin that does both. A plugin
+// that reports `log` and does not declare it has no v1 running.
+func servesV1(meta config.PluginMeta, backend internaltypes.PluginBackend) bool {
+	if !slices.Contains(meta.Capabilities, capability.Log.String()) {
+		return false
+	}
 	detector, ok := backend.(internaltypes.CapabilityDetector)
 	if !ok {
 		return false
 	}
 	capabilities, err := detector.DetectCapabilities()
-	return err == nil && slices.Contains(capabilities, sdktypes.CapabilityLog.String())
+	return err == nil && slices.Contains(capabilities, capability.Log.String())
 }
 
 // OnPluginStop retires the plugin: its stream ends and its sessions leave the index.
@@ -261,7 +269,7 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	ctx, end := startOp(context.Background(), "logs.v2.OnPluginStop", attribute.String("plugin_id", pluginID))
 	var err error
 	defer end(&err)
-	c.logger.With(logging.Any("pluginID", pluginID)).Debugw(ctx, "OnPluginStop")
+	c.logger.Debug(ctx, "OnPluginStop", logging.Any("pluginID", pluginID))
 	c.retirePlugin(pluginID)
 	return nil
 }
@@ -274,7 +282,7 @@ func (c *controller) OnPluginDestroy(pluginID string, _ config.PluginMeta) error
 	ctx, end := startOp(context.Background(), "logs.v2.OnPluginDestroy", attribute.String("plugin_id", pluginID))
 	var err error
 	defer end(&err)
-	c.logger.With(logging.Any("pluginID", pluginID)).Debugw(ctx, "OnPluginDestroy")
+	c.logger.Debug(ctx, "OnPluginDestroy", logging.Any("pluginID", pluginID))
 	return nil
 }
 
@@ -381,7 +389,7 @@ func (c *controller) createSession(
 ) (_ *sdklogs.Session, err error) {
 	ctx, end := startOp(ctx, "logs.v2.CreateSession",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", connectionID),
+		telemetryutil.ConnectionID(connectionID),
 	)
 	defer end(&err)
 	started := time.Now()
@@ -437,7 +445,7 @@ func (c *controller) createSession(
 	}
 	if err != nil {
 		c.abandon(ctx, stream.provider, s)
-		c.logger.Errorw(ctx, "log session create failed", "pluginID", pluginID, "connectionID", connectionID,
+		c.logger.Errorw(ctx, "log session create failed", "pluginID", pluginID, "connection_id", connectionID,
 			"sessionID", opts.SessionID, "errorClass", telemetryutil.ErrorClass(err))
 		return nil, err
 	}
@@ -472,7 +480,7 @@ func (c *controller) admitOrigins(
 		admitted, err := admit(ctx, "logs.CreateSession", pluginID, *origin.Route, *origin.Reference)
 		if err != nil {
 			c.logger.Warnw(ctx, "log session reference admission rejected", "pluginID", pluginID,
-				"connectionID", connectionID, "errorClass", telemetryutil.ErrorClass(err))
+				"connection_id", connectionID, "errorClass", telemetryutil.ErrorClass(err))
 			return ctx, err
 		}
 		ctx = admitted
@@ -726,10 +734,21 @@ func (c *controller) CloseSession(ctx context.Context, pluginID, connectionID, s
 // RetireWindow closes the sessions of a window that is gone. The host forgets them and asks the plugin to close each, as CloseSession does for one that the window closes itself; nobody is told, since the window
 // the sessions were for is the one that went. A close that fails does not keep the others from being asked.
 func (c *controller) RetireWindow(window invocation.WindowIdentity) {
-	ctx, end := startOp(c.baseContext(), "logs.v2.RetireWindow")
+	c.closeOf(window, "logs.v2.RetireWindow", "window-retired").Wait()
+}
+
+// EndPage closes the sessions of a window whose page is over while the window stays. No later page can take them over: the table of the sources of a session is sent once. The host has forgotten them, and
+// sends nothing more of them, when EndPage returns; the plugins are asked to close them meanwhile.
+func (c *controller) EndPage(window invocation.WindowIdentity) {
+	c.closeOf(window, "logs.v2.EndPage", "page-ended")
+}
+
+// closeOf forgets the sessions of a window at once, and asks the plugin to close each: the group is done when every plugin has answered.
+func (c *controller) closeOf(window invocation.WindowIdentity, operation, reason string) *sync.WaitGroup {
+	ctx, end := startOp(c.baseContext(), operation)
 	var err error
 	defer end(&err)
-	var retired []*session
+	var closed []*session
 	var providers []sdklogs.Provider
 	c.mu.Lock()
 	for id, s := range c.sessions {
@@ -737,12 +756,12 @@ func (c *controller) RetireWindow(window invocation.WindowIdentity) {
 			continue
 		}
 		delete(c.sessions, id)
-		retired = append(retired, s)
+		closed = append(closed, s)
 		providers = append(providers, c.plugins[s.pluginID].provider)
 	}
 	c.mu.Unlock()
-	var closing sync.WaitGroup
-	for i, s := range retired {
+	closing := new(sync.WaitGroup)
+	for i, s := range closed {
 		s.sink.discard()
 		closing.Add(1)
 		go func() {
@@ -751,8 +770,8 @@ func (c *controller) RetireWindow(window invocation.WindowIdentity) {
 				c.logger.Warnw(ctx, "log session close failed", "pluginID", s.pluginID, "sessionID", s.id, "errorClass", telemetryutil.ErrorClass(closeErr))
 				return
 			}
-			c.logger.Infow(ctx, "log session closed", "pluginID", s.pluginID, "sessionID", s.id, "closeReason", "window-retired")
+			c.logger.Infow(ctx, "log session closed", "pluginID", s.pluginID, "sessionID", s.id, "closeReason", reason)
 		}()
 	}
-	closing.Wait()
+	return closing
 }

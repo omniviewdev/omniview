@@ -69,10 +69,14 @@ func TestActionDiagnosticDoesNotExportInputOrProviderError(t *testing.T) {
 	root := requireActionSpan(t, recorder, "resource.Action", "")
 	dispatch := requireActionSpan(t, recorder, "resource.action.dispatch", "")
 	require.Equal(t, root.SpanContext(), dispatch.Parent())
-	require.Equal(t, "FORBIDDEN", dispatch.Status().Description)
-	require.Equal(t, "failure", diagnosticAttribute(dispatch, "outcome"))
+	require.Equal(t, "forbidden", dispatch.Status().Description)
+	require.Equal(t, "error", diagnosticAttribute(dispatch, "omniview.outcome"))
 	require.Equal(t, request.Action, diagnosticAttribute(root, "action"))
+	require.Contains(t, root.Attributes(), telemetryutil.ConnectionID(request.Route.Connection))
 	for _, span := range recorder.Ended() {
+		for _, attr := range span.Attributes() {
+			require.NotContains(t, []string{"connection_id", "resource_id"}, string(attr.Key), "span %s carries a raw identifier", span.Name())
+		}
 		require.NotContains(t, []string{"resource.action.record", "resource.action.first_event"}, span.Name())
 		text := fmt.Sprint(span.Attributes(), span.Events(), span.Status())
 		require.NotContains(t, text, "secret-input")
@@ -144,7 +148,7 @@ func TestActionStagesCloseWhenConfirmationIsCanceled(t *testing.T) {
 		require.Equal(t, root.SpanContext(), stage.Parent(), stage.Name())
 	}
 	require.Equal(t, "cancelled", diagnosticAttribute(wait, "outcome"))
-	require.Equal(t, "success", diagnosticAttribute(terminal, "outcome"))
+	require.Equal(t, "success", diagnosticAttribute(terminal, "omniview.outcome"))
 	require.False(t, policy.EndTime().After(wait.StartTime()))
 	require.False(t, resolve.EndTime().After(wait.StartTime()))
 	require.False(t, begin.EndTime().After(wait.StartTime()))
@@ -189,7 +193,7 @@ func TestStreamActionSpanCoversProducerLifetime(t *testing.T) {
 	require.NoError(t, receiveConsentTest(t, opened))
 
 	first := requireActionSpan(t, recorder, "resource.action.first_event", "")
-	require.Equal(t, "success", diagnosticAttribute(first, "outcome"))
+	require.Equal(t, "success", diagnosticAttribute(first, "omniview.outcome"))
 	require.False(t, first.StartTime().After(started))
 	require.False(t, first.EndTime().Before(released))
 	for _, span := range recorder.Ended() {
@@ -209,7 +213,7 @@ func TestStreamActionSpanCoversProducerLifetime(t *testing.T) {
 	dispatch := requireActionSpan(t, recorder, "resource.action.dispatch", "")
 	require.Equal(t, producer.SpanContext(), first.Parent())
 	require.Equal(t, producer.SpanContext(), dispatch.Parent())
-	require.Equal(t, "canceled", diagnosticAttribute(dispatch, "outcome"))
+	require.Equal(t, "canceled", diagnosticAttribute(dispatch, "omniview.outcome"))
 	require.False(t, dispatch.StartTime().After(started))
 	require.False(t, dispatch.EndTime().Before(first.EndTime()))
 }
@@ -246,7 +250,7 @@ func TestStreamActionSpanWaitsForTerminalObservation(t *testing.T) {
 		t.Fatal("terminal event was not observed")
 	}
 	terminal := requireActionSpan(t, recorder, "resource.action.record", "terminal")
-	require.Equal(t, "success", diagnosticAttribute(terminal, "outcome"))
+	require.Equal(t, "success", diagnosticAttribute(terminal, "omniview.outcome"))
 	for _, span := range recorder.Ended() {
 		require.NotEqual(t, "resource.StreamAction", span.Name())
 	}
@@ -290,7 +294,7 @@ func TestStreamActionSpanEndsAfterAdmissionFailure(t *testing.T) {
 			}
 			require.Error(t, receiveConsentTest(t, opened))
 			first := requireActionSpan(t, recorder, "resource.action.first_event", "")
-			require.Equal(t, outcome, diagnosticAttribute(first, "outcome"))
+			require.Equal(t, map[string]string{"canceled": "canceled", "failure": "error"}[outcome], diagnosticAttribute(first, "omniview.outcome"))
 			requireActionSpan(t, recorder, "resource.action.record", "terminal")
 			unblock()
 			require.Eventually(t, func() bool {
@@ -303,7 +307,7 @@ func TestStreamActionSpanEndsAfterAdmissionFailure(t *testing.T) {
 			}, 2*time.Second, time.Millisecond)
 
 			dispatch := requireActionSpan(t, recorder, "resource.action.dispatch", "")
-			require.Equal(t, outcome, diagnosticAttribute(dispatch, "outcome"))
+			require.Equal(t, map[string]string{"canceled": "canceled", "failure": "error"}[outcome], diagnosticAttribute(dispatch, "omniview.outcome"))
 			for _, span := range recorder.Ended() {
 				require.NotContains(t, fmt.Sprint(span.Attributes(), span.Events(), span.Status()), "private provider error")
 			}
@@ -342,9 +346,9 @@ func TestAgentRecordSpansReportStoreFailureWithoutRepeatingFinish(t *testing.T) 
 	require.Equal(t, run.ID(), receiveConsentTest(t, history.starts).RunID)
 	endParent()
 
-	require.NoError(t, root.Remove("activities.json"))
-	require.NoError(t, root.MkdirAll("activities.json", 0700))
-	t.Cleanup(func() { require.NoError(t, root.Remove("activities.json")) })
+	require.NoError(t, root.Remove("activity-history.json"))
+	require.NoError(t, root.MkdirAll("activity-history.json", 0700))
+	t.Cleanup(func() { require.NoError(t, root.Remove("activity-history.json")) })
 	commitErr := run.Finish(sdkaction.OutcomeSucceeded)
 	require.Error(t, commitErr)
 	require.ErrorIs(t, run.Finish(sdkaction.OutcomeUnknown), commitErr)
@@ -359,7 +363,7 @@ func TestAgentRecordSpansReportStoreFailureWithoutRepeatingFinish(t *testing.T) 
 		require.NotContains(t, text, agentTestSession)
 	}
 	terminal := requireActionSpan(t, spans, "resource.action.record", "terminal")
-	require.Equal(t, "failure", diagnosticAttribute(terminal, "outcome"))
+	require.Equal(t, "error", diagnosticAttribute(terminal, "omniview.outcome"))
 }
 
 func requireActionSpan(t *testing.T, recorder *tracetest.SpanRecorder, name, phase string) sdktrace.ReadOnlySpan {
@@ -410,6 +414,14 @@ func (s diagnosticStream) StreamAction(ctx context.Context, request resourcev2.A
 	return s(ctx, request, out)
 }
 
+func (s diagnosticStream) StreamActionPrepared(ctx context.Context, request resourcev2.ActionRequest, _ resourcev2.ResourceType, out chan<- actionStreamEvent) error {
+	return s(ctx, request, out)
+}
+
+func (diagnosticStream) Features(context.Context) (resourcev2.FeatureSet, error) {
+	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeaturePreparedActions, resourcev2.FeatureStreamingActions}}, nil
+}
+
 func (diagnosticStream) GetActions(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
 	return []sdkaction.Descriptor{{ID: "restart", Label: "Restart", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectWrite, Streaming: true}}, nil
 }
@@ -451,6 +463,10 @@ func (h diagnosticHost) Acquire(ctx context.Context, plugin string, route resour
 }
 
 func (diagnosticHost) Log(context.Context, logging.Level, string, ...logging.Field) {}
+
+func (diagnosticHost) PreviewWithholds(context.Context, string, resourcev2.ActionRequest, resourcev2.ResourceType) (func(sdkaction.Preview) []bool, error) {
+	return nil, nil
+}
 
 func newDiagnosticHub(t *testing.T, stream diagnosticStream) *Hub {
 	t.Helper()

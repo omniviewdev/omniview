@@ -1,13 +1,17 @@
 package resource
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
+	jsonv2 "encoding/json/v2"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
@@ -31,8 +35,8 @@ import (
 // WHAT WAKES IT. The hub's nudge, which carries no data (graphquery.Nudge), and nothing else: no timer is armed by an upstream, whatever it reads. A population that the history does
 // not record wakes no watch until the host ticks it from its source session; its answer says so in its own coverage, and its state is stale (viewdata.StateOfGraph). A read that the
 // hub refuses a watch for, that a watch was let go of for room, or that names the instant it reads as of (nothing recorded later can change it), is read once and followed by nothing: its
-// state says it is not live, and a reader that asks again is given the chance of a watch. While every panel that reads it is hidden an upstream reads nothing, and reads once for all the
-// nudges when one is shown.
+// state says it is not live, and a reader that asks again is given the chance of a watch. A panel that stays hidden for viewdata.HiddenPause has its view closed (Visible), and an
+// upstream closes, and lets go of its watch, with its last view.
 //
 // THE READERS. Each is admitted with its own principal when it opens its view (the boundary, and the catalog and authority of its routes), when it asks for a sync or a refresh, whenever
 // its window is to be told and at hand-off in the delivery (the roots and the connections disclosed by the picture, without asking a plugin). A reader whose access lapses is
@@ -50,10 +54,14 @@ type GraphViewArm struct {
 	// taps routes the hub's nudges of an owner that has no window to the upstream that holds its watch. It is nil for a host that records no graph history.
 	taps graphNudgeTaps
 	now  func() time.Time
+	// after arms the pause of a panel that is hidden (viewdata.Hidden).
+	after func(time.Duration, func()) func() bool
 
 	mu        sync.Mutex
 	upstreams map[graphUpstreamKey]*graphUpstream
 	views     map[string]*graphView
+	// documents is what each window's opens said of its documents.
+	documents map[string]windowDocuments
 }
 
 var _ viewdata.Arm = (*GraphViewArm)(nil)
@@ -97,16 +105,20 @@ func (c *controller) GraphViewArm(queries *GraphQueryService) *GraphViewArm {
 	if feed := queries.ingest.watchFeed(); feed != nil {
 		taps = feed.windows
 	}
-	arm := newGraphViewArm(queries, c.sources.delivery, taps, time.Now)
-	c.joinViewOwners(viewOwnerHooks{retire: arm.RetireOwner, resync: arm.ResyncOwner, announce: arm.AnnounceOwner})
+	arm := newGraphViewArm(queries, c.sources.delivery, taps, time.Now, viewdata.AfterFunc)
+	c.joinViewOwners(viewOwnerHooks{retire: arm.RetireOwner, viewsOf: arm.ViewsOf, resync: arm.ResyncOwner, announce: arm.AnnounceOwner})
 	return arm
 }
 
-func newGraphViewArm(queries *GraphQueryService, delivery *viewdata.Delivery, taps graphNudgeTaps, now func() time.Time) *GraphViewArm {
-	return &GraphViewArm{
-		queries: queries, delivery: delivery, taps: taps, now: now,
-		mu: sync.Mutex{}, upstreams: make(map[graphUpstreamKey]*graphUpstream), views: make(map[string]*graphView),
+func newGraphViewArm(queries *GraphQueryService, delivery *viewdata.Delivery, taps graphNudgeTaps, now func() time.Time, after func(time.Duration, func()) func() bool) *GraphViewArm {
+	arm := &GraphViewArm{
+		queries: queries, delivery: delivery, taps: taps, now: now, after: after,
+		mu: sync.Mutex{}, upstreams: make(map[graphUpstreamKey]*graphUpstream), views: make(map[string]*graphView), documents: make(map[string]windowDocuments),
 	}
+	if queries.ingest != nil {
+		queries.ingest.views.Store(arm)
+	}
+	return arm
 }
 
 // Sources are the sources of bindings that the arm reads.
@@ -124,6 +136,10 @@ func (a *GraphViewArm) Open(ctx context.Context, binding viewdata.Binding, reade
 	if reader.TargetID != "" || reader.ExpectedProvider != nil || reader.ExpectedAuthority != nil {
 		return viewdata.Opened{}, resourcev2.NewError("INVALID_REQUEST", "A graph binding holds no resolved target: a request that opens one names no \"targetId\", \"expectedProvider\" or \"expectedAuthority\".")
 	}
+	// Before anything is admitted: the order in which the opens of a window arrive is the order of its documents, which admission may not keep.
+	if caller, known := invocation.PrincipalOf(a.windowOf(ctx)); known && !a.arrive(caller.Owner(), reader.Document) {
+		return viewdata.Opened{}, graphViewNotFound()
+	}
 	verb, ok := graphVerbOf(b.Read)
 	if !ok {
 		return viewdata.Opened{}, resourcev2.NewError("UNSUPPORTED", "Binding field \"read\" names a read that the graph arm does not serve.")
@@ -131,6 +147,18 @@ func (a *GraphViewArm) Open(ctx context.Context, binding viewdata.Binding, reade
 	read, err := verb.decode(b)
 	if err != nil {
 		return viewdata.Opened{}, err
+	}
+	if b.Plugin != "" {
+		if !graphPageVerb(b.Read) {
+			return viewdata.Opened{}, resourcev2.NewError("UNSUPPORTED", "Binding field \"read\" names a read that a page does not have.")
+		}
+		if read, err = narrowToPage(b.Plugin, read); err != nil {
+			return viewdata.Opened{}, err
+		}
+		// Key the narrowed request: bindings that differ only in what the page overrides read the same, and share one upstream.
+		if b.Request, err = pageRequest(read); err != nil {
+			return viewdata.Opened{}, err
+		}
 	}
 	admitted, err := a.admitReader(ctx, read.targets())
 	if err != nil {
@@ -140,19 +168,102 @@ func (a *GraphViewArm) Open(ctx context.Context, binding viewdata.Binding, reade
 	if a.delivery.Retired(opener.Principal().Owner()) {
 		return viewdata.Opened{}, graphViewNotFound()
 	}
+	if changes, feed := read.(changesRead); feed && changes.request.Target.Reference == nil {
+		changes.request.Connections = a.admitConnections(ctx, opener, changes.request.Connections)
+		if len(changes.request.Connections) == 0 {
+			// A watch of no connections follows every connection. Never widen a refusal into that watch.
+			return viewdata.Opened{}, noGraphHistoryError()
+		}
+		// Key the effective request, including the same defaults for an already sorted set as for a filtered one.
+		b.Request, err = jsonv2.Marshal(changes.request, jsonv2.OmitZeroStructFields(true))
+		if err != nil {
+			return viewdata.Opened{}, err
+		}
+		read = changes
+	}
 	audience, err := sessionAudience(opener.Principal())
 	if err != nil {
 		return viewdata.Opened{}, err
 	}
 	detail := graphquery.DetailTrimmed
-	if a.queries.ownWindow(admitted) {
+	if b.Plugin == "" && a.queries.ownWindow(admitted) {
 		detail = graphquery.DetailFull
 	}
 	key, err := viewdata.KeyOf(audience, b, detail)
 	if err != nil {
 		return viewdata.Opened{}, err
 	}
-	return a.attach(ctx, opener, key, b, verb, read, detail)
+	return a.attach(ctx, opener, key, b, verb, read, detail, reader.Document)
+}
+
+// windowOf is the context of the window that calls, as the admission of its reads makes it.
+func (a *GraphViewArm) windowOf(ctx context.Context) context.Context {
+	if a.queries.realm == nil {
+		return ctx
+	}
+	return a.queries.realm.Context(ctx)
+}
+
+// windowDocuments is what a window's opens said of its documents: the one that last asked, and those it has left, newest last. A window that reloads tells the host nothing of what its old
+// document held, and keeps its owner.
+type windowDocuments struct {
+	current string
+	left    []string
+}
+
+// maxLeftDocuments bounds what is kept of a window's past documents: an open of a document older than that many reloads is long over.
+const maxLeftDocuments = 16
+
+// arrive notes the document that an open comes from, before anything is asked for it: the first open of a new document closes the views of the one before. It answers false for an open of
+// a document that the window has left, which is refused: it was sent by a page that is gone, and must take nothing from the one that is there.
+func (a *GraphViewArm) arrive(owner, document string) bool {
+	if document == "" {
+		return true
+	}
+	a.mu.Lock()
+	held := a.documents[owner]
+	switch {
+	case a.delivery.Retired(owner), held.current == document:
+		a.mu.Unlock()
+		return true
+	case slices.Contains(held.left, document):
+		a.mu.Unlock()
+		return false
+	}
+	if held.current != "" {
+		held.left = append(held.left, held.current)
+		if over := len(held.left) - maxLeftDocuments; over > 0 {
+			held.left = slices.Delete(held.left, 0, over)
+		}
+	}
+	held.current = document
+	a.documents[owner] = held
+	// What the documents before hold leaves the table in the same step, so that nothing of the new one joins it.
+	var ended []*graphUpstream
+	var views []*graphView
+	for key, up := range a.upstreams {
+		if key.owner != owner || up.document == document {
+			continue
+		}
+		delete(a.upstreams, key)
+		ended = append(ended, up)
+		up.mu.Lock()
+		for id, v := range up.views {
+			delete(a.views, id)
+			a.delivery.ReleaseView(owner)
+			views = append(views, v)
+		}
+		clear(up.views)
+		up.mu.Unlock()
+	}
+	a.mu.Unlock()
+	for _, v := range views {
+		v.close(false)
+	}
+	for _, up := range ended {
+		up.close()
+	}
+	return true
 }
 
 // graphBoundaryTarget is what the boundary is asked about for a target of a read: the resource, or the connection.
@@ -180,10 +291,20 @@ func (a *GraphViewArm) admitReader(ctx context.Context, targets []graphquery.Tar
 // together: the delivery counts them, and the view takes its place at publication, under the arm's lock, and gives it back once, when it leaves the arm (detach). A window that was retired
 // takes none, and a view that was published as its window was retired is detached again.
 func (a *GraphViewArm) attach(
-	ctx context.Context, opener invocation.Request, key viewdata.Key, b viewdata.GraphBinding, verb graphVerb, read graphRead, detail graphquery.Detail,
+	ctx context.Context, opener invocation.Request, key viewdata.Key, b viewdata.GraphBinding, verb graphVerb, read graphRead, detail graphquery.Detail, document string,
 ) (viewdata.Opened, error) {
 	owner := opener.Principal().Owner()
 	a.mu.Lock()
+	// A removal can commit while the boundary checks the reader. Close that gap at publication, under the same lock as connectionRemoved, never on delivery.
+	if changes, ok := read.(changesRead); ok && slices.ContainsFunc(changes.request.Connections, a.unlistedConnection) {
+		a.mu.Unlock()
+		return viewdata.Opened{}, noGraphHistoryError()
+	}
+	// A newer document may have asked while this one was being admitted.
+	if document != "" && a.documents[owner].current != document {
+		a.mu.Unlock()
+		return viewdata.Opened{}, graphViewNotFound()
+	}
 	if err := a.delivery.TakeView(owner); err != nil {
 		a.mu.Unlock()
 		return viewdata.Opened{}, err
@@ -193,6 +314,7 @@ func (a *GraphViewArm) attach(
 	created := up == nil
 	if created {
 		up = newGraphUpstream(ctx, a, owner, key, b, verb, read, detail)
+		up.document = document
 		a.upstreams[upstream] = up
 	}
 	cursor := rand.Text()
@@ -220,23 +342,79 @@ func (v *graphView) admitted() bool {
 	return admission.admits(v)
 }
 
-// Recheck the reader's own boundary and connection permissions, not the catalog or route authority. Those are checked by the next hub read.
+// Recheck the reader's boundary and connection permissions. A picture with findings also requires
+// the same authenticated host window and the right to read each resource bearing a badge.
 func (g *graphAdmission) admits(v *graphView) bool {
 	for _, target := range g.up.targets {
 		if !v.opener.PermitsTarget(v.ctx, graphBoundaryTarget(target)) {
 			return false
 		}
 	}
-	for key := range g.far {
-		if !g.up.arm.queries.policy.Permits(v.opener.Principal(), key) || !v.opener.PermitsConnection(v.ctx, key.Plugin, key.Connection) {
-			return false
+	if changes, ok := g.up.read.(changesRead); ok {
+		for _, c := range changes.request.Connections {
+			key := access.Key{Plugin: c.PluginID, Connection: c.Connection}
+			if !v.arm.permitsConnection(v.ctx, v.opener, graphquery.OperationChanges, key) {
+				return false
+			}
 		}
-		target := invocation.Target{Provider: key.Plugin, Connection: key.Connection, ResourceType: "", Object: "", Action: "", Scope: nil}
-		if _, err := g.up.arm.queries.boundary.Admit(v.ctx, g.up.verb.operation, target); err != nil {
+	}
+	for _, root := range g.roots {
+		if !v.opener.PermitsTarget(v.ctx, graphBoundaryTarget(root)) {
 			return false
 		}
 	}
-	return true
+	for key := range g.far {
+		if !v.arm.permitsConnection(v.ctx, v.opener, g.up.verb.operation, key) {
+			return false
+		}
+	}
+	return len(g.badges) == 0 || g.admitsBadges(v)
+}
+
+// admitConnections checks the controller's inventory at open, not the ingest's live sessions. A watch follows a configured connection across stops and starts, until removal or loss of
+// permission. Decode gave this open its own slice, so it can put the set in one order for every reader of the window.
+func (a *GraphViewArm) admitConnections(ctx context.Context, opener invocation.Request, named []graphquery.WatchConnection) []graphquery.WatchConnection {
+	for i := range named {
+		slices.Sort(named[i].Types)
+		named[i].Types = slices.Compact(named[i].Types)
+	}
+	slices.SortFunc(named, compareChangeConnections)
+	named = slices.CompactFunc(named, func(a, b graphquery.WatchConnection) bool { return compareChangeConnections(a, b) == 0 })
+	return slices.DeleteFunc(named, func(c graphquery.WatchConnection) bool {
+		key := access.Key{Plugin: c.PluginID, Connection: c.Connection}
+		return a.unlistedConnection(c) || !a.permitsConnection(ctx, opener, graphquery.OperationChanges, key)
+	})
+}
+
+func (a *GraphViewArm) unlistedConnection(c graphquery.WatchConnection) bool {
+	ingest := a.queries.ingest
+	key := access.Key{Plugin: c.PluginID, Connection: c.Connection}
+	return key != access.HostKey() && (ingest == nil || !ingest.ctrl.connectionListed(key.Plugin, key.Connection))
+}
+
+// Filters are part of an entry: two slices of the same connection need not follow the same populations.
+func compareChangeConnections(a, b graphquery.WatchConnection) int {
+	if order := cmp.Or(cmp.Compare(a.PluginID, b.PluginID), cmp.Compare(a.Connection, b.Connection)); order != 0 {
+		return order
+	}
+	if order := slices.Compare(a.Types, b.Types); order != 0 {
+		return order
+	}
+	return slices.CompareFunc(a.Scope, b.Scope, func(a, b resourcev2.ScopeConstraint) int {
+		if order := cmp.Or(cmp.Compare(a.Dimension, b.Dimension), cmp.Compare(a.Match, b.Match)); order != 0 || a.Values == nil {
+			return order
+		}
+		return slices.Compare(*a.Values, *b.Values)
+	})
+}
+
+func (a *GraphViewArm) permitsConnection(ctx context.Context, opener invocation.Request, operation string, key access.Key) bool {
+	if !a.queries.policy.Permits(opener.Principal(), key) || !opener.PermitsConnection(ctx, key.Plugin, key.Connection) {
+		return false
+	}
+	target := invocation.Target{Provider: key.Plugin, Connection: key.Connection, ResourceType: "", Object: "", Action: "", Scope: nil}
+	_, err := a.queries.boundary.Admit(ctx, operation, target)
+	return err == nil
 }
 
 // viewOf is the view of the id when the caller opened it, and nil for an id that is not the caller's, and for one that does not exist: the two are answered alike.
@@ -277,6 +455,20 @@ func (a *GraphViewArm) Refresh(ctx context.Context, id string) error {
 		return graphViewNotFound()
 	}
 	v.up.refresh()
+	// A graph says "No access" of what was refused: its Refresh asks that again too.
+	if ingest := a.queries.ingest; ingest != nil && ingest.ctrl != nil {
+		for _, target := range v.up.targets {
+			if target.PluginID != "" && target.Route.Connection != "" {
+				ingest.ctrl.askRefused(target.PluginID, target.Route.Connection, true)
+			}
+		}
+		// A view of the changes of connections names them beside its target, which is empty.
+		if changes, ok := v.up.read.(changesRead); ok {
+			for _, named := range changes.request.Connections {
+				ingest.ctrl.askRefused(named.PluginID, named.Connection, true)
+			}
+		}
+	}
 	return ctx.Err()
 }
 
@@ -288,20 +480,27 @@ func (a *GraphViewArm) Close(ctx context.Context, id string) error {
 	return nil
 }
 
-// Visible records that the view's panel is shown or hidden. An upstream whose panels are all hidden reads nothing until one is shown.
+// Visible tells the host that the view's panel is shown or hidden. A panel that stays hidden for viewdata.HiddenPause has its view closed, as the reader's own close does and with nothing told:
+// the upstream, and the watch of the hub that it holds, go with its last view. A reader that is shown again after that asks for a view again: the view that it held is not found.
 func (a *GraphViewArm) Visible(ctx context.Context, id string, visible bool) error {
 	v := a.viewOf(ctx, id)
 	if v == nil {
 		return graphViewNotFound()
 	}
-	v.up.setVisible(v, visible)
+	if visible {
+		if !v.hidden.Show() {
+			return graphViewNotFound()
+		}
+		return nil
+	}
+	v.hidden.Hide(a.after, func() { a.detach(v, true) })
 	return nil
 }
 
 // retire retires a reader whose access lapsed, with its view: it is told that it was denied, once, and what it was told stays no longer than that. The host closed the view, not the reader,
 // so what is left to tell is still pulled.
 func (a *GraphViewArm) retire(v *graphView) {
-	v.denied()
+	v.terminal(forbiddenCode)
 	a.detach(v, false)
 }
 
@@ -328,6 +527,79 @@ func (a *GraphViewArm) detach(v *graphView, unsubscribe bool) {
 	}
 }
 
+// connectionReady reads once more every view that follows links: a connection that is ready, the first time or again, or whose catalog is another, may hold what a resource of another is linked to, and no watch names it until an answer
+// does. However many connections become ready while a view is being read, it is read once more.
+func (a *GraphViewArm) connectionReady() {
+	a.mu.Lock()
+	var following []*graphUpstream
+	for _, up := range a.upstreams {
+		if !up.fixed && crossesLinks(up.read) {
+			following = append(following, up)
+		}
+	}
+	a.mu.Unlock()
+	for _, up := range following {
+		up.wake()
+	}
+}
+
+// crossesLinks says that what a read answers can come from a connection that it does not name: the links of a resource, or of the resources of a list.
+func crossesLinks(read graphRead) bool {
+	switch r := read.(type) {
+	case linkedRead:
+		return followsLinks(r.request.Links)
+	case neighbourhoodRead:
+		return followsLinks(r.request.Links)
+	}
+	return false
+}
+
+// connectionRemoved ends every upstream that explicitly names the removed connection. A connection reached only through a link, or followed by a global info view, just changes the answer.
+// Unpublish all the readers together so that a later connection with this ID cannot join the old watch. Only the final delivery still needs the upstream's readers, for admission.
+func (a *GraphViewArm) connectionRemoved(plugin, connection string) {
+	var ended []*graphUpstream
+	a.mu.Lock()
+	for key, up := range a.upstreams {
+		if !up.namesConnection(plugin, connection) {
+			continue
+		}
+		delete(a.upstreams, key)
+		ended = append(ended, up)
+		up.mu.Lock()
+		for id, v := range up.views {
+			delete(a.views, id)
+			v.mu.Lock()
+			// Withdraw any queued answer. Its sequence may never have reached the page, so the status starts a fresh generation.
+			v.removed, v.begun = true, false
+			v.revision++
+			v.mu.Unlock()
+		}
+		up.mu.Unlock()
+	}
+	a.mu.Unlock()
+	for _, up := range ended {
+		up.close()
+		for _, v := range up.views {
+			a.delivery.ReleaseView(v.owner)
+			v.hidden.Stop()
+			a.delivery.Cancel(v)
+			v.signal()
+		}
+	}
+}
+
+func (u *graphUpstream) namesConnection(plugin, connection string) bool {
+	for _, target := range u.targets {
+		if target.PluginID == plugin && target.Route.Connection == connection {
+			return true
+		}
+	}
+	changes, ok := u.read.(changesRead)
+	return ok && slices.ContainsFunc(changes.request.Connections, func(c graphquery.WatchConnection) bool {
+		return c.PluginID == plugin && c.Connection == connection
+	})
+}
+
 // RetireOwner closes every view of a window that was retired, and keeps it from opening another: the delivery fences the window (Delivery.Retire), so that a view that was being opened is
 // found by the check that follows its publication. Another window's upstream is not touched: no upstream is shared by two windows.
 func (a *GraphViewArm) RetireOwner(owner string) {
@@ -335,9 +607,23 @@ func (a *GraphViewArm) RetireOwner(owner string) {
 		return
 	}
 	a.delivery.Retire(owner)
+	a.mu.Lock()
+	delete(a.documents, owner)
+	a.mu.Unlock()
 	for _, v := range a.viewsOf(owner) {
 		a.detach(v, false)
 	}
+}
+
+// ViewsOf notes the views that an owner has now, and answers what closes each of them, as the page's own close does. A view that is opened later is not among them. Which document the window had last is kept, so
+// that a late open of it evicts nothing.
+func (a *GraphViewArm) ViewsOf(owner string) []func() {
+	views := a.viewsOf(owner)
+	closes := make([]func(), len(views))
+	for i, v := range views {
+		closes[i] = func() { a.detach(v, true) }
+	}
+	return closes
 }
 
 // viewsOf are the views that the owner holds now.

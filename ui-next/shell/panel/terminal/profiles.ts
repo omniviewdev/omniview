@@ -56,7 +56,11 @@ export function shellsOf(answer: unknown): readonly ShellChoice[] {
       continue;
     }
 
-    const { name, path, default: marked } = entry as { readonly name?: unknown; readonly path?: unknown; readonly default?: unknown };
+    const {
+      name,
+      path,
+      default: marked,
+    } = entry as { readonly name?: unknown; readonly path?: unknown; readonly default?: unknown };
     if (typeof name === 'string' && name !== '' && typeof path === 'string' && path !== '') {
       choices.push({ profile: { name, path }, isDefault: marked === true });
     }
@@ -134,7 +138,10 @@ export function launchOf(profile: TerminalProfile): ProfileLaunch {
 }
 
 /** The items of the `+`'s menu: a row for each shell with its path, and the default marked with a check and its word. Choosing one opens a terminal from its profile. */
-export function shellMenu(choices: readonly ShellChoice[], open: (profile: TerminalProfile) => void): readonly MenuItem[] {
+export function shellMenu(
+  choices: readonly ShellChoice[],
+  open: (profile: TerminalProfile) => void,
+): readonly MenuItem[] {
   return choices.map(({ profile, isDefault }) => ({
     kind: 'action',
     id: `shell:${profile.path}`,
@@ -156,21 +163,26 @@ export function appShellList(): ShellList {
     onChanged: (listener) => {
       let stop: (() => void) | undefined;
       let left = false;
-      void import('../../settings/runtime').then(({ runtimeClient }) => {
-        if (!left) {
-          stop = runtimeClient().onChanged((change) => {
-            if (touches(change, 'terminal')) {
-              listener();
-            }
-          });
-          // The host does not replay a change made before this listener was registered: ask again now that it is.
-          listener();
-        }
-      }).catch((error: unknown) => {
-        if (!left) {
-          warnOnConsole('[terminal] the settings could not be listened to, so the shells are not asked for again when they change', error);
-        }
-      });
+      void import('../../settings/runtime')
+        .then(({ runtimeClient }) => {
+          if (!left) {
+            stop = runtimeClient().onChanged((change) => {
+              if (touches(change, 'terminal')) {
+                listener();
+              }
+            });
+            // The host does not replay a change made before this listener was registered: ask again now that it is.
+            listener();
+          }
+        })
+        .catch((error: unknown) => {
+          if (!left) {
+            warnOnConsole(
+              '[terminal] the settings could not be listened to, so the shells are not asked for again when they change',
+              error,
+            );
+          }
+        });
       return () => {
         left = true;
         stop?.();

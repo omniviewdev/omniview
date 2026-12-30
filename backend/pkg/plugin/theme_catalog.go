@@ -7,13 +7,16 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/settings"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/themepack"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
 const (
@@ -23,6 +26,7 @@ const (
 	themeModeSystem   = "system"
 	themeSchemeDark   = "dark"
 	themeSchemeLight  = "light"
+	themeDefaultID    = "void"
 	themeContrastHigh = "high"
 )
 
@@ -100,6 +104,34 @@ func (pm *pluginManager) ThemeAppearance(id string) ThemeMaterialPolicy {
 	return ThemeMaterialPolicy{Contrast: "", Material: "", Pending: current.variant != nil}
 }
 
+func (pm *pluginManager) BuiltinTheme(id, scheme string) string {
+	own, contrast := builtinThemeScheme(id), ""
+	if own == "" {
+		pm.recordsMu.RLock()
+		current, accepted := pm.themeCandidatesLocked(id)
+		if accepted.variant != nil {
+			current = accepted
+		}
+		if current.variant != nil {
+			own, contrast = current.variant.Paint.Scheme, current.variant.Contrast
+		}
+		pm.recordsMu.RUnlock()
+	} else if scheme == "" || scheme == own {
+		return id
+	}
+	if scheme == "" {
+		scheme = own
+	}
+	switch {
+	case contrast == themeContrastHigh && scheme == own:
+		return "high-contrast-" + scheme
+	case scheme == themeSchemeLight:
+		return themeSchemeLight
+	default:
+		return themeDefaultID
+	}
+}
+
 // ConfirmThemeAppearance validates the effective paint for a committed slot.
 // Only newly admitted plugin paint can change the catalog's last-good entry.
 func (pm *pluginManager) ConfirmThemeAppearance(id, revision string, selection settings.ThemeSelection, admitted bool) bool {
@@ -163,14 +195,14 @@ func (pm *pluginManager) themeChoiceAllowedLocked(configured, effective, scheme 
 	if known := builtinThemeScheme(configured); known != "" && (scheme == "" || scheme == known) {
 		return false
 	}
-	return (effective == "void" && scheme != themeSchemeLight) || (effective == themeSchemeLight && scheme != themeSchemeDark)
+	return (effective == themeDefaultID && scheme != themeSchemeLight) || (effective == themeSchemeLight && scheme != themeSchemeDark)
 }
 
 func builtinThemeScheme(id string) string {
 	switch id {
 	case themeSchemeLight, "solarized-light", "high-contrast-light":
 		return themeSchemeLight
-	case "void", themeSchemeDark, "obsidian", "carbon", "solarized-dark", "high-contrast-dark":
+	case themeDefaultID, themeSchemeDark, "obsidian", "carbon", "solarized-dark", "high-contrast-dark":
 		return themeSchemeDark
 	default:
 		return ""
@@ -245,7 +277,22 @@ func themeOwnerFromID(id string) string {
 }
 
 func (pm *pluginManager) ListThemeFamilies() ThemeFamiliesSnapshot {
+	return pm.listThemeFamilies(nil)
+}
+
+type themeCatalogTimes struct {
+	wait, acquired, released, cloned time.Time
+}
+
+func (pm *pluginManager) listThemeFamilies(times *themeCatalogTimes) ThemeFamiliesSnapshot {
+	// Only read the clock under the lock. Export spans after all catalog work.
+	if times != nil {
+		times.wait = time.Now()
+	}
 	pm.recordsMu.RLock()
+	if times != nil {
+		times.acquired = time.Now()
+	}
 	snapshot := ThemeFamiliesSnapshot{
 		Revision:     pm.themeCatalogRevision,
 		Owners:       make([]ThemeFamilyOwner, 0, len(pm.themeOwners)),
@@ -260,6 +307,9 @@ func (pm *pluginManager) ListThemeFamilies() ThemeFamiliesSnapshot {
 		snapshot.Owners = append(snapshot.Owners, out)
 	}
 	pm.recordsMu.RUnlock()
+	if times != nil {
+		times.released = time.Now()
+	}
 
 	// Sources are immutable after publication. Copy outside the records lock.
 	for _, owner := range snapshot.Owners {
@@ -269,6 +319,9 @@ func (pm *pluginManager) ListThemeFamilies() ThemeFamiliesSnapshot {
 		for i, accepted := range owner.LastAccepted {
 			owner.LastAccepted[i].Family = bytes.Clone(accepted.Family)
 		}
+	}
+	if times != nil {
+		times.cloned = time.Now()
 	}
 	slices.SortFunc(snapshot.Owners, func(a, b ThemeFamilyOwner) int {
 		return cmp.Or(cmp.Compare(a.OwnerID, b.OwnerID), cmp.Compare(a.OwnerKind, b.OwnerKind))
@@ -441,7 +494,7 @@ func (pm *pluginManager) emitThemesChanged(id string, change themeCatalogChange)
 		err := pm.flushRetiredThemePaint()
 		pm.themePaintMu.Unlock()
 		if err != nil {
-			pm.logger.Warnw(pm.ctx, "could not invalidate retired theme paint", "error", err)
+			telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelWarn, "could not invalidate retired theme paint", err)
 		}
 	}
 	pm.emitter.Emit(EventThemesChanged, id)

@@ -9,9 +9,20 @@ import type { HostCommit, HostSnapshot } from './model/types';
 const ID = { category: 'layout', setting: 'document' } as const;
 
 /** The host's snapshot of a document at `revision`. */
-const holding = (revision: number): HostSnapshot => ({ categories: { layout: category('layout', 'Layout', '', '', [setting('document', 'text', 'Layout', '', JSON.stringify({ version: 1, revision }))]) } });
+const holding = (revision: number): HostSnapshot => ({
+  categories: {
+    layout: category('layout', 'Layout', '', '', [
+      setting('document', 'text', 'Layout', '', JSON.stringify({ version: 1, revision })),
+    ]),
+  },
+});
 
-const committed = (revision: number): HostCommit => ({ snapshot: holding(revision), applied: true, uncertain: false, message: '' });
+const committed = (revision: number): HostCommit => ({
+  snapshot: holding(revision),
+  applied: true,
+  uncertain: false,
+  message: '',
+});
 
 /** Lets what is waiting on a settled promise run. */
 const flush = async (): Promise<void> => {
@@ -91,7 +102,7 @@ async function ready(first = 0): Promise<Rig> {
 }
 
 describe('the answers of the host, whatever order they arrive in', () => {
-  it('does not drop the question that another window\'s write asked while this window\'s commit was out: it holds the newest revision when both have answered', async () => {
+  it("does not drop the question that another window's write asked while this window's commit was out: it holds the newest revision when both have answered", async () => {
     const { document, questions, writes, seen, tell } = await ready();
     const swapping = document.swap('0', { version: 1 });
     // Another window writes after this one: its event asks, and the host takes this commit first.
@@ -107,7 +118,7 @@ describe('the answers of the host, whatever order they arrive in', () => {
     expect(seen).toEqual(['ready:0', 'ready:1', 'ready:2']);
   });
 
-  it('never goes back to an older revision: the commit\'s own answer, when it comes after a newer question\'s, says nothing', async () => {
+  it("never goes back to an older revision: the commit's own answer, when it comes after a newer question's, says nothing", async () => {
     const { document, questions, writes, seen, tell } = await ready();
     const swapping = document.swap('0', { version: 1 });
     tell(['layout']);
@@ -138,7 +149,12 @@ describe('the answers of the host, whatever order they arrive in', () => {
   it('asks again for a commit whose snapshot holds no document, and says no error meanwhile', async () => {
     const { document, questions, writes, seen } = await ready();
     const swapping = document.swap('0', { version: 1 });
-    writes[0]?.resolve({ snapshot: { categories: {} }, applied: true, uncertain: false, message: 'Settings were saved, but the current settings view is unavailable.' });
+    writes[0]?.resolve({
+      snapshot: { categories: {} },
+      applied: true,
+      uncertain: false,
+      message: 'Settings were saved, but the current settings view is unavailable.',
+    });
     await flush();
     expect(questions).toHaveLength(2);
     expect(document.getSnapshot().phase).toBe('ready');

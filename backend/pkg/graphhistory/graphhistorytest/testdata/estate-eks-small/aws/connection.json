@@ -1,0 +1,7 @@
+{
+  "id": "estate",
+  "name": "estate",
+  "note": "A connection of the AWS plugin: the profile of the estate's account that the replay script starts. Its account is the one the recorded STS answer says (exchanges/sts.json). The plugin lists no account with the connection from its configuration, so the connection holds the account only while it is connected. Made up for the estate.",
+  "region": "eu-west-1",
+  "account": "111122223333"
+}

@@ -1,14 +1,29 @@
 // The calls of a v2 session that are not about its lines: a page of its catalog, the values of one of its dimensions, and a new selection. The host holds the catalog and the selection (the plugin owns them); nothing of the catalog is kept here but the sources the session
 // itself lists.
 
-import type { CancellablePromise } from '@wailsio/runtime';
-import type { Facet, FacetValue, SourcePage } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2/models';
+import type {
+  Facet,
+  FacetValue,
+  SourcePage,
+} from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2/models';
 import {
   ListFacetValues,
   ListSources,
   UpdateSelection,
 } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2/servicewrapper';
-import type { LogFacet, LogFacetValue, LogFacetValuePage, LogSelectionResult, LogSessionCatalog, LogSourcePage, LogSourceQuery, LogSourceRow, LogSourceVisual, LogSourceVisualInput } from './logSessionTypes';
+import type {
+  LogFacet,
+  LogFacetValue,
+  LogFacetValuePage,
+  LogSelectionResult,
+  LogSessionCatalog,
+  LogSourcePage,
+  LogSourceQuery,
+  LogSourceRow,
+  LogSourceVisual,
+  LogSourceVisualInput,
+} from './logSessionTypes';
+import { createGuard } from './logSources';
 import { filtersWire, nonNegativeInteger, parseSource, selectionWire } from './logSessionWire';
 import { encodeRequestJSON } from './resource/v2/requestJSON';
 
@@ -30,16 +45,22 @@ export interface CatalogSession {
   readonly visualOf: (source: LogSourceVisualInput) => LogSourceVisual | undefined;
 }
 
-const closed = (): Error => new Error('The log session is closed.');
-
 const countOf = (value: number | null | undefined): number | undefined => value ?? undefined;
 
 const valueOf = ({ value, count }: FacetValue): LogFacetValue => ({ value, count: countOf(count) });
 
-const facetOf = ({ key, values, more }: Facet): LogFacet => ({ key, values: values.map(valueOf), more });
+const facetOf = ({ key, values, more }: Facet): LogFacet => ({
+  key,
+  values: values.map(valueOf),
+  more,
+});
 
 /** The sources of a page that this runtime can place: one in a state it does not know is left out. */
-function rowsOf(page: SourcePage, several: boolean, visualOf: CatalogSession['visualOf']): LogSourceRow[] {
+function rowsOf(
+  page: SourcePage,
+  several: boolean,
+  visualOf: CatalogSession['visualOf'],
+): LogSourceRow[] {
   const rows: LogSourceRow[] = [];
   for (const info of page.sources) {
     const source = parseSource(info, several);
@@ -72,81 +93,91 @@ export function createCatalog(session: CatalogSession): LogSessionCatalog {
   const { plugin, connection, id, several } = session;
   const routing = [plugin, connection, id];
 
-  /** Makes a call once the session is open, and reads its answer. One listener on the signal serves the wait and the call, and is removed when either ends. */
-  const guarded = <Answer, Read>(signal: AbortSignal | undefined, call: () => CancellablePromise<Answer>, read: (answer: Answer) => Read): Promise<Read> =>
-    new Promise<Read>((resolve, reject) => {
-      if (signal?.aborted === true) {
-        reject(signal.reason);
-        return;
-      }
-      let running: CancellablePromise<Answer> | undefined;
-      const abort = (): void => {
-        reject(signal?.reason);
-        if (running !== undefined) {
-          void Promise.resolve(running.cancel()).catch(() => undefined);
-        }
-      };
-      signal?.addEventListener('abort', abort, { once: true });
-      void (async () => {
-        try {
-          await session.ready;
-          if (signal?.aborted === true) {
-            return;
-          }
-          if (session.isClosed()) {
-            throw closed();
-          }
-          running = call();
-          resolve(read(await running));
-        } catch (error) {
-          reject(session.isClosed() ? closed() : error);
-        } finally {
-          signal?.removeEventListener('abort', abort);
-        }
-      })();
-    });
+  const guarded = createGuard(session.ready, session.isClosed);
 
   return {
-    list: async (query: LogSourceQuery, cursor: string | undefined, signal?: AbortSignal): Promise<LogSourcePage> => {
+    list: async (
+      query: LogSourceQuery,
+      cursor: string | undefined,
+      signal?: AbortSignal,
+    ): Promise<LogSourcePage> => {
       const limit = query.limit ?? PAGE_SIZE;
       if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) {
         throw new RangeError(`limit must be a whole number from 1 to ${String(MAX_PAGE_SIZE)}`);
       }
-      const encoded = encodeRequestJSON({ text: query.text ?? '', where: filtersWire(query.where ?? []), states: [...(query.states ?? [])], cursor: cursor ?? '', limit }, routing);
-      return guarded(signal, () => ListSources(plugin, connection, id, encoded), (page): LogSourcePage => {
-        if (page === null) {
-          throw new Error('The log provider returned no page of sources.');
-        }
-        return {
-          sources: rowsOf(page, several, session.visualOf),
-          next: page.next === '' ? undefined : page.next,
-          revision: page.revision,
-          total: countOf(page.total),
-          matching: countOf(page.matching),
-          facets: page.facets?.map(facetOf),
-        };
-      });
+      const encoded = encodeRequestJSON(
+        {
+          text: query.text ?? '',
+          where: filtersWire(query.where ?? []),
+          states: [...(query.states ?? [])],
+          cursor: cursor ?? '',
+          limit,
+        },
+        routing,
+      );
+      return guarded(
+        signal,
+        () => ListSources(plugin, connection, id, encoded),
+        (page): LogSourcePage => {
+          if (page === null) {
+            throw new Error('The log provider returned no page of sources.');
+          }
+          return {
+            sources: rowsOf(page, several, session.visualOf),
+            next: page.next === '' ? undefined : page.next,
+            revision: page.revision,
+            total: countOf(page.total),
+            matching: countOf(page.matching),
+            facets: page.facets?.map(facetOf),
+          };
+        },
+      );
     },
 
-    facetValues: async (key: string, text: string, cursor: string | undefined, signal?: AbortSignal): Promise<LogFacetValuePage> => {
-      const encoded = encodeRequestJSON({ key, text, cursor: cursor ?? '', limit: PAGE_SIZE }, routing);
-      return guarded(signal, () => ListFacetValues(plugin, connection, id, encoded), (page): LogFacetValuePage => {
-        if (page === null) {
-          throw new Error('The log provider returned no page of values.');
-        }
-        return { values: page.values.map(valueOf), next: page.next === '' ? undefined : page.next };
-      });
+    facetValues: async (
+      key: string,
+      text: string,
+      cursor: string | undefined,
+      signal?: AbortSignal,
+    ): Promise<LogFacetValuePage> => {
+      const encoded = encodeRequestJSON(
+        { key, text, cursor: cursor ?? '', limit: PAGE_SIZE },
+        routing,
+      );
+      return guarded(
+        signal,
+        () => ListFacetValues(plugin, connection, id, encoded),
+        (page): LogFacetValuePage => {
+          if (page === null) {
+            throw new Error('The log provider returned no page of values.');
+          }
+          return {
+            values: page.values.map(valueOf),
+            next: page.next === '' ? undefined : page.next,
+          };
+        },
+      );
     },
 
     select: async (selection, limit?: number): Promise<LogSelectionResult> => {
       // A limit of 0 is the one the session has: the host leaves the limit as it is.
-      const encoded = encodeRequestJSON({ selection: selectionWire(selection, several), limit: limit === undefined ? 0 : nonNegativeInteger('limit', limit) }, routing);
-      return guarded(undefined, () => UpdateSelection(plugin, connection, id, encoded), (result): LogSelectionResult => {
-        if (result === null) {
-          throw new Error('The log provider returned no answer to the selection.');
-        }
-        return { revision: result.revision, limit: result.limit };
-      });
+      const encoded = encodeRequestJSON(
+        {
+          selection: selectionWire(selection, several),
+          limit: limit === undefined ? 0 : nonNegativeInteger('limit', limit),
+        },
+        routing,
+      );
+      return guarded(
+        undefined,
+        () => UpdateSelection(plugin, connection, id, encoded),
+        (result): LogSelectionResult => {
+          if (result === null) {
+            throw new Error('The log provider returned no answer to the selection.');
+          }
+          return { revision: result.revision, limit: result.limit };
+        },
+      );
     },
   };
 }

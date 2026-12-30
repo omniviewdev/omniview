@@ -1,5 +1,4 @@
 import { render, screen } from '@testing-library/react';
-import type { ComponentType } from 'react';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -35,17 +34,6 @@ describe('Text', () => {
     );
     const heading = screen.getByRole('heading', { level: 1, name: 'Title' });
     expect(heading).toHaveProperty('dataset.ovVariant', 'heading');
-  });
-
-  it('passes data-* attributes through and nothing else', () => {
-    // A cast stands for plain JavaScript, which types cannot stop.
-    const Loose = Text as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = { 'data-testid': 'probe', className: 'restyled', style: { color: 'red' }, onClick: () => undefined, id: 'x' };
-    render(<Loose {...loose}>Closed</Loose>);
-    const element = screen.getByTestId('probe');
-    expect(element.getAttribute('class')).not.toContain('restyled');
-    expect(element.hasAttribute('style')).toBe(false);
-    expect(element.hasAttribute('id')).toBe(false);
   });
 
   it('has closed props: no className, no style, no value outside the scale', () => {

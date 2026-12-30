@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
-	"gopkg.in/yaml.v3"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
@@ -26,6 +25,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/instance"
 	"github.com/omniviewdev/omniview/internal/themepack"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/contract"
 )
 
 // Only the transaction holding the original marker identity may cross its
@@ -63,7 +63,7 @@ func (pm *pluginManager) checkArchiveLoad(id string, opts *LoadPluginOptions) er
 		expected = recovery.PreviousIdentity
 	}
 	actual, err := pm.pluginsRoot.DirectoryIdentity(id)
-	if err != nil || expected == (appstate.FilesystemIdentity{}) || actual != expected {
+	if err != nil || expected.IsZero() || !actual.Same(expected) {
 		return errors.Join(err, errors.New("archive load does not name its captured installation"))
 	}
 	return nil
@@ -201,6 +201,8 @@ func (pm *pluginManager) preflightArchive(metadata config.PluginMeta, candidate 
 		}); archiveErr != nil {
 			return nil, archiveErr
 		}
+	} else if metadata.IsDataOnly() && entries.executableErr != nil {
+		return nil, entries.executableErr
 	}
 	if !metadata.HasBackendCapabilities() {
 		return pack.Documents, nil
@@ -241,6 +243,7 @@ func (pm *pluginManager) unloadArchivePlugin(recovery *archiveRecovery) error {
 	if err := pm.checkArchiveAccess(recovery.ID, recovery); err != nil {
 		return err
 	}
+	pm.noteConnections(recovery.ID, false)
 	if err := pm.unloadPluginLocked(recovery.ID); err != nil {
 		return apperror.Wrap(err, apperror.TypePluginLoadFailed, http.StatusConflict,
 			"Failed to unload existing plugin").WithInstance(recovery.ID)
@@ -260,6 +263,7 @@ func restoreArchiveRecordFields(record *plugintypes.PluginRecord, previous *plug
 	record.InstalledAt = previous.InstalledAt
 	record.ReleaseChannel = previous.ReleaseChannel
 	record.ArchiveProvenance = previous.ArchiveProvenance
+	record.UnfitReleases = previous.UnfitReleases
 	if revision != "" {
 		record.Revision = revision
 	}
@@ -339,6 +343,10 @@ func (pm *pluginManager) restoreArchiveRuntime(
 			resumed := plugintypes.NewPluginRecord(recovery.ID, previous.Metadata, previous.Phase)
 			restoreArchiveRecordFields(resumed, previous, revision)
 			resumed.InstalledAt, resumed.Backend = installedAt, original.Backend
+			// Held from the start to the publication, as a load holds it: a report of the process's crash waits for both.
+			ops := pm.pluginOpsLock(recovery.ID)
+			ops.Lock()
+			defer ops.Unlock()
 			if resumed.Backend != nil {
 				if err := pm.startPlugin(resumed, resumed.Backend); err != nil {
 					return err
@@ -352,6 +360,9 @@ func (pm *pluginManager) restoreArchiveRuntime(
 			pm.records[recovery.ID] = resumed
 			pm.setExtensionLocked(resumed, nil)
 			pm.recordsMu.Unlock()
+			// The runtime was running already, so no transition names its views as still to be read.
+			pm.awaitViewFiles(recovery.ID, resumed.StateMachine)
+			pm.queuePacks(recovery.ID)
 			return nil
 		}
 		installSpanPhase(ctx, "reload_original")
@@ -377,6 +388,10 @@ func (pm *pluginManager) restoreArchiveRuntime(
 	record := plugintypes.NewPluginRecord(recovery.ID, previous.Metadata, previous.Phase)
 	restoreArchiveRecordFields(record, previous, revision)
 	record.InstalledAt = installedAt
+	// Why it does not run is not in the journal: the record of before the update has it.
+	if original != nil {
+		record.Incompatible, record.Unfit = original.Incompatible, original.Unfit
+	}
 	pm.recordsMu.Lock()
 	pm.records[recovery.ID] = record
 	pm.recordsMu.Unlock()
@@ -427,6 +442,9 @@ func (pm *pluginManager) archiveRecoveryFailure(recovery *archiveRecovery, cause
 	pm.installLogger().Errorw(pm.installBaseContext(), "plugin archive rollback requires recovery",
 		"pluginID", recovery.ID, "errorClass", telemetryutil.ErrorClass(cause))
 	pm.endArchivePersistence(recovery.ID)
+	// A plugin that requires recovery is not served, although a rollback that resumed its process registered it again.
+	pm.retireFailedBackend(recovery.ID)
+	choice := pm.interruptedChoice(recovery)
 	pm.recordsMu.Lock()
 	record := pm.records[recovery.ID]
 	if record == nil || record.Backend == nil {
@@ -436,6 +454,7 @@ func (pm *pluginManager) archiveRecoveryFailure(recovery *archiveRecovery, cause
 		}
 	}
 	record.Phase = lifecycle.PhaseFailed
+	record.Interrupted = choice
 	record.LastError = fmt.Sprintf("archive replacement requires recovery at %s: %v", pm.pluginsRoot.ResolvePath(recovery.Stage), cause)
 	pm.records[recovery.ID] = record
 	themesChanged := pm.replaceThemeFamiliesLocked(recovery.ID, nil)
@@ -474,6 +493,9 @@ func (pm *pluginManager) archivePublicationFailure(recovery *archiveRecovery, ca
 		http.StatusInternalServerError, title).WithInstance(recovery.ID)
 }
 
+// pluginStateDirectories are the directories of a plugin's directory that are the plugin's state, not its package: they stay with whichever installation is in its place.
+func pluginStateDirectories() [2]string { return [2]string{"data", "store"} }
+
 // moveArchiveState transfers directory capabilities, not copies of their bytes.
 // Cached appstate roots and controller-held handles must keep naming the same
 // inodes after either publication or rollback.
@@ -481,7 +503,7 @@ func (pm *pluginManager) moveArchiveState(ctx context.Context, recovery *archive
 	if err := pm.validateArchiveRecovery(recovery); err != nil {
 		return err
 	}
-	for _, name := range []string{"data", "store"} {
+	for _, name := range pluginStateDirectories() {
 		source := filepath.Join(from, name)
 		if _, err := pm.pluginsRoot.DirectoryIdentity(source); os.IsNotExist(err) {
 			continue
@@ -622,13 +644,63 @@ type archiveInstallCheck func(*plugintypes.PluginRecord, *config.PluginMeta) err
 
 func themeConsentMismatch() error {
 	return apperror.New(apperror.TypePluginThemeConsentMismatch, http.StatusUnprocessableEntity,
-		"Package is not a data-only theme", "This change would exceed the accepted theme capabilities. Nothing was installed. Review the release and contact the registry administrator.")
+		"Package is not data-only", "This change requires consent to install plugin code. Nothing was installed. Review the release and contact the registry administrator.")
 }
 
-// A direct or automatic version update cannot grant code execution to an
-// installed data-only theme. The user must explicitly review the mixed release.
-func keepUnreviewedThemeDataOnly(current *plugintypes.PluginRecord, candidate *config.PluginMeta) error {
-	if current != nil && themepack.IsDataOnly(current.Metadata) && !themepack.IsDataOnly(*candidate) {
+// ownerUpdateNeeded is the refusal of an install whose plugin reads through one that needs an update itself: it says whose, by the name that one is installed with. title says what was not done.
+func (pm *pluginManager) ownerUpdateNeeded(cause error, owner, title string) *apperror.AppError {
+	pm.recordsMu.RLock()
+	name := owner
+	if record := pm.records[owner]; record != nil {
+		name = shownName(record.Metadata.Name, owner)
+	}
+	pm.recordsMu.RUnlock()
+	detail := fmt.Sprintf("This plugin needs the “%s” update first.", name)
+	var refused *plugintypes.IncompatibleError
+	if errors.As(cause, &refused) {
+		switch {
+		case refused.MinOmniview != nil:
+			detail = fmt.Sprintf("This plugin needs “%s”, which needs a newer Omniview.", name)
+		case refused.Unfit != nil:
+			detail = fmt.Sprintf("This plugin needs “%s”, which %s.", name, contract.Fit(refused.Unfit.Fit).Words())
+		}
+	}
+	return apperror.WrapWithDetail(cause, apperror.TypePluginOwnerUpdateNeeded, http.StatusUnprocessableEntity, title, detail)
+}
+
+// incompatibleInstall is the refusal of a release that started and is not for this host, in the host's words and with what became of the install.
+func incompatibleInstall(cause error, facts plugintypes.Incompatibility, installed bool) *apperror.AppError {
+	if installed {
+		return apperror.WrapWithDetail(cause, apperror.TypePluginIncompatible, http.StatusUnprocessableEntity,
+			"Version not installed", facts.String()+" The installed version was kept.")
+	}
+	return apperror.WrapWithDetail(cause, apperror.TypePluginIncompatible, http.StatusUnprocessableEntity,
+		"Plugin not installed", facts.String()+" Nothing was installed.")
+}
+
+// unreviewedCodeUpdate is the refusal of an update that was not chosen in a release
+// review: the person's window cannot be assumed to have a place to review it, so the
+// sentence says only what happened to the plugin.
+func unreviewedCodeUpdate() error {
+	return apperror.New(apperror.TypePluginThemeConsentMismatch, http.StatusUnprocessableEntity,
+		"Update not installed", "This release adds plugin code to a plugin that had none, so the installed version was kept.")
+}
+
+func unreviewedProcess() error {
+	return apperror.New(apperror.TypePluginThemeConsentMismatch, http.StatusUnprocessableEntity,
+		"Update not installed", "This release adds a program to a plugin that had none. Choose Review update to install it.")
+}
+
+// A version number alone cannot grant permission to run plugin code.
+func keepUnreviewedUpdateDataOnly(current *plugintypes.PluginRecord, candidate *config.PluginMeta) error {
+	if current != nil && current.Metadata.IsDataOnly() && !candidate.IsDataOnly() {
+		return unreviewedCodeUpdate()
+	}
+	return nil
+}
+
+func checkCodeConsent(requireDataOnly bool, candidate *config.PluginMeta) error {
+	if requireDataOnly && !candidate.IsDataOnly() {
 		return themeConsentMismatch()
 	}
 	return nil
@@ -653,7 +725,7 @@ func (pm *pluginManager) installArchiveCandidate(
 	if err := pm.guardProductOwned(metadata.ID); err != nil {
 		return false, err
 	}
-	stage, err := pm.pluginsRoot.MkdirTemp(".archive-" + metadata.ID + "-")
+	stage, err := pm.pluginsRoot.MkdirTemp(archiveStagePrefix + metadata.ID + "-")
 	if err != nil {
 		return false, apperror.Internal(err, "Failed to create private archive staging")
 	}
@@ -679,7 +751,7 @@ func (pm *pluginManager) installArchiveCandidate(
 	}
 	extractCtx, extractSpan := installSpanChild(ctx, "plugin.Extract", metadata.ID)
 	var themeEntries themeArchiveEntries
-	themeEntries.strict = themepack.IsDataOnly(*metadata)
+	themeEntries.strict = metadata.IsThemeBundle()
 	themeEntries.visuals = themeEntries.strict && slices.Contains(metadata.Capabilities, "visuals")
 	err = unpackPluginArchive(path, pm.pluginsRoot.ResolvePath(candidate), verification.digest, &themeEntries)
 	installSpanEnd(extractSpan, err)
@@ -700,7 +772,7 @@ func (pm *pluginManager) installArchiveCandidate(
 	// Runtime state belongs to the installed plugin, never to package contents.
 	// Resolve reserved paths through the destination filesystem so case aliases
 	// are rejected on case-insensitive volumes without banning distinct names.
-	for _, name := range []string{"data", "store"} {
+	for _, name := range pluginStateDirectories() {
 		if _, statErr := pm.pluginsRoot.Stat(filepath.Join(candidate, name)); statErr == nil {
 			return false, fmt.Errorf("plugin package contains reserved runtime directory %q", name)
 		} else if !os.IsNotExist(statErr) {
@@ -719,16 +791,18 @@ func (pm *pluginManager) installArchiveCandidate(
 	// The loader consumes the extracted file, not an earlier tar entry.
 	// All capability, trust, publication and event decisions use that same data.
 	*metadata = actualMetadata
-	if verification.dataOnlyTheme && !themepack.IsDataOnly(actualMetadata) {
-		return false, themeConsentMismatch()
+	if err = checkCodeConsent(verification.requireDataOnly, metadata); err != nil {
+		return false, err
 	}
-	if version != "" {
-		// Registry verification already authenticated the downloaded archive.
-		// Change only the private extracted metadata, never the signed archive.
-		if err = persistArchiveVersion(filepath.Join(pm.pluginsRoot.ResolvePath(candidate), pluginMetaFile), version); err != nil {
-			return false, apperror.Internal(err, "Failed to persist registry plugin version")
-		}
-		metadata.Version = version
+	// The signature covers the archive, not the version the registry lists it
+	// under: without this an old signed release could be served as a new one.
+	if version != "" && metadata.Version != version {
+		return false, packageVerificationError(nil,
+			fmt.Sprintf("The registry offered version %q, but the signed archive contains version %q.", version, metadata.Version))
+	}
+	// What was unpacked is what would run. A refusal here has stopped nothing.
+	if err = pm.admitFit(ctx, candidate, metadata); err != nil {
+		return false, err
 	}
 	pm.emitter.Emit(EventInstallStarted, metadata)
 	families, err := pm.preflightArchive(*metadata, candidate, &themeEntries)
@@ -737,6 +811,18 @@ func (pm *pluginManager) installArchiveCandidate(
 	}
 	if err = pm.checkArchiveSource(ctx, verification.registry.Source); err != nil {
 		return false, err
+	}
+	if pm.prepareReplace != nil {
+		// Only now: a package that is refused must not have stopped anything.
+		prepare := pm.prepareReplace
+		if verification.automatic {
+			prepare = pm.replaceIdle
+		}
+		release, endErr := prepare(ctx, metadata.ID, "Update plugin", "update")
+		if endErr != nil {
+			return false, endErr
+		}
+		defer release()
 	}
 
 	ops := pm.pluginOpsLock(metadata.ID)
@@ -753,6 +839,8 @@ func (pm *pluginManager) installArchiveCandidate(
 	var previous *plugintypes.PluginStateRecord
 	if original != nil {
 		state := original.ToStateRecord()
+		// The recovery journal refuses members it does not know, so an older app could not read one that holds this.
+		state.UnfitReleases = nil
 		previous = &state
 	}
 	pm.recordsMu.RUnlock()
@@ -820,6 +908,15 @@ func (pm *pluginManager) installArchiveCandidate(
 	}
 	if _, err = pm.LoadPlugin(metadata.ID, &LoadPluginOptions{archive: recovery}); err != nil {
 		cause := apperror.Wrap(err, apperror.TypePluginLoadFailed, http.StatusInternalServerError, "Failed to load plugin after install")
+		if facts, refused := plugintypes.IncompatibilityOf(err); refused && facts.WaitsFor != "" {
+			title := "Update not installed"
+			if previous == nil {
+				title = "Plugin not installed"
+			}
+			cause = pm.ownerUpdateNeeded(err, facts.WaitsFor, title)
+		} else if refused {
+			cause = incompatibleInstall(err, facts, previous != nil)
+		}
 		return false, pm.rollbackArchive(ctx, recovery, original, wasManaged, true, true, cause)
 	}
 	pm.recordsMu.Lock()
@@ -854,45 +951,4 @@ func (pm *pluginManager) installArchiveCandidate(
 		return true, pm.archivePublicationFailure(recovery, err)
 	}
 	return true, nil
-}
-
-// Preserve unknown manifest fields while making the registry version durable
-// before the candidate can replace the canonical installation.
-func persistArchiveVersion(path, version string) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	var document yaml.Node
-	if err = yaml.Unmarshal(data, &document); err != nil {
-		return err
-	}
-	if len(document.Content) != 1 || document.Content[0].Kind != yaml.MappingNode {
-		return errors.New("plugin metadata must be a mapping")
-	}
-	mapping := document.Content[0]
-	found := false
-	for i := 0; i < len(mapping.Content); i += 2 {
-		if mapping.Content[i].Value == "version" {
-			mapping.Content[i+1] = &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: version}
-			found = true
-			break
-		}
-	}
-	if !found {
-		mapping.Content = append(mapping.Content,
-			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "version"},
-			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: version})
-	}
-	data, err = yaml.Marshal(&document)
-	if err != nil {
-		return err
-	}
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
-	if err != nil {
-		return err
-	}
-	_, writeErr := file.Write(data)
-	syncErr := file.Sync()
-	return errors.Join(writeErr, syncErr, file.Close())
 }

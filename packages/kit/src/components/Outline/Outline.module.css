@@ -1,0 +1,80 @@
+@layer ov.components {
+  .root {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-6);
+    min-inline-size: 0;
+    min-block-size: 0;
+    max-block-size: 100%;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-13);
+    line-height: var(--ov-lh-16);
+  }
+
+  .label {
+    flex: none;
+    padding-inline-start: var(--ov-spacing-12);
+    font-weight: 600;
+  }
+
+  /* The line at the start is the document, and the mark on it is where its text is. */
+  .list {
+    flex: 0 1 auto;
+    min-block-size: 0;
+    overflow-y: auto;
+    border-inline-start: 1px solid var(--ov-border-popup);
+  }
+
+  .list ul {
+    inline-size: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .left {
+    margin: 0;
+    padding-inline-start: var(--ov-spacing-12);
+    color: var(--ov-fg-muted);
+  }
+
+  .row {
+    --_depth: 0;
+
+    display: block;
+    box-sizing: border-box;
+    inline-size: 100%;
+    min-block-size: 22px;
+    margin: 0;
+    padding-block: 0;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- one step for each level, on the inset of the list */
+    padding-inline-start: calc(var(--ov-spacing-12) + var(--_depth) * var(--ov-indent-step));
+    padding-inline-end: var(--ov-spacing-8);
+    overflow: hidden;
+    border: 0;
+    background-color: transparent;
+    color: var(--ov-fg-muted);
+    font: inherit;
+    text-align: start;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .row:hover {
+    background-color: var(--ov-hover-row);
+    color: var(--ov-fg);
+  }
+
+  .row[aria-current] {
+    background-color: var(--ov-selection-inactive);
+    box-shadow: inset 2px 0 var(--ov-accent);
+    color: var(--ov-fg);
+  }
+
+  .row:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+}

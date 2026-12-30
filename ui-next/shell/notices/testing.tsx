@@ -49,8 +49,19 @@ function Window({ children }: { readonly children: ReactNode }) {
 export function mount(options: MountOptions = {}): Mounted {
   const clock = manualClock();
   const announcer = createNoticesAnnouncer();
-  const f = makeNotices({ announce: announcer.announce, ...(options.centre === true ? {} : { openCenter: undefined }), ...(options.store ?? {}) }, clock);
-  const bindings: NoticesBindings = { store: f.store, announcer, ...(options.centre === true ? { centre: createCentre() } : {}) };
+  const f = makeNotices(
+    {
+      announce: announcer.announce,
+      ...(options.centre === true ? {} : { openCenter: undefined }),
+      ...(options.store ?? {}),
+    },
+    clock,
+  );
+  const bindings: NoticesBindings = {
+    store: f.store,
+    announcer,
+    ...(options.centre === true ? { centre: createCentre() } : {}),
+  };
   const view = render(
     <NoticesProvider notices={bindings}>
       <Window>
@@ -93,7 +104,14 @@ export function teardown(): void {
  * instant (`START` is 22:13 UTC) found one local midnight in one zone and two in another (O1b-2: the list's "Yesterday" was "Tue, Nov 14" in UTC and in Paris). UTC and Paris are where that test failed; Kiritimati (+14)
  * and Pago Pago (-11) are the two ends of the clock; Kolkata is half an hour off the hour; Chicago is where the test was written and passed.
  */
-export const ZONES: readonly string[] = ['UTC', 'Europe/Paris', 'America/Chicago', 'Asia/Kolkata', 'Pacific/Kiritimati', 'Pacific/Pago_Pago'];
+export const ZONES: readonly string[] = [
+  'UTC',
+  'Europe/Paris',
+  'America/Chicago',
+  'Asia/Kolkata',
+  'Pacific/Kiritimati',
+  'Pacific/Pago_Pago',
+];
 
 /** The layer: the one live region of the stack (S86). */
 export const layerOf = (): HTMLElement => {
@@ -106,10 +124,13 @@ export const layerOf = (): HTMLElement => {
 };
 
 /** The toasts drawn, in DOM order: the summary toast first when there is one, then the oldest to the newest. */
-export const toastsOf = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('[data-notices-part="toast"]')];
+export const toastsOf = (): HTMLElement[] => [
+  ...document.querySelectorAll<HTMLElement>('[data-notices-part="toast"]'),
+];
 
 /** What a part of a toast says: its text, or, once its words changed, the generated content they are drawn with (`data-text`). */
-export const wordsOf = (element: Element | null | undefined): string => element?.getAttribute('data-text') ?? element?.textContent ?? '';
+export const wordsOf = (element: Element | null | undefined): string =>
+  element?.getAttribute('data-text') ?? element?.textContent ?? '';
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // The whole window: the real shell frame (the status bar with the bell in it), the real centre, the toast layer, the real store over a clock the test drives.
@@ -158,6 +179,8 @@ export type WindowOptions = {
    * from a local time (`new Date(2026, 10, 14, 12).getTime()`, noon, after `vi.stubEnv('TZ', zone)`).
    */
   readonly at?: number;
+  /** The page's own timers stand still too, and go with `pass`: what is in sight for a second is read. */
+  readonly timers?: boolean;
 };
 
 const REGISTRATION: ShellRegistration = { plugin: { name: 'Acme' } };
@@ -169,12 +192,26 @@ const REGISTRATION: ShellRegistration = { plugin: { name: 'Acme' } };
 export function mountWindow(options: WindowOptions = {}): MountedWindow {
   installPopover();
   const clock = manualClock(options.at);
-  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.useFakeTimers({
+    toFake:
+      options.timers === true ? ['Date', 'performance', 'setTimeout', 'clearTimeout'] : ['Date'],
+  });
   vi.setSystemTime(clock.now());
   const announcer = createNoticesAnnouncer();
   const centre = createCentre();
-  const f = makeNotices({ announce: announcer.announce, openCenter: options.noCentre === true ? undefined : centre.open, ...(options.store ?? {}) }, clock);
-  const notices: NoticesBindings = { store: f.store, announcer, ...(options.noCentre === true ? {} : { centre }) };
+  const f = makeNotices(
+    {
+      announce: announcer.announce,
+      openCenter: options.noCentre === true ? undefined : centre.open,
+      ...(options.store ?? {}),
+    },
+    clock,
+  );
+  const notices: NoticesBindings = {
+    store: f.store,
+    announcer,
+    ...(options.noCentre === true ? {} : { centre }),
+  };
   const commits = { count: 0 };
   const view = render(
     <Profiler
@@ -202,7 +239,16 @@ export function mountWindow(options: WindowOptions = {}): MountedWindow {
   const user: UserEvent = {
     ...base,
     click: async (element) => {
-      await base.click(element);
+      if (options.timers === true && element instanceof HTMLElement) {
+        // The user of the library waits on the timers that stand still.
+        act(() => {
+          element.focus();
+          element.click();
+        });
+      } else {
+        await base.click(element);
+      }
+
       await flush();
     },
     keyboard: async (keys) => {
@@ -225,6 +271,10 @@ export function mountWindow(options: WindowOptions = {}): MountedWindow {
     pass: async (ms) => {
       await act(async () => {
         await clock.advance(ms);
+        if (options.timers === true) {
+          vi.advanceTimersByTime(ms);
+        }
+
         vi.setSystemTime(clock.now());
       });
     },

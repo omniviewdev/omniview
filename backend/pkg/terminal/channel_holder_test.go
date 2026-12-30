@@ -67,7 +67,7 @@ func TestASecondStreamWithTheCapabilityTakesTheTerminalAndTheFirstIsToldAndCanno
 // admitted and not yet applied when the handover comes.
 func TestInputThatWasTakenInBeforeAHandoverIsAppliedBeforeTheNewHoldersAndNothingAfterIt(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
-	info := m.startChannel(t, `sleep 600`, Options{})
+	info := m.startChannel(t, idleChannelScript, Options{})
 	s := m.chanOf(t, info)
 	dev := newGatedDevice()
 	s.useDevice(dev)
@@ -101,7 +101,7 @@ func TestInputThatWasTakenInBeforeAHandoverIsAppliedBeforeTheNewHoldersAndNothin
 // with is the new holder's, and the stream that gave the terminal away resizes nothing afterwards.
 func TestAResizeThatWasTakenInBeforeAHandoverIsAppliedBeforeTheNewHoldersAndNothingAfterIt(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
-	info := m.startChannel(t, `sleep 600`, Options{})
+	info := m.startChannel(t, idleChannelScript, Options{})
 	s := m.chanOf(t, info)
 	dev := newGatedDevice()
 	s.useDevice(dev)
@@ -136,7 +136,7 @@ func TestInputOfAHolderThatIsGivenAwayAndTheTakeoverOfItAtOnceKeepTheirOrder(t *
 	m, _ := newChannelManager(t, smallChannel)
 	rng := rand.New(rand.NewPCG(11, 17))
 	for round := range 12 {
-		info := m.startChannel(t, `sleep 600`, Options{})
+		info := m.startChannel(t, idleChannelScript, Options{})
 		dev := newGatedDevice()
 		dev.openAll()
 		m.chanOf(t, info).useDevice(dev)
@@ -218,7 +218,7 @@ func TestOneWinnerOfManyStreamsThatAttachAtOnce(t *testing.T) {
 	const claimants = 8
 	m, _ := newChannelManager(t, smallChannel)
 	for round := range 4 {
-		info := m.startChannel(t, `sleep 600`, Options{})
+		info := m.startChannel(t, idleChannelScript, Options{})
 		s := m.chanOf(t, info)
 		dev := newGatedDevice()
 		dev.openAll()
@@ -287,6 +287,7 @@ func TestOneWinnerOfManyStreamsThatAttachAtOnce(t *testing.T) {
 // in then is told not-found and never holds it.
 func TestATerminalThatIsClosingIsNotClaimable(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
+	clock := withFakeClock(m)
 	info := m.startChannel(t, `trap '' HUP; stty -echo; printf 'up\n'; sleep 600`, Options{})
 	s := m.chanOf(t, info)
 	holder := m.attach(t, info.Cap, nil)
@@ -302,7 +303,7 @@ func TestATerminalThatIsClosingIsNotClaimable(t *testing.T) {
 		assert.Equal(t, 1, late.state().notFound, "a terminal that is closing opens nothing")
 		assert.Nil(t, late.state().ready, "and the stream never held it")
 	})
-	require.NoError(t, <-closed)
+	require.NoError(t, finishChannelClose(t, clock, closed))
 	st := holder.waitFor("the end", func(s pageState) bool { return len(s.ended) > 0 })
 	assert.Equal(t, EndClosed, st.ended[0].Reason, "the stream that held it is told it was closed")
 	assert.Equal(t, ClosedByRequest, st.ended[0].ClosedBy)
@@ -314,7 +315,7 @@ func TestACloseThatWinsARaceWithAnAttachWinsEntirely(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
 	attachedFirst, closedFirst := 0, 0
 	for round := range 10 {
-		info := m.startChannel(t, `sleep 600`, Options{})
+		info := m.startChannel(t, idleChannelScript, Options{})
 		var page *chanPage
 		var closeErr error
 		start := make(chan struct{})

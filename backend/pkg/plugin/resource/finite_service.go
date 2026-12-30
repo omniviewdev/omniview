@@ -12,7 +12,9 @@ import (
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -21,6 +23,26 @@ type HostSourcePage struct {
 	Records    []viewdata.HostRecord `json:"records"`
 	SourcePage SourcePageMetadata    `json:"sourcePage"`
 }
+
+// WindowSourcePage is a [HostSourcePage] as the window that read it is told it.
+type WindowSourcePage struct {
+	Records    []viewdata.ReadRecord `json:"records"`
+	SourcePage SourcePageMetadata    `json:"sourcePage"`
+}
+
+func windowPage(page HostSourcePage, err error) (WindowSourcePage, error) {
+	if err != nil {
+		return WindowSourcePage{}, err
+	}
+	told := WindowSourcePage{Records: make([]viewdata.ReadRecord, len(page.Records)), SourcePage: page.SourcePage}
+	for i, record := range page.Records {
+		if told.Records[i], err = viewdata.NewReadRecord(record); err != nil {
+			return WindowSourcePage{}, err
+		}
+	}
+	return told, nil
+}
+
 type SourcePageMetadata struct {
 	NextCursor     *string             `json:"nextCursor,omitempty"`
 	Count          resourcev2.Count    `json:"count"`
@@ -64,22 +86,37 @@ type finiteState struct {
 }
 
 func (c *controller) getLifecycle(ctx context.Context, pluginID string) (resourcev2.ConnectionLifecycle, error) {
-	provider, err := c.getProvider(pluginID)
-	if err != nil {
-		return nil, err
+	_, lifecycle, err := c.lifecycleGeneration(ctx, pluginID)
+	return lifecycle, err
+}
+
+// lifecycleGeneration is getLifecycle with the generation that the lifecycle belongs to, read together, so that a
+// failure of a call on it is reported of the process that was called.
+func (c *controller) lifecycleGeneration(
+	ctx context.Context, pluginID string,
+) (*pluginState, resourcev2.ConnectionLifecycle, error) {
+	c.pluginsMu.RLock()
+	generation := c.plugins[pluginID]
+	var provider ResourceProvider
+	if generation != nil {
+		provider = generation.provider
+	}
+	c.pluginsMu.RUnlock()
+	if provider == nil {
+		return nil, nil, apperror.PluginNotFound(pluginID)
 	}
 	features, err := c.providerFeatures(ctx, pluginID, provider)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if !features.Has(resourcev2.FeatureConnections) {
-		return nil, resourcev2.NewError("UNSUPPORTED", "Connection lifecycle is not supported.")
+		return nil, nil, resourcev2.NewError("UNSUPPORTED", "Connection lifecycle is not supported.")
 	}
 	lifecycle, ok := provider.(resourcev2.ConnectionLifecycle)
 	if !ok {
-		return nil, resourcev2.NewError("UNSUPPORTED", "Connection lifecycle is not supported.")
+		return nil, nil, resourcev2.NewError("UNSUPPORTED", "Connection lifecycle is not supported.")
 	}
-	return lifecycle, nil
+	return generation, lifecycle, nil
 }
 
 func (c *controller) Catalog(ctx context.Context, pluginID string, request resourcev2.CatalogRequest) (_result resourcev2.Catalog, retErr error) {
@@ -87,7 +124,7 @@ func (c *controller) Catalog(ctx context.Context, pluginID string, request resou
 		ctx,
 		"resource.Catalog",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", request.Route.Connection),
+		telemetryutil.ConnectionID(request.Route.Connection),
 	)
 	defer end(&retErr)
 	ctx, err := c.admit(ctx, "resource.Catalog", invocation.Target{Provider: pluginID, Connection: request.Route.Connection})
@@ -102,7 +139,7 @@ func (c *controller) Catalog(ctx context.Context, pluginID string, request resou
 	if err = c.observePublicCatalog(ctx, pluginID, request.Route, catalog, admission); err != nil {
 		return _result, err
 	}
-	return catalog, nil
+	return c.admitPresentations(ctx, pluginID, request.Route, admission, catalog), nil
 }
 
 // ResolveTarget makes missing query dimensions explicit as route-local any.
@@ -112,7 +149,7 @@ func (c *controller) ResolveTarget(ctx context.Context, pluginID string, request
 		ctx,
 		"resource.ResolveTarget",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", request.Route.Connection),
+		telemetryutil.ConnectionID(request.Route.Connection),
 		attribute.String("resource_type", request.Type),
 	)
 	defer end(&retErr)
@@ -225,38 +262,6 @@ func (c *controller) validateReference(ctx context.Context, pluginID string, rou
 		if descriptor.Type == reference.Address.Type {
 			return resourcev2.ValidateAddress(reference.Address, descriptor.IdentityDimensions)
 		}
-	}
-	return resourcev2.NewError("NOT_FOUND", "Resource type is not in the route catalog.")
-}
-
-func (c *controller) validateReadTarget(ctx context.Context, pluginID string, target resourcev2.ReadTarget) error {
-	generation, catalog, err := c.routeCatalog(ctx, pluginID, target.Route)
-	if err != nil {
-		return err
-	}
-	authority, err := c.resolveAuthority(ctx, pluginID, target.Route, catalog, generation, target.Type)
-	if err != nil {
-		return err
-	}
-	if target.Provider != catalog.Provider {
-		return resourcev2.NewError("INVALID_REQUEST", "Target provider is not bound to this route.")
-	}
-	if target.Authority != authority.Authority {
-		return resourcev2.NewError("RESET_REQUIRED", "Target authority is not current for this route.")
-	}
-	for _, descriptor := range catalog.Types {
-		if descriptor.Type != target.Type {
-			continue
-		}
-		if err := resourcev2.ValidateScope(target.Scope, descriptor.QueryDimensions); err != nil {
-			return err
-		}
-		for _, representation := range descriptor.Representations {
-			if representation.ID == target.Representation {
-				return nil
-			}
-		}
-		return resourcev2.NewError("INVALID_REQUEST", "Representation is not in the route catalog.")
 	}
 	return resourcev2.NewError("NOT_FOUND", "Resource type is not in the route catalog.")
 }

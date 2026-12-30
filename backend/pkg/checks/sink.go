@@ -22,6 +22,9 @@ const (
 	TransitionStale TransitionKind = "stale"
 	// TransitionConfirmed says a check fired again on a stale finding: the mark is gone.
 	TransitionConfirmed TransitionKind = "confirmed"
+	// TransitionReread says a check evaluated clear again on a new version of the subject of a finding that it had
+	// cleared. It is no step of the finding's history.
+	TransitionReread TransitionKind = "reread"
 	// TransitionSuppressed says a suppression now covers a live finding. It is told again if another suppression takes
 	// the place of the one that covered it.
 	TransitionSuppressed TransitionKind = "suppressed"
@@ -65,6 +68,9 @@ const (
 	QuarantineBreaches QuarantineCause = "breaches"
 	// QuarantineFindings says the check held more open findings on the connection than one check may hold.
 	QuarantineFindings QuarantineCause = "findings"
+	// QuarantineBudget says the checks of the plugin that ships the check held as many findings on the connection as the
+	// plugin may hold, and the store had no room for one more: every check of the plugin is quarantined.
+	QuarantineBudget QuarantineCause = "budget"
 )
 
 // Quarantine is told when a check stops running on a connection because it broke a budget. Its live findings are stale
@@ -89,6 +95,18 @@ type Release struct {
 	Check string
 	// At is when the quarantine ended.
 	At time.Time
+}
+
+// FirstPass is told when a pass over the objects of a type of a connection has ended that was the first of a check: what
+// that check did not find on them says something from then on. It may have found nothing, and then nothing else is told.
+type FirstPass struct {
+	// Connection is the connection and Type the type of the objects.
+	Connection, Type string
+}
+
+// FirstPassSink is a [FindingSink] that is also told of each [FirstPass], in its order among the rest.
+type FirstPassSink interface {
+	FirstPassed(ctx context.Context, pass FirstPass)
 }
 
 // FindingSink is told what the store does: every transition of every finding, and the start and the end of a
@@ -121,6 +139,12 @@ func (t Transition) tell(ctx context.Context, sink FindingSink) { sink.Transitio
 func (q Quarantine) tell(ctx context.Context, sink FindingSink) { sink.Quarantined(ctx, q) }
 
 func (r Release) tell(ctx context.Context, sink FindingSink) { sink.Released(ctx, r) }
+
+func (f FirstPass) tell(ctx context.Context, sink FindingSink) {
+	if to, ok := sink.(FirstPassSink); ok {
+		to.FirstPassed(ctx, f)
+	}
+}
 
 // sinkQueue is what is waiting to be told for one connection. Its goroutine runs while it is not empty and ends when it is:
 // at rest nothing of the store is running.

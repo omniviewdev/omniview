@@ -40,18 +40,27 @@ function changing(initial: readonly MenuItem[]) {
     set: (next: readonly MenuItem[]) => {
       items = next;
       listeners.forEach((listener) => {
-        listener(); 
+        listener();
       });
     },
   };
 }
 
-const action = (id: string, label: string, onSelect: () => void = () => undefined): MenuItem => ({ kind: 'action', id, label, onSelect });
+const action = (id: string, label: string, onSelect: () => void = () => undefined): MenuItem => ({
+  kind: 'action',
+  id,
+  label,
+  onSelect,
+});
 
 function mount(menu: PanelNewSessionMenu | undefined, onStart: () => void = () => undefined) {
   return render(
     <MenuHost>
-      <NewSession label="New terminal" onStart={onStart} {...(menu === undefined ? {} : { menu })} />
+      <NewSession
+        label="New terminal"
+        onStart={onStart}
+        {...(menu === undefined ? {} : { menu })}
+      />
     </MenuHost>,
   );
 }
@@ -62,8 +71,9 @@ const open = () => {
 
 describe('the `+` with a choice', () => {
   it('draws only the `+` for a tool that offers no choice, and for one whose choice is empty', () => {
-    mount(undefined);
+    const { container } = mount(undefined);
     expect(screen.queryByRole('button', { name: 'Choose a shell' })).toBeNull();
+    expect(container.querySelector('[data-shell-part="sessionAddRoom"]')).toBeNull();
     cleanup();
     mount(changing([]).menu);
     expect(screen.queryByRole('button', { name: 'Choose a shell' })).toBeNull();
@@ -78,14 +88,17 @@ describe('the `+` with a choice', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
-  it('opens the tool\'s items from the arrow, and the item chosen is the tool\'s to run, not the `+`\'s', () => {
+  it("opens the tool's items from the arrow, and the item chosen is the tool's to run, not the `+`'s", () => {
     const onStart = vi.fn();
     const chosen = vi.fn();
     mount(changing([action('bash', 'bash'), action('zsh', 'zsh', chosen)]).menu, onStart);
     const arrow = screen.getByRole('button', { name: 'Choose a shell' });
     expect(arrow.getAttribute('aria-haspopup')).toBe('menu');
     open();
-    expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual(['bash', 'zsh']);
+    expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual([
+      'bash',
+      'zsh',
+    ]);
     fireEvent.click(screen.getByRole('menuitem', { name: 'zsh' }));
     expect(chosen).toHaveBeenCalledTimes(1);
     expect(onStart).not.toHaveBeenCalled();
@@ -93,12 +106,23 @@ describe('the `+` with a choice', () => {
 
   it('shows the items the tool has when the menu is opened, and draws the arrow when the tool first has some', () => {
     const tool = changing([]);
-    mount(tool.menu);
+    const { container } = mount(tool.menu);
+    const room = () => container.querySelector('[data-shell-part="sessionAddRoom"]');
     expect(screen.queryByRole('button', { name: 'Choose a shell' })).toBeNull();
+    expect(room(), 'its room is kept, so that the + stays where it is').not.toBeNull();
     act(() => {
       tool.set([action('fish', 'fish')]);
     });
+    expect(room()).toBeNull();
     open();
-    expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual(['fish']);
+    expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual([
+      'fish',
+    ]);
+  });
+
+  it('says in the tip of the + where it starts, and keeps its name', () => {
+    render(<NewSession label="New terminal" where="On this computer" onStart={vi.fn()} />);
+    const add = screen.getByRole('button', { name: 'New terminal' });
+    expect(add.getAttribute('data-ov-tip')).toMatch(/On this computer/);
   });
 });

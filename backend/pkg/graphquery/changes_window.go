@@ -7,6 +7,7 @@ import (
 	"slices"
 	"unicode/utf8"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -46,6 +47,9 @@ func (r *ChangesRequest) validate() error {
 	}
 	return validateChangesPage(r.Limit, r.Cursor)
 }
+
+// ValidateChanges applies the hub's request checks before a view admits any of the named connections or takes a watch.
+func ValidateChanges(request ChangesRequest) error { return request.validate() }
 
 // validatePopulations checks a request of populations: it names its connections, and no resource, depth, relationship or links, which only a read around a resource has.
 func (r *ChangesRequest) validatePopulations() error {
@@ -87,10 +91,7 @@ func validateChangesPage(limit int, cursor string) error {
 func (r *ChangesRequest) bindChanges(f *fields) *fields {
 	f.flag(r.populations())
 	if r.populations() {
-		f.count(len(r.Connections))
-		for i := range r.Connections {
-			f.text(r.Connections[i].PluginID, r.Connections[i].Connection).list(r.Connections[i].Types)
-		}
+		f.selections(r.Connections)
 	} else {
 		f.target(&r.Target).count(r.Up).count(r.Down).list(r.Relationships)
 	}
@@ -117,6 +118,9 @@ func (h *Hub) openWindow(ctx context.Context, principal invocation.Principal, re
 	if request.populations() {
 		chosen.targets = append(chosen.targets, (&WatchChanges{Connections: request.Connections, Root: nil}).targets()...)
 	}
+	if !request.populations() && !h.linkCaller(ctx, principal) {
+		request.Links = LinksOff
+	}
 	c := h.begin(OperationChanges, principal, request.Target, chosen)
 	c.bound = request.bindChanges(c.request()).digest()
 	position := positionAfter(graphhistory.Instant(request.From), 0)
@@ -130,6 +134,20 @@ func (h *Hub) openWindow(ctx context.Context, principal invocation.Principal, re
 	why, err := c.admitReach(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if request.populations() {
+		selection := WatchChanges{Connections: request.Connections, Root: nil}
+		reach, narrowErr := selection.narrowed(c.reach)
+		if narrowErr != nil {
+			return nil, c.words(ctx, narrowErr)
+		}
+		if why == access.Reads && len(reach.Allow()) == 0 {
+			if agent {
+				return nil, historyForbidden()
+			}
+			why = access.NeverRecorded
+		}
+		c.useReach(reach)
 	}
 	if agent && request.Cursor != "" {
 		if position, err = c.openPosition(request.Cursor); err != nil {
@@ -151,7 +169,7 @@ func (h *Hub) openWindow(ctx context.Context, principal invocation.Principal, re
 		return nil, c.words(ctx, graphhistory.Unavailable(graphhistory.ReasonOff))
 	}
 	if !request.populations() {
-		c.beginLinks(request.Links, request.Relationships)
+		c.beginLinks(ctx, request.Links, request.Relationships)
 		if c.link != nil {
 			if err := c.reachLinked(ctx); err != nil {
 				return nil, err

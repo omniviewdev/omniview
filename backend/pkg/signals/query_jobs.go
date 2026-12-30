@@ -10,6 +10,31 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/signals"
 )
 
+// DrainTimeout bounds what [Hub.Close] waits for the calls that are inside a provider or a sink after it cancelled them.
+const DrainTimeout = 5 * time.Second
+
+// drain waits, for at most [DrainTimeout], until no call of the hub is inside a provider or a sink. A closed hub starts
+// no other. A provider that ignores its cancellation is left behind, so that it cannot hold the host's shutdown.
+func (h *Hub) drain() {
+	h.mu.Lock()
+	idle := h.idle
+	h.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		h.work.Wait()
+		if idle != nil {
+			<-idle
+		}
+		close(done)
+	}()
+	bound := time.NewTimer(DrainTimeout)
+	defer bound.Stop()
+	select {
+	case <-done:
+	case <-bound.C:
+	}
+}
+
 // Both Describe and Query consume one of the same four slots. A retired job is no longer joinable
 // and cannot publish, but only the goroutine that called the provider can give its slot back.
 type job struct {
@@ -23,6 +48,49 @@ type job struct {
 	deadline time.Time
 	received time.Time // Set and read only by run: admission and all cached pairs use the same instant.
 	retired  bool
+	// asked says that the provider was asked. It is guarded by the hub's lock.
+	asked bool
+}
+
+// asking marks that the provider of a job of samples is about to be asked, and says false for a job that is retired or whose time has passed, as after the computer
+// slept: its provider is not asked, and nothing is known of its source.
+func (h *Hub) asking(j *job) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	j.asked = !j.retired && time.Now().Before(j.deadline)
+	return j.asked
+}
+
+// sourceKey is what [MaxSourceJobs] counts by: a provider's connection and the datasource of it that is read.
+type sourceKey struct {
+	provider   access.Key
+	datasource string
+}
+
+func (d *demand) sourceKey() sourceKey {
+	return sourceKey{d.key.provider, d.key.source.DatasourceUID}
+}
+
+func (d *demand) metric() bool {
+	return d.key.window.rows.Limit == 0
+}
+
+// fullLocked says that the pair is of a metric whose source holds as many places as it may. A job that was given up holds its place until its provider returns. Descriptions, logs and events are not counted.
+func (h *Hub) fullLocked(p *demand) bool {
+	if !p.metric() {
+		return false
+	}
+	held := 0
+	for j := range h.jobs {
+		if j.catalog == nil && j.pairs[0].metric() && j.pairs[0].sourceKey() == p.sourceKey() {
+			held++
+			// What other plugins define holds at most one place of a source.
+			if p.key.by != "" && j.pairs[0].key.by != "" {
+				return true
+			}
+		}
+	}
+	return held >= MaxSourceJobs
 }
 
 func (j *job) retire() {
@@ -45,21 +113,26 @@ func earlier(a, b time.Time) time.Time {
 // One wake for the next actionable event. A full set of slots waits for a return, a deadline or a
 // queue expiry, never a polling tick. Idle caches expire lazily and keep no goroutine or timer alive.
 func (h *Hub) scheduleLocked() {
-	var first, next time.Time
+	// first is the oldest that waits, ready the oldest that can be started: its source has a place for it.
+	var first, ready, next time.Time
 	for _, d := range h.catalogs {
 		if d.job == nil && d.expires.IsZero() {
 			first = earlier(first, d.queued)
+			ready = first
 		}
 	}
 	for _, p := range h.demand {
 		if p.job == nil {
 			first = earlier(first, p.queued)
+			if !h.fullLocked(p) {
+				ready = earlier(ready, p.queued)
+			}
 		}
 	}
 	if !first.IsZero() {
 		next = first.Add(PendingTTL)
-		if len(h.jobs) < MaxJobs {
-			start := first.Add(CoalesceDelay)
+		if len(h.jobs) < MaxJobs && !ready.IsZero() {
+			start := ready.Add(CoalesceDelay)
 			if h.nextStart.After(start) {
 				start = h.nextStart
 			}
@@ -98,15 +171,18 @@ func (h *Hub) dispatch() {
 	if len(h.jobs) < MaxJobs && !now.Before(h.nextStart) {
 		if j := h.oldestLocked(now); j != nil {
 			limit := MetricDeadline
-			if j.catalog == nil && j.pairs[0].key.window.rows.Limit != 0 {
+			switch {
+			case j.catalog != nil:
+				limit = DescribeDeadline
+			case j.pairs[0].key.window.rows.Limit != 0:
 				limit = RowsDeadline
 			}
 			started := time.Now()
 			h.nextStart = started.Add(DispatchInterval)
-			j.deadline = started.Add(limit)
+			j.deadline = started.Add(limit + DeadlineGrace)
 			j.ctx, j.cancel = context.WithDeadline(context.Background(), j.deadline)
 			h.jobs[j] = true
-			go h.run(j)
+			h.work.Go(func() { h.run(j) })
 		}
 	}
 	h.scheduleLocked()
@@ -129,7 +205,7 @@ func (h *Hub) expireLocked(now time.Time) {
 	}
 	for _, d := range h.catalogs {
 		if d.job == nil && d.expires.IsZero() && now.Sub(d.queued) >= PendingTTL {
-			h.describedLocked(d, signals.Catalog{Descriptors: nil, Epoch: ""}, ClassDeadline)
+			h.describedLocked(d, signals.Catalog{Descriptors: nil, Epoch: "", Evaluators: nil, Configure: false}, ClassDeadline)
 		}
 	}
 	for _, p := range h.demand {
@@ -142,12 +218,31 @@ func (h *Hub) expireLocked(now time.Time) {
 func (h *Hub) timeoutLocked(j *job) {
 	j.retire()
 	if j.catalog != nil {
-		h.describedLocked(j.catalog, signals.Catalog{Descriptors: nil, Epoch: ""}, ClassDeadline)
+		h.describedLocked(j.catalog, signals.Catalog{Descriptors: nil, Epoch: "", Evaluators: nil, Configure: false}, ClassDeadline)
 		return
+	}
+	if j.asked {
+		h.recordSamplesLocked(j, verdict{good: false, failed: ClassDeadline, unanswered: false})
 	}
 	for _, p := range j.pairs {
 		h.settleLocked(p, nil, ClassDeadline)
 	}
+}
+
+// recordSamplesLocked writes what a job of samples heard of its source. The pairs of one share a source and the
+// connection that it is read for.
+func (h *Hub) recordSamplesLocked(j *job, heard verdict) {
+	read := &j.pairs[0].key
+	// An expression of another plugin that fails says nothing of the source's health.
+	if read.by != "" && !heard.good {
+		return
+	}
+	id := SourceID{Provider: j.key, ProviderID: "", Datasource: read.source.DatasourceUID}
+	// A datasource is one source whoever reads it; the sources of a connection with none are told apart by their provider.
+	if id.Datasource == "" {
+		id.ProviderID = read.source.ProviderID
+	}
+	h.recordLocked(id, heard, &read.owner)
 }
 
 // A turn is charged to the principal whose oldest eligible demand seeds the call. Other principals
@@ -161,7 +256,7 @@ func (h *Hub) oldestLocked(now time.Time) *job {
 			rank = ^uint64(0)
 		}
 		if next.share == nil || rank <= next.rank {
-			next.consider(r, rank, now)
+			next.consider(h, r, rank, now)
 		}
 	}
 	if next.share == nil {
@@ -185,7 +280,7 @@ type dispatchChoice struct {
 	seed        *demand
 }
 
-func (c *dispatchChoice) consider(r *reader, rank uint64, now time.Time) {
+func (c *dispatchChoice) consider(h *Hub, r *reader, rank uint64, now time.Time) {
 	earlier := func(order uint64) bool {
 		return c.share == nil || rank < c.rank || order < c.order
 	}
@@ -196,7 +291,7 @@ func (c *dispatchChoice) consider(r *reader, rank uint64, now time.Time) {
 	}
 	for i := range r.pairs {
 		for p := range r.pairs[i].demands {
-			if p.job == nil && now.Sub(p.queued) >= CoalesceDelay && earlier(p.order) {
+			if p.job == nil && now.Sub(p.queued) >= CoalesceDelay && earlier(p.order) && !h.fullLocked(p) {
 				*c = dispatchChoice{r.share, rank, p.order, nil, p}
 			}
 		}
@@ -228,7 +323,10 @@ func (h *Hub) batchLocked(seed *demand) *job {
 			groups[p.key.subject] = b
 		}
 		b.first = min(b.first, p.order)
-		b.signals[p.key.signal] = p
+		// Two pairs of one signal of a subject differ in their recipe. A query holds one: the seed's, or else the oldest.
+		if other := b.signals[p.key.signal]; other == nil || p == seed || (other != seed && p.order < other.order) {
+			b.signals[p.key.signal] = p
+		}
 	}
 	base := groups[seed.key.subject]
 	base.first = 0 // Another principal's older demand must not displace the seed at a cap.
@@ -255,6 +353,12 @@ func (j *job) fill(rows []*bundle, seed *demand) {
 		pairs = min(pairs, seed.maxBatch)
 	}
 	ids := rows[0].oldestSignals(seed, min(pairs, signals.MaxSignals))
+	ids = rows[0].recipesThatFit(ids)
+	// A batch that is being split asks for one signal: a provider that could not answer several together most often
+	// could not tell them apart, which halving the subjects does not change.
+	if seed.maxBatch != 0 {
+		ids = ids[:1]
+	}
 	left, headers := signals.MaxResponseBytes, 0
 	cost := seed.subjectBytes(points)
 	for i, id := range ids {
@@ -317,12 +421,30 @@ func (p *demand) subjectBytes(points int) int {
 	return frame.Size() + points*valueBytes + max(gridBytes, points*timeBytes)
 }
 
+// recipesThatFit cuts the signals to those whose recipes one query holds. The others keep their place in line, and a
+// single recipe always fits, so that the size never fails a read.
+func (b *bundle) recipesThatFit(ids []string) []string {
+	count, size := 0, 0
+	for i, id := range ids {
+		recipe := b.signals[id].desc.Recipe
+		if recipe == nil {
+			continue
+		}
+		count, size = count+1, size+recipe.Size()
+		if i != 0 && (count > signals.MaxRecipes || size > signals.MaxRecipesBytes) {
+			return ids[:i]
+		}
+	}
+	return ids
+}
+
 func (b *bundle) matches(other *bundle) bool {
 	if len(b.signals) != len(other.signals) {
 		return false
 	}
-	for id := range other.signals {
-		if b.signals[id] == nil {
+	for id, theirs := range other.signals {
+		// A batch holds one recipe for a signal: a row that was planned with another waits for its own.
+		if b.signals[id] == nil || b.signals[id].key.recipe != theirs.key.recipe {
 			return false
 		}
 	}
@@ -345,13 +467,17 @@ func (h *Hub) run(j *job) {
 	var catalog signals.Catalog
 	var results jobResults
 	var failure Class
+	var heard verdict
 	switch {
 	case j.ctx.Err() != nil:
 		failure = ClassDeadline
 	case j.catalog != nil:
 		catalog, failure = j.catalog.describe(j.ctx, j.provider)
+		h.withheld(j.catalog.key.Plugin, &catalog)
+	case h.asking(j):
+		results, failure, heard = j.read()
 	default:
-		results, failure = j.read()
+		failure = ClassDeadline
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -381,6 +507,7 @@ func (h *Hub) run(j *job) {
 		for _, p := range j.pairs {
 			h.settleLocked(p, results[p.key.resultKey()], failure)
 		}
+		h.recordSamplesLocked(j, heard)
 	}
 	j.retire()
 	h.scheduleLocked()
@@ -413,16 +540,20 @@ func (j *job) ask() Ask {
 			request.Signals = append(request.Signals, p.key.signal)
 			if recipe := p.desc.Recipe; recipe != nil {
 				request.Recipes = append(request.Recipes, cloneRecipe(*recipe))
+				// The evaluator is asked with its own datasource: the source of the claim is its.
+				request.Datasource = p.desc.Source.DatasourceUID
 			}
 		}
 	}
 	return ask
 }
 
-func (j *job) read() (jobResults, Class) {
+// read asks the provider, and says what its answer says of the source besides what it says to the readers.
+func (j *job) read() (jobResults, Class, verdict) {
+	var nothing verdict
 	ask := j.ask()
 	if ask.Request.Validate() != nil {
-		return nil, ClassInvalid
+		return nil, ClassInvalid, nothing
 	}
 	// An in-process provider can mutate its arguments. Do not give it the validation oracle or a
 	// reference into another reader's demand, even on the same plugin.
@@ -447,28 +578,28 @@ func (j *job) read() (jobResults, Class) {
 	ask.Now = j.received
 	admitted := Admit(&ask, response)
 	if len(response.NextCursor) > signals.MaxCursorBytes || overLimit(admitted) {
-		return nil, ClassTooLarge
+		return nil, ClassTooLarge, nothing
 	}
 	cursor := signals.QueryResponse{Frames: nil, NextCursor: response.NextCursor}
 	if cursor.Validate() != nil || (response.NextCursor != "" && request.Window.Rows == nil) {
-		return nil, ClassFailed
+		return nil, ClassFailed, verdict{good: false, failed: ClassFailed, unanswered: false}
 	}
 	var failure Class
 	if err != nil {
 		failure = ProviderClassOf(err)
 		if failure != ClassDeadline {
-			return nil, failure
+			return nil, failure, verdict{good: false, failed: sourceFailure(err, ask.Source.Native), unanswered: false}
 		}
 	}
 	// A refused series cannot be attributed reliably to one member of a union. Isolate it before
 	// deciding whether any reader can count a contribution as complete coverage.
 	if err == nil && len(j.pairs) > 1 && request.Window.Range != nil && len(admitted.Refused) != 0 {
-		return nil, ClassInvalid
+		return nil, ClassInvalid, nothing
 	}
 	if failure != "" || len(admitted.Refused) != 0 {
 		response.NextCursor = ""
 	}
-	return j.split(admitted, failure, response.NextCursor), failure
+	return j.split(admitted, failure, response.NextCursor), failure, judge(admitted.Frames, sourceFailure(err, ask.Source.Native), ask.Source.Native)
 }
 
 func overLimit(admitted Admitted) bool {

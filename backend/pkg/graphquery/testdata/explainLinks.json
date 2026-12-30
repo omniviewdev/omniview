@@ -1,0 +1,88 @@
+{
+  "coverage": {
+    "beforeHistoryStart": false,
+    "historyStart": "1700000000000004",
+    "partial": false,
+    "skipped": [],
+    "unobserved": [],
+    "unobservedTotal": 0
+  },
+  "edges": [
+    {
+      "from": "1700000000000008",
+      "label": "",
+      "origin": "keys",
+      "sense": "forward",
+      "source": 0,
+      "target": 1,
+      "to": "",
+      "type": "uses",
+      "via": {
+        "kind": "acme.serial",
+        "rule": "uses a serial",
+        "strength": "strong",
+        "value": "sn-0001"
+      }
+    }
+  ],
+  "keys": [
+    {
+      "kind": "acme.serial",
+      "reason": "matched",
+      "rule": "uses a serial",
+      "strength": "strong",
+      "value": "sn-0001"
+    }
+  ],
+  "next": "",
+  "nodes": [
+    {
+      "depth": 0,
+      "resource": {
+        "addressKey": "[\"omniview.address.v1\",\"acme\",\"authority:c-acme-env\",\"gadgets\",[],\"gadget-1\"]",
+        "pluginID": "acme",
+        "reference": {
+          "address": {
+            "authority": "authority:c-acme-env",
+            "id": "gadget-1",
+            "provider": "acme",
+            "scope": [],
+            "type": "gadgets"
+          }
+        },
+        "route": {
+          "connection": "c-acme-env"
+        }
+      },
+      "state": "live",
+      "unresolved": false
+    },
+    {
+      "depth": 1,
+      "resource": {
+        "addressKey": "[\"omniview.address.v1\",\"globex\",\"authority:c-globex-env\",\"widgets\",[],\"far-widget\"]",
+        "pluginID": "globex",
+        "reference": {
+          "address": {
+            "authority": "authority:c-globex-env",
+            "id": "far-widget",
+            "provider": "globex",
+            "scope": [],
+            "type": "widgets"
+          }
+        },
+        "route": {
+          "connection": "c-globex-env"
+        }
+      },
+      "state": "live",
+      "unresolved": false
+    }
+  ],
+  "related": true,
+  "settled": "1700000000000009",
+  "truncation": {
+    "causes": [],
+    "truncated": false
+  }
+}

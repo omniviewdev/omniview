@@ -16,6 +16,9 @@ const MainWindowName = "main"
 // SettingsWindowName identifies the single, non-restorable settings window.
 const SettingsWindowName = "settings"
 
+// ReportWindowName identifies the single, non-restorable Report a problem window.
+const ReportWindowName = "report"
+
 // Kind selects which shell a window renders.
 type Kind string
 
@@ -27,11 +30,14 @@ const (
 	KindPanel Kind = "panel"
 	// KindSettings renders the compact settings shell.
 	KindSettings Kind = "settings"
+	// KindReport renders the Report a problem window: its own page, with no
+	// shell and no plugin code.
+	KindReport Kind = "report"
 )
 
 // isValid reports whether k is one of the known window kinds.
 func (k Kind) isValid() bool {
-	return k == KindWorkspace || k == KindPanel || k == KindSettings
+	return k == KindWorkspace || k == KindPanel || k == KindSettings || k == KindReport
 }
 
 // screenRect is a rectangle in global screen px.
@@ -62,6 +68,19 @@ type SettingsState struct {
 	RequestID uint64 `json:"requestId"`
 	Target    string `json:"target"`
 	Visible   bool   `json:"visible"`
+}
+
+// ReportLaunch is what the Report a problem window was opened for. A new
+// RequestID is a new request: the page collects its draft again.
+type ReportLaunch struct {
+	RequestID uint64 `json:"requestId"`
+	// Category is bug, slow, crash or plugin; empty is bug.
+	Category string `json:"category"`
+	// Plugin is the plugin the report is about, when the request came from a
+	// plugin surface.
+	Plugin string `json:"plugin"`
+	// CrashID is the session id of a crash report to name in the issue.
+	CrashID string `json:"crashId"`
 }
 
 // OpenRequest describes a window to open.
@@ -116,12 +135,14 @@ var (
 const (
 	EventWindowsChanged = "windows/changed"
 	EventSettingsState  = "settings/state"
+	EventReportLaunch   = "report/launch"
 	EventWindowClosed   = "windows/closed"
 	EventDragBegin      = "windows/drag/begin"
 	EventDragHover      = "windows/drag/hover"
 	EventDragLeave      = "windows/drag/leave"
 	EventDragDrop       = "windows/drag/drop"
 	EventDragEnd        = "windows/drag/end"
+	EventDraftsAgreed   = "windows/drafts/agreed"
 )
 
 // WindowsChangedEvent is the payload of EventWindowsChanged.
@@ -135,6 +156,11 @@ type WindowClosedEvent struct {
 	Name   string            `json:"name"`
 	Kind   Kind              `json:"kind"`
 	States map[string]string `json:"states"`
+}
+
+// DraftsAgreedEvent is the payload of EventDraftsAgreed: the drafts, of any window, that a person has just agreed to lose.
+type DraftsAgreedEvent struct {
+	IDs []string `json:"ids"`
 }
 
 // DragBeginEvent is the payload of EventDragBegin; every window reports a
@@ -171,10 +197,12 @@ type DragEndEvent struct {
 func init() {
 	application.RegisterEvent[WindowsChangedEvent](EventWindowsChanged)
 	application.RegisterEvent[SettingsState](EventSettingsState)
+	application.RegisterEvent[ReportLaunch](EventReportLaunch)
 	application.RegisterEvent[WindowClosedEvent](EventWindowClosed)
 	application.RegisterEvent[DragBeginEvent](EventDragBegin)
 	application.RegisterEvent[DragPointerEvent](EventDragHover)
 	application.RegisterEvent[DragLeaveEvent](EventDragLeave)
 	application.RegisterEvent[DragPointerEvent](EventDragDrop)
 	application.RegisterEvent[DragEndEvent](EventDragEnd)
+	application.RegisterEvent[DraftsAgreedEvent](EventDraftsAgreed)
 }

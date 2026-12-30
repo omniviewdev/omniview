@@ -11,7 +11,19 @@ export type Face = { readonly role: Role; readonly word: string };
 // ---------------------------------------------------------------------------------------------------------------------------
 // What the service answers (`credentialservice.ts`, `models.ts`), as far as the page reads it. Structural, so the generated classes satisfy them as they are and a test builds them as objects.
 
-export type WireStatus = { readonly usable: boolean; readonly reason: string; readonly recovery: string };
+export type WireStatus = {
+  readonly usable: boolean;
+  readonly reason: string;
+  readonly recovery: string;
+  readonly advice?: string | undefined;
+};
+/** The answer of a reset: the status afterwards, and what the host could not revoke before it erased the store, which no other status says. */
+export type WireReset = WireStatus & {
+  readonly unrevoked?: number | undefined;
+  readonly unrevokedUntil?: string | null | undefined;
+  readonly unrevocable?: number | undefined;
+  readonly unrevocableUntil?: string | null | undefined;
+};
 export type WireLease = {
   readonly state: string;
   readonly expires?: string | null | undefined;
@@ -72,13 +84,26 @@ export type WireRevocation = {
  * A plugin that declares the credential capability, as the inventory says it (`PluginManager.ListPlugins`): its manifest's name, whether its process runs, and what its manifest says of its mark: the glyph it names (`icon`, the SDK's name for it) and the address
  * where the host serves the image it ships (`iconUrl`). A plugin that is only a backend has no entry in the window's plugin store, so this is where the page reads its mark.
  */
-export type CredentialPlugin = { readonly id: string; readonly name: string; readonly running: boolean; readonly icon?: string | undefined; readonly iconUrl?: string | undefined };
+export type CredentialPlugin = {
+  readonly id: string;
+  readonly name: string;
+  readonly running: boolean;
+  readonly builtin?: boolean | undefined;
+  readonly icon?: string | undefined;
+  readonly iconUrl?: string | undefined;
+};
 
 /** What the host tells the window, one value for each `credential/*` event, read from the payload by the seam's adapter. */
 export type CredentialEvent =
   | { readonly kind: 'changed'; readonly credential: string; readonly change: string }
   | { readonly kind: 'lease'; readonly plugin: string; readonly credential: string }
-  | { readonly kind: 'binding'; readonly plugin: string; readonly connection: string; readonly slot: string; readonly change: string }
+  | {
+      readonly kind: 'binding';
+      readonly plugin: string;
+      readonly connection: string;
+      readonly slot: string;
+      readonly change: string;
+    }
   | { readonly kind: 'status'; readonly status: WireStatus }
   | { readonly kind: 'revocation'; readonly id: string }
   | { readonly kind: 'reset' };
@@ -116,7 +141,10 @@ export type WireType = {
   readonly description?: string | undefined;
   readonly category?: string | undefined;
   readonly icon?: string | undefined;
-  readonly groups?: ReadonlyArray<{ readonly name: string; readonly title: string; readonly collapsed: boolean }> | null | undefined;
+  readonly groups?:
+    | ReadonlyArray<{ readonly name: string; readonly title: string; readonly collapsed: boolean }>
+    | null
+    | undefined;
 };
 
 /** What `GetCredentialDeclarations` answers of a plugin: the plugin, the types a person may enter, each with its fields and the words a form shows for them, the slots of its connections, each with the ids of the types it takes and the title and line its plugin declares for it, and the longest label the host keeps, in bytes. `reason` says why there are no types while the plugin is not loaded. */
@@ -125,7 +153,15 @@ export type WireDeclarations = {
   readonly reason: string;
   readonly maxLabelBytes: number;
   readonly types: readonly WireType[];
-  readonly slots?: ReadonlyArray<{ readonly name: string; readonly accepts: readonly string[] | null; readonly title?: string | undefined; readonly description?: string | undefined }> | null | undefined;
+  readonly slots?:
+    | ReadonlyArray<{
+        readonly name: string;
+        readonly accepts: readonly string[] | null;
+        readonly title?: string | undefined;
+        readonly description?: string | undefined;
+      }>
+    | null
+    | undefined;
 };
 
 /** When a change of a binding reaches a connection that runs: at its next start, or now, which stops it and starts it again (`BindingApplyMode`). */
@@ -152,18 +188,29 @@ export type WireIssuer = {
   readonly description?: string | undefined;
   readonly category?: string | undefined;
   readonly icon?: string | undefined;
-  readonly parameters?: ReadonlyArray<{
-    readonly name: string;
-    readonly required: boolean;
-    readonly format: string;
-    readonly label?: string | undefined;
-    readonly help?: string | undefined;
-    readonly placeholder?: string | undefined;
-    readonly default?: string | undefined;
-    readonly order?: number | undefined;
-    readonly choices?: readonly WireChoice[] | null | undefined;
-  }> | null | undefined;
-  readonly inputs?: ReadonlyArray<{ readonly name: string; readonly accepts: readonly string[] | null; readonly title?: string | undefined; readonly description?: string | undefined }> | null | undefined;
+  readonly parameters?:
+    | ReadonlyArray<{
+        readonly name: string;
+        readonly required: boolean;
+        readonly format: string;
+        readonly label?: string | undefined;
+        readonly help?: string | undefined;
+        readonly placeholder?: string | undefined;
+        readonly default?: string | undefined;
+        readonly order?: number | undefined;
+        readonly choices?: readonly WireChoice[] | null | undefined;
+      }>
+    | null
+    | undefined;
+  readonly inputs?:
+    | ReadonlyArray<{
+        readonly name: string;
+        readonly accepts: readonly string[] | null;
+        readonly title?: string | undefined;
+        readonly description?: string | undefined;
+      }>
+    | null
+    | undefined;
 };
 
 /** One thing an issuer offers to make a credential of (`ListCredentialCandidates`), as the issuer describes it: text of the plugin's, held to printable text by the SDK. It holds no material. */
@@ -173,7 +220,10 @@ export type WireCandidate = {
   readonly identityLabel: string;
   readonly provenance: string;
   readonly privilegeTier?: { readonly scale: string; readonly ordinal: number } | null | undefined;
-  readonly targetClaims?: ReadonlyArray<{ readonly kind: string; readonly value: string }> | null | undefined;
+  readonly targetClaims?:
+    | ReadonlyArray<{ readonly kind: string; readonly value: string }>
+    | null
+    | undefined;
 };
 
 /** What a person chose to have a credential issued for a plugin's connections (`CreateIssuedCredentialRequest`). */
@@ -188,6 +238,28 @@ export type WireIssuedRequest = {
   readonly label: string;
 };
 
+/** One way the host suggests to fill a slot (`CredentialSuggestion`): ids, fixed words and settings, and no material. */
+export type WireSuggestion = {
+  readonly action: string;
+  readonly reason: string;
+  /** The credential to bind, and empty where one is to be made. */
+  readonly credential: string;
+  readonly issuerPlugin: string;
+  readonly issuer: string;
+  readonly candidate: string;
+  readonly parameters?: Readonly<Record<string, string | undefined>> | null;
+  readonly holderPlugin: string;
+  readonly holderConnection: string;
+};
+
+/** The ways the host suggests for one slot that nothing is bound to, and how many more fit it (`CredentialSlotSuggestions`). */
+export type WireSlotSuggestions = {
+  readonly slot: string;
+  readonly ways?: readonly WireSuggestion[] | null;
+  readonly leftOut: number;
+  readonly unanswered?: boolean | undefined;
+};
+
 /**
  * The credential service as the page needs it: a seam, so that a test and the probe's fixture answer from memory (`testing.ts`). The production one is `service.ts`.
  * Every read takes the signal that ends it: a read may wait on the keychain's prompt for as long as the person takes (the host holds the store's lock meanwhile), so a person must be able to give up on one.
@@ -196,9 +268,22 @@ export type CredentialsClient = {
   /** `GetCredentialStoreStatus`. Never prompts, and creates no file. */
   readonly status: (signal: AbortSignal) => Promise<WireStatus>;
   /** `ListCredentials`: the host's credentials, stored and issued, that the plugin's page shows (the types that its slots and its issuers' inputs take, and the ones it declares), oldest first. MAY raise the keychain prompt. */
-  readonly credentials: (plugin: string, signal: AbortSignal) => Promise<readonly WireCredential[] | null>;
+  readonly credentials: (
+    plugin: string,
+    signal: AbortSignal,
+  ) => Promise<readonly WireCredential[] | null>;
+  /** `ListCredentials`: every credential of the host in one call, each record once, whatever plugin shows it. What the rail's badge counts from: the page asks for the lists of a plugin (`credentials`). MAY raise the keychain prompt. */
+  readonly allCredentials: (signal: AbortSignal) => Promise<readonly WireCredential[] | null>;
+  /** The bindings of every plugin that declares the capability, in one call of the client (one `ListCredentialBindings` for each plugin), each with the plugin it is of. What the rail's badge counts the dangling and damaged ones from. MAY raise the keychain prompt. */
+  readonly allBindings: (
+    signal: AbortSignal,
+  ) => Promise<ReadonlyArray<WireBinding & { readonly plugin: string }> | null>;
   /** `ListCredentialBindings`: the bindings of one plugin, or of one of its connections when `connection` is not empty. MAY raise the keychain prompt. */
-  readonly bindings: (plugin: string, connection: string, signal: AbortSignal) => Promise<readonly WireBinding[] | null>;
+  readonly bindings: (
+    plugin: string,
+    connection: string,
+    signal: AbortSignal,
+  ) => Promise<readonly WireBinding[] | null>;
   /** `ListCredentialRevocations`: the leases of the issuers that revoke, newest first, where each stands in the host's journal. Reads no secret; answers the store's error where the store cannot be read. */
   readonly revocations: (signal: AbortSignal) => Promise<readonly WireRevocation[] | null>;
   /** The plugins that declare the capability: the manifest's list, from the inventory. */
@@ -208,31 +293,68 @@ export type CredentialsClient = {
   /** Calls `listener` when the inventory of plugins may have changed. Answers the function that stops it. */
   readonly onInventoryChanged: (listener: () => void) => () => void;
   /** `ResetCredentialStore`: erases every stored credential and binding of every plugin on this installation, and answers the status afterwards. It sends the one value the host accepts. A failed reset rejects with the error alone: the status is read afterwards. */
-  readonly reset: () => Promise<WireStatus>;
+  readonly reset: () => Promise<WireReset>;
   /** `DeleteCredential`: removes one credential of a plugin, one the host cannot read and an issued one included. A connection bound to it is refused its next start until its slot is bound to another credential or cleared. Rejects with the host's error. */
   readonly remove: (plugin: string, id: string) => Promise<void>;
   /** `GetCredentialDeclarations`: what the plugin lets a person enter, by type, with the fields of each; none, and the reason, while the plugin is not loaded or declares nothing. */
   readonly declarations: (plugin: string, signal: AbortSignal) => Promise<WireDeclarations | null>;
   /** `GetCredentialPlainFields`: the values, by name, of the fields of one stored credential that its type declares no secret, read from its record (a list reads none) for the form that replaces its material. Rejects with the host's error. */
-  readonly plainFields: (plugin: string, id: string, signal: AbortSignal) => Promise<Readonly<Record<string, string | undefined>>>;
+  readonly plainFields: (
+    plugin: string,
+    id: string,
+    signal: AbortSignal,
+  ) => Promise<Readonly<Record<string, string | undefined>>>;
   /** `CreateCredential`: keeps a credential a person entered for the plugin; the material is the text of the fields of the type, and goes nowhere else. Rejects with the host's error. */
-  readonly create: (plugin: string, request: { readonly type: string; readonly label: string; readonly material: Readonly<Record<string, string>> }) => Promise<void>;
+  readonly create: (
+    plugin: string,
+    request: {
+      readonly type: string;
+      readonly label: string;
+      readonly material: Readonly<Record<string, string>>;
+    },
+  ) => Promise<void>;
   /** `ReplaceCredentialMaterial`: replaces everything a stored credential holds, checked against its type as a new credential's is. Rejects with the host's error. */
-  readonly replace: (plugin: string, id: string, material: Readonly<Record<string, string>>) => Promise<void>;
+  readonly replace: (
+    plugin: string,
+    id: string,
+    material: Readonly<Record<string, string>>,
+  ) => Promise<void>;
   /** `RenameCredential`: gives a credential another label. Rejects with the host's error. */
   readonly rename: (plugin: string, id: string, label: string) => Promise<void>;
   /** `SetCredentialBinding`: binds a slot of a plugin's connection to a credential of the plugin, in place of the one it was bound to; `apply` says when a connection that runs takes it. Answers what became of the connection; rejects with the host's error. */
-  readonly bind: (plugin: string, connection: string, slot: string, credential: string, apply: ApplyMode) => Promise<WireBindingResult>;
+  readonly bind: (
+    plugin: string,
+    connection: string,
+    slot: string,
+    credential: string,
+    apply: ApplyMode,
+    signal?: AbortSignal,
+  ) => Promise<WireBindingResult>;
   /** `ClearCredentialBinding`: binds the slot to nothing (a damaged record of the connection's bindings is removed by it, whatever slot is given). Answers and rejects as `bind` does. */
-  readonly unbind: (plugin: string, connection: string, slot: string, apply: ApplyMode) => Promise<WireBindingResult>;
+  readonly unbind: (
+    plugin: string,
+    connection: string,
+    slot: string,
+    apply: ApplyMode,
+  ) => Promise<WireBindingResult>;
   /** `ListCredentialIssuers`: the issuers the plugins that run declare, and whether the host serves each. */
   readonly issuers: (signal: AbortSignal) => Promise<readonly WireIssuer[] | null>;
   /** `ListCredentialCandidates`: what an issuer offers to make a credential of. It asks the issuer (a deadline of ten seconds is the host's), so it may fail in the issuer's own ways, told by the host's fixed codes. */
-  readonly candidates: (issuerPlugin: string, issuer: string, signal: AbortSignal) => Promise<readonly WireCandidate[] | null>;
+  readonly candidates: (
+    issuerPlugin: string,
+    issuer: string,
+    signal: AbortSignal,
+  ) => Promise<readonly WireCandidate[] | null>;
   /** `CreateIssuedCredential`: keeps a recipe of a credential the issuer makes for the plugin, and answers its id. Nothing is issued by it. Rejects with the host's error. */
   readonly createIssued: (plugin: string, request: WireIssuedRequest) => Promise<string>;
   /** `ResetIssuedCredential`: makes the host ask the issuer again for a credential it stopped asking for. Answers whether it had stopped; rejects with the host's error. */
   readonly resetRecipe: (plugin: string, id: string) => Promise<{ readonly reset: boolean }>;
+  /** `SuggestCredentials`: ways to fill the unbound slots of one connection. It asks issuers what they offer, changes nothing and never prompts. */
+  readonly suggestions: (
+    plugin: string,
+    connection: string,
+    signal: AbortSignal,
+  ) => Promise<readonly WireSlotSuggestions[] | null>;
   /** Calls `listener` when the page's events connection came back after it dropped (server mode: nothing told while it was down is replayed). Absent where there is no such connection. */
   readonly onReconnect?: ((listener: () => void) => () => void) | undefined;
 };
@@ -242,13 +364,46 @@ export type CredentialsClient = {
 
 /** `none` while the store is usable; `unknown` for a word of a newer host. */
 export type Recovery = 'none' | 'retry' | 'user' | 'unknown';
-export type StoreStatus = { readonly usable: boolean; readonly reason: string; readonly recovery: Recovery };
+export type StoreStatus = {
+  readonly usable: boolean;
+  readonly reason: string;
+  readonly recovery: Recovery;
+  readonly advice?: string | undefined;
+};
+/** What a reset could not revoke before it erased the journal that recorded it: how many leases of the issuers that revoke, and the latest instant that one of them can be valid (`undefined` where none is known). The answer of the reset alone says it, and says apart from it the leases that could never be revoked. */
+export type ResetLoss = {
+  readonly count: number;
+  readonly until: number | undefined;
+  /** The leases that could never be revoked (the issuer cannot revoke them, or the host gave up on them), which the host does not count as lost, and the latest instant that one of them can be valid. */
+  readonly unrevocable: number;
+  readonly unrevocableUntil: number | undefined;
+};
 
-export type LeaseState = 'idle' | 'issuing' | 'active' | 'renewing' | 'expired' | 'needs-attention' | 'issuer-unavailable';
+export type LeaseState =
+  | 'idle'
+  | 'issuing'
+  | 'active'
+  | 'renewing'
+  | 'expired'
+  | 'needs-attention'
+  | 'issuer-unavailable';
 /** How the last attempt failed, or why the host stopped asking: the first three it tries again after a wait, the rest it stopped for (`input-sign-in` it keeps trying, until a person acts). */
-export type LeaseFailure = 'unavailable' | 'access-required' | 'not-configured' | 'sign-in' | 'refused' | 'rejected' | 'input-gone' | 'input-sign-in';
+export type LeaseFailure =
+  | 'unavailable'
+  | 'access-required'
+  | 'not-configured'
+  | 'sign-in'
+  | 'refused'
+  | 'rejected'
+  | 'input-gone'
+  | 'input-sign-in';
 /** `input` is the name of the input a failure is about (`input-gone`, `input-sign-in`), and is empty for any other. */
-export type LeaseFacts = { readonly state: LeaseState | 'unknown'; readonly expires: number | undefined; readonly failure: LeaseFailure | 'none' | 'unknown'; readonly input: string };
+export type LeaseFacts = {
+  readonly state: LeaseState | 'unknown';
+  readonly expires: number | undefined;
+  readonly failure: LeaseFailure | 'none' | 'unknown';
+  readonly input: string;
+};
 /** A credential an issued credential reads: the name its issuer declares the input by, and the id of the credential that fills it, which the issuer's plugin holds. */
 export type InputFacts = { readonly name: string; readonly credential: string };
 export type IssuedFacts = {
@@ -276,7 +431,13 @@ export type CredentialFacts = {
   readonly issued: IssuedFacts | undefined;
 };
 
-export type BindingFacts = { readonly connection: string; readonly slot: string; readonly credential: string; readonly exists: boolean; readonly damaged: boolean };
+export type BindingFacts = {
+  readonly connection: string;
+  readonly slot: string;
+  readonly credential: string;
+  readonly exists: boolean;
+  readonly damaged: boolean;
+};
 
 /** Why the lists of a plugin could not be read: the store (its words are the host's), a deadline, or anything else. Never a text of the plugin's. */
 export type Problem = { readonly kind: 'store' | 'timeout' | 'other'; readonly text: string };
@@ -286,6 +447,7 @@ export type PluginFacts = {
   readonly id: string;
   readonly name: string;
   readonly running: boolean;
+  readonly builtin?: boolean | undefined;
   /** What the plugin's manifest says of its mark (`CredentialPlugin`). */
   readonly icon?: string | undefined;
   readonly iconUrl?: string | undefined;
@@ -300,9 +462,18 @@ export type PluginFacts = {
 // What the page draws.
 
 /** A connection as the window knows it, by plugin and key: the name a person reads and where it stands (and whether it runs: a change that applies now restarts one that does), and the host's code for why its start failed when it classified one (`HostConnection.code`). The key is never drawn. */
-export type ConnectionName = { readonly name: string; readonly face: Face; readonly connected: boolean; readonly code?: string | undefined };
+export type ConnectionName = {
+  readonly name: string;
+  readonly face: Face;
+  readonly connected: boolean;
+  readonly code?: string | undefined;
+};
 /** A connection a person may choose: its key, which is what a binding is made by and is never drawn, the name, and whether it runs. */
-export type ConnectionChoice = { readonly key: string; readonly name: string; readonly connected: boolean };
+export type ConnectionChoice = {
+  readonly key: string;
+  readonly name: string;
+  readonly connected: boolean;
+};
 export type ConnectionNames = {
   /** The window has read its connections at least once: before that, no name is known, which is not the same as a connection that is gone. */
   readonly loaded: boolean;
@@ -347,7 +518,14 @@ export type InputUse = {
 };
 
 /** An issued credential that reads a credential through one of its inputs: a row of its own (`key`). `inputTitle` is what a person calls the input: its issuer's title for it, else its name. */
-export type ReadBy = { readonly key: string; readonly credential: string; readonly label: string; readonly input: string; readonly inputTitle: string; readonly face: Face };
+export type ReadBy = {
+  readonly key: string;
+  readonly credential: string;
+  readonly label: string;
+  readonly input: string;
+  readonly inputTitle: string;
+  readonly face: Face;
+};
 
 /** How the last attempt to make a lease failed, or why the host stopped asking: a word, and one line of what is at fault and what helps. */
 export type FailureWords = { readonly label: string; readonly line: string };
@@ -413,13 +591,25 @@ export type Failure =
   | { readonly kind: 'other'; readonly text: string };
 
 /** What a failed read of one plugin's lists says. */
-export type PluginProblem = { readonly plugin: string; readonly pluginName: string; readonly problem: Problem };
+export type PluginProblem = {
+  readonly plugin: string;
+  readonly pluginName: string;
+  readonly problem: Problem;
+};
 
 /** What the host answered when it accepted a change of a binding, as the page reads it (`read.ts`): `restart` is the host's own error when the start the change asked for failed, which the store decodes. A word the page has no entry for is `unknown`. */
-export type BindAnswer = { readonly result: 'unchanged' | 'next-start' | 'restarted' | 'unknown'; readonly stopped: boolean; readonly restart: unknown };
+export type BindAnswer = {
+  readonly result: 'unchanged' | 'next-start' | 'restarted' | 'unknown';
+  readonly stopped: boolean;
+  readonly restart: unknown;
+};
 
 /** How serious what a change came to is: the shell's own four words for a notice (`success`: it was done; `info`: nothing was changed or it is under way; `warning`: it was done, with something the person should know; `error`: it was refused). */
 export type OutcomeSeverity = 'success' | 'info' | 'warning' | 'error';
 
 /** What a change that the host answered came to, in a title and one short line: the window says it in a short confirmation (a toast) while the list and the header stay as they were. A refusal that has a sheet to say it in is said there, in the host's own words. */
-export type ChangeOutcome = { readonly severity: OutcomeSeverity; readonly title: string; readonly line: string };
+export type ChangeOutcome = {
+  readonly severity: OutcomeSeverity;
+  readonly title: string;
+  readonly line: string;
+};

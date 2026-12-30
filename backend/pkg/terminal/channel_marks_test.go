@@ -15,6 +15,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/internal/testexec"
 )
 
 // THE MARKS ON THE STREAM (issue #694 step 4; docs/ui-next/terminal-channel-protocol.md section 4a).
@@ -59,12 +61,12 @@ func newMarkedWith(t *testing.T, prep func(*Manager), env ...string) *marked {
 	t.Helper()
 	dir := t.TempDir()
 	shell := filepath.Join(dir, "zsh")
-	require.NoError(t, os.WriteFile(shell, []byte(marksShellScript), 0o700))
+	require.NoError(t, testexec.WriteFile(shell, []byte(marksShellScript), 0o700))
 	f := newIntegrationFixture(t, "zsh", shell, append([]string{"MARKS_DIR=" + dir}, env...)...)
 	if prep != nil {
 		prep(f.m)
 	}
-	info, err := f.m.Start(Options{Command: []string{shell}, Cwd: f.home, Cols: 100, Rows: 30, Channel: true}, nil)
+	info, err := f.m.Start(Options{Command: []string{shell}, Cwd: f.home, Cols: 100, Rows: 30})
 	require.NoError(t, err)
 	require.Equal(t, IntegrationOn, info.Integration.State, "the host gave the fake shell its integration")
 	k := &marked{t: t, f: f, dir: dir, info: info, nonce: "", out: nil, n: 0}
@@ -286,7 +288,7 @@ func TestATerminalWithoutIntegrationIsSentNoMarks(t *testing.T) {
 	k := newMarked(t)
 	off := newIntegrationFixture(t, "zsh", filepath.Join(k.dir, "zsh"), "MARKS_DIR="+k.dir)
 	off.m.SetIntegration(func() (bool, error) { return false, nil })
-	info, err := off.m.Start(Options{Command: []string{filepath.Join(k.dir, "zsh")}, Cwd: off.home, Cols: 100, Rows: 30, Channel: true}, nil)
+	info, err := off.m.Start(Options{Command: []string{filepath.Join(k.dir, "zsh")}, Cwd: off.home, Cols: 100, Rows: 30})
 	require.NoError(t, err)
 	require.Equal(t, IntegrationOff, info.Integration.State)
 	// The shell of the test says "ready" only to an integration: this one is typed to by the test, which is the program that prints.

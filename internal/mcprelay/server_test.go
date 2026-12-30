@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,7 +22,6 @@ import (
 	hostactivity "github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -30,7 +30,6 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 // ---- fakes ----
@@ -40,7 +39,7 @@ type memoryStore struct {
 	data []byte
 }
 
-func (m *memoryStore) SaveMCPRelayConfig(cfg any) error {
+func (m *memoryStore) SaveMCPRelayConfig(cfg, _ any) error {
 	data, err := json.Marshal(cfg)
 	if err != nil {
 		return err
@@ -51,6 +50,9 @@ func (m *memoryStore) SaveMCPRelayConfig(cfg any) error {
 	return nil
 }
 
+// Nothing but the relay under test writes this document.
+func (m *memoryStore) LoadEarlierMCPRelayConfig(any, any) (bool, error) { return false, nil }
+
 func (m *memoryStore) LoadMCPRelayConfig(out any) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -60,77 +62,82 @@ func (m *memoryStore) LoadMCPRelayConfig(out any) (bool, error) {
 	return true, json.Unmarshal(m.data, out)
 }
 
-type recordedCall struct {
-	pluginID   string
-	connection *sdktypes.Connection
-	name       string
-	arguments  json.RawMessage
+// fixtureActions are the actions that the plugins of the default harness opted in to agents with: kubernetes has two on its connections, a read and a
+// destructive one that asks to be confirmed, and alpha has one on the plugin.
+func fixtureActions() map[string][]sdkaction.Descriptor {
+	agent := func() *sdkaction.Presentation { return &sdkaction.Presentation{Agent: new(true)} }
+	return map[string][]sdkaction.Descriptor{
+		"kubernetes": {
+			{ID: "list_namespaces", Description: "lists", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil), Presentation: agent()},
+			{ID: "delete_resource", Description: "deletes", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectDestructive,
+				ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{"name": {Type: sdkaction.SchemaString}}, "name"), Presentation: agent(),
+				Confirmation: &sdkaction.Confirmation{Title: "Delete resource", Message: "This deletes the selected resource.", Label: "Delete"}},
+		},
+		"alpha": {
+			{ID: "ping", Description: "pings", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil), Presentation: agent()},
+		},
+	}
 }
 
-type fakeTools struct {
-	mu         sync.Mutex
-	plugins    map[string]tools.PluginTools
-	listeners  []func()
-	callErr    error
-	callResult *sdktools.Result
-	callHook   func(context.Context) error
-	calls      []recordedCall
-}
-
-func (f *fakeTools) OnPluginInit(string, config.PluginMeta) {}
-func (f *fakeTools) OnPluginStart(string, config.PluginMeta, plugintypes.PluginBackend) error {
-	return nil
-}
-func (f *fakeTools) OnPluginStop(string, config.PluginMeta) error     { return nil }
-func (f *fakeTools) OnPluginShutdown(string, config.PluginMeta) error { return nil }
-func (f *fakeTools) OnPluginDestroy(string, config.PluginMeta) error  { return nil }
-func (f *fakeTools) ListPlugins() ([]string, error)                   { return nil, nil }
-func (f *fakeTools) HasPlugin(string) bool                            { return true }
-
-func (f *fakeTools) ListAll() map[string]tools.PluginTools {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	out := make(map[string]tools.PluginTools, len(f.plugins))
-	for k, v := range f.plugins {
-		out[k] = v
-	}
-	return out
-}
-
-func (f *fakeTools) CallTool(ctx context.Context, pluginID string, connection *sdktypes.Connection, name string, arguments json.RawMessage) (tools.CallResult, error) {
-	if err := ctx.Err(); err != nil {
-		return tools.CallResult{}, err
-	}
-	f.mu.Lock()
-	f.calls = append(f.calls, recordedCall{pluginID: pluginID, connection: connection, name: name, arguments: arguments})
-	callErr, result, hook := f.callErr, f.callResult, f.callHook
-	f.mu.Unlock()
-	reply := tools.CallResult{Dispatched: true}
-	if hook != nil {
-		if err := hook(ctx); err != nil {
-			return reply, err
-		}
-	}
-	if callErr != nil {
-		return reply, callErr
-	}
-	switch {
-	case result != nil:
-		reply.Result = result
-	case name == "ping":
-		reply.Result, callErr = sdktools.JSONResult(map[string]any{"pong": true})
+// fixtureNames are the names that a person reads for the plugins of the default harness.
+func fixtureNames(id string) string {
+	switch id {
+	case "kubernetes":
+		return "Kubernetes"
+	case "alpha":
+		return "Alpha"
 	default:
-		reply.Result = sdktools.TextResult("done " + name)
+		return ""
 	}
-	return reply, callErr
 }
 
-func (f *fakeTools) OnChange(fn func()) { f.listeners = append(f.listeners, fn) }
+// pongValue is the answer of alpha's ping, as the hub's Value.
+func pongValue() resourcev2.Value {
+	return resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"pong": {Kind: "bool", Bool: true}}}
+}
 
-func (f *fakeTools) lastCall() recordedCall {
+// fixtureReply is what the hub of the default harness answers: the pong of alpha's ping, and the sentence "done <action>" for any other action.
+func fixtureReply(request resourcev2.ActionRequest) resourcev2.Value {
+	if request.Action == "ping" {
+		return pongValue()
+	}
+	return resourcev2.Value{Kind: "string", String: "done " + request.Action}
+}
+
+// valueText is a Value as the relay puts it in the text of a reply, and encodedValue the same as an agent reads it in the structured content.
+func valueText(t testing.TB, value resourcev2.Value) string {
+	t.Helper()
+	encoded, err := json.Marshal(value)
+	require.NoError(t, err)
+	return string(encoded)
+}
+
+func encodedValue(t testing.TB, value resourcev2.Value) any {
+	t.Helper()
+	encoded, err := json.Marshal(value)
+	require.NoError(t, err)
+	var decoded any
+	require.NoError(t, json.Unmarshal(encoded, &decoded))
+	return decoded
+}
+
+// lastCall is the newest run that reached the hub.
+func (f *hubFake) lastCall() hubFakeCall {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.calls[len(f.calls)-1]
+}
+
+// callCount is the number of runs that reached the hub.
+func (f *hubFake) callCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.calls)
+}
+
+// Catalog says that the fake declares no resource types. A relay that listens asks for them.
+func (f *fakeConnections) Catalog(context.Context, string, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	return resourcev2.Catalog{}, resourcev2.NewError(codeUnsupported, "the fake declares no resource types")
 }
 
 type fakeConnections struct {
@@ -138,11 +145,55 @@ type fakeConnections struct {
 	// shown is what a person called a connection, by plugin and connection ID. The lists say it, as the host's do; GetConnection, which a
 	// plugin's own context is built from, says the name the connection has.
 	shown       map[string]string
+	plugins     []string
 	connections map[string][]sdktypes.Connection
 	states      map[string][]resource.ConnectionState
 	stateErr    error
 	stateHook   func()
 	listHook    func()
+	// claiming are the plugins that state the former ids of their connections (Connection.FormerIDs), and added the
+	// connections ("plugin/id") of theirs that the host's profiles added.
+	claiming map[string]bool
+	added    map[string]bool
+	manual   map[string]bool // the added ones that a person added
+	reading  []string        // the plugins whose first list has not come
+}
+
+func (f *fakeConnections) ReadingConnections(context.Context) ([]string, error) {
+	return f.reading, nil
+}
+
+func (f *fakeConnections) ListConnectionIdentities(context.Context) (map[string][]resource.ConnectionIdentity, error) {
+	return f.identities(f.connections), nil
+}
+
+// identities is listed as the host's policy reads it.
+func (f *fakeConnections) identities(listed map[string][]sdktypes.Connection) map[string][]resource.ConnectionIdentity {
+	all := make(map[string][]resource.ConnectionIdentity, len(listed))
+	for pluginID, connections := range listed {
+		all[pluginID] = []resource.ConnectionIdentity{}
+		for _, connection := range connections {
+			identity := resource.ConnectionIdentity{ID: connection.ID, Added: f.added[pluginID+"/"+connection.ID], Manual: f.manual[pluginID+"/"+connection.ID]}
+			if f.claiming[pluginID] {
+				identity.Stated, identity.FormerIDs = !identity.Added, connection.FormerIDs
+			}
+			all[pluginID] = append(all[pluginID], identity)
+		}
+	}
+	return all
+}
+
+// ListPlugins is the running plugins: those that plugins names, else those that have connections.
+func (f *fakeConnections) ListPlugins(context.Context) ([]string, error) {
+	if f.plugins != nil {
+		return slices.Clone(f.plugins), nil
+	}
+	ids := make([]string, 0, len(f.connections))
+	for id := range f.connections {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return ids, nil
 }
 
 func (f *fakeConnections) ListAllConnections(context.Context) (map[string][]sdktypes.Connection, error) {
@@ -217,7 +268,7 @@ type harness struct {
 	relay       *Relay
 	service     *ServiceWrapper
 	settingsCtx context.Context
-	tools       *fakeTools
+	hub         *hubFake
 	store       *memoryStore
 	url         string
 	token       string
@@ -233,32 +284,21 @@ func newHarness(t *testing.T) *harness {
 // newHarnessWith is newHarness with the options of the relay changed by configure before the relay is built.
 func newHarnessWith(t *testing.T, configure func(*Options)) *harness {
 	t.Helper()
-	fakeTools := &fakeTools{plugins: map[string]tools.PluginTools{
-		"kubernetes": {
-			Meta: config.PluginMeta{ID: "kubernetes", Name: "Kubernetes"},
-			Tools: []sdkaction.Descriptor{
-				{ID: "list_namespaces", Description: "lists", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)},
-				{ID: "delete_resource", Description: "deletes", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectDestructive,
-					ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{"name": {Type: sdkaction.SchemaString}}, "name"),
-					Confirmation: &sdkaction.Confirmation{Title: "Delete resource", Message: "This deletes the selected resource.", Label: "Delete"}},
-			},
-		},
-		"alpha": {
-			Meta:  config.PluginMeta{ID: "alpha", Name: "Alpha"},
-			Tools: []sdkaction.Descriptor{{ID: "ping", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}},
-		},
-	}}
 	connections := &fakeConnections{connections: map[string][]sdktypes.Connection{
 		"kubernetes": {{ID: "prod", Name: "Production"}, {ID: "test", Name: "Test cluster"}},
 	}}
+	hub := &hubFake{declared: fixtureActions(), fakeConnections: connections, reply: fixtureReply}
 	store := &memoryStore{}
 	presenter := newControlledConsent()
 	activity := newRelayActivity(t)
 	options := Options{
-		Log: logging.NewNop(), Store: store, Tools: fakeTools, Connections: connections, Version: "test",
+		Log: logging.NewNop(), Store: store, Connections: hub, Version: "test", Names: fixtureNames,
 		Broker: actions.NewBroker(withSettingsApproval(presenter)), Recorder: actions.NewAgentRecorder(activity, nil),
 	}
 	configure(&options)
+	if replaced, ok := options.Connections.(*hubFake); ok {
+		hub = replaced
+	}
 	relay := New(options)
 	relay.listenAddr = "127.0.0.1:0"
 	service, settingsCtx := testSettingsService(t, relay)
@@ -267,12 +307,20 @@ func newHarnessWith(t *testing.T, configure func(*Options)) *harness {
 	require.NoError(t, service.SetToolOverride(settingsCtx, Scope{}, "alpha_ping", ToolOverride{Enabled: new(true)}))
 	require.NoError(t, service.SetToolOverride(settingsCtx, Scope{}, "kubernetes_list_namespaces", ToolOverride{Enabled: new(true)}))
 	require.NoError(t, service.SetEnabled(settingsCtx, true))
-	t.Cleanup(relay.stopListener)
+	cleanupRelayListener(t, relay)
 
-	status := service.GetStatus()
+	status := service.statusView()
 	require.True(t, status.Running, status.Error)
-	return &harness{relay: relay, service: service, settingsCtx: settingsCtx, tools: fakeTools, store: store, url: status.Endpoint,
+	return &harness{relay: relay, service: service, settingsCtx: settingsCtx, hub: hub, store: store, url: status.Endpoint,
 		token: relayToken(relay), presenter: presenter, activity: activity}
+}
+
+func cleanupRelayListener(t *testing.T, relay *Relay) {
+	t.Helper()
+	t.Cleanup(relay.stopListener)
+	// Run after client sessions close but before stopping the listener. A speculative
+	// dial that never sent a request otherwise holds Shutdown until the header timeout.
+	t.Cleanup(http.DefaultClient.CloseIdleConnections)
 }
 
 type bearerTransport struct{ token string }
@@ -376,7 +424,7 @@ func TestRelayListsToolsPerPolicy(t *testing.T) {
 		require.True(t, tool.Annotations.ReadOnlyHint)
 	}
 
-	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, PresetAll))
+	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, actions.PresetAll))
 	require.Contains(t, toolNames(t, session), "kubernetes_delete_resource")
 
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "kubernetes_list_namespaces", ToolOverride{Enabled: new(false)}))
@@ -392,12 +440,12 @@ func TestRelayListsToolsPerPolicy(t *testing.T) {
 	found, err := h.store.LoadMCPRelayConfig(&persisted)
 	require.NoError(t, err)
 	require.True(t, found)
-	require.Equal(t, PresetAll, persisted.Global.Preset)
+	require.Equal(t, actions.PresetAll, persisted.Global.Preset)
 }
 
 func TestRelayListsResourceGroupsForDisconnectedProfile(t *testing.T) {
 	h := newHarness(t)
-	connections := h.relay.connections.(*fakeConnections)
+	connections := h.hub.fakeConnections
 	connections.states = map[string][]resource.ConnectionState{
 		"kubernetes": {{Connection: connections.connections["kubernetes"][0], Readiness: sdktypes.ConnectionStatusUnknown}},
 	}
@@ -423,8 +471,10 @@ type lazyCatalogProvider struct {
 	*generatedNativeSource
 	catalogMu sync.Mutex
 	actionErr error
-	started   atomic.Bool
-	starts    atomic.Int32
+	// actionHook runs in an action, outside the lock.
+	actionHook func(context.Context, resourcev2.ActionRequest) error
+	started    atomic.Bool
+	starts     atomic.Int32
 }
 
 func (p *lazyCatalogProvider) Catalog(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
@@ -476,10 +526,24 @@ func (p *lazyCatalogProvider) GetConnectionStatus(context.Context, string) (sdkt
 func (p *lazyCatalogProvider) GetActions(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
 	p.catalogMu.Lock()
 	defer p.catalogMu.Unlock()
-	return p.generatedNativeSource.GetActions(ctx, route, typ)
+	list, err := p.generatedNativeSource.GetActions(ctx, route, typ)
+	// The host validates what it is given after this returns, and a test changes the declaration under this lock: a reader holds its own copy.
+	owned := make([]sdkaction.Descriptor, len(list))
+	for i := range list {
+		owned[i] = list[i].Clone()
+	}
+	if list == nil {
+		owned = nil
+	}
+	return owned, err
 }
 
 func (p *lazyCatalogProvider) Action(ctx context.Context, req resourcev2.ActionRequest) (resourcev2.Value, error) {
+	if p.actionHook != nil {
+		if err := p.actionHook(ctx, req); err != nil {
+			return resourcev2.Value{}, err
+		}
+	}
 	p.catalogMu.Lock()
 	defer p.catalogMu.Unlock()
 	if p.actionErr != nil {
@@ -487,6 +551,31 @@ func (p *lazyCatalogProvider) Action(ctx context.Context, req resourcev2.ActionR
 		return resourcev2.Value{}, p.actionErr
 	}
 	return p.generatedNativeSource.Action(ctx, req)
+}
+
+func (p *lazyCatalogProvider) ActionPrepared(ctx context.Context, req resourcev2.ActionRequest, _ resourcev2.ResourceType) (resourcev2.Value, error) {
+	return p.Action(ctx, req)
+}
+
+func (p *lazyCatalogProvider) Features(ctx context.Context) (resourcev2.FeatureSet, error) {
+	features, err := preparedFeatures(ctx, struct {
+		*lazyCatalogProvider
+		noFeatures
+	}{lazyCatalogProvider: p})
+	if p.unprepared {
+		return withoutPrepared(features, err)
+	}
+	return features, err
+}
+
+// noFeatures beside a provider takes Features out of its method set, so that DetectFeatures reads its interfaces.
+type noFeatures struct{ Features struct{} }
+
+// preparedFeatures is what the interfaces of an undeclared provider say, with the prepared lane.
+func preparedFeatures(ctx context.Context, undeclared resourcev2.Provider) (resourcev2.FeatureSet, error) {
+	features, err := resourcev2.DetectFeatures(ctx, undeclared)
+	features.Traits = append(features.Traits, resourcev2.FeaturePreparedActions)
+	return features, err
 }
 
 func (p *lazyCatalogProvider) completedActions() int {
@@ -497,6 +586,12 @@ func (p *lazyCatalogProvider) completedActions() int {
 
 func newNativeRelayHarness(t *testing.T, source *generatedNativeSource, history actions.RunHistory) (*harness, *lazyCatalogProvider, func()) {
 	t.Helper()
+	return newNativeRelayHarnessWith(t, source, history, func(p *lazyCatalogProvider) any { return p })
+}
+
+// newNativeRelayHarnessWith serves wrap(provider) as the plugin's resource provider; the counters stay on the provider.
+func newNativeRelayHarnessWith(t *testing.T, source *generatedNativeSource, history actions.RunHistory, wrap func(*lazyCatalogProvider) any) (*harness, *lazyCatalogProvider, func()) {
+	t.Helper()
 	state := appstate.NewTestService(t)
 	epoch, err := resourcev2.NewCatalogBindingEpoch()
 	require.NoError(t, err)
@@ -505,18 +600,17 @@ func newNativeRelayHarness(t *testing.T, source *generatedNativeSource, history 
 	authority := NewAuthority()
 	ctrl := resource.NewController(logging.NewNop(), nil, state.PluginStore, invocation.NewBoundary(authority))
 	ctrl.Run(context.Background())
-	require.NoError(t, ctrl.OnPluginStart("alpha", config.PluginMeta{}, plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": provider}})))
+	require.NoError(t, ctrl.OnPluginStart("alpha", config.PluginMeta{}, plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": wrap(provider)}})))
 	stopPlugin := sync.OnceFunc(func() { require.NoError(t, ctrl.OnPluginStop("alpha", config.PluginMeta{})) })
 	shutdown, ok := ctrl.(interface{ ServiceShutdown() error })
 	require.True(t, ok)
 	t.Cleanup(func() { require.NoError(t, shutdown.ServiceShutdown()) })
 	t.Cleanup(stopPlugin)
 
-	toolController := &fakeTools{plugins: map[string]tools.PluginTools{}}
 	presenter := newControlledConsent()
 	activity := newRelayActivity(t)
 	relay := New(Options{
-		Log: logging.NewNop(), Store: &memoryStore{}, Tools: toolController, Connections: ctrl, Authority: authority,
+		Log: logging.NewNop(), Store: &memoryStore{}, Connections: ctrl, Authority: authority,
 		Version: "test", Broker: actions.NewBroker(withSettingsApproval(presenter)), Recorder: actions.NewAgentRecorder(activity, history),
 	})
 	relay.listenAddr = "127.0.0.1:0"
@@ -524,7 +618,7 @@ func newNativeRelayHarness(t *testing.T, source *generatedNativeSource, history 
 	require.NoError(t, relay.loadConfig())
 	require.NoError(t, service.SetEnabled(settingsCtx, true))
 	t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
-	return &harness{relay: relay, service: service, settingsCtx: settingsCtx, url: service.GetStatus().Endpoint, token: relayToken(relay),
+	return &harness{relay: relay, service: service, settingsCtx: settingsCtx, url: service.statusView().Endpoint, token: relayToken(relay),
 		presenter: presenter, activity: activity}, provider, stopPlugin
 }
 
@@ -547,7 +641,7 @@ func TestRelayResourceGroupsStartNativeConnectionAndConfirm(t *testing.T) {
 	require.Zero(t, provider.starts.Load(), "connection must remain stopped until consent")
 	require.Equal(t, "route-a", group.request.ConnectionID)
 	require.Empty(t, group.request.Target.ResourceType)
-	require.Contains(t, group.request.Message, "does not approve an exact resource operation")
+	require.Contains(t, group.request.Message, "Does not approve an operation")
 	group.decide <- true
 
 	exact := presenter.next(t)
@@ -590,7 +684,7 @@ func TestRelayNotifiesToolListChanges(t *testing.T) {
 		ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) { changed <- struct{}{} },
 	})
 	_ = toolNames(t, session)
-	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, PresetAll))
+	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{}, actions.PresetAll))
 	select {
 	case <-changed:
 	case <-time.After(5 * time.Second):
@@ -600,19 +694,18 @@ func TestRelayNotifiesToolListChanges(t *testing.T) {
 
 func TestRelayConnectionPolicyAndConfirmation(t *testing.T) {
 	h := newHarness(t)
-	fake, ok := h.relay.connections.(*fakeConnections)
-	require.True(t, ok)
-	// A person named both: the relay tells them, and their AI client, the names they gave; the plugin's own tool is given the source's.
+	fake := h.hub.fakeConnections
+	// A person named both: the relay tells them, and their AI client, the names they gave.
 	fake.shown = map[string]string{"kubernetes/prod": "Live", "kubernetes/test": "Staging"}
 	session := h.connect(t, nil)
 
-	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{"kubernetes", "prod"}, PresetReadOnly))
-	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{"kubernetes", "test"}, PresetAll))
+	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{PluginID: "kubernetes", ConnectionID: "prod"}, actions.PresetReadOnly))
+	require.NoError(t, h.service.ApplyPreset(h.settingsCtx, Scope{PluginID: "kubernetes", ConnectionID: "test"}, actions.PresetAll))
 	require.Contains(t, toolNames(t, session), "kubernetes_delete_resource")
 
 	text, isError := callText(t, session, "kubernetes_delete_resource", map[string]any{"connection_id": "prod", "name": "cm"})
 	require.True(t, isError)
-	require.Contains(t, text, "not permitted on connection Live (prod)")
+	require.Contains(t, text, "not permitted on connection "+echoed("kubernetes", "Live (prod)"), "the name a person gave is data, in the envelope")
 
 	text, isError = callText(t, session, "kubernetes_delete_resource", map[string]any{"name": "cm"})
 	require.True(t, isError)
@@ -620,17 +713,16 @@ func TestRelayConnectionPolicyAndConfirmation(t *testing.T) {
 
 	text, isError = callText(t, session, "kubernetes_delete_resource", map[string]any{"connection_id": "ghost", "name": "cm"})
 	require.True(t, isError)
-	require.Contains(t, text, "unknown connection ghost")
+	require.Contains(t, text, `unknown connection "ghost"`)
 
 	require.Empty(t, h.presenter.shown, "blocked and invalid routes must not prompt")
 	text, isError = callTextWithConsent(t, h.presenter, session, "kubernetes_delete_resource", map[string]any{"connection_id": "test", "name": "cm"}, true)
 	require.False(t, isError, text)
-	require.Equal(t, "done delete_resource", text)
-	call := h.tools.lastCall()
-	require.Equal(t, "kubernetes", call.pluginID)
-	require.Equal(t, "test", call.connection.ID)
-	require.Equal(t, "Test cluster", call.connection.Name, "the plugin's tool is given the connection as its source names it")
-	require.JSONEq(t, `{"name":"cm"}`, string(call.arguments), "connection_id is stripped")
+	require.Equal(t, asData("kubernetes", "tool", valueText(t, resourcev2.Value{Kind: "string", String: "done delete_resource"})), text)
+	call := h.hub.lastCall()
+	require.Equal(t, "kubernetes", call.plugin)
+	require.Equal(t, resourcev2.AccessRoute{Connection: "test"}, call.request.Route, "the run is on the connection the agent named")
+	require.Equal(t, map[string]resourcev2.Value{"name": {Kind: "string", String: "cm"}}, call.request.Input.Map, "connection_id is the route, not an input")
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -647,7 +739,7 @@ func TestRelayConnectionPolicyAndConfirmation(t *testing.T) {
 	require.Equal(t, "the user denied this call", text)
 
 	// A false custom hint/override cannot suppress required conservative consent.
-	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{"kubernetes", "test"}, "kubernetes_delete_resource", ToolOverride{Confirm: new(false)}))
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{PluginID: "kubernetes", ConnectionID: "test"}, "kubernetes_delete_resource", ToolOverride{Confirm: new(false)}))
 	text, isError = callTextWithConsent(t, h.presenter, session, "kubernetes_delete_resource", map[string]any{"connection_id": "test", "name": "cm2"}, true)
 	require.False(t, isError, text)
 }
@@ -665,15 +757,16 @@ func TestRelayListConnectionsHonoursAccess(t *testing.T) {
 			EnabledTools []string `json:"enabled_tools"`
 		} `json:"connections"`
 	}
-	require.NoError(t, json.Unmarshal([]byte(text), &listing))
+	require.NoError(t, json.Unmarshal([]byte(dataIn(t, text)), &listing))
 	require.Len(t, listing.Connections, 2)
 	require.Contains(t, listing.Connections[0].EnabledTools, "kubernetes_list_namespaces")
 	require.Contains(t, listing.Connections[0].EnabledTools, "kubernetes_resource_discover")
 	require.NotContains(t, listing.Connections[0].EnabledTools, "kubernetes_delete_resource")
 
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "prod", AccessBlocked))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "prod", actions.AccessBlocked))
+	rediscover(h.relay)
 	text, _ = callText(t, session, "kubernetes_list_connections", nil)
-	require.NoError(t, json.Unmarshal([]byte(text), &listing))
+	require.NoError(t, json.Unmarshal([]byte(dataIn(t, text)), &listing))
 	require.Len(t, listing.Connections, 1)
 	require.Equal(t, "test", listing.Connections[0].ID)
 
@@ -690,14 +783,14 @@ func TestRelayListConnectionsHonoursAccess(t *testing.T) {
 	result, err := h.presenter.call(ctx, t, session, &mcp.CallToolParams{Name: "alpha_ping"}, true)
 	require.NoError(t, err)
 	require.False(t, result.IsError)
-	require.Equal(t, map[string]any{"pong": true}, result.StructuredContent)
-	require.Nil(t, h.tools.lastCall().connection)
+	require.Equal(t, encodedValue(t, pongValue()), result.StructuredContent)
+	require.Equal(t, resourcev2.AccessRoute{}, h.hub.lastCall().request.Route, "a plugin action is run on no connection")
 }
 
 func TestRelayViewsAndPresets(t *testing.T) {
 	h := newHarness(t)
 
-	views, err := h.service.ListTools(Scope{})
+	views, err := h.service.toolViews(Scope{})
 	require.NoError(t, err)
 	byName := map[string]ToolView{}
 	for _, v := range views {
@@ -712,18 +805,18 @@ func TestRelayViewsAndPresets(t *testing.T) {
 	require.Equal(t, "required", byName["kubernetes_delete_resource"].ConfirmSource)
 	require.True(t, byName["kubernetes_list_connections"].BuiltIn)
 
-	connectionViews, err := h.service.ListTools(Scope{"kubernetes", "prod"})
+	connectionViews, err := h.service.toolViews(Scope{PluginID: "kubernetes", ConnectionID: "prod"})
 	require.NoError(t, err)
 	require.Equal(t, "inherited", connectionViews[0].EnabledSource)
 
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, "kubernetes_delete_resource", ToolOverride{Enabled: new(true)}))
 	require.NoError(t, h.service.SaveUserPreset(h.settingsCtx, "Ops"))
-	presets := h.service.ListPresets()
+	presets := h.service.presetViews()
 	require.Equal(t, "Ops", presets[3].Name)
-	require.Equal(t, "Ops", h.service.GetConfig().GlobalPreset)
-	require.Equal(t, []string{"Ops"}, h.service.GetConfig().UserPresets)
+	require.Equal(t, "Ops", h.service.configView().GlobalPreset)
+	require.Equal(t, []string{"Ops"}, h.service.configView().UserPresets)
 
-	policies, err := h.service.ListConnectionPolicies()
+	policies, err := h.service.ListConnectionPolicies(t.Context())
 	require.NoError(t, err)
 	require.Len(t, policies, 2)
 	require.Equal(t, "Production", policies[0].ConnectionName)
@@ -732,101 +825,89 @@ func TestRelayViewsAndPresets(t *testing.T) {
 	require.Equal(t, "Ops", policies[0].EffectivePreset)
 
 	require.ErrorContains(t, h.service.DeleteUserPreset(h.settingsCtx, "Ops"), "in use")
-	require.ErrorContains(t, h.service.SetPort(80), "port must be")
+	require.ErrorContains(t, h.service.SetPort(h.settingsCtx, 80), "port must be")
 	require.ErrorContains(t, h.service.ListToolsErr(Scope{PluginID: "kubernetes"}), "scope needs")
 }
 
 func (s *ServiceWrapper) ListToolsErr(scope Scope) error {
-	_, err := s.ListTools(scope)
+	_, err := s.toolViews(scope)
 	return err
 }
 
 func TestRelayDisableStopsListener(t *testing.T) {
 	h := newHarness(t)
 	require.NoError(t, h.service.SetEnabled(h.settingsCtx, false))
-	status := h.service.GetStatus()
+	status := h.service.statusView()
 	require.False(t, status.Running)
 	require.False(t, status.Enabled)
 	_, err := http.Post(h.url, "application/json", nil)
 	require.Error(t, err)
-	require.NoError(t, h.service.RotateToken())
+	require.NoError(t, h.service.RotateToken(h.settingsCtx))
 	require.NotEqual(t, h.token, relayToken(h.relay))
 }
 
 func TestRelayToolChangeResyncs(t *testing.T) {
 	h := newHarness(t)
 	session := h.connect(t, nil)
-	h.tools.mu.Lock()
-	delete(h.tools.plugins, "alpha")
-	h.tools.mu.Unlock()
-	for _, fn := range h.tools.listeners {
-		fn()
-	}
+	h.hub.declare("alpha", nil)
+	settle(h.relay)
 	require.NotContains(t, toolNames(t, session), "alpha_ping")
 }
 
-// arithmeticProvider performs a real computation after checking the scope
-// contract received through the host controller.
-type arithmeticProvider struct{}
-
-func (arithmeticProvider) ListTools(*sdktypes.PluginContext) ([]sdkaction.Descriptor, error) {
+// arithmeticActions are the plugin's two actions that add one to an integer. The hub fake below performs the computation after it checks the route: a
+// connection action is run on the connection the agent named and a plugin action on none.
+func arithmeticActions() []sdkaction.Descriptor {
 	schema := closedFixtureSchema(map[string]sdkaction.SchemaProperty{"value": {Type: sdkaction.SchemaInteger}}, "value")
+	agent := func() *sdkaction.Presentation { return &sdkaction.Presentation{Agent: new(true)} }
 	return []sdkaction.Descriptor{
-		{ID: "plugin_next", Scope: sdkaction.ScopePlugin, ParamsSchema: schema, Effect: sdkaction.EffectRead},
-		{ID: "connection_next", Scope: sdkaction.ScopeConnection, ParamsSchema: schema, Effect: sdkaction.EffectRead},
-	}, nil
+		{ID: "plugin_next", Description: "adds one", Scope: sdkaction.ScopePlugin, ParamsSchema: schema, Effect: sdkaction.EffectRead, Presentation: agent()},
+		{ID: "connection_next", Description: "adds one", Scope: sdkaction.ScopeConnection, ParamsSchema: schema, Effect: sdkaction.EffectRead, Presentation: agent()},
+	}
 }
 
-func (arithmeticProvider) CallTool(ctx *sdktypes.PluginContext, input sdktools.CallInput) (*sdktools.Result, error) {
-	if input.Name == "connection_next" {
-		if input.Route == nil || input.Route.Connection != "prod" || ctx.Connection == nil || ctx.Connection.ID != "prod" {
-			return nil, errors.New("connection tool requires explicit prod route")
+func arithmeticReply(request resourcev2.ActionRequest) resourcev2.Value {
+	wrong := func(why string) resourcev2.Value { return resourcev2.Value{Kind: "string", String: why} }
+	if request.Action == "connection_next" {
+		if request.Route.Connection != "prod" {
+			return wrong("connection action requires explicit prod route")
 		}
-	} else if input.Route != nil || ctx.Connection != nil {
-		return nil, errors.New("plugin tool must not select a connection")
+	} else if request.Route.Connection != "" {
+		return wrong("plugin action must not select a connection")
 	}
-	var args struct {
-		Value int64 `json:"value"`
+	next, err := strconv.ParseInt(request.Input.Map["value"].Int, 10, 64)
+	if err != nil {
+		return wrong("the integer did not arrive exactly")
 	}
-	if err := json.Unmarshal(input.Arguments, &args); err != nil {
-		return nil, err
-	}
-	return sdktools.TextResult(strconv.FormatInt(args.Value+1, 10)), nil
+	return resourcev2.Value{Kind: "int64", Int: strconv.FormatInt(next+1, 10)}
 }
 
-type arithmeticBackend struct {
-	plugintypes.PluginBackend
-}
-
-func (arithmeticBackend) Dispense(string) (interface{}, error) { return arithmeticProvider{}, nil }
-func (arithmeticBackend) NegotiatedVersion() int               { return 1 }
-
-func TestRelayHTTPUsesHostControllerRoutesAndPreservesIntegers(t *testing.T) {
-	ctrl := tools.NewController(logging.NewNop(), nil)
-	require.NoError(t, ctrl.OnPluginStart("arithmetic", config.PluginMeta{ID: "arithmetic"}, arithmeticBackend{}))
+// The integer an agent sends reaches the hub exactly, whichever way the plugin keeps it, and the route follows the scope of the action.
+func TestRelayHTTPRunsActionsOnTheirRoutesAndPreservesIntegers(t *testing.T) {
 	connections := &fakeConnections{connections: map[string][]sdktypes.Connection{
 		"arithmetic": {{ID: "prod", Name: "Production"}},
 	}}
+	hub := &hubFake{declared: map[string][]sdkaction.Descriptor{"arithmetic": arithmeticActions()}, fakeConnections: connections, reply: arithmeticReply}
 	presenter := newControlledConsent()
-	relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{}, Tools: ctrl, Connections: connections,
+	relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{}, Connections: hub,
 		Version: "test", Broker: actions.NewBroker(withSettingsApproval(presenter))})
 	relay.listenAddr = "127.0.0.1:0"
 	service, settingsCtx := testSettingsService(t, relay)
 	require.NoError(t, relay.loadConfig())
-	require.NoError(t, service.ApplyPreset(settingsCtx, Scope{}, PresetAll))
+	require.NoError(t, service.ApplyPreset(settingsCtx, Scope{}, actions.PresetAll))
 	require.NoError(t, service.SetEnabled(settingsCtx, true))
-	t.Cleanup(relay.stopListener)
-	h := &harness{url: service.GetStatus().Endpoint, token: relayToken(relay)}
+	cleanupRelayListener(t, relay)
+	h := &harness{url: service.statusView().Endpoint, token: relayToken(relay)}
 	session := h.connect(t, nil)
 	for _, scope := range []string{"plugin", "connection"} {
 		t.Run(scope, func(t *testing.T) {
 			args := map[string]any{"value": json.Number("9007199254740993")}
 			if scope == "connection" {
-				args[connectionIDArg] = "prod"
+				args[actions.MCPConnectionID] = "prod"
 			}
 			text, failed := callTextWithConsent(t, presenter, session, "arithmetic_"+scope+"_next", args, true)
 			require.False(t, failed, text)
-			require.Equal(t, "9007199254740994", text)
+			require.Equal(t, "9007199254740993", hub.lastCall().request.Input.Map["value"].Int, "the integer is not rounded on its way to the hub")
+			require.Equal(t, asData("arithmetic", "tool", valueText(t, resourcev2.Value{Kind: "int64", Int: "9007199254740994"})), text)
 		})
 	}
 }
@@ -847,12 +928,9 @@ func TestAuthenticatedPostRejectsOversizeBeforeDispatch(t *testing.T) {
 func TestSameNameReplacementPublishesNewDescriptor(t *testing.T) {
 	h := newHarness(t)
 	session := h.connect(t, nil)
-	h.tools.mu.Lock()
-	entry := h.tools.plugins["alpha"]
-	entry.Tools[0].Description = "replacement process"
-	entry.Generation++
-	h.tools.plugins["alpha"] = entry
-	h.tools.mu.Unlock()
+	h.hub.mu.Lock()
+	h.hub.declared["alpha"][0].Description = "replacement process"
+	h.hub.mu.Unlock()
 	h.relay.resync()
 	result, err := session.ListTools(context.Background(), nil)
 	require.NoError(t, err)
@@ -868,24 +946,24 @@ func TestSameNameReplacementPublishesNewDescriptor(t *testing.T) {
 func TestStoppedRelayIgnoresLateInventory(t *testing.T) {
 	h := newHarness(t)
 	require.NoError(t, h.relay.ServiceShutdown())
-	h.tools.mu.Lock()
-	delete(h.tools.plugins, "alpha")
-	h.tools.mu.Unlock()
+	h.hub.mu.Lock()
+	delete(h.hub.declared, "alpha")
+	h.hub.mu.Unlock()
 	h.relay.resync()
-	views, err := h.service.ListTools(Scope{})
+	views, err := h.service.toolViews(Scope{})
 	require.NoError(t, err)
 	for _, view := range views {
 		require.False(t, view.Listed, "stopped relay must not publish tools")
 	}
 }
 
-func TestScopedCustomToolReadinessUsesNativeState(t *testing.T) {
+func TestScopedActionToolReadinessUsesNativeState(t *testing.T) {
 	h := newHarness(t)
-	connections := h.relay.connections.(*fakeConnections)
+	connections := h.hub.fakeConnections
 	connections.states = map[string][]resource.ConnectionState{
 		"kubernetes": {{Connection: sdktypes.Connection{ID: "prod"}, Readiness: sdktypes.ConnectionStatusDisconnected}},
 	}
-	views, err := h.service.ListTools(Scope{"kubernetes", "prod"})
+	views, err := h.service.toolViews(Scope{PluginID: "kubernetes", ConnectionID: "prod"})
 	require.NoError(t, err)
 	require.NotEmpty(t, views)
 	for _, view := range views {
@@ -898,7 +976,7 @@ func TestScopedCustomToolReadinessUsesNativeState(t *testing.T) {
 		}
 	}
 	connections.stateErr = errors.New("readiness unavailable")
-	_, err = h.service.ListTools(Scope{"kubernetes", "prod"})
+	_, err = h.service.toolViews(Scope{PluginID: "kubernetes", ConnectionID: "prod"})
 	require.ErrorContains(t, err, "readiness unavailable")
 }
 
@@ -924,23 +1002,20 @@ func TestActualHTTPRejectsMalformedArgumentsBeforeRoutingRemarshal(t *testing.T)
 		require.NoError(t, ctx.Err(), "invalid wire arguments must be rejected without waiting for consent")
 	}
 	require.Empty(t, h.presenter.shown)
-	h.tools.mu.Lock()
-	calls := len(h.tools.calls)
-	h.tools.mu.Unlock()
-	require.Zero(t, calls)
+	require.Zero(t, h.hub.callCount())
 
 	result, err := h.presenter.call(ctx, t, session, &mcp.CallToolParams{
 		Name: name, Arguments: json.RawMessage(`{"connection_id":"test","name":"\ud83d\udc31 \ufffd"}`),
 	}, true)
 	require.NoError(t, err)
 	require.False(t, result.IsError)
-	require.JSONEq(t, `{"name":"🐱 �"}`, string(h.tools.lastCall().arguments))
+	require.Equal(t, map[string]resourcev2.Value{"name": {Kind: "string", String: "🐱 �"}}, h.hub.lastCall().request.Input.Map)
 }
 
 func TestBuiltinFencesResultAfterPolicyRevocation(t *testing.T) {
 	h := newHarness(t)
 	session := h.connect(t, nil)
-	connections := h.relay.connections.(*fakeConnections)
+	connections := h.hub.fakeConnections
 	entered, release := make(chan struct{}), make(chan struct{})
 	var releaseOnce sync.Once
 	unblock := func() { releaseOnce.Do(func() { close(release) }) }
@@ -960,7 +1035,7 @@ func TestBuiltinFencesResultAfterPolicyRevocation(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("builtin did not enter native listing")
 	}
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "prod", AccessBlocked))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "prod", actions.AccessBlocked))
 	unblock()
 	select {
 	case got := <-done:
@@ -995,7 +1070,7 @@ func TestShutdownBoundsBlockedSessionClose(t *testing.T) {
 
 func TestSaveGlobalPresetDoesNotPromoteConnectionGrant(t *testing.T) {
 	h := newHarness(t)
-	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{"kubernetes", "prod"}, "kubernetes_delete_resource", ToolOverride{Enabled: new(true)}))
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{PluginID: "kubernetes", ConnectionID: "prod"}, "kubernetes_delete_resource", ToolOverride{Enabled: new(true)}))
 	require.NoError(t, h.service.SaveUserPreset(h.settingsCtx, "GlobalOnly"))
 	h.relay.mu.Lock()
 	saved := h.relay.cfg.UserPresets["GlobalOnly"]
@@ -1008,7 +1083,7 @@ func TestGeneratedViewUsesSelectedScopePolicy(t *testing.T) {
 	h := newHarness(t)
 	const name = "resource_route_policy"
 	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, name, ToolOverride{Enabled: new(false), Confirm: new(false)}))
-	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{"kubernetes", "prod"}, name, ToolOverride{Enabled: new(true), Confirm: new(true)}))
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{PluginID: "kubernetes", ConnectionID: "prod"}, name, ToolOverride{Enabled: new(true), Confirm: new(true)}))
 	h.relay.mu.Lock()
 	h.relay.catalog = append(h.relay.catalog, ToolInfo{
 		MCPName: name, PluginID: "kubernetes", Scope: ScopeConnection, Status: StatusOK, ReadOnly: true,
@@ -1021,9 +1096,9 @@ func TestGeneratedViewUsesSelectedScopePolicy(t *testing.T) {
 		confirm bool
 	}{
 		{Scope{}, false, false},
-		{Scope{"kubernetes", "prod"}, true, true},
+		{Scope{PluginID: "kubernetes", ConnectionID: "prod"}, true, true},
 	} {
-		views, err := h.service.ListTools(tc.scope)
+		views, err := h.service.toolViews(tc.scope)
 		require.NoError(t, err)
 		found := false
 		for _, view := range views {
@@ -1064,6 +1139,23 @@ func TestActualHTTPCallsRetainOneHostSessionAfterInitializeResponse(t *testing.T
 	require.Equal(t, accepted[0].CredentialID, accepted[1].CredentialID)
 }
 
+// The question that reaches the person marks a connection whose name another one is drawn with, and never writes the id into the name.
+func TestAnAgentsQuestionMarksAConnectionWhoseNameIsNotEnough(t *testing.T) {
+	h := newHarness(t)
+	fake := h.hub.fakeConnections
+	session := h.connect(t, nil)
+	for other, marked := range map[string]bool{"Test cluster": false, "live\u200b": true} {
+		fake.shown = map[string]string{"kubernetes/prod": "Live", "kubernetes/test": other}
+		done := asyncRelayTool(t.Context(), session, &mcp.CallToolParams{Name: "kubernetes_list_namespaces", Arguments: map[string]any{"connection_id": "prod"}})
+		question := h.presenter.next(t)
+		require.Equal(t, "Live", question.request.ConnectionName)
+		require.Equal(t, marked, question.request.ShowConnectionID)
+		require.Equal(t, "prod", question.request.Target.Connection, "the window draws the id from the target")
+		question.decide <- false
+		receiveRelay(t, done)
+	}
+}
+
 func TestActualHTTPDeleteCancelsPendingConsentBeforeSDKDrain(t *testing.T) {
 	h := newHarness(t)
 	session := h.connect(t, nil)
@@ -1082,7 +1174,7 @@ func TestActualHTTPDeleteCancelsPendingConsentBeforeSDKDrain(t *testing.T) {
 	require.Equal(t, string(sdkaction.EffectRead), pending.request.Effect)
 	require.True(t, pending.request.ProviderDeclared, "a custom read claim is not a host classification")
 	sessionID := ""
-	for native := range h.relay.server.Sessions() {
+	for native := range h.relay.gens.newestServer().Sessions() {
 		sessionID = native.ID()
 	}
 	require.NotEmpty(t, sessionID, "stateful HTTP must expose the host-issued SDK selector")
@@ -1128,9 +1220,7 @@ func TestActualHTTPDeleteCancelsPendingConsentBeforeSDKDrain(t *testing.T) {
 	case <-callCtx.Done():
 		t.Fatal("deleted session retained its accepted RPC")
 	}
-	h.tools.mu.Lock()
-	defer h.tools.mu.Unlock()
-	require.Empty(t, h.tools.calls, "deleted consent must not dispatch native tools")
+	require.Zero(t, h.hub.callCount(), "deleted consent must not dispatch native tools")
 }
 
 func TestActualHTTPRejectsNullObjectArguments(t *testing.T) {
@@ -1145,40 +1235,38 @@ func TestActualHTTPRejectsNullObjectArguments(t *testing.T) {
 func TestActualHTTPNativeFailureIsSafeToolErrorNotCancellation(t *testing.T) {
 	h := newHarness(t)
 	session := h.connect(t, nil)
-	h.tools.mu.Lock()
-	h.tools.callErr = errors.New("private native diagnostic")
-	h.tools.mu.Unlock()
+	h.hub.mu.Lock()
+	h.hub.callErr = errors.New("private native diagnostic")
+	h.hub.mu.Unlock()
 	result, err := h.presenter.call(t.Context(), t, session, &mcp.CallToolParams{Name: "alpha_ping", Arguments: map[string]any{}}, true)
 	require.NoError(t, err, "authority cleanup cancellation must not replace a native error")
 	require.True(t, result.IsError)
 	require.Len(t, result.Content, 1)
 	require.Equal(t, "tool invocation failed", result.Content[0].(*mcp.TextContent).Text)
-	h.tools.mu.Lock()
-	firstCalls := len(h.tools.calls)
-	h.tools.callErr = nil
-	h.tools.mu.Unlock()
+	firstCalls := h.hub.callCount()
+	h.hub.mu.Lock()
+	h.hub.callErr = nil
+	h.hub.mu.Unlock()
 	require.Equal(t, 1, firstCalls, "regression must reach real provider dispatch")
 	next, err := h.presenter.call(t.Context(), t, session, &mcp.CallToolParams{Name: "alpha_ping", Arguments: map[string]any{}}, true)
 	require.NoError(t, err, "a provider error must not retire the actual MCP session")
 	require.False(t, next.IsError)
-	require.Equal(t, map[string]any{"pong": true}, next.StructuredContent)
-	h.tools.mu.Lock()
-	defer h.tools.mu.Unlock()
-	require.Len(t, h.tools.calls, 2)
+	require.Equal(t, encodedValue(t, pongValue()), next.StructuredContent)
+	require.Equal(t, 2, h.hub.callCount())
 }
 
 func TestActualHTTPCallerCancellationStillCancelsNativeWork(t *testing.T) {
 	h := newHarness(t)
 	session := h.connect(t, nil)
 	entered, cancelled := make(chan struct{}), make(chan struct{})
-	h.tools.mu.Lock()
-	h.tools.callHook = func(ctx context.Context) error {
+	h.hub.mu.Lock()
+	h.hub.callHook = func(ctx context.Context) error {
 		close(entered)
 		<-ctx.Done()
 		close(cancelled)
 		return ctx.Err()
 	}
-	h.tools.mu.Unlock()
+	h.hub.mu.Unlock()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := asyncRelayTool(ctx, session, &mcp.CallToolParams{Name: "alpha_ping", Arguments: map[string]any{}})
@@ -1219,6 +1307,12 @@ func (s *laneHTTPConnections) ObserveActions(
 	return s.observer.ObserveActions(ctx, pluginID, route, typ)
 }
 
+func (s *laneHTTPConnections) ListTypeActions(
+	ctx context.Context, pluginID string, route resourcev2.AccessRoute, typ string,
+) ([]sdkaction.Descriptor, error) {
+	return s.observer.ListTypeActions(ctx, pluginID, route, typ)
+}
+
 func (s *laneHTTPConnections) ResolveToolTarget(
 	ctx context.Context, pluginID string, route resourcev2.AccessRoute, resourceType string,
 ) (resourcev2.ReadTarget, error) {
@@ -1232,6 +1326,7 @@ func TestResourceReadLanesAndConsentThroughHTTP(t *testing.T) {
 	source.actions = true
 	service := newLaneService(t, controller)
 	metrics := &fakeMetricReader{}
+	h.relay.Catalog().Wait() // The fill reads the connections of a relay that listens.
 	h.relay.connections = &laneHTTPConnections{
 		fakeConnections: &fakeConnections{
 			Service:     service,
@@ -1261,7 +1356,7 @@ func TestResourceReadLanesAndConsentThroughHTTP(t *testing.T) {
 	result, err = telemetry("events", map[string]any{"reference": laneReference(events, "opaque/items"), "limit": 20})
 	require.NoError(t, err)
 	require.False(t, result.IsError)
-	require.Equal(t, uint32(20), service.eventLimit)
+	require.Equal(t, uint32(21), service.eventLimit, "one more than is given")
 	metric := findGenerated(t, tools, "route-a", opMetricQuery)
 	result, err = telemetry("metrics", map[string]any{
 		"reference": laneReference(metric, "opaque/items"), "metricIDs": []string{"foreign"}, "shape": "current",
@@ -1289,14 +1384,14 @@ func TestResourceReadLanesAndConsentThroughHTTP(t *testing.T) {
 	input := map[string]any{
 		"kind": "map", "value": map[string]any{"amount": map[string]any{"kind": "int64", "value": "7"}},
 	}
-	// The group asks first, and the action it resolves to asks again: consent is bound to the exact operation.
+	// The connection is up, so the one question is about the action itself, also for one that reads.
 	result, err = h.presenter.call(ctx, t, session, &mcp.CallToolParams{
 		Name: "fixture_resource_action",
 		Arguments: map[string]any{
 			"connection_id": "route-a", "operation": "action", "resource_type": action.Resource.Type, "action": action.Resource.Action,
 			"arguments": map[string]any{"input": input},
 		},
-	}, true, true)
+	}, true)
 	require.NoError(t, err)
 	require.False(t, result.IsError)
 	require.Equal(t, 1, source.actionCalls)
@@ -1308,8 +1403,7 @@ func TestResourceReadLanesAndConsentThroughHTTP(t *testing.T) {
 // stays the key.
 func TestRelayTellsAPersonTheNameTheyGaveAConnection(t *testing.T) {
 	h := newHarness(t)
-	fake, ok := h.relay.connections.(*fakeConnections)
-	require.True(t, ok)
+	fake := h.hub.fakeConnections
 	fake.shown = map[string]string{"kubernetes/prod": "Live"}
 	session := h.connect(t, nil)
 
@@ -1321,7 +1415,7 @@ func TestRelayTellsAPersonTheNameTheyGaveAConnection(t *testing.T) {
 			Name string `json:"name"`
 		} `json:"connections"`
 	}
-	require.NoError(t, json.Unmarshal([]byte(text), &listing))
+	require.NoError(t, json.Unmarshal([]byte(dataIn(t, text)), &listing))
 	listed := map[string]string{}
 	for _, connection := range listing.Connections {
 		listed[connection.ID] = connection.Name
@@ -1330,7 +1424,7 @@ func TestRelayTellsAPersonTheNameTheyGaveAConnection(t *testing.T) {
 	// The state the host reads the connections from says the source's name of "prod" as well (LH8): it is a window's, and the relay says none of it.
 	require.NotContains(t, text, "Production")
 
-	policies, err := h.service.ListConnectionPolicies()
+	policies, err := h.service.ListConnectionPolicies(t.Context())
 	require.NoError(t, err)
 	policed := map[string]string{}
 	for _, policy := range policies {
@@ -1340,23 +1434,29 @@ func TestRelayTellsAPersonTheNameTheyGaveAConnection(t *testing.T) {
 
 	// The connections another plugin borrows say the names too, though the owner gives the plugin's backend the source's.
 	cfg := DefaultConfig("test-token")
-	cfg.Global.Preset = PresetAll
+	cfg.Global.Preset = actions.PresetAll
 	tool := ToolInfo{MCPName: "flux_status", PluginID: "flux", PluginName: "Flux", Name: "status", Scope: ScopeConnection, ConnectionOwner: "kubernetes", Status: StatusOK}
-	relay := &Relay{cfg: cfg, catalog: []ToolInfo{tool}, connections: fake, registered: map[string]bool{"flux_status": true}}
+	lending := &fakeConnections{shown: fake.shown, plugins: []string{"flux", "kubernetes"}, connections: fake.connections}
+	relay := &Relay{cfg: cfg, catalog: []ToolInfo{tool}, connections: lending, registered: map[string]bool{"flux_status": true},
+		discoveredBorrowed: map[string][]string{lentKey("flux", "kubernetes"): {"prod"}}}
 	relay.borrowedConnections = func(context.Context, string, string, bool) ([]sdktypes.Connection, error) {
 		return []sdktypes.Connection{{ID: "prod", Name: "Production"}}, nil
 	}
+	require.NoError(t, cfg.SetConnectionAccess(Scope{PluginID: "flux", OwnerID: "kubernetes", ConnectionID: "prod"}, actions.AccessAllowed))
 	result, err := relay.listConnections(context.Background(), &cfg, ToolInfo{PluginID: "flux"})
 	require.NoError(t, err)
-	payload, ok := result.StructuredContent.(map[string]any)
+	payload, ok := result.StructuredContent.(json.RawMessage)
 	require.True(t, ok)
-	borrowed, ok := payload["connections"].([]connectionListing)
-	require.True(t, ok)
+	var answer struct {
+		Connections []connectionListing `json:"connections"`
+	}
+	require.NoError(t, json.Unmarshal(payload, &answer))
+	borrowed := answer.Connections
 	require.Len(t, borrowed, 1)
 	require.Equal(t, "prod", borrowed[0].ID)
 	require.Equal(t, "Live", borrowed[0].Name)
 
-	borrowedPolicies, err := (&ServiceWrapper{Relay: relay}).ListConnectionPolicies()
+	borrowedPolicies, err := (&ServiceWrapper{Relay: relay}).ListConnectionPolicies(t.Context())
 	require.NoError(t, err)
 	rows := map[string]string{}
 	for _, policy := range borrowedPolicies {
@@ -1371,38 +1471,58 @@ func TestRelayTellsAPersonTheNameTheyGaveAConnection(t *testing.T) {
 	require.Equal(t, "Live", relay.shownName(ctx, ToolInfo{PluginID: "kubernetes"}, connection))
 	require.Equal(t, "Production", relay.shownName(ctx, ToolInfo{PluginID: "flux"}, connection), "a plugin that has no such connection keeps the name it has")
 	require.Equal(t, "Dev", relay.shownName(ctx, ToolInfo{PluginID: "kubernetes"}, sdktypes.Connection{ID: "dev", Name: "Dev"}), "and so does a connection nobody named")
+
+	// A question says the name alone, and that the id is needed where another connection of the owner is drawn the same, or where the list does
+	// not have the connection or cannot be read.
+	lent := ToolInfo{PluginID: "flux", ConnectionOwner: "kubernetes"}
+	asked := func(tool ToolInfo) string {
+		name, needsID := relay.askedName(ctx, tool, connection)
+		return fmt.Sprint(name, " ", needsID)
+	}
+	require.Equal(t, "Live false", asked(lent))
+	lending.shown = map[string]string{"kubernetes/prod": "Live", "kubernetes/test": " LIVE\u200b"}
+	require.Equal(t, "Live true", asked(lent))
+	require.Equal(t, "Production true", asked(ToolInfo{PluginID: "flux"}))
+	relay.connections = nil
+	require.Equal(t, "Production true", asked(lent))
 }
 
 // A denial names a connection only when the client may target it. For one the policy blocks, own or borrowed, the text holds the ID the
 // client gave and neither the name a person gave it nor the source's: a client that guesses an ID learns nothing of the connection.
 func TestRelayDenialOfABlockedConnectionNamesOnlyTheIDTheClientGave(t *testing.T) {
 	h := newHarness(t)
-	fake, ok := h.relay.connections.(*fakeConnections)
-	require.True(t, ok)
+	fake := h.hub.fakeConnections
 	fake.shown = map[string]string{"kubernetes/prod": "Live line"}
-	h.tools.mu.Lock()
-	h.tools.plugins["flux"] = tools.PluginTools{
-		Meta: config.PluginMeta{ID: "flux", Name: "Flux"},
-		Tools: []sdkaction.Descriptor{{
-			ID: "reconcile", Scope: sdkaction.ScopeConnection, ConnectionOwner: "kubernetes", Effect: sdkaction.EffectWrite, ParamsSchema: closedFixtureSchema(nil),
-		}},
-	}
-	h.tools.mu.Unlock()
+	h.hub.mu.Lock()
+	h.hub.declared["flux"] = []sdkaction.Descriptor{{
+		ID: "reconcile", Description: "reconciles", Scope: sdkaction.ScopeConnection, ConnectionOwner: "kubernetes", Effect: sdkaction.EffectWrite,
+		ParamsSchema: closedFixtureSchema(nil), Presentation: &sdkaction.Presentation{Agent: new(true)},
+	}}
+	h.hub.mu.Unlock()
 	h.relay.borrowedConnections = func(context.Context, string, string, bool) ([]sdktypes.Connection, error) {
 		return []sdktypes.Connection{{ID: "prod", Name: "kind-prod"}, {ID: "test", Name: "kind-test"}}, nil
 	}
 	h.relay.mu.Lock()
-	h.relay.cfg.Global.Preset = PresetAll
+	h.relay.cfg.Global.Preset = actions.PresetAll
 	h.relay.mu.Unlock()
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "prod", AccessBlocked))
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "flux", "prod", AccessBlocked))
-	h.relay.resync()
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "prod", actions.AccessBlocked))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "flux", "kubernetes", "prod", actions.AccessBlocked))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "flux", "kubernetes", "test", actions.AccessAllowed))
+	rediscover(h.relay)
 	session := h.connect(t, nil)
 
 	for _, tool := range []string{"kubernetes_list_namespaces", "flux_reconcile"} {
 		text, isError := callText(t, session, tool, map[string]any{"connection_id": "prod"})
 		require.True(t, isError, tool)
-		require.Equal(t, "tool "+tool+" is not permitted on connection prod by the Omniview AI Tools policy", text)
+		if tool == "flux_reconcile" {
+			// A connection that is borrowed and blocked (under its owner or for the borrower) answers as one that does not exist, so that
+			// a client that guesses an ID learns nothing of whether it is blocked, not shared or not there.
+			ghost, _ := callText(t, session, tool, map[string]any{"connection_id": "no-such"})
+			require.Equal(t, ghost, text)
+			require.Equal(t, grantDenied, text)
+		} else {
+			require.Equal(t, "tool "+tool+` is not permitted on connection "prod" by the Omniview AI Tools policy`, text)
+		}
 		for _, name := range []string{"Live line", "Production", "kind-prod"} {
 			require.NotContains(t, text, name, tool)
 		}

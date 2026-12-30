@@ -2,7 +2,19 @@
 // seed, so a run is the same run; it keeps the contract of a real feed (consumer-paced `read`, a bound that drops the oldest and counts them, a local
 // pause, one wake-up between two reads) and nothing more. It is development and documentation only: it is reached through the examples entry and never
 // through the root entry.
-import type { LogFeed, LogFeedBatch, LogFeedCause, LogFeedDimension, LogFeedLevel, LogFeedLine, LogFeedSnapshot, LogFeedSource, LogFeedState, LogFeedStats } from '../../log/types';
+import type {
+  LogFeed,
+  LogFeedBatch,
+  LogFeedCause,
+  LogFeedDimension,
+  LogFeedLevel,
+  LogFeedLine,
+  LogFeedSnapshot,
+  LogFeedSource,
+  LogFeedState,
+  LogFeedStats,
+} from '../../log/types';
+import { addListener, tellAll } from '../../shared/listen';
 
 export type SyntheticFeedOptions = {
   /** Lines a second while `start()` has been called. Default 20. */
@@ -109,26 +121,29 @@ export class SyntheticFeed implements LogFeed {
     this.rate = options.rate ?? 20;
     this.marked = options.marked ?? true;
     this.maxHeld = Math.max(0, Math.floor(options.maxHeld ?? 100_000));
-    this.listed = options.sources?.map((source) => (typeof source === 'string' ? { id: source } : source));
-    this.sourceIds = this.listed === undefined || this.listed.length === 0 ? ['source/main'] : this.listed.map((source) => source.id);
+    this.listed = options.sources?.map((source) =>
+      typeof source === 'string' ? { id: source } : source,
+    );
+    this.sourceIds =
+      this.listed === undefined || this.listed.length === 0
+        ? ['source/main']
+        : this.listed.map((source) => source.id);
     this.declared = options.dimensions;
     this.jitter = Math.max(0, options.jitter ?? 0);
     const skew = Math.max(0, options.skew ?? 0);
     this.disorder = this.jitter > 0 || skew > 0;
     this.noise = seeded(((options.seed ?? 1) ^ 0x9e3779b9) >>> 0);
-    this.offsets = this.sourceIds.map(() => (skew === 0 ? 0 : Math.round((this.noise() * 2 - 1) * skew)));
+    this.offsets = this.sourceIds.map(() =>
+      skew === 0 ? 0 : Math.round((this.noise() * 2 - 1) * skew),
+    );
     const state = options.state ?? 'streaming';
     this.status = this.statusOf(state, state === 'paused', undefined);
   }
 
   // ---- the LogFeed contract ----
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  };
+  readonly subscribe = (listener: () => void): (() => void) =>
+    addListener(this.listeners, listener);
 
   readonly getSnapshot = (): LogFeedSnapshot => this.status;
 
@@ -173,18 +188,36 @@ export class SyntheticFeed implements LogFeed {
       }, 0);
     }
 
-    return { lines, dropped, ...(droppedBySource === undefined ? {} : { droppedBySource }), held: this.size };
+    return {
+      lines,
+      dropped,
+      ...(droppedBySource === undefined ? {} : { droppedBySource }),
+      held: this.size,
+    };
   };
 
   // Every line this feed makes is live, and it counts one when it accepts it, as a stream that marks its replays does: `live` is `received` for a feed that is marked, and not there for one that is not.
-  readonly stats = (): LogFeedStats => ({ received: this.received, dropped: this.droppedTotal, held: this.size, live: this.marked ? this.received : undefined });
+  readonly stats = (): LogFeedStats => ({
+    received: this.received,
+    dropped: this.droppedTotal,
+    held: this.size,
+    live: this.marked ? this.received : undefined,
+  });
 
   readonly pause = (): void => {
-    this.set({ ...this.status, paused: true, state: this.status.state === 'streaming' ? 'paused' : this.status.state });
+    this.set({
+      ...this.status,
+      paused: true,
+      state: this.status.state === 'streaming' ? 'paused' : this.status.state,
+    });
   };
 
   readonly resume = (): void => {
-    this.set({ ...this.status, paused: false, state: this.status.state === 'paused' ? 'streaming' : this.status.state });
+    this.set({
+      ...this.status,
+      paused: false,
+      state: this.status.state === 'paused' ? 'streaming' : this.status.state,
+    });
   };
 
   private get size(): number {
@@ -212,7 +245,8 @@ export class SyntheticFeed implements LogFeed {
     this.startedAt = this.clock();
     this.emitted = 0;
     this.timer = setInterval(() => {
-      const due = Math.floor(((performance.now() - this.started) * this.rate) / 1000) - this.emitted;
+      const due =
+        Math.floor(((performance.now() - this.started) * this.rate) / 1000) - this.emitted;
       if (due > 0) {
         const before = this.emitted;
         this.emitted += due;
@@ -227,7 +261,12 @@ export class SyntheticFeed implements LogFeed {
         if (this.disorder) {
           // On the real clock: the line `n` since the start was written `n` x 1,000 / rate ms after it, and what has reached the feed by now is what the tick holds.
           const spacing = 1000 / this.rate;
-          this.write(this.startedAt + (before + skipped) * spacing, due - skipped, spacing, this.clock());
+          this.write(
+            this.startedAt + (before + skipped) * spacing,
+            due - skipped,
+            spacing,
+            this.clock(),
+          );
         } else {
           this.emit(due - skipped);
         }
@@ -324,7 +363,13 @@ export class SyntheticFeed implements LogFeed {
   /** A line of text the caller chose, with a level and the source that wrote it (default: the first source the feed has); numbered and stamped as a made one. */
   line(text: string, level?: LogFeedLevel, source?: string): LogFeedLine {
     this.seq += 1;
-    return { seq: this.seq, source: source ?? this.sourceIds[0] ?? 'source/main', timestamp: new Date(this.clock()).toISOString(), text, level };
+    return {
+      seq: this.seq,
+      source: source ?? this.sourceIds[0] ?? 'source/main',
+      timestamp: new Date(this.clock()).toISOString(),
+      text,
+      level,
+    };
   }
 
   /**
@@ -341,7 +386,11 @@ export class SyntheticFeed implements LogFeed {
     this.set({ ...this.status, sources });
   }
 
-  private statusOf(state: LogFeedState, paused: boolean, cause: LogFeedCause | undefined): LogFeedSnapshot {
+  private statusOf(
+    state: LogFeedState,
+    paused: boolean,
+    cause: LogFeedCause | undefined,
+  ): LogFeedSnapshot {
     return {
       state,
       paused,
@@ -371,9 +420,7 @@ export class SyntheticFeed implements LogFeed {
   }
 
   private notify(): void {
-    for (const listener of [...this.listeners]) {
-      listener();
-    }
+    tellAll(this.listeners);
   }
 
   // ---- the lines ----
@@ -395,7 +442,10 @@ export class SyntheticFeed implements LogFeed {
 
     for (const [index, line] of lines.entries()) {
       const source = (line.seq - 1) % this.sourceIds.length;
-      const arrival = Math.max(first + index * spacing + this.noise() * this.jitter, this.lastArrival[source] ?? Number.NEGATIVE_INFINITY);
+      const arrival = Math.max(
+        first + index * spacing + this.noise() * this.jitter,
+        this.lastArrival[source] ?? Number.NEGATIVE_INFINITY,
+      );
       this.lastArrival[source] = arrival;
       this.flight.push({ arrival, line });
     }
@@ -405,9 +455,14 @@ export class SyntheticFeed implements LogFeed {
 
   /** Takes the lines that have reached the feed by `present` out of the flight, in the order they did (at the same instant, the one written first first). */
   private landed(present: number): LogFeedLine[] {
-    this.flight.sort((first, second) => first.arrival - second.arrival || first.line.seq - second.line.seq);
+    this.flight.sort(
+      (first, second) => first.arrival - second.arrival || first.line.seq - second.line.seq,
+    );
     let reached = 0;
-    while (reached < this.flight.length && (this.flight[reached]?.arrival ?? Number.POSITIVE_INFINITY) <= present) {
+    while (
+      reached < this.flight.length &&
+      (this.flight[reached]?.arrival ?? Number.POSITIVE_INFINITY) <= present
+    ) {
       reached += 1;
     }
 
@@ -468,11 +523,20 @@ export class SyntheticFeed implements LogFeed {
       level = undefined;
     } else {
       // A long line: sixty key=value pairs, about 600 characters.
-      text = Array.from({ length: 60 }, (_, index) => `${this.pick(KEYS)}${index}=${this.hex()}`).join(' ');
+      text = Array.from(
+        { length: 60 },
+        (_, index) => `${this.pick(KEYS)}${index}=${this.hex()}`,
+      ).join(' ');
       level = 'info';
     }
 
     const place = (this.seq - 1) % this.sourceIds.length;
-    return { seq: this.seq, source: this.sourceIds[place] ?? 'source/main', timestamp: new Date(at + (this.offsets[place] ?? 0)).toISOString(), text, level };
+    return {
+      seq: this.seq,
+      source: this.sourceIds[place] ?? 'source/main',
+      timestamp: new Date(at + (this.offsets[place] ?? 0)).toISOString(),
+      text,
+      level,
+    };
   }
 }

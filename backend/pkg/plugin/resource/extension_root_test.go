@@ -11,6 +11,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata/viewdatatest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -152,7 +153,7 @@ func TestExtensionRootRequiresFollowingIncarnationAndCurrentGet(t *testing.T) {
 	missing, missingView, _ := openRootFixture(ctx, t, ctrl, events, provider, target, "ifSupported", "")
 	refuse(missing)
 	require.NoError(t, ctrl.closeView(ctx, "p1", missingView.ViewID))
-	endLingers(ctrl)
+	keepNoneIdle(ctrl)
 	require.Zero(t, calls)
 	proof, _, stream := openRootFixture(ctx, t, ctrl, events, provider, target, "ifSupported", "uid-1")
 	answer = func(r resourcev2.GetRequest) (resourcev2.Record, error) { return rootTestGet(r), nil }
@@ -172,7 +173,7 @@ func TestExtensionRootRequiresFollowingIncarnationAndCurrentGet(t *testing.T) {
 	require.Error(t, guard(ctx))
 	answer = func(r resourcev2.GetRequest) (resourcev2.Record, error) {
 		row := rootTestGet(r)
-		row.Body.Map["large"] = resourcev2.Value{Kind: "string", String: strings.Repeat("x", maxEvidenceReplyBytes+1)}
+		row.Body.Map["large"] = resourcev2.Value{Kind: "string", String: strings.Repeat("x", maxRootReplyBytes+1)}
 		return row, nil
 	}
 	refuse(proof)
@@ -272,7 +273,7 @@ func TestExtensionRootFencesMemberChangedDuringGet(t *testing.T) {
 		require.Equal(t, "changes", change.Kind)
 		require.Len(t, change.Upserts, 1)
 		require.Equal(t, proof.Reference, change.Upserts[0].Record.Reference)
-		require.Equal(t, "next", change.Upserts[0].Record.Body.Map["version"].String)
+		require.Equal(t, "next", viewdatatest.Exact(change.Upserts[0].Record).Map["version"].String)
 		return record, nil
 	}
 	_, _, guard, err := ctrl.AdmitExtensionRoot(ctx, "p1", proof)

@@ -109,9 +109,11 @@ type linkScope struct {
 	at            int64
 	allow         []graphhistory.Population
 	relationships []string
-	report        *linkReport
-	beyond        bool
-	sign          int
+	// told limits the relationships whose capped holders the report is told of, for a read that joins more than it was asked for.
+	told   []string
+	report *linkReport
+	beyond bool
+	sign   int
 }
 
 func (s *linkScope) filters() []string {
@@ -170,7 +172,9 @@ func (r *Reference) selected(scope *linkScope, rule *graphhistory.KeyLinkRule, h
 			size++
 			except = prefix[bound].holder
 		}
-		scope.report.cut(rule.Name, group, except)
+		if r.wantedLocked(scope.told, rule.Relationship) {
+			scope.report.cut(rule.Name, group, except)
+		}
 		prefix = prefix[:size:size]
 	}
 	if len(group.outside) != 0 {

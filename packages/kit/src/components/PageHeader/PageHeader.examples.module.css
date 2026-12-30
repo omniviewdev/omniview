@@ -1,0 +1,11 @@
+@layer ov.components {
+  /* A header takes the width it is given and has none of its own: this one is narrower than its facts are long. */
+  .narrow {
+    inline-size: min(520px, 100%);
+  }
+
+  /* A view is given its height by the page it sits in. */
+  .page {
+    block-size: 160px;
+  }
+}

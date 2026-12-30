@@ -1,4 +1,4 @@
-/* The tab strip (ch16 S4, S17, S17a, S17b, S53; the mock's shell-tabs.css). 28 px faces centred in the 40 px top row; equal widths, 208 px at most, shrinking together to 96 px, then the
+/* The tab strip (ch16 S4, S17, S17a, S17b, S53; the mock's shell-tabs.css). 32 px faces centred in the 40 px top row, 4 px of air above and below as between them; equal widths, 208 px at most, shrinking together to 136 px (decisions.md A34), then the
    scroller scrolls; no scroll buttons and no edge shadows. A face is a 1 px ring (an inset shadow, so the face keeps its box), radius 6, 8 px to its text, a 16 px glyph, a 4 px gap and
    a close control that is always drawn: 24 px, 8 px in from the face's right edge. */
 @layer ov.shell {
@@ -13,7 +13,7 @@
     gap: var(--ov-spacing-4);
     min-inline-size: 0;
     max-inline-size: 100%;
-    block-size: 28px;
+    block-size: 32px;
   }
   /* stylelint-enable property-disallowed-list */
 
@@ -24,7 +24,7 @@
     align-items: center;
     gap: var(--ov-spacing-4);
     min-inline-size: 0;
-    block-size: 28px;
+    block-size: 32px;
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior-x: contain;
@@ -36,7 +36,7 @@
     display: none;
   }
 
-  /* Every face starts from the same 208 px basis whatever its text: equal shrink factors divide what the scroller has, and the 96 px floor is where it starts to scroll. */
+  /* Every face starts from the same 208 px basis whatever its text: equal shrink factors divide what the scroller has, and the 136 px floor, under which the end of a generated name is cut, is where it starts to scroll. */
   .item {
     position: relative;
     display: flex;
@@ -44,9 +44,9 @@
     align-items: stretch;
     box-sizing: border-box;
     inline-size: 208px;
-    min-inline-size: 96px;
+    min-inline-size: 136px;
     max-inline-size: 208px;
-    block-size: 28px;
+    block-size: 32px;
     border-radius: var(--ov-radius-tab);
     /* The ring is always there and transparent unless the tab is on screen, so a face never changes its box or its paint's shape. */
     box-shadow: inset 0 0 0 1px transparent;
@@ -58,11 +58,11 @@
     background-color: var(--ov-hover-toolbar);
   }
 
-  /* The tab on screen keeps its colours under the pointer. */
+  /* The tab on screen is a neutral raised face, and keeps its colours under the pointer. */
   .item[data-active],
   .item[data-active]:hover {
-    background-color: var(--ov-tab-bg);
-    box-shadow: inset 0 0 0 1px var(--ov-tab-border);
+    background-color: var(--ov-surface-content);
+    box-shadow: inset 0 0 0 1px var(--ov-border-popup);
   }
 
   /* The tab being dragged keeps its place, painted as a tab that is not on screen with its text muted (S56). Its ghost (S57), which `stripDrag.ts` places at the pointer, is the face again on the popup's plane, with no close control. */
@@ -73,8 +73,10 @@
   }
 
   .item[data-shell-part='tabGhost'] {
-    background-color: var(--ov-bg-popup);
-    box-shadow: inset 0 0 0 1px var(--ov-border-popup), var(--ov-shadow-popup);
+    background-color: var(--ov-surface-sheet-raised-cover);
+    box-shadow:
+      inset 0 0 0 1px var(--ov-border-popup),
+      var(--ov-shadow-popup);
   }
 
   .item[data-shell-part='tabGhost'] .close {
@@ -82,14 +84,15 @@
   }
 
   /* A faint divider in the gap between two resting neighbours, never beside the tab on screen, a hovered face or the tab dragged. It is paint: no target, no stop. */
-  .item:not([data-active], [data-dragging], :hover) + .item:not([data-active], [data-dragging], :hover)::before {
+  .item:not([data-active], [data-dragging], :hover)
+    + .item:not([data-active], [data-dragging], :hover)::before {
     content: '';
     position: absolute;
-    inset-block-start: 6px;
+    inset-block-start: 8px;
     inset-inline-start: -2px;
     inline-size: 1px;
     block-size: 16px;
-    background-color: var(--ov-border-control);
+    background-color: var(--ov-border-subtle);
     pointer-events: none;
   }
 
@@ -102,27 +105,25 @@
   .item[data-pinned] + .item:not([data-pinned])::before {
     content: '';
     position: absolute;
-    inset-block-start: 6px;
+    inset-block-start: 8px;
     inset-inline-start: -5px;
     inline-size: 1px;
     block-size: 16px;
-    background-color: var(--ov-border-control);
+    background-color: var(--ov-border-subtle);
   }
 
-  /* The pin or the eye of S23 and S24 (the pin wins): a 16 px column after the page's glyph, 2 px from it. A preview tab's title is muted: on the text each `Text` draws (as the title of the tab being dragged is), since a `Text` sets its own colour. */
+  /* The pin of S23: a 16 px column after the page's glyph, 2 px from it. */
   .mark {
     display: grid;
     flex: 0 0 16px;
     place-items: center;
     inline-size: 16px;
     block-size: 16px;
-    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the mock's 2 px between the glyph and the cue: the scale has no negative step */
-    margin-inline-start: -2px;
     color: var(--ov-icon);
   }
 
-  .item[data-preview] .mark,
-  .item:is([data-preview], [data-dragging]) .title * {
+  /* The title of the tab being dragged is muted on the text each `Text` draws, since a `Text` sets its own colour. */
+  .item[data-dragging] .title * {
     color: var(--ov-fg-muted);
   }
 
@@ -132,7 +133,8 @@
     flex: 1 1 auto;
     align-items: center;
     justify-content: flex-start;
-    gap: var(--ov-spacing-4);
+    /* The mock's 2 px between the glyph and the pin or eye cue; the content takes the other 2 of its 4. */
+    gap: var(--ov-spacing-2);
     min-inline-size: 0;
     min-block-size: 0;
     margin: 0;
@@ -150,7 +152,7 @@
 
   .tab:focus-visible {
     outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -3px;
+    outline-offset: -2px;
   }
 
   .lead {
@@ -170,6 +172,7 @@
     justify-content: flex-start;
     gap: var(--ov-spacing-4);
     min-inline-size: 0;
+    margin-inline-start: var(--ov-spacing-2);
     padding-inline-end: var(--ov-spacing-24);
     container-type: inline-size;
   }
@@ -191,6 +194,11 @@
     text-overflow: ellipsis;
   }
 
+  /* A head of a few letters keeps no floor: three characters' room is wider than it ("ska", "ill"), and would open a space inside a name that fits. */
+  .head[data-short] {
+    min-inline-size: 0;
+  }
+
   .tail {
     display: flex;
     flex: 0 1 auto;
@@ -204,26 +212,134 @@
     flex: 0 0 auto;
   }
 
-  /* The qualifier that tells twin tabs apart: it gives way first, and from a content width of 64 px keeps room for about five characters. Those five are characters of ITS type, 12 px as the mock's `.tab__scope` has it
-     (`font-size: 12px`): measured in the face's 13 px they were 36.1 px against the mock's 33.4, which took 2.8 px from the title of a tab that has a twin (S3, the strip probe's `twins` section). */
+  /* A resource's name, `checkout-669569fd-2zw55`: its beginning says which app it is and its last characters tell siblings apart. Those few are never cut through: only the beginning gives way. */
+  .tail[data-named] {
+    flex-shrink: 0;
+  }
+
+  /* A resource's title, `{name} · {Kind}`: the kind is drawn whole beside a whole name, or not at all. Where the two do not fit one line it wraps to a second, which the title's one line of height clips, and the name has all the room.
+     The name is cut in its middle, and its end stays whole. */
+  .title:has(> .kind) {
+    flex-wrap: wrap;
+    align-content: flex-start;
+    block-size: 1lh;
+  }
+
+  .name {
+    display: flex;
+    flex: 0 1 auto;
+    min-inline-size: 0;
+  }
+
+  .name > .tail {
+    flex-shrink: 0;
+  }
+
+  .kind {
+    flex: 0 0 auto;
+  }
+
+  /* A tab that says where it is, since another reads like it. In the order they are drawn as the tab widens: the parts that tell its place from the others' (`Identity.cut`), at every width; the title, from three characters of it; the middle
+     of the place; the beginning it shares with the others. Each part starts at its least and grows to its text. Where the title does not fit even so, the place stands alone after the glyph: it goes to a second line, and the one line of
+     height shows the last. */
+  .content:has(> .qualifier) {
+    flex-wrap: wrap;
+    align-content: flex-end;
+    block-size: 1lh;
+    overflow: hidden;
+  }
+
+  .title:has(+ .qualifier) {
+    flex: 10000000000 0 auto;
+    inline-size: 3ch;
+    max-inline-size: max-content;
+  }
+
+  /* Its end is there from seven characters of it, and not in part before that. */
+  .title:has(+ .qualifier) > .tail {
+    max-inline-size: clamp(0px, calc((100% - 7ch) * 1000), calc(100cqi - 3ch));
+  }
+
+  /* 12 px, as the mock's `.tab__scope`, and room for five characters of ITS type at least, from a content width of 64 px: measured in the face's 13 px they took 2.8 px from the title of a tab that has a twin (S3, the strip probe's `twins`). */
   .qualifier {
-    flex: 0 100000 auto;
+    display: flex;
+    flex: 1 0 auto;
     min-inline-size: 0;
     overflow: hidden;
     font-size: var(--ov-fs-12);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: pre;
   }
 
   @container (min-width: 64px) {
-    .qualifier {
+    .qualifier:not(:has(.gone)) {
       min-inline-size: min(100%, 5ch);
     }
   }
 
+  /* Room for a title of eight letters beside a short word that tells the place apart, and for one of four beside a part of a long name; the pin or the eye takes none of it. */
+  .item:has(.qualifier) {
+    min-inline-size: 160px;
+  }
+
+  .item:has(.mark):has(.qualifier) {
+    min-inline-size: 178px;
+  }
+
+  /* A place of two parts, a group beside a connection, has the most a tab has. Of three, what each needs to be told. */
+  .item:has(.qualifier[data-parts='2']) {
+    min-inline-size: 208px;
+  }
+
+  .item:has(.qualifier:not([data-parts='1'], [data-parts='2'])) {
+    min-inline-size: 240px;
+  }
+
+  .kept {
+    flex: 0 0 auto;
+  }
+
+  /* At its least an ellipsis alone, and from the room of a letter and an ellipsis as much of the text as fits: the two widths are switches, all or nothing on either side of that room. */
+  .gone {
+    position: relative;
+    flex: 100000 0 auto;
+    inline-size: 0.85em;
+    max-inline-size: max-content;
+    overflow: hidden;
+  }
+
+  .gone::before {
+    position: absolute;
+    inset-inline-start: 0;
+    inline-size: clamp(0px, calc((1.6em - 100%) * 1000), 0.85em);
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    content: '…';
+  }
+
+  .rest {
+    display: block;
+    max-inline-size: clamp(0px, calc((100% - 1.6em) * 1000), 100%);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* The beginning of a name, which others share too, says nothing in a letter or two: from the room of four. Its ellipsis stands at what follows. */
+  .gone[data-shared] {
+    flex-grow: 1;
+  }
+
+  .gone[data-shared]::before {
+    inset-inline: auto 0;
+    inline-size: clamp(0px, calc((3.6em - 100%) * 1000), 0.85em);
+  }
+
+  .gone[data-shared] > .rest {
+    max-inline-size: clamp(0px, calc((100% - 3.6em) * 1000), 100%);
+  }
+
   .close {
     position: absolute;
-    inset-block-start: 2px;
+    inset-block-start: 4px;
     inset-inline-end: 8px;
     display: grid;
     place-items: center;
@@ -241,6 +357,16 @@
 
   .close:hover {
     background-color: var(--ov-hover-toolbar);
+  }
+
+  .dot {
+    display: grid;
+  }
+
+  /* A tab with unsaved changes shows a dot where the cross is, until the pointer is on the tab: then the cross, which closes it and asks. The control keeps its box. */
+  .item:not(:hover) .close[data-unsaved] > .dot + *,
+  .item:hover .close[data-unsaved] > .dot {
+    display: none;
   }
 
   .close:active {
@@ -263,14 +389,14 @@
 
   .item[data-labels='icon'] .tab {
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the close control's 24 px with 4 px each side of it: the scale has no 32 */
-    padding-inline-end: calc(var(--ov-spacing-4) + 24px + var(--ov-spacing-4));
+    padding-inline-end: calc(var(--ov-spacing-4) + var(--ov-spacing-24) + var(--ov-spacing-4));
   }
 
   .item[data-labels='icon'] .close {
     inset-inline-end: var(--ov-spacing-4);
   }
 
-  /* The new-tab control, 4 px after the last face. */
+  /* The new-tab control, 4 px after the last face, on its centre line: a 28 px control as the scope faces are. */
   .new {
     display: grid;
     flex: 0 0 28px;
@@ -300,5 +426,120 @@
   .new:focus-visible {
     outline: 2px solid var(--ov-focus-ring);
     outline-offset: -2px;
+  }
+}
+
+/* The button of the list of all tabs, at the end of the strip, and the rows of the list. */
+@layer ov.shell {
+  .allSeat {
+    display: grid;
+    flex: 0 0 28px;
+    place-items: center;
+    inline-size: 28px;
+    block-size: 28px;
+  }
+
+  /* With the number of the tabs that have no room: one width, so that the number moves nothing. */
+  .allSeat[data-counted] {
+    flex-basis: 76px;
+    inline-size: 76px;
+  }
+
+  .allRoot {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .allList {
+    max-block-size: min(60dvh, 28rem);
+    overflow-y: auto;
+  }
+
+  .allRows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .allHeading {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-8) var(--ov-spacing-8) var(--ov-spacing-4);
+    overflow-wrap: anywhere;
+  }
+
+  .allRow {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+  }
+
+  .allGo,
+  .allClose {
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    min-block-size: var(--ov-row-target);
+    margin: 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background-color: transparent;
+    color: var(--ov-fg);
+    font: inherit;
+    cursor: default;
+  }
+
+  .allGo {
+    flex: 1 1 auto;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+    padding-inline: var(--ov-spacing-8);
+    text-align: start;
+  }
+
+  .allClose {
+    flex: 0 0 auto;
+    justify-content: center;
+    inline-size: var(--ov-row-target);
+    padding: 0;
+    color: var(--ov-icon);
+  }
+
+  .allGo:hover,
+  .allClose:hover {
+    background-color: var(--ov-hover-toolbar);
+  }
+
+  .allGo[aria-current] {
+    background-color: var(--ov-selection-inactive);
+  }
+
+  .allGo:focus-visible,
+  .allClose:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* A long name wraps here. Where it is in gives way first, however long it is, and the name keeps a least width. */
+  .allTitle {
+    min-inline-size: min(60%, 24ch);
+    overflow-wrap: anywhere;
+  }
+
+  .allWhere {
+    flex: 0 1000 auto;
+    min-inline-size: 3ch;
+    margin-inline-start: auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The tile of a connection takes nothing from the letters that its name keeps. */
+  .allWhere:has([data-ov-part='avatar']) {
+    min-inline-size: calc(var(--ov-spacing-20) + 8ch);
   }
 }

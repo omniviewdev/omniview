@@ -23,7 +23,10 @@ function sameMembers<T>(a: readonly T[], b: readonly T[]): boolean {
 }
 
 /** Every column of `columns`, in the order of the person's list of the columns they have seen, the ones they have not joining after the column declared before them. */
-function inOrder<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, order: readonly string[]): ReadonlyArray<DataTableColumn<TRow>> {
+function inOrder<TRow>(
+  columns: ReadonlyArray<DataTableColumn<TRow>>,
+  order: readonly string[],
+): ReadonlyArray<DataTableColumn<TRow>> {
   const byId = new Map(columns.map((column) => [column.id, column]));
   const placed: Array<DataTableColumn<TRow>> = [];
   const used = new Set<DataTableColumn<TRow>>();
@@ -48,7 +51,11 @@ function inOrder<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, order: rea
   return placed;
 }
 
-function arrange<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, order: readonly string[] | undefined, hidden: readonly string[] | undefined): ReadonlyArray<DataTableColumn<TRow>> {
+function arrange<TRow>(
+  columns: ReadonlyArray<DataTableColumn<TRow>>,
+  order: readonly string[] | undefined,
+  hidden: readonly string[] | undefined,
+): ReadonlyArray<DataTableColumn<TRow>> {
   const seen = new Set(order);
   const hiding = new Set(hidden);
   const identity = columns.findIndex((column) => column.fit === 'id');
@@ -57,7 +64,11 @@ function arrange<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, order: rea
   const commands = tail !== undefined && isCommands(tail) ? tail : undefined;
   // What is declared before the identity is its lead: it stays in front of it, as declared (the plan pins it with the identity).
   const lead = new Set(identity > 0 ? columns.slice(0, identity) : []);
-  const shown = (column: DataTableColumn<TRow>) => column.required === true || column === identityColumn || column === commands || (seen.has(column.id) ? !hiding.has(column.id) : column.defaultHidden !== true);
+  const shown = (column: DataTableColumn<TRow>) =>
+    column.required === true ||
+    column === identityColumn ||
+    column === commands ||
+    (seen.has(column.id) ? !hiding.has(column.id) : column.defaultHidden !== true);
 
   const arranged: Array<DataTableColumn<TRow>> = [];
   for (const column of lead) {
@@ -70,7 +81,9 @@ function arrange<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, order: rea
     arranged.push(identityColumn);
   }
 
-  for (const column of order === undefined || order.length === 0 ? columns : inOrder(columns, order)) {
+  for (const column of order === undefined || order.length === 0
+    ? columns
+    : inOrder(columns, order)) {
     if (column !== identityColumn && column !== commands && !lead.has(column) && shown(column)) {
       arranged.push(column);
     }

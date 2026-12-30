@@ -1,6 +1,5 @@
 // Provenance: carried from omniviewdev/ui at 65bbefb, packages/base-ui/src/components/data-table/utils/createAdaptiveSortedRowModel.test.ts
 // (the twelve tests, unchanged but for the import). The counts the register asks for (MNR-T7) are in adaptiveSortedRowModel.counts.test.ts.
-/* eslint-disable @typescript-eslint/no-unnecessary-type-assertion -- carried as it was: the kit compiles with noUncheckedIndexedAccess, the lint project (tsconfig.app.json) does not, so the assertions on indexed access are needed by tsc and look unneeded to the rule */
 import {
   createPaginatedRowModel,
   createSortedRowModel,
@@ -31,30 +30,62 @@ const source: Item[] = [
   { id: 'c', name: 'item-1', score: 2 },
 ];
 const IMMUTABLE_META = { dataTableImmutableRows: true };
-function make(data = source, sorting: SortingState = [{ id: 'name', desc: false }],
-  immutable = false, definitions = columns) {
+function make(
+  data = source,
+  sorting: SortingState = [{ id: 'name', desc: false }],
+  immutable = false,
+  definitions = columns,
+) {
   const { result, rerender } = renderHook(
-    ({ data, enabled }) => useTable({
-      features, columns: definitions, data, getRowId: (row) => row.id,
-      ...(immutable ? { meta: IMMUTABLE_META } : {}),
-      enableSorting: enabled, initialState: { sorting },
-    }),
+    ({ data, enabled }) =>
+      useTable({
+        features,
+        columns: definitions,
+        data,
+        getRowId: (row) => row.id,
+        ...(immutable ? { meta: IMMUTABLE_META } : {}),
+        enableSorting: enabled,
+        initialState: { sorting },
+      }),
     { initialProps: { data, enabled: true } },
   );
   return {
     model: () => result.current.getRowModel(),
+    input: () => result.current.getPreSortedRowModel(),
     setData: (data: Item[], enabled = true) => {
-      rerender({ data, enabled }); 
+      rerender({ data, enabled });
     },
     setSorting: (sorting: SortingState) => {
       act(() => {
-        result.current.setSorting(sorting); 
-      }); 
+        result.current.setSorting(sorting);
+      });
     },
   };
 }
 
 const ids = (table: ReturnType<typeof make>) => table.model().rows.map((row) => row.id);
+
+it('replays a proven permutation without forcing the source ID index until a lookup', () => {
+  const table = make(source, undefined, true);
+  expect(ids(table)).toEqual(['c', 'b', 'a']);
+  table.setData(source.slice());
+  expect(ids(table)).toEqual(['c', 'b', 'a']);
+  const updated = { ...source[1]!, score: 42 };
+  table.setData([source[0]!, updated, source[2]!]);
+  const input = table.input();
+  const index = input.rowsById;
+  let reads = 0;
+  Object.defineProperty(input, 'rowsById', {
+    get() {
+      reads++;
+      return index;
+    },
+  });
+  const result = table.model();
+  expect(result.rows[1]?.original).toBe(updated);
+  expect(reads).toBe(0);
+  expect(result.rowsById.b?.original).toBe(updated);
+});
 
 describe.each([false, true])('adaptive sorted input (immutable=%s)', (immutable) => {
   it('uses current rows after updates, removals and recreated identities', () => {
@@ -63,7 +94,11 @@ describe.each([false, true])('adaptive sorted input (immutable=%s)', (immutable)
     table.setData(source);
     expect(ids(table)).toEqual(['c', 'b', 'a']);
     const updated = { ...source[0]!, score: 9 };
-    const next = [updated, { id: 'b-new', name: 'item-2', score: 3 }, { id: 'd', name: 'item-3', score: 4 }];
+    const next = [
+      updated,
+      { id: 'b-new', name: 'item-2', score: 3 },
+      { id: 'd', name: 'item-3', score: 4 },
+    ];
     table.setData(next);
     expect(ids(table)).toEqual(['b-new', 'd', 'a']);
     expect(table.model().rowsById.a!.original).toBe(updated);
@@ -97,7 +132,14 @@ describe.each([false, true])('adaptive sorted input (immutable=%s)', (immutable)
   });
 
   it('preserves multi-sort, custom comparators and source-index tie ordering', () => {
-    const table = make(source, [{ id: 'score', desc: false }, { id: 'name', desc: false }], immutable);
+    const table = make(
+      source,
+      [
+        { id: 'score', desc: false },
+        { id: 'name', desc: false },
+      ],
+      immutable,
+    );
     expect(ids(table)).toEqual(['b', 'a', 'c']);
     table.setData([source[2]!, source[0]!, source[1]!]);
     table.setSorting([{ id: 'score', desc: false }]);
@@ -108,7 +150,10 @@ describe.each([false, true])('adaptive sorted input (immutable=%s)', (immutable)
 
   it('does not carry rows between table instances or disjoint replacements', () => {
     const first = make(undefined, undefined, immutable);
-    const other = [{ id: 'a', name: 'item-0', score: 7 }, { id: 'b', name: 'item-20', score: 8 }];
+    const other = [
+      { id: 'a', name: 'item-0', score: 7 },
+      { id: 'b', name: 'item-20', score: 8 },
+    ];
     const second = make(other, undefined, immutable);
     expect(ids(first)).toEqual(['c', 'b', 'a']);
     expect(ids(second)).toEqual(['a', 'b']);
@@ -160,9 +205,9 @@ describe('immutable sort-key reuse', () => {
   });
 
   it('does not infer custom comparator dependencies from the named accessor', () => {
-    const definitions: typeof columns = [{
-      accessorKey: 'name', sortFn: (a, b) => b.original.score - a.original.score,
-    }];
+    const definitions: typeof columns = [
+      { accessorKey: 'name', sortFn: (a, b) => b.original.score - a.original.score },
+    ];
     const table = make(source, undefined, true, definitions);
     expect(ids(table)).toEqual(['c', 'a', 'b']);
     table.setData([{ ...source[0]!, score: 5 }, source[1]!, source[2]!]);
@@ -172,22 +217,47 @@ describe('immutable sort-key reuse', () => {
   });
 
   it('still sorts changed children in hierarchical models', () => {
-    const parent: Item = { id: 'parent', name: 'item-10', score: 0, children: [source[1]!, source[2]!] };
+    const parent: Item = {
+      id: 'parent',
+      name: 'item-10',
+      score: 0,
+      children: [source[1]!, source[2]!],
+    };
     const initial = [parent, source[0]!];
-    const { result, rerender } = renderHook(({ data }) => useTable({
-      features, columns, data, meta: IMMUTABLE_META, getRowId: (row) => row.id,
-      getSubRows: (row) => row.children,
-      initialState: { sorting: [{ id: 'name', desc: false }] },
-    }), { initialProps: { data: initial } });
-    expect(result.current.getSortedRowModel().rows.find((row) => row.id === 'parent')!.subRows.map((row) => row.id))
-      .toEqual(['c', 'b']);
+    const { result, rerender } = renderHook(
+      ({ data }) =>
+        useTable({
+          features,
+          columns,
+          data,
+          meta: IMMUTABLE_META,
+          getRowId: (row) => row.id,
+          getSubRows: (row) => row.children,
+          initialState: { sorting: [{ id: 'name', desc: false }] },
+        }),
+      { initialProps: { data: initial } },
+    );
+    expect(
+      result.current
+        .getSortedRowModel()
+        .rows.find((row) => row.id === 'parent')!
+        .subRows.map((row) => row.id),
+    ).toEqual(['c', 'b']);
     rerender({ data: [{ ...parent, score: 1 }, source[0]!] });
-    expect(result.current.getSortedRowModel().rows.find((row) => row.id === 'parent')!.subRows.map((row) => row.id))
-      .toEqual(['c', 'b']);
-    rerender({ data: [{ ...parent, children: [source[1]!, { ...source[2]!, name: 'item-30' }] }, source[0]!] });
+    expect(
+      result.current
+        .getSortedRowModel()
+        .rows.find((row) => row.id === 'parent')!
+        .subRows.map((row) => row.id),
+    ).toEqual(['c', 'b']);
+    rerender({
+      data: [{ ...parent, children: [source[1]!, { ...source[2]!, name: 'item-30' }] }, source[0]!],
+    });
     const model = result.current.getSortedRowModel();
-    expect(model.rows.find((row) => row.id === 'parent')!.subRows.map((row) => row.id))
-      .toEqual(['b', 'c']);
+    expect(model.rows.find((row) => row.id === 'parent')!.subRows.map((row) => row.id)).toEqual([
+      'b',
+      'c',
+    ]);
     expect(model.flatRows.find((row) => row.id === 'c')!.original.name).toBe('item-30');
   });
 
@@ -268,8 +338,8 @@ async function makePaged(sorter: Sorter, autoResetPageIndex: boolean) {
     }),
     goToPage: (index: number) => {
       act(() => {
-        result.current.table.setPageIndex(index); 
-      }); 
+        result.current.table.setPageIndex(index);
+      });
     },
     // Page resets are queued as microtasks; act settles them and the render they cause.
     setData: async (data: Item[]) => {

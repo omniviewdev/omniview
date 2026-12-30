@@ -1,6 +1,6 @@
 // The one screen of the design mock that the references of the shell (ui-next/shell/probes/mock-shell.json) are measured on: the mock's Kubernetes Pods list of
 // connection `prod-eu`, opened as appendix B of docs/ui-next/slices/1a-pods-list.md opens it. These are the mock's own words (its API and its data keys). They stay
-// with the recordings of the mock, which the vocabulary guard leaves alone (packages/kit/eslint/vocabulary.mjs), and the shell's probes name the screen only through
+// with the recordings of the mock, which the vocabulary guard leaves alone (packages/kit/lint/vocabulary.mjs), and the shell's probes name the screen only through
 // this file: the shell and its probes are plugin-agnostic and open nothing of a plugin's.
 
 /** The mock's route to the screen, evaluated in a freshly loaded mock page. */
@@ -10,7 +10,7 @@ export const MOCK_OPEN = `
 `;
 
 /**
- * The mock's list of nodes of the same connection, in a freshly loaded page: the screen the toast layer's reference is measured on (ui-next/shell/probes/mock-notices-measure.mjs). The toast stack stands at its home box above the
+ * The mock's list of nodes of the same connection, in a freshly loaded page: the screen the notification centre's reference is measured on (ui-next/shell/probes/mock-notice-centre-measure.mjs). The toast stack stands at its home box above the
  * status bar, and `MOCK_OPEN`'s list has row buttons under that box at 1440 x 900 (the mock then MOVES the stack: that measures its placement rule, not the toast); this list has none, so the stack stands at HOME at both viewports.
  */
 export const MOCK_OPEN_NODES = `
@@ -52,7 +52,14 @@ export const MOCK_REGISTRATION = {
   sidebar: {
     label: 'Kubernetes resources',
     title: 'Resources',
-    nodes: [{ id: 'workloads', label: 'Workloads', icon: 'layers', children: [{ id: 'pods', label: 'Pods', icon: 'box', count: 89 }] }],
+    nodes: [
+      {
+        id: 'workloads',
+        label: 'Workloads',
+        icon: 'layers',
+        children: [{ id: 'pods', label: 'Pods', icon: 'box', count: 89 }],
+      },
+    ],
     open: ['workloads'],
     current: 'pods',
     accent: 'blue',

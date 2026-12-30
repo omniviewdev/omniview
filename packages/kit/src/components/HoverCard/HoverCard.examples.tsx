@@ -16,6 +16,7 @@ import {
   type LinkHandler,
   type PageLinkTarget,
 } from '@omniviewdev/kit';
+import styles from './HoverCard.examples.module.css';
 
 // The parts page draws every example at once. This example supplies its one hover host, with legacy session keys and a local preview.
 
@@ -95,7 +96,10 @@ const CARDS: Readonly<Record<string, HoverCardContent>> = {
             },
           ]}
         />
-        <Text variant="caption">The connection closed before the shell started. Check that the service is running, then retry.</Text>
+        <Text variant="caption">
+          The connection closed before the shell started. Check that the service is running, then
+          retry.
+        </Text>
         <Stack direction="row" gap={8} align="center">
           <Button size="compact">Open service</Button>
           <Button size="compact">Retry</Button>
@@ -122,7 +126,10 @@ function Tab({ card, label }: { readonly card: string; readonly label: string })
 const NOTES = 'Notes are saved with this workspace and are visible only to you.';
 
 function Notes() {
-  const { 'data-ov-card-binding': binding } = useHoverCard({ label: 'About notes', content: <Text>{NOTES}</Text> });
+  const { 'data-ov-card-binding': binding } = useHoverCard({
+    label: 'About notes',
+    content: <Text>{NOTES}</Text>,
+  });
   return (
     <Disclosure title="Notes" data-ov-card-binding={binding}>
       <Text>{NOTES}</Text>
@@ -147,7 +154,13 @@ export function TabsWithCards() {
   );
   return (
     <LinkProvider handler={QUIET}>
-      {typeof HTMLElement.prototype.showPopover === 'function' ? <HoverCardHost render={render}>{tabs}</HoverCardHost> : tabs}
+      <div className={styles.tabs}>
+        {typeof HTMLElement.prototype.showPopover === 'function' ? (
+          <HoverCardHost render={render}>{tabs}</HoverCardHost>
+        ) : (
+          tabs
+        )}
+      </div>
     </LinkProvider>
   );
 }

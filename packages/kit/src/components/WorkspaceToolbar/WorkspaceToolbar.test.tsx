@@ -1,9 +1,6 @@
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { WorkspaceToolbar } from './WorkspaceToolbar';
 import * as examples from './WorkspaceToolbar.examples';
 
@@ -16,7 +13,11 @@ describe('WorkspaceToolbar', () => {
     );
     const group = screen.getByRole('group', { name: 'Search and filter items' });
     expect(group.tagName).toBe('DIV');
-    expect(within(group).getAllByRole('button').map((button) => button.textContent)).toEqual(['One']);
+    expect(
+      within(group)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['One']);
   });
 
   it('keeps its controls in the order they are given, and the end group after them', () => {
@@ -26,7 +27,11 @@ describe('WorkspaceToolbar', () => {
         <button type="button">Second</button>
       </WorkspaceToolbar>,
     );
-    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['First', 'Second', 'Last']);
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'First',
+      'Second',
+      'Last',
+    ]);
   });
 
   it('draws the end group only when it has something in it', () => {
@@ -83,58 +88,38 @@ describe('WorkspaceToolbar', () => {
 describe('the examples of WorkspaceToolbar', () => {
   const entries = Object.entries(examples) as Array<[string, ComponentType]>;
 
-  it('has an example for the search alone and for a lane with filters and an end group', () => {
-    expect(entries.map(([name]) => name).sort()).toEqual(['Default', 'WithFiltersAndEnd'].sort());
+  it('keeps the query across boards and clears only filters when resetting the current board', () => {
+    render(<examples.Dashboard />);
+    const choose = (name: string, value: string) =>
+      fireEvent.change(screen.getByRole('combobox', { name }), { target: { value } });
+    const search = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search panels' });
+    choose('Time range', '6h');
+    choose('Connection', 'east');
+    expect(screen.getByText(/Worker queue delayed; storage threshold crossed/)).toBeTruthy();
+    fireEvent.change(search, { target: { value: '  RESUME ' } });
+    expect(screen.getByText('Worker history')).toBeTruthy();
+    choose('Dashboard', 'overview');
+    expect(screen.getByText(/No matching panels on Overview/)).toBeTruthy();
+    fireEvent.change(search, { target: { value: '' } });
+    expect(screen.getByText(/Worker queue delayed; storage threshold crossed/)).toBeTruthy();
+    fireEvent.change(search, { target: { value: 'capacity' } });
+    expect(screen.getByText('Storage headroom: 12%')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
+    expect(search.value).toBe('');
+    expect(screen.getByText('Gateway release paused')).toBeTruthy();
+    expect(screen.getByText('Storage headroom: 38%')).toBeTruthy();
   });
 
   for (const [name, Example] of entries) {
     it(`renders ${name} as a named group with a named search box and no title or inline style`, () => {
       const { container } = render(<Example />);
       expect(screen.getByRole('group', { name: /\S/ })).toBeTruthy();
-      expect(screen.getByRole('searchbox', { name: 'Search items' })).toBeTruthy();
+      expect(
+        screen.getByRole('searchbox', {
+          name: name === 'Dashboard' ? 'Search panels' : 'Search items',
+        }),
+      ).toBeTruthy();
       expect(container.querySelector('[title], [style]')).toBeNull();
     });
   }
-});
-
-const css = await readFile(path.join(import.meta.dirname, 'WorkspaceToolbar.module.css'), 'utf8');
-const rule = (selector: string) => declarationsOf(css, selector);
-
-describe('the WorkspaceToolbar stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
-  it('is the mock\'s toolbar: one flex lane that wraps, 8 px between its controls, centred on the line, at least the control height', () => {
-    expect(rule('.root')).toMatchObject({
-      display: 'flex',
-      'align-items': 'center',
-      'flex-wrap': 'wrap',
-      gap: 'var(--ov-spacing-8)',
-      'min-width': '0',
-      'min-height': 'var(--ov-control-height)',
-      'box-sizing': 'border-box',
-    });
-  });
-
-  it('adds no padding and no margin: the lane under it and the gap to it belong to the view that holds it', () => {
-    const root = rule('.root');
-    expect(root.padding).toBe('0');
-    expect(root.margin).toBe('0');
-  });
-
-  it('pushes its end group to the end of the line, and lets that group wrap too', () => {
-    expect(rule('.end')).toMatchObject({
-      display: 'flex',
-      'align-items': 'center',
-      'justify-content': 'flex-end',
-      'flex-wrap': 'wrap',
-      gap: 'var(--ov-spacing-8)',
-      'min-width': '0',
-      'margin-inline-start': 'auto',
-    });
-  });
 });

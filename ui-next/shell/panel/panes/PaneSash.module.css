@@ -40,7 +40,7 @@
     content: '';
     position: absolute;
     pointer-events: none;
-    background-color: var(--ov-border-control);
+    background-color: var(--ov-border-subtle);
   }
 
   .sash[data-axis='row']::after {

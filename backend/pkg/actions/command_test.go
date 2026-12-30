@@ -3,7 +3,9 @@ package actions
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -21,9 +23,24 @@ type commandTestWindow struct {
 	application.Window
 	id      uint
 	closing func(*application.WindowEvent)
+	mu      sync.Mutex
+	events  []any
 }
 
 func (w *commandTestWindow) ID() uint { return w.id }
+
+func (w *commandTestWindow) DispatchWailsEvent(event *application.CustomEvent) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.events = append(w.events, event.Data)
+}
+
+// said is what the window was told, in order.
+func (w *commandTestWindow) said() []any {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.events)
+}
 
 func (w *commandTestWindow) OnWindowEvent(_ events.WindowEventType, closeWindow func(*application.WindowEvent)) func() {
 	w.closing = closeWindow
@@ -32,7 +49,7 @@ func (w *commandTestWindow) OnWindowEvent(_ events.WindowEventType, closeWindow 
 
 func commandWindow(t *testing.T, windows invocation.AuthenticatedWindows, id uint) (context.Context, *commandTestWindow) {
 	t.Helper()
-	window := &commandTestWindow{Window: nil, id: id, closing: nil}
+	window := &commandTestWindow{Window: nil, id: id, closing: nil, mu: sync.Mutex{}, events: nil}
 	ctx := invocation.WithNativeWindowID(context.WithValue(t.Context(), application.WindowKey, window), id)
 	_, scope, err := windows.AdmitCaller(ctx)
 	require.NoError(t, err)
@@ -41,7 +58,7 @@ func commandWindow(t *testing.T, windows invocation.AuthenticatedWindows, id uin
 
 type commandResolverFunc func(CommandRequest) (CommandContract, bool)
 
-func (f commandResolverFunc) ResolveExtensionCommand(req CommandRequest) (CommandContract, bool) {
+func (f commandResolverFunc) ResolveExtensionCommand(_ context.Context, req CommandRequest) (CommandContract, bool) {
 	return f(req)
 }
 
@@ -239,4 +256,25 @@ func TestExtensionCommandCannotUseForeignOrUnboundedInput(t *testing.T) {
 			requireActionBindingCode(t, err, "INVALID_REQUEST")
 		})
 	}
+}
+
+// Where the host has a name of its own for what a command is chosen on, the question says that one and not the window's.
+func TestTheQuestionNamesTheResourceByTheHostsName(t *testing.T) {
+	hub := newDiagnosticHub(t, nil)
+	windows := invocation.NewAuthenticatedWindows(invocation.NewWindowRealm(nil))
+	ctx, _ := commandWindow(t, windows, 1)
+	contract := testCommandContract(t.Context(), t.Context())
+	contract.TargetLabel = "Wheel"
+	shown := make(chan access.Confirmation, 1)
+	hub.SetBroker(NewBroker(pipelineConsentApprover(func(_ context.Context, prompt access.Confirmation) (bool, error) {
+		shown <- prompt
+		return true, nil
+	})))
+
+	approved, err := hub.ConfirmExtensionCommand(ctx, windows, commandResolverFunc(func(CommandRequest) (CommandContract, bool) {
+		return contract, true
+	}), "peer", testCommandRequest())
+	require.NoError(t, err)
+	require.True(t, approved)
+	require.Contains(t, receiveConsentTest(t, shown).ArgumentsJSON, `"label":"Wheel"}`)
 }

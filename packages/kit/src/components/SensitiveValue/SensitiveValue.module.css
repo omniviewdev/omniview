@@ -73,8 +73,13 @@
     white-space: pre-wrap;
   }
 
-  .value:focus-visible {
+  .value[role='textbox']:focus-visible {
     outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* In a table the row is as high as the button and the header is sticky over the first row: the ring is inside the button. */
+  td .root > button:focus-visible {
     outline-offset: -2px;
   }
 

@@ -19,6 +19,7 @@ func (c *controller) fenceStoppedRoute(admitted *pluginState, pluginID, connecti
 	}
 	if err := c.invalidateStoppedSourceRoutesLocked(pluginID, connection); err != nil {
 		c.pluginsMu.Unlock()
+		c.queueCatalogRetirement(pluginID, connection)
 		return nil, err
 	}
 	if generation.connectionLifecycleEpoch == nil {
@@ -30,5 +31,11 @@ func (c *controller) fenceStoppedRoute(admitted *pluginState, pluginID, connecti
 	}
 	generation.sourceChanging[connection] = true
 	c.pluginsMu.Unlock()
-	return func() { c.pluginsMu.Lock(); delete(generation.sourceChanging, connection); c.pluginsMu.Unlock() }, nil
+	return func() {
+		c.pluginsMu.Lock()
+		delete(generation.sourceChanging, connection)
+		c.pluginsMu.Unlock()
+		// The stop's retirement, told once a subscriber can read the route (OnCatalogRetired).
+		c.queueCatalogRetirement(pluginID, connection)
+	}, nil
 }

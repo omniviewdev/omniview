@@ -201,6 +201,8 @@ type Coverage struct {
 	Dangling []Dangling `json:"dangling,omitempty"`
 	// Left lists the types the caller may read that the history does not record, whose links a read of another instant than now left out. It is left out when there is none.
 	Left []LeftOut `json:"left,omitempty"`
+	// HistoryOff says that the person records no resource history, or that this build has none, so that the links that keys make are not followed: an answer to a contributor lacks them, and asking again does not bring them.
+	HistoryOff bool `json:"historyOff,omitempty"`
 }
 
 // UnreadReason says why a type that can hold a relationship is not read: the word a window chooses its sentence from. They are the reasons of the connection's plan.
@@ -320,16 +322,14 @@ type ActionRun struct {
 	ActionID  string `json:"actionID"`
 	ActorKind string `json:"actorKind"`
 	// SessionLabel is the short label of the agent session or automation grant, empty for a person or in a trimmed answer.
-	SessionLabel string `json:"sessionLabel"`
-	// ParamsHash is a keyed digest of the parameters of the run, empty in a trimmed answer.
-	ParamsHash  string        `json:"paramsHash"`
-	Origin      *ActionOrigin `json:"origin,omitempty"`
-	Started     Instant       `json:"started"`
-	Finished    Instant       `json:"finished"`
-	Outcome     string        `json:"outcome"`
-	Role        string        `json:"role"`
-	Disposition string        `json:"disposition"`
-	Incomplete  bool          `json:"incomplete"`
+	SessionLabel string        `json:"sessionLabel"`
+	Origin       *ActionOrigin `json:"origin,omitempty"`
+	Started      Instant       `json:"started"`
+	Finished     Instant       `json:"finished"`
+	Outcome      string        `json:"outcome"`
+	Role         string        `json:"role"`
+	Disposition  string        `json:"disposition"`
+	Incomplete   bool          `json:"incomplete"`
 	// Links are the resources of the populations asked about that the run touched, at most MaxWatchRunLinks, and are told only of a run that a read of populations returned: a run
 	// of one resource says its Role and Disposition for that resource and no more.
 	Links []RunLink `json:"links,omitempty"`
@@ -401,6 +401,13 @@ type Via struct {
 	With     *ViaKey `json:"with,omitempty"`
 }
 
+// FindingBadge is the number of confirmed open findings on a resource and its parts,
+// with the highest effective severity. It carries no finding identities or evidence.
+type FindingBadge struct {
+	Count    int    `json:"count"`
+	Severity string `json:"severity"`
+}
+
 // Node is one resource of a neighbourhood.
 type Node struct {
 	Resource Resource `json:"resource"`
@@ -415,6 +422,9 @@ type Node struct {
 	// Stub is set on a node that stands for a resource that a link reaches and the caller may not read: it names the plugin and the type and nothing else, and the resource of the node
 	// holds the plugin alone. It is left out of every other node.
 	Stub *Stub `json:"stub,omitempty"`
+	// Findings is added by the host only to an admitted live neighbourhood for the person's own window.
+	// Absence says nothing about whether the resource has been checked.
+	Findings *FindingBadge `json:"findings,omitempty"`
 	// Attributes is the JSON object of the recorded facts that the request named, as they were recorded in the state that was read: a fact that the resource does not hold is absent, never a null, and a
 	// resource that holds none of them, or an unresolved one, holds an empty object. It is left out when the request named none. A live walk projects the same names from current facts.
 	Attributes json.RawMessage `json:"attributes,omitempty"`
@@ -509,6 +519,11 @@ type FindRequest struct {
 	Labels map[string]string `json:"labels,omitempty"`
 	// Key matches the resources that hold this key, or that refer to its value under its relationship. The host normalizes the value and hashes it for sensitive kinds.
 	Key *FindKey `json:"key,omitempty"`
+	// Identifier finds holders of a value in every non-sensitive kind that recognizes it. It takes a prefix, type or scope but no name, labels, key, count or cursor.
+	// A host or authenticated host window can also find holders across admitted connections, including current live holders. The answer is one page.
+	Identifier string `json:"identifier,omitempty"`
+	// Links is a host-only restriction on cross-connection identifier reads, not a wire option.
+	Links LinkMode `json:"-"`
 	// Attributes names the recorded facts to return on each match, at most MaxAttributeNames of them. Empty asks for none.
 	Attributes []string `json:"attributes,omitempty"`
 	// Count asks for the resources of some types to be counted instead of listed (see [FindCount]): the request then names the scope and the instant, and nothing else.
@@ -702,6 +717,10 @@ type StatementRequest struct {
 	Explain bool `json:"explain"`
 	// MaxRows bounds the rows: 1000 when zero, at most MaxStatementRows. It is part of what the plan costs: a caller whose budget allows fewer rows asks for no more than that.
 	MaxRows int `json:"maxRows"`
+	// Links opts into strong key links with [LinksStrong] and weak ones as well with [LinksAll]. Empty and [LinksOff] follow declared relationships alone.
+	// A named connection still selects its own environments. Omit it to cross connections. Only the host and its authenticated windows may follow links,
+	// and only over populations they may read whole. The plan and the run use the same mode and reach.
+	Links LinkMode `json:"links,omitempty"`
 }
 
 // Diagnostic says what is wrong with a statement that was refused, and where. It describes the statement the caller wrote and holds nothing else.
@@ -748,6 +767,8 @@ type StatementResult struct {
 type CatalogRequest struct {
 	// Target is the connection to read, or every connection the caller can reach when it names none.
 	Target Target `json:"target"`
+	// Type asks, besides, which types can link to this type of the connection that Target names (see [LinkedTypes]).
+	Type string `json:"type,omitempty"`
 }
 
 // CatalogEntry is a name with how many times it occurs.
@@ -768,6 +789,8 @@ type CatalogResult struct {
 	// KeyKinds are the kinds of key that the catalogs of the connections the caller may read declare, for a caller that follows links, sorted by name. A kind that only connections it may
 	// not read name is not told, and nothing is counted of any. It is left out when there is none.
 	KeyKinds []KeyKind `json:"keyKinds,omitempty"`
+	// LinkedTypes answers [CatalogRequest.Type], for a caller that follows links.
+	LinkedTypes *LinkedTypes `json:"linkedTypes,omitempty"`
 }
 
 // KeyKind is a kind of key, as the catalogs the caller may read declare it: how a resource holds a value of it, how sure a link of it is, and whether its values are stored as a hash and

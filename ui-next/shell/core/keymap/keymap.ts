@@ -1,15 +1,25 @@
-import { isHostChord, isOwnersChord, isReservedChord, parseChord, physicalChord, resolveChord, type KeyEventLike, type Platform } from '../chords';
+import {
+  isHostChord,
+  isOwnersChord,
+  isReservedChord,
+  parseChord,
+  physicalChord,
+  resolveChord,
+  type KeyEventLike,
+  type Platform,
+} from '../chords';
 import { DEFAULT_ROWS } from './defaults';
 
 // The keymap: what a key means in the window. A binding is `{ chord, command, context }`; the router (`../../chords/router.ts`) asks it, once for each key it takes, and runs what it answers. The router
 // keeps what it had: its four DOM phases, its priority (terminal clear beats the palette; a panel session owns Close before the tab strip), its one guard (`ignoresChord`: the only IME, `defaultPrevented` and
 // AltGraph check) and its one listener for each phase. Each route's handler asks this keymap for the contexts of its route instead of matching a literal.
 //
-// Where the bindings come from. The host's defaults are one file, `internal/keymap/defaults.json`, that the native menu's Go code embeds and this module imports (`./defaults.ts`). A person's choices are the
-// settings category `keymap` (`internal/settings/keymap.go`), read and written by the window's store (`../../chords/bindings.ts`): a chord for a host command, or none, and the chords of the actions they
-// accepted. A choice for a command replaces every default row of that command (its alternates and its other platform's rows too) and keeps their contexts; a command with no default row is `global`.
+// Where the bindings come from. The host's defaults are the rows of a built-in scheme (`./schemes.ts`: `internal/keymap/schemes/<id>.json`, which the native menu's Go code embeds and this module imports); the root
+// scheme's rows are `./defaults.ts`. A person's choices are the settings category `keymap` (`internal/settings/keymap.go`), read and written by the window's store (`../../chords/bindings.ts`): the active scheme, the
+// schemes they made over a built-in one (each with the chords it chose for host commands, or none) and the chords of the actions they accepted. A choice for a command replaces every default row of that command (its
+// alternates and its other platform's rows too) and keeps their contexts unless it names its own; a command with no default row is `global`.
 //
-// What a person can bind. A host command is any command the palette registers (`plugins/host/palette.ts`); to make a new command bindable, give it a palette id. Add a row to `defaults.json` only if it
+// What a person can bind. A host command is any command the palette registers (`plugins/host/palette/palette.ts`); to make a new command bindable, give it a palette id. Add a row to a built-in scheme (`internal/keymap/schemes/`) only if it
 // has a default chord. Commands a plugin contributes and extension command offers are not bindable. A host command takes any chord of the SDK's grammar that no overlapping binding holds and that is
 // not one the host keeps for editing, browsers, the platform and navigation (`isOwnersChord`): the host's own defaults are not reserved against the person. An action keeps the rule of the SDK and of
 // the action plan: it takes no chord that `isReservedChord` holds, and a plugin's suggestion does nothing until the person accepts it.
@@ -36,14 +46,33 @@ import { DEFAULT_ROWS } from './defaults';
 // character and the modifiers, and by nothing else, so a held key and the routes that ask about one press cost one lookup. The router asks first whether the key is bound at all (`binds`): a key that no binding
 // is, with or without Control or Command, ends there, and a chord a person bound without either is a chord of the window like any other, with one rule: a text entry (the router's `WIDGET`: a field, a terminal, an editor, the palette's input) takes every key but a host chord, so a chord with no modifier runs its command only where nothing is typed, and is a character where something is.
 //
-// The keydown listeners that stay, because they are gestures and widgets and not chords: `ui-next/shell/panel/panes/sash.ts`, `panel/splitter.ts` and `shell/stripDrag.ts` (Escape during a drag);
+// The keydown listeners that stay, because they are gestures and widgets and not chords: `ui-next/shell/panel/panes/sash.ts`, `packages/kit/src/splitter/splitter.ts` and `shell/stripDrag.ts` (Escape during a drag);
 // `panel/terminal/gutter/useCommandGutter.tsx`, `terminal/links/useTerminalLinks.tsx` and `terminal/links/fileProvider.ts` (the terminal); `ui-next/consent/ActionConfirm.tsx` (the consent window,
 // its own app); in the kit, `CodeEditor/presentation.ts` and `runtime.ts`, `DataTable/resize.ts` (two), `HoverCard/controller.ts`, `Matrix/MarkDetails.tsx`, `Menu/controller.ts`,
 // `Sortable/sortable.ts` (two) and `TooltipHost/controller.ts`.
 
-export type Context = 'global' | 'list' | 'detail' | 'panel' | 'terminal' | 'editor' | 'palette' | 'tabs' | 'settings';
+export type Context =
+  | 'global'
+  | 'list'
+  | 'detail'
+  | 'panel'
+  | 'terminal'
+  | 'editor'
+  | 'palette'
+  | 'tabs'
+  | 'settings';
 
-export const CONTEXTS: readonly Context[] = ['global', 'list', 'detail', 'panel', 'terminal', 'editor', 'palette', 'tabs', 'settings'];
+export const CONTEXTS: readonly Context[] = [
+  'global',
+  'list',
+  'detail',
+  'panel',
+  'terminal',
+  'editor',
+  'palette',
+  'tabs',
+  'settings',
+];
 
 /** A chord that runs a command in a context. */
 export type Binding = {
@@ -52,7 +81,7 @@ export type Binding = {
   readonly context: Context;
 };
 
-/** A row of `defaults.json`: a binding, and where it applies (see the header of `internal/keymap/keymap.go`). */
+/** A row of a built-in scheme file: a binding, and where it applies (see the header of `internal/keymap/keymap.go`). */
 export type DefaultRow = Binding & {
   readonly platform?: Platform;
   readonly window?: 'app' | 'browser';
@@ -63,15 +92,25 @@ export type DefaultRow = Binding & {
 };
 
 /** The chord of an action a person accepted. The keymap holds it as a binding in each of the contexts the action runs in; what the command names is the store's to say. */
-export type ActionBinding = { readonly command: string; readonly chord: string; readonly contexts: readonly Context[] };
+export type ActionBinding = {
+  readonly command: string;
+  readonly chord: string;
+  readonly contexts: readonly Context[];
+};
+
+/** What a person chose for a host command. */
+export type CommandChoice = {
+  readonly chords: readonly string[];
+  readonly contexts?: readonly Context[] | undefined;
+};
 
 export type KeymapInput = {
   readonly platform: Platform;
   /** The page is in the app's own window and not in a browser tab. */
   readonly nativeWindow: boolean;
   readonly defaults?: readonly DefaultRow[];
-  /** What a person chose for host commands: a chord, or `null` for none. A command that is absent is as the defaults have it. */
-  readonly commands?: ReadonlyMap<string, string | null>;
+  /** What a person's scheme chose for host commands: the chords that run it (none leaves it unbound) and, if it says, where. A command that is absent is as the defaults have it. */
+  readonly commands?: ReadonlyMap<string, CommandChoice>;
   readonly actions?: readonly ActionBinding[];
 };
 
@@ -85,7 +124,17 @@ export type ChordOptions = {
 };
 
 export type RouteName =
-  | 'terminal-clear' | 'settings' | 'palette' | 'slots' | 'panel' | 'regions' | 'tabs' | 'settings-window' | 'slots-escape' | 'actions';
+  | 'terminal-clear'
+  | 'settings'
+  | 'palette'
+  | 'slots'
+  | 'panel'
+  | 'regions'
+  | 'tabs'
+  | 'settings-window'
+  | 'slots-escape'
+  | 'zoom'
+  | 'actions';
 
 /** What a route needs to know about the window to say which contexts are its own. */
 export type RouteState = {
@@ -97,7 +146,23 @@ export type RouteState = {
 
 type Routed = Exclude<RouteName, 'actions'>;
 
-const PANE = ['left', 'right', 'up', 'down', 'next', 'previous'].map((move) => `host.panel.pane.${move}`);
+/** The one definition of the page's search key: what `isPageSearchKey` recognises and what a search field's hint draws (`usePageSearchKeys`). */
+export const PAGE_SEARCH_KEY = '/';
+
+/**
+ * The page's search key: `/` with no Ctrl, Alt or Meta, outside an input method's composition. Shift is not asked about: German, Spanish, Italian and Nordic layouts type `/` with it (Shift+7). It is a fixed key of the shell, not a row of the scheme: the plugin SDK reserves a fixed list of chords for the host (`isHostChord`) and `/` is not on it, so a scheme row for it is refused.
+ * It cannot be rebound and is not listed in Keyboard settings. The `regions` route handles it (`useRegionKeys.ts`), and only where the page on screen has a search field to go to.
+ */
+export const isPageSearchKey = (event: KeyEventLike): boolean =>
+  event.key === PAGE_SEARCH_KEY &&
+  !event.ctrlKey &&
+  !event.altKey &&
+  !event.metaKey &&
+  !event.isComposing;
+
+const PANE = ['left', 'right', 'up', 'down', 'next', 'previous'].map(
+  (move) => `host.panel.pane.${move}`,
+);
 const JUMPS = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => `host.tab.jump.${String(n)}`);
 
 // The contexts a route asks in are arrays made once: a key is asked about by up to ten routes, and none of them makes an array or a function to do it.
@@ -116,7 +181,10 @@ type RouteTable = {
   readonly contexts: (state: RouteState) => readonly Context[];
 };
 
-function tableOf(commands: readonly string[], contexts: (state: RouteState) => readonly Context[]): RouteTable {
+function tableOf(
+  commands: readonly string[],
+  contexts: (state: RouteState) => readonly Context[],
+): RouteTable {
   const held = new Set(commands);
   return { commands: held, accepts: (command) => held.has(command), contexts };
 }
@@ -125,22 +193,49 @@ function tableOf(commands: readonly string[], contexts: (state: RouteState) => r
 export const ROUTES: Readonly<Record<Routed, RouteTable>> = {
   'terminal-clear': tableOf(['host.terminal.clear'], () => TERMINAL),
   settings: tableOf(['host.settings.open'], () => GLOBAL),
+  zoom: tableOf(['host.view.zoomIn'], () => GLOBAL),
   palette: tableOf(['host.search'], ({ open }) => (open === true ? PALETTE : GLOBAL)),
   slots: tableOf(['host.extensions.slots'], () => GLOBAL),
-  panel: tableOf(['host.panel.toggle', 'host.panel.maximize', 'host.panel.session.close', ...PANE], ({ inPanel }) => (inPanel === true ? PANEL : GLOBAL)),
-  regions: tableOf(['host.region.next', 'host.region.previous', 'host.region.escape'], () => GLOBAL),
-  tabs: tableOf(['host.tab.close', 'host.tab.reopen', 'host.tab.next', 'host.tab.previous', 'host.tab.last', ...JUMPS], () => TABS),
+  panel: tableOf(
+    [
+      'host.panel.toggle',
+      'host.panel.maximize',
+      'host.panel.session.close',
+      'host.sidebar.toggle',
+      'host.terminal.new',
+      ...PANE,
+    ],
+    ({ inPanel }) => (inPanel === true ? PANEL : GLOBAL),
+  ),
+  regions: tableOf(
+    ['host.region.next', 'host.region.previous', 'host.region.escape'],
+    () => GLOBAL,
+  ),
+  tabs: tableOf(
+    [
+      'host.tab.new',
+      'host.tab.close',
+      'host.tab.reopen',
+      'host.tab.next',
+      'host.tab.previous',
+      'host.tab.last',
+      ...JUMPS,
+    ],
+    () => TABS,
+  ),
   'settings-window': tableOf(['host.settings.close'], () => SETTINGS),
   'slots-escape': tableOf(['host.extensions.slots.hide'], () => GLOBAL),
 };
 
 /** The commands a route of its own runs: what the `actions` route leaves to them. */
-const ROUTED: ReadonlySet<string> = new Set(Object.values(ROUTES).flatMap((route) => [...route.commands]));
+const ROUTED: ReadonlySet<string> = new Set(
+  Object.values(ROUTES).flatMap((route) => [...route.commands]),
+);
 
 /** Whether a command has a route of its own, and so is not the generic route's. */
 export const isRouted = (command: string): boolean => ROUTED.has(command);
 
-const BLOCKING = new Set(['host.panel.toggle', 'host.panel.maximize']);
+const BLOCKING = new Set(['host.panel.toggle', 'host.panel.maximize', 'host.sidebar.toggle']);
 const blocking = (command: string): boolean => BLOCKING.has(command);
 
 type Entry = Binding & {
@@ -155,12 +250,16 @@ export type Keymap = {
   readonly platform: Platform;
   readonly nativeWindow: boolean;
   /** The binding this key has in the first of these contexts that has one for it, among the commands asked for. One indexed read. */
-  readonly find: (event: KeyEventLike, contexts: readonly Context[], commands?: (command: string) => boolean) => Binding | undefined;
+  readonly find: (
+    event: KeyEventLike,
+    contexts: readonly Context[],
+    commands?: (command: string) => boolean,
+  ) => Binding | undefined;
   /** What a route answers to this key: its command, or `undefined`. */
   readonly route: (name: Routed, event: KeyEventLike, state?: RouteState) => Binding | undefined;
   /** Whether any binding of the window, in any context, is this key: a key that nothing binds is not the router's to look at. */
   readonly binds: (event: KeyEventLike) => boolean;
-  /** Whether an open palette keeps this key from the page behind it: the tab chords and the panel's toggle and maximize. */
+  /** Whether an open palette keeps this key from the page behind it: the tab chords, the panel's toggle and maximize, and the sidebar's toggle. */
   readonly blocks: (event: KeyEventLike) => boolean;
   /** The chord to show for a command, in the SDK's notation, or `undefined` when it has none. */
   readonly chordOf: (command: string, options?: ChordOptions) => string | undefined;
@@ -169,11 +268,27 @@ export type Keymap = {
   /** The contexts a command runs in: those of its default rows, and `global` for a command that has none. */
   readonly contextsOf: (command: string) => readonly Context[];
   /** The binding another command holds that this chord would collide with, if any. */
-  readonly conflict: (command: string, contexts: readonly Context[], chord: string) => Binding | undefined;
+  readonly conflict: (
+    command: string,
+    contexts: readonly Context[],
+    chord: string,
+  ) => Binding | undefined;
   /** What a person's choice of a chord for a host command or an action comes to: what refuses it, or nothing. */
-  readonly validate: (command: string, contexts: readonly Context[], chord: string, kind: 'command' | 'action') => 'invalid' | 'reserved' | 'collision' | undefined;
+  readonly validate: (
+    command: string,
+    contexts: readonly Context[],
+    chord: string,
+    kind: 'command' | 'action',
+  ) => 'invalid' | 'reserved' | 'collision' | undefined;
   /** Every binding the window holds, for a list of them. */
   readonly bindings: () => readonly Binding[];
+  /**
+   * The chords that are the application's in a code editor too: those of its own commands that run wherever the focus is (`global`, `tabs`, `palette`) and that neither type nor edit there (`leavesEditors`). An accepted action runs
+   * from no editor and takes nothing from it.
+   */
+  readonly editorChords: () => readonly string[];
+  /** Whether this press is one of `editorChords`. */
+  readonly takesFromEditor: (event: KeyEventLike) => boolean;
 };
 
 /** Whether a chord bound in one context can be pressed where a chord bound in another is: the table in the header. */
@@ -190,9 +305,31 @@ export function overlaps(a: Context, b: Context, chord: string): boolean {
 }
 
 const PLATFORMS: readonly Platform[] = ['mac', 'other'];
+/** The contexts whose commands run wherever the focus is. */
+const EVERYWHERE: readonly Context[] = ['global', 'tabs', 'palette'];
+/**
+ * Whether a chord bound to the application is the application's in a code editor too. It is one that types nothing and edits nothing there: Command (Control where that is the platform's), Control with Alt, or a chord the host
+ * reserves with a modifier. A Mac's Control alone is the text's editing keys (Control D deletes), and Alt alone types characters (Alt L is `@` on a German keyboard): those stay the editor's.
+ */
+function leavesEditors(chord: string, platform: Platform): boolean {
+  const parts = new Set(chord.split('+').slice(0, -1));
+  if (
+    parts.has('Mod') ||
+    parts.has('Meta') ||
+    (parts.has('Control') && (parts.has('Alt') || platform !== 'mac'))
+  ) {
+    return true;
+  }
+
+  return parts.has('Control') && isHostChord(chord);
+}
+
 const EMPTY: readonly Entry[] = Object.freeze([]);
 
-function entriesOf(input: KeymapInput): { readonly entries: readonly Entry[]; readonly defaults: ReadonlyMap<string, readonly Entry[]> } {
+function entriesOf(input: KeymapInput): {
+  readonly entries: readonly Entry[];
+  readonly defaults: ReadonlyMap<string, readonly Entry[]>;
+} {
   const rows: readonly DefaultRow[] = input.defaults ?? DEFAULT_ROWS;
   const defaults = new Map<string, Entry[]>();
   for (const row of rows) {
@@ -211,14 +348,15 @@ function entriesOf(input: KeymapInput): { readonly entries: readonly Entry[]; re
     }
   }
 
-  for (const [command, chord] of input.commands ?? []) {
-    if (chord === null) {
-      continue;
-    }
-
-    const contexts = new Set((defaults.get(command) ?? [{ context: 'global' as const }]).map(({ context }) => context));
-    for (const context of contexts) {
-      entries.push({ chord, command, context });
+  for (const [command, choice] of input.commands ?? []) {
+    const contexts = new Set(
+      choice.contexts ??
+        (defaults.get(command) ?? [{ context: 'global' as const }]).map(({ context }) => context),
+    );
+    for (const chord of choice.chords) {
+      for (const context of contexts) {
+        entries.push({ chord, command, context });
+      }
     }
   }
 
@@ -232,11 +370,21 @@ function entriesOf(input: KeymapInput): { readonly entries: readonly Entry[]; re
 }
 
 /** The chord a row list shows: in the app's window the first native one, and in a browser tab the first alternate, each falling back to the other kind. */
-function pick(rows: readonly Entry[], platform: Platform, native: boolean, menu: boolean): string | undefined {
-  const fits = rows.filter((row) => (row.platform ?? platform) === platform && (menu || row.menuOnly !== true));
-  const natives = fits.filter((row) => row.alternate !== true && (row.window === undefined || (row.window === 'app') === native));
+function pick(
+  rows: readonly Entry[],
+  platform: Platform,
+  native: boolean,
+  menu: boolean,
+): string | undefined {
+  const fits = rows.filter(
+    (row) => (row.platform ?? platform) === platform && (menu || row.menuOnly !== true),
+  );
+  const natives = fits.filter(
+    (row) =>
+      row.alternate !== true && (row.window === undefined || (row.window === 'app') === native),
+  );
   const alternates = fits.filter((row) => row.alternate === true);
-  return (native ? natives[0] ?? alternates[0] : alternates[0] ?? natives[0])?.chord;
+  return (native ? (natives[0] ?? alternates[0]) : (alternates[0] ?? natives[0]))?.chord;
 }
 
 export function createKeymap(input: KeymapInput): Keymap {
@@ -254,15 +402,28 @@ export function createKeymap(input: KeymapInput): Keymap {
     }
   };
 
+  const actions = new Set((input.actions ?? []).map(({ command }) => command));
+  const inEditors = new Set<Entry>();
   for (const entry of entries) {
     add(byCommand, entry.command, entry);
     const resolved = resolveChord(entry.chord, platform);
-    if (resolved === undefined || entry.menuOnly === true || (entry.platform ?? platform) !== platform ||
-        (entry.window !== undefined && (entry.window === 'app') !== nativeWindow)) {
+    if (
+      resolved === undefined ||
+      entry.menuOnly === true ||
+      (entry.platform ?? platform) !== platform ||
+      (entry.window !== undefined && (entry.window === 'app') !== nativeWindow)
+    ) {
       continue;
     }
 
     add(entry.match === 'character' ? character : physical, resolved, entry);
+    if (
+      EVERYWHERE.includes(entry.context) &&
+      leavesEditors(entry.chord, platform) &&
+      !actions.has(entry.command)
+    ) {
+      inEditors.add(entry);
+    }
   }
 
   // What a key is depends on its physical key, the character it made and its modifiers, and on nothing else, so the last answer is kept by those: the several routes that ask about one press, and
@@ -272,7 +433,11 @@ export function createKeymap(input: KeymapInput): Keymap {
   let lastModifiers = -1;
   let hits: readonly Entry[] = EMPTY;
   const lookup = (event: KeyEventLike): readonly Entry[] => {
-    const modifiers = (event.ctrlKey ? 1 : 0) | (event.altKey ? 2 : 0) | (event.shiftKey ? 4 : 0) | (event.metaKey ? 8 : 0);
+    const modifiers =
+      (event.ctrlKey ? 1 : 0) |
+      (event.altKey ? 2 : 0) |
+      (event.shiftKey ? 4 : 0) |
+      (event.metaKey ? 8 : 0);
     if (event.code !== lastCode || event.key !== lastKey || modifiers !== lastModifiers) {
       lastCode = event.code;
       lastKey = event.key;
@@ -281,7 +446,7 @@ export function createKeymap(input: KeymapInput): Keymap {
       const held = chord === undefined ? undefined : physical.get(chord);
       const letter = character.size === 0 ? undefined : physicalChord(event, true);
       const read = letter === undefined ? undefined : character.get(letter);
-      hits = held === undefined ? read ?? EMPTY : read === undefined ? held : [...held, ...read];
+      hits = held === undefined ? (read ?? EMPTY) : read === undefined ? held : [...held, ...read];
     }
 
     return hits;
@@ -301,6 +466,11 @@ export function createKeymap(input: KeymapInput): Keymap {
   };
 
   const contextsOf = (command: string): readonly Context[] => {
+    const chosen = input.commands?.get(command)?.contexts;
+    if (chosen !== undefined) {
+      return chosen;
+    }
+
     const rows = defaults.get(command);
     return rows === undefined ? ['global'] : [...new Set(rows.map((row) => row.context))];
   };
@@ -317,7 +487,11 @@ export function createKeymap(input: KeymapInput): Keymap {
         }
 
         const mine = resolveChord(chord, system);
-        if (mine !== undefined && mine === resolveChord(other.chord, system) && contexts.some((context) => overlaps(context, other.context, chord))) {
+        if (
+          mine !== undefined &&
+          mine === resolveChord(other.chord, system) &&
+          contexts.some((context) => overlaps(context, other.context, chord))
+        ) {
           return other;
         }
       }
@@ -335,11 +509,27 @@ export function createKeymap(input: KeymapInput): Keymap {
       return find(event, route.contexts(state), route.accepts);
     },
     binds: (event) => lookup(event).length > 0,
-    blocks: (event) => find(event, TABS, ROUTES.tabs.accepts) !== undefined || find(event, GLOBAL, blocking) !== undefined,
-    chordOf: (command, options = {}) => pick(byCommand.get(command) ?? EMPTY, options.platform ?? platform, options.native ?? nativeWindow, options.menu === true),
-    defaultChordOf: (command, options = {}) => pick(defaults.get(command) ?? EMPTY, options.platform ?? platform, options.native ?? nativeWindow, options.menu === true),
+    blocks: (event) =>
+      find(event, TABS, ROUTES.tabs.accepts) !== undefined ||
+      find(event, GLOBAL, blocking) !== undefined,
+    chordOf: (command, options = {}) =>
+      pick(
+        byCommand.get(command) ?? EMPTY,
+        options.platform ?? platform,
+        options.native ?? nativeWindow,
+        options.menu === true,
+      ),
+    defaultChordOf: (command, options = {}) =>
+      pick(
+        defaults.get(command) ?? EMPTY,
+        options.platform ?? platform,
+        options.native ?? nativeWindow,
+        options.menu === true,
+      ),
     contextsOf,
     conflict,
+    editorChords: () => [...new Set([...inEditors].map(({ chord }) => chord))],
+    takesFromEditor: (event) => lookup(event).some((hit) => inEditors.has(hit)),
     validate: (command, contexts, chord, kind) => {
       if (parseChord(chord) === undefined) {
         return 'invalid';

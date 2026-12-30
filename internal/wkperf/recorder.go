@@ -24,6 +24,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/reveal"
 	"github.com/omniviewdev/omniview/internal/devsession"
+	"github.com/omniviewdev/omniview/internal/perf"
 )
 
 const maxPayload = 1 << 20
@@ -155,15 +156,19 @@ func (r *Recorder) Mark(stage string) {
 	r.MarkDetail(stage, nil)
 }
 
-// MarkDetail records host metadata, never browser payloads.
+// MarkDetail records host metadata, never browser payloads. The checkpoint also goes to the
+// always-on startup marks.
 func (r *Recorder) MarkDetail(stage string, detail any) {
+	perf.Mark(stage)
 	if r != nil {
 		r.emit(hostEvent{ClockReading: r.clockAt(time.Now()), Stage: stage, Phase: "mark", Detail: detail})
 	}
 }
 
-// MarkDetailAt records metadata using the local monotonic time of observation.
+// MarkDetailAt records metadata using the local monotonic time of observation. The checkpoint
+// also goes to the always-on startup marks.
 func (r *Recorder) MarkDetailAt(stage string, at time.Time, detail any) {
+	perf.MarkAt(stage, at)
 	if r != nil {
 		r.emit(hostEvent{ClockReading: r.clockAt(at), Stage: stage, Phase: "mark", Detail: detail})
 	}

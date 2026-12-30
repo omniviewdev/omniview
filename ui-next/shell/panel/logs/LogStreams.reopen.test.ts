@@ -1,8 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, type PanelStore } from '../../core/panel';
-import { DEFAULT_SELECTION, type LogSelectionResult, type LogSourceCatalog, type LogSourceSelection } from './catalog';
+import {
+  DEFAULT_SELECTION,
+  type LogSelectionResult,
+  type LogSourceCatalog,
+  type LogSourceSelection,
+} from './catalog';
 import type { LogOpenOptions, LogSourceListing, LogSupportedOptions, LogTarget } from './feed';
-import { createLogStreams, type LogReadOutcome, type LogReopened, type LogStreams } from './LogStreams';
+import {
+  createLogStreams,
+  type LogReadOutcome,
+  type LogReopened,
+  type LogStreams,
+} from './LogStreams';
 import { SOURCES_BUSY } from './reads';
 import { fakeFeed, type FakeFeed, type FakeFeedOptions } from './testing';
 import { LOGS_TOOL } from './tool';
@@ -11,7 +21,10 @@ import { LOGS_TOOL } from './tool';
 // and the new options, puts the new feed in the session in place of the one it had, lets the old one go, and keeps what the session is read with in its record. A reading that cannot be made leaves the session as it was. Against the real
 // panel model, with invented plugins and feeds; the clock is the test's.
 
-const OPTIONS: LogSupportedOptions = { since: { label: 'Since' }, previous: { label: 'Previous instance' } };
+const OPTIONS: LogSupportedOptions = {
+  since: { label: 'Since' },
+  previous: { label: 'Previous instance' },
+};
 const NOW = new Date('2026-12-02T10:00:00.000Z');
 const ONLY_A: LogSourceSelection = { rules: [], include: ['orders-api/app'], exclude: [] };
 
@@ -20,7 +33,9 @@ type Harness = {
   readonly streams: LogStreams;
   readonly warn: ReturnType<typeof vi.fn<(message: string, error?: unknown) => void>>;
   /** A target that opens the feeds it is given, one for each call, and the calls it was made with. */
-  readonly target: (...feeds: Array<FakeFeed | Error | unknown>) => LogTarget & { readonly open: ReturnType<typeof vi.fn<LogTarget['open']>> };
+  readonly target: (
+    ...feeds: Array<FakeFeed | Error | unknown>
+  ) => LogTarget & { readonly open: ReturnType<typeof vi.fn<LogTarget['open']>> };
 };
 
 function harness(): Harness {
@@ -45,13 +60,22 @@ function harness(): Harness {
 
         return next as FakeFeed;
       });
-      return { plugin: 'acme', id: 'item/orders-api/app', title: 'orders-api/app', scope: 'north', open };
+      return {
+        plugin: 'acme',
+        id: 'item/orders-api/app',
+        title: 'orders-api/app',
+        scope: 'north',
+        open,
+      };
     },
   };
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ now: NOW, toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'] });
+  vi.useFakeTimers({
+    now: NOW,
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'],
+  });
 });
 
 afterEach(() => {
@@ -66,21 +90,32 @@ const settle = async (): Promise<void> => {
   }
 };
 
-function catalogOf(): { readonly catalog: LogSourceCatalog; readonly select: ReturnType<typeof vi.fn<LogSourceCatalog['select']>> } {
-  const select = vi.fn<LogSourceCatalog['select']>(async (_selection, limit) => Promise.resolve({ revision: 2, limit: limit ?? 20 }));
+function catalogOf(): {
+  readonly catalog: LogSourceCatalog;
+  readonly select: ReturnType<typeof vi.fn<LogSourceCatalog['select']>>;
+} {
+  const select = vi.fn<LogSourceCatalog['select']>(async (_selection, limit) =>
+    Promise.resolve({ revision: 2, limit: limit ?? 20 }),
+  );
   const catalog: LogSourceCatalog = {
-    list: vi.fn<LogSourceCatalog['list']>(async () => Promise.resolve({ sources: [], next: undefined, revision: 1 })),
-    facetValues: vi.fn<LogSourceCatalog['facetValues']>(async () => Promise.resolve({ values: [], next: undefined })),
+    list: vi.fn<LogSourceCatalog['list']>(async () =>
+      Promise.resolve({ sources: [], next: undefined, revision: 1 }),
+    ),
+    facetValues: vi.fn<LogSourceCatalog['facetValues']>(async () =>
+      Promise.resolve({ values: [], next: undefined }),
+    ),
     select,
   };
   return { catalog, select };
 }
 
 /** The feed of a session as it runs: streaming, and saying what its resource supports. */
-const running = (over: FakeFeedOptions = {}): FakeFeed => fakeFeed({ state: 'streaming', options: OPTIONS, ...over });
+const running = (over: FakeFeedOptions = {}): FakeFeed =>
+  fakeFeed({ state: 'streaming', options: OPTIONS, ...over });
 
 /** The minutes ago a time is, from the test's clock. */
-const minutesAgo = (time: Date | undefined): number | undefined => (time === undefined ? undefined : Math.round((NOW.getTime() - time.getTime()) / 60_000));
+const minutesAgo = (time: Date | undefined): number | undefined =>
+  time === undefined ? undefined : Math.round((NOW.getTime() - time.getTime()) / 60_000);
 
 describe('reading a session again', () => {
   it('opens the target again with the selection and the limit the session has, the time the reader asked for worked out once from the clock, and whether the previous instance is read', () => {
@@ -104,10 +139,14 @@ describe('reading a session again', () => {
     const id = streams.open(given)?.id ?? '';
     await streams.select(id, ONLY_A, 40);
     streams.reopen(id, { previous: true });
-    expect(given.open.mock.calls[1]?.[0]).toMatchObject({ selection: ONLY_A, limit: 40, previous: true });
+    expect(given.open.mock.calls[1]?.[0]).toMatchObject({
+      selection: ONLY_A,
+      limit: 40,
+      previous: true,
+    });
   });
 
-  it('puts the new feed in the session: the stream the registry gives is the new one, the old one is closed once and let go of, and the new one has the registry\'s one listener', () => {
+  it("puts the new feed in the session: the stream the registry gives is the new one, the old one is closed once and let go of, and the new one has the registry's one listener", () => {
     const { streams, target } = harness();
     const first = running();
     const next = running();
@@ -144,7 +183,14 @@ describe('reading a session again', () => {
   it('keeps the panel session as it was: its id, title, scope, plugin, tool and place; only its state follows the new feed', () => {
     const { store, streams, target } = harness();
     const first = running();
-    const other = streams.open({ plugin: 'acme', id: 'item/orders-api/other', title: 'orders-api/other', scope: 'north', open: () => running() })?.id ?? '';
+    const other =
+      streams.open({
+        plugin: 'acme',
+        id: 'item/orders-api/other',
+        title: 'orders-api/other',
+        scope: 'north',
+        open: () => running(),
+      })?.id ?? '';
     const id = streams.open(target(first, running({ state: 'ended' })))?.id ?? '';
     const before = store.getSnapshot();
     expect(before.sessions[id]?.state).toBe('running');
@@ -152,7 +198,14 @@ describe('reading a session again', () => {
     const after = store.getSnapshot();
     expect(after.order).toEqual(before.order);
     expect(after.order).toEqual([other, id]);
-    expect(after.sessions[id]).toMatchObject({ id, title: 'orders-api/app', scope: 'north', plugin: 'acme', tool: 'logs', state: 'ended' });
+    expect(after.sessions[id]).toMatchObject({
+      id,
+      title: 'orders-api/app',
+      scope: 'north',
+      plugin: 'acme',
+      tool: 'logs',
+      state: 'ended',
+    });
     expect(after.active).toEqual(before.active);
     expect(Object.keys(after.sessions)).toEqual(Object.keys(before.sessions));
   });
@@ -206,12 +259,15 @@ describe('reading a session again', () => {
     expect(streams.reopen(id, { since: '15m' })).toEqual({ status: 'reopened' });
     expect(given.open).toHaveBeenCalledTimes(3);
     expect(given.open.mock.calls[2]?.[0]?.since).toEqual(new Date('2026-12-02T10:25:00.000Z'));
-    expect(streams.recordOf(id)?.since).toEqual({ id: '15m', from: new Date('2026-12-02T10:25:00.000Z') });
+    expect(streams.recordOf(id)?.since).toEqual({
+      id: '15m',
+      from: new Date('2026-12-02T10:25:00.000Z'),
+    });
     expect(streams.feedOf(id)).toBe(again);
     expect(next.closed()).toBe(1);
   });
 
-  it('goes back to the feed\'s own tail with no range: the target is opened with no time, and the record has none', () => {
+  it("goes back to the feed's own tail with no range: the target is opened with no time, and the record has none", () => {
     const { streams, target } = harness();
     const given = target(running(), running(), running());
     const id = streams.open(given)?.id ?? '';
@@ -224,7 +280,9 @@ describe('reading a session again', () => {
   it('keeps the selection and the limit in the record across the reading', async () => {
     const { streams, target } = harness();
     const { catalog } = catalogOf();
-    const id = streams.open(target(running({ catalog }), running({ catalog: catalogOf().catalog })))?.id ?? '';
+    const id =
+      streams.open(target(running({ catalog }), running({ catalog: catalogOf().catalog })))?.id ??
+      '';
     await streams.select(id, ONLY_A, 40);
     streams.reopen(id, { since: '5m' });
     expect(streams.recordOf(id)).toMatchObject({ selection: ONLY_A, limit: 40 });
@@ -233,7 +291,13 @@ describe('reading a session again', () => {
 
 describe('a reading that is refused', () => {
   /** The registry gave this reason, asked nothing of the plugin, and left the session as it was. */
-  const refusedWith = (message: string, run: () => LogReopened, h: Harness, id: string, first: FakeFeed) => {
+  const refusedWith = (
+    message: string,
+    run: () => LogReopened,
+    h: Harness,
+    id: string,
+    first: FakeFeed,
+  ) => {
     expect(run()).toEqual({ status: 'refused', message });
     expect(h.streams.feedOf(id)).toBe(first);
     expect(first.closed()).toBe(0);
@@ -241,32 +305,47 @@ describe('a reading that is refused', () => {
 
   it('is the answer, with the reason, for a session that is not here', () => {
     const { streams } = harness();
-    expect(streams.reopen('nobody', { previous: true })).toEqual({ status: 'refused', message: 'There is no log session to read again.' });
+    expect(streams.reopen('nobody', { previous: true })).toEqual({
+      status: 'refused',
+      message: 'There is no log session to read again.',
+    });
   });
 
-  it('is the answer for a session that was stopped, one its plugin\'s unload ended, and one whose feed ended or failed on its own: none is read again, and the plugin is not asked', () => {
+  it("is the answer for a session that was stopped, one its plugin's unload ended, and one whose feed ended or failed on its own: none is read again, and the plugin is not asked", () => {
     const { store, streams, target } = harness();
     const stopped = running();
     const first = target(stopped, running());
     const a = streams.open(first)?.id ?? '';
     streams.stopOf(a)?.();
-    expect(streams.reopen(a, { previous: true })).toEqual({ status: 'refused', message: 'The log session has ended.' });
+    expect(streams.reopen(a, { previous: true })).toEqual({
+      status: 'refused',
+      message: 'The log session has ended.',
+    });
     expect(first.open).toHaveBeenCalledTimes(1);
 
     const ended = running();
     const given = target(ended, running());
     const b = streams.open({ ...given, id: 'ended' })?.id ?? '';
     ended.set({ state: 'ended' });
-    expect(streams.reopen(b, { previous: true })).toEqual({ status: 'refused', message: 'The log session has ended.' });
+    expect(streams.reopen(b, { previous: true })).toEqual({
+      status: 'refused',
+      message: 'The log session has ended.',
+    });
     const failed = running();
     const c = streams.open({ ...target(failed, running()), id: 'failed' })?.id ?? '';
     failed.set({ state: 'failed', cause: { stage: 'session', message: 'It broke' } });
-    expect(streams.reopen(c, { previous: true })).toEqual({ status: 'refused', message: 'The log session has failed.' });
+    expect(streams.reopen(c, { previous: true })).toEqual({
+      status: 'refused',
+      message: 'The log session has failed.',
+    });
 
     const kept = running();
     const d = streams.open({ ...target(kept, running()), id: 'kept' })?.id ?? '';
     store.syncPlugins([]);
-    expect(streams.reopen(d, { previous: true })).toEqual({ status: 'refused', message: 'The log session has ended.' });
+    expect(streams.reopen(d, { previous: true })).toEqual({
+      status: 'refused',
+      message: 'The log session has ended.',
+    });
   });
 
   it('is the answer while the feed has not started: a second reading made before the first one connected would close a stream that is still being made', () => {
@@ -274,7 +353,13 @@ describe('a reading that is refused', () => {
     const first = running({ state: 'starting' });
     const given = h.target(first, running());
     const id = h.streams.open(given)?.id ?? '';
-    refusedWith('The log is still connecting.', () => h.streams.reopen(id, { previous: true }), h, id, first);
+    refusedWith(
+      'The log is still connecting.',
+      () => h.streams.reopen(id, { previous: true }),
+      h,
+      id,
+      first,
+    );
     expect(given.open).toHaveBeenCalledTimes(1);
   });
 
@@ -283,29 +368,62 @@ describe('a reading that is refused', () => {
     const first = running({ options: { previous: { label: 'Previous instance' } } });
     const given = h.target(first, running());
     const id = h.streams.open(given)?.id ?? '';
-    refusedWith('This log cannot be read that way.', () => h.streams.reopen(id, { since: '5m' }), h, id, first);
+    refusedWith(
+      'This log cannot be read that way.',
+      () => h.streams.reopen(id, { since: '5m' }),
+      h,
+      id,
+      first,
+    );
     const other = running({ options: { since: { label: 'Since' } } });
     const b = h.streams.open({ ...h.target(other, running()), id: 'since-only' })?.id ?? '';
-    expect(h.streams.reopen(b, { previous: true })).toEqual({ status: 'refused', message: 'This log cannot be read that way.' });
+    expect(h.streams.reopen(b, { previous: true })).toEqual({
+      status: 'refused',
+      message: 'This log cannot be read that way.',
+    });
     const none = running({ options: undefined });
     const c = h.streams.open({ ...h.target(none, running()), id: 'none' })?.id ?? '';
-    expect(h.streams.reopen(c, { since: '5m' })).toEqual({ status: 'refused', message: 'This log cannot be read that way.' });
+    expect(h.streams.reopen(c, { since: '5m' })).toEqual({
+      status: 'refused',
+      message: 'This log cannot be read that way.',
+    });
     expect(given.open).toHaveBeenCalledTimes(1);
   });
 
-  it('is the answer for a reading the session has when there is no time to count again: the feed\'s own tail asked for when it is the tail, nothing asked for, and the previous instance as it is: no change and no new stream', () => {
+  it("is the answer for a reading the session has when there is no time to count again: the feed's own tail asked for when it is the tail, nothing asked for, and the previous instance as it is: no change and no new stream", () => {
     const h = harness();
     const first = running();
     const given = h.target(first, running(), running());
     const id = h.streams.open(given)?.id ?? '';
-    refusedWith('The log is read that way already.', () => h.streams.reopen(id, { previous: false }), h, id, first);
-    refusedWith('The log is read that way already.', () => h.streams.reopen(id, { since: null }), h, id, first);
+    refusedWith(
+      'The log is read that way already.',
+      () => h.streams.reopen(id, { previous: false }),
+      h,
+      id,
+      first,
+    );
+    refusedWith(
+      'The log is read that way already.',
+      () => h.streams.reopen(id, { since: null }),
+      h,
+      id,
+      first,
+    );
     refusedWith('The log is read that way already.', () => h.streams.reopen(id, {}), h, id, first);
-    refusedWith('The log is read that way already.', () => h.streams.reopen(id, { since: null, previous: false }), h, id, first);
+    refusedWith(
+      'The log is read that way already.',
+      () => h.streams.reopen(id, { since: null, previous: false }),
+      h,
+      id,
+      first,
+    );
     expect(given.open).toHaveBeenCalledTimes(1);
     h.streams.reopen(id, { previous: true });
     const current = h.streams.feedOf(id);
-    expect(h.streams.reopen(id, { previous: true })).toEqual({ status: 'refused', message: 'The log is read that way already.' });
+    expect(h.streams.reopen(id, { previous: true })).toEqual({
+      status: 'refused',
+      message: 'The log is read that way already.',
+    });
     expect(h.streams.feedOf(id)).toBe(current);
   });
 
@@ -326,7 +444,7 @@ describe('a reading that is refused', () => {
     expect(given.open.mock.calls[1]?.[0]).toMatchObject({ selection: ONLY_A, limit: 40 });
   });
 
-  it('is the answer until the last of two changes in flight is answered, whichever of them the feed answers first: the later one\'s answer does not end the wait for the earlier', async () => {
+  it("is the answer until the last of two changes in flight is answered, whichever of them the feed answers first: the later one's answer does not end the wait for the earlier", async () => {
     const h = harness();
     const { catalog, select } = catalogOf();
     const early = Promise.withResolvers<LogSelectionResult>();
@@ -353,7 +471,7 @@ describe('a reading that is refused', () => {
     expect(h.streams.reopen(id, { previous: true })).toEqual({ status: 'reopened' });
   });
 
-  it('is the answer, with the plugin\'s own words, when the plugin\'s `open` throws: nothing was changed, the old stream is not closed and is still listened to, the log says why, and nobody is told of a new feed', () => {
+  it("is the answer, with the plugin's own words, when the plugin's `open` throws: nothing was changed, the old stream is not closed and is still listened to, the log says why, and nobody is told of a new feed", () => {
     const { streams, target, warn } = harness();
     const first = running();
     const refusal = new Error('The fixture refused to open again');
@@ -362,13 +480,22 @@ describe('a reading that is refused', () => {
     const told = vi.fn();
     streams.subscribeFeeds(told);
     const before = streams.recordOf(id);
-    expect(streams.reopen(id, { since: '15m' })).toEqual({ status: 'refused', message: 'The fixture refused to open again' });
+    expect(streams.reopen(id, { since: '15m' })).toEqual({
+      status: 'refused',
+      message: 'The fixture refused to open again',
+    });
     expect(streams.feedOf(id)).toBe(first);
     expect(first.closed()).toBe(0);
     expect(first.listeners()).toBe(1);
     expect(told).not.toHaveBeenCalled();
-    expect(streams.recordOf(id)).toMatchObject({ since: before?.since, previous: before?.previous });
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not read the log again'), refusal);
+    expect(streams.recordOf(id)).toMatchObject({
+      since: before?.since,
+      previous: before?.previous,
+    });
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('could not read the log again'),
+      refusal,
+    );
   });
 
   it('is the answer when what the plugin gave is not a feed: it is closed if it can be, the old stream stays, and the reason is that the plugin gave none', () => {
@@ -376,14 +503,17 @@ describe('a reading that is refused', () => {
     const first = running();
     const close = vi.fn();
     const id = streams.open(target(first, { close }))?.id ?? '';
-    expect(streams.reopen(id, { previous: true })).toEqual({ status: 'refused', message: 'The plugin gave no log stream.' });
+    expect(streams.reopen(id, { previous: true })).toEqual({
+      status: 'refused',
+      message: 'The plugin gave no log stream.',
+    });
     expect(close).toHaveBeenCalledTimes(1);
     expect(streams.feedOf(id)).toBe(first);
     expect(first.closed()).toBe(0);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('gave no log feed'));
   });
 
-  it('is the answer when the new feed\'s status cannot be read: it is closed, the old stream stays', () => {
+  it("is the answer when the new feed's status cannot be read: it is closed, the old stream stays", () => {
     const { streams, target } = harness();
     const first = running();
     const broken = running();
@@ -391,7 +521,10 @@ describe('a reading that is refused', () => {
       throw new Error('no status');
     });
     const id = streams.open(target(first, broken))?.id ?? '';
-    expect(streams.reopen(id, { previous: true })).toEqual({ status: 'refused', message: 'The plugin gave a log stream whose status cannot be read.' });
+    expect(streams.reopen(id, { previous: true })).toEqual({
+      status: 'refused',
+      message: 'The plugin gave a log stream whose status cannot be read.',
+    });
     expect(broken.closed()).toBe(1);
     expect(streams.feedOf(id)).toBe(first);
   });
@@ -404,7 +537,10 @@ describe('a reading that is refused', () => {
       throw new Error('cannot listen');
     });
     const id = streams.open(target(first, deaf))?.id ?? '';
-    expect(streams.reopen(id, { previous: true })).toEqual({ status: 'refused', message: 'The plugin gave a log stream that cannot be listened to.' });
+    expect(streams.reopen(id, { previous: true })).toEqual({
+      status: 'refused',
+      message: 'The plugin gave a log stream that cannot be listened to.',
+    });
     expect(deaf.closed()).toBe(1);
     expect(streams.feedOf(id)).toBe(first);
     expect(first.listeners()).toBe(1);
@@ -421,7 +557,8 @@ const reading = async (answer: LogReopened): Promise<LogReadOutcome> => {
 };
 
 describe('a reading that waits for the new feed to start', () => {
-  const failed = (message: string) => ({ state: 'failed', cause: { stage: 'create', message } }) as const;
+  const failed = (message: string) =>
+    ({ state: 'failed', cause: { stage: 'create', message } }) as const;
 
   it('says it is reading, and keeps the feed the session has until the new one has left `starting`: nothing is closed, nobody is told of a new feed, and the session is as it was', () => {
     const { store, streams, target } = harness();
@@ -501,7 +638,7 @@ describe('a reading that waits for the new feed to start', () => {
     expect(store.getSnapshot().sessions[id]).toMatchObject({ state: 'ended' });
   });
 
-  it('keeps the old feed the session\'s while the new one fails to start: the new one is closed once and let go of, the record and the status are as they were, and the answer is the feed\'s own words', async () => {
+  it("keeps the old feed the session's while the new one fails to start: the new one is closed once and let go of, the record and the status are as they were, and the answer is the feed's own words", async () => {
     const { store, streams, target } = harness();
     const first = running();
     const next = running({ state: 'starting' });
@@ -524,13 +661,16 @@ describe('a reading that waits for the new feed to start', () => {
     expect(store.getSnapshot().sessions[id]).toMatchObject({ state: 'running' });
   });
 
-  it('is refused at once when the new feed has failed in the time the plugin took, as a reading that failed while it started: it is closed, the session is as it was and the reason is the feed\'s own', () => {
+  it("is refused at once when the new feed has failed in the time the plugin took, as a reading that failed while it started: it is closed, the session is as it was and the reason is the feed's own", () => {
     const { store, streams, target } = harness();
     const first = running();
     const next = running();
     next.set(failed('No such container'));
     const id = streams.open(target(first, next))?.id ?? '';
-    expect(streams.reopen(id, { previous: true })).toEqual({ status: 'refused', message: 'No such container' });
+    expect(streams.reopen(id, { previous: true })).toEqual({
+      status: 'refused',
+      message: 'No such container',
+    });
     expect(next.closed()).toBe(1);
     expect(next.listeners()).toBe(0);
     expect(streams.feedOf(id)).toBe(first);
@@ -544,7 +684,10 @@ describe('a reading that waits for the new feed to start', () => {
     const id = streams.open(target(running(), next))?.id ?? '';
     const outcome = reading(streams.reopen(id, { previous: true }));
     next.set({ state: 'failed', cause: undefined });
-    await expect(outcome).resolves.toEqual({ status: 'refused', message: 'The plugin could not start the log again.' });
+    await expect(outcome).resolves.toEqual({
+      status: 'refused',
+      message: 'The plugin could not start the log again.',
+    });
   });
 
   it('refuses another reading and a change of the sources while it waits: the controls say the log is connecting, and the answers say why', async () => {
@@ -556,7 +699,10 @@ describe('a reading that waits for the new feed to start', () => {
     const given = target(first, next);
     const id = streams.open(given)?.id ?? '';
     const outcome = reading(streams.reopen(id, { previous: true }));
-    expect(streams.reopen(id, { since: '5m' })).toEqual({ status: 'refused', message: 'The log is still connecting.' });
+    expect(streams.reopen(id, { since: '5m' })).toEqual({
+      status: 'refused',
+      message: 'The log is still connecting.',
+    });
     expect(given.open).toHaveBeenCalledTimes(2);
     await expect(streams.select(id, ONLY_A, 40)).rejects.toThrow('The log is being read again.');
     expect(old.select).not.toHaveBeenCalled();
@@ -572,7 +718,8 @@ describe('a reading that waits for the new feed to start', () => {
   it('can be read again once the first reading is over, whether it was taken or failed', async () => {
     const { streams, target } = harness();
     const next = running({ state: 'starting' });
-    const id = streams.open(target(running(), next, running({ state: 'starting' }), running()))?.id ?? '';
+    const id =
+      streams.open(target(running(), next, running({ state: 'starting' }), running()))?.id ?? '';
     const failing = reading(streams.reopen(id, { previous: true }));
     next.set(failed('No such container'));
     await failing;
@@ -587,7 +734,10 @@ describe('a reading that waits for the new feed to start', () => {
     const id = streams.open(target(first, next))?.id ?? '';
     const outcome = reading(streams.reopen(id, { previous: true }));
     store.closeSession(id);
-    await expect(outcome).resolves.toEqual({ status: 'refused', message: 'The log session has ended.' });
+    await expect(outcome).resolves.toEqual({
+      status: 'refused',
+      message: 'The log session has ended.',
+    });
     expect(first.closed()).toBe(1);
     expect(next.closed()).toBe(1);
     expect(first.listeners()).toBe(0);
@@ -604,7 +754,10 @@ describe('a reading that waits for the new feed to start', () => {
     const id = streams.open(target(first, next))?.id ?? '';
     const outcome = reading(streams.reopen(id, { previous: true }));
     streams.stopOf(id)?.();
-    await expect(outcome).resolves.toEqual({ status: 'refused', message: 'The log session has ended.' });
+    await expect(outcome).resolves.toEqual({
+      status: 'refused',
+      message: 'The log session has ended.',
+    });
     expect(first.closed()).toBe(1);
     expect(next.closed()).toBe(1);
     next.set({ state: 'streaming' });
@@ -622,13 +775,16 @@ describe('a reading that waits for the new feed to start', () => {
     const id = streams.open(target(first, next))?.id ?? '';
     const outcome = reading(streams.reopen(id, { previous: true }));
     store.syncPlugins([]);
-    await expect(outcome).resolves.toEqual({ status: 'refused', message: 'The log session has ended.' });
+    await expect(outcome).resolves.toEqual({
+      status: 'refused',
+      message: 'The log session has ended.',
+    });
     expect(first.closed()).toBe(1);
     expect(next.closed()).toBe(1);
     expect(streams.feedOf(id)).toBe(first);
   });
 
-  it('goes on with the old feed\'s own changes while it waits, and takes the new feed all the same when the old one ended meanwhile: what the reader asked for is the new feed', async () => {
+  it("goes on with the old feed's own changes while it waits, and takes the new feed all the same when the old one ended meanwhile: what the reader asked for is the new feed", async () => {
     const { store, streams, target } = harness();
     const first = running();
     const next = running({ state: 'starting' });
@@ -643,7 +799,7 @@ describe('a reading that waits for the new feed to start', () => {
     expect(first.closed()).toBe(1);
   });
 
-  it('says nothing of the new feed while it starts: what it says is not the session\'s, and its options are not the record\'s until the session has it', async () => {
+  it("says nothing of the new feed while it starts: what it says is not the session's, and its options are not the record's until the session has it", async () => {
     const { streams, target } = harness();
     const first = running();
     const next = running({ state: 'starting', options: { since: { label: 'From' } } });
@@ -663,7 +819,9 @@ describe('the registry after a reading', () => {
     const { streams, target } = harness();
     const old = catalogOf();
     const again = catalogOf();
-    const id = streams.open(target(running({ catalog: old.catalog }), running({ catalog: again.catalog })))?.id ?? '';
+    const id =
+      streams.open(target(running({ catalog: old.catalog }), running({ catalog: again.catalog })))
+        ?.id ?? '';
     await streams.select(id, ONLY_A, 40);
     old.select.mockClear();
     streams.reopen(id, { previous: true });
@@ -678,7 +836,10 @@ describe('the registry after a reading', () => {
     const again = catalogOf();
     const refusal = new Error('too many sources');
     again.select.mockRejectedValueOnce(refusal);
-    const id = streams.open(target(running({ catalog: catalogOf().catalog }), running({ catalog: again.catalog })))?.id ?? '';
+    const id =
+      streams.open(
+        target(running({ catalog: catalogOf().catalog }), running({ catalog: again.catalog })),
+      )?.id ?? '';
     streams.reopen(id, { previous: true });
     await settle();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('reopened'), refusal);
@@ -694,7 +855,7 @@ describe('the registry after a reading', () => {
     expect(streams.recordOf(id)).toMatchObject({ previous: true });
   });
 
-  it('closes the new feed with the session, once, and the old one stays closed once: the tab\'s closing is the session\'s end', () => {
+  it("closes the new feed with the session, once, and the old one stays closed once: the tab's closing is the session's end", () => {
     const { store, streams, target } = harness();
     const first = running();
     const next = running();
@@ -715,11 +876,14 @@ describe('the registry after a reading', () => {
     const id = streams.open(target(first, next))?.id ?? '';
     expect(streams.reopen(id, { previous: true })).toEqual({ status: 'reopened' });
     await settle();
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not close the log stream'), failure);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('could not close the log stream'),
+      failure,
+    );
     expect(streams.feedOf(id)).toBe(next);
   });
 
-  it('does not take what the old feed says as it closes for the session\'s own: a stream that publishes that it ended as it is closed changes nothing of the session now', () => {
+  it("does not take what the old feed says as it closes for the session's own: a stream that publishes that it ended as it is closed changes nothing of the session now", () => {
     const { store, streams, target } = harness();
     const first: FakeFeed = running({
       close: () => {
@@ -749,7 +913,7 @@ describe('the registry after a reading', () => {
 });
 
 describe('the status a view reads after a reading', () => {
-  it('is the same store, with the new feed\'s status: its listeners are told once when the session has the new feed, and again for what the new feed says; the old feed is not heard', () => {
+  it("is the same store, with the new feed's status: its listeners are told once when the session has the new feed, and again for what the new feed says; the old feed is not heard", () => {
     const { streams, target } = harness();
     const first = running();
     const next = running();
@@ -768,7 +932,7 @@ describe('the status a view reads after a reading', () => {
     expect(heard).toHaveBeenCalledTimes(2);
   });
 
-  it('says what the session\'s feeds said they support while the new feed says nothing yet: a feed that was just opened has not heard from its plugin, and the controls must not go for a moment', () => {
+  it("says what the session's feeds said they support while the new feed says nothing yet: a feed that was just opened has not heard from its plugin, and the controls must not go for a moment", () => {
     const { streams, target } = harness();
     const next = running({ options: undefined });
     const id = streams.open(target(running(), next))?.id ?? '';
@@ -790,7 +954,7 @@ describe('the status a view reads after a reading', () => {
     expect(streams.recordOf(id)?.options).toEqual({ since: { label: 'From' } });
   });
 
-  it('is what the first feed says, untouched, until a reading is made: the status is the feed\'s own object', () => {
+  it("is what the first feed says, untouched, until a reading is made: the status is the feed's own object", () => {
     const { streams, target } = harness();
     const first = running();
     const id = streams.open(target(first))?.id ?? '';
@@ -799,7 +963,10 @@ describe('the status a view reads after a reading', () => {
 });
 
 describe('the listing a view reads across a reading', () => {
-  const listing: readonly LogSourceListing[] = [{ id: 'a', label: 'a', state: 'streaming' }, { id: 'b', label: 'b', state: 'ended', message: 'No previous instance' }];
+  const listing: readonly LogSourceListing[] = [
+    { id: 'a', label: 'a', state: 'streaming' },
+    { id: 'b', label: 'b', state: 'ended', message: 'No previous instance' },
+  ];
   const dimensions = [{ key: 'unit', label: 'Unit' }];
   const statusOf = (streams: LogStreams, id: string) => streams.statusOf(id)?.getSnapshot();
 
@@ -815,7 +982,7 @@ describe('the listing a view reads across a reading', () => {
     expect(statusOf(streams, id)).toBe(status);
   });
 
-  it('is the new feed\'s own once it lists sources, and no longer the one that went', () => {
+  it("is the new feed's own once it lists sources, and no longer the one that went", () => {
     const { streams, target } = harness();
     const next = running();
     const id = streams.open(target(running({ sources: listing, dimensions }), next))?.id ?? '';
@@ -835,23 +1002,29 @@ describe('the listing a view reads across a reading', () => {
     const id = streams.open(target(running({ sources: listing, dimensions }), next))?.id ?? '';
     streams.reopen(id, { previous: true });
     expect(statusOf(streams, id)?.carried).toBeDefined();
-    next.set({ summary: { total: 0, selected: 0, streaming: 0, limit: 20, ceiling: 100, revision: 1 } });
+    next.set({
+      summary: { total: 0, selected: 0, streaming: 0, limit: 20, ceiling: 100, revision: 1 },
+    });
     expect(statusOf(streams, id)?.carried).toBeUndefined();
   });
 
-  it('is nothing when the feed that went listed none, and nothing once the new feed is over: a log that ended or failed is the view\'s own filter over the lines it holds', () => {
+  it("is nothing when the feed that went listed none, and nothing once the new feed is over: a log that ended or failed is the view's own filter over the lines it holds", () => {
     const { streams, target } = harness();
     const id = streams.open(target(running(), running()))?.id ?? '';
     streams.reopen(id, { previous: true });
     expect(statusOf(streams, id)?.carried).toBeUndefined();
     const next = running();
-    const other = streams.open({ ...target(running({ sources: listing, dimensions }), next), id: 'other' })?.id ?? '';
+    const other =
+      streams.open({ ...target(running({ sources: listing, dimensions }), next), id: 'other' })
+        ?.id ?? '';
     streams.reopen(other, { previous: true });
     expect(statusOf(streams, other)?.carried).toBeDefined();
     next.set({ state: 'ended' });
     expect(statusOf(streams, other)?.carried).toBeUndefined();
     const stopped = running();
-    const third = streams.open({ ...target(running({ sources: listing, dimensions }), stopped), id: 'third' })?.id ?? '';
+    const third =
+      streams.open({ ...target(running({ sources: listing, dimensions }), stopped), id: 'third' })
+        ?.id ?? '';
     streams.reopen(third, { previous: true });
     streams.stopOf(third)?.();
     expect(statusOf(streams, third)?.carried).toBeUndefined();
@@ -859,7 +1032,9 @@ describe('the listing a view reads across a reading', () => {
 
   it('stays across a second reading while no feed has listed its own: what the strip showed is what it goes on showing', () => {
     const { streams, target } = harness();
-    const id = streams.open(target(running({ sources: listing, dimensions }), running(), running()))?.id ?? '';
+    const id =
+      streams.open(target(running({ sources: listing, dimensions }), running(), running()))?.id ??
+      '';
     streams.reopen(id, { previous: true });
     streams.reopen(id, { previous: false });
     expect(statusOf(streams, id)?.carried).toEqual({ sources: listing, dimensions });
@@ -869,7 +1044,8 @@ describe('the listing a view reads across a reading', () => {
     const { streams, target } = harness();
     const next = running();
     const own: readonly LogSourceListing[] = [{ id: 'c', label: 'c', state: 'streaming' }];
-    const id = streams.open(target(running({ sources: listing, dimensions }), next, running()))?.id ?? '';
+    const id =
+      streams.open(target(running({ sources: listing, dimensions }), next, running()))?.id ?? '';
     streams.reopen(id, { previous: true });
     next.set({ sources: own, dimensions: [] });
     streams.reopen(id, { previous: false });
@@ -878,11 +1054,16 @@ describe('the listing a view reads across a reading', () => {
 });
 
 describe('opening a target for the first time', () => {
-  it('takes no range and no previous instance from the options: those are the reader\'s, and come only through a reading', () => {
+  it("takes no range and no previous instance from the options: those are the reader's, and come only through a reading", () => {
     const { streams, target } = harness();
     const given = target(running());
     const options: LogOpenOptions = { selection: ONLY_A, limit: 40 };
     const id = streams.open(given, options)?.id ?? '';
-    expect(streams.recordOf(id)).toMatchObject({ selection: ONLY_A, limit: 40, since: undefined, previous: false });
+    expect(streams.recordOf(id)).toMatchObject({
+      selection: ONLY_A,
+      limit: 40,
+      since: undefined,
+      previous: false,
+    });
   });
 });

@@ -26,17 +26,29 @@ const label = (row: Row) => `Select ${row.name}`;
 const fixed: DataTableSelection<Row> = { selected: NO_SELECTION, onToggle: noop, label };
 const params = new URLSearchParams(window.location.search);
 const targets = columnTargets(params);
-const STRATEGIES: readonly ResizeStrategy[] = ['none', 'state', 'dom', 'tanstack', 'end', 'columns'];
+const STRATEGIES: readonly ResizeStrategy[] = [
+  'none',
+  'state',
+  'dom',
+  'tanstack',
+  'end',
+  'columns',
+];
 const strategy = STRATEGIES.find((candidate) => candidate === params.get('resize')) ?? 'none';
 const flush = params.get('flush') === 'sync' ? 'sync' : 'async';
-const contentVisibility = params.get('cv') === 'row' ? 'row' : params.get('cv') === 'cell' ? 'cell' : undefined;
+const contentVisibility =
+  params.get('cv') === 'row' ? 'row' : params.get('cv') === 'cell' ? 'cell' : undefined;
 
 export const probe: Probe = {
   scroller: () => document.querySelector<HTMLElement>('[data-bench-scroller]'),
   body: () => document.querySelector<HTMLElement>('[data-bench-scroller] tbody'),
   indexAttribute: 'data-ov-index',
-  headerHeight: () => document.querySelector('[data-bench-scroller] thead')?.getBoundingClientRect().height ?? 0,
-  sortControl: () => [...document.querySelectorAll<HTMLElement>('[data-bench-scroller] thead th button')].find((button) => button.textContent?.startsWith('Name')) ?? null,
+  headerHeight: () =>
+    document.querySelector('[data-bench-scroller] thead')?.getBoundingClientRect().height ?? 0,
+  sortControl: () =>
+    [...document.querySelectorAll<HTMLElement>('[data-bench-scroller] thead th button')].find(
+      (button) => button.textContent?.startsWith('Name'),
+    ) ?? null,
 };
 
 /**
@@ -45,9 +57,16 @@ export const probe: Probe = {
  * browser can contain, so on a native `<table>` the toggle is expected to skip nothing: the facts say whether the engine did.
  */
 function skipped() {
-  const rows = [...document.querySelectorAll<HTMLElement>('[data-bench-scroller] tbody tr[data-ov-index]')];
-  const hidden = (element: HTMLElement | null) => element !== null && !element.checkVisibility({ contentVisibilityAuto: true });
-  return { rows: rows.filter((row) => hidden(row)).length, cells: rows.filter((row) => hidden(row.querySelector<HTMLElement>('td:nth-child(8)'))).length, mounted: rows.length };
+  const rows = [
+    ...document.querySelectorAll<HTMLElement>('[data-bench-scroller] tbody tr[data-ov-index]'),
+  ];
+  const hidden = (element: HTMLElement | null) =>
+    element !== null && !element.checkVisibility({ contentVisibilityAuto: true });
+  return {
+    rows: rows.filter((row) => hidden(row)).length,
+    cells: rows.filter((row) => hidden(row.querySelector<HTMLElement>('td:nth-child(8)'))).length,
+    mounted: rows.length,
+  };
 }
 
 export default function KitColumnsProtoVariant({ rows, cells, count, tick }: VariantProps) {
@@ -56,7 +75,10 @@ export default function KitColumnsProtoVariant({ rows, cells, count, tick }: Var
   const [widths, setWidths] = useState<ReadonlyMap<string, number>>(NO_WIDTHS);
   // Remounting the table is how widths are put back: the prototypes keep them in the table.
   const [epoch, setEpoch] = useState(0);
-  const [sort, setSort] = useState<DataTableSort | undefined>({ column: 'name', direction: 'ascending' });
+  const [sort, setSort] = useState<DataTableSort | undefined>({
+    column: 'name',
+    direction: 'ascending',
+  });
   const [selected, setSelected] = useState<ReadonlySet<string>>(NO_SELECTION);
   const live = useMemo<DataTableSelection<Row>>(
     () => ({
@@ -80,23 +102,37 @@ export default function KitColumnsProtoVariant({ rows, cells, count, tick }: Var
     () =>
       strategy === 'columns' && widths.size > 0
         ? layout.columns.map((column) => {
-          const width = widths.get(column.id);
-          return width === undefined ? column : { ...column, fit: 'fixed' as const, width };
-        })
+            const width = widths.get(column.id);
+            return width === undefined ? column : { ...column, fit: 'fixed' as const, width };
+          })
         : layout.columns,
     [layout.columns, widths],
   );
   const api = useMemo<ColumnsApi>(
     () => ({
       ids: () => layout.ids,
-      header: (id) => document.querySelector<HTMLElement>(`[data-bench-scroller] thead th[data-ov-column="${id}"]`),
-      handle: (id) => document.querySelector<HTMLElement>(`[data-bench-scroller] thead th[data-ov-column="${id}"] [data-ov-resize]`),
+      header: (id) =>
+        document.querySelector<HTMLElement>(
+          `[data-bench-scroller] thead th[data-ov-column="${id}"]`,
+        ),
+      handle: (id) =>
+        document.querySelector<HTMLElement>(
+          `[data-bench-scroller] thead th[data-ov-column="${id}"] [data-ov-resize]`,
+        ),
       reset: () => {
         layout.reset();
         setWidths(NO_WIDTHS);
         setEpoch((current) => current + 1);
       },
-      facts: () => ({ variant: 'proto', strategy, flush, contentVisibility: contentVisibility ?? null, set: targets.set, columns: layout.ids.length, skippedByContentVisibility: skipped() }),
+      facts: () => ({
+        variant: 'proto',
+        strategy,
+        flush,
+        contentVisibility: contentVisibility ?? null,
+        set: targets.set,
+        columns: layout.ids.length,
+        skippedByContentVisibility: skipped(),
+      }),
     }),
     [layout],
   );

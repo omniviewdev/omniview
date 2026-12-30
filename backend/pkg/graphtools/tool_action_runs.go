@@ -15,6 +15,7 @@ func actionRunsSpec() spec {
 		description: "List the recorded action runs of one resource, or of some connections over a window, without who ran them or with what. " +
 			"The runs of a resource come newest first, and its reference must name the incarnation. The runs of connections come oldest first, each with the resources it touched. " +
 			"Pass the cursor of an answer to read the next page.",
+		keywords:  []string{"actions", "runs", "audit", wordHistory, wordChanges},
 		operation: graphquery.OperationActionRuns,
 		params: closed(map[string]sdkaction.SchemaProperty{
 			argTarget: targetSchema("The resource, with the incarnation in its reference. Name it or connections, and not both."),
@@ -86,7 +87,7 @@ func prepareActionRuns(arguments json.RawMessage) (prepared, error) {
 		targets:   targets,
 		following: false,
 		read: func(r *reading) (result, error) {
-			// The runs of an agent are always the trimmed ones: no session label, no parameter hash and no identifier of the record the host keeps.
+			// The runs of an agent are always the trimmed ones: no session label and no identifier of the record the host keeps.
 			out, readErr := r.hub.ActionRuns(r.ctx, r.principal, request, graphquery.DetailTrimmed, options...)
 			if readErr != nil {
 				return nil, readErr

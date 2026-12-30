@@ -1,8 +1,19 @@
-import { Icon, Link, MiddleEllipsis, Text, type DataTableColumn, type KeyValueRow } from '@omniviewdev/kit';
+import { Link, MiddleEllipsis, Text } from '@omniviewdev/kit';
 import { useEffect, useState } from 'react';
-import type { ContextV1, DetailPageV1, DetailPageViewV1, DetailSection, DetailSource, DetailTableSection, DetailView, PanelHostV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  ContextV1,
+  DetailKvRow,
+  DetailPageV1,
+  DetailPageViewV1,
+  DetailSection,
+  DetailSource,
+  DetailTableColumn,
+  DetailTableSection,
+  DetailView,
+  PanelHostV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
+import { typeVisualKey } from '@omniviewdev/runtime/ui/v2';
 import { restartItem } from './failure';
-import styles from './fixture.module.css';
 import { modeOf, READ_MS } from './items';
 import { laneOf } from './lane';
 import { logCommandsOf } from './logs';
@@ -12,19 +23,52 @@ import { logCommandsOf } from './logs';
 // a list of recent warnings and a set of labels, and one section that has nothing to say and so is not drawn. Its commands report to callbacks the page can be seen to have heard:
 // Scale changes the replica count in Details, Delete makes the item not found, and four commands in the menu open the item's Logs sessions through `ctx.panel` (logs.ts).
 
-type Part = { readonly name: string; readonly source: string; readonly ports: string; readonly needs: string; readonly limits: string };
+type Part = {
+  readonly name: string;
+  readonly source: string;
+  readonly ports: string;
+  readonly needs: string;
+  readonly limits: string;
+};
 
 const PARTS: readonly Part[] = [
-  { name: 'orders-api', source: 'registry.example.io/orders/orders-api:2.4.1', ports: '8080', needs: '250m · 256 MiB', limits: '1 · 512 MiB' },
-  { name: 'proxy', source: 'example/proxy:v1.29.2', ports: '9901', needs: '100m · 128 MiB', limits: '500m · 256 MiB' },
+  {
+    name: 'orders-api',
+    source: 'registry.example.io/orders/orders-api:2.4.1',
+    ports: '8080',
+    needs: '250m · 256 MiB',
+    limits: '1 · 512 MiB',
+  },
+  {
+    name: 'proxy',
+    source: 'example/proxy:v1.29.2',
+    ports: '9901',
+    needs: '100m · 128 MiB',
+    limits: '500m · 256 MiB',
+  },
 ];
 
-const PART_COLUMNS: ReadonlyArray<DataTableColumn<Part>> = [
-  { id: 'name', header: 'Part', fit: 'id', text: (row) => row.name, cell: (row) => <b>{row.name}</b> },
-  { id: 'source', header: 'Source', fit: 'flex', text: (row) => row.source, cell: (row) => <span className={styles.mono}>{row.source}</span> },
-  { id: 'ports', header: 'Ports', fit: 'fixed', width: 72, align: 'end', cell: (row) => row.ports },
-  { id: 'needs', header: 'Needs', fit: 'fixed', width: 128, text: (row) => row.needs, cell: (row) => row.needs },
-  { id: 'limits', header: 'Limits', fit: 'fixed', width: 120, text: (row) => row.limits, cell: (row) => row.limits },
+const PART_COLUMNS: ReadonlyArray<DetailTableColumn<Part>> = [
+  { id: 'name', header: 'Part', cell: (row) => ({ kind: 'text', text: row.name }) },
+  {
+    id: 'source',
+    header: 'Source',
+    cell: (row) => ({ kind: 'text', text: row.source, mono: true }),
+  },
+  {
+    id: 'ports',
+    header: 'Ports',
+    width: 72,
+    align: 'end',
+    cell: (row) => ({ kind: 'text', text: row.ports }),
+  },
+  { id: 'needs', header: 'Needs', width: 128, cell: (row) => ({ kind: 'text', text: row.needs }) },
+  {
+    id: 'limits',
+    header: 'Limits',
+    width: 120,
+    cell: (row) => ({ kind: 'text', text: row.limits }),
+  },
 ];
 
 type Condition = readonly [type: string, status: string, reason: string, updated: string];
@@ -34,11 +78,17 @@ const CONDITIONS: readonly Condition[] = [
   ['Progressing', 'True', 'NewReplicaSetAvailable', '3d ago'],
 ];
 
-const CONDITION_COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = [
-  { id: 'type', header: 'Type', fit: 'id', text: (row) => row[0], cell: (row) => row[0] },
-  { id: 'status', header: 'Status', fit: 'fixed', width: 96, cell: (row) => row[1] },
-  { id: 'reason', header: 'Reason', fit: 'flex', text: (row) => row[2], cell: (row) => row[2] },
-  { id: 'updated', header: 'Updated', fit: 'fixed', width: 88, align: 'end', cell: (row) => row[3] },
+const CONDITION_COLUMNS: ReadonlyArray<DetailTableColumn<Condition>> = [
+  { id: 'type', header: 'Type', cell: (row) => ({ kind: 'text', text: row[0] }) },
+  { id: 'status', header: 'Status', width: 96, cell: (row) => ({ kind: 'text', text: row[1] }) },
+  { id: 'reason', header: 'Reason', cell: (row) => ({ kind: 'text', text: row[2] }) },
+  {
+    id: 'updated',
+    header: 'Updated',
+    width: 88,
+    align: 'end',
+    cell: (row) => ({ kind: 'text', text: row[3] }),
+  },
 ];
 
 const LABELS = [
@@ -62,15 +112,24 @@ type Controls = {
 };
 
 function sectionsOf(group: string, { replicas, reads }: Controls): readonly DetailSection[] {
-  const details: readonly KeyValueRow[] = [
-    { label: 'Group', value: <Link to={{ page: 'items' }}>{group}</Link> },
-    { label: 'Created', value: '2026-11-13 09:41 UTC · 3 days ago' },
-    { label: 'Strategy', value: 'RollingUpdate · surge 25% · unavailable 25%' },
-    { label: 'Revision', value: '14' },
-    { label: 'Replicas', value: `${String(replicas)} desired · ${String(replicas)} ready · ${String(replicas)} up to date` },
-    { label: 'Reads', value: String(reads) },
-    { label: 'Selector', value: 'app=orders-api,tier=backend', mono: true },
-    { label: 'Owner' },
+  const details: readonly DetailKvRow[] = [
+    { label: 'Group', cell: { kind: 'ref', text: group, to: { page: 'items' } } },
+    { label: 'Created', cell: { kind: 'text', text: '2026-11-13 09:41 UTC · 3 days ago' } },
+    {
+      label: 'Strategy',
+      cell: { kind: 'text', text: 'RollingUpdate · surge 25% · unavailable 25%' },
+    },
+    { label: 'Revision', cell: { kind: 'text', text: '14' } },
+    {
+      label: 'Replicas',
+      cell: {
+        kind: 'text',
+        text: `${String(replicas)} desired · ${String(replicas)} ready · ${String(replicas)} up to date`,
+      },
+    },
+    { label: 'Reads', cell: { kind: 'text', text: String(reads) } },
+    { label: 'Selector', cell: { kind: 'text', text: 'app=orders-api,tier=backend', mono: true } },
+    { label: 'Owner', cell: { kind: 'none' } },
   ];
   const parts = {
     id: 'parts',
@@ -104,34 +163,64 @@ function sectionsOf(group: string, { replicas, reads }: Controls): readonly Deta
       placement: 'aside',
       priority: 20,
       rows: [
-        { id: 'w1', icon: <Icon name="status-warning" />, title: 'Readiness check failed', detail: 'Part proxy: the health endpoint answered 503', meta: '2h' },
-        { id: 'w2', icon: <Icon name="status-warning" />, title: 'Restarted', detail: 'Part orders-api was restarted after a failed liveness check', meta: '3d' },
+        {
+          id: 'w1',
+          title: { kind: 'status', label: 'Readiness check failed', role: 'attention' },
+          detail: 'Part proxy: the health endpoint answered 503',
+          meta: { kind: 'text', text: '2h' },
+        },
+        {
+          id: 'w2',
+          title: { kind: 'status', label: 'Restarted', role: 'attention' },
+          detail: 'Part orders-api was restarted after a failed liveness check',
+          meta: { kind: 'text', text: '3d' },
+        },
       ],
     },
-    { id: 'labels', kind: 'tags', title: 'Labels', placement: 'aside', priority: 30, items: LABELS },
+    {
+      id: 'labels',
+      kind: 'tags',
+      title: 'Labels',
+      placement: 'aside',
+      priority: 30,
+      items: LABELS,
+    },
   ];
 }
 
 function viewOf(name: string, group: string, controls: Controls): DetailView {
   return {
     state: { role: 'running', label: 'Running' },
-    facts: [{ text: 'Item' }, { text: group }, { text: '3d' }, { text: 'a1b2c3d4', mono: true, copy: { label: 'identifier', onCopy: () => undefined } }],
+    facts: [
+      { text: 'Item' },
+      { text: group },
+      { text: '3d' },
+      { text: 'a1b2c3d4', mono: true, copy: { label: 'identifier', onCopy: () => undefined } },
+    ],
     commands: {
       primary: { id: 'scale', label: 'Scale', icon: 'layers', onSelect: controls.scale },
       secondary: [
-        { id: 'restart', label: 'Restart', icon: 'refresh', onSelect: async () => restartItem(name) },
+        {
+          id: 'restart',
+          label: 'Restart',
+          icon: 'refresh',
+          onSelect: async () => restartItem(name),
+        },
         { id: 'edit', label: 'Edit', onSelect: () => undefined },
       ],
       danger: { id: 'delete', label: 'Delete', onSelect: controls.remove },
-      menu: [{ id: 'copy', label: 'Copy name', onSelect: () => undefined }, ...logCommandsOf({ name, group }, controls.panel)],
+      menu: [
+        { id: 'copy', label: 'Copy name', onSelect: () => undefined },
+        ...logCommandsOf({ name, group }, controls.panel),
+      ],
     },
     counts: { parts: PARTS.length },
     tabs: {
-      overview: {
-        kind: 'overview',
-        sections: sectionsOf(group, controls),
+      overview: { kind: 'overview', sections: sectionsOf(group, controls) },
+      parts: {
+        kind: 'custom',
+        content: <Text>{`The parts of ${name} are listed in the Overview.`}</Text>,
       },
-      parts: { kind: 'custom', content: <Text>{`The parts of ${name} are listed in the Overview.`}</Text> },
       activity: { kind: 'custom', content: <Text tone="muted">Nothing happened lately.</Text> },
     },
   };
@@ -188,7 +277,12 @@ function useItem(context: ContextV1): DetailPageViewV1 {
     panel: context.panel,
   };
 
-  const source = (state: DetailSource['state'], view: DetailView | undefined): DetailSource => ({ state, view, refreshing: false, refresh });
+  const source = (state: DetailSource['state'], view: DetailView | undefined): DetailSource => ({
+    state,
+    view,
+    refreshing: false,
+    refresh,
+  });
   const scope = laneOf(context.route.connection);
   if (!settled || mode === 'loading') {
     return { scope, source: source({ kind: 'loading' }, undefined) };
@@ -199,11 +293,20 @@ function useItem(context: ContextV1): DetailPageViewV1 {
   }
 
   if (mode === 'denied') {
-    return { scope, source: source({ kind: 'denied', message: 'Your role may not read items in this group.' }, undefined) };
+    return {
+      scope,
+      source: source(
+        { kind: 'denied', message: 'Your role may not read items in this group.' },
+        undefined,
+      ),
+    };
   }
 
   if (mode === 'failing' && attempts === 0) {
-    return { scope, source: source({ kind: 'failed', message: 'The read timed out.', retry }, undefined) };
+    return {
+      scope,
+      source: source({ kind: 'failed', message: 'The read timed out.', retry }, undefined),
+    };
   }
 
   return { scope, source: source({ kind: 'ready' }, viewOf(name, group, controls)) };
@@ -211,6 +314,7 @@ function useItem(context: ContextV1): DetailPageViewV1 {
 
 export const itemPage = {
   kind: 'detail',
+  resourceType: typeVisualKey('fixture', 'fixture::v1::Item'),
   definition: {
     kind: 'Item',
     tile: { icon: 'layers', tone: 'blue' },

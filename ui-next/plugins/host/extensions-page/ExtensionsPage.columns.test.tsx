@@ -1,5 +1,10 @@
 import type * as Kit from '@omniviewdev/kit';
-import type { ExtensionEdge, ExtensionManifest, ExtensionOffer, ExtensionPoint } from '@omniviewdev/runtime/internal/extensions-v1';
+import type {
+  ExtensionEdge,
+  ExtensionManifest,
+  ExtensionOffer,
+  ExtensionPoint,
+} from '@omniviewdev/runtime/internal/extensions-v2';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { Profiler, type ReactNode } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,23 +12,33 @@ import type { TabsStore } from '../../../shell';
 import { FIRST_READ_MS, SAVE_DELAY_MS } from '../../../page/columnLayout';
 import { hostWindow } from '../../../page/columnLayout/testing';
 import { ColumnLayoutsContext } from '../../../page/columnLayout/useColumnLayout';
-import type { PluginSource } from '../contributions';
-import { ExtensionAuthority, type ExtensionSource, type ExtensionSwitches } from '../extensionAuthority';
-import { ExtensionAuthorityContext } from '../extensionAuthorityContext';
-import { ExtensionSettingsContext } from '../extensionPageContexts';
-import type { ExtensionSettings } from '../extensionSettings';
-import type { HostPageProps } from '../hostPages';
+import type { PluginSource } from '../../loader/pluginSource';
+import {
+  ExtensionAuthority,
+  type ExtensionSource,
+  type ExtensionSwitches,
+} from '../extensions/extensionAuthority';
+import { ExtensionAuthorityContext } from '../extensions/extensionAuthorityContext';
+import { ExtensionSettingsContext } from '../extensions/extensionSettingsContext';
+import type { ExtensionSettings } from '../extensions/extensionSettings';
+import type { HostPageProps } from '../../../shell/hostPages';
 import { extensionsPage } from './ExtensionsPage';
 
 // The columns a person chose for the Extensions page, which no plugin owns: the host keeps them under `host:extensions`. The Columns command is at the end of the page's toolbar lane, beside the search; the table draws the layout the host
 // holds from its first frame, and a choice costs what the kit's table says it costs. The page's own behaviour is `ExtensionsPage.test.tsx`'s.
 
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 1117 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 1117 : 0;
+  },
+});
 HTMLCanvasElement.prototype.getContext = () => null;
 
 type Table = Parameters<typeof Kit.DataView<never>>[0]['table'];
@@ -59,17 +74,54 @@ const OTHER = 'host:tables/host:problems';
 
 const point = 'owner/tabs';
 const definition = { protocol: 'owner/item@1', kind: 'view', fields: { kind: 'string' } } as const;
-const tabs = { ...definition, id: 'tabs', placement: 'detail-tab', label: 'Detail tabs', contract: { package: '@unit/points', version: '1.2.0', export: 'tabs' } } as const satisfies ExtensionPoint;
-const detail = { ...definition, id: 'detail', label: 'Detail', requests: ['kind'] } as const satisfies ExtensionOffer;
-const quiet = { ...definition, id: 'quiet', label: 'Quiet', requests: ['kind'] } as const satisfies ExtensionOffer;
+const tabs = {
+  ...definition,
+  id: 'tabs',
+  placement: 'detail-tab',
+  label: 'Detail tabs',
+  contract: { package: '@unit/points', version: '1.2.0', export: 'tabs' },
+} as const satisfies ExtensionPoint;
+const detail = {
+  ...definition,
+  id: 'detail',
+  label: 'Detail',
+  requests: ['kind'],
+} as const satisfies ExtensionOffer;
+const quiet = {
+  ...definition,
+  id: 'quiet',
+  label: 'Quiet',
+  requests: ['kind'],
+} as const satisfies ExtensionOffer;
 
-function source(id: string, points: readonly ExtensionPoint[], offers: readonly ExtensionOffer[], bindings: readonly ExtensionEdge[], name: string): ExtensionSource {
-  const manifest: ExtensionManifest = { schemaVersion: 1, id, points, offers, bindings };
-  return { id, generation: `generation-${id}`, manifest: JSON.stringify(manifest), ordinaryReady: points.length > 0, name };
+function source(
+  id: string,
+  points: readonly ExtensionPoint[],
+  offers: readonly ExtensionOffer[],
+  bindings: readonly ExtensionEdge[],
+  name: string,
+): ExtensionSource {
+  const manifest: ExtensionManifest = { schemaVersion: 2, id, points, offers, bindings };
+  return {
+    id,
+    generation: `generation-${id}`,
+    manifest: JSON.stringify(manifest),
+    ordinaryReady: points.length > 0,
+    name,
+  };
 }
 
 const owner = source('owner', [tabs], [], [], 'Owner');
-const peer = source('peer', [], [detail, quiet], [{ offer: 'detail', target: point }, { offer: 'quiet', target: point }], 'Peer');
+const peer = source(
+  'peer',
+  [],
+  [detail, quiet],
+  [
+    { offer: 'detail', target: point },
+    { offer: 'quiet', target: point },
+  ],
+  'Peer',
+);
 
 const live: ExtensionSwitches = { enabled: true, disabled: new Set() };
 const settings: ExtensionSettings = {
@@ -79,14 +131,31 @@ const settings: ExtensionSettings = {
   setOfferOff: vi.fn(async () => ({ applied: true, message: '' })),
   setEnabled: vi.fn(async () => ({ applied: true, message: '' })),
 };
-const tabsStore = { getSnapshot: () => ({}), selectors: { tab: () => undefined }, setPageState: vi.fn() } as unknown as TabsStore;
-const plugins = { getSnapshot: () => [], subscribe: () => () => undefined } as unknown as PluginSource;
+const tabsStore = {
+  getSnapshot: () => ({}),
+  selectors: { tab: () => undefined },
+  setPageState: vi.fn(),
+} as unknown as TabsStore;
+const plugins = {
+  getSnapshot: () => [],
+  subscribe: () => () => undefined,
+} as unknown as PluginSource;
 
-const stored = (columns: unknown) => ({ version: 1, lists: { [SCOPE]: { columns }, [OTHER]: { columns: [{ id: 'condition' }, { id: 'target', hidden: true }] } } });
+const stored = (columns: unknown) => ({
+  version: 1,
+  lists: {
+    [SCOPE]: { columns },
+    [OTHER]: { columns: [{ id: 'condition' }, { id: 'target', hidden: true }] },
+  },
+});
 /** The person's choice: Why is off. */
 const HIDING = [{ id: 'name' }, { id: 'state' }, { id: 'why', hidden: true }, { id: 'switch' }];
 
-type Options = { readonly document?: unknown; readonly answered?: boolean; readonly provided?: boolean };
+type Options = {
+  readonly document?: unknown;
+  readonly answered?: boolean;
+  readonly provided?: boolean;
+};
 
 /** The window as the screen builds it: the host's store over a stand-in for the host's saved state, started with the window, and the page in a Profiler. */
 async function mount({ document, answered = true, provided = true }: Options = {}) {
@@ -94,7 +163,13 @@ async function mount({ document, answered = true, provided = true }: Options = {
   const authority = new ExtensionAuthority();
   await authority.replaceSources([owner, peer]);
   const commits: string[] = [];
-  const props: HostPageProps = { tabs: tabsStore, tabId: 't1', plugins, onRetry: vi.fn(), openPlugin: vi.fn() };
+  const props: HostPageProps = {
+    tabs: tabsStore,
+    tabId: 't1',
+    plugins,
+    onRetry: vi.fn(),
+    openPlugin: vi.fn(),
+  };
   const page = (
     <ExtensionAuthorityContext.Provider value={authority}>
       <ExtensionSettingsContext.Provider value={settings}>
@@ -109,12 +184,18 @@ async function mount({ document, answered = true, provided = true }: Options = {
       </ExtensionSettingsContext.Provider>
     </ExtensionAuthorityContext.Provider>
   );
-  const view = render(provided ? <ColumnLayoutsContext.Provider value={layouts}>{page}</ColumnLayoutsContext.Provider> : page);
+  const view = render(
+    provided ? (
+      <ColumnLayoutsContext.Provider value={layouts}>{page}</ColumnLayoutsContext.Provider>
+    ) : (
+      page
+    ),
+  );
   return { view, backend, layouts, authority, commits };
 }
 
 const headers = () => screen.getAllByRole('columnheader').map((header) => header.textContent);
-const lane = () => screen.getByRole('group', { name: 'Search extensions' });
+const lane = () => screen.getByRole('group', { name: 'Search and filter Extensions' });
 const trigger = () => within(lane()).getByRole('button', { name: 'Columns' });
 const dialog = () => screen.getByRole('dialog', { name: 'Columns' });
 const box = (name: string) => within(dialog()).getByRole<HTMLInputElement>('checkbox', { name });
@@ -154,7 +235,9 @@ describe('the Columns command of the Extensions page', () => {
   it('is at the end of the toolbar lane, beside the search: the labelled button, a Tab stop, closed', async () => {
     const { authority } = await mount({ document: stored(HIDING) });
 
-    expect(within(lane()).getByRole('searchbox', { name: 'Search extensions' })).toBeInTheDocument();
+    expect(
+      within(lane()).getByRole('searchbox', { name: 'Search Extensions' }),
+    ).toBeInTheDocument();
     expect(trigger().textContent).toBe('Columns');
     expect(trigger().closest('[data-ov-end]')).not.toBeNull();
     expect(trigger().tabIndex).toBe(0);
@@ -174,7 +257,14 @@ describe('the Columns command of the Extensions page', () => {
     const { authority } = await mount({ document: stored(HIDING) });
     fireEvent.click(trigger());
 
-    expect(within(dialog()).getAllByRole('checkbox').map((one) => [one.closest('label')?.textContent, (one as HTMLInputElement).checked])).toEqual([['State', true], ['Why', false]]);
+    expect(
+      within(dialog())
+        .getAllByRole('checkbox')
+        .map((one) => [one.closest('label')?.textContent, (one as HTMLInputElement).checked]),
+    ).toEqual([
+      ['State', true],
+      ['Why', false],
+    ]);
     expect(within(dialog()).getAllByText('Required')).toHaveLength(2);
     authority.dispose();
   });
@@ -186,8 +276,14 @@ describe('the columns the host holds for the Extensions page', () => {
 
     expect(headers()).toEqual(['Extension', 'State', 'On']);
     // The first table the page drew already held the person's choice: it was never drawn with the declared columns and then moved.
-    expect(firstTable()?.layout).toEqual({ order: ['name', 'state', 'why', 'switch'], hidden: ['why'] });
-    expect(lastTable()?.layout).toEqual({ order: ['name', 'state', 'why', 'switch'], hidden: ['why'] });
+    expect(firstTable()?.layout).toEqual({
+      order: ['name', 'state', 'why', 'switch'],
+      hidden: ['why'],
+    });
+    expect(lastTable()?.layout).toEqual({
+      order: ['name', 'state', 'why', 'switch'],
+      hidden: ['why'],
+    });
     expect(held.cells.get('name')).toBeGreaterThan(0);
     expect(held.cells.get('why')).toBeUndefined();
     authority.dispose();
@@ -240,7 +336,9 @@ describe('what a choice costs the Extensions page', () => {
     const handle = handleOf('state');
     handle.focus();
     act(() => {
-      handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+      handle.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }),
+      );
     });
 
     expect(lastTable()?.layout?.widths?.state).toBeGreaterThan(196);
@@ -256,7 +354,7 @@ describe('what a choice costs the Extensions page', () => {
     authority.dispose();
   });
 
-  it('writes the choice once, for the scope of the page, 300 ms after the last of a burst, and leaves the other tables\' lists as they were read', async () => {
+  it("writes the choice once, for the scope of the page, 300 ms after the last of a burst, and leaves the other tables' lists as they were read", async () => {
     vi.useFakeTimers();
     const { backend, authority } = await mount({ document: stored(HIDING) });
     fireEvent.click(trigger());
@@ -272,7 +370,9 @@ describe('what a choice costs the Extensions page', () => {
     expect(backend.host().value).toEqual({
       version: 1,
       lists: {
-        [SCOPE]: { columns: [{ id: 'name' }, { id: 'state', hidden: true }, { id: 'why' }, { id: 'switch' }] },
+        [SCOPE]: {
+          columns: [{ id: 'name' }, { id: 'state', hidden: true }, { id: 'why' }, { id: 'switch' }],
+        },
         [OTHER]: { columns: [{ id: 'condition' }, { id: 'target', hidden: true }] },
       },
     });
@@ -281,7 +381,7 @@ describe('what a choice costs the Extensions page', () => {
 });
 
 describe('the choices persist', () => {
-  it('for the page\'s scope, across a start of the window, and a change of another table\'s choices commits nothing here', async () => {
+  it("for the page's scope, across a start of the window, and a change of another table's choices commits nothing here", async () => {
     vi.useFakeTimers();
     const first = await mount({ document: stored(HIDING) });
     fireEvent.click(trigger());
@@ -289,7 +389,9 @@ describe('the choices persist', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
     });
-    const kept = first.backend.host().value as { readonly lists: Readonly<Record<string, unknown>> };
+    const kept = first.backend.host().value as {
+      readonly lists: Readonly<Record<string, unknown>>;
+    };
     first.authority.dispose();
     first.view.unmount();
     held.tables.length = 0;
@@ -302,7 +404,13 @@ describe('the choices persist', () => {
     next.commits.length = 0;
     held.cells.clear();
     act(() => {
-      next.backend.remote({ version: 1, lists: { ...kept.lists, [OTHER]: { columns: [{ id: 'condition' }, { id: 'source', hidden: true }] } } });
+      next.backend.remote({
+        version: 1,
+        lists: {
+          ...kept.lists,
+          [OTHER]: { columns: [{ id: 'condition' }, { id: 'source', hidden: true }] },
+        },
+      });
     });
     expect(next.commits).toEqual([]);
     expect([...held.cells.keys()]).toEqual([]);

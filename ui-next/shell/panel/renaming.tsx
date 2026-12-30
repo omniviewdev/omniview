@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import type { SessionId } from '../core/panel';
+import { addListener, tellAll } from '../../listen';
 
 // Who is renaming which session tab: a person asks from the Terminal tool's toolbar (Rename session) or on the tab itself, and the strip of the tool draws the field in the tab. UI state of one window, never saved.
 
@@ -22,9 +23,7 @@ export function createRenaming(): Renaming {
     }
 
     current = next;
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   return {
@@ -35,19 +34,20 @@ export function createRenaming(): Renaming {
     clear: () => {
       set(null);
     },
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
   };
 }
 
 const RenamingContext = createContext<Renaming | null>(null);
 
 /** Gives the strip and the tools of a window the one `Renaming` they share; the panel's provider makes one. */
-export function RenamingProvider({ renaming, children }: { readonly renaming: Renaming | null; readonly children: ReactNode }) {
+export function RenamingProvider({
+  renaming,
+  children,
+}: {
+  readonly renaming: Renaming | null;
+  readonly children: ReactNode;
+}) {
   return <RenamingContext value={renaming}>{children}</RenamingContext>;
 }
 

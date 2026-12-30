@@ -22,7 +22,10 @@ const FONT_DELAY_MS = 600;
 const FACE_CSS = `@font-face{font-family:'${FACE}';src:url('/probe-face.woff2') format('woff2');font-weight:400}`;
 
 const LINUX = () => {
-  Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'Linux x86_64', configurable: true });
+  Object.defineProperty(Navigator.prototype, 'platform', {
+    get: () => 'Linux x86_64',
+    configurable: true,
+  });
 };
 
 /** What the sections read of the page, in the page, in one task. */
@@ -40,7 +43,10 @@ const HELPERS = () => {
       }
     }
   }).observe(document, { childList: true, subtree: true });
-  probe.rows = () => [...document.querySelectorAll('.xterm-rows > div')].map((row) => (row.textContent ?? '').replaceAll('\u00a0', ' ').trimEnd()).join('\n');
+  probe.rows = () =>
+    [...document.querySelectorAll('.xterm-rows > div')]
+      .map((row) => (row.textContent ?? '').replaceAll('\u00a0', ' ').trimEnd())
+      .join('\n');
   probe.look = () => {
     const rows = document.querySelector('.xterm-rows');
     const row = document.querySelector('.xterm-rows > div');
@@ -48,7 +54,9 @@ const HELPERS = () => {
       fontSize: rows === null ? null : Number.parseFloat(getComputedStyle(rows).fontSize),
       family: rows === null ? null : getComputedStyle(rows).fontFamily,
       rowHeight: row === null ? null : row.getBoundingClientRect().height,
-      cursor: ['block', 'bar', 'underline'].filter((style) => document.querySelector(`.xterm-cursor-${style}`) !== null),
+      cursor: ['block', 'bar', 'underline'].filter(
+        (style) => document.querySelector(`.xterm-cursor-${style}`) !== null,
+      ),
       screenWidth: Number.parseFloat(document.querySelector('.xterm-screen')?.style.width ?? ''),
     };
   };
@@ -57,7 +65,10 @@ const HELPERS = () => {
     await document.fonts.load(`${String(size)}px ${family}`);
     const context = document.createElement('canvas').getContext('2d');
     context.font = `${String(size)}px ${family}`;
-    return { implied: Number.parseFloat(document.querySelector('.xterm-screen')?.style.width ?? '') / cols, loaded: context.measureText('W'.repeat(32)).width / 32 };
+    return {
+      implied: Number.parseFloat(document.querySelector('.xterm-screen')?.style.width ?? '') / cols,
+      loaded: context.measureText('W'.repeat(32)).width / 32,
+    };
   };
   probe.theme = () => getComputedStyle(document.querySelector('[data-swatch="font"]')).fontFamily;
 };
@@ -151,7 +162,8 @@ export const SETTINGS_CONTROLS = {
  */
 export function createSettingsSections({ check, note, report }) {
   const sections = {};
-  const perturb = async (ctx, page, stage) => (ctx.control?.stage === stage ? ctx.control.after?.(page, ctx.origin) : undefined);
+  const perturb = async (ctx, page, stage) =>
+    ctx.control?.stage === stage ? ctx.control.after?.(page, ctx.origin) : undefined;
 
   /** A page of the fixture against the probe's host, with the person's settings the fixture holds (`initial` is what the host holds when the first terminal is made) and the late font file: the shell starts. */
   async function open(ctx, initial = {}) {
@@ -178,14 +190,21 @@ export function createSettingsSections({ check, note, report }) {
       if (ctx.engine === 'chromium') await context.addInitScript(LINUX);
       if (control?.init !== undefined) await context.addInitScript(control.init);
       const page = await context.newPage();
-      await page.goto(`${origin}/shell/probes/terminal-fixture.html?host=shared&renderer=dom&prefs=1`, { waitUntil: 'load' });
+      await page.goto(
+        `${origin}/shell/probes/terminal-fixture.html?host=shared&renderer=dom&prefs=1`,
+        { waitUntil: 'load' },
+      );
       await page.addStyleTag({ content: FACE_CSS });
       await page.waitForSelector('[data-shell-part="window"]');
       await page.click('[data-shell-part="panelToggle"]');
       await page.waitForSelector('[data-shell-part="panelEmpty"]');
       await page.click('[data-shell-part="panelEmpty"] button');
       await page.waitForSelector('.xterm-helper-textarea', { timeout: 30_000 });
-      await page.waitForFunction(() => /user@synthetic/.test(document.querySelector('.xterm-rows')?.textContent ?? ''), null, { timeout: 30_000 });
+      await page.waitForFunction(
+        () => /user@synthetic/.test(document.querySelector('.xterm-rows')?.textContent ?? ''),
+        null,
+        { timeout: 30_000 },
+      );
       await page.locator('.xterm-helper-textarea').focus();
       return { page, host, close };
     } catch (error) {
@@ -196,7 +215,10 @@ export function createSettingsSections({ check, note, report }) {
   }
 
   /** Whether every width of a measure is a number above zero: a missing screen width is NaN, and every comparison with it is false. */
-  const measured = (read) => [read.implied, read.loaded, read.fallback].every((width) => Number.isFinite(width) && width > 0);
+  const measured = (read) =>
+    [read.implied, read.loaded, read.fallback].every(
+      (width) => Number.isFinite(width) && width > 0,
+    );
 
   /** The columns the host was last told: the emulator's grid. */
   const columns = (host) => host.log.resizes.at(-1)?.cols ?? 0;
@@ -206,7 +228,9 @@ export function createSettingsSections({ check, note, report }) {
     await page.locator('.xterm-helper-textarea').focus();
     await page.keyboard.type(' ');
     await page.keyboard.press('Backspace');
-    await page.waitForFunction(() => /00119 needle/.test(window.__settings.rows()), null, { timeout: 10_000 });
+    await page.waitForFunction(() => /00119 needle/.test(window.__settings.rows()), null, {
+      timeout: 10_000,
+    });
   }
 
   /** The viewport is taken to the top by the emulator's own chord (Shift and Page Up); says whether the first line of the `dense` output is there. */
@@ -214,7 +238,14 @@ export function createSettingsSections({ check, note, report }) {
     await page.locator('.xterm-helper-textarea').focus();
     for (let batch = 0; batch < 20; batch += 1) {
       for (let press = 0; press < 5; press += 1) await page.keyboard.press('Shift+PageUp');
-      const seen = await page.waitForFunction(() => /00000 needle/.test(window.__settings.rows()), null, { timeout: 300 }).then(() => true, () => false);
+      const seen = await page
+        .waitForFunction(() => /00000 needle/.test(window.__settings.rows()), null, {
+          timeout: 300,
+        })
+        .then(
+          () => true,
+          () => false,
+        );
       if (seen) return true;
     }
 
@@ -230,40 +261,92 @@ export function createSettingsSections({ check, note, report }) {
     try {
       await page.keyboard.type('dense 120 1');
       await page.keyboard.press('Enter');
-      await page.waitForFunction(() => /00119 needle/.test(window.__settings.rows()), null, { timeout: 30_000 });
+      await page.waitForFunction(() => /00119 needle/.test(window.__settings.rows()), null, {
+        timeout: 30_000,
+      });
       await perturb(ctx, page, 'ready');
       // The way the scrollback is read is sound: the first line is reachable before the change, and the viewport goes back to the bottom.
       const reachable = await toTop(page);
       await toBottom(page);
-      const before = await page.evaluate(() => ({ made: window.__settings.made(), look: window.__settings.look(), events: window.__prefs.events, snapshots: window.__prefs.snapshots }));
+      const before = await page.evaluate(() => ({
+        made: window.__settings.made(),
+        look: window.__settings.look(),
+        events: window.__prefs.events,
+        snapshots: window.__prefs.snapshots,
+      }));
       await change(page, { fontSize: 16, lineHeight: 1.5, cursorStyle: 'bar' });
       const applied = await page
         .waitForFunction(() => window.__settings.look().fontSize === 16, null, { timeout: 10_000 })
-        .then(() => true, () => false);
-      await page.waitForFunction(() => window.__prefs.snapshots >= 2, null, { timeout: 10_000 }).catch(() => undefined);
+        .then(
+          () => true,
+          () => false,
+        );
+      await page
+        .waitForFunction(() => window.__prefs.snapshots >= 2, null, { timeout: 10_000 })
+        .catch(() => undefined);
       await perturb(ctx, page, 'changed');
       await page.locator('.xterm-helper-textarea').focus();
-      const after = await page.evaluate(() => ({ made: window.__settings.made(), look: window.__settings.look(), events: window.__prefs.events, snapshots: window.__prefs.snapshots }));
+      // A new size of cell empties the emulator's rows until its next frame draws them, the cursor with them: the read below waits for that frame.
+      await page
+        .waitForFunction(() => window.__settings.look().cursor.length > 0, null, {
+          timeout: 10_000,
+        })
+        .catch(() => undefined);
+      const after = await page.evaluate(() => ({
+        made: window.__settings.made(),
+        look: window.__settings.look(),
+        events: window.__prefs.events,
+        snapshots: window.__prefs.snapshots,
+      }));
       // The scrollback: the viewport is taken to the top by the wheel, and the first of the lines written before the change is there.
       const top = await toTop(page);
       const problems = [];
-      if (!reachable) problems.push('the first line is not reachable by the wheel even before the change: the probe cannot read the scrollback');
-      if (!applied) problems.push(`the rows are ${String(after.look.fontSize)} px after the change, not 16`);
-      if (after.events - before.events !== 1) problems.push(`${String(after.events - before.events)} events of the host for the one change`);
-      if (after.snapshots - before.snapshots !== 1) problems.push(`${String(after.snapshots - before.snapshots)} questions of the host for the one change`);
-      if (after.made !== before.made) problems.push(`${String(after.made - before.made)} emulators made for the change`);
-      if (applied && Math.abs(after.look.rowHeight - 24) > 1) problems.push(`a row is ${String(after.look.rowHeight)} px high, not the 24 of 16 px at 1.5`);
-      if (applied && !after.look.cursor.includes('bar')) problems.push(`the cursor is ${JSON.stringify(after.look.cursor)}, not a bar`);
-      if (!top) problems.push('the first line written before the change is no longer in the scrollback');
+      if (!reachable)
+        problems.push(
+          'the first line is not reachable by the wheel even before the change: the probe cannot read the scrollback',
+        );
+      if (!applied)
+        problems.push(`the rows are ${String(after.look.fontSize)} px after the change, not 16`);
+      if (after.events - before.events !== 1)
+        problems.push(
+          `${String(after.events - before.events)} events of the host for the one change`,
+        );
+      if (after.snapshots - before.snapshots !== 1)
+        problems.push(
+          `${String(after.snapshots - before.snapshots)} questions of the host for the one change`,
+        );
+      if (after.made !== before.made)
+        problems.push(`${String(after.made - before.made)} emulators made for the change`);
+      if (applied && Math.abs(after.look.rowHeight - 24) > 1)
+        problems.push(
+          `a row is ${String(after.look.rowHeight)} px high, not the 24 of 16 px at 1.5`,
+        );
+      if (applied && !after.look.cursor.includes('bar'))
+        problems.push(`the cursor is ${JSON.stringify(after.look.cursor)}, not a bar`);
+      if (!top)
+        problems.push('the first line written before the change is no longer in the scrollback');
       // A row shorter than the font's own cannot be drawn: a line height of 1 at a size the person chose next is the font's own row, and the size is applied all the same (the emulator takes no multiple below 1).
       await change(page, { fontSize: 20, lineHeight: 1 });
       const shortest = await page
         .waitForFunction(() => window.__settings.look().fontSize === 20, null, { timeout: 10_000 })
-        .then(() => true, () => false);
+        .then(
+          () => true,
+          () => false,
+        );
       const tight = await page.evaluate(() => window.__settings.look());
-      if (!shortest) problems.push(`a line height of 1 after the size 20: the rows are ${String(tight.fontSize)} px, the change was not applied`);
-      else if (tight.rowHeight < 20) problems.push(`a line height of 1 at 20 px drew rows of ${String(tight.rowHeight)} px, shorter than the font`);
-      check('settings.live', problems.length === 0, `${tag}: a change of the font size, the line height and the cursor with 120 lines in the scrollback: ${problems.length === 0 ? 'rows of 16 px and 24 px high, a bar cursor, 1 event, 1 question of the host, 0 emulators made and the first line still there' : problems.join('; ')}`);
+      if (!shortest)
+        problems.push(
+          `a line height of 1 after the size 20: the rows are ${String(tight.fontSize)} px, the change was not applied`,
+        );
+      else if (tight.rowHeight < 20)
+        problems.push(
+          `a line height of 1 at 20 px drew rows of ${String(tight.rowHeight)} px, shorter than the font`,
+        );
+      check(
+        'settings.live',
+        problems.length === 0,
+        `${tag}: a change of the font size, the line height and the cursor with 120 lines in the scrollback: ${problems.length === 0 ? 'rows of 16 px and 24 px high, a bar cursor, 1 event, 1 question of the host, 0 emulators made and the first line still there' : problems.join('; ')}`,
+      );
       report.numbers[`settings-live ${tag}`] = { before, after };
     } finally {
       await session.close();
@@ -273,8 +356,14 @@ export function createSettingsSections({ check, note, report }) {
   /** The font checks: the cell the emulator laid out against the loaded font's, and not the theme's. */
   async function measure(page, host, size) {
     const cols = columns(host);
-    const read = await page.evaluate(([c, s, face]) => window.__settings.cell(c, s, face), [cols, size, FACE]);
-    const theme = await page.evaluate(([c, s]) => window.__settings.theme().then?.(c) ?? window.__settings.theme(), [cols, size]);
+    const read = await page.evaluate(
+      ([c, s, face]) => window.__settings.cell(c, s, face),
+      [cols, size, FACE],
+    );
+    const theme = await page.evaluate(
+      ([c, s]) => window.__settings.theme().then?.(c) ?? window.__settings.theme(),
+      [cols, size],
+    );
     const fallback = await page.evaluate(
       ([s, family]) => {
         const context = document.createElement('canvas').getContext('2d');
@@ -297,11 +386,22 @@ export function createSettingsSections({ check, note, report }) {
       const read = await measure(page, host, 12);
       const problems = [];
       if (read.cols === 0) problems.push('the host was told no size');
-      if (!measured(read)) problems.push(`the cell could not be measured (${JSON.stringify(read)})`);
+      if (!measured(read))
+        problems.push(`the cell could not be measured (${JSON.stringify(read)})`);
       // The grid is rounded to the pixel by the emulator: a few hundredths of a pixel of a cell, over a hundred columns.
-      if (Math.abs(read.implied - read.loaded) > 0.04 * read.loaded) problems.push(`the emulator's cell is ${read.implied.toFixed(2)} px wide, the loaded font's is ${read.loaded.toFixed(2)} px`);
-      if (Math.abs(read.implied - read.fallback) < 0.15 * read.fallback) problems.push(`the cell is the fallback's (${read.fallback.toFixed(2)} px): the font was measured before it loaded`);
-      check('settings.font-open', problems.length === 0, `${tag}: the terminal made with the font ${FACE} that arrives ${String(FONT_DELAY_MS)} ms late: ${problems.length === 0 ? `the cell is the loaded font's (${read.implied.toFixed(2)} px; the fallback's would be ${read.fallback.toFixed(2)})` : problems.join('; ')}`);
+      if (Math.abs(read.implied - read.loaded) > 0.04 * read.loaded)
+        problems.push(
+          `the emulator's cell is ${read.implied.toFixed(2)} px wide, the loaded font's is ${read.loaded.toFixed(2)} px`,
+        );
+      if (Math.abs(read.implied - read.fallback) < 0.15 * read.fallback)
+        problems.push(
+          `the cell is the fallback's (${read.fallback.toFixed(2)} px): the font was measured before it loaded`,
+        );
+      check(
+        'settings.font-open',
+        problems.length === 0,
+        `${tag}: the terminal made with the font ${FACE} that arrives ${String(FONT_DELAY_MS)} ms late: ${problems.length === 0 ? `the cell is the loaded font's (${read.implied.toFixed(2)} px; the fallback's would be ${read.fallback.toFixed(2)})` : problems.join('; ')}`,
+      );
       report.numbers[`settings-font-open ${tag}`] = read;
     } finally {
       await session.close();
@@ -318,18 +418,34 @@ export function createSettingsSections({ check, note, report }) {
       const first = columns(host);
       await change(page, { fontFamily: FACE });
       const applied = await page
-        .waitForFunction((face) => window.__settings.look().family?.includes(face) ?? false, FACE, { timeout: 15_000 })
-        .then(() => true, () => false);
+        .waitForFunction((face) => window.__settings.look().family?.includes(face) ?? false, FACE, {
+          timeout: 15_000,
+        })
+        .then(
+          () => true,
+          () => false,
+        );
       // The grid is read once the page has told the host the size the new font gives (a wider cell is fewer columns).
       const resized = await until(() => columns(host) !== first);
       const read = await measure(page, host, 12);
       const problems = [];
       if (!applied) problems.push('the emulator was never given the family');
-      if (!measured(read)) problems.push(`the cell could not be measured (${JSON.stringify(read)})`);
+      if (!measured(read))
+        problems.push(`the cell could not be measured (${JSON.stringify(read)})`);
       if (!resized) problems.push('the host was never told another size for the new font');
-      if (Math.abs(read.implied - read.loaded) > 0.04 * read.loaded) problems.push(`the emulator's cell is ${read.implied.toFixed(2)} px wide, the loaded font's is ${read.loaded.toFixed(2)} px`);
-      if (Math.abs(read.implied - read.fallback) < 0.15 * read.fallback) problems.push(`the cell is the fallback's (${read.fallback.toFixed(2)} px): the font was measured before it loaded`);
-      check('settings.font-live', problems.length === 0, `${tag}: the family ${FACE} chosen while the terminal is open, its file ${String(FONT_DELAY_MS)} ms late: ${problems.length === 0 ? `the cell is the loaded font's (${read.implied.toFixed(2)} px; the fallback's would be ${read.fallback.toFixed(2)})` : problems.join('; ')}`);
+      if (Math.abs(read.implied - read.loaded) > 0.04 * read.loaded)
+        problems.push(
+          `the emulator's cell is ${read.implied.toFixed(2)} px wide, the loaded font's is ${read.loaded.toFixed(2)} px`,
+        );
+      if (Math.abs(read.implied - read.fallback) < 0.15 * read.fallback)
+        problems.push(
+          `the cell is the fallback's (${read.fallback.toFixed(2)} px): the font was measured before it loaded`,
+        );
+      check(
+        'settings.font-live',
+        problems.length === 0,
+        `${tag}: the family ${FACE} chosen while the terminal is open, its file ${String(FONT_DELAY_MS)} ms late: ${problems.length === 0 ? `the cell is the loaded font's (${read.implied.toFixed(2)} px; the fallback's would be ${read.fallback.toFixed(2)})` : problems.join('; ')}`,
+      );
       report.numbers[`settings-font-live ${tag}`] = read;
     } finally {
       await session.close();

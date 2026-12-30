@@ -1,0 +1,1 @@
+{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"omniview"}}]},"scopeSpans":[{"scope":{"name":"test"},"spans":[{"endTimeUnixNano":"1796119203005000000","kind":1,"name":"resource.list","spanId":"c000000000000001","startTimeUnixNano":"1796119203000000000","status":{},"traceId":"2122232425262728292a2b2c2d2e2f30"}]}]}]}

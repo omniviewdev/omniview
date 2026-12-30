@@ -164,12 +164,12 @@ func TestSourceCatalogRevisionOnReopenAndRefresh(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
 	var revision atomic.Value
 	revision.Store("r1")
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog := canonicalTestCatalog("p1", "native::Pod")
 		catalog.Revision = revision.Load().(string)
 		catalog.Types[0].Capabilities = append(catalog.Types[0].Capabilities, resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Scope: resourcev2.QueryScope{}, Guarantee: resourcev2.ContinuityBestEffort})
 		return catalog, nil
-	}
+	})
 	view := sourceTestOpen(t, ctrl, target)
 	first := sourceNextOpen(t, provider)
 	_, catalog, err := ctrl.routeCatalog(testInvocationContext(), "p1", target.Target.Route)
@@ -258,13 +258,13 @@ func TestSourceAdmissionBindingMismatchRebinds(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
 	var revision atomic.Value
 	revision.Store("r1")
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog := canonicalTestCatalog("p1", "native::Pod")
 		catalog.Revision = revision.Load().(string)
 		catalog.Types[0].Representations[0].Revision = revision.Load().(string)
 		catalog.Types[0].Capabilities = append(catalog.Types[0].Capabilities, resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Scope: resourcev2.QueryScope{}, Guarantee: resourcev2.ContinuityBestEffort})
 		return catalog, nil
-	}
+	})
 	view := sourceTestOpen(t, ctrl, target)
 	first := sourceNextOpen(t, provider)
 	sourceView, err := ctrl.sourceView(testInvocationContext(), "p1", view.ViewID, "viewdata.Sync")
@@ -323,16 +323,6 @@ func TestSourceOpenDuringBindingRecovery(t *testing.T) {
 			results <- openErr
 		}()
 	}
-	for range opens {
-		require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(<-results))
-	}
-	// A fresh snapshot-only request must not claim the source while an
-	// updates session for the same logical target is being rebound.
-	_, err = ctrl.openView(testInvocationContext(), "p1", HostSourceViewRequest{TargetID: current.TargetID, Target: current.Target, Updates: "none"})
-	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
-	ctrl.sources.mu.Lock()
-	require.Len(t, ctrl.sources.sessions, 1)
-	ctrl.sources.mu.Unlock()
 	select {
 	case <-provider.opens:
 		t.Fatal("open during recovery started a duplicate source")
@@ -340,6 +330,9 @@ func TestSourceOpenDuringBindingRecovery(t *testing.T) {
 	}
 	session.mu.Unlock()
 	locked = false
+	for range opens {
+		require.NoError(t, <-results, "an open waits for the session to be bound again, and joins it")
+	}
 	second := sourceNextOpen(t, provider)
 	sourceSend(second.stream, sourceBoundary(resourcev2.EnumerationExhausted))
 	require.Eventually(t, func() bool {
@@ -347,13 +340,17 @@ func TestSourceOpenDuringBindingRecovery(t *testing.T) {
 		defer session.mu.Unlock()
 		return session.status.State == "following"
 	}, 5*time.Second, time.Millisecond)
+	require.Empty(t, provider.opens)
+	ctrl.sources.mu.Lock()
+	require.Len(t, ctrl.sources.sessions, 1)
+	ctrl.sources.mu.Unlock()
 	another := sourceTestOpen(t, ctrl, current)
 	require.Same(t, session, retryTestSession(ctrl, another.ViewID))
 	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", another.ViewID))
 	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 }
 
-func TestSourceOpenReportsFailedBindingRecovery(t *testing.T) {
+func TestSourceOpenBindsASessionAgainWhoseRecoveryFailed(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t)
 	view := sourceTestOpen(t, ctrl, target)
 	first := sourceNextOpen(t, provider)
@@ -363,15 +360,15 @@ func TestSourceOpenReportsFailedBindingRecovery(t *testing.T) {
 	entered := make(chan struct{})
 	resume := make(chan struct{})
 	var fail atomic.Bool
-	catalog := provider.CatalogFunc
-	provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	catalog := provider.currentCatalog()
+	provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		if fail.CompareAndSwap(true, false) {
 			close(entered)
 			<-resume
 			return resourcev2.Catalog{}, resourcev2.NewError("FORBIDDEN", "Recovery denied.")
 		}
 		return catalog(ctx, request)
-	}
+	})
 	fail.Store(true)
 	ctrl.pluginsMu.Lock()
 	err := ctrl.invalidateSourceRoutesLocked("p1", []string{target.Target.Route.Connection}, false)
@@ -382,48 +379,24 @@ func TestSourceOpenReportsFailedBindingRecovery(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("binding recovery did not start")
 	}
-	current := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
-	request := HostSourceViewRequest{TargetID: current.TargetID, Target: current.Target, Updates: "ifSupported"}
-	_, err = ctrl.openView(testInvocationContext(), "p1", request)
-	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
 	close(resume)
 	require.Eventually(t, func() bool {
 		session.mu.Lock()
 		defer session.mu.Unlock()
 		return session.status.State == "failed" && session.status.Error != nil
 	}, 5*time.Second, time.Millisecond)
-	for _, updates := range []string{"ifSupported", "none"} {
-		request.Updates = updates
-		opened, openErr := ctrl.openView(testInvocationContext(), "p1", request)
-		require.Empty(t, opened.ViewID)
-		require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(openErr))
-	}
 	select {
 	case <-provider.opens:
-		t.Fatal("failed binding recovery reopened the source")
+		t.Fatal("a failed recovery opened the source")
 	default:
 	}
-	// A later route epoch must not inherit the earlier recovery failure.
-	session.mu.Lock()
-	locked := true
-	t.Cleanup(func() {
-		if locked {
-			session.mu.Unlock()
-		}
-	})
-	ctrl.pluginsMu.Lock()
-	err = ctrl.invalidateSourceRoutesLocked("p1", []string{target.Target.Route.Connection}, false)
-	ctrl.pluginsMu.Unlock()
-	require.NoError(t, err)
-	current = admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
-	request = HostSourceViewRequest{TargetID: current.TargetID, Target: current.Target, Updates: "ifSupported"}
-	_, err = ctrl.openView(testInvocationContext(), "p1", request)
-	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
-	require.Contains(t, err.Error(), "Source binding is being renewed.")
-	session.mu.Unlock()
-	locked = false
+	// Nothing else tries the binding again: the reader that opens the collection next does, for every reader of the session.
+	current := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
+	another := sourceTestOpen(t, ctrl, current)
+	require.Same(t, session, retryTestSession(ctrl, another.ViewID))
 	second := sourceNextOpen(t, provider)
 	sourceSend(second.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", another.ViewID))
 	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
 }
 
@@ -448,13 +421,13 @@ func TestRecoveringSourceKeyPreservesSourceIdentity(t *testing.T) {
 
 func TestSourceStartedRouteInvalidationRestartsView(t *testing.T) {
 	ctrl, events, provider, target := sourceTestFixture(t)
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog := canonicalTestCatalog("p1", "native::Pod")
 		catalog.Types[0].AcquireOnConnect = true
 		catalog.Types[0].DefaultRepresentation = catalog.Types[0].Representations[0].ID
 		catalog.Types[0].Capabilities = append(catalog.Types[0].Capabilities, resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Scope: resourcev2.QueryScope{}, Guarantee: resourcev2.ContinuityBestEffort})
 		return catalog, nil
-	}
+	})
 	interestCtx, err := ctrl.admit(testInvocationContext(), "viewdata.Open", readTarget("p1", target.Target))
 	require.NoError(t, err)
 	interest, err := ctrl.sources.acquire(interestCtx, "p1", target.Target, "ifSupported")
@@ -501,7 +474,7 @@ func TestSourceStartedRouteInvalidationRestartsView(t *testing.T) {
 	default:
 	}
 	ctrl.sources.releaseInterest(interest)
-	endLingers(ctrl)
+	keepNoneIdle(ctrl)
 	select {
 	case <-second.stream.closed:
 	case <-time.After(time.Second):
@@ -586,10 +559,21 @@ func TestSourceCancelledOpenReleasesInterest(t *testing.T) {
 	}
 }
 
+// sourceHold makes the test one reader of a session that it runs itself: the host asks the plugin for nothing that nobody reads.
+func sourceHold(t *testing.T, s *sourceSession) {
+	t.Helper()
+	sc := s.coordinator
+	interest := &sourceInterest{id: "direct-reader", owner: "direct-reader", operation: sourceOpenOperation, target: s.target, ctx: context.WithValue(testInvocationContext(), skipVisualDemandKey{}, true)}
+	require.NoError(t, sc.registerInterest(interest))
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	sc.attachInterestLocked(interest, s)
+}
+
 func sourceDirectTestSession(t *testing.T, opener resourcev2.SourceStreamOpener, mode string) *sourceSession {
 	t.Helper()
 	ctrl, _, _, target := sourceTestFixture(t)
-	_, generation, ctx, cancel, _, err := ctrl.sources.prepare(testInvocationContext(), "p1", target.Target, "ifSupported")
+	_, generation, ctx, cancel, _, err := ctrl.sources.prepare(testInvocationContext(), "p1", target.Target, "ifSupported", nil)
 	require.NoError(t, err)
 	return &sourceSession{coordinator: ctrl.sources, pluginID: "p1", target: target.Target, pluginGeneration: generation, opener: opener, ctx: ctx, cancel: cancel, mode: mode, members: make(map[string]sourceMember), views: make(map[string]*sourceView)}
 }
@@ -682,7 +666,7 @@ func TestSourceStateEventsAggregateAcrossScopes(t *testing.T) {
 		}
 	}
 	ctrl.sources.releaseInterest(interest)
-	endLingers(ctrl)
+	keepNoneIdle(ctrl)
 	assertState(start, "closed")
 }
 

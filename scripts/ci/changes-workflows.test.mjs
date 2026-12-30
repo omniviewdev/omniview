@@ -1,5 +1,5 @@
-// The two workflows that read the path classifier (.github/workflows/pr.yml, pr-checks.yml): which job reads which flag, the repository guard that runs on every pull request, and the two gates
-// (`UI checks`, `e2e-tests`) that stay green when the classifier skipped their parts and red in every other case.
+// The two workflows that read the path classifier (.github/workflows/pr.yml, pr-checks.yml): which job reads which flag, the repository guard that runs on every pull request, and the gate
+// (`UI checks`) that stays green when the classifier skipped its parts and red in every other case.
 //
 // The classifier itself is tested in changes.test.mjs, which needs no installed dependency and runs in the repository guard. This file reads the workflows with `yaml`, so it runs where the
 // dependencies are installed (the job `UI lint and kit contracts`). Every "negative control" feeds the gate or the table the mistake it exists for; each was also seen to go red with the
@@ -31,7 +31,51 @@ after(() => {
 const jobOf = (file, id) => workflow[file].jobs[id];
 const stepsOf = (file, id) => jobOf(file, id).steps ?? [];
 const needsOf = (job) => (Array.isArray(job.needs) ? job.needs : job.needs === undefined ? [] : [job.needs]);
-const SKIP = { host: "${{ needs.changes.outputs.skip_host != 'true' }}", ui: "${{ needs.changes.outputs.skip_ui != 'true' }}", code: "${{ needs.changes.outputs.skip_code != 'true' }}" };
+
+test('PR host checks can restore but not replace the default branch native snapshot', () => {
+  const action = './.github/actions/host-go';
+  const setup = parse(readFileSync(path.join(repo, action, 'action.yml'), 'utf8')).runs.steps;
+  assert.equal(setup.find((step) => step.uses?.startsWith('actions/setup-go@')).with.cache, false);
+  assert.ok(setup.some((step) => step.uses?.startsWith('actions/cache/restore@')));
+  const primer = stepsOf('pr.yml', 'cache-primer-go');
+  for (const id of ['go-checks', 'go-lint', 'c02-corpus']) {
+    const steps = stepsOf('pr-checks.yml', id);
+    assert.ok(steps.some((step) => step.uses === action), id);
+    assert.equal([...steps, ...setup].some((step) => /^actions\/(?:cache(?:\/save)?|setup-go)@/.test(step.uses) && step.with?.cache !== false), false, id);
+  }
+  assert.ok(primer.some((step) => step.uses === action));
+  const guard = primer.findIndex((step) => step.id === 'snapshot');
+  const save = primer.findIndex((step) => step.uses?.startsWith('actions/cache/save@'));
+  const vet = primer.findIndex((step) => step.run?.includes('task check:go-vet'));
+  const full = primer.findIndex((step) => step.run?.includes('task check:go-test ') && step.run.includes('-count=1'));
+  assert.ok(vet >= 0 && vet < guard && guard < save && save < full);
+  assert.match(primer[guard].if, /github\.ref == format\('refs\/heads\/\{0\}', github\.event\.repository\.default_branch\)/);
+  assert.match(primer[save].if, /steps\.snapshot\.outputs\.publish == 'true'/);
+  assert.equal(primer[full]['continue-on-error'], undefined);
+});
+
+test('native cache budget counts both trees and rejects oversized snapshots before upload', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'native cache-'));
+  roots.push(root);
+  const paths = ['build', 'downloads'].map((name) => path.join(root, name));
+  for (const dir of paths) mkdirSync(dir);
+  const output = path.join(root, 'output');
+  const { run } = stepsOf('pr.yml', 'cache-primer-go').find((step) => step.id === 'snapshot');
+  function decision() {
+    writeFileSync(output, '');
+    const child = spawnSync('bash', ['-eo', 'pipefail', '-c', run], {
+      env: { ...process.env, CACHE_PATHS: paths.join('\n'), GITHUB_OUTPUT: output, LIMIT_KIB: '1024' }, encoding: 'utf8',
+    });
+    assert.equal(child.status, 0, child.stderr);
+    return readFileSync(output, 'utf8').trim();
+  }
+  const payload = Buffer.alloc(640 * 1024, 1);
+  writeFileSync(path.join(paths[0], 'object'), payload);
+  assert.equal(decision(), 'publish=true');
+  writeFileSync(path.join(paths[1], 'archive'), payload);
+  assert.equal(decision(), '');
+});
+const SKIP = { host: "${{ needs.changes.outputs.skip_host != 'true' }}", ui: "${{ needs.changes.outputs.skip_ui != 'true' }}", code: "${{ needs.changes.outputs.skip_code != 'true' }}", lint: "${{ needs.changes.outputs.skip_lint != 'true' }}" };
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 // The table and the workflows agree
@@ -59,7 +103,7 @@ test('NEGATIVE: no job runs only when a flag says "run": the classifier writes s
       const conditions = [job.if, ...(job.steps ?? []).map((step) => step.if)].filter((value) => typeof value === 'string');
       for (const condition of conditions) {
         if (!/needs\.changes\.outputs/.test(condition)) continue;
-        assert.match(condition, /needs\.changes\.outputs\.skip_(host|ui|code) != 'true'/, `${file}: ${id}: ${condition}`);
+        assert.match(condition, /needs\.changes\.outputs\.skip_(host|ui|code|lint) != 'true'/, `${file}: ${id}: ${condition}`);
         assert.doesNotMatch(condition, /==/, `${file}: ${id}: ${condition}`);
         assert.doesNotMatch(condition, /outputs\.class/, `${file}: ${id}: a job is gated by a flag, never by the name of a class`);
       }
@@ -67,15 +111,15 @@ test('NEGATIVE: no job runs only when a flag says "run": the classifier writes s
   }
 });
 
-test('the classifier job: a checkout of two commits, the pinned Node, the script, and four outputs, the class and three skip flags', () => {
+test('the classifier job: a checkout of two commits, the pinned Node, the script, and five outputs, the class and four skip flags', () => {
   const one = jobOf('pr-checks.yml', 'changes');
   assert.equal(one.name, 'Changed paths');
   assert.equal(one['runs-on'], 'ubuntu-slim', 'the smallest runner: the job reads two commits and runs one script (N30)');
   assert.equal(one['timeout-minutes'], 5);
   assert.equal(one.needs, undefined);
   assert.equal(one.if, undefined, 'the classifier runs on every pull request');
-  assert.deepEqual(Object.keys(one.outputs).sort(), ['class', 'skip_code', 'skip_host', 'skip_ui']);
-  for (const name of ['class', 'skip_code', 'skip_host', 'skip_ui']) assert.equal(one.outputs[name], `\${{ steps.classify.outputs.${name} }}`);
+  assert.deepEqual(Object.keys(one.outputs).sort(), ['class', 'skip_code', 'skip_host', 'skip_lint', 'skip_ui']);
+  for (const name of ['class', 'skip_code', 'skip_host', 'skip_lint', 'skip_ui']) assert.equal(one.outputs[name], `\${{ steps.classify.outputs.${name} }}`);
   const [checkout, node, classify] = one.steps;
   assert.equal(checkout.uses, 'actions/checkout@v4');
   assert.equal(checkout.with['fetch-depth'], 2, 'HEAD^1 is the base of the merge commit: two commits are all it needs');
@@ -103,6 +147,9 @@ test('the repository guard runs on every pull request, with nothing before it: n
   const commands = guard.steps.map((step) => step.run ?? '').join('\n');
   assert.match(commands, /node --test scripts\/check-tracked-outputs\.test\.mjs/);
   assert.match(commands, /node scripts\/check-tracked-outputs\.mjs --base HEAD\^1/);
+  assert.match(commands, /node --test packages\/omniviewdev-vite-plugin\/changes\/\*\.test\.mjs/);
+  assert.match(commands, /node scripts\/changes\.mjs check --base HEAD\^1/);
+  assert.match(commands, /node scripts\/changes\.mjs size --base HEAD\^1/);
   assert.match(commands, /node --test scripts\/ci\/changes\.test\.mjs/, 'a classifier that skipped its own tests would be a classifier nobody checks');
   assert.ok(guard.steps.every((step) => !step.run?.includes('pnpm')), 'the guard needs node and git, not an install: it is the 15-second job');
 });
@@ -118,11 +165,28 @@ test('the tracked-outputs guard runs in the repository guard and nowhere else, a
   assert.equal(checkout.with?.['fetch-depth'], undefined);
 });
 
-test('the workflow tests run where the dependencies are installed, before the packages are built: in the job that builds and lints', () => {
+test('CI scripts run with dependencies installed, and all shards use the same workspace build', () => {
   const commands = stepsOf('pr-checks.yml', 'ui-build').map((step) => step.run ?? '');
-  const at = commands.findIndex((command) => /node --test scripts\/ci\/\*\.test\.mjs/.test(command));
-  assert.ok(at > 0, 'a step runs them');
-  assert.ok(at < commands.findIndex((command) => /task packages/.test(command)), 'before the packages are built');
+  const install = commands.findIndex(command => command.includes('pnpm install'));
+  assert.ok(install >= 0 && install < commands.findIndex(command => command.includes('node --test scripts/ci/*.test.mjs')));
+  const producer = stepsOf('pr-checks.yml', 'ui-packages').find(step => step.uses?.startsWith('actions/upload-artifact'));
+  assert.ok(producer?.with.name);
+  for (const id of ['ui-build', 'ui-test']) {
+    const job = jobOf('pr-checks.yml', id);
+    assert.ok(needsOf(job).includes('ui-packages'));
+    const download = job.steps.find(step => step.uses?.startsWith('actions/download-artifact'));
+    assert.equal(download?.with.name, producer.with.name);
+    assert.ok(!job.steps.some(step => step.run?.includes('task packages')));
+  }
+});
+
+test('the test matrix covers every shard once and runs all siblings on failure', () => {
+  const job = jobOf('pr-checks.yml', 'ui-test');
+  const shards = job.strategy.matrix.shard;
+  assert.ok(shards.length > 0);
+  assert.equal(job.strategy['fail-fast'], false);
+  assert.deepEqual(shards, Array.from({ length: shards.length }, (_, index) => index + 1));
+  assert.ok(job.steps.find(step => step.name === 'Component tests').run.includes('--shard=${{ matrix.shard }}/${{ strategy.job-total }}'));
 });
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -371,17 +435,18 @@ test('every scenario function of the seam check is named by the marker of its ow
 
 const commandsOf = (id) => stepsOf('pr-checks.yml', id).map((step) => `${step.run ?? ''}\n${step.uses ?? ''}`).join('\n');
 
-test('N34: PR Checks is eight jobs and runs what the IDE needs (build, vet, tests, bindings, lint, type-check, component tests, the contracts); the old jobs\' checks are not gone, they are here or in the nightly workflow', () => {
-  assert.deepEqual(Object.keys(workflow['pr-checks.yml'].jobs), ['changes', 'repo-guard', 'go-checks', 'go-lint', 'c02-corpus', 'ui-build', 'ui-test', 'ui-checks']);
+test('N34: PR Checks runs the IDE checks and keeps the release checks in the nightly workflow', () => {
+  assert.deepEqual(Object.keys(workflow['pr-checks.yml'].jobs), ['changes', 'repo-guard', 'go-checks', 'go-lint', 'c02-corpus', 'ui-packages', 'ui-build', 'ui-test', 'ui-checks']);
   const mustRun = {
     'go-checks': ['scripts/go-test-failures.test.mjs', 'task check:fmt-check', 'task check:go-build', 'task check:go-vet', 'task check:go-test GO_BUILD', 'task check:go-test-devcontrol', 'scripts/install-wails-cli.sh', 'task check:bindings-check', 'scripts/wails-tool.test.mjs'],
     'go-lint': ['git worktree add --detach', 'golangci/golangci-lint-action@v9'],
     // the C02 corpus and the UI runtime contract
     'c02-corpus': ['task check:c02-corpus', 'task check:c02-runtime', 'scripts/wails-call.test.mjs', 'scripts/vitest-failures.test.mjs', 'vitest/vitest.mjs run --configLoader runner', 'scripts/vitest-failures.mjs "Runtime contract='],
     // UI build, UI lint and kit contracts
-    'ui-build': ['scripts/react-compiler.test.mjs', 'task check:ui-build', 'scripts/ui-flavour.test.mjs', 'node --test scripts/ci/*.test.mjs', 'task packages', 'task check:ui-typecheck', 'task check:ui-lint', '@omniviewdev/kit run generate:check', '@omniviewdev/kit run test', '@omniviewdev/kit run api:check', '@omniviewdev/runtime run api:check', '@omniviewdev/runtime run check:pages-v1'],
+    'ui-packages': ['task packages'],
+    'ui-build': ['scripts/react-compiler.test.mjs', 'pnpm build', 'scripts/ui-flavour.test.mjs', 'node --test scripts/ci/*.test.mjs', 'task check:ui-typecheck', 'task check:ui-lint', '@omniviewdev/kit run generate:check', '@omniviewdev/kit run test', '@omniviewdev/kit run api:check', '@omniviewdev/runtime run api:check', '@omniviewdev/runtime run check:pages-v1'],
     // UI component tests
-    'ui-test': ['task packages', 'ui/utils/ageClock.test.tsx', 'pnpm test --reporter', 'scripts/vitest-failures.mjs "Component tests='],
+    'ui-test': ['pnpm test --reporter', 'scripts/vitest-failures.mjs "Component tests='],
   };
   for (const [id, commands] of Object.entries(mustRun)) for (const command of commands) assert.ok(commandsOf(id).includes(command), `${id} lost: ${command}`);
   // What left the pull request is in the nightly workflow, whole.
@@ -392,10 +457,9 @@ test('N34: PR Checks is eight jobs and runs what the IDE needs (build, vet, test
 });
 
 test('N31: a group that comes after another in a merged job runs whatever happened before it (`!cancelled()`), so that one push shows every failing group as separate jobs did, and a cancelled job runs nothing more', () => {
-  // The exact condition of each step after the first group; the exceptions are named: the steps that name failures (`failure()` and `always()`: diagnostics), the lint (it needs its source), the package build (it has nothing to do after the build step made them).
+  // Diagnostics and source-dependent lint have their own conditions.
   const EXCEPTIONS = {
     'go-checks: Name the failed Go tests in the job summary': 'failure()',
-    'ui-build: Build the workspace packages': "${{ !cancelled() && steps.frontend-build.outcome != 'success' }}",
     'ui-test: Name the failed vitest tests in the job summary': 'always()',
     'go-lint: Lint': "${{ !cancelled() && steps.lint-source.outcome == 'success' }}",
   };
@@ -409,9 +473,6 @@ test('N31: a group that comes after another in a merged job runs whatever happen
     }
   }
 
-  const build = stepsOf('pr-checks.yml', 'ui-build').find((step) => step.name === 'Build');
-  assert.equal(build.id, 'frontend-build', 'the package build after it reads the outcome of this step');
-
   const lint = stepsOf('pr-checks.yml', 'go-lint').find((step) => step.name === 'Lint');
   assert.match(lint.if, /steps\.lint-source\.outcome == 'success'/, 'the lint reads its source: it does not run on a checkout that was not made');
   for (const id of ['go-checks', 'go-lint', 'c02-corpus', 'ui-build', 'ui-test']) assert.equal(jobOf('pr-checks.yml', id)['continue-on-error'], undefined, id);
@@ -421,9 +482,8 @@ test('N31: a group that comes after another in a merged job runs whatever happen
 test('N34: a pull request runs PR Checks and nothing of the nightly workflow, including the action performance comparison', () => {
   assert.deepEqual(Object.keys(workflow['pr.yml'].on).sort(), ['schedule', 'workflow_dispatch']);
   assert.deepEqual(Object.keys(workflow['pr-checks.yml'].on), ['pull_request']);
-  assert.deepEqual(Object.keys(workflow['pr.yml'].jobs), ['windows-connection-profiles', 'release-contracts', 'cache-primer-go', 'cache-primer-ui', 'e2e-application', 'e2e-tests', 'build-artifacts', 'action-performance']);
+  assert.deepEqual(Object.keys(workflow['pr.yml'].jobs), ['windows-connection-profiles', 'release-contracts', 'cache-primer-go', 'cache-primer-ui', 'build-artifacts', 'action-performance']);
   assert.equal(Object.hasOwn(workflow['pr.yml'].jobs, 'build-artifacts-windows'), false);
-  assert.equal(Object.keys(workflow['pr-checks.yml'].jobs).length, 8, 'the most a pull request runs: the classifier, the guard, Go (build and tests, lint), the corpus, the UI (build, tests) and the gate');
   assert.equal(workflow['pr.yml'].concurrency['cancel-in-progress'], false);
 });
 

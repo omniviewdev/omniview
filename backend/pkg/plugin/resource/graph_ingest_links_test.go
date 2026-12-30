@@ -24,7 +24,7 @@ import (
 func secondPlugin(t *testing.T, rig *ingestRig, id string, keys []link.KeyField, kinds []link.KindSpec) *scriptedSourceProvider {
 	t.Helper()
 	base := &mockProvider{}
-	base.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	base.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog := canonicalTestCatalog(id, "gadgets")
 		listed := catalog.Types[0]
 		listed.DefaultRepresentation, listed.Environment = "native", ingestTestEnvironment("uid-2")
@@ -32,7 +32,7 @@ func secondPlugin(t *testing.T, rig *ingestRig, id string, keys []link.KeyField,
 		listed.History, listed.Keys = &resourcev2.HistoryPolicy{RecordListings: true}, keys
 		catalog.Types, catalog.KeyKinds = []resourcev2.ResourceType{listed}, kinds
 		return catalog, nil
-	}
+	})
 	provider := &scriptedSourceProvider{mockProvider: base, opens: make(chan scriptedSourceOpen, 16)}
 	registerMockPlugin(rig.ctrl, id, provider)
 	return provider

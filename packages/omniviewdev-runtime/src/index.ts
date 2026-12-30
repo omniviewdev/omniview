@@ -1,59 +1,11 @@
-export * from './context';
-export * from './errors';
-export * from './extensions';
-export * from './hooks';
-export * from './router';
-export * from './types';
-export * from './search';
-export * from './resourceQueryKeys';
-export * from './resourceIcons';
-export * from './settingsEditors';
-export * from './action/types';
-export * from './resource/v2/domain';
-export * from './resource/v2/ancillary';
-export * from './resource/v2/schema';
-export * from './resource/v2/authoring';
-export * from './resource/v2/authoringUnits';
-export * from './resource/v2/authoringSession';
-export * from './resource/v2/value';
-export * from './resource/v2/host';
-export * from './resource/v2/sourceView';
-export type { SourceViewClient, SourceViewSnapshot } from './viewdata/store';
-export { useResolvedResourceTarget } from './hooks/resource/useResolvedResourceTarget';
-// Host-only: the host mounts reads ahead of a page under it. Not on `ui/v2`: a plugin never scopes its own reads.
+// The host's window imports these. A plugin does not import this entry: it builds against `ui/v2`.
+export { PluginContext } from './context/plugins/PluginContext';
+export type { PluginContextType } from './context/plugins/PluginContext';
+export { parseAppError } from './errors/parseAppError';
 export { ResourcePrefetchScope } from './hooks/resource/prefetchScope';
-// For suites that mount connection readiness through this package: the store outlives a test by its linger.
-export { resetConnectionReadinessForTests } from './connection/connectionReadiness';
-export * from './activity';
-export * from './telemetry/frontendSpanSchema';
-export * from './telemetry/frontendSpans';
-export {
-  MetricSourceRef,
-  MetricViewSourceSelection,
-  FiniteMetricDescriptor,
-  ResourceMetricTarget,
-  ResourceMetricPoint,
-  ResourceMetricResult,
-  ResourceMetricsResponse,
-  ResourceMetricsCatalog,
-  MetricDefinition,
-  MetricOwnerCatalog,
-  MetricScopeField,
-  MetricDefinitionOverride,
-  MetricFieldBinding,
-  MetricFieldTransform,
-  MetricBinding,
-  MetricSourceDefaults,
-  ProviderConnection,
-  ProviderConnectionInput,
-  MetricDataSource,
-  MetricValidationIssue,
-  MetricValidationResult,
-  MetricDiscoveryRequest,
-  MetricDiscoveryResult,
-  MetricsObservationSpec,
-  MetricsObservationSnapshot,
-  OpenMetricsObservationRequest,
-  MetricViewPreferences,
-  ResourceMetricsCatalogRequest,
-} from './models';
+export { ActivityProvider, activityClient, useActivities } from './activity';
+export type { ActivityRecord } from './activity';
+export { LiveSignalsScope } from './signals/live';
+export type { LiveCadence, LiveSignalsScopeProps } from './signals/live';
+export type { NotificationOptions } from './activity/types';
+export { valueToJSONText } from './resource/v2/value';

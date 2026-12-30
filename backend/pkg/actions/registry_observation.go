@@ -2,7 +2,10 @@ package actions
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"time"
 
@@ -19,6 +22,23 @@ type ActionObservation struct {
 	revision    *descriptorEvidence
 	requestHash string
 }
+
+// Lifetime is the lifetime of the plugin instance that the advertisement came from, as a context that only says when it ends (no
+// values, no access to the provider). It is nil for an observation that has none. A holder that waits on the person's answer ends
+// with it: a plugin replaced under the same ids is not the one that was asked about.
+func (o ActionObservation) Lifetime() context.Context {
+	if o.key.stamp.Generation == nil {
+		return nil
+	}
+	return lifetimeOnly{o.key.stamp.Generation}
+}
+
+type lifetimeOnly struct{ source context.Context }
+
+func (l lifetimeOnly) Deadline() (time.Time, bool) { return l.source.Deadline() }
+func (l lifetimeOnly) Done() <-chan struct{}       { return l.source.Done() }
+func (l lifetimeOnly) Err() error                  { return l.source.Err() }
+func (lifetimeOnly) Value(any) any                 { return nil }
 
 type actionObservationContextKey struct{}
 
@@ -54,7 +74,8 @@ type descriptorEvidenceSlot struct {
 }
 
 type descriptorRead struct {
-	key      descriptorEvidenceKey
+	key descriptorEvidenceKey
+	// slot is the entry the read began with, and revision what it held then, nil if it had no answer.
 	slot     *descriptorEvidenceSlot
 	revision *descriptorEvidence
 }
@@ -72,13 +93,40 @@ func (r *Registry) readDescriptorEvidence(ctx context.Context, source Source, pr
 		return read, err
 	}
 	read.version = r.beginDescriptorRead(key)
-	list, reset, err := fetchActionDescriptors(ctx, source, provider, key.route, key.typ, catalog)
-	read.list, read.reset = list, reset
-	if err != nil {
-		return read, err
-	}
-	read.fingerprints, err = fingerprintDescriptors(list)
+	var err error
+	read.list, read.fingerprints, read.reset, err = r.answerDescriptors(ctx, source, provider, key, catalog)
 	return read, err
+}
+
+// answerDescriptors asks the provider for the descriptors of key and fingerprints an answer that is a valid advertisement.
+// One that cannot then be held to the route (the source moved, or the caller gave up) is given to no one, and is still
+// compared with the evidence, which rule 4 (publishDescriptorReadLocked) only removes.
+func (r *Registry) answerDescriptors(
+	ctx context.Context, source Source, provider resourcev2.ActionCatalog, key descriptorEvidenceKey, catalog Catalog,
+) ([]sdkaction.Descriptor, map[string]actionEvidence, bool, error) {
+	list, reset, err := askActionDescriptors(ctx, provider, key.route, key.typ, catalog, r.log)
+	if err != nil {
+		return nil, nil, reset, err
+	}
+	fingerprints, err := fingerprintDescriptors(list)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	if err = verifyActionCatalog(ctx, source, key.route, catalog); err != nil {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.removeContradictedLocked(key, fingerprints)
+		return nil, nil, false, err
+	}
+	return list, fingerprints, false, nil
+}
+
+// removeContradictedLocked is rule 4 for an answer that is recorded nowhere: an entry of key that holds another answer is
+// removed. An entry with no answer yet holds nothing to compare with.
+func (r *Registry) removeContradictedLocked(key descriptorEvidenceKey, fingerprints map[string]actionEvidence) {
+	if slot := r.observations[key]; slot != nil && slot.revision != nil && !sameDescriptorEvidence(slot.revision, fingerprints) {
+		delete(r.observations, key)
+	}
 }
 
 // observeDescriptors records uncached reads, without letting those views warm
@@ -90,7 +138,7 @@ func (r *Registry) observeDescriptors(ctx context.Context, source Source, provid
 	defer r.mu.Unlock()
 	if err != nil {
 		if read.reset {
-			r.retireDescriptorReadLocked(read.version)
+			r.retireEvidenceLocked(key)
 		}
 		return nil, ActionObservation{}, err
 	}
@@ -130,19 +178,38 @@ func fingerprintDescriptors(list []sdkaction.Descriptor) (map[string]actionEvide
 	return fingerprints, nil
 }
 
-// A late response cannot replace a newer observation. An identical validated
-// read can join the current revision; unchanged IDs retain their own epochs
-// even when another action changes.
+// What a read of the descriptors of a type does to the evidence when it ends. A read is a recording one (a discovery that
+// observes, the read of a run's plan) or a listing, which records nothing; a plan that its provider rejects has met a reset
+// too. The rules fail closed: a reset or a removal ends approvals, and the person is asked again.
+//
+//  1. Its result equals the entry: nothing changes.
+//  2. There is no entry: a recording read records, a listing does nothing.
+//  3. Its result differs from the entry, and it is a recording read that saw this revision of the entry when it began: it
+//     advances the entry, and the approvals of the actions that did not change stand.
+//  4. Its result differs from the entry in any other case (another revision, or an entry made after the read began): the
+//     entry is removed. A recording read is refused. A listing records nothing, so its answer is safe and is given.
+//  5. It met a provider reset: the evidence of the whole route under the read's source stamp is retired, always. A reset
+//     under an old stamp retires nothing that is current.
+//
+// A recording read makes its entry when it begins, and an entry with no answer yet is no entry to compare with. A recording
+// read whose entry is gone when it ends records nothing and is refused: what it began with was retired or removed.
+//
+// An answer that may not be recorded (its flight was retired, its route catalog replaced, or it could not be held to the
+// route once it was there) is compared all the same: what it contradicts is removed.
+//
+// Unchanged IDs retain their own epochs even when another action changes.
 func (r *Registry) publishDescriptorReadLocked(read descriptorRead, fingerprints map[string]actionEvidence, now time.Time) (ActionObservation, error) {
-	if r.observations[read.key] != read.slot {
+	slot := r.observations[read.key]
+	// An empty entry that is not the read's own was made after what it began with was gone.
+	if slot == nil || slot.revision == nil && slot != read.slot {
 		return ActionObservation{}, errRegistryChanged
 	}
-	slot := read.slot
 	if sameDescriptorEvidence(slot.revision, fingerprints) {
 		slot.seen = now
 		return ActionObservation{registry: r, key: read.key, revision: slot.revision, requestHash: ""}, nil
 	}
 	if slot.revision != read.revision {
+		delete(r.observations, read.key)
 		return ActionObservation{}, errRegistryChanged
 	}
 	r.version++
@@ -186,10 +253,14 @@ func (o ActionObservation) currentLocked(id string) bool {
 	return slot.revision.byID[id].epoch == o.revision.byID[id].epoch
 }
 
-func (o ActionObservation) listCurrent() bool {
+func (o ActionObservation) listCurrent() bool { return o.current("") }
+
+// current says whether the shared descriptor evidence of the action id (of the whole list, for ""), which this observation was
+// read from, is still the registry's: no window has replaced or retired it since.
+func (o ActionObservation) current(id string) bool {
 	o.registry.mu.Lock()
 	defer o.registry.mu.Unlock()
-	return o.currentLocked("")
+	return o.currentLocked(id)
 }
 
 func (o ActionObservation) checkAgainst(actual ActionObservation, id string) error {
@@ -214,12 +285,23 @@ func (o ActionObservation) checkAgainst(actual ActionObservation, id string) err
 // descriptor passed to the provider as well as the registry's declaration.
 // The host assigns an operation ID only after recording the previewed run.
 func (r *Registry) previewRequestHash(request resourcev2.ActionRequest) (string, error) {
-	request.OperationID = ""
+	// Neither is of what was asked: the host adds the revision of the first dry run between the two.
+	request.OperationID, request.ExpectedRevision = "", nil
 	encoded, err := request.MarshalJSON()
 	if err != nil {
 		return "", err
 	}
-	return r.previewKey().hash(encoded), nil
+	mac := hmac.New(sha256.New, r.previewKey())
+	_, _ = mac.Write(encoded)
+	var sum [sha256.Size]byte
+	return hex.EncodeToString(mac.Sum(sum[:0])), nil
+}
+
+func newPreviewKey() []byte {
+	key := make([]byte, sha256.Size)
+	// crypto/rand.Read fills the key or terminates the process.
+	_, _ = rand.Read(key)
+	return key
 }
 
 func (o ActionObservation) checkRequest(input resourcev2.ActionRequest) error {
@@ -248,11 +330,5 @@ func (r *Registry) retireEvidenceLocked(key descriptorEvidenceKey) {
 		if other.plugin == key.plugin && other.route == key.route && other.stamp == key.stamp {
 			delete(r.observations, other)
 		}
-	}
-}
-
-func (r *Registry) retireDescriptorReadLocked(read descriptorRead) {
-	if slot := r.observations[read.key]; slot == read.slot && slot.revision == read.revision {
-		r.retireEvidenceLocked(read.key)
 	}
 }

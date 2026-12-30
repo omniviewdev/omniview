@@ -33,6 +33,18 @@ export class AvailablePlugin {
     "update_available": boolean;
 
     /**
+     * ChannelBuilds are the newest builds of the feature channels of a plugin with no stable release, which has no LatestVer.
+     */
+    "channel_builds"?: ChannelBuild[];
+
+    /**
+     * GroupNames, OfferedUntil and Unavailable are set only for a plugin shared with the person.
+     */
+    "group_names"?: string[];
+    "offered_until"?: string;
+    "unavailable"?: string;
+
+    /**
      * Capabilities are declarations of the latest compatible release. Nil means unrecorded.
      */
     "capabilities": string[] | null;
@@ -109,87 +121,59 @@ export class AvailablePlugin {
      */
     static createFrom($$source: any = {}): AvailablePlugin {
         const $$createField5_0 = $$createType0;
-        const $$createField21_0 = $$createType1;
-        const $$createField22_0 = $$createType3;
+        const $$createField21_0 = $$createType2;
+        const $$createField22_0 = $$createType0;
+        const $$createField25_0 = $$createType3;
+        const $$createField26_0 = $$createType5;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("tags" in $$parsedSource) {
             $$parsedSource["tags"] = $$createField5_0($$parsedSource["tags"]);
         }
+        if ("channel_builds" in $$parsedSource) {
+            $$parsedSource["channel_builds"] = $$createField21_0($$parsedSource["channel_builds"]);
+        }
+        if ("group_names" in $$parsedSource) {
+            $$parsedSource["group_names"] = $$createField22_0($$parsedSource["group_names"]);
+        }
         if ("capabilities" in $$parsedSource) {
-            $$parsedSource["capabilities"] = $$createField21_0($$parsedSource["capabilities"]);
+            $$parsedSource["capabilities"] = $$createField25_0($$parsedSource["capabilities"]);
         }
         if ("theme_summary" in $$parsedSource) {
-            $$parsedSource["theme_summary"] = $$createField22_0($$parsedSource["theme_summary"]);
+            $$parsedSource["theme_summary"] = $$createField26_0($$parsedSource["theme_summary"]);
         }
         return new AvailablePlugin($$parsedSource as Partial<AvailablePlugin>);
     }
 }
 
 /**
- * DailyStat is a single day's download count.
+ * ChannelBuild is the newest build of a feature channel that this host may run.
  */
-export class DailyStat {
-    "date": string;
-    "count": number;
+export class ChannelBuild {
+    "channel": string;
+    "version": string;
+    "published_at": string;
 
-    /** Creates a new DailyStat instance. */
-    constructor($$source: Partial<DailyStat> = {}) {
-        if (!("date" in $$source)) {
-            this["date"] = "";
+    /** Creates a new ChannelBuild instance. */
+    constructor($$source: Partial<ChannelBuild> = {}) {
+        if (!("channel" in $$source)) {
+            this["channel"] = "";
         }
-        if (!("count" in $$source)) {
-            this["count"] = 0;
+        if (!("version" in $$source)) {
+            this["version"] = "";
+        }
+        if (!("published_at" in $$source)) {
+            this["published_at"] = "";
         }
 
         Object.assign(this, $$source);
     }
 
     /**
-     * Creates a new DailyStat instance from a string or object.
+     * Creates a new ChannelBuild instance from a string or object.
      */
-    static createFrom($$source: any = {}): DailyStat {
+    static createFrom($$source: any = {}): ChannelBuild {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new DailyStat($$parsedSource as Partial<DailyStat>);
-    }
-}
-
-/**
- * DownloadStats holds plugin download statistics.
- */
-export class DownloadStats {
-    "total": number;
-    "last_month": number;
-    "last_week": number;
-    "daily_stats": DailyStat[];
-
-    /** Creates a new DownloadStats instance. */
-    constructor($$source: Partial<DownloadStats> = {}) {
-        if (!("total" in $$source)) {
-            this["total"] = 0;
-        }
-        if (!("last_month" in $$source)) {
-            this["last_month"] = 0;
-        }
-        if (!("last_week" in $$source)) {
-            this["last_week"] = 0;
-        }
-        if (!("daily_stats" in $$source)) {
-            this["daily_stats"] = [];
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new DownloadStats instance from a string or object.
-     */
-    static createFrom($$source: any = {}): DownloadStats {
-        const $$createField3_0 = $$createType5;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("daily_stats" in $$parsedSource) {
-            $$parsedSource["daily_stats"] = $$createField3_0($$parsedSource["daily_stats"]);
-        }
-        return new DownloadStats($$parsedSource as Partial<DownloadStats>);
+        return new ChannelBuild($$parsedSource as Partial<ChannelBuild>);
     }
 }
 
@@ -423,8 +407,24 @@ export class VersionInfo {
     "discovery_supported": boolean;
     "artifact_size": number;
     "artifact_checksum": string;
+
+    /**
+     * NoVersionYet is set where the release is of the plugin format before this host's, so that no earlier one fits either: it is what a page says of the
+     * plugin, and CompatibilityReason why.
+     */
+    "no_version_yet"?: string;
     "platform_available"?: boolean | null;
     "registry_source": string;
+
+    /**
+     * TestNotes says what the testers of a shared build should try.
+     */
+    "test_notes"?: string;
+
+    /**
+     * Release is the release as data (schema omniview.release/v1), as its publisher sent it: JSON that only its reader takes apart. Empty means none.
+     */
+    "release"?: string;
 
     /** Creates a new VersionInfo instance. */
     constructor($$source: Partial<VersionInfo> = {}) {
@@ -478,7 +478,7 @@ export class VersionInfo {
      * Creates a new VersionInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): VersionInfo {
-        const $$createField6_0 = $$createType1;
+        const $$createField6_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("capabilities" in $$parsedSource) {
             $$parsedSource["capabilities"] = $$createField6_0($$parsedSource["capabilities"]);
@@ -489,11 +489,11 @@ export class VersionInfo {
 
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
-const $$createType1 = $Create.Nullable($$createType0);
-const $$createType2 = ThemeSummary.createFrom;
-const $$createType3 = $Create.Nullable($$createType2);
-const $$createType4 = DailyStat.createFrom;
-const $$createType5 = $Create.Array($$createType4);
+const $$createType1 = ChannelBuild.createFrom;
+const $$createType2 = $Create.Array($$createType1);
+const $$createType3 = $Create.Nullable($$createType0);
+const $$createType4 = ThemeSummary.createFrom;
+const $$createType5 = $Create.Nullable($$createType4);
 const $$createType6 = ThemeVariant.createFrom;
 const $$createType7 = $Create.Array($$createType6);
 const $$createType8 = ThemeFamily.createFrom;

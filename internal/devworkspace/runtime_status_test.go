@@ -261,7 +261,10 @@ func TestSourceReloadRejectsMissingOrReplacedReportedHost(t *testing.T) {
 	replaced.Process.StartIdentity = "replacement"
 	foreign := connected
 	foreign.InstanceID = "other"
-	for _, reported := range []*devcontract.InstanceDescriptor{nil, &replaced, &foreign} {
+	rebound := connected
+	otherURL := "http://127.0.0.1:31002"
+	rebound.Endpoints.Vite = &otherURL
+	for _, reported := range []*devcontract.InstanceDescriptor{nil, &replaced, &foreign, &rebound} {
 		err := sourceReloadHostReady(connected, reported)
 		var failure *devcontract.Error
 		if !errors.As(err, &failure) || failure.Code != "stale_target" {

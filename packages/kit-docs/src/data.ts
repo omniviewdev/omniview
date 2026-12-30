@@ -8,7 +8,10 @@ export type Loaded<T> = { data: T } | { error: true };
  * The JSON at `url`, once it is there: `undefined` while it is on its way (and for no `url`), and never what an earlier `url` gave.
  * `fresh` asks the browser to check with the host whether its copy is still the latest, for the file that every other URL is read from.
  */
-export function useJSON<T>(url: string | undefined, { fresh = false }: { fresh?: boolean } = {}): Loaded<T> | undefined {
+export function useJSON<T>(
+  url: string | undefined,
+  { fresh = false }: { fresh?: boolean } = {},
+): Loaded<T> | undefined {
   const [result, setResult] = useState<{ url: string; loaded: Loaded<T> }>();
   useEffect(() => {
     if (!url) return;
@@ -19,8 +22,12 @@ export function useJSON<T>(url: string | undefined, { fresh = false }: { fresh?:
         return response.json() as Promise<T>;
       })
       .then(
-        (data) => { if (!controller.signal.aborted) setResult({ url, loaded: { data } }); },
-        () => { if (!controller.signal.aborted) setResult({ url, loaded: { error: true } }); },
+        (data) => {
+          if (!controller.signal.aborted) setResult({ url, loaded: { data } });
+        },
+        () => {
+          if (!controller.signal.aborted) setResult({ url, loaded: { error: true } });
+        },
       );
     return () => controller.abort();
   }, [url, fresh]);
@@ -42,4 +49,5 @@ export function usePageData<T>(file: string | undefined, revision: string): Load
 }
 
 /** What a part's page shows beyond the sidebar's entry: its examples, props, tokens and advice. */
-export const usePartFile = (part: string | undefined, revision: string) => usePageData<PartFile>(part && `parts/${part}.json`, revision);
+export const usePartFile = (part: string | undefined, revision: string) =>
+  usePageData<PartFile>(part && `parts/${part}.json`, revision);

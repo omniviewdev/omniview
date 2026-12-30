@@ -22,6 +22,7 @@ const (
 	actionPolicySpan     = "resource.action.policy"
 	actionDispatchSpan   = "resource.action.dispatch"
 	actionPreviewSpan    = "resource.action.preview"
+	actionAccessSpan     = "resource.action.access"
 	actionFirstEventSpan = "resource.action.first_event"
 	actionRecordSpan     = "resource.action.record"
 )
@@ -32,6 +33,15 @@ func resourceTracer() trace.Tracer { return otel.Tracer(resourceTraceScope) }
 // identity for the RPC without starting the run's resolve and policy stages.
 func (h *Hub) startPreview(ctx context.Context) (context.Context, trace.Span) {
 	ctx, span := h.tracer.Start(ctx, actionPreviewSpan)
+	if span.IsRecording() {
+		ctx = trace.ContextWithSpanContext(ctx, span.SpanContext())
+	}
+	return ctx, span
+}
+
+// A provider access question has one span, with no target, action id or provider text.
+func (h *Hub) startAccess(ctx context.Context) (context.Context, trace.Span) {
+	ctx, span := h.tracer.Start(ctx, actionAccessSpan)
 	if span.IsRecording() {
 		ctx = trace.ContextWithSpanContext(ctx, span.SpanContext())
 	}
@@ -145,15 +155,21 @@ type actionDiagnostic struct {
 	observationDone  chan struct{}
 }
 
-func (h *Hub) beginActionDiagnostic(ctx context.Context, name, pluginID string, request resourcev2.ActionRequest) (context.Context, *actionDiagnostic) {
-	return h.startActionDiagnostic(ctx, name, actionTarget(pluginID, request))
+// beginActionDiagnostic starts the diagnostic of a run of the request. A request whose target is not valid starts nothing and is refused, before any admission.
+func (h *Hub) beginActionDiagnostic(ctx context.Context, name, pluginID string, request resourcev2.ActionRequest) (context.Context, *actionDiagnostic, error) {
+	target, err := RunTarget(pluginID, request)
+	if err != nil {
+		return ctx, nil, err
+	}
+	ctx, diagnostic := h.startActionDiagnostic(ctx, name, target)
+	return ctx, diagnostic, nil
 }
 
 func (h *Hub) startActionDiagnostic(ctx context.Context, name string, target invocation.Target) (context.Context, *actionDiagnostic) {
 	ctx, span := h.tracer.Start(ctx, name)
 	d := &actionDiagnostic{host: h.host, target: target, span: span, traceStageFilter: h.traceStageFilter, observationDone: nil}
 	if span.IsRecording() {
-		span.SetAttributes(attribute.String("plugin_id", d.target.Provider), attribute.String("connection_id", d.target.Connection), attribute.String("resource_type", d.target.ResourceType), attribute.String("resource_id", d.target.Object), attribute.String("action", d.target.Action))
+		span.SetAttributes(attribute.String("plugin_id", d.target.Provider), telemetryutil.ConnectionID(d.target.Connection), attribute.String("resource_type", d.target.ResourceType), attribute.String("action", d.target.Action))
 	}
 	return context.WithValue(ctx, actionDiagnosticKey{}, d), d
 }

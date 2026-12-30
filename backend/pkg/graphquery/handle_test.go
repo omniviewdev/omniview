@@ -208,12 +208,38 @@ func TestTheHandlesOfAPluginProcessDoNotOutliveItsPrincipal(t *testing.T) {
 	assert.Equal(t, "NOT_FOUND", codeOf(err))
 }
 
+func TestPluginHandleExhaustionAndRetirementAreLocalToTheHolder(t *testing.T) {
+	w := newAnchorWorld(t, false)
+	before, a := admittedAs(t, invocation.ForPlugin("acme"), OperationFind)
+	after, b := admittedAs(t, invocation.ForPlugin("acme"), OperationFind)
+	find := FindRequest{Target: Target{PluginID: "acme", Route: resourcev2.AccessRoute{Connection: "a1"}}, Type: "gadgets"}
+	first, err := w.hub.Find(before, a, find)
+	require.NoError(t, err)
+	require.NotEmpty(t, first.Matches)
+	handle := first.Matches[0].Resource.Handle
+	w.hub.handleKey(a, false).counter.Store(math.MaxUint32)
+	_, err = w.hub.Find(before, a, find)
+	require.Error(t, err)
+	assert.Equal(t, "RESOURCE_LIMIT", codeOf(err))
+	_, err = w.hub.OpenHandle(before, a, handle)
+	require.NoError(t, err, "the exhausted holder may still read an issued handle")
+	second, err := w.hub.Find(after, b, find)
+	require.NoError(t, err, "a new generation can still issue handles")
+	upkeep := &Upkeep{registry: w.hub.watches}
+	upkeep.RetireOwner(a.Holder())
+	_, err = w.hub.OpenHandle(before, a, handle)
+	require.Error(t, err, "even the original principal cannot open a retired handle")
+	assert.Equal(t, "NOT_FOUND", codeOf(err))
+	require.NotEmpty(t, second.Matches)
+	_, err = w.hub.OpenHandle(after, b, second.Matches[0].Resource.Handle)
+	require.NoError(t, err, "retiring a generation leaves the next one's keys alone")
+}
+
 func TestAResourceThatIsGoneIsNotFoundAsAHandleThatDoesNotOpenIs(t *testing.T) {
 	w := newAnchorWorld(t, false)
 	ctx, principal := admittedAs(t, w.ui("acme"), OperationHistory)
-	bound := handleBinding(principal)
 	gone := w.gadget("gadget-9")
-	handle, err := w.hub.handles.seal(&gone, &bound, false)
+	handle, err := w.hub.handleKey(principal, true).seal(&gone, false)
 	require.NoError(t, err)
 
 	target, err := w.hub.OpenHandle(ctx, principal, handle)
@@ -230,28 +256,34 @@ func TestAResourceThatIsGoneIsNotFoundAsAHandleThatDoesNotOpenIs(t *testing.T) {
 func TestTwoHandlesOfOneResourceAreNeverEqualAndHoldNothingInClear(t *testing.T) {
 	w := newAnchorWorld(t, false)
 	principal := w.ui("acme").Principal()
-	bound := handleBinding(principal)
+	key := w.hub.handleKey(principal, true)
 	target := w.gadget("gadget-1")
-	for i := range 2_000 {
-		handle, err := w.hub.handles.seal(&target, &bound, false)
+	other := w.hub.handleKey(invocation.ForPlugin("other").Principal(), true)
+	seen := make(map[string]bool)
+	for i := range 4 {
+		_, err := other.seal(&target, true)
+		require.NoError(t, err)
+		handle, err := key.seal(&target, false)
 		require.NoError(t, err)
 		raw, err := cursorEncoding.DecodeString(string(handle))
 		require.NoError(t, err)
-		// The entire unencrypted header is the nonce. Check its layout, not substrings of random ciphertext.
-		var nonce [sealedNonceBytes]byte
-		binary.BigEndian.PutUint64(nonce[sealedNonceBytes-8:], uint64(i+1))
-		require.Equal(t, nonce[:], raw[:sealedNonceBytes])
-		opened, ok := w.hub.handles.open(handle, &bound)
+		nonce := raw[:sealedNonceBytes]
+		require.False(t, seen[string(nonce)], "every answer has its own nonce")
+		seen[string(nonce)] = true
+		var shared [sealedNonceBytes]byte
+		binary.BigEndian.PutUint64(shared[sealedNonceBytes-8:], uint64(2*(i+1)))
+		assert.NotEqual(t, shared[:], nonce, "the clear header must not count another holder's answers")
+		opened, ok := key.open(handle)
 		require.True(t, ok)
 		require.Equal(t, target, opened)
 	}
-	w.hub.handles.counter.Store(math.MaxUint64 - 1)
-	last, err := w.hub.handles.seal(&target, &bound, false)
+	key.counter.Store(math.MaxUint32 - 1)
+	last, err := key.seal(&target, false)
 	require.NoError(t, err)
 	require.NotEmpty(t, last)
 	for range 2 {
-		handle, sealErr := w.hub.handles.seal(&target, &bound, false)
-		require.Error(t, sealErr, "the counter must never wrap and reuse a nonce")
+		handle, sealErr := key.seal(&target, false)
+		require.Error(t, sealErr, "a GCM key must not exceed its random nonce limit")
 		assert.Empty(t, handle)
 	}
 }
@@ -282,7 +314,7 @@ func TestAHandleAndACursorAreSealedWithKeysOfTheirOwn(t *testing.T) {
 	ctx, principal := admittedAs(t, w.ui("acme"), OperationNeighbourhood)
 	bound := handleBinding(principal)
 	target := w.gadget("gadget-1")
-	handle, err := w.hub.handles.seal(&target, &bound, false)
+	handle, err := w.hub.handleKey(principal, true).seal(&target, false)
 	require.NoError(t, err)
 
 	_, openedAsCursor := w.hub.cursors.open(string(handle), &bound)
@@ -296,7 +328,7 @@ func TestAHandleAndACursorAreSealedWithKeysOfTheirOwn(t *testing.T) {
 
 func TestAHandleHoldsAResourceOfTheLargestSizeAndRefusesOneThatIsLarger(t *testing.T) {
 	w := newAnchorWorld(t, false)
-	bound := handleBinding(w.ui("acme").Principal())
+	key := w.hub.handleKey(w.ui("acme").Principal(), true)
 	large := func(size int) Target {
 		text := strings.Repeat("x", size)
 		incarnation := text
@@ -306,15 +338,15 @@ func TestAHandleHoldsAResourceOfTheLargestSizeAndRefusesOneThatIsLarger(t *testi
 	}
 
 	largest := large(512)
-	handle, err := w.hub.handles.seal(&largest, &bound, false)
+	handle, err := key.seal(&largest, false)
 	require.NoError(t, err)
 	assert.LessOrEqual(t, len(handle), MaxHandleBytes)
-	opened, ok := w.hub.handles.open(handle, &bound)
+	opened, ok := key.open(handle)
 	require.True(t, ok)
 	assert.Equal(t, largest, opened)
 
 	tooLarge := large(maxHandlePlain)
-	_, err = w.hub.handles.seal(&tooLarge, &bound, false)
+	_, err = key.seal(&tooLarge, false)
 	require.Error(t, err)
 	assert.Equal(t, "INTERNAL", codeOf(err))
 }
@@ -359,11 +391,10 @@ func FuzzOpenHandle(f *testing.F) {
 	hub, _ := New(Config{Reader: nil, Policy: access.New(accesstest.NewSources()), Admit: nil, Gate: &scriptedGate{}, Depth: func() int { return 2 }, Report: &recordedFailures{}})
 	window := invocation.ForWindow(nil, "", nil).Principal()
 	ctx, principal := admittedAs(f, invocation.ForPluginUI("acme", window), OperationNeighbourhood)
-	bound := handleBinding(principal)
 	target := Target{PluginID: "acme", Route: resourcev2.AccessRoute{Connection: "a1"}, Reference: &resourcev2.ResourceReference{
 		Address: resourcev2.ResourceAddress{Provider: "acme", Authority: "a", Type: "gadgets", Scope: []resourcev2.ScopeEntry{}, ID: "gadget-1"}, Incarnation: nil,
 	}}
-	sealed, err := hub.handles.seal(&target, &bound, false)
+	sealed, err := hub.handleKey(principal, true).seal(&target, false)
 	require.NoError(f, err)
 	f.Add(string(sealed))
 	for _, seed := range forgeriesOf(sealed) {
@@ -385,7 +416,7 @@ func FuzzOpenHandle(f *testing.F) {
 func BenchmarkHandles(b *testing.B) {
 	hub, _ := New(Config{Reader: nil, Policy: access.New(accesstest.NewSources()), Admit: nil, Gate: &scriptedGate{}, Depth: func() int { return 2 }, Report: &recordedFailures{}})
 	principal := invocation.ForPlugin("acme").Principal()
-	bound := handleBinding(principal)
+	key := hub.handleKey(principal, true)
 	incarnation := "7f1c2a9e-5a4b-4e0a-9c1d-3b6e8f2a4d10"
 	target := Target{PluginID: "acme", Route: resourcev2.AccessRoute{Connection: "a1"}, Reference: &resourcev2.ResourceReference{
 		Address: resourcev2.ResourceAddress{
@@ -393,14 +424,14 @@ func BenchmarkHandles(b *testing.B) {
 		},
 		Incarnation: &incarnation,
 	}}
-	sample, err := hub.handles.seal(&target, &bound, false)
+	sample, err := key.seal(&target, false)
 	require.NoError(b, err)
 
 	b.Run("seal", func(b *testing.B) {
 		b.ReportAllocs()
 		b.ReportMetric(float64(len(sample)), "chars/handle")
 		for range b.N {
-			if _, sealErr := hub.handles.seal(&target, &bound, false); sealErr != nil {
+			if _, sealErr := key.seal(&target, false); sealErr != nil {
 				b.Fatal(sealErr)
 			}
 		}
@@ -408,7 +439,7 @@ func BenchmarkHandles(b *testing.B) {
 	b.Run("open", func(b *testing.B) {
 		b.ReportAllocs()
 		for range b.N {
-			if _, opened := hub.handles.open(sample, &bound); !opened {
+			if _, opened := key.open(sample); !opened {
 				b.Fatal("a handle did not open")
 			}
 		}

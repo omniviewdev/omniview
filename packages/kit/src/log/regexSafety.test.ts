@@ -49,12 +49,9 @@ describe('compileSearchPattern', () => {
     expect(compileSearchPattern('[unclosed', { isRegex: true, caseSensitive: false })).toBeNull();
   });
 
-  it.each(['.*', 'a?', 'foo|'])(
-    'returns null for empty-match pattern "%s"',
-    (query) => {
-      expect(compileSearchPattern(query, { isRegex: true, caseSensitive: false })).toBeNull();
-    },
-  );
+  it.each(['.*', 'a?', 'foo|'])('returns null for empty-match pattern "%s"', (query) => {
+    expect(compileSearchPattern(query, { isRegex: true, caseSensitive: false })).toBeNull();
+  });
 
   it('has the global flag set', () => {
     const pattern = compileSearchPattern('test', { isRegex: false, caseSensitive: false });
@@ -65,8 +62,12 @@ describe('compileSearchPattern', () => {
   // 50,000 characters). The compile is inside the `try`, and so is the test of the empty string, which is what compiles the pattern for the first time in some engines.
   it('returns null for a literal too large for the engine to compile, and does not throw', () => {
     for (const isRegex of [false, true]) {
-      expect(() => compileSearchPattern('x'.repeat(200_000), { isRegex, caseSensitive: false })).not.toThrow();
-      expect(compileSearchPattern('x'.repeat(200_000), { isRegex, caseSensitive: false })).toBeNull();
+      expect(() =>
+        compileSearchPattern('x'.repeat(200_000), { isRegex, caseSensitive: false }),
+      ).not.toThrow();
+      expect(
+        compileSearchPattern('x'.repeat(200_000), { isRegex, caseSensitive: false }),
+      ).toBeNull();
     }
   });
 });
@@ -141,17 +142,19 @@ describe('compileSearchPattern: the guard against catastrophic backtracking', ()
     String.raw`[\]](a+)+`,
     String.raw`\\(a+)+`,
     String.raw`[\\](a+)+`,
-  ])('reads a class and an escape as the engine does, so no group is hidden by one: %s', (query) => {
-    expect(compileSearchPattern(query, regex)).toBeNull();
-  });
+  ])(
+    'reads a class and an escape as the engine does, so no group is hidden by one: %s',
+    (query) => {
+      expect(compileSearchPattern(query, regex)).toBeNull();
+    },
+  );
 
-  it.each([
-    String.raw`[\](a+)+]`,
-    String.raw`\(a+\)+`,
-    String.raw`[(a+)]+`,
-  ])('and sees no group where the engine sees none: %s', (query) => {
-    expect(compileSearchPattern(query, regex)).not.toBeNull();
-  });
+  it.each([String.raw`[\](a+)+]`, String.raw`\(a+\)+`, String.raw`[(a+)]+`])(
+    'and sees no group where the engine sees none: %s',
+    (query) => {
+      expect(compileSearchPattern(query, regex)).not.toBeNull();
+    },
+  );
 
   it.each([
     String.raw`attempt [34]\)`,
@@ -177,9 +180,12 @@ describe('compileSearchPattern: the guard against catastrophic backtracking', ()
     String.raw`(\d{1,3}\.){3}\d{1,3}`,
     String.raw`(?=.*foo)(?=.*bar)`,
     String.raw`(ab)*c`,
-  ])('compiles a group that holds only bounded repeats, or is repeated at most once, or is not the one repeated: %s', (query) => {
-    expect(compileSearchPattern(query, regex)).not.toBeNull();
-  });
+  ])(
+    'compiles a group that holds only bounded repeats, or is repeated at most once, or is not the one repeated: %s',
+    (query) => {
+      expect(compileSearchPattern(query, regex)).not.toBeNull();
+    },
+  );
 
   it.each([
     String.raw`(a+){x}`,
@@ -207,7 +213,12 @@ describe('compileSearchPattern: the guard against catastrophic backtracking', ()
     expect(pattern).not.toBeNull();
     expect(pattern!.test('aab')).toBe(false);
     expect(pattern!.test('x (a*)*b y')).toBe(true);
-    expect(compileSearchPattern(`${'('.repeat(MAX_GROUP_DEPTH + 4)}a+${')+'.repeat(MAX_GROUP_DEPTH + 4)}${'x'.repeat(2 * MAX_PATTERN_LENGTH)}`, literal)).not.toBeNull();
+    expect(
+      compileSearchPattern(
+        `${'('.repeat(MAX_GROUP_DEPTH + 4)}a+${')+'.repeat(MAX_GROUP_DEPTH + 4)}${'x'.repeat(2 * MAX_PATTERN_LENGTH)}`,
+        literal,
+      ),
+    ).not.toBeNull();
   });
 
   it('refuses a megabyte of valid pattern by its length, without compiling or reading it', () => {
@@ -329,7 +340,10 @@ describe('execSafeSearch', () => {
 
   it('goes on after a zero-length match to the match that consumes text: `\\b|foo` finds `foo` in `xfoo` after the empty word boundary at 0', () => {
     // The pattern does not match the empty STRING, so the compiler accepts it; its first match on the line is empty, at 0.
-    const pattern = compileSearchPattern(String.raw`\b|foo`, { isRegex: true, caseSensitive: false });
+    const pattern = compileSearchPattern(String.raw`\b|foo`, {
+      isRegex: true,
+      caseSensitive: false,
+    });
     expect(pattern).not.toBeNull();
 
     const { results, capped } = execSafeSearch(pattern!, 1, () => 'xfoo', buildMatch);
@@ -401,7 +415,11 @@ describe('execSafeSearchRange', () => {
 
     // Search only lines [2, 4)
     const { results, capped } = execSafeSearchRange(
-      pattern, 2, 4, (i) => lines[i] ?? '', buildMatch,
+      pattern,
+      2,
+      4,
+      (i) => lines[i] ?? '',
+      buildMatch,
     );
 
     expect(capped).toBe(false);
@@ -416,9 +434,7 @@ describe('execSafeSearchRange', () => {
     const pattern = compileSearchPattern('aaa', defaultOpts)!;
 
     // Search [3, 5) — only line 4 matches
-    const { results } = execSafeSearchRange(
-      pattern, 3, 5, (i) => lines[i] ?? '', buildMatch,
-    );
+    const { results } = execSafeSearchRange(pattern, 3, 5, (i) => lines[i] ?? '', buildMatch);
 
     expect(results).toHaveLength(1);
     expect(results[0]?.lineIndex).toBe(4);
@@ -429,7 +445,12 @@ describe('execSafeSearchRange', () => {
     const pattern = compileSearchPattern('ab', defaultOpts)!;
 
     const { results, capped } = execSafeSearchRange(
-      pattern, 0, 3, (i) => lines[i] ?? '', buildMatch, 3,
+      pattern,
+      0,
+      3,
+      (i) => lines[i] ?? '',
+      buildMatch,
+      3,
     );
 
     expect(results).toHaveLength(3);
@@ -437,7 +458,14 @@ describe('execSafeSearchRange', () => {
   });
 
   it('keeps the match budget while it skips empty matches: it stops at the budget and says so', () => {
-    const { results, capped } = execSafeSearchRange(/(?=a)|b/g, 0, 1, () => 'ab'.repeat(10), buildMatch, 3);
+    const { results, capped } = execSafeSearchRange(
+      /(?=a)|b/g,
+      0,
+      1,
+      () => 'ab'.repeat(10),
+      buildMatch,
+      3,
+    );
     expect(results).toEqual([
       { lineIndex: 0, start: 1, end: 2 },
       { lineIndex: 0, start: 3, end: 4 },
@@ -457,7 +485,9 @@ describe('execSafeSearchRange', () => {
     expect(atEnd.stoppedAt).toEqual({ lineIndex: 1, offset: 2, atEnd: true });
 
     // A scan that ran to its end, and one the clock stopped, have no place to go on from.
-    expect(execSafeSearchRange(/ab/g, 0, 2, (i) => lines[i] ?? '', buildMatch).stoppedAt).toBeUndefined();
+    expect(
+      execSafeSearchRange(/ab/g, 0, 2, (i) => lines[i] ?? '', buildMatch).stoppedAt,
+    ).toBeUndefined();
   });
 
   it('begins the first line at the offset it is given, and every later line at its start', () => {
@@ -470,19 +500,37 @@ describe('execSafeSearchRange', () => {
     ]);
     // A scan resumed from where a budget stopped it finds what a scan that was not stopped finds, and no match twice.
     const first = execSafeSearchRange(/ab/g, 0, 2, (i) => lines[i] ?? '', buildMatch, 2);
-    const rest = execSafeSearchRange(/ab/g, 0, 2, (i) => lines[i] ?? '', buildMatch, 100, first.stoppedAt?.offset);
-    expect([...first.results, ...rest.results]).toEqual(execSafeSearchRange(/ab/g, 0, 2, (i) => lines[i] ?? '', buildMatch).results);
+    const rest = execSafeSearchRange(
+      /ab/g,
+      0,
+      2,
+      (i) => lines[i] ?? '',
+      buildMatch,
+      100,
+      first.stoppedAt?.offset,
+    );
+    expect([...first.results, ...rest.results]).toEqual(
+      execSafeSearchRange(/ab/g, 0, 2, (i) => lines[i] ?? '', buildMatch).results,
+    );
   });
 
   // The clock is read between lines. A line of millions of characters under `(?=a)|foo` is millions of empty matches, passed one position at a time: the clock must be read inside
   // the line too, or the 100 ms budget is not one.
   it('reads the clock inside a line that is all empty matches, and stops when the budget is spent', () => {
     let readings = 0;
-    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (readings++ === 0 ? 0 : SEARCH_TIME_BUDGET_MS + 1));
+    const clock = vi
+      .spyOn(performance, 'now')
+      .mockImplementation(() => (readings++ === 0 ? 0 : SEARCH_TIME_BUDGET_MS + 1));
     try {
       const pattern = /(?=a)|foo/g;
       const exec = vi.spyOn(pattern, 'exec');
-      const { results, capped, stoppedAt } = execSafeSearchRange(pattern, 0, 1, () => `${'a'.repeat(1_000_000)}foo`, buildMatch);
+      const { results, capped, stoppedAt } = execSafeSearchRange(
+        pattern,
+        0,
+        1,
+        () => `${'a'.repeat(1_000_000)}foo`,
+        buildMatch,
+      );
       expect(capped).toBe(true);
       expect(results).toEqual([]);
       // A stop on the clock has no place to go on from, and it came after one reading's worth of empty matches, not after a million.
@@ -497,7 +545,9 @@ describe('execSafeSearchRange', () => {
   // line has reached a reading by itself and the scan is far from the 512 lines after which it reads the clock between lines.
   it('adds the empty matches of a line to those of the next toward a reading of the clock', () => {
     let readings = 0;
-    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (readings++ === 0 ? 0 : SEARCH_TIME_BUDGET_MS + 1));
+    const clock = vi
+      .spyOn(performance, 'now')
+      .mockImplementation(() => (readings++ === 0 ? 0 : SEARCH_TIME_BUDGET_MS + 1));
     try {
       const half = 'a'.repeat(EMPTY_MATCHES_PER_CLOCK_READ / 2);
       const { results, capped } = execSafeSearchRange(/(?=a)|foo/g, 0, 2, () => half, buildMatch);
@@ -513,9 +563,7 @@ describe('execSafeSearchRange', () => {
     const line = 'a '.repeat(MAX_MATCH_COUNT + 100);
     const pattern = compileSearchPattern('a', defaultOpts)!;
 
-    const { results, capped } = execSafeSearchRange(
-      pattern, 0, 1, () => line, buildMatch,
-    );
+    const { results, capped } = execSafeSearchRange(pattern, 0, 1, () => line, buildMatch);
 
     expect(results).toHaveLength(MAX_MATCH_COUNT);
     expect(capped).toBe(true);
@@ -526,7 +574,11 @@ describe('execSafeSearchRange', () => {
     const pattern = compileSearchPattern('hello', defaultOpts)!;
 
     const { results, capped } = execSafeSearchRange(
-      pattern, 0, 0, (i) => lines[i] ?? '', buildMatch,
+      pattern,
+      0,
+      0,
+      (i) => lines[i] ?? '',
+      buildMatch,
     );
 
     expect(results).toEqual([]);

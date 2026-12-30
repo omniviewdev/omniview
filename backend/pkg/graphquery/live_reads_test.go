@@ -164,7 +164,7 @@ type liveBatch struct {
 	common, last json.RawMessage
 }
 
-func (l *liveBatch) Linked(_ context.Context, request LiveRequest, roots []resourcev2.ResourceReference, _ []string) (Linked, error) {
+func (l *liveBatch) Linked(_ context.Context, request LiveRequest, roots []resourcev2.ResourceReference, _ []string) (LiveLinked, error) {
 	out := Linked{Roots: make([]LinkedRoot, len(roots))}
 	out.Coverage.Unread = []Unread{{Connection: request.Target.Route.Connection, Type: "pending", Reason: UnreadPending}}
 	for i := range roots {
@@ -175,7 +175,7 @@ func (l *liveBatch) Linked(_ context.Context, request LiveRequest, roots []resou
 		}
 		out.Roots[i] = LinkedRoot{Found: true, Count: Count{N: 1}, Nodes: []Node{node}, Edges: []Edge{{Target: 1, Type: "owns", Sense: SenseForward}}}
 	}
-	return out, nil
+	return LiveLinked{Linked: out, Keys: nil}, nil
 }
 
 func TestLiveLinkedChargesFinalSlotsAndHandles(t *testing.T) {

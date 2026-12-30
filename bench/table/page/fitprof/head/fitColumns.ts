@@ -38,13 +38,26 @@ export type FitColumnDeclaration = {
 };
 
 /** The planner's input for every column, in order. `samples` holds the measured text of the flexible columns, by column id. */
-export function fitInputs(declared: readonly FitColumnDeclaration[], samples: ReadonlyMap<string, ColumnSample>, measure: TextMeasurer): FitInput[] {
+export function fitInputs(
+  declared: readonly FitColumnDeclaration[],
+  samples: ReadonlyMap<string, ColumnSample>,
+  measure: TextMeasurer,
+): FitInput[] {
   const last = declared.length - 1;
   const ellipsis = measure('\u2026', 'text');
   return declared.map((column, index) => {
     if (column.kind === 'fixed') {
       const width = column.width ?? 0;
-      return { id: column.id, kind: column.kind, natural: width, min: width, read: width, full: width, utility: column.utility, trailing: column.trailing };
+      return {
+        id: column.id,
+        kind: column.kind,
+        natural: width,
+        min: width,
+        read: width,
+        full: width,
+        utility: column.utility,
+        trailing: column.trailing,
+      };
     }
 
     const insetStart = index === 0 ? EDGE_INSET : CELL_INSET;
@@ -52,7 +65,11 @@ export function fitInputs(declared: readonly FitColumnDeclaration[], samples: Re
     const lead = insetStart + (column.lead ?? 0);
     const trail = insetEnd + (column.trail ?? 0);
     const sample = samples.get(column.id) ?? { textWidth: 0, tailWidth: 0 };
-    const header = Math.ceil(measure(column.header, 'text')) + (column.sortable ? SORT_AFFORDANCE : 0) + insetStart + insetEnd;
+    const header =
+      Math.ceil(measure(column.header, 'text')) +
+      (column.sortable ? SORT_AFFORDANCE : 0) +
+      insetStart +
+      insetEnd;
     // A value cut in the middle keeps its end: the floor never takes less than the end, an ellipsis and the start of it.
     const kept = sample.tailWidth > 0 ? sample.tailWidth + ellipsis + HEAD_MIN : 0;
     const text = Math.max(FIT_FLOOR[column.kind], kept);

@@ -3,7 +3,17 @@ import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { RecordView, Severity, ToastItem } from '../core/notices';
 import { useNotices } from './context';
 import styles from './Toasts.module.css';
-import { SEVERITY_WORD, actionIconOf, dismissLabel, glyphOf, joinOf, shownActions, summaryTitle, toastLabel, type Glyph } from './words';
+import {
+  SEVERITY_WORD,
+  actionIconOf,
+  dismissLabel,
+  glyphOf,
+  joinOf,
+  shownActions,
+  summaryTitle,
+  toastLabel,
+  type Glyph,
+} from './words';
 
 // One toast (ch16 S79, S83, S86; the mock's `view` for the toast surface, shell-notify.js): a glyph, a title and one sentence, the buttons its record's actions made, and a control to dismiss it. The words are the
 // model's, made once for every surface (`RecordView`); this draws them. A toast is a `status`, or an `alert` for an error of work the user started (O6, S86), and is announced by being inserted: the words of one that
@@ -22,7 +32,15 @@ function useChanged(value: number): boolean {
 
 /** Escape closes the toast the focus is in (the mock's §J keys; S12: acts on one layer at a time). An Escape that composes an input method's text, or that carries a modifier, is not ours. */
 function closesOn(event: KeyboardEvent): boolean {
-  return event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && event.keyCode !== 229 && !event.altKey && !event.ctrlKey && !event.metaKey;
+  return (
+    event.key === 'Escape' &&
+    !event.defaultPrevented &&
+    !event.nativeEvent.isComposing &&
+    event.keyCode !== 229 &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey
+  );
 }
 
 type FrameProps = {
@@ -33,13 +51,26 @@ type FrameProps = {
   readonly title: string;
   /** The first toast of the stack is its one stop for F6 (S12, S13). */
   readonly first: boolean;
+  /** It came while the pointer was in the stack (`useStill`). */
+  readonly late: boolean;
   readonly summary: boolean;
-  readonly onDismiss: () => void;
+  /** Absent: it cannot be dismissed. */
+  readonly onDismiss: (() => void) | undefined;
   readonly children: ReactNode;
 };
 
 /** The toast's box, its glyph and its dismiss control. A `div`, not an `article`: ARIA in HTML does not allow the `alert` or `status` role on an `article` (axe: `aria-allowed-role`), and the role is what announces the toast. */
-function Frame({ item, severity, glyph, title, first, summary, onDismiss, children }: FrameProps) {
+function Frame({
+  item,
+  severity,
+  glyph,
+  title,
+  first,
+  late,
+  summary,
+  onDismiss,
+  children,
+}: FrameProps) {
   return (
     <div
       className={styles.toast}
@@ -49,11 +80,12 @@ function Frame({ item, severity, glyph, title, first, summary, onDismiss, childr
       data-notices-part="toast"
       data-notices-key={item.key}
       data-notices-summary={summary ? '' : undefined}
+      data-late={late ? '' : undefined}
       data-severity={severity}
       data-sticky={item.sticky ? '' : undefined}
       data-shell-focus={first ? '' : undefined}
       onKeyDown={(event) => {
-        if (closesOn(event)) {
+        if (onDismiss !== undefined && closesOn(event)) {
           // Handled here, so the shell's own Escape (back to the page) leaves it alone: the focus goes back to where it was, never to the page by default.
           event.preventDefault();
           onDismiss();
@@ -66,21 +98,44 @@ function Frame({ item, severity, glyph, title, first, summary, onDismiss, childr
       <div className={styles.main} data-notices-part="main">
         {children}
       </div>
-      <span className={styles.dismiss}>
-        <IconButton data-notices-part="dismiss" icon="close" variant="ghost" size="row" label={dismissLabel(title)} {...tip('Dismiss')} onClick={onDismiss} />
-      </span>
+      {onDismiss === undefined ? null : (
+        <span className={styles.dismiss}>
+          <IconButton
+            data-notices-part="dismiss"
+            icon="close"
+            variant="ghost"
+            size="row"
+            label={dismissLabel(title)}
+            {...tip('Dismiss')}
+            onClick={onDismiss}
+          />
+        </span>
+      )}
     </div>
   );
 }
 
 /** The severity's word, which leads the text a live region reads (S83: never colour alone), and the title. */
-function Head({ severity, title, quiet }: { readonly severity: Severity; readonly title: string; readonly quiet: boolean }) {
+function Head({
+  severity,
+  title,
+  quiet,
+}: {
+  readonly severity: Severity;
+  readonly title: string;
+  readonly quiet: boolean;
+}) {
   return (
     <div className={styles.head}>
       <span className={styles.hidden} data-notices-part="severity">
         {`${SEVERITY_WORD[severity]}: `}
       </span>
-      <span className={styles.title} data-notices-part="title" dir="auto" data-text={quiet ? title : undefined}>
+      <span
+        className={styles.title}
+        data-notices-part="title"
+        dir="auto"
+        data-text={quiet ? title : undefined}
+      >
         {quiet ? null : title}
       </span>
     </div>
@@ -117,7 +172,17 @@ function Actions({ record }: { readonly record: RecordView }) {
   );
 }
 
-function RecordToast({ item, record, first }: { readonly item: ToastItem; readonly record: RecordView; readonly first: boolean }) {
+function RecordToast({
+  item,
+  record,
+  first,
+  late,
+}: {
+  readonly item: ToastItem;
+  readonly record: RecordView;
+  readonly first: boolean;
+  readonly late: boolean;
+}) {
   const { store } = useNotices();
   const quiet = useChanged(record.rev);
   const join = joinOf(record.word, record.text);
@@ -128,6 +193,7 @@ function RecordToast({ item, record, first }: { readonly item: ToastItem; readon
       glyph={glyphOf(record)}
       title={record.title}
       first={first}
+      late={late}
       summary={false}
       onDismiss={() => {
         store.dismiss(record.id);
@@ -135,7 +201,11 @@ function RecordToast({ item, record, first }: { readonly item: ToastItem; readon
     >
       <Head severity={record.severity} title={record.title} quiet={quiet} />
       {record.word === '' && record.text === '' ? null : (
-        <div className={styles.message} data-notices-part="message">
+        <div
+          className={styles.message}
+          data-notices-part="message"
+          {...tip(record.text.endsWith('…') && record.details !== '' ? record.details : undefined)}
+        >
           {record.word === '' ? null : <span className={styles.state}>{record.word}</span>}
           {join === 'dot' ? <span aria-hidden="true"> · </span> : join === 'space' ? ' ' : null}
           {record.text === '' ? null : (
@@ -156,7 +226,15 @@ function RecordToast({ item, record, first }: { readonly item: ToastItem; readon
 }
 
 /** The toast that stands for the records that do not fit (S79): how many, the worst severity of them, and a Show where there is a centre to show them in. */
-function SummaryToast({ item, first }: { readonly item: ToastItem; readonly first: boolean }) {
+function SummaryToast({
+  item,
+  first,
+  late,
+}: {
+  readonly item: ToastItem;
+  readonly first: boolean;
+  readonly late: boolean;
+}) {
   const { store, centre } = useNotices();
   const summary = item.summary;
   const count = summary?.count ?? 0;
@@ -165,18 +243,28 @@ function SummaryToast({ item, first }: { readonly item: ToastItem; readonly firs
     return null;
   }
 
-  const title = summaryTitle(count);
+  const title = summaryTitle(summary);
   return (
     <Frame
       item={item}
       severity={summary.severity}
-      glyph={glyphOf({ kind: 'message', severity: summary.severity, state: 'succeeded', active: false })}
+      glyph={glyphOf({
+        kind: 'message',
+        severity: summary.severity,
+        state: 'succeeded',
+        active: false,
+      })}
       title={title}
       first={first}
+      late={late}
       summary
-      onDismiss={() => {
-        store.dismissSummary();
-      }}
+      onDismiss={
+        summary.asks
+          ? undefined
+          : () => {
+              store.dismissSummary();
+            }
+      }
     >
       <Head severity={summary.severity} title={title} quiet={quiet} />
       {centre !== undefined ? (
@@ -194,6 +282,18 @@ function SummaryToast({ item, first }: { readonly item: ToastItem; readonly firs
   );
 }
 
-export function Toast({ item, first }: { readonly item: ToastItem; readonly first: boolean }) {
-  return item.record === undefined ? <SummaryToast item={item} first={first} /> : <RecordToast item={item} record={item.record} first={first} />;
+export function Toast({
+  item,
+  first,
+  late,
+}: {
+  readonly item: ToastItem;
+  readonly first: boolean;
+  readonly late: boolean;
+}) {
+  return item.record === undefined ? (
+    <SummaryToast item={item} first={first} late={late} />
+  ) : (
+    <RecordToast item={item} record={item.record} first={first} late={late} />
+  );
 }

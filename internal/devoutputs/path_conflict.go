@@ -15,7 +15,7 @@ type pathConflict struct {
 func (e *pathConflict) Error() string { return fmt.Sprintf("%s: %s", e.Reason, e.Path) }
 func fileKind(info os.FileInfo) string {
 	if info == nil {
-		return "absent"
+		return absentKind
 	}
 	switch {
 	case info.Mode()&os.ModeSymlink != 0:
@@ -23,7 +23,7 @@ func fileKind(info os.FileInfo) string {
 	case info.IsDir():
 		return "directory"
 	case info.Mode().IsRegular():
-		return "file"
+		return fileKindName
 	default:
 		return "special"
 	}

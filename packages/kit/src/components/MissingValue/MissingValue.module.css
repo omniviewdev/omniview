@@ -6,4 +6,20 @@
     font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);
   }
+
+  /* A glyph in the dash's place: as muted, in a box no taller than the line of the cell, so that no row and no column moves. */
+  .glyph {
+    display: inline-flex;
+    height: 12px;
+    color: var(--ov-fg-muted);
+    vertical-align: middle;
+  }
+
+  /* The room of one line of the cell, whatever the cell: the bar is 60% of it and stands in its middle. */
+  .pending {
+    display: inline-block;
+    width: 100%;
+    height: 8px;
+    vertical-align: middle;
+  }
 }

@@ -2,6 +2,8 @@ import { useCallback, useId, useRef, useState, type KeyboardEvent, type MouseEve
 import type { ScopePickerModel, ScopePickerProps } from './types';
 
 export type ScopePickerControl = {
+  /** Opens the list at `anchor`, the trigger, for a request that did not come through it. */
+  readonly show: (anchor: HTMLButtonElement) => void;
   readonly triggerProps: {
     readonly 'aria-haspopup': 'listbox';
     readonly 'aria-expanded': boolean;
@@ -39,6 +41,7 @@ export function useScopePicker(picker: ScopePickerModel, onOpen?: () => void): S
   };
 
   return {
+    show: open,
     triggerProps: {
       'aria-haspopup': 'listbox',
       'aria-expanded': opened !== null,
@@ -47,7 +50,8 @@ export function useScopePicker(picker: ScopePickerModel, onOpen?: () => void): S
         pressedOpen.current = opened !== null;
       },
       onClick: (event) => {
-        const wasOpen = event.detail > 0 && pressedOpen.current !== null ? pressedOpen.current : opened !== null;
+        const wasOpen =
+          event.detail > 0 && pressedOpen.current !== null ? pressedOpen.current : opened !== null;
         pressedOpen.current = null;
         if (wasOpen) {
           close();
@@ -56,7 +60,13 @@ export function useScopePicker(picker: ScopePickerModel, onOpen?: () => void): S
         }
       },
       onKeyDown: (event) => {
-        if (event.key === 'ArrowDown' && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+        if (
+          event.key === 'ArrowDown' &&
+          !event.altKey &&
+          !event.ctrlKey &&
+          !event.metaKey &&
+          !event.shiftKey
+        ) {
           event.preventDefault();
           if (opened === null) {
             open(event.currentTarget);

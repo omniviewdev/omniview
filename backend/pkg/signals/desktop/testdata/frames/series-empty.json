@@ -1,0 +1,1 @@
+{"k":"series","v":[1,0],"r":0,"f":[{"n":"time","t":"time","g":[1795000000000000,15000000]},{"n":"cpu_usage","t":"number","u":"cores","v":[]}],"m":{"status":"ok","subjects":[{"n":0,"pluginId":"alpha","route":{"connection":"a"}}],"window":{"from":1795000000000000,"to":1795000000000000,"step":15000000}}}

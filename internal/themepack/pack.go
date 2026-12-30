@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"slices"
 	"strings"
 	"syscall"
 
@@ -61,7 +60,7 @@ func LoadRoot(root *os.Root, meta config.PluginMeta) (Pack, error) {
 // Validate admits the families named by metadata already validated by the SDK.
 // readFamily must confine and bound reads to the originating bundle.
 func Validate(meta config.PluginMeta, readFamily func(path string) ([]byte, error)) (Pack, error) {
-	pack := Pack{Families: nil, Documents: nil, Only: IsDataOnly(meta)}
+	pack := Pack{Families: nil, Documents: nil, Only: meta.IsThemeBundle()}
 	if meta.Themes == nil {
 		return pack, nil
 	}
@@ -111,18 +110,6 @@ func familySource(path string, data []byte, family theme.Family) Family {
 		}
 	}
 	return document
-}
-
-// DeclaresThemes reports whether metadata includes the themes capability.
-func DeclaresThemes(meta config.PluginMeta) bool {
-	return slices.Contains(meta.Capabilities, theme.Capability)
-}
-
-// IsDataOnly reports whether a theme manifest declares only data capabilities.
-func IsDataOnly(meta config.PluginMeta) bool {
-	return DeclaresThemes(meta) && !slices.ContainsFunc(meta.Capabilities, func(name string) bool {
-		return name != theme.Capability && name != "visuals"
-	})
 }
 
 func readFile(root *os.Root, path string, limit int64) ([]byte, error) {

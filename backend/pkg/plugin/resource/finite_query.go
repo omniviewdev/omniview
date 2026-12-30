@@ -106,7 +106,7 @@ func (c *controller) QueryOnce(ctx context.Context, pluginID string, encoded str
 	}
 	if c.finite.activeQueries.Add(1) > maxFiniteQueries {
 		c.finite.activeQueries.Add(-1)
-		retErr = apperror.ForResource(resourcev2.NewError("RESOURCE_LIMIT", "Too many active finite queries."), "")
+		retErr = apperror.ForResource(apperror.Busy(resourcev2.NewError("RESOURCE_LIMIT", "Too many active finite queries.")), "")
 		return empty, retErr
 	}
 	work := finiteQueryWork{ctx: ctx, interest: nil, admitted: false}
@@ -241,14 +241,14 @@ func (c *controller) bindFiniteQueryTarget(work *finiteQueryWork, pluginID strin
 		return bound, err
 	}
 	work.ctx = WithObservation(work.ctx, Observation{
-		admission: admission, plugin: pluginID, route: target.Route, digest: sha256.Sum256(catalogJSON), discovery: nil,
+		admission: admission.catalogAdmission, plugin: pluginID, route: target.Route, digest: sha256.Sum256(catalogJSON), discovery: nil,
 	})
 	if admissionBatchFrom(work.ctx) != nil {
 		work.ctx = context.WithValue(work.ctx, admissionBatchContextKey{}, nil)
 	}
 	return finiteQueryTarget{
 		pluginID: pluginID, targetID: selection.TargetID, read: target, grant: effective,
-		representation: descriptor.Representations[representationIndex], admission: admission, catalog: catalog, rowScope: nil,
+		representation: descriptor.Representations[representationIndex], admission: admission.catalogAdmission, catalog: catalog, rowScope: nil,
 	}, nil
 }
 
@@ -512,7 +512,7 @@ func fillFiniteQueryWindow(ctx context.Context, interest *sourceInterest, window
 	if err != nil {
 		return err
 	}
-	out.Count = resourcev2.Count{Kind: "exact", Value: new(strconv.FormatUint(count, 10))}
+	out.Count = resourcev2.Count{Kind: sourceCountExact, Value: new(strconv.FormatUint(count, 10))}
 	out.Truncated = count > uint64(len(rows))
 	out.Rows = make([]FiniteQueryRow, 0, len(rows))
 	for _, row := range rows {

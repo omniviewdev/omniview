@@ -1,4 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type RefObject } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent,
+  type RefObject,
+} from 'react';
 import { tablistKey } from './core/tablist';
 import type { DragOut } from './core/tabs';
 import { bindStripDrag } from './stripDrag';
@@ -7,6 +15,9 @@ import { bindStripDrag } from './stripDrag';
 // key does); this holds the DOM that carries it out: which tab is the stop, where the focus goes, that the tab on screen is brought into view, that the wheel scrolls the strip sideways, that a tab closed from the
 // keyboard hands the focus to its neighbour and one moved keeps the focus, and that the pointer drags a tab to another place (`stripDrag.ts`). A strip is a scroller whose direct children are the tabs' faces, each carrying `data-tab-id` (a face is the
 // `role="tab"` button itself, or an element that holds it and its close control).
+
+/** The most of a wheel's step that is kept, in px: half a tab, which is what brings a strip of whole tabs to the next. At the end of a strip no more than that has to be taken back. */
+const SNAP = 80;
 
 export type TablistOptions = {
   /** The tabs, in order, by the id each face carries in `data-tab-id`. */
@@ -37,7 +48,9 @@ export type Tablist = {
 };
 
 /** The `role="tab"` element a DOM node is in, and the id its face carries. */
-function tabOf(node: EventTarget | null): { readonly element: HTMLElement; readonly id: string } | undefined {
+function tabOf(
+  node: EventTarget | null,
+): { readonly element: HTMLElement; readonly id: string } | undefined {
   const element = node instanceof Element ? node.closest<HTMLElement>('[role="tab"]') : null;
   const id = element?.dataset.tabId;
   return element !== null && id !== undefined ? { element, id } : undefined;
@@ -45,11 +58,14 @@ function tabOf(node: EventTarget | null): { readonly element: HTMLElement; reado
 
 /** The face of a tab, found in the strip by its id. */
 function faceOf(scroller: HTMLElement, id: string): HTMLElement | undefined {
-  return [...scroller.children].find((child): child is HTMLElement => child instanceof HTMLElement && child.dataset.tabId === id);
+  return [...scroller.children].find(
+    (child): child is HTMLElement => child instanceof HTMLElement && child.dataset.tabId === id,
+  );
 }
 
 /** The tab button of a face: the face itself, or the button inside it. */
-const buttonOf = (face: HTMLElement): HTMLElement | null => (face.matches('[role="tab"]') ? face : face.querySelector<HTMLElement>('[role="tab"]'));
+const buttonOf = (face: HTMLElement): HTMLElement | null =>
+  face.matches('[role="tab"]') ? face : face.querySelector<HTMLElement>('[role="tab"]');
 
 /** Scrolls the strip just far enough that a face is whole in it (ch16 S53: the selected tab is always revealed). Nothing to do before layout, or when it already is. */
 function reveal(scroller: HTMLElement, face: HTMLElement): void {
@@ -59,9 +75,26 @@ function reveal(scroller: HTMLElement, face: HTMLElement): void {
     return;
   }
 
-  const delta = at.left < box.left ? at.left - box.left : at.right > box.right ? at.right - box.right : 0;
+  // The end of one that is wider than the strip, where its close control is.
+  const delta =
+    at.right > box.right
+      ? at.right - box.right
+      : at.left < box.left
+        ? Math.max(at.left - box.left, at.right - box.right)
+        : 0;
   if (Math.abs(delta) >= 0.5) {
     scroller.scrollLeft += delta;
+  }
+}
+
+/** Brings the tab that the keyboard is on, else the one on screen, whole into view. */
+export function revealCurrent(scroller: HTMLElement): void {
+  const target =
+    scroller.querySelector<HTMLElement>('[role="tab"]:focus') ??
+    scroller.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+  const face = target === null ? undefined : faceOf(scroller, target.dataset.tabId ?? '');
+  if (face !== undefined) {
+    reveal(scroller, face);
   }
 }
 
@@ -96,7 +129,7 @@ export function useTablist({ ids, selected, onClose, onMove, onDragOut }: Tablis
     }
   }, [selected, ids]);
 
-  // Scope can arrive after the selected tab is drawn. A narrower scroller must reveal that tab again without moving keyboard focus.
+  // Scope can arrive after the selected tab is drawn. A narrower scroller, or tabs that have grown, must reveal that tab again without moving keyboard focus.
   useEffect(() => {
     const element = ref.current;
     if (element === null || !hasScroller || typeof ResizeObserver === 'undefined') {
@@ -104,16 +137,17 @@ export function useTablist({ ids, selected, onClose, onMove, onDragOut }: Tablis
     }
 
     const observer = new ResizeObserver(() => {
-      const target = element.querySelector<HTMLElement>('[role="tab"]:focus') ?? element.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-      if (target !== null) {
-        reveal(element, target);
-      }
+      revealCurrent(element);
     });
     observer.observe(element);
+    for (const face of element.children) {
+      observer.observe(face);
+    }
+
     return () => {
       observer.disconnect();
     };
-  }, [hasScroller]);
+  }, [hasScroller, ids]);
 
   // A tab closed from the keyboard hands the focus to its neighbour, once the neighbour is there to take it.
   useEffect(() => {
@@ -136,14 +170,25 @@ export function useTablist({ ids, selected, onClose, onMove, onDragOut }: Tablis
       return undefined;
     }
 
+    // A strip that stands on whole tabs alone takes a step of the wheel when it comes to one: what is left of it is kept for the next.
+    let left = 0;
     const onWheel = (event: WheelEvent) => {
-      if (event.ctrlKey || element.scrollWidth <= element.clientWidth || Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+      if (
+        event.ctrlKey ||
+        element.scrollWidth <= element.clientWidth ||
+        Math.abs(event.deltaX) > Math.abs(event.deltaY)
+      ) {
         return;
       }
 
       event.preventDefault();
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientWidth : 1;
-      element.scrollLeft += event.deltaY * unit * (getComputedStyle(element).direction === 'rtl' ? -1 : 1);
+      const before = element.scrollLeft;
+      const by =
+        left + event.deltaY * unit * (getComputedStyle(element).direction === 'rtl' ? -1 : 1);
+      element.scrollLeft = before + by;
+      const moved = element.scrollLeft - before;
+      left = moved === 0 ? Math.max(-SNAP, Math.min(SNAP, by)) : 0;
     };
 
     element.addEventListener('wheel', onWheel, { passive: false });
@@ -161,9 +206,13 @@ export function useTablist({ ids, selected, onClose, onMove, onDragOut }: Tablis
       return undefined;
     }
 
-    return bindStripDrag(element, (id, to, pinned) => {
-      dropping.current.move(id, to, pinned);
-    }, leaving ? (id) => dropping.current.onDragOut?.(id) : undefined);
+    return bindStripDrag(
+      element,
+      (id, to, pinned) => {
+        dropping.current.move(id, to, pinned);
+      },
+      leaving ? (id) => dropping.current.onDragOut?.(id) : undefined,
+    );
   }, [hasScroller, draggable, leaving]);
 
   return {
@@ -187,12 +236,25 @@ export function useTablist({ ids, selected, onClose, onMove, onDragOut }: Tablis
       onKeyDown: (event) => {
         const hit = tabOf(event.target);
         const moving = onMove !== undefined && event.altKey && event.shiftKey;
-        if (hit === undefined || event.ctrlKey || event.metaKey || ((event.altKey || event.shiftKey) && !moving) || event.nativeEvent.isComposing) {
+        if (
+          hit === undefined ||
+          event.ctrlKey ||
+          event.metaKey ||
+          ((event.altKey || event.shiftKey) && !moving) ||
+          event.nativeEvent.isComposing
+        ) {
           return;
         }
 
         const at = ids.indexOf(hit.id);
-        const answer = tablistKey(event.key, at, ids.length, getComputedStyle(event.currentTarget).direction === 'rtl', onClose !== undefined, moving);
+        const answer = tablistKey(
+          event.key,
+          at,
+          ids.length,
+          getComputedStyle(event.currentTarget).direction === 'rtl',
+          onClose !== undefined,
+          moving,
+        );
         if (answer === undefined) {
           return;
         }

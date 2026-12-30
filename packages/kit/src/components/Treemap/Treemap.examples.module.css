@@ -1,0 +1,10 @@
+@layer ov.plugin {
+  .frame {
+    width: 100%;
+    max-width: 640px;
+  }
+
+  [data-example^='Treemap/'] {
+    grid-column: span 3;
+  }
+}

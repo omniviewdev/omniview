@@ -9,26 +9,48 @@ type Lease = ReturnType<typeof fakeLease>;
 
 const vendor = vi.hoisted(() => {
   const leases: unknown[] = [];
-  const actions: Array<{ readonly id: string; readonly keybindings: readonly number[]; readonly precondition: string; readonly run: () => void }> = [];
+  const actions: Array<{
+    readonly id: string;
+    readonly keybindings: readonly number[];
+    readonly precondition: string;
+    readonly run: () => void;
+  }> = [];
   const order: string[] = [];
   const widget = {
     updateOptions: vi.fn(),
     onDidCompositionStart: vi.fn(() => ({ dispose: vi.fn() })),
     onDidCompositionEnd: vi.fn(() => ({ dispose: vi.fn() })),
-    addAction: vi.fn((action: { id: string; keybindings: number[]; precondition: string; run: () => void }) => {
-      actions.push(action);
-      return { dispose: vi.fn() };
-    }),
+    onDidChangeCursorSelection: vi.fn(() => ({ dispose: vi.fn() })),
+    addAction: vi.fn(
+      (action: { id: string; keybindings: number[]; precondition: string; run: () => void }) => {
+        actions.push(action);
+        return { dispose: vi.fn() };
+      },
+    ),
     setModel: vi.fn(),
     layout: vi.fn(),
+    trigger: vi.fn(),
     focus: vi.fn(),
     dispose: vi.fn(),
   };
-  return { leases, actions, order, widget, languageOf: vi.fn(), attachSurface: vi.fn(), acquire: vi.fn() };
+  return {
+    leases,
+    actions,
+    order,
+    widget,
+    languageOf: vi.fn(),
+    attachSurface: vi.fn(),
+    acquire: vi.fn(),
+  };
 });
 
 vi.mock('monaco-editor/esm/vs/editor/editor.api.js', () => ({
-  editor: { create: () => vendor.widget, setModelMarkers: vi.fn(), onDidChangeMarkers: () => ({ dispose: vi.fn() }), getModelMarkers: () => [] },
+  editor: {
+    create: () => vendor.widget,
+    setModelMarkers: vi.fn(),
+    onDidChangeMarkers: () => ({ dispose: vi.fn() }),
+    getModelMarkers: () => [],
+  },
   KeyCode: { Escape: 9, Enter: 3 },
   KeyMod: { CtrlCmd: 2048 },
   MarkerSeverity: { Hint: 1, Info: 2, Warning: 4, Error: 8 },
@@ -41,11 +63,16 @@ vi.mock('./platform', () => ({
   waitForStyles: async () => undefined,
 }));
 vi.mock('./presentation', () => ({ createPresentation: vi.fn() }));
-vi.mock('./languages', () => ({ languageOf: vendor.languageOf, attachSurface: vendor.attachSurface }));
+vi.mock('./languages', () => ({ languageOf: vendor.languageOf }));
+vi.mock('./surfaces', () => ({ attachSurface: vendor.attachSurface }));
 
 function fakeLease(text: string) {
   return {
-    model: { uri: { toString: () => 'inmemory://ov-editor/1.words' }, pushStackElement: vi.fn(), onDidChangeContent: () => ({ dispose: vi.fn() }) },
+    model: {
+      uri: { toString: () => 'inmemory://ov-editor/1.words' },
+      pushStackElement: vi.fn(),
+      onDidChangeContent: () => ({ dispose: vi.fn() }),
+    },
     muted: false,
     text: () => text,
     configure: vi.fn(() => true),
@@ -54,19 +81,33 @@ function fakeLease(text: string) {
   };
 }
 
-const WORDS: EditorLanguageDefinition = { id: 'words', tokenizer: { start: 0, tokenize: () => ({ tokens: [], end: 0 }) }, tokens: {} };
-const props = (more: Partial<CodeEditorProps> = {}): CodeEditorProps => ({ uri: 'statement', language: WORDS, value: 'MATCH (n:', accessibleLabel: 'Statement', ...more });
+const WORDS: EditorLanguageDefinition = {
+  id: 'words',
+  tokenizer: { start: 0, tokenize: () => ({ tokens: [], end: 0 }) },
+  tokens: {},
+};
+const props = (more: Partial<CodeEditorProps> = {}): CodeEditorProps => ({
+  uri: 'statement',
+  language: WORDS,
+  value: 'MATCH (n:',
+  accessibleLabel: 'Statement',
+  ...more,
+});
 
 /** A surface over a fresh lease, made visible with `input`. */
 function surface(input: CodeEditorProps, glyph?: Parameters<typeof createSource>[3]) {
   const lease = fakeLease(input.value);
   vendor.leases.push(lease);
-  const made = createSource(document.createElement('div'), {}, vi.fn(), glyph);
+  const container = document.createElement('div');
+  const made = createSource(container, {}, vi.fn(), glyph);
   made.update(input, true);
-  return { made, lease };
+  return { made, lease, container };
 }
 
-const options = () => vendor.widget.updateOptions.mock.calls.flatMap((call: Array<{ quickSuggestions?: unknown }>) => (call[0]?.quickSuggestions === undefined ? [] : [call[0]]));
+const options = () =>
+  vendor.widget.updateOptions.mock.calls.flatMap((call: Array<{ quickSuggestions?: unknown }>) =>
+    call[0]?.quickSuggestions === undefined ? [] : [call[0]],
+  );
 
 beforeEach(() => {
   vendor.leases.length = 0;
@@ -82,6 +123,113 @@ beforeEach(() => {
     return vendor.leases[vendor.leases.length - 1];
   });
   vendor.attachSurface.mockImplementation(() => vi.fn());
+});
+
+describe('the way out with the keyboard', () => {
+  /** The keys that the engine gets, of those pressed inside the editor. */
+  function pressedIn(widget: string, ...keys: ReadonlyArray<string | KeyboardEventInit>): string[] {
+    const { made, container } = surface(props());
+    container.innerHTML = `<div class="monaco-editor">${widget}<textarea></textarea></div>`;
+    const inside = container.querySelector('textarea')!;
+    const got: string[] = [];
+    inside.addEventListener('keydown', (event) => {
+      got.push(event.key);
+      expect(event.defaultPrevented).toBe(false);
+    });
+    for (const key of keys) {
+      inside.dispatchEvent(
+        key === 'click'
+          ? new Event('pointerdown', { bubbles: true })
+          : new KeyboardEvent('keydown', {
+              bubbles: true,
+              cancelable: true,
+              ...(typeof key === 'string' ? { key } : key),
+            }),
+      );
+    }
+
+    made.dispose();
+    return got;
+  }
+
+  const pressed = (...keys: ReadonlyArray<string | KeyboardEventInit>) => pressedIn('', ...keys);
+
+  it('is Escape and then Tab, forward and back: the browser gets that Tab, and not the engine', () => {
+    expect(pressed('Escape', 'Tab')).toEqual(['Escape']);
+    expect(
+      pressed('Escape', { key: 'Shift', shiftKey: true }, { key: 'Tab', shiftKey: true }),
+    ).toEqual(['Escape', 'Shift']);
+  });
+
+  it('is no Tab that anything else came before', () => {
+    expect(pressed('Tab')).toEqual(['Tab']);
+    expect(pressed('Escape', 'a', 'Tab')).toEqual(['Escape', 'a', 'Tab']);
+    expect(pressed('Escape', 'click', 'Tab')).toEqual(['Escape', 'Tab']);
+    expect(pressed('Escape', { key: 'Tab', ctrlKey: true })).toEqual(['Escape', 'Tab']);
+    expect(pressed('Escape', 'Tab', 'Tab')).toEqual(['Escape', 'Tab']);
+  });
+
+  it('is not the Escape that closes a list or a search of this editor', () => {
+    expect(pressedIn('<div class="suggest-widget visible"></div>', 'Escape', 'Tab')).toEqual([
+      'Escape',
+      'Tab',
+    ]);
+    expect(pressedIn('<div class="find-widget visible"></div>', 'Escape', 'Tab')).toEqual([
+      'Escape',
+      'Tab',
+    ]);
+  });
+
+  it('is not barred by the search of another editor, which this Escape does not close', () => {
+    const other = document.body.appendChild(document.createElement('div'));
+    other.innerHTML = '<div class="monaco-editor"><div class="find-widget visible"></div></div>';
+    expect(pressed('Escape', 'Tab')).toEqual(['Escape']);
+    other.remove();
+  });
+});
+
+describe('editor entry', () => {
+  it('waits for explicit entry into an editable tab instead of taking focus on mount', () => {
+    const node = document.createElement('div');
+    node.tabIndex = -1;
+    document.body.append(node);
+    const input = props({ onChange: vi.fn() });
+    vendor.leases.push(fakeLease(input.value));
+    const made = createSource(node, {}, vi.fn());
+    try {
+      made.update(input, true);
+      expect(vendor.widget.focus).not.toHaveBeenCalled();
+      node.focus();
+      expect(vendor.widget.focus).toHaveBeenCalledTimes(1);
+    } finally {
+      made.dispose();
+      node.remove();
+    }
+  });
+
+  it('hands pending and repeated entry to the editor, but never when the view is inactive', () => {
+    const node = document.createElement('div');
+    node.tabIndex = -1;
+    document.body.append(node);
+    node.focus();
+    const input = props({ autoFocus: true });
+    vendor.leases.push(fakeLease(input.value));
+    const made = createSource(node, {}, vi.fn());
+    try {
+      made.update(input, true);
+      expect(vendor.widget.focus).toHaveBeenCalledTimes(1);
+      node.blur();
+      node.focus();
+      expect(vendor.widget.focus).toHaveBeenCalledTimes(2);
+      made.update(input, false);
+      node.blur();
+      node.focus();
+      expect(vendor.widget.focus).toHaveBeenCalledTimes(2);
+    } finally {
+      made.dispose();
+      node.remove();
+    }
+  });
 });
 
 describe('the language of the text in the source editor', () => {
@@ -125,7 +273,12 @@ describe('the completions of the source editor', () => {
     const { made, lease } = surface(props({ completion: first, hover }));
 
     expect(vendor.attachSurface).toHaveBeenCalledTimes(1);
-    const [model, held] = vendor.attachSurface.mock.calls[0] as [unknown, Pick<CodeEditorProps, 'hover' | 'signature'> & { completion: () => EditorCompletion | undefined }];
+    const [model, held] = vendor.attachSurface.mock.calls[0] as [
+      unknown,
+      Pick<CodeEditorProps, 'hover' | 'signature'> & {
+        completion: () => EditorCompletion | undefined;
+      },
+    ];
     expect(model).toBe(lease.model);
     expect(held.completion()).toBe(first);
     expect(held.hover).toBe(hover);
@@ -152,10 +305,19 @@ describe('the completions of the source editor', () => {
   it('give the surface the way to draw a glyph that the editor was given, and the draw that draws none when it was given none', () => {
     const glyph = vi.fn();
     surface(props(), glyph);
-    expect((vendor.attachSurface.mock.calls[0] as [unknown, { glyph: unknown }])[1].glyph).toBe(glyph);
+    expect((vendor.attachSurface.mock.calls[0] as [unknown, { glyph: unknown }])[1].glyph).toBe(
+      glyph,
+    );
 
     surface(props());
-    expect((vendor.attachSurface.mock.calls[1] as [unknown, { glyph: (ref: Record<string, unknown>) => unknown }])[1].glyph({})).toBeUndefined();
+    expect(
+      (
+        vendor.attachSurface.mock.calls[1] as [
+          unknown,
+          { glyph: (ref: Record<string, unknown>) => unknown },
+        ]
+      )[1].glyph({}),
+    ).toBeUndefined();
   });
 
   it('open the list as a word is typed, and take a row on Enter only when that changes the text, for an editor whose caller offers some; the kit’s own for one whose caller does not, and back again when it stops', () => {
@@ -163,13 +325,114 @@ describe('the completions of the source editor', () => {
     expect(options()).toEqual([]);
 
     const { made } = surface(props({ completion: () => [] }));
-    expect(options()).toEqual([{ quickSuggestions: { other: 'on', comments: 'off', strings: 'off' }, acceptSuggestionOnEnter: 'smart' }]);
+    expect(options()).toEqual([
+      {
+        quickSuggestions: { other: 'on', comments: 'off', strings: 'off' },
+        acceptSuggestionOnEnter: 'smart',
+      },
+    ]);
 
     made.update(props({ completion: () => [] }), true);
     expect(options()).toHaveLength(1);
     made.update(props(), true);
-    expect(options()).toEqual([expect.objectContaining({ acceptSuggestionOnEnter: 'smart' }), { quickSuggestions: false, acceptSuggestionOnEnter: 'on' }]);
+    expect(options()).toEqual([
+      expect.objectContaining({ acceptSuggestionOnEnter: 'smart' }),
+      { quickSuggestions: false, acceptSuggestionOnEnter: 'on' },
+    ]);
   });
+
+  it('marks no row where only what is chosen may be written, whoever offers it, and marks the first again after that', () => {
+    const { made } = surface(props({ language: 'yaml', suggestions: 'chosen' }));
+    expect(options()).toEqual([
+      expect.objectContaining({
+        suggest: { selectionMode: 'never' },
+        quickSuggestions: { other: 'on', comments: 'off', strings: 'on' },
+      }),
+    ]);
+    made.update(props({ completion: () => [], suggestions: 'chosen' }), true);
+    expect(options()).toHaveLength(1);
+    vendor.actions.find(({ id }) => id === 'ov-editor-suggest')?.run();
+    expect(vendor.widget.trigger).toHaveBeenCalledWith(
+      'ov-editor',
+      'editor.action.triggerSuggest',
+      { auto: true },
+    );
+    made.update(props({ completion: () => [], suggestions: 'first' }), true);
+    expect(options()[1]).toMatchObject({
+      suggest: { selectionMode: 'always' },
+      acceptSuggestionOnEnter: 'smart',
+    });
+  });
+
+  it.each([
+    [
+      'Macintosh',
+      [
+        'cursorDown',
+        'cursorUp',
+        'cursorPageDown',
+        'cursorPageUp',
+        'cursorBottom',
+        'cursorTop',
+        'scrollPageDown',
+        'scrollPageUp',
+        'cursorDown',
+        'cursorUp',
+      ],
+    ],
+    [
+      'X11; Linux',
+      [
+        'cursorDown',
+        'cursorUp',
+        'cursorPageDown',
+        'cursorPageUp',
+        'scrollLineDown',
+        'scrollLineUp',
+        undefined,
+        undefined,
+      ],
+    ],
+  ])(
+    'leaves the keys that mark a row to the caret until the list is shown, on %s',
+    (system, moves) => {
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(system);
+      vendor.actions.length = 0;
+      const { container } = surface(props({ language: 'yaml', suggestions: 'chosen' }));
+      const keys = vendor.actions.filter(({ id }) => id.startsWith('ov-editor-list-'));
+      const pressed = () =>
+        keys.map(({ run }) => {
+          vendor.widget.trigger.mockClear();
+          run();
+          return (vendor.widget.trigger.mock.calls as unknown[][])[0]?.[1];
+        });
+
+      expect(
+        keys.every(({ precondition }) =>
+          precondition.includes('!suggestWidgetHasFocusedSuggestion'),
+        ),
+      ).toBe(true);
+      const list = container.appendChild(document.createElement('div'));
+      list.className = 'suggest-widget';
+      expect(pressed()).toEqual(moves);
+      list.classList.add('visible');
+      expect(pressed()).toEqual(
+        [
+          'selectNextSuggestion',
+          'selectPrevSuggestion',
+          'selectNextPageSuggestion',
+          'selectPrevPageSuggestion',
+          'selectNextSuggestion',
+          'selectPrevSuggestion',
+          'selectNextPageSuggestion',
+          'selectPrevPageSuggestion',
+          'selectNextSuggestion',
+          'selectPrevSuggestion',
+        ].slice(0, moves.length),
+      );
+      vi.restoreAllMocks();
+    },
+  );
 });
 
 describe('the command that runs, in the source editor, for text in a language the caller defined', () => {

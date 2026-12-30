@@ -141,20 +141,22 @@ func exchangeFile(fixture, service string) string {
 	return filepath.Join(fixture, "aws", "exchanges", service+".json")
 }
 
-// loadExchanges reads every file of recorded exchanges of the fixture.
-func loadExchanges(fixture string) ([]exchange, error) {
-	files, err := filepath.Glob(filepath.Join(fixture, "aws", "exchanges", "*.json"))
-	if err != nil {
-		return nil, err
-	}
-	slices.Sort(files)
+// loadExchanges reads every file of recorded exchanges of the directories, the fixture's first. A directory holds none of its own when it has no aws/exchanges.
+func loadExchanges(directories ...string) ([]exchange, error) {
 	var all []exchange
-	for _, file := range files {
-		list, loadErr := loadExchangeFile(file)
-		if loadErr != nil {
-			return nil, loadErr
+	for _, directory := range directories {
+		files, err := filepath.Glob(filepath.Join(directory, "aws", "exchanges", "*.json"))
+		if err != nil {
+			return nil, err
 		}
-		all = append(all, list...)
+		slices.Sort(files)
+		for _, file := range files {
+			list, loadErr := loadExchangeFile(file)
+			if loadErr != nil {
+				return nil, loadErr
+			}
+			all = append(all, list...)
+		}
 	}
 	return all, nil
 }

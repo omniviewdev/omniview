@@ -9,23 +9,53 @@ import { SyntheticFeed } from './syntheticFeed';
 
 const LIST = { height: 625, header: 25, row: 24 };
 const isList = (element: Element) => element.getAttribute('role') === 'grid';
-const isProbe = (element: Element) => element.getAttribute('aria-hidden') === 'true' && element.parentElement !== null && isList(element.parentElement);
+const isProbe = (element: Element) =>
+  element.getAttribute('aria-hidden') === 'true' &&
+  element.parentElement !== null &&
+  isList(element.parentElement);
 
 beforeAll(() => {
-  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-    return isList(this) ? LIST.height : 0;
-  } });
-  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: function get(this: HTMLElement) {
-    return this.getAttribute('aria-rowindex') === '1' ? LIST.header : 0;
-  } });
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+    configurable: true,
+    get: function get(this: HTMLElement) {
+      return isList(this) ? LIST.height : 0;
+    },
+  });
+  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+    configurable: true,
+    get: function get(this: HTMLElement) {
+      return this.getAttribute('aria-rowindex') === '1' ? LIST.header : 0;
+    },
+  });
   Element.prototype.getBoundingClientRect = function rect(this: Element) {
     const height = isProbe(this) ? LIST.row : 0;
-    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: height, width: 0, height, toJSON: () => ({}) };
+    return {
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: height,
+      width: 0,
+      height,
+      toJSON: () => ({}),
+    };
   };
 });
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
+  vi.useFakeTimers({
+    toFake: [
+      'setTimeout',
+      'clearTimeout',
+      'setInterval',
+      'clearInterval',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'performance',
+      'Date',
+    ],
+  });
 });
 
 afterEach(() => {
@@ -39,17 +69,30 @@ const frame = (count = 1) => {
 };
 
 /** A control that reads the controls as a toolbar does, and shows what it read. */
-function Reader({ controls, onRender }: { readonly controls: LogViewControls; readonly onRender?: ((state: LogViewState) => void) | undefined }): ReactElement {
+function Reader({
+  controls,
+  onRender,
+}: {
+  readonly controls: LogViewControls;
+  readonly onRender?: ((state: LogViewState) => void) | undefined;
+}): ReactElement {
   const state = useSyncExternalStore(controls.subscribe, controls.getSnapshot);
   onRender?.(state);
   return (
     <output data-testid="state">
-      {state.following ? 'following' : 'scrolled'} {state.drawn ? 'drawn' : 'empty'} {state.held ? 'held' : 'none'} {state.paused ? 'paused' : 'running'} {state.feed}
+      {state.following ? 'following' : 'scrolled'} {state.drawn ? 'drawn' : 'empty'}{' '}
+      {state.held ? 'held' : 'none'} {state.paused ? 'paused' : 'running'} {state.feed}
     </output>
   );
 }
 
-function mount(options: { readonly lines?: number; readonly controls?: LogViewControls | undefined; readonly onCommit?: () => void } = {}) {
+function mount(
+  options: {
+    readonly lines?: number;
+    readonly controls?: LogViewControls | undefined;
+    readonly onCommit?: () => void;
+  } = {},
+) {
   const feed = new SyntheticFeed({ rate: 0 });
   if ((options.lines ?? 0) > 0) {
     feed.emit(options.lines ?? 0);
@@ -67,13 +110,20 @@ function mount(options: { readonly lines?: number; readonly controls?: LogViewCo
   return { feed, controls, view };
 }
 
-const strip = (view: RenderResult) => view.getByRole('group', { name: 'Session status' }).textContent ?? '';
+const strip = (view: RenderResult) =>
+  view.getByRole('group', { name: 'Session status' }).textContent ?? '';
 const rows = (view: RenderResult) => view.getByRole('grid').getAttribute('aria-rowcount');
 
 describe('a control object that no view is bound to', () => {
   it('says what a view that has not begun is: following, drawing nothing, holding nothing, going', () => {
     const controls = createLogViewControls();
-    expect(controls.getSnapshot()).toEqual({ following: true, drawn: false, held: false, paused: false, feed: 'starting' });
+    expect(controls.getSnapshot()).toEqual({
+      following: true,
+      drawn: false,
+      held: false,
+      paused: false,
+      feed: 'starting',
+    });
   });
 
   it('does nothing when asked, and says nothing: a toolbar that is drawn before its view is not an error', () => {
@@ -99,7 +149,7 @@ describe('a control object that no view is bound to', () => {
 });
 
 describe('the view that is given the object', () => {
-  it('binds before it is drawn: the first thing a control reads is the view\'s own state, and the feed\'s', () => {
+  it("binds before it is drawn: the first thing a control reads is the view's own state, and the feed's", () => {
     const { view } = mount({ lines: 0 });
     expect(view.getByTestId('state').textContent).toBe('following empty none running streaming');
   });
@@ -195,7 +245,7 @@ describe('Pause', () => {
     expect(view.getByTestId('state').textContent).toContain('running');
   });
 
-  it('is lifted by the strip\'s own Resume, and the controls say so: they read the feed\'s pause, not their own', () => {
+  it("is lifted by the strip's own Resume, and the controls say so: they read the feed's pause, not their own", () => {
     const { view, controls } = mount({ lines: 10 });
     act(() => {
       controls.pause(true);
@@ -209,7 +259,7 @@ describe('Pause', () => {
     expect(controls.getSnapshot().paused).toBe(false);
   });
 
-  it('costs one commit, to lift as to hold: the control and the strip are drawn together (the pause is the feed\'s status, which both read; the real engine counts it at 10,000 lines a second: ui-next/shell/probes/logs-probe.mjs)', () => {
+  it("costs one commit, to lift as to hold: the control and the strip are drawn together (the pause is the feed's status, which both read; the real engine counts it at 10,000 lines a second: ui-next/shell/probes/logs-probe.mjs)", () => {
     let commits = 0;
     const feed = new SyntheticFeed({ rate: 0 });
     feed.emit(10);
@@ -256,7 +306,7 @@ describe('Follow', () => {
     expect(strip(view)).toContain('Scrolled back');
   });
 
-  it('follows again at the end of the log, and lets a paused feed through, as the strip\'s Jump to latest does', () => {
+  it("follows again at the end of the log, and lets a paused feed through, as the strip's Jump to latest does", () => {
     const { view, controls, feed } = mount({ lines: 100 });
     act(() => {
       controls.pause(true);
@@ -345,7 +395,10 @@ describe('Copy', () => {
 
 describe('the counts of each source', () => {
   // What the picker and the strip say of each source: held, evicted, dropped before they were read, and whether that last is the feed's word. They are read through the controls, as of the strip's last tell: at most every 250 ms.
-  const PAIR = [{ id: 'item/a', label: 'a' }, { id: 'item/b', label: 'b' }] as const;
+  const PAIR = [
+    { id: 'item/a', label: 'a' },
+    { id: 'item/b', label: 'b' },
+  ] as const;
 
   function mountSources() {
     const feed = new SyntheticFeed({ rate: 0, sources: PAIR });
@@ -359,12 +412,22 @@ describe('the counts of each source', () => {
 
   it('say what the view holds of each source, and nothing of a source it has not heard of', () => {
     const { controls } = mountSources();
-    expect(controls.sourceCounts('item/a')).toEqual({ retained: 10, evicted: 0, dropped: 0, exact: true });
-    expect(controls.sourceCounts('item/b')).toEqual({ retained: 10, evicted: 0, dropped: 0, exact: true });
+    expect(controls.sourceCounts('item/a')).toEqual({
+      retained: 10,
+      evicted: 0,
+      dropped: 0,
+      exact: true,
+    });
+    expect(controls.sourceCounts('item/b')).toEqual({
+      retained: 10,
+      evicted: 0,
+      dropped: 0,
+      exact: true,
+    });
     expect(controls.sourceCounts('item/c')).toBeUndefined();
   });
 
-  it('are told when a count moves, at the strip\'s pace and not once a frame', () => {
+  it("are told when a count moves, at the strip's pace and not once a frame", () => {
     const { controls, feed } = mountSources();
     const told = vi.fn();
     controls.subscribeCounts(told);

@@ -1,4 +1,12 @@
-import { Button, Field, Stack, SwatchPicker, type DataColor, type SwatchOption } from '@omniviewdev/kit';
+import {
+  Button,
+  Field,
+  Stack,
+  SwatchPicker,
+  type DataColor,
+  type KindTileTone,
+  type SwatchOption,
+} from '@omniviewdev/kit';
 import { useState } from 'react';
 
 // The names are the caller's: a swatch is named "Blue", never by its hex value.
@@ -17,7 +25,13 @@ const WITH_RESERVED: readonly SwatchOption[] = COLORS.map((option) =>
 );
 
 // A picker written the way a consumer writes it: the caller owns the colour.
-function Picked({ initial, options = COLORS }: { readonly initial: DataColor | null; readonly options?: readonly SwatchOption[] }) {
+function Picked({
+  initial,
+  options = COLORS,
+}: {
+  readonly initial: DataColor | null;
+  readonly options?: readonly SwatchOption[];
+}) {
   const [value, setValue] = useState<DataColor | null>(initial);
   return <SwatchPicker label="Color" options={options} value={value} onValueChange={setValue} />;
 }
@@ -37,7 +51,13 @@ export const InField = () => {
   const current = COLORS.find((option) => option.color === value);
   return (
     <Stack gap={8} align="start">
-      <Field label="Color" message={{ kind: 'hint', text: current === undefined ? 'Default color' : `Current: ${current.label}` }}>
+      <Field
+        label="Color"
+        message={{
+          kind: 'hint',
+          text: current === undefined ? 'Default color' : `Current: ${current.label}`,
+        }}
+      >
         <SwatchPicker options={COLORS} value={value} onValueChange={setValue} />
       </Field>
       {value === null ? null : (
@@ -61,3 +81,35 @@ export const LockedByField = () => (
     <Picked initial="blue" />
   </Field>
 );
+
+const TONES: ReadonlyArray<SwatchOption<KindTileTone>> = [
+  { color: 'neutral', label: 'Neutral' },
+  { color: 'blue', label: 'Blue' },
+  { color: 'green', label: 'Green' },
+  { color: 'orange', label: 'Orange' },
+  { color: 'pink', label: 'Pink' },
+  { color: 'purple', label: 'Purple' },
+  { color: 'red', label: 'Red' },
+  { color: 'teal', label: 'Teal' },
+];
+
+/** The eight tones of a visual, with a first choice that leaves the colour to the default and shows the one in force. */
+export const Tones = () => {
+  const [value, setValue] = useState<KindTileTone | null>(null);
+  return (
+    <SwatchPicker
+      label="Color"
+      palette="tone"
+      options={TONES}
+      value={value}
+      onValueChange={setValue}
+      auto={{
+        color: 'pink',
+        label: 'Auto',
+        onSelect: () => {
+          setValue(null);
+        },
+      }}
+    />
+  );
+};

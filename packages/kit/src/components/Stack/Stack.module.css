@@ -77,6 +77,38 @@
     padding: var(--ov-spacing-24);
   }
 
+  .root[data-ov-bleed='2'] {
+    margin-inline: calc(-1 * var(--ov-spacing-2));
+  }
+
+  .root[data-ov-bleed='4'] {
+    margin-inline: calc(-1 * var(--ov-spacing-4));
+  }
+
+  .root[data-ov-bleed='6'] {
+    margin-inline: calc(-1 * var(--ov-spacing-6));
+  }
+
+  .root[data-ov-bleed='8'] {
+    margin-inline: calc(-1 * var(--ov-spacing-8));
+  }
+
+  .root[data-ov-bleed='12'] {
+    margin-inline: calc(-1 * var(--ov-spacing-12));
+  }
+
+  .root[data-ov-bleed='16'] {
+    margin-inline: calc(-1 * var(--ov-spacing-16));
+  }
+
+  .root[data-ov-bleed='20'] {
+    margin-inline: calc(-1 * var(--ov-spacing-20));
+  }
+
+  .root[data-ov-bleed='24'] {
+    margin-inline: calc(-1 * var(--ov-spacing-24));
+  }
+
   .root[data-ov-align='start'] {
     align-items: flex-start;
   }

@@ -7,23 +7,36 @@
 
 export const PLUGIN = Object.freeze({ id: 'fixture-source', name: 'Fixture Source' });
 export const COUNT = 200;
-/** The connection a single event goes to: in the middle of the list, connected. */
-export const TARGET_INDEX = 100;
+/** The connection a single event goes to: among those in view, connected. */
+export const TARGET_INDEX = 10;
 /** The connection the control `second-row` tells of together with the first. */
-export const SECOND_INDEX = 101;
+export const SECOND_INDEX = 11;
 /** The character typed in the field: it keeps the connections whose name or text holds it and sends the others away. */
 export const QUERY = 'j';
 
-const WORDS = ['Alder', 'Birch', 'Cedar', 'Dune', 'Ember', 'Fiord', 'Grove', 'Harbor', 'Isle', 'Juniper'];
+const WORDS = [
+  'Alder',
+  'Birch',
+  'Cedar',
+  'Dune',
+  'Ember',
+  'Fiord',
+  'Grove',
+  'Harbor',
+  'Isle',
+  'Juniper',
+];
 const ZONES = ['north-1', 'north-2', 'south-1', 'east-1', 'west-2'];
-const TAIL = 'with a name that goes on and on and on, past the end of any row a window can draw it in';
+const TAIL =
+  'with a name that goes on and on and on, past the end of any row a window can draw it in';
 
 const keyOf = (index) => `conn-${String(index + 1).padStart(3, '0')}`;
 
 /** The state of the connection at `index`, and the host's reason when it failed. */
 export function stateOf(index) {
   if (index % 9 === 4) return { state: 'failed', reason: 'The connection did not start.' };
-  if (index % 11 === 6) return { state: 'unauthorized', reason: 'The connection needs you to sign in.' };
+  if (index % 11 === 6)
+    return { state: 'unauthorized', reason: 'The connection needs you to sign in.' };
   if (index % 23 === 7) return { state: 'connecting', reason: undefined };
   if (index % 5 === 1) return { state: 'disconnected', reason: undefined };
   return { state: 'connected', reason: undefined };
@@ -34,10 +47,17 @@ export function connectionAt(index, { long = false } = {}) {
   const word = WORDS[index % WORDS.length];
   const number = String(index + 1).padStart(3, '0');
   const name = long || index % 8 === 5 ? `${word} ${number} ${TAIL}` : `${word} ${number}`;
-  return { plugin: PLUGIN.id, key: keyOf(index), name, detail: index % 3 === 0 ? `Zone ${ZONES[index % ZONES.length]}` : undefined, ...stateOf(index) };
+  return {
+    plugin: PLUGIN.id,
+    key: keyOf(index),
+    name,
+    detail: index % 3 === 0 ? `Zone ${ZONES[index % ZONES.length]}` : undefined,
+    ...stateOf(index),
+  };
 }
 
 /** `count` connections: the first of the world. `long` gives every one a name of more than eighty characters. */
-export const connectionsOf = (count, options) => Array.from({ length: count }, (_, index) => connectionAt(index, options));
+export const connectionsOf = (count, options) =>
+  Array.from({ length: count }, (_, index) => connectionAt(index, options));
 
 export { keyOf };

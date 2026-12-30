@@ -51,6 +51,7 @@ type sourceMemberHeader struct {
 	sourceRevision   *string
 	displayName      *string
 	documentCoverage resourcev2.DocumentCoverage
+	output           int // What a view tells of the record besides its body, at most (headerOutput).
 }
 
 // Only the host issues this certificate, after validating the complete
@@ -105,6 +106,13 @@ func (l *sourceMemberLedger) reserveWithin(size, items, limit int) bool {
 	l.used += size
 	l.items += items
 	return true
+}
+
+// held is what is reserved now.
+func (l *sourceMemberLedger) held() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.used
 }
 
 // changes returns a notification closed by the next positive release.
@@ -526,8 +534,8 @@ func makeSourceMember(o resourcev2.SourceObservation, cost sourceMemberCost) (so
 	if err != nil {
 		return sourceMember{}, "", err
 	}
-	bodyOutput, ok := sourceViewSize(o.Record.Body, maxSourceTransientBytes)
-	if !ok {
+	bodyOutput, ok := sourceFieldMask(nil).projectedBound(body, 0)
+	if !ok || bodyOutput > maxSourceTransientBytes {
 		return sourceMember{}, "", resourcev2.NewError("RESOURCE_LIMIT", "Source body output exceeds host limits.")
 	}
 	h := &sourceMemberHeader{
@@ -536,7 +544,10 @@ func makeSourceMember(o resourcev2.SourceObservation, cost sourceMemberCost) (so
 			ID: strings.Clone(o.Record.Representation.ID), Revision: strings.Clone(o.Record.Representation.Revision),
 		},
 		coverage: cloneSourceCoverage(o.Record.Coverage), sourceRevision: cloneSourceToken(o.Record.SourceRevision),
-		displayName: cloneSourceToken(o.DisplayName), documentCoverage: cloneSourceDocumentCoverage(o.DocumentCoverage),
+		displayName: cloneSourceToken(o.DisplayName), documentCoverage: cloneSourceDocumentCoverage(o.DocumentCoverage), output: 0,
+	}
+	if h.output, ok = h.headerOutput(); !ok {
+		return sourceMember{}, "", resourcev2.NewError("RESOURCE_LIMIT", "Source record output exceeds host limits.")
 	}
 	member := sourceMember{body: body, header: h, metadata: cloneSourceMetadata(o.Metadata), bodyOutput: bodyOutput, size: size, transient: cost.transient, headerTransient: headerTransient}
 	if len(body) > size-member.retainedHeaderBytes() {
@@ -603,7 +614,7 @@ func (m sourceMember) retainedHeaderBytes() int {
 }
 
 func materializeSourceMember(member sourceMember) (resourcev2.SourceObservation, error) {
-	record, err := materializeSourceRecord(member)
+	record, err := materializeSourceRecord(member, nil)
 	if err != nil {
 		return resourcev2.SourceObservation{}, err
 	}
@@ -613,8 +624,8 @@ func materializeSourceMember(member sourceMember) (resourcev2.SourceObservation,
 	}, nil
 }
 
-func materializeSourceRecord(member sourceMember) (resourcev2.SourceRecord, error) {
-	body, err := decodeSourceBody(member)
+func materializeSourceRecord(member sourceMember, mask sourceFieldMask) (resourcev2.SourceRecord, error) {
+	body, err := decodeSourceBody(member, mask)
 	if err != nil {
 		return resourcev2.SourceRecord{}, err
 	}
@@ -626,12 +637,6 @@ func materializeSourceRecord(member sourceMember) (resourcev2.SourceRecord, erro
 		Representation: h.representation,
 		Coverage:       coverage, SourceRevision: copySourceToken(h.sourceRevision),
 	}, nil
-}
-
-// sourceFramePreflight accounts for the whole frame before tracker admission.
-func sourceFramePreflight(frame resourcev2.SourceFrame) error {
-	_, err := sourceFrameTransientEstimate(frame, maxSourceSessionBytes)
-	return err
 }
 
 func sourceFrameTransientEstimate(frame resourcev2.SourceFrame, limit int) (int, error) {

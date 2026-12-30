@@ -229,6 +229,17 @@ func (w *scopeValuesWatches) retireOwner(owner string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.retired[owner] = struct{}{}
+	w.closeOwnerLocked(owner)
+}
+
+// closeOwner ends the interests of an owner whose page is over: the next page of its window takes its own.
+func (w *scopeValuesWatches) closeOwner(owner string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.closeOwnerLocked(owner)
+}
+
+func (w *scopeValuesWatches) closeOwnerLocked(owner string) {
 	for _, interest := range w.interests {
 		if interest.owner == owner {
 			w.releaseLocked(interest)
@@ -300,7 +311,7 @@ func (w *scopeValuesWatches) settle(ctx context.Context, watch *scopeValuesWatch
 	c, key := w.ctrl, watch.key
 	if !outage.told {
 		outage.told = true
-		c.logger.Warnw(ctx, "scope values watch ended", "pluginID", key.pluginID, "connectionID", key.route.Connection, "dimension", key.dimension, "errorClass", telemetryutil.ErrorClass(err))
+		c.logger.Warnw(ctx, "scope values watch ended", "pluginID", key.pluginID, "connection_id", key.route.Connection, "dimension", key.dimension, "errorClass", telemetryutil.ErrorClass(err))
 		telemetry.RecordPluginStreamEvent(ctx, key.pluginID, "watch", "closed_error")
 		c.emitScopeValuesChanged(key)
 	}
@@ -484,7 +495,7 @@ func (c *controller) WatchScopeValues(ctx context.Context, pluginID string, rout
 		ctx,
 		"resource.WatchScopeValues",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", route.Connection),
+		telemetryutil.ConnectionID(route.Connection),
 	)
 	defer end(&retErr)
 	ctx, err := c.admit(ctx, "resource.WatchScopeValues", scopeValuesTarget(pluginID, route, dimension))

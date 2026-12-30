@@ -74,13 +74,16 @@ func TestIngestNotesHowItRecordsTheDetailsOfEachTypeAndAsksWhenARecordedTypeBeco
 	rig.waitFrames(t, "the type is listed again", func(sink *ingestSink) bool { return len(sink.of("end", "pods")) == 2 })
 	assert.Empty(t, rig.sink.of("part", "pods")[1].upserts[0].Labels, "and nothing of its details is recorded from then on")
 
-	recording := rig.ingest.recording("p1", "conn-1")
+	// The source counts as following the type a moment after it has handed on the end of its listing.
 	var recorded GraphHistoryRecordedType
-	for _, candidate := range recording.Types {
-		if candidate.Type == "pods" {
-			recorded = candidate
+	require.Eventually(t, func() bool {
+		for _, candidate := range rig.ingest.recording("p1", "conn-1").Types {
+			if candidate.Type == "pods" {
+				recorded = candidate
+			}
 		}
-	}
+		return recorded.State == GraphHistoryTypeRecording
+	}, 10*time.Second, time.Millisecond)
 	assert.Equal(t, GraphHistoryDetailsSensitive, recorded.Details, "Info says the type is sensitive")
 	require.NotNil(t, recorded.OlderDetails, "and that the older details of it still await a choice, which a window must tell the person")
 	assert.Equal(t, GraphHistoryOlderDetailsAwaiting, recorded.OlderDetails.State)

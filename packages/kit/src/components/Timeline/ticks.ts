@@ -15,13 +15,32 @@ export function niceTicks(from: number, to: number, max = 5): number[] {
     for (const multiple of STEPS) {
       // A negative exponent divides, so that 5 / 10 is the double nearest 0.5 and not 5 * 0.1.
       const scale = 10 ** Math.abs(exponent);
-      const valueOf = (count: number) => (exponent < 0 ? (count * multiple) / scale : count * multiple * scale);
+      const valueOf = (count: number) =>
+        exponent < 0 ? (count * multiple) / scale : count * multiple * scale;
       const step = valueOf(1);
       const first = Math.ceil(from / step - 1e-9);
       const last = Math.floor(to / step + 1e-9);
       if (last - first + 1 <= max) {
-        return Array.from({ length: Math.max(0, last - first + 1) }, (_, index) => valueOf(first + index));
+        return Array.from({ length: Math.max(0, last - first + 1) }, (_, index) =>
+          valueOf(first + index),
+        );
       }
     }
   }
+}
+
+/** The most ticks that a caller's own distance may give. */
+const MOST = 7;
+
+/** Ticks at the distance the caller gives, from the start on. Nothing where it gives none, or more than a narrow axis can label. */
+export function evenTicks(
+  from: number,
+  to: number,
+  every: number | undefined,
+): number[] | undefined {
+  const count =
+    every !== undefined && every > 0 ? Math.floor((to - from) / every + 1e-9) + 1 : Number.NaN;
+  return count >= 1 && count <= MOST
+    ? Array.from({ length: count }, (_, index) => from + index * every!)
+    : undefined;
 }

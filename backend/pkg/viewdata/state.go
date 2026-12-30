@@ -3,6 +3,7 @@ package viewdata
 import (
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -38,7 +39,8 @@ const (
 	FreshnessLive Freshness = "live"
 	// FreshnessStale means the data is the last that the owner confirmed, which AsOf dates, and the owner is not keeping it current now.
 	FreshnessStale Freshness = "stale"
-	// FreshnessPaused means the reader's panel has been hidden past the hidden pause, and the reader is told no changes until it is shown.
+	// FreshnessPaused means the reader's panel has been hidden past the hidden pause, and the reader is told no changes until it is shown. The host closes the view of a panel that stays hidden
+	// ([HiddenPause]), so no arm tells it of a reader that is open: the word is the plan's, and is kept for a reader that holds its view while its panel is hidden.
 	FreshnessPaused Freshness = "paused"
 )
 
@@ -89,6 +91,10 @@ const (
 	OwnerActions DataOwner = "actions"
 	// OwnerGraph is the graph hub.
 	OwnerGraph DataOwner = "graph"
+	// OwnerProblems is the list of problems.
+	OwnerProblems DataOwner = "problems"
+	// OwnerOrganization is what the host keeps of the connections as a person organized them.
+	OwnerOrganization DataOwner = "organization"
 )
 
 // DataState is what one binding reports to the reader that holds it. Every arm maps its owner's own words onto it with one table, and each table has a test: a page
@@ -104,6 +110,9 @@ type DataState struct {
 	Truncated Truncation `json:"truncated,omitempty"`
 	// AsOf is when the owner last confirmed the data. It is left out when the owner never has.
 	AsOf time.Time `json:"asOf,omitzero"`
+	// HeldCoverage says, of the answer that AsOf dates, how much of it there was when the owner confirmed it, where Coverage no longer says it: in a state that
+	// holds the answer over while it is read again or its owner is away. It is complete or partial, and left out where that was not known.
+	HeldCoverage Coverage `json:"heldCoverage,omitempty"`
 	// Source says which owner answers the binding, and under which key.
 	Source StateSource `json:"source"`
 	// Error is the code and the sentence of a failure. It is left out unless the phase is a failure.
@@ -120,10 +129,17 @@ type StateSource struct {
 // StateError is the failure of a binding, in the host's own words. The code is one of the host's reviewed error codes and the sentence is the host's: text that a
 // plugin wrote never reaches a page through it.
 type StateError struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code string `json:"code"`
+	// Class says what the failure asks of the reader: whether asking again helps, and whether there is anything for the person to change.
+	Class   apperror.Class `json:"class"`
+	Message string         `json:"message"`
 	// Reason identifies a known cause of a graph read failure without exposing the request or provider diagnostics.
 	Reason string `json:"reason,omitempty"`
+}
+
+// NewStateError is the failure of a code, with the class of the code.
+func NewStateError(code, message string) *StateError {
+	return &StateError{Code: code, Class: apperror.ClassOf(code), Message: message, Reason: ""}
 }
 
 // SessionState is a word that a source session says of its own state.
@@ -150,8 +166,8 @@ const (
 const codeInternal = "INTERNAL"
 
 // StateOfSession maps what a source session says of itself onto a [DataState], for the reader of the binding whose upstream key is key. What a session says is a
-// [HostSourceStatus], the one status type: the status that a view tells its window is the session's status with the mark that the window is over its budget of bytes
-// (Degraded), and that is the status to map for a reader. The table reads the state word, the coverage that the snapshot's end reported, the error of a failed session
+// [HostSourceStatus], the one status type: the status that a view tells its window is the session's status with the mark that its rows are not kept current now
+// (Degraded: the window is over its budget of bytes, or the server does not answer), and that is the status to map for a reader. The table reads the state word, the coverage that the snapshot's end reported, the error of a failed session
 // and that mark. It does not read the count, which says how many and not how things stand, nor the mode, nor the continuity, which says how a source follows its
 // snapshot: the table already says that a session is followed or is not. A state word is read as the session writes it, and a word that is not a [SessionState] is not
 // trusted. asOf is when the session last confirmed the data, and the zero time when it has not.
@@ -160,7 +176,7 @@ const codeInternal = "INTERNAL"
 //
 //	opening        loading      stale  coverage unknown
 //	snapshotting   loading      stale  coverage unknown
-//	following      ready        live   coverage of the snapshot; stale while the window is over its budget
+//	following      ready        live   coverage that the source last reported; stale while Degraded
 //	finished       ready        stale  coverage of the snapshot
 //	resetRequired  loading      stale  coverage unknown
 //	failed         denied, unavailable or failed, by the error's code; stale; coverage unknown; the error
@@ -171,8 +187,12 @@ const codeInternal = "INTERNAL"
 // partial when it was partial, and unknown when it was unknown or was never reported. A session says no truncation: a partial enumeration is a partial coverage, and
 // the byte budget holds events back and cuts none. A session that is followed is live; every other state holds the last that the session confirmed, or nothing.
 //
+// A state that holds an answer over (it has an asOf, says unknown coverage and is neither ready nor denied) says in HeldCoverage what that coverage was when it was
+// last confirmed: complete or partial by the enumeration that the session held, and nothing where the source never said.
+//
 // The rows say what the four flags that the runtime derives from the same words say today: syncing is loading, synced is ready, live is ready and live, and a source
-// error is a failure, a denial or an unavailable source. The one addition is the byte budget: a window over it is told stale, and nothing in the runtime reads that yet.
+// error is a failure, a denial or an unavailable source. The additions are Degraded, which is told as stale, and Unanswered: unavailable and stale, as of then or of the
+// snapshot, whichever is later.
 func StateOfSession(key Key, status HostSourceStatus, asOf time.Time) DataState {
 	var s DataState
 	s.Coverage, s.Truncated, s.AsOf = CoverageUnknown, TruncationNone, asOf
@@ -194,7 +214,20 @@ func StateOfSession(key Key, status HostSourceStatus, asOf time.Time) DataState 
 		s.Phase = PhaseIdle
 	default:
 		s.Phase = PhaseFailed
-		s.Error = &StateError{Code: codeInternal, Message: "The owner of this data reported a state that the host does not know.", Reason: ""}
+		s.Error = NewStateError(codeInternal, "The owner of this data reported a state that the host does not know.")
+	}
+	// A server that stopped answering: the rows are the last known, and the reader is told so, and since when, beside them.
+	if !status.Unanswered.IsZero() && (s.Phase == PhaseReady || s.Phase == PhaseLoading || s.Phase == PhaseFailed) {
+		s.Phase, s.Error = failureOfCode("UNAVAILABLE")
+		s.Freshness = FreshnessStale
+		if status.Unanswered.After(s.AsOf) {
+			s.AsOf = status.Unanswered.UTC()
+		}
+	}
+	if s.Coverage == CoverageUnknown && s.Phase != PhaseReady && s.Phase != PhaseDenied && !s.AsOf.IsZero() {
+		if held := coverageOfEnumeration(status.HeldEnumeration); held != CoverageUnknown {
+			s.HeldCoverage = held
+		}
 	}
 	return s
 }
@@ -204,7 +237,11 @@ func coverageOf(coverage *resourcev2.SourceCoverage) Coverage {
 	if coverage == nil {
 		return CoverageUnknown
 	}
-	switch coverage.Enumeration {
+	return coverageOfEnumeration(coverage.Enumeration)
+}
+
+func coverageOfEnumeration(enumeration string) Coverage {
+	switch enumeration {
 	case resourcev2.EnumerationExhausted:
 		return CoverageComplete
 	case resourcev2.EnumerationPartial:
@@ -226,12 +263,12 @@ func failureOf(err *resourcev2.ResourceOperationError) (Phase, *StateError) {
 
 // failureOfCode is failureOf for the code of a failure that an owner reports in its own words: the same classes, and the same sentences of the host.
 func failureOfCode(code string) (Phase, *StateError) {
-	switch code {
-	case "FORBIDDEN", "PERMISSION_DENIED", "UNAUTHORIZED", "GRANT_DENIED", "DELEGATION_NOT_ACTIVE":
-		return PhaseDenied, &StateError{Code: code, Message: "Access to this data was refused.", Reason: ""}
-	case "UNAVAILABLE", "CONNECTION_ERROR", "CONNECTION_NOT_STARTED", "OWNER_UNAVAILABLE", "TIMEOUT", "CERTIFICATE_ERROR":
-		return PhaseUnavailable, &StateError{Code: code, Message: "This data cannot be reached right now.", Reason: ""}
-	default:
-		return PhaseFailed, &StateError{Code: code, Message: "This data could not be read.", Reason: ""}
+	switch apperror.ClassOf(code) {
+	case apperror.ClassDenied:
+		return PhaseDenied, NewStateError(code, "Access to this data was refused.")
+	case apperror.ClassOffline:
+		return PhaseUnavailable, NewStateError(code, "This data cannot be reached right now.")
+	case apperror.ClassRetrying, apperror.ClassBusy, apperror.ClassInvalid, apperror.ClassInternal:
 	}
+	return PhaseFailed, NewStateError(code, "This data could not be read.")
 }

@@ -19,7 +19,7 @@ func workspacePortPolicy(c workspaceCommand, current devcontract.PortPolicy, plu
 	}
 	policy := devcontract.PortPolicy{Policy: current.Policy, Overrides: make(map[string]int, len(current.Overrides)+len(c.ports))}
 	if policy.Policy == "" {
-		policy.Policy = "sticky"
+		policy.Policy = stickyPolicy
 	}
 	for role, port := range current.Overrides {
 		policy.Overrides[role] = port
@@ -30,7 +30,7 @@ func workspacePortPolicy(c workspaceCommand, current devcontract.PortPolicy, plu
 	if c.supplied["port-policy"] {
 		policy.Policy = c.portPolicy
 	}
-	if policy.Policy != "sticky" && policy.Policy != "strict" {
+	if policy.Policy != stickyPolicy && policy.Policy != "strict" {
 		return nil, devcontract.Fail(2, "invalid_port_policy", "port policy must be sticky or strict")
 	}
 	selected := make(map[string]bool, len(plugins))

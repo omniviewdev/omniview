@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
 	"github.com/omniviewdev/plugin-sdk/pkg/check"
 )
@@ -41,13 +43,49 @@ func TestCoverageCountsWhatEveryEvaluationDecided(t *testing.T) {
 		t.Fatalf("row %+v", row)
 	}
 
-	// A pass starts the counts again.
+	// A pass starts the counts of what was done again, not what is undecided: that stays until it is judged or gone.
 	fx.store.BeginPass(storeConnection, storeType, rule.ID)
 	fx.apply(clearOn(storeSubject(storeConnection, "subject-2"), rule))
 	row = fx.store.Coverage(storeConnection).Rows[0]
-	if row.Evaluated != 1 || row.Cleared != 1 || row.Skipped != 0 || row.EvidenceErrors != 0 || row.Unknown != nil {
+	if row.Evaluated != 1 || row.Cleared != 1 || row.Skipped != 0 || row.EvidenceErrors != 0 || !maps.Equal(row.Unknown, wantUnknown) {
 		t.Fatalf("row after a new pass began: %+v", row)
 	}
+	fx.apply(clearOn(storeSubject(storeConnection, "subject-3"), rule))
+	fx.store.Gone(storeConnection, "subject-4")
+	fx.store.Gone(storeConnection, "subject-5")
+	if row = fx.store.Coverage(storeConnection).Rows[0]; row.Unknown != nil {
+		t.Fatalf("row with nothing left undecided: %+v", row)
+	}
+}
+
+// An object with parts is undecided while the check could not decide of one of them: judging one part alone and deciding it says nothing of the others.
+func TestAnObjectStaysUndecidedUntilAllOfItIsDecided(t *testing.T) {
+	fx := newStoreFixture(t)
+	rule := storeCheck("rule-one")
+	subject := storeSubject(storeConnection, "subject-1")
+	unknown := func() map[check.Reason]uint64 { return fx.store.Coverage(storeConnection).Rows[0].Unknown }
+	one := func() map[check.Reason]uint64 {
+		counts := make(map[check.Reason]uint64)
+		counts[check.ReasonMissing] = 1
+		return counts
+	}()
+	first, second := partOf("container", "a"), partOf("container", "b")
+
+	fx.apply(judged(subject, rule, clearing(rule, first), undecided(rule, second, check.ReasonMissing, "")))
+	require.Equal(t, one, unknown())
+
+	alone := judged(subject, rule, clearing(rule, first))
+	alone.OnePart = true
+	fx.apply(alone)
+	require.Equal(t, one, unknown())
+
+	fx.apply(judged(subject, rule, clearing(rule, first), clearing(rule, second)))
+	require.Nil(t, unknown())
+
+	fx.apply(judged(subject, rule, undecided(rule, first, check.ReasonMissing, ""), undecided(rule, second, check.ReasonForbidden, "")))
+	require.Equal(t, one, unknown(), "one object, by the first reason")
+	fx.store.Gone(storeConnection, subject.Key)
+	require.Nil(t, unknown())
 }
 
 func TestCoverageRowsAreOrderedAndPassesCount(t *testing.T) {
@@ -59,8 +97,8 @@ func TestCoverageRowsAreOrderedAndPassesCount(t *testing.T) {
 		clearOn(storeSubject(storeConnection, "subject-1"), storeCheck("rule-a")),
 		clearOn(other, storeCheck("rule-b")),
 	)
-	fx.store.PassDone(storeConnection)
-	fx.store.PassDone(storeConnection)
+	fx.store.PassDone(storeConnection, "type-a", "plugin-a/rule-a")
+	fx.store.PassDone(storeConnection, "type-a", "plugin-a/rule-a")
 
 	coverage := fx.store.Coverage(storeConnection)
 	var got []string
@@ -176,5 +214,50 @@ func TestOpenCountsLiveFindingsOfACheck(t *testing.T) {
 	fx.apply(fireOn(one, rule, "a"))
 	if got := fx.store.Open(storeConnection, rule.ID); got != 1 {
 		t.Fatalf("open findings %d after one reopened, want 1", got)
+	}
+}
+
+func TestARowIsInItsFirstPassUntilAPassOfItsTypeEnds(t *testing.T) {
+	fx := newStoreFixture(t)
+	first := func(typ string) bool {
+		for _, row := range fx.store.Coverage(storeConnection).Rows {
+			if row.Type == typ {
+				return row.First
+			}
+		}
+		t.Fatalf("no row of %s", typ)
+		return false
+	}
+	fx.store.BeginPass(storeConnection, "type-a", "plugin-a/rule-a")
+	fx.store.BeginPass(storeConnection, "type-b", "plugin-a/rule-a")
+	if !first("type-a") {
+		t.Fatal("a row that no pass has ended for is in its first")
+	}
+	fx.store.BeginPass(storeConnection, "type-a", "plugin-a/rule-a")
+	if !first("type-a") {
+		t.Fatal("a pass that began again before one ended is still the first")
+	}
+	fx.store.PassDone(storeConnection, "type-a", "plugin-a/rule-a")
+	if first("type-a") || !first("type-b") {
+		t.Fatal("the end of a pass is of its type")
+	}
+	fx.store.BeginPass(storeConnection, "type-a", "plugin-a/rule-a")
+	if first("type-a") {
+		t.Fatal("a later pass is not the first")
+	}
+}
+
+func TestTheEndOfAPassIsOfTheChecksThatItCovered(t *testing.T) {
+	fx := newStoreFixture(t)
+	fx.store.BeginPass(storeConnection, "type-a", "plugin-a/rule-a")
+	fx.store.BeginPass(storeConnection, "type-a", "plugin-a/rule-b")
+	fx.store.PassDone(storeConnection, "type-a", "plugin-a/rule-a")
+
+	var first []bool
+	for _, row := range fx.store.Coverage(storeConnection).Rows {
+		first = append(first, row.First)
+	}
+	if !slices.Equal(first, []bool{false, true}) {
+		t.Fatalf("in their first pass: %v; the pass of the second has not ended", first)
 	}
 }

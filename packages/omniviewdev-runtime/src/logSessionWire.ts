@@ -3,26 +3,41 @@
 // What comes in is read leniently. A payload is JSON that the host wrote, and the host may be newer than this runtime: a member that is absent, of another type, or a name this runtime does not know leaves the value out and never throws. What goes out is
 // written exactly as the host decodes it (strictly: a member it does not list is refused).
 
-import type { LogLineLevel, LogLineOrigin, LogSessionCause, LogSessionSourceState, LogSessionSummary, LogSessionWaitingReason, LogSourceFilter, LogSourceSelection } from './logSessionTypes';
+import type {
+  LogLineLevel,
+  LogLineOrigin,
+  LogSessionCause,
+  LogSessionSourceState,
+  LogSessionSummary,
+  LogSessionWaitingReason,
+  LogSourceFilter,
+  LogSourceSelection,
+} from './logSessionTypes';
+import { isRecord } from './values';
 
 /** The labels of a source that has none: one frozen object, so that a change attempted anywhere fails at once and cannot hand the next source labels. */
 export const NO_LABELS: Readonly<Record<string, string>> = Object.freeze({});
 
 /** The level a line's number names; a number the host's contract has not given a name is none. */
-export const LEVELS: ReadonlyArray<LogLineLevel | undefined> = [undefined, 'trace', 'debug', 'info', 'warn', 'error', 'fatal'];
+export const LEVELS: ReadonlyArray<LogLineLevel | undefined> = [
+  undefined,
+  'trace',
+  'debug',
+  'info',
+  'warn',
+  'error',
+  'fatal',
+];
 /** Where a line's number says it comes from: unspecified and the source's current instance are `current`; a number a newer plugin sends is read as `current` too. */
 export const ORIGINS: readonly LogLineOrigin[] = ['current', 'current', 'previous', 'system'];
 
-/** A JSON object: what is neither null nor an array. */
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 /** A string that says something: what is empty, or no string, is none. */
-const text = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
+const text = (value: unknown): string | undefined =>
+  typeof value === 'string' && value !== '' ? value : undefined;
 
 /** A count the plugin may not know: a number is it, and null (the host leaves an unknown count out, which Go's nil pointer makes null) and anything else is not. */
-const count = (value: unknown): number | undefined => (typeof value === 'number' ? value : undefined);
+const count = (value: unknown): number | undefined =>
+  typeof value === 'number' ? value : undefined;
 
 /** A number the host always sends; one that is absent is 0. */
 const whole = (value: unknown): number => (typeof value === 'number' ? value : 0);
@@ -62,7 +77,10 @@ export function labelsOf(value: unknown): Readonly<Record<string, string>> {
 }
 
 /** Whether two sets of labels hold the same values. */
-export function sameLabels(a: Readonly<Record<string, string>>, b: Readonly<Record<string, string>>): boolean {
+export function sameLabels(
+  a: Readonly<Record<string, string>>,
+  b: Readonly<Record<string, string>>,
+): boolean {
   if (a === b) {
     return true;
   }
@@ -111,7 +129,9 @@ export function refOf(sourceId: string, several: boolean): SourceRefWire {
   }
   const match = ORIGIN_PREFIX.exec(sourceId);
   if (match === null) {
-    throw new TypeError(`A source of a session with several origins is named by its origin and its id, as "0/${sourceId}"; got "${sourceId}"`);
+    throw new TypeError(
+      `A source of a session with several origins is named by its origin and its id, as "0/${sourceId}"; got "${sourceId}"`,
+    );
   }
   return { origin: Number(match[1]), id: match[2] ?? '' };
 }
@@ -135,7 +155,17 @@ export interface ParsedSource {
   readonly pinned: boolean;
 }
 
-const STATES: readonly LogSessionSourceState[] = ['available', 'waiting', 'pending', 'connecting', 'streaming', 'reconnecting', 'ended', 'failed', 'removed'];
+const STATES: readonly LogSessionSourceState[] = [
+  'available',
+  'waiting',
+  'pending',
+  'connecting',
+  'streaming',
+  'reconnecting',
+  'ended',
+  'failed',
+  'removed',
+];
 
 /**
  * A source as the host writes it (`SourceInfo`), or undefined when it is not one this runtime can place: no id, or a state it does not know (the host says "unknown" for a state its own contract has not named). A source with no label is
@@ -162,7 +192,10 @@ export function parseSource(value: unknown, several: boolean): ParsedSource | un
     state,
     message: text(value.failure_message) ?? text(value.ended_message),
     code: text(value.failure_code),
-    waitingReason: value.waiting_reason === 'limit' || value.waiting_reason === 'breaker' ? value.waiting_reason : undefined,
+    waitingReason:
+      value.waiting_reason === 'limit' || value.waiting_reason === 'breaker'
+        ? value.waiting_reason
+        : undefined,
     selected: value.selected === true,
     pinned: value.pinned === true,
   };
@@ -204,11 +237,23 @@ export function endOf(cause: unknown, message: unknown): SessionEnd {
   const words = text(message);
   switch (cause) {
     case 'failed':
-      return { state: 'failed', cause: { stage: 'session', message: words ?? 'The log session failed.' }, message: words };
+      return {
+        state: 'failed',
+        cause: { stage: 'session', message: words ?? 'The log session failed.' },
+        message: words,
+      };
     case 'plugin-stopped':
-      return { state: 'failed', cause: { stage: 'session', message: words ?? 'The plugin stopped.' }, message: words };
+      return {
+        state: 'failed',
+        cause: { stage: 'session', message: words ?? 'The plugin stopped.' },
+        message: words,
+      };
     case 'connection-lost':
-      return { state: 'failed', cause: { stage: 'session', message: words ?? 'The connection to the plugin was lost.' }, message: words };
+      return {
+        state: 'failed',
+        cause: { stage: 'session', message: words ?? 'The connection to the plugin was lost.' },
+        message: words,
+      };
     default:
       return { state: 'ended', cause: undefined, message: words };
   }
@@ -229,7 +274,14 @@ export function dropsOf(value: unknown): ReadonlyArray<readonly [n: number, coun
     const n = Number(key);
     const lost = value[key];
     // The key is the number written the way JSON writes it ("12"): "012", "1e1" and "" are no n.
-    if (String(n) === key && Number.isInteger(n) && n >= 0 && typeof lost === 'number' && Number.isInteger(lost) && lost > 0) {
+    if (
+      String(n) === key &&
+      Number.isInteger(n) &&
+      n >= 0 &&
+      typeof lost === 'number' &&
+      Number.isInteger(lost) &&
+      lost > 0
+    ) {
       drops.push([n, lost] as const);
     }
   }
@@ -251,7 +303,11 @@ export function filtersWire(filters: readonly LogSourceFilter[]): FilterWire[] {
 
 /** A selection as the host decodes it. */
 export interface SelectionWire {
-  readonly rules: Array<{ readonly defaults_only: boolean; readonly text: string; readonly where: FilterWire[] }>;
+  readonly rules: Array<{
+    readonly defaults_only: boolean;
+    readonly text: string;
+    readonly where: FilterWire[];
+  }>;
   readonly include: SourceRefWire[];
   readonly exclude: SourceRefWire[];
 }
@@ -259,7 +315,11 @@ export interface SelectionWire {
 /** A selection as the host decodes it: the names of the sources it holds become their references, and a name that does not say its origin in a session of several origins throws. */
 export function selectionWire(selection: LogSourceSelection, several: boolean): SelectionWire {
   return {
-    rules: selection.rules.map((rule) => ({ defaults_only: rule.defaultsOnly ?? false, text: rule.text ?? '', where: filtersWire(rule.where ?? []) })),
+    rules: selection.rules.map((rule) => ({
+      defaults_only: rule.defaultsOnly ?? false,
+      text: rule.text ?? '',
+      where: filtersWire(rule.where ?? []),
+    })),
     include: selection.include.map((id) => refOf(id, several)),
     exclude: selection.exclude.map((id) => refOf(id, several)),
   };

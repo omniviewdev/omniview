@@ -9,6 +9,10 @@ describe('what a resource of the graph draws', () => {
     const key = keyOf(address('widgets', 'w1', [['region', 'checkout']]));
 
     expect(found.addressKey).toBe(key);
-    expect(visualOf(found)).toEqual({ visual: resourceVisualKey(key), type: typeVisualKey('acme', 'widgets'), fallback: 'box' });
+    expect(visualOf(found)).toEqual({
+      visual: resourceVisualKey(key),
+      type: typeVisualKey('acme', 'widgets'),
+      fallback: 'box',
+    });
   });
 });

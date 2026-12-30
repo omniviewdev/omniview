@@ -119,7 +119,7 @@ func registerSourceViewMeasurements(meter metric.Meter, registry *sourceViewRegi
 	if err != nil {
 		return err
 	}
-	bytes, err := meter.Int64ObservableGauge("omniview.source.window.bytes", metric.WithUnit("By"),
+	bytes, err := meter.Int64ObservableGauge("omniview.source.window.size", metric.WithUnit("By"),
 		metric.WithDescription("Bytes given to windows and not yet told, and bytes of their burst that they have used: summed over windows, and the most one window has"))
 	if err != nil {
 		return err

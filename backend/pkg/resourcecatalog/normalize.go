@@ -2,6 +2,8 @@ package resourcecatalog
 
 import (
 	"crypto/sha256"
+	"encoding/json"
+	"maps"
 	"math/big"
 	"regexp"
 	"slices"
@@ -76,7 +78,7 @@ func normalizeDocument(dialect string, raw []byte, policy Policy) (*Document, er
 	if len(raw) > policy.MaxDocumentBytes {
 		return nil, limitf("MaxDocumentBytes", int64(policy.MaxDocumentBytes), "")
 	}
-	tree, err := decodeDocument(raw)
+	tree, err := decodeSchemaDocument(raw, rules.openAPI)
 	if err != nil {
 		return nil, err
 	}
@@ -114,6 +116,11 @@ func normalizeDocument(dialect string, raw []byte, policy Policy) (*Document, er
 	if err := n.checkLinks(); err != nil {
 		return nil, err
 	}
+	n.markSensitiveWithin()
+	n.doc.scanWriteOnly(tree)
+	n.placeSensitive(tree)
+	n.doc.scopeUnmodelled = n.unmodelledScope(tree)
+	n.doc.hintsWithheld = n.doc.scopeUnmodelled || n.withholdsHints(tree)
 	n.doc.retainedBytes = retainedSize(n.doc, len(raw))
 	return n.doc, nil
 }
@@ -168,7 +175,7 @@ func (n *normalizer) scanDocument(tree any) ([]string, error) {
 
 func definitionRoots(container string, raw any) []string {
 	entries, _ := raw.(map[string]any)
-	names := sortedKeys(entries)
+	names := slices.Sorted(maps.Keys(entries))
 	roots := make([]string, len(names))
 	for i, name := range names {
 		roots[i] = childPointer(container, name)
@@ -185,7 +192,7 @@ func (n *normalizer) scanDefinitions(container string, raw any, depth int) error
 	if n.defs > n.policy.MaxDefinitions {
 		return limitf("MaxDefinitions", int64(n.policy.MaxDefinitions), container)
 	}
-	for _, name := range sortedKeys(entries) {
+	for _, name := range slices.Sorted(maps.Keys(entries)) {
 		if err := n.scan(childPointer(container, name), entries[name], depth); err != nil {
 			return err
 		}
@@ -228,7 +235,7 @@ func (n *normalizer) scan(pointer string, raw any, depth int) error {
 		if !ok {
 			return invalidf("schema keyword %q at %q must be an object", keyword, pointer)
 		}
-		for _, name := range sortedKeys(entries) {
+		for _, name := range slices.Sorted(maps.Keys(entries)) {
 			if err := n.scan(childPointer(pointer, keyword, name), entries[name], depth+1); err != nil {
 				return err
 			}
@@ -347,9 +354,14 @@ func (n *normalizer) normalize(pointer string, raw any) (Node, error) {
 		return b.node, nil
 	}
 	m := raw.(map[string]any)
+	b.node.Unseen = n.unseen(m, pointer == "")
+	b.node.Embedded = m["x-kubernetes-embedded-resource"] == true
 	// Preserve privacy annotations even for dialects that ignore $ref siblings.
 	// Do not reinterpret them as resource validation constraints.
-	b.node.Sensitive = m["writeOnly"] == true || m["x-sensitive"] == true
+	b.node.WriteOnly = m["writeOnly"] == true
+	format, _ := m["format"].(string)
+	b.node.Secret = b.node.WriteOnly || m["x-sensitive"] == true || format == "password"
+	b.node.Sensitive = b.node.Secret || sensitiveFormat(format)
 	if ref, ok := m["$ref"]; ok {
 		if err := b.ref(ref); err != nil {
 			return Node{}, err
@@ -396,9 +408,10 @@ func (b *nodeBuilder) keywords(m map[string]any) error {
 	} else if rules.openAPI && m["type"] == "string" && m["format"] == "int-or-string" {
 		intOrString = "format"
 	}
+	b.annotations(m)
 	var nullable, hasType bool
 	var exclusiveMin, exclusiveMax any
-	for _, keyword := range sortedKeys(m) {
+	for _, keyword := range slices.Sorted(maps.Keys(m)) {
 		value := m[keyword]
 		var err error
 		switch keyword {
@@ -528,8 +541,8 @@ func (b *nodeBuilder) keywords(m map[string]any) error {
 			if rules.openAPI {
 				b.unvalidated(keyword)
 			}
-		case "x-kubernetes-list-type":
-			if value == "set" || value == "map" {
+		case listTypeKeyword:
+			if word, ok := value.(kindWord); ok && (word == listTypeSet || word == listTypeMap) {
 				b.unvalidated(keyword)
 			}
 		case "x-kubernetes-validations", "x-kubernetes-unions":
@@ -558,12 +571,169 @@ func (b *nodeBuilder) keywords(m map[string]any) error {
 		return err
 	}
 	if preserveUnknown {
-		b.node.Additional, b.node.AdditionalOf = AdditionalAny, 0
+		b.node.Additional, b.node.AdditionalOf, b.node.Free = AdditionalAny, 0, true
 	}
 	if intOrString != "" {
 		return b.intOrString(intOrString)
 	}
 	return nil
+}
+
+// annotations keeps the keywords that describe a field and constrain nothing:
+// default, examples, readOnly, deprecated and the list and map kinds. writeOnly
+// and the sensitive formats are read in normalize, because privacy must
+// survive a dialect that ignores $ref siblings. The parser has already
+// bounded and compacted the values (see decodeSchemaDocument). Every
+// annotation is read strictly: one that is
+// malformed or over its bound is dropped whole, and no annotation refuses a
+// document. Nothing here is ever enforced or applied.
+//
+// A sensitive node keeps no default and no examples. Navigation withholds the
+// same wherever a sensitive schema applies to a pointer or an ancestor of it
+// (see scope in navigate.go).
+func (b *nodeBuilder) annotations(m map[string]any) {
+	b.node.ReadOnly = m["readOnly"] == true
+	b.node.Deprecated = m["deprecated"] == true
+	if !b.node.Sensitive {
+		if v, ok := m["default"].(rawValue); ok && v != nil {
+			b.node.Default = json.RawMessage(v)
+		}
+		if list, ok := m["examples"].(rawExamples); ok {
+			for _, v := range list {
+				b.addExample(v)
+			}
+		}
+		if v, ok := m["example"].(rawValue); ok {
+			b.addExample(v)
+		}
+	}
+	if keys, ok := m["x-kubernetes-list-map-keys"].(keyList); ok {
+		b.node.ListKeys = keys
+	}
+	if word, ok := m[listTypeKeyword].(kindWord); ok {
+		b.node.ListKind = listKind(word)
+	}
+	if word, ok := m["x-kubernetes-map-type"].(kindWord); ok {
+		b.node.ObjectKind = objectKind(word)
+	}
+}
+
+func (b *nodeBuilder) addExample(v rawValue) {
+	if v != nil && len(b.node.Examples) < MaxAnnotationExamples {
+		b.node.Examples = append(b.node.Examples, json.RawMessage(v))
+	}
+}
+
+// sensitiveFormat says that values of a format are secrets or opaque bytes.
+func sensitiveFormat(format string) bool {
+	return format == "password" || format == "binary" || format == "byte"
+}
+
+// sensitive says that the node itself is marked sensitive.
+func (n *Node) sensitive() bool { return n.Sensitive || sensitiveFormat(n.Format) }
+
+// The words of a list type and of a map type.
+const (
+	listTypeAtomic  = "atomic"
+	listTypeMap     = "map"
+	listTypeSet     = "set"
+	mapTypeGranular = "granular"
+)
+
+// listKind maps a list type to a merge kind; a word that is none maps to "".
+func listKind(word kindWord) string {
+	switch string(word) {
+	case listTypeAtomic:
+		return MapKindAtomic
+	case listTypeMap:
+		return MapKindGranular
+	case listTypeSet:
+		return MapKindSet
+	}
+	return ""
+}
+
+// objectKind maps a map type to a merge kind. A map type shares its atomic
+// word with a list type.
+func objectKind(word kindWord) string {
+	switch string(word) {
+	case listTypeAtomic:
+		return MapKindAtomic
+	case mapTypeGranular:
+		return MapKindGranular
+	}
+	return ""
+}
+
+// markSensitiveWithin sets sensitiveWithin on every node that is sensitive or
+// reaches a sensitive node through any edge. It walks the edges backwards from
+// every sensitive node, so a schema that recurses through its own properties
+// is visited once.
+func (n *normalizer) markSensitiveWithin() {
+	nodes := n.doc.Nodes
+	// parents of node i are parents[start[i]:start[i+1]].
+	start := make([]int32, len(nodes)+1)
+	for id := range nodes[1:] {
+		forEachChild(&nodes[id+1], func(child NodeID) { start[child+1]++ })
+	}
+	for i := 1; i < len(start); i++ {
+		start[i] += start[i-1]
+	}
+	parents := make([]NodeID, start[len(nodes)])
+	next := slices.Clone(start[:len(nodes)])
+	var queue []NodeID
+	for id := NodeID(1); int(id) < len(nodes); id++ {
+		forEachChild(&nodes[id], func(child NodeID) {
+			parents[next[child]] = id
+			next[child]++
+		})
+		if nodes[id].sensitive() {
+			nodes[id].sensitiveWithin = true
+			queue = append(queue, id)
+		}
+	}
+	for len(queue) > 0 {
+		id := queue[len(queue)-1]
+		queue = queue[:len(queue)-1]
+		for _, parent := range parents[start[id]:start[id+1]] {
+			if !nodes[parent].sensitiveWithin {
+				nodes[parent].sensitiveWithin = true
+				queue = append(queue, parent)
+			}
+		}
+	}
+}
+
+// forEachChild calls f with every node that a value at node may be checked
+// against below or beside it: value-preserving edges and structural ones,
+// navigation-only edges included.
+func forEachChild(node *Node, f func(NodeID)) {
+	for edge := 0; ; edge++ {
+		child, ok := valuePreservingEdge(node, edge)
+		if !ok {
+			break
+		}
+		f(child)
+	}
+	for _, property := range node.Properties {
+		f(property.Node)
+	}
+	for _, child := range []NodeID{node.Items, node.AdditionalOf} {
+		if child != 0 {
+			f(child)
+		}
+	}
+	if edges := node.pointerEdges; edges != nil {
+		for _, pattern := range edges.patterns {
+			f(pattern.node)
+		}
+		for _, child := range edges.prefix {
+			f(child)
+		}
+		if edges.tail != 0 {
+			f(edges.tail)
+		}
+	}
 }
 
 func (b *nodeBuilder) edges() *pointerEdges {
@@ -574,7 +744,7 @@ func (b *nodeBuilder) edges() *pointerEdges {
 }
 
 func (b *nodeBuilder) patterns(entries map[string]any) error {
-	for _, pattern := range sortedKeys(entries) {
+	for _, pattern := range slices.Sorted(maps.Keys(entries)) {
 		re, err := regexp.Compile(pattern)
 		if err != nil {
 			// As for pattern, the host cannot evaluate every expression of the source dialect.
@@ -591,7 +761,7 @@ func (b *nodeBuilder) patterns(entries map[string]any) error {
 }
 
 func (b *nodeBuilder) properties(entries map[string]any) error {
-	names := sortedKeys(entries)
+	names := slices.Sorted(maps.Keys(entries))
 	b.node.Properties = make([]Property, len(names))
 	for i, name := range names {
 		id, err := b.n.nodeAt(childPointer(b.pointer, "properties", name))
@@ -607,7 +777,7 @@ func (b *nodeBuilder) additional(value any) error {
 	switch v := value.(type) {
 	case bool:
 		if v {
-			b.node.Additional = AdditionalAny
+			b.node.Additional, b.node.Free = AdditionalAny, true
 		} else {
 			b.node.Additional = AdditionalForbidden
 		}
@@ -617,7 +787,7 @@ func (b *nodeBuilder) additional(value any) error {
 		if err != nil {
 			return err
 		}
-		b.node.Additional, b.node.AdditionalOf = AdditionalSchema, id
+		b.node.Additional, b.node.AdditionalOf, b.node.Free = AdditionalSchema, id, true
 		return nil
 	}
 }
@@ -882,6 +1052,13 @@ func retainedSize(d *Document, rawBytes int) int64 {
 		if node.Const != nil {
 			size += retainedValueStrings(*node.Const)
 		}
+		size += int64(len(node.Default))
+		for _, value := range node.Examples {
+			size += int64(len(value))
+		}
+		for _, key := range node.ListKeys {
+			size += int64(len(key))
+		}
 		for _, c := range node.Unvalidated {
 			size += int64(len(c.Pointer) + len(c.Keyword))
 		}
@@ -899,13 +1076,4 @@ func retainedValueStrings(value resourcev2.Value) int64 {
 		size += int64(len(key)) + retainedValueStrings(item)
 	}
 	return size
-}
-
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }

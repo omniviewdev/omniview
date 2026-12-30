@@ -22,7 +22,7 @@ func checkpoint(ctx context.Context, root, channel, version string, advance bool
 	if err != nil {
 		return err
 	}
-	defer lock.Unlock()
+	defer func() { _ = lock.Unlock() }()
 	if !locked {
 		return fmt.Errorf("could not lock update checkpoint")
 	}

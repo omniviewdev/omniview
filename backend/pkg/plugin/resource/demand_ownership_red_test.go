@@ -13,6 +13,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata/viewdatatest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -89,7 +90,7 @@ func TestDemandOwnershipConnectionDoesNotWaitForUnrequestedRelationships(t *test
 	}
 	require.NoError(t, started.err)
 	require.Equal(t, types.ConnectionStatusConnected, started.status.Status)
-	require.Len(t, events.EventsWithKey(EventConnectionStatus), 1)
+	require.Len(t, events.EventsWithKey(EventConnectionStatus), 2, "that it begins, and that it is connected")
 	assert.Zero(t, declarationCalls.Load(), "support discovery must not acquire relationship declarations without a graph consumer")
 	states, err := ctrl.GetSourceStates(testInvocationContext(), "p1", resourcev2.AccessRoute{Connection: "conn-1"})
 	require.NoError(t, err)
@@ -114,7 +115,7 @@ func TestDemandOwnershipConnectionDoesNotWaitForUnrequestedRelationships(t *test
 		snapshot := waitSourceView(t, events, view.ViewID, func(event viewdata.Event) bool {
 			return event.Kind == "snapshot" && len(event.Records) == 1
 		})
-		require.Equal(t, record, snapshot.Records[0].Record)
+		require.Equal(t, record, viewdatatest.Record(snapshot.Records[0].Record))
 		boundary := waitSourceView(t, events, view.ViewID, func(event viewdata.Event) bool {
 			return event.Kind == "snapshotEnd" && event.ViewGeneration == snapshot.ViewGeneration && event.Status != nil && event.Status.State == "following"
 		})
@@ -128,7 +129,7 @@ func TestDemandOwnershipConnectionDoesNotWaitForUnrequestedRelationships(t *test
 	default:
 	}
 	require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", second.ViewID))
-	endLingers(ctrl)
+	keepNoneIdle(ctrl)
 	select {
 	case <-open.stream.closed:
 	case <-time.After(time.Second):
@@ -221,7 +222,7 @@ func TestDemandOwnershipGraphRejectsUnobservedAndPartialCandidateInventory(t *te
 	snapshot := waitSourceView(t, events, view.ViewID, func(event viewdata.Event) bool {
 		return event.Kind == "snapshot" && len(event.Records) == 1
 	})
-	require.Equal(t, record, snapshot.Records[0].Record)
+	require.Equal(t, record, viewdatatest.Record(snapshot.Records[0].Record))
 	boundary := waitSourceView(t, events, view.ViewID, func(event viewdata.Event) bool {
 		return event.Kind == "snapshotEnd" && event.ViewGeneration == snapshot.ViewGeneration && event.Status != nil && event.Status.State == "following"
 	})
@@ -282,7 +283,7 @@ func TestDemandOwnershipGraphRejectsUnobservedAndPartialCandidateInventory(t *te
 		population := waitSourceView(t, events, peerView.ViewID, func(event viewdata.Event) bool {
 			return event.Kind == "snapshot" && event.ViewGeneration != partialEnd.ViewGeneration && len(event.Records) == 1
 		})
-		require.Equal(t, peer, population.Records[0].Record)
+		require.Equal(t, peer, viewdatatest.Record(population.Records[0].Record))
 		completed := waitSourceView(t, events, peerView.ViewID, func(event viewdata.Event) bool {
 			return event.Kind == "snapshotEnd" && event.ViewGeneration == population.ViewGeneration && event.Status != nil && event.Status.State == "following"
 		})

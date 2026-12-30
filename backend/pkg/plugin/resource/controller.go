@@ -31,15 +31,19 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/leftopen"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/telemetry"
+	"github.com/omniviewdev/omniview/telemetry/gen/go/telemetrykeys"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
@@ -50,7 +54,9 @@ const PluginName = "resource"
 // Event constants for resource controller events.
 const (
 	EventConnectionStatus = "connection/status"
-	EventSourceState      = "source/STATE"
+	// EventConnectionHeld says that a person's disconnect holds a connection, or that the disconnect failed (connection_held.go).
+	EventConnectionHeld = "connection/held"
+	EventSourceState    = "source/STATE"
 	// EventScopeValuesChanged says that the values of a scope dimension of a connection changed, so a window that shows them reads again (ScopeValuesChangedPayload).
 	EventScopeValuesChanged = "resource/scope-values/changed"
 	// EventEstateInventoryChanged says that the index of names a window searches changed: a listing of its estate landed, or the entries of a connection went. It carries nothing, and a
@@ -78,9 +84,11 @@ type ConnectionStatusPayload struct {
 
 func init() {
 	application.RegisterEvent[ConnectionStatusPayload](EventConnectionStatus)
+	application.RegisterEvent[ConnectionHeldPayload](EventConnectionHeld)
 	application.RegisterEvent[HostSourceStateEvent](EventSourceState)
 	application.RegisterEvent[ScopeValuesChangedPayload](EventScopeValuesChanged)
 	application.RegisterEvent[application.Void](EventEstateInventoryChanged)
+	application.RegisterEvent[LinkedChangedPayload](EventLinkedChanged)
 	application.RegisterEvent[graphquery.Nudge](EventGraphWatchChanged)
 	application.RegisterEvent[viewdata.Batch](viewdata.EventViewData)
 }
@@ -88,6 +96,16 @@ func init() {
 var tracer = otel.Tracer("omniview.resource")
 
 const (
+	// connectionInventoryTimeout is shared by all providers in one state read.
+	connectionInventoryTimeout = 10 * time.Second
+	// connectionReadTimeout is what one provider has of it, so that what the others said is still answered.
+	connectionReadTimeout = 5 * time.Second
+	// changingPause is how often a window's read asks again for a connection that is changing.
+	changingPause = 100 * time.Millisecond
+	// pluginSilent is what a connection says whose plugin did not say its state in time.
+	pluginSilent = "The plugin did not answer in time."
+	// silenceFollowTimeout is how long a plugin that did not answer a window is asked for once more.
+	silenceFollowTimeout = time.Minute
 	// connectionAdmissionTimeout bounds required support/authority admission.
 	connectionAdmissionTimeout = 30 * time.Second
 	// featureReadyTimeout bounds feature discovery during plugin startup.
@@ -100,24 +118,103 @@ const (
 type Controller interface {
 	plugintypes.LifecycleController
 	Run(context.Context)
+	// WriteGate is what every write and every session on a connection is asked of, in this controller and in the others.
+	WriteGate() *writegate.Gate
+	// OnConnectionMoved ends what the host itself runs on a connection that reaches another system now.
+	OnConnectionMoved(end func(pluginID, connectionID string) error)
+	// OnConnectionStopped tells of each connection that was disconnected.
+	OnConnectionStopped(stopped func(pluginID, connectionID string))
+	// CancelStart ends the start of a connection that runs now.
+	CancelStart(pluginID, connectionID string)
+	// StartRuns says that a start of the connection runs now.
+	StartRuns(pluginID, connectionID string) bool
+	// ConnectionStarted says that the host takes the connection to be running.
+	ConnectionStarted(pluginID, connectionID string) bool
+	// FirstStartRuns says that a start runs of a connection that is not up.
+	FirstStartRuns(pluginID, connectionID string) bool
+	// MayStartByItself says whether the connection may be started now that nobody pressed. An AppError is the failure that stands.
+	MayStartByItself(pluginID, connectionID string) error
+	// StandingFailure is the failure that stays while a start runs that nobody pressed.
+	StandingFailure(pluginID, connectionID string) *apperror.AppError
+	// ExpectStart says that a start of a connection follows, and answers what ends that.
+	ExpectStart(pluginID, connectionID string) func()
+	// LoginPending says that a connection waits for its login.
+	LoginPending(pluginID, connectionID string) bool
+	// LoginRefused is why a connection needs a person to sign in. Nil: it does not.
+	LoginRefused(pluginID, connectionID string) *apperror.AppError
+	// OnConnectionAccepted revokes what was given for the system a moved connection reached before.
+	OnConnectionAccepted(revoke func(pluginID, connectionID string) error)
+	// OnMoveAnswered has each answered move of a connection kept elsewhere, before anything runs on the system it reaches now.
+	OnMoveAnswered(note func(pluginID, connectionID string) error)
+	// SetGivenConnections says which connections something was given to (agent access rules, data sources).
+	SetGivenConnections(given func(pluginID, connectionID string) bool)
+	// MovedWords is what is said of a connection that waits for a person because it reaches another system, or may; nothing of another.
+	MovedWords(pluginID, connectionID string) string
 	Service
+	// ReadingConnections are the plugins whose first list of connections has not come yet.
+	ReadingConnections(ctx context.Context) ([]string, error)
 	StartResourceAction(context.Context, sdkactivity.StartResourceActionRequest) (sdkactivity.Record, error)
 	// SetBroker installs the consent broker during native composition.
 	SetBroker(*actions.Broker)
+	// SetPluginNames installs what a question about a plugin itself calls it.
+	SetPluginNames(func(pluginID string) string)
+	// SetUnbackedUI installs how to know that an enabled plugin runs window code with no backend ([actions.Hub.SetUnbackedUI]).
+	SetUnbackedUI(func() bool)
+	// SetWindowFocused installs how to know that the person is at a call's window, and ForgetAllReads drops every yes to a read that stands for more
+	// ([actions.Hub.SetWindowFocused]).
+	SetWindowFocused(func(context.Context) bool)
+	ForgetReads(invocation.Principal)
+	ForgetAllReads()
+	// FormStands says whether a press on a form of the host's own may be taken as the person's yes ([actions.Hub.FormStands]).
+	FormStands(invocation.Principal) bool
+	// Stops asks the person at a window before a run is stopped ([actions.Hub.Stops]).
+	Stops() *actions.Stops
+	// Endings asks, in the window, about the runs that the end of the host, a plugin or a connection would cut off.
+	Endings(actions.EndWindow) *actions.Endings
+	// RunPlanned runs an action that accepts chosen objects: the plugin plans it, the person is asked, and the host writes it (apply.go).
+	RunPlanned(context.Context, string, resource.ActionRequest) (actions.PlannedOutcome, error)
+	// PlannedForm answers what stands in the chosen objects for the fields of such an action's form.
+	PlannedForm(context.Context, string, resource.ActionRequest) (resource.Value, error)
 	// SetTraceStageFilter configures action stage tracing during native composition.
 	SetTraceStageFilter(actions.TraceStageFilter)
+	// SetDependents installs the counter of what depends on the target of a destructive action, which the delete review and the confirmations of the actions read, during native composition.
+	SetDependents(actions.DependentCounter)
+	// VisitConnections calls visit with each connection that the plugins list, with what no window reads (controller.go).
+	VisitConnections(visit func(pluginID string, connection *types.Connection))
 	// GetDisplayedConnection is GetConnection as a window reads it: the connection says the name a person gave it. GetConnection, which the
 	// plugin contexts are built from, says the source's name.
 	GetDisplayedConnection(context.Context, string, string) (types.Connection, error)
-	SetCrashCallback(cb func(pluginID string))
+	// Withheld is a record of a type as it may be lent to another plugin (lending.go).
+	Withheld(context.Context, string, resource.AccessRoute, string, string, []resource.Record) ([]resource.Record, bool, error)
+	// SetLending installs what lends between the windows of plugins, during native composition (lent_view.go).
+	SetLending(LentPolicy)
+	// RevokeLent ends the lent views that a plugin is a party to, when it stops or is replaced.
+	RevokeLent(pluginID string)
+	SetCrashCallback(cb func(pluginID string, backend plugintypes.PluginBackend))
 	// RediscoverConnections runs the plugin's connection discovery again and tells every window the result: new connections
 	// appear, and ones the plugin no longer finds are retired as for any other discovery change. It is what a setting that declares
 	// the connection discovery effect asks for.
 	RediscoverConnections(ctx context.Context, pluginID string) error
 	// RetireSourceOwner releases a native window's sources and scope value watches without exposing a browser binding.
 	RetireSourceOwner(owner string)
+	// EndSourcePage closes what the page of a native window held open, while the window and its owner stay.
+	EndSourcePage(owner string)
 	ValidateReference(context.Context, string, resource.AccessRoute, resource.ResourceReference) error
 	SetConnectionChangeHook(func(pluginID, connectionID string) func())
+	// OnConnectionRemoved adds who is told of the removal of a connection, which a rename is not (connection_change.go).
+	OnConnectionRemoved(func(pluginID, connectionID string) func() error)
+	// OnConnectionsListed and OnSystemSeen register who is told which system is behind each connection (organization_port.go).
+	OnConnectionsListed(listed func(pluginID string, listed []Listed))
+	OnConnectionsUnread(unread func(pluginID string))
+	OnConnectionRenamed(renamed func(pluginID string))
+	OnSystemSeen(seen func(pluginID, connectionID string, keys []link.ConnectionKey))
+	// OnCatalogRetired subscribes to the retirements of a connection, or of a plugin, for cause, which no change hook
+	// surrounds (retirement_notifications.go).
+	OnCatalogRetired(callback func(plugin, connection string)) func()
+	// ReferenceCurrent says whether what admitted a context of AdmitReference is still there.
+	ReferenceCurrent(admitted context.Context) error
+	// BorrowableConnections reads local lifecycle bookkeeping, not provider health.
+	BorrowableConnections(pluginID string) []BorrowableConnection
 	AdmitReference(context.Context, string, string, resource.AccessRoute, resource.ResourceReference) (context.Context, error)
 	// AdmitExtensionRoot binds one live collection member to the invoking window. It is not a Wails method.
 	AdmitExtensionRoot(context.Context, string, ExtensionRootProof) (resource.ResourceReference, resource.AccessRoute, func(context.Context) error, error)
@@ -134,6 +231,13 @@ type Controller interface {
 	// SchemaArm is the arm of the data plane that reads the schemas of the resource catalog: the bindings of the source schema. The service through which a window opens data is composed
 	// over it as well. Native composition only.
 	SchemaArm() *viewdata.SchemaArm
+	// CountsArm is the arm of the data plane that counts the resources of types, from the source sessions that hold them: the bindings of the source counts. Native composition only.
+	CountsArm() *viewdata.CountsArm
+	// ProblemsArm makes the arm of the data plane that reads the list of problems, over its owner, on the one delivery. Native composition only, once, before a window
+	// opens a view.
+	ProblemsArm(viewdata.ProblemsOwner) *viewdata.ProblemsArm
+	// OrganizationArm makes the arm of the data plane that reads what a person organized, as ProblemsArm makes its own.
+	OrganizationArm(viewdata.OrganizationOwner) *viewdata.OrganizationArm
 	// ReadArm is the arm of the data plane that reads read bindings: it runs a read action, and follows what the action follows through the graph hub's watches. Native composition only.
 	ReadArm(*graphquery.Hub) *viewdata.ReadArm
 	// GraphViewArm is the arm of the data plane that reads the graph hub (the source graph): a window's views of one binding share an upstream that reads as that window. It is made over the service that
@@ -151,19 +255,47 @@ type Controller interface {
 
 // pluginState holds per-plugin runtime state.
 type pluginState struct {
-	provider                 ResourceProvider
-	backend                  plugintypes.PluginBackend
-	version                  int
-	cancel                   context.CancelFunc
-	ctx                      context.Context
-	generationID             string
-	features                 resource.FeatureSet
-	featuresReady            bool
+	provider      ResourceProvider
+	backend       plugintypes.PluginBackend
+	version       int
+	release       string // the version of the plugin itself
+	cancel        context.CancelFunc
+	ctx           context.Context
+	generationID  string
+	features      resource.FeatureSet
+	featuresReady bool
+	// listed says that a listing of the plugin's connections has succeeded in this generation.
+	listed atomic.Bool
+	// reading says that the first listing of this generation has not come to an end yet (ReadingConnections).
+	reading atomic.Bool
+	// published is closed when a list is published for the first time in this generation, whoever asked the plugin for it.
+	published chan struct{}
+	// silenceFollowed says that a window's read went unanswered and the plugin was asked once more, which is not done again
+	// until a read of it is answered in full.
+	silenceFollowed atomic.Bool
+	// follows is when the death happened that this generation's start follows (comingBack). Guarded by comebacks.mu.
+	follows time.Time
+	// asking is the asking for the first list that runs, or nil.
+	asking atomic.Pointer[firstList]
+	// laid is the overlay last applied to the list of this process, nil before one is and after one failed
+	// (connection_former.go). It holds sign-ins, and goes with the process. Guarded by the plugin's profile lock.
+	laid                     *resource.ConnectionOverlay
 	sourceEpoch              map[string]uint64
 	sourceChanging           map[string]bool
 	sourceAuthorityRetiring  map[string]uint64
 	borrowableStarts         map[string]uint64
 	connectionLifecycleEpoch map[string]uint64
+	// toldConnected holds the connections that the windows were last told are connected. Any other status takes one out
+	// (noteToldStatus). Guarded by pluginsMu.
+	toldConnected map[string]bool
+	// clientConfigs is, by connection, what the plugin answered when it was last taken to have made a client
+	// (clientReplaced). Guarded by pluginsMu.
+	clientConfigs map[string]types.Connection
+	// clientIDs is, by connection, the ID of the client that the last start to succeed answered for. It is empty for a
+	// plugin that names none (saysNothingOfTheClient). Guarded by pluginsMu.
+	clientIDs map[string]string
+	// refused is, by connection, when what it refused was last asked (askRefused). Guarded by pluginsMu.
+	refused                  map[string]refusedAsking
 	catalogBindings          map[string]catalogBindingState
 	catalogEpochReservations int
 	crashOnce                sync.Once
@@ -173,7 +305,6 @@ type pluginState struct {
 	metadataAvailable        bool
 	metadataEpoch            uint64
 	suppressAutoConnect      bool
-	evidence                 evidenceBounds
 	// credentialConfigs is the client configuration that the credential sources of each connection were attached under, as
 	// the first connected answer of a start since they were attached says, for a connection attached a set that binds a
 	// credential, until its sources are revoked or the generation ends (credential_hook.go). Guarded by pluginsMu.
@@ -201,10 +332,28 @@ func (s *pluginState) closeSource(provider ResourceProvider) error {
 // controller manages resource plugins on the engine side.
 type controller struct {
 	*actions.Hub
+	// ownershipWait is how long a delete's question waits for the ownership walk; zero is [actions.CountWait].
+	ownershipWait    time.Duration
 	app              *application.App
 	logger           logging.Logger
 	settingsProvider pkgsettings.Provider
 	emitter          EventEmitter
+	// connectionsObserver is told as the windows are, see [OnConnectionsChange].
+	connectionsObserver atomic.Pointer[func()]
+	// heldObserver is told when the types held of a connection may be others, see [PageContext.Observe].
+	heldObserver atomic.Pointer[func()]
+
+	// previewMarks keeps the sensitive places of the types whose dry runs were answered.
+	previewMarks keptPlaces
+
+	// presentationNotices holds, for each route, the dropped presentation blocks that the log last told of.
+	presentationNotices sync.Map
+	// hintRoutes holds what the host keeps of each route's hints (see routeHints). presentationMu guards it and is
+	// taken after pluginsMu. hintOrder orders the catalog reads and retirements that replace a route's record.
+	presentationMu sync.Mutex
+	hintRoutes     map[schemaRoute]*routeHints
+	hintOrder      atomic.Uint64
+	catalogReads   int // under presentationMu: while there are any, retired hint records are kept
 
 	// lifecycleMu fences admission against the entire previous generation's
 	// retirement. Take it before subordinate state locks; never hold pluginsMu
@@ -213,29 +362,64 @@ type controller struct {
 	pluginsMu   sync.RWMutex
 	plugins     map[string]*pluginState
 
-	connsMu              sync.RWMutex
-	connections          map[string][]types.Connection
-	profilesMu           sync.Mutex
-	profileNative        map[string][]types.Connection
-	connectionChangeHook func(pluginID, connectionID string) func()
+	connsMu     sync.RWMutex
+	connections map[string][]types.Connection
+	// lostConnections is, by plugin and connection, what the host listed when a refresh or a load failed and emptied the
+	// list: what was read is of it, so the next list that is listed successfully is compared with it (connection_change.go).
+	// Guarded by connsMu.
+	lostConnections map[string]map[string][]types.Connection
+	// stoppedOwners are, by plugin, the ids of the connections that it listed when it stopped. Guarded by connsMu.
+	stoppedOwners map[string]map[string]struct{}
+	// publishedConnections are, by plugin, the ids that a publication has listed, and whether the last one did. The map is guarded
+	// by connsMu, and the ids of a plugin by its profile lock.
+	publishedConnections map[string]map[string]bool
+	// profiles orders the profile transactions of each plugin (connection_calls.go).
+	profiles profileLocks
+	// profileNative is what each plugin listed itself at its last publication (connection_identity.go). Written under connsMu, with
+	// the list that was made of it.
+	profileNative nativeLists
+	// hooks is what native composition installs (connection_change.go).
+	hooks nativeHooks
+	// leftOpen watches the objects that are left open (LeftOpen).
+	leftOpen leftopen.Watcher
+	// connectionRemovedHooks are told of each connection that is removed (OnConnectionRemoved).
+	connectionRemovedHooks []func(pluginID, connectionID string) func() error
+	// evidence is who is told which system is behind each connection (organization_port.go).
+	evidence             evidenceObservers
 	connectionRetireHook func(pluginID, connectionID string)
-	// credentialSources is the manager's credential hook (credential_hook.go). It is nil unless a manager installs one, is
-	// guarded by profilesMu like connectionChangeHook, and is read only under it.
-	credentialSources CredentialSources
-
+	// retirements carries every source retirement to connectionRetireHook outside the resource locks (connection_change.go).
+	retirements routeRetirements
+	// catalogRetired tells its subscribers of the action catalogs retired for cause (retirement_notifications.go).
+	catalogRetired catalogRetirements
 	// startFailures holds, for each connection in a plugin's list, why its last start failed, in
 	// public form and without the raw error, until a later start answers, the connection is stopped
 	// or it leaves the list. It is guarded by connsMu and bounded by the lists. See
 	// connection_start_failures.go.
 	startFailures map[string]map[string]*apperror.AppError
+	// refusedLogins holds, by plugin and connection, what only a person starts, and why, also while it is not listed (keepRefusedLogins).
+	// Guarded by connsMu.
+	refusedLogins map[string]map[string]keptRefusal
+	// startPauses are how long no start is made by itself of a connection whose last one failed. Guarded by connsMu.
+	startPauses map[healthKey]startPause
+	// agentStarts are the starts that run for agents (startForAgent).
+	agentStarts agentStarts
+	// comebacks are the connections that are started again with their plugin (connection_comeback.go).
+	comebacks comebacks
+	proofs    signInProofs
 
 	// health watches the connections that are started (connection_health.go).
 	health healthMonitor
 
 	// calls registers connection starts and stops. They run their plugin calls
-	// without profilesMu; see beginConnectionCall.
+	// without the profile lock; see beginConnectionCall.
 	calls connectionCalls
 
+	// held are the connections a person disconnected (connection_held.go).
+	held connectionHolds
+	// expected holds each connection whose start follows and did not begin yet, by its connectionCallKey (ExpectStart).
+	expected sync.Map
+	// starting holds each start that runs (runningStart), by its connectionCallKey.
+	starting            sync.Map
 	autoConnectMu       sync.Mutex
 	autoConnectAttempts map[string]string
 
@@ -266,18 +450,25 @@ type controller struct {
 	graphMetadata sourceMemberLedger
 	graphResults  sourceMemberLedger
 
-	onCrashCallback  func(pluginID string)
+	onCrashCallback  func(pluginID string, backend plugintypes.PluginBackend)
 	onFatalTransport func(string, plugintypes.PluginBackend, func(func()) bool)
-	pluginStoreFn    func(pluginID string) (*appstate.ScopedRoot, error)
+	// targets is what the connections reach (connection_target.go).
+	targets connectionTargets
+	// background is what the host started by itself (background.go).
+	background    ownedWork
+	pluginStoreFn func(pluginID string) (*appstate.ScopedRoot, error)
 	// lastKnown is the host's copy of what each plugin's connections last answered as metadata, kept across restarts. Its mutex is a
-	// leaf lock: take it after pluginsMu and profilesMu, never before them, and never call into the controller while holding it.
+	// leaf lock: take it after pluginsMu and a profile lock, never before them, and never call into the controller while holding it.
 	lastKnown *lastKnownMetadata
-	// names is the names a person gave connections, which windows are told in place of the source's (connection_names.go). Its locks are
-	// its own, and none of them is held across a call into the controller.
-	names *connectionNames
+	// identities is what the host keeps of who each connection is, its name and its look (connection_identities.go).
+	identities *connectionIdentities
+	redaction  connectionRedaction
 	// syncMu orders the events that carry a plugin's list of connections, whose payload is built as they are emitted
 	// (emitConnectionSync). Take it before connsMu and the names' locks, and never while holding either.
 	syncMu sync.Mutex
+	// statusMu orders what is noted as told of a connection's status with its event (emitConnectionStatus). It is taken
+	// before pluginsMu.
+	statusMu sync.Mutex
 	// schemas is the authoritative schema catalog. Its mutex is a leaf lock:
 	// never call into the controller while holding it.
 	schemas *resourcecatalog.Catalog
@@ -285,8 +476,15 @@ type controller struct {
 	// (schema_view_owner.go).
 	schemaViews *schemaViewOwner
 	schemaArm   *viewdata.SchemaArm
+	// countViews is the owner of the counts that the counts arm shares (counts_view_owner.go).
+	countViews *countsViewOwner
+	countsArm  *viewdata.CountsArm
 	// authoring holds the per-document completion supersession state (P16).
 	authoring authoringState
+	// rechecks are the catalog reads made for windows that hold a catalog (catalog_revision.go).
+	rechecks catalogRechecks
+	// shownAsks are what the windows asked about the resources they show (shown_resource.go).
+	shownAsks shownAsks
 	// visuals is the derived-metadata store (nil: none); visualDemand keeps the
 	// owners and releases its entities name observed.
 	visuals      *derived.Engine
@@ -294,6 +492,10 @@ type controller struct {
 	// graphIngest records what the host observes of the connections whose history a person turned on (graph_ingest.go). It is
 	// empty until the host installs it, and every hook on it is safe to call then.
 	graphIngest atomic.Pointer[GraphIngest]
+	// checkHost runs the checks of the connected connections (check_host.go).
+	checkHost atomic.Pointer[CheckHost]
+	// lending says what a contributor may read of another plugin's connection (lent_view.go).
+	lending atomic.Pointer[LentPolicy]
 	// bindingFlights makes the reads that wait for the binding of one route share the one fetch of its catalog.
 	bindingFlights singleflight.Group
 }
@@ -331,23 +533,54 @@ func NewController(
 		schemas:             resourcecatalog.NewCatalog(resourcecatalog.DefaultPolicy()),
 		schemaViews:         nil,
 		schemaArm:           nil,
+		countViews:          nil,
+		countsArm:           nil,
 	}
 	// The names keep their file in the same store as the profiles: the function is read when it is called.
-	c.names = newConnectionNames(logger.Named("ResourceController"), func(pluginID string) (*appstate.ScopedRoot, error) {
-		return c.pluginStoreFn(pluginID)
-	})
+	c.identities = newConnectionIdentities(c, logger.Named("ResourceController"))
 	c.sources = newSourceCoordinator(c)
+	c.schemas.OnResolved(c.schemaResolved)
 	c.schemaViews = newSchemaViewOwner(c)
 	c.schemaArm = viewdata.NewSchemaArm(c.schemaViews, c.sources.delivery)
+	c.countViews = newCountsViewOwner(c)
+	c.countsArm = viewdata.NewCountsArm(c.countViews, c.sources.delivery)
+	c.joinViewOwners(viewOwnerHooks{
+		retire:   func(owner string) { c.countsArm.RetireOwner(owner) },
+		viewsOf:  func(owner string) []func() { return c.countsArm.ViewsOf(owner) },
+		resync:   func(owner string) { c.countsArm.Resync(owner) },
+		announce: func(owner string) { c.countsArm.Announce(owner) },
+	})
 	c.scopeWatches = newScopeValuesWatches(c)
 	c.Hub = actions.New(actionHost{c}, func(id string, _ actions.ActionSnapshot) {
 		c.emitter.Emit("action/stream/" + id)
 	})
+	c.WriteGate().Follow(c.reach)
 	return c
 }
 
-// SetCrashCallback sets the function called when a plugin crash is detected.
-func (c *controller) SetCrashCallback(cb func(pluginID string)) {
+// ProblemsArm is the arm of the data plane that reads the list of problems: the list is the host's and none of the controller's, which lends it the one delivery.
+func (c *controller) ProblemsArm(owner viewdata.ProblemsOwner) *viewdata.ProblemsArm {
+	return joined(c, viewdata.NewProblemsArm(owner, c.sources.delivery))
+}
+
+// OrganizationArm is the arm of the data plane that reads what a person organized, lent the one delivery as [controller.ProblemsArm] is.
+func (c *controller) OrganizationArm(owner viewdata.OrganizationOwner) *viewdata.OrganizationArm {
+	return joined(c, viewdata.NewOrganizationArm(owner, c.sources.delivery))
+}
+
+// joined has the views of an arm of whole answers follow the windows that hold them.
+func joined[B viewdata.Binding, P any](c *controller, arm *viewdata.AnswerArm[B, P]) *viewdata.AnswerArm[B, P] {
+	c.joinViewOwners(viewOwnerHooks{
+		retire:   func(owner string) { arm.RetireOwner(owner) },
+		viewsOf:  func(owner string) []func() { return arm.ViewsOf(owner) },
+		resync:   func(owner string) { arm.Resync(owner) },
+		announce: func(owner string) { arm.Announce(owner) },
+	})
+	return arm
+}
+
+// SetCrashCallback sets the function called when a plugin crash is detected, with the backend of the process that crashed.
+func (c *controller) SetCrashCallback(cb func(pluginID string, backend plugintypes.PluginBackend)) {
 	c.onCrashCallback = cb
 }
 
@@ -378,11 +611,17 @@ func (c *controller) ServiceShutdown() error {
 	if c.unobserveSources != nil {
 		c.unobserveSources()
 	}
+	// Nothing is started by the host itself from here on, and what it did start is ended.
+	c.background.close()
 	c.estateNotices.close()
 	c.searchObservations.stopNotices()
 	c.estateInventory.Load().Close()
 	ctx, cancel := context.WithTimeout(context.Background(), actionDrainTimeout)
-	err := c.ShutdownActions(ctx)
+	// The checks' followers and engine end before what they read through does.
+	err := errors.Join(c.ShutdownActions(ctx), c.checkHost.Load().Close())
+	c.catalogRetired.close(ctx)
+	// Before the state directory closes, which follows the services.
+	c.background.wait(ctx)
 	cancel()
 	c.Registry().Clear()
 	c.scopeWatches.stopAll()
@@ -411,25 +650,29 @@ func (c *controller) OnPluginInit(pluginID string, _ config.PluginMeta) {
 	logger.Debugw(context.Background(), "OnPluginInit")
 	c.lifecycleMu.Lock()
 	defer c.lifecycleMu.Unlock()
+	c.graphIngest.Load().pluginInstalled(pluginID)
+	c.keepRefusedLogins(pluginID)
 
 	// The legacy mixed cache is passive review/import data, not source truth.
 	// Leave its bytes untouched so failed discovery and restarts cannot erase it.
 	c.connsMu.Lock()
 	c.connections[pluginID] = make([]types.Connection, 0)
+	delete(c.lostConnections, pluginID)
 	c.pruneStartFailuresLocked(pluginID)
 	c.connsMu.Unlock()
 }
 
-func (c *controller) OnPluginStart(pluginID string, _ config.PluginMeta, backend plugintypes.PluginBackend) (retErr error) {
-	return c.onPluginStart(pluginID, backend, true)
+func (c *controller) OnPluginStart(pluginID string, meta config.PluginMeta, backend plugintypes.PluginBackend) error {
+	return c.onPluginStart(pluginID, meta.Version, backend, true)
 }
 
 // OnPluginStartWithoutAutoConnect starts a required owner backend without starting connections.
-func (c *controller) OnPluginStartWithoutAutoConnect(pluginID string, _ config.PluginMeta, backend plugintypes.PluginBackend) error {
-	return c.onPluginStart(pluginID, backend, false)
+func (c *controller) OnPluginStartWithoutAutoConnect(pluginID string, meta config.PluginMeta, backend plugintypes.PluginBackend) error {
+	return c.onPluginStart(pluginID, meta.Version, backend, false)
 }
 
-func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBackend, autoConnect bool) (retErr error) {
+//nolint:gocognit,gocyclo,cyclop,funlen // One start in its order, under the locks that each part of it needs.
+func (c *controller) onPluginStart(pluginID, release string, backend plugintypes.PluginBackend, autoConnect bool) (retErr error) {
 	defer c.notifyInventory()
 	logger := c.logger.With(logging.Any("pluginID", pluginID))
 	logger.Debugw(context.Background(), "OnPluginStart")
@@ -438,8 +681,9 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 	if err != nil {
 		return err
 	}
-	// A plugin that starts has its names read before its connections are listed.
-	c.names.start(pluginID)
+	// A plugin that starts has its names and looks read before its connections are listed.
+	c.identities.start(pluginID)
+	c.rereadTargets(pluginID)
 	c.lifecycleMu.Lock()
 	c.Runs().StopPlugin(pluginID)
 
@@ -448,7 +692,7 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 
 	state := &pluginState{
 		version: version, backend: backend, cancel: watchCancel, ctx: watchCtx, generationID: generationID,
-		suppressAutoConnect: !autoConnect,
+		suppressAutoConnect: !autoConnect, release: release, published: make(chan struct{}),
 	}
 	c.pluginsMu.RLock()
 	existing := c.plugins[pluginID]
@@ -468,7 +712,10 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 	}
 	c.plugins[pluginID] = state
 	c.pluginsMu.Unlock()
+	c.evidence.tellShown(pluginID)
+	c.viewOwners.connectionsChanged()
 	c.Registry().Invalidate(pluginID, "")
+	c.queueCatalogRetirement(pluginID, "")
 	c.Runs().StartPlugin(pluginID)
 	c.sources.invalidate(pluginID, "")
 	defer func() {
@@ -505,6 +752,7 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 		}
 		c.Runs().StopPlugin(pluginID)
 		c.Registry().Invalidate(pluginID, "")
+		c.queueCatalogRetirement(pluginID, "")
 		c.clearAutoConnectAttempts(pluginID)
 		c.sources.invalidate(pluginID, "")
 		c.pluginsMu.Lock()
@@ -523,7 +771,7 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 	features, featureErr := resource.DetectFeatures(featureCtx, provider)
 	featureCancel()
 	if featureErr != nil {
-		return featureErr
+		return c.featureRefusal(watchCtx, pluginID, version, featureErr)
 	}
 	if features.Has(resource.FeatureConnectionMetadata) {
 		if _, ok := provider.(resource.ConnectionMetadataProvider); !ok {
@@ -531,11 +779,21 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 		}
 	}
 
+	// Before anybody can ask the plugin.
+	back, stopped, pause := c.comingBack(pluginID, state)
+	defer func() {
+		for _, one := range back {
+			one.expected.end()
+		}
+	}()
+
 	c.pluginsMu.Lock()
 	if c.plugins[pluginID] != state || watchCtx.Err() != nil {
 		c.pluginsMu.Unlock()
 		return context.Canceled
 	}
+	// Before the generation answers anything: a plugin that runs has either listed its connections or says that it is at it.
+	state.reading.Store(features.Has(resource.FeatureConnections))
 	// Keep concurrent resource calls from starting sources during registration.
 	state.provider = provider
 	state.features, state.featuresReady = features, true
@@ -547,19 +805,72 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 
 	// Connections and their event source are independently optional.
 	if features.Has(resource.FeatureConnections) {
-		if conns, loadErr := c.LoadConnections(invocation.HostContext(watchCtx), pluginID); loadErr != nil {
-			logger.Errorw(watchCtx, "failed to load connections", "errorClass", telemetryutil.ErrorClass(loadErr))
-		} else {
+		// The plugin runs before its connections are listed, if the list takes longer than listingStartWait: no window, and no other
+		// plugin, waits for it. What the host does once it has it waits for it: the auto connect, and the connections that are
+		// started again with the plugin.
+		owed := back
+		back = nil
+		ask := func(ctx context.Context) error {
+			asking := &firstList{over: make(chan struct{}), ranOut: false}
+			state.asking.Store(asking)
+			_, loadErr := c.loadConnections(invocation.HostContext(ctx), pluginID, false, c.loadConfiguredConnections)
+			state.ended(asking, false)
+			if loadErr != nil {
+				if ctx.Err() == nil {
+					logger.Errorw(ctx, "failed to load connections", "errorClass", telemetryutil.ErrorClass(loadErr))
+				}
+				return loadErr
+			}
+			return ctx.Err()
+		}
+		// asked is what becomes of the first list: what waits for it runs once it is published, whoever asked for it, and a
+		// plugin whose list will not come is not at it any more, which the windows read.
+		asked := func(err error) {
+			if watchCtx.Err() != nil || (err != nil && !state.listed.Load()) {
+				state.reading.Store(false)
+				c.emitConnectionSync(pluginID)
+				for _, one := range owed {
+					one.expected.end()
+				}
+				return
+			}
+			// The list the source gave and not the one a window reads: a name a person gave is no change of the connection, and
+			// what decides to start one again is its signature.
+			held := c.getConnections(pluginID)
 			// The plugin listed its connections, which may be none: the host knows them, and the host environment records them.
 			c.graphIngest.Load().connectionsListed(pluginID)
-			if len(conns) > 0 {
-				c.emitConnectionSync(pluginID)
-				if autoConnect {
-					// The list the source gave and not the one a window reads: a name a person gave is no change of the connection, and
-					// what decides to start one again is its signature.
-					c.scheduleAutoConnect(pluginID, c.getConnections(pluginID), types.ConnectionAutoConnectTriggerPluginStart)
-				}
+			if len(held) == 0 {
+				// The windows are told nothing of an empty list, and what the host words of connections reads it.
+				c.connectionsChanged()
 			}
+			c.emitConnectionSync(pluginID)
+			if len(held) != 0 {
+				// A start that nobody wants to connect anything with is judged there, as one that was promoted meanwhile is.
+				c.scheduleAutoConnect(pluginID, held, types.ConnectionAutoConnectTriggerPluginStart)
+			}
+			c.holdStopped(pluginID, state, stopped)
+			c.bringBack(pluginID, state, owed, pause)
+		}
+		first := make(chan struct{})
+		go func() {
+			firstErr := ask(watchCtx)
+			if !errors.Is(firstErr, errListingTimeout) {
+				asked(firstErr)
+				close(first)
+				return
+			}
+			close(first)
+			// Nothing else asks for the first list again, and the plugin may only be slow. An ask that waited for the lock while
+			// another brought the list takes that one.
+			asked(c.profiles.askAgain(watchCtx, state.published, func(ctx context.Context) error {
+				return ask(context.WithValue(ctx, waitedKey{}, state))
+			}))
+		}()
+		// A list that is there at once is there when the start returns. One that takes longer is read while the plugin runs.
+		select {
+		case <-first:
+		case <-watchCtx.Done():
+		case <-time.After(cmp.Or(c.profiles.startWait, listingStartWait)):
 		}
 	}
 	if features.Has(resource.FeatureConnectionBrowser) {
@@ -573,18 +884,28 @@ func (c *controller) onPluginStart(pluginID string, backend plugintypes.PluginBa
 	return watchCtx.Err()
 }
 
+// featureRefusal is the error of a start whose features the provider would not say. A provider built for another resource wire refuses that first question, as UNSUPPORTED or as gRPC's Unimplemented: the plugin needs
+// an update, which is the host's typed incompatibility, and its own words go to the log. Every other failure is itself.
+func (c *controller) featureRefusal(ctx context.Context, pluginID string, protocol int, err error) error {
+	if resource.ErrorCode(err) != scopeCodeUnsupported && status.Code(err) != codes.Unimplemented {
+		return err
+	}
+	c.logger.Warnw(ctx, "plugin refused the resource wire; it needs an update", "pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
+	return &plugintypes.IncompatibleError{Incompatibility: plugintypes.Incompatibility{
+		PluginProtocol: protocol, Accepted: plugintypes.AcceptedProtocols(), Wire: true, WaitsFor: "", MinOmniview: nil,
+	}}
+}
+
 func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	// What is pending for the plugin is written before the stop returns, and after the lifecycle lock is released: a write that
 	// fired later could hold a file under the plugin's store while the manager moves or removes it.
 	defer c.lastKnown.settle(pluginID)
-	// So are the names a person gave the plugin's connections: a change that is running ends before the stop returns, or is called off
-	// before it touches the file if the disk makes the stop give up waiting, and none begins until the plugin starts again.
-	defer c.names.settle(pluginID)
+	// So are the names and the looks of the plugin's connections.
+	defer c.identities.settle(pluginID)
 	defer c.notifyInventory()
 	logger := c.logger.With(logging.Any("pluginID", pluginID))
 	logger.Debugw(context.Background(), "OnPluginStop")
 	c.lifecycleMu.Lock()
-	defer c.lifecycleMu.Unlock()
 	c.Runs().StopPlugin(pluginID)
 	// What the ingest wrote of the plugin's connections is reset as stopped, before the plugin's sources are invalidated.
 	c.graphIngest.Load().pluginStopped(pluginID)
@@ -609,18 +930,30 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 		stopped.provider = nil
 	}
 	c.pluginsMu.Unlock()
+	// After the generation is retired under the lock above, so that a start that says it is ready late says it to
+	// nothing (CheckHost.connectionReady).
+	c.checkHost.Load().pluginStopped(pluginID)
 	c.Registry().Invalidate(pluginID, "")
+	c.queueCatalogRetirement(pluginID, "")
 	c.sources.invalidate(pluginID, "")
 
+	c.keepRefusedLogins(pluginID)
 	c.connsMu.Lock()
+	c.rememberOwnedLocked(pluginID)
 	delete(c.connections, pluginID)
+	delete(c.lostConnections, pluginID)
 	c.pruneStartFailuresLocked(pluginID)
 	c.connsMu.Unlock()
+	c.connectionsChanged()
 	c.clearAutoConnectAttempts(pluginID)
 
 	c.pluginsMu.Lock()
 	delete(c.plugins, pluginID)
 	c.pluginsMu.Unlock()
+	c.evidence.tellShown(pluginID)
+	c.viewOwners.connectionsChanged()
+	c.lifecycleMu.Unlock()
+	// Closed with neither lock held: the call waits for the plugin, and no other plugin is to wait with it.
 	return stopped.closeSource(retired)
 }
 
@@ -631,6 +964,7 @@ func (c *controller) OnPluginShutdown(pluginID string, meta config.PluginMeta) e
 func (c *controller) OnPluginDestroy(pluginID string, _ config.PluginMeta) error {
 	logger := c.logger.With(logging.Any("pluginID", pluginID))
 	logger.Debugw(context.Background(), "OnPluginDestroy")
+	c.forgetPlugin(pluginID)
 	if storeRoot, err := c.pluginStoreFn(pluginID); err != nil {
 		logger.Errorw(
 			context.Background(),
@@ -713,6 +1047,19 @@ func (c *controller) getConnections(pluginID string) []types.Connection {
 	return c.connections[pluginID]
 }
 
+// VisitConnections calls visit with each connection that the plugins list, as the host holds it: with the keys and the
+// sign-ins that no window reads. It is the host's own read, so it admits no one. visit keeps no pointer, changes nothing
+// and calls nothing that lists.
+func (c *controller) VisitConnections(visit func(pluginID string, connection *types.Connection)) {
+	c.connsMu.RLock()
+	defer c.connsMu.RUnlock()
+	for pluginID, connections := range c.connections {
+		for i := range connections {
+			visit(pluginID, &connections[i])
+		}
+	}
+}
+
 func (c *controller) StartConnection(ctx context.Context, pluginID, connectionID string) (types.ConnectionStatus, error) {
 	return c.startConnection(ctx, pluginID, connectionID, nil)
 }
@@ -730,27 +1077,132 @@ func (c *controller) startConnection(
 		return _result, admissionErr
 	}
 	defer finishResource(ctx, &retErr)
+	removals := c.comebacks.removalsOf(pluginID)
+	// A start of the host follows a proof of a sign-in and is none.
+	if !startsByItself(ctx) && (startsByPress(ctx) || c.LoginRefused(pluginID, connectionID) != nil) {
+		defer func() {
+			if retErr == nil && _result.Status == types.ConnectionStatusConnected {
+				c.proveSignIn(pluginID, connectionID)
+			}
+		}()
+	}
+	if !isAgents(ctx) {
+		defer c.agentStarts.waits(connectionCallKey{plugin: pluginID, connection: connectionID})()
+	} else if agentStartOf(ctx) == nil && insideConnectionCall(ctx) == nil {
+		return c.startForAgent(ctx, pluginID, connectionID)
+	}
+	// An agent does not sign in for a person: each try can run a login program.
+	if isAgents(ctx) {
+		if refusal := c.LoginRefused(pluginID, connectionID); refusal != nil && !c.loginGoodAgain(ctx, pluginID, connectionID) {
+			return types.ConnectionStatus{}, resource.NewError(refusal.Code, "")
+		}
+	}
 	// The host's bindings of the connection are read before the call is registered, with no lock held: the credential records are
 	// called, and the registration is what every start and stop of this connection, and every profile transaction of its plugin,
 	// waits for. What the read answered is kept for the attach step, which refuses the start with it (credential_hook.go).
 	bindingsErr := c.loadCredentialBindings(ctx, pluginID, connectionID)
+	known := c.LoginRefused(pluginID, connectionID)
 	ctx, call, err := c.beginConnectionCall(ctx, pluginID, connectionID)
 	if err != nil {
 		return types.ConnectionStatus{}, err
 	}
+	// A window that heard that the start is under way asks again at a word of the host, and not every failure tells a status. It is told once the start is over.
+	isUnderWay := false
+	defer func() {
+		if isUnderWay && (retErr != nil || !c.connectionStarted(pluginID, connectionID)) {
+			c.emitConnectionSync(pluginID)
+		}
+	}()
 	defer call.end()
+	pressed := c.pressExpected(call.key)
+	if pressed && restart == nil && !startsByPress(ctx) && !c.connectionStarted(pluginID, connectionID) {
+		if refusal := c.LoginRefused(pluginID, connectionID); refusal != nil && refusal != known {
+			return types.ConnectionStatus{}, resource.NewError(refusal.Code, "")
+		}
+		// A person's start follows, such as Start over once it ended the one before, and is for all that waited.
+		return types.ConnectionStatus{Connection: nil, Status: types.ConnectionStatusPending, Error: "", Details: "", WaitsFor: "", ClientID: ""}, nil
+	}
+	// It is not cancelled when the start ends: what the provider made of it can live on.
+	ctx, cancel := context.WithCancel(ctx)
+	var standing *apperror.AppError
+	if !pressed {
+		standing = c.lastStartFailure(pluginID, connectionID)
+	}
+	run := runningStart{cancel: cancel, failed: standing, waits: new(atomic.Bool), login: new(atomic.Bool), answered: new(atomic.Bool)}
+	// It runs before it is no longer expected: a page that asks between the two would hear that the connection is stopped.
+	c.starting.Store(call.key, run)
+	defer c.starting.Delete(call.key)
+	_, isUnderWay = c.expected.LoadAndDelete(call.key)
 	if restart != nil && !c.connectionStarted(pluginID, connectionID) {
 		// A stop that was asked for since the change that wants this restart was applied wins: the connection is not started
 		// again, and the caller is told so.
 		restart.declined = true
 		return _result, nil
 	}
-	if release := c.beginMetricConnectionChange(pluginID, connectionID); release != nil {
-		defer release()
+	if refusal := c.LoginRefused(pluginID, connectionID); refusal != nil && refusal != known && restart == nil {
+		// A start that this one waited for was refused its login. Every window asks for one, and one answer is for all of them.
+		return types.ConnectionStatus{}, resource.NewError(refusal.Code, "")
+	}
+	if refused := c.mayStart(pluginID, connectionID); refused != nil {
+		return types.ConnectionStatus{}, refused
+	}
+	switch {
+	case startsByItself(ctx):
+		if refused := c.mayStartByItself(pluginID, connectionID); refused != nil {
+			return types.ConnectionStatus{}, refused
+		}
+	case isAgents(ctx):
+		if refused := c.mayStartForAgent(ctx, pluginID, connectionID); refused != nil {
+			return types.ConnectionStatus{}, refused
+		}
+	case restart == nil && !startsByPress(ctx):
+		// It says nothing of who asks, such as a call of a plugin, whose Retry goes past the pause and past no login.
+		if refused := c.refusedOnce(pluginID, connectionID); refused != nil {
+			return types.ConnectionStatus{}, refused
+		}
+		c.endStartPause(pluginID, connectionID)
+	default:
+		c.endStartPause(pluginID, connectionID)
+	}
+	isUnderWay = true
+	reached := c.listedTarget(pluginID, connectionID)
+	// Whether the start makes a client or joins the one that the host takes to be running is asked here, once. A start
+	// that joins is no start to what is kept of a client: everything that a new client is owed asks joins.
+	joins := c.connectionStarted(pluginID, connectionID)
+	if !joins && standing == nil {
+		c.tellStarting(pluginID, connectionID)
+	}
+	credentials, changing := c.hooks.installed()
+	var changes []func()
+	defer func() {
+		for _, end := range changes {
+			end()
+		}
+	}()
+	// change ends what is kept of the connection's client: the metric streams, the signal sources and the questions.
+	change := func() {
+		if changing != nil {
+			if release := changing(pluginID, connectionID); release != nil {
+				changes = append(changes, release)
+			}
+		}
+	}
+	if !joins {
+		change()
+	}
+	// endJoin is for a start that meant to join and finds the client gone or going: what is kept of it ends, and no start
+	// joins it until one has made another.
+	endJoin := func() {
+		if !joins {
+			return
+		}
+		joins = false
+		c.forgetRunningClient(pluginID, connectionID)
+		change()
 	}
 	ctx, span := tracer.Start(ctx, "resource.StartConnection")
 	defer span.End()
-	span.SetAttributes(attribute.String("plugin_id", pluginID), attribute.String("connection_id", connectionID))
+	span.SetAttributes(attribute.String("plugin_id", pluginID), telemetryutil.ConnectionID(connectionID))
 	startGeneration, startEpoch, err := c.captureBorrowableStart(pluginID, connectionID)
 	if err != nil {
 		if _, lifecycleErr := c.getLifecycle(ctx, pluginID); lifecycleErr != nil {
@@ -766,10 +1218,8 @@ func (c *controller) startConnection(
 	if err := c.checkBorrowableStart(ctx, pluginID, connectionID, startGeneration, startEpoch); err != nil {
 		return types.ConnectionStatus{}, err
 	}
-	// The hook field is read here, under profilesMu (see credentialSources).
-	credentials := c.credentialSources
 	// Both plugin calls, the start below and the catalog admission after it, run
-	// without profilesMu. A profile transaction of this plugin waits for call.end.
+	// without the profile lock. A profile transaction of this plugin waits for call.end.
 	// ctx is marked with this call, so a provider that issues such a transaction
 	// with it gets an error instead of a wait for the very call it is inside.
 	call.releaseProfiles()
@@ -781,9 +1231,12 @@ func (c *controller) startConnection(
 	attachment := CredentialAttachmentNone
 	if credentials != nil {
 		var attachErr error
-		if startEpoch, attachment, attachErr = c.attachCredentialSources(
+		startEpoch, attachment, attachErr = c.attachCredentialSources(
 			ctx, credentials, startGeneration, provider, pluginID, connectionID, startEpoch, bindingsErr,
-		); attachErr != nil {
+			// The attach is about to stop the client to replace its sources: what is kept of it ends first.
+			endJoin,
+		)
+		if attachErr != nil {
 			telemetryutil.RecordError(span, attachErr)
 			c.publishStartFailure(ctx, pluginID, connectionID, startGeneration, startEpoch, attachErr)
 			return types.ConnectionStatus{}, attachErr
@@ -791,10 +1244,38 @@ func (c *controller) startConnection(
 	}
 	believed := attachment == CredentialAttachmentCurrent
 
+	// held is the client that the start is to join, where the plugin names its clients.
+	held := ""
+	if joins {
+		held = c.heldClient(pluginID, connectionID)
+	}
+	if agentStartOf(ctx) != nil {
+		defer c.endAgentLogin(ctx, provider, pluginID, connectionID)
+	}
+	watching, watched := context.WithCancel(ctx)
+	if readiness, ok := provider.(resource.ConnectionReadinessProvider); ok && !joins {
+		go c.watchLogin(watching, readiness, pluginID, connectionID, run)
+	}
 	conn, err := provider.StartConnection(ctx, connectionID)
+	watched()
+	loginOpen := run.waits.Load()
+	run.login.Store(false)
+	run.answered.Store(err == nil && conn.Status == types.ConnectionStatusConnected)
+	if ctx.Err() == nil && saysNothingOfTheClient(held, conn, err) {
+		// Nothing is ended for an answer that may be older than the client that runs, or that never arrived: the plugin says
+		// which client it has.
+		conn, err = askWhichClient(ctx, provider, connectionID, conn, err)
+	}
+	if held != "" && conn.ClientID != "" && conn.ClientID != held {
+		endJoin()
+	}
 	code := answeredFailureCode(conn.Status)
 	if err != nil {
 		code = resource.ErrorCode(err)
+	}
+	if (err != nil || conn.Status != types.ConnectionStatusConnected) && ctx.Err() == nil {
+		// A client that a start was to join and that does not answer as connected is taken to be gone.
+		endJoin()
 	}
 	if told := refusedTarget(credentials, pluginID, connectionID, code); told != "" {
 		// The host refused the credential for the server that the connection points at, which the plugin knows as the access that is
@@ -811,6 +1292,10 @@ func (c *controller) startConnection(
 	if err != nil {
 		c.dropBelievedCredentialSources(credentials, believed, startGeneration, pluginID, connectionID, code)
 		telemetryutil.RecordError(span, err)
+		// The plugin said nothing of the login itself, and the host is still asked for the start.
+		if loginOpen && ctx.Err() == nil && code != unauthorizedCode && code != applyConflictCode && startGeneration.gone() {
+			c.comebacks.unlessRemoved(pluginID, removals, func() { err = c.keepOpenLogin(pluginID, connectionID) })
+		}
 		c.publishStartFailure(ctx, pluginID, connectionID, startGeneration, startEpoch, err)
 		c.distrustAttachedCredentialSources(attachment, startGeneration, pluginID, connectionID, code)
 		return types.ConnectionStatus{}, err
@@ -832,6 +1317,13 @@ func (c *controller) startConnection(
 	}
 
 	if conn.Status == types.ConnectionStatusConnected && conn.Connection != nil {
+		// Asked before the answer is written anywhere. A plugin that changes a connection by itself ends its client and says
+		// nothing, so the client that the start was to join may be gone and this one new.
+		if conn.Connection.ID == connectionID && c.clientReplaced(pluginID, connectionID, *conn.Connection, joins) &&
+			(held == "" || conn.ClientID != held) {
+			// The same ID is the same client, whatever it answers as its configuration.
+			endJoin()
+		}
 		// A start that attached the credential sources of the connection, or found them current, says what the plugin holds
 		// them under: the configuration of the client it made, which the plugin may have changed before the host was told. The
 		// host's own list entry says what the host last heard, and is not that. It is recorded where the host has no record,
@@ -858,6 +1350,7 @@ func (c *controller) startConnection(
 			if err := c.commitBorrowableStart(ctx, pluginID, connectionID, startGeneration, startEpoch); err != nil {
 				return types.ConnectionStatus{}, err
 			}
+			c.holdClient(pluginID, connectionID, conn.ClientID)
 		}
 	}
 	// Required admission can retire persisted authority and advance its epoch.
@@ -883,6 +1376,10 @@ func (c *controller) startConnection(
 		c.emitConnectionStatus(*lost)
 		// The answer says so too: a window that takes the returned status as the state must not turn the connection green.
 		conn.Status = types.ConnectionStatusFailed
+	} else if joins && conn.Status == types.ConnectionStatusConnected && c.windowsToldConnected(pluginID, connectionID) {
+		// The start joined the client that the windows were told of, as every call of an agent's does. A status would have
+		// them drop what they show of it. They read their list again.
+		c.emitConnectionSync(pluginID)
 	} else {
 		c.emitConnectionStatus(ConnectionStatusPayload{
 			PluginID:     pluginID,
@@ -894,22 +1391,167 @@ func (c *controller) startConnection(
 		})
 	}
 	if conn.Status == types.ConnectionStatusConnected {
-		c.startConnectionUpdatesAfterReady(pluginID, resource.AccessRoute{Connection: connectionID})
-		// A scope watch the plugin refused for want of a started connection opens again now.
-		c.scopeWatches.connectionReady(pluginID, connectionID)
-		// What is recorded of the connection is decided now that it is connected.
-		c.graphIngest.Load().connectionReady(pluginID, connectionID)
+		c.keepFirstTarget(pluginID, connectionID, reached)
+		if joins {
+			c.askRefused(pluginID, connectionID, false)
+		} else {
+			c.newClientReady(pluginID, connectionID, startGeneration)
+		}
 	}
 
 	return c.displayedStatus(pluginID, conn), nil
 
 }
 
-func (c *controller) StopConnection(ctx context.Context, pluginID, connectionID string) (_result types.Connection, retErr error) {
+// clientReplaced says that a start that was to join answers a connection configured otherwise than the one its client was
+// made for: the start made another client. A start that joins none, and one whose client was replaced, keep what they
+// answered for the next to compare with. It is kept here and not read from the host's list, which a failed load empties and
+// which may have been read again since the client was made.
+func (c *controller) clientReplaced(pluginID, connectionID string, answered types.Connection, joins bool) bool {
+	c.pluginsMu.Lock()
+	defer c.pluginsMu.Unlock()
+	state := c.plugins[pluginID]
+	if state == nil {
+		return false
+	}
+	made, known := state.clientConfigs[connectionID]
+	replaced := joins && known && !resource.SameConnectionClientConfig(made, answered)
+	if !joins || replaced {
+		if state.clientConfigs == nil {
+			state.clientConfigs = make(map[string]types.Connection)
+		}
+		state.clientConfigs[connectionID] = resource.CloneConnection(answered)
+	}
+	return replaced
+}
+
+// saysNothingOfTheClient says that what a start answered is no word about the client that runs: no answer of the plugin
+// arrived, the plugin says that the start was overtaken, or the answer names another client than held, the one that the
+// start was to join. A failure that the plugin answers for the client that runs, as a refused login, is a word about it,
+// and so is an answer of a plugin that names no client.
+func saysNothingOfTheClient(held string, answer types.ConnectionStatus, startErr error) bool {
+	if startErr == nil {
+		return held != "" && answer.ClientID != "" && answer.ClientID != held
+	}
+	var answered *resource.ResourceOperationError
+	return !errors.As(startErr, &answered) || answered.Code == hostGraphCancelledCode
+}
+
+// startingAskedEvery is how often the plugin is asked for a client that it still starts.
+const startingAskedEvery = 250 * time.Millisecond
+
+// askWhichClient is what stands for such an answer once the plugin's state is read, under a time limit of its own. A
+// client that the plugin names as running stands, unless the answer is of that very client. Where the plugin says that
+// none is connected, that stands for an answer that says one is. A read that fails, and a plugin that names no client,
+// leave the answer as it was. While the plugin starts one it is asked again: a start that it does not end in that time failed.
+func askWhichClient(
+	ctx context.Context, provider resource.ConnectionLifecycle, connectionID string, answer types.ConnectionStatus, startErr error,
+) (types.ConnectionStatus, error) {
+	readiness, ok := provider.(resource.ConnectionReadinessProvider)
+	if !ok {
+		return answer, startErr
+	}
+	reading, cancel := context.WithTimeout(ctx, healthProbeTimeout)
+	defer cancel()
+	running, err := readiness.GetConnectionStatus(reading, connectionID)
+	for err == nil && running.Status == types.ConnectionStatusPending {
+		select {
+		case <-reading.Done():
+		case <-time.After(startingAskedEvery):
+			running, err = readiness.GetConnectionStatus(reading, connectionID)
+		}
+		if err != nil || reading.Err() != nil {
+			if startErr == nil {
+				startErr = resource.NewError("TIMEOUT", "")
+			}
+			return answer, startErr
+		}
+	}
+	switch {
+	case err != nil:
+		return answer, startErr
+	case running.Status != types.ConnectionStatusConnected:
+		if startErr == nil {
+			return running, nil
+		}
+		return answer, startErr
+	case running.ClientID == "" || startErr == nil && running.ClientID == answer.ClientID:
+		return answer, startErr
+	}
+	return running, nil
+}
+
+// heldClient is the ID of the client that the host takes to run for a connection, empty where the plugin named none.
+func (c *controller) heldClient(pluginID, connectionID string) string {
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	if state := c.plugins[pluginID]; state != nil {
+		return state.clientIDs[connectionID]
+	}
+	return ""
+}
+
+func (c *controller) holdClient(pluginID, connectionID, clientID string) {
+	c.pluginsMu.Lock()
+	defer c.pluginsMu.Unlock()
+	state := c.plugins[pluginID]
+	if state == nil {
+		return
+	}
+	if state.clientIDs == nil {
+		state.clientIDs = make(map[string]string)
+	}
+	state.clientIDs[connectionID] = clientID
+}
+
+// forgetRunningClient takes a connection out of those the host takes to have a client that runs: the next start makes one.
+func (c *controller) forgetRunningClient(pluginID, connectionID string) {
+	c.pluginsMu.Lock()
+	defer c.pluginsMu.Unlock()
+	if state := c.plugins[pluginID]; state != nil {
+		delete(state.borrowableStarts, connectionID)
+	}
+}
+
+// newClientReady opens for a connection's new client what waited for one.
+func (c *controller) newClientReady(pluginID, connectionID string, generation *pluginState) {
+	// A new client is asked for everything: what it refuses is asked again from now.
+	c.forgetRefusedAsking(pluginID, connectionID)
+	c.refusedDue(pluginID, connectionID, false)
+	c.startConnectionUpdatesAfterReady(pluginID, resource.AccessRoute{Connection: connectionID})
+	// A scope watch the plugin refused for want of a started connection opens again now.
+	c.scopeWatches.connectionReady(pluginID, connectionID)
+	// So does a source that failed while the connection was stopped. The start does not wait for the sessions: one is locked while its stream closes.
+	go func() {
+		if c.healthNow(pluginID, connectionID) == healthAnswers {
+			c.sources.connectionHeard(pluginID, connectionID, true, false, false)
+		}
+	}()
+	// What is recorded of the connection is decided now that it is connected.
+	c.graphIngest.Load().connectionReady(pluginID, connectionID)
+	c.checkHost.Load().connectionReady(pluginID, connectionID, generation)
+}
+
+func (c *controller) Endings(ask actions.EndWindow) *actions.Endings {
+	return actions.NewEndings(c.Hub, ask)
+}
+
+func (c *controller) StopConnection(ctx context.Context, pluginID, connectionID string) (types.Connection, error) {
+	conn, err := c.stopConnection(ctx, pluginID, connectionID)
+	if err == nil {
+		c.tellStopped(pluginID, connectionID)
+	}
+	return conn, err
+}
+
+// stopConnection is StopConnection, and the end of a connection that moved, which is told as that.
+//
+//nolint:nonamedreturns // Its deferred completion observes the returned error.
+func (c *controller) stopConnection(ctx context.Context, pluginID, connectionID string) (_ types.Connection, retErr error) {
 	defer c.notifyInventory()
 	ctx, admissionErr := c.admit(ctx, "resource.StopConnection", invocation.Target{Provider: pluginID, Connection: connectionID})
 	if admissionErr != nil {
-		return _result, admissionErr
+		return types.Connection{}, admissionErr
 	}
 	defer finishResource(ctx, &retErr)
 	c.retireConnectionCalls(pluginID, connectionID)
@@ -924,7 +1566,7 @@ func (c *controller) StopConnection(ctx context.Context, pluginID, connectionID 
 	}
 	ctx, span := tracer.Start(ctx, "resource.StopConnection")
 	defer span.End()
-	span.SetAttributes(attribute.String("plugin_id", pluginID), attribute.String("connection_id", connectionID))
+	span.SetAttributes(attribute.String("plugin_id", pluginID), telemetryutil.ConnectionID(connectionID))
 	provider, err := c.getLifecycle(ctx, pluginID)
 	if err != nil {
 		telemetryutil.RecordError(span, err)
@@ -955,6 +1597,7 @@ func (c *controller) stopNative(
 ) (types.Connection, error) {
 	// What the ingest wrote of the connection is reset as stopped before its sources close, so that the history says why.
 	c.graphIngest.Load().connectionStopped(pluginID, connectionID)
+	c.checkHost.Load().connectionStopped(pluginID, connectionID)
 	c.sources.closeConnectionInterests(pluginID, connectionID)
 
 	conn, err := provider.StopConnection(ctx, connectionID)
@@ -972,16 +1615,19 @@ func (c *controller) stopNative(
 
 	c.forgetStartFailure(pluginID, connectionID)
 	c.healthUntrack(pluginID, connectionID)
+	status := types.ConnectionStatusDisconnected
+	if c.FirstStartRuns(pluginID, connectionID) && !c.connectionHeld(pluginID, connectionID) {
+		status = types.ConnectionStatusPending // It is stopped for the start that this is of, or that follows.
+	}
 	c.emitConnectionStatus(ConnectionStatusPayload{
 		PluginID:     pluginID,
 		ConnectionID: connectionID,
-		Status:       "DISCONNECTED",
-		Name:         conn.Name,
+		Status:       string(status),
+		Name:         cmp.Or(conn.Name, c.connectionNameOf(pluginID, connectionID), connectionID),
 		Error:        nil,
 	})
 
-	conn.Name = c.displayedName(pluginID, connectionID, conn.Name)
-	return conn, nil
+	return c.shown(pluginID, conn), nil
 }
 
 func (c *controller) CheckConnection(ctx context.Context, pluginID, connectionID string) (_result types.ConnectionStatus, retErr error) {
@@ -990,18 +1636,32 @@ func (c *controller) CheckConnection(ctx context.Context, pluginID, connectionID
 		return _result, admissionErr
 	}
 	defer finishResource(ctx, &retErr)
-	ctx, span := tracer.Start(ctx, "resource.CheckConnection")
+	ctx, span := tracer.Start(ctx, "resource.CheckConnection",
+		trace.WithAttributes(telemetrykeys.AttrProbeWorkload.String(telemetrykeys.ProbeWorkloadInteractive)))
 	defer span.End()
-	span.SetAttributes(attribute.String("plugin_id", pluginID), attribute.String("connection_id", connectionID))
-	provider, err := c.getLifecycle(ctx, pluginID)
+	span.SetAttributes(attribute.String("plugin_id", pluginID), telemetryutil.ConnectionID(connectionID))
+	generation, provider, err := c.lifecycleGeneration(ctx, pluginID)
 	if err != nil {
 		telemetryutil.RecordError(span, err)
 		return types.ConnectionStatus{}, err
 	}
 
 	asked := c.healthEntryOf(pluginID, connectionID)
-	status, err := provider.CheckConnection(ctx, connectionID)
+	// As long as the host's own check. A login that waits for a person is told by then, and one that waited longer would count as a server that does not answer.
+	probing, cancel := context.WithTimeout(ctx, healthProbeTimeout)
+	status, err := provider.CheckConnection(probing, connectionID)
+	cancel()
+	status, err = c.duringLogin(healthKey{pluginID, connectionID}, status, err)
 	c.healthObserveCheck(pluginID, connectionID, asked, status, err)
+	// "Not found" of a started connection is a lookup that failed (healthFindingOf): a window that was told so would drop what it read.
+	if asked != nil && status.Status == types.ConnectionStatusNotFound {
+		status.Status = types.ConnectionStatusUnavailable
+	}
+	c.noteReplaced(pluginID, connectionID, err)
+	if asked == nil && err == nil && status.Status == types.ConnectionStatusConnected && c.LoginRefused(pluginID, connectionID) != nil {
+		c.forgetRefusal(pluginID, connectionID) // The list lost it for a while, and its client takes the login.
+		c.proveSignIn(pluginID, connectionID)
+	}
 	if err != nil {
 		telemetryutil.RecordError(span, err)
 		c.logger.Errorw(
@@ -1011,12 +1671,12 @@ func (c *controller) CheckConnection(ctx context.Context, pluginID, connectionID
 			"CheckConnection",
 			"pluginID",
 			pluginID,
-			"connectionID",
+			"connection_id",
 			connectionID,
 			"errorClass",
 			telemetryutil.ErrorClass(err),
 		)
-		c.checkConnectionError(pluginID, err)
+		c.checkConnectionError(pluginID, generation, err)
 		return types.ConnectionStatus{}, err
 	}
 	return c.displayedStatus(pluginID, status), nil
@@ -1024,13 +1684,17 @@ func (c *controller) CheckConnection(ctx context.Context, pluginID, connectionID
 }
 
 func (c *controller) LoadConnections(ctx context.Context, pluginID string) ([]types.Connection, error) {
-	return c.loadConnections(ctx, pluginID, false)
+	return c.loadConnections(ctx, pluginID, false, loadForPerson(c, c.loadConfiguredConnections))
 }
 
-// loadConnections is LoadConnections, with the choice of what a failed load does to the list the host holds (see loadConfiguredConnections).
+// loadConnections is LoadConnections, with the choice of what a failed load does to the list the host holds (see
+// loadConfiguredConnections), and of load, which reads the list.
 //
 //nolint:nonamedreturns // Deferred finishResource classifies the returned error.
-func (c *controller) loadConnections(ctx context.Context, pluginID string, keepList bool) (_result []types.Connection, retErr error) {
+func (c *controller) loadConnections(
+	ctx context.Context, pluginID string, keepList bool,
+	load func(context.Context, string) ([]types.Connection, error),
+) (_result []types.Connection, retErr error) {
 	defer c.notifyInventory()
 	ctx, admissionErr := c.admit(ctx, "resource.LoadConnections", invocation.Target{Provider: pluginID})
 	if admissionErr != nil {
@@ -1043,7 +1707,7 @@ func (c *controller) loadConnections(ctx context.Context, pluginID string, keepL
 	if keepList {
 		ctx = context.WithValue(ctx, keepListKey{}, true)
 	}
-	conns, err := c.loadConfiguredConnections(ctx, pluginID)
+	conns, err := load(ctx, pluginID)
 	if err != nil {
 		telemetryutil.RecordError(span, err)
 		return nil, err
@@ -1090,19 +1754,45 @@ func (c *controller) ListAllConnections(ctx context.Context) (_result map[string
 
 }
 
+// ReadingConnections are the running plugins whose first list of connections has not come yet. A window says so of them, and
+// not that they have none.
+//
+//nolint:nonamedreturns // Deferred finishResource classifies the returned error.
+func (c *controller) ReadingConnections(ctx context.Context) (_ []string, retErr error) {
+	var target invocation.Target
+	ctx, admissionErr := c.admit(ctx, "resource.ReadingConnections", target)
+	if admissionErr != nil {
+		return nil, admissionErr
+	}
+	defer finishResource(ctx, &retErr)
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	reading := []string{}
+	for pluginID, state := range c.plugins {
+		if state.reading.Load() {
+			reading = append(reading, pluginID)
+		}
+	}
+	slices.Sort(reading)
+	return reading, nil
+}
+
 func (c *controller) GetAllConnectionStates(ctx context.Context) (map[string][]ConnectionState, error) {
 	return c.readConnectionStates(ctx, "", false)
 }
 
 // DiscoverConnectionStates is the host's availability view, not the window's
-// all-or-error inventory. A plugin that cannot report its states contributes
+// inventory, which says of each connection without a state why. A plugin that cannot report its states contributes
 // no ready connections. A call may ask about just its own plugin.
 func (c *controller) DiscoverConnectionStates(ctx context.Context, pluginID string) (map[string][]ConnectionState, error) {
 	return c.readConnectionStates(ctx, pluginID, true)
 }
 
 func (c *controller) readConnectionStates(ctx context.Context, only string, discovery bool) (map[string][]ConnectionState, error) {
-	ctx, end := h3StartOperation(ctx, "resource.GetAllConnectionStates")
+	ctx, cancel := context.WithTimeout(ctx, connectionInventoryTimeout)
+	defer cancel()
+	ctx, end := h3StartOperation(ctx, "resource.GetAllConnectionStates",
+		telemetrykeys.AttrProbeWorkload.String(telemetrykeys.ProbeWorkloadInventory))
 	var target invocation.Target
 	ctx, err := c.admit(ctx, "resource.GetAllConnectionStates", target)
 	defer end(&err)
@@ -1110,6 +1800,9 @@ func (c *controller) readConnectionStates(ctx context.Context, only string, disc
 		return nil, err
 	}
 	states, err := c.collectConnectionStates(ctx, only, discovery)
+	if err == nil {
+		err = ctx.Err()
+	}
 	finishResource(ctx, &err)
 	if err != nil {
 		return nil, err
@@ -1117,48 +1810,395 @@ func (c *controller) readConnectionStates(ctx context.Context, only string, disc
 	return states, nil
 }
 
+// collectConnectionStates reads the plugins beside each other, each under its own time: one that does not answer, or answers an
+// error, costs its own rows. A window then reads them as failed, and the host's availability view does without that plugin, as
+// without any that could not say its states. A caller that the host refuses fails the whole read.
 func (c *controller) collectConnectionStates(ctx context.Context, only string, discovery bool) (map[string][]ConnectionState, error) {
-	var listed map[string][]types.Connection
+	var lists map[string]connectionList
 	if only != "" {
-		listed = map[string][]types.Connection{only: c.getConnections(only)}
+		held := c.getConnections(only)
+		lists = map[string]connectionList{only: {connections: held, unread: false}}
 	} else {
-		c.connsMu.RLock()
-		listed = maps.Clone(c.connections)
-		c.connsMu.RUnlock()
+		lists = c.knownConnectionLists()
 	}
 
-	result := make(map[string][]ConnectionState, len(listed))
-plugins:
-	for pluginID, connections := range listed {
-		conns := c.displayed(pluginID, connections)
-		states := make([]ConnectionState, 0, len(conns))
-
-		// conns is listed[pluginID] with the names people gave said (displayed), index for index: where a name differs, the source's is
-		// the one a window offers to give back.
-		for i, conn := range conns {
-			cs, err := c.connectionState(ctx, pluginID, conn)
-			if err != nil {
-				if discovery && ctx.Err() == nil {
-					continue plugins
-				}
-				return nil, err
+	read := connectionRead{ctrl: c, discovery: discovery, limit: connectionReadTimeout}
+	read.leaveOut(ctx, lists)
+	if only != "" {
+		read.limit = connectionInventoryTimeout - time.Second // It holds up nobody, so the plugin has nearly all of the read.
+	}
+	// A failure of the whole read ends the reads of the other plugins: it is told at once.
+	ctx, giveUp := context.WithCancel(ctx)
+	defer giveUp()
+	var (
+		reads   sync.WaitGroup
+		mu      sync.Mutex
+		failure error
+	)
+	result := make(map[string][]ConnectionState, len(lists))
+	for pluginID, list := range lists {
+		reads.Go(func() {
+			states, err := read.plugin(ctx, pluginID, list)
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case err == nil:
+				result[pluginID] = states
+			case failure == nil && (!discovery || ctx.Err() != nil):
+				failure = err
+				giveUp()
 			}
-			if source := connections[i].Name; source != conn.Name {
-				cs.SourceName = source
-			}
-
-			states = append(states, cs)
+		})
+	}
+	reads.Wait()
+	if failure != nil {
+		return nil, failure
+	}
+	for pluginID := range result {
+		// A stop ends the process long before it lets go of the plugin.
+		if generation := read.generation(pluginID); generation == nil || generation.ctx.Err() != nil {
+			delete(result, pluginID) // It was stopped, or is being stopped, since it was read.
 		}
-
-		result[pluginID] = states
 	}
-
 	return result, nil
 }
 
+// leaveOut takes from lists the plugins that a read of the states asks nothing. A plugin that is still reading its
+// connections has said none yet: the host's availability view (data sources, agents) does without it, as without any that could
+// not say its states. A row of a plugin that no longer runs, which a start or a stop that is answered after the plugin's end
+// can write, is nobody's: it would fail the read of every other plugin, so it is taken from the list of the host, and said.
+func (read connectionRead) leaveOut(ctx context.Context, lists map[string]connectionList) {
+	c := read.ctrl
+	var left []string
+	// A plugin cannot start while this is held, so what is taken from the list is none of a new one.
+	c.pluginsMu.RLock()
+	for pluginID := range lists {
+		switch state := c.plugins[pluginID]; {
+		case state == nil:
+			c.connsMu.Lock()
+			for _, row := range c.connections[pluginID] {
+				left = append(left, pluginID, row.ID)
+			}
+			// An empty list is the one that a plugin's init made: its start goes on with it.
+			if len(c.connections[pluginID]) != 0 {
+				delete(c.connections, pluginID)
+			}
+			c.connsMu.Unlock()
+			delete(lists, pluginID)
+		case read.discovery && state.reading.Load():
+			delete(lists, pluginID)
+		}
+	}
+	c.pluginsMu.RUnlock()
+	for i := 0; i < len(left); i += 2 {
+		c.logger.Warnw(ctx, "a connection of a plugin that no longer runs was still listed", "pluginID", left[i], "connection_id", left[i+1])
+	}
+}
+
+// connectionRead is one read of the states: a window's, or the host's availability view (discovery).
+type connectionRead struct {
+	ctrl      *controller
+	discovery bool
+	// limit is what one plugin has of the read.
+	limit time.Duration
+}
+
+// plugin is the states of what the host lists of one plugin. A plugin that does not say them in time fails a discovery, and for
+// a window has its rows say so.
+func (read connectionRead) plugin(ctx context.Context, pluginID string, list connectionList) ([]ConnectionState, error) {
+	c := read.ctrl
+	reading, cancel := context.WithTimeout(ctx, read.limit)
+	defer cancel()
+	process := read.generation(pluginID)
+	conns := c.displayed(pluginID, list.connections)
+	states := make([]ConnectionState, 0, len(conns))
+	isSilent := false
+	var unanswered types.Connection
+
+	// conns is the list with the names people gave said (displayed), index for index: where a name differs, the source's is
+	// the one a window offers to give back.
+	for i, conn := range conns {
+		cs, isAnswered, err := read.ask(ctx, reading, pluginID, conn, isSilent)
+		if !isAnswered && !isSilent {
+			isSilent, unanswered = true, conn
+			// A start that began while the plugin was asked is answered without it.
+			cs, isAnswered, err = read.ask(ctx, reading, pluginID, conn, isSilent)
+		}
+		// What a process that has ended, or is ending, answers is no word of the plugin.
+		if !isAnswered || err != nil && !read.discovery && ctx.Err() == nil && read.isOver(pluginID, process) {
+			cs, err = read.silent(pluginID, conn), nil
+		}
+		// A window is told on the row why it has no state, so that one connection that fails hides no other one.
+		if err != nil && !read.discovery && ctx.Err() == nil {
+			cs, err = read.failed(ctx, pluginID, conn, err)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !read.isKnown(pluginID, conn.ID) && !read.isOver(pluginID, process) {
+			continue // A list that came during the read is without it. The end of the process, which empties the list, says nothing of it.
+		}
+		if source := list.connections[i].Name; source != conn.Name {
+			cs.SourceName = source
+		}
+
+		cs.Held = c.connectionHeld(pluginID, conn.ID)
+		cs.ListUnread = list.unread
+		states = append(states, cs)
+	}
+	if isSilent {
+		read.followSilence(pluginID, unanswered)
+	} else if !read.discovery {
+		read.followErrors(pluginID, states)
+	}
+	return states, nil
+}
+
+// errorPause is the first pause before the rows that a plugin answered an error for are asked again; each next one is twice as long.
+const errorPause = time.Second
+
+// followErrors asks a plugin again for the rows that say that it did not say their state, all of them in one pass after the
+// other for silenceFollowTimeout, and has the windows read again when a pass is answered for one of them. A read without such a
+// row is answered in full: it ends the asking, and the next error is followed again.
+func (read connectionRead) followErrors(pluginID string, states []ConnectionState) {
+	c := read.ctrl
+	generation := read.generation(pluginID)
+	if generation == nil {
+		return
+	}
+	var failed []types.Connection
+	for i := range states {
+		if states[i].Unanswered {
+			failed = append(failed, states[i].Connection)
+		}
+	}
+	if failed == nil {
+		generation.silenceFollowed.Store(false)
+		return
+	}
+	read.follow(generation, func(ctx context.Context) {
+		isAnswered := func(conn types.Connection) bool {
+			one, done := context.WithTimeout(ctx, connectionReadTimeout)
+			defer done()
+			_, err := read.state(one, pluginID, conn)
+			return err == nil
+		}
+		for pause := time.Duration(0); len(failed) != 0; pause = max(pause+pause, errorPause) {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(pause):
+			}
+			if !generation.silenceFollowed.Load() {
+				return
+			}
+			asked := len(failed)
+			if failed = slices.DeleteFunc(failed, isAnswered); len(failed) < asked {
+				c.emitConnectionSync(pluginID)
+			}
+		}
+	})
+}
+
+// follow runs ask in the background, under the plugin's process and for silenceFollowTimeout at most, unless the plugin is
+// followed already.
+func (read connectionRead) follow(generation *pluginState, ask func(context.Context)) {
+	if !generation.silenceFollowed.CompareAndSwap(false, true) {
+		return
+	}
+	read.ctrl.background.start(func(quit context.Context) {
+		ctx, cancel := context.WithTimeout(invocation.HostContext(generation.ctx), silenceFollowTimeout)
+		defer cancel()
+		defer context.AfterFunc(quit, cancel)()
+		ask(ctx)
+	})
+}
+
+// failed is what a window is told of a connection whose plugin answered an error for its state: the error, unless the host knows
+// a failure that says more. Of one that starts the host knows it itself. An error says that the host refuses the caller.
+func (read connectionRead) failed(ctx context.Context, pluginID string, conn types.Connection, cause error) (ConnectionState, error) {
+	c := read.ctrl
+	target := invocation.Target{Provider: pluginID, Connection: conn.ID, ResourceType: "", Object: "", Action: "", Scope: nil}
+	if _, refused := c.admit(ctx, "resource.GetConnectionStatus", target); refused != nil {
+		var none ConnectionState
+		return none, refused
+	}
+	request, _ := invocation.FromContext(ctx)
+	state := ConnectionState{ //nolint:exhaustruct // Nothing more is known.
+		Connection: conn, Readiness: types.ConnectionStatusFailed, Unanswered: true, ReadinessError: apperror.ForResource(cause, request.ID()),
+		Resources: map[string]string{}, ResourceCounts: map[string]resource.Count{},
+	}
+	if c.startIsOpen(pluginID, conn.ID) {
+		state.Unanswered = false
+		c.withStart(pluginID, &state)
+		return state, nil
+	}
+	// A failure that is known says more, such as that a person has to sign in.
+	c.withStartFailure(pluginID, &state)
+	if refused := c.LoginRefused(pluginID, conn.ID); refused != nil {
+		state.ReadinessError = refused
+	}
+	if c.lastStartFailure(pluginID, conn.ID) != nil && !c.connectionStarted(pluginID, conn.ID) {
+		state.Unanswered = false // The start failed, whatever the plugin would say: nothing of it runs.
+	}
+	// A loss that is known says more than the error.
+	if c.connectionStarted(pluginID, conn.ID) && !c.connectionHeld(pluginID, conn.ID) {
+		running := ConnectionState{Connection: conn, Readiness: types.ConnectionStatusConnected} //nolint:exhaustruct // Only its health is asked.
+		if c.withHealth(pluginID, &running); running.ReadinessError != nil {
+			state.ReadinessError, state.ReadinessSince, state.Unanswered = running.ReadinessError, running.ReadinessSince, false
+		}
+	}
+	state.MoveID, state.Moved = c.move(pluginID, conn.ID)
+	state.MoveCause, state.Reaches = c.moveCause(pluginID, conn.ID), reachedNoun(conn)
+	return state, nil
+}
+
+// ask asks for the state of a connection within reading, the plugin's time, of which isSilent says that it is used up.
+// The second result is false where the plugin did not say the state in time. A first start is answered without asking the
+// plugin, so it is also where that time is used up: with a moment of its own, so that a start that ended meanwhile is not
+// waited for.
+func (read connectionRead) ask(
+	ctx, reading context.Context, pluginID string, conn types.Connection, isSilent bool,
+) (ConnectionState, bool, error) {
+	c := read.ctrl
+	asking, done := reading, context.CancelFunc(func() {})
+	if isSilent {
+		var unasked ConnectionState
+		if !c.startIsOpen(pluginID, conn.ID) {
+			return unasked, false, nil
+		}
+		asking, done = context.WithTimeout(ctx, changingPause)
+	}
+	defer done()
+	state, err := read.state(asking, pluginID, conn)
+	until, _ := asking.Deadline()
+	// By the clock: a plugin that was told the deadline can report it before the timer of the host has fired.
+	return state, err == nil || read.discovery || ctx.Err() != nil || time.Now().Before(until), err
+}
+
+// state is the state of a connection. One that is changing, which for a load lasts until the list has come, cannot be read:
+// a window's read asks again, so that a change that ends in time costs no row, and one that does not costs no more than a
+// plugin that says nothing.
+func (read connectionRead) state(ctx context.Context, pluginID string, conn types.Connection) (ConnectionState, error) {
+	for {
+		state, err := read.ctrl.connectionState(ctx, pluginID, conn)
+		if read.discovery || !errors.Is(err, errRouteChanging) && !errors.Is(err, errRouteChanged) {
+			return state, err
+		}
+		select {
+		case <-ctx.Done():
+			return state, err
+		case <-time.After(changingPause):
+		}
+	}
+}
+
+// isOver says that the process of the plugin that was asked has ended or is ending.
+func (read connectionRead) isOver(pluginID string, process *pluginState) bool {
+	c := read.ctrl
+	c.pluginsMu.RLock()
+	isRetired := process == nil || c.plugins[pluginID] != process || process.provider == nil || process.ctx.Err() != nil
+	c.pluginsMu.RUnlock()
+	return isRetired || process.backend != nil && process.backend.Exited()
+}
+
+// isKnown says that the connection is in the host's list, or was in the one that a failure emptied.
+func (read connectionRead) isKnown(pluginID, connectionID string) bool {
+	c := read.ctrl
+	c.connsMu.RLock()
+	defer c.connsMu.RUnlock()
+	return slices.ContainsFunc(c.lastListedLocked(pluginID, c.connections[pluginID]), hasID(connectionID))
+}
+
+// silent is what the host says of a connection whose plugin did not say its state: what it knows itself. One that it takes to
+// be running says that the plugin did not answer, unless a loss is known of it; one that is not in
+// the host's list is not known; any other is not connected. Both say why their last start failed.
+func (read connectionRead) silent(pluginID string, conn types.Connection) ConnectionState {
+	c := read.ctrl
+	var state ConnectionState
+	state.Connection, state.Readiness = conn, types.ConnectionStatusDisconnected
+	state.Resources, state.ResourceCounts = make(map[string]string), make(map[string]resource.Count)
+	switch {
+	case !c.connectionListed(pluginID, conn.ID):
+		state.Readiness = types.ConnectionStatusUnknown
+		c.withStartFailure(pluginID, &state)
+	case c.connectionStarted(pluginID, conn.ID) && !c.connectionHeld(pluginID, conn.ID):
+		state.Readiness = types.ConnectionStatusConnected
+		c.withHealth(pluginID, &state)
+		if state.Readiness == types.ConnectionStatusConnected {
+			failure := apperror.ForResource(resource.NewError(providerErrorCode, ""), "")
+			failure.Detail, failure.Err = pluginSilent, nil
+			state.Readiness, state.ReadinessError, state.Unanswered = types.ConnectionStatusFailed, failure, true
+		}
+	default:
+		c.withStartFailure(pluginID, &state)
+	}
+	state.MoveID, state.Moved = c.move(pluginID, conn.ID)
+	state.MoveCause, state.Reaches = c.moveCause(pluginID, conn.ID), reachedNoun(conn)
+	return state
+}
+
+// generation is the process of the plugin that runs now, or nil.
+func (read connectionRead) generation(pluginID string) *pluginState {
+	c := read.ctrl
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	return c.plugins[pluginID]
+}
+
+// followSilence asks a plugin that did not answer a window once more, with longer to do it, and has the windows read again when
+// it does: a connection that is well is checked without a word, so nothing else would correct the rows. It is done once until a
+// read of the plugin is answered in full, so that one that is always slow is not read over and over.
+func (read connectionRead) followSilence(pluginID string, conn types.Connection) {
+	c := read.ctrl
+	generation := read.generation(pluginID)
+	if generation == nil {
+		return
+	}
+	read.follow(generation, func(ctx context.Context) {
+		// A change is waited out: the load that makes it need not tell the windows when it is over.
+		if _, err := read.state(ctx, pluginID, conn); err == nil {
+			c.emitConnectionSync(pluginID)
+		}
+	})
+}
+
+// connectionList is what the host knows of the connections of a plugin: those in its list, then those of
+// the one that a failure emptied. unread: no list stands that the plugin gave, so that there may be others.
+type connectionList struct {
+	connections []types.Connection
+	unread      bool
+}
+
+// knownConnectionLists leaves out a plugin of which the host has read no list and knows no connection: an empty list would
+// tell a window that every connection its tabs name is gone.
+func (c *controller) knownConnectionLists() map[string]connectionList {
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	c.connsMu.RLock()
+	defer c.connsMu.RUnlock()
+	lists := make(map[string]connectionList, len(c.connections))
+	for pluginID, held := range c.connections {
+		_, lost := c.lostConnections[pluginID]
+		state := c.plugins[pluginID]
+		list := connectionList{
+			connections: c.lastListedLocked(pluginID, held),
+			unread:      lost || state == nil || state.unlistedLocked(),
+		}
+		if len(list.connections) != 0 || !list.unread {
+			lists[pluginID] = list
+		}
+	}
+	return lists
+}
+
 // connectionState snapshots registration before attempting any active-source
-// catalog/watch work. The outer generation fence covers both observations.
-func (c *controller) connectionState(ctx context.Context, pluginID string, conn types.Connection) (state ConnectionState, retErr error) {
+// catalog/watch work. The outer generation fence covers both observations. The plugin is not asked of a connection that
+// is not in the host's list: nothing is done on it until it is listed again, so it is not said to be connected.
+func (c *controller) connectionState(ctx context.Context, pluginID string, conn types.Connection) (ConnectionState, error) {
+	var state ConnectionState
+	state.Connection, state.Readiness = conn, types.ConnectionStatusUnknown
+	state.Resources, state.ResourceCounts = make(map[string]string), make(map[string]resource.Count)
 	ctx, err := c.admit(ctx, "resource.GetConnectionStatus", invocation.Target{Provider: pluginID, Connection: conn.ID})
 	if err != nil {
 		return state, err
@@ -1168,24 +2208,49 @@ func (c *controller) connectionState(ctx context.Context, pluginID string, conn 
 		return state, err
 	}
 	defer cleanup()
-	defer func() {
-		if retErr == nil {
-			retErr = c.currentGeneration(ctx, pluginID, generation)
+	// A plugin can be silent until the start is over. The list is read now: a change that a read waited out can have taken the
+	// connection from it.
+	if c.connectionListed(pluginID, conn.ID) && !c.startIsOpen(pluginID, conn.ID) {
+		if err = c.observeConnection(ctx, pluginID, provider, generation, &state); err != nil {
+			return state, err
 		}
-		if retErr == nil {
-			c.withStartFailure(pluginID, &state)
-			c.withHealth(pluginID, &state)
-		}
-	}()
-	state = ConnectionState{
-		Connection:     conn,
-		Readiness:      types.ConnectionStatusUnknown,
-		Resources:      make(map[string]string),
-		ResourceCounts: make(map[string]resource.Count),
 	}
+	if err = c.currentGeneration(ctx, pluginID, generation); err != nil {
+		return state, err
+	}
+	c.withStart(pluginID, &state)
+	return state, nil
+}
+
+func (c *controller) startIsOpen(pluginID, connectionID string) bool {
+	return c.FirstStartRuns(pluginID, connectionID) && !c.connectionHeld(pluginID, connectionID)
+}
+
+// withStart says what the host itself knows of the connection: its start, the last failure, its health and its move.
+func (c *controller) withStart(pluginID string, state *ConnectionState) {
+	id := state.Connection.ID
+	if c.startIsOpen(pluginID, id) {
+		// The plugin may know nothing of the start yet, and why the last one failed is no word of this one.
+		state.Readiness, state.ReadinessError = types.ConnectionStatusPending, nil
+		if failed := c.StandingFailure(pluginID, id); failed != nil {
+			state.Readiness, state.ReadinessError = types.ConnectionStatusFailed, failed
+		}
+		if c.startWaitsForLogin(pluginID, id) {
+			state.Pending = pendingLogin
+		}
+	} else {
+		c.withStartFailure(pluginID, state)
+		c.withHealth(pluginID, state)
+	}
+	state.MoveID, state.Moved = c.move(pluginID, id)
+	state.MoveCause, state.Reaches = c.moveCause(pluginID, id), reachedNoun(state.Connection)
+}
+
+// observeConnection asks the plugin how the connection stands, and what it reads in it once it is connected.
+func (c *controller) observeConnection(ctx context.Context, pluginID string, provider ResourceProvider, generation *pluginState, state *ConnectionState) error {
 	features, err := c.providerFeatures(ctx, pluginID, provider)
 	if err != nil {
-		return state, err
+		return err
 	}
 	unavailable := func(err error) {
 		request, _ := invocation.FromContext(ctx)
@@ -1193,35 +2258,35 @@ func (c *controller) connectionState(ctx context.Context, pluginID string, conn 
 	}
 	if !features.Has(resource.FeatureConnectionReadiness) {
 		unavailable(resource.NewError("UNSUPPORTED", "Registered connection state is unavailable."))
-		return state, nil
+		return nil
 	}
 	readiness, ok := provider.(resource.ConnectionReadinessProvider)
 	if !ok {
-		return state, resource.NewError("INVALID_REQUEST", "Provider advertised an unavailable connection readiness trait.")
+		return resource.NewError("INVALID_REQUEST", "Provider advertised an unavailable connection readiness trait.")
 	}
-	status, err := readiness.GetConnectionStatus(ctx, conn.ID)
+	status, err := readiness.GetConnectionStatus(ctx, state.Connection.ID)
 	if err != nil {
 		if resource.ErrorCode(err) == "UNSUPPORTED" {
 			unavailable(err)
-			return state, nil
+			return nil
 		}
-		return state, err
+		return err
 	}
 	switch status.Status {
 	case types.ConnectionStatusDisconnected, types.ConnectionStatusPending, types.ConnectionStatusConnected, types.ConnectionStatusFailed:
 		state.Readiness = status.Status
 	default:
-		return state, resource.NewError("INVALID_REQUEST", "Provider returned an invalid registered connection state.")
+		return resource.NewError("INVALID_REQUEST", "Provider returned an invalid registered connection state.")
 	}
 	if err := c.currentGeneration(ctx, pluginID, generation); err != nil {
-		return state, err
+		return err
 	}
 	if state.Readiness != types.ConnectionStatusConnected || !features.Has(resource.FeatureSourceSessions) {
-		return state, nil
+		return nil
 	}
-	summary, err := c.GetSourceStates(ctx, pluginID, resource.AccessRoute{Connection: conn.ID})
+	summary, err := c.GetSourceStates(ctx, pluginID, resource.AccessRoute{Connection: state.Connection.ID})
 	if err != nil {
-		return state, err
+		return err
 	}
 	for resourceType, source := range summary.Types {
 		state.Resources[resourceType] = source.State
@@ -1234,7 +2299,7 @@ func (c *controller) connectionState(ctx context.Context, pluginID string, conn 
 			state.ErrorCount++
 		}
 	}
-	return state, nil
+	return nil
 }
 
 func (c *controller) GetConnection(ctx context.Context, pluginID, connectionID string) (_result types.Connection, retErr error) {
@@ -1242,7 +2307,7 @@ func (c *controller) GetConnection(ctx context.Context, pluginID, connectionID s
 		ctx,
 		"resource.GetConnection",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", connectionID),
+		telemetryutil.ConnectionID(connectionID),
 	)
 	defer end(&retErr)
 	ctx, admissionErr := c.admit(ctx, "resource.GetConnection", invocation.Target{Provider: pluginID, Connection: connectionID})
@@ -1259,6 +2324,8 @@ func (c *controller) GetConnection(ctx context.Context, pluginID, connectionID s
 	}
 	for _, conn := range conns {
 		if conn.ID == connectionID {
+			// The list keeps what a connection reaches, and what it says of its sign-in, for the host to compare; nothing else reads them.
+			conn.Target, conn.UnpromptedSignIn = "", ""
 			return conn, nil
 		}
 	}
@@ -1271,7 +2338,7 @@ func (c *controller) ScopeValues(ctx context.Context, pluginID string, route res
 		ctx,
 		"resource.ScopeValues",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", route.Connection),
+		telemetryutil.ConnectionID(route.Connection),
 	)
 	defer end(&retErr)
 	ctx, err := c.admit(ctx, "resource.ScopeValues", scopeValuesInvocationTarget(pluginID, route, dimension))
@@ -1338,8 +2405,9 @@ func (c *controller) readScopeValues(ctx context.Context, pluginID string, route
 // listenForConnectionEvents watches for external connection changes.
 //
 // NOTE: No span wraps the entire stream — it runs for the plugin lifetime.
-// Instead, each batch of received connections gets a short-lived span so
-// that connection discovery is observable without bloating Tempo.
+// Instead, each refresh a notification triggers gets a short-lived span
+// (syncWatchedConnections) so that connection discovery is observable
+// without bloating Tempo.
 func (c *controller) listenForConnectionEvents(ctx context.Context, pluginID string, provider resource.ConnectionBrowser, generation *pluginState) {
 	c.logger.Infow(ctx, "connection event listener started", "pluginID", pluginID)
 	connStream := make(chan []types.Connection, streamChannelBuffer)
@@ -1349,6 +2417,10 @@ func (c *controller) listenForConnectionEvents(ctx context.Context, pluginID str
 		errCh <- provider.WatchConnections(ctx, connStream)
 	}()
 
+	// A change whose list did not come in time is not told again, so it is asked again here.
+	pace := listingPace{first: c.profiles.wait(ctx), last: 0}
+	asking, pause := ctx, time.Duration(0)
+	var again <-chan time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -1358,7 +2430,7 @@ func (c *controller) listenForConnectionEvents(ctx context.Context, pluginID str
 			if err != nil && ctx.Err() == nil {
 				telemetry.RecordPluginStreamEvent(ctx, pluginID, "watch", "closed_error")
 				c.logger.Warnw(ctx, "connection watch failed", "pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err))
-				c.triggerCrashRecovery(pluginID, err, "connection")
+				c.triggerCrashRecovery(pluginID, generation, err, "connection")
 			}
 			return
 		case _, ok := <-connStream:
@@ -1369,31 +2441,58 @@ func (c *controller) listenForConnectionEvents(ctx context.Context, pluginID str
 				}
 				return
 			}
-			_, span := tracer.Start(ctx, "resource.ConnectionSync",
-				trace.WithAttributes(
-					attribute.String("plugin_id", pluginID),
-				))
-			// Queued frames are notifications, not current configuration proof.
-			// Fetch current source facts under the same profile transaction fence.
-			conns, err := c.refreshWatchedConnections(ctx, pluginID, provider, generation)
-			if err != nil {
-				c.logger.Errorw(
-					ctx,
-					"connection snapshot refresh failed",
-					"pluginID",
-					pluginID,
-					"errorClass",
-					telemetryutil.ErrorClass(err),
-				)
-				telemetryutil.RecordError(span, err)
-				span.End()
-				continue
-			}
-			span.SetAttributes(attribute.Int("connection_count", len(conns)))
-
-			span.End()
+			pace.last, asking = 0, ctx
+		case <-again:
+		}
+		again = nil
+		sync := func(ctx context.Context) error {
+			return c.syncWatchedConnections(ctx, pluginID, provider, generation)
+		}
+		var (
+			gaveWay bool
+			err     error
+		)
+		if pace.last == 0 {
+			err = sync(asking)
+		} else {
+			gaveWay, err = pace.try(asking, sync) // Asked again, with longer to answer than any other has.
+		}
+		if !gaveWay && errors.Is(err, errListingTimeout) {
+			pause, asking = pace.again(ctx)
+		}
+		if gaveWay || errors.Is(err, errListingTimeout) {
+			again = time.After(pause)
 		}
 	}
+}
+
+// syncWatchedConnections refreshes a plugin's connections after a watch
+// notification, under one short-lived resource.ConnectionSync span for the
+// refresh: the span is a ListConnections round trip and its publication, not
+// a watch frame.
+func (c *controller) syncWatchedConnections(ctx context.Context, pluginID string, provider resource.ConnectionBrowser, generation *pluginState) error {
+	_, span := tracer.Start(ctx, "resource.ConnectionSync",
+		trace.WithAttributes(
+			attribute.String("plugin_id", pluginID),
+		))
+	defer span.End()
+	// Queued frames are notifications, not current configuration proof.
+	// Fetch current source facts under the same profile transaction fence.
+	conns, err := c.refreshWatchedConnections(ctx, pluginID, provider, generation)
+	if err != nil {
+		c.logger.Errorw(
+			ctx,
+			"connection snapshot refresh failed",
+			"pluginID",
+			pluginID,
+			"errorClass",
+			telemetryutil.ErrorClass(err),
+		)
+		telemetryutil.RecordError(span, err)
+		return err
+	}
+	span.SetAttributes(attribute.Int("connection_count", len(conns)))
+	return nil
 }
 
 // PromoteDependencyStart restores the user's normal auto-connect policy once
@@ -1436,8 +2535,13 @@ func (c *controller) scheduleAutoConnect(
 		if !auto.Enabled {
 			continue
 		}
-		if !containsAutoConnectTrigger(auto.Triggers, trigger) {
+		if !slices.Contains(auto.Triggers, trigger) {
 			continue
+		}
+
+		if trigger == types.ConnectionAutoConnectTriggerPluginStart &&
+			c.FirstStartRuns(pluginID, conn.ID) {
+			continue // The host brings it back already.
 		}
 
 		signature := autoConnectConnectionSignature(conn)
@@ -1445,27 +2549,26 @@ func (c *controller) scheduleAutoConnect(
 			continue
 		}
 
-		go func() {
-			c.logger.Infow(context.Background(), "auto-connect attempt starting",
+		c.background.start(func(quit context.Context) {
+			c.logger.Infow(quit, "auto-connect attempt starting",
 				"pluginID", pluginID,
 				"connectionID", conn.ID,
 				"trigger", string(trigger),
 			)
 
-			status, err := c.StartConnection(invocation.HostContext(context.Background()), pluginID, conn.ID)
+			status, err := c.startByItself(quit, pluginID, conn.ID)
+			if quit.Err() != nil {
+				return // The quit ended it: nothing to tell of.
+			}
 			if err != nil {
-				c.logger.Warnw(context.Background(), "auto-connect attempt failed",
-					"pluginID", pluginID,
-					"connectionID", conn.ID,
-					"trigger", string(trigger),
-					"error", err,
-				)
+				telemetryutil.LogError(context.Background(), c.logger, logging.LevelWarn, "auto-connect attempt failed", err,
+					"pluginID", pluginID, "connection_id", conn.ID, "trigger", string(trigger))
 				return
 			}
 			if status.Status != types.ConnectionStatusConnected {
-				c.logger.Warnw(context.Background(), "auto-connect attempt did not connect",
+				c.logger.Warnw(quit, "auto-connect attempt did not connect",
 					"pluginID", pluginID,
-					"connectionID", conn.ID,
+					"connection_id", conn.ID,
 					"trigger", string(trigger),
 					"status", string(status.Status),
 					"details", status.Details,
@@ -1473,13 +2576,12 @@ func (c *controller) scheduleAutoConnect(
 				)
 				return
 			}
-			c.logger.Infow(context.Background(), "auto-connect attempt succeeded",
+			c.logger.Infow(quit, "auto-connect attempt succeeded",
 				"pluginID", pluginID,
 				"connectionID", conn.ID,
 				"trigger", string(trigger),
 			)
-
-		}()
+		})
 	}
 }
 
@@ -1525,18 +2627,6 @@ func (c *controller) clearAutoConnectAttempts(pluginID string) {
 			delete(c.autoConnectAttempts, key)
 		}
 	}
-}
-
-func containsAutoConnectTrigger(
-	triggers []types.ConnectionAutoConnectTrigger,
-	trigger types.ConnectionAutoConnectTrigger,
-) bool {
-	for _, t := range triggers {
-		if t == trigger {
-			return true
-		}
-	}
-	return false
 }
 
 func autoConnectConnectionSignature(conn types.Connection) string {
@@ -1586,24 +2676,31 @@ func isConnectionError(err error) bool {
 	return s.Code() == codes.Unavailable || s.Code() == codes.Internal
 }
 
-// checkConnectionError triggers crash recovery if the error is a connection error.
-func (c *controller) checkConnectionError(pluginID string, err error) {
+// checkConnectionError triggers crash recovery if the error is a connection error. generation is the plugin state that
+// the failed call was made on.
+func (c *controller) checkConnectionError(pluginID string, generation *pluginState, err error) {
 	if isConnectionError(err) {
-		c.triggerCrashRecovery(pluginID, err, "rpc")
+		c.triggerCrashRecovery(pluginID, generation, err, "rpc")
 	}
 }
 
-// triggerCrashRecovery invokes the crash callback once per plugin.
+// triggerCrashRecovery invokes the crash callback once for each generation of a plugin, with the backend of the
+// generation that failed, which may no longer be the one the plugin runs.
 // The "plugin/crash" event is emitted by HandlePluginCrash (the callback)
 // to avoid duplicate notifications when multiple listeners detect the same crash.
-func (c *controller) triggerCrashRecovery(pluginID string, err error, listener string) {
+func (c *controller) triggerCrashRecovery(pluginID string, generation *pluginState, err error, listener string) {
 	c.logger.Errorw(context.Background(), "plugin event stream died — plugin process may have crashed",
 		"pluginID", pluginID, "errorClass", telemetryutil.ErrorClass(err), "listener", listener)
 
-	c.pluginsMu.RLock()
-	ps, ok := c.plugins[pluginID]
-	c.pluginsMu.RUnlock()
-	if ok && c.onCrashCallback != nil {
-		ps.crashOnce.Do(func() { go c.onCrashCallback(pluginID) })
+	if generation != nil && c.onCrashCallback != nil {
+		generation.crashOnce.Do(func() {
+			c.pluginsMu.RLock()
+			current := c.plugins[pluginID] == generation
+			c.pluginsMu.RUnlock()
+			if current {
+				c.PluginGone(pluginID, false) // Now, before a start that joins finds the client gone. The death itself is the manager's to tell.
+			}
+			go c.onCrashCallback(pluginID, generation.backend)
+		})
 	}
 }

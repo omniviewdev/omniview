@@ -52,12 +52,15 @@ func TestDeriveLinkEvidenceEndsWhenTheProcessIsTerminated(t *testing.T) {
 	signal.Notify(survive, syscall.SIGTERM)
 	defer signal.Stop(survive)
 	done := make(chan error, 1)
+	collection := t.TempDir()
 	go func() {
-		_, deriveErr := deriveLinkEvidence(context.Background(), t.TempDir(), devworkspace.LaunchOptions{}, io.Discard)
+		_, deriveErr := deriveLinkEvidence(context.Background(), collection, devworkspace.LaunchOptions{}, io.Discard)
 		done <- deriveErr
 	}()
 	select {
 	case <-connected:
+	case deriveErr := <-done:
+		t.Fatalf("derivation exited before contacting the registry proxy: %v", deriveErr)
 	case <-time.After(time.Minute):
 		t.Fatal("the registry check never reached the proxy")
 	}

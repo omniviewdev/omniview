@@ -85,13 +85,16 @@ func (m *Manager) preflightUpstreamEdit(ctx context.Context, before Workspace, o
 	for _, repository := range before.Manifest.Repositories {
 		selected[repository.ID] = filepath.Join(before.Root, repository.Directory)
 	}
-	registry, err := LoadRegistry(ctx, m.Root)
+	registry, err := readRegistry(ctx, m.Root)
 	if err != nil {
 		return err
 	}
 	for _, id := range options.AddRepositories {
 		for _, source := range registry.Repositories {
 			if source.ID == id {
+				if err = verifySource(ctx, source, source.DefaultRef); err != nil {
+					return err
+				}
 				selected[id] = source.CommonDir
 			}
 		}

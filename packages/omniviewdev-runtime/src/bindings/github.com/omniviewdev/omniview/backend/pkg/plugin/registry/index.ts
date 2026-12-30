@@ -3,8 +3,7 @@
 
 export {
     AvailablePlugin,
-    DailyStat,
-    DownloadStats,
+    ChannelBuild,
     Review,
     ThemeFamily,
     ThemePresentation,

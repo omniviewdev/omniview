@@ -3,7 +3,7 @@
 // The real components run: the product's control, lazy chunk, session, form model and kit parts over the host's six categories and, in the inventory scenarios, an installed plugin with a scoped setting
 // (settings-fixture.tsx), in a production build of the repository's own Vite configuration.
 //
-//   node ui-next/shell/probes/settings-probe.mjs        builds the fixture (OMNIVIEW_UI=next) into a temp dir, serves it, probes it
+//   node ui-next/shell/probes/settings-probe.mjs        builds the fixture into a temp dir, serves it, probes it
 //
 //   FIXTURE_DIST=<dir>   probe an existing build   BUILD_CACHE=<dir>   build once into <dir> and let the next run read it (the shard table's controls do)   FONT_DELAY_MS=40   as a runner serves fonts
 //   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1280x800   (defaults: both of each; the native window uses its preferred and minimum sizes)      AXE=<axe.min.js>
@@ -38,19 +38,42 @@ import { shotsSection } from './settings-shots.mjs';
 import { windowSection } from './settings-window.mjs';
 
 const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
-if (CONTROL !== '' && PERTURBATIONS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(PERTURBATIONS).join(', ')}`);
+if (CONTROL !== '' && PERTURBATIONS[CONTROL] === undefined)
+  throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(PERTURBATIONS).join(', ')}`);
 const SECTION_NAMES = ['window', 'page', 'sheet', 'keys', 'a11y', 'perf', 'shots'];
 // The screenshots are taken when a directory is given for them, and are not a section of the run otherwise.
-const SECTIONS = CONTROL === '' ? (process.env.SECTIONS ?? SECTION_NAMES.filter((name) => name !== 'shots' || process.env.SHOTS).join(',')).split(',') : [PERTURBATIONS[CONTROL].section];
-for (const name of SECTIONS) if (!SECTION_NAMES.includes(name)) throw new Error(`SECTIONS must be some of ${SECTION_NAMES.join(', ')}`);
-const engineNames = (process.env.ENGINES ?? (CONTROL === '' ? Object.keys(ENGINES).join(',') : 'chromium')).split(',');
-const viewportNames = (process.env.VIEWPORTS ?? (CONTROL === '' ? Object.keys(NATIVE_VIEWPORTS).join(',') : '1440x900')).split(',');
+const SECTIONS =
+  CONTROL === ''
+    ? (
+        process.env.SECTIONS ??
+        SECTION_NAMES.filter((name) => name !== 'shots' || process.env.SHOTS).join(',')
+      ).split(',')
+    : [PERTURBATIONS[CONTROL].section];
+for (const name of SECTIONS)
+  if (!SECTION_NAMES.includes(name))
+    throw new Error(`SECTIONS must be some of ${SECTION_NAMES.join(', ')}`);
+const engineNames = (
+  process.env.ENGINES ?? (CONTROL === '' ? Object.keys(ENGINES).join(',') : 'chromium')
+).split(',');
+const viewportNames = (
+  process.env.VIEWPORTS ?? (CONTROL === '' ? Object.keys(NATIVE_VIEWPORTS).join(',') : '1440x900')
+).split(',');
 const SHOTS = process.env.SHOTS;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
-if (process.env.ASSERTION_OFF !== undefined && process.env.ASSERTION_OFF !== 'says') state.off = new RegExp(process.env.ASSERTION_OFF);
-if (process.env.ASSERTION_OFF === 'says' && CONTROL === '') throw new Error('ASSERTION_OFF=says needs NEGATIVE_CONTROL');
+if (process.env.ASSERTION_OFF !== undefined && process.env.ASSERTION_OFF !== 'says')
+  state.off = new RegExp(process.env.ASSERTION_OFF);
+if (process.env.ASSERTION_OFF === 'says' && CONTROL === '')
+  throw new Error('ASSERTION_OFF=says needs NEGATIVE_CONTROL');
 
-const SECTION_MODULES = { window: windowSection, page: pageSection, sheet: sheetSection, keys: keysSection, a11y: a11ySection, perf: perfSection, shots: shotsSection };
+const SECTION_MODULES = {
+  window: windowSection,
+  page: pageSection,
+  sheet: sheetSection,
+  keys: keysSection,
+  a11y: a11ySection,
+  perf: perfSection,
+  shots: shotsSection,
+};
 /** The seconds each section took, summed over the engines and viewports of the run: what the shard table needs. */
 const seconds = {};
 const timed = async (name, run) => {
@@ -69,12 +92,24 @@ async function run({ origin, axe, plant, only }) {
       const base = { browser, engine: engineName, origin, axe, keys, plant, only, shots: SHOTS };
       if (SECTIONS.includes('window')) {
         const viewport = WINDOW_SIZES.preferred;
-        await timed('window', async () => SECTION_MODULES.window({ ...base, viewportName: `${viewport.width}x${viewport.height}`, viewport }));
+        await timed('window', async () =>
+          SECTION_MODULES.window({
+            ...base,
+            viewportName: `${viewport.width}x${viewport.height}`,
+            viewport,
+          }),
+        );
       }
       for (const [index, viewportName] of viewportNames.entries()) {
-        const env = { ...base, viewportName, viewport: NATIVE_VIEWPORTS[viewportName], first: index === 0 };
+        const env = {
+          ...base,
+          viewportName,
+          viewport: NATIVE_VIEWPORTS[viewportName],
+          first: index === 0,
+        };
         for (const name of SECTIONS) {
-          if (name !== 'window' && SECTION_MODULES[name] !== undefined) await timed(name, async () => SECTION_MODULES[name](env));
+          if (name !== 'window' && SECTION_MODULES[name] !== undefined)
+            await timed(name, async () => SECTION_MODULES[name](env));
         }
         console.log(engineName, viewportName, 'done');
       }
@@ -95,15 +130,28 @@ try {
     await run({ origin: fixture.origin, axe, plant: undefined, only: undefined });
     const failures = [...new Set(state.sink)];
     const total = Math.round((Date.now() - started) / 1000);
-    const bySection = Object.fromEntries(Object.entries(seconds).map(([name, value]) => [name, Math.round(value)]));
+    const bySection = Object.fromEntries(
+      Object.entries(seconds).map(([name, value]) => [name, Math.round(value)]),
+    );
     // The numbers of the window against the original application's, which the section `window` judged: each is the same or differs by a decision.
     const old = state.notes.window?.[`old ${engineNames[0]}`];
-    if (old !== undefined) console.log(`\nthe Settings window against the original application's (${engineNames[0]}, preferred size):\n${old.map((row) => `  ${row.quantity.padEnd(30)} original ${String(row.old).padStart(7)}   now ${String(row.now).padStart(7)}   ${row.verdict}`).join('\n')}`);
+    if (old !== undefined)
+      console.log(
+        `\nthe Settings window against the original application's (${engineNames[0]}, preferred size):\n${old.map((row) => `  ${row.quantity.padEnd(30)} original ${String(row.old).padStart(7)}   now ${String(row.now).padStart(7)}   ${row.verdict}`).join('\n')}`,
+      );
     console.log(`\nseconds by section: ${JSON.stringify(bySection)}`);
-    console.log(`\nsettings probe: ${state.checks} checks, ${failures.length} failures (${total} s in all; ${os.loadavg()[0].toFixed(1)} load average at the end)`);
-    if (process.env.REPORT) writeFileSync(process.env.REPORT, `${JSON.stringify({ uptime: load, checks: state.checks, failures, secondsBySection: bySection, totalSeconds: total, notes: state.notes }, null, 2)}\n`);
+    console.log(
+      `\nsettings probe: ${state.checks} checks, ${failures.length} failures (${total} s in all; ${os.loadavg()[0].toFixed(1)} load average at the end)`,
+    );
+    if (process.env.REPORT)
+      writeFileSync(
+        process.env.REPORT,
+        `${JSON.stringify({ uptime: load, checks: state.checks, failures, secondsBySection: bySection, totalSeconds: total, notes: state.notes }, null, 2)}\n`,
+      );
     if (failures.length > 0) {
-      console.error(`\n${failures.length} failures:\n${failures.map((line) => `  ${line}`).join('\n')}`);
+      console.error(
+        `\n${failures.length} failures:\n${failures.map((line) => `  ${line}`).join('\n')}`,
+      );
       code = 1;
     } else {
       console.log('\nsettings probe: no failures');
@@ -112,7 +160,10 @@ try {
     const spec = PERTURBATIONS[CONTROL];
     if (process.env.ASSERTION_OFF === 'says') state.off = spec.says;
     const results = {};
-    for (const [label, plant] of [['clean', spec.base], ['planted', spec.plant]]) {
+    for (const [label, plant] of [
+      ['clean', spec.base],
+      ['planted', spec.plant],
+    ]) {
       state.sink = [];
       await run({ origin: fixture.origin, axe, plant, only: spec.parts });
       results[label] = [...new Set(state.sink)];
@@ -122,13 +173,21 @@ try {
     // A failure that the clean run has already (the probe's own findings on the real page, whose numbers move a little with the fault) is not new: it is told by the assertion and the engine and size that say it.
     const kindOf = (line) => line.slice(0, line.indexOf(':'));
     const known = new Set(results.clean.map(kindOf));
-    const strays = results.planted.filter((line) => !spec.says.test(line) && !known.has(kindOf(line)));
-    console.log(`\ncontrol ${CONTROL} (${spec.fault}):\n  clean${spec.base === undefined ? '' : ' (the page repaired by the control\'s base)'}:   ${results.clean.length} failures, ${trips(results.clean).length} of the control's assertion\n  planted: ${results.planted.length} failures, ${trips(results.planted).length} of the control's assertion, ${strays.length} others that are new`);
+    const strays = results.planted.filter(
+      (line) => !spec.says.test(line) && !known.has(kindOf(line)),
+    );
+    console.log(
+      `\ncontrol ${CONTROL} (${spec.fault}):\n  clean${spec.base === undefined ? '' : " (the page repaired by the control's base)"}:   ${results.clean.length} failures, ${trips(results.clean).length} of the control's assertion\n  planted: ${results.planted.length} failures, ${trips(results.planted).length} of the control's assertion, ${strays.length} others that are new`,
+    );
     if (trips(results.clean).length > 0) {
-      console.log(`INVALID: ${CONTROL}: the clean run already trips ${spec.says.source}, so the control proves nothing: ${trips(results.clean)[0]}`);
+      console.log(
+        `INVALID: ${CONTROL}: the clean run already trips ${spec.says.source}, so the control proves nothing: ${trips(results.clean)[0]}`,
+      );
       code = 3;
     } else if (strays.length > 0) {
-      console.log(`INVALID: ${CONTROL} trips assertions it is not named for: ${strays.slice(0, 3).join(' | ')}`);
+      console.log(
+        `INVALID: ${CONTROL} trips assertions it is not named for: ${strays.slice(0, 3).join(' | ')}`,
+      );
       code = 2;
     } else if (trips(results.planted).length === 0) {
       console.log(`NOT DETECTED: ${CONTROL} (${spec.fault})`);
@@ -137,7 +196,9 @@ try {
       console.log(`detected: ${CONTROL}: ${trips(results.planted)[0]}`);
     }
 
-    console.log(`its assertion, to remove with ASSERTION_OFF: ${spec.says.source}  (ASSERTION_OFF=says does it)  [${Math.round((Date.now() - started) / 1000)} s]`);
+    console.log(
+      `its assertion, to remove with ASSERTION_OFF: ${spec.says.source}  (ASSERTION_OFF=says does it)  [${Math.round((Date.now() - started) / 1000)} s]`,
+    );
   }
 } finally {
   fixture.server.close();

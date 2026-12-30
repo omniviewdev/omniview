@@ -46,7 +46,7 @@ func (h *Hub) Neighbourhood(ctx context.Context, principal invocation.Principal,
 	if c.anchored != nil && request.Counts {
 		return Neighbourhood{}, Invalid("A neighbourhood that the page of a plugin reads holds no counts.")
 	}
-	c.beginLinks(request.Links, request.Relationships)
+	c.beginLinks(ctx, request.Links, request.Relationships)
 	if c.link != nil {
 		if err = c.reachLinked(ctx); err != nil {
 			return Neighbourhood{}, err
@@ -318,7 +318,8 @@ func (c *call) showNodes(nodes []Node, in []graphhistory.Node) error {
 	return nil
 }
 
-// edgesOf points each link of an answer at its nodes. A link that keys made is an edge only for a call that follows links, and the joiner holds it to the rules.
+// edgesOf points each link of an answer at its nodes. A link that keys made is an edge only for a call that follows links, and the rules it follows hold it: a neighbourhood has a joiner that
+// also counts what the history joined, and a path has none.
 func (c *call) edgesOf(in []graphhistory.Link, position map[graphhistory.Ref]int, join *joiner) ([]Edge, error) {
 	edges := make([]Edge, 0, len(in))
 	for i := range in {
@@ -332,8 +333,13 @@ func (c *call) edgesOf(in []graphhistory.Link, position map[graphhistory.Ref]int
 		if err != nil {
 			return nil, err
 		}
-		if join != nil && link.Via != nil {
-			edge, err := join.seamEdge(link, held, target)
+		if link.Via != nil && c.link != nil {
+			var edge Edge
+			if join != nil {
+				edge, err = join.seamEdge(link, held, target)
+			} else {
+				edge, _, err = c.keyedEdge(link, held, target)
+			}
 			if err != nil {
 				return nil, err
 			}

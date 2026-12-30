@@ -1,35 +1,70 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContextV1, SidebarContextV1, SidebarNodeV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS } from '../testing';
+import type { ConnectionsApi } from './connections/api';
+import { saidOf, unusedVerbs } from './home/homeTesting';
+import { cardCalls } from './organization/cardTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import type { PluginEntry } from './pluginStore';
-import { NO_ROUTE, type PageLink } from './route';
+import type { PluginEntry } from '../loader/pluginStore';
+import { NO_ROUTE, type PageLink } from './pages/route';
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view.
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 1117 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 1117 : 0;
+  },
+});
 
 // The host of contributed pages, against an invented plugin (Acme, widgets). What is under test is what the host does with a contribution: opens its pages as tabs through the tab model,
 // draws its frame, runs its hooks, contains what they throw, and words what it cannot draw. The shell, the tab model and the list page are tested in their own directories.
 
-const ready = (contribution = acme(), id = 'acme'): PluginEntry => ({ id, name: 'Acme plugin', phase: 'ready', contribution });
-const loading = (id = 'a-slow', name = 'Slow plugin'): PluginEntry => ({ id, name, phase: 'loading' });
+const ready = (contribution = acme(), id = 'acme'): PluginEntry => ({
+  id,
+  name: 'Acme plugin',
+  phase: 'ready',
+  contribution,
+});
+const loading = (id = 'a-slow', name = 'Slow plugin'): PluginEntry => ({
+  id,
+  name,
+  phase: 'loading',
+});
 const failed = (kind: 'missing' | 'incompatible', id = 'broken'): PluginEntry => ({
   id,
   name: 'Broken plugin',
   phase: 'failed',
-  failure: { kind, message: kind === 'missing' ? 'The plugin\'s interface could not be read.' : 'This plugin was built for another version of the app. Update it.', detail: 'SECRET detail for the log' },
+  failure: {
+    kind,
+    message:
+      kind === 'missing'
+        ? "The plugin's interface could not be read."
+        : 'This plugin was built for another version of the app. Update it.',
+    detail: 'SECRET detail for the log',
+  },
 });
 
-const link = (plugin: string, page?: string, connection?: string): PageLink => ({ plugin, page, connection, params: {} });
-const nav = (nodes: readonly SidebarNodeV1[]) => ({ label: 'Acme navigation', title: 'Acme', nodes });
+const link = (plugin: string, page?: string, connection?: string): PageLink => ({
+  plugin,
+  page,
+  connection,
+  params: {},
+});
+const nav = (nodes: readonly SidebarNodeV1[]) => ({
+  label: 'Acme navigation',
+  title: 'Acme',
+  nodes,
+});
 
 /** The plugins the host reads: the entries now, and `set` to change them, which tells the host as the plugin store does. */
 function mount(initial: readonly PluginEntry[] = [ready()], over: Partial<PluginHostProps> = {}) {
@@ -48,8 +83,22 @@ function mount(initial: readonly PluginEntry[] = [ready()], over: Partial<Plugin
   const onRetryInventory = vi.fn<() => void>();
   // A window that was opened on a link has no session of its own to start from: the link opens its first tab. Any other starts from a session with one tab (`startedOn`), and `session: undefined`
   // is the window with none, which is the empty window.
-  const props: PluginHostProps = { plugins, inventory: 'ready', link: NO_ROUTE, onRetry, onRetryInventory, session: over.link === undefined ? startedOn(initial) : undefined, ...over };
-  const view = render(<PluginHost {...props} />);
+  const props: PluginHostProps = {
+    plugins,
+    inventory: 'ready',
+    link: NO_ROUTE,
+    onRetry,
+    onRetryInventory,
+    session: over.link === undefined ? startedOn(initial) : undefined,
+    ...over,
+  };
+  // The window mounts the query client over the host: the Plugins page reads the registries through it.
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = render(<PluginHost {...props} />, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={queries}>{children}</QueryClientProvider>
+    ),
+  });
   return {
     ...view,
     onRetry,
@@ -70,10 +119,43 @@ function mount(initial: readonly PluginEntry[] = [ready()], over: Partial<Plugin
 }
 
 const tabs = () => screen.queryAllByRole('tab');
+/** How the island draws what stands there with no tab: `frame` is a view frame's own inset and scroll region, `pane` a state of the page's. */
+const emptyLayout = () => document.querySelector('[data-page-empty]')?.getAttribute('data-layout');
+
+/** A host that still knows a connection of a plugin that is not installed any more. */
+const KEPT: ConnectionsApi = {
+  ...unusedVerbs,
+  states: async () => Promise.resolve({}),
+  start: async () => Promise.resolve({ status: 'CONNECTED' }),
+  onStatus: () => () => undefined,
+  onSync: () => () => undefined,
+  organization: {
+    follow: (_page, told) => {
+      const said = saidOf([], {});
+      const gone = { plugin: 'gone', key: 'north', name: 'north', place: 'appMissing' as const };
+      told({
+        ...said,
+        rows: [gone],
+        apps: [{ plugin: 'gone', name: 'gone', rows: [0] }],
+        version: { revision: 1, epoch: 1 },
+        pages: 1,
+      });
+      return () => undefined;
+    },
+    opened: async () => Promise.resolve(),
+    confirm: async () => Promise.resolve(),
+    putAway: async () => Promise.resolve(),
+    setLook: async () => Promise.resolve(),
+    ...cardCalls(),
+  },
+};
 const faces = () => tabs().map((tab) => tab.textContent);
 const selectedTab = () => tabs().find((tab) => tab.getAttribute('aria-selected') === 'true');
 const entry = (name: string) => screen.getByRole('treeitem', { name });
-const crumbs = () => within(screen.getByRole('navigation', { name: 'Current resource' })).queryAllByRole('listitem').map((crumb) => crumb.textContent);
+const crumbs = () =>
+  within(screen.getByRole('navigation', { name: 'Current resource' }))
+    .queryAllByRole('listitem')
+    .map((crumb) => crumb.textContent);
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -100,24 +182,26 @@ describe('a ready plugin', () => {
     expect(screen.getByText('beta')).toBeInTheDocument();
   });
 
-  it('opens the page a link names, with the connection in its scope lane and in the tab\'s scope', () => {
+  it("opens the page a link names, with the connection in its scope lane and in the tab's scope", () => {
     mount([ready()], { link: link('acme', 'gadgets', 'north') });
 
     expect(faces()).toHaveLength(1);
     expect(screen.getByRole('treeitem', { name: 'Gadgets', selected: true })).toBeInTheDocument();
     expect(screen.getByText('gizmo')).toBeInTheDocument();
-    expect(within(screen.getByRole('group', { name: 'Acme scope' })).getByText('north')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('group', { name: 'Acme scope' })).getByText('north'),
+    ).toBeInTheDocument();
     expect(selectedTab()).toHaveAccessibleName(/Gadgets.*north/);
   });
 
-  it('falls back to the plugin\'s home for a page it does not have', () => {
+  it("falls back to the plugin's home for a page it does not have", () => {
     mount([ready()], { link: link('acme', 'nothing') });
 
     expect(faces()).toEqual(['Widgets']);
     expect(screen.getByRole('treeitem', { name: 'Widgets', selected: true })).toBeInTheDocument();
   });
 
-  it('opens the plugin\'s home for a link that names only the plugin, and opens the next distinct link through smart open: in the tab on screen, the same plugin and scope', () => {
+  it("opens the plugin's home for a link that names only the plugin, and opens the next distinct links in that tab, which waits for a connection until one names it", () => {
     const { again } = mount([ready()], { link: link('acme') });
     expect(faces()).toEqual(['Widgets']);
 
@@ -126,7 +210,7 @@ describe('a ready plugin', () => {
     expect(screen.getByRole('treeitem', { name: 'Gadgets', selected: true })).toBeInTheDocument();
 
     again({ link: link('acme', 'gadgets', 'north') });
-    expect(faces()).toHaveLength(2);
+    expect(faces()).toHaveLength(1);
     expect(selectedTab()).toHaveAccessibleName(/Gadgets.*north/);
   });
 
@@ -174,7 +258,10 @@ describe('a ready plugin', () => {
   });
 
   it('waits for the plugin a link names while the list of plugins is on its way, then opens the link alone', () => {
-    const { set } = mount([ready(acme(), 'a-first')], { inventory: 'loading', link: link('late', 'gadgets') });
+    const { set } = mount([ready(acme(), 'a-first')], {
+      inventory: 'loading',
+      link: link('late', 'gadgets'),
+    });
 
     expect(tabs()).toHaveLength(0);
     expect(screen.queryByText('alpha')).toBeNull();
@@ -195,7 +282,7 @@ describe('a ready plugin', () => {
     expect(screen.getByText('No tabs are open.')).toBeInTheDocument();
   });
 
-  it('opens a link whose plugin reaches the store after the commit the inventory arrives in: the screen hands the plugins over in an effect of its own, which runs after the host\'s', () => {
+  it("opens a link whose plugin reaches the store after the commit the inventory arrives in: the screen hands the plugins over in an effect of its own, which runs after the host's", () => {
     let entries: readonly PluginEntry[] = [];
     const listeners = new Set<() => void>();
     const plugins = {
@@ -217,7 +304,15 @@ describe('a ready plugin', () => {
         }
       }, [inventory]);
 
-      return <PluginHost plugins={plugins} inventory={inventory} link={link('acme', 'gadgets')} onRetry={vi.fn()} onRetryInventory={vi.fn()} />;
+      return (
+        <PluginHost
+          plugins={plugins}
+          inventory={inventory}
+          link={link('acme', 'gadgets')}
+          onRetry={vi.fn()}
+          onRetryInventory={vi.fn()}
+        />
+      );
     }
 
     const view = render(<Screen inventory="loading" />);
@@ -229,7 +324,7 @@ describe('a ready plugin', () => {
     expect(screen.getByRole('treeitem', { name: 'Gadgets', selected: true })).toBeInTheDocument();
   });
 
-  it('gives the page\'s hook the plugin\'s id, the route it is shown for and the handle to the panel', () => {
+  it("gives the page's hook the plugin's id, the route it is shown for and the handle to the panel", () => {
     const seen: ContextV1[] = [];
     const contribution = acme({
       pages: {
@@ -241,15 +336,20 @@ describe('a ready plugin', () => {
       sidebar: nav([{ id: 'widgets', label: 'Widgets', icon: 'box' }]),
     });
 
-    mount([ready(contribution, 'acme-installed')], { link: link('acme-installed', undefined, 'north') });
+    mount([ready(contribution, 'acme-installed')], {
+      link: link('acme-installed', undefined, 'north'),
+    });
 
-    expect(seen.at(-1)).toMatchObject({ plugin: 'acme-installed', route: { page: 'widgets', connection: 'north', params: {} } });
+    expect(seen.at(-1)).toMatchObject({
+      plugin: 'acme-installed',
+      route: { page: 'widgets', connection: 'north', params: {} },
+    });
     // The handle is the plugin's own, in the connection the page is read in (`panelHost.ts`): one object for the plugin and the connection, whatever the page or the render (a hook may list it among its dependencies).
     expect(seen.at(-1)?.panel?.logs.open).toBeTypeOf('function');
     expect(new Set(seen.map((context) => context.panel)).size).toBe(1);
   });
 
-  it('tells a list page\'s hook no parameters, whatever the address adds: they are the identity of an object, and a list has none', () => {
+  it("tells a list page's hook no parameters, whatever the address adds: they are the identity of an object, and a list has none", () => {
     const seen: ContextV1[] = [];
     const contribution = acme({
       pages: {
@@ -261,12 +361,14 @@ describe('a ready plugin', () => {
       sidebar: nav([{ id: 'widgets', label: 'Widgets', icon: 'box' }]),
     });
 
-    mount([ready(contribution)], { link: { ...link('acme', 'widgets', 'north'), params: { name: 'alpha' } } });
+    mount([ready(contribution)], {
+      link: { ...link('acme', 'widgets', 'north'), params: { name: 'alpha' } },
+    });
 
     expect(seen.at(-1)?.route).toEqual({ page: 'widgets', connection: 'north', params: {} });
   });
 
-  it('runs the page\'s hook in the host\'s React: a hook the plugin uses has state', async () => {
+  it("runs the page's hook in the host's React: a hook the plugin uses has state", async () => {
     const contribution = acme({
       pages: {
         widgets: widgetPage('Widgets', (context) => {
@@ -303,10 +405,12 @@ describe('the sidebar opens pages through the tab model', () => {
 
     await user.click(entry('Gadgets'));
 
-    expect(within(screen.getByRole('group', { name: 'Acme scope' })).getByText('north')).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('group', { name: 'Acme scope' })).getByText('north'),
+    ).toBeInTheDocument();
   });
 
-  it('shows the tab that already holds the page of the entry, and makes no new one', async () => {
+  it('opens the page of the entry in the tab on screen, whatever other tab holds it', async () => {
     const { user } = mount();
     fireEvent.click(entry('Gadgets'), { ctrlKey: true });
     expect(faces()).toEqual(['Widgets', 'Gadgets']);
@@ -314,8 +418,8 @@ describe('the sidebar opens pages through the tab model', () => {
 
     await user.click(entry('Gadgets'));
 
-    expect(faces()).toEqual(['Widgets', 'Gadgets']);
-    expect(selectedTab()).toHaveTextContent('Gadgets');
+    expect(faces()).toEqual(['Gadgets', 'Gadgets']);
+    expect(screen.getAllByRole('tab')[0]).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('treeitem', { name: 'Gadgets', selected: true })).toBeInTheDocument();
   });
 
@@ -339,17 +443,22 @@ describe('the sidebar opens pages through the tab model', () => {
     expect(selectedTab()).toHaveTextContent('Widgets');
   });
 
-  it('opens a second tab at the plugin\'s home from the new-tab control, and shows it', async () => {
+  it('opens an empty tab from the new-tab control, once, and the next page in it', async () => {
     const { user } = mount();
 
     await user.click(screen.getByRole('button', { name: 'New tab' }));
 
-    expect(tabs()).toHaveLength(2);
-    expect(faces().every((face) => face?.startsWith('Widgets'))).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'New tab' }));
+    expect(faces()).toEqual(['Widgets', 'New tab']);
     expect(tabs()[1]).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('treeitem', { selected: true })).toBeNull();
+
+    await user.click(entry('Gadgets'));
+    expect(faces()).toEqual(['Widgets', 'Gadgets']);
+    expect(screen.getByRole('button', { name: 'Back' })).toHaveAttribute('aria-disabled', 'true');
   });
 
-  it('follows the tab on screen in the status bar\'s path, and in the sidebar\'s current entry', async () => {
+  it("follows the tab on screen in the status bar's path, and in the sidebar's current entry", async () => {
     const { user } = mount();
     expect(crumbs()).toEqual(['Acme', 'Widgets']);
     fireEvent.click(entry('Gadgets'), { ctrlKey: true });
@@ -362,10 +471,11 @@ describe('the sidebar opens pages through the tab model', () => {
     expect(crumbs().at(-1)).toBe('Gadgets');
   });
 
-  it('has no New tab control until there is a tab to open it from', () => {
-    mount([loading()]);
+  it('opens an empty tab of the window from the new-tab control while the plugins load', async () => {
+    const { user } = mount([loading()], { session: undefined });
+    await user.click(screen.getByRole('button', { name: 'New tab' }));
 
-    expect(screen.queryByRole('button', { name: 'New tab' })).toBeNull();
+    expect(faces()).toEqual(['New tab']);
   });
 });
 
@@ -394,13 +504,15 @@ describe('pages stay alive behind the strip', () => {
               clearInterval(timer);
             };
           }, []);
-          return answering([{ key: 'n', name: `instance ${String(instance)} count ${String(count)}` }])(context);
+          return answering([
+            { key: 'n', name: `instance ${String(instance)} count ${String(count)}` },
+          ])(context);
         }),
         gadgets: widgetPage('Gadgets', answering([{ key: 'g', name: 'gizmo' }], 'Gadgets')),
       },
     });
 
-  it('keeps a hidden page\'s hook state across a tab switch', async () => {
+  it("keeps a hidden page's hook state across a tab switch", async () => {
     const state: CounterState = { instances: 0, ticks: 0 };
     const { user } = mount([ready(counting(state))]);
     act(() => {
@@ -417,7 +529,7 @@ describe('pages stay alive behind the strip', () => {
     expect(state.instances).toBe(1);
   });
 
-  it('stops a hidden page\'s interval, and starts it again when the page is shown', () => {
+  it("stops a hidden page's interval, and starts it again when the page is shown", () => {
     vi.useFakeTimers();
     const state: CounterState = { instances: 0, ticks: 0 };
     mount([ready(counting(state))]);
@@ -450,7 +562,7 @@ describe('pages stay alive behind the strip', () => {
     expect(screen.getByText('instance 1 count 1')).toBeInTheDocument();
 
     for (let index = 0; index < 5; index += 1) {
-      await user.click(screen.getByRole('button', { name: 'New tab' }));
+      fireEvent.click(entry('Widgets'), { ctrlKey: true, shiftKey: true });
     }
 
     expect(tabs()).toHaveLength(6);
@@ -462,10 +574,13 @@ describe('pages stay alive behind the strip', () => {
   });
 });
 
-describe('the sidebar\'s hook', () => {
+describe("the sidebar's hook", () => {
   const skeleton: readonly SidebarNodeV1[] = [{ id: 'widgets', label: 'Widgets', icon: 'box' }];
-  const counted: readonly SidebarNodeV1[] = [{ id: 'widgets', label: 'Widgets', icon: 'box', count: 2 }];
-  const withHook = (use: (context: ContextV1) => readonly SidebarNodeV1[] | undefined) => acme({ sidebar: { ...nav(skeleton), useNodes: use } });
+  const counted: readonly SidebarNodeV1[] = [
+    { id: 'widgets', label: 'Widgets', icon: 'box', count: 2 },
+  ];
+  const withHook = (use: (context: ContextV1) => readonly SidebarNodeV1[] | undefined) =>
+    acme({ sidebar: { ...nav(skeleton), useNodes: use } });
 
   it('leaves the skeleton while it answers nothing, and replaces it when it answers entries', async () => {
     const contribution = withHook(() => {
@@ -484,29 +599,39 @@ describe('the sidebar\'s hook', () => {
     mount([ready(contribution)]);
     expect(entry('Widgets')).toBeInTheDocument();
 
-    expect(await screen.findByRole('treeitem', { name: 'Widgets 2' })).toBeInTheDocument();
+    expect(await screen.findByRole('treeitem', { name: 'Widgets, 2' })).toBeInTheDocument();
   });
 
   it('draws no entry that opens no page of the contribution', () => {
     mount([ready(withHook(() => [...counted, { id: 'ghost', label: 'Ghost', icon: 'box' }]))]);
 
-    expect(screen.getByRole('treeitem', { name: 'Widgets 2' })).toBeInTheDocument();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 2' })).toBeInTheDocument();
     expect(screen.queryByRole('treeitem', { name: 'Ghost' })).toBeNull();
   });
 
   it('keeps the skeleton and the page when the hook throws: the sidebar is its own contribution', () => {
-    mount([ready(withHook(() => {
-      throw new Error('the sidebar hook is broken');
-    }))]);
+    mount([
+      ready(
+        withHook(() => {
+          throw new Error('the sidebar hook is broken');
+        }),
+      ),
+    ]);
 
     expect(screen.getByRole('treeitem', { name: 'Widgets', selected: true })).toBeInTheDocument();
     expect(screen.getByText('alpha')).toBeInTheDocument();
-    expect(console.error).toHaveBeenCalledWith('[placements] acme sidebar failed to render', expect.any(Error), expect.any(String));
+    expect(console.error).toHaveBeenCalledWith(
+      '[placements] acme sidebar failed to render',
+      expect.any(Error),
+      expect.any(String),
+    );
   });
 
-  it('runs for the plugin on screen: another plugin\'s tab does not run this one\'s hook', async () => {
+  it("runs for the plugin on screen: another plugin's tab does not run this one's hook", async () => {
     const hook = vi.fn((): readonly SidebarNodeV1[] | undefined => undefined);
-    const { user } = mount([ready(withHook(hook), 'a-acme'), ready(acme(), 'b-acme')], { link: link('b-acme') });
+    const { user } = mount([ready(withHook(hook), 'a-acme'), ready(acme(), 'b-acme')], {
+      link: link('b-acme'),
+    });
     expect(hook).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'New tab' }));
@@ -517,7 +642,9 @@ describe('the sidebar\'s hook', () => {
 describe('the sidebar hook is told which groups are open, and what an entry may count', () => {
   const base = acme().sidebar;
   /** The hook of a sidebar that records what the host tells it: every context it was called with, in order. */
-  const recording = (answer: (context: SidebarContextV1) => readonly SidebarNodeV1[] | undefined = () => undefined) => {
+  const recording = (
+    answer: (context: SidebarContextV1) => readonly SidebarNodeV1[] | undefined = () => undefined,
+  ) => {
     const seen: SidebarContextV1[] = [];
     const use = (context: SidebarContextV1) => {
       seen.push(context);
@@ -527,7 +654,9 @@ describe('the sidebar hook is told which groups are open, and what an entry may 
     return { seen, contribution: acme({ sidebar: { ...base, useNodes: use } }) };
   };
 
-  const group = (children: readonly SidebarNodeV1[]): readonly SidebarNodeV1[] => [{ id: 'group', label: 'Group', icon: 'layers', children }];
+  const group = (children: readonly SidebarNodeV1[]): readonly SidebarNodeV1[] => [
+    { id: 'group', label: 'Group', icon: 'layers', children },
+  ];
 
   it('tells it the groups that are open on screen: the group of the page on screen is open when the tree mounts', () => {
     const { seen, contribution } = recording();
@@ -572,8 +701,18 @@ describe('the sidebar hook is told which groups are open, and what an entry may 
     // The page on screen is in group `b`, so `b` is open first; the user then opens `a`. The list is not in the order they were opened in.
     const seen: SidebarContextV1[] = [];
     const nodes: readonly SidebarNodeV1[] = [
-      { id: 'a', label: 'A', icon: 'layers', children: [{ id: 'gadgets', label: 'Gadgets', icon: 'box' }] },
-      { id: 'b', label: 'B', icon: 'layers', children: [{ id: 'widgets', label: 'Widgets', icon: 'box' }] },
+      {
+        id: 'a',
+        label: 'A',
+        icon: 'layers',
+        children: [{ id: 'gadgets', label: 'Gadgets', icon: 'box' }],
+      },
+      {
+        id: 'b',
+        label: 'B',
+        icon: 'layers',
+        children: [{ id: 'widgets', label: 'Widgets', icon: 'box' }],
+      },
     ];
     const useNodes = (context: SidebarContextV1): undefined => {
       seen.push(context);
@@ -596,24 +735,38 @@ describe('the sidebar hook is told which groups are open, and what an entry may 
     );
     mount([ready(contribution)]);
 
-    expect(screen.getByRole('treeitem', { name: 'Widgets 2' })).toBeInTheDocument();
-    expect(screen.getByRole('treeitem', { name: 'Gadgets about 1,234' })).toBeInTheDocument();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 2' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('treeitem', { name: 'Gadgets, 1,234 approximately' }),
+    ).toBeInTheDocument();
   });
 
   it('holds the slot of an entry whose count is null, and draws nothing in it', () => {
-    const { contribution } = recording(() => group([{ id: 'widgets', label: 'Widgets', icon: 'box', count: null }, { id: 'gadgets', label: 'Gadgets', icon: 'box' }]));
+    const { contribution } = recording(() =>
+      group([
+        { id: 'widgets', label: 'Widgets', icon: 'box', count: null },
+        { id: 'gadgets', label: 'Gadgets', icon: 'box' },
+      ]),
+    );
     mount([ready(contribution)]);
 
-    expect(screen.getByRole('treeitem', { name: 'Widgets' }).querySelector('[data-shell-part="count"]')).toBeEmptyDOMElement();
-    expect(screen.getByRole('treeitem', { name: 'Gadgets' }).querySelector('[data-shell-part="count"]')).toBeNull();
+    expect(
+      screen.getByRole('treeitem', { name: 'Widgets' }).querySelector('[data-ov-part="count"]'),
+    ).toBeEmptyDOMElement();
+    expect(
+      screen.getByRole('treeitem', { name: 'Gadgets' }).querySelector('[data-ov-part="count"]'),
+    ).toBeNull();
   });
 
   it('still loads a plugin written before there were open groups and approximate counts: its hook ignores the new member and its plain numbers draw as they did', () => {
     // A hook typed for the context every hook gets, as a plugin built against the first shape of this contract writes it.
-    const older = (context: ContextV1): readonly SidebarNodeV1[] | undefined => (context.plugin === 'acme' ? group([{ id: 'widgets', label: 'Widgets', icon: 'box', count: 12 }]) : undefined);
+    const older = (context: ContextV1): readonly SidebarNodeV1[] | undefined =>
+      context.plugin === 'acme'
+        ? group([{ id: 'widgets', label: 'Widgets', icon: 'box', count: 12 }])
+        : undefined;
     mount([ready(acme({ sidebar: { ...base, useNodes: older } }))]);
 
-    expect(screen.getByRole('treeitem', { name: 'Widgets 12' })).toBeInTheDocument();
+    expect(screen.getByRole('treeitem', { name: 'Widgets, 12' })).toBeInTheDocument();
     expect(screen.getByText('alpha')).toBeInTheDocument();
   });
 });
@@ -634,18 +787,22 @@ describe('a page that fails', () => {
       },
     });
 
-  it('is the kit\'s failure notice in the page\'s place, inside the page region, with the strip, the sidebar and none of the plugin\'s own words on screen', () => {
+  it("is the kit's failure notice in the page's place, inside the page region, with the strip, the sidebar and none of the plugin's own words on screen", () => {
     mount([ready(crashing({ broken: true }))]);
 
     const alert = screen.getByRole('alert');
-    expect(alert).toHaveTextContent('Couldn\'t load Widgets');
+    expect(alert).toHaveTextContent("Couldn't load Widgets");
     expect(alert).toHaveTextContent('This page failed to display.');
     expect(screen.getByRole('tabpanel')).toContainElement(alert);
     expect(screen.queryByText(/SECRET/)).toBeNull();
     expect(screen.getByRole('navigation', { name: 'Acme navigation' })).toBeInTheDocument();
     expect(screen.getByRole('tablist', { name: 'Open tabs' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
-    expect(console.error).toHaveBeenCalledWith('[placements] acme page widgets failed to render', expect.any(Error), expect.any(String));
+    expect(console.error).toHaveBeenCalledWith(
+      '[placements] acme page widgets failed to render',
+      expect.any(Error),
+      expect.any(String),
+    );
   });
 
   it('tries the page again on Retry, and shows it when the hook works this time', async () => {
@@ -686,7 +843,9 @@ describe('a page that fails', () => {
   });
 
   it('is a page that failed, not a plugin: another plugin is untouched', () => {
-    mount([ready(crashing({ broken: true }), 'a-first'), ready(acme(), 'b-second')], { link: link('b-second') });
+    mount([ready(crashing({ broken: true }), 'a-first'), ready(acme(), 'b-second')], {
+      link: link('b-second'),
+    });
 
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByText('alpha')).toBeInTheDocument();
@@ -694,7 +853,7 @@ describe('a page that fails', () => {
 });
 
 describe('a plugin that is not ready', () => {
-  it('shows the kit\'s loading state under the plugin\'s name, with no tab yet, while its interface loads', () => {
+  it("shows the kit's loading state under the plugin's name, with no tab yet, while its interface loads", () => {
     mount([{ id: 'acme', name: 'Acme plugin', phase: 'loading' }], { session: undefined });
 
     expect(screen.getByRole('status', { name: 'Loading Acme plugin' })).toBeInTheDocument();
@@ -702,12 +861,14 @@ describe('a plugin that is not ready', () => {
     expect(tabs()).toHaveLength(0);
   });
 
-  it('shows what kind of failure it was in the host\'s words, never the plugin\'s own detail, in a tab of its own with a Retry that asks to load it again', async () => {
+  it("shows what kind of failure it was in the host's words, never the plugin's own detail, in a tab of its own with a Retry that asks to load it again", async () => {
     const { onRetry, user } = mount([failed('incompatible')]);
 
     expect(faces()).toEqual(['Broken plugin']);
-    expect(screen.getByRole('alert')).toHaveTextContent('Couldn\'t load Broken plugin');
-    expect(screen.getByRole('alert')).toHaveTextContent('This plugin was built for another version of the app. Update it.');
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load Broken plugin");
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'This plugin was built for another version of the app. Update it.',
+    );
     expect(screen.queryByText(/SECRET/)).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Retry' }));
@@ -718,10 +879,12 @@ describe('a plugin that is not ready', () => {
   it('shows a plugin that failed beside one that did not: the link picks which', () => {
     mount([failed('missing', 'a-broken'), ready(acme(), 'b-acme')], { link: link('a-broken') });
 
-    expect(screen.getByRole('alert')).toHaveTextContent('The plugin\'s interface could not be read.');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      "The plugin's interface could not be read.",
+    );
   });
 
-  it('turns the stand-in tab of a plugin that loads later into its real page, and the tab\'s face follows', () => {
+  it("turns the stand-in tab of a plugin that loads later into its real page, and the tab's face follows", () => {
     const { set } = mount([loading('acme', 'Acme plugin')], { link: link('acme') });
     expect(faces()).toEqual(['Acme plugin']);
     expect(screen.getByRole('status', { name: 'Loading Acme plugin' })).toBeInTheDocument();
@@ -747,17 +910,29 @@ describe('a plugin that is not ready', () => {
     const { set, container } = mount([loading('acme', 'Acme plugin')], { link: link('acme') });
     const sidebar = container.querySelector('[data-shell-region="sidebar"]');
 
-    expect(container.querySelector('[data-shell-part="rail"]')).toHaveAttribute('aria-hidden', 'true');
-    expect(screen.getByRole('navigation', { name: 'Loading navigation' })).toHaveAttribute('aria-busy', 'true');
+    expect(container.querySelector('[data-shell-part="rail"]')).toHaveAttribute(
+      'aria-hidden',
+      'true',
+    );
+    expect(screen.getByRole('navigation', { name: 'Loading navigation' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
     expect(screen.queryByRole('tree')).toBeNull();
     expect(container.querySelector('[data-shell-part="lane"]')).toBeNull();
 
     set([ready()]);
 
     expect(container.querySelector('[data-shell-region="sidebar"]')).toBe(sidebar);
-    expect(screen.getByRole('navigation', { name: 'Acme navigation' })).not.toHaveAttribute('aria-busy');
+    expect(screen.getByRole('navigation', { name: 'Acme navigation' })).not.toHaveAttribute(
+      'aria-busy',
+    );
     expect(screen.getByRole('tree', { name: 'Acme navigation' })).toBeInTheDocument();
-    expect(within(screen.getByRole('banner', { name: 'Window' })).getByRole('group', { name: 'Acme scope' })).toHaveTextContent('Scope: none');
+    expect(
+      within(screen.getByRole('banner', { name: 'Window' })).getByRole('group', {
+        name: 'Acme scope',
+      }),
+    ).toHaveTextContent('Scope: none');
   });
 
   it('draws the frame of a plugin that failed with no sidebar: there is nothing to show of its own, and its rail entry is the way back to its page', () => {
@@ -769,32 +944,92 @@ describe('a plugin that is not ready', () => {
 });
 
 describe('with no plugin to show', () => {
-  it('says it is loading the list of plugins, with the frame\'s regions reserved', () => {
+  it('says it is loading the list of plugins, with the rail reserved', () => {
     const { container } = mount([], { inventory: 'loading' });
 
     expect(screen.getByRole('status', { name: 'Loading Plugins' })).toBeInTheDocument();
-    expect(screen.getByRole('navigation', { name: 'Loading navigation' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByRole('navigation', { name: 'Loading navigation' })).toBeNull();
     expect(container.querySelector('[data-shell-part="rail"]')).not.toBeNull();
   });
 
-  it('says there are none when the list is empty', () => {
-    mount([], { inventory: 'ready' });
+  it('leads to the first plugin when the list is empty', async () => {
+    const { user } = mount([], { inventory: 'ready' });
 
-    expect(screen.getByText('No Plugins')).toBeInTheDocument();
+    expect(await screen.findByText('Add a plugin')).toBeInTheDocument();
     expect(tabs()).toHaveLength(0);
+    await act(async () => user.click(screen.getByRole('button', { name: 'Browse plugins' })));
+
+    expect(tabs().map((tab) => tab.textContent)).toEqual([expect.stringContaining('Plugins')]);
+    // What there is to get, not the list of what is installed, which is empty.
+    expect(await screen.findByRole('radio', { name: /^Registry/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+  });
+
+  it('draws Home in its view frame for connections that are known with no plugin installed, and offers one', async () => {
+    mount([], { inventory: 'ready', installed: false, connections: KEPT });
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Browse plugins' })).toBeInTheDocument();
+    expect(emptyLayout()).toBe('frame');
+  });
+
+  it('puts a first Tab of a first start on Browse plugins', async () => {
+    const { user } = mount([], { inventory: 'ready' });
+    const browse = await screen.findByRole('button', { name: 'Browse plugins' });
+    await user.tab();
+
+    expect(browse).toHaveFocus();
+    expect(emptyLayout()).toBe('frame');
+  });
+
+  it('leads to the first plugin from a Home tab too, and says nothing of it before the list is read', async () => {
+    const { user } = mount([], { inventory: 'ready' });
+    await user.click(screen.getByRole('button', { name: 'Home' }));
+
+    expect(tabs().map((tab) => tab.textContent)).toEqual([expect.stringContaining('Home')]);
+    expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
+    expect(screen.getByText('Add a plugin')).toBeInTheDocument();
+    await act(async () => user.click(screen.getByRole('button', { name: 'Browse plugins' })));
+    expect(await screen.findByRole('radio', { name: /^Registry/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+
+    cleanup();
+    const { user: early } = mount([], { inventory: 'loading' });
+    await early.click(screen.getByRole('button', { name: 'Home' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
+    expect(screen.queryByText('Add a plugin')).toBeNull();
+  });
+
+  it('keeps Home when a plugin is installed and none can be shown, with a tab and without, and offers no other', async () => {
+    const { user } = mount([], { inventory: 'ready', installed: true });
+
+    expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
+    expect(screen.queryByText('Add a plugin')).toBeNull();
+    expect(emptyLayout()).toBe('frame');
+
+    await user.click(screen.getByRole('button', { name: 'Home' }));
+    expect(tabs().map((tab) => tab.textContent)).toEqual([expect.stringContaining('Home')]);
+    expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
+    expect(screen.queryByText('Add a plugin')).toBeNull();
   });
 
   it('says the list could not be read, with a Retry that asks for it again', async () => {
     const { onRetryInventory, user } = mount([], { inventory: 'failed' });
 
-    expect(screen.getByRole('alert')).toHaveTextContent('The list of installed plugins could not be read.');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'The list of installed plugins could not be read.',
+    );
     await act(async () => user.click(screen.getByRole('button', { name: 'Retry' })));
 
     expect(onRetryInventory).toHaveBeenCalledTimes(1);
   });
 });
 
-// The window's rail (S2a): one entry for each plugin that contributes, in the order the plugins declare, and the sidebar is the sidebar of the plugin the rail has current.
+// The window's rail (S2a): one entry for each plugin that contributes, in the order the plugins declare, and the current one, with its sidebar, is the plugin of the tab on screen.
 describe('the rail', () => {
   /** A plugin with its own words, whose entry says its glyph, its name and its place (`order`, or none). */
   const plugin = (name: string, order: number | undefined) =>
@@ -804,8 +1039,14 @@ describe('the rail', () => {
       sidebar: { label: `${name} navigation`, title: name, nodes: acme().sidebar.nodes },
     });
   /** Two plugins whose ids sort the other way round from their declared order. */
-  const two = (): readonly PluginEntry[] => [ready(plugin('Late', 20), 'a-late'), ready(plugin('First', 10), 'b-first')];
-  const entries = () => within(screen.getByRole('group', { name: 'Plugins' })).getAllByRole('button').map((button) => button.getAttribute('aria-label'));
+  const two = (): readonly PluginEntry[] => [
+    ready(plugin('Late', 20), 'a-late'),
+    ready(plugin('First', 10), 'b-first'),
+  ];
+  const entries = () =>
+    within(screen.getByRole('group', { name: 'Plugins' }))
+      .getAllByRole('button')
+      .map((button) => button.getAttribute('aria-label'));
 
   it('has an entry for each plugin that contributes, in the declared order and not the order of their ids, named by the contribution', () => {
     mount(two());
@@ -813,50 +1054,34 @@ describe('the rail', () => {
     expect(entries()).toEqual(['First plugin', 'Late plugin']);
   });
 
-  it('has the first plugin of the declared order current while no tab is open, with its sidebar shown', () => {
-    mount(two(), { session: undefined });
-
-    // The empty window lists the plugins too, by the same names: the rail is the group of that name.
-    const rail = within(screen.getByRole('group', { name: 'Plugins' }));
-    expect(rail.getByRole('button', { name: 'First plugin' })).toHaveAttribute('aria-current', 'true');
-    expect(screen.getByRole('navigation', { name: 'First navigation' })).toBeInTheDocument();
-    expect(rail.getByRole('button', { name: 'Late plugin' })).not.toHaveAttribute('aria-current');
-  });
-
-  it('shows the sidebar of the entry that was chosen and closes no tab: the page and its landmarks stay the tab\'s', async () => {
-    const { user } = mount(two());
-
-    await act(async () => user.click(screen.getByRole('button', { name: 'Late plugin' })));
-
-    expect(screen.getByRole('navigation', { name: 'Late navigation' })).toBeInTheDocument();
-    expect(screen.queryByRole('navigation', { name: 'First navigation' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Late plugin' })).toHaveAttribute('aria-current', 'true');
-    expect(faces()).toEqual(['Widgets']);
-    expect(screen.getByRole('main', { name: 'First workspace' })).toBeInTheDocument();
-    // The page on screen is the other plugin's: no entry of this sidebar is selected.
-    expect(screen.queryByRole('treeitem', { selected: true })).toBeNull();
-  });
-
-  it('opens a page of the chosen plugin in a tab of its own, tabs of both plugins stay open, and activating a tab makes its plugin current again', async () => {
+  it('goes to the chosen plugin in a tab of its own, tabs of both plugins stay open, and activating a tab makes its plugin current again', async () => {
     const { user } = mount(two());
     await act(async () => user.click(screen.getByRole('button', { name: 'Late plugin' })));
-    // The plugin's tab is not on screen, so there is no page to reveal in its tree: its groups start closed.
-    await act(async () => user.click(entry('Group')));
     await act(async () => user.click(entry('Gadgets')));
 
     expect(faces()).toEqual(['Widgets', 'Gadgets']);
     expect(screen.getByRole('main', { name: 'Late workspace' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Late plugin' })).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('button', { name: 'Late plugin' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
 
     await act(async () => user.click(tabs()[0]));
     expect(screen.getByRole('main', { name: 'First workspace' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'First plugin' })).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('button', { name: 'First plugin' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
     expect(screen.getByRole('navigation', { name: 'First navigation' })).toBeInTheDocument();
     expect(faces()).toEqual(['Widgets', 'Gadgets']);
   });
 
   it('puts a plugin with no declared place after every plugin that has one, by name, however the plugins are listed', () => {
-    mount([ready(plugin('Zed', undefined), 'a-zed'), ready(plugin('Alpha', undefined), 'b-alpha'), ready(plugin('Mid', 5), 'c-mid')]);
+    mount([
+      ready(plugin('Zed', undefined), 'a-zed'),
+      ready(plugin('Alpha', undefined), 'b-alpha'),
+      ready(plugin('Mid', 5), 'c-mid'),
+    ]);
 
     expect(entries()).toEqual(['Mid plugin', 'Alpha', 'Zed']);
   });
@@ -865,8 +1090,14 @@ describe('the rail', () => {
     mount([failed('missing', 'a-broken'), ready(plugin('Fine', undefined), 'b-fine')]);
 
     expect(entries()).toEqual(['Fine', 'Broken plugin, did not load']);
-    expect(within(screen.getByRole('group', { name: 'Plugins' })).getByRole('button', { name: 'Broken plugin, did not load' })).toHaveAttribute('data-ov-tip', 'Broken plugin, did not load\nThe plugin\'s interface could not be read.');
-    // It has no sidebar of its own: the plugin that contributes keeps the rail's current entry and the sidebar.
+    expect(
+      within(screen.getByRole('group', { name: 'Plugins' })).getByRole('button', {
+        name: 'Broken plugin, did not load',
+      }),
+    ).toHaveAttribute(
+      'data-ov-tip',
+      "Broken plugin, did not load\nThe plugin's interface could not be read.",
+    );
     expect(screen.getByRole('button', { name: 'Fine' })).toHaveAttribute('aria-current', 'true');
     expect(screen.getByRole('navigation', { name: 'Fine navigation' })).toBeInTheDocument();
   });
@@ -877,18 +1108,31 @@ describe('the rail', () => {
     expect(entries()).toEqual(['Broken plugin, did not load']);
     expect(container.querySelector('[data-shell-part="rail"]')).not.toHaveAttribute('aria-hidden');
     expect(screen.queryByRole('navigation', { name: /navigation/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Broken plugin, did not load', current: true })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Broken plugin, did not load', current: true }),
+    ).toBeNull();
   });
 
-  it('opens the page of a plugin that did not load from its rail entry, in a tab, naming what happened with a Retry: the sidebar and the current entry stay', async () => {
-    const { user, onRetry } = mount([failed('missing', 'a-broken'), ready(plugin('Fine', undefined), 'b-fine')]);
+  it('opens the page of a plugin that did not load from its rail entry, in a tab, naming what happened with a Retry', async () => {
+    const { user, onRetry } = mount([
+      failed('missing', 'a-broken'),
+      ready(plugin('Fine', undefined), 'b-fine'),
+    ]);
     expect(faces()).toEqual(['Widgets']);
 
-    await act(async () => user.click(within(screen.getByRole('group', { name: 'Plugins' })).getByRole('button', { name: 'Broken plugin, did not load' })));
+    await act(async () =>
+      user.click(
+        within(screen.getByRole('group', { name: 'Plugins' })).getByRole('button', {
+          name: 'Broken plugin, did not load',
+        }),
+      ),
+    );
 
     expect(faces()).toEqual(['Widgets', 'Broken plugin']);
-    expect(screen.getByRole('alert')).toHaveTextContent('Couldn\'t load Broken plugin');
-    expect(screen.getByRole('alert')).toHaveTextContent('The plugin\'s interface could not be read.');
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load Broken plugin");
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      "The plugin's interface could not be read.",
+    );
     await act(async () => user.click(screen.getByRole('button', { name: 'Retry' })));
     expect(onRetry).toHaveBeenCalledWith('a-broken');
   });
@@ -904,7 +1148,7 @@ describe('the empty window', () => {
 
   const plugins = () => within(screen.getByRole('region', { name: 'Plugins you can open' }));
 
-  it('says so, lists the plugins that can be opened, keeps the rail and its sidebar, and opens no page by itself', () => {
+  it('says so, lists the plugins that can be opened, keeps the rail and no sidebar, and opens no page by itself', () => {
     const { set } = mount([ready()]);
     closeLastTab();
 
@@ -913,8 +1157,7 @@ describe('the empty window', () => {
     expect(screen.getByText('No tabs are open.')).toBeInTheDocument();
     expect(plugins().getByRole('button', { name: /Acme/ })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Plugins' })).toBeInTheDocument();
-    expect(screen.getByRole('navigation', { name: 'Acme navigation' })).toBeInTheDocument();
-    expect(screen.queryByRole('treeitem', { selected: true })).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Acme navigation' })).toBeNull();
 
     // Whatever the plugins do next, nothing opens a page for the user.
     set([ready()]);
@@ -922,46 +1165,54 @@ describe('the empty window', () => {
     expect(tabs()).toHaveLength(0);
   });
 
-  it('opens a plugin in a tab from the empty window, by its row, by a sidebar entry and by the new-tab control', async () => {
+  it('keeps the Home that it shows, and what is open on it, while the plugins are asked for again', () => {
+    const { set, again } = mount([ready()]);
+    closeLastTab();
+    const page = screen.getByRole('region', { name: 'Home' });
+    set([loading(), ready()]);
+    expect(screen.getByRole('region', { name: 'Home' })).toBe(page);
+    again({ inventory: 'loading' });
+    expect(screen.getByRole('region', { name: 'Home' })).toBe(page);
+    again({ inventory: 'ready' });
+    set([ready()]);
+    expect(screen.getByRole('region', { name: 'Home' })).toBe(page);
+  });
+
+  it('opens a plugin in a tab from the empty window, by its row and by its rail entry', async () => {
     const { user } = mount([ready()]);
     closeLastTab();
     await act(async () => user.click(plugins().getByRole('button', { name: /Acme/ })));
     expect(faces()).toEqual(['Widgets']);
 
     closeLastTab();
-    await act(async () => user.click(entry('Gadgets')));
-    expect(faces()).toEqual(['Gadgets']);
-
-    closeLastTab();
-    await act(async () => user.click(screen.getByRole('button', { name: 'New tab' })));
+    await act(async () =>
+      user.click(
+        within(screen.getByRole('group', { name: 'Plugins' })).getByRole('button', {
+          name: 'Acme',
+        }),
+      ),
+    );
     expect(faces()).toEqual(['Widgets']);
   });
 
-  it('closes the window with Command W on a Mac, once, and only when no tab is left', () => {
-    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
-    const onCloseWindow = vi.fn();
-    mount([ready()], { onCloseWindow });
+  it.each([
+    ['MacIntel', { metaKey: true }],
+    ['Win32', { ctrlKey: true }],
+  ])(
+    'stays with a further press of the close chord on %s: it closes tabs and never the window',
+    (platform, keys) => {
+      vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+      const onCloseWindow = vi.fn();
+      mount([ready()], { onCloseWindow });
 
-    fireEvent.keyDown(document, { code: 'KeyW', metaKey: true });
-    expect(tabs()).toHaveLength(0);
-    expect(onCloseWindow).not.toHaveBeenCalled();
+      fireEvent.keyDown(document, { code: 'KeyW', ...keys });
+      fireEvent.keyDown(document, { code: 'KeyW', ...keys });
 
-    fireEvent.keyDown(document, { code: 'KeyW', metaKey: true });
-    expect(onCloseWindow).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not close the window with Control W on Windows or Linux, where a main window that hides has no way back: the empty window stays', () => {
-    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Win32');
-    const onCloseWindow = vi.fn();
-    mount([ready()], { onCloseWindow });
-
-    fireEvent.keyDown(document, { code: 'KeyW', ctrlKey: true });
-    fireEvent.keyDown(document, { code: 'KeyW', ctrlKey: true });
-
-    expect(tabs()).toHaveLength(0);
-    expect(onCloseWindow).not.toHaveBeenCalled();
-    expect(screen.getByText('No tabs are open.')).toBeInTheDocument();
-  });
+      expect(tabs()).toHaveLength(0);
+      expect(onCloseWindow).not.toHaveBeenCalled();
+      expect(screen.getByText('No tabs are open.')).toBeInTheDocument();
+    },
+  );
 
   it('is loading, not empty, while a plugin is still on its way', () => {
     mount([ready(), loading()], { session: undefined });

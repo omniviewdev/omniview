@@ -13,7 +13,7 @@ import (
 
 // GetRegistryThemePresentation reads the gallery for the selected registry release.
 func (s *RegistryService) GetRegistryThemePresentation(ctx context.Context, source, pluginID, version, checksum string) (*registry.ThemePresentation, error) {
-	client, err := s.client(ctx, source)
+	client, ctx, err := s.client(ctx, source)
 	if err != nil {
 		return nil, registryThemeSourceError(err)
 	}
@@ -28,7 +28,7 @@ func (s *RegistryService) GetRegistryThemePresentation(ctx context.Context, sour
 
 // GetRegistryThemeImage returns a verified PNG data URI for the selected registry release.
 func (s *RegistryService) GetRegistryThemeImage(ctx context.Context, source, pluginID, version, checksum, family, variant, imageChecksum string) (string, error) {
-	client, err := s.client(ctx, source)
+	client, ctx, err := s.client(ctx, source)
 	if err != nil {
 		return "", registryThemeSourceError(err)
 	}

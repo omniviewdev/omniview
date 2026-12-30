@@ -12,10 +12,13 @@ import path from 'node:path';
 
 const here = import.meta.dirname;
 const flags = process.argv.slice(2).filter((entry) => entry.startsWith('--'));
-const groups = process.argv.slice(2).filter((entry) => !entry.startsWith('--')).map((entry) => {
-  const [label, dirs] = entry.split('=');
-  return { label, dirs: (dirs ?? '').split(',').filter((dir) => dir !== '') };
-});
+const groups = process.argv
+  .slice(2)
+  .filter((entry) => !entry.startsWith('--'))
+  .map((entry) => {
+    const [label, dirs] = entry.split('=');
+    return { label, dirs: (dirs ?? '').split(',').filter((dir) => dir !== '') };
+  });
 if (groups.length === 0 || groups.some((group) => group.dirs.length === 0)) {
   console.error('usage: compare.mjs label=dir,dir,... label=dir,... [--no-timeline]');
   process.exit(2);
@@ -27,10 +30,28 @@ const median = (values) => {
   const middle = sorted.length >> 1;
   return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 };
-const cell = (values) => (values.length === 0 ? '-' : `${round(median(values))}${values.length > 1 ? ` [${round(Math.min(...values))}-${round(Math.max(...values))}]` : ''}`);
+const cell = (values) =>
+  values.length === 0
+    ? '-'
+    : `${round(median(values))}${values.length > 1 ? ` [${round(Math.min(...values))}-${round(Math.max(...values))}]` : ''}`;
 
-const readCapture = (dir) => JSON.parse(execFileSync('node', [path.join(here, 'phases.mjs'), dir, '--json', ...(flags.includes('--no-timeline') ? [] : ['--metrics'])], { encoding: 'utf8', maxBuffer: 64 << 20 }));
-const data = groups.map((group) => ({ ...group, captures: group.dirs.map((dir) => ({ dir, ...readCapture(dir) })) }));
+const readCapture = (dir) =>
+  JSON.parse(
+    execFileSync(
+      'node',
+      [
+        path.join(here, 'phases.mjs'),
+        dir,
+        '--json',
+        ...(flags.includes('--no-timeline') ? [] : ['--metrics']),
+      ],
+      { encoding: 'utf8', maxBuffer: 64 << 20 },
+    ),
+  );
+const data = groups.map((group) => ({
+  ...group,
+  captures: group.dirs.map((dir) => ({ dir, ...readCapture(dir) })),
+}));
 
 // The phases of the groups in the order the first capture that has them took them.
 const phases = [];
@@ -44,19 +65,79 @@ for (const group of data) {
   }
 }
 
-const PREFERRED = ['frames', 'p50', 'p95', 'p99', 'max', 'over20', 'workp95', 'px', 'steps', 'seenP95', 'stepP50', 'stepP95', 'stepMax', 'moves', 'peak', 'presses', 'pressP50', 'pressP95', 'pressMax', 'firstRowMs', 'rows', 'mounted'];
+const PREFERRED = [
+  'frames',
+  'p50',
+  'p95',
+  'p99',
+  'max',
+  'over20',
+  'workp95',
+  'px',
+  'steps',
+  'seenP95',
+  'stepP50',
+  'stepP95',
+  'stepMax',
+  'moves',
+  'peak',
+  'presses',
+  'pressP50',
+  'pressP95',
+  'pressMax',
+  'firstRowMs',
+  'rows',
+  'mounted',
+];
 for (const phase of phases) {
-  const rowsOf = (group) => group.captures.map((capture) => capture.phases.find((row) => row.phase === phase)).filter((row) => row !== undefined);
-  const pageKeys = [...new Set(data.flatMap((group) => rowsOf(group).flatMap((row) => Object.keys(row.page))))].sort((a, b) => (PREFERRED.indexOf(a) < 0 ? 99 : PREFERRED.indexOf(a)) - (PREFERRED.indexOf(b) < 0 ? 99 : PREFERRED.indexOf(b)) || a.localeCompare(b));
-  const timelineKeys = [...new Set(data.flatMap((group) => rowsOf(group).flatMap((row) => Object.keys(row.timeline ?? {}))))];
-  console.log(`\n#### ${phase}\n\n| number | ${data.map((group) => `${group.label} (${rowsOf(group).length} of ${group.captures.length} captures)`).join(' | ')} |\n|---|${data.map(() => '---').join('|')}|`);
-  console.log(`| length of the window, s | ${data.map((group) => cell(rowsOf(group).map((row) => row.seconds))).join(' | ')} |`);
+  const rowsOf = (group) =>
+    group.captures
+      .map((capture) => capture.phases.find((row) => row.phase === phase))
+      .filter((row) => row !== undefined);
+  const pageKeys = [
+    ...new Set(data.flatMap((group) => rowsOf(group).flatMap((row) => Object.keys(row.page)))),
+  ].sort(
+    (a, b) =>
+      (PREFERRED.indexOf(a) < 0 ? 99 : PREFERRED.indexOf(a)) -
+        (PREFERRED.indexOf(b) < 0 ? 99 : PREFERRED.indexOf(b)) || a.localeCompare(b),
+  );
+  const timelineKeys = [
+    ...new Set(
+      data.flatMap((group) => rowsOf(group).flatMap((row) => Object.keys(row.timeline ?? {}))),
+    ),
+  ];
+  console.log(
+    `\n#### ${phase}\n\n| number | ${data.map((group) => `${group.label} (${rowsOf(group).length} of ${group.captures.length} captures)`).join(' | ')} |\n|---|${data.map(() => '---').join('|')}|`,
+  );
+  console.log(
+    `| length of the window, s | ${data.map((group) => cell(rowsOf(group).map((row) => row.seconds))).join(' | ')} |`,
+  );
   for (const key of pageKeys) {
-    console.log(`| page: ${key} | ${data.map((group) => cell(rowsOf(group).map((row) => row.page[key]).filter((value) => typeof value === 'number'))).join(' | ')} |`);
+    console.log(
+      `| page: ${key} | ${data
+        .map((group) =>
+          cell(
+            rowsOf(group)
+              .map((row) => row.page[key])
+              .filter((value) => typeof value === 'number'),
+          ),
+        )
+        .join(' | ')} |`,
+    );
   }
 
   for (const key of timelineKeys) {
-    console.log(`| Timeline: ${key} | ${data.map((group) => cell(rowsOf(group).map((row) => row.timeline?.[key]).filter((value) => typeof value === 'number'))).join(' | ')} |`);
+    console.log(
+      `| Timeline: ${key} | ${data
+        .map((group) =>
+          cell(
+            rowsOf(group)
+              .map((row) => row.timeline?.[key])
+              .filter((value) => typeof value === 'number'),
+          ),
+        )
+        .join(' | ')} |`,
+    );
   }
 }
 
@@ -71,11 +152,16 @@ for (const group of data) {
       }
 
       const row = JSON.parse(line);
-      if (/^ntc\.(columns|prelude\.ready|resize\.follow|open\.stats|done)$/.test(row.stage) || /\.skipped$/.test(row.stage)) {
+      if (
+        /^ntc\.(columns|prelude\.ready|resize\.follow|open\.stats|done)$/.test(row.stage) ||
+        /\.skipped$/.test(row.stage)
+      ) {
         marks.set(row.stage.slice(4), row.detail ?? {});
       }
     }
 
-    console.log(`- ${group.label} ${path.basename(capture.dir)}: ${[...marks.entries()].map(([stage, detail]) => `${stage} ${JSON.stringify(detail)}`).join('; ')}`);
+    console.log(
+      `- ${group.label} ${path.basename(capture.dir)}: ${[...marks.entries()].map(([stage, detail]) => `${stage} ${JSON.stringify(detail)}`).join('; ')}`,
+    );
   }
 }

@@ -21,7 +21,13 @@ type HarnessProps = {
 };
 
 /** A picker written the way a consumer writes it: the caller holds the choice. */
-function Harness({ initial = [], options = OPTIONS, allOption, searchable, onValueChange }: HarnessProps) {
+function Harness({
+  initial = [],
+  options = OPTIONS,
+  allOption,
+  searchable,
+  onValueChange,
+}: HarnessProps) {
   const [value, setValue] = useState(initial);
   return (
     <ValuePicker
@@ -42,10 +48,12 @@ const trigger = () => screen.getByRole('combobox', { name: 'Platform' });
 const field = () => screen.getByRole('combobox', { name: 'Search Platform' });
 const rows = () => screen.queryAllByRole('option');
 /** The text of an option, without its second line. */
-const label = (row: HTMLElement | null | undefined) => row?.querySelector('span > span')?.textContent ?? null;
+const label = (row: HTMLElement | null | undefined) =>
+  row?.querySelector('span > span')?.textContent ?? null;
 const labels = () => rows().map(label);
 /** The option the field says is active. */
-const active = () => label(document.getElementById(field().getAttribute('aria-activedescendant') ?? ''));
+const active = () =>
+  label(document.getElementById(field().getAttribute('aria-activedescendant') ?? ''));
 const open = () => {
   fireEvent.click(trigger());
   return field();
@@ -57,28 +65,72 @@ afterEach(() => {
 });
 
 describe('ValuePicker', () => {
+  it('draws the tile of an option that is a connection', () => {
+    render(
+      <Harness
+        options={[
+          { value: 'n', label: 'North', identity: { visual: 'conn:acme/n', name: 'North' } },
+        ]}
+      />,
+    );
+    open();
+    expect(rows()[0]?.querySelector('[data-ov-part="avatar"]')).not.toBeNull();
+  });
+
   it('says what is chosen, and opens into a multiselectable list named by its label, with the focus in its search field', async () => {
     const onValueChange = () => undefined;
-    const { rerender } = render(<ValuePicker label="Platform" options={OPTIONS} value={[]} onValueChange={onValueChange} />);
+    const { rerender } = render(
+      <ValuePicker label="Platform" options={OPTIONS} value={[]} onValueChange={onValueChange} />,
+    );
     expect(trigger().tagName).toBe('BUTTON');
     expect(trigger().textContent).toBe('None selected');
-    rerender(<ValuePicker label="Platform" options={OPTIONS} value={['a', 'b']} onValueChange={onValueChange} allOption="All platforms" />);
+    rerender(
+      <ValuePicker
+        label="Platform"
+        options={OPTIONS}
+        value={['a', 'b']}
+        onValueChange={onValueChange}
+        allOption="All platforms"
+      />,
+    );
     expect(trigger().textContent).toBe('2 selected');
-    rerender(<ValuePicker label="Platform" options={OPTIONS} value={[]} onValueChange={onValueChange} allOption="All platforms" />);
+    rerender(
+      <ValuePicker
+        label="Platform"
+        options={OPTIONS}
+        value={[]}
+        onValueChange={onValueChange}
+        allOption="All platforms"
+      />,
+    );
     expect(trigger().textContent).toBe('All platforms');
 
     // Closed, it has no list: the popup is mounted only while it is open.
     expect(trigger().getAttribute('aria-expanded')).toBe('false');
     expect(trigger().getAttribute('aria-haspopup')).toBe('listbox');
     expect(screen.queryByRole('listbox')).toBeNull();
-    rerender(<ValuePicker label="Platform" options={OPTIONS} value={['b']} onValueChange={onValueChange} allOption="All platforms" />);
+    rerender(
+      <ValuePicker
+        label="Platform"
+        options={OPTIONS}
+        value={['b']}
+        onValueChange={onValueChange}
+        allOption="All platforms"
+      />,
+    );
     fireEvent.click(trigger());
     const list = screen.getByRole('listbox', { name: 'Platform' });
     expect(trigger().getAttribute('aria-expanded')).toBe('true');
     expect(trigger().getAttribute('aria-controls')).toBe(list.id);
     expect(list.getAttribute('aria-multiselectable')).toBe('true');
     // The all row first, then the options in order, each saying whether it is chosen; the option that cannot be chosen says so.
-    expect(rows().map((row) => [label(row), row.getAttribute('aria-selected'), row.getAttribute('aria-disabled')])).toEqual([
+    expect(
+      rows().map((row) => [
+        label(row),
+        row.getAttribute('aria-selected'),
+        row.getAttribute('aria-disabled'),
+      ]),
+    ).toEqual([
       ['All platforms', 'false', null],
       ['Alpha', 'false', null],
       ['Beta', 'true', null],
@@ -88,14 +140,27 @@ describe('ValuePicker', () => {
     expect(rows()[1]?.textContent).toContain('3 connections');
     // The option that cannot be chosen says why in its second line, in the place of a description, and in its tooltip; no other row has a tooltip.
     expect(rows()[3]?.textContent).toContain('Not available now.');
-    expect(rows().map((row) => row.getAttribute('data-ov-tip'))).toEqual([null, null, null, 'Not available now.', null]);
+    expect(rows().map((row) => row.getAttribute('data-ov-tip'))).toEqual([
+      null,
+      null,
+      null,
+      'Not available now.',
+      null,
+    ]);
     // The focus is in the field, which owns the list and names its active row: the first chosen option, here.
     expect(document.activeElement).toBe(field());
     expect(field().getAttribute('aria-controls')).toBe(list.id);
     expect(active()).toBe('Beta');
 
-    const result = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
-    expect(result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual([]);
+    const result = await axe.run(document.body, {
+      rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
+    });
+    expect(
+      result.violations.map(
+        (violation) =>
+          `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
+      ),
+    ).toEqual([]);
   });
 
   it('moves with the arrows, Home and End, chooses with Enter and Space and stays open, and closes with Escape and gives the focus back', () => {
@@ -116,7 +181,13 @@ describe('ValuePicker', () => {
     fireEvent.keyDown(input, { key: ' ' });
     expect(onValueChange).toHaveBeenLastCalledWith(['a', 'b']);
     expect(trigger().textContent).toBe('2 selected');
-    expect(rows().map((row) => row.getAttribute('aria-selected'))).toEqual(['false', 'true', 'true', 'false', 'false']);
+    expect(rows().map((row) => row.getAttribute('aria-selected'))).toEqual([
+      'false',
+      'true',
+      'true',
+      'false',
+      'false',
+    ]);
 
     // Home and End go to the ends, and the arrows go round.
     fireEvent.keyDown(input, { key: 'End' });
@@ -222,7 +293,11 @@ describe('ValuePicker', () => {
   });
 
   it('keeps focus on list scroll, but restores the trigger when the anchor moves', () => {
-    const { container } = render(<div><Harness /></div>);
+    const { container } = render(
+      <div>
+        <Harness />
+      </div>,
+    );
     const input = open();
     fireEvent.scroll(screen.getByRole('listbox'));
     expect(document.activeElement).toBe(input);
@@ -238,7 +313,12 @@ describe('ValuePicker', () => {
   });
 
   it('leaves focus on the outside control that dismissed the popup', () => {
-    render(<><Harness /><button type="button">Other command</button></>);
+    render(
+      <>
+        <Harness />
+        <button type="button">Other command</button>
+      </>,
+    );
     open();
     const outside = screen.getByRole('button', { name: 'Other command' });
     act(() => {
@@ -268,10 +348,20 @@ describe('ValuePicker', () => {
     inField.unmount();
 
     // On its own, its reason describes it, and it does not open.
-    const own = (reason?: string) => <ValuePicker label="Platform" options={OPTIONS} value={['a']} onValueChange={noop} disabledReason={reason} />;
+    const own = (reason?: string) => (
+      <ValuePicker
+        label="Platform"
+        options={OPTIONS}
+        value={['a']}
+        onValueChange={noop}
+        disabledReason={reason}
+      />
+    );
     const alone = render(own('There are no connections to filter.'));
     expect(trigger().getAttribute('aria-disabled')).toBe('true');
-    const described = (trigger().getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent);
+    const described = (trigger().getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent);
     expect(described).toContain('There are no connections to filter.');
     fireEvent.click(trigger());
     expect(screen.queryByRole('listbox')).toBeNull();
@@ -282,6 +372,7 @@ describe('ValuePicker', () => {
     expect(screen.getByRole('listbox')).toBeDefined();
     alone.rerender(own('Not now.'));
     expect(screen.queryByRole('listbox')).toBeNull();
+    expect(document.activeElement).toBe(trigger());
     alone.rerender(own());
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(trigger().getAttribute('aria-expanded')).toBe('false');
@@ -293,29 +384,44 @@ describe('ValuePicker', () => {
     render(<Harness />);
     const button = trigger();
     vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(640, 48, 72, 28));
-    vi.spyOn(button.parentElement!, 'getBoundingClientRect').mockReturnValue(new DOMRect(580, 48, 140, 28));
+    vi.spyOn(button.parentElement!, 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(580, 48, 140, 28),
+    );
     fireEvent.click(button);
-    const panel = screen.getByRole('listbox', { name: 'Platform' }).closest<HTMLElement>('[data-ov-part="popup"]')!;
+    const panel = screen
+      .getByRole('listbox', { name: 'Platform' })
+      .closest<HTMLElement>('[data-ov-part="popup"]')!;
     expect(panel.style.getPropertyValue('--_x')).toBe('640px');
     expect(panel.style.getPropertyValue('--_width')).toBe('280px');
   });
 
   it('mounts a screenful of five thousand options, and keeps the active option mounted as the keys move through it', () => {
     // jsdom lays nothing out: the list has the height of the mock's, and the scroll goes where it is told.
-    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function height(this: Element) {
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function height(
+      this: Element,
+    ) {
       return this.getAttribute('role') === 'listbox' ? 242 : 0;
     });
-    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function height(this: Element) {
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function height(
+      this: Element,
+    ) {
       return this.getAttribute('role') === 'listbox' ? 5000 * 24 : 0;
     });
     Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
       configurable: true,
       value(this: HTMLElement, options: ScrollToOptions) {
-        Object.defineProperty(this, 'scrollTop', { configurable: true, writable: true, value: options.top ?? 0 });
+        Object.defineProperty(this, 'scrollTop', {
+          configurable: true,
+          writable: true,
+          value: options.top ?? 0,
+        });
         this.dispatchEvent(new Event('scroll'));
       },
     });
-    const many = Array.from({ length: 5000 }, (_, index) => ({ value: `item-${index + 1}`, label: `Item ${index + 1}` }));
+    const many = Array.from({ length: 5000 }, (_, index) => ({
+      value: `item-${index + 1}`,
+      label: `Item ${index + 1}`,
+    }));
     render(<Harness options={many} initial={['item-2500']} />);
     const input = open();
     expect(rows().length).toBeGreaterThan(10);
@@ -333,5 +439,26 @@ describe('ValuePicker', () => {
     expect(active()).toBe('Item 1');
     fireEvent.change(input, { target: { value: 'item 4999' } });
     expect(labels()).toEqual(['Item 4999']);
+  });
+});
+
+describe('the second line of an option', () => {
+  it('is in the code face, but where the option says that it is words, its reason too', () => {
+    render(
+      <Harness
+        options={[
+          { value: 'a', label: 'Alpha', description: 'account-1' },
+          { value: 'b', label: 'Beta', description: 'Accounts', mono: false },
+          { value: 'c', label: 'Gamma', disabledReason: 'Already in it', mono: false },
+        ]}
+      />,
+    );
+    open();
+    const face = (text: string) => screen.getByText(text).getAttribute('data-ov-face');
+    expect([face('account-1'), face('Accounts'), face('Already in it')]).toEqual([
+      null,
+      'ui',
+      'ui',
+    ]);
   });
 });

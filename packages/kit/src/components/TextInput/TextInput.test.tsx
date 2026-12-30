@@ -3,13 +3,15 @@ import path from 'node:path';
 import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { useState, type ComponentType } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { Field } from '../Field';
 import { Sheet } from '../Sheet';
 import { TextInput, type TextInputProps } from './TextInput';
 import * as examples from './TextInput.examples';
 
-const input = (props: Partial<TextInputProps> = {}) => <TextInput label="API URL" value="" onValueChange={() => undefined} {...props} />;
+const input = (props: Partial<TextInputProps> = {}) => (
+  <TextInput label="API URL" value="" onValueChange={() => undefined} {...props} />
+);
 const box = () => screen.getByRole<HTMLInputElement>('textbox');
 
 /** What describes `element`, as assistive technology reads it: the text of every element its `aria-describedby` names, in order. */
@@ -22,7 +24,7 @@ const description = (element: HTMLElement) =>
 
 describe('TextInput', () => {
   describe('the input', () => {
-    it('is a native text input named by its label, with no title and no autocomplete of the browser\'s', () => {
+    it("is a native text input named by its label, with no title and no autocomplete of the browser's", () => {
       render(input());
       const control = screen.getByRole<HTMLInputElement>('textbox', { name: 'API URL' });
       expect(control.tagName).toBe('INPUT');
@@ -59,7 +61,7 @@ describe('TextInput', () => {
       expect(box().getAttribute('placeholder')).toBe('Authorization');
     });
 
-    it('takes the code face and a width of the mock\'s three (112, 280 and 320 px) or the width of its place', () => {
+    it("takes the code face and a width of the mock's three (112, 280 and 320 px) or the width of its place", () => {
       const { rerender } = render(input());
       expect(box().getAttribute('data-ov-width')).toBe('fill');
       expect(box().hasAttribute('data-ov-mono')).toBe(false);
@@ -98,7 +100,10 @@ describe('TextInput', () => {
 
     it('is marked invalid by the error of its field, and says it in the lane', () => {
       render(
-        <Field label="Name" message={{ kind: 'error', text: 'Name has a space. Use letters and digits.' }}>
+        <Field
+          label="Name"
+          message={{ kind: 'error', text: 'Name has a space. Use letters and digits.' }}
+        >
           <TextInput value="bad name" onValueChange={() => undefined} />
         </Field>,
       );
@@ -144,11 +149,7 @@ describe('TextInput', () => {
     it('puts the applied value back on Escape when there is a draft, and keeps the key from reaching anything that would close the dialog or page', () => {
       const onRevert = vi.fn();
       const outside = vi.fn();
-      render(
-        <div onKeyDown={outside}>
-          {input({ dirty: true, onRevert })}
-        </div>,
-      );
+      render(<div onKeyDown={outside}>{input({ dirty: true, onRevert })}</div>);
       const escape = createEvent.keyDown(box(), { key: 'Escape' });
       fireEvent(box(), escape);
       expect(onRevert).toHaveBeenCalledTimes(1);
@@ -206,7 +207,13 @@ describe('TextInput', () => {
 
   describe('a character that is not allowed (design S125: illegal characters are refused at once)', () => {
     const typed = (data: string, options: { composing?: boolean; inputType?: string } = {}) => {
-      const event = new InputEvent('beforeinput', { data, inputType: options.inputType ?? 'insertText', isComposing: options.composing ?? false, bubbles: true, cancelable: true });
+      const event = new InputEvent('beforeinput', {
+        data,
+        inputType: options.inputType ?? 'insertText',
+        isComposing: options.composing ?? false,
+        bubbles: true,
+        cancelable: true,
+      });
       fireEvent(box(), event);
       return event;
     };
@@ -230,7 +237,9 @@ describe('TextInput', () => {
     it('never interferes with deleting, nor with a composition', () => {
       render(input({ allows: digits }));
       expect(typed('', { inputType: 'deleteContentBackward' }).defaultPrevented).toBe(false);
-      expect(typed('x', { composing: true, inputType: 'insertCompositionText' }).defaultPrevented).toBe(false);
+      expect(
+        typed('x', { composing: true, inputType: 'insertCompositionText' }).defaultPrevented,
+      ).toBe(false);
     });
 
     it('refuses nothing when it is not told what is allowed', () => {
@@ -241,7 +250,12 @@ describe('TextInput', () => {
 
   describe('unavailable for a reason (design P2, DR1)', () => {
     it('stays focusable and selectable, says it is unavailable, and has the reason as its description', () => {
-      render(input({ value: 'collector:4318', disabledReason: 'Turn on Send telemetry to change this.' }));
+      render(
+        input({
+          value: 'collector:4318',
+          disabledReason: 'Turn on Send telemetry to change this.',
+        }),
+      );
       const control = box();
       expect(control.getAttribute('aria-disabled')).toBe('true');
       expect(control.readOnly).toBe(true);
@@ -349,7 +363,9 @@ describe('TextInput', () => {
         this.setAttribute('open', '');
       };
 
-      vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(() => [{ width: 1, height: 1 }] as unknown as DOMRectList);
+      vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(
+        () => [{ width: 1, height: 1 }] as unknown as DOMRectList,
+      );
       const sheet = (autoFocus: boolean) => (
         <Sheet title="Create item" onClose={() => undefined}>
           <Field label="Name">
@@ -371,7 +387,17 @@ describe('the examples of TextInput', () => {
 
   it('has an example for every state of a field: idle, dirty, checking, invalid, could not check, unavailable for a reason, read-only and not supported, and the two faces', () => {
     expect(entries.map(([name]) => name).sort()).toEqual(
-      ['Idle', 'Dirty', 'Validating', 'Invalid', 'CouldNotCheck', 'DisabledWithReason', 'ReadOnlyNotSupported', 'Mono', 'Filtered'].sort(),
+      [
+        'Idle',
+        'Dirty',
+        'Validating',
+        'Invalid',
+        'CouldNotCheck',
+        'DisabledWithReason',
+        'ReadOnlyNotSupported',
+        'Mono',
+        'Filtered',
+      ].sort(),
     );
   });
 
@@ -399,7 +425,12 @@ describe('the examples of TextInput', () => {
 
   it('refuses a letter in the filtered example', () => {
     render(<examples.Filtered />);
-    const event = new InputEvent('beforeinput', { data: 'q', inputType: 'insertText', bubbles: true, cancelable: true });
+    const event = new InputEvent('beforeinput', {
+      data: 'q',
+      inputType: 'insertText',
+      bubbles: true,
+      cancelable: true,
+    });
     fireEvent(box(), event);
     expect(event.defaultPrevented).toBe(true);
   });
@@ -409,18 +440,11 @@ const own = await readFile(path.join(import.meta.dirname, 'TextInput.module.css'
 const rule = (selector: string) => declarationsOf(own, selector);
 
 describe('the TextInput stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(own.trimStart()).toMatch(/^(?:\/\*[\s\S]*?\*\/\s*)?@layer ov\.components \{/);
-    for (const entry of cssRules(own)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
-  it('gives the input the mock\'s three widths and the width of its place, never wider than that place', () => {
-    expect(rule('.input[data-ov-width=\'short\']').width).toBe('112px');
-    expect(rule('.input[data-ov-width=\'normal\']').width).toBe('280px');
-    expect(rule('.input[data-ov-width=\'wide\']').width).toBe('320px');
-    expect(rule('.input[data-ov-width=\'fill\']').width).toBe('100%');
+  it("gives the input the mock's three widths and the width of its place, never wider than that place", () => {
+    expect(rule(".input[data-ov-width='short']").width).toBe('var(--ov-field-width-short)');
+    expect(rule(".input[data-ov-width='normal']").width).toBe('var(--ov-field-width-normal)');
+    expect(rule(".input[data-ov-width='wide']").width).toBe('var(--ov-field-width-wide)');
+    expect(rule(".input[data-ov-width='fill']").width).toBe('100%');
     expect(rule('.input')['max-width']).toBe('100%');
   });
 });

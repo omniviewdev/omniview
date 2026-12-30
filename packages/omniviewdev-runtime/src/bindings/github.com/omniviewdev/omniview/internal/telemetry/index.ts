@@ -5,3 +5,11 @@ import * as TelemetryBinding from "./telemetrybinding.js";
 export {
     TelemetryBinding
 };
+
+export {
+    ConsentSheetState,
+    LevelState,
+    Ping,
+    Sharing,
+    WebviewNotice
+} from "./models.js";

@@ -23,6 +23,8 @@
 //
 // A cold index says "not yet known" and never "no links". Each type of each connection that bears keys has a [TypeState]: cold (followed, and nothing listed yet), listing, indexed
 // (with the time of the last list that ended, and whether it was exhaustive) or failed (the last list failed, or the source lost its place: what is held is the last that was seen).
+// What was seen may be read once a list ended ([TypeState.Shown]), also while the type is listed again or after a list that failed or was not whole; only a type that is [TypeState.Complete] is said to have no more.
+// A whole list lets go of all that it did not name, and any other of nothing. What no list and no update names again does not stay for ever: the host lets go of it after a time ([Index.Settle]).
 // The state of a type that the index holds nothing of is the state of a type whose links are not known. A type that was left out for want of room says how many of its resources
 // were, since it was last listed: the index is bounded, per connection and in all, in resources and in bytes (see [Limits]), and what it leaves out it counts and never hides.
 //

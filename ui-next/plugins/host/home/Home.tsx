@@ -1,0 +1,594 @@
+import {
+  Avatar,
+  BrandMark,
+  Button,
+  Icon,
+  Line,
+  RovingGroup,
+  SectionCard,
+  Stack,
+  Text,
+  tip,
+  menuTrigger,
+  type DataColor,
+  type IconName,
+  type KindTileTone,
+  type StatusRole,
+  type IdentityRef,
+} from '@omniviewdev/kit';
+import {
+  memo,
+  type FocusEvent,
+  type KeyboardEvent,
+  type RefObject,
+  useLayoutEffect,
+  useRef,
+} from 'react';
+import type { ModifierEvent } from '../../../shell';
+import { AddPlugin } from '../pages/AddPlugin';
+import { CutName } from '../../../shell/CutName';
+import type { HomeModel } from './homeModel';
+import { asOfWords } from './asOf';
+import { Cancel } from './Cancel';
+import { EnvironmentMark } from './EnvironmentMark';
+import { HomeList } from './HomeList';
+import { saidOf } from './homeRows';
+import { StateOf } from './StateOf';
+import { PartsColumn, useRoom, useStanding, type HomePart } from './parts';
+import type { Environment, HomeLook, SaidAsk } from '../../../shell/organization/types';
+import styles from './Home.module.css';
+
+// The Home page: every connection in one list, under the folders or the apps (`HomeList.tsx`), and beside it the parts (`parts.tsx`): what needs an answer, the connections opened last, the plugins you can open, and under them what was left open and what resolved. The host says
+// what there is and in what order (`organization/types.ts`); a part with nothing in it is not drawn.
+//
+// It draws what it is given: plain data in, what was chosen out. It reads no store of its own (its connections' tiles follow the window's visual store through the kit's `Avatar`) and knows no plugin; the host makes the rows (`homeModel.ts`), owns the menu a row opens, and does what a choice means (`homePage.tsx`).
+//
+// WHAT IT COSTS, counted by `Home.test.tsx` and never by the clock: a store that changes one connection draws that connection's row and no other, because a row is `memo`ised on plain data that is the same object for as long as the connection is the same
+// (`homeModel.ts` keeps it so) and on handlers that the host keeps the same. The one thing in it that listens is the tile, which follows the window's visual store for its own connection's key (`Avatar`).
+
+/** One plugin the page offers: what it is called, its glyph and colour, and a word when it cannot open to its page. */
+export type HomeEntry = {
+  readonly id: string;
+  readonly label: string;
+  readonly icon: IconName;
+  readonly tone: KindTileTone;
+  /** The brand the plugin is the product of: its mark is the tile's, in place of the glyph. */
+  readonly brand?: string | undefined;
+  /** "Loading", "Did not load", "Stopped" or "Starting again": the plugin opens, to a page that says so (ch16 S65, degraded). Absent for a plugin that is ready. */
+  readonly state: string | undefined;
+};
+
+/** One connection of a plugin, as a row: plain data, so that a row that has not changed is the same object and is not drawn again. */
+export type HomeConnectionRow = {
+  /** The identity of the record: its plugin and the plugin's key for it, made once and never drawn. The row's key in a list, and the context key of its menu (a record, not an element). */
+  readonly id: string;
+  readonly plugin: string;
+  /** The plugin's id for the connection: what `onOpenConnection` hands back. Never drawn. */
+  readonly key: string;
+  /** The name of its app: said before the detail where the connections of several apps stand together. */
+  readonly app: string;
+  /** What a person reads: its label. */
+  readonly name: string;
+  /** The name it was given, which is what Copy name copies. Absent: `name`. */
+  readonly given?: string | undefined;
+  /** The plugin's own secondary text for the connection (a provider, a region), one line. Absent: none. */
+  readonly detail?: string | undefined;
+  /** The connection's identity: its tile, which follows the window's visual store. */
+  readonly identity: IdentityRef;
+  /** The state's role and the host's word for it: the glyph and the word of the kit's `Status`. */
+  readonly role: StatusRole;
+  readonly word: string;
+  /** Why the last start failed, in one line the host made safe to show. It takes the second line from `detail`. Absent: nothing to say. */
+  readonly reason?: string | undefined;
+  /** A start is under way: the row says so, and is not started again. */
+  readonly busy?: boolean | undefined;
+  /** It can be disconnected (`canDisconnect`): its menu offers it. */
+  readonly runs?: boolean | undefined;
+  /** Its login was refused, or is not done yet: what the button beside the row says. It signs in, and opens nothing. */
+  readonly signIn?: string | undefined;
+  /** Its environment. A label: nothing asks or blocks because of it. */
+  readonly environment?: Environment | undefined;
+  /** It cannot be opened now, and `word` says why. */
+  readonly closed?: boolean | undefined;
+  /** It can be taken off Home: its app does not list it. */
+  readonly removable?: boolean | undefined;
+  readonly favourite?: boolean | undefined;
+  /** When a person opened it last, in words. */
+  readonly opened?: string | undefined;
+};
+
+/** A list of connections in the host's order. `waiting` and `unlisted` count those of which nobody knows the name: their app has not listed them yet, or does not. */
+export type HomeShelf = {
+  readonly rows: readonly HomeConnectionRow[];
+  readonly waiting: number;
+  readonly unlisted: number;
+  /** Its heading is closed. */
+  readonly closed?: boolean | undefined;
+};
+
+/** A folder. `count` is how many connections are in it, and absent where nobody knows. `note` says what is not known of its rule. */
+export type HomeFolder = HomeShelf & {
+  /** The host's id of it, or one that is made for a folder that an app keeps. */
+  readonly key: string;
+  /** The app that keeps the folder itself: nothing is changed of it here. */
+  readonly keeper?: { readonly plugin: string; readonly name: string } | undefined;
+  /** The folder that it stands in. */
+  readonly parent?: string | undefined;
+  readonly name: string;
+  readonly colour?: DataColor | undefined;
+  readonly icon: IconName;
+  readonly count?: number | undefined;
+  readonly note?: string | undefined;
+  /** A rule adds connections to it. */
+  readonly ruled?: boolean | undefined;
+  /** The person wrote a note on it. */
+  readonly noted?: boolean | undefined;
+};
+
+/** The connections of one plugin: those that are listed, and then those that are not and that the person marked. */
+export type HomeConnectionGroup = HomeShelf & {
+  readonly plugin: string;
+  /** The plugin's name: the label of the group while there are several. */
+  readonly label: string;
+  /** Whether the plugin's name stands over its rows: when more than one plugin has a connection, counted in the host's whole list and not in what a query left. */
+  readonly named: boolean;
+};
+
+/** What the page tells a person who cannot see it, politely. A sentence told twice in a row has two serials, so that it is said twice. */
+export type HomeAnnouncement = { readonly serial: number; readonly text: string };
+
+export type HomeProps = {
+  /** The plugins that can be opened, in the order to show them. */
+  readonly entries: readonly HomeEntry[];
+  /** The blocks of the page. One with nothing in it is not drawn. */
+  readonly model: Pick<
+    HomeModel,
+    'by' | 'asks' | 'favourites' | 'folders' | 'loose' | 'recent' | 'groups' | 'notes'
+  >;
+  /**
+   * What the host knows of the connections: `loading` while it has not read them yet (the section says so, and is busy), `failed` when it could not (the section says so and offers a Retry); the rows, when there are any, stay.
+   * `ready` otherwise, and `absent` in a window that has none, which then has no list.
+   */
+  readonly connections: 'loading' | 'ready' | 'failed' | 'absent';
+  /** The names of the plugins whose first list is still being read: the section says so beside what it has, and the page does not wait for them. */
+  readonly reading?: string | undefined;
+  /** The window has no tab: the page says so above everything else. */
+  readonly empty: boolean;
+  /**
+   * The menu a connection's row opens (the id `useMenu` gave the host's definition): each row is made a context trigger of it, keyed by its record, so a right click, the Menu key and Shift+F10 open it. Absent: the rows have none. The page
+   * draws no menu and decides nothing of what is in it.
+   */
+  readonly menu?: string | undefined;
+  /** The menu of the page as a whole. Absent: it offers nothing. */
+  readonly pageMenu?: string | undefined;
+  /** The person chose what the connections are grouped by, or closed or opened a heading. */
+  readonly onLook: (look: HomeLook) => void;
+  /** The person asked for the note of a folder. */
+  readonly onNote?: ((folder: HomeFolder) => void) | undefined;
+  /** What to say politely to a person who cannot see the page (the host's "Copied <name>"). Absent: nothing was said. */
+  readonly announcement?: HomeAnnouncement | undefined;
+  /** A plugin was chosen: its id, and the click or key that chose it (the open model reads its modifiers). */
+  readonly onOpenPlugin: (id: string, event: ModifierEvent | undefined) => void;
+  /** No plugin is installed: the page says so, with the way to one. Absent: one is, or it is not known yet. */
+  readonly onAddPlugin?: (() => void) | undefined;
+  /** A connection was chosen, its plugin and its key, and the click or key that chose it. A failed one is chosen again the same way: that is its retry. The host keeps this function the same between renders, or every row is drawn again. */
+  readonly onOpenConnection: (
+    plugin: string,
+    key: string,
+    event: ModifierEvent | undefined,
+  ) => void;
+  /** The connections could not be read and the person asked again. */
+  readonly onRetry: () => void;
+  /** The host cannot say what the person organized. */
+  readonly unread?: boolean | undefined;
+  /** Asks the host again for it. */
+  readonly onReadAgain?: (() => void) | undefined;
+  /** The person knows of a loss, by its number. */
+  readonly onConfirm?: ((noted: number) => void) | undefined;
+  /** The host's parts that come after the page is drawn: what was left open and what resolved. They stand last, so that nothing that is there leaves its place. */
+  readonly late?: readonly HomePart[] | undefined;
+  /** Signs in to a connection whose login was refused, its plugin and its key. Absent: no row offers it. */
+  readonly onSignIn?: ((plugin: string, key: string) => void) | undefined;
+  /** The button beside a connection whose start is under way. Absent: no row has it. */
+  readonly onCancel?: ((plugin: string, key: string) => void) | undefined;
+};
+
+/** What a row that is given no menu is made a trigger by: nothing. */
+const NO_TRIGGER = {};
+
+type PluginsProps = {
+  readonly entries: readonly HomeEntry[];
+  readonly onOpen: HomeProps['onOpenPlugin'];
+};
+
+/** The plugins that can be opened: one native button each, in a roving list (one Tab stop, the arrows, Home and End move the focus). The state word, when there is one, follows the name on its baseline. */
+const Plugins = memo(function Plugins({ entries, onOpen }: PluginsProps) {
+  return (
+    <section aria-label="Plugins you can open">
+      <SectionCard title="Plugins you can open">
+        <RovingGroup label="Plugins you can open" kind="column" gap={2}>
+          {entries.map((entry) => (
+            <button
+              key={entry.id}
+              type="button"
+              className={styles.row}
+              data-home-part="plugin"
+              onClick={(event) => {
+                onOpen(entry.id, event);
+              }}
+            >
+              <BrandMark brand={entry.brand} icon={entry.icon} tone={entry.tone} />
+              <Line gap={8}>
+                <Text variant="title">{entry.label}</Text>
+                {entry.state === undefined ? null : (
+                  <Text variant="caption" tone="muted">
+                    {entry.state}
+                  </Text>
+                )}
+              </Line>
+              <Icon name="chevron-right" />
+            </button>
+          ))}
+        </RovingGroup>
+      </SectionCard>
+    </section>
+  );
+});
+
+type RowProps = {
+  readonly row: HomeConnectionRow;
+  readonly onSignIn: HomeProps['onSignIn'];
+  readonly onCancel: HomeProps['onCancel'];
+  readonly menu: string | undefined;
+  readonly onOpen: HomeProps['onOpenConnection'];
+};
+
+/**
+ * One connection: ONE native button, never an interactive element inside another (the mock's `H.listrow`, core.js:1092): its tile, the name in the title weight with the word of its environment beside it and the plugin's secondary text under it in the
+ * muted caption (the host's reason for the last failed start takes that line), and the state at the end. Both lines are one line and give way to the state, which never shrinks; a line that is cut says its whole text when it is pointed at (`data-ov-clip`).
+ * The row is named by its text, the spaces between its parts standing where a flex container draws none. A start under way is `aria-busy`, and a press on it does nothing; neither does one on a connection that cannot be opened now, which says so, and has its menu all the same. With a menu it is a
+ * context trigger of it, by its record.
+ *
+ * It is `memo`ised, and it is a function of its props alone: no hook of its own. It is drawn again only when its row is another object, which the host makes it only when the connection changed, or when its handlers or menu changed.
+ */
+const ConnectionRow = memo(function ConnectionRow({
+  row,
+  menu,
+  onOpen,
+  onSignIn,
+  onCancel,
+}: RowProps) {
+  const busy = row.busy === true;
+  const closed = row.closed === true;
+  const secondary = [row.app, saidOf(row)].filter(Boolean).join(' · ');
+  const nameLine = (
+    /* A name that another connection has too: the host's label says which this is at its end, so it is cut in its middle, and said whole when pointed at. */
+    <span
+      className={styles.line}
+      data-home-part="name"
+      data-ov-clip=""
+      {...(row.given === undefined ? {} : tip(row.name))}
+    >
+      {row.given === undefined ? (
+        <Text variant="title" tone={closed ? 'muted' : undefined}>
+          {row.name}
+        </Text>
+      ) : (
+        <CutName text={row.name} variant="title" tone={closed ? 'muted' : undefined} />
+      )}
+    </span>
+  );
+  const opens = (
+    <button
+      type="button"
+      className={styles.row}
+      aria-busy={busy ? 'true' : undefined}
+      aria-disabled={closed ? 'true' : undefined}
+      data-home-part="connection"
+      data-home-plugin={row.plugin}
+      {...(menu === undefined
+        ? NO_TRIGGER
+        : { ...menuTrigger(menu, row.id, 'context'), 'data-ov-menu-label': `${row.name} actions` })}
+      onClick={(event) => {
+        // A start under way is not started again: the row's state says so, in the host's words.
+        if (!busy && !closed) {
+          onOpen(row.plugin, row.key, event);
+        }
+      }}
+    >
+      <Avatar identity={row.identity} size={20} />
+      <span className={styles.text}>
+        {row.environment === undefined ? (
+          nameLine
+        ) : (
+          <span className={styles.name}>
+            {nameLine} <EnvironmentMark environment={row.environment} />
+          </span>
+        )}{' '}
+        <span className={styles.line} data-ov-clip="">
+          <Text variant="caption" tone="muted">
+            {secondary}
+          </Text>
+        </span>
+      </span>{' '}
+      <span className={styles.whole}>
+        <StateOf row={row} />
+      </span>
+    </button>
+  );
+  // A button cannot hold another, so it stands beside the row. The row stays the same element whether it has one or not, and keeps the focus.
+  return (
+    <div className={row.signIn !== undefined || busy ? styles.signIn : undefined}>
+      {opens}
+      {row.signIn === undefined || onSignIn === undefined ? null : (
+        <Button
+          size="compact"
+          description={row.name}
+          onClick={() => {
+            onSignIn(row.plugin, row.key);
+          }}
+        >
+          {row.signIn}
+        </Button>
+      )}
+      {busy && onCancel !== undefined ? (
+        <Cancel
+          name={row.name}
+          onCancel={() => {
+            onCancel(row.plugin, row.key);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+});
+
+/** What was lost, and what the person's word does. */
+function askWords({ state, asOf }: SaidAsk): { readonly text: string; readonly answer: string } {
+  if (state === 'recovered') {
+    const when = asOfWords(asOf, new Date());
+    return {
+      text:
+        when === undefined
+          ? 'What you organized comes from an older copy. Later changes are lost.'
+          : `What you organized comes from a copy of ${when}. Later changes are lost.`,
+      answer: 'Keep this copy',
+    };
+  }
+
+  return {
+    text:
+      state === 'lost'
+        ? 'What you organized could not be read. The damaged file is kept.'
+        : 'What you organized in the other channel was not copied to this one.',
+    answer: 'Dismiss',
+  };
+}
+
+/** What needs an answer of the person, each with its one answer. */
+function Asks({
+  asks,
+  onConfirm,
+}: Pick<HomeProps['model'], 'asks'> & Pick<HomeProps, 'onConfirm'>) {
+  return (
+    <section aria-label="Needs an answer">
+      <SectionCard title="Needs an answer">
+        {asks.map((ask) => {
+          const { text, answer } = askWords(ask);
+          return (
+            <div key={ask.noted} className={styles.ask}>
+              <Text as="p">{text}</Text>
+              <Button
+                size="compact"
+                onClick={() => {
+                  onConfirm?.(ask.noted);
+                }}
+              >
+                {answer}
+              </Button>
+            </div>
+          );
+        })}
+      </SectionCard>
+    </section>
+  );
+}
+
+/** What could not be read of what the person organized. */
+function Notes({
+  notes,
+  unread,
+  onReadAgain,
+}: Pick<HomeProps['model'], 'notes'> & Pick<HomeProps, 'unread' | 'onReadAgain'>) {
+  return notes.length === 0 && unread !== true ? null : (
+    <div className={styles.notes} data-home-part="notes">
+      {notes.map((note) => (
+        <Text key={note} as="p" variant="caption" tone="muted">
+          {note}
+        </Text>
+      ))}
+      {unread === true ? (
+        <Stack gap={8} align="start">
+          <Text as="p" variant="caption" tone="muted">
+            What you organized can&apos;t be read.
+          </Text>
+          <Button icon="rotate-cw" onClick={onReadAgain}>
+            Read again
+          </Button>
+        </Stack>
+      ) : null}
+    </div>
+  );
+}
+
+const FIELD = '[data-page-entry]';
+
+/** A printable character typed on a connection or a heading goes to the field, and so does a Backspace, which is where they were meant to go: the focus moves there during the key's own event, so the browser enters the character in the field. Space is the row's
+ * own, a chord is somebody's shortcut, and a key that is not a character (an arrow, Enter, Tab) is the list's. */
+function typeIntoField(event: KeyboardEvent<HTMLElement>): void {
+  if (
+    event.defaultPrevented ||
+    event.nativeEvent.isComposing ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    event.key === ' ' ||
+    !([...event.key].length === 1 || event.key === 'Backspace')
+  ) {
+    return;
+  }
+
+  if (
+    event.target instanceof Element &&
+    event.target.matches('[data-home-part="connection"], tr')
+  ) {
+    event.currentTarget.querySelector<HTMLElement>(FIELD)?.focus();
+  }
+}
+
+/** What had the focus may leave the page with it, and nothing beside it took it: it goes to the field then, and never to the top of the window. The table keeps it in itself while it has a row. */
+function useKeptFocus(
+  page: RefObject<HTMLElement | null>,
+): (event: FocusEvent<HTMLElement>) => void {
+  const kept = useRef<HTMLElement>(undefined);
+  useLayoutEffect(() => {
+    if (kept.current?.isConnected === false) {
+      kept.current = undefined;
+      if (document.activeElement === document.body) {
+        page.current?.querySelector<HTMLElement>(FIELD)?.focus();
+      }
+    }
+  });
+  return (event) => {
+    kept.current = event.target;
+  };
+}
+
+/**
+ * The Home page: the list of every connection, and beside it, where there is room, the parts that say what was done last and what waits. Its title is for assistive technology: the tab and the window say it to the eye.
+ */
+export function Home({
+  entries,
+  model,
+  empty,
+  menu,
+  announcement,
+  onOpenPlugin,
+  onAddPlugin,
+  onOpenConnection,
+  onSignIn,
+  onCancel,
+  unread,
+  onReadAgain,
+  onConfirm,
+  late = [],
+  ...list
+}: HomeProps) {
+  const page = useRef<HTMLDivElement>(null);
+  const keepFocus = useKeptFocus(page);
+  const { wide, gone, scale } = useRoom(page);
+  const { asks, recent, notes } = model;
+  const row = { menu, onOpen: onOpenConnection, onSignIn, onCancel };
+  // One that comes late stands after those that are there: what a person is about to press keeps its place.
+  const parts = useStanding([
+    ...(asks.length === 0
+      ? []
+      : [
+          {
+            id: 'host/asks',
+            title: 'Needs an answer',
+            count: asks.length,
+            body: <Asks asks={asks} onConfirm={onConfirm} />,
+          },
+        ]),
+    ...(recent.length === 0
+      ? []
+      : [
+          {
+            id: 'host/recent',
+            title: 'Recent',
+            body: (
+              <section aria-label="Recent">
+                <SectionCard title="Recent">
+                  <RovingGroup label="Recent connections" kind="column" gap={2}>
+                    {recent.map((one) => (
+                      <ConnectionRow key={one.id} row={one} {...row} />
+                    ))}
+                  </RovingGroup>
+                </SectionCard>
+              </section>
+            ),
+          },
+        ]),
+    ...(entries.length === 0
+      ? []
+      : [
+          {
+            id: 'host/plugins',
+            title: 'Plugins you can open',
+            face: 'Plugins',
+            body: <Plugins entries={entries} onOpen={onOpenPlugin} />,
+          },
+        ]),
+    ...late,
+  ]);
+  const isListed = list.connections !== 'absent';
+  const aside = wide && isListed && parts.length > 0;
+  return (
+    <section
+      ref={page}
+      className={styles.home}
+      aria-label="Home"
+      data-home-part="page"
+      onKeyDown={typeIntoField}
+      onFocus={keepFocus}
+    >
+      <h1 className={styles.said} tabIndex={-1}>
+        Home
+      </h1>
+      {empty ? (
+        <Text as="p" tone="muted">
+          No tabs are open.
+        </Text>
+      ) : null}
+      {onAddPlugin === undefined ? null : <AddPlugin onBrowse={onAddPlugin} />}
+      <div className={styles.grid} data-aside={aside ? '' : undefined}>
+        <div className={styles.main} data-home-part="main">
+          {isListed ? (
+            <HomeList
+              model={model}
+              gone={gone}
+              scale={scale}
+              menu={menu}
+              parts={wide ? NO_PARTS : parts}
+              onOpenPlugin={onOpenPlugin}
+              onOpenConnection={onOpenConnection}
+              onSignIn={onSignIn}
+              onCancel={onCancel}
+              {...list}
+            />
+          ) : (
+            <PartsColumn parts={parts} />
+          )}
+          <Notes notes={notes} unread={unread} onReadAgain={onReadAgain} />
+        </div>
+        {aside ? (
+          <div className={styles.side} data-home-part="side">
+            <PartsColumn parts={parts} />
+          </div>
+        ) : null}
+      </div>
+      {/* The page's one live region: there from the first render and empty until something is told (one that appears with its text is not reliably announced). It carries `aria-live` and no role, so that a page that has a status of its own is found by that role; a sentence told twice in a row is two nodes. */}
+      <div
+        className={styles.said}
+        aria-live="polite"
+        aria-atomic="true"
+        data-home-part="announcement"
+      >
+        <span key={announcement?.serial}>{announcement?.text}</span>
+      </div>
+    </section>
+  );
+}
+
+const NO_PARTS: readonly HomePart[] = [];

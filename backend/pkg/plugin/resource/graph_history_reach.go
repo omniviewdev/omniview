@@ -8,6 +8,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -20,6 +21,14 @@ func (g *GraphIngest) connection(pluginID, connection string) *ingestConnection 
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.connections[ingestConnectionKey{pluginID: pluginID, connection: connection}]
+}
+
+// currentPlan returns the plan that the connection decided last, and whether it was made from the catalog in force: the two are read together, so that a plan that is outdated is not taken
+// for the current one.
+func (c *ingestConnection) currentPlan() (ingestPlan, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.plan, c.plan.revision != "" && !c.outdated
 }
 
 // decided returns what the connection decided last, and the sources that follow its types.
@@ -38,7 +47,28 @@ func (g *GraphIngest) ValidateReference(ctx context.Context, pluginID string, ro
 	if g == nil || g.ctrl == nil {
 		return noGraphHistoryError()
 	}
+	if principalOf(ctx).Kind() == invocation.KindPlugin {
+		// A plugin reads only observed resources. Let the hub refuse the
+		// absent population (or keep a watch quiet) without a catalog RPC.
+		held := g.connection(pluginID, route.Connection)
+		if held == nil || !g.observesType(held, reference.Address.Type) {
+			return nil
+		}
+	}
 	return g.ctrl.validateBoundReference(ctx, pluginID, route, reference)
+}
+
+// observesType is the single-source counterpart of observedBy. Looking up a
+// reference must not clone and sort every source of its connection.
+func (g *GraphIngest) observesType(held *ingestConnection, typ string) bool {
+	held.mu.Lock()
+	source, outdated := held.sources[typ], held.outdated
+	held.mu.Unlock()
+	if source == nil || outdated || g.clearing(source.env) {
+		return false
+	}
+	_, observing := source.observing()
+	return observing
 }
 
 // ingestReached is a type of a connection that one of its sources observes now, and the scopes it listed.
@@ -122,8 +152,9 @@ func (g *GraphIngest) recording(pluginID, connection string) *GraphHistoryRecord
 	for _, t := range plan.types {
 		state := GraphHistoryTypeStarting
 		var older *GraphHistoryOlderDetails
-		// A type whose history is being cleared is not recorded and not read, whatever its source still does.
-		if source := sources[t.typ]; source != nil && !g.clearing(handles[t.typ]) {
+		// A type whose history is being cleared is not recorded and not read, whatever its source still does. A source that was told to end says nothing of its type: the next
+		// decision starts another.
+		if source := sources[t.typ]; source != nil && source.ctx.Err() == nil && !g.clearing(handles[t.typ]) {
 			state = source.status()
 			// What the history holds of a type that other connections recorded is told only to a connection that observes the type
 			// itself: the older details are of the history, and a connection that cannot read the type learns nothing of them.

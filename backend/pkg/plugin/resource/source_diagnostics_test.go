@@ -3,7 +3,6 @@ package resource
 import (
 	"testing"
 	"testing/synctest"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -45,21 +44,21 @@ func TestTheCountersSampleTheUpstreamsByAudienceTheirReadersAndTheLingeringOnesA
 		require.Zero(t, state.HeldBytes, "everything that was given to a window was told")
 		require.Zero(t, state.Dropped)
 
-		// The windows leave. The person's upstream follows its source and holds its rows, so it lingers for a reader that returns; the agent's stays, for its reader.
+		// The windows leave. The person's upstream follows its source and holds its rows, so it stays for a reader that returns; the agent's stays, for its reader.
 		require.NoError(t, rig.ctrl.closeView(actx, "p1", viewA.ViewID))
 		require.NoError(t, rig.ctrl.closeView(bctx, "p1", viewB.ViewID))
 		synctest.Wait()
 		state = rig.ctrl.sources.viewState()
 		require.Equal(t, map[string]int64{"agent": 1}, state.Upstreams)
-		require.Equal(t, map[string]int64{"person": 1}, state.Lingering, "lingering upstreams, by audience")
+		require.Equal(t, map[string]int64{"person": 1}, state.Lingering, "idle upstreams, by audience")
 		require.EqualValues(t, 1, state.Readers)
 		require.EqualValues(t, 1, state.MostReaders)
 
 		require.NoError(t, rig.ctrl.closeView(agentCtx, "p1", viewAgent.ViewID))
-		time.Sleep(sourceSessionLinger)
+		keepNoneIdle(rig.ctrl)
 		synctest.Wait()
 		state = rig.ctrl.sources.viewState()
-		require.Empty(t, state.Upstreams, "after the linger, and 5 s, no upstream is left")
+		require.Empty(t, state.Upstreams, "when the host needs the memory no upstream is left")
 		require.Empty(t, state.Lingering)
 		require.Zero(t, state.Readers)
 	})

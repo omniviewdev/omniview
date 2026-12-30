@@ -1,34 +1,57 @@
-/* Scope shares the window header with the tab strip. The group uses its contents' width up to a ceiling, never a reserved track: half of the header, 640 px at most, which holds a connection's face, a face of 24 characters and a cue of 40 with room to spare at 1280 px.
-   When the ceiling is reached the cue gives its text up first, then long names truncate before the tabs lose their room. Extra faces can scroll horizontally without shrinking their glyphs or picker targets. */
+/* Scope sits in the window header's scope track (`TopRow.module.css`), a size the window gives it and the page cannot change. The group uses its contents' width up to the track, at the track's end.
+   When the track is full the cue goes first, whole, then the other faces give way, and the connection's name last: the tabs never lose their room to the faces. A name is cut in its middle (`CutName`). Extra faces can scroll horizontally without shrinking their glyphs or picker targets. */
 @layer ov.shell {
+  /* A height that shows one line: a cue that does not fit beside the faces goes to a line below it, and the faces end the first. */
   .lane {
     /* stylelint-disable-next-line property-disallowed-list -- scope pickers and their popovers must not drag the native window */
     --wails-draggable: no-drag;
+    display: flex;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    justify-content: flex-end;
+    column-gap: var(--ov-spacing-8);
+    box-sizing: border-box;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    block-size: 100%;
+    overflow: clip;
+    /* What a cue leaves empty is the track's, which drags the window. */
+    pointer-events: none;
+  }
+
+  .faces {
+    /* Each face has the width of its content, 320 px at most, and who gives way is said by the shrink factors, five orders apart: a face down to its floor (its glyphs and 18 px of its value) before the connection. */
     display: flex;
     flex: 0 1 auto;
     align-items: center;
     gap: var(--ov-spacing-8);
     box-sizing: border-box;
     min-inline-size: 0;
-    max-inline-size: min(50%, 640px);
+    max-inline-size: 100%;
     block-size: 100%;
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior-x: contain;
     scrollbar-width: none;
+    pointer-events: auto;
   }
 
-  .lane::-webkit-scrollbar {
+  .faces::-webkit-scrollbar {
     display: none;
   }
 
-  .face {
-    display: flex;
-    flex: 0 1 auto;
+  /* Only the value's track gives way: the glyphs and the chevron have their own size in every face. */
+  .face,
+  .control {
+    display: grid;
+    flex: 0 100000 auto;
+    grid-template-columns: 16px minmax(18px, max-content);
+    grid-auto-columns: max-content;
+    grid-auto-flow: column;
     align-items: center;
     gap: var(--ov-spacing-4);
     box-sizing: border-box;
-    min-inline-size: 64px;
     max-inline-size: 320px;
     min-block-size: 28px;
     padding-block: var(--ov-spacing-4);
@@ -38,9 +61,13 @@
     white-space: nowrap;
   }
 
+  .face[data-role='connection'],
+  .control[data-role='connection'] {
+    flex-shrink: 1;
+  }
+
   .glyph {
     display: grid;
-    flex: 0 0 16px;
     place-items: center;
     inline-size: 16px;
     block-size: 16px;
@@ -48,9 +75,9 @@
   }
 
   .value {
+    display: flex;
     min-inline-size: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   /* What the value is, read before it by assistive technology and never drawn. */
@@ -63,27 +90,13 @@
     white-space: nowrap;
   }
 
-  /* A face with a picker: ONE native button (a Tab stop) in the box of a face, the mock's `.scope-account`: transparent at rest, the toolbar fill under the pointer, the pressed fill while its picker is open, 320 px at most, its
-     value cut with an ellipsis. */
+  /* A face with a picker: ONE native button (a Tab stop) in the box of a face, the mock's `.scope-account`: transparent at rest, the toolbar fill under the pointer, the pressed fill while its picker is open, 320 px at most. */
   .control {
-    display: flex;
-    flex: 0 1 auto;
-    align-items: center;
-    gap: var(--ov-spacing-4);
-    box-sizing: border-box;
-    min-inline-size: 80px;
-    max-inline-size: 320px;
-    min-block-size: 28px;
     margin: 0;
-    padding-block: var(--ov-spacing-4);
-    padding-inline: var(--ov-spacing-12);
-    border: 1px solid transparent;
-    border-radius: var(--ov-radius-control);
     background-color: transparent;
     color: var(--ov-fg);
     font: inherit;
     text-align: start;
-    white-space: nowrap;
     cursor: default;
   }
 
@@ -103,23 +116,22 @@
 
   .chevron {
     display: grid;
-    flex: 0 0 12px;
     place-items: center;
     inline-size: 12px;
     block-size: 12px;
     color: var(--ov-icon);
   }
 
-  /* One muted line after a face: 12 px, cut with an ellipsis before it takes the room of the faces and the tabs. */
+  /* One muted line after the faces, 12 px, that is drawn whole or not at all. It is read either way. */
   .cue {
-    /* The first thing the lane gives up when it lacks room: a shrink factor far above the faces' takes all that is missing until the cue is gone, and only then do the faces give their text. */
-    flex: 0 1000 auto;
-    min-inline-size: 0;
-    overflow: hidden;
+    display: grid;
+    flex: none;
+    align-items: center;
+    block-size: 100%;
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
     line-height: var(--ov-lh-16);
-    text-overflow: ellipsis;
     white-space: nowrap;
+    pointer-events: auto;
   }
 }

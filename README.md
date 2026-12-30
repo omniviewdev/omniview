@@ -48,13 +48,24 @@ Omniview is a groundbreaking Integrated Development Environment (IDE) tailored s
 - **Kubernetes and Cloud-Native Support**: First-class support for Kubernetes and cloud-native technologies, ensuring that you're equipped for the future of infrastructure.
 - **Real-Time Visualization**: Dive deep into your infrastructure with dynamic, real-time visualizations that bring clarity to complex environments.
 
+### MCP catalog tools
+
+Every agent session lists five tools that reach the plugins' operations and actions
+without listing each of them: `omniview_tools_search` finds them,
+`omniview_tools_describe` gives their input schemas, `omniview_tools_call_read` runs one
+that only reads and `omniview_tools_call` runs any, and `omniview_connections` lists the
+connections and what the agent may do on each. They have no switch of their own: each
+entry is judged by the AI Tools policy of the tool that runs it, so an agent finds and
+runs only what it could run directly, is asked about the same things, and leaves the
+same records. They are listed beside the resource tools below.
+
 ### MCP resource tools
 
-In the current shell, Settings → AI Tools controls the loopback MCP relay. The next shell
-supports private approval but does not have an AI Tools settings page. Resource tools expose
+The saved AI Tools settings control the loopback MCP relay. The window supports private
+approval and does not have a page for these settings yet. Resource tools expose
 provider action labels, descriptions and danger notices. Policy controls which tools an agent
 can use and when Omniview asks for approval. Destructive operations, actions that explicitly require
-confirmation, and custom plugin tools still require approval with confirmation turned off
+confirmation, and the connection and plugin actions that a plugin opted in to agents still require approval with confirmation turned off
 in a tool override.
 The global tool list shows each tool once and edits its global policy.
 Select a plugin connection to see and edit its connection policy.
@@ -110,10 +121,21 @@ The `health` operation can return `null` when the provider has no assessment.
 Omniview's own tools are listed as `omniview_<area>_<verb>`. Plugin IDs cannot be `omniview`
 or start with `omniview_`. These names stay reserved even when no host tools are available.
 
-The recorded graph of your resources is read with ten tools: `omniview_graph_neighbourhood`,
-`omniview_graph_path`, `omniview_graph_explain`, `omniview_graph_diff`, `omniview_graph_changes`,
-`omniview_graph_history`, `omniview_graph_find`, `omniview_graph_catalog`, `omniview_graph_coverage`
-and `omniview_graph_action_runs`. `omniview_graph_changes` reads what changed over a window and
+The recorded graph of your resources is read with twelve tools: `omniview_graph_neighbourhood`,
+`omniview_graph_linked`, `omniview_graph_path`, `omniview_graph_explain`, `omniview_graph_diff`,
+`omniview_graph_changes`, `omniview_graph_history`, `omniview_graph_find`, `omniview_graph_catalog`,
+`omniview_graph_coverage`, `omniview_graph_statement` and `omniview_graph_action_runs`.
+`omniview_graph_statement` runs one read-only statement over the connections the session may read.
+The host refuses comments, procedures, writes, `PROFILE` and inline `EXPLAIN`. For refused keywords,
+put property and variable names in backticks and rename matching parameters.
+The hub refuses a plan over the agent's budget (2 rounds, 6 reads of the history,
+50 starting resources and 500 rows) before running it. Set `explain` to read the plan and its cost
+beside the budget. Credential-like values are withheld. Withholding by column name is best-effort:
+an alias can rename a sensitive attribute and hide its original name. `omniview_graph_linked` lists, for up
+to 50 resources of one connection, the resources of the kinds you name that they are related to,
+and how many there are in all. The neighbourhood, history, find and linked tools can return the
+recorded facts you name, and the neighbourhood, history and find tools can count instead of list.
+`omniview_graph_changes` reads what changed over a window and
 follows changes. The last page of a window ending now gives a `follow` cursor. Pass it with
 the same target or connections. Call again immediately only when `more` is true; otherwise
 wait for the next change (`wait_seconds` defaults to 20, maximum 30). A cut follow includes
@@ -125,8 +147,8 @@ For `omniview_graph_changes`, both windows and follows read the permitted connec
 a list, regardless of order. The answer says if some were left out, not why. If none is
 readable, the call is refused. Blocked, unknown and disconnected connections look alike.
 Answers are trimmed for agents: no relationship that is made by a
-key, and only action runs with proven readable targets, without who ran them or with what.
-An answer fits one reply of 32 KiB and says when entries were withheld. The audit records the
+key, no facts recorded with a relationship, and only action runs with proven readable targets, without who ran them or with what.
+An answer fits one reply of the size the person set (8 KiB to 256 KiB, 32 KiB by default), with the text and the structured content both counted, so it holds about half of what one copy would, and says when entries were withheld. The audit records the
 session, tool and admitted connections, never arguments or answers. A resource whose
 name looks like a credential is left out of an answer with its relationships. The tools declare no
 output schema, because the schema check of the relay cannot hold a graph answer to one: the text
@@ -172,29 +194,11 @@ To begin transforming your DevOps experience with Omniview, follow these steps:
 
 ### Plugin compatibility
 
-This build's UI runs on `@omniviewdev/base-ui` and no longer ships MUI, Emotion or the legacy `@omniviewdev/ui` design system to plugins. Plugins whose UI still imports those packages (older releases from the upstream marketplace) will not load; use plugin releases built against base-ui.
+The window is built on `@omniviewdev/kit`, and a plugin's UI imports it, with React and `@omniviewdev/runtime/ui/v2`. A bundle that imports anything else from the host, `@omniviewdev/base-ui`, `@omniviewdev/ui`, MUI and Emotion included, does not load: use a plugin release that is built for this window.
 
-The shared UI cohort uses Base UI `~0.17.0`, AI UI `~6.1.11`, and Editors `~6.2.2`. The runtime's development and peer dependencies must use the same Base UI minor. Plugins using in-flow Card actions, outline StatusDot indicators, or in-picker upload metadata require the matching host cohort; the development/nightly compatibility baseline is `0.32.1`.
+### Development workspaces
 
-Compose card content and independent actions through the shared Card slots. Base UI owns the token-driven frame, rounded selection rail, hover/focus states, density and motion; consumer views must not replace that chrome with local colors or positioning overrides.
-
-For contributors: resource-toolbar controls should consistently request `size="sm"` and rely on the shared density scale rather than fixed pixel heights.
-
-Neutral buttons and labeled selection controls share quiet decorative borders
-and opaque interaction surfaces. Keep required input/choice boundaries and
-keyboard focus distinct; do not restore bright idle borders with local CSS.
-See the [shared control design language](https://github.com/omniviewdev/ui/blob/main/docs/THEMING.md#native-control-language)
-for contrast measurements, nested-theme behavior, and screenshots.
-
-The titlebar search owns a flexible 500px preferred-width region; adjacent header regions share the remaining width. Keep sizing on the region rather than imposing a minimum width on the input, so narrow windows can shrink without clipping decorators.
-
-Plugin imports of `@omniviewdev/base-ui/styles.css` must resolve through `ui/theme/base-ui.css`, the same layered entry used by the host. Loading the package stylesheet directly a second time bypasses the cascade layer and can override host component sizing and spacing after plugin startup.
-
-Compact filter popovers use `size="sm"` and let the shared popup own outer padding and inter-section gaps. Group headings and controls into sections instead of adding another padded surface inside the popup.
-
-### Developing against published UI patches
-
-`task dev` starts an explicitly selected development workspace; it no longer mutates dependency versions implicitly. Use `task ui:update` separately to refresh published Base UI, AI UI, and Editors within their declared ranges, then review and commit intended lockfile changes.
+`task dev` starts an explicitly selected development workspace. It never changes dependency versions.
 
 Named workspaces use selected local source overlays rather than consuming unpublished sibling changes accidentally. Running `pnpm dev` directly starts only Vite, not an isolated host. See [development workspaces](docs/development-workspaces.md) and the [native toolchain](docs/development-native-toolchain.md) for explicit state selection and bootstrap-aware Go commands.
 
@@ -202,7 +206,7 @@ The root manifest’s `packageManager` field declares the repository's pnpm vers
 
 The Homebrew package check uses the current run's artifact for reusable workflow calls. A direct dispatch validates the supplied source run and commit before downloading its artifact.
 
-`task check:ui-typecheck` checks application and test programs separately. The test configuration explicitly loads React diagnostic augmentation types, so component flags such as `whyDidYouRender` do not depend on unrelated imports being present.
+`task check:ui-typecheck` checks application and test programs separately.
 
 Drag-and-drop handlers preserve domain IDs: homepage contributions use strings; bottom-drawer tab positions use numbers, including zero. The owned Playwright drawer journey verifies real terminal-tab reordering rather than simulated drag callbacks.
 
@@ -226,9 +230,9 @@ CI uses the SDK declared by the host `go.mod`. Managed workspaces identify the
 selected SDK checkout by its current commit and source digest. Live-source
 validation rejects records and removals outside the admitted catalog contract.
 
-Vite remains on 7.3.7 to preserve SystemJS plugin output. Vite 8 and newer pnpm versions require separate loader/backend work and are not part of this frontend-only upgrade. Keep strict peer validation and the 24-hour release-age policy enabled.
+Vite remains on 7.3.8 to preserve SystemJS plugin output. Vite 8 and newer pnpm versions require separate loader/backend work and are not part of this frontend-only upgrade. Keep strict peer validation and the 24-hour release-age policy enabled.
 
-Build the runtime before the Vite plugin: shim generation verifies the current runtime's exports. Host lint excludes generated bindings and linked plugin repositories; run each plugin's own lint and behavior suite. Owned Playwright runs use an isolated workspace with the SDK commit resolved from the host `go.mod`, UI packages from the host lockfile, and Kubernetes from the host gitlink, not ambient marketplace plugins or cluster credentials.
+Build the kit before the runtime, and the runtime before the Vite plugin, which compiles the runtime's extension contract in. Host lint excludes generated bindings and linked plugin repositories; run each plugin's own lint and behavior suite. Owned Playwright runs use an isolated workspace with the SDK commit resolved from the host `go.mod`, UI packages from the host lockfile, and Kubernetes from the host gitlink, not ambient marketplace plugins or cluster credentials.
 
 Keep tracked `dist/.gitkeep` for Go's `all:dist` embed during clean pre-frontend compile checks. Production and application acceptance still require actual built frontend assets.
 
@@ -243,11 +247,17 @@ still retire persisted catalog authority. This ordering preserves source-epoch
 fences without replaying stale queries. Source inventory can continue syncing
 after the connection becomes ready; readiness is not a network-health probe.
 
+### Continuous profiling in the UI Next release
+
+In **Privacy & Diagnostics**, choose **Crashes, errors and performance** and turn on **Continuous profiling** in advanced settings. No restart, separate endpoint or Grafana credentials are required. The packaged UI Next host sends CPU, memory and goroutine profiles through the same authenticated Omniview gateway as performance telemetry. A custom collector, a policy that prohibits profiling, or a lower sharing level disables hosted profiling.
+
+Allow a minute for the first upload. Look for `service_name="omniview"` in Pyroscope. CPU samples can link to sampled Go spans; short spans may have no samples. Browser and plugin processes are not part of the host profile. Turn off continuous profiling before taking a local CPU profile.
+
 ### Host profiling
 
 Open **Settings → Developer Settings**, enable **Local profiling (pprof)**, choose **Profiling port**, then save and restart Omniview. These settings work in development and production builds. Profiling is off by default; the default port is `6060`. Saving does not start, stop, or rebind the current listener.
 
-The footer's **pprof** indicator shows actual listener status: green when running, gray when off, and red on error. Click it for the active endpoint, errors, and configuration source. Crucial safety and override details are available through help tooltips. Its **Developer Settings** action opens the controls. Restart-required markers distinguish saved preferences from the configuration currently running. Port `0` selects an available port. The indicator reports listener state, not live client connections or capture activity.
+Port `0` selects an available port; the host log names the listener, or why there is none. A setting that needs a restart says so in Settings.
 
 For an explicit launch-time override, set `OMNIVIEW_PPROF_PORT`. A nonempty value enables profiling and overrides the saved port without changing saved preferences:
 
@@ -261,7 +271,7 @@ curl --fail -o host.trace 'http://127.0.0.1:6067/debug/pprof/trace?seconds=5'
 GOWORK=off go tool trace host.trace
 ```
 
-The listener binds only `127.0.0.1`. Invalid environment port values fail startup; bind failures leave the IDE usable and appear in profiling status. The actual endpoint appears in the footer popover and host logs. Remove the environment override to let saved settings control the next startup.
+The listener binds only `127.0.0.1`. Invalid environment port values fail startup; bind failures leave the IDE usable and appear in the host log. The actual endpoint appears in the host log. Remove the environment override to let saved settings control the next startup.
 
 Local access is unauthenticated and profiles can contain sensitive information. Do not publish or forward the port. Use the numeric `127.0.0.1` URL; requests with a different Host header or any Origin header are rejected.
 
@@ -275,9 +285,9 @@ Core startup hydration, durable writes and reusable restart-state semantics are 
 
 Enable **Settings → Developer Settings → Plugin profiling (pprof)**, save, and restart Omniview. The preference is off by default and works in development and production. Each running plugin built with the profiling-capable SDK receives its own automatically allocated `127.0.0.1` port; no plugin port configuration is needed.
 
-Open the footer's **pprof** popover to find each plugin's actual endpoint. Use that endpoint with the same `go tool pprof` and `go tool trace` commands shown above. Host and plugin profiling are independent. Older plugin binaries show **SDK update required** and must be rebuilt with the updated SDK; restarting an old binary does not add profiling support. Verified process identities appear separately under **Processes**.
+The window does not list the endpoints. `PluginManager.GetPluginProfilingStatuses()` returns each plugin's process and endpoint; `node scripts/ui-next-pods/estate-inventory.profile.mjs` shows how a script reads it. Use an endpoint with the same `go tool pprof` and `go tool trace` commands shown above. Host and plugin profiling are independent. Older plugin binaries report no support and must be rebuilt with the updated SDK; restarting an old binary does not add it.
 
-Saving never opens or closes an existing plugin listener. Restart Omniview after enabling or disabling the preference. Plugin reloads replace the process, PID, and endpoint; do not reuse an endpoint from a previous process. Status requests run only while the popover is open and pause while the window is hidden. The display reports listeners, not client connections or active captures.
+Saving never opens or closes an existing plugin listener. Restart Omniview after enabling or disabling the preference. Plugin reloads replace the process, PID, and endpoint; do not reuse an endpoint from a previous process.
 
 The host explicitly supplies `OMNIVIEW_PLUGIN_PPROF_ENABLED=true` or `false` from its startup preference and removes inherited host profiling ports. The SDK accepts only the exact value `true` as opt-in. Listeners use the same unauthenticated local-only access, request guards, capture caps, and shutdown cleanup as host profiling. Disable **Telemetry → Profiling** before restarting plugins for CPU captures when continuous Pyroscope profiling is enabled; Omniview does not pause it automatically.
 
@@ -286,29 +296,17 @@ For a seeded, isolated workspace and verified host/plugin captures, use the
 The [2026-11-02 investigation](docs/performance-profiling-2026-11-02.md) records
 the controlled timeout reproduction, setup issues, and evidence boundaries.
 
-### Process identification
-
-Open **pprof → Processes** for the host and running plugin processes, even when their profiling listeners are off. Expand a row for its kernel start identity and executable. External plugin identities come from the launched backend and are revalidated against the current process lifetime; a plugin-reported profiling PID is not ownership evidence. Known in-process plugins are marked **shared** with the verified host identity.
-
-The inventory is a point-in-time observation, not a liveness guarantee or permission to signal a process. It refreshes every five seconds while the popover is open and the window is visible. Reopening or restoring visibility fetches a fresh snapshot before showing PIDs; lookup failures clear unverified identities. Process restarts replace the PID/start-identity pair. Recheck the lifetime before attaching an external profiler; never reuse a numeric PID alone.
-
-On macOS, public AppKit and CoreGraphics APIs verify each available native window ID against the host PID. **Wails ID** identifies an application window; **Native ID** identifies its WindowServer window. Neither identifies its renderer. A hidden or otherwise unavailable native window can remain **unverified** while other windows retain verified IDs. Other platform/server builds do not claim native window ownership.
-
-Public WKWebView APIs do not provide a supported window-to-WebContent/GPU PID join. Those rows remain **unverified**, without PIDs or inferred sharing. The inventory does not enumerate machine-wide WebKit candidates, use private WebKit APIs, request privileges, or sum worker CPU. Use Safari Timelines for native UI profiling; host/plugin pprof still profiles only the respective Go process.
-
-The read-only runtime API is `ProcessInventory.GetSnapshot()` from `@omniviewdev/runtime/api`; `InventoryProcess` describes its process rows. Snapshot time, role, evidence, window association and errors accompany the optional PID/start identity/executable. These diagnostics are separate from lifecycle ownership records and never grant process-control authority.
-
 ### Native UI profiling (macOS)
 
-On macOS 13.3 or later, enable **Settings → Developer Settings → UI inspection (WebKit)**, save, and restart Omniview. Inspection is off by default. The footer's **pprof** popover shows the current window's actual inspection availability, app name, and page target. **On** means inspectable, not attached or recording. Saving the setting does not change a running view.
+On macOS 13.3 or later, enable **Settings → Developer Settings → UI inspection (WebKit)**, save, and restart Omniview. Inspection is off by default. The setting makes a window inspectable; it attaches and records nothing. Saving the setting does not change a running view.
 
 1. In Safari **Settings → Advanced**, enable **Show features for web developers** if needed.
-2. Open **Develop → your Mac**, find the app name shown in Omniview's popover, and select its page target. Safari lists the app header and page as adjacent items; the page can be named `localhost` rather than the document title.
+2. Open **Develop → your Mac**, find Omniview, and select its page target. Safari lists the app header and page as adjacent items; the page can be named `localhost` rather than the document title.
 3. In Web Inspector **Timelines**, enable **JavaScript & Events** and **Layout & Rendering**. Use the inspector's **Record** button, exercise the actual desktop UI, then stop.
 4. Select the recorded time range and inspect **Call Trees**, layout, paint, and frame activity. Export the original recording with **⌘S**; retain the unmodified file with the app version, instance, window, and workload.
 5. Disable UI inspection and restart Omniview when finished.
 
-Inspection permits JavaScript execution in the app, and captures can expose sensitive UI data. No pprof or remote-debugging HTTP port is opened for this feature. Browser/server builds, Windows, Linux, and older macOS report inspection unavailable; they are not equivalent native profiling targets.
+Inspection permits JavaScript execution in the app, and captures can expose sensitive UI data. No pprof or remote-debugging HTTP port is opened for this feature. The setting does nothing in browser/server builds, on Windows and Linux, and on older macOS; they are not equivalent native profiling targets.
 
 The public WebKit policy covers main, restored, and newly created windows. It applies after initial navigation and before normal presentation, so it does not capture initial startup. Production views start non-inspectable. Pinned Wails development builds already enable inspection before the first navigation completes; this pre-existing development interval is not a strict default-off guarantee. Multiple windows can share Safari's `localhost` label; the native window name is not a proven unique Safari target mapping.
 
@@ -316,18 +314,7 @@ Native verification used Safari's Record button on the actual Omniview WKWebView
 
 ### Application performance
 
-Open **Developer Tools → Performance**, or search for **Developer Tools: Performance**.
-Overview shows host process measurements; Operations and Metrics pipeline show observed application work.
-Choose **All measurements** to browse every catalog instrument, including runtime metrics.
-Operations lists each observed dimension set with cumulative observation counts and mean latency or size; select a row to inspect it.
-Charts retain collection gaps rather than displaying missing observations as zero.
-CPU reports observed host-process cores, Go heap reports live allocation, and peak RSS is not current resident memory.
-
-In **Captures / comparison**, name a capture, describe the workload, and choose its duration in seconds.
-Select a saved capture to inspect its samples, or cancel an active capture.
-Record the same workload before and after a change, then choose baseline and candidate and click **Compare captures**.
-Comparisons show coverage and compatibility warnings; incompatible or missing measurements remain unavailable.
-Captures stay in the selected profile across application restarts. Extension Inspector remains a separate developer tool.
+`omniview-dev diagnostics` reads a running development instance: its measurements, bounded captures, and the comparison of two of them. See [development control](docs/development-control.md).
 
 ## Documentation
 

@@ -14,7 +14,9 @@ export function declaredLayerOrder(layersCss: string): readonly string[] {
     .filter((layer): layer is AtRule => layer !== undefined && layer.nodes === undefined);
   const [statement] = statements;
   if (statement === undefined || statements.length !== 1) {
-    throw new Error(`src/styles/layers.css must hold exactly one @layer order statement, found ${statements.length}`);
+    throw new Error(
+      `src/styles/layers.css must hold exactly one @layer order statement, found ${statements.length}`,
+    );
   }
 
   return statement.params.split(',').map((name) => name.trim());
@@ -57,9 +59,13 @@ export const HOST_FONT_URL = /^\/assets\/[^/]+\.woff2$/;
  * the layer order is the first rule and appears once; every other rule sits in a declared layer; a token is defined only in
  * `ov.tokens`; every token read is defined; no `!important`; every font is a WOFF2 file at `fontUrl` (the kit's own: beside the stylesheet).
  */
-export function checkStylesheet(css: string, layerOrder: readonly string[], fontUrl: RegExp = FONT_URL): string[] {
+export function checkStylesheet(
+  css: string | Root,
+  layerOrder: readonly string[],
+  fontUrl: RegExp = FONT_URL,
+): string[] {
   const violations: string[] = [];
-  const root = postcss.parse(css);
+  const root = typeof css === 'string' ? postcss.parse(css) : css;
   const top = root.nodes.filter((node) => node.type !== 'comment');
 
   const firstNames = layerStatementNames(top[0]);
@@ -73,12 +79,16 @@ export function checkStylesheet(css: string, layerOrder: readonly string[], font
       if (layer.nodes === undefined) {
         violations.push(`a second layer order statement: @layer ${layer.params};`);
       } else if (!layerOrder.includes(layer.params.trim())) {
-        violations.push(`@layer ${layer.params} is not a declared layer; it would sort after every declared layer`);
+        violations.push(
+          `@layer ${layer.params} is not a declared layer; it would sort after every declared layer`,
+        );
       }
     } else if (node instanceof AtRule && UNLAYERED_ALLOWED.includes(node.name)) {
       continue;
     } else {
-      violations.push(`an unlayered rule: ${node.type === 'rule' ? node.selector : node.type === 'atrule' ? `@${node.name}` : node.type}`);
+      violations.push(
+        `an unlayered rule: ${node.type === 'rule' ? node.selector : node.type === 'atrule' ? `@${node.name}` : node.type}`,
+      );
     }
   }
 
@@ -104,9 +114,13 @@ export function checkStylesheet(css: string, layerOrder: readonly string[], font
   });
   for (const source of fontSources(root)) {
     if (source.startsWith('data:')) {
-      violations.push('a font inlined as a data URI: font files ship beside the stylesheet (scripts/kitFonts.ts)');
+      violations.push(
+        'a font inlined as a data URI: font files ship beside the stylesheet (scripts/kitFonts.ts)',
+      );
     } else if (!fontUrl.test(source)) {
-      violations.push(`a font source must be ${fontUrl === FONT_URL ? './fonts/<file>.woff2' : String(fontUrl)}, found ${source}`);
+      violations.push(
+        `a font source must be ${fontUrl === FONT_URL ? './fonts/<file>.woff2' : String(fontUrl)}, found ${source}`,
+      );
     }
   }
 
@@ -127,17 +141,18 @@ function fontSources(root: Root): string[] {
 }
 
 /** The font files a built stylesheet refers to, by name and once each: they must exist beside it, in `fonts/`. */
-export function fontFiles(css: string): string[] {
-  const names = fontSources(postcss.parse(css))
+export function fontFiles(css: string | Root): string[] {
+  const names = fontSources(typeof css === 'string' ? postcss.parse(css) : css)
     .filter((source) => FONT_URL.test(source))
     .map((source) => source.slice('./fonts/'.length));
   return [...new Set(names)].sort();
 }
 
 /** The `--ov-*` custom properties a stylesheet defines. */
-export function definedTokens(css: string): Set<string> {
+export function definedTokens(css: string | Root): Set<string> {
   const defined = new Set<string>();
-  postcss.parse(css).walkDecls((decl) => {
+  const root = typeof css === 'string' ? postcss.parse(css) : css;
+  root.walkDecls((decl) => {
     if (decl.prop.startsWith('--ov-')) {
       defined.add(decl.prop);
     }

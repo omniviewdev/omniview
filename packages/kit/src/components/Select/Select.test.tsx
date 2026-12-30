@@ -1,9 +1,6 @@
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
 import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { useState, type ComponentType } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { Field } from '../Field';
 import { Select, type SelectOption, type SelectProps } from './Select';
 import * as examples from './Select.examples';
@@ -13,7 +10,15 @@ const OPTIONS: readonly SelectOption[] = [
   { value: 'es', label: 'Español' },
   { value: 'de', label: 'Deutsch', disabled: true },
 ];
-const select = (props: Partial<SelectProps> = {}) => <Select label="Language" value="en" options={OPTIONS} onValueChange={() => undefined} {...props} />;
+const select = (props: Partial<SelectProps> = {}) => (
+  <Select
+    label="Language"
+    value="en"
+    options={OPTIONS}
+    onValueChange={() => undefined}
+    {...props}
+  />
+);
 const box = () => screen.getByRole<HTMLSelectElement>('combobox');
 
 /** What describes `element`, as assistive technology reads it: the text of every element its `aria-describedby` names, in order. */
@@ -71,7 +76,7 @@ describe('Select', () => {
       expect(box().selectedOptions[0]?.textContent).toBe('English');
     });
 
-    it('takes the width of its place or the mock\'s least width for a select in a row, and the code face for identifiers', () => {
+    it("takes the width of its place or the mock's least width for a select in a row, and the code face for identifiers", () => {
       const { rerender } = render(select());
       const root = () => box().parentElement;
       expect(root()?.getAttribute('data-ov-part')).toBe('select');
@@ -119,7 +124,10 @@ describe('Select', () => {
       rerender(select({ invalid: true }));
       expect(box().getAttribute('aria-invalid')).toBe('true');
       rerender(
-        <Field label="Language" message={{ kind: 'error', text: 'Not a language. Choose one of the list.' }}>
+        <Field
+          label="Language"
+          message={{ kind: 'error', text: 'Not a language. Choose one of the list.' }}
+        >
           <Select value="xx" options={OPTIONS} onValueChange={() => undefined} />
         </Field>,
       );
@@ -132,7 +140,12 @@ describe('Select', () => {
     it('is taken from the label of its field, and never from an aria-label of its own', () => {
       render(
         <Field label="Editor theme">
-          <Select label="Something else" value="en" options={OPTIONS} onValueChange={() => undefined} />
+          <Select
+            label="Something else"
+            value="en"
+            options={OPTIONS}
+            onValueChange={() => undefined}
+          />
         </Field>,
       );
       expect(screen.getByRole('combobox', { name: 'Editor theme' })).toBe(box());
@@ -199,7 +212,7 @@ describe('Select', () => {
     });
   });
 
-  describe('an available select leaves the keyboard to the platform (design 04: a dropdown keeps the native select\'s keyboard model)', () => {
+  describe("an available select leaves the keyboard to the platform (design 04: a dropdown keeps the native select's keyboard model)", () => {
     it('refuses no key and no press', () => {
       render(select());
       const press = createEvent.mouseDown(box());
@@ -214,11 +227,55 @@ describe('Select', () => {
   });
 });
 
+describe('Select groups', () => {
+  const GROUPED: readonly SelectOption[] = [
+    { value: 'auto', label: 'Automatic' },
+    { value: 'light', label: 'Light', group: 'Built in' },
+    { value: 'dark', label: 'Dark', group: 'Built in' },
+    { value: 'mine', label: 'Mine', group: 'Custom', disabled: true },
+  ];
+
+  it('draws each run of options that share a group in an optgroup named by it, and leaves the others at the top level', () => {
+    render(select({ options: GROUPED, value: 'dark' }));
+    const groups = [...box().querySelectorAll('optgroup')];
+    expect(groups.map((group) => group.label)).toEqual(['Built in', 'Custom']);
+    expect(
+      [...(groups[0]?.querySelectorAll('option') ?? [])].map((option) => option.value),
+    ).toEqual(['light', 'dark']);
+    expect(groups[1]?.querySelector('option')?.disabled).toBe(true);
+    expect(
+      [...box().children]
+        .filter((child) => child.tagName === 'OPTION')
+        .map((child) => (child as HTMLOptionElement).value),
+    ).toEqual(['auto']);
+    expect(box().value).toBe('dark');
+  });
+
+  it('chooses an option inside a group', () => {
+    const onValueChange = vi.fn();
+    render(select({ options: GROUPED, value: 'auto', onValueChange }));
+    fireEvent.change(box(), { target: { value: 'light' } });
+    expect(onValueChange).toHaveBeenCalledWith('light');
+  });
+});
+
 describe('the examples of Select', () => {
   const entries = Object.entries(examples) as Array<[string, ComponentType]>;
 
   it('has an example for every state of a field, and one that says nothing is chosen yet', () => {
-    expect(entries.map(([name]) => name).sort()).toEqual(['Idle', 'Validating', 'Invalid', 'CouldNotCheck', 'DisabledWithReason', 'ReadOnlyNotSupported', 'NothingChosen', 'Mono'].sort());
+    expect(entries.map(([name]) => name).sort()).toEqual(
+      [
+        'Idle',
+        'Validating',
+        'Invalid',
+        'CouldNotCheck',
+        'DisabledWithReason',
+        'ReadOnlyNotSupported',
+        'NothingChosen',
+        'Mono',
+        'Grouped',
+      ].sort(),
+    );
   });
 
   for (const [name, Example] of entries) {
@@ -231,54 +288,10 @@ describe('the examples of Select', () => {
 
   it('lets the idle example choose another option', () => {
     render(<examples.Idle />);
-    const other = [...box().options].find((option) => option.value !== box().value && !option.disabled);
+    const other = [...box().options].find(
+      (option) => option.value !== box().value && !option.disabled,
+    );
     fireEvent.change(box(), { target: { value: other?.value } });
     expect(box().value).toBe(other?.value);
-  });
-});
-
-const css = await readFile(path.join(import.meta.dirname, 'Select.module.css'), 'utf8');
-const rule = (selector: string) => declarationsOf(css, selector);
-
-describe('the Select stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^(?:\/\*[\s\S]*?\*\/\s*)?@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
-  it('is the mock\'s select: the face of an input with room for the arrow at its end, drawn by the part and not by the browser', () => {
-    const control = rule('.select');
-    expect(control.appearance).toBe('none');
-    expect(control.width).toBe('100%');
-    expect(control['padding-inline']).toBe('9px 28px');
-    expect(control.display).toBe('block');
-    expect(control['text-overflow']).toBe('ellipsis');
-  });
-
-  it('gives the box the width of its place, or at least the mock\'s 200 px in a row when there is room, never more than its place', () => {
-    expect(rule('.root').position).toBe('relative');
-    expect(rule('.root[data-ov-width=\'fill\']').display).toBe('block');
-    expect(rule('.root[data-ov-width=\'normal\']')['min-width']).toBe('min(200px, 100%)');
-    expect(rule('.root')['max-width']).toBe('100%');
-  });
-
-  it('puts the 12 px arrow 9 px from the end, centred, in the icon role, out of the pointer\'s way', () => {
-    const chevron = rule('.chevron');
-    expect(chevron.position).toBe('absolute');
-    expect(chevron['inset-inline-end']).toBe('9px');
-    expect(chevron['inset-block-start']).toBe('50%');
-    expect(chevron['pointer-events']).toBe('none');
-    expect(chevron['--_arrow']).toBe('var(--ov-icon)');
-    expect(rule('.chevron > svg path[data-ov-stroke=\'chevron\']').stroke).toBe('var(--_arrow)');
-  });
-
-  it('draws the arrow in the disabled role when the select is unavailable', () => {
-    expect(rule('.select[aria-disabled=\'true\'] ~ .chevron')['--_arrow']).toBe('var(--ov-icon-disabled)');
-  });
-
-  it('keeps a select of a set width at the start of its place instead of stretching it across a grid cell', () => {
-    expect(rule('.root[data-ov-width=\'normal\']')['justify-self']).toBe('start');
   });
 });

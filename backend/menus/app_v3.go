@@ -5,17 +5,19 @@ import (
 	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
 	windowservice "github.com/omniviewdev/omniview/backend/window"
 	"github.com/omniviewdev/omniview/internal/keymap"
 )
 
 // EventCommand is the event of an item that runs a command of the new shell. Its data is the id of a host command
-// (ui-next/plugins/host/palette.ts): every window hears it, and the one that has the focus runs the command.
+// (ui-next/plugins/host/palette/palette.ts). It is sent to the window the item was chosen in alone, which runs it: the host knows
+// which that is, and the page does not while the menu bar holds the keyboard.
 const EventCommand = "menu/command"
 
-// The events of the old shell (ui/). The new shell hears none of them, so Zoom does nothing there. The items that run
-// a command send theirs after it, so the old shell keeps them.
+// The events of the old shell (ui/), which the new shell does not hear. An item sends its command and then the old
+// shell's event, so that one click serves either shell.
 const (
 	EventTerminalCreate       = "menu/view/terminal/create"
 	EventBottomDrawerMinimize = "menu/view/bottomdrawer/minimize"
@@ -39,10 +41,17 @@ type AppMenuOptions struct {
 	// so every open tab, which is why it is kept for development instances and
 	// dropped from packaged builds (decision A18). Force Reload stays in both.
 	Reload bool
-	// WindowsHaveNoMenuBar is true when no window draws the menu: on Windows every window is frameless (framelessWindows,
-	// window_options.go), and Wails gives a frameless window no menu bar. Wails binds an item's accelerator while it builds a
-	// window's bar, so the menu then binds each accelerator an item shows as an application key binding that does what a click
-	// on the item does, and binds the new one when the keymap changes it (follower).
+	// CheckForUpdates adds "Check for Updates…" when it is set. The item runs it
+	// on a new goroutine so the menu thread never waits on the network.
+	CheckForUpdates func()
+	// ReportProblem adds the Help menu, with "Report a Problem…" and "Report Slowness…", when it is set. It
+	// is called with the report category, "bug" or "slow", on a new goroutine.
+	ReportProblem func(category string)
+	// OwnWindowMenus is called on Linux with what makes the menu of a window that does not show the application's, when it is set.
+	OwnWindowMenus func(add func() (*application.Menu, func()))
+	// WindowsHaveNoMenuBar is true on Windows, where no window draws the menu (window.FramelessWindows). Wails binds an item's
+	// accelerator while it builds a window's bar, so the menu then binds each accelerator an item shows as a key binding of the
+	// application that does what a click on the item does (follower).
 	WindowsHaveNoMenuBar bool
 }
 
@@ -52,9 +61,13 @@ type keyBinder interface {
 	Remove(accelerator string)
 }
 
+// viewLabel is the title by which macOS knows the menu that it adds its full screen item to.
+const viewLabel = "View"
+
 // The GOOS of the systems whose menus differ from the others'.
 const (
 	darwin  = "darwin"
+	linux   = "linux"
 	windows = "windows"
 )
 
@@ -68,8 +81,33 @@ type emitter interface {
 	Emit(name string, data ...any) bool
 }
 
+// commandTarget is the part of a window a command is sent to.
+type commandTarget interface {
+	DispatchWailsEvent(event *application.CustomEvent)
+}
+
+// commandBus is where the command items send: front is the window whose menu or key was used, or nil when there is
+// none, or a dialog is in front.
+type commandBus interface {
+	emitter
+	front() commandTarget
+}
+
+// appCommands is the bus of the running application.
+type appCommands struct {
+	emitter
+	app *application.App
+}
+
+func (a appCommands) front() commandTarget {
+	if window := windowservice.InFront(a.app); window != nil {
+		return window
+	}
+	return nil
+}
+
 // commandRow is an item that runs a command of the new shell. It says the label and the command and nothing of the
-// chord: what the menu binds or draws for the command is the keymap's (internal/keymap/defaults.json and what a person
+// chord: what the menu binds or draws for the command is the keymap's (internal/keymap/schemes/omniview.json and what a person
 // chose), so that a chord is never written twice. A command whose default row binds nothing here leaves the key to the
 // page: the chord depends on what has the focus (Cmd+K clears a terminal that has it) or a terminal keeps it (Ctrl+Tab).
 type commandRow struct {
@@ -80,6 +118,7 @@ type commandRow struct {
 
 func fileCommands() []commandRow {
 	return []commandRow{
+		{label: "New Tab", id: "host.tab.new", legacy: ""},
 		{label: "Close Tab", id: "host.tab.close", legacy: ""},
 		{label: "Reopen Closed Tab", id: "host.tab.reopen", legacy: ""},
 	}
@@ -93,18 +132,31 @@ func viewCommands() []commandRow {
 		{label: "Search…", id: "host.search", legacy: ""},
 		{label: "Toggle Panel", id: "host.panel.toggle", legacy: EventBottomDrawerMinimize},
 		{label: "Toggle Maximized Panel", id: "host.panel.maximize", legacy: ""},
+		{label: "Toggle Sidebar", id: "host.sidebar.toggle", legacy: ""},
 		{label: "New Terminal", id: "host.terminal.new", legacy: EventTerminalCreate},
 		{label: "Next Tab", id: "host.tab.next", legacy: ""},
 		{label: "Previous Tab", id: "host.tab.previous", legacy: ""},
 	}
 }
 
-// commandClick is the click of a row: every window hears the command, and the one that has the focus runs it.
-func commandClick(row commandRow, events emitter) func(*application.Context) {
+// zoomCommands step the text size in either shell.
+func zoomCommands() []commandRow {
+	return []commandRow{
+		{label: "Zoom In", id: "host.view.zoomIn", legacy: EventZoomIn},
+		{label: "Zoom Out", id: "host.view.zoomOut", legacy: EventZoomOut},
+		{label: "Reset Zoom", id: "host.view.zoomReset", legacy: EventZoomReset},
+	}
+}
+
+// commandClick is the click of a row: the window in front gets the command, and with no window in front it runs
+// nowhere. Every window of the old shell hears its event, as before.
+func commandClick(row commandRow, bus commandBus) func(*application.Context) {
 	return func(_ *application.Context) {
-		events.Emit(EventCommand, row.id)
+		if window := bus.front(); window != nil {
+			window.DispatchWailsEvent(&application.CustomEvent{Name: EventCommand, Data: row.id})
+		}
 		if row.legacy != "" {
-			events.Emit(row.legacy)
+			bus.Emit(row.legacy)
 		}
 	}
 }
@@ -251,8 +303,8 @@ type follower struct {
 	// keys is what the items are made to show while the menu is built.
 	keys  keymap.Keymap
 	items []*followed
-	// bindings holds the accelerators the items show as application key bindings when no window draws the menu bar
-	// (AppMenuOptions.WindowsHaveNoMenuBar). It is nil while the windows' bars bind them.
+	// bindings holds the accelerators the items show when no window draws the menu (AppMenuOptions.WindowsHaveNoMenuBar), and is
+	// nil where the system binds them.
 	bindings keyBinder
 }
 
@@ -260,17 +312,7 @@ func newFollower(keys keymap.Keymap) *follower {
 	return &follower{keys: keys, items: nil, bindings: nil}
 }
 
-// followerFor makes the follower of a menu built with options: when no window draws the menu bar, it binds the accelerators
-// the items show in bindings.
-func followerFor(keys keymap.Keymap, options AppMenuOptions, bindings keyBinder) *follower {
-	follow := newFollower(keys)
-	if options.WindowsHaveNoMenuBar {
-		follow.bindings = bindings
-	}
-	return follow
-}
-
-// add adds an item that runs click and shows what the keymap gives command on goos, now and after every update.
+// add adds an item that runs click and shows what the keymap gives its command on goos, now and after every update.
 func (f *follower) add(menu *application.Menu, label, command, goos string, click func(*application.Context)) {
 	entry := &followed{
 		item: menu.Add(label).OnClick(click), click: click, command: command, label: label, goos: goos,
@@ -278,18 +320,17 @@ func (f *follower) add(menu *application.Menu, label, command, goos string, clic
 	}
 	f.items = append(f.items, entry)
 	entry.show(entry.wanted(f.keys))
-	if f.bindings != nil {
-		f.bind(entry)
-	}
+	f.bind(entry)
 }
 
-// bind makes the accelerator the item shows, if any, an application key binding that does what a click on the item does.
-// Wails looks a pressed key up by the accelerator as it writes it, and runs a click on a goroutine of its own
-// (MenuItem.handleClick): the binding does both the same way.
+// bind makes the accelerator the item shows, if any, a key binding of the application, where the system does not bind it. Wails
+// finds a pressed key by the accelerator as it writes it, and calls the binding on the UI thread, where a click never runs.
 func (f *follower) bind(entry *followed) {
-	if accelerator := entry.item.GetAccelerator(); accelerator != "" {
-		f.bindings.Add(accelerator, func(application.Window) { go entry.click(nil) })
+	accelerator := entry.item.GetAccelerator()
+	if f.bindings == nil || accelerator == "" {
+		return
 	}
+	f.bindings.Add(accelerator, func(application.Window) { go entry.click(nil) })
 }
 
 // updateResult is what giving the items the bindings of a keymap came to.
@@ -299,7 +340,7 @@ type updateResult struct {
 	// changed is whether any item shows something other than it did. A commit that changes none (the chord of an action a person accepted, or of a command the menu has no item for) leaves the menus of
 	// the windows alone.
 	changed bool
-	// dropped are the accelerators taken off items, which the system may still hold (Windows keeps one for the window and one for the application).
+	// dropped are the accelerators taken off items.
 	dropped []string
 }
 
@@ -337,9 +378,9 @@ func (f *follower) update(keys keymap.Keymap) updateResult {
 
 // addCommands adds an item for each row, with what the keymap gives it on goos: an accelerator, the chord drawn as text
 // where the menu cannot bind it (Windows shows what follows a tab without binding it, which macOS and GTK cannot), or nothing.
-func addCommands(menu *application.Menu, rows []commandRow, events emitter, goos string, follow *follower) {
+func addCommands(menu *application.Menu, rows []commandRow, bus commandBus, goos string, follow *follower) {
 	for _, row := range rows {
-		follow.add(menu, row.label, row.id, goos, commandClick(row, events))
+		follow.add(menu, row.label, row.id, goos, commandClick(row, bus))
 	}
 }
 
@@ -350,57 +391,92 @@ func addSettings(menu *application.Menu, follow *follower, goos string, openSett
 	})
 }
 
+// ownMenus are the menus of the windows that do not show the application's: Wails 3.1.0 on GTK4 empties and fills again the menu each window is shown with,
+// under the bars already there, and the next pointer that leaves one of those reads freed memory. Each has items of its own, as Wails names an item's action
+// by the item: a chord set on one menu would reach its own actions alone. Used on the main thread alone, but for the first add.
+type ownMenus struct {
+	build func(keys keymap.Keymap) (*application.Menu, *follower)
+	keys  keymap.Keymap
+	open  map[*application.Menu]*follower
+}
+
+func newOwnMenus(build func(keys keymap.Keymap) (*application.Menu, *follower), keys keymap.Keymap) *ownMenus {
+	return &ownMenus{build: build, keys: keys, open: map[*application.Menu]*follower{}}
+}
+
+// add makes the menu of a window, and answers what lets it go once the window is closed.
+func (m *ownMenus) add() (*application.Menu, func()) {
+	menu, follow := m.build(m.keys)
+	m.open[menu] = follow
+	return menu, func() {
+		delete(m.open, menu)
+		unbind(menu)
+		menu.Destroy()
+	}
+}
+
+// update shows what keys says on each window's menu.
+func (m *ownMenus) update(keys keymap.Keymap) {
+	m.keys = keys
+	for _, follow := range m.open {
+		follow.update(keys)
+	}
+}
+
+// unbind takes the accelerator off each item: an action stays bound after its window is gone, and would be given the key.
+func unbind(menu *application.Menu) {
+	for i := 0; menu.ItemAt(i) != nil; i++ {
+		item := menu.ItemAt(i)
+		if submenu := item.GetSubmenu(); submenu != nil {
+			unbind(submenu)
+		} else if item.GetAccelerator() != "" {
+			item.RemoveAccelerator()
+		}
+	}
+}
+
 // SetupAppMenu creates and sets the application menu for Wails v3.
 // It mirrors the v2 menu structure from GetMenus/CreateViewMenu but uses
 // the v3 menu builder API. The menu is shared by every window; reload items
 // act on the focused window and fall back to mainWindow. Its accelerators are the keymap's: the defaults and
 // what a person bound. The function it returns shows the bindings a person has now on the items the menu has, on the
 // main thread: Wails sets a menu as the window's only on macOS, so a menu made again would leave the old accelerators,
-// and the old items, in force on Windows and Linux. A commit that changes no item touches nothing. When no window draws
-// the menu bar (AppMenuOptions.WindowsHaveNoMenuBar), the follower binds what the items show and there is no bar to draw again.
+// and the old items, in force on Linux. A commit that changes no item touches nothing.
 func SetupAppMenu(
 	app *application.App,
 	mainWindow *application.WebviewWindow,
 	openSettings func(),
 	options AppMenuOptions,
-	bound keymap.Bound,
-) func(keymap.Bound) {
+	selection keymap.Selection,
+) func(keymap.Selection) {
 	build := func(keys keymap.Keymap) (*application.Menu, *follower) {
-		follow := followerFor(keys, options, app.KeyBinding)
+		follow := newFollower(keys)
+		if options.WindowsHaveNoMenuBar {
+			follow.bindings = app.KeyBinding
+		}
 		return buildAppMenu(app, mainWindow, openSettings, options, follow), follow
 	}
-	menu, follow := build(keymap.New(bound))
+	menu, follow := build(keymap.NewSelection(selection))
 	app.Menu.Set(menu)
-	return func(next keymap.Bound) {
-		keys := keymap.New(next)
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		application.InvokeAsync(followFullScreen)
+	})
+	keepPageFocus(mainWindow)
+	app.Window.OnCreate(keepPageFocus)
+	own := newOwnMenus(build, keymap.NewSelection(selection))
+	if options.OwnWindowMenus != nil && runtime.GOOS == linux {
+		options.OwnWindowMenus(own.add)
+	}
+	return func(next keymap.Selection) {
+		keys := keymap.NewSelection(next)
 		application.InvokeSync(func() {
-			result := follow.update(keys)
-			switch {
-			case result.rebuild:
+			own.update(keys)
+			if follow.update(keys).rebuild {
 				menu, follow = build(keys)
 				app.Menu.Set(menu)
-			case result.changed && !options.WindowsHaveNoMenuBar:
-				refreshWindows(app, menu, result.dropped)
+				followFullScreen()
 			}
 		})
-	}
-}
-
-// refreshWindows is what Windows needs once an item shows another accelerator or another label: it drops the accelerators the application still holds for
-// them, and sets the menu again as each window's bar, which draws the items as they are and binds their accelerators for the window. It is for a change that
-// an item shows, and costs every window a redraw of its bar. The Settings window has no bar, and a bar set on it would be a new one. macOS and Linux bind and
-// draw an item's accelerator when it is set.
-func refreshWindows(app *application.App, menu *application.Menu, dropped []string) {
-	if runtime.GOOS != windows {
-		return
-	}
-	for _, accelerator := range dropped {
-		app.KeyBinding.Remove(accelerator)
-	}
-	for _, window := range app.Window.GetAll() {
-		if bar, ok := window.(*application.WebviewWindow); ok && bar.Name() != windowservice.SettingsWindowName {
-			bar.SetMenu(menu)
-		}
 	}
 }
 
@@ -413,11 +489,9 @@ func buildAppMenu(
 ) *application.Menu {
 	menu := app.NewMenu()
 	focusedWindow := func() application.Window {
-		if current := app.Window.Current(); current != nil {
-			return current
-		}
-		return mainWindow
+		return inFrontOrMain(windowservice.InFront(app), mainWindow, runtime.GOOS)
 	}
+	bus := appCommands{emitter: app.Event, app: app}
 
 	// macOS-specific role menus
 	if runtime.GOOS == darwin {
@@ -431,29 +505,87 @@ func buildAppMenu(
 		aboutMenu.Add("About " + app.Config().Name).OnClick(func(_ *application.Context) {
 			app.Menu.ShowAbout()
 		})
+		if options.CheckForUpdates != nil {
+			aboutMenu.Add("Check for Updates…").OnClick(func(_ *application.Context) {
+				go options.CheckForUpdates()
+			})
+		}
 		aboutMenu.AddSeparator()
 		addSettings(aboutMenu, follow, runtime.GOOS, openSettings)
 		appMenu.Prepend(aboutMenu)
-		addFileMenu(menu, app.Event, func() windowCloser { return focusedWindow() }, follow)
+		addFileMenu(menu, bus, func() windowCloser { return focusedWindow() }, follow)
 		menu.AddRole(application.EditMenu)
 		menu.AddRole(application.WindowMenu)
 	}
 	if runtime.GOOS != darwin {
 		fileMenu := menu.AddSubmenu("File")
 		addSettings(fileMenu, follow, runtime.GOOS, openSettings)
-		addCommands(fileMenu, fileCommands(), app.Event, runtime.GOOS, follow)
+		if options.CheckForUpdates != nil {
+			fileMenu.Add("Check for Updates…").OnClick(func(_ *application.Context) {
+				go options.CheckForUpdates()
+			})
+		}
+		addCommands(fileMenu, fileCommands(), bus, runtime.GOOS, follow)
+		addQuit(fileMenu, app.Quit, runtime.GOOS)
 	}
 
-	addViewMenu(menu, app.Event, focusedWindow, options.Reload, follow)
+	addViewMenu(menu, bus, focusedWindow, options.Reload, follow)
+	if options.ReportProblem != nil {
+		addHelpMenu(menu, options.ReportProblem)
+	}
 	return menu
+}
+
+// inFrontOrMain is the window the items that act on a window act on: the one in front, and the main window where there
+// is none. On Linux none in front is a dialog up, behind which nothing is done.
+func inFrontOrMain(front, main application.Window, goos string) application.Window {
+	switch {
+	case front != nil:
+		return front
+	case goos == linux:
+		return nil
+	default:
+		return main
+	}
+}
+
+// reloadInFront is the click of Reload, and with bypassCache of Force Reload.
+func reloadInFront(focused func() application.Window, bypassCache bool) func(*application.Context) {
+	return func(_ *application.Context) {
+		if window := focused(); window != nil {
+			windowservice.Reload(window, bypassCache)
+		}
+	}
+}
+
+// addQuit ends the File menu with Quit, on the systems that have no application menu. It is a quit of the person, and asks as one. On Linux
+// its chord is Ctrl+Shift+Q, which quits from a terminal too: a chord of the menu is taken before the page, and Ctrl+Q is the terminal's
+// (XON), so the page binds that one (useQuitChord).
+func addQuit(fileMenu *application.Menu, quit func(), goos string) {
+	fileMenu.AddSeparator()
+	item := fileMenu.Add("Quit").OnClick(func(*application.Context) { quit() })
+	if goos == linux {
+		item.SetAccelerator("CmdOrCtrl+Shift+Q")
+	}
+}
+
+// addHelpMenu adds the Help submenu: the two ways into the Report a problem window.
+func addHelpMenu(menu *application.Menu, report func(category string)) {
+	helpMenu := menu.AddSubmenu("Help")
+	helpMenu.Add("Report a Problem…").OnClick(func(_ *application.Context) {
+		go report("bug")
+	})
+	helpMenu.Add("Report Slowness…").OnClick(func(_ *application.Context) {
+		go report("slow")
+	})
 }
 
 // addFileMenu adds the macOS File submenu: the tab commands, then Close Window.
 // macOS has no other menu item for the window: the Window role lacks one, and the
 // page owns Cmd+W (it closes a tab), so the window chord is Cmd+Shift+W.
-func addFileMenu(menu *application.Menu, events emitter, focused func() windowCloser, follow *follower) {
+func addFileMenu(menu *application.Menu, bus commandBus, focused func() windowCloser, follow *follower) {
 	fileMenu := menu.AddSubmenu("File")
-	addCommands(fileMenu, fileCommands(), events, darwin, follow)
+	addCommands(fileMenu, fileCommands(), bus, darwin, follow)
 	fileMenu.AddSeparator()
 	follow.add(fileMenu, "Close Window", "host.window.close", darwin, closeFocused(focused))
 }
@@ -469,38 +601,25 @@ func closeFocused(focused func() windowCloser) func(*application.Context) {
 }
 
 // addViewMenu adds the View submenu: the commands of the new shell, Reload and
-// Force Reload, and the old shell's zoom. Reload is added only when reload is true.
+// Force Reload, and zoom. Reload is added only when reload is true.
 func addViewMenu(
 	menu *application.Menu,
-	events emitter,
+	bus commandBus,
 	focusedWindow func() application.Window,
 	reload bool,
 	follow *follower,
 ) {
-	viewMenu := menu.AddSubmenu("View")
+	viewMenu := menu.AddSubmenu(viewLabel)
 
-	addCommands(viewMenu, viewCommands(), events, runtime.GOOS, follow)
+	addCommands(viewMenu, viewCommands(), bus, runtime.GOOS, follow)
 	viewMenu.AddSeparator()
 
 	if reload {
-		follow.add(viewMenu, "Reload", "host.window.reload", runtime.GOOS, func(_ *application.Context) {
-			focusedWindow().Reload()
-		})
+		follow.add(viewMenu, "Reload", "host.window.reload", runtime.GOOS, reloadInFront(focusedWindow, false))
 	}
 
-	follow.add(viewMenu, "Force Reload", "host.window.forceReload", runtime.GOOS, func(_ *application.Context) {
-		focusedWindow().ForceReload()
-	})
+	follow.add(viewMenu, "Force Reload", "host.window.forceReload", runtime.GOOS, reloadInFront(focusedWindow, true))
 
-	// The new shell reads no text size yet, so these three do nothing in it.
 	viewMenu.AddSeparator()
-	follow.add(viewMenu, "Zoom In", "host.view.zoomIn", runtime.GOOS, func(_ *application.Context) {
-		focusedWindow().EmitEvent(EventZoomIn)
-	})
-	follow.add(viewMenu, "Zoom Out", "host.view.zoomOut", runtime.GOOS, func(_ *application.Context) {
-		focusedWindow().EmitEvent(EventZoomOut)
-	})
-	follow.add(viewMenu, "Reset Zoom", "host.view.zoomReset", runtime.GOOS, func(_ *application.Context) {
-		focusedWindow().EmitEvent(EventZoomReset)
-	})
+	addCommands(viewMenu, zoomCommands(), bus, runtime.GOOS, follow)
 }

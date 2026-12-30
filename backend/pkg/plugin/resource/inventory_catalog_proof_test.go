@@ -18,6 +18,25 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
+// A catalog proves its own input whatever members it has: an integer (the count of declarations a decoder dropped, a
+// presentation column's priority) is part of the proof like any other value, so the same catalog gives the same proof
+// and a different count gives another.
+func TestInventoryCatalogFingerprintProvesIntegerMembers(t *testing.T) {
+	catalog := epochTestCatalog("hint")
+	catalog.Types[0].Presentation = &resourcev2.TypePresentation{Columns: []resourcev2.ColumnHint{
+		{ID: "name", Title: "Name", Path: resourcev2.FieldPath{"metadata", "name"}, Cell: resourcev2.CellKindText, Priority: 1},
+	}}
+	first, proved := inventoryCatalogFingerprint(catalog)
+	require.True(t, proved, "a catalog with integer members is proved")
+	again, _ := inventoryCatalogFingerprint(catalog)
+	require.Equal(t, first, again)
+
+	catalog.Dropped.Presentation = 1
+	dropped, proved := inventoryCatalogFingerprint(catalog)
+	require.True(t, proved)
+	require.NotEqual(t, first, dropped, "a count is part of the proof")
+}
+
 func TestInventoryCatalogProofRevalidatesSameRevision(t *testing.T) {
 	for _, tc := range []struct {
 		name           string
@@ -48,7 +67,7 @@ func TestInventoryCatalogProofRevalidatesSameRevision(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctrl, provider := estateTestProvider(t, "route")
 			catalog := catalogWithInventoryPeer()
-			provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+			provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 			calls := 0
 			provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 				calls++
@@ -81,15 +100,15 @@ func TestInventoryCatalogProofRetiresOnlyChangedWindowEvidence(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, provider := estateTestProvider(t, "route")
 		owner, other := invocation.NewScope(invocation.KindWindow), invocation.NewScope(invocation.KindWindow)
-		ordinary := provider.CatalogFunc
+		ordinary := provider.currentCatalog()
 		var ownerCatalogs atomic.Int32
-		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			out, err := ordinary(ctx, req)
 			if caller, ok := invocation.FromContext(ctx); ok && caller.Principal() == owner.Principal() && ownerCatalogs.Add(1) > 2 {
 				out.Types[0].Capabilities = out.Types[0].Capabilities[1:]
 			}
 			return out, err
-		}
+		})
 		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 			if req.Cursor != nil {
 				return estateTestPage(req, "second", nil), nil
@@ -120,9 +139,9 @@ func TestInventoryCatalogProofFencesConcurrentProfileReset(t *testing.T) {
 	ctrl, provider := estateTestProvider(t, "route")
 	estateTestStart(t, ctrl, "route")
 	ctx, run, input := plannedInventoryCatalogRead(t, ctrl, estateTestPolicy(estateTestRule()))
-	ordinary := provider.CatalogFunc
+	ordinary := provider.currentCatalog()
 	entered, release := make(chan struct{}), make(chan struct{})
-	provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		close(entered)
 		select {
 		case <-release:
@@ -130,7 +149,7 @@ func TestInventoryCatalogProofFencesConcurrentProfileReset(t *testing.T) {
 		case <-ctx.Done():
 			return resourcev2.Catalog{}, ctx.Err()
 		}
-	}
+	})
 	provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 		t.Error("page dispatched after profile retirement")
 		return estateTestPage(req, "stale", nil), nil
@@ -156,11 +175,11 @@ type oversizedInventoryCatalogBacking [4096]resourcev2.ResourceType
 func TestInventoryCatalogProofDoesNotRetainProviderOrAuthoritySnapshot(t *testing.T) {
 	ctrl, provider := estateTestProvider(t, "route")
 	catalog := catalogWithInventoryPeer()
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 	estateTestStart(t, ctrl, "route")
-	ordinary := provider.CatalogFunc
+	ordinary := provider.currentCatalog()
 	var retained weak.Pointer[oversizedInventoryCatalogBacking]
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		backing := new(oversizedInventoryCatalogBacking)
 		copy(backing[:], catalog.Types)
 		backing[len(backing)-1].DisplayName = strings.Repeat("unpublished", 1<<16)
@@ -168,24 +187,24 @@ func TestInventoryCatalogProofDoesNotRetainProviderOrAuthoritySnapshot(t *testin
 		borrowed := catalog
 		borrowed.Types = backing[:len(catalog.Types)]
 		return borrowed, nil
-	}
+	})
 	ctx, run, input := plannedInventoryCatalogRead(t, ctrl, estateTestPolicy(estateTestRule()))
 	resolver := ctrl.finite.authorities[estateTestPlugin]
 	publication := weak.Make(resolver.snapshot(estateTestPlugin, "route"))
 
 	// A different observation removes the peer without replacing the selected
 	// type's authority. Re-admit the original whole catalog before fetching.
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		narrow := catalog
 		narrow.Types = narrow.Types[:1]
 		return narrow, nil
-	}
+	})
 	_, err := ctrl.ResolveTarget(testInvocationContext(), estateTestPlugin, ResolveTargetRequest{Route: input.Request.Target.Route, Type: estateTestKind, Representation: "native"})
 	require.NoError(t, err)
 	_, found := resolver.Bound(estateTestPlugin, "route", estateTestPlugin, catalog.Types[1].Type)
 	require.False(t, found)
 	var peerAuthority string
-	provider.CatalogFunc = ordinary
+	provider.setCatalog(ordinary)
 	provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 		peerAuthority, found = resolver.Bound(estateTestPlugin, "route", estateTestPlugin, catalog.Types[1].Type)
 		return estateTestPage(req, "admitted", nil), nil

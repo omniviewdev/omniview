@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -11,6 +12,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 )
 
@@ -19,11 +21,15 @@ func TestStartOpRecordsOutcome(t *testing.T) {
 		name        string
 		err         error
 		outcome     string
+		errorType   string
 		errorStatus bool
 	}{
-		{name: "success", err: nil, outcome: telemetryutil.OutcomeSuccess, errorStatus: false},
-		{name: "canceled", err: fmt.Errorf("stopped: %w", context.Canceled), outcome: telemetryutil.OutcomeCanceled, errorStatus: true},
-		{name: "failure", err: errors.New("token=abc123"), outcome: telemetryutil.OutcomeFailure, errorStatus: true},
+		{name: "success", err: nil, outcome: "success", errorType: "", errorStatus: false},
+		{name: "canceled", err: fmt.Errorf("stopped: %w", context.Canceled), outcome: "canceled", errorType: "canceled", errorStatus: false},
+		{name: "timeout", err: fmt.Errorf("slow: %w", context.DeadlineExceeded), outcome: "timeout", errorType: "timeout", errorStatus: true},
+		{name: "failure", err: errors.New("token=abc123"), outcome: "error", errorType: "unknown", errorStatus: true},
+		{name: "app error", err: fmt.Errorf("get: %w", &apperror.AppError{Code: "NOT_FOUND", Detail: "pod web-1"}), outcome: "error", errorType: "not_found", errorStatus: true},
+		{name: "provider error", err: &apperror.AppError{Code: "PROVIDER_ERROR"}, outcome: "error", errorType: "internal", errorStatus: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -47,11 +53,17 @@ func TestStartOpRecordsOutcome(t *testing.T) {
 			for _, kv := range span.Attributes() {
 				attrs[kv.Key] = kv.Value.AsString()
 			}
-			if attrs["outcome"] != tc.outcome || attrs["k"] != "v" {
-				t.Fatalf("attributes = %v, want outcome %q and k=v", attrs, tc.outcome)
+			if attrs["omniview.outcome"] != tc.outcome || attrs["error.type"] != tc.errorType || attrs["k"] != "v" {
+				t.Fatalf("attributes = %v, want omniview.outcome %q, error.type %q and k=v", attrs, tc.outcome, tc.errorType)
 			}
 			if got := span.Status().Code == otelcodes.Error; got != tc.errorStatus {
 				t.Fatalf("error status = %v, want %v", got, tc.errorStatus)
+			}
+			if len(span.Events()) != 0 {
+				t.Fatalf("events = %v, want none", span.Events())
+			}
+			if strings.Contains(fmt.Sprint(span.Attributes(), span.Status()), "abc123") || strings.Contains(fmt.Sprint(span.Attributes()), "web-1") {
+				t.Fatal("span carries error text")
 			}
 		})
 	}

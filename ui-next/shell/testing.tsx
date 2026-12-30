@@ -6,6 +6,8 @@ import type { NoticesBindings } from './notices/host';
 import type { PaletteBindings } from './palette/host';
 import type { PanelBindings } from './panel/host';
 import type { ShellRail, ShellRegistration } from './registration';
+import type { SettingsControl } from './settings/host';
+import type { ActivityBinding } from './ActivityIndicator';
 import { Shell } from './Shell';
 
 // Test and probe support: a shell around tabs that are plain data, with an invented plugin (Acme) behind them, so a test or a probe can draw the frame without a plugin host. Nothing in the
@@ -19,6 +21,8 @@ export type StaticPage = {
   readonly path: readonly string[];
   /** The connection the page is read in, which a tab that reads like another is told apart by. */
   readonly scope?: string | undefined;
+  /** The group it is in, which tells it apart before the connection does. */
+  readonly group?: string | undefined;
   /** What the page is about, by the keys the window's visual store knows it by: the tab draws it in place of the page's glyph. */
   readonly subject?: VisualSubject | undefined;
   /** Where the page belongs, as the host's registration would say it (`TabContext`): the plugin, the connection and the resource. */
@@ -46,12 +50,28 @@ export function staticTabs(pages: readonly StaticPage[], active = 0): TabsStore 
         const page = pages[Number(route.contribution.slice(1))];
         return page === undefined
           ? undefined
-          : { title: page.title, icon: page.icon, path: page.path, pluginName: 'Acme', scope: page.scope === undefined ? undefined : { id: page.scope, label: page.scope }, facets: page.scope === undefined ? [] : [page.scope], subject: page.subject, context: page.context };
+          : {
+              title: page.title,
+              icon: page.icon,
+              path: page.path,
+              pluginName: 'Acme',
+              scope: page.scope === undefined ? undefined : { id: page.scope, label: page.scope },
+              facets: [page.group, page.scope].filter((facet) => facet !== undefined),
+              subject: page.subject,
+              context: page.context,
+            };
       },
       home: () => ({ plugin: PLUGIN, contribution: 'p0' }),
     },
   });
-  pages.slice(1).forEach((_page, index) => store.open({ route: { plugin: PLUGIN, contribution: `p${String(index + 1)}` } }, { how: 'new' }));
+  pages
+    .slice(1)
+    .forEach((_page, index) =>
+      store.open(
+        { route: { plugin: PLUGIN, contribution: `p${String(index + 1)}` } },
+        { how: 'new' },
+      ),
+    );
   store.goto(active + 1);
   return store;
 }
@@ -64,22 +84,53 @@ type StaticShellProps = {
   readonly onNewTab?: (() => void) | undefined;
   /** What choosing an entry of the rail does. Absent: nothing. */
   readonly onSelectRail?: ((id: string) => void) | undefined;
-  /** What the close chord does with no tab on screen. Absent: nothing. */
-  readonly onCloseWindow?: (() => void) | undefined;
   /** The bottom panel (`staticPanel`, ./panel/testing.tsx). Absent: the window has none. */
   readonly panel?: PanelBindings | undefined;
   /** The command palette (`palette/host.ts`). Absent: the window has none, and no Search control. */
   readonly palette?: PaletteBindings | undefined;
   /** The toast layer (`notices/host.ts`). Absent: the window has none. */
   readonly notices?: NoticesBindings | undefined;
+  /** Settings (`settings/host.ts`). Absent: the window has none, and no gear. */
+  readonly settings?: SettingsControl | undefined;
   /** How much of a tab's name its tab draws (the window's setting). Absent: the full title. */
   readonly tabLabels?: TabLabels | undefined;
+  /** The operations the status bar reads. Absent: this window's own work alone. */
+  readonly activity?: ActivityBinding | undefined;
   /** The page of every tab. */
   readonly children?: ReactNode;
 };
 
 /** The shell with the same page in every tab. */
-export function StaticShell({ registration, tabs, onNewTab, onSelectRail, onCloseWindow, panel, palette, notices, tabLabels, children }: StaticShellProps) {
-  const [store] = useState(() => tabs ?? staticTabs([{ title: 'Widgets', icon: 'box', path: ['Acme', 'Widgets'] }]));
-  return <Shell registration={registration} tabs={store} renderPage={() => <>{children}</>} empty={null} onNewTab={onNewTab} onSelectRail={onSelectRail} onCloseWindow={onCloseWindow} panel={panel} palette={palette} notices={notices} tabLabels={tabLabels} />;
+export function StaticShell({
+  registration,
+  tabs,
+  onNewTab,
+  onSelectRail,
+  panel,
+  palette,
+  notices,
+  settings,
+  tabLabels,
+  activity,
+  children,
+}: StaticShellProps) {
+  const [store] = useState(
+    () => tabs ?? staticTabs([{ title: 'Widgets', icon: 'box', path: ['Acme', 'Widgets'] }]),
+  );
+  return (
+    <Shell
+      registration={registration}
+      tabs={store}
+      renderPage={() => <>{children}</>}
+      empty={null}
+      onNewTab={onNewTab}
+      onSelectRail={onSelectRail}
+      panel={panel}
+      palette={palette}
+      notices={notices}
+      settings={settings}
+      tabLabels={tabLabels}
+      activity={activity}
+    />
+  );
 }

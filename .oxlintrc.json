@@ -1,0 +1,1058 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["import"],
+  "jsPlugins": [
+    "./scripts/ui-audit/webkit.mjs",
+    "./scripts/ui-audit/layout.mjs",
+    "./packages/kit/lint/plugin.mjs"
+  ],
+  "categories": { "correctness": "off" },
+  "options": {
+    "typeAware": true,
+    "respectEslintDisableDirectives": false,
+    "reportUnusedDisableDirectives": "error"
+  },
+  "env": { "builtin": true },
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "plugins/**",
+    "bench/**/.dist*/**",
+    "bench/**/.cache/**",
+    "packages/omniviewdev-runtime/src/bindings/**"
+  ],
+  "rules": { "import/no-cycle": "error" },
+  "overrides": [
+    {
+      "files": ["**/*"],
+      "excludeFiles": [
+        "ui-next/**/*.{ts,tsx}",
+        "consent-ui/**/*.{ts,tsx}",
+        "packages/kit/{src,tokens,scripts}/**/*.{ts,tsx}",
+        "packages/omniviewdev-runtime/pages-v1/**/*.d.ts",
+        "packages/omniviewdev-vite-plugin/src/**/*.ts"
+      ],
+      "rules": {
+        "no-dupe-class-members": "off",
+        "no-loop-func": "off",
+        "no-loss-of-precision": "off",
+        "no-redeclare": "off",
+        "no-constant-condition": "off",
+        "no-unused-expressions": "off",
+        "typescript/await-thenable": "off",
+        "typescript/ban-ts-comment": "off",
+        "typescript/no-unsafe-function-type": "off",
+        "typescript/no-wrapper-object-types": "off",
+        "typescript/no-base-to-string": "off",
+        "typescript/no-array-delete": "off",
+        "typescript/no-duplicate-enum-values": "off",
+        "typescript/no-duplicate-type-constituents": "off",
+        "typescript/no-extra-non-null-assertion": "off",
+        "typescript/no-floating-promises": "off",
+        "typescript/no-for-in-array": "off",
+        "typescript/no-misused-new": "off",
+        "typescript/no-misused-promises": "off",
+        "typescript/no-non-null-asserted-nullish-coalescing": "off",
+        "typescript/no-non-null-asserted-optional-chain": "off",
+        "typescript/only-throw-error": "off",
+        "typescript/no-unsafe-declaration-merging": "off",
+        "typescript/no-unsafe-enum-comparison": "off",
+        "typescript/prefer-promise-reject-errors": "off",
+        "typescript/restrict-plus-operands": "off",
+        "typescript/restrict-template-expressions": "off",
+        "typescript/return-await": "off",
+        "typescript/switch-exhaustiveness-check": "off",
+        "no-restricted-imports": "off",
+        "conventions/naming-convention": "off",
+        "conventions/member-ordering": "off",
+        "curly": "off",
+        "default-param-last": "off",
+        "no-array-constructor": "off",
+        "no-empty-function": "off",
+        "no-useless-constructor": "off",
+        "no-void": "off",
+        "typescript/adjacent-overload-signatures": "off",
+        "typescript/array-type": "off",
+        "typescript/ban-tslint-comment": "off",
+        "typescript/no-restricted-types": "off",
+        "typescript/class-literal-property-style": "off",
+        "typescript/consistent-generic-constructors": "off",
+        "typescript/consistent-indexed-object-style": "off",
+        "typescript/dot-notation": "off",
+        "typescript/consistent-type-assertions": "off",
+        "typescript/consistent-type-definitions": "off",
+        "typescript/consistent-type-exports": "off",
+        "typescript/consistent-type-imports": "off",
+        "typescript/no-confusing-void-expression": "off",
+        "typescript/no-dynamic-delete": "off",
+        "typescript/no-empty-object-type": "off",
+        "typescript/no-extraneous-class": "off",
+        "typescript/no-inferrable-types": "off",
+        "typescript/no-meaningless-void-operator": "off",
+        "typescript/no-namespace": "off",
+        "typescript/no-require-imports": "off",
+        "typescript/no-this-alias": "off",
+        "typescript/no-unnecessary-boolean-literal-compare": "off",
+        "typescript/no-unnecessary-qualifier": "off",
+        "typescript/no-unnecessary-type-arguments": "off",
+        "typescript/no-unnecessary-type-constraint": "off",
+        "typescript/no-useless-empty-export": "off",
+        "typescript/non-nullable-type-assertion-style": "off",
+        "typescript/parameter-properties": "off",
+        "typescript/prefer-as-const": "off",
+        "typescript/prefer-find": "off",
+        "typescript/prefer-for-of": "off",
+        "typescript/prefer-function-type": "off",
+        "typescript/prefer-includes": "off",
+        "typescript/prefer-literal-enum-member": "off",
+        "typescript/prefer-namespace-keyword": "off",
+        "typescript/prefer-nullish-coalescing": "off",
+        "typescript/prefer-readonly": "off",
+        "typescript/prefer-reduce-type-parameter": "off",
+        "typescript/prefer-string-starts-ends-with": "off",
+        "typescript/promise-function-async": "off",
+        "typescript/triple-slash-reference": "off",
+        "typescript/prefer-regexp-exec": "off",
+        "typescript/prefer-return-this-type": "off",
+        "typescript/unified-signatures": "off",
+        "typescript/no-unnecessary-type-assertion": "off",
+        "typescript/prefer-optional-chain": "off"
+      }
+    },
+    {
+      "files": ["**/*"],
+      "excludeFiles": [
+        "ui-next/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "consent-ui/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "bench/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}",
+        "packages/*/src/**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}"
+      ],
+      "rules": {
+        "react/rules-of-hooks": "off",
+        "react/exhaustive-deps": "off",
+        "react/static-components": "off",
+        "react/use-memo": "off",
+        "react/void-use-memo": "off",
+        "react/preserve-manual-memoization": "off",
+        "react/incompatible-library": "off",
+        "react/immutability": "off",
+        "react/globals": "off",
+        "react/refs": "off",
+        "react/set-state-in-effect": "off",
+        "react/error-boundaries": "off",
+        "react/purity": "off",
+        "react/set-state-in-render": "off",
+        "react/unsupported-syntax": "off"
+      }
+    },
+    {
+      "files": ["ui-next/**/*.{ts,tsx}", "packages/kit/src/**/*.{ts,tsx}"],
+      "rules": {
+        "webkit/stable-table-key": "error",
+        "webkit/explicit-wheel-passivity": "error",
+        "layout/focusable-host": "error",
+        "layout/region-tab-stop": "error"
+      }
+    },
+    {
+      "files": [
+        "ui-next/**/*.{ts,tsx}",
+        "consent-ui/**/*.{ts,tsx}",
+        "packages/{kit,omniviewdev-runtime}/src/**/*.{ts,tsx}"
+      ],
+      "excludeFiles": [
+        "**/*.test.*",
+        "**/*.spec.*",
+        "ui-next/listen.ts",
+        "packages/kit/src/shared/listen.ts",
+        "packages/omniviewdev-runtime/src/listen.ts"
+      ],
+      "rules": { "layout/hand-written-listener": "error" }
+    },
+    {
+      "files": [
+        "**/*.test.*",
+        "**/*.spec.*",
+        "**/*.stories.*",
+        "**/*.examples.*",
+        "**/__tests__/**",
+        "**/probes/**"
+      ],
+      "rules": {
+        "webkit/stable-table-key": "off",
+        "webkit/explicit-wheel-passivity": "off",
+        "layout/focusable-host": "off",
+        "layout/region-tab-stop": "off"
+      }
+    },
+    {
+      "files": [
+        "ui-next/**/*.{ts,tsx}",
+        "consent-ui/**/*.{ts,tsx}",
+        "packages/kit/{src,tokens,scripts}/**/*.{ts,tsx}",
+        "packages/omniviewdev-runtime/pages-v1/**/*.d.ts",
+        "packages/omniviewdev-vite-plugin/src/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              "error",
+              "domain",
+              "freelist",
+              "smalloc",
+              "punycode",
+              "sys",
+              "querystring",
+              "colors"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/kit/{src,tokens,scripts}/**/*.{ts,tsx}", "ui-next/**/*.{ts,tsx}"],
+      "excludeFiles": ["**/*.test.*", "**/*.spec.*"],
+      "rules": {
+        "kit/no-static-style": "error",
+        "kit/no-runtime-style-write": "error",
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              "error",
+              "domain",
+              "freelist",
+              "smalloc",
+              "punycode",
+              "sys",
+              "querystring",
+              "colors"
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "@omniviewdev/base-ui",
+                  "@omniviewdev/base-ui/**",
+                  "@omniviewdev/ai-ui",
+                  "@omniviewdev/ai-ui/**",
+                  "@omniviewdev/editors",
+                  "@omniviewdev/editors/**",
+                  "@omniviewdev/ui",
+                  "@omniviewdev/ui/**",
+                  "@mui/**",
+                  "@emotion/**",
+                  "@material-ui/**"
+                ],
+                "message": "The previous UI libraries are frozen and never imported by the new tree (strategy R3, R4). Use @omniviewdev/kit, or build the part through its screen."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/kit/src/**/*.{ts,tsx}"],
+      "excludeFiles": ["**/*.test.*", "**/*.spec.*", "packages/kit/src/generated/**"],
+      "rules": {
+        "kit/no-raw-token-string": "error",
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              "error",
+              "domain",
+              "freelist",
+              "smalloc",
+              "punycode",
+              "sys",
+              "querystring",
+              "colors"
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "@omniviewdev/base-ui",
+                  "@omniviewdev/base-ui/**",
+                  "@omniviewdev/ai-ui",
+                  "@omniviewdev/ai-ui/**",
+                  "@omniviewdev/editors",
+                  "@omniviewdev/editors/**",
+                  "@omniviewdev/ui",
+                  "@omniviewdev/ui/**",
+                  "@mui/**",
+                  "@emotion/**",
+                  "@material-ui/**"
+                ],
+                "message": "The previous UI libraries are frozen and never imported by the new tree (strategy R3, R4). Use @omniviewdev/kit, or build the part through its screen."
+              },
+              {
+                "group": [
+                  "@omniviewdev/runtime",
+                  "@omniviewdev/runtime/**",
+                  "@wailsio/**",
+                  "**/ui/**",
+                  "**/ui-next/**"
+                ],
+                "message": "The kit renders what it is given. It knows nothing of plugins, the backend, routes or the host (design D2.3)."
+              },
+              {
+                "group": [
+                  "**/*.examples",
+                  "**/*.examples/**",
+                  "**/*.examples.tsx",
+                  "**/examples",
+                  "**/examples/**",
+                  "**/examples.ts",
+                  "@omniviewdev/kit/examples"
+                ],
+                "message": "Examples are for the parts page, the kit tests and the workshop (docs/ui-next/AGENTS.md, \"The kit\"). Product code of the kit never imports an examples file or the examples entry."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/kit/src/examples.ts", "packages/kit/src/**/*.examples.tsx"],
+      "excludeFiles": ["**/*.test.*", "**/*.spec.*"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              "error",
+              "domain",
+              "freelist",
+              "smalloc",
+              "punycode",
+              "sys",
+              "querystring",
+              "colors"
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "@omniviewdev/base-ui",
+                  "@omniviewdev/base-ui/**",
+                  "@omniviewdev/ai-ui",
+                  "@omniviewdev/ai-ui/**",
+                  "@omniviewdev/editors",
+                  "@omniviewdev/editors/**",
+                  "@omniviewdev/ui",
+                  "@omniviewdev/ui/**",
+                  "@mui/**",
+                  "@emotion/**",
+                  "@material-ui/**"
+                ],
+                "message": "The previous UI libraries are frozen and never imported by the new tree (strategy R3, R4). Use @omniviewdev/kit, or build the part through its screen."
+              },
+              {
+                "group": [
+                  "@omniviewdev/runtime",
+                  "@omniviewdev/runtime/**",
+                  "@wailsio/**",
+                  "**/ui/**",
+                  "**/ui-next/**"
+                ],
+                "message": "The kit renders what it is given. It knows nothing of plugins, the backend, routes or the host (design D2.3)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/kit/src/**/*.examples.tsx", "ui-next/**/*.{ts,tsx}"],
+      "excludeFiles": ["**/*.test.*", "**/*.spec.*"],
+      "rules": { "kit/no-restyle": "error" }
+    },
+    {
+      "files": ["packages/kit/src/components/**/*.{ts,tsx}"],
+      "excludeFiles": ["**/*.test.*", "**/*.spec.*"],
+      "rules": { "kit/closed-props": "error" }
+    },
+    {
+      "files": ["ui-next/**/*.{ts,tsx}", "packages/kit/src/**/*.{ts,tsx}"],
+      "excludeFiles": [
+        "**/*.test.*",
+        "**/*.spec.*",
+        "**/testing.ts",
+        "packages/kit/src/**/*.examples.tsx"
+      ],
+      "rules": { "kit/no-hand-made-identity": "error" }
+    },
+    {
+      "files": ["ui-next/**/*.{ts,tsx}"],
+      "excludeFiles": ["**/*.test.*", "**/*.spec.*"],
+      "rules": {
+        "kit/no-raw-token-string": "error",
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              "error",
+              "domain",
+              "freelist",
+              "smalloc",
+              "punycode",
+              "sys",
+              "querystring",
+              "colors"
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "@omniviewdev/base-ui",
+                  "@omniviewdev/base-ui/**",
+                  "@omniviewdev/ai-ui",
+                  "@omniviewdev/ai-ui/**",
+                  "@omniviewdev/editors",
+                  "@omniviewdev/editors/**",
+                  "@omniviewdev/ui",
+                  "@omniviewdev/ui/**",
+                  "@mui/**",
+                  "@emotion/**",
+                  "@material-ui/**"
+                ],
+                "message": "The previous UI libraries are frozen and never imported by the new tree (strategy R3, R4). Use @omniviewdev/kit, or build the part through its screen."
+              },
+              {
+                "group": [
+                  "@omniviewdev/kit/**",
+                  "!@omniviewdev/kit/styles.css",
+                  "!@omniviewdev/kit/theme",
+                  "!@omniviewdev/kit/tree",
+                  "!@omniviewdev/kit/splitter",
+                  "!@omniviewdev/kit/cells",
+                  "**/packages/kit/**"
+                ],
+                "message": "Use the public kit, styles.css or theme entry. The examples entry is for ui-next/parts and the workshop."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["ui-next/parts/**/*.{ts,tsx}"],
+      "excludeFiles": ["**/*.test.*", "**/*.spec.*"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              "error",
+              "domain",
+              "freelist",
+              "smalloc",
+              "punycode",
+              "sys",
+              "querystring",
+              "colors"
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "@omniviewdev/base-ui",
+                  "@omniviewdev/base-ui/**",
+                  "@omniviewdev/ai-ui",
+                  "@omniviewdev/ai-ui/**",
+                  "@omniviewdev/editors",
+                  "@omniviewdev/editors/**",
+                  "@omniviewdev/ui",
+                  "@omniviewdev/ui/**",
+                  "@mui/**",
+                  "@emotion/**",
+                  "@material-ui/**"
+                ],
+                "message": "The previous UI libraries are frozen and never imported by the new tree (strategy R3, R4). Use @omniviewdev/kit, or build the part through its screen."
+              },
+              {
+                "group": [
+                  "@omniviewdev/kit/**",
+                  "!@omniviewdev/kit/styles.css",
+                  "!@omniviewdev/kit/theme",
+                  "!@omniviewdev/kit/tree",
+                  "!@omniviewdev/kit/splitter",
+                  "!@omniviewdev/kit/cells",
+                  "!@omniviewdev/kit/examples",
+                  "**/packages/kit/**"
+                ],
+                "message": "Use the public kit, styles.css, theme or examples entry on the parts page."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/*"],
+      "rules": {
+        "plugin-view/no-background-fetch-content-reset": "off",
+        "plugin-view/no-native-select-in-plugin-views": "off"
+      }
+    },
+    {
+      "files": ["ui-next/**/*.{js,jsx,ts,tsx}"],
+      "excludeFiles": ["**/*.test.*", "**/*.spec.*", "**/*.stories.*", "**/__tests__/**"],
+      "rules": {
+        "plugin-view/no-background-fetch-content-reset": "error",
+        "plugin-view/no-native-select-in-plugin-views": "error"
+      }
+    },
+    {
+      "files": ["ui-next/{shell,page}/**/*.{ts,tsx}"],
+      "excludeFiles": [
+        "**/*.test.*",
+        "**/*.spec.*",
+        "**/probes/**",
+        "ui-next/shell/plugins-page/ViewTypes.tsx",
+        "ui-next/shell/settings/view/coreSlots.tsx"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              "error",
+              "domain",
+              "freelist",
+              "smalloc",
+              "punycode",
+              "sys",
+              "querystring",
+              "colors"
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "@omniviewdev/base-ui",
+                  "@omniviewdev/base-ui/**",
+                  "@omniviewdev/ai-ui",
+                  "@omniviewdev/ai-ui/**",
+                  "@omniviewdev/editors",
+                  "@omniviewdev/editors/**",
+                  "@omniviewdev/ui",
+                  "@omniviewdev/ui/**",
+                  "@mui/**",
+                  "@emotion/**",
+                  "@material-ui/**"
+                ],
+                "message": "The previous UI libraries are frozen and never imported by the new tree (strategy R3, R4). Use @omniviewdev/kit, or build the part through its screen."
+              },
+              {
+                "group": [
+                  "@omniviewdev/kit/**",
+                  "!@omniviewdev/kit/styles.css",
+                  "!@omniviewdev/kit/theme",
+                  "!@omniviewdev/kit/tree",
+                  "!@omniviewdev/kit/splitter",
+                  "!@omniviewdev/kit/cells",
+                  "**/packages/kit/**"
+                ],
+                "message": "Use the public kit, styles.css or theme entry. The examples entry is for ui-next/parts and the workshop."
+              },
+              {
+                "group": ["**/plugins/host", "**/plugins/host/**"],
+                "message": "The shell and the page are below the plugin host: it imports them, never the reverse. Take what you need as a prop, a slot or a registration, or move the shared type down (docs/codebase/violations.md, S6)."
+              },
+              {
+                "regex": "(^|/)probes(/|$)",
+                "message": "Product code does not import a probe harness: a harness may mount the plugin host, so it is above the shell and the page."
+              },
+              {
+                "regex": "^(\\.\\./)+plugins(/index(\\.tsx?)?)?/?$",
+                "message": "The shell and the page are below the plugin host: it imports them, never the reverse. Take what you need as a prop, a slot or a registration, or move the shared type down (docs/codebase/violations.md, S6)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["ui-next/shell/core/context/*.ts"],
+      "excludeFiles": ["**/*.test.ts", "**/*.bench.ts"],
+      "rules": {
+        "kit/closed-imports": [
+          "error",
+          {
+            "allow": [
+              "../../../listen",
+              "../tabs/state",
+              "../tabs/store",
+              "../tabs/types",
+              "../tabs/json",
+              "../../../../packages/omniviewdev-runtime/src/resource/v2/subject"
+            ]
+          }
+        ],
+        "typescript/no-restricted-types": [
+          "error",
+          { "types": { "HTMLElement": "A model has no DOM." } }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "document",
+          "window",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "requestAnimationFrame",
+          "HTMLElement",
+          "self",
+          "globalThis",
+          "requestIdleCallback",
+          "setTimeout",
+          "setInterval",
+          "setImmediate",
+          "queueMicrotask"
+        ],
+        "kit/no-plugin-names": ["error", ["acme", "widgets", "gadgets", "fixture-plugin"]]
+      }
+    },
+    {
+      "files": ["ui-next/shell/core/fields/*.ts"],
+      "excludeFiles": ["**/*.test.ts"],
+      "rules": {
+        "kit/closed-imports": [
+          "error",
+          { "allow": ["../../../listen", "../tabs/json", "../tabs/types"] }
+        ],
+        "typescript/no-restricted-types": [
+          "error",
+          { "types": { "HTMLElement": "A model has no DOM." } }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "document",
+          "window",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "requestAnimationFrame",
+          "HTMLElement",
+          "console",
+          "self",
+          "globalThis"
+        ]
+      }
+    },
+    {
+      "files": ["ui-next/shell/core/fields/*.ts"],
+      "excludeFiles": ["**/*.test.ts", "**/{store,testing,types}.ts"],
+      "rules": {
+        "typescript/no-restricted-types": [
+          "error",
+          { "types": { "HTMLElement": "A model has no DOM." } }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "document",
+          "window",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "requestAnimationFrame",
+          "HTMLElement",
+          "setTimeout",
+          "clearTimeout",
+          "setInterval",
+          "performance",
+          "console",
+          "self",
+          "globalThis"
+        ],
+        "no-restricted-properties": ["error", { "object": "Date", "property": "now" }]
+      }
+    },
+    {
+      "files": ["ui-next/shell/core/fields/{store,testing}.ts"],
+      "excludeFiles": ["**/*.test.ts"],
+      "rules": {
+        "typescript/no-restricted-types": [
+          "error",
+          { "types": { "HTMLElement": "A model has no DOM." } }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "document",
+          "window",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "requestAnimationFrame",
+          "HTMLElement",
+          "self",
+          "globalThis"
+        ]
+      }
+    },
+    {
+      "files": ["ui-next/shell/core/notices/*.ts"],
+      "excludeFiles": ["**/*.test.ts"],
+      "rules": {
+        "kit/closed-imports": [
+          "error",
+          {
+            "allow": [
+              "../../../listen",
+              "../tabs/json",
+              "../tabs/persist",
+              "../tabs/route",
+              "../tabs/types",
+              "../tabs/disposition",
+              "../saver"
+            ]
+          }
+        ],
+        "typescript/no-restricted-types": [
+          "error",
+          { "types": { "HTMLElement": "A model has no DOM." } }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "document",
+          "window",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "requestAnimationFrame",
+          "HTMLElement",
+          "self",
+          "globalThis"
+        ]
+      }
+    },
+    {
+      "files": ["ui-next/shell/core/notices/*.ts"],
+      "excludeFiles": ["**/*.test.ts", "**/testing.ts"],
+      "rules": { "kit/no-plugin-names": ["error", ["acme", "beta", "gamma"]] }
+    },
+    {
+      "files": ["ui-next/shell/core/palette/*.ts"],
+      "excludeFiles": ["**/*.test.ts"],
+      "rules": {
+        "typescript/no-restricted-types": [
+          "error",
+          { "types": { "HTMLElement": "A model has no DOM." } }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "document",
+          "window",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "requestAnimationFrame",
+          "HTMLElement",
+          "self",
+          "globalThis"
+        ]
+      }
+    },
+    {
+      "files": ["ui-next/shell/core/palette/*.ts"],
+      "excludeFiles": ["**/*.test.ts", "**/testing.ts"],
+      "rules": {
+        "kit/closed-imports": [
+          "error",
+          {
+            "allow": [
+              "../values",
+              "../../../listen",
+              "../tabs/json",
+              "../tabs/persist",
+              "../tabs/route",
+              "../tabs/types",
+              "../tabs/disposition",
+              "../saver",
+              "../tabs/subject"
+            ],
+            "names": {
+              "@omniviewdev/kit": [
+                "highlightText",
+                "scoreExactTextMatch",
+                "scoreTextMatch",
+                "searchWords",
+                "splitMatchedText",
+                "TextMatchFields",
+                "TextMatchPart",
+                "TextMatchRange"
+              ]
+            }
+          }
+        ],
+        "kit/no-plugin-names": ["error", ["acme", "beta", "gamma"]]
+      }
+    },
+    {
+      "files": ["ui-next/shell/core/{notices,palette}/*.ts"],
+      "excludeFiles": ["**/*.test.ts", "**/{store,testing,types}.ts"],
+      "rules": {
+        "typescript/no-restricted-types": [
+          "error",
+          { "types": { "HTMLElement": "A model has no DOM." } }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "document",
+          "window",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "requestAnimationFrame",
+          "HTMLElement",
+          "setTimeout",
+          "clearTimeout",
+          "setInterval",
+          "performance",
+          "self",
+          "globalThis"
+        ],
+        "no-restricted-properties": ["error", { "object": "Date", "property": "now" }]
+      }
+    },
+    {
+      "files": ["ui-next/shell/core/panel/*.ts"],
+      "excludeFiles": ["**/*.test.ts"],
+      "rules": {
+        "kit/closed-imports": [
+          "error",
+          {
+            "allow": [
+              "../../../listen",
+              "@omniviewdev/kit/splitter",
+              "../tabs/context",
+              "../tabs/json",
+              "../tabs/persist",
+              "../tabs/route",
+              "../tabs/subject",
+              "../tabs/types",
+              "../title",
+              "../saver"
+            ]
+          }
+        ],
+        "typescript/no-restricted-types": [
+          "error",
+          { "types": { "HTMLElement": "A model has no DOM." } }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "document",
+          "window",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "requestAnimationFrame",
+          "HTMLElement",
+          "self",
+          "globalThis"
+        ]
+      }
+    },
+    {
+      "files": ["ui-next/shell/core/panel/*.ts"],
+      "excludeFiles": ["**/*.test.ts", "**/testing.ts"],
+      "rules": { "kit/no-plugin-names": ["error", ["acme", "beta", "gamma"]] }
+    },
+    {
+      "files": ["ui-next/shell/core/tabs/*.ts"],
+      "excludeFiles": ["**/*.test.ts"],
+      "rules": {
+        "kit/closed-imports": [
+          "error",
+          { "allow": ["../values", "../../../listen", "../saver", "../title"] }
+        ],
+        "typescript/no-restricted-types": [
+          "error",
+          { "types": { "HTMLElement": "A model has no DOM." } }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "document",
+          "window",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "requestAnimationFrame",
+          "HTMLElement",
+          "self",
+          "globalThis"
+        ]
+      }
+    },
+    {
+      "files": ["ui-next/shell/core/tabs/route.ts"],
+      "excludeFiles": ["**/*.test.ts"],
+      "rules": {
+        "kit/closed-imports": [
+          "error",
+          {
+            "allow": ["../saver", "../title"],
+            "names": {
+              "@omniviewdev/runtime/internal/extensions-v2": [
+                "isExtensionIdSegment",
+                "isExtensionOwnerId",
+                "readViewParams",
+                "VIEW_ADDRESS_BYTES",
+                "ViewParams"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "files": ["ui-next/shell/{credentials-page,dev-plugins-page}/core/*.ts"],
+      "excludeFiles": ["**/*.test.ts"],
+      "rules": {
+        "kit/closed-imports": [
+          "error",
+          { "allow": ["../../core/values", "../../core/notices/text"] }
+        ],
+        "typescript/no-restricted-types": [
+          "error",
+          { "types": { "HTMLElement": "A model has no DOM." } }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "document",
+          "window",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "requestAnimationFrame",
+          "HTMLElement",
+          "globalThis",
+          "setTimeout",
+          "clearTimeout",
+          "setInterval",
+          "performance",
+          "clearInterval",
+          "queueMicrotask",
+          "console",
+          "self"
+        ],
+        "no-restricted-properties": ["error", { "object": "Date", "property": "now" }],
+        "kit/no-plugin-names": ["error", ["acme", "atlas", "borealis", "cirrus", "delta-vault"]]
+      }
+    },
+    {
+      "files": ["ui-next/shell/session/*.ts"],
+      "excludeFiles": ["**/*.test.ts", "**/testing.ts"],
+      "rules": {
+        "kit/closed-imports": [
+          "error",
+          {
+            "allow": [
+              "../within",
+              "../core/values",
+              "../core/tabs",
+              "../core/panel",
+              "../core/saver"
+            ]
+          }
+        ],
+        "kit/no-plugin-names": ["error", ["acme", "beta", "gamma"]]
+      }
+    },
+    {
+      "files": ["ui-next/shell/session/*.ts"],
+      "excludeFiles": ["**/*.test.ts", "**/{lifecycle,testing}.ts"],
+      "rules": {
+        "typescript/no-restricted-types": [
+          "error",
+          { "types": { "HTMLElement": "A model has no DOM." } }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "document",
+          "window",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "requestAnimationFrame",
+          "HTMLElement",
+          "self",
+          "globalThis"
+        ]
+      }
+    },
+    {
+      "files": ["ui-next/shell/settings/model/*.ts"],
+      "excludeFiles": ["**/*.test.ts"],
+      "rules": {
+        "kit/closed-imports": [
+          "error",
+          {
+            "allow": [
+              "../../core/values",
+              "../../../listen",
+              "../../core/fields",
+              "../../core/fields/testing"
+            ]
+          }
+        ],
+        "typescript/no-restricted-types": [
+          "error",
+          { "types": { "HTMLElement": "A model has no DOM." } }
+        ],
+        "no-restricted-globals": [
+          "error",
+          "document",
+          "window",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "requestAnimationFrame",
+          "HTMLElement",
+          "setTimeout",
+          "clearTimeout",
+          "setInterval",
+          "performance",
+          "queueMicrotask",
+          "console",
+          "self",
+          "globalThis"
+        ],
+        "no-restricted-properties": ["error", { "object": "Date", "property": "now" }]
+      }
+    },
+    {
+      "files": ["ui-next/shell/core/{fields,notices,palette,panel,tabs}/store.ts"],
+      "rules": {
+        "no-restricted-globals": [
+          "error",
+          "document",
+          "window",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "requestAnimationFrame",
+          "HTMLElement",
+          "self"
+        ]
+      }
+    }
+  ],
+  "extends": [
+    "./packages/omniviewdev-vite-plugin/oxlint.json",
+    "./packages/omniviewdev-vite-plugin/oxlint-strict.json"
+  ]
+}

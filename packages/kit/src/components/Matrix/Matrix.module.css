@@ -16,11 +16,6 @@
     line-height: var(--ov-lh-16);
   }
 
-  .root:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
-  }
-
   .table {
     inline-size: max-content;
     border-collapse: separate;
@@ -42,52 +37,55 @@
   }
 
   .root[data-ov-windowed] {
-    --_head-height: calc(var(--ov-control-height) + 2 * var(--ov-spacing-4) + 1px);
+    --_head-row: calc(var(--ov-control-height) + 2 * var(--ov-spacing-4) + 1px);
+    --_head-height: var(--_head-row);
     --_frame: 2px;
 
     position: relative;
-    max-block-size: calc(2 * var(--_frame) + var(--_head-height) + var(--_max-rows, 1) * var(--ov-row-height));
+    max-block-size: calc(
+      2 * var(--_frame) + var(--_head-height) + var(--_max-rows, 1) * var(--ov-row-height)
+    );
     overflow: auto;
     overflow-anchor: none;
-    border: var(--_frame) solid var(--ov-bg-island);
+    border: var(--_frame) solid transparent;
     border-radius: var(--ov-radius-control);
     outline: 1px solid var(--ov-border-subtle);
     outline-offset: -1px;
-    background-color: var(--ov-bg-island);
     scroll-padding-block-start: var(--_head-height);
   }
 
-  /* Reserve the perimeter outside the scrollport. Opaque sticky cells and platform scrollbars cannot paint over
-     it; focus recolours those same two pixels without moving a single row. The resting perimeter is one hairline. */
-  .root[data-ov-windowed]:focus-visible {
-    border-color: var(--ov-focus-ring);
-    outline: none;
-  }
-
+  /* The perimeter is reserved outside the scrollport: opaque sticky cells and platform scrollbars cannot paint
+     over it. It is one hairline, the same with and without the focus (a scroll region draws no ring). */
   .root[data-ov-height='fill'] {
     block-size: 100%;
     min-block-size: 0;
     max-block-size: none;
   }
 
-  @media (forced-colors: active) {
-    .root[data-ov-windowed]:focus-visible {
-      outline: var(--_frame) solid Highlight;
-      outline-offset: -2px;
-    }
+  .root[data-ov-windowed]:not([data-ov-controls]) {
+    --_head-row: var(--ov-row-height);
   }
 
-  .root[data-ov-windowed]:not([data-ov-controls]) {
-    --_head-height: var(--ov-row-height);
+  .root[data-ov-windowed][data-ov-column-groups] {
+    --_head-height: calc(2 * var(--_head-row));
   }
 
   .root[data-ov-windowed] thead th {
     position: sticky;
     z-index: 2;
     inset-block-start: 0;
-    block-size: var(--_head-height);
+    block-size: var(--_head-row);
     border-block-end: 1px solid var(--ov-border-subtle);
     background-color: var(--ov-bg-inline);
+  }
+
+  /* Two lines of heads are pinned together: the names under their groups. */
+  .root[data-ov-windowed][data-ov-column-groups] thead .column {
+    inset-block-start: var(--_head-row);
+  }
+
+  .root[data-ov-windowed][data-ov-column-groups] thead :is(.corner, .groupCorner) {
+    block-size: var(--_head-height);
   }
 
   /* The pinned target heading is both a column head and the left edge as the table scrolls on both axes. */
@@ -138,8 +136,13 @@
     flex: none;
   }
 
-  .windowFace:focus-visible {
+  .cell:has(> .windowFace:focus-visible) {
     outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* The face scrolls, so it clips: the one control it holds draws its ring inside itself. */
+  .windowFace .mark[data-ov-detail-trigger]:focus-visible {
     outline-offset: -2px;
   }
 
@@ -224,6 +227,7 @@
 
   .corner,
   .column,
+  .columnGroup,
   .groupCorner,
   .groupHeader,
   .rowHeader,
@@ -234,12 +238,12 @@
     font-weight: 400;
   }
 
-  /* The corner and the row names stay at the start edge while the table scrolls, over an opaque surface, so that what scrolls under them is covered. The corner is a column head too: the 12/16 muted of a head. */
+  /* The corner and the row names stay at the start edge while the table scrolls, over the content surface's cover, so that what scrolls under them is covered and they read as the surface they sit on. The corner is a column head too: the 12/16 muted of a head. */
   .corner {
     position: sticky;
     inset-inline-start: 0;
     padding-inline: var(--ov-spacing-8);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
     text-align: start;
@@ -337,7 +341,7 @@
 
   /* Upright names: the heading is a column of its two pieces, centred on one axis, the glyph at the bottom over the marks and the text above it, 8 px apart. Only the text is turned, by its writing mode and by a half turn, so that it
      reads from the bottom up and ends over its marks; it stays text, and the glyph stays upright and in the middle of the text's line, not on its baseline. The length of the text is its inline size, which in this writing mode is
-     the height: 96 px at most. A name that is longer is cut by the kit's middle cut, which fills the 96 px: its start gives way with an ellipsis and its end stays whole, so that names that begin alike are told apart. A link around
+     the height: 160 px at most, which holds most names. A name that is longer is cut by the kit's middle cut, which fills the 160 px: its start gives way with an ellipsis and its end stays whole, so that names that begin alike are told apart. A link around
      it is a block, so that it is as long as the name's box and the cut has that length to cut to. */
   .table[data-ov-vertical='true'] .heading {
     display: inline-flex;
@@ -348,8 +352,7 @@
   }
 
   .table[data-ov-vertical='true'] .headingText {
-    max-inline-size: 96px;
-    overflow: hidden;
+    max-inline-size: 160px;
     transform: rotate(180deg);
     writing-mode: vertical-rl;
   }
@@ -397,17 +400,17 @@
     position: sticky;
     inset-inline-start: 0;
     padding-inline: var(--ov-spacing-8);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
     color: var(--ov-fg);
     text-align: start;
   }
 
-  /* The name of a row: its glyph and a line that gives way in the middle, 240 px at most, so that a long name never takes the table's width. */
+  /* The name of a row: its glyph and a line that gives way in the middle, 320 px at most, so that a long name never takes the table's width. */
   .rowName {
     display: flex;
     align-items: center;
     gap: var(--ov-spacing-8);
-    max-inline-size: 240px;
+    max-inline-size: 320px;
     min-inline-size: 0;
   }
 
@@ -463,7 +466,7 @@
     color: var(--ov-fg);
     font: inherit;
     text-align: start;
-    cursor: pointer;
+    cursor: default;
   }
 
   .groupName[aria-expanded] > svg {
@@ -489,6 +492,54 @@
     inset-block-start: var(--_head-height);
   }
 
+  /* A group of columns: its name begins with its first column, and stays beside the pinned names while its columns pass under them. A name longer than its columns makes them wider, up to the width of a group of rows. */
+  .columnGroup {
+    padding-inline: var(--ov-spacing-8);
+    color: var(--ov-fg);
+    font-size: var(--ov-fs-12);
+    text-align: start;
+    vertical-align: middle;
+  }
+
+  .root[data-ov-column-groups] .columnGroup .groupName {
+    position: sticky;
+    inset-block-start: auto;
+    inset-inline-start: calc(var(--_pinned, 0px) + var(--ov-spacing-8));
+    contain: none;
+    inline-size: max-content;
+    max-inline-size: 180px;
+    min-block-size: 0;
+  }
+
+  /* The end of a group passes under the pinned names, and not over them. */
+  .root[data-ov-column-groups] .corner {
+    z-index: 1;
+  }
+
+  :is(.columnGroup, .column, .cell)[data-ov-group-start] {
+    border-inline-start: 1px solid var(--ov-border-subtle);
+  }
+
+  /* One line for the first glyph of a column and one for its texts, whether a text has a glyph or not. */
+  .root[data-ov-mark-align='start'] :is(.column, .cell) {
+    text-align: start;
+  }
+
+  .root[data-ov-mark-align='start'] :is(.heading, .windowFace, .mark) {
+    justify-content: flex-start;
+  }
+
+  /* The dash of an unmarked pair stands where the first glyph would. */
+  .root[data-ov-mark-align='start'] .cell > [role='img']:not(.mark) {
+    margin-inline-start: var(--ov-spacing-4);
+  }
+
+  .root[data-ov-mark-align='start'] .mark > .text:first-child::before {
+    display: inline-block;
+    inline-size: calc(16px + var(--ov-spacing-2));
+    content: '';
+  }
+
   .skeletonCell {
     padding-inline: var(--ov-spacing-8);
   }
@@ -511,8 +562,9 @@
     padding-block: 0;
     border: 0;
     background: transparent;
-    cursor: pointer;
+    cursor: default;
     font-family: inherit;
+    font-feature-settings: var(--ov-font-features);
     line-height: inherit;
   }
 
@@ -545,7 +597,11 @@
      unmarked relation. The pattern survives the high-contrast themes whose window and inline fills are identical. */
   .cell[data-ov-state='not-applicable'] {
     background-color: var(--ov-bg-inline);
-    background-image: repeating-linear-gradient(135deg, transparent 0 7px, var(--ov-border-subtle) 7px 8px);
+    background-image: repeating-linear-gradient(
+      135deg,
+      transparent 0 7px,
+      var(--ov-border-subtle) 7px 8px
+    );
   }
 
   @media (forced-colors: active) {

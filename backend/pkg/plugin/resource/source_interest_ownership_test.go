@@ -10,15 +10,16 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata/viewdatatest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 func TestSourceInterestSharingUsesSelectedOperationalContract(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	provider := demandOwnershipTestProvider()
-	catalog, err := provider.CatalogFunc(context.Background(), resourcev2.CatalogRequest{})
+	catalog, err := provider.currentCatalog()(context.Background(), resourcev2.CatalogRequest{})
 	require.NoError(t, err)
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 	registerMockPlugin(ctrl, "p1", provider)
 	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
 	first := sourceTestOpen(t, ctrl, target)
@@ -46,10 +47,10 @@ func TestSourceInterestSharingUsesSelectedOperationalContract(t *testing.T) {
 func TestAdvertisedConnectionInterestOutlivesViewWithoutGraphBootstrap(t *testing.T) {
 	ctrl, events := newTestControllerWithEmitter(t)
 	provider := demandOwnershipTestProvider()
-	catalog, err := provider.CatalogFunc(context.Background(), resourcev2.CatalogRequest{})
+	catalog, err := provider.currentCatalog()(context.Background(), resourcev2.CatalogRequest{})
 	require.NoError(t, err)
 	catalog.Types[0].AcquireOnConnect = true
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 	provider.GetRelationshipsFunc = func(context.Context, resourcev2.AccessRoute, string) ([]resourcev2.RelationshipDescriptor, error) {
 		t.Error("explicit source policy must not request graph declarations")
 		return nil, nil
@@ -66,7 +67,7 @@ func TestAdvertisedConnectionInterestOutlivesViewWithoutGraphBootstrap(t *testin
 		defer ctrl.sources.mu.Unlock()
 		return len(ctrl.sources.connectionInterests) == 1
 	}, 5*time.Second, time.Millisecond)
-	require.Len(t, events.EventsWithKey(EventConnectionStatus), 1)
+	require.Len(t, events.EventsWithKey(EventConnectionStatus), 2, "that it begins, and that it is connected")
 	require.Equal(t, "native::Pod", open.request.Target.Type)
 	require.Equal(t, resourcev2.SourceModeSnapshotAndUpdates, open.request.Mode)
 	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
@@ -155,7 +156,7 @@ func TestSourceInterestFreshOpenDoesNotWaitForRetiredFailedSession(t *testing.T)
 	sourceSend(nextOpen.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
 	sourceSend(nextOpen.stream, sourceBoundary(resourcev2.EnumerationExhausted))
 	snapshot := waitSourceView(t, events, next.ViewID, func(event viewdata.Event) bool { return event.Kind == "snapshot" && len(event.Records) == 1 })
-	require.Equal(t, record, snapshot.Records[0].Record)
+	require.Equal(t, record, viewdatatest.Record(snapshot.Records[0].Record))
 	waitSourceView(t, events, next.ViewID, func(event viewdata.Event) bool {
 		return event.Kind == "snapshotEnd" && event.ViewGeneration == snapshot.ViewGeneration && event.Status != nil && event.Status.State == "following"
 	})
@@ -172,10 +173,10 @@ func TestSourceInterestFreshOpenDoesNotWaitForRetiredFailedSession(t *testing.T)
 func TestAdvertisedConnectionPolicyUsesNativeOwnerAndSurvivesWindowRetirement(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	provider := demandOwnershipTestProvider()
-	catalog, err := provider.CatalogFunc(context.Background(), resourcev2.CatalogRequest{})
+	catalog, err := provider.currentCatalog()(context.Background(), resourcev2.CatalogRequest{})
 	require.NoError(t, err)
 	catalog.Types[0].AcquireOnConnect = true
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 	provider.GetRelationshipsFunc = func(context.Context, resourcev2.AccessRoute, string) ([]resourcev2.RelationshipDescriptor, error) {
 		t.Error("native policy must not acquire graph metadata")
 		return nil, nil
@@ -243,17 +244,17 @@ func TestAdvertisedConnectionPolicyUsesNativeOwnerAndSurvivesWindowRetirement(t 
 func TestAdvertisedConnectionPolicyWithdrawalRetiresOnlyPolicyInterest(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	provider := demandOwnershipTestProvider()
-	catalog, err := provider.CatalogFunc(context.Background(), resourcev2.CatalogRequest{})
+	catalog, err := provider.currentCatalog()(context.Background(), resourcev2.CatalogRequest{})
 	require.NoError(t, err)
 	catalog.Types[0].AcquireOnConnect = true
 	var catalogMu sync.Mutex
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalogMu.Lock()
 		defer catalogMu.Unlock()
 		current := catalog
 		current.Types = append([]resourcev2.ResourceType(nil), catalog.Types...)
 		return current, nil
-	}
+	})
 	registerMockPlugin(ctrl, "p1", provider)
 	_, err = ctrl.StartConnection(testInvocationContext(), "p1", "conn-1")
 	require.NoError(t, err)
@@ -279,7 +280,7 @@ func TestAdvertisedConnectionPolicyWithdrawalRetiresOnlyPolicyInterest(t *testin
 	require.NoError(t, err)
 	admission, current, err := ctrl.routeCatalog(ctx, "p1", target.Target.Route)
 	require.NoError(t, err)
-	require.NoError(t, ctrl.sources.observeConnectionPolicies(ctx, "p1", target.Target.Route, current, admission))
+	require.NoError(t, ctrl.sources.observeConnectionPolicies(ctx, "p1", target.Target.Route, current, admission.catalogAdmission))
 	ctrl.sources.mu.Lock()
 	require.Empty(t, ctrl.sources.connectionInterests)
 	require.Len(t, ctrl.sources.interests, 1)

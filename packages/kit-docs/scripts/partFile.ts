@@ -20,8 +20,9 @@ export type PartExample = {
 export type PartFile = {
   /** The example the page opens with. */
   primary: string;
-  /** What `import { … } from '@omniviewdev/kit'` names. */
+  /** What `import { … } from` names, and the module it names it from: the root, or a subpath of the Kit. */
   exportName: string;
+  from: string;
   /** The examples a reader sees, in the order of their source: the part's own, without a parity case or an example marked `@hidden`. */
   examples: PartExample[];
   /** The editorial advice about using the part. */
@@ -31,10 +32,12 @@ export type PartFile = {
 };
 
 /** Whether the page (and the search) shows an example of a part: its own, and not marked `@hidden`. A parity case belongs to a group of its own. */
-export const isShown = (example: Pick<ExampleSource, 'group' | 'hidden'>, part: string) => example.group === part && !example.hidden;
+export const isShown = (example: Pick<ExampleSource, 'group' | 'hidden'>, part: string) =>
+  example.group === part && !example.hidden;
 
 export type PartFileInput = {
   part: string;
+  from: string;
   /** The example the part opens with when it has a preference (`curated` in `generate.ts`); `Default`, else the first, when it has none. */
   preferred?: string | undefined;
   /** Every example of the part: those of its parity group and those marked `@hidden` too. */
@@ -49,13 +52,31 @@ export type PartFileInput = {
   tokenUsage: TokenUse[];
 };
 
-export function buildPartFile({ part, preferred, examples, layout, bundle, exports, usage, propGroups, tokenUsage }: PartFileInput): PartFile {
+export function buildPartFile({
+  part,
+  from,
+  preferred,
+  examples,
+  layout,
+  bundle,
+  exports,
+  usage,
+  propGroups,
+  tokenUsage,
+}: PartFileInput): PartFile {
   const shown = examples.filter((example) => isShown(example, part));
-  const primary = shown.find(({ name }) => name === preferred) ?? shown.find(({ name }) => name === 'Default') ?? shown[0];
-  if (!primary) throw new Error(`${part} has no example the page can show: every one is a parity case or marked @hidden`);
+  const primary =
+    shown.find(({ name }) => name === preferred) ??
+    shown.find(({ name }) => name === 'Default') ??
+    shown[0];
+  if (!primary)
+    throw new Error(
+      `${part} has no example the page can show: every one is a parity case or marked @hidden`,
+    );
   return {
     primary: primary.name,
     exportName: mainExport(part, exports),
+    from,
     examples: shown.map((example): PartExample => ({
       name: example.name,
       ...(example.caption ? { caption: example.caption } : {}),

@@ -24,7 +24,7 @@ func (c *call) useLive(at Instant, err error) (bool, error) {
 	}
 	// Live demand belongs to one connection. An allow list covering another connection must
 	// neither grant this connection its scopes nor disappear from what would be a union read.
-	if at != "" || c.hub.live == nil || c.target.Route.Connection == "" || len(c.reach.Connections()) != 1 {
+	if at != "" || c.recorded || c.hub.live == nil || c.target.Route.Connection == "" || len(c.reach.Connections()) != 1 {
 		return false, none.words
 	}
 	return true, nil
@@ -235,7 +235,7 @@ func (c *call) liveChain(ctx context.Context, query *PathRequest, request LiveRe
 
 func (c *call) liveExplain(ctx context.Context, request *ExplainRequest) (Explanation, error) {
 	path, err := c.livePath(ctx, PathRequest{From: request.From, To: request.To, Direction: PathAny, At: "", Hops: cmp.Or(request.Hops, DefaultExplainHops), Relationships: nil})
-	if resourcev2.ErrorCode(err) == "NOT_FOUND" {
+	if resourcev2.ErrorCode(err) == codeNotFound {
 		return c.unexplained(ExplainOutOfReach, nil)
 	}
 	if err != nil {
@@ -270,16 +270,23 @@ func (c *call) liveLinked(ctx context.Context, query *LinkedRequest) (Linked, er
 		return Linked{}, err
 	}
 	var out Linked
+	var keys []LiveKeys
+	var rest []LiveRest
+	limit := cmp.Or(query.PerRoot, DefaultLinkedPerRoot)
+	c.beginLinks(ctx, query.Links, query.Relationships)
 	if len(admitted) > 0 {
 		target := query.Target
 		target.Reference = &admitted[0]
 		request := c.liveRequest(target, query.Relationships)
-		request.Up, request.Down, request.Attributes, request.MaxNodes = 1, 1, query.Attributes, cmp.Or(query.PerRoot, DefaultLinkedPerRoot)
-		var err error
-		out, err = c.hub.live.Linked(ctx, request, admitted, query.Types)
+		request.Up, request.Down, request.Attributes, request.MaxNodes = 1, 1, query.Attributes, limit
+		// What a key joins a root to is listed after what the walk lists, and is told apart from all that the walk counted, which it names without listing more.
+		request.Keys = c.link != nil
+		request.Exact, request.Declarations = query.exact != nil, query.declarations
+		walked, err := c.hub.live.Linked(ctx, request, admitted, query.Types)
 		if err != nil {
 			return Linked{}, c.liveWords(ctx, err)
 		}
+		out, keys, rest = walked.Linked, walked.Keys, walked.Rest
 		if len(out.Roots) != len(admitted) {
 			return Linked{}, brokenLive()
 		}
@@ -300,6 +307,12 @@ func (c *call) liveLinked(ctx context.Context, query *LinkedRequest) (Linked, er
 	}
 	// The port saw neither the slots restored here nor the handles added by shown.
 	out.Page, out.Roots = page, answers
+	if c.link != nil {
+		walked := liveJoin{roots: admitted, positions: positions, keys: keys, rest: rest, types: query.Types, limit: limit}
+		if err = c.completeLive(ctx, &walked, &out); err != nil {
+			return Linked{}, c.words(ctx, err)
+		}
+	}
 	if err = CheckLiveLinkedDelivery(&out, nil); err != nil {
 		return Linked{}, c.liveWords(ctx, err)
 	}

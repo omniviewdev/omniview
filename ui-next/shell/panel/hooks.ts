@@ -1,5 +1,16 @@
-import { useSyncExternalStore } from 'react';
-import type { PaneLayout, PanelState, Session, SessionId, SessionItem, ToolId, ToolItem } from '../core/panel';
+import { useCallback, useSyncExternalStore } from 'react';
+import {
+  paneGroupOf,
+  type PaneLayout,
+  type PanelState,
+  type Session,
+  type SessionId,
+  type SessionItem,
+  type ToolId,
+  type ToolItem,
+} from '../core/panel';
+import type { TabContext, TabsStore } from '../core/tabs';
+import { useTabs } from '../tabs/context';
 import type { ToolBadge, ToolBadges } from './badge';
 import { usePanel } from './context';
 import type { SessionMark, SessionMarks } from './host';
@@ -33,7 +44,16 @@ export function useToolIds(): readonly ToolId[] {
 }
 
 /** A host that gives no badges: no tab carries one, and nothing is subscribed to. One object, so a tab's subscription is not made again at every render. */
-const NO_BADGES: ToolBadges = { subscribe: () => () => undefined, of: () => undefined };
+const NO_BADGES: ToolBadges = {
+  subscribe: () => () => undefined,
+  of: () => undefined,
+  counts: () => false,
+};
+
+/** Whether a tool's tab keeps the room of a count. */
+export function useToolCounts(tool: ToolId): boolean {
+  return (usePanel().badges ?? NO_BADGES).counts(tool);
+}
 
 /** What a tool tab carries beside its words: the host's badge for the tool, or nothing. The tab renders when its own badge changes. */
 export function useToolBadge(tool: ToolId): ToolBadge | undefined {
@@ -64,18 +84,49 @@ export function useActiveTool(): ToolId | null {
 /** The session tabs of a tool, in the order they were opened. */
 export function useSessionIds(tool: ToolId | null): readonly SessionId[] {
   const { store } = usePanel();
-  return usePanelSelector((state) => (tool === null ? NONE : store.selectors.sessionIds(state, tool)));
+  return usePanelSelector((state) =>
+    tool === null ? NONE : store.selectors.sessionIds(state, tool),
+  );
 }
 
-export function useSessionItem(id: SessionId): SessionItem | undefined {
+/** Where the page on screen is, which decides whether a session has to name its connection: the active tab's own word (`Face.context`). */
+export function pageContextOf(tabs: TabsStore): TabContext | undefined {
+  const state = tabs.getSnapshot();
+  return state.active === null ? undefined : tabs.selectors.face(state, state.active)?.context;
+}
+
+/** A session as its tab draws it: the same whatever page is beside it, so that a tab does not change when a person goes to another page. */
+export function useTabItem(id: SessionId): SessionItem | undefined {
   const { store } = usePanel();
   return usePanelSelector((state) => store.selectors.sessionItem(state, id));
+}
+
+/** What a session's tab draws under the page on screen: it follows the panel and the tabs, and renders only when the item itself changed. */
+export function useSessionItem(id: SessionId): SessionItem | undefined {
+  const { store } = usePanel();
+  const tabs = useTabs();
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const stops = [store.subscribe(listener), tabs.subscribe(listener)];
+      return () => {
+        for (const stop of stops) {
+          stop();
+        }
+      };
+    },
+    [store, tabs],
+  );
+  return useSyncExternalStore(subscribe, () =>
+    store.selectors.sessionItem(store.getSnapshot(), id, pageContextOf(tabs)),
+  );
 }
 
 /** The session on a tool's strip. */
 export function useActiveSession(tool: ToolId | null): SessionId | null {
   const { store } = usePanel();
-  return usePanelSelector((state) => (tool === null ? null : store.selectors.activeSession(state, tool)));
+  return usePanelSelector((state) =>
+    tool === null ? null : store.selectors.activeSession(state, tool),
+  );
 }
 
 /** The sessions whose body is mounted. */
@@ -111,7 +162,7 @@ const NO_GROUP = -1;
 export function usePaneIndex(id: SessionId): number {
   return usePanelSelector((state) => {
     const tool = Object.hasOwn(state.sessions, id) ? state.sessions[id].tool : undefined;
-    const group = tool !== undefined && Object.hasOwn(state.panes, tool) ? state.panes[tool] : undefined;
+    const group = tool === undefined ? undefined : paneGroupOf(state, tool);
     return group === undefined ? NO_GROUP : group.panes.findIndex((pane) => pane.session === id);
   });
 }
@@ -120,8 +171,9 @@ export function usePaneIndex(id: SessionId): number {
 export function usePaneShare(id: SessionId): number {
   return usePanelSelector((state) => {
     const tool = Object.hasOwn(state.sessions, id) ? state.sessions[id].tool : undefined;
-    const group = tool !== undefined && Object.hasOwn(state.panes, tool) ? state.panes[tool] : undefined;
-    const at = group === undefined ? NO_GROUP : group.panes.findIndex((pane) => pane.session === id);
+    const group = tool === undefined ? undefined : paneGroupOf(state, tool);
+    const at =
+      group === undefined ? NO_GROUP : group.panes.findIndex((pane) => pane.session === id);
     return group === undefined || at === NO_GROUP ? 1 : group.ratios[at];
   });
 }
@@ -130,7 +182,7 @@ export function usePaneShare(id: SessionId): number {
 export function usePaneId(id: SessionId): string {
   return usePanelSelector((state) => {
     const tool = Object.hasOwn(state.sessions, id) ? state.sessions[id].tool : undefined;
-    const group = tool !== undefined && Object.hasOwn(state.panes, tool) ? state.panes[tool] : undefined;
+    const group = tool === undefined ? undefined : paneGroupOf(state, tool);
     return group?.panes.find((pane) => pane.session === id)?.id ?? '';
   });
 }
@@ -138,14 +190,16 @@ export function usePaneId(id: SessionId): string {
 /** What a tool draws: its visible panes, their shares and the active one (`selectors.paneLayout`). */
 export function usePaneLayout(tool: ToolId | null): PaneLayout | null {
   const { store } = usePanel();
-  return usePanelSelector((state) => (tool === null ? null : store.selectors.paneLayout(state, tool)));
+  return usePanelSelector((state) =>
+    tool === null ? null : store.selectors.paneLayout(state, tool),
+  );
 }
 
 /** Whether this session's pane is its group's active one: the pane the keyboard last went into, which the layout marks so that a person can see where it is. */
 export function usePaneActive(id: SessionId): boolean {
   return usePanelSelector((state) => {
     const tool = Object.hasOwn(state.sessions, id) ? state.sessions[id].tool : undefined;
-    const group = tool !== undefined && Object.hasOwn(state.panes, tool) ? state.panes[tool] : undefined;
+    const group = tool === undefined ? undefined : paneGroupOf(state, tool);
     return group?.panes.some((pane) => pane.session === id && pane.id === group.active) === true;
   });
 }
@@ -155,12 +209,14 @@ export function usePaneSeatOf(id: SessionId): string {
   const { store } = usePanel();
   return usePanelSelector((state) => {
     const tool = Object.hasOwn(state.sessions, id) ? state.sessions[id].tool : undefined;
-    if (tool === undefined || !Object.hasOwn(state.panes, tool)) {
+    if (tool === undefined || paneGroupOf(state, tool) === undefined) {
       return '';
     }
 
     const layout = store.selectors.paneLayout(state, tool);
     const at = layout === null ? -1 : layout.panes.findIndex((pane) => pane.session === id);
-    return layout === null || at < 0 || layout.panes.length < 2 ? '' : `${String(at + 1)}/${String(layout.panes.length)}`;
+    return layout === null || at < 0 || layout.panes.length < 2
+      ? ''
+      : `${String(at + 1)}/${String(layout.panes.length)}`;
   });
 }

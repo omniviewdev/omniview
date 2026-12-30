@@ -53,7 +53,7 @@ func TestNativeScopedActionsListAndRun(t *testing.T) {
 			ctrl, _ := newTestControllerWithEmitter(t)
 			windows, open := newActionTestWindows(t.Context(), t, ctrl.RetireSourceOwner)
 			owner := open(1)
-			service := actions.NewService(ctrl, windows, nil)
+			service := actions.NewService(ctrl, windows, nil, actions.NewHostCatalog())
 			descriptor := sdkaction.Descriptor{
 				ID: "inspect", Scope: tc.scope, Effect: sdkaction.EffectRead,
 				Confirmation: &sdkaction.Confirmation{Title: "Inspect", Message: "Inspect the selected scope?", Label: "Continue"},
@@ -99,7 +99,7 @@ func TestNativeScopedActionsListAndRun(t *testing.T) {
 					return result, nil
 				},
 			}
-			registerMockPlugin(ctrl, plugin, provider)
+			registerMockPlugin(ctrl, plugin, preparedMock{provider})
 
 			var catalogRoute actions.CatalogRoute
 			require.NoError(t, json.Unmarshal([]byte(encodeActionBaselineWails(t, tc.route)), &catalogRoute))
@@ -140,12 +140,21 @@ func TestNativeScopedActionsListAndRun(t *testing.T) {
 			require.Zero(t, dispatches)
 			require.Empty(t, presented)
 
-			out, err := run(owner, request)
-			require.NoError(t, err)
-			require.Equal(t, actions.RunResult{Value: &result}, out)
-			require.Equal(t, 1, dispatches)
-			require.Len(t, presented, 1)
-			require.Equal(t, invocation.Target{Provider: plugin, Connection: tc.route.Connection, Action: descriptor.ID}, (<-presented).Target)
+			// A read that needs a yes is asked in the host's own window, never by the window's dialog, and a call that says it was approved is asked too.
+			for run, call := range []func() (actions.RunResult, error){
+				func() (actions.RunResult, error) {
+					return service.RunAsking(owner, plugin, "unary", encodeActionBaselineWails(t, request))
+				},
+				func() (actions.RunResult, error) {
+					return service.RunApproved(owner, plugin, "unary", encodeActionBaselineWails(t, request), "")
+				},
+			} {
+				out, runErr := call()
+				require.NoError(t, runErr)
+				require.Equal(t, actions.RunResult{Value: &result}, out)
+				require.Equal(t, run+1, dispatches)
+				<-presented
+			}
 		})
 	}
 }
@@ -172,14 +181,14 @@ func TestNativeScopedActionObservationsFenceRetirement(t *testing.T) {
 				dispatches++
 				return resourcev2.Value{Kind: "null"}, nil
 			}
-			registerMockPlugin(ctrl, plugin, provider)
+			registerMockPlugin(ctrl, plugin, preparedMock{provider})
 			list, observation, err := ctrl.ObserveActions(ctx, plugin, route, "")
 			require.NoError(t, err)
 			require.Len(t, list, 1)
 			request := resourcev2.ActionRequest{Route: route, Action: descriptor.ID, ExpectedDescriptor: &list[0], Input: resourcev2.Value{Kind: "null"}}
 
 			if scope == sdkaction.ScopePlugin {
-				registerMockPlugin(ctrl, plugin, provider)
+				registerMockPlugin(ctrl, plugin, preparedMock{provider})
 			} else {
 				_, catalogObservation, observeErr := ctrl.ObserveCatalog(ctx, plugin, route)
 				require.NoError(t, observeErr)
@@ -272,7 +281,7 @@ func TestPluginScopeActionStreamKeepsProviderLifetime(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	windows, open := newActionTestWindows(ctx, t, ctrl.RetireSourceOwner)
 	owner, foreign := open(1), open(2)
-	service := actions.NewService(ctrl, windows, nil)
+	service := actions.NewService(ctrl, windows, nil, actions.NewHostCatalog())
 	descriptor := sdkaction.Descriptor{ID: "inspect", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, Streaming: true}
 	ended := make(chan error, 1)
 	type event = sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]

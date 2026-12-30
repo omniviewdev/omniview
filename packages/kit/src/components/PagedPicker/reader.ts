@@ -7,6 +7,9 @@
 //
 // The list holds at most `cap` rows. A page that goes over the cap is cut, and the catalog is said to have more (`capped`): nothing asks for a page after that.
 
+import { addListener, tellAll } from '../../shared/listen';
+import { errorMessage } from '../../shared/values';
+
 /** What a request for one page gives: the items in order, the cursor of the next page (absent on the last) and what the catalog says of itself, which comes with the first page. */
 export type ReaderPage<T, M> = {
   readonly items: readonly T[];
@@ -37,7 +40,11 @@ export type ReaderSnapshot<T, M> = {
 
 export type ReaderOptions<T, Q, M> = {
   /** Asks for one page. The signal is aborted when the answer is no longer wanted. */
-  readonly load: (query: Q, cursor: string | undefined, signal: AbortSignal) => Promise<ReaderPage<T, M>>;
+  readonly load: (
+    query: Q,
+    cursor: string | undefined,
+    signal: AbortSignal,
+  ) => Promise<ReaderPage<T, M>>;
   readonly id: (item: T) => string;
   /** Whether an item that was read again is the one it was: then the item that was held is kept. */
   readonly same: (a: T, b: T) => boolean;
@@ -54,10 +61,13 @@ type Read<T, M> = { readonly page: ReaderPage<T, M> } | { readonly failure: stri
 type Fetched<T, M> = { readonly cursor: string | undefined; readonly page: ReaderPage<T, M> };
 
 /** What a re-read gives: every page it asked for, or why it failed; nothing when it was superseded. */
-type Reread<T, M> = { readonly pages: ReadonlyArray<Fetched<T, M>> } | { readonly failure: string } | undefined;
+type Reread<T, M> =
+  | { readonly pages: ReadonlyArray<Fetched<T, M>> }
+  | { readonly failure: string }
+  | undefined;
 
 function say(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return errorMessage(error);
 }
 
 export class PagedReader<T, Q, M> {
@@ -100,12 +110,8 @@ export class PagedReader<T, Q, M> {
     this.load = load;
   }
 
-  readonly subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  };
+  readonly subscribe = (listener: () => void): (() => void) =>
+    addListener(this.listeners, listener);
 
   readonly getSnapshot = (): ReaderSnapshot<T, M> => this.snapshot;
 
@@ -179,7 +185,10 @@ export class PagedReader<T, Q, M> {
         this.failedAt = 'more';
       } else {
         this.starts.push({ index: this.items.length, cursor });
-        this.items = [...this.items, ...this.fresh(result.page.items, this.items)].slice(0, this.cap);
+        this.items = [...this.items, ...this.fresh(result.page.items, this.items)].slice(
+          0,
+          this.cap,
+        );
         this.next = result.page.next;
         this.meta = result.page.meta ?? this.meta;
       }
@@ -234,7 +243,9 @@ export class PagedReader<T, Q, M> {
 
       this.refreshing = false;
       if ('pages' in result) {
-        const before = new Map(this.items.slice(start.index).map((item) => [this.idOf(item), item]));
+        const before = new Map(
+          this.items.slice(start.index).map((item) => [this.idOf(item), item]),
+        );
         const held = this.items.slice(0, start.index);
         const starts = this.starts.slice(0, from);
         for (const { cursor, page } of result.pages) {
@@ -298,7 +309,11 @@ export class PagedReader<T, Q, M> {
   }
 
   /** `count` pages from `cursor`, asked for one after the other with the cursor the page before gave: the answer is whole, or it is none. A page that ends the catalog is the last, however many were wanted. */
-  private async reread(cursor: string | undefined, count: number, version: number): Promise<Reread<T, M>> {
+  private async reread(
+    cursor: string | undefined,
+    count: number,
+    version: number,
+  ): Promise<Reread<T, M>> {
     const pages: Array<Fetched<T, M>> = [];
     let at = cursor;
     for (let read = 0; read < count; read += 1) {
@@ -369,8 +384,6 @@ export class PagedReader<T, Q, M> {
 
   private commit(): void {
     this.snapshot = this.build();
-    for (const listener of [...this.listeners]) {
-      listener();
-    }
+    tellAll(this.listeners);
   }
 }

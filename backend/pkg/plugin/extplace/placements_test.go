@@ -11,7 +11,7 @@ import (
 )
 
 // catalogueFile is the path of the one data file the table is generated from, as the tests of this package read it.
-const catalogueFile = "../../../../packages/omniviewdev-runtime/src/ui/extensions/placements.v1.json"
+const catalogueFile = "../../../../packages/omniviewdev-runtime/src/ui/extensions/placements.v2.json"
 
 type documentMember struct {
 	Type       string `json:"type"`
@@ -34,10 +34,22 @@ type documentEntry struct {
 		Name    string                    `json:"name"`
 		Members map[string]documentMember `json:"members"`
 	} `json:"result"`
+	Cell *struct {
+		Label   int      `json:"label"`
+		Sources []string `json:"sources"`
+		Widths  []string `json:"widths"`
+	} `json:"cell"`
+	Panel *struct {
+		Label int      `json:"label"`
+		Sizes []string `json:"sizes"`
+	} `json:"panel"`
 	Actions []string `json:"actions"`
-	Read    *bool    `json:"read"`
+	Linked  *bool    `json:"linked"`
 	Scoped  *bool    `json:"scoped"`
-	Caps    struct {
+	// Names and Connection are left out where an outlet has no resource and no connection.
+	Names      string `json:"names"`
+	Connection bool   `json:"connection"`
+	Caps       struct {
 		Surface     int `json:"surface"`
 		Contributor int `json:"contributor"`
 		EdgeWindow  int `json:"edgeWindow"`
@@ -67,13 +79,13 @@ func readDocument(t *testing.T) catalogueDocument {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	require.NoError(t, decoder.Decode(&decoded))
-	require.Equal(t, 1, decoded.SchemaVersion)
+	require.Equal(t, 2, decoded.SchemaVersion)
 	return decoded
 }
 
 // The catalogue file is the one source of the placements: placements_gen.go is written from it by scripts/gen-placements.mjs. A placement
 // added to the file, or a limit changed in it, without regenerating leaves the table behind, and this test fails. So does a placement
-// that was added without the facts of what its offers may carry (actions), whether they may ask for a read (read) and whether an outlet
+// that was added without the facts of what its offers may carry (actions), whether they may read links (linked) and whether an outlet
 // there has a scope key (scoped): a member the file lacks decodes to nothing here, and nothing is not a fact. A host point is held to
 // everything it has besides: the protocol it publishes, the facts it supplies and which of them may be absent, and the result it validates.
 func TestTheGeneratedTableIsTheCatalogueFile(t *testing.T) {
@@ -85,11 +97,13 @@ func TestTheGeneratedTableIsTheCatalogueFile(t *testing.T) {
 		require.Equal(t, want.Placement, got.Placement)
 		require.Equal(t, want.Kind, got.Kind, want.Placement)
 		require.NotNil(t, want.Actions, "%s has no actions member", want.Placement)
-		require.NotNil(t, want.Read, "%s has no read member", want.Placement)
+		require.NotNil(t, want.Linked, "%s has no linked member", want.Placement)
 		require.NotNil(t, want.Scoped, "%s has no scoped member", want.Placement)
 		require.Equal(t, want.Actions, got.Actions, want.Placement)
-		require.Equal(t, *want.Read, got.Read, want.Placement)
+		require.Equal(t, *want.Linked, got.Linked, want.Placement)
 		require.Equal(t, *want.Scoped, got.Scoped, want.Placement)
+		require.Equal(t, want.Names, got.Names, want.Placement)
+		require.Equal(t, want.Connection, got.Connection, want.Placement)
 		// An entry takes the actions the file lists and no other.
 		for _, action := range []string{ActionInfo, ActionOpenView, ActionCommand, ActionAction, "", "Command", "run"} {
 			require.Equal(t, slices.Contains(want.Actions, action), got.Takes(action), "%s takes %q", want.Placement, action)
@@ -110,12 +124,29 @@ func requireHostMembers(t *testing.T, want documentEntry, got Entry) {
 		require.Nil(t, got.Facts, want.Placement)
 		require.Nil(t, got.Optional, want.Placement)
 		require.Nil(t, got.Result, want.Placement)
+		require.Nil(t, got.Cell, want.Placement)
+		require.Nil(t, got.Panel, want.Placement)
 		return
+	}
+	if want.Panel == nil {
+		require.Nil(t, got.Panel, want.Placement)
+	} else {
+		require.Equal(t, &Panel{Label: want.Panel.Label, Sizes: want.Panel.Sizes}, got.Panel, want.Placement)
 	}
 	require.NotNil(t, got.HostPoint, want.Placement)
 	require.Equal(t, HostPoint{ID: want.HostPoint.ID, Protocol: want.HostPoint.Protocol}, *got.HostPoint, want.Placement)
 	require.Equal(t, want.Facts, got.Facts, want.Placement)
 	require.Equal(t, want.Optional, got.Optional, want.Placement)
+	// A cell says what its offers may name, and only an item answers a result.
+	if want.Cell == nil {
+		require.Nil(t, got.Cell, want.Placement)
+	} else {
+		require.Equal(t, &Cell{Label: want.Cell.Label, Sources: want.Cell.Sources, Widths: want.Cell.Widths}, got.Cell, want.Placement)
+	}
+	if want.Result == nil {
+		require.Nil(t, got.Result, want.Placement)
+		return
+	}
 	require.NotNil(t, got.Result, want.Placement)
 	require.Equal(t, want.Result.Name, got.Result.Name, want.Placement)
 	require.Len(t, got.Result.Members, len(want.Result.Members), want.Placement)
@@ -212,6 +243,21 @@ func TestChangingWhatAnEntryHoldsDoesNotChangeTheCatalogue(t *testing.T) {
 		if entry.HostPoint != nil {
 			entry.HostPoint.ID = "changed"
 			entry.HostPoint.Protocol = "changed"
+		}
+		if entry.Panel != nil {
+			entry.Panel.Label++
+			for i := range entry.Panel.Sizes {
+				entry.Panel.Sizes[i] = "changed"
+			}
+		}
+		if entry.Cell != nil {
+			entry.Cell.Label++
+			for i := range entry.Cell.Sources {
+				entry.Cell.Sources[i] = "changed"
+			}
+			for i := range entry.Cell.Widths {
+				entry.Cell.Widths[i] = "changed"
+			}
 		}
 		if entry.Result != nil {
 			entry.Result.Name = "changed"

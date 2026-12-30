@@ -243,6 +243,15 @@ func renderEditorNode(buf *bytes.Buffer, n *Node) error {
 	}
 	w.string("title", n.Title)
 	w.string("description", n.Description)
+	// Annotations, never enforced by the host: a form leaves out what is read-only and masks what is write-only.
+	if n.ReadOnly {
+		w.key("readOnly")
+		buf.WriteString("true")
+	}
+	if n.WriteOnly {
+		w.key("writeOnly")
+		buf.WriteString("true")
+	}
 	buf.WriteByte('}')
 	return nil
 }
@@ -254,7 +263,7 @@ func hasEditorSiblings(n *Node) bool {
 		n.Const != nil || n.Format != "" || n.Minimum != nil || n.Maximum != nil || n.MultipleOf != nil ||
 		n.MinLength != nil || n.MaxLength != nil || n.MinItems != nil || n.MaxItems != nil ||
 		n.MinProperties != nil || n.MaxProperties != nil || n.Pattern != nil || n.UniqueItems ||
-		n.Title != "" || n.Description != ""
+		n.Title != "" || n.Description != "" || n.ReadOnly || n.WriteOnly
 }
 
 // exactDecimal renders r as an exact decimal with the fewest digits:

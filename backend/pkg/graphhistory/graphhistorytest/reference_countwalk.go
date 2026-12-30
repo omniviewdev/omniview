@@ -60,6 +60,8 @@ type incident struct {
 	runs [indexSides * indexSenses][]*edge
 	n    int
 	here graphhistory.Ref
+	// links are the links that keys make from here in the direction of the sweep that are not taken yet, in the order of the walk.
+	links []step
 }
 
 func (r *Reference) incidentLocked(here graphhistory.Ref, depth int) incident {
@@ -99,6 +101,10 @@ func (it *incident) next() (step, bool) {
 			first = next
 		}
 	}
+	if len(it.links) > 0 && (first.edge == nil || compareLinkToEdge(it.links[0], first) < 0) {
+		first, it.links = it.links[0], it.links[1:]
+		return first, true
+	}
 	if first.edge == nil {
 		return first, false
 	}
@@ -125,6 +131,8 @@ type countedWalk struct {
 	seen  map[graphhistory.Ref]int
 	n     int
 	visit func(step, int, bool)
+	// links, for a walk that crosses the links that keys make, returns those from a resource in one direction, in the order of the walk.
+	links func(here graphhistory.Ref, sign int) []step
 }
 
 func (read *walkRead) walk(root graphhistory.Ref, up, down int, relationships, kinds []string) countedWalk {
@@ -171,6 +179,9 @@ func (r *Reference) countLevelLocked(ctx context.Context, walk *countedWalk, fro
 	next := countFront{sign: front.sign, depth: front.depth, refs: nil}
 	for _, here := range front.refs {
 		edges := r.incidentLocked(here, front.sign*level)
+		if walk.links != nil {
+			edges.links = walk.links(here, front.sign)
+		}
 		for taken, ok := edges.next(); ok; taken, ok = edges.next() {
 			if err := ctx.Err(); err != nil {
 				return err
@@ -197,11 +208,13 @@ func (r *Reference) queueNextLocked(ctx context.Context, walk *countedWalk, next
 	return nil
 }
 
+// A link that keys made is a step only while it holds: the history keeps no closed intervals of links.
 func (r *Reference) countStepLocked(walk *countedWalk, taken step, depth int) bool {
 	if !admits(walk.spec.allow, taken.far) {
 		return false
 	}
-	if !r.chargeStep(walk, taken) || !taken.edge.current(walk.spec.at) || !r.wantedLocked(walk.spec.relationships, taken.edge.relationship) {
+	free := taken.edge.join != "" && r.is(mutLinkedFreeLinks)
+	if !free && !r.chargeStep(walk, taken) || !taken.edge.current(walk.spec.at) || !r.wantedLocked(walk.spec.relationships, taken.edge.relationship) {
 		return false
 	}
 	far := taken.far

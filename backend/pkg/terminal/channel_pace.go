@@ -15,8 +15,8 @@ import "time"
 // came for the stall, or no stream holds the terminal, it does not wait: the shell is never blocked by a page that sleeps, and the
 // stream says what it missed when the page comes back. The time is the manager's clock, so a test moves it and never sleeps.
 
-// deliverChannel puts a read of the shell's output into the ring and tells the stream that holds the terminal, if one does.
-func (m *Manager) deliverChannel(s *session, data []byte) {
+// deliver puts a read of the shell's output into the ring and tells the stream that holds the terminal, if one does.
+func (m *Manager) deliver(s *session, data []byte) {
 	s.outMu.Lock()
 	s.ring.write(data)
 	s.outMu.Unlock()
@@ -38,6 +38,12 @@ func (s *session) backlog(holder *channelConn) uint64 {
 func (m *Manager) waitChannelRoom(s *session) {
 	ch := s.channel
 	for {
+		// A session on its way out is read whether or not its page takes it: see startClose.
+		if s.ending.Load() {
+			ch.paused, ch.stalled = false, false
+			return
+		}
+
 		holder := ch.holderPtr.Load()
 		if holder == nil {
 			if ch.paused {

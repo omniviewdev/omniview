@@ -11,6 +11,9 @@
 // page narrows it (the quick view). The mock pins at the start only; the end is the kit's.
 // A column whose width the person set (`user`) is counted with the fixed columns, as the mock's solver counts it (`fitSolve`): it takes no part in
 // sharing the room and gives none up. It keeps its kind, which the pins are planned from: an identity column the person made wider is still the identity.
+// A table that fits fills its container. When no flexible column is left to take the room (the person sized each of them), the last column the person did not
+// size (and can size) and that does not end the row takes it, as the last column of a list in Finder does (`NSTableView`'s last-column autoresizing): a width of the person's
+// is drawn as they gave it, and nothing is left empty at the end of the table.
 //
 // What the mock does with the DOM (it measures every cell of every row in a probe) the kit does with numbers: the natural width of a
 // flexible column comes from a sample of the rows (`sample.ts`, `fitColumns.ts`), and the planner only sees the result (ruling R9).
@@ -39,6 +42,8 @@ export type FitInput = {
   readonly utility?: boolean | undefined;
   /** A column of commands that ends the row (the last, `fixed` and with no header word): it sticks to the end edge once the table scrolls. */
   readonly trailing?: boolean | undefined;
+  /** The person cannot size this column (`resizable: false`): it takes no slack while another column can, as they would have no way to take it back. */
+  readonly locked?: boolean | undefined;
   /** The person set this column's width, and `natural` is it: the column is counted with the fixed columns, whatever its kind, and keeps its kind for the pins. */
   readonly user?: boolean | undefined;
 };
@@ -61,7 +66,7 @@ export type FitPlan = {
 };
 
 export type FitOptions = {
-  /** Give extra width to the flexible columns. Default true: the table fills its container. */
+  /** Give extra width to the flexible columns, or when there is none, to the column that absorbs it (`absorber`). Default true: the table fills its container. */
   readonly stretch?: boolean | undefined;
 };
 
@@ -74,7 +79,34 @@ const PIN_REACH = 4;
 
 type FlexColumn = { readonly index: number; readonly input: FitInput };
 
-export function planFit(columns: readonly FitInput[], available: number, options: FitOptions = {}): FitPlan {
+/**
+ * The column that takes the room no flexible column is left to take, never the commands that end the row or a utility column: the last that the person can size and did not; else the last they sized; else, when every one is
+ * locked, the last of those, so that the table still fills; else none.
+ */
+function absorber(columns: readonly FitInput[]): FlexColumn | undefined {
+  let sized: FlexColumn | undefined;
+  let locked: FlexColumn | undefined;
+  for (let index = columns.length - 1; index >= 0; index -= 1) {
+    const input = columns[index];
+    if (input !== undefined && input.trailing !== true && input.utility !== true) {
+      if (input.locked === true) {
+        locked ??= { index, input };
+      } else if (input.user !== true) {
+        return { index, input };
+      } else {
+        sized ??= { index, input };
+      }
+    }
+  }
+
+  return sized ?? locked;
+}
+
+export function planFit(
+  columns: readonly FitInput[],
+  available: number,
+  options: FitOptions = {},
+): FitPlan {
   const stretch = options.stretch ?? true;
   if (columns.length === 0) {
     return { widths: [], total: 0, scroll: false, floor: 'read', pinned: [], offsets: [], end: -1 };
@@ -89,7 +121,8 @@ export function planFit(columns: readonly FitInput[], available: number, options
       flex.push({ index, input });
     }
   });
-  const sumOf = (pick: (input: FitInput) => number) => flex.reduce((total, column) => total + pick(column.input), 0);
+  const sumOf = (pick: (input: FitInput) => number) =>
+    flex.reduce((total, column) => total + pick(column.input), 0);
   const minOf = (input: FitInput) => Math.min(input.natural, input.min);
   const readOf = (input: FitInput) => Math.min(input.natural, input.read);
   const naturalTotal = fixedTotal + sumOf((input) => input.natural);
@@ -97,13 +130,23 @@ export function planFit(columns: readonly FitInput[], available: number, options
   // Nothing to fit into yet (the container has not been measured, or is hidden): the columns as they want to be.
   if (!(available > 0)) {
     const widths = columns.map((input) => input.natural);
-    return { widths, total: naturalTotal, scroll: false, floor: 'read', pinned: columns.map(() => false), offsets: columns.map(() => 0), end: -1 };
+    // Until the container imposes a limit, keep the leading pins. A table
+    // with room then fits its widths without rebuilding its rows.
+    return {
+      widths,
+      total: naturalTotal,
+      scroll: false,
+      floor: 'read',
+      ...pinPlan(columns, widths, Infinity, false),
+    };
   }
 
   const scroll = fixedTotal + sumOf(minOf) > available;
   const floor = fixedTotal + sumOf(readOf) <= available || scroll ? 'read' : 'min';
   const floorOf = (input: FitInput) => (floor === 'read' ? readOf(input) : minOf(input));
   const real = columns.map((input) => input.natural);
+  // The columns that take the spare pixels of the rounding: those that shared the room.
+  let sharing: readonly FlexColumn[] = flex;
 
   if (available >= naturalTotal) {
     const flexNatural = sumOf((input) => input.natural);
@@ -111,11 +154,20 @@ export function planFit(columns: readonly FitInput[], available: number, options
       for (const { index, input } of flex) {
         real[index] = input.natural + ((available - naturalTotal) * input.natural) / flexNatural;
       }
+    } else if (stretch) {
+      const taker = absorber(columns);
+      if (taker !== undefined) {
+        real[taker.index] = taker.input.natural + available - naturalTotal;
+        sharing = [taker];
+      }
     }
   } else {
     let need = naturalTotal - available;
     // The text columns give up the deficit first, then the identity column.
-    for (const group of [flex.filter((column) => column.input.kind === 'flex'), flex.filter((column) => column.input.kind === 'id')]) {
+    for (const group of [
+      flex.filter((column) => column.input.kind === 'flex'),
+      flex.filter((column) => column.input.kind === 'id'),
+    ]) {
       const room = group.reduce((total, { input }) => total + input.natural - floorOf(input), 0);
       const taken = Math.min(need, room);
       if (taken > 0) {
@@ -128,7 +180,11 @@ export function planFit(columns: readonly FitInput[], available: number, options
     }
   }
 
-  const widths = wholePixels(real, flex, scroll ? undefined : Math.round(real.reduce((total, width) => total + width, 0)));
+  const widths = wholePixels(
+    real,
+    sharing,
+    scroll ? undefined : Math.round(real.reduce((total, width) => total + width, 0)),
+  );
   if (scroll) {
     // A table that scrolls always gives its identity the full floor, so the identity shows its text in every row.
     for (const { index, input } of flex) {
@@ -140,18 +196,30 @@ export function planFit(columns: readonly FitInput[], available: number, options
 
   const total = widths.reduce((sum, width) => sum + width, 0);
   const pins = pinPlan(columns, widths, available, scroll);
-  return { widths, total, scroll, floor, pinned: pins.pinned, offsets: pins.offsets, end: pins.end };
+  return {
+    widths,
+    total,
+    scroll,
+    floor,
+    pinned: pins.pinned,
+    offsets: pins.offsets,
+    end: pins.end,
+  };
 }
 
 /** Whole pixels. With a `target` the widths add up to it: the columns with the largest fractions take the spare pixels. */
-function wholePixels(real: readonly number[], flex: readonly FlexColumn[], target: number | undefined): number[] {
+function wholePixels(
+  real: readonly number[],
+  sharing: readonly FlexColumn[],
+  target: number | undefined,
+): number[] {
   const widths = real.map((width) => Math.floor(width));
   if (target === undefined) {
     return real.map((width) => Math.round(width));
   }
 
   let spare = target - widths.reduce((total, width) => total + width, 0);
-  const byFraction = flex
+  const byFraction = sharing
     .map(({ index }) => ({ index, fraction: (real[index] ?? 0) - (widths[index] ?? 0) }))
     .sort((a, b) => b.fraction - a.fraction || a.index - b.index);
   for (const { index } of byFraction) {
@@ -172,14 +240,23 @@ function wholePixels(real: readonly number[], flex: readonly FlexColumn[], targe
  * scrolls: the column of commands, while it leaves `PIN_RESERVE` px for the rest. When it and the start pins together would leave less, the commands stay
  * and the start pins go: a row whose buttons cannot be reached cannot be used.
  */
-function pinPlan(columns: readonly FitInput[], widths: readonly number[], available: number, scroll: boolean): { pinned: boolean[]; offsets: number[]; end: number } {
+function pinPlan(
+  columns: readonly FitInput[],
+  widths: readonly number[],
+  available: number,
+  scroll: boolean,
+): { pinned: boolean[]; offsets: number[]; end: number } {
   const pinned = columns.map(() => false);
   const offsets = columns.map(() => 0);
   const widthOf = (index: number) => widths[index] ?? 0;
   const identity = columns.findIndex((column) => column.kind === 'id');
-  const leading = identity < 0 || identity > PIN_REACH ? [] : Array.from({ length: identity + 1 }, (_, index) => index);
+  const leading =
+    identity < 0 || identity > PIN_REACH
+      ? []
+      : Array.from({ length: identity + 1 }, (_, index) => index);
   const utility = leading.filter((index) => index === identity || columns[index]?.utility === true);
-  const sumOf = (indexes: readonly number[]) => indexes.reduce((total, index) => total + widthOf(index), 0);
+  const sumOf = (indexes: readonly number[]) =>
+    indexes.reduce((total, index) => total + widthOf(index), 0);
   let group: readonly number[] = [];
   if (sumOf(leading) <= available * PIN_SHARE) {
     group = leading;
@@ -188,7 +265,10 @@ function pinPlan(columns: readonly FitInput[], widths: readonly number[], availa
   }
 
   const last = columns.length - 1;
-  const end = scroll && columns[last]?.trailing === true && widthOf(last) <= available - PIN_RESERVE ? last : -1;
+  const end =
+    scroll && columns[last]?.trailing === true && widthOf(last) <= available - PIN_RESERVE
+      ? last
+      : -1;
   if (end >= 0 && sumOf(group) + widthOf(end) > available - PIN_RESERVE) {
     group = [];
   }

@@ -7,6 +7,8 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
+	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -43,6 +45,8 @@ type ingestScopes struct {
 	mode ingestScopeMode
 	// keys holds the scope key of every population of a finite scope, sorted.
 	keys []string
+	// selected holds, for the scopes that the members name, the values that the session lists of each dimension that it does not list all of, sorted.
+	selected map[string][]string
 }
 
 // ingestType is one type of a catalog the ingest records, with everything its session needs.
@@ -80,6 +84,26 @@ type ingestType struct {
 	// keysOnly says that the source of the type writes nothing to the history: the type is not recorded, and is followed for its keys alone, which go to the feed of keys. A type that is recorded
 	// is not keysOnly, and its source writes to the history, and to the feed of keys too when the type declares keys and something takes them.
 	keysOnly bool
+}
+
+// asks says whether the session of the type lists the members of a scope: one of the dimensions that identify them now, in the values that the session lists of each.
+func (t *ingestType) asks(scope string) bool {
+	entries, err := graphhistory.ParseScopeKey(scope)
+	if err != nil || len(entries) != len(t.identity) {
+		return false
+	}
+	for _, entry := range entries {
+		if !slices.Contains(t.identity, entry.Dimension) {
+			return false
+		}
+		if selected, some := t.scopes.selected[entry.Dimension]; some && !slices.Contains(selected, entry.Value) {
+			return false
+		}
+	}
+	if t.scopes.mode == ingestScopeFinite {
+		return slices.Contains(t.scopes.keys, scope)
+	}
+	return true
 }
 
 // recorded says that the source of the type writes what it sees to the history.
@@ -126,6 +150,8 @@ type ingestPlan struct {
 	// contribution is what the catalog the plan was made from adds to the rules that join keys: the references its types make and the kinds its types and its connection hold. It is none for a catalog that
 	// declares no keys.
 	contribution *keyContribution
+	// declares is what every type of the catalog declares that can link it, for the reads that ask which types can link to a type (see [graphquery.LinkSource]).
+	declares []graphquery.TypeDeclaration
 }
 
 func ingestDimensionNames(dimensions []resourcev2.Dimension) []string {
@@ -173,19 +199,19 @@ func ingestScopesOf(descriptor resourcev2.ResourceType, scope resourcev2.QuerySc
 		}
 	}
 	if len(values) == 0 {
-		return ingestScopes{mode: ingestScopeWhole, keys: nil}, true
+		return ingestScopes{mode: ingestScopeWhole, keys: nil, selected: nil}, true
 	}
 	if !finite {
-		return ingestScopes{mode: ingestScopeMember, keys: nil}, true
+		return ingestScopes{mode: ingestScopeMember, keys: nil, selected: values}, true
 	}
 	keys, within := ingestScopeProduct(identity, values)
 	if !within {
-		return ingestScopes{mode: ingestScopeMember, keys: nil}, true
+		return ingestScopes{mode: ingestScopeMember, keys: nil, selected: values}, true
 	}
 	if slices.ContainsFunc(keys, func(key string) bool { return !graphhistory.ValidText(key) }) {
 		return none, false
 	}
-	return ingestScopes{mode: ingestScopeFinite, keys: keys}, true
+	return ingestScopes{mode: ingestScopeFinite, keys: keys, selected: nil}, true
 }
 
 // ingestScopeProduct returns the scope key of every combination of the selected values, sorted, and false when there
@@ -249,6 +275,7 @@ func planIngest(catalog resourcev2.Catalog, declared map[string][]resourcev2.Rel
 	}
 	var plan ingestPlan
 	plan.revision = catalog.Revision
+	plan.declares = ingestDeclares(catalog, declared, byType)
 	kept := make(map[string]bool)
 	slices.Sort(declarers)
 	plan.admit(byType, declarers, limit, kept)
@@ -373,6 +400,36 @@ func (p *ingestPlan) read(declared map[string][]resourcev2.RelationshipDescripto
 	}
 }
 
+// ingestDeclares is what each type of a catalog declares that can link it: the kinds of key it holds and refers to, and the types that the relationships whose edges are recorded point at (see [ingestRecordable]).
+func ingestDeclares(catalog resourcev2.Catalog, declared map[string][]resourcev2.RelationshipDescriptor, byType map[string]resourcev2.ResourceType) []graphquery.TypeDeclaration {
+	out := make([]graphquery.TypeDeclaration, len(catalog.Types))
+	for i := range catalog.Types {
+		one := &out[i]
+		one.Type = catalog.Types[i].Type
+		for _, field := range catalog.Types[i].Keys {
+			if field.Relationship == "" {
+				one.Holds = append(one.Holds, field.Kind)
+			} else {
+				one.Refers = append(one.Refers, graphquery.TypeReference{Kind: field.Kind, Relationship: field.Relationship})
+			}
+		}
+		for _, declaration := range declared[one.Type] {
+			if !ingestRecordable(catalog.Types[i], declaration, byType) {
+				continue
+			}
+			if !slices.Contains(one.Targets, declaration.TargetType) {
+				one.Targets = append(one.Targets, declaration.TargetType)
+			}
+			rule := graphextract.NewRule(declaration, nil)
+			one.Relations = append(one.Relations, graphquery.TypeRelation{Target: rule.Target, Relationship: string(declaration.Type), Label: rule.Label, Selects: rule.Selecting()})
+		}
+		for _, relation := range catalog.Types[i].Links {
+			one.Relations = append(one.Relations, graphquery.TypeRelation{Target: "", Relationship: relation, Label: "", Selects: false})
+		}
+	}
+	return out
+}
+
 // ingestSameEnvironment reports whether an edge may run between two types: two types that both name an environment must name
 // the same one, because an edge never leaves the environment of its resource.
 func ingestSameEnvironment(a, b resourcev2.ResourceType) bool {
@@ -444,6 +501,15 @@ func ingestTypeFor(descriptor resourcev2.ResourceType, operation resourcev2.Oper
 		polled:      false,
 		keysOnly:    false,
 	}, ""
+}
+
+func ingestDeclaredOf(descriptor resourcev2.ResourceType) *eval.Facts {
+	// The only errors are a descriptor with no type, which is refused above, and one past the bounds of the protocol.
+	declared, err := eval.NewFacts(descriptor)
+	if err != nil {
+		return nil
+	}
+	return declared
 }
 
 // ingestFact is a derived fact the history records of a type, as the plugin of the type declares it.

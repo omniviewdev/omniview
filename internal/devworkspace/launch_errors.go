@@ -24,10 +24,11 @@ func typedErrors(err error) []*devcontract.Error {
 		if current == nil {
 			return
 		}
-		if typed, ok := current.(*devcontract.Error); ok && typed != nil {
+		// Each error of the tree is read as itself: errors.As would stop at the first of a branch.
+		if typed, ok := current.(*devcontract.Error); ok && typed != nil { //nolint:errorlint // this walk is the unwrapping
 			found = append(found, typed)
 		}
-		switch wrapped := current.(type) {
+		switch wrapped := current.(type) { //nolint:errorlint // this walk is the unwrapping
 		case interface{ Unwrap() error }:
 			walk(wrapped.Unwrap())
 		case interface{ Unwrap() []error }:
@@ -154,7 +155,6 @@ var workspaceExitCodes = map[string]int{
 	// Exit 2.
 	"archive_runtime_options":          2,
 	"duplicate_selection":              2,
-	"extensions_unsupported":           2,
 	"invalid_command":                  2,
 	"invalid_configuration":            2,
 	"invalid_endpoint":                 2,
@@ -164,6 +164,7 @@ var workspaceExitCodes = map[string]int{
 	"invalid_manifest":                 2,
 	"invalid_mcp_mode":                 2,
 	"invalid_mode":                     2,
+	"invalid_ui":                       workspaceUsageExit,
 	"invalid_name":                     2,
 	"invalid_package":                  2,
 	"invalid_params":                   2,
@@ -206,13 +207,15 @@ var workspaceExitCodes = map[string]int{
 	"ambiguous_workspace":         3,
 	"build_links_not_applied":     3,
 	"control_unreachable":         3,
-	"extensions_unavailable":      3,
+	"document_unavailable":        3, //nolint:mnd // the exit of the row, as of its neighbours
 	"frontend_not_ready":          3,
 	"host_not_ready":              3,
 	"link_evidence_required":      3,
 	"link_protocol_unproved":      3,
 	linkResolutionFailureCode:     3,
 	"local_ref_missing":           3,
+	"missing_plugin_metadata":     launchPrerequisiteExit,
+	"capture_removal_unavailable": launchPrerequisiteExit,
 	"missing_plugin":              3,
 	"missing_registry":            3,
 	"missing_repository":          3,
@@ -239,6 +242,7 @@ var workspaceExitCodes = map[string]int{
 	"baseline_conflict":             4,
 	"baseline_destination_exists":   4,
 	"baseline_source_busy":          4,
+	"canonical_lock_required":       workspaceConflictExit,
 	"collection_busy":               4,
 	"composition_changed":           4,
 	"composition_not_installed":     4,
@@ -267,6 +271,7 @@ var workspaceExitCodes = map[string]int{
 	"git_state_unreadable":          4,
 	"invalid_journal":               4,
 	"invalid_launch_generation":     4,
+	"invalid_launch_record":         workspaceConflictExit,
 	"invalid_link_journal":          4,
 	"invalid_phase":                 4,
 	"invalid_process_bridge":        4,
@@ -284,6 +289,8 @@ var workspaceExitCodes = map[string]int{
 	"link_interrupted":              4,
 	"link_merge_conflict":           4,
 	"link_required":                 4,
+	"check_not_ready":               workspaceConflictExit,
+	"package_not_selected":          workspaceConflictExit,
 	"manifest_changed":              4,
 	"missing_build_graph":           4,
 	"native_profile_conflict":       4,
@@ -321,9 +328,11 @@ var workspaceExitCodes = map[string]int{
 	"sdk_selection_conflict":        4,
 	"shutting_down":                 4,
 	"source_changed":                4,
+	"source_drift":                  workspaceConflictExit,
 	"source_mismatch":               4,
 	"source_recovery_mismatch":      4,
 	"source_recovery_required":      4,
+	"stale_lock_preview":            workspaceConflictExit,
 	"stale_target":                  4,
 	"stale_update_plan":             4,
 	"stop_check_required":           4,

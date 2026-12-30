@@ -1,4 +1,13 @@
-import { Button, IconButton, KeyValue, QuickFilters, SearchField, SectionCard, TagList } from '@omniviewdev/kit';
+import {
+  Button,
+  IconButton,
+  KeyValue,
+  SearchField,
+  SectionCard,
+  SectionPart,
+  Select,
+  TagList,
+} from '@omniviewdev/kit';
 import { useState } from 'react';
 import styles from './SectionCard.examples.module.css';
 
@@ -46,22 +55,41 @@ const SETTINGS = [
 ];
 
 const SOURCES = [
-  { id: 'defaults', label: 'defaults', count: 2 },
-  { id: 'inline', label: 'Inline', count: 6 },
-  { id: 'file', label: 'app-settings.yaml', count: 1 },
+  { value: 'all', label: 'All sources (9)' },
+  { value: 'defaults', label: 'defaults (2)' },
+  { value: 'inline', label: 'Inline (6)' },
+  { value: 'file', label: 'app-settings.yaml (1)' },
 ];
 
 function SearchableSettings() {
   const [query, setQuery] = useState('');
-  const [source, setSource] = useState<string | null>(null);
+  const [source, setSource] = useState('all');
+  const shown = SETTINGS.filter((setting) =>
+    setting.name.toLowerCase().includes(query.toLowerCase()),
+  );
   return (
     <SectionCard
       title="Settings"
       count={9}
       actions={
         <>
-          <SearchField label="Search settings" size="row" value={query} onValueChange={setQuery} />
-          <QuickFilters compact label="Source" total={9} filters={SOURCES} selected={source} onSelect={setSource} />
+          <SearchField
+            label="Search settings"
+            size="row"
+            value={query}
+            onValueChange={setQuery}
+            count={
+              query === '' ? undefined : `${String(shown.length)} of ${String(SETTINGS.length)}`
+            }
+          />
+          <Select
+            label="Source"
+            width="normal"
+            size="row"
+            value={source}
+            options={SOURCES}
+            onValueChange={setSource}
+          />
         </>
       }
     >
@@ -74,7 +102,7 @@ function SearchableSettings() {
           </tr>
         </thead>
         <tbody>
-          {SETTINGS.filter((setting) => setting.name.toLowerCase().includes(query.toLowerCase())).map((setting) => (
+          {shown.map((setting) => (
             <tr key={setting.name}>
               <td>{setting.name}</td>
               <td>{setting.value}</td>
@@ -87,14 +115,14 @@ function SearchableSettings() {
   );
 }
 
-/** The search and the filter of a section sit on its heading line, at the end of the lane, both of the row size: the lane keeps its height. The filter is one button that opens a menu, in place of a strip of chips. */
+/** The search and the filter of a section sit on its heading line, at the end of the lane: a search of the row size and a choice of one source. */
 export const WithSearchAndFilter = () => (
   <div className={styles.full}>
     <SearchableSettings />
   </div>
 );
 
-/** Where the lane has no room for the title and the search and the filter, they go under the title and stay at its end. */
+/** Where the lane has no room for the title and the search and the filter, they go under the title and stay at its end, one under the other where they do not fit side by side. */
 export const WithSearchAndFilterNarrow = () => (
   <div className={styles.narrow}>
     <SearchableSettings />
@@ -119,7 +147,8 @@ export const PaddedBody = () => (
 /** Text in a padded body. */
 export const PaddedText = () => (
   <SectionCard title="Description" pad>
-    Receives orders from the storefront, checks stock with the inventory service and hands paid orders to fulfilment.
+    Receives orders from the storefront, checks stock with the inventory service and hands paid
+    orders to fulfilment.
   </SectionCard>
 );
 
@@ -148,6 +177,11 @@ export const FlushTable = () => (
       </tbody>
     </table>
   </SectionCard>
+);
+
+/** The mark of what the section is about, and a count: the count keeps its box. */
+export const WithMarkAndCount = () => (
+  <SectionCard title="Connections" count={5} mark={{ icon: 'server' }} />
 );
 
 /** The same look at the next level: a section below a section of the page is an h3, and an h4 below that. */
@@ -238,3 +272,57 @@ export const CollapsibleControlled = () => {
     </SectionCard>
   );
 };
+
+/** A card with a part under what it always shows: the part has a heading of its own, with a choice of the row size, and opens below, and nothing above it moves. */
+export const WithPart = () => {
+  const [size, setSize] = useState('small');
+  return (
+    <SectionCard title="Node pool">
+      <KeyValue rows={[{ label: 'Nodes', value: '12 of 20' }]} />
+      <SectionPart
+        title="Would a node be taken?"
+        rows={3}
+        collapse={{ defaultOpen: true }}
+        actions={
+          <Select
+            label="Node size"
+            width="normal"
+            size="row"
+            value={size}
+            options={[
+              { value: 'small', label: 'Small' },
+              { value: 'large', label: 'Large' },
+            ]}
+            onValueChange={setSize}
+          />
+        }
+      />
+    </SectionCard>
+  );
+};
+
+/** The state of what the section holds, after the title. */
+export const WithStatus = () => (
+  <SectionCard title="Life" status={{ role: 'healthy', label: 'All ready' }} />
+);
+
+/** In little room the title and the meta give way, and the state keeps its width; only a state too long alone is cut. */
+export const StatusInLittleRoom = () => (
+  <div className={styles.little}>
+    <SectionCard
+      title="Node pools of the group"
+      status={{ role: 'attention', label: '2 not ready' }}
+      count={12}
+      meta="Acme Pools"
+      mark={{ icon: 'package' }}
+    />
+    <SectionCard
+      title="Life"
+      status={{
+        role: 'error',
+        label: 'Upgrade failed after the hooks of the release ran out of time',
+      }}
+      actions={<Button size="row">Read</Button>}
+    />
+  </div>
+);

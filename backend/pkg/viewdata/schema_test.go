@@ -100,7 +100,7 @@ type fakeSchemaReader struct {
 	closed  bool
 }
 
-func (r *fakeSchemaReader) Read(ctx context.Context) (SchemaPayload, error) {
+func (r *fakeSchemaReader) Read(ctx context.Context, _ bool) (SchemaPayload, error) {
 	r.mu.Lock()
 	r.reads++
 	read := r.reads
@@ -184,11 +184,11 @@ type schemaRig struct {
 	windows invocation.AuthenticatedWindows
 }
 
-func newSchemaRig(t *testing.T, options ...SchemaOption) *schemaRig {
+func newSchemaRig(t *testing.T, options ...AnswerOption) *schemaRig {
 	t.Helper()
 	d := newDeliveryUnderTest()
 	owner := newFakeSchemaOwner()
-	arm := NewSchemaArm(owner, d.Delivery, append([]SchemaOption{WithSchemaClock(d.clock.Now)}, options...)...)
+	arm := NewSchemaArm(owner, d.Delivery, append([]AnswerOption{WithAnswerClock(d.clock.Now)}, options...)...)
 	windows := invocation.NewAuthenticatedWindows(invocation.NewWindowRealm(nil))
 	return &schemaRig{t: t, d: d, owner: owner, arm: arm, service: NewService(windows, &fakePuller{}, arm), windows: windows}
 }
@@ -533,7 +533,7 @@ func TestForeignAndAbsentViewsAreNotFoundAlike(t *testing.T) {
 
 		for name, call := range map[string]func(context.Context, string) error{
 			"sync":    rig.service.Sync,
-			"refresh": rig.service.Refresh,
+			"refresh": func(ctx context.Context, id string) error { return refreshErr(rig.service.Refresh(ctx, id)) },
 			"visible": func(ctx context.Context, id string) error { return rig.service.Visible(ctx, id, false) },
 		} {
 			foreign, absent := call(second.ctx, one.ViewID), call(second.ctx, "absent")
@@ -545,6 +545,71 @@ func TestForeignAndAbsentViewsAreNotFoundAlike(t *testing.T) {
 		rig.owner.readers()[0].catalogChanged()
 		synctest.Wait()
 		require.Len(t, first.events(one.ViewID), told+1, "the view that another window tried to close is open")
+	})
+}
+
+func TestASchemaPanelThatStaysHiddenHasItsViewClosedAndTheUpstreamGoesWithItsLastView(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newSchemaRig(t)
+		w := rig.window(1)
+		opened := rig.open(w, acmeSchema(""))
+		synctest.Wait()
+		reader := rig.owner.readers()[0]
+		require.Equal(t, 1, rig.d.slots[w.owner])
+
+		require.NoError(t, rig.service.Visible(w.ctx, opened.ViewID, false))
+		time.Sleep(HiddenPause - time.Nanosecond)
+		rig.owner.answers(func(int) (SchemaPayload, error) { return widgetAnswer("b"), nil })
+		reader.catalogChanged()
+		synctest.Wait()
+		require.Equal(t, []string{"a", "b"}, w.answers(opened.ViewID), "a panel that has been hidden for less than the pause is told what changes")
+
+		time.Sleep(time.Nanosecond)
+		synctest.Wait()
+		require.Zero(t, rig.arm.Upstreams(), "the pause ended: the view is closed, and its upstream with it, which was its last view")
+		stopped, closed := reader.ended()
+		require.True(t, stopped && closed, "the follow of the catalog is let go of")
+		require.Zero(t, rig.d.slots[w.owner], "and the window gets back its place")
+
+		told := len(w.events(opened.ViewID))
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		require.Len(t, w.events(opened.ViewID), told, "a view that was closed for its hidden panel is told nothing, and is told no word of its close")
+		for name, call := range map[string]func(context.Context, string) error{
+			"visible": func(ctx context.Context, id string) error { return rig.service.Visible(ctx, id, true) },
+			"sync":    rig.service.Sync,
+			"refresh": func(ctx context.Context, id string) error { return refreshErr(rig.service.Refresh(ctx, id)) },
+		} {
+			require.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(call(w.ctx, opened.ViewID)), "%s: a reader that is shown again asks for a view again", name)
+		}
+		require.NoError(t, rig.service.Close(w.ctx, opened.ViewID), "and its own close closes nothing twice")
+		require.Zero(t, rig.d.slots[w.owner])
+	})
+}
+
+func TestASchemaPanelThatIsShownAgainWithinThePauseKeepsItsViewAndAHiddenOneLeavesTheUpstreamToTheOthers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newSchemaRig(t)
+		first, second := rig.window(1), rig.window(2)
+		one, two := rig.open(first, acmeSchema("")), rig.open(second, acmeSchema(""))
+		synctest.Wait()
+
+		require.NoError(t, rig.service.Visible(first.ctx, one.ViewID, false))
+		time.Sleep(HiddenPause - time.Nanosecond)
+		require.NoError(t, rig.service.Visible(first.ctx, one.ViewID, true))
+		time.Sleep(10 * HiddenPause)
+		synctest.Wait()
+		require.Equal(t, 1, rig.d.slots[first.owner], "the pause that was ended by showing the panel closes nothing")
+
+		require.NoError(t, rig.service.Visible(first.ctx, one.ViewID, false))
+		time.Sleep(HiddenPause)
+		synctest.Wait()
+		require.Zero(t, rig.d.slots[first.owner], "the panel that stayed hidden has its view closed")
+		require.Equal(t, 1, rig.arm.Upstreams(), "and the upstream stays for the reader that is shown")
+		rig.owner.answers(func(int) (SchemaPayload, error) { return widgetAnswer("b"), nil })
+		rig.owner.readers()[0].catalogChanged()
+		synctest.Wait()
+		require.Equal(t, []string{"a", "b"}, second.answers(two.ViewID))
 	})
 }
 
@@ -585,11 +650,11 @@ func TestARefreshWithinTheIntervalIsServedAndAFailedUpstreamIsReadAgainWheneverA
 		reader := rig.owner.readers()[0]
 
 		rig.d.clock.advance(time.Second)
-		require.NoError(t, rig.service.Refresh(window.ctx, opened.ViewID))
+		require.NoError(t, refreshErr(rig.service.Refresh(window.ctx, opened.ViewID)))
 		synctest.Wait()
 		require.Equal(t, 1, reader.count(), "a read that began within the interval serves the reader")
-		rig.d.clock.advance(SchemaRefreshInterval)
-		require.NoError(t, rig.service.Refresh(window.ctx, opened.ViewID))
+		rig.d.clock.advance(AnswerRefreshInterval)
+		require.NoError(t, refreshErr(rig.service.Refresh(window.ctx, opened.ViewID)))
 		synctest.Wait()
 		require.Equal(t, 2, reader.count())
 
@@ -597,9 +662,41 @@ func TestARefreshWithinTheIntervalIsServedAndAFailedUpstreamIsReadAgainWheneverA
 		reader.catalogChanged()
 		synctest.Wait()
 		rig.d.clock.advance(time.Second)
-		require.NoError(t, rig.service.Refresh(window.ctx, opened.ViewID))
+		require.NoError(t, refreshErr(rig.service.Refresh(window.ctx, opened.ViewID)))
 		synctest.Wait()
 		require.Equal(t, 4, reader.count(), "an upstream that failed is read again whenever a reader asks")
+	})
+}
+
+func TestAnEqualSchemaAnswerIsToldAfterAFailedReadAndNotWhileSteadyARefreshIncluded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newSchemaRig(t)
+		window := rig.window(1)
+		opened := rig.open(window, acmeSchema(""))
+		synctest.Wait()
+		reader := rig.owner.readers()[0]
+		require.Equal(t, []string{"a"}, window.answers(opened.ViewID))
+
+		reader.catalogChanged()
+		synctest.Wait()
+		require.Equal(t, []string{"a"}, window.answers(opened.ViewID), "the same answer while steady is told to nobody")
+
+		rig.owner.answers(func(int) (SchemaPayload, error) { return SchemaPayload{}, resourcev2.NewError("UNAVAILABLE", "down") })
+		reader.catalogChanged()
+		synctest.Wait()
+		rig.owner.answers(func(int) (SchemaPayload, error) { return widgetAnswer("a"), nil })
+		rig.d.clock.advance(time.Second)
+		require.NoError(t, refreshErr(rig.service.Refresh(window.ctx, opened.ViewID)))
+		synctest.Wait()
+		require.Equal(t, []string{"a", "a"}, window.answers(opened.ViewID), "after a failed read the next answer is told, equal as it is")
+
+		reader.catalogChanged()
+		synctest.Wait()
+		require.Equal(t, []string{"a", "a"}, window.answers(opened.ViewID), "and steady again")
+		rig.d.clock.advance(AnswerRefreshInterval)
+		require.NoError(t, refreshErr(rig.service.Refresh(window.ctx, opened.ViewID)))
+		synctest.Wait()
+		require.Equal(t, []string{"a", "a"}, window.answers(opened.ViewID), "a refresh that the host takes, in steady state, tells an equal answer to nobody")
 	})
 }
 
@@ -627,7 +724,7 @@ func TestAReadThatMakesNoAnswerKeepsTheLastAnswerAndSaysSoUntilOneIsMade(t *test
 		rig.owner.readers()[0].catalogChanged()
 		synctest.Wait()
 		require.Equal(t, PhaseReady, window.lastState(opened.ViewID).Phase)
-		require.Equal(t, []string{"a"}, window.answers(opened.ViewID), "an answer that equals the one the window holds is not told again")
+		require.Equal(t, []string{"a", "a"}, window.answers(opened.ViewID), "after a failed read the answer is told again, equal to the one the window holds: the window saw the state leave ready")
 	})
 }
 
@@ -733,7 +830,7 @@ func TestAViewIsToldNothingBeforeItsWindowSyncsAndItsFirstEventBeginsADelivery(t
 		require.NoError(t, err)
 		synctest.Wait()
 		require.Empty(t, window.events(opened.ViewID), "the events of a view come once its window asks it to sync")
-		require.Equal(t, schemaMode, opened.Mode)
+		require.Equal(t, answerMode, opened.Mode)
 		require.NotEmpty(t, opened.PullCursor)
 
 		require.NoError(t, rig.service.Sync(window.ctx, opened.ViewID))
@@ -746,14 +843,14 @@ func TestTheEventsOfTheArmCarryDataOnlyWhereTheyTellSomething(t *testing.T) {
 	key := schemaKeyOfAudience(t)
 	asOf := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for name, test := range map[string]struct {
-		finding SchemaFinding
+		finding AnswerFinding
 		asOf    time.Time
 		data    bool
 	}{
-		"before the first read": {SchemaFinding{Pending: true, Status: "", Code: "", Truncation: ""}, time.Time{}, false},
-		"an answer":             {SchemaFinding{Pending: false, Status: SchemaAvailable, Code: "", Truncation: ""}, asOf, true},
-		"no answer, denied":     {SchemaFinding{Pending: false, Status: "", Code: "FORBIDDEN", Truncation: ""}, time.Time{}, false},
-		"no answer, failed":     {SchemaFinding{Pending: false, Status: "", Code: "INTERNAL", Truncation: ""}, time.Time{}, false},
+		"before the first read": {AnswerFinding{Pending: true, Status: "", Code: "", Truncation: ""}, time.Time{}, false},
+		"an answer":             {AnswerFinding{Pending: false, Status: SchemaAvailable, Code: "", Truncation: ""}, asOf, true},
+		"no answer, denied":     {AnswerFinding{Pending: false, Status: "", Code: "FORBIDDEN", Truncation: ""}, time.Time{}, false},
+		"no answer, failed":     {AnswerFinding{Pending: false, Status: "", Code: "INTERNAL", Truncation: ""}, time.Time{}, false},
 	} {
 		state := StateOfSchema(key, test.finding, test.asOf, false)
 		event := Event{State: &state}

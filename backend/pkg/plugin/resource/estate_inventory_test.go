@@ -87,15 +87,30 @@ func estateTestPage(req resourcev2.EnumerateRequest, id string, next *string) re
 	row := sourceTestRecord(req.Target, id, "uid-"+id)
 	for _, constraint := range req.Target.Scope {
 		if constraint.Dimension == "namespace" {
-			row.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: constraint.Dimension, Value: (*constraint.Values)[0]}}
+			namespace := "default"
+			if constraint.Match == resourcev2.ScopeOneOf {
+				namespace = (*constraint.Values)[0]
+			}
+			row.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: constraint.Dimension, Value: namespace}}
 		}
 	}
 	return resourcev2.SourcePage{Records: []resourcev2.Record{row}, NextCursor: next, Count: resourcev2.Count{Kind: "unknown"}, Coverage: row.Coverage, Consistency: resourcev2.ConsistencyBestEffort}
 }
 
+// estateTestByNamespace refuses to list every namespace at once, as a cluster does for a user with access to some of them.
+func estateTestByNamespace(read func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error)) func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+	return func(ctx context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+		if estateInventoryConstraint(req.Target.Scope, "namespace").Match == resourcev2.ScopeAny &&
+			slices.ContainsFunc(req.Target.Scope, func(c resourcev2.ScopeConstraint) bool { return c.Dimension == "namespace" }) {
+			return resourcev2.SourcePage{}, resourcev2.NewError("FORBIDDEN", "A list of every namespace is refused.")
+		}
+		return read(ctx, req)
+	}
+}
+
 func estateTestReport(t *testing.T, inv *EstateInventory, ready func(EstateInventoryReport) bool) EstateInventoryReport {
 	t.Helper()
-	return estateTestReportWithin(t, inv, time.Second, ready)
+	return estateTestReportWithin(t, inv, estateHang, ready)
 }
 
 func estateTestReportWithin(t *testing.T, inv *EstateInventory, budget time.Duration, ready func(EstateInventoryReport) bool) EstateInventoryReport {
@@ -151,8 +166,8 @@ func TestEstateInventoryStartedRoutesAndExactPartitions(t *testing.T) {
 				<-planning
 			}
 		}})
-		catalog := provider.CatalogFunc
-		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		catalog := provider.currentCatalog()
+		provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			out, err := catalog(ctx, req)
 			typ := &out.Types[0]
 			typ.IdentityDimensions = []resourcev2.Dimension{{Name: "namespace"}}
@@ -161,7 +176,7 @@ func TestEstateInventoryStartedRoutesAndExactPartitions(t *testing.T) {
 				typ.Capabilities[i].Scope = resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeAny}, {Dimension: "name", Match: resourcev2.ScopeAny}}
 			}
 			return out, err
-		}
+		})
 		owner := invocation.NewScope(invocation.KindWindow)
 		other := invocation.NewScope(invocation.KindWindow)
 		namespaces := map[invocation.Principal]string{owner.Principal(): "blue", other.Principal(): "green"}
@@ -313,6 +328,53 @@ func TestEstateInventoryPacesRoutesAndBoundsRetries(t *testing.T) {
 	})
 }
 
+func TestEstateInventoryBackoffLeavesOtherRoutesAndLiveSourcesRunning(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _ := newTestControllerWithEmitter(t)
+		useInventoryTestDisk(t, ctrl)
+		provider := demandOwnershipTestProvider()
+		var failures atomic.Int32
+		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+			if req.Target.Route.Connection == "conn-1" {
+				failures.Add(1)
+				return resourcev2.SourcePage{}, context.DeadlineExceeded
+			}
+			return estateTestPage(req, "healthy", nil), nil
+		}
+		registerMockPlugin(ctrl, "p1", provider)
+		ctrl.connections["p1"] = []types.Connection{{ID: "conn-1"}, {ID: "conn-2"}}
+		for _, id := range []string{"conn-1", "conn-2"} {
+			_, err := ctrl.StartConnection(testInvocationContext(), "p1", id)
+			require.NoError(t, err)
+		}
+		target := admittedReadTarget(t, ctrl, "p1", "conn-1", estateTestKind)
+		view := sourceTestOpen(t, ctrl, target)
+		open := sourceNextOpen(t, provider.scriptedSourceProvider)
+		rule := estateTestRule()
+		rule.PluginID = "p1"
+		inv := ctrl.ConfigureEstateInventory(estateTestPolicy(rule), EstateInventoryOptions{Workers: 1})
+		defer inv.Close()
+		estateSharedWindow(t, inv)
+		estateTestReportWithin(t, inv, 90*time.Millisecond, func(r EstateInventoryReport) bool {
+			return r.Exhausted == 1 && r.Retries == 1
+		})
+		time.Sleep(2 * estateInventoryTimeout)
+		require.EqualValues(t, 3, failures.Load())
+		require.Equal(t, 1, inv.Report().Retained)
+		select {
+		case <-open.stream.closed:
+			t.Fatal("inventory failure closed a live source")
+		default:
+		}
+		require.NoError(t, ctrl.closeView(testInvocationContext(), "p1", view.ViewID))
+		select {
+		case <-open.stream.closed:
+		case <-time.After(time.Second):
+			t.Fatal("source survived its final interest")
+		}
+	})
+}
+
 func TestEstateInventoryStartFencesDelayedStoppedPage(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, provider := estateTestProvider(t, "route")
@@ -400,8 +462,8 @@ func TestEstateInventoryCancelsSetupAndStopsLatePages(t *testing.T) {
 		estateTestStart(t, ctrl, "setup", "page")
 		started := make(chan struct{})
 		canceled := make(chan struct{})
-		catalog := provider.CatalogFunc
-		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		catalog := provider.currentCatalog()
+		provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			if req.Route.Connection != "setup" {
 				return catalog(ctx, req)
 			}
@@ -409,7 +471,7 @@ func TestEstateInventoryCancelsSetupAndStopsLatePages(t *testing.T) {
 			<-ctx.Done()
 			close(canceled)
 			return resourcev2.Catalog{}, ctx.Err()
-		}
+		})
 		working := make(chan struct{})
 		terminated := make(chan struct{})
 		release := make(chan struct{})
@@ -448,8 +510,8 @@ func TestEstateInventoryCancelsSetupAndStopsLatePages(t *testing.T) {
 func TestEstateInventoryRefreshRechecksAdvertisedPartitions(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, provider := estateTestProvider(t, "a")
-		catalog := provider.CatalogFunc
-		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		catalog := provider.currentCatalog()
+		provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			out, err := catalog(ctx, req)
 			typ := &out.Types[0]
 			typ.IdentityDimensions = []resourcev2.Dimension{{Name: "namespace"}}
@@ -457,7 +519,7 @@ func TestEstateInventoryRefreshRechecksAdvertisedPartitions(t *testing.T) {
 			wide := resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeAny}}
 			typ.Capabilities = []resourcev2.Capability{{Operation: resourcev2.OperationGet, Scope: wide}, {Operation: resourcev2.OperationEnumerate, Scope: wide}}
 			return out, err
-		}
+		})
 		available := atomic.Pointer[string]{}
 		available.Store(new("old-namespace"))
 		provider.ScopeValuesFunc = func(context.Context, resourcev2.AccessRoute, string) ([]string, error) {
@@ -494,16 +556,16 @@ func TestEstateInventorySetupTimeoutDoesNotBlockAnotherRoute(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, provider := estateTestProvider(t, "blocked", "healthy")
 		estateTestStart(t, ctrl, "blocked", "healthy")
-		catalog := provider.CatalogFunc
+		catalog := provider.currentCatalog()
 		var blocked atomic.Int32
-		provider.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		provider.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			if req.Route.Connection == "blocked" {
 				blocked.Add(1)
 				<-ctx.Done()
 				return resourcev2.Catalog{}, ctx.Err()
 			}
 			return catalog(ctx, req)
-		}
+		})
 		provider.EnumerateFunc = func(_ context.Context, req resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 			return estateTestPage(req, "healthy-row", nil), nil
 		}

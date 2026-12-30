@@ -1,5 +1,15 @@
-import { line } from './text';
-import { LIMITS, type ActionView, type Cancellation, type FoldKind, type Kind, type Progress, type Severity, type State, type Target } from './types';
+import { line, name } from './text';
+import {
+  LIMITS,
+  type ActionView,
+  type Cancellation,
+  type FoldKind,
+  type Kind,
+  type Progress,
+  type Severity,
+  type State,
+  type Target,
+} from './types';
 
 // One function behind every rendering of a record (S75): a surface may show fewer actions, never other text. The mock's `present`, `headline`, `failedTitle`, `foldNote`, `laneText` and
 // `stateWord` (shell-notify.js), and the voice of `Shell.msg` (X3: contractions, "Couldn't connect", a full sentence ends with a period). Its tables of verbs and nouns are English and the
@@ -38,32 +48,129 @@ const ACTIVE: readonly State[] = ['queued', 'running', 'paused'];
 
 /** The noun of a title that starts with a gerund (S74: a title is a present participle while the work is active): "Connecting to replica 5" is a connection. */
 const NOUNS: Readonly<Record<string, string>> = Object.freeze({
-  installing: 'install', uninstalling: 'uninstall', updating: 'update', upgrading: 'upgrade', restarting: 'restart', starting: 'start', stopping: 'stop', syncing: 'sync',
-  synchronizing: 'sync', refreshing: 'refresh', reloading: 'reload', connecting: 'connection', disconnecting: 'disconnection', reconnecting: 'reconnection', deploying: 'deployment',
-  uploading: 'upload', downloading: 'download', exporting: 'export', importing: 'import', restoring: 'restore', scanning: 'scan', building: 'build', creating: 'creation',
-  deleting: 'deletion', terminating: 'termination', launching: 'launch', migrating: 'migration', validating: 'validation', authenticating: 'authentication', attaching: 'attachment',
-  detaching: 'detachment', backing: 'backup',
+  installing: 'install',
+  uninstalling: 'uninstall',
+  updating: 'update',
+  upgrading: 'upgrade',
+  restarting: 'restart',
+  starting: 'start',
+  stopping: 'stop',
+  syncing: 'sync',
+  synchronizing: 'sync',
+  refreshing: 'refresh',
+  reloading: 'reload',
+  connecting: 'connection',
+  disconnecting: 'disconnection',
+  reconnecting: 'reconnection',
+  deploying: 'deployment',
+  uploading: 'upload',
+  downloading: 'download',
+  exporting: 'export',
+  importing: 'import',
+  restoring: 'restore',
+  scanning: 'scan',
+  building: 'build',
+  creating: 'creation',
+  deleting: 'deletion',
+  terminating: 'termination',
+  launching: 'launch',
+  migrating: 'migration',
+  validating: 'validation',
+  authenticating: 'authentication',
+  attaching: 'attachment',
+  detaching: 'detachment',
+  backing: 'backup',
 });
 
 /** What failed, from the gerund a title starts with ("Connecting to prod-db" is "Couldn't connect to prod-db"). A two-word gerund is read before its first word alone. */
 const VERBS: Readonly<Record<string, string>> = Object.freeze({
-  installing: 'install', uninstalling: 'uninstall', updating: 'update', upgrading: 'upgrade', restarting: 'restart', starting: 'start', stopping: 'stop', syncing: 'sync',
-  synchronizing: 'synchronize', refreshing: 'refresh', reloading: 'reload', connecting: 'connect', disconnecting: 'disconnect', reconnecting: 'reconnect', deploying: 'deploy',
-  'rolling back': 'roll back', 'backing up': 'back up', uploading: 'upload', downloading: 'download', exporting: 'export', importing: 'import', restoring: 'restore',
-  scanning: 'scan', building: 'build', rebuilding: 'rebuild', creating: 'create', deleting: 'delete', terminating: 'terminate', launching: 'launch', migrating: 'migrate',
-  validating: 'validate', authenticating: 'authenticate', attaching: 'attach', detaching: 'detach', applying: 'apply', copying: 'copy', enabling: 'enable', disabling: 'disable',
-  linking: 'link', unlinking: 'unlink', loading: 'load', opening: 'open', saving: 'save', running: 'run', checking: 'check', fetching: 'fetch', publishing: 'publish',
-  renaming: 'rename', resizing: 'resize', scaling: 'scale', suspending: 'suspend', resuming: 'resume', forwarding: 'forward', triggering: 'trigger',
+  installing: 'install',
+  uninstalling: 'uninstall',
+  updating: 'update',
+  upgrading: 'upgrade',
+  restarting: 'restart',
+  starting: 'start',
+  stopping: 'stop',
+  syncing: 'sync',
+  synchronizing: 'synchronize',
+  refreshing: 'refresh',
+  reloading: 'reload',
+  connecting: 'connect',
+  disconnecting: 'disconnect',
+  reconnecting: 'reconnect',
+  deploying: 'deploy',
+  'rolling back': 'roll back',
+  'backing up': 'back up',
+  uploading: 'upload',
+  downloading: 'download',
+  exporting: 'export',
+  importing: 'import',
+  restoring: 'restore',
+  scanning: 'scan',
+  building: 'build',
+  rebuilding: 'rebuild',
+  creating: 'create',
+  deleting: 'delete',
+  terminating: 'terminate',
+  launching: 'launch',
+  migrating: 'migrate',
+  validating: 'validate',
+  authenticating: 'authenticate',
+  attaching: 'attach',
+  detaching: 'detach',
+  applying: 'apply',
+  copying: 'copy',
+  enabling: 'enable',
+  disabling: 'disable',
+  linking: 'link',
+  unlinking: 'unlink',
+  loading: 'load',
+  opening: 'open',
+  saving: 'save',
+  running: 'run',
+  checking: 'check',
+  fetching: 'fetch',
+  publishing: 'publish',
+  renaming: 'rename',
+  resizing: 'resize',
+  scaling: 'scale',
+  suspending: 'suspend',
+  resuming: 'resume',
+  forwarding: 'forward',
+  triggering: 'trigger',
 });
 
 /** A table of the model's own, read by what a person wrote: a word like `constructor` is not an entry. */
-const lookup = (table: Readonly<Record<string, string>>, word: string): string | undefined => (Object.hasOwn(table, word) ? table[word] : undefined);
+const lookup = (table: Readonly<Record<string, string>>, word: string): string | undefined =>
+  Object.hasOwn(table, word) ? table[word] : undefined;
 
-const STATE_WORD: Readonly<Record<State, string>> = { queued: 'Queued', running: '', paused: 'Paused', succeeded: '', failed: '', cancelled: 'Canceled', unknown: 'Outcome unknown.' };
-const OPERATION_OUTCOME: Readonly<Partial<Record<State, string>>> = { failed: 'failed', succeeded: 'finished', cancelled: 'canceled', unknown: 'ended with an unknown outcome' };
-const MESSAGE_OUTCOME: Readonly<Partial<Record<Severity, string>>> = { error: 'failed', success: 'finished', warning: 'need attention' };
+const STATE_WORD: Readonly<Record<State, string>> = {
+  queued: 'Queued',
+  running: '',
+  paused: 'Paused',
+  succeeded: '',
+  failed: '',
+  cancelled: 'Stopped',
+  unknown: 'Outcome unknown.',
+};
+const OPERATION_OUTCOME: Readonly<Partial<Record<State, string>>> = {
+  failed: 'failed',
+  succeeded: 'finished',
+  cancelled: 'stopped',
+  unknown: 'ended with an unknown outcome',
+};
+const MESSAGE_OUTCOME: Readonly<Partial<Record<Severity, string>>> = {
+  error: 'failed',
+  success: 'finished',
+  warning: 'need attention',
+};
 
-const plural = (noun: string): string => (/(s|x|z|ch|sh)$/.test(noun) ? `${noun}es` : /[^aeiou]y$/.test(noun) ? `${noun.slice(0, -1)}ies` : `${noun}s`);
+const plural = (noun: string): string =>
+  /(s|x|z|ch|sh)$/.test(noun)
+    ? `${noun}es`
+    : /[^aeiou]y$/.test(noun)
+      ? `${noun.slice(0, -1)}ies`
+      : `${noun}s`;
 
 const firstWord = (text: string): string => (text.trim().split(/[\s:]+/)[0] ?? '').toLowerCase();
 
@@ -86,16 +193,21 @@ export function failedTitle(title: string): string {
   const one = /^(\S+)(\s.*)?$/.exec(title);
   const at = two !== null && lookup(VERBS, (two[1] ?? '').toLowerCase()) !== undefined ? two : one;
   const verb = at === null ? undefined : lookup(VERBS, (at[1] ?? '').toLowerCase());
-  return verb === undefined ? '' : line(`Couldn't ${verb}${at?.[2] ?? ''}`, LIMITS.title);
+  return verb === undefined ? '' : name(`Couldn't ${verb}${at?.[2] ?? ''}`, LIMITS.title);
 }
 
 /** What the folded records are: an explicit kind of target, else the noun the title starts with, or the noun itself. */
 function nounOf(phrase: Phrase): string {
   const word = firstWord(phrase.title);
-  return phrase.target?.kind !== undefined && phrase.target.kind !== '' ? phrase.target.kind : (lookup(NOUNS, word) ?? (Object.values(NOUNS).includes(word) ? word : ''));
+  return phrase.target?.kind !== undefined && phrase.target.kind !== ''
+    ? phrase.target.kind
+    : (lookup(NOUNS, word) ?? (Object.values(NOUNS).includes(word) ? word : ''));
 }
 
-const outcomeOf = (phrase: Phrase): string => (phrase.kind === 'operation' ? (OPERATION_OUTCOME[phrase.state] ?? '') : (MESSAGE_OUTCOME[phrase.severity] ?? ''));
+const outcomeOf = (phrase: Phrase): string =>
+  phrase.kind === 'operation'
+    ? (OPERATION_OUTCOME[phrase.state] ?? '')
+    : (MESSAGE_OUTCOME[phrase.severity] ?? '');
 
 /**
  * The title a person reads (S79): a folded group says what happened and how many times ("5 connections failed", "3 installs finished"); when the records share only a source it says that
@@ -104,7 +216,7 @@ const outcomeOf = (phrase: Phrase): string => (phrase.kind === 'operation' ? (OP
 export function headline(phrase: Phrase): string {
   if (phrase.fold === 'repeat') {
     const tail = ` ${String(phrase.count)} times`;
-    return `${line(phrase.title, LIMITS.title - tail.length)}${tail}`;
+    return `${name(phrase.title, LIMITS.title - tail.length)}${tail}`;
   }
 
   if (phrase.fold === 'group') {
@@ -114,14 +226,23 @@ export function headline(phrase: Phrase): string {
       return line(`${String(phrase.count)} ${plural(noun)} ${outcome}`, LIMITS.title);
     }
 
-    return line(phrase.kind === 'operation' ? `${String(phrase.count)} ${phrase.source === 'host' ? '' : `${phrase.sourceName} `}operations ${outcome}` : `${String(phrase.count)} notifications from ${phrase.sourceName}`, LIMITS.title);
+    return line(
+      phrase.kind === 'operation'
+        ? `${String(phrase.count)} ${phrase.source === 'host' ? '' : `${phrase.sourceName} `}activities ${outcome}`
+        : `${String(phrase.count)} notifications from ${phrase.sourceName}`,
+      LIMITS.title,
+    );
   }
 
   if (phrase.state === 'succeeded' && phrase.doneTitle !== '') {
     return phrase.doneTitle;
   }
 
-  return (phrase.kind === 'operation' && phrase.state === 'failed' && phrase.count <= 1 ? failedTitle(phrase.title) : '') || phrase.title;
+  return (
+    (phrase.kind === 'operation' && phrase.state === 'failed' && phrase.count <= 1
+      ? failedTitle(phrase.title)
+      : '') || phrase.title
+  );
 }
 
 /** The second line of a folded group or a keyed notice: the latest title, or how often it happened. */
@@ -130,7 +251,9 @@ export function foldNote(phrase: Phrase): string {
     return `Latest: ${phrase.state === 'succeeded' && phrase.doneTitle !== '' ? phrase.doneTitle : phrase.title}${phrase.detail === '' ? '' : ` — ${phrase.detail}`}`;
   }
 
-  return phrase.fold === 'key' ? `Happened ${String(phrase.count)} times${phrase.detail === '' ? '' : ` · ${phrase.detail}`}` : '';
+  return phrase.fold === 'key'
+    ? `Happened ${String(phrase.count)} times${phrase.detail === '' ? '' : ` · ${phrase.detail}`}`
+    : '';
 }
 
 /** The second line: what a fold stands for, what to check when the outcome is unknown, the step while a step runs, else the producer's sentence. */
@@ -144,7 +267,12 @@ export function laneText(phrase: Phrase): string {
     return `Check ${phrase.target?.label ?? 'the target'}.${phrase.detail === '' ? '' : ` ${phrase.detail}`}`;
   }
 
-  if (phrase.detail === '' && ACTIVE.includes(phrase.state) && phrase.progress?.kind === 'steps' && phrase.progress.label !== '') {
+  if (
+    phrase.detail === '' &&
+    ACTIVE.includes(phrase.state) &&
+    phrase.progress?.kind === 'steps' &&
+    phrase.progress.label !== ''
+  ) {
     return phrase.progress.label;
   }
 
@@ -153,11 +281,16 @@ export function laneText(phrase: Phrase): string {
 
 /** The word before the text: Canceling… (or Stopping…) until the producer acknowledges (S84), the attempt, or the state's own word. */
 export function stateWord(phrase: Phrase): string {
-  if (ACTIVE.includes(phrase.state) && (phrase.cancellation === 'requested' || phrase.cancellation === 'acknowledged')) {
+  if (
+    ACTIVE.includes(phrase.state) &&
+    (phrase.cancellation === 'requested' || phrase.cancellation === 'acknowledged')
+  ) {
     return isStop(phrase.cancelLabel) ? 'Stopping…' : 'Canceling…';
   }
 
-  return phrase.state === 'running' && phrase.attempt > 1 ? `Attempt ${String(phrase.attempt)}` : STATE_WORD[phrase.state];
+  return phrase.state === 'running' && phrase.attempt > 1
+    ? `Attempt ${String(phrase.attempt)}`
+    : STATE_WORD[phrase.state];
 }
 
 /**
@@ -168,10 +301,22 @@ export function present(phrase: Phrase, actions: readonly ActionView[]): Present
   const title = headline(phrase);
   const word = phrase.fold === 'group' ? '' : stateWord(phrase);
   const text = laneText(phrase);
-  const lane = word !== '' && text !== '' ? `${word}${word.endsWith('.') ? ' ' : ' · '}${text}` : word === '' ? text : word;
-  const blocked = actions.find((candidate) => candidate.disabled !== '' && candidate.kind !== 'cancel');
-  const reason = blocked === undefined ? '' : `${blocked.label} is unavailable. ${sentenceOf(blocked.disabled)}`;
+  const lane =
+    word !== '' && text !== ''
+      ? `${word}${word.endsWith('.') ? ' ' : ' · '}${text}`
+      : word === ''
+        ? text
+        : word;
+  const blocked = actions.find(
+    (candidate) => candidate.disabled !== '' && candidate.kind !== 'cancel',
+  );
+  const reason =
+    blocked === undefined ? '' : `${blocked.label} is unavailable. ${sentenceOf(blocked.disabled)}`;
   const ended = phrase.state === 'failed' || phrase.state === 'succeeded';
-  const phase = ended ? `${title}${text === '' ? '' : `${title.endsWith('.') ? ' ' : '. '}${text}`}${reason === '' ? '' : ` ${reason}`}` : lane === '' ? title : lane;
+  const phase = ended
+    ? `${title}${text === '' ? '' : `${title.endsWith('.') ? ' ' : '. '}${text}`}${reason === '' ? '' : ` ${reason}`}`
+    : lane === ''
+      ? title
+      : lane;
   return { title, word, text, reason, phase };
 }

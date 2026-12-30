@@ -142,6 +142,15 @@
       "diff-removed-bg": "#56272B",
       "diff-added-fg": "#6DB083",
       "diff-removed-fg": "#FB8389",
+      "identity-ink": "#FFFFFF",
+      "identity-blue": "#3670CF",
+      "identity-purple": "#845BCD",
+      "identity-teal": "#0F7F7C",
+      "identity-pink": "#BE4487",
+      "identity-neutral": "#6D727D",
+      "identity-orange": "#AE5D17",
+      "identity-green": "#398041",
+      "identity-red": "#C94348",
       "shadow-color": "#000000"
     },
     "dark": {
@@ -285,6 +294,15 @@
       "diff-removed-bg": "#493236",
       "diff-added-fg": "#62A579",
       "diff-removed-fg": "#F57E84",
+      "identity-ink": "#FFFFFF",
+      "identity-blue": "#3670CF",
+      "identity-purple": "#845BCD",
+      "identity-teal": "#0F7F7C",
+      "identity-pink": "#BE4487",
+      "identity-neutral": "#6D727D",
+      "identity-orange": "#AE5D17",
+      "identity-green": "#398041",
+      "identity-red": "#C94348",
       "shadow-color": "#000000"
     },
     "light": {
@@ -428,19 +446,28 @@
       "diff-removed-bg": "#F4DBDD",
       "diff-added-fg": "#1F7A3A",
       "diff-removed-fg": "#C21937",
+      "identity-ink": "#FFFFFF",
+      "identity-blue": "#3670CF",
+      "identity-purple": "#845BCD",
+      "identity-teal": "#0F7F7C",
+      "identity-pink": "#BE4487",
+      "identity-neutral": "#6D727D",
+      "identity-orange": "#AE5D17",
+      "identity-green": "#398041",
+      "identity-red": "#C94348",
       "shadow-color": "#000000"
     },
     "obsidian": {
-      "bg-window": "#161618",
+      "bg-window": "#1D1D20",
       "bg-island": "#0F0F10",
       "bg-editor": "#0F0F10",
       "bg-dialog": "#0F0F10",
-      "bg-inline": "#121214",
-      "bg-popup": "#161618",
-      "bg-feedback": "#29292C",
+      "bg-inline": "#17171A",
+      "bg-popup": "#1D1D20",
+      "bg-feedback": "#2C2C31",
       "fg": "#D7D7DB",
       "fg-muted": "#929399",
-      "fg-secondary": "#7B8285",
+      "fg-secondary": "#838A8E",
       "fg-disabled": "#404043",
       "fg-editor": "#BFBFC3",
       "fg-over-accent": "#FFFFFF",
@@ -448,20 +475,20 @@
       "icon": "#C3C3C7",
       "icon-disabled": "#49494C",
       "icon-active": "#FFFFFF",
-      "border-subtle": "#161618",
-      "border-popup": "#252527",
-      "border-control": "#656567",
-      "border-disabled": "#252527",
+      "border-subtle": "#1D1D20",
+      "border-popup": "#303034",
+      "border-control": "#727276",
+      "border-disabled": "#303034",
       "border-raised": "#565659",
       "accent": "#7856F7",
       "link": "#B4A1FA",
       "selection-active": "#4A3C7D",
-      "selection-inactive": "#252527",
+      "selection-inactive": "#303034",
       "tab-bg": "#362D58",
       "tab-border": "#564694",
-      "tab-inactive-bg": "#161618",
-      "tab-inactive-border": "#333336",
-      "segment-bg": "#161618",
+      "tab-inactive-bg": "#1D1D20",
+      "tab-inactive-border": "#3C3C40",
+      "segment-bg": "#1D1D20",
       "segment-border": "#565659",
       "segment-focused-bg": "#564694",
       "hover-row": "#FFFFFF10",
@@ -482,7 +509,7 @@
       "error-control-inactive": "#58282D",
       "warning-control": "#A56906",
       "warning-control-inactive": "#4B330C",
-      "progress-track": "#333336",
+      "progress-track": "#3C3C40",
       "syntax-keyword": "#CF8E6D",
       "syntax-string": "#6AAB73",
       "syntax-number": "#2AACB8",
@@ -521,7 +548,7 @@
       "terminal-cursor": "#BFBFC3",
       "terminal-cursor-accent": "#0F0F10",
       "terminal-selection": "#4A3C7D",
-      "terminal-selection-inactive": "#252527",
+      "terminal-selection-inactive": "#303034",
       "ansi-black": "#404043",
       "ansi-red": "#F57E84",
       "ansi-green": "#68AB7E",
@@ -559,18 +586,27 @@
       "data-purple": "#A894F6",
       "data-cyan": "#73B9B4",
       "data-gray": "#858384",
-      "chart-grid": "#161618",
+      "chart-grid": "#1D1D20",
       "chart-axis": "#929399",
       "graph-canvas": "#0F0F10",
-      "graph-canvas-past": "#121214",
-      "graph-edge": "#7B8285",
+      "graph-canvas-past": "#17171A",
+      "graph-edge": "#838A8E",
       "graph-edge-weak": "#565659",
-      "graph-ring": "#656567",
+      "graph-ring": "#727276",
       "graph-selected": "#7856F7",
       "diff-added-bg": "#1E2922",
       "diff-removed-bg": "#3D2527",
       "diff-added-fg": "#68AB7E",
       "diff-removed-fg": "#F57E84",
+      "identity-ink": "#FFFFFF",
+      "identity-blue": "#3670CF",
+      "identity-purple": "#845BCD",
+      "identity-teal": "#0F7F7C",
+      "identity-pink": "#BE4487",
+      "identity-neutral": "#6D727D",
+      "identity-orange": "#AE5D17",
+      "identity-green": "#398041",
+      "identity-red": "#C94348",
       "shadow-color": "#000000"
     },
     "carbon": {
@@ -714,6 +750,15 @@
       "diff-removed-bg": "#473237",
       "diff-added-fg": "#62A579",
       "diff-removed-fg": "#F57E84",
+      "identity-ink": "#FFFFFF",
+      "identity-blue": "#3670CF",
+      "identity-purple": "#845BCD",
+      "identity-teal": "#0F7F7C",
+      "identity-pink": "#BE4487",
+      "identity-neutral": "#6D727D",
+      "identity-orange": "#AE5D17",
+      "identity-green": "#398041",
+      "identity-red": "#C94348",
       "shadow-color": "#000000"
     },
     "solarized-dark": {
@@ -857,6 +902,15 @@
       "diff-removed-bg": "#2F3943",
       "diff-added-fg": "#6FA981",
       "diff-removed-fg": "#F57E84",
+      "identity-ink": "#FFFFFF",
+      "identity-blue": "#3670CF",
+      "identity-purple": "#845BCD",
+      "identity-teal": "#0F7F7C",
+      "identity-pink": "#BE4487",
+      "identity-neutral": "#6D727D",
+      "identity-orange": "#AE5D17",
+      "identity-green": "#398041",
+      "identity-red": "#C94348",
       "shadow-color": "#000000"
     },
     "solarized-light": {
@@ -1000,6 +1054,15 @@
       "diff-removed-bg": "#F6DBD3",
       "diff-added-fg": "#045C25",
       "diff-removed-fg": "#B81C35",
+      "identity-ink": "#FFFFFF",
+      "identity-blue": "#3670CF",
+      "identity-purple": "#845BCD",
+      "identity-teal": "#0F7F7C",
+      "identity-pink": "#BE4487",
+      "identity-neutral": "#6D727D",
+      "identity-orange": "#AE5D17",
+      "identity-green": "#398041",
+      "identity-red": "#C94348",
       "shadow-color": "#000000"
     },
     "high-contrast-dark": {
@@ -1143,6 +1206,15 @@
       "diff-removed-bg": "#331C1C",
       "diff-added-fg": "#5EEEA9",
       "diff-removed-fg": "#FF8A8A",
+      "identity-ink": "#000000",
+      "identity-blue": "#5A96F9",
+      "identity-purple": "#A981F7",
+      "identity-teal": "#45A6A2",
+      "identity-pink": "#E96BAD",
+      "identity-neutral": "#9297A3",
+      "identity-orange": "#D78344",
+      "identity-green": "#60A766",
+      "identity-red": "#F56B6C",
       "shadow-color": "#000000"
     },
     "high-contrast-light": {
@@ -1286,10 +1358,28 @@
       "diff-removed-bg": "#ECCCD0",
       "diff-added-fg": "#003100",
       "diff-removed-fg": "#7D001C",
+      "identity-ink": "#FFFFFF",
+      "identity-blue": "#1853AF",
+      "identity-purple": "#693DAD",
+      "identity-teal": "#04615F",
+      "identity-pink": "#9D236A",
+      "identity-neutral": "#525761",
+      "identity-orange": "#884401",
+      "identity-green": "#196426",
+      "identity-red": "#A7202D",
       "shadow-color": "#000000"
     }
   },
   "colorDefaults": {
+    "identity-ink": "#FFFFFF",
+    "identity-blue": "#3670CF",
+    "identity-purple": "#845BCD",
+    "identity-teal": "#0F7F7C",
+    "identity-pink": "#BE4487",
+    "identity-neutral": "#6D727D",
+    "identity-orange": "#AE5D17",
+    "identity-green": "#398041",
+    "identity-red": "#C94348",
     "shadow-color": "#000000"
   },
   "derivations": [
@@ -1675,6 +1765,24 @@
     {
       "id": "body-text:fg/bg-feedback@bg-island>bg-window",
       "foreground": "fg",
+      "background": "bg-feedback",
+      "normal": {
+        "level": "error",
+        "min": 4.5
+      },
+      "high": {
+        "level": "error",
+        "min": 7
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "body-text:fg-muted/bg-feedback@bg-island>bg-window",
+      "foreground": "fg-muted",
       "background": "bg-feedback",
       "normal": {
         "level": "error",
@@ -2210,6 +2318,150 @@
       },
       "high": {
         "level": "error",
+        "min": 7
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "fill-text:identity-ink/identity-blue@bg-island>bg-window",
+      "foreground": "identity-ink",
+      "background": "identity-blue",
+      "normal": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "high": {
+        "level": "warning",
+        "min": 7
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "fill-text:identity-ink/identity-purple@bg-island>bg-window",
+      "foreground": "identity-ink",
+      "background": "identity-purple",
+      "normal": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "high": {
+        "level": "warning",
+        "min": 7
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "fill-text:identity-ink/identity-teal@bg-island>bg-window",
+      "foreground": "identity-ink",
+      "background": "identity-teal",
+      "normal": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "high": {
+        "level": "warning",
+        "min": 7
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "fill-text:identity-ink/identity-pink@bg-island>bg-window",
+      "foreground": "identity-ink",
+      "background": "identity-pink",
+      "normal": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "high": {
+        "level": "warning",
+        "min": 7
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "fill-text:identity-ink/identity-neutral@bg-island>bg-window",
+      "foreground": "identity-ink",
+      "background": "identity-neutral",
+      "normal": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "high": {
+        "level": "warning",
+        "min": 7
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "fill-text:identity-ink/identity-orange@bg-island>bg-window",
+      "foreground": "identity-ink",
+      "background": "identity-orange",
+      "normal": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "high": {
+        "level": "warning",
+        "min": 7
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "fill-text:identity-ink/identity-green@bg-island>bg-window",
+      "foreground": "identity-ink",
+      "background": "identity-green",
+      "normal": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "high": {
+        "level": "warning",
+        "min": 7
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "fill-text:identity-ink/identity-red@bg-island>bg-window",
+      "foreground": "identity-ink",
+      "background": "identity-red",
+      "normal": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "high": {
+        "level": "warning",
         "min": 7
       },
       "kind": "ratio",
@@ -3015,6 +3267,176 @@
       "kind": "ratio",
       "backdrop": [
         "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "non-text:data-cyan/bg-island@bg-window",
+      "foreground": "data-cyan",
+      "background": "bg-island",
+      "normal": {
+        "level": "warning",
+        "min": 3
+      },
+      "high": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-window"
+      ]
+    },
+    {
+      "id": "non-text:error-control/bg-island@bg-window",
+      "foreground": "error-control",
+      "background": "bg-island",
+      "normal": {
+        "level": "warning",
+        "min": 3
+      },
+      "high": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-window"
+      ]
+    },
+    {
+      "id": "non-text:identity-blue/bg-island@bg-window",
+      "foreground": "identity-blue",
+      "background": "bg-island",
+      "normal": {
+        "level": "warning",
+        "min": 3
+      },
+      "high": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-window"
+      ]
+    },
+    {
+      "id": "non-text:identity-purple/bg-island@bg-window",
+      "foreground": "identity-purple",
+      "background": "bg-island",
+      "normal": {
+        "level": "warning",
+        "min": 3
+      },
+      "high": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-window"
+      ]
+    },
+    {
+      "id": "non-text:identity-teal/bg-island@bg-window",
+      "foreground": "identity-teal",
+      "background": "bg-island",
+      "normal": {
+        "level": "warning",
+        "min": 3
+      },
+      "high": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-window"
+      ]
+    },
+    {
+      "id": "non-text:identity-pink/bg-island@bg-window",
+      "foreground": "identity-pink",
+      "background": "bg-island",
+      "normal": {
+        "level": "warning",
+        "min": 3
+      },
+      "high": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-window"
+      ]
+    },
+    {
+      "id": "non-text:identity-neutral/bg-island@bg-window",
+      "foreground": "identity-neutral",
+      "background": "bg-island",
+      "normal": {
+        "level": "warning",
+        "min": 3
+      },
+      "high": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-window"
+      ]
+    },
+    {
+      "id": "non-text:identity-orange/bg-island@bg-window",
+      "foreground": "identity-orange",
+      "background": "bg-island",
+      "normal": {
+        "level": "warning",
+        "min": 3
+      },
+      "high": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-window"
+      ]
+    },
+    {
+      "id": "non-text:identity-green/bg-island@bg-window",
+      "foreground": "identity-green",
+      "background": "bg-island",
+      "normal": {
+        "level": "warning",
+        "min": 3
+      },
+      "high": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "kind": "ratio",
+      "backdrop": [
+        "bg-window"
+      ]
+    },
+    {
+      "id": "non-text:identity-red/bg-island@bg-window",
+      "foreground": "identity-red",
+      "background": "bg-island",
+      "normal": {
+        "level": "warning",
+        "min": 3
+      },
+      "high": {
+        "level": "warning",
+        "min": 4.5
+      },
+      "kind": "ratio",
+      "backdrop": [
         "bg-window"
       ]
     },
@@ -4729,6 +5151,114 @@
       "id": "status-separation:warning-fg/error-fg@bg-island>bg-window",
       "foreground": "warning-fg",
       "background": "error-fg",
+      "normal": {
+        "level": "warning",
+        "min": 10
+      },
+      "high": {
+        "level": "warning",
+        "min": 10
+      },
+      "kind": "distance",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "level-separation:fg-secondary/status-info@bg-island>bg-window",
+      "foreground": "fg-secondary",
+      "background": "status-info",
+      "normal": {
+        "level": "warning",
+        "min": 10
+      },
+      "high": {
+        "level": "warning",
+        "min": 10
+      },
+      "kind": "distance",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "level-separation:fg-secondary/status-attention@bg-island>bg-window",
+      "foreground": "fg-secondary",
+      "background": "status-attention",
+      "normal": {
+        "level": "warning",
+        "min": 10
+      },
+      "high": {
+        "level": "warning",
+        "min": 10
+      },
+      "kind": "distance",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "level-separation:fg-secondary/status-error@bg-island>bg-window",
+      "foreground": "fg-secondary",
+      "background": "status-error",
+      "normal": {
+        "level": "warning",
+        "min": 10
+      },
+      "high": {
+        "level": "warning",
+        "min": 10
+      },
+      "kind": "distance",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "level-separation:data-cyan/status-info@bg-island>bg-window",
+      "foreground": "data-cyan",
+      "background": "status-info",
+      "normal": {
+        "level": "warning",
+        "min": 10
+      },
+      "high": {
+        "level": "warning",
+        "min": 10
+      },
+      "kind": "distance",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "level-separation:data-cyan/status-attention@bg-island>bg-window",
+      "foreground": "data-cyan",
+      "background": "status-attention",
+      "normal": {
+        "level": "warning",
+        "min": 10
+      },
+      "high": {
+        "level": "warning",
+        "min": 10
+      },
+      "kind": "distance",
+      "backdrop": [
+        "bg-island",
+        "bg-window"
+      ]
+    },
+    {
+      "id": "level-separation:data-cyan/status-error@bg-island>bg-window",
+      "foreground": "data-cyan",
+      "background": "status-error",
       "normal": {
         "level": "warning",
         "min": 10

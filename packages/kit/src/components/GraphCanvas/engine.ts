@@ -1,9 +1,19 @@
 import type { DataColor } from '../../theme/dataColor';
 import type { IconName } from '../Icon';
 import type { KindTileTone } from '../KindTile';
-import type { CanvasNode, GraphEdgeState, GraphMark, GraphNodeState, GraphTime, GraphViewport } from './types';
+import type { StatusRole } from '../Status';
+import type {
+  CanvasEdge,
+  CanvasNode,
+  GraphEdgeState,
+  GraphMark,
+  GraphNodeForm,
+  GraphNodeState,
+  GraphTime,
+  GraphViewport,
+} from './types';
 
-// The engine seam of `GraphCanvas`. The part draws a graph with a baseline renderer of its own (SVG, comfortable to a few hundred nodes). A host that has a faster drawing engine (a WebGL one for thousands of nodes) hands
+// The engine seam of `GraphCanvas`. The part draws a graph with a baseline renderer of its own (HTML cards over SVG lines and dots). A host that has a faster drawing engine (a WebGL one for thousands of nodes) hands
 // it in through `engine`. The part lays the graph out, owns the pan, zoom, selection and keyboard focus, and gives the engine the same scene it would draw itself; the engine draws it and says when it can't. Whenever there
 // is no engine, or the engine reports a failure (a context that was lost, a mount that threw), the part draws the graph itself from then on, from the same state. The kit ships the baseline and this seam, and nothing else:
 // no worker, no WebGL and no graph library.
@@ -12,7 +22,12 @@ import type { CanvasNode, GraphEdgeState, GraphMark, GraphNodeState, GraphTime, 
 export type GraphPoint = { readonly x: number; readonly y: number };
 
 /** A box in the graph's own units. */
-export type GraphRect = { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number };
+export type GraphRect = {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+};
 
 /** The size of the drawing in CSS pixels. */
 export type GraphSize = { readonly width: number; readonly height: number };
@@ -20,7 +35,7 @@ export type GraphSize = { readonly width: number; readonly height: number };
 /** Where a node's label sits: beside the node, above it or below it. The centre's is below it. A label goes where it overlaps nothing, nearest the outside of the picture first. */
 export type GraphLabelSide = 'left' | 'right' | 'above' | 'below';
 
-/** What a node draws inside its ring, resolved: the glyph of the registry, or a picture on the window's own origin (`src`, tinted by `tone` when `mode` is `mask`). */
+/** What a node draws, resolved: the glyph of the registry, or a picture on the window's own origin (`src`, tinted by `tone` when `mode` is `mask`). */
 export type GraphSceneIcon = {
   readonly glyph: IconName;
   readonly src: string | undefined;
@@ -32,9 +47,36 @@ export type GraphSceneNode = {
   readonly id: string;
   readonly x: number;
   readonly y: number;
-  /** The radius of the node's body. */
+  /** The body radius for dots, including the nodes of a ring. */
   readonly radius: number;
   readonly centre: boolean;
+  /** A flow always names its form. Rings draw dots without this field. */
+  readonly form?: GraphNodeForm | undefined;
+  /** The flow footprint, including a dot's label allowance. Absolute graph coordinates, not offsets from the centre. */
+  readonly box?: GraphRect | undefined;
+  /** The uncut flow name and second line, for tooltips and accessible descriptions. */
+  readonly fullLabel?: string | undefined;
+  readonly fullSublabel?: string | undefined;
+  /** The caller's `reason`. */
+  readonly reason?: string | undefined;
+  readonly kindLabel?: string | undefined;
+  /** The innermost frame's name, if any. */
+  readonly scope?: string | undefined;
+  readonly stateLabel?: string | undefined;
+  /** The originals represented by a stack or summary, in id order. A stack counts siblings, not their docked leaves. */
+  readonly members?: readonly CanvasNode[] | undefined;
+  /** A card's original leaves in id order, including those behind the overflow count. */
+  readonly docked?: readonly CanvasNode[] | undefined;
+  /** Absolute rectangles for the visible leaves in order, then the overflow count when present. */
+  readonly dockedBoxes?: readonly GraphRect[] | undefined;
+  /** Resolved visuals for just the visible leaves, in the same order. */
+  readonly dockedVisuals?:
+    | ReadonlyArray<{
+        readonly icon: GraphSceneIcon;
+        readonly hue: DataColor;
+        readonly kindLabel: string;
+      }>
+    | undefined;
   /** The name and the second line, already cut in the middle if they were long. */
   readonly label: string;
   readonly sublabel: string | undefined;
@@ -45,6 +87,26 @@ export type GraphSceneNode = {
   readonly state: GraphNodeState;
   /** Work or its verdict, separate from the node's state and mark. Motion belongs only to `present` nodes in a `live` frame. */
   readonly activity?: CanvasNode['activity'];
+  /** The present node's own word and optional role, separate from the status of its members and descendants. */
+  readonly status?: NonNullable<CanvasNode['status']>;
+  /** The present flow node's own facts, uncut and in priority order. */
+  readonly chips?: CanvasNode['chips'];
+  /** The present flow node's own findings, not a roll-up or a status verdict. */
+  readonly findings?: CanvasNode['findings'];
+  /** A folded stack or summary: the worst role and how many of the original members have a problem (`attention` or `error`). */
+  /**
+   * The members of a stack or summary: how many need attention or failed (`affected`), how many are in progress (`moving`, given when that is the `role`), and how many are `present` (`observed`), of `total`. There is none unless a member carries a status. `role` is the worst of their roles; it is absent when no member has a role, and when
+   * the worst is healthy, running, stopped or info but not every member has a role.
+   */
+  readonly rollup?: {
+    readonly role?: StatusRole;
+    readonly affected: number;
+    readonly moving?: number;
+    readonly observed: number;
+    readonly total: number;
+  };
+  /** The worst failure and the number of failing descendants on this node's spine. */
+  readonly failures?: { readonly role: StatusRole; readonly count: number };
   readonly mark: GraphMark | undefined;
   readonly dimmed: boolean;
   /** 0 draws no pill; more draws "+N" at the lower right. */
@@ -52,29 +114,48 @@ export type GraphSceneNode = {
   readonly icon: GraphSceneIcon;
 };
 
+/** A segment between two ends, a run of rounded turns, or one cubic Bézier. */
+export type GraphPathKind = 'straight' | 'elbow' | 'curve';
+
+/** The complete route in graph units, ready for drawing. `graphPathData` gives the SVG path used by the baseline renderer. */
+export type GraphScenePath = {
+  readonly kind: GraphPathKind;
+  /** In order from source to target: both ends for `straight`; both ends and the corners between them for `elbow`; start, two control points and end for `curve`. */
+  readonly points: readonly GraphPoint[];
+  /** `elbow` only. Trim each side of a turn by this distance (default 8), at most half of either leg. Join the cuts with a quadratic Bézier controlled by the corner. Zero keeps turns sharp. */
+  readonly radius?: number | undefined;
+  /** Routes sharing a trunk carry the same id. Each still describes its whole line. */
+  readonly trunk?: string | undefined;
+  /** Number of connections drawn together on this route; absent for a single connection. */
+  readonly count?: number | undefined;
+};
+
 export type GraphSceneEdge = {
   readonly id: string;
   readonly from: string;
   readonly to: string;
-  /** The line runs from `(x1, y1)` to `(x2, y2)`, bent through `(cx, cy)` as a quadratic curve when that is given. Both ends are on the nodes' rings, not at their centres. */
-  readonly x1: number;
-  readonly y1: number;
-  readonly x2: number;
-  readonly y2: number;
-  readonly cx: number | undefined;
-  readonly cy: number | undefined;
-  /** The three corners of the arrowhead at `(x2, y2)`, or none for a connection that is not shown yet. */
+  /** Flow only: whether this connection belongs to the chosen spine, including back edges and loops. */
+  readonly spine?: boolean | undefined;
+  /** Flow only: a reference or placement connection off the spine. It is drawn faintly until an end of it, or the line, is pointed at, focused or selected. */
+  readonly quiet?: boolean | undefined;
+  /** Draw this path as given: its ends already account for the node shapes. */
+  readonly path: GraphScenePath;
+  /** The tip at the end of the path and the two base corners, or none for a line without an arrow. */
   readonly arrow: readonly [GraphPoint, GraphPoint, GraphPoint] | undefined;
   readonly label: string | undefined;
   /** Where the word is centred: the middle of the line, or the nearest place along it that is clear of every name, slot and other word. */
   readonly labelAt: GraphPoint;
-  /** Whether the word has room at rest. Otherwise it appears on hover, selection or selection of either endpoint, when edge labels are enabled. */
+  /** Whether the word has room at rest. With edge labels enabled, `flow` shows it only on hover or selection of the line; `rings` also shows it for a selected endpoint. */
   readonly labelled: boolean;
   readonly state: GraphEdgeState;
+  /** The status to draw on this line, resolved across the original connections when bundled. */
+  readonly status?: NonNullable<CanvasEdge['status']>;
   readonly mark: GraphMark | undefined;
   readonly dimmed: boolean;
   /** The connection is `weak` (`CanvasEdge.strength`): an engine draws its line dashed, in the colour it draws any connection of this state and mark in. */
   readonly weak: boolean;
+  /** The two ends are equivalent (`CanvasEdge.equivalent`, and for a merged line only when every connection it holds is): an engine draws the line double, two rails of the line's ink and dashes with the canvas between them. */
+  readonly equivalent?: boolean;
 };
 
 /** A dotted ellipse around the centre: one step. */
@@ -142,6 +223,8 @@ export type GraphPalette = {
   readonly successFill: string;
   readonly errorFill: string;
   readonly warningFill: string;
+  /** Each status role's glyph and line ink, and the tint for the body of a node. */
+  readonly status: Readonly<Record<StatusRole, { readonly ink: string; readonly tint: string }>>;
   /** Each hue of the data palette, as the ink of a ring and glyph and as the tint of a body. */
   readonly hues: Readonly<Record<DataColor, { readonly ink: string; readonly tint: string }>>;
 };
@@ -163,6 +246,7 @@ export type GraphEngineFrame = {
   readonly hoveredEdgeId: string | undefined;
   /** `all` draws every label; `emphasised` only those of the centre, the selection, the focus and the hover (a large graph, or far out). */
   readonly labels: 'all' | 'emphasised';
+  /** Show connection words. A bundle count greater than one is drawn as ×N even with words off, except at reduced flow detail. */
   readonly edgeLabels: boolean;
   /** The time the canvas shows. In a `gap` the part draws a hatched band round the frame, under the engine, and an engine draws a node `last-seen` without its clock (the frame says it). */
   readonly time: GraphTime;

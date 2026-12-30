@@ -2,7 +2,6 @@ package plugin
 
 import (
 	"archive/tar"
-	"bytes"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -16,6 +15,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
+	"github.com/omniviewdev/omniview/internal/keycustody"
 	"github.com/omniviewdev/omniview/internal/themepack"
 	sdkstate "github.com/omniviewdev/plugin-sdk/pkg/state"
 	"github.com/omniviewdev/plugin-sdk/pkg/theme"
@@ -37,7 +37,7 @@ func (s *ThemeService) PreviewRegistryTheme(ctx context.Context, pluginID string
 	if s.AuthorizeUserThemes == nil || !s.AuthorizeUserThemes(ctx) {
 		return nil, apperror.Forbidden("Theme preview is unavailable", "Open the registry in a local Omniview window to try a theme.")
 	}
-	return s.Mgr.PreviewRegistryTheme(ctx, pluginID, selection)
+	return s.Mgr.PreviewRegistryTheme(keycustody.ByAPerson().Context(ctx), pluginID, selection)
 }
 
 func (pm *pluginManager) PreviewRegistryTheme(ctx context.Context, pluginID string, selection RegistryThemeSelection) ([]json.RawMessage, error) {
@@ -49,6 +49,9 @@ func (pm *pluginManager) PreviewRegistryTheme(ctx context.Context, pluginID stri
 	}
 	client, _, err := pm.registryClientForSource(ctx, selection.RegistrySource)
 	if err != nil {
+		return nil, themePreviewDownloadError(err)
+	}
+	if err = pm.askForToken(ctx, client); err != nil {
 		return nil, themePreviewDownloadError(err)
 	}
 	archive, digest, err := client.DownloadPluginFromSourceBounded(ctx, pluginID, selection.Version, selection.RegistrySource, maxRegistryThemeArchive)
@@ -68,6 +71,10 @@ func (pm *pluginManager) PreviewRegistryTheme(ctx context.Context, pluginID stri
 	}
 	if errors.Is(err, errArchiveDigestMismatch) {
 		return nil, registryDownloadError(err)
+	}
+	var refused *apperror.AppError
+	if errors.As(err, &refused) && refused.Type == apperror.TypePluginNeedsNewerOmniview {
+		return nil, refused
 	}
 	if err != nil {
 		return nil, apperror.WrapWithDetail(err, apperror.TypeValidation, http.StatusUnprocessableEntity,
@@ -115,11 +122,11 @@ func registryThemeFamilies(ctx context.Context, archive, digest, pluginID, versi
 	if !found {
 		return nil, errors.New("missing required plugin.yaml")
 	}
-	meta, err := decodeArchiveMetadata(bytes.NewReader(manifest), int64(len(manifest)))
+	meta, err := decodePluginManifest(manifest)
 	if err != nil {
 		return nil, err
 	}
-	if meta.ID != pluginID || meta.Version != version || !themepack.IsDataOnly(*meta) {
+	if meta.ID != pluginID || meta.Version != version || !meta.IsThemeBundle() {
 		return nil, errors.New("expected the selected data-only theme release")
 	}
 	if err = meta.Validate(); err != nil {

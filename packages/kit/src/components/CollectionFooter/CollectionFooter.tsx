@@ -1,7 +1,7 @@
-import { useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Button, type ButtonTone } from '../Button';
-import { widthOf, useMeasure } from '../DataTable/useMeasure';
+import { widthOf, useMeasure } from '../../shared/useMeasure';
 import type { IconName } from '../Icon';
 import { menuTrigger, useMenu, type MenuItem } from '../Menu';
 import { CollectionCount, grouped, type CollectionCountProps } from './CollectionCount';
@@ -20,6 +20,12 @@ export type CollectionFooterAction = {
   /** Why the command is unavailable. The button stays focusable and says so; in the menu the item is unavailable with this as its tip. */
   readonly disabledReason?: string | undefined;
   readonly onSelect: () => void;
+};
+
+/** The one press that answers what the status says. */
+export type CollectionFooterStatusAction = {
+  readonly label: string;
+  readonly onSelect: (event: MouseEvent<HTMLButtonElement>) => void;
 };
 
 /** The rows the person has chosen, and what to do with them. */
@@ -56,7 +62,13 @@ export type CollectionFooterProps = {
    * The ambient state of the data ("Refreshing…", "Updated just now"): one muted item at the end of the lane, after the hidden-columns note. It is not a
    * live region, because the page's own operation slot announces the work, so it is said once. `busy` marks the work under way (`aria-busy`). Its text is also its tip, for when the lane cuts it short.
    */
-  readonly status?: { readonly text: string; readonly busy?: boolean | undefined } | undefined;
+  readonly status?:
+    | {
+        readonly text: string;
+        readonly busy?: boolean | undefined;
+        readonly action?: CollectionFooterStatusAction | undefined;
+      }
+    | undefined;
 } & DataAttributes;
 
 /** Before the lane has a size (before layout, and in a test without one) it is taken as wide. */
@@ -71,7 +83,12 @@ function hiddenTip(names: readonly string[]): string {
 }
 
 /** What the count prints, as one string: when it changes, the lane's content is another width. */
-function countKey(shown: CollectionCountProps['shown'], total: CollectionCountProps['total'], noun: string, plural: string): string {
+function countKey(
+  shown: CollectionCountProps['shown'],
+  total: CollectionCountProps['total'],
+  noun: string,
+  plural: string,
+): string {
   return JSON.stringify([shown, total, noun, plural]);
 }
 
@@ -88,6 +105,58 @@ function itemsOf(actions: readonly CollectionFooterAction[]): readonly MenuItem[
 }
 
 /**
+ * The menu the commands become in a narrow lane. An open one is published the commands as they change, so it stays open and in place while they dim, wake or take other words, and what it runs is the command as it is now.
+ */
+function useCommandMenu(
+  actions: readonly CollectionFooterAction[] | undefined,
+  width: number,
+  lane: RefObject<HTMLElement | null>,
+): { readonly menu: string; readonly open: boolean } {
+  const latest = useRef(actions);
+  const listener = useRef<(items: readonly MenuItem[] | null) => void>(undefined);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    latest.current = actions;
+    const tell = listener.current;
+    if (tell === undefined) {
+      return;
+    }
+
+    if (actions !== undefined) {
+      tell(itemsOf(actions));
+      return;
+    }
+
+    // The button the menu stands on left with the commands: the menu goes, and its focus goes to Clear selection where that stays, else the selection's end answers for it.
+    tell(null);
+    if (document.activeElement === document.body) {
+      lane.current?.querySelector<HTMLElement>('[data-ov-selection] > button')?.focus();
+    }
+  }, [actions, lane]);
+  const menu = useMenu(() => {
+    const shown = latest.current ?? [];
+    return {
+      items: itemsOf(shown),
+      subscribe: (tell) => {
+        listener.current = tell;
+        setOpen(true);
+        // The commands can have changed between the opening and this.
+        if (latest.current !== shown) {
+          tell(itemsOf(latest.current ?? []));
+        }
+
+        return () => {
+          listener.current = undefined;
+          setOpen(false);
+        };
+      },
+    };
+    // A lane of another width has moved the button: an open menu would stand away from it, so it is dismissed.
+  }, width);
+  return { menu, open };
+}
+
+/**
  * The footer of a collection (design 13 G1 to G5, N1, FT1): one flex lane, 12/16 muted tabular text, the count and the selection in its
  * leading cluster, which is a live region, and ambient status and the selection's commands in the trailing one. A healthy collection prints the count and nothing
  * else: no provenance, no legend, no sentence. It is the last lane of its pane, 33 px high with its separator, and its text starts on
@@ -96,27 +165,54 @@ function itemsOf(actions: readonly CollectionFooterAction[]): readonly MenuItem[
  * @category Tables & lists
  * @icon panel-bottom
  */
-export function CollectionFooter({ shown, total, noun, plural, withoutCount, selection, hiddenColumns, status, ...rest }: CollectionFooterProps) {
+export function CollectionFooter({
+  shown,
+  total,
+  noun,
+  plural,
+  withoutCount,
+  selection,
+  hiddenColumns,
+  status,
+  ...rest
+}: CollectionFooterProps) {
   const chosen = selection !== undefined && selection.count > 0 ? selection : undefined;
   // What the selection's lane has to say comes before the width note: the commands and the reason one is unavailable are needed, the note is also in the Columns chooser.
-  const hidden = chosen !== undefined || hiddenColumns === undefined || hiddenColumns.names.length === 0 ? undefined : hiddenColumns.names;
+  const hidden =
+    chosen !== undefined || hiddenColumns === undefined || hiddenColumns.names.length === 0
+      ? undefined
+      : hiddenColumns.names;
   const ambient = status === undefined || status.text.trim() === '' ? undefined : status;
-  const actions = chosen?.actions === undefined || chosen.actions.length === 0 ? undefined : chosen.actions;
+  const actions =
+    chosen?.actions === undefined || chosen.actions.length === 0 ? undefined : chosen.actions;
 
   const lane = useRef<HTMLDivElement>(null);
   const width = useMeasure(lane, widthOf, WIDE);
-  // An open menu holds the rows it was drawn with, so it is dismissed when a command's availability changes, and cannot run one that is no longer available.
-  const availability = actions?.map((action) => action.disabledReason ?? '').join('\u0001');
-  const menu = useMenu(() => itemsOf(actions ?? []), availability);
+  const { menu, open } = useCommandMenu(actions, width, lane);
 
   // The commands are buttons while they fit. When the lane overflows with them, it remembers how wide they needed to be (for this set of commands, with what shares the lane with them), and draws one menu until the lane is that wide again. A change to either is measured again.
-  const lead = [withoutCount === true ? '' : countKey(shown, total, noun, plural), chosen?.count].join('\u0000');
-  const set = actions === undefined ? '' : `${lead}\u0002${actions.map((action) => `${action.id}\u0000${action.label}`).join('\u0001')}`;
-  const [needed, setNeeded] = useState<{ readonly set: string; readonly width: number } | undefined>(undefined);
-  const collapsed = actions !== undefined && needed?.set === set && width < needed.width + SLACK;
+  const lead = [
+    withoutCount === true ? '' : countKey(shown, total, noun, plural),
+    chosen?.count,
+  ].join('\u0000');
+  const set =
+    actions === undefined
+      ? ''
+      : `${lead}\u0002${actions.map((action) => `${action.id}\u0000${action.label}`).join('\u0001')}`;
+  const [needed, setNeeded] = useState<
+    { readonly set: string; readonly width: number } | undefined
+  >(undefined);
+  // While the menu is open the lane stays as it is: commands that change their words are not measured again, which would take away the button the menu stands on.
+  const collapsed =
+    actions !== undefined && (open || (needed?.set === set && width < needed.width + SLACK));
   useLayoutEffect(() => {
     const element = lane.current;
-    if (element !== null && actions !== undefined && !collapsed && element.scrollWidth > element.clientWidth) {
+    if (
+      element !== null &&
+      actions !== undefined &&
+      !collapsed &&
+      element.scrollWidth > element.clientWidth
+    ) {
       setNeeded({ set, width: element.scrollWidth });
     }
   }, [width, set, collapsed, actions]);
@@ -134,21 +230,38 @@ export function CollectionFooter({ shown, total, noun, plural, withoutCount, sel
     drawn.current = collapsed;
     const group = hold.held.current;
     const active = document.activeElement;
-    if (group?.getAttribute('data-ov-part') === 'selection-actions' && group.isConnected && (active === null || active === document.body)) {
+    if (
+      group?.getAttribute('data-ov-part') === 'selection-actions' &&
+      group.isConnected &&
+      (active === null || active === document.body)
+    ) {
       group.querySelector<HTMLElement>('button')?.focus();
     }
   }, [collapsed, hold.held]);
 
   return (
-    <div {...dataAttributes(rest)} ref={lane} className={styles.root} data-ov-selecting={chosen === undefined ? undefined : ''} onFocus={hold.onFocus} onBlur={hold.onBlur}>
+    <div
+      {...dataAttributes(rest)}
+      ref={lane}
+      className={styles.root}
+      data-ov-selecting={chosen === undefined ? undefined : ''}
+      onFocus={hold.onFocus}
+      onBlur={hold.onBlur}
+    >
       <span className={styles.start}>
         <span className={styles.cluster} data-ov-cluster="lead" role="status">
-          {withoutCount === true ? null : <CollectionCount shown={shown} total={total} noun={noun} plural={plural} />}
-          {chosen === undefined ? null : <span className={styles.selected}>{`${grouped(chosen.count)} selected`}</span>}
+          {withoutCount === true ? null : (
+            <CollectionCount shown={shown} total={total} noun={noun} plural={plural} />
+          )}
+          {chosen === undefined ? null : (
+            <span className={styles.selected}>{`${grouped(chosen.count)} selected`}</span>
+          )}
         </span>
         {chosen === undefined ? null : (
           <span className={styles.clear} data-ov-selection="">
-            <Button variant="ghost" size="row" onClick={chosen.onClear}>Clear selection</Button>
+            <Button variant="ghost" size="row" onClick={chosen.onClear}>
+              Clear selection
+            </Button>
           </span>
         )}
       </span>
@@ -160,17 +273,53 @@ export function CollectionFooter({ shown, total, noun, plural, withoutCount, sel
             </span>
           )}
           {ambient === undefined ? null : (
-            <span className={styles.note} data-ov-part="status" data-ov-tip={ambient.text} aria-busy={ambient.busy === true ? 'true' : undefined}>
+            <span
+              className={styles.note}
+              data-ov-part="status"
+              data-ov-tip={ambient.text}
+              aria-busy={ambient.busy === true ? 'true' : undefined}
+            >
               {ambient.text}
             </span>
           )}
+          {ambient?.action === undefined ? null : (
+            <Button variant="ghost" size="row" onClick={ambient.action.onSelect}>
+              {ambient.action.label}
+            </Button>
+          )}
           {actions === undefined ? null : (
-            <span className={styles.actions} role="group" aria-label="Selection actions" data-ov-part="selection-actions" data-ov-selection="">
+            <span
+              className={styles.actions}
+              role="group"
+              aria-label="Selection actions"
+              data-ov-part="selection-actions"
+              data-ov-selection=""
+            >
               {collapsed ? (
-                <Button size="row" chevron data-ov-menu-label="Selection actions" {...menuTrigger(menu)}>Actions</Button>
-              ) : actions.map((action) => (
-                <Button key={action.id} size="row" icon={action.icon} tone={action.tone} busy={action.busy} disabledReason={action.disabledReason} data-ov-tip={action.disabledReason} onClick={action.onSelect}>{action.label}</Button>
-              ))}
+                <Button
+                  size="row"
+                  chevron
+                  data-ov-menu-label="Selection actions"
+                  {...menuTrigger(menu)}
+                >
+                  Actions
+                </Button>
+              ) : (
+                actions.map((action) => (
+                  <Button
+                    key={action.id}
+                    size="row"
+                    icon={action.icon}
+                    tone={action.tone}
+                    busy={action.busy}
+                    disabledReason={action.disabledReason}
+                    data-ov-tip={action.disabledReason}
+                    onClick={action.onSelect}
+                  >
+                    {action.label}
+                  </Button>
+                ))
+              )}
             </span>
           )}
         </span>

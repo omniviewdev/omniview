@@ -1,7 +1,8 @@
 import { Button, IconButton, Text } from '@omniviewdev/kit';
-import { useId, useLayoutEffect, useRef } from 'react';
-import { rememberFocus, restoreFocus } from '../palette/focus';
-import type { UninstallWords } from './core/words';
+import { useId } from 'react';
+import { restoreFocus } from '../palette/focus';
+import { useModalFocus } from '../useModalFocus';
+import type { UninstallWords } from './core/uninstallWords';
 import styles from './ConfirmUninstall.module.css';
 
 // The Uninstall confirm (ch16 S136): one modal dialog that says what removing a plugin does and asks once. It is rendered only while it is open, so the page owns whether it is there and mounting is opening. The
@@ -20,30 +21,12 @@ export function ConfirmUninstall({ words, version, onConfirm, onCancel }: Confir
   const ids = useId();
   const titleId = `${ids}-title`;
   const introId = `${ids}-intro`;
-  const dialog = useRef<HTMLDialogElement>(null);
-
-  // Mounting is opening: the element that has the focus is remembered, the dialog goes modal, and Cancel takes the keyboard (a browser would give it to the first control, the X; a destructive confirm never
-  // defaults to the destructive action). Leaving closes the dialog, which gives the focus back to the opener in a browser; the remembered element is the same answer where the engine does not, and once the
-  // markup is gone, because a modal that is still there would keep the rest of the window inert.
-  useLayoutEffect(() => {
-    const element = dialog.current;
-    if (element === null) {
-      return undefined;
-    }
-
-    const remembered = rememberFocus();
-    if (!element.open) {
-      element.showModal();
-    }
-
-    element.querySelector<HTMLElement>('[data-pl-part="confirm-cancel"]')?.focus({ preventScroll: true });
+  const dialog = useModalFocus('[data-pl-part="confirm-cancel"]', (element, opener) => {
+    element.close();
     return () => {
-      element.close();
-      queueMicrotask(() => {
-        restoreFocus(remembered);
-      });
+      restoreFocus(opener);
     };
-  }, []);
+  });
 
   return (
     <dialog
@@ -76,7 +59,14 @@ export function ConfirmUninstall({ words, version, onConfirm, onCancel }: Confir
               {version}
             </p>
           </div>
-          <IconButton icon="close" label="Close" variant="ghost" size="row" onClick={onCancel} data-pl-part="confirm-close" />
+          <IconButton
+            icon="close"
+            label="Close"
+            variant="ghost"
+            size="row"
+            onClick={onCancel}
+            data-pl-part="confirm-close"
+          />
         </div>
         <div className={styles.body}>
           <div id={introId} data-pl-part="confirm-body">
@@ -95,7 +85,12 @@ export function ConfirmUninstall({ words, version, onConfirm, onCancel }: Confir
           <Button onClick={onCancel} data-pl-part="confirm-cancel">
             Cancel
           </Button>
-          <Button variant="primary" tone="danger" onClick={onConfirm} data-pl-part="confirm-confirm">
+          <Button
+            variant="primary"
+            tone="danger"
+            onClick={onConfirm}
+            data-pl-part="confirm-confirm"
+          >
             {words.confirm}
           </Button>
         </div>

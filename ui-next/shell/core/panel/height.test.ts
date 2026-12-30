@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { COLLAPSE_BELOW, collapses, defaultHeight, heightKey, limitsOf, resolveHeight } from './height';
+import {
+  COLLAPSE_BELOW,
+  collapses,
+  defaultHeight,
+  heightKey,
+  limitsOf,
+  resolveHeight,
+} from './height';
 
 // The size rules of the panel (ch16 section G, S99 to S103; the table "Bottom panel": default max(240, 30% of the window) at most 400, minimum 120, maximum the window minus 312).
 // Ported from the mock's harness (tests/shell-model-harness/ShellStore/unit.cjs "persist: clamp on load and on resize" and ShellStore2-unit.cjs "layout paths persist per window
@@ -27,7 +34,7 @@ describe('the limits', () => {
     expect(limitsOf(800)).toEqual({ min: 120, max: 488 });
   });
 
-  it('never put the maximum below the minimum: a window too short for both gives the minimum, as the stylesheet\'s clamp does', () => {
+  it("never put the maximum below the minimum: a window too short for both gives the minimum, as the stylesheet's clamp does", () => {
     expect(limitsOf(400)).toEqual({ min: 120, max: 120 });
     expect(limitsOf(0)).toEqual({ min: 120, max: 120 });
   });
@@ -45,7 +52,7 @@ describe('the height that is drawn', () => {
     expect(resolveHeight(5000, 900)).toBe(588);
   });
 
-  it('is clamped to the window it is drawn in, whatever the window: the same arithmetic as the stylesheet\'s clamp()', () => {
+  it("is clamped to the window it is drawn in, whatever the window: the same arithmetic as the stylesheet's clamp()", () => {
     expect(resolveHeight(500, 620)).toBe(308);
     expect(resolveHeight(500, 500)).toBe(188);
     expect(resolveHeight(5000, 700)).toBe(388);
@@ -68,7 +75,8 @@ describe('a release that collapses', () => {
 });
 
 describe('the keys of the splitter (S102)', () => {
-  const at = (key: string, shiftKey = false, current = 300, viewport = 900) => heightKey(current, viewport, key, shiftKey);
+  const at = (key: string, shiftKey = false, current = 300, viewport = 900) =>
+    heightKey(current, viewport, key, shiftKey);
 
   it('arrows move 16 px, and Shift with an arrow, Page Up and Page Down 64: the handle moves up, so Up grows the panel', () => {
     expect(at('ArrowUp')).toEqual({ size: 316 });

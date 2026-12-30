@@ -4,7 +4,7 @@ import "time"
 
 // What a window may be told. The host tells a window the events of its views in batches (delivery.go), and a window that is sent more bytes than it can draw holds up what
 // every view of it is told next. So each window has a budget: it may be told a burst at once, and after that a sustained number of bytes in a second. The budget is charged with
-// each event's existing estimate (Item.Bytes) on native dispatch or on every private pull reply, including retries. A bare notice costs no tokens.
+// the bytes of each event (Item.Bytes) on native dispatch or on every private pull reply, including retries. A bare notice costs no tokens.
 //
 // Nothing is dropped to keep a window in its budget. A batch is taken only as far as the budget holds, and what it cannot hold waits where it is: in the window's pending events,
 // which are bounded (sourcePendingBytes), and behind them in the queue of each view, which is bounded too, and whose overflow is a reset and a resync as it was.

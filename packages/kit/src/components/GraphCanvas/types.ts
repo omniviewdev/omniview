@@ -1,8 +1,12 @@
 import type { ReactNode } from 'react';
 import type { DataAttributes } from '../../shared/dataAttributes';
 import type { VisualRef } from '../../shared/visualRef';
+import type { Severity } from '../../signals/vocabulary';
 import type { DataColor } from '../../theme/dataColor';
+import type { ChipTone } from '../Chip';
+import type { HoverCardContent } from '../HoverCard';
 import type { IconName } from '../Icon';
+import type { StatusRole } from '../Status';
 import type { GraphEngine } from './engine';
 
 /**
@@ -10,10 +14,22 @@ import type { GraphEngine } from './engine';
  * gap and not known since (hatched fill, clock badge); `unknown` is known by name only: it could not be observed, or only a connection names it and nothing was recorded of what it is (dotted ring, "?");
  * `unavailable` is connected but not shown yet (dotted ring, no arrow on its connection); `group` stands for several things that were left out, with a count.
  */
-export type GraphNodeState = 'present' | 'removed' | 'last-seen' | 'unknown' | 'unavailable' | 'group';
+export type GraphNodeState =
+  | 'present'
+  | 'removed'
+  | 'last-seen'
+  | 'unknown'
+  | 'unavailable'
+  | 'group';
+
+/** The form of a node, independent of the state of the thing it represents. */
+export type GraphNodeForm = 'card' | 'dot' | 'stack' | 'summary' | 'pill';
 
 /** What a connection says: `present`, `removed` (dashed), `last-seen` (dotted), `unavailable` (dotted, no arrow: it exists but is not shown yet). */
 export type GraphEdgeState = 'present' | 'removed' | 'last-seen' | 'unavailable';
+
+/** What a connection means: parent to child, movement of requests or data, a dependency, or membership in a place. */
+export type GraphEdgeRole = 'hierarchy' | 'flow' | 'reference' | 'placement';
 
 /** A mark of a comparison, on a node or a connection: `added` (solid, "+"), `removed` (dashed, "−"), `changed` (dotted, "≠"). A mark is a sign and a line style; colour only repeats it. */
 export type GraphMark = 'added' | 'removed' | 'changed';
@@ -21,11 +37,29 @@ export type GraphMark = 'added' | 'removed' | 'changed';
 /** When the drawn graph is from: now (`live`), a time in the past (`past`: a thin border in the info colour), or a time inside a gap or before the history starts, where only the last known state is drawn (`gap`: a hatched band in the warning colour round the frame, and no clock on the nodes last seen). */
 export type GraphTime = 'live' | 'past' | 'gap';
 
-/** How the nodes are placed: `rings` (the centre in the middle and each step on a dotted ellipse around it) or `layers` (a chain stacked top-down through the centre, everything else on outer rings at the sides). */
-export type GraphLayoutKind = 'rings' | 'layers';
+/** Layout for a graph about a centre: each step sits on a dotted ellipse around it. */
+export type GraphLayoutKind = 'rings';
 
 /** The way the ranks of a `flow` graph advance: to the `right` (the default), or `down`. */
 export type GraphFlowDirection = 'right' | 'down';
+
+/** A name for a tier of a `flow` graph. */
+export type GraphLane = { readonly tier: number; readonly label: string };
+
+/** What a frame or boundary groups its members by. */
+export type GraphBoundaryKind = 'scope' | 'placement' | 'network' | 'ownership' | 'custom';
+
+/** A named set of nodes, independent of the frames they sit in. A node may belong to several boundaries. */
+export type GraphBoundary = {
+  /** Unique among the boundaries. Only the first occurrence is used. */
+  readonly id: string;
+  /** Shown on each outline and in the toolbar. A set that includes an unknown or unavailable node gets a generic label. */
+  readonly label: string;
+  readonly kind: GraphBoundaryKind;
+  /** Original node ids. Only drawn, observed members get an outline; the list retains membership through a fold. */
+  readonly memberIds: readonly string[];
+  readonly hue?: DataColor | undefined;
+};
 
 /** A frame drawn behind its members in a `flow` graph: a network, a zone, an account. Groups nest by `parentId`; a node is in the group its `groupId` names, and so in every group round that one. */
 export type GraphGroup = {
@@ -37,8 +71,28 @@ export type GraphGroup = {
   readonly sublabel?: string | undefined;
   /** The group this one is inside. One that is not a group, or that would make a circle, makes it a group in none. */
   readonly parentId?: string | undefined;
+  /** What the frame groups its members by. Default `custom`. */
+  readonly kind?: GraphBoundaryKind | undefined;
+  /** Show a summary instead of the members. The caller owns this choice; see `onCollapse`. */
+  readonly collapsed?: boolean | undefined;
+  /** The preferred arrangement: shared ranks across frames, or frames packed as separate units. Only a top-level group's choice is read; a nested frame stays inside its parent. */
+  readonly arrange?: 'aligned' | 'packed' | undefined;
   /** The hue of the frame and its label, when the group is drawn in one elsewhere on the page. Default: the colour of a border. */
   readonly hue?: DataColor | undefined;
+};
+
+/** What shaping a flow saved. The node counts are net reductions: a stack or summary still takes one place. */
+export type GraphReductions = {
+  /** Nodes docked on the node that references them. */
+  readonly docked: number;
+  /** Places saved by stacking siblings. */
+  readonly stacked: number;
+  /** Places saved by closing groups. */
+  readonly collapsed: number;
+  /** Parallel connections combined beyond the one drawn for each bundle. Not a node count. */
+  readonly merged: number;
+  /** Nodes outside the drawing budget, not represented by another node. */
+  readonly overBudget: number;
 };
 
 /** The graph drawn (`graph`) or the same data as a table (`list`), which is the text alternative. */
@@ -52,6 +106,16 @@ export type GraphKind = {
   readonly glyph: IconName;
 };
 
+/** One fact on a node card. The text carries the meaning even without the tone or icon. */
+export type GraphChip = {
+  readonly id: string;
+  /** Full text, before the card's 14-character cut. */
+  readonly text: string;
+  readonly tone?: ChipTone;
+  readonly icon?: IconName;
+  readonly tip?: string;
+};
+
 /** One node. The part draws it, never fetches it. */
 export type CanvasNode = {
   /** Unique in the graph. A node whose id was already used is ignored. */
@@ -62,6 +126,10 @@ export type CanvasNode = {
   readonly label: string;
   /** A second, muted line ("3 replicas", "Removed Dec 4"). */
   readonly sublabel?: string | undefined;
+  /**
+   * Why the node is as it is, in the caller's words ("Cannot reach replica"). A flow card's second line starts with it, the list's State column and a screen reader say it. It is not repeated where `stateLabel` or `status` already says the whole of it.
+   */
+  readonly reason?: string | undefined;
   /**
    * The ring the node is on: 0 is the centre and 1, 2, … are the steps around it. A neighbourhood puts a node at the number of steps it is from the centre; a caller may group by role
    * instead. Only the centre is at 0: another node at 0 is drawn on ring 1.
@@ -75,6 +143,8 @@ export type CanvasNode = {
    * The state and comparison mark still draw, and `live` alone controls whether the node can be opened.
    */
   readonly activity?: 'progress' | 'healthy' | 'attention' | 'error' | undefined;
+  /** The caller's status word on a present flow node. A role adds its glyph and ink; neither changes reach, activity or placement. */
+  readonly status?: { readonly role?: StatusRole; readonly label: string };
   /** A mark of a comparison. It is drawn as a ring, a sign and a colour, and said in words. */
   readonly mark?: GraphMark | undefined;
   /** Drawn faded, for what is not the point right now (a filter did not match it). It stays selectable. */
@@ -90,11 +160,28 @@ export type CanvasNode = {
   readonly visual?: VisualRef | undefined;
   /** `flow` only: the group the node is drawn in, the innermost. One the graph does not have leaves the node in none. */
   readonly groupId?: string | undefined;
-  /** `flow` only: the rank the node is drawn in, from 0. Absent: one more than the highest rank of the nodes it is connected from, 0 for a node connected from none. */
-  readonly rank?: number | undefined;
+  /** `flow` only: a rank pin when lanes are present, otherwise an ordering hint. A pin cannot precede or share a rank with a spine predecessor. */
+  readonly tier?: number | undefined;
+  /** The caller's choice of form instead of the one chosen when shaping a flow. */
+  readonly form?: GraphNodeForm | undefined;
+  /** `flow` only: how this node may fold before layout. */
+  readonly fold?:
+    | {
+        /** Dock this leaf on its sole reference owner. Default `true`. */
+        readonly dock?: boolean;
+        /** Stack matching siblings that share this threshold once there are this many. Default 4. */
+        readonly stackAt?: number;
+        /** Stack this node with matching ones on the same side of the one node that all their connections go to, whatever their number and roles, also when that node is not their parent. Ones whose connections look different (weak, removed) stay apart. Default `false`. */
+        readonly stackOnNeighbour?: boolean;
+      }
+    | undefined;
+  /** Facts for a present flow card, in priority order. The card draws as many of the first three as its line has room for, whole, and counts the rest as "+N". */
+  readonly chips?: readonly GraphChip[] | undefined;
+  /** Open findings on this original: how many, and the highest step of the severity scale among them. Independent of status and activity. */
+  readonly findings?: { readonly count: number; readonly severity: Severity } | undefined;
 };
 
-/** One connection, drawn from `from` to `to` with an arrow at `to` unless `directed` is `false`. An edge that names a node the graph does not hold, or the same node twice, is ignored. */
+/** One connection, drawn from `from` to `to` with an arrow at `to` unless `directed` is `false`. Missing endpoints are ignored. A flow keeps self-loops for ranking and the list; rings ignore them. */
 export type CanvasEdge = {
   /** Unique in the graph. */
   readonly id: string;
@@ -102,7 +189,13 @@ export type CanvasEdge = {
   readonly to: string;
   /** The word on the line ("owns", "uses"). It is the caller's. The list reads it with the nodes it joins. */
   readonly label?: string | undefined;
+  /** How the connection participates in shaping a flow. Default `reference`; never inferred from the label. */
+  readonly role?: GraphEdgeRole | undefined;
+  /** The two ends are one thing seen from two places: the line is drawn double. A bundle uses it only when every connection does. */
+  readonly equivalent?: boolean | undefined;
   readonly state: GraphEdgeState;
+  /** Status of this connection, independent of its relationship and strength. A merged line shows the worst eligible role. */
+  readonly status?: { readonly role: StatusRole };
   readonly mark?: GraphMark | undefined;
   readonly dimmed?: boolean | undefined;
   /**
@@ -137,8 +230,20 @@ export type GraphNouns = { readonly node: GraphNoun; readonly edge: GraphNoun };
  * except in a gap.
  */
 export type GraphLegendEntry =
-  | { readonly kind: 'node'; readonly state: GraphNodeState; readonly activity?: CanvasNode['activity']; readonly mark?: GraphMark | undefined; readonly label: string }
-  | { readonly kind: 'edge'; readonly state: GraphEdgeState; readonly mark?: GraphMark | undefined; readonly directed?: boolean | undefined; readonly label: string }
+  | {
+      readonly kind: 'node';
+      readonly state: GraphNodeState;
+      readonly activity?: CanvasNode['activity'];
+      readonly mark?: GraphMark | undefined;
+      readonly label: string;
+    }
+  | {
+      readonly kind: 'edge';
+      readonly state: GraphEdgeState;
+      readonly mark?: GraphMark | undefined;
+      readonly directed?: boolean | undefined;
+      readonly label: string;
+    }
   | { readonly kind: 'frame'; readonly label: string }
   | { readonly kind: 'more'; readonly label: string; readonly count?: number | undefined };
 
@@ -188,6 +293,8 @@ type GraphCanvasShared = {
 /** The graph, ready to draw. */
 export type GraphCanvasReady = {
   readonly state: 'ready';
+  /** Embedded flows use compact controls and kind-tinted cards. Hover and selection omit relationship words on the paths. The caller shows the selected relationship beside the drawing; the list keeps the full labels. */
+  readonly presentation?: 'panel' | undefined;
   readonly nodes: readonly CanvasNode[];
   readonly edges: readonly CanvasEdge[];
   /** The kinds the nodes name, by key. */
@@ -195,8 +302,7 @@ export type GraphCanvasReady = {
   /** What the nodes and the connections are called: the counts and headings of the list, and the "3 more connections" a screen reader hears. */
   readonly nouns: GraphNouns;
   /**
-   * The node the graph is about: a double ring and a bold label, in the middle. A graph about a centre (`rings`, `layers`) names one; without such a node the one on the lowest ring is. A `flow` has no centre: one it names is drawn
-   * as the centre where its rank puts it.
+   * The node the graph is about, drawn with a double ring and a bold label. In `rings` it sits in the middle and defaults to the node on the lowest ring. A `flow` has no centre by default; a named one stays where its rank puts it.
    */
   readonly centreId?: string | undefined;
   /** The selected node: an accent halo. One at a time. */
@@ -209,34 +315,48 @@ export type GraphCanvasReady = {
   readonly slots?: readonly GraphSlot[] | undefined;
   /**
    * How the nodes are placed. Default `rings`. A graph drawn for the first time gets the same positions for the same input. A `rings` graph that then changes keeps what it has: the nodes that stay keep their places, new ones go beside the node they hang from, and nodes that left leave a gap; it is
-   * laid out whole again when its centre, layout, steps or `fit` key change, and when the person presses the fit tool (which tidies as well as fits). A `layers` graph is laid out whole each time. A `flow` has no centre: ranks that advance in a
-   * `direction`, the members of each of the `groups` kept together in every rank, so that a group's frame is one rectangle through the ranks it spans and reads as a column (or a row); it is laid out whole each time, and the same nodes,
-   * connections, direction and groups always give the same picture.
+   * laid out whole again when its centre, layout, steps or `fit` key change, and when the person presses the fit tool (which tidies as well as fits). A `flow` has ranks that advance in a
+   * `direction`, with the members of each frame kept together. It uses the initial viewport aspect to pack frames and wrap wide runs of siblings. Live changes keep surviving nodes in place. Nodes without room wait in the list.
+   * Tidy makes room and closes holes in the current order; Re-arrange lays out the flow again. Neither changes the camera. Fit shows the current drawing without rearranging it.
    */
   readonly layout?: GraphLayoutKind | 'flow' | undefined;
   /** `flow` only: the way the ranks advance. Default `right`. */
   readonly direction?: GraphFlowDirection | undefined;
-  /** `flow` only: the frames, in the order sibling groups take across the ranks. */
+  /** `flow` only: the frames that hold nodes and other frames. */
   readonly groups?: readonly GraphGroup[] | undefined;
+  /** `flow` only: names for the tiers. A nonempty set enables tier pins. */
+  readonly lanes?: readonly GraphLane[] | undefined;
+  /** `flow` only: connection roles that set ranks. Default `hierarchy` and `flow`. */
+  readonly spine?: readonly GraphEdgeRole[] | undefined;
+  /** `flow` only: sets of nodes that can overlap or cross frames without changing placement. The built-in drawing starts with the first three drawable sets by id. The toolbar lets the person hide one and show another. */
+  readonly boundaries?: readonly GraphBoundary[] | undefined;
   /** How many steps around the centre the graph shows: that many dotted rings are drawn (0 draws none). Default 2. */
   readonly steps?: number | undefined;
   /**
-   * What makes the graph fit again, and lay out whole again. The part fits the graph to its box when it first has a size, when the centre or this key changes, and, while the person has not moved it, when the steps change (a fit by the tool counts as not moved). A `rings` graph is not fitted again
-   * when its nodes come or go; a `layers` graph is, while the person has not moved it. A caller that changes what the graph shows without changing its centre (the time) and wants a new picture changes the key.
+   * Change this key to start a new drawing, for example when switching to a different lens or grouping. The part fits a drawing when it first has a size and starts a new one when the centre or layout changes.
+   * A flow also starts anew for a different direction, spine, lane configuration or frame arrangement. A resize, live changes and opening or closing a frame never refit it.
+   * Rings fit again when the steps change while the person has not moved the view (a fit by the tool counts as not moved). A supplied `viewport` always takes precedence.
    */
   readonly fit?: string | undefined;
   /** The label of each ring, by step, in the caller's words. Without one the ring says "1 step", "2 steps". */
   readonly ringLabels?: Readonly<Record<number, string>> | undefined;
   readonly legend?: GraphLegend | undefined;
-  /** `graph` (default) draws the picture; `list` draws the same nodes and connections as a table. The caller owns it; the part asks to change it with `L`. */
+  /** `graph` (default) draws the picture; `list` draws the same nodes and connections as a table. The toolbar and `L` ask the caller to change it. */
   readonly view?: GraphView | undefined;
+  /** Where to show Graph and List. Default `canvas`. Use `external` when the caller supplies a `GraphViewToggle` with the same `view` and `onViewChange`. `L` still works, and a flow that owns its view keeps its own switch. */
+  readonly viewToggle?: 'canvas' | 'external' | undefined;
   /** Pan and zoom, when the caller keeps them. Without it the part keeps them (see `fit` for when it fits the graph again) and reports them when a gesture is done. */
   readonly viewport?: GraphViewport | undefined;
-  /** Lets a change of the graph and a fit move what is drawn instead of replacing it. Ignored when the person asks for reduced motion. Default off. */
+  /**
+   * Lets a change of the graph and a fit move what is drawn instead of replacing it. A fit glides the camera. A live flow plays each batch of changes as one short sequence of at most 600 ms: what leaves fades out, Tidy, Re-arrange and
+   * closing or opening a frame or a stack move the cards that stay (a live update never does), what arrives fades in and its line draws in, and a status cross-fades, with one pulse of the border for a card that turns to error or
+   * attention. A glyph in progress turns only while its card is in view and for 30 seconds after its last change. Rings, a past time and a host engine play none of it. Nothing plays when the window's motion setting says reduced or,
+   * unless it says normal, when the system asks for reduced motion. Default off: the caller turns it on.
+   */
   readonly animate?: boolean | undefined;
   /** What the canvas says politely when it changes, for a screen reader ("Showing 250 of at least 612 resources"). */
   readonly status?: string | undefined;
-  /** A fourth tool beside zoom and fit: a command that opens this graph somewhere else ("Open in Graph"). */
+  /** A toolbar command that opens this graph somewhere else ("Open in Graph"). */
   readonly openElsewhere?: { readonly label: string; readonly onOpen: () => void } | undefined;
   /** Another drawing engine (see `GraphEngine`). Absent, or after it reports a failure, the part draws the graph itself. */
   readonly engine?: GraphEngine | undefined;
@@ -244,17 +364,35 @@ export type GraphCanvasReady = {
   readonly onSelect: (id: string | undefined) => void;
   /**
    * A connection was selected, or none (`undefined`): a click on its line or its word, `Enter` on the connection the keyboard is on (`C` moves it along the focused node's connections), or its button in the list. Without it
-   * connections cannot be selected: the pointer passes them by and `C` does nothing.
+   * connections cannot be selected: presses pass through and `C` is available only for a flow with `renderEdgeHover`.
    */
   readonly onSelectEdge?: ((id: string | undefined) => void) | undefined;
   /** A node that is `live` was activated: double-click, Enter on the node that is already selected, or "Open" in the list. */
   readonly onActivate?: ((id: string) => void) | undefined;
   /** The "+N" pill of a node was pressed (or `+` on the focused node, or its button in the list): show what was left out. */
   readonly onExpand?: ((id: string) => void) | undefined;
-  /** The person asked for the other view (`L`). */
+  /** `flow` only: offer controls on frames and summaries. A press requests a change; set the group's `collapsed` to the requested value to accept it. */
+  readonly onCollapse?: ((groupId: string, collapsed: boolean) => void) | undefined;
+  /** Offer the choice of rings or flow in the toolbar. The caller sets `layout` to the requested value. */
+  readonly onLayoutChange?: ((layout: GraphLayoutKind | 'flow') => void) | undefined;
+  /** Offer the choice of right or down in the toolbar of a `flow` graph. The caller sets `direction` to the requested value. */
+  readonly onDirectionChange?: ((direction: GraphFlowDirection) => void) | undefined;
+  /** The person asked for the other view in the toolbar or with `L`. */
   readonly onViewChange?: ((view: GraphView) => void) | undefined;
   /** The pan or zoom changed, once a gesture or a key is done. */
   readonly onViewportChange?: ((viewport: GraphViewport) => void) | undefined;
+  /**
+   * Present originals with cards in the live flow viewport, in id order, while cards draw their facts (full detail: below it no card draws a chip, so the list is empty). Excludes folded members, docked leaves and overscan.
+   * An empty list releases the previous set.
+   */
+  readonly onVisibleNodes?: ((ids: readonly string[]) => void) | undefined;
+  /**
+   * Preview of a present original on pointer rest or keyboard focus in a flow. Return `undefined` when no preview is available. A card's second line has no tip of its own where there is a preview, and it may be cut:
+   * the preview has to say the whole of the node's `reason`, scope and `sublabel`.
+   */
+  readonly renderNodeHover?: ((id: string) => HoverCardContent | undefined) | undefined;
+  /** Preview of an individual flow connection on pointer rest or keyboard focus. A merged line never picks an arbitrary original. */
+  readonly renderEdgeHover?: ((id: string) => HoverCardContent | undefined) | undefined;
   /** The engine failed (or could not start) and the part draws the graph itself from now on, with the reason. */
   readonly onEngineFailure?: ((reason: string) => void) | undefined;
 };
@@ -266,6 +404,17 @@ export type GraphCanvasReady = {
  */
 export type GraphCanvasProps =
   | (GraphCanvasShared & { readonly state: 'loading' })
-  | (GraphCanvasShared & { readonly state: 'empty'; readonly title: string; readonly hint?: string | undefined; readonly icon?: IconName | undefined; readonly action?: { readonly label: string; readonly onSelect: () => void } | undefined })
-  | (GraphCanvasShared & { readonly state: 'failed'; readonly title?: string | undefined; readonly message?: string | undefined; readonly onRetry: () => void })
+  | (GraphCanvasShared & {
+      readonly state: 'empty';
+      readonly title: string;
+      readonly hint?: string | undefined;
+      readonly icon?: IconName | undefined;
+      readonly action?: { readonly label: string; readonly onSelect: () => void } | undefined;
+    })
+  | (GraphCanvasShared & {
+      readonly state: 'failed';
+      readonly title?: string | undefined;
+      readonly message?: string | undefined;
+      readonly onRetry: () => void;
+    })
   | (GraphCanvasShared & GraphCanvasReady);

@@ -95,12 +95,12 @@ func TestGetActions_PinsMetadataCatalogWithoutGetCapability(t *testing.T) {
 		},
 	}
 	registerActionTestPlugin(ctrl, "p1", provider)
-	provider.CatalogFunc = func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+	provider.setCatalog(func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
 		catalog := canonicalTestCatalog("p1", "pods")
 		catalog.Revision = "metadata-only"
 		catalog.Types[0].Capabilities = nil
 		return catalog, nil
-	}
+	})
 	got, err := ctrl.GetActions(testInvocationContext(), "p1", resource.AccessRoute{Connection: "conn-1"}, "pods")
 	require.NoError(t, err)
 	require.Equal(t, []sdkaction.Descriptor{descriptor}, got)
@@ -136,12 +136,12 @@ func TestGetActions_DoesNotRepairStaleCatalogAdmission(t *testing.T) {
 	provider := &mockProvider{}
 	registerActionTestPlugin(ctrl, "p1", provider)
 	catalogCalls := 0
-	provider.CatalogFunc = func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+	provider.setCatalog(func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
 		catalogCalls++
 		catalog := canonicalTestCatalog("p1", "pods")
 		catalog.Revision = "accepted"
 		return catalog, nil
-	}
+	})
 	provider.GetActionsFunc = func(ctx context.Context, _ resource.AccessRoute, _ string) ([]sdkaction.Descriptor, error) {
 		current := canonicalTestCatalog("p1", "pods")
 		current.Revision = "replacement"
@@ -408,9 +408,10 @@ func TestStreamAction_NormalizesTerminalFailureAfterReady(t *testing.T) {
 	require.Empty(t, emitter.WaitForEvent(t, "action/stream/"+id, 2*time.Second).Data)
 	event, err := ctrl.AttachStreamAction(testInvocationContext(), id)
 	require.NoError(t, err)
-	assert.Equal(t, sdkaction.EventError, event.Event.Type)
+	// An unclassified failure of a write says nothing of it.
+	assert.Equal(t, sdkaction.EventUnknown, event.Event.Type)
 	require.NotNil(t, event.Event.Error)
-	assert.Equal(t, "PROVIDER_ERROR", event.Event.Error.Code)
+	assert.Equal(t, "ACTIVITY_OBSERVATION_LOST", event.Event.Error.Code)
 	assert.NotContains(t, event.Event.Error.Error(), "secret")
 	assert.True(t, event.Terminal)
 }
@@ -519,6 +520,47 @@ func TestHostActionLanesRejectInvalidEffectBeforeDispatch(t *testing.T) {
 	}
 }
 
+// The request that a caller's run dispatches never carries a delegation token: only the hub's
+// delegator, after an agent's consent, sets one. A connection action that names an owner is
+// admitted with its catalog and listed to the lane that delegates alone.
+func TestResourceLaneCarriesNoDelegationTokenAndListsOwnerDescriptorsToTheDelegatingLaneAlone(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	var dispatched []resource.ActionRequest
+	provider := &mockProvider{
+		GetActionsFunc: advertiseTestActions(sdkaction.Descriptor{ID: "inspect", Scope: sdkaction.ScopeInstance, Effect: sdkaction.EffectRead}),
+		ActionFunc: func(_ context.Context, request resource.ActionRequest) (resource.Value, error) {
+			dispatched = append(dispatched, request)
+			return resource.Value{Kind: "null"}, nil
+		},
+	}
+	registerActionTestPlugin(ctrl, "p1", provider)
+	request := admittedActionRequest(t, ctrl, "p1", "conn-1", "pods", "inspect")
+	require.False(t, request.Delegated())
+	_, err := ctrl.Action(testInvocationContext(), "p1", request)
+	require.NoError(t, err)
+	require.Len(t, dispatched, 1)
+	require.False(t, dispatched[0].Delegated(), "the host built a delegated request in the resource lane")
+	require.Empty(t, dispatched[0].DelegationToken)
+
+	// A connection action that borrows another plugin's connection is admitted with its catalog and listed for the lane that
+	// delegates alone: a window and the host are not shown it and cannot run it.
+	owned := sdkaction.Descriptor{ID: "borrow", Label: "Borrow", Scope: sdkaction.ScopeConnection, Effect: sdkaction.EffectRead, ConnectionOwner: "private-owner"}
+	provider.GetActionsFunc = advertiseTestActions(owned)
+	route := resource.AccessRoute{Connection: "conn-1"}
+	list, err := ctrl.GetActions(testInvocationContext(), "p1", route, "")
+	require.NoError(t, err)
+	require.Empty(t, list)
+
+	// The provider arm asks the plugin with no delegation, so it cannot stand beside an owner.
+	ctrl.Registry().Clear()
+	armed := owned
+	armed.Availability = &sdkaction.Availability{Reason: "Needs access.", Provider: &sdkaction.ProviderAccess{Operations: []string{"read"}}}
+	provider.GetActionsFunc = advertiseTestActions(armed)
+	_, err = ctrl.GetActions(testInvocationContext(), "p1", route, "")
+	require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
+	require.NotContains(t, err.Error(), "private-owner")
+}
+
 func TestHostActionsRejectCallerSuppliedOperationIDs(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	newTestActionRecorder(t, ctrl)
@@ -553,13 +595,30 @@ func TestHostActionsRejectCallerSuppliedOperationIDs(t *testing.T) {
 	require.Nil(t, start)
 }
 
+// preparedMock is the mock as an action plugin: it states what the mock's interfaces do, and the prepared lane.
+type preparedMock struct{ *mockProvider }
+
+func (p preparedMock) Features(ctx context.Context) (resource.FeatureSet, error) {
+	features, err := resource.DetectFeatures(ctx, p.mockProvider)
+	features.Traits = append(features.Traits, resource.FeaturePreparedActions)
+	return features, err
+}
+
+func (p preparedMock) ActionPrepared(ctx context.Context, request resource.ActionRequest, _ resource.ResourceType) (resource.Value, error) {
+	return p.Action(ctx, request)
+}
+
+func (p preparedMock) StreamActionPrepared(ctx context.Context, request resource.ActionRequest, _ resource.ResourceType, stream chan<- sdkaction.Event[resource.Value, resource.ResourceOperationError, resource.ActivityPresentation]) error {
+	return p.StreamAction(ctx, request, stream)
+}
+
 func registerActionTestPlugin(ctrl *controller, pluginID string, provider *mockProvider) {
-	provider.CatalogFunc = func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+	provider.setCatalog(func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
 		catalog := canonicalTestCatalog(pluginID, "pods")
 		catalog.Types = append(catalog.Types, canonicalTestCatalog(pluginID, "opaque").Types...)
 		return catalog, nil
-	}
-	registerMockPlugin(ctrl, pluginID, provider)
+	})
+	registerMockPlugin(ctrl, pluginID, preparedMock{provider})
 }
 
 func TestPresentationAncillaryForwardsCanonicalRouteAndDocumentReference(t *testing.T) {

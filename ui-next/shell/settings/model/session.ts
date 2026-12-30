@@ -1,8 +1,25 @@
-import { compileSchema, createFormStore, sameValue, type FormStore, type Json, type RemoteValidator, type Scheduler, type SubmitOutcome, type SubmitPayload } from '../../core/fields';
+import {
+  compileSchema,
+  createFormStore,
+  sameValue,
+  type FormStore,
+  type Json,
+  type RemoteValidator,
+  type Scheduler,
+  type SubmitOutcome,
+  type SubmitPayload,
+} from '../../core/fields';
 import { modelOf, type SettingsModel } from './adapter';
-import { MATERIAL_FIELDS, materialResetBlock, RESETTING_MATERIAL } from './material';
+import { MATERIAL_FIELDS, materialResetBlock } from './material';
 import { createPluginPages, type SettingsPlugins } from './pluginPages';
-import { HOST_SCOPE, type HostSnapshot, type SettingsClient, type SettingsScope } from './types';
+import {
+  HOST_SCOPE,
+  type HostSnapshot,
+  type PickOutcome,
+  type SettingsClient,
+  type SettingsScope,
+} from './types';
+import { addListener, tellPresent } from '../../../listen';
 
 export type { PluginPage, PluginInventory } from './pluginPages';
 
@@ -41,9 +58,21 @@ export type ScopeSession = {
   readonly refresh: () => void;
   /** Restores only the material fields to their declared defaults, in one host transaction. */
   readonly resetMaterial: () => Promise<boolean>;
+  /** Which of `ids` the host holds a different value for than when this session first read it (secrets and read-only settings never count). Read it again when the form changes. */
+  readonly changedSinceOpen: (ids: readonly string[]) => readonly string[];
+  /** Writes back, in one host transaction, the value each of `ids` held when this session first read it. False when nothing was written. */
+  readonly revertToOpen: (ids: readonly string[]) => Promise<boolean>;
   readonly elsewhere: Elsewhere;
   /** What the form says to a screen reader (a new error or warning raised on commit, S127): Settings draws it in a polite live region of its own, because the window's are behind the sheet's modal. */
   readonly announcements: Announcements;
+  /** Asks the host whether one value of one setting of this scope would be accepted, without touching the form. The answer a plugin's page gets of `validate`. */
+  readonly validate: (
+    fieldId: string,
+    value: Json,
+    values?: Readonly<Record<string, Json>>,
+  ) => Promise<{ readonly valid: boolean; readonly message?: string | undefined }>;
+  /** Adds a path that the person chooses in the window's dialog to the list `fieldId`. Undefined where the window has no dialog, or the field is no list of paths that takes one. */
+  readonly browse?: ((fieldId: string) => (() => Promise<PickOutcome>) | undefined) | undefined;
   /** Stops listening to the host, abandons what is in flight and disposes the form. */
   readonly dispose: () => void;
 };
@@ -54,6 +83,8 @@ export type SessionOptions = {
   readonly client: SettingsClient;
   /** The clock the session and its form run on: the page's in a page (`clock.ts`), a manual one in a test. The session waits before it asks the host again when a question was lost, and the form debounces and times its checks. */
   readonly scheduler: Scheduler;
+  /** Makes what holds one form's draft in the window (`core/drafts.ts`): a value typed and not applied is asked about before the window goes. Absent: nothing is held, as where no window can go. */
+  readonly draftHold?: (() => (title: string | undefined) => void) | undefined;
 };
 
 const LOADING: Loading = Object.freeze({ phase: 'loading' });
@@ -69,14 +100,18 @@ const ASK_DEADLINE = 10_000;
 /** How long the session waits before it asks again when its newest question was lost: five waits, 15.5 s in all. After the last it asks no more until it is told something (an event, the page looked at again, the events connection back). */
 const RETRY_WAITS = [500, 1000, 2000, 4000, 8000] as const;
 
-
 /** Whether the form draws a setting of the host's category `id`: a page of Settings that is only a command or an editor of its own (the layout's) has none, so a commit that wrote to it tells the form nothing. */
-const draws = (model: SettingsModel, id: string): boolean => model.pages.some((page) => page.id === id && page.fields.length > 0);
+const draws = (model: SettingsModel, id: string): boolean =>
+  model.pages.some((page) => page.id === id && page.fields.length > 0);
 
-function createScopeSession({ client, scheduler }: SessionOptions, scope: SettingsScope): ScopeSession & { changed: (categories?: readonly string[]) => void } {
+function createScopeSession(
+  { client, scheduler, draftHold }: SessionOptions,
+  scope: SettingsScope,
+): ScopeSession & { changed: (categories?: readonly string[]) => void } {
   let state: SessionState = LOADING;
   // A stale form can be hidden before its in-flight writes have finished. Keep ownership until their results settle.
   let ownedForm: FormStore | undefined;
+  const holdSettings = draftHold?.();
   let disposed = false;
   let generation = 0;
   let wantsRefresh = false;
@@ -91,6 +126,8 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
   let retryTimer: unknown;
   // The host's values the form was last given, so that a change under a draft can be told from the person's own.
   let applied: Record<string, Json> = {};
+  // The host's values when the form was first made: what a window session reverts to.
+  let baseline: Record<string, Json> = {};
   // Settings the host saved and could not apply, and the ones it says wait for a restart.
   const unapplied = new Set<string>();
   let hostWaiting: readonly string[] = [];
@@ -103,11 +140,7 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
   const sayListeners = new Set<() => void>();
 
   const emit = (): void => {
-    for (const listener of [...listeners]) {
-      if (listeners.has(listener)) {
-        listener();
-      }
-    }
+    tellPresent(listeners);
   };
 
   const setState = (next: SessionState): void => {
@@ -116,17 +149,15 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
   };
 
   const setNotes = (next: Readonly<Record<string, Json>>): void => {
-    const same = Object.keys(next).length === Object.keys(notes).length && Object.entries(next).every(([id, value]) => sameValue(notes[id], value));
+    const same =
+      Object.keys(next).length === Object.keys(notes).length &&
+      Object.entries(next).every(([id, value]) => sameValue(notes[id], value));
     if (same) {
       return;
     }
 
     notes = Object.keys(next).length === 0 ? NONE : Object.freeze({ ...next });
-    for (const listener of [...noteListeners]) {
-      if (noteListeners.has(listener)) {
-        listener();
-      }
-    }
+    tellPresent(noteListeners);
   };
 
   const announce = (text: string): void => {
@@ -135,14 +166,19 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
     }
 
     said = Object.freeze({ text, serial: said.serial + 1 });
-    for (const listener of [...sayListeners]) {
-      if (sayListeners.has(listener)) {
-        listener();
-      }
-    }
+    tellPresent(sayListeners);
   };
 
   const waiting = (): readonly string[] => [...new Set([...hostWaiting, ...unapplied])];
+
+  /** A value that the host saved and could not take into effect waits for a restart, as one that declares so does. */
+  const takenOrNot = (id: string, taken: boolean): void => {
+    if (taken) {
+      unapplied.delete(id);
+    } else {
+      unapplied.add(id);
+    }
+  };
 
   const check: RemoteValidator = async ({ id, value }) => {
     if (disposed || state.phase !== 'ready') {
@@ -150,21 +186,32 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
     }
 
     const answer = await client.validate(scope, state.model.wireKeys[id] ?? id, value);
-    return { valid: answer.valid, ...(answer.message === undefined || answer.message === '' ? {} : { message: answer.message }), ...(answer.code === undefined || answer.code === '' ? {} : { code: answer.code }) };
+    return {
+      valid: answer.valid,
+      ...(answer.message === undefined || answer.message === '' ? {} : { message: answer.message }),
+      ...(answer.code === undefined || answer.code === '' ? {} : { code: answer.code }),
+    };
   };
 
-  const schemaKeyOf = (model: SettingsModel): string => scope.kind === 'plugin' ? JSON.stringify([model.schema, model.wireKeys]) : '';
+  const schemaKeyOf = (model: SettingsModel): string =>
+    scope.kind === 'plugin' ? JSON.stringify([model.schema, model.wireKeys]) : '';
 
   const replaceAfterSave = (form: FormStore, next: Replacement): void => {
     replacement = next;
     const loading = 'model' in next ? LOADING : next;
-    form.setFormLock({ source: 'store', readonly: false, reason: loading.warning ?? 'The plugin settings have changed.' });
+    form.setFormLock({
+      source: 'store',
+      readonly: false,
+      reason: loading.warning ?? 'The plugin settings have changed.',
+    });
     if (!disposed) {
       setState(loading);
     }
   };
 
-  const commitPatch = async (values: Readonly<Record<string, Json>>): Promise<Record<string, Json> | null> => {
+  const commitPatch = async (
+    values: Readonly<Record<string, Json>>,
+  ): Promise<Record<string, Json> | null> => {
     inflight += 1;
     epoch += 1;
     if (disposed || state.phase !== 'ready') {
@@ -183,7 +230,8 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
     }
 
     if (scope.kind === 'plugin' && !result.snapshot.categories.plugin) {
-      const warning = result.message || 'Settings were saved, but the current settings view is unavailable.';
+      const warning =
+        result.message || 'Settings were saved, but the current settings view is unavailable.';
       replaceAfterSave(before.form, { phase: 'loading', warning });
       return null;
     }
@@ -211,17 +259,67 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
         applied[id] = value;
       }
 
-      // The host saved it and could not take it into effect: it waits for a restart, as one that declares so does.
-      if (result.applied && !result.uncertain) {
-        unapplied.delete(id);
-      } else {
-        unapplied.add(id);
-      }
+      takenOrNot(id, result.applied && !result.uncertain);
     }
 
     hostWaiting = after.pendingRestart;
     before.form.rebase({}, { pendingRestart: waiting() });
     return canonical;
+  };
+
+  const changedSinceOpen = (ids: readonly string[]): readonly string[] => {
+    if (state.phase !== 'ready') {
+      return [];
+    }
+
+    const { form } = state;
+    return ids.filter((id) => {
+      const field = form.field(id);
+      return (
+        field !== undefined &&
+        field.secret === undefined &&
+        !field.readonly &&
+        Object.hasOwn(baseline, id) &&
+        Object.hasOwn(applied, id) &&
+        !sameValue(applied[id], baseline[id])
+      );
+    });
+  };
+
+  const revertToOpen = async (ids: readonly string[]): Promise<boolean> => {
+    const reverting = changedSinceOpen(ids);
+    if (disposed || state.phase !== 'ready' || reverting.length === 0) {
+      return false;
+    }
+
+    const { form } = state;
+    // The drafts the person had when Revert began are the ones it discards: a value typed while the host answers is theirs to keep.
+    const drafts = new Map(
+      reverting.flatMap((id) => {
+        const field = form.field(id);
+        return field?.dirty ? [[id, field.value] as const] : [];
+      }),
+    );
+    try {
+      const values = await commitPatch(
+        Object.fromEntries(reverting.map((id) => [id, baseline[id]!])),
+      );
+      if (!disposed && values !== null) {
+        form.rebase(values);
+        for (const [id, draft] of drafts) {
+          const field = form.field(id);
+          if (field?.dirty && sameValue(field.value, draft)) {
+            form.revert(id);
+          }
+        }
+      }
+
+      return true;
+    } catch {
+      return false;
+    } finally {
+      finishPatch();
+    }
   };
 
   const finishPatch = (): void => {
@@ -250,16 +348,29 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
     }
   };
 
-  const submit = async ({ values }: SubmitPayload): Promise<SubmitOutcome> => ({ ok: true, values: await commitPatch(values) });
+  const submit = async ({ values }: SubmitPayload): Promise<SubmitOutcome> => ({
+    ok: true,
+    values: await commitPatch(values),
+  });
 
   const resetMaterial = async (): Promise<boolean> => {
-    if (scope.kind !== 'host' || disposed || state.phase !== 'ready' || materialResetBlock(state.form) !== undefined) {
+    if (
+      scope.kind !== 'host' ||
+      disposed ||
+      state.phase !== 'ready' ||
+      materialResetBlock(state.form) !== undefined
+    ) {
       return false;
     }
 
     const { form } = state;
-    const defaults = Object.fromEntries(MATERIAL_FIELDS.map((id) => [id, form.field(id)!.default!]));
-    form.setContext({ [RESETTING_MATERIAL]: true });
+    const defaults = Object.fromEntries(
+      MATERIAL_FIELDS.map((id) => [id, form.field(id)!.default!]),
+    );
+    for (const id of MATERIAL_FIELDS) {
+      form.setFieldLock(id, { reason: 'Reset in progress.', source: 'condition', readonly: false });
+    }
+
     try {
       const values = await commitPatch(defaults);
       if (!disposed && values !== null) {
@@ -275,7 +386,10 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
     } catch {
       return false;
     } finally {
-      form.setContext({ [RESETTING_MATERIAL]: false });
+      for (const id of MATERIAL_FIELDS) {
+        form.setFieldLock(id, undefined);
+      }
+
       finishPatch();
     }
   };
@@ -293,7 +407,10 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
     // A secret has no value to compare: what another window changes is whether the host holds one. A secret that is being typed keeps its text and says so, in words that carry none (the note's value is null: there is nothing to say).
     for (const [id, held] of Object.entries(model.presence)) {
       const secret = form.field(id)?.secret;
-      if (secret?.changed === true && ((secret.presence === 'set') !== held || Object.hasOwn(notes, id))) {
+      if (
+        secret?.changed === true &&
+        ((secret.presence === 'set') !== held || Object.hasOwn(notes, id))
+      ) {
         next[id] = null;
       }
     }
@@ -419,8 +536,10 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
     schemaKey = '';
     ownedForm?.dispose();
     ownedForm = undefined;
+    holdSettings?.(undefined);
 
     applied = {};
+    baseline = {};
     unapplied.clear();
     hostWaiting = [];
     setNotes(NONE);
@@ -447,6 +566,7 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
     }
 
     applied = { ...model.initial };
+    baseline = { ...model.initial };
     hostWaiting = model.pendingRestart;
     const form = createFormStore({
       schema: compiled.schema,
@@ -463,7 +583,11 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
     });
     // Once a draft is reverted or applied, its changed-elsewhere note goes with it.
     form.subscribeTo(
-      (current) => [...current.dirtyIds, ...current.fields.flatMap((field) => (field.secret?.changed === true ? [field.id] : []))].join('\n'),
+      (current) =>
+        [
+          ...current.dirtyIds,
+          ...current.fields.flatMap((field) => (field.secret?.changed === true ? [field.id] : [])),
+        ].join('\n'),
       (key) => {
         const drafts = key === '' ? [] : key.split('\n');
         if (Object.keys(notes).some((id) => !drafts.includes(id))) {
@@ -472,6 +596,13 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
       },
     );
     ownedForm = form;
+    form.subscribe(() => {
+      holdSettings?.(
+        form.getSnapshot().fields.some((field) => field.dirty || field.secret?.changed === true)
+          ? 'Settings'
+          : undefined,
+      );
+    });
     setState({ phase: 'ready', model, form });
     return true;
   }
@@ -559,36 +690,47 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
 
   return {
     getState: () => state,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     load,
     changed,
     resetMaterial,
+    changedSinceOpen,
+    revertToOpen,
+    browse: (fieldId) => {
+      const { browse } = client;
+      if (
+        browse === undefined ||
+        state.phase !== 'ready' ||
+        !state.model.browsable.includes(fieldId)
+      ) {
+        return undefined;
+      }
+
+      const id = state.model.wireKeys[fieldId] ?? fieldId;
+      return async () => {
+        const outcome = await browse(scope, id).catch(() => 'failed' as const);
+        // The host tells every window of the change; this one asks at once, so that the row never waits for a lost event.
+        if (outcome === 'added' || outcome === 'saved') {
+          takenOrNot(fieldId, outcome === 'added');
+          void refresh(0);
+        }
+
+        return outcome;
+      };
+    },
+    validate: async (fieldId, value, values = {}) =>
+      check({ id: fieldId, value, values, signal: new AbortController().signal }),
     refresh: () => {
       retries = 0;
       void refresh(0);
     },
     announcements: {
       getSnapshot: () => said,
-      subscribe: (listener) => {
-        sayListeners.add(listener);
-        return () => {
-          sayListeners.delete(listener);
-        };
-      },
+      subscribe: (listener) => addListener(sayListeners, listener),
     },
     elsewhere: {
       getSnapshot: () => notes,
-      subscribe: (listener) => {
-        noteListeners.add(listener);
-        return () => {
-          noteListeners.delete(listener);
-        };
-      },
+      subscribe: (listener) => addListener(noteListeners, listener),
     },
     dispose: () => {
       if (disposed) {
@@ -604,6 +746,7 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
       deadlines.clear();
       ownedForm?.dispose();
       ownedForm = undefined;
+      holdSettings?.(undefined);
       replacement = undefined;
 
       listeners.clear();
@@ -617,7 +760,9 @@ function createScopeSession({ client, scheduler }: SessionOptions, scope: Settin
 export function createSettingsSession(options: SessionOptions): SettingsSession {
   const { client } = options;
   const core = createScopeSession(options, HOST_SCOPE);
-  const plugins = createPluginPages(client.inventory, (pluginId) => createScopeSession(options, { kind: 'plugin', pluginId }));
+  const plugins = createPluginPages(client.inventory, (pluginId) =>
+    createScopeSession(options, { kind: 'plugin', pluginId }),
+  );
   const offChanged = client.onChanged((change) => {
     if (change.kind === 'host') {
       core.changed(change.categories);

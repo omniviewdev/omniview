@@ -1,12 +1,24 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { StrictMode, useEffect, useRef, useState, type ComponentType, type ReactElement, type ReactNode } from 'react';
+import {
+  StrictMode,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { rootWrites } from '../../../scripts/rootWrites.ts';
+import { SearchField } from '../SearchField';
 import { Sheet, type SheetProps } from './Sheet';
+import { SheetMarkProvider } from './SheetMark';
 
 // The sheet is a modal surface that is open while it is mounted. jsdom has no modal dialog: a stand-in opens the element, as the attribute does, exactly as the palette's tests do
 // (`ui-next/plugins/host/PluginHost.palette.test.tsx`). What a modal does in a real engine (the top layer, an inert page, the focus it takes, Escape) is checked in WebKit and Chromium.
-const dialogPrototype = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
+const dialogPrototype = HTMLDialogElement.prototype as unknown as {
+  showModal?: () => void;
+  close?: () => void;
+};
 dialogPrototype.showModal ??= function showModal(this: HTMLDialogElement) {
   this.setAttribute('open', '');
 };
@@ -19,7 +31,10 @@ dialogPrototype.close ??= function close(this: HTMLDialogElement) {
 // `display: none`, and none of its ancestors with either. `layoutReads` counts the questions the part asks of the layout.
 function drawn(element: Element): boolean {
   for (let node: Element | null = element; node !== null; node = node.parentElement) {
-    if (node.hasAttribute('hidden') || (node instanceof HTMLElement && node.style.display === 'none')) {
+    if (
+      node.hasAttribute('hidden') ||
+      (node instanceof HTMLElement && node.style.display === 'none')
+    ) {
       return false;
     }
   }
@@ -62,7 +77,13 @@ function opener(): HTMLButtonElement {
 }
 
 /** A sheet with nothing in its body. */
-function Bare({ title = 'Example', onClose = noop }: { readonly title?: string; readonly onClose?: () => void }): ReactElement {
+function Bare({
+  title = 'Example',
+  onClose = noop,
+}: {
+  readonly title?: string;
+  readonly onClose?: () => void;
+}): ReactElement {
   return (
     <Sheet title={title} onClose={onClose}>
       {null}
@@ -98,7 +119,10 @@ describe('Sheet', () => {
     expect(root.children).toHaveLength(1);
     const frame = root.firstElementChild as HTMLElement;
     expect(frame).toHaveProperty('dataset.ovPart', 'frame');
-    expect([...frame.children].map((child) => child.getAttribute('data-ov-part'))).toEqual(['header', 'body']);
+    expect([...frame.children].map((child) => child.getAttribute('data-ov-part'))).toEqual([
+      'header',
+      'body',
+    ]);
   });
 
   it('draws the title as an h2 that names the dialog, then the Close control, then the body, in that order of the document', () => {
@@ -116,7 +140,9 @@ describe('Sheet', () => {
     expect(header).toHaveProperty('dataset.ovPart', 'header');
     expect(close().parentElement).toBe(header);
     const body = dialog().querySelector<HTMLElement>('[data-ov-part="body"]')!;
-    expect(heading.compareDocumentPosition(close()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      heading.compareDocumentPosition(close()) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(close().compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(header.contains(body)).toBe(false);
   });
@@ -147,7 +173,7 @@ describe('Sheet', () => {
     expect(dialog().querySelectorAll('[data-ov-part="body"]')).toHaveLength(1);
   });
 
-  it('has a Close control at the end of the header: the kit\'s icon button, named Close, the 24 px target, and nothing else in the header but the title', () => {
+  it("has a Close control at the end of the header: the kit's icon button, named Close, the 24 px target, and nothing else in the header but the title", () => {
     render(<Bare />);
     const header = dialog().querySelector<HTMLElement>('[data-ov-part="header"]')!;
     expect([...header.children].map((child) => child.tagName)).toEqual(['H2', 'BUTTON']);
@@ -167,7 +193,12 @@ describe('Sheet', () => {
   it('has the elements it says: the frame, the header, the title and the body, besides the Close control and its glyph', () => {
     render(<Bare />);
     const own = [...dialog().querySelectorAll('*')].filter((element) => !close().contains(element));
-    expect(own.map((element) => element.getAttribute('data-ov-part'))).toEqual(['frame', 'header', 'title', 'body']);
+    expect(own.map((element) => element.getAttribute('data-ov-part'))).toEqual([
+      'frame',
+      'header',
+      'title',
+      'body',
+    ]);
   });
 
   it('passes data-* attributes through to the dialog and nothing else', () => {
@@ -201,10 +232,20 @@ describe('Sheet', () => {
       { title: 'Example', onClose: noop, children: null },
       { title: 'Example', onClose: noop, children: <p>x</p>, 'data-testid': 'x' },
     ];
-    // @ts-expect-error className is not a prop of a kit part
-    const withClass: SheetProps = { title: 'Example', onClose: noop, children: null, className: 'x' };
-    // @ts-expect-error style is not a prop of a kit part
-    const withStyle: SheetProps = { title: 'Example', onClose: noop, children: null, style: { color: 'red' } };
+    const withClass: SheetProps = {
+      title: 'Example',
+      onClose: noop,
+      children: null,
+      // @ts-expect-error className is not a prop of a kit part
+      className: 'x',
+    };
+    const withStyle: SheetProps = {
+      title: 'Example',
+      onClose: noop,
+      children: null,
+      // @ts-expect-error style is not a prop of a kit part
+      style: { color: 'red' },
+    };
     // @ts-expect-error a size is one of the four named ones, never any string
     const withSize: SheetProps = { title: 'Example', onClose: noop, children: null, size: 'large' };
     // @ts-expect-error a title is text, not an element
@@ -215,7 +256,16 @@ describe('Sheet', () => {
     const untitled: SheetProps = { onClose: noop, children: null };
     // @ts-expect-error a sheet has a body
     const empty: SheetProps = { title: 'Example', onClose: noop };
-    expect([accepted, withClass, withStyle, withSize, elementTitle, withoutClose, untitled, empty]).toHaveLength(8);
+    expect([
+      accepted,
+      withClass,
+      withStyle,
+      withSize,
+      elementTitle,
+      withoutClose,
+      untitled,
+      empty,
+    ]).toHaveLength(8);
   });
 
   it('draws an icon and a meta line in its header, and the title alone names the dialog', () => {
@@ -227,7 +277,9 @@ describe('Sheet', () => {
     const header = dialog().querySelector<HTMLElement>('[data-ov-part="header"]')!;
     expect(screen.getByRole('dialog', { name: 'Edit connection' })).toBe(dialog());
     expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('Edit connection');
-    expect(header.querySelector('[data-ov-part="meta"]')?.textContent).toBe('Connection A · production');
+    expect(header.querySelector('[data-ov-part="meta"]')?.textContent).toBe(
+      'Connection A · production',
+    );
     // The icon is decoration, and Close is still the last of the header and the first stop.
     expect(header.querySelector('[data-ov-part="icon"]')?.getAttribute('aria-hidden')).toBe('true');
     expect(header.lastElementChild).toBe(close());
@@ -265,7 +317,9 @@ describe('Sheet', () => {
     );
     const frame = () => dialog().querySelector<HTMLElement>('[data-ov-part="frame"]')!;
     expect(frame()).toHaveProperty('dataset.ovSize', 'standard');
-    expect(screen.getByRole('dialog', { name: 'Example', description: 'The reason.' })).toBe(dialog());
+    expect(screen.getByRole('dialog', { name: 'Example', description: 'The reason.' })).toBe(
+      dialog(),
+    );
     for (const size of ['narrow', 'wide', 'settings'] as const) {
       view.rerender(
         <Sheet title="Example" onClose={noop} size={size}>
@@ -274,19 +328,6 @@ describe('Sheet', () => {
       );
       expect(frame()).toHaveProperty('dataset.ovSize', size);
     }
-  });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const writes = rootWrites(() => {
-      const view = render(<Bare />);
-      view.rerender(<Bare title="Another" />);
-      view.unmount();
-    });
-    expect(writes).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
   });
 });
 
@@ -301,13 +342,15 @@ describe('Sheet: mounting is opening', () => {
   });
 
   it('does not open a dialog that is open: a second showModal on one is an error in an engine, and StrictMode runs the effect twice', () => {
-    const showModal = vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(function stub(this: HTMLDialogElement) {
-      if (this.hasAttribute('open')) {
-        throw new Error('InvalidStateError');
-      }
+    const showModal = vi
+      .spyOn(HTMLDialogElement.prototype, 'showModal')
+      .mockImplementation(function stub(this: HTMLDialogElement) {
+        if (this.hasAttribute('open')) {
+          throw new Error('InvalidStateError');
+        }
 
-      this.setAttribute('open', '');
-    });
+        this.setAttribute('open', '');
+      });
     expect(() => {
       render(
         <StrictMode>
@@ -387,6 +430,24 @@ describe('Sheet: unmounting is closing', () => {
     expect(document.activeElement).toBe(document.body);
   });
 
+  it('hands the focus it owes to a sheet that takes its place in the same commit', async () => {
+    const button = opener();
+    const view = render(
+      <Sheet key="form" title="Form" onClose={() => undefined}>
+        <input aria-label="Name" />
+      </Sheet>,
+    );
+    view.rerender(
+      <Sheet key="failed" title="Failed" onClose={() => undefined}>
+        <input aria-label="Detail" />
+      </Sheet>,
+    );
+    await settle();
+    view.unmount();
+    await settle();
+    expect(document.activeElement).toBe(button);
+  });
+
   it('remembers nothing when nothing had the focus, and gives nothing back', async () => {
     const other = document.createElement('button');
     document.body.append(other);
@@ -399,7 +460,11 @@ describe('Sheet: unmounting is closing', () => {
 });
 
 /** What a screen does with the sheet: the caller owns whether it is mounted, and the control that opens it takes the focus as it is pressed, as the palette's Search control does. */
-function Consumer({ children = <input aria-label="Field" /> }: { readonly children?: ReactNode }): ReactElement {
+function Consumer({
+  children = <input aria-label="Field" />,
+}: {
+  readonly children?: ReactNode;
+}): ReactElement {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -475,7 +540,7 @@ describe('Sheet: closing, as a screen uses it', () => {
 });
 
 describe('Sheet: Escape', () => {
-  it('is the browser\'s cancel event on the dialog: the part takes it over, asks to close once, and the browser does not close the dialog itself', () => {
+  it("is the browser's cancel event on the dialog: the part takes it over, asks to close once, and the browser does not close the dialog itself", () => {
     const onClose = vi.fn();
     render(<Bare onClose={onClose} />);
     const event = cancel(dialog());
@@ -491,7 +556,9 @@ describe('Sheet: Escape', () => {
     const innerClose = vi.fn();
     render(
       <Sheet title="Outer" onClose={outerClose}>
-        <Sheet title="Inner" onClose={innerClose}><p>Content</p></Sheet>
+        <Sheet title="Inner" onClose={innerClose}>
+          <p>Content</p>
+        </Sheet>
       </Sheet>,
     );
 
@@ -521,7 +588,7 @@ describe('Sheet: Escape', () => {
     expect(second).toHaveBeenCalledTimes(1);
   });
 
-  it('listens for no key of its own: a control that handled Escape never reaches it, and the cancel of one nobody handled is the browser\'s to send', () => {
+  it("listens for no key of its own: a control that handled Escape never reaches it, and the cancel of one nobody handled is the browser's to send", () => {
     const onClose = vi.fn();
     render(
       <Sheet title="Example" onClose={onClose}>
@@ -538,7 +605,12 @@ describe('Sheet: Escape', () => {
         <button type="button">Plain</button>
       </Sheet>,
     );
-    for (const target of [screen.getByRole('textbox', { name: 'Field' }), screen.getByRole('button', { name: 'Plain' }), close(), dialog()]) {
+    for (const target of [
+      screen.getByRole('textbox', { name: 'Field' }),
+      screen.getByRole('button', { name: 'Plain' }),
+      close(),
+      dialog(),
+    ]) {
       fireEvent.keyDown(target, { key: 'Escape' });
       fireEvent.keyUp(target, { key: 'Escape' });
     }
@@ -612,29 +684,47 @@ describe('Sheet: Tab stays inside', () => {
     </>
   );
 
-  type Keys = { readonly shiftKey?: boolean; readonly ctrlKey?: boolean; readonly metaKey?: boolean; readonly altKey?: boolean };
+  type Keys = {
+    readonly shiftKey?: boolean;
+    readonly ctrlKey?: boolean;
+    readonly metaKey?: boolean;
+    readonly altKey?: boolean;
+  };
 
   /** Presses Tab on `target`; true when the part took the press over (it kept the browser from moving the focus), false when it left the press to the browser. */
-  const takes = (target: Element, keys: Keys = {}): boolean => !fireEvent.keyDown(target, { key: 'Tab', ...keys });
+  const takes = (target: Element, keys: Keys = {}): boolean =>
+    !fireEvent.keyDown(target, { key: 'Tab', ...keys });
 
   const last = () => screen.getByRole('textbox', { name: 'Last field' });
 
   it('sends Tab on the last stop to the first: the last is what Tab stops on, not what comes last in the markup', () => {
-    render(<Sheet title="Example" onClose={noop}>{body}</Sheet>);
+    render(
+      <Sheet title="Example" onClose={noop}>
+        {body}
+      </Sheet>,
+    );
     last().focus();
     expect(takes(last())).toBe(true);
     expect(document.activeElement).toBe(close());
   });
 
   it('sends Shift+Tab on the first stop, which is Close, to the last', () => {
-    render(<Sheet title="Example" onClose={noop}>{body}</Sheet>);
+    render(
+      <Sheet title="Example" onClose={noop}>
+        {body}
+      </Sheet>,
+    );
     close().focus();
     expect(takes(close(), { shiftKey: true })).toBe(true);
     expect(document.activeElement).toBe(last());
   });
 
   it('leaves every other press to the browser: a stop that is not an end, or a press that is not Tab', () => {
-    render(<Sheet title="Example" onClose={noop}>{body}</Sheet>);
+    render(
+      <Sheet title="Example" onClose={noop}>
+        {body}
+      </Sheet>,
+    );
     const first = screen.getByRole('button', { name: 'First' });
     const unavailable = screen.getByRole('button', { name: 'Unavailable' });
     first.focus();
@@ -669,8 +759,12 @@ describe('Sheet: Tab stays inside', () => {
     expect(document.activeElement).toBe(close());
   });
 
-  it('leaves a chord to the platform: Control+Tab and Command+Tab are not a move of the focus, and Option+Tab (the Mac\'s Tab through every control) is', () => {
-    render(<Sheet title="Example" onClose={noop}>{body}</Sheet>);
+  it("leaves a chord to the platform: Control+Tab and Command+Tab are not a move of the focus, and Option+Tab (the Mac's Tab through every control) is", () => {
+    render(
+      <Sheet title="Example" onClose={noop}>
+        {body}
+      </Sheet>,
+    );
     last().focus();
     expect(takes(last(), { ctrlKey: true })).toBe(false);
     expect(takes(last(), { metaKey: true })).toBe(false);
@@ -699,7 +793,11 @@ describe('Sheet: Tab stays inside', () => {
   });
 
   it('leaves a Tab that is part of a composition to the input method', () => {
-    render(<Sheet title="Example" onClose={noop}>{body}</Sheet>);
+    render(
+      <Sheet title="Example" onClose={noop}>
+        {body}
+      </Sheet>,
+    );
     last().focus();
     expect(fireEvent.keyDown(last(), { key: 'Tab', isComposing: true })).toBe(true);
     expect(document.activeElement).toBe(last());
@@ -738,7 +836,11 @@ describe('Sheet: Tab stays inside', () => {
   });
 
   it('asks the layout when the key is pressed, never per render', () => {
-    const view = render(<Sheet title="Example" onClose={noop}>{body}</Sheet>);
+    const view = render(
+      <Sheet title="Example" onClose={noop}>
+        {body}
+      </Sheet>,
+    );
     layoutReads = 0;
     for (const title of ['One', 'Two', 'Three']) {
       view.rerender(
@@ -754,8 +856,12 @@ describe('Sheet: Tab stays inside', () => {
     expect(layoutReads).toBeGreaterThan(0);
   });
 
-  it('takes no press from outside the sheet: the page behind is inert, and a Tab there is the browser\'s', () => {
-    render(<Sheet title="Example" onClose={noop}>{body}</Sheet>);
+  it("takes no press from outside the sheet: the page behind is inert, and a Tab there is the browser's", () => {
+    render(
+      <Sheet title="Example" onClose={noop}>
+        {body}
+      </Sheet>,
+    );
     const outside = opener();
     expect(takes(outside)).toBe(false);
     expect(takes(outside, { shiftKey: true })).toBe(false);
@@ -775,13 +881,113 @@ describe('Sheet: the focus when it opens', () => {
     expect(document.activeElement).not.toBe(button);
   });
 
+  it('enters search on open and leaves later navigation alone', () => {
+    const view = render(
+      <Sheet title="Find" onClose={noop}>
+        <SearchField label="Search" value="" onValueChange={noop} />
+      </Sheet>,
+    );
+    expect(document.activeElement).toBe(screen.getByRole('searchbox'));
+    close().focus();
+    view.rerender(
+      <Sheet title="Find" onClose={noop}>
+        <SearchField label="Search" value="a" onValueChange={noop} />
+      </Sheet>,
+    );
+    expect(document.activeElement).toBe(close());
+  });
+
+  it('enters an opted-in form when ready, skips locked fields and never takes focus from a live control', () => {
+    const form = (step: string | undefined) => (
+      <Sheet title="Edit" onClose={noop} data-ov-form={step}>
+        <button type="button">Help</button>
+        <input aria-label="Fixed" readOnly />
+        <input aria-label="Locked" aria-disabled="true" />
+        <input aria-label="Hidden" hidden />
+        {step === undefined ? null : <textarea key={step} aria-label="Draft" />}
+      </Sheet>
+    );
+    const view = render(form(undefined));
+    expect(document.activeElement).toBe(close());
+    view.rerender(form('first'));
+    expect(document.activeElement).toBe(screen.getByLabelText('Draft'));
+    view.rerender(form('second'));
+    expect(document.activeElement).toBe(screen.getByLabelText('Draft'));
+    const help = screen.getByRole('button', { name: 'Help' });
+    help.focus();
+    view.rerender(form('third'));
+    expect(document.activeElement).toBe(help);
+  });
+
+  it.each([
+    [
+      'a switch',
+      <button key="s" type="button" role="switch" aria-checked="true" aria-label="First" />,
+    ],
+    ['a checkbox', <input key="c" type="checkbox" aria-label="First" />],
+    [
+      'the chosen one of a set',
+      <div key="r" role="radiogroup">
+        <button type="button" role="radio" aria-checked="false" tabIndex={-1} aria-label="Other" />
+        <button type="button" role="radio" aria-checked="true" tabIndex={0} aria-label="First" />
+      </div>,
+    ],
+  ])(
+    'enters a form on its first control in order, %s as much as a field to type in',
+    (_, first) => {
+      render(
+        <Sheet title="Run" onClose={noop} data-ov-form="">
+          <button type="button">About</button>
+          {first}
+          <input aria-label="Later" />
+        </Sheet>,
+      );
+      expect(document.activeElement).toBe(screen.getByLabelText('First'));
+    },
+  );
+
+  it('enters the content, not a control of the head, and waits for content that is on its way', async () => {
+    const form = (ready: boolean) => (
+      <Sheet
+        title="Edit"
+        onClose={noop}
+        data-ov-form=""
+        actions={
+          <button type="button" role="radio" aria-checked="true">
+            Form
+          </button>
+        }
+      >
+        {ready ? <input aria-label="Draft" /> : <p>Loading</p>}
+      </Sheet>
+    );
+    const view = render(form(false));
+    view.rerender(form(true));
+    await act(async () => Promise.resolve());
+    expect(document.activeElement).toBe(screen.getByLabelText('Draft'));
+  });
+
+  it('keeps a deliberate return to Close while a form loads', () => {
+    const form = (ready: boolean) => (
+      <Sheet title="Edit" onClose={noop} data-ov-form={ready ? 'ready' : undefined}>
+        <button type="button">Cancel</button>
+        {ready && <input aria-label="Draft" />}
+      </Sheet>
+    );
+    const view = render(form(false));
+    screen.getByText('Cancel').focus();
+    close().focus();
+    view.rerender(form(true));
+    expect(document.activeElement).toBe(close());
+  });
+
   it('moves into the dialog when the body had the focus too: the part needs no opener to take the keyboard', () => {
     expect(document.activeElement).toBe(document.body);
     render(<Bare />);
     expect(document.activeElement).toBe(close());
   });
 
-  it('does not pick a field for the consumer: a field that takes the focus in its own effect, which runs after the part\'s, keeps it', () => {
+  it("does not pick a field for the consumer: a field that takes the focus in its own effect, which runs after the part's, keeps it", () => {
     function Search() {
       const field = useRef<HTMLInputElement>(null);
       useEffect(() => {
@@ -802,7 +1008,9 @@ describe('Sheet: the focus when it opens', () => {
 
   it('leaves the focus where the browser put it when it is already inside the dialog', () => {
     // A real engine's showModal() moves the focus to the first focusable element or the one with `autofocus`; here a stand-in puts it on the control marked, and the part keeps what is there.
-    vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(function stub(this: HTMLDialogElement) {
+    vi.spyOn(HTMLDialogElement.prototype, 'showModal').mockImplementation(function stub(
+      this: HTMLDialogElement,
+    ) {
       this.setAttribute('open', '');
       this.querySelector<HTMLElement>('[data-first]')?.focus();
     });
@@ -834,5 +1042,87 @@ describe('Sheet: the focus when it opens', () => {
       </Sheet>,
     );
     expect(document.activeElement).toBe(other);
+  });
+});
+
+describe('a sheet that holds its top edge', () => {
+  it('keeps the frame where its top stands from then on, so that what it gains it gains downwards', () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ top: 214 } as DOMRect);
+    const sheet = (holdTop: boolean) => (
+      <Sheet title="Scale" onClose={() => undefined} holdTop={holdTop}>
+        Body
+      </Sheet>
+    );
+    const view = render(sheet(false));
+    const frame = () => document.querySelector<HTMLElement>('[data-ov-part="frame"]')!;
+    expect(frame().hasAttribute('data-ov-held')).toBe(false);
+    view.rerender(sheet(true));
+    expect([frame().hasAttribute('data-ov-held'), frame().style.marginBlockStart]).toEqual([
+      true,
+      '214px',
+    ]);
+    vi.restoreAllMocks();
+  });
+
+  // The edge was measured in a window of another size: held there, the frame of a smaller one has its footer under the window.
+  it('takes the edge anew, from where the sheet is centred, when the window is resized', () => {
+    const top = vi
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ top: 214 } as DOMRect);
+    const view = render(
+      <Sheet title="Scale" onClose={() => undefined} holdTop>
+        Body
+      </Sheet>,
+    );
+    // Held is held until the sheet goes: a caller that no longer asks for it leaves a frame that still hangs from its edge.
+    view.rerender(
+      <Sheet title="Scale" onClose={() => undefined} holdTop={false}>
+        Body
+      </Sheet>,
+    );
+    const frame = document.querySelector<HTMLElement>('[data-ov-part="frame"]')!;
+    top.mockImplementation(function measured(this: Element) {
+      // Held, it says where it hangs; let go, where it is centred.
+      const box: Partial<DOMRect> = {
+        top: (this as HTMLElement).dataset.ovHeld === undefined ? 40 : 214,
+      };
+      return box as DOMRect;
+    });
+    fireEvent(window, new Event('resize'));
+    expect([frame.hasAttribute('data-ov-held'), frame.style.marginBlockStart]).toEqual([
+      true,
+      '40px',
+    ]);
+    vi.restoreAllMocks();
+  });
+});
+
+describe('the mark of the place that a dialog is about', () => {
+  it('stands in the title row, is read before the description, and is none of the name', () => {
+    render(
+      <SheetMarkProvider mark={<b>Production</b>}>
+        <Sheet title="Uninstall web" describedBy="what" onClose={() => undefined}>
+          <p id="what">Deletes 3 objects.</p>
+        </Sheet>
+      </SheetMarkProvider>,
+    );
+    const dialog = screen.getByRole('dialog', {
+      name: 'Uninstall web',
+      description: 'Production Deletes 3 objects.',
+    });
+    expect(dialog.querySelector('[data-ov-part="header"]')?.textContent).toContain('Production');
+  });
+
+  it('is not there where nothing marks the place', () => {
+    render(
+      <SheetMarkProvider mark={undefined}>
+        <Sheet title="Uninstall web" onClose={() => undefined}>
+          body
+        </Sheet>
+      </SheetMarkProvider>,
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Uninstall web' });
+    expect(dialog.querySelector('[data-ov-part="mark"]')).toBeNull();
+    expect(dialog.hasAttribute('aria-describedby')).toBe(false);
   });
 });

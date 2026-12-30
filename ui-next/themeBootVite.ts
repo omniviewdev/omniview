@@ -6,13 +6,19 @@ import type { Plugin } from 'vite';
 // A classic head script can paint independently of Vite's deferred React graph.
 // Keep it same-origin and immutable in release builds; no executable inline data.
 export function themeBootAsset(entry: string): Plugin {
-  const devURL = '/_/boot/theme.js';
+  // The host reserves /_/ for plugin assets before requests reach the Vite proxy.
+  const devURL = '/assets/theme-boot.js';
   let url = devURL;
   let isAppBuild = false;
   const compile = async () => {
     const result = await build({
-      entryPoints: [entry], bundle: true, write: false, format: 'iife', platform: 'browser',
-      target: ['safari16.4', 'chrome111'], minify: true,
+      entryPoints: [entry],
+      bundle: true,
+      write: false,
+      format: 'iife',
+      platform: 'browser',
+      target: ['safari16.4', 'chrome111'],
+      minify: true,
     });
     return result.outputFiles[0].contents;
   };
@@ -22,8 +28,10 @@ export function themeBootAsset(entry: string): Plugin {
     configResolved(config) {
       const input = config.build.rollupOptions.input;
       const paths = typeof input === 'string' ? [input] : Object.values(input ?? {});
-      isAppBuild = config.command === 'build' && (paths.length === 0
-        || paths.some((path) => resolve(config.root, path) === resolve(config.root, 'index.html')));
+      isAppBuild =
+        config.command === 'build' &&
+        (paths.length === 0 ||
+          paths.some((path) => resolve(config.root, path) === resolve(config.root, 'index.html')));
     },
     async buildStart() {
       if (!isAppBuild) {
@@ -52,7 +60,9 @@ export function themeBootAsset(entry: string): Plugin {
           return [];
         }
 
-        return [{ tag: 'script', attrs: { src: url, blocking: 'render' }, injectTo: 'head-prepend' }];
+        return [
+          { tag: 'script', attrs: { src: url, blocking: 'render' }, injectTo: 'head-prepend' },
+        ];
       },
     },
   };

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { activePageIn } from './core/context';
 import type { TabsStore } from './core/tabs';
 import { useTabsSelector } from './tabs/hooks';
 import type { PageTab } from './tabs/PageHost';
@@ -8,11 +9,15 @@ import type { PageTab } from './tabs/PageHost';
  * drawn from scratch: its content does not carry its state over, and it remembers the focus again. Empty while no tab is on screen. One string slice of the model, read here and not through `useLocation`: the guard of the page slots
  * (tabs/renderCounts.test.tsx) counts that hook, and this follows the tab on screen for the region alone.
  */
-export function useInspectorPage(tabs: TabsStore, pageKey: ((tab: PageTab) => string) | undefined): string {
+export function useInspectorPage(
+  tabs: TabsStore,
+  pageKey: ((tab: PageTab) => string) | undefined,
+): string {
   return useTabsSelector(tabs, (state) => {
-    const id = tabs.selectors.active(state);
-    const location = id === null ? undefined : tabs.selectors.location(state, id);
-    return id === null || location === undefined ? '' : `${String(id)}|${pageKey?.({ id, location }) ?? location.key}|${String(location.generation)}`;
+    const page = activePageIn(tabs, state);
+    return page === undefined
+      ? ''
+      : `${String(page.tabId)}|${pageKey?.({ id: page.tabId, location: page.location }) ?? page.location.key}|${String(page.location.generation)}`;
   });
 }
 
@@ -23,7 +28,12 @@ export function useInspectorPage(tabs: TabsStore, pageKey: ((tab: PageTab) => st
 export function useInspectorOpening(page: string, registered: boolean, room: boolean): boolean {
   const [seen, setSeen] = useState({ page, registered, room, opening: false });
   if (seen.page !== page || seen.registered !== registered || seen.room !== room) {
-    setSeen({ page, registered, room, opening: seen.page === page && !seen.registered && registered && room });
+    setSeen({
+      page,
+      registered,
+      room,
+      opening: seen.page === page && !seen.registered && registered && room,
+    });
   }
 
   return seen.opening;

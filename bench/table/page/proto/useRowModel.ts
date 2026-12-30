@@ -17,12 +17,23 @@ import {
   type SortingState,
 } from '@tanstack/react-table';
 import { useMemo } from 'react';
-import type { DataTableColumn, DataTableSort } from '../../../../packages/kit/src/components/DataTable/types';
+import type {
+  DataTableColumn,
+  DataTableSort,
+} from '../../../../packages/kit/src/components/DataTable/types';
 import { createAdaptiveSortedRowModel } from '../../../../packages/kit/src/table/adaptiveSortedRowModel';
 import { floorOf, MAX_WIDTH } from './widths';
 
-const sortFeatures = tableFeatures({ rowSortingFeature, sortedRowModel: createAdaptiveSortedRowModel() });
-const sizedFeatures = tableFeatures({ rowSortingFeature, columnSizingFeature, columnResizingFeature, sortedRowModel: createAdaptiveSortedRowModel() });
+const sortFeatures = tableFeatures({
+  rowSortingFeature,
+  sortedRowModel: createAdaptiveSortedRowModel(),
+});
+const sizedFeatures = tableFeatures({
+  rowSortingFeature,
+  columnSizingFeature,
+  columnResizingFeature,
+  sortedRowModel: createAdaptiveSortedRowModel(),
+});
 type Features = typeof sizedFeatures;
 
 // TanStack wants rows to be objects; the kit takes any row type and holds TanStack to the two members it reads back.
@@ -31,11 +42,16 @@ type Data = Record<string, unknown>;
 /** A row of the sorted order: the caller's row and its key. */
 export type SortedRow<TRow> = { readonly id: string; readonly original: TRow };
 
-function columnDef<TRow>(column: DataTableColumn<TRow>, sizing: boolean): ColumnDef<Features, Data> {
+function columnDef<TRow>(
+  column: DataTableColumn<TRow>,
+  sizing: boolean,
+): ColumnDef<Features, Data> {
   const sortKey = column.sortKey;
   return {
     id: column.id,
-    ...(sortKey === undefined ? { enableSorting: false } : { accessorFn: (row: Data) => sortKey(row as TRow) }),
+    ...(sortKey === undefined
+      ? { enableSorting: false }
+      : { accessorFn: (row: Data) => sortKey(row as TRow) }),
     // Text in natural order, so item-2 comes before item-10; numbers as numbers.
     sortFn: column.sortKind === 'number' ? sortFn_basic : sortFn_alphanumeric,
     // A missing value is last in either direction (design 13 D7).
@@ -62,12 +78,18 @@ export function useRowModel<TRow>({
   readonly sizing: boolean;
 }) {
   const definitions = useMemo(
-    () => columns.flatMap((column) => (sizing || column.sortKey !== undefined ? [columnDef(column, sizing)] : [])),
+    () =>
+      columns.flatMap((column) =>
+        sizing || column.sortKey !== undefined ? [columnDef(column, sizing)] : [],
+      ),
     [columns, sizing],
   );
   const column = sort?.column;
   const descending = sort?.direction === 'descending';
-  const sorting = useMemo<SortingState>(() => (column === undefined ? [] : [{ id: column, desc: descending }]), [column, descending]);
+  const sorting = useMemo<SortingState>(
+    () => (column === undefined ? [] : [{ id: column, desc: descending }]),
+    [column, descending],
+  );
   const meta = useMemo(() => ({ dataTableImmutableRows: rowsAreImmutable }), [rowsAreImmutable]);
   // The features are chosen once for the life of the table (`useTable` reads them when it makes the instance).
   const table = useTable(

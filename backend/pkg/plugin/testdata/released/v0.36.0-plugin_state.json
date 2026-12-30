@@ -1,0 +1,204 @@
+[
+  {
+    "id": "aws",
+    "phase": "Running",
+    "metadata": {
+      "id": "aws",
+      "version": "0.1.4",
+      "name": "AWS",
+      "icon": "SiAmazonwebservices",
+      "icon_url": "",
+      "description": "Amazon Web Services (AWS) is the world's most comprehensive and broadly adopted cloud, offering over 200 fully featured services from data centers globally",
+      "repository": "github.com/omniviewdev/omniview-plugin-aws",
+      "website": "https://aws.amazon.com/",
+      "category": "cloud",
+      "license": "AGPL-3.0",
+      "author": {
+        "name": "Omniview",
+        "email": "info@omniview.dev",
+        "url": "https://omniview.dev"
+      },
+      "maintainers": [
+        {
+          "name": "Omniview Maintainers",
+          "email": "info@omniview.dev"
+        }
+      ],
+      "tags": [
+        "aws",
+        "cloud"
+      ],
+      "dependencies": null,
+      "capabilities": [
+        "ui",
+        "resource"
+      ],
+      "theme": {
+        "colors": {
+          "primary": "#FF9900",
+          "secondary": "",
+          "tertiary": ""
+        }
+      },
+      "components": {
+        "resource": null
+      },
+      "schema_version": 0,
+      "sdk_protocol_version": 0
+    },
+    "enabled": true,
+    "devMode": true,
+    "devPath": "/Users/dev/omniview-plugin-aws",
+    "errorCount": 0,
+    "installedAt": "2026-09-01T12:00:00Z"
+  },
+  {
+    "id": "flux",
+    "phase": "Running",
+    "metadata": {
+      "id": "flux",
+      "version": "0.4.2",
+      "name": "Flux CD",
+      "icon": "SiFlux",
+      "icon_url": "",
+      "description": "Flux CD is a continuous delivery tool for Kubernetes that ensures the cluster state matches the desired state defined in Git.",
+      "repository": "github.com/mononendev/omniview-plugin-flux",
+      "website": "fluxcd.io",
+      "category": "cloud",
+      "license": "Apache-2.0",
+      "author": {
+        "name": "Alex Mononen",
+        "email": "alex@mononen.dev",
+        "url": "https://mononen.dev"
+      },
+      "maintainers": [
+        {
+          "name": "Alex Mononen",
+          "email": "alex@mononen.dev"
+        }
+      ],
+      "tags": [
+        "flux",
+        "gitops",
+        "continuous-delivery",
+        "kubernetes"
+      ],
+      "dependencies": null,
+      "capabilities": [
+        "ui",
+        "tools"
+      ],
+      "theme": {
+        "colors": {
+          "primary": "#5468FF",
+          "secondary": "",
+          "tertiary": ""
+        }
+      },
+      "components": {
+        "resource": null
+      },
+      "schema_version": 0,
+      "sdk_protocol_version": 0,
+      "requires": {
+        "connections": [
+          {
+            "plugin": "kubernetes",
+            "operations": [
+              "catalog",
+              "get",
+              "enumerate",
+              "update"
+            ],
+            "resource_types": [
+              "k8s:kustomize.toolkit.fluxcd.io/*",
+              "k8s:helm.toolkit.fluxcd.io/*",
+              "k8s:source.toolkit.fluxcd.io/*",
+              "k8s:notification.toolkit.fluxcd.io/*",
+              "k8s:image.toolkit.fluxcd.io/*"
+            ]
+          }
+        ]
+      }
+    },
+    "enabled": true,
+    "devMode": false,
+    "errorCount": 0,
+    "installedAt": "2026-09-01T12:00:00Z"
+  },
+  {
+    "id": "kubernetes",
+    "phase": "Stopped",
+    "metadata": {
+      "id": "kubernetes",
+      "version": "0.21.2",
+      "name": "Kubernetes",
+      "icon": "SiKubernetes",
+      "icon_url": "",
+      "description": "Kubernetes is an open-source system for automating deployment, scaling, and management of containerized applications.",
+      "repository": "github.com/omniviewdev/omniview/plugins/kubernetes",
+      "website": "kubernetes.io",
+      "category": "cloud",
+      "license": "Apache-2.0",
+      "author": {
+        "name": "Omniview",
+        "email": "info@omniview.dev",
+        "url": "https://omniview.dev"
+      },
+      "maintainers": [
+        {
+          "name": "Omniview Maintainers",
+          "email": "info@omniview.dev"
+        }
+      ],
+      "tags": [
+        "kubernetes",
+        "container",
+        "orchestration",
+        "cloud"
+      ],
+      "dependencies": null,
+      "capabilities": [
+        "ui",
+        "resource",
+        "exec",
+        "networker",
+        "log",
+        "metric"
+      ],
+      "theme": {
+        "colors": {
+          "primary": "#326CE5",
+          "secondary": "",
+          "tertiary": ""
+        }
+      },
+      "components": {
+        "resource": null
+      },
+      "schema_version": 0,
+      "sdk_protocol_version": 0,
+      "exports": {
+        "connections": {
+          "operations": [
+            "catalog",
+            "get",
+            "enumerate",
+            "update"
+          ],
+          "resource_types": [
+            "k8s:kustomize.toolkit.fluxcd.io/*",
+            "k8s:helm.toolkit.fluxcd.io/*",
+            "k8s:source.toolkit.fluxcd.io/*",
+            "k8s:notification.toolkit.fluxcd.io/*",
+            "k8s:image.toolkit.fluxcd.io/*"
+          ]
+        }
+      }
+    },
+    "enabled": false,
+    "devMode": false,
+    "errorCount": 0,
+    "installedAt": "2026-09-01T12:00:00Z"
+  }
+]

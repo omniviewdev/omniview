@@ -2,7 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NoticeInput } from '../core/notices';
 import { makeNotices, type Fixture } from '../core/notices/testing';
 import type { Lifecycle } from '../session';
-import { loadNotices, NOTICES_SLOT, noticesStorage, QUARANTINE_PREFIX, type NoticesStorage } from './storage';
+import {
+  loadNotices,
+  NOTICES_SLOT,
+  noticesStorage,
+  QUARANTINE_PREFIX,
+  type NoticesStorage,
+} from './storage';
 
 // The history survives a restart (ch16 S74; the model's `serialise` and `restoreNotices`, core/notices/persist.ts): where it is kept (the host's window service, a slot of its own), how it is read before the window
 // draws, what happens to a text that cannot be used (kept aside, never deleted, never written over), and the saving, one burst at a time. The shape follows the session's (`shell/session`), which has the same promises.
@@ -46,7 +52,11 @@ function fakeStorage(saved?: string): Fake {
 }
 
 /** The page's own lifecycle, driven by the test: `hide()` is the page going away. */
-function fakeLifecycle(): { readonly lifecycle: Lifecycle; readonly hide: () => void; readonly listening: () => boolean } {
+function fakeLifecycle(): {
+  readonly lifecycle: Lifecycle;
+  readonly hide: () => void;
+  readonly listening: () => boolean;
+} {
   let listener: (() => void) | undefined;
   return {
     lifecycle: {
@@ -67,7 +77,12 @@ function fakeLifecycle(): { readonly lifecycle: Lifecycle; readonly hide: () => 
 /** A history that was saved by a model: a failure, a message and a mute. */
 function savedText(): string {
   const source = makeNotices();
-  source.store.notify({ title: 'Timed out', detail: 'The cluster did not answer.', severity: 'error', source: 'cloud' });
+  source.store.notify({
+    title: 'Timed out',
+    detail: 'The cluster did not answer.',
+    severity: 'error',
+    source: 'cloud',
+  });
   source.store.notify({ title: 'Snapshot created', severity: 'success', source: 'stack' });
   source.store.mute('cloud');
   return JSON.stringify(source.store.serialise());
@@ -112,7 +127,8 @@ describe('noticesStorage', () => {
     let named = 0;
     const storage = noticesStorage({
       client: {
-        GetState: async (name) => Promise.resolve({ [NOTICES_SLOT]: `read from ${name}`, session: 'not ours' }),
+        GetState: async (name) =>
+          Promise.resolve({ [NOTICES_SLOT]: `read from ${name}`, session: 'not ours' }),
         SaveState: async (name, slot, json) => {
           calls.push(`${name}|${slot}|${json}`);
           return Promise.resolve();
@@ -131,14 +147,23 @@ describe('noticesStorage', () => {
   });
 
   it('reads nothing when the slot holds nothing', async () => {
-    const storage = noticesStorage({ client: { GetState: async () => Promise.resolve({}), SaveState: async () => Promise.resolve() }, name: async () => Promise.resolve('main') });
+    const storage = noticesStorage({
+      client: {
+        GetState: async () => Promise.resolve({}),
+        SaveState: async () => Promise.resolve(),
+      },
+      name: async () => Promise.resolve('main'),
+    });
     expect(await storage.read()).toBeUndefined();
   });
 
-  it('asks the window\'s name again after it failed to say it', async () => {
+  it("asks the window's name again after it failed to say it", async () => {
     let tries = 0;
     const storage = noticesStorage({
-      client: { GetState: async () => Promise.resolve({}), SaveState: async () => Promise.resolve() },
+      client: {
+        GetState: async () => Promise.resolve({}),
+        SaveState: async () => Promise.resolve(),
+      },
       name: async () => {
         tries += 1;
         return tries === 1 ? Promise.reject(new Error('not yet')) : Promise.resolve('main');
@@ -167,14 +192,23 @@ describe('loadNotices: what the window starts from', () => {
   });
 
   it('restores what was saved: the records and the mutes that have not ended', async () => {
-    const loaded = await loadNotices(fakeStorage(savedText()), { now: () => NOW + 1000, log: vi.fn() });
-    expect(loaded.initial?.records.map((record) => record.title).sort()).toEqual(['Snapshot created', 'Timed out']);
+    const loaded = await loadNotices(fakeStorage(savedText()), {
+      now: () => NOW + 1000,
+      log: vi.fn(),
+    });
+    expect(loaded.initial?.records.map((record) => record.title).sort()).toEqual([
+      'Snapshot created',
+      'Timed out',
+    ]);
     expect(Object.keys(loaded.initial?.muted ?? {})).toEqual(['cloud']);
   });
 
   it('drops a mute that has ended, and says what was repaired', async () => {
     const log = vi.fn();
-    const loaded = await loadNotices(fakeStorage(savedText()), { now: () => NOW + 2 * 3_600_000, log });
+    const loaded = await loadNotices(fakeStorage(savedText()), {
+      now: () => NOW + 2 * 3_600_000,
+      log,
+    });
     expect(loaded.initial?.muted).toEqual({});
     expect(log).not.toHaveBeenCalled();
   });
@@ -186,7 +220,12 @@ describe('loadNotices: what the window starts from', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(loaded.initial).toBeUndefined();
     const aside = docOf(storage.slots.get(`${QUARANTINE_PREFIX}${String(NOW)}`));
-    expect(aside).toMatchObject({ version: 1, at: NOW, reason: 'unreadable', text: 'this is {not json' });
+    expect(aside).toMatchObject({
+      version: 1,
+      at: NOW,
+      reason: 'unreadable',
+      text: 'this is {not json',
+    });
     expect(typeof aside.detail).toBe('string');
     expect(log).toHaveBeenCalledTimes(1);
     expect(String(log.mock.calls[0]?.[0])).toContain(`${QUARANTINE_PREFIX}${String(NOW)}`);
@@ -217,7 +256,12 @@ describe('loadNotices: what the window starts from', () => {
 
   it('repairs a document with one bad record and keeps the rest, without putting anything aside', async () => {
     const good = docOf(savedText());
-    const storage = fakeStorage(JSON.stringify({ ...good, records: [...(Array.isArray(good.records) ? good.records : []), { id: 'broken' }] }));
+    const storage = fakeStorage(
+      JSON.stringify({
+        ...good,
+        records: [...(Array.isArray(good.records) ? good.records : []), { id: 'broken' }],
+      }),
+    );
     const log = vi.fn();
     const loaded = await loadNotices(storage, { now: () => NOW + 1000, log });
     expect(loaded.initial?.records).toHaveLength(2);
@@ -245,7 +289,10 @@ describe('loadNotices: what the window starts from', () => {
   it('starts empty and saves nothing when the place cannot be read: what it holds is not known', async () => {
     const storage = fakeStorage(savedText());
     const log = vi.fn();
-    const loaded = await loadNotices({ ...storage, read: async () => Promise.reject(new Error('the service is down')) }, { now: () => NOW, log });
+    const loaded = await loadNotices(
+      { ...storage, read: async () => Promise.reject(new Error('the service is down')) },
+      { now: () => NOW, log },
+    );
     expect(loaded.initial).toBeUndefined();
     const f = makeNotices();
     const stop = loaded.attach(f.store, { lifecycle: fakeLifecycle().lifecycle });
@@ -259,7 +306,10 @@ describe('loadNotices: what the window starts from', () => {
   it('does not wait for a place that never answers: after the deadline it starts empty and saves nothing', async () => {
     const storage = fakeStorage();
     const log = vi.fn();
-    const pending = loadNotices({ ...storage, read: async () => Promise.withResolvers<string | undefined>().promise }, { now: () => NOW, log, deadline: 50 });
+    const pending = loadNotices(
+      { ...storage, read: async () => Promise.withResolvers<string | undefined>().promise },
+      { now: () => NOW, log, deadline: 50 },
+    );
     await vi.advanceTimersByTimeAsync(50);
     const loaded = await pending;
     expect(loaded.initial).toBeUndefined();
@@ -351,13 +401,20 @@ describe('the saving', () => {
     const loaded = await loadNotices(storage, quiet());
     const f = makeNotices();
     const stop = loaded.attach(f.store, { lifecycle: fakeLifecycle().lifecycle });
-    await tell(f, { title: 'Timed out', detail: 'The cluster did not answer.', severity: 'error', source: 'cloud' });
+    await tell(f, {
+      title: 'Timed out',
+      detail: 'The cluster did not answer.',
+      severity: 'error',
+      source: 'cloud',
+    });
     f.store.mute('stack');
     await f.clock.advance(16);
     await vi.advanceTimersByTimeAsync(400);
     stop();
     const again = await loadNotices(storage, { now: () => NOW + 1000, log: vi.fn() });
-    expect(again.initial?.records.map((record) => [record.title, record.detail, record.severity])).toEqual([['Timed out', 'The cluster did not answer.', 'error']]);
+    expect(
+      again.initial?.records.map((record) => [record.title, record.detail, record.severity]),
+    ).toEqual([['Timed out', 'The cluster did not answer.', 'error']]);
     expect(Object.keys(again.initial?.muted ?? {})).toEqual(['stack']);
   });
 });

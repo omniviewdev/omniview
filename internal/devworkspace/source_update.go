@@ -12,7 +12,6 @@ import (
 	"github.com/omniviewdev/omniview/internal/devcompose"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devcontrol"
-	sdkconfig "github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
 const (
@@ -294,12 +293,15 @@ func (s *workspaceSupervisor) startSourceWatcher(ctx context.Context) {
 
 func (s *workspaceSupervisor) applySourceUpdate(ctx context.Context) (Status, error) {
 	if s.options.archiveRuntime() {
-		return s.snapshot(), devcontract.Fail(4, "archive_runtime_source_update", "an archive plugin runtime cannot apply source updates in place; run workspace down, update the stopped workspace, then workspace up")
+		return s.snapshot(), devcontract.Fail(sourceUpdateConflictExitCode, "archive_runtime_source_update", "an archive plugin runtime cannot apply source updates in place; run workspace down, update the stopped workspace, then workspace up")
 	}
 	if err := s.sourceMu.LockContext(ctx); err != nil {
 		return s.snapshot(), err
 	}
 	defer s.sourceMu.Unlock()
+	if s.sessionCanceled() {
+		return s.snapshot(), devcontract.Fail(sourceUpdateConflictExitCode, "shutting_down", "supervisor is shutting down")
+	}
 	intent, err := readSourceUpdate(s.manager, s.workspace)
 	if err != nil {
 		return s.snapshot(), err
@@ -621,15 +623,13 @@ func validateCapturedUpstream(ctx context.Context, r *resource, p RepositoryUpda
 	return nil
 }
 
-func validateCapturedPlugins(ctx context.Context, w Workspace, r *resource, p RepositoryUpdatePlan) error {
+func validateCapturedPlugins(ctx context.Context, w Workspace, r *resource, p RepositoryUpdatePlan) *devcontract.Error {
 	for _, plugin := range w.Manifest.Plugins {
 		if plugin.RepositoryID != p.ID {
 			continue
 		}
-		raw, err := git(ctx, r.CommonDir, "", "show", p.TargetSHA+":plugin.yaml")
-		var meta sdkconfig.PluginMeta
-		if err != nil || meta.Load(strings.NewReader(raw)) != nil || meta.ID != plugin.ID {
-			return sourceUpdateFailure("plugin_identity_changed", "captured target changes selected plugin identity")
+		if _, refusal := committedPlugin(ctx, r.CommonDir, p.ID, p.TargetSHA, plugin.ID, nil); refusal != nil {
+			return refusal
 		}
 	}
 	return nil
@@ -934,11 +934,15 @@ func (s *workspaceSupervisor) sourcePluginGeneration(ctx context.Context, id str
 func (s *workspaceSupervisor) applyQuiescedSourceUpdate(
 	ctx context.Context, graph *BuildGraph, intent *sourceUpdateIntent,
 ) error {
+	nodes, err := graph.affected(intent.Paths)
+	if err != nil {
+		return err
+	}
+	change, _ := graph.sourceWatchChange(intent.Paths, nodes)
 	if err := s.stopSourceWatcher(ctx); err != nil {
 		return err
 	}
 	// Hold before stopping A08's watchers, and before the first Git write.
-	change := WatchChange{Paths: intent.Paths, Nodes: nil, SDKChanged: false, RuntimeChanged: false}
 	if err := s.beginFeedback(ctx, change); err != nil {
 		return err
 	}

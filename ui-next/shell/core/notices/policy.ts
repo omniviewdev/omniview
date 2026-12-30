@@ -13,22 +13,51 @@ export type Facts = {
   readonly read: boolean;
   /** The record carries an action the user can use now: an enabled Retry, command, route or code of the producer (S77: "a warning with an action"). An action that cannot be used is no action: the toast draws no button for it. */
   readonly action: boolean;
+  /** A question of the host's, which waits for its answer (`NoticeInput.asks`). */
+  readonly asks?: boolean;
 };
 
 /** What happened to a record since the rules last looked: it is new, its state changed, or it started over (Retry). */
-export type Change = { readonly first: boolean; readonly changed: boolean; readonly restarted: boolean };
+export type Change = {
+  readonly first: boolean;
+  readonly changed: boolean;
+  readonly restarted: boolean;
+};
 
 const RANK: Readonly<Record<Severity, number>> = { info: 0, success: 1, warning: 2, error: 3 };
-const DERIVED: Readonly<Record<State, Severity>> = { queued: 'info', running: 'info', paused: 'info', cancelled: 'info', succeeded: 'success', failed: 'error', unknown: 'warning' };
-const WORD: Readonly<Record<Severity, string>> = { info: 'Info', success: 'Success', warning: 'Warning', error: 'Error' };
-const STATE_WORD: Readonly<Partial<Record<State, string>>> = { queued: 'Queued', paused: 'Paused', cancelled: 'Canceled' };
+const DERIVED: Readonly<Record<State, Severity>> = {
+  queued: 'info',
+  running: 'info',
+  paused: 'info',
+  cancelled: 'info',
+  succeeded: 'success',
+  failed: 'error',
+  unknown: 'warning',
+};
+const WORD: Readonly<Record<Severity, string>> = {
+  info: 'Info',
+  success: 'Success',
+  warning: 'Warning',
+  error: 'Error',
+};
+const STATE_WORD: Readonly<Partial<Record<State, string>>> = {
+  queued: 'Queued',
+  paused: 'Paused',
+  cancelled: 'Stopped',
+};
 
 export const maxSeverity = (a: Severity, b: Severity): Severity => (RANK[b] > RANK[a] ? b : a);
 
-export const isActive = (state: State): boolean => state === 'queued' || state === 'running' || state === 'paused';
+export const isActive = (state: State): boolean =>
+  state === 'queued' || state === 'running' || state === 'paused';
 
 /** An operation's severity follows its state; a producer may raise it and never lower it (S74). A message is what it was posted as. */
-export function deriveSeverity(kind: Kind, state: State, posted: Severity, raised: Severity | undefined): Severity {
+export function deriveSeverity(
+  kind: Kind,
+  state: State,
+  posted: Severity,
+  raised: Severity | undefined,
+): Severity {
   if (kind === 'message') {
     return SEVERITIES.includes(posted) ? posted : 'info';
   }
@@ -41,26 +70,38 @@ export function deriveSeverity(kind: Kind, state: State, posted: Severity, raise
  * its own control already shows (`inline`). Warnings and errors are never silently reclassified as ordinary success.
  */
 export function quiet(facts: Facts, inline: boolean): boolean {
-  return facts.kind === 'operation' && (facts.state === 'succeeded' || facts.state === 'cancelled') && facts.severity !== 'warning' && facts.severity !== 'error' && (facts.initiator === 'system' || inline);
+  return (
+    facts.kind === 'operation' &&
+    (facts.state === 'succeeded' || facts.state === 'cancelled') &&
+    facts.severity !== 'warning' &&
+    facts.severity !== 'error' &&
+    (facts.initiator === 'system' || inline)
+  );
 }
 
 /** The bell counts it (S81): not read, not active, and its source is not muted. */
-export const unread = (facts: Facts, muted: boolean): boolean => !facts.read && !isActive(facts.state) && !muted;
+export const unread = (facts: Facts, muted: boolean): boolean =>
+  !facts.read && !isActive(facts.state) && !muted;
 
 /** Unread, and an error or a warning: the "Needs attention" view. */
-export const attention = (facts: Facts, muted: boolean): boolean => unread(facts, muted) && (facts.severity === 'error' || facts.severity === 'warning');
+export const attention = (facts: Facts, muted: boolean): boolean =>
+  unread(facts, muted) && (facts.severity === 'error' || facts.severity === 'warning');
 
 /** An error of work the user is waiting on interrupts (`role="alert"`); everything else is polite (S86, O6). */
-export const urgent = (facts: Facts): boolean => facts.severity === 'error' && facts.initiator === 'user';
+export const urgent = (facts: Facts): boolean =>
+  facts.severity === 'error' && facts.initiator === 'user';
 
 /**
  * The eligibility table (S77, S78, OF4): `null` is no toast, else whether it is sticky. A muted source and a record whose own control shows it raise none for any outcome. Work the user started is
  * sticky while it runs and updated in place; work the system started raises none while it runs. A completion that is read history raises none. A failure, an unknown outcome and an error are
  * sticky, whether or not it has an action: "a failure must not vanish" (S78; the lead's ruling of 2026-11-20 follows the written rule, and not the mock's `toastPolicy`, which timed out a failure that
  * offered no decision). A warning that carries an action is sticky too, any action (S77's table: "a warning with an action"; the mock's `needsAction` counted only a Retry or a producer's code, and the lead
- * ruled for the written rule again); anything else that ended closes by itself, after `TIMING.toast`.
+ * ruled for the written rule again), and so is a question of the host's that carries one; anything else that ended closes by itself, after `TIMING.toast`.
  */
-export function toastPolicy(facts: Facts, options: { readonly muted: boolean; readonly inline: boolean }): { readonly sticky: boolean } | null {
+export function toastPolicy(
+  facts: Facts,
+  options: { readonly muted: boolean; readonly inline: boolean },
+): { readonly sticky: boolean } | null {
   if (options.muted || options.inline) {
     return null;
   }
@@ -73,8 +114,11 @@ export function toastPolicy(facts: Facts, options: { readonly muted: boolean; re
     return null;
   }
 
-  const failure = facts.state === 'failed' || facts.state === 'unknown' || facts.severity === 'error';
-  return { sticky: failure || (facts.severity === 'warning' && facts.action) };
+  const failure =
+    facts.state === 'failed' || facts.state === 'unknown' || facts.severity === 'error';
+  return {
+    sticky: failure || ((facts.severity === 'warning' || facts.asks === true) && facts.action),
+  };
 }
 
 /** What a record that ended is told to the live region as (S86): the same words as its toast would carry, with its state in a word. */
@@ -110,8 +154,17 @@ export function finishText(facts: {
  * What the live region is told for a record that raises no toast (S86, S86a): the start of work once and its finish once, "Retrying" once when it starts over, and never a tick. Nothing for a
  * muted source, for work the system started while it runs, or for a calm automatic completion. A toast announces itself, so a record with one is not told here.
  */
-export function announcement(facts: Facts, change: Change, options: { readonly muted: boolean; readonly quiet: boolean }): { readonly kind: 'start' | 'retry' | 'finish'; readonly urgent: boolean } | null {
-  if (options.muted || (facts.kind === 'operation' && facts.initiator === 'system' && (isActive(facts.state) || options.quiet))) {
+export function announcement(
+  facts: Facts,
+  change: Change,
+  options: { readonly muted: boolean; readonly quiet: boolean },
+): { readonly kind: 'start' | 'retry' | 'finish'; readonly urgent: boolean } | null {
+  if (
+    options.muted ||
+    (facts.kind === 'operation' &&
+      facts.initiator === 'system' &&
+      (isActive(facts.state) || options.quiet))
+  ) {
     return null;
   }
 
@@ -124,5 +177,7 @@ export function announcement(facts: Facts, change: Change, options: { readonly m
     return { kind: 'start', urgent: false };
   }
 
-  return (change.first || change.changed) && done ? { kind: 'finish', urgent: urgent(facts) } : null;
+  return (change.first || change.changed) && done
+    ? { kind: 'finish', urgent: urgent(facts) }
+    : null;
 }

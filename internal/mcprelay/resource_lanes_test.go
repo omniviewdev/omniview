@@ -27,6 +27,9 @@ type laneService struct {
 	eventLimit  uint32
 	eventCalls  int
 	healthCalls int
+	// events and health, when set, are what the service answers.
+	events []resourcev2.ResourceEvent
+	health *resourcev2.ResourceHealth
 }
 
 func newLaneService(t testing.TB, ctrl resource.Controller) *laneService {
@@ -54,6 +57,12 @@ func (s *laneService) ObserveActions(
 ) ([]sdkaction.Descriptor, actions.ActionObservation, error) {
 	return s.observer.ObserveActions(ctx, pluginID, route, resourceType)
 }
+
+func (s *laneService) ListTypeActions(
+	ctx context.Context, pluginID string, route resourcev2.AccessRoute, resourceType string,
+) ([]sdkaction.Descriptor, error) {
+	return s.observer.ListTypeActions(ctx, pluginID, route, resourceType)
+}
 func (s *laneService) Get(_ context.Context, _ string, request resource.HostGetRequest) (viewdata.HostRecord, error) {
 	s.gets++
 	address := request.Request.Reference.Address
@@ -64,13 +73,16 @@ func (s *laneService) GetHealth(
 ) (*resourcev2.ResourceHealth, error) {
 	s.healthCalls++
 	s.healthBody = &body
-	return nil, nil
+	return s.health, nil
 }
 func (s *laneService) GetResourceEvents(
 	_ context.Context, _ string, _ resourcev2.GetRequest, limit uint32,
 ) ([]resourcev2.ResourceEvent, error) {
 	s.eventCalls++
 	s.eventLimit = limit
+	if s.events != nil {
+		return s.events, nil
+	}
 	return []resourcev2.ResourceEvent{}, nil
 }
 
@@ -176,7 +188,7 @@ func TestRouteLanesAreOnePerRouteAndBindAdvertisedTypes(t *testing.T) {
 	require.Zero(t, service.eventCalls)
 	result, err := laneCall(t, service, events, map[string]any{"reference": laneReference(events, "opaque/items")})
 	require.NoError(t, err)
-	require.Equal(t, uint32(50), service.eventLimit)
+	require.Equal(t, uint32(51), service.eventLimit, "one more than is given")
 	eventsResult, ok := result.(ResourceEventsResult)
 	require.True(t, ok)
 	require.Equal(t, "item", eventsResult.Reference.Address.ID)
@@ -213,7 +225,7 @@ func TestMetricToolsOnlyForHandledTypesAndHideProviderErrors(t *testing.T) {
 	tools := laneTools(t, ctrl, ResourceReaders{Logs: nil, Metrics: metrics})
 	tool := findGenerated(t, tools, "route-a", opMetricQuery)
 	require.True(t, tool.ReadOnly)
-	require.Equal(t, "Metrics for one Items. Available: cpu (CPU, cores).", tool.Description)
+	require.Equal(t, "Metrics for one Items. Use the ids that metricIDs lists. Their names, in the same order: CPU (cores).", tool.Description)
 	require.Equal(t, []string{"current", "timeseries"}, schemaAt(t, tool.InputSchema, "properties", "shape", "enum"))
 
 	reference := laneReference(tool, "opaque/items")
@@ -263,7 +275,7 @@ func TestActionMetadataReachesTitleAndDescription(t *testing.T) {
 		PluginID: route.PluginID, Type: "opaque/items", Operation: opResourceAction, Action: "restart",
 		Descriptor: resourcev2.ResourceType{DisplayName: "Items"},
 		ActionDescriptor: &sdkaction.Descriptor{
-			ID: "restart", Scope: sdkaction.ScopeInstance, Label: "Rollout Restart", Description: " Restart all pods. ",
+			ID: "restart", Scope: sdkaction.ScopeInstance, Label: "Rollout Restart", Description: " Restart all widgets. ",
 			Effect: sdkaction.EffectDestructive, ParamsSchema: closedFixtureSchema(nil),
 			Confirmation: &sdkaction.Confirmation{Title: "Restart workloads", Message: "This may disrupt workloads.", Label: "Restart"},
 			Idempotent:   true,
@@ -271,20 +283,22 @@ func TestActionMetadataReachesTitleAndDescription(t *testing.T) {
 	}
 	info := actionToolInfo(route, binding, "action_restart")
 	require.Equal(t, "Items: Rollout Restart", info.Title)
-	require.Equal(t, "Restart all pods. (action restart on opaque/items through route route-a.) "+
-		"The provider marks this action destructive: it can disrupt workloads or lose data. "+
-		"Values use canonical tagged resource Value encoding.", info.Description)
+	require.Equal(t, "Restart all widgets.\nValues use canonical tagged resource Value encoding.", info.Description)
 	require.False(t, info.ReadOnly)
 	require.True(t, info.Destructive)
 	require.True(t, info.Idempotent)
 	require.False(t, info.OpenWorld)
+	answered := resourceGroupCatalogDescriptors("fixture", []ToolInfo{info})
+	require.Len(t, answered, 1)
+	require.True(t, answered[0].Destructive, "the catalog entry says what the description no longer does")
+	require.Equal(t, "restart", answered[0].Action)
+	require.Equal(t, "opaque/items", answered[0].ResourceType)
 
 	binding.ActionDescriptor = &sdkaction.Descriptor{
 		ID: "restart", Scope: sdkaction.ScopeInstance, Description: "Restart.", Effect: sdkaction.EffectWrite, ParamsSchema: closedFixtureSchema(nil),
 	}
 	info = actionToolInfo(route, binding, "action_restart")
 	require.Equal(t, "Items action_restart", info.Title)
-	require.NotContains(t, info.Description, "destructive")
 	require.False(t, info.ReadOnly)
 	require.False(t, info.Destructive)
 
@@ -293,8 +307,7 @@ func TestActionMetadataReachesTitleAndDescription(t *testing.T) {
 		ParamsSchema: closedFixtureSchema(nil), Idempotent: true, OpenWorld: true,
 	}
 	info = actionToolInfo(route, binding, "action_restart")
-	require.Equal(t, "(action restart on opaque/items through route route-a.) "+
-		"Values use canonical tagged resource Value encoding.", info.Description)
+	require.Equal(t, "Values use canonical tagged resource Value encoding.", info.Description)
 	require.True(t, info.ReadOnly)
 	require.False(t, info.Destructive)
 	got := resourceGroupCatalogDescriptors("fixture", []ToolInfo{info})
@@ -328,7 +341,8 @@ func (*splitMetricReader) GetProvidersForResource(resourceType string) []hostmet
 }
 
 func TestMetricHandlersMergeWithoutDuplicateIDs(t *testing.T) {
-	metrics := metricHandler(&splitMetricReader{}, "fixture", "opaque/items")
+	metrics, leftOut := metricHandler(&splitMetricReader{}, "fixture", "opaque/items")
+	require.Zero(t, leftOut)
 	require.Len(t, metrics, 2)
 	require.Equal(t, "cpu", metrics[0].ID)
 	require.Equal(t, "memory", metrics[1].ID)

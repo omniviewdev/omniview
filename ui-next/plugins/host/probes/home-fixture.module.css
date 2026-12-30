@@ -1,7 +1,9 @@
-/* The island the page is drawn in, as the window has it: as high as the window, and the page scrolls inside it. */
+/* The island the page is drawn in, as the window has it: as high as the window, and the page fills it and scrolls inside itself (`PageHost.module.css`, `frame`). */
 @layer ov.shell {
   .page {
+    display: flex;
+    flex-direction: column;
     block-size: 100vh;
-    overflow: auto;
+    overflow: hidden;
   }
 }

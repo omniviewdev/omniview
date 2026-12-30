@@ -10,20 +10,101 @@ import { Create as $Create } from "@wailsio/runtime";
 import * as theme$0 from "../theme/models.js";
 
 /**
- * ConnectionExport limits exported operations to explicit resource patterns.
+ * AgentSpec lists the agent content a plugin ships, by explicit path relative to
+ * the bundle root. The paths are checked here; the files are checked by pkg/agent.
+ */
+export class AgentSpec {
+    /**
+     * Instructions is the one instructions file, agent/.../instructions.md.
+     */
+    "instructions"?: string;
+
+    /**
+     * Prompts are prompt files directly in agent/prompts/, named <name>.prompt.md.
+     */
+    "prompts"?: string[];
+
+    /**
+     * Skills are skill folders directly in agent/skills/.
+     */
+    "skills"?: string[];
+
+    /** Creates a new AgentSpec instance. */
+    constructor($$source: Partial<AgentSpec> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new AgentSpec instance from a string or object.
+     */
+    static createFrom($$source: any = {}): AgentSpec {
+        const $$createField1_0 = $$createType0;
+        const $$createField2_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("prompts" in $$parsedSource) {
+            $$parsedSource["prompts"] = $$createField1_0($$parsedSource["prompts"]);
+        }
+        if ("skills" in $$parsedSource) {
+            $$parsedSource["skills"] = $$createField2_0($$parsedSource["skills"]);
+        }
+        return new AgentSpec($$parsedSource as Partial<AgentSpec>);
+    }
+}
+
+/**
+ * ChecksSpec lists check pack files relative to the plugin bundle root.
+ */
+export class ChecksSpec {
+    "packs": string[];
+
+    /** Creates a new ChecksSpec instance. */
+    constructor($$source: Partial<ChecksSpec> = {}) {
+        if (!("packs" in $$source)) {
+            this["packs"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ChecksSpec instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ChecksSpec {
+        const $$createField0_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("packs" in $$parsedSource) {
+            $$parsedSource["packs"] = $$createField0_0($$parsedSource["packs"]);
+        }
+        return new ChecksSpec($$parsedSource as Partial<ChecksSpec>);
+    }
+}
+
+/**
+ * ConnectionExport limits exported operations to resource patterns. A pattern is a selector of package typeselect.
+ * "*" lends every type for catalog, get and enumerate, and never for update: an update needs a named type or group
+ * beside it in the same grant.
+ * 
+ * Operations and ResourceTypes are the first grant: each of its operations on each of its types. Grants adds further
+ * ones, and an operation of one grant never reaches a type of another. What grants hold of one type adds up.
+ * [ConnectionExport.AsGrants] and [ConnectionExport.Pairs] read both: a reader of what is lent uses them and not the
+ * fields. A host that does not know grants either refuses the manifest or reads the first grant alone, so it never
+ * lends more than the newer one means: keep in the first what an older host is to lend.
  */
 export class ConnectionExport {
-    "operations": string[];
-    "resource_types": string[];
+    "operations"?: string[];
+    "resource_types"?: string[];
+    "grants"?: RequirementGrant[];
+
+    /**
+     * Actions are the ids of this plugin's actions that a fix of a borrower's check may suggest, on an object of a
+     * type that is lent to it for update. The host runs one as this plugin's own action, on the person's yes. An
+     * export that names none opens none. Omniview 0.36.0 ignores the key.
+     */
+    "actions"?: string[];
 
     /** Creates a new ConnectionExport instance. */
     constructor($$source: Partial<ConnectionExport> = {}) {
-        if (!("operations" in $$source)) {
-            this["operations"] = [];
-        }
-        if (!("resource_types" in $$source)) {
-            this["resource_types"] = [];
-        }
 
         Object.assign(this, $$source);
     }
@@ -34,6 +115,8 @@ export class ConnectionExport {
     static createFrom($$source: any = {}): ConnectionExport {
         const $$createField0_0 = $$createType0;
         const $$createField1_0 = $$createType0;
+        const $$createField2_0 = $$createType2;
+        const $$createField3_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("operations" in $$parsedSource) {
             $$parsedSource["operations"] = $$createField0_0($$parsedSource["operations"]);
@@ -41,28 +124,38 @@ export class ConnectionExport {
         if ("resource_types" in $$parsedSource) {
             $$parsedSource["resource_types"] = $$createField1_0($$parsedSource["resource_types"]);
         }
+        if ("grants" in $$parsedSource) {
+            $$parsedSource["grants"] = $$createField2_0($$parsedSource["grants"]);
+        }
+        if ("actions" in $$parsedSource) {
+            $$parsedSource["actions"] = $$createField3_0($$parsedSource["actions"]);
+        }
         return new ConnectionExport($$parsedSource as Partial<ConnectionExport>);
     }
 }
 
 /**
- * ConnectionRequirement names one owner and the complete access a consumer needs.
+ * ConnectionRequirement names one owner and what a consumer needs of it: pairs of an operation and a resource type.
+ * It is written in one of two forms and never both. Operations and ResourceTypes are one grant: each of its
+ * operations on each of its types. Grants holds several, and an operation of one grant never reaches a type of
+ * another. [ConnectionRequirement.Pairs] and [ConnectionRequirement.Asks] read both forms: a reader of what is asked
+ * uses them and not the fields.
  */
 export class ConnectionRequirement {
     "plugin": string;
-    "operations": string[];
-    "resource_types": string[];
+    "operations"?: string[];
+    "resource_types"?: string[];
+    "grants"?: RequirementGrant[];
+
+    /**
+     * Optional says the plugin runs without this access: a refusal stops the offers that need it, not the plugin.
+     */
+    "optional"?: boolean;
 
     /** Creates a new ConnectionRequirement instance. */
     constructor($$source: Partial<ConnectionRequirement> = {}) {
         if (!("plugin" in $$source)) {
             this["plugin"] = "";
-        }
-        if (!("operations" in $$source)) {
-            this["operations"] = [];
-        }
-        if (!("resource_types" in $$source)) {
-            this["resource_types"] = [];
         }
 
         Object.assign(this, $$source);
@@ -74,12 +167,16 @@ export class ConnectionRequirement {
     static createFrom($$source: any = {}): ConnectionRequirement {
         const $$createField1_0 = $$createType0;
         const $$createField2_0 = $$createType0;
+        const $$createField3_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("operations" in $$parsedSource) {
             $$parsedSource["operations"] = $$createField1_0($$parsedSource["operations"]);
         }
         if ("resource_types" in $$parsedSource) {
             $$parsedSource["resource_types"] = $$createField2_0($$parsedSource["resource_types"]);
+        }
+        if ("grants" in $$parsedSource) {
+            $$parsedSource["grants"] = $$createField3_0($$parsedSource["grants"]);
         }
         return new ConnectionRequirement($$parsedSource as Partial<ConnectionRequirement>);
     }
@@ -101,7 +198,7 @@ export class ExportsSpec {
      * Creates a new ExportsSpec instance from a string or object.
      */
     static createFrom($$source: any = {}): ExportsSpec {
-        const $$createField0_0 = $$createType2;
+        const $$createField0_0 = $$createType4;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connections" in $$parsedSource) {
             $$parsedSource["connections"] = $$createField0_0($$parsedSource["connections"]);
@@ -139,54 +236,6 @@ export class PluginAuthor {
     static createFrom($$source: any = {}): PluginAuthor {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new PluginAuthor($$parsedSource as Partial<PluginAuthor>);
-    }
-}
-
-/**
- * PluginComponentArea selects the host surface where a resource component appears.
- */
-export enum PluginComponentArea {
-    /**
-     * The Go zero value for the underlying type of the enum.
-     */
-    $zero = "",
-
-    /**
-     * PluginComponentAreaEditor places a component in the resource editor.
-     */
-    PluginComponentAreaEditor = "EDITOR",
-
-    /**
-     * PluginComponentAreaSidebar places a component in the resource sidebar.
-     */
-    PluginComponentAreaSidebar = "SIDEBAR",
-};
-
-/**
- * PluginComponents declares frontend components associated with resource views.
- */
-export class PluginComponents {
-    "resource": PluginResourceComponent[];
-
-    /** Creates a new PluginComponents instance. */
-    constructor($$source: Partial<PluginComponents> = {}) {
-        if (!("resource" in $$source)) {
-            this["resource"] = [];
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new PluginComponents instance from a string or object.
-     */
-    static createFrom($$source: any = {}): PluginComponents {
-        const $$createField0_0 = $$createType4;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("resource" in $$parsedSource) {
-            $$parsedSource["resource"] = $$createField0_0($$parsedSource["resource"]);
-        }
-        return new PluginComponents($$parsedSource as Partial<PluginComponents>);
     }
 }
 
@@ -235,12 +284,8 @@ export class PluginMeta {
     "author"?: PluginAuthor | null;
     "maintainers": PluginMaintainer[];
     "tags": string[];
-    "dependencies": string[];
     "capabilities": string[];
     "accent": PluginTheme;
-    "components": PluginComponents;
-    "schema_version": number;
-    "sdk_protocol_version": number;
     "exports"?: ExportsSpec | null;
     "requires"?: RequiresSpec | null;
 
@@ -251,9 +296,27 @@ export class PluginMeta {
     "visuals"?: VisualsSpec | null;
 
     /**
+     * Checks lists declarative check packs evaluated by the host.
+     */
+    "checks"?: ChecksSpec | null;
+
+    /**
+     * Views lists the view files the plugin ships: the Overview of a type, written as data. It needs the views
+     * capability, and the capability needs it.
+     */
+    "views"?: ViewsSpec | null;
+
+    /**
      * Themes lists declarative appearance theme families, separate from Accent branding.
      */
     "themes"?: ThemesSpec | null;
+
+    /**
+     * Agent lists the instructions, prompts and skills the plugin ships for
+     * agents, by path under agent/. It needs the agent capability, and the
+     * capability needs it.
+     */
+    "agent"?: AgentSpec | null;
 
     /**
      * Roles declares plugin-owned colors that a window theme can override.
@@ -265,6 +328,18 @@ export class PluginMeta {
      * attestation may authorize isolated startup, never self-asserted YAML.
      */
     "state_isolation"?: StateIsolationProvenance | null;
+
+    /**
+     * Telemetry declares the backend's registry fragment and what the plugin's
+     * pages may record. The host drops page telemetry it does not declare.
+     */
+    "telemetry"?: TelemetrySpec | null;
+
+    /**
+     * MinIDEVersion is the oldest Omniview that runs the plugin, such as
+     * 0.37.0. A host that is older refuses to install or start it.
+     */
+    "min_ide_version"?: string;
 
     /** Creates a new PluginMeta instance. */
     constructor($$source: Partial<PluginMeta> = {}) {
@@ -304,23 +379,11 @@ export class PluginMeta {
         if (!("tags" in $$source)) {
             this["tags"] = [];
         }
-        if (!("dependencies" in $$source)) {
-            this["dependencies"] = [];
-        }
         if (!("capabilities" in $$source)) {
             this["capabilities"] = [];
         }
         if (!("accent" in $$source)) {
             this["accent"] = (new PluginTheme());
-        }
-        if (!("components" in $$source)) {
-            this["components"] = (new PluginComponents());
-        }
-        if (!("schema_version" in $$source)) {
-            this["schema_version"] = 0;
-        }
-        if (!("sdk_protocol_version" in $$source)) {
-            this["sdk_protocol_version"] = 0;
         }
 
         Object.assign(this, $$source);
@@ -334,15 +397,17 @@ export class PluginMeta {
         const $$createField11_0 = $$createType8;
         const $$createField12_0 = $$createType0;
         const $$createField13_0 = $$createType0;
-        const $$createField14_0 = $$createType0;
-        const $$createField15_0 = $$createType9;
-        const $$createField16_0 = $$createType10;
-        const $$createField19_0 = $$createType12;
-        const $$createField20_0 = $$createType14;
-        const $$createField21_0 = $$createType16;
-        const $$createField22_0 = $$createType18;
-        const $$createField23_0 = $$createType20;
-        const $$createField24_0 = $$createType22;
+        const $$createField14_0 = $$createType9;
+        const $$createField15_0 = $$createType11;
+        const $$createField16_0 = $$createType13;
+        const $$createField17_0 = $$createType15;
+        const $$createField18_0 = $$createType17;
+        const $$createField19_0 = $$createType19;
+        const $$createField20_0 = $$createType21;
+        const $$createField21_0 = $$createType23;
+        const $$createField22_0 = $$createType25;
+        const $$createField23_0 = $$createType27;
+        const $$createField24_0 = $$createType29;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("author" in $$parsedSource) {
             $$parsedSource["author"] = $$createField10_0($$parsedSource["author"]);
@@ -353,81 +418,43 @@ export class PluginMeta {
         if ("tags" in $$parsedSource) {
             $$parsedSource["tags"] = $$createField12_0($$parsedSource["tags"]);
         }
-        if ("dependencies" in $$parsedSource) {
-            $$parsedSource["dependencies"] = $$createField13_0($$parsedSource["dependencies"]);
-        }
         if ("capabilities" in $$parsedSource) {
-            $$parsedSource["capabilities"] = $$createField14_0($$parsedSource["capabilities"]);
+            $$parsedSource["capabilities"] = $$createField13_0($$parsedSource["capabilities"]);
         }
         if ("accent" in $$parsedSource) {
-            $$parsedSource["accent"] = $$createField15_0($$parsedSource["accent"]);
-        }
-        if ("components" in $$parsedSource) {
-            $$parsedSource["components"] = $$createField16_0($$parsedSource["components"]);
+            $$parsedSource["accent"] = $$createField14_0($$parsedSource["accent"]);
         }
         if ("exports" in $$parsedSource) {
-            $$parsedSource["exports"] = $$createField19_0($$parsedSource["exports"]);
+            $$parsedSource["exports"] = $$createField15_0($$parsedSource["exports"]);
         }
         if ("requires" in $$parsedSource) {
-            $$parsedSource["requires"] = $$createField20_0($$parsedSource["requires"]);
+            $$parsedSource["requires"] = $$createField16_0($$parsedSource["requires"]);
         }
         if ("visuals" in $$parsedSource) {
-            $$parsedSource["visuals"] = $$createField21_0($$parsedSource["visuals"]);
+            $$parsedSource["visuals"] = $$createField17_0($$parsedSource["visuals"]);
+        }
+        if ("checks" in $$parsedSource) {
+            $$parsedSource["checks"] = $$createField18_0($$parsedSource["checks"]);
+        }
+        if ("views" in $$parsedSource) {
+            $$parsedSource["views"] = $$createField19_0($$parsedSource["views"]);
         }
         if ("themes" in $$parsedSource) {
-            $$parsedSource["themes"] = $$createField22_0($$parsedSource["themes"]);
+            $$parsedSource["themes"] = $$createField20_0($$parsedSource["themes"]);
+        }
+        if ("agent" in $$parsedSource) {
+            $$parsedSource["agent"] = $$createField21_0($$parsedSource["agent"]);
         }
         if ("roles" in $$parsedSource) {
-            $$parsedSource["roles"] = $$createField23_0($$parsedSource["roles"]);
+            $$parsedSource["roles"] = $$createField22_0($$parsedSource["roles"]);
         }
         if ("state_isolation" in $$parsedSource) {
-            $$parsedSource["state_isolation"] = $$createField24_0($$parsedSource["state_isolation"]);
+            $$parsedSource["state_isolation"] = $$createField23_0($$parsedSource["state_isolation"]);
+        }
+        if ("telemetry" in $$parsedSource) {
+            $$parsedSource["telemetry"] = $$createField24_0($$parsedSource["telemetry"]);
         }
         return new PluginMeta($$parsedSource as Partial<PluginMeta>);
-    }
-}
-
-/**
- * PluginResourceComponent binds a named frontend extension to resource types and a host surface.
- */
-export class PluginResourceComponent {
-    "name": string;
-    "plugin": string;
-    "area": PluginComponentArea;
-    "resources": string[];
-    "extension": string;
-
-    /** Creates a new PluginResourceComponent instance. */
-    constructor($$source: Partial<PluginResourceComponent> = {}) {
-        if (!("name" in $$source)) {
-            this["name"] = "";
-        }
-        if (!("plugin" in $$source)) {
-            this["plugin"] = "";
-        }
-        if (!("area" in $$source)) {
-            this["area"] = PluginComponentArea.$zero;
-        }
-        if (!("resources" in $$source)) {
-            this["resources"] = [];
-        }
-        if (!("extension" in $$source)) {
-            this["extension"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new PluginResourceComponent instance from a string or object.
-     */
-    static createFrom($$source: any = {}): PluginResourceComponent {
-        const $$createField3_0 = $$createType0;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("resources" in $$parsedSource) {
-            $$parsedSource["resources"] = $$createField3_0($$parsedSource["resources"]);
-        }
-        return new PluginResourceComponent($$parsedSource as Partial<PluginResourceComponent>);
     }
 }
 
@@ -460,7 +487,7 @@ export class PluginTheme {
      * Creates a new PluginTheme instance from a string or object.
      */
     static createFrom($$source: any = {}): PluginTheme {
-        const $$createField0_0 = $$createType23;
+        const $$createField0_0 = $$createType30;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("colors" in $$parsedSource) {
             $$parsedSource["colors"] = $$createField0_0($$parsedSource["colors"]);
@@ -502,6 +529,42 @@ export class PluginThemeColors {
 }
 
 /**
+ * RequirementGrant asks each of its operations on each of its resource types.
+ */
+export class RequirementGrant {
+    "operations": string[];
+    "resource_types": string[];
+
+    /** Creates a new RequirementGrant instance. */
+    constructor($$source: Partial<RequirementGrant> = {}) {
+        if (!("operations" in $$source)) {
+            this["operations"] = [];
+        }
+        if (!("resource_types" in $$source)) {
+            this["resource_types"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new RequirementGrant instance from a string or object.
+     */
+    static createFrom($$source: any = {}): RequirementGrant {
+        const $$createField0_0 = $$createType0;
+        const $$createField1_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("operations" in $$parsedSource) {
+            $$parsedSource["operations"] = $$createField0_0($$parsedSource["operations"]);
+        }
+        if ("resource_types" in $$parsedSource) {
+            $$parsedSource["resource_types"] = $$createField1_0($$parsedSource["resource_types"]);
+        }
+        return new RequirementGrant($$parsedSource as Partial<RequirementGrant>);
+    }
+}
+
+/**
  * RequiresSpec declares services this plugin needs from installed owners.
  */
 export class RequiresSpec {
@@ -520,7 +583,7 @@ export class RequiresSpec {
      * Creates a new RequiresSpec instance from a string or object.
      */
     static createFrom($$source: any = {}): RequiresSpec {
-        const $$createField0_0 = $$createType25;
+        const $$createField0_0 = $$createType32;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connections" in $$parsedSource) {
             $$parsedSource["connections"] = $$createField0_0($$parsedSource["connections"]);
@@ -585,6 +648,41 @@ export class StateIsolationProvenance {
 }
 
 /**
+ * TelemetrySpec declares a plugin's telemetry: the registry fragment its
+ * backend records under, and the spans, metrics and events its pages may record.
+ */
+export class TelemetrySpec {
+    /**
+     * Registry is the path of the backend's registry fragment, relative to the plugin root.
+     */
+    "registry"?: string;
+
+    /**
+     * UI declares what the plugin's pages may record. The host names each
+     * plugin.<id>.<name> and drops anything undeclared.
+     */
+    "ui"?: UITelemetrySpec | null;
+
+    /** Creates a new TelemetrySpec instance. */
+    constructor($$source: Partial<TelemetrySpec> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TelemetrySpec instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TelemetrySpec {
+        const $$createField1_0 = $$createType34;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("ui" in $$parsedSource) {
+            $$parsedSource["ui"] = $$createField1_0($$parsedSource["ui"]);
+        }
+        return new TelemetrySpec($$parsedSource as Partial<TelemetrySpec>);
+    }
+}
+
+/**
  * ThemesSpec lists theme family file paths relative to the plugin bundle root.
  */
 export const ThemesSpec = theme$0.ThemesSpec;
@@ -593,6 +691,250 @@ export const ThemesSpec = theme$0.ThemesSpec;
  * ThemesSpec lists theme family file paths relative to the plugin bundle root.
  */
 export type ThemesSpec = theme$0.ThemesSpec;
+
+/**
+ * UIAttributeSpec declares one attribute. Key is the recorded key and starts
+ * with "plugin.". An enum lists its Values; an int gives Min and Max.
+ */
+export class UIAttributeSpec {
+    "key": string;
+    "type": UIAttributeType;
+    "values"?: string[];
+    "min"?: number | null;
+    "max"?: number | null;
+
+    /** Creates a new UIAttributeSpec instance. */
+    constructor($$source: Partial<UIAttributeSpec> = {}) {
+        if (!("key" in $$source)) {
+            this["key"] = "";
+        }
+        if (!("type" in $$source)) {
+            this["type"] = UIAttributeType.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new UIAttributeSpec instance from a string or object.
+     */
+    static createFrom($$source: any = {}): UIAttributeSpec {
+        const $$createField2_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("values" in $$parsedSource) {
+            $$parsedSource["values"] = $$createField2_0($$parsedSource["values"]);
+        }
+        return new UIAttributeSpec($$parsedSource as Partial<UIAttributeSpec>);
+    }
+}
+
+/**
+ * UIAttributeType is the type of a declared attribute. There is no free string
+ * type: text a plugin passes never becomes telemetry.
+ */
+export enum UIAttributeType {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * UIAttributeEnum accepts one of the declared values.
+     */
+    UIAttributeEnum = "enum",
+
+    /**
+     * UIAttributeInt accepts an integer from min to max, inclusive.
+     */
+    UIAttributeInt = "int",
+
+    /**
+     * UIAttributeBool accepts true or false.
+     */
+    UIAttributeBool = "bool",
+};
+
+/**
+ * UIEventSpec declares one event name and the attributes it may carry.
+ */
+export class UIEventSpec {
+    "name": string;
+    "attributes"?: UIAttributeSpec[];
+
+    /** Creates a new UIEventSpec instance. */
+    constructor($$source: Partial<UIEventSpec> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new UIEventSpec instance from a string or object.
+     */
+    static createFrom($$source: any = {}): UIEventSpec {
+        const $$createField1_0 = $$createType36;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("attributes" in $$parsedSource) {
+            $$parsedSource["attributes"] = $$createField1_0($$parsedSource["attributes"]);
+        }
+        return new UIEventSpec($$parsedSource as Partial<UIEventSpec>);
+    }
+}
+
+/**
+ * UIInstrument is the kind of a metric a plugin page records.
+ */
+export enum UIInstrument {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * UIInstrumentCounter is a monotonic sum.
+     */
+    UIInstrumentCounter = "counter",
+
+    /**
+     * UIInstrumentHistogram is a distribution aggregated in the page.
+     */
+    UIInstrumentHistogram = "histogram",
+};
+
+/**
+ * UIMetricSpec declares one metric. Unit is a short UCUM unit; empty means "1".
+ * Bounds are a histogram's explicit bucket bounds; empty leaves them to the host.
+ */
+export class UIMetricSpec {
+    "name": string;
+    "instrument": UIInstrument;
+    "unit"?: string;
+    "bounds"?: number[];
+    "attributes"?: UIAttributeSpec[];
+
+    /** Creates a new UIMetricSpec instance. */
+    constructor($$source: Partial<UIMetricSpec> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("instrument" in $$source)) {
+            this["instrument"] = UIInstrument.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new UIMetricSpec instance from a string or object.
+     */
+    static createFrom($$source: any = {}): UIMetricSpec {
+        const $$createField3_0 = $$createType37;
+        const $$createField4_0 = $$createType36;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("bounds" in $$parsedSource) {
+            $$parsedSource["bounds"] = $$createField3_0($$parsedSource["bounds"]);
+        }
+        if ("attributes" in $$parsedSource) {
+            $$parsedSource["attributes"] = $$createField4_0($$parsedSource["attributes"]);
+        }
+        return new UIMetricSpec($$parsedSource as Partial<UIMetricSpec>);
+    }
+}
+
+/**
+ * UISpanSpec declares one span name and the attributes it may carry.
+ */
+export class UISpanSpec {
+    "name": string;
+    "attributes"?: UIAttributeSpec[];
+
+    /** Creates a new UISpanSpec instance. */
+    constructor($$source: Partial<UISpanSpec> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new UISpanSpec instance from a string or object.
+     */
+    static createFrom($$source: any = {}): UISpanSpec {
+        const $$createField1_0 = $$createType36;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("attributes" in $$parsedSource) {
+            $$parsedSource["attributes"] = $$createField1_0($$parsedSource["attributes"]);
+        }
+        return new UISpanSpec($$parsedSource as Partial<UISpanSpec>);
+    }
+}
+
+/**
+ * UITelemetrySpec lists the spans, metrics and events a plugin page may record.
+ * Names are relative: the host prepends "plugin.<id>.".
+ */
+export class UITelemetrySpec {
+    "spans"?: UISpanSpec[];
+    "metrics"?: UIMetricSpec[];
+    "events"?: UIEventSpec[];
+
+    /** Creates a new UITelemetrySpec instance. */
+    constructor($$source: Partial<UITelemetrySpec> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new UITelemetrySpec instance from a string or object.
+     */
+    static createFrom($$source: any = {}): UITelemetrySpec {
+        const $$createField0_0 = $$createType39;
+        const $$createField1_0 = $$createType41;
+        const $$createField2_0 = $$createType43;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("spans" in $$parsedSource) {
+            $$parsedSource["spans"] = $$createField0_0($$parsedSource["spans"]);
+        }
+        if ("metrics" in $$parsedSource) {
+            $$parsedSource["metrics"] = $$createField1_0($$parsedSource["metrics"]);
+        }
+        if ("events" in $$parsedSource) {
+            $$parsedSource["events"] = $$createField2_0($$parsedSource["events"]);
+        }
+        return new UITelemetrySpec($$parsedSource as Partial<UITelemetrySpec>);
+    }
+}
+
+/**
+ * ViewsSpec lists view files relative to the plugin bundle root.
+ */
+export class ViewsSpec {
+    "files": string[];
+
+    /** Creates a new ViewsSpec instance. */
+    constructor($$source: Partial<ViewsSpec> = {}) {
+        if (!("files" in $$source)) {
+            this["files"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ViewsSpec instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ViewsSpec {
+        const $$createField0_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("files" in $$parsedSource) {
+            $$parsedSource["files"] = $$createField0_0($$parsedSource["files"]);
+        }
+        return new ViewsSpec($$parsedSource as Partial<ViewsSpec>);
+    }
+}
 
 /**
  * VisualsSpec lists the declarative visual packs a plugin ships. Each entry is
@@ -622,28 +964,46 @@ export class VisualsSpec {
 
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
-const $$createType1 = ConnectionExport.createFrom;
-const $$createType2 = $Create.Nullable($$createType1);
-const $$createType3 = PluginResourceComponent.createFrom;
-const $$createType4 = $Create.Array($$createType3);
+const $$createType1 = RequirementGrant.createFrom;
+const $$createType2 = $Create.Array($$createType1);
+const $$createType3 = ConnectionExport.createFrom;
+const $$createType4 = $Create.Nullable($$createType3);
 const $$createType5 = PluginAuthor.createFrom;
 const $$createType6 = $Create.Nullable($$createType5);
 const $$createType7 = PluginMaintainer.createFrom;
 const $$createType8 = $Create.Array($$createType7);
 const $$createType9 = PluginTheme.createFrom;
-const $$createType10 = PluginComponents.createFrom;
-const $$createType11 = ExportsSpec.createFrom;
-const $$createType12 = $Create.Nullable($$createType11);
-const $$createType13 = RequiresSpec.createFrom;
-const $$createType14 = $Create.Nullable($$createType13);
-const $$createType15 = VisualsSpec.createFrom;
-const $$createType16 = $Create.Nullable($$createType15);
-const $$createType17 = theme$0.ThemesSpec.createFrom;
-const $$createType18 = $Create.Nullable($$createType17);
-const $$createType19 = theme$0.PluginRole.createFrom;
-const $$createType20 = $Create.Array($$createType19);
-const $$createType21 = StateIsolationProvenance.createFrom;
-const $$createType22 = $Create.Nullable($$createType21);
-const $$createType23 = PluginThemeColors.createFrom;
-const $$createType24 = ConnectionRequirement.createFrom;
+const $$createType10 = ExportsSpec.createFrom;
+const $$createType11 = $Create.Nullable($$createType10);
+const $$createType12 = RequiresSpec.createFrom;
+const $$createType13 = $Create.Nullable($$createType12);
+const $$createType14 = VisualsSpec.createFrom;
+const $$createType15 = $Create.Nullable($$createType14);
+const $$createType16 = ChecksSpec.createFrom;
+const $$createType17 = $Create.Nullable($$createType16);
+const $$createType18 = ViewsSpec.createFrom;
+const $$createType19 = $Create.Nullable($$createType18);
+const $$createType20 = theme$0.ThemesSpec.createFrom;
+const $$createType21 = $Create.Nullable($$createType20);
+const $$createType22 = AgentSpec.createFrom;
+const $$createType23 = $Create.Nullable($$createType22);
+const $$createType24 = theme$0.PluginRole.createFrom;
 const $$createType25 = $Create.Array($$createType24);
+const $$createType26 = StateIsolationProvenance.createFrom;
+const $$createType27 = $Create.Nullable($$createType26);
+const $$createType28 = TelemetrySpec.createFrom;
+const $$createType29 = $Create.Nullable($$createType28);
+const $$createType30 = PluginThemeColors.createFrom;
+const $$createType31 = ConnectionRequirement.createFrom;
+const $$createType32 = $Create.Array($$createType31);
+const $$createType33 = UITelemetrySpec.createFrom;
+const $$createType34 = $Create.Nullable($$createType33);
+const $$createType35 = UIAttributeSpec.createFrom;
+const $$createType36 = $Create.Array($$createType35);
+const $$createType37 = $Create.Array($Create.Any);
+const $$createType38 = UISpanSpec.createFrom;
+const $$createType39 = $Create.Array($$createType38);
+const $$createType40 = UIMetricSpec.createFrom;
+const $$createType41 = $Create.Array($$createType40);
+const $$createType42 = UIEventSpec.createFrom;
+const $$createType43 = $Create.Array($$createType42);

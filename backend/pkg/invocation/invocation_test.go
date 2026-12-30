@@ -8,6 +8,38 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 )
 
+// A request carried onto another context is of its call: once the call has ended it admits nothing, while the context it was carried to lives on for others.
+func TestACarriedRequestAdmitsNothingOnceItsCallEnds(t *testing.T) {
+	boundary := NewBoundary(AuthorizeFunc(func(Principal, string, Target) error { return nil }))
+	call, end := context.WithCancel(ForAgent("session").Context(t.Context()))
+	defer end()
+	admitted, err := boundary.Admit(call, "read", Target{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	carried, ok := Carry(t.Context(), admitted)
+	if !ok {
+		t.Fatal("the admitted request was not carried")
+	}
+	if _, err = boundary.Admit(carried, "read", Target{}); err != nil {
+		t.Fatalf("a live call's request: %v", err)
+	}
+
+	end()
+	if _, err = boundary.Admit(carried, "read", Target{}); err == nil {
+		t.Fatal("an ended call's request was admitted")
+	}
+	if Recheck(carried) == nil {
+		t.Fatal("an ended call's request passed a recheck")
+	}
+	if request, _ := FromContext(carried); request.OwnedBy(carried) {
+		t.Fatal("an ended call's request is still owned")
+	}
+	if _, err = boundary.Admit(ForAgent("session").Context(carried), "read", Target{}); err != nil {
+		t.Fatalf("a principal that replaces the carried one is asked for itself: %v", err)
+	}
+}
+
 func TestAdmissionRejectsUnissuedContextBeforeAuthorizer(t *testing.T) {
 	called := false
 	boundary := NewBoundary(AuthorizeFunc(func(Principal, string, Target) error { called = true; return nil }))

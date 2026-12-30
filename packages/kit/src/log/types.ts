@@ -1,7 +1,7 @@
 // The log view's vocabulary: what it reads from a feed, and what it keeps.
 //
 // The feed is a STRUCTURAL type. The kit knows nothing of the runtime or the host (design D2.3): `LogFeed` is the smallest shape the view needs, written
-// to match the store that `openLogSession` returns in `@omniviewdev/runtime/ui/v2` (docs/ui-next/status/LOGS-MS.md): that session satisfies it as it is,
+// to match the store that `openLogSession` returns in `@omniviewdev/runtime/ui/v2`: that session satisfies it as it is,
 // and the host proves it with `satisfies LogFeed` where it hands one over. A change to either side that breaks the match is a type error there.
 //
 // What the view does with a feed that follows several sources, in a few words (components/LogView/README.md has the rest). It does not show arrival order: it holds what it reads for 150 ms and shows it in the order of the lines'
@@ -11,7 +11,10 @@
 
 import type { VisualRef } from '../shared/visualRef';
 
-/** How serious a line is, as a feed says it. A feed may give none (the backend sets none today): the view then detects one from the text. */
+/**
+ * How serious a line is, as a feed says it: the six steps of the severity scale (`SEVERITIES`), in logs' own words, so a feed's `warn` is the scale's `warning`. A feed may give none (the backend sets none today): the
+ * view then detects one from the text.
+ */
 export type LogFeedLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal';
 
 /**
@@ -32,6 +35,10 @@ export type LogFeedLine = {
   readonly source: string;
   /** When the line was written, as the RFC 3339 text the backend sent; '' when it has no time for it. */
   readonly timestamp: string;
+  /**
+   * When the line was written, in microseconds since the Unix epoch, from a feed that has the number. It is then what the view orders the line by and what its clock says, and `timestamp` may be ''. Absent: the view reads `timestamp`.
+   */
+  readonly atUs?: number | undefined;
   /** The line as it was written, with its ANSI escapes. */
   readonly text: string;
   /** The level the source gave the line; undefined when it gave none. */
@@ -81,7 +88,16 @@ export type LogFeedCause = {
  * What a source is doing, as a feed says it. `waiting` is selected and held back by a limit, `pending` is not openable yet, `available` is known and not selected. A source that is `available` is in the feed's
  * catalog and not one of the log's sources: the view does not count it (no Source column, no hold, no hue) until its state moves on or a line names it.
  */
-export type LogFeedSourceState = 'available' | 'waiting' | 'pending' | 'connecting' | 'streaming' | 'reconnecting' | 'ended' | 'failed' | 'removed';
+export type LogFeedSourceState =
+  | 'available'
+  | 'waiting'
+  | 'pending'
+  | 'connecting'
+  | 'streaming'
+  | 'reconnecting'
+  | 'ended'
+  | 'failed'
+  | 'removed';
 
 /**
  * Where a source stands in the replay of the lines it already held when its stream opened, as its producer says it: `replaying` until it says the replay is over, `live` from then on, `unknown` when it
@@ -136,6 +152,10 @@ export type LogFeedSnapshot = {
   /** Why the feed failed; undefined unless `state` is `failed`. */
   readonly cause: LogFeedCause | undefined;
   /**
+   * True once, and for good, what the feed gave may no longer be shown: access to it ended. A view lets go of every line, the names of its sources and every copy it handed out, at once and without a frame. A feed that says it holds nothing of its own any more.
+   */
+  readonly revoked?: boolean | undefined;
+  /**
    * The sources the feed has heard of, in the order it heard of them. A feed that follows several lists them here, so the view has the column before a second source speaks; a feed that lists none is
    * read from its lines. The runtime's session lists them (`LogSessionSnapshot.sources`), and what it lists satisfies this as it is. A source that is started is listed as `replaying` (`LogFeedSource.replay`) no later
    * than its first line, so that the view's first screen waits for it; the listing it sees when the first lines are taken in is the one that decides.
@@ -184,8 +204,8 @@ export type LogFeed = {
   readonly resume: () => void;
 };
 
-/** The levels the view tells apart. A feed's `fatal` is an `error` here. */
-export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error';
+/** The levels the view tells apart: the six a feed says, each with a glyph, a word and a tone of its own (`log/level.ts`). A line that says none is read from its text, and counts as `info` for the level filter. */
+export type LogLevel = LogFeedLevel;
 
 /**
  * Which clock a log shows its lines' times in: `local`, the viewer's own, or `utc`. The mock shows local time and offers UTC as a display option (shell-panel.js 1572 `ts: 'local'`, 2666 the Timestamps option);
@@ -214,6 +234,7 @@ export type LineEntry = {
   readonly seq: number;
   readonly source: string;
   readonly timestamp: string;
+  readonly atUs?: number | undefined;
   /** The text with its escapes removed: what the view searches, copies and measures. */
   readonly text: string;
   readonly level: LogLevel | undefined;
@@ -226,11 +247,7 @@ export type LineEntry = {
 };
 
 /** Lines the feed dropped between two batches: a marker where they would have been. */
-export type GapEntry = {
-  readonly kind: 'gap';
-  readonly n: number;
-  readonly dropped: number;
-};
+export type GapEntry = { readonly kind: 'gap'; readonly n: number; readonly dropped: number };
 
 /** A row that says something of the log and is no line of it: a source joined after the log began, and its replay follows as one block. It goes with its source when the source is hidden. */
 export type MarkerEntry = {

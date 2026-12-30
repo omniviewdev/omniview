@@ -2,26 +2,23 @@
 // checks (package check of the plugin SDK) and the objects they apply to, and
 // says for each pair whether the check fires, clears or cannot tell, and why.
 // It has no window, no Wails service and no plugin call. It imports the
-// standard library, cel-go, the SDK, the schema catalog and the CEL profile of
-// the host (TestChecksImportBoundary), and nothing else.
+// standard library, the SDK and the resource catalog of the host
+// (internal/repolayout/import_boundaries_test.go), and nothing else.
 //
-// # What the package holds so far
+// # What the package holds
 //
-// Three parts that meet in Subject and Evaluation: the first evaluates one
-// subject, the second keeps what the evaluations decided, and the engine, the
+// Three parts that meet in Subject and eval.Evaluation: the first compiles and
+// evaluates, the second keeps what the evaluations decided, and the engine, the
 // third, decides what to evaluate and when, and under which budgets.
 //
-// The first part loads, compiles and evaluates:
+// The first part is package check/eval of the plugin SDK, which the SDK's check
+// harness runs too. It says what a check reads and what an evaluation gives:
 //
-//   - A library loads packs. Each check becomes a compiled check or a LoadError
-//     that names the check and the field, and a load error never stops the other
-//     checks of its pack.
-//   - A check compiles to CEL programs under the one profile of package
-//     celprofile (the check predicate profile is that profile plus the variables
-//     below), once for each check and schema revision. The programs are cached
-//     by the content key of the schema environment of package celtypes.
-//   - A binding offers one subject to the checks evaluated on it. It converts
-//     each fact and the body to CEL values at most once for all of them.
+//   - A library loads packs. A check that cannot be loaded is a check.Issue
+//     that names it and the field, and never stops the other checks of its pack.
+//   - A check compiles to CEL programs once for the content keys of the facts and
+//     the body of a type. A check that reads a fact the type does not declare has
+//     no program for it: it judges none of its objects, and the coverage says so.
 //   - An evaluation ends in a check.Result: fire, clear or unknown, with a
 //     check.Reason from the closed set when it is unknown.
 //
@@ -64,7 +61,8 @@
 //     that spends it skips the rest of the pass.
 //   - A check that breaks a budget three times in ten minutes, or that holds more
 //     than MaxOpenFindings findings on a connection, is quarantined for that
-//     connection until Reenable.
+//     connection until Reenable. So is every check of a plugin whose live
+//     findings on a connection the store has no room for (MaxPluginFindings).
 //   - Nothing runs while nothing changes. The only timers are one for the end of
 //     the next suppression and one for the next step of a check that reads the
 //     clock, folded into one, armed on the injected clock.
@@ -79,8 +77,9 @@
 // stale in the same way, and a complete list of a population that no longer
 // names a subject resolves the findings on it. A resolved finding that fires
 // again reopens with its id and its history, for as long as the store keeps it
-// (Retention, by the injected clock). A suppression marks the findings it
-// covers, and lifts that when it ends.
+// (Retention, by the injected clock, and no more than MaxResolved of a
+// connection). A resolved finding keeps no evidence.
+// A suppression marks the findings it covers, and lifts that when it ends.
 //
 // A *Finding that the store gives out never changes: a change makes a new value,
 // so a Snapshot and a Transition hold findings without a lock. The store tells
@@ -107,13 +106,18 @@
 //   - now is the clock, rounded down to the step in Check.Clock. It is there only
 //     for a check that sets Clock.
 //
+// A check may also declare bindings, which are values about the subject that the host has and the object does not hold.
+// The Bindings port answers them from memory, and a check loads only when the port answers every kind it declares; with
+// no port, no check that declares one loads. Engine.Reads is what the running checks ask for, and Engine.Rejudge judges
+// them again when the adapter has a new answer.
+//
 // # The engine
 //
 // A subject, the connection it was observed through and the checks that target its
 // type are all the engine needs to judge it. Which checks judge it again after a
-// change is a matter of what the check reads: a check that reads facts when the
-// facts changed (the version of the subject), a check that needs the body when the
-// body revision did, and a check that reads neither only when the subject is new.
+// change is a matter of what the check reads: a check that reads facts or declares
+// a binding when the facts changed (the version of the subject), a check that needs
+// the body when the body revision did, and any other only when the subject is new.
 // A check that begins with a test of one fact against texts, or of its presence,
 // is decided without CEL for a subject that fails the test: the facts prefilter.
 //

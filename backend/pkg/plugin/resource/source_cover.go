@@ -9,8 +9,8 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// Only the requesting window's own list can serve a reader. A finite query reads the rows of a list that the caller holds open, and the detail page of a Pod
-// reads the one Pod that the list beside it holds: the plugin is asked once, for the wider read, and not again for the narrower one.
+// The plugin is asked once, for the wider read, and not again for a narrower one. A finite query reads the rows of a list that its own window holds open (attachCover). A view of a list that
+// its reader narrows, and the page of one object, read any list of their audience that the host may show the reader whole (joinWider).
 //
 // A session covers a reader when it is of the same plugin, audience and plugin generation, reads the same representation under the same binding epoch, and reads a target that
 // contains the reader's: the same route, provider, authority and type, and a scope that holds every row of the reader's. Only identity dimensions are compared by what they hold,
@@ -20,7 +20,8 @@ import (
 
 // sourceCover is what a session must read to serve a reader.
 type sourceCover struct {
-	pluginID   string
+	pluginID string
+	// window is the window whose own list serves the reader, and empty for a list of any reader.
 	window     string
 	audience   access.Audience
 	generation *pluginState
@@ -28,45 +29,48 @@ type sourceCover struct {
 	binding sourceBinding
 	// target is the reader's own target.
 	target resourcev2.ReadTarget
-	// live asks for a session that follows its source: a reader that is fed with the changes of its cover needs one. A reader that reads once takes any session that has read its
-	// snapshot.
-	live bool
-	// exact asks for a snapshot that a finite query may evaluate: complete, taken at one point in time, and small enough to scan.
+	// exact asks for a snapshot that a finite query may evaluate: complete, taken at one point in time, and small enough to scan. It may be of a session that read its source once. Any
+	// other reader is fed with the changes of its cover, and needs a session that follows its source.
 	exact bool
+	// names asks only for what identifies a row, which is the same in every representation.
+	names bool
 }
 
 // fits says that the target of a session contains the target of the reader.
 func (w sourceCover) fits(have resourcev2.ReadTarget) bool {
 	want := w.target
 	return have.Route == want.Route && have.Provider == want.Provider && have.Authority == want.Authority && have.Type == want.Type &&
-		have.Representation == want.Representation && scopeCovers(have.Scope, want.Scope, w.binding.Descriptor.IdentityDimensions)
+		(w.names || have.Representation == want.Representation) && scopeCovers(have.Scope, want.Scope, w.binding.Descriptor.IdentityDimensions)
 }
 
 // coverCandidates are the sessions that might cover the reader, the one whose scope is the reader's own first. It takes the coordinator's lock, and the sessions it returns are
 // checked again under their own (coverUsableLocked), since a candidate may have gone by then.
-func (sc *sourceCoordinator) coverCandidates(want sourceCover, exclude *sourceSession) []*sourceSession {
+func (sc *sourceCoordinator) coverCandidates(want sourceCover) []*sourceSession {
 	sc.mu.Lock()
 	defer sc.mu.Unlock()
 	var found []*sourceSession
 	for _, s := range sc.sessions {
-		if s == exclude || s.object != nil || s.pluginID != want.pluginID || s.audience.String() != want.audience.String() ||
-			s.pluginGeneration != want.generation || !s.canCoverWindowLocked(want.window) || !want.fits(s.target) {
+		if s.object != nil || s.pluginID != want.pluginID || s.audience.String() != want.audience.String() ||
+			s.pluginGeneration != want.generation || want.window != "" && !s.canCoverWindowLocked(want.window) || !want.fits(s.target) {
 			continue
 		}
 		found = append(found, s)
 	}
-	slices.SortFunc(found, func(a, b *sourceSession) int {
-		exactA, exactB := scopeSame(a.target.Scope, want.target.Scope), scopeSame(b.target.Scope, want.target.Scope)
-		switch {
-		case exactA && !exactB:
-			return -1
-		case exactB && !exactA:
-			return 1
-		default:
-			return strings.Compare(a.key, b.key)
-		}
-	})
+	slices.SortFunc(found, want.compare)
 	return found
+}
+
+// compare orders the sessions that cover the reader: the one whose scope is the reader's own first, and then by their keys.
+func (w sourceCover) compare(a, b *sourceSession) int {
+	exactA, exactB := scopeSame(a.target.Scope, w.target.Scope), scopeSame(b.target.Scope, w.target.Scope)
+	switch {
+	case exactA && !exactB:
+		return -1
+	case exactB && !exactA:
+		return 1
+	default:
+		return strings.Compare(a.key, b.key)
+	}
 }
 
 // A live snapshot includes all the changes since its boundary. A missing
@@ -80,7 +84,7 @@ func exactSourceState(state, continuity string) bool {
 // both the view count and the action refresh claim.
 func (s *sourceSession) canCoverWindowLocked(window string) bool {
 	held := s.ownerSet()[window]
-	return held.window && held.views > 0 && !s.runQueued && s.runTimer == nil && len(s.runKeys) == 0
+	return held.window && held.views > 0 && !s.runQueued && s.runOwedFrom.IsZero() && len(s.runBatches) == 0
 }
 
 // coverUsableLocked says that the session can serve the reader now: it holds a snapshot, has not failed, reads under the reader's binding, and follows its source or has read it
@@ -97,22 +101,18 @@ func (sc *sourceCoordinator) coverUsableLocked(s *sourceSession, want sourceCove
 // coverCurrentLocked checks ownership, continuity and the admitted binding under
 // the session and coordinator locks. The reader is responsible for its scan limit.
 func (sc *sourceCoordinator) coverCurrentLocked(s *sourceSession, want sourceCover) bool {
-	if s.lingering != nil || !s.canCoverWindowLocked(want.window) {
+	if want.window != "" && (s.idle.Load() != 0 || !s.canCoverWindowLocked(want.window)) {
 		return false
 	}
 	if s.closed || s.object != nil || !s.hasSnapshot || s.readFailureCode != "" || s.readBindingRetired || s.pluginGeneration != want.generation {
 		return false
 	}
 	binding, ok := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
-	if !ok || binding.Representation != want.binding.Representation || binding.Epoch != want.binding.Epoch {
+	if !ok || !want.names && binding.Representation != want.binding.Representation || binding.Epoch != want.binding.Epoch {
 		return false
 	}
 	state := s.status.State
-	synced := state == sourceStateFollowing || state == sourceStateFinished
-	if want.live {
-		synced = state == sourceStateFollowing && s.mode == resourcev2.SourceModeSnapshotAndUpdates
-	}
-	if !synced {
+	if !want.exact && (state != sourceStateFollowing || s.mode != resourcev2.SourceModeSnapshotAndUpdates) {
 		return false
 	}
 	if want.exact {
@@ -128,7 +128,7 @@ func (sc *sourceCoordinator) coverCurrentLocked(s *sourceSession, want sourceCov
 // attachCover makes the interest read a session that covers it, and reports whether one did. The interest reads the session as it joins a session of its own key: the session's
 // lock is taken before the coordinator's, the cover is checked again under both, and nothing is asked of the plugin.
 func (sc *sourceCoordinator) attachCover(opctx context.Context, interest *sourceInterest, want sourceCover) bool {
-	for _, s := range sc.coverCandidates(want, nil) {
+	for _, s := range sc.coverCandidates(want) {
 		s.mu.Lock()
 		sc.mu.Lock()
 		attached := sc.sessions[s.key] == s && sc.checkOpeningLocked(opctx, interest, s.pluginID, want.generation) == nil && sc.coverUsableLocked(s, want)
@@ -143,6 +143,106 @@ func (sc *sourceCoordinator) attachCover(opctx context.Context, interest *source
 		}
 	}
 	return false
+}
+
+// joinWider makes the interest read a session that follows more than the reader asks for, and reports whether one did: nothing is asked of the plugin, and the reader's view tells it the
+// rows it asked for. The host is asked first whether it may show the reader all that the session reads, as it asks at every frame. A reader that it may not, reads a session of its own.
+// An object is read so only while the session holds it. Whether an object that a list lacks exists is a question for the plugin.
+// The same holds for the rows that a list names by their IDs (namedRowKeys): each is held, or the reader has a session of its own.
+func (sc *sourceCoordinator) joinWider(opctx context.Context, interest *sourceInterest, want sourceCover, object *sourceObject, named map[string]struct{}) (bool, error) {
+	for _, s := range sc.coverCandidates(want) {
+		s.mu.Lock()
+		sc.mu.Lock()
+		whole := s.holdsWholeLocked()
+		if object != nil {
+			whole = whole && s.members[object.key].header != nil
+		}
+		whole = whole && s.holdsRowsLocked(named)
+		key, target, usable := s.key, s.target, whole && sc.coverUsableLocked(s, want)
+		sc.mu.Unlock()
+		s.mu.Unlock()
+		if !usable || object == nil && named == nil && scopeSame(target.Scope, want.target.Scope) || s.admitReader(context.WithoutCancel(interest.ctx), observedWatchOperation, target) != nil {
+			continue
+		}
+		// The interest is the session's from the join on, and what reads the interests of a session finds the part there.
+		interest.part = &sourcePart{scope: want.target.Scope, named: named, object: object}
+		if joined, err := sc.joinSession(opctx, s, key, interest, want.binding); joined || err != nil {
+			return joined, err
+		}
+		interest.part = nil
+	}
+	return false, nil
+}
+
+// holdsWholeLocked says that the session is the one that readers of its key join, and that its source told every row it has: a list that says that rows are missing may miss those that a
+// reader asks for. The caller holds the session's lock and the coordinator's.
+func (s *sourceSession) holdsWholeLocked() bool {
+	return !s.superseded && s.provenance != nil && s.provenance.coverage.Enumeration == resourcev2.EnumerationExhausted
+}
+
+// holdsRowsLocked says that the session holds every one of the rows. The caller holds the session's lock.
+func (s *sourceSession) holdsRowsLocked(keys map[string]struct{}) bool {
+	for key := range keys {
+		if s.members[key].header == nil {
+			return false
+		}
+	}
+	return true
+}
+
+// namedIDs are the IDs that the scope names on the dimension that selects the ID of a row (Dimension.SelectsID), and nil where it names none. The plugin is to read those rows and no other, and
+// the host tells no other, whatever the plugin or a wider list answers.
+func namedIDs(scope resourcev2.QueryScope, descriptor *resourcev2.ResourceType) []string {
+	at := slices.IndexFunc(descriptor.QueryDimensions, func(d resourcev2.Dimension) bool { return d.SelectsID })
+	if at < 0 {
+		return nil
+	}
+	if ids := scopeConstraintOf(scope, descriptor.QueryDimensions[at].Name); ids != nil && ids.Match == resourcev2.ScopeOneOf && ids.Values != nil {
+		return *ids.Values
+	}
+	return nil
+}
+
+// namedRowKeys are the keys of the rows that the target names by their IDs within one value of every identity dimension, and nil for a target that names no such rows. A key holds the
+// provider and the authority of the target.
+func namedRowKeys(target resourcev2.ReadTarget, descriptor *resourcev2.ResourceType) map[string]struct{} {
+	ids := namedIDs(target.Scope, descriptor)
+	if len(ids) == 0 {
+		return nil
+	}
+	// Every other dimension is of the same words for each name, so the target of the first says whether the scope names rows.
+	first := target
+	first.Scope = slices.Clone(target.Scope)
+	for _, dimension := range descriptor.QueryDimensions {
+		if dimension.SelectsID {
+			scopeConstraintOf(first.Scope, dimension.Name).Values = &[]string{ids[0]}
+		}
+	}
+	address, ok := resourcev2.PointReadAddress(first, *descriptor)
+	if !ok {
+		return nil
+	}
+	keys := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		address.ID = id
+		key, err := resourcev2.AddressKey(address)
+		if err != nil {
+			return nil
+		}
+		keys[key] = struct{}{}
+	}
+	return keys
+}
+
+// withoutID is the scope with every value of the dimension that selects the id of an object: the rows of a list, of which the host picks those that are asked for by their addresses (sourcePart.object, sourcePart.named).
+func withoutID(scope resourcev2.QueryScope, descriptor resourcev2.ResourceType) resourcev2.QueryScope {
+	scope = slices.Clone(scope)
+	for _, dimension := range descriptor.QueryDimensions {
+		if constraint := scopeConstraintOf(scope, dimension.Name); constraint != nil && dimension.SelectsID {
+			*constraint = resourcev2.ScopeConstraint{Dimension: dimension.Name, Match: resourcev2.ScopeAny, Values: nil}
+		}
+	}
+	return scope
 }
 
 func scopeConstraintOf(scope resourcev2.QueryScope, dimension string) *resourcev2.ScopeConstraint {

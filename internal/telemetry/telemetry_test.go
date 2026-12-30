@@ -25,6 +25,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/omniviewdev/omniview/internal/diagnostics"
+	"github.com/omniviewdev/plugin-sdk/pkg/telemetry/privacy"
 )
 
 // resetGlobalOTel restores OTel globals to noop implementations so tests don't
@@ -38,7 +39,7 @@ func resetGlobalOTel() {
 func TestServiceDisabled(t *testing.T) {
 	t.Cleanup(resetGlobalOTel)
 
-	cfg := Config{Enabled: false}
+	cfg := Config{UserLevel: privacy.LevelLocal}
 	svc := New(cfg, "1.0.0", "abc", "2026-03-11", true, t.TempDir())
 
 	err := svc.Init(context.Background())
@@ -82,7 +83,7 @@ func TestServiceEnabledTracesOnly(t *testing.T) {
 	t.Cleanup(resetGlobalOTel)
 
 	cfg := Config{
-		Enabled:      true,
+		UserLevel:    privacy.LevelAll,
 		Traces:       true,
 		Metrics:      false,
 		LogsShip:     false,
@@ -111,7 +112,7 @@ func TestApplyConfig_ToggleTracesOnOff(t *testing.T) {
 	recorder := tracetest.NewInMemoryExporter()
 
 	svc := New(Config{
-		Enabled:      true,
+		UserLevel:    privacy.LevelAll,
 		Traces:       true,
 		OTLPEndpoint: "localhost:4318",
 	}, "test", "abc", "2026-01-01", true, t.TempDir())
@@ -134,7 +135,7 @@ func TestApplyConfig_ToggleTracesOnOff(t *testing.T) {
 	// Toggle traces OFF
 	recorder.Reset()
 	require.NoError(t, svc.ApplyConfig(context.Background(), Config{
-		Enabled:      true,
+		UserLevel:    privacy.LevelAll,
 		Traces:       false,
 		OTLPEndpoint: "localhost:4318",
 	}))
@@ -152,7 +153,7 @@ func TestApplyConfig_ToggleTracesOnOff(t *testing.T) {
 
 	// Toggle traces back ON — swap in recorder again
 	require.NoError(t, svc.ApplyConfig(context.Background(), Config{
-		Enabled:      true,
+		UserLevel:    privacy.LevelAll,
 		Traces:       true,
 		OTLPEndpoint: "localhost:4318",
 	}))
@@ -171,7 +172,7 @@ func TestApplyConfig_MasterSwitchOff(t *testing.T) {
 	recorder := tracetest.NewInMemoryExporter()
 
 	svc := New(Config{
-		Enabled:      true,
+		UserLevel:    privacy.LevelAll,
 		Traces:       true,
 		Metrics:      true,
 		LogsShip:     true,
@@ -186,10 +187,10 @@ func TestApplyConfig_MasterSwitchOff(t *testing.T) {
 
 	// Turn everything off
 	require.NoError(t, svc.ApplyConfig(context.Background(), Config{
-		Enabled: false,
+		UserLevel: privacy.LevelLocal,
 	}))
 
-	assert.False(t, svc.cfg.Enabled)
+	assert.False(t, svc.cfg.Exporting())
 
 	// Emit a span after master switch OFF — should not be exported.
 	recorder.Reset()
@@ -227,22 +228,22 @@ func TestApplyConfig_FailureReleasesAllocatedExporters(t *testing.T) {
 	metricExp := &shutdownCountingMetricExporter{}
 	origTrace, origMetric, origLog := newTraceExporter, newMetricExporter, newLogExporter
 	t.Cleanup(func() { newTraceExporter, newMetricExporter, newLogExporter = origTrace, origMetric, origLog })
-	newTraceExporter = func(context.Context, string, string, string) (sdktrace.SpanExporter, error) {
+	newTraceExporter = func(context.Context, string, map[string]string) (sdktrace.SpanExporter, error) {
 		return traceExp, nil
 	}
-	newMetricExporter = func(context.Context, string, string, string) (sdkmetric.Exporter, error) {
+	newMetricExporter = func(context.Context, string, map[string]string) (sdkmetric.Exporter, error) {
 		return metricExp, nil
 	}
-	newLogExporter = func(context.Context, string, string, string, string) (sdklog.Exporter, error) {
+	newLogExporter = func(context.Context, string, map[string]string, string) (sdklog.Exporter, error) {
 		return nil, errors.New("log exporter unavailable")
 	}
 
-	svc := New(Config{Enabled: false}, "test", "abc", "2026-01-01", true, t.TempDir())
+	svc := New(Config{UserLevel: privacy.LevelLocal}, "test", "abc", "2026-01-01", true, t.TempDir())
 	require.NoError(t, svc.Init(context.Background()))
 	defer func() { _ = svc.Shutdown(context.Background()) }()
 
 	err := svc.ApplyConfig(context.Background(), Config{
-		Enabled:      true,
+		UserLevel:    privacy.LevelAll,
 		Traces:       true,
 		Metrics:      true,
 		LogsShip:     true,
@@ -252,7 +253,7 @@ func TestApplyConfig_FailureReleasesAllocatedExporters(t *testing.T) {
 
 	assert.Equal(t, int32(1), traceExp.shutdowns.Load(), "unused trace exporter must be shut down")
 	assert.Equal(t, int32(1), metricExp.shutdowns.Load(), "unused metric exporter must be shut down")
-	assert.False(t, svc.Config().Enabled, "a failed ApplyConfig must not change the config")
+	assert.False(t, svc.Config().Exporting(), "a failed ApplyConfig must not change the config")
 }
 
 func TestLokiShippingStartsWithoutOTLPEndpointAndUpdatesLive(t *testing.T) {
@@ -273,7 +274,7 @@ func TestLokiShippingStartsWithoutOTLPEndpointAndUpdatesLive(t *testing.T) {
 	}))
 	defer server.Close()
 
-	cfg := Config{Enabled: true, LogsShip: true, LogsShipLevel: "info", LogFormat: "loki", LokiEndpoint: server.URL, LokiTenantID: "first"}
+	cfg := Config{UserLevel: privacy.LevelAll, LogsShip: true, LogsShipLevel: "info", LogFormat: "loki", LokiEndpoint: server.URL, LokiTenantID: "first"}
 	svc := New(cfg, "test", "commit", "date", false, t.TempDir())
 	require.NoError(t, svc.Init(context.Background()))
 	defer func() { _ = svc.Shutdown(context.Background()) }()
@@ -312,7 +313,7 @@ func TestTraceShippingUsesSignalPathAtStartupAndAfterConfigChange(t *testing.T) 
 	defer server.Close()
 
 	ctx := context.Background()
-	cfg := Config{Enabled: true, Traces: true, OTLPEndpoint: server.URL + "/otlp"}
+	cfg := Config{UserLevel: privacy.LevelAll, Traces: true, OTLPEndpoint: server.URL + "/otlp"}
 	svc := New(cfg, "test", "commit", "date", false, t.TempDir())
 	require.NoError(t, svc.Init(ctx))
 	defer func() { _ = svc.Shutdown(ctx) }()
@@ -354,7 +355,7 @@ func TestLogShippingModesAndCredentialIsolation(t *testing.T) {
 
 	ctx := context.Background()
 	cfg := Config{
-		Enabled: true, Traces: true, LogsShip: true, LogsShipLevel: "info", LogFormat: "otlp",
+		UserLevel: privacy.LevelAll, Traces: true, LogsShip: true, LogsShipLevel: "info", LogFormat: "otlp",
 		OTLPEndpoint: server.URL + "/traces", AuthHeader: "Authorization", AuthValue: "trace-secret",
 		OTLPLogEndpoint: logServer.URL + "/logs", OTLPLogAuthHeader: "Authorization",
 		OTLPLogAuthValue: "log-secret", OTLPLogTenantID: "log-tenant",
@@ -417,7 +418,7 @@ func TestOTLPLogShippingWithoutTraceEndpoint(t *testing.T) {
 	}))
 	defer server.Close()
 	ctx := context.Background()
-	cfg := Config{Enabled: true, LogsShip: true, LogsShipLevel: "info", OTLPLogEndpoint: server.URL + "/logs"}
+	cfg := Config{UserLevel: privacy.LevelAll, LogsShip: true, LogsShipLevel: "info", OTLPLogEndpoint: server.URL + "/logs"}
 	svc := New(cfg, "test", "commit", "date", false, t.TempDir())
 	require.NoError(t, svc.Init(ctx))
 	defer func() { _ = svc.Shutdown(ctx) }()
@@ -434,17 +435,17 @@ func TestOTLPLogShippingWithoutTraceEndpoint(t *testing.T) {
 func TestSelectedLogModeErrorsAtStartupAndOnUpdate(t *testing.T) {
 	t.Cleanup(resetGlobalOTel)
 	ctx := context.Background()
-	cfg := Config{Enabled: true, LogsShip: true, LogFormat: "loki", OTLPEndpoint: "http://localhost:4318"}
+	cfg := Config{UserLevel: privacy.LevelAll, LogsShip: true, LogFormat: "loki", OTLPEndpoint: "http://localhost:4318"}
 	svc := New(cfg, "test", "commit", "date", false, t.TempDir())
 	require.ErrorContains(t, svc.Init(ctx), "Loki log endpoint is required")
 
-	cfg.Enabled = false
+	cfg.UserLevel = privacy.LevelLocal
 	svc = New(cfg, "test", "commit", "date", false, t.TempDir())
 	require.NoError(t, svc.Init(ctx))
 	defer func() { _ = svc.Shutdown(ctx) }()
-	cfg.Enabled = true
+	cfg.UserLevel = privacy.LevelAll
 	require.ErrorContains(t, svc.ApplyConfig(ctx, cfg), "Loki log endpoint is required")
-	assert.False(t, svc.Config().Enabled)
+	assert.False(t, svc.Config().Exporting())
 
 	cfg.LogFormat = "otlp"
 	cfg.OTLPLogEndpoint = "http://localhost:4318/logs"
@@ -452,11 +453,11 @@ func TestSelectedLogModeErrorsAtStartupAndOnUpdate(t *testing.T) {
 	cfg.OTLPLogAuthValue = "credential"
 	cfg.OTLPLogTenantID = "tenant"
 	require.ErrorContains(t, svc.ApplyConfig(ctx, cfg), "conflicts")
-	assert.False(t, svc.Config().Enabled)
+	assert.False(t, svc.Config().Exporting())
 	cfg.OTLPLogEndpoint = ""
 	cfg.AuthHeader, cfg.AuthValue = "X-Scope-OrgID", "trace-credential"
 	require.ErrorContains(t, svc.ApplyConfig(ctx, cfg), "conflicts")
-	assert.False(t, svc.Config().Enabled)
+	assert.False(t, svc.Config().Exporting())
 }
 
 func TestMetricsShipToOTLPCollector(t *testing.T) {
@@ -486,8 +487,8 @@ func TestMetricsShipToOTLPCollector(t *testing.T) {
 	defer server.Close()
 
 	ctx := context.Background()
-	cfg := Config{Enabled: true, Metrics: true, OTLPEndpoint: server.URL + "/otlp"}.
-		WithSettings(map[string]any{"client_id": "site-1"})
+	cfg := Config{UserLevel: privacy.LevelAll, Metrics: true, OTLPEndpoint: server.URL + "/otlp"}.
+		WithSettings(map[string]any{"deployment_tag": "site-1"})
 	svc := New(cfg, "test", "commit", "date", false, t.TempDir())
 	diagnosticsService, err := diagnostics.New(diagnostics.Options{Directory: t.TempDir()})
 	require.NoError(t, err)

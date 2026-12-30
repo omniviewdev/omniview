@@ -119,6 +119,14 @@ func (t *watchTimer) Stop() bool {
 	return len(t.clock.timers) < before
 }
 
+// armed counts the timers that fire d from now.
+func (c *watchClock) armed(d time.Duration) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	due := c.now.Add(d)
+	return len(slices.DeleteFunc(slices.Clone(c.timers), func(timer *watchTimer) bool { return !timer.at.Equal(due) }))
+}
+
 // advance moves the time on and calls the timers that fell due.
 func (c *watchClock) advance(d time.Duration) {
 	c.mu.Lock()
@@ -168,6 +176,21 @@ type watchHostRig struct {
 // it, as a policy of the host may refuse a window a connection.
 func newWatchHostRig(t testing.TB, options ...access.Option) *watchHostRig {
 	t.Helper()
+	return watchHostRigFor(t, false, options...)
+}
+
+func newWatchHostRigSetup(t testing.TB, setup func(*GraphIngest), options ...access.Option) *watchHostRig {
+	t.Helper()
+	return watchHostRigWith(t, false, setup, options...)
+}
+
+func watchHostRigFor(t testing.TB, native bool, options ...access.Option) *watchHostRig {
+	t.Helper()
+	return watchHostRigWith(t, native, nil, options...)
+}
+
+func watchHostRigWith(t testing.TB, native bool, setup func(*GraphIngest), options ...access.Option) *watchHostRig {
+	t.Helper()
 	history := graphhistorytest.NewReference()
 	t.Cleanup(func() {
 		closing, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -181,6 +204,9 @@ func newWatchHostRig(t testing.TB, options ...access.Option) *watchHostRig {
 	rig.settings.maxSize.Store(int64(1) << 30)
 	rig.details = NewGraphHistoryDetailsRecord(nil, logging.NewNop())
 	rig.ingest.details, rig.details.notify = rig.details, rig.ingest.stateChanged
+	if setup != nil {
+		setup(rig.ingest)
+	}
 	for _, connection := range []string{"busy", "quiet"} {
 		rig.ingest.connectionReady("p1", connection)
 	}
@@ -201,7 +227,20 @@ func newWatchHostRig(t testing.TB, options ...access.Option) *watchHostRig {
 		}
 	}
 
-	scopeA, scopeB := invocation.NewScope(invocation.KindWindow), invocation.NewScope(invocation.KindWindow)
+	windowA, windowB := newWatchWindow(1), newWatchWindow(2)
+	var scopeA, scopeB *invocation.Scope
+	if native {
+		var create func(application.Window)
+		realm := invocation.NewWindowRealm(nil, invocation.WithNativeWindowCreation(func(fn func(application.Window)) { create = fn }))
+		for _, window := range []*watchWindow{windowA, windowB} {
+			window.Window = &estatePerfWindow{id: window.ID()}
+			create(window)
+		}
+		scopeA, scopeB = realm.ScopeForWindow(windowA), realm.ScopeForWindow(windowB)
+		options = append(options, access.WithWindows(invocation.NewAuthenticatedWindows(realm)), access.WithHostWindows(realm))
+	} else {
+		scopeA, scopeB = invocation.NewScope(invocation.KindWindow), invocation.NewScope(invocation.KindWindow)
+	}
 	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(principal invocation.Principal, _ string, target invocation.Target) error {
 		if principal == scopeB.Principal() && target.Connection == "busy" {
 			return errors.New("the policy of the host refuses this window the connection")
@@ -213,8 +252,11 @@ func newWatchHostRig(t testing.TB, options ...access.Option) *watchHostRig {
 	rig.hub = newGraphHub(history, NewGraphHistoryAdmission(valid, invocation.NewScope(invocation.KindHost), boundary, rig.settings, rig.ingest, logging.NewNop()), policy, rig.clock, nil)
 	t.Cleanup(func() { rig.ingest.closeWatches() })
 	rig.boundary, rig.policy = boundary, policy
-	windowA, windowB := newWatchWindow(1), newWatchWindow(2)
 	rig.a, rig.b = rig.callerOf(scopeA, windowA, windowA), rig.callerOf(scopeB, windowB, windowB)
+	if native {
+		rig.a.ctx = invocation.WithNativeWindowID(rig.a.ctx, windowA.ID())
+		rig.b.ctx = invocation.WithNativeWindowID(rig.b.ctx, windowB.ID())
+	}
 	return rig
 }
 
@@ -224,7 +266,7 @@ func (r *watchHostRig) callerOf(scope *invocation.Scope, window application.Wind
 	valid := func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil }
 	admission := NewGraphHistoryAdmission(valid, scope, r.boundary, r.settings, r.ingest, logging.NewNop())
 	return &watchCaller{
-		service: NewGraphQueryService(admission, r.hub, r.policy), ctx: context.WithValue(context.Background(), application.WindowKey, window),
+		service: NewGraphQueryService(admission, r.hub, r.policy, nil), ctx: context.WithValue(context.Background(), application.WindowKey, window),
 		scope: scope, window: recorder, principal: scope.Principal(),
 	}
 }
@@ -360,16 +402,27 @@ func TestGraphWatchResetsWhenOnlyEdgeFactsWereRemovedInTheFinalStep(t *testing.T
 }
 
 func TestGraphWatchWhatTheIngestSaysOfMaintenanceAndOfAConnectionReachesTheWatchAsAReset(t *testing.T) {
+	synctest.Test(t, testGraphWatchIngestResets)
+}
+
+func testGraphWatchIngestResets(t *testing.T) {
 	rig := newWatchHostRig(t)
 	watched, err := rig.a.service.Watch(rig.a.ctx, watchOf("busy", "load-a"))
 	require.NoError(t, err)
 	cursor := watched.Cursor
 	told := 0
+	// nudged lets an interval pass and answers how many nudges came since the last answer.
+	nudged := func() int {
+		// The registry arms its timer for what is left of the interval from the time its turn began: the clock moves once that turn is over.
+		synctest.Wait()
+		rig.clock.advance(graphquery.WatchInterval)
+		synctest.Wait()
+		before := told
+		told = len(rig.a.window.nudges())
+		return told - before
+	}
 	reads := func(cause graphquery.ResetCause) {
 		t.Helper()
-		told++
-		rig.clock.advance(graphquery.WatchInterval)
-		require.Len(t, rig.a.told(t, told), told, "one nudge for what the ingest said")
 		delta, readErr := rig.a.service.WatchNext(rig.a.ctx, watched.Token, cursor)
 		require.NoError(t, readErr)
 		require.NotNil(t, delta.Reset, "the window reads again what it follows")
@@ -379,15 +432,20 @@ func TestGraphWatchWhatTheIngestSaysOfMaintenanceAndOfAConnectionReachesTheWatch
 
 	// Maintenance removed the older details of a type the connection observes.
 	rig.ingest.maintained(graphhistory.Population{Environment: rig.busy, Type: "pods", Scope: ""})
+	require.Equal(t, 1, nudged(), "one nudge for what the ingest said")
 	reads(graphquery.ResetExpired)
 	// The person cleared the history of the environment.
 	rig.ingest.environmentCleared(rig.busy)
+	require.Equal(t, 1, nudged(), "one nudge for what the ingest said")
 	reads(graphquery.ResetCleared)
 	// The expiry of old history moved where the history starts.
 	rig.ingest.historyMoved()
+	require.Equal(t, 1, nudged(), "one nudge for what the ingest said")
 	reads(graphquery.ResetExpired)
 	// The connection stopped: what the window may read of it is another.
 	rig.ingest.connectionStopped("p1", "busy")
+	// A stop reaches the watch by more than one way (its sessions, what it reaches), and what comes after the first nudge is told when the interval ends.
+	require.Contains(t, []int{1, 2}, nudged(), "the window is told of the stop")
 	reads(graphquery.ResetReach)
 	assert.Empty(t, rig.b.window.nudges(), "a window that follows nothing is told nothing of any of it")
 }
@@ -453,8 +511,8 @@ func TestGraphWatchNextUsesCurrentDetail(t *testing.T) {
 	rig := newWatchHostRig(t, access.WithWindows(windows), access.WithHostWindows(windows))
 	ctx := open(1)
 	fixture := newHistoryFixture(t, fixtureOptions{realm: windows.WindowRealm, windows: windows})
-	full := NewGraphQueryService(fixture.admission, rig.hub, rig.policy)
-	trimmed := NewGraphQueryService(fixture.admission, rig.hub, access.New(rig.ingest))
+	full := NewGraphQueryService(fixture.admission, rig.hub, rig.policy, nil)
+	trimmed := NewGraphQueryService(fixture.admission, rig.hub, access.New(rig.ingest), nil)
 	watched, err := full.Watch(ctx, watchOf("busy", "load"))
 	require.NoError(t, err)
 	limited, err := trimmed.Watch(ctx, watchOf("busy", "load"))
@@ -476,7 +534,6 @@ func TestGraphWatchNextUsesCurrentDetail(t *testing.T) {
 	assert.Equal(t, run.SessionLabel, read(full, watched).SessionLabel)
 	for _, short := range []graphquery.RunChange{read(trimmed, watched), read(full, limited)} {
 		assert.Empty(t, short.SessionLabel)
-		assert.Empty(t, short.ParamsHash)
 		assert.NotEqual(t, run.RunID, short.RunID)
 	}
 }

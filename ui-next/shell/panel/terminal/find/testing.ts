@@ -1,11 +1,16 @@
 import type { FindOptions, Finder, FindState } from '../engine';
 import type { FindScreen } from './findSession';
+import { addListener, tellAll } from '../../../../listen';
 
 // A finder and a screen for the tests of the find bar and its session: they have the contract of the real ones (`engine.ts`: a finder that is told where the find stands, a screen that answers once for its finder) and
 // the counters a test asks for. A screen can HOLD its answer (`held`), so that a test decides when the finder arrives, and in which order, with no timer. Invented text; nothing here is an emulator.
 
 /** A step of the finder: which way, what was looked for, and how. */
-export type FindCall = { readonly direction: 'next' | 'previous'; readonly query: string; readonly options: FindOptions };
+export type FindCall = {
+  readonly direction: 'next' | 'previous';
+  readonly query: string;
+  readonly options: FindOptions;
+};
 
 export type FakeFinder = Finder & {
   /** Every step, in order. */
@@ -23,9 +28,7 @@ export function fakeFinder(): FakeFinder {
   const listeners = new Set<(state: FindState) => void>();
   let clears = 0;
   const tell = (state: FindState) => {
-    for (const listener of [...listeners]) {
-      listener(state);
-    }
+    tellAll(listeners, state);
   };
 
   return {
@@ -39,12 +42,7 @@ export function fakeFinder(): FakeFinder {
       clears += 1;
       tell({ index: -1, count: 0, capped: false });
     },
-    onChange: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    onChange: (listener) => addListener(listeners, listener),
     calls,
     clears: () => clears,
     listeners: () => listeners.size,
@@ -73,7 +71,10 @@ export type FakeFindScreenOptions = {
 };
 
 export function fakeFindScreen(config: FakeFindScreenOptions = {}): FakeFindScreen {
-  const waiting: Array<{ readonly resolve: (finder: Finder | undefined) => void; readonly reject: (error: unknown) => void }> = [];
+  const waiting: Array<{
+    readonly resolve: (finder: Finder | undefined) => void;
+    readonly reject: (error: unknown) => void;
+  }> = [];
   let asks = 0;
   let focuses = 0;
   return {

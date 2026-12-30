@@ -23,15 +23,15 @@ import (
 // S3 OF THE REVIEW OF PR 704. The protocol document told the UI to keep the capability in the host's window-state slot, and that slot
 // is the one place where every window and every caller can read it: GetState and ListStates take a window name and check no caller
 // (in the server build every page is named main), and windows.json keeps the slots on disk in plaintext. The host itself never puts
-// a capability there, and this test is what keeps it so: the real window service, made on the route's application as main.go makes
+// a capability there, and this test is what keeps it so: the real window service, made on the route's application as backend/host makes
 // it, is asked everything it can be asked about state after every step of the life of two channel terminals, which run through the
 // real route and the real bindings, and not one answer may hold a capability, nor the session file once the service has written it.
 //
 // A guard that finds nothing proves nothing, so it is shown to look: a harmless slot is saved first and is in the answers and in the
-// file, and the runner of the negative controls (docs/ui-next/status/T3-channel/mutate.py.txt) puts the capability in a slot, as the
+// file, and the runner of the negative controls puts the capability in a slot, as the
 // old document advised, in a scratch copy of this test, and the test must fail by the assertion that looks.
 
-// controlOffVariable names the assertions that the runner of the negative controls switches off, as in the tests of the terminal and
+// controlOffVariable names the assertions to switch off by hand for a negative control, as in the tests of the terminal and
 // exec packages.
 const controlOffVariable = "TERMINAL_CHANNEL_CONTROL_OFF"
 
@@ -47,7 +47,7 @@ func guarded(t *testing.T, name string, assertion func()) {
 // marker is what the harmless slot holds: a JSON string, which the session file keeps and the answers return.
 const marker = `"a-harmless-marker"`
 
-// windowState is a window service as main.go makes it, on the route's application and with its session file in a directory of the
+// windowState is a window service as backend/host makes it, on the route's application and with its session file in a directory of the
 // test, and the capabilities that the test has seen: what it asks, and whether any answer holds one of them.
 type windowState struct {
 	t            *testing.T
@@ -85,14 +85,14 @@ func encode(t *testing.T, value any) string {
 func (w *windowState) answers() map[string]string {
 	w.t.Helper()
 	names := []string{window.MainWindowName}
-	for _, info := range w.service.List() {
+	for _, info := range w.service.List(w.t.Context()) {
 		if !slices.Contains(names, info.Name) {
 			names = append(names, info.Name)
 		}
 	}
 	out := make(map[string]string, len(names)+1)
 	for _, name := range names {
-		slots, err := w.service.GetState(name)
+		slots, err := w.service.GetState(w.t.Context(), name)
 		require.NoError(w.t, err)
 		out["GetState("+name+")"] = encode(w.t, slots)
 	}
@@ -132,8 +132,8 @@ func (w *windowState) flushed() {
 func TestNoWindowStateCallReturnsTheCapabilityOfAChannelTerminalAtAnyStepOfItsLife(t *testing.T) {
 	port, wrapper := theRoute(t)
 	state := newWindowState(t)
-	require.NoError(t, state.service.SaveState(window.MainWindowName, "marker", marker))
-	slots, err := state.service.GetState(window.MainWindowName)
+	require.NoError(t, state.service.SaveState(t.Context(), window.MainWindowName, "marker", marker))
+	slots, err := state.service.GetState(t.Context(), window.MainWindowName)
 	require.NoError(t, err)
 	require.Equal(t, marker, slots["marker"], "the window service answers what a page saved: the check below is looking at the real thing")
 	state.check("a harmless slot was saved")

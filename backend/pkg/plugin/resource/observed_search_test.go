@@ -27,11 +27,11 @@ func searchObserved(t *testing.T, service *ObservedResourceSearch, query string,
 func TestObservedSearchFinitePageIsWindowScopedAndNeverQueriesUpstream(t *testing.T) {
 	var calls atomic.Int32
 	ctrl, _, provider, first := sourceTestFixture(t)
-	catalog := provider.CatalogFunc
-	provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	catalog := provider.currentCatalog()
+	provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		calls.Add(1)
 		return catalog(ctx, request)
-	}
+	})
 	provider.GetFunc = func(context.Context, resourcev2.GetRequest) (resourcev2.Record, error) {
 		calls.Add(1)
 		return resourcev2.Record{}, resourcev2.NewError("NOT_FOUND", "No such resource.")
@@ -198,8 +198,8 @@ func observedSearchRankingProvider(pluginID, kind string) *mockProvider {
 
 func TestObservedSearchReportsNameWordsAndApprovedScope(t *testing.T) {
 	ctrl, _, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
-		original := p.CatalogFunc
-		p.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		original := p.currentCatalog()
+		p.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			catalog, err := original(ctx, request)
 			typ := &catalog.Types[0]
 			typ.IdentityDimensions = []resourcev2.Dimension{{Name: "namespace"}, {Name: "region"}}
@@ -210,7 +210,7 @@ func TestObservedSearchReportsNameWordsAndApprovedScope(t *testing.T) {
 				{Operation: resourcev2.OperationGet, Scope: wide},
 			}
 			return catalog, err
-		}
+		})
 	})
 	const identifier = "system:controller:certificate-controller"
 	const phrase = "Cart worker"
@@ -378,6 +378,55 @@ func TestObservedSearchResolveRechecksExactIdentityRevokeResetAndExpiry(t *testi
 	})
 }
 
+// A type may honestly state no incarnation. Its address is then all that a hit names, and the exact Get still says whether something is there.
+func TestObservedSearchResolvesARecordThatStatesNoIncarnation(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		get      func(resourcev2.Record) (resourcev2.Record, error)
+		resolves bool
+	}{
+		{name: "still there", get: func(r resourcev2.Record) (resourcev2.Record, error) { return r, nil }, resolves: true},
+		{name: "gone", get: func(resourcev2.Record) (resourcev2.Record, error) {
+			return resourcev2.Record{}, resourcev2.NewError("NOT_FOUND", "gone")
+		}},
+		{name: "another address", get: func(r resourcev2.Record) (resourcev2.Record, error) {
+			r.Reference.Address.ID = "other"
+			return r, nil
+		}},
+		{name: "states one now", get: func(r resourcev2.Record) (resourcev2.Record, error) {
+			r.Reference.Incarnation = new("uid-1")
+			return r, nil
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl, _, provider, target := sourceTestFixture(t)
+			owner := invocation.NewScope(invocation.KindWindow)
+			service := NewObservedResourceSearch(ctrl, owner)
+			record := sourceTestRecord(target.Target, "Cart", "")
+			provider.EnumerateFunc = func(context.Context, resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
+				return resourcev2.SourcePage{Records: []resourcev2.Record{record}, Count: resourcev2.Count{Kind: "exact", Value: new("1")}, Coverage: record.Coverage, Consistency: resourcev2.ConsistencyBestEffort}, nil
+			}
+			gets := 0
+			provider.GetFunc = func(context.Context, resourcev2.GetRequest) (resourcev2.Record, error) {
+				gets++
+				return tc.get(record)
+			}
+			_, err := ctrl.Enumerate(owner.Context(t.Context()), "p1", HostEnumerateRequest{TargetID: target.TargetID, Request: resourcev2.EnumerateRequest{Target: target.Target, PageSize: 1}})
+			require.NoError(t, err)
+			hits := searchObserved(t, service, "cart", ObservedResourceScope{}).Hits
+			require.Len(t, hits, 1)
+			resolved, err := service.ResolveObservedResource(t.Context(), hits[0].Handle)
+			require.Equal(t, 1, gets, "the host reads the exact address before it opens it")
+			if tc.resolves {
+				require.NoError(t, err)
+				require.Equal(t, record.Reference, resolved.Reference)
+				return
+			}
+			require.Error(t, err)
+		})
+	}
+}
+
 func TestObservedSearchDoesNotDeliverAfterWindowRetirement(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctrl, _, provider, target := sourceTestFixture(t)
@@ -456,15 +505,15 @@ func TestObservedSearchPageCannotCrossCatalogRevisionRoundTrip(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var alternate atomic.Bool
 		ctrl, _, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
-			catalog := p.CatalogFunc
-			p.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			catalog := p.currentCatalog()
+			p.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 				out, err := catalog(ctx, req)
 				if alternate.Load() {
 					out.Revision = "r2"
 					out.Types[0].DisplayName = "Enriched Pod"
 				}
 				return out, err
-			}
+			})
 		})
 		owner := invocation.NewScope(invocation.KindWindow)
 		service := NewObservedResourceSearch(ctrl, owner)
@@ -521,14 +570,14 @@ func TestObservedSearchPageCannotCrossCatalogRevisionRoundTrip(t *testing.T) {
 func TestObservedSearchResolutionPreservesListProofAndPinsCatalog(t *testing.T) {
 	var alternate, forbidResolve, roundTrip bool
 	ctrl, _, provider, target := sourceTestFixture(t, func(p *scriptedSourceProvider) {
-		catalog := p.CatalogFunc
-		p.CatalogFunc = func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		catalog := p.currentCatalog()
+		p.setCatalog(func(ctx context.Context, req resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			out, err := catalog(ctx, req)
 			if alternate {
 				out.Revision = "r2"
 			}
 			return out, err
-		}
+		})
 	})
 	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, target invocation.Target) error {
 		if forbidResolve && operation == observedResolveOperation && target.Connection != "" {

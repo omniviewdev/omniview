@@ -38,3 +38,48 @@ export class ConnectionKey {
         return new ConnectionKey($$parsedSource as Partial<ConnectionKey>);
     }
 }
+
+/**
+ * A SignIn is one way that the configuration of a connection says it signs in: a core kind of key, a value of that
+ * kind (for [KindAWSProfile], a [ProfileValue]) and the settings that go with it. It holds no secret. It is read from
+ * the plugin's own configuration, as the keys of a connection are, and a host never writes one.
+ */
+export class SignIn {
+    "kind": string;
+    "value": string;
+    "parameters"?: { [_ in string]?: string };
+
+    /** Creates a new SignIn instance. */
+    constructor($$source: Partial<SignIn> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+        if (!("value" in $$source)) {
+            this["value"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SignIn instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SignIn {
+        const $$createField2_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("parameters" in $$parsedSource) {
+            $$parsedSource["parameters"] = $$createField2_0($$parsedSource["parameters"]);
+        }
+        return new SignIn($$parsedSource as Partial<SignIn>);
+    }
+}
+
+/**
+ * SignIns are the ways that one connection signs in. Decoding them from JSON holds the bounds of [MaxSignIns] and
+ * [MaxSignInParameters] as each entry and parameter is read, so that no more than those are ever made, makes no
+ * string longer than a value may be, and takes each member once, under exactly its name.
+ */
+export type SignIns = SignIn[];
+
+// Private type creation functions
+const $$createType0 = $Create.Map($Create.Any, $Create.Any);

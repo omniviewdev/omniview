@@ -11,6 +11,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/log/logtest"
@@ -34,13 +35,15 @@ func enableRelay(ctx context.Context, s *ServiceWrapper) error { return s.SetEna
 // person is asked when they switch the relay on says what the two global keys let a client be shown of what they have open, in its
 // message and in its details. Enabling the relay is an approval of that, made knowing it.
 func TestContextPolicyEnablingTheRelayStatesWhatAgentsMayBeShownOfWhatIsOpen(t *testing.T) {
-	const base = "Clients with the relay credential can use the tools and connections permitted by your policy."
+	const base = "Clients with the agent server credential can use the tools and connections permitted by your policy."
 	const (
-		off       = base + " Context sharing is off: they are shown nothing of what you have open."
-		page      = base + " Context sharing is set to page: they may be shown the page you have open"
-		selection = base + " Context sharing is set to selection: they may be shown the page you have open and what you have selected on it"
+		off       = base + "\nContext sharing is off: they are shown nothing of what you have open."
+		page      = base + "\nContext sharing is set to page: they may be shown the page you have open"
+		selection = base + "\nContext sharing is set to selection: they may be shown the page you have open and what you have selected on it"
 		noText    = ", without the text you type into search fields."
 		withText  = ", with the text you type into search fields."
+		// A page says what is found and reported of the resource on it, which the question says too.
+		facts = " This includes check results, current values and recent events of the resource on that page."
 	)
 	cases := []struct {
 		name       string
@@ -50,11 +53,11 @@ func TestContextPolicyEnablingTheRelayStatesWhatAgentsMayBeShownOfWhatIsOpen(t *
 		sharing    string
 		searchText string
 	}{
-		{"the default of a document", "", nil, page + noText, "page", "off"},
-		{"the default of a document that was saved before the keys", olderDocument, nil, page + noText, "page", "off"},
-		{"page with search text", "", []step{searchTextSwitch(true)}, page + withText, "page", "on"},
-		{"selection", "", []step{sharingLevel(SharingSelection)}, selection + noText, "selection", "off"},
-		{"selection with search text", "", []step{sharingLevel(SharingSelection), searchTextSwitch(true)}, selection + withText, "selection", "on"},
+		{"the default of a document", "", nil, page + noText + facts, "page", "off"},
+		{"the default of a document that was saved before the keys", olderDocument, nil, page + noText + facts, "page", "off"},
+		{"page with search text", "", []step{searchTextSwitch(true)}, page + withText + facts, "page", "on"},
+		{"selection", "", []step{sharingLevel(SharingSelection)}, selection + noText + facts, "selection", "off"},
+		{"selection with search text", "", []step{sharingLevel(SharingSelection), searchTextSwitch(true)}, selection + withText + facts, "selection", "on"},
 		{"sharing off", "", []step{sharingLevel(SharingOff)}, off, "off", "off"},
 		{"sharing off with search text on", "", []step{searchTextSwitch(true), sharingLevel(SharingOff)}, off, "off", "on"},
 	}
@@ -70,7 +73,7 @@ func TestContextPolicyEnablingTheRelayStatesWhatAgentsMayBeShownOfWhatIsOpen(t *
 			asked := person.questions()
 			require.Len(t, asked, 1)
 			require.Equal(t, settingsConfirmationPrefix+"enable", asked[0].MCPName)
-			require.Equal(t, "Enable MCP relay", asked[0].Title)
+			require.Equal(t, "Enable agent server", asked[0].Title)
 			require.Equal(t, c.message, asked[0].Message)
 			require.Equal(t, map[string]string{
 				"port": "9590", "global preset": "read-only", "connection default": "allowed",
@@ -110,7 +113,7 @@ func TestContextPolicyOnlyAnAbsentKeyTakesItsDefault(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			relay := New(Options{
-				Log: logging.NewNop(), Store: &memoryStore{data: []byte(head + c.context + "}")}, Tools: &fakeTools{},
+				Log: logging.NewNop(), Store: &memoryStore{data: []byte(head + c.context + "}")},
 				Connections: &fakeConnections{}, Version: "test",
 			})
 			t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
@@ -130,7 +133,7 @@ func TestContextPolicyOnlyAnAbsentKeyTakesItsDefault(t *testing.T) {
 		saved.Context = ContextPolicy{Sharing: SharingOff, SearchText: true}
 		encoded, err := json.Marshal(saved)
 		require.NoError(t, err)
-		relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{data: encoded}, Tools: &fakeTools{}, Connections: &fakeConnections{}, Version: "test"})
+		relay := New(Options{Log: logging.NewNop(), Store: &memoryStore{data: encoded}, Connections: &fakeConnections{}, Version: "test"})
 		t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
 		require.NoError(t, relay.loadConfig())
 		require.Equal(t, saved.Context, relaySettingsConfig(relay).Context)
@@ -157,9 +160,9 @@ func TestContextPolicySwitchingAPluginOnSaysWhetherItsAgentContentComesWithIt(t 
 		content   string
 	}{
 		{"the agent content is on", true, "Enable plugin tools and agent content for MCP", "Enable tools and content",
-			"Clients may use this plugin's tools and agent content as allowed by your relay policy.", "on"},
+			"Clients may use this plugin's tools and agent content as allowed by your policy.", "on"},
 		{"the agent content is off", false, "Enable plugin tools for MCP", "Enable plugin tools",
-			"Clients may use this plugin's tools as allowed by your relay policy. Its agent content stays off.", "off"},
+			"Clients may use this plugin's tools as allowed by your policy.\n\nIts agent content stays off.", "off"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -198,6 +201,9 @@ func TestContextPolicyEveryChangeOfAKeyIsAdmittedFromTheWindowOfThePerson(t *tes
 		{"leave search text out", []step{searchTextSwitch(true)}, searchTextSwitch(false)},
 		{"leave out search text that is left out", nil, searchTextSwitch(false)},
 		{"include search text", nil, searchTextSwitch(true)},
+		{"lower the size of a reply", nil, responseBytes(agentout.MinPersonBytes)},
+		{"keep the size of a reply", nil, responseBytes(agentout.DefaultResponseBytes)},
+		{"raise the size of a reply", nil, responseBytes(agentout.MaxResponseBytes)},
 		{"turn off the content of a plugin", nil, contentSwitch(fixturePlugin, false)},
 		{"turn on content that is on", nil, contentSwitch(fixturePlugin, true)},
 		{"turn on the content of a plugin", []step{contentSwitch(fixturePlugin, false)}, contentSwitch(fixturePlugin, true)},
@@ -293,24 +299,29 @@ func TestContextPolicyAChangeOfAKeyIsRecorded(t *testing.T) {
 		{"leave search text out", searchTextSwitch(false), line("context-search-text", "", false, "on", "off")},
 		{"turn off the content of a plugin", contentSwitch(fixturePlugin, false), line("agent-content", fixturePlugin, false, "on", "off")},
 		{"turn it on", contentSwitch(fixturePlugin, true), line("agent-content", fixturePlugin, true, "off", "on")},
+		{"raise the size of a reply", responseBytes(65536), line("response-bytes", "", true, "32768", "65536")},
+		{"lower the size of a reply", responseBytes(agentout.DefaultResponseBytes), line("response-bytes", "", false, "65536", "32768")},
 	} {
 		apply(ctx, t, service, c.change)
 		require.Equal(t, []map[string]any{c.want}, recorded(), c.name)
 	}
 
 	// A change that changes nothing is no change: the document is as the person left it, and the line that says so would say nothing.
-	apply(ctx, t, service, sharingLevel(SharingOff), searchTextSwitch(false), contentSwitch(fixturePlugin, true), contentSwitch(otherPlugin, true))
+	apply(ctx, t, service, sharingLevel(SharingOff), searchTextSwitch(false), contentSwitch(fixturePlugin, true), contentSwitch(otherPlugin, true),
+		responseBytes(agentout.DefaultResponseBytes))
 	require.Empty(t, recorded())
 
 	// What was refused is not recorded: no one to ask, a person who says no, a caller that is no window of the person.
 	relay.broker = nil
-	require.ErrorContains(t, sharingLevel(SharingPage)(ctx, service), "approval unavailable")
+	require.ErrorIs(t, sharingLevel(SharingPage)(ctx, service), errQuestionUnshown)
 	person := &askedBroker{answer: false}
 	relay.broker = person.broker()
 	require.ErrorContains(t, sharingLevel(SharingPage)(ctx, service), "approval denied")
 	require.ErrorIs(t, sharingLevel(SharingPage)(t.Context(), service), errSettingsWindow)
 	require.ErrorIs(t, sharingLevel(SharingOff)(t.Context(), service), errSettingsWindow)
 	require.Error(t, sharingLevel("everything")(ctx, service))
+	require.ErrorIs(t, responseBytes(agentout.MinPersonBytes)(t.Context(), service), errSettingsWindow)
+	require.Error(t, responseBytes(agentout.MaxResponseBytes+1)(ctx, service))
 	require.Empty(t, recorded())
 	require.Equal(t, SharingOff, relaySettingsConfig(relay).Context.Sharing)
 }
@@ -323,13 +334,13 @@ func TestContextPolicyAPluginThatIsOffKeepsTheDenialOfItsContentUntilThePersonAp
 	apply(ctx, t, service, contentSwitch(fixturePlugin, false), pluginSwitch(fixturePlugin, false))
 
 	relay.broker = nil
-	require.ErrorContains(t, contentSwitch(fixturePlugin, true)(ctx, service), "approval unavailable")
-	require.Equal(t, []string{fixturePlugin}, service.GetConfig().AgentContentOff, "the denial is still there")
+	require.ErrorIs(t, contentSwitch(fixturePlugin, true)(ctx, service), errQuestionUnshown)
+	require.Equal(t, []string{fixturePlugin}, service.configView().AgentContentOff, "the denial is still there")
 
 	refusing := &askedBroker{answer: false}
 	relay.broker = refusing.broker()
 	require.ErrorContains(t, contentSwitch(fixturePlugin, true)(ctx, service), "approval denied")
-	require.Equal(t, []string{fixturePlugin}, service.GetConfig().AgentContentOff)
+	require.Equal(t, []string{fixturePlugin}, service.configView().AgentContentOff)
 	require.Len(t, refusing.questions(), 1)
 
 	approving := &askedBroker{answer: true}
@@ -338,9 +349,9 @@ func TestContextPolicyAPluginThatIsOffKeepsTheDenialOfItsContentUntilThePersonAp
 	asked := approving.questions()
 	require.Len(t, asked, 1)
 	require.Equal(t, settingsConfirmationPrefix+"agent-content", asked[0].MCPName)
-	require.Equal(t, "Clients may be shown what this plugin offers agents, as allowed by your relay policy. Nothing is shown while the plugin is switched off.",
+	require.Equal(t, "Clients may be shown what this plugin offers agents, as allowed by your policy.\n\nNothing is shown while the plugin is switched off.",
 		asked[0].Message, "the question says that the plugin's own switch is off")
-	require.Empty(t, service.GetConfig().AgentContentOff)
+	require.Empty(t, service.configView().AgentContentOff)
 	cfg := relaySettingsConfig(relay)
 	require.False(t, cfg.contentOn(fixturePlugin), "and the plugin is still off")
 
@@ -350,7 +361,7 @@ func TestContextPolicyAPluginThatIsOffKeepsTheDenialOfItsContentUntilThePersonAp
 	on.broker = person.broker()
 	apply(onCtx, t, onService, contentSwitch(fixturePlugin, true))
 	require.Len(t, person.questions(), 1)
-	require.Equal(t, "Clients may be shown what this plugin offers agents, as allowed by your relay policy.", person.questions()[0].Message)
+	require.Equal(t, "Clients may be shown what this plugin offers agents, as allowed by your policy.", person.questions()[0].Message)
 }
 
 // pluginContent is what the relay holds of a plugin that the two switches decide: the plugin's own, and the one of its content for agents.
@@ -446,7 +457,7 @@ func checkMovesWithNoOneToAsk(t *testing.T, before pluginContent, order []conten
 	for _, m := range order {
 		err := m.run(ctx, service)
 		if m.raises {
-			require.ErrorContains(t, err, "approval unavailable", m.name)
+			require.ErrorIs(t, err, errQuestionUnshown, m.name)
 		} else {
 			require.NoError(t, err, m.name)
 			now = m.turn(now)
@@ -547,7 +558,7 @@ func TestContextPolicyADocumentHoldsOnlyTheSwitchesThatAreOff(t *testing.T) {
 	relay, service, ctx := keysRelayWith(t, store, nil)
 	loaded := relaySettingsConfig(relay)
 	require.Equal(t, map[string]bool{"off-plugin": false}, loaded.AgentContent)
-	require.Equal(t, []string{"off-plugin"}, service.GetConfig().AgentContentOff)
+	require.Equal(t, []string{"off-plugin"}, service.configView().AgentContentOff)
 	require.True(t, loaded.contentOn("on-plugin"))
 	require.False(t, loaded.contentOn("off-plugin"))
 

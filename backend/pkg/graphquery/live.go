@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -23,7 +24,7 @@ type Live interface {
 	// Find receives the unsealed position of the last match, or a list of types admitted for whole-population counts.
 	Find(ctx context.Context, request LiveRequest, query FindRequest) (Matches, error)
 	// Linked lists one hop for each admitted root. MaxNodes bounds each list, not its count.
-	Linked(ctx context.Context, request LiveRequest, roots []resourcev2.ResourceReference, types []string) (Linked, error)
+	Linked(ctx context.Context, request LiveRequest, roots []resourcev2.ResourceReference, types []string) (LiveLinked, error)
 	// Path crosses at most Down relationships, in either direction when Up is also set.
 	Path(ctx context.Context, request LiveRequest, to resourcev2.ResourceReference) (Path, error)
 	// Dependents counts separate sweeps over the hub's two sets of relationships.
@@ -45,10 +46,37 @@ type LiveRequest struct {
 	Attributes []string
 	Counts     bool
 	CountBy    string
+	// Keys asks a linked walk for the keys of its roots, which the hub joins with the live key index: a neighbourhood walk reads them whatever it says.
+	Keys bool
+	// Exact asks a linked walk for the edges whose declarations name their other end: no selector chooses one.
+	Exact bool
+	// Declarations is what the walks of one call have read of what each type declares, which a linked walk adds to and does not ask the plugin for again. Nil shares nothing.
+	Declarations LiveDeclarations
 	// Admit says whether the caller may be shown a resource of the answer, as the hub admits every resource of it again: nil when it may, an error when not. The walk asks it of every
 	// resource it would count toward MaxNodes and its other bounds, and leaves out what it refuses, so that what bounds the walk, and what its truncation says, is only what the caller
 	// may see. The resource the call names is not asked. A nil Admit admits every resource.
 	Admit func(ctx context.Context, reference resourcev2.ResourceReference) error
+}
+
+// LiveDeclarations are what a plugin said that types declare, under keys that the walk makes of the catalog's revision and the type.
+type LiveDeclarations map[string][]resourcev2.RelationshipDescriptor
+
+// LiveLinked is what a live walk found of the first hop of each root of a batch.
+type LiveLinked struct {
+	Linked
+	// Keys are the keys of the roots that the walk read them of, when the request asked for them ([LiveRequest.Keys]): [LiveKeys.Node] is the position of the root among the ones the walk was given.
+	Keys []LiveKeys
+	// Rest names the neighbours of the roots that the walk counted and did not list, when the request asked for keys: the hub lists what keys join a root to after what the walk listed, and
+	// counts a resource once.
+	Rest []LiveRest
+}
+
+// LiveRest names, by their address keys, neighbours of one root that a live walk of a linked read counted and did not list, at most [MaxLinkedPerRoot] with the ones it listed. They are
+// bare identities: nothing of them is named, projected or told.
+type LiveRest struct {
+	// Node is the position of the root among the ones the walk was given.
+	Node        int
+	AddressKeys []string
 }
 
 // LiveNeighbourhood is what a live walk found. Its nodes and its edges are the model of the hub, and its edges carry no origin: the hub marks them as live.
@@ -95,9 +123,9 @@ func (e noRecordError) Error() string { return e.words.Error() }
 
 func (e noRecordError) Unwrap() error { return e.words }
 
-// notRecorded is the answer to a read of a connection that the history holds nothing of, which is a question to ask again once something is recorded, or to ask of the live
+// NotRecorded is the answer to a read of a connection that the history holds nothing of, which is a question to ask again once something is recorded, or to ask of the live
 // graph where there is one: it names the connection, so that a window that reads several says which it means.
-func notRecorded(connection string) error {
+func NotRecorded(connection string) error {
 	return ReadNotRecorded.Wrap(resourcev2.NewError("UNAVAILABLE", "No history is recorded for connection "+connection+"."))
 }
 
@@ -145,7 +173,7 @@ func (c *call) stalled(reach access.Reach) bool {
 func (h *Hub) liveNeighbourhood(ctx context.Context, c *call, request NeighbourhoodRequest) (Neighbourhood, error) {
 	connection := request.Target.Route.Connection
 	if request.At != "" || h.live == nil {
-		return Neighbourhood{}, notRecorded(connection)
+		return Neighbourhood{}, NotRecorded(connection)
 	}
 	maxNodes := request.MaxNodes
 	if maxNodes == 0 {
@@ -163,7 +191,7 @@ func (h *Hub) liveNeighbourhood(ctx context.Context, c *call, request Neighbourh
 		return Neighbourhood{}, err
 	}
 	// The walk read the connection as it is now, which no history holds: every node of it is live only, so every link of it is a pair this hub joins.
-	if c.beginLinks(request.Links, request.Relationships); c.link != nil {
+	if c.beginLinks(ctx, request.Links, request.Relationships); c.link != nil {
 		if err = c.reachLinked(ctx); err != nil {
 			return Neighbourhood{}, err
 		}
@@ -208,6 +236,9 @@ func (c *call) liveWords(ctx context.Context, err error) error {
 	reason := ReadReasonOf(err)
 	if errors.Is(err, context.DeadlineExceeded) {
 		return reason.Wrap(context.DeadlineExceeded)
+	}
+	if apperror.IsBusy(err) {
+		return ReadBusy.Wrap(apperror.Busy(resourcev2.NewError("RESOURCE_LIMIT", "The host is reading too much of the live graph to take another read now.")))
 	}
 	var classified *resourcev2.ResourceOperationError
 	if errors.As(err, &classified) && classified != nil {
@@ -302,6 +333,12 @@ func mustKey(reference *resourcev2.ResourceReference) string {
 // what such a type holds of the resource is missing from the answer. It lists none for a hub that has no table of holders, and for a connection that observes all of its
 // types.
 func (c *call) unreadOf(request NeighbourhoodRequest) []Unread {
+	return c.unreadWithin(request, 1)
+}
+
+// unreadWithin is unreadOf for a walk of several hops: it lists the types that can hold what the walk asks for into the resource, or into a type that can hold it into the resource, to the
+// depth of the walk, and that the connection is not reading. Each type is listed once, in the order the walk first reaches it.
+func (c *call) unreadWithin(request NeighbourhoodRequest, depth int) []Unread {
 	connections := c.reach.Connections()
 	// An anchor is the one resource of its connection that the caller reads: what the connection does not read of its types is not told.
 	if c.anchored != nil || c.hub.holders == nil || request.Target.Reference == nil || len(connections) == 0 || connections[0].Reason != access.Reads || len(connections[0].Unobserved) == 0 {
@@ -309,16 +346,36 @@ func (c *call) unreadOf(request NeighbourhoodRequest) []Unread {
 	}
 	primary := &connections[0]
 	var unread []Unread
-	for _, typ := range c.hub.holders.Holders(primary.Plugin, primary.Connection, request.Target.Reference.Address.Type, request.Relationships) {
-		i := slices.IndexFunc(primary.Unobserved, func(held access.Unobserved) bool { return held.Type == typ })
-		if i < 0 {
-			continue
+	var reached []string
+	frontier := []string{request.Target.Reference.Address.Type}
+	for hop := 0; hop < depth && len(frontier) > 0; hop++ {
+		var next []string
+		for _, held := range frontier {
+			for _, typ := range c.hub.holders.Holders(primary.Plugin, primary.Connection, held, request.Relationships) {
+				if slices.Contains(reached, typ) {
+					continue
+				}
+				reached = append(reached, typ)
+				next = append(next, typ)
+				if gap, unobserved := unreadType(primary, typ); unobserved {
+					unread = append(unread, gap)
+				}
+			}
 		}
-		reason := UnreadPending
-		if primary.Unobserved[i].Reason == access.Refused {
-			reason = UnreadRefused
-		}
-		unread = append(unread, Unread{Connection: primary.Connection, Type: typ, Reason: reason})
+		frontier = next
 	}
 	return unread
+}
+
+// unreadType says whether the connection is not reading a type, and why.
+func unreadType(connection *access.Connection, typ string) (Unread, bool) {
+	i := slices.IndexFunc(connection.Unobserved, func(unobserved access.Unobserved) bool { return unobserved.Type == typ })
+	if i < 0 {
+		return Unread{Connection: "", Type: "", Reason: ""}, false
+	}
+	reason := UnreadPending
+	if connection.Unobserved[i].Reason == access.Refused {
+		reason = UnreadRefused
+	}
+	return Unread{Connection: connection.Connection, Type: typ, Reason: reason}, true
 }

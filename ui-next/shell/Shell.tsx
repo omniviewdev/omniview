@@ -1,9 +1,10 @@
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Cards } from './Cards';
+import type { ActivityBinding } from './ActivityIndicator';
 import type { ChromeBindings } from './chrome/types';
 import { platformOf } from './core/chords';
 import type { ModifierEvent, TabId, TabsStore } from './core/tabs';
-import { createTreeMemory } from './core/tree';
+import { createTreeMemory } from '@omniviewdev/kit/tree';
 import { InspectorSlot } from './Inspector';
 import { DEFAULT_TAB_LABELS, TabLabelsContext, type TabLabels } from './labels';
 import { NoticesProvider } from './notices/context';
@@ -15,6 +16,7 @@ import { Palette } from './palette/Palette';
 import { Panel } from './panel/Panel';
 import { PanelProvider } from './panel/context';
 import type { PanelBindings } from './panel/host';
+import { TERMINAL_TOOL_ID } from './panel/terminal/tool';
 import { usePanelChords } from './panel/usePanelChords';
 import { Rail } from './Rail';
 import type { ShellRegistration } from './registration';
@@ -41,27 +43,33 @@ export type ShellProps = {
   readonly tabs: TabsStore;
   /** Draws the page of one tab. Called for every tab the model keeps mounted, so a hidden page keeps its state. */
   readonly renderPage: (tab: PageTab) => ReactNode;
+  /** What stands around the pages of the tabs (`PageHost`). */
+  readonly around?: ((pages: ReactNode) => ReactNode) | undefined;
   /** What a tab's page is drawn from scratch for (`PageHost`): by default its place, so a new route is a new page. A page that keeps part of its route in its own state gives a key without that part, and is given the new location instead of being drawn again. */
   readonly pageKey?: ((tab: PageTab) => string) | undefined;
   /** What the island shows while no tab is on screen: the plugins are loading, or none is installed. */
   readonly empty: ReactNode;
   /**
-   * An entry of the sidebar's tree was chosen (a click, Enter or Space on an entry, not a group): its id, and the click when it was one. The registration stays plain data and the shell
+   * An entry of the sidebar's tree was chosen (a click, Enter or Space on an entry, not a group): its id, the click when it was one, and the pane its tree is in when that is not the main one: the id of an entry is unique in its own tree. The registration stays plain data and the shell
    * does not navigate: the host opens a tab through the model, and the page it shows registers with that entry as `current`, and only then is it selected.
    */
-  readonly onChoose?: ((id: string, event: ModifierEvent | undefined) => void) | undefined;
+  readonly onChoose?:
+    | ((id: string, event: ModifierEvent | undefined, pane?: string) => void)
+    | undefined;
   /**
    * The groups of the sidebar's tree that are open on screen, and the rail entry whose tree it is (the owner): told when the tree mounts, each time the user opens or closes a group, and as none when the tree goes away.
    * The host tells the plugin's sidebar hook, which asks for the counts of the entries that are on screen. Absent: nobody listens.
    */
-  readonly onSidebarOpen?: ((owner: string | undefined, open: readonly string[]) => void) | undefined;
+  readonly onSidebarOpen?:
+    | ((owner: string | undefined, open: readonly string[], pane?: string) => void)
+    | undefined;
   /**
-   * An entry of the sidebar's tree may be chosen soon: the pointer rests on it or the focus is on it (`on`), or it no longer does (`off`), with its id and which of the two it was (the host waits longer for a focus). Told before the choice so that the host can get the page ready; the shell keeps no
+   * An entry of the sidebar's tree may be chosen soon: the pointer rests on it or the focus is on it (`on`), or it no longer does (`off`), with its id, which of the two it was (the host waits longer for a focus) and the pane of its tree when that is not the main one. Told before the choice so that the host can get the page ready; the shell keeps no
    * timer for it, and the host does the timing. The tree says `off` for what is still on when it goes away, for neither a leave nor a blur comes. Absent: nobody listens.
    */
   readonly onSidebarIntent?: TreeIntent | undefined;
   /**
-   * An entry of the rail was chosen: its id. As with the tree, the shell does not switch anything itself: the host shows that entry's sidebar by registering it as `current`, and only then
+   * An entry of the rail was chosen: its id. As with the tree, the shell does not switch anything itself: the host shows a page of that entry and registers it as `current`, and only then
    * is it selected. Choosing one closes no tab: tabs of several places stay open together.
    */
   readonly onSelectRail?: ((id: string) => void) | undefined;
@@ -75,11 +83,6 @@ export type ShellProps = {
   readonly onHideRail?: ((id: string, hidden: boolean) => void) | undefined;
   /** What the strip's new-tab control does. Absent: the strip draws none. */
   readonly onNewTab?: ((after?: TabId) => void) | undefined;
-  /**
-   * Closes the window. Command or Control W closes the tab on screen; with no tab on screen there is nothing left for it to close, and on a Mac it asks for this (decision A17: an empty window
-   * is never a trap). Elsewhere it asks for nothing: the main window hides when it closes, and only macOS can bring it back (the Dock icon). Absent where there is no window of the app's own to close, a browser tab: the chord then does nothing.
-   */
-  readonly onCloseWindow?: (() => void) | undefined;
   /**
    * The bottom panel: its model, and what draws the tools' bodies and the sessions' cards, which are the owners' and not the shell's (`panel/host.ts`). Absent: the window has no panel, no
    * splitter and no toggle, and the grid's panel row is 0 px.
@@ -105,6 +108,8 @@ export type ShellProps = {
    * nothing to give: the bars are as they were, with no item, no gap and no menu of their own.
    */
   readonly chrome?: ChromeBindings | undefined;
+  /** The operations of the host's activity service, for the status bar. Absent: it shows this window's own work alone. */
+  readonly activity?: ActivityBinding | undefined;
   /**
    * How much of a tab's name its tab draws, for the strip of pages and the strip of sessions: the window's setting (Settings, Appearance, Tab labels), which the host reads and the shell never does. `full`, the default, is the title; `short` the
    * name of the resource the tab is about; `icon` the glyph alone. The accessible name and the card of a tab say the whole name in every case.
@@ -112,47 +117,165 @@ export type ShellProps = {
   readonly tabLabels?: TabLabels | undefined;
 };
 
+// A page settling changes only the island. Keep the release update below the
+// surrounding navigation, providers and window controls.
+function PageIsland({
+  registration,
+  tabs,
+  renderPage,
+  around,
+  pageKey,
+  empty,
+  prefix,
+  panelId,
+}: Pick<ShellProps, 'registration' | 'tabs' | 'renderPage' | 'around' | 'pageKey' | 'empty'> & {
+  readonly prefix: string;
+  readonly panelId: string;
+}) {
+  const { plugin, layout = 'document' } = registration;
+  const hold = usePageHold(tabs, layout, pageKey);
+  const shown = hold.held?.layout ?? layout;
+  return (
+    <main
+      className={styles.island}
+      data-shell-region="island"
+      data-split={shown === 'split' ? '' : undefined}
+      data-shell-focus=""
+      tabIndex={-1}
+      aria-label={`${plugin.name} workspace`}
+    >
+      <PageHost
+        renderPage={renderPage}
+        around={around}
+        pageKey={pageKey}
+        empty={empty}
+        layout={layout}
+        hold={hold}
+        prefix={prefix}
+        panelId={panelId}
+      />
+    </main>
+  );
+}
+
 /**
  * The window header owns navigation, tabs, scope and window actions. The plugin frame holds the rail, sidebar and page island; the page host fills the island in either layout.
  * F6 and Escape move between named regions. A loading plugin reserves its navigation, never a scope slot. See README.md for the frame contract.
  */
-export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose, onSidebarOpen, onSidebarIntent, onSelectRail, onSelectRailFooter, onMoveRail, onHideRail, onNewTab, onCloseWindow, panel, palette, notices, settings, chrome, tabLabels = DEFAULT_TAB_LABELS }: ShellProps) {
-  const { plugin, rail, sidebar, scope, layout = 'document', pending = false, held = false, inspector } = registration;
+export function Shell({
+  registration,
+  tabs,
+  renderPage,
+  around,
+  pageKey,
+  empty,
+  onChoose,
+  onSidebarOpen,
+  onSidebarIntent,
+  onSelectRail,
+  onSelectRailFooter,
+  onMoveRail,
+  onHideRail,
+  onNewTab,
+  panel,
+  palette,
+  notices,
+  settings,
+  chrome,
+  activity,
+  tabLabels = DEFAULT_TAB_LABELS,
+}: ShellProps) {
+  const { plugin, rail, sidebar, scope, pending = false, held = false, inspector } = registration;
   const ids = useId();
   const prefix = `${ids}-tab`;
   const panelId = `${ids}-panel`;
   const root = useRef<HTMLDivElement>(null);
   const [platform] = useState(() => platformOf(navigator));
+  // HTML preload fetches the bytes but leaves the face inactive until the
+  // first identifier uses it. Activate it with the shell, not on navigation.
+  useEffect(() => {
+    const fonts = document.fonts as FontFaceSet | undefined;
+    void fonts?.load('400 1em "Int UI Mono"').catch(() => {
+      // The code font stack supplies the fallback. Never block the page on it.
+    });
+  }, []);
+  // A window the system has taken the focus from calms its selection (the kit's tree and nav list read the mark). `hasFocus` answers,
+  // so that the focus going into a frame of this window is not a loss.
+  useEffect(() => {
+    const sync = () => {
+      root.current?.toggleAttribute('data-window-inactive', !document.hasFocus());
+    };
+
+    sync();
+    window.addEventListener('blur', sync);
+    window.addEventListener('focus', sync);
+    return () => {
+      window.removeEventListener('blur', sync);
+      window.removeEventListener('focus', sync);
+    };
+  }, []);
   // What the window remembers of its sidebars' trees, for as long as it lives: the sidebar itself goes away while its plugin is not running, and its groups are what the user left open (S3).
   const [treeMemory] = useState(createTreeMemory);
   // The right region needs the window to be wide enough; when it is not, the owner is asked to close it (useInspectorRoom). Escape from inside it is that owner's close (useRegionKeys).
   const room = useInspectorRoom(inspector);
   const drawn = room ? inspector : undefined;
   useRegionKeys(root, drawn?.onClose);
-  usePanelChords(panel?.store);
-  useTabChords(tabs, onCloseWindow);
-  // The page on screen: while the tab on screen holds the page it left (the page it moved to loads), that page, laid out as it was drawn. The island is clear under a page that draws its own islands.
-  const hold = usePageHold(tabs, layout, pageKey);
-  const shown = hold.held?.layout ?? layout;
+  usePanelChords(panel?.store, panel?.newSessionOf(TERMINAL_TOOL_ID)?.start);
+  useTabChords(tabs, panel?.store, onNewTab);
 
   const hasRail = (rail !== undefined && rail.entries.length > 0) || pending || held;
-  const hasSidebar = sidebar !== undefined || pending || held;
+  const hasSidebar = sidebar !== undefined || pending;
   const content = (
     <TabsProvider store={tabs}>
       <div ref={root} className={styles.window} data-shell-part="window">
-        <TopRow prefix={prefix} panelId={panelId} onNewTab={onNewTab} scope={<ScopeLane label={`${plugin.name} scope`} faces={scope} />} chrome={chrome?.topBar} />
-        <div className={styles.frame} data-shell-part="frame" data-rail={hasRail ? '' : undefined} data-sidebar={hasSidebar ? '' : undefined} data-inspector={drawn === undefined ? undefined : ''}>
-          {hasRail ? <Rail rail={rail} onSelect={onSelectRail} onSelectFooter={onSelectRailFooter} onMove={onMoveRail} onHide={onHideRail} /> : null}
-          {hasSidebar ? <Sidebar sidebar={sidebar} owner={rail?.current} onChoose={onChoose} onOpen={onSidebarOpen} memory={treeMemory} onIntent={onSidebarIntent} /> : null}
-          <main className={styles.island} data-shell-region="island" data-split={shown === 'split' ? '' : undefined} data-shell-focus="" tabIndex={-1} aria-label={`${plugin.name} workspace`}>
-            {/* A document page that scrolls is a tab stop of its own, as the tabs pattern asks of a panel that may hold no focusable content: a page of text
-                scrolls from the keyboard. A pane scrolls nothing here: its own region is the stop. */}
-            <PageHost renderPage={renderPage} pageKey={pageKey} empty={empty} layout={layout} hold={hold} prefix={prefix} panelId={panelId} />
-          </main>
+        <TopRow
+          prefix={prefix}
+          panelId={panelId}
+          onNewTab={onNewTab}
+          scope={<ScopeLane label={`${plugin.name} scope`} faces={scope} />}
+          chrome={chrome?.topBar}
+        />
+        <div
+          className={styles.frame}
+          data-shell-part="frame"
+          data-rail={hasRail ? '' : undefined}
+          data-sidebar={hasSidebar ? '' : undefined}
+          data-inspector={drawn === undefined ? undefined : ''}
+        >
+          {hasRail ? (
+            <Rail
+              rail={rail}
+              onSelect={onSelectRail}
+              onSelectFooter={onSelectRailFooter}
+              onMove={onMoveRail}
+              onHide={onHideRail}
+            />
+          ) : null}
+          {hasSidebar ? (
+            <Sidebar
+              sidebar={sidebar}
+              owner={rail?.current}
+              onChoose={onChoose}
+              onOpen={onSidebarOpen}
+              memory={treeMemory}
+              onIntent={onSidebarIntent}
+              platform={platform}
+            />
+          ) : null}
+          <PageIsland
+            registration={registration}
+            tabs={tabs}
+            renderPage={renderPage}
+            around={around}
+            pageKey={pageKey}
+            empty={empty}
+            prefix={prefix}
+            panelId={panelId}
+          />
           <InspectorSlot tabs={tabs} pageKey={pageKey} inspector={inspector} room={room} />
         </div>
         {panel === undefined ? null : <Panel platform={platform} />}
-        <StatusBar platform={platform} chrome={chrome?.statusBar} />
+        <StatusBar platform={platform} chrome={chrome?.statusBar} activity={activity} />
         {notices === undefined ? null : <Toasts />}
         {/* Settings before the palette: both listen on the window in the capture phase, and Settings' listener must be the first, so that a palette chord pressed over the open sheet is taken before the palette sees it. */}
         {settings === undefined ? null : <Settings />}
@@ -167,7 +290,17 @@ export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose
       </TabLabelsContext>
     </PanelProvider>
   );
-  const noticed = notices === undefined ? framed : <NoticesProvider notices={notices}>{framed}</NoticesProvider>;
-  const settled = settings === undefined ? noticed : <SettingsProvider settings={settings}>{noticed}</SettingsProvider>;
-  return palette === undefined ? settled : <PaletteProvider palette={palette}>{settled}</PaletteProvider>;
+  const noticed =
+    notices === undefined ? framed : <NoticesProvider notices={notices}>{framed}</NoticesProvider>;
+  const settled =
+    settings === undefined ? (
+      noticed
+    ) : (
+      <SettingsProvider settings={settings}>{noticed}</SettingsProvider>
+    );
+  return palette === undefined ? (
+    settled
+  ) : (
+    <PaletteProvider palette={palette}>{settled}</PaletteProvider>
+  );
 }

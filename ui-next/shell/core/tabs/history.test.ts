@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { checkInvariants, LIMITS } from './index';
-import { boot, cloudPage, pageTabOf as tab, stackPage, type Harness } from './testing';
+import { boot, cloudPage, doneId, pageTabOf as tab, stackPage, type Harness } from './testing';
 
 // Each tab's own back and forward stack (ch16 S60, S50), and Reload (S44).
 // Ported from the design lab's harness (tests/shell-model-harness/R2Store/unit.cjs).
 
 const sound = (h: Harness) => {
-  expect(checkInvariants(h.state())).toEqual([]); 
+  expect(checkInvariants(h.state())).toEqual([]);
 };
 
 describe('history (ch16 S60)', () => {
@@ -15,19 +15,41 @@ describe('history (ch16 S60)', () => {
     const a = h.open(cloudPage('instances', { region: 'r1' }));
     h.store.navigate(a, cloudPage('instances', { region: 'r1', item: 'i-1' }));
     h.store.navigate(a, cloudPage('instances', { region: 'r1', item: 'i-2' }));
-    expect([tab(h, a).history.index, tab(h, a).history.entries.length, tab(h, a).face.title]).toEqual([2, 3, 'i-2']);
+    expect([
+      tab(h, a).history.index,
+      tab(h, a).history.entries.length,
+      tab(h, a).face.title,
+    ]).toEqual([2, 3, 'i-2']);
     expect(h.store.canBack(a)).toBe(true);
     expect(h.store.canForward(a)).toBe(false);
 
     // A change inside the page (a sub-tab) replaces the current entry and is not identity: the key stays.
     const keyBefore = tab(h, a).location.key;
-    expect(h.store.replace(a, { plugin: 'cloud', contribution: 'instances', params: { region: 'r1', item: 'i-2', tab: 'monitoring' } })).toMatchObject({ status: 'done' });
-    expect([tab(h, a).history.index, tab(h, a).history.entries.length, tab(h, a).location.route.params.tab]).toEqual([2, 3, 'monitoring']);
+    expect(
+      h.store.replace(a, {
+        plugin: 'cloud',
+        contribution: 'instances',
+        params: { region: 'r1', item: 'i-2', tab: 'monitoring' },
+      }),
+    ).toMatchObject({ status: 'done' });
+    expect([
+      tab(h, a).history.index,
+      tab(h, a).history.entries.length,
+      tab(h, a).location.route.params.tab,
+    ]).toEqual([2, 3, 'monitoring']);
     expect(tab(h, a).location.key).toBe(keyBefore);
 
     // A scope change replaces too, and changes the key.
-    h.store.replace(a, { plugin: 'cloud', contribution: 'instances', params: { region: 'r2', item: 'i-2', tab: 'monitoring' } });
-    expect([tab(h, a).history.index, tab(h, a).history.entries.length, tab(h, a).face.scope?.label]).toEqual([2, 3, 'r2']);
+    h.store.replace(a, {
+      plugin: 'cloud',
+      contribution: 'instances',
+      params: { region: 'r2', item: 'i-2', tab: 'monitoring' },
+    });
+    expect([
+      tab(h, a).history.index,
+      tab(h, a).history.entries.length,
+      tab(h, a).face.scope?.label,
+    ]).toEqual([2, 3, 'r2']);
     expect(tab(h, a).location.key).not.toBe(keyBefore);
 
     // Switching to another tab and back leaves the history alone.
@@ -70,7 +92,11 @@ describe('history (ch16 S60)', () => {
     h.store.back(a);
     h.store.back(a);
     h.store.back(a);
-    expect(h.store.historyList(a, 'forward').map((entry) => [entry.index, entry.title])).toEqual([[1, 'i-1'], [2, 'i-2'], [3, 'i-3']]);
+    expect(h.store.historyList(a, 'forward').map((entry) => [entry.index, entry.title])).toEqual([
+      [1, 'i-1'],
+      [2, 'i-2'],
+      [3, 'i-3'],
+    ]);
     expect(h.store.historyList(a, 'back')).toEqual([]);
     expect(h.store.historyList('nope', 'back')).toEqual([]);
   });
@@ -94,25 +120,33 @@ describe('history (ch16 S60)', () => {
     const h = boot({ home: false });
     const a = h.open(cloudPage('instances', { item: 'i-1' }));
     const before = h.state();
-    expect(h.store.navigate(a, cloudPage('instances', { item: 'i-1' }))).toEqual({ status: 'noop' });
-    expect(h.store.replace(a, { plugin: 'cloud', contribution: 'instances', params: { item: 'i-1' } })).toEqual({ status: 'noop' });
+    expect(h.store.navigate(a, cloudPage('instances', { item: 'i-1' }))).toEqual({
+      status: 'noop',
+    });
+    expect(
+      h.store.replace(a, { plugin: 'cloud', contribution: 'instances', params: { item: 'i-1' } }),
+    ).toEqual({ status: 'noop' });
     expect(h.state()).toBe(before);
   });
 
-  it('lets a scope change replace the entry instead of pushing one, drop the page state and make a preview permanent, after a guard', () => {
+  it('lets the page that is chosen replace one that waited for it, and drop the page state, but where an edit would go', () => {
     const h = boot({ home: false });
-    const a = h.open(stackPage('services', { connection: 'one' }), { source: 'search' });
-    expect(tab(h, a).flags.preview).toBe(true);
+    const a = h.open(stackPage('services'));
     h.store.setPageState(a, { selected: 3 });
-    h.store.setUnsaved(a, true);
-
-    const target = stackPage('services', { connection: 'two' });
-    expect(h.store.navigate(a, target, { history: 'replace' })).toEqual({ status: 'confirm', action: 'navigate', tabs: [a] });
-    expect(h.store.navigate(a, target, { history: 'replace', confirmed: true })).toMatchObject({ status: 'done', id: a });
+    const target = stackPage('volumes', { connection: 'one' });
+    expect(h.store.navigate(a, target, { history: 'replace' })).toEqual({ status: 'done', id: a });
     expect(tab(h, a).history.entries).toHaveLength(1);
-    expect(tab(h, a).face.scope?.label).toBe('two');
+    expect(tab(h, a).face.title).toBe('Volumes');
     expect(tab(h, a).pageState).toBeNull();
-    expect(tab(h, a).flags).toMatchObject({ preview: false, unsaved: false });
+
+    // It waits for nothing now: the next is a page after it.
+    h.store.navigate(a, stackPage('jobs', { connection: 'one' }), { history: 'replace' });
+    expect(tab(h, a).history.entries).toHaveLength(2);
+
+    const waiting = h.open(stackPage('services'), { how: 'new' });
+    h.store.setUnsaved(waiting, true);
+    expect(doneId(h.store.navigate(waiting, target, { history: 'replace' }))).not.toBe(waiting);
+    expect(tab(h, waiting).flags.unsaved).toBe(true);
     sound(h);
   });
 

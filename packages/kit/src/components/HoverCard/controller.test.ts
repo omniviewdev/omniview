@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { rootWrites } from '../../../scripts/rootWrites.ts';
-import { createHoverCards, GRACE_MS, OPEN_DELAY_MS, type CardState, type HoverCards } from './controller';
+import {
+  createHoverCards,
+  GRACE_MS,
+  OPEN_DELAY_MS,
+  type CardState,
+  type HoverCards,
+} from './controller';
 import { GAP, MARGIN } from './placement';
 
 // jsdom has neither layout nor the Popover API, nor a reliable :focus-visible or :hover: the tests give the controller what a browser would.
@@ -45,8 +51,14 @@ beforeEach(() => {
     },
   });
 
-  Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 1440 });
-  Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 900 });
+  Object.defineProperty(document.documentElement, 'clientWidth', {
+    configurable: true,
+    value: 1440,
+  });
+  Object.defineProperty(document.documentElement, 'clientHeight', {
+    configurable: true,
+    value: 900,
+  });
 });
 
 afterEach(() => {
@@ -108,7 +120,7 @@ function mount(): Fixture {
     const body = document.createElement('div');
     body.append(draw(spec.controls));
     host.append(body);
-    cards.settle(spec.announce);
+    cards.settle(spec.announce, card.key);
   });
   const detach = cards.attach(host, region);
   detachers.push(detach);
@@ -137,7 +149,11 @@ function draw(controls: number): DocumentFragment {
   return fragment;
 }
 
-type Tab = { readonly root: HTMLElement; readonly trigger: HTMLButtonElement; readonly close: HTMLButtonElement };
+type Tab = {
+  readonly root: HTMLElement;
+  readonly trigger: HTMLButtonElement;
+  readonly close: HTMLButtonElement;
+};
 
 /** A tab: the anchor, holding the trigger (the label) and its close button. */
 function tab(key: string, options: { readonly arrow?: boolean } = {}): Tab {
@@ -176,8 +192,18 @@ function movePointer(to: Element | null, pointerType = 'mouse') {
   }
 }
 
-function pointer(type: 'pointerover' | 'pointerout' | 'pointerdown', target: Element, related: Element | null = null, pointerType = 'mouse') {
-  const event = new PointerEvent(type, { bubbles: true, cancelable: true, relatedTarget: related, pointerType });
+function pointer(
+  type: 'pointerover' | 'pointerout' | 'pointerdown',
+  target: Element,
+  related: Element | null = null,
+  pointerType = 'mouse',
+) {
+  const event = new PointerEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    relatedTarget: related,
+    pointerType,
+  });
   target.dispatchEvent(event);
   return event;
 }
@@ -196,7 +222,17 @@ const click = (target: Element) => {
   target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
 };
 
-const rectOf = (left: number, top: number, width: number, height: number) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) });
+const rectOf = (left: number, top: number, width: number, height: number) => ({
+  left,
+  top,
+  width,
+  height,
+  right: left + width,
+  bottom: top + height,
+  x: left,
+  y: top,
+  toJSON: () => ({}),
+});
 
 /** Layout for jsdom: where an element is. */
 function layout(element: Element, left: number, top: number, width: number, height: number) {
@@ -218,7 +254,8 @@ const isOpen = (host: HTMLElement) => inTopLayer.has(host);
 const keyOf = (cards: HoverCards) => cards.getSnapshot()?.key ?? null;
 
 /** The controls of the card, in order. */
-const controlsOf = (host: HTMLElement) => Array.from(host.querySelectorAll<HTMLElement>('a[href], button:not([disabled])'));
+const controlsOf = (host: HTMLElement) =>
+  Array.from(host.querySelectorAll<HTMLElement>('a[href], button:not([disabled])'));
 
 /** An element a test built: the lists the tests index are typed as possibly empty, and an empty one is a failure. */
 function defined<T>(value: T | undefined): T {
@@ -245,7 +282,13 @@ describe('attaching', () => {
   const allListeners = () => {
     const doc = vi.spyOn(EventTarget.prototype, 'addEventListener');
     const win = vi.spyOn(window, 'addEventListener');
-    return () => [...doc.mock.calls, ...win.mock.calls].map(([type, , options]) => `${type}:${options === true || (typeof options === 'object' && options.capture === true)}`).sort();
+    return () =>
+      [...doc.mock.calls, ...win.mock.calls]
+        .map(
+          ([type, , options]) =>
+            `${type}:${options === true || (typeof options === 'object' && options.capture === true)}`,
+        )
+        .sort();
   };
 
   it('does not listen for a press while idle and shares one dismissal listener across all active triggers', () => {
@@ -267,7 +310,9 @@ describe('attaching', () => {
     const added = allListeners();
     const add = vi.spyOn(document, 'addEventListener');
     const remove = vi.spyOn(document, 'removeEventListener');
-    const activePresses = () => add.mock.calls.filter(([type]) => type === 'pointerdown').length - remove.mock.calls.filter(([type]) => type === 'pointerdown').length;
+    const activePresses = () =>
+      add.mock.calls.filter(([type]) => type === 'pointerdown').length -
+      remove.mock.calls.filter(([type]) => type === 'pointerdown').length;
     for (let index = 0; index < 1000; index += 1) {
       tab(index % 2 === 0 ? 'a' : 'b');
     }
@@ -294,8 +339,11 @@ describe('attaching', () => {
     const { cards, detach } = mount();
     const trigger = tab('a').trigger;
     detach();
-    const label = ([type, , options]: readonly unknown[]) => `${String(type)}:${options === true || (typeof options === 'object' && options !== null && 'capture' in options && options.capture === true)}`;
-    expect([...remove.mock.calls, ...removeWindow.mock.calls].map(label).sort()).toEqual([...add.mock.calls, ...addWindow.mock.calls].map(label).sort());
+    const label = ([type, , options]: readonly unknown[]) =>
+      `${String(type)}:${options === true || (typeof options === 'object' && options !== null && 'capture' in options && options.capture === true)}`;
+    expect([...remove.mock.calls, ...removeWindow.mock.calls].map(label).sort()).toEqual(
+      [...add.mock.calls, ...addWindow.mock.calls].map(label).sort(),
+    );
     hover(trigger);
     expect(cards.getSnapshot()).toBeNull();
   });
@@ -355,7 +403,12 @@ describe('opening', () => {
     expect(cards.getSnapshot()).toBeNull();
     expect(isOpen(host)).toBe(false);
     advance(1);
-    expect(cards.getSnapshot()).toMatchObject({ key: 'a', trigger, anchor: root, entry: 'pointer' });
+    expect(cards.getSnapshot()).toMatchObject({
+      key: 'a',
+      trigger,
+      anchor: root,
+      entry: 'pointer',
+    });
     expect(isOpen(host)).toBe(true);
     expect(host.textContent).toContain('Logs for orders-api');
   });
@@ -440,7 +493,12 @@ describe('opening', () => {
     const two = tab('b');
     hover(one.trigger);
     movePointer(two.trigger);
-    expect(cards.getSnapshot()).toMatchObject({ key: 'b', trigger: two.trigger, anchor: two.root, entry: 'pointer' });
+    expect(cards.getSnapshot()).toMatchObject({
+      key: 'b',
+      trigger: two.trigger,
+      anchor: two.root,
+      entry: 'pointer',
+    });
     expect(controlsOf(host)).toHaveLength(3);
     // The grace that leaving the first one started is gone: it does not close the second.
     advance(1000);
@@ -586,7 +644,12 @@ describe('keyboard focus', () => {
     document.body.append(trigger);
     tabTo(inner);
     advance(500);
-    expect(cards.getSnapshot()).toMatchObject({ key: 'a', trigger, anchor: trigger, entry: 'focus' });
+    expect(cards.getSnapshot()).toMatchObject({
+      key: 'a',
+      trigger,
+      anchor: trigger,
+      entry: 'focus',
+    });
   });
 
   it('closes the card of a trigger when the focus leaves it for another, which then waits its own delay', () => {
@@ -794,6 +857,7 @@ describe('staying open, and the grace', () => {
     advance(5000);
     expect(keyOf(cards)).toBe('a');
     inner.blur();
+    advance(0);
     expect(cards.getSnapshot()).toBeNull();
   });
 
@@ -974,6 +1038,43 @@ describe('Escape', () => {
     expect(cards.getSnapshot()).toBeNull();
   });
 
+  // Assistive software that focuses the control that has the focus makes WebKit blur it to nothing and focus it again. The page crashes when the card's content goes in between.
+  it('keeps the card and its controls through a blur to nothing that the focus comes back from, and still knows where the focus goes when it closes', () => {
+    const { cards, host } = mount();
+    const trigger = document.createElement('div');
+    trigger.setAttribute('data-ov-card', 'a');
+    const inner = document.createElement('a');
+    inner.setAttribute('href', '#x');
+    trigger.append(inner);
+    document.body.append(trigger);
+    tabTo(inner);
+    advance(OPEN_DELAY_MS);
+    const control = host.querySelector('button')!;
+    control.focus();
+    control.blur();
+    expect(control.isConnected, 'the control outlives the blur').toBe(true);
+    control.focus();
+    advance(5000);
+    expect(keyOf(cards)).toBe('a');
+    expect(document.activeElement).toBe(control);
+    press('Escape');
+    expect(document.activeElement).toBe(inner);
+  });
+
+  it('closes a task after a control of the card lost the focus to nothing', () => {
+    const { cards, host } = mount();
+    const { trigger } = tab('a');
+    tabTo(trigger);
+    advance(OPEN_DELAY_MS);
+    press('ArrowDown');
+    const control = document.activeElement as HTMLElement;
+    expect(host.contains(control)).toBe(true);
+    control.blur();
+    expect(keyOf(cards)).toBe('a');
+    advance(0);
+    expect(cards.getSnapshot()).toBeNull();
+  });
+
   it('returns the focus to the control inside a wrapper trigger that held it, which the wrapper itself cannot take (CodeRabbit, controller.ts:242)', () => {
     const { cards, host } = mount();
     const trigger = document.createElement('div');
@@ -1100,7 +1201,7 @@ describe('pressing, clicking and scrolling', () => {
     expect(keyOf(cards)).toBe('a');
   });
 
-  it('closes on a press of the anchor\'s other control without dismissing: the pointer may come back', () => {
+  it("closes on a press of the anchor's other control without dismissing: the pointer may come back", () => {
     const { cards } = mount();
     const { trigger, close } = tab('a');
     hover(trigger);
@@ -1147,6 +1248,29 @@ describe('pressing, clicking and scrolling', () => {
     const inner = document.createElement('span');
     stop.append(inner);
     click(inner);
+    advance(0);
+    expect(cards.getSnapshot()).toBeNull();
+  });
+
+  it('stays open for a click on a control that opens or closes a part of the card in place, and ends for the next plain control', () => {
+    const { cards, host } = mount();
+    hover(tab('b').trigger);
+    const toggle = defined(controlsOf(host)[1]);
+    const inner = document.createElement('span');
+    toggle.append(inner);
+    // A disclosure says what it is with `aria-expanded`, open or shut: the click only unfolds the card, which has not done its work yet.
+    for (const expanded of ['false', 'true']) {
+      toggle.setAttribute('aria-expanded', expanded);
+      click(inner);
+      advance(0);
+      expect(keyOf(cards), `a disclosure that is ${expanded === 'true' ? 'open' : 'shut'}`).toBe(
+        'b',
+      );
+    }
+
+    advance(1000);
+    expect(keyOf(cards)).toBe('b');
+    click(defined(controlsOf(host)[2]));
     advance(0);
     expect(cards.getSnapshot()).toBeNull();
   });
@@ -1297,25 +1421,28 @@ describe('what changes under an open card', () => {
     expect(cards.getSnapshot()).toBeNull();
   });
 
-  it.each(['open', 'pending'] as const)('ends the %s card episode when a trigger ancestor is hidden', async (state) => {
-    const { cards, host } = mount();
-    const { root, trigger } = tab('a');
-    movePointer(trigger);
-    advance(state === 'open' ? OPEN_DELAY_MS : OPEN_DELAY_MS / 2);
-    expect(isOpen(host)).toBe(state === 'open');
+  it.each(['open', 'pending'] as const)(
+    'ends the %s card episode when a trigger ancestor is hidden',
+    async (state) => {
+      const { cards, host } = mount();
+      const { root, trigger } = tab('a');
+      movePointer(trigger);
+      advance(state === 'open' ? OPEN_DELAY_MS : OPEN_DELAY_MS / 2);
+      expect(isOpen(host)).toBe(state === 'open');
 
-    root.hidden = true;
-    await flush();
-    expect(cards.getSnapshot()).toBeNull();
-    expect(isOpen(host)).toBe(false);
+      root.hidden = true;
+      await flush();
+      expect(cards.getSnapshot()).toBeNull();
+      expect(isOpen(host)).toBe(false);
 
-    root.hidden = false;
-    advance(OPEN_DELAY_MS);
-    expect(isOpen(host)).toBe(false);
-    movePointer(null);
-    hover(trigger);
-    expect(isOpen(host)).toBe(true);
-  });
+      root.hidden = false;
+      advance(OPEN_DELAY_MS);
+      expect(isOpen(host)).toBe(false);
+      movePointer(null);
+      hover(trigger);
+      expect(isOpen(host)).toBe(true);
+    },
+  );
 
   it('closes when a dialog opens over the page', async () => {
     const { cards } = mount();
@@ -1428,7 +1555,12 @@ describe('the Down arrow and the keys inside the card', () => {
     expect(cards.getSnapshot()).toBeNull();
     const asking = tab('b');
     tabTo(asking.trigger);
-    for (const modifier of [{ shiftKey: true }, { altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
+    for (const modifier of [
+      { shiftKey: true },
+      { altKey: true },
+      { ctrlKey: true },
+      { metaKey: true },
+    ]) {
       expect(press('ArrowDown', modifier).defaultPrevented).toBe(false);
     }
 
@@ -1510,7 +1642,16 @@ describe('the Down arrow and the keys inside the card', () => {
     const { trigger } = tab('a');
     tabTo(trigger);
     press('ArrowDown');
-    for (const init of [{ key: 'ArrowDown', shiftKey: true }, { key: 'Home', ctrlKey: true }, { key: 'End', metaKey: true }, { key: 'ArrowUp', altKey: true }, { key: 'Tab', ctrlKey: true }, { key: 'Tab', altKey: true }, { key: 'x' }, { key: 'Enter' }]) {
+    for (const init of [
+      { key: 'ArrowDown', shiftKey: true },
+      { key: 'Home', ctrlKey: true },
+      { key: 'End', metaKey: true },
+      { key: 'ArrowUp', altKey: true },
+      { key: 'Tab', ctrlKey: true },
+      { key: 'Tab', altKey: true },
+      { key: 'x' },
+      { key: 'Enter' },
+    ]) {
       expect(press(init.key, init).defaultPrevented, JSON.stringify(init)).toBe(false);
     }
 
@@ -1562,8 +1703,8 @@ describe('the Down arrow and the keys inside the card', () => {
     press('ArrowDown');
     press('Tab');
     expect(document.activeElement).toBe(controlsOf(host)[1]);
-    cards.settle(undefined);
-    cards.settle(undefined);
+    cards.settle(undefined, 'b');
+    cards.settle(undefined, 'b');
     expect(document.activeElement).toBe(controlsOf(host)[1]);
   });
 
@@ -1598,23 +1739,31 @@ describe('Enter and Space on a trigger', () => {
     expect(document.activeElement).toBe(trigger);
   });
 
-  it.each(['Enter', ' '])('enter the card of a trigger that says it has no command of its own, as the Down arrow does: %j', (key) => {
-    const { cards, host } = mount();
-    const { trigger } = tab('a');
-    trigger.setAttribute('data-ov-card-enter', '');
-    tabTo(trigger);
-    const event = press(key);
-    expect(event.defaultPrevented).toBe(true);
-    expect(cards.getSnapshot()).toMatchObject({ key: 'a', entry: 'arrow' });
-    expect(document.activeElement).toBe(controlsOf(host)[0]);
-  });
+  it.each(['Enter', ' '])(
+    'enter the card of a trigger that says it has no command of its own, as the Down arrow does: %j',
+    (key) => {
+      const { cards, host } = mount();
+      const { trigger } = tab('a');
+      trigger.setAttribute('data-ov-card-enter', '');
+      tabTo(trigger);
+      const event = press(key);
+      expect(event.defaultPrevented).toBe(true);
+      expect(cards.getSnapshot()).toMatchObject({ key: 'a', entry: 'arrow' });
+      expect(document.activeElement).toBe(controlsOf(host)[0]);
+    },
+  );
 
   it('are left alone on that trigger with a modifier, and when it does not ask for the Down arrow too', () => {
     const { cards } = mount();
     const asking = tab('a');
     asking.trigger.setAttribute('data-ov-card-enter', '');
     tabTo(asking.trigger);
-    for (const modifier of [{ shiftKey: true }, { altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
+    for (const modifier of [
+      { shiftKey: true },
+      { altKey: true },
+      { ctrlKey: true },
+      { metaKey: true },
+    ]) {
       expect(press('Enter', modifier).defaultPrevented).toBe(false);
     }
 
@@ -1645,7 +1794,9 @@ describe('a clamped card', () => {
     }
 
     const original = HTMLElement.prototype.getBoundingClientRect;
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function boxOf(this: HTMLElement) {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function boxOf(
+      this: HTMLElement,
+    ) {
       const body = fixture.host.firstElementChild;
       if (!(body instanceof HTMLElement)) {
         return original.call(this);
@@ -1656,14 +1807,20 @@ describe('a clamped card', () => {
       }
 
       const box = body.contains(this) ? boxes[this.textContent as keyof typeof boxes] : undefined;
-      return box === undefined ? original.call(this) : rectOf(0, box[0] - body.scrollTop, 100, box[1] - box[0]);
+      return box === undefined
+        ? original.call(this)
+        : rectOf(0, box[0] - body.scrollTop, 100, box[1] - box[0]);
     });
     const scrolled = () => (fixture.host.firstElementChild as HTMLElement).scrollTop;
     return { ...fixture, trigger, scrolled };
   }
 
   it('scrolls the body only as far as a control needs to be seen, going down and coming back up, and wraps', () => {
-    const { host, trigger, scrolled } = drawn({ Open: [100, 130], Stop: [140, 170], Retry: [210, 240] });
+    const { host, trigger, scrolled } = drawn({
+      Open: [100, 130],
+      Stop: [140, 170],
+      Retry: [210, 240],
+    });
     tabTo(trigger);
     press('ArrowDown');
     expect(host.getAttribute('data-ov-clamped')).toBe('true');
@@ -1699,9 +1856,16 @@ describe('a clamped card', () => {
 
   it('reveals the first control when the Down arrow enters a card whose first control is below the fold, and never scrolls the page', () => {
     const scrollIntoView = vi.fn();
-    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView });
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    });
     try {
-      const { host, trigger, scrolled } = drawn({ Open: [260, 290], Stop: [300, 330], Retry: [340, 370] });
+      const { host, trigger, scrolled } = drawn({
+        Open: [260, 290],
+        Stop: [300, 330],
+        Retry: [340, 370],
+      });
       tabTo(trigger);
       press('ArrowDown');
       expect(document.activeElement).toBe(controlsOf(host)[0]);
@@ -1720,7 +1884,10 @@ describe('a clamped card', () => {
   });
 
   it('leaves the body alone when the card is not clamped: it does not scroll', () => {
-    const { host, trigger, scrolled } = drawn({ Open: [100, 130], Stop: [140, 170], Retry: [210, 240] }, false);
+    const { host, trigger, scrolled } = drawn(
+      { Open: [100, 130], Stop: [140, 170], Retry: [210, 240] },
+      false,
+    );
     tabTo(trigger);
     press('ArrowDown');
     press('End');
@@ -1742,8 +1909,8 @@ describe('the announcement', () => {
     expect(region.textContent).toBe('');
     advance(1);
     expect(region.textContent).toBe(SAY);
-    cards.settle(SAY);
-    cards.settle(SAY);
+    cards.settle(SAY, 'a');
+    cards.settle(SAY, 'a');
     await flush();
     expect(records).toHaveLength(1);
     observer.disconnect();
@@ -1803,7 +1970,7 @@ describe('the announcement', () => {
     advance(500);
     expect(region.textContent).toBe('');
     host.append(draw(1));
-    cards.settle(SAY);
+    cards.settle(SAY, 'plain');
     expect(region.textContent).toBe(SAY);
   });
 });
@@ -1881,7 +2048,10 @@ describe('placement', () => {
     const { root, trigger } = tab('a');
     layout(root, 400, 868, 100, 28);
     // The card is 180 high with its content in; an empty host would be 0 high and fit below the anchor, not above it.
-    Object.defineProperty(host, 'offsetHeight', { configurable: true, get: () => (host.childElementCount === 0 ? 0 : 180) });
+    Object.defineProperty(host, 'offsetHeight', {
+      configurable: true,
+      get: () => (host.childElementCount === 0 ? 0 : 180),
+    });
     hover(trigger);
     expect(host.getAttribute('data-placement')).toBe('top');
   });
@@ -1893,13 +2063,17 @@ describe('placement', () => {
     hover(trigger);
     expect(host.getAttribute('data-placement')).toBe('bottom');
     size(host, 300, 400);
-    cards.settle(undefined);
+    cards.settle(undefined, 'a');
     expect(host.getAttribute('data-placement')).toBe('top');
     expect(host.style.top).toBe(`${600 - GAP - 400}px`);
   });
 
   it('places the card again when it changes size by itself, where the engine has a ResizeObserver', () => {
-    type Watcher = { readonly callback: () => void; readonly observed: Element[]; disconnected: boolean };
+    type Watcher = {
+      readonly callback: () => void;
+      readonly observed: Element[];
+      disconnected: boolean;
+    };
     const observers: Watcher[] = [];
     vi.stubGlobal(
       'ResizeObserver',
@@ -1977,7 +2151,9 @@ describe('what it leaves alone', () => {
     expect(writes).toEqual([]);
     expect(records).toEqual([]);
     expect(document.documentElement.getAttribute('style')).toBeNull();
-    expect([...document.documentElement.style].filter((property) => property.startsWith('--'))).toEqual([]);
+    expect(
+      [...document.documentElement.style].filter((property) => property.startsWith('--')),
+    ).toEqual([]);
     expect(host.isConnected).toBe(true);
   });
 
@@ -1988,7 +2164,13 @@ describe('what it leaves alone', () => {
     hover(trigger);
     tabTo(trigger);
     press('Escape');
-    for (const name of ['aria-describedby', 'aria-haspopup', 'aria-expanded', 'aria-controls', 'title']) {
+    for (const name of [
+      'aria-describedby',
+      'aria-haspopup',
+      'aria-expanded',
+      'aria-controls',
+      'title',
+    ]) {
       expect(trigger.hasAttribute(name), name).toBe(false);
     }
 
@@ -2020,7 +2202,7 @@ describe('close()', () => {
     const cards: HoverCards = createHoverCards();
     expect(() => {
       cards.close();
-      cards.settle('anything');
+      cards.settle('anything', 'anything');
     }).not.toThrow();
     const state: CardState = cards.getSnapshot();
     expect(state).toBeNull();

@@ -16,28 +16,55 @@ describe('Badge', () => {
   });
 
   it('describes itself by its detail, in the tip as a second line and for a screen reader after the name', () => {
-    render(<Badge icon="shield" label="Sensitive" detail="Only identity and relationships are recorded." />);
+    render(
+      <Badge
+        icon="shield"
+        label="Sensitive"
+        detail="Only identity and relationships are recorded."
+      />,
+    );
     const badge = screen.getByRole('img', { name: 'Sensitive' });
-    expect(badge.getAttribute('data-ov-tip')).toBe('Sensitive\nOnly identity and relationships are recorded.');
+    expect(badge.getAttribute('data-ov-tip')).toBe(
+      'Sensitive\nOnly identity and relationships are recorded.',
+    );
     const describedBy = badge.getAttribute('aria-describedby') ?? '';
-    expect(document.getElementById(describedBy)?.textContent).toBe('Only identity and relationships are recorded.');
+    expect(document.getElementById(describedBy)?.textContent).toBe(
+      'Only identity and relationships are recorded.',
+    );
     expect(document.getElementById(describedBy)?.hasAttribute('hidden')).toBe(true);
   });
 
   it('keeps a sentence for assistive technology in its description and out of the tip, which is then the name alone', () => {
-    render(<Badge icon="shield" label="Sensitive" description="Only identity and relationships are recorded." />);
+    render(
+      <Badge
+        icon="shield"
+        label="Sensitive"
+        description="Only identity and relationships are recorded."
+      />,
+    );
     const badge = screen.getByRole('img', { name: 'Sensitive' });
     expect(badge.getAttribute('data-ov-tip')).toBe('Sensitive');
     const describedBy = badge.getAttribute('aria-describedby') ?? '';
-    expect(document.getElementById(describedBy)?.textContent).toBe('Only identity and relationships are recorded.');
+    expect(document.getElementById(describedBy)?.textContent).toBe(
+      'Only identity and relationships are recorded.',
+    );
     expect(document.getElementById(describedBy)?.hasAttribute('hidden')).toBe(true);
   });
 
   it('reads the detail and the description both when it is given both, and tips only the detail', () => {
-    render(<Badge icon="shield" label="Sensitive" detail="Identity only." description="No labels or details are kept." />);
+    render(
+      <Badge
+        icon="shield"
+        label="Sensitive"
+        detail="Identity only."
+        description="No labels or details are kept."
+      />,
+    );
     const badge = screen.getByRole('img', { name: 'Sensitive' });
     expect(badge.getAttribute('data-ov-tip')).toBe('Sensitive\nIdentity only.');
-    expect(document.getElementById(badge.getAttribute('aria-describedby') ?? '')?.textContent).toBe('Identity only. No labels or details are kept.');
+    expect(document.getElementById(badge.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
+      'Identity only. No labels or details are kept.',
+    );
   });
 
   it('draws a count after the glyph, and a plus after a count that is a lower bound, and says both in its name', () => {
@@ -84,20 +111,105 @@ describe('Badge', () => {
   });
 
   it('preserves the parent glyph when a plugin refines and then releases its ink', () => {
-    const { rerender } = render(<Badge label="Job failed" status={{ owner: 'worker', id: 'stalled', refines: 'status-error' }} />);
+    const { rerender } = render(
+      <Badge
+        label="Job failed"
+        status={{ owner: 'worker', id: 'stalled', refines: 'status-error' }}
+      />,
+    );
     const badge = screen.getByRole('img', { name: 'Job failed' });
     const glyph = badge.querySelector('svg');
     expect(glyph?.getAttribute('data-ov-glyph')).toBe('status-error');
-    expect(badge.style.getPropertyValue('--_status-refinement')).toBe('var(--ov-plugin-worker_stalled)');
+    expect(badge.style.getPropertyValue('--_status-refinement')).toBe(
+      'var(--ov-plugin-worker_stalled)',
+    );
 
     rerender(<Badge label="Job failed" status="error" />);
     expect(badge.querySelector('svg')).toBe(glyph);
     expect(badge.style.getPropertyValue('--_status-refinement')).toBe('');
   });
 
-  it.each([{ icon: 'lock' }, { range: true }])('rejects a second glyph alongside a status: %j', (conflict) => {
+  it.each([{ icon: 'lock' }, { range: true }])(
+    'rejects a second glyph alongside a status: %j',
+    (conflict) => {
+      const UntypedBadge = Badge as unknown as ComponentType<Record<string, unknown>>;
+      expect(() => render(<UntypedBadge label="Failed" status="error" {...conflict} />)).toThrow(
+        /one glyph/u,
+      );
+    },
+  );
+
+  it.each([
+    ['trace', 'Trace findings', 'activity'],
+    ['debug', 'Debug findings', 'bug'],
+    ['info', 'Info findings', 'status-info'],
+    ['warning', 'Warning findings', 'status-warning'],
+    ['error', 'Error findings', 'status-error'],
+    ['fatal', 'Fatal findings', 'octagon-x'],
+  ] as const)(
+    'draws the %s step as the scale draws it, and says its word before what it is of: "%s"',
+    (severity, name, glyph) => {
+      render(<Badge severity={severity} label="findings" />);
+      const badge = screen.getByRole('img', { name });
+      expect(badge.getAttribute('data-ov-severity')).toBe(severity);
+      expect(badge.getAttribute('data-ov-tip')).toBe(name);
+      expect(badge.textContent).toBe('');
+      const mark = badge.querySelector('svg');
+      expect(mark?.getAttribute('data-ov-glyph')).toBe(glyph);
+      expect(mark?.getAttribute('aria-hidden')).toBe('true');
+      expect(mark?.getAttribute('data-ov-size')).toBe('12');
+    },
+  );
+
+  it('draws no two steps with one glyph, and names each by its word and its count, so that its colour is never the only cue', () => {
+    const steps = ['trace', 'debug', 'info', 'warning', 'error', 'fatal'] as const;
+    const { container } = render(
+      <>
+        {steps.map((severity, index) => (
+          <Badge key={severity} severity={severity} label="entries" count={index + 1} />
+        ))}
+      </>,
+    );
+    const badges = [...container.querySelectorAll('[data-ov-part="badge"]')];
+    expect(badges.map((badge) => badge.getAttribute('aria-label'))).toEqual([
+      'Trace entries: 1',
+      'Debug entries: 2',
+      'Info entries: 3',
+      'Warning entries: 4',
+      'Error entries: 5',
+      'Fatal entries: 6',
+    ]);
+    expect(badges.map((badge) => badge.textContent)).toEqual(['1', '2', '3', '4', '5', '6']);
+    const glyphs = badges.map((badge) => badge.querySelector('svg')?.getAttribute('data-ov-glyph'));
+    expect(new Set(glyphs).size).toBe(steps.length);
+  });
+
+  it('keeps a detail for the tip and a lower bound for the count, as every badge does', () => {
+    render(
+      <Badge severity="warning" label="findings" count={250} atLeast detail="The list was cut." />,
+    );
+    const badge = screen.getByRole('img', { name: 'Warning findings: 250 or more' });
+    expect(badge.getAttribute('data-ov-tip')).toBe(
+      'Warning findings: 250 or more\nThe list was cut.',
+    );
+    expect(badge.textContent).toBe('250+');
+  });
+
+  it.each([{ icon: 'lock' }, { status: 'error' }, { range: true }])(
+    'refuses a second glyph alongside a severity: %j',
+    (conflict) => {
+      const UntypedBadge = Badge as unknown as ComponentType<Record<string, unknown>>;
+      expect(() =>
+        render(<UntypedBadge label="findings" severity="fatal" {...conflict} />),
+      ).toThrow(/one glyph/u);
+    },
+  );
+
+  it('refuses a tone alongside a severity: the step draws its own', () => {
     const UntypedBadge = Badge as unknown as ComponentType<Record<string, unknown>>;
-    expect(() => render(<UntypedBadge label="Failed" status="error" {...conflict} />)).toThrow(/one glyph/u);
+    expect(() => render(<UntypedBadge label="findings" severity="fatal" tone="error" />)).toThrow(
+      /one tone/u,
+    );
   });
 
   it('refuses a badge with no name, or with nothing to draw', () => {
@@ -107,7 +219,9 @@ describe('Badge', () => {
   });
 
   it('draws the tilde of a time known only as a range in place of a glyph, hidden from a screen reader that reads the name', () => {
-    const { rerender } = render(<Badge range label="Between Dec 6 and Dec 7" detail="Found after a gap." />);
+    const { rerender } = render(
+      <Badge range label="Between Dec 6 and Dec 7" detail="Found after a gap." />,
+    );
     const bare = screen.getByRole('img', { name: 'Between Dec 6 and Dec 7' });
     expect(bare.textContent).toBe('~');
     expect(bare.querySelector('svg')).toBeNull();

@@ -1,15 +1,17 @@
 import type { IconName, StatusRole } from '@omniviewdev/kit';
 import type { PageMemory } from '../../../page';
 import type { ShellAccent } from '@omniviewdev/runtime/ui/pages/v1';
-import type { PluginSource } from '../../../plugins/host/contributions';
-import { readUnloaded, type EventSource } from '../../../plugins/host/lifecycle';
-import type { PluginEntry } from '../../../plugins/host/pluginStore';
-import { DEFAULT_RAIL_ICON, railOf } from '../../../plugins/host/rail';
+import type { PluginSource } from '../../../plugins/loader/pluginSource';
+import { readUnloaded, type EventSource } from '../../../plugins/loader/lifecycle';
+import type { PluginEntry } from '../../../plugins/loader/pluginStore';
+import { categoryGlyphOf, DEFAULT_RAIL_ICON, railOf } from '../../pluginRail';
 import { actionsOf, type Actions, type Availability } from './availability';
 import { readEnablement, readStateChange, type Phase } from './events';
 import { compareInstalled, listOf } from './inventory';
 import { stateOf } from './state';
 import type { Installed, InventoryEntry, Operation, State } from './types';
+import { addListener, tellAll } from '../../../listen';
+import { isRecord } from '../../core/values';
 
 // The Plugins page's model: the installed plugins as one list of rows, from what the host says of them. It is framework-free (React reads it through `useSyncExternalStore`), and every dependency is injected, so the rules
 // here are tests with no host, no runtime and no browser (`model.test.ts`, `operations.test.ts`).
@@ -32,6 +34,8 @@ export type PluginActions = {
   /** Persists the person's choice (`SetPluginEnabled`). Turning a plugin ON does not start it: the model follows it with a reload. */
   readonly setEnabled: (id: string, enabled: boolean) => Promise<unknown>;
   readonly uninstall: (id: string) => Promise<unknown>;
+  /** Ends an installation that was cut off (`ResolveInterruptedInstall`): puts back the version it replaced, or removes the plugin. Its files are kept either way. */
+  readonly resolve: (id: string, restore: boolean) => Promise<unknown>;
 };
 
 /** An action the host did not do: the page tells the person through the host's notices, with a Retry that runs it again. */
@@ -69,7 +73,11 @@ type Placed = { readonly icon: IconName; readonly accent: ShellAccent | undefine
  * What stands for a plugin in a row and in the header: its own icon (`image`, where the host serves it) and, while it has none or it cannot be loaded, the glyph and the colour of the rail's entry; and what has happened to the plugin as a badge on it
  * (`status`: a fault, work under way, running with errors; none for a plugin that runs or that the person turned off). The icon stays whatever the state: the state is a badge on it, and the plugin is found by its mark in a state as in any other.
  */
-export type Tile = Placed & { readonly image: string | undefined; readonly brand?: string | undefined; readonly status: StatusRole | undefined };
+export type Tile = Placed & {
+  readonly image: string | undefined;
+  readonly brand?: string | undefined;
+  readonly status: StatusRole | undefined;
+};
 
 /** One plugin as the list draws it. The same object until something it says changes. */
 export type RowView = {
@@ -115,15 +123,30 @@ export type PluginsModel = {
   readonly enable: (id: string) => void;
   readonly disable: (id: string) => void;
   readonly uninstall: (id: string) => void;
+  /** Ends an installation that was cut off, as the person chose. */
+  readonly resolve: (id: string, restore: boolean) => void;
 };
 
 /** What events said of a plugin after the read that is on screen began. */
-type Patch = { readonly at: number; readonly phase?: Phase | undefined; readonly enabled?: boolean | undefined; readonly removed?: boolean | undefined };
+type Patch = {
+  readonly at: number;
+  readonly phase?: Phase | undefined;
+  readonly enabled?: boolean | undefined;
+  readonly removed?: boolean | undefined;
+};
 
 /** The events that change the list: the ones the window's own inventory is read again after (`useInstalledPlugins`). */
-const INVENTORY_EVENTS = ['plugin/init_complete', 'plugin/inventory_changed', 'plugin/install_finished', 'plugin/update_complete', 'plugin/dev_install_complete', 'plugin/dev_install_error'] as const;
+const INVENTORY_EVENTS = [
+  'plugin/init_complete',
+  'plugin/inventory_changed',
+  'plugin/install_finished',
+  'plugin/update_complete',
+  'plugin/dev_install_complete',
+  'plugin/dev_install_error',
+] as const;
 
-const sameWords = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((word, index) => word === b[index]);
+const sameWords = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((word, index) => word === b[index]);
 
 function sameInstalled(a: Installed, b: Installed): boolean {
   return (
@@ -138,6 +161,10 @@ function sameInstalled(a: Installed, b: Installed): boolean {
     a.archiveProvenance?.registryURL === b.archiveProvenance?.registryURL &&
     a.archiveProvenance?.verifiedSHA256 === b.archiveProvenance?.verifiedSHA256 &&
     a.declarationsKnown === b.declarationsKnown &&
+    a.idRefusal === b.idRefusal &&
+    a.interrupted === b.interrupted &&
+    a.interruptedProcess?.pid === b.interruptedProcess?.pid &&
+    a.interruptedProcess?.path === b.interruptedProcess?.path &&
     a.iconUrl === b.iconUrl &&
     a.brand === b.brand &&
     a.description === b.description &&
@@ -152,23 +179,55 @@ function sameInstalled(a: Installed, b: Installed): boolean {
     a.devMode === b.devMode &&
     a.releaseChannel === b.releaseChannel &&
     a.phase === b.phase &&
+    a.fits === b.fits &&
+    JSON.stringify(a.incompatible) === JSON.stringify(b.incompatible) &&
     sameWords(a.tags, b.tags) &&
-    sameWords(a.dependencies, b.dependencies) &&
-    sameWords(a.capabilities, b.capabilities)
+    sameWords(a.requires, b.requires) &&
+    a.reads === b.reads &&
+    a.shares === b.shares &&
+    a.sharesTypes === b.sharesTypes &&
+    sameWords(a.capabilities, b.capabilities) &&
+    sameWords(a.undeclaredCapabilities, b.undeclaredCapabilities)
   );
 }
 
 const sameState = (a: State, b: State): boolean =>
-  a.kind === b.kind && a.word === b.word && a.tone === b.tone && a.busy === b.busy && a.cause === b.cause && a.title === b.title && a.sentence === b.sentence && a.faulted === b.faulted;
+  a.kind === b.kind &&
+  a.word === b.word &&
+  a.tone === b.tone &&
+  a.busy === b.busy &&
+  a.cause === b.cause &&
+  a.title === b.title &&
+  a.sentence === b.sentence &&
+  a.needsOmniview === b.needsOmniview &&
+  a.ownerLacks === b.ownerLacks &&
+  a.fit === b.fit &&
+  a.faulted === b.faulted;
 
-const reasonOf = (availability: Availability): string => (availability.available ? '' : availability.reason);
+const reasonOf = (availability: Availability): string =>
+  availability.available ? '' : availability.reason;
 
-const sameActions = (a: Actions, b: Actions): boolean => (['retry', 'reload', 'enable', 'disable', 'uninstall'] as const).every((name) => a[name].available === b[name].available && reasonOf(a[name]) === reasonOf(b[name]));
+const sameActions = (a: Actions, b: Actions): boolean =>
+  (['retry', 'reload', 'enable', 'disable', 'uninstall'] as const).every(
+    (name) => a[name].available === b[name].available && reasonOf(a[name]) === reasonOf(b[name]),
+  );
 
 const sameRow = (a: RowView, b: RowView): boolean =>
-  a.op === b.op && a.tile.icon === b.tile.icon && a.tile.accent === b.tile.accent && a.tile.image === b.tile.image && a.tile.brand === b.tile.brand && a.tile.status === b.tile.status && sameInstalled(a.plugin, b.plugin) && sameState(a.state, b.state) && sameActions(a.actions, b.actions);
+  a.op === b.op &&
+  a.tile.icon === b.tile.icon &&
+  a.tile.accent === b.tile.accent &&
+  a.tile.image === b.tile.image &&
+  a.tile.brand === b.tile.brand &&
+  a.tile.status === b.tile.status &&
+  sameInstalled(a.plugin, b.plugin) &&
+  sameState(a.state, b.state) &&
+  sameActions(a.actions, b.actions);
 
-const NEUTRAL_TILE: Placed = { icon: DEFAULT_RAIL_ICON, accent: undefined };
+/** The tile of a plugin the window has never placed: the glyph of its category, else the host's generic one, and no colour. */
+const neutralTileOf = (category: string): Placed => ({
+  icon: categoryGlyphOf(category) ?? DEFAULT_RAIL_ICON,
+  accent: undefined,
+});
 
 /** The badge a plugin's state puts on its icon: the fault, work under way, a plugin that runs with errors. None for the rest: a plugin that runs, or that the person turned off, is its own icon and nothing more. */
 function badgeOf(state: State): StatusRole | undefined {
@@ -188,8 +247,6 @@ function placedOf(entry: PluginEntry | undefined): Placed | undefined {
   const placed = entry?.phase === 'ready' ? railOf([entry])[0] : undefined;
   return placed === undefined ? undefined : { icon: placed.icon, accent: placed.accent };
 }
-
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** What the page was left with, read back: the plugin the person was reading, or none. */
 function keptSelection(kept: unknown): string | undefined {
@@ -233,12 +290,18 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
     }
 
     const entry = held.get(id);
-    const found = base.get(id) ?? (entry === undefined ? undefined : (known.get(id) ?? { ...emptyInstalled(id), name: entry.name }));
+    const found =
+      base.get(id) ??
+      (entry === undefined
+        ? undefined
+        : (known.get(id) ?? { ...emptyInstalled(id), name: entry.name }));
     if (found === undefined) {
       return undefined;
     }
 
-    return patch === undefined || (patch.phase === undefined && patch.enabled === undefined) ? found : { ...found, phase: patch.phase ?? found.phase, enabled: patch.enabled ?? found.enabled };
+    return patch === undefined || (patch.phase === undefined && patch.enabled === undefined)
+      ? found
+      : { ...found, phase: patch.phase ?? found.phase, enabled: patch.enabled ?? found.enabled };
   };
 
   const rowAt = (id: string): RowView | undefined => {
@@ -256,11 +319,17 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
       tiles.set(id, placed);
     }
 
-    const { icon, accent } = placed ?? tiles.get(id) ?? NEUTRAL_TILE;
+    const { icon, accent } = placed ?? tiles.get(id) ?? neutralTileOf(installed.category);
     return {
       id,
       plugin: installed,
-      tile: { icon, accent, image: installed.iconUrl === '' ? undefined : installed.iconUrl, ...(installed.brand === undefined ? {} : { brand: installed.brand }), status: badgeOf(state) },
+      tile: {
+        icon,
+        accent,
+        image: installed.iconUrl === '' ? undefined : installed.iconUrl,
+        ...(installed.brand === undefined ? {} : { brand: installed.brand }),
+        status: badgeOf(state),
+      },
       state,
       op,
       actions: actionsOf(installed, state, op),
@@ -282,9 +351,7 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
   };
 
   const notifyList = (): void => {
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   /** Puts a row in step with what is known; answers whether the row changed (and tells its listeners). */
@@ -316,13 +383,22 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
 
   /** The order and the selection, after the rows were settled: the list changes only when its members, their order, the selection or the status did. */
   const settleList = (): void => {
-    const next = [...rows.values()].map((row) => row.plugin).sort(compareInstalled).map((plugin) => plugin.id);
-    const members = ids.length === next.length && ids.every((id, index) => id === next[index]) ? ids : next;
+    const next = [...rows.values()]
+      .map((row) => row.plugin)
+      .sort(compareInstalled)
+      .map((plugin) => plugin.id);
+    const members =
+      ids.length === next.length && ids.every((id, index) => id === next[index]) ? ids : next;
     let choice = selected;
     // Nothing is chosen while the list is still being read: the plugins the window holds are not the list, and the first of them, chosen now, would outrank the plugin the page remembers.
     if (status !== 'loading' && (choice === null || !members.includes(choice))) {
       const kept = choice === null ? keptSelection(memory?.read()) : undefined;
-      choice = kept !== undefined && members.includes(kept) ? kept : choice !== null && ids.includes(choice) ? neighbourOf(choice, ids) : (members[0] ?? null);
+      choice =
+        kept !== undefined && members.includes(kept)
+          ? kept
+          : choice !== null && ids.includes(choice)
+            ? neighbourOf(choice, ids)
+            : (members[0] ?? null);
       if (choice !== null && !members.includes(choice)) {
         choice = members[0] ?? null;
       }
@@ -505,7 +581,12 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
    * Runs one of the host's actions on a plugin: the row says the work is going on from now until the host answers, and what the plugin came to is what the events and the read after it say, never what this page hopes. A
    * call that fails is the host's to word and the person's to retry; the inventory is read again either way, because the host tells nothing for some of what can fail (a failed stop, a rolled-back uninstall).
    */
-  const run = (operation: Operation, permit: keyof Actions, id: string, call: () => Promise<unknown>): void => {
+  const run = (
+    operation: Operation,
+    permit: keyof Actions,
+    id: string,
+    call: () => Promise<unknown>,
+  ): void => {
     const row = rows.get(id);
     if (!row?.actions[permit].available) {
       return;
@@ -566,6 +647,13 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
     run('uninstall', 'uninstall', id, async () => deps.actions.uninstall(id));
   };
 
+  const resolve = (id: string, restore: boolean): void => {
+    // Offered where the plugin can be uninstalled: it is one of the two ways out of being held back.
+    run(restore ? 'restore' : 'remove', 'uninstall', id, async () =>
+      deps.actions.resolve(id, restore),
+    );
+  };
+
   /**
    * The Retry of a notice for a failed action: what the row offers NOW, read from the row and not remembered from the press. Turning a plugin on is two host calls, and when the second failed the plugin IS on: what is left to do
    * is to start it, the way the row's own Retry does, and not to turn it on again (which the row no longer offers, so a Retry that ran the same call again would do nothing).
@@ -580,6 +668,8 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
       disable(id);
     } else if (operation === 'uninstall') {
       uninstall(id);
+    } else if (operation === 'restore' || operation === 'remove') {
+      resolve(id, operation === 'restore');
     } else if (operation === 'enable' && !row.plugin.enabled) {
       enable(id);
     } else if (row.actions.retry.available) {
@@ -598,12 +688,7 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
 
   return {
     getSnapshot: () => snapshot,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     row: (id) => rows.get(id),
     subscribeRow: (id, listener) => {
       const set = rowListeners.get(id) ?? new Set<() => void>();
@@ -616,12 +701,7 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
         }
       };
     },
-    subscribeRows: (listener) => {
-      projectionListeners.add(listener);
-      return () => {
-        projectionListeners.delete(listener);
-      };
-    },
+    subscribeRows: (listener) => addListener(projectionListeners, listener),
     rowRevision: () => rowRevision,
     select: (id) => {
       if (!rows.has(id) || selected === id) {
@@ -643,10 +723,36 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
       retryWindow = next;
     },
     uninstall,
+    resolve,
   };
 }
 
 /** A plugin of which only the id is known. */
 function emptyInstalled(id: string): Installed {
-  return { id, name: id, version: '', versionIdentity: '', revision: '', installedAt: '', description: '', publisher: '', license: '', category: '', repository: '', website: '', tags: [], dependencies: [], capabilities: [], declarationsKnown: false, iconUrl: '', hasSettings: false, builtin: false, enabled: true, devMode: false, releaseChannel: '', phase: 'Failed' };
+  return {
+    id,
+    name: id,
+    version: '',
+    versionIdentity: '',
+    revision: '',
+    installedAt: '',
+    description: '',
+    publisher: '',
+    license: '',
+    category: '',
+    repository: '',
+    website: '',
+    tags: [],
+    requires: [],
+    capabilities: [],
+    declarationsKnown: false,
+    undeclaredCapabilities: [],
+    iconUrl: '',
+    hasSettings: false,
+    builtin: false,
+    enabled: true,
+    devMode: false,
+    releaseChannel: '',
+    phase: 'Failed',
+  };
 }

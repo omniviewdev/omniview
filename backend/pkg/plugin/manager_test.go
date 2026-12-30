@@ -112,19 +112,6 @@ func TestGetPluginMeta_NotFound(t *testing.T) {
 	assert.Contains(t, err.Error(), "not found")
 }
 
-func TestListPluginMetas(t *testing.T) {
-	pm := &pluginManager{
-		logger: testLogger(t),
-		records: map[string]*plugintypes.PluginRecord{
-			"a": {ID: "a", Metadata: config.PluginMeta{ID: "a", Name: "A"}},
-			"b": {ID: "b", Metadata: config.PluginMeta{ID: "b", Name: "B"}},
-		},
-	}
-
-	metas := pm.ListPluginMetas()
-	assert.Len(t, metas, 2)
-}
-
 func TestHandlePluginCrash_WithHealthChecker(t *testing.T) {
 	pm := &pluginManager{
 		logger:  testLogger(t),
@@ -148,7 +135,7 @@ func TestHandlePluginCrash_WithHealthChecker(t *testing.T) {
 	pm.healthChecker = hc
 
 	// This should trigger max-retries path immediately.
-	pm.HandlePluginCrash("crash-test")
+	pm.reportCrash("crash-test")
 
 	record := pm.records["crash-test"]
 	assert.Equal(t, lifecycle.PhaseFailed, record.Phase)
@@ -177,7 +164,7 @@ func TestHandlePluginCrash_SetsPhaseRecovering(t *testing.T) {
 	}
 	pm.healthChecker = hc
 
-	pm.HandlePluginCrash("phase-plugin")
+	pm.reportCrash("phase-plugin")
 
 	// After HandlePluginCrash, the phase should have been set to Recovering
 	// (then to Failed by max-retries path).
@@ -205,7 +192,7 @@ func TestHandlePluginCrash_FallbackContextAware(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		pm.HandlePluginCrash("fallback-plugin")
+		pm.reportCrash("fallback-plugin")
 		close(done)
 	}()
 
@@ -228,7 +215,8 @@ func TestRegisterStateObserver(t *testing.T) {
 	})
 
 	// PhaseStarting → PhaseRunning is a valid transition.
-	err := sm.TransitionTo(lifecycle.PhaseRunning, "test")
+	notice, err := sm.CollectTransition(lifecycle.PhaseRunning, "test")
+	notice.Notify()
 	require.NoError(t, err)
 	assert.True(t, observed)
 }
@@ -275,4 +263,26 @@ func TestShutdown_StopsAllBackends(t *testing.T) {
 
 	assert.True(t, backendA.Exited())
 	assert.True(t, backendB.Exited())
+}
+
+// Only a plugin that is turned on and is held back for this build of the app is one that does not run for what it is: not
+// one that a person turned off, not one that runs, and not one that failed for another reason.
+func TestNotRunning(t *testing.T) {
+	refusal := plugintypes.Incompatibility{Wire: true, Contract: true, Fit: "too-new"}
+	record := func(phase lifecycle.PluginPhase, enabled bool, incompatible *plugintypes.Incompatibility) *plugintypes.PluginRecord {
+		return &plugintypes.PluginRecord{Phase: phase, Enabled: enabled, Incompatible: incompatible}
+	}
+	resources := record(lifecycle.PhaseFailed, true, &refusal)
+	resources.Metadata.Capabilities = []string{"resource"}
+	pm := &pluginManager{logger: testLogger(t), records: map[string]*plugintypes.PluginRecord{
+		"cluster": resources,
+		"held":    record(lifecycle.PhaseFailed, true, &refusal),
+		"off":     record(lifecycle.PhaseFailed, false, &refusal),
+		"broken":  record(lifecycle.PhaseFailed, true, nil),
+		"runs":    record(lifecycle.PhaseRunning, true, nil),
+	}}
+
+	assert.Equal(t, map[string]plugintypes.Held{
+		"cluster": {Why: refusal, Connections: true}, "held": {Why: refusal, Connections: false},
+	}, pm.NotRunning())
 }

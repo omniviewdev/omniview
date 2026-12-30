@@ -29,7 +29,12 @@ const KINDS: Readonly<Record<CellKind, true>> = {
 const CODES: readonly CellRefusal[] = ['kind', 'field', 'cap', 'unit', 'role'];
 
 type Entry = { readonly file: string; readonly name: string; readonly json: unknown };
-type Refused = { readonly file: string; readonly name: string; readonly refusal: CellRefusal; readonly value: unknown };
+type Refused = {
+  readonly file: string;
+  readonly name: string;
+  readonly refusal: CellRefusal;
+  readonly value: unknown;
+};
 
 function load(directory: 'valid' | 'invalid'): readonly Entry[] {
   // A path and not a `URL`: the test environment has its own `URL`, which `fs` does not take.
@@ -37,12 +42,22 @@ function load(directory: 'valid' | 'invalid'): readonly Entry[] {
   return readdirSync(where)
     .filter((file) => file.endsWith('.json'))
     .sort()
-    .map((file) => ({ file: `${directory}/${file}`, name: file.replace(/-\d+\.json$/, ''), json: JSON.parse(readFileSync(join(where, file), 'utf8')) as unknown }));
+    .map((file) => ({
+      file: `${directory}/${file}`,
+      name: file.replace(/-\d+\.json$/, ''),
+      json: JSON.parse(readFileSync(join(where, file), 'utf8')) as unknown,
+    }));
 }
 
 /** What a file of the invalid directory holds: the code and the value, and no other member. */
 function refusedBy({ file, name, json }: Entry): Refused {
-  if (typeof json !== 'object' || json === null || !('refusal' in json) || !('value' in json) || Object.keys(json).length !== 2) {
+  if (
+    typeof json !== 'object' ||
+    json === null ||
+    !('refusal' in json) ||
+    !('value' in json) ||
+    Object.keys(json).length !== 2
+  ) {
     throw new TypeError(`${file} is not {"refusal", "value"}`);
   }
 
@@ -80,12 +95,14 @@ function measures(value: unknown, into = new Set<string>()): Set<string> {
 // What each limit bounds, so that the corpus can be asked for a file at it and a file over it. A limit added to `CELL_LIMITS` and left out here does not compile, and the corpus is then missing a file.
 const BOUNDS = {
   word: 'string',
+  text: 'string',
   tip: 'string',
   tags: 'list',
   thresholds: 'list',
   sparkline: 'list',
   stackbar: 'list',
   page: 'string',
+  scope: 'list',
   params: 'keys',
   paramName: 'name',
   paramValue: 'string',
@@ -96,19 +113,31 @@ describe('admitCell against the corpus', () => {
     expect(CELL_VOCABULARY).toBe('omniview.cell/v1');
   });
 
-  it.each(VALID.map((entry) => [entry.file, entry] as const))('admits %s and hands back the same object', (_file, entry) => {
-    expect(admitCell(entry.json)).toBe(entry.json);
-    expect(entry.json).toMatchObject({ kind: entry.name });
-  });
+  it.each(VALID.map((entry) => [entry.file, entry] as const))(
+    'admits %s and hands back the same object',
+    (_file, entry) => {
+      expect(admitCell(entry.json)).toBe(entry.json);
+      expect(entry.json).toMatchObject({ kind: entry.name });
+    },
+  );
 
-  it.each(INVALID.map((entry) => [entry.file, entry] as const))('refuses %s with the code it names', (_file, entry) => {
-    expect(admitCell(entry.value)).toBe(entry.refusal);
-  });
+  it.each(INVALID.map((entry) => [entry.file, entry] as const))(
+    'refuses %s with the code it names',
+    (_file, entry) => {
+      expect(admitCell(entry.value)).toBe(entry.refusal);
+    },
+  );
 
   it('holds three valid and three invalid files of every kind', () => {
     for (const kind of Object.keys(KINDS)) {
-      expect(VALID.filter((entry) => entry.name === kind).length, `valid ${kind}`).toBeGreaterThanOrEqual(3);
-      expect(INVALID.filter((entry) => entry.name === kind).length, `invalid ${kind}`).toBeGreaterThanOrEqual(3);
+      expect(
+        VALID.filter((entry) => entry.name === kind).length,
+        `valid ${kind}`,
+      ).toBeGreaterThanOrEqual(3);
+      expect(
+        INVALID.filter((entry) => entry.name === kind).length,
+        `invalid ${kind}`,
+      ).toBeGreaterThanOrEqual(3);
     }
 
     // The files of a name that is not a kind are the values that are no cell at all.
@@ -121,7 +150,10 @@ describe('admitCell against the corpus', () => {
 
   it('has a file for every refusal code', () => {
     for (const code of CODES) {
-      expect(INVALID.some((entry) => entry.refusal === code), code).toBe(true);
+      expect(
+        INVALID.some((entry) => entry.refusal === code),
+        code,
+      ).toBe(true);
     }
   });
 
@@ -133,7 +165,10 @@ describe('admitCell against the corpus', () => {
         `${limit} at ${String(size)}`,
       ).toBe(true);
       expect(
-        INVALID.some((entry) => entry.refusal === 'cap' && measures(entry.value).has(`${bound}:${String(size + 1)}`)),
+        INVALID.some(
+          (entry) =>
+            entry.refusal === 'cap' && measures(entry.value).has(`${bound}:${String(size + 1)}`),
+        ),
         `${limit} over ${String(size)}`,
       ).toBe(true);
     }
@@ -141,20 +176,44 @@ describe('admitCell against the corpus', () => {
 });
 
 describe('admitCell', () => {
-  it('refuses what is no object, and a kind that is not the vocabulary\'s, even one that an object has as a member', () => {
-    for (const value of [undefined, null, 'text', 7, true, [], [{ kind: 'text', text: 'a' }], () => undefined, new Date(0)]) {
+  it("refuses what is no object, and a kind that is not the vocabulary's, even one that an object has as a member", () => {
+    for (const value of [
+      undefined,
+      null,
+      'text',
+      7,
+      true,
+      [],
+      [{ kind: 'text', text: 'a' }],
+      () => undefined,
+      new Date(0),
+    ]) {
       expect(admitCell(value)).toBe('kind');
     }
 
-    for (const kind of ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'Text', ' text', 'text ']) {
+    for (const kind of [
+      'constructor',
+      '__proto__',
+      'toString',
+      'hasOwnProperty',
+      'Text',
+      ' text',
+      'text ',
+    ]) {
       expect(admitCell({ kind, text: 'a' }), kind).toBe('kind');
     }
   });
 
   it('refuses a member that is no field of its kind, a prototype name included, and reads a member left undefined as left out', () => {
     expect(admitCell({ kind: 'text', text: 'a', constructor: 'b' })).toBe('field');
-    expect(admitCell(JSON.parse('{"kind":"text","text":"a","__proto__":{"tip":"b"}}'))).toBe('field');
-    expect(admitCell({ kind: 'text', text: 'a', tip: undefined })).toEqual({ kind: 'text', text: 'a', tip: undefined });
+    expect(admitCell(JSON.parse('{"kind":"text","text":"a","__proto__":{"tip":"b"}}'))).toBe(
+      'field',
+    );
+    expect(admitCell({ kind: 'text', text: 'a', tip: undefined })).toEqual({
+      kind: 'text',
+      text: 'a',
+      tip: undefined,
+    });
     expect(admitCell({ kind: 'text', text: undefined })).toBe('field');
     expect(admitCell({ kind: 'tags', items: [{ text: 'a', key: 'b' }] })).toBe('field');
     expect(admitCell({ kind: 'tags', items: [{ kind: 'text', text: 'a' }] })).toBe('field');
@@ -164,12 +223,16 @@ describe('admitCell', () => {
     const refusal = admitCell({ kind: 'status', label: 'a'.repeat(129), role: 'nothing' });
     expect(refusal).toBe('cap');
     expect(CODES).toContain(refusal);
-    expect(admitCell({ kind: 'status', label: 'Running', role: 'nothing', color: 'a'.repeat(129) })).toBe('role');
+    expect(
+      admitCell({ kind: 'status', label: 'Running', role: 'nothing', color: 'a'.repeat(129) }),
+    ).toBe('role');
   });
 
   it('refuses a list that has a hole, and a number that is not finite', () => {
     expect(admitCell({ kind: 'tags', items: [{ text: 'a' }, undefined] })).toBe('field');
-    expect(admitCell({ kind: 'sparkline', label: 'Requests', values: [1, Number.NaN] })).toBe('field');
+    expect(admitCell({ kind: 'sparkline', label: 'Requests', values: [1, Number.NaN] })).toBe(
+      'field',
+    );
     expect(admitCell({ kind: 'number', value: Number.POSITIVE_INFINITY })).toBe('field');
     expect(admitCell({ kind: 'age', at: Number.NaN })).toBe('field');
   });

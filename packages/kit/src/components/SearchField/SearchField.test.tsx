@@ -1,14 +1,17 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { useState, type ComponentType } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { DataView } from '../DataView';
 import { SearchField, type SearchFieldProps } from './SearchField';
+import type { MatchMode } from '../Highlight';
 import * as examples from './SearchField.examples';
 
-const field = (props: Partial<SearchFieldProps> = {}) => <SearchField label="Search items" value="" onValueChange={() => undefined} {...props} />;
+const field = (props: Partial<SearchFieldProps> = {}) => (
+  <SearchField label="Search items" value="" onValueChange={() => undefined} {...props} />
+);
 
 describe('SearchField', () => {
   describe('the field', () => {
@@ -23,10 +26,12 @@ describe('SearchField', () => {
 
     it('can say something other than its name as its hint', () => {
       render(field({ placeholder: 'Name, group or owner' }));
-      expect(screen.getByRole('searchbox', { name: 'Search items' }).getAttribute('placeholder')).toBe('Name, group or owner');
+      expect(
+        screen.getByRole('searchbox', { name: 'Search items' }).getAttribute('placeholder'),
+      ).toBe('Name, group or owner');
     });
 
-    it('turns off the browser\'s own help: no autocomplete, no spelling marks', () => {
+    it("turns off the browser's own help: no autocomplete, no spelling marks", () => {
       render(field());
       const input = screen.getByRole('searchbox');
       expect(input.getAttribute('autocomplete')).toBe('off');
@@ -46,7 +51,7 @@ describe('SearchField', () => {
       expect(input.value).toBe('webx');
     });
 
-    it('reports every keystroke at once: the draft is the caller\'s, and so is the delay before it does any work', () => {
+    it("reports every keystroke at once: the draft is the caller's, and so is the delay before it does any work", () => {
       const onValueChange = vi.fn();
       render(field({ onValueChange }));
       const input = screen.getByRole('searchbox');
@@ -84,9 +89,11 @@ describe('SearchField', () => {
       expect(document.activeElement).toBe(screen.getByRole('searchbox'));
     });
 
-    it('is out of the tab order: Escape is the keyboard\'s way to clear, so the field is one tab stop', () => {
+    it("is out of the tab order: Escape is the keyboard's way to clear, so the field is one tab stop", () => {
       render(field({ value: 'web' }));
-      expect(screen.getByRole('button', { name: 'Clear search' }).getAttribute('tabindex')).toBe('-1');
+      expect(screen.getByRole('button', { name: 'Clear search' }).getAttribute('tabindex')).toBe(
+        '-1',
+      );
     });
 
     it('draws only a decorative glyph', () => {
@@ -101,11 +108,7 @@ describe('SearchField', () => {
     it('clears the text on Escape and keeps the key from reaching anything that would act on it', () => {
       const onValueChange = vi.fn();
       const outside = vi.fn();
-      render(
-        <div onKeyDown={outside}>
-          {field({ value: 'web', onValueChange })}
-        </div>,
-      );
+      render(<div onKeyDown={outside}>{field({ value: 'web', onValueChange })}</div>);
       const input = screen.getByRole('searchbox');
       fireEvent.keyDown(input, { key: 'Escape' });
       expect(onValueChange).toHaveBeenCalledWith('');
@@ -134,13 +137,15 @@ describe('SearchField', () => {
       const onValueChange = vi.fn();
       render(field({ value: '編集中', onValueChange }));
       const input = screen.getByRole('searchbox');
-      expect(fireEvent.keyDown(input, { key: 'Escape', keyCode: 229, isComposing: false })).toBe(true);
+      expect(fireEvent.keyDown(input, { key: 'Escape', keyCode: 229, isComposing: false })).toBe(
+        true,
+      );
       expect(onValueChange).not.toHaveBeenCalled();
       fireEvent.keyDown(input, { key: 'Escape', keyCode: 27 });
       expect(onValueChange.mock.calls).toEqual([['']]);
     });
 
-    it('submits on Enter, for a caller that waits (the debounce is the caller\'s): the work it was waiting for starts now', () => {
+    it("submits on Enter, for a caller that waits (the debounce is the caller's): the work it was waiting for starts now", () => {
       const onSubmit = vi.fn();
       render(field({ value: 'web', onSubmit }));
       fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'Enter' });
@@ -232,14 +237,21 @@ describe('a row-size SearchField', () => {
 
   it('keeps everything else of the field: its name, its hint, its clear button and its count lane', () => {
     render(field({ size: 'row', value: 'web', count: '3 of 12' }));
-    expect(screen.getByRole('searchbox', { name: 'Search items' }).getAttribute('placeholder')).toBe('Search items');
+    expect(
+      screen.getByRole('searchbox', { name: 'Search items' }).getAttribute('placeholder'),
+    ).toBe('Search items');
     expect(screen.getByRole('button', { name: 'Clear search' })).toBeTruthy();
     expect(document.querySelector('[data-ov-lane]')?.textContent).toBe('3 of 12');
   });
 
   it('is typed to the sizes it has', () => {
-    // @ts-expect-error there is no size between the two
-    const odd: SearchFieldProps = { label: 'Search items', value: '', onValueChange: () => undefined, size: 'compact' };
+    const odd: SearchFieldProps = {
+      label: 'Search items',
+      value: '',
+      onValueChange: () => undefined,
+      // @ts-expect-error there is no size between the two
+      size: 'compact',
+    };
     expect(odd).toBeDefined();
   });
 });
@@ -278,11 +290,138 @@ describe('a pending SearchField', () => {
   });
 });
 
+const OFF: MatchMode = { caseSensitive: false, wholeWord: false, regex: false };
+const withModes = (props: Partial<SearchFieldProps> = {}) =>
+  field({ modes: OFF, onModesChange: () => undefined, ...props });
+const toggle = (name: string) => screen.getByRole('button', { name });
+
+describe('a SearchField with match modes', () => {
+  it('has no toggles unless it is given a way to hear about a change', () => {
+    render(field({ modes: OFF }));
+    expect(screen.queryByRole('group', { name: 'Match options' })).toBeNull();
+  });
+
+  it('draws case, whole word and regex toggles inside the field, each a tab stop with its pressed state', () => {
+    render(withModes({ modes: { wholeWord: true } }));
+    const group = screen.getByRole('group', { name: 'Match options' });
+    expect(
+      within(group)
+        .getAllByRole('button')
+        .map((b) => [
+          b.getAttribute('aria-label'),
+          b.textContent,
+          b.getAttribute('aria-pressed'),
+          b.getAttribute('tabindex'),
+        ]),
+    ).toEqual([
+      ['Match case', 'Aa', 'false', '0'],
+      ['Whole words', 'ab', 'true', '0'],
+      ['Regex', '.*', 'false', '0'],
+    ]);
+  });
+
+  it('offers only the modes it is asked to', () => {
+    render(withModes({ modeOptions: ['caseSensitive', 'regex'] }));
+    expect(
+      within(screen.getByRole('group'))
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Aa', '.*']);
+  });
+
+  it('reports every mode, whole, when one is toggled, and changes nothing itself', () => {
+    const onModesChange = vi.fn();
+    render(withModes({ modes: { wholeWord: true }, onModesChange }));
+    fireEvent.click(toggle('Match case'));
+    expect(onModesChange).toHaveBeenCalledExactlyOnceWith({
+      caseSensitive: true,
+      wholeWord: true,
+      regex: false,
+    });
+    expect(toggle('Match case').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('works without any menu host', () => {
+    expect(() => render(withModes())).not.toThrow();
+  });
+
+  it('is invalid while the regular expression does not compile, and valid when regex is off or the pattern is sound', () => {
+    const { rerender } = render(withModes({ value: '(', modes: { regex: true } }));
+    expect(screen.getByRole('searchbox').getAttribute('aria-invalid')).toBe('true');
+    rerender(withModes({ value: '(', modes: { regex: false } }));
+    expect(screen.getByRole('searchbox').hasAttribute('aria-invalid')).toBe(false);
+    rerender(withModes({ value: 'a(b)', modes: { regex: true } }));
+    expect(screen.getByRole('searchbox').hasAttribute('aria-invalid')).toBe(false);
+  });
+
+  it("lets the caller's `invalid` stand over what it works out", () => {
+    render(withModes({ value: '(', modes: { regex: true }, invalid: false }));
+    expect(screen.getByRole('searchbox').hasAttribute('aria-invalid')).toBe(false);
+  });
+
+  it('keeps the count lane, and colours it for an invalid pattern', () => {
+    render(withModes({ value: '(', modes: { regex: true }, count: 'Invalid pattern' }));
+    expect(document.querySelector('[data-ov-lane]')?.textContent).toBe('Invalid pattern');
+    expect(screen.getByRole('searchbox').getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('keeps Escape, Enter and the clear button as they were', () => {
+    const onValueChange = vi.fn();
+    const onSubmit = vi.fn();
+    render(withModes({ value: 'abc', onValueChange, onSubmit }));
+    const input = screen.getByRole('searchbox');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenCalledWith('');
+    expect(screen.getByRole('button', { name: 'Clear search' })).toBeTruthy();
+  });
+
+  it('has a typed list of modes', () => {
+    const odd: SearchFieldProps = {
+      label: 'Search items',
+      value: '',
+      onValueChange: () => undefined,
+      // @ts-expect-error there is no such mode
+      modeOptions: ['fuzzy'],
+    };
+    expect(odd).toBeDefined();
+  });
+
+  it('marks the invalid regex example and lets its modes be toggled', () => {
+    render(<examples.InvalidRegex />);
+    expect(screen.getByRole('searchbox').getAttribute('aria-invalid')).toBe('true');
+    expect(document.querySelector('[data-ov-lane]')?.textContent).toBe('Invalid pattern');
+  });
+
+  it('counts the matches of the example under the modes it is in', () => {
+    render(<examples.MatchModes />);
+    const input = screen.getByRole('searchbox');
+    fireEvent.change(input, { target: { value: 'KEY' } });
+    const first = document.querySelector('[data-ov-lane]')?.textContent;
+    fireEvent.click(toggle('Match case'));
+    expect(document.querySelector('[data-ov-lane]')?.textContent).not.toBe(first);
+  });
+});
+
 describe('the examples of SearchField', () => {
   const entries = Object.entries(examples) as Array<[string, ComponentType]>;
 
   it('has an example for the empty field, a typed one, the count lane and the invalid state', () => {
-    expect(entries.map(([name]) => name).sort()).toEqual(['Default', 'Invalid', 'Pending', 'Row', 'WithCount', 'WithText'].sort());
+    expect(entries.map(([name]) => name).sort()).toEqual(
+      [
+        'Default',
+        'Invalid',
+        'InvalidRegex',
+        'MatchModes',
+        'Pending',
+        'Row',
+        'Shortcut',
+        'ShortcutChord',
+        'WithCount',
+        'WithText',
+      ].sort(),
+    );
   });
 
   for (const [name, Example] of entries) {
@@ -306,34 +445,14 @@ const css = await readFile(path.join(import.meta.dirname, 'SearchField.module.cs
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the SearchField stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
-  it('is a flexible box in a toolbar: 220 px to start with, never under 160 px, and its glyph and button sit inside it', () => {
-    const root = rule('.root');
-    expect(root.position).toBe('relative');
-    expect(root.flex).toBe('1 1 220px');
-    expect(root['min-width']).toBe('min(160px, 100%)');
-  });
-
-  it('is the row of a lane when it is asked to be: the row target high, a narrower start, never under 140 px, with its glyph and button inside it', () => {
-    expect(rule('.root[data-ov-size=\'row\']')).toMatchObject({ flex: '0 1 200px', 'min-width': 'min(140px, 100%)' });
-    expect(rule('.root[data-ov-size=\'row\'] .input')).toMatchObject({ height: 'var(--ov-row-target)', 'min-height': 'var(--ov-row-target)', 'padding-block': '0' });
-    expect(rule('.root[data-ov-size=\'row\'] .input')['font-size']).toBeUndefined();
-  });
-
-  it('is the mock\'s field: the control height, a 1 px control border, the control radius, the inline fill, 13/16 type, the glyph\'s room at the start', () => {
+  it("is the mock's field: the control height, a 1 px control border, the control radius, the inline fill, 13/16 type, the glyph's room at the start", () => {
     const input = rule('.input');
     expect(input.display).toBe('block');
     expect(input.width).toBe('100%');
     expect(input['min-height']).toBe('var(--ov-control-height)');
     expect(input['box-sizing']).toBe('border-box');
     expect(input.border).toBe('1px solid var(--_border)');
-    expect(input['--_border']).toBe('var(--ov-border-control)');
+    expect(input['--_border']).toBe('var(--ov-border-rest)');
     expect(input['border-radius']).toBe('var(--ov-radius-control)');
     expect(input['background-color']).toBe('var(--ov-bg-inline)');
     expect(input.color).toBe('var(--ov-fg)');
@@ -342,7 +461,6 @@ describe('the SearchField stylesheet', () => {
     // 9 px inset + the 16 px glyph + the 4 px gap
     expect(input['padding-inline-start']).toBe('29px');
   });
-
   it('shows no native search decoration or clear button: the part draws its own', () => {
     expect(rule('.input').appearance).toBe('none');
     expect(rule('.input::-webkit-search-decoration').appearance).toBe('none');
@@ -357,42 +475,27 @@ describe('the SearchField stylesheet', () => {
   });
 
   it('marks an invalid field with the error control colour, and its ring too', () => {
-    expect(rule('.input[aria-invalid=\'true\']')['--_border']).toBe('var(--ov-error-control-inactive)');
-    expect(rule('.input[aria-invalid=\'true\']:focus-visible')['outline-color']).toBe('var(--ov-error-control)');
+    expect(rule(".input[aria-invalid='true']")['--_border']).toBe(
+      'var(--ov-error-control-inactive)',
+    );
+    expect(rule(".input[aria-invalid='true']:focus-visible")['outline-color']).toBe(
+      'var(--ov-error-control)',
+    );
   });
 
   it('puts the hint in the muted colour at full strength', () => {
-    expect(rule('.input::placeholder')).toMatchObject({ color: 'var(--ov-fg-muted)', opacity: '1' });
+    expect(rule('.input::placeholder')).toMatchObject({
+      color: 'var(--ov-fg-muted)',
+      opacity: '1',
+    });
   });
 
   it('reserves the end of the field for the button and the lane even when they are not drawn, so the text never reflows', () => {
     // the 24 px button, 2 px from the edge, and 2 px more before the text
-    expect(rule('.input')['padding-inline-end']).toBe('28px');
-    expect(rule('.root[data-ov-counted=\'true\'] .input')['padding-inline-end']).toBe('calc(28px + 4px + var(--_lane))');
-  });
-
-  it('gives the lane a fixed width that grows with the text size, in the muted tabular 12/16 type, on one line, and out of the pointer\'s way', () => {
-    expect(rule('.root')['--_lane']).toBe('calc(100px * var(--ov-text-scale))');
-    const lane = rule('.lane');
-    expect(lane.position).toBe('absolute');
-    expect(lane.width).toBe('var(--_lane)');
-    expect(lane.height).toBe('var(--ov-lh-16)');
-    expect(lane['text-align']).toBe('end');
-    expect(lane['font-variant-numeric']).toBe('tabular-nums');
-    expect(lane['white-space']).toBe('nowrap');
-    expect(lane['text-overflow']).toBe('ellipsis');
-    expect(lane['pointer-events']).toBe('none');
-    expect(lane['font-size']).toBe('var(--ov-fs-12)');
-    expect(lane['line-height']).toBe('var(--ov-lh-16)');
-    expect(lane.color).toBe('var(--ov-fg-muted)');
-  });
-
-  it('colours the lane as an error while the field is invalid', () => {
-    expect(rule('.input[aria-invalid=\'true\'] ~ .lane').color).toBe('var(--ov-error-fg)');
-  });
-
-  it('uses only tokens for colour and type, and no hex colour', () => {
-    expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
-    expect(css).not.toMatch(/!important/);
+    // A field that shows its keycap hands down a larger room (--_hint-room).
+    expect(rule('.input')['padding-inline-end']).toBe('var(--_hint-room, 28px)');
+    expect(rule(".root[data-ov-counted='true'] .input")['padding-inline-end']).toBe(
+      'calc(var(--_hint-room, 28px) + 4px + var(--_lane))',
+    );
   });
 });

@@ -29,9 +29,9 @@ func (s pageState) hasNoGaps() bool {
 
 // The ready frame comes first and says where the replay starts and ends, the size and the modes, where the shell is and
 // what holds it; the replay and what the shell writes next follow on the same stream, each output starting where the one
-// before ended. Nothing in the stream is the capability, and nothing goes to the events lane.
+// before ended. Nothing in the stream is the capability.
 func TestAttachSendsReadyThenTheReplayThenLiveOutputOnOneOrderedStream(t *testing.T) {
-	m, sink := newChannelManager(t, smallChannel)
+	m, _ := newChannelManager(t, smallChannel)
 	info := m.startChannel(t, `stty -echo -opost; printf 'one\ntwo\n'; read go; printf 'three\nfour\n'; read x`, Options{Cols: 100, Rows: 30})
 	s := m.chanOf(t, info)
 	require.Eventually(t, func() bool { return s.channelStats().end == 8 }, settle, 2*time.Millisecond, "the shell wrote its first lines before the page came")
@@ -67,12 +67,6 @@ func TestAttachSendsReadyThenTheReplayThenLiveOutputOnOneOrderedStream(t *testin
 		assert.EqualValues(t, 0, st.segs[0].offset)
 		assert.EqualValues(t, len(all), st.next)
 	})
-	guarded(t, "no-legacy-event", func() {
-		assert.Zero(t, sink.plainCalls(info.ID), "a channel terminal sends no event of the events lane")
-		assert.Empty(t, sink.raw(info.ID))
-		assert.Empty(t, sink.closes(info.ID))
-		assert.Empty(t, sink.detachments(info.ID))
-	})
 }
 
 // The join of the replay and the live output, tested where it is hardest: a page that takes the terminal while the shell is
@@ -106,10 +100,9 @@ func TestAnAttachUnderAFloodJoinsTheReplayAndTheLiveOutputWithoutAGapOrADuplicat
 
 // A terminal that ends sends the end after its last output and then the stream closes, and its capability still opens what it
 // left: the host keeps the end and the output until it is dismissed or the lease would have run out. A page that comes back
-// is told how it ended, handed what it wrote from the offset it asks for, and the end comes again after it. Nothing of this goes
-// to the events lane.
+// is told how it ended, handed what it wrote from the offset it asks for, and the end comes again after it.
 func TestTheEndOfATerminalIsSentAfterItsLastOutputAndTheStreamClosesAndTheCapabilityStaysValidUntilDismissed(t *testing.T) {
-	m, sink := newChannelManager(t, smallChannel)
+	m, _ := newChannelManager(t, smallChannel)
 	info := m.startChannel(t, `stty -echo -opost; printf 'hello\n'; read x; printf 'bye\n'; exec sh -c 'exit 3'`, Options{})
 	page := m.attach(t, info.Cap, nil)
 	page.waitBytes(6)
@@ -166,11 +159,6 @@ func TestTheEndOfATerminalIsSentAfterItsLastOutputAndTheStreamClosesAndTheCapabi
 	assert.Equal(t, 1, late.state().notFound, "a dismissed end opens nothing")
 	requireNoCapabilityFor(t, m.DismissChannel(info.Cap), info.Cap)
 
-	guarded(t, "no-legacy-event", func() {
-		assert.Empty(t, sink.closes(info.ID), "no CLOSE event")
-		assert.Zero(t, sink.plainCalls(info.ID))
-		assert.Empty(t, sink.detachments(info.ID))
-	})
 }
 
 // A terminal that ended by itself while no stream held it is kept for what is left of its lease: its end and what it wrote
@@ -206,15 +194,14 @@ func TestATerminalThatEndsWhileNoStreamHoldsItIsKeptUntilItsLeaseWouldHaveRunOut
 func TestAStreamThatEndsDetachesTheTerminalAndTheLeaseEndsItAtTheTimeStated(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
 	clock := withFakeClock(m)
-	info := m.startChannel(t, `sleep 600`, Options{LeaseMs: 2000})
+	info := m.startChannel(t, idleChannelScript, Options{LeaseMs: 2000})
 	s := m.chanOf(t, info)
 	page := m.attach(t, info.Cap, nil)
 	page.waitReady()
 
 	guarded(t, "attach-stops-the-lease", func() {
-		detached, owner, leaseRunning, _ := s.state()
+		detached, leaseRunning := s.state()
 		assert.False(t, detached)
-		assert.Nil(t, owner)
 		assert.False(t, leaseRunning, "a held terminal has no lease running")
 		assert.True(t, s.channelStats().held)
 		listed, err := m.ListChannels([]string{info.Cap})
@@ -227,9 +214,8 @@ func TestAStreamThatEndsDetachesTheTerminalAndTheLeaseEndsItAtTheTimeStated(t *t
 	page.close()
 	page.waitServed()
 	guarded(t, "stream-end-detaches", func() {
-		detached, owner, leaseRunning, _ := s.state()
+		detached, leaseRunning := s.state()
 		assert.True(t, detached, "the stream was the holder")
-		assert.Nil(t, owner)
 		assert.True(t, leaseRunning)
 		assert.False(t, s.channelStats().held)
 		listed, err := m.ListChannels([]string{info.Cap})
@@ -251,7 +237,7 @@ func TestAStreamThatEndsDetachesTheTerminalAndTheLeaseEndsItAtTheTimeStated(t *t
 func TestAFreshChannelTerminalThatNoStreamEverHoldsEndsAtItsLease(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
 	clock := withFakeClock(m)
-	info := m.startChannel(t, `sleep 600`, Options{LeaseMs: 2000})
+	info := m.startChannel(t, idleChannelScript, Options{LeaseMs: 2000})
 	s := m.chanOf(t, info)
 
 	clock.Advance(1999 * time.Millisecond)
@@ -307,4 +293,52 @@ func TestAStreamWhoseSendIsParkedStillDetachesTheTerminalWhenItsConnectionGoesAw
 	page.waitServed()
 	assert.False(t, m.chanOf(t, info).channelStats().held)
 	assert.False(t, gone(info.PID), "the shell goes on")
+}
+
+// The host keeps the ends of the shells that ended by themselves, the last ChannelTombstoneLimit of them, and none of a terminal it
+// closed, which has nothing to tell. The timer that frees them stops with the host.
+func TestTheHostKeepsABoundedNumberOfEndsAndOnlyOfShellsThatEndedByThemselves(t *testing.T) {
+	m, rec := newChannelManager(t, smallChannel)
+	closed := m.startChannel(t, idleChannelScript, Options{})
+	require.NoError(t, m.CloseChannel(closed.Cap))
+	assert.Zero(t, m.tombstoneCount(), "a close of the host's has nothing to tell")
+	assert.False(t, m.tombstoneTimerArmed())
+
+	infos := make([]Session, 0, ChannelTombstoneLimit+1)
+	for range ChannelTombstoneLimit + 1 {
+		info := m.startChannel(t, `exit 3`, Options{})
+		rec.waitEnd(t, info.ID)
+		infos = append(infos, info)
+	}
+	assert.Equal(t, ChannelTombstoneLimit, m.tombstoneCount())
+	oldest, err := m.ListChannels([]string{infos[0].Cap})
+	require.NoError(t, err)
+	assert.Empty(t, oldest, "the oldest end goes first")
+	newest, err := m.ListChannels([]string{infos[len(infos)-1].Cap})
+	require.NoError(t, err)
+	require.Len(t, newest, 1)
+	assert.Equal(t, 3, *newest[0].Ended.ExitCode)
+	assert.True(t, m.tombstoneTimerArmed())
+
+	m.Shutdown()
+	assert.Zero(t, m.tombstoneCount(), "no page comes back to a host that quits")
+	assert.False(t, m.tombstoneTimerArmed())
+}
+
+// A host that quits ends every terminal, whether or not a page holds it, says so, and starts no more.
+func TestShutdownEndsEveryTerminalAndRefusesNewOnes(t *testing.T) {
+	m, rec := newChannelManager(t, smallChannel)
+	held, detached := m.startChannel(t, idleChannelScript, Options{}), m.startChannel(t, idleChannelScript, Options{})
+	page := m.attach(t, held.Cap, nil)
+	page.waitReady()
+	m.Shutdown()
+	for _, info := range []Session{held, detached} {
+		end := rec.waitEnd(t, info.ID)
+		assert.Equal(t, EndClosed, end.Reason)
+		assert.Equal(t, ClosedByShutdown, end.ClosedBy)
+		requireGone(t, info.PID, "a shell of the host that quit")
+	}
+	assert.Len(t, page.waitClosed().ended, 1, "the page is told")
+	_, err := m.Start(Options{Command: []string{sh(t)}})
+	assert.Equal(t, "START_FAILED", appErr(t, err).Code)
 }

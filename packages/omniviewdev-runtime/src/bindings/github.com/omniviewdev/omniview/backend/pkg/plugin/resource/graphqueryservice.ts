@@ -5,8 +5,8 @@
  * GraphQueryService reads the graph the host has recorded, for a window: the versions of one resource, the resources around it as of an instant, the shortest chain of
  * relationships between two resources and whether they are related, the resources of a type whose names begin with a prefix or that carry labels, hold a key or have a name,
  * what changed in a window and what differs between two instants, since when each population was observed, the runs of actions that touched a resource, the types
- * the history holds and the statements a person writes over it. It also tells a window when something it follows changed: the window takes a watch ([GraphQueryService.Watch]),
- * is told by an event that carries no data ([EventGraphWatchChanged]), and reads what changed ([GraphQueryService.WatchNext]) under its own reach. It is the only way a window
+ * the history holds and the statements a person writes over it. What a window follows of it is told through its views
+ * ([GraphViewArm]), which watch the hub over this service's admission. It is the only way a window
  * reaches the history, and it records nothing: the ingest of the host does. What a person does to the history, clearing it, removing older details or compacting it, is
  * [GraphHistoryAdminService]'s.
  * 
@@ -16,8 +16,7 @@
  * that were not observed, whether it reaches before the history starts, and which bound cut it. The services of the graph history share one admission, so they
  * draw on the same slots.
  * 
- * The runs of actions are the one answer that depends on who asks: a window of the host that the transport authenticated is shown the session and the parameters
- * of a run, and every other caller the same runs without them.
+ * Only a window of the host that the transport authenticated sees the session and parameters of a run or the findings badges of a live neighbourhood.
  * @module
  */
 
@@ -36,7 +35,7 @@ import * as $models from "./models.js";
 /**
  * ActionRuns returns the completed attempts linked to one exact resource incarnation, newest first, or those that touched resources of the populations of a connection, oldest first:
  * see [graphquery.Hub.ActionRuns]. A window of the host that the transport authenticated is shown the
- * session label and the parameter hash of each run, and every other caller that is admitted the same runs without them.
+ * session label of each run, and every other caller that is admitted the same runs without it.
  */
 export function ActionRuns(request: graphquery$0.ActionRunsRequest): $CancellablePromise<graphquery$0.ActionRunsResult> {
     return $Call.ByID(1523213748, request).then(($result: any) => {
@@ -93,7 +92,7 @@ export function Diff(request: graphquery$0.DiffRequest): $CancellablePromise<gra
 }
 
 /**
- * Explain says whether two resources of one connection are related as of an instant or now, how, and why not when they are not. See [graphquery.Hub.Explain].
+ * Explain says whether two resources are related as of an instant or now, how, and why not when they are not: of one connection, or, for a window that follows links, of two. See [graphquery.Hub.Explain].
  */
 export function Explain(request: graphquery$0.ExplainRequest): $CancellablePromise<graphquery$0.Explanation> {
     return $Call.ByID(1778408459, request).then(($result: any) => {
@@ -102,7 +101,7 @@ export function Explain(request: graphquery$0.ExplainRequest): $CancellablePromi
 }
 
 /**
- * Find returns the resources of one type whose names begin with a prefix, or that carry labels, hold a key or have a name, as of an instant or now, a page at a time. See [graphquery.Hub.Find].
+ * Find returns the resources of one type whose names begin with a prefix, or that carry labels, hold a key or an identifier or have a name, as of an instant or now, a page at a time. See [graphquery.Hub.Find].
  */
 export function Find(request: graphquery$0.FindRequest): $CancellablePromise<graphquery$0.Matches> {
     return $Call.ByID(3241672871, request).then(($result: any) => {
@@ -149,7 +148,7 @@ export function Neighbourhood(request: graphquery$0.NeighbourhoodRequest): $Canc
 }
 
 /**
- * Path returns the shortest chain of relationships between two resources of one connection, as of an instant or now. See [graphquery.Hub.Path].
+ * Path returns the shortest chain of relationships between two resources, as of an instant or now: of one connection, or, for a window that follows links, of two. See [graphquery.Hub.Path].
  */
 export function Path(request: graphquery$0.PathRequest): $CancellablePromise<graphquery$0.Path> {
     return $Call.ByID(518040675, request).then(($result: any) => {
@@ -182,44 +181,6 @@ export function Statement(request: graphquery$0.StatementRequest): $CancellableP
     });
 }
 
-/**
- * Unwatch lets go of a watch. A token that names none, or that another window holds, is no error and has no effect. It takes no slot, so that a window that cannot let go of what it
- * asked has no way to be refused for want of one.
- */
-export function Unwatch(token: string): $CancellablePromise<void> {
-    return $Call.ByID(547664574, token);
-}
-
-/**
- * Watch asks to be told, through [EventGraphWatchChanged], when something the window reads of what it names changed, or, for the state part, when what the host says of the history of a
- * connection changed. It answers the token of the watch, which names it in every later
- * call, and the cursor it begins at. The event carries nothing of what changed: the window reads that with [GraphQueryService.WatchNext], under its own principal and its reach of
- * that moment, so that a window that may not read a connection is never told anything of it, and a reach that lapsed shows in the next read. Nothing is recorded differently for it:
- * the history is written as promptly whether a window follows it or not, and what a watch changes is whether the host tells the window, never what the history holds.
- * 
- * It is granted before a connection observes anything, and while the history is off: the watch is told when there is something to read. Every connection and the resource it names are
- * admitted as for a read of the history, so that a window that may not read one cannot ask to be told of it. A watch is of one window and ends when its window's scope is retired,
- * when it is let go of, or when the page load that took it is replaced; a window holds a bounded number of them (see [graphquery.MaxWatchesWindow]), and the earliest of its other page
- * loads' are let go to make room, each told by an event of its own. Computing the reach and reading the initial cursor take a place and a slot as other reads do.
- */
-export function Watch(request: $models.GraphWatchRequest): $CancellablePromise<graphquery$0.Watch> {
-    return $Call.ByID(866198823, request).then(($result: any) => {
-        return $$createType14($result);
-    });
-}
-
-/**
- * WatchNext reads what changed in what a watch follows after a cursor: the cursor the watch was given by [GraphQueryService.Watch], or the one the last delta gave, and an empty one
- * reads from where the watch was taken. It never waits: the window reads when it is told by [EventGraphWatchChanged], and nothing holds a call open for a change. A delta holds at most
- * one page of what changed, in the reach of the window at this moment, and the cursor to read from next; one that says a reset holds no change and says that the window should read again
- * what it follows. A token that names no watch, and one that another window holds, are refused alike. It is a read of the history, as the reads of this service are, and takes a slot.
- */
-export function WatchNext(token: string, cursor: string): $CancellablePromise<graphquery$0.Delta> {
-    return $Call.ByID(4009205126, token, cursor).then(($result: any) => {
-        return $$createType15($result);
-    });
-}
-
 // Private type creation functions
 const $$createType0 = graphquery$0.ActionRunsResult.createFrom;
 const $$createType1 = graphquery$0.CatalogResult.createFrom;
@@ -235,5 +196,3 @@ const $$createType10 = graphquery$0.Neighbourhood.createFrom;
 const $$createType11 = graphquery$0.Path.createFrom;
 const $$createType12 = $models.GraphRefreshLinksResult.createFrom;
 const $$createType13 = graphquery$0.StatementResult.createFrom;
-const $$createType14 = graphquery$0.Watch.createFrom;
-const $$createType15 = graphquery$0.Delta.createFrom;

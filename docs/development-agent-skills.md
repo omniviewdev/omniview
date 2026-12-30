@@ -49,7 +49,7 @@ A useful request is: “Use omniview-workspaces. Collection ROOT, feature NAME; 
 
 - No context-file changes or global skill installation are necessary.
 - Real owned browser launch, concurrent native A/B/production-tagged windows, warm restart and canonical feature retirement have been exercised for earlier companion sources. This does not establish every consumer-refresh, platform or source-ref combination; consult retained integration evidence rather than treating help output or command examples as exercised successes.
-- Fresh-context model decision evaluations and their provenance are versioned under `.agents/skills/evals/` (additional handoff artifacts under `.superpowers/sdd/2026-10-17-agentic-workspaces/a18-*`). The 21/21 result applies to the recorded text-model scenarios, not executed CLI, filesystem, browser, screenshot, cluster, or native tests. Subsequent bounded reference alignment is documented separately and has not been re-evaluated.
+- Fresh-context model decision evaluations and their provenance are versioned under `.agents/skills/evals/`. The 21/21 result applies to the recorded text-model scenarios, not executed CLI, filesystem, browser, screenshot, cluster, or native tests. Subsequent bounded reference alignment is documented separately and has not been re-evaluated.
 - Missing/ambiguous workspace context, wrong UUID/generation, occupied ports, failed builds, and missing link/trust evidence fail closed. A healthy listener is not an owned instance.
 - Baseline seeding is explicit and offline; never copy a running profile's database/tree or connect to a real cluster automatically. Removal preserves state and branches by default and refuses dirty/user work rather than forcing cleanup.
 
@@ -62,14 +62,11 @@ The [UI implementation skill](../.agents/skills/omniview-ui-implementation/SKILL
 ### Deterministic checks and CI
 
 ```sh
-pnpm lint:ui-policy
-node scripts/ui-audit/check.mjs --base origin/main
+pnpm lint
 pnpm test:ui-policy
 ```
 
-`pnpm lint` includes the policy checker. It flags newly introduced native controls, browser-native datetime use behind supported library wrappers, legacy UI imports, and explicit control resets. It parses source/CSS and resolves bindings; it does not establish visual quality, arbitrary token validity, every dynamic construction, or correct domain semantics. Structural HTML and domain colors remain allowed. Tests/stories/generated files and designated library implementations are not application-control violations.
+`pnpm lint` runs oxlint, Stylelint and knip (unused files and dependencies). The guards of `packages/kit` and `ui-next` (`packages/kit/lint`, `packages/kit/stylelint.config.mjs`) refuse the previous UI libraries, static inline styles and open props. `pnpm test:ui-policy` proves the oxlint rules of `scripts/ui-audit`. Neither establishes visual quality or correct domain behaviour; there is no automatic model or pixel audit.
 
-Locally, the default baseline is HEAD, with staged, unstaged, and untracked files included. In GitHub PR CI, `GITHUB_BASE_REF` selects the merge-base against the fetched remote base; an unavailable base fails closed. `--base` permits an explicit baseline. New duplicate violations cannot hide behind legacy debt. Existing lint CI gains these static checks; there is no automatic model or pixel audit.
-
-Review [evaluation provenance and raw results](../.agents/skills/omniview-ui-implementation-workspace/README.md) and the [skill-creator viewer](../.agents/skills/omniview-ui-implementation-workspace/iteration-1/review.html). Text-model decision improvements do not establish runtime or visual correctness.
+Text-model decision improvements do not establish runtime or visual correctness.
 

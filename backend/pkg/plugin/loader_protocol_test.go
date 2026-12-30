@@ -20,7 +20,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
-// S4 (docs/ui-next/status/S4.md): a plugin whose process speaks a plugin protocol the host does not run is refused in words, by a decision the host makes from the NUMBER the handshake negotiated, and is told to
+// S4: a plugin whose process speaks a plugin protocol the host does not run is refused in words, by a decision the host makes from the NUMBER the handshake negotiated, and is told to
 // the window as the cause `incompatible` with the two numbers. These tests start real plugin processes: a real go-plugin server that serves only the protocol a test names, so what the loader reads is what a
 // plugin built on another protocol really says. The wire is written out here (the event's name, the keys and the words), not read from the code under test.
 
@@ -117,14 +117,25 @@ func TestAProcessBeyondTheProtocolsTheHostOffersFailsWithTheHostsSentenceAndGoPl
 			_, typed := plugintypes.IncompatibilityOf(lastErr)
 			assert.False(t, typed, "and no typed decision: the host has no number it can state")
 
-			var logged []string
+			var shipped, local []string
 			for _, line := range logs.rendered() {
-				if strings.HasPrefix(line, "go-plugin refused the handshake of the plugin's process") {
-					logged = append(logged, line)
+				if !strings.HasPrefix(line, "go-plugin refused the handshake of the plugin's process") {
+					continue
+				}
+				if strings.Contains(line, "error.text=") {
+					local = append(local, line)
+				} else {
+					shipped = append(shipped, line)
 				}
 			}
-			require.Len(t, logged, runs, "the host's log has go-plugin's words, once for each run: %q", logs.rendered())
-			for _, line := range logged {
+			require.Len(t, shipped, runs, "the host's warning is once for each run: %q", logs.rendered())
+			for _, line := range shipped {
+				assert.Contains(t, line, "error.type=", "the warning carries the error type")
+				assert.NotContains(t, line, "Plugin version", "and none of go-plugin's words: they can quote what the plugin wrote")
+				assert.Contains(t, line, "pluginID=acme")
+			}
+			require.Len(t, local, runs, "go-plugin's words are in the local record, once for each run: %q", logs.rendered())
+			for _, line := range local {
 				assert.Contains(t, line, fmt.Sprintf("Plugin version: %d", protocol), "go-plugin's own words, with the number only they carry")
 				assert.Contains(t, line, "pluginID=acme")
 			}
@@ -209,7 +220,7 @@ func TestTheAcceptedRangeIsDeclaredOnceAndEveryThingElseIsDerivedFromIt(t *testi
 			assert.Empty(t, set, "protocol %d is only named: it carries no client, so nothing can be dispensed from a plugin that negotiates it", protocol)
 		}
 	}
-	assert.ElementsMatch(t, []string{"resource", "exec", "networker", "log", "log.v2", "metric", "settings", "tools", "lifecycle"}, mapKeys(offer[plugintypes.CurrentProtocolVersion]))
+	assert.ElementsMatch(t, []string{"resource", "exec", "networker", "log", "log.v2", "metric", "signals", "settings", "lifecycle"}, mapKeys(offer[plugintypes.CurrentProtocolVersion]))
 }
 
 func mapKeys[V any](m map[string]V) []string {
@@ -262,7 +273,7 @@ func TestACrashWhoseRecoveryMeetsAPluginOfAnotherProtocolIsNotRetried(t *testing
 	recorder.events = nil
 	recorder.mu.Unlock()
 
-	pm.HandlePluginCrash("acme")
+	pm.reportCrash("acme")
 
 	assert.Equal(t, 1, state.Attempts, "one attempt, and no second one begun: the loop does not come back for another backoff")
 	events := recorder.getEvents()

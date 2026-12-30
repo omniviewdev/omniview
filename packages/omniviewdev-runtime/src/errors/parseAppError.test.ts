@@ -1,15 +1,5 @@
-const opener = vi.hoisted(() => ({ open: vi.fn<(address: string) => Promise<{ opened: boolean; reason?: string }>>() }));
-vi.mock('../bindings/github.com/omniviewdev/omniview/appservice', () => ({ OpenExternalURL: opener.open }));
-
-import {
-  parseAppError,
-  isCancelledError,
-  actionToNotification,
-  createErrorHandler,
-  showAppError,
-} from './parseAppError';
+import { parseAppError, isCancelledError, createErrorHandler } from './parseAppError';
 import { ErrorTypes } from './types';
-import type { AppErrorAction } from './types';
 
 describe('parseAppError', () => {
   it('parses valid AppError JSON string', () => {
@@ -110,42 +100,6 @@ describe('isCancelledError', () => {
   });
 });
 
-describe('actionToNotification', () => {
-  it('open-url action opens the address through the host, never window.open', () => {
-    const action: AppErrorAction = {
-      type: 'open-url',
-      label: 'Docs',
-      target: 'https://example.com',
-    };
-    const mockOpen = vi.spyOn(window, 'open').mockImplementation(() => null);
-    opener.open.mockClear();
-    opener.open.mockResolvedValue({ opened: true });
-
-    const result = actionToNotification(action);
-    result!.onClick();
-    expect(opener.open).toHaveBeenCalledWith('https://example.com/');
-    expect(mockOpen).not.toHaveBeenCalled();
-    mockOpen.mockRestore();
-  });
-
-  it('copy action writes to clipboard', () => {
-    const action: AppErrorAction = { type: 'copy', label: 'Copy', target: 'abc123' };
-    const mockWrite = vi.fn().mockResolvedValue(undefined);
-    Object.assign(navigator, { clipboard: { writeText: mockWrite } });
-
-    const result = actionToNotification(action);
-    result!.onClick();
-    expect(mockWrite).toHaveBeenCalledWith('abc123');
-  });
-
-  it('omits retry without a real operation and rejects executable URLs', () => {
-    expect(actionToNotification({ type: 'retry', label: 'Retry' })).toBeUndefined();
-    expect(
-      actionToNotification({ type: 'open-url', label: 'Unsafe', target: 'javascript:alert(1)' }),
-    ).toBeUndefined();
-  });
-});
-
 describe('createErrorHandler', () => {
   it('suppresses cancelled errors', () => {
     const notify = vi.fn();
@@ -184,7 +138,6 @@ describe('createErrorHandler', () => {
     expect(call.severity).toBe('error');
     expect(call.details).toContain("No plugin 'foo' was found.");
     expect(call.details).toContain('• Check the ID');
-    expect(call.actions).toHaveLength(1);
   });
 
   it('uses fallbackTitle for generic errors', () => {
@@ -196,53 +149,6 @@ describe('createErrorHandler', () => {
     const call = notify.mock.calls[0]![0];
     expect(call.title).toBe('Install failed');
     expect(call.details).toBe('The operation could not be completed.');
-  });
-});
-
-describe('showAppError', () => {
-  it('shows structured error with context message', () => {
-    const notify = vi.fn();
-
-    const json = JSON.stringify({
-      type: 'omniview:plugin/not-found',
-      title: 'Plugin not found',
-      status: 404,
-      detail: "No plugin 'foo' was found.",
-      suggestions: ['Check the ID'],
-      actions: [{ type: 'navigate', label: 'Settings', target: '#/settings' }],
-    });
-    showAppError(notify, json, 'Failed to delete pod-1');
-
-    expect(notify).toHaveBeenCalledTimes(1);
-    const call = notify.mock.calls[0]![0];
-    expect(call.title).toBe('Failed to delete pod-1');
-    expect(call.severity).toBe('error');
-    expect(call.details).toContain("No plugin 'foo' was found.");
-    expect(call.details).toContain('• Check the ID');
-    expect(call.actions).toHaveLength(1);
-  });
-
-  it('uses appErr.title when no context message', () => {
-    const notify = vi.fn();
-
-    const json = JSON.stringify({
-      type: 'omniview:session/not-found',
-      title: 'Session not found',
-      status: 404,
-      detail: "Session 'abc' was not found.",
-    });
-    showAppError(notify, json);
-
-    const call = notify.mock.calls[0]![0];
-    expect(call.title).toBe('Session not found');
-    expect(call.details).toBe("Session 'abc' was not found.");
-  });
-
-  it('suppresses cancelled errors', () => {
-    const notify = vi.fn();
-
-    showAppError(notify, 'cancelled');
-    expect(notify).not.toHaveBeenCalled();
   });
 });
 

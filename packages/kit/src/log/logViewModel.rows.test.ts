@@ -7,6 +7,7 @@ import vm from 'node:vm';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { describe, expect, it } from 'vitest';
 import { SyntheticFeed } from '../components/LogView/syntheticFeed';
+import { LEVEL_RANK } from './level';
 import { LogViewModel, type LogViewRows } from './logViewModel';
 import { HOLD_MS } from './orderStage';
 import type { LogFeedLine, LogFeedSource } from './types';
@@ -26,9 +27,21 @@ const BASE = Date.UTC(2024, 0, 15, 10, 30, 0);
 let serial = 0;
 
 /** A line of `source`, written `ms` after the base instant. */
-function line(source: string, ms: number, text: string, extra: Partial<LogFeedLine> = {}): LogFeedLine {
+function line(
+  source: string,
+  ms: number,
+  text: string,
+  extra: Partial<LogFeedLine> = {},
+): LogFeedLine {
   serial += 1;
-  return { seq: serial, source, timestamp: new Date(BASE + ms).toISOString(), text, level: undefined, ...extra };
+  return {
+    seq: serial,
+    source,
+    timestamp: new Date(BASE + ms).toISOString(),
+    text,
+    level: undefined,
+    ...extra,
+  };
 }
 
 /** The clock of a test: animation frames run when it passes a multiple of 16 ms, timers when it passes their time, and nothing else moves it. */
@@ -83,7 +96,12 @@ const SOURCES: readonly LogFeedSource[] = [
 function setup(sources: readonly LogFeedSource[] = SOURCES, maxLines = 100_000) {
   const clock = new Clock();
   const feed = new SyntheticFeed({ rate: 0, sources });
-  const model = new LogViewModel(feed, { maxLines, now: () => clock.now, schedule: clock.schedule, timer: clock.timer });
+  const model = new LogViewModel(feed, {
+    maxLines,
+    now: () => clock.now,
+    schedule: clock.schedule,
+    timer: clock.timer,
+  });
   model.setRowHeight(24);
   model.setViewport(600);
   model.attach();
@@ -93,7 +111,11 @@ function setup(sources: readonly LogFeedSource[] = SOURCES, maxLines = 100_000) 
 /** The log of three lines of the two sources, shown: a one (info), b one (warn), a two (error). */
 function logged(maxLines = 100_000) {
   const world = setup(SOURCES, maxLines);
-  world.feed.push([line('a', 100, 'a one', { level: 'info' }), line('b', 200, 'b one', { level: 'warn' }), line('a', 300, 'a two', { level: 'error' })]);
+  world.feed.push([
+    line('a', 100, 'a one', { level: 'info' }),
+    line('b', 200, 'b one', { level: 'warn' }),
+    line('a', 300, 'a two', { level: 'error' }),
+  ]);
   world.clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
   return world;
 }
@@ -107,10 +129,15 @@ function rowsOf(model: LogViewModel): LogViewRows {
   return rows;
 }
 
-const shown = (model: LogViewModel): string[] => Array.from({ length: model.getSnapshot().count }, (_, index) => {
-  const entry = model.entryAt(index);
-  return entry.kind === 'line' ? entry.text : entry.kind === 'gap' ? `[gap ${String(entry.dropped)}]` : `[${entry.text}]`;
-});
+const shown = (model: LogViewModel): string[] =>
+  Array.from({ length: model.getSnapshot().count }, (_, index) => {
+    const entry = model.entryAt(index);
+    return entry.kind === 'line'
+      ? entry.text
+      : entry.kind === 'gap'
+        ? `[gap ${String(entry.dropped)}]`
+        : `[${entry.text}]`;
+  });
 
 describe('the rows of a log, for a file', () => {
   it('are none while the list draws no line', () => {
@@ -145,9 +172,33 @@ describe('the rows of a log, for a file', () => {
   it('say what each row is: the time the feed gave the line, its level, its source, the full name and the values the listing gave it, and the text', () => {
     const { model } = logged();
     expect(rowsOf(model).read(0, 3)).toEqual([
-      { time: new Date(BASE + 100).toISOString(), level: 'info', source: 'a', label: 'Orders A', labels: { unit: 'u1', part: 'x' }, text: 'a one', system: false },
-      { time: new Date(BASE + 200).toISOString(), level: 'warn', source: 'b', label: 'Orders B', labels: { unit: 'u2', part: 'x' }, text: 'b one', system: false },
-      { time: new Date(BASE + 300).toISOString(), level: 'error', source: 'a', label: 'Orders A', labels: { unit: 'u1', part: 'x' }, text: 'a two', system: false },
+      {
+        time: new Date(BASE + 100).toISOString(),
+        level: 'info',
+        source: 'a',
+        label: 'Orders A',
+        labels: { unit: 'u1', part: 'x' },
+        text: 'a one',
+        system: false,
+      },
+      {
+        time: new Date(BASE + 200).toISOString(),
+        level: 'warn',
+        source: 'b',
+        label: 'Orders B',
+        labels: { unit: 'u2', part: 'x' },
+        text: 'b one',
+        system: false,
+      },
+      {
+        time: new Date(BASE + 300).toISOString(),
+        level: 'error',
+        source: 'a',
+        label: 'Orders A',
+        labels: { unit: 'u1', part: 'x' },
+        text: 'a two',
+        system: false,
+      },
     ]);
   });
 
@@ -176,21 +227,30 @@ describe('the rows of a log, for a file', () => {
     const { clock, feed, model } = setup([]);
     feed.push([line('', 100, 'no source')]);
     clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
-    expect(rowsOf(model).read(0, 1)[0]).toMatchObject({ source: '', label: '', labels: {}, text: 'no source' });
+    expect(rowsOf(model).read(0, 1)[0]).toMatchObject({
+      source: '',
+      label: '',
+      labels: {},
+      text: 'no source',
+    });
   });
 
   it('say a source that the listing does not know by its id, with no values', () => {
     const { clock, feed, model } = setup([]);
     feed.push([line('lone/app', 100, 'hello')]);
     clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
-    expect(rowsOf(model).read(0, 1)[0]).toMatchObject({ source: 'lone/app', label: 'lone/app', labels: {} });
+    expect(rowsOf(model).read(0, 1)[0]).toMatchObject({
+      source: 'lone/app',
+      label: 'lone/app',
+      labels: {},
+    });
   });
 });
 
-describe('the rows that are the list\'s', () => {
+describe("the rows that are the list's", () => {
   it('are the lines the level filter lets through, as Copy writes them', () => {
     const { clock, model } = logged();
-    model.setMinRank(2);
+    model.setMinRank(LEVEL_RANK.warn);
     clock.advance(FRAME_MS);
     const rows = rowsOf(model);
     expect(rows.read(0, rows.length).map((row) => row.text)).toEqual(['b one', 'a two']);
@@ -229,7 +289,7 @@ describe('the rows once they were asked for', () => {
     const lines = rows.read(0, rows.length);
     feed.push([line('b', 400, 'b two', { level: 'error' })]);
     clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
-    model.setMinRank(3);
+    model.setMinRank(LEVEL_RANK.error);
     clock.advance(FRAME_MS);
     model.clear();
     expect(rows.length).toBe(3);
@@ -243,7 +303,11 @@ describe('the rows once they were asked for', () => {
     const rows = rowsOf(model);
     feed.push([line('a', 400, 'a three'), line('b', 500, 'b three')]);
     clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
-    expect(shown(model).filter((text) => !text.startsWith('['))).toEqual(['a two', 'a three', 'b three']);
+    expect(shown(model).filter((text) => !text.startsWith('['))).toEqual([
+      'a two',
+      'a three',
+      'b three',
+    ]);
     expect(rows.read(0, rows.length).map((row) => row.text)).toEqual(['a one', 'b one', 'a two']);
   });
 });
@@ -296,7 +360,11 @@ describe('what the rows hold', () => {
     feed.push([line('a', 400, 'a three'), line('b', 500, 'b three')]);
     clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
     // The first two lines are out of the view now: only the rows have them.
-    expect(shown(model).filter((text) => !text.startsWith('['))).toEqual(['a two', 'a three', 'b three']);
+    expect(shown(model).filter((text) => !text.startsWith('['))).toEqual([
+      'a two',
+      'a three',
+      'b three',
+    ]);
     await collected();
     expect(entries.map((entry) => entry.deref() !== undefined)).toEqual([true, true, true]);
     rows.release(2);
@@ -322,10 +390,18 @@ describe('what the rows hold', () => {
       const world = setup([{ id: 'a' }, { id: 'b' }]);
       world.feed.push([line('a', 1000, 'a before'), line('b', 1010, 'b before')]);
       world.clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
-      world.feed.setSources([{ id: 'a' }, { id: 'b' }, { id: 'c', state: 'connecting', replay: 'replaying' }]);
+      world.feed.setSources([
+        { id: 'a' },
+        { id: 'b' },
+        { id: 'c', state: 'connecting', replay: 'replaying' },
+      ]);
       world.feed.push([line('c', 100, 'c r1', { replay: true })]);
       world.clock.advance(FRAME_MS);
-      world.feed.setSources([{ id: 'a' }, { id: 'b' }, { id: 'c', state: 'streaming', replay: 'live' }]);
+      world.feed.setSources([
+        { id: 'a' },
+        { id: 'b' },
+        { id: 'c', state: 'streaming', replay: 'live' },
+      ]);
       world.clock.advance(FRAME_MS);
       const rows = rowsOf(world.model);
       world.model.detach();
@@ -333,7 +409,9 @@ describe('what the rows hold', () => {
     })();
     await collected();
     expect(made.model.deref() !== undefined).toBe(false);
-    expect(made.rows.read(0, made.rows.length).map((row) => [row.source, row.text])).toContainEqual(['c', 'c joined: its latest 1 line follows']);
+    expect(made.rows.read(0, made.rows.length).map((row) => [row.source, row.text])).toContainEqual(
+      ['c', 'c joined: its latest 1 line follows'],
+    );
   });
 });
 
@@ -345,7 +423,10 @@ describe('the lines the ordering stage holds', () => {
     expect(shown(model)).toEqual([]);
     expect(model.copyLines()).toBeUndefined();
     const rows = rowsOf(model);
-    expect(rows.read(0, rows.length).map((row) => row.text)).toEqual(['b early clock', 'a late clock']);
+    expect(rows.read(0, rows.length).map((row) => row.text)).toEqual([
+      'b early clock',
+      'a late clock',
+    ]);
     expect(shown(model)).toEqual(['b early clock', 'a late clock']);
   });
 
@@ -353,7 +434,11 @@ describe('the lines the ordering stage holds', () => {
     const { clock, feed, model } = setup([{ id: 'a' }]);
     feed.push([line('a', 200, 'second written first'), line('a', 100, 'first written second')]);
     clock.advance(FRAME_MS);
-    expect(rowsOf(model).read(0, 2).map((row) => row.text)).toEqual(['second written first', 'first written second']);
+    expect(
+      rowsOf(model)
+        .read(0, 2)
+        .map((row) => row.text),
+    ).toEqual(['second written first', 'first written second']);
   });
 });
 
@@ -363,7 +448,11 @@ describe('what the log engine says', () => {
     const world = setup([{ id: 'a' }, { id: 'b' }]);
     world.feed.push([line('a', 1000, 'a before'), line('b', 1010, 'b before')]);
     world.clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
-    const listing = (replay: LogFeedSource['replay']): readonly LogFeedSource[] => [{ id: 'a' }, { id: 'b' }, { id: 'c', state: 'connecting', replay }];
+    const listing = (replay: LogFeedSource['replay']): readonly LogFeedSource[] => [
+      { id: 'a' },
+      { id: 'b' },
+      { id: 'c', state: 'connecting', replay },
+    ];
     world.feed.setSources(listing('replaying'));
     world.feed.push([
       line('c', 900, 'c started', { origin: 'system' }),
@@ -376,7 +465,7 @@ describe('what the log engine says', () => {
     return world;
   }
 
-  it('is a line of its own source flagged as the engine\'s: a line the feed gave the origin `system`', () => {
+  it("is a line of its own source flagged as the engine's: a line the feed gave the origin `system`", () => {
     const { model } = joined();
     const rows = rowsOf(model);
     const all = rows.read(0, rows.length);
@@ -391,22 +480,38 @@ describe('what the log engine says', () => {
     expect(all[2]).toMatchObject({ source: 'c', label: 'c' });
   });
 
-  it('is a marker row of the view: the source it is about, no time and no level, its sentence as the text, and Copy\'s own dashes around it in the text of the row', () => {
+  it("is a marker row of the view: the source it is about, no time and no level, its sentence as the text, and Copy's own dashes around it in the text of the row", () => {
     const { model } = joined();
     const rows = rowsOf(model);
-    expect(rows.read(3, 4)[0]).toEqual({ time: '', level: undefined, source: 'c', label: 'c', labels: {}, text: 'c joined: its latest 2 lines follow', system: true });
+    expect(rows.read(3, 4)[0]).toEqual({
+      time: '',
+      level: undefined,
+      source: 'c',
+      label: 'c',
+      labels: {},
+      text: 'c joined: its latest 2 lines follow',
+      system: true,
+    });
     expect(rows.text(3, 4, 'utc')).toBe('-- c joined: its latest 2 lines follow --');
     expect(rows.lines).toBe(5);
   });
 
-  it('is the row of the lines the feed dropped: no source, its sentence as the text, and Copy\'s own dashes around it in the text of the row', () => {
+  it("is the row of the lines the feed dropped: no source, its sentence as the text, and Copy's own dashes around it in the text of the row", () => {
     const { clock, feed, model } = logged();
     feed.drop(3);
     feed.push([line('a', 400, 'a after the gap')]);
     clock.advance(FRAME_MS + HOLD_MS + FRAME_MS);
     const rows = rowsOf(model);
     const gap = rows.read(3, 4)[0];
-    expect(gap).toEqual({ time: '', level: undefined, source: '', label: '', labels: {}, text: '3 lines dropped', system: true });
+    expect(gap).toEqual({
+      time: '',
+      level: undefined,
+      source: '',
+      label: '',
+      labels: {},
+      text: '3 lines dropped',
+      system: true,
+    });
     expect(rows.text(3, 4, 'utc')).toBe('-- 3 lines dropped --');
     expect(rows.lines).toBe(4);
   });

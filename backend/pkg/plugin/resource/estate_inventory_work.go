@@ -16,6 +16,7 @@ import (
 const estateInventoryMaxCursorBytes = 8 << 10
 
 const estateInventoryInternalCode = "INTERNAL"
+const estateInventoryTimeoutCode = "TIMEOUT"
 
 type estateInventoryResult struct {
 	plan      estateInventoryPlan
@@ -58,6 +59,7 @@ func (s *EstateInventory) acquirePage(ctx context.Context, batch *estateInventor
 	input := HostEnumerateRequest{TargetID: resolved.TargetID, Request: resourcev2.EnumerateRequest{
 		Target: resolved.Target, PageSize: uint32(s.options.PageSize), Cursor: job.cursor, //nolint:gosec // Options are normalized to the SDK page-size bound.
 	}}
+	result.run.replayed = false
 	result.page, result.admission, result.err = c.enumerateInventory(ctx, pluginID, input, result.run)
 	if estateInventoryErrorCode(result.err) == scopeCodeResetRequired {
 		result.replan = errors.Is(result.err, errInventoryCatalogChanged) || !c.estateInventoryCurrent(batch, job.scope.stamp)
@@ -68,6 +70,9 @@ func (s *EstateInventory) acquirePage(ctx context.Context, batch *estateInventor
 func estateInventoryErrorCode(err error) string {
 	code := resourcev2.ErrorCode(err)
 	if code == estateInventoryInternalCode {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return estateInventoryTimeoutCode
+		}
 		return telemetryutil.ErrorClass(err)
 	}
 	return code
@@ -90,7 +95,8 @@ func (s *EstateInventory) complete(batch *estateInventoryBatch, job *estateInven
 		s.dropLaneLocked(lane)
 		return
 	}
-	if estateInventoryErrorCode(result.err) == scopeCodeConnectionNotStarted {
+	code := estateInventoryErrorCode(result.err)
+	if code == scopeCodeConnectionNotStarted {
 		if job.start == lane.start {
 			job.run = result.run
 			s.parkLaneLocked(lane)
@@ -104,6 +110,18 @@ func (s *EstateInventory) complete(batch *estateInventoryBatch, job *estateInven
 		return
 	}
 	job.run = result.run
+	// All partitions and windows share one in-flight job per route. Use the
+	// next queued read as the probe, without holding a worker while waiting.
+	// Catalog checks can succeed even when enumeration cannot.
+	if job.start == lane.start && job.run != nil && !job.run.replayed {
+		switch {
+		case result.err == nil:
+			lane.backoff = 0
+		case sourceTransientError(code) && !errors.Is(result.err, errInventoryStorage):
+			lane.backoff = min(estateInventoryMaxBackoff, max(estateInventoryBackoff, lane.backoff<<1))
+			lane.ready = now.Add(max(s.options.PagePace, lane.backoff))
+		}
+	}
 	if result.err != nil {
 		s.failScopeLocked(batch, job, result, now)
 	} else {
@@ -273,6 +291,9 @@ func (s *EstateInventory) installPlanLocked(batch *estateInventoryBatch, plan *e
 	}
 	batch.typeTurn = plan.typeTurn
 	batch.cold = plan.cold
+	for _, kind := range plan.refused {
+		s.narrowLocked(batch, kind)
+	}
 	for _, kind := range plan.retiredCursors {
 		delete(batch.partitionCursors, kind)
 	}
@@ -321,9 +342,16 @@ func (s *EstateInventory) replaceScopesLocked(batch *estateInventoryBatch, plan 
 }
 
 func (s *EstateInventory) failScopeLocked(batch *estateInventoryBatch, job *estateInventoryJob, result estateInventoryResult, now time.Time) {
-	if _, denied := sourceFailureClass(result.err); denied {
+	code := estateInventoryErrorCode(result.err)
+	_, denied := sourceFailureClass(result.err)
+	narrow := job.scope.whole && (denied || code == scopeCodeUnsupported || code == scopeCodeInvalidRequest)
+	if denied || narrow {
 		s.dropBatchScopesLocked(batch, func(scope *inventorySearchScope) bool { return scope.planKey() == job.scope.key })
 		job.state = estateInventoryDenied
+		if narrow {
+			s.narrowLocked(batch, job.scope.key.typ)
+			job.state = estateInventoryIdle
+		}
 		return
 	}
 	if errors.Is(result.err, errInventoryOwnerLimit) {
@@ -335,7 +363,6 @@ func (s *EstateInventory) failScopeLocked(batch *estateInventoryBatch, job *esta
 		// though the provider presented the same revision.
 		s.revokeBatchLocked(batch)
 	}
-	code := estateInventoryErrorCode(result.err)
 	if code == scopeCodeResetRequired && s.resetScopeLocked(batch, job, result.replan, now) {
 		return
 	}

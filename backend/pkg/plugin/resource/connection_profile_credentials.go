@@ -8,7 +8,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"reflect"
 	"strings"
 	"unicode/utf8"
 
@@ -18,6 +17,9 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
+
+// errPrivateFileLeft says that a private file which was not committed could not be removed either.
+var errPrivateFileLeft = errors.New("connection profiles: cannot remove the unfinished private file")
 
 const profileCredentialPrefix = "connection-credentials-"
 const maxProfileCredentialBytes = 16 << 10
@@ -108,16 +110,29 @@ func prepareProfileCredentials(root *appstate.ScopedRoot, previous desiredConnec
 	if err := resourcev2.ValidateConnectionOverlay(resourcev2.ConnectionOverlay{Upserts: []types.Connection{profile.Configuration.connection()}}); err != nil {
 		return desiredConnectionProfile{}, err
 	}
+	// The data is compared as the private file binds it, by what it encodes to: a number read from a plugin's list is
+	// not equal in memory to the same number read back from a file.
+	digestOfData, err := profileCredentialDataDigest(config)
+	if err != nil {
+		return desiredConnectionProfile{}, resourcev2.NewError("INVALID_REQUEST", "Connection configuration is not valid JSON.")
+	}
 	for _, prior := range previous.Profiles {
-		if prior.Configuration.ID == connection.ID && prior.Configuration.UID == connection.UID && reflect.DeepEqual(prior.Configuration.Data, config.Data) {
+		priorDigest, priorErr := profileCredentialDataDigest(prior.Configuration)
+		if priorErr == nil && prior.Configuration.ID == connection.ID && prior.Configuration.UID == connection.UID && priorDigest == digestOfData {
 			profile.CredentialsRef = prior.CredentialsRef
 			profile.credentials = prior.credentials
+			profile.carried = prior.carried
 			break
 		}
 	}
-	if input == nil || (input.Username == nil && input.Token == nil) {
+	// Carried credentials have no private file of this connection's yet: one is written for them.
+	if !profile.carried && (input == nil || (input.Username == nil && input.Token == nil)) {
 		return profile, nil
 	}
+	if input == nil {
+		input = &ConnectionProfileCredentials{Username: nil, Token: nil}
+	}
+	profile.carried = false
 	values := make(map[string]string, 2)
 	for key, value := range profile.credentials {
 		if text, ok := value.(string); ok {
@@ -170,8 +185,12 @@ func prepareProfileCredentials(root *appstate.ScopedRoot, previous desiredConnec
 		err = syncConnectionProfileDirectory(root)
 	}
 	if err != nil {
-		root.Remove(name)
-		return desiredConnectionProfile{}, errors.New("connection profiles: cannot persist private credentials")
+		err = errors.New("connection profiles: cannot persist private credentials")
+		if removeErr := root.Remove(name); removeErr != nil && !os.IsNotExist(removeErr) {
+			// Nothing refers to the file, and a later replay that reads the profiles removes it. The system's error names it, so it is not passed on.
+			err = errors.Join(err, errPrivateFileLeft)
+		}
+		return desiredConnectionProfile{}, err
 	}
 	return profile, nil
 }
@@ -202,7 +221,7 @@ func removeUnreferencedProfileCredentials(root *appstate.ScopedRoot, retained, d
 }
 
 // Recovery removes files left before a failed or interrupted pointer switch.
-// Callers serialize reads and mutations with profilesMu.
+// Callers serialize reads and mutations with the plugin's profile lock.
 func collectProfileCredentialOrphans(root *appstate.ScopedRoot, retained desiredConnectionState) error {
 	// Make the currently observed public pointer durable before unlinking any
 	// file that an older, pre-crash directory state might still reference.

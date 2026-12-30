@@ -19,7 +19,7 @@ import (
 // pubSelfAttestedMetadata is plugin.yaml of a branch that commits its own
 // state-isolation provenance. Archive metadata is never release trust, so the
 // archive must drop it for a published SDK.
-const pubSelfAttestedMetadata = "id: plugin\nname: Plugin\nversion: 0.1.0\nschema_version: 1\nsdk_protocol_version: 1\ncapabilities:\n  - resource\n" +
+const pubSelfAttestedMetadata = "id: plugin\nname: Plugin\nversion: 0.1.0\ncapabilities:\n  - resource\n" +
 	"state_isolation:\n  schema_version: 1\n  capability: state-root-v1\n  sdk_module: github.com/omniviewdev/plugin-sdk\n  sdk_revision: " + "0123456789012345678901234567890123456789" + "\n  binary_sha256: " + "0000000000000000000000000000000000000000000000000000000000000000" + "\n"
 
 // pubBackendGraph builds a real plugin backend against the world's published SDK

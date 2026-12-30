@@ -1,5 +1,7 @@
 import type { CloseResult, PanelStore, SessionId } from '../../core/panel';
+import type { ConnectionKey } from '../../organization/environment';
 import type { CloseQuestion } from './state';
+import { addListener, tellAll } from '../../../listen';
 
 // The question a close asks (ch16 S115: "Closing a session with a foreground process running opens a confirmation (Terminate session?, buttons Cancel and Terminate session); any other close is immediate";
 // decision L12). Every path of the panel to a close (the tab's button, its middle button, Delete on the tab, the close chord) ends in `store.closeSession`, and that call is synchronous by design, so the
@@ -21,6 +23,8 @@ import type { CloseQuestion } from './state';
 export type ClosePrompt = {
   readonly session: SessionId;
   readonly name: string;
+  /** Whose connection it runs on: `undefined` for a shell of this computer. */
+  readonly of: ConnectionKey | undefined;
   readonly question: CloseQuestion;
 };
 
@@ -32,6 +36,8 @@ export type CloseGuard = {
   readonly subscribe: (listener: () => void) => () => void;
   /** The person said yes: the session closes, through the host's own store, and the question that waited, if any, is asked next. What the close answered, for the focus to follow; `undefined` when nothing was asked. */
   readonly confirm: () => CloseResult | undefined;
+  /** The dialog of that yes is gone: the focus follows the close (`CloseGuardOptions.closedLater`). */
+  readonly closed: (result: CloseResult) => void;
   /** The person said no. Nothing changes but the question: the one that waited, if any, is asked next. */
   readonly cancel: () => void;
 };
@@ -41,19 +47,23 @@ export type CloseGuardOptions = {
    * The question closing this session asks, or nothing. A promise is a question that has to be asked of the producer first: it answers with the question, or nothing when nothing runs, and it never rejects (a
    * producer that cannot say is the general question, which is the caller's to give).
    */
-  readonly questionOf: (session: SessionId) => CloseQuestion | undefined | Promise<CloseQuestion | undefined>;
+  readonly questionOf: (
+    session: SessionId,
+  ) => CloseQuestion | undefined | Promise<CloseQuestion | undefined>;
   /** What the session is called, as its tab says. */
   readonly nameOf: (session: SessionId) => string;
+  readonly whereOf: (session: SessionId) => ConnectionKey | undefined;
   /**
    * Whether the focus still belongs to the session being closed (its own tab, or its body while it is on screen: the focus belongs to a session, and is not just somewhere in the panel): asked when a close that has to wait for
    * the producer is pressed, and again right before the close the guard makes itself, and told back with the outcome.
    */
   readonly focused?: ((session: SessionId) => boolean) | undefined;
-  /** A close the guard made itself, after the producer said that nothing runs: the result, for the focus to follow, and whether the focus belonged to the session both when the close was pressed and when it was made. */
+  /** A close the guard made itself, after the producer said that nothing runs, or after a yes: the result, for the focus to follow, and whether the focus belonged to the session both when the close was pressed and when it was made. */
   readonly closedLater?: ((result: CloseResult, focused: boolean) => void) | undefined;
 };
 
-const isPromise = (value: unknown): value is Promise<unknown> => typeof value === 'object' && value !== null && typeof Reflect.get(value, 'then') === 'function';
+const isPromise = (value: unknown): value is Promise<unknown> =>
+  typeof value === 'object' && value !== null && typeof Reflect.get(value, 'then') === 'function';
 
 export function createCloseGuard(options: CloseGuardOptions): CloseGuard {
   const listeners = new Set<() => void>();
@@ -65,16 +75,19 @@ export function createCloseGuard(options: CloseGuardOptions): CloseGuard {
 
   const set = (next: ClosePrompt | null) => {
     prompt = next;
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   /** The prompt of the oldest question that waited whose session is still there, which leaves the line; nothing when none is. */
   const nextPrompt = (): ClosePrompt | null => {
     for (let entry = waiting.shift(); entry !== undefined; entry = waiting.shift()) {
       if (store?.getSnapshot().sessions[entry.session] !== undefined) {
-        return { session: entry.session, name: options.nameOf(entry.session), question: entry.question };
+        return {
+          session: entry.session,
+          name: options.nameOf(entry.session),
+          of: options.whereOf(entry.session),
+          question: entry.question,
+        };
       }
     }
 
@@ -82,12 +95,13 @@ export function createCloseGuard(options: CloseGuardOptions): CloseGuard {
   };
 
   /** Whether a question about the session is on screen or waits for its turn. */
-  const questioned = (id: SessionId): boolean => prompt?.session === id || waiting.some((entry) => entry.session === id);
+  const questioned = (id: SessionId): boolean =>
+    prompt?.session === id || waiting.some((entry) => entry.session === id);
 
   /** A question for the person: on screen at once when none is, otherwise it waits its turn. The same session asked again is the same question: what is on screen, or waits, stands. */
   const ask = (id: SessionId, question: CloseQuestion) => {
     if (prompt === null) {
-      set({ session: id, name: options.nameOf(id), question });
+      set({ session: id, name: options.nameOf(id), of: options.whereOf(id), question });
     } else if (!questioned(id)) {
       waiting.push({ session: id, question });
     }
@@ -120,6 +134,9 @@ export function createCloseGuard(options: CloseGuardOptions): CloseGuard {
   };
 
   return {
+    closed: (result) => {
+      options.closedLater?.(result, true);
+    },
     guard: (given) => {
       store = given;
       return {
@@ -127,11 +144,20 @@ export function createCloseGuard(options: CloseGuardOptions): CloseGuard {
         closeSession: (id) => {
           // A session whose question is on screen, or waits for the one that is, has been asked about: it is not asked again, of the producer (a call to the host) or of the person.
           if (questioned(id)) {
-            return { status: 'refused', reason: 'invalid', message: 'Closing this terminal asks first: the question is on screen, or waits for the one that is.' };
+            return {
+              status: 'refused',
+              reason: 'invalid',
+              message:
+                'Closing this terminal asks first: the question is on screen, or waits for the one that is.',
+            };
           }
 
           if (asking.has(id)) {
-            return { status: 'refused', reason: 'invalid', message: 'Closing this terminal asks first: the host is being asked what runs in it.' };
+            return {
+              status: 'refused',
+              reason: 'invalid',
+              message: 'Closing this terminal asks first: the host is being asked what runs in it.',
+            };
           }
 
           const question = options.questionOf(id);
@@ -150,23 +176,27 @@ export function createCloseGuard(options: CloseGuardOptions): CloseGuard {
                 asking.delete(id);
               },
             );
-            return { status: 'refused', reason: 'invalid', message: 'Closing this terminal asks first: the host is being asked what runs in it.' };
+            return {
+              status: 'refused',
+              reason: 'invalid',
+              message: 'Closing this terminal asks first: the host is being asked what runs in it.',
+            };
           }
 
           // The person is asked, or the question waits behind the one on screen.
           ask(id, question);
 
-          return { status: 'refused', reason: 'invalid', message: 'Closing this terminal asks first: the question is on screen, or waits for the one that is.' };
+          return {
+            status: 'refused',
+            reason: 'invalid',
+            message:
+              'Closing this terminal asks first: the question is on screen, or waits for the one that is.',
+          };
         },
       };
     },
     getSnapshot: () => prompt,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     confirm: () => {
       if (prompt === null || store === undefined) {
         return undefined;

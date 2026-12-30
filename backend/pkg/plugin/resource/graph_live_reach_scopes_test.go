@@ -17,7 +17,7 @@ func reachScopedProvider() *demandOwnershipRelationshipProvider {
 	provider := demandOwnershipTestProvider()
 	namespaces := []resourcev2.Dimension{{Name: "namespace"}}
 	every := resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeAny}}
-	provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog := canonicalTestCatalog("p1", "native::Pod")
 		catalog.Types = append(catalog.Types, canonicalTestCatalog("p1", "native::ConfigMap").Types[0])
 		for i := range catalog.Types {
@@ -30,7 +30,7 @@ func reachScopedProvider() *demandOwnershipRelationshipProvider {
 			descriptor.Capabilities = append(descriptor.Capabilities, resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Scope: every, Guarantee: resourcev2.ContinuityBestEffort})
 		}
 		return catalog, nil
-	}
+	})
 	provider.GetRelationshipsFunc = func(_ context.Context, _ resourcev2.AccessRoute, typ string) ([]resourcev2.RelationshipDescriptor, error) {
 		if typ != "native::Pod" {
 			return nil, nil

@@ -47,14 +47,24 @@ func (g graphHostGate) Live(ctx context.Context, environment graphhistory.Enviro
 	return g.ingest.liveScopes(ctx, environment, typ)
 }
 
+func (g graphHostGate) Holds(ctx context.Context, population graphhistory.Population, fence graphhistory.Instant) (bool, bool, error) {
+	return g.ingest.holdsPopulation(ctx, population, fence)
+}
+
 func (g graphHostGate) Observing() { g.ingest.watchHostReach() }
+
+// KeysChanged tells the watches that follow links, as a change of the live key index does: a resource that no history holds is joined with the host's nodes when it is read, and no commit says so.
+func (g graphHostGate) KeysChanged() {
+	g.ingest.watchLinksChanged(access.HostPlugin, access.HostConnection, nil, true)
+}
 
 func (g graphHostGate) Failed(err error) { g.ingest.fail(err) }
 
 // attachHost makes the writers of the host environment and starts them with the ingest: they end with it, and Shutdown waits for them. It is called once, by the
 // constructor of the ingest the host uses.
 func (g *GraphIngest) attachHost() error {
-	host, err := hostgraph.New(g.sink, graphHostGate{ingest: g}, g.log, hostgraph.NewConnectionWriter(g.hostConnections, g.installedPlugins))
+	host, err := hostgraph.New(g.sink, graphHostGate{ingest: g}, g.log, hostgraph.NewConnectionWriter(g.hostConnections, g.installedPlugins),
+		hostgraph.NewCredentialWriter(g.readHostCredentials), hostgraph.NewIssuerWriter(g.readHostCredentials, g.installedPlugins))
 	if err != nil {
 		return err
 	}
@@ -85,7 +95,9 @@ func (g *GraphIngest) hostChanged() {
 func (g *GraphIngest) hostRelisted() {
 	g.hostChanged()
 	if host := g.host.Load(); host != nil {
-		host.Relist(graphhistory.Population{Environment: host.Environment(), Type: hostgraph.ConnectionType, Scope: ""})
+		for _, typ := range []string{hostgraph.ConnectionType, hostgraph.CredentialType, hostgraph.IssuerType} {
+			host.Relist(graphhistory.Population{Environment: host.Environment(), Type: typ, Scope: ""})
+		}
 	}
 }
 
@@ -121,6 +133,36 @@ func (g *GraphIngest) liveScopes(ctx context.Context, environment graphhistory.E
 	}
 }
 
+// holdsPopulation is [hostgraph.Gate.Holds] over the history's own read, of the one population.
+func (g *GraphIngest) holdsPopulation(ctx context.Context, population graphhistory.Population, fence graphhistory.Instant) (bool, bool, error) {
+	result, err := g.sink.Find(ctx, graphhistory.FindQuery{
+		Environment: population.Environment, Type: population.Type, Scope: population.Scope, Prefix: "", Name: "", Labels: nil,
+		Key: graphhistory.Key{Kind: "", Value: "", Relationship: ""}, At: "", Attributes: nil, Limit: 1, Cursor: "", Allow: []graphhistory.Population{population},
+		IncludeRemoved: false,
+	})
+	if errors.Is(err, graphhistory.ErrNotFound) {
+		return true, false, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	answered, err := completeUpTo(result.Settled, fence)
+	return answered, len(result.Matches) > 0, err
+}
+
+// completeUpTo says whether an answer complete up to settled is complete up to fence.
+func completeUpTo(settled, fence graphhistory.Instant) (bool, error) {
+	to, err := settled.Micros()
+	if err != nil {
+		return false, err
+	}
+	at, err := fence.Micros()
+	if err != nil {
+		return false, err
+	}
+	return to >= at, nil
+}
+
 // PluginsInstalled tells the host environment which plugins are installed, once the plugin system has initialized them. Until it has, the host cannot say that a plugin that does not
 // run is gone, and closes nothing of one; when it has, what an earlier run recorded of the connections of a plugin that is not among them is closed.
 func (g *GraphIngest) PluginsInstalled(ids []string) {
@@ -135,6 +177,19 @@ func (g *GraphIngest) PluginsInstalled(ids []string) {
 	g.installed = installed
 	g.connectionListsMu.Unlock()
 	g.hostChanged()
+}
+
+// pluginInstalled adds a plugin that was loaded after the plugin system said which plugins are installed, as one that was
+// installed or installed again while the app runs: left out, it would be taken for uninstalled whenever it does not run.
+func (g *GraphIngest) pluginInstalled(pluginID string) {
+	if g == nil {
+		return
+	}
+	g.connectionListsMu.Lock()
+	defer g.connectionListsMu.Unlock()
+	if g.installed != nil {
+		g.installed[pluginID] = struct{}{}
+	}
 }
 
 // installedPlugins says which plugins are installed, and whether the plugin system has said so yet.
@@ -217,10 +272,41 @@ func (g *GraphIngest) hostConnections(topic string, limit int) []hostgraph.Plugi
 			continue
 		}
 		total, recorded := g.recordedConnections(pluginID, limit, recording, prepare)
+		g.bindConnections(pluginID, recorded)
 		listed = append(listed, hostgraph.PluginConnections{Plugin: pluginID, Total: total, Connections: recorded, Removed: false})
 	}
+	// Listing may have waited for the key custody and the credential store: the switches are read again, and what was turned off meanwhile is listed to no writer.
+	recording = g.settings.Recording()
+	for i := range listed {
+		before := len(listed[i].Connections)
+		listed[i].Connections = slices.DeleteFunc(listed[i].Connections, func(connection hostgraph.Connection) bool {
+			return !recording(listed[i].Plugin, connection.ID)
+		})
+		listed[i].Total -= before - len(listed[i].Connections)
+	}
 	g.followConfiguredKeys(topic, recording)
+	if !g.settings.Active() {
+		// Nothing is listed while the history is off. A plugin that is gone is told once, so it is told all the same.
+		return listed[:len(gone)]
+	}
 	return listed
+}
+
+// bindConnections puts on each connection of a plugin what the host knows of the credentials bound to its slots. While the
+// facts are not known a connection is listed as it last was, so that a store that cannot be read for a moment writes no
+// connection, and uses up none of the updates that the next binding needs. Nothing is put on them before the first read that
+// was answered.
+func (g *GraphIngest) bindConnections(pluginID string, connections []hostgraph.Connection) {
+	read := g.lastKnownFacts(g.ctx)
+	if read == nil {
+		return
+	}
+	for i := range connections {
+		id := connections[i].ID
+		connections[i].Bindings = read.bindings[boundConnection{plugin: pluginID, connection: id}]
+		connections[i].BindingsKnown = true
+		connections[i].DamagedBinding = read.damaged != nil && read.damaged(pluginID, id)
+	}
 }
 
 // connectionPlugins returns the plugins whose connections the host knows, and the plugins that are gone for good, that the topic names: all of them when it is empty. The
@@ -295,9 +381,11 @@ func (g *GraphIngest) recordedConnections(
 	for _, i := range chosen {
 		id := connections[i].ID
 		own, left, refused := configuredKeysOf(connections[i], policy, prepare)
+		refers, leftReferences, refusedReferences := configuredReferencesOf(connections[i], policy, prepare)
 		declared, withheld := g.identityOf(pluginID, id)
 		recorded = append(recorded, hostgraph.Connection{
-			ID: id, Name: g.ctrl.displayedName(pluginID, id, connections[i].Name), Keys: slices.Concat(own, declared), Withheld: left + withheld, Refused: refused,
+			ID: id, Name: g.ctrl.displayedName(pluginID, id, connections[i].Name), Keys: slices.Concat(own, declared), References: refers,
+			Withheld: left + leftReferences + withheld, Refused: refused + refusedReferences,
 		})
 	}
 	return total, recorded

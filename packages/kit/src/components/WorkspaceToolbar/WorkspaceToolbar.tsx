@@ -21,9 +21,21 @@ export type WorkspaceToolbarProps = {
  * @category Page structure
  * @icon settings-2
  */
-export function WorkspaceToolbar({ label, children, end, endSizing, ...rest }: WorkspaceToolbarProps) {
+export function WorkspaceToolbar({
+  label,
+  children,
+  end,
+  endSizing,
+  ...rest
+}: WorkspaceToolbarProps) {
   return (
-    <div {...dataAttributes(rest)} className={styles.root} role="group" aria-label={label}>
+    <div
+      {...dataAttributes(rest)}
+      className={styles.root}
+      role="group"
+      aria-label={label}
+      data-ov-search-lane=""
+    >
       {children}
       {end === undefined || end === null ? null : (
         <div className={styles.end} data-ov-end="" data-ov-sizing={endSizing}>

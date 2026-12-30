@@ -18,7 +18,6 @@ import (
 
 type mockPluginReloader struct {
 	mu           sync.Mutex
-	callCount    int
 	lastPluginID string
 	err          error // configurable error to return
 }
@@ -26,15 +25,8 @@ type mockPluginReloader struct {
 func (m *mockPluginReloader) ReloadPlugin(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.callCount++
 	m.lastPluginID = id
 	return m.err
-}
-
-func (m *mockPluginReloader) getCallCount() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.callCount
 }
 
 // ============================================================================
@@ -168,6 +160,23 @@ func managedSourceFixture(t *testing.T, id string) string {
 		t.Fatal(err)
 	}
 	return directory
+}
+
+// installFixtureOf gives a linked plugin the installation that a saved development link
+// refers to: a link whose installation is gone is refused, not treated as a new source.
+func installFixtureOf(t *testing.T, mgr *DevServerManager, id, source string) {
+	t.Helper()
+	metadata, err := os.ReadFile(filepath.Join(source, "plugin.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := mgr.pluginsRoot.ResolvePath(id)
+	if err = os.MkdirAll(directory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(directory, "plugin.yaml"), metadata, 0600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func startFixtureWatcher(t *testing.T, gw *goWatcherProcess) error {

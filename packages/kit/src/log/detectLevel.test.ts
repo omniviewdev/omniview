@@ -7,9 +7,10 @@ import { detectLevel } from './detectLevel';
 describe('detectLevel', () => {
   it.each([
     ['2024-01-01 ERROR something broke', 'error'],
-    ['FATAL: out of memory', 'error'],
-    ['PANIC in handler', 'error'],
-    ['CRITICAL failure', 'error'],
+    ['ERR connection refused', 'error'],
+    ['FATAL: out of memory', 'fatal'],
+    ['PANIC in handler', 'fatal'],
+    ['CRITICAL failure', 'fatal'],
     ['WARN disk almost full', 'warn'],
     ['WARNING: deprecated', 'warn'],
     ['INFO server started', 'info'],
@@ -23,6 +24,20 @@ describe('detectLevel', () => {
 
   it('reads a level written in lower case', () => {
     expect(detectLevel('error happened')).toBe('error');
+    expect(detectLevel('fatal: cannot start')).toBe('fatal');
+  });
+
+  it('tells a fatal from an error in every form a level is written in: a JSON field, key=value, a bracket, a word at the start of the line', () => {
+    expect(detectLevel('{"level":"fatal","msg":"x"}')).toBe('fatal');
+    expect(detectLevel('{"severity":"CRITICAL","msg":"x"}')).toBe('fatal');
+    expect(detectLevel('level=panic msg="x"')).toBe('fatal');
+    expect(detectLevel('2024-01-01T10:00:00Z [FATAL] failed')).toBe('fatal');
+    expect(detectLevel('2024-01-01T10:00:00.123456789+00:00 - PANIC dashed')).toBe('fatal');
+  });
+
+  it('wants a whole word here as well: fatality is not fatal', () => {
+    expect(detectLevel('fatality rate is low')).toBeUndefined();
+    expect(detectLevel('criticality assessed')).toBeUndefined();
   });
 
   it('wants a whole word: INFORMED is not INFO', () => {
@@ -60,7 +75,9 @@ describe('detectLevel', () => {
 describe('detectLevel: the timestamp before a level', () => {
   const stamps = ['T', ' '].flatMap((separator) =>
     ['', '.123', '.123456', '.123456789'].flatMap((fraction) =>
-      ['Z', '+00:00', '-05:30'].map((offset) => `2024-01-01${separator}10:00:00${fraction}${offset}`),
+      ['Z', '+00:00', '-05:30'].map(
+        (offset) => `2024-01-01${separator}10:00:00${fraction}${offset}`,
+      ),
     ),
   );
 
@@ -75,8 +92,12 @@ describe('detectLevel: the timestamp before a level', () => {
   });
 
   it('still rejects a severity word inside an ordinary sentence, after a timestamp too', () => {
-    expect(detectLevel('2024-01-01T10:00:00.123456789+00:00 the request completed without error')).toBeUndefined();
-    expect(detectLevel('2024-01-01T10:00:00Z user typed the word error in the box')).toBeUndefined();
+    expect(
+      detectLevel('2024-01-01T10:00:00.123456789+00:00 the request completed without error'),
+    ).toBeUndefined();
+    expect(
+      detectLevel('2024-01-01T10:00:00Z user typed the word error in the box'),
+    ).toBeUndefined();
   });
 
   it('does not look further than a timestamp: a level after a long run of timestamp characters is not one', () => {

@@ -4,4 +4,9 @@
     width: 342px;
     max-width: 100%;
   }
+
+  /* A link among three rows wraps in a cell of about 200 px. */
+  [data-example='KeyValue/LinkValue'] {
+    grid-column: span 2;
+  }
 }

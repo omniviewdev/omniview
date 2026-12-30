@@ -1,4 +1,4 @@
-/* The body of the Ports tool (docs/ui-next/status/PF1.md, section 1.1; the mock's `H.dataView` of the Ports tool and its table, base.css 1220 to 1260 and 1304 to 1309): one table in the panel's body, with the count of the forwards as its footer. The kit's
+/* The body of the Ports tool (the mock's `H.dataView` of the Ports tool and its table, base.css 1220 to 1260 and 1304 to 1309): one table in the panel's body, with the count of the forwards as its footer. The kit's
    DataTable is not used: it fixes every row to one height (it is a virtual list) and gives a row no trigger for a menu, and this table has rows of one line and of two (a forward that says why in a second line) and a menu for a row. Its
    numbers are the table's own: a row is 24 px (16 and 4 above and below), a cell is inset 10 px and the first and the last 12 px, the header is 25 px, the text is the UI face at 13 and 16, the mapping the code face at 13 and 16. Host
    composition, so every rule sits in ov.shell. Every colour is a token. */
@@ -50,7 +50,7 @@
   .cell {
     box-sizing: border-box;
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the row padding is the density token (4 px, 3 px compact), and the inset of a cell, 10 px, is the one value outside the spacing scale (design 13; the kit's table says the same) */
-    padding: var(--ov-row-pad) 10px;
+    padding: var(--ov-row-pad) calc(var(--ov-spacing-8) + var(--ov-spacing-2));
     white-space: nowrap;
   }
 
@@ -64,14 +64,14 @@
     padding-inline-end: var(--ov-spacing-12);
   }
 
-  /* The header is sticky to the top of the scroller and paints the panel's plane over the rows that pass under it. */
+  /* The header is sticky to the top of the scroller and paints the panel surface's cover over the rows that pass under it. */
   .head {
     position: sticky;
     inset-block-start: 0;
     z-index: 1;
     block-size: var(--ov-table-header-height);
     border-block-end: 1px solid var(--ov-border-subtle);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
     color: var(--ov-fg-muted);
     font-weight: 400;
     text-align: start;
@@ -125,7 +125,7 @@
     grid-template-columns: minmax(0, max-content);
   }
 
-  /* The pinned cell paints the panel's plane over the cells that scroll under it. It has no z-index: the sticky head, above it, is what the rows pass under when the table scrolls down. Its width is capped as the mock caps the natural width of a text
+  /* The pinned cell paints the panel surface's cover over the cells that scroll under it. It has no z-index: the sticky head, above it, is what the rows pass under when the table scrolls down. Its width is capped as the mock caps the natural width of a text
      cell (240 px of text and the insets of the cell, 12 and 10): a cap on the cell, which the automatic layout reads as the most the column asks for and the column's width is not held to, and not on its content, which shows as much of a name as
      the column has room for. A name wider than the cap asks for no more than that, so it does not take the room of the Connection column (a name of 236 characters left it at its floor). */
   .cell[data-column='resource'] {
@@ -133,7 +133,7 @@
     inset-inline-start: 0;
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the mock's cap of a text cell (`--cell-max`, 240 px) and the insets of this cell: a measure of text, which has no token */
     max-inline-size: calc(240px + var(--ov-spacing-12) + 10px);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
   }
 
   /* The name of a connection is cut where the mock cuts a text cell (240 px), in the box that holds it: a long name does not take the room of the Resource column. */
@@ -162,14 +162,6 @@
     text-overflow: ellipsis;
   }
 
-  /* The host gives the focus to the scroller when it puts away the menu of a row that was opened with the pointer, and no row has the keyboard to give it back to; and the body takes it while the list is read again after Try again. The ring is the
-     shell's own (2 px of the accent, inset, as the tree's rows and the bell have), drawn inside the element: a ring on its outer edge reads as a frame around the whole table, bleeding out of the panel. */
-  .scroll:focus-visible,
-  .ports:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
-  }
-
   /* The hint of the empty state, and of the state that could not read the list, is the secondary text of the design (12 and 16, muted), where the kit's compact state sets its hint at the body size, 13. The kit draws it in `ov.components`, and this
      layer is the later. KIT FOLLOW-UP: a secondary-size option on the kit's empty state (the compact state with the caption hint, the default unchanged) would own this, and this rule, which reaches the kit's `data-ov-part` hook, would go. */
   .ports [data-ov-part='hint'] {
@@ -192,6 +184,22 @@
     line-height: var(--ov-lh-16);
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* The count, and what is done with the forwards that ended at the end of its line: the kit's footer has no room of its own for a command. */
+  .foot {
+    display: grid;
+    flex: none;
+  }
+
+  .foot > * {
+    grid-area: 1 / 1;
+  }
+
+  .sweep {
+    align-self: center;
+    justify-self: end;
+    padding-inline-end: var(--ov-spacing-12);
   }
 
   /* A word that names a column or says what happened to a person who cannot see the table: read and never drawn. It takes no room and holds no focus. */

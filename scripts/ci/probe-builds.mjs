@@ -1,4 +1,4 @@
-// The directory a shard's builds are shared in, the key that names it, and what a shard's log says about its builds (N27, docs/ui-next/status/N27.md).
+// The directory a shard's builds are shared in, the key that names it, and what a shard's log says about its builds (N27).
 //
 // THE KEY. Every process of a shard reads and writes builds under one BUILD_CACHE (packages/kit/probes/build-cache.mjs). The shard's job gets that directory fresh (it is under $RUNNER_TEMP), so within a run no build can be stale; the
 // directory is named by the hash of everything that can change what a build makes so that it could not be stale either if it ever lived longer than a job (a self-hosted runner, a cache restored by a workflow): a build made from
@@ -18,12 +18,22 @@ import path from 'node:path';
 
 /** The prefixes of the variables a build reads (vite.config.ts, the Vite plugin, the packages' own configurations). */
 export const BUILD_ENV_PREFIXES = ['OMNIVIEW_', 'WAILS_', 'VITE_', 'VITEST'];
-/** The other names a build is changed by: Vite's mode, and what Node and Browserslist read. */
-export const BUILD_ENV_NAMES = ['NODE_ENV', 'NODE_OPTIONS', 'BABEL_ENV', 'BROWSERSLIST', 'BROWSERSLIST_ENV'];
+/** The other names a build is changed by: Vite's mode, the production flag of the build tasks, and what Node and Browserslist read. */
+export const BUILD_ENV_NAMES = [
+  'NODE_ENV',
+  'PRODUCTION',
+  'NODE_OPTIONS',
+  'BABEL_ENV',
+  'BROWSERSLIST',
+  'BROWSERSLIST_ENV',
+  'DEV',
+  'PROD',
+];
 /** Moves when the way the key is made changes, so that no key of the old way is a key of the new one. */
 export const KEY_VERSION = 1;
 
-export const isBuildEnv = (name) => BUILD_ENV_NAMES.includes(name) || BUILD_ENV_PREFIXES.some((prefix) => name.startsWith(prefix));
+export const isBuildEnv = (name) =>
+  BUILD_ENV_NAMES.includes(name) || BUILD_ENV_PREFIXES.some((prefix) => name.startsWith(prefix));
 
 const SKIPPED_DIRECTORIES = new Set(['node_modules', '.git']);
 /** Directories of the repository root that a build does not read: the channel's own output, and what a run leaves. */
@@ -36,9 +46,17 @@ export function buildInputs(root) {
     for (const entry of readdirSync(path.join(root, directory), { withFileTypes: true })) {
       const relative = prefix === '' ? entry.name : `${prefix}/${entry.name}`;
       if (entry.isDirectory()) {
-        if (SKIPPED_DIRECTORIES.has(entry.name) || (prefix === '' && SKIPPED_AT_ROOT.has(entry.name))) continue;
+        if (
+          SKIPPED_DIRECTORIES.has(entry.name) ||
+          (prefix === '' && SKIPPED_AT_ROOT.has(entry.name))
+        )
+          continue;
         walk(path.join(directory, entry.name), relative);
-      } else if (entry.isFile() || (entry.isSymbolicLink() && statSync(path.join(root, relative), { throwIfNoEntry: false })?.isFile() === true)) {
+      } else if (
+        entry.isFile() ||
+        (entry.isSymbolicLink() &&
+          statSync(path.join(root, relative), { throwIfNoEntry: false })?.isFile() === true)
+      ) {
         found.push(relative);
       }
     }
@@ -48,14 +66,24 @@ export function buildInputs(root) {
 }
 
 /** The key of a shard's builds: a hexadecimal SHA-256 of the files, the lockfile among them, node, platform, architecture and the build variables of `env`. */
-export function buildKey({ root, env, node = process.version, platform = process.platform, arch = process.arch }) {
+export function buildKey({
+  root,
+  env,
+  node = process.version,
+  platform = process.platform,
+  arch = process.arch,
+}) {
   const hash = createHash('sha256');
   hash.update(`probe-build-key ${KEY_VERSION}\0node ${node}\0platform ${platform}\0arch ${arch}\0`);
   for (const name of Object.keys(env).filter(isBuildEnv).sort()) {
     if (env[name] !== undefined) hash.update(`env ${name}=${env[name]}\0`);
   }
   for (const file of buildInputs(root)) {
-    hash.update(`file ${file} ${createHash('sha256').update(readFileSync(path.join(root, file))).digest('hex')}\0`);
+    hash.update(
+      `file ${file} ${createHash('sha256')
+        .update(readFileSync(path.join(root, file)))
+        .digest('hex')}\0`,
+    );
   }
   return hash.digest('hex');
 }
@@ -63,10 +91,15 @@ export function buildKey({ root, env, node = process.version, platform = process
 /** The directory the processes of a shard share their builds in: `<runner temp>/probe-builds/<the first 16 hexadecimal digits of the key>`. */
 export function shardBuildCache({ root, env, tmp = os.tmpdir(), ...rest }) {
   const key = buildKey({ root, env, ...rest });
-  return path.join(env.RUNNER_TEMP === undefined || env.RUNNER_TEMP === '' ? tmp : env.RUNNER_TEMP, 'probe-builds', key.slice(0, 16));
+  return path.join(
+    env.RUNNER_TEMP === undefined || env.RUNNER_TEMP === '' ? tmp : env.RUNNER_TEMP,
+    'probe-builds',
+    key.slice(0, 16),
+  );
 }
 
-const BUILD_LINE = /^probe-build: ([a-z0-9-]+)\/([a-z]+) (?:built in ([\d.]+) s \((shared|not shared)\)|reused)$/;
+const BUILD_LINE =
+  /^probe-build: ([a-z0-9-]+)\/([a-z]+) (?:built in ([\d.]+) s \((shared|not shared)\)|reused)$/;
 
 /** The builds a probe's output says it made or read: `[{ kind, mode, action: 'built' | 'reused', seconds, shared }]`. A line that does not start with `probe-build: ` and nothing else on it is not one. */
 export function parseBuilds(text) {
@@ -75,7 +108,13 @@ export function parseBuilds(text) {
     const match = BUILD_LINE.exec(line);
     if (match === null) continue;
     const built = match[3] !== undefined;
-    found.push({ kind: match[1], mode: match[2], action: built ? 'built' : 'reused', seconds: built ? Number(match[3]) : 0, shared: built ? match[4] === 'shared' : true });
+    found.push({
+      kind: match[1],
+      mode: match[2],
+      action: built ? 'built' : 'reused',
+      seconds: built ? Number(match[3]) : 0,
+      shared: built ? match[4] === 'shared' : true,
+    });
   }
   return found;
 }
@@ -85,15 +124,28 @@ export function summariseBuilds(list) {
   const rows = new Map();
   for (const build of list) {
     const key = `${build.kind}/${build.mode}`;
-    const row = rows.get(key) ?? { kind: build.kind, mode: build.mode, built: 0, reused: 0, seconds: 0 };
+    const row = rows.get(key) ?? {
+      kind: build.kind,
+      mode: build.mode,
+      built: 0,
+      reused: 0,
+      seconds: 0,
+    };
     if (build.action === 'built') {
       row.built += 1;
       row.seconds += build.seconds;
     } else row.reused += 1;
     rows.set(key, row);
   }
-  const sorted = [...rows.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, row]) => row);
-  return { rows: sorted, built: sorted.reduce((sum, row) => sum + row.built, 0), reused: sorted.reduce((sum, row) => sum + row.reused, 0), seconds: sorted.reduce((sum, row) => sum + row.seconds, 0) };
+  const sorted = [...rows.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([, row]) => row);
+  return {
+    rows: sorted,
+    built: sorted.reduce((sum, row) => sum + row.built, 0),
+    reused: sorted.reduce((sum, row) => sum + row.reused, 0),
+    seconds: sorted.reduce((sum, row) => sum + row.seconds, 0),
+  };
 }
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -101,8 +153,19 @@ const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 /** The builds of a shard (Markdown): a row for each kind and mode, and a line that says what they cost and what reading them saved from being made again. Nothing when the shard built and read nothing. */
 export function renderBuilds(id, summary) {
   if (summary.rows.length === 0) return '';
-  const lines = [`#### Kit probes shard ${id}: builds`, '', '| Build | Built | Reused | Seconds building |', '|---|--:|--:|--:|'];
-  for (const row of summary.rows) lines.push(`| ${row.kind}/${row.mode} | ${row.built} | ${row.reused} | ${Math.round(row.seconds)} |`);
-  lines.push('', `${plural(summary.built, 'build')} took ${Math.round(summary.seconds)} s and ${plural(summary.reused, 'read')} reused ${summary.reused === 1 ? 'one' : 'them'}.`);
+  const lines = [
+    `#### Kit probes shard ${id}: builds`,
+    '',
+    '| Build | Built | Reused | Seconds building |',
+    '|---|--:|--:|--:|',
+  ];
+  for (const row of summary.rows)
+    lines.push(
+      `| ${row.kind}/${row.mode} | ${row.built} | ${row.reused} | ${Math.round(row.seconds)} |`,
+    );
+  lines.push(
+    '',
+    `${plural(summary.built, 'build')} took ${Math.round(summary.seconds)} s and ${plural(summary.reused, 'read')} reused ${summary.reused === 1 ? 'one' : 'them'}.`,
+  );
   return `${lines.join('\n')}\n`;
 }

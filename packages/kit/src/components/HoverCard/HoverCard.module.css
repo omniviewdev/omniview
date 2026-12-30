@@ -52,6 +52,8 @@
   }
 
   .root[data-ov-clamped='true'] > .body {
+    margin: calc(-1 * var(--ov-spacing-4));
+    padding: var(--ov-spacing-4);
     overflow-y: auto;
   }
 

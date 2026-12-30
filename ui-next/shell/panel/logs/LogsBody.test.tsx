@@ -1,8 +1,13 @@
 import { ThemeProvider } from '@omniviewdev/kit';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { BodyFrame, statusBarText } from '../testing';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { Profiler, type ReactElement } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, type PanelStore, type Session } from '../../core/panel';
+import { PanelProvider } from '../context';
+import type { PanelBindings } from '../host';
+import { staticPanel } from '../testing';
+import type { LogTarget } from './feed';
 import { createLogStreams, type LogStreams } from './LogStreams';
 import { LogsBody } from './LogsBody';
 import { fakeFeed, type FakeFeed } from './testing';
@@ -14,7 +19,10 @@ import { LOGS_TOOL } from './tool';
 
 const LIST = { height: 625, header: 25, row: 24 };
 const isList = (element: Element) => element.getAttribute('role') === 'grid';
-const isProbe = (element: Element) => element.getAttribute('aria-hidden') === 'true' && element.parentElement !== null && isList(element.parentElement);
+const isProbe = (element: Element) =>
+  element.getAttribute('aria-hidden') === 'true' &&
+  element.parentElement !== null &&
+  isList(element.parentElement);
 
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
@@ -31,12 +39,33 @@ beforeAll(() => {
   });
   Element.prototype.getBoundingClientRect = function rect(this: Element) {
     const height = isProbe(this) ? LIST.row : 0;
-    return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: height, width: 0, height, toJSON: () => ({}) };
+    return {
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: height,
+      width: 0,
+      height,
+      toJSON: () => ({}),
+    };
   };
 });
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'] });
+  vi.useFakeTimers({
+    toFake: [
+      'setTimeout',
+      'clearTimeout',
+      'setInterval',
+      'clearInterval',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'performance',
+      'Date',
+    ],
+  });
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
 
@@ -61,7 +90,16 @@ type Mounted = {
  * `endsOnClose`: the stream tells its listeners it ended as it closes, as a real one does (the runtime's `close` publishes the end before it returns): the view hears the end of the stream the host closed.
  * The body is rendered over the session's record as the store holds it, as the panel's slot does, so a session that became held is drawn as one.
  */
-function mount(options: { readonly visible?: boolean; readonly stream?: boolean; readonly endsOnClose?: boolean; readonly marked?: boolean } = {}): Mounted {
+function mount(
+  options: {
+    readonly visible?: boolean;
+    readonly stream?: boolean;
+    readonly endsOnClose?: boolean;
+    readonly marked?: boolean;
+    readonly resource?: LogTarget['resource'];
+    readonly linkOf?: PanelBindings['linkOf'];
+  } = {},
+): Mounted {
   const store = createPanelStore();
   store.registerTool(LOGS_TOOL);
   store.syncPlugins([{ id: 'acme', tools: [] }]);
@@ -72,13 +110,30 @@ function mount(options: { readonly visible?: boolean; readonly stream?: boolean;
     ...(options.marked === undefined ? {} : { marked: options.marked }),
     ...(options.endsOnClose === true
       ? {
-        close: () => {
-          feed.set({ state: 'ended' });
-        },
-      }
+          close: () => {
+            feed.set({ state: 'ended' });
+          },
+        }
       : {}),
   });
-  const opened = options.stream === false ? store.openSession({ tool: 'logs', plugin: 'acme', title: 'orders-api/app', scope: 'north', state: 'ended', cause: 'Restored from the last session.' }) : streams.open({ plugin: 'acme', id: 'item/orders-api/app', title: 'orders-api/app', scope: 'north', open: () => feed });
+  const opened =
+    options.stream === false
+      ? store.openSession({
+          tool: 'logs',
+          plugin: 'acme',
+          title: 'orders-api/app',
+          scope: 'north',
+          state: 'ended',
+          cause: 'Restored from the last session.',
+        })
+      : streams.open({
+          plugin: 'acme',
+          id: 'item/orders-api/app',
+          title: 'orders-api/app',
+          scope: 'north',
+          resource: options.resource,
+          open: () => feed,
+        });
   const id = opened === undefined ? '' : 'id' in opened ? opened.id : '';
   const session = store.getSnapshot().sessions[id];
   if (session === undefined) {
@@ -86,16 +141,26 @@ function mount(options: { readonly visible?: boolean; readonly stream?: boolean;
   }
 
   let commits = 0;
+  const panel =
+    options.linkOf === undefined ? null : staticPanel({ store, linkOf: options.linkOf });
   const body = (visible: boolean): ReactElement => (
     <ThemeProvider>
-      <Profiler
-        id="body"
-        onRender={() => {
-          commits += 1;
-        }}
-      >
-        <LogsBody streams={streams} session={store.getSnapshot().sessions[id] ?? session} visible={visible} />
-      </Profiler>
+      <BodyFrame>
+        <PanelProvider panel={panel}>
+          <Profiler
+            id="body"
+            onRender={() => {
+              commits += 1;
+            }}
+          >
+            <LogsBody
+              streams={streams}
+              session={store.getSnapshot().sessions[id] ?? session}
+              visible={visible}
+            />
+          </Profiler>
+        </PanelProvider>
+      </BodyFrame>
     </ThemeProvider>
   );
   const view = render(body(options.visible ?? true));
@@ -127,13 +192,16 @@ const REGISTRY = 1;
 const VIEW = 2;
 
 /** The rows the list has mounted. */
-const rows = (): number => screen.queryAllByRole('row').filter((row) => row.getAttribute('data-n') !== null).length;
+const rows = (): number =>
+  screen.queryAllByRole('row').filter((row) => row.getAttribute('data-n') !== null).length;
 
 describe('the body of a Logs session', () => {
   it('is the log view of the session, named for it, over the stream the registry holds', () => {
     mount();
     expect(screen.getByRole('group', { name: 'Log, orders-api/app · north' })).toBeInTheDocument();
-    expect(screen.getByRole('grid', { name: 'Log lines, orders-api/app · north' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('grid', { name: 'Log lines, orders-api/app · north' }),
+    ).toBeInTheDocument();
   });
 
   it('draws the lines the stream holds, a frame at a time, and no more than a window of them', () => {
@@ -147,7 +215,7 @@ describe('the body of a Logs session', () => {
     expect(screen.getByRole('grid').getAttribute('aria-rowcount')).toBe('501');
   });
 
-  it('reads the stream with two listeners of the view\'s (its status and its reader) and the registry\'s, and takes no control of it: a feed has one reader, and the registry only listens', () => {
+  it("reads the stream with two listeners of the view's (its status and its reader) and the registry's, and takes no control of it: a feed has one reader, and the registry only listens", () => {
     const { feed } = mount();
     expect(feed.listeners()).toBe(REGISTRY + VIEW);
     expect(feed.controls()).toBe(0);
@@ -157,7 +225,9 @@ describe('the body of a Logs session', () => {
     mount({ stream: false });
     const status = within(screen.getByRole('status'));
     expect(status.getByText('The earlier lines are gone')).toBeInTheDocument();
-    expect(status.getByText('Open logs from the resource to follow them again.')).toBeInTheDocument();
+    expect(
+      status.getByText('Open logs from the resource to follow them again.'),
+    ).toBeInTheDocument();
     expect(status.queryByRole('button')).toBeNull();
     expect(screen.queryByRole('searchbox')).toBeNull();
     expect(screen.queryByRole('grid')).toBeNull();
@@ -165,7 +235,67 @@ describe('the body of a Logs session', () => {
   });
 });
 
+describe('a log that was open when the window loaded again', () => {
+  it('says so in two words, and follows the log again in its tab when the person presses the one button', () => {
+    const store = createPanelStore();
+    store.registerTool(LOGS_TOOL);
+    store.syncPlugins([{ id: 'acme', tools: [] }]);
+    store.openSession({
+      id: 'a',
+      tool: 'logs',
+      plugin: 'acme',
+      title: 'orders-api/app',
+      scope: 'north',
+      state: 'ended',
+    });
+    const feed = fakeFeed({ state: 'streaming' });
+    const open = vi.fn(() => feed);
+    const streams = createLogStreams(store, {
+      keep: {
+        read: () => ({
+          a: {
+            target: 'item/orders-api/app',
+            request: { plugin: 'acme', connection: 'c', origins: [] },
+          },
+        }),
+        write: () => undefined,
+        open,
+      },
+    });
+    streams.attach();
+    render(
+      <ThemeProvider>
+        <BodyFrame>
+          <LogsBody streams={streams} session={store.getSnapshot().sessions.a} visible />
+        </BodyFrame>
+      </ThemeProvider>,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(/^Window reloadedFollow again$/);
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Follow again' }));
+    expect(open).toHaveBeenCalledOnce();
+    expect(
+      screen.getByRole('grid', { name: 'Log lines, orders-api/app · north' }),
+    ).toBeInTheDocument();
+  });
+});
+
 describe('a body that is not on screen', () => {
+  it('takes its numbers out of the status bar, where another session says its own', () => {
+    const { feed, show } = mount();
+    act(() => {
+      feed.push(3);
+      vi.advanceTimersByTime(600);
+    });
+    const numbers = () =>
+      document.querySelector<HTMLElement>('[data-shell-part="sessionStatus"] > *');
+    expect(numbers()).toHaveTextContent('3 lines');
+    show(false);
+    expect(numbers()).not.toBeVisible();
+    show(true);
+    expect(numbers()).toBeVisible();
+  });
+
   it('lets go of its listener and reads nothing while its stream goes on: a hidden session does no work', () => {
     const { feed, show, commits } = mount();
     act(() => {
@@ -191,14 +321,14 @@ describe('a body that is not on screen', () => {
     expect(rowsBefore).toBeGreaterThan(0);
   });
 
-  it('is not drawn: every node the body puts in the box (the toolbar\'s column, the view\'s box) is hidden, so the browser does no layout and no paint for them', () => {
+  it("is not drawn: every node the body puts in the box (the toolbar's column, the view's box) is hidden, so the browser does no layout and no paint for them", () => {
     const { show } = mount();
     const box = document.querySelector<HTMLElement>('[data-shell-part="logsBody"]');
     expect(box).not.toBeNull();
     // What the body puts in the box and the view itself, taken before it is hidden: the same nodes must come back, drawn.
     const children = [...(box?.children ?? [])] as HTMLElement[];
     const view = document.querySelector<HTMLElement>('[data-log-session]');
-    expect(children.length).toBeGreaterThan(1);
+    expect(children.length).toBeGreaterThan(0);
     expect(view).not.toBeNull();
     show(false);
     expect(children.every((child) => child.style.display === 'none')).toBe(true);
@@ -241,14 +371,17 @@ describe('a body that is not on screen', () => {
     });
     show(true);
     frames(3);
-    const last = screen.queryAllByRole('row').filter((row) => row.getAttribute('data-n') !== null).at(-1);
+    const last = screen
+      .queryAllByRole('row')
+      .filter((row) => row.getAttribute('data-n') !== null)
+      .at(-1);
     expect(last?.textContent).toContain('line 600');
   });
 });
 
 // A21: a session of the host's tool that its plugin's unload ended stays on screen with its lines. The stream is closed (the backend session is released, the stream drops what it held), the registry keeps the
 // very feed object the view was made for, and the view keeps the lines it had read: it makes its model once per feed object.
-describe('a session that its plugin\'s unload ended (A21)', () => {
+describe("a session that its plugin's unload ended (A21)", () => {
   it('keeps the lines the view had read and says the stream ended: the same view over the same feed, closed, not a view made again over nothing', () => {
     const { feed, store, show } = mount({ endsOnClose: true });
     act(() => {
@@ -390,8 +523,10 @@ describe('the end of a session', () => {
 describe('the source of a line (L2)', () => {
   // The body hands the stream to the kit's view as it is, so the source a line names and the sources the stream lists reach the Source column with nothing in between to map.
   const heads = () => screen.getAllByRole('columnheader').map((head) => head.textContent);
-  const dataRows = () => screen.queryAllByRole('row').filter((row) => row.getAttribute('data-n') !== null);
-  const cells = (row: HTMLElement) => [...row.querySelectorAll('[role="gridcell"]')].map((cell) => cell.textContent);
+  const dataRows = () =>
+    screen.queryAllByRole('row').filter((row) => row.getAttribute('data-n') !== null);
+  const cells = (row: HTMLElement) =>
+    [...row.querySelectorAll('[role="gridcell"]')].map((cell) => cell.textContent);
 
   it('draws nothing extra for a stream with one source', () => {
     const { feed } = mount();
@@ -401,7 +536,7 @@ describe('the source of a line (L2)', () => {
     expect(dataRows().map((row) => cells(row).length)).toEqual([3, 3, 3, 3, 3, 3]);
   });
 
-  it('draws a Source column, with each line\'s source by name, as soon as the stream has more than one', () => {
+  it("draws a Source column, with each line's source by name, as soon as the stream has more than one", () => {
     const { feed } = mount();
     feed.push(2, 'item/app');
     frames();
@@ -411,13 +546,23 @@ describe('the source of a line (L2)', () => {
     expect(heads()).toEqual(['Time', 'Level', 'Source', 'Message']);
     // The column is there in the first frame; the rows of several sources follow the 150 ms hold.
     frames(10);
-    expect(dataRows().map((row) => cells(row)[2])).toEqual(['item/app', 'item/app', 'item/worker', 'item/worker']);
+    expect(dataRows().map((row) => cells(row)[2])).toEqual([
+      'item/app',
+      'item/app',
+      'item/worker',
+      'item/worker',
+    ]);
   });
 
   it('names a source by the label the stream lists for it', () => {
     const { feed } = mount();
     act(() => {
-      feed.set({ sources: [{ id: 'item/app', label: 'app' }, { id: 'item/worker', label: 'worker' }] });
+      feed.set({
+        sources: [
+          { id: 'item/app', label: 'app' },
+          { id: 'item/worker', label: 'worker' },
+        ],
+      });
       feed.push(2, 'item/worker');
     });
     frames();
@@ -430,7 +575,7 @@ describe('the source of a line (L2)', () => {
 // S1-host: the strip's rate is what the feed counts live, and a feed whose producer says nothing of which lines are live has no rate to show. The words are the mock's for a rate that is absent, and the strip is the
 // kit's own: what the host adds is that it hands the feed over as it is, with no adapter that would give a count the producer did not.
 describe('the strip of a Logs session and the rate its feed says it has (S1)', () => {
-  const strip = (): string => screen.getByRole('group', { name: 'Session status' }).textContent;
+  const strip = (): string => statusBarText();
 
   it('shows the rate of a feed whose producer says which lines are live', () => {
     const { feed } = mount();
@@ -438,16 +583,97 @@ describe('the strip of a Logs session and the rate its feed says it has (S1)', (
       feed.push(20);
       vi.advanceTimersByTime(16);
     });
-    expect(strip()).toMatch(/^20 lines · \d+\.\d lines\/s · Following$/);
+    expect(strip()).toMatch(/^Following · 20 lines · \d+\.\d\/s$/);
   });
 
-  it('says no rate for a feed whose producer says nothing, and still draws every line: the lines are not the rate\'s to hold back', () => {
+  it("says no rate for a feed whose producer says nothing, and still draws every line: the lines are not the rate's to hold back", () => {
     const { feed } = mount({ marked: false });
     act(() => {
       feed.push(20);
       vi.advanceTimersByTime(16);
     });
-    expect(strip()).toBe('20 lines · No rate · Following');
+    expect(strip()).toBe('Following · 20 lines · No rate');
     expect(rows()).toBeGreaterThan(0);
+  });
+});
+
+describe('a log whose container has not started', () => {
+  it('says what it waits for where it said "Waiting for lines…", with a way to the page of what is read', () => {
+    const open = vi.fn();
+    const route = { plugin: 'acme', contribution: 'widget', params: { name: 'banner-test' } };
+    const { feed } = mount({
+      resource: { label: 'Widget banner-test', kind: 'Widget', route },
+      linkOf: () => ({ href: '#/widget', open }),
+    });
+    act(() => {
+      feed.set({
+        sources: [
+          {
+            id: 'app',
+            label: 'banner-test/app',
+            state: 'pending',
+            selected: true,
+            labels: { waiting: 'ImagePullBackOff' },
+          },
+        ],
+      });
+    });
+    frames();
+    expect(
+      screen.getByText('banner-test/app is waiting to start: ImagePullBackOff'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Waiting for lines…')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Widget' }));
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes on saying it while the source is opened again after a failure, not that the source cannot be reached', () => {
+    const { feed } = mount();
+    act(() => {
+      feed.set({
+        sources: [
+          {
+            id: 'app',
+            label: 'banner-test/app',
+            state: 'reconnecting',
+            selected: true,
+            labels: { waiting: 'CrashLoopBackOff' },
+          },
+        ],
+        retrying: { failureClass: 'UNAVAILABLE', message: 'The source could not be reached' },
+      });
+    });
+    frames();
+    expect(
+      screen.getByText('banner-test/app is waiting to start: CrashLoopBackOff'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/could not be reached/)).toBeNull();
+  });
+});
+
+describe('the keyboard when the logs come on screen (ch16 S116a)', () => {
+  /** The list is the log view's keyboard: what the arrows, `Page Down` and `/` are for, once the logs are open in front. */
+  const list = (): HTMLElement | null =>
+    document.querySelector<HTMLElement>('[data-ov-part="log-list"]');
+
+  it('goes into the list of a session that was opened, and is not taken again when the body is drawn again', () => {
+    const opened = mount();
+    expect(list()).not.toBeNull();
+    expect(document.activeElement).toBe(list());
+
+    // The reader moved to a control of the body: the ask is spent, so a body that is merely drawn again (its tab comes back) leaves the keys where they were put.
+    const control = document.querySelector<HTMLElement>('[data-shell-part="logsBody"] button');
+    control?.focus();
+    expect(document.activeElement).toBe(control);
+    opened.show(false);
+    opened.show(true);
+    expect(document.activeElement).toBe(control);
+    expect(opened.streams.takeFocus(opened.session.id)).toBe(false);
+  });
+
+  it('is left where it is for a session restored from the last run, which nobody opened', () => {
+    const restored = document.activeElement;
+    mount({ stream: false });
+    expect(document.activeElement).toBe(restored);
   });
 });

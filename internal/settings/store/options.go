@@ -65,20 +65,38 @@ func (c config) clock() time.Time {
 // tell a core credential from a preference and scrubs for neither.
 func WithCredentialSettings(categories []settings.Category) Option {
 	return func(c *config) {
-		credentials := make(map[string]map[string]struct{}, len(categories))
 		for _, category := range categories {
 			for id, setting := range category.Settings {
 				if !setting.Sensitive && setting.Type != settings.Password {
 					continue
 				}
-				if credentials[category.ID] == nil {
-					credentials[category.ID] = make(map[string]struct{})
-				}
-				credentials[category.ID][id] = struct{}{}
+				c.addCredential(category.ID, id)
 			}
 		}
-		c.credentials = credentials
 	}
+}
+
+// WithRetiredCredentials names core settings that are no longer defined but whose
+// stored values were credentials, by category. A migration that drops one still
+// scrubs its old bytes from the file, as removing a defined credential does.
+func WithRetiredCredentials(retired map[string][]string) Option {
+	return func(c *config) {
+		for category, ids := range retired {
+			for _, id := range ids {
+				c.addCredential(category, id)
+			}
+		}
+	}
+}
+
+func (c *config) addCredential(category, id string) {
+	if c.credentials == nil {
+		c.credentials = make(map[string]map[string]struct{})
+	}
+	if c.credentials[category] == nil {
+		c.credentials[category] = make(map[string]struct{})
+	}
+	c.credentials[category][id] = struct{}{}
 }
 
 // coreCredentials classifies the stored values of one core category.

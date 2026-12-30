@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -258,7 +259,7 @@ func TestCatalogBindingInvalidRevisionFailsClosed(t *testing.T) {
 			registerMockPlugin(ctrl, "p1", &bindingTestProvider{mockProvider: &mockProvider{}, catalog: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil }})
 			route := bindingTestRequest().Route
 			generation := ctrl.plugins["p1"]
-			_, err := ctrl.resolveCatalogAuthoritySet(testInvocationContext(), "p1", route, catalog, catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: route.Connection}}, nil)
+			_, err := ctrl.resolveCatalogAuthoritySet(testInvocationContext(), "p1", route, catalog, ctrl.readNow(catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: route.Connection}}), nil)
 			require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err))
 			require.Empty(t, generation.catalogBindings)
 			require.Empty(t, ctrl.finite.authorities)
@@ -424,6 +425,9 @@ func TestCatalogAuthorityForegroundWaitHonorsAdmissionDeadline(t *testing.T) {
 		{name: "native retirement waiting for writer", nativeRebind: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.atSync && runtime.GOOS == "windows" {
+				t.Skip("Unix-only by nature: Windows syncs no directory (syncStoreDirectory), so no commit is held there")
+			}
 			testCatalogAuthorityForegroundWaitHonorsAdmissionDeadline(t, tc.atSync, tc.nativeRebind)
 		})
 	}
@@ -612,7 +616,7 @@ func TestCatalogBindingChangingSourceRejectsObservation(t *testing.T) {
 	request := bindingTestRequest()
 	generation := ctrl.plugins["p1"]
 	generation.sourceChanging = map[string]bool{request.Route.Connection: true}
-	_, err := ctrl.resolveCatalogAuthoritySet(testInvocationContext(), "p1", request.Route, catalog, catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: request.Route.Connection}}, nil)
+	_, err := ctrl.resolveCatalogAuthoritySet(testInvocationContext(), "p1", request.Route, catalog, ctrl.readNow(catalogAdmission{generation: generation, epoch: sourceEpochSnapshot{Connection: request.Route.Connection}}), nil)
 	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(err))
 	require.Empty(t, generation.catalogBindings)
 	require.Empty(t, ctrl.finite.authorities)
@@ -700,7 +704,7 @@ func TestInventoryCatalogFallbackPreservesNewerPassiveObservation(t *testing.T) 
 			var current atomic.Pointer[resourcev2.Catalog]
 			current.Store(&initial)
 			entered, release := make(chan struct{}), make(chan struct{})
-			provider.CatalogFunc = func(ctx context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			provider.setCatalog(func(ctx context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 				if ctx.Value(delayedCatalogKey{}) != true {
 					return *current.Load(), nil
 				}
@@ -711,7 +715,7 @@ func TestInventoryCatalogFallbackPreservesNewerPassiveObservation(t *testing.T) 
 				case <-release:
 					return delayed, nil
 				}
-			}
+			})
 			var pages atomic.Int32
 			provider.EnumerateFunc = func(_ context.Context, request resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 				pages.Add(1)
@@ -775,12 +779,12 @@ func TestInventoryCatalogFallbackReplansCurrentCatalog(t *testing.T) {
 		replacement := canonicalTestCatalog(estateTestPlugin, replacementRule.ResourceType)
 		replacement.Revision = "r2"
 		var catalogs atomic.Int32
-		provider.CatalogFunc = func(ctx context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		provider.setCatalog(func(ctx context.Context, _ resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			if caller, ok := invocation.FromContext(ctx); ok && caller.Principal() == owner.Principal() && catalogs.Add(1) > 1 {
 				return replacement, nil
 			}
 			return original, nil
-		}
+		})
 		provider.EnumerateFunc = func(_ context.Context, request resourcev2.EnumerateRequest) (resourcev2.SourcePage, error) {
 			if request.Target.Type != replacementRule.ResourceType {
 				t.Errorf("retired type reached the provider: %s", request.Target.Type)

@@ -36,7 +36,7 @@ func checkShard(t *testing.T, sh *shard) {
 			continue
 		}
 		live[ref(id)] = true
-		used += costResource + int64(len(r.name)) + int64(len(r.keys))*costKey
+		used += costResource + int64(len(r.name)+len(r.incarnation)) + int64(len(r.keys))*costKey
 		textUses[r.scope]++
 		assert.Equal(t, ref(id), sh.names[nameKey{typ: r.typ, scope: r.scope, name: r.name}], "a resource is found by its name")
 		require.Less(t, int(r.pos), len(r.unit.members), "a resource has a place in its unit")

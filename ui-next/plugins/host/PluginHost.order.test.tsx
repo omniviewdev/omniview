@@ -1,14 +1,20 @@
+import { panelSwitch } from '../../shell/panel/testing';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { useLayoutEffect } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openSession, SESSION_VERSION, type LoadedSession } from '../../shell/session';
 import { CONTRIBUTION_EXPORT_V1 } from '@omniviewdev/runtime/ui/testing';
-import type { ContributionV1, ListPageViewV1, PanelBodyPropsV1, PanelToolV1 } from '@omniviewdev/runtime/ui/pages/v1';
+import type {
+  ContributionV1,
+  ListPageViewV1,
+  PanelBodyPropsV1,
+  PanelToolV1,
+} from '@omniviewdev/runtime/ui/pages/v1';
 import { widgetPage, WIDGETS, type Widget } from '../testing';
 import { PluginHost, type PluginHostProps } from './PluginHost';
-import { PluginStore, type PluginDescriptor } from './pluginStore';
-import { NO_ROUTE } from './route';
+import { PluginStore, type PluginDescriptor } from '../loader/pluginStore';
+import { NO_ROUTE } from './pages/route';
 
 // R2: what two plugins contribute is ordered by the plugin's place in the rail, whichever of them finishes loading first. Two plugins that finish loading at nearly the same time gave a bottom panel whose tools changed
 // places from one run to the next (the seam's `checkPanel` failed in CI on it and passed on the rerun), and, before that, a command palette whose Enter opened another plugin's row about one run in three (C1c). This is the
@@ -25,15 +31,24 @@ const PLUGINS: Readonly<Record<string, { readonly name: string; readonly place: 
   [FIRST]: { name: 'First', place: 10 },
   [SECOND]: { name: 'Second', place: 20 },
 };
-const DESCRIPTORS: readonly PluginDescriptor[] = [SECOND, FIRST].map((id) => ({ id, name: `${PLUGINS[id]?.name ?? id} plugin` }));
+const DESCRIPTORS: readonly PluginDescriptor[] = [SECOND, FIRST].map((id) => ({
+  id,
+  name: `${PLUGINS[id]?.name ?? id} plugin`,
+}));
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view.
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 1117 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 1117 : 0;
+  },
+});
 // jsdom has no modal dialog: a stand-in that opens the element, as the attribute does.
 const dialog = HTMLDialogElement.prototype as unknown as { showModal?: () => void };
 dialog.showModal ??= function showModal(this: HTMLDialogElement) {
@@ -52,17 +67,43 @@ function contributionOf(id: string): ContributionV1 {
   const { name, place } = PLUGINS[id] ?? { name: id, place: 99 };
   const page = (title: string) =>
     widgetPage(`${name} ${title}`, (): ListPageViewV1<Widget> => ({
-      frame: { tab: { title: `${name} ${title}`, icon: 'box' }, path: [name, title], scope: [{ label: 'Scope', icon: 'server', text: `${name} scope` }] },
-      source: { state: { kind: 'ready' }, rows: WIDGETS, complete: true, refreshing: false, refresh: async () => undefined },
+      frame: {
+        tab: { title: `${name} ${title}`, icon: 'box' },
+        path: [name, title],
+        scope: [{ label: 'Scope', icon: 'server', text: `${name} scope` }],
+      },
+      source: {
+        state: { kind: 'ready' },
+        rows: WIDGETS,
+        complete: true,
+        refreshing: false,
+        refresh: async () => undefined,
+      },
     }));
-  const tool: PanelToolV1 = { label: `${name} streams`, icon: 'server', order: 40, Body: StreamBody, newSession: { label: 'New stream', open: () => ({ title: `${name} run`, state: 'running' }) } };
+  const tool: PanelToolV1 = {
+    label: `${name} streams`,
+    icon: 'server',
+    order: 40,
+    Body: StreamBody,
+    newSession: { label: 'New stream', open: () => ({ title: `${name} run`, state: 'running' }) },
+  };
   return {
     plugin: { name, accent: 'blue' },
     rail: { icon: 'layers', label: `${name} plugin`, order: place },
     sidebar: {
       label: `${name} navigation`,
       title: name,
-      nodes: [{ id: 'group', label: 'Group', icon: 'layers', children: [{ id: 'items', label: 'Items', icon: 'box' }, { id: 'things', label: 'Things', icon: 'box' }] }],
+      nodes: [
+        {
+          id: 'group',
+          label: 'Group',
+          icon: 'layers',
+          children: [
+            { id: 'items', label: 'Items', icon: 'box' },
+            { id: 'things', label: 'Things', icon: 'box' },
+          ],
+        },
+      ],
     },
     pages: { items: page('Items'), things: page('Things') },
     home: 'items',
@@ -73,8 +114,20 @@ function contributionOf(id: string): ContributionV1 {
           kind: 'match',
           section: 'Hardware',
           match: () => [
-            { id: 'sprocket', label: 'Sprocket box', secondary: `${name} hardware`, icon: 'box', route: { page: 'things', params: {} } },
-            { id: 'reset', label: 'Reset sprockets', secondary: `${name} hardware`, icon: 'box', command: { id: 'reset' } },
+            {
+              id: 'sprocket',
+              label: 'Sprocket box',
+              secondary: `${name} hardware`,
+              icon: 'box',
+              route: { page: 'things', params: {} },
+            },
+            {
+              id: 'reset',
+              label: 'Reset sprockets',
+              secondary: `${name} hardware`,
+              icon: 'box',
+              command: { id: 'reset' },
+            },
           ],
         },
       },
@@ -94,16 +147,36 @@ type Step = { readonly ends: readonly string[]; readonly after?: number };
 type Plan = { readonly name: string; readonly steps: readonly Step[] };
 
 const PLANS: readonly Plan[] = [
-  { name: 'the rail\'s first plugin finishes first', steps: [{ ends: [FIRST] }, { ends: [SECOND] }] },
-  { name: 'the rail\'s second plugin finishes first', steps: [{ ends: [SECOND] }, { ends: [FIRST] }] },
+  {
+    name: "the rail's first plugin finishes first",
+    steps: [{ ends: [FIRST] }, { ends: [SECOND] }],
+  },
+  {
+    name: "the rail's second plugin finishes first",
+    steps: [{ ends: [SECOND] }, { ends: [FIRST] }],
+  },
   { name: 'both finish in one tick, the first one first', steps: [{ ends: [FIRST, SECOND] }] },
   { name: 'both finish in one tick, the second one first', steps: [{ ends: [SECOND, FIRST] }] },
-  { name: 'the rail\'s first plugin is 500 ms late', steps: [{ ends: [SECOND] }, { ends: [FIRST], after: 500 }] },
-  { name: 'the rail\'s second plugin is 500 ms late', steps: [{ ends: [FIRST] }, { ends: [SECOND], after: 500 }] },
+  {
+    name: "the rail's first plugin is 500 ms late",
+    steps: [{ ends: [SECOND] }, { ends: [FIRST], after: 500 }],
+  },
+  {
+    name: "the rail's second plugin is 500 ms late",
+    steps: [{ ends: [FIRST] }, { ends: [SECOND], after: 500 }],
+  },
 ];
 
 /** What the screen does with the inventory: the plugins are handed to the store in a layout effect, in the commit the list arrives in, after the host's own effects (`PluginHostScreen`). */
-function Screen({ store, inventory, session }: { readonly store: PluginStore; readonly inventory: PluginHostProps['inventory']; readonly session: LoadedSession | undefined }) {
+function Screen({
+  store,
+  inventory,
+  session,
+}: {
+  readonly store: PluginStore;
+  readonly inventory: PluginHostProps['inventory'];
+  readonly session: LoadedSession | undefined;
+}) {
   useLayoutEffect(() => {
     if (inventory === 'ready') {
       for (const descriptor of DESCRIPTORS) {
@@ -111,17 +184,34 @@ function Screen({ store, inventory, session }: { readonly store: PluginStore; re
       }
     }
   }, [inventory, store]);
-  return <PluginHost plugins={store} inventory={inventory} link={NO_ROUTE} onRetry={() => undefined} onRetryInventory={() => undefined} session={session} />;
+  return (
+    <PluginHost
+      plugins={store}
+      inventory={inventory}
+      link={NO_ROUTE}
+      onRetry={() => undefined}
+      onRetryInventory={() => undefined}
+      session={session}
+    />
+  );
 }
 
 /** A window saved with these tabs, the last one on screen: what a person reopens the app to. */
 function savedTabs(...plugins: readonly string[]): LoadedSession {
   const tabs = plugins.map((plugin, index) => {
     const route = { plugin, contribution: 'items', params: {} };
-    return { id: `saved-${String(index)}`, route, key: `${plugin}:items`, pinned: false, preview: false };
+    return { id: `saved-${String(index)}`, route, key: `${plugin}:items`, pinned: false };
   });
-  const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 1, active: tabs.at(-1)?.id, tabs }, rail: null, panel: { version: 1 } });
-  return openSession({ read: async () => text, write: async () => undefined, keep: async () => undefined }, text);
+  const text = JSON.stringify({
+    version: SESSION_VERSION,
+    tabs: { version: 2, active: tabs.at(-1)?.id, tabs },
+    rail: null,
+    panel: { version: 1 },
+  });
+  return openSession(
+    { read: async () => text, write: async () => undefined, keep: async () => undefined },
+    text,
+  );
 }
 
 type Opened = {
@@ -169,7 +259,9 @@ async function open(session?: LoadedSession): Promise<Opened> {
 
 /** Ends every load as the plan says. The time the plan waits is the clock's: nothing here sleeps. */
 async function load(app: Opened, plan: Plan): Promise<void> {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+  });
   try {
     for (const step of plan.steps) {
       await app.run(step);
@@ -182,17 +274,23 @@ async function load(app: Opened, plan: Plan): Promise<void> {
 const names = (container: HTMLElement, role: string, attribute?: string): string[] =>
   within(container)
     .getAllByRole(role)
-    .map((element) => (attribute === undefined ? (element.textContent ?? '') : (element.getAttribute(attribute) ?? '')));
+    .map((element) =>
+      attribute === undefined
+        ? (element.textContent ?? '')
+        : (element.getAttribute(attribute) ?? ''),
+    );
 
 /** The plugins' entries in the rail, as a person reads them. */
-const railNames = (): string[] => names(screen.getByRole('group', { name: 'Plugins' }), 'button', 'aria-label');
+const railNames = (): string[] =>
+  names(screen.getByRole('group', { name: 'Plugins' }), 'button', 'aria-label');
 /** The tools in the panel's strip, left to right. */
-const toolNames = (): string[] => names(screen.getByRole('tablist', { name: 'Panel tools' }), 'tab');
+const toolNames = (): string[] =>
+  names(screen.getByRole('tablist', { name: 'Panel tools' }), 'tab');
 /** The tabs of the strip, left to right. */
 const tabNames = (): string[] => names(screen.getByRole('tablist', { name: 'Open tabs' }), 'tab');
 
 async function openPanel(user: UserEvent): Promise<void> {
-  await user.click(screen.getByRole('button', { name: 'Panel' }));
+  await user.click(panelSwitch());
 }
 
 async function search(user: UserEvent, query: string): Promise<HTMLElement> {
@@ -219,8 +317,6 @@ type Seen = {
   readonly rail: readonly string[];
   /** The plugins the empty window offers to open. */
   readonly home: readonly string[];
-  /** Whose sidebar is shown while no tab and no choice says otherwise. */
-  readonly sidebar: string | null;
   /** The bottom panel's tools. */
   readonly tools: readonly string[];
   /** The visible ranking across equally matching page and command results. */
@@ -233,8 +329,7 @@ type Seen = {
 const IN_THE_RAILS_ORDER: Seen = {
   rail: ['First plugin', 'Second plugin'],
   home: ['First plugin', 'Second plugin'],
-  sidebar: 'First navigation',
-  tools: ['Terminal', 'Logs', 'Ports', 'Problems', 'Operations', 'First streams', 'Second streams'],
+  tools: ['Terminal', 'Logs', 'Ports', 'Problems', 'Activity', 'First streams', 'Second streams'],
   palette: [
     'Page: Sprocket box, First hardware',
     'Page: Sprocket box, Second hardware',
@@ -249,13 +344,14 @@ async function seen(plan: Plan): Promise<Seen> {
   await load(app, plan);
   const rail = railNames();
   const home = names(screen.getByRole('region', { name: 'Plugins you can open' }), 'button');
-  const navigation = screen.queryByRole('navigation', { name: /navigation$/ });
   await openPanel(app.user);
   const tools = toolNames();
   const palette = names(await search(app.user, 'sprocket'), 'option', 'aria-label');
   await app.user.keyboard('{Escape}');
-  const goto = names(await search(app.user, 'things'), 'option', 'aria-label').filter((name) => name.startsWith('Page: Things,'));
-  return { rail, home, sidebar: navigation?.getAttribute('aria-label') ?? null, tools, palette, goto };
+  const goto = names(await search(app.user, 'things'), 'option', 'aria-label').filter((name) =>
+    name.startsWith('Page: Things,'),
+  );
+  return { rail, home, tools, palette, goto };
 }
 
 describe('what two plugins contribute, in every order their loads can end in', () => {
@@ -269,52 +365,83 @@ describe('what two plugins contribute, in every order their loads can end in', (
   });
 
   // One comparison of every plan, so a list that is wrong shows in which plans it is.
-  it.each(Object.keys(IN_THE_RAILS_ORDER) as ReadonlyArray<keyof Seen>)('lists the %s in the rail\'s order in every plan', (kind) => {
-    expect(Object.fromEntries(PLANS.map((plan) => [plan.name, observed.get(plan.name)?.[kind]]))).toEqual(Object.fromEntries(PLANS.map((plan) => [plan.name, IN_THE_RAILS_ORDER[kind]])));
-  });
+  it.each(Object.keys(IN_THE_RAILS_ORDER) as ReadonlyArray<keyof Seen>)(
+    "lists the %s in the rail's order in every plan",
+    (kind) => {
+      expect(
+        Object.fromEntries(PLANS.map((plan) => [plan.name, observed.get(plan.name)?.[kind]])),
+      ).toEqual(Object.fromEntries(PLANS.map((plan) => [plan.name, IN_THE_RAILS_ORDER[kind]])));
+    },
+  );
 });
 
 describe('the tabs a window was saved with', () => {
-  it.each(PLANS)('keep their order and each says its own plugin\'s words once that plugin has loaded, in every plan: $name', async (plan) => {
-    // Saved in an order that is neither the rail's nor the ids': the second plugin's tab, then the first's, which is on screen.
-    const app = await open(savedTabs(SECOND, FIRST));
-    await load(app, plan);
+  it.each(PLANS)(
+    "keep their order and each says its own plugin's words once that plugin has loaded, in every plan: $name",
+    async (plan) => {
+      // Saved in an order that is neither the rail's nor the ids': the second plugin's tab, then the first's, which is on screen.
+      const app = await open(savedTabs(SECOND, FIRST));
+      await load(app, plan);
 
-    expect(tabNames()).toEqual(['Second Items', 'First Items']);
-    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('First Items');
-    // The scope lane is the page on screen's, the first plugin's, whichever plugin was ready first.
-    expect(within(screen.getByRole('group', { name: 'First scope' })).getByText('First scope')).toBeInTheDocument();
-  });
+      expect(tabNames()).toEqual(['Second Items', 'First Items']);
+      expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('First Items');
+      // The scope lane is the page on screen's, the first plugin's, whichever plugin was ready first.
+      expect(screen.getByRole('group', { name: 'First scope' })).toHaveTextContent('First scope');
+    },
+  );
 });
 
 describe('a command of a plugin', () => {
-  it.each(PLANS)('is the one of the plugin whose row is chosen, in every plan: $name', async (plan) => {
-    const app = await open();
-    await load(app, plan);
-    const list = await search(app.user, 'reset');
-    await app.user.click(within(list).getByRole('option', { name: 'Command: Reset sprockets, Second hardware' }));
-    await waitFor(() => {
-      expect(ran).toEqual([SECOND]);
-    });
-  });
+  it.each(PLANS)(
+    'is the one of the plugin whose row is chosen, in every plan: $name',
+    async (plan) => {
+      const app = await open();
+      await load(app, plan);
+      const list = await search(app.user, 'reset');
+      await app.user.click(
+        within(list).getByRole('option', { name: 'Command: Reset sprockets, Second hardware' }),
+      );
+      await waitFor(() => {
+        expect(ran).toEqual([SECOND]);
+      });
+    },
+  );
 });
 
 describe('a plugin that finishes after the other', () => {
-  it('takes its place in the panel\'s strip, not the end of it, and nothing the person is on moves: the tool, its session and its body stay', async () => {
+  it("takes its place in the panel's strip, not the end of it, and nothing the person is on moves: the tool, its session and its body stay", async () => {
     const app = await open();
     await app.run({ ends: [SECOND] });
     await openPanel(app.user);
-    expect(toolNames()).toEqual(['Terminal', 'Logs', 'Ports', 'Problems', 'Operations', 'Second streams']);
+    expect(toolNames()).toEqual([
+      'Terminal',
+      'Logs',
+      'Ports',
+      'Problems',
+      'Activity',
+      'Second streams',
+    ]);
     // The person is on the tool that is there, with a session of its own open.
     await app.user.click(screen.getByRole('tab', { name: 'Second streams' }));
-    await app.user.click(screen.getAllByRole('button', { name: 'New stream' })[0] ?? screen.getByRole('button', { name: 'New stream' }));
+    await app.user.click(
+      screen.getAllByRole('button', { name: 'New stream' })[0] ??
+        screen.getByRole('button', { name: 'New stream' }),
+    );
     const body = await screen.findByText('the body of Second run');
     expect(screen.getByRole('tab', { name: 'Second run', selected: true })).toBeInTheDocument();
 
     // The plugin the rail puts first arrives: its tool is ahead of the one that was there.
     await app.run({ ends: [FIRST] });
 
-    expect(toolNames()).toEqual(['Terminal', 'Logs', 'Ports', 'Problems', 'Operations', 'First streams', 'Second streams']);
+    expect(toolNames()).toEqual([
+      'Terminal',
+      'Logs',
+      'Ports',
+      'Problems',
+      'Activity',
+      'First streams',
+      'Second streams',
+    ]);
     expect(screen.getByRole('tab', { name: 'Second streams', selected: true })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'First streams', selected: false })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Second run', selected: true })).toBeInTheDocument();
@@ -328,6 +455,8 @@ describe('a plugin that finishes after the other', () => {
 
     const list = await search(app.user, 'sprocket');
     expect(names(list, 'option', 'aria-label')).toEqual(IN_THE_RAILS_ORDER.palette);
-    expect(within(list).getByRole('option', { selected: true })).toHaveAccessibleName('Page: Sprocket box, First hardware');
+    expect(within(list).getByRole('option', { selected: true })).toHaveAccessibleName(
+      'Page: Sprocket box, First hardware',
+    );
   });
 });

@@ -42,6 +42,7 @@ import {
   type Timing,
 } from './types';
 import { isScalar, readValue, sameValue, stringsOf, valueKey } from './values';
+import { addListener } from '../../../listen';
 
 // The store: one immutable snapshot (a frozen, JSON-shaped `FormState`), `subscribe`, and the operations. It is the shape `useSyncExternalStore` wants and nothing in it knows React; the
 // tab model's and the palette's stores are the pattern. Every field is one `FieldState` that keeps its identity while it does not change, so a row that draws it draws again only
@@ -80,7 +81,9 @@ export type FormOptions = {
 /** What a tab guards (S27): `dirty`, `save` (`saved`, or why not) and `discard`. */
 export type DraftGuard = {
   readonly dirty: () => boolean;
-  readonly save: () => Promise<'saved' | { readonly result: 'invalid' | 'failed'; readonly reason: string }>;
+  readonly save: () => Promise<
+    'saved' | { readonly result: 'invalid' | 'failed'; readonly reason: string }
+  >;
   readonly discard: () => void;
 };
 
@@ -88,10 +91,18 @@ export type FormStore = {
   readonly getSnapshot: () => FormState;
   /** Called after every change of the snapshot, and never for an operation that changed nothing. Returns the function that stops it. */
   readonly subscribe: (listener: () => void) => () => void;
-  readonly subscribeTo: <T>(select: (state: FormState) => T, listener: (value: T, previous: T) => void, equals?: (a: T, b: T) => boolean) => () => void;
+  readonly subscribeTo: <T>(
+    select: (state: FormState) => T,
+    listener: (value: T, previous: T) => void,
+    equals?: (a: T, b: T) => boolean,
+  ) => () => void;
   readonly field: (id: string) => FieldState | undefined;
   /** Sets a draft. In a form that applies on change a switch, a choice, a list (and a slider) apply at once: `commit` of the result says how it went. */
-  readonly setValue: (id: string, value: unknown, options?: { readonly commit?: boolean | undefined }) => SetResult;
+  readonly setValue: (
+    id: string,
+    value: unknown,
+    options?: { readonly commit?: boolean | undefined },
+  ) => SetResult;
   /** The user left the field: it is touched, and committed. */
   readonly blur: (id: string) => Promise<CommitResult>;
   /** Enter or blur: tells the checks; in a form that applies on change, applies the value. */
@@ -108,9 +119,20 @@ export type FormStore = {
   readonly setFieldLock: (id: string, lock: Lock | undefined) => boolean;
   readonly setFormLock: (lock: Lock | undefined) => boolean;
   /** Asks the field's provider for options: debounced, aborted when the query moves on. False when the field has no provider. */
-  readonly queryOptions: (id: string, query: string, options?: { readonly immediate?: boolean | undefined }) => boolean;
+  readonly queryOptions: (
+    id: string,
+    query: string,
+    options?: { readonly immediate?: boolean | undefined },
+  ) => boolean;
   /** The host's applied values changed: a field the user did not touch follows, one with a draft keeps it. */
-  readonly rebase: (values: Readonly<Record<string, Json>>, options?: { readonly presence?: Readonly<Record<string, boolean>> | undefined; readonly restarted?: boolean | undefined; readonly pendingRestart?: readonly string[] | undefined }) => boolean;
+  readonly rebase: (
+    values: Readonly<Record<string, Json>>,
+    options?: {
+      readonly presence?: Readonly<Record<string, boolean>> | undefined;
+      readonly restarted?: boolean | undefined;
+      readonly pendingRestart?: readonly string[] | undefined;
+    },
+  ) => boolean;
   /** What a page keeps of the draft: never a secret. */
   readonly serialise: () => PersistedForm;
   readonly stats: () => FormStats;
@@ -119,10 +141,28 @@ export type FormStore = {
 };
 
 type CheckStatus = 'valid' | 'invalid' | 'unchecked' | 'stale';
-type Remote = { status: 'idle' | 'checking' | 'valid' | 'invalid' | 'unreachable'; key: string; issue: Issue | undefined; note: string; detail: string; slow: boolean; text: string };
+type Remote = {
+  status: 'idle' | 'checking' | 'valid' | 'invalid' | 'unreachable';
+  key: string;
+  issue: Issue | undefined;
+  note: string;
+  detail: string;
+  slow: boolean;
+  text: string;
+};
 type Reason = { readonly text: string; readonly detail?: string | undefined };
-type OptionsRec = { status: OptionsState['status']; query: string; rows: readonly Option[]; total: number | undefined; message: string | undefined; labels: Map<string, Option> };
-type Gate = { readonly promise: Promise<CommitResult>; readonly resolve: (result: CommitResult) => void };
+type OptionsRec = {
+  status: OptionsState['status'];
+  query: string;
+  rows: readonly Option[];
+  total: number | undefined;
+  message: string | undefined;
+  labels: Map<string, Option>;
+};
+type Gate = {
+  readonly promise: Promise<CommitResult>;
+  readonly resolve: (result: CommitResult) => void;
+};
 
 type Rec = {
   readonly spec: CompiledField;
@@ -158,10 +198,32 @@ type Rec = {
   state: FieldState;
 };
 
-type SectionRec = { readonly id: string; readonly spec: CompiledSchema['sections'][number]; visible: boolean; state: SectionState | undefined };
+type SectionRec = {
+  readonly id: string;
+  readonly spec: CompiledSchema['sections'][number];
+  visible: boolean;
+  state: SectionState | undefined;
+};
 
-const RANK: Readonly<Record<FieldMessage['kind'], number>> = { error: 0, warning: 1, checking: 2, retry: 3, saved: 4, info: 5, restart: 5, hint: 6 };
-const INPUTS: ReadonlySet<string> = new Set(['text', 'number', 'path', 'url', 'color', 'secret', 'select']);
+const RANK: Readonly<Record<FieldMessage['kind'], number>> = {
+  error: 0,
+  warning: 1,
+  checking: 2,
+  retry: 3,
+  saved: 4,
+  info: 5,
+  restart: 5,
+  hint: 6,
+};
+const INPUTS: ReadonlySet<string> = new Set([
+  'text',
+  'number',
+  'path',
+  'url',
+  'color',
+  'secret',
+  'select',
+]);
 const NO_ISSUES: readonly Issue[] = Object.freeze([]);
 const GENERIC = 'The change could not be applied.';
 
@@ -177,26 +239,39 @@ const logError: ErrorHook = (error, where) => {
   console.error(`[fields] ${where}`, error);
 };
 
-const compact = <T extends Record<string, unknown>>(object: T): T => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined)) as T;
+const compact = <T extends Record<string, unknown>>(object: T): T =>
+  Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined)) as T;
 
-const refused = (reason: RefusedReason): { readonly status: 'refused'; readonly reason: RefusedReason } => ({ status: 'refused', reason });
+const refused = (
+  reason: RefusedReason,
+): { readonly status: 'refused'; readonly reason: RefusedReason } => ({
+  status: 'refused',
+  reason,
+});
 
 function viewOf(spec: CompiledField): FieldSpecView {
   const c = spec.constraints;
-  return Object.freeze(compact({
-    unit: spec.unit,
-    min: c.min,
-    max: c.max,
-    step: c.step,
-    integer: c.integer,
-    maxLength: c.maxLength,
-    pathKind: spec.kind === 'path' ? c.pathKind : undefined,
-    extensions: c.extensions,
-    item: spec.kind === 'list' ? c.item : undefined,
-    display: spec.display,
-    mono: spec.mono,
-    remote: spec.validate !== undefined,
-  }));
+  return Object.freeze(
+    compact({
+      unit: spec.unit,
+      min: c.min,
+      max: c.max,
+      step: c.step,
+      integer: c.integer,
+      maxLength: c.maxLength,
+      pathKind:
+        spec.kind === 'path' || (spec.kind === 'list' && c.item === 'path')
+          ? c.pathKind
+          : undefined,
+      extensions: c.extensions,
+      item: spec.kind === 'list' ? c.item : undefined,
+      display: spec.display,
+      editor: spec.editor === '' ? undefined : spec.editor,
+      mono: spec.mono,
+      keywords: spec.keywords.length > 0 ? spec.keywords : undefined,
+      remote: spec.validate !== undefined,
+    }),
+  );
 }
 
 export function createFormStore(options: FormOptions): FormStore {
@@ -229,8 +304,12 @@ export function createFormStore(options: FormOptions): FormStore {
   });
 
   const report = (error: unknown, where: string): void => {
-    const name = isObject(error) && typeof error.name === 'string' ? cleanText(error.name, 64) : 'Error';
-    const message = isObject(error) && typeof error.message === 'string' ? clip(scrub(cleanText(scrub(error.message), 4096)), 400) : '';
+    const name =
+      isObject(error) && typeof error.name === 'string' ? cleanText(error.name, 64) : 'Error';
+    const message =
+      isObject(error) && typeof error.message === 'string'
+        ? clip(scrub(cleanText(scrub(error.message), 4096)), 400)
+        : '';
     try {
       hook({ name: name === '' ? 'Error' : name, message }, where);
     } catch {
@@ -238,10 +317,14 @@ export function createFormStore(options: FormOptions): FormStore {
     }
   };
 
-  const runner = createRunner({ scheduler, onError: (error) => {
-    report(error, 'runner'); 
-  } });
-  const clean = (text: unknown, max: number): string => (typeof text === 'string' ? clip(scrub(cleanText(scrub(text), 4096)), max) : '');
+  const runner = createRunner({
+    scheduler,
+    onError: (error) => {
+      report(error, 'runner');
+    },
+  });
+  const clean = (text: unknown, max: number): string =>
+    typeof text === 'string' ? clip(scrub(cleanText(scrub(text), 4096)), max) : '';
 
   // ------------------------------------------------------------------------------------------------------------------------------- records
 
@@ -249,11 +332,25 @@ export function createFormStore(options: FormOptions): FormStore {
   const list: Rec[] = [];
   const sections = new Map<string, SectionRec>();
   const hostPending = new Set(options.pendingRestart ?? []);
-  const secretHas = (rec: Rec): boolean => (vault.has(rec.spec.id) ? !(vault.get(rec.spec.id) === '' || vault.get(rec.spec.id) === undefined) : rec.presence);
+  const secretHas = (rec: Rec): boolean =>
+    vault.has(rec.spec.id)
+      ? !(vault.get(rec.spec.id) === '' || vault.get(rec.spec.id) === undefined)
+      : rec.presence;
 
   const makeRec = (spec: CompiledField): Rec => {
-    const given = options.initial !== undefined && Object.hasOwn(options.initial, spec.id) && !spec.sensitive && spec.kind !== 'unsupported' ? readValue(spec.kind, options.initial[spec.id], false) : undefined;
-    const applied = spec.sensitive || spec.kind === 'unsupported' ? undefined : given?.ok === true ? given.value : spec.default;
+    const given =
+      options.initial !== undefined &&
+      Object.hasOwn(options.initial, spec.id) &&
+      !spec.sensitive &&
+      spec.kind !== 'unsupported'
+        ? readValue(spec.kind, options.initial[spec.id], false)
+        : undefined;
+    const applied =
+      spec.sensitive || spec.kind === 'unsupported'
+        ? undefined
+        : given?.ok === true
+          ? given.value
+          : spec.default;
     const rec: Rec = {
       spec,
       view: viewOf(spec),
@@ -272,7 +369,15 @@ export function createFormStore(options: FormOptions): FormStore {
       notes: [],
       fieldLock: undefined,
       issues: [],
-      remote: { status: 'idle', key: '', issue: undefined, note: '', detail: '', slow: false, text: '' },
+      remote: {
+        status: 'idle',
+        key: '',
+        issue: undefined,
+        note: '',
+        detail: '',
+        slow: false,
+        text: '',
+      },
       waiters: [],
       slowTimer: undefined,
       savedTimer: undefined,
@@ -283,7 +388,17 @@ export function createFormStore(options: FormOptions): FormStore {
       hostPending: hostPending.has(spec.id),
       inflight: false,
       next: undefined,
-      options: spec.provider === undefined ? undefined : { status: 'idle', query: '', rows: [], total: undefined, message: undefined, labels: new Map() },
+      options:
+        spec.provider === undefined
+          ? undefined
+          : {
+              status: 'idle',
+              query: '',
+              rows: [],
+              total: undefined,
+              message: undefined,
+              labels: new Map(),
+            },
       announced: '',
       state: undefined as unknown as FieldState,
     };
@@ -306,7 +421,11 @@ export function createFormStore(options: FormOptions): FormStore {
   const reader: Reader = {
     value: (id) => {
       const rec = recs.get(id);
-      return rec === undefined || rec.spec.sensitive ? undefined : mode === 'apply-on-change' ? rec.applied : rec.value;
+      return rec === undefined || rec.spec.sensitive
+        ? undefined
+        : mode === 'apply-on-change'
+          ? rec.applied
+          : rec.value;
     },
     empty: (id) => {
       const rec = recs.get(id);
@@ -319,23 +438,45 @@ export function createFormStore(options: FormOptions): FormStore {
       }
 
       const value = mode === 'apply-on-change' ? rec.applied : rec.value;
-      return value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0);
+      return (
+        value === undefined ||
+        value === null ||
+        value === '' ||
+        (Array.isArray(value) && value.length === 0)
+      );
     },
     ctx: (key) => context.get(key),
   };
 
   const otherOf = (rec: Rec): Json | undefined => {
-    const other = rec.spec.constraints.sameAs === undefined ? undefined : recs.get(rec.spec.constraints.sameAs);
-    return other === undefined ? undefined : other.spec.sensitive ? vault.get(other.spec.id) : other.value;
+    const other =
+      rec.spec.constraints.sameAs === undefined ? undefined : recs.get(rec.spec.constraints.sameAs);
+    return other === undefined
+      ? undefined
+      : other.spec.sensitive
+        ? vault.get(other.spec.id)
+        : other.value;
   };
 
   const recheck = (rec: Rec): void => {
     counters.validations += 1;
-    const value = rec.spec.sensitive ? (rec.changed || vault.has(rec.spec.id) ? vault.get(rec.spec.id) : undefined) : rec.value;
-    rec.issues = rec.spec.sensitive && !rec.changed && rec.presence ? [] : checkValue(rec.spec, value, otherOf(rec));
+    const value = rec.spec.sensitive
+      ? rec.changed || vault.has(rec.spec.id)
+        ? vault.get(rec.spec.id)
+        : undefined
+      : rec.value;
+    rec.issues =
+      rec.spec.sensitive && !rec.changed && rec.presence
+        ? []
+        : checkValue(rec.spec, value, otherOf(rec));
   };
 
-  const isEditable = (rec: Rec): boolean => rec.spec.kind !== 'unsupported' && rec.visible && rec.sectionVisible && lockOf(rec) === undefined && !rec.spec.readonly;
+  const isEditable = (rec: Rec): boolean =>
+    rec.spec.kind !== 'unsupported' &&
+    rec.visible &&
+    rec.sectionVisible &&
+    lockOf(rec) === undefined &&
+    !rec.spec.readonly;
 
   function lockOf(rec: Rec): Lock | undefined {
     if (formLock !== undefined) {
@@ -346,20 +487,39 @@ export function createFormStore(options: FormOptions): FormStore {
       return rec.fieldLock;
     }
 
-    return rec.unmet ? Object.freeze({ reason: rec.unmetReason === '' ? 'Not available right now.' : rec.unmetReason, source: 'condition' as const, readonly: false }) : undefined;
+    return rec.unmet
+      ? Object.freeze({
+          reason: rec.unmetReason === '' ? 'Not available right now.' : rec.unmetReason,
+          source: 'condition' as const,
+          readonly: false,
+        })
+      : undefined;
   }
 
-  const isDirty = (rec: Rec): boolean => (rec.spec.sensitive ? rec.changed : !sameValue(rec.value, rec.applied));
-  const isPendingRestart = (rec: Rec): boolean => rec.hostPending || (rec.spec.restart !== 'none' && !sameValue(rec.applied, rec.startup));
+  const isDirty = (rec: Rec): boolean =>
+    rec.spec.sensitive ? rec.changed : !sameValue(rec.value, rec.applied);
+  const isPendingRestart = (rec: Rec): boolean =>
+    rec.hostPending || (rec.spec.restart !== 'none' && !sameValue(rec.applied, rec.startup));
 
   const toldIssues = (rec: Rec): readonly Issue[] => {
-    if (rec.spec.kind === 'unsupported' || !rec.visible || !rec.sectionVisible || lockOf(rec) !== undefined || rec.spec.readonly) {
+    if (
+      rec.spec.kind === 'unsupported' ||
+      !rec.visible ||
+      !rec.sectionVisible ||
+      lockOf(rec) !== undefined ||
+      rec.spec.readonly
+    ) {
       return NO_ISSUES;
     }
 
     const attempted = submitState.attempted;
     const told: Issue[] = rec.issues
-      .filter((issue) => issue.when === 'now' || (issue.when === 'complete' && (rec.told || attempted)) || (issue.when === 'required' && (attempted || (rec.edited && rec.told))))
+      .filter(
+        (issue) =>
+          issue.when === 'now' ||
+          (issue.when === 'complete' && (rec.told || attempted)) ||
+          (issue.when === 'required' && (attempted || (rec.edited && rec.told))),
+      )
       .map(({ when: _when, ...issue }) => Object.freeze(issue));
     if (rec.remote.status === 'invalid' && rec.remote.issue !== undefined) {
       told.push(rec.remote.issue);
@@ -372,21 +532,43 @@ export function createFormStore(options: FormOptions): FormStore {
     return told.length === 0 ? NO_ISSUES : Object.freeze(told);
   };
 
-  function messageOf(rec: Rec, lock: Lock | undefined, told: readonly Issue[]): FieldMessage | undefined {
+  function messageOf(
+    rec: Rec,
+    lock: Lock | undefined,
+    told: readonly Issue[],
+  ): FieldMessage | undefined {
     const disabled = lock !== undefined && !lock.readonly;
     let primary: FieldMessage | undefined;
     if (!disabled) {
       const first = told[0];
       if (rec.phase === 'failed' && rec.failure !== undefined) {
-        primary = compact({ kind: 'error' as const, text: clip(rec.failure.text, LIMITS.message), detail: rec.failure.detail, retry: true });
+        primary = compact({
+          kind: 'error' as const,
+          text: clip(rec.failure.text, LIMITS.message),
+          detail: rec.failure.detail,
+          retry: true,
+        });
       } else if (first !== undefined) {
-        primary = compact({ kind: 'error' as const, text: first.text, code: first.code, detail: first.detail });
+        primary = compact({
+          kind: 'error' as const,
+          text: first.text,
+          code: first.code,
+          detail: first.detail,
+        });
       } else if (rec.remote.status === 'unreachable') {
-        primary = compact({ kind: 'retry' as const, text: 'Couldn’t check. Try again.', detail: rec.remote.detail === '' ? undefined : rec.remote.detail, retry: true });
+        primary = compact({
+          kind: 'retry' as const,
+          text: 'Couldn’t check. Try again.',
+          detail: rec.remote.detail === '' ? undefined : rec.remote.detail,
+          retry: true,
+        });
       } else if (rec.remote.status === 'checking') {
         primary = { kind: 'checking', text: rec.remote.text, slow: rec.remote.slow };
       } else if (rec.phase === 'saved') {
-        primary = { kind: 'saved', text: rec.savedNote === '' ? 'Saved.' : `Saved. ${rec.savedNote}` };
+        primary = {
+          kind: 'saved',
+          text: rec.savedNote === '' ? 'Saved.' : `Saved. ${rec.savedNote}`,
+        };
       } else {
         const warning = rec.notes.find((note) => note.kind === 'warning');
         const info = rec.notes.find((note) => note.kind === 'info');
@@ -409,7 +591,10 @@ export function createFormStore(options: FormOptions): FormStore {
     ];
     let best: FieldMessage | undefined;
     for (const candidate of candidates) {
-      if (candidate !== undefined && (best === undefined || RANK[candidate.kind] < RANK[best.kind])) {
+      if (
+        candidate !== undefined &&
+        (best === undefined || RANK[candidate.kind] < RANK[best.kind])
+      ) {
         best = candidate;
       }
     }
@@ -423,7 +608,15 @@ export function createFormStore(options: FormOptions): FormStore {
     }
 
     const values = Array.isArray(rec.value) ? rec.value : [rec.value];
-    return Object.freeze(values.filter(isScalar).map((value) => rec.options?.labels.get(valueKey(value)) ?? Object.freeze({ value, label: String(value) })));
+    return Object.freeze(
+      values
+        .filter(isScalar)
+        .map(
+          (value) =>
+            rec.options?.labels.get(valueKey(value)) ??
+            Object.freeze({ value, label: String(value) }),
+        ),
+    );
   }
 
   function build(rec: Rec): FieldState {
@@ -456,32 +649,62 @@ export function createFormStore(options: FormOptions): FormStore {
       pendingRestart: !unsupported && isPendingRestart(rec),
     };
     if (unsupported) {
-      return Object.freeze(compact({
-        ...common,
-        modified: false,
-        message: Object.freeze({ kind: 'info' as const, text: 'Not supported in this version.' }),
-        issues: NO_ISSUES,
-        validation: 'idle' as const,
-        unsupported: Object.freeze({ kind: spec.rawKind, text: 'Not supported in this version.' }),
-      }));
+      return Object.freeze(
+        compact({
+          ...common,
+          modified: false,
+          message: Object.freeze({ kind: 'info' as const, text: 'Not supported in this version.' }),
+          issues: NO_ISSUES,
+          validation: 'idle' as const,
+          unsupported: Object.freeze({
+            kind: spec.rawKind,
+            text: 'Not supported in this version.',
+          }),
+        }),
+      );
     }
 
     const choosing = spec.kind === 'select' || spec.kind === 'multiselect';
-    const optionsState = rec.options === undefined ? undefined : Object.freeze(compact({ status: rec.options.status, query: rec.options.query, total: rec.options.total, message: rec.options.message }));
+    const optionsState =
+      rec.options === undefined
+        ? undefined
+        : Object.freeze(
+            compact({
+              status: rec.options.status,
+              query: rec.options.query,
+              total: rec.options.total,
+              message: rec.options.message,
+            }),
+          );
     const message = messageOf(rec, lock, told);
-    return Object.freeze(compact({
-      ...common,
-      value: sensitive ? undefined : rec.value,
-      default: sensitive ? undefined : spec.default,
-      secret: sensitive ? Object.freeze({ presence: rec.presence ? ('set' as const) : ('unset' as const), changed: rec.changed }) : undefined,
-      modified: sensitive ? secretHas(rec) : lock?.source !== 'environment' && lock?.source !== 'managed' && !sameValue(rec.value, spec.default),
-      options: choosing ? (rec.options === undefined ? spec.options : Object.freeze([...rec.options.rows])) : undefined,
-      optionsState,
-      selected: selectedOf(rec),
-      message: message === undefined ? undefined : Object.freeze(message),
-      issues: told,
-      validation: sensitive ? ('idle' as const) : rec.remote.status,
-    }));
+    return Object.freeze(
+      compact({
+        ...common,
+        value: sensitive ? undefined : rec.value,
+        default: sensitive ? undefined : spec.default,
+        secret: sensitive
+          ? Object.freeze({
+              presence: rec.presence ? ('set' as const) : ('unset' as const),
+              changed: rec.changed,
+            })
+          : undefined,
+        modified: sensitive
+          ? secretHas(rec)
+          : lock?.source !== 'environment' &&
+            lock?.source !== 'managed' &&
+            !sameValue(rec.value, spec.default),
+        options: choosing
+          ? rec.options === undefined
+            ? spec.options
+            : Object.freeze([...rec.options.rows])
+          : undefined,
+        optionsState,
+        selected: selectedOf(rec),
+        message: message === undefined ? undefined : Object.freeze(message),
+        issues: told,
+        validation: sensitive ? ('idle' as const) : rec.remote.status,
+      }),
+    );
   }
 
   // ------------------------------------------------------------------------------------------------------------------------------- the snapshot
@@ -513,7 +736,9 @@ export function createFormStore(options: FormOptions): FormStore {
   function sectionsOf(): readonly SectionState[] {
     const out: SectionState[] = [];
     for (const section of sections.values()) {
-      const members = section.spec.fields.map((field) => recs.get(field.id)).filter((rec): rec is Rec => rec !== undefined);
+      const members = section.spec.fields
+        .map((field) => recs.get(field.id))
+        .filter((rec): rec is Rec => rec !== undefined);
       const ids = Object.freeze(section.spec.fields.map((field) => field.id));
       const next: SectionState = Object.freeze({
         id: section.id,
@@ -525,7 +750,8 @@ export function createFormStore(options: FormOptions): FormStore {
         invalid: members.filter((rec) => rec.state.visible && rec.state.issues.length > 0).length,
         dirty: members.filter((rec) => rec.state.dirty).length,
       });
-      section.state = section.state !== undefined && equalJson(section.state, next) ? section.state : next;
+      section.state =
+        section.state !== undefined && equalJson(section.state, next) ? section.state : next;
       out.push(section.state);
     }
 
@@ -534,14 +760,38 @@ export function createFormStore(options: FormOptions): FormStore {
 
   function compose(previous: FormState | undefined): FormState {
     const states = list.map((rec) => rec.state);
-    const nextFields = previous !== undefined && states.every((state, at) => state === previous.fields[at]) ? previous.fields : Object.freeze(states);
-    const ids = (pick: (rec: Rec) => boolean): readonly string[] => Object.freeze(list.filter(pick).map((rec) => rec.spec.id));
-    const dirtyIds = sameItems(previous?.dirtyIds, ids((rec) => rec.state.dirty));
-    const invalidIds = sameItems(previous?.invalidIds, ids((rec) => rec.state.visible && rec.state.issues.length > 0));
-    const pendingIds = sameItems(previous?.pendingIds, ids((rec) => rec.state.validation === 'checking'));
-    const pendingRestart = sameItems(previous?.pendingRestart, ids((rec) => rec.state.pendingRestart));
+    const nextFields =
+      previous !== undefined && states.every((state, at) => state === previous.fields[at])
+        ? previous.fields
+        : Object.freeze(states);
+    const ids = (pick: (rec: Rec) => boolean): readonly string[] =>
+      Object.freeze(list.filter(pick).map((rec) => rec.spec.id));
+    const dirtyIds = sameItems(
+      previous?.dirtyIds,
+      ids((rec) => rec.state.dirty),
+    );
+    const invalidIds = sameItems(
+      previous?.invalidIds,
+      ids((rec) => rec.state.visible && rec.state.issues.length > 0),
+    );
+    const pendingIds = sameItems(
+      previous?.pendingIds,
+      ids((rec) => rec.state.validation === 'checking'),
+    );
+    const pendingRestart = sameItems(
+      previous?.pendingRestart,
+      ids((rec) => rec.state.pendingRestart),
+    );
     const formClass = classOf();
-    const missing = list.find((rec) => rec.spec.required && rec.state.visible && rec.state.enabled && !rec.state.readonly && rec.state.issues.length === 0 && rec.issues.some((issue) => issue.code === 'required'));
+    const missing = list.find(
+      (rec) =>
+        rec.spec.required &&
+        rec.state.visible &&
+        rec.state.enabled &&
+        !rec.state.readonly &&
+        rec.state.issues.length === 0 &&
+        rec.issues.some((issue) => issue.code === 'required'),
+    );
     let canSubmit = false;
     let blocked = '';
     if (mode === 'explicit') {
@@ -582,11 +832,26 @@ export function createFormStore(options: FormOptions): FormStore {
       return next;
     }
 
-    const sameSections = previous.sections.length === next.sections.length && previous.sections.every((section, at) => section === next.sections[at]);
-    const unchanged = previous.fields === next.fields && sameSections && previous.dirtyIds === next.dirtyIds && previous.invalidIds === next.invalidIds && previous.pendingIds === next.pendingIds
-      && previous.pendingRestart === next.pendingRestart && previous.class === next.class && previous.canSubmit === next.canSubmit && previous.submitBlocked === next.submitBlocked
-      && previous.firstInvalid === next.firstInvalid && previous.submit === next.submit && previous.issues === next.issues && previous.lock === next.lock;
-    return unchanged ? previous : Object.freeze({ ...next, sections: sameSections ? previous.sections : next.sections });
+    const sameSections =
+      previous.sections.length === next.sections.length &&
+      previous.sections.every((section, at) => section === next.sections[at]);
+    const unchanged =
+      previous.fields === next.fields &&
+      sameSections &&
+      previous.dirtyIds === next.dirtyIds &&
+      previous.invalidIds === next.invalidIds &&
+      previous.pendingIds === next.pendingIds &&
+      previous.pendingRestart === next.pendingRestart &&
+      previous.class === next.class &&
+      previous.canSubmit === next.canSubmit &&
+      previous.submitBlocked === next.submitBlocked &&
+      previous.firstInvalid === next.firstInvalid &&
+      previous.submit === next.submit &&
+      previous.issues === next.issues &&
+      previous.lock === next.lock;
+    return unchanged
+      ? previous
+      : Object.freeze({ ...next, sections: sameSections ? previous.sections : next.sections });
   }
 
   function notify(): void {
@@ -608,7 +873,10 @@ export function createFormStore(options: FormOptions): FormStore {
 
     for (const rec of marked) {
       const next = build(rec);
-      if (rec.state === undefined || !equalJson(rec.state as unknown as Json, next as unknown as Json)) {
+      if (
+        rec.state === undefined ||
+        !equalJson(rec.state as unknown as Json, next as unknown as Json)
+      ) {
         rec.state = next;
       }
     }
@@ -758,7 +1026,21 @@ export function createFormStore(options: FormOptions): FormStore {
 
   // ------------------------------------------------------------------------------------------------------------------------------- remote checks
 
-  const visibleValues = (): Readonly<Record<string, Json>> => Object.freeze(Object.fromEntries(list.filter((rec) => rec.visible && rec.sectionVisible && !rec.spec.sensitive && rec.spec.kind !== 'unsupported' && rec.value !== undefined).map((rec) => [rec.spec.id, rec.value as Json])));
+  const visibleValues = (): Readonly<Record<string, Json>> =>
+    Object.freeze(
+      Object.fromEntries(
+        list
+          .filter(
+            (rec) =>
+              rec.visible &&
+              rec.sectionVisible &&
+              !rec.spec.sensitive &&
+              rec.spec.kind !== 'unsupported' &&
+              rec.value !== undefined,
+          )
+          .map((rec) => [rec.spec.id, rec.value as Json]),
+      ),
+    );
 
   const settle = (rec: Rec, status: CheckStatus): void => {
     const waiting = rec.waiters;
@@ -773,14 +1055,23 @@ export function createFormStore(options: FormOptions): FormStore {
     scheduler.clearTimeout(rec.slowTimer);
     rec.slowTimer = undefined;
     if (rec.remote.status !== 'idle') {
-      rec.remote = { status: 'idle', key: '', issue: undefined, note: '', detail: '', slow: false, text: '' };
+      rec.remote = {
+        status: 'idle',
+        key: '',
+        issue: undefined,
+        note: '',
+        detail: '',
+        slow: false,
+        text: '',
+      };
       mark(rec);
     }
 
     settle(rec, 'stale');
   }
 
-  const resultOf = (value: unknown): RemoteResult | undefined => (isObject(value) && typeof value.valid === 'boolean' ? (value as RemoteResult) : undefined);
+  const resultOf = (value: unknown): RemoteResult | undefined =>
+    isObject(value) && typeof value.valid === 'boolean' ? (value as RemoteResult) : undefined;
 
   async function check(rec: Rec, immediate: boolean, force: boolean): Promise<CheckStatus> {
     const remote = rec.spec.validate;
@@ -789,7 +1080,11 @@ export function createFormStore(options: FormOptions): FormStore {
     }
 
     const key = valueKey(rec.value);
-    if (!force && rec.remote.key === key && (rec.remote.status === 'valid' || rec.remote.status === 'invalid')) {
+    if (
+      !force &&
+      rec.remote.key === key &&
+      (rec.remote.status === 'valid' || rec.remote.status === 'invalid')
+    ) {
       return Promise.resolve(rec.remote.status);
     }
 
@@ -800,11 +1095,22 @@ export function createFormStore(options: FormOptions): FormStore {
       return pending;
     }
 
-    const validator = options.validators !== undefined && Object.hasOwn(options.validators, remote.remote) ? options.validators[remote.remote] : undefined;
+    const validator =
+      options.validators !== undefined && Object.hasOwn(options.validators, remote.remote)
+        ? options.validators[remote.remote]
+        : undefined;
     const run = rec.value;
     const unreachable = (detail: string): void => {
       scheduler.clearTimeout(rec.slowTimer);
-      rec.remote = { status: 'unreachable', key, issue: undefined, note: '', detail, slow: false, text: '' };
+      rec.remote = {
+        status: 'unreachable',
+        key,
+        issue: undefined,
+        note: '',
+        detail,
+        slow: false,
+        text: '',
+      };
       mark(rec);
       settle(rec, 'unchecked');
     };
@@ -820,7 +1126,15 @@ export function createFormStore(options: FormOptions): FormStore {
       timeout: remote.timeout,
       started: () => {
         counters.remote += 1;
-        rec.remote = { status: 'checking', key, issue: undefined, note: '', detail: '', slow: false, text: remote.checking === '' ? 'Checking…' : remote.checking };
+        rec.remote = {
+          status: 'checking',
+          key,
+          issue: undefined,
+          note: '',
+          detail: '',
+          slow: false,
+          text: remote.checking === '' ? 'Checking…' : remote.checking,
+        };
         scheduler.clearTimeout(rec.slowTimer);
         rec.slowTimer = scheduler.setTimeout(() => {
           if (rec.remote.status === 'checking' && rec.remote.key === key) {
@@ -832,7 +1146,8 @@ export function createFormStore(options: FormOptions): FormStore {
         mark(rec);
         flush();
       },
-      work: async (signal) => validator({ id: rec.spec.id, value: (run ?? null), values: visibleValues(), signal }),
+      work: async (signal) =>
+        validator({ id: rec.spec.id, value: run ?? null, values: visibleValues(), signal }),
       done: (outcome) => {
         scheduler.clearTimeout(rec.slowTimer);
         const result = outcome.status === 'done' ? resultOf(outcome.value) : undefined;
@@ -843,13 +1158,40 @@ export function createFormStore(options: FormOptions): FormStore {
         if (result === undefined || (!result.valid && result.retry === true)) {
           unreachable(result === undefined ? '' : clean(result.message, 400));
         } else if (result.valid) {
-          rec.remote = { status: 'valid', key, issue: undefined, note: clip(clean(result.message, 400), LIMITS.message), detail: '', slow: false, text: '' };
+          rec.remote = {
+            status: 'valid',
+            key,
+            issue: undefined,
+            note: clip(clean(result.message, 400), LIMITS.message),
+            detail: '',
+            slow: false,
+            text: '',
+          };
           mark(rec);
           settle(rec, 'valid');
         } else {
           const full = clean(result.message, 400);
-          const text = clip(full === '' ? 'The value was not accepted. Check it.' : full, LIMITS.message);
-          rec.remote = { status: 'invalid', key, issue: Object.freeze(compact({ code: 'remote' as const, text, detail: text === full ? undefined : full, severity: 'error' as const, source: 'remote' as const })), note: '', detail: '', slow: false, text: '' };
+          const text = clip(
+            full === '' ? 'The value was not accepted. Check it.' : full,
+            LIMITS.message,
+          );
+          rec.remote = {
+            status: 'invalid',
+            key,
+            issue: Object.freeze(
+              compact({
+                code: 'remote' as const,
+                text,
+                detail: text === full ? undefined : full,
+                severity: 'error' as const,
+                source: 'remote' as const,
+              }),
+            ),
+            note: '',
+            detail: '',
+            slow: false,
+            text: '',
+          };
           mark(rec);
           settle(rec, 'invalid');
         }
@@ -864,9 +1206,12 @@ export function createFormStore(options: FormOptions): FormStore {
 
   const announceNew = (rec: Rec): void => {
     const message = rec.state.message;
-    const key = message !== undefined && (message.kind === 'error' || message.kind === 'retry') ? `${message.kind}|${message.text}` : '';
+    const key =
+      message !== undefined && (message.kind === 'error' || message.kind === 'retry')
+        ? `${message.kind}|${message.text}`
+        : '';
     if (key !== '' && key !== rec.announced) {
-      options.announce?.(`${rec.spec.label}: ${(message!).text}`);
+      options.announce?.(`${rec.spec.label}: ${message!.text}`);
     }
 
     rec.announced = key;
@@ -915,7 +1260,14 @@ export function createFormStore(options: FormOptions): FormStore {
 
   /** A check declared `on: 'change'` is asked after the user stops typing, and only for a value the local checks accept. */
   function scheduleCheck(rec: Rec): void {
-    if (rec.spec.validate?.on === 'change' && !rec.spec.sensitive && rec.issues.length === 0 && isEditable(rec) && rec.value !== undefined && rec.value !== '') {
+    if (
+      rec.spec.validate?.on === 'change' &&
+      !rec.spec.sensitive &&
+      rec.issues.length === 0 &&
+      isEditable(rec) &&
+      rec.value !== undefined &&
+      rec.value !== ''
+    ) {
       void check(rec, false, false);
     }
   }
@@ -945,7 +1297,9 @@ export function createFormStore(options: FormOptions): FormStore {
     return lockOf(rec) !== undefined || (edit && rec.spec.readonly) ? 'locked' : rec;
   };
 
-  const appliesAtOnce = (rec: Rec): boolean => ['boolean', 'select', 'multiselect', 'list'].includes(rec.spec.kind) || (rec.spec.kind === 'number' && rec.spec.display === 'slider');
+  const appliesAtOnce = (rec: Rec): boolean =>
+    ['boolean', 'select', 'multiselect', 'list'].includes(rec.spec.kind) ||
+    (rec.spec.kind === 'number' && rec.spec.display === 'slider');
 
   function draftValue(rec: Rec, value: Json | undefined): void {
     if (!rec.spec.sensitive) {
@@ -962,19 +1316,31 @@ export function createFormStore(options: FormOptions): FormStore {
     rec.changed = true;
   }
 
-  function setValue(id: string, raw: unknown, opts: { readonly commit?: boolean | undefined } = {}): SetResult {
+  function setValue(
+    id: string,
+    raw: unknown,
+    opts: { readonly commit?: boolean | undefined } = {},
+  ): SetResult {
     const found = gate(id, true);
     if (typeof found === 'string') {
       return refused(found);
     }
 
-    const read = readValue(found.spec.kind as Exclude<CompiledField['kind'], 'unsupported'>, raw, true);
+    const read = readValue(
+      found.spec.kind as Exclude<CompiledField['kind'], 'unsupported'>,
+      raw,
+      true,
+    );
     if (!read.ok) {
       return refused('type');
     }
 
     const sensitive = found.spec.sensitive;
-    if (sensitive && (read.value === undefined || (read.value === '' && !found.presence && !found.changed && !vault.has(id)))) {
+    if (
+      sensitive &&
+      (read.value === undefined ||
+        (read.value === '' && !found.presence && !found.changed && !vault.has(id)))
+    ) {
       return { status: 'noop' };
     }
 
@@ -1002,10 +1368,22 @@ export function createFormStore(options: FormOptions): FormStore {
 
   const hostIssueOf = (text: string): Issue => {
     const reason = reasonOfText(text);
-    return Object.freeze(compact({ code: 'rejected' as const, text: reason.text, detail: reason.detail, severity: 'error' as const, source: 'host' as const }));
+    return Object.freeze(
+      compact({
+        code: 'rejected' as const,
+        text: reason.text,
+        detail: reason.detail,
+        severity: 'error' as const,
+        source: 'host' as const,
+      }),
+    );
   };
 
-  function accept(rec: Rec, sent: Json | undefined, canonical: Readonly<Record<string, Json>> | null | undefined): void {
+  function accept(
+    rec: Rec,
+    sent: Json | undefined,
+    canonical: Readonly<Record<string, Json>> | null | undefined,
+  ): void {
     if (rec.spec.sensitive) {
       if (canonical !== null) {
         rec.presence = !(sent === '' || sent === undefined);
@@ -1019,7 +1397,14 @@ export function createFormStore(options: FormOptions): FormStore {
       return;
     }
 
-    const read = canonical && Object.hasOwn(canonical, rec.spec.id) ? readValue(rec.spec.kind as Exclude<CompiledField['kind'], 'unsupported'>, canonical[rec.spec.id], false) : undefined;
+    const read =
+      canonical && Object.hasOwn(canonical, rec.spec.id)
+        ? readValue(
+            rec.spec.kind as Exclude<CompiledField['kind'], 'unsupported'>,
+            canonical[rec.spec.id],
+            false,
+          )
+        : undefined;
     const applied = canonical === null ? rec.applied : read?.ok === true ? read.value : sent;
     if (sameValue(rec.value, sent)) {
       rec.value = applied;
@@ -1035,7 +1420,8 @@ export function createFormStore(options: FormOptions): FormStore {
       return true;
     }
 
-    const own = outcome.errors?.[rec.spec.id] ?? (outcome.errors === undefined ? outcome.message : undefined);
+    const own =
+      outcome.errors?.[rec.spec.id] ?? (outcome.errors === undefined ? outcome.message : undefined);
     rec.hostIssue = hostIssueOf(own ?? outcome.message ?? GENERIC);
     for (const [id, text] of Object.entries(outcome.errors ?? {})) {
       const other = id === rec.spec.id ? undefined : recs.get(id);
@@ -1063,7 +1449,12 @@ export function createFormStore(options: FormOptions): FormStore {
     rec.failure = undefined;
     const call = new AbortController();
     controller = call;
-    const payload: SubmitPayload = Object.freeze({ mode, values: Object.freeze({ [id]: (value ?? null) }), changed: Object.freeze([id]), signal: call.signal });
+    const payload: SubmitPayload = Object.freeze({
+      mode,
+      values: Object.freeze({ [id]: value ?? null }),
+      changed: Object.freeze([id]),
+      signal: call.signal,
+    });
 
     mark(rec);
     flush();
@@ -1076,7 +1467,12 @@ export function createFormStore(options: FormOptions): FormStore {
 
       if (applyOutcome(rec, outcome, value)) {
         const confirmed = outcome?.ok !== true || outcome.values !== null;
-        rec.phase = confirmed && (rec.spec.validate !== undefined || (rec.spec.kind !== 'boolean' && rec.spec.kind !== 'select')) ? 'saved' : 'idle';
+        rec.phase =
+          confirmed &&
+          (rec.spec.validate !== undefined ||
+            (rec.spec.kind !== 'boolean' && rec.spec.kind !== 'select'))
+            ? 'saved'
+            : 'idle';
         rec.savedNote = rec.remote.status === 'valid' ? rec.remote.note : '';
         if (rec.phase === 'saved') {
           scheduler.clearTimeout(rec.savedTimer);
@@ -1100,13 +1496,34 @@ export function createFormStore(options: FormOptions): FormStore {
         return refused('disposed');
       }
 
-      const mapped = mapHostError(error, { has: (other) => recs.has(other), scrub, fallback: GENERIC });
+      const mapped = mapHostError(error, {
+        has: (other) => recs.has(other),
+        scrub,
+        fallback: GENERIC,
+      });
+      // A switch has no draft to keep: after a no it stands as it is applied. One that the person has turned back meanwhile stands so already, and needs no reason.
+      const goesBack =
+        rec.spec.kind === 'boolean' &&
+        (mapped.cancelled || mapped.refused) &&
+        sameValue(rec.value, value);
+      if (goesBack) {
+        rec.value = rec.applied;
+        propagate([id], []);
+      }
+
       if (mapped.cancelled) {
         rec.phase = 'idle';
         status = 'stale';
+      } else if (mapped.refused && rec.spec.kind === 'boolean') {
+        rec.phase = 'idle';
+        rec.hostIssue = goesBack ? hostIssueOf(mapped.form.text) : undefined;
+        status = 'invalid';
       } else {
         rec.phase = 'failed';
-        rec.failure = mapped.form.title === 'Could not save' && mapped.form.text === GENERIC ? { text: 'Couldn’t save this change. It isn’t applied.' } : reasonOfText(mapped.form.text);
+        rec.failure =
+          mapped.form.title === 'Could not save' && mapped.form.text === GENERIC
+            ? { text: 'Couldn’t save this change. It isn’t applied.' }
+            : reasonOfText(mapped.form.text);
         status = 'failed';
       }
     } finally {
@@ -1153,7 +1570,10 @@ export function createFormStore(options: FormOptions): FormStore {
     });
   }
 
-  async function commit(id: string, opts: { readonly force?: boolean; readonly skipCheck?: boolean } = {}): Promise<CommitResult> {
+  async function commit(
+    id: string,
+    opts: { readonly force?: boolean; readonly skipCheck?: boolean } = {},
+  ): Promise<CommitResult> {
     const found = gate(id, false);
     if (typeof found === 'string') {
       return refused(found);
@@ -1171,7 +1591,11 @@ export function createFormStore(options: FormOptions): FormStore {
     }
 
     const sensitive = found.spec.sensitive;
-    if (mode === 'apply-on-change' && opts.force !== true && (sensitive ? !found.changed : sameValue(found.value, found.applied))) {
+    if (
+      mode === 'apply-on-change' &&
+      opts.force !== true &&
+      (sensitive ? !found.changed : sameValue(found.value, found.applied))
+    ) {
       found.phase = found.phase === 'applying' ? found.phase : 'idle';
       flush();
       return { status: 'same' };
@@ -1182,7 +1606,10 @@ export function createFormStore(options: FormOptions): FormStore {
       if (checked !== 'valid') {
         flush();
         announceNew(found);
-        return { status: checked === 'invalid' ? 'invalid' : checked === 'unchecked' ? 'unchecked' : 'stale' };
+        return {
+          status:
+            checked === 'invalid' ? 'invalid' : checked === 'unchecked' ? 'unchecked' : 'stale',
+        };
       }
     }
 
@@ -1204,7 +1631,16 @@ export function createFormStore(options: FormOptions): FormStore {
 
   function revertRec(rec: Rec): boolean {
     const hadSecret = rec.spec.sensitive && clearSecret(rec);
-    const hadState = rec.touched || rec.edited || rec.told || rec.remote.status !== 'idle' || rec.hostIssue !== undefined || rec.phase === 'failed' || rec.phase === 'saved' || !sameValue(rec.value, rec.applied) || rec.waiters.length > 0;
+    const hadState =
+      rec.touched ||
+      rec.edited ||
+      rec.told ||
+      rec.remote.status !== 'idle' ||
+      rec.hostIssue !== undefined ||
+      rec.phase === 'failed' ||
+      rec.phase === 'saved' ||
+      !sameValue(rec.value, rec.applied) ||
+      rec.waiters.length > 0;
     cancelCheck(rec);
     scheduler.clearTimeout(rec.savedTimer);
     const valueChanged = !rec.spec.sensitive && !sameValue(rec.value, rec.applied);
@@ -1250,7 +1686,11 @@ export function createFormStore(options: FormOptions): FormStore {
     }
 
     if (submitState.attempted || submitState.status !== 'idle' || formIssues.length > 0) {
-      submitState = Object.freeze({ status: 'idle', attempted: false, attempts: submitState.attempts });
+      submitState = Object.freeze({
+        status: 'idle',
+        attempted: false,
+        attempts: submitState.attempts,
+      });
       formIssues = Object.freeze([]);
       isFormChanged = true;
       changed = true;
@@ -1274,7 +1714,10 @@ export function createFormStore(options: FormOptions): FormStore {
 
       vault.set(id, '');
       found.changed = true;
-    } else if (sameValue(found.value, value) && !(mode === 'apply-on-change' && !sameValue(found.applied, value))) {
+    } else if (
+      sameValue(found.value, value) &&
+      !(mode === 'apply-on-change' && !sameValue(found.applied, value))
+    ) {
       return { status: 'noop' };
     } else {
       found.value = value;
@@ -1282,12 +1725,16 @@ export function createFormStore(options: FormOptions): FormStore {
 
     afterChange(found);
     flush();
-    return mode === 'apply-on-change' ? { status: 'set', commit: commit(id, { force: true, skipCheck: true }) } : { status: 'set' };
+    return mode === 'apply-on-change'
+      ? { status: 'set', commit: commit(id, { force: true, skipCheck: true }) }
+      : { status: 'set' };
   }
 
   // ------------------------------------------------------------------------------------------------------------------------------- submit (a form committed as a whole)
 
-  const outcomeIssues = (outcome: Extract<NonNullable<SubmitOutcome>, { readonly ok: false }>): FormIssue => {
+  const outcomeIssues = (
+    outcome: Extract<NonNullable<SubmitOutcome>, { readonly ok: false }>,
+  ): FormIssue => {
     const suggestions: string[] = [];
     for (const [id, text] of Object.entries(outcome.errors ?? {})) {
       const rec = recs.get(id);
@@ -1300,23 +1747,46 @@ export function createFormStore(options: FormOptions): FormStore {
     }
 
     const sentence = clean(outcome.message, 400);
-    return Object.freeze({ kind: 'error' as const, title: 'Could not save', text: sentence === '' ? GENERIC : sentence, suggestions: Object.freeze(suggestions), actions: Object.freeze([]) });
+    return Object.freeze({
+      kind: 'error' as const,
+      title: 'Could not save',
+      text: sentence === '' ? GENERIC : sentence,
+      suggestions: Object.freeze(suggestions),
+      actions: Object.freeze([]),
+    });
   };
 
   /** What the host says about a success, cleaned and scrubbed like every other text of the host's. */
   const noticeOf = (outcome: SubmitOutcome): SubmitState['notice'] => {
     const notice = outcome?.ok === true ? outcome.notice : undefined;
     const text = clean(notice?.text, LIMITS.text);
-    return notice === undefined || text === '' ? undefined : Object.freeze({ kind: notice.kind === 'warning' ? ('warning' as const) : ('info' as const), text });
+    return notice === undefined || text === ''
+      ? undefined
+      : Object.freeze({
+          kind: notice.kind === 'warning' ? ('warning' as const) : ('info' as const),
+          text,
+        });
   };
 
   async function runSubmit(): Promise<SubmitResult> {
-    const included = list.filter((rec) => rec.spec.kind !== 'unsupported' && rec.visible && rec.sectionVisible && !rec.spec.readonly && lockOf(rec)?.readonly !== true && (send === 'all' ? (rec.spec.sensitive ? rec.changed : true) : isDirty(rec)));
+    const included = list.filter(
+      (rec) =>
+        rec.spec.kind !== 'unsupported' &&
+        rec.visible &&
+        rec.sectionVisible &&
+        !rec.spec.readonly &&
+        lockOf(rec)?.readonly !== true &&
+        (send === 'all' ? (rec.spec.sensitive ? rec.changed : true) : isDirty(rec)),
+    );
     if (send === 'changed' && included.length === 0) {
       return { status: 'noop' };
     }
 
-    submitState = Object.freeze({ status: 'idle', attempted: true, attempts: submitState.attempts + 1 });
+    submitState = Object.freeze({
+      status: 'idle',
+      attempted: true,
+      attempts: submitState.attempts + 1,
+    });
     formIssues = Object.freeze([]);
     for (const rec of list) {
       rec.hostIssue = undefined;
@@ -1326,16 +1796,22 @@ export function createFormStore(options: FormOptions): FormStore {
 
     isFormChanged = true;
     const checkable = list.filter(isEditable);
-    const invalid = (): readonly Rec[] => checkable.filter((rec) => rec.issues.length > 0 || rec.remote.status === 'invalid');
+    const invalid = (): readonly Rec[] =>
+      checkable.filter((rec) => rec.issues.length > 0 || rec.remote.status === 'invalid');
     const refuse = (bad: readonly Rec[]): SubmitResult => {
       flush();
       const ids = bad.map((rec) => rec.spec.id);
       const first = bad[0];
       if (first !== undefined) {
         const message = first.state.message?.text ?? 'Some values need attention.';
-        options.announce?.(`${bad.length > 1 ? `${String(bad.length)} fields need attention. ` : ''}${first.spec.label}: ${message}`);
+        options.announce?.(
+          `${bad.length > 1 ? `${String(bad.length)} fields need attention. ` : ''}${first.spec.label}: ${message}`,
+        );
         for (const rec of bad) {
-          rec.announced = rec.state.message === undefined ? '' : `${rec.state.message.kind}|${rec.state.message.text}`;
+          rec.announced =
+            rec.state.message === undefined
+              ? ''
+              : `${rec.state.message.kind}|${rec.state.message.text}`;
         }
       }
 
@@ -1346,7 +1822,9 @@ export function createFormStore(options: FormOptions): FormStore {
       return refuse(invalid());
     }
 
-    const asking = checkable.filter((rec) => rec.spec.validate !== undefined && !rec.spec.sensitive);
+    const asking = checkable.filter(
+      (rec) => rec.spec.validate !== undefined && !rec.spec.sensitive,
+    );
     if (asking.length > 0) {
       submitState = Object.freeze({ ...submitState, status: 'submitting' });
       flush();
@@ -1367,7 +1845,7 @@ export function createFormStore(options: FormOptions): FormStore {
     const secrets: string[] = [];
     for (const rec of included) {
       const value = rec.spec.sensitive ? vault.get(rec.spec.id) : rec.value;
-      values[rec.spec.id] = (value ?? null);
+      values[rec.spec.id] = value ?? null;
       if (isDirty(rec)) {
         changed.push(rec.spec.id);
       }
@@ -1385,7 +1863,12 @@ export function createFormStore(options: FormOptions): FormStore {
 
     const call = new AbortController();
     controller = call;
-    const payload: SubmitPayload = Object.freeze({ mode, values: Object.freeze(values), changed: Object.freeze(changed), signal: call.signal });
+    const payload: SubmitPayload = Object.freeze({
+      mode,
+      values: Object.freeze(values),
+      changed: Object.freeze(changed),
+      signal: call.signal,
+    });
 
     submitState = Object.freeze({ ...submitState, status: 'submitting' });
     flush();
@@ -1414,14 +1897,26 @@ export function createFormStore(options: FormOptions): FormStore {
           mark(rec);
         }
 
-        submitState = Object.freeze(compact({ status: 'succeeded' as const, attempted: false, attempts: submitState.attempts, notice: noticeOf(outcome) }));
-        propagate(included.map((rec) => rec.spec.id), []);
+        submitState = Object.freeze(
+          compact({
+            status: 'succeeded' as const,
+            attempted: false,
+            attempts: submitState.attempts,
+            notice: noticeOf(outcome),
+          }),
+        );
+        propagate(
+          included.map((rec) => rec.spec.id),
+          [],
+        );
         isFormChanged = true;
         flush();
         return { status: 'succeeded' };
       }
 
-      const rejected = hasFailed ? mapHostError(failure, { has: (id) => recs.has(id), scrub, fallback: GENERIC }) : undefined;
+      const rejected = hasFailed
+        ? mapHostError(failure, { has: (id) => recs.has(id), scrub, fallback: GENERIC })
+        : undefined;
       if (rejected?.cancelled === true) {
         submitState = Object.freeze({ ...submitState, status: 'idle' });
         isFormChanged = true;
@@ -1429,11 +1924,23 @@ export function createFormStore(options: FormOptions): FormStore {
         return { status: 'failed' };
       }
 
-      formIssues = Object.freeze([rejected !== undefined ? rejected.form : outcomeIssues(outcome as Extract<NonNullable<SubmitOutcome>, { readonly ok: false }>)]);
+      formIssues = Object.freeze([
+        rejected !== undefined
+          ? rejected.form
+          : outcomeIssues(outcome as Extract<NonNullable<SubmitOutcome>, { readonly ok: false }>),
+      ]);
       for (const [id, reason] of rejected?.fields ?? []) {
         const rec = recs.get(id);
         if (rec !== undefined) {
-          rec.hostIssue = Object.freeze(compact({ code: reason.code, text: reason.text, detail: reason.detail, severity: 'error' as const, source: 'host' as const }));
+          rec.hostIssue = Object.freeze(
+            compact({
+              code: reason.code,
+              text: reason.text,
+              detail: reason.detail,
+              severity: 'error' as const,
+              source: 'host' as const,
+            }),
+          );
           mark(rec);
         }
       }
@@ -1480,10 +1987,18 @@ export function createFormStore(options: FormOptions): FormStore {
 
     const label = clean(entry.label, LIMITS.label);
     const description = clean(entry.description, LIMITS.text);
-    return Object.freeze({ value: entry.value, label: label === '' ? String(entry.value) : label, ...(description === '' ? {} : { description }) });
+    return Object.freeze({
+      value: entry.value,
+      label: label === '' ? String(entry.value) : label,
+      ...(description === '' ? {} : { description }),
+    });
   };
 
-  function queryOptions(id: string, query: string, opts: { readonly immediate?: boolean | undefined } = {}): boolean {
+  function queryOptions(
+    id: string,
+    query: string,
+    opts: { readonly immediate?: boolean | undefined } = {},
+  ): boolean {
     const rec = recs.get(id);
     const provider = rec?.spec.provider;
     if (isDisposed || rec === undefined || provider === undefined || rec.options === undefined) {
@@ -1491,7 +2006,10 @@ export function createFormStore(options: FormOptions): FormStore {
     }
 
     const state = rec.options;
-    const found = options.providers !== undefined && Object.hasOwn(options.providers, provider.name) ? options.providers[provider.name] : undefined;
+    const found =
+      options.providers !== undefined && Object.hasOwn(options.providers, provider.name)
+        ? options.providers[provider.name]
+        : undefined;
     const text = clip(query, LIMITS.value);
     state.query = text;
     if (found === undefined) {
@@ -1509,11 +2027,23 @@ export function createFormStore(options: FormOptions): FormStore {
     runner.run(`options:${id}`, {
       delay: opts.immediate === true ? 0 : timing.options,
       timeout: timing.optionsTimeout,
-      work: async (signal) => found({ id, query: text, params: provider.params, limit: provider.limit, values: visibleValues(), signal }),
+      work: async (signal) =>
+        found({
+          id,
+          query: text,
+          params: provider.params,
+          limit: provider.limit,
+          values: visibleValues(),
+          signal,
+        }),
       done: (outcome) => {
         if (outcome.status === 'done') {
           const answer: OptionAnswer = outcome.value;
-          const rows = Array.isArray(answer) ? (answer as readonly unknown[]) : isObject(answer) && Array.isArray(answer.options) ? (answer.options as readonly unknown[]) : [];
+          const rows = Array.isArray(answer)
+            ? (answer as readonly unknown[])
+            : isObject(answer) && Array.isArray(answer.options)
+              ? (answer.options as readonly unknown[])
+              : [];
           const seen = new Set<Scalar>();
           const kept: Option[] = [];
           for (const entry of rows.slice(0, LIMITS.providerRows)) {
@@ -1526,7 +2056,13 @@ export function createFormStore(options: FormOptions): FormStore {
           }
 
           state.rows = kept;
-          state.total = isObject(answer) && !Array.isArray(answer) && typeof answer.total === 'number' && answer.total > kept.length ? answer.total : undefined;
+          state.total =
+            isObject(answer) &&
+            !Array.isArray(answer) &&
+            typeof answer.total === 'number' &&
+            answer.total > kept.length
+              ? answer.total
+              : undefined;
           state.status = 'ready';
         } else {
           if (outcome.status === 'failed') {
@@ -1555,7 +2091,12 @@ export function createFormStore(options: FormOptions): FormStore {
         case 'noop':
           return 'saved';
         case 'invalid':
-          return { result: 'invalid', reason: snapshot.fields.find((entry) => entry.id === result.firstInvalid)?.message?.text ?? 'Some values need attention.' };
+          return {
+            result: 'invalid',
+            reason:
+              snapshot.fields.find((entry) => entry.id === result.firstInvalid)?.message?.text ??
+              'Some values need attention.',
+          };
         case 'failed':
           return { result: 'failed', reason: snapshot.issues[0]?.text ?? GENERIC };
         case 'refused':
@@ -1608,12 +2149,22 @@ export function createFormStore(options: FormOptions): FormStore {
       context.set(key, value);
     }
 
-    propagate([], changed.map(([key]) => key));
+    propagate(
+      [],
+      changed.map(([key]) => key),
+    );
     flush();
     return true;
   }
 
-  function rebase(values: Readonly<Record<string, Json>>, opts: { readonly presence?: Readonly<Record<string, boolean>> | undefined; readonly restarted?: boolean | undefined; readonly pendingRestart?: readonly string[] | undefined } = {}): boolean {
+  function rebase(
+    values: Readonly<Record<string, Json>>,
+    opts: {
+      readonly presence?: Readonly<Record<string, boolean>> | undefined;
+      readonly restarted?: boolean | undefined;
+      readonly pendingRestart?: readonly string[] | undefined;
+    } = {},
+  ): boolean {
     if (isDisposed || submitState.status === 'submitting') {
       return false;
     }
@@ -1634,6 +2185,7 @@ export function createFormStore(options: FormOptions): FormStore {
       rec.applied = read.value;
       if (follows) {
         rec.value = read.value;
+        rec.hostIssue = undefined;
       }
 
       recheck(rec);
@@ -1677,12 +2229,20 @@ export function createFormStore(options: FormOptions): FormStore {
   function serialise(): PersistedForm {
     const out: Array<readonly [string, Json]> = [];
     for (const rec of list) {
-      if (rec.spec.kind !== 'unsupported' && !rec.spec.sensitive && !sameValue(rec.value, rec.applied)) {
+      if (
+        rec.spec.kind !== 'unsupported' &&
+        !rec.spec.sensitive &&
+        !sameValue(rec.value, rec.applied)
+      ) {
         out.push([rec.spec.id, rec.value === undefined ? null : rec.value]);
       }
     }
 
-    return Object.freeze({ version: FORM_VERSION, schema: schema.id, values: Object.freeze(Object.fromEntries(out)) });
+    return Object.freeze({
+      version: FORM_VERSION,
+      schema: schema.id,
+      values: Object.freeze(Object.fromEntries(out)),
+    });
   }
 
   function dispose(): void {
@@ -1718,7 +2278,10 @@ export function createFormStore(options: FormOptions): FormStore {
         continue;
       }
 
-      const read = raw === null && (rec.spec.kind === 'number' || rec.spec.kind === 'select') ? { ok: true as const, value: undefined } : readValue(rec.spec.kind, raw, true);
+      const read =
+        raw === null && (rec.spec.kind === 'number' || rec.spec.kind === 'select')
+          ? { ok: true as const, value: undefined }
+          : readValue(rec.spec.kind, raw, true);
       if (read.ok && !sameValue(read.value, rec.value)) {
         rec.value = read.value;
         rec.edited = true;
@@ -1736,12 +2299,7 @@ export function createFormStore(options: FormOptions): FormStore {
 
   return {
     getSnapshot: () => snapshot,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     subscribeTo: (select, listener, equals = Object.is) => {
       let current = select(snapshot);
       const wrapped = (): void => {
@@ -1753,10 +2311,7 @@ export function createFormStore(options: FormOptions): FormStore {
         }
       };
 
-      listeners.add(wrapped);
-      return () => {
-        listeners.delete(wrapped);
-      };
+      return addListener(listeners, wrapped);
     },
     field: (id) => {
       const rec = recs.get(id);
@@ -1775,7 +2330,9 @@ export function createFormStore(options: FormOptions): FormStore {
     commit: async (id) => commit(id),
     retry: async (id) => {
       const rec = recs.get(id);
-      return rec?.phase === 'failed' && mode === 'apply-on-change' ? enqueue(rec) : commit(id, { force: true });
+      return rec?.phase === 'failed' && mode === 'apply-on-change'
+        ? enqueue(rec)
+        : commit(id, { force: true });
     },
     revert,
     reset,

@@ -1,0 +1,262 @@
+{
+  "coverage": {
+    "beforeHistoryStart": false,
+    "historyStart": "1700000000000010",
+    "partial": false,
+    "skipped": [],
+    "unobserved": [],
+    "unobservedTotal": 0
+  },
+  "edges": [
+    {
+      "from": "1700000000000010",
+      "label": "",
+      "origin": "keys",
+      "sense": "forward",
+      "source": 0,
+      "target": 1,
+      "to": "",
+      "type": "uses",
+      "via": {
+        "kind": "aws.arn",
+        "rule": "uses-aws.arn",
+        "strength": "strong",
+        "value": "arn:aws:acm:eu-west-1:111122223333:certificate/11111111-2222-3333-4444-555555555555"
+      }
+    },
+    {
+      "from": "1700000000000010",
+      "label": "",
+      "origin": "keys",
+      "sense": "forward",
+      "source": 0,
+      "target": 2,
+      "to": "",
+      "type": "uses",
+      "via": {
+        "kind": "aws.arn",
+        "rule": "uses-aws.arn",
+        "strength": "strong",
+        "value": "arn:aws:acm:eu-west-1:111122223333:certificate/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+      }
+    },
+    {
+      "from": "1700000000000010",
+      "label": "",
+      "origin": "keys",
+      "sense": "forward",
+      "source": 0,
+      "target": 3,
+      "to": "",
+      "type": "uses",
+      "via": {
+        "kind": "aws.elb.dns",
+        "rule": "uses-aws.elb.dns",
+        "strength": "strong",
+        "value": "k8s-shared-0a1b2c3d4e-1234567890.eu-west-1.elb.amazonaws.com"
+      }
+    },
+    {
+      "from": "1700000000000010",
+      "label": "",
+      "origin": "keys",
+      "sense": "forward",
+      "source": 0,
+      "target": 4,
+      "to": "",
+      "type": "uses",
+      "via": {
+        "kind": "aws.vpc.id",
+        "rule": "uses-aws.vpc.id",
+        "strength": "strong",
+        "value": "sg-0a1b2c3d4e5f60001"
+      }
+    },
+    {
+      "from": "1700000000000010",
+      "label": "",
+      "origin": "keys",
+      "sense": "forward",
+      "source": 0,
+      "target": 5,
+      "to": "",
+      "type": "uses",
+      "via": {
+        "kind": "aws.vpc.id",
+        "rule": "uses-aws.vpc.id",
+        "strength": "strong",
+        "value": "sg-0a1b2c3d4e5f60002"
+      }
+    },
+    {
+      "from": "1700000000000008",
+      "label": "",
+      "origin": "keys",
+      "sense": "forward",
+      "source": 3,
+      "target": 4,
+      "to": "",
+      "type": "uses",
+      "via": {
+        "kind": "aws.vpc.id",
+        "rule": "uses-aws.vpc.id",
+        "strength": "strong",
+        "value": "sg-0a1b2c3d4e5f60001"
+      }
+    },
+    {
+      "from": "1700000000000008",
+      "label": "",
+      "origin": "keys",
+      "sense": "forward",
+      "source": 3,
+      "target": 5,
+      "to": "",
+      "type": "uses",
+      "via": {
+        "kind": "aws.vpc.id",
+        "rule": "uses-aws.vpc.id",
+        "strength": "strong",
+        "value": "sg-0a1b2c3d4e5f60002"
+      }
+    }
+  ],
+  "next": "",
+  "nodes": [
+    {
+      "depth": 0,
+      "resource": {
+        "addressKey": "[\"omniview.address.v1\",\"kubernetes\",\"authority:c-cluster\",\"ingresses\",[[\"scope\",\"shop\"]],\"web\"]",
+        "pluginID": "kubernetes",
+        "reference": {
+          "address": {
+            "authority": "authority:c-cluster",
+            "id": "web",
+            "provider": "kubernetes",
+            "scope": [
+              {
+                "dimension": "scope",
+                "value": "shop"
+              }
+            ],
+            "type": "ingresses"
+          }
+        },
+        "route": {
+          "connection": "c-cluster"
+        }
+      },
+      "state": "live",
+      "unresolved": false
+    },
+    {
+      "depth": 1,
+      "resource": {
+        "addressKey": "[\"omniview.address.v1\",\"aws\",\"authority:c-account\",\"certificates\",[],\"arn:aws:acm:eu-west-1:111122223333:certificate/11111111-2222-3333-4444-555555555555\"]",
+        "pluginID": "aws",
+        "reference": {
+          "address": {
+            "authority": "authority:c-account",
+            "id": "arn:aws:acm:eu-west-1:111122223333:certificate/11111111-2222-3333-4444-555555555555",
+            "provider": "aws",
+            "scope": [],
+            "type": "certificates"
+          }
+        },
+        "route": {
+          "connection": "c-account"
+        }
+      },
+      "state": "live",
+      "unresolved": false
+    },
+    {
+      "depth": 1,
+      "resource": {
+        "addressKey": "[\"omniview.address.v1\",\"aws\",\"authority:c-account\",\"certificates\",[],\"arn:aws:acm:eu-west-1:111122223333:certificate/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\"]",
+        "pluginID": "aws",
+        "reference": {
+          "address": {
+            "authority": "authority:c-account",
+            "id": "arn:aws:acm:eu-west-1:111122223333:certificate/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            "provider": "aws",
+            "scope": [],
+            "type": "certificates"
+          }
+        },
+        "route": {
+          "connection": "c-account"
+        }
+      },
+      "state": "live",
+      "unresolved": false
+    },
+    {
+      "depth": 1,
+      "resource": {
+        "addressKey": "[\"omniview.address.v1\",\"aws\",\"authority:c-account\",\"loadbalancers\",[],\"arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/k8s-shared-0a1b2c3d4e/50dc6c495c0c9188\"]",
+        "pluginID": "aws",
+        "reference": {
+          "address": {
+            "authority": "authority:c-account",
+            "id": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/k8s-shared-0a1b2c3d4e/50dc6c495c0c9188",
+            "provider": "aws",
+            "scope": [],
+            "type": "loadbalancers"
+          }
+        },
+        "route": {
+          "connection": "c-account"
+        }
+      },
+      "state": "live",
+      "unresolved": false
+    },
+    {
+      "depth": 1,
+      "resource": {
+        "addressKey": "[\"omniview.address.v1\",\"aws\",\"authority:c-account\",\"securitygroups\",[],\"sg-0a1b2c3d4e5f60001\"]",
+        "pluginID": "aws",
+        "reference": {
+          "address": {
+            "authority": "authority:c-account",
+            "id": "sg-0a1b2c3d4e5f60001",
+            "provider": "aws",
+            "scope": [],
+            "type": "securitygroups"
+          }
+        },
+        "route": {
+          "connection": "c-account"
+        }
+      },
+      "state": "live",
+      "unresolved": false
+    },
+    {
+      "depth": 1,
+      "resource": {
+        "addressKey": "[\"omniview.address.v1\",\"aws\",\"authority:c-account\",\"securitygroups\",[],\"sg-0a1b2c3d4e5f60002\"]",
+        "pluginID": "aws",
+        "reference": {
+          "address": {
+            "authority": "authority:c-account",
+            "id": "sg-0a1b2c3d4e5f60002",
+            "provider": "aws",
+            "scope": [],
+            "type": "securitygroups"
+          }
+        },
+        "route": {
+          "connection": "c-account"
+        }
+      },
+      "state": "live",
+      "unresolved": false
+    }
+  ],
+  "truncation": {
+    "causes": [],
+    "truncated": false
+  }
+}

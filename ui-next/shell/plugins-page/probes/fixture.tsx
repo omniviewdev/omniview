@@ -1,7 +1,7 @@
 // The real window with the real Plugins page over a fake host, for the probe (plugins-probe.mjs): the product's own `PluginHost` (the shell, the rail, the tab model, the palette and its command "Plugins", the page host) around the plugin
 // store the window really has (`PluginStore`, `listenForLifecycle`, the inventory read into the one query client), and `createPluginsPage` registered in place of the production page (`registerHostPage`). What is invented is the host: its
 // inventory (the six plugins of world.mjs, and as many generated ones as `?count=` asks for), the calls the page makes of it and the events it tells the window, which happen in the order the host's code does them
-// (docs/ui-next/status/PL1.md, "What the backend can tell the page TODAY"). A second HTML entry that the probe builds on its own; `vite build` of the channel never reaches it.
+// (as read from the backend's code). A second HTML entry that the probe builds on its own; `vite build` of the channel never reaches it.
 //
 //   ?count=6          how many plugins are installed: the six of world.mjs first, then generated ones (`plugin-0007`...), all running; 0 is a host that has none
 //   ?loaded=6         how many of them the window loads an interface for (the first ones). Loading hundreds of interfaces is the window's own cost and the rail's, not the page's, and every number the probe takes is the page's
@@ -11,6 +11,7 @@
 //   ?actionMs=150     how long each action the page asks for takes, once it is let go
 //   ?theme=void       the theme the window starts in (a probe changes it later with the root attribute, as the kit's own probes do)
 //   ?registry=1      a representative rated listing with a README, reviews and one selectable release, never real registry data
+//   ?readme=250      with ?registry=1: the README has as many KB
 //   #/host/plugins    the address of the page: the window opens it as it opens any link (the palette's command "Plugins" is the other way, and the one a person uses)
 //
 // The six plugins are in the states of world.mjs: `alpha`, `beta` and `zeta` run, `delta` was turned off, `epsilon` is starting (the inventory says so), and `gamma` crashed after the window had loaded it (the host told the window, as it does: the
@@ -27,13 +28,13 @@ import { QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-q
 import { Profiler, useEffect, useLayoutEffect, useMemo, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { ContributionV1 } from '@omniviewdev/runtime/ui/pages/v1';
-import { registerHostPage, type HostPageProps } from '../../../plugins/host/hostPages';
-import { describePlugins } from '../../../plugins/host/inventory';
-import { listenForLifecycle } from '../../../plugins/host/lifecycle';
+import { registerHostPage, type HostPageProps } from '../../hostPages';
+import { describePlugins } from '../../../plugins/host/window/inventory';
+import { listenForLifecycle } from '../../../plugins/loader/lifecycle';
 import { PluginHost } from '../../../plugins/host/PluginHost';
-import { PluginStore, type LoaderDeps } from '../../../plugins/host/pluginStore';
-import { useHashLink } from '../../../plugins/host/route';
-import { INVENTORY_KEY } from '../../../plugins/host/useInstalledPlugins';
+import { PluginStore, type LoaderDeps } from '../../../plugins/loader/pluginStore';
+import { useHashLink } from '../../../plugins/host/pages/route';
+import { INVENTORY_KEY } from '../host';
 import { acme, fakeEvents } from '../../../plugins/testing';
 import { createQueryClient } from '../../../queryClient';
 import type { CatalogPlugin, RegistryClient, Release, Review } from '../core/catalog';
@@ -43,6 +44,7 @@ import { productionDeps } from '../host';
 import { catalogKey } from '../registry';
 import { createPluginsPage } from '../PluginsPage';
 import { WORLD, type WorldPlugin } from './world.mjs';
+import { ExtensionFactsContext } from '../extensionFacts';
 
 const params = new URLSearchParams(window.location.search);
 const number = (name: string, fallback: number): number => Number(params.get(name) ?? fallback);
@@ -67,12 +69,18 @@ function installedOf(count: number): readonly WorldPlugin[] {
       publisher: 'Fixture Labs',
       category: 'Fixture',
       license: 'Apache-2.0',
-      summary: 'A generated plugin: it makes the list as long as it is for a person who installed a great many.',
+      summary:
+        'A generated plugin: it makes the list as long as it is for a person who installed a great many.',
       state: 'running',
     };
   };
 
-  return [...WORLD, ...Array.from({ length: Math.max(0, count - WORLD.length) }, (_, index) => generated(WORLD.length + index))].slice(0, count);
+  return [
+    ...WORLD,
+    ...Array.from({ length: Math.max(0, count - WORLD.length) }, (_, index) =>
+      generated(WORLD.length + index),
+    ),
+  ].slice(0, count);
 }
 
 /** The inventory entry of a plugin as the host sends it (`PluginInfo`): its manifest, its phase, whether the person turned it off. `delta` is off, `epsilon` is starting. */
@@ -81,7 +89,12 @@ function recordOf(plugin: WorldPlugin): InventoryEntry {
     id: plugin.id,
     origin: 'external',
     enabled: plugin.state !== 'disabled',
-    phase: plugin.state === 'disabled' ? 'Installed' : plugin.state === 'starting' ? 'Starting' : 'Running',
+    phase:
+      plugin.state === 'disabled'
+        ? 'Installed'
+        : plugin.state === 'starting'
+          ? 'Starting'
+          : 'Running',
     devMode: false,
     releaseChannel: '',
     revision: `fixture-${plugin.id}`,
@@ -96,7 +109,6 @@ function recordOf(plugin: WorldPlugin): InventoryEntry {
       repository: '',
       website: '',
       tags: [],
-      dependencies: [],
       // These plugins have pages. Without a declared UI the loader skips them,
       // so the simulated post-load failure never reaches the header probe.
       capabilities: ['resource', 'log', 'ui'],
@@ -109,10 +121,17 @@ function recordOf(plugin: WorldPlugin): InventoryEntry {
 
 const events = fakeEvents();
 const { emit } = events;
-const records = new Map<string, InventoryEntry>(installedOf(COUNT).map((plugin) => [plugin.id, recordOf(plugin)]));
+const records = new Map<string, InventoryEntry>(
+  installedOf(COUNT).map((plugin) => [plugin.id, recordOf(plugin)]),
+);
 const held = new Set<string>();
 const gates = new Map<string, () => void>();
-const calls = { reload: [] as string[], setEnabled: [] as Array<readonly [string, boolean]>, uninstall: [] as string[], retry: [] as string[] };
+const calls = {
+  reload: [] as string[],
+  setEnabled: [] as Array<readonly [string, boolean]>,
+  uninstall: [] as string[],
+  retry: [] as string[],
+};
 let reads = 0;
 
 /** A call the probe holds waits here until it is let go; one it does not hold goes on at once. */
@@ -147,7 +166,9 @@ const actions: PluginActions = {
     calls.reload.push(id);
     const record = records.get(id);
     if (record === undefined) {
-      throw new Error('{"type":"omniview:plugin/not-loaded","title":"Plugin not loaded","status":404}');
+      throw new Error(
+        '{"type":"omniview:plugin/not-loaded","title":"Plugin not loaded","status":404}',
+      );
     }
 
     emit('plugin/state_change', { pluginID: id, from: record.phase, to: 'Stopped' });
@@ -184,6 +205,8 @@ const actions: PluginActions = {
     records.delete(id);
     emit('plugin/inventory_changed');
   },
+  // The fixture holds no plugin back on a cut-off installation; asked anyway, these do what the closest action does.
+  resolve: async (id, restore) => (restore ? actions.reload(id) : actions.uninstall(id)),
 };
 
 const world = {
@@ -229,7 +252,14 @@ async function read(): Promise<readonly InventoryEntry[]> {
 // The window: its plugin store, over interfaces that load at once.
 
 const contributionOf = (plugin: WorldPlugin | undefined, id: string): ContributionV1 =>
-  acme({ plugin: { name: plugin?.name ?? id, accent: plugin !== undefined && ['alpha', 'beta', 'epsilon'].includes(id) ? 'teal' : undefined }, rail: { icon: 'box' } });
+  acme({
+    plugin: {
+      name: plugin?.name ?? id,
+      accent:
+        plugin !== undefined && ['alpha', 'beta', 'epsilon'].includes(id) ? 'teal' : undefined,
+    },
+    rail: { icon: 'box' },
+  });
 
 const known = new Map(installedOf(COUNT).map((plugin) => [plugin.id, plugin]));
 const loader: LoaderDeps = {
@@ -252,7 +282,13 @@ const store = new PluginStore(loader, 5, async (id) => {
 });
 
 // `useInstalledPlugins` reads the inventory into the one query client and reads it again after these events; the real hook calls the runtime, so the same two lines are here over the fake host.
-const INVENTORY_EVENTS = ['plugin/init_complete', 'plugin/inventory_changed', 'plugin/install_finished', 'plugin/update_complete', 'plugin/enablement_changed'] as const;
+const INVENTORY_EVENTS = [
+  'plugin/init_complete',
+  'plugin/inventory_changed',
+  'plugin/install_finished',
+  'plugin/update_complete',
+  'plugin/enablement_changed',
+] as const;
 
 function Screen(): ReactNode {
   const queryClient = useQueryClient();
@@ -283,7 +319,11 @@ function Screen(): ReactNode {
     () =>
       store.subscribe(() => {
         for (const plugin of WORLD) {
-          if (plugin.state === 'failed' && records.get(plugin.id)?.phase === 'Running' && store.getSnapshot().some((entry) => entry.id === plugin.id && entry.phase === 'ready')) {
+          if (
+            plugin.state === 'failed' &&
+            records.get(plugin.id)?.phase === 'Running' &&
+            store.getSnapshot().some((entry) => entry.id === plugin.id && entry.phase === 'ready')
+          ) {
             world.crash(plugin.id);
           }
         }
@@ -294,7 +334,9 @@ function Screen(): ReactNode {
   return (
     <PluginHost
       plugins={store}
-      inventory={query.status === 'success' ? 'ready' : query.status === 'error' ? 'failed' : 'loading'}
+      inventory={
+        query.status === 'success' ? 'ready' : query.status === 'error' ? 'failed' : 'loading'
+      }
       link={link}
       onRetry={(id) => {
         const plugin = plugins.find((candidate) => candidate.id === id);
@@ -317,17 +359,39 @@ type Commit = { readonly phase: string; readonly actualDuration: number; readonl
 type WindowCommit = Commit & { readonly rows: number };
 const commits: WindowCommit[] = [];
 const pageCommits: Commit[] = [];
-const SAMPLE_CATALOG: readonly CatalogPlugin[] = [{
-  id: 'atlas', name: 'Atlas Toolkit', description: 'Browse resources and inspect their events alongside a configured profile.',
-  category: 'Operations', tags: ['resources'], license: 'Apache-2.0', official: false, publisher_name: 'Example Studio',
-  repository: 'https://example.test/atlas', url: '', download_count: 48200, average_rating: 4.7, review_count: 210,
-  latest_version: '2.4.0', latest_release_at: '2026-11-10T12:00:00Z',
-}];
+const SAMPLE_CATALOG: readonly CatalogPlugin[] = [
+  {
+    id: 'atlas',
+    name: 'Atlas Toolkit',
+    description: 'Browse resources and inspect their events alongside a configured profile.',
+    category: 'Operations',
+    tags: ['resources'],
+    license: 'Apache-2.0',
+    official: false,
+    publisher_name: 'Example Studio',
+    repository: 'https://example.test/atlas',
+    url: '',
+    download_count: 48200,
+    average_rating: 4.7,
+    review_count: 210,
+    latest_version: '2.4.0',
+    latest_release_at: '2026-11-10T12:00:00Z',
+  },
+];
 const SAMPLE_RELEASE: Release = {
-  version: '2.4.0', channel: 'stable', changelog: '## Changes\n\n- Added event inspection.',
-  min_ide_version: '0.36.0', max_ide_version: '', capabilities: ['resource', 'log'], published_at: '2026-11-10T12:00:00Z',
-  compatible: true, compatibility_reason: '', artifact_size: 13_736_653, artifact_checksum: 'f'.repeat(64),
-  registry_source: 'fixture', platform_available: true,
+  version: '2.4.0',
+  channel: 'stable',
+  changelog: '## Changes\n\n- Added event inspection.',
+  min_ide_version: '0.36.0',
+  max_ide_version: '',
+  capabilities: ['resource', 'log'],
+  published_at: '2026-11-10T12:00:00Z',
+  compatible: true,
+  compatibility_reason: '',
+  artifact_size: 13_736_653,
+  artifact_checksum: 'f'.repeat(64),
+  registry_source: 'fixture',
+  platform_available: true,
 };
 const SAMPLE_README = `## What it does
 
@@ -352,16 +416,35 @@ resource: jobs
 The toolkit shows the resources and events provided by your configured profile.
 `;
 const SAMPLE_REVIEWS: readonly Review[] = [
-  { id: 'r1', rating: 5, title: 'A clearer view of activity', body: 'The event view makes it easier to trace what happened without changing tabs.', created_at: '2026-10-29T12:00:00Z' },
-  { id: 'r2', rating: 4, title: 'Useful for everyday work', body: 'The configured profiles keep our environments separate.', created_at: '2026-10-12T12:00:00Z' },
-  { id: 'r3', rating: 5, title: 'Works with our larger projects', body: 'The list stays responsive with a lot of resources on screen.', created_at: '2026-09-21T12:00:00Z' },
+  {
+    id: 'r1',
+    rating: 5,
+    title: 'A clearer view of activity',
+    body: 'The event view makes it easier to trace what happened without changing tabs.',
+    created_at: '2026-10-29T12:00:00Z',
+  },
+  {
+    id: 'r2',
+    rating: 4,
+    title: 'Useful for everyday work',
+    body: 'The configured profiles keep our environments separate.',
+    created_at: '2026-10-12T12:00:00Z',
+  },
+  {
+    id: 'r3',
+    rating: 5,
+    title: 'Works with our larger projects',
+    body: 'The list stays responsive with a lot of resources on screen.',
+    created_at: '2026-09-21T12:00:00Z',
+  },
 ];
 const representative = params.get('registry') === '1';
-const pendingCatalog = params.get('catalog') === 'pending'
-  ? new Promise<void>((resolve) => {
-    Reflect.set(window, '__resolveCatalog', resolve);
-  })
-  : undefined;
+const pendingCatalog =
+  params.get('catalog') === 'pending'
+    ? new Promise<void>((resolve) => {
+        Reflect.set(window, '__resolveCatalog', resolve);
+      })
+    : undefined;
 const primary: RegistryClient = {
   catalog: async () => {
     if (pendingCatalog !== undefined) {
@@ -370,15 +453,28 @@ const primary: RegistryClient = {
 
     return representative ? SAMPLE_CATALOG : [];
   },
-  releases: async () => ({ versions: representative ? [SAMPLE_RELEASE] : [], effectiveChannel: 'stable', more: false }),
+  releases: async () => ({
+    versions: representative ? [SAMPLE_RELEASE] : [],
+    effectiveChannel: 'stable',
+    more: false,
+  }),
   channels: async () => [],
-  readme: async () => representative ? SAMPLE_README : '',
-  reviews: async (_id, page) => representative && page === 1 ? SAMPLE_REVIEWS : [],
+  readme: async () =>
+    representative
+      ? SAMPLE_README.repeat(Math.ceil((number('readme', 0) * 1024) / SAMPLE_README.length) || 1)
+      : '',
+  reviews: async (_id, page) => (representative && page === 1 ? SAMPLE_REVIEWS : []),
   install: async () => {
     throw new Error('This fixture cannot install packages');
   },
 };
-const page = createPluginsPage({ read, actions, events: events.source, registry: primary, seed: params.get('seed') === '0' ? undefined : productionDeps.seed });
+const page = createPluginsPage({
+  read,
+  actions,
+  events: events.source,
+  registry: primary,
+  seed: params.get('seed') === '0' ? undefined : productionDeps.seed,
+});
 const PluginsPage = page.Page;
 registerHostPage({
   ...page,
@@ -389,7 +485,9 @@ registerHostPage({
         pageCommits.push({ phase, actualDuration, at: performance.now() });
       }}
     >
-      <PluginsPage {...props} />
+      <ExtensionFactsContext.Provider value={null}>
+        <PluginsPage {...props} />
+      </ExtensionFactsContext.Provider>
     </Profiler>
   ),
 });
@@ -411,7 +509,12 @@ createRoot(document.getElementById('root')!).render(
       <Profiler
         id="window"
         onRender={(_id, phase, actualDuration) => {
-          commits.push({ phase, actualDuration, at: performance.now(), rows: document.querySelectorAll('[data-pl-part="row"]').length });
+          commits.push({
+            phase,
+            actualDuration,
+            at: performance.now(),
+            rows: document.querySelectorAll('[data-pl-part="row"]').length,
+          });
         }}
       >
         <MenuHost>

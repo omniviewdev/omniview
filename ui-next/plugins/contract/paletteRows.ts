@@ -2,6 +2,7 @@ import { isIconName, type IconName, type VisualRef } from '@omniviewdev/kit';
 import type { PaletteJsonV1, RouteV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { PALETTE_LIMITS } from '../../../packages/omniviewdev-runtime/src/ui/contract/paletteLimits';
 import { visualRefOf } from '../../../packages/omniviewdev-runtime/src/ui/contract/visualRef';
+import { isRecord } from '../../shell/core/values';
 
 // Admission of what a plugin's palette provider answers (C1c). A provider is plugin code and what it answers is `unknown` until this says otherwise: each row is read once, member by member, and becomes a clean copy
 // the plugin can no longer change, or a problem that names the row and the rule it broke. Nothing here throws on what a plugin hands over, and a row that is not valid costs the answer that row and no other. Pure: no
@@ -35,14 +36,18 @@ type AdmittedBase = {
 };
 
 /** A row that was read: every member present and valid, text on one line, the route and the argument copies. It opens one of two things: a page of the plugin with its connection and parameters, or one of its commands. */
-export type AdmittedRow = AdmittedBase & (
-  | { readonly route: RouteV1; readonly command?: undefined }
-  | { readonly command: { readonly id: string; readonly arg: PaletteJsonV1 | undefined }; readonly route?: undefined }
-);
+export type AdmittedRow = AdmittedBase &
+  (
+    | { readonly route: RouteV1; readonly command?: undefined }
+    | {
+        readonly command: { readonly id: string; readonly arg: PaletteJsonV1 | undefined };
+        readonly route?: undefined;
+      }
+  );
 
-export type RowAdmission = { readonly ok: true; readonly row: AdmittedRow } | { readonly ok: false; readonly problem: string };
-
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === 'object' && value !== null && !Array.isArray(value);
+export type RowAdmission =
+  | { readonly ok: true; readonly row: AdmittedRow }
+  | { readonly ok: false; readonly problem: string };
 
 /** The text of a field that must be a string: on one line (white space of any kind, a new line included, is one space, and the ends are trimmed) and at most `size` characters. `undefined` when it is not. */
 export function oneLine(value: unknown, size: number): string | undefined {
@@ -105,7 +110,9 @@ function copyJson(value: unknown, depth = 0): PaletteJsonV1 | undefined {
 
 /** The first member of a row that holds a function, read without calling a getter: a row is data, and a function that draws (or runs) is not. */
 function functionIn(raw: Readonly<Record<string, unknown>>): string | undefined {
-  return Object.keys(raw).find((key) => typeof Object.getOwnPropertyDescriptor(raw, key)?.value === 'function');
+  return Object.keys(raw).find(
+    (key) => typeof Object.getOwnPropertyDescriptor(raw, key)?.value === 'function',
+  );
 }
 
 type Route = NonNullable<AdmittedRow['route']>;
@@ -136,8 +143,10 @@ function routeOf(raw: unknown, rules: RowRules, at: string): Route | string {
 
   const names = Object.keys(params);
   const shape = isRecord(found) ? found : undefined;
-  if (shape?.kind !== 'detail' && names.length > 0) {
-    // A list page is the page of a collection, an overview page the page of a scope and a custom page the plugin's own: none is the page of one object, so a route to it names the page and, as every route may, the connection, and nothing else.
+  const ofObject =
+    shape?.kind === 'detail' || (shape?.kind === 'custom' && shape.definition !== undefined);
+  if (!ofObject && names.length > 0) {
+    // A list page is the page of a collection, an overview page the page of a scope and a custom page that names no object the plugin's own: none is the page of one object, so a route to it names the page and, as every route may, the connection, and nothing else.
     return `${at}: route.page "${page}" is ${shape?.kind === 'overview' ? 'an overview' : shape?.kind === 'custom' ? 'a custom' : 'a list'} page and takes no parameters`;
   }
 
@@ -167,19 +176,27 @@ function routeOf(raw: unknown, rules: RowRules, at: string): Route | string {
     copy[name] = value;
   }
 
-  // A detail page is the page of one object, and the route names it by the parameter its definition says holds it: a route without it opens a page of nothing.
+  // The route to the page of one object names it by the parameter its definition says holds it: a route without it opens a page of nothing.
   const definition = isRecord(shape?.definition) ? shape.definition : undefined;
-  const identity = isRecord(definition?.identity) && typeof definition.identity.name === 'string' ? definition.identity.name : undefined;
-  if (shape?.kind === 'detail' && identity !== undefined && (copy[identity] ?? '') === '') {
-    return `${at}: route.page "${page}" is a detail page and needs the parameter "${identity}"`;
+  const identity =
+    isRecord(definition?.identity) && typeof definition.identity.name === 'string'
+      ? definition.identity.name
+      : undefined;
+  if (ofObject && identity !== undefined && (copy[identity] ?? '') === '') {
+    return `${at}: route.page "${page}" is ${shape?.kind === 'custom' ? 'a custom page of one object' : 'a detail page'} and needs the parameter "${identity}"`;
   }
 
-  const one = connection === undefined ? '' : (oneLine(connection, PALETTE_LIMITS.connection) ?? '');
+  const one =
+    connection === undefined ? '' : (oneLine(connection, PALETTE_LIMITS.connection) ?? '');
   return { page, ...(one === '' ? {} : { connection: one }), params: copy };
 }
 
 /** The command of a row, or the problem with it. */
-function commandOf(raw: unknown, rules: RowRules, at: string): NonNullable<AdmittedRow['command']> | string {
+function commandOf(
+  raw: unknown,
+  rules: RowRules,
+  at: string,
+): NonNullable<AdmittedRow['command']> | string {
   if (!isRecord(raw)) {
     return `${at}: command is not an object`;
   }
@@ -214,23 +231,35 @@ export function admitRow(raw: unknown, rules: RowRules, index: number): RowAdmis
   const { id, label, secondary, keywords, icon, route, command, subject } = raw;
   const named = oneLine(id, PALETTE_LIMITS.id);
   if (named === undefined || named === '') {
-    return { ok: false, problem: `row ${String(index)}: id is not a non-empty string of at most ${String(PALETTE_LIMITS.id)} characters` };
+    return {
+      ok: false,
+      problem: `row ${String(index)}: id is not a non-empty string of at most ${String(PALETTE_LIMITS.id)} characters`,
+    };
   }
 
   const at = `row "${named}"`;
   const words = oneLine(label, PALETTE_LIMITS.label);
   if (words === undefined || words === '') {
-    return { ok: false, problem: `${at}: label is not a non-empty string of at most ${String(PALETTE_LIMITS.label)} characters` };
+    return {
+      ok: false,
+      problem: `${at}: label is not a non-empty string of at most ${String(PALETTE_LIMITS.label)} characters`,
+    };
   }
 
   const context = secondary === undefined ? '' : oneLine(secondary, PALETTE_LIMITS.secondary);
   if (context === undefined) {
-    return { ok: false, problem: `${at}: secondary is not a string of at most ${String(PALETTE_LIMITS.secondary)} characters` };
+    return {
+      ok: false,
+      problem: `${at}: secondary is not a string of at most ${String(PALETTE_LIMITS.secondary)} characters`,
+    };
   }
 
   const found = keywords === undefined ? '' : oneLine(keywords, PALETTE_LIMITS.keywords);
   if (found === undefined) {
-    return { ok: false, problem: `${at}: keywords is not a string of at most ${String(PALETTE_LIMITS.keywords)} characters` };
+    return {
+      ok: false,
+      problem: `${at}: keywords is not a string of at most ${String(PALETTE_LIMITS.keywords)} characters`,
+    };
   }
 
   if (typeof icon !== 'string') {
@@ -263,11 +292,39 @@ export function admitRow(raw: unknown, rules: RowRules, index: number): RowAdmis
 
   if (route !== undefined) {
     const made = routeOf(route, rules, at);
-    return typeof made === 'string' ? { ok: false, problem: made } : { ok: true, row: { id: named, label: words, secondary: context, keywords: found, icon, ...drawn, route: made, command: undefined } };
+    return typeof made === 'string'
+      ? { ok: false, problem: made }
+      : {
+          ok: true,
+          row: {
+            id: named,
+            label: words,
+            secondary: context,
+            keywords: found,
+            icon,
+            ...drawn,
+            route: made,
+            command: undefined,
+          },
+        };
   }
 
   const made = commandOf(command, rules, at);
-  return typeof made === 'string' ? { ok: false, problem: made } : { ok: true, row: { id: named, label: words, secondary: context, keywords: found, icon, ...drawn, route: undefined, command: made } };
+  return typeof made === 'string'
+    ? { ok: false, problem: made }
+    : {
+        ok: true,
+        row: {
+          id: named,
+          label: words,
+          secondary: context,
+          keywords: found,
+          icon,
+          ...drawn,
+          route: undefined,
+          command: made,
+        },
+      };
 }
 
 /** What an answer's rows came to. */
@@ -283,7 +340,11 @@ export type RowsRead = {
  * Reads the rows of an answer in order, keeping the valid ones until `keep` are kept or `scan` entries have been looked at, whichever comes first: an answer of five thousand rows costs a hundred reads at most, and
  * the rows after the last one looked at are the provider's to count (`read` says where it stopped). A second row with an id already read is left out, with a problem.
  */
-export function admitRows(raw: readonly unknown[], rules: RowRules, options: { readonly keep: number; readonly scan: number }): RowsRead {
+export function admitRows(
+  raw: readonly unknown[],
+  rules: RowRules,
+  options: { readonly keep: number; readonly scan: number },
+): RowsRead {
   const rows: AdmittedRow[] = [];
   const seen = new Set<string>();
   const problems: string[] = [];
@@ -307,6 +368,12 @@ export function admitRows(raw: readonly unknown[], rules: RowRules, options: { r
     }
   }
 
-  const said = bad <= MAX_PROBLEMS ? problems : [...problems.slice(0, MAX_PROBLEMS - 1), `and ${String(bad - (MAX_PROBLEMS - 1))} more rows that are not valid`];
+  const said =
+    bad <= MAX_PROBLEMS
+      ? problems
+      : [
+          ...problems.slice(0, MAX_PROBLEMS - 1),
+          `and ${String(bad - (MAX_PROBLEMS - 1))} more rows that are not valid`,
+        ];
   return { rows, problems: said, read };
 }

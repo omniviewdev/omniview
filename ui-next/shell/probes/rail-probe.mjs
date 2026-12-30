@@ -6,11 +6,10 @@
 // What the owner changed (WS2, "Rail ordering and interaction"), and this probe holds to the new numbers and not the mock's:
 //   geometry   an entry is the whole cell: as wide as the track (40 px, the mock's 37 x 40 target with a 30 x 30 face inset 5 px before and 2 px after is gone) and 40 px high, so the cells touch and the
 //              target and the paint are one box; the glyph is 24 px (the mock's 20) and sits in the middle of the cell, with the same room on both sides.
-//   selection  the entry that is open keeps the accent fill and the active glyph whether or not the focus is in the rail (the mock: the neutral pressed fill, the accent only while the entry or the
-//              sidebar has the focus), and the pointer over it changes nothing; the pointer over another entry fills it with the neutral hover fill, which is not the accent.
-//   focus      the ring is drawn inside the cell (2 px, offset -2 px), in the accent on an entry and in the glyph's colour on the open one, so the rail's edge never cuts it.
+//   selection  the open entry keeps its normal colours and a persistent accent bar; other entries use the neutral hover fill.
+//   focus      the ring is drawn inside the cell (2 px, offset -2 px).
 //
-//   node ui-next/shell/probes/rail-probe.mjs        builds the fixture (OMNIVIEW_UI=next) into a temp dir, serves it, probes it
+//   node ui-next/shell/probes/rail-probe.mjs        builds the fixture into a temp dir, serves it, probes it
 //
 //   FIXTURE_DIST=<dir>   probe an existing build      FONT_DELAY_MS=40   as a runner serves fonts      ENGINES=webkit,chromium   VIEWPORTS=1440x900,1280x800   (defaults: both of each)
 //   REPORT=<file>   the full report as JSON      SHOTS=<dir>   a screenshot per engine and viewport
@@ -61,7 +60,10 @@ const READ = () => {
     glyphs: buttons.map((button) => rect(button.querySelector('svg'))),
     open: buttons.map((button) => button.getAttribute('aria-current') === 'true'),
     stops: buttons.map((button) => button.tabIndex),
-    tip: buttons.map((button) => ({ delay: button.getAttribute('data-ov-tip-delay'), text: button.getAttribute('data-ov-tip') })),
+    tip: buttons.map((button) => ({
+      delay: button.getAttribute('data-ov-tip-delay'),
+      text: button.getAttribute('data-ov-tip'),
+    })),
   };
 };
 
@@ -76,17 +78,30 @@ function compareGeometry(mock, shell, where, tolerance = 1) {
     for (const k of keys) {
       const delta = Math.round(Math.abs(a[k] - b[k]) * 100) / 100;
       worst = Math.max(worst, delta);
-      if (delta > tolerance) fail(`geometry ${where}`, `${name}[${'xywh'[k]}]: wanted ${a[k]} shell ${b[k]} (off by ${delta})`);
+      if (delta > tolerance)
+        fail(
+          `geometry ${where}`,
+          `${name}[${'xywh'[k]}]: wanted ${a[k]} shell ${b[k]} (off by ${delta})`,
+        );
     }
   };
-  if (shell.buttons.length !== ENTRIES) fail(`geometry ${where}`, `${shell.buttons.length} entries, the reference screen has ${ENTRIES}`);
+  if (shell.buttons.length !== ENTRIES)
+    fail(
+      `geometry ${where}`,
+      `${shell.buttons.length} entries, the reference screen has ${ENTRIES}`,
+    );
   near('track', mock.second.track, shell.track);
   const [x, y] = shell.track ?? [0, 0];
   for (let index = 0; index < ENTRIES; index += 1) {
     const name = `entry ${index + 1}`;
     // The whole cell, one under another from the top of the track: as wide as the track, 40 px high.
     near(`${name} cell`, [x, y + index * CELL, shell.track?.[2] ?? 0, CELL], shell.buttons[index]);
-    near(`${name} glyph size`, [0, 0, GLYPH, GLYPH], [0, 0, ...(shell.glyphs[index] ?? [0, 0, 0, 0]).slice(2)], [2, 3]);
+    near(
+      `${name} glyph size`,
+      [0, 0, GLYPH, GLYPH],
+      [0, 0, ...(shell.glyphs[index] ?? [0, 0, 0, 0]).slice(2)],
+      [2, 3],
+    );
     // The glyph is in the middle of the cell, with the same room before it and after it.
     const cell = shell.buttons[index];
     const glyph = shell.glyphs[index];
@@ -94,15 +109,36 @@ function compareGeometry(mock, shell, where, tolerance = 1) {
       const before = glyph[0] - cell[0];
       const after = cell[0] + cell[2] - (glyph[0] + glyph[2]);
       worst = Math.max(worst, Math.abs(before - after));
-      if (Math.abs(before - after) > 0.5) fail(`geometry ${where}`, `${name}: ${before} px before the glyph and ${after} px after it, not the same`);
-      near(`${name} glyph centre`, [cell[0] + cell[2] / 2, cell[1] + cell[3] / 2, 0, 0], [glyph[0] + glyph[2] / 2, glyph[1] + glyph[3] / 2, 0, 0], [0, 1]);
+      if (Math.abs(before - after) > 0.5)
+        fail(
+          `geometry ${where}`,
+          `${name}: ${before} px before the glyph and ${after} px after it, not the same`,
+        );
+      near(
+        `${name} glyph centre`,
+        [cell[0] + cell[2] / 2, cell[1] + cell[3] / 2, 0, 0],
+        [glyph[0] + glyph[2] / 2, glyph[1] + glyph[3] / 2, 0, 0],
+        [0, 1],
+      );
     }
   }
   const stops = mock.second.stops.slice(0, ENTRIES);
-  if (shell.stops.join() !== stops.join()) fail(`geometry ${where}`, `tab stops ${shell.stops.join()}, the mock's rail has ${stops.join()}`);
-  if (JSON.stringify(shell.open) !== JSON.stringify(mock.second.open.slice(0, ENTRIES))) fail(`geometry ${where}`, `open marks ${shell.open.join()}, the mock's rail has ${mock.second.open.slice(0, ENTRIES).join()}`);
+  if (shell.stops.join() !== stops.join())
+    fail(
+      `geometry ${where}`,
+      `tab stops ${shell.stops.join()}, the mock's rail has ${stops.join()}`,
+    );
+  if (JSON.stringify(shell.open) !== JSON.stringify(mock.second.open.slice(0, ENTRIES)))
+    fail(
+      `geometry ${where}`,
+      `open marks ${shell.open.join()}, the mock's rail has ${mock.second.open.slice(0, ENTRIES).join()}`,
+    );
   shell.tip.forEach((entry, index) => {
-    if (entry.delay !== mock.second.tip[index].delay) fail(`geometry ${where}`, `entry ${index + 1} opens its tip after "${entry.delay}", the mock after "${mock.second.tip[index].delay}"`);
+    if (entry.delay !== mock.second.tip[index].delay)
+      fail(
+        `geometry ${where}`,
+        `entry ${index + 1} opens its tip after "${entry.delay}", the mock after "${mock.second.tip[index].delay}"`,
+      );
   });
   return worst;
 }
@@ -114,9 +150,17 @@ async function geometry(browser, engine, viewportName, viewport, origin) {
   await sleep(250);
   const shell = await page.evaluate(READ);
   const worst = compareGeometry(reference.data[engine][viewportName], shell, where);
-  report.geometry[where] = { worst, entries: shell.buttons.length, track: shell.track, buttons: shell.buttons, glyphs: shell.glyphs, errors };
+  report.geometry[where] = {
+    worst,
+    entries: shell.buttons.length,
+    track: shell.track,
+    buttons: shell.buttons,
+    glyphs: shell.glyphs,
+    errors,
+  };
   for (const error of errors) fail(`errors ${where}`, error);
-  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `rail-${engine}-${viewportName}.png`) });
+  if (SHOTS)
+    await page.screenshot({ path: path.join(SHOTS, `rail-${engine}-${viewportName}.png`) });
   await context.close();
 }
 
@@ -124,10 +168,25 @@ async function geometry(browser, engine, viewportName, viewport, origin) {
 // The paint of the open entry and of another one in each state: the entry is the box that is painted, so its own computed style is read.
 const PAINT = (el) => {
   const cs = getComputedStyle(el);
+  const bar = getComputedStyle(el, '::before');
   return {
-    matches: { hover: el.matches(':hover'), focus: el.matches(':focus'), focusVisible: el.matches(':focus-visible') },
+    matches: {
+      hover: el.matches(':hover'),
+      focus: el.matches(':focus'),
+      focusVisible: el.matches(':focus-visible'),
+    },
     color: cs.color,
-    face: { backgroundColor: cs.backgroundColor, outline: { style: cs.outlineStyle, width: cs.outlineWidth, color: cs.outlineColor, offset: cs.outlineOffset }, borderRadius: cs.borderTopLeftRadius },
+    bar: bar.content === 'none' ? null : [bar.backgroundColor, bar.width, bar.height, bar.left],
+    face: {
+      backgroundColor: cs.backgroundColor,
+      outline: {
+        style: cs.outlineStyle,
+        width: cs.outlineWidth,
+        color: cs.outlineColor,
+        offset: cs.outlineOffset,
+      },
+      borderRadius: cs.borderTopLeftRadius,
+    },
   };
 };
 
@@ -140,12 +199,20 @@ async function states(browser, engine, viewportName, viewport, origin) {
   const buttons = await page.$$('[data-shell-part="rail"] button');
   const [current, other] = [buttons[0], buttons[1]];
   const read = async () => ({
-    open: await current.evaluate((el, paint) => new Function(`return (${paint})`)()(el), PAINT.toString()),
-    other: await other.evaluate((el, paint) => new Function(`return (${paint})`)()(el), PAINT.toString()),
+    open: await current.evaluate(
+      (el, paint) => new Function(`return (${paint})`)()(el),
+      PAINT.toString(),
+    ),
+    other: await other.evaluate(
+      (el, paint) => new Function(`return (${paint})`)()(el),
+      PAINT.toString(),
+    ),
   });
   const mine = {};
   for (const state of STATES) {
-    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+    await page.evaluate(
+      () => document.activeElement instanceof HTMLElement && document.activeElement.blur(),
+    );
     await page.mouse.move(1, 1);
     if (state === 'hover' || state === 'openHover') {
       const box = await (state === 'hover' ? other : current).boundingBox();
@@ -155,7 +222,11 @@ async function states(browser, engine, viewportName, viewport, origin) {
       await page.keyboard.press('Shift');
       await (state === 'focus' ? other : current).evaluate((el) => el.focus());
     } else if (state === 'regionFocus') {
-      await page.evaluate(() => document.querySelector('[data-shell-region="sidebar"] [role="treeitem"][tabindex="0"]')?.focus());
+      await page.evaluate(() =>
+        document
+          .querySelector('[data-shell-region="sidebar"] [role="treeitem"][tabindex="0"]')
+          ?.focus(),
+      );
     }
     await sleep(250);
     mine[state] = await read();
@@ -164,44 +235,62 @@ async function states(browser, engine, viewportName, viewport, origin) {
   report.states[`${engine} ${viewportName}`] = mine;
 
   const mock = reference.states[engine][viewportName];
-  // The open entry is painted as the mock paints it while it has the focus, whatever has the focus: the accent fill and the active glyph. Another entry is painted as the mock paints it.
-  const accent = mock.openFocus.open;
+  const bar = [mock.openFocus.open.face.backgroundColor, '2px', `${CELL}px`, '0px'];
   const ring = (state) => state === 'focus' || state === 'openFocus';
   for (const state of STATES) {
     for (const part of ['open', 'other']) {
       const got = mine[state][part];
-      const wanted = part === 'open' ? accent : mock[state][part];
+      const wanted = part === 'open' ? mock.rest.other : mock[state][part];
       const where = `states ${engine} ${viewportName} ${part === 'open' ? 'the open entry' : 'another entry'} ${state}`;
       // The state is really the state: the engines agree with the mock on what is hovered and what has the keyboard's focus.
       for (const key of ['hover', 'focus', 'focusVisible']) {
-        if (got.matches[key] !== mock[state][part].matches[key]) fail(where, `matches :${key} ${got.matches[key]}, the mock's is ${mock[state][part].matches[key]}`);
+        if (got.matches[key] !== mock[state][part].matches[key])
+          fail(
+            where,
+            `matches :${key} ${got.matches[key]}, the mock's is ${mock[state][part].matches[key]}`,
+          );
       }
       if (got.color !== wanted.color) fail(where, `colour ${got.color}, wanted ${wanted.color}`);
-      if (got.face.backgroundColor !== wanted.face.backgroundColor) fail(where, `fill ${got.face.backgroundColor}, wanted ${wanted.face.backgroundColor}`);
-      if (got.face.borderRadius !== wanted.face.borderRadius) fail(where, `radius ${got.face.borderRadius}, the mock's is ${wanted.face.borderRadius}`);
-      // The ring is drawn inside the cell, 2 px, in the accent on an entry and in the glyph's colour on the open one; an outline that is not drawn has no width in some engines and 3 px in others, so the style says it is not there.
+      if (got.face.backgroundColor !== wanted.face.backgroundColor)
+        fail(where, `fill ${got.face.backgroundColor}, wanted ${wanted.face.backgroundColor}`);
+      if (got.face.borderRadius !== wanted.face.borderRadius)
+        fail(where, `radius ${got.face.borderRadius}, the mock's is ${wanted.face.borderRadius}`);
+      if (JSON.stringify(got.bar) !== JSON.stringify(part === 'open' ? bar : null))
+        fail(where, `unexpected selection bar ${JSON.stringify(got.bar)}`);
       const drawn = ring(state) && (part === 'open' ? state === 'openFocus' : state === 'focus');
       if (!drawn) {
-        if (got.face.outline.style !== 'none') fail(where, `outline ${got.face.outline.style}, none is drawn in this state`);
+        if (got.face.outline.style !== 'none')
+          fail(where, `outline ${got.face.outline.style}, none is drawn in this state`);
       } else {
-        const colour = part === 'open' ? accent.color : mock.focus.other.face.outline.color;
-        if (got.face.outline.style !== 'solid' || got.face.outline.width !== '2px' || got.face.outline.offset !== '-2px' || got.face.outline.color !== colour) {
-          fail(where, `outline ${got.face.outline.style} ${got.face.outline.width} ${got.face.outline.color} at ${got.face.outline.offset}, wanted solid 2px ${colour} at -2px`);
+        const colour = mock.focus.other.face.outline.color;
+        if (
+          got.face.outline.style !== 'solid' ||
+          got.face.outline.width !== '2px' ||
+          got.face.outline.offset !== '-2px' ||
+          got.face.outline.color !== colour
+        ) {
+          fail(
+            where,
+            `outline ${got.face.outline.style} ${got.face.outline.width} ${got.face.outline.color} at ${got.face.outline.offset}, wanted solid 2px ${colour} at -2px`,
+          );
         }
       }
     }
   }
-  // Hover and the open place are never the same thing: the fill under the pointer is not the accent.
-  if (mine.hover.other.face.backgroundColor === mine.rest.open.face.backgroundColor) fail(`states ${engine} ${viewportName}`, 'the fill under the pointer is the open entry\'s accent');
+  if (mine.hover.other.face.backgroundColor === mine.rest.open.face.backgroundColor)
+    fail(`states ${engine} ${viewportName}`, 'hover and selection have the same fill');
   // The open place is the same whatever has the focus: at rest, with the focus elsewhere, is what it is with the focus on it.
-  if (mine.rest.open.face.backgroundColor !== mine.openFocus.open.face.backgroundColor) fail(`states ${engine} ${viewportName}`, 'the open entry changes its fill with the focus');
+  if (mine.rest.open.face.backgroundColor !== mine.openFocus.open.face.backgroundColor)
+    fail(`states ${engine} ${viewportName}`, 'the open entry changes its fill with the focus');
   await context.close();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
 const production = await serveFixtures(buildFixtures('production'));
 for (const engineName of engineNames) {
-  const browser = await (engineName === 'chromium' ? ENGINES.chromium.launch({ args: ['--font-render-hinting=none'] }) : ENGINES[engineName].launch());
+  const browser = await (engineName === 'chromium'
+    ? ENGINES.chromium.launch({ args: ['--font-render-hinting=none'] })
+    : ENGINES[engineName].launch());
   for (const viewportName of viewportNames) {
     const viewport = NATIVE_VIEWPORTS[viewportName];
     await geometry(browser, engineName, viewportName, viewport, production.origin);
@@ -212,12 +301,29 @@ for (const engineName of engineNames) {
 }
 
 production.server.close();
-report.notes.push('The mock opens a rail tip to the right of its tool; the kit tooltip host opens below its trigger (no side option on `tip`): not compared.');
-report.notes.push('Geometry and selection differ from the mock on purpose (WS2): the whole cell is the target and the paint, the glyph is 24 px, and the open entry keeps the accent whatever has the focus.');
+report.notes.push(
+  'The mock opens a rail tip to the right of its tool; the kit tooltip host opens below its trigger (no side option on `tip`): not compared.',
+);
+report.notes.push(
+  'Geometry and selection differ from the mock on purpose (WS2): the whole cell is the target and the paint, the glyph is 24 px, and the open entry keeps the accent whatever has the focus.',
+);
 if (process.env.REPORT) writeFileSync(process.env.REPORT, `${JSON.stringify(report, null, 2)}\n`);
-console.log(JSON.stringify({ geometryWorst: Object.fromEntries(Object.entries(report.geometry).map(([key, value]) => [key, value.worst])), notes: report.notes }, null, 1));
+console.log(
+  JSON.stringify(
+    {
+      geometryWorst: Object.fromEntries(
+        Object.entries(report.geometry).map(([key, value]) => [key, value.worst]),
+      ),
+      notes: report.notes,
+    },
+    null,
+    1,
+  ),
+);
 if (failures.length > 0) {
-  console.error(`\n${failures.length} failures:\n${failures.map((line) => `  ${line}`).join('\n')}`);
+  console.error(
+    `\n${failures.length} failures:\n${failures.map((line) => `  ${line}`).join('\n')}`,
+  );
   process.exit(1);
 }
 console.log('\nrail probe: no failures');

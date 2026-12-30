@@ -1,0 +1,36 @@
+{
+  "id": "host/extension-roles@1",
+  "native": "extension role modules",
+  "revision": 0,
+  "kind": [
+    "ts"
+  ],
+  "direction": "provided",
+  "digest": "sha256:1017a110d07b51237d066aa096ca72b3e690ba05216915701eb11e461158ef29",
+  "items": [
+    {
+      "key": "import:features:@omniviewdev/runtime/ui/v2",
+      "since": 0
+    },
+    {
+      "key": "import:views:@omniviewdev/kit",
+      "since": 0
+    },
+    {
+      "key": "import:views:@omniviewdev/runtime/ui/v2",
+      "since": 0
+    },
+    {
+      "key": "import:views:react",
+      "since": 0
+    },
+    {
+      "key": "import:views:react/compiler-runtime",
+      "since": 0
+    },
+    {
+      "key": "import:views:react/jsx-runtime",
+      "since": 0
+    }
+  ]
+}

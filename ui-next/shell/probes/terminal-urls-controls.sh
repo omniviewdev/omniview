@@ -29,9 +29,9 @@ dist="${FIXTURE_DIST:-}"
 if [ -z "$dist" ]; then
   dist="$(mktemp -d)"
   rmdir "$dist"
-  OMNIVIEW_UI=next node ui-next/shell/probes/terminal-build.mjs "$dist" >/dev/null 2>&1 || { echo "the fixture did not build"; exit 1; }
+  node ui-next/shell/probes/terminal-build.mjs "$dist" >/dev/null 2>&1 || { echo "the fixture did not build"; exit 1; }
 fi
-probe_env=(env -i PATH="$PATH" HOME="$HOME" LD_LIBRARY_PATH=/tmp/c-libs/ex/usr/lib/x86_64-linux-gnu OMNIVIEW_UI=next FONT_DELAY_MS=40 FIXTURE_DIST="$dist")
+probe_env=(env -i PATH="$PATH" HOME="$HOME" LD_LIBRARY_PATH=/tmp/c-libs/ex/usr/lib/x86_64-linux-gnu FONT_DELAY_MS=40 FIXTURE_DIST="$dist")
 probe() { # name assertion
   local name="$1" assertion="$2" with without
   with="$("${probe_env[@]}" NEGATIVE_CONTROL="$name" node ui-next/shell/probes/terminal-probe.mjs 2>&1)"; local with_status=$?
@@ -110,7 +110,7 @@ control "menu shows the address as written" $terminal/menu/terminalMenu.ts 's/la
 control "emulator keeps a phantom hyperlink" $terminal/xtermEngine.ts 's/    if (semicolon === -1) {/    if (false) {/' vt $terminal/xtermEngine.test.ts -t "the links in view"
 control "view list not capped" $terminal/xtermEngine.ts 's/.slice(0, VIEW_LINKS)//' vt $terminal/xtermEngine.test.ts -t "the links in view"
 control "hyperlinks not capped" $terminal/xtermEngine.ts 's/hyperlinked.length > HYPERLINKS/false/' vt $terminal/xtermEngine.test.ts -t "the links in view"
-control "alternate screen filter gone" $terminal/xtermEngine.ts 's/hyperlinked.filter((one) => one.alternate === (active.type === .alternate.))/hyperlinked/' vt $terminal/xtermEngine.test.ts -t "the links in view"
+control "alternate screen filter gone" $terminal/xtermEngine.ts 's/one\.alternate === (active\.type === .alternate.),$/true,/' vt $terminal/xtermEngine.test.ts -t "the links in view"
 control "cells counted as characters" $terminal/xtermEngine.ts 's/place(where.row, where.column)/place(where.row, index % cols)/' vt $terminal/xtermEngine.test.ts -t "the links in view"
 control "hover target not capped" $terminal/xtermEngine.ts 's/      if (uri.length <= MAX_TARGET) {\n        linking?.handler.hover/XX/;s/if (uri.length <= MAX_TARGET) {/if (true) {/' vt $terminal/xtermEngine.test.ts -t "the links of a real emulator"
 control "menu names a link by anything but its target" $terminal/menu/terminalMenu.ts 's/label: linkLabel(target),/label: "link",/' vt $terminal/menu

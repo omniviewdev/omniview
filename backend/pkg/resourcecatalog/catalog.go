@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"iter"
+	"maps"
 	"reflect"
 	"slices"
 	"sort"
@@ -32,12 +34,56 @@ type Catalog struct {
 	connections map[connectionSlot]*Snapshot
 	policy      Policy
 	sequence    uint64
+	resolved    Resolved
 }
+
+// Publication is one published resolution of the schema of a representation of a type: the catalog revision and
+// authority it was made under, the type as the catalog describes it now, and what it found. A nil Result.Schema with no
+// Err is a type that has no schema.
+type Publication struct {
+	Key            ConnectionKey
+	Revision       string
+	Provider       string
+	Authority      string
+	Descriptor     resourcev2.ResourceType
+	Representation resourcev2.Representation
+	// Sequence orders the publications of one catalog: a later one has a larger number.
+	Sequence uint64
+	Result   Resolution
+	Err      error
+}
+
+// Resolved is told of each resolution of a representation's schema that is published, and of the same one again, with
+// the same Sequence, each time it answers a later reader. It is called under no lock of the catalog, before any waiter
+// of the resolution has its answer.
+type Resolved func(Publication)
+
+// reclaimStale releases the documents that entries hold, are no longer fresh and are not being read: nothing answers
+// from them again without reading anew.
+func (c *Catalog) reclaimStale() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, s := range c.connections {
+		for _, entries := range []iter.Seq[*Entry]{maps.Values(s.entries), maps.Values(s.aux)} {
+			for e := range entries {
+				if e.held != nil && e.flight == nil && time.Since(e.latestAt) >= Freshness {
+					c.store.release(e.held)
+					e.held, e.outcome = nil, nil
+				}
+			}
+		}
+	}
+}
+
+// OnResolved sets who is told. It is set before the catalog is used.
+func (c *Catalog) OnResolved(resolved Resolved) { c.resolved = resolved }
 
 type connectionSlot struct{ pluginID, connection string }
 
 func NewCatalog(policy Policy) *Catalog {
-	return &Catalog{store: newStore(), connections: map[connectionSlot]*Snapshot{}, policy: policy}
+	c := &Catalog{store: newStore(), connections: map[connectionSlot]*Snapshot{}, policy: policy} //nolint:exhaustruct // The rest is ready as its zero value.
+	c.store.reclaim = c.reclaimStale
+	return c
 }
 
 // ConnectionKey carries authenticated lifecycle identity, not support revisions.
@@ -101,12 +147,14 @@ type Entry struct {
 
 type resolutionFlight struct {
 	version uint64
-	done    chan struct{}
-	cancel  context.CancelFunc
-	stopped <-chan struct{}
-	waiters int
-	result  Resolution
-	err     error
+	// revision is the catalog revision of version.
+	revision string
+	done     chan struct{}
+	cancel   context.CancelFunc
+	stopped  <-chan struct{}
+	waiters  int
+	result   Resolution
+	err      error
 }
 
 type resolutionOutcome struct {
@@ -114,6 +162,8 @@ type resolutionOutcome struct {
 	result   Resolution
 	err      error
 	observed time.Time
+	// publication is what was told of the answer when it was read; its Sequence is zero where nothing was.
+	publication Publication
 }
 
 // Resolution is one coherent target observation. A nil Schema is known absence
@@ -148,7 +198,8 @@ func (c *Catalog) Observe(key ConnectionKey, catalog resourcev2.Catalog) *Snapsh
 			fetches: map[documentKey]*documentFetch{}, documents: map[documentKey]documentAssociation{}}
 		c.connections[slot] = s
 	}
-	if s.revision == catalog.Revision {
+	// A plugin may describe a type otherwise and keep its revision: the targets follow what it says now.
+	if s.revision == catalog.Revision && s.describesLocked(catalog.Types) {
 		return s
 	}
 	descriptors := make(map[string]resourcev2.ResourceType, len(catalog.Types))
@@ -159,7 +210,7 @@ func (c *Catalog) Observe(key ConnectionKey, catalog resourcev2.Catalog) *Snapsh
 		for _, representation := range descriptor.Representations {
 			id := [2]string{typ.Type, representation.ID}
 			e := s.entries[id]
-			if e == nil || !sameTargetContract(e.Descriptor, descriptor) || e.RepresentationRevision != representation.Revision {
+			if e == nil || !SameTargetContract(e.Descriptor, descriptor) || e.RepresentationRevision != representation.Revision {
 				if e != nil {
 					c.retireEntryLocked(e)
 				}
@@ -175,14 +226,28 @@ func (c *Catalog) Observe(key ConnectionKey, catalog resourcev2.Catalog) *Snapsh
 	}
 	for id, e := range s.aux {
 		descriptor, ok := descriptors[e.Type]
-		if !ok || !sameTargetContract(e.Descriptor, descriptor) {
+		if !ok || !SameTargetContract(e.Descriptor, descriptor) {
 			c.retireEntryLocked(e)
 			delete(s.aux, id)
 		}
 	}
+	if s.revision != catalog.Revision {
+		s.version++
+	}
 	s.entries, s.descriptors, s.revision = next, descriptors, catalog.Revision
-	s.version++
 	return s
+}
+
+func (s *Snapshot) describesLocked(types []resourcev2.ResourceType) bool {
+	if len(types) != len(s.descriptors) {
+		return false
+	}
+	for _, typ := range types {
+		if described, ok := s.descriptors[typ.Type]; !ok || !reflect.DeepEqual(described, typ) {
+			return false
+		}
+	}
+	return true
 }
 
 // Schema access has no native operation capability. Identity dimensions and the
@@ -191,7 +256,7 @@ func (c *Catalog) Observe(key ConnectionKey, catalog resourcev2.Catalog) *Snapsh
 // is another backing target, as a changed hint is. A history declaration
 // (ResourceType.History, FactField.Track) says how a type is recorded, not what
 // backs it, so changing one keeps the target.
-func sameTargetContract(a, b resourcev2.ResourceType) bool {
+func SameTargetContract(a, b resourcev2.ResourceType) bool {
 	return a.Type == b.Type && sameDimensions(a.IdentityDimensions, b.IdentityDimensions) &&
 		sameDimensions(a.QueryDimensions, b.QueryDimensions) &&
 		reflect.DeepEqual(a.NativeAuthorityHint, b.NativeAuthorityHint) &&
@@ -290,6 +355,10 @@ func cloneResourceType(t resourcev2.ResourceType) resourcev2.ResourceType {
 		history.WithholdLabelValues = slices.Clone(t.History.WithholdLabelValues)
 		out.History = &history
 	}
+	out.ShortNames = slices.Clone(t.ShortNames)
+	out.Categories = slices.Clone(t.Categories)
+	out.Keywords = slices.Clone(t.Keywords)
+	out.Presentation = t.Presentation.Clone()
 	return out
 }
 
@@ -481,8 +550,8 @@ func (e *Entry) Resolve(ctx context.Context, resolve BindingSource, fetch Docume
 	return e.resolveObservation(ctx, resolve, fetch, false)
 }
 
-// ResolveForView follows catalog revisions. A support-only change preserves the target and other callers' outstanding work,
-// but a view needs a binding resolved under this revision. Failed reads are retryable on the next reader event.
+// ResolveForView is Resolve for a view: a failed read is retried on the next reader event. Both answer only of the
+// catalog revision the target has when they are called, which may mark more than an earlier one did.
 func (e *Entry) ResolveForView(ctx context.Context, resolve BindingSource, fetch DocumentSource) (Resolution, error) {
 	return e.resolveObservation(ctx, resolve, fetch, true)
 }
@@ -499,9 +568,16 @@ retry:
 		return Resolution{}, resetRequired()
 	}
 	version := e.snapshot.version
-	if cached := e.outcome; cached != nil && (!view || cached.version == version && cached.err == nil) && time.Since(cached.observed) < Freshness {
-		result, err := cached.result, cached.err
+	if cached := e.outcome; cached != nil && cached.version == version && (!view || cached.err == nil) && time.Since(cached.observed) < Freshness {
+		result, err, publication := cached.result, cached.err, cached.publication
+		if publication.Sequence != 0 {
+			publication.Descriptor = e.snapshot.descriptors[e.Type]
+		}
 		c.mu.Unlock()
+		// Whoever dropped what it made of this answer makes it again.
+		if publication.Sequence != 0 {
+			c.resolved(publication)
+		}
 		return result, err
 	}
 	flight := e.flight
@@ -509,6 +585,7 @@ retry:
 		workCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		flight = new(resolutionFlight)
 		flight.version, flight.done, flight.cancel, flight.stopped = version, make(chan struct{}), cancel, workCtx.Done()
+		flight.revision = e.snapshot.revision
 		e.flight, e.outcome = flight, nil
 		go e.runResolution(workCtx, flight, resolve, fetch)
 	}
@@ -534,7 +611,7 @@ retry:
 	if !active {
 		return Resolution{}, resetRequired()
 	}
-	if view && flight.version != version {
+	if flight.version != version {
 		// Wait behind the preceding revision, then join or start exactly one new flight. Never label its result with a later revision.
 		goto retry
 	}
@@ -545,12 +622,14 @@ func (e *Entry) runResolution(ctx context.Context, flight *resolutionFlight, res
 	result, err := e.resolve(ctx, resolve, fetch)
 	c := e.snapshot.catalog
 	c.mu.Lock()
+	published := false
 	if !e.active || e.snapshot.retired || e.flight != flight || flight.waiters == 0 || ctx.Err() != nil {
 		if result.Schema != nil {
 			c.store.release(result.Schema.Document)
 		}
 		result, err = Resolution{}, resetRequired()
 	} else {
+		published = true
 		c.sequence++
 		result.Observation = strconv.FormatUint(c.sequence, 10)
 		e.latest = result.Observation
@@ -571,8 +650,19 @@ func (e *Entry) runResolution(ctx context.Context, flight *resolutionFlight, res
 	if e.flight == flight {
 		e.flight = nil
 	}
-	close(flight.done)
+	var publication Publication
+	if published && c.resolved != nil && e.Target.Representation != nil {
+		publication = Publication{Key: e.snapshot.key, Revision: flight.revision, Provider: e.snapshot.provider, Authority: e.authority, Descriptor: e.snapshot.descriptors[e.Type],
+			Representation: *e.Target.Representation, Sequence: c.sequence, Result: result, Err: err}
+		if e.outcome != nil {
+			e.outcome.publication = publication
+		}
+	}
 	c.mu.Unlock()
+	if publication.Sequence != 0 {
+		c.resolved(publication)
+	}
+	close(flight.done)
 	flight.cancel()
 }
 
@@ -637,6 +727,11 @@ func (e *Entry) descriptor() resourcev2.ResourceType {
 	defer c.mu.Unlock()
 	return e.snapshot.descriptors[e.Type]
 }
+
+// Permanent says resolving a schema of the same revision again would fail the same way: what was refused is the binding
+// or its document. Anything else, room that the catalogue or a plugin lacks at the moment among it, can be asked again.
+func Permanent(err error) bool { return err != nil && isDeterministic(err) }
+
 func isDeterministic(err error) bool {
 	var capacity *capacityError
 	if errors.As(err, &capacity) {

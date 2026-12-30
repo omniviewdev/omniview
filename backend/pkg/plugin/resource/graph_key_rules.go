@@ -207,7 +207,7 @@ type graphKeyCatalog struct {
 	contributions map[ingestConnectionKey]keyContribution
 	// configured holds the kinds of the keys that each connection the host records holds from its plugin's own configuration, as they are held by no catalog. configuredRules is what they add to the rules, for each plugin:
 	// one contribution for all its connections, made again whenever configured changes.
-	configured      map[ingestConnectionKey][]string
+	configured      map[ingestConnectionKey]configuredKinds
 	configuredRules map[string]keyContribution
 	// derived is the set of rules that the contributions make now, which the hub reads to join the keys of resources that are live only: it is made under mu whenever a contribution is
 	// given or taken back, and read without any lock.
@@ -215,15 +215,25 @@ type graphKeyCatalog struct {
 
 	// sendMu orders the calls into the sink, so that the set that is in force is the one of the latest call. The call into the sink waits for a file, so it holds no lock but this one, which no
 	// other path takes.
-	sendMu  sync.Mutex
-	sent    []graphhistory.KeyLinkRule
-	sentAny bool
+	sendMu sync.Mutex
+	// accepted is the set that the history took last, nil before it took one: it is written under sendMu and read without any lock.
+	accepted atomic.Pointer[[]graphhistory.KeyLinkRule]
+}
+
+// holds says whether these are the rules in force and the history has accepted them. A history that was given none holds none.
+func (k *graphKeyCatalog) holds(rules []graphhistory.KeyLinkRule) bool {
+	var accepted []graphhistory.KeyLinkRule
+	if last := k.accepted.Load(); last != nil {
+		accepted = *last
+	}
+	inForce := k.rules()
+	return graphhistory.EqualKeyLinkRules(inForce, rules) && graphhistory.EqualKeyLinkRules(accepted, inForce)
 }
 
 func newGraphKeyCatalog(sink graphhistory.Sink, log logging.Logger) *graphKeyCatalog {
 	return &graphKeyCatalog{
-		sink: sink, log: log, mu: sync.Mutex{}, contributions: make(map[ingestConnectionKey]keyContribution), configured: make(map[ingestConnectionKey][]string), configuredRules: make(map[string]keyContribution),
-		derived: atomic.Pointer[[]graphhistory.KeyLinkRule]{}, sendMu: sync.Mutex{}, sent: nil, sentAny: false,
+		sink: sink, log: log, mu: sync.Mutex{}, contributions: make(map[ingestConnectionKey]keyContribution), configured: make(map[ingestConnectionKey]configuredKinds), configuredRules: make(map[string]keyContribution),
+		derived: atomic.Pointer[[]graphhistory.KeyLinkRule]{}, sendMu: sync.Mutex{}, accepted: atomic.Pointer[[]graphhistory.KeyLinkRule]{},
 	}
 }
 
@@ -262,6 +272,37 @@ func (k *graphKeyCatalog) drop(key ingestConnectionKey) {
 	k.derive()
 }
 
+// rulesFor lists the rules that the contributions of the given connections alone make, in the order [graphKeyCatalog.rules] would make them: what their catalogs declare, and the kinds of the keys they
+// have configured. It says nothing of what any other connection holds.
+func (k *graphKeyCatalog) rulesFor(of []access.Key) []graphhistory.KeyLinkRule {
+	keys := make([]ingestConnectionKey, 0, len(of))
+	for _, key := range of {
+		keys = append(keys, ingestConnectionKey{pluginID: key.Plugin, connection: key.Connection})
+	}
+	slices.SortFunc(keys, func(a, b ingestConnectionKey) int {
+		return cmp.Or(cmp.Compare(a.pluginID, b.pluginID), cmp.Compare(a.connection, b.connection))
+	})
+	var contributions []keyContribution
+	configured := make(map[string][]configuredKinds)
+	k.mu.Lock()
+	for _, key := range slices.Compact(keys) {
+		if contribution, ok := k.contributions[key]; ok {
+			contributions = append(contributions, contribution)
+		}
+		if held, ok := k.configured[key]; ok {
+			configured[key.pluginID] = append(configured[key.pluginID], held)
+		}
+	}
+	k.mu.Unlock()
+	for _, plugin := range slices.Sorted(maps.Keys(configured)) {
+		if contribution := configuredKeyContribution(plugin, configured[plugin]); contribution != nil {
+			contributions = append(contributions, *contribution)
+		}
+	}
+	rules, _ := keyRulesOf(contributions)
+	return rules
+}
+
 // declaredKind returns the declaration and owner of a plugin kind, or no owner if it is unknown or ambiguous in this reach.
 func (k *graphKeyCatalog) declaredKind(allowed []access.Key, name string) (link.KindSpec, string) {
 	k.mu.Lock()
@@ -285,24 +326,24 @@ func (k *graphKeyCatalog) declaredKind(allowed []access.Key, name string) (link.
 // replaceConfigured takes the kinds of the keys that the connections of the plugins the topic names hold from their plugins' own configuration, in place of what they held before: all the plugins when the topic
 // is empty, and the one plugin it names otherwise, the others being as they were. A connection that next does not name, or names with no kind, holds none from now on. The rules are made again only when what
 // the connections hold changed.
-func (k *graphKeyCatalog) replaceConfigured(topic string, next map[ingestConnectionKey][]string) {
+func (k *graphKeyCatalog) replaceConfigured(topic string, next map[ingestConnectionKey]configuredKinds) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	held := make(map[ingestConnectionKey][]string, len(k.configured)+len(next))
+	held := make(map[ingestConnectionKey]configuredKinds, len(k.configured)+len(next))
 	for key, kinds := range k.configured {
 		if topic != "" && key.pluginID != topic {
 			held[key] = kinds
 		}
 	}
 	for key, kinds := range next {
-		if (topic == "" || key.pluginID == topic) && len(kinds) != 0 {
+		if (topic == "" || key.pluginID == topic) && !kinds.none() {
 			held[key] = kinds
 		}
 	}
-	if maps.EqualFunc(k.configured, held, slices.Equal[[]string]) {
+	if maps.EqualFunc(k.configured, held, configuredKinds.equal) {
 		return
 	}
-	byPlugin := make(map[string][][]string)
+	byPlugin := make(map[string][]configuredKinds)
 	for key, kinds := range held {
 		byPlugin[key.pluginID] = append(byPlugin[key.pluginID], kinds)
 	}
@@ -330,7 +371,7 @@ func (k *graphKeyCatalog) kinds(allowed []access.Key) []graphquery.KeyKind {
 	if slices.Contains(allowed, access.HostKey()) {
 		for _, key := range allowed {
 			if held, ok := k.configured[ingestConnectionKey{pluginID: key.Plugin, connection: key.Connection}]; ok {
-				visible = append(visible, *configuredKeyContribution(key.Plugin, [][]string{held}))
+				visible = append(visible, *configuredKeyContribution(key.Plugin, []configuredKinds{held}))
 			}
 		}
 	}
@@ -383,13 +424,13 @@ func (k *graphKeyCatalog) send(ctx context.Context) {
 	if rules == nil {
 		rules = []graphhistory.KeyLinkRule{}
 	}
-	if (!k.sentAny && len(rules) == 0) || (k.sentAny && graphhistory.EqualKeyLinkRules(rules, k.sent)) {
+	if last := k.accepted.Load(); (last == nil && len(rules) == 0) || (last != nil && graphhistory.EqualKeyLinkRules(rules, *last)) {
 		return
 	}
 	err := k.sink.SetKeyLinkRules(ctx, rules)
 	switch {
 	case err == nil:
-		k.sent, k.sentAny = rules, true
+		k.accepted.Store(&rules)
 	case ctx.Err() != nil, errors.Is(err, graphhistory.ErrClosed), errors.Is(err, graphhistory.ErrUnavailable):
 	default:
 		k.log.Warnw(ctx, "graph history could not take the rules that join keys", "errorClass", telemetryutil.ErrorClass(err))

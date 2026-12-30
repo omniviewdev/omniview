@@ -1,5 +1,15 @@
-import { place } from './placement';
-import { CLIP_ATTRIBUTE, FULL_ATTRIBUTE, SENSITIVE_ATTRIBUTE, TIP_ATTRIBUTE, TIP_DELAY_ATTRIBUTE, TIP_SHORTCUT_ATTRIBUTE } from './tip';
+import { place, type Side } from './placement';
+import {
+  CLIP_ATTRIBUTE,
+  COVERS_ATTRIBUTE,
+  FULL_ATTRIBUTE,
+  SENSITIVE_ATTRIBUTE,
+  TIP_ATTRIBUTE,
+  TIP_DELAY_ATTRIBUTE,
+  TIP_SHORTCUT_ATTRIBUTE,
+  TIP_SIDE_ATTRIBUTE,
+} from './tip';
+import { keyCaps, keyJoiner, keyboardPlatform } from '../../shared/keys';
 
 /**
  * The delegated tooltip: ONE set of listeners on the document and the window serves every trigger in the application, however many
@@ -32,9 +42,36 @@ export const DELAY_MS = 500;
 /** A pixel is the rounding of a layout, not a move (as `isCut` allows a pixel of text): a trigger this near its place has not moved. */
 const MOVED_PX = 1;
 
-const TRIGGER = `[${TIP_ATTRIBUTE}], [${CLIP_ATTRIBUTE}]`;
+/**
+ * The side the view wants for its tip: one named on the trigger, or on the nearest group that names one (a rail, a column of tools);
+ * else, for a toolbar that runs up and down, the horizontal side away from the window edge it stands against: the pointer travels that
+ * column, and a tip below or above it stands in the path. A named side the host cannot place on is no side. Everything else keeps the default order.
+ */
+function preferredSide(owner: Element, box: Where, viewportWidth: number): Side | undefined {
+  const named = owner.closest(`[${TIP_SIDE_ATTRIBUTE}]`)?.getAttribute(TIP_SIDE_ATTRIBUTE);
+  if (named === 'bottom' || named === 'top' || named === 'right' || named === 'left') {
+    return named;
+  }
+
+  // The bar the trigger stands in decides, by its own orientation: a horizontal bar nested in a vertical one is still a row, and its tips
+  // keep the default order rather than the outer column's side.
+  return owner.closest('[role="toolbar"]')?.getAttribute('aria-orientation') !== 'vertical'
+    ? undefined
+    : box.left + box.width / 2 < viewportWidth / 2
+      ? 'right'
+      : 'left';
+}
+
+const TRIGGER = `[${TIP_ATTRIBUTE}], [${CLIP_ATTRIBUTE}], [${COVERS_ATTRIBUTE}]`;
 const SENSITIVE = `[${SENSITIVE_ATTRIBUTE}]`;
-const WATCHED = [TIP_ATTRIBUTE, FULL_ATTRIBUTE, CLIP_ATTRIBUTE, 'inert', 'aria-expanded', 'popovertarget'];
+const WATCHED = [
+  TIP_ATTRIBUTE,
+  FULL_ATTRIBUTE,
+  CLIP_ATTRIBUTE,
+  'inert',
+  'aria-expanded',
+  'popovertarget',
+];
 
 /** A host is attached once per document: a second one would be a second popup, which is what this exists to prevent. */
 const attached = new WeakSet<Document>();
@@ -48,9 +85,32 @@ type Described = {
 /** Where a trigger is, in the window: what `getBoundingClientRect` says. */
 type Where = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom' | 'width' | 'height'>;
 
+/**
+ * What a tip is placed around: the trigger, and for a row of a menu as wide as all the open menus together, so that a tip beside a submenu does not lie over the menu it came from.
+ */
+function anchorOf(owner: Element, box: Where): Where {
+  if (owner.closest('[data-ov-menu-popup]') === null) {
+    return box;
+  }
+
+  let { left, right } = box;
+  for (const menu of owner.ownerDocument.querySelectorAll('[data-ov-menu-popup]')) {
+    const edges = menu.getBoundingClientRect();
+    left = Math.min(left, edges.left);
+    right = Math.max(right, edges.right);
+  }
+
+  return { left, right, top: box.top, bottom: box.bottom, width: right - left, height: box.height };
+}
+
 /** Whether a trigger is somewhere other than `was`, by more than the rounding of a layout. */
 function moved(was: Where, now: Where): boolean {
-  return Math.abs(now.left - was.left) > MOVED_PX || Math.abs(now.top - was.top) > MOVED_PX || Math.abs(now.width - was.width) > MOVED_PX || Math.abs(now.height - was.height) > MOVED_PX;
+  return (
+    Math.abs(now.left - was.left) > MOVED_PX ||
+    Math.abs(now.top - was.top) > MOVED_PX ||
+    Math.abs(now.width - was.width) > MOVED_PX ||
+    Math.abs(now.height - was.height) > MOVED_PX
+  );
 }
 
 /** `matches()` that answers false for a selector the engine does not know (`:popover-open`, `:focus-visible` in an old one). */
@@ -74,7 +134,10 @@ function clipText(element: Element): string {
     return '';
   }
 
-  const shown = element instanceof HTMLElement && typeof element.innerText === 'string' ? element.innerText : (element.textContent ?? '');
+  const shown =
+    element instanceof HTMLElement && typeof element.innerText === 'string'
+      ? element.innerText
+      : (element.textContent ?? '');
   return shown.replace(/\s+/g, ' ').trim();
 }
 
@@ -87,15 +150,46 @@ function clipText(element: Element): string {
 function isCut(element: Element): boolean {
   const style = getComputedStyle(element);
   const overflow = style.overflowX === '' ? style.overflow : style.overflowX;
-  return /hidden|clip|scroll|auto/.test(overflow) && (element.scrollWidth > element.clientWidth + 1 || element.scrollHeight > element.clientHeight + 1);
+  return (
+    /hidden|clip|scroll|auto/.test(overflow) &&
+    (element.scrollWidth > element.clientWidth + 1 ||
+      element.scrollHeight > element.clientHeight + 1)
+  );
+}
+
+/** A covering row's own tip and then what is cut under it that the tip does not already say. */
+function coveredText(element: Element): string {
+  // A part is said once: only a whole line that is the same is a repeat, never a word that stands inside another.
+  const lines =
+    element
+      .getAttribute(TIP_ATTRIBUTE)
+      ?.split('\n')
+      .map((line) => line.trim()) ?? [];
+  for (const part of element.querySelectorAll('*')) {
+    if (isCut(part)) {
+      const text = clipText(part);
+      if (text !== '' && !lines.includes(text)) {
+        lines.push(text);
+      }
+    }
+  }
+
+  return lines.filter(Boolean).join('\n');
 }
 
 /** What a trigger says, before asking whether it is cut: its own tip wins, else the full text of a clipping element. */
 function candidate(element: Element): Described | null {
+  if (element.hasAttribute(COVERS_ATTRIBUTE)) {
+    const text = coveredText(element);
+    return text === '' ? null : { text, clip: false };
+  }
+
   const own = element.getAttribute(TIP_ATTRIBUTE);
   if (own !== null && own.trim() !== '') {
     const chord = element.getAttribute(TIP_SHORTCUT_ATTRIBUTE)?.trim() ?? '';
-    return chord !== '' && own.endsWith(`\n${chord}`) ? { text: own, clip: false, shortcut: chord } : { text: own, clip: false };
+    return chord !== '' && own.endsWith(`\n${chord}`)
+      ? { text: own, clip: false, shortcut: chord }
+      : { text: own, clip: false };
   }
 
   if (!element.hasAttribute(CLIP_ATTRIBUTE)) {
@@ -130,7 +224,9 @@ export function attachTooltips(host: HTMLElement): () => void {
   }
 
   if (attached.has(doc)) {
-    throw new Error('Mount one TooltipHost per window: another is already attached to this document.');
+    throw new Error(
+      'Mount one TooltipHost per window: another is already attached to this document.',
+    );
   }
 
   if (typeof host.showPopover !== 'function') {
@@ -155,7 +251,8 @@ export function attachTooltips(host: HTMLElement): () => void {
   /** Where the trigger of the shown or waiting tip was when the pointer reached it, or when it took focus: a scroll that leaves it there leaves the tip alone. */
   let reached: Where | null = null;
 
-  const ids = (element: Element) => (element.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
+  const ids = (element: Element) =>
+    (element.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
   const describe = (element: Element) => {
     const list = ids(element);
     if (!list.includes(host.id)) {
@@ -220,7 +317,13 @@ export function attachTooltips(host: HTMLElement): () => void {
   const watch = () => {
     observer ??= new MutationObserver(check);
     // `characterData`: a label edited in place (`text.data = …`) is not a child list change.
-    observer.observe(doc.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: WATCHED });
+    observer.observe(doc.documentElement, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: WATCHED,
+    });
   };
 
   function hide(dismiss = false) {
@@ -249,12 +352,21 @@ export function attachTooltips(host: HTMLElement): () => void {
     observer?.disconnect();
   }
 
-  /** Below, above, right or left of the trigger; the host measures itself first, so the text is already in. */
-  function position(box: Where) {
+  /** Below, above, right or left of the trigger, on the side the view asks for when it has room; the host measures itself first, so the text is already in. */
+  function position(owner: Element, box: Where) {
     host.style.maxHeight = '';
     host.style.left = '0px';
     host.style.top = '0px';
-    const where = place(box, { width: host.offsetWidth, height: host.offsetHeight }, { width: doc.documentElement.clientWidth, height: doc.documentElement.clientHeight });
+    const viewport = {
+      width: doc.documentElement.clientWidth,
+      height: doc.documentElement.clientHeight,
+    };
+    const where = place(
+      anchorOf(owner, box),
+      { width: host.offsetWidth, height: host.offsetHeight },
+      viewport,
+      preferredSide(owner, box, viewport.width),
+    );
     host.style.left = `${where.left}px`;
     host.style.top = `${where.top}px`;
     host.setAttribute('data-placement', where.side);
@@ -288,14 +400,30 @@ export function attachTooltips(host: HTMLElement): () => void {
     if (said.shortcut === undefined) {
       body.textContent = said.text;
     } else {
-      // The name, then the chord as a key on the line after it: what the body holds as text is still the whole tip.
+      // The name, then the chord as keycaps on the line after it: what the body holds as text is still the whole tip.
       const key = doc.createElement('kbd');
       key.setAttribute('data-ov-tip-key', '');
-      key.textContent = said.shortcut;
+      const platform = keyboardPlatform();
+      const between = keyJoiner(said.shortcut, platform);
+      const fragment = doc.createDocumentFragment();
+      keyCaps(said.shortcut, platform).forEach((cap, index) => {
+        if (index > 0 && between !== '') {
+          fragment.append('+');
+        }
+
+        const capElement = doc.createElement('span');
+        capElement.setAttribute('data-ov-key-cap', '');
+        capElement.textContent = cap.glyph;
+        fragment.append(capElement);
+      });
+      key.append(fragment);
       body.replaceChildren(said.text.slice(0, said.text.length - said.shortcut.length), key);
     }
 
-    host.showPopover();
+    if (host.isConnected) {
+      host.showPopover();
+    }
+
     open = true;
     shown = owner;
     shownText = said.text;
@@ -305,7 +433,7 @@ export function attachTooltips(host: HTMLElement): () => void {
     }
 
     reached = box;
-    position(box);
+    position(owner, box);
     watch();
   }
 
@@ -337,13 +465,25 @@ export function attachTooltips(host: HTMLElement): () => void {
   const elementOf = (event: Event) => (event.target instanceof Element ? event.target : null);
   const nodeOf = (target: EventTarget | null) => (target instanceof Node ? target : null);
 
+  /** The trigger a target stands in. Under a covering row, a part that only clips is not one of its own: the row says it with the rest, wherever the pointer rests on it. */
+  const triggerOf = (target: Element): Element | null => {
+    const near = target.closest(TRIGGER);
+    const cover =
+      near === null ||
+      near.hasAttribute(TIP_ATTRIBUTE) ||
+      near.matches('a[href], button, [tabindex]')
+        ? null
+        : near.closest(`[${COVERS_ATTRIBUTE}]`);
+    return cover ?? near;
+  };
+
   const onPointerOver = (event: PointerEvent) => {
     const target = elementOf(event);
     if (event.pointerType === 'touch' || target === null || host.contains(target)) {
       return;
     }
 
-    const owner = target.closest(TRIGGER);
+    const owner = triggerOf(target);
     if (owner !== null) {
       schedule(owner);
     }
@@ -368,8 +508,11 @@ export function attachTooltips(host: HTMLElement): () => void {
       return;
     }
 
-    const owner = target.closest(TRIGGER);
-    if (owner === null || (next !== null && (owner.contains(next) || (owner === shown && host.contains(next))))) {
+    const owner = triggerOf(target);
+    if (
+      owner === null ||
+      (next !== null && (owner.contains(next) || (owner === shown && host.contains(next))))
+    ) {
       return;
     }
 
@@ -398,7 +541,7 @@ export function attachTooltips(host: HTMLElement): () => void {
         return;
       }
 
-      const owner = target.closest(TRIGGER);
+      const owner = triggerOf(target);
       if (owner !== null) {
         show(owner);
       }
@@ -407,7 +550,7 @@ export function attachTooltips(host: HTMLElement): () => void {
 
   const onFocusOut = (event: FocusEvent) => {
     const target = elementOf(event);
-    const owner = target?.closest(TRIGGER) ?? null;
+    const owner = target === null ? null : triggerOf(target);
     const next = nodeOf(event.relatedTarget);
     if (owner === null || (next !== null && owner.contains(next))) {
       return;
@@ -448,7 +591,12 @@ export function attachTooltips(host: HTMLElement): () => void {
    * the same press. Safari reports the Escape that ends an input-method composition as keyCode 229 with isComposing already false.
    */
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229) {
+    if (
+      event.key !== 'Escape' ||
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.keyCode === 229
+    ) {
       return;
     }
 
@@ -467,7 +615,8 @@ export function attachTooltips(host: HTMLElement): () => void {
       return;
     }
 
-    const holds = event.target === doc || (event.target instanceof Element && event.target.contains(active));
+    const holds =
+      event.target === doc || (event.target instanceof Element && event.target.contains(active));
     if (holds && moved(reached, active.getBoundingClientRect())) {
       hide();
     }

@@ -1,0 +1,22 @@
+{
+  "fields": [
+    {
+      "display": "",
+      "labels": [],
+      "name": "time",
+      "type": "time",
+      "unit": "",
+      "values": []
+    },
+    {
+      "display": "",
+      "labels": [],
+      "name": "cpu_usage",
+      "type": "number",
+      "unit": "cores",
+      "values": []
+    }
+  ],
+  "kind": "series",
+  "rows": 0
+}

@@ -1,0 +1,196 @@
+/* The Home page: the list of every connection and, where it has room, a column of parts beside it. It fills the island, and each of the two scrolls by itself. Host composition: every rule sits in ov.shell, above the kit's parts. */
+@layer ov.shell {
+  .home {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+    box-sizing: border-box;
+    min-block-size: 0;
+    min-inline-size: 0;
+    padding-inline: var(--ov-spacing-12);
+  }
+
+  .grid {
+    display: grid;
+    flex: 1 1 auto;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: var(--ov-spacing-12);
+    min-block-size: 0;
+    min-inline-size: 0;
+  }
+
+  /* The least of the list is the one that the page asks for before it draws the column (`parts.tsx`). */
+  .grid[data-aside] {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+
+  .main {
+    display: flex;
+    flex-direction: column;
+    min-block-size: 0;
+    min-inline-size: 0;
+  }
+
+  .list {
+    flex: 1 1 0;
+    min-block-size: 0;
+    min-inline-size: 0;
+  }
+
+  .side {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+    min-block-size: 0;
+    min-inline-size: 0;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    padding-block-end: var(--ov-spacing-12);
+  }
+
+  .side > * {
+    flex: none;
+  }
+
+  /* The field sizes itself for a row (a basis and a floor on the inline axis), so it stands in one. */
+  .search {
+    display: flex;
+    flex: 0 1 280px;
+    min-inline-size: 180px;
+  }
+
+  /* What is said of a connection, and the button that answers it. The words give way, and a row with a button is as tall as the others. */
+  .details {
+    block-size: var(--ov-spacing-20);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  /* The word of an environment, on the middle of its row. */
+  .mark {
+    display: flex;
+    align-items: center;
+  }
+
+  /* The state beside a name of Recent: the name gives way to it. */
+  .whole {
+    flex: none;
+  }
+
+  .star {
+    display: inline-flex;
+    flex: none;
+    color: var(--ov-fg-muted);
+  }
+
+  /* What was lost, and the person's word beside it. */
+  .ask {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ov-spacing-12);
+    padding: var(--ov-spacing-8) var(--ov-spacing-12);
+  }
+
+  .notes {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    padding: 0 var(--ov-spacing-12) var(--ov-spacing-12);
+  }
+
+  /* A row is one native button and paints its own hover; its focus ring is drawn inside it, as the mock's row button draws it. The mock's row (`.listrow__main`): the row height at the least, the row padding above and below and 12 px
+     beside the content, 8 px between its parts, the control radius. It takes the page's type, as its words do, so the line of a plugin's name and state is one line of it. */
+  .row {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    box-sizing: border-box;
+    inline-size: 100%;
+    min-inline-size: 0;
+    min-block-size: var(--ov-row-height);
+    margin: 0;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the row padding is the density token (4 px, 3 px compact), as the mock's `padding: var(--int-row-pad) 12px` has it, not a step of the spacing scale */
+    padding: var(--ov-row-pad) var(--ov-spacing-12);
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background-color: transparent;
+    color: var(--ov-fg);
+    font: inherit;
+    text-align: start;
+    cursor: default;
+  }
+
+  /* A row with a button beside it: the row gives way, the button stays whole. */
+  .signIn {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    padding-inline-end: var(--ov-spacing-12);
+  }
+
+  /* The last thing on a row goes to the end: the chevron of a plugin, the state of a connection. */
+  .row > :last-child {
+    margin-inline-start: auto;
+  }
+
+  .row[data-home-part='plugin'] > :last-child {
+    color: var(--ov-icon-chevron);
+  }
+
+  .row:hover {
+    background-color: var(--ov-hover-row);
+  }
+
+  .row:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
+  /* A connection's text: its name, and under it, when there is one, the plugin's text or why the last start failed. The state stays whole at the end, so the text is what gives way. */
+  .text {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-inline-size: 0;
+  }
+
+  /* The name and the word of its environment: the word stays whole, and the name gives way. */
+  .name {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .name > [data-home-part='mark'] {
+    flex: none;
+  }
+
+  .line {
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* A word for assistive technology that draws nothing: the mock's `.visually-hidden` (base.css 1592), as the kit's table keeps it. */
+  .said {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the visually hidden box takes its own pixel back (the mock's rule) */
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+}

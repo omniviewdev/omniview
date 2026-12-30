@@ -14,7 +14,7 @@ Facts that back these answers are in [BASELINE.md](BASELINE.md). Source document
 
 | # | Decision | What it means for checks |
 | --- | --- | --- |
-| 1 | Host ids: host actions and tools use `omniview/<area>.<verb>.v1`, MCP names `omniview_<area>_<verb>`; the `@host/` prefix is deleted in action P9 | The checks and problems host actions are `omniview/checks.<verb>.v1` and `omniview/problems.<verb>.v1` (C4, C8). This is checks open question 21 (D1) |
+| 1 | Host ids: host actions and tools use `omniview/<area>.<verb>.v1`, MCP names `omniview_<area>_<verb>`; the old host prefix is deleted in action P9 (done in P9 PR 4: the delete is `omniview/resource.delete.v1`) | The checks and problems host actions are `omniview/checks.<verb>.v1` and `omniview/problems.<verb>.v1` (C4, C8). This is checks open question 21 (D1) |
 | 2 | One caller type: `invocation.Principal` with six kinds, done once in graph G1 | There is no checks caller kind. A run carries the Principal that started it; background evaluation uses the `host` kind (checks open question 21, D2) |
 | 3 | One `ov` CLI | `ov plugin pack` writes the computed `uses` facts that packs carry in place of version ranges |
 | 4 | `pkg/v1/tools` is deleted, not kept | Nothing in checks builds on it |
@@ -201,19 +201,19 @@ What the findings store of `backend/pkg/checks` does (`findings.go`, `coverage.g
 
 ## C2, the engine (PR 4)
 
-What the engine of `backend/pkg/checks` (`engine.go`, `pass.go`, `scheduler.go`, `index.go`, `quarantine.go` and the in-memory ports of `memports`) does where the checks plan and the C2 brief leave it open. Each row says what the engine does and why. The rows are numbered R-1 to R-17 so that they do not collide with the brief's C2-1 to C2-16, with E1 to E14 or with S-1 to S-11. The numbers are measured as BASELINE.md says ("C2 measurements"): local approximation, 2-CPU container on Apple arm64, median of 5.
+What the engine of `backend/pkg/checks` (`engine.go`, `pass.go`, `scheduler.go`, `index.go`, `quarantine.go` and the in-memory ports of `memports`) does where the checks plan and the C2 brief leave it open. Each row says what the engine does and why. The rows are numbered R-1 to R-18 so that they do not collide with the brief's C2-1 to C2-16, with E1 to E14 or with S-1 to S-11. The numbers are measured as BASELINE.md says ("C2 measurements"): local approximation, 2-CPU container on Apple arm64, median of 5.
 
 | # | Question | Decision, with the reason |
 | --- | --- | --- |
 | R-1 | Who judges an object that the adapter feeds, and what does the adapter's call do? | The goroutine that made the call judges it, and the call returns when the engine has recorded what it found. The adapter lends the objects for the call (PR 3a: the engine keeps no fact and no body after the call returns), so a queue of objects would keep them, and a queue of copies would hold what the 64 MiB row does not have room for. Blocking gives three things for nothing: events of one type apply in the order they were delivered, because the adapter cannot deliver the next before the last returns; a slow engine slows its source and not its memory; and the engine starts no goroutine for an event, so none is left at rest and the incremental path has no handoff (one changed object, one check: p95 1.8 µs). What the adapter must not do is hold a lock that reading an object takes while it calls the engine: `InputSink` says so |
-| R-2 | What is a worker, and what is a turn? | A permit, not a goroutine. The engine holds `Options.Workers` permits (half the cores, at least 1 and at most 4), each with the buffers of one evaluation and one binding. A turn is one holding of a permit for at most 4,096 evaluations (and 4,096 subjects, so that a list of subjects nothing asks to judge does not hold one for long), then the permit goes to whoever waits: the waiters of events before the waiters of background work, and within a class round robin across connections, the waiters of one connection in the order they came. A connection with 20 objects to judge waits at most one turn of another's list: a test holds the worker through the first turn of a list of 20 and shows a list of 4 on another connection done by the 8th evaluation of 24. 4,096 stays: 411, 388 and 399 ms for the full pass at turns of 1,024, 4,096 and 16,384 (BASELINE idea 6) |
+| R-2 | What is a worker, and what is a turn? | A permit, not a goroutine. The engine holds `Options.Workers` permits (half the cores, at least 1 and at most 4), each with the buffers of one evaluation and one binding. A turn is one holding of a permit for at most 4,096 evaluations, each part of a check with `each` counting as one (a subject with a list of 256 parts is 256, so that what a turn holds, and what the store takes in one hold of its lock, does not depend on the lists of the subjects), and 4,096 subjects, so that a list of subjects nothing asks to judge does not hold one for long, then the permit goes to whoever waits: the waiters of events before the waiters of background work, and within a class round robin across connections, the waiters of one connection in the order they came. A connection with 20 objects to judge waits at most one turn of another's list: a test holds the worker through the first turn of a list of 20 and shows a list of 4 on another connection done by the 8th evaluation of 24. 4,096 stays: 411, 388 and 399 ms for the full pass at turns of 1,024, 4,096 and 16,384 (BASELINE idea 6) |
 | R-3 | What does the engine ask of the adapter beyond watching? | `Subjects` (the objects of a type as they are now, in batches that the adapter picks, lent for the visit) and `Schema` (the CEL declarations of the bodies of a type: nil for none, an error for not available). A check that turned on, a parameter that changed, a step of a clock and a new revision of a schema judge the objects again for a reason that is not their change, and the engine holds no object to judge: it asks. The alternative, asking the adapter to send the list again, would need the engine to judge an object that did not change, which the table says to skip |
 | R-4 | What does the engine keep of an object, and how does a scan avoid undoing a change? | The digest of its key (128 bits from two hashes with seeds of their own), the version of its facts, the digest of its body revision, the number of the list that last named it and the epoch of its last judged change: 40 bytes in a map, and no key, fact or body. 100,000 subjects and the 200 compiled checks of the benchmark hold 10.9 MiB with no finding and 13.8 MiB with 5,070 (114 and 145 bytes for each subject), about a fifth of the 64 MiB row. A scan, which reads the adapter and not an event, judges an object only if the table holds the same version and body revision: an object that changed after the scan listed it is left to the change. An event judges the checks that exist when it takes the lock of the type, so that a result worked out from an older state of an object is never recorded after a newer one. A check that is turned off, replaced or quarantined waits for the turns that are recording what they found, so that none of them records a result of it after its findings were withdrawn or marked |
 | R-5 | Which checks judge an object again? | The ones that read what changed. A new version of the facts: the checks that read a fact. A new body revision: the checks that need the body. A check that reads neither is judged when the object is new and when it is scanned, because nothing about the object can change what it says. A new object: every check. A check that is newer than the last change of the object that was judged (the connection counts an epoch each time a check is made, or is asked to judge every object again) also judges the object at its next change, whatever the change is: the scan that lists the objects for a new check skips an object that changed after the listing, so without this the check would never judge it. The fuzz test found this one, with a new severity that a body check never applied to an object whose facts changed. The checks of a type are the ones whose target covers it, and a type with no check that is on is not observed |
 | R-6 | What does a relist do? (BASELINE idea 7) | `Reset` marks the findings of the type stale (cause `relist`) and the next `Snapshot` is the pass that settles them. It judges the objects that are new or changed, and the unchanged ones that have a finding with the relist mark, which is the only way to confirm a finding: an evaluation. Every other object is left as it is. What the list does not name is gone, after the whole list was judged, and a part of a list resolves nothing. 1% of 50,000 objects changed makes 13,800 evaluations of the 1,000,000 of a full pass (24 ms), because the work is the changes and the open findings, not the population. A `Snapshot` with no `Reset` before it is the same diff with no stale marks, and a type that is listed for the first time starts its coverage over |
 | R-7 | How is a pass budgeted? | In CEL cost units, never in time: a check may spend `PassBudget` = 1,000 units for each subject a pass covers on average, so one heavy subject among light ones does not stop it, and a check that spends the whole budget skips the rest of the pass, which coverage counts. A pass is a list or a scan; a batch of events is held to the limit of one evaluation only, as the brief says. **Calibration.** A unit costs 103 ns on a light predicate (8 units, 826 ns) and 47.9 ns on a heavy one (99,378 units, 4.76 ms), in the 2-CPU container (a quieter run measured 78.6 and 42.1 ns). The plan's 50 ms for each 1,000 subjects is 50 µs for a subject, which is 484 to 1,187 units across those figures: 1,000 is the round number inside. The cost of a light predicate is mostly the fixed cost of an evaluation, so the heavy figure is the one the budget is about, and 1,000 units are 42 to 48 µs there |
-| R-8 | What is a breach, and when does a check stop? | An evaluation that a limit stopped (the cost limit, the memory limit, an `each` list longer than 256) is one breach, and so is a pass that ended over its budget with no such stop: a stop that took the budget with it is one breach and not two. Three in 10 minutes of the injected clock quarantine the check on that connection. The breaches of a pass are counted when the pass ends, and those of a batch of events when it ends, so every object of a pass is judged by the check before it stops, and the findings do not depend on the order. A check that holds more than 5,000 findings on a connection is stopped at the end of the turn that passed it: a check can pass the cap by the findings of one turn (5,120 with turns of 1,024). A quarantined check keeps its findings, stale (`over-budget`), and `Reenable` judges its objects again; a check that is still over the cap or the budget is stopped again |
-| R-9 | What does loading a pack again do to what runs? | A check that is the same as the one the plugin had is that one, with its compiled programs, so a plugin that loads its pack again changes nothing: no evaluation. A check that changed is a new run: it is judged again on the objects the engine knows, its breaches are forgotten and its quarantine ends. A new major version withdraws the findings of the old one (other fingerprints), and a check that is gone, or that is turned off, withdraws its findings |
+| R-8 | What is a breach, and when does a check stop? | An evaluation that a limit stopped (the cost limit, the memory limit, an `each` list longer than 256) is one breach, and so is a pass that ended over its budget with no such stop: a stop that took the budget with it is one breach and not two. Three in 10 minutes of the injected clock quarantine the check on that connection. The breaches of a pass are counted when the pass ends, and those of a batch of events when it ends, so every object of a pass is judged by the check before it stops, and the findings do not depend on the order. A check that holds more than 5,000 findings on a connection is stopped at the end of the turn that passed it: a check can pass the cap by the findings of one turn (5,120 with turns of 1,024, and the same for a check with parts, which count in the turn: R-2). The findings of the checks of one plugin together are bounded as well: R-18. A quarantined check keeps its findings, stale (`over-budget`), and `Reenable` judges its objects again; a check that is still over the cap or the budget is stopped again |
+| R-9 | What does loading a pack again do to what runs? | A check that is the same as the one the plugin had is that one, with its compiled programs, so a plugin that loads its pack again changes nothing: no evaluation. A check that changed is a new run: it is judged again on the objects the engine knows, its breaches are forgotten and its quarantine ends. A new major version withdraws the findings of the old one (other fingerprints), and a check that is gone, or that is turned off, withdraws its findings. A run that is replaced or turned off stops first and the engine then waits for the turns that are under way, which judge no further object with it: turning a plugin off waits for the evaluation a turn is in, with the locks of the plugin manager held, and not for the rest of the turn |
 | R-10 | What wakes the engine? | One timer at a time, on the injected clock, for the earliest of the end of the next suppression and the next step of any check that reads the clock. A timer that fires does what is due, and arms the next; nothing is armed when nothing is due, and no goroutine runs at rest (the test counts goroutines before and after 60 seconds). A step that the engine slept through is one tick, judged at the time it wakes: `now` is the clock rounded down, so the judgments of every missed step are the one that a fresh engine would make. A tick judges the clock checks of that step on the objects the engine knows, as a pass over each type |
 | R-11 | How are the settings read? | `Check(connection, info)` for each check of the connection's provider, `Suppressions(connection)` and `Watch`. A change is told by a call that returns at once, and a goroutine reads the settings, one connection at a time, so a settings store that calls from under its lock is safe and a burst of changes is one read. An error leaves the run a check had, and a check that never had one is not run; a parameter value that does not bind does the same. A severity that `check.ValidSeverity` refuses is not applied. The defaults of the host (stable on, incubating off, sandbox in developer mode) are the answer of the port, which `memports.Settings` follows |
 | R-12 | What does `Evaluate` do? | It judges one subject now with every check that runs on its connection and targets its type, records it like any evaluation, and returns the evaluations. It does not touch the table: the adapter's next event for the object judges it as any other. The connection must be observed |
@@ -222,3 +222,230 @@ What the engine of `backend/pkg/checks` (`engine.go`, `pass.go`, `scheduler.go`,
 | R-15 | Why did two workers give 1.57 times one? (BASELINE idea 5) | Measured at one and two workers only, the container has two CPUs: 609 and 388 ms for 50,000 objects, 1,253 and 820 ms for 100,000, 859 and 528 ms with the prefilter off. The C0 stand-in gave 1.5 times. The engine makes 9.07 allocations and 303 bytes for each evaluation with the prefilter and 13.6 and 441 without, and the collector shares the two CPUs with the workers: allocation is still the likely limit [INFERENCE: no `GOGC=off` run was made]. The passes of different types run on different workers; the passes over one type are sequential, so that a budget that stops a check does so at the same object for any number of workers |
 | R-16 | What does the engine tell about itself? | `Evaluations` (judgments made, whether or not CEL ran), `Prefiltered` (of those, decided by an anchor) and `Stats` (the store's counts and the depth of the queue in front of the sink, which is 0 once the sink has been told: BenchmarkMemory reports it). They are what the idle test and the benchmarks read; nothing polls them. `Flush` waits for the scans and settings reads that are running and for the sink |
 | R-17 | In what order does `Close` stop? | It marks the engine closed, which ends every wait for a worker and every timer; stops the settings watch and the adapters; waits for the calls and scans that are inside; and then closes the store, so the sink hears everything that was recorded. Nothing runs afterwards, which the tests check by running the engine in a bubble of `testing/synctest`, where a goroutine left behind fails the test |
+| R-18 | What may one plugin make the store hold? | At most `MaxPluginFindings` (20,000: the cap of four checks) live findings on one connection, for the checks of one owner, a plugin or `user`. A plugin names as many objects as it likes, every check it ships can fire on each of them, and a check with `each` on each of 256 parts of each. Resolved findings take none of this room (changed in C3: with it, a source that makes and deletes objects stopped honest checks). They have their own bound: at most `MaxResolved` (2,000) of a connection, the one resolved longest ago dropped first, never longer than `Retention`, and without their evidence. The store refuses the finding that would become live past the bound, a new one or a resolved one that fires again (it confirms what is live, which takes no room) and notes the plugin; the engine takes the note after the turn (`Store.Refused`) and quarantines every check of the plugin on the connection, with the cause `budget`: which of them to stop would be arbitrary, and a half of their findings would say nothing true. Their findings stay, stale (`over-budget`), until `Reenable` or until the connection goes; a check that is turned back on while the store is still full is stopped again at its next turn that fires. `Options.PluginFindings` sets another bound, as `Options.Turn` does another turn, for tests. The plugin manager admits at most 256 checks of a plugin across its packs (a pack that would pass it is refused whole, as one that does not parse is), so that the checks that judge one subject are bounded too |
+
+## S9: the binding port
+
+| # | Question | Decision, with the reason |
+| --- | --- | --- |
+| S9-1 | Who adds the port that answers bindings? | S9 adds `checks.Bindings` and C7 adds its four kinds behind the same one: one port. `Kinds()` decides what loads. With no port, or a kind it does not name, the check is refused as before. The host passes one that answers `metric` and `events` |
+| - | When is a binding read? | The engine holds its turn lock and its type lock while it evaluates, so the port answers from memory and calls nothing. It never asks on its own: `Reads` says what the running checks ask for, the adapter fetches it, and `Rejudge` judges the named checks again as background work |
+| - | How does the adapter hear that `Reads` changed? | `Changed(connection)`: the runs of the connection changed, one was quarantined or let go, a type was first seen or withdrawn, its facts changed or its objects turned out to be sensitive, or the connection was forgotten. Without the first sight of a type an adapter that started before the objects arrived would read nothing until its next round. A change of a plugin's credential bindings is not one of them: the signals hub hears of that |
+| - | What does `Reads` leave out? | What no evaluation would ask: a quarantined check, a type whose facts refuse the check, a type with sensitive objects for a check whose target is a pattern, and a binding that cannot be read whatever the subject is. An adapter's budget is not spent on them |
+| - | What judges an object with a binding again? | A new version of it, as for a check that reads a fact: another object under the same key may have another answer |
+| - | What if a person's window is over the most a binding may look back? | It is refused when it is saved: who saves params asks `Engine.ValidateParams` first, which holds them to the loaded declaration and says why in words. Nothing saves params yet; C4's settings screen is the first. The engine still does not take a stored window that is too long, as for a value that does not bind (R-11): every evaluation would be over budget and three would quarantine the check |
+| - | What is a binding that cannot be answered? | An unknown with its reason: a live finding goes stale and is never resolved. `over-budget` counts as a breach of the check, so an adapter uses it only for a limit the check itself passed |
+| S9-2 | As whom are background reads made? | As the host (checks question 19) |
+| S9-3 | Which connections does the host read? | Only connected ones, through one wrapper on the hub's policy, which the hub asks on every path: a second rule in the check code would miss extra sources. The host's own connection of a built-in source counts while its plugin serves signals |
+| S9-4 | How are values read? **(overrule)** | In rounds of plain reads, not as interests of the poller: every round is computed from scratch, and no standing share of its interests is held |
+| S9-5 | How often? | A round every 60 s. A check has no cadence of its own. A signal whose `MinInterval` is longer is read that seldom |
+| S9-6 | How old may a value be? **(overrule)** | A read, and the last sample of a window, two cadences; the sample of a current value three, as a source may date it at the start of its period. One missed round must not flap |
+| S9-7 | What may checks take of the hub? **(overrule)** | At most 48 reads of values a round (12,288 subjects), 2 calls in flight and 1 read start a second. The hub starts at most 4 calls a second for everyone |
+| S9-8 | What happens past the budget? | The first subjects by key are read and the rest are named `over-limit`. A large cluster is checked in part, not refused |
+| S9-9 | May a signal read answer `over-budget`? | No. The engine counts it as a breach, and one noisy object would quarantine the check |
+| S9-10 | Where do events come from? | One live session for each events signal of a connection: a rows read is of one subject |
+| S9-11 | What is a list of events that may have gaps? | Unknown. A clear from a partial list is not proven |
+| S9-12 | What does a check read of an event's text? | The message and the reason redacted, then cut to 4 KiB. A finding keeps and shows them |
+| S9-13 | Is a saved extra source used by checks? **(overrule)** | When it is connected. A person said that reads of this connection may also be answered by that provider |
+| S9-14 | Is there a new setting? **(overrule)** | No. "Run checks in the background", off for a connection and off for a check cover signal reads |
+| S9-15 | What is kept on disk? | Nothing: readings and events are read again after a restart |
+| - | When is a list of events dated? | A judgement of a check of events alone rests on the last round that found its list whole, and is unproven before one. A list that a session's report makes whole brings the next round forward, to no sooner than 10 s after the last, and so does a retirement that names a saved source that was away |
+| - | When may a saved source be left out of a list? | While it is connected, one whose plugin serves no signals: it has none to report. While it is away, only one whose catalog was seen in this run, while it was connected both when the round was planned and when it answered, described whole, with no live events signal, selected or alternative. Any other source that is away is waited for, whether it was never seen, its description failed or its plugin served no signals: its silence clears nothing |
+
+### Limits
+
+- A round reads values of 12,288 subjects, over every connection.
+- At most 32 sessions of events at once, and 4 events signals for a connection.
+- A connection keeps 10,000 events or 16 MiB of them, for an hour. A list whose window reaches a dropped event is unknown.
+- A list of more than 256 events for one object is unknown.
+- The count of an event is the source's own total.
+- `rate` is the slope between the first and the last point of the window. It does not correct for a counter that started again, and says nothing where the last point is under the first.
+- `min`, `max` and `avg` see a grid of at most 32 points.
+- An extra source reaches a check only where a person saved it for the connection and it is connected.
+
+## C3: checks on every connection
+
+The rows C3-1 to C3-16 are the phase's decisions. The ones after them were decided while it was built. Those marked **(overrule)** are the ones a person may want to change.
+
+| # | Decision | Reason |
+| --- | --- | --- |
+| C3-1 | The engine has its own followers. The input the graph history lent it is gone **(overrule)** | Checks must run without history, on types with no relationship. Two inputs would be two sets of findings |
+| C3-2 | Background checks run as the host on connected connections | Plan question 19 |
+| C3-3 | Checking is on by default for every connected connection; one core setting turns it off **(overrule)** | Plan question 3. One switch must exist before the per-connection switches of C4 |
+| C3-4 | A check runs on its own plugin's connections, and on another plugin's only for the types that plugin lends to it, and only over what that plugin's and the person's checks already read: it opens no source of its own (XT5) | Plugins may share a provider name, so a name alone reads nothing |
+| C3-5 | A type with no source of updates is not checked | A one-time list cannot be confirmed or resolved later |
+| C3-6 | A wildcard never reads a sensitive type **(overrule)** | A background read of secrets should be asked for by name |
+| C3-7 | Checks have no session limit of their own: a `*` check opens one session for each type it matches **(overrule)** | Background reads have an allowance of their own, so they take nothing from windows. PR 4 dropped the limit of 32 and the order of types |
+| C3-8 | A partial listing is judged for what it names, and nothing resolves because it is not named: such a finding is stale until a whole list. A member that the source says was removed resolves as ever **(overrule)** | A credential that lists part of a type proves what it lists and nothing of the rest |
+| C3-9 | Sensitive values are replaced before evaluation, not filtered after | Evidence cannot be traced to the field it came from |
+| C3-10 | No full schema, no body | Without it the host cannot know what is sensitive |
+| C3-11 | A clock steps at most once a minute **(overrule)** | A 1 s clock on 50,000 objects never rests. A floor slows a check and refuses nothing |
+| C3-12 | Resolved findings have their own cap of 2,000, no evidence, and are outside the plugin budget | Counted there, churn stopped honest checks |
+| C3-13 | A stopped connection keeps nothing | It holds no subject to confirm. C9 records history |
+| C3-14 | Settings that cannot be read mean off | Narrow is the safe side for a background read |
+| C3-15 | The event carries a revision only | No ordering bookkeeping, no values on the event bus |
+| C3-16 | No window write method and no export | Writes are confirmed host actions (C4). Export belongs to C9 |
+| C3-17 | A body is read when every constraint the schema leaves unenforced can only narrow its values: `x-kubernetes-list-type`, `x-kubernetes-unions`, `x-kubernetes-validations` | The Pod schema a cluster serves is validated in part, so C3-10 as written read no Pod. These name, type and place nothing |
+| C3-18 | A null member that the schema refuses is read as absent; a required one stays a refusal | Servers write one for a member that is not set |
+| C3-19 | A type that withholds label values has no body (`withheld-labels`) | The label can be read in the body, and no host knows where |
+| C3-20 | A schema is kept only once what it hides is withdrawn. Only a permanent refusal (`resourcecatalog.Permanent`) stops it being asked for, and withdraws | A withdrawal that was skipped is made by whoever takes the schema next |
+| C3-21 | Under a floor, a clock that would step less than a floor after it starts waits for the boundary after. A changed object is judged at once | What starts a clock has just judged |
+| C3-22 | A page of a browser is told no parameter values and no counts of evaluations or firings | The audit gateway serves a page of a browser, and the host cannot tell it from another |
+| C3-23 | A cursor holds a long subject key as its hash and its start; a page also ends at 1 MiB | A key has no useful bound, and a cursor the service refuses hides every later finding |
+
+### Limits
+
+- A type that is polled is not checked.
+- A listing that is not whole is not checked.
+- The checks follow at most 48 types of a connection, as the history does: those that a check names first, then those that a pattern selects, by name. The others say `over-limit`.
+- A type over a host limit (`over-limit`) is read again at the next reconnect, catalog revision, pack change or settings change.
+- Resolved history ends with the connection.
+- A pack with more than 256 checks for a plugin is refused whole.
+- A body field that a check misspells is not found when the pack loads, where the type has no schema or an open one, which every Kubernetes type has.
+- A null member declared only inside `anyOf` or `oneOf` keeps its null, so that body is refused.
+
+## C1: the check SDK
+
+C1 moved the pack format, the validator, the CEL profile and the evaluator into `plugin-sdk`, and added `checktest` and the sample pack. The C1 brief numbered its decisions C1-1 to C1-14. Joshua answered its six open questions on Dec 22; those rows are **Decided**. The others are **Proposed**.
+
+| # | Question | Answer | Mark |
+| --- | --- | --- | --- |
+| C1-1 | Where does the evaluator live? | In the SDK: `pkg/celprofile` and `pkg/check/eval`. The host engine keeps the index, passes, scheduler, findings, coverage, quarantine, sink and ports. `pkg/check` holds no CEL | Decided (question 1) |
+| C1-2 | How are the rules split? | `check.Validate` holds every rule that needs no CEL; `eval.Compile` runs it first and adds the CEL rules. `check.Issue` replaces the host's `LoadError`. Every issue is returned, in pack, check and field order, capped at 64 and a count of the rest | Proposed |
+| C1-3 | The cel-go fork for plugin authors | `checktest.Run` refuses to run without the fork and prints the `replace` line. Go does not inherit a dependency's `replace`, so a plugin adds it to its own `go.mod` | Decided (question 2) |
+| C1-4 | How does `checktest` type `self.body`? | As `dyn`. A host finds a misspelt body field only where it compiles with the schema of the body; for a type without one, and in the graph today, it is not found at load | Decided (question 3) |
+| C1-5 | Binding declarations and value shapes | `related` (at most 3 hops, 250 nodes), `history` (at most 1,000 versions), `metric` (window at most 1 h), `events` (at most 1 h and 256 events), `findings`, `detector`, with the values of `eval.BindingValue`. S9 and C7 produce them | Proposed |
+| C1-6 | Detectors | All of it moves to C7. C1 defines the `detector` binding and lets `checktest` give fixture values | Decided (question 4) |
+| C1-7 | Typed facts (`host/check-facts@1`) | `self.facts` is typed by the resource type: the host facts and `ResourceType.Facts`. A fact the type does not declare is a compile issue for that type: the check is skipped there and coverage names the fact once. A declared fact that a subject lacks stays `missing` | Decided (question 6) |
+| C1-8 | `uses` vocabulary | `host/check-pack@1`, `host/check-facts@1` and `host/action@1`, computed by `eval.Uses`, never stored in a pack | Proposed |
+| C1-9 | What may a fix call? | A plugin action, or a host action `omniview/<area>.<verb>.v<major>` | Decided (question 5) |
+| C1-10 | Bounds `Validate` adds | The check id is `<owner>/<name>` of at most 128 bytes, the name `^[a-z0-9][a-z0-9.-]*$`; the version at most 32 bytes; a fix id a plain name of at most 128 bytes. These are the bounds of the action journal (`graphhistory.ActionOrigin`), so a valid pack makes no origin it refuses. Title 1 to 128 bytes, description at most 2,048, message at most 512, class at most 128 | Proposed |
+| C1-11 | `explains`, `same_as`, levels | An `explains` class matches a check of the set; `same_as` may name any well-formed class. No cause cycle, and no check reads the findings of a check that reads findings | Proposed |
+| C1-12 | Fixture format | One YAML document a fixture: types, `now`, params, subjects, expectations. The subject key is `check.DurableSubjectKey`, so fingerprints are stable | Proposed |
+| C1-13 | Where do pack limits live? | `check.MaxPackBytes`, `MaxChecksPerPack`, `MaxPackDepth`, `MaxPackChildren` | Proposed |
+| C1-14 | Where do the sample pack's checks point? | At the neutral provider `example`, with the types declared in the fixtures | Proposed |
+
+### Where the SDK differs from the host engine of C2
+
+| Rule | What it is now |
+| --- | --- |
+| A check with `bind` | Refused by the host at load, `unsupported binding kind <kind>`, for each kind that the engine's port does not answer (S9, the binding port). It holds no id. The SDK compiles it |
+| Checks owned by `user` in a plugin's packs | The host's rule is kept: it compiles them with owner `user`. The SDK's rule is that the owner of an id is the caller's owner. The plugin reader refuses them |
+| Format rules (C1-9 to C1-11) and pack bounds | Refuse at load. A rule that is newer than the member it holds is advice (`AuthorOnly`): the check of an installed plugin loads |
+| Pack decode | A null param, a binding of no one kind, an integer written with a fraction and `rollback.none` written as `yes`, `on`, `off` or `n` are refused |
+| CEL library | The profile and `ToCEL` refuse to run without the cel-go fork. `celprofile.ProgramOptions` returns an error |
+| Issue text | No free text of the pack. A fact name that fits the grammar of a name may be quoted; a name of a map the pack chose is `*`, a check with an ill-formed id is its position, and a CEL problem is a fixed sentence with its position |
+| `self` | Read only as `self.facts` or `self.body` |
+| Params | Integers are exact when an int64 holds them; other numbers are read as before. Override errors hold no text. `Params` belong to the check that bound them. More overrides than params, or one over 1 MiB, is refused unread |
+| Undeclared fact | Refuses the check for the type, including `has(self.facts.x) ? self.facts.x : true`, which fired before. A fix that reads one is disabled. A declared fact used as another kind is advice only |
+| Fix and rollback params | Compiled. A broken one disables its fix and is advice |
+| What a fix may read | The host offers a fix only when what its params read is told and none of it may be a secret. **A param that reads a binding other than a metric is never offered**: related objects, history, events and findings are text of their own that the host does not look through. Also withheld: a name the walk cannot follow; a secret name in a path or a fact name; a member name that stands for `*`; a member whose name ends in `name`, `key` or `type` (in any case) and holds a secret name, on an object of 3 members or fewer, or one of which a member ending in `value`, `values`, `valueFrom`, `val`, `data`, `content`, `contents`, `default`, `current`, `text`, `string`, `literal`, `secret`, `payload` or `body` (as a word of its own: `stringData`, not `metadata`) is read (read whole, or under a key the walk cannot name: has one); where such a value is read, any one-word text beside it that is a secret name, whatever its member is called; a list that holds a one-word secret name (a path, and a flag with `=`, do not count); anything read (a fact too) that holds a secret name, or that redaction would change, also inside a JSON document or base64 in a string (two deep at most; a document that cannot be decoded is withheld); and a walk over 10,000 values or 1 MiB of strings. A fact that the object does not have reads as nothing. The one exception: `metadata.name` of the object itself does not guard the other members of `metadata`, when a path goes through it and it has no `value`. Read a narrow field rather than a whole `spec` |
+| What a fix may read: the accepted limits | A value whose name stands somewhere else, in a neighbouring object or in a parallel list (`names[i]` beside `values[i]`), is not recognised as a secret by its name. Nor is one in an object of 4 or more members that sits under a member of another name, in a command text with spaces, in a pair inside YAML text, or a bare secret under an ordinary name. Only its shape can withhold it |
+| What a fix may read: for authors | `list.filter(...)[0]` and the last index of a list read the whole list, so one secret anywhere in it withholds the fix. Use `each`, which reads the one element. A binding other than a metric withholds: both `restore-limit` fixes of the SDK packs read a `history` binding and are never offered, which is to be decided before C7 |
+| A binding named as a CEL type | Not declared, so the name keeps its meaning; advice |
+| Bindings without a reader | Bindings are read only where the verdict needs them (SDK v0.81.1): a predicate that is false whatever they hold is clear, one the anchor prefilter decides included. Where they are read, one that no expression of the verdict names is skipped and one that is named is `unavailable` |
+| Sensitive subject | An `each` key read from the subject is `forbidden`, and no part is emitted |
+| Escaping | Literal message text, values a message quotes and fact names in details have control, format and line separator characters written as `\uXXXX`, joiners of emoji and Persian text included. Evidence keeps the value |
+| Body | One over the protocol's value limits is `over-budget`; a malformed one is `invalid` |
+| Last `each` element over the cost limit | The whole list is unknown; it fired before |
+| Context that ended | An error and no result |
+| `bytes` evidence over the cap | Refused by its length, before the text is built |
+| `Redactor` | A nil one withholds everything. The host's `ErrWithheld` is handed to the evaluator as `eval.ErrWithheld` |
+| Cross-plugin ids, reuse on reload | The engine's own, not the SDK's: a taken id is refused, and an unchanged check keeps its programs |
+
+### Rules for a host of the evaluator
+
+- Bind `Params` and compile `Program` from the same `*eval.Check`, and bind again on reload.
+- One `Evaluator` for each worker. A `Redactor` that they share is safe for concurrent use. Programs are shared.
+- Evidence and `Part.Name` are raw data of the subject. Storage does not escape them; whoever draws them does.
+- Offer no fix that `Program.DisabledFixes` names.
+- Skip a check for a type whose facts refuse it, say so once, and leave the check and the plugin's other checks alone. Its findings on the type are stale, not resolved.
+- A new limit never makes a host refuse an installed plugin.
+
+### What C1 leaves
+
+| Follow-up | Where |
+| --- | --- |
+| Programs multiply by distinct fact declarations (8.5 KB each, about 100 MB at the limits): share the program and cache only the refusal and advice for each facts key | SDK |
+| A finding keeps the reasons of its `explains` filled, as its last firing gave them; the linker fills a link from them | C7 |
+| The pack decoder rounds `9007199254740993.0` | SDK |
+| `eval.Request.Fired` has no cap | SDK |
+| `FactReader` cannot say that an input is withheld | SDK |
+| The port answers no `related`, `history`, `findings` or `detector` binding. A `related` binding that only `explains` names loads all the same: no evaluation reads it, `checks/causes` does, to link findings; `sdk_parity_test.go` lists the fixtures that wait for one | C7 |
+| `CoverageRow.Refused` has no surface yet | C4 |
+| Cross-check links (`eval.DeclaredLinks`) are not called by the host | C7 |
+
+## C4: problems
+
+The rows C4-1 to C4-10 are the phase's decisions. Those marked **(overrule)** are the ones a person may want to change. Each is **Proposed** until Joshua overrules it.
+
+| # | Decision | Reason |
+| --- | --- | --- |
+| C4-1 | One host action lane, used by C4, C5 and C8 | A lane per action repeats admission, question and record |
+| C4-2 | Every change of check state asks in the consent window **(overrule)** | A plugin page could otherwise hide a security finding |
+| C4-3 | The list of problems holds no evidence; the sheet asks `checks.Service` | One copy, one redaction rule |
+| C4-4 | Events carry a revision only | As C3-15 |
+| C4-5 | Three producers stay in the window | Their facts exist only there |
+| C4-6 | Search compiles to Go, with no CEL profile for problem filters **(overrule)** | The keys are closed. A CEL program over 20,000 rows buys nothing |
+| C4-7 | Two connections, two rows | A finding is what one connection could confirm |
+| C4-8 | Facts are for visual rules and U4 only | A rule reads the worst finding of an object and how many it has |
+| C4-9 | A cooldown of 60 s; flapping after 3 open and clear cycles in 10 minutes, the cooldown doubling up to 10 minutes | Decision 16. The hand run on a real cluster confirms them or changes them |
+| C4-10 | A snooze is one record for one person | Decision 18 |
+
+Residual risks. A plugin page can raise a consent question and never answer it. It can publish a `window:*` row that names another plugin, as it can already draw what it likes. It can read findings and evidence through the bound methods until there are permissions.
+
+## C5: fixes
+
+The rows C5-1 to C5-12 are the phase's decisions, **Proposed** in the same sense.
+
+| # | Decision | Reason |
+| --- | --- | --- |
+| C5-1 | A fix needs a dry run and a revision that the plugin enforces **(overrule)** | "A fix acts on what was previewed" cannot be true without both |
+| C5-2 | The revision is opaque and the plugin's | Only the plugin can check it atomically with the write |
+| C5-3 | The pin is that of the preview the consent window shows, not of the sheet's | That is the preview a person approves. No preview is held |
+| C5-4 | A fix calls only an action on one object, on `self`, of the check's own plugin, or of the connection's plugin where the check's type is lent for update and the action is named (XT5, below) | No binding reaches another object before C7 |
+| C5-5 | Offers are computed when asked | Nothing to invalidate |
+| C5-6 | A verification needs a positive proof that the type is read | No entry of coverage is no proof |
+| C5-7 | `gone` is an outcome of its own **(overrule)** | A deleted object did not pass a check |
+| C5-8 | An unknown outcome is verified | The write may have happened |
+| C5-9 | The ledger of runs is in memory: a restart loses the history of fixes and the offers to roll back **(overrule)** | Findings are in memory too. C9 records history |
+| C5-10 | A rollback is what the pack declares, and nothing else | The values before are not an action's params |
+| C5-11 | A retry of a fix or rollback run is refused | It has no fence. Run it again from the finding |
+| C5-12 | Verification waits 5 minutes unless the fix says otherwise, at most 1 hour | An entry of the ledger must end |
+| C5-13 | One question fixes at most 64 findings of one check on one connection, where the action says `bulk` and does not destroy | It is the road of an action on chosen objects; what destroys is asked with what depends on its object, one at a time |
+| C5-14 | After the yes each fix is made and previewed again: where anything differs the person is asked again, at most 3 times. Each write is its own run, verified and rolled back alone | The yes is to what was listed |
+| C5-15 | A finding that another person cleared, or whose object went, before its write is "already done" or "gone": nothing is written for it and the run does not fail for it | Nothing is left to fix |
+
+Bounds: 256 runs remembered and 32 under way for a connection, each under 64 KiB; one timer; a revision of at most 256 bytes; a value of a param at most 4 KiB and the params of a call 16 KiB. A preview is one dry run; an approved apply is two dry runs and one write; offers ask for no dry run; an apply that is refused before the question writes nothing (`plugin/resource/check_journey_test.go`).
+
+Limits.
+
+- A restart loses the history of fixes and the offers to roll back.
+- Evidence that changes at every evaluation is not part of an offer's identity, but a param made of it is: keep the values a fix is made of stable.
+- A param derived from a withheld place, but without the mark of a withheld value in it, is not detected.
+- The object the host judged can be older than the one the plugin previews. The question shows the plugin's preview.
+- A rollback is not verified: the check may fire again after it.
+
+### Failed and stuck runs in Problems
+
+- A run that failed, whose outcome is unknown or that the producer says is stalled is a row of source `actions`. The host keeps no clock of its own for "stuck".
+- An outcome that is not known is said as such, never as a failure.
+- The run of a fix or a rollback is linked under its finding, so that the two count once; it is a row of its own while the finding is snoozed or gone.
+- Runs that ended before the first listing of a start are history and no problem.
+
+### The projected re-check
+
+The preview of a fix says what the checks would say after it: the host applies the changes of the dry run to a copy of the body it holds, judges that, and records nothing. It says that the finding would clear or still fire, and names the checks of the type that would come to fire. It never holds back or lets through a run.
+
+Nothing is said where the check reads a fact, a clock or a binding, or not the body; the type is sensitive; the check is one of a plugin the type is lent to; the dry run has a warning, a blocker or a redacted value; a change does not fit the body the host holds, holds a null, or would make a list longer or shorter. A check whose predicate reads the status of the object is not named as one that would open: a controller writes it after the change, which no dry run shows. The finding's own check, if it reads the status, is judged on the status as it is.
+
+The list's bound of 32 MiB for 20,000 open records holds for records that hold little more than their names (27.5 MiB). Records like a check's finding take 45.3 MiB; holding them within it needs another shape of the record, which is not built (BASELINE.md, "C4 and C5 measurements").
+
+## XT5: a fix of another plugin's check
+
+A check that runs on a type lent to its plugin may offer a fix that runs an action of the connection's plugin on the object. The plugin of the check suggests; the connection's plugin runs its own action, with its dry run, its revision and the person's yes.
+
+- It is offered only where the loan holds the read and `update` of the type **and** the connection's plugin names the action in `exports.connections.actions`, as the manifests are now. A loan to read leads to no write. An action can do more than change the one object, so the loan alone is not enough. The fence of an apply and a rollback ask again, and an apply asks once more after the last dry run.
+- Not an action that is destructive, is planned over chosen objects, runs on a borrowed connection, or has no dry run or revision.
+- The question names the plugin that suggests the run, and shows whole every value it runs with.
+- The connection's plugin sees a dry run and a write of its own action. It is not told of the check or the finding, and the other plugin is told nothing.

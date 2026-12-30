@@ -11,7 +11,8 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
-func TestH3OperationSpanClassifiesAndRedacts(t *testing.T) {
+func recordResourceSpans(t *testing.T) *tracetest.InMemoryExporter {
+	t.Helper()
 	exporter := tracetest.NewInMemoryExporter()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
 	previous := tracer
@@ -20,6 +21,41 @@ func TestH3OperationSpanClassifiesAndRedacts(t *testing.T) {
 		tracer = previous
 		_ = provider.Shutdown(context.Background())
 	})
+	return exporter
+}
+
+func TestConnectionWorkloadSpans(t *testing.T) {
+	h := newHealthHarness(t)
+	exporter := recordResourceSpans(t)
+	h.timers.fire(t)
+	if _, err := h.ctrl.CheckConnection(testInvocationContext(), failurePlugin, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.ctrl.GetAllConnectionStates(testInvocationContext()); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"resource.health_probe":           "periodic",
+		"resource.CheckConnection":        "interactive",
+		"resource.GetAllConnectionStates": "inventory",
+	}
+	for _, span := range exporter.GetSpans() {
+		for _, attr := range span.Attributes {
+			if attr.Key == "omniview.probe.workload" {
+				if value, ok := want[span.Name]; !ok || value != attr.Value.AsString() {
+					t.Fatalf("unexpected workload on %s: %v", span.Name, attr.Value)
+				}
+				delete(want, span.Name)
+			}
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing workload labels: %v", want)
+	}
+}
+
+func TestH3OperationSpanClassifiesAndRedacts(t *testing.T) {
+	exporter := recordResourceSpans(t)
 	_, end := h3StartOperation(context.Background(), "resource.test")
 	err := errors.New("fake-provider-token-abc123")
 	end(&err)
@@ -31,7 +67,7 @@ func TestH3OperationSpanClassifiesAndRedacts(t *testing.T) {
 	for _, attr := range spans[0].Attributes {
 		attrs[string(attr.Key)] = attr.Value.AsString()
 	}
-	if attrs["outcome"] != "failure" || attrs["error_class"] != "PROVIDER_ERROR" {
+	if attrs["omniview.outcome"] != "error" || attrs["error.type"] != "unknown" {
 		t.Fatalf("unexpected classification: %v", attrs)
 	}
 	if strings.Contains(fmt.Sprint(spans[0].Attributes, spans[0].Events, spans[0].Status), "fake-provider-token-abc123") {

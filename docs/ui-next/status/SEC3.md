@@ -31,9 +31,11 @@ Code path before: `ApplySwitchSeed` (`switchseed.go`, called from `main.go:280` 
 | `plugin_state.json` | copied | **carried** | `backend/pkg/plugin/state.go:15`: which plugins are installed, their versions, enabled or not |
 | `plugin_state.json.tmp`, `*.invalid.<unix>` (a state file the host set aside; `appstate/quarantine.go` says it "can hold sensitive text") | copied | **never** | residue |
 | `activities.json` | copied | **carried** | `main.go:540`: the activity history. Flag: SEC2 lists it as a place a secret may be; it is copied as before |
+| `organization.json` | not there yet | **carried, rewritten**: the newest sound document, without `undo`, which holds notes that were deleted. One that cannot be read is not carried: an empty one that says so is | `backend/pkg/organization`: names, colours, words and folders of connections, and the evidence of the systems behind them |
+| `organization.previous.json`, `organization.copy-*.json`, `organization.json.new`, `organization.json.invalid.<unix>`, `organization-cache.json` | not there yet | **never** | the document before the last one and the daily copies hold deleted notes; the cache is rebuilt |
 | `metrics/configuration.json` | copied | **carried** | `backend/pkg/plugin/metric/configuration.go:85`: the user's metric definitions, bindings and defaults (a provider keeps its own connection secrets) |
-| `builtin/grafana/connections.json` | copied | **carried** | `internal/builtinplugins/grafana/config.go`: the built-in Grafana provider's connections, **with a plaintext `secret` per connection** |
-| `builtin/grafana/connections.tmp`, any other `builtin/**` | copied | **never** | a temporary file of an unfinished write; nothing else lives there |
+| `builtin/grafana/datasources.json` | copied | **carried** | `internal/builtinplugins/grafana/datasources.go`: the built-in Grafana provider's datasources, which hold no secret |
+| `builtin/grafana/connections.json`, temporary files, any other `builtin/**` | copied | **never** | the earlier provider's file, **with a plaintext `secret` per connection**, which nothing reads; unfinished writes |
 | `plugins/<id>/plugin.yaml`, `bin/`, `assets/` | copied | **carried** | what the install laid down (`installer.go`, `loader.go:497`, the asset handler `main.go:734`) |
 | `plugins/<id>/data/`, `plugins/<id>/store/` | copied | **carried**, minus `*.tmp` and `*.invalid.<unix>` | the plugin's own files, its connection profiles, its resource authorities and its **connection-credential files** (`store/connection-credentials-<uuid>`, 0600, `resource/connection_profile_credentials.go`). Plugin-defined, so carried whole |
 | anything else in `plugins/<id>/` (`logs/`, `settings`, `settings.gob.bak`, a stray file) | copied | **never** | not part of an install and not read by the host |
@@ -85,7 +87,7 @@ Policy is unchanged here. What crosses with the current allow-list (and crossed 
 | `settings.db` | the telemetry client id | the two channels report as one installation |
 | `plugins/<id>/store/connection-credentials-<uuid>` | connection credentials, 0600 | a plugin's cluster, cloud or database logins |
 | `plugins/<id>/data/*`, `store/*` | whatever a plugin keeps | content unknown, so carried whole |
-| `builtin/grafana/connections.json` | Grafana connection secrets, plaintext in the JSON | |
+| `builtin/grafana/datasources.json` | Grafana datasource addresses and usernames; no secret | |
 | `activities.json` | the activity history | may hold a secret an operation printed (SEC2 flagged the history) |
 
 **Should credentials cross at all?** For the owner. The trade:

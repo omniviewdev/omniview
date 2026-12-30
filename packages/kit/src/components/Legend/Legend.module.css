@@ -28,6 +28,15 @@
     gap: var(--ov-spacing-4);
   }
 
+  /* One line, always: the height of the key is a line of its text whatever it holds. Each item is a column as wide as it needs, and where the room is short the short ones keep theirs and the words of a long one are cut. */
+  .root[data-ov-layout='line'] {
+    display: grid;
+    grid-auto-columns: minmax(0, max-content);
+    grid-auto-flow: column;
+    justify-content: start;
+    block-size: var(--ov-lh-16);
+  }
+
   /* The mark, 4 px before the words. An item never shrinks below its mark; long words are cut at their end. */
   .item {
     display: inline-flex;
@@ -38,6 +47,57 @@
 
   .root[data-ov-layout='column'] > .item {
     display: flex;
+  }
+
+  /* An item that is a toggle: the same cells in the same places, so a key that filters is laid out as one that does not. Its target reaches 4 px above and below the line, 24 px in all, and the fill and the ring are drawn there. */
+  .toggle {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: normal;
+    text-align: start;
+    cursor: default;
+  }
+
+  .toggle::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: calc(-1 * var(--ov-spacing-4));
+    border-radius: var(--ov-radius-control);
+  }
+
+  .toggle:hover::before {
+    background-color: var(--ov-hover-row);
+  }
+
+  .toggle[aria-pressed='true']::before {
+    background-color: var(--ov-selection-inactive);
+  }
+
+  .toggle:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .toggle[aria-pressed='true'] > .label {
+    color: var(--ov-fg);
+  }
+
+  /* The items that are not the chosen one stand back by their mark: their words and figures keep the contrast of text. */
+  .item[data-ov-dimmed='true'] .mark {
+    opacity: 0.4;
   }
 
   .label {
@@ -61,11 +121,12 @@
     padding-inline-start: var(--ov-spacing-8);
   }
 
-  /* The mark: an 8 px square swatch with the corners of a mark, in the colour of its tone. */
+  /* The mark: an 8 px square swatch with the corners of a mark, in the colour of its tone. It keeps the tone under forced colours, as the plot it explains does. */
   .mark {
     --_tone: var(--ov-fg-muted);
 
     flex: none;
+    forced-color-adjust: none;
     box-sizing: border-box;
     inline-size: 8px;
     block-size: 8px;

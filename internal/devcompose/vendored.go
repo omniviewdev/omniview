@@ -93,23 +93,32 @@ func (p Plan) vendoredBy(dir, name string) *VendoredTarball {
 	return nil
 }
 
-// vendorsHost reports whether the importer at dir (relative to the feature root) vendors a package that the workspace builds from source.
-func vendorsHost(vendored []VendoredTarball, dir string) bool {
-	for _, v := range vendored {
-		if v.Importer == dir && v.Host {
-			return true
+// publishedHostRoots returns the importers (relative to the feature root) that take a package the workspace builds from source as a published version.
+func publishedHostRoots(plan Plan, manifests map[string]map[string]any) map[string]bool {
+	roots := map[string]bool{}
+	for dir, manifest := range manifests {
+		for name := range plan.Targets {
+			if spec := declaredSpecifier(manifest, name); spec != "" && registrySpec.MatchString(spec) {
+				roots[relative(plan.Root, dir)] = true
+			}
 		}
 	}
-	return false
+	return roots
 }
 
-// A root that vendors host packages sets autoInstallPeers: false and lists the runtime's unused peers (the old UI library, the router) as missing
-// on purpose, so that its own standalone install stays quiet about the vendored runtime. The feature installs those packages from the workspace
+// replacesHost reports whether the importer at dir (relative to the feature root) has its own copy, vendored or published, of a package that the
+// workspace builds from source and puts in its place.
+func (s sourceSet) replacesHost(dir string) bool {
+	return s.publishedHost[dir] || slices.ContainsFunc(s.vendored, func(v VendoredTarball) bool { return v.Importer == dir && v.Host })
+}
+
+// A root with its own copy of host packages sets autoInstallPeers: false and lists the runtime's unused peers (the old UI library, the router) as missing
+// on purpose, so that its own standalone install stays quiet about that runtime. The feature installs those packages from the workspace
 // instead, so for that root the two settings have nothing left to do, and they are not carried into the feature: pnpm applies them to every
-// importer, and autoInstallPeers: false changes the host's own tree (monaco-editor-nginx loses the peers that are installed for it).
+// importer, and autoInstallPeers: false changes the host's own tree (a host package can lose the peers that are installed for it).
 // Any other shape (allowAny, allowedVersions, a pattern, another value) goes to the policy checks, which refuse it as before.
-func settledByVendoring(vendored []VendoredTarball, dir, key string, value any) bool {
-	if !vendorsHost(vendored, dir) {
+func (s sourceSet) settledByWorkspace(dir, key string, value any) bool {
+	if !s.replacesHost(dir) {
 		return false
 	}
 	switch key {
@@ -391,7 +400,7 @@ func readTarballManifest(data []byte) (string, string) {
 		return "", "has a package.json that cannot be read"
 	}
 	known := []string{"name", sectionDependencies, sectionOptional, sectionPeers}
-	for _, key := range sortedKeys(fields) {
+	for _, key := range slices.Sorted(maps.Keys(fields)) {
 		for _, field := range known {
 			if key != field && strings.EqualFold(key, field) {
 				return "", fmt.Sprintf("has a package.json that spells %q in another case (%q): pnpm reads the exact key", field, key)
@@ -416,7 +425,7 @@ func vetDependencies(group string, raw json.RawMessage) string {
 	if raw != nil && json.Unmarshal(raw, &specifiers) != nil {
 		return fmt.Sprintf("has a package.json whose %s cannot be read", group)
 	}
-	for _, dependency := range sortedKeys(specifiers) {
+	for _, dependency := range slices.Sorted(maps.Keys(specifiers)) {
 		if !registrySpec.MatchString(specifiers[dependency]) {
 			return fmt.Sprintf("asks pnpm for its %s %q as %q, which is not a registry version, range, tag or npm: alias; pnpm would resolve it from the importer's directory, "+
 				"outside the rules for the importer's own package.json", group, dependency, specifiers[dependency])
@@ -462,7 +471,7 @@ func vendoredOfLock(w devcontract.ResolvedWorkspace, s *sourceSet, plan *Plan, l
 	doc := docs[len(docs)-1]
 	importers := mapping(doc["importers"])
 	var found []VendoredTarball
-	for _, key := range sortedKeys(importers) {
+	for _, key := range slices.Sorted(maps.Keys(importers)) {
 		dir := filepath.Join(filepath.Dir(lockPath), filepath.FromSlash(key))
 		manifest, selected := s.manifests[dir]
 		if filepath.IsAbs(key) || !within(filepath.Dir(lockPath), dir) || !selected || nearest[dir] != lockPath {
@@ -484,7 +493,7 @@ func vendoredOfImporter(w devcontract.ResolvedWorkspace, s *sourceSet, plan *Pla
 	var found []VendoredTarball
 	for _, section := range dependencySections() {
 		dependencies := mapping(importer[section])
-		for _, name := range sortedKeys(dependencies) {
+		for _, name := range slices.Sorted(maps.Keys(dependencies)) {
 			entry := mapping(dependencies[name])
 			// A lock entry that package.json no longer declares is not vouched for: pnpm would drop it, and the lock's file: records keep being refused.
 			if version, _ := entry["version"].(string); !strings.HasPrefix(version, fileProtocol) || declaredSpecifier(manifest, name) == "" {
@@ -522,8 +531,8 @@ func isRecordOf(key, base string) bool {
 }
 
 // seedDocument is a source lock as the seed takes it over: without the records of the tarballs that its importers vendor (the aggregate installs
-// them from their own files), and, for a root that vendors a host package where the feature does not set autoInstallPeers false itself, with the
-// default for it (settledByVendoring).
+// them from their own files), and, for a root whose copy of a host package is replaced where the feature does not set autoInstallPeers false itself,
+// with the default for it (settledByWorkspace).
 func seedDocument(doc map[string]any, dropped map[string]bool, settled bool) map[string]any {
 	settings := mapping(doc[lockSettings])
 	reopened := settled && settings[autoInstallPeers] == false
@@ -657,7 +666,7 @@ func lockMismatch(doc map[string]any, name, specifier, integrity string) string 
 
 // overrideFor finds the override of an importer's pnpm-workspace.yaml that turns the declared version of a dependency into the tarball.
 func overrideFor(overrides map[string]any, name, declared, specifier string) string {
-	for _, selector := range sortedKeys(overrides) {
+	for _, selector := range slices.Sorted(maps.Keys(overrides)) {
 		text, _ := overrides[selector].(string)
 		if (selector == name || selector == name+"@"+declared) && sameTarball(text, specifier) {
 			return selector
@@ -704,7 +713,7 @@ func usedElsewhere(w devcontract.ResolvedWorkspace, s *sourceSet, owner, name st
 }
 
 func declaredElsewhere(w devcontract.ResolvedWorkspace, s *sourceSet, owner, name string) string {
-	for _, dir := range sortedKeys(s.manifests) {
+	for _, dir := range slices.Sorted(maps.Keys(s.manifests)) {
 		if ownerOf(*s, dir) == owner {
 			continue
 		}
@@ -729,7 +738,7 @@ func lockedElsewhere(w devcontract.ResolvedWorkspace, s *sourceSet, owner, name 
 		if len(docs) == 0 {
 			continue
 		}
-		for _, key := range sortedKeys(mapping(docs[len(docs)-1][lockPackages])) {
+		for _, key := range slices.Sorted(maps.Keys(mapping(docs[len(docs)-1][lockPackages]))) {
 			if lockedName(key) == name {
 				return relative(w.Root, lockPath), nil
 			}
@@ -839,7 +848,7 @@ func checkPlaced(p Plan, doc map[string]any) error {
 		if !resolvesTo(mapping(importers[v.Importer]), record, v.Name) {
 			return refusal("pnpm did not resolve %q for the importer %q to the vendored tarball %q that was checked; the install is not adopted", v.Name, v.Importer, v.Tarball)
 		}
-		for _, key := range sortedKeys(importers) {
+		for _, key := range slices.Sorted(maps.Keys(importers)) {
 			if key != v.Importer && resolvesTo(mapping(importers[key]), record, "") {
 				return refusal("pnpm resolved a dependency of the importer %q to the vendored tarball %q of the importer %q; the install is not adopted", key, v.Tarball, v.Importer)
 			}
@@ -852,7 +861,7 @@ func checkPlaced(p Plan, doc map[string]any) error {
 func resolvesTo(importer map[string]any, record, name string) bool {
 	for _, section := range dependencySections() {
 		dependencies := mapping(importer[section])
-		for _, dependency := range sortedKeys(dependencies) {
+		for _, dependency := range slices.Sorted(maps.Keys(dependencies)) {
 			version, _ := mapping(dependencies[dependency])["version"].(string)
 			if resolved, _, _ := strings.Cut(version, "("); resolved == record && (name == "" || dependency == name) {
 				return true
@@ -883,7 +892,7 @@ func checkResolved(p Plan, doc map[string]any) error {
 		}
 	}
 	packages := mapping(doc[lockPackages])
-	for _, key := range sortedKeys(packages) {
+	for _, key := range slices.Sorted(maps.Keys(packages)) {
 		if _, directory := mapping(mapping(packages[key])["resolution"])["directory"]; directory {
 			return refusal("pnpm installed %q from a directory, which no vendored tarball may ask for; the install is not adopted", key)
 		}
@@ -894,7 +903,7 @@ func checkResolved(p Plan, doc map[string]any) error {
 // snapshotKeys lists the keys of the snapshots of the package at base: its own and its forms with peers.
 func snapshotKeys(snapshots map[string]any, base string) []string {
 	var keys []string
-	for _, key := range sortedKeys(snapshots) {
+	for _, key := range slices.Sorted(maps.Keys(snapshots)) {
 		if isRecordOf(key, base) {
 			keys = append(keys, key)
 		}
@@ -906,7 +915,7 @@ func snapshotKeys(snapshots map[string]any, base string) []string {
 func unplanned(p Plan, snapshot map[string]any) (string, string) {
 	for _, group := range []string{sectionDependencies, sectionOptional} {
 		resolved := mapping(snapshot[group])
-		for _, dependency := range sortedKeys(resolved) {
+		for _, dependency := range slices.Sorted(maps.Keys(resolved)) {
 			if text, isText := resolved[dependency].(string); !isText || !resolvable(p, dependency, text) {
 				return dependency, fmt.Sprint(resolved[dependency])
 			}

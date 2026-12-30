@@ -148,14 +148,6 @@ func validBindingRecordID(id string) bool {
 	return true
 }
 
-// isBindingID says whether id names a record of bindings: the id of a credential never begins so.
-func isBindingID(id string) bool { return strings.HasPrefix(id, bindingIDPrefix) }
-
-// listsBindings says whether a list of the records of a kind has records of bindings in it: an empty kind matches every kind.
-func listsBindings(kind credentialstore.Kind) bool {
-	return kind == "" || kind == credentialstore.KindBinding
-}
-
 // recordRemoved says whether a removal of a record that failed with err left the record gone: it is not there, or the store has the
 // removal and owes its last steps.
 func recordRemoved(err error) bool {
@@ -364,6 +356,11 @@ func (c *CredentialRecords) settleUnbindsLocked(ctx context.Context, store recor
 	var removed []string
 	for _, id := range ids {
 		err = view.deleteIn(ctx, store, id)
+		// Only a removal that the store says it made: a read settles these, and one that is told of a failure would read again
+		// at once, without end.
+		if made(err) {
+			c.noteChange()
+		}
 		if recordRemoved(err) {
 			removed = append(removed, unbindEntry(owner, id))
 			continue
@@ -428,7 +425,7 @@ func (c *CredentialRecords) endUnbinds(owner string) {
 	_ = c.unbindList().removeIf(func(entry string) bool { return strings.HasPrefix(entry, prefix) })
 }
 
-// EndOwedBindingRemovals ends every removal of a record of bindings that is owed: the reset of the credential store (CredentialRecords.reset)
+// EndOwedBindingRemovals ends every removal of a record of bindings that is owed: the reset of the credential store (CredentialRecords.resetReading)
 // calls it once credentialstore.Store.Reset has erased the store's files and the list with them (hostStoreFiles), so that no record is
 // left to remove. It deletes the list if it is still there (a damaged one as well) and forgets what was kept in memory. It answers an
 // error when the list could not be deleted, which leaves it as it was.

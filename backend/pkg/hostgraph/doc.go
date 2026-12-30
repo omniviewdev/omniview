@@ -39,9 +39,9 @@
 //   - a population is not written to while the history of its environment is being cleared ([Host.Stop], [Gate.Clearing]), and is listed again when something wakes the host
 //     after the clearing;
 //   - what the history asks to be listed again ([Host.Relist], [Host.Forget]) is listed again, and what fails is tried again after a wait ([RetryAfter]), never by a timer
-//     that lists what nothing changed;
-//   - what an earlier run left in the history is read back through the seam ([Gate.Live]) once in each run, before the first listing, and handed to the writer
-//     ([Writer.Remembers]), so that it ends what no run lists any more: the history keeps live state for good, and nothing else closes it;
+//     that lists what nothing changed (see [Host] for what the host owes);
+//   - what the history holds is read back through the seam ([Gate.Live]) before the first listing of a run, and again when the history asks, and handed to the writer
+//     ([Writer.Remembers]), so that it ends what nothing lists any more: the history keeps live state for good, and nothing else closes it;
 //   - a scope whose listing holds what the history was last given is not written again, and an owner's updates of scopes that exist are bounded in an interval
 //     ([ChangesPerInterval], [ChangeInterval]) on the clock of the gate, so that one owner's churn does not age out the history of the others in the cap they share;
 //   - the gate is told once when what the host observes changes ([Gate.Observing]), so that what follows the reach of a reader can follow it;
@@ -59,10 +59,12 @@
 //
 // The connection writer ([NewConnectionWriter]) is the first. The writers that follow copy it, each in its own file and with its own source of members:
 //
-//   - omniview/credential: the credentials the host holds, named <plugin>/<credential id>, [Sensitive]: names, types and relationships only, never a value a credential
-//     is made of;
-//   - omniview/issuer: what issues a credential, named <plugin>/<issuer>, [Sensitive];
+//   - omniview/credential ([NewCredentialWriter]): the credentials the host holds, each named by its identifier in one population, [Sensitive]: identity and
+//     relationships only, never a label or a value a credential is made of. One that a plugin issues is issued_by its issuer and uses its inputs;
+//   - omniview/issuer ([NewIssuerWriter]): what issues a credential, named <plugin>/<issuer>, [Sensitive], one population for each plugin;
 //   - omniview/finding: the problems that checks find, one node for each, whose transitions are its versions.
+//
+// An edge of a writer whose target names no environment is to the host's own.
 //
 // To add one, give it a name under [Prefix], say its sensitivity, write the function that lists its members, hand it to [New] with the others and call [Host.Wake] or
 // [Host.WakeTopic] from every place that changes what it lists. A writer reads from the host's own state and never from a plugin; a member never holds a credential, a

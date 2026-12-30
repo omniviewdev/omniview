@@ -103,7 +103,7 @@ func (r *stateRig) admissionOf(scope *invocation.Scope) *GraphHistoryAdmission {
 // callerOf makes a window of the host that calls the service, and records what it is told.
 func (r *stateRig) callerOf(scope *invocation.Scope, window *watchWindow) *watchCaller {
 	return &watchCaller{
-		service: NewGraphQueryService(r.admissionOf(scope), r.hub, r.policy), ctx: context.WithValue(context.Background(), application.WindowKey, application.Window(window)),
+		service: NewGraphQueryService(r.admissionOf(scope), r.hub, r.policy, nil), ctx: context.WithValue(context.Background(), application.WindowKey, application.Window(window)),
 		scope: scope, window: window, principal: scope.Principal(),
 	}
 }
@@ -219,10 +219,12 @@ func (r *stateRig) interval() {
 	r.pass()
 }
 
-// pass lets an interval pass without waiting for the pump of the feed to hold a timer for it.
+// pass lets an interval pass without waiting for the pump of the feed to hold a timer for it. The test runs in a synctest bubble.
 func (r *stateRig) pass() {
 	r.clock.move(graphquery.WatchInterval)
 	r.clock.fire()
+	// What the feed says now is armed by the registry before its time moves.
+	synctest.Wait()
 	r.registry.advance(graphquery.WatchInterval)
 }
 
@@ -238,7 +240,7 @@ func followEveryConnection(t testing.TB, ingest *GraphIngest, settings GraphHist
 	valid := func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil }
 	admission := NewGraphHistoryAdmission(valid, invocation.NewScope(invocation.KindWindow), invocation.NewBoundary(nil), settings, ingest, logging.NewNop())
 	policy := access.New(ingest)
-	service := NewGraphQueryService(admission, newGraphHub(history, admission, policy, nil, nil), policy)
+	service := NewGraphQueryService(admission, newGraphHub(history, admission, policy, nil, nil), policy, nil)
 	_, err := service.Watch(context.Background(), GraphWatchRequest{Changes: nil, State: &graphquery.WatchState{PluginID: "", Connection: ""}, Load: "load", Replaces: "", Cursor: ""})
 	require.NoError(t, err)
 	return ingest.watchFeed().state
@@ -746,7 +748,7 @@ func TestGraphWatchStateARefusalCannotDropAPendingWatchesBaseline(t *testing.T) 
 func TestGraphWatchStateAJoiningFollowerHasItsOwnBaseline(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newStateRig(t)
-		rig.connect("north", map[string][]string{"widgets": {""}})
+		sources := rig.connect("north", map[string][]string{"widgets": {""}})
 		first := rig.follow(rig.a, "north", false)
 		rig.ingest.stateChanged()
 		synctest.Wait()
@@ -755,6 +757,12 @@ func TestGraphWatchStateAJoiningFollowerHasItsOwnBaseline(t *testing.T) {
 		second := rig.follow(rig.b, "north", false)
 		require.False(t, rig.settings.Enabled(statePlugin, "north"))
 		synctest.Wait()
+		// The switch ended the sources. This rig has no planner, which would follow the connection again: they stand in for the new ones.
+		for _, source := range sources {
+			ctx, cancel := context.WithCancel(context.Background())
+			t.Cleanup(cancel)
+			source.ctx, source.cancel = ctx, cancel
+		}
 		rig.settings.enabled.Store(true)
 		rig.ingest.SettingsChanged()
 		synctest.Wait()
@@ -763,6 +771,87 @@ func TestGraphWatchStateAJoiningFollowerHasItsOwnBaseline(t *testing.T) {
 		assert.Zero(t, heardCount(rig.a, first.Token), "north still matches the first view")
 		assert.Equal(t, graphquery.Nudge{Token: second.Token, Recording: true}, heard(rig.b, second.Token), "the joining window read off")
 	})
+}
+
+// The same switch with a planner that decides for the connection: a window that followed it from before and one that joined while it was off are both told, also while the
+// planner waits for a plugin that does not answer.
+func TestGraphWatchStateWindowsAreToldOfTheSwitchWithARealPlanner(t *testing.T) {
+	for name, hangs := range map[string]bool{"the plugin answers": false, "the plugin does not answer": true} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				connected := newIngestRig(t, resourcev2.QueryScope{})
+				plugin := connected.slowsDown(t)
+				history := graphhistorytest.NewReference()
+				t.Cleanup(func() { assert.NoError(t, history.Close(context.Background())) })
+				rig := &stateRig{
+					t: t, ingest: connected.ingest, sink: connected.sink, settings: connected.settings, clock: connected.clock,
+					registry: &watchClock{mu: sync.Mutex{}, now: time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC), timers: nil},
+					boundary: invocation.NewBoundary(invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error { return nil })),
+				}
+				rig.policy = access.New(rig.ingest)
+				rig.hub = newGraphHub(history, rig.admissionOf(invocation.NewScope(invocation.KindHost)), rig.policy, rig.registry, nil)
+				rig.state = rig.ingest.watchFeed().state
+				first := rig.callerOf(invocation.NewScope(invocation.KindWindow), newWatchWindow(1))
+				second := rig.callerOf(invocation.NewScope(invocation.KindWindow), newWatchWindow(2))
+				follow := func(window *watchCaller, load string) graphquery.Watch {
+					return rig.take(window, GraphWatchRequest{Changes: nil, State: &graphquery.WatchState{PluginID: "p1", Connection: "conn-1"}, Load: load, Replaces: "", Cursor: ""})
+				}
+				passed := func() {
+					synctest.Wait()
+					rig.pass()
+					synctest.Wait()
+				}
+				ingestBaselineOfBoth(t, connected)
+				before := follow(first, "before")
+				// As the Settings window follows: every connection.
+				every := rig.followEvery(first)
+				passed()
+				if hangs {
+					plugin.hold.Store(true)
+					rig.ingest.decideAgain()
+					plugin.waiting(t)
+				}
+				told := heardCount(first, before.Token)
+
+				rig.settings.enabled.Store(false)
+				rig.ingest.SettingsChanged()
+				passed()
+
+				assert.Greater(t, heardCount(first, before.Token), told, "the window that followed is told of the recording turned off")
+				assert.True(t, heard(first, before.Token).Recording)
+				joined := follow(second, "joined")
+				passed()
+				told, toldJoined := heardCount(first, before.Token), heardCount(second, joined.Token)
+
+				rig.settings.enabled.Store(true)
+				rig.ingest.SettingsChanged()
+				passed()
+
+				assert.Greater(t, heardCount(first, before.Token), told, "and of it turned on")
+				assert.Greater(t, heardCount(second, joined.Token), toldJoined, "as is the window that joined while it was off")
+				for _, recorded := range rig.ingest.recording("p1", "conn-1").Types {
+					assert.Equal(t, GraphHistoryTypeStarting, recorded.State, recorded.Type)
+				}
+				told, toldEvery := heardCount(first, before.Token), heardCount(first, every.Token)
+
+				plugin.answer()
+				nodes, pods := connected.open(t, "nodes"), connected.open(t, "pods")
+				ingestSnapshot(nodes, resourcev2.EnumerationExhausted)
+				ingestSnapshot(pods, resourcev2.EnumerationExhausted)
+				connected.waitFrames(t, "listed again", func(sink *ingestSink) bool {
+					return len(sink.of("end", "nodes")) == 2 && len(sink.of("end", "pods")) == 2
+				})
+				passed()
+				passed()
+
+				assert.Greater(t, heardCount(first, before.Token), told, "and of the types recording again")
+				assert.Greater(t, heardCount(first, every.Token), toldEvery, "as is the window that follows every connection")
+				for _, recorded := range rig.ingest.recording("p1", "conn-1").Types {
+					assert.Equal(t, GraphHistoryTypeRecording, recorded.State, recorded.Type)
+				}
+			})
+		})
+	}
 }
 
 func TestGraphWatchStateQuietRecordingHearsDiskPauseAndResume(t *testing.T) {

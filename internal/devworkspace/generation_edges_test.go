@@ -362,7 +362,11 @@ func TestGenerationEdgesCancelledResponseAfterDisposalCanRetryExactOwner(t *test
 	require.NoError(t, err)
 	defer gate.Close()
 	cancel()
-	require.Error(t, generationEdgeAwait(t, done).err)
+	var timeout *devcontract.Error
+	require.ErrorAs(t, generationEdgeAwait(t, done).err, &timeout)
+	require.Equal(t, 7, timeout.Exit)
+	require.Equal(t, "timeout", timeout.Code)
+	require.Contains(t, timeout.Message, "inspect")
 	var stopped Status
 	require.NoError(t, readLaunchJSON(launchPath(w, "launch-status.json"), &stopped))
 	require.Equal(t, owner.record.Generation, stopped.Generation)

@@ -28,13 +28,13 @@ export const CHANGED_EVENT = 'plugin/devtools/changed';
 export const LOG_EVENT = 'plugin/devserver/log';
 
 const RUNS: Readonly<Record<Action, (id: string) => Promise<unknown>>> = {
-  /* eslint-disable @typescript-eslint/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away */
+  /* oxlint-disable typescript/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away */
   start: (id) => DevtoolsService.Start(id),
   stop: (id) => DevtoolsService.Stop(id),
   restart: (id) => DevtoolsService.Restart(id),
   rebuild: (id) => DevtoolsService.Rebuild(id),
   reload: (id) => DevtoolsService.Reload(id),
-  /* eslint-enable @typescript-eslint/promise-function-async */
+  /* oxlint-enable typescript/promise-function-async */
 };
 
 export const devPluginsClient: DevPluginsClient = {
@@ -52,11 +52,13 @@ export const devPluginsClient: DevPluginsClient = {
     signal.throwIfAborted();
     return abortable(DevtoolsService.Logs(id, after, limit), signal);
   },
-  onChanged: (listener) => Events.On(CHANGED_EVENT, ({ data }) => {
-    listener(data);
-  }),
-  onLog: (listener) => Events.On(LOG_EVENT, ({ data }) => {
-    listener(data);
-  }),
+  onChanged: (listener) =>
+    Events.On(CHANGED_EVENT, ({ data }) => {
+      listener(data);
+    }),
+  onLog: (listener) =>
+    Events.On(LOG_EVENT, ({ data }) => {
+      listener(data);
+    }),
   onReconnect: (listener) => onEventsReconnect(listener),
 };

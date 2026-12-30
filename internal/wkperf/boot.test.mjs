@@ -144,7 +144,7 @@ test('collects real patched Wails ByName stages with the exact runtime IDs', { s
   t.after(() => Object.assign(globalThis, previous));
   const persisted = [];
   const tracedRequests = [];
-  const methodName = 'main.AppService.GetOperatingSystem';
+  const methodName = 'github.com/omniviewdev/omniview/internal/telemetry.TelemetryBinding.GetSharing';
   globalThis.fetch = async (url, { body, headers }) => {
     assert.equal(url.pathname, '/wails/runtime');
     const { args } = JSON.parse(body);
@@ -182,5 +182,5 @@ test('collects real patched Wails ByName stages with the exact runtime IDs', { s
     ]);
   }
   assert.ok(!Object.hasOwn(window, '__wailsBridgeTrace'));
-  assert.doesNotMatch(JSON.stringify(persisted), /test transport result|GetOperatingSystem/);
+  assert.doesNotMatch(JSON.stringify(persisted), /test transport result|GetSharing/);
 });

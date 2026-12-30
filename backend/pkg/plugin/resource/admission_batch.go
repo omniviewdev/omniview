@@ -52,8 +52,23 @@ func admissionBatchFrom(ctx context.Context) *admissionBatch {
 // goroutines. Discard the context when the pass completes; never retain it
 // across deliveries, where a catalog or authority may have changed.
 func WithAdmissionBatch(ctx context.Context) context.Context {
+	batch, _ := WithReleasableAdmissionBatch(ctx)
+	return batch
+}
+
+// WithReleasableAdmissionBatch is WithAdmissionBatch for a caller that keeps an admitted context after its pass. A
+// context holds its batch for as long as it lives, with the catalogs that the batch read: release drops them when the
+// pass completes. It drops nothing of a batch that ctx already had, which is its maker's to release.
+func WithReleasableAdmissionBatch(ctx context.Context) (context.Context, func()) {
 	if admissionBatchFrom(ctx) != nil {
-		return ctx
+		return ctx, func() {}
 	}
-	return context.WithValue(ctx, admissionBatchContextKey{}, &admissionBatch{})
+	batch := &admissionBatch{mu: sync.Mutex{}, entries: nil}
+	return context.WithValue(ctx, admissionBatchContextKey{}, batch), batch.release
+}
+
+func (b *admissionBatch) release() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.entries = nil
 }

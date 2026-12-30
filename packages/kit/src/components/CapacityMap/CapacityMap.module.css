@@ -1,0 +1,356 @@
+@layer ov.components {
+  .root {
+    --_height: 44px;
+    --_pad: 3px;
+
+    /* What is lifted inside (the focused tile) stays under what covers the map from outside. */
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+    min-inline-size: 0;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-12);
+    font-synthesis: none;
+    font-variant-numeric: tabular-nums;
+    line-height: var(--ov-lh-16);
+  }
+
+  .root[data-ov-form='strip'] {
+    --_height: 18px;
+    --_pad: 2px;
+  }
+
+  /* A group has a line of its own: its tiles never stand beside another group's. */
+  .group {
+    display: flex;
+    flex: 1 1 100%;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    min-inline-size: 0;
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-block-size: 20px;
+    min-inline-size: 0;
+  }
+
+  .swatch {
+    flex: none;
+    inline-size: 8px;
+    block-size: 8px;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--_fill);
+  }
+
+  /* The name clips and may be a link: it keeps the focus gutter inside its clip and takes it back, so nothing moves. */
+  .label {
+    min-inline-size: 0;
+    margin: calc(-1 * var(--ov-spacing-4));
+    padding: var(--ov-spacing-4);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* A name that is a link is cut itself, so that its focus ring goes round what is seen of it. */
+  .label > [data-ov-part='link'] {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .note {
+    flex: none;
+    color: var(--ov-fg-muted);
+  }
+
+  .aside {
+    flex: none;
+    margin-inline-start: auto;
+  }
+
+  .tiles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .root[data-ov-form='strip'] .tiles {
+    gap: var(--ov-spacing-2);
+  }
+
+  /* What is free stays empty: the panel's own inline fill inside an edge. */
+  .tile {
+    --_edge: var(--ov-border-rest);
+    --_width: 24px;
+    --_share: 0;
+    --_line: 1px;
+    --_ring: 0 0 transparent;
+
+    position: relative;
+    display: block;
+    box-sizing: border-box;
+    flex: none;
+    inline-size: var(--_width);
+    max-inline-size: 100%;
+    block-size: var(--_height);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--ov-bg-inline);
+    box-shadow:
+      inset 0 0 0 var(--_line) var(--_edge),
+      var(--_ring);
+    appearance: none;
+    /* A tile is often a button, which does not inherit this. */
+    font-feature-settings: var(--ov-font-features);
+  }
+
+  .tile[data-ov-tone] {
+    --_line: 1.5px;
+  }
+
+  .tile[data-ov-tone='error'] {
+    --_line: 2.5px;
+  }
+
+  /* The share that is taken, from the start of the tile. */
+  .taken {
+    position: absolute;
+    inset-block: var(--_pad);
+    inset-inline-start: var(--_pad);
+    inline-size: calc((100% - 2 * var(--_pad)) * var(--_share));
+  }
+
+  .taken:not([data-ov-parts]) {
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--_fill);
+    opacity: 0.82;
+  }
+
+  /* The parts have their own share of it, and what no part accounts for is plain. */
+  .parts {
+    --_of: 100%;
+
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    inline-size: var(--_of);
+  }
+
+  .rest {
+    --_of: 100%;
+
+    position: absolute;
+    inset-block: 0;
+    inset-inline: var(--_of) 0;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--_fill);
+    opacity: 0.4;
+  }
+
+  .part {
+    --_x: 0%;
+    --_y: 0%;
+    --_w: 100%;
+    --_h: 100%;
+
+    position: absolute;
+    inset-block-start: var(--_y);
+    inset-inline-start: var(--_x);
+    box-sizing: border-box;
+    inline-size: max(1px, calc(var(--_w) - 1px));
+    block-size: max(1px, calc(var(--_h) - 1px));
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--_fill);
+    opacity: 0.82;
+  }
+
+  .part[data-ov-faint] {
+    opacity: 0.5;
+  }
+
+  .part[data-ov-marked] {
+    box-shadow: inset 0 0 0 1.5px var(--ov-fg);
+    opacity: 1;
+  }
+
+  .corner {
+    position: absolute;
+    inset-block-start: 2px;
+    inset-inline-end: 2px;
+    display: grid;
+    place-items: center;
+    inline-size: 14px;
+    block-size: 14px;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--ov-surface-content-cover);
+    color: var(--_edge);
+  }
+
+  .tile[data-ov-unknown] {
+    background-image: repeating-linear-gradient(
+      135deg,
+      transparent 0 4px,
+      var(--ov-border-rest) 4px 5px
+    );
+  }
+
+  .root :is(.tile, .part, .swatch) {
+    --_fill: var(--ov-data-blue);
+  }
+  .root .tile .part:not([data-ov-hue]) {
+    --_fill: inherit;
+  }
+  .root :is(.tile, .part, .swatch)[data-ov-hue='green'] {
+    --_fill: var(--ov-data-green);
+  }
+  .root :is(.tile, .part, .swatch)[data-ov-hue='amber'] {
+    --_fill: var(--ov-data-amber);
+  }
+  .root :is(.tile, .part, .swatch)[data-ov-hue='red'] {
+    --_fill: var(--ov-data-red);
+  }
+  .root :is(.tile, .part, .swatch)[data-ov-hue='purple'] {
+    --_fill: var(--ov-data-purple);
+  }
+  .root :is(.tile, .part, .swatch)[data-ov-hue='cyan'] {
+    --_fill: var(--ov-data-cyan);
+  }
+  .root :is(.tile, .part, .swatch)[data-ov-hue='gray'] {
+    --_fill: var(--ov-data-gray);
+  }
+
+  .tile[data-ov-tone='success'] {
+    --_edge: var(--ov-success-fg);
+  }
+  .tile[data-ov-tone='warning'] {
+    --_edge: var(--ov-warning-fg);
+  }
+  .tile[data-ov-tone='error'] {
+    --_edge: var(--ov-error-fg);
+  }
+  .tile[data-ov-tone='info'] {
+    --_edge: var(--ov-link);
+  }
+  .tile[data-ov-tone='muted'] {
+    --_edge: var(--ov-fg-secondary);
+  }
+  .tile[data-ov-tone='neutral'] {
+    --_edge: var(--ov-fg-muted);
+  }
+
+  /* It comes or it goes. */
+  .tile[data-ov-passing] {
+    border: 1.5px dashed var(--_edge);
+    background-color: transparent;
+    box-shadow: var(--_ring);
+  }
+
+  .tile[data-ov-passing] .taken {
+    opacity: 0.5;
+  }
+
+  /* More is taken than there is. */
+  .tile[data-ov-over]::after {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    inline-size: 5px;
+    border-inline-start: 1px solid var(--ov-bg-inline);
+    border-radius: 0 var(--ov-radius-mark) var(--ov-radius-mark) 0;
+    background-color: var(--ov-error-fg);
+    content: '';
+  }
+
+  /* It is wider than the map: two strokes through its end, and its amounts in words. */
+  .tile[data-ov-cut]::before {
+    position: absolute;
+    z-index: 1;
+    inset-block: -2px;
+    inset-inline-end: 12px;
+    inline-size: 4px;
+    border-inline: 1.5px solid var(--ov-fg-muted);
+    background-color: var(--ov-surface-content-cover);
+    transform: skewX(-14deg);
+    content: '';
+  }
+
+  .amount {
+    position: absolute;
+    inset-block-end: var(--_pad);
+    inset-inline-end: 24px;
+    max-inline-size: calc(100% - 32px);
+    overflow: hidden;
+    padding-inline: var(--ov-spacing-4);
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--ov-surface-content-cover);
+    color: var(--ov-fg);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The strokes keep clear of the glyph. */
+  .tile[data-ov-cut] > .corner {
+    inset-inline-end: 22px;
+  }
+
+  /* What is inside stands back and the edge pales: the ring of the focus is as strong as on any other. */
+  .tile[data-ov-dim] {
+    --_edge: var(--ov-border-subtle);
+  }
+
+  .tile[data-ov-dim] > *,
+  .tile[data-ov-dim][data-ov-passing] > .taken,
+  .tile[data-ov-dim]::before,
+  .tile[data-ov-dim]::after {
+    opacity: 0.3;
+  }
+
+  .tile[data-ov-dim][data-ov-unknown] {
+    background-image: repeating-linear-gradient(
+      135deg,
+      transparent 0 4px,
+      var(--ov-border-subtle) 4px 5px
+    );
+  }
+
+  button.tile {
+    cursor: default;
+  }
+
+  button.tile:hover {
+    outline: 1px solid var(--ov-fg-muted);
+  }
+
+  button.tile[aria-pressed='true'] {
+    --_ring: 0 0 0 2px var(--ov-fg);
+
+    outline: none;
+  }
+
+  button.tile:focus-visible {
+    /* A tile is positioned, so the one after it would paint over the ring of the focused one. */
+    z-index: 1;
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 1px;
+  }
+
+  /* Outside the ring of the one that is chosen: both are seen. */
+  button.tile[aria-pressed='true']:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 2px;
+  }
+}

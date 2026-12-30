@@ -36,12 +36,13 @@ type savedActivityRecord struct {
 }
 
 type savedActivityPresentation struct {
-	sdk.Presentation
+	resourcev2.ActivityPresentation
 	Actions []json.RawMessage `json:"actions,omitempty"`
 }
 
-// decodePersistedState takes JSON already checked for duplicate keys and structural budgets.
-func decodePersistedState(data []byte) (diskState, error) {
+// decodePersistedState takes JSON already checked for duplicate keys and structural budgets. It also returns the
+// version the history was saved with; the state is always of the current one.
+func decodePersistedState(data []byte) (diskState, uint32, error) {
 	var version uint32
 	var revision uint64
 	var records map[string]savedActivityRecord
@@ -60,27 +61,27 @@ func decodePersistedState(data []byte) (diskState, error) {
 			return errors.New("unknown activity history field")
 		}
 	}); err != nil {
-		return diskState{}, err
+		return diskState{}, 0, err
 	}
 	legacy := version == legacyActivityDiskVersion
 	if !legacy && version != activityDiskVersion {
-		return diskState{}, fmt.Errorf("unsupported activity schema version %d", version)
+		return diskState{}, 0, fmt.Errorf("unsupported activity schema version %d", version)
 	}
 	if records == nil {
-		return diskState{}, errors.New("activity records must be an object")
+		return diskState{}, 0, errors.New("activity records must be an object")
 	}
 	state := diskState{Version: activityDiskVersion, Revision: revision, Records: make(map[string]storedRecord, len(records))}
 	for id, entry := range records {
 		record, err := entry.decode(legacy)
 		if err != nil {
-			return diskState{}, err
+			return diskState{}, 0, err
 		}
 		state.Records[id] = record
 	}
 	if err := validatePersistedState(state); err != nil {
-		return diskState{}, err
+		return diskState{}, 0, err
 	}
-	return state, nil
+	return state, version, nil
 }
 
 func (entry *savedActivityRecord) decode(legacy bool) (storedRecord, error) {
@@ -122,9 +123,6 @@ func (entry *savedActivityRecord) decodePin(legacy bool) error {
 func decodeSavedActivityRecords(decoder *json.Decoder) (map[string]savedActivityRecord, error) {
 	records := make(map[string]savedActivityRecord)
 	err := decodeActivityObject(decoder, "activity records", func(id string) error {
-		if len(records) == maxPersistedActivities {
-			return fmt.Errorf("persisted activity count exceeds %d", maxPersistedActivities)
-		}
 		var entry savedActivityRecord
 		err := decodeActivityObject(decoder, "stored activity", func(key string) error {
 			switch key {
@@ -375,8 +373,8 @@ func decodeSavedActionPin(data json.RawMessage, legacy bool) (sdk.ActionPin, err
 	return pin, nil
 }
 
-func (p *savedActivityPresentation) decode(owner string, legacy bool) (sdk.Presentation, error) {
-	presentation := p.Presentation
+func (p *savedActivityPresentation) decode(owner string, legacy bool) (resourcev2.ActivityPresentation, error) {
+	presentation := p.ActivityPresentation
 	if len(p.Actions) == 0 {
 		return presentation, nil
 	}
@@ -385,18 +383,18 @@ func (p *savedActivityPresentation) decode(owner string, legacy bool) (sdk.Prese
 		// budget before removing any obsolete payloads.
 		encoded, err := json.Marshal(p)
 		if err != nil || len(encoded) > resourcev2.MaxActivityPresentationBytes {
-			return sdk.Presentation{}, errors.New("legacy activity presentation exceeds limit")
+			return resourcev2.ActivityPresentation{}, errors.New("legacy activity presentation exceeds limit")
 		}
 	}
 	presentation.Actions = make([]resourcev2.ActivityAction, len(p.Actions))
 	for i, data := range p.Actions {
 		if err := decodeSavedActivityControl(data, &presentation.Actions[i], legacy); err != nil {
-			return sdk.Presentation{}, err
+			return resourcev2.ActivityPresentation{}, err
 		}
 	}
 	if legacy {
 		if err := validatePresentation(presentation, owner, true); err != nil {
-			return sdk.Presentation{}, err
+			return resourcev2.ActivityPresentation{}, err
 		}
 		presentation.Actions = slices.DeleteFunc(presentation.Actions, func(a resourcev2.ActivityAction) bool {
 			return a.Kind == "resource-action" || a.Kind == "cancel-task"

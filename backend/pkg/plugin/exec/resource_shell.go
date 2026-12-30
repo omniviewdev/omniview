@@ -1,6 +1,7 @@
 package exec
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/terminal"
 	"github.com/omniviewdev/omniview/backend/pkg/transportjson"
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	sdkexec "github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
@@ -86,6 +88,9 @@ type resourceShell struct {
 	plugin                  string
 	reference               resourcev2.ResourceReference
 	route                   resourcev2.AccessRoute
+	target                  string                      // what the plugin calls the target in the resource, empty where it names none
+	connection              string                      // the connection's name when it was launched
+	elsewhere               string                      // what is said of a move of the connection where the resource controller has no words for it: the person had answered already
 	guard                   func(context.Context) error // cheap route generation/authority check, independent of the launch view
 	provider                Provider
 	input                   chan sdkexec.StreamInput
@@ -96,6 +101,17 @@ type resourceShell struct {
 	// created is set once, under controller.mu, when the verified attachment is published.
 	// A zero value is a pending launch: that launch, not window release, owns its rollback.
 	created time.Time
+	// moved says that the shell is over because its connection was found to reach another system. controller.mu guards it.
+	moved string
+}
+
+// name tells the shell from the others: "shell in web-0 (app) on North".
+func (s *resourceShell) name() string {
+	name := "shell in " + s.reference.Address.ID
+	if s.target != "" {
+		name += " (" + s.target + ")"
+	}
+	return name + " on " + cmp.Or(s.connection, s.route.Connection)
 }
 
 func invalidShellRequest() error {
@@ -122,6 +138,47 @@ func (r resourceShellRequest) valid(owner string) bool {
 	return true
 }
 
+// startingCounts is how long a shell counts before the host has it. A lookup that hangs holds nothing for ever.
+const startingCounts = 2 * time.Minute
+
+// startingShell is a shell that was asked for and is still looked up and admitted.
+type startingShell struct{ plugin, connection string }
+
+// beginStarting counts a shell from now on, or refuses it: an end that was let through before it, as an automatic update is, would take it.
+func (c *controller) beginStarting(shell *startingShell) error {
+	c.mu.Lock()
+	if c.refuses != nil {
+		if ending := c.refuses(shell.plugin, shell.connection); ending != nil {
+			c.mu.Unlock()
+			return ending
+		}
+	}
+	if c.starting == nil {
+		c.starting = make(map[*startingShell]struct{})
+	}
+	c.starting[shell] = struct{}{}
+	c.mu.Unlock()
+	c.tellChanged()
+	return nil
+}
+
+// endStarting takes a shell off the count that did not start, and does nothing for one that reserveShell has taken over.
+func (c *controller) endStarting(shell *startingShell) {
+	c.mu.Lock()
+	_, counted := c.starting[shell]
+	delete(c.starting, shell)
+	c.mu.Unlock()
+	if counted {
+		c.tellChanged()
+	}
+}
+
+func (c *controller) tellChanged() {
+	if c.changed != nil {
+		c.changed()
+	}
+}
+
 func (c *controller) createResourceShell(ctx context.Context, owner shellOwner, plugin string, r resourceShellRequest) (*ResourceShellAttachment, error) {
 	if !r.valid(plugin) {
 		return nil, invalidShellRequest()
@@ -130,6 +187,16 @@ func (c *controller) createResourceShell(ctx context.Context, owner shellOwner, 
 	if !ok {
 		return nil, resourcev2.NewError("UNSUPPORTED", "Resource shell admission unavailable.")
 	}
+	// Everything from here on can take long on a slow cluster.
+	starting := &startingShell{plugin: plugin, connection: r.Root.Connection}
+	if err := c.beginStarting(starting); err != nil {
+		return nil, err
+	}
+	defer c.endStarting(starting)
+	defer time.AfterFunc(startingCounts, func() { c.endStarting(starting) }).Stop()
+	c.mu.RLock()
+	closes := c.closes[[2]string{plugin, r.Root.Connection}]
+	c.mu.RUnlock()
 	ref, route, rootCurrent, err := sources.AdmitExtensionRoot(ctx, plugin, r.Root)
 	if err != nil {
 		return nil, err
@@ -144,9 +211,13 @@ func (c *controller) createResourceShell(ctx context.Context, owner shellOwner, 
 	if routeCurrent == nil {
 		return nil, shellUnavailable()
 	}
-	// Root membership never grants exec. Use exactly the reference admission used by CreateSession.
+	// Root membership never grants exec. Use the reference admission of every exec session.
 	admitted, err := c.admitSessionReference(ctx, plugin, route.Connection, &ref, &route)
 	if err != nil {
+		return nil, err
+	}
+	// Asked after closes was read, so that a move that is found after this question is seen by reserveShell.
+	if err = c.notMoved(plugin, route.Connection); err != nil {
 		return nil, err
 	}
 	pc := c.getConnectedCtx(admitted, plugin, route.Connection)
@@ -170,10 +241,15 @@ func (c *controller) createResourceShell(ctx context.Context, owner shellOwner, 
 		Command:        nil,
 		TTY:            true,
 	}
-	s, err := c.reserveShell(owner, plugin, r.ID, routeCurrent, &opts)
+	s, err := c.reserveShell(owner, starting, r.ID, pc.Connection, closes, routeCurrent, &opts)
 	if err != nil {
+		// A move that was found meanwhile says so itself.
+		if moved := c.notMoved(plugin, route.Connection); moved != nil {
+			return nil, moved
+		}
 		return nil, err
 	}
+	context.AfterFunc(s.lifetime, c.tellChanged) // Every end cancels it, also that of a launch that failed.
 	return c.launchReservedResourceShell(pc, s, &opts, rootCurrent)
 }
 
@@ -209,8 +285,26 @@ func (c *controller) launchReservedResourceShell(
 	if err := s.revalidateLaunch(launch, rootCurrent); err != nil {
 		return nil, err
 	}
+	pass, err := c.gate.Ask(launch, s.plugin, s.route.Connection, writegate.Session)
+	// A move ends the shell's lifetime, which cancels what was asked: the move is why, whatever the gate answered.
+	c.mu.RLock()
+	moved := s.moved
+	c.mu.RUnlock()
+	if moved != "" {
+		return nil, resourcev2.NewError("CONFLICT", moved)
+	}
+	if err != nil {
+		return nil, err
+	}
+	// The gate can take a while to answer: the row, the route or the connection may be gone by now.
+	if s.lifetime.Err() != nil {
+		return nil, c.launchFailure(caller, s, shellUnavailable())
+	}
+	if err = s.revalidateLaunch(launch, rootCurrent); err != nil {
+		return nil, c.launchFailure(caller, s, err)
+	}
 	attempted = true
-	session, err := s.provider.CreateSession(pc, *opts)
+	session, err := createProviderSession(pc, pass, s.provider, s.plugin, *opts)
 	if err != nil {
 		return nil, c.launchFailure(caller, s, err)
 	}
@@ -341,15 +435,21 @@ func shellRefused(reason *ResourceShellReason) error {
 }
 
 func (c *controller) reserveShell(
-	owner shellOwner, plugin, id string, guard func(context.Context) error, opts *sdkexec.SessionOptions,
+	owner shellOwner, starting *startingShell, id string, connection *sdktypes.Connection, closes uint64, guard func(context.Context) error,
+	opts *sdkexec.SessionOptions,
 ) (*resourceShell, error) {
+	plugin := starting.plugin
 	process := resourceProcessPrefix + id + "/" + uuid.NewString()
 	attachment := uuid.NewString()
-	// Reserve before starting the process. All index and channel-terminal lanes check this same namespace.
+	// Reserve before starting the process. The terminals of this machine check this same namespace.
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.idHeldLocked(id) {
 		return nil, terminal.IDInUse(id)
+	}
+	if c.closes[[2]string{plugin, opts.Route.Connection}] != closes {
+		// The shells of the connection were ended since this one was admitted. From here on, that end finds it.
+		return nil, resourcev2.NewError("CONFLICT", resource.MovedSentence(*connection))
 	}
 	if len(c.resourceShells) >= resourceShellLimit {
 		return nil, resourcev2.NewError("RESOURCE_LIMIT", "Too many resource shell attachments.")
@@ -384,6 +484,9 @@ func (c *controller) reserveShell(
 		plugin:     plugin,
 		reference:  *opts.Reference,
 		route:      *opts.Route,
+		target:     opts.Params[handler.TargetBuilder.LabelSelector],
+		connection: connection.Name,
+		elsewhere:  resource.MovedSentence(*connection),
 		guard:      guard,
 		provider:   provider,
 		input:      input,
@@ -402,7 +505,8 @@ func (c *controller) reserveShell(
 		},
 		created: time.Time{},
 	}
-	c.resourceShells[id] = s
+	c.resourceShells[id] = s // It counts from here on.
+	delete(c.starting, starting)
 	return s, nil
 }
 
@@ -475,6 +579,15 @@ func (s *resourceShell) matchesRoot(ref resourcev2.ResourceReference, route reso
 		a.ID == b.ID && slices.Equal(a.Scope, b.Scope) && ref.Incarnation != nil && *ref.Incarnation == *s.reference.Incarnation
 }
 
+// guardSend is the guard on what the window sends a shell. A connection that has gone takes its shell with it, so the send is answered as to any shell that has ended.
+func (s *resourceShell) guardSend(ctx context.Context) error {
+	err := s.guard(ctx)
+	if resourcev2.ErrorCode(err) == "RESET_REQUIRED" {
+		return shellUnavailable()
+	}
+	return err
+}
+
 func (c *controller) writeResourceShell(ctx context.Context, owner shellOwner, id, attachment string, data []byte) error {
 	s := c.shellFor(owner, id, attachment)
 	if s == nil {
@@ -488,7 +601,7 @@ func (c *controller) writeResourceShell(ctx context.Context, owner shellOwner, i
 	if s.lifetime.Err() != nil {
 		return shellUnavailable()
 	}
-	if err := s.guard(ctx); err != nil {
+	if err := s.guardSend(ctx); err != nil {
 		return err
 	}
 	select {
@@ -513,10 +626,16 @@ func (c *controller) resizeResourceShell(ctx context.Context, owner shellOwner, 
 	if pc == nil || s.lifetime.Err() != nil {
 		return shellUnavailable()
 	}
-	if err := s.guard(ctx); err != nil {
+	if err := s.guardSend(ctx); err != nil {
 		return err
 	}
-	return s.provider.ResizeSession(pc, s.process, int32(cols), int32(rows))
+	err := s.provider.ResizeSession(pc, s.process, int32(cols), int32(rows))
+	if sessionGone(err) {
+		// The process ended under the resize: the window is told what any send to an ended shell is told, and the read says how it ended.
+		c.resourceProcessGone(s)
+		return shellUnavailable()
+	}
+	return err
 }
 
 func (c *controller) closeResourceShell(ctx context.Context, owner shellOwner, id, attachment string) error {
@@ -598,4 +717,22 @@ func (c *controller) retireResourceShells(retired func(*resourceShell) bool) {
 			c.cleanupResourceProcess(s, s.created)
 		}
 	}
+}
+
+// sessionGone says whether a plugin's answer about a session is that it has no such session. Over gRPC that is
+// the status NotFound (the SDK's server sends its SESSION_NOT_FOUND so); a provider in the host's process
+// returns the SDK's own error, and a provider that classifies its errors says NOT_FOUND.
+func sessionGone(err error) bool {
+	if err == nil {
+		return false
+	}
+	return status.Code(err) == codes.NotFound || errors.Is(err, sdkexec.ErrSessionNotFound) || resourcev2.ErrorCode(err) == "NOT_FOUND"
+}
+
+// createProviderSession makes the call that opens a shell in a plugin.
+func createProviderSession(pctx *sdktypes.PluginContext, pass writegate.Pass, client Provider, plugin string, opts sdkexec.SessionOptions) (*sdkexec.Session, error) {
+	if err := pass.Take(plugin, pctx.Connection.ID); err != nil {
+		return nil, err
+	}
+	return client.CreateSession(pctx, opts)
 }

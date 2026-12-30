@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/google/uuid"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsession"
@@ -36,6 +36,8 @@ type PortAllocator struct {
 	sources    map[string]string
 	portPolicy devcontract.PortPolicy
 	supervised bool
+	// unsynced is told of records that are in place and whose folder could not be synced. It may be nil.
+	unsynced func(error)
 }
 
 func NewPortAllocator(root *appstate.ScopedRoot) *PortAllocator {
@@ -92,8 +94,12 @@ func (pa *PortAllocator) RecordProcess(port int, record devcontract.ProcessIdent
 			}
 			if old != record {
 				expected := devsession.ProcessOwner{WorkspaceID: owner.WorkspaceID, Generation: old.Generation, Role: "plugin-vite", Source: old.Source}
-				if err := devsession.VerifyOwnedProcess(old, expected); !errors.Is(err, devsession.ErrProcessGone) {
-					return fmt.Errorf("unresolved Vite recovery ownership conflict for port %d: %v", port, err)
+				err := devsession.VerifyOwnedProcess(old, expected)
+				if err == nil {
+					return fmt.Errorf("unresolved Vite recovery ownership conflict for port %d: the recorded process %d is still running", port, old.PID)
+				}
+				if !errors.Is(err, devsession.ErrProcessGone) {
+					return fmt.Errorf("unresolved Vite recovery ownership conflict for port %d: %w", port, err)
 				}
 			}
 		}
@@ -203,7 +209,20 @@ func (pa *PortAllocator) SavePIDs() error {
 	if err != nil {
 		return err
 	}
-	return pa.writeOwnershipFile(b)
+	return pa.replacePIDs(b)
+}
+
+// replacePIDs gives the file of the records new content. One that is in place and may not outlast a crash of the machine is written: no server outlasts
+// that crash either.
+func (pa *PortAllocator) replacePIDs(data []byte) error {
+	err := pa.stateRoot.ReplaceFile(devserverPIDFileName, data)
+	if errors.Is(err, appstate.ErrDirectoryNotSynced) {
+		if pa.unsynced != nil {
+			pa.unsynced(err)
+		}
+		return nil
+	}
+	return err
 }
 
 func (pa *PortAllocator) CleanupStaleProcesses(ctx context.Context, logger logging.Logger) {
@@ -212,12 +231,12 @@ func (pa *PortAllocator) CleanupStaleProcesses(ctx context.Context, logger loggi
 		return
 	}
 	if err != nil {
-		logger.Warnw(ctx, "cannot read Vite ownership records", "error", err)
+		telemetryutil.LogError(ctx, logger, logging.LevelWarn, "cannot read Vite ownership records", err)
 		return
 	}
 	var data map[string]json.RawMessage
 	if err = json.Unmarshal(b, &data); err != nil {
-		logger.Warnw(ctx, "invalid Vite ownership records retained", "error", err)
+		telemetryutil.LogError(ctx, logger, logging.LevelWarn, "invalid Vite ownership records retained", err)
 		return
 	}
 	for key, raw := range data {
@@ -229,19 +248,21 @@ func (pa *PortAllocator) CleanupStaleProcesses(ctx context.Context, logger loggi
 		expected := devsession.ProcessOwner{WorkspaceID: pa.owner.WorkspaceID, Generation: record.Generation, Role: "plugin-vite", Source: record.Source}
 		if !pa.supervised {
 			if err = devsession.TerminateOwnedProcess(record, expected); err != nil {
-				logger.Warnw(ctx, "Vite recovery unsupported or ownership rejected; record retained", "port", key, "error", err)
+				telemetryutil.LogError(ctx, logger, logging.LevelWarn, "Vite recovery unsupported or ownership rejected; record retained", err,
+					"port", key)
 				continue
 			}
 		}
 		if exitErr := devsession.VerifyOwnedProcess(record, expected); !errors.Is(exitErr, devsession.ErrProcessGone) {
-			logger.Warnw(ctx, "Vite termination delivered but exit is unconfirmed; record retained", "port", key, "error", exitErr)
+			telemetryutil.LogError(ctx, logger, logging.LevelWarn, "Vite termination delivered but exit is unconfirmed; record retained", exitErr,
+				"port", key)
 			continue
 		}
 		delete(data, key)
 	}
 	if b, err = json.Marshal(data); err == nil {
-		if err = pa.writeOwnershipFile(b); err != nil {
-			logger.Warnw(ctx, "persist retained Vite ownership records", "error", err)
+		if err = pa.replacePIDs(b); err != nil {
+			telemetryutil.LogError(ctx, logger, logging.LevelWarn, "persist retained Vite ownership records", err)
 		}
 	}
 }
@@ -253,21 +274,4 @@ func isPortFree(port int) bool {
 	}
 	_ = listener.Close()
 	return true
-}
-
-func (pa *PortAllocator) writeOwnershipFile(data []byte) error {
-	name := devserverPIDFileName + "." + uuid.NewString() + ".tmp"
-	file, err := pa.stateRoot.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return err
-	}
-	defer pa.stateRoot.Remove(name)
-	if _, err = file.Write(data); err == nil {
-		err = file.Sync()
-	}
-	err = errors.Join(err, file.Close())
-	if err != nil {
-		return err
-	}
-	return pa.stateRoot.Rename(name, devserverPIDFileName)
 }

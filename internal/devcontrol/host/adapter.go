@@ -60,7 +60,7 @@ func (l *lifecycle) Status(id string) (devcontrol.DevState, error) {
 		return devcontrol.DevState{}, err
 	}
 	if !plugin.DevMode {
-		return devcontrol.DevState{}, devcontract.Fail(4, "conflict", "plugin is not linked in development mode")
+		return devcontrol.DevState{}, &devcontract.PluginSelectionError{ID: id, Reason: devcontract.PluginInstalledMode}
 	}
 	s := state(l.dev.GetDevServerState(id))
 	s.Version = plugin.Metadata.Version
@@ -76,7 +76,7 @@ func (l *lifecycle) Start(ctx context.Context, id string) (devcontrol.DevState, 
 		return devcontrol.DevState{}, err
 	}
 	if !info.DevMode {
-		return devcontrol.DevState{}, devcontract.Fail(4, "conflict", "plugin is not linked in development mode")
+		return devcontrol.DevState{}, &devcontract.PluginSelectionError{ID: id, Reason: devcontract.PluginInstalledMode}
 	}
 	s, err := l.dev.StartDevServer(id)
 	if err != nil {

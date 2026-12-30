@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/internal/testexec"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 )
 
@@ -110,7 +111,7 @@ func pluginFixtureExecutablePath(t testing.TB) string {
 	t.Helper()
 	exe := pluginFixtureExecutable(t)
 	file := filepath.Join(t.TempDir(), plugintypes.BinaryName())
-	require.NoError(t, os.WriteFile(file, exe, 0o755))
+	require.NoError(t, testexec.WriteFile(file, exe, 0o755))
 	return pluginFixtureEnv + "=" + file
 }
 
@@ -141,7 +142,9 @@ func buildPluginFixture() ([]byte, error) {
 		}
 	}
 	output := filepath.Join(dir, plugintypes.BinaryName())
-	build := exec.Command("go", "build", "-trimpath", "-ldflags=-s -w", "-o", output, ".")
+	// This local, disposable executable can use the test runner's standard
+	// library cache. Global -trimpath would rebuild it with different flags.
+	build := exec.Command("go", "build", "-ldflags=-s -w", "-o", output, ".")
 	build.Dir = source
 	// The program is its own module with no dependency: nothing of the host's
 	// build environment (workspace, modfile, flags) applies to it.
@@ -169,7 +172,7 @@ func writePluginFixture(t testing.TB, binDir string, behaviour *pluginFixtureBeh
 	t.Helper()
 	require.NoError(t, os.MkdirAll(binDir, 0o755))
 	executable := filepath.Join(binDir, plugintypes.BinaryName())
-	require.NoError(t, os.WriteFile(executable, pluginFixtureExecutable(t), 0o755))
+	require.NoError(t, testexec.WriteFile(executable, pluginFixtureExecutable(t), 0o755))
 	spec := filepath.Join(binDir, pluginFixtureSpecFile)
 	if behaviour == nil {
 		require.NoError(t, removeIfPresent(spec))
@@ -193,7 +196,7 @@ func pluginFixtureArchiveEntries(t testing.TB, behaviour *pluginFixtureBehaviour
 	t.Helper()
 	entries := []tarEntry{
 		{name: "bin/", mode: 0o755, dir: true},
-		{name: "bin/" + plugintypes.BinaryName(), mode: 0o755, body: string(pluginFixtureExecutable(t))},
+		{name: "bin/" + plugintypes.BinaryName(), mode: 0o755, binary: pluginFixtureExecutable(t)},
 	}
 	if behaviour != nil {
 		entries = append(entries, tarEntry{name: "bin/" + pluginFixtureSpecFile, mode: 0o644, body: string(behaviour.json(t))})
@@ -210,6 +213,15 @@ func pluginFixtureArchiveEntries(t testing.TB, behaviour *pluginFixtureBehaviour
 // directory.
 func shortSocketRoot(t testing.TB, prefix string) string {
 	t.Helper()
+	sockets := newSocketDir(t, prefix)
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(name, sockets)
+	}
+	return sockets
+}
+
+func newSocketDir(t testing.TB, prefix string) string {
+	t.Helper()
 	parent := "/tmp"
 	if runtime.GOOS == "windows" {
 		parent = ""
@@ -217,8 +229,5 @@ func shortSocketRoot(t testing.TB, prefix string) string {
 	sockets, err := os.MkdirTemp(parent, prefix)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, os.RemoveAll(sockets)) })
-	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
-		t.Setenv(name, sockets)
-	}
 	return sockets
 }

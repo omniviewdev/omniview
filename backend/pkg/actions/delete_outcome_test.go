@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
@@ -70,6 +72,31 @@ func (p *mutationHistoryProbe) requireChildren(t *testing.T, parentID, actionID 
 	require.Equal(t, expected, outcomes)
 	require.Empty(t, p.starts, "aggregate batches do not invent a target")
 	require.Empty(t, p.ends, "each child has one outcome")
+}
+
+// recordedEndOf closes ended once the run on the resource called id has its end recorded.
+type recordedEndOf struct {
+	RunHistory
+	id    string
+	ended chan struct{}
+}
+
+func (h recordedEndOf) BindActionRun(ctx context.Context, start RunStart) RunObserver {
+	observer := h.RunHistory.BindActionRun(ctx, start)
+	if start.Request.Reference.Address.ID != h.id {
+		return observer
+	}
+	return closesOnFinish{RunObserver: observer, ended: h.ended}
+}
+
+type closesOnFinish struct {
+	RunObserver
+	ended chan struct{}
+}
+
+func (o closesOnFinish) Finish(outcome sdkaction.Outcome) {
+	o.RunObserver.Finish(outcome)
+	close(o.ended)
 }
 
 func TestShutdownSkipsOnlyUndispatchedBatchChildren(t *testing.T) {
@@ -152,19 +179,23 @@ func runShutdownDeleteBatch(f bulkTestFixture, dispatches chan<- string) error {
 		Token: strconv.FormatInt(time.Now().UnixMilli(), 10) + "." + uuid.NewString(),
 	}
 	for i, request := range f.input.Requests {
-		input.Targets[i] = DeleteBatchTarget{Reference: request.Reference, ExpectedRevision: new("revision")}
+		input.Targets[i] = DeleteBatchTarget{Reference: request.Reference}
 	}
 	_, err := f.hub.RunNativeDeleteBatch(f.ctx, pipelineGuardPlugin, input, func(ctx context.Context, requests []resourcev2.MutationRequest) (NativeDeletePlan, error) {
 		lifetime, release := context.WithCancel(f.ctx)
 		return NativeDeletePlan{
 			Context: ctx, Lifetime: lifetime, Generation: "generation", Digest: "descriptor", Revision: 1,
-			Evidence: make([]*DeleteEvidence, len(requests)), Recheck: invocation.Recheck, Release: release,
+			Evidence: make([]*DeleteEvidence, len(requests)), Recheck: recheckUnchanged, Release: release,
 			Dispatch: func(ctx context.Context, request resourcev2.MutationRequest, gate DeleteDispatchGate) (resourcev2.ResourceReference, error) {
-				target := referenceTarget(pipelineGuardPlugin, request.Route, request.Reference)
+				target := referenceInvocation(pipelineGuardPlugin, request.Route, request.Reference)
 				target.Action = request.Operation
 				child, err := f.hub.host.Admit(ctx, "resource.Mutate", target)
 				if err != nil {
 					return resourcev2.ResourceReference{}, err
+				}
+				// The later one is still before its gate when the host is told to stop.
+				if request.Reference.Address.ID == f.input.Requests[1].Reference.Address.ID {
+					<-f.hub.consentLifetime.Done()
 				}
 				if err = gate(child, func() error { return invocation.Recheck(child) }); err != nil {
 					return resourcev2.ResourceReference{}, err
@@ -188,7 +219,9 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 	host := diagnosticHost{boundary: invocation.NewBoundary(nil)}
 	hub := New(host, nil)
 	history := newMutationHistoryProbe()
-	hub.SetRecorder(NewRecorder(activity, nil, history))
+	ids := []string{"accepted", "pre-dispatch-timeout", "post-dispatch-timeout"}
+	skippedRecorded := make(chan struct{})
+	hub.SetRecorder(NewRecorder(activity, nil, recordedEndOf{RunHistory: history, id: ids[1], ended: skippedRecorded}))
 	boundBeforeConsent := make(chan int, 1)
 	hub.SetBroker(NewBroker(pipelineConsentApprover(func(context.Context, access.Confirmation) (bool, error) {
 		boundBeforeConsent <- len(history.starts)
@@ -196,7 +229,6 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 	})))
 	t.Cleanup(func() { stopBulkTestHub(hub) })
 
-	ids := []string{"accepted", "pre-dispatch-timeout", "post-dispatch-timeout"}
 	input := DeleteBatchRequest{
 		Route: resourcev2.AccessRoute{Connection: "conn-1"}, Targets: make([]DeleteBatchTarget, len(ids)),
 		Token: strconv.FormatInt(time.Now().UnixMilli(), 10) + "." + uuid.NewString(),
@@ -207,10 +239,15 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 				Provider: "provider", Authority: "authority", Type: "pods", ID: id,
 				Scope: []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "default"}},
 			}, Incarnation: new("uid-" + id)},
-			ExpectedRevision: new("revision-" + id),
 		}
 	}
 	var batchID string
+	// A DELETE with no answer stops what has not been sent, so this one answers only once the others are through: the first sent, and the second's own
+	// failure recorded. Told of the silence while its preflight is still out, the second would rightly say "No answer" instead.
+	var others sync.WaitGroup
+	others.Add(1)
+	// The targets are sent at once: what the dispatches note, they note under one lock.
+	var noting sync.Mutex
 	var dispatched []string
 	childIDs := make(map[string]string, len(ids))
 	ctx := invocation.NewScope(invocation.KindWindow).Context(t.Context())
@@ -220,9 +257,9 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 		lifetime, release := context.WithCancel(t.Context())
 		return NativeDeletePlan{
 			Context: ctx, Lifetime: lifetime, Generation: "generation", Digest: "descriptor", Revision: 1,
-			Evidence: make([]*DeleteEvidence, len(requests)), Recheck: invocation.Recheck, Release: release,
+			Evidence: make([]*DeleteEvidence, len(requests)), Recheck: recheckUnchanged, Release: release,
 			Dispatch: func(ctx context.Context, request resourcev2.MutationRequest, gate DeleteDispatchGate) (resourcev2.ResourceReference, error) {
-				target := referenceTarget(plugin, request.Route, request.Reference)
+				target := referenceInvocation(plugin, request.Route, request.Reference)
 				target.Action = request.Operation
 				child, admitErr := host.Admit(ctx, "resource.Mutate", target)
 				if admitErr != nil {
@@ -230,17 +267,24 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 				}
 				admitted, _ := invocation.FromContext(child)
 				id := request.Reference.Address.ID
+				noting.Lock()
 				childIDs[id] = admitted.ID()
+				noting.Unlock()
 				// The second child's native preflight fails before it reaches the write gate.
 				if id != ids[1] {
 					if gateErr := gate(child, func() error { return invocation.Recheck(child) }); gateErr != nil {
 						host.Finish(child, &gateErr)
 						return resourcev2.ResourceReference{}, gateErr
 					}
+					noting.Lock()
 					dispatched = append(dispatched, id)
+					noting.Unlock()
 					if id != ids[2] {
+						others.Done()
 						return request.Reference, nil
 					}
+					others.Wait()
+					<-skippedRecorded
 				}
 				timeoutErr := timeout
 				host.Finish(child, &timeoutErr)
@@ -249,7 +293,7 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 		}, nil
 	})
 	require.NoError(t, err)
-	require.Equal(t, []string{ids[0], ids[2]}, dispatched)
+	require.ElementsMatch(t, []string{ids[0], ids[2]}, dispatched)
 	require.Len(t, result.Outcomes, len(ids))
 	require.Equal(t, "accepted", result.Outcomes[0].Status)
 	require.Equal(t, "skipped", result.Outcomes[1].Status)
@@ -276,15 +320,16 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 		index   int
 		skipped bool
 		state   sdkaction.Outcome
+		detail  string
 	}{
-		{index: 1, skipped: true, state: sdkaction.OutcomeCancelled},
-		{index: 2, skipped: false, state: sdkaction.OutcomeUnknown},
+		{index: 1, skipped: true, state: sdkaction.OutcomeCancelled, detail: "The operation exceeded its deadline."},
+		{index: 2, skipped: false, state: sdkaction.OutcomeUnknown, detail: uncertainDeletion},
 	} {
 		id := ids[tc.index]
 		outcome := result.Outcomes[tc.index]
 		require.NotNil(t, outcome.Error, id)
 		require.Equal(t, "TIMEOUT", outcome.Error.Code, id)
-		require.Equal(t, "The operation exceeded its deadline.", outcome.Error.Detail, id)
+		require.Equal(t, tc.detail, outcome.Error.Detail, id)
 		require.Equal(t, tc.skipped, outcome.Error.NotDispatched, id)
 		require.NotEmpty(t, childIDs[id], id)
 		require.Equal(t, childIDs[id], outcome.Error.RequestID, id)
@@ -303,5 +348,85 @@ func TestNativeDeleteBatchPersistsSkippedTimeoutDiagnosis(t *testing.T) {
 		wire, marshalErr := json.Marshal(record)
 		require.NoError(t, marshalErr)
 		require.NotContains(t, string(wire), secret, id)
+	}
+}
+
+// recheckUnchanged is the reading after a yes of a plan whose targets show what they showed before it.
+func recheckUnchanged(ctx context.Context, _ int) (DeleteRecheck, error) {
+	return DeleteRecheck{Evidence: nil, Lost: nil}, invocation.Recheck(ctx)
+}
+
+// The host's stop closes the runs before a batch hears of it. A child that asks for its run in between was not refused: it was
+// called off.
+func TestABatchChildThatFindsTheRunsClosedByTheStopIsNotDenied(t *testing.T) {
+	var f bulkTestFixture
+	var stop sync.Once
+	f = newBulkTestFixtureWithChanges(t, 2, false, nil, func(change hostactivity.Change) {
+		for _, record := range change.Records {
+			if record.ParentID != "" && record.Task != nil && record.Task.State == string(sdkaction.OutcomeSucceeded) {
+				stop.Do(func() {
+					// The runs close, and the batch's own context has not heard of it.
+					go f.hub.runs.StopAll()
+					assert.Eventually(t, func() bool {
+						f.hub.runs.mu.Lock()
+						defer f.hub.runs.mu.Unlock()
+						return f.hub.runs.closed
+					}, 30*time.Second, time.Millisecond)
+				})
+			}
+		}
+	})
+	f.approve()
+	history := newMutationHistoryProbe()
+	f.hub.SetRecorder(NewRecorder(f.activity, nil, history))
+	f.provider.unary = func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
+		return resourcev2.Value{Kind: "null"}, nil
+	}
+	_, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
+	require.NoError(t, err)
+	first, later := receiveConsentTest(t, history.starts), receiveConsentTest(t, history.starts)
+	require.Equal(t, mutationRunEnd{id: first.RunID, outcome: sdkaction.OutcomeSucceeded}, receiveConsentTest(t, history.ends))
+	require.Equal(t, mutationRunEnd{id: later.RunID, outcome: runOutcomeSkipped}, receiveConsentTest(t, history.ends))
+}
+
+// The host may stop while a child is at any of its later checks, after its run was given.
+func TestABatchChildThatTheStopFindsAtACheckIsNotDenied(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		// The policy is asked as the child is admitted, as it is made ready and right before it is sent.
+		for check := int32(1); check <= 3; check++ {
+			t.Run(fmt.Sprintf("stream=%v/check=%d", stream, check), func(t *testing.T) {
+				var f bulkTestFixture
+				var asked, sent atomic.Int32
+				f = newBulkTestFixtureWithChanges(t, 2, stream, invocation.AuthorizeFunc(func(invocation.Principal, string, invocation.Target) error {
+					if sent.Load() == 1 && asked.Add(1) == check {
+						// As ShutdownActions does, up to where Runs.stop cancels what is pending.
+						f.hub.revokeConsent()
+						f.hub.runs.mu.Lock()
+						f.hub.runs.closed = true
+						f.hub.runs.mu.Unlock()
+					}
+					return nil
+				}), nil)
+				f.approve()
+				history := newMutationHistoryProbe()
+				f.hub.SetRecorder(NewRecorder(f.activity, nil, history))
+				f.provider.unary = func(context.Context, resourcev2.ActionRequest) (resourcev2.Value, error) {
+					sent.Add(1)
+					return resourcev2.Value{Kind: "null"}, nil
+				}
+				f.provider.stream = func(_ context.Context, _ resourcev2.ActionRequest, out chan<- actionStreamEvent) error {
+					sent.Add(1)
+					out <- actionStreamEvent{Type: sdkaction.EventReady, Data: nil, Error: nil, Activity: nil}
+					out <- actionStreamEvent{Type: sdkaction.EventComplete, Data: nil, Error: nil, Activity: nil}
+					return nil
+				}
+				_, err := f.hub.RunBulk(f.ctx, pipelineGuardPlugin, f.input)
+				require.NoError(t, err)
+				first, later := receiveConsentTest(t, history.starts), receiveConsentTest(t, history.starts)
+				require.Equal(t, mutationRunEnd{id: first.RunID, outcome: sdkaction.OutcomeSucceeded}, receiveConsentTest(t, history.ends))
+				require.Equal(t, mutationRunEnd{id: later.RunID, outcome: runOutcomeSkipped}, receiveConsentTest(t, history.ends))
+				require.EqualValues(t, 1, sent.Load())
+			})
+		}
 	}
 }

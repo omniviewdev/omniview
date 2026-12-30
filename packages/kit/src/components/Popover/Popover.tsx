@@ -1,16 +1,30 @@
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import commandStyles from '../../shared/command.module.css';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
-import { heightOf } from '../DataTable/useMeasure';
+import { restoreFocus } from '../../shared/restoreFocus';
+import { heightOf } from '../../shared/useMeasure';
 import { useExpanded, type ExpandState } from '../Disclosure/useExpanded';
 import { usePopup } from '../PagedPicker/usePopup';
 import { tip } from '../TooltipHost/tip';
 import styles from './Popover.module.css';
 
-/** The widths of the panel: narrow (280 px), standard (360 px) and wide (480 px). It is never wider than the window. */
-export type PopoverWidth = 'narrow' | 'standard' | 'wide';
+/** The widths of the panel: compact (146 px, a 120 px picture), narrow (280 px), standard (360 px) and wide (480 px). It is never wider than the window. */
+export type PopoverWidth = 'compact' | 'narrow' | 'standard' | 'wide';
 
-const WIDTHS: Readonly<Record<PopoverWidth, number>> = { narrow: 280, standard: 360, wide: 480 };
+const WIDTHS: Readonly<Record<PopoverWidth, number>> = {
+  compact: 146,
+  narrow: 280,
+  standard: 360,
+  wide: 480,
+};
 
 export type PopoverProps = {
   /** Names the trigger and the panel: a name, not a sentence ("Profiling"). It is what a screen reader says of the trigger, whose face is for the eye. */
@@ -19,7 +33,7 @@ export type PopoverProps = {
   readonly description?: string | undefined;
   /** What the trigger draws: glyphs and short values ("an Icon, 2"), set 4 px apart in a quiet 24 px button. */
   readonly face: ReactNode;
-  /** The panel's width: narrow, standard (default) or wide. */
+  /** The panel's width: compact, narrow, standard (default) or wide. */
   readonly width?: PopoverWidth | undefined;
   /** The edge of the trigger the panel lines up with: its start (default) or its end, for a trigger at the end of a lane. The panel opens below the trigger or above it, wherever there is room. */
   readonly align?: 'start' | 'end' | undefined;
@@ -40,12 +54,37 @@ export type PopoverProps = {
  * @category Overlays
  * @icon message-square
  */
-export function Popover({ label, description, face, width = 'standard', align = 'start', busy, iconOnly, children, open: controlled, defaultOpen, onOpenChange, ...rest }: PopoverProps) {
+export function Popover({
+  label,
+  description,
+  face,
+  width = 'standard',
+  align = 'start',
+  busy,
+  iconOnly,
+  children,
+  open: controlled,
+  defaultOpen,
+  onOpenChange,
+  ...rest
+}: PopoverProps) {
   const { open, set, bodyId } = useExpanded({ open: controlled, defaultOpen, onOpenChange });
   const trigger = useRef<HTMLButtonElement>(null);
   const descriptionId = useId();
-  const close = (restoreFocus: boolean) => {
-    if (restoreFocus) {
+  // A controlled close can remove the focused panel without going through close().
+  const returnOnClose = useRef(false);
+  useLayoutEffect(() => {
+    const button = trigger.current;
+    if (!open && returnOnClose.current && button) {
+      restoreFocus(button.ownerDocument, button);
+    }
+
+    returnOnClose.current = open;
+  }, [open]);
+
+  const close = (returnToTrigger: boolean) => {
+    returnOnClose.current = returnToTrigger;
+    if (returnToTrigger) {
       trigger.current?.focus({ preventScroll: true });
     }
 
@@ -55,9 +94,12 @@ export function Popover({ label, description, face, width = 'standard', align = 
   return (
     <>
       <button
-        {...dataAttributes(description === undefined ? rest : { ...rest, ...tip(`${label}, ${description}`) })}
+        {...dataAttributes(
+          description === undefined ? rest : { ...rest, ...tip(`${label}, ${description}`) },
+        )}
         ref={trigger}
         type="button"
+        tabIndex={0}
         className={`${commandStyles.root} ${styles.trigger}`}
         data-ov-variant="ghost"
         data-ov-tone="neutral"
@@ -71,7 +113,11 @@ export function Popover({ label, description, face, width = 'standard', align = 
         aria-expanded={open}
         aria-controls={open ? bodyId : undefined}
         onClick={() => {
-          set(!open);
+          if (open) {
+            close(true);
+          } else {
+            set(true);
+          }
         }}
         onKeyDown={(event) => {
           escape(event, open, close);
@@ -85,7 +131,14 @@ export function Popover({ label, description, face, width = 'standard', align = 
         </span>
       )}
       {open ? (
-        <PopoverPanel id={bodyId} label={label} anchor={trigger} width={WIDTHS[width]} align={align} onClose={close}>
+        <PopoverPanel
+          id={bodyId}
+          label={label}
+          anchor={trigger}
+          width={WIDTHS[width]}
+          align={align}
+          onClose={close}
+        >
           {children}
         </PopoverPanel>
       ) : null}
@@ -128,11 +181,23 @@ export type PopoverPanelProps = {
  * @category Overlays
  * @icon message-square
  */
-export function PopoverPanel({ id, label, anchor, width, align, onClose, focus = true, onPointerEnter, onPointerLeave, children }: PopoverPanelProps) {
+export function PopoverPanel({
+  id,
+  label,
+  anchor,
+  width,
+  align,
+  onClose,
+  focus = true,
+  onPointerEnter,
+  onPointerLeave,
+  children,
+}: PopoverPanelProps) {
   // The place is made again when what the panel holds changes its height: one that opens above its trigger keeps its lower edge on it.
   const [height, setHeight] = useState(0);
   const { popup, placement } = usePopup({
     anchor,
+    focus,
     width,
     align,
     onAway: () => {
@@ -140,7 +205,6 @@ export function PopoverPanel({ id, label, anchor, width, align, onClose, focus =
     },
     layoutKey: height,
   });
-  const ready = placement !== undefined;
 
   useLayoutEffect(() => {
     const element = popup.current;
@@ -157,13 +221,6 @@ export function PopoverPanel({ id, label, anchor, width, align, onClose, focus =
     };
   }, [popup]);
 
-  // The focus goes in once the panel is placed: a box that is not drawn yet takes no focus.
-  useLayoutEffect(() => {
-    if (ready && focus) {
-      popup.current?.focus({ preventScroll: true });
-    }
-  }, [ready, focus, popup]);
-
   return (
     <div
       ref={popup}
@@ -173,7 +230,12 @@ export function PopoverPanel({ id, label, anchor, width, align, onClose, focus =
       tabIndex={-1}
       className={styles.panel}
       // The popover API puts the panel in the top layer, above the page that holds its trigger. An engine without it draws a fixed box.
-      popover={typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover === 'function' ? 'manual' : undefined}
+      popover={
+        typeof HTMLElement !== 'undefined' &&
+        typeof HTMLElement.prototype.showPopover === 'function'
+          ? 'manual'
+          : undefined
+      }
       data-ov-part="popover"
       data-ov-side={placement?.side}
       data-ov-previewable={onPointerEnter === undefined ? undefined : ''}
@@ -183,7 +245,8 @@ export function PopoverPanel({ id, label, anchor, width, align, onClose, focus =
         '--_x': placement === undefined ? undefined : `${String(placement.left)}px`,
         '--_y': placement === undefined ? undefined : `${String(placement.top)}px`,
         '--_width': placement === undefined ? undefined : `${String(placement.width)}px`,
-        '--_max': placement?.maxHeight === undefined ? undefined : `${String(placement.maxHeight)}px`,
+        '--_max':
+          placement?.maxHeight === undefined ? undefined : `${String(placement.maxHeight)}px`,
       }}
       onKeyDown={(event) => {
         escape(event, true, onClose);

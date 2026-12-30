@@ -125,8 +125,14 @@ func TestDifferentOwnedPatchesForOneSelectorRefuse(t *testing.T) {
 	w, roots := scalarPatchFixture(t, scalarPatchLF, hash([]byte(scalarPatchLF)))
 	put(t, w.Root, "plugin-a/patches/exact.patch", scalarPatchLF+"# different policy\n")
 	put(t, w.Root, "plugin-a/ui/pnpm-workspace.yaml", "packages: ['widgets/*']\npatchedDependencies:\n  exact@1.2.3: ../patches/exact.patch\n")
-	if _, err := New(w, roots, nil); err == nil {
+	_, err := New(w, roots, nil)
+	if err == nil {
 		t.Fatal("different source patches silently selected one repository's policy")
+	}
+	for _, want := range []string{"exact@1.2.3", "omniview/pnpm-workspace.yaml", "plugin-a/ui/pnpm-workspace.yaml"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("patch conflict missing %q: %v", want, err)
+		}
 	}
 }
 

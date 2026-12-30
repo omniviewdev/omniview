@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-func validID(id string) bool {
+func ValidCaptureID(id string) bool {
 	if len(id) != 32 {
 		return false
 	}
@@ -44,7 +44,7 @@ func (s *Service) load() error {
 	var total int64
 	for _, entry := range entries {
 		id := strings.TrimSuffix(entry.Name(), ".json")
-		if !strings.HasSuffix(entry.Name(), ".json") || !validID(id) {
+		if !strings.HasSuffix(entry.Name(), ".json") || !ValidCaptureID(id) {
 			continue
 		}
 		info, err := entry.Info()
@@ -195,7 +195,7 @@ func (s *Service) StartCapture(r CaptureRequest) (Capture, error) {
 		}
 		c.ElapsedSeconds = sampledElapsed(c)
 		c.EndedAt = time.Now()
-		c.Status = "incomplete"
+		c.Status = statusIncomplete
 		c.Coverage.Complete = false
 		c.Error = "capture deadline reached without endpoint collection"
 		if err := s.persist(c); err != nil {

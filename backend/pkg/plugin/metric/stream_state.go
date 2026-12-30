@@ -64,7 +64,7 @@ func (c *controller) ensureStream(
 	requestCtx context.Context, pluginID, connectionID string,
 ) (_ *metricStream, retErr error) {
 	requestCtx, end := startOp(requestCtx, "metric.StreamOpen",
-		attribute.String("plugin_id", pluginID), attribute.String("connection_id", connectionID))
+		attribute.String("plugin_id", pluginID), telemetryutil.ConnectionID(connectionID))
 	defer end(&retErr)
 	if !c.HasPlugin(pluginID) {
 		return nil, apperror.PluginNotFound(pluginID)
@@ -110,7 +110,7 @@ func (c *controller) ensureStream(
 	}()
 	fail := func(err error) (*metricStream, error) {
 		c.logger.Warnw(requestCtx, "metric stream open failed", "pluginID", pluginID,
-			"connectionID", connectionID, "errorClass", telemetryutil.ErrorClass(err))
+			"connection_id", connectionID, "errorClass", telemetryutil.ErrorClass(err))
 		c.mux.Lock()
 		if c.streams[key] == state {
 			delete(c.streams, key)
@@ -159,7 +159,7 @@ func (c *controller) ensureStream(
 					if ctx.Err() == nil {
 						closeReason = "error"
 						telemetry.RecordPluginStreamEvent(ctx, pluginID, "metric", "closed_error")
-						c.logger.Warnw(ctx, "metric stream closed unexpectedly", "pluginID", pluginID, "connectionID", connectionID)
+						c.logger.Warnw(ctx, "metric stream closed unexpectedly", "pluginID", pluginID, "connection_id", connectionID)
 					}
 					return
 				}
@@ -170,7 +170,7 @@ func (c *controller) ensureStream(
 				if event.OperationError != nil && event.OperationError.Code == "RESET_REQUIRED" {
 					telemetry.RecordPluginStreamEvent(ctx, pluginID, "metric", "reset")
 					c.logger.Warnw(ctx, "metric stream reset required", "pluginID", pluginID,
-						"connectionID", connectionID, "errorClass", "RESET_REQUIRED")
+						"connection_id", connectionID, "errorClass", "RESET_REQUIRED")
 				}
 				if event.SubscriptionID == "" && (event.OperationError != nil || event.Error != "") {
 					closeReason = "error"
@@ -180,7 +180,7 @@ func (c *controller) ensureStream(
 					}
 					telemetry.RecordPluginStreamEvent(ctx, pluginID, "metric", "closed_error")
 					c.logger.Warnw(ctx, "metric stream reported failure", "pluginID", pluginID,
-						"connectionID", connectionID, "errorClass", telemetryutil.ErrorClass(failure))
+						"connection_id", connectionID, "errorClass", telemetryutil.ErrorClass(failure))
 					c.endStream(state, failure)
 					return
 				}
@@ -274,7 +274,7 @@ func (c *controller) BeginConnectionChange(pluginID, connectionID string) func()
 		}
 		telemetry.RecordPluginStreamEvent(ctx, pluginID, "metric", "reset")
 		c.logger.Warnw(ctx, "metric stream reset required", "pluginID", pluginID,
-			"connectionID", connectionID, "errorClass", "RESET_REQUIRED")
+			"connection_id", connectionID, "errorClass", "RESET_REQUIRED")
 		c.endStream(state, profileChangingError())
 	}
 	var once sync.Once

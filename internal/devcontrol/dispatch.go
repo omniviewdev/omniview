@@ -21,32 +21,25 @@ func publicPlugin(p plugintypes.PluginInfo) plugintypes.PluginInfo {
 func (s *Server) dispatch(ctx context.Context, r devcontract.Request) devcontract.Response {
 	bad := func() devcontract.Response { return s.result(r, nil, invalidParams()) }
 	switch r.Operation {
-	case "extensions.windows":
+	case "connection.list", "connection.start", "connection.check":
+		return s.dispatchConnection(r)
+	case "documents.windows":
 		var p EmptyParams
 		if strictParams(r.Params, &p) != nil {
 			return bad()
 		}
-		if s.adapters.Extensions == nil {
+		if s.adapters.Documents == nil {
 			return s.result(r, nil, extensiondiagnostics.ErrUnavailable)
 		}
-		windows, err := s.adapters.Extensions.Windows(ctx)
+		windows, err := s.adapters.Documents.Windows(ctx)
 		return s.result(r, windows, err)
-	case "extensions.inspect", "extensions.lookup":
-		var p ExtensionParams
-		if strictParams(r.Params, &p) != nil || p.TimeoutMS < 0 || p.TimeoutMS > 30000 {
+	case "documents.inspect":
+		var p DocumentParams
+		if strictParams(r.Params, &p) != nil || p.TimeoutMS < 0 || p.TimeoutMS > 30000 ||
+			!extensiondiagnostics.ValidRequest(p.WindowName, p.Query) {
 			return bad()
 		}
-		if p.WindowName == "" {
-			p.WindowName = "main"
-		}
-		operation := "snapshot"
-		if r.Operation == "extensions.lookup" {
-			operation = "lookup"
-		}
-		if !extensiondiagnostics.ValidRequest(p.WindowName, operation, p.Options) {
-			return bad()
-		}
-		if s.adapters.Extensions == nil {
+		if s.adapters.Documents == nil {
 			return s.result(r, nil, extensiondiagnostics.ErrUnavailable)
 		}
 		if p.TimeoutMS == 0 {
@@ -56,7 +49,7 @@ func (s *Server) dispatch(ctx context.Context, r devcontract.Request) devcontrac
 		defer cancel()
 		stop := context.AfterFunc(s.ctx, cancel)
 		defer stop()
-		value, err := s.adapters.Extensions.Query(queryCtx, p.WindowName, operation, p.Options)
+		value, err := s.adapters.Documents.Query(queryCtx, p.WindowName, p.Query)
 		return s.result(r, value, err)
 	case "instance.inspect", "plugin.list":
 		var p EmptyParams
@@ -86,7 +79,7 @@ func (s *Server) dispatch(ctx context.Context, r devcontract.Request) devcontrac
 				d.Plugins[i].LastError = safeError(d.Plugins[i].LastError)
 			}
 		}
-		return s.result(r, d, nil)
+		return s.result(r, InstanceInspection{InstanceDescriptor: d, HostMode: hostBuildMode}, nil)
 	case "plugin.install-archive", "plugin.dev.link":
 		var p PathParams
 		if strictParams(r.Params, &p) != nil || p.Path == "" {

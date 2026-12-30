@@ -16,6 +16,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/internal/testexec"
 )
 
 // A fake shell is a script with the name of a shell. It is the shell of the tests of what the host does around a
@@ -45,7 +47,7 @@ func fakeShell(t *testing.T, name string) (string, string) {
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, name)
-	require.NoError(t, os.WriteFile(path, []byte(fakeShellScript), 0o700))
+	require.NoError(t, testexec.WriteFile(path, []byte(fakeShellScript), 0o700))
 	return path, filepath.Join(dir, "log")
 }
 
@@ -184,7 +186,7 @@ func TestTheIntegrationDirectoryIsOwnerOnlyAndOwnedByTheUser(t *testing.T) {
 func TestTheIntegrationDirectoryIsRemovedOnEveryEnd(t *testing.T) {
 	ends := map[string]func(t *testing.T, f *integrationFixture, info Session){
 		"a close": func(t *testing.T, f *integrationFixture, info Session) {
-			require.NoError(t, f.m.CloseSession(info.ID))
+			require.NoError(t, f.m.closeByID(info.ID))
 		},
 		"a crash of the shell": func(t *testing.T, f *integrationFixture, info Session) {
 			require.NoError(t, syscall.Kill(info.PID, syscall.SIGKILL))
@@ -224,7 +226,7 @@ func TestAShellThatDiesAtOnceWithTheIntegrationIsStartedOnceMoreWithoutIt(t *tes
 			assert.Contains(t, lines[1], "zdotdir=unset xdg=unset", "the second had none")
 			assert.Empty(t, f.integrationDirs(), "the directory of the failed start is gone at once")
 			assert.True(t, f.m.session(t, info.ID).nonce.IsZero(), "the shell that runs has no nonce")
-			require.NoError(t, f.m.Write(info.ID, 0, []byte("x\n")), "the session is the second shell, alive")
+			require.NoError(t, f.m.writeTo(info.ID, []byte("x\n")), "the session is the second shell, alive")
 		})
 	}
 }
@@ -238,7 +240,7 @@ func TestAShellThatAlwaysDiesIsStartedTwiceAndNoMore(t *testing.T) {
 	assert.Equal(t, EndExited, end.Reason)
 	require.NotNil(t, end.ExitCode)
 	assert.Equal(t, 3, *end.ExitCode)
-	time.Sleep(300 * time.Millisecond)
+	f.m.Shutdown()
 	assert.Len(t, starts(t, log), 2, "one start with the integration and one without: no loop")
 	assert.Empty(t, f.integrationDirs())
 }
@@ -250,8 +252,42 @@ func TestAShellThatDiesAtOnceWithoutTheIntegrationIsNotStartedAgain(t *testing.T
 	info := f.start()
 	assert.Equal(t, IntegrationOff, info.Integration.State)
 	f.sink.waitEnd(t, info.ID, 20*time.Second)
-	time.Sleep(300 * time.Millisecond)
+	f.m.Shutdown()
 	assert.Len(t, starts(t, log), 1)
+}
+
+type cycleResult struct {
+	pid int
+	err error
+}
+
+// startAndKill is one cycle of the storm: a terminal with the integration is started and closed. That its shell was ready
+// in time is not asked: the host gives a shell half a second before it calls the start a slow one, which it is when eight
+// start at once on a busy machine, and a slow one is closed and cleaned up like any other.
+func startAndKill(f *integrationFixture, shell string) cycleResult {
+	info, err := f.m.Start(Options{Command: []string{shell}, Cwd: f.home, Cols: 80, Rows: 24})
+	if err != nil {
+		return cycleResult{pid: 0, err: err}
+	}
+	closed := f.m.closeByID(info.ID)
+	if slow := (Integration{State: IntegrationUnconfirmed, Reason: NoReady}); info.Integration != slow && info.Integration.State != IntegrationOn {
+		return cycleResult{pid: info.PID, err: fmt.Errorf("the integration is %q (%q)", info.Integration.State, info.Integration.Reason)}
+	}
+	return cycleResult{pid: info.PID, err: closed}
+}
+
+// The shell of this cycle is held in its startup file, so it is never ready: the slow start of the storm, made certain.
+func TestACycleWhoseShellIsSlowToStartLeavesNothing(t *testing.T) {
+	shell := integrationShell(t, "bash")
+	f := newIntegrationFixture(t, "bash", shell)
+	require.NoError(t, os.WriteFile(filepath.Join(f.home, ".bash_profile"), []byte("sleep 600\n"), 0o600))
+
+	r := startAndKill(f, shell)
+
+	require.NoError(t, r.err)
+	requireGone(t, r.pid, "the held shell")
+	assert.Empty(t, f.m.running(), "no session is left")
+	assert.Empty(t, f.integrationDirs(), "no temporary directory is left")
 }
 
 func TestTwoHundredStartsAndKillsLeaveNoDirectoryNoProcessAndNoDescriptor(t *testing.T) {
@@ -263,30 +299,16 @@ func TestTwoHundredStartsAndKillsLeaveNoDirectoryNoProcessAndNoDescriptor(t *tes
 			cycles, workers = 40, 2
 		}
 		f := newIntegrationFixture(t, name, shell)
-		type result struct {
-			pid int
-			err error
-		}
-		cycle := func() result {
-			info, err := f.m.Start(Options{Command: []string{shell}, Cwd: f.home, Cols: 80, Rows: 24}, nil)
-			if err != nil {
-				return result{pid: 0, err: err}
-			}
-			if info.Integration.State != IntegrationOn {
-				return result{pid: info.PID, err: fmt.Errorf("the integration is %q", info.Integration.State)}
-			}
-			return result{pid: info.PID, err: f.m.CloseSession(info.ID)}
-		}
-		require.NoError(t, cycle().err)
+		require.NoError(t, startAndKill(f, shell).err)
 		baseline := openDescriptors(t)
-		results := make(chan result, cycles)
+		results := make(chan cycleResult, cycles)
 		var wg sync.WaitGroup
 		for range workers {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
 				for range cycles / workers {
-					results <- cycle()
+					results <- startAndKill(f, shell)
 				}
 			}()
 		}
@@ -324,7 +346,8 @@ func TestARealShellWhoseScriptNeverRunsIsUnconfirmedAndNotOn(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(f.home, ".zshrc"), []byte("PS1='"+integrationPrompt+"'\n"), 0o600))
 	info := f.start()
 	assert.Equal(t, Integration{State: IntegrationUnconfirmed, Reason: NoReady}, info.Integration)
-	time.Sleep(300 * time.Millisecond)
+	send(t, f.m, info.ID, "echo started-$((1000+1))")
+	f.sink.waitFor(t, info.ID, "started-1001")
 	assert.NotContains(t, string(f.sink.output(info.ID)), "\x1b]633;", "the script never ran")
 }
 

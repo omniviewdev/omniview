@@ -228,14 +228,14 @@ func (a *observedSearchActor) batchScopeLocked(now time.Time, key observedSearch
 	return scope
 }
 
-// Recheck the host's window policy before taking a source or publication lock.
+// Recheck the host's window policy for what the source reads (sourceAccess) before taking a source or publication lock.
 // This does not call the plugin, open a view, or change delivery to the view.
-func (c *controller) allowSearchWatch(ctx context.Context, pluginID string, target resourcev2.ReadTarget) bool {
+func (c *controller) allowSearchWatch(ctx context.Context, read invocation.Target) bool {
 	request, ok := invocation.FromContext(ctx)
 	if !ok || request.Principal().Kind() != invocation.KindWindow {
 		return false
 	}
-	_, err := c.boundary.Admit(ctx, observedWatchOperation, readTarget(pluginID, target))
+	_, err := c.boundary.Admit(ctx, observedWatchOperation, read)
 	return err == nil
 }
 
@@ -245,9 +245,21 @@ func (s *sourceSession) observeSearchSnapshotLocked(frame sourceFrameContext) {
 	if frame.descriptor == nil {
 		return
 	}
-	s.searchSensitive = frame.descriptor.History != nil && frame.descriptor.History.Sensitive
-	s.searchKindName = frame.descriptor.DisplayName
+	s.describeStreamLocked(*frame.descriptor)
 	s.publishSearchSnapshotLocked(frame.ctx, frame.search, true, nil)
+}
+
+// describeSearchLocked takes what the search stores are told of the type from its descriptor.
+func (s *sourceSession) describeSearchLocked(descriptor resourcev2.ResourceType) {
+	s.searchNamed = !SensitiveType(&descriptor)
+	s.searchKindName = descriptor.DisplayName
+}
+
+// describeStreamLocked takes the descriptor that the stream was opened under, unless a newer catalog has described the session since.
+func (s *sourceSession) describeStreamLocked(descriptor resourcev2.ResourceType) {
+	if !s.catalogDescribed {
+		s.describeSearchLocked(descriptor)
+	}
 }
 
 // Caller holds the session and provider generation locks.
@@ -413,7 +425,7 @@ func (st *observedSearchStore) removeObservedMemberLocked(actor *observedSearchA
 
 func (s *sourceSession) observeSearchMemberLocked(st *observedSearchStore, actor *observedSearchActor, scope *observedSearchScope, now time.Time, h *sourceMemberHeader) {
 	proof := observedSearchEvidence{
-		scope: scope, name: observedSearchName(h.reference, h.displayName, s.searchSensitive), representation: h.representation.ID, source: s.generation,
+		scope: scope, name: observedSearchName(h.reference, h.displayName, s.searchNamed), representation: h.representation.ID, source: s.generation,
 	}
 	st.upsertLocked(actor, proof, now, s.mode == resourcev2.SourceModeSnapshotAndUpdates, h.key, h.reference)
 }

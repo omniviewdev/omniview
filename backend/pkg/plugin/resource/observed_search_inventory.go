@@ -45,7 +45,10 @@ type inventorySearchRun struct {
 	// that pass that the scan has taken or has put behind it: a retry, or a scan that starts again, reads the provider again for what is that old.
 	share       *estateInventoryShare
 	sharedFloor uint64
+	replayed    bool // A shared answer is not a fresh probe of the route.
 	point       estateInventoryReadPoint
+	// held says that the scan reads lists that the host follows, and that its cursor is a row of theirs (heldInventoryPage).
+	held bool
 
 	// Protected by store.mu.
 	read                        observedSearchRouteRead

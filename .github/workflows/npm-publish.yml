@@ -4,14 +4,14 @@ on:
   workflow_call:
     inputs:
       version:
-        description: "Semver version to publish (e.g. 0.2.0 or 0.0.0-nightly.20260224)"
+        description: 'Semver version to publish (e.g. 0.2.0 or 0.0.0-nightly.20260224)'
         required: true
         type: string
       dist-tag:
-        description: "npm dist-tag (latest, nightly, or feature-<slug>)"
+        description: 'npm dist-tag (latest, nightly, rc, or feature-<slug>)'
         required: false
         type: string
-        default: "latest"
+        default: 'latest'
 
 permissions:
   contents: read
@@ -49,6 +49,13 @@ jobs:
                 exit 1
               fi
               ;;
+            rc)
+              if [[ "$EVENT_NAME" != workflow_dispatch || "$SOURCE_REF" != refs/heads/main ]] ||
+                 [[ ! "$INPUT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; then
+                echo "::error::An rc npm publication is started by hand from main, with a version X.Y.Z-rc.N."
+                exit 1
+              fi
+              ;;
             nightly)
               git merge-base --is-ancestor HEAD origin/main
               if [[ "$SOURCE_REF" != refs/heads/main ]]; then
@@ -74,14 +81,14 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: "26.13.0"
+          node-version: '26.13.0'
           registry-url: https://registry.npmjs.org
 
       - name: Setup pnpm
         uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
         with:
           version: 12.14.0
-          node-version-file: "false"
+          node-version-file: 'false'
           install: false
 
       - name: Install dependencies
@@ -106,7 +113,7 @@ jobs:
         env:
           PUBLISH_KIT: ${{ vars.NPM_PUBLISH_KIT }}
         run: |
-          dirs="packages/omniviewdev-providers packages/omniviewdev-runtime packages/omniviewdev-vite-plugin"
+          dirs="packages/omniviewdev-runtime packages/omniviewdev-vite-plugin"
           if [[ "$PUBLISH_KIT" == true ]]; then
             dirs="$dirs packages/kit"
           fi
@@ -124,16 +131,25 @@ jobs:
             echo "Stamped $pkg → $VERSION"
           done
 
-      # Build the kit before the runtime (the runtime's types and checks import it), and the runtime before vite-plugin so shim
-      # generation sees the current runtime exports rather than the last checked-in build.
-      - name: Build providers
-        run: pnpm --filter @omniviewdev/providers run build
-
+      # Build the kit before the runtime (the runtime's types and checks import it), and the runtime before
+      # vite-plugin, which compiles the runtime's extension contract in.
       - name: Build kit
         run: pnpm --filter @omniviewdev/kit run build
 
+      # The runtime's build asks Go which app it is and takes the index of the SDK that the app is built with.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+
       - name: Build runtime
-        run: pnpm --filter @omniviewdev/runtime run build
+        env:
+          # Only a published package is of a release; a build from a checkout says `dev`.
+          OMNIVIEW_RUNTIME_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          pnpm --filter @omniviewdev/runtime run build
+          # The build goes on where Go cannot answer. A package that does not say which app it is is not published.
+          jq -e --arg v "$OMNIVIEW_RUNTIME_VERSION" '.version == $v' packages/omniviewdev-runtime/dist/contract/app.json
 
       - name: Build vite-plugin
         run: pnpm --filter @omniviewdev/vite-plugin run build

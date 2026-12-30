@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
-	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 )
 
 // changes collects what the index tells, in order.
@@ -31,21 +30,18 @@ func TestAListTellsItsKeysWhenItEndsAndNotWhileItIsUnderWay(t *testing.T) {
 	x.OnChange(told.note)
 	source := polled("east", "gadgets", 1)
 
-	x.Follow(source)
+	x.Follow(source, nil)
 	x.Begin(source, "")
 	x.Part(source, "", []graphextract.KeyMember{member("g-1", holds(kindSerial, "sn-1"), refers(kindHost, "a.example", relUses))})
 	assert.Empty(t, told.take(), "a type that is followed, and a list that is under way, change nothing that a read is told of")
 
-	x.End(source, "", true, epoch())
+	x.End(source, true, epoch())
 	assert.Equal(t, []Change{{Plugin: "acme", Connection: "east", Type: "gadgets", Kinds: []string{kindHost, kindSerial}, State: true}}, told.take(),
 		"a list that lands tells the kinds of the keys it made, once, and that the type was listed")
 
-	x.Reset(source, "", graphhistory.ResetStopped)
-	assert.Empty(t, told.take(), "the gap after a list is no change")
-
 	x.Begin(source, "")
 	x.Part(source, "", []graphextract.KeyMember{member("g-1", holds(kindSerial, "sn-1"), refers(kindHost, "a.example", relUses))})
-	x.End(source, "", true, epoch().Add(time.Minute))
+	x.End(source, true, epoch().Add(time.Minute))
 	assert.Equal(t, []Change{{Plugin: "acme", Connection: "east", Type: "gadgets", Kinds: nil, State: true}}, told.take(),
 		"a list that found what the index held says that it landed, with the time it is as of, and no key")
 }
@@ -96,11 +92,11 @@ func TestAListThatFailsAndASourceThatEndsAreTold(t *testing.T) {
 
 	x.Begin(source, "")
 	x.Part(source, "", []graphextract.KeyMember{member("g-2", holds(kindHost, "a.example"))})
-	x.Reset(source, "", graphhistory.ResetContinuityLost)
+	x.Suspend(source)
 	assert.Equal(t, []Change{{Plugin: "acme", Connection: "east", Type: "gadgets", Kinds: []string{kindHost}, State: true}}, told.take(),
 		"a list that failed tells the keys it did make, and that it failed")
 
-	x.Reset(source, "", graphhistory.ResetOverflow)
+	x.Suspend(source)
 	assert.Empty(t, told.take(), "a type that failed fails once")
 
 	x.Forget(source)
@@ -114,7 +110,7 @@ func TestASourceThatTakesATypeOverTellsWhatTheOlderOneHeldAsGone(t *testing.T) {
 	var told changes
 	x.OnChange(told.note)
 
-	x.Follow(from("east", "gadgets", 2))
+	x.Follow(from("east", "gadgets", 2), nil)
 
 	assert.Equal(t, []Change{{Plugin: "acme", Connection: "east", Type: "gadgets", Kinds: []string{kindSerial}, State: false}}, told.take())
 }
@@ -127,7 +123,7 @@ func TestTheHandlerIsCalledAfterTheLocksAreLetGoAndMayReadAndFeedTheIndex(t *tes
 		seen = x.States(nil)
 		if change.Type == "gadgets" {
 			// A handler that feeds the index waits for nothing: the lock of the connection that told it is let go.
-			x.Follow(from("east", "widgets", 2))
+			x.Follow(from("east", "widgets", 2), nil)
 		}
 		_ = x.Lookup(DigestOf(kindSerial, "sn-1"), nil)
 	})

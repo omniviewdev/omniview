@@ -1,0 +1,6 @@
+/* The field of an empty tab: as wide as what is typed in it, and not as the page. Host composition: every rule sits in ov.shell, above the kit's parts. */
+@layer ov.shell {
+  .field {
+    max-inline-size: 380px;
+  }
+}

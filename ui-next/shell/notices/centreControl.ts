@@ -4,6 +4,8 @@
 //
 // The narrowing outlives a close, as the mock's does (`centerClosed` keeps `source`): a person who looked at one source's notices finds the list as they left it, with the note that says so and the button that clears it.
 
+import { addListener, tellAll } from '../../listen';
+
 export type CentreState = {
   readonly open: boolean;
   /** The source whose records the list shows; empty is every source. */
@@ -11,6 +13,8 @@ export type CentreState = {
 };
 
 export type Centre = {
+  /** Host-owned action. Never forward a notice's text, source or callbacks to the report window. */
+  readonly reportError?: (() => void) | undefined;
   readonly getSnapshot: () => CentreState;
   readonly subscribe: (listener: () => void) => () => void;
   /** Opens the centre. Open already: nothing. */
@@ -33,9 +37,7 @@ export function createCentre(): Centre {
     }
 
     state = Object.freeze({ open, source });
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   const open = (): void => {
@@ -56,12 +58,7 @@ export function createCentre(): Centre {
 
   return {
     getSnapshot: () => state,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     open,
     close,
     toggle,

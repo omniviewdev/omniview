@@ -1,9 +1,0 @@
-.Root { display:flex; flex-direction:column; width:100%; }
-.Row { display:grid; grid-template-columns:minmax(0,1fr) 235px; gap:18px; align-items:start; padding:10px 0; min-height:43px; border-bottom:1px solid var(--ov-color-border-muted); }
-.Row:last-child { border-bottom:0; }
-.ThemeRow { grid-template-columns:1fr; gap:9px; }
-.LabelColumn { display:flex; flex-direction:column; gap:3px; min-width:0; }
-.Description { line-height:1.35; font-size:var(--ov-font-size-xs); }
-.Key { font-size:var(--ov-font-size-xs); }
-.InputColumn { min-width:0; }
-@media (max-width:650px) { .Row { grid-template-columns:1fr; gap:8px; } }

@@ -8,21 +8,63 @@
     line-height: var(--ov-lh-20);
   }
 
-  .root > :first-child { margin-block-start: 0; }
-  .root > :last-child { margin-block-end: 0; }
+  .document[data-ov-windowed] {
+    --_height: 0;
 
-  .root :is(h1, h2, h3, h4, h5, h6) {
-    margin-block: var(--ov-spacing-16) var(--ov-spacing-8);
-    font-weight: 600;
+    /* Inside a size container WebKit lays the page out once without the groups that come into view, and moves the scroll position into what is left. */
+    min-block-size: var(--_height);
+    /* The browser's own anchoring and the window's would each correct the same change. */
+    overflow-anchor: none;
   }
 
-  .root :is(h1, h2) { font-size: var(--ov-fs-18); line-height: var(--ov-lh-24); }
-  .root :is(h3, h4, h5, h6) { font-size: var(--ov-fs-13); line-height: var(--ov-lh-20); }
-  .root :is(p, ul, ol, blockquote, .codeBlock, .tableScroll) { margin-block: var(--ov-spacing-8); }
-  .root :is(ul, ol) { padding-inline-start: var(--ov-spacing-20); }
-  .root li:has(> input[type='checkbox'], > p > input[type='checkbox']) { list-style: none; }
-  .root em { font-synthesis: style; }
-  .root :is(a, .inlineLink) { color: var(--ov-link); text-decoration: underline; }
+  /* A group keeps its margins to itself, so that its measured height is the room it takes. */
+  .group {
+    display: flow-root;
+  }
+
+  .spacer {
+    --_height: 0;
+
+    block-size: var(--_height);
+  }
+
+  /* Every block has its distance above it and none below: a group that is mounted or not changes no distance. */
+  .root :is(p, ul, ol, dl, blockquote, details, pre, hr, .alert, .codeBlock, .tableScroll) {
+    margin-block: var(--ov-spacing-8) 0;
+  }
+  .root :is(h1, h2, h3, h4, h5, h6) {
+    margin-block: var(--ov-spacing-16) 0;
+    font-weight: 600;
+  }
+  .root :is(li, dd, td, th, blockquote, summary, .alert, .codeBlock) > :first-child,
+  .root .group:first-child > :first-child {
+    margin-block-start: 0;
+  }
+
+  .root :is(h1, h2) {
+    font-size: var(--ov-fs-18);
+    line-height: var(--ov-lh-24);
+  }
+  .root :is(h3, h4, h5, h6) {
+    font-size: var(--ov-fs-13);
+    line-height: var(--ov-lh-20);
+  }
+  .root :is(ul, ol) {
+    padding-inline-start: var(--ov-spacing-20);
+  }
+  .root dd {
+    margin-inline-start: var(--ov-spacing-20);
+  }
+  .root li[data-ov-task] {
+    list-style: none;
+  }
+  .root em {
+    font-synthesis: style;
+  }
+  .root :is(a, .inlineLink) {
+    color: var(--ov-link);
+    text-decoration: underline;
+  }
   .root .inlineLink {
     display: inline;
     padding: 0;
@@ -32,32 +74,239 @@
     text-align: start;
     cursor: pointer;
   }
-  .root :is(a, .inlineLink, li[tabindex], pre, .tableScroll):focus-visible {
+  .root :is(a, .inlineLink, summary, [tabindex]:is(li, h1, h2, h3, h4, h5, h6)):focus-visible {
     outline: 2px solid var(--ov-focus-ring);
     outline-offset: 2px;
   }
 
-  .root :is(.codeBlock, :not(pre) > code, blockquote) {
+  /* The parts of a long list are drawn as lists of their own, and read as one. */
+  .root [data-ov-follows='tight'] {
+    margin-block-start: 0;
+  }
+
+  .root :is(blockquote, .alert) {
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
+  }
+  /* More than this beside a word reads as a space. */
+  .root :is(:not(pre) > code, kbd) {
+    padding: var(--ov-spacing-2) var(--ov-spacing-4);
+  }
+  .root :is(:not(pre) > code, kbd, blockquote, .alert) {
     border-radius: var(--ov-radius-control);
     background-color: var(--ov-bg-inline);
   }
 
-  .root code { font-family: var(--ov-font-code); }
-  .root .codeBlock { padding: var(--ov-spacing-8) var(--ov-spacing-12); }
+  .root :is(code, kbd, samp, pre) {
+    font-family: var(--ov-font-code);
+    font-size: inherit;
+  }
+  /* Inside a box of the same colour, which in some themes is that of the editor as well. */
+  .root :is(blockquote, .alert) :is(:not(pre) > code, kbd) {
+    padding-inline: var(--ov-spacing-2);
+    border: 1px solid var(--ov-border-subtle);
+    background-color: var(--ov-bg-editor);
+  }
+  /* The colours of the syntax are checked against this ground. */
+  .root .codeBlock {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: var(--ov-spacing-4);
+    padding: var(--ov-spacing-4) var(--ov-spacing-4) var(--ov-spacing-4) var(--ov-spacing-8);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-bg-editor);
+  }
+  .root .turning {
+    display: contents;
+  }
+  /* What isolates a text counts among what is open in each other, and is left out when that is too much. A box of its own is not in it. */
+  .root [data-ov-turning] :is(bdi, [data-ov-part='external-link'] [data-ov-part='host']) {
+    display: inline-block;
+    max-inline-size: 100%;
+  }
+  /* A box, and no block, so that a line that is cut is copied without an end in it. Many are laid out only where they are seen. */
+  .root .piece {
+    display: inline-block;
+    vertical-align: top;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 4000px auto 200px;
+  }
   .root .codeBar {
+    display: contents;
+    color: var(--ov-fg-muted);
+  }
+  /* It has what the code leaves free. Without room for all of it, it goes to a second line, which is not seen, before a line of code has to scroll. */
+  .root .language {
+    flex: 0 100000 auto;
+    min-inline-size: 0;
+    block-size: var(--ov-lh-20);
+    overflow: hidden;
+    font-family: var(--ov-font-code);
+  }
+  .root .language::before {
+    content: '';
+    display: inline-block;
+    inline-size: 1px;
+  }
+  .root .language::after {
+    content: attr(data-ov-language);
+    display: inline-block;
+    overflow: hidden;
+    max-inline-size: 160px;
+    text-overflow: ellipsis;
+    vertical-align: top;
+    white-space: nowrap;
+  }
+  .root .codeBlock > pre {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    padding-block: var(--ov-spacing-2);
+    overflow: auto;
+    overflow-wrap: normal;
+    margin: 0;
+  }
+  /* What is shown as it is written is still read in the width there is. */
+  .root .plain {
+    white-space: pre-wrap;
+  }
+
+  .root [data-ov-syntax='keyword'] {
+    color: var(--ov-syntax-keyword);
+  }
+  .root [data-ov-syntax='string'] {
+    color: var(--ov-syntax-string);
+  }
+  .root [data-ov-syntax='number'] {
+    color: var(--ov-syntax-number);
+  }
+  .root [data-ov-syntax='comment'] {
+    color: var(--ov-syntax-comment);
+  }
+  .root [data-ov-syntax='type'] {
+    color: var(--ov-syntax-type);
+  }
+  .root [data-ov-syntax='variable'] {
+    color: var(--ov-syntax-variable);
+  }
+  .root [data-ov-syntax='key'] {
+    color: var(--ov-syntax-key);
+  }
+  .root [data-ov-syntax='operator'] {
+    color: var(--ov-syntax-operator);
+  }
+  .root [data-ov-syntax='annotation'] {
+    color: var(--ov-syntax-annotation);
+  }
+  .root [data-ov-syntax='added'] {
+    color: var(--ov-diff-added-fg);
+  }
+  .root [data-ov-syntax='removed'] {
+    color: var(--ov-diff-removed-fg);
+  }
+  .root [data-ov-syntax='function'] {
+    color: var(--ov-syntax-function);
+  }
+
+  .root :is(blockquote, .alert) {
+    margin-inline: 0;
+    border-inline-start: 1px solid var(--ov-border-subtle);
+  }
+  .root .alert {
+    --_tone: var(--ov-status-info);
+
+    border-inline-start: 2px solid var(--_tone);
+  }
+  .root .alert[data-ov-alert='tip'] {
+    --_tone: var(--ov-status-healthy);
+  }
+  .root .alert[data-ov-alert='important'] {
+    --_tone: var(--ov-status-progress);
+  }
+  .root .alert[data-ov-alert='warning'] {
+    --_tone: var(--ov-status-attention);
+  }
+  .root .alert[data-ov-alert='caution'] {
+    --_tone: var(--ov-status-error);
+  }
+  .root .alertTitle {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: var(--ov-spacing-8);
-    margin-block-end: var(--ov-spacing-4);
+    gap: var(--ov-spacing-6);
+    font-weight: 600;
   }
-  .root .codeBar span { color: var(--ov-fg-muted); }
-  .root pre { overflow: auto; overflow-wrap: normal; margin: 0; }
-  .root blockquote { margin-inline: 0; border-inline-start: 1px solid var(--ov-border-control); }
-  .root .tableScroll { overflow: auto; }
-  .root table { border-collapse: collapse; }
-  .root th { background-color: var(--ov-bg-inline); text-align: start; }
-  .root :is(th, td) { padding: var(--ov-spacing-4) var(--ov-spacing-8); border: 1px solid var(--ov-border-subtle); }
-  .root hr { border: 0; border-block-start: 1px solid var(--ov-border-subtle); }
+
+  .root .alertTitle > svg {
+    color: var(--_tone);
+  }
+
+  .root summary {
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .root summary > :is(h1, h2, h3, h4, h5, h6, p) {
+    display: inline;
+  }
+
+  .root .tableScroll {
+    overflow: auto;
+  }
+  .root table {
+    border-collapse: collapse;
+  }
+  /* A character of ordinary words is about 0.8 of a digit wide. */
+  .root table[data-ov-split] {
+    --_characters: 0;
+    --_columns: 1;
+    --_cell: calc(2 * var(--ov-spacing-8) + 1px);
+
+    table-layout: fixed;
+    inline-size: 100%;
+    min-inline-size: calc(var(--_characters) * 0.8ch + var(--_columns) * var(--_cell));
+  }
+  .root col {
+    inline-size: calc(var(--_characters) * 0.8ch + var(--_cell));
+  }
+  .root col[data-ov-rest] {
+    inline-size: auto;
+  }
+  .root th {
+    background-color: var(--ov-bg-inline);
+    text-align: start;
+  }
+  .root :is(th, td) {
+    padding: var(--ov-spacing-4) var(--ov-spacing-8);
+    border: 1px solid var(--ov-border-subtle);
+  }
+  /* A column is as wide as its longest word, and the table scrolls where that is too much. */
+  .root :is(th, td) {
+    overflow-wrap: break-word;
+  }
+  .root .longWord {
+    overflow-wrap: anywhere;
+  }
+  /* What breaks anywhere asks for no width, and would stand in a column of a few letters. */
+  .root [data-ov-long] {
+    min-inline-size: 12ch;
+  }
+  .root [data-ov-long='pieces'] {
+    overflow-wrap: anywhere;
+  }
+  .root [data-ov-align='left'] {
+    text-align: left;
+  }
+  .root [data-ov-align='center'] {
+    text-align: center;
+  }
+  .root [data-ov-align='right'] {
+    text-align: right;
+  }
+  .root img {
+    max-inline-size: 100%;
+    vertical-align: middle;
+  }
+  .root hr {
+    border: 0;
+    border-block-start: 1px solid var(--ov-border-subtle);
+  }
 }

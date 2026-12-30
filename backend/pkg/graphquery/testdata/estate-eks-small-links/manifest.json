@@ -1,0 +1,38 @@
+{
+  "aws": {
+    "commit": "6a493bcfe47fb25af68178c6bfc6561ad427cd15",
+    "sdk": "v0.68.0",
+    "treeChanged": false
+  },
+  "description": "What the real plugins give of the estate of the fixture, for the proof of the hub: see capture.go in scripts/links/estate-eks-small. Written by `go run ./scripts/links/estate-eks-small -aws-plugin <checkout> -kubernetes-plugin <checkout> -update`.",
+  "kubernetes": {
+    "commit": "8119ed0601bbe066fc68a8de9a4b6b4e9ff6b719",
+    "sdk": "v0.77.0",
+    "treeChanged": false
+  },
+  "plugins": {
+    "aws": {
+      "bodies": "aws/golden",
+      "declarations": "aws/catalog.json",
+      "form": "catalog",
+      "types": [
+        "ec2::v1::Instance",
+        "ec2::v1::Volume",
+        "vpc::v1::SecurityGroup",
+        "elbv2::v1::LoadBalancer",
+        "elbv2::v1::TargetGroup",
+        "elbv2::v1::Listener",
+        "acm::v1::Certificate",
+        "iam::v1::Role",
+        "ecr::v1::Repository",
+        "cloudwatch::v1::LogGroup",
+        "eks::v1::Cluster",
+        "eks::v1::Nodegroup"
+      ]
+    },
+    "kubernetes": {
+      "declarations": "kubernetes/keys.json",
+      "form": "table"
+    }
+  }
+}

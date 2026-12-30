@@ -28,10 +28,10 @@ The figures move with the load of the host. Read them as an order of magnitude. 
 
 `estate-eks-small` is one EKS cluster in account `111122223333` and region `eu-west-1`, seen by two plugins. Its data is in `backend/pkg/graphhistory/graphhistorytest/testdata/estate-eks-small/` and `LoadEstate` in `estate.go` reads it.
 
-- **Kubernetes:** the Ingress and Service set of the Ingress proof (graph G0), three nodes, one volume, one service account, one pod and one `TargetGroupBinding`, under the type ids that the Kubernetes plugin gives a discovered resource (`k8s:/nodes`, `k8s:networking.k8s.io/ingresses`). The plans call them `core::v1::Node` and so on, and the plugin refuses that form. `manifest.json` lists both names. The connection record holds the server and certificate authority of the EKS cluster, and an exec block of `aws eks get-token`.
-- **AWS:** twelve types, listed by the real AWS plugin (`pkg/plugin/resource`, commit `83d8e6d`) from 24 recorded exchanges. 22 are what the emulator floci answered, with its values replaced by the fixture's. Two are handwritten and say so in the manifest: the cluster has the authority of the connection (floci answers none), and the web listener lists both of its certificates (AWS lists the default one). `aws/golden` holds what the plugin listed, never a hand-made body.
-- **Links:** `links.json` holds 28 expected links with their kinds and plan rows (20 of the Ingress proof, 7 for L3, the connection for L5), 3 references that nothing holds, and 2 links that are undecided and left out. `relationships.json` names the five resources whose Relationships sections L3 asserts, and the two modes of recording.
-- **Replay:** `GOWORK=off go run ./scripts/links/estate-eks-small -aws-plugin <AWS checkout> -check` needs no Docker and no AWS credentials, and never writes to the checkout. `-update` rewrites the goldens and the commit that made them.
+- **Kubernetes:** the Ingress and Service set of the Ingress proof (graph G0), three nodes, one volume, one service account, one pod and one `TargetGroupBinding`, under the type ids that the Kubernetes plugin gives a discovered resource (`k8s:/nodes`, `k8s:networking.k8s.io/ingresses`). The plans call them `core::v1::Node` and so on, and the plugin refuses that form. `manifest.json` lists both names. Two connection records hold the server and certificate authority of the EKS cluster, each with its own exec block of `aws eks get-token`.
+- **AWS:** twelve types, listed by the real AWS plugin (commit `83d8e6d`) from 24 recorded exchanges. 22 are what the emulator floci answered, with its values replaced by the fixture's. Two are handwritten and say so in the manifest: the cluster has the authority of the connection (floci answers none), and the web listener lists both of its certificates (AWS lists the default one). `aws/golden` holds what the plugin listed, never a hand-made body. `aws/connection.json` is the connection of the account.
+- **Links:** `links.json` holds 31 expected links with their kinds and plan rows (20 of the Ingress proof, 7 for L3, 4 of the connections for L5), 3 references that nothing holds, and 2 links that are undecided and left out. `relationships.json` names the five resources whose Relationships sections L3 asserts, and the two modes of recording.
+- **Replay:** `GOWORK=off go run ./scripts/links/estate-eks-small -aws-plugin <AWS checkout> -kubernetes-plugin <Kubernetes checkout> -check` needs no Docker and no AWS credentials, and never writes to a checkout or to the fixture. It first runs the Kubernetes plugin's own test of its declaration golden (a golden that is stale against the plugin's declarations fails the run, and the plugin's module must be downloadable), then compares what the AWS plugin lists and declares and the Kubernetes plugin's declaration golden with the captures in `backend/pkg/graphquery/testdata/estate-eks-small-links/`; `-update` rewrites them and notes the commit and SDK of each plugin that made them. The note is no pin: `-check` prints the commits it ran on and does not compare them. With one plugin alone it compares that plugin's half; the nightly workflow does so for the Kubernetes plugin at the head of its branch. The captures are the proof of the hub's: the bodies that the AWS plugin lists now (they carry `_Arn` and the other fields it writes for keys), its catalog's key declarations (34 types), and `kubernetes/keys.json`, a copy of the Kubernetes plugin's own golden (`pkg/plugin/resource/resourcers/testdata/keys.golden.json`, kept equal to its key table by that plugin's test). Three files there are written by hand and say so: `aws/exchanges` (two answers to the listener certificates, which the plugin asks for since G5b PR 10, and the cluster's answer with its control plane logging on), `overlay.json` (what the declarations need of the Kubernetes objects) and `links.json`. `rules.json` is what the host derives from both plugins' declarations; the test in `backend/pkg/plugin/resource` keeps it equal, and `RESOURCE_UPDATE_ESTATE_RULES=1` rewrites it. The fixture's own `aws/golden` was listed by the AWS plugin at `83d8e6d` and is kept for the history seam's tests.
 
 ## Type counts (links plan, open question 14)
 
@@ -41,8 +41,12 @@ The figures move with the load of the host. Read them as an order of magnitude. 
 | Recorded by graph G5b (security group, certificate, load balancer, listener) | 4 |
 | Types that the plan's L3 text names as key-bearing, with the four above, the IAM role and the target group | 27 |
 | Types of one connection that the ingest records (`maxGraphIngestTypes`) | 48 |
+| Types that the AWS plugin declares keys on, as L3 left it (read from the plugin's catalog, `aws/catalog.json` of the captures) | 34 |
+| Of those, recorded from their lists (`RecordListings`) | 34 |
+| Slots of the 48 left after them, with no relationship declared | 14 |
+| Slots of the 48 that the estate's Kubernetes connection uses | Not measured here: the captures hold the Kubernetes plugin's key declarations and not its catalog (its types are discovered), so the planner is not run over it. The Kubernetes plugin's change states it. |
 
-48 holds for the 27 that the plan names: the AWS plugin declares no relationship today, so 21 slots are left. It does not hold if every AWS type declares `aws.arn`, which the Key kinds table gives to "every AWS resource": 109 types do not fit in 48. L3 decides which types declare it, and raises the limit only if it picks more than 48. The estate's 12 types are inside the 27. The plan's AWS count is out of date, and its text still says that ECR images have no type: the plugin has `ecr::v1::Image`, and the estate does not list it, so the pod's digest stays unmatched.
+48 holds for the 34 that L3 declares, from the plugin's own catalog: `TestEstatePlannerRecordsEveryKeyBearingTypeOfThePluginThatListsItsTypes` plans it, and records all 34 from their lists with none left out. The AWS plugin declares no relationship, so 14 slots are left. It would not hold if every AWS type declared `aws.arn`, which the Key kinds table gives to "every AWS resource": 109 types do not fit in 48. The estate's 12 types are inside the 34. The plan's AWS count was out of date, and its text still says that ECR images have no type: the plugin has `ecr::v1::Image`, and the estate does not list it. The Pod declares the digest of its image and nothing of the estate holds it.
 
 ## Budget rows (links plan, "Performance budgets")
 
@@ -84,11 +88,11 @@ Counted from the key sets that the benches give, with the declarations of the Ku
 | Shape | Resources | With a key | Keys | A resource | A resource with a key | Most |
 | --- | --- | --- | --- | --- | --- | --- |
 | Ingest listing, `estate` declarations | 3,200 | 700 | 1,300 | 0.41 | 1.86 | 4 |
-| Ingest listing, `pods` declarations | 3,200 | 3,100 | 3,700 | 1.16 | 1.19 | 4 |
+| Ingest listing, `pods` declarations | 3,200 | 3,100 | 6,100 | 1.91 | 1.97 | 4 |
 | Index, `estate`: a quarter of Large | 66,704 | 66,704 | 133,408 | 2.00 | 2.00 | 4 |
-| Index, `pods`: all of Large | 266,819 | 266,819 | 266,819 | 1.00 | 1.00 | 1 |
+| Index, `pods`: all of Large | 266,819 | 266,819 | 466,933 | 1.75 | 1.75 | 2 |
 
-A node, a service account, a Pod (one key for each distinct repository, so two containers of one image make one) and an Ingress hold 1, 1, 1 and 4 keys. The 100 Services of the listing are of type ClusterIP, so each reads its conditions and no key; a Service of type LoadBalancer reads up to three fields, and one of type ExternalName a fourth. The listing has no volume. The most that a type declares is 4 fields, of 16 allowed, and the most that a resource holds is 4 values, of 32. Graph G5b's declarations, which read a node name for each Pod and gave an Ingress a fifth key, counted 2.13 (estate) and 1.75 (pods) at Large.
+A node, a service account, a Pod (one key for each distinct repository and one for each distinct digest, so two containers of one image make two) and an Ingress hold 1, 1, 2 and 4 keys. The 100 Services of the listing are of type ClusterIP, so each reads its conditions and no key; a Service of type LoadBalancer reads up to three fields, and one of type ExternalName a fourth. The listing has no volume. The most that a type declares is 4 fields, of 16 allowed, and the most that a resource holds is 4 values, of 32. Graph G5b's declarations, which read a node name for each Pod and gave an Ingress a fifth key, counted 2.13 (estate) and 1.75 (pods) at Large.
 
 ## Store numbers
 
@@ -124,6 +128,20 @@ The Postgres runs add `-backend pg -pg-dsn <dsn>` and the layout's schema.
 
 The Postgres figure is `docs/HANDOFF.md` line 221 of graph-store at commit `d41581d`. No Postgres Large load exists on this machine, so it was not measured. The row budget is at most 1.5 times the measured rows: 6,762,696. The plan's 479 MiB is the size before the index covered closed intervals (graph-store `docs/design.md` line 164: `node_key_by_node` grew from 73.3 to 735.4 MiB), and the plan's text should say 1.46 GiB. To refresh: `go run ./cmd/graphbench size -backend sqlite -db <file> -work <dir> -profile large -days 30`.
 
+## Linked resources (L8)
+
+No figure of a host is recorded here yet. "Holds by test" is a count or a bound that a test asserts.
+
+| Budget | Target | State | What holds it, or what measures it |
+| --- | --- | --- | --- |
+| Wait added to a destructive question | None past the 5 s bound of the dependents' count | Holds by test | `TestASlowLinkReadKeepsTheCount` |
+| Link read, a target with 100 declared neighbours and 8 links | Recorded | Not recorded | `BenchmarkLinkedResources` (`backend/pkg/plugin/resource`), over the in-memory history: it times the hub and the host, not a provider |
+| A batch of 50 targets: how many are checked inside the bound, the rest said not checked | Recorded | Not recorded | No bench |
+| Reads before a row's menu opens | 0 | Holds by test | `ui-next/plugins/host/relationships/LinkedActions.test.tsx` |
+| Reads when it opens | 1 record, 1 catalog, at most 1 access ask | Holds by test | `ui-next/plugins/host/relationships/LinkedActions.test.tsx` |
+| Entry size | At most +1 kB | Not recorded | Not measured |
+| AWS calls of a power action | 1 dry run, 1 write | Holds by test | `pkg/plugin/resource/power_actions_test.go` in `omniview-plugin-aws` |
+
 ## The nightly run
 
-None of these benches is a row of the nightly `action-performance` run yet. That run times every listed row at the pinned baseline (`BASELINE_HOST_SHA` in `.github/workflows/pr.yml`) as well as at the candidate, and the pin does not contain `BenchmarkGraphIngest`, so a row listed before the pin moves would fail the run. `BenchmarkGraphIngest/upsertOf`, `/edges` and `/project` join `scripts/ci/action-benchmarks.sh` in the change that moves the pin, with the leaves of `BenchmarkGraphRead` that graph G0 and G3 add. One pin move serves all of them (links plan, open question 4).
+None of these benches is a row of the nightly `action-performance` run yet. A row can be added to `scripts/ci/action-benchmarks.sh` at any time: the run compares the tree under test with `main` as it was a day before, and reports a row that the older tree does not have as new.

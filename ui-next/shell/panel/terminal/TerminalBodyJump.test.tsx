@@ -1,4 +1,6 @@
-import { act, cleanup, render, screen as page } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { BodyFrame } from '../testing';
+import { act, cleanup, render as renderAlone, screen as page } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, HOST } from '../../core/panel';
 import type { PlacedMark, TerminalMark } from './feed';
@@ -8,11 +10,20 @@ import { TerminalBody } from './TerminalBody';
 import { createTerminalSessions } from './TerminalSessions';
 import { TERMINAL_TOOL } from './tool';
 
+/** A body as the window has it. */
+const render = (ui: ReactElement) => renderAlone(ui, { wrapper: BodyFrame });
+
 // "SHOW" OF THE FINISHED-COMMAND NOTICE, ON THE BODY (issue #694 step 6): the registry keeps the request to move a terminal's view to a command; the body that shows the session takes it once its screen is there, moves the view to the
 // command, puts the keyboard in the terminal (the person pressed Show: it is theirs to ask for, wherever the keyboard was) and says where it went in the live region. A request for a terminal that is not on screen waits for it.
 // Against the real panel model, the real registry and screen, and the fake emulator.
 
-const mark = (kind: TerminalMark['kind'], extra: Partial<TerminalMark> = {}): TerminalMark => ({ kind, at: 0, end: 1, trust: 'unverified', ...extra });
+const mark = (kind: TerminalMark['kind'], extra: Partial<TerminalMark> = {}): TerminalMark => ({
+  kind,
+  at: 0,
+  end: 1,
+  trust: 'unverified',
+  ...extra,
+});
 const placed = (at: number, one: TerminalMark): PlacedMark => ({ mark: one, at });
 
 function mount(options: { readonly visible?: boolean } = {}) {
@@ -22,10 +33,21 @@ function mount(options: { readonly visible?: boolean } = {}) {
   sessions.attach();
   const feed = fakeTerminalFeed();
   const loader = fakeEngineLoader();
-  const opened = sessions.open({ plugin: HOST, id: 'local', title: 'Terminal', open: () => feed }, { focus: false });
+  const opened = sessions.open(
+    { plugin: HOST, id: 'local', title: 'Terminal', open: () => feed },
+    { focus: false },
+  );
   const id = opened?.id ?? '';
   const reader = createScreenReaderChoice(false);
-  const body = (visible: boolean) => <TerminalBody sessions={sessions} session={store.getSnapshot().sessions[id]} visible={visible} load={loader.load} screenReader={reader} />;
+  const body = (visible: boolean) => (
+    <TerminalBody
+      sessions={sessions}
+      session={store.getSnapshot().sessions[id]}
+      visible={visible}
+      load={loader.load}
+      screenReader={reader}
+    />
+  );
   const view = render(body(options.visible ?? true));
   return {
     sessions,
@@ -39,7 +61,9 @@ function mount(options: { readonly visible?: boolean } = {}) {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'] });
+  vi.useFakeTimers({
+    toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'],
+  });
 });
 
 afterEach(() => {
@@ -87,7 +111,10 @@ describe('a request to show a command', () => {
     });
     await settle();
     expect(engine?.scrolls).toEqual([0]);
-    expect(engine?.focuses(), 'the person pressed Show: the keyboard goes in even from a field outside the panel').toBe(1);
+    expect(
+      engine?.focuses(),
+      'the person pressed Show: the keyboard goes in even from a field outside the panel',
+    ).toBe(1);
     expect(m.sessions.pendingJump(m.id), 'the request is spent').toBeUndefined();
     expect(page.getByText('Command 1 of 1, Failed, exit 2, took 31 s: make')).toBeInTheDocument();
     field.remove();
@@ -149,7 +176,7 @@ describe('a request to show a command', () => {
     });
     await settle();
     await settle();
-    expect(asked, 'only the person\'s own request: nothing is re-asked').toHaveBeenCalledTimes(1);
+    expect(asked, "only the person's own request: nothing is re-asked").toHaveBeenCalledTimes(1);
     expect(m.sessions.pendingJump(m.id)).toBeUndefined();
     expect(page.getAllByText('That command is no longer in the terminal')).toHaveLength(1);
   });

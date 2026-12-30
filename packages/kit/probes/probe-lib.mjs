@@ -20,23 +20,77 @@ export const ENGINES = { webkit: pw.webkit, chromium: pw.chromium };
  * engines use, so one set of reference widths holds on every platform the probes run on (measured: Linux and macOS agree to 1/64 px).
  */
 export function launch(engineName) {
-  return ENGINES[engineName].launch(engineName === 'chromium' ? { args: ['--font-render-hinting=none'] } : {});
+  return ENGINES[engineName].launch(
+    engineName === 'chromium' ? { args: ['--font-render-hinting=none'] } : {},
+  );
 }
-export const VIEWPORTS = { '1440x900': { width: 1440, height: 900 }, '1030x720': { width: 1030, height: 720 } };
+export const VIEWPORTS = {
+  '1440x900': { width: 1440, height: 900 },
+  '1030x720': { width: 1030, height: 720 },
+};
 export const STATES = ['rest', 'hover', 'active', 'focus'];
 
+export const resolveColor = (page, name) =>
+  page.evaluate((token) => {
+    const probe = document.createElement('i');
+    probe.style.cssText = `color: var(${token}); position: fixed; visibility: hidden`;
+    document.body.append(probe);
+    const value = getComputedStyle(probe).color;
+    probe.remove();
+    return value;
+  }, name);
+
+// A `color-mix()` computes to `color(srgb r g b)`, which is the same paint as the `rgb()` of its channels: compare paints in that one form.
+export const channels = (css) =>
+  css?.replace(/color\(srgb ([^)]*)\)/g, (_, body) => {
+    const [r, g, b, a = 1] = body.split(/[\s/]+/).map(Number);
+    const rgb = [r, g, b].map((value) => Math.round(value * 255)).join(', ');
+    return a === 1 ? `rgb(${rgb})` : `rgba(${rgb}, ${a})`;
+  });
 export const STYLE_PROPS = [
-  'color', 'backgroundColor',
-  'borderTopColor', 'borderRightColor', 'borderBottomColor', 'borderLeftColor',
-  'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
-  'borderTopStyle', 'borderTopLeftRadius',
-  'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
-  'fontSize', 'fontWeight', 'lineHeight', 'fontFamily', 'letterSpacing', 'columnGap',
-  'cursor', 'outlineColor', 'outlineWidth', 'outlineStyle', 'outlineOffset', 'boxShadow',
-  'opacity', 'display', 'alignItems', 'justifyContent', 'minWidth', 'minHeight',
-  'whiteSpace', 'pointerEvents',
+  'color',
+  'backgroundColor',
+  'borderTopColor',
+  'borderRightColor',
+  'borderBottomColor',
+  'borderLeftColor',
+  'borderTopWidth',
+  'borderRightWidth',
+  'borderBottomWidth',
+  'borderLeftWidth',
+  'borderTopStyle',
+  'borderTopLeftRadius',
+  'paddingTop',
+  'paddingRight',
+  'paddingBottom',
+  'paddingLeft',
+  'fontSize',
+  'fontWeight',
+  'lineHeight',
+  'fontFamily',
+  'letterSpacing',
+  'columnGap',
+  'cursor',
+  'outlineColor',
+  'outlineWidth',
+  'outlineStyle',
+  'outlineOffset',
+  'boxShadow',
+  'opacity',
+  'display',
+  'alignItems',
+  'justifyContent',
+  'minWidth',
+  'minHeight',
+  'whiteSpace',
+  'pointerEvents',
   // The paint a chip hover layers as a gradient, and the keys a clipped text is judged by.
-  'backgroundImage', 'overflowX', 'textOverflow', 'maxWidth', 'verticalAlign', 'textDecorationLine',
+  'backgroundImage',
+  'overflowX',
+  'textOverflow',
+  'maxWidth',
+  'verticalAlign',
+  'textDecorationLine',
 ];
 
 const AWAY = { x: 1, y: 1 };
@@ -49,18 +103,36 @@ function readTarget(target, props) {
   const style = {};
   for (const p of props) style[p] = cs[p];
 
+  // A turning icon's client rectangle depends on the angle it is read at. Read its slot instead: its own size, around
+  // the centre it turns about.
+  const slotOf = (el) => {
+    const box = el.getBoundingClientRect();
+    if (el.getAttribute('data-ov-icon-motion') !== 'spin') return box;
+    const width = parseFloat(getComputedStyle(el).width);
+    const height = parseFloat(getComputedStyle(el).height);
+    return {
+      width,
+      height,
+      left: box.left + (box.width - width) / 2,
+      top: box.top + (box.height - height) / 2,
+    };
+  };
+
   let icon = null;
   const iconEl = target.querySelector('.ic, svg');
   if (iconEl) {
-    const ib = iconEl.getBoundingClientRect();
+    const ib = slotOf(iconEl);
     const svg = iconEl.matches('svg') ? iconEl : iconEl.querySelector('svg');
     let svgInfo = null;
     if (svg) {
-      const sb = svg.getBoundingClientRect();
+      const sb = slotOf(svg);
       svgInfo = {
-        w: r2(sb.width), h: r2(sb.height),
-        widthAttr: svg.getAttribute('width'), heightAttr: svg.getAttribute('height'),
-        left: r2(sb.left - tb.left), top: r2(sb.top - tb.top),
+        w: r2(sb.width),
+        h: r2(sb.height),
+        widthAttr: svg.getAttribute('width'),
+        heightAttr: svg.getAttribute('height'),
+        left: r2(sb.left - tb.left),
+        top: r2(sb.top - tb.top),
       };
     }
     icon = {
@@ -108,7 +180,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function settle(page) {
   await page.evaluate(async () => {
     const deadline = new Promise((r) => setTimeout(r, 1000));
-    const ending = document.getAnimations().filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime ?? 0));
+    const ending = document
+      .getAnimations()
+      .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime ?? 0));
     await Promise.race([Promise.all(ending.map((a) => a.finished.catch(() => {}))), deadline]);
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   });
@@ -143,17 +217,22 @@ async function focusViaKeyboard(page, handle) {
     const s = document.createElement('span');
     s.setAttribute('tabindex', '0');
     s.setAttribute('data-probe-sentinel', '');
-    s.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;outline:0;pointer-events:none';
+    s.style.cssText =
+      'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;outline:0;pointer-events:none';
     el.before(s);
     s.focus();
   });
-  const refocusSentinel = () => handle.evaluate(() => {
-    const s = document.querySelector('[data-probe-sentinel]');
-    if (s) s.focus();
-  });
+  const refocusSentinel = () =>
+    handle.evaluate(() => {
+      const s = document.querySelector('[data-probe-sentinel]');
+      if (s) s.focus();
+    });
   // Plain Tab first; WebKit on macOS skips buttons with Tab (only Alt+Tab reaches them), so try that second.
   let via = null;
-  for (const [name, key] of [['tab', 'Tab'], ['alt-tab', 'Alt+Tab']]) {
+  for (const [name, key] of [
+    ['tab', 'Tab'],
+    ['alt-tab', 'Alt+Tab'],
+  ]) {
     await refocusSentinel();
     for (let i = 0; i < 6 && !via; i += 1) {
       await page.keyboard.press(key);
@@ -169,7 +248,9 @@ async function focusViaKeyboard(page, handle) {
     await handle.focus();
     via = 'focus()';
   }
-  await handle.evaluate(() => document.querySelectorAll('[data-probe-sentinel]').forEach((s) => s.remove()));
+  await handle.evaluate(() =>
+    document.querySelectorAll('[data-probe-sentinel]').forEach((s) => s.remove()),
+  );
   return via;
 }
 
@@ -225,7 +306,10 @@ export async function measure(page, locator, { states = STATES, away = AWAY } = 
  * normalized font (the table and shell probes); the atoms and the fonts keep their real fonts (`awaitFonts`).
  */
 export async function normalizeFont(page, { rootVar }) {
-  await page.evaluate((v) => document.documentElement.style.setProperty(v, 'Helvetica, Arial, sans-serif'), rootVar);
+  await page.evaluate(
+    (v) => document.documentElement.style.setProperty(v, 'Helvetica, Arial, sans-serif'),
+    rootVar,
+  );
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   await settle(page);
 }
@@ -241,16 +325,21 @@ export async function awaitFonts(page) {
  * flavour 'kit': data-ov-text-size / data-ov-density. null/undefined removes the attribute.
  */
 export async function setContext(page, { textScale, density, flavour = 'mock' } = {}) {
-  if (flavour !== 'kit' && flavour !== 'mock') throw new Error(`flavour must be 'mock' or 'kit', got ${flavour}`);
-  const names = flavour === 'kit'
-    ? { scale: 'data-ov-text-size', density: 'data-ov-density' }
-    : { scale: 'data-text-scale', density: 'data-density' };
-  await page.evaluate(({ names, textScale, density }) => {
-    const root = document.documentElement;
-    const put = (n, v) => (v == null ? root.removeAttribute(n) : root.setAttribute(n, String(v)));
-    put(names.scale, textScale);
-    put(names.density, density);
-  }, { names, textScale, density });
+  if (flavour !== 'kit' && flavour !== 'mock')
+    throw new Error(`flavour must be 'mock' or 'kit', got ${flavour}`);
+  const names =
+    flavour === 'kit'
+      ? { scale: 'data-ov-text-size', density: 'data-ov-density' }
+      : { scale: 'data-text-scale', density: 'data-density' };
+  await page.evaluate(
+    ({ names, textScale, density }) => {
+      const root = document.documentElement;
+      const put = (n, v) => (v == null ? root.removeAttribute(n) : root.setAttribute(n, String(v)));
+      put(names.scale, textScale);
+      put(names.density, density);
+    },
+    { names, textScale, density },
+  );
   await settle(page);
 }
 
@@ -268,13 +357,18 @@ export function installRecordLib() {
   const r2 = (n) => Math.round(n * 100) / 100;
   const px = (s) => String(s).replace(/(\d+\.\d{3,})px/g, (m, n) => `${r2(Number(n))}px`);
   const quad = (css, p) => ['Top', 'Right', 'Bottom', 'Left'].map((s) => css[`${p}${s}`]).join(' ');
-  const side = (css, s) => (css[`border${s}Width`] === '0px' ? '0' : `${css[`border${s}Width`]} ${css[`border${s}Style`]} ${css[`border${s}Color`]}`);
+  const side = (css, s) =>
+    css[`border${s}Width`] === '0px'
+      ? '0'
+      : `${css[`border${s}Width`]} ${css[`border${s}Style`]} ${css[`border${s}Color`]}`;
 
   /** The computed style that matters to a table, defaults left out. Geometry is the node's rect, not a style. */
   const styleOf = (el) => {
     const css = getComputedStyle(el);
     const o = {};
-    const put = (k, v, skip) => { if (v !== skip && v !== '' && v != null) o[k] = px(v); };
+    const put = (k, v, skip) => {
+      if (v !== skip && v !== '' && v != null) o[k] = px(v);
+    };
     o.color = css.color;
     put('bg', css.backgroundColor, 'rgba(0, 0, 0, 0)');
     put('bgImage', css.backgroundImage, 'none');
@@ -297,13 +391,25 @@ export function installRecordLib() {
     put('textOverflow', css.textOverflow, 'clip');
     o.display = css.display;
     put('position', css.position, 'static');
-    if (css.position === 'sticky') { o.top = css.top; o.left = css.left; put('z', css.zIndex, 'auto'); }
-    else if (css.position === 'absolute' || css.position === 'fixed') { o.top = css.top; o.right = css.right; o.bottom = css.bottom; put('z', css.zIndex, 'auto'); }
-    else if (css.position === 'relative') put('z', css.zIndex, 'auto');
-    if (/flex|grid/.test(css.display)) { put('alignItems', css.alignItems, 'normal'); put('justify', css.justifyContent, 'normal'); put('dir', css.flexDirection, 'row'); }
+    if (css.position === 'sticky') {
+      o.top = css.top;
+      o.left = css.left;
+      put('z', css.zIndex, 'auto');
+    } else if (css.position === 'absolute' || css.position === 'fixed') {
+      o.top = css.top;
+      o.right = css.right;
+      o.bottom = css.bottom;
+      put('z', css.zIndex, 'auto');
+    } else if (css.position === 'relative') put('z', css.zIndex, 'auto');
+    if (/flex|grid/.test(css.display)) {
+      put('alignItems', css.alignItems, 'normal');
+      put('justify', css.justifyContent, 'normal');
+      put('dir', css.flexDirection, 'row');
+    }
     put('gap', css.columnGap, 'normal');
     if (/^(TR|TH|BUTTON|A)$/.test(el.tagName)) put('cursor', css.cursor, 'auto');
-    if (css.outlineStyle !== 'none' && css.outlineWidth !== '0px') o.outline = `${css.outlineWidth} ${css.outlineStyle} ${css.outlineColor} ${css.outlineOffset}`;
+    if (css.outlineStyle !== 'none' && css.outlineWidth !== '0px')
+      o.outline = `${css.outlineWidth} ${css.outlineStyle} ${css.outlineColor} ${css.outlineOffset}`;
     put('shadow', css.boxShadow, 'none');
     put('opacity', css.opacity, '1');
     put('box', css.boxSizing, 'border-box');
@@ -314,12 +420,22 @@ export function installRecordLib() {
     return o;
   };
 
-  const ATTR_OK = /^(tabindex|role|scope|colspan|type|datetime|viewBox|width|height|aria-(?!description)[a-z]+|data-(tooltip[a-z-]*|clamp|full|fit|column-pinned|state-[a-z]+|icon-button|density))$/;
-  const ownText = (el) => [...el.childNodes].filter((c) => c.nodeType === 3).map((c) => c.textContent).join('').trim();
+  const ATTR_OK =
+    /^(tabindex|role|scope|colspan|type|datetime|viewBox|width|height|aria-(?!description)[a-z]+|data-(tooltip[a-z-]*|clamp|full|fit|column-pinned|state-[a-z]+|icon-button|density))$/;
+  const ownText = (el) =>
+    [...el.childNodes]
+      .filter((c) => c.nodeType === 3)
+      .map((c) => c.textContent)
+      .join('')
+      .trim();
 
   const nodeOf = (el, origin, { text = true } = {}) => {
     const b = el.getBoundingClientRect();
-    const n = { t: el.tagName.toLowerCase(), r: [r2(b.left - origin.left), r2(b.top - origin.top), r2(b.width), r2(b.height)], s: styleOf(el) };
+    const n = {
+      t: el.tagName.toLowerCase(),
+      r: [r2(b.left - origin.left), r2(b.top - origin.top), r2(b.width), r2(b.height)],
+      s: styleOf(el),
+    };
     const cls = (el.getAttribute('class') || '').trim().replace(/\s+/g, ' ');
     if (cls) n.c = cls;
     const attrs = {};
@@ -331,7 +447,8 @@ export function installRecordLib() {
     const vars = {};
     for (let i = 0; i < (el.style?.length ?? 0); i += 1) {
       const name = el.style[i];
-      if (/^--(identifier|tile|viz|measure|prose|cell-max)/.test(name)) vars[name] = px(el.style.getPropertyValue(name).trim());
+      if (/^--(identifier|tile|viz|measure|prose|cell-max)/.test(name))
+        vars[name] = px(el.style.getPropertyValue(name).trim());
     }
     if (Object.keys(vars).length) n.v = vars;
     if (text) {
@@ -345,7 +462,12 @@ export function installRecordLib() {
         n.xr = [r2(rb.left - origin.left), r2(rb.width)];
       }
     }
-    if (!(el instanceof SVGElement) && el.scrollWidth > el.clientWidth + 0.5 && getComputedStyle(el).overflowX !== 'visible') n.cut = 1;
+    if (
+      !(el instanceof SVGElement) &&
+      el.scrollWidth > el.clientWidth + 0.5 &&
+      getComputedStyle(el).overflowX !== 'visible'
+    )
+      n.cut = 1;
     return n;
   };
 
@@ -357,7 +479,10 @@ export function installRecordLib() {
         const n = nodeOf(c, origin);
         n.d = depth;
         out.push(n);
-        if (c instanceof SVGElement) { n.inner = c.querySelectorAll('*').length; continue; }
+        if (c instanceof SVGElement) {
+          n.inner = c.querySelectorAll('*').length;
+          continue;
+        }
         visit(c, depth + 1);
       }
     };
@@ -411,34 +536,80 @@ export function summarize(record, { withOutline = false, extra = [] } = {}) {
   }
 
   const { icon, label } = record.parts;
-  out.icon = icon === null ? null : { w: icon.rect.w, h: icon.rect.h, left: icon.left, top: icon.top, color: icon.style.color };
-  out.label = label === null ? null : { w: label.rect.w, h: label.rect.h, left: label.left, top: label.top, text: label.text };
+  out.icon =
+    icon === null
+      ? null
+      : { w: icon.rect.w, h: icon.rect.h, left: icon.left, top: icon.top, color: icon.style.color };
+  out.label =
+    label === null
+      ? null
+      : { w: label.rect.w, h: label.rect.h, left: label.left, top: label.top, text: label.text };
   return out;
 }
 
 /** A measured control in rest, hover and focus, in the form mock-table.json stores: a style (no geometry), a size, an icon and a label box. */
-export const buttonStates = (m) => Object.fromEntries(Object.entries(m).map(([state, rec]) => {
-  const { w, h, el, icon, label, ...style } = summarize(rec, { withOutline: state === 'focus' });
-  return [state, { size: [w, h], n: el, s: style, ...(icon ? { icon: [icon.left, icon.top, icon.w, icon.h, icon.color] } : {}), ...(label ? { label: [label.left, label.w, label.text] } : {}) }];
-}));
+export const buttonStates = (m) =>
+  Object.fromEntries(
+    Object.entries(m).map(([state, rec]) => {
+      const { w, h, el, icon, label, ...style } = summarize(rec, {
+        withOutline: state === 'focus',
+      });
+      return [
+        state,
+        {
+          size: [w, h],
+          n: el,
+          s: style,
+          ...(icon ? { icon: [icon.left, icon.top, icon.w, icon.h, icon.color] } : {}),
+          ...(label ? { label: [label.left, label.w, label.text] } : {}),
+        },
+      ];
+    }),
+  );
 
 /**
  * The differences between a reference summary (the mock) and a measurement of the kit, as strings. `tolerance` is in pixels for
  * every length; every string (colours, border, padding, font, gap, cursor, layout) must be equal. When the labels differ
  * (`sameLabel: false`) widths are compared without the label: the chrome width, width minus label width.
  */
-export function deviations(reference, got, { tolerance = 1, sameLabel = true, withOutline = false, skip = [], extra = [] } = {}) {
+export function deviations(
+  reference,
+  got,
+  { tolerance = 1, sameLabel = true, withOutline = false, skip = [], extra = [] } = {},
+) {
   const out = [];
   const near = (a, b) => Math.abs(a - b) <= tolerance;
   const note = (what, a, b) => {
-    if (!skip.includes(what)) out.push(`${what}: mock ${JSON.stringify(a)} kit ${JSON.stringify(b)}`);
+    if (!skip.includes(what))
+      out.push(`${what}: mock ${JSON.stringify(a)} kit ${JSON.stringify(b)}`);
   };
   if (!near(reference.h, got.h)) note('height', reference.h, got.h);
   const chrome = (summary) => summary.w - (summary.label?.w ?? 0);
-  if (sameLabel ? !near(reference.w, got.w) : !near(chrome(reference), chrome(got))) note(sameLabel ? 'width' : 'chrome width', sameLabel ? reference.w : chrome(reference), sameLabel ? got.w : chrome(got));
+  if (sameLabel ? !near(reference.w, got.w) : !near(chrome(reference), chrome(got)))
+    note(
+      sameLabel ? 'width' : 'chrome width',
+      sameLabel ? reference.w : chrome(reference),
+      sameLabel ? got.w : chrome(got),
+    );
   // A control in a flex parent is blockified: inline-flex computes to flex, and the same layout is the same.
-  const plain = (key, summary) => (key === 'layout' ? summary[key].replace(/^inline-/, '') : summary[key]);
-  for (const key of ['color', 'bg', 'border', 'radius', 'pad', 'font', 'gap', 'cursor', 'layout', 'shadow', 'opacity', 'pointer', ...(withOutline ? ['outline'] : []), ...extra]) {
+  const plain = (key, summary) =>
+    key === 'layout' ? summary[key].replace(/^inline-/, '') : summary[key];
+  for (const key of [
+    'color',
+    'bg',
+    'border',
+    'radius',
+    'pad',
+    'font',
+    'gap',
+    'cursor',
+    'layout',
+    'shadow',
+    'opacity',
+    'pointer',
+    ...(withOutline ? ['outline'] : []),
+    ...extra,
+  ]) {
     if (plain(key, reference) !== plain(key, got)) note(key, reference[key], got[key]);
   }
 
@@ -450,7 +621,11 @@ export function deviations(reference, got, { tolerance = 1, sameLabel = true, wi
     } else if (a !== null && b !== null) {
       // The height of a label's text range is the engine's measure of a text box (content area or line box), not geometry: left and top
       // say where the text sits, and the width says how long it is.
-      for (const key of part === 'icon' ? ['w', 'h', 'left', 'top'] : sameLabel ? ['w', 'left', 'top'] : ['left', 'top']) {
+      for (const key of part === 'icon'
+        ? ['w', 'h', 'left', 'top']
+        : sameLabel
+          ? ['w', 'left', 'top']
+          : ['left', 'top']) {
         if (!near(a[key], b[key])) note(`${part}.${key}`, a[key], b[key]);
       }
 

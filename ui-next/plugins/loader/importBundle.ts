@@ -1,9 +1,25 @@
+import { readDependencies } from '@omniviewdev/runtime/internal/bundle-v1';
 import type * as Runtime from '@omniviewdev/runtime/ui/v2';
+import type { PluginTelemetryManifest } from '../../telemetry/pluginAttribution';
+import { boundCalls } from '../boundCalls';
+import { draftHook } from '../draftHook';
+import { unsavedHook } from '../unsavedHook';
+import { registerPluginScripts, registerSourceKinds, unregisterPluginScripts } from './attribution';
 import { BundleTimeoutError, DevServerError, IncompatibleBundleError } from './failure';
-import { readDependencies } from './preflight';
+import { dataOf } from '../../../packages/omniviewdev-runtime/src/resource/v2/subject';
+import { withdrawPageApply } from '../../../packages/omniviewdev-runtime/src/ui/callAction';
+import { objectReads } from './objectReads';
+import {
+  runFrontAction,
+  runPageApply,
+} from '../../../packages/omniviewdev-runtime/src/ui/runAction';
+import { mayGoWithout } from './noConnectionGate';
+import { pageFront, runPageRequest, watchedRun } from './pageApplyGate';
+import { pageTelemetry } from './pageTelemetry';
 import { registerShared, sharedId, SHARED_V1, UI_RUNTIME_V2 } from './shared';
 import { SHARED_SPECIFIERS_V1 } from './specifiers';
 import { systemJs } from './systemjs';
+import { atMost } from '../../shell/within';
 
 // The one place a plugin's bundle is fetched and linked. Production: the Go host serves an installed plugin's files at `/_/plugins/<id>/assets/`
 // (plugin_asset_handler.go: an allow-list, containment in the state root, `Cache-Control: no-store`); the new-UI bundle is the archive's one bundle,
@@ -14,7 +30,7 @@ import { systemJs } from './systemjs';
 // at `/__omniview/page/v1/`. That bundle uses SystemJS with the same host module instances and import policy as an installed one: a plugin
 // in development is held to the same rules as one that is installed, and an edit of its source reaches the window as a new generation (backend/pkg/plugin/extension_dev.go).
 
-/** What the old shell allows an import (ui/features/plugins/core/types.ts: `importTimeoutMs`). */
+/** How long an import may take before it counts as failed: what the old window allowed. */
 export const IMPORT_TIMEOUT_MS = 30_000;
 
 const origin = (): string => window.location.origin;
@@ -32,7 +48,11 @@ export const devEntryUrl = (devOrigin: string): string => `${devRoot(devOrigin)}
 
 type Registration = [dependencies: string[], declare: System.DeclareFn, metadata?: unknown[]];
 type PageRegistry = typeof systemJs & {
-  instantiate: (url: string, parent?: string, metadata?: unknown) => Registration | undefined | Promise<Registration | undefined>;
+  instantiate: (
+    url: string,
+    parent?: string,
+    metadata?: unknown,
+  ) => Registration | undefined | Promise<Registration | undefined>;
   getRegister: (url: string) => Registration | undefined;
 };
 
@@ -40,6 +60,7 @@ type PageLoad = {
   readonly prefix: string;
   readonly registry: PageRegistry;
   readonly stop: AbortController;
+  sourceManifest: PageManifestTelemetry | undefined;
   readonly unlink: (() => void) | undefined;
 };
 
@@ -59,7 +80,10 @@ function forwardAbort(source: AbortSignal, target: AbortController): () => void 
 }
 
 /** What a call that is bound to a page runs under: the page's load, and the signal of the request when it brings one. `release` lets go of both links when the call settles. */
-function underLoad(load: AbortSignal, requested: AbortSignal | undefined): { readonly signal: AbortSignal; readonly release: () => void } {
+function underLoad(
+  load: AbortSignal,
+  requested: AbortSignal | undefined,
+): { readonly signal: AbortSignal; readonly release: () => void } {
   if (requested === undefined) {
     return { signal: load, release: () => undefined };
   }
@@ -77,30 +101,194 @@ function underLoad(load: AbortSignal, requested: AbortSignal | undefined): { rea
   };
 }
 
-const forbidden = (what: string): Error => Object.assign(new Error(`A page can ${what} only for its own plugin.`), { code: 'FORBIDDEN', title: 'Access denied' });
+/** The members of a page's `runAction` options, each read once as own data (`dataOf`); `undefined` for an accessor, an inherited member, a trap that throws, or a signal that is not one. */
+function pageRunOptions(
+  options: unknown,
+):
+  | {
+      readonly requested: unknown;
+      readonly request: unknown;
+      readonly requestSignal: AbortSignal | undefined;
+      readonly reviewed: boolean;
+    }
+  | undefined {
+  const members = dataOf(options, ['pluginID', 'request', 'signal', 'reviewed']);
+  if (members === undefined) {
+    return undefined;
+  }
+
+  const [requested, request, requestSignal, reviewed] = members;
+  return requestSignal === undefined || requestSignal instanceof AbortSignal
+    ? { requested, request, requestSignal, reviewed: reviewed === true }
+    : undefined;
+}
+
+const forbidden = (what: string): Error =>
+  Object.assign(new Error(`A page can ${what} only for its own plugin.`), {
+    code: 'FORBIDDEN',
+    title: 'Access denied',
+  });
+
+const UNDECLARED = 'Only a page that declares scope "plugin" runs an action without a connection.';
+const undeclared = (): Error =>
+  Object.assign(new Error(UNDECLARED), { code: 'FORBIDDEN', title: 'Access denied' });
+
+/** The `telemetry.ui` block of the plugin's manifest as the host holds it, read while the bundle loads: undefined when the plugin declares none or it could not be read. */
+export type PageManifestTelemetry = Promise<PluginTelemetryManifest | undefined>;
+
+/** How long a page's runtime waits for its manifest's telemetry block: telemetry never holds a page up for longer, and a block that comes later is not used. */
+export const MANIFEST_TELEMETRY_WAIT_MS = 2_000;
+
+async function declaredTelemetry(
+  manifestTelemetry: PageManifestTelemetry | undefined,
+): Promise<PluginTelemetryManifest | undefined> {
+  if (manifestTelemetry === undefined) {
+    return undefined;
+  }
+
+  return atMost(
+    manifestTelemetry.catch(() => undefined),
+    MANIFEST_TELEMETRY_WAIT_MS,
+  );
+}
+
+/** Tells the developer of a plugin, once for a load of its dev server's bundle, that a call named another plugin and was not made for it. It says nothing of which. */
+function otherPluginNotice(pluginID: string, development: boolean): (said: unknown) => void {
+  let told = !development;
+  return (said) => {
+    if (!told && said !== undefined && said !== pluginID) {
+      told = true;
+      console.warn(
+        `[plugin ${pluginID}] A call named another plugin. It was made for this plugin, as every call of its page is.`,
+      );
+    }
+  };
+}
 
 /**
- * The curated entry as one page load is given it: the call that acts for a plugin (an action) runs only for the plugin the page belongs to, and under the load's own signal, so that a page that was
- * withdrawn asks nothing more and a call in flight when it is withdrawn is stopped.
+ * The curated entry as one page load is given it: every function that reads or opens something of a plugin acts for the plugin the page belongs to, whatever it is passed (`boundCalls.ts`, and the plugin's own saved data here), and an action runs
+ * only for that plugin and under the load's own signal, so that a page that was withdrawn asks nothing more and a call in flight when it is withdrawn is stopped. `telemetry` is the page's own (`pageTelemetry.ts`), issued for the plugin the
+ * loader loaded, from its manifest's `telemetry.ui` block, and silent once the load is withdrawn. `telemetry()` of `@omniviewdev/runtime/ui/v2` answers it: the entry a page imports has that function replaced,
+ * as it has `useUnsaved` (`unsavedHook.ts`) and `useDraft` (`draftHook.ts`).
  */
-async function ownerRuntime(pluginID: string, signal: AbortSignal): Promise<typeof Runtime> {
-  const runtime = await SHARED_V1[UI_RUNTIME_V2]() as typeof Runtime;
+async function ownerRuntime(
+  pluginID: string,
+  signal: AbortSignal,
+  manifestTelemetry: PageManifestTelemetry | undefined,
+  development: boolean,
+): Promise<typeof Runtime> {
+  const [runtime, declared] = await Promise.all([
+    SHARED_V1[UI_RUNTIME_V2]() as Promise<typeof Runtime>,
+    manifestTelemetry,
+  ]);
   signal.throwIfAborted();
-  const callAction: typeof Runtime.callAction = async ({ pluginID: requested, request, signal: requestSignal }) => {
+  const callAction: typeof Runtime.callAction = async ({
+    pluginID: requested,
+    request,
+    signal: requestSignal,
+  }) => {
     signal.throwIfAborted();
     if (requested !== pluginID) {
       throw forbidden('run actions');
     }
 
+    // Read once: the connection that is judged is the one that is sent.
+    const { connection } = request.route;
+    if (!mayGoWithout(pluginID, connection)) {
+      throw undeclared();
+    }
+
+    const own = { ...request, route: { connection } };
+    // A read of one incarnation is what the host may keep a person's yes for, until a page is left.
+    if ('reference' in own && own.reference?.incarnation !== undefined) {
+      objectReads.asked = true;
+    }
+
     const bound = underLoad(signal, requestSignal);
     try {
-      return await runtime.callAction({ pluginID, request, signal: bound.signal });
+      return await runtime.callAction({
+        pluginID,
+        request: own as typeof request,
+        signal: bound.signal,
+      });
     } finally {
       bound.release();
     }
   };
 
-  return Object.freeze({ ...runtime, callAction });
+  // A page's run is for its own plugin too. Another plugin's id is a denial, answered as the host answers a refusal before dispatch, and a page that was withdrawn starts nothing: its run is cancelled.
+  // The call is read once, as own data (`pageApplyGate.ts`): what is classified is what is sent, and the host's apply is sent only as the window built it, for the record the page on screen shows.
+  const runAction: typeof Runtime.runAction = async (options) => {
+    const asked = pageRunOptions(options);
+    if (asked === undefined) {
+      return { status: 'denied' };
+    }
+
+    const { requested, request, requestSignal, reviewed } = asked;
+    if (signal.aborted || requestSignal?.aborted === true) {
+      return { status: 'cancelled' };
+    }
+
+    if (requested !== pluginID) {
+      return { status: 'denied' };
+    }
+
+    const bound = underLoad(signal, requestSignal);
+    try {
+      return await runPageRequest(pluginID, request, bound.signal, {
+        run: async (sent, sending) => {
+          if (!mayGoWithout(pluginID, sent.route.connection)) {
+            return { status: 'error', code: 'FORBIDDEN', message: UNDECLARED };
+          }
+
+          const options = { pluginID, request: sent, signal: sending };
+          const ask = pageFront(pluginID, sent, sending);
+          return watchedRun(pluginID, sent.route.connection, async () =>
+            ask === undefined
+              ? runtime.runAction(options)
+              : runFrontAction(options, { ask, reviewed }),
+          );
+        },
+        apply: async (sent, sending, hooks) => {
+          const options = { pluginID, request: sent, signal: sending };
+          const ask = pageFront(pluginID, sent, sending);
+          // A yes given after the page moved sends nothing.
+          return watchedRun(pluginID, sent.route.connection, async () =>
+            ask === undefined
+              ? runPageApply(options, hooks)
+              : runPageApply(options, hooks, {
+                  ask: async (question) => (await ask(question)) && hooks.current(),
+                }),
+          );
+        },
+        withdraw: async (sent) => withdrawPageApply(pluginID, sent),
+      });
+    } finally {
+      bound.release();
+    }
+  };
+
+  const handle = pageTelemetry(pluginID, declared, signal);
+  const telemetry: typeof Runtime.telemetry = () => handle;
+  const named = otherPluginNotice(pluginID, development);
+  // A page has its own plugin's saved data. A contributor has none of it (`host/extensions/extensionRuntime.ts`).
+  const pluginData: typeof Runtime.pluginData = ({ pluginID: said, key }) => {
+    named(said);
+    return runtime.pluginData({ pluginID, key });
+  };
+
+  const useUnsaved = unsavedHook(pluginID, signal, development);
+  const useDraft = draftHook(pluginID, signal, development);
+  return Object.freeze({
+    ...runtime,
+    ...boundCalls(pluginID, runtime, named),
+    callAction,
+    runAction,
+    telemetry,
+    pluginData,
+    useUnsaved,
+    useDraft,
+  });
 }
 
 /**
@@ -110,30 +298,40 @@ async function ownerRuntime(pluginID: string, signal: AbortSignal): Promise<type
 async function devServerRefusal(response: Response): Promise<DevServerError> {
   if (response.status === 500) {
     const body: unknown = await response.json().catch(() => undefined);
-    const text: unknown = typeof body === 'object' && body !== null ? Reflect.get(body, 'error') : undefined;
+    const text: unknown =
+      typeof body === 'object' && body !== null ? Reflect.get(body, 'error') : undefined;
     if (typeof text === 'string' && text !== '') {
       return new DevServerError(text);
     }
   }
 
   if (response.status === 404) {
-    return new DevServerError('The plugin\'s dev server does not serve its page: add omniviewExtensionsV1() to its vite.config.');
+    return new DevServerError(
+      "The plugin's dev server does not serve its page: add omniviewBundleV1() to its vite.config.",
+    );
   }
 
   if (response.status === 503) {
-    return new DevServerError('The plugin\'s page is still building.');
+    return new DevServerError("The plugin's page is still building.");
   }
 
-  return new DevServerError(`The plugin's dev server answered ${String(response.status)} ${response.statusText}.`);
+  return new DevServerError(
+    `The plugin's dev server answered ${String(response.status)} ${response.statusText}.`,
+  );
 }
 
 /** One registry per load. Neither cached modules nor a pending fetch can be handed to a different owner or generation. */
-function pageRegistry(pluginID: string, prefix: string, signal: AbortSignal): PageRegistry {
+function pageRegistry(
+  pluginID: string,
+  prefix: string,
+  signal: AbortSignal,
+  telemetry: PageManifestTelemetry | undefined,
+): PageRegistry {
   const Constructor = systemJs.constructor as new () => PageRegistry;
   const registry = new Constructor();
-  registerShared(registry, ownerRuntime.bind(undefined, pluginID, signal));
-  const instantiate = registry.instantiate.bind(registry);
   const development = !prefix.startsWith(root(pluginID));
+  registerShared(registry, ownerRuntime.bind(undefined, pluginID, signal, telemetry, development));
+  const instantiate = registry.instantiate.bind(registry);
   registry.instantiate = async (url, parent, metadata) => {
     signal.throwIfAborted();
     if (sharedModules.has(url)) {
@@ -145,7 +343,11 @@ function pageRegistry(pluginID: string, prefix: string, signal: AbortSignal): Pa
       throw new IncompatibleBundleError(['an asset outside this plugin']);
     }
 
-    const response = await fetch(asset.href, { credentials: 'same-origin', redirect: 'error', signal });
+    const response = await fetch(asset.href, {
+      credentials: 'same-origin',
+      redirect: 'error',
+      signal,
+    });
     signal.throwIfAborted();
     if (!response.ok) {
       if (development) {
@@ -162,7 +364,7 @@ function pageRegistry(pluginID: string, prefix: string, signal: AbortSignal): Pa
 
     const source = await response.text();
     signal.throwIfAborted();
-    const unserved = (readDependencies(source) ?? []).filter(dependency => {
+    const unserved = (readDependencies(source) ?? []).filter((dependency) => {
       try {
         const resolved = registry.resolve(dependency, asset.href);
         return !sharedModules.has(resolved) && !new URL(resolved).href.startsWith(prefix);
@@ -175,14 +377,21 @@ function pageRegistry(pluginID: string, prefix: string, signal: AbortSignal): Pa
     }
 
     // Register against this load, not the global System used by SystemJS's default indirect eval.
-    new Function('System', source.includes('//# sourceURL=') ? source : `${source}\n//# sourceURL=${asset.href}`)(registry);
+    new Function(
+      'System',
+      source.includes('//# sourceURL=') ? source : `${source}\n//# sourceURL=${asset.href}`,
+    )(registry);
     return registry.getRegister(url);
   };
 
   return registry;
 }
 
-async function within<Value>(work: Promise<Value>, milliseconds: number, signal: AbortSignal): Promise<Value> {
+async function within<Value>(
+  work: Promise<Value>,
+  milliseconds: number,
+  signal: AbortSignal,
+): Promise<Value> {
   let rejectCancelled!: (reason: unknown) => void;
   const cancelled = new Promise<never>((_, reject) => {
     rejectCancelled = reject;
@@ -207,7 +416,15 @@ async function within<Value>(work: Promise<Value>, milliseconds: number, signal:
   }
 }
 
-async function loadPage(pluginID: string, prefix: string, url: string, timeoutMs: number, pluginSignal?: AbortSignal): Promise<unknown> {
+async function loadPage(
+  pluginID: string,
+  prefix: string,
+  url: string,
+  timeoutMs: number,
+  pluginSignal: AbortSignal | undefined,
+  telemetry: PageManifestTelemetry | undefined,
+  devOrigin?: string,
+): Promise<unknown> {
   pluginSignal?.throwIfAborted();
   let page = pageLoads.get(pluginID);
   if (page?.prefix !== prefix || page.stop.signal.aborted) {
@@ -216,15 +433,33 @@ async function loadPage(pluginID: string, prefix: string, url: string, timeoutMs
     }
 
     const stop = new AbortController();
-    const registry = pageRegistry(pluginID, prefix, stop.signal);
-    page = { prefix, stop, registry, unlink: pluginSignal && forwardAbort(pluginSignal, stop) };
+    const sourceManifest = telemetry && declaredTelemetry(telemetry);
+    const registry = pageRegistry(pluginID, prefix, stop.signal, sourceManifest);
+    page = {
+      prefix,
+      stop,
+      registry,
+      sourceManifest,
+      unlink: pluginSignal && forwardAbort(pluginSignal, stop),
+    };
     pageLoads.set(pluginID, page);
+    registerPluginScripts(pluginID, devOrigin);
   }
 
   const { signal } = page.stop;
   try {
     const result = await within(page.registry.import(url), timeoutMs, signal);
     signal.throwIfAborted();
+    // Share the runtime's bounded manifest read, without delaying pages that do not import the runtime.
+    if (page.sourceManifest) {
+      void page.sourceManifest.then((manifest) => {
+        if (manifest) {
+          registerSourceKinds(pluginID, result, manifest, signal);
+        }
+      });
+      page.sourceManifest = undefined;
+    }
+
     return result;
   } catch (error) {
     if (pageLoads.get(pluginID) === page) {
@@ -235,21 +470,43 @@ async function loadPage(pluginID: string, prefix: string, url: string, timeoutMs
   }
 }
 
-/** Fetches, links and evaluates a plugin's bundle and answers its exports. Rejects with the loader's own errors or whatever the bundle threw. */
-export async function importBundle(id: string, timeoutMs: number = IMPORT_TIMEOUT_MS, signal?: AbortSignal): Promise<unknown> {
-  return loadPage(id, root(id), entryUrl(id), timeoutMs, signal);
+/**
+ * Fetches, links and evaluates a plugin's bundle and answers its exports. Rejects with the loader's own errors or whatever the bundle threw. `telemetry` is the `telemetry.ui` block of the plugin's
+ * manifest (`PageManifestTelemetry`); without it the page's telemetry declares nothing.
+ */
+export async function importBundle(
+  id: string,
+  timeoutMs: number = IMPORT_TIMEOUT_MS,
+  signal?: AbortSignal,
+  telemetry?: PageManifestTelemetry,
+): Promise<unknown> {
+  return loadPage(id, root(id), entryUrl(id), timeoutMs, signal, telemetry);
 }
 
 /**
  * `importBundle` for a plugin linked to its source tree: the bundle its dev server builds, fetched from `devOrigin`, where the host leased that dev server
  * (`DevServerState.viteURL`). Anything but a loopback address and a port is refused, so a dev server is the one place outside `/_/plugins/` a bundle is read from.
  */
-export async function importDevBundle(id: string, devOrigin: string, timeoutMs: number = IMPORT_TIMEOUT_MS, signal?: AbortSignal): Promise<unknown> {
+export async function importDevBundle(
+  id: string,
+  devOrigin: string,
+  timeoutMs: number = IMPORT_TIMEOUT_MS,
+  signal?: AbortSignal,
+  telemetry?: PageManifestTelemetry,
+): Promise<unknown> {
   if (!DEV_ORIGIN.test(devOrigin)) {
-    throw new DevServerError('The plugin\'s dev server is not a server of this machine.');
+    throw new DevServerError("The plugin's dev server is not a server of this machine.");
   }
 
-  return loadPage(id, devRoot(devOrigin), devEntryUrl(devOrigin), timeoutMs, signal);
+  return loadPage(
+    id,
+    devRoot(devOrigin),
+    devEntryUrl(devOrigin),
+    timeoutMs,
+    signal,
+    telemetry,
+    devOrigin,
+  );
 }
 
 /** Withdraws this generation, its owner runtime, and its entire module registry. */
@@ -257,6 +514,7 @@ export function clearBundle(id: string): void {
   const page = pageLoads.get(id);
   if (page) {
     pageLoads.delete(id);
+    unregisterPluginScripts(id);
     page.unlink?.();
     page.stop.abort();
   }

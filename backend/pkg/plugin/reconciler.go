@@ -7,6 +7,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/themepack"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 )
@@ -77,10 +78,9 @@ func (r *Reconciler) Reconcile(
 		location := filepath.Join(pluginDir, id)
 
 		// Try to load metadata.
-		meta, metaErr := themepack.LoadPluginMetadata(location)
+		meta, metaErr := themepack.LoadInstalledMetadata(location)
 		if metaErr != nil {
-			r.logger.Warnw(ctx, "plugin directory missing metadata, skipping",
-				"pluginID", id, "error", metaErr)
+			telemetryutil.LogError(ctx, r.logger, logging.LevelWarn, "plugin directory missing metadata, skipping", metaErr, "pluginID", id)
 			continue
 		}
 
@@ -164,10 +164,9 @@ func (r *Reconciler) ReconcileFromFilesystem(
 		id := entry.Name()
 		location := filepath.Join(pluginDir, id)
 
-		meta, metaErr := themepack.LoadPluginMetadata(location)
+		meta, metaErr := themepack.LoadInstalledMetadata(location)
 		if metaErr != nil {
-			r.logger.Warnw(ctx, "skipping directory without valid metadata",
-				"dir", id, "error", metaErr)
+			telemetryutil.LogError(ctx, r.logger, logging.LevelWarn, "skipping directory without valid metadata", metaErr, "dir", id)
 			continue
 		}
 

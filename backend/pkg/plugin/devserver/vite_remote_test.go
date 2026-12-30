@@ -40,7 +40,9 @@ type remoteChildFixture struct {
 	waitUnavailable      bool
 	changeManifestOnLogs bool
 	// refuseStart is the code of the typed error the supervisor answers every start with, before it has made a child.
-	refuseStart string
+	refuseStart  string
+	startRefused *bool
+	loseFirst    bool
 }
 type remoteChildProcess struct {
 	cmd      *exec.Cmd
@@ -72,6 +74,12 @@ func (f *remoteChildFixture) serve(w http.ResponseWriter, r *http.Request) {
 	if request.Operation == "start" {
 		start := request.Start
 		if f.refuseStart != "" {
+			if f.loseFirst {
+				f.loseFirst = false
+				f.mu.Unlock()
+				panic(http.ErrAbortHandler)
+			}
+			response.StartRefused = f.startRefused
 			f.mu.Unlock()
 			response.Error = devcontract.Fail(4, f.refuseStart, "refused before any child")
 			w.Header().Set("Content-Type", "application/json")
@@ -369,6 +377,36 @@ func TestStopReleasesTheLeaseOfAStartTheSupervisorRefusedBeforeAnyChild(t *testi
 			fixture.mu.Lock()
 			defer fixture.mu.Unlock()
 			require.Empty(t, fixture.starts, "the refusal came before any child")
+		})
+	}
+}
+
+func TestManagedViteRequiresInitialRefusalToReleaseLease(t *testing.T) {
+	for _, tc := range []struct {
+		code      string
+		refused   bool
+		loseFirst bool
+	}{
+		{"launch_failed", true, false},
+		{"ownership_conflict", false, false},
+		{"ownership_conflict", true, true},
+	} {
+		t.Run(fmt.Sprintf("%s/refused=%t/lost=%t", tc.code, tc.refused, tc.loseFirst), func(t *testing.T) {
+			process, fixture := remoteFrontendFixture(t, false, false)
+			fixture.refuseStart = tc.code
+			fixture.startRefused = &tc.refused
+			fixture.loseFirst = tc.loseFirst
+			var failure *devcontract.Error
+			require.ErrorAs(t, process.Start(), &failure)
+			require.Equal(t, tc.code, failure.Code)
+			if tc.loseFirst {
+				require.Error(t, process.Start(), "a subsequent refusal cannot resolve a lost response")
+			}
+			if tc.refused && !tc.loseFirst {
+				require.NoError(t, process.Stop())
+			} else {
+				require.ErrorContains(t, process.Stop(), "start is unconfirmed")
+			}
 		})
 	}
 }

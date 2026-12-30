@@ -1,0 +1,6 @@
+@layer ov.components {
+  .stage {
+    height: 240px;
+    min-width: 0;
+  }
+}

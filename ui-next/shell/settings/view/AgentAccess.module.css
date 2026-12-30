@@ -1,0 +1,111 @@
+@layer ov.shell {
+  .list {
+    /* A row of a lent connection says beside its tools why it is closed: a wider control column than a field of the settings has. */
+    --_settings-control-max: 36rem;
+
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .connection {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+  }
+
+  .reach {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  .control {
+    display: inline-flex;
+  }
+
+  /* A long lender name takes a second line, and Keep one of its own: neither leaves a narrow window. */
+  .held {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* A status of the kit is a column of one line; here it is a sentence. */
+  .held > [data-ov-role] {
+    flex-shrink: 1;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .rule {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  .tools {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    margin: 0;
+    flex-basis: 100%;
+    padding: 0;
+    list-style: none;
+  }
+
+  .tool {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 16rem) auto;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    font-size: var(--ov-fs-12);
+  }
+
+  .note {
+    margin: 0;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-8);
+  }
+
+  .setup {
+    margin: 0;
+    padding: var(--ov-spacing-8);
+    overflow: auto;
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-12);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .id {
+    overflow-wrap: anywhere;
+    unicode-bidi: isolate;
+    font-family: var(--ov-font-code);
+    color: var(--ov-fg);
+  }
+
+  .gone {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+}

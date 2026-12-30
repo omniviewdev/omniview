@@ -15,13 +15,22 @@
 // Find names the origin of the whole page: stored for recorded history or live for a current read of an unrecorded connection. A match's state says whether the
 // resource still exists, not where the match came from. Either source can return a live resource without a settled instant.
 //
-// An answer is at most agentout.DefaultResponseBytes, the envelope of its text included. It is cut by whole entries and says what it left out. The text is wrapped
-// in the envelope of [agentout.Quote], since the names in it come from clusters and from people. The structured content is the same JSON, which the relay hands to the
-// client as it is.
+// An answer is cut by whole entries to the room that the person's size leaves (see [agentout.BodyBytesFrom]), and says what it left out. The relay writes the answer twice, as
+// the text of its reply and as the structured content, so each entry is counted as [agentout.BodyCost] counts it: in both copies, escapes included. The family's text is the JSON of the
+// answer and nothing else: the relay puts it in the envelope of [agentout.Quote], once, since the names in it come from clusters and from people. The structured content is the
+// same JSON, which the relay hands to the client as it is.
 //
 // An agent gets the answers of a window to the same questions, less what no agent is told: the runs of actions come without who ran them or with what parameters, and
 // no link that keys make is followed. Agents get no output schema: the validator of the SDK refuses a value of more than a few hundred members for any schema, and an
 // answer of 32 KiB holds thousands.
+//
+// A call names the recorded facts it wants. Sensitive keys withhold their values even inside a fact, and cannot be used to group a count. Counts are exact or marked at_least.
+// Without proof of whole-population access, recorded find and neighbourhood counts say notCounted. Linked gives a lower bound for each found start: the members admitted
+// among the first hundred candidates, before the requested list limit.
+//
+// Linked lists one hop of declared relationships for up to fifty starts in one connection. Two connections or a connection the session may not read refuse the call.
+// A missing start has found false. An unobserved start also has a lower bound and a coverage entry. The tool follows no link that keys make and tells no stub.
+// No tool of the family returns the facts of an edge.
 //
 // # Following changes
 //

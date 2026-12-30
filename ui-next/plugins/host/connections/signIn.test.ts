@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createSignIns, SIGN_IN_EVENTS, signInNoticeOf, signInThrough, signInWords, type SignInNotice, type SignInPrompt, type SignInResult } from './signIn';
+import { createSignIns, SIGN_IN_EVENTS, signInNoticeOf, signInThrough, signInWords, type SignInNotice, type SignInResult } from './signIn';
+import { type SignInPrompt } from '../../../shell/connections/contracts';
 
 // The window's sign-ins (signIn.ts): what it reads of the host's events, what its dialog says, and the store over a fake host.
 

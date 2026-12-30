@@ -18,7 +18,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/extensionread"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 )
@@ -112,7 +111,7 @@ func (s *viteStub) serve(t *testing.T, page bool, pageVersion string, assets map
 // so do both modules.
 func devAssets(version string) map[string]string {
 	return map[string]string{
-		extensionManifestFile: strings.Replace(extensionManifestFor("flux"), `"schemaVersion":1`, `"schemaVersion":1,"marker":"`+version+`"`, 1),
+		extensionManifestFile: strings.Replace(extensionManifestFor("flux"), `"schemaVersion":2`, `"schemaVersion":2,"marker":"`+version+`"`, 1),
 		extensionFeaturesFile: extensionTestFeatures + "\n/* " + version + " */",
 		extensionViewsFile:    extensionViewsFor("flux") + "\n/* " + version + " */",
 	}
@@ -508,7 +507,7 @@ func TestADevFetchReachesOnlyTheLeasedLoopbackServer(t *testing.T) {
 		stub.kind.Store(&html) // what Vite answers for a path it does not know
 		_, err = fetchDevExtension(ctx, lease)
 		require.ErrorIs(t, err, errDevNoPreset)
-		require.ErrorContains(t, err, "omniviewExtensionsV1")
+		require.ErrorContains(t, err, "omniviewBundleV1")
 	})
 	t.Run("an answer over the limit", func(t *testing.T) {
 		stub := newViteStub(t)
@@ -529,7 +528,7 @@ func TestADevFetchReachesOnlyTheLeasedLoopbackServer(t *testing.T) {
 func TestADevSnapshotHoldsEachFileToItsLimit(t *testing.T) {
 	answer := func(manifest, features, views int) *devExtension {
 		t.Helper()
-		next, err := decodeDevExtension([]byte(`{"page":true,"pageVersion":"v","assets":{"extensions.v1.json":"` + strings.Repeat("m", manifest) +
+		next, err := decodeDevExtension([]byte(`{"page":true,"pageVersion":"v","assets":{"extensions.v2.json":"` + strings.Repeat("m", manifest) +
 			`","extensions.js":"` + strings.Repeat("f", features) + `","views.js":"` + strings.Repeat("v", views) + `"}}`))
 		require.NoError(t, err)
 		return next
@@ -737,7 +736,9 @@ func TestAWatcherLeavesALoadThatIsNotTheRunningOneAlone(t *testing.T) {
 	link.pm.refreshDevExtension(load, next)
 	link.requireQuiet(t, "a snapshot for a load that is not the running one")
 	stub.serve(t, true, "page-2", devAssets("v2"))
-	watcher.poll(t)
+	// The step is called here and not by a tick: a tick's poll can still be on its way when the publication ends, and then
+	// it replaces the load and the watcher stops.
+	link.pm.pollDevExtension(load)
 	require.EqualValues(t, 1, stub.requests.Load(), "the dev server is not asked about it")
 	link.pm.endArchivePersistence("flux")
 	require.Equal(t, generation, extensionGeneration(t, link.pm, "flux"), "an aborted publication leaves the load as it was")
@@ -745,41 +746,6 @@ func TestAWatcherLeavesALoadThatIsNotTheRunningOneAlone(t *testing.T) {
 	watcher.tick(t)
 	link.requireChanged(t, "the load runs again and the watcher asks again")
 	require.NotEqual(t, generation, extensionGeneration(t, link.pm, "flux"))
-}
-
-// The read an owner's point declares is the one in the manifest its dev server compiled for this load, not a file that is
-// on disk: an edit of the declaration retires the read of the old generation and admits the new.
-func TestAnOwnersDeclaredReadIsTheOneItsDevServerCompiled(t *testing.T) {
-	stub := newViteStub(t)
-	declare := func(read string) map[string]string {
-		return map[string]string{extensionManifestFile: strings.Replace(readTestOwner, "owner/near@2", read, 1)}
-	}
-	stub.serve(t, true, "page-1", declare("owner/near@2"))
-	link := newDevLinkManager(t, stub)
-	link.id, link.source = "owner", devSourceFixture(t, "id: owner\nversion: 0.3.0\ncapabilities:\n  - ui\n")
-	_, err := link.pm.InstallDevPluginFromPath(link.source)
-	require.NoError(t, err)
-	installExtension(t, link.pm, "peer")
-	binding := func(read string) extensionread.Binding {
-		return extensionread.Binding{
-			Point: "owner/slot", Offer: "peer/peer-view", Read: read,
-			OwnerGeneration: extensionGeneration(t, link.pm, "owner"), ContributorGeneration: extensionGeneration(t, link.pm, "peer"),
-		}
-	}
-	first := binding("owner/near@2")
-	contract, ok := link.pm.ResolveExtensionRead(first)
-	require.True(t, ok)
-	require.Equal(t, "owner/near@2", contract.Operation)
-	_, ok = link.pm.ResolveExtensionRead(binding("owner/near@3"))
-	require.False(t, ok, "a read the manifest does not declare")
-
-	stub.serve(t, true, "page-1", declare("owner/near@3"))
-	link.clock.watcher(t, 0).tick(t)
-	link.requireChanged(t, "an edit of the declaration")
-	_, ok = link.pm.ResolveExtensionRead(first)
-	require.False(t, ok, "the binding of the old generation is refused")
-	_, ok = link.pm.ResolveExtensionRead(binding("owner/near@3"))
-	require.True(t, ok, "the new declaration under the new generation")
 }
 
 // A dev server that is up and is not served by the preset says so: the link has a page the window can try, which is how the window
@@ -794,7 +760,7 @@ func TestADevServerThatIsNotThePresetsIsAPageTheWindowCanTry(t *testing.T) {
 	require.NotNil(t, row.Extension)
 	require.NotEmpty(t, row.Extension.Generation)
 	require.Empty(t, row.Extension.Manifest)
-	require.Contains(t, row.Extension.Error, "omniviewExtensionsV1")
+	require.Contains(t, row.Extension.Error, "omniviewBundleV1")
 	watcher := link.clock.watcher(t, 0)
 	watcher.tick(t)
 	stub.awaitServed(t) // the load's own request
@@ -833,4 +799,18 @@ func TestADisabledDevLinkKeepsNoWatcher(t *testing.T) {
 	require.NotNil(t, off)
 	require.Nil(t, off.snapshot, "it has no snapshot, and a watcher is started for an install that has one")
 	require.Zero(t, link.clock.running(), "so nothing watches it")
+}
+
+func TestADevLinkOfAProjectOnExtensionsV1IsToldToRebuild(t *testing.T) {
+	stub := newViteStub(t)
+	stub.serve(t, true, "page-1", map[string]string{"extensions.v1.json": `{"schemaVersion":1}`})
+	link := newDevLinkManager(t, stub)
+	_, err := link.pm.InstallDevPluginFromPath(link.source)
+	require.NoError(t, err)
+
+	row := listedPlugin(t, link.pm, "flux")
+
+	require.NotNil(t, row.Extension)
+	require.Empty(t, row.Extension.Manifest)
+	require.Equal(t, "Built on extensions v1. Rebuild it for v2.", row.Extension.Error)
 }

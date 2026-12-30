@@ -4,15 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"testing"
 	"unsafe"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata/viewdatatest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -71,7 +74,7 @@ func TestSourceViewSnapshotByteChunksAndSequence(t *testing.T) {
 		require.NoError(t, err)
 		require.LessOrEqual(t, len(encoded), viewdata.BatchBytes)
 		for _, record := range event.Records {
-			require.Len(t, record.Record.Body.Map["large"].String, 1<<20)
+			require.Len(t, viewdatatest.Exact(record.Record).Map["large"].String, 1<<20)
 		}
 		start = end
 	}
@@ -83,46 +86,36 @@ func TestSourceViewSnapshotByteChunksAndSequence(t *testing.T) {
 	require.Equal(t, v.generation, v.queue[0].event.ViewGeneration)
 }
 
+// A chunk is charged for the largest of its records and for the bytes of all of them, and ends before the record that would take it over the window's scratch.
 func TestSourceViewSnapshotTransientChunkBoundary(t *testing.T) {
-	for _, extra := range []int{0, 1} {
+	arrayCost := 256 + 2*(int(unsafe.Sizeof(sourceMember{}))+32)
+	budget := maxSourceTransientBytes - arrayCost
+	chunksOf := func(t *testing.T, decode int) (*sourceView, []sourceSnapshotChunk) {
+		v := boundedSourceViewFixture(t, 0, 2)
+		t.Cleanup(v.close)
+		for key, member := range v.session.members {
+			member.transient = decode
+			v.session.members[key] = member
+		}
+		v.syncLocked("")
+		require.True(t, v.synced)
+		require.Equal(t, arrayCost, v.snapshotArrayBytes)
+		return v, v.snapshotChunks
+	}
+	_, both := chunksOf(t, 1<<20)
+	require.Len(t, both, 1)
+	require.Equal(t, 1<<20+deliveryCopies*both[0].bytes, both[0].transient)
+	for extra, ends := range [][]int{{2}, {1, 2}} {
 		t.Run(fmt.Sprintf("over-by-%d", extra), func(t *testing.T) {
-			v := boundedSourceViewFixture(t, 0, 2)
-			arrayCost := 256 + 2*(int(unsafe.Sizeof(sourceMember{}))+32)
-			budget := maxSourceTransientBytes - arrayCost
-			for i, cost := range []int{budget / 2, budget - budget/2 + extra} {
-				key := fmt.Sprint(i)
-				member := v.session.members[key]
-				member.transient = cost
-				require.Positive(t, member.transient)
-				v.session.members[key] = member
+			v, chunks := chunksOf(t, budget-deliveryCopies*both[0].bytes+extra)
+			got := make([]int, len(chunks))
+			for i, chunk := range chunks {
+				got[i] = chunk.end
+				require.LessOrEqual(t, chunk.transient, budget)
+				require.True(t, v.transientLedger.reserve(chunk.transient))
+				v.transientLedger.release(chunk.transient)
 			}
-
-			v.syncLocked("")
-			defer v.close()
-			require.True(t, v.synced)
-			require.Equal(t, arrayCost, v.snapshotArrayBytes)
-			if extra == 0 {
-				require.Len(t, v.snapshotChunks, 1)
-			} else {
-				require.Len(t, v.snapshotChunks, 2)
-				require.Equal(t, 1, v.snapshotChunks[0].end)
-			}
-			start := 0
-			for _, chunk := range v.snapshotChunks {
-				end := chunk.end
-				cost := 0
-				for _, member := range v.snapshot[start:end] {
-					memberCost, ok := v.snapshotMemberTransient(member)
-					require.True(t, ok)
-					cost += memberCost
-				}
-				require.Equal(t, cost, chunk.transient)
-				require.LessOrEqual(t, cost, budget)
-				require.True(t, v.transientLedger.reserve(cost))
-				v.transientLedger.release(cost)
-				start = end
-			}
-			require.Equal(t, 2, start)
+			require.Equal(t, ends, got)
 		})
 	}
 }
@@ -245,6 +238,41 @@ func TestSourceViewChangesOverflowResnapshots(t *testing.T) {
 	require.Len(t, v.snapshot, 1)
 }
 
+// A batch of changes that one event cannot hold is told in several, in order. It says nothing about how fast the reader is, so it is no overflow.
+func TestSourceViewChangesLargerThanABatchAreSplit(t *testing.T) {
+	v := boundedSourceViewFixture(t, 0, 1)
+	defer v.close()
+	v.syncLocked("")
+	observation, err := materializeSourceMember(v.session.members["0"])
+	require.NoError(t, err)
+	record := fullTestSourceRecord(observation.Record)
+	gone := record.Reference
+	record.Body = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"large": {Kind: "string", String: strings.Repeat("x", 96<<10)}}}
+	members, want := make([]sourceMember, 20), []string(nil)
+	for i := range members {
+		record.Reference.Address.ID = fmt.Sprintf("pod-%02d", i)
+		member, _, memberErr := makeTestSourceMember(resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(record)}, defaultSourceStagingBytes)
+		require.NoError(t, memberErr)
+		members[i], want = member, append(want, record.Reference.Address.ID)
+	}
+	generation := v.generation
+	v.changesLocked(members, []resourcev2.ResourceReference{gone})
+	require.Nil(t, v.control)
+	require.Equal(t, generation, v.generation)
+	require.Greater(t, len(v.queue), 1)
+	var told []string
+	for i, queued := range v.queue {
+		require.LessOrEqual(t, queued.bytes, viewdata.BatchBytes)
+		event, materializeErr := queued.materialize(v.ctrl, v.session.pluginID, v.owner, v.targetID)
+		require.NoError(t, materializeErr)
+		require.Equal(t, i == 0, len(event.Removes) == 1, "the removal goes with the first event")
+		for _, upsert := range event.Upserts {
+			told = append(told, upsert.Record.Reference.Address.ID)
+		}
+	}
+	require.Equal(t, want, told)
+}
+
 func TestSourceViewChangesDeferBodiesUntilDelivery(t *testing.T) {
 	v := boundedSourceViewFixture(t, 32<<10, 1)
 	defer v.close()
@@ -266,11 +294,11 @@ func TestSourceViewChangesDeferBodiesUntilDelivery(t *testing.T) {
 	require.Len(t, v.queue, 1)
 	require.Empty(t, v.queue[0].event.Upserts, "the locked queue stores only immutable member handles")
 	require.Len(t, v.queue[0].members, len(members))
-	event, err := v.queue[0].materialize(v.ctrl, v.owner, v.targetID)
+	event, err := v.queue[0].materialize(v.ctrl, v.session.pluginID, v.owner, v.targetID)
 	require.NoError(t, err)
 	require.Len(t, event.Upserts, len(members))
 	for _, upsert := range event.Upserts {
-		require.Equal(t, record.Body, upsert.Record.Body)
+		require.Equal(t, record.Body, viewdatatest.Exact(upsert.Record))
 		require.Equal(t, record.Representation, upsert.Record.Representation)
 	}
 }
@@ -295,6 +323,41 @@ func TestSourceViewSizeIncludesTaggedNestedValues(t *testing.T) {
 	require.False(t, ok)
 }
 
+func TestTheSizeCountedForABodyIsNeverLessThanTheBodyAndItsKinds(t *testing.T) {
+	list := make([]resourcev2.Value, 0, 1000)
+	names := make(map[string]resourcev2.Value, 1000)
+	for i := range 1000 {
+		list = append(list, resourcev2.Value{Kind: "uint64", Uint: strconv.Itoa(i)})
+		names[fmt.Sprintf("<%d>\u2028\"&\n", i)] = resourcev2.Value{Kind: "int64", Int: "-9223372036854775808"}
+	}
+	body := resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{
+		"list": {Kind: "list", List: list}, "names": {Kind: "map", Map: names},
+		"at":     {Kind: "timestamp", Timestamp: "9999-12-31T23:59:59.999999999Z"},
+		"whole":  {Kind: "double", Double: -math.MaxFloat64},
+		"small":  {Kind: "double", Double: -math.SmallestNonzeroFloat64},
+		"hidden": {Kind: "uint64", Uint: "7"},
+	}}
+	wire, err := resourcev2.ToProtoValue(body)
+	require.NoError(t, err)
+	packed, err := proto.Marshal(wire)
+	require.NoError(t, err)
+	for _, pointers := range [][]string{nil, {"/list", "/names", "/at", "/whole", "/small"}, {"/list/999"}, {"/list/*"}, {"/at"}} {
+		mask := sourceFields(viewdata.Projection{Fields: pointers})
+		cut, decodeErr := decodeSourceBody(sourceMember{body: packed}, mask)
+		require.NoError(t, decodeErr)
+		plain, plainErr := viewdata.NewPlainRecord(resourcev2.Record{Body: cut})
+		require.NoError(t, plainErr)
+		if pointers != nil {
+			require.NotContains(t, string(plain.Body)+string(plain.BodyKinds), "hidden", "a member that a reader does not name is in neither")
+		}
+		told, sizeErr := sourceJSONSize([]json.RawMessage{plain.Body, plain.BodyKinds})
+		require.NoError(t, sizeErr)
+		bound, ok := mask.projectedBound(packed, 0)
+		require.True(t, ok)
+		require.GreaterOrEqual(t, bound, told, pointers)
+	}
+}
+
 func TestSourceViewDepth64SnapshotAndChanges(t *testing.T) {
 	v := boundedSourceViewFixture(t, 0, 1)
 	observation, err := materializeSourceMember(v.session.members["0"])
@@ -316,7 +379,7 @@ func TestSourceViewDepth64SnapshotAndChanges(t *testing.T) {
 	require.Equal(t, generation, v.generation)
 	require.Nil(t, v.control)
 	require.Len(t, v.queue, 1)
-	event, err := v.queue[0].materialize(v.ctrl, v.owner, v.targetID)
+	event, err := v.queue[0].materialize(v.ctrl, v.session.pluginID, v.owner, v.targetID)
 	require.NoError(t, err)
 	require.Len(t, event.Upserts, 1)
 	size, ok := sourceViewSize(event, sourceViewQueueBytes)
@@ -331,4 +394,30 @@ func TestSourceViewSizeRejectsRecursiveValues(t *testing.T) {
 	value["self"] = value
 	_, ok := sourceViewSize(value, sourceViewQueueBytes)
 	require.False(t, ok)
+}
+
+func TestAViewThatAsksIsToldNoFieldThatMayBeSecret(t *testing.T) {
+	v := boundedSourceViewFixture(t, 32<<10, 1)
+	defer v.close()
+	v.syncLocked("")
+	observation, err := materializeSourceMember(v.session.members["0"])
+	require.NoError(t, err)
+	record := fullTestSourceRecord(observation.Record)
+	record.Body.Map["name"] = resourcev2.Value{Kind: "string", String: "DB_PASSWORD"}
+	record.Body.Map["value"] = resourcev2.Value{Kind: "string", String: "hunter2"}
+	member, _, err := makeTestSourceMember(resourcev2.SourceObservation{Record: resourcev2.CompactSourceRecord(record)}, defaultSourceStagingBytes)
+	require.NoError(t, err)
+	v.changesLocked([]sourceMember{member}, nil)
+	require.Len(t, v.queue, 1)
+	queued := v.queue[0]
+	queued.projection = viewdata.Projection{Fields: []string{"/value"}, NoBody: true, Conceal: true}
+	queued.fields = sourceFields(queued.projection)
+	event, err := queued.materialize(v.ctrl, v.session.pluginID, v.owner, v.targetID)
+	require.NoError(t, err)
+	require.Len(t, event.Upserts, 1)
+	require.Equal(t, []string{"/value"}, event.Upserts[0].Covered)
+	encoded, err := json.Marshal(event.Upserts[0].Record.Body)
+	require.NoError(t, err)
+	require.NotContains(t, string(encoded), "hunter2")
+	require.NotContains(t, string(encoded), "DB_PASSWORD", "what the value was judged by is not told either")
 }

@@ -4,10 +4,32 @@ import type * as Kit from '@omniviewdev/kit';
 import type { DataTableColumn } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { Profiler } from 'react';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import type { ListFilterDefinition, ListFilterField, ListFilterSource, ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
-import { createColumnLayoutStore, FIRST_READ_MS, SAVE_DELAY_MS, type ColumnLayoutBinding } from './columnLayout';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from 'vitest';
+import type {
+  ListFilterDefinition,
+  ListFilterField,
+  ListFilterSource,
+  ListPageDefinition,
+  ListSource,
+} from '@omniviewdev/runtime/ui/pages/v1';
+import {
+  createColumnLayoutStore,
+  FIRST_READ_MS,
+  SAVE_DELAY_MS,
+  type ColumnLayoutBinding,
+} from './columnLayout';
 import { fakeBackend } from './columnLayout/testing';
+import type { LinkedColumns } from './linkedColumns';
 import { ListPage } from './ListPage';
 
 // The kit's own table drawing the page's columns: DataView is the kit's, wrapped to count what the table was handed.
@@ -27,12 +49,18 @@ vi.mock('@omniviewdev/kit', async (importOriginal) => {
 });
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view.
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 1117 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 1117 : 0;
+  },
+});
 HTMLCanvasElement.prototype.getContext = () => null;
 
 type Item = {
@@ -42,9 +70,19 @@ type Item = {
   readonly notes: Readonly<Record<string, string>>;
 };
 
-const alpha: Item = { key: 'a', name: 'alpha', tags: { team: 'red', app: 'web' }, notes: { owner: 'me' } };
+const alpha: Item = {
+  key: 'a',
+  name: 'alpha',
+  tags: { team: 'red', app: 'web' },
+  notes: { owner: 'me' },
+};
 const beta: Item = { key: 'b', name: 'beta', tags: { team: 'blue' }, notes: {} };
-const gamma: Item = { key: 'c', name: 'gamma', tags: { team: 'green', app: 'db', secret: 'x' }, notes: {} };
+const gamma: Item = {
+  key: 'c',
+  name: 'gamma',
+  tags: { team: 'green', app: 'db', secret: 'x' },
+  notes: {},
+};
 const ITEMS: readonly Item[] = [gamma, alpha, beta];
 
 function* namesOf(map: Readonly<Record<string, string>>): Iterable<string> {
@@ -57,13 +95,20 @@ function* namesOf(map: Readonly<Record<string, string>>): Iterable<string> {
 
 type KeyedField = Extract<ListFilterField<Item>, { readonly kind: 'keyed' }>;
 type SpiedField = KeyedField & { readonly keys: Mock; readonly read: Mock };
-function keyed(id: string, label: string, pick: (row: Item) => Readonly<Record<string, string>>, keyMode: KeyedField['keyMode']): SpiedField {
+function keyed(
+  id: string,
+  label: string,
+  pick: (row: Item) => Readonly<Record<string, string>>,
+  keyMode: KeyedField['keyMode'],
+): SpiedField {
   const field: KeyedField = {
     id,
     label,
     kind: 'keyed',
     keys: vi.fn((row: Item) => ({ names: namesOf(pick(row)), complete: true })),
-    read: vi.fn((row: Item, key: string) => (Object.hasOwn(pick(row), key) ? pick(row)[key] : undefined)),
+    read: vi.fn((row: Item, key: string) =>
+      Object.hasOwn(pick(row), key) ? pick(row)[key] : undefined,
+    ),
     keyMode,
   };
   return field as SpiedField;
@@ -83,7 +128,14 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Item>> = [
     sortKey: (row) => row.name,
   },
   { id: 'state', header: 'State', fit: 'fixed', width: 100, cell: () => 'on', sortKey: () => 'on' },
-  { id: 'actions', header: 'Actions', hideHeader: true, fit: 'fixed', width: 40, cell: () => 'open' },
+  {
+    id: 'actions',
+    header: 'Actions',
+    hideHeader: true,
+    fit: 'fixed',
+    width: 40,
+    cell: () => 'open',
+  },
 ];
 
 const definitionBase = {
@@ -101,10 +153,25 @@ let tags: SpiedField;
 let notes: SpiedField;
 let filterDefinition: ListFilterDefinition<Item>;
 
-const source = (over: Partial<ListSource<Item>> = {}): ListSource<Item> => ({ state: { kind: 'ready' }, rows: ITEMS, complete: true, refreshing: false, refresh: async () => undefined, ...over });
-const filterSource = (filtering: Partial<ListFilterSource<Item>['filtering']> = {}): ListFilterSource<Item> => ({
+const source = (over: Partial<ListSource<Item>> = {}): ListSource<Item> => ({
+  state: { kind: 'ready' },
+  rows: ITEMS,
+  complete: true,
+  refreshing: false,
+  refresh: async () => undefined,
+  ...over,
+});
+const filterSource = (
+  filtering: Partial<ListFilterSource<Item>['filtering']> = {},
+): ListFilterSource<Item> => ({
   ...source(),
-  filtering: { contextKey: 'items/east', access: 'readable', received: 'snapshot', enumeration: 'exhausted', ...filtering },
+  filtering: {
+    contextKey: 'items/east',
+    access: 'readable',
+    received: 'snapshot',
+    enumeration: 'exhausted',
+    ...filtering,
+  },
 });
 
 const SCOPE = 'type:acme/res:/items';
@@ -113,7 +180,11 @@ const SAVED = [{ id: 'name' }, { id: 'state' }];
 
 function backendOf(document: unknown) {
   const backend = fakeBackend(document);
-  const store = createColumnLayoutStore({ backend, lifecycle: { onHide: () => () => undefined }, report: vi.fn() });
+  const store = createColumnLayoutStore({
+    backend,
+    lifecycle: { onHide: () => () => undefined },
+    report: vi.fn(),
+  });
   store.activate();
   const binding: ColumnLayoutBinding = { store, scope: SCOPE };
   return { backend, binding };
@@ -126,7 +197,15 @@ function layoutOf(document: unknown = stored(SAVED)) {
   return made;
 }
 
-const page = (binding: ColumnLayoutBinding | undefined) => <ListPage kind="filter-list" definition={filterDefinition} source={filterSource()} ownerKey="owner/items" columnLayout={binding} />;
+const page = (binding: ColumnLayoutBinding | undefined) => (
+  <ListPage
+    kind="filter-list"
+    definition={filterDefinition}
+    source={filterSource()}
+    ownerKey="owner/items"
+    columnLayout={binding}
+  />
+);
 
 const trigger = () => screen.getByRole('button', { name: 'Columns' });
 const dialog = () => screen.getByRole('dialog', { name: 'Columns' });
@@ -136,7 +215,8 @@ const open = () => {
 };
 
 const headers = () => screen.getAllByRole('columnheader').map((header) => header.textContent);
-const seats = (root: ParentNode = document) => root.querySelectorAll('[data-ov-part="columns-slot"]');
+const seats = (root: ParentNode = document) =>
+  root.querySelectorAll('[data-ov-part="columns-slot"]');
 
 // jsdom hides a `[popover]` that no rule shows (the setup's Popover API only marks the element), and a hidden element is inaccessible to the queries: this is the rule that shows the chooser's panel.
 const shown = document.createElement('style');
@@ -152,8 +232,18 @@ afterAll(() => {
 beforeEach(() => {
   probe.tables.length = 0;
   cell.mockClear();
-  tags = keyed('tags', 'Tags', (row) => row.tags, (key) => (key === 'secret' ? 'hidden' : 'values'));
-  notes = keyed('notes', 'Notes', (row) => row.notes, () => 'presence');
+  tags = keyed(
+    'tags',
+    'Tags',
+    (row) => row.tags,
+    (key) => (key === 'secret' ? 'hidden' : 'values'),
+  );
+  notes = keyed(
+    'notes',
+    'Notes',
+    (row) => row.notes,
+    () => 'presence',
+  );
   filterDefinition = { ...definitionBase, filters: { fields: [tags, notes] } };
   vi.useFakeTimers();
 });
@@ -167,31 +257,53 @@ describe('ListPage: the Columns command is in its seat in every state that draws
   const legacyStates: ReadonlyArray<readonly [string, Partial<ListSource<Item>>]> = [
     ['ready', {}],
     ['loading', { state: { kind: 'loading' }, rows: [], complete: false }],
-    ['a failure with no rows', { state: { kind: 'failed', message: 'Down' }, rows: [], complete: false }],
+    [
+      'a failure with no rows',
+      { state: { kind: 'failed', message: 'Down' }, rows: [], complete: false },
+    ],
     ['no rows', { rows: [], complete: true }],
   ];
 
-  it.each(legacyStates)('in the lane of a list, %s: one button named Columns, a Tab stop, closed', (_name, over) => {
-    const { binding } = layoutOf();
-    render(<ListPage definition={legacyDefinition} source={source(over)} columnLayout={binding} />);
-    expect(seats()).toHaveLength(1);
-    expect(within(seats()[0] as HTMLElement).getByRole('button', { name: 'Columns' })).toBe(trigger());
-    expect(trigger().tabIndex).toBe(0);
-    expect(trigger().getAttribute('aria-expanded')).toBe('false');
-  });
+  it.each(legacyStates)(
+    'in the lane of a list, %s: one button named Columns, a Tab stop, closed',
+    (_name, over) => {
+      const { binding } = layoutOf();
+      render(
+        <ListPage definition={legacyDefinition} source={source(over)} columnLayout={binding} />,
+      );
+      expect(seats()).toHaveLength(1);
+      expect(within(seats()[0] as HTMLElement).getByRole('button', { name: 'Columns' })).toBe(
+        trigger(),
+      );
+      expect(trigger().tabIndex).toBe(0);
+      expect(trigger().getAttribute('aria-expanded')).toBe('false');
+    },
+  );
 
   const filterStates: ReadonlyArray<readonly [string, ListFilterSource<Item>]> = [
     ['ready', filterSource()],
-    ['loading, before it has a scope', filterSource({ received: 'none', enumeration: 'unknown', contextKey: 'pending' })],
+    [
+      'loading, before it has a scope',
+      filterSource({ received: 'none', enumeration: 'unknown', contextKey: 'pending' }),
+    ],
     ['denied, where it has no filter bar', filterSource({ access: 'denied' })],
     ['unavailable', filterSource({ access: 'unavailable', received: 'none' })],
   ];
 
   it.each(filterStates)('in the lane of a filter list, %s', (_name, filtering) => {
     const { binding } = layoutOf();
-    render(<ListPage kind="filter-list" definition={filterDefinition} source={filtering} columnLayout={binding} />);
+    render(
+      <ListPage
+        kind="filter-list"
+        definition={filterDefinition}
+        source={filtering}
+        columnLayout={binding}
+      />,
+    );
     expect(seats()).toHaveLength(1);
-    expect(within(seats()[0] as HTMLElement).getByRole('button', { name: 'Columns' })).toBe(trigger());
+    expect(within(seats()[0] as HTMLElement).getByRole('button', { name: 'Columns' })).toBe(
+      trigger(),
+    );
   });
 
   it('is not drawn for a list that keeps no choices: it has no seat', () => {
@@ -202,7 +314,13 @@ describe('ListPage: the Columns command is in its seat in every state that draws
 
   it('is the same button where the list is not writable yet: Tab stop, opens, and the boxes are unavailable', () => {
     const { binding } = backendOf(stored(SAVED));
-    render(<ListPage definition={legacyDefinition} source={source({ state: { kind: 'loading' }, rows: [], complete: false })} columnLayout={binding} />);
+    render(
+      <ListPage
+        definition={legacyDefinition}
+        source={source({ state: { kind: 'loading' }, rows: [], complete: false })}
+        columnLayout={binding}
+      />,
+    );
     expect(trigger().getAttribute('aria-disabled')).toBeNull();
     open();
     expect(box('State').getAttribute('aria-disabled')).toBe('true');
@@ -210,15 +328,28 @@ describe('ListPage: the Columns command is in its seat in every state that draws
 });
 
 describe('ListPage: what the Columns command offers', () => {
-  it('lists the page\'s columns with no heading, and the keys the rows hold under the label of their field, minus the keys the owner hides, and no row is read for a value', () => {
+  it("lists the page's columns with no heading, and the keys the rows hold under the label of their field, minus the keys the owner hides, and no row is read for a value", () => {
     const { binding } = layoutOf();
     render(page(binding));
     open();
 
-    const groups = within(dialog()).getAllByRole('group').filter((one) => one.tagName === 'FIELDSET');
-    expect(groups.map((one) => one.querySelector('legend')?.textContent)).toEqual(['Tags', 'Notes']);
-    expect(within(groups[0]).getAllByRole('checkbox').map((one) => one.getAttribute('aria-label') ?? one.closest('label')?.textContent)).toEqual(['app', 'team']);
-    expect(within(groups[1]).getAllByRole('checkbox').map((one) => one.closest('label')?.textContent)).toEqual(['owner']);
+    const groups = within(dialog())
+      .getAllByRole('group')
+      .filter((one) => one.tagName === 'FIELDSET');
+    expect(groups.map((one) => one.querySelector('legend')?.textContent)).toEqual([
+      'Tags',
+      'Notes',
+    ]);
+    expect(
+      within(groups[0])
+        .getAllByRole('checkbox')
+        .map((one) => one.getAttribute('aria-label') ?? one.closest('label')?.textContent),
+    ).toEqual(['app', 'team']);
+    expect(
+      within(groups[1])
+        .getAllByRole('checkbox')
+        .map((one) => one.closest('label')?.textContent),
+    ).toEqual(['owner']);
     expect(within(dialog()).queryByRole('checkbox', { name: 'secret' })).toBeNull();
     expect(box('State').checked).toBe(true);
     expect(box('team').checked).toBe(false);
@@ -232,7 +363,11 @@ describe('ListPage: what the Columns command offers', () => {
     open();
 
     const group = within(dialog()).getByRole('group', { name: 'Tags' });
-    expect(within(group).getAllByRole('checkbox').map((one) => one.closest('label')?.textContent)).toEqual(['team', 'app']);
+    expect(
+      within(group)
+        .getAllByRole('checkbox')
+        .map((one) => one.closest('label')?.textContent),
+    ).toEqual(['team', 'app']);
     expect(box('team').checked).toBe(true);
     expect(within(dialog()).getAllByRole('checkbox', { name: 'team' })).toHaveLength(1);
   });
@@ -294,7 +429,10 @@ describe('ListPage: choosing a field column', () => {
       await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS);
     });
     expect(backend.swaps).toHaveLength(1);
-    expect(backend.host().value).toEqual({ version: 1, lists: { [SCOPE]: { columns: [{ id: 'name' }, { id: 'state' }, { id: 'tags:team' }] } } });
+    expect(backend.host().value).toEqual({
+      version: 1,
+      lists: { [SCOPE]: { columns: [{ id: 'name' }, { id: 'state' }, { id: 'tags:team' }] } },
+    });
   });
 
   it('hides it again, and the table draws the columns it had', () => {
@@ -309,7 +447,9 @@ describe('ListPage: choosing a field column', () => {
 describe('ListPage: resetting the columns', () => {
   it('draws the declared columns and keeps the widths: what is stored names the declared order and hides what is hidden by default, so that no width brings a column back or moves one', async () => {
     // A width stays with a field column the person has shown; once it is hidden by the reset, the width alone must not show it again.
-    const { binding, backend } = layoutOf(stored([{ id: 'name' }, { id: 'state', width: 130 }, { id: 'tags:team', width: 90 }]));
+    const { binding, backend } = layoutOf(
+      stored([{ id: 'name' }, { id: 'state', width: 130 }, { id: 'tags:team', width: 90 }]),
+    );
     render(page(binding));
     expect(headers()).toEqual(['Name', 'State', 'team', 'Actions']);
 
@@ -322,7 +462,15 @@ describe('ListPage: resetting the columns', () => {
     });
     expect(backend.host().value).toEqual({
       version: 1,
-      lists: { [SCOPE]: { columns: [{ id: 'name' }, { id: 'state', width: 130 }, { id: 'tags:team', hidden: true, width: 90 }] } },
+      lists: {
+        [SCOPE]: {
+          columns: [
+            { id: 'name' },
+            { id: 'state', width: 130 },
+            { id: 'tags:team', hidden: true, width: 90 },
+          ],
+        },
+      },
     });
     expect(headers()).toEqual(['Name', 'State', 'Actions']);
   });
@@ -340,8 +488,12 @@ describe('ListPage: while the choices cannot be kept', () => {
     open();
     const checkbox = box('State');
     expect(checkbox.getAttribute('aria-disabled')).toBe('true');
-    expect(document.getElementById(checkbox.getAttribute('aria-describedby') ?? '')?.textContent).toBe('Column choices are loading');
-    expect(within(dialog()).getByRole('button', { name: 'Reset columns' }).getAttribute('aria-disabled')).toBe('true');
+    expect(
+      document.getElementById(checkbox.getAttribute('aria-describedby') ?? '')?.textContent,
+    ).toBe('Column choices are loading');
+    expect(
+      within(dialog()).getByRole('button', { name: 'Reset columns' }).getAttribute('aria-disabled'),
+    ).toBe('true');
 
     fireEvent.click(checkbox);
     expect(headers()).toEqual(['Name', 'State', 'Actions']);
@@ -366,7 +518,9 @@ describe('ListPage: while the choices cannot be kept', () => {
     open();
     const checkbox = box('State');
     expect(checkbox.getAttribute('aria-disabled')).toBe('true');
-    expect(document.getElementById(checkbox.getAttribute('aria-describedby') ?? '')?.textContent).toBe('Column choices could not be read');
+    expect(
+      document.getElementById(checkbox.getAttribute('aria-describedby') ?? '')?.textContent,
+    ).toBe('Column choices could not be read');
     fireEvent.click(checkbox);
     fireEvent.click(box('team'));
     await act(async () => {
@@ -384,11 +538,83 @@ describe('ListPage: while the choices cannot be kept', () => {
     });
 
     open();
-    expect(document.getElementById(box('State').getAttribute('aria-describedby') ?? '')?.textContent).toBe('Column choices could not be read');
+    expect(
+      document.getElementById(box('State').getAttribute('aria-describedby') ?? '')?.textContent,
+    ).toBe('Column choices could not be read');
     fireEvent.click(box('team'));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS * 2);
     });
     expect(backend.swaps).toHaveLength(0);
+  });
+});
+
+describe('ListPage: the linked columns a list is given', () => {
+  let refreshed = 0;
+  const linked: LinkedColumns<Item> = {
+    columns: (layout) =>
+      (layout?.order?.filter((id) => id.startsWith('linked:')) ?? []).map((id) => ({
+        id,
+        header: id,
+        group: 'Linked',
+        fit: 'fixed' as const,
+        width: 100,
+        cell: (row: Item) => `3 · of ${row.name}`,
+      })),
+    offered: () => [{ id: 'linked:gears', header: 'linked:gears', group: 'Linked' }],
+    follower: <output data-testid="follower" />,
+    refreshing: (rows) => async () => {
+      refreshed += 1;
+      await rows();
+    },
+  };
+  const linkedPage = (binding: ColumnLayoutBinding) => (
+    <ListPage
+      definition={legacyDefinition}
+      source={source()}
+      columnLayout={binding}
+      linked={linked}
+    />
+  );
+  const choose = () => {
+    open();
+    const chosen = box('linked:gears');
+    chosen.focus();
+    act(() => {
+      fireEvent.click(chosen);
+    });
+  };
+
+  it('offers one in the chooser, and draws it before the commands column once it is chosen, with what keeps it current', () => {
+    const { binding } = layoutOf();
+    render(linkedPage(binding));
+    expect(headers()).not.toContain('linked:gears');
+    expect(screen.getAllByTestId('follower')).toHaveLength(1);
+
+    choose();
+
+    expect(headers()).toEqual(['Name', 'State', 'linked:gears', 'Actions']);
+    expect(screen.getAllByText('3 · of alpha')).toHaveLength(1);
+    expect(within(dialog()).getAllByRole('checkbox', { name: /linked/i })).toHaveLength(1);
+  });
+
+  it('leaves the keyboard focus on the column that was chosen', () => {
+    const { binding } = layoutOf();
+    render(linkedPage(binding));
+
+    choose();
+
+    expect(document.activeElement).toBe(box('linked:gears'));
+  });
+
+  it('reads the linked columns again when the list is refreshed', () => {
+    const { binding } = layoutOf();
+    render(linkedPage(binding));
+
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
+    });
+
+    expect(refreshed).toBe(1);
   });
 });

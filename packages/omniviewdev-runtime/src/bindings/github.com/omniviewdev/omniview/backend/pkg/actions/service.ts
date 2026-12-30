@@ -15,6 +15,23 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 import * as $models from "./models.js";
 
 /**
+ * Access asks the plugin, once, whether the person's own credential allows the actions of one
+ * target that declare a provider arm, and carries the answers as a JSON array:
+ * `[{"action":"…","state":"allowed|denied|unknown","reason":"…"}]`, with a reason on a denial
+ * only. encoded holds the target and the action ids in the SDK's access wire form
+ * (`{"reference":{…},"typeTarget":{…},"actions":["…"]}`: a reference for an instance action, a
+ * type target for a type action, neither for a connection action); connection names the route.
+ * The answer can only disable or explain an item. It never enables one: a run is admitted,
+ * asked and recorded as it always is, and asks the provider again. The reason is the plugin's
+ * own text, cleaned and bounded: show it as quoted data under the plugin's name, never as host
+ * prose. Only an authenticated window may ask. Plugin page code shares that window's JavaScript
+ * realm and can call this binding as the window, as it can call Preview.
+ */
+export function Access(pluginID: string, connection: string, encoded: string): $CancellablePromise<string> {
+    return $Call.ByID(1028769427, pluginID, connection, encoded);
+}
+
+/**
  * Attach returns a stream snapshot only to its admitted owner.
  */
 export function Attach(id: string): $CancellablePromise<$models.ActionSnapshot> {
@@ -28,6 +45,13 @@ export function Attach(id: string): $CancellablePromise<$models.ActionSnapshot> 
  */
 export function Cancel(id: string): $CancellablePromise<void> {
     return $Call.ByID(2890263555, id);
+}
+
+/**
+ * ForgetPageReads drops the yeses that the window's pages hold for reads (read_yes.go): a tab of it closed, or one moved elsewhere.
+ */
+export function ForgetPageReads(): $CancellablePromise<void> {
+    return $Call.ByID(2359478992);
 }
 
 /**
@@ -45,6 +69,14 @@ export function List(pluginID: string, route: $models.CatalogRoute, typ: string)
 }
 
 /**
+ * ListHost carries the host entries a window may see as JSON text: the pinned catalog of the entries the hub runs itself, and of a family's tool only when
+ * its descriptor sets Presentation.Palette (none does today), in an object with the revision they were read at. It reads no plugin.
+ */
+export function ListHost(): $CancellablePromise<string> {
+    return $Call.ByID(3082684931);
+}
+
+/**
  * ListPinned carries admitted descriptors and the native digest of each as JSON
  * text, so retry selectors can compare pins without rounding schema numbers.
  */
@@ -53,10 +85,42 @@ export function ListPinned(pluginID: string, route: $models.CatalogRoute, typ: s
 }
 
 /**
+ * Preview asks what an action would change and carries the answer as JSON text:
+ * `{"changes":[…],"warnings":[…],"blockers":[…]}`. It never runs the action. It
+ * opens no approval, activity record, journal entry or stream. The request is
+ * decoded as a unary run request is, so an origin, a context or an operation ID
+ * is refused. Only an authenticated window may ask. Plugin page code shares
+ * that window's JavaScript realm and can call this binding as the window.
+ */
+export function Preview(pluginID: string, encoded: string): $CancellablePromise<string> {
+    return $Call.ByID(2385742367, pluginID, encoded);
+}
+
+/**
  * Run decodes the existing request envelope for the selected lane.
  */
 export function Run(pluginID: string, lane: string, encoded: string): $CancellablePromise<$models.RunResult> {
     return $Call.ByID(2100482642, pluginID, lane, encoded).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+/**
+ * RunApproved is [Service.Run] with the person's yes: the button of a form, the verb of the window's dialog (question is that [Question.ID]; empty for a form), or, for a page's call, that the page is on screen in
+ * the focused window. Only an authenticated window may call it, as Run.
+ */
+export function RunApproved(pluginID: string, lane: string, encoded: string, question: string): $CancellablePromise<$models.RunResult> {
+    return $Call.ByID(3337075821, pluginID, lane, encoded, question).then(($result: any) => {
+        return $$createType1($result);
+    });
+}
+
+/**
+ * RunAsking is [Service.Run] from a window that draws a [Question]: where the person's yes is needed it may be answered with one, and then nothing has run. A caller of Run is never answered with a question: it
+ * is asked in a window of the host's, so a window that draws none is never left with a change that silently did not happen.
+ */
+export function RunAsking(pluginID: string, lane: string, encoded: string): $CancellablePromise<$models.RunResult> {
+    return $Call.ByID(2629645401, pluginID, lane, encoded).then(($result: any) => {
         return $$createType1($result);
     });
 }

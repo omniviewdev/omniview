@@ -1,5 +1,12 @@
 import { vi, type Mock } from 'vitest';
-import { createColumnLayouts, type ColumnLayouts, type LayoutBackend, type LayoutSnapshot, type LayoutSwap } from './store';
+import {
+  createColumnLayouts,
+  type ColumnLayouts,
+  type LayoutBackend,
+  type LayoutSnapshot,
+  type LayoutSwap,
+} from './store';
+import { addListener, tellAll } from '../../listen';
 
 // A stand-in for the host's layout document, for the tests of the layout store and of what draws from it. It is what the host's document is as far as the layout store reads it: a snapshot (`phase`, `value`, `revision`) that changes
 // when the document is read again, and a compare-and-swap that answers after the document was read again. The host's document is its own (`host`), and nothing reads it until the test says the host answered (`answer`),
@@ -30,7 +37,8 @@ export type FakeBackend = LayoutBackend & {
   readonly followers: () => number;
 };
 
-const copy = (value: unknown): unknown => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
+const copy = (value: unknown): unknown =>
+  value === undefined ? undefined : JSON.parse(JSON.stringify(value));
 
 export function fakeBackend(stored?: unknown): FakeBackend {
   let host = { value: copy(stored), revision: stored === undefined ? '' : 'r0' };
@@ -49,9 +57,7 @@ export function fakeBackend(stored?: unknown): FakeBackend {
     }
 
     snapshot = next;
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   const read = (): void => {
@@ -64,7 +70,11 @@ export function fakeBackend(stored?: unknown): FakeBackend {
     publish({ phase: 'ready', value: copy(host.value), revision: host.revision });
   };
 
-  const decide = (expected: string, value: unknown, forced: 'conflict' | 'failed' | 'refused' | undefined): LayoutSwap => {
+  const decide = (
+    expected: string,
+    value: unknown,
+    forced: 'conflict' | 'failed' | 'refused' | undefined,
+  ): LayoutSwap => {
     if (forced === 'refused') {
       return { kind: 'refused', reason: 'too-large' };
     }
@@ -92,12 +102,7 @@ export function fakeBackend(stored?: unknown): FakeBackend {
   };
 
   return {
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     getSnapshot: () => snapshot,
     swap: async (expected, value) => {
       swaps.push({ expected, value: copy(value) });
@@ -148,10 +153,17 @@ export type HostWindow = {
  * A window that keeps the choices of the host's own tables: the store of the host's owner over a stand-in for the host's saved state, started as the window starts it. The first read has been answered, unless `answered` says it has not
  * (the test then answers it with `backend.answer()`).
  */
-export function hostWindow(stored?: unknown, { answered = true }: { readonly answered?: boolean } = {}): HostWindow {
+export function hostWindow(
+  stored?: unknown,
+  { answered = true }: { readonly answered?: boolean } = {},
+): HostWindow {
   const backend = fakeBackend(stored);
   const reported = vi.fn();
-  const layouts = createColumnLayouts({ backend, lifecycle: { onHide: () => () => undefined }, report: reported });
+  const layouts = createColumnLayouts({
+    backend,
+    lifecycle: { onHide: () => () => undefined },
+    report: reported,
+  });
   layouts.activate();
   if (answered) {
     backend.answer();

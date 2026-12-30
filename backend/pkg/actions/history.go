@@ -2,11 +2,6 @@ package actions
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"log/slog"
 	"sync"
 	"time"
@@ -21,6 +16,9 @@ import (
 )
 
 type originKey struct{}
+
+// batchOriginsKey holds the origin of each member of a batch, in their order, for its record.
+type batchOriginsKey struct{}
 
 // WithOrigin attaches the host's reason for running a fix or rollback. It is not an action
 // argument: neither a plugin nor a window can supply an origin through the wire lanes.
@@ -94,8 +92,37 @@ type RunObserver interface {
 	Finish(outcome sdkaction.Outcome)
 }
 
+// runDispatchObserver is told once that its run reached the provider, before the outcome. It does no I/O.
+type runDispatchObserver interface{ Dispatched() }
+
+// runPartialObserver is told, before the outcome, that a run that failed had done a part (PARTIAL_RESULT). A failure
+// without it was refused.
+type runPartialObserver interface{ Partial() }
+
+// partialResult is the code of a run that did a part of what it was asked.
+const partialResult = "PARTIAL_RESULT"
+
+func (r *ownedRecording) notePartial(event *ActionEventDTO) {
+	// A run that did nothing of what it was asked ends so too, and says it with its proof.
+	if event.Error == nil || event.Error.Code != partialResult || event.refused || event.wroteNothing {
+		return
+	}
+	r.mu.Lock()
+	observer := r.observer
+	r.mu.Unlock()
+	if told, ok := observer.(runPartialObserver); ok {
+		told.Partial()
+	}
+}
+
 type runFinishReserver interface {
 	ReserveFinish(sdkaction.Outcome)
+}
+
+// runBatchHistory is a history that is also told when a batch has ended. The batch is bound before its members, whose
+// ParentID is its id, and ends after each member that did not go on without it.
+type runBatchHistory interface {
+	BindActionBatch(ctx context.Context, id string) RunObserver
 }
 
 type runResultReferenceBinder interface {
@@ -249,13 +276,26 @@ func (j *joinedRunHistory) drain(ctx context.Context) error {
 }
 
 func (j *joinedRunHistory) BindActionRun(ctx context.Context, start RunStart) RunObserver {
+	return j.bind(ctx, func(history RunHistory) RunObserver { return history.BindActionRun(ctx, start) })
+}
+
+func (j *joinedRunHistory) BindActionBatch(ctx context.Context, id string) RunObserver {
+	return j.bind(ctx, func(history RunHistory) RunObserver {
+		if batches, ok := history.(runBatchHistory); ok {
+			return batches.BindActionBatch(ctx, id)
+		}
+		return nil
+	})
+}
+
+func (j *joinedRunHistory) bind(ctx context.Context, bindTo func(RunHistory) RunObserver) RunObserver {
 	var bound []queuedRunObserver
 	for i, history := range j.histories {
 		q := &j.queues[i]
 		if !q.reserve(ctx, i) {
 			continue
 		}
-		if observer := history.BindActionRun(ctx, start); observer != nil {
+		if observer := bindTo(history); observer != nil {
 			bound = append(bound, queuedRunObserver{RunObserver: observer, queue: q})
 		} else {
 			q.mu.Lock()
@@ -293,6 +333,22 @@ func (j *joinedRunObserver) Finish(outcome sdkaction.Outcome) {
 	})
 }
 
+func (j *joinedRunObserver) Dispatched() {
+	for _, observer := range j.observers {
+		if told, ok := observer.RunObserver.(runDispatchObserver); ok {
+			told.Dispatched()
+		}
+	}
+}
+
+func (j *joinedRunObserver) Partial() {
+	for _, observer := range j.observers {
+		if told, ok := observer.RunObserver.(runPartialObserver); ok {
+			told.Partial()
+		}
+	}
+}
+
 func (j *joinedRunObserver) ReserveFinish(outcome sdkaction.Outcome) {
 	for _, observer := range j.observers {
 		if reserver, ok := observer.RunObserver.(runFinishReserver); ok {
@@ -318,7 +374,15 @@ func markDispatched(recording Recording) {
 }
 
 func (r *ownedRecording) markDispatched() {
-	r.dispatched.Store(true)
+	if r.dispatched.Swap(true) {
+		return
+	}
+	r.mu.Lock()
+	observer := r.observer
+	r.mu.Unlock()
+	if told, ok := observer.(runDispatchObserver); ok {
+		told.Dispatched()
+	}
 }
 
 func deleteRecording(ctx context.Context, consent *DeleteConsent) Recording {
@@ -356,15 +420,16 @@ func (r *ownedRecording) bindResultReference(reference resourcev2.ResourceRefere
 // RunStart identifies one activity attempt and its exact admitted target.
 // Request carries routing and descriptor evidence, not argument values.
 type RunStart struct {
-	RunID            string
-	PluginID         string
+	RunID    string
+	PluginID string
+	// ConnectionOwner is the plugin whose connection a run borrowed, empty for a run on its own.
+	ConnectionOwner  string
 	ActorKind        string
 	SessionLabel     string
 	Origin           *access.Origin
 	RetryOf          string
 	ParentID         string
 	DescriptorDigest string
-	ParamsHash       string
 	Started          time.Time
 	Request          resourcev2.ActionRequest
 	// RevokedOutcome reports a known terminal outcome after shutdown revokes
@@ -395,59 +460,38 @@ func (r finishedRun) publish() {
 	}
 }
 
-type keyedRunHistory struct {
-	RunHistory
-	params func() *runParamsHasher
-}
+// SHA-256 of "omniview/native/action/v1:" + DeleteActionID, independent of catalog pins.
+const deleteRunDigest = "dc4010592a668d6e3547f73d473598a32a4232f093196b5262a3914ec2749f67"
 
-// WithRunParamsKey wraps a sink so recorders can share one ephemeral key.
-// Create one wrapper for the process and pass it to both recorders.
-func WithRunParamsKey(history RunHistory) RunHistory {
-	if history == nil {
-		return nil
-	}
-	return keyRunHistory(history)
-}
+// SHA-256 of "omniview/native/action/v1:" + ApplyActionID, independent of catalog pins.
+const applyRunDigest = "6939b23a127c60407393913e7bf44bea021b83981bffbe93413052f67eefb4e8"
 
-func keyRunHistory(history RunHistory) *keyedRunHistory {
-	switch keyed := history.(type) {
-	case nil:
-		return nil
-	case *keyedRunHistory:
-		return keyed
-	default:
-		return &keyedRunHistory{RunHistory: history, params: sync.OnceValue(newRunParamsHasher)}
-	}
-}
-
-// SHA-256 of "omniview/native/action/v1:@host/delete", independent of catalog pins.
-const deleteRunDigest = "c2f92e7e549aec1ff5b1ab6378a3cee0748eb37dd37095a710abbea8440c482a"
-
-func (h *keyedRunHistory) digests(request *resourcev2.ActionRequest, pin *sdkactivity.ActionPin) (string, string) {
+// descriptorDigest is the digest a run records of the descriptor it was admitted under, or "" for a
+// request that leaves no history.
+func descriptorDigest(request *resourcev2.ActionRequest, pin *sdkactivity.ActionPin) string {
 	descriptor := request.ExpectedDescriptor
 	if descriptor == nil && request.Action == DeleteActionID {
-		return deleteRunDigest, h.params().empty
+		return deleteRunDigest
+	}
+	if descriptor == nil && request.Action == ApplyActionID {
+		return applyRunDigest
 	}
 	if descriptor == nil || (descriptor.Effect != sdkaction.EffectWrite && descriptor.Effect != sdkaction.EffectDestructive) {
-		return "", ""
+		return ""
 	}
-
-	var digest string
 	if pin != nil {
-		digest = pin.Digest
-	} else {
-		var err error
-		digest, err = sdkaction.DescriptorDigest(*descriptor)
-		if err != nil {
-			return "", ""
-		}
+		return pin.Digest
 	}
-	return digest, h.params().paramsHash(descriptor.ParamsSchema, request.Input)
+	digest, err := sdkaction.DescriptorDigest(*descriptor)
+	if err != nil {
+		return ""
+	}
+	return digest
 }
 
-func (h *keyedRunHistory) bind(ctx context.Context, activity sdkactivity.Record, start RunStart) RunObserver {
+func bindRun(ctx context.Context, history RunHistory, activity sdkactivity.Record, start RunStart) RunObserver {
 	if start.DescriptorDigest == "" {
-		start.DescriptorDigest, start.ParamsHash = h.digests(&start.Request, activity.Action)
+		start.DescriptorDigest = descriptorDigest(&start.Request, activity.Action)
 		if start.DescriptorDigest == "" {
 			return nil
 		}
@@ -457,85 +501,10 @@ func (h *keyedRunHistory) bind(ctx context.Context, activity sdkactivity.Record,
 	var noInput resourcev2.Value
 	start.Request.Input = noInput
 	start.RevokedOutcome = revokedRunOutcome(ctx, start.RunID)
-	return h.BindActionRun(ctx, start)
-}
-
-type runParamsHasher struct {
-	key   [sha256.Size]byte
-	empty string
-}
-
-func newRunParamsHasher() *runParamsHasher {
-	h := new(runParamsHasher)
-	// crypto/rand.Read fills the key or terminates the process.
-	_, _ = rand.Read(h.key[:])
-	h.empty = h.hash([]byte("{}"))
-	return h
-}
-
-func (h *runParamsHasher) paramsHash(schema *sdkaction.Schema, input resourcev2.Value) string {
-	// The SDK has already admitted the input against this exact descriptor.
-	if schema == nil || schema.AdditionalProperties == nil || *schema.AdditionalProperties || input.Kind != "map" {
-		return h.empty
+	if lent := loanOf(ctx); lent != nil {
+		start.ConnectionOwner = lent.record.owner
+	} else if recorded, ok := ctx.Value(recordedOwnerKey{}).(recordedOwner); ok {
+		start.ConnectionOwner = recorded.owner
 	}
-	selected := auditedRunValues(schema.Properties, input.Map)
-	if len(selected) == 0 {
-		return h.empty
-	}
-	// Go orders map keys, and the SDK preserves exact tagged numbers.
-	canonical, err := json.Marshal(selected)
-	if err != nil {
-		return h.empty
-	}
-	return h.hash(canonical)
-}
-
-// A schema type is not a privacy declaration. Only these known operational
-// controls qualify. Leave every other name, string, and container out.
-func auditedRunValues(schema map[string]sdkaction.SchemaProperty, input map[string]resourcev2.Value) map[string]resourcev2.Value {
-	fields := [...]struct {
-		name    string
-		numeric bool
-	}{
-		{"count", true},
-		{"deleteEmptyDirData", false},
-		{"dryRun", false},
-		{"force", false},
-		{"gracePeriodSeconds", true},
-		{"ignoreDaemonSets", false},
-		{"replicas", true},
-		{"reuse_values", false},
-		{"revision", true},
-		{"timeoutSeconds", true},
-	}
-	var selected map[string]resourcev2.Value
-	for _, field := range fields {
-		value := input[field.name]
-		if !auditedRunScalar(field.numeric, schema[field.name].Type, value.Kind) {
-			continue
-		}
-		if selected == nil {
-			selected = make(map[string]resourcev2.Value)
-		}
-		selected[field.name] = value
-	}
-	return selected
-}
-
-func auditedRunScalar(numeric bool, declared sdkaction.SchemaType, kind string) bool {
-	if !numeric {
-		const valueBool = "bool"
-		return declared == sdkaction.SchemaBoolean && kind == valueBool
-	}
-	if declared != sdkaction.SchemaInteger && declared != sdkaction.SchemaNumber {
-		return false
-	}
-	return kind == "int64" || kind == "uint64" || kind == "double"
-}
-
-func (h *runParamsHasher) hash(canonical []byte) string {
-	mac := hmac.New(sha256.New, h.key[:])
-	_, _ = mac.Write(canonical)
-	var sum [sha256.Size]byte
-	return hex.EncodeToString(mac.Sum(sum[:0]))
+	return history.BindActionRun(ctx, start)
 }

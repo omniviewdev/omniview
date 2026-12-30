@@ -1,3 +1,5 @@
+import { Avatar } from '../Avatar';
+import type { IdentityRef } from '../../shared/identityRef';
 import type { ReactNode } from 'react';
 import type { IconName } from '../Icon';
 import { IconButton } from '../IconButton';
@@ -17,6 +19,10 @@ type SheetFrameProps = {
   readonly size: SheetSize;
   readonly icon: IconName | undefined;
   readonly meta: string | undefined;
+  readonly identity?: IdentityRef | undefined;
+  readonly markId: string;
+  readonly mark: ReactNode;
+  readonly actions?: ReactNode;
   readonly footer: ReactNode;
   /** The user asks to close: the Close control. */
   readonly onClose: () => void;
@@ -29,7 +35,21 @@ type SheetFrameProps = {
  * of `Sheet`, and nothing in it belongs to a modal: no dialog element, no backdrop, no focus trap, no Escape. It asks to close through `onClose` and does nothing else; the focus and the keyboard of the surface it is
  * presented on are that surface's, and so is the name it gives itself from `titleId`. It is internal to the part.
  */
-export function SheetFrame({ titleId, title, size, icon, meta, footer, onClose, closeDisabledReason, children }: SheetFrameProps) {
+export function SheetFrame({
+  titleId,
+  title,
+  size,
+  icon,
+  meta,
+  identity,
+  markId,
+  mark,
+  actions,
+  footer,
+  onClose,
+  closeDisabledReason,
+  children,
+}: SheetFrameProps) {
   const heading = (
     <h2 id={titleId} className={styles.title} data-ov-part="title">
       {title}
@@ -39,18 +59,33 @@ export function SheetFrame({ titleId, title, size, icon, meta, footer, onClose, 
   const hasFooter = footer !== undefined && footer !== null && typeof footer !== 'boolean';
   return (
     <div className={styles.frame} data-ov-part="frame" data-ov-size={size}>
-      <div className={styles.header} data-ov-part="header" data-ov-meta={hasMeta ? 'true' : undefined}>
+      <div
+        className={styles.header}
+        data-ov-part="header"
+        data-ov-meta={hasMeta ? 'true' : undefined}
+      >
         {icon === undefined ? null : <KindTile icon={icon} data-ov-part="icon" />}
         {hasMeta ? (
           <div className={styles.identity} data-ov-part="identity">
             {heading}
             <p className={styles.meta} data-ov-part="meta">
+              {identity === undefined ? null : (
+                <>
+                  <Avatar identity={identity} size={16} />{' '}
+                </>
+              )}
               {meta}
             </p>
           </div>
         ) : (
           heading
         )}
+        {mark === undefined ? null : (
+          <span id={markId} className={styles.mark} data-ov-part="mark">
+            {mark}
+          </span>
+        )}
+        {actions}
         <IconButton
           icon="close"
           label="Close"

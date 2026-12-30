@@ -21,8 +21,8 @@ import (
 // reachKeyedProvider is the plugin of reachScopedProvider, whose pods also declare the security group they hold as a key.
 func reachKeyedProvider() *demandOwnershipRelationshipProvider {
 	provider := reachScopedProvider()
-	scoped := provider.CatalogFunc
-	provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	scoped := provider.currentCatalog()
+	provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog, err := scoped(ctx, request)
 		for i := range catalog.Types {
 			if catalog.Types[i].Type == "native::Pod" {
@@ -30,7 +30,7 @@ func reachKeyedProvider() *demandOwnershipRelationshipProvider {
 			}
 		}
 		return catalog, err
-	}
+	})
 	return provider
 }
 

@@ -2,10 +2,14 @@
 export const pluginPageId = (id: string): string => `plugin/${id}`;
 
 /** The target that names one plugin's page of Settings: the address the native window takes, which the sheet reads the same way (`pageOfTarget`). The plugin's id is kept whole, whatever it holds. */
-export const pluginTarget = (id: string): string => `/settings?section=plugins&plugin=${encodeURIComponent(id)}`;
+export const pluginTarget = (id: string): string =>
+  `/settings?section=plugins&plugin=${encodeURIComponent(id)}`;
 
 /** The target that names the Resource history page of Settings, which the host's own notices and pages that explain recording send a person to. */
 export const HISTORY_SETTINGS_TARGET = '/settings?category=graphHistory';
+
+/** The Agent access page, which the notice of refused connections opens. */
+export const AGENT_ACCESS_SETTINGS_TARGET = '/settings?category=agentAccess';
 
 /** The Keyboard page: the settings category `keymap`. A request for it opens in the workspace's Settings sheet, because only there are the plugins' suggested shortcuts (the live action catalogue); the window lists the same page without them. */
 export const KEYMAP_PAGE_ID = 'keymap';
@@ -21,5 +25,10 @@ export function pageOfTarget(target: string): string | undefined {
   const params = new URLSearchParams(query);
   const plugin = params.get('section') === 'plugins';
   const id = params.get(plugin ? 'plugin' : 'category');
-  return id === null || id === '' || id.length > 256 ? undefined : plugin ? pluginPageId(id) : id;
+  if (id === null || id === '' || id.length > 256) {
+    return undefined;
+  }
+
+  // The native menu's "Check for Updates…" of a host without the update dialog names `updates`, which is a group of General.
+  return plugin ? pluginPageId(id) : id === 'updates' ? 'general' : id;
 }

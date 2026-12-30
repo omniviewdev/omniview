@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -12,17 +13,20 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
-// Discovery follows changes. The tool list of the relay is a function of the inputs of discover, and nothing wakes it on a clock: each input tells the relay when it changed, and requestDiscovery coalesces the calls, so
-// that a burst of changes costs one more discovery and no change costs none.
+// Discovery follows changes. The tool list of the relay is a projection (project) of the tool catalog that the relay's
+// builder makes, and nothing wakes it on a clock: each input tells the builder when it changed, and its Request coalesces
+// the calls, so that a burst of changes costs one more build and no change costs none.
 //
-//	input of discover                     told by                                                    where
-//	the tools of the plugins              the tools controller: a plugin's tools registered or       Options.Tools
-//	                                      retired, or the plugin published as running
-//	the tools of the host's families      HostTools.Subscribe                                        Options.HostTools
+//	input of a build                      told by                                                    where
+//	the actions of the plugins            the connections' OnInventoryChange: a plugin started       Options.Connections
+//	                                      or stopped
+//	the tools of the host's families      toolcatalog.HostTools.Subscribe                            Options.HostTools
 //	the connections each plugin lists     the connections' OnInventoryChange: a plugin started       Options.Connections
 //	                                      or stopped, a profile saved, imported, reset or removed,
 //	                                      connections found again
@@ -37,7 +41,7 @@ import (
 // lists of it is new (sameListing) and removes one only when it was listed: a change that does not change the list tells no session. A tool whose host-only parts changed (the generation of its plugin, its consent) is
 // published as it is now and served so (listedHandler). The notification carries no data: a client lists again.
 //
-// A signal that is missed does not leave the list wrong for good. Each discovery reads every input again, so any later signal repairs an input that told nobody. And no discovery is trusted for ever: each says how long of
+// A signal that is missed does not leave the list wrong for good. Each build reads every input again, so any later signal repairs an input that told nobody. And no discovery is trusted for ever: each says how long of
 // the relay's clock it may be trusted without a signal, and the next tools/list or tools/call of any session after that asks for another (askWhenAged). That is a test of the time of a request and not a timer: it wakes
 // nothing, a relay that nobody asks does nothing at all, and a request waits for nothing: it is answered from the list as published, and a session is told if the new discovery changed it. A discovery that could not read the
 // connections of the host is trusted for less. Only a transient failure of the states may reuse readiness, once and only for profiles the host still lists.
@@ -85,12 +89,6 @@ func (r *Relay) listedHandler(name string) mcp.ToolHandler {
 	}
 }
 
-// connectionInventory is what discovery read of the connections of the host: the ones each plugin lists, and the ones that are connected.
-type connectionInventory struct {
-	configured, connected map[string][]string
-	complete              bool // both were read
-}
-
 // The native controller can isolate a failed plugin and limit a call's read
 // to one plugin. Other connection services offer only the strict aggregate.
 func (r *Relay) connectionStates(ctx context.Context, pluginID string) (map[string][]resource.ConnectionState, error) {
@@ -102,58 +100,68 @@ func (r *Relay) connectionStates(ctx context.Context, pluginID string) (map[stri
 	return r.connections.GetAllConnectionStates(ctx)
 }
 
-func (r *Relay) readConnections(ctx context.Context) connectionInventory {
-	var inventory connectionInventory
-	profiles, err := r.connections.ListAllConnections(ctx)
-	if err != nil {
-		return inventory // no current profiles against which to check old IDs
+// noteStillReading is said instead of a refusal of a connection while the plugin's first list has not come.
+const (
+	noteStillReading    = "The plugin is still reading its connections. Ask again shortly."
+	refusalStillReading = codeUnavailable + ": " + noteStillReading
+)
+
+// stillReading says that the host does not have the first list of one of these plugins' connections yet: of none of their
+// connections can it be said that it is not there.
+func (r *Relay) stillReading(ctx context.Context, plugins ...string) bool {
+	source, ok := r.connections.(interface {
+		ReadingConnections(context.Context) ([]string, error)
+	})
+	if !ok {
+		return false
 	}
-	inventory.configured = configuredIDs(profiles)
-	states, err := r.connectionStates(ctx, "")
-	if err == nil {
-		inventory.connected = connectedIDs(states)
-		inventory.complete = true
-		return inventory
-	}
-	if errors.Is(err, access.ErrDenied) || errors.Is(err, fs.ErrPermission) {
-		return inventory
-	}
-	switch apperror.ForResource(err, "").Code {
-	case codeTimeout, "UNAVAILABLE", "CONNECTION_ERROR", "PROVIDER_ERROR":
-		r.mu.Lock()
-		previous, partial := r.discoveredConnections, r.inventoryPartial
-		r.mu.Unlock()
-		if !partial {
-			inventory.connected = retainedIDs(previous, inventory.configured)
-		}
-	}
-	return inventory
+	reading, err := source.ReadingConnections(invocation.HostContext(ctx))
+	return err == nil && slices.ContainsFunc(plugins, func(plugin string) bool { return slices.Contains(reading, plugin) })
 }
 
-// retainedIDs intersects the last successful read with the profiles that
-// still exist. Neither input may be edited: policy projections share them.
-func retainedIDs(previous, configured map[string][]string) map[string][]string {
-	ids := make(map[string][]string)
-	for pluginID, ready := range previous {
-		current := configured[pluginID]
-		if len(current) == 0 {
-			continue
-		}
-		present := make(map[string]bool, len(current))
-		for _, id := range current {
-			present[id] = true
-		}
-		for _, id := range ready {
-			if present[id] {
-				ids[pluginID] = append(ids[pluginID], id)
-			}
+// readConnections reads the connections of the host into inventory, which is complete until a read fails. A failure of
+// the states that may pass is marked, so that the catalog keeps the last readiness once for the profiles still listed.
+// The policy decides by the ids that were listed from here on, before the catalog is made of them (id_view.go); a list
+// that could not be read leaves the ids of the last one that could.
+func (r *Relay) readConnections(ctx context.Context, inventory *toolcatalog.Inventory) {
+	inventory.Complete = false
+	listed, err := r.connections.ListConnectionIdentities(ctx)
+	if err != nil {
+		return // no current profiles against which to check old IDs
+	}
+	inventory.Configured = configuredIDs(listed)
+	r.takeView(viewOf(listed))
+	states, err := r.connectionStates(ctx, "")
+	if err == nil {
+		inventory.Connected = connectedIDs(states)
+		// A plugin whose states could not be read is left out with no error: it is named, and the rest stays complete.
+		inventory.Unanswered = unanswered(inventory.Configured, states)
+		inventory.Complete = true
+		return
+	}
+	if errors.Is(err, access.ErrDenied) || errors.Is(err, fs.ErrPermission) {
+		return
+	}
+	switch apperror.ForResource(err, "").Code {
+	case codeTimeout, codeUnavailable, "CONNECTION_ERROR", "PROVIDER_ERROR":
+		inventory.Transient = true
+	}
+}
+
+// unanswered are the plugins of configured that states says nothing of, in order.
+func unanswered(configured map[string][]string, states map[string][]resource.ConnectionState) []string {
+	var silent []string
+	for pluginID := range configured {
+		if _, answered := states[pluginID]; !answered {
+			silent = append(silent, pluginID)
 		}
 	}
-	return ids
+	slices.Sort(silent)
+	return silent
 }
 
 // configuredIDs is the ids of the connections that each plugin lists.
-func configuredIDs(listed map[string][]sdktypes.Connection) map[string][]string {
+func configuredIDs(listed map[string][]resource.ConnectionIdentity) map[string][]string {
 	ids := make(map[string][]string, len(listed))
 	for pluginID, connections := range listed {
 		for _, connection := range connections {
@@ -229,6 +237,6 @@ func (r *Relay) refreshAged() {
 	}
 	r.mu.Unlock()
 	if due {
-		r.requestDiscovery()
+		r.builder.Request()
 	}
 }

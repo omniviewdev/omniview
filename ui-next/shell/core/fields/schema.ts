@@ -57,9 +57,17 @@ export type CompiledRemote = {
   readonly checking: string;
 };
 
-export type CompiledProvider = { readonly name: string; readonly params: Json | undefined; readonly limit: number };
+export type CompiledProvider = {
+  readonly name: string;
+  readonly params: Json | undefined;
+  readonly limit: number;
+};
 
-export type CompiledNote = { readonly when: CompiledCondition; readonly kind: 'warning' | 'info'; readonly text: string };
+export type CompiledNote = {
+  readonly when: CompiledCondition;
+  readonly kind: 'warning' | 'info';
+  readonly text: string;
+};
 
 export type CompiledField = {
   readonly id: string;
@@ -88,6 +96,8 @@ export type CompiledField = {
   readonly restart: 'none' | 'app' | 'plugin';
   readonly keywords: readonly string[];
   readonly display: string;
+  /** A custom editor the view resolves by name (`theme-picker`, `host:<slot>`, `plugin:<id>`); empty for the kind's own control. */
+  readonly editor: string;
   readonly mono: boolean;
 };
 
@@ -130,7 +140,11 @@ export type CompileOptions = {
 
 export type CompileResult =
   | { readonly ok: true; readonly schema: CompiledSchema; readonly problems: readonly Problem[] }
-  | { readonly ok: false; readonly reason: 'unreadable' | 'foreign-version'; readonly detail: string };
+  | {
+      readonly ok: false;
+      readonly reason: 'unreadable' | 'foreign-version';
+      readonly detail: string;
+    };
 
 const FORBIDDEN = new Set(['__proto__', 'constructor', 'prototype']);
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
@@ -138,10 +152,18 @@ const CONTROL = /\p{Cc}/u;
 const STRING_KINDS: ReadonlySet<string> = new Set(['text', 'path', 'url', 'color', 'secret']);
 
 /** The characters a typed value may have, named as the lab's settings page names them (`ALLOW`, shell-page-settings.js:1283). */
-const CLASSES: Readonly<Record<string, string>> = Object.freeze({ digits: '[0-9]', hex: '[0-9a-fA-F]', color: '[#0-9a-fA-F]', header: '[A-Za-z0-9-]', hostport: '[A-Za-z0-9.:-]', dns: '[a-z0-9-]' });
+const CLASSES: Readonly<Record<string, string>> = Object.freeze({
+  digits: '[0-9]',
+  hex: '[0-9a-fA-F]',
+  color: '[#0-9a-fA-F]',
+  header: '[A-Za-z0-9-]',
+  hostport: '[A-Za-z0-9.:-]',
+  dns: '[a-z0-9-]',
+});
 const BRACKET = /^\[(?:\\.|[^\]\\])+\]$/;
 
-const asRaw = (value: unknown): Raw | undefined => (isObject(value) && !Array.isArray(value) ? (value) : undefined);
+const asRaw = (value: unknown): Raw | undefined =>
+  isObject(value) && !Array.isArray(value) ? value : undefined;
 
 /** A member of a plain object, never one from its prototype; JSON `null` is "nothing" (that is how a Go struct with no value says it). */
 function member(value: Raw, key: string): unknown {
@@ -153,7 +175,10 @@ function member(value: Raw, key: string): unknown {
   return found === null ? undefined : found;
 }
 
-type Sink = { readonly problems: Problem[]; readonly add: (code: ProblemCode, path: string, message: string) => void };
+type Sink = {
+  readonly problems: Problem[];
+  readonly add: (code: ProblemCode, path: string, message: string) => void;
+};
 
 function makeSink(): Sink {
   const problems: Problem[] = [];
@@ -167,8 +192,10 @@ function makeSink(): Sink {
   };
 }
 
-const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
-const whole = (value: unknown, min: number, max: number): value is number => finite(value) && Number.isInteger(value) && value >= min && value <= max;
+const finite = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+const whole = (value: unknown, min: number, max: number): value is number =>
+  finite(value) && Number.isInteger(value) && value >= min && value <= max;
 
 type Ids = ReadonlyMap<string, { readonly sensitive: boolean }>;
 
@@ -192,7 +219,12 @@ function compileMessages(raw: unknown): Readonly<Partial<Record<IssueCode, strin
 type Bounds = { readonly min?: number | undefined; readonly max?: number | undefined };
 
 /** A pair of bounds that is read as numbers and that cannot contradict itself: when the minimum is above the maximum both are dropped. */
-function bounds(raw: Raw, names: readonly [string, string], valid: (value: unknown) => value is number, note: (name: string, message: string) => void): Bounds {
+function bounds(
+  raw: Raw,
+  names: readonly [string, string],
+  valid: (value: unknown) => value is number,
+  note: (name: string, message: string) => void,
+): Bounds {
   let [low, high] = names.map((name) => {
     const value = member(raw, name);
     if (value === undefined) {
@@ -216,22 +248,47 @@ function bounds(raw: Raw, names: readonly [string, string], valid: (value: unkno
   return { min: low, max: high };
 }
 
-function compileConstraints(kind: FieldKind | 'unsupported', raw: unknown, selfId: string, selfSensitive: boolean, ids: Ids, note: (message: string, sub: string, code?: ProblemCode) => void): CompiledConstraints {
+function compileConstraints(
+  kind: FieldKind | 'unsupported',
+  raw: unknown,
+  selfId: string,
+  selfSensitive: boolean,
+  ids: Ids,
+  note: (message: string, sub: string, code?: ProblemCode) => void,
+): CompiledConstraints {
   const found = asRaw(raw) ?? {};
   const bad = (sub: string, message: string): void => {
     note(message, sub);
   };
 
   const stringy = STRING_KINDS.has(kind);
-  const length = stringy ? bounds(found, ['minLength', 'maxLength'], (value): value is number => whole(value, 0, LIMITS.value), (name, message) => {
-    bad(name, message); 
-  }) : {};
-  const range = kind === 'number' ? bounds(found, ['min', 'max'], finite, (name, message) => {
-    bad(name, message); 
-  }) : {};
-  const items = kind === 'multiselect' || kind === 'list' ? bounds(found, ['minItems', 'maxItems'], (value): value is number => whole(value, 0, LIMITS.items), (name, message) => {
-    bad(name, message); 
-  }) : {};
+  const length = stringy
+    ? bounds(
+        found,
+        ['minLength', 'maxLength'],
+        (value): value is number => whole(value, 0, LIMITS.value),
+        (name, message) => {
+          bad(name, message);
+        },
+      )
+    : {};
+  const range =
+    kind === 'number'
+      ? bounds(found, ['min', 'max'], finite, (name, message) => {
+          bad(name, message);
+        })
+      : {};
+  const items =
+    kind === 'multiselect' || kind === 'list'
+      ? bounds(
+          found,
+          ['minItems', 'maxItems'],
+          (value): value is number => whole(value, 0, LIMITS.items),
+          (name, message) => {
+            bad(name, message);
+          },
+        )
+      : {};
 
   let step: number | undefined;
   let integer = false;
@@ -262,27 +319,41 @@ function compileConstraints(kind: FieldKind | 'unsupported', raw: unknown, selfI
     const rawPattern = member(found, 'pattern');
     if (rawPattern !== undefined) {
       try {
-        if (typeof rawPattern !== 'string' || rawPattern === '' || rawPattern.length > LIMITS.pattern) {
+        if (
+          typeof rawPattern !== 'string' ||
+          rawPattern === '' ||
+          rawPattern.length > LIMITS.pattern
+        ) {
           throw new TypeError('pattern');
         }
 
         pattern = new RegExp(`^(?:${rawPattern})$`, 'u');
       } catch {
-        bad('pattern', `pattern is a regular expression of at most ${String(LIMITS.pattern)} characters.`);
+        bad(
+          'pattern',
+          `pattern is a regular expression of at most ${String(LIMITS.pattern)} characters.`,
+        );
       }
     }
 
     const rawAllowed = member(found, 'allowedChars');
     if (rawAllowed !== undefined) {
       try {
-        const source = typeof rawAllowed === 'string' ? (CLASSES[rawAllowed] ?? (BRACKET.test(rawAllowed) && rawAllowed.length <= 64 ? rawAllowed : undefined)) : undefined;
+        const source =
+          typeof rawAllowed === 'string'
+            ? (CLASSES[rawAllowed] ??
+              (BRACKET.test(rawAllowed) && rawAllowed.length <= 64 ? rawAllowed : undefined))
+            : undefined;
         if (source === undefined) {
           throw new TypeError('allowedChars');
         }
 
         allowed = new RegExp(`^${source}$`, 'u');
       } catch {
-        bad('allowedChars', 'allowedChars is a named class or one bracket class such as [a-z0-9-].');
+        bad(
+          'allowedChars',
+          'allowedChars is a named class or one bracket class such as [a-z0-9-].',
+        );
       }
     }
 
@@ -311,9 +382,19 @@ function compileConstraints(kind: FieldKind | 'unsupported', raw: unknown, selfI
 
   const rawItem = member(found, 'item');
   const rawKindOfPath = member(found, 'pathKind');
-  const extensions = Array.isArray(member(found, 'extensions')) ? (member(found, 'extensions') as readonly unknown[]).map((entry) => cleanText(entry, 16)).filter((entry) => entry !== '').slice(0, 16) : [];
+  const extensions = Array.isArray(member(found, 'extensions'))
+    ? (member(found, 'extensions') as readonly unknown[])
+        .map((entry) => cleanText(entry, 16))
+        .filter((entry) => entry !== '')
+        .slice(0, 16)
+    : [];
   const rawSchemes = member(found, 'schemes');
-  const schemes = Array.isArray(rawSchemes) ? rawSchemes.map((entry) => cleanText(entry, 16).toLowerCase()).filter((entry) => /^[a-z][a-z0-9+.-]*$/.test(entry)).slice(0, 8) : [];
+  const schemes = Array.isArray(rawSchemes)
+    ? rawSchemes
+        .map((entry) => cleanText(entry, 16).toLowerCase())
+        .filter((entry) => /^[a-z][a-z0-9+.-]*$/.test(entry))
+        .slice(0, 8)
+    : [];
 
   return Object.freeze({
     required: member(found, 'required') === true,
@@ -354,11 +435,19 @@ function compileOption(entry: unknown): Option | undefined {
     value,
     label: label === '' ? String(value) : label,
     ...(description === '' ? {} : { description }),
-    ...(reason !== undefined && reason !== '' ? { disabled: reason } : disabled === true ? { disabled: true } : {}),
+    ...(reason !== undefined && reason !== ''
+      ? { disabled: reason }
+      : disabled === true
+        ? { disabled: true }
+        : {}),
   });
 }
 
-function compileDefault(kind: FieldKind, raw: unknown, options: readonly Option[] | undefined): { readonly ok: boolean; readonly value: Json | undefined } {
+function compileDefault(
+  kind: FieldKind,
+  raw: unknown,
+  options: readonly Option[] | undefined,
+): { readonly ok: boolean; readonly value: Json | undefined } {
   const read = readValue(kind, raw, false);
   if (!read.ok) {
     return { ok: false, value: emptyValue(kind) };
@@ -366,19 +455,38 @@ function compileDefault(kind: FieldKind, raw: unknown, options: readonly Option[
 
   const value = read.value === undefined ? undefined : strictJson(read.value);
   if (options !== undefined) {
-    const offered = (candidate: unknown): boolean => options.some((option) => option.value === candidate);
-    if ((kind === 'select' && !offered(value)) || (kind === 'multiselect' && !(Array.isArray(value) && value.every(offered)))) {
+    const offered = (candidate: unknown): boolean =>
+      options.some((option) => option.value === candidate);
+    if (
+      (kind === 'select' && !offered(value)) ||
+      (kind === 'multiselect' && !(Array.isArray(value) && value.every(offered)))
+    ) {
       return { ok: false, value: emptyValue(kind) };
     }
   }
 
-  return value === undefined && raw !== undefined ? { ok: false, value: emptyValue(kind) } : { ok: true, value };
+  return value === undefined && raw !== undefined
+    ? { ok: false, value: emptyValue(kind) }
+    : { ok: true, value };
 }
 
-type Plan = { readonly raw: Raw; readonly path: string; readonly id: string; readonly sensitive: boolean };
-type SectionPlan = { readonly raw: Raw; readonly path: string; readonly id: string; readonly fields: Plan[] };
+type Plan = {
+  readonly raw: Raw;
+  readonly path: string;
+  readonly id: string;
+  readonly sensitive: boolean;
+};
+type SectionPlan = {
+  readonly raw: Raw;
+  readonly path: string;
+  readonly id: string;
+  readonly fields: Plan[];
+};
 
-function planSections(sections: readonly unknown[], sink: Sink): { readonly plans: SectionPlan[]; readonly ids: Map<string, { readonly sensitive: boolean }> } {
+function planSections(
+  sections: readonly unknown[],
+  sink: Sink,
+): { readonly plans: SectionPlan[]; readonly ids: Map<string, { readonly sensitive: boolean }> } {
   const ids = new Map<string, { readonly sensitive: boolean }>();
   const plans: SectionPlan[] = [];
   const seen = new Set<string>();
@@ -416,8 +524,18 @@ function planSections(sections: readonly unknown[], sink: Sink): { readonly plan
       try {
         const field = asRaw(candidate);
         const fieldId = field === undefined ? undefined : member(field, 'id');
-        if (field === undefined || typeof fieldId !== 'string' || fieldId === '' || fieldId.length > LIMITS.id || CONTROL.test(fieldId)) {
-          sink.add('bad-field', fieldPath, 'A field is an object with an id of printable characters.');
+        if (
+          field === undefined ||
+          typeof fieldId !== 'string' ||
+          fieldId === '' ||
+          fieldId.length > LIMITS.id ||
+          CONTROL.test(fieldId)
+        ) {
+          sink.add(
+            'bad-field',
+            fieldPath,
+            'A field is an object with an id of printable characters.',
+          );
           return;
         }
 
@@ -427,14 +545,22 @@ function planSections(sections: readonly unknown[], sink: Sink): { readonly plan
         }
 
         if (ids.has(fieldId)) {
-          sink.add('duplicate-id', fieldPath, `Another field is called ${fieldId}; the first is kept.`);
+          sink.add(
+            'duplicate-id',
+            fieldPath,
+            `Another field is called ${fieldId}; the first is kept.`,
+          );
           return;
         }
 
         if (ids.size >= LIMITS.fields) {
           if (!full) {
             full = true;
-            sink.add('too-many-fields', fieldPath, `A form has at most ${String(LIMITS.fields)} fields; the rest are left out.`);
+            sink.add(
+              'too-many-fields',
+              fieldPath,
+              `A form has at most ${String(LIMITS.fields)} fields; the rest are left out.`,
+            );
           }
 
           return;
@@ -454,7 +580,12 @@ function planSections(sections: readonly unknown[], sink: Sink): { readonly plan
   return { plans, ids };
 }
 
-type Parts = { readonly ids: Ids; readonly sink: Sink; readonly sectionId: string; readonly index: number };
+type Parts = {
+  readonly ids: Ids;
+  readonly sink: Sink;
+  readonly sectionId: string;
+  readonly index: number;
+};
 
 function compileField(plan: Plan, parts: Parts): CompiledField {
   const { raw, path, id, sensitive } = plan;
@@ -463,7 +594,12 @@ function compileField(plan: Plan, parts: Parts): CompiledField {
     sink.add(code, sub === '' ? path : `${path}.${sub}`, message);
   };
 
-  const env = (sub: string) => ({ path: `${path}.${sub}`, has: (other: string) => ids.has(other), isSecret: (other: string) => ids.get(other)?.sensitive === true, problems: sink.problems });
+  const env = (sub: string) => ({
+    path: `${path}.${sub}`,
+    has: (other: string) => ids.has(other),
+    isSecret: (other: string) => ids.get(other)?.sensitive === true,
+    problems: sink.problems,
+  });
   const rawKind = member(raw, 'kind');
   const known = isFieldKind(rawKind);
   const kind: FieldKind | 'unsupported' = known ? rawKind : 'unsupported';
@@ -474,7 +610,8 @@ function compileField(plan: Plan, parts: Parts): CompiledField {
   const secretKind = kind === 'secret';
   const wantsSensitive = sensitive;
   const label = cleanText(member(raw, 'label'), LIMITS.label);
-  const condition = (name: 'visibleWhen' | 'enabledWhen'): CompiledCondition | undefined => compileCondition(member(raw, name), env(name));
+  const condition = (name: 'visibleWhen' | 'enabledWhen'): CompiledCondition | undefined =>
+    compileCondition(member(raw, name), env(name));
 
   const base = {
     id,
@@ -488,8 +625,17 @@ function compileField(plan: Plan, parts: Parts): CompiledField {
     placeholder: cleanText(member(raw, 'placeholder'), LIMITS.hint),
     unit: cleanText(member(raw, 'unit'), 16),
     sensitive: wantsSensitive,
-    keywords: Object.freeze((Array.isArray(member(raw, 'keywords')) ? (member(raw, 'keywords') as readonly unknown[]) : []).map((word) => cleanText(word, 40)).filter((word) => word !== '').slice(0, LIMITS.keywords)),
+    keywords: Object.freeze(
+      (Array.isArray(member(raw, 'keywords'))
+        ? (member(raw, 'keywords') as readonly unknown[])
+        : []
+      )
+        .map((word) => cleanText(word, 40))
+        .filter((word) => word !== '')
+        .slice(0, LIMITS.keywords),
+    ),
     display: cleanText(member(raw, 'display'), 24),
+    editor: cleanText(member(raw, 'editor'), 64),
     mono: member(raw, 'mono') === true,
     visible: condition('visibleWhen'),
   };
@@ -499,7 +645,14 @@ function compileField(plan: Plan, parts: Parts): CompiledField {
       ...base,
       default: undefined,
       required: false,
-      constraints: compileConstraints('unsupported', undefined, id, wantsSensitive, ids, () => undefined),
+      constraints: compileConstraints(
+        'unsupported',
+        undefined,
+        id,
+        wantsSensitive,
+        ids,
+        () => undefined,
+      ),
       options: undefined,
       provider: undefined,
       validate: undefined,
@@ -510,9 +663,16 @@ function compileField(plan: Plan, parts: Parts): CompiledField {
     });
   }
 
-  const constraints = compileConstraints(kind, member(raw, 'constraints'), id, wantsSensitive, ids, (message, sub, code = 'bad-constraint') => {
-    add(code, `constraints.${sub}`, message);
-  });
+  const constraints = compileConstraints(
+    kind,
+    member(raw, 'constraints'),
+    id,
+    wantsSensitive,
+    ids,
+    (message, sub, code = 'bad-constraint') => {
+      add(code, `constraints.${sub}`, message);
+    },
+  );
 
   let options: readonly Option[] | undefined;
   let provider: CompiledProvider | undefined;
@@ -534,7 +694,11 @@ function compileField(plan: Plan, parts: Parts): CompiledField {
       }
 
       if (rawOptions.length > LIMITS.options) {
-        add('bad-options', 'options', `A field has at most ${String(LIMITS.options)} options; the rest are left out.`);
+        add(
+          'bad-options',
+          'options',
+          `A field has at most ${String(LIMITS.options)} options; the rest are left out.`,
+        );
       }
 
       options = Object.freeze(compiled);
@@ -542,11 +706,21 @@ function compileField(plan: Plan, parts: Parts): CompiledField {
       const found = asRaw(rawOptions);
       const name = found === undefined ? undefined : member(found, 'provider');
       if (found === undefined || typeof name !== 'string' || !NAME.test(name)) {
-        add('bad-options', 'options', 'Options are a list, or { provider } naming a provider the host registers.');
+        add(
+          'bad-options',
+          'options',
+          'Options are a list, or { provider } naming a provider the host registers.',
+        );
       } else {
         const limit = member(found, 'limit');
         const params = member(found, 'params');
-        provider = Object.freeze({ name, params: params === undefined ? undefined : strictJson(params), limit: whole(limit, 1, Number.MAX_SAFE_INTEGER) ? Math.min(limit, LIMITS.providerRows) : 50 });
+        provider = Object.freeze({
+          name,
+          params: params === undefined ? undefined : strictJson(params),
+          limit: whole(limit, 1, Number.MAX_SAFE_INTEGER)
+            ? Math.min(limit, LIMITS.providerRows)
+            : 50,
+        });
       }
     }
   }
@@ -555,7 +729,11 @@ function compileField(plan: Plan, parts: Parts): CompiledField {
   const rawDefault = member(raw, 'default');
   if (secretKind || wantsSensitive) {
     if (rawDefault !== undefined) {
-      add('secret-rule', 'default', 'A secret has no default: nothing that is secret is kept in a schema.');
+      add(
+        'secret-rule',
+        'default',
+        'A secret has no default: nothing that is secret is kept in a schema.',
+      );
     }
 
     defaultValue = undefined;
@@ -578,7 +756,11 @@ function compileField(plan: Plan, parts: Parts): CompiledField {
     if (found === undefined || typeof name !== 'string' || !NAME.test(name)) {
       add('bad-validate', 'validate', 'A remote check names a validator the host registers.');
     } else if (wantsSensitive) {
-      add('secret-rule', 'validate', 'A secret is handed to nothing but the submit callback: no remote check.');
+      add(
+        'secret-rule',
+        'validate',
+        'A secret is handed to nothing but the submit callback: no remote check.',
+      );
     } else {
       const on = member(found, 'on');
       if (on !== undefined && on !== 'commit' && on !== 'change') {
@@ -593,7 +775,17 @@ function compileField(plan: Plan, parts: Parts): CompiledField {
         on: on === 'change' ? 'change' : 'commit',
         debounce: finite(debounce) ? Math.min(10_000, Math.max(0, Math.round(debounce))) : 400,
         timeout: finite(timeout) ? Math.min(60_000, Math.max(100, Math.round(timeout))) : 10_000,
-        dependsOn: Object.freeze((Array.isArray(depends) ? depends : []).filter((other): other is string => typeof other === 'string' && other !== id && ids.has(other) && ids.get(other)?.sensitive !== true).slice(0, 8)),
+        dependsOn: Object.freeze(
+          (Array.isArray(depends) ? depends : [])
+            .filter(
+              (other): other is string =>
+                typeof other === 'string' &&
+                other !== id &&
+                ids.has(other) &&
+                ids.get(other)?.sensitive !== true,
+            )
+            .slice(0, 8),
+        ),
         checking: cleanText(member(found, 'checking'), LIMITS.message),
       });
     }
@@ -615,7 +807,13 @@ function compileField(plan: Plan, parts: Parts): CompiledField {
       continue;
     }
 
-    notes.push(Object.freeze({ when, kind: member(found, 'kind') === 'warning' ? ('warning' as const) : ('info' as const), text }));
+    notes.push(
+      Object.freeze({
+        when,
+        kind: member(found, 'kind') === 'warning' ? ('warning' as const) : ('info' as const),
+        text,
+      }),
+    );
   }
 
   const rawRestart = member(raw, 'restart');
@@ -630,7 +828,12 @@ function compileField(plan: Plan, parts: Parts): CompiledField {
     enabled: condition('enabledWhen'),
     notes: Object.freeze(notes),
     readonly: member(raw, 'readonly') === true,
-    restart: rawRestart === 'plugin' ? ('plugin' as const) : rawRestart === true || rawRestart === 'app' ? ('app' as const) : ('none' as const),
+    restart:
+      rawRestart === 'plugin'
+        ? ('plugin' as const)
+        : rawRestart === true || rawRestart === 'app'
+          ? ('app' as const)
+          : ('none' as const),
   });
 }
 
@@ -652,11 +855,19 @@ function compileUnsafe(raw: unknown, options: CompileOptions): CompileResult {
   const wrote = member(top, 'version');
   let version = wrote === undefined ? SCHEMA_VERSION : wrote;
   if (!whole(version, 0, Number.MAX_SAFE_INTEGER)) {
-    return { ok: false, reason: 'unreadable', detail: 'The version of a schema is a whole number.' };
+    return {
+      ok: false,
+      reason: 'unreadable',
+      detail: 'The version of a schema is a whole number.',
+    };
   }
 
   if (version > SCHEMA_VERSION) {
-    return { ok: false, reason: 'foreign-version', detail: `This build reads schema version ${String(SCHEMA_VERSION)}; this one is version ${String(version)}. Update Omniview.` };
+    return {
+      ok: false,
+      reason: 'foreign-version',
+      detail: `This build reads schema version ${String(SCHEMA_VERSION)}; this one is version ${String(version)}. Update Omniview.`,
+    };
   }
 
   let working: Raw = top;
@@ -664,19 +875,31 @@ function compileUnsafe(raw: unknown, options: CompileOptions): CompileResult {
   while (version < SCHEMA_VERSION) {
     const step = Object.hasOwn(steps, version) ? steps[version] : undefined;
     if (step === undefined) {
-      return { ok: false, reason: 'foreign-version', detail: `This build cannot bring schema version ${String(version)} up to ${String(SCHEMA_VERSION)}.` };
+      return {
+        ok: false,
+        reason: 'foreign-version',
+        detail: `This build cannot bring schema version ${String(version)} up to ${String(SCHEMA_VERSION)}.`,
+      };
     }
 
     let next: unknown;
     try {
       next = step(working);
     } catch {
-      return { ok: false, reason: 'unreadable', detail: `The step from schema version ${String(version)} failed.` };
+      return {
+        ok: false,
+        reason: 'unreadable',
+        detail: `The step from schema version ${String(version)} failed.`,
+      };
     }
 
     const found = asRaw(next);
     if (found === undefined) {
-      return { ok: false, reason: 'unreadable', detail: `The step from schema version ${String(version)} did not answer a schema.` };
+      return {
+        ok: false,
+        reason: 'unreadable',
+        detail: `The step from schema version ${String(version)} did not answer a schema.`,
+      };
     }
 
     working = found;
@@ -709,7 +932,12 @@ function compileUnsafe(raw: unknown, options: CompileOptions): CompileResult {
   };
 
   for (const plan of plans) {
-    const visible = compileCondition(member(plan.raw, 'visibleWhen'), { path: `${plan.path}.visibleWhen`, has: (id) => ids.has(id), isSecret: (id) => ids.get(id)?.sensitive === true, problems: sink.problems });
+    const visible = compileCondition(member(plan.raw, 'visibleWhen'), {
+      path: `${plan.path}.visibleWhen`,
+      has: (id) => ids.has(id),
+      isSecret: (id) => ids.get(id)?.sensitive === true,
+      problems: sink.problems,
+    });
     const fields: CompiledField[] = [];
     for (const fieldPlan of plan.fields) {
       let field: CompiledField;
@@ -747,14 +975,16 @@ function compileUnsafe(raw: unknown, options: CompileOptions): CompileResult {
       }
     }
 
-    compiledSections.push(Object.freeze({
-      id: plan.id,
-      label: cleanText(member(plan.raw, 'label'), LIMITS.label),
-      help: cleanText(member(plan.raw, 'help'), LIMITS.help),
-      collapsed: member(plan.raw, 'collapsed') === true,
-      visible,
-      fields: Object.freeze(fields),
-    }));
+    compiledSections.push(
+      Object.freeze({
+        id: plan.id,
+        label: cleanText(member(plan.raw, 'label'), LIMITS.label),
+        help: cleanText(member(plan.raw, 'help'), LIMITS.help),
+        collapsed: member(plan.raw, 'collapsed') === true,
+        visible,
+        fields: Object.freeze(fields),
+      }),
+    );
   }
 
   const id = cleanText(member(working, 'id'), 128);

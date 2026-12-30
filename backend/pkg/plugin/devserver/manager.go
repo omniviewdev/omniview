@@ -9,14 +9,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/omniview/internal/devsdk"
@@ -25,6 +26,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/themepack"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
 
@@ -42,8 +44,7 @@ type PluginReloader interface {
 // developable reports whether a source declares anything development serves:
 // a UI (Vite), a backend (the Go watcher), or declarative data read by the host.
 func developable(metadata *config.PluginMeta) bool {
-	return metadata.HasUICapabilities() || metadata.HasBackendCapabilities() ||
-		slices.Contains(metadata.Capabilities, "themes") || (metadata.Visuals != nil && len(metadata.Visuals.Packs) > 0)
+	return metadata.HasUICapabilities() || metadata.HasBackendCapabilities() || metadata.IsDataOnly()
 }
 
 // DevServerManager manages dev server instances for plugins in development mode.
@@ -123,6 +124,9 @@ func NewDevServerManager(
 func (m *DevServerManager) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	m.app = application.Get()
 	m.ctx = ctx
+	m.ports.unsynced = func(err error) {
+		telemetryutil.LogError(ctx, m.logger, logging.LevelWarn, "the folder of the dev server records could not be synced", err)
+	}
 
 	// Kill any stale Vite dev server processes left over from a previous
 	// unclean shutdown (crash, SIGKILL, etc.). These zombie node processes
@@ -149,10 +153,8 @@ func (m *DevServerManager) ServiceShutdown() error {
 	for _, id := range ids {
 		if err := m.StopDevServer(id); err != nil {
 			shutdownErr = errors.Join(shutdownErr, err)
-			m.logger.Errorw(context.Background(), "error stopping dev server during shutdown",
-				"pluginID", id,
-				"error", err,
-			)
+			telemetryutil.LogError(context.Background(), m.logger, logging.LevelError, "error stopping dev server during shutdown", err,
+				"pluginID", id)
 		}
 	}
 
@@ -206,7 +208,7 @@ func (m *DevServerManager) StartDevServer(pluginID string) (DevServerState, erro
 
 // StartDevServerForPath starts a managed dev server for a plugin using the
 // provided devPath directly, without requiring the plugin to be loaded first.
-// This is used during InstallInDevMode and Initialize where the plugin hasn't
+// This is used when a source is linked and in Initialize where the plugin hasn't
 // been loaded yet but we need the dev server (and its initial Go build) to run
 // before LoadPlugin.
 func (m *DevServerManager) StartDevServerForPath(pluginID, devPath string) (DevServerState, error) {
@@ -225,27 +227,63 @@ func (m *DevServerManager) StartDevServerForPath(pluginID, devPath string) (DevS
 	return m.startDevServer(pluginID, devPath)
 }
 
-// startupMetadata pins theme links to their installed capability declaration.
-// The source may supply new family files, but cannot grant itself a producer.
+// errLinkedInstallationMissing is what a saved development link answers once its
+// installation is gone: the source cannot stand in for it, so the plugin is linked again.
+var errLinkedInstallationMissing = errors.New("the installation of this linked plugin is missing; link the plugin's source folder again")
+
+// Pin theme links and all data-only links to their installed declarations.
+// Edits to source data must not grant permission to start a producer.
 func (m *DevServerManager) startupMetadata(id, source string) (config.PluginMeta, error) {
 	root, err := m.pluginsRoot.OpenRoot(id)
 	if err == nil {
 		defer root.Close()
-		installed, loadErr := themepack.ReadMetadata(root)
+		manifest, loadErr := themepack.ReadInstalled(root)
 		if loadErr != nil {
 			return config.PluginMeta{}, loadErr
 		}
-		if themepack.DeclaresThemes(installed) {
+		installed := manifest.Meta
+		if installed.DeclaresThemes() || installed.IsDataOnly() {
 			return installed, nil
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return config.PluginMeta{}, err
+	} else if m.pluginRef != nil {
+		// A saved link whose installation disappeared is not a new source.
+		if linked, _, _ := m.pluginRef.GetDevPluginInfo(id); linked {
+			return config.PluginMeta{}, errLinkedInstallationMissing
+		}
 	}
 	return themepack.LoadPluginMetadata(source)
 }
 
+// errFolderNameTaken is the refusal of an ID that differs from an installed plugin's only in letter case. On a file system that ignores case the two share one folder, and the watcher would overwrite the installed
+// plugin's manifest and remove its binary.
+var errFolderNameTaken = apperror.New(apperror.TypeValidation, http.StatusConflict,
+	"Plugin folder name is taken", "Another installed plugin uses this folder name. Uninstall it first.")
+
+// guardCaseAlias refuses an ID that is another installed plugin's up to letter case, before anything is read, built or written.
+func (m *DevServerManager) guardCaseAlias(pluginID string) error {
+	entries, err := os.ReadDir(m.pluginsRoot.ResolvePath(""))
+	if err != nil {
+		return nil //nolint:nilerr // No plugin directory yet: no other installation to alias.
+	}
+	for _, entry := range entries {
+		if entry.Name() != pluginID && strings.EqualFold(entry.Name(), pluginID) {
+			return errFolderNameTaken
+		}
+	}
+	return nil
+}
+
 // startDevServer is the shared implementation for StartDevServer and StartDevServerForPath.
 func (m *DevServerManager) startDevServer(pluginID, devPath string) (DevServerState, error) {
+	// Every start meets the plugin ID rule here, before the source is read or anything is built or started: a plugin that the rule refuses is linked, listed and removable, and never run.
+	if err := ident.CheckPluginID(pluginID); err != nil {
+		return DevServerState{}, err
+	}
+	if err := m.guardCaseAlias(pluginID); err != nil {
+		return DevServerState{}, err
+	}
 	lock := m.operationLock(pluginID)
 	lock.Lock()
 	defer lock.Unlock()
@@ -259,6 +297,16 @@ func (m *DevServerManager) startDevServer(pluginID, devPath string) (DevServerSt
 	if err != nil {
 		return DevServerState{}, err
 	}
+	// A running dev server reports its state whatever became of its installation.
+	m.mu.Lock()
+	if inst, exists := m.instances[pluginID]; exists {
+		m.mu.Unlock()
+		if inst.devPath != devPath {
+			return DevServerState{}, fmt.Errorf("plugin %q is still managed from %s; stop/unload before rebinding source", pluginID, inst.devPath)
+		}
+		return inst.State(), nil
+	}
+	m.mu.Unlock()
 	metadata, err := m.startupMetadata(pluginID, devPath)
 	if err != nil {
 		return DevServerState{}, fmt.Errorf("load development metadata: %w", err)
@@ -274,6 +322,7 @@ func (m *DevServerManager) startDevServer(pluginID, devPath string) (DevServerSt
 	}
 	m.mu.Lock()
 	if inst, exists := m.instances[pluginID]; exists {
+		// A stop that failed put its instance back while the source was validated.
 		m.mu.Unlock()
 		if inst.devPath != devPath {
 			return DevServerState{}, fmt.Errorf("plugin %q is still managed from %s; stop/unload before rebinding source", pluginID, inst.devPath)
@@ -421,7 +470,10 @@ func (m *DevServerManager) StopDevServer(pluginID string) error {
 	m.retired[pluginID] = inst
 	m.mu.Unlock()
 	m.ports.ReleaseByPlugin(pluginID)
-	m.ports.SavePIDs()
+	if err := m.ports.SavePIDs(); err != nil {
+		m.logger.Warnw(context.Background(), "cannot save dev server ownership records", "error.type", telemetryutil.ErrorClass(err))
+		m.logger.Debugw(context.Background(), "cannot save dev server ownership records", "error", err)
+	}
 
 	state := DevServerState{
 		PluginID:          pluginID,
@@ -444,16 +496,9 @@ func (m *DevServerManager) StopDevServer(pluginID string) error {
 	return nil
 }
 
-// RestartDevServer stops and then starts the dev server for the given plugin.
-func (m *DevServerManager) RestartDevServer(pluginID string) (DevServerState, error) {
-	m.logger.Infow(context.Background(), "restarting dev server", "pluginID", pluginID)
-	_ = m.StopDevServer(pluginID)
-	return m.StartDevServer(pluginID)
-}
-
 // RebuildPlugin triggers a Go rebuild, transfers the binary, and reloads the plugin
 // without restarting the Vite dev server.
-func (m *DevServerManager) RebuildPlugin(pluginID string) error {
+func (m *DevServerManager) RebuildPlugin(ctx context.Context, pluginID string) error {
 	m.mu.RLock()
 	inst, exists := m.instances[pluginID]
 	m.mu.RUnlock()
@@ -464,7 +509,7 @@ func (m *DevServerManager) RebuildPlugin(pluginID string) error {
 			fmt.Sprintf("No dev server is running for plugin '%s'.", pluginID))
 	}
 
-	return inst.TriggerRebuild()
+	return inst.TriggerRebuild(ReloadGate(ctx))
 }
 
 // GetDevServerState returns the current state of the dev server for a single plugin.
@@ -477,19 +522,6 @@ func (m *DevServerManager) GetDevServerState(pluginID string) DevServerState {
 		return idleState(pluginID)
 	}
 	return inst.State()
-}
-
-// ListDevServerStates returns the state of all running dev server instances,
-// including externally-managed plugins.
-func (m *DevServerManager) ListDevServerStates() []DevServerState {
-	m.mu.RLock()
-	states := make([]DevServerState, 0, len(m.instances))
-	for _, inst := range m.instances {
-		states = append(states, inst.State())
-	}
-	m.mu.RUnlock()
-
-	return states
 }
 
 // readable is the instance whose output and problems a reader sees: the live

@@ -30,9 +30,9 @@ dist="${FIXTURE_DIST:-}"
 if [ -z "$dist" ]; then
   dist="$(mktemp -d)"
   rmdir "$dist"
-  OMNIVIEW_UI=next node ui-next/shell/probes/terminal-build.mjs "$dist" >/dev/null 2>&1 || { echo "the fixture did not build"; exit 1; }
+  node ui-next/shell/probes/terminal-build.mjs "$dist" >/dev/null 2>&1 || { echo "the fixture did not build"; exit 1; }
 fi
-probe_env=(env -i PATH="$PATH" HOME="$HOME" LD_LIBRARY_PATH=/tmp/c-libs/ex/usr/lib/x86_64-linux-gnu OMNIVIEW_UI=next FONT_DELAY_MS=40 FIXTURE_DIST="$dist")
+probe_env=(env -i PATH="$PATH" HOME="$HOME" LD_LIBRARY_PATH=/tmp/c-libs/ex/usr/lib/x86_64-linux-gnu FONT_DELAY_MS=40 FIXTURE_DIST="$dist")
 probe() { # name assertion
   local name="$1" assertion="$2" with without
   with="$("${probe_env[@]}" NEGATIVE_CONTROL="$name" node ui-next/shell/probes/terminal-probe.mjs 2>&1)"; local with_status=$?
@@ -101,10 +101,10 @@ control "page one line has no spaces" $terminal/pastePolicy.ts "s/    .join(' ')
 control "page control characters drawn raw" $terminal/pastePolicy.ts "s/const shown = line.replace(CONTROLS, picture);/const shown = line;/" vt $terminal/pastePolicy.test.ts
 control "page a second question replaces the first" $terminal/pasteGuard.ts 's/      if (current === undefined) {/      if (true) {/' vt $terminal/pasteGuard.test.ts
 control "page the question of a closed terminal stays" $terminal/pasteGuard.ts 's/      if (current?.request.owner === owner) {/      if (false) {/' vt $terminal/pasteGuard.test.ts
-control "page paste not asked of the guard" $terminal/xtermEngine.ts 's/if (ask \&\& pasteGuard !== undefined/if (false \&\& pasteGuard !== undefined/' vt $terminal/xtermEngine.test.ts -t "the paste guard"
+control "page paste not asked of the guard" $terminal/xtermEngine.ts 's/^      pasteGuard !== undefined \&\&$/      false \&\& pasteGuard !== undefined \&\&/' vt $terminal/xtermEngine.test.ts -t "the paste guard"
 control "page bracketed mode not told" $terminal/xtermEngine.ts 's/{ bracketed: terminal.modes.bracketedPasteMode }/{ bracketed: false }/' vt $terminal/xtermEngine.test.ts -t "the paste guard"
 control "page a click is a drag" $terminal/xtermEngine.ts 's/const DRAG_PX = 2;/const DRAG_PX = 0;/' vt $terminal/xtermEngine.test.ts -t "the paste guard"
-control "page another button selects" $terminal/xtermEngine.ts 's/ || event.button !== 0 ||/ ||/' vt $terminal/xtermEngine.test.ts -t "the paste guard"
+control "page another button selects" $terminal/xtermEngine.ts '/^      event.button !== 0 ||$/d' vt $terminal/xtermEngine.test.ts -t "the paste guard"
 control "page the window keeps listening after dispose" $terminal/xtermEngine.ts "/window.removeEventListener('mouseup', released, true);/d" vt $terminal/xtermEngine.test.ts -t "the paste guard"
 control "page copy ignores the setting" $terminal/screen.ts "s/if (text !== '' \&\& preferences.getSnapshot().copyOnSelect) {/if (text !== '') {/" vt $terminal/screen.test.ts -t "copy on select"
 control "page warning ignores the setting" $terminal/screen.ts "s/needsWarning(preferences.getSnapshot().multiLinePasteWarning, text, state.bracketed)/needsWarning('always', text, state.bracketed)/" vt $terminal/screen.test.ts -t "the paste warning"

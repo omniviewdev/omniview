@@ -7,8 +7,10 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,6 +24,7 @@ import (
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	"github.com/stretchr/testify/require"
@@ -35,24 +38,36 @@ type generatedNativeSource struct {
 	scopeCalls                int
 	integerInputs             bool
 	actions                   bool
-	actionDescriptors         []sdkaction.Descriptor
-	actionDiscoveryError      error
-	actionCalls               int
-	expectedAction            *sdkaction.Descriptor
-	validateAction            func(resourcev2.ActionRequest) error
-	gets                      bool
-	catalogCalls              int
-	typeCount                 int
-	displayName               string
-	onActions                 func()
-	onMutation                func()
-	mutationIncarnation       *string
+	writes                    bool
+	// unprepared leaves prepared dispatch unstated, as a plugin that did not negotiate it.
+	unprepared           bool
+	unmarked             bool
+	history              *resourcev2.HistoryPolicy
+	agentValues          resourcev2.AgentValues
+	actionDescriptors    []sdkaction.Descriptor
+	connectionActions    []sdkaction.Descriptor
+	actionDiscoveryError error
+	actionCalls          int
+	expectedAction       *sdkaction.Descriptor
+	validateAction       func(resourcev2.ActionRequest) error
+	gets                 bool
+	catalogCalls         atomic.Int64 // a held catalog is filled while a call reads it
+	typeCount            int
+	displayName          string
+	system               string
+	// typeDescription is what the type says of itself. The relay copies it into no tool.
+	typeDescription     string
+	onActions           func()
+	onMutation          func()
+	mutationIncarnation *string
 	// facts, when set, is declared as a "tier" fact and returned with every record.
 	facts *resourcev2.DerivedFacts
+	// body, when set, is the body of the record that Get answers.
+	body *resourcev2.Value
 }
 
 func (source *generatedNativeSource) Catalog(_ context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-	source.catalogCalls++
+	source.catalogCalls.Add(1)
 	revision, err := resourcev2.BindCatalogRevision(source.epoch, source.revision)
 	if err != nil {
 		return resourcev2.Catalog{}, err
@@ -65,6 +80,12 @@ func (source *generatedNativeSource) Catalog(_ context.Context, request resource
 	if source.displayName != "" {
 		descriptor.DisplayName = source.displayName
 	}
+	if source.system != "" {
+		descriptor.NativeAuthorityHint = &resourcev2.NativeAuthorityHint{Scheme: "test", ID: source.system, Continuity: resourcev2.ContinuityConnectionLocal}
+	}
+	descriptor.Description = source.typeDescription
+	descriptor.History = source.history
+	descriptor.AgentValues = source.agentValues
 	if request.Route.Connection == "route-a" {
 		descriptor.NativeQueries = []resourcev2.NativeQueryDescriptor{{Language: "fixture.filter.v1", InputSchema: sdkaction.Schema{Properties: map[string]sdkaction.SchemaProperty{"selector": {Type: sdkaction.SchemaString}}, Required: []string{"selector"}}}}
 	}
@@ -87,6 +108,9 @@ func (source *generatedNativeSource) Catalog(_ context.Context, request resource
 	}
 	if source.facts != nil {
 		descriptor.Facts = []resourcev2.FactField{{Name: "tier", Kind: resourcev2.FactKindString}}
+	}
+	if source.writes {
+		descriptor.Capabilities = append(descriptor.Capabilities, resourcev2.Capability{Operation: resourcev2.OperationCreate, Scope: resourcev2.QueryScope{}}, resourcev2.Capability{Operation: resourcev2.OperationMutationUpdate, Scope: resourcev2.QueryScope{}})
 	}
 	if source.actions {
 		descriptor.Capabilities = append(descriptor.Capabilities, resourcev2.Capability{Operation: resourcev2.OperationAction, Scope: resourcev2.QueryScope{}})
@@ -143,6 +167,9 @@ func (source *generatedNativeSource) Enumerate(ctx context.Context, request reso
 func (source *generatedNativeSource) Get(_ context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
 	record := generatedRecord(addressTarget(request.Route, request.Reference.Address), request.Reference.Address.ID)
 	record.Derived = source.facts
+	if source.body != nil {
+		record.Body = *source.body
+	}
 	return record, nil
 }
 func addressTarget(route resourcev2.AccessRoute, address resourcev2.ResourceAddress) resourcev2.ReadTarget {
@@ -358,7 +385,7 @@ func TestResourceTupleNamesBoundedAndUnambiguous(t *testing.T) {
 	second := resourceToolName("a", "b_c", "d", "get")
 	require.NotEqual(t, first, second)
 	require.LessOrEqual(t, len(first), 128)
-	require.True(t, mcpToolNamePattern.MatchString(first))
+	require.True(t, ident.ValidMCPName(first))
 }
 
 func TestCanonicalResourceScalarsThroughRealMCPClient(t *testing.T) {
@@ -420,7 +447,10 @@ func (source *generatedNativeSource) ScopeValues(ctx context.Context, route reso
 	}
 	return []string{"default"}, nil
 }
-func (source *generatedNativeSource) GetActions(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
+func (source *generatedNativeSource) GetActions(_ context.Context, _ resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
+	if typ == "" && source.connectionActions != nil {
+		return source.connectionActions, nil
+	}
 	if source.onActions != nil {
 		source.onActions()
 	}
@@ -435,6 +465,23 @@ func (source *generatedNativeSource) GetActions(context.Context, resourcev2.Acce
 		ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{"amount": {Type: sdkaction.SchemaInteger}}, "amount"),
 	}}, nil
 }
+func (source *generatedNativeSource) ActionPrepared(ctx context.Context, request resourcev2.ActionRequest, _ resourcev2.ResourceType) (resourcev2.Value, error) {
+	return source.Action(ctx, request)
+}
+
+func (source *generatedNativeSource) Features(ctx context.Context) (resourcev2.FeatureSet, error) {
+	return preparedFeatures(ctx, struct {
+		*generatedNativeSource
+		noFeatures
+	}{generatedNativeSource: source})
+}
+
+// withoutPrepared is the features of the same plugin as one that did not negotiate prepared dispatch.
+func withoutPrepared(features resourcev2.FeatureSet, err error) (resourcev2.FeatureSet, error) {
+	features.Traits = slices.DeleteFunc(features.Traits, func(f resourcev2.Feature) bool { return f == resourcev2.FeaturePreparedActions })
+	return features, err
+}
+
 func (source *generatedNativeSource) Action(_ context.Context, request resourcev2.ActionRequest) (resourcev2.Value, error) {
 	source.actionCalls++
 	source.expectedAction = request.ExpectedDescriptor
@@ -685,7 +732,7 @@ func TestGroupedDiscoveryKeepsOtherOperationsWithoutActionDiscovery(t *testing.T
 	ctrl, source := generatedController(t)
 	source.actions = true
 	source.actionDiscoveryError = resourcev2.NewError("UNSUPPORTED", "No action discovery on this route.")
-	relay := &Relay{connections: ctrl}
+	relay := &Relay{connections: ctrl, authority: openAuthority()}
 	const plugin, cluster = "fixture", "route-a"
 	tool := actionBaselineDiscoverTool(t, resourceGroupTools(plugin, plugin))
 	ctx := invocation.HostContext(t.Context())
@@ -704,10 +751,10 @@ func TestGeneratedDiscoveryCatalogAcquisitionsStayBounded(t *testing.T) {
 	ctrl, source := generatedController(t)
 	source.actions = true
 	source.typeCount = 20
-	start := source.catalogCalls
+	start := source.catalogCalls.Load()
 	tools, err := BuildResourceCatalog(invocation.HostContext(context.Background()), ctrl, []ResourceRoute{{PluginID: "fixture", Route: resourcev2.AccessRoute{Connection: "route-a"}}})
 	require.NoError(t, err)
-	require.Equal(t, 2, source.catalogCalls-start)
+	require.EqualValues(t, 2, source.catalogCalls.Load()-start)
 	counts := map[string]int{}
 	for _, tool := range tools {
 		counts[tool.Resource.Operation]++

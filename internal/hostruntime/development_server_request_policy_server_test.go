@@ -15,6 +15,37 @@ import (
 	"github.com/omniviewdev/omniview/internal/instance"
 )
 
+// A signal session's held payload is read by a same-origin GET with the session's key in a header. The policy lets it through to the host's route, which asks for the key, and
+// lets no other site's page send it.
+func TestDevelopmentAssetRequestPolicyAdmitsASameOriginSignalPayloadRead(t *testing.T) {
+	var reached atomic.Int64
+	server := httptest.NewServer(DevelopmentServerMiddleware(instance.Profile{Descriptor: devcontract.InstanceDescriptor{Kind: "development"}})(
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			reached.Add(1)
+			w.WriteHeader(http.StatusNoContent)
+		})))
+	defer server.Close()
+	for site, want := range map[string]int{"same-origin": http.StatusNoContent, "same-site": http.StatusForbidden, "cross-site": http.StatusForbidden} {
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+"/_/signals/00000000-0000-4000-8000-000000000001/1", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Sec-Fetch-Site", site)
+		request.Header.Set("X-Omniview-Signals-Key", "a-key")
+		response, err := server.Client().Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		if response.StatusCode != want {
+			t.Fatalf("%s: status %d, want %d", site, response.StatusCode, want)
+		}
+	}
+	if reached.Load() != 1 {
+		t.Fatalf("the route was reached %d times", reached.Load())
+	}
+}
+
 // These exercise the application asset boundary over actual TCP/TLS listeners.
 // Stock's outer mux/runtime verb checks are verified separately at integration;
 // this handler records whether a forbidden request reached application state.

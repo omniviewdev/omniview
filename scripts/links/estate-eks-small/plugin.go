@@ -70,8 +70,8 @@ type sandbox struct {
 	home, state, pluginDir, config, credentials string
 }
 
-// writeSandbox makes the home directory that holds one profile, and the state directory that holds the declaration of the plugin.
-func writeSandbox(manifest, directory string) (sandbox, error) {
+// writeSandbox makes the home directory that holds one profile, and the state directory that holds the declaration of the plugin. extraConfig is written after the profile, in the same file.
+func writeSandbox(manifest, directory, extraConfig string) (sandbox, error) {
 	home := filepath.Join(directory, "home")
 	state := filepath.Join(directory, "state")
 	box := sandbox{
@@ -83,7 +83,7 @@ func writeSandbox(manifest, directory string) (sandbox, error) {
 			return box, err
 		}
 	}
-	if err := os.WriteFile(box.config, []byte("[profile "+profile+"]\nregion = "+region+"\n"), privateFile); err != nil {
+	if err := os.WriteFile(box.config, []byte("[profile "+profile+"]\nregion = "+region+"\n"+extraConfig), privateFile); err != nil {
 		return box, err
 	}
 	// The plugin loads the profile by name, and a profile that is named takes its keys from the files and from nowhere else, so the
@@ -129,8 +129,8 @@ func enterSandbox(box sandbox, endpoint string) error {
 
 // startPlugin starts the plugin binary with an environment that reaches no AWS: a home directory that holds one profile, static keys
 // that mean nothing, and the endpoint that every AWS client of the plugin is sent to.
-func startPlugin(ctx context.Context, binary, manifest, endpoint, directory string, verbose bool) (*plugin, error) {
-	box, err := writeSandbox(manifest, directory)
+func startPlugin(ctx context.Context, binary, manifest, endpoint, directory, extraConfig string, verbose bool) (*plugin, error) {
+	box, err := writeSandbox(manifest, directory, extraConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -189,40 +189,51 @@ type listedRecord struct {
 
 // list starts the connection, reads the catalog and lists each type in the region of the profile, as the host does: every dimension of the
 // type that the read does not narrow is any, and each read is named after the catalog that admitted it.
-func (p *plugin) list(ctx context.Context, types []string) ([]listing, error) {
+func (p *plugin) list(ctx context.Context, types []string) (resource.Catalog, []listing, error) {
+	var none resource.Catalog
 	connections, err := p.client.LoadConnections(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("load the connections: %w", err)
+		return none, nil, fmt.Errorf("load the connections: %w", err)
 	}
 	if len(connections) != 1 || connections[0].ID != profile {
 		offered := make([]string, 0, len(connections))
 		for _, connection := range connections {
 			offered = append(offered, connection.ID)
 		}
-		return nil, fmt.Errorf("the plugin offers the connections %q, and not the one profile %q", offered, profile)
+		return none, nil, fmt.Errorf("the plugin offers the connections %q, and not the one profile %q", offered, profile)
 	}
-	if _, err = p.client.StartConnection(ctx, profile); err != nil {
-		return nil, fmt.Errorf("start the connection: %w", err)
-	}
-	route := resource.AccessRoute{Connection: profile}
-	catalog, err := p.client.Catalog(ctx, resource.CatalogRequest{Route: route, Refresh: false})
+	route, catalog, _, err := p.connect(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("read the catalog: %w", err)
+		return none, nil, err
 	}
 	ctx = resource.WithCatalogRevision(ctx, catalog.Revision)
 	listings := make([]listing, 0, len(types))
 	for _, typeID := range types {
 		index := slices.IndexFunc(catalog.Types, func(descriptor resource.ResourceType) bool { return descriptor.Type == typeID })
 		if index < 0 {
-			return nil, fmt.Errorf("the catalog has no %s", typeID)
+			return none, nil, fmt.Errorf("the catalog has no %s", typeID)
 		}
 		listed, listErr := p.listType(ctx, route, catalog.Types[index])
 		if listErr != nil {
-			return nil, listErr
+			return none, nil, listErr
 		}
 		listings = append(listings, listed)
 	}
-	return listings, nil
+	return catalog, listings, nil
+}
+
+// connect starts the connection of the profile and reads its catalog, as the host does when it connects. It returns the status the start answered.
+func (p *plugin) connect(ctx context.Context) (resource.AccessRoute, resource.Catalog, string, error) {
+	route := resource.AccessRoute{Connection: profile}
+	status, err := p.client.StartConnection(ctx, profile)
+	if err != nil {
+		return route, resource.Catalog{}, "", fmt.Errorf("start the connection: %w", err)
+	}
+	catalog, err := p.client.Catalog(ctx, resource.CatalogRequest{Route: route, Refresh: false})
+	if err != nil {
+		return route, resource.Catalog{}, "", fmt.Errorf("read the catalog: %w", err)
+	}
+	return route, catalog, string(status.Status), nil
 }
 
 func (p *plugin) listType(ctx context.Context, route resource.AccessRoute, descriptor resource.ResourceType) (listing, error) {

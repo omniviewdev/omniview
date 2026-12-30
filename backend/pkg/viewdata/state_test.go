@@ -188,7 +188,7 @@ func TestADataStateIsWrittenWithTheNamesOfThePlan(t *testing.T) {
 	failed := StateOfSession(sessionKey(t), HostSourceStatus{State: "failed", Error: failure("TIMEOUT")}, observed())
 	encoded, err = json.Marshal(failed)
 	require.NoError(t, err)
-	require.Contains(t, string(encoded), `"error":{"code":"TIMEOUT","message":"This data cannot be reached right now."}`)
+	require.Contains(t, string(encoded), `"error":{"code":"TIMEOUT","class":"offline","message":"This data cannot be reached right now."}`)
 }
 
 // The words of the plan are the words of the constants, and a word is written once.
@@ -206,4 +206,40 @@ func texts[T ~string](words []T) []string {
 		out[i] = string(word)
 	}
 	return out
+}
+
+// A state that holds an answer over says how much of it there was when the owner last confirmed it, where its own coverage no longer does.
+func TestAStateThatHoldsAnAnswerOverSaysHowMuchOfItThereWas(t *testing.T) {
+	exhaustive, partial := resourcev2.EnumerationExhausted, resourcev2.EnumerationPartial
+	cases := []struct {
+		name     string
+		status   HostSourceStatus
+		asOf     time.Time
+		coverage Coverage
+		held     Coverage
+	}{
+		{"read again", HostSourceStatus{State: "opening", HeldEnumeration: exhaustive}, observed(), CoverageUnknown, CoverageComplete},
+		{"read again, of a part", HostSourceStatus{State: "resetRequired", HeldEnumeration: partial}, observed(), CoverageUnknown, CoveragePartial},
+		{"away", HostSourceStatus{State: "failed", Error: failure("TIMEOUT"), HeldEnumeration: exhaustive}, observed(), CoverageUnknown, CoverageComplete},
+		{"failed", HostSourceStatus{State: "failed", Error: failure("INTERNAL"), HeldEnumeration: partial}, observed(), CoverageUnknown, CoveragePartial},
+		{"its server stopped answering while it is read again", HostSourceStatus{State: "snapshotting", Unanswered: observed(), HeldEnumeration: exhaustive}, observed(), CoverageUnknown, CoverageComplete},
+		{"closed", HostSourceStatus{State: "closed", HeldEnumeration: exhaustive}, observed(), CoverageUnknown, CoverageComplete},
+		{"denied", HostSourceStatus{State: "failed", Error: failure("FORBIDDEN"), HeldEnumeration: exhaustive}, observed(), CoverageUnknown, ""},
+		{"never confirmed", HostSourceStatus{State: "opening"}, time.Time{}, CoverageUnknown, ""},
+		{"confirmed with nothing known of it", HostSourceStatus{State: "opening", HeldEnumeration: resourcev2.EnumerationUnknown}, observed(), CoverageUnknown, ""},
+		{"followed, and its coverage says it", HostSourceStatus{State: "following", Coverage: coverageOfKind(partial), HeldEnumeration: partial}, observed(), CoveragePartial, ""},
+		{"followed, and the source no longer knows", HostSourceStatus{State: "following", Coverage: coverageOfKind(resourcev2.EnumerationUnknown), HeldEnumeration: exhaustive}, observed(), CoverageUnknown, ""},
+		{"its server stopped answering, and its coverage still says it", HostSourceStatus{State: "following", Coverage: exhausted(), Unanswered: observed(), HeldEnumeration: exhaustive}, observed(), CoverageComplete, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := StateOfSession(sessionKey(t), c.status, c.asOf)
+			require.Equal(t, c.coverage, got.Coverage)
+			require.Equal(t, c.held, got.HeldCoverage)
+		})
+	}
+
+	encoded, err := json.Marshal(StateOfSession(sessionKey(t), HostSourceStatus{State: "opening", HeldEnumeration: exhaustive}, observed()))
+	require.NoError(t, err)
+	require.Contains(t, string(encoded), `"coverage":"unknown","asOf":"2026-12-15T10:30:00Z","heldCoverage":"complete"`)
 }

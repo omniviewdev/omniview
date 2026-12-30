@@ -3,25 +3,23 @@ package mcprelay
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
-	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
-	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 const (
@@ -133,7 +131,9 @@ func TestGroupedActionConsentRecordsOneOperationAndAuditsDenial(t *testing.T) {
 		{name: "deny exact action", stage: "exact", outcome: sdkaction.OutcomeDenied},
 		{name: "approve both gates", outcome: sdkaction.OutcomeSucceeded, calls: 1},
 		{name: "native acknowledged cancellation", outcome: sdkaction.OutcomeCancelled, calls: 1,
-			nativeErr: &resourcev2.ResourceOperationError{Code: "CANCELLED", Err: context.Canceled}},
+			nativeErr: resourcev2.WriteRefused(&resourcev2.ResourceOperationError{Code: "CANCELLED", Err: context.Canceled})},
+		{name: "native proven timeout", outcome: sdkaction.OutcomeFailed, calls: 1,
+			nativeErr: resourcev2.WriteRefused(&resourcev2.ResourceOperationError{Code: "TIMEOUT"})},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			descriptor := groupChangeDescriptor()
@@ -173,7 +173,11 @@ func TestGroupedActionConsentRecordsOneOperationAndAuditsDenial(t *testing.T) {
 			require.Equal(t, tc.outcome != sdkaction.OutcomeSucceeded, reply.result.IsError)
 			require.Equal(t, tc.calls, provider.completedActions())
 			record := requireAgentActivity(t, h, tc.outcome)
-			require.Equal(t, groupActionName, record.Presentation.Title)
+			want := descriptor.Label + " Items"
+			if tc.stage == "group" {
+				want = "alpha resource action"
+			}
+			require.Equal(t, want, record.Presentation.Title)
 			if tc.stage != "group" {
 				require.Equal(t, tc.outcome, receiveRelay(t, history.finished).outcome)
 			}
@@ -241,7 +245,7 @@ func TestGroupedInstanceActionKeepsIncarnationForConsentDispatchAndHistory(t *te
 			done := asyncRelayTool(t.Context(), h.connect(t, nil), call)
 			exact := h.presenter.nextForCall(t.Context(), t, done)
 			require.Equal(t, "exact", exact.request.Stage)
-			require.Equal(t, tc.uid, exact.request.Incarnation)
+			require.Empty(t, exact.request.Incarnation, "the type cannot be read, so the host does not know it")
 			var approved struct {
 				Reference resourcev2.ResourceReference `json:"reference"`
 			}
@@ -264,6 +268,106 @@ func TestGroupedInstanceActionKeepsIncarnationForConsentDispatchAndHistory(t *te
 			require.Equal(t, start.RunID, requireAgentActivity(t, h, tc.outcome).ID)
 		})
 	}
+}
+
+// armedProvider is the plugin's provider with the access trait: it states it and answers each question with answer, and
+// counts the questions.
+type armedProvider struct {
+	*lazyCatalogProvider
+	asked  atomic.Int32
+	answer func(resourcev2.ActionAccessRequest) resourcev2.ActionAccess
+}
+
+// Features is what the plugin's own SDK would state: every trait of the provider it wraps, and the access trait.
+func (p *armedProvider) Features(ctx context.Context) (resourcev2.FeatureSet, error) {
+	features, err := resourcev2.DetectFeatures(ctx, p.lazyCatalogProvider)
+	features.Traits = append(features.Traits, resourcev2.FeatureActionAccess)
+	return features, err
+}
+
+func (p *armedProvider) ActionAccess(_ context.Context, request resourcev2.ActionAccessRequest) ([]resourcev2.ActionAccess, error) {
+	p.asked.Add(1)
+	answer := p.answer(request)
+	answer.Action = request.Actions[0]
+	return []resourcev2.ActionAccess{answer}, nil
+}
+
+// An armed action is put to the provider before the person is asked for the exact consent and before the run is recorded:
+// a plugin's denial neither asks the person nor leaves a record, and the agent is told the host's own sentence, never the
+// plugin's.
+func TestArmedActionIsAskedOfTheProviderBeforeExactConsentAndRecord(t *testing.T) {
+	const plugin = "The plugin's private sentence."
+	for _, tc := range []struct {
+		name   string
+		answer resourcev2.ActionAccess
+		denied bool
+	}{
+		{"denied", resourcev2.ActionAccess{State: resourcev2.AccessDenied, Reason: plugin}, true},
+		{"unknown runs on", resourcev2.ActionAccess{State: resourcev2.AccessUnknown}, false},
+		{"allowed still asks the person", resourcev2.ActionAccess{State: resourcev2.AccessAllowed}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			descriptor := groupChangeDescriptor()
+			descriptor.Scope = sdkaction.ScopeInstance
+			descriptor.Availability = &sdkaction.Availability{Reason: "Declared.", Provider: &sdkaction.ProviderAccess{Operations: []string{"items:clean"}}}
+			var armed *armedProvider
+			h, provider, _ := newNativeRelayHarnessWith(t, &generatedNativeSource{actions: true, actionDescriptors: []sdkaction.Descriptor{descriptor}}, nil,
+				func(p *lazyCatalogProvider) any {
+					armed = &armedProvider{lazyCatalogProvider: p, answer: func(resourcev2.ActionAccessRequest) resourcev2.ActionAccess { return tc.answer }}
+					return armed
+				})
+			require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true), Confirm: new(false)}))
+			incarnation := "uid"
+			call, _ := groupInstanceActionCall(t, h, &incarnation)
+			done := asyncRelayTool(t.Context(), h.connect(t, nil), call)
+			if tc.denied {
+				reply := receiveRelay(t, done)
+				require.NoError(t, reply.err)
+				require.True(t, reply.result.IsError)
+				text, err := json.Marshal(reply.result.Content)
+				require.NoError(t, err)
+				require.NotContains(t, string(text), plugin, "the plugin's reason is not sent to an agent")
+				require.Empty(t, h.presenter.shown, "the person is never asked to confirm what the provider denies")
+				require.Empty(t, h.activity.Snapshot().Records, "and no record of the attempt is left")
+				require.Zero(t, provider.completedActions())
+				require.EqualValues(t, 1, armed.asked.Load(), "asked before consent; the hub's own recheck is never reached")
+				return
+			}
+			exact := h.presenter.nextForCall(t.Context(), t, done)
+			require.EqualValues(t, 1, armed.asked.Load(), "asked before the exact question, and once more by the hub when it runs")
+			exact.decide <- true
+			reply := receiveRelay(t, done)
+			require.NoError(t, reply.err)
+			require.False(t, reply.result.IsError)
+			require.EqualValues(t, 2, armed.asked.Load())
+		})
+	}
+}
+
+// The hub's refusal of an action that a plugin cannot run reaches the agent as the host says it.
+func TestTheRefusalOfAPluginThatCannotRunActionsIsPassedOn(t *testing.T) {
+	result, err := toolResponse(t.Context(), ToolInfo{}, nil, nil, fmt.Errorf("dispatch: %w", actions.ErrCannotRunActions))
+
+	text, failed := toolText(t, result, err)
+
+	require.True(t, failed)
+	require.Equal(t, actions.CannotRunActions, text)
+}
+
+// An action of a plugin that did not state prepared dispatch is not offered, so nobody is asked about it and no run of it
+// reaches history. The call is kept as one failed operation, as any call that ended before its effect was known.
+func TestGroupedActionOfAPluginThatCannotRunActionsIsAskedOfNobody(t *testing.T) {
+	history := newRelayRunHistoryProbe()
+	h, provider, _ := newNativeRelayHarness(t, &generatedNativeSource{actions: true, unprepared: true, actionDescriptors: []sdkaction.Descriptor{groupChangeDescriptor()}}, history)
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true), Confirm: new(false)}))
+
+	text, failed := requireUnasked(t, h, asyncRelayTool(t.Context(), h.connect(t, nil), groupChangeCall()))
+
+	require.True(t, failed)
+	require.Equal(t, "resource operation is not advertised for this connection and type", text)
+	requireAgentActivity(t, h, sdkaction.OutcomeFailed)
+	require.Empty(t, history.bound)
+	require.Zero(t, provider.completedActions())
 }
 
 func TestGroupedReadActionStaysQuietThroughExactConsent(t *testing.T) {
@@ -292,6 +396,22 @@ func TestGroupedReadActionStaysQuietThroughExactConsent(t *testing.T) {
 	require.Empty(t, history.finished)
 }
 
+// An agent's question about a type that shares its name with another type of the connection says which one by its id.
+func TestAgentConsentSaysTheIDOfATypeWhoseNameAnotherTypeShares(t *testing.T) {
+	descriptor := groupChangeDescriptor()
+	history := newRelayRunHistoryProbe()
+	h, _, _ := newNativeRelayHarness(t, &generatedNativeSource{actions: true, typeCount: 2, actionDescriptors: []sdkaction.Descriptor{descriptor}}, history)
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true), Confirm: new(false)}))
+	done := asyncRelayTool(t.Context(), h.connect(t, nil), groupChangeCall())
+	exact := h.presenter.nextForCall(t.Context(), t, done)
+	require.Equal(t, "exact", exact.request.Stage)
+	encoded, err := json.Marshal(exact.request.TypeTarget)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"name":"Items","id":"opaque/items"}`, string(encoded))
+	exact.decide <- false
+	receiveRelay(t, done)
+}
+
 func requireExactConsent(t *testing.T, group, exact shownConsent, descriptor sdkaction.Descriptor) {
 	t.Helper()
 	digest, err := sdkaction.DescriptorDigest(descriptor)
@@ -303,13 +423,43 @@ func requireExactConsent(t *testing.T, group, exact shownConsent, descriptor sdk
 	require.Equal(t, "exact", exact.request.Stage)
 	require.True(t, exact.request.ProviderDeclared)
 	require.Equal(t, descriptor.Confirmation.Title, exact.request.Title)
+	require.Equal(t, descriptor.Confirmation.Message, exact.request.Message)
 	require.Equal(t, descriptor.Confirmation.Label, exact.request.Label)
 	require.Equal(t, string(descriptor.Effect), exact.request.Effect)
 	require.Equal(t, digest, exact.request.DescriptorDigest)
 	require.NotEmpty(t, exact.request.Generation)
 	require.Equal(t, "opaque/items", exact.request.Target.ResourceType)
+	require.Equal(t, &access.TypeTarget{Name: "Items", IDDimension: ""}, exact.request.TypeTarget, "a person reads the name of the type, not its id")
 	require.Equal(t, descriptor.ID, exact.request.Target.Action)
 	require.JSONEq(t, `{"input":{"kind":"map","value":{"label":{"kind":"string","value":"private-test-argument"}}}}`, exact.request.ArgumentsJSON)
+}
+
+// A destructive action whose declaration asks no question of its own is put to the person in the host's words, under the
+// tool's title, never in the words of the description that the agent reads. The hub refuses such a declaration from a
+// plugin, so this holds the relay's own fallback.
+func TestAgentConsentForADestructiveActionWithNoQuestionIsTheHosts(t *testing.T) {
+	tool := ToolInfo{
+		MCPName: groupActionName, Title: "Items: Clean", Description: "Cleans every widget.",
+		Resource: &ResourceBinding{Operation: opResourceAction, ActionDescriptor: &sdkaction.Descriptor{ID: "clean", Effect: sdkaction.EffectDestructive}},
+	}
+	req := access.Confirmation{Effect: string(sdkaction.EffectDestructive)}
+	setConsentText(&req, tool)
+	require.Equal(t, "Items: Clean", req.Title)
+	require.Equal(t, "Can delete data or disrupt workloads.", req.Message)
+	require.Equal(t, "Run", req.Label)
+
+	tool.Resource.ActionDescriptor.Confirmation = &sdkaction.Confirmation{Title: "Install {params.chart}?", Message: "", Label: "Install"}
+	setConsentText(&req, tool)
+	require.Equal(t, "Install", req.Title, "a question without the parameters never shows their names raw")
+}
+
+// The object that an agent names stands in a tool's own question as one line of it: it cannot end the lines that the window keeps in the open.
+func TestAnAgentsObjectIsOneLineOfAToolsQuestion(t *testing.T) {
+	tool := ToolInfo{MCPName: "remove", Title: "Remove", confirmation: &sdkaction.Confirmation{Title: "Remove {name}?", Message: "Removes {name}.\nIt cannot be undone.", Label: "Remove"}}
+	req := access.Confirmation{Target: invocation.Target{Object: "a\n\n\u2028b"}}
+	setConsentText(&req, tool)
+	require.Equal(t, "Remove a b?", req.Title)
+	require.Equal(t, "Removes a b.\nIt cannot be undone.", req.Message)
 }
 
 func TestExactConsentCannotOutliveProviderGeneration(t *testing.T) {
@@ -326,9 +476,10 @@ func TestExactConsentCannotOutliveProviderGeneration(t *testing.T) {
 	exact.decide <- true
 	reply := receiveRelay(t, done)
 	require.NoError(t, reply.err)
-	require.True(t, reply.result.IsError)
+	said, _ := toolText(t, reply.result, reply.err)
+	require.Equal(t, errConsentPluginEnded.message(), said)
 	require.Zero(t, provider.completedActions())
-	requireAgentActivity(t, h, sdkaction.OutcomeCancelled)
+	require.Equal(t, "Its plugin ended", requireAgentActivity(t, h, sdkaction.OutcomeCancelled).Presentation.Details)
 }
 
 func TestExactConsentCannotAuthorizeChangedCatalog(t *testing.T) {
@@ -348,89 +499,11 @@ func TestExactConsentCannotAuthorizeChangedCatalog(t *testing.T) {
 	require.NoError(t, reply.err)
 	require.True(t, reply.result.IsError)
 	require.Zero(t, provider.completedActions(), "catalog changes must fail before dispatch")
-	requireAgentActivity(t, h, sdkaction.OutcomeFailed)
+	requireAgentActivity(t, h, sdkaction.OutcomeCancelled)
 }
 
 func changeToolCall(connection, input string) *mcp.CallToolParams {
 	return &mcp.CallToolParams{Name: changeToolName, Arguments: map[string]any{"connection_id": connection, "name": input}}
-}
-
-type nativeChangeProvider struct {
-	tools []sdkaction.Descriptor
-	calls atomic.Int32
-}
-
-func (p *nativeChangeProvider) ListTools(*sdktypes.PluginContext) ([]sdkaction.Descriptor, error) {
-	return p.tools, nil
-}
-
-func (p *nativeChangeProvider) CallTool(*sdktypes.PluginContext, sdktools.CallInput) (*sdktools.Result, error) {
-	p.calls.Add(1)
-	return sdktools.TextResult("changed"), nil
-}
-
-func startNativeTools(t *testing.T, ctrl tools.Controller, plugin string, descriptors ...sdkaction.Descriptor) (*nativeChangeProvider, error) {
-	t.Helper()
-	provider := &nativeChangeProvider{tools: descriptors}
-	backend := plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]any{sdktools.PluginID: provider}})
-	meta := config.PluginMeta{ID: plugin}
-	if err := ctrl.OnPluginStart(plugin, meta, backend); err != nil {
-		return nil, err
-	}
-	t.Cleanup(func() { require.NoError(t, ctrl.OnPluginStop(plugin, meta)) })
-	return provider, nil
-}
-
-func TestCustomToolRevokedBeforeNativeAdmissionIsCancelled(t *testing.T) {
-	const plugin, toolName = "custom", "custom_change"
-	authority := NewAuthority()
-	ctrl := tools.NewController(logging.NewNop(), invocation.NewBoundary(authority))
-	provider, err := startNativeTools(t, ctrl, plugin, sdkaction.Descriptor{
-		ID: "change", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectWrite, ParamsSchema: closedFixtureSchema(nil),
-	})
-	require.NoError(t, err)
-
-	presenter := newControlledConsent()
-	activity := newRelayActivity(t)
-	relay := New(Options{
-		Log: logging.NewNop(), Store: &memoryStore{}, Tools: ctrl, Authority: authority, Version: "test",
-		Broker: actions.NewBroker(withSettingsApproval(presenter)), Recorder: actions.NewAgentRecorder(activity, nil),
-	})
-	relay.listenAddr = "127.0.0.1:0"
-	service, settingsCtx := testSettingsService(t, relay)
-	require.NoError(t, relay.loadConfig())
-	require.NoError(t, service.SetToolOverride(settingsCtx, Scope{}, toolName, ToolOverride{Enabled: new(true)}))
-	require.NoError(t, service.SetEnabled(settingsCtx, true))
-	t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
-	h := &harness{url: service.GetStatus().Endpoint, token: relayToken(relay), activity: activity}
-	session := h.connect(t, nil)
-
-	relay.mu.Lock()
-	revoked := relay.cfg.clone()
-	relay.mu.Unlock()
-	revoked.PluginEnabled[plugin] = false
-	events := make(chan AuditEvent, 16)
-	authority.SetAudit(func(event AuditEvent) {
-		if event.Tool == toolName && event.Outcome == "dispatched" {
-			// The relay admitted the call, but the native tools controller
-			// has not admitted it. Revoke synchronously at this boundary.
-			authority.UpdatePolicy(revoked)
-		}
-		events <- event
-	})
-	done := asyncRelayTool(t.Context(), session, &mcp.CallToolParams{Name: toolName})
-	shown := presenter.next(t)
-	shown.decide <- true
-
-	reply := receiveRelay(t, done)
-	text, failed := toolText(t, reply.result, reply.err)
-	require.True(t, failed)
-	require.Equal(t, toolAuthorizationExpired, text)
-	require.Zero(t, provider.calls.Load())
-	requireAgentActivity(t, h, sdkaction.OutcomeCancelled)
-	outcomes := auditOutcomes(t, events, shown.request.InvocationID, shown.request.SessionID)
-	require.Contains(t, outcomes, "cancelled")
-	require.NotContains(t, outcomes, "unknown")
 }
 
 func TestAgentResultRetiredAfterDispatchIsNotAnAuditedSuccess(t *testing.T) {
@@ -440,19 +513,19 @@ func TestAgentResultRetiredAfterDispatchIsNotAnAuditedSuccess(t *testing.T) {
 	entered, release := make(chan struct{}), make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })
 	defer unblock()
-	h.tools.mu.Lock()
-	h.tools.callHook = func(context.Context) error {
+	h.hub.mu.Lock()
+	h.hub.callHook = func(context.Context) error {
 		close(entered)
 		<-release // Return apparent success after retirement, ignoring cancellation.
 		return nil
 	}
-	h.tools.mu.Unlock()
+	h.hub.mu.Unlock()
 	events := captureRelayAudit(h.relay)
 	done := asyncRelayTool(t.Context(), session, changeToolCall("prod", agentTestInput))
 	shown := h.presenter.next(t)
 	shown.decide <- true
 	receiveRelay(t, entered)
-	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "prod", AccessBlocked))
+	require.NoError(t, h.service.SetConnectionAccess(h.settingsCtx, "kubernetes", "", "prod", actions.AccessBlocked))
 	unblock()
 	reply := receiveRelay(t, done)
 	text, failed := toolText(t, reply.result, reply.err)
@@ -466,26 +539,36 @@ func TestAgentResultRetiredAfterDispatchIsNotAnAuditedSuccess(t *testing.T) {
 	require.NotContains(t, outcomes, "succeeded")
 }
 
-func TestCustomToolTimeoutRecordsUnknownInActivityAndAudit(t *testing.T) {
-	h := newHarness(t)
-	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, changeToolName, ToolOverride{Enabled: new(true)}))
-	h.tools.mu.Lock()
-	h.tools.callResult = &sdktools.Result{Content: []sdktools.Content{{Text: "tool timed out"}}, IsError: true, ErrorCode: "TIMEOUT"}
-	h.tools.mu.Unlock()
-	session := h.connect(t, nil)
-	events := captureRelayAudit(h.relay)
-	done := asyncRelayTool(t.Context(), session, changeToolCall("prod", agentTestInput))
-	shown := h.presenter.next(t)
-	shown.decide <- true
+// An action that was dispatched and answered a timeout is of unknown outcome, in the record and in the audit, whether or not the error says so itself: an error that does not
+// is classified by its code (the surviving path), one that does is unknown before the code is read.
+func TestActionTimeoutRecordsUnknownInActivityAndAudit(t *testing.T) {
+	for name, failure := range map[string]error{
+		"an error that carries only the code TIMEOUT": resourcev2.NewError("TIMEOUT", "tool timed out"),
+		"an error that says the observation was lost": unobservedMutationError{resourcev2.NewError("TIMEOUT", "tool timed out")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, changeToolName, ToolOverride{Enabled: new(true)}))
+			h.hub.mu.Lock()
+			h.hub.callErr = failure
+			h.hub.mu.Unlock()
+			session := h.connect(t, nil)
+			events := captureRelayAudit(h.relay)
+			done := asyncRelayTool(t.Context(), session, changeToolCall("prod", agentTestInput))
+			shown := h.presenter.next(t)
+			shown.decide <- true
 
-	reply := receiveRelay(t, done)
-	require.NoError(t, reply.err)
-	require.True(t, reply.result.IsError)
-	record := requireAgentActivity(t, h, sdkaction.OutcomeUnknown)
-	require.Equal(t, "observation-lost", record.Task.UnknownReason)
-	outcomes := auditOutcomes(t, events, shown.request.InvocationID, shown.request.SessionID)
-	require.Contains(t, outcomes, "unknown")
-	require.NotContains(t, outcomes, "failed")
+			reply := receiveRelay(t, done)
+			require.NoError(t, reply.err)
+			require.True(t, reply.result.IsError)
+			require.Equal(t, 1, h.hub.callCount(), "the action was dispatched")
+			record := requireAgentActivity(t, h, sdkaction.OutcomeUnknown)
+			require.Equal(t, "observation-lost", record.Task.UnknownReason)
+			outcomes := auditOutcomes(t, events, shown.request.InvocationID, shown.request.SessionID)
+			require.Contains(t, outcomes, "unknown")
+			require.NotContains(t, outcomes, "failed")
+		})
+	}
 }
 
 type unobservedMutationError struct{ error }
@@ -555,12 +638,18 @@ func TestMutationUsesNativeDispatchAndReplyEvidence(t *testing.T) {
 		err     error
 		deny    bool
 		outcome sdkaction.Outcome
+		// text, when set, is exactly what the agent reads.
+		text string
 	}{
 		{name: "exact denial on the existing group record", deny: true, outcome: sdkaction.OutcomeDenied},
 		{name: "reset before dispatch", err: beforeReset, outcome: sdkaction.OutcomeFailed},
 		{name: "timeout before dispatch", err: beforeTimeout, outcome: sdkaction.OutcomeFailed},
 		{name: "denial before dispatch", err: beforeDenial, outcome: sdkaction.OutcomeDenied},
-		{name: "reset after dispatch without a reply", err: unobservedMutationError{reset}, outcome: sdkaction.OutcomeUnknown},
+		{
+			// The write may have happened: the agent is told to look before it asks again.
+			name: "reset after dispatch without a reply", err: unobservedMutationError{reset}, outcome: sdkaction.OutcomeUnknown,
+			text: mayBeDone,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t)
@@ -568,6 +657,7 @@ func TestMutationUsesNativeDispatchAndReplyEvidence(t *testing.T) {
 			h.relay.recorder = actions.NewAgentRecorder(h.activity, history)
 			controller, _ := generatedController(t)
 			service := &mutationReplyService{laneService: newLaneService(t, controller), err: tc.err, requests: make(chan resourcev2.MutationRequest, 1)}
+			h.relay.Catalog().Wait() // The fill reads the connections of a relay that listens.
 			h.relay.connections = &laneHTTPConnections{
 				fakeConnections: &fakeConnections{
 					Service: service, connections: map[string][]sdktypes.Connection{"fixture": {{ID: "route-a", Name: "Fixture"}}},
@@ -605,6 +695,9 @@ func TestMutationUsesNativeDispatchAndReplyEvidence(t *testing.T) {
 			text, failed := toolText(t, reply.result, reply.err)
 			require.True(t, failed)
 			require.NotContains(t, text, agentTestInput)
+			if tc.text != "" {
+				require.Equal(t, tc.text, text)
+			}
 			if !tc.deny {
 				received := receiveRelay(t, service.requests)
 				require.Equal(t, start.Request.Reference, received.Reference)
@@ -645,9 +738,7 @@ func TestConsentDecisionsCannotCrossMCPSessions(t *testing.T) {
 	reply := receiveRelay(t, next)
 	require.NoError(t, reply.err)
 	require.True(t, reply.result.IsError)
-	h.tools.mu.Lock()
-	defer h.tools.mu.Unlock()
-	require.Empty(t, h.tools.calls, "neither a retired reply nor a denied prompt can dispatch")
+	require.Zero(t, h.hub.callCount(), "neither a retired reply nor a denied prompt can dispatch")
 }
 
 func TestUnavailableAgentRecorderRejectsChangeBeforeConsent(t *testing.T) {
@@ -659,7 +750,62 @@ func TestUnavailableAgentRecorderRejectsChangeBeforeConsent(t *testing.T) {
 	require.True(t, failed)
 	require.Equal(t, "could not record the agent operation", text)
 	require.Empty(t, h.presenter.shown)
-	h.tools.mu.Lock()
-	defer h.tools.mu.Unlock()
-	require.Empty(t, h.tools.calls)
+	require.Zero(t, h.hub.callCount())
+}
+
+// "Ask me" that is saved while a change waits for the plugin's answer about access ends it, as nothing of it was sent and
+// nobody said yes to it. One whose write began goes on.
+func TestAskMeSavedBeforeAndAfterAWriteBegins(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		whileItIsAsked bool
+	}{
+		{name: "while the access is checked", whileItIsAsked: true},
+		{name: "while the action runs", whileItIsAsked: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			descriptor := groupChangeDescriptor()
+			descriptor.Scope = sdkaction.ScopeInstance
+			// A change that runs without a question where the person waived it.
+			descriptor.Effect, descriptor.Confirmation = sdkaction.EffectWrite, nil
+			descriptor.Availability = &sdkaction.Availability{Reason: "Declared.", Provider: &sdkaction.ProviderAccess{Operations: []string{"items:clean"}}}
+			var save func()
+			var armed *armedProvider
+			h, provider, _ := newNativeRelayHarnessWith(t, &generatedNativeSource{actions: true, actionDescriptors: []sdkaction.Descriptor{descriptor}}, nil,
+				func(p *lazyCatalogProvider) any {
+					armed = &armedProvider{lazyCatalogProvider: p, answer: func(resourcev2.ActionAccessRequest) resourcev2.ActionAccess {
+						if tc.whileItIsAsked {
+							save()
+						}
+						return resourcev2.ActionAccess{State: resourcev2.AccessAllowed}
+					}}
+					return armed
+				})
+			require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true), Confirm: new(false)}))
+			save = func() {
+				assert.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, groupActionName, ToolOverride{Enabled: new(true), Confirm: new(true)}))
+			}
+			var runs atomic.Int32
+			provider.actionHook = func(context.Context, resourcev2.ActionRequest) error {
+				runs.Add(1)
+				if !tc.whileItIsAsked {
+					save()
+				}
+				return nil
+			}
+			incarnation := "uid"
+			call, _ := groupInstanceActionCall(t, h, &incarnation)
+			reply := receiveRelay(t, asyncRelayTool(t.Context(), h.connect(t, nil), call))
+			text, failed := toolText(t, reply.result, reply.err)
+			require.Equal(t, tc.whileItIsAsked, failed, text)
+			require.Empty(t, h.presenter.shown)
+			if tc.whileItIsAsked {
+				require.Equal(t, toolAuthorizationExpired, text)
+				require.Zero(t, runs.Load(), "nothing was sent")
+				return
+			}
+			require.EqualValues(t, 1, runs.Load())
+			requireAgentActivity(t, h, sdkaction.OutcomeSucceeded)
+		})
+	}
 }

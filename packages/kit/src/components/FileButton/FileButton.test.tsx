@@ -2,7 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { FileButton } from './FileButton';
 
-const picker = (container: HTMLElement) => container.querySelector<HTMLInputElement>('input[type="file"]')!;
+const picker = (container: HTMLElement) =>
+  container.querySelector<HTMLInputElement>('input[type="file"]')!;
 
 const pick = (input: HTMLInputElement, files: File[]) => {
   Object.defineProperty(input, 'files', { configurable: true, value: files });

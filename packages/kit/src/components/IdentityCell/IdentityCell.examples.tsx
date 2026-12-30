@@ -5,6 +5,7 @@ import {
   KindTile,
   LinkProvider,
   type DataTableColumn,
+  type IdentityRef,
   type IdentityMark,
   type LinkHandler,
   type PageLinkTarget,
@@ -12,7 +13,9 @@ import {
 import styles from './IdentityCell.examples.module.css';
 
 const hrefOf = (target: PageLinkTarget) => {
-  const params = Object.entries<string>(target.params ?? {}).map(([key, value]) => `${key}=${value}`);
+  const params = Object.entries<string>(target.params ?? {}).map(
+    ([key, value]) => `${key}=${value}`,
+  );
   return `#/${target.page}${params.length === 0 ? '' : `?${params.join('&')}`}`;
 };
 
@@ -20,6 +23,7 @@ const hrefOf = (target: PageLinkTarget) => {
 const QUIET: LinkHandler = { hrefOf, onOpen: () => undefined };
 
 const TARGET: PageLinkTarget = { page: 'connections', params: { name: 'connection-a' } };
+const CONNECTION: IdentityRef = { visual: 'conn:acme/a', name: 'Connection A' };
 const PINNED: readonly IdentityMark[] = [{ icon: 'pin', label: 'Pinned' }];
 
 /** Just a name, on one line. */
@@ -36,11 +40,21 @@ export const WithLink = () => (
 export const WithDetail = () => <IdentityCell name="Connection A" detail="Platform · production" />;
 
 /** A `KindTile` of 16 px before the name. */
-export const WithKindTile = () => <IdentityCell lead={<KindTile icon="server" size={16} />} name="Connection A" detail="Platform · production" />;
+export const WithKindTile = () => (
+  <IdentityCell
+    lead={<KindTile icon="server" size={16} />}
+    name="Connection A"
+    detail="Platform · production"
+  />
+);
 
 /** An `Avatar` of 16 px, square, before the name. */
 export const WithAvatar = () => (
-  <IdentityCell lead={<Avatar name="Connection A" size={16} shape="square" icon="server" />} name="Connection A" detail="Platform · production" />
+  <IdentityCell
+    lead={<Avatar identity={CONNECTION} size={16} />}
+    name="Connection A"
+    detail="Platform · production"
+  />
 );
 
 /** A mark after the name: a glyph that says something about it. Its word is read by assistive technology and never drawn. */
@@ -51,7 +65,7 @@ export const LongNameClips = () => (
   <div className={styles.narrow}>
     <LinkProvider handler={QUIET}>
       <IdentityCell
-        lead={<Avatar name="Connection A" size={16} shape="square" icon="server" />}
+        lead={<Avatar identity={CONNECTION} size={16} />}
         name="A connection whose name is longer than the line it is given"
         to={TARGET}
         marks={PINNED}
@@ -61,11 +75,21 @@ export const LongNameClips = () => (
   </div>
 );
 
-type Entry = { readonly key: string; readonly name: string; readonly detail: string; readonly pinned: boolean };
+type Entry = {
+  readonly key: string;
+  readonly name: string;
+  readonly detail: string;
+  readonly pinned: boolean;
+};
 
 const ENTRIES: readonly Entry[] = [
   { key: 'a', name: 'Connection A', detail: 'Platform · production', pinned: true },
-  { key: 'b', name: 'A connection whose name is longer than its column can hold', detail: 'Platform · staging', pinned: true },
+  {
+    key: 'b',
+    name: 'A connection whose name is longer than its column can hold',
+    detail: 'Platform · staging',
+    pinned: true,
+  },
   { key: 'c', name: 'Connection C', detail: 'Other platform · development', pinned: false },
 ];
 
@@ -82,7 +106,9 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Entry>> = [
     text: (entry) => [{ text: entry.name }, { text: entry.detail, font: 'small' }],
     cell: (entry) => (
       <IdentityCell
-        lead={<Avatar name={entry.name} size={16} shape="square" icon="server" />}
+        lead={
+          <Avatar identity={{ visual: `conn:acme/${entry.name}`, name: entry.name }} size={16} />
+        }
         name={entry.name}
         to={{ page: 'connections', params: { name: entry.key } }}
         marks={entry.pinned ? PINNED : undefined}
@@ -96,6 +122,13 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Entry>> = [
 /** The cell of the identity column of a table of two-line rows: the lead and the marks are held in the column's widths, and the name takes what is left. */
 export const InTable = () => (
   <LinkProvider handler={QUIET}>
-    <DataTable label="Connections" rows={ENTRIES} getRowKey={getEntryKey} columns={COLUMNS} lines={2} maxHeight={200} />
+    <DataTable
+      label="Connections"
+      rows={ENTRIES}
+      getRowKey={getEntryKey}
+      columns={COLUMNS}
+      lines={2}
+      maxHeight={200}
+    />
   </LinkProvider>
 );

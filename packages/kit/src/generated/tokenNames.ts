@@ -74,6 +74,9 @@ export const RADIUS_ROLES = [
   'island',
 ] as const satisfies readonly RadiusRole[];
 
+export const DURATIONS = { 'short': 150, 'exit': 120, 'move': 240, 'pulse': 600 } as const;
+export const EASINGS = { 'standard': 'cubic-bezier(0.2, 0, 0, 1)' } as const;
+
 export type ColorRole =
   | 'bg-window'
   | 'bg-island'
@@ -215,6 +218,15 @@ export type ColorRole =
   | 'diff-removed-bg'
   | 'diff-added-fg'
   | 'diff-removed-fg'
+  | 'identity-ink'
+  | 'identity-blue'
+  | 'identity-purple'
+  | 'identity-teal'
+  | 'identity-pink'
+  | 'identity-neutral'
+  | 'identity-orange'
+  | 'identity-green'
+  | 'identity-red'
   | 'shadow-color';
 export const COLOR_ROLES = [
   'bg-window',
@@ -357,6 +369,15 @@ export const COLOR_ROLES = [
   'diff-removed-bg',
   'diff-added-fg',
   'diff-removed-fg',
+  'identity-ink',
+  'identity-blue',
+  'identity-purple',
+  'identity-teal',
+  'identity-pink',
+  'identity-neutral',
+  'identity-orange',
+  'identity-green',
+  'identity-red',
   'shadow-color',
 ] as const satisfies readonly ColorRole[];
 
@@ -387,7 +408,21 @@ export type TokenName =
   | '--ov-radius-popup'
   | '--ov-radius-island'
   | '--ov-control-height'
+  | '--ov-field-width-short'
+  | '--ov-field-width-normal'
+  | '--ov-field-width-wide'
+  | '--ov-indent-step'
+  | '--ov-disclosure-size'
+  | '--ov-indent-gap'
+  | '--ov-row-inset'
+  | '--ov-glyph-size'
+  | '--ov-settings-label-col'
+  | '--ov-settings-control-max'
+  | '--ov-page-pad'
   | '--ov-duration-short'
+  | '--ov-duration-exit'
+  | '--ov-duration-move'
+  | '--ov-duration-pulse'
   | '--ov-easing-standard'
   | '--ov-shadow-tooltip'
   | '--ov-shadow-popup'
@@ -536,13 +571,28 @@ export type TokenName =
   | '--ov-diff-removed-bg'
   | '--ov-diff-added-fg'
   | '--ov-diff-removed-fg'
+  | '--ov-identity-ink'
+  | '--ov-identity-blue'
+  | '--ov-identity-purple'
+  | '--ov-identity-teal'
+  | '--ov-identity-pink'
+  | '--ov-identity-neutral'
+  | '--ov-identity-orange'
+  | '--ov-identity-green'
+  | '--ov-identity-red'
   | '--ov-shadow-color'
+  | '--ov-border-rest'
   | '--ov-surface-backdrop'
   | '--ov-surface-chrome'
+  | '--ov-surface-chrome-cover'
   | '--ov-surface-content'
+  | '--ov-surface-content-cover'
   | '--ov-surface-menu'
+  | '--ov-surface-menu-cover'
   | '--ov-surface-sheet'
-  | '--ov-surface-sheet-raised';
+  | '--ov-surface-sheet-cover'
+  | '--ov-surface-sheet-raised'
+  | '--ov-surface-sheet-raised-cover';
 export const TOKEN_NAMES = [
   '--ov-font-ui',
   '--ov-font-code',
@@ -570,7 +620,21 @@ export const TOKEN_NAMES = [
   '--ov-radius-popup',
   '--ov-radius-island',
   '--ov-control-height',
+  '--ov-field-width-short',
+  '--ov-field-width-normal',
+  '--ov-field-width-wide',
+  '--ov-indent-step',
+  '--ov-disclosure-size',
+  '--ov-indent-gap',
+  '--ov-row-inset',
+  '--ov-glyph-size',
+  '--ov-settings-label-col',
+  '--ov-settings-control-max',
+  '--ov-page-pad',
   '--ov-duration-short',
+  '--ov-duration-exit',
+  '--ov-duration-move',
+  '--ov-duration-pulse',
   '--ov-easing-standard',
   '--ov-shadow-tooltip',
   '--ov-shadow-popup',
@@ -719,11 +783,26 @@ export const TOKEN_NAMES = [
   '--ov-diff-removed-bg',
   '--ov-diff-added-fg',
   '--ov-diff-removed-fg',
+  '--ov-identity-ink',
+  '--ov-identity-blue',
+  '--ov-identity-purple',
+  '--ov-identity-teal',
+  '--ov-identity-pink',
+  '--ov-identity-neutral',
+  '--ov-identity-orange',
+  '--ov-identity-green',
+  '--ov-identity-red',
   '--ov-shadow-color',
+  '--ov-border-rest',
   '--ov-surface-backdrop',
   '--ov-surface-chrome',
+  '--ov-surface-chrome-cover',
   '--ov-surface-content',
+  '--ov-surface-content-cover',
   '--ov-surface-menu',
+  '--ov-surface-menu-cover',
   '--ov-surface-sheet',
+  '--ov-surface-sheet-cover',
   '--ov-surface-sheet-raised',
+  '--ov-surface-sheet-raised-cover',
 ] as const satisfies readonly TokenName[];

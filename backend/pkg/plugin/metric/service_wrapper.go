@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/transportjson"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"go.opentelemetry.io/otel/attribute"
@@ -64,7 +65,7 @@ func (s *ServiceWrapper) Query(
 	var req metricsdk.QueryRequest
 	if err := transportjson.Decode(encoded, &req, pluginID, connectionID); err != nil {
 		_, end := startOp(ctx, "metric.Query",
-			attribute.String("plugin_id", pluginID), attribute.String("connection_id", connectionID))
+			attribute.String("plugin_id", pluginID), telemetryutil.ConnectionID(connectionID))
 		end(&err)
 		return nil, err
 	}
@@ -73,7 +74,7 @@ func (s *ServiceWrapper) Query(
 func (s *ServiceWrapper) QueryAll(ctx context.Context, connectionID, encoded string) (map[string]*metricsdk.QueryResponse, error) {
 	var req metricsdk.QueryRequest
 	if err := transportjson.Decode(encoded, &req, connectionID); err != nil {
-		_, end := startOp(ctx, "metric.QueryAll", attribute.String("connection_id", connectionID))
+		_, end := startOp(ctx, "metric.QueryAll", telemetryutil.ConnectionID(connectionID))
 		end(&err)
 		return nil, err
 	}
@@ -83,7 +84,7 @@ func (s *ServiceWrapper) Subscribe(ctx context.Context, pluginID, connectionID, 
 	var req SubscribeRequest
 	if err := transportjson.Decode(encoded, &req, pluginID, connectionID); err != nil {
 		_, end := startOp(ctx, "metric.Subscribe",
-			attribute.String("plugin_id", pluginID), attribute.String("connection_id", connectionID))
+			attribute.String("plugin_id", pluginID), telemetryutil.ConnectionID(connectionID))
 		end(&err)
 		return "", err
 	}

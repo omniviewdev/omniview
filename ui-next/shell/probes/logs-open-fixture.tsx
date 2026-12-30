@@ -16,9 +16,18 @@
 // What the page exposes: `window.__series` (a sample of the strip's text every 250 ms from the moment the producer starts: `[ms since then, text]`) and `window.__feed` (what the feed made so far, and when its producer spoke).
 import '@omniviewdev/kit/styles.css';
 import '../../global.css';
-import { MenuHost, ThemeProvider, type LogFeed, type LogFeedBatch, type LogFeedLine, type LogFeedSnapshot, type LogFeedStats } from '@omniviewdev/kit';
+import {
+  ThemeProvider,
+  type LogFeed,
+  type LogFeedBatch,
+  type LogFeedLine,
+  type LogFeedSnapshot,
+  type LogFeedStats,
+} from '@omniviewdev/kit';
 import { createRoot } from 'react-dom/client';
 import { LogSession } from '../panel/logs/LogSession';
+import { BodyFrame } from '../panel/testing';
+import { addListener, tellAll } from '../../listen';
 
 const params = new URLSearchParams(window.location.search);
 const RATE = Number(params.get('rate') ?? 5);
@@ -34,13 +43,28 @@ const SILENT_TIMEOUT_MS = 3000;
 const START_AFTER_MS = 600;
 
 /** What the producer made so far: `markerAt` and `liveFrom` are on the clock of the series (ms since the producer started). */
-type Made = { replayed: number; live: number; afterMarker: number; markerAt: number | undefined; liveFrom: number | undefined };
+type Made = {
+  replayed: number;
+  live: number;
+  afterMarker: number;
+  markerAt: number | undefined;
+  liveFrom: number | undefined;
+};
 
 /** The feed: what the runtime's stream is to the view (a consumer-paced `read`, one wake-up between two reads, a count of live lines), over the replay and the live lines of this page. */
-function makeFeed(): LogFeed & { readonly made: Made; readonly start: (startedAt: number) => void } {
+function makeFeed(): LogFeed & {
+  readonly made: Made;
+  readonly start: (startedAt: number) => void;
+} {
   const held: LogFeedLine[] = [];
   const listeners = new Set<() => void>();
-  const made: Made = { replayed: 0, live: 0, afterMarker: 0, markerAt: undefined, liveFrom: undefined };
+  const made: Made = {
+    replayed: 0,
+    live: 0,
+    afterMarker: 0,
+    markerAt: undefined,
+    liveFrom: undefined,
+  };
   let seq = 0;
   let received = 0;
   let liveLines = 0;
@@ -48,9 +72,7 @@ function makeFeed(): LogFeed & { readonly made: Made; readonly start: (startedAt
   let marked = CONTROL === 'no-wait';
   let status: LogFeedSnapshot = { state: 'streaming', paused: false, cause: undefined };
   const wake = (): void => {
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   const accept = (lines: LogFeedLine[], replay: boolean): void => {
@@ -66,7 +88,13 @@ function makeFeed(): LogFeed & { readonly made: Made; readonly start: (startedAt
 
   const line = (text: string, written: number): LogFeedLine => {
     seq += 1;
-    return { seq, source: 'worker/app', timestamp: new Date(written).toISOString(), text, level: undefined };
+    return {
+      seq,
+      source: 'worker/app',
+      timestamp: new Date(written).toISOString(),
+      text,
+      level: undefined,
+    };
   };
 
   const start = (startedAt: number): void => {
@@ -84,7 +112,9 @@ function makeFeed(): LogFeed & { readonly made: Made; readonly start: (startedAt
     const replay = setInterval(() => {
       const lines: LogFeedLine[] = [];
       for (let index = 0; index < BATCH && delivered < REPLAY; index += 1, delivered += 1) {
-        lines.push(line(`replayed line ${delivered + 1}`, opened - 1000 - (REPLAY - 1 - delivered) * 200));
+        lines.push(
+          line(`replayed line ${delivered + 1}`, opened - 1000 - (REPLAY - 1 - delivered) * 200),
+        );
       }
 
       made.replayed += lines.length;
@@ -119,18 +149,18 @@ function makeFeed(): LogFeed & { readonly made: Made; readonly start: (startedAt
   return {
     made,
     start,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     getSnapshot: () => status,
     read: (max): LogFeedBatch => {
       const lines = held.splice(0, max);
       return { lines, dropped: 0, held: held.length };
     },
-    stats: (): LogFeedStats => ({ received, dropped: 0, held: held.length, live: marked ? liveLines : undefined }),
+    stats: (): LogFeedStats => ({
+      received,
+      dropped: 0,
+      held: held.length,
+      live: marked ? liveLines : undefined,
+    }),
     pause: () => {
       status = { ...status, state: 'paused', paused: true };
     },
@@ -149,9 +179,9 @@ Reflect.set(window, '__series', series);
 createRoot(document.getElementById('root')!).render(
   <ThemeProvider>
     <div data-fixture="body">
-      <MenuHost>
+      <BodyFrame>
         <LogSession label="source · app" feed={feed} session="open" title="app" />
-      </MenuHost>
+      </BodyFrame>
     </div>
   </ThemeProvider>,
 );
@@ -160,7 +190,11 @@ setTimeout(() => {
   const opened = performance.now();
   feed.start(opened);
   setInterval(() => {
-    const text = document.querySelector('[role="group"][aria-label="Session status"] > span[aria-live]')?.textContent ?? '';
+    // The numbers of the log, where the status bar has them: the state, the lines, the rate.
+    const text = [...document.querySelectorAll('[data-ov-part="log-numbers"] > span')]
+      .slice(1)
+      .map((one) => one.textContent)
+      .join(' · ');
     series.push([Math.round(performance.now() - opened), text]);
   }, 250);
 }, START_AFTER_MS);

@@ -1,4 +1,12 @@
-import { BrandMark, ChoiceCards, EmptyState, SearchField, isIconName, type ChoiceCardGroup, type ChoiceCardOption } from '@omniviewdev/kit';
+import {
+  BrandMark,
+  ChoiceCards,
+  EmptyState,
+  SearchField,
+  isIconName,
+  type ChoiceCardGroup,
+  type ChoiceCardOption,
+} from '@omniviewdev/kit';
 import { brandOf } from './core/brands';
 import { groupsOf, type Card } from './core/gallery';
 import { GALLERY } from './core/words';
@@ -21,16 +29,54 @@ type GalleryProps = {
 export function Gallery({ cards, query, onQuery, value, onValue, onGo }: GalleryProps) {
   const marks = useMarks();
   const optionOf = (card: Card): ChoiceCardOption => {
-    const own = { value: card.value, title: card.title, description: card.description, disabledReason: card.unavailable };
+    const own = {
+      value: card.value,
+      title: card.title,
+      description: card.description,
+      disabledReason: card.unavailable,
+    };
     if (card.kind !== undefined) {
-      return { ...own, lead: <BrandMark brand={brandOf(card.kind.id)} icon={card.tile.icon} tone={card.tile.tone} size={24} /> };
+      return {
+        ...own,
+        lead: (
+          <BrandMark
+            brand={brandOf(card.kind.id)}
+            icon={card.tile.icon}
+            tone={card.tile.tone}
+            size={24}
+          />
+        ),
+      };
     }
 
+    // A type or an issuer of a plugin that is one brand's product (its manifest's icon names the brand) is drawn by the brand's mark, ahead of the glyph the type or the issuer declares.
     const mark = marks.get(card.owner) ?? NO_MARK;
-    return { ...own, visual: isIconName(card.declaredIcon) ? { icon: card.declaredIcon, tone: card.tile.tone } : { icon: mark.icon, tone: mark.tone, image: mark.image, brand: mark.brand } };
+    if (mark.brand !== undefined) {
+      return {
+        ...own,
+        visual: {
+          icon: isIconName(card.declaredIcon) ? card.declaredIcon : mark.icon,
+          tone: card.tile.tone,
+          brand: mark.brand,
+        },
+      };
+    }
+
+    return {
+      ...own,
+      visual: isIconName(card.declaredIcon)
+        ? { icon: card.declaredIcon, tone: card.tile.tone }
+        : { icon: mark.icon, tone: mark.tone, image: mark.image },
+    };
   };
 
-  const groups: ChoiceCardGroup[] = groupsOf(cards, query).map((group) => ({ id: group.id, title: group.title, meta: `${group.cards.length}`, visual: group.tile, options: group.cards.map(optionOf) }));
+  const groups: ChoiceCardGroup[] = groupsOf(cards, query).map((group) => ({
+    id: group.id,
+    title: group.title,
+    meta: `${group.cards.length}`,
+    visual: group.tile,
+    options: group.cards.map(optionOf),
+  }));
 
   return (
     <>
@@ -38,7 +84,13 @@ export function Gallery({ cards, query, onQuery, value, onValue, onGo }: Gallery
       {groups.length === 0 ? (
         <EmptyState icon="search" title={GALLERY.none.title} hint={GALLERY.none.hint} />
       ) : (
-        <ChoiceCards label={GALLERY.label} groups={groups} value={value} onValueChange={onValue} onActivate={onGo} />
+        <ChoiceCards
+          label={GALLERY.label}
+          groups={groups}
+          value={value}
+          onValueChange={onValue}
+          onActivate={onGo}
+        />
       )}
     </>
   );

@@ -56,6 +56,7 @@
   /* ---- connections ---- */
   .edge {
     --_ink: var(--_mark-ink, var(--ov-graph-edge));
+    --_ground: var(--_graph-ground, var(--ov-graph-canvas));
 
     pointer-events: none;
   }
@@ -71,8 +72,34 @@
     stroke-width: 1.25;
   }
 
+  /* A reference or placement line at rest, so that it reads as background to the spine. It stays solid, which tells it from a weak line. It fades its own ink into the ground: the weak ink is no use for this, as in the
+     high-contrast themes it is the strongest ink there is. */
+  .edge[data-ov-quiet='true'] .line {
+    stroke-width: 1;
+  }
+
+  /* A muted line is faded as a whole already. */
+  .edge[data-ov-quiet='true']:not([data-ov-muted='true']) :is(.line, .arrow) {
+    opacity: var(--_quiet, 0.72);
+  }
+
+  :global(:is([data-ov-theme='high-contrast-dark'], [data-ov-theme='high-contrast-light'])) .edge {
+    --_quiet: 1;
+  }
+
+  @media (prefers-contrast: more), (forced-colors: active) {
+    .edge {
+      --_quiet: 1;
+    }
+  }
+
   .arrow {
     fill: var(--_ink);
+  }
+
+  /* Overview keeps just the spine. A mark, highlight or keyboard ring still wins. */
+  :where([data-ov-zoom='overview']) .edge[data-ov-spine] .line {
+    stroke-width: 1;
   }
 
   /* A weak connection is dashed in the ink of its own role. The rules below it win, so that a state or a mark that has a line style of its own keeps it. */
@@ -107,6 +134,27 @@
     stroke-width: 2.25;
     stroke-dasharray: 1.5 4;
     stroke-linecap: round;
+  }
+
+  /* The two ends of an equivalent pair are one thing seen from two places, so the line is double: it is drawn wide, in its ink and its dashes, and its core in the colour of the canvas is drawn down the middle.
+     What is left is a rail on each side, as thick as the line would be on its own (a line that is selected, hovered or picked has thicker rails). */
+  .core {
+    fill: none;
+    stroke: var(--_ground);
+    stroke-width: 1.5;
+  }
+
+  .edge[data-ov-equivalent] .line {
+    stroke-width: 4;
+  }
+
+  .edge[data-ov-equivalent]:is(
+      [data-ov-selected='true'],
+      [data-ov-hovered='true'],
+      [data-ov-picked='true']
+    )
+    .line {
+    stroke-width: 5.5;
   }
 
   /* A line that touches the selected node. */
@@ -293,19 +341,41 @@
     fill: var(--ov-status-attention);
   }
 
-  .glyph path[data-ov-fill='warning-mark'] {
-    fill: var(--ov-icon-warning-mark);
+  .glyph path[data-ov-stroke='success'] {
+    stroke: var(--ov-status-healthy);
+  }
+
+  .glyph path[data-ov-stroke='error'] {
+    stroke: var(--ov-status-error);
+  }
+
+  .glyph path[data-ov-stroke='info'] {
+    stroke: var(--ov-status-info);
+  }
+
+  .glyph path[data-ov-stroke='warning'] {
+    stroke: var(--ov-status-attention);
+  }
+
+  .glyph path[data-ov-stroke='warning-mark'] {
+    stroke: var(--ov-icon-warning-mark);
   }
 
   .glyph path[data-ov-stroke='chevron'] {
     stroke: var(--ov-icon-chevron);
   }
 
-  .glyph path[data-ov-stroke='success'] {
+  .glyph path[data-ov-stroke='run'] {
     stroke: var(--ov-status-running);
   }
 
-  .node:is([data-ov-state='removed'], [data-ov-state='unknown'], [data-ov-state='unavailable'], [data-ov-state='group']) .body {
+  .node:is(
+      [data-ov-state='removed'],
+      [data-ov-state='unknown'],
+      [data-ov-state='unavailable'],
+      [data-ov-state='group']
+    )
+    .body {
     fill: var(--_ground);
     stroke: var(--ov-graph-edge);
   }
@@ -343,6 +413,39 @@
   .node[data-ov-state='unknown'] .label,
   .node[data-ov-state='unavailable'] .label {
     fill: var(--ov-fg-muted);
+  }
+
+  /* A flow dot keeps its round footprint in overview, with the same status ink as an HTML card. */
+  .node[data-ov-form='dot'] {
+    --_dot-ink: var(--_hue);
+  }
+
+  .node[data-ov-form='dot']:is(
+      [data-ov-state='removed'],
+      [data-ov-state='unknown'],
+      [data-ov-state='unavailable']
+    ) {
+    --_dot-ink: var(--ov-graph-edge);
+  }
+
+  .node[data-ov-form='dot'][data-ov-activity='progress'] {
+    --_dot-ink: var(--ov-status-progress);
+  }
+
+  .node[data-ov-form='dot'][data-ov-activity='healthy'] {
+    --_dot-ink: var(--ov-status-healthy);
+  }
+
+  .node[data-ov-form='dot'][data-ov-activity='attention'] {
+    --_dot-ink: var(--ov-status-attention);
+  }
+
+  .node[data-ov-form='dot'][data-ov-activity='error'] {
+    --_dot-ink: var(--ov-status-error);
+  }
+
+  [data-ov-zoom='overview'] .node[data-ov-form='dot'] .body {
+    fill: var(--_dot-ink);
   }
 
   /* ---- rings round a node: the centre's second ring, the mark of a comparison, the selection and the keyboard focus ---- */
@@ -437,6 +540,10 @@
   }
 
   /* ---- the "+N" pill ---- */
+  [data-ov-zoom='compact'] .node[data-ov-form='dot'] .pill {
+    display: none;
+  }
+
   .pillBg {
     fill: var(--ov-bg-popup);
     stroke: var(--ov-graph-edge-weak);
@@ -502,5 +609,22 @@
     font-size: var(--ov-fs-12);
     text-anchor: middle;
     dominant-baseline: central;
+  }
+
+  /* SVG paint is not replaced by forced colours, so a dark theme's ink and halo would stay on the system's canvas. */
+  @media (forced-colors: active) {
+    .ringLabel,
+    .label,
+    .node[data-ov-state] .label,
+    .edgeLabel,
+    .edgeLabel[data-ov-selected],
+    .edgeLabel[data-ov-hovered],
+    .edgeLabel[data-ov-picked] {
+      --_system-ink: CanvasText;
+      --_system-ground: Canvas;
+
+      fill: var(--_system-ink);
+      stroke: var(--_system-ground);
+    }
   }
 }

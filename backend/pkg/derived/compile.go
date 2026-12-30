@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
 // Compiled-rule bounds (ported from the runtime compiler, widened for "*" and
@@ -34,7 +36,7 @@ const (
 type assetRef struct {
 	id   string
 	url  string
-	mode Mode
+	mode visuals.Mode
 }
 
 // crule is a compiled rule. Rules that did not change keep their object across
@@ -47,14 +49,16 @@ type crule struct {
 	propagate bool
 	icon      string
 	asset     *assetRef
-	tone      Tone
+	tone      visuals.Tone
 	identity  string
 	preds     []pred
-	source    *Rule
+	source    *visuals.Rule
 	pack      string
 	sig       string
 	// stamp marks a rule visited in one match pass (engine lock held).
 	stamp uint64
+	// byChartName: the rule goes by nothing but the name of a chart, which proves nothing (logoOf).
+	byChartName bool
 }
 
 func (r *crule) hasIcon() bool { return r.icon != "" || r.asset != nil }
@@ -96,8 +100,8 @@ func (r fieldRef) read(source facts) (Value, bool) {
 
 type pred struct {
 	ref    fieldRef
-	op     Op
-	values []Scalar
+	op     visuals.Op
+	values []visuals.Scalar
 }
 
 func (p *pred) test(source facts) bool {
@@ -105,13 +109,13 @@ func (p *pred) test(source facts) bool {
 	if !ok {
 		return false
 	}
-	if p.op == OpPresent {
+	if p.op == visuals.OpPresent {
 		return true
 	}
 	switch value.kind {
 	case valueStrings:
 		for _, item := range value.list {
-			if slices.Contains(p.values, StringScalar(item)) {
+			if slices.Contains(p.values, visuals.StringScalar(item)) {
 				return true
 			}
 		}
@@ -122,17 +126,17 @@ func (p *pred) test(source facts) bool {
 	return false
 }
 
-func scalarOf(value Value) Scalar {
+func scalarOf(value Value) visuals.Scalar {
 	switch value.kind {
 	case valueString:
-		return StringScalar(value.text)
+		return visuals.StringScalar(value.text)
 	case valueBool:
-		return BoolScalar(value.num != 0)
+		return visuals.BoolScalar(value.num != 0)
 	case valueNumber:
-		return NumberScalar(value.num)
+		return visuals.NumberScalar(value.num)
 	case valueStrings, valueStringMap:
 	}
-	var unset Scalar
+	var unset visuals.Scalar
 	return unset
 }
 
@@ -147,7 +151,7 @@ func (r *crule) test(source facts) bool {
 
 type anchor struct {
 	ref    fieldRef
-	values map[Scalar][]*crule
+	values map[visuals.Scalar][]*crule
 }
 
 // bucket holds the rules of one target pattern and part category. Rules with an
@@ -177,7 +181,7 @@ func (b *bucket) match(source facts, pass uint64, visit *classifier) {
 		switch value.kind {
 		case valueStrings:
 			for _, item := range value.list {
-				b.visit(index.values[StringScalar(item)], source, pass, visit)
+				b.visit(index.values[visuals.StringScalar(item)], source, pass, visit)
 			}
 		case valueString, valueBool, valueNumber:
 			b.visit(index.values[scalarOf(value)], source, pass, visit)
@@ -221,7 +225,7 @@ func newRuleset() *ruleset {
 // compiledRule is the input of compileRules: a validated rule, its pack and its
 // resolved asset.
 type compiledRule struct {
-	rule  *Rule
+	rule  *visuals.Rule
 	pack  string
 	asset *assetRef
 }
@@ -233,7 +237,7 @@ func compileRules(inputs []compiledRule, level tier, previous *ruleset) (*rulese
 	var issues []compileIssue
 	for _, input := range inputs {
 		rule := input.rule
-		if !rule.enabled() {
+		if !rule.IsEnabled() {
 			continue
 		}
 		compiled := buildRule(input, level)
@@ -258,7 +262,7 @@ func (b *bucket) add(rule *crule) string {
 	var best *pred
 	for i := range rule.preds {
 		p := &rule.preds[i]
-		if p.op != OpPresent && (best == nil || len(p.values) < len(best.values)) {
+		if p.op != visuals.OpPresent && (best == nil || len(p.values) < len(best.values)) {
 			best = p
 		}
 	}
@@ -296,12 +300,12 @@ func (b *bucket) anchorFor(p *pred) *anchor {
 			return index
 		}
 	}
-	index := &anchor{ref: p.ref, values: map[Scalar][]*crule{}}
+	index := &anchor{ref: p.ref, values: map[visuals.Scalar][]*crule{}}
 	b.anchors = append(b.anchors, index)
 	return index
 }
 
-func bucketOf(set *ruleset, rule *Rule) *bucket {
+func bucketOf(set *ruleset, rule *visuals.Rule) *bucket {
 	var table map[bucketKey]*bucket
 	var key bucketKey
 	switch {
@@ -360,24 +364,25 @@ func buildRule(input compiledRule, level tier) *crule {
 		preds[i] = predOf(&rule.When[i])
 	}
 	out := &crule{id: rule.ID, order: rule.Order, spec: spec, tier: level, propagate: propagate, icon: rule.Style.Icon, asset: input.asset,
-		tone: rule.Style.Tone, identity: rule.Style.Identity, preds: preds, source: rule, pack: input.pack, sig: "", stamp: 0}
+		tone: rule.Style.Tone, identity: rule.Style.Identity, preds: preds, source: rule, pack: input.pack, sig: "", stamp: 0,
+		byChartName: level == tierPack && len(preds) != 0 && !slices.ContainsFunc(preds, func(p pred) bool { return p.ref.field != chartFact })}
 	out.sig = signature(out)
 	return out
 }
 
 // predOf compiles one selector; the values of in are kept once each.
-func predOf(selector *Selector) pred {
-	var values []Scalar
+func predOf(selector *visuals.Selector) pred {
+	var values []visuals.Scalar
 	switch selector.Op {
-	case OpEq:
-		values = []Scalar{*selector.Value}
-	case OpIn:
+	case visuals.OpEq:
+		values = []visuals.Scalar{*selector.Value}
+	case visuals.OpIn:
 		for _, value := range selector.Values {
 			if !slices.Contains(values, value) {
 				values = append(values, value)
 			}
 		}
-	case OpPresent:
+	case visuals.OpPresent:
 		// Presence compares no value.
 	}
 	return pred{ref: fieldRef{field: selector.Field, key: selector.Key, keyed: selector.Key != ""}, op: selector.Op, values: values}
@@ -415,9 +420,9 @@ func signature(rule *crule) string {
 		b.WriteString(string(p.op))
 		for _, value := range p.values {
 			b.WriteByte(0)
-			b.WriteByte(byte(value.kind))
-			b.WriteString(value.text)
-			b.WriteString(strconv.FormatFloat(value.num, 'g', -1, 64))
+			b.WriteByte(byte(value.Kind()))
+			b.WriteString(value.Text())
+			b.WriteString(strconv.FormatFloat(value.Number(), 'g', -1, 64))
 		}
 	}
 	return b.String()

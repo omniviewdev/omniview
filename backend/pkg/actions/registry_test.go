@@ -23,7 +23,19 @@ const (
 
 type registryTestProvider struct {
 	calls atomic.Int64
-	list  func(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error)
+	// catalogs counts the catalog reads, and onCatalog runs in each.
+	catalogs  atomic.Int64
+	onCatalog func()
+	list      func(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error)
+	catalog   resourcev2.Catalog
+}
+
+func (p *registryTestProvider) Catalog(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	p.catalogs.Add(1)
+	if p.onCatalog != nil {
+		p.onCatalog()
+	}
+	return p.catalog, nil
 }
 
 func (p *registryTestProvider) GetActions(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]sdkaction.Descriptor, error) {
@@ -36,6 +48,18 @@ func (*registryTestProvider) Action(context.Context, resourcev2.ActionRequest) (
 }
 
 func (*registryTestProvider) StreamAction(context.Context, resourcev2.ActionRequest, chan<- sdkaction.Event[resourcev2.Value, resourcev2.ResourceOperationError, resourcev2.ActivityPresentation]) error {
+	panic("registry dispatched a streaming action")
+}
+
+func (*registryTestProvider) Features(context.Context) (resourcev2.FeatureSet, error) {
+	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeaturePreparedActions, resourcev2.FeatureStreamingActions}}, nil
+}
+
+func (*registryTestProvider) ActionPrepared(context.Context, resourcev2.ActionRequest, resourcev2.ResourceType) (resourcev2.Value, error) {
+	panic("registry dispatched a finite action")
+}
+
+func (*registryTestProvider) StreamActionPrepared(context.Context, resourcev2.ActionRequest, resourcev2.ResourceType, chan<- actionStreamEvent) error {
 	panic("registry dispatched a streaming action")
 }
 
@@ -101,6 +125,7 @@ func newRegistryFixture(t testing.TB, types, actions int) *registryFixture {
 			Presentation: &sdkaction.Presentation{Agent: new(false)},
 		})
 	}
+	f.p.catalog = f.catalog.Resource
 	f.load = func(context.Context, string) (Catalog, error) { return f.catalog, nil }
 	f.p.list = func(context.Context, resourcev2.AccessRoute, string) ([]sdkaction.Descriptor, error) {
 		return f.list, nil
@@ -134,6 +159,22 @@ func (f *registryFixture) request() resourcev2.ActionRequest {
 		},
 		Input: resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"name": {Kind: "string", String: "example"}}},
 	}
+}
+
+// A cached catalog owns the search metadata and the presentation of its types: a change to what a caller holds never reaches it.
+func TestACachedCatalogOwnsSearchMetadataAndPresentation(t *testing.T) {
+	declared := resourcev2.ResourceType{
+		Type: "t", ShortNames: []string{"po"}, Categories: []string{"all"}, Keywords: []string{"pod"},
+		Presentation: &resourcev2.TypePresentation{StatusField: resourcev2.FieldPath{"status", "phase"}},
+	}
+	owned := ownResourceType(declared)
+	owned.ShortNames[0], owned.Categories[0], owned.Keywords[0] = "x", "x", "x"
+	owned.Presentation.StatusField[0] = "x"
+
+	require.Equal(t, []string{"po"}, declared.ShortNames)
+	require.Equal(t, []string{"all"}, declared.Categories)
+	require.Equal(t, []string{"pod"}, declared.Keywords)
+	require.Equal(t, resourcev2.FieldPath{"status", "phase"}, declared.Presentation.StatusField)
 }
 
 func TestRegistryOwnsObservationsAndPlan(t *testing.T) {
@@ -904,7 +945,8 @@ func TestRegistryWarmsExecutionFeaturesOnlyForNormalDiscovery(t *testing.T) {
 	r := NewRegistry()
 	_, err := r.List(ctx, retained, registryTestPlugin, input.Route, input.TypeTarget.Type)
 	require.NoError(t, err)
-	require.Zero(t, provider.negotiations.Load())
+	// A retained listing negotiates to leave out what cannot run, and keeps none of it for a run.
+	require.EqualValues(t, 1, provider.negotiations.Load())
 
 	_, err = r.List(ctx, source, registryTestPlugin, input.Route, input.TypeTarget.Type)
 	require.NoError(t, err)
@@ -912,15 +954,13 @@ func TestRegistryWarmsExecutionFeaturesOnlyForNormalDiscovery(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, initial.PreparedActions)
 	require.True(t, initial.ActionCancellation)
-	require.EqualValues(t, 1, provider.negotiations.Load())
+	require.EqualValues(t, 2, provider.negotiations.Load())
 
 	initial.Invalidate()
 	provider.features = resourcev2.FeatureSet{}
-	next, err := r.Resolve(ctx, source, registryTestPlugin, input, nil)
-	require.NoError(t, err)
-	require.False(t, next.PreparedActions)
-	require.False(t, next.ActionCancellation)
-	require.EqualValues(t, 2, provider.negotiations.Load())
+	_, err = r.Resolve(ctx, source, registryTestPlugin, input, nil)
+	require.Equal(t, "UNSUPPORTED", resourcev2.ErrorCode(err), "the new catalog's plugin stated no prepared dispatch")
+	require.EqualValues(t, 3, provider.negotiations.Load())
 }
 
 func TestRegistryRequiresNegotiatedStreamingSupport(t *testing.T) {
@@ -949,6 +989,17 @@ func TestRegistryRequiresNegotiatedStreamingSupport(t *testing.T) {
 	require.True(t, plan.Request.ExpectedDescriptor.Streaming)
 }
 
+// preparedList is a catalog of descriptors of a plugin that stated prepared dispatch.
+type preparedList struct{ localActionCatalog }
+
+func (preparedList) Features(context.Context) (resourcev2.FeatureSet, error) {
+	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeaturePreparedActions}}, nil
+}
+
+func (preparedList) ActionPrepared(context.Context, resourcev2.ActionRequest, resourcev2.ResourceType) (resourcev2.Value, error) {
+	panic("registry dispatched a finite action")
+}
+
 func TestRegistryDiscoveryCannotWarmExecutionOrReplaceOtherOwners(t *testing.T) {
 	ctx := t.Context()
 	fixture := newRegistryFixture(t, 1, 1)
@@ -959,7 +1010,7 @@ func TestRegistryDiscoveryCannotWarmExecutionOrReplaceOtherOwners(t *testing.T) 
 	retained.Discovery = true
 	retainedList := localActionCatalog{fixture.list[0].Clone()}
 	retainedList[0].Label = "retained view"
-	retained.Provider = retainedList
+	retained.Provider = preparedList{retainedList}
 	retained.Load = func(context.Context, string) (Catalog, error) {
 		catalog := fixture.catalog
 		catalog.Authorities = nil
@@ -1070,7 +1121,8 @@ func TestRegistryListRefreshesChangedPinsAndStaysWarm(t *testing.T) {
 	require.Equal(t, "New declaration", list[1].Label)
 	require.EqualValues(t, 3, fixture.p.calls.Load())
 
-	// A late reset for the older declaration cannot evict the replacement.
+	// A late reset of the older declaration is a reset all the same: it retires the route's evidence, so the replacement is
+	// read again, once, and keeps the route's catalog.
 	old.Invalidate()
 	for range 3 {
 		list, err = r.List(ctx, source, registryTestPlugin, input.Route, typ)
@@ -1078,7 +1130,7 @@ func TestRegistryListRefreshesChangedPinsAndStaysWarm(t *testing.T) {
 		require.Equal(t, "New declaration", list[1].Label)
 	}
 	require.EqualValues(t, 2, fixture.loads.Load(), "only the original load and the uncached retained discovery read the route")
-	require.EqualValues(t, 3, fixture.p.calls.Load())
+	require.EqualValues(t, 4, fixture.p.calls.Load())
 }
 
 func TestRegistryListDoesNotReturnPinsRetiredDuringVerification(t *testing.T) {
@@ -1128,7 +1180,7 @@ func TestRegistryListDoesNotReturnPinsRetiredDuringVerification(t *testing.T) {
 	})
 }
 
-func TestRegistryLateDiscoveryCannotReplaceNewDescriptorEvidence(t *testing.T) {
+func TestRegistryLateDiscoveryThatDiffersEndsBothAnswers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx := t.Context()
 		fixture := newRegistryFixture(t, 1, 1)
@@ -1159,7 +1211,12 @@ func TestRegistryLateDiscoveryCannotReplaceNewDescriptorEvidence(t *testing.T) {
 		release()
 		require.Equal(t, actionResetRequired, resourcev2.ErrorCode(<-late))
 
+		// Nothing says which of the two answers is the newer: what rests on the other is observed and approved again.
 		input.ExpectedDescriptor = &descriptors[0]
+		_, err = r.Resolve(WithActionObservation(ctx, observed), source, registryTestPlugin, input, nil)
+		require.Equal(t, actionResetRequired, resourcev2.ErrorCode(err))
+		_, observed, err = r.list(ctx, retained, registryTestPlugin, input.Route, input.TypeTarget.Type)
+		require.NoError(t, err)
 		plan, err := r.Resolve(WithActionObservation(ctx, observed), source, registryTestPlugin, input, nil)
 		require.NoError(t, err)
 		require.Equal(t, "Current advertisement", plan.Request.ExpectedDescriptor.Label)
@@ -1287,4 +1344,24 @@ func BenchmarkCatalogAdmit(b *testing.B) {
 			b.ReportMetric(float64(fixture.p.calls.Load())/float64(b.N), "action-catalogs/op")
 		})
 	}
+}
+
+// A warm lookup of a type's action does not read every type of the catalog: only a question about it says the type's name, and only then does it matter whether another type is shown under it.
+func TestAWarmLookupDoesNotReadEveryTypeOfTheCatalog(t *testing.T) {
+	warm := func(types int) float64 {
+		fixture := newRegistryFixture(t, types, 1)
+		input, source := fixture.request(), fixture.source(t.Context())
+		r := NewRegistry()
+		now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+		r.now = func() time.Time { return now }
+		_, err := r.Resolve(t.Context(), source, registryTestPlugin, input, nil)
+		require.NoError(t, err)
+		return testing.AllocsPerRun(20, func() {
+			_, err = r.Resolve(t.Context(), source, registryTestPlugin, input, nil)
+			require.NoError(t, err)
+		})
+	}
+
+	// What a lookup allocates is a count of its work that no load on the machine changes.
+	require.InDelta(t, warm(4), warm(256), 100, "a lookup among 256 types does the work of a lookup among 4")
 }

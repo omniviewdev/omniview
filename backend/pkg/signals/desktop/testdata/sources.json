@@ -1,0 +1,33 @@
+{
+  "sources": [
+    {
+      "id": "main",
+      "kind": "",
+      "label": "Main",
+      "labels": [],
+      "default": false,
+      "state": "streaming",
+      "waitingReason": "",
+      "failureCode": "",
+      "failureMessage": "",
+      "endedMessage": "",
+      "selected": true,
+      "pinned": false
+    }
+  ],
+  "next": "more",
+  "revision": 4,
+  "total": 2,
+  "facets": [
+    {
+      "key": "part",
+      "values": [
+        {
+          "value": "main",
+          "count": 2
+        }
+      ],
+      "more": true
+    }
+  ]
+}

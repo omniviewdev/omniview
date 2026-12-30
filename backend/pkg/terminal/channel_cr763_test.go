@@ -18,10 +18,13 @@ import (
 // reads it while the input waits: the terminal ends, the kill wakes the write, and the stream is told how it ended.
 func TestTheHoldersCloseIsReadWhileAnInputWaitsForAProgramThatNeverReads(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
-	info := m.startChannel(t, `stty raw -echo; exec sleep 600`, Options{})
+	info := m.startChannel(t, `stty raw -echo && printf raw-ready && exec sleep 600`, Options{})
 	s := m.chanOf(t, info)
 	a := m.attach(t, info.Cap, nil)
 	a.waitReady()
+	// The stream can attach before stty runs. In canonical mode the line
+	// discipline can discard the paste instead of blocking the writer.
+	a.waitFor("raw mode", func(st pageState) bool { return strings.Contains(string(st.bytes()), "raw-ready") })
 	paste := strings.Repeat("x", 512<<10)
 	for range 3 {
 		a.input(paste)
@@ -38,7 +41,7 @@ func TestTheHoldersCloseIsReadWhileAnInputWaitsForAProgramThatNeverReads(t *test
 // The detach of a page that leaves does not wait for input that waits for room, and input the host had begun to admit is applied before
 // the terminal is let go.
 func TestADetachAfterInputKeepsTheInputThatWasTakenIn(t *testing.T) {
-	m, info, _, dev := wireTerminal(t, `sleep 600`)
+	m, info, _, dev := wireTerminal(t)
 	dev.openAll()
 	a := m.attach(t, info.Cap, nil)
 	a.waitReady()
@@ -52,7 +55,7 @@ func TestADetachAfterInputKeepsTheInputThatWasTakenIn(t *testing.T) {
 // A stream that types more than the host will hold for a terminal that does not read is closed (the page resends from input_applied):
 // the terminal is let go and its lease runs.
 func TestAStreamThatSendsMoreInputThanTheHostHoldsForABlockedTerminalIsClosedAndTheLeaseRuns(t *testing.T) {
-	m, info, s, dev := wireTerminal(t, `sleep 600`)
+	m, info, s, dev := wireTerminal(t)
 	a := m.attach(t, info.Cap, nil)
 	a.waitReady()
 	a.input("first")
@@ -64,7 +67,7 @@ func TestAStreamThatSendsMoreInputThanTheHostHoldsForABlockedTerminalIsClosedAnd
 	guarded(t, "input-overflow-closes", func() {
 		a.waitClosed()
 		waitHost(t, s, nil, "the terminal was never let go", func(cs channelStats) bool { return !cs.held })
-		detached, _, lease, _ := s.state()
+		detached, lease := s.state()
 		assert.True(t, detached)
 		assert.True(t, lease, "the lease runs")
 	})
@@ -74,7 +77,7 @@ func TestAStreamThatSendsMoreInputThanTheHostHoldsForABlockedTerminalIsClosedAnd
 // THE COUNT IS A WRITER'S. Feed X types three bytes; feed Y attaches and is told 0, not 3, types two; feed X comes back and is told 3,
 // feed Y comes back and is told 2.
 func TestTheInputCountIsTheWritersOwnAcrossStreamsOfOtherWriters(t *testing.T) {
-	m, info, _, dev := wireTerminal(t, `sleep 600`)
+	m, info, _, dev := wireTerminal(t)
 	dev.openAll()
 	x, y := writerID(1), writerID(2)
 	a := m.attachAs(t, info.Cap, x)
@@ -98,7 +101,7 @@ func TestTheInputCountIsTheWritersOwnAcrossStreamsOfOtherWriters(t *testing.T) {
 // A writer that is not 32 lowercase hex digits is a malformed attach (the one not-found); the host keeps the last eight writers of a
 // terminal and a writer it does not know starts at 0.
 func TestAWriterIsValidatedAndTheHostKeepsTheLastEight(t *testing.T) {
-	m, info, _, dev := wireTerminal(t, `sleep 600`)
+	m, info, _, dev := wireTerminal(t)
 	dev.openAll()
 	for name, writer := range map[string]string{"too short": "abc", "not hex": strings.Repeat("g", 32), "upper case": strings.Repeat("A", 32), "too long": strings.Repeat("a", 33)} {
 		_, frame := firstFrame(t, m, attachFrameAs(info.Cap, writer))
@@ -119,7 +122,7 @@ func TestAWriterIsValidatedAndTheHostKeepsTheLastEight(t *testing.T) {
 // A write that returns part of its bytes and fails counts the part, for the next ready as well: the bytes it did not write are not
 // reported as applied.
 func TestAShortWriteThatFailsIsNotCountedByTheNextReady(t *testing.T) {
-	m, info, s, _ := wireTerminal(t, `sleep 600`)
+	m, info, s, _ := wireTerminal(t)
 	s.useDevice(shortDevice{took: 2})
 	a := m.attach(t, info.Cap, nil)
 	a.waitReady()
@@ -168,7 +171,7 @@ func TestAcknowledgementsStillFreeTheWindowWhileAnInputWriteIsBlocked(t *testing
 // of a terminal, a host that restarted), or an attach that names none, is not: the page that had input unconfirmed for a writer that
 // is not known drops it, for it cannot know what the host applied.
 func TestReadySaysWhetherTheHostKnowsTheWriter(t *testing.T) {
-	m, info, _, dev := wireTerminal(t, `sleep 600`)
+	m, info, _, dev := wireTerminal(t)
 	dev.openAll()
 	first := m.attachAs(t, info.Cap, writerID(1))
 	guarded(t, "writer-known", func() {

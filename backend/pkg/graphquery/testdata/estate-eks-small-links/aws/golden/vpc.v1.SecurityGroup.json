@@ -1,0 +1,268 @@
+{
+  "type": "vpc::v1::SecurityGroup",
+  "coverage": "complete",
+  "records": [
+    {
+      "id": "sg-0a1b2c3d4e5f60001",
+      "scope": {
+        "region": "eu-west-1"
+      },
+      "body": {
+        "Description": "web tier",
+        "GroupId": "sg-0a1b2c3d4e5f60001",
+        "GroupName": "web-tier",
+        "IpPermissions": [],
+        "IpPermissionsEgress": [
+          {
+            "FromPort": null,
+            "IpProtocol": "-1",
+            "IpRanges": [
+              {
+                "CidrIp": "0.0.0.0/0",
+                "Description": null
+              }
+            ],
+            "Ipv6Ranges": [],
+            "PrefixListIds": [],
+            "ToPort": null,
+            "UserIdGroupPairs": []
+          }
+        ],
+        "OwnerId": "111122223333",
+        "Region": "eu-west-1",
+        "SecurityGroupArn": null,
+        "Tags": [],
+        "VpcId": "vpc-0a1b2c3d4e5f60001",
+        "_Arn": "arn:aws:ec2:eu-west-1:111122223333:security-group/sg-0a1b2c3d4e5f60001",
+        "_Name": ""
+      }
+    },
+    {
+      "id": "sg-0a1b2c3d4e5f60002",
+      "scope": {
+        "region": "eu-west-1"
+      },
+      "body": {
+        "Description": "shared tier",
+        "GroupId": "sg-0a1b2c3d4e5f60002",
+        "GroupName": "shared-tier",
+        "IpPermissions": [],
+        "IpPermissionsEgress": [
+          {
+            "FromPort": null,
+            "IpProtocol": "-1",
+            "IpRanges": [
+              {
+                "CidrIp": "0.0.0.0/0",
+                "Description": null
+              }
+            ],
+            "Ipv6Ranges": [],
+            "PrefixListIds": [],
+            "ToPort": null,
+            "UserIdGroupPairs": []
+          }
+        ],
+        "OwnerId": "111122223333",
+        "Region": "eu-west-1",
+        "SecurityGroupArn": null,
+        "Tags": [],
+        "VpcId": "vpc-0a1b2c3d4e5f60001",
+        "_Arn": "arn:aws:ec2:eu-west-1:111122223333:security-group/sg-0a1b2c3d4e5f60002",
+        "_Name": ""
+      }
+    },
+    {
+      "id": "sg-0a1b2c3d4e5f60003",
+      "scope": {
+        "region": "eu-west-1"
+      },
+      "body": {
+        "Description": "edge tier",
+        "GroupId": "sg-0a1b2c3d4e5f60003",
+        "GroupName": "edge-tier",
+        "IpPermissions": [],
+        "IpPermissionsEgress": [
+          {
+            "FromPort": null,
+            "IpProtocol": "-1",
+            "IpRanges": [
+              {
+                "CidrIp": "0.0.0.0/0",
+                "Description": null
+              }
+            ],
+            "Ipv6Ranges": [],
+            "PrefixListIds": [],
+            "ToPort": null,
+            "UserIdGroupPairs": []
+          }
+        ],
+        "OwnerId": "111122223333",
+        "Region": "eu-west-1",
+        "SecurityGroupArn": null,
+        "Tags": [],
+        "VpcId": "vpc-0a1b2c3d4e5f60001",
+        "_Arn": "arn:aws:ec2:eu-west-1:111122223333:security-group/sg-0a1b2c3d4e5f60003",
+        "_Name": ""
+      }
+    },
+    {
+      "id": "sg-0a1b2c3d4e5f60004",
+      "scope": {
+        "region": "eu-west-1"
+      },
+      "body": {
+        "Description": "made by the controller",
+        "GroupId": "sg-0a1b2c3d4e5f60004",
+        "GroupName": "k8s-traffic-estate-eks-small-0a1b2c3d4e",
+        "IpPermissions": [],
+        "IpPermissionsEgress": [
+          {
+            "FromPort": null,
+            "IpProtocol": "-1",
+            "IpRanges": [
+              {
+                "CidrIp": "0.0.0.0/0",
+                "Description": null
+              }
+            ],
+            "Ipv6Ranges": [],
+            "PrefixListIds": [],
+            "ToPort": null,
+            "UserIdGroupPairs": []
+          }
+        ],
+        "OwnerId": "111122223333",
+        "Region": "eu-west-1",
+        "SecurityGroupArn": null,
+        "Tags": [],
+        "VpcId": "vpc-0a1b2c3d4e5f60001",
+        "_Arn": "arn:aws:ec2:eu-west-1:111122223333:security-group/sg-0a1b2c3d4e5f60004",
+        "_Name": ""
+      }
+    },
+    {
+      "id": "sg-0a1b2c3d4e5f60005",
+      "scope": {
+        "region": "eu-west-1"
+      },
+      "body": {
+        "Description": "default VPC security group",
+        "GroupId": "sg-0a1b2c3d4e5f60005",
+        "GroupName": "default",
+        "IpPermissions": [],
+        "IpPermissionsEgress": [
+          {
+            "FromPort": null,
+            "IpProtocol": "-1",
+            "IpRanges": [
+              {
+                "CidrIp": "0.0.0.0/0",
+                "Description": null
+              }
+            ],
+            "Ipv6Ranges": [],
+            "PrefixListIds": [],
+            "ToPort": null,
+            "UserIdGroupPairs": []
+          }
+        ],
+        "OwnerId": "111122223333",
+        "Region": "eu-west-1",
+        "SecurityGroupArn": null,
+        "Tags": [],
+        "VpcId": "vpc-0a1b2c3d4e5f60001",
+        "_Arn": "arn:aws:ec2:eu-west-1:111122223333:security-group/sg-0a1b2c3d4e5f60005",
+        "_Name": ""
+      }
+    },
+    {
+      "id": "sg-0a1b2c3d4e5f60006",
+      "scope": {
+        "region": "eu-west-1"
+      },
+      "body": {
+        "Description": "EKS created security group applied to ENI that is attached to EKS Control Plane master nodes, as well as any managed workloads.",
+        "GroupId": "sg-0a1b2c3d4e5f60006",
+        "GroupName": "eks-cluster-sg-estate-eks-small-f83c899f",
+        "IpPermissions": [
+          {
+            "FromPort": null,
+            "IpProtocol": "-1",
+            "IpRanges": [],
+            "Ipv6Ranges": [],
+            "PrefixListIds": [],
+            "ToPort": null,
+            "UserIdGroupPairs": [
+              {
+                "Description": null,
+                "GroupId": "sg-0a1b2c3d4e5f60006",
+                "GroupName": null,
+                "PeeringStatus": null,
+                "UserId": "111122223333",
+                "VpcId": null,
+                "VpcPeeringConnectionId": null
+              }
+            ]
+          }
+        ],
+        "IpPermissionsEgress": [
+          {
+            "FromPort": null,
+            "IpProtocol": "-1",
+            "IpRanges": [
+              {
+                "CidrIp": "0.0.0.0/0",
+                "Description": null
+              }
+            ],
+            "Ipv6Ranges": [],
+            "PrefixListIds": [],
+            "ToPort": null,
+            "UserIdGroupPairs": []
+          },
+          {
+            "FromPort": null,
+            "IpProtocol": "-1",
+            "IpRanges": [],
+            "Ipv6Ranges": [],
+            "PrefixListIds": [],
+            "ToPort": null,
+            "UserIdGroupPairs": [
+              {
+                "Description": null,
+                "GroupId": "sg-0a1b2c3d4e5f60006",
+                "GroupName": null,
+                "PeeringStatus": null,
+                "UserId": "111122223333",
+                "VpcId": null,
+                "VpcPeeringConnectionId": null
+              }
+            ]
+          }
+        ],
+        "OwnerId": "111122223333",
+        "Region": "eu-west-1",
+        "SecurityGroupArn": null,
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": "eks-cluster-sg-estate-eks-small-f83c899f"
+          },
+          {
+            "Key": "kubernetes.io/cluster/estate-eks-small",
+            "Value": "owned"
+          },
+          {
+            "Key": "aws:eks:cluster-name",
+            "Value": "estate-eks-small"
+          }
+        ],
+        "VpcId": "vpc-0a1b2c3d4e5f60001",
+        "_Arn": "arn:aws:ec2:eu-west-1:111122223333:security-group/sg-0a1b2c3d4e5f60006",
+        "_Name": "eks-cluster-sg-estate-eks-small-f83c899f"
+      }
+    }
+  ]
+}

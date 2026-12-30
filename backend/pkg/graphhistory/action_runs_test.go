@@ -14,8 +14,8 @@ import (
 func sampleActionRun() graphhistory.ActionRun {
 	return graphhistory.ActionRun{
 		Environment: "cluster", RunID: "r-1", PluginID: "kubernetes", ActionID: "drain",
-		DescriptorDigest: strings.Repeat("a", 64), ParamsHash: strings.Repeat("9", 64),
-		ActorKind: "agent", SessionLabel: "0123abcd", Outcome: "failed", Started: "9", Finished: "10",
+		DescriptorDigest: strings.Repeat("a", 64),
+		ActorKind:        "agent", SessionLabel: "0123abcd", Outcome: "failed", Started: "9", Finished: "10",
 		Incomplete: true, Links: []graphhistory.ActionLink{
 			{Node: graphhistory.Ref{Environment: "cluster", Type: "nodes", Name: "worker"}, Role: graphhistory.ActionRoleTarget},
 			{Node: graphhistory.Ref{Environment: "cluster", Type: "pods", Scope: "namespace=qa", Name: "web"}, Incarnation: "pod-id", Role: graphhistory.ActionRoleAffected, Disposition: graphhistory.ActionDispositionAccepted},
@@ -44,8 +44,6 @@ func TestActionRunValidation(t *testing.T) {
 		{"non-UTF-8 action ID", func(r *graphhistory.ActionRun) { r.ActionID = "\xff" }},
 		{"uppercase descriptor digest", func(r *graphhistory.ActionRun) { r.DescriptorDigest = strings.Repeat("A", 64) }},
 		{"prefixed descriptor digest", func(r *graphhistory.ActionRun) { r.DescriptorDigest = "sha256:" + r.DescriptorDigest }},
-		{"absent parameters digest", func(r *graphhistory.ActionRun) { r.ParamsHash = "" }},
-		{"non-hex parameters digest", func(r *graphhistory.ActionRun) { r.ParamsHash = strings.Repeat("z", 64) }},
 		{"noncanonical start", func(r *graphhistory.ActionRun) { r.Started = "09" }},
 		{"noncanonical admission", func(r *graphhistory.ActionRun) { r.Admitted = "09" }},
 		{"missing finish", func(r *graphhistory.ActionRun) { r.Finished = "" }},
@@ -142,14 +140,14 @@ func TestRunOriginJournalRows(t *testing.T) {
 		t.Run(tc.actor, func(t *testing.T) {
 			run := graphhistory.ActionRun{
 				Environment: "fixture", RunID: "run-1", PluginID: "fixture-plugin", ActionID: "repair",
-				DescriptorDigest: strings.Repeat("a", 64), ParamsHash: strings.Repeat("b", 64),
-				ActorKind: tc.actor, SessionLabel: tc.label, Started: "10", Finished: "11", Recorded: "12", Outcome: "succeeded",
+				DescriptorDigest: strings.Repeat("a", 64),
+				ActorKind:        tc.actor, SessionLabel: tc.label, Started: "10", Finished: "11", Recorded: "12", Outcome: "succeeded",
 				Links: []graphhistory.ActionLink{{Node: graphhistory.Ref{Environment: "fixture", Type: "objects", Name: "item"}, Incarnation: "uid", Role: "target"}},
 			}
 			require.NoError(t, run.Validate())
 			plain, err := json.Marshal(run)
 			require.NoError(t, err)
-			want := prefix + run.DescriptorDigest + `","paramsHash":"` + run.ParamsHash + `","actorKind":"` + tc.actor + `","sessionLabel":"` + tc.label + suffix
+			want := prefix + run.DescriptorDigest + `","actorKind":"` + tc.actor + `","sessionLabel":"` + tc.label + suffix
 			require.Equal(t, want, string(plain))
 			run.Origin = new(fixOrigin())
 			require.NoError(t, run.Validate())
@@ -322,4 +320,19 @@ func TestActionRunsReadOrdersNumericTimeAndProjectsBothRoles(t *testing.T) {
 	require.NoError(t, page.Validate(query), "both roles may describe the same exact identity")
 	page.Runs[0], page.Runs[1] = older, newer
 	require.ErrorIs(t, page.Validate(query), graphhistory.ErrInvalid, "finish times order numerically, not by text or run ID")
+}
+
+// A run recorded before the parameter digest was dropped still opens, and the digest is not carried on.
+func TestActionRunRecordedWithAParametersDigestStillOpens(t *testing.T) {
+	stored := `{"environment":"fixture","runId":"run-1","pluginId":"fixture-plugin","actionId":"repair","descriptorDigest":"` +
+		strings.Repeat("a", 64) + `","paramsHash":"` + strings.Repeat("b", 64) +
+		`","actorKind":"person","sessionLabel":"","outcome":"succeeded","retryOf":"","parentId":"","started":"10","finished":"11","recorded":"12","incomplete":false,"links":[]}`
+	var run graphhistory.ActionRun
+	require.NoError(t, json.Unmarshal([]byte(stored), &run))
+	require.NoError(t, run.Validate())
+
+	again, err := json.Marshal(run)
+	require.NoError(t, err)
+	require.NotContains(t, string(again), "paramsHash")
+	require.Equal(t, len(again), run.EncodedBytes())
 }

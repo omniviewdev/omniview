@@ -55,7 +55,7 @@ func benchEdges(b *testing.B, set *ingestBenchSet) {
 	for range b.N {
 		for i := range set.members {
 			reader := &set.types[set.kinds[i]].reader
-			reader.Scan(&doc, set.bodies[i])
+			reader.ScanValid(&doc, set.bodies[i])
 			if len(reader.ReadDoc(set.environment, set.member(i), &doc, nil, maxGraphIngestEdges).Edges) < set.minEdges[i] {
 				b.Fatal("a member of the benchmark lost an edge")
 			}

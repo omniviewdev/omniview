@@ -1,12 +1,19 @@
 export { DataTable } from './DataTable';
 export { resolveColumns } from './resolveColumns';
+export { rowCells, type RowCell } from './rowCells';
 export type {
   DataTableAlign,
   DataTableColumn,
   DataTableDirection,
   DataTableFit,
+  DataTableHandle,
+  DataTableHeading,
+  DataTableHeadingField,
   DataTableLayout,
+  DataTableNest,
   DataTableProps,
+  DataTableRowButton,
+  DataTableRowButtons,
   DataTableSelection,
   DataTableSort,
   DataTableSortKind,

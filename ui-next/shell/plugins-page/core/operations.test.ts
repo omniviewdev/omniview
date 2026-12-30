@@ -4,13 +4,20 @@ import { createPluginsModel, type PluginsModel } from './model';
 import { harness, inventoryEntry, settle, type Harness } from './testing';
 import type { InventoryEntry } from './types';
 
-// The five things the page does to a plugin, against the host's calls as spies: Reload, Retry, Enable, Disable and Uninstall. What each rests on (docs/ui-next/status/PL1.md): a reload is the host stopping the plugin and starting it
+// The five things the page does to a plugin, against the host's calls as spies: Reload, Retry, Enable, Disable and Uninstall. What each rests on: a reload is the host stopping the plugin and starting it
 // again; turning a plugin ON only persists the choice, so Enable is that call and then a reload; the plugin's state is what the host's events and the read after the call say, never what the page hopes for; and a call that fails
 // is told through the host, with a Retry that runs the same call again.
 
-const plugins = [inventoryEntry('alpha'), inventoryEntry('beta', { enabled: false, phase: 'Installed' }), inventoryEntry('gamma', { phase: 'Failed' }), inventoryEntry('product', { origin: 'builtin' })];
+const plugins = [
+  inventoryEntry('alpha'),
+  inventoryEntry('beta', { enabled: false, phase: 'Installed' }),
+  inventoryEntry('gamma', { phase: 'Failed' }),
+  inventoryEntry('product', { origin: 'builtin' }),
+];
 
-async function opened(list: readonly InventoryEntry[] = plugins): Promise<Harness & { readonly model: PluginsModel }> {
+async function opened(
+  list: readonly InventoryEntry[] = plugins,
+): Promise<Harness & { readonly model: PluginsModel }> {
   const set = harness(list);
   const model = createPluginsModel(set.deps);
   model.attach();
@@ -20,7 +27,11 @@ async function opened(list: readonly InventoryEntry[] = plugins): Promise<Harnes
 }
 
 /** A call that stays out until the test lets it end. */
-function pending(): { readonly call: () => Promise<unknown>; readonly end: () => void; readonly fail: (error: unknown) => void } {
+function pending(): {
+  readonly call: () => Promise<unknown>;
+  readonly end: () => void;
+  readonly fail: (error: unknown) => void;
+} {
   const { promise, resolve, reject } = Promise.withResolvers<unknown>();
   return {
     call: async () => promise,
@@ -44,7 +55,10 @@ describe('Reload', () => {
 
     expect(actions.reload).toHaveBeenCalledExactlyOnceWith('alpha');
     expect(model.row('alpha')?.op).toBe('reload');
-    expect(model.row('alpha')?.actions.reload).toEqual({ available: false, reason: 'Wait for the running operation to finish.' });
+    expect(model.row('alpha')?.actions.reload).toEqual({
+      available: false,
+      reason: 'Wait for the running activity to finish.',
+    });
 
     call.end();
     await settle();
@@ -52,7 +66,7 @@ describe('Reload', () => {
     expect(model.row('alpha')?.op).toBeNull();
   });
 
-  it('does not say what the plugin came to: the row says what the host\'s events say, and the host is read again when the call ends', async () => {
+  it("does not say what the plugin came to: the row says what the host's events say, and the host is read again when the call ends", async () => {
     const { model, actions, read, events } = await opened();
     const call = pending();
     actions.reload.mockImplementationOnce(call.call);
@@ -80,7 +94,12 @@ describe('Reload', () => {
 
     expect(model.row('alpha')?.op).toBeNull();
     expect(fail).toHaveBeenCalledOnce();
-    expect(fail.mock.calls[0]?.[0]).toMatchObject({ operation: 'reload', id: 'alpha', name: 'Alpha', error });
+    expect(fail.mock.calls[0]?.[0]).toMatchObject({
+      operation: 'reload',
+      id: 'alpha',
+      name: 'Alpha',
+      error,
+    });
     expect(read).toHaveBeenCalledOnce();
   });
 
@@ -149,10 +168,14 @@ describe('Enable', () => {
     await settle();
 
     expect(actions.reload).not.toHaveBeenCalled();
-    expect(fail.mock.calls[0]?.[0]).toMatchObject({ operation: 'enable', id: 'beta', name: 'Beta' });
+    expect(fail.mock.calls[0]?.[0]).toMatchObject({
+      operation: 'enable',
+      id: 'beta',
+      name: 'Beta',
+    });
   });
 
-  it('says it could not enable when the plugin was turned on and did not start: the plugin is on, and the failure is the row\'s to say', async () => {
+  it("says it could not enable when the plugin was turned on and did not start: the plugin is on, and the failure is the row's to say", async () => {
     const { model, actions, fail } = await opened();
     actions.reload.mockRejectedValueOnce(new Error('did not start'));
 
@@ -179,13 +202,17 @@ describe('Enable, when it is only half done', () => {
 
   /** The host after the first call: the choice is saved, and the host tells every window. */
   const turnedOn = (set: Harness): void => {
-    set.list.current = set.list.current.map((entry) => (entry.id === 'beta' ? { ...entry, enabled: true } : entry));
+    set.list.current = set.list.current.map((entry) =>
+      entry.id === 'beta' ? { ...entry, enabled: true } : entry,
+    );
     set.events.emit('plugin/enablement_changed', { pluginID: 'beta', enabled: true });
   };
 
   /** The host after a second call that failed: it holds the plugin in the phase Failed, and says so. */
   const failedToStart = (set: Harness): never => {
-    set.list.current = set.list.current.map((entry) => (entry.id === 'beta' ? { ...entry, phase: 'Failed' } : entry));
+    set.list.current = set.list.current.map((entry) =>
+      entry.id === 'beta' ? { ...entry, phase: 'Failed' } : entry,
+    );
     set.events.emit('plugin/state_change', { pluginID: 'beta', from: 'Installed', to: 'Failed' });
     throw new Error('fork/exec /private/plugins/beta: permission denied');
   };
@@ -203,7 +230,7 @@ describe('Enable, when it is only half done', () => {
     return set;
   }
 
-  it('says, when the second call fails, what the host says: on, did not start, and a Retry; the words are not the error\'s', async () => {
+  it("says, when the second call fails, what the host says: on, did not start, and a Retry; the words are not the error's", async () => {
     const { model, fail } = await halfDone();
 
     const row = model.row('beta');
@@ -216,7 +243,7 @@ describe('Enable, when it is only half done', () => {
     expect(fail).toHaveBeenCalledOnce();
   });
 
-  it('retries a start that failed after the plugin was turned on by starting it: the notice\'s Retry does what the row offers now, and does not turn it on again', async () => {
+  it("retries a start that failed after the plugin was turned on by starting it: the notice's Retry does what the row offers now, and does not turn it on again", async () => {
     const { fail, actions } = await halfDone();
 
     fail.mock.calls[0]?.[0].retry();
@@ -234,13 +261,17 @@ describe('Enable, when it is only half done', () => {
       await new Promise<never>(() => undefined);
     });
     // Another window of the same host, open the whole time, and one that opens afterwards: each over the host's events and inventory.
-    const watching = createPluginsModel(harness(plugins, { events: pressed.deps.events, read: pressed.deps.read }).deps);
+    const watching = createPluginsModel(
+      harness(plugins, { events: pressed.deps.events, read: pressed.deps.read }).deps,
+    );
     watching.attach();
     await settle();
 
     pressed.model.enable('beta');
     await settle();
-    const later = createPluginsModel(harness(plugins, { events: pressed.deps.events, read: pressed.deps.read }).deps);
+    const later = createPluginsModel(
+      harness(plugins, { events: pressed.deps.events, read: pressed.deps.read }).deps,
+    );
     later.attach();
     await settle();
 
@@ -292,6 +323,28 @@ describe('Disable', () => {
   });
 });
 
+describe('a plugin held back on an installation that was cut off', () => {
+  const held = [inventoryEntry('alpha', { phase: 'Failed', interrupted: 'restore' })];
+
+  it.each([
+    [true, 'restore'],
+    [false, 'remove'],
+  ] as const)(
+    'is ended as the person chose (put back: %s), with the work said while it runs',
+    async (restore, operation) => {
+      const { model, actions } = await opened(held);
+      const call = pending();
+      actions.resolve.mockImplementationOnce(call.call);
+
+      model.resolve('alpha', restore);
+
+      expect(actions.resolve).toHaveBeenCalledExactlyOnceWith('alpha', restore);
+      expect(model.row('alpha')?.op).toBe(operation);
+      expect(actions.uninstall).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe('Uninstall', () => {
   it('asks the host, and the plugin leaves the list when the host says it was uninstalled, not when the call ends', async () => {
     const { model, actions, events, list } = await opened();
@@ -324,7 +377,9 @@ describe('Uninstall', () => {
     events.emit('plugin/unloaded', { pluginID: 'alpha', cause: 'uninstalled' });
 
     // The host rolled the uninstall back: it lists the plugin, stopped.
-    list.current = plugins.map((entry) => (entry.id === 'alpha' ? { ...entry, phase: 'Stopped' } : entry));
+    list.current = plugins.map((entry) =>
+      entry.id === 'alpha' ? { ...entry, phase: 'Stopped' } : entry,
+    );
     call.fail(new Error('could not remove'));
     await settle();
 
@@ -333,7 +388,7 @@ describe('Uninstall', () => {
     expect(fail.mock.calls[0]?.[0]).toMatchObject({ operation: 'uninstall', id: 'alpha' });
   });
 
-  it('is not done to the product\'s own plugin', async () => {
+  it("is not done to the product's own plugin", async () => {
     const { model, actions } = await opened();
 
     model.uninstall('product');
@@ -353,9 +408,11 @@ describe('Uninstall', () => {
 });
 
 describe('Retry', () => {
-  it('is the window\'s own Retry for a plugin the window holds as failed: one model for a failure, the rail\'s', async () => {
+  it("is the window's own Retry for a plugin the window holds as failed: one model for a failure, the rail's", async () => {
     const { model, entries, retry, actions } = await opened();
-    entries.set([{ id: 'gamma', name: 'Gamma', phase: 'failed', failure: unloadedFailure('failed') }]);
+    entries.set([
+      { id: 'gamma', name: 'Gamma', phase: 'failed', failure: unloadedFailure('failed') },
+    ]);
 
     model.retry('gamma');
 
@@ -373,9 +430,11 @@ describe('Retry', () => {
     expect(model.row('gamma')?.op).toBe('reload');
   });
 
-  it('is the window\'s Retry as the window last gave it: the window hands a new one whenever its list of plugins changes', async () => {
+  it("is the window's Retry as the window last gave it: the window hands a new one whenever its list of plugins changes", async () => {
     const { model, entries, retry } = await opened();
-    entries.set([{ id: 'gamma', name: 'Gamma', phase: 'failed', failure: unloadedFailure('failed') }]);
+    entries.set([
+      { id: 'gamma', name: 'Gamma', phase: 'failed', failure: unloadedFailure('failed') },
+    ]);
     const current = vi.fn();
     model.setRetry(current);
 
@@ -396,7 +455,7 @@ describe('Retry', () => {
 });
 
 describe('a call that outlives what asked for it', () => {
-  it('still tells the host\'s notices when it fails, with the page long gone', async () => {
+  it("still tells the host's notices when it fails, with the page long gone", async () => {
     const { model, actions, fail } = await opened();
     const call = pending();
     actions.reload.mockImplementationOnce(call.call);

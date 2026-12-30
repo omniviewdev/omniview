@@ -5,9 +5,12 @@ import path from 'node:path';
 import { finiteSorted, median, quantileSorted } from '../app/stats.mjs';
 import { here } from './lib.mjs';
 
-export const round1 = (value) => (value === null || value === undefined ? null : Math.round(value * 10) / 10);
-export const round2 = (value) => (value === null || value === undefined ? null : Math.round(value * 100) / 100);
-export const percent = (value) => (value === null || value === undefined ? null : Math.round(value * 1000) / 10);
+export const round1 = (value) =>
+  value === null || value === undefined ? null : Math.round(value * 10) / 10;
+export const round2 = (value) =>
+  value === null || value === undefined ? null : Math.round(value * 100) / 100;
+export const percent = (value) =>
+  value === null || value === undefined ? null : Math.round(value * 1000) / 10;
 
 export function readTrials(directory) {
   const full = path.join(here, 'results', directory);
@@ -29,7 +32,14 @@ export function spread(values) {
     return { n: 0, median: null, min: null, max: null, p25: null, p75: null };
   }
 
-  return { n: sorted.length, median: median(sorted), min: sorted[0], max: sorted.at(-1), p25: quantileSorted(sorted, 0.25), p75: quantileSorted(sorted, 0.75) };
+  return {
+    n: sorted.length,
+    median: median(sorted),
+    min: sorted[0],
+    max: sorted.at(-1),
+    p25: quantileSorted(sorted, 0.25),
+    p75: quantileSorted(sorted, 0.75),
+  };
 }
 
 /** The 95th percentile of a trial's frame intervals, by nearest rank over the frames of its scroll window. */
@@ -48,10 +58,16 @@ export function figures(trials) {
     p95: spread(trials.map(p95Of)),
     p99: spread(trials.map((trial) => quantileSorted(intervals(trial), 0.99))),
     max: spread(trials.map((trial) => Math.max(...trial.frames.intervals))),
-    over20: spread(trials.map((trial) => trial.frames.intervals.filter((value) => value > 20).length)),
-    over33: spread(trials.map((trial) => trial.frames.intervals.filter((value) => value > 33.4).length)),
+    over20: spread(
+      trials.map((trial) => trial.frames.intervals.filter((value) => value > 20).length),
+    ),
+    over33: spread(
+      trials.map((trial) => trial.frames.intervals.filter((value) => value > 33.4).length),
+    ),
     workP50: spread(trials.map((trial) => quantileSorted(workOf(trial), 0.5))),
-    workMean: spread(trials.map((trial) => sumOf(workOf(trial)) / Math.max(1, workOf(trial).length))),
+    workMean: spread(
+      trials.map((trial) => sumOf(workOf(trial)) / Math.max(1, workOf(trial).length)),
+    ),
     workP95: spread(trials.map((trial) => quantileSorted(workOf(trial), 0.95))),
     workMax: spread(trials.map((trial) => Math.max(...workOf(trial)))),
     idleP50: spread(trials.map((trial) => trial.idle.intervals.p50)),
@@ -116,7 +132,16 @@ export function beats(trialsX, trialsY) {
   const medianX = median(trialsX.map(p95Of));
   const medianY = median(trialsY.map(p95Of));
   const lower = medianX !== null && medianY !== null && medianX < medianY * 0.95;
-  return { pairs: count, wins: winsX, lost: winsY, needed, medianX, medianY, relative: medianX === null || medianY === null ? null : medianX / medianY - 1, beats: count > 0 && winsX >= needed && lower };
+  return {
+    pairs: count,
+    wins: winsX,
+    lost: winsY,
+    needed,
+    medianX,
+    medianY,
+    relative: medianX === null || medianY === null ? null : medianX / medianY - 1,
+    beats: count > 0 && winsX >= needed && lower,
+  };
 }
 
 export const fmt = (value, digits = 1) => {

@@ -79,19 +79,23 @@ func TestGraphHistoryAWarmReadAsksThePluginNothing(t *testing.T) {
 }
 
 func TestGraphHistoryAReadWithNothingToReachAsksThePluginNothing(t *testing.T) {
-	bench := smallReadBench(t)
-	bench.forgetBinding()
-	held := bench.ingest.connection("p1", reachFull)
-	require.NotNil(t, held)
-	held.mu.Lock()
-	revision := held.revision
-	held.mu.Unlock()
-	require.True(t, held.revisionChanged(revision+"-newer"), "the plan is outdated: the sources observe nothing")
+	synctest.Test(t, func(t *testing.T) {
+		bench := smallReadBench(t)
+		// A plan that the connection was still asked for would take the place of the outdated one.
+		synctest.Wait()
+		bench.forgetBinding()
+		held := bench.ingest.connection("p1", reachFull)
+		require.NotNil(t, held)
+		held.mu.Lock()
+		revision := held.revision
+		held.mu.Unlock()
+		require.True(t, held.revisionChanged(revision+"-newer"), "the plan is outdated: the sources observe nothing")
 
-	_, err := bench.reads()["find"](context.Background())
+		_, err := bench.reads()["find"](context.Background())
 
-	assert.Equal(t, "UNAVAILABLE", codeOf(t, err))
-	assert.Zero(t, bench.catalogReads.Load(), "a read that reaches nothing is refused before the plugin is asked for a catalog")
+		assert.Equal(t, "UNAVAILABLE", codeOf(t, err))
+		assert.Zero(t, bench.catalogReads.Load(), "a read that reaches nothing is refused before the plugin is asked for a catalog")
+	})
 }
 
 // Everything but what the plugin says of the route is read at every call: a read after one of these events reaches what it reaches
@@ -221,22 +225,28 @@ func TestRouteBindingEndsWithEveryEventThatChangesWhatThePluginSaysOfTheRoute(t 
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			bench := smallReadBench(t)
-			first := bench.binding(t)
-			assert.Same(t, first, bench.binding(t), "the binding is kept while nothing changed")
-			assert.Zero(t, bench.catalogReads.Load())
+			synctest.Test(t, func(t *testing.T) {
+				bench := smallReadBench(t)
+				synctest.Wait() // Finish the connection's initial planning before changing what it observes.
+				first := bench.binding(t)
+				assert.Same(t, first, bench.binding(t), "the binding is kept while nothing changed")
+				assert.Zero(t, bench.catalogReads.Load())
 
-			test.event(t, bench)
-			if endsSessions[name] {
-				bench.sessionsEnded(t)
-			}
+				test.event(t, bench)
+				// The ingest plans again from a catalog of another revision that the event read, and the sources it starts anew drop
+				// the binding: it has done so before the next one is taken.
+				synctest.Wait()
+				if endsSessions[name] {
+					bench.sessionsEnded(t)
+				}
 
-			next := bench.binding(t)
-			assert.NotSame(t, first, next, "the binding that was kept before the event is not used after it")
-			assert.Same(t, next, bench.binding(t), "and the one taken after it is kept")
-			if test.changed != nil {
-				test.changed(t, first, next)
-			}
+				next := bench.binding(t)
+				assert.NotSame(t, first, next, "the binding that was kept before the event is not used after it")
+				assert.Same(t, next, bench.binding(t), "and the one taken after it is kept")
+				if test.changed != nil {
+					test.changed(t, first, next)
+				}
+			})
 		})
 	}
 }
@@ -284,12 +294,12 @@ func TestRouteBindingReadsShareOneFetchOfTheCatalog(t *testing.T) {
 		bench.forgetBinding()
 		entered, release := make(chan struct{}), make(chan struct{})
 		var once sync.Once
-		inner := bench.provider.CatalogFunc
-		bench.provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		inner := bench.provider.currentCatalog()
+		bench.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 			once.Do(func() { close(entered) })
 			<-release
 			return inner(ctx, request)
-		}
+		})
 		given, giveUp := context.WithCancel(testInvocationContext())
 		type taken struct {
 			bound *routeBinding
@@ -567,14 +577,14 @@ func (b *readBench) replaceClient(t testing.TB) {
 	require.NoError(t, err)
 	revision, err := resourcev2.BindCatalogRevision(epoch, "r1")
 	require.NoError(t, err)
-	inner := b.provider.CatalogFunc
-	b.provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	inner := b.provider.currentCatalog()
+	b.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		read, readErr := inner(ctx, request)
 		if readErr == nil {
 			read.Revision = revision
 		}
 		return read, readErr
-	}
+	})
 }
 
 // podsLeaveAndReturn makes the catalog of the plugin lose the pods, which another operation of the host sees, and then get them back as
@@ -584,14 +594,14 @@ func (b *readBench) podsLeaveAndReturn(t testing.TB) {
 	t.Helper()
 	ctx := testInvocationContext()
 	podsLeft := &atomic.Bool{}
-	inner := b.provider.CatalogFunc
-	b.provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	inner := b.provider.currentCatalog()
+	b.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		read, err := inner(ctx, request)
 		if err == nil && podsLeft.Load() {
 			read.Types = slices.DeleteFunc(slices.Clone(read.Types), func(descriptor resourcev2.ResourceType) bool { return descriptor.Type == "pods" })
 		}
 		return read, err
-	}
+	})
 	declared := map[string][]resourcev2.RelationshipDescriptor{}
 	observe := func() {
 		require.NoError(t, b.ctrl.validateReference(ctx, "p1", b.route(), *b.root.Reference), "an operation of the host sees the catalog")
@@ -667,15 +677,15 @@ func TestRouteBindingAFetchOfAnOlderCatalogDoesNotOutlastTheObservationOfANewerO
 	bench.forgetBinding()
 	entered, release := make(chan struct{}), make(chan struct{})
 	stalled := &atomic.Bool{}
-	inner := bench.provider.CatalogFunc
-	bench.provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	inner := bench.provider.currentCatalog()
+	bench.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		read, err := inner(ctx, request)
 		if stalled.CompareAndSwap(false, true) {
 			close(entered)
 			<-release
 		}
 		return read, err
-	}
+	})
 	taken := make(chan *routeBinding, 1)
 	go func() {
 		bound, err := bench.ctrl.bindingOf(testInvocationContext(), "p1", bench.route())
@@ -732,15 +742,15 @@ func TestRouteBindingAFetchThatFailsFailsTheReadsWaitingForItAndIsNotKept(t *tes
 	entered, release := make(chan struct{}), make(chan struct{})
 	failing := &atomic.Bool{}
 	failing.Store(true)
-	inner := bench.provider.CatalogFunc
-	bench.provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	inner := bench.provider.currentCatalog()
+	bench.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		if failing.CompareAndSwap(true, false) {
 			close(entered)
 			<-release
 			return resourcev2.Catalog{}, resourcev2.NewError("UNAVAILABLE", "The plugin is busy.")
 		}
 		return inner(ctx, request)
-	}
+	})
 	failed := make(chan error, 2)
 	read := func() {
 		_, err := bench.ctrl.bindingOf(testInvocationContext(), "p1", bench.route())

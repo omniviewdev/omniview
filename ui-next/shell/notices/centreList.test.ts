@@ -1,7 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Muted } from '../core/notices';
+import { foldsOf, type Muted } from '../core/notices';
 import { view } from '../core/notices/testing';
-import { dayAge, dayLabel, listOf, nameOfSource, SHOWN, sourcesOf, startOfDay, startOfNextDay, type CentreList, type Item } from './centreList';
+import {
+  dayAge,
+  dayLabel,
+  listOf,
+  nameOfSource,
+  openingOf,
+  SHOWN,
+  sourcesOf,
+  startOfDay,
+  startOfNextDay,
+  type CentreList,
+  type Item,
+} from './centreList';
 import { ZONES } from './testing';
 
 // The list of the notification centre from the model's history (ch16 S80; the mock's `centerModel` and `listHtml`, shell-feedback.js): the records the source filter leaves, the first fifty of them, and the
@@ -13,15 +25,26 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-const at = (day: number, hour: number, minute = 0): number => new Date(2026, 10, day, hour, minute).getTime();
+const at = (day: number, hour: number, minute = 0): number =>
+  new Date(2026, 10, day, hour, minute).getTime();
 const NOW = at(21, 12);
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-const record = (id: string, time: number, extra: Parameters<typeof view>[0] = {}) => view({ id, createdAt: time, finishedAt: time, updatedAt: time, ...extra });
+const record = (id: string, time: number, extra: Parameters<typeof view>[0] = {}) =>
+  view({ id, createdAt: time, finishedAt: time, updatedAt: time, unread: false, ...extra });
 
 /** The list as it reads: a heading as `# words` (a day's by what it says at `now`), a row as its id. */
-const outline = (list: CentreList, now: number): string[] => list.items.map((item) => (item.kind === 'label' ? `# ${item.text}` : item.kind === 'day' ? `# ${dayLabel(item.day, now)}` : item.record.id));
+const outline = (list: CentreList, now: number): string[] =>
+  list.items.map((item) =>
+    item.kind === 'label'
+      ? `# ${item.text}`
+      : item.kind === 'day'
+        ? `# ${dayLabel(item.day, now)}`
+        : item.kind === 'pile'
+          ? `${item.records[0].id} ×${String(item.records.length)}`
+          : item.record.id,
+  );
 
 describe.each(ZONES)('dayLabel in %s', (zone) => {
   beforeEach(() => {
@@ -36,9 +59,15 @@ describe.each(ZONES)('dayLabel in %s', (zone) => {
     expect(dayLabel(at(20, 0, 0), now)).toBe('Yesterday');
   });
 
-  it('says the weekday, month and day of any other date, in the viewer\'s locale', () => {
+  it("says the weekday, month and day of any other date, in the viewer's locale", () => {
     const now = at(21, 12);
-    expect(dayLabel(at(14, 10), now)).toBe(new Date(at(14, 10)).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }));
+    expect(dayLabel(at(14, 10), now)).toBe(
+      new Date(at(14, 10)).toLocaleDateString(undefined, {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+      }),
+    );
     expect(dayLabel(at(19, 10), now)).not.toBe('Yesterday');
   });
 
@@ -58,7 +87,8 @@ describe.each(ZONES)('dayLabel in %s', (zone) => {
   });
 
   it('knows that yesterday was the last day of a month and of a year, and of February in a leap year', () => {
-    const when = (year: number, month: number, day: number, hour: number, minute: number) => new Date(year, month, day, hour, minute).getTime();
+    const when = (year: number, month: number, day: number, hour: number, minute: number) =>
+      new Date(year, month, day, hour, minute).getTime();
     expect(dayLabel(when(2026, 9, 31, 23, 0), when(2026, 10, 1, 0, 30))).toBe('Yesterday');
     expect(dayLabel(when(2026, 11, 31, 23, 0), when(2027, 0, 1, 0, 30))).toBe('Yesterday');
     expect(dayLabel(when(2027, 1, 28, 23, 0), when(2027, 2, 1, 0, 30))).toBe('Yesterday');
@@ -88,7 +118,10 @@ describe.each(ZONES)('startOfDay, startOfNextDay and dayAge in %s', (zone) => {
     const now = at(21, 15);
     expect(dayAge(new Date(at(21, 9)), now)).toEqual({ text: 'Today', changesAt: at(22, 0) });
     expect(dayAge(new Date(at(20, 9)), now)).toEqual({ text: 'Yesterday', changesAt: at(22, 0) });
-    expect(dayAge(new Date(at(14, 10)), now)).toEqual({ text: dayLabel(at(14, 10), now), changesAt: at(22, 0) });
+    expect(dayAge(new Date(at(14, 10)), now)).toEqual({
+      text: dayLabel(at(14, 10), now),
+      changesAt: at(22, 0),
+    });
     // The words of the day of a record after midnight are the next day's.
     expect(dayAge(new Date(at(21, 9)), at(22, 0)).text).toBe('Yesterday');
     expect(dayAge(new Date(at(21, 9)), at(22, 0) - 1).text).toBe('Today');
@@ -104,21 +137,42 @@ describe('listOf', () => {
     expect(list.older).toBe(0);
   });
 
-  it('heads the list with Recent, then a heading for each day, and keeps the model\'s order (newest first)', () => {
+  it("heads the list with Recent, then a heading for each day, and keeps the model's order (newest first)", () => {
     const a = record('a', at(21, 11));
     const b = record('b', at(21, 9));
     const c = record('c', at(20, 22));
     const d = record('d', at(14, 10));
     const list = listOf([a, b, c, d], { source: '', more: false });
-    expect(outline(list, NOW)).toEqual(['# Recent', '# Today', 'a', 'b', '# Yesterday', 'c', `# ${dayLabel(at(14, 10), NOW)}`, 'd']);
+    expect(outline(list, NOW)).toEqual([
+      '# Recent',
+      '# Today',
+      'a',
+      'b',
+      '# Yesterday',
+      'c',
+      `# ${dayLabel(at(14, 10), NOW)}`,
+      'd',
+    ]);
   });
 
-  it('gives a day\'s heading the first instant of that day, so that its words are the age of the day and follow the clock', () => {
-    const list = listOf([record('a', at(21, 11)), record('b', at(21, 9)), record('c', at(20, 22))], { source: '', more: false });
-    const days = list.items.filter((item): item is Extract<Item, { kind: 'day' }> => item.kind === 'day');
+  it("gives a day's heading the first instant of that day, so that its words are the age of the day and follow the clock", () => {
+    const list = listOf(
+      [record('a', at(21, 11)), record('b', at(21, 9)), record('c', at(20, 22))],
+      { source: '', more: false },
+    );
+    const days = list.items.filter(
+      (item): item is Extract<Item, { kind: 'day' }> => item.kind === 'day',
+    );
     expect(days.map((item) => item.day)).toEqual([at(21, 0), at(20, 0)]);
     // Later, the same day's heading says the next thing: the list has no words of its own for a day.
-    expect(outline(list, at(22, 9))).toEqual(['# Recent', '# Yesterday', 'a', 'b', `# ${dayLabel(at(20, 22), at(22, 9))}`, 'c']);
+    expect(outline(list, at(22, 9))).toEqual([
+      '# Recent',
+      '# Yesterday',
+      'a',
+      'b',
+      `# ${dayLabel(at(20, 22), at(22, 9))}`,
+      'c',
+    ]);
   });
 
   it('puts a record under the day it finished, and under the day it was created when it has no end', () => {
@@ -130,23 +184,135 @@ describe('listOf', () => {
 
   it('gives each heading and row a key that is stable for the same content, and one for each day', () => {
     const rows = [record('a', at(21, 11)), record('b', at(20, 10))];
-    const keys = (list: CentreList) => list.items.map((item) => (item.kind === 'row' ? `row:${item.record.id}` : item.key));
+    const keys = (list: CentreList) =>
+      list.items.map((item) =>
+        item.kind === 'row' ? `row:${item.record.id}` : item.kind === 'pile' ? item.id : item.key,
+      );
     const first = keys(listOf(rows, { source: '', more: false }));
     expect(new Set(first).size).toBe(first.length);
     expect(keys(listOf(rows, { source: '', more: false }))).toEqual(first);
     // A newer record of a day that is already there leaves its heading's key as it was.
-    expect(keys(listOf([record('n', at(21, 12)), ...rows], { source: '', more: false }))).toEqual([first[0], first[1], 'row:n', ...first.slice(2)]);
+    expect(keys(listOf([record('n', at(21, 12)), ...rows], { source: '', more: false }))).toEqual([
+      first[0],
+      first[1],
+      'row:n',
+      ...first.slice(2),
+    ]);
+  });
+
+  it('has the open questions under a heading of their own, whatever their day', () => {
+    const list = listOf(
+      [
+        record('q', at(20, 9), { asks: true, run: 'q' }),
+        record('a', at(21, 11)),
+        record('b', at(20, 22)),
+      ],
+      { source: '', more: false },
+    );
+    expect(outline(list, NOW)).toEqual([
+      '# Needs an answer',
+      'q',
+      '# Recent',
+      '# Today',
+      'a',
+      '# Yesterday',
+      'b',
+    ]);
+  });
+
+  it('has what is unread above everything that was read, whatever its time and whose it is', () => {
+    const list = listOf(
+      [
+        record('read', at(21, 11)),
+        record('message', at(21, 10), { unread: true }),
+        record('mine', at(20, 9), { unread: true, rank: 1 }),
+      ],
+      { source: '', more: false },
+    );
+    expect(outline(list, NOW)).toEqual([
+      '# Unread',
+      'mine',
+      'message',
+      '# Recent',
+      '# Today',
+      'read',
+    ]);
+  });
+
+  it('folds no unread record away', () => {
+    const read = Array.from({ length: 60 }, (_, index) =>
+      record(`r${String(index)}`, at(21, 11), { rank: 1 }),
+    );
+    const first = listOf([...read, record('new', at(21, 12), { unread: true })], {
+      source: '',
+      more: false,
+    });
+    expect([first.shown[0]?.id, first.shown.length, first.older]).toEqual(['new', SHOWN, 11]);
+    const many = Array.from({ length: 70 }, (_, index) =>
+      record(`u${String(index)}`, at(21, 11), { unread: true }),
+    );
+    const all = listOf([...many, ...read], { source: '', more: false });
+    expect([all.shown.length, all.older, all.shown.every(({ unread }) => unread)]).toEqual([
+      70,
+      60,
+      true,
+    ]);
+  });
+
+  it('keeps a row that was unread when the list was opened, past the first fifty too, once it is read', () => {
+    const before = Array.from({ length: 60 }, (_, index) =>
+      record(`u${String(index)}`, at(21, 11) - index, { unread: true }),
+    );
+    const after = before.map((one, index) =>
+      index === 55 ? record(one.id, at(21, 11) - index) : one,
+    );
+    const list = listOf(after, { source: '', more: false, opened: openingOf(before) });
+    expect([list.shown.length, list.shown[55]?.id, list.older]).toEqual([60, 'u55', 0]);
+  });
+
+  it('keeps every row where it was when the list was opened, and has what comes after that above it', () => {
+    const before = [
+      record('q', at(21, 9), { asks: true, run: 'q', unread: true }),
+      record('a', at(21, 11), { unread: true }),
+      record('b', at(21, 10), { unread: true }),
+      record('c', at(20, 9)),
+    ];
+    const opened = openingOf(before);
+    const after = [
+      record('late', at(21, 12), { unread: true }),
+      record('q', at(21, 12)),
+      record('a', at(21, 11)),
+      record('b', at(21, 10), { unread: true }),
+      record('c', at(21, 12), { unread: true }),
+    ];
+    expect(outline(listOf(after, { source: '', more: false, opened }), NOW)).toEqual([
+      '# New',
+      'late',
+      'q',
+      '# Unread',
+      'a',
+      'b',
+      '# Recent',
+      '# Yesterday',
+      'c',
+    ]);
   });
 
   it('keeps only the records of the chosen source, and counts nothing for another', () => {
-    const rows = [record('a', at(21, 11), { source: 'cloud' }), record('b', at(21, 10), { source: 'stack' }), record('c', at(21, 9), { source: 'cloud' })];
+    const rows = [
+      record('a', at(21, 11), { source: 'cloud' }),
+      record('b', at(21, 10), { source: 'stack' }),
+      record('c', at(21, 9), { source: 'cloud' }),
+    ];
     const list = listOf(rows, { source: 'cloud', more: false });
     expect(list.matched.map((one) => one.id)).toEqual(['a', 'c']);
     expect(listOf(rows, { source: 'nobody', more: false }).items).toEqual([]);
   });
 
   it('draws the first fifty and says how many are older, and draws them all once asked', () => {
-    const rows = Array.from({ length: 120 }, (_, index) => record(`r${String(index)}`, at(21, 11) - index * 60_000));
+    const rows = Array.from({ length: 120 }, (_, index) =>
+      record(`r${String(index)}`, at(21, 11) - index * 60_000),
+    );
     const list = listOf(rows, { source: '', more: false });
     expect(SHOWN).toBe(50);
     expect(list.shown).toHaveLength(50);
@@ -160,14 +326,18 @@ describe('listOf', () => {
   });
 
   it('narrows first and then takes the fifty, so the filter never hides a record behind the cut', () => {
-    const rows = Array.from({ length: 80 }, (_, index) => record(`r${String(index)}`, at(21, 11) - index * 60_000, { source: index < 60 ? 'cloud' : 'stack' }));
+    const rows = Array.from({ length: 80 }, (_, index) =>
+      record(`r${String(index)}`, at(21, 11) - index * 60_000, {
+        source: index < 60 ? 'cloud' : 'stack',
+      }),
+    );
     const list = listOf(rows, { source: 'stack', more: false });
     expect(list.matched).toHaveLength(20);
     expect(list.shown).toHaveLength(20);
     expect(list.older).toBe(0);
   });
 
-  it('does not rebuild a record: the rows are the model\'s own objects', () => {
+  it("does not rebuild a record: the rows are the model's own objects", () => {
     const one = record('a', at(21, 11));
     const list = listOf([one], { source: '', more: false });
     const row = list.items.find((item) => item.kind === 'row');
@@ -199,15 +369,20 @@ const formats = new Map<string, Intl.DateTimeFormat>();
 function civil(time: number, zone: string): string {
   let format = formats.get(zone);
   if (format === undefined) {
-    format = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' });
+    format = new Intl.DateTimeFormat('en-CA', {
+      timeZone: zone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
     formats.set(zone, format);
   }
 
   return format.format(time);
 }
 
-/** Whole days from one date to a later one. */
-const daysApart = (later: string, earlier: string): number => Math.round((Date.parse(`${later}T00:00:00Z`) - Date.parse(`${earlier}T00:00:00Z`)) / DAY);
+/** Calendar day number, independent of the length of a day in the zone. */
+const dayNumber = (date: string): number => Date.parse(`${date}T00:00:00Z`) / DAY;
 
 /** The instants of a year at which the machine's clock changes: the first hour whose offset is not the hour before's. */
 function clockChanges(year: number): number[] {
@@ -225,12 +400,20 @@ function clockChanges(year: number): number[] {
 }
 
 /** The middles of the windows to look at: each clock change of 2026, and a plain Sunday, the end of a year, of February and of a leap February. */
-const windows = (): number[] => [...clockChanges(2026), Date.UTC(2026, 10, 15, 12), Date.UTC(2026, 11, 31, 12), Date.UTC(2027, 1, 28, 12), Date.UTC(2028, 1, 29, 12)];
+const windows = (): number[] => [
+  ...clockChanges(2026),
+  Date.UTC(2026, 10, 15, 12),
+  Date.UTC(2026, 11, 31, 12),
+  Date.UTC(2027, 1, 28, 12),
+  Date.UTC(2028, 1, 29, 12),
+];
 
 /** Every hour from two days before a time to two days after it, oldest first. */
-const around = (middle: number): number[] => Array.from({ length: 97 }, (_, index) => middle + (index - 48) * HOUR);
+const around = (middle: number): number[] =>
+  Array.from({ length: 97 }, (_, index) => middle + (index - 48) * HOUR);
 
-const every = (times: readonly number[], step: number): number[] => times.filter((_, index) => index % step === 0);
+const every = (times: readonly number[], step: number): number[] =>
+  times.filter((_, index) => index % step === 0);
 
 describe.each(CLOCK_ZONES)('the days of %s', (zone, changes) => {
   beforeEach(() => {
@@ -245,20 +428,33 @@ describe.each(CLOCK_ZONES)('the days of %s', (zone, changes) => {
     expect(windows().length).toBeGreaterThanOrEqual(4);
   });
 
-  it('says Today, Yesterday or the date by the zone\'s own calendar, for every record against every moment around a clock change and the end of a month or a year', () => {
+  it("says Today, Yesterday or the date by the zone's own calendar, for every record against every moment around a clock change and the end of a month or a year", () => {
     const wrong: string[] = [];
     let compared = 0;
+    const shortDate = new Intl.DateTimeFormat(undefined, {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      timeZone: zone,
+    });
     for (const middle of windows()) {
-      const times = around(middle);
-      for (const now of every(times, 3)) {
-        const today = civil(now, zone);
-        for (const time of times) {
-          const gap = daysApart(today, civil(time, zone));
-          const wanted = gap === 0 ? 'Today' : gap === 1 ? 'Yesterday' : new Date(time).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: zone });
+      // Only the gap depends on both instants. Format each hour once, but exercise dayLabel for every pair.
+      const hours = around(middle).map((time) => ({
+        time,
+        day: dayNumber(civil(time, zone)),
+        date: shortDate.format(time),
+      }));
+      for (let index = 0; index < hours.length; index += 3) {
+        const { time: now, day: today } = hours[index];
+        for (const { time, day, date } of hours) {
+          const gap = today - day;
+          const wanted = gap === 0 ? 'Today' : gap === 1 ? 'Yesterday' : date;
           const got = dayLabel(time, now);
           compared += 1;
           if (got !== wanted) {
-            wrong.push(`${new Date(time).toISOString()} at ${new Date(now).toISOString()}: ${got}, wanted ${wanted}`);
+            wrong.push(
+              `${new Date(time).toISOString()} at ${new Date(now).toISOString()}: ${got}, wanted ${wanted}`,
+            );
           }
         }
       }
@@ -268,7 +464,7 @@ describe.each(CLOCK_ZONES)('the days of %s', (zone, changes) => {
     expect(compared).toBeGreaterThan(3000);
   });
 
-  it('starts and ends a local day at the instants the zone\'s calendar changes its date, whether the day has 23, 24 or 25 hours', () => {
+  it("starts and ends a local day at the instants the zone's calendar changes its date, whether the day has 23, 24 or 25 hours", () => {
     const wrong: string[] = [];
     for (const middle of windows()) {
       for (const now of every(around(middle), 2)) {
@@ -276,11 +472,18 @@ describe.each(CLOCK_ZONES)('the days of %s', (zone, changes) => {
         const start = startOfDay(now);
         const next = startOfNextDay(now);
         if (civil(start, zone) !== date || civil(start - 1, zone) === date) {
-          wrong.push(`${new Date(now).toISOString()}: the day starts at ${new Date(start).toISOString()}`);
+          wrong.push(
+            `${new Date(now).toISOString()}: the day starts at ${new Date(start).toISOString()}`,
+          );
         }
 
-        if (civil(next - 1, zone) !== date || daysApart(civil(next, zone), date) !== 1) {
-          wrong.push(`${new Date(now).toISOString()}: the day ends at ${new Date(next).toISOString()}`);
+        if (
+          civil(next - 1, zone) !== date ||
+          dayNumber(civil(next, zone)) - dayNumber(date) !== 1
+        ) {
+          wrong.push(
+            `${new Date(now).toISOString()}: the day ends at ${new Date(next).toISOString()}`,
+          );
         }
       }
     }
@@ -300,10 +503,23 @@ describe.each(CLOCK_ZONES)('the days of %s', (zone, changes) => {
   it('makes one heading for each local day of the history and puts every row under the heading of its own date', () => {
     for (const middle of windows()) {
       const times = around(middle).reverse();
-      const list = listOf(times.map((time, index) => record(`r${String(index)}`, time)), { source: '', more: true });
-      const days = list.items.filter((item): item is Extract<Item, { kind: 'day' }> => item.kind === 'day');
-      expect(days.map((item) => civil(item.day, zone))).toEqual([...new Set(times.map((time) => civil(time, zone)))]);
-      expect(new Set(list.items.map((item) => (item.kind === 'row' ? item.record.id : item.key))).size).toBe(list.items.length);
+      const list = listOf(
+        times.map((time, index) => record(`r${String(index)}`, time)),
+        { source: '', more: true },
+      );
+      const days = list.items.filter(
+        (item): item is Extract<Item, { kind: 'day' }> => item.kind === 'day',
+      );
+      expect(days.map((item) => civil(item.day, zone))).toEqual([
+        ...new Set(times.map((time) => civil(time, zone))),
+      ]);
+      expect(
+        new Set(
+          list.items.map((item) =>
+            item.kind === 'row' ? item.record.id : item.kind === 'pile' ? item.id : item.key,
+          ),
+        ).size,
+      ).toBe(list.items.length);
       let heading = '';
       for (const item of list.items) {
         if (item.kind === 'day') {
@@ -315,16 +531,24 @@ describe.each(CLOCK_ZONES)('the days of %s', (zone, changes) => {
     }
   });
 
-  it('keeps a day\'s words until the next local midnight, and says when it comes', () => {
+  it("keeps a day's words until the next local midnight, and says when it comes", () => {
     const wrong: string[] = [];
     for (const middle of windows()) {
       const times = around(middle);
+      const records = every(times, 2);
       for (const now of every(times, 6)) {
         const next = startOfNextDay(now);
-        for (const time of every(times, 2)) {
+        for (const time of records) {
           const label = dayAge(new Date(time), now);
-          if (label.text !== dayLabel(time, now) || label.changesAt !== next || next <= now || dayLabel(time, next - 1) !== label.text) {
-            wrong.push(`${new Date(time).toISOString()} at ${new Date(now).toISOString()}: ${JSON.stringify(label)}`);
+          if (
+            label.text !== dayLabel(time, now) ||
+            label.changesAt !== next ||
+            next <= now ||
+            dayLabel(time, next - 1) !== label.text
+          ) {
+            wrong.push(
+              `${new Date(time).toISOString()} at ${new Date(now).toISOString()}: ${JSON.stringify(label)}`,
+            );
           }
         }
       }
@@ -344,18 +568,33 @@ const CHANGE_DAYS: Array<[name: string, month: number, day: number, hours: numbe
 describe('a day on which the clocks change', () => {
   it.each(CHANGE_DAYS)('in New York, %s, is one day', (_name, month, day, hours) => {
     vi.stubEnv('TZ', 'America/New_York');
-    const when = (dayOfMonth: number, hour: number, minute = 0) => new Date(2026, month, dayOfMonth, hour, minute).getTime();
+    const when = (dayOfMonth: number, hour: number, minute = 0) =>
+      new Date(2026, month, dayOfMonth, hour, minute).getTime();
     expect(startOfNextDay(when(day, 12)) - startOfDay(when(day, 12))).toBe(hours * HOUR);
     const first = when(day, 0, 30);
     const last = when(day, 23, 30);
     const before = when(day - 1, 23, 30);
     const noon = when(day, 12);
     const next = when(day + 1, 10);
-    expect([dayLabel(first, noon), dayLabel(last, noon), dayLabel(before, noon)]).toEqual(['Today', 'Today', 'Yesterday']);
+    expect([dayLabel(first, noon), dayLabel(last, noon), dayLabel(before, noon)]).toEqual([
+      'Today',
+      'Today',
+      'Yesterday',
+    ]);
     expect([dayLabel(first, next), dayLabel(last, next)]).toEqual(['Yesterday', 'Yesterday']);
     expect(dayLabel(before, next)).not.toBe('Yesterday');
-    const list = listOf([record('last', last), record('first', first), record('before', before)], { source: '', more: false });
-    expect(outline(list, next)).toEqual(['# Recent', '# Yesterday', 'last', 'first', `# ${dayLabel(before, next)}`, 'before']);
+    const list = listOf([record('last', last), record('first', first), record('before', before)], {
+      source: '',
+      more: false,
+    });
+    expect(outline(list, next)).toEqual([
+      '# Recent',
+      '# Yesterday',
+      'last',
+      'first',
+      `# ${dayLabel(before, next)}`,
+      'before',
+    ]);
   });
 
   it('in New York, the hour that is lived twice is one hour of one day: both of its half hours are under the heading of the 1st', () => {
@@ -363,8 +602,16 @@ describe('a day on which the clocks change', () => {
     const firstHalf = new Date(2026, 10, 1, 1, 30).getTime();
     const secondHalf = firstHalf + HOUR;
     expect(new Date(secondHalf).getHours()).toBe(1);
-    const list = listOf([record('b', secondHalf), record('a', firstHalf)], { source: '', more: false });
-    expect(outline(list, new Date(2026, 10, 1, 12).getTime())).toEqual(['# Recent', '# Today', 'b', 'a']);
+    const list = listOf([record('b', secondHalf), record('a', firstHalf)], {
+      source: '',
+      more: false,
+    });
+    expect(outline(list, new Date(2026, 10, 1, 12).getTime())).toEqual([
+      '# Recent',
+      '# Today',
+      'b',
+      'a',
+    ]);
   });
 });
 
@@ -410,5 +657,91 @@ describe('nameOfSource', () => {
 
   it('is the id of a source that has neither', () => {
     expect(nameOfSource(rows, muted, 'bank')).toBe('bank');
+  });
+});
+
+describe('many messages of one plugin', () => {
+  const told = (id: string, minute: number, extra: Parameters<typeof view>[0] = {}) =>
+    record(id, at(21, 9, minute), {
+      unread: true,
+      rank: 4,
+      run: id,
+      pile: 'acme|error|process',
+      ...extra,
+    });
+  const noise = (count: number) =>
+    Array.from({ length: count }, (_, index) => told(`n${String(index)}`, index));
+  const lines = (
+    recent: Parameters<typeof listOf>[0],
+    options: Partial<Parameters<typeof listOf>[1]> = {},
+  ) => outline(listOf(recent, { source: '', more: false, ...options }), NOW);
+
+  it('take one line when the list opens, where the newest of them stands, after what a person did', () => {
+    const recent = [
+      ...noise(4),
+      told('other', 2, { pile: 'beta|error|process' }),
+      told('mine', 0, { rank: 1, pile: undefined }),
+    ];
+    expect(lines(recent)).toEqual(['# Unread', 'mine', 'n3 ×4', 'other']);
+    expect(lines(recent, { open: new Set(['acme|error|process']) })).toEqual([
+      '# Unread',
+      'mine',
+      'n3 ×4',
+      'n3',
+      'n2',
+      'n1',
+      'n0',
+      'other',
+    ]);
+  });
+
+  it('stand by themselves up to three, and when they were read', () => {
+    expect(lines(noise(3))).toEqual(['# Unread', 'n2', 'n1', 'n0']);
+    expect(lines([...noise(4).map((one) => ({ ...one, unread: false })), told('new', 30)])).toEqual(
+      ['# Unread', 'new', '# Recent', '# Today', 'n3', 'n2', 'n1', 'n0'],
+    );
+  });
+
+  it('are listed as seen only once their line is open, and are not counted as older', () => {
+    const recent = noise(60);
+    const closed = listOf(recent, { source: '', more: false });
+    expect([closed.shown, closed.older, closed.matched.length]).toEqual([[], 0, 60]);
+    expect(
+      listOf(recent, { source: '', more: false, open: new Set(['acme|error|process']) }).shown,
+    ).toHaveLength(60);
+  });
+
+  it('keep the line, or the rows, that they had when the list opened', () => {
+    const later = (before: ReturnType<typeof noise>, now: ReturnType<typeof noise>) =>
+      lines(now, { opened: openingOf(before), folds: foldsOf(now, foldsOf(before)) });
+    expect(later(noise(3), noise(5))).toEqual(['# New', 'n4', 'n3', '# Unread', 'n2', 'n1', 'n0']);
+    expect(
+      later(noise(4), [...noise(4).map((one) => ({ ...one, unread: false })), told('n4', 4)]),
+    ).toEqual(['# New', 'n4', '# Unread', 'n3 ×4']);
+  });
+
+  it('gather in one new line, from the fourth that comes while the list is open', () => {
+    const mine = told('mine', 0, { rank: 1, pile: undefined });
+    const before = [mine];
+    const opened = openingOf(before);
+    let folds = foldsOf(before);
+    const come = (count: number, more: Parameters<typeof lines>[1] = {}) => {
+      const now = [...noise(count), mine];
+      folds = foldsOf(now, folds);
+      return lines(now, { opened, folds, ...more });
+    };
+
+    expect(come(3)).toEqual(['# New', 'n2', 'n1', 'n0', '# Unread', 'mine']);
+    expect(come(60)).toEqual(['# New', 'n59 ×57', 'n2', 'n1', 'n0', '# Unread', 'mine']);
+    expect(come(61, { open: new Set(['new|acme|error|process']) }).slice(0, 4)).toEqual([
+      '# New',
+      'n60 ×58',
+      'n60',
+      'n59',
+    ]);
+    // One of the first three that goes takes none out of the line.
+    const left = noise(61).filter(({ id }) => id !== 'n1');
+    folds = foldsOf(left, folds);
+    expect(lines(left, { opened, folds })).toEqual(['# New', 'n60 ×58', 'n2', 'n0']);
   });
 });

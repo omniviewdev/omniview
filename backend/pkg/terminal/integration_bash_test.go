@@ -190,7 +190,7 @@ func TestTheScriptNeverClobbersBASHREMATCHOrTheStatus(t *testing.T) {
 func TestBashXtraceNeverPrintsTheNonceAndTheStatusesAreRight(t *testing.T) {
 	f := bashFixture(t, "set -x\n")
 	info := f.started()
-	require.Equal(t, IntegrationOn, info.Integration.State)
+	requireStartedWithTheIntegration(t, info)
 	f.run(info.ID, "echo hello")
 	f.run(info.ID, "false")
 	f.run(info.ID, "(exit 7)")
@@ -254,12 +254,11 @@ func TestPwshStatusIsExitCodeOfANativeCommandAndOneForAFailedCmdlet(t *testing.T
 // A hangup that arrives while the prompt commands run (bash runs them as a non-interactive shell, which does not hang up
 // its jobs) still takes the background jobs with the shell, as the host's close promises (login_test.go).
 func TestAHangupDuringThePromptCommandsStillHangsUpTheJobs(t *testing.T) {
-	// The prompt command that follows the job's command stays 3 s when the test says so (a file), so that the hangup arrives
-	// while the prompt commands run, and with `sleep` already running: not before it (that one has nothing to kill).
-	f := bashFixture(t, "PROMPT_COMMAND='sleep 3 & echo $! >> $HOME/started; wait $!'\n")
+	// Only hold the prompt after the job starts. The initial prompt has nothing to hang up.
+	f := bashFixture(t, "PROMPT_COMMAND='if [[ $hold_prompt == yes ]]; then sleep 3 & echo $! > \"$HOME/started\"; wait $!; fi'\n")
 	info := f.start()
 	require.Equal(t, IntegrationOn, info.Integration.State)
-	require.NoError(t, f.m.Write(info.ID, 0, []byte("sleep 587 & echo job-$!\r")))
+	require.NoError(t, f.m.writeTo(info.ID, []byte("sleep 587 & echo job-$!; hold_prompt=yes\r")))
 	var job int
 	require.Eventually(t, func() bool {
 		found := regexp.MustCompile(`\njob-(\d+)`).FindSubmatch(f.sink.output(info.ID))
@@ -270,13 +269,9 @@ func TestAHangupDuringThePromptCommandsStillHangsUpTheJobs(t *testing.T) {
 		return job > 0
 	}, 20*time.Second, 10*time.Millisecond)
 	t.Cleanup(func() { _ = syscall.Kill(job, syscall.SIGKILL) })
-	// The first prompt command ran before the job's command was read, the second runs after it: wait until its sleep has been
-	// started (its pid is in the file), and the shell is waiting for it.
-	require.Eventually(t, func() bool {
-		data, _ := os.ReadFile(filepath.Join(f.home, "started"))
-		return strings.Count(string(data), "\n") >= 2
-	}, 20*time.Second, 5*time.Millisecond)
-	require.NoError(t, f.m.CloseSession(info.ID))
+	// The prompt command records its sleep's pid just before waiting for it.
+	_ = pidIn(t, filepath.Join(f.home, "started"))
+	require.NoError(t, f.m.closeByID(info.ID))
 	require.Eventually(t, func() bool { return ended(job) }, 8*time.Second, 20*time.Millisecond, "the background job was hung up with its shell")
 }
 
@@ -308,7 +303,7 @@ func TestAnEmptyLineAndACtrlCAtThePromptMakeNoCommand(t *testing.T) {
 				t.Log("NOT RUN: this machine cannot say whether the shell waits for input (no /proc/<pid>/syscall or wchan): the Ctrl-C may land in readline's redisplay")
 			}
 			before := f.prompts(info.ID)
-			require.NoError(t, f.m.Write(info.ID, 0, []byte("\x03")))
+			require.NoError(t, f.m.writeTo(info.ID, []byte("\x03")))
 			require.Eventually(t, func() bool { return f.prompts(info.ID) > before }, 20*time.Second, 5*time.Millisecond, "no prompt after Ctrl-C")
 			f.run(info.ID, "echo done")
 			var lines []string
@@ -487,7 +482,7 @@ func TestPwshTheUsersPromptSeesTheStatusOfTheLastCommand(t *testing.T) {
 	count := func(text string) int { return strings.Count(string(f.sink.output(info.ID)), text) }
 	step := func(line, want string) {
 		before := count(want)
-		require.NoError(t, f.m.Write(info.ID, 0, []byte(line+"\r")))
+		require.NoError(t, f.m.writeTo(info.ID, []byte(line+"\r")))
 		require.Eventually(t, func() bool { return count(want) > before }, 20*time.Second, 5*time.Millisecond, "no %q after %q", want, line)
 	}
 	step("Get-Item /no/such/file-omniview -ErrorAction SilentlyContinue", "FAIL> ")
@@ -700,6 +695,6 @@ func TestPwshAUsersWriteErrorFunctionDoesNotMakeAFailureLookLikeSuccess(t *testi
 	require.Equal(t, IntegrationOn, info.Integration.State)
 	f.sink.waitFor(t, info.ID, "OK> ")
 	before := strings.Count(string(f.sink.output(info.ID)), "FAIL> ")
-	require.NoError(t, f.m.Write(info.ID, 0, []byte("sh -c 'exit 3'\r")))
+	require.NoError(t, f.m.writeTo(info.ID, []byte("sh -c 'exit 3'\r")))
 	require.Eventually(t, func() bool { return strings.Count(string(f.sink.output(info.ID)), "FAIL> ") > before }, 20*time.Second, 5*time.Millisecond, "the prompt after a failed command says FAIL")
 }

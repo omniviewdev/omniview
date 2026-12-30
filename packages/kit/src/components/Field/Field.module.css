@@ -189,7 +189,10 @@
     text-decoration: underline;
   }
 
+  /* The button is taller than its 16 px lane, so its ring lies over the control above: it is drawn over it. */
   .retry:focus-visible {
+    position: relative;
+    z-index: 1;
     outline: 2px solid var(--ov-focus-ring);
     outline-offset: 2px;
   }
@@ -198,7 +201,9 @@
      base.css 1523), so that nothing is added to the page when the second is up. Under reduced motion it holds still and is drawn all the same. */
   .lane > svg[data-ov-busy='true'] {
     opacity: 0;
-    animation: reveal 1ms linear 1s forwards, spin 1.2s linear 1s infinite;
+    animation:
+      reveal 1ms linear 1s forwards,
+      spin 1.2s linear 1s infinite;
   }
 
   @keyframes reveal {
@@ -258,7 +263,7 @@
 
   .root[data-ov-unavailable='true'] .text > .label,
   .root[data-ov-unavailable='true'] .text > .title > .label {
-    color: var(--ov-fg-muted);
+    color: var(--ov-fg-disabled);
   }
 
   /* The description is at most two lines; the tooltip host shows all of it while it is cut (it measures a box clipped in height as it does one clipped in width). */

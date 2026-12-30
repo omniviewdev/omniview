@@ -1,6 +1,13 @@
-import { HOST_SCOPE, touches, type HostSnapshot, type SettingsClient } from '../../settings/model/types';
+import {
+  HOST_SCOPE,
+  touches,
+  type HostSnapshot,
+  type SettingsClient,
+} from '../../settings/model/types';
+import { tellPresent } from '../../../listen';
+import { atMost } from '../../within';
 
-// The terminal's settings as the page reads them (#697 step 1, docs/ui-next/status/T6-settings.md). The host declares them and holds their bounds (`internal/settings/terminal.go`, category `terminal`); the page does not
+// The terminal's settings as the page reads them (#697 step 1). The host declares them and holds their bounds (`internal/settings/terminal.go`, category `terminal`); the page does not
 // decide a default or a bound of its own that the host does not state, and it still reads every value as one inside those bounds, because a snapshot may carry a value an older host or a file edited by hand let in.
 //
 // The store keeps the last snapshot for as long as something listens. It holds no listener on the host's event, no timer and no request while nobody listens. A change is ONE event of the host and ONE question of its snapshot,
@@ -27,7 +34,14 @@ export type TerminalPreferences = {
   readonly gpuAcceleration: Tristate;
   readonly copyOnSelect: boolean;
   readonly multiLinePasteWarning: PasteWarning;
+  /** Whether closing a terminal that has a program running asks first. */
+  readonly confirmOnExit: boolean;
+  /** The characters a double click stops at. */
+  readonly wordSeparators: string;
 };
+
+/** The emulator's own set of word separators, which the host declares as the default of `wordSeparators`. */
+export const DEFAULT_WORD_SEPARATORS = ' ()[]{}\',"`';
 
 /** The defaults the host declares, which a terminal is made with until the host has answered (and when it cannot). `cursorBlink` is the new tool's: the host declares `blinkingCursor` off, and the legacy `cursorBlink` stays on. */
 export const DEFAULT_PREFERENCES: TerminalPreferences = Object.freeze({
@@ -42,13 +56,35 @@ export const DEFAULT_PREFERENCES: TerminalPreferences = Object.freeze({
   gpuAcceleration: 'auto',
   copyOnSelect: false,
   multiLinePasteWarning: 'auto',
+  confirmOnExit: true,
+  wordSeparators: DEFAULT_WORD_SEPARATORS,
 });
 
 /** The host's bounds (`internal/settings/terminal.go`). */
-const BOUNDS = Object.freeze({ fontSize: { min: 6, max: 72 }, lineHeight: { min: 1, max: 2 }, scrollback: { min: 0, max: 100_000 }, fontFamily: 256 });
+const BOUNDS = Object.freeze({
+  fontSize: { min: 6, max: 72 },
+  lineHeight: { min: 1, max: 2 },
+  scrollback: { min: 0, max: 100_000 },
+  fontFamily: 256,
+  wordSeparators: 64,
+});
 
 /** The generic families of CSS: written bare, as the keyword is. Every other name is written in quotes. */
-const GENERIC_FAMILIES = ['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-serif', 'ui-sans-serif', 'ui-monospace', 'ui-rounded', 'emoji', 'math', 'fangsong'];
+const GENERIC_FAMILIES = [
+  'serif',
+  'sans-serif',
+  'monospace',
+  'cursive',
+  'fantasy',
+  'system-ui',
+  'ui-serif',
+  'ui-sans-serif',
+  'ui-monospace',
+  'ui-rounded',
+  'emoji',
+  'math',
+  'fangsong',
+];
 
 /** The words CSS reserves in a font list: unquoted they are not a family (`inherit` makes the whole declaration invalid, and the canvas keeps the old font), and the host refuses them (`reservedFontWords`). */
 const RESERVED_WORDS = ['inherit', 'initial', 'unset', 'revert', 'revert-layer', 'default'];
@@ -60,7 +96,9 @@ const RESERVED_WORDS = ['inherit', 'initial', 'unset', 'revert', 'revert-layer',
  * font load throws), a space around a comma gone.
  */
 export function sanitiseFontFamily(value: unknown): string {
-  return typeof value === 'string' && value.length <= BOUNDS.fontFamily ? canonicalFontFamily(value) : '';
+  return typeof value === 'string' && value.length <= BOUNDS.fontFamily
+    ? canonicalFontFamily(value)
+    : '';
 }
 
 /**
@@ -76,20 +114,47 @@ export function canonicalFontFamily(value: unknown): string {
   for (const part of value.split(',')) {
     const name = part.trim();
     const quote = name.at(0);
-    const bare = (name.length >= 2 && (quote === '"' || quote === '\'') && name.endsWith(quote) ? name.slice(1, -1) : name).trim();
-    if (bare === '' || !/^[\p{L}\p{N} ._-]+$/u.test(bare) || RESERVED_WORDS.includes(bare.toLowerCase())) {
+    const bare = (
+      name.length >= 2 && (quote === '"' || quote === "'") && name.endsWith(quote)
+        ? name.slice(1, -1)
+        : name
+    ).trim();
+    if (
+      bare === '' ||
+      !/^[\p{L}\p{N} ._-]+$/u.test(bare) ||
+      RESERVED_WORDS.includes(bare.toLowerCase())
+    ) {
       return '';
     }
 
-    names.push(GENERIC_FAMILIES.includes(bare.toLowerCase()) && name === bare ? bare.toLowerCase() : `"${bare}"`);
+    names.push(
+      GENERIC_FAMILIES.includes(bare.toLowerCase()) && name === bare
+        ? bare.toLowerCase()
+        : `"${bare}"`,
+    );
   }
 
   return names.join(', ');
 }
 
-const whole = (value: unknown, min: number, max: number, fallback: number): number => (typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : fallback);
+const whole = (value: unknown, min: number, max: number, fallback: number): number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
+    ? value
+    : fallback;
 
-const inRange = (value: unknown, min: number, max: number, fallback: number): number => (typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max ? value : fallback);
+const inRange = (value: unknown, min: number, max: number, fallback: number): number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
+    ? value
+    : fallback;
+
+/** The host holds the separators to sixty-four printable characters; a value that is not that is the default. An empty string is allowed: no character ends a word. */
+function separators(value: unknown, fallback: string): string {
+  return typeof value === 'string' &&
+    [...value].length <= BOUNDS.wordSeparators &&
+    !/[\p{Cc}\uFFFD]/u.test(value)
+    ? value
+    : fallback;
+}
 
 function oneOf<T extends string>(value: unknown, words: readonly T[], fallback: T): T {
   return words.find((word) => word === value) ?? fallback;
@@ -107,15 +172,39 @@ export function preferencesOf(snapshot: HostSnapshot | undefined): TerminalPrefe
   return {
     fontFamily: sanitiseFontFamily(read('fontFamily')),
     fontSize: whole(read('fontSize'), BOUNDS.fontSize.min, BOUNDS.fontSize.max, defaults.fontSize),
-    lineHeight: inRange(read('lineHeight'), BOUNDS.lineHeight.min, BOUNDS.lineHeight.max, defaults.lineHeight),
-    scrollback: whole(read('scrollback'), BOUNDS.scrollback.min, BOUNDS.scrollback.max, defaults.scrollback),
+    lineHeight: inRange(
+      read('lineHeight'),
+      BOUNDS.lineHeight.min,
+      BOUNDS.lineHeight.max,
+      defaults.lineHeight,
+    ),
+    scrollback: whole(
+      read('scrollback'),
+      BOUNDS.scrollback.min,
+      BOUNDS.scrollback.max,
+      defaults.scrollback,
+    ),
     cursorStyle: oneOf(read('cursorStyle'), ['block', 'underline', 'bar'], defaults.cursorStyle),
     cursorBlink: read('blinkingCursor') === true,
-    macOptionIsMeta: oneOf(read('macOptionIsMeta'), ['auto', 'on', 'off'], defaults.macOptionIsMeta),
+    macOptionIsMeta: oneOf(
+      read('macOptionIsMeta'),
+      ['auto', 'on', 'off'],
+      defaults.macOptionIsMeta,
+    ),
     bell: oneOf(read('bell'), ['off', 'visual'], defaults.bell),
-    gpuAcceleration: oneOf(read('gpuAcceleration'), ['auto', 'on', 'off'], defaults.gpuAcceleration),
+    gpuAcceleration: oneOf(
+      read('gpuAcceleration'),
+      ['auto', 'on', 'off'],
+      defaults.gpuAcceleration,
+    ),
     copyOnSelect: read('copyOnSelect') === true,
-    multiLinePasteWarning: oneOf(read('multiLinePasteWarning'), ['auto', 'always', 'never'], defaults.multiLinePasteWarning),
+    multiLinePasteWarning: oneOf(
+      read('multiLinePasteWarning'),
+      ['auto', 'always', 'never'],
+      defaults.multiLinePasteWarning,
+    ),
+    confirmOnExit: read('confirmOnExit') !== false,
+    wordSeparators: separators(read('wordSeparators'), defaults.wordSeparators),
   };
 }
 
@@ -124,7 +213,8 @@ const SETTLE_MS = 1_500;
 
 const KEYS = Object.keys(DEFAULT_PREFERENCES) as ReadonlyArray<keyof TerminalPreferences>;
 
-const same = (a: TerminalPreferences, b: TerminalPreferences): boolean => KEYS.every((key) => a[key] === b[key]);
+const same = (a: TerminalPreferences, b: TerminalPreferences): boolean =>
+  KEYS.every((key) => a[key] === b[key]);
 
 /** What a screen reads: the settings now, and when they change. */
 export type PreferencesSource = {
@@ -183,11 +273,7 @@ export function createTerminalPreferences(client: PreferencesSourceOptions): Pre
         const next = preferencesOf(snapshot);
         if (!same(next, current)) {
           current = next;
-          for (const listener of [...listeners]) {
-            if (listeners.has(listener)) {
-              listener();
-            }
-          }
+          tellPresent(listeners);
         }
       },
       (error: unknown) => {
@@ -242,21 +328,16 @@ export function createTerminalPreferences(client: PreferencesSourceOptions): Pre
         }
       })();
       // A host that does not answer does not hold the terminal: the settings are the defaults until it does (an answer that comes later is taken as any other).
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const late = new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, SETTLE_MS);
-      });
-      try {
-        await Promise.race([answer, late]);
-      } finally {
-        clearTimeout(timer);
-      }
+      await atMost(answer, SETTLE_MS);
     },
   };
 }
 
 /** The store of the app: the host's settings service, loaded with the first ask (the settings client is a lazy chunk, the sheet's). `load` is where the client comes from: the lazy chunk by default, a test gives its own. */
-export function appTerminalPreferences(load: () => Promise<SettingsClient> = async () => import('../../settings/runtime').then(({ runtimeClient }) => runtimeClient())): PreferencesSource {
+export function appTerminalPreferences(
+  load: () => Promise<SettingsClient> = async () =>
+    import('../../settings/runtime').then(({ runtimeClient }) => runtimeClient()),
+): PreferencesSource {
   // The settings client is the sheet's lazy chunk: the page that has no terminal never loads it, so it is loaded with the first question and not before.
   let held: Promise<SettingsClient> | undefined;
   const client = async (): Promise<SettingsClient> => {

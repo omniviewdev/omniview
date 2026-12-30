@@ -51,58 +51,99 @@ export const withSiblings = (ids, units) => {
 export function seamPlanOf(ids, table = seamUnits) {
   const known = new Map(table.map((unit) => [unit.id, unit]));
   const missing = ids.filter((id) => !known.has(id));
-  if (missing.length > 0) throw new Error(`no seam unit ${missing.map((id) => JSON.stringify(id)).join(', ')} (the units are ${[...known.keys()].join(', ')})`);
+  if (missing.length > 0)
+    throw new Error(
+      `no seam unit ${missing.map((id) => JSON.stringify(id)).join(', ')} (the units are ${[...known.keys()].join(', ')})`,
+    );
   const chosen = ids.map((id) => known.get(id));
-  return { phases: chosen.flatMap((unit) => unit.phases ?? []), runs: chosen.flatMap((unit) => unit.runs ?? []) };
+  return {
+    phases: chosen.flatMap((unit) => unit.phases ?? []),
+    runs: chosen.flatMap((unit) => unit.runs ?? []),
+  };
 }
 
 // What the shell the author runs it from may have left over (AGENTS 35): the selectors of the seam and the engine come from the invocation, never from the environment.
 export const INHERITED = ['SEAM_PHASES', 'SEAM_CONTROL', 'SEAM_ONLY', 'SEAM_REMOVE', 'ENGINES'];
-export const cleanEnv = (base = process.env) => Object.fromEntries(Object.entries(base).filter(([name]) => !INHERITED.includes(name)));
+export const cleanEnv = (base = process.env) =>
+  Object.fromEntries(Object.entries(base).filter(([name]) => !INHERITED.includes(name)));
 
 const sh = (command, args, { dry, env = {}, cwd = REPO } = {}) => {
-  process.stdout.write(`+ ${Object.entries(env).map(([key, value]) => `${key}=${value} `).join('')}${command} ${args.join(' ')}\n`);
+  process.stdout.write(
+    `+ ${Object.entries(env)
+      .map(([key, value]) => `${key}=${value} `)
+      .join('')}${command} ${args.join(' ')}\n`,
+  );
   if (dry) return 0;
-  return spawnSync(command, args, { cwd, env: { ...cleanEnv(), ...env }, stdio: 'inherit' }).status ?? 1;
+  return (
+    spawnSync(command, args, { cwd, env: { ...cleanEnv(), ...env }, stdio: 'inherit' }).status ?? 1
+  );
 };
 
 const changedFiles = () => {
-  const base = spawnSync('git', ['merge-base', 'origin/main', 'HEAD'], { cwd: REPO, encoding: 'utf8' }).stdout.trim();
+  const base = spawnSync('git', ['merge-base', 'origin/main', 'HEAD'], {
+    cwd: REPO,
+    encoding: 'utf8',
+  }).stdout.trim();
   if (base === '') throw new Error('no merge base with origin/main: fetch it, or name the units');
-  const diff = spawnSync('git', ['diff', '--name-only', '--no-renames', base], { cwd: REPO, encoding: 'utf8' }).stdout;
+  const diff = spawnSync('git', ['diff', '--name-only', '--no-renames', base], {
+    cwd: REPO,
+    encoding: 'utf8',
+  }).stdout;
   return diff.split('\n').filter((line) => line !== '');
 };
 
 export async function main(argv = process.argv.slice(2)) {
   const [verb, ...rest] = argv;
   const flags = new Set(rest.filter((word) => word.startsWith('--')));
-  const names = rest.filter((word) => !word.startsWith('--')).flatMap((word) => word.split(',')).filter((word) => word !== '');
+  const names = rest
+    .filter((word) => !word.startsWith('--'))
+    .flatMap((word) => word.split(','))
+    .filter((word) => word !== '');
   const dry = flags.has('--dry');
   const build = !flags.has('--no-build');
   if (verb === 'probes') {
     const { units } = await loadUnits(REPO);
     let ids = names;
     if (flags.has('--changed')) {
-      const found = probeUnitsOf(changedFiles(), units, (file) => (existsSync(path.join(REPO, file)) ? readFileSync(path.join(REPO, file), 'utf8') : null));
-      if (found.unknown.length > 0) process.stdout.write(`local-checks: not placed in a unit (a shared file: name the units, or every unit with --all): ${found.unknown.join(', ')}\n`);
+      const found = probeUnitsOf(changedFiles(), units, (file) =>
+        existsSync(path.join(REPO, file)) ? readFileSync(path.join(REPO, file), 'utf8') : null,
+      );
+      if (found.unknown.length > 0)
+        process.stdout.write(
+          `local-checks: not placed in a unit (a shared file: name the units, or every unit with --all): ${found.unknown.join(', ')}\n`,
+        );
       ids = found.ids;
     }
     if (flags.has('--all')) ids = units.map((unit) => unit.id);
     const unknown = ids.filter((id) => !units.some((unit) => unit.id === id));
     if (ids.length === 0 || unknown.length > 0) {
-      process.stderr.write(`${unknown.length > 0 ? `no unit ${unknown.join(', ')}. ` : 'no unit to run. '}usage: local-checks.mjs probes <unit>,<unit> | --changed | --all  [--dry] [--no-build]\nunits: ${units.map((unit) => unit.id).join(' ')}\n`);
+      process.stderr.write(
+        `${unknown.length > 0 ? `no unit ${unknown.join(', ')}. ` : 'no unit to run. '}usage: local-checks.mjs probes <unit>,<unit> | --changed | --all  [--dry] [--no-build]\nunits: ${units.map((unit) => unit.id).join(' ')}\n`,
+      );
       return 2;
     }
     const run = withSiblings(ids, units).map((id) => id);
-    const temp = dry ? path.join(tmpdir(), 'local-probes') : mkdtempSync(path.join(tmpdir(), 'local-probes-'));
+    const temp = dry
+      ? path.join(tmpdir(), 'local-probes')
+      : mkdtempSync(path.join(tmpdir(), 'local-probes-'));
     process.stdout.write(`local-checks: ${run.length} units, both engines: ${run.join(', ')}\n`);
-    // The probes read the NEXT UI: without OMNIVIEW_UI the build is the stable one.
     if (build) {
-      if (sh('task', ['packages'], { dry, env: { OMNIVIEW_UI: 'next' } }) !== 0) return 1;
-      if (sh('pnpm', ['exec', 'vite', 'build'], { dry, env: { OMNIVIEW_UI: 'next', OMNIVIEW_BUILD_OUTPUT_DIRECTORY: path.join(temp, 'ui-next-dist') } }) !== 0) return 1;
+      if (sh('task', ['packages'], { dry }) !== 0) return 1;
+      if (
+        sh('pnpm', ['exec', 'vite', 'build'], {
+          dry,
+          env: { OMNIVIEW_BUILD_OUTPUT_DIRECTORY: path.join(temp, 'ui-next-dist') },
+        }) !== 0
+      )
+        return 1;
     }
     // With --no-build nothing was built into the temporary directory: the units read the caller's PROBE_DIST (or their own default).
-    return sh('node', ['scripts/ci/probe-shards.mjs', 'run', 'local', run.join(',')], { dry, env: build ? { RUNNER_TEMP: temp, PROBE_DIST: path.join(temp, 'ui-next-dist') } : { RUNNER_TEMP: temp } });
+    return sh('node', ['scripts/ci/probe-shards.mjs', 'run', 'local', run.join(',')], {
+      dry,
+      env: build
+        ? { RUNNER_TEMP: temp, PROBE_DIST: path.join(temp, 'ui-next-dist') }
+        : { RUNNER_TEMP: temp },
+    });
   }
 
   if (verb === 'seam') {
@@ -113,26 +154,46 @@ export async function main(argv = process.argv.slice(2)) {
       if (ids.length === 0) throw new Error('name the units, or --all');
       plan = seamPlanOf(ids);
     } catch (error) {
-      process.stderr.write(`local-checks: ${error.message}\nusage: local-checks.mjs seam <unit>,<unit> | --all  [--dry] [--no-build]\nunits: ${seamUnits.map((unit) => unit.id).join(' ')}\n`);
+      process.stderr.write(
+        `local-checks: ${error.message}\nusage: local-checks.mjs seam <unit>,<unit> | --all  [--dry] [--no-build]\nunits: ${seamUnits.map((unit) => unit.id).join(' ')}\n`,
+      );
       return 2;
     }
     const check = 'ui-next/plugins/e2e/seam.check.mjs';
     if (build) {
-      if (sh('task', ['packages'], { dry, env: { OMNIVIEW_UI: 'next' } }) !== 0) return 1;
-      if (sh('task', ['build:server'], { dry, env: { OMNIVIEW_UI: 'next', GOWORK: 'off', GOFLAGS: '', GOTOOLCHAIN: 'local' } }) !== 0) return 1;
+      if (sh('task', ['packages'], { dry }) !== 0) return 1;
+      if (
+        sh('task', ['build:server'], {
+          dry,
+          env: { GOWORK: 'off', GOFLAGS: '', GOTOOLCHAIN: 'local' },
+        }) !== 0
+      )
+        return 1;
     }
     // Every selected run runs, whatever failed before it; the first failure is the answer.
     let status = 0;
-    const keep = (code) => { status ||= code; };
+    const keep = (code) => {
+      status ||= code;
+    };
     for (const engine of ['webkit', 'chromium']) {
-      if (plan.phases.length > 0) keep(sh('node', [check], { dry, env: { ENGINES: engine, SEAM_PHASES: plan.phases.join(',') } }));
-      for (const control of plan.runs) keep(sh('node', [check], { dry, env: { ENGINES: engine, SEAM_CONTROL: control } }));
+      if (plan.phases.length > 0)
+        keep(
+          sh('node', [check], {
+            dry,
+            env: { ENGINES: engine, SEAM_PHASES: plan.phases.join(',') },
+          }),
+        );
+      for (const control of plan.runs)
+        keep(sh('node', [check], { dry, env: { ENGINES: engine, SEAM_CONTROL: control } }));
     }
     return status;
   }
 
-  process.stderr.write('usage: node scripts/ci/local-checks.mjs probes <unit>,<unit> | --changed | --all  |  seam <unit>,<unit> | --all   [--dry] [--no-build]\n');
+  process.stderr.write(
+    'usage: node scripts/ci/local-checks.mjs probes <unit>,<unit> | --changed | --all  |  seam <unit>,<unit> | --all   [--dry] [--no-build]\n',
+  );
   return 2;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) process.exitCode = await main();
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href)
+  process.exitCode = await main();

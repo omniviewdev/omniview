@@ -1,14 +1,19 @@
+import type { WorkspacePage } from './workspacePages';
 import type { ComponentType } from 'react';
 import { rememberFocus, restoreFocus, type Remembered } from '../palette/focus';
 import type { SettingsSession } from './model/session';
 import { KEYMAP_PAGE_ID, pageOfTarget } from './model/target';
 import type { SettingsClient } from './model/types';
+import { addListener, tellPresent } from '../../listen';
 
 // The part of Settings that is always loaded: whether the sheet is open, the page it was last on, and the loading of everything else. The sheet itself (the adapter, the session, the parts it draws) is a chunk of the build that the
 // window fetches when somebody first asks for Settings (`surface.tsx`), so a window that never opens it never pays for it. A closed sheet is this store and nothing else: no node, no listener, no timer.
 
 /** The page of Settings that was last on screen: kept for the life of the window, so that Settings opens where it was left (the old window kept its location too). Not saved: a new window starts on the first page. */
-export type PageMemory = { readonly get: () => string | undefined; readonly set: (id: string) => void };
+export type PageMemory = {
+  readonly get: () => string | undefined;
+  readonly set: (id: string) => void;
+};
 
 /** The page Settings was last on, kept in memory by whoever holds it. */
 export function createPageMemory(): PageMemory {
@@ -49,7 +54,8 @@ export type SettingsControl = {
   readonly open: (target?: string) => void;
   /** Closes the sheet, whether it is open or still loading, and gives the focus back to what had it when it was asked for. */
   readonly close: () => void;
-  readonly findMoreThemes?: (() => void) | undefined;
+  /** Opens a page of the workspace that a setting leads to. The sheet closes once it is open. */
+  readonly openPage?: ((page: WorkspacePage) => void) | undefined;
   readonly page: PageMemory;
 };
 
@@ -58,8 +64,8 @@ export type SettingsControlOptions = {
   readonly load: () => Promise<SurfaceModule>;
   /** Where there are native windows: asks the host to show its Settings window (one instance: a second ask focuses it), on the page `target` names, or where it was left when it is given none. Absent: Settings is the sheet. A host that cannot show it leaves the person with the sheet. */
   readonly openWindow?: ((target?: string) => Promise<unknown>) | undefined;
-  /** Opens theme discovery in the workspace. A successful open dismisses the sheet. */
-  readonly findMoreThemes?: (() => boolean) | undefined;
+  /** Opens a page in the workspace, and says whether it did. A successful open dismisses the sheet. */
+  readonly openPage?: ((page: WorkspacePage) => boolean) | undefined;
   /** The host's settings service. Absent: the sheet reads the runtime's. */
   readonly client?: SettingsClient | undefined;
   /** Hears why the code could not be loaded. The sheet stays closed and can be asked for again. Default: the console. */
@@ -68,7 +74,13 @@ export type SettingsControlOptions = {
 
 const CLOSED: SettingsSheetState = Object.freeze({ open: false });
 
-export function createSettingsControl({ load, client, openWindow, findMoreThemes, onError }: SettingsControlOptions): SettingsControl {
+export function createSettingsControl({
+  load,
+  client,
+  openWindow,
+  openPage,
+  onError,
+}: SettingsControlOptions): SettingsControl {
   let state: SettingsSheetState = CLOSED;
   let loading: Promise<SurfaceModule> | undefined;
   // Somebody asked and has not closed it again: the sheet is opening or open.
@@ -78,11 +90,7 @@ export function createSettingsControl({ load, client, openWindow, findMoreThemes
   const listeners = new Set<() => void>();
 
   const emit = (): void => {
-    for (const listener of [...listeners]) {
-      if (listeners.has(listener)) {
-        listener();
-      }
-    }
+    tellPresent(listeners);
   };
 
   const openSheet = (): void => {
@@ -108,9 +116,12 @@ export function createSettingsControl({ load, client, openWindow, findMoreThemes
           opener = undefined;
         }
 
-        (onError ?? ((cause) => {
-          console.error('[settings] the sheet could not be loaded', cause);
-        }))(error);
+        (
+          onError ??
+          ((cause) => {
+            console.error('[settings] the sheet could not be loaded', cause);
+          })
+        )(error);
       },
     );
   };
@@ -135,9 +146,12 @@ export function createSettingsControl({ load, client, openWindow, findMoreThemes
 
     // The host's window: shown, or focused when it is open already. When the host cannot, the sheet is what is left (nothing traps the person).
     openWindow(target).catch((error: unknown) => {
-      (onError ?? ((cause) => {
-        console.error('[settings] the host could not show its Settings window', cause);
-      }))(error);
+      (
+        onError ??
+        ((cause) => {
+          console.error('[settings] the host could not show its Settings window', cause);
+        })
+      )(error);
       sheet();
     });
   };
@@ -167,19 +181,17 @@ export function createSettingsControl({ load, client, openWindow, findMoreThemes
   return {
     mode: openWindow === undefined ? 'sheet' : 'window',
     getSnapshot: () => state,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     open,
     close,
-    findMoreThemes: findMoreThemes === undefined ? undefined : () => {
-      if (findMoreThemes()) {
-        close();
-      }
-    },
+    openPage:
+      openPage === undefined
+        ? undefined
+        : (page) => {
+            if (openPage(page)) {
+              close();
+            }
+          },
     page: memory,
   };
 }

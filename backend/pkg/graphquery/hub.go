@@ -48,9 +48,13 @@ type options struct {
 	size    bool
 	person  bool
 	stubs   bool
-	detail  Detail
+	// recorded says that the read answers from the history alone: a connection that records nothing is not read live (see [WithRecordedOnly]).
+	recorded bool
+	detail   Detail
 	// anchor is the target a read names as the root of what it reads, when the read takes an anchor (see [anchoredAt]).
 	anchor *Target
+	// typesOf is the plugin that the linked types of a catalog are kept to (see [LinkedTypesOf]).
+	typesOf string
 }
 
 // anchoredAt says that a read names its target as an anchor: the resource of another plugin that the UI of a plugin reads as the root of what it reads of its own plugin's connections (see
@@ -85,6 +89,13 @@ func WithStubs() Option {
 // the host never sets it for a caller that is not a person's own window: nothing lists a connection on a timer, and nothing lists one for a plugin, an agent or an automation.
 func WithPerson() Option {
 	return func(o *options) { o.person = true }
+}
+
+// WithRecordedOnly says that a read answers from what the history recorded and from nothing else: where the history holds nothing of the connection, is off, is absent or may not be read, the
+// call is answered as it is for a connection with no history, and the live graph is never asked. A confirmation takes it, so that a count that it shows is a count of the record, and a
+// connection that records nothing can never read as one that has nothing to count.
+func WithRecordedOnly() Option {
+	return func(o *options) { o.recorded = true }
 }
 
 // WithSize asks [Hub.Info] to tell the size of what the history holds of the environments the connection reads. That size is the history's measure of the whole
@@ -159,6 +170,9 @@ type Config struct {
 	Links LinkSource
 	// Keys supplies the kinds declared by plugins and the host's policy for storing values. Without it only the SDK's core kinds are known and no sensitive value can be hashed.
 	Keys KeyPolicy
+	// Ticks follows the sources of the populations that the history does not record, so that the watches that name them are told when they change (see [Ticks]). A hub with none follows
+	// only what the history records, and a follow of a type that it does not record is refused as one that is not covered.
+	Ticks Ticks
 }
 
 // Hub is the one reader of the recorded graph. A call names the principal it is made for, which must be the caller that admitted the call, and the hub computes what
@@ -183,6 +197,7 @@ type Hub struct {
 	holders Holders
 	links   LinkSource
 	keys    KeyPolicy
+	ticks   Ticks
 	// handles seals the handles that the plugins and the UIs of plugins are told, and opens the ones they give back.
 	handles *handles
 	// wholePopulation is the host's proof that no object-level rule narrows a population.
@@ -194,7 +209,7 @@ type Hub struct {
 func New(config Config) (*Hub, *Upkeep) {
 	h := &Hub{
 		reader: config.Reader, policy: config.Policy, admit: config.Admit, wholePopulation: config.WholePopulation, gate: config.Gate, depth: config.Depth, report: config.Report,
-		cursors: newCursors(), rows: newRowKeys(), watches: nil, live: config.Live, holders: config.Holders, links: config.Links, keys: config.Keys, handles: newHandles(),
+		cursors: newCursors(), rows: newRowKeys(), watches: nil, live: config.Live, holders: config.Holders, links: config.Links, keys: config.Keys, ticks: config.Ticks, handles: newHandles(),
 	}
 	h.watches = newRegistry(h, config.Clock, config.Nudge, config.State)
 	upkeep := &Upkeep{registry: h.watches}
@@ -216,6 +231,8 @@ type call struct {
 	person bool
 	// stubs says that the host asked for the links beyond the reach to be told (see [WithStubs]).
 	stubs bool
+	// recorded says that the call is answered from the history alone (see [WithRecordedOnly]).
+	recorded bool
 	// link is what a read that follows links keeps for the call, and is nil for every other read.
 	link  *linkCall
 	reach access.Reach
@@ -224,9 +241,8 @@ type call struct {
 	anchor   *Target
 	anchored *access.Anchor
 	seam     []graphhistory.Population
-	// handled says that handleBound is made: what the handles of the call are bound to.
-	handled     bool
-	handleBound binding
+	// handleKey is acquired only if the answer needs a handle.
+	handleKey *handleKey
 	// root is the resource a call about one is about, in the history's terms, named through the connection of its request.
 	root    graphhistory.Ref
 	located map[graphhistory.Ref]Resource
@@ -280,8 +296,11 @@ func kindForbidden() error {
 
 // A plugin UI can read only its host-approved foreign page anchor, never a list or its own target.
 // Browser and remote windows retain the window rules of the access policy.
+// An agent reads the resources that its roots are linked to through the tool of the relay that declares the operation, and counts no dependents: the hub holds the call to that operation at its
+// door ([owned]), so no other tool can ask it, and the reach of the session is the one every other read of an agent has. The same holds for a statement: an agent runs one through the tool that declares
+// the operation, under the guest budget, and a plugin, the UI of a plugin and an automation run none.
 func (c *call) admitsOperation() bool {
-	if c.operation != OperationLinked && c.operation != OperationDependents {
+	if c.operation != OperationLinked && c.operation != OperationDependents && c.operation != OperationStatement {
 		return true
 	}
 	switch c.principal.Kind() {
@@ -289,7 +308,9 @@ func (c *call) admitsOperation() bool {
 		return true
 	case invocation.KindPluginUI:
 		return c.operation == OperationLinked && c.anchor != nil && c.target.Reference != nil && c.hub.approved(c.principal, &c.target)
-	case invocation.KindAgent, invocation.KindPlugin, invocation.KindAutomation:
+	case invocation.KindAgent:
+		return c.operation == OperationLinked || c.operation == OperationStatement
+	case invocation.KindPlugin, invocation.KindAutomation:
 		return false
 	}
 	return false
@@ -320,7 +341,7 @@ func optionsOf(opts []Option) options {
 
 func (h *Hub) begin(operation string, principal invocation.Principal, target Target, chosen options) *call {
 	// A grant or agent policy can authorize the original read, never a cross-connection key join.
-	if !linksFor(principal.Kind()) {
+	if !principal.Kind().HostOrWindow() {
 		chosen.person, chosen.stubs = false, false
 	}
 	var grants uint64
@@ -332,8 +353,8 @@ func (h *Hub) begin(operation string, principal invocation.Principal, target Tar
 		anchor = chosen.anchor
 	}
 	return &call{
-		hub: h, operation: operation, principal: principal, target: target, extra: chosen.targets, person: chosen.person, stubs: chosen.stubs, link: nil, reach: access.Reach{}, anchor: anchor, anchored: nil, seam: nil,
-		handled: false, handleBound: binding{}, located: nil, bound: binding{}, grants: grants,
+		hub: h, operation: operation, principal: principal, target: target, extra: chosen.targets, person: chosen.person, stubs: chosen.stubs, recorded: chosen.recorded, link: nil, reach: access.Reach{}, anchor: anchor, anchored: nil, seam: nil,
+		handleKey: nil, located: nil, bound: binding{}, grants: grants,
 		root:     graphhistory.Ref{Environment: "", Type: "", Scope: "", Name: ""},
 		horizons: nil, edgeAttributes: false, maxRows: 0, running: false, connections: nil, laid: graphhistory.AllowSet{}, isLaid: false,
 	}
@@ -540,6 +561,9 @@ func (c *call) serveReach(ctx context.Context, why access.Reason) error {
 		}
 		return c.words(ctx, err)
 	}
+	if c.principal.Kind() == invocation.KindPlugin && (why == access.NeverRecorded || why == access.NotObserved && !c.stalled(reach)) {
+		return c.noRecording()
+	}
 	// A batch has a slot for each unknown root. It does not issue a scan when none is readable.
 	if c.operation == OperationLinked && c.target.Reference == nil && (why == access.Capped || why == access.NeverRecorded && c.hub.live == nil) {
 		return nil
@@ -557,12 +581,20 @@ func (c *call) serveReach(ctx context.Context, why access.Reason) error {
 	return nil
 }
 
-// A page anchor never names its connection in an error or opens a live fallback over that connection.
+// Only a host, window or agent may turn missing history into live demand. A plugin
+// must not make the host open sources (including its own) by asking for a read.
 func (c *call) noRecording() error {
-	if c.anchor != nil {
+	if c.principal.Kind() == invocation.KindPlugin && c.target.Route.Connection == "" && len(c.extra) == 1 {
+		return NotRecorded(c.extra[0].Connection)
+	}
+	if c.anchor != nil || c.target.Route.Connection == "" {
 		return ReadNotRecorded.Wrap(resourcev2.NewError("UNAVAILABLE", "No history is recorded for this request."))
 	}
-	return noRecordError{words: notRecorded(c.target.Route.Connection)}
+	err := NotRecorded(c.target.Route.Connection)
+	if c.principal.Kind().HostOrWindow() || c.principal.Kind() == invocation.KindAgent {
+		return noRecordError{words: err}
+	}
+	return err
 }
 
 // useReach keeps the reach of the call. A call that has an anchor is asked of the history with the populations that its caller reads and the one that holds the anchor, besides: the reach lists the second
@@ -610,6 +642,9 @@ func (c *call) readsOf(ctx context.Context) (access.Reach, error) {
 	case c.operation == OperationChanges && c.principal.Kind() == invocation.KindAgent && len(targets) > 0:
 		request, _ := invocation.FromContext(ctx)
 		reach, err = c.hub.boundedReach(ctx, c.principal, targets, &request)
+	case len(targets) == 0 && c.operation == OperationStatement && c.link != nil:
+		request, _ := invocation.FromContext(ctx)
+		reach, err = c.hub.policy.ExpandedWhere(ctx, &request, c.wholeReader(ctx))
 	case len(targets) == 0 && (c.operation == OperationStatement || windowUnion):
 		request, _ := invocation.FromContext(ctx)
 		reach, err = c.hub.policy.ExpandedWatch(ctx, &request)

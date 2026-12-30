@@ -1,0 +1,90 @@
+{
+  "frames": [
+    {
+      "k": "numeric",
+      "v": [
+        1,
+        0
+      ],
+      "r": 0,
+      "f": [],
+      "m": {
+        "status": "unsupported",
+        "message": "the requested signal is not supported"
+      }
+    },
+    {
+      "k": "numeric",
+      "v": [
+        1,
+        0
+      ],
+      "r": 1,
+      "f": [
+        {
+          "n": "subject",
+          "t": "subject",
+          "v": [
+            0
+          ]
+        },
+        {
+          "n": "load",
+          "t": "number",
+          "u": "none",
+          "v": [
+            0.5
+          ]
+        },
+        {
+          "n": "status",
+          "t": "enum",
+          "v": [
+            1
+          ]
+        },
+        {
+          "n": "observedAt",
+          "t": "time",
+          "d": [
+            946684800000000
+          ]
+        }
+      ],
+      "m": {
+        "status": "ok",
+        "source": {
+          "pluginId": "alpha",
+          "providerId": "alpha",
+          "native": true
+        },
+        "subjects": [
+          {
+            "n": 0,
+            "pluginId": "alpha",
+            "route": {
+              "connection": "a"
+            },
+            "reference": {
+              "address": {
+                "provider": "alpha",
+                "authority": "authority-of-a",
+                "type": "box",
+                "scope": [],
+                "id": "one"
+              }
+            },
+            "addressKey": "[\"omniview.address.v1\",\"alpha\",\"authority-of-a\",\"box\",[],\"one\"]"
+          }
+        ]
+      }
+    }
+  ],
+  "noData": [
+    {
+      "frame": 0,
+      "subject": 0,
+      "signal": 1
+    }
+  ]
+}

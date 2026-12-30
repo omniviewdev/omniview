@@ -24,16 +24,24 @@ it('draws sparse branches in source order without reading every source ID for ev
   targets[1] = { ...targets.at(1)!, from: [] };
   targets[2] = { ...targets.at(2)!, from: ['missing'] };
 
-  const { container } = render(<Pipeline label="Branches" columns={[sources, targets]} onSelect={vi.fn()} />);
+  const { container } = render(
+    <Pipeline label="Branches" columns={[sources, targets]} onSelect={vi.fn()} />,
+  );
   // Allow several passes for rendering and selection, but not a Cartesian scan. No wall-clock budget.
   expect(reads).toBeLessThan(sources.length * 16);
   const output = screen.getByRole('button', { name: /^Output 0 / });
   expect(output.getAttribute('aria-description')).toBe('Depends on: Input 2, Input 12, Input 31');
-  expect(screen.getByRole('button', { name: /^Output 1 / }).getAttribute('aria-description')).toBeNull();
-  expect(screen.getByRole('button', { name: /^Output 2 / }).getAttribute('aria-description')).toBeNull();
+  expect(
+    screen.getByRole('button', { name: /^Output 1 / }).getAttribute('aria-description'),
+  ).toBeNull();
+  expect(
+    screen.getByRole('button', { name: /^Output 2 / }).getAttribute('aria-description'),
+  ).toBeNull();
   const paths = container.querySelectorAll('[data-ov-part="connections"] path');
   expect(paths).toHaveLength(32);
-  expect(Array.from(paths, (path) => Number(path.getAttribute('d')!.split(' ')[1])).slice(0, 3)).toEqual([7.8125, 39.0625, 98.4375]);
+  expect(
+    Array.from(paths, (path) => Number(path.getAttribute('d')!.split(' ')[1])).slice(0, 3),
+  ).toEqual([7.8125, 39.0625, 98.4375]);
 
   const input = screen.getByRole('button', { name: /^Input 2 / });
   output.focus();

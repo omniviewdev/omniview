@@ -25,7 +25,7 @@ func envelopeTime(at graphhistory.Instant) string {
 // statementAt runs a statement as of an instant, and returns the envelope of its answer.
 func (k *kit) statementAt(allow []graphhistory.Population, text string, at graphhistory.Instant) document {
 	k.t.Helper()
-	result, err := k.b.Statement(k.ctx, graphhistory.StatementQuery{Text: text, Params: nil, At: at, Links: false, Explain: false, MaxRows: 0, Allow: allow})
+	result, err := k.b.Statement(k.ctx, graphhistory.StatementQuery{Text: text, Params: nil, At: at, Links: false, Weak: false, Explain: false, NoProcedures: false, MaxRows: 0, Allow: allow})
 	k.must("Statement", err)
 	return k.read(result)
 }

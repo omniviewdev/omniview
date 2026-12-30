@@ -36,11 +36,14 @@ type graphView struct {
 	admission    *graphAdmission
 	closed       bool
 	unsubscribed bool
-	visible      bool
+	hidden       *viewdata.Hidden
 	synced       bool
 	again        bool
 	refused      bool
+	removed      bool
 	begun        bool
+	// announced says that the view was told a reset of the delivery of the generation that is not begun yet.
+	announced    bool
 	revision     uint64
 	generation   string
 	sequence     uint64
@@ -66,7 +69,7 @@ func newGraphView(ctx context.Context, arm *GraphViewArm, up *graphUpstream, ope
 	v := &graphView{
 		id: id, owner: opener.Principal().Owner(), arm: arm, up: up, opener: opener, ctx: ctx, cursors: viewdata.Cursors{Current: cursor, Next: ""},
 		detached: atomic.Bool{}, wake: make(chan struct{}, 1), done: make(chan struct{}),
-		mu: sync.Mutex{}, admission: nil, closed: false, unsubscribed: false, visible: true, synced: false, again: false, refused: false, begun: false, revision: 0, generation: "", sequence: 0,
+		mu: sync.Mutex{}, admission: nil, closed: false, unsubscribed: false, hidden: new(viewdata.Hidden), synced: false, again: false, refused: false, removed: false, begun: false, announced: false, revision: 0, generation: "", sequence: 0,
 		seenAnswer: 0, seenEpoch: 0, seenDeltas: 0, seenState: 0, seenDegraded: false,
 	}
 	go v.run()
@@ -107,22 +110,6 @@ func (v *graphView) signal() {
 	}
 }
 
-// markVisible records that the reader's panel is shown or hidden, and says whether that is a change.
-func (v *graphView) markVisible(visible bool) bool {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	changed := v.visible != visible
-	v.visible = visible
-	return changed
-}
-
-// isVisible says that the reader's panel is shown.
-func (v *graphView) isVisible() bool {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	return v.visible
-}
-
 // revoke makes what the view has queued for its window and not told stale: the upstream took back what it was given to tell. The view is built again by its worker, which tells the window
 // what the picture holds now.
 func (v *graphView) revoke() {
@@ -155,9 +142,11 @@ func (v *graphView) refuse() {
 	v.signal()
 }
 
-// close ends the view. What it has not told is let go of with it, except for a denial that the host refused the reader with (see denied). A reader that closed the view itself will never pull
+// close ends the view. What it has not told is let go of with it, except for a denial that the host refused the reader with (see terminal). A reader that closed the view itself will never pull
 // what is left to tell, and says so (unsubscribe): a view that the host retired is one whose page is still there, and is told why.
 func (v *graphView) close(unsubscribe bool) {
+	// The pause of the reader's panel ends with its view, on every path that closes it.
+	v.hidden.Stop()
 	v.mu.Lock()
 	if v.closed {
 		v.unsubscribed = v.unsubscribed || unsubscribe
@@ -179,29 +168,31 @@ func (v *graphView) run() {
 		case <-v.done:
 			return
 		case <-v.wake:
-			v.flush()
 		}
-	}
-}
-
-// flush tells the window what the view owes it, in order. The host is asked about the reader first, with the reader's own principal: one that is refused is retired, alone.
-func (v *graphView) flush() {
-	v.mu.Lock()
-	refused, synced := v.refused, v.synced
-	v.mu.Unlock()
-	if !synced {
-		return
-	}
-	if refused || !v.admitted() {
-		v.arm.retire(v)
-		return
-	}
-	for {
-		item, ok := v.next()
-		if !ok {
+		v.mu.Lock()
+		removed, refused, synced := v.removed, v.refused, v.synced
+		v.mu.Unlock()
+		if removed {
+			if synced {
+				v.terminal(errorCodeNotFound)
+			}
+			v.close(false)
 			return
 		}
-		v.arm.delivery.Add(item)
+		if !synced {
+			continue
+		}
+		if refused || !v.admitted() {
+			v.arm.retire(v)
+			return
+		}
+		for {
+			item, ok := v.next()
+			if !ok {
+				break
+			}
+			v.arm.delivery.Add(item)
+		}
 	}
 }
 
@@ -213,7 +204,7 @@ func (v *graphView) next() (viewdata.Item, bool) {
 	defer v.up.mu.Unlock()
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if v.closed || !v.synced {
+	if v.closed || v.removed || !v.synced {
 		return noItem(), false
 	}
 	pic := &v.up.pic
@@ -221,6 +212,8 @@ func (v *graphView) next() (viewdata.Item, bool) {
 	if v.again || v.begun && pic.epoch != v.seenEpoch {
 		v.again = false
 		if v.begun {
+			// The walk beside the answer moved and the answer did not: that the view is built again is itself what moved.
+			signalled := pic.epoch != v.seenEpoch && pic.epoch == pic.signalled
 			v.begun = false
 			v.revision++
 			if v.sequence > 0 {
@@ -228,14 +221,25 @@ func (v *graphView) next() (viewdata.Item, bool) {
 				// was told nothing of the generation holds nothing to build again.
 				event := v.eventLocked(viewdata.KindReset)
 				event.Reset = &viewdata.HostSourceViewReset{Reason: graphResetReason, Message: "The view is built again."}
-				return v.itemLocked(event, 0), true
+				var bytes int
+				if signalled {
+					// With the state it is no bare control, and is held to the admission of the picture as the answer is. So it is of the delivery of the generation it announces.
+					state := pic.state
+					event.State, bytes = &state, viewdata.StateBytes
+					v.announced = true
+				}
+				return v.itemLocked(event, bytes), true
 			}
 		}
 	}
 	if !v.begun {
 		v.begun, v.generation, v.sequence = true, uuid.NewString(), 0
 		v.seenAnswer, v.seenDeltas, v.seenState, v.seenEpoch, v.seenDegraded = 0, 0, 0, pic.epoch, false
-		v.revision++
+		// A revision of its own would retire the reset that announced this generation, with what came before it, before a window that waits was told it.
+		if !v.announced {
+			v.revision++
+		}
+		v.announced = false
 		if pic.answer == nil && pic.state.Phase == viewdata.PhaseLoading {
 			// The reader holds a view that is loading until it is told otherwise: that is not news.
 			v.seenState = pic.stateVersion
@@ -268,10 +272,10 @@ func (v *graphView) next() (viewdata.Item, bool) {
 	return noItem(), false
 }
 
-// denied tells the window that the host refused the reader, in the one event that outlives its view: a control that carries no data, which no later refusal retires.
-func (v *graphView) denied() {
+// terminal ends a reader with a denial or a removed connection. Only a denial is a bare control: not-found must still pass admission at each hand-off, including a page retry.
+func (v *graphView) terminal(code string) {
 	observation := noObservation()
-	observation.Code = forbiddenCode
+	observation.Code = code
 	state := viewdata.StateOfGraph(v.up.key, observation)
 	v.mu.Lock()
 	if v.closed {
@@ -285,9 +289,20 @@ func (v *graphView) denied() {
 	event := v.eventLocked(viewdata.KindStatus)
 	event.State = &state
 	item := v.itemLocked(event, viewdata.StateBytes)
-	item.Retained = true
+	var delivered chan struct{}
+	if code == errorCodeNotFound {
+		v.admission = &graphAdmission{up: v.up, far: nil, notice: nil}
+		delivered = make(chan struct{})
+		item.Done = func() { close(delivered) }
+	} else {
+		item.Retained = true
+	}
 	v.mu.Unlock()
 	v.arm.delivery.Add(item)
+	if delivered != nil {
+		// Only this view's worker waits for the hand-off (or expiry). Removal has already released the slot and watch.
+		<-delivered
+	}
 }
 
 // eventLocked is an event of the view's current generation, with the next place in its order and its kind, and nothing else.

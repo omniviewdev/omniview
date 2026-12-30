@@ -88,9 +88,6 @@ export class Alert {
     }
 }
 
-export const Presentation = resourcev2$0.ActivityPresentation;
-export type Presentation = resourcev2$0.ActivityPresentation;
-
 /**
  * Record is one host-owned activity record.
  * 
@@ -110,7 +107,7 @@ export class Record {
     "observedAt"?: string;
     "finishedAt"?: string;
     "parentId"?: string;
-    "presentation": Presentation;
+    "presentation": resourcev2$0.ActivityPresentation;
     "task"?: Task | null;
     "alert"?: Alert | null;
     "action"?: ActionPin | null;
@@ -141,7 +138,7 @@ export class Record {
             this["updatedAt"] = "";
         }
         if (!("presentation" in $$source)) {
-            this["presentation"] = (new Presentation());
+            this["presentation"] = (new resourcev2$0.ActivityPresentation());
         }
         if (!("visibility" in $$source)) {
             this["visibility"] = (new Visibility());

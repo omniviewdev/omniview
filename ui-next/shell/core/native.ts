@@ -23,7 +23,7 @@ export function isNativeWindow(scope: unknown = window): boolean {
 }
 
 /**
- * True in the desktop app's window on Windows: WebView2's bridge, the first of the two `isNativeWindow` reads. That window is frameless (`framelessWindows`, window_options.go): it has
+ * True in the desktop app's window on Windows: WebView2's bridge, the first of the two `isNativeWindow` reads. That window is frameless (`FramelessWindows`, backend/window/window_options.go): it has
  * no title bar, so the top row draws its caption buttons and maximises it on a double click. The runtime's `System.IsWindows()` cannot tell at the first frame: it reads
  * `_wails.environment`, which WebView2 receives only once the page has loaded.
  */

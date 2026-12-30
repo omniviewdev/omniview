@@ -2,7 +2,13 @@ import { useEffect, useState } from 'react';
 import { IconButton } from '@omniviewdev/kit';
 
 /** A button that puts a text on the clipboard: a glyph, and the glyph says it was done. `text` may be a promise's, for one that is fetched when it is asked for. */
-export function CopyButton({ text, label }: { text: string | (() => Promise<string>); label: string }) {
+export function CopyButton({
+  text,
+  label,
+}: {
+  text: string | (() => Promise<string>);
+  label: string;
+}) {
   const [status, setStatus] = useState<'copied' | 'failed'>();
 
   useEffect(() => {
@@ -27,7 +33,9 @@ export function CopyButton({ text, label }: { text: string | (() => Promise<stri
           }
         }}
       />
-      <span className="sr-only" role="status">{status === 'copied' ? 'Copied' : status === 'failed' ? 'The clipboard is unavailable' : ''}</span>
+      <span className="sr-only" role="status">
+        {status === 'copied' ? 'Copied' : status === 'failed' ? 'The clipboard is unavailable' : ''}
+      </span>
     </>
   );
 }

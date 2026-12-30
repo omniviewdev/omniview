@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
@@ -163,9 +164,9 @@ func TestRegisteredSDKResourcerPreservesHostCorrelationThroughGRPC(t *testing.T)
 func TestResourceDiscoveryTransportFailureIsNotEmptySuccess(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	provider := &mockProvider{}
-	provider.CatalogFunc = func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
+	provider.setCatalog(func(context.Context, resource.CatalogRequest) (resource.Catalog, error) {
 		return canonicalTestCatalog("proof", "secret"), &resource.ResourceOperationError{Code: "FORBIDDEN", Title: "secret-title", Message: "secret-body"}
-	}
+	})
 	registerMockPlugin(ctrl, "container", setupGRPCProvider(t, provider))
 	result, err := ctrl.Catalog(testInvocationContext(), "container", resource.CatalogRequest{Route: resource.AccessRoute{Connection: "route"}})
 	if result.Provider != "" || requireAppError(t, err).Code != "FORBIDDEN" {
@@ -376,6 +377,72 @@ func TestConnectionStateAggregateKeepsUnsupportedReadinessUnknown(t *testing.T) 
 	}
 }
 
+func TestConnectionStateAggregateDeadlineAndRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _ := newTestControllerWithEmitter(t)
+		var deadline time.Time
+		ready := types.ConnectionStatus{Status: types.ConnectionStatusDisconnected}
+		provider := &readinessTestProvider{mockProvider: &mockProvider{}, status: ready}
+		provider.statusFunc = func(ctx context.Context, id string) (types.ConnectionStatus, error) {
+			end, ok := ctx.Deadline()
+			if !ok {
+				t.Fatal("unbounded provider read")
+			}
+			if id == "first" {
+				deadline = end
+				time.Sleep(time.Until(end) / 2)
+				return ready, nil
+			}
+			if !end.Equal(deadline) {
+				t.Fatal("second connection received a fresh budget")
+			}
+			<-ctx.Done()
+			return types.ConnectionStatus{}, ctx.Err()
+		}
+		registerMockPlugin(ctrl, "cloud", provider)
+		ctrl.connections["cloud"] = []types.Connection{{ID: "first"}, {ID: "second"}}
+		takenToRun(ctrl, "cloud", "first", "second")
+		ctrl.plugins["cloud"].silenceFollowed.Store(true) // The one read is what this is about, not the ask that follows it.
+
+		states, err := ctrl.GetAllConnectionStates(testInvocationContext())
+		if err != nil || len(states["cloud"]) != 2 || !time.Now().Equal(deadline) {
+			t.Fatalf("expected an answer at the plugin's deadline, got %v, %v", states, err)
+		}
+		if first, second := states["cloud"][0], states["cloud"][1]; first.Readiness != types.ConnectionStatusDisconnected ||
+			second.Readiness != types.ConnectionStatusFailed || second.ReadinessError.Detail != pluginSilent {
+			t.Fatalf("expected the unanswered connection alone to say so: %+v, %+v", first, second)
+		}
+		provider.statusFunc = nil
+		states, err = ctrl.GetAllConnectionStates(testInvocationContext())
+		if err != nil || len(states["cloud"]) != 2 {
+			t.Fatalf("retry did not return complete inventory: %v, %v", states, err)
+		}
+	})
+}
+
+func TestConnectionStateAggregateCallerCancellation(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	ctx, cancel := context.WithTimeout(testInvocationContext(), time.Second)
+	defer cancel()
+	want, _ := ctx.Deadline()
+	called := false
+	registerMockPlugin(ctrl, "cloud", &readinessTestProvider{
+		mockProvider: &mockProvider{},
+		statusFunc: func(ctx context.Context, _ string) (types.ConnectionStatus, error) {
+			called = true
+			if got, _ := ctx.Deadline(); !got.Equal(want) {
+				t.Fatal("caller deadline not preserved")
+			}
+			cancel()
+			return types.ConnectionStatus{Status: types.ConnectionStatusDisconnected}, nil
+		},
+	})
+	ctrl.connections["cloud"] = []types.Connection{{ID: "late"}}
+	if states, err := ctrl.GetAllConnectionStates(ctx); !called || states != nil || err == nil {
+		t.Fatalf("expected cancellation to discard late success: %v, %v", states, err)
+	}
+}
+
 func TestInventoryDiscoveryIsolatesUnavailablePlugins(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	provider := &readinessTestProvider{
@@ -419,8 +486,14 @@ func TestConnectionStateAggregateFailsClosedThroughTransport(t *testing.T) {
 			}))
 			ctrl.connections["cloud"] = []types.Connection{{ID: "conn"}}
 			states, err := ctrl.GetAllConnectionStates(testInvocationContext())
-			if states != nil || requireAppError(t, err).Code != code {
-				t.Fatalf("aggregate swallowed %s: %v", code, err)
+			if err != nil || len(states["cloud"]) != 1 {
+				t.Fatalf("one connection without a state hid the others: %v, %v", states, err)
+			}
+			state := states["cloud"][0]
+			// What a plugin says of a partial result is for a person to read (apperror.ForResource).
+			told := code != "PARTIAL_RESULT" && state.ReadinessError != nil && strings.Contains(state.ReadinessError.Error(), "private")
+			if state.Readiness != types.ConnectionStatusFailed || state.ReadinessError == nil || state.ReadinessError.Code != code || told {
+				t.Fatalf("the connection does not say %s: %+v", code, state)
 			}
 		})
 	}
@@ -471,12 +544,33 @@ func TestConnectionStateAggregateCancellationStopsNativeRead(t *testing.T) {
 	}
 }
 
-func TestConnectionStateAggregateDoesNotHideMissingProvider(t *testing.T) {
+// A row of a plugin that is gone, which a start or a stop answered after it can write, is nobody's: it is not told as a stopped
+// connection, and fails no other plugin's read. It is taken from the list, and said once, so that a true fault is found.
+func TestConnectionStateAggregateLeavesOutAPluginThatIsGone(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
+	sink, logger := recordingLogger()
+	ctrl.logger = logger
+	registerMockPlugin(ctrl, "p1", &mockProvider{})
+	ctrl.connections["p1"] = []types.Connection{{ID: "conn"}}
 	ctrl.connections["missing"] = []types.Connection{{ID: "conn"}}
 	states, err := ctrl.GetAllConnectionStates(testInvocationContext())
-	if states != nil || requireAppError(t, err).Type != apperror.TypePluginNotFound {
+	if err != nil || len(states["p1"]) != 1 {
+		t.Fatalf("the row of a gone plugin failed the read: %v, %v", states, err)
+	}
+	if _, told := states["missing"]; told {
 		t.Fatal("missing provider became a stopped connection")
+	}
+	if _, err = ctrl.GetAllConnectionStates(testInvocationContext()); err != nil {
+		t.Fatal(err)
+	}
+	var said []map[string]any
+	for _, record := range sink.Records() {
+		if record.Message == "a connection of a plugin that no longer runs was still listed" {
+			said = append(said, record.ToMap())
+		}
+	}
+	if len(said) != 1 || said[0]["pluginID"] != "missing" || said[0]["connection_id"] != "conn" {
+		t.Fatalf("expected the row to be said once, got %v", said)
 	}
 }
 

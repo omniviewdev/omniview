@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { checkInvariants, createPanelStore, type PanelState, type SessionId } from '../../core/panel';
+import {
+  checkInvariants,
+  createPanelStore,
+  type PanelState,
+  type SessionId,
+} from '../../core/panel';
 import { generator, tabProblems } from '../../core/panel/testing';
 import { createLogStreams, type LogOpened } from './LogStreams';
 import { sessionStateOf } from './state';
@@ -13,14 +18,30 @@ import { LOGS_TOOL, LOGS_TOOL_ID } from './tool';
 
 const PLUGINS = ['acme', 'beta'];
 /** Two targets of one title and one of another: the same title in two scopes (a plugin's), so the strip has twins of every kind. */
-const TARGETS: Readonly<Record<string, string>> = { 'item/a': 'orders/app', 'item/b': 'orders/app', 'item/c': 'orders/migrate' };
+const TARGETS: Readonly<Record<string, string>> = {
+  'item/a': 'orders/app',
+  'item/b': 'orders/app',
+  'item/c': 'orders/migrate',
+};
 const SCOPES: Readonly<Record<string, string>> = { acme: 'north', beta: 'south' };
 
-type Made = { readonly plugin: string; readonly target: string; readonly session: SessionId; readonly feed: FakeFeed };
+type Made = {
+  readonly plugin: string;
+  readonly target: string;
+  readonly session: SessionId;
+  readonly feed: FakeFeed;
+};
 
 type Tally = Map<string, number>;
 const count = (tally: Tally, name: string): void => {
   tally.set(name, (tally.get(name) ?? 0) + 1);
+};
+
+/** A rule checked after every operation, for every stream made so far, is asked in plain code: `expect`, hundreds of thousands of times over, costs more than everything else the run does. */
+const holds = (ok: boolean, broken: () => string) => {
+  if (!ok) {
+    expect.unreachable(broken());
+  }
 };
 
 function run(seed: number, tally: Tally): void {
@@ -31,7 +52,10 @@ function run(seed: number, tally: Tally): void {
   store.registerTool(LOGS_TOOL);
   store.registerTool({ id: 'terminal', label: 'Terminal', icon: 'box', order: 10 });
   store.syncPlugins(PLUGINS.map((id) => ({ id, tools: [] })));
-  const streams = createLogStreams(store, { newId: () => `log-${String((logIds += 1))}`, warn: () => undefined });
+  const streams = createLogStreams(store, {
+    newId: () => `log-${String((logIds += 1))}`,
+    warn: () => undefined,
+  });
   streams.attach();
   const next = generator(seed);
   const pick = <T>(list: readonly T[]): T => list[next() % list.length];
@@ -55,8 +79,17 @@ function run(seed: number, tally: Tally): void {
   const reusable = (state: PanelState, plugin: string, target: string): Made | undefined => {
     for (let at = made.length - 1; at >= 0; at -= 1) {
       const one = made[at];
-      const session = one !== undefined && Object.hasOwn(state.sessions, one.session) ? state.sessions[one.session] : undefined;
-      if (one?.plugin === plugin && one.target === target && session !== undefined && session.held !== true && (session.state === 'starting' || session.state === 'running')) {
+      const session =
+        one !== undefined && Object.hasOwn(state.sessions, one.session)
+          ? state.sessions[one.session]
+          : undefined;
+      if (
+        one?.plugin === plugin &&
+        one.target === target &&
+        session !== undefined &&
+        session.held !== true &&
+        (session.state === 'starting' || session.state === 'running')
+      ) {
         return one;
       }
     }
@@ -64,7 +97,8 @@ function run(seed: number, tally: Tally): void {
     return undefined;
   };
 
-  const where = (operation: number, name: string) => `seed ${String(seed)}, operation ${String(operation)} (${name})`;
+  const where = (operation: number, name: string) =>
+    `seed ${String(seed)}, operation ${String(operation)} (${name})`;
 
   for (let operation = 0; operation < 120; operation += 1) {
     const state = store.getSnapshot();
@@ -78,15 +112,40 @@ function run(seed: number, tally: Tally): void {
       const plugin = pick(live);
       const target = pick(Object.keys(TARGETS));
       const before = reusable(state, plugin, target);
-      const failedBefore = made.some((one) => one.plugin === plugin && one.target === target && state.sessions[one.session]?.state === 'failed');
-      const heldBefore = made.some((one) => one.plugin === plugin && one.target === target && state.sessions[one.session]?.held === true);
-      const endedBefore = made.some((one) => one.plugin === plugin && one.target === target && state.sessions[one.session]?.state === 'ended' && state.sessions[one.session]?.held !== true);
+      const failedBefore = made.some(
+        (one) =>
+          one.plugin === plugin &&
+          one.target === target &&
+          state.sessions[one.session]?.state === 'failed',
+      );
+      const heldBefore = made.some(
+        (one) =>
+          one.plugin === plugin &&
+          one.target === target &&
+          state.sessions[one.session]?.held === true,
+      );
+      const endedBefore = made.some(
+        (one) =>
+          one.plugin === plugin &&
+          one.target === target &&
+          state.sessions[one.session]?.state === 'ended' &&
+          state.sessions[one.session]?.held !== true,
+      );
       const opensBefore = opens;
-      const result = streams.open({ plugin, id: target, title: TARGETS[target] ?? target, scope: SCOPES[plugin], open: startFeed });
+      const result = streams.open({
+        plugin,
+        id: target,
+        title: TARGETS[target] ?? target,
+        scope: SCOPES[plugin],
+        open: startFeed,
+      });
       // The stream this press started, if it started one.
       const feed = opens > opensBefore ? started.at(-1) : undefined;
       name = `press ${plugin} ${target}`;
-      expect(result, `${where(operation, name)}: a live plugin's press opens or shows a session`).toBeDefined();
+      expect(
+        result,
+        `${where(operation, name)}: a live plugin's press opens or shows a session`,
+      ).toBeDefined();
       if (result === undefined) {
         continue;
       }
@@ -95,34 +154,64 @@ function run(seed: number, tally: Tally): void {
       const now = store.getSnapshot();
       if (before !== undefined) {
         // A target that has an open session: the session is answered and nothing starts; the panel shows it when it has the tool to show it in.
-        expect(result.id, `${where(operation, name)}: the press shows the session the target has`).toBe(before.session);
+        expect(
+          result.id,
+          `${where(operation, name)}: the press shows the session the target has`,
+        ).toBe(before.session);
         expect(opens, `${where(operation, name)}: and starts no stream`).toBe(opensBefore);
-        count(tally, toolGone ? 'press:answered a live session whose tool is gone' : 'press:shown a live session');
+        count(
+          tally,
+          toolGone
+            ? 'press:answered a live session whose tool is gone'
+            : 'press:shown a live session',
+        );
       } else {
-        expect(opens, `${where(operation, name)}: a target with no open session starts one stream`).toBe(opensBefore + 1);
-        expect(feed, `${where(operation, name)}: and it is the one the registry holds`).toBeDefined();
+        expect(
+          opens,
+          `${where(operation, name)}: a target with no open session starts one stream`,
+        ).toBe(opensBefore + 1);
+        expect(
+          feed,
+          `${where(operation, name)}: and it is the one the registry holds`,
+        ).toBeDefined();
         if (feed !== undefined) {
           made.push({ plugin, target, session: result.id, feed });
         }
 
-        count(tally, failedBefore ? 'press:new beside a failed one' : heldBefore ? 'press:new beside a kept one' : endedBefore ? 'press:new beside an ended one' : 'press:new');
+        count(
+          tally,
+          failedBefore
+            ? 'press:new beside a failed one'
+            : heldBefore
+              ? 'press:new beside a kept one'
+              : endedBefore
+                ? 'press:new beside an ended one'
+                : 'press:new',
+        );
       }
 
       // Either way the session is the one on screen when the tool is there to show it in: the panel is open on the Logs tool and it is the tab.
       if (!toolGone) {
-        expect(store.selectors.shown(now), `${where(operation, name)}: it is shown`).toEqual({ tool: LOGS_TOOL_ID, session: result.id });
+        expect(store.selectors.shown(now), `${where(operation, name)}: it is shown`).toEqual({
+          tool: LOGS_TOOL_ID,
+          session: result.id,
+        });
       }
     } else if (roll >= 6 && roll <= 8 && made.length > 0) {
       // A stream moves forward, and only forward (a real stream never leaves `ended` or `failed`); one that has nowhere to go, or was closed, says something again, which changes nothing.
       const one = pick(made);
       const open = ['starting', 'streaming'].includes(one.feed.getSnapshot().state);
-      name = roll === 6 ? 'a stream starts streaming' : roll === 7 ? 'a stream ends' : 'a stream fails';
+      name =
+        roll === 6 ? 'a stream starts streaming' : roll === 7 ? 'a stream ends' : 'a stream fails';
       if (roll === 6 && one.feed.getSnapshot().state === 'starting') {
         one.feed.set({ state: 'streaming' });
       } else if (roll === 7 && open) {
         one.feed.set({ state: 'ended' });
       } else if (roll === 8 && open) {
-        one.feed.set({ state: 'failed', cause: { stage: 'source', message: 'The source did not answer' } });
+        one.feed.set({
+          state: 'failed',
+          cause: { stage: 'source', message: 'The source did not answer' },
+        });
       } else {
         name = 'a stream says something again';
         one.feed.set({});
@@ -138,14 +227,19 @@ function run(seed: number, tally: Tally): void {
       const leaving = pick(live);
       // What the unload must do is read from the state BEFORE it and from whether the Logs tool was there, never from what the model says afterwards (CodeRabbit, #609): a session of the plugin that is already kept stays
       // kept; one in the registered Logs tool is kept (held, A21) whatever its state; one whose tool was gone is hidden with its plugin, and its stream is released.
-      const had = made.filter((one) => one.plugin === leaving && Object.hasOwn(state.sessions, one.session));
+      const had = made.filter(
+        (one) => one.plugin === leaving && Object.hasOwn(state.sessions, one.session),
+      );
       store.syncPlugins(live.filter((id) => id !== leaving).map((id) => ({ id, tools: [] })));
       const left = store.getSnapshot();
       for (const one of had) {
         if (state.sessions[one.session]?.held !== true && toolGone) {
           released.add(one.session);
         } else {
-          expect(left.sessions[one.session]?.held, `${where(operation, name)}: ${one.session} is kept when its plugin leaves (it was, or it is in the Logs tool)`).toBe(true);
+          expect(
+            left.sessions[one.session]?.held,
+            `${where(operation, name)}: ${one.session} is kept when its plugin leaves (it was, or it is in the Logs tool)`,
+          ).toBe(true);
         }
       }
     } else if (roll === 12 && absent.length > 0) {
@@ -176,45 +270,89 @@ function run(seed: number, tally: Tally): void {
     clock += 7;
 
     const after = store.getSnapshot();
-    expect(checkInvariants(after), where(operation, name)).toEqual([]);
-    expect(tabProblems(after, store.selectors), `${where(operation, name)}: the tabs`).toEqual([]);
-    expect(opens, `${where(operation, name)}: a stream was started for each session ever made, and for nothing else`).toBe(made.length);
+    const at = where(operation, name);
+    const broken = [...checkInvariants(after), ...tabProblems(after, store.selectors)];
+    holds(broken.length === 0, () => `${at}: ${broken.join('; ')}`);
+    const startedSoFar = opens;
+    holds(
+      startedSoFar === made.length,
+      () =>
+        `${at}: a stream was started for each session ever made, and for nothing else (${String(startedSoFar)} streams, ${String(made.length)} sessions)`,
+    );
     // No target ever has two live sessions: a session that is starting or running and not kept.
     for (const plugin of PLUGINS) {
       for (const target of Object.keys(TARGETS)) {
         const open = made.filter((one) => {
-          const session = Object.hasOwn(after.sessions, one.session) ? after.sessions[one.session] : undefined;
-          return one.plugin === plugin && one.target === target && session !== undefined && session.held !== true && (session.state === 'starting' || session.state === 'running');
+          const session = Object.hasOwn(after.sessions, one.session)
+            ? after.sessions[one.session]
+            : undefined;
+          return (
+            one.plugin === plugin &&
+            one.target === target &&
+            session !== undefined &&
+            session.held !== true &&
+            (session.state === 'starting' || session.state === 'running')
+          );
         });
-        expect(open.length, `${where(operation, name)}: ${plugin} has ${String(open.length)} open sessions of ${target}`).toBeLessThanOrEqual(1);
+        holds(
+          open.length <= 1,
+          () => `${at}: ${plugin} has ${String(open.length)} open sessions of ${target}`,
+        );
       }
     }
 
     for (const one of made) {
-      const session = Object.hasOwn(after.sessions, one.session) ? after.sessions[one.session] : undefined;
-      const label = `${where(operation, name)}: the stream of ${one.session}`;
-      expect(one.feed.closed(), `${label} is closed at most once`).toBeLessThanOrEqual(1);
+      const session = Object.hasOwn(after.sessions, one.session)
+        ? after.sessions[one.session]
+        : undefined;
+      const label = () => `${at}: the stream of ${one.session}`;
+      const closed = one.feed.closed();
+      holds(closed <= 1, () => `${label()} is closed at most once`);
       if (session === undefined) {
         // The tab is gone: the stream is closed, nobody listens to it, and the registry holds nothing of it.
-        expect(one.feed.closed(), `${label} is closed once its tab has closed`).toBe(1);
-        expect(one.feed.listeners(), `${label} has no listener once its tab has closed`).toBe(0);
-        expect(streams.feedOf(one.session), `${label} is not held once its tab has closed`).toBeUndefined();
+        holds(closed === 1, () => `${label()} is closed once its tab has closed`);
+        holds(
+          one.feed.listeners() === 0,
+          () => `${label()} has no listener once its tab has closed`,
+        );
+        holds(
+          streams.feedOf(one.session) === undefined,
+          () => `${label()} is not held once its tab has closed`,
+        );
       } else if (released.has(one.session)) {
         // Taken by its plugin when it left and not kept (its tool was gone, so the hold of a tool of the host, A21, did not reach it: "a session in a tool that is not registered was never drawn and is hidden as
         // before"): the stream was released at that unload, closed once and held by nobody, whether the plugin is back or not, and whatever later holds the session itself.
-        expect(one.feed.closed(), `${label} was closed when its plugin left`).toBe(1);
-        expect(one.feed.listeners(), `${label} has no listener once its plugin has taken it`).toBe(0);
-        expect(streams.feedOf(one.session), `${label} is held by nobody once its plugin has taken it`).toBeUndefined();
+        holds(closed === 1, () => `${label()} was closed when its plugin left`);
+        holds(
+          one.feed.listeners() === 0,
+          () => `${label()} has no listener once its plugin has taken it`,
+        );
+        holds(
+          streams.feedOf(one.session) === undefined,
+          () => `${label()} is held by nobody once its plugin has taken it`,
+        );
       } else if (session.held === true) {
         // Kept by its plugin's unload: closed once, not listened to, and still the session's stream for the view that reads it.
-        expect(one.feed.closed(), `${label} was closed at the unload`).toBe(1);
-        expect(one.feed.listeners(), `${label} has no listener while the session is kept`).toBe(0);
-        expect(streams.feedOf(one.session), `${label} is still the session's while it is kept`).toBe(one.feed);
+        holds(closed === 1, () => `${label()} was closed at the unload`);
+        holds(
+          one.feed.listeners() === 0,
+          () => `${label()} has no listener while the session is kept`,
+        );
+        holds(
+          streams.feedOf(one.session) === one.feed,
+          () => `${label()} is still the session's while it is kept`,
+        );
       } else {
-        expect(one.feed.closed(), `${label} is open while the session is`).toBe(0);
-        expect(one.feed.listeners(), `${label} has the registry's one listener while the session is open`).toBe(1);
-        expect(streams.feedOf(one.session), `${label} is the session's`).toBe(one.feed);
-        expect(session.state, `${label}: the session says what its stream says`).toBe(sessionStateOf(one.feed.getSnapshot()).state);
+        holds(closed === 0, () => `${label()} is open while the session is`);
+        holds(
+          one.feed.listeners() === 1,
+          () => `${label()} has the registry's one listener while the session is open`,
+        );
+        holds(streams.feedOf(one.session) === one.feed, () => `${label()} is the session's`);
+        holds(
+          session.state === sessionStateOf(one.feed.getSnapshot()).state,
+          () => `${label()}: the session says what its stream says`,
+        );
       }
     }
   }

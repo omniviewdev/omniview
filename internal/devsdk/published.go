@@ -227,13 +227,13 @@ func CheckGoEnvironmentFile(consumer string, declared Published) error {
 	if path == "" {
 		directory, err := os.UserConfigDir()
 		if err != nil {
-			return nil
+			return nil //nolint:nilerr // no config directory is no refusal; launch checks again
 		}
 		path = filepath.Join(directory, "go", "env")
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil
+		return nil //nolint:nilerr // an unreadable file is no refusal; launch checks again
 	}
 	var flags string
 	for _, line := range strings.Split(string(data), "\n") {
@@ -366,7 +366,8 @@ func observePublished(ctx context.Context, policy Policy, consumer Consumer, run
 		return none, err
 	}
 	if err = verifyCapability(listed.Dir); err != nil {
-		return none, releaseUntrusted(name, resolved, fmt.Errorf("%w: the module does not provide the %s isolation capability: %v", ErrNotAccepted, Capability, err))
+		cause := &policyRefusalError{"capability_mismatch", fmt.Sprintf("the module does not provide the %s isolation capability: %v. %s", Capability, err, investigateSDK)}
+		return none, releaseUntrusted(name, resolved, fmt.Errorf("%w: %w", ErrNotAccepted, cause))
 	}
 	identity, err := NewPublishedIdentity(resolved)
 	if err != nil {

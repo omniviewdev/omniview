@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,11 +21,9 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/log/logtest"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
 )
 
 const (
@@ -67,24 +66,12 @@ func (p *probe) record(ctx context.Context, f *subscriptionsFixture, call BoundR
 	p.call, p.boundaryErr = call, err
 }
 
-// addFixturePluginTool gives fixture-plugin a tool of its own, which the switch of its content does not govern.
+// addFixturePluginTool gives fixture-plugin an action of its own, which the switch of its content does not govern.
 func addFixturePluginTool(t *testing.T, f *subscriptionsFixture) {
 	t.Helper()
-	f.tools.mu.Lock()
-	f.tools.plugins[fixturePlugin] = tools.PluginTools{
-		Meta:  config.PluginMeta{ID: fixturePlugin, Name: "Fixture"},
-		Tools: []sdkaction.Descriptor{{ID: "ping", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: closedFixtureSchema(nil)}},
-	}
-	f.tools.mu.Unlock()
-	f.relay.toolsChanged()
+	f.hub.declare(fixturePlugin, []sdkaction.Descriptor{pluginAction("ping", sdkaction.ScopePlugin, "")})
+	settle(f.relay)
 	require.NoError(t, f.service.SetToolOverride(f.settingsCtx, Scope{}, fixtureTool, ToolOverride{Enabled: new(true)}))
-}
-
-// closeIdleConnections closes, when the test ends and before its relay stops, the connections that the shared transport holds idle. One
-// that the transport dialed and never used would keep the relay's shutdown waiting for its first request, as long as the server does.
-func closeIdleConnections(t *testing.T) {
-	t.Helper()
-	t.Cleanup(http.DefaultClient.CloseIdleConnections)
 }
 
 // readsAsFound says whether a read of uri is served; a read that is not is told as the read of a URI that never existed.
@@ -272,7 +259,6 @@ func TestContextPolicyWhoMayReadWhat(t *testing.T) {
 	for _, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
 			f := newSubscriptionsFixture(t)
-			closeIdleConnections(t)
 			addFixturePluginTool(t, f)
 			p := new(probe)
 			f.watched.read = func(ctx context.Context, call BoundRead, uri string) (agentout.Result, error) {
@@ -293,7 +279,7 @@ func TestContextPolicyWhoMayReadWhat(t *testing.T) {
 			}
 
 			// Presets name tools. They do not govern what an agent reads of resources and prompts.
-			require.NoError(t, f.service.ApplyPreset(f.settingsCtx, Scope{}, PresetNone))
+			require.NoError(t, f.service.ApplyPreset(f.settingsCtx, Scope{}, actions.PresetNone))
 			want := row.want
 			want.listsTool, want.callsTool = false, false
 			want.providerSharing, want.providerSearchText = SharingSelection, true
@@ -330,7 +316,7 @@ func TestContextPolicyDefaults(t *testing.T) {
 	require.Empty(t, cfg.agentContentOff())
 
 	_, service, _ := keysRelay(t)
-	view := service.GetConfig()
+	view := service.configView()
 	require.Equal(t, SharingPage, view.ContextSharing)
 	require.False(t, view.ContextSearchText)
 	require.Empty(t, view.AgentContentOff)
@@ -340,12 +326,13 @@ func TestContextPolicyDefaults(t *testing.T) {
 }
 
 // TestContextPolicyADocumentFromBeforeTheKeysTakesTheirDefaults loads a saved document with neither key, as an older relay saved it. The
-// defaults are the ones of a new document, and the next save carries the keys in the plain shape that the document holds them in.
+// defaults are the ones of a new document, but a server that was on shares nothing until the person has answered
+// (context_seen_test.go), and the next save carries the keys in the plain shape that the document holds them in.
 func TestContextPolicyADocumentFromBeforeTheKeysTakesTheirDefaults(t *testing.T) {
 	const older = `{"enabled":true,"port":9590,"token":"older-token","blockConnectionsByDefault":false,` +
 		`"global":{"preset":"read-only","toolOverrides":{}},"pluginEnabled":{"off-plugin":false},"userPresets":{},"connections":{}}`
 	store := &memoryStore{data: []byte(older)}
-	relay := New(Options{Log: logging.NewNop(), Store: store, Tools: &fakeTools{}, Connections: &fakeConnections{}, Version: "test"})
+	relay := New(Options{Log: logging.NewNop(), Store: store, Connections: &fakeConnections{}, Version: "test"})
 	t.Cleanup(func() { require.NoError(t, relay.ServiceShutdown()) })
 	require.NoError(t, relay.loadConfig())
 	cfg := relaySettingsConfig(relay)
@@ -355,15 +342,16 @@ func TestContextPolicyADocumentFromBeforeTheKeysTakesTheirDefaults(t *testing.T)
 	require.False(t, cfg.contentOn("off-plugin"), "a plugin that was switched off before the keys still shows nothing")
 
 	service, ctx := testSettingsService(t, relay)
-	view := service.GetConfig()
-	require.Equal(t, SharingPage, view.ContextSharing)
+	view := service.configView()
+	require.Equal(t, SharingOff, view.ContextSharing)
+	require.True(t, view.ContextSharingUnanswered)
 	require.False(t, view.ContextSearchText)
 	require.Empty(t, view.AgentContentOff)
 
 	apply(ctx, t, service, sharingLevel(SharingOff), contentSwitch(fixturePlugin, false))
 	var saved map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(store.data, &saved))
-	require.JSONEq(t, `{"sharing":"off","searchText":false}`, string(saved["context"]))
+	require.JSONEq(t, `{"sharing":"off","searchText":false,"seen":true}`, string(saved["context"]))
 	require.JSONEq(t, `{"fixture-plugin":false}`, string(saved["agentContent"]))
 	require.JSONEq(t, `{"off-plugin":false}`, string(saved["pluginEnabled"]), "what was saved before the keys is kept")
 }
@@ -456,11 +444,14 @@ type keyState struct {
 	searchText bool
 	contentOff []string
 	pluginOn   bool
+	// responseBytes is the size of a reply that the document holds.
+	responseBytes int
 }
 
 func keyStateOf(r *Relay) keyState {
 	cfg := relaySettingsConfig(r)
-	return keyState{sharing: cfg.Context.Sharing, searchText: cfg.Context.SearchText, contentOff: cfg.agentContentOff(), pluginOn: cfg.PluginOn(fixturePlugin)}
+	return keyState{sharing: cfg.Context.Sharing, searchText: cfg.Context.SearchText, contentOff: cfg.agentContentOff(), pluginOn: cfg.PluginOn(fixturePlugin),
+		responseBytes: cfg.Response.Bytes}
 }
 
 // keysRelay is a relay with its settings window and no listener. The person who is asked approves.
@@ -486,9 +477,9 @@ type countingStore struct {
 	saves atomic.Int32
 }
 
-func (s *countingStore) SaveMCPRelayConfig(cfg any) error {
+func (s *countingStore) SaveMCPRelayConfig(cfg, earlier any) error {
 	s.saves.Add(1)
-	return s.memoryStore.SaveMCPRelayConfig(cfg)
+	return s.memoryStore.SaveMCPRelayConfig(cfg, earlier)
 }
 
 // keysRelayWith is keysRelayOver with the store that the relay keeps its document in.
@@ -499,7 +490,7 @@ func keysRelayWith(t *testing.T, store ConfigStore, logs *logtest.RecordingSink)
 		log = logging.New(logging.Config{Backend: logging.NewSinkBackend(logs), Level: logging.NewLevelController(logging.LevelDebug)})
 	}
 	relay := New(Options{
-		Log: log, Store: store, Tools: &fakeTools{}, Connections: &fakeConnections{}, Version: "test",
+		Log: log, Store: store, Connections: &fakeConnections{}, Version: "test",
 		Broker: actions.NewBroker(withSettingsApproval(nil)),
 	})
 	relay.listenAddr = "127.0.0.1:0"
@@ -546,7 +537,7 @@ func sharingQuestion(before, after ContextSharing) *question {
 // question; with no one to ask it is refused and the document is as it was; a lowering, and a change that shows an agent nothing more,
 // apply at once and ask no one.
 func TestContextPolicyRaisingAKeyAsksAndLoweringAppliesAtOnce(t *testing.T) {
-	standard := keyState{sharing: SharingPage, searchText: false, contentOff: []string{}, pluginOn: true}
+	standard := keyState{sharing: SharingPage, searchText: false, contentOff: []string{}, pluginOn: true, responseBytes: agentout.DefaultResponseBytes}
 	with := func(change func(*keyState)) keyState {
 		next := standard
 		next.contentOff = slices.Clone(standard.contentOff)
@@ -555,6 +546,10 @@ func TestContextPolicyRaisingAKeyAsksAndLoweringAppliesAtOnce(t *testing.T) {
 	}
 	sharingOf := func(level ContextSharing) keyState { return with(func(s *keyState) { s.sharing = level }) }
 	searched := with(func(s *keyState) { s.searchText = true })
+	sizeOf := func(n int) keyState { return with(func(s *keyState) { s.responseBytes = n }) }
+	sizeQuestion := func(before, after int) *question {
+		return &question{"response-bytes", map[string]string{"scope": "Reply size in bytes", "before": strconv.Itoa(before), "after": strconv.Itoa(after)}}
+	}
 	contentOffState := with(func(s *keyState) { s.contentOff = []string{fixturePlugin} })
 	pluginOffState := with(func(s *keyState) { s.pluginOn = false })
 	pluginOffContentOff := with(func(s *keyState) { s.pluginOn, s.contentOff = false, []string{fixturePlugin} })
@@ -576,6 +571,12 @@ func TestContextPolicyRaisingAKeyAsksAndLoweringAppliesAtOnce(t *testing.T) {
 		{"lower sharing from page to off", nil, sharingLevel(SharingOff), nil, standard, sharingOf(SharingOff)},
 		{"lower sharing from selection to off", []step{sharingLevel(SharingSelection)}, sharingLevel(SharingOff), nil, sharingOf(SharingSelection), sharingOf(SharingOff)},
 		{"keep sharing as it is", nil, sharingLevel(SharingPage), nil, standard, standard},
+		{"raise the size of a reply to the most", nil, responseBytes(agentout.MaxResponseBytes), sizeQuestion(agentout.DefaultResponseBytes, agentout.MaxResponseBytes),
+			standard, sizeOf(agentout.MaxResponseBytes)},
+		{"raise the size of a reply after a lowering", []step{responseBytes(agentout.MinPersonBytes)}, responseBytes(agentout.DefaultResponseBytes),
+			sizeQuestion(agentout.MinPersonBytes, agentout.DefaultResponseBytes), sizeOf(agentout.MinPersonBytes), standard},
+		{"lower the size of a reply", nil, responseBytes(agentout.MinPersonBytes), nil, standard, sizeOf(agentout.MinPersonBytes)},
+		{"keep the size of a reply", nil, responseBytes(agentout.DefaultResponseBytes), nil, standard, standard},
 		{"include search text", nil, searchTextSwitch(true), searchQuestion, standard, searched},
 		{"leave search text out", []step{searchTextSwitch(true)}, searchTextSwitch(false), nil, searched, standard},
 		{"include search text that is included", []step{searchTextSwitch(true)}, searchTextSwitch(true), nil, searched, searched},
@@ -628,7 +629,7 @@ func TestContextPolicyRaisingAKeyAsksAndLoweringAppliesAtOnce(t *testing.T) {
 				require.Equal(t, c.after, keyStateOf(relay))
 				return
 			}
-			require.ErrorContains(t, err, "approval unavailable")
+			require.ErrorIs(t, err, errQuestionUnshown)
 			require.Equal(t, c.before, keyStateOf(relay), "a raise that cannot be approved changes nothing")
 		})
 		if c.asks == nil {
@@ -652,10 +653,16 @@ func TestContextPolicyARaiseThatIsStaleWhenItIsAnsweredIsRefused(t *testing.T) {
 		operation string
 		prepare   []step
 		raise     step
+		// between is the change that the document moves on with while the person is asked: nil is a change of another key.
+		between step
+		// bytes is the size of a reply that the document holds in the end, when between changed it.
+		bytes int
 	}{
-		{"sharing", "context-sharing", []step{sharingLevel(SharingOff)}, sharingLevel(SharingSelection)},
-		{"search text", "context-search-text", nil, searchTextSwitch(true)},
-		{"agent content", "agent-content", []step{contentSwitch(fixturePlugin, false)}, contentSwitch(fixturePlugin, true)},
+		{"sharing", "context-sharing", []step{sharingLevel(SharingOff)}, sharingLevel(SharingSelection), nil, 0},
+		{"search text", "context-search-text", nil, searchTextSwitch(true), nil, 0},
+		{"response size", "response-bytes", nil, responseBytes(65536), nil, 0},
+		{"response size, lowered meanwhile", "response-bytes", nil, responseBytes(65536), responseBytes(agentout.MinPersonBytes), agentout.MinPersonBytes},
+		{"agent content", "agent-content", []step{contentSwitch(fixturePlugin, false)}, contentSwitch(fixturePlugin, true), nil, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			relay, service, ctx := keysRelay(t)
@@ -666,10 +673,18 @@ func TestContextPolicyARaiseThatIsStaleWhenItIsAnsweredIsRefused(t *testing.T) {
 			go func() { result <- c.raise(ctx, service) }()
 			require.Equal(t, settingsConfirmationPrefix+c.operation, awaitSettingsEvent(t, started).MCPName)
 
-			require.NoError(t, service.SetBlockConnectionsByDefault(ctx, true)) // The document moves on while the person is asked.
+			if c.between == nil {
+				require.NoError(t, service.SetBlockConnectionsByDefault(ctx, true)) // The document moves on while the person is asked.
+			} else {
+				require.NoError(t, c.between(ctx, service))
+			}
 			require.ErrorIs(t, awaitSettingsEvent(t, result), errSettingsStale)
 			awaitSettingsEvent(t, revoked)
-			require.Equal(t, before, keyStateOf(relay), "the raise was not applied")
+			want := before
+			if c.bytes != 0 {
+				want.responseBytes = c.bytes
+			}
+			require.Equal(t, want, keyStateOf(relay), "the raise was not applied")
 		})
 	}
 }
@@ -678,18 +693,18 @@ func TestContextPolicyConfigViewReportsTheKeys(t *testing.T) {
 	_, service, ctx := keysRelay(t)
 	apply(ctx, t, service, contentSwitch("zeta-plugin", false), contentSwitch("alpha-plugin", false), contentSwitch("mid-plugin", false),
 		pluginSwitch("mid-plugin", false), sharingLevel(SharingSelection), searchTextSwitch(true))
-	view := service.GetConfig()
+	view := service.configView()
 	require.Equal(t, SharingSelection, view.ContextSharing)
 	require.True(t, view.ContextSearchText)
 	require.Equal(t, []string{"alpha-plugin", "mid-plugin", "zeta-plugin"}, view.AgentContentOff, "sorted, and the key as stored whatever the plugin's own switch says")
 
 	apply(ctx, t, service, pluginSwitch("mid-plugin", true), contentSwitch("mid-plugin", true), contentSwitch("never-switched", true), sharingLevel(SharingOff))
-	view = service.GetConfig()
+	view = service.configView()
 	require.Equal(t, SharingOff, view.ContextSharing)
 	require.Equal(t, []string{"alpha-plugin", "zeta-plugin"}, view.AgentContentOff)
 	require.Error(t, service.SetAgentContent(ctx, "", false), "a switch of no plugin is refused")
 	require.Error(t, service.SetContextSharing(ctx, "everything"), "a level that is not one is refused")
-	require.Equal(t, SharingOff, service.GetConfig().ContextSharing)
+	require.Equal(t, SharingOff, service.configView().ContextSharing)
 }
 
 func TestContextPolicyABoundReadHoldsTheKeysItWasAdmittedUnder(t *testing.T) {
@@ -700,7 +715,7 @@ func TestContextPolicyABoundReadHoldsTheKeysItWasAdmittedUnder(t *testing.T) {
 	require.False(t, call.SearchText())
 	require.True(t, call.PluginContent("plugin"))
 
-	cfg.Context = ContextPolicy{Sharing: SharingSelection, SearchText: true}
+	cfg.Context.Sharing, cfg.Context.SearchText = SharingSelection, true
 	cfg.setAgentContent("plugin", false)
 	a.UpdatePolicy(cfg)
 	require.Equal(t, SharingPage, call.Sharing(), "a read answers as it was admitted; the update cancels it instead")
@@ -729,7 +744,6 @@ func TestContextPolicyABoundReadHoldsTheKeysItWasAdmittedUnder(t *testing.T) {
 
 func TestContextPolicyAReadAfterTheContentWasSwitchedOffBeforeTheListsCatchUpIsNotFound(t *testing.T) {
 	f := newProvidersFixture(t)
-	closeIdleConnections(t)
 	session := f.connect(t, nil)
 	cfg := f.relay.authority.cfg.clone()
 	cfg.AgentContent[fixturePlugin] = false
@@ -767,7 +781,6 @@ func TestContextPolicyALoweredKeyCancelsAReadAnsweredUnderIt(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newProvidersFixture(t)
-			closeIdleConnections(t)
 			session := f.connect(t, nil)
 			apply(f.settingsCtx, t, f.service, c.prepare...)
 			entered := make(chan struct{})
@@ -802,7 +815,6 @@ func TestContextPolicyALoweredKeyCancelsAReadAnsweredUnderIt(t *testing.T) {
 // the interval of the notifications. A subscription that the policy no longer admits ends, and its client is told nothing.
 func TestContextPolicyAKeyThatChangesTellsEverySubscriptionOnce(t *testing.T) {
 	f := newSubscriptionsFixture(t)
-	closeIdleConnections(t)
 	c := f.connectWatching(t, "")
 	c.subscribe(t, fixtureContext)
 	c.subscribe(t, fixtureInstructions)

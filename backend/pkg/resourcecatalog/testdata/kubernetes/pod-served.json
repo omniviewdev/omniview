@@ -1,0 +1,21 @@
+{
+	"apiVersion": "v1",
+	"kind": "Pod",
+	"metadata": {"name": "web-0", "namespace": "default", "uid": "11111111-2222-3333-4444-555555555555", "creationTimestamp": "2026-11-01T10:00:00Z"},
+	"spec": {
+		"restartPolicy": "Always",
+		"containers": [{"name": "nginx", "image": "nginx:1.27", "resources": {}}]
+	},
+	"status": {
+		"phase": "Running",
+		"startTime": "2026-11-01T10:00:01Z",
+		"conditions": [
+			{"type": "Ready", "status": "True", "lastProbeTime": null, "lastTransitionTime": "2026-11-01T10:00:05Z"},
+			{"type": "PodScheduled", "status": "True", "lastProbeTime": null, "lastTransitionTime": "2026-11-01T10:00:01Z"}
+		],
+		"containerStatuses": [{
+			"name": "nginx", "ready": true, "restartCount": 0, "image": "nginx:1.27", "imageID": "",
+			"state": {"running": {"startedAt": "2026-11-01T10:00:04Z"}}, "lastState": {}
+		}]
+	}
+}

@@ -51,17 +51,30 @@ import { MenuHost, ThemeProvider } from '@omniviewdev/kit';
 import { Profiler, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PluginHost } from '../../plugins/host/PluginHost';
-import type { PluginEntry } from '../../plugins/host/pluginStore';
-import type { PluginSource } from '../../plugins/host/contributions';
+import type { PluginEntry } from '../../plugins/loader/pluginStore';
+import type { PluginSource } from '../../plugins/loader/pluginSource';
 import type { EngineLoader, FindOptions } from '../panel/terminal/engine';
 import { loadXtermEngine } from '../panel/terminal/loadEngine';
-import { attachLocalTerminal, localHereTarget, localRestartTarget, localShellTarget, restoreLocalTerminals } from '../panel/terminal/localShell';
-import { loadTerminalChannels, sessionCapabilityStorage, type ChannelClient, type ChannelSocket } from '../panel/terminal/terminalChannel';
+import {
+  attachLocalTerminal,
+  localHereTarget,
+  localRestartTarget,
+  localShellTarget,
+  restoreLocalTerminals,
+} from '../panel/terminal/localShell';
+import {
+  loadTerminalChannels,
+  sessionCapabilityStorage,
+  type ChannelClient,
+  type ChannelSocket,
+} from '../panel/terminal/terminalChannel';
 import { createTerminalPreferences, type PreferencesSource } from '../panel/terminal/preferences';
 import { createShellList, type ShellList } from '../panel/terminal/profiles';
 import type { HostSnapshot } from '../settings/model/types';
 import { loadSession, windowStorage, type WindowState } from '../session';
 import { createHost, FRAME, fromBase64, KNOWN, toBase64, URLS } from './terminal-host.mjs';
+import { addListener, tellAll } from '../../listen';
+import { ExtensionFactsContext } from '../plugins-page/extensionFacts';
 
 const params = new URLSearchParams(window.location.search);
 const control = params.get('control');
@@ -106,7 +119,25 @@ const macrotask = ((): ((task: () => void) => void) => {
   };
 })();
 
-const localHost = shared ? undefined : createHost({ shell: shellName, defer: macrotask, ...(failure === 'shell-unavailable' || failure === 'start' ? { fail: failure } : {}), ...(busyMode === 'unknown' || busyMode === 'hang' || busyMode === 'stopped' || busyMode === 'jobs' || busyMode === 'mixed' ? { busy: busyMode } : {}), faults: Object.fromEntries(Object.entries(HOST_FAULTS).filter(([name]) => name === control).map(([, fault]) => [fault, true])) });
+const localHost = shared
+  ? undefined
+  : createHost({
+      shell: shellName,
+      defer: macrotask,
+      ...(failure === 'shell-unavailable' || failure === 'start' ? { fail: failure } : {}),
+      ...(busyMode === 'unknown' ||
+      busyMode === 'hang' ||
+      busyMode === 'stopped' ||
+      busyMode === 'jobs' ||
+      busyMode === 'mixed'
+        ? { busy: busyMode }
+        : {}),
+      faults: Object.fromEntries(
+        Object.entries(HOST_FAULTS)
+          .filter(([name]) => name === control)
+          .map(([, fault]) => [fault, true]),
+      ),
+    });
 
 // ---- the probe's host, when it is shared ------------------------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -115,7 +146,8 @@ type StreamBinding = (windowId: string, op: string, id: string, payload?: string
 const injected: unknown = Reflect.get(window, '__host');
 const hostBinding = typeof injected === 'function' ? (injected as HostBinding) : undefined;
 const streamInjected: unknown = Reflect.get(window, '__hostStream');
-const streamBinding = typeof streamInjected === 'function' ? (streamInjected as StreamBinding) : undefined;
+const streamBinding =
+  typeof streamInjected === 'function' ? (streamInjected as StreamBinding) : undefined;
 /** A page load is a page of its own: the probe's host names the streams it opened by it, and never hands the frames of an old load to a new one. */
 const windowId = globalThis.crypto.randomUUID();
 
@@ -140,11 +172,32 @@ const sockets = new Map<string, FixtureSocket>();
 let socketSerial = 0;
 
 /** The credit as the page made it, and what the probe reads of the stream: see the header (`window.__pty.log`). */
-type Call = { readonly kind: 'write' | 'resize'; readonly size: number; readonly at: number; /** How many frames the host had applied when this one was sent: a record made at the instant of the send, which a later look at the log cannot change. */ readonly appliedWhenSent: number; entry: { readonly outcome?: string; readonly appliedAt?: number | null; readonly application?: number | null } | undefined };
+type Call = {
+  readonly kind: 'write' | 'resize';
+  readonly size: number;
+  readonly at: number;
+  /** How many frames the host had applied when this one was sent: a record made at the instant of the send, which a later look at the log cannot change. */ readonly appliedWhenSent: number;
+  entry:
+    | {
+        readonly outcome?: string;
+        readonly appliedAt?: number | null;
+        readonly application?: number | null;
+      }
+    | undefined;
+};
 const calls: Call[] = [];
 const credit = {
   acks: [] as number[],
-  ackState: [] as Array<{ id: string; count: number; at: number; exists: boolean; delivered: number; accepted: number; parsed: number; after: number }>,
+  ackState: [] as Array<{
+    id: string;
+    count: number;
+    at: number;
+    exists: boolean;
+    delivered: number;
+    accepted: number;
+    parsed: number;
+    after: number;
+  }>,
   acked: 0,
   received: 0,
   frames: 0,
@@ -164,10 +217,23 @@ const net = {
 };
 
 /** `window.__link` (shared host): the probe cuts the page's streams (`down()`: every stream is dropped and a stream opened meanwhile closes at once) and lets them be opened again (`up()`). */
-const link = { up: true, dropped: 0, twice: false, writes: 0, listed: 0, started: 0, listsFail: false, reached: new Map<string, number>() };
+const link = {
+  up: true,
+  dropped: 0,
+  twice: false,
+  writes: 0,
+  listed: 0,
+  started: 0,
+  listsFail: false,
+  reached: new Map<string, number>(),
+};
 
 /** `window.__acks`: the probe holds the acknowledgement frames of the page from the moment it asks (`hold()`): they are in flight with no word until `release()`, when they are lost with the stream they were on or, after `accept()`, handed to the host late. */
-const acks = { holding: false, accepting: false, held: [] as Array<{ socket: FixtureSocket; frame: Uint8Array }> };
+const acks = {
+  holding: false,
+  accepting: false,
+  held: [] as Array<{ socket: FixtureSocket; frame: Uint8Array }>,
+};
 
 /** The numbered lines the emulator is given while no byte is yet (`flow-late`): the first acknowledgement waits for the first write. */
 let firstAck: (() => void) | undefined;
@@ -187,7 +253,10 @@ class FixtureSocket implements ChannelSocket {
   readyEnd = 0;
   /** The bytes of the replay the page's acknowledgements are not allowed to credit (`?control=replay-unacked`). */
   withheld = 0;
-  private readonly handlers: Record<'open' | 'message' | 'close' | 'error', Set<(event: Event) => void>> = { open: new Set(), message: new Set(), close: new Set(), error: new Set() };
+  private readonly handlers: Record<
+    'open' | 'message' | 'close' | 'error',
+    Set<(event: Event) => void>
+  > = { open: new Set(), message: new Set(), close: new Set(), error: new Set() };
   private readonly inbox: Array<{ readonly frame: Uint8Array } | { readonly close: true }> = [];
   private draining = false;
   private backend: Backend | undefined;
@@ -222,11 +291,17 @@ class FixtureSocket implements ChannelSocket {
     });
   }
 
-  addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: Event) => void): void {
+  addEventListener(
+    type: 'open' | 'message' | 'close' | 'error',
+    listener: (event: Event) => void,
+  ): void {
     this.handlers[type].add(listener);
   }
 
-  removeEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: Event) => void): void {
+  removeEventListener(
+    type: 'open' | 'message' | 'close' | 'error',
+    listener: (event: Event) => void,
+  ): void {
     this.handlers[type].delete(listener);
   }
 
@@ -266,7 +341,9 @@ class FixtureSocket implements ChannelSocket {
       this.first = false;
       // `?control=rejoin-from-zero`: an attach that says where the page is says 0.
       if (control === 'rejoin-from-zero') {
-        const request = JSON.parse(new TextDecoder().decode(data.subarray(1))) as { from_offset?: number };
+        const request = JSON.parse(new TextDecoder().decode(data.subarray(1))) as {
+          from_offset?: number;
+        };
         if (request.from_offset !== undefined) {
           request.from_offset = 0;
           const bytes = new TextEncoder().encode(JSON.stringify(request));
@@ -312,7 +389,12 @@ class FixtureSocket implements ChannelSocket {
       }
 
       // `?control=flow-late`: the first acknowledgement, of nothing, waits until the emulator was given a byte.
-      if (control === 'flow-late' && bytes === 0 && credit.acks.length === 0 && stats.accepted === 0) {
+      if (
+        control === 'flow-late' &&
+        bytes === 0 &&
+        credit.acks.length === 0 &&
+        stats.accepted === 0
+      ) {
         firstAck = () => {
           this.sendAck(0);
         };
@@ -337,7 +419,13 @@ class FixtureSocket implements ChannelSocket {
         link.writes += 1;
       }
 
-      calls.push({ kind: type === FRAME.input ? 'write' : 'resize', size: data.length - 1, at: performance.now(), appliedWhenSent: calls.filter((call) => (call.entry?.application ?? null) !== null).length, entry: undefined });
+      calls.push({
+        kind: type === FRAME.input ? 'write' : 'resize',
+        size: data.length - 1,
+        at: performance.now(),
+        appliedWhenSent: calls.filter((call) => (call.entry?.application ?? null) !== null).length,
+        entry: undefined,
+      });
     }
 
     this.forward(new Uint8Array(data));
@@ -386,9 +474,7 @@ class FixtureSocket implements ChannelSocket {
   }
 
   private emit(type: 'open' | 'message' | 'close' | 'error', event: Event): void {
-    for (const listener of [...this.handlers[type]]) {
-      listener(event);
-    }
+    tellAll(this.handlers[type], event);
   }
 
   private drain(): void {
@@ -418,7 +504,10 @@ class FixtureSocket implements ChannelSocket {
     const view = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
     if (frame[0] === FRAME.ready) {
       try {
-        const ready = JSON.parse(new TextDecoder().decode(frame.subarray(1))) as { readonly end?: number; readonly session?: { readonly id?: string } };
+        const ready = JSON.parse(new TextDecoder().decode(frame.subarray(1))) as {
+          readonly end?: number;
+          readonly session?: { readonly id?: string };
+        };
         this.terminal = ready.session?.id;
         this.readyEnd = ready.end ?? 0;
       } catch {
@@ -487,7 +576,16 @@ class FixtureSocket implements ChannelSocket {
   private record(bytes: number): void {
     credit.acks.push(bytes);
     credit.acked += bytes;
-    credit.ackState.push({ id: this.terminal ?? '', count: bytes, at: performance.now(), exists: this.ready, delivered: localHost?.log.delivered ?? credit.received, accepted: stats.accepted, parsed: stats.parsed, after: credit.acked });
+    credit.ackState.push({
+      id: this.terminal ?? '',
+      count: bytes,
+      at: performance.now(),
+      exists: this.ready,
+      delivered: localHost?.log.delivered ?? credit.received,
+      accepted: stats.accepted,
+      parsed: stats.parsed,
+      after: credit.acked,
+    });
   }
 }
 
@@ -519,7 +617,9 @@ function openBackend(socket: FixtureSocket): Backend | undefined {
   const binding = streamBinding;
   let chain: Promise<void> = binding(windowId, 'open', socket.id);
   const queue = (op: string, payload?: string): void => {
-    chain = chain.then(async () => binding(windowId, op, socket.id, payload)).catch(() => undefined);
+    chain = chain
+      .then(async () => binding(windowId, op, socket.id, payload))
+      .catch(() => undefined);
   };
 
   return {
@@ -527,7 +627,11 @@ function openBackend(socket: FixtureSocket): Backend | undefined {
       // A page that is going away sends the one frame that must outlive it as a request that does too.
       const beacon: unknown = Reflect.get(window, '__hostBeacon');
       if (frame[0] === FRAME.detach && typeof beacon === 'string') {
-        void fetch(beacon, { method: 'POST', keepalive: true, body: JSON.stringify({ windowId, id: socket.id, payload: toBase64(frame) }) }).catch(() => undefined);
+        void fetch(beacon, {
+          method: 'POST',
+          keepalive: true,
+          body: JSON.stringify({ windowId, id: socket.id, payload: toBase64(frame) }),
+        }).catch(() => undefined);
         return;
       }
 
@@ -541,7 +645,14 @@ function openBackend(socket: FixtureSocket): Backend | undefined {
 
 /** What the probe's host sent on the page's streams, in the order it sent it. */
 Object.assign(window, {
-  __hostFrames: (items: ReadonlyArray<{ readonly id: string; readonly load?: string; readonly frame?: string; readonly close?: true }>): void => {
+  __hostFrames: (
+    items: ReadonlyArray<{
+      readonly id: string;
+      readonly load?: string;
+      readonly frame?: string;
+      readonly close?: true;
+    }>,
+  ): void => {
     for (const item of items) {
       // Socket ids restart in every page load: what the host sent to a stream of an earlier load is not for this one.
       if (item.load !== undefined && item.load !== windowId) {
@@ -570,8 +681,18 @@ const client: ChannelClient = {
   CreateTerminal: async (options, launch) => {
     const answer = await callHost('CreateTerminal', [options, launch]);
     // `?control=cap-in-url`: the capability is put in the address, where a reload, a log and a screenshot would keep it.
-    if (control === 'cap-in-url' && typeof answer === 'object' && answer !== null && 'cap' in answer && typeof answer.cap === 'string') {
-      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search === '' ? '?' : `${window.location.search}&`}k=${answer.cap}`);
+    if (
+      control === 'cap-in-url' &&
+      typeof answer === 'object' &&
+      answer !== null &&
+      'cap' in answer &&
+      typeof answer.cap === 'string'
+    ) {
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${window.location.search === '' ? '?' : `${window.location.search}&`}k=${answer.cap}`,
+      );
     }
 
     return answer;
@@ -580,8 +701,10 @@ const client: ChannelClient = {
   DismissChannelTerminal: async (cap) => callHost('DismissChannelTerminal', [cap]),
   ChannelTerminalBusy: async (cap) => callHost('ChannelTerminalBusy', [cap]),
   ChannelTerminalCwd: async (cap) => callHost('ChannelTerminalCwd', [cap]),
-  ChannelTerminalResolveLink: async (cap, rowDirectory, text) => callHost('ChannelTerminalResolveLink', [cap, rowDirectory, text]),
-  ChannelTerminalRevealFile: async (cap, rowDirectory, path) => callHost('ChannelTerminalRevealFile', [cap, rowDirectory, path]),
+  ChannelTerminalResolveLink: async (cap, rowDirectory, text) =>
+    callHost('ChannelTerminalResolveLink', [cap, rowDirectory, text]),
+  ChannelTerminalRevealFile: async (cap, rowDirectory, path) =>
+    callHost('ChannelTerminalRevealFile', [cap, rowDirectory, path]),
   ListChannelTerminals: async (caps) => {
     link.started += 1;
     try {
@@ -604,7 +727,10 @@ const slots = new Map<string, Record<string, string | undefined>>();
  * `?control=restore-forgets-open` and `?control=restore-forgets-closed`: what the window state says of the panel is changed as it is read, so that the saved session says the panel was closed (or open) whatever it was saved as,
  * as a restore that forgot the flag would have it.
  */
-const withOpenFlag = (state: Record<string, string | undefined>, open: boolean): Record<string, string | undefined> => {
+const withOpenFlag = (
+  state: Record<string, string | undefined>,
+  open: boolean,
+): Record<string, string | undefined> => {
   const text = state.session;
   if (text === undefined) {
     return state;
@@ -612,7 +738,13 @@ const withOpenFlag = (state: Record<string, string | undefined>, open: boolean):
 
   try {
     const saved: unknown = JSON.parse(text);
-    if (typeof saved === 'object' && saved !== null && 'panel' in saved && typeof saved.panel === 'object' && saved.panel !== null) {
+    if (
+      typeof saved === 'object' &&
+      saved !== null &&
+      'panel' in saved &&
+      typeof saved.panel === 'object' &&
+      saved.panel !== null
+    ) {
       return { ...state, session: JSON.stringify({ ...saved, panel: { ...saved.panel, open } }) };
     }
   } catch {
@@ -625,10 +757,14 @@ const withOpenFlag = (state: Record<string, string | undefined>, open: boolean):
 const sharedState: WindowState = {
   GetState: async (name) => {
     const state = (await callHost('GetState', [name])) as Record<string, string | undefined>;
-    return control === 'restore-forgets-open' ? withOpenFlag(state, false) : control === 'restore-forgets-closed' ? withOpenFlag(state, true) : state;
+    return control === 'restore-forgets-open'
+      ? withOpenFlag(state, false)
+      : control === 'restore-forgets-closed'
+        ? withOpenFlag(state, true)
+        : state;
   },
   SaveState: async (name, slot, json) => {
-    if ((control === 'no-session' && slot === 'session')) {
+    if (control === 'no-session' && slot === 'session') {
       return;
     }
 
@@ -664,7 +800,23 @@ if (shared) {
       arm: (on: boolean): void => {
         link.twice = on;
       },
-      state: (): { up: boolean; dropped: number; writes: number; listed: number; started: number; streams: number; delivered: Record<string, number> } => ({ up: link.up, dropped: link.dropped, writes: link.writes, listed: link.listed, started: link.started, streams: sockets.size, delivered: Object.fromEntries(link.reached) }),
+      state: (): {
+        up: boolean;
+        dropped: number;
+        writes: number;
+        listed: number;
+        started: number;
+        streams: number;
+        delivered: Record<string, number>;
+      } => ({
+        up: link.up,
+        dropped: link.dropped,
+        writes: link.writes,
+        listed: link.listed,
+        started: link.started,
+        streams: sockets.size,
+        delivered: Object.fromEntries(link.reached),
+      }),
       failLists: (on: boolean): void => {
         link.listsFail = on;
       },
@@ -690,15 +842,28 @@ if (shared) {
   });
 }
 
-
 /**
  * What the emulator was given and what it parsed, for the probe (`window.__engine`): the bytes accepted by `write` and the bytes whose callback has run, the instant of the last write, the instants of what the user typed, and
  * the renderers asked for in order. The GPU draws on a canvas: this is the only record of what reached it. `order` is what a burst checks: the numbered events (each starts with its number, 1,000 bytes after the one before)
  * are looked for where the emulator was given them, and `bad` counts the ones that were not where they belong. `measure` is the size the emulator would fit to the host now, which is the one a renderer in place gives.
  */
-type Order = { readonly base: number; readonly events: number; checked: number; bad: number; first: { k: number; at: number; got: number } | null };
+type Order = {
+  readonly base: number;
+  readonly events: number;
+  checked: number;
+  bad: number;
+  first: { k: number; at: number; got: number } | null;
+};
 /** The numbered lines of a flood (`0000042 xxx`) as the emulator was given them: the last number, how many, and where one was skipped or repeated. */
-type Lines = { last: number; first: number; count: number; carry: string; gaps: Array<{ after: number; got: number }>; dups: Array<{ after: number; got: number }>; resets: number };
+type Lines = {
+  last: number;
+  first: number;
+  count: number;
+  carry: string;
+  gaps: Array<{ after: number; got: number }>;
+  dups: Array<{ after: number; got: number }>;
+  resets: number;
+};
 const stats = {
   writes: 0,
   accepted: 0,
@@ -708,7 +873,9 @@ const stats = {
   renderers: [] as string[],
   engines: 0,
   order: null as Order | null,
-  lines: (trackLines ? { last: -1, first: -1, count: 0, carry: '', gaps: [], dups: [], resets: 0 } : null) as Lines | null,
+  lines: (trackLines
+    ? { last: -1, first: -1, count: 0, carry: '', gaps: [], dups: [], resets: 0 }
+    : null) as Lines | null,
   grid: (): { cols: number; rows: number } => ({ cols: 0, rows: 0 }),
   measure: (): { cols: number; rows: number } | null => null,
 };
@@ -719,7 +886,6 @@ const stats = {
  * query in the bytes it parsed (the engine says which it is).
  */
 const gate = { closed: false, held: [] as Array<() => void>, keys: 0, replies: 0 };
-
 
 /** The bytes of one event of a burst, and how many digits of its number it starts with. */
 const EVENT_BYTES = 1000;
@@ -756,8 +922,27 @@ const log = {
     return localHost?.log.busy ?? [];
   },
   /** Every input and resize frame, in the order the page sent them, and the host's own record of applying each. */
-  get calls(): Array<{ kind: 'write' | 'resize'; size: number; at: number; appliedWhenSent: number; outcome: string; application: number | null; appliedAt: number | null }> {
-    return calls.map((call) => ({ kind: call.kind, size: call.size, at: call.at, appliedWhenSent: call.appliedWhenSent, outcome: call.entry?.outcome === undefined || call.entry.outcome === 'received' ? 'sent' : call.entry.outcome, application: call.entry?.application ?? null, appliedAt: call.entry?.appliedAt ?? null }));
+  get calls(): Array<{
+    kind: 'write' | 'resize';
+    size: number;
+    at: number;
+    appliedWhenSent: number;
+    outcome: string;
+    application: number | null;
+    appliedAt: number | null;
+  }> {
+    return calls.map((call) => ({
+      kind: call.kind,
+      size: call.size,
+      at: call.at,
+      appliedWhenSent: call.appliedWhenSent,
+      outcome:
+        call.entry?.outcome === undefined || call.entry.outcome === 'received'
+          ? 'sent'
+          : call.entry.outcome,
+      application: call.entry?.application ?? null,
+      appliedAt: call.entry?.appliedAt ?? null,
+    }));
   },
   /** The streams the page opened, and the detach frames it sent. */
   get streams(): number {
@@ -804,7 +989,10 @@ const log = {
 };
 
 /** What a burst writes: the host writes the numbered events in one task, and the emulator's wrapper then looks, for each event, at the number where the event ought to be in what it is given (`checkOrder`). */
-function burst(id: string, events: number): { ms: number; delivered: number; paused: boolean; waiting: number } {
+function burst(
+  id: string,
+  events: number,
+): { ms: number; delivered: number; paused: boolean; waiting: number } {
   if (localHost === undefined) {
     return { ms: 0, delivered: 0, paused: false, waiting: 0 };
   }
@@ -815,7 +1003,6 @@ function burst(id: string, events: number): { ms: number; delivered: number; pau
   return { ms: performance.now() - started, ...result };
 }
 
-
 /** Looks, in what the emulator is given, at where each event of the burst begins: its number must be there. A slice that cuts the number is not looked at (the next one begins in the middle of an event). */
 function checkOrder(data: Uint8Array): void {
   const { order } = stats;
@@ -824,7 +1011,11 @@ function checkOrder(data: Uint8Array): void {
   }
 
   const first = stats.accepted;
-  for (let k = Math.max(0, Math.ceil((first - order.base) / EVENT_BYTES)); k < order.events; k += 1) {
+  for (
+    let k = Math.max(0, Math.ceil((first - order.base) / EVENT_BYTES));
+    k < order.events;
+    k += 1
+  ) {
     const at = order.base + k * EVENT_BYTES - first;
     if (at + NUMBER_DIGITS > data.length) {
       break;
@@ -922,7 +1113,13 @@ const load: EngineLoader = async () => {
   return (options) => {
     // `?control=big-scrollback` is the negative control of the probe's scrollback cap: an emulator that keeps four times the lines. `?control=reader-claims` makes it in the mode the person did not choose (off) whatever the window says.
     const engine = create(
-      control === 'big-scrollback' ? { ...options, scrollback: 20_000 } : control === 'reader-claims' ? { ...options, screenReaderMode: false } : control === 'cap-unlimited' ? { ...options, findLimit: 1_000_000 } : options,
+      control === 'big-scrollback'
+        ? { ...options, scrollback: 20_000 }
+        : control === 'reader-claims'
+          ? { ...options, screenReaderMode: false }
+          : control === 'cap-unlimited'
+            ? { ...options, findLimit: 1_000_000 }
+            : options,
     );
     stats.engines += 1;
     stats.grid = () => engine.size();
@@ -1090,7 +1287,10 @@ const load: EngineLoader = async () => {
             finder.clear();
           },
           next: (query, switches) => {
-            if ((control === 'step-stuck' && query === last) || (control === 'reopen-forgets' && cleared)) {
+            if (
+              (control === 'step-stuck' && query === last) ||
+              (control === 'reopen-forgets' && cleared)
+            ) {
               return;
             }
 
@@ -1098,7 +1298,10 @@ const load: EngineLoader = async () => {
             finder.next(query, read(switches));
           },
           previous: (query, switches) => {
-            if ((control === 'step-stuck' && query === last) || (control === 'reopen-forgets' && cleared)) {
+            if (
+              (control === 'step-stuck' && query === last) ||
+              (control === 'reopen-forgets' && cleared)
+            ) {
               return;
             }
 
@@ -1126,10 +1329,18 @@ const load: EngineLoader = async () => {
 
         engine.setLinks({
           activate: (uri, event) => {
-            handler.activate(uri, control === 'links-plain-follows' ? new MouseEvent('click', { metaKey: true, ctrlKey: true }) : event);
+            handler.activate(
+              uri,
+              control === 'links-plain-follows'
+                ? new MouseEvent('click', { metaKey: true, ctrlKey: true })
+                : event,
+            );
           },
           hover: (hover) => {
-            if (control === 'links-hover-never' || (control === 'links-leave-never' && hover === undefined)) {
+            if (
+              control === 'links-hover-never' ||
+              (control === 'links-leave-never' && hover === undefined)
+            ) {
               return;
             }
 
@@ -1198,10 +1409,7 @@ function ChunkCounter() {
       setCount((n) => n + 1);
     };
 
-    chunkListeners.add(listener);
-    return () => {
-      chunkListeners.delete(listener);
-    };
+    return addListener(chunkListeners, listener);
   }, []);
   return <span hidden>{count}</span>;
 }
@@ -1221,7 +1429,7 @@ function IdleTicker() {
 }
 
 /**
- * Every address the window was asked to open outside itself, in order (`window.__opened`): `openExternal` is what the Terminal tool is given to open a link: in the app it is the host's opener (`openExternalURL`, the bound `AppService.OpenExternalURL`, which checks the address and answers `opened` or a refusal that is the call's rejection), and here it records. `?openExternal=off` gives it none, as a window that cannot open one has; `?control=open-twice`
+ * Every address the window was asked to open outside itself, in order (`window.__opened`): `openExternal` is what the Terminal tool is given to open a link: in the app it is the host's opener (`openExternalURL`, the bound `opener.Service.OpenExternalURL`, which checks the address and answers `opened` or a refusal that is the call's rejection), and here it records. `?openExternal=off` gives it none, as a window that cannot open one has; `?control=open-twice`
  * records each call twice; `?control=open-given` gives it whatever `?openExternal=off` says. `?control=search-eager` asks for the find's lazy chunk when the page loads.
  */
 const openExternal = async (url: string): Promise<void> => {
@@ -1246,6 +1454,7 @@ const recordOpenedFile = (file: unknown, origin: unknown) => {
 
 /**
  * `?shells=bash=/bin/bash*,zsh=/usr/bin/zsh`: the shells the host says it found (`name=path`, a `*` after the path marks the default), which the `+`'s menu lists. Without it the page asks the runtime, as in the app (which this page has none of).
+ * `&shellsLate=1000`: the host says it so many milliseconds after it was asked.
  * The list is the host's answer to `ListTerminalShells`; choosing one starts a terminal through the page's own runtime, which this fixture does not have, so a probe that chooses a shell watches the request that the choice makes of the runtime (its POST to /wails/runtime).
  */
 const shellsAsked = params.get('shells');
@@ -1253,31 +1462,40 @@ const shells: ShellList | undefined =
   shellsAsked === null
     ? undefined
     : createShellList({
-      list: async () =>
-        shellsAsked.split(',').map((entry) => {
-          const [name = '', path = ''] = entry.split('=');
-          return { name, path: path.replace(/\*$/, ''), default: path.endsWith('*') };
-        }),
-      onChanged: () => () => undefined,
-    });
+        list: async () => {
+          await new Promise((resolve) =>
+            setTimeout(resolve, Number(params.get('shellsLate') ?? 0)),
+          );
+          return shellsAsked.split(',').map((entry) => {
+            const [name = '', path = ''] = entry.split('=');
+            return { name, path: path.replace(/\*$/, ''), default: path.endsWith('*') };
+          });
+        },
+        onChanged: () => () => undefined,
+      });
 /**
  * `?prefs=1`: the person's terminal settings (#697) are the page's own to change, as the host's settings service is the app's: `window.__prefs.set({ fontSize: 16 })` is one event of the host (`settings/changed`) and the page then asks for the
  * snapshot, once. `window.__prefsInitial` (set by an init script) is what the host holds when the first terminal is made. The counts are what a probe reads: `events` (changes), `snapshots` (questions of the host), and the way the page asks.
  * Without it the page asks the runtime, as in the app (which this page has none of).
  */
-type ProbePrefs = { values: Record<string, unknown>; events: number; snapshots: number; set: (next: Record<string, unknown>) => void };
+type ProbePrefs = {
+  values: Record<string, unknown>;
+  events: number;
+  snapshots: number;
+  set: (next: Record<string, unknown>) => void;
+};
 function probePreferences(): PreferencesSource {
   const heard = new Set<() => void>();
   const prefs: ProbePrefs = {
-    values: { ...((window as unknown as { __prefsInitial?: Record<string, unknown> }).__prefsInitial ?? {}) },
+    values: {
+      ...((window as unknown as { __prefsInitial?: Record<string, unknown> }).__prefsInitial ?? {}),
+    },
     events: 0,
     snapshots: 0,
     set: (next) => {
       prefs.values = { ...prefs.values, ...next };
       prefs.events += 1;
-      for (const listener of [...heard]) {
-        listener();
-      }
+      tellAll(heard);
     },
   };
   (window as unknown as { __prefs: ProbePrefs }).__prefs = prefs;
@@ -1291,17 +1509,17 @@ function probePreferences(): PreferencesSource {
             label: 'Terminal',
             description: '',
             icon: '',
-            settings: Object.fromEntries(Object.entries(prefs.values).map(([id, value]) => [id, { id, label: id, description: '', type: 'text', value, default: null }])),
+            settings: Object.fromEntries(
+              Object.entries(prefs.values).map(([id, value]) => [
+                id,
+                { id, label: id, description: '', type: 'text', value, default: null },
+              ]),
+            ),
           },
         },
       };
     },
-    onChanged: (listener) => {
-      heard.add(listener);
-      return () => {
-        heard.delete(listener);
-      };
-    },
+    onChanged: (listener) => addListener(heard, listener),
   });
 }
 
@@ -1330,15 +1548,19 @@ async function mount(): Promise<void> {
       ? { read: kept.read, write: () => undefined }
       : control === 'cap-in-state'
         ? {
-          read: kept.read,
-          write: (text: string) => {
-            kept.write(text);
-            void windowState.SaveState('main', 'terminal-capabilities', text);
-          },
-        }
+            read: kept.read,
+            write: (text: string) => {
+              kept.write(text);
+              void windowState.SaveState('main', 'terminal-capabilities', text);
+            },
+          }
         : kept;
   const channels = loadTerminalChannels({ client, openStream, storage });
-  const session = shared ? await loadSession(windowStorage({ client: windowState, name: async () => Promise.resolve('main') })) : undefined;
+  const session = shared
+    ? await loadSession(
+        windowStorage({ client: windowState, name: async () => Promise.resolve('main') }),
+      )
+    : undefined;
   // The window's one menu host, as the app's entry mounts it (ui-next/main.tsx): the terminal's context menu opens on it, and without it a trigger is inert.
   createRoot(root).render(
     <ThemeProvider>
@@ -1351,19 +1573,52 @@ async function mount(): Promise<void> {
         >
           {control === 'chunk-commit' ? <ChunkCounter /> : null}
           {control === 'idle-commits' ? <IdleTicker /> : null}
-          <PluginHost
-            plugins={plugins}
-            inventory="ready"
-            link={{ plugin: params.get('plugin') ?? undefined, page: undefined, connection: undefined, params: {} }}
-            onRetry={() => undefined}
-            onRetryInventory={() => undefined}
-            session={session}
-            terminals={{ target: () => localShellTarget(channels), load, restore: async () => restoreLocalTerminals(channels), reattach: (id: string) => attachLocalTerminal(id, undefined, channels), restart: (made, tab: string) => localRestartTarget(made, tab, channels), here: (where) => localHereTarget(where, channels), ...(givesOpenExternal ? { openExternal } : {}), ...(registersOpenFile ? { openFile: recordOpenedFile } : {}), ...(shells === undefined ? {} : { shells }), ...(preferences === undefined ? {} : { preferences }) }}
-          />
+          <ExtensionFactsContext.Provider value={null}>
+            <PluginHost
+              plugins={plugins}
+              inventory="ready"
+              link={{
+                plugin: params.get('plugin') ?? undefined,
+                page: undefined,
+                connection: undefined,
+                params: {},
+              }}
+              onRetry={() => undefined}
+              onRetryInventory={() => undefined}
+              session={session}
+              terminals={{
+                target: () => localShellTarget(channels),
+                load,
+                restore: async () => restoreLocalTerminals(channels),
+                reattach: (id: string) => attachLocalTerminal(id, undefined, channels),
+                restart: (made, tab: string) => localRestartTarget(made, tab, channels),
+                here: (where) => localHereTarget(where, channels),
+                ...(givesOpenExternal ? { openExternal } : {}),
+                ...(registersOpenFile ? { openFile: recordOpenedFile } : {}),
+                ...(shells === undefined ? {} : { shells }),
+                ...(preferences === undefined ? {} : { preferences }),
+              }}
+            />
+          </ExtensionFactsContext.Provider>
         </Profiler>
       </MenuHost>
     </ThemeProvider>,
   );
 }
+
+// The two questions a window asks its host as it opens that this page has nothing to answer: the host's own actions (#1486) and its settings (the layout and key binding documents). Unanswered, the first puts a notice over the
+// screen the probe reads and the second is asked again on a timer, which an idle terminal is then charged with. There are no actions and no settings.
+const pageFetch = window.fetch.bind(window);
+window.fetch = async (input, init) => {
+  const call = typeof init?.body === 'string' ? init.body : '';
+  if (call.includes('/actions.Service.ListHost"')) {
+    return Response.json(JSON.stringify({ revision: 0, entries: [] }));
+  }
+
+  // `backend/pkg/settings.Binding.GetSnapshot`, by the generated binding's id.
+  return call.includes('"methodID":3969198041,')
+    ? Response.json({ categories: {} })
+    : pageFetch(input, init);
+};
 
 void mount();

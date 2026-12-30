@@ -1,4 +1,10 @@
-import { ResourceGlyph, Stack, VisualSourceProvider, type TileVisual, type VisualSource } from '@omniviewdev/kit';
+import {
+  ResourceGlyph,
+  Stack,
+  VisualSourceProvider,
+  type TileVisual,
+  type VisualSource,
+} from '@omniviewdev/kit';
 
 // A fixed source in place of the host's store: two resources with visuals of their own, and a type default.
 const VISUALS: Readonly<Record<string, TileVisual>> = {
@@ -21,7 +27,12 @@ export const TypeDefault = () => (
 /** The object's own visual wins over its type's. Its identity is announced, because the label does not say it. */
 export const Resolved = () => (
   <VisualSourceProvider source={source}>
-    <ResourceGlyph visual="res:orders-db" type="type:workloads" fallback="box" label="orders-db-0" />
+    <ResourceGlyph
+      visual="res:orders-db"
+      type="type:workloads"
+      fallback="box"
+      label="orders-db-0"
+    />
   </VisualSourceProvider>
 );
 
@@ -29,9 +40,41 @@ export const Resolved = () => (
 export const Badged = () => (
   <VisualSourceProvider source={source}>
     <Stack direction="row" gap={8}>
-      <ResourceGlyph fallback="square-terminal" size={16} badge={{ visual: 'res:checkout', type: 'type:workloads', fallback: 'box' }} />
-      <ResourceGlyph fallback="square-terminal" size={16} badge={{ visual: 'res:unmatched', type: 'type:workloads', fallback: 'box' }} />
+      <ResourceGlyph
+        fallback="square-terminal"
+        size={16}
+        badge={{ visual: 'res:checkout', type: 'type:workloads', fallback: 'box' }}
+      />
+      <ResourceGlyph
+        fallback="square-terminal"
+        size={16}
+        badge={{ visual: 'res:unmatched', type: 'type:workloads', fallback: 'box' }}
+      />
       <ResourceGlyph fallback="square-terminal" size={16} badge={{ fallback: 'box' }} />
+    </Stack>
+  </VisualSourceProvider>
+);
+
+/** What the glyph says (an upgrade) stays as a mark once the object's own visual takes its place. Until then it is drawn alone. */
+export const Marked = () => (
+  <VisualSourceProvider source={source}>
+    <Stack direction="row" gap={8}>
+      <ResourceGlyph visual="res:unmatched" fallback="arrow-up" marked size={32} />
+      <ResourceGlyph visual="res:checkout" fallback="arrow-up" marked size={32} />
+    </Stack>
+  </VisualSourceProvider>
+);
+
+/** What a page does with the object, on a plate: in the accent, or in the error colour for what removes it. */
+export const MarkedWithPlate = () => (
+  <VisualSourceProvider source={source}>
+    <Stack direction="row" gap={16}>
+      {([20, 24, 32] as const).map((size) => (
+        <Stack key={size} direction="row" gap={16}>
+          <ResourceGlyph visual="res:checkout" fallback="arrow-up" marked="accent" size={size} />
+          <ResourceGlyph visual="res:checkout" fallback="trash" marked="danger" size={size} />
+        </Stack>
+      ))}
     </Stack>
   </VisualSourceProvider>
 );

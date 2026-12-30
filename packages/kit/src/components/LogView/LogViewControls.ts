@@ -1,6 +1,13 @@
-import type { LogViewCopy, LogViewModel, LogViewRow, LogViewRows, LogViewState } from '../../log/logViewModel';
+import type {
+  LogViewCopy,
+  LogViewModel,
+  LogViewRow,
+  LogViewRows,
+  LogViewState,
+} from '../../log/logViewModel';
 import type { LogSourceCounts } from '../../log/sourceCounts';
 import type { LogTimestamps } from '../../log/types';
+import { addListener, tellAll } from '../../shared/listen';
 
 export type { LogSourceCounts, LogViewCopy, LogViewRow, LogViewRows, LogViewState };
 
@@ -19,6 +26,10 @@ export type LogViewControls = {
   readonly pause: (on: boolean) => void;
   /** The view forgets everything made so far, the lines the feed holds and the view had not read included (the mock's Clear empties its queue too); a paused feed stays paused. What the view had dropped is not told again, and what is dropped from now is. */
   readonly clear: () => void;
+  /** `true`: lines that are JSON are drawn as they were written. `false`: as their message and fields. Nothing where there is no such choice (`LogViewState.asWritten`). */
+  readonly showAsWritten: (on: boolean) => void;
+  /** To the next match of the search (`1`) or the previous one (`-1`), as Enter and Shift+Enter in the field. */
+  readonly stepMatch: (by: 1 | -1) => void;
   /** What a Copy control writes: every line the list draws (the mock's Copy writes the lines of its view; the keyboard's copy is the selection's), the source of each included, in the clock `timestamps` names (the one the rows show). Undefined when the list draws no line. */
   readonly copy: (timestamps?: LogTimestamps) => LogViewCopy | undefined;
   /**
@@ -36,30 +47,43 @@ export type LogViewControls = {
   readonly subscribeCounts: (listener: () => void) => () => void;
 };
 
-const NOT_BOUND: LogViewState = { following: true, drawn: false, held: false, paused: false, feed: 'starting' };
+const NOT_BOUND: LogViewState = {
+  following: true,
+  drawn: false,
+  held: false,
+  paused: false,
+  feed: 'starting',
+};
 
-/** How the view that is given a control object attaches its model to it. Kept out of the object's own shape: it is the view's, never the toolbar's. */
-const bindings = new WeakMap<LogViewControls, (model: LogViewModel) => () => void>();
+/** The choice of how lines of JSON are drawn: what it is, and what changes it. */
+type WrittenChoice = { readonly on: boolean; readonly set: (on: boolean) => void };
+
+/** How the view that is given a control object attaches its model to it, and says the choice of JSON it offers. Kept out of the object's own shape: it is the view's, never the toolbar's. */
+type Binding = {
+  readonly model: (model: LogViewModel) => () => void;
+  readonly written: (choice: WrittenChoice | undefined) => void;
+};
+const bindings = new WeakMap<LogViewControls, Binding>();
 
 /** Makes the controls of one log view: give them to the view and to the toolbar. */
 export function createLogViewControls(): LogViewControls {
   let model: LogViewModel | undefined;
+  let written: WrittenChoice | undefined;
+  let base: LogViewState = NOT_BOUND;
   let state = NOT_BOUND;
   const listeners = new Set<() => void>();
   const countsListeners = new Set<() => void>();
   const tellCounts = () => {
-    for (const listener of [...countsListeners]) {
-      listener();
-    }
+    tellAll(countsListeners);
+  };
+
+  const publish = () => {
+    state = written === undefined ? base : { ...base, asWritten: written.on };
+    tellAll(listeners);
   };
 
   const controls: LogViewControls = {
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => addListener(listeners, listener),
     getSnapshot: () => state,
     follow: (on) => {
       if (on) {
@@ -74,47 +98,63 @@ export function createLogViewControls(): LogViewControls {
     clear: () => {
       model?.clear();
     },
+    showAsWritten: (on) => {
+      written?.set(on);
+    },
+    stepMatch: (by) => {
+      model?.stepMatch(by);
+    },
     copy: (timestamps) => model?.copyLines(timestamps),
     rows: () => model?.rows(),
     sourceCounts: (id) => model?.sourceCounts(id),
-    subscribeCounts: (listener) => {
-      countsListeners.add(listener);
-      return () => {
-        countsListeners.delete(listener);
-      };
-    },
+    subscribeCounts: (listener) => addListener(countsListeners, listener),
   };
 
-  bindings.set(controls, (next) => {
-    const read = () => {
-      const now = next.getControls();
-      if (now !== state) {
-        state = now;
-        for (const listener of [...listeners]) {
-          listener();
+  bindings.set(controls, {
+    written: (choice) => {
+      const changed = choice?.on !== written?.on;
+      written = choice;
+      if (changed) {
+        publish();
+      }
+    },
+    model: (next) => {
+      const read = () => {
+        const now = next.getControls();
+        if (now !== base) {
+          base = now;
+          publish();
         }
-      }
-    };
+      };
 
-    model = next;
-    read();
-    const stop = next.subscribeControls(read);
-    const stopCounts = next.subscribeCounts(tellCounts);
-    tellCounts();
-    return () => {
-      stop();
-      stopCounts();
-      if (model === next) {
-        model = undefined;
-      }
-
+      model = next;
+      read();
+      const stop = next.subscribeControls(read);
+      const stopCounts = next.subscribeCounts(tellCounts);
       tellCounts();
-    };
+      return () => {
+        stop();
+        stopCounts();
+        if (model === next) {
+          model = undefined;
+        }
+
+        tellCounts();
+      };
+    },
   });
   return controls;
 }
 
 /** Binds a view's model to the controls it was given; returns what unbinds it. Controls that were not made by `createLogViewControls` are bound to nothing. For `LogView`; not part of the kit's surface. */
 export function bindLogViewControls(controls: LogViewControls, model: LogViewModel): () => void {
-  return bindings.get(controls)?.(model) ?? (() => undefined);
+  return bindings.get(controls)?.model(model) ?? (() => undefined);
+}
+
+/** Tells the controls of a view the choice of JSON it offers, or that it offers none. For `LogView`; not part of the kit's surface. */
+export function bindWrittenChoice(
+  controls: LogViewControls,
+  choice: WrittenChoice | undefined,
+): void {
+  bindings.get(controls)?.written(choice);
 }

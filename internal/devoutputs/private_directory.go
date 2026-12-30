@@ -1,7 +1,7 @@
 package devoutputs
 
 import (
-	"fmt"
+	"errors"
 	"path/filepath"
 
 	"github.com/omniviewdev/omniview/internal/devsession"
@@ -11,7 +11,7 @@ import (
 // Privacy is established at creation; an existing root is never chmod/chowned.
 func createPrivateOutputDirectory(path, expectedParent string) error {
 	if expectedParent == "" {
-		return fmt.Errorf("private output parent has no verified identity")
+		return errors.New("private output parent has no verified identity")
 	}
 	parentPath := filepath.Dir(path)
 	parent, err := pinDirectory(parentPath, expectedParent)
@@ -33,7 +33,7 @@ func createPrivateOutputDirectory(path, expectedParent string) error {
 		return err
 	}
 	if parentIdentity != expectedParent {
-		return fmt.Errorf("private output parent changed during allocation")
+		return errors.New("private output parent changed during allocation")
 	}
 	if _, err = cleanPath(path); err != nil {
 		return err
@@ -43,7 +43,7 @@ func createPrivateOutputDirectory(path, expectedParent string) error {
 		return err
 	}
 	if currentIdentity != createdIdentity {
-		return fmt.Errorf("private output directory changed during allocation")
+		return errors.New("private output directory changed during allocation")
 	}
 	return devsession.ValidatePrivateDirectory(path)
 }

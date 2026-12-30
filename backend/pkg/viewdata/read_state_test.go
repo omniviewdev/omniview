@@ -5,14 +5,16 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 )
 
 // The table that maps what the runs of a read binding's action say onto the one state a reader is told (StateOfRun), by each state the runs can be in and each kind of failure.
 func TestStateOfRunMapsEveryStateOfTheRunsAndUnknownCoverageNeverReadsHealthy(t *testing.T) {
 	key := keyOf(t, windowAudience(), inspectBinding(instanceTarget()))
 	asOf := time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC)
-	refused := &StateError{Code: "PROVIDER_ERROR", Message: "The read action was refused."}
-	unavailable := &StateError{Code: "UNAVAILABLE", Message: "This data cannot be reached right now."}
+	refused := &StateError{Code: "PROVIDER_ERROR", Class: apperror.ClassInternal, Message: "The read action was refused."}
+	unavailable := &StateError{Code: "UNAVAILABLE", Class: apperror.ClassOffline, Message: "This data cannot be reached right now."}
 	for name, test := range map[string]struct {
 		run       RunStatus
 		phase     Phase
@@ -27,13 +29,13 @@ func TestStateOfRunMapsEveryStateOfTheRunsAndUnknownCoverageNeverReadsHealthy(t 
 		"a run that was refused":                   {RunStatus{State: RunFailed, Following: true, Code: "FORBIDDEN"}, PhaseFailed, FreshnessStale, CoverageUnknown, refused},
 		"a grant that was denied":                  {RunStatus{State: RunFailed, Following: false, Code: "GRANT_DENIED"}, PhaseFailed, FreshnessStale, CoverageUnknown, refused},
 		"a plugin that cannot be reached":          {RunStatus{State: RunFailed, Following: true, Code: "UNAVAILABLE"}, PhaseUnavailable, FreshnessStale, CoverageUnknown, unavailable},
-		"a run that timed out":                     {RunStatus{State: RunFailed, Following: false, Code: "TIMEOUT"}, PhaseUnavailable, FreshnessStale, CoverageUnknown, &StateError{Code: "TIMEOUT", Message: unavailable.Message}},
+		"a run that timed out":                     {RunStatus{State: RunFailed, Following: false, Code: "TIMEOUT"}, PhaseUnavailable, FreshnessStale, CoverageUnknown, &StateError{Code: "TIMEOUT", Class: apperror.ClassOffline, Message: unavailable.Message}},
 		"an object that the action says is gone":   {RunStatus{State: RunFailed, Following: true, Code: "NOT_FOUND"}, PhaseNotFound, FreshnessStale, CoverageUnknown, nil},
-		"an answer that is over the bound":         {RunStatus{State: RunFailed, Following: false, Code: "RESOURCE_LIMIT"}, PhaseFailed, FreshnessStale, CoverageUnknown, &StateError{Code: "RESOURCE_LIMIT", Message: "This data could not be read."}},
-		"a failure of another kind":                {RunStatus{State: RunFailed, Following: false, Code: "PROVIDER_ERROR"}, PhaseFailed, FreshnessStale, CoverageUnknown, &StateError{Code: "PROVIDER_ERROR", Message: "This data could not be read."}},
-		"a failure with no code":                   {RunStatus{State: RunFailed, Following: false, Code: ""}, PhaseFailed, FreshnessStale, CoverageUnknown, &StateError{Code: "INTERNAL", Message: "This data could not be read."}},
+		"an answer that is over the bound":         {RunStatus{State: RunFailed, Following: false, Code: "RESOURCE_LIMIT"}, PhaseFailed, FreshnessStale, CoverageUnknown, &StateError{Code: "RESOURCE_LIMIT", Class: apperror.ClassInvalid, Message: "This data could not be read."}},
+		"a failure of another kind":                {RunStatus{State: RunFailed, Following: false, Code: "PROVIDER_ERROR"}, PhaseFailed, FreshnessStale, CoverageUnknown, &StateError{Code: "PROVIDER_ERROR", Class: apperror.ClassInternal, Message: "This data could not be read."}},
+		"a failure with no code":                   {RunStatus{State: RunFailed, Following: false, Code: ""}, PhaseFailed, FreshnessStale, CoverageUnknown, &StateError{Code: "INTERNAL", Class: apperror.ClassInternal, Message: "This data could not be read."}},
 		"a closed upstream":                        {RunStatus{State: RunClosed, Following: false, Code: ""}, PhaseIdle, FreshnessStale, CoverageUnknown, nil},
-		"a state that the host does not know":      {RunStatus{State: "paused", Following: true, Code: ""}, PhaseFailed, FreshnessStale, CoverageUnknown, &StateError{Code: "INTERNAL", Message: "The owner of this data reported a state that the host does not know."}},
+		"a state that the host does not know":      {RunStatus{State: "paused", Following: true, Code: ""}, PhaseFailed, FreshnessStale, CoverageUnknown, &StateError{Code: "INTERNAL", Class: apperror.ClassInternal, Message: "The owner of this data reported a state that the host does not know."}},
 	} {
 		state := StateOfRun(key, test.run, asOf)
 		assert.Equal(t, test.phase, state.Phase, name)
@@ -76,12 +78,12 @@ func TestSameStateSaysWhetherAReaderIsToldTheNextState(t *testing.T) {
 	assert.False(t, sameState(live, stale))
 
 	failed := live
-	failed.Phase, failed.Error = PhaseFailed, &StateError{Code: "INTERNAL", Message: "m"}
+	failed.Phase, failed.Error = PhaseFailed, &StateError{Code: "INTERNAL", Class: apperror.ClassInternal, Message: "m"}
 	again := failed
-	again.Error = &StateError{Code: "INTERNAL", Message: "m"}
+	again.Error = &StateError{Code: "INTERNAL", Class: apperror.ClassInternal, Message: "m"}
 	assert.True(t, sameState(failed, again), "the same failure is told once, whatever the pointer")
 	other := failed
-	other.Error = &StateError{Code: "UNAVAILABLE", Message: "m"}
+	other.Error = &StateError{Code: "UNAVAILABLE", Class: apperror.ClassOffline, Message: "m"}
 	assert.False(t, sameState(failed, other))
 	assert.False(t, sameState(live, failed))
 	partial := live

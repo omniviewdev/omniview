@@ -2,10 +2,29 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Platform } from '../../core/chords';
 import type { EngineAppearance, LinkHandler, LinkHover } from './engine';
 import type { TerminalModes, TerminalReplay } from './feed';
-import { FLOW, HELD_TYPING, HIDDEN_TICK_MS, SCROLLBACK, clearScreenIn, createScreen, type TerminalScreen } from './screen';
-import { DEFAULT_PREFERENCES, type PreferencesSource, type TerminalPreferences } from './preferences';
+import {
+  FLOW,
+  HELD_TYPING,
+  HIDDEN_TICK_MS,
+  SCROLLBACK,
+  clearScreenIn,
+  createScreen,
+  type TerminalScreen,
+} from './screen';
+import {
+  DEFAULT_PREFERENCES,
+  type PreferencesSource,
+  type TerminalPreferences,
+} from './preferences';
 import { createScreenReaderChoice, type ScreenReaderChoice } from './screenReader';
-import { fakeEngineLoader, fakeTerminalFeed, type FakeEngine, type FakeEngineLoader, type FakeEngineOptions, type FakeTerminalFeed } from './testing';
+import {
+  fakeEngineLoader,
+  fakeTerminalFeed,
+  type FakeEngine,
+  type FakeEngineLoader,
+  type FakeEngineOptions,
+  type FakeTerminalFeed,
+} from './testing';
 
 // The screen of a terminal session: the one object between a feed and an emulator (docs/ui-next/status/T1.md, "The screen"). It loads the emulator when the session is first SHOWN and not before, draws what the feed
 // holds one frame at a time and never more than the emulator can parse, follows the size of its host (one measure per frame, and a message to the feed only for a size that changed, and only once the GPU renderer is in
@@ -14,7 +33,15 @@ import { fakeEngineLoader, fakeTerminalFeed, type FakeEngine, type FakeEngineLoa
 // suspended. Against a fake emulator and a fake clock.
 
 const APPEARANCE: EngineAppearance = {
-  theme: { background: '#000', foreground: '#fff', cursor: '#fff', cursorAccent: '#000', selectionBackground: '#222', selectionInactiveBackground: '#111', palette: Array.from({ length: 16 }, () => '#888') },
+  theme: {
+    background: '#000',
+    foreground: '#fff',
+    cursor: '#fff',
+    cursorAccent: '#000',
+    selectionBackground: '#222',
+    selectionInactiveBackground: '#111',
+    palette: Array.from({ length: 16 }, () => '#888'),
+  },
   fontFamily: 'monospace',
   fontSize: 12,
   lineHeight: 1.33,
@@ -29,11 +56,20 @@ type Rig = {
   readonly engine: () => FakeEngine;
   /** Runs the animation frames that were asked for, as one frame of the browser does. */
   readonly frame: () => void;
-  readonly frames: () => { readonly asked: number; readonly pending: number; readonly cancelled: number };
+  readonly frames: () => {
+    readonly asked: number;
+    readonly pending: number;
+    readonly cancelled: number;
+  };
   /** Runs the timers that were asked for, as the clock reaching `HIDDEN_TICK_MS` does, with no frame: a window whose frames are suspended. */
   readonly tick: () => void;
   /** The timers the screen asked for (its `later`), with the delay each was asked for. */
-  readonly timers: () => { readonly asked: number; readonly pending: number; readonly cancelled: number; readonly delays: readonly number[] };
+  readonly timers: () => {
+    readonly asked: number;
+    readonly pending: number;
+    readonly cancelled: number;
+    readonly delays: readonly number[];
+  };
   readonly observers: () => { readonly alive: number; readonly started: number };
   /** The host's size changed: what a ResizeObserver tells. */
   readonly resized: () => void;
@@ -47,7 +83,10 @@ type Rig = {
   /** How many times the screen said that a bell rang in a terminal that is not shown (`ScreenDeps.onBell`). */
   readonly bells: { readonly count: number };
   /** The questions the screen asked (`ScreenDeps.askPaste`), in order. */
-  readonly pasteAsks: ReadonlyArray<{ readonly text: string; readonly send: (text: string) => void }>;
+  readonly pasteAsks: ReadonlyArray<{
+    readonly text: string;
+    readonly send: (text: string) => void;
+  }>;
   /** What the appearance reads from now on (the app's reader gives it from the person's settings and the theme). */
   readonly look: (next: EngineAppearance) => void;
   /** A reattached feed's replay arrives (the attach was still being answered when the screen asked), and the feed tells its listeners. */
@@ -89,13 +128,18 @@ type RigOptions = {
    * `late: true` is a feed that reads live output from the start and is given a replay LATER, by `arrive` (a rejoin whose gap the host's ring no longer covers): it reads nothing while that replay waits, as every feed does.
    * `redraw: false` is a feed that cannot make a program paint again.
    */
-  readonly reattach?: { readonly replay?: TerminalReplay; readonly redraw?: boolean; readonly late?: boolean };
+  readonly reattach?: {
+    readonly replay?: TerminalReplay;
+    readonly redraw?: boolean;
+    readonly late?: boolean;
+  };
 };
 
 function rig(options: RigOptions = {}): Rig {
   const base = fakeTerminalFeed();
   let held: TerminalReplay | undefined = options.reattach?.replay;
-  let attaching = options.reattach !== undefined && held === undefined && options.reattach.late !== true;
+  let attaching =
+    options.reattach !== undefined && held === undefined && options.reattach.late !== true;
   let takes = 0;
   let asks = 0;
   let redraws = 0;
@@ -112,17 +156,27 @@ function rig(options: RigOptions = {}): Rig {
 
       return found;
     },
-    ...(options.reattach?.redraw === false ? {} : { redraw: () => {
-      redraws += 1;
-    } }),
+    ...(options.reattach?.redraw === false
+      ? {}
+      : {
+          redraw: () => {
+            redraws += 1;
+          },
+        }),
   };
   const feed = options.reattach === undefined ? base : reattachedFeed;
-  const loader = fakeEngineLoader({ deferred: options.deferred === true, auto: options.auto ?? true, rendererReady: options.rendererReady, answers: options.answers });
+  const loader = fakeEngineLoader({
+    deferred: options.deferred === true,
+    auto: options.auto ?? true,
+    rendererReady: options.rendererReady,
+    answers: options.answers,
+  });
   const host = document.createElement('div');
   const queue: Array<(() => void) | undefined> = [];
   let asked = 0;
   let cancelled = 0;
-  const laterQueue: Array<{ readonly callback: () => void; readonly ms: number; live: boolean }> = [];
+  const laterQueue: Array<{ readonly callback: () => void; readonly ms: number; live: boolean }> =
+    [];
   let laterCancelled = 0;
   const observed = new Set<() => void>();
   let started = 0;
@@ -140,9 +194,12 @@ function rig(options: RigOptions = {}): Rig {
     appearance: () => looking,
     preferences: options.preferences,
     layout: options.layout,
-    askPaste: options.askPaste === true ? (request) => {
-      pasteAsks.push(request);
-    } : undefined,
+    askPaste:
+      options.askPaste === true
+        ? (request) => {
+            pasteAsks.push(request);
+          }
+        : undefined,
     onBell: () => {
       bells.count += 1;
     },
@@ -176,16 +233,19 @@ function rig(options: RigOptions = {}): Rig {
       };
     },
     // `defaultTimer`: the screen is given no clock and uses the plain timer.
-    later: options.defaultTimer === true ? undefined : (callback, ms) => {
-      const timer = { callback, ms, live: true };
-      laterQueue.push(timer);
-      return () => {
-        if (timer.live) {
-          timer.live = false;
-          laterCancelled += 1;
-        }
-      };
-    },
+    later:
+      options.defaultTimer === true
+        ? undefined
+        : (callback, ms) => {
+            const timer = { callback, ms, live: true };
+            laterQueue.push(timer);
+            return () => {
+              if (timer.live) {
+                timer.live = false;
+                laterCancelled += 1;
+              }
+            };
+          },
     observe: (_element, callback) => {
       started += 1;
       observed.add(callback);
@@ -195,14 +255,18 @@ function rig(options: RigOptions = {}): Rig {
     },
     fontsReady: async (font) => {
       fontsAsked.push(font);
-      return options.fontsHeld === true ? new Promise<void>((resolve) => {
-        fontWaits.push(resolve);
-      }) : Promise.resolve();
+      return options.fontsHeld === true
+        ? new Promise<void>((resolve) => {
+            fontWaits.push(resolve);
+          })
+        : Promise.resolve();
     },
-    copy: options.copy ?? (async (text) => {
-      copied.push(text);
-      return Promise.resolve(true);
-    }),
+    copy:
+      options.copy ??
+      (async (text) => {
+        copied.push(text);
+        return Promise.resolve(true);
+      }),
     warn: () => undefined,
     onFind: options.onFind,
     onFindStep: options.onFindStep,
@@ -228,7 +292,11 @@ function rig(options: RigOptions = {}): Rig {
         callback?.();
       }
     },
-    frames: () => ({ asked, pending: queue.filter((callback) => callback !== undefined).length, cancelled }),
+    frames: () => ({
+      asked,
+      pending: queue.filter((callback) => callback !== undefined).length,
+      cancelled,
+    }),
     tick: () => {
       for (const timer of laterQueue.filter((one) => one.live)) {
         if (timer.live) {
@@ -237,7 +305,12 @@ function rig(options: RigOptions = {}): Rig {
         }
       }
     },
-    timers: () => ({ asked: laterQueue.length, pending: laterQueue.filter((one) => one.live).length, cancelled: laterCancelled, delays: laterQueue.map((one) => one.ms) }),
+    timers: () => ({
+      asked: laterQueue.length,
+      pending: laterQueue.filter((one) => one.live).length,
+      cancelled: laterCancelled,
+      delays: laterQueue.map((one) => one.ms),
+    }),
     observers: () => ({ alive: observed.size, started }),
     resized: () => {
       for (const callback of [...observed]) {
@@ -252,11 +325,14 @@ function rig(options: RigOptions = {}): Rig {
         await Promise.resolve();
       }
     },
-    fonts: { release: () => {
-      fontWaits.splice(0).forEach((resolve) => {
-        resolve(); 
-      }); 
-    }, asked: () => fontsAsked },
+    fonts: {
+      release: () => {
+        fontWaits.splice(0).forEach((resolve) => {
+          resolve();
+        });
+      },
+      asked: () => fontsAsked,
+    },
     bells,
     pasteAsks,
     look: (next) => {
@@ -308,7 +384,7 @@ describe('the first time it is shown', () => {
     expect(engine().text()).toBe('prompt $ ');
   });
 
-  it('sizes the emulator to the host\'s cells when they are not the ones it was made with, and tells the feed what the emulator is', async () => {
+  it("sizes the emulator to the host's cells when they are not the ones it was made with, and tells the feed what the emulator is", async () => {
     const { screen, feed, loader, host, engine, settle } = rig();
     screen.mount(host);
     screen.show();
@@ -389,7 +465,11 @@ describe('the first time it is shown', () => {
     screen.show();
     loader.fail(new Error('Failed to fetch'));
     await settle();
-    expect(screen.getSnapshot()).toEqual({ ready: false, selected: false, error: 'Failed to fetch' });
+    expect(screen.getSnapshot()).toEqual({
+      ready: false,
+      selected: false,
+      error: 'Failed to fetch',
+    });
     screen.hide();
     screen.show();
     expect(screen.getSnapshot().error).toBeUndefined();
@@ -433,7 +513,7 @@ describe('what the process writes', () => {
     expect(engine().text()).toBe('ab');
   });
 
-  it('writes a frame\'s worth of small chunks as ONE call: a thousand events in a frame are one write', async () => {
+  it("writes a frame's worth of small chunks as ONE call: a thousand events in a frame are one write", async () => {
     const { feed, engine, frame } = await shown();
     for (let index = 0; index < 1_000; index += 1) {
       feed.push('y\r\n');
@@ -501,7 +581,13 @@ describe('what the process writes', () => {
       r.feed.push(piece);
     }
 
-    const bytes = () => r.engine().writes.reduce((sum, write) => sum + (typeof write === 'string' ? write.length : write.byteLength), 0);
+    const bytes = () =>
+      r
+        .engine()
+        .writes.reduce(
+          (sum, write) => sum + (typeof write === 'string' ? write.length : write.byteLength),
+          0,
+        );
     const asked = r.frames().asked;
     r.frame();
     expect(bytes()).toBeLessThanOrEqual(FLOW.frame + FLOW.slice);
@@ -568,7 +654,9 @@ describe('what the process writes', () => {
     expect(r.feed.acks()).toEqual([FLOW.slice]);
     r.engine().complete();
     expect(r.feed.acks()).toEqual([FLOW.slice, FLOW.slice, 1_234]);
-    expect(r.feed.acks().reduce((sum, bytes) => sum + bytes, 0)).toBe(sizes.reduce((sum, bytes) => sum + bytes, 0));
+    expect(r.feed.acks().reduce((sum, bytes) => sum + bytes, 0)).toBe(
+      sizes.reduce((sum, bytes) => sum + bytes, 0),
+    );
   });
 
   it('acknowledges what the emulator parses after the screen was hidden: it took those bytes while it was shown, and the shell waits for their credit', async () => {
@@ -584,14 +672,24 @@ describe('what the process writes', () => {
     expect(r.feed.acks()).toEqual([3]);
   });
 
-  it('writes why no shell started into the screen, muted, so that what the host tried can be read and copied: the typed words, then the producer\'s own, once', async () => {
+  it("writes why no shell started into the screen, muted, so that what the host tried can be read and copied: the typed words, then the producer's own, once", async () => {
     const r = rig();
-    r.feed.set({ state: 'failed', cause: { stage: 'start', code: 'SHELL_UNAVAILABLE', message: 'shell executable unavailable: tried the shell asked for "/bin/zsh": not found; $SHELL "/opt/none": not found' } });
+    r.feed.set({
+      state: 'failed',
+      cause: {
+        stage: 'start',
+        code: 'SHELL_UNAVAILABLE',
+        message:
+          'shell executable unavailable: tried the shell asked for "/bin/zsh": not found; $SHELL "/opt/none": not found',
+      },
+    });
     r.screen.mount(r.host);
     r.screen.show();
     await r.settle();
     r.frame();
-    expect(r.engine().text()).toBe('\u001b[0m\r\n\u001b[90m[No shell could be started]\u001b[0m\r\n\u001b[0m\r\n\u001b[90m[shell executable unavailable: tried the shell asked for "/bin/zsh": not found; $SHELL "/opt/none": not found]\u001b[0m\r\n');
+    expect(r.engine().text()).toBe(
+      '\u001b[0m\r\n\u001b[90m[No shell could be started]\u001b[0m\r\n\u001b[0m\r\n\u001b[90m[shell executable unavailable: tried the shell asked for "/bin/zsh": not found; $SHELL "/opt/none": not found]\u001b[0m\r\n',
+    );
     r.feed.wake();
     r.frame();
     expect(r.engine().writes).toHaveLength(2);
@@ -745,7 +843,11 @@ describe('a timer beside every frame, for a window whose frames are suspended (m
     r.feed.push('b');
     r.feed.wake();
     expect(r.frames().pending).toBe(1);
-    expect(r.timers()).toMatchObject({ asked: before.asked + 1, pending: 1, cancelled: before.cancelled });
+    expect(r.timers()).toMatchObject({
+      asked: before.asked + 1,
+      pending: 1,
+      cancelled: before.cancelled,
+    });
     expect(r.timers().delays.at(-1)).toBe(HIDDEN_TICK_MS);
     r.frame();
     expect(r.engine().writes).toHaveLength(1);
@@ -811,7 +913,11 @@ describe('a timer beside every frame, for a window whose frames are suspended (m
 
     // However many chunks came: one frame and one timer.
     expect(r.frames().pending).toBe(1);
-    expect(r.timers()).toMatchObject({ asked: before.asked + 1, pending: 1, cancelled: before.cancelled });
+    expect(r.timers()).toMatchObject({
+      asked: before.asked + 1,
+      pending: 1,
+      cancelled: before.cancelled,
+    });
     expect(r.timers().delays.at(-1)).toBe(HIDDEN_TICK_MS);
     // The frames never come; the timer does, and it takes the share a hidden frame takes.
     const dropped = r.frames().cancelled;
@@ -879,7 +985,11 @@ describe('a timer beside every frame, for a window whose frames are suspended (m
     r.feed.push('y\r\n');
     r.frame();
     expect(r.frames().pending).toBe(0);
-    expect(r.timers()).toMatchObject({ asked: before.asked + 1, pending: 0, cancelled: before.cancelled + 1 });
+    expect(r.timers()).toMatchObject({
+      asked: before.asked + 1,
+      pending: 0,
+      cancelled: before.cancelled + 1,
+    });
   });
 
   it('keeps the frame and its timer when it is shown again: they are the same pair, nothing is asked for or cancelled, and the frame that comes draws and cancels the timer', async () => {
@@ -889,51 +999,61 @@ describe('a timer beside every frame, for a window whose frames are suspended (m
     const before = r.timers();
     expect(before.pending).toBe(1);
     r.screen.show();
-    expect(r.timers()).toMatchObject({ asked: before.asked, pending: 1, cancelled: before.cancelled });
+    expect(r.timers()).toMatchObject({
+      asked: before.asked,
+      pending: 1,
+      cancelled: before.cancelled,
+    });
     expect(r.frames().pending).toBe(1);
     r.frame();
     expect(r.engine().text()).toBe('x');
     expect(r.timers()).toMatchObject({ pending: 0, cancelled: before.cancelled + 1 });
   });
 
-  it.each(['shown', 'hidden'] as const)('leaves neither a frame nor a timer behind when it is disposed while it is %s', async (state) => {
-    const r = await shown();
-    if (state === 'hidden') {
-      r.screen.hide();
-    }
-
-    r.feed.push('x');
-    expect(r.frames().pending).toBe(1);
-    expect(r.timers().pending).toBe(1);
-    r.screen.dispose();
-    expect(r.frames().pending).toBe(0);
-    expect(r.timers().pending).toBe(0);
-  });
-
-  it.each(['shown', 'hidden'] as const)('is a plain timer when the screen is not given a clock: it goes on from it after HIDDEN_TICK_MS, with no frame, while it is %s', async (state) => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    try {
-      const r = rig({ defaultTimer: true });
-      r.screen.mount(r.host);
-      r.screen.show();
-      await r.settle();
-      r.frame();
+  it.each(['shown', 'hidden'] as const)(
+    'leaves neither a frame nor a timer behind when it is disposed while it is %s',
+    async (state) => {
+      const r = await shown();
       if (state === 'hidden') {
         r.screen.hide();
       }
 
-      r.feed.push('output');
-      expect(vi.getTimerCount()).toBe(1);
-      vi.advanceTimersByTime(HIDDEN_TICK_MS - 1);
-      expect(r.engine().text()).toBe('');
-      vi.advanceTimersByTime(1);
-      expect(r.engine().text()).toBe('output');
-      expect(vi.getTimerCount()).toBe(0);
+      r.feed.push('x');
+      expect(r.frames().pending).toBe(1);
+      expect(r.timers().pending).toBe(1);
+      r.screen.dispose();
       expect(r.frames().pending).toBe(0);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+      expect(r.timers().pending).toBe(0);
+    },
+  );
+
+  it.each(['shown', 'hidden'] as const)(
+    'is a plain timer when the screen is not given a clock: it goes on from it after HIDDEN_TICK_MS, with no frame, while it is %s',
+    async (state) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const r = rig({ defaultTimer: true });
+        r.screen.mount(r.host);
+        r.screen.show();
+        await r.settle();
+        r.frame();
+        if (state === 'hidden') {
+          r.screen.hide();
+        }
+
+        r.feed.push('output');
+        expect(vi.getTimerCount()).toBe(1);
+        vi.advanceTimersByTime(HIDDEN_TICK_MS - 1);
+        expect(r.engine().text()).toBe('');
+        vi.advanceTimersByTime(1);
+        expect(r.engine().text()).toBe('output');
+        expect(vi.getTimerCount()).toBe(0);
+        expect(r.frames().pending).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 });
 
 describe('the size of the host', () => {
@@ -1020,10 +1140,16 @@ describe('the end of the process', () => {
     feed.push('bye\r\n');
     feed.set({ state: 'ended', exit: { code: 3 } });
     frame();
-    expect(engine().text()).toBe('bye\r\n\u001b[0m\r\n\u001b[90m[Process exited with code 3]\u001b[0m\r\n');
+    expect(engine().text()).toBe(
+      'bye\r\n\u001b[0m\r\n\u001b[90m[Process exited with code 3]\u001b[0m\r\n',
+    );
     feed.wake();
     frame();
-    expect(engine().text().match(/Process/g)).toHaveLength(1);
+    expect(
+      engine()
+        .text()
+        .match(/Process/g),
+    ).toHaveLength(1);
   });
 
   it('says only that the process ended when the producer does not say how', async () => {
@@ -1068,72 +1194,126 @@ describe('the keys', () => {
     return r;
   }
 
-  it('takes plain typing and the chords the shell keeps, and leaves F6 and the window\'s chords alone: not handled by the emulator and not stopped, so the window sees them', async () => {
+  it("takes plain typing and the chords the shell keeps, and leaves F6 and the window's chords alone: not handled by the emulator and not stopped, so the window sees them", async () => {
     const { engine } = await shown();
-    expect(engine().key({ key: 'c', code: 'KeyC', ctrlKey: true })).toEqual({ handled: true, defaultPrevented: false });
-    expect(engine().key({ key: 'F6', code: 'F6' })).toEqual({ handled: false, defaultPrevented: false });
-    expect(engine().key({ key: 'j', code: 'KeyJ', metaKey: true })).toEqual({ handled: false, defaultPrevented: false });
-    expect(engine().key({ key: 'Escape', code: 'Escape' })).toEqual({ handled: true, defaultPrevented: false });
+    expect(engine().key({ key: 'c', code: 'KeyC', ctrlKey: true })).toEqual({
+      handled: true,
+      defaultPrevented: false,
+    });
+    expect(engine().key({ key: 'F6', code: 'F6' })).toEqual({
+      handled: false,
+      defaultPrevented: false,
+    });
+    expect(engine().key({ key: 'j', code: 'KeyJ', metaKey: true })).toEqual({
+      handled: false,
+      defaultPrevented: false,
+    });
+    expect(engine().key({ key: 'Escape', code: 'Escape' })).toEqual({
+      handled: true,
+      defaultPrevented: false,
+    });
   });
 
   it('copies the selection on Command C and stops the browser from doing anything else with it, and does nothing without a selection (Control C is the interrupt on a Mac, and Command C is never typed)', async () => {
     const { engine, copied, settle } = await shown();
     engine().select('hello');
-    expect(engine().key({ key: 'c', code: 'KeyC', metaKey: true })).toEqual({ handled: false, defaultPrevented: true });
+    expect(engine().key({ key: 'c', code: 'KeyC', metaKey: true })).toEqual({
+      handled: false,
+      defaultPrevented: true,
+    });
     await settle();
     expect(copied).toEqual(['hello']);
     engine().select('');
-    expect(engine().key({ key: 'c', code: 'KeyC', metaKey: true })).toEqual({ handled: false, defaultPrevented: true });
+    expect(engine().key({ key: 'c', code: 'KeyC', metaKey: true })).toEqual({
+      handled: false,
+      defaultPrevented: true,
+    });
     await settle();
     expect(copied).toEqual(['hello']);
   });
 
-  it('pastes through the browser\'s own paste event: the emulator does not handle the key and the browser is not stopped', async () => {
+  it("pastes through the browser's own paste event: the emulator does not handle the key and the browser is not stopped", async () => {
     const { engine } = await shown();
-    expect(engine().key({ key: 'v', code: 'KeyV', metaKey: true })).toEqual({ handled: false, defaultPrevented: false });
+    expect(engine().key({ key: 'v', code: 'KeyV', metaKey: true })).toEqual({
+      handled: false,
+      defaultPrevented: false,
+    });
   });
 
   it('copies on Control C only while there is a selection on Windows and Linux, and sends the interrupt otherwise', async () => {
     const { engine, copied, settle } = await shown('other');
-    expect(engine().key({ key: 'c', code: 'KeyC', ctrlKey: true })).toEqual({ handled: true, defaultPrevented: false });
+    expect(engine().key({ key: 'c', code: 'KeyC', ctrlKey: true })).toEqual({
+      handled: true,
+      defaultPrevented: false,
+    });
     engine().select('abc');
-    expect(engine().key({ key: 'c', code: 'KeyC', ctrlKey: true })).toEqual({ handled: false, defaultPrevented: true });
+    expect(engine().key({ key: 'c', code: 'KeyC', ctrlKey: true })).toEqual({
+      handled: false,
+      defaultPrevented: true,
+    });
     await settle();
     expect(copied).toEqual(['abc']);
   });
 
   it('selects the output on Command A and clears it on Command K, and types neither: both products take Command K while the terminal has the focus', async () => {
     const { engine, feed } = await shown();
-    expect(engine().key({ key: 'a', code: 'KeyA', metaKey: true })).toEqual({ handled: false, defaultPrevented: true });
+    expect(engine().key({ key: 'a', code: 'KeyA', metaKey: true })).toEqual({
+      handled: false,
+      defaultPrevented: true,
+    });
     expect(engine().selectAlls()).toBe(1);
-    expect(engine().key({ key: 'k', code: 'KeyK', metaKey: true })).toEqual({ handled: false, defaultPrevented: true });
+    expect(engine().key({ key: 'k', code: 'KeyK', metaKey: true })).toEqual({
+      handled: false,
+      defaultPrevented: true,
+    });
     expect(engine().clears()).toBe(1);
     expect(feed.typed()).toEqual([]);
   });
 
   it('selects on Control Shift A elsewhere, and leaves Control A and Control K to the shell', async () => {
     const { engine } = await shown('other');
-    expect(engine().key({ key: 'A', code: 'KeyA', ctrlKey: true, shiftKey: true })).toEqual({ handled: false, defaultPrevented: true });
+    expect(engine().key({ key: 'A', code: 'KeyA', ctrlKey: true, shiftKey: true })).toEqual({
+      handled: false,
+      defaultPrevented: true,
+    });
     expect(engine().selectAlls()).toBe(1);
-    expect(engine().key({ key: 'k', code: 'KeyK', ctrlKey: true })).toEqual({ handled: true, defaultPrevented: false });
+    expect(engine().key({ key: 'k', code: 'KeyK', ctrlKey: true })).toEqual({
+      handled: true,
+      defaultPrevented: false,
+    });
     expect(engine().clears()).toBe(0);
   });
 
-  it('sends the bytes a Mac IDE sends for Option and Command with the arrows and Backspace, once, and stops the key: the emulator\'s own encoding of it is never sent', async () => {
+  it("sends the bytes a Mac IDE sends for Option and Command with the arrows and Backspace, once, and stops the key: the emulator's own encoding of it is never sent", async () => {
     const { engine, feed } = await shown();
-    expect(engine().key({ key: 'ArrowLeft', code: 'ArrowLeft', altKey: true })).toEqual({ handled: false, defaultPrevented: true });
-    expect(engine().key({ key: 'ArrowRight', code: 'ArrowRight', metaKey: true })).toEqual({ handled: false, defaultPrevented: true });
-    expect(engine().key({ key: 'Backspace', code: 'Backspace', altKey: true })).toEqual({ handled: false, defaultPrevented: true });
+    expect(engine().key({ key: 'ArrowLeft', code: 'ArrowLeft', altKey: true })).toEqual({
+      handled: false,
+      defaultPrevented: true,
+    });
+    expect(engine().key({ key: 'ArrowRight', code: 'ArrowRight', metaKey: true })).toEqual({
+      handled: false,
+      defaultPrevented: true,
+    });
+    expect(engine().key({ key: 'Backspace', code: 'Backspace', altKey: true })).toEqual({
+      handled: false,
+      defaultPrevented: true,
+    });
     expect(feed.typed()).toEqual(['\u001bb', '\u0005', '\u0017']);
   });
 
   it('sends nothing for those keys once the session has ended, and does not touch them on Windows and Linux', async () => {
     const mac = await shown();
     mac.feed.set({ state: 'ended' });
-    expect(mac.engine().key({ key: 'ArrowLeft', code: 'ArrowLeft', altKey: true })).toEqual({ handled: false, defaultPrevented: true });
+    expect(mac.engine().key({ key: 'ArrowLeft', code: 'ArrowLeft', altKey: true })).toEqual({
+      handled: false,
+      defaultPrevented: true,
+    });
     expect(mac.feed.typed()).toEqual([]);
     const other = await shown('other');
-    expect(other.engine().key({ key: 'ArrowLeft', code: 'ArrowLeft', altKey: true })).toEqual({ handled: true, defaultPrevented: false });
+    expect(other.engine().key({ key: 'ArrowLeft', code: 'ArrowLeft', altKey: true })).toEqual({
+      handled: true,
+      defaultPrevented: false,
+    });
     expect(other.feed.typed()).toEqual([]);
   });
 
@@ -1152,27 +1332,33 @@ describe('the keys', () => {
     ['ended', { state: 'ended' }],
     ['ended with an exit', { state: 'ended', exit: { code: 0 } }],
     ['failed', { state: 'failed', cause: { stage: 'session', message: 'x' } }],
-  ] as const)('gives Tab and Shift Tab, with Option or without, to the browser when the session has %s, on a Mac and elsewhere: the emulator does not handle the key and does not stop it, so the focus moves on to the lane\'s controls', async (_name, patch) => {
-    for (const platform of ['mac', 'other'] as const) {
-      const { engine, feed } = await shown(platform);
-      feed.set(patch);
-      for (const tab of TABS) {
-        expect(engine().key(tab)).toEqual(GIVEN_AWAY);
-      }
+  ] as const)(
+    "gives Tab and Shift Tab, with Option or without, to the browser when the session has %s, on a Mac and elsewhere: the emulator does not handle the key and does not stop it, so the focus moves on to the lane's controls",
+    async (_name, patch) => {
+      for (const platform of ['mac', 'other'] as const) {
+        const { engine, feed } = await shown(platform);
+        feed.set(patch);
+        for (const tab of TABS) {
+          expect(engine().key(tab)).toEqual(GIVEN_AWAY);
+        }
 
-      expect(feed.typed()).toEqual([]);
-    }
-  });
-
-  it.each([['starting'], ['running']] as const)('keeps Tab and Shift Tab, with Option or without, for the shell while the session is %s, on a Mac and elsewhere: the emulator handles the key, and completion is the shell\'s', async (state) => {
-    for (const platform of ['mac', 'other'] as const) {
-      const { engine, feed } = await shown(platform);
-      feed.set({ state });
-      for (const tab of TABS) {
-        expect(engine().key(tab)).toEqual(KEPT);
+        expect(feed.typed()).toEqual([]);
       }
-    }
-  });
+    },
+  );
+
+  it.each([['starting'], ['running']] as const)(
+    "keeps Tab and Shift Tab, with Option or without, for the shell while the session is %s, on a Mac and elsewhere: the emulator handles the key, and completion is the shell's",
+    async (state) => {
+      for (const platform of ['mac', 'other'] as const) {
+        const { engine, feed } = await shown(platform);
+        feed.set({ state });
+        for (const tab of TABS) {
+          expect(engine().key(tab)).toEqual(KEPT);
+        }
+      }
+    },
+  );
 
   it('gives away only Tab and Shift Tab, with Option or without: with Control or Command, or with any other key, a session that takes no input answers as it did', async () => {
     const mac = await shown();
@@ -1195,7 +1381,7 @@ describe('the keys', () => {
     expect(other.engine().key({ key: 'a', code: 'KeyA', altKey: true })).toEqual(KEPT);
   });
 
-  it('asks the session each time, not once: Tab is the browser\'s from the moment the session ends and the shell\'s again when its input is on again', async () => {
+  it("asks the session each time, not once: Tab is the browser's from the moment the session ends and the shell's again when its input is on again", async () => {
     const { engine, feed } = await shown();
     expect(engine().key(TAB)).toEqual(KEPT);
     feed.set({ state: 'ended' });
@@ -1358,7 +1544,7 @@ describe('the end of the screen', () => {
 });
 
 describe('the GPU renderer', () => {
-  it('is followed by a new measure of the host once it is in place, and the feed is told nothing before it: its cells are not the DOM\'s, and the first size the feed gets, which starts the process, is the one the person sees', async () => {
+  it("is followed by a new measure of the host once it is in place, and the feed is told nothing before it: its cells are not the DOM's, and the first size the feed gets, which starts the process, is the one the person sees", async () => {
     const ready = Promise.withResolvers<void>();
     const { screen, host, feed, engine, resized, settle } = rig({ rendererReady: ready.promise });
     screen.mount(host);
@@ -1433,7 +1619,7 @@ describe('screen reader mode', () => {
     expect(r.engine().screenReaderModes).toEqual([true]);
   });
 
-  it('puts the emulator out of the mode while its screen is hidden and back in when it is shown: a hidden terminal has no accessibility layer, so no refresh of one that fires in a hidden panel (measured: 37 document mutations within a second of hiding it, from the emulator\'s own deferred refresh of the lines printed just before)', async () => {
+  it("puts the emulator out of the mode while its screen is hidden and back in when it is shown: a hidden terminal has no accessibility layer, so no refresh of one that fires in a hidden panel (measured: 37 document mutations within a second of hiding it, from the emulator's own deferred refresh of the lines printed just before)", async () => {
     const r = await shown({ screenReader: true });
     r.screen.hide();
     expect(r.engine().screenReaderModes).toEqual([false]);
@@ -1461,7 +1647,7 @@ describe('screen reader mode', () => {
     expect(r.engine().screenReaderModes).toEqual([]);
   });
 
-  it('listens to the choice only while it is on screen, and lets go of it when it is hidden and when it is disposed: no listener is left on the window\'s store', async () => {
+  it("listens to the choice only while it is on screen, and lets go of it when it is hidden and when it is disposed: no listener is left on the window's store", async () => {
     const r = rig();
     r.screen.mount(r.host);
     expect(r.readerListeners()).toBe(0);
@@ -1490,7 +1676,16 @@ describe('screen reader mode', () => {
 // their end, and it reads nothing until the screen has taken them. The screen brings a fresh emulator to where the host's terminal is, never lets what the emulator answers to the queries in those bytes reach the shell,
 // acknowledges none of them, and goes on with the live output. The words for what the page lost, and for what it is taking back, are state.test.ts's.
 
-const NO_MODES: TerminalModes = { altScreen: false, bracketedPaste: false, applicationCursor: false, focusEvents: false, cursorHidden: false, mouseTracking: 0, mouseEncoding: 0, kittyKeyboard: [] };
+const NO_MODES: TerminalModes = {
+  altScreen: false,
+  bracketedPaste: false,
+  applicationCursor: false,
+  focusEvents: false,
+  cursorHidden: false,
+  mouseTracking: 0,
+  mouseEncoding: 0,
+  kittyKeyboard: [],
+};
 
 /** A full reset in band (RIS): the first thing a replay writes. */
 const RESET = '\u001bc';
@@ -1502,15 +1697,28 @@ const RESET = '\u001bc';
  */
 const CURSOR = '\u001b[?47h\u001b[?47l';
 
-const replayOf = (data: string | Uint8Array, patch: Partial<TerminalReplay> = {}): TerminalReplay => {
+const replayOf = (
+  data: string | Uint8Array,
+  patch: Partial<TerminalReplay> = {},
+): TerminalReplay => {
   const kept = typeof data === 'string' ? bytesOf(data) : data;
-  return { data: kept, startSize: { cols: 80, rows: 24 }, startModes: NO_MODES, size: { cols: 80, rows: 24 }, modes: NO_MODES, end: kept.length, ...patch };
+  return {
+    data: kept,
+    startSize: { cols: 80, rows: 24 },
+    startModes: NO_MODES,
+    size: { cols: 80, rows: 24 },
+    modes: NO_MODES,
+    end: kept.length,
+    ...patch,
+  };
 };
 
 /** What the emulator was given as bytes: the replay's slices and the live output, not the reset and the modes (text). */
-const bytesWritten = (engine: FakeEngine): readonly Uint8Array[] => engine.writes.filter((data): data is Uint8Array => typeof data !== 'string');
+const bytesWritten = (engine: FakeEngine): readonly Uint8Array[] =>
+  engine.writes.filter((data): data is Uint8Array => typeof data !== 'string');
 
-const lengthOf = (parts: readonly Uint8Array[]): number => parts.reduce((sum, part) => sum + part.length, 0);
+const lengthOf = (parts: readonly Uint8Array[]): number =>
+  parts.reduce((sum, part) => sum + part.length, 0);
 
 const joined = (parts: readonly Uint8Array[]): Uint8Array => {
   const out = new Uint8Array(lengthOf(parts));
@@ -1549,8 +1757,14 @@ const firstDifference = (a: Uint8Array, b: Uint8Array): number => {
 };
 
 /** Mounts and shows a screen over a feed that was reattached, and lets the emulator come; the first frame is the test's. */
-async function reattached(replay: TerminalReplay | undefined, options: RigOptions = {}): Promise<Rig> {
-  const r = rig({ ...options, reattach: { ...options.reattach, ...(replay === undefined ? {} : { replay }) } });
+async function reattached(
+  replay: TerminalReplay | undefined,
+  options: RigOptions = {},
+): Promise<Rig> {
+  const r = rig({
+    ...options,
+    reattach: { ...options.reattach, ...(replay === undefined ? {} : { replay }) },
+  });
   r.screen.mount(r.host);
   r.screen.show();
   await r.settle();
@@ -1585,39 +1799,66 @@ describe('a replay: a terminal the page took back after a reload', () => {
   });
 
   it('sizes the emulator to the size the kept bytes were written under before the first byte is written: they are parsed at that size, from the first one', async () => {
-    const r = await reattached(replayOf('kept', { startSize: { cols: 100, rows: 30 } }), { auto: false });
+    const r = await reattached(replayOf('kept', { startSize: { cols: 100, rows: 30 } }), {
+      auto: false,
+    });
     r.frame();
     expect(r.engine().writes).toHaveLength(2);
-    expect(r.engine().writeSizes).toEqual([[100, 30], [100, 30]]);
+    expect(r.engine().writeSizes).toEqual([
+      [100, 30],
+      [100, 30],
+    ]);
     expect(r.engine().resizes).toEqual([[100, 30]]);
   });
 
   it('does not resize an emulator that is the size the bytes were written under already', async () => {
-    const r = await reattached(replayOf('kept', { startSize: { cols: 80, rows: 24 } }), { auto: false });
+    const r = await reattached(replayOf('kept', { startSize: { cols: 80, rows: 24 } }), {
+      auto: false,
+    });
     r.frame();
     expect(r.engine().resizes).toEqual([]);
   });
 
-  it('sizes the emulator to the size the host\'s terminal has only when the last slice is parsed, and then to what the panel measures', async () => {
-    const r = await reattached(replayOf('kept', { startSize: { cols: 100, rows: 30 }, size: { cols: 120, rows: 40 } }), { auto: false });
+  it("sizes the emulator to the size the host's terminal has only when the last slice is parsed, and then to what the panel measures", async () => {
+    const r = await reattached(
+      replayOf('kept', { startSize: { cols: 100, rows: 30 }, size: { cols: 120, rows: 40 } }),
+      { auto: false },
+    );
     r.engine().measured({ cols: 90, rows: 20 });
     r.frame();
     expect(r.engine().resizes).toEqual([[100, 30]]);
     r.engine().complete();
-    expect(r.engine().resizes).toEqual([[100, 30], [120, 40], [90, 20]]);
-    expect(r.feed.sizes()).toEqual([[80, 24], [90, 20]]);
+    expect(r.engine().resizes).toEqual([
+      [100, 30],
+      [120, 40],
+      [90, 20],
+    ]);
+    expect(r.feed.sizes()).toEqual([
+      [80, 24],
+      [90, 20],
+    ]);
   });
 
   it('does not follow the panel while the replay is written: the emulator keeps the size the bytes were written under until the last of them is parsed, and takes the measure then', async () => {
-    const r = await reattached(replayOf('kept', { startSize: { cols: 100, rows: 30 }, size: { cols: 120, rows: 40 } }), { auto: false });
+    const r = await reattached(
+      replayOf('kept', { startSize: { cols: 100, rows: 30 }, size: { cols: 120, rows: 40 } }),
+      { auto: false },
+    );
     r.frame();
     r.engine().measured({ cols: 90, rows: 20 });
     r.resized();
     expect(r.engine().resizes).toEqual([[100, 30]]);
     expect(r.feed.sizes()).toEqual([[80, 24]]);
     r.engine().complete();
-    expect(r.engine().resizes).toEqual([[100, 30], [120, 40], [90, 20]]);
-    expect(r.feed.sizes()).toEqual([[80, 24], [90, 20]]);
+    expect(r.engine().resizes).toEqual([
+      [100, 30],
+      [120, 40],
+      [90, 20],
+    ]);
+    expect(r.feed.sizes()).toEqual([
+      [80, 24],
+      [90, 20],
+    ]);
   });
 
   describe('the modes the bytes were written under', () => {
@@ -1627,7 +1868,11 @@ describe('a replay: a terminal the page took back after a reload', () => {
       ['mouse clicks', { mouseTracking: 1 }, '\u001b[?1000h'],
       ['mouse drags', { mouseTracking: 2 }, '\u001b[?1002h'],
       ['any mouse motion', { mouseTracking: 4 }, '\u001b[?1003h'],
-      ['every kind of mouse tracking, the smallest first', { mouseTracking: 7 }, '\u001b[?1000h\u001b[?1002h\u001b[?1003h'],
+      [
+        'every kind of mouse tracking, the smallest first',
+        { mouseTracking: 7 },
+        '\u001b[?1000h\u001b[?1002h\u001b[?1003h',
+      ],
       ['the UTF-8 mouse encoding', { mouseEncoding: 1 }, '\u001b[?1005h'],
       ['the SGR mouse encoding', { mouseEncoding: 2 }, '\u001b[?1006h'],
       ['the urxvt mouse encoding', { mouseEncoding: 3 }, '\u001b[?1015h'],
@@ -1635,30 +1880,54 @@ describe('a replay: a terminal the page took back after a reload', () => {
       ['application cursor keys', { applicationCursor: true }, '\u001b[?1h'],
       ['focus events', { focusEvents: true }, '\u001b[?1004h'],
       ['a hidden cursor', { cursorHidden: true }, '\u001b[?25l'],
-      ['the keyboard protocol\'s flags, one push for each, the bottom of the stack first', { kittyKeyboard: [1, 5, 9] }, '\u001b[>1u\u001b[>5u\u001b[>9u'],
       [
-        'all of them, the alternate screen first (the keyboard stack is the screen\'s own)',
-        { altScreen: true, mouseTracking: 2, mouseEncoding: 2, bracketedPaste: true, applicationCursor: true, focusEvents: true, cursorHidden: true, kittyKeyboard: [1, 5] },
+        "the keyboard protocol's flags, one push for each, the bottom of the stack first",
+        { kittyKeyboard: [1, 5, 9] },
+        '\u001b[>1u\u001b[>5u\u001b[>9u',
+      ],
+      [
+        "all of them, the alternate screen first (the keyboard stack is the screen's own)",
+        {
+          altScreen: true,
+          mouseTracking: 2,
+          mouseEncoding: 2,
+          bracketedPaste: true,
+          applicationCursor: true,
+          focusEvents: true,
+          cursorHidden: true,
+          kittyKeyboard: [1, 5],
+        },
         '\u001b[?1049h\u001b[?1002h\u001b[?1006h\u001b[?2004h\u001b[?1h\u001b[?1004h\u001b[?25l\u001b[>1u\u001b[>5u',
       ],
-    ])('are switched on by the first write, right after the reset and the cursor: %s', async (_name, modes, expected) => {
-      const r = await reattached(replayOf('kept', { startModes: { ...NO_MODES, ...modes } }));
-      r.frame();
-      // The cursor is made to draw by the bounce through the alternate screen, which a replay that starts on it has no use for.
-      const cursor = modes.altScreen === true ? '' : CURSOR;
-      expect(r.engine().writes[0]).toBe(`${RESET}${cursor}${expected}`);
-      expect(r.engine().text()).toBe(`${RESET}${cursor}${expected}kept`);
-    });
+    ])(
+      'are switched on by the first write, right after the reset and the cursor: %s',
+      async (_name, modes, expected) => {
+        const r = await reattached(replayOf('kept', { startModes: { ...NO_MODES, ...modes } }));
+        r.frame();
+        // The cursor is made to draw by the bounce through the alternate screen, which a replay that starts on it has no use for.
+        const cursor = modes.altScreen === true ? '' : CURSOR;
+        expect(r.engine().writes[0]).toBe(`${RESET}${cursor}${expected}`);
+        expect(r.engine().text()).toBe(`${RESET}${cursor}${expected}kept`);
+      },
+    );
 
     it('are the ones at the START of the bytes: what is in force at their end is in the bytes already, and is not switched on again', async () => {
-      const modes: TerminalModes = { ...NO_MODES, altScreen: true, mouseTracking: 7, bracketedPaste: true, kittyKeyboard: [3] };
+      const modes: TerminalModes = {
+        ...NO_MODES,
+        altScreen: true,
+        mouseTracking: 7,
+        bracketedPaste: true,
+        kittyKeyboard: [3],
+      };
       const r = await reattached(replayOf('kept', { modes }));
       r.frame();
       expect(r.engine().text()).toBe(`${RESET}${CURSOR}kept`);
     });
 
     it('are all in the first write, with the reset, and the bytes are the next: a replay of one slice is two writes', async () => {
-      const r = await reattached(replayOf('kept', { startModes: { ...NO_MODES, bracketedPaste: true } }));
+      const r = await reattached(
+        replayOf('kept', { startModes: { ...NO_MODES, bracketedPaste: true } }),
+      );
       r.frame();
       expect(r.engine().writes).toEqual([`${RESET}${CURSOR}\u001b[?2004h`, bytesOf('kept')]);
     });
@@ -1674,21 +1943,46 @@ describe('a replay: a terminal the page took back after a reload', () => {
     });
 
     it.each([
-      ['starts and ends on the normal screen: the shell is at its prompt', NO_MODES, NO_MODES, true],
-      ['starts and ends on the alternate screen: a full-screen program is on screen, and a bounce would take the emulator off its screen', ALT, ALT, false],
-      ['starts on the alternate screen and leaves it in the bytes: the switch to it drew the cursor', ALT, NO_MODES, false],
-      ['starts on the normal screen and goes to the alternate in the bytes: the bounce is on the empty normal screen, before them', NO_MODES, ALT, true],
-    ])('is decided by the screen the bytes START on, which is the one the reset leaves the emulator on: a replay that %s', async (_name, startModes, modes, bounced) => {
-      const r = await reattached(replayOf('kept', { startModes, modes }));
-      r.frame();
-      expect(r.engine().text()).toBe(`${RESET}${bounced ? CURSOR : '\u001b[?1049h'}kept`);
-    });
+      [
+        'starts and ends on the normal screen: the shell is at its prompt',
+        NO_MODES,
+        NO_MODES,
+        true,
+      ],
+      [
+        'starts and ends on the alternate screen: a full-screen program is on screen, and a bounce would take the emulator off its screen',
+        ALT,
+        ALT,
+        false,
+      ],
+      [
+        'starts on the alternate screen and leaves it in the bytes: the switch to it drew the cursor',
+        ALT,
+        NO_MODES,
+        false,
+      ],
+      [
+        'starts on the normal screen and goes to the alternate in the bytes: the bounce is on the empty normal screen, before them',
+        NO_MODES,
+        ALT,
+        true,
+      ],
+    ])(
+      'is decided by the screen the bytes START on, which is the one the reset leaves the emulator on: a replay that %s',
+      async (_name, startModes, modes, bounced) => {
+        const r = await reattached(replayOf('kept', { startModes, modes }));
+        r.frame();
+        expect(r.engine().text()).toBe(`${RESET}${bounced ? CURSOR : '\u001b[?1049h'}kept`);
+      },
+    );
 
-    it('is written once for a replay of many slices, and the bytes are the replay\'s own, whole and in order: the bounce is not one of them', async () => {
+    it("is written once for a replay of many slices, and the bytes are the replay's own, whole and in order: the bounce is not one of them", async () => {
       const kept = counting(FLOW.slice * 2 + 3);
       const r = await reattached(replayOf(kept));
       r.frame();
-      expect(r.engine().writes.filter((data) => typeof data === 'string')).toEqual([`${RESET}${CURSOR}`]);
+      expect(r.engine().writes.filter((data) => typeof data === 'string')).toEqual([
+        `${RESET}${CURSOR}`,
+      ]);
       expect(firstDifference(joined(bytesWritten(r.engine())), kept)).toBe(-1);
     });
 
@@ -1717,7 +2011,9 @@ describe('a replay: a terminal the page took back after a reload', () => {
     });
 
     it('is parsed while what the emulator says is muted: an answer the emulator gave to the bounce is not heard, and a key typed after the replay is', async () => {
-      const r = await reattached(replayOf('kept'), { answers: [['\u001b[?47l', 'what the emulator said']] });
+      const r = await reattached(replayOf('kept'), {
+        answers: [['\u001b[?47l', 'what the emulator said']],
+      });
       r.frame();
       expect(r.engine().emitted).toEqual(['what the emulator said']);
       expect(r.feed.typed()).toEqual([]);
@@ -1725,7 +2021,7 @@ describe('a replay: a terminal the page took back after a reload', () => {
       expect(r.feed.typed()).toEqual(['ls\r']);
     });
 
-    it('leaves the join with the live output alone: nothing is written between the last byte the host kept and the first live byte, so an escape sequence or a character that the cut falls inside is the emulator\'s to finish (the host cuts at the end of a read, not at the end of a sequence)', async () => {
+    it("leaves the join with the live output alone: nothing is written between the last byte the host kept and the first live byte, so an escape sequence or a character that the cut falls inside is the emulator's to finish (the host cuts at the end of a read, not at the end of a sequence)", async () => {
       const kept = Uint8Array.from([...bytesOf('plain \u001b[3'), 0xe2, 0x82]);
       const live = Uint8Array.from([0xac, ...bytesOf('1mred')]);
       const r = rig({ reattach: { replay: replayOf(kept) } });
@@ -1738,7 +2034,7 @@ describe('a replay: a terminal the page took back after a reload', () => {
     });
   });
 
-  it('writes what the host kept in slices of at most a slice, in order and whole, and takes no more of it in a frame than a frame\'s share: the next frame goes on', async () => {
+  it("writes what the host kept in slices of at most a slice, in order and whole, and takes no more of it in a frame than a frame's share: the next frame goes on", async () => {
     const kept = counting(FLOW.frame * 2 + FLOW.slice + 17);
     const r = await reattached(replayOf(kept));
     r.frame();
@@ -1807,7 +2103,7 @@ describe('a replay: a terminal the page took back after a reload', () => {
     expect(r.feed.acks()).toEqual([5]);
   });
 
-  it('reads no live output until the last slice of the replay is parsed, and writes it then: what is live is the emulator\'s after the replay, and the size it has by then', async () => {
+  it("reads no live output until the last slice of the replay is parsed, and writes it then: what is live is the emulator's after the replay, and the size it has by then", async () => {
     const r = rig({ auto: false, reattach: { replay: replayOf('kept') } });
     r.screen.mount(r.host);
     r.feed.push('live');
@@ -1823,14 +2119,25 @@ describe('a replay: a terminal the page took back after a reload', () => {
 
   it('applies a replay with no bytes: the emulator is reset, sized and put in the modes, and the live output goes on', async () => {
     const startModes = { ...NO_MODES, bracketedPaste: true };
-    const r = rig({ reattach: { replay: replayOf('', { startModes, startSize: { cols: 100, rows: 30 }, size: { cols: 100, rows: 30 } }) } });
+    const r = rig({
+      reattach: {
+        replay: replayOf('', {
+          startModes,
+          startSize: { cols: 100, rows: 30 },
+          size: { cols: 100, rows: 30 },
+        }),
+      },
+    });
     r.screen.mount(r.host);
     r.feed.push('live');
     r.screen.show();
     await r.settle();
     r.frame();
     expect(r.engine().text()).toBe(`${RESET}${CURSOR}\u001b[?2004hlive`);
-    expect(r.engine().resizes).toEqual([[100, 30], [80, 24]]);
+    expect(r.engine().resizes).toEqual([
+      [100, 30],
+      [80, 24],
+    ]);
   });
 
   it('waits for a replay that is not here yet: it reads nothing, and applies it when it comes, before the live output the feed held meanwhile', async () => {
@@ -1852,11 +2159,19 @@ describe('a replay: a terminal the page took back after a reload', () => {
     r.screen.show();
     await r.settle();
     r.frame();
-    expect(r.engine().text()).toBe(`${RESET}${CURSOR}bye\r\n\u001b[0m\r\n\u001b[90m[Process exited with code 0]\u001b[0m\r\n`);
+    expect(r.engine().text()).toBe(
+      `${RESET}${CURSOR}bye\r\n\u001b[0m\r\n\u001b[90m[Process exited with code 0]\u001b[0m\r\n`,
+    );
   });
 
   it('lets go of a replay in the middle when the screen is disposed: the callbacks that come after change nothing', async () => {
-    const r = await reattached(replayOf(new Uint8Array(FLOW.slice * 2), { startSize: { cols: 100, rows: 30 }, size: { cols: 80, rows: 24 } }), { auto: false });
+    const r = await reattached(
+      replayOf(new Uint8Array(FLOW.slice * 2), {
+        startSize: { cols: 100, rows: 30 },
+        size: { cols: 80, rows: 24 },
+      }),
+      { auto: false },
+    );
     r.frame();
     const resizes = [...r.engine().resizes];
     const sizes = [...r.feed.sizes()];
@@ -1920,7 +2235,7 @@ describe('a replay: a terminal the page took back after a reload', () => {
   });
 
   describe('making a full-screen program paint again', () => {
-    it('is asked of the feed when the size the panel has is the size the host\'s terminal has: a size that did not change sends nothing, and the program would not know that it must paint over the bytes it was replayed', async () => {
+    it("is asked of the feed when the size the panel has is the size the host's terminal has: a size that did not change sends nothing, and the program would not know that it must paint over the bytes it was replayed", async () => {
       const r = await reattached(replayOf('kept', { size: { cols: 80, rows: 24 } }));
       r.frame();
       expect(r.redraws()).toBe(1);
@@ -1933,7 +2248,10 @@ describe('a replay: a terminal the page took back after a reload', () => {
       r.resized();
       r.frame();
       expect(r.redraws()).toBe(0);
-      expect(r.feed.sizes()).toEqual([[80, 24], [100, 30]]);
+      expect(r.feed.sizes()).toEqual([
+        [80, 24],
+        [100, 30],
+      ]);
       expect(r.engine().size()).toEqual({ cols: 100, rows: 30 });
     });
 
@@ -1990,7 +2308,7 @@ describe('a replay: a terminal the page took back after a reload', () => {
       expect(r.redraws()).toBe(0);
     });
 
-    it('is not asked of a feed that lost the terminal to another tab meanwhile: the program is the other tab\'s, and it must not be made to paint by this one', async () => {
+    it("is not asked of a feed that lost the terminal to another tab meanwhile: the program is the other tab's, and it must not be made to paint by this one", async () => {
       const r = await reattached(replayOf('kept'));
       r.screen.hide();
       r.frame();
@@ -2016,7 +2334,9 @@ describe('the end of a terminal this page lost', () => {
     feed.push('typed\r\n');
     feed.set({ state: 'ended', detached: { by: 'taken-over' } });
     frame();
-    expect(engine().text()).toBe('typed\r\n\u001b[0m\r\n\u001b[90m[Taken over by another tab]\u001b[0m\r\n');
+    expect(engine().text()).toBe(
+      'typed\r\n\u001b[0m\r\n\u001b[90m[Taken over by another tab]\u001b[0m\r\n',
+    );
     feed.wake();
     frame();
     expect(engine().writes).toHaveLength(2);
@@ -2028,7 +2348,9 @@ describe('the end of a terminal this page lost', () => {
     frame();
     feed.set({ exit: { closedBy: 'detach-timeout' } });
     frame();
-    expect(engine().text()).toBe('\u001b[0m\r\n\u001b[90m[Taken over by another tab]\u001b[0m\r\n\u001b[0m\r\n\u001b[90m[Process closed: no tab took it back in time]\u001b[0m\r\n');
+    expect(engine().text()).toBe(
+      '\u001b[0m\r\n\u001b[90m[Taken over by another tab]\u001b[0m\r\n\u001b[0m\r\n\u001b[90m[Process closed: no tab took it back in time]\u001b[0m\r\n',
+    );
     feed.wake();
     frame();
     expect(engine().writes).toHaveLength(2);
@@ -2040,7 +2362,9 @@ describe('the end of a terminal this page lost', () => {
     frame();
     feed.set({ detached: { by: 'taken-over', free: true } });
     frame();
-    expect(engine().text()).toBe('\u001b[0m\r\n\u001b[90m[Taken over by another tab]\u001b[0m\r\n\u001b[0m\r\n\u001b[90m[The tab that took this terminal has closed.]\u001b[0m\r\n');
+    expect(engine().text()).toBe(
+      '\u001b[0m\r\n\u001b[90m[Taken over by another tab]\u001b[0m\r\n\u001b[0m\r\n\u001b[90m[The tab that took this terminal has closed.]\u001b[0m\r\n',
+    );
     feed.wake();
     frame();
     expect(engine().writes).toHaveLength(2);
@@ -2061,7 +2385,8 @@ describe('a start that no shell answered, with the shells the host tried', () =>
       cause: {
         stage: 'start',
         code: 'SHELL_UNAVAILABLE',
-        message: 'shell executable unavailable: tried the shell asked for "/bin/zsh": not found; $SHELL "/opt/none": not executable',
+        message:
+          'shell executable unavailable: tried the shell asked for "/bin/zsh": not found; $SHELL "/opt/none": not executable',
         tried: [
           { source: 'requested', path: '/bin/zsh', reason: 'not-found' },
           { source: 'environment', path: '/opt/none', reason: 'not-executable' },
@@ -2081,7 +2406,7 @@ describe('a start that no shell answered, with the shells the host tried', () =>
 // A replay that comes LATE (T2d): a terminal whose events were lost while the page was away (the connection dropped and opened again) asks the host for what it has not got, and when the host's ring no longer reaches back to
 // it, the screen is brought to the host's ring by a replay, as a terminal that is taken over is. The emulator already holds output then. The screen asks the feed for a replay on every pump, and applies the one it is given as the
 // first one is applied (the reset, the cursor, the modes, the bytes with what the emulator says muted, the size), and goes on with the live bytes after it; it acknowledges none of it, and a hidden screen applies it too.
-describe('a replay that comes late: a rejoin whose gap the host\'s ring no longer covers, while the emulator holds output', () => {
+describe("a replay that comes late: a rejoin whose gap the host's ring no longer covers, while the emulator holds output", () => {
   const QUERY = '\u001b[6n';
   const REPLY = '\u001b[12;7R';
 
@@ -2096,7 +2421,7 @@ describe('a replay that comes late: a rejoin whose gap the host\'s ring no longe
     return r;
   }
 
-  it('is applied as the first one is applied: the reset, the cursor and the bytes, in order, then what is live, after the writes already made, which stay as they were (the reset in it is what replaces what the emulator holds: the real emulator\'s tests show that)', async () => {
+  it("is applied as the first one is applied: the reset, the cursor and the bytes, in order, then what is live, after the writes already made, which stay as they were (the reset in it is what replaces what the emulator holds: the real emulator's tests show that)", async () => {
     const r = await drawn();
     const before = [...r.engine().writes];
     expect(r.engine().text()).toBe('first\r\n');
@@ -2130,7 +2455,9 @@ describe('a replay that comes late: a rejoin whose gap the host\'s ring no longe
     r.frame();
     expect(r.engine().resets()).toBe(2);
     expect(r.takes()).toBe(2);
-    expect(r.engine().text()).toBe(`${RESET}${CURSOR}kept 1\r\nlive 1\r\n${RESET}${CURSOR}kept 2\r\nlive 2\r\n`);
+    expect(r.engine().text()).toBe(
+      `${RESET}${CURSOR}kept 1\r\nlive 1\r\n${RESET}${CURSOR}kept 2\r\nlive 2\r\n`,
+    );
   });
 
   it('is asked of the feed on every pump, with output or none, and not only until the first live byte: it costs a call of a function', async () => {
@@ -2144,7 +2471,7 @@ describe('a replay that comes late: a rejoin whose gap the host\'s ring no longe
     }
   });
 
-  it('is applied with what the emulator says muted, and what it says of the live bytes before and after it is the shell\'s: an answer to a query in the replay never reaches the shell', async () => {
+  it("is applied with what the emulator says muted, and what it says of the live bytes before and after it is the shell's: an answer to a query in the replay never reaches the shell", async () => {
     const r = await drawn({ answers: [[QUERY, REPLY]] }, `ask${QUERY}`);
     expect(r.feed.typed()).toEqual([REPLY]);
     r.arrive(replayOf(`old${QUERY}${QUERY}`));
@@ -2204,7 +2531,7 @@ describe('a replay that comes late: a rejoin whose gap the host\'s ring no longe
     expect(r.engine().renderers).toEqual(renderers);
   });
 
-  it('waits until the emulator has parsed what it already holds, and then is applied: the answer to a query still being parsed when the replay came is the shell\'s', async () => {
+  it("waits until the emulator has parsed what it already holds, and then is applied: the answer to a query still being parsed when the replay came is the shell's", async () => {
     const r = await drawn({ auto: false, answers: [[QUERY, REPLY]] }, 'ask');
     r.engine().complete();
     r.feed.push(`now${QUERY}`);
@@ -2241,13 +2568,18 @@ describe('a replay that comes late: a rejoin whose gap the host\'s ring no longe
     expect(r.engine().text()).toBe(`first\r\n${RESET}${CURSOR}one${RESET}${CURSOR}two`);
   });
 
-  it('tells the feed the size the panel has when the host has another, once the replay is parsed, even though it told it before: the host\'s terminal and the emulator must be the same size', async () => {
+  it("tells the feed the size the panel has when the host has another, once the replay is parsed, even though it told it before: the host's terminal and the emulator must be the same size", async () => {
     const r = await drawn();
     expect(r.feed.sizes()).toEqual([[80, 24]]);
-    r.arrive(replayOf('second', { startSize: { cols: 120, rows: 40 }, size: { cols: 120, rows: 40 } }));
+    r.arrive(
+      replayOf('second', { startSize: { cols: 120, rows: 40 }, size: { cols: 120, rows: 40 } }),
+    );
     r.frame();
     expect(r.engine().size()).toEqual({ cols: 80, rows: 24 });
-    expect(r.feed.sizes()).toEqual([[80, 24], [80, 24]]);
+    expect(r.feed.sizes()).toEqual([
+      [80, 24],
+      [80, 24],
+    ]);
     expect(r.redraws()).toBe(0);
   });
 
@@ -2280,7 +2612,10 @@ describe('what the person types while a replay is applied', () => {
   }
 
   /** A screen in the middle of a LATE replay: it drew some output and parsed it, was then given the replay, and its writes are accepted, and none is parsed until the test says so. */
-  async function midwayLate(options: RigOptions = {}, replay: TerminalReplay = big()): Promise<Rig> {
+  async function midwayLate(
+    options: RigOptions = {},
+    replay: TerminalReplay = big(),
+  ): Promise<Rig> {
     const r = rig({ ...options, auto: false, reattach: { late: true } });
     r.screen.mount(r.host);
     r.feed.push('first\r\n');
@@ -2358,7 +2693,10 @@ describe('what the person types while a replay is applied', () => {
     it('keeps the bytes a Mac IDE sends for Option with an arrow in the order the keys came: the key handler does not send them past what was typed before', async () => {
       const r = await begin();
       r.engine().type('a');
-      expect(r.engine().key({ key: 'ArrowLeft', code: 'ArrowLeft', altKey: true })).toEqual({ handled: false, defaultPrevented: true });
+      expect(r.engine().key({ key: 'ArrowLeft', code: 'ArrowLeft', altKey: true })).toEqual({
+        handled: false,
+        defaultPrevented: true,
+      });
       r.engine().type('b');
       expect(r.feed.typed()).toEqual([]);
       r.engine().complete();
@@ -2460,7 +2798,7 @@ describe('what the person types while a replay is applied', () => {
 
 // What the screen gives of the emulator to the parts of the body that are built on it (T3a): the find over its buffer, whether the program has the mouse, a paste, the attributes of the element that takes the keys (a menu's
 // host reads them from it), and the links in the output. The emulator is made when the screen is first shown, so what is asked before is kept and given to it when it is made.
-describe('what the screen gives of the emulator: its find, its mouse, a paste, its input\'s attributes and its links', () => {
+describe("what the screen gives of the emulator: its find, its mouse, a paste, its input's attributes and its links", () => {
   async function shown(): Promise<Rig> {
     const r = rig();
     r.screen.mount(r.host);
@@ -2471,7 +2809,7 @@ describe('what the screen gives of the emulator: its find, its mouse, a paste, i
 
   const LINKS: LinkHandler = { activate: () => undefined, hover: () => undefined };
 
-  it('gives the emulator\'s finder once the emulator is there, and nothing before: a screen that was not shown has no emulator to search, and none is made for the asking', async () => {
+  it("gives the emulator's finder once the emulator is there, and nothing before: a screen that was not shown has no emulator to search, and none is made for the asking", async () => {
     const r = rig();
     r.screen.mount(r.host);
     expect(await r.screen.find()).toBeUndefined();
@@ -2482,7 +2820,13 @@ describe('what the screen gives of the emulator: its find, its mouse, a paste, i
     expect(finder).toBeDefined();
     expect(r.engine().findAsks()).toBe(1);
     finder?.next('abc', { caseSensitive: false, regex: false, wholeWord: false });
-    expect(r.engine().finds).toEqual([{ direction: 'next', query: 'abc', options: { caseSensitive: false, regex: false, wholeWord: false } }]);
+    expect(r.engine().finds).toEqual([
+      {
+        direction: 'next',
+        query: 'abc',
+        options: { caseSensitive: false, regex: false, wholeWord: false },
+      },
+    ]);
   });
 
   it('gives nothing once the screen is disposed: the emulator is gone', async () => {
@@ -2515,7 +2859,7 @@ describe('what the screen gives of the emulator: its find, its mouse, a paste, i
     expect(r.engine().pastes).toEqual(['one\ntwo', 'three']);
   });
 
-  it('selects all the output through the emulator, once for each ask, and does nothing before the emulator is there: the menu\'s Select all, as the key is', async () => {
+  it("selects all the output through the emulator, once for each ask, and does nothing before the emulator is there: the menu's Select all, as the key is", async () => {
     const r = rig();
     r.screen.mount(r.host);
     r.screen.selectAll();
@@ -2533,7 +2877,10 @@ describe('what the screen gives of the emulator: its find, its mouse, a paste, i
     r.screen.decorateInput({ 'data-ov-menu': 'menu-1', 'data-ov-menu-mode': 'context' });
     r.screen.show();
     await r.settle();
-    expect(r.engine().inputAttributes()).toEqual({ 'data-ov-menu': 'menu-1', 'data-ov-menu-mode': 'context' });
+    expect(r.engine().inputAttributes()).toEqual({
+      'data-ov-menu': 'menu-1',
+      'data-ov-menu-mode': 'context',
+    });
     r.screen.decorateInput({ 'data-ov-menu': 'menu-2' });
     expect(r.engine().inputAttributes()).toEqual({ 'data-ov-menu': 'menu-2' });
   });
@@ -2551,7 +2898,7 @@ describe('what the screen gives of the emulator: its find, its mouse, a paste, i
     expect(r.engine().inputAttributes()).toEqual({ 'data-ov-menu': 'menu-1' });
   });
 
-  it('gives the links\' handler to the emulator when it is made, and the new one when it changes, and none when it is taken away: the emulator makes no link without one', async () => {
+  it("gives the links' handler to the emulator when it is made, and the new one when it changes, and none when it is taken away: the emulator makes no link without one", async () => {
     const r = rig();
     r.screen.mount(r.host);
     r.screen.setLinks(LINKS);
@@ -2625,19 +2972,25 @@ describe('the keys of find and of the context menu', () => {
     expect(opened).toBe(1);
   });
 
-  it.each([['Control F', CTRL_F], ['Control Shift F', CTRL_SHIFT_F]] as const)('opens the find on %s on Windows and Linux and stops the key', async (_name, chord) => {
-    let opened = 0;
-    const r = await shown({
-      platform: 'other',
-      onFind: () => {
-        opened += 1;
-      },
-    });
-    expect(r.engine().key(chord)).toEqual(STOPPED);
-    expect(opened).toBe(1);
-  });
+  it.each([
+    ['Control F', CTRL_F],
+    ['Control Shift F', CTRL_SHIFT_F],
+  ] as const)(
+    'opens the find on %s on Windows and Linux and stops the key',
+    async (_name, chord) => {
+      let opened = 0;
+      const r = await shown({
+        platform: 'other',
+        onFind: () => {
+          opened += 1;
+        },
+      });
+      expect(r.engine().key(chord)).toEqual(STOPPED);
+      expect(opened).toBe(1);
+    },
+  );
 
-  it('tells the find bar on the keydown alone: the key\'s other events are stopped and do nothing, so that one press opens it once', async () => {
+  it("tells the find bar on the keydown alone: the key's other events are stopped and do nothing, so that one press opens it once", async () => {
     let opened = 0;
     const r = await shown({
       platform: 'mac',
@@ -2665,7 +3018,7 @@ describe('the keys of find and of the context menu', () => {
     expect(opened).toBe(1);
   });
 
-  it('leaves the keys as they were when nothing listens: Control F reaches the shell, and Command F and Control Shift F are the window\'s', async () => {
+  it("leaves the keys as they were when nothing listens: Control F reaches the shell, and Command F and Control Shift F are the window's", async () => {
     const mac = await shown({ platform: 'mac' });
     expect(mac.engine().key(CMD_F)).toEqual(WINDOWS);
     const other = await shown({ platform: 'other' });
@@ -2759,14 +3112,17 @@ describe('the keys of find and of the context menu', () => {
     });
   });
 
-  it.each(['mac', 'other'] as const)('leaves Shift F10 and the Menu key alone on %s: the emulator neither handles them nor stops them, so the menu\'s host sees the event, whether or not the session takes input', async (platform) => {
-    const r = await shown({ platform });
-    expect(r.engine().key({ key: 'F10', code: 'F10', shiftKey: true })).toEqual(WINDOWS);
-    expect(r.engine().key({ key: 'ContextMenu', code: 'ContextMenu' })).toEqual(WINDOWS);
-    r.feed.set({ state: 'ended' });
-    expect(r.engine().key({ key: 'F10', code: 'F10', shiftKey: true })).toEqual(WINDOWS);
-    expect(r.engine().key({ key: 'ContextMenu', code: 'ContextMenu' })).toEqual(WINDOWS);
-  });
+  it.each(['mac', 'other'] as const)(
+    "leaves Shift F10 and the Menu key alone on %s: the emulator neither handles them nor stops them, so the menu's host sees the event, whether or not the session takes input",
+    async (platform) => {
+      const r = await shown({ platform });
+      expect(r.engine().key({ key: 'F10', code: 'F10', shiftKey: true })).toEqual(WINDOWS);
+      expect(r.engine().key({ key: 'ContextMenu', code: 'ContextMenu' })).toEqual(WINDOWS);
+      r.feed.set({ state: 'ended' });
+      expect(r.engine().key({ key: 'F10', code: 'F10', shiftKey: true })).toEqual(WINDOWS);
+      expect(r.engine().key({ key: 'ContextMenu', code: 'ContextMenu' })).toEqual(WINDOWS);
+    },
+  );
 });
 
 // Escape with the find bar open (T3a). VS Code closes the find when Escape is pressed with the focus in the terminal and the find visible, and the mock's find bar does too and gives the terminal the focus back. The screen asks
@@ -2799,27 +3155,30 @@ describe('Escape with the find bar open', () => {
     expect(r.feed.typed()).toEqual([]);
   });
 
-  it.each(['mac', 'other'] as const)('is the shell\'s when the bar does not take the key, on %s: the emulator handles it, and it is not stopped', async (platform) => {
-    let asked = 0;
-    const r = await shown({
-      platform,
-      onFindClose: () => {
-        asked += 1;
-        return false;
-      },
-    });
-    expect(r.engine().key(ESCAPE)).toEqual(SHELLS);
-    expect(asked).toBe(1);
-    expect(r.engine().keysStopped()).toBe(0);
-  });
+  it.each(['mac', 'other'] as const)(
+    "is the shell's when the bar does not take the key, on %s: the emulator handles it, and it is not stopped",
+    async (platform) => {
+      let asked = 0;
+      const r = await shown({
+        platform,
+        onFindClose: () => {
+          asked += 1;
+          return false;
+        },
+      });
+      expect(r.engine().key(ESCAPE)).toEqual(SHELLS);
+      expect(asked).toBe(1);
+      expect(r.engine().keysStopped()).toBe(0);
+    },
+  );
 
-  it('is the shell\'s as it was when there is no find bar to ask', async () => {
+  it("is the shell's as it was when there is no find bar to ask", async () => {
     const r = await shown();
     expect(r.engine().key(ESCAPE)).toEqual(SHELLS);
     expect(r.engine().keysStopped()).toBe(0);
   });
 
-  it('asks the bar for an Escape with no modifier alone: Shift, Control, Option and Command Escape are not the bar\'s, and the bar is not asked', async () => {
+  it("asks the bar for an Escape with no modifier alone: Shift, Control, Option and Command Escape are not the bar's, and the bar is not asked", async () => {
     let asked = 0;
     const mac = await shown({
       platform: 'mac',
@@ -2831,7 +3190,10 @@ describe('Escape with the find bar open', () => {
     expect(mac.engine().key({ ...ESCAPE, shiftKey: true })).toEqual(SHELLS);
     expect(mac.engine().key({ ...ESCAPE, ctrlKey: true })).toEqual(SHELLS);
     expect(mac.engine().key({ ...ESCAPE, altKey: true })).toEqual(SHELLS);
-    expect(mac.engine().key({ ...ESCAPE, metaKey: true })).toEqual({ handled: false, defaultPrevented: false });
+    expect(mac.engine().key({ ...ESCAPE, metaKey: true })).toEqual({
+      handled: false,
+      defaultPrevented: false,
+    });
     const other = await shown({
       platform: 'other',
       onFindClose: () => {
@@ -2844,7 +3206,7 @@ describe('Escape with the find bar open', () => {
     expect(asked).toBe(0);
   });
 
-  it('asks the bar on the keydown alone: the later events of the key are the emulator\'s as they were, and the bar is not asked again', async () => {
+  it("asks the bar on the keydown alone: the later events of the key are the emulator's as they were, and the bar is not asked again", async () => {
     let asked = 0;
     const r = await shown({
       onFindClose: () => {
@@ -2859,7 +3221,7 @@ describe('Escape with the find bar open', () => {
     expect(asked).toBe(1);
   });
 
-  it('leaves an Escape that cancels an input method\'s composition to the input method: the bar is not asked', async () => {
+  it("leaves an Escape that cancels an input method's composition to the input method: the bar is not asked", async () => {
     let asked = 0;
     const r = await shown({
       onFindClose: () => {
@@ -2916,7 +3278,8 @@ describe('Escape with the find bar open', () => {
 // selection continue), a separator after it, and the size told to the new feed at once (it starts the terminal). Enter, in a screen that takes no input, asks to restart.
 
 describe('a restart: the screen goes on with the next feed of its session (`continueWith`)', () => {
-  const SEPARATOR = '\u001b[?47l\u001b[?1000l\u001b[?1002l\u001b[?1003l\u001b[?1004l\u001b[?1005l\u001b[?1006l\u001b[?1015l\u001b[?2004l\u001b[?1l\u001b[!p\u001b[0m\r\n\u001b[90m[Restarted]\u001b[0m\r\n';
+  const SEPARATOR =
+    '\u001b[?47l\u001b[?1000l\u001b[?1002l\u001b[?1003l\u001b[?1004l\u001b[?1005l\u001b[?1006l\u001b[?1015l\u001b[?2004l\u001b[?1l\u001b[!p\u001b[0m\r\n\u001b[90m[Restarted]\u001b[0m\r\n';
   const ENDED = '\u001b[0m\r\n\u001b[90m[Process exited with code 3]\u001b[0m\r\n';
 
   async function shown(options: RigOptions = {}) {
@@ -2989,7 +3352,7 @@ describe('a restart: the screen goes on with the next feed of its session (`cont
     expect(next.sizes()).toEqual([[80, 24]]);
   });
 
-  it('credits what the emulator parsed of the ended feed\'s output to that feed, and nothing of it to the new one', async () => {
+  it("credits what the emulator parsed of the ended feed's output to that feed, and nothing of it to the new one", async () => {
     const r = await shown({ auto: false });
     r.feed.push('abc');
     r.frame();
@@ -3015,15 +3378,26 @@ describe('a restart: the screen goes on with the next feed of its session (`cont
     expect(r.feed.typed()).toEqual([]);
   });
 
-  it('says again why a restart failed to start, where the shell\'s prompt would have been', async () => {
+  it("says again why a restart failed to start, where the shell's prompt would have been", async () => {
     const r = await shown();
-    r.feed.set({ state: 'failed', cause: { stage: 'start', message: 'No shell', code: 'SHELL_UNAVAILABLE' } });
+    r.feed.set({
+      state: 'failed',
+      cause: { stage: 'start', message: 'No shell', code: 'SHELL_UNAVAILABLE' },
+    });
     r.frame();
     const next = fakeTerminalFeed({ state: 'starting' });
     r.screen.continueWith(next);
-    next.set({ state: 'failed', cause: { stage: 'start', message: 'No shell', code: 'SHELL_UNAVAILABLE' } });
+    next.set({
+      state: 'failed',
+      cause: { stage: 'start', message: 'No shell', code: 'SHELL_UNAVAILABLE' },
+    });
     r.frame();
-    expect(r.engine().text().match(/\[No shell could be started\]/g)).toHaveLength(2);
+    expect(
+      r
+        .engine()
+        .text()
+        .match(/\[No shell could be started\]/g),
+    ).toHaveLength(2);
   });
 
   it('draws what the ended feed still holds, and how it ended, before it is let go of (`flush`): the last lines of the transcript are not lost to the restart, and nothing is written twice', async () => {
@@ -3079,7 +3453,10 @@ describe('Enter in a screen that takes no input restarts it (`onRestart`)', () =
     const onRestart = vi.fn(() => true);
     const r = await shown({ onRestart });
     r.feed.set({ state: 'ended', exit: { code: 0 } });
-    expect(r.engine().key({ key: 'Enter', code: 'Enter', keyCode: 13 })).toEqual({ handled: false, defaultPrevented: true });
+    expect(r.engine().key({ key: 'Enter', code: 'Enter', keyCode: 13 })).toEqual({
+      handled: false,
+      defaultPrevented: true,
+    });
     expect(onRestart).toHaveBeenCalledTimes(1);
   });
 
@@ -3095,16 +3472,22 @@ describe('Enter in a screen that takes no input restarts it (`onRestart`)', () =
     const onRestart = vi.fn(() => false);
     const r = await shown({ onRestart });
     r.feed.set({ state: 'ended' });
-    expect(r.engine().key({ key: 'Enter', code: 'Enter', keyCode: 13 })).toEqual({ handled: true, defaultPrevented: false });
+    expect(r.engine().key({ key: 'Enter', code: 'Enter', keyCode: 13 })).toEqual({
+      handled: true,
+      defaultPrevented: false,
+    });
     expect(onRestart).toHaveBeenCalledTimes(1);
   });
 
-  it('is the shell\'s while the session takes input: Enter reaches the terminal and nothing asks to restart', async () => {
+  it("is the shell's while the session takes input: Enter reaches the terminal and nothing asks to restart", async () => {
     const onRestart = vi.fn(() => true);
     const r = await shown({ onRestart });
     for (const state of ['running', 'starting'] as const) {
       r.feed.set({ state });
-      expect(r.engine().key({ key: 'Enter', code: 'Enter', keyCode: 13 })).toEqual({ handled: true, defaultPrevented: false });
+      expect(r.engine().key({ key: 'Enter', code: 'Enter', keyCode: 13 })).toEqual({
+        handled: true,
+        defaultPrevented: false,
+      });
     }
 
     expect(onRestart).not.toHaveBeenCalled();
@@ -3114,7 +3497,15 @@ describe('Enter in a screen that takes no input restarts it (`onRestart`)', () =
     const onRestart = vi.fn(() => true);
     const r = await shown({ onRestart });
     r.feed.set({ state: 'ended' });
-    for (const init of [{ shiftKey: true }, { ctrlKey: true }, { altKey: true }, { metaKey: true }, { isComposing: true }, { type: 'keyup' as const }, { key: 'Escape', code: 'Escape', keyCode: 27 }]) {
+    for (const init of [
+      { shiftKey: true },
+      { ctrlKey: true },
+      { altKey: true },
+      { metaKey: true },
+      { isComposing: true },
+      { type: 'keyup' as const },
+      { key: 'Escape', code: 'Escape', keyCode: 27 },
+    ]) {
       r.engine().key({ key: 'Enter', code: 'Enter', keyCode: 13, ...init });
     }
 
@@ -3124,7 +3515,10 @@ describe('Enter in a screen that takes no input restarts it (`onRestart`)', () =
   it('does nothing when it was given no way to restart: Enter is what it was', async () => {
     const r = await shown({});
     r.feed.set({ state: 'ended' });
-    expect(r.engine().key({ key: 'Enter', code: 'Enter', keyCode: 13 })).toEqual({ handled: true, defaultPrevented: false });
+    expect(r.engine().key({ key: 'Enter', code: 'Enter', keyCode: 13 })).toEqual({
+      handled: true,
+      defaultPrevented: false,
+    });
   });
 });
 
@@ -3144,7 +3538,10 @@ describe('what a restart must not lose or repeat (review of #695 step 5)', () =>
     const onRestart = vi.fn(() => true);
     const r = await shown({ onRestart });
     r.feed.set({ state: 'ended', exit: { code: 0 } });
-    expect(r.engine().key({ ...ENTER, repeat: true })).toEqual({ handled: true, defaultPrevented: false });
+    expect(r.engine().key({ ...ENTER, repeat: true })).toEqual({
+      handled: true,
+      defaultPrevented: false,
+    });
     expect(onRestart).not.toHaveBeenCalled();
   });
 
@@ -3153,8 +3550,24 @@ describe('what a restart must not lose or repeat (review of #695 step 5)', () =>
     r.feed.push('abc');
     r.frame();
     expect(r.engine().pendingWrites()).toBe(1);
-    const modes = { altScreen: false, bracketedPaste: false, applicationCursor: false, focusEvents: false, cursorHidden: false, mouseTracking: 0, mouseEncoding: 0, kittyKeyboard: [] };
-    r.arrive({ data: bytesOf('old'), startSize: { cols: 80, rows: 24 }, startModes: modes, size: { cols: 80, rows: 24 }, modes, end: 3 });
+    const modes = {
+      altScreen: false,
+      bracketedPaste: false,
+      applicationCursor: false,
+      focusEvents: false,
+      cursorHidden: false,
+      mouseTracking: 0,
+      mouseEncoding: 0,
+      kittyKeyboard: [],
+    };
+    r.arrive({
+      data: bytesOf('old'),
+      startSize: { cols: 80, rows: 24 },
+      startModes: modes,
+      size: { cols: 80, rows: 24 },
+      modes,
+      end: 3,
+    });
     r.frame();
     expect(r.takes()).toBe(1);
     r.screen.continueWith(fakeTerminalFeed({ state: 'starting' }));
@@ -3169,9 +3582,37 @@ describe('what a restart must not lose or repeat (review of #695 step 5)', () =>
 describe('review of #791: a restart over a replay that is still being applied, and the separator', () => {
   const big = 5 << 20;
 
-  it('writes no more of the ended feed\'s replay after the restart, mutes the replies its queued bytes draw until they are parsed, and drops what was typed meanwhile', async () => {
+  it("writes no more of the ended feed's replay after the restart, mutes the replies its queued bytes draw until they are parsed, and drops what was typed meanwhile", async () => {
     const data = new Uint8Array(big).fill(97);
-    const r = await reattached({ data, startSize: { cols: 80, rows: 24 }, startModes: { altScreen: false, bracketedPaste: false, applicationCursor: false, focusEvents: false, cursorHidden: false, mouseTracking: 0, mouseEncoding: 0, kittyKeyboard: [] }, size: { cols: 80, rows: 24 }, modes: { altScreen: false, bracketedPaste: false, applicationCursor: false, focusEvents: false, cursorHidden: false, mouseTracking: 0, mouseEncoding: 0, kittyKeyboard: [] }, end: big }, { auto: false });
+    const r = await reattached(
+      {
+        data,
+        startSize: { cols: 80, rows: 24 },
+        startModes: {
+          altScreen: false,
+          bracketedPaste: false,
+          applicationCursor: false,
+          focusEvents: false,
+          cursorHidden: false,
+          mouseTracking: 0,
+          mouseEncoding: 0,
+          kittyKeyboard: [],
+        },
+        size: { cols: 80, rows: 24 },
+        modes: {
+          altScreen: false,
+          bracketedPaste: false,
+          applicationCursor: false,
+          focusEvents: false,
+          cursorHidden: false,
+          mouseTracking: 0,
+          mouseEncoding: 0,
+          kittyKeyboard: [],
+        },
+        end: big,
+      },
+      { auto: false },
+    );
     r.frame();
     r.engine().type('typed during the replay');
     const before = r.engine().writes.length;
@@ -3182,7 +3623,11 @@ describe('review of #791: a restart over a replay that is still being applied, a
     r.engine().complete();
     r.frame();
     r.engine().complete();
-    const after = r.engine().writes.slice(before).filter((w): w is Uint8Array => typeof w !== 'string').reduce((sum, w) => sum + w.length, 0);
+    const after = r
+      .engine()
+      .writes.slice(before)
+      .filter((w): w is Uint8Array => typeof w !== 'string')
+      .reduce((sum, w) => sum + w.length, 0);
     expect(after).toBe(0);
     expect(next.typed()).toEqual([]);
     r.engine().say('reply of the new shell');
@@ -3190,7 +3635,7 @@ describe('review of #791: a restart over a replay that is still being applied, a
   });
 });
 
-describe('review of #791: replies to the new feed\'s output while old bytes are still pending (#695 step 5)', () => {
+describe("review of #791: replies to the new feed's output while old bytes are still pending (#695 step 5)", () => {
   it('reaches the new feed: the barrier after the old writes ends the muting, and a query in the new output is answered', async () => {
     const r = rig({ auto: false, answers: [['\u001b[6n', '\u001b[1;1R']] });
     r.screen.mount(r.host);
@@ -3225,8 +3670,8 @@ describe('review of #791: replies to the new feed\'s output while old bytes are 
   });
 });
 
-describe('review of #791: an emulator that runs the barrier\'s callback at once (an empty queue)', () => {
-  it('answers the new feed\'s query: the muting is set before the barrier is queued, so a barrier that runs synchronously ends it for good', async () => {
+describe("review of #791: an emulator that runs the barrier's callback at once (an empty queue)", () => {
+  it("answers the new feed's query: the muting is set before the barrier is queued, so a barrier that runs synchronously ends it for good", async () => {
     const r = rig({ answers: [['\u001b[6n', '\u001b[1;1R']] });
     r.screen.mount(r.host);
     r.screen.show();
@@ -3240,7 +3685,6 @@ describe('review of #791: an emulator that runs the barrier\'s callback at once 
     expect(next.replies()).toEqual(['\u001b[1;1R']);
   });
 });
-
 
 /** The person's settings as a store the test holds: `change` is the host's event and its answer; `settled` waits for `answer`. */
 function fakePreferences(initial: Partial<TerminalPreferences> = {}, held = false) {
@@ -3280,10 +3724,10 @@ function fakePreferences(initial: Partial<TerminalPreferences> = {}, held = fals
 
 // The person's settings on a screen (#697 step 1): a terminal is made in them (after the host's first answer, so that a font that is not the default is loaded before the first cell), a change is applied to the emulator that
 // is there (never a new one, never the scrollback lost), the font is loaded before the emulator measures it, and a terminal that is not shown takes the change when it is shown.
-describe('the person\'s settings', () => {
+describe("the person's settings", () => {
   const FIRA: EngineAppearance = { ...APPEARANCE, fontFamily: '"Fira Code", monospace' };
 
-  it('wait for the host\'s first answer before the emulator is made, and the emulator is made with the scrollback of the answer', async () => {
+  it("wait for the host's first answer before the emulator is made, and the emulator is made with the scrollback of the answer", async () => {
     const prefs = fakePreferences({}, true);
     const { screen, host, loader, settle } = rig({ preferences: prefs.source });
     screen.mount(host);
@@ -3296,7 +3740,7 @@ describe('the person\'s settings', () => {
     expect(loader.engines[0]?.options.scrollback).toBe(20_000);
   });
 
-  it('are the defaults of the host\'s declaration when the screen is given none: the scrollback it always had', async () => {
+  it("are the defaults of the host's declaration when the screen is given none: the scrollback it always had", async () => {
     const { screen, host, loader, settle } = rig();
     screen.mount(host);
     screen.show();
@@ -3320,19 +3764,30 @@ describe('the person\'s settings', () => {
     expect(engine().disposed()).toBe(0);
   });
 
-  it('do not touch the look for a change of what is not the look (the bell, copy on select, the paste warning, the renderer, Option as Meta, blink, scrollback): the emulator\'s look is told nothing', async () => {
+  it("do not touch the look for a change of what is not the look (the bell, copy on select, the paste warning, the renderer, Option as Meta, blink, scrollback): the emulator's look is told nothing", async () => {
     const prefs = fakePreferences();
     const { screen, host, engine, settle } = rig({ preferences: prefs.source });
     screen.mount(host);
     screen.show();
     await settle();
-    prefs.change({ bell: 'off', copyOnSelect: true, multiLinePasteWarning: 'always', gpuAcceleration: 'off', macOptionIsMeta: 'on', cursorBlink: true, scrollback: 9000 });
+    prefs.change({
+      bell: 'off',
+      copyOnSelect: true,
+      multiLinePasteWarning: 'always',
+      gpuAcceleration: 'off',
+      macOptionIsMeta: 'on',
+      cursorBlink: true,
+      scrollback: 9000,
+    });
     expect(engine().appearances).toHaveLength(0);
   });
 
   it('load the font before the emulator measures it: a new family is awaited, and nothing is applied until it is loaded', async () => {
     const prefs = fakePreferences();
-    const { screen, host, engine, look, fonts, settle } = rig({ preferences: prefs.source, fontsHeld: true });
+    const { screen, host, engine, look, fonts, settle } = rig({
+      preferences: prefs.source,
+      fontsHeld: true,
+    });
     screen.mount(host);
     screen.show();
     await settle();
@@ -3354,7 +3809,10 @@ describe('the person\'s settings', () => {
 
   it('load the font of the look a new terminal is made in: a family chosen while the first font was loading is awaited too, and the emulator is made only after it', async () => {
     const prefs = fakePreferences();
-    const { screen, host, loader, look, fonts, settle } = rig({ preferences: prefs.source, fontsHeld: true });
+    const { screen, host, loader, look, fonts, settle } = rig({
+      preferences: prefs.source,
+      fontsHeld: true,
+    });
     screen.mount(host);
     screen.show();
     await settle();
@@ -3381,7 +3839,10 @@ describe('the person\'s settings', () => {
 
   it('do not wait for a font when the family did not change: a new size is applied at once', async () => {
     const prefs = fakePreferences();
-    const { screen, host, engine, look, fonts, settle } = rig({ preferences: prefs.source, fontsHeld: true });
+    const { screen, host, engine, look, fonts, settle } = rig({
+      preferences: prefs.source,
+      fontsHeld: true,
+    });
     screen.mount(host);
     screen.show();
     await settle();
@@ -3396,7 +3857,10 @@ describe('the person\'s settings', () => {
 
   it('apply the last of two changes that came while a font loaded, and never the first after it', async () => {
     const prefs = fakePreferences();
-    const { screen, host, engine, look, fonts, settle } = rig({ preferences: prefs.source, fontsHeld: true });
+    const { screen, host, engine, look, fonts, settle } = rig({
+      preferences: prefs.source,
+      fontsHeld: true,
+    });
     screen.mount(host);
     screen.show();
     await settle();
@@ -3444,10 +3908,9 @@ describe('the person\'s settings', () => {
   });
 });
 
-
 // What the person's settings give the emulator besides its look (#697 steps 2 and 3): the cursor's blink, the scrollback and Option as Meta, in `setBehaviour`, and the bell. Against a FAKE engine (the order of the calls and the layout
 // it is asked); the real emulator's side (the blink only with the focus, the trimmed lines, the option) is `xtermEngine.test.ts`, and the real browsers' is the probe's.
-describe('the behaviour the person\'s settings give the emulator', () => {
+describe("the behaviour the person's settings give the emulator", () => {
   const behaviourOf = (made: FakeEngine) => made.options;
 
   it('makes the emulator in the scrollback, the blink and the Option of the settings', async () => {
@@ -3456,7 +3919,11 @@ describe('the behaviour the person\'s settings give the emulator', () => {
     screen.mount(host);
     screen.show();
     await settle();
-    expect(behaviourOf(loader.engines[0])).toMatchObject({ scrollback: 20_000, cursorBlink: true, optionIsMeta: true });
+    expect(behaviourOf(loader.engines[0])).toMatchObject({
+      scrollback: 20_000,
+      cursorBlink: true,
+      optionIsMeta: true,
+    });
   });
 
   it.each([
@@ -3466,19 +3933,43 @@ describe('the behaviour the person\'s settings give the emulator', () => {
     ['auto', true, true],
     ['auto', false, false],
     ['auto', undefined, false],
-  ] as const)('gives Option as Meta %s with a layout that is %s: %s', async (setting, layout, wanted) => {
-    const prefs = fakePreferences({ macOptionIsMeta: setting });
-    const { screen, host, loader, settle } = rig({ preferences: prefs.source, layout: async () => Promise.resolve(layout) });
+  ] as const)(
+    'gives Option as Meta %s with a layout that is %s: %s',
+    async (setting, layout, wanted) => {
+      const prefs = fakePreferences({ macOptionIsMeta: setting });
+      const { screen, host, loader, settle } = rig({
+        preferences: prefs.source,
+        layout: async () => Promise.resolve(layout),
+      });
+      screen.mount(host);
+      screen.show();
+      await settle();
+      expect(loader.engines[0]?.options.optionIsMeta).toBe(wanted);
+    },
+  );
+
+  it('makes the emulator with the word separators the person chose', async () => {
+    const prefs = fakePreferences({ wordSeparators: '/:' });
+    const { screen, host, loader, settle } = rig({
+      preferences: prefs.source,
+      layout: async () => Promise.resolve(true),
+    });
     screen.mount(host);
     screen.show();
     await settle();
-    expect(loader.engines[0]?.options.optionIsMeta).toBe(wanted);
+    expect(loader.engines[0]?.options.wordSeparators).toBe('/:');
   });
 
   it('is Option as Meta off for auto when the screen is given no way to read the layout, and when reading it fails', async () => {
-    for (const layout of [undefined, async (): Promise<boolean | undefined> => Promise.reject(new Error('refused'))]) {
+    for (const layout of [
+      undefined,
+      async (): Promise<boolean | undefined> => Promise.reject(new Error('refused')),
+    ]) {
       const prefs = fakePreferences({ macOptionIsMeta: 'auto' });
-      const { screen, host, loader, settle } = rig({ preferences: prefs.source, ...(layout === undefined ? {} : { layout }) });
+      const { screen, host, loader, settle } = rig({
+        preferences: prefs.source,
+        ...(layout === undefined ? {} : { layout }),
+      });
       screen.mount(host);
       screen.show();
       await settle();
@@ -3502,21 +3993,44 @@ describe('the behaviour the person\'s settings give the emulator', () => {
 
   it('tells the emulator that is there when the blink, the scrollback or Option changes: one call, no new emulator, and nothing of the look', async () => {
     const prefs = fakePreferences();
-    const { screen, host, loader, engine, settle } = rig({ preferences: prefs.source, layout: async () => Promise.resolve(true) });
+    const { screen, host, loader, engine, settle } = rig({
+      preferences: prefs.source,
+      layout: async () => Promise.resolve(true),
+    });
     screen.mount(host);
     screen.show();
     await settle();
     expect(engine().behaviours).toEqual([]);
     prefs.change({ cursorBlink: true });
     await settle();
-    expect(engine().behaviours).toEqual([{ scrollback: 5000, cursorBlink: true, optionIsMeta: true }]);
+    expect(engine().behaviours).toEqual([
+      {
+        scrollback: 5000,
+        cursorBlink: true,
+        optionIsMeta: true,
+        wordSeparators: DEFAULT_PREFERENCES.wordSeparators,
+      },
+    ]);
     prefs.change({ scrollback: 100 });
     await settle();
-    expect(engine().behaviours.at(-1)).toEqual({ scrollback: 100, cursorBlink: true, optionIsMeta: true });
+    expect(engine().behaviours.at(-1)).toEqual({
+      scrollback: 100,
+      cursorBlink: true,
+      optionIsMeta: true,
+      wordSeparators: DEFAULT_PREFERENCES.wordSeparators,
+    });
     prefs.change({ macOptionIsMeta: 'off' });
     await settle();
-    expect(engine().behaviours.at(-1)).toEqual({ scrollback: 100, cursorBlink: true, optionIsMeta: false });
-    expect(engine().behaviours).toHaveLength(3);
+    expect(engine().behaviours.at(-1)).toEqual({
+      scrollback: 100,
+      cursorBlink: true,
+      optionIsMeta: false,
+      wordSeparators: DEFAULT_PREFERENCES.wordSeparators,
+    });
+    prefs.change({ wordSeparators: '/:' });
+    await settle();
+    expect(engine().behaviours.at(-1)).toMatchObject({ wordSeparators: '/:' });
+    expect(engine().behaviours).toHaveLength(4);
     expect(loader.engines).toHaveLength(1);
     expect(engine().appearances).toHaveLength(0);
     expect(engine().disposed()).toBe(0);
@@ -3534,7 +4048,7 @@ describe('the behaviour the person\'s settings give the emulator', () => {
     expect(engine().behaviours).toEqual([]);
   });
 
-  it('applies the change while the screen is hidden: nothing is measured or drawn for it, and the terminal that is not shown has the person\'s settings when it is', async () => {
+  it("applies the change while the screen is hidden: nothing is measured or drawn for it, and the terminal that is not shown has the person's settings when it is", async () => {
     const prefs = fakePreferences();
     const { screen, host, engine, settle } = rig({ preferences: prefs.source });
     screen.mount(host);
@@ -3549,7 +4063,10 @@ describe('the behaviour the person\'s settings give the emulator', () => {
   it('applies the last of two changes that came while the layout was being read', async () => {
     const prefs = fakePreferences({ macOptionIsMeta: 'off' });
     const gate = Promise.withResolvers<boolean | undefined>();
-    const { screen, host, engine, settle } = rig({ preferences: prefs.source, layout: async () => gate.promise });
+    const { screen, host, engine, settle } = rig({
+      preferences: prefs.source,
+      layout: async () => gate.promise,
+    });
     screen.mount(host);
     screen.show();
     await settle();
@@ -3615,7 +4132,7 @@ describe('the bell', () => {
     expect(bells.count).toBe(1);
   });
 
-  it('puts no mark for a bell the emulator parses while it applies a replay: it is a bell the person saw (or one a program rang long ago, still in the host\'s ring), and a hidden screen takes a late replay as it takes live bytes', async () => {
+  it("puts no mark for a bell the emulator parses while it applies a replay: it is a bell the person saw (or one a program rang long ago, still in the host's ring), and a hidden screen takes a late replay as it takes live bytes", async () => {
     const prefs = fakePreferences({ bell: 'visual' });
     const r = rig({ preferences: prefs.source, auto: false, reattach: { late: true } });
     r.screen.mount(r.host);
@@ -3640,7 +4157,10 @@ describe('the bell', () => {
 
   it('takes the setting it read after the font wait: a change that came while the font loaded is applied to the emulator that was made in the older one', async () => {
     const prefs = fakePreferences({ macOptionIsMeta: 'off' });
-    const { screen, host, loader, fonts, settle } = rig({ preferences: prefs.source, fontsHeld: true });
+    const { screen, host, loader, fonts, settle } = rig({
+      preferences: prefs.source,
+      fontsHeld: true,
+    });
     screen.mount(host);
     screen.show();
     await settle();
@@ -3654,7 +4174,6 @@ describe('the bell', () => {
     expect(made.behaviours.at(-1)?.cursorBlink ?? made.options.cursorBlink).toBe(true);
   });
 });
-
 
 // The paste warning and the copy on select on a screen (#697 step 5), against a FAKE engine: which paste is asked about for each setting, that what is asked goes back through the engine's one paste path and never asks twice, and
 // when a selection is copied. The emulator's own side (the mode at the paste, the sanitising, the 2 px threshold) is `xtermEngine.test.ts` on a real one.
@@ -3716,14 +4235,14 @@ describe('the paste warning', () => {
     expect(pasteAsks).toHaveLength(1);
   });
 
-  it('is the screen\'s own paste (the context menu\'s) that is asked too: one path', async () => {
+  it("is the screen's own paste (the context menu's) that is asked too: one path", async () => {
     const { screen, engine, pasteAsks } = await shown({ multiLinePasteWarning: 'always' });
     screen.paste(MULTI);
     expect(pasteAsks).toHaveLength(1);
     expect(engine().pastes).toEqual([]);
   });
 
-  it('does not ask for the page\'s own paste (a rerun of a command from the gutter): that text is not the person\'s paste', async () => {
+  it("does not ask for the page's own paste (a rerun of a command from the gutter): that text is not the person's paste", async () => {
     const { screen, engine, pasteAsks } = await shown({ multiLinePasteWarning: 'always' });
     engine().paste('a\nb', { ask: false });
     expect(pasteAsks).toEqual([]);
@@ -3782,10 +4301,15 @@ describe('copy on select', () => {
   it('survives a clipboard that refuses: no throw, and the next drag is copied', async () => {
     const answers = [false, true];
     const seen: string[] = [];
-    const { engine, settle } = await shown({ copyOnSelect: true }, { copy: async (text) => {
-      seen.push(text);
-      return Promise.resolve(answers.shift() ?? true);
-    } });
+    const { engine, settle } = await shown(
+      { copyOnSelect: true },
+      {
+        copy: async (text) => {
+          seen.push(text);
+          return Promise.resolve(answers.shift() ?? true);
+        },
+      },
+    );
     engine().endSelection('one');
     await settle();
     engine().endSelection('two');
@@ -3834,7 +4358,10 @@ describe('the renderer setting', () => {
 
   it('takes a change that came while the emulator was being made: the setting it was made in is the one it was read in', async () => {
     const prefs = fakePreferences({ gpuAcceleration: 'auto' });
-    const { screen, host, loader, fonts, settle } = rig({ preferences: prefs.source, fontsHeld: true });
+    const { screen, host, loader, fonts, settle } = rig({
+      preferences: prefs.source,
+      fontsHeld: true,
+    });
     screen.mount(host);
     screen.show();
     await settle();

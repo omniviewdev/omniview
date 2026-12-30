@@ -87,6 +87,9 @@ type Item struct {
 	// Immediate says that the event is not to wait for the interval of the window: its arm has a rhythm of its own, and the data plane adds no second delay to it. It is told with what
 	// is pending ahead of it, in order, within the budget of the window's bytes.
 	Immediate bool
+	// AwaitImmediate lets the next immediate item flush this one with it.
+	// A short timer still drains the queue if the producer is interrupted.
+	AwaitImmediate bool
 	// Done gives back what the event holds (its members, its charge) when the window has been told it, or it is let go. It never calls back into the delivery.
 	Done func()
 }

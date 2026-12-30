@@ -5,19 +5,22 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/actions/actionstest"
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
-func toolsByName(tools *Tools) map[string]actions.MCPHostTool {
-	out := map[string]actions.MCPHostTool{}
+func toolsByName(tools *Tools) map[string]toolcatalog.HostTool {
+	out := map[string]toolcatalog.HostTool{}
 	for _, tool := range tools.Tools() {
 		out[tool.ID] = tool
 	}
@@ -26,17 +29,18 @@ func toolsByName(tools *Tools) map[string]actions.MCPHostTool {
 
 // call runs a tool the way the MCP relay does: the host's context, and the
 // arguments as the agent sent them.
-func call(t *testing.T, tools *Tools, name, arguments string) actions.MCPHostResult {
+func call(t *testing.T, tools *Tools, name, arguments string) toolcatalog.HostResult {
 	t.Helper()
 	tool, ok := toolsByName(tools)[name]
 	require.True(t, ok, "no tool %s", name)
-	result, err := tool.Handler(context.Background(), json.RawMessage(arguments))
+	// The person's size at the most: what these tests read is the answers whole. The tests of the size are in fit_test.go.
+	result, err := tool.Handler(agentout.WithResponseBytes(context.Background(), agentout.MaxResponseBytes), json.RawMessage(arguments))
 	require.NoError(t, err, "a tool answers its failures as a result")
-	require.NotNil(t, result.Result)
+	require.NotNil(t, result.Reply)
 	return result
 }
 
-func text(result actions.MCPHostResult) string {
+func text(result toolcatalog.HostResult) string {
 	if len(result.Content) == 0 {
 		return ""
 	}
@@ -72,15 +76,69 @@ func TestTheToolsAreOfferedOnlyWhileAPluginIsLinkedForDevelopment(t *testing.T) 
 	for id, tool := range byName {
 		assert.Equal(t, sdkaction.ScopePlugin, tool.Scope, id)
 		assert.NotEmpty(t, tool.Description, id)
-		// The tool lane holds an id to the tool id rule, which no host id meets: the relay checks the rest of the lane under the MCP name.
-		parsed, err := ident.ParseHostActionID(id)
+		_, err := ident.ParseHostActionID(id)
 		require.NoError(t, err, id)
-		lane := tool.Descriptor
-		lane.ID = parsed.MCPName()
-		require.NoError(t, sdktools.ValidateDescriptor(lane), id)
+		// What an agent reads of a tool is held to the limits that a descriptor's search text keeps (a label, and a description whose first sentence is short): the host catalog drops a tool that breaks them.
+		require.NoError(t, actionstest.SearchLimits(tool.Descriptor), id)
+		assert.False(t, tool.Streaming, id)
+		// A dry-run declaration would silently remove a tool from agents: the relay offers only tools with no preview.
+		assert.Empty(t, tool.Preview, id)
+		assert.NotNil(t, tool.ParamsSchema, id)
+		assert.NotEmpty(t, tool.Keywords, id)
+		assert.NoError(t, sdkaction.ValidateKeywords(tool.Keywords), id)
+		assert.NoError(t, sdkaction.Validate(tool.Descriptor), id)
 	}
 	assert.Equal(t, ident.HostPlugin, tools.ID())
 	assert.Equal(t, "Omniview", tools.Name())
+}
+
+// The catalog may be read first, while a plugin is linked: the family's first read makes the service's first snapshot, which tells the subscribers, and the
+// catalog is one of them. That call comes back into the catalog during the read it is in, and must neither wait for it nor be lost.
+func TestTheHostCatalogReadFirstWhileAPluginIsLinkedDoesNotWaitOnItself(t *testing.T) {
+	host := newFakeHost(devPlugin("p", "Plugin", "resource"))
+	service, _ := newService(t, host)
+	catalog := actions.NewHostCatalog(service.MCPTools())
+	t.Cleanup(catalog.Close)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	listed := make(chan int, 1)
+	go func() {
+		entries, _ := catalog.List()
+		listed <- len(entries)
+	}()
+	select {
+	case count := <-listed:
+		assert.Equal(t, 7, count)
+	case <-ctx.Done():
+		t.Fatal("the first read of the catalog waits for itself")
+	}
+}
+
+// The host catalog is built before the host loads its plugins. It reads nothing then: a read at that moment would make the service's first snapshot an empty one,
+// and the relay's first discovery would be told of the plugins as a change, after it listed the tools.
+func TestBuildingTheHostCatalogBeforeThePluginsLoadCostsTheRelayNoNotification(t *testing.T) {
+	// first discovery is what the relay sees when it first asks, after the bootstrap loaded a plugin linked for development: the tools it lists, and how often it
+	// was told to ask again.
+	firstDiscovery := func(t *testing.T, withCatalog bool) [2]int {
+		t.Helper()
+		heard := 0
+		host := newFakeHost()
+		service, _ := newService(t, host)
+		tools := service.MCPTools()
+		if withCatalog {
+			catalog := actions.NewHostCatalog(tools)
+			t.Cleanup(catalog.Close)
+		}
+		stop := tools.Subscribe(func() { heard++ })
+		defer stop()
+		host.set(func(h *fakeHost) { h.plugins["p"] = devPlugin("p", "Plugin", "resource") })
+		return [2]int{len(tools.Tools()), heard}
+	}
+	base := firstDiscovery(t, false)
+	require.Equal(t, 7, base[0])
+	with := firstDiscovery(t, true)
+	assert.Equal(t, base[0], with[0], "the relay's first discovery lists the tools of the linked plugin, as it does without the catalog")
+	assert.Equal(t, base[1], with[1], "and is told of no change that it is not told of without the catalog")
 }
 
 // An agent calls a tool, and a person keeps a switch or an override for it, by its name in MCP. The id of a tool is the host's form, and the name is
@@ -151,7 +209,7 @@ func TestDevLogsReadsTheLastLinesOrTheLinesAfterACursor(t *testing.T) {
 
 	var page LogPage
 	require.NoError(t, json.Unmarshal(call(t, tools, toolLogs, `{"plugin_id":"p"}`).StructuredContent, &page))
-	require.Len(t, page.Entries, defaultLogLines)
+	require.Len(t, page.Entries, agentout.DevLogLinesDefault)
 	assert.Equal(t, uint64(101), page.Entries[0].Seq, "the last lines")
 	assert.Equal(t, uint64(300), page.Next)
 
@@ -244,9 +302,9 @@ func TestAPluginTheToolsDoNotKnowIsSaidInWords(t *testing.T) {
 	tools := service.MCPTools()
 
 	for name, want := range map[string]string{
-		toolProblems: "Plugin not found: No plugin with id 'missing' was found.",
-		toolLogs:     "Plugin not found: No plugin with id 'missing' was found.",
-		toolReload:   "Plugin not found: No plugin with id 'missing' was found.",
+		toolProblems: "Plugin not found: No plugin with id " + echoed("missing") + " was found.",
+		toolLogs:     "Plugin not found: No plugin with id " + echoed("missing") + " was found.",
+		toolReload:   "Plugin not found: No plugin with id " + echoed("missing") + " was found.",
 	} {
 		result := call(t, tools, name, `{"plugin_id":"missing"}`)
 		assert.True(t, result.IsError, name)
@@ -254,7 +312,7 @@ func TestAPluginTheToolsDoNotKnowIsSaidInWords(t *testing.T) {
 	}
 	result := call(t, tools, toolRebuild, `{"plugin_id":"installed"}`)
 	assert.True(t, result.IsError)
-	assert.Equal(t, "Not linked for development: Plugin 'installed' is not linked for development.", text(result))
+	assert.Equal(t, "Not linked for development: Plugin "+echoed("installed")+" is not linked for development.", text(result))
 }
 
 // The relay asks for the tools again whenever the plugins' tools change, and

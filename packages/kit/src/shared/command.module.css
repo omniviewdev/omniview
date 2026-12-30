@@ -5,10 +5,10 @@
   .root {
     --_fg: var(--ov-fg);
     --_icon: var(--ov-icon);
-    --_bg: transparent;
-    --_border: var(--ov-border-control);
-    --_hover: var(--ov-hover-row);
-    --_active: var(--ov-hover-toolbar);
+    --_bg: var(--ov-hover-row);
+    --_border: var(--ov-border-rest);
+    --_hover: var(--ov-hover-toolbar);
+    --_active: var(--ov-pressed);
 
     display: inline-flex;
     box-sizing: border-box;
@@ -32,7 +32,22 @@
     letter-spacing: normal;
     line-height: var(--ov-lh-16);
     white-space: nowrap;
-    cursor: pointer;
+    cursor: default;
+  }
+
+  /* A command with no glyph that waits: the loader stands over the label, which is still there, unpainted, so that the box keeps its size and the command its name. */
+  .root[data-ov-waiting] {
+    position: relative;
+    color: transparent;
+  }
+
+  .root[data-ov-waiting] > .waiting {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--_fg);
   }
 
   /* The glyph takes the icon role; the variants that paint their own text colour let it follow the text. */
@@ -50,6 +65,7 @@
   }
 
   .root:where([data-ov-variant='ghost']) {
+    --_bg: transparent;
     --_border: transparent;
     --_hover: var(--ov-hover-toolbar);
     --_active: var(--ov-pressed);

@@ -20,7 +20,8 @@ export type StaleIndicatorProps = {
 } & DataAttributes;
 
 /** What Tab stops on among the neighbours of the mark. A control that is unavailable for a reason (`aria-disabled`) is still a stop. */
-const STOPS = 'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex^="-"])';
+const STOPS =
+  'a[href], button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex^="-"])';
 
 /** The control that takes the focus when the mark goes: the next one in its container, else the one before it. */
 function neighbour(mark: HTMLElement): HTMLElement | undefined {
@@ -43,7 +44,12 @@ function neighbour(mark: HTMLElement): HTMLElement | undefined {
  * @category Status & feedback
  * @icon clock
  */
-export function StaleIndicator({ label, description, graceMs = STALE_GRACE_MS, ...rest }: StaleIndicatorProps) {
+export function StaleIndicator({
+  label,
+  description,
+  graceMs = STALE_GRACE_MS,
+  ...rest
+}: StaleIndicatorProps) {
   if (label.trim() === '') {
     throw new TypeError('StaleIndicator needs a label: a glyph with no name tells no one anything');
   }
@@ -67,8 +73,12 @@ export function StaleIndicator({ label, description, graceMs = STALE_GRACE_MS, .
   // The cleanup runs before the element leaves the document, so it still holds the focus it had.
   useLayoutEffect(() => {
     const element = mark.current;
+    if (element === null) {
+      return;
+    }
+
     return () => {
-      if (element !== null && element.ownerDocument.activeElement === element) {
+      if (element.ownerDocument.activeElement === element) {
         neighbour(element)?.focus({ preventScroll: true });
       }
     };
@@ -91,6 +101,7 @@ export function StaleIndicator({ label, description, graceMs = STALE_GRACE_MS, .
         aria-describedby={explanation === '' ? undefined : descriptionId}
         data-ov-tip={label}
         tabIndex={0}
+        data-ov-tip-target=""
       >
         <StatusGlyph role="attention" />
       </span>

@@ -26,7 +26,7 @@ func TestGraphHistoryServiceOverTheBackendOfABuildWithoutHistory(t *testing.T) {
 	)
 	policy := historyWindowPolicy(admission)
 	hub := NewGraphHub(backend, admission, policy, nil)
-	service := NewGraphQueryService(admission, hub, policy)
+	service := NewGraphQueryService(admission, hub, policy, nil)
 	ctx := context.Background()
 	connection := graphquery.InfoRequest{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}}
 

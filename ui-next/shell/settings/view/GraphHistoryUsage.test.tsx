@@ -1,9 +1,24 @@
 import type { GraphCatalogResult, GraphHistoryInfo } from '@omniviewdev/runtime/models';
-import { act, cleanup, fireEvent, render, screen, waitFor, within, type RenderResult } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+  type RenderResult,
+} from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { expectNoProse, tipProse } from '@omniviewdev/runtime/ui/testing';
 import type { ConnectionsClient, ListedPlugin } from '../connectionsService';
-import { EXCLUDED_SETTING, NOTICED_SETTING, RECORDED_SETTING, RECORD_SETTING, type RecordedClient } from '../model/recordedConnections';
+import {
+  EXCLUDED_SETTING,
+  NOTICED_SETTING,
+  RECORDED_SETTING,
+  RECORD_SETTING,
+  type RecordedClient,
+} from '../model/recordedConnections';
 import { category, setting } from '../model/testing';
 import type { HostCommit, HostSnapshot } from '../model/types';
 import type { ResourcesSource } from './connectionReadings';
@@ -21,14 +36,30 @@ const instant = (ms: number): string => String(ms * 1000);
 const NOON = Date.UTC(2026, 11, 4, 12);
 
 const PLUGINS: readonly ListedPlugin[] = [
-  { plugin: 'acme', connections: [{ id: 'east', name: 'East' }, { id: 'west', name: 'West' }, { id: 'north', name: 'North' }] },
+  {
+    plugin: 'acme',
+    connections: [
+      { id: 'east', name: 'East' },
+      { id: 'west', name: 'West' },
+      { id: 'north', name: 'North' },
+    ],
+  },
 ];
 
 /** What the host holds: a setting left out is one it does not declare. */
-type Held = { connections?: string; excluded?: string; record?: string; enabled?: boolean; noticed?: boolean };
+type Held = {
+  connections?: string;
+  excluded?: string;
+  record?: string;
+  enabled?: boolean;
+  noticed?: boolean;
+};
 
 /** A host that answers from memory, and the commits it was asked to make. */
-type FakeHost = { readonly client: RecordedClient; readonly commits: Array<Readonly<Record<string, unknown>>> };
+type FakeHost = {
+  readonly client: RecordedClient;
+  readonly commits: Array<Readonly<Record<string, unknown>>>;
+};
 
 function hostWith(initial: Held): FakeHost {
   const held: Held = { connections: '[]', ...initial };
@@ -36,11 +67,19 @@ function hostWith(initial: Held): FakeHost {
   const snapshot = (): HostSnapshot => ({
     categories: {
       graphHistory: category('graphHistory', 'Resource history', '', 'LuHistory', [
-        ...(held.enabled === undefined ? [] : [setting('enabled', 'toggle', 'Enabled', '', held.enabled)]),
-        ...(held.record === undefined ? [] : [setting('record', 'text', 'Record', '', held.record)]),
+        ...(held.enabled === undefined
+          ? []
+          : [setting('enabled', 'toggle', 'Enabled', '', held.enabled)]),
+        ...(held.record === undefined
+          ? []
+          : [setting('record', 'text', 'Record', '', held.record)]),
         setting('connections', 'text', 'Recorded connections', '', held.connections ?? '[]'),
-        ...(held.excluded === undefined ? [] : [setting('excluded', 'text', 'Left-out connections', '', held.excluded)]),
-        ...(held.noticed === undefined ? [] : [setting('noticed', 'toggle', 'Recording notice', '', held.noticed)]),
+        ...(held.excluded === undefined
+          ? []
+          : [setting('excluded', 'text', 'Left-out connections', '', held.excluded)]),
+        ...(held.noticed === undefined
+          ? []
+          : [setting('noticed', 'toggle', 'Recording notice', '', held.noticed)]),
       ]),
     },
   });
@@ -67,16 +106,34 @@ function hostWith(initial: Held): FakeHost {
   return { client, commits };
 }
 
-const listing = (plugins: readonly ListedPlugin[]): ConnectionsClient => ({ list: async () => plugins, onChanged: () => () => undefined });
+const listing = (plugins: readonly ListedPlugin[]): ConnectionsClient => ({
+  list: async () => plugins,
+  onChanged: () => () => undefined,
+});
 
 /**
  * What the host says of each connection: whether it is connected and since when its own history begins, and, for a connected one, how much its history holds (`used`) of what it may hold (`cap`: two gibibytes unless the test says, and zero for the
  * host that sets no limit). A connection that is not connected is told no size, which the host says as zeros.
  */
-function usage(options: { readonly used: number; readonly cap?: number; readonly over?: boolean; readonly connected?: Readonly<Record<string, number | undefined>> }): AccessSource {
-  const whole = { fileBytes: 0, logBytes: 0, usedBytes: options.used, freeBytes: 0, historyStart: '' };
+function usage(options: {
+  readonly used: number;
+  readonly cap?: number;
+  readonly over?: boolean;
+  readonly connected?: Readonly<Record<string, number | undefined>>;
+}): AccessSource {
+  const whole = {
+    fileBytes: 0,
+    logBytes: 0,
+    usedBytes: options.used,
+    freeBytes: 0,
+    historyStart: '',
+  };
   const none = { usedBytes: 0, capBytes: 0, overCap: false };
-  const size = { usedBytes: options.used, capBytes: options.cap ?? 2048 * MIB, overCap: options.over === true };
+  const size = {
+    usedBytes: options.used,
+    capBytes: options.cap ?? 2048 * MIB,
+    overCap: options.over === true,
+  };
   return async (_plugin, connection) => {
     const since = options.connected?.[connection];
     return {
@@ -87,31 +144,68 @@ function usage(options: { readonly used: number; readonly cap?: number; readonly
       settings: [],
       neighbourhoodDepth: 2,
       skipped: [],
-      recording: { connected: since !== undefined, environment: since !== undefined, unrecordedRelationships: [], types: [{ type: 'acme::Sprocket', state: 'recording', partial: false }] },
+      recording: {
+        connected: since !== undefined,
+        environment: since !== undefined,
+        unrecordedRelationships: [],
+        types: [{ type: 'acme::Sprocket', state: 'recording', partial: false }],
+      },
     } satisfies GraphHistoryInfo;
   };
 }
 
-const catalogOf = (count: number, rest: { readonly truncated?: boolean; readonly partial?: boolean } = {}): GraphCatalogResult => ({
-  types: [{ name: 'acme::Sprocket', count: Math.ceil(count / 2) }, { name: 'acme::Widget', count: Math.floor(count / 2) }],
+const catalogOf = (
+  count: number,
+  rest: { readonly truncated?: boolean; readonly partial?: boolean } = {},
+): GraphCatalogResult => ({
+  types: [
+    { name: 'acme::Sprocket', count: Math.ceil(count / 2) },
+    { name: 'acme::Widget', count: Math.floor(count / 2) },
+  ],
   relationships: [],
   labelKeys: [],
-  coverage: { partial: rest.partial === true, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false, skipped: [] },
-  truncation: { truncated: rest.truncated === true, causes: rest.truncated === true ? ['rows'] : [] },
+  coverage: {
+    partial: rest.partial === true,
+    unobserved: [],
+    unobservedTotal: 0,
+    historyStart: '',
+    beforeHistoryStart: false,
+    skipped: [],
+  },
+  truncation: {
+    truncated: rest.truncated === true,
+    causes: rest.truncated === true ? ['rows'] : [],
+  },
   settled: '',
 });
 
-const counts = (held: Readonly<Record<string, GraphCatalogResult | undefined>>): ResourcesSource => async (_plugin, connection) => {
-  const catalog = held[connection];
-  if (catalog === undefined) {
-    throw new Error('UNAVAILABLE');
-  }
+const counts =
+  (held: Readonly<Record<string, GraphCatalogResult | undefined>>): ResourcesSource =>
+  async (_plugin, connection) => {
+    const catalog = held[connection];
+    if (catalog === undefined) {
+      throw new Error('UNAVAILABLE');
+    }
 
-  return catalog;
-};
+    return catalog;
+  };
 
-function draw(host: FakeHost, access: AccessSource, resources: ResourcesSource, plugins: readonly ListedPlugin[] = PLUGINS): RenderResult {
-  return render(<GraphHistoryConnections level="h3" settings={host.client} connections={listing(plugins)} access={access} resources={resources} now={() => NOW} />);
+function draw(
+  host: FakeHost,
+  access: AccessSource,
+  resources: ResourcesSource,
+  plugins: readonly ListedPlugin[] = PLUGINS,
+): RenderResult {
+  return render(
+    <GraphHistoryConnections
+      level="h3"
+      settings={host.client}
+      connections={listing(plugins)}
+      access={access}
+      resources={resources}
+      now={() => NOW}
+    />,
+  );
 }
 
 /**
@@ -119,15 +213,21 @@ function draw(host: FakeHost, access: AccessSource, resources: ResourcesSource, 
  * the tips of the figures of the rows, of the mark of a connection near its limit and of the mode control, and fails when it finds none, so that a selector that drifts cannot make it pass for nothing.
  */
 function expectTipsAreNames(container: HTMLElement): void {
-  const added = container.querySelectorAll('[data-ov-part="figures"], [data-ov-part="figures"] *, [data-settings-part="usage-mark"], [data-ov-part="record-mode"], [data-ov-part="record-mode"] *');
+  const added = container.querySelectorAll(
+    '[data-ov-part="figures"], [data-ov-part="figures"] *, [data-settings-part="usage-mark"], [data-ov-part="record-mode"], [data-ov-part="record-mode"] *',
+  );
   const tips = [...added].filter((element) => element.hasAttribute('data-ov-tip'));
   expect(tips.length, 'a tip of the parts this slice adds').toBeGreaterThan(0);
   for (const element of tips) {
-    expect(tipProse(element).map((entry) => `${entry.kind}: ${entry.text}`), element.getAttribute('data-ov-tip') ?? '').toEqual([]);
+    expect(
+      tipProse(element).map((entry) => `${entry.kind}: ${entry.text}`),
+      element.getAttribute('data-ov-tip') ?? '',
+    ).toEqual([]);
   }
 }
 
-const switchOf = (name: string): HTMLElement => screen.getByRole('switch', { name: `Record history of ${name}` });
+const switchOf = (name: string): HTMLElement =>
+  screen.getByRole('switch', { name: `Record history of ${name}` });
 const ready = async (name: string): Promise<HTMLElement> => {
   const found = await screen.findByRole('switch', { name: `Record history of ${name}` });
   await waitFor(() => {
@@ -141,7 +241,11 @@ afterEach(cleanup);
 describe('the mode', () => {
   it('is one control with two values, All and Chosen, with a glyph and a name for each, the chosen one set, and no sentence', async () => {
     for (const mode of ['all', 'chosen']) {
-      const { container, unmount } = draw(hostWith({ record: mode }), usage({ used: 0 }), counts({}));
+      const { container, unmount } = draw(
+        hostWith({ record: mode }),
+        usage({ used: 0 }),
+        counts({}),
+      );
       const group = await screen.findByRole('radiogroup', { name: 'Record' });
       const all = within(group).getByRole('radio', { name: 'All' });
       const chosen = within(group).getByRole('radio', { name: 'Chosen' });
@@ -176,8 +280,20 @@ describe('the mode', () => {
 
   it('marks the change the host did not save, in the words of the host, and leaves the control where it was', async () => {
     const refusing = hostWith({ record: 'all', excluded: '[]' });
-    const client: RecordedClient = { ...refusing.client, commit: async () => Promise.reject(new Error('The host refused.')) };
-    render(<GraphHistoryConnections level="h3" settings={client} connections={listing(PLUGINS)} access={usage({ used: 0 })} resources={counts({})} now={() => NOW} />);
+    const client: RecordedClient = {
+      ...refusing.client,
+      commit: async () => Promise.reject(new Error('The host refused.')),
+    };
+    render(
+      <GraphHistoryConnections
+        level="h3"
+        settings={client}
+        connections={listing(PLUGINS)}
+        access={usage({ used: 0 })}
+        resources={counts({})}
+        now={() => NOW}
+      />,
+    );
 
     fireEvent.click(await screen.findByRole('radio', { name: 'Chosen' }));
 
@@ -189,17 +305,29 @@ describe('the mode', () => {
 
 describe('the switch of a connection, which means "record this one" in both modes', () => {
   it('is on for every connection in All but the ones left out, and a connection is left out by turning it off', async () => {
-    const host = hostWith({ record: 'all', excluded: '[{"plugin":"acme","connection":"west"}]', connections: '[{"plugin":"acme","connection":"north"}]' });
+    const host = hostWith({
+      record: 'all',
+      excluded: '[{"plugin":"acme","connection":"west"}]',
+      connections: '[{"plugin":"acme","connection":"north"}]',
+    });
     draw(host, usage({ used: 0 }), counts({}));
 
     const east = await ready('East');
     expect(east).toHaveAttribute('aria-checked', 'true');
     expect(switchOf('West'), 'left out').toHaveAttribute('aria-checked', 'false');
-    expect(switchOf('North'), 'chosen in the other mode, which says nothing here').toHaveAttribute('aria-checked', 'true');
+    expect(switchOf('North'), 'chosen in the other mode, which says nothing here').toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
 
     fireEvent.click(east);
     await waitFor(() => {
-      expect(host.commits).toEqual([{ [EXCLUDED_SETTING]: '[{"plugin":"acme","connection":"west"},{"plugin":"acme","connection":"east"}]' }]);
+      expect(host.commits).toEqual([
+        {
+          [EXCLUDED_SETTING]:
+            '[{"plugin":"acme","connection":"west"},{"plugin":"acme","connection":"east"}]',
+        },
+      ]);
     });
     await waitFor(() => {
       expect(switchOf('East')).toHaveAttribute('aria-checked', 'false');
@@ -207,7 +335,9 @@ describe('the switch of a connection, which means "record this one" in both mode
 
     fireEvent.click(await ready('West'));
     await waitFor(() => {
-      expect(host.commits.at(-1)).toEqual({ [EXCLUDED_SETTING]: '[{"plugin":"acme","connection":"east"}]' });
+      expect(host.commits.at(-1)).toEqual({
+        [EXCLUDED_SETTING]: '[{"plugin":"acme","connection":"east"}]',
+      });
     });
     await waitFor(() => {
       expect(switchOf('West')).toHaveAttribute('aria-checked', 'true');
@@ -215,17 +345,29 @@ describe('the switch of a connection, which means "record this one" in both mode
   });
 
   it('is on in Chosen for the connections that were chosen, and turning one on chooses it, as it did before there was a mode', async () => {
-    const host = hostWith({ record: 'chosen', excluded: '[{"plugin":"acme","connection":"east"}]', connections: '[{"plugin":"acme","connection":"north"}]' });
+    const host = hostWith({
+      record: 'chosen',
+      excluded: '[{"plugin":"acme","connection":"east"}]',
+      connections: '[{"plugin":"acme","connection":"north"}]',
+    });
     draw(host, usage({ used: 0 }), counts({}));
 
     const east = await ready('East');
-    expect(east, 'left out in the other mode, which says nothing here').toHaveAttribute('aria-checked', 'false');
+    expect(east, 'left out in the other mode, which says nothing here').toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
     expect(switchOf('North')).toHaveAttribute('aria-checked', 'true');
 
     fireEvent.click(east);
 
     await waitFor(() => {
-      expect(host.commits).toEqual([{ [RECORDED_SETTING]: '[{"plugin":"acme","connection":"north"},{"plugin":"acme","connection":"east"}]' }]);
+      expect(host.commits).toEqual([
+        {
+          [RECORDED_SETTING]:
+            '[{"plugin":"acme","connection":"north"},{"plugin":"acme","connection":"east"}]',
+        },
+      ]);
     });
   });
 
@@ -248,37 +390,61 @@ describe('the switch of a connection, which means "record this one" in both mode
 describe('the size of each connection’s history', () => {
   const states = [
     ['within its limit', { used: 400 * MIB, since: NOW - 10 * DAY }, 'within', '400 MiB / 2.0 GiB'],
-    ['near its limit by its fill', { used: 1800 * MIB, since: NOW - 30 * DAY }, 'near', '1.8 GiB / 2.0 GiB'],
-    ['near its limit by the days it would take', { used: 1000 * MIB, since: NOW - 10 * DAY }, 'near', '1000 MiB / 2.0 GiB'],
+    [
+      'near its limit by its fill',
+      { used: 1800 * MIB, since: NOW - 30 * DAY },
+      'near',
+      '1.8 GiB / 2.0 GiB',
+    ],
+    [
+      'near its limit by the days it would take',
+      { used: 1000 * MIB, since: NOW - 10 * DAY },
+      'near',
+      '1000 MiB / 2.0 GiB',
+    ],
     ['at its limit', { used: 2048 * MIB, since: NOW - 30 * DAY }, 'at', '2.0 GiB / 2.0 GiB'],
   ] as const;
 
-  it.each(states)('draws the history %s as a bar, its numbers and its mark, and no sentence', async (_name, held, level, numbers) => {
-    const { container } = draw(hostWith({ record: 'all' }), usage({ used: held.used, connected: { east: held.since } }), counts({}));
+  it.each(states)(
+    'draws the history %s as a bar, its numbers and its mark, and no sentence',
+    async (_name, held, level, numbers) => {
+      const { container } = draw(
+        hostWith({ record: 'all' }),
+        usage({ used: held.used, connected: { east: held.since } }),
+        counts({}),
+      );
 
-    const size = await waitFor(() => {
-      const found = container.querySelector<HTMLElement>('[data-ov-part="size"]');
-      expect(found).not.toBeNull();
-      return found!;
-    });
-    expect(size).toHaveAttribute('data-ov-level', level);
-    const meter = within(size).getByRole('img', { name: /^Size, / });
-    expect(meter).toHaveAccessibleName(expect.stringContaining(numbers));
-    expect(meter).toHaveAccessibleName(expect.stringContaining('Near limit'));
-    expect(meter.querySelectorAll('[data-ov-part="mark"]'), 'the line where it is near').toHaveLength(1);
-    const marks = container.querySelectorAll('[data-settings-part="usage-mark"]');
-    expect(marks).toHaveLength(level === 'within' ? 0 : 1);
-    if (level !== 'within') {
-      expect(marks[0]).toHaveAccessibleName(level === 'at' ? 'At limit' : 'Near limit');
-      expect(marks[0]?.closest('li')).toHaveTextContent('East');
-    }
+      const size = await waitFor(() => {
+        const found = container.querySelector<HTMLElement>('[data-ov-part="size"]');
+        expect(found).not.toBeNull();
+        return found!;
+      });
+      expect(size).toHaveAttribute('data-ov-level', level);
+      const meter = within(size).getByRole('img', { name: /^Size, / });
+      expect(meter).toHaveAccessibleName(expect.stringContaining(numbers));
+      expect(meter).toHaveAccessibleName(expect.stringContaining('Near limit'));
+      expect(
+        meter.querySelectorAll('[data-ov-part="mark"]'),
+        'the line where it is near',
+      ).toHaveLength(1);
+      const marks = container.querySelectorAll('[data-settings-part="usage-mark"]');
+      expect(marks).toHaveLength(level === 'within' ? 0 : 1);
+      if (level !== 'within') {
+        expect(marks[0]).toHaveAccessibleName(level === 'at' ? 'At limit' : 'Near limit');
+        expect(marks[0]?.closest('li')).toHaveTextContent('East');
+      }
 
-    expectNoProse(container);
-    expectTipsAreNames(container);
-  });
+      expectNoProse(container);
+      expectTipsAreNames(container);
+    },
+  );
 
   it('is marked over its limit when the host says that what is left of the history is live state that the limit never deletes, whatever the fill', async () => {
-    const { container } = draw(hostWith({ record: 'all' }), usage({ used: 100 * MIB, over: true, connected: { east: NOW - 10 * DAY } }), counts({}));
+    const { container } = draw(
+      hostWith({ record: 'all' }),
+      usage({ used: 100 * MIB, over: true, connected: { east: NOW - 10 * DAY } }),
+      counts({}),
+    );
 
     const mark = await waitFor(() => {
       const found = container.querySelector<HTMLElement>('[data-settings-part="usage-mark"]');
@@ -286,12 +452,19 @@ describe('the size of each connection’s history', () => {
       return found!;
     });
     expect(mark).toHaveAccessibleName('Over limit');
-    expect(container.querySelector('[data-ov-part="size"]')).toHaveAttribute('data-ov-level', 'over');
+    expect(container.querySelector('[data-ov-part="size"]')).toHaveAttribute(
+      'data-ov-level',
+      'over',
+    );
   });
 
   it('says the days the limit keeps as an estimate, with a name for what it is, once the history holds the days a rate is read from', async () => {
     // 400 MiB over 10 days keeps 51.2 of them.
-    const { container } = draw(hostWith({ record: 'all' }), usage({ used: 400 * MIB, connected: { east: NOW - 10 * DAY } }), counts({}));
+    const { container } = draw(
+      hostWith({ record: 'all' }),
+      usage({ used: 400 * MIB, connected: { east: NOW - 10 * DAY } }),
+      counts({}),
+    );
 
     const kept = await waitFor(() => {
       const found = container.querySelector<HTMLElement>('[data-ov-part="kept"]');
@@ -303,7 +476,11 @@ describe('the size of each connection’s history', () => {
   });
 
   it('draws the days of no history that is younger than the least, and only its fill', async () => {
-    const { container } = draw(hostWith({ record: 'all' }), usage({ used: 100 * MIB, connected: { east: NOW - DAY / 2 } }), counts({}));
+    const { container } = draw(
+      hostWith({ record: 'all' }),
+      usage({ used: 100 * MIB, connected: { east: NOW - DAY / 2 } }),
+      counts({}),
+    );
 
     await waitFor(() => {
       expect(container.querySelector('[data-ov-part="size"]')).not.toBeNull();
@@ -312,7 +489,11 @@ describe('the size of each connection’s history', () => {
   });
 
   it('draws the size as a number alone when the host sets no limit, and a dash for a connection it tells no size of: a limit and a size are never made up', async () => {
-    const { container } = draw(hostWith({ record: 'all' }), usage({ used: 400 * MIB, cap: 0, connected: { east: NOW - 10 * DAY } }), counts({}));
+    const { container } = draw(
+      hostWith({ record: 'all' }),
+      usage({ used: 400 * MIB, cap: 0, connected: { east: NOW - 10 * DAY } }),
+      counts({}),
+    );
 
     const size = await waitFor(() => {
       const found = container.querySelector<HTMLElement>('[data-ov-part="size"]');
@@ -322,11 +503,18 @@ describe('the size of each connection’s history', () => {
     expect(size).toHaveTextContent('400 MiB');
     expect(within(size).queryByRole('img')).toBeNull();
     const rows = container.querySelectorAll<HTMLElement>('li');
-    expect(within(rows[2]).getByRole('img', { name: 'Size: Not known' }), 'North is not connected').toBeInTheDocument();
+    expect(
+      within(rows[2]).getByRole('img', { name: 'Size: Not known' }),
+      'North is not connected',
+    ).toBeInTheDocument();
   });
 
   it('draws nothing of the size while the host does not say it, or the whole history is off', async () => {
-    const silent = draw(hostWith({ record: 'all' }), async () => Promise.reject(new Error('UNAVAILABLE')), counts({}));
+    const silent = draw(
+      hostWith({ record: 'all' }),
+      async () => Promise.reject(new Error('UNAVAILABLE')),
+      counts({}),
+    );
     await ready('East');
     await act(async () => undefined);
     expect(silent.container.querySelector('[data-ov-part="size"]')).toBeNull();
@@ -345,24 +533,38 @@ describe('the size of each connection’s history', () => {
 
   it('uses the thresholds it names: near at the share of the limit, and near when the limit would be reached within the days', async () => {
     const limit = 240;
-    const held = (used: number, since: number) => draw(hostWith({ record: 'all' }), usage({ used, cap: limit * MIB, connected: { east: since } }), counts({}));
+    const held = (used: number, since: number) =>
+      draw(
+        hostWith({ record: 'all' }),
+        usage({ used, cap: limit * MIB, connected: { east: since } }),
+        counts({}),
+      );
     // Short of both: 100 MiB over 10 days keeps 24 days, which leaves 14 of them, and the share is well short.
     const by = held(100 * MIB, NOW - 10 * DAY);
     await waitFor(() => {
-      expect(by.container.querySelector('[data-ov-part="size"]')).toHaveAttribute('data-ov-level', 'near');
+      expect(by.container.querySelector('[data-ov-part="size"]')).toHaveAttribute(
+        'data-ov-level',
+        'near',
+      );
     });
     expect(FILLS_WITHIN_DAYS).toBe(14);
     by.unmount();
 
     const share = held(NEAR_LIMIT * limit * MIB, NOW - DAY);
     await waitFor(() => {
-      expect(share.container.querySelector('[data-ov-part="size"]')).toHaveAttribute('data-ov-level', 'near');
+      expect(share.container.querySelector('[data-ov-part="size"]')).toHaveAttribute(
+        'data-ov-level',
+        'near',
+      );
     });
     share.unmount();
 
     const within = held(NEAR_LIMIT * limit * MIB - 1, NOW - DAY);
     await waitFor(() => {
-      expect(within.container.querySelector('[data-ov-part="size"]')).toHaveAttribute('data-ov-level', 'within');
+      expect(within.container.querySelector('[data-ov-part="size"]')).toHaveAttribute(
+        'data-ov-level',
+        'within',
+      );
     });
   });
 });
@@ -381,7 +583,9 @@ describe('what each connection holds', () => {
       expect(container.querySelectorAll('[data-ov-part="figures"]')).toHaveLength(3);
     });
     const rows = container.querySelectorAll<HTMLElement>('li');
-    const [east, west, north] = [...rows].map((row) => row.querySelector<HTMLElement>('[data-ov-part="figures"]'));
+    const [east, west, north] = [...rows].map((row) =>
+      row.querySelector<HTMLElement>('[data-ov-part="figures"]'),
+    );
     expect(within(east!).getByRole('img', { name: /^Resources, 12,480/ })).toBeInTheDocument();
     expect(east).toHaveTextContent('Dec 4, 2026');
     expect(within(west!).getByRole('img', { name: /^Resources, 3,100/ })).toBeInTheDocument();
@@ -391,10 +595,17 @@ describe('what each connection holds', () => {
     expect(within(north!).getByRole('img', { name: 'Since: Not known' })).toBeInTheDocument();
     expect(north).not.toHaveTextContent('0');
     // The bars share one scale: the largest count is the whole bar, and the other is its share of it.
-    const bar = (row: HTMLElement | null | undefined) => row?.querySelector<HTMLElement>('[aria-label^="Resources"] [data-ov-part="part"]');
+    const bar = (row: HTMLElement | null | undefined) =>
+      row?.querySelector<HTMLElement>('[aria-label^="Resources"] [data-ov-part="part"]');
     expect(bar(east)?.style.getPropertyValue('--_size')).toBe('100');
-    expect(Number(bar(west)?.style.getPropertyValue('--_size'))).toBeCloseTo((3_100 / 12_480) * 100, 1);
-    expect(bar(west)?.getAttribute('data-ov-tip'), 'its tip is its share of all that are counted, in a name').toBe('Share 20%');
+    expect(Number(bar(west)?.style.getPropertyValue('--_size'))).toBeCloseTo(
+      (3_100 / 12_480) * 100,
+      1,
+    );
+    expect(
+      bar(west)?.getAttribute('data-ov-tip'),
+      'its tip is its share of all that are counted, in a name',
+    ).toBe('Share 20%');
     expectNoProse(container);
     expectTipsAreNames(container);
   });
@@ -403,13 +614,24 @@ describe('what each connection holds', () => {
     const { container } = draw(
       hostWith({ record: 'all' }),
       usage({ used: 400 * MIB, connected: held }),
-      counts({ east: catalogOf(1_000, { truncated: true }), west: catalogOf(300, { partial: true }) }),
+      counts({
+        east: catalogOf(1_000, { truncated: true }),
+        west: catalogOf(300, { partial: true }),
+      }),
     );
 
     await waitFor(() => {
-      expect(container.querySelector('[data-ov-part="figures"] [role="img"][aria-label^="Resources, 1,000+"]')).not.toBeNull();
+      expect(
+        container.querySelector(
+          '[data-ov-part="figures"] [role="img"][aria-label^="Resources, 1,000+"]',
+        ),
+      ).not.toBeNull();
     });
-    expect(container.querySelector('[data-ov-part="figures"] [role="img"][aria-label^="Resources, 300+"]')).not.toBeNull();
+    expect(
+      container.querySelector(
+        '[data-ov-part="figures"] [role="img"][aria-label^="Resources, 300+"]',
+      ),
+    ).not.toBeNull();
     expect(screen.queryByRole('img', { name: /^Resources, 0/ })).toBeNull();
   });
 
@@ -438,20 +660,33 @@ describe('what each connection holds', () => {
         return () => undefined;
       },
     };
-    render(<GraphHistoryConnections level="h3" settings={hostWith({ record: 'all' }).client} connections={statuses} access={access} resources={resources} now={() => NOW} />);
+    render(
+      <GraphHistoryConnections
+        level="h3"
+        settings={hostWith({ record: 'all' }).client}
+        connections={statuses}
+        access={access}
+        resources={resources}
+        now={() => NOW}
+      />,
+    );
 
     await waitFor(() => {
       expect(resources).toHaveBeenCalledTimes(2);
     });
-    expect(resources.mock.calls.map(([plugin, connection]) => `${plugin}/${connection}`).sort()).toEqual(['acme/east', 'acme/west']);
+    expect(
+      resources.mock.calls.map(([plugin, connection]) => `${plugin}/${connection}`).sort(),
+    ).toEqual(['acme/east', 'acme/west']);
 
     act(() => {
       changed();
     });
     await act(async () => undefined);
     await waitFor(() => {
-      expect(resources.mock.calls.length, 'a status that changed asks the batch again, and a count it holds is not asked for again').toBe(4);
+      expect(
+        resources.mock.calls.length,
+        'a status that changed asks the batch again, and a count it holds is not asked for again',
+      ).toBe(4);
     });
   });
 });
-

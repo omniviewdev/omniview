@@ -245,15 +245,16 @@ func (w *liveWalk) firstHop(ctx context.Context, root graphhistory.Ref) (*graphq
 
 // Linked shares demand and the result reservation across the batch. Check the roots first: a stale
 // or absent root must not cause a listing of its neighbours or spend their scan allowance.
-func (l *GraphLive) Linked(ctx context.Context, request graphquery.LiveRequest, roots []resourcev2.ResourceReference, types []string) (graphquery.Linked, error) {
+func (l *GraphLive) Linked(ctx context.Context, request graphquery.LiveRequest, roots []resourcev2.ResourceReference, types []string) (graphquery.LiveLinked, error) {
+	var none graphquery.LiveLinked
 	w, err := l.newWalk(ctx, request)
 	if err != nil {
-		return graphquery.Linked{}, err
+		return none, err
 	}
 	defer w.close()
 	w.linkedTypes = types
 	if err = w.reserveResult(); err != nil {
-		return graphquery.Linked{}, err
+		return none, err
 	}
 	for i := range roots {
 		a := &roots[i].Address
@@ -261,28 +262,49 @@ func (l *GraphLive) Linked(ctx context.Context, request graphquery.LiveRequest, 
 			continue
 		}
 		if err = w.addTarget(ctx, a.Type, a.Scope, true); err != nil {
-			return graphquery.Linked{}, err
+			return none, err
 		}
 	}
 	if err = w.load(ctx); err != nil {
-		return graphquery.Linked{}, err
+		return none, err
 	}
 	front := make([]liveNode, 0, len(roots))
 	for i := range roots {
 		if w.present(roots[i]) {
 			node, nodeErr := nodeAt(roots[i].Address)
 			if nodeErr != nil {
-				return graphquery.Linked{}, nodeErr
+				return none, nodeErr
 			}
 			front = append(front, node)
+			w.expanded[node.key] = true
+			if w.keyReaders[node.address.Type] != nil {
+				// The hub joins the keys with the types of other connections, whichever types of this one are asked for.
+				w.keyed[node.key] = true
+			}
 		}
 	}
 	if len(front) > 0 {
 		if err = w.expandLevel(ctx, front, true, true); err != nil {
-			return graphquery.Linked{}, err
+			return none, err
 		}
 	}
-	return w.linkedAnswer(ctx, roots)
+	out, rest, err := w.linkedAnswer(ctx, roots)
+	if err != nil {
+		return none, err
+	}
+	return graphquery.LiveLinked{Linked: out, Keys: w.rootKeys(roots), Rest: rest}, nil
+}
+
+// rootKeys is what the walk read of the keys of the roots of a linked read, each by its place among them: the hub joins them with what the live index holds. A walk that was not asked for
+// keys read none.
+func (w *liveWalk) rootKeys(roots []resourcev2.ResourceReference) []graphquery.LiveKeys {
+	var keys []graphquery.LiveKeys
+	for i := range roots {
+		if held := w.keys[refOf(roots[i].Address)]; len(held) > 0 {
+			keys = append(keys, graphquery.LiveKeys{Node: i, Keys: slices.Clone(held)})
+		}
+	}
+	return keys
 }
 
 func (w *liveWalk) expandLevel(ctx context.Context, front []liveNode, down, up bool) error {
@@ -299,30 +321,61 @@ func (w *liveWalk) expandLevel(ctx context.Context, front []liveNode, down, up b
 	return w.load(ctx)
 }
 
-func (w *liveWalk) linkedAnswer(ctx context.Context, roots []resourcev2.ResourceReference) (graphquery.Linked, error) {
+// linkedAnswer lists and counts the neighbours of the roots. The facts of what it lists can take a further round: when a listing changed by then, it chooses again from what that round read, so
+// that an answer never joins a link of one round with a listing of a later one. It ends, since a round follows only a type or a scope that no round has read.
+func (w *liveWalk) linkedAnswer(ctx context.Context, roots []resourcev2.ResourceReference) (graphquery.Linked, []graphquery.LiveRest, error) {
+	for {
+		before := len(w.targets)
+		out, rest, listed, err := w.chooseLinked(ctx, roots)
+		if err != nil {
+			return graphquery.Linked{}, nil, err
+		}
+		if before != len(w.targets) {
+			w.moved = false
+			if err = w.load(ctx); err != nil {
+				return graphquery.Linked{}, nil, err
+			}
+			if w.moved {
+				continue
+			}
+		}
+		out.Coverage.Unread = w.gaps()
+		if err = w.nameLinked(&out, listed); err != nil {
+			return graphquery.Linked{}, nil, err
+		}
+		if err = w.finish(ctx); err != nil {
+			return graphquery.Linked{}, nil, err
+		}
+		return out, rest, nil
+	}
+}
+
+func (w *liveWalk) chooseLinked(ctx context.Context, roots []resourcev2.ResourceReference) (graphquery.Linked, []graphquery.LiveRest, [][]graphhistory.Ref, error) {
 	var out graphquery.Linked
+	var rest []graphquery.LiveRest
 	out.Roots = make([]graphquery.LinkedRoot, len(roots))
 	var cuts liveCauses
 	work := liveCountWork{reached: make(map[graphhistory.Ref]bool, len(roots)), steps: 0, cut: false}
 	for i := range roots {
-		if w.present(roots[i]) {
+		if w.answers(roots[i]) {
 			ref := refOf(roots[i].Address)
 			work.reached[ref] = true
 			w.contributes(ref)
 		}
 	}
-	before := len(w.targets)
 	listed := make([][]graphhistory.Ref, len(roots))
 	for i := range roots {
 		slot := &out.Roots[i]
 		slot.Nodes, slot.Edges = []graphquery.Node{}, []graphquery.Edge{}
-		if !w.present(roots[i]) {
+		if !w.answers(roots[i]) {
 			continue
 		}
 		slot.Found = true
 		root := refOf(roots[i].Address)
+		var uncounted []string
 		count, err := w.eachNeighbour(ctx, root, graphquery.MaxCount, &work, func(step liveStep, sign int) error {
 			if len(slot.Nodes) >= w.request.MaxNodes {
+				uncounted = w.nameUncounted(uncounted, len(slot.Nodes), step.far)
 				return nil
 			}
 			var node graphquery.Node
@@ -333,29 +386,53 @@ func (w *liveWalk) linkedAnswer(ctx context.Context, roots []resourcev2.Resource
 			return w.needFacts(ctx, step.far)
 		})
 		if err != nil {
-			return graphquery.Linked{}, err
+			return graphquery.Linked{}, nil, nil, err
 		}
+		if len(uncounted) > 0 {
+			rest = append(rest, graphquery.LiveRest{Node: i, AddressKeys: uncounted})
+		}
+		count.AtLeast = count.AtLeast || w.keyless[root]
 		slot.Count = count
-		if count.AtLeast {
-			cuts |= liveCutScan
-		}
-		if count.N > len(slot.Nodes) {
-			cuts |= liveCutNodes
-		}
+		cuts |= listCuts(count, len(slot.Nodes))
 	}
-	if before != len(w.targets) {
-		if err := w.load(ctx); err != nil {
-			return graphquery.Linked{}, err
-		}
+	out.Truncation = cuts.truncation()
+	return out, rest, listed, nil
+}
+
+// answers says whether a root of a linked read is there, and was when the read began: what a root that came later holds was not read, and to answer it would say that nothing is linked to it.
+func (w *liveWalk) answers(root resourcev2.ResourceReference) bool {
+	if !w.present(root) {
+		return false
 	}
-	out.Truncation, out.Coverage.Unread = cuts.truncation(), w.gaps()
-	if err := w.nameLinked(&out, listed); err != nil {
-		return graphquery.Linked{}, err
+	observed := w.observed[refOf(root.Address)]
+	return observed != nil && w.expanded[observed.key]
+}
+
+// listCuts says which bounds cut the list of one root that lists so many of what it counted.
+func listCuts(count graphquery.Count, listed int) liveCauses {
+	var cuts liveCauses
+	if count.AtLeast {
+		cuts |= liveCutScan
 	}
-	if err := w.finish(ctx); err != nil {
-		return graphquery.Linked{}, err
+	if count.N > listed {
+		cuts |= liveCutNodes
 	}
-	return out, nil
+	return cuts
+}
+
+// nameUncounted adds to the neighbours of a root that the walk counted and did not list the address key of one more, as [liveWalk.nodeAnswer] names it, for a hub that joins keys: it tells
+// these apart from the far ends that it joins, by their identity and nothing more. One that nothing can name is left out, and the hub then knows the count only as a lower bound.
+func (w *liveWalk) nameUncounted(uncounted []string, listed int, ref graphhistory.Ref) []string {
+	if !w.request.Keys || listed+len(uncounted) >= graphquery.MaxLinkedPerRoot {
+		return uncounted
+	}
+	if observed := w.observed[ref]; observed != nil {
+		return append(uncounted, observed.key)
+	}
+	if named, found := w.nodeOf(ref); found {
+		return append(uncounted, named.key)
+	}
+	return uncounted
 }
 
 // Charge the encoded page and one root at a time. A batch can hold 5,000 projected nodes;

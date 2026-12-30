@@ -320,21 +320,34 @@ func TestOperationKindsBeforeGraphReach(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newAgentFixture(t, false)
-			ctx, principal := admittedAs(t, scope, OperationLinked)
-			_, batch := f.hub.Linked(ctx, principal, LinkedRequest{Target: f.connection(), Roots: f.linkedRoots()[:1], Types: []string{"pods"}})
-			_, single := f.hub.Linked(ctx, principal, LinkedRequest{Target: f.node(), Types: []string{"pods"}})
-			ctx, principal = admittedAs(t, scope, OperationDependents)
-			_, deps := f.hub.Dependents(ctx, principal, DependentsRequest{Target: f.node()})
-			for _, err := range []error{batch, single, deps} {
-				if name == "host" || name == "window" {
-					require.NoError(t, err)
-					continue
-				}
+			everyRead := name == "host" || name == "window"
+			// An agent reads the resources its roots are linked to, through the one tool that declares the operation, and counts no dependents. A plugin and an automation have neither read.
+			readsLinked := everyRead || name == "agent"
+			refused := func(err error, reaches, reads int) {
+				t.Helper()
 				require.Error(t, err)
 				assert.Equal(t, "FORBIDDEN", codeOf(err))
 				assert.Equal(t, resourcev2.NewError("FORBIDDEN", "Graph history is not read by this kind of caller.").Error(), err.Error())
-				assert.Zero(t, f.reaches)
-				assert.Zero(t, f.reader.callCount())
+				assert.Equal(t, reaches, f.reaches, "a refused kind costs the host nothing")
+				assert.Equal(t, reads, f.reader.callCount(), "a refused kind asks the history nothing")
+			}
+			ctx, principal := admittedAs(t, scope, OperationLinked)
+			_, batch := f.hub.Linked(ctx, principal, LinkedRequest{Target: f.connection(), Roots: f.linkedRoots()[:1], Types: []string{"pods"}})
+			_, single := f.hub.Linked(ctx, principal, LinkedRequest{Target: f.node(), Types: []string{"pods"}})
+			for _, err := range []error{batch, single} {
+				if readsLinked {
+					require.NoError(t, err)
+				} else {
+					refused(err, 0, 0)
+				}
+			}
+			reaches, reads := f.reaches, f.reader.callCount()
+			ctx, principal = admittedAs(t, scope, OperationDependents)
+			_, deps := f.hub.Dependents(ctx, principal, DependentsRequest{Target: f.node()})
+			if everyRead {
+				require.NoError(t, deps)
+			} else {
+				refused(deps, reaches, reads)
 			}
 		})
 	}
@@ -615,7 +628,7 @@ func TestAgentActionRunsPageOnlyProvenTargets(t *testing.T) {
 	stamp := f.ref.Clock()
 	digest := strings.Repeat("b", 64)
 	hidden := graphhistory.ActionRun{
-		Environment: f.env, RunID: "private", PluginID: "kubernetes", ActionID: "private-operation", DescriptorDigest: digest, ParamsHash: digest,
+		Environment: f.env, RunID: "private", PluginID: "kubernetes", ActionID: "private-operation", DescriptorDigest: digest,
 		ActorKind: "person", Started: stamp, Finished: stamp, Outcome: "succeeded",
 		Links: []graphhistory.ActionLink{
 			{Node: graphhistory.Ref{Environment: f.env, Type: "secrets", Scope: namespaceDefault, Name: "token"}, Incarnation: "uid-token", Role: graphhistory.ActionRoleTarget},
@@ -664,7 +677,7 @@ func TestAgentRollbackCannotNameAnAffectedOnlyOriginal(t *testing.T) {
 	}
 	stamp := f.ref.Clock()
 	run := graphhistory.ActionRun{
-		Environment: f.env, RunID: "hidden", PluginID: "kubernetes", ActionID: "original", DescriptorDigest: digest, ParamsHash: digest,
+		Environment: f.env, RunID: "hidden", PluginID: "kubernetes", ActionID: "original", DescriptorDigest: digest,
 		ActorKind: "person", Outcome: "succeeded", Started: stamp, Finished: stamp, Links: []graphhistory.ActionLink{secret, receipt},
 	}
 	require.NoError(t, f.ref.RecordActionRun(f.ctx, run))
@@ -696,15 +709,13 @@ func TestActionRunsShowTheSessionOnlyToACallerThatIsShownThem(t *testing.T) {
 
 	require.Len(t, full.Runs, 1)
 	assert.Equal(t, "a1b2c3d4", full.Runs[0].SessionLabel)
-	assert.Equal(t, strings.Repeat("a", 64), full.Runs[0].ParamsHash)
 	require.Len(t, trimmed.Runs, 1)
 	assert.Empty(t, trimmed.Runs[0].SessionLabel)
-	assert.Empty(t, trimmed.Runs[0].ParamsHash)
 	assert.NotEqual(t, full.Runs[0].RunID, trimmed.Runs[0].RunID, "nor the identifier of the record the host keeps of the run, which says which session made it")
 	assert.True(t, trimmed.Trimmed)
 	assert.False(t, full.Trimmed)
 	trimmed.Trimmed = false
-	trimmed.Runs[0].RunID, trimmed.Runs[0].SessionLabel, trimmed.Runs[0].ParamsHash = full.Runs[0].RunID, full.Runs[0].SessionLabel, full.Runs[0].ParamsHash
+	trimmed.Runs[0].RunID, trimmed.Runs[0].SessionLabel = full.Runs[0].RunID, full.Runs[0].SessionLabel
 	assert.Equal(t, full, trimmed, "the same runs, and nothing else differs")
 }
 
@@ -733,8 +744,8 @@ func TestRunOriginOnTheJournalAndBothViewsOfARollback(t *testing.T) {
 	stamp := f.ref.Clock()
 	require.NoError(t, f.ref.RecordActionRun(f.ctx, graphhistory.ActionRun{
 		Environment: f.env, RunID: "rollback-1", PluginID: request.Target.PluginID, ActionID: "undo",
-		DescriptorDigest: strings.Repeat("c", 64), ParamsHash: strings.Repeat("d", 64),
-		ActorKind: "automation", SessionLabel: "grant-00", Origin: &origin, Outcome: "succeeded",
+		DescriptorDigest: strings.Repeat("c", 64),
+		ActorKind:        "automation", SessionLabel: "grant-00", Origin: &origin, Outcome: "succeeded",
 		Started: stamp, Finished: stamp, Links: []graphhistory.ActionLink{link},
 	}))
 	journal, err := f.ref.ActionRuns(f.ctx, query)

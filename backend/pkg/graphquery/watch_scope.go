@@ -81,6 +81,70 @@ func scopeWithin(scope resourcev2.QueryScope, key string) bool {
 	return true
 }
 
+// recordedScope checks a single selection, not the union of all selections used by
+// the wake index. A named tuple must have a listing on this connection, even when
+// another connection reads the same environment. An empty type asks for any type.
+func recordedScope(reach access.Reach, key access.Key, typ string, scope resourcev2.QueryScope) bool {
+	if typ != "" && len(scope) == 0 {
+		return reach.Observes(key, typ)
+	}
+	listed := reach.Narrow(func(from access.Key, kind, _ string) bool {
+		return from == key && (typ == "" || typ == kind)
+	}).Allow()
+	if len(listed) == 0 {
+		return false
+	}
+	if len(scope) == 0 || slices.ContainsFunc(listed, func(p graphhistory.Population) bool { return p.Scope == "" }) {
+		return true
+	}
+	// Count the requested combinations without expanding a Cartesian product.
+	// At most len(listed) distinct tuples could have been recorded.
+	count := 1
+	for _, c := range scope {
+		if c.Match == resourcev2.ScopeOneOf {
+			if len(*c.Values) == 0 || len(*c.Values) > len(listed)/count {
+				return false
+			}
+			count *= len(*c.Values)
+		}
+	}
+	if count == 1 {
+		return slices.ContainsFunc(listed, func(p graphhistory.Population) bool { return scopeWithin(scope, p.Scope) })
+	}
+	seen := make([]bool, count)
+	for _, p := range listed {
+		if index, ok := scopeTuple(scope, p.Scope); ok {
+			seen[index] = true
+		}
+	}
+	return !slices.Contains(seen, false)
+}
+
+// scopeTuple numbers combinations of the dimensions selected by value. Additional
+// dimensions cannot make two listings of the same combination count twice.
+func scopeTuple(scope resourcev2.QueryScope, key string) (int, bool) {
+	entries, err := graphhistory.ParseScopeKey(key)
+	if err != nil {
+		return 0, false
+	}
+	index := 0
+	for _, c := range scope {
+		if c.Match == resourcev2.ScopeAny {
+			continue
+		}
+		i := slices.IndexFunc(entries, func(e graphhistory.ScopeEntry) bool { return e.Dimension == c.Dimension })
+		if i < 0 {
+			return 0, false
+		}
+		value := slices.Index(*c.Values, entries[i].Value)
+		if value < 0 {
+			return 0, false
+		}
+		index = index*len(*c.Values) + value
+	}
+	return index, true
+}
+
 // narrowed gives the reach of a watch of the changes: the reach, narrowed to the scopes that the changes follow.
 func (c *WatchChanges) narrowed(reach access.Reach) (access.Reach, error) {
 	var unsupported bool

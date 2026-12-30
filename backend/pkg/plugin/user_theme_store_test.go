@@ -39,7 +39,7 @@ func TestUserThemesPersistCRUDAndRejectStaleClients(t *testing.T) {
 		if event == EventThemesChanged {
 			require.Equal(t, []any{"user"}, data)
 			// Event consumers can read the newly committed snapshot immediately.
-			snapshot := service.ListThemeFamilies()
+			snapshot := service.ListThemeFamilies(t.Context())
 			if len(snapshot.Owners) == 0 {
 				events = append(events, "deleted")
 			} else {
@@ -97,7 +97,7 @@ func TestUserThemesPersistCRUDAndRejectStaleClients(t *testing.T) {
 	final := newTestManager(t)
 	final.stateRoot = pm.stateRoot
 	service = userTestService(t, final)
-	require.Empty(t, service.ListThemeFamilies().Owners)
+	require.Empty(t, service.ListThemeFamilies(t.Context()).Owners)
 }
 
 func TestUserThemesImportOnlyCanonicalBoundedOrdinaryFiles(t *testing.T) {
@@ -236,7 +236,7 @@ func TestUserThemeCatalogKeepsPluginNamedUserSeparate(t *testing.T) {
 	personal := userTestFamily("studio", "My Studio", "theme:plugin:user/studio/night", "#6F91B6")
 	record, err := service.SaveUserTheme(t.Context(), personal, "")
 	require.NoError(t, err)
-	snapshot := service.ListThemeFamilies()
+	snapshot := service.ListThemeFamilies(t.Context())
 	require.Len(t, snapshot.Owners, 2)
 	require.Empty(t, snapshot.Owners[0].OwnerKind)
 	require.Contains(t, snapshot.Owners[0].VariantLifetimes, "plugin:user/studio/night")
@@ -244,7 +244,7 @@ func TestUserThemeCatalogKeepsPluginNamedUserSeparate(t *testing.T) {
 	require.Equal(t, "user", snapshot.Owners[1].OwnerKind)
 	require.Contains(t, snapshot.Owners[1].VariantLifetimes, userTestThemeID)
 	require.NoError(t, service.DeleteUserTheme(t.Context(), "studio", record.Revision))
-	require.Equal(t, snapshot.Owners[:1], service.ListThemeFamilies().Owners)
+	require.Equal(t, snapshot.Owners[:1], service.ListThemeFamilies(t.Context()).Owners)
 	installed, err := pm.pluginsRoot.ReadFile(filepath.Join("user", "themes", "studio.theme.json"))
 	require.NoError(t, err)
 	require.Equal(t, source, string(installed))

@@ -1,0 +1,47 @@
+@layer ov.shell {
+  /* The letters of the ground on a fill of the text: light with dark letters in a dark theme, the reverse in a light one. Yellow and red stay the words of trouble. */
+  .plate {
+    display: inline-block;
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    block-size: 13px;
+    max-inline-size: min(calc(120px * var(--ov-text-scale)), 100%);
+    padding-inline: var(--ov-spacing-4);
+    border: 1px solid var(--ov-fg-muted);
+    border-radius: var(--ov-radius-mark);
+    overflow: hidden;
+    color: var(--ov-fg);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- a word in capitals beside a name of 12 px: at the scale's 12 it reads louder than the name */
+    font-size: calc(9px * var(--ov-text-scale));
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the letters of a plate of 13 px */
+    font-weight: 700;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the letters of a plate of 13 px */
+    letter-spacing: 0.06em;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the letters of a plate of 13 px */
+    line-height: 11px;
+    text-overflow: ellipsis;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .plate[data-production] {
+    border-color: var(--ov-fg);
+    background-color: var(--ov-fg);
+    color: var(--ov-surface-content-cover);
+  }
+
+  .words {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--ov-spacing-4);
+    min-inline-size: 0;
+  }
+
+  .doubt {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-weight: 400;
+    line-height: var(--ov-lh-16);
+  }
+}

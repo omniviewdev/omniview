@@ -10,13 +10,22 @@ import { Create as $Create } from "@wailsio/runtime";
 import * as json$0 from "../../../../../../encoding/json/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as apperror$0 from "../apperror/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as derived$0 from "../derived/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as organization$0 from "../organization/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as resourcecatalog$0 from "../resourcecatalog/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as resourcev2$0 from "../../../../plugin-sdk/pkg/resource/v2/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as severity$0 from "../../../../plugin-sdk/pkg/severity/models.js";
 
 /**
  * Batch carries each view's events in order. A page receives only an empty notice. Its private pull reply also carries the next cursor per view.
@@ -45,6 +54,61 @@ export class Batch {
             $$parsedSource["cursors"] = $$createField1_0($$parsedSource["cursors"]);
         }
         return new Batch($$parsedSource as Partial<Batch>);
+    }
+}
+
+/**
+ * CountReason says why a type has no number.
+ */
+export enum CountReason {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The reasons. They are declared together, in one block of one file.
+     *
+     * CountLoading means that the resources are being read, or are about to be: the number follows by itself.
+     */
+    CountLoading = "loading",
+
+    /**
+     * CountNoAccess means that the reader may not list the type.
+     */
+    CountNoAccess = "noAccess",
+
+    /**
+     * CountUnavailable means that the connection does not serve the type, or could not count it.
+     */
+    CountUnavailable = "unavailable",
+};
+
+/**
+ * CountsPayload is what the counts arm tells a window: one row for each type that the binding names, in the order of the binding.
+ */
+export class CountsPayload {
+    "rows": TypeCount[];
+
+    /** Creates a new CountsPayload instance. */
+    constructor($$source: Partial<CountsPayload> = {}) {
+        if (!("rows" in $$source)) {
+            this["rows"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CountsPayload instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CountsPayload {
+        const $$createField0_0 = $$createType4;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("rows" in $$parsedSource) {
+            $$parsedSource["rows"] = $$createField0_0($$parsedSource["rows"]);
+        }
+        return new CountsPayload($$parsedSource as Partial<CountsPayload>);
     }
 }
 
@@ -106,6 +170,16 @@ export enum DataOwner {
      * OwnerGraph is the graph hub.
      */
     OwnerGraph = "graph",
+
+    /**
+     * OwnerProblems is the list of problems.
+     */
+    OwnerProblems = "problems",
+
+    /**
+     * OwnerOrganization is what the host keeps of the connections as a person organized them.
+     */
+    OwnerOrganization = "organization",
 };
 
 /**
@@ -139,6 +213,12 @@ export class DataState {
     "asOf"?: string;
 
     /**
+     * HeldCoverage says, of the answer that AsOf dates, how much of it there was when the owner confirmed it, where Coverage no longer says it: in a state that
+     * holds the answer over while it is read again or its owner is away. It is complete or partial, and left out where that was not known.
+     */
+    "heldCoverage"?: Coverage;
+
+    /**
      * Source says which owner answers the binding, and under which key.
      */
     "source": StateSource;
@@ -170,14 +250,14 @@ export class DataState {
      * Creates a new DataState instance from a string or object.
      */
     static createFrom($$source: any = {}): DataState {
-        const $$createField5_0 = $$createType3;
         const $$createField6_0 = $$createType5;
+        const $$createField7_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("source" in $$parsedSource) {
-            $$parsedSource["source"] = $$createField5_0($$parsedSource["source"]);
+            $$parsedSource["source"] = $$createField6_0($$parsedSource["source"]);
         }
         if ("error" in $$parsedSource) {
-            $$parsedSource["error"] = $$createField6_0($$parsedSource["error"]);
+            $$parsedSource["error"] = $$createField7_0($$parsedSource["error"]);
         }
         return new DataState($$parsedSource as Partial<DataState>);
     }
@@ -185,7 +265,7 @@ export class DataState {
 
 /**
  * Event is what a window is told of one view. The resource fields are the events of a view of a source session; an arm that is not a source session fills the payload that is its own
- * (Graph, Read, Schema), and every arm may carry its DataState. An event holds one view's, in the order of its Sequence; the window tells the views apart by ViewID.
+ * (Graph, Read, Schema, Counts, Problems), and every arm may carry its DataState. An event holds one view's, in the order of its Sequence; the window tells the views apart by ViewID.
  */
 export class Event {
     "viewId": string;
@@ -216,11 +296,27 @@ export class Event {
     "viewSyncFailed"?: boolean;
 
     /**
-     * Graph, Read and Schema are the payloads of the graph, read and schema arms. No arm fills one yet: each lands with its arm, with the fields that arm tells.
+     * Graph, Read, Schema, Counts, Problems and Organization are the payloads of the graph, read, schema, counts, problems and organization arms.
      */
     "graph"?: GraphPayload | null;
     "read"?: ReadPayload | null;
     "schema"?: SchemaPayload | null;
+    "counts"?: CountsPayload | null;
+
+    /**
+     * Problems is the answer of a problems binding.
+     */
+    "problems"?: ProblemsPayload | null;
+
+    /**
+     * Organization is the answer of an organization binding.
+     */
+    "organization"?: OrganizationPayload | null;
+
+    /**
+     * Union says how the connections of a union binding stand.
+     */
+    "union"?: UnionPayload | null;
 
     /**
      * State is the one state of the binding that the event is of (DataState).
@@ -249,17 +345,21 @@ export class Event {
      * Creates a new Event instance from a string or object.
      */
     static createFrom($$source: any = {}): Event {
-        const $$createField4_0 = $$createType7;
-        const $$createField5_0 = $$createType7;
-        const $$createField6_0 = $$createType9;
-        const $$createField7_0 = $$createType11;
-        const $$createField8_0 = $$createType13;
-        const $$createField9_0 = $$createType15;
-        const $$createField11_0 = $$createType16;
-        const $$createField13_0 = $$createType18;
-        const $$createField14_0 = $$createType20;
-        const $$createField15_0 = $$createType22;
-        const $$createField16_0 = $$createType24;
+        const $$createField4_0 = $$createType9;
+        const $$createField5_0 = $$createType9;
+        const $$createField6_0 = $$createType11;
+        const $$createField7_0 = $$createType13;
+        const $$createField8_0 = $$createType15;
+        const $$createField9_0 = $$createType17;
+        const $$createField11_0 = $$createType18;
+        const $$createField13_0 = $$createType20;
+        const $$createField14_0 = $$createType22;
+        const $$createField15_0 = $$createType24;
+        const $$createField16_0 = $$createType26;
+        const $$createField17_0 = $$createType28;
+        const $$createField18_0 = $$createType30;
+        const $$createField19_0 = $$createType32;
+        const $$createField20_0 = $$createType34;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("records" in $$parsedSource) {
             $$parsedSource["records"] = $$createField4_0($$parsedSource["records"]);
@@ -291,8 +391,20 @@ export class Event {
         if ("schema" in $$parsedSource) {
             $$parsedSource["schema"] = $$createField15_0($$parsedSource["schema"]);
         }
+        if ("counts" in $$parsedSource) {
+            $$parsedSource["counts"] = $$createField16_0($$parsedSource["counts"]);
+        }
+        if ("problems" in $$parsedSource) {
+            $$parsedSource["problems"] = $$createField17_0($$parsedSource["problems"]);
+        }
+        if ("organization" in $$parsedSource) {
+            $$parsedSource["organization"] = $$createField18_0($$parsedSource["organization"]);
+        }
+        if ("union" in $$parsedSource) {
+            $$parsedSource["union"] = $$createField19_0($$parsedSource["union"]);
+        }
         if ("state" in $$parsedSource) {
-            $$parsedSource["state"] = $$createField16_0($$parsedSource["state"]);
+            $$parsedSource["state"] = $$createField20_0($$parsedSource["state"]);
         }
         return new Event($$parsedSource as Partial<Event>);
     }
@@ -320,7 +432,8 @@ export enum Freshness {
     FreshnessStale = "stale",
 
     /**
-     * FreshnessPaused means the reader's panel has been hidden past the hidden pause, and the reader is told no changes until it is shown.
+     * FreshnessPaused means the reader's panel has been hidden past the hidden pause, and the reader is told no changes until it is shown. The host closes the view of a panel that stays hidden
+     * ([HiddenPause]), so no arm tells it of a reader that is open: the word is the plan's, and is kept for a reader that holds its view while its panel is hidden.
      */
     FreshnessPaused = "paused",
 };
@@ -366,62 +479,6 @@ export class GraphPayload {
 }
 
 /**
- * HostRecord is a record as the host hands it out: one resource, as a source session, a get or a query gave it, with the route it was read through. These host envelopes add
- * acquisition membership, never a second resource identity. Source cursors remain native cursors, not host query continuations. Visuals are the resource's non-default visual
- * bindings when it is emitted. The plugin's derived facts stay off the envelope (up to 512 KiB of release membership a window never reads): windows get visuals, and the facts that a
- * reader's projection names when a view tells it the record ([ViewRecord]); backend consumers describe the record through the derived store with PluginFacts.
- */
-export class HostRecord {
-    "key": string;
-    "addressKey": string;
-    "targetId": string;
-    "record": resourcev2$0.Record;
-    "route": resourcev2$0.AccessRoute;
-    "visuals"?: derived$0.Visuals | null;
-
-    /** Creates a new HostRecord instance. */
-    constructor($$source: Partial<HostRecord> = {}) {
-        if (!("key" in $$source)) {
-            this["key"] = "";
-        }
-        if (!("addressKey" in $$source)) {
-            this["addressKey"] = "";
-        }
-        if (!("targetId" in $$source)) {
-            this["targetId"] = "";
-        }
-        if (!("record" in $$source)) {
-            this["record"] = (new resourcev2$0.Record());
-        }
-        if (!("route" in $$source)) {
-            this["route"] = (new resourcev2$0.AccessRoute());
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new HostRecord instance from a string or object.
-     */
-    static createFrom($$source: any = {}): HostRecord {
-        const $$createField3_0 = $$createType25;
-        const $$createField4_0 = $$createType14;
-        const $$createField5_0 = $$createType27;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("record" in $$parsedSource) {
-            $$parsedSource["record"] = $$createField3_0($$parsedSource["record"]);
-        }
-        if ("route" in $$parsedSource) {
-            $$parsedSource["route"] = $$createField4_0($$parsedSource["route"]);
-        }
-        if ("visuals" in $$parsedSource) {
-            $$parsedSource["visuals"] = $$createField5_0($$parsedSource["visuals"]);
-        }
-        return new HostRecord($$parsedSource as Partial<HostRecord>);
-    }
-}
-
-/**
  * HostRecordRemoval names a row that a view no longer holds.
  */
 export class HostRecordRemoval {
@@ -462,11 +519,19 @@ export class HostSourceStatus {
     "error"?: resourcev2$0.ResourceOperationError | null;
 
     /**
-     * Degraded says that the window of a view is told the view's events later than it would be: the window is over its budget for bytes, and the host holds events back and tells them in
-     * larger batches further apart (budget.go). It is set on the status that a view tells its own window and on no other. The status of a session, which every window hears of
-     * (HostSourceStateEvent, HostSourceStates), never has it: what the budget of one window says is not for another.
+     * Degraded says that the rows of a view that follows its source are not kept current now. The window is over its budget for bytes, and the host holds events back and tells them in
+     * larger batches further apart (budget.go); or the server behind the source has stopped answering the checks of its connection, and the source has not said so. It is set on the status
+     * that a view tells its own window and on no other. The status of a session, which every window hears of (HostSourceStateEvent, HostSourceStates), never has it: what the budget of one
+     * window says is not for another.
      */
     "degraded"?: boolean;
+
+    /**
+     * Answers is the mark of the last refresh of the view's reader that this status answers (Service.Refresh): it is set on a verdict (following, finished, failed) that a view tells
+     * after the host has taken the refresh, and on no earlier one. A reader that waits for the answer of its refresh waits for a status that carries its mark or a later one.
+     * Like Degraded, only the status a view is told carries it; the status of a session never does.
+     */
+    "answers"?: number;
 
     /** Creates a new HostSourceStatus instance. */
     constructor($$source: Partial<HostSourceStatus> = {}) {
@@ -487,9 +552,9 @@ export class HostSourceStatus {
      * Creates a new HostSourceStatus instance from a string or object.
      */
     static createFrom($$source: any = {}): HostSourceStatus {
-        const $$createField3_0 = $$createType29;
-        const $$createField4_0 = $$createType30;
-        const $$createField5_0 = $$createType32;
+        const $$createField3_0 = $$createType36;
+        const $$createField4_0 = $$createType37;
+        const $$createField5_0 = $$createType39;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField3_0($$parsedSource["coverage"]);
@@ -505,7 +570,8 @@ export class HostSourceStatus {
 }
 
 /**
- * HostSourceViewReset says why a view is to be built again, or that it was closed.
+ * HostSourceViewReset says why a view is to be built again, or that it was closed. The reason "revoked" says that what a lent view told is no longer lent: its reader forgets it, and the event's
+ * state says why.
  */
 export class HostSourceViewReset {
     "reason": string;
@@ -554,8 +620,12 @@ export class OpenRequest {
     "projection"?: string;
 
     /**
-     * TargetID is the label that the records of the view are keyed by, for a reader that already holds a resolved target and gives the same label to its other calls: the runtime's useResources
-     * does. Empty lets the host make one. The view tells the label back ([Opened]), so a reader that gives none still knows it.
+     * Document names the document of the window that asks: a window that reloads is another document under the same owner, and an arm that holds views retires those of the document before.
+     */
+    "document"?: string;
+
+    /**
+     * TargetID is the label that the records of the view are keyed by, for a reader that already holds a resolved target and gives the same label to its other calls. Empty lets the host make one. The view tells the label back ([Opened]), so a reader that gives none still knows it.
      */
     "targetId"?: string;
 
@@ -565,6 +635,12 @@ export class OpenRequest {
      */
     "expectedProvider"?: string | null;
     "expectedAuthority"?: string | null;
+
+    /**
+     * Contributor names the plugin that reads what another plugin lends it, where the window opens the view for a contribution to that plugin's page. Empty is the reader's own binding.
+     * Only a list and an object are lent. The window says who the contributor is, as it says the plugin of a binding: it is what the lending is asked about, and no proof.
+     */
+    "contributor"?: string;
 
     /** Creates a new OpenRequest instance. */
     constructor($$source: Partial<OpenRequest> = {}) {
@@ -599,7 +675,7 @@ export class Opened {
     "mode": string;
 
     /**
-     * PullCursor is private to the opener. It is the right to read the view's events from a page of a browser, which the host cannot address, and it is never part of an event.
+     * PullCursor is private to the opener. It is the right to read the view's events from a page of a browser, which the host cannot address, and no event of the view itself holds it. A list of several connections (KindUnion) tells the views of its connections in its own events, which only its window can read.
      */
     "pullCursor": string;
 
@@ -639,12 +715,148 @@ export class Opened {
      * Creates a new Opened instance from a string or object.
      */
     static createFrom($$source: any = {}): Opened {
-        const $$createField3_0 = $$createType33;
+        const $$createField3_0 = $$createType40;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField3_0($$parsedSource["target"]);
         }
         return new Opened($$parsedSource as Partial<Opened>);
+    }
+}
+
+/**
+ * OrganizationPayload is what the organization arm tells a window: a page of Home, or the card of a connection or of a folder.
+ */
+export class OrganizationPayload {
+    "version": organization$0.Version;
+
+    /**
+     * Pages is how many there are.
+     */
+    "pages": number;
+    "rows": organization$0.Row[];
+    "asks": organization$0.Ask[];
+    "favourites": organization$0.Shelf;
+    "folders": organization$0.Folder[];
+    "loose": organization$0.Shelf;
+    "by": organization$0.By;
+
+    /**
+     * Look is what of it a person chose.
+     */
+    "look": organization$0.Look;
+    "recents": organization$0.Shelf;
+    "apps": organization$0.App[];
+    "unread": organization$0.Unread[];
+    "keepers"?: string[];
+    "last"?: organization$0.Last | null;
+    "card"?: organization$0.Card | null;
+    "folder"?: organization$0.FolderCard | null;
+
+    /** Creates a new OrganizationPayload instance. */
+    constructor($$source: Partial<OrganizationPayload> = {}) {
+        if (!("version" in $$source)) {
+            this["version"] = (new organization$0.Version());
+        }
+        if (!("pages" in $$source)) {
+            this["pages"] = 0;
+        }
+        if (!("rows" in $$source)) {
+            this["rows"] = [];
+        }
+        if (!("asks" in $$source)) {
+            this["asks"] = [];
+        }
+        if (!("favourites" in $$source)) {
+            this["favourites"] = (new organization$0.Shelf());
+        }
+        if (!("folders" in $$source)) {
+            this["folders"] = [];
+        }
+        if (!("loose" in $$source)) {
+            this["loose"] = (new organization$0.Shelf());
+        }
+        if (!("by" in $$source)) {
+            this["by"] = organization$0.By.$zero;
+        }
+        if (!("look" in $$source)) {
+            this["look"] = (new organization$0.Look());
+        }
+        if (!("recents" in $$source)) {
+            this["recents"] = (new organization$0.Shelf());
+        }
+        if (!("apps" in $$source)) {
+            this["apps"] = [];
+        }
+        if (!("unread" in $$source)) {
+            this["unread"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new OrganizationPayload instance from a string or object.
+     */
+    static createFrom($$source: any = {}): OrganizationPayload {
+        const $$createField0_0 = $$createType41;
+        const $$createField2_0 = $$createType43;
+        const $$createField3_0 = $$createType45;
+        const $$createField4_0 = $$createType46;
+        const $$createField5_0 = $$createType48;
+        const $$createField6_0 = $$createType46;
+        const $$createField8_0 = $$createType49;
+        const $$createField9_0 = $$createType46;
+        const $$createField10_0 = $$createType51;
+        const $$createField11_0 = $$createType53;
+        const $$createField12_0 = $$createType18;
+        const $$createField13_0 = $$createType55;
+        const $$createField14_0 = $$createType57;
+        const $$createField15_0 = $$createType59;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("version" in $$parsedSource) {
+            $$parsedSource["version"] = $$createField0_0($$parsedSource["version"]);
+        }
+        if ("rows" in $$parsedSource) {
+            $$parsedSource["rows"] = $$createField2_0($$parsedSource["rows"]);
+        }
+        if ("asks" in $$parsedSource) {
+            $$parsedSource["asks"] = $$createField3_0($$parsedSource["asks"]);
+        }
+        if ("favourites" in $$parsedSource) {
+            $$parsedSource["favourites"] = $$createField4_0($$parsedSource["favourites"]);
+        }
+        if ("folders" in $$parsedSource) {
+            $$parsedSource["folders"] = $$createField5_0($$parsedSource["folders"]);
+        }
+        if ("loose" in $$parsedSource) {
+            $$parsedSource["loose"] = $$createField6_0($$parsedSource["loose"]);
+        }
+        if ("look" in $$parsedSource) {
+            $$parsedSource["look"] = $$createField8_0($$parsedSource["look"]);
+        }
+        if ("recents" in $$parsedSource) {
+            $$parsedSource["recents"] = $$createField9_0($$parsedSource["recents"]);
+        }
+        if ("apps" in $$parsedSource) {
+            $$parsedSource["apps"] = $$createField10_0($$parsedSource["apps"]);
+        }
+        if ("unread" in $$parsedSource) {
+            $$parsedSource["unread"] = $$createField11_0($$parsedSource["unread"]);
+        }
+        if ("keepers" in $$parsedSource) {
+            $$parsedSource["keepers"] = $$createField12_0($$parsedSource["keepers"]);
+        }
+        if ("last" in $$parsedSource) {
+            $$parsedSource["last"] = $$createField13_0($$parsedSource["last"]);
+        }
+        if ("card" in $$parsedSource) {
+            $$parsedSource["card"] = $$createField14_0($$parsedSource["card"]);
+        }
+        if ("folder" in $$parsedSource) {
+            $$parsedSource["folder"] = $$createField15_0($$parsedSource["folder"]);
+        }
+        return new OrganizationPayload($$parsedSource as Partial<OrganizationPayload>);
     }
 }
 
@@ -701,6 +913,224 @@ export enum Phase {
 };
 
 /**
+ * PlainRecord is a record of a resource as a window is told it. It is a [resourcev2.Record] whose body is the JSON that the body is, and not the tagged tree of a [resourcev2.Value],
+ * which names the kind of each value and is more than twice as long.
+ * 
+ * JSON says less than a Value does: it has one kind of number, and no timestamps. BodyKinds says what the body's JSON does not, so the two together are the exact body, and the runtime's
+ * exactBody gives the Value back. It has the shape of the body, with the members that lead to such a value and no others, a member of a list under its index; and in the place of the value
+ * it has the name of its kind. A body whose values are all what their JSON says has none, and most have none. These are told:
+ * 
+ *   - a whole number that a JavaScript number cannot hold. Its JSON is a string of its digits, so that nothing reads a rounded number;
+ *   - a whole number of the kind uint64, which is an int64 otherwise;
+ *   - a double that is a whole number;
+ *   - a timestamp, whose JSON is its text.
+ */
+export class PlainRecord {
+    "reference": resourcev2$0.ResourceReference;
+    "body": json$0.RawMessage;
+    "bodyKinds"?: json$0.RawMessage;
+    "representation": resourcev2$0.Representation;
+    "coverage": resourcev2$0.Coverage;
+    "sourceRevision"?: string | null;
+
+    /** Creates a new PlainRecord instance. */
+    constructor($$source: Partial<PlainRecord> = {}) {
+        if (!("reference" in $$source)) {
+            this["reference"] = (new resourcev2$0.ResourceReference());
+        }
+        if (!("body" in $$source)) {
+            this["body"] = null;
+        }
+        if (!("representation" in $$source)) {
+            this["representation"] = (new resourcev2$0.Representation());
+        }
+        if (!("coverage" in $$source)) {
+            this["coverage"] = null;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PlainRecord instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PlainRecord {
+        const $$createField0_0 = $$createType60;
+        const $$createField3_0 = $$createType61;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("reference" in $$parsedSource) {
+            $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
+        }
+        if ("representation" in $$parsedSource) {
+            $$parsedSource["representation"] = $$createField3_0($$parsedSource["representation"]);
+        }
+        return new PlainRecord($$parsedSource as Partial<PlainRecord>);
+    }
+}
+
+/**
+ * ProblemRow is one problem. Every text of it is drawn as text. It holds no evidence.
+ */
+export class ProblemRow {
+    "id": string;
+    "source": string;
+    "severity": severity$0.Severity;
+    "category"?: string;
+    "class"?: string;
+    "label"?: string;
+    "title": string;
+    "sourceName"?: string;
+
+    /**
+     * TargetName and ConnectionName are what a person reads of what the row is about.
+     */
+    "targetName"?: string;
+    "connectionName"?: string;
+    "subject": ProblemSubject;
+
+    /**
+     * State is open, suppressed, snoozed or resolving. Stale says that it is not confirmed, and Unknown that it could not be evaluated.
+     */
+    "state": string;
+    "stale"?: boolean;
+    "unknown"?: boolean;
+    "firstSeen": string;
+    "lastSeen": string;
+    "count": number;
+
+    /** Creates a new ProblemRow instance. */
+    constructor($$source: Partial<ProblemRow> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("source" in $$source)) {
+            this["source"] = "";
+        }
+        if (!("severity" in $$source)) {
+            this["severity"] = severity$0.Severity.$zero;
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("subject" in $$source)) {
+            this["subject"] = (new ProblemSubject());
+        }
+        if (!("state" in $$source)) {
+            this["state"] = "";
+        }
+        if (!("firstSeen" in $$source)) {
+            this["firstSeen"] = "0001-01-01T00:00:00.000Z";
+        }
+        if (!("lastSeen" in $$source)) {
+            this["lastSeen"] = "0001-01-01T00:00:00.000Z";
+        }
+        if (!("count" in $$source)) {
+            this["count"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ProblemRow instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ProblemRow {
+        const $$createField10_0 = $$createType62;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("subject" in $$parsedSource) {
+            $$parsedSource["subject"] = $$createField10_0($$parsedSource["subject"]);
+        }
+        return new ProblemRow($$parsedSource as Partial<ProblemRow>);
+    }
+}
+
+/**
+ * ProblemSubject is what a problem is about: a plugin, a connection, a page of the host or a resource.
+ */
+export class ProblemSubject {
+    "kind"?: string;
+    "plugin"?: string;
+    "connection"?: string;
+    "page"?: string;
+    "reference"?: resourcev2$0.ResourceReference | null;
+    "addressKey"?: string;
+    "part"?: resourcev2$0.Part | null;
+
+    /** Creates a new ProblemSubject instance. */
+    constructor($$source: Partial<ProblemSubject> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ProblemSubject instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ProblemSubject {
+        const $$createField4_0 = $$createType63;
+        const $$createField6_0 = $$createType65;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("reference" in $$parsedSource) {
+            $$parsedSource["reference"] = $$createField4_0($$parsedSource["reference"]);
+        }
+        if ("part" in $$parsedSource) {
+            $$parsedSource["part"] = $$createField6_0($$parsedSource["part"]);
+        }
+        return new ProblemSubject($$parsedSource as Partial<ProblemSubject>);
+    }
+}
+
+/**
+ * ProblemsPayload is what the problems arm tells a window.
+ */
+export class ProblemsPayload {
+    /**
+     * Rows are the problems that the search answers first, in the order of the list: those that are confirmed, then those that are not.
+     */
+    "rows": ProblemRow[];
+
+    /**
+     * Total is how many confirmed problems the search matches, and Unsure how many that are not confirmed, listed or not.
+     */
+    "total": number;
+    "unsure": number;
+
+    /**
+     * LeftOut is how many problems the list had no room for, Unread how many connections are not read (not connected, their checks off, or not seen since a
+     * time), whatever the filter narrows to, and Checking says that the list may lack what the checks first find of a connection. None of them reads as healthy.
+     */
+    "leftOut"?: number;
+    "unread"?: number;
+    "checking"?: boolean;
+
+    /** Creates a new ProblemsPayload instance. */
+    constructor($$source: Partial<ProblemsPayload> = {}) {
+        if (!("rows" in $$source)) {
+            this["rows"] = [];
+        }
+        if (!("total" in $$source)) {
+            this["total"] = 0;
+        }
+        if (!("unsure" in $$source)) {
+            this["unsure"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ProblemsPayload instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ProblemsPayload {
+        const $$createField0_0 = $$createType67;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("rows" in $$parsedSource) {
+            $$parsedSource["rows"] = $$createField0_0($$parsedSource["rows"]);
+        }
+        return new ProblemsPayload($$parsedSource as Partial<ProblemsPayload>);
+    }
+}
+
+/**
  * ReadPayload is what the read arm tells a window: the answer of the action's last run that differs from the one before, whole.
  */
 export class ReadPayload {
@@ -724,6 +1154,80 @@ export class ReadPayload {
     static createFrom($$source: any = {}): ReadPayload {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new ReadPayload($$parsedSource as Partial<ReadPayload>);
+    }
+}
+
+/**
+ * ReadRecord is a record that a window read once, with a get or a page of an enumeration. It names no view, so it carries the route and the label of the target itself.
+ */
+export class ReadRecord {
+    "key": string;
+    "addressKey": string;
+    "record": PlainRecord;
+    "visuals"?: derived$0.Visuals | null;
+    "displayName"?: string;
+    "facts"?: { [_ in string]?: derived$0.Value };
+
+    /**
+     * ProjectedFrom is the acquisition coverage kind before a field cut. Its reason and limited paths remain in Record.Coverage.
+     */
+    "projectedFrom"?: string;
+
+    /**
+     * Covered are the RFC 6901 pointers of the values the record was told without, because they may be secret and its
+     * reader draws them covered ([Projection.Conceal]).
+     */
+    "covered"?: string[];
+    "targetId": string;
+    "route": resourcev2$0.AccessRoute;
+
+    /** Creates a new ReadRecord instance. */
+    constructor($$source: Partial<ReadRecord> = {}) {
+        if (!("key" in $$source)) {
+            this["key"] = "";
+        }
+        if (!("addressKey" in $$source)) {
+            this["addressKey"] = "";
+        }
+        if (!("record" in $$source)) {
+            this["record"] = (new PlainRecord());
+        }
+        if (!("targetId" in $$source)) {
+            this["targetId"] = "";
+        }
+        if (!("route" in $$source)) {
+            this["route"] = (new resourcev2$0.AccessRoute());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ReadRecord instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ReadRecord {
+        const $$createField2_0 = $$createType68;
+        const $$createField3_0 = $$createType70;
+        const $$createField5_0 = $$createType71;
+        const $$createField7_0 = $$createType18;
+        const $$createField9_0 = $$createType16;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("record" in $$parsedSource) {
+            $$parsedSource["record"] = $$createField2_0($$parsedSource["record"]);
+        }
+        if ("visuals" in $$parsedSource) {
+            $$parsedSource["visuals"] = $$createField3_0($$parsedSource["visuals"]);
+        }
+        if ("facts" in $$parsedSource) {
+            $$parsedSource["facts"] = $$createField5_0($$parsedSource["facts"]);
+        }
+        if ("covered" in $$parsedSource) {
+            $$parsedSource["covered"] = $$createField7_0($$parsedSource["covered"]);
+        }
+        if ("route" in $$parsedSource) {
+            $$parsedSource["route"] = $$createField9_0($$parsedSource["route"]);
+        }
+        return new ReadRecord($$parsedSource as Partial<ReadRecord>);
     }
 }
 
@@ -855,10 +1359,10 @@ export class SchemaPayload {
      * Creates a new SchemaPayload instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaPayload {
-        const $$createField8_0 = $$createType35;
-        const $$createField9_0 = $$createType37;
-        const $$createField10_0 = $$createType38;
-        const $$createField11_0 = $$createType40;
+        const $$createField8_0 = $$createType73;
+        const $$createField9_0 = $$createType75;
+        const $$createField10_0 = $$createType76;
+        const $$createField11_0 = $$createType78;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("document" in $$parsedSource) {
             $$parsedSource["document"] = $$createField8_0($$parsedSource["document"]);
@@ -925,6 +1429,11 @@ export enum SchemaStatus {
  */
 export class StateError {
     "code": string;
+
+    /**
+     * Class says what the failure asks of the reader: whether asking again helps, and whether there is anything for the person to change.
+     */
+    "class": apperror$0.Class;
     "message": string;
 
     /**
@@ -936,6 +1445,9 @@ export class StateError {
     constructor($$source: Partial<StateError> = {}) {
         if (!("code" in $$source)) {
             this["code"] = "";
+        }
+        if (!("class" in $$source)) {
+            this["class"] = apperror$0.Class.$zero;
         }
         if (!("message" in $$source)) {
             this["message"] = "";
@@ -1020,11 +1532,291 @@ export enum Truncation {
 };
 
 /**
+ * TypeCount is how many resources of one type the connection has in the scope of the binding, or why nobody can say.
+ */
+export class TypeCount {
+    "type": string;
+
+    /**
+     * Count is the number. A type with none has a zero, and a type that was not counted has no number and a reason.
+     */
+    "count"?: number | null;
+
+    /**
+     * Approximate says that the number is the plugin's estimate, or the size of a listing that is not known to be whole.
+     */
+    "approximate"?: boolean;
+
+    /**
+     * Reason says why there is no number.
+     */
+    "reason"?: CountReason;
+
+    /** Creates a new TypeCount instance. */
+    constructor($$source: Partial<TypeCount> = {}) {
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TypeCount instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TypeCount {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TypeCount($$parsedSource as Partial<TypeCount>);
+    }
+}
+
+/**
+ * UnionMember is one connection of a list.
+ */
+export class UnionMember {
+    "connection": string;
+    "name"?: string;
+    "state": UnionState;
+
+    /**
+     * Code is the reviewed code of a failure, and Since is when what is shown was so, of a connection that is stale.
+     */
+    "code"?: string;
+    "since"?: string;
+
+    /**
+     * Rows is how many it gave, and Complete says that those are all.
+     */
+    "rows": number;
+    "complete"?: boolean;
+
+    /**
+     * MaySameAs is a connection before it in the list that may lead to the same system: all that is known of the two is equal. It is a hint for a person and no proof, since a system that was restored from a copy of another
+     * says the same of itself. The rows of both are told.
+     */
+    "maySameAs"?: string;
+
+    /**
+     * View is the view that gives its rows, for the window to sync. A window drops the rows of a view that is no longer named.
+     */
+    "view"?: Opened | null;
+
+    /** Creates a new UnionMember instance. */
+    constructor($$source: Partial<UnionMember> = {}) {
+        if (!("connection" in $$source)) {
+            this["connection"] = "";
+        }
+        if (!("state" in $$source)) {
+            this["state"] = UnionState.$zero;
+        }
+        if (!("rows" in $$source)) {
+            this["rows"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new UnionMember instance from a string or object.
+     */
+    static createFrom($$source: any = {}): UnionMember {
+        const $$createField8_0 = $$createType80;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("view" in $$parsedSource) {
+            $$parsedSource["view"] = $$createField8_0($$parsedSource["view"]);
+        }
+        return new UnionMember($$parsedSource as Partial<UnionMember>);
+    }
+}
+
+/**
+ * UnionOther is a connection of the folder that the list does not read.
+ */
+export class UnionOther {
+    "plugin": string;
+    "connection": string;
+    "name"?: string;
+
+    /** Creates a new UnionOther instance. */
+    constructor($$source: Partial<UnionOther> = {}) {
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+        if (!("connection" in $$source)) {
+            this["connection"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new UnionOther instance from a string or object.
+     */
+    static createFrom($$source: any = {}): UnionOther {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new UnionOther($$parsedSource as Partial<UnionOther>);
+    }
+}
+
+/**
+ * UnionPayload is what the union arm tells a window, whole each time.
+ */
+export class UnionPayload {
+    /**
+     * Members are the connections of the list, in the order in which they were chosen or stand in the folder.
+     */
+    "members": UnionMember[];
+
+    /**
+     * Name is that of the folder, and FolderGone says that it is no longer there: the list keeps the connections that it had.
+     */
+    "name"?: string;
+    "folderGone"?: boolean;
+
+    /**
+     * Others are the connections of the folder that are of other plugins. Unnamed counts those that nobody can name yet, and Unsure says that the rule of the folder does not say all.
+     */
+    "others"?: UnionOther[];
+    "unnamed"?: number;
+    "unsure"?: boolean;
+
+    /**
+     * MaxRows is the most rows that the list holds: what a connection that is too large was measured by.
+     */
+    "maxRows": number;
+
+    /** Creates a new UnionPayload instance. */
+    constructor($$source: Partial<UnionPayload> = {}) {
+        if (!("members" in $$source)) {
+            this["members"] = [];
+        }
+        if (!("maxRows" in $$source)) {
+            this["maxRows"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new UnionPayload instance from a string or object.
+     */
+    static createFrom($$source: any = {}): UnionPayload {
+        const $$createField0_0 = $$createType82;
+        const $$createField3_0 = $$createType84;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("members" in $$parsedSource) {
+            $$parsedSource["members"] = $$createField0_0($$parsedSource["members"]);
+        }
+        if ("others" in $$parsedSource) {
+            $$parsedSource["others"] = $$createField3_0($$parsedSource["others"]);
+        }
+        return new UnionPayload($$parsedSource as Partial<UnionPayload>);
+    }
+}
+
+/**
+ * UnionState says how a connection of a list stands. Of every state but [UnionReady] and [UnionStale] the window shows no row.
+ */
+export enum UnionState {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The states of a connection of a list. They are declared together, in one block of one file.
+     *
+     * UnionWaiting: the host reads some connections at a time, and this one is not among them yet.
+     */
+    UnionWaiting = "waiting",
+
+    /**
+     * UnionReading: it is being read, and has given nothing.
+     */
+    UnionReading = "reading",
+
+    /**
+     * UnionReady: its rows are there and are kept current.
+     */
+    UnionReady = "ready",
+
+    /**
+     * UnionStale: it stopped answering. Its rows are those of Since.
+     */
+    UnionStale = "stale",
+
+    /**
+     * UnionNotConnected: it was never connected, or a person disconnected it. Reading a list connects nothing.
+     */
+    UnionNotConnected = "notConnected",
+
+    /**
+     * UnionConnecting: somebody connects it now.
+     */
+    UnionConnecting = "connecting",
+
+    /**
+     * UnionNeedsSignIn: it waits for a person to sign in.
+     */
+    UnionNeedsSignIn = "needsSignIn",
+
+    /**
+     * UnionNoAnswer: it did not answer in time.
+     */
+    UnionNoAnswer = "noAnswer",
+
+    /**
+     * UnionDenied: the person may not list the type there.
+     */
+    UnionDenied = "denied",
+
+    /**
+     * UnionAccessLost: it gave rows, and the access to them ended.
+     */
+    UnionAccessLost = "accessLost",
+
+    /**
+     * UnionKindNotServed: it has no such type.
+     */
+    UnionKindNotServed = "kindNotServed",
+
+    /**
+     * UnionTooLarge: it holds more than the host lists of one connection, or than is left of the list.
+     */
+    UnionTooLarge = "tooLarge",
+
+    /**
+     * UnionFailed: it could not be read, and Code says of what class that is.
+     */
+    UnionFailed = "failed",
+
+    /**
+     * UnionMoved: its name leads to another system now, which a person has not confirmed.
+     */
+    UnionMoved = "moved",
+
+    /**
+     * UnionRemoved: its plugin no longer lists it.
+     */
+    UnionRemoved = "removed",
+
+    /**
+     * UnionPluginOff: its plugin does not run.
+     */
+    UnionPluginOff = "pluginOff",
+
+    /**
+     * UnionOverCount: the folder has more connections than one list reads, and this one is past them.
+     */
+    UnionOverCount = "overCount",
+};
+
+/**
  * ViewRecord is one resource as a view tells its window. It is a [HostRecord] without what every record of one view repeats, and with what the reader asked of the record.
  * 
  * The route and the label of the target are the view's. A view tells them once: in the answer to its open ([Opened]) and in the event that ends each of its snapshots ([Event]), and the
  * runtime hands a page the record with both, as a page has always read it. A record that carried them repeated about 80 bytes of every row of a list. A record that a get or a page of an
- * enumeration returns is a [HostRecord] and keeps them: the caller of those named no view.
+ * enumeration returns is a [ReadRecord] and keeps them: the caller of those named no view.
  * 
  * The body is the one that the reader's projection takes ([Projection]): a reader that names fields is told those fields and no others, and the record says that its coverage is partial.
  * DisplayName is what the plugin called the object, and is empty when it gave no name or the reader's projection does not take it ([Projection.TakesDisplayName]). Facts are the derived
@@ -1033,7 +1825,7 @@ export enum Truncation {
 export class ViewRecord {
     "key": string;
     "addressKey": string;
-    "record": resourcev2$0.Record;
+    "record": PlainRecord;
     "visuals"?: derived$0.Visuals | null;
     "displayName"?: string;
     "facts"?: { [_ in string]?: derived$0.Value };
@@ -1042,6 +1834,12 @@ export class ViewRecord {
      * ProjectedFrom is the acquisition coverage kind before a field cut. Its reason and limited paths remain in Record.Coverage.
      */
     "projectedFrom"?: string;
+
+    /**
+     * Covered are the RFC 6901 pointers of the values the record was told without, because they may be secret and its
+     * reader draws them covered ([Projection.Conceal]).
+     */
+    "covered"?: string[];
 
     /** Creates a new ViewRecord instance. */
     constructor($$source: Partial<ViewRecord> = {}) {
@@ -1052,7 +1850,7 @@ export class ViewRecord {
             this["addressKey"] = "";
         }
         if (!("record" in $$source)) {
-            this["record"] = (new resourcev2$0.Record());
+            this["record"] = (new PlainRecord());
         }
 
         Object.assign(this, $$source);
@@ -1062,9 +1860,10 @@ export class ViewRecord {
      * Creates a new ViewRecord instance from a string or object.
      */
     static createFrom($$source: any = {}): ViewRecord {
-        const $$createField2_0 = $$createType25;
-        const $$createField3_0 = $$createType27;
-        const $$createField5_0 = $$createType41;
+        const $$createField2_0 = $$createType68;
+        const $$createField3_0 = $$createType70;
+        const $$createField5_0 = $$createType71;
+        const $$createField7_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("record" in $$parsedSource) {
             $$parsedSource["record"] = $$createField2_0($$parsedSource["record"]);
@@ -1075,6 +1874,9 @@ export class ViewRecord {
         if ("facts" in $$parsedSource) {
             $$parsedSource["facts"] = $$createField5_0($$parsedSource["facts"]);
         }
+        if ("covered" in $$parsedSource) {
+            $$parsedSource["covered"] = $$createField7_0($$parsedSource["covered"]);
+        }
         return new ViewRecord($$parsedSource as Partial<ViewRecord>);
     }
 }
@@ -1083,42 +1885,85 @@ export class ViewRecord {
 const $$createType0 = Event.createFrom;
 const $$createType1 = $Create.Array($$createType0);
 const $$createType2 = $Create.Map($Create.Any, $Create.Any);
-const $$createType3 = StateSource.createFrom;
-const $$createType4 = StateError.createFrom;
-const $$createType5 = $Create.Nullable($$createType4);
-const $$createType6 = ViewRecord.createFrom;
-const $$createType7 = $Create.Array($$createType6);
-const $$createType8 = HostRecordRemoval.createFrom;
+const $$createType3 = TypeCount.createFrom;
+const $$createType4 = $Create.Array($$createType3);
+const $$createType5 = StateSource.createFrom;
+const $$createType6 = StateError.createFrom;
+const $$createType7 = $Create.Nullable($$createType6);
+const $$createType8 = ViewRecord.createFrom;
 const $$createType9 = $Create.Array($$createType8);
-const $$createType10 = HostSourceStatus.createFrom;
-const $$createType11 = $Create.Nullable($$createType10);
-const $$createType12 = HostSourceViewReset.createFrom;
+const $$createType10 = HostRecordRemoval.createFrom;
+const $$createType11 = $Create.Array($$createType10);
+const $$createType12 = HostSourceStatus.createFrom;
 const $$createType13 = $Create.Nullable($$createType12);
-const $$createType14 = resourcev2$0.AccessRoute.createFrom;
+const $$createType14 = HostSourceViewReset.createFrom;
 const $$createType15 = $Create.Nullable($$createType14);
-const $$createType16 = $Create.Array($Create.Any);
-const $$createType17 = GraphPayload.createFrom;
-const $$createType18 = $Create.Nullable($$createType17);
-const $$createType19 = ReadPayload.createFrom;
+const $$createType16 = resourcev2$0.AccessRoute.createFrom;
+const $$createType17 = $Create.Nullable($$createType16);
+const $$createType18 = $Create.Array($Create.Any);
+const $$createType19 = GraphPayload.createFrom;
 const $$createType20 = $Create.Nullable($$createType19);
-const $$createType21 = SchemaPayload.createFrom;
+const $$createType21 = ReadPayload.createFrom;
 const $$createType22 = $Create.Nullable($$createType21);
-const $$createType23 = DataState.createFrom;
+const $$createType23 = SchemaPayload.createFrom;
 const $$createType24 = $Create.Nullable($$createType23);
-const $$createType25 = resourcev2$0.Record.createFrom;
-const $$createType26 = derived$0.Visuals.createFrom;
-const $$createType27 = $Create.Nullable($$createType26);
-const $$createType28 = resourcev2$0.SourceCoverage.createFrom;
-const $$createType29 = $Create.Nullable($$createType28);
-const $$createType30 = resourcev2$0.Count.createFrom;
-const $$createType31 = resourcev2$0.ResourceOperationError.createFrom;
+const $$createType25 = CountsPayload.createFrom;
+const $$createType26 = $Create.Nullable($$createType25);
+const $$createType27 = ProblemsPayload.createFrom;
+const $$createType28 = $Create.Nullable($$createType27);
+const $$createType29 = OrganizationPayload.createFrom;
+const $$createType30 = $Create.Nullable($$createType29);
+const $$createType31 = UnionPayload.createFrom;
 const $$createType32 = $Create.Nullable($$createType31);
-const $$createType33 = resourcev2$0.ReadTarget.createFrom;
-const $$createType34 = SchemaDocument.createFrom;
-const $$createType35 = $Create.Nullable($$createType34);
-const $$createType36 = resourcecatalog$0.FieldInfo.createFrom;
-const $$createType37 = $Create.Nullable($$createType36);
-const $$createType38 = $Create.Array($$createType36);
-const $$createType39 = resourcecatalog$0.TypeOverlay.createFrom;
-const $$createType40 = $Create.Nullable($$createType39);
-const $$createType41 = $Create.Map($Create.Any, $Create.Any);
+const $$createType33 = DataState.createFrom;
+const $$createType34 = $Create.Nullable($$createType33);
+const $$createType35 = resourcev2$0.SourceCoverage.createFrom;
+const $$createType36 = $Create.Nullable($$createType35);
+const $$createType37 = resourcev2$0.Count.createFrom;
+const $$createType38 = resourcev2$0.ResourceOperationError.createFrom;
+const $$createType39 = $Create.Nullable($$createType38);
+const $$createType40 = resourcev2$0.ReadTarget.createFrom;
+const $$createType41 = organization$0.Version.createFrom;
+const $$createType42 = organization$0.Row.createFrom;
+const $$createType43 = $Create.Array($$createType42);
+const $$createType44 = organization$0.Ask.createFrom;
+const $$createType45 = $Create.Array($$createType44);
+const $$createType46 = organization$0.Shelf.createFrom;
+const $$createType47 = organization$0.Folder.createFrom;
+const $$createType48 = $Create.Array($$createType47);
+const $$createType49 = organization$0.Look.createFrom;
+const $$createType50 = organization$0.App.createFrom;
+const $$createType51 = $Create.Array($$createType50);
+const $$createType52 = organization$0.Unread.createFrom;
+const $$createType53 = $Create.Array($$createType52);
+const $$createType54 = organization$0.Last.createFrom;
+const $$createType55 = $Create.Nullable($$createType54);
+const $$createType56 = organization$0.Card.createFrom;
+const $$createType57 = $Create.Nullable($$createType56);
+const $$createType58 = organization$0.FolderCard.createFrom;
+const $$createType59 = $Create.Nullable($$createType58);
+const $$createType60 = resourcev2$0.ResourceReference.createFrom;
+const $$createType61 = resourcev2$0.Representation.createFrom;
+const $$createType62 = ProblemSubject.createFrom;
+const $$createType63 = $Create.Nullable($$createType60);
+const $$createType64 = resourcev2$0.Part.createFrom;
+const $$createType65 = $Create.Nullable($$createType64);
+const $$createType66 = ProblemRow.createFrom;
+const $$createType67 = $Create.Array($$createType66);
+const $$createType68 = PlainRecord.createFrom;
+const $$createType69 = derived$0.Visuals.createFrom;
+const $$createType70 = $Create.Nullable($$createType69);
+const $$createType71 = $Create.Map($Create.Any, $Create.Any);
+const $$createType72 = SchemaDocument.createFrom;
+const $$createType73 = $Create.Nullable($$createType72);
+const $$createType74 = resourcecatalog$0.FieldInfo.createFrom;
+const $$createType75 = $Create.Nullable($$createType74);
+const $$createType76 = $Create.Array($$createType74);
+const $$createType77 = resourcecatalog$0.TypeOverlay.createFrom;
+const $$createType78 = $Create.Nullable($$createType77);
+const $$createType79 = Opened.createFrom;
+const $$createType80 = $Create.Nullable($$createType79);
+const $$createType81 = UnionMember.createFrom;
+const $$createType82 = $Create.Array($$createType81);
+const $$createType83 = UnionOther.createFrom;
+const $$createType84 = $Create.Array($$createType83);

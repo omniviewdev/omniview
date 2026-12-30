@@ -7,7 +7,10 @@ const host = vi.hoisted(() => ({
   on: vi.fn(),
   reconnect: vi.fn(),
 }));
-vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/data/servicewrapper', () => ({ GetSnapshot: host.snapshot, CompareAndSwap: host.swap }));
+vi.mock(
+  '../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/data/servicewrapper',
+  () => ({ GetSnapshot: host.snapshot, CompareAndSwap: host.swap }),
+);
 vi.mock('@wailsio/runtime', () => ({ Events: { On: host.on } }));
 vi.mock('../eventsReconnect', () => ({ onEventsReconnect: host.reconnect }));
 import { pluginData, type PluginData } from './pluginData';
@@ -27,7 +30,8 @@ const write = (value: unknown): void => {
 const tell = (data: unknown): void => told.forEach((listener) => listener({ data }));
 /** A store for a key nobody else of the file uses: the accessor keeps one for each plugin and key for the life of the page. */
 const store = () => pluginData({ pluginID: 'acme', key: `pins-${String(++keys)}` });
-const settled = async (target: PluginData, phase: string) => vi.waitFor(() => expect(target.getSnapshot().phase).toBe(phase));
+const settled = async (target: PluginData, phase: string) =>
+  vi.waitFor(() => expect(target.getSnapshot().phase).toBe(phase));
 type Answer = { value: unknown; revision: string };
 /** Lets every promise that can settle without time passing settle: the clock is the test's own (fake), so there is nothing to wait for. */
 const tick = async () => vi.advanceTimersByTimeAsync(0);
@@ -39,11 +43,13 @@ beforeEach(() => {
   told = [];
   reconnected = [];
   host.snapshot.mockReset().mockImplementation(async () => ({ ...stored }));
-  host.swap.mockReset().mockImplementation(async (_plugin: string, _key: string, revision: string, value: unknown) => {
-    if (revision !== stored.revision) return false;
-    write(value);
-    return true;
-  });
+  host.swap
+    .mockReset()
+    .mockImplementation(async (_plugin: string, _key: string, revision: string, value: unknown) => {
+      if (revision !== stored.revision) return false;
+      write(value);
+      return true;
+    });
   host.on.mockReset().mockImplementation((_name: string, listener: (event: Told) => void) => {
     told.push(listener);
     return offEvent;
@@ -100,7 +106,9 @@ describe('pluginData', () => {
     const stop = target.subscribe(vi.fn());
     await settled(target, 'ready');
     expect(await target.swap('', { count: 1 })).toEqual({ kind: 'swapped' });
-    expect(host.swap).toHaveBeenCalledExactlyOnceWith('acme', `pins-${String(keys)}`, '', { count: 1 });
+    expect(host.swap).toHaveBeenCalledExactlyOnceWith('acme', `pins-${String(keys)}`, '', {
+      count: 1,
+    });
     expect(target.getSnapshot()).toEqual({ phase: 'ready', value: { count: 1 }, revision: 'r1' });
 
     // A write that failed half way: the host answers an error and holds the value all the same, and the store says what the host holds.
@@ -135,7 +143,10 @@ describe('pluginData', () => {
     const cyclic: Record<string, unknown> = {};
     cyclic.self = cyclic;
     for (const value of [undefined, cyclic, 1n]) {
-      expect(await target.swap('', value), String(value)).toEqual({ kind: 'refused', reason: 'not-json' });
+      expect(await target.swap('', value), String(value)).toEqual({
+        kind: 'refused',
+        reason: 'not-json',
+      });
     }
 
     // The text of a string is two quotes and its characters: this one is one byte over, and the next is the same in characters and over in bytes.
@@ -155,10 +166,20 @@ describe('pluginData', () => {
     await settled(target, 'ready');
     expect(host.on).toHaveBeenCalledExactlyOnceWith('plugin/data/changed', expect.any(Function));
     expect(host.reconnect).toHaveBeenCalledOnce();
-    expect(host.on.mock.invocationCallOrder[0]).toBeLessThan(host.snapshot.mock.invocationCallOrder[0]!);
+    expect(host.on.mock.invocationCallOrder[0]).toBeLessThan(
+      host.snapshot.mock.invocationCallOrder[0]!,
+    );
 
     write('from another window');
-    for (const data of [{ pluginID: 'acme', key: 'other' }, { pluginID: 'beta', key: `pins-${String(keys)}` }, null, undefined, 'acme', {}]) tell(data);
+    for (const data of [
+      { pluginID: 'acme', key: 'other' },
+      { pluginID: 'beta', key: `pins-${String(keys)}` },
+      null,
+      undefined,
+      'acme',
+      {},
+    ])
+      tell(data);
     await Promise.resolve();
     expect(host.snapshot).toHaveBeenCalledOnce();
     tell({ pluginID: 'acme', key: `pins-${String(keys)}` });
@@ -167,7 +188,9 @@ describe('pluginData', () => {
 
     write('while the connection was down');
     reconnected.forEach((reconnect) => reconnect());
-    await vi.waitFor(() => expect(target.getSnapshot().value).toBe('while the connection was down'));
+    await vi.waitFor(() =>
+      expect(target.getSnapshot().value).toBe('while the connection was down'),
+    );
     expect(host.snapshot).toHaveBeenCalledTimes(3);
     expect(listener).toHaveBeenCalledTimes(3);
 
@@ -202,7 +225,8 @@ describe('pluginData', () => {
     const stop = target.subscribe(vi.fn());
     await vi.waitFor(() => expect(host.snapshot).toHaveBeenCalledOnce());
     write('newer');
-    for (let count = 0; count < 3; count += 1) tell({ pluginID: 'acme', key: `pins-${String(keys)}` });
+    for (let count = 0; count < 3; count += 1)
+      tell({ pluginID: 'acme', key: `pins-${String(keys)}` });
     first.resolve({ value: 'older', revision: 'r0' });
     await vi.waitFor(() => expect(target.getSnapshot().revision).toBe('r1'));
     expect(host.snapshot).toHaveBeenCalledTimes(2);
@@ -222,7 +246,12 @@ describe('pluginData', () => {
     await target.refresh();
     expect(target.getSnapshot().revision).not.toBe(behind);
     expect(await target.swap(behind, 'mine')).toEqual({ kind: 'conflict' });
-    expect(host.swap).toHaveBeenCalledExactlyOnceWith('acme', `pins-${String(keys)}`, behind, 'mine');
+    expect(host.swap).toHaveBeenCalledExactlyOnceWith(
+      'acme',
+      `pins-${String(keys)}`,
+      behind,
+      'mine',
+    );
     expect(stored.value).toBe('another window');
     stop();
   });
@@ -349,7 +378,10 @@ describe('pluginData', () => {
       host.swap.mockImplementationOnce(async () => never.promise);
       const swapping = target.swap('', 'mine');
       await vi.advanceTimersByTimeAsync(10_000);
-      expect(await swapping).toEqual({ kind: 'failed', error: new Error('The host did not answer in time.') });
+      expect(await swapping).toEqual({
+        kind: 'failed',
+        error: new Error('The host did not answer in time.'),
+      });
       stop();
     } finally {
       vi.useRealTimers();

@@ -34,6 +34,29 @@ func (g *GraphIngest) Connected() []access.Key {
 	return keys
 }
 
+// The selection is only a hint to avoid a catalog callback, never a grant.
+// The hub still narrows the reach to the requested types and scopes itself.
+type pluginSelectionKey struct{}
+
+func selectedObservation(ctx context.Context, connection string, observed []ingestReached) bool {
+	selection, _ := ctx.Value(pluginSelectionKey{}).(*graphquery.WatchChanges)
+	if selection == nil || selection.Root == nil && len(selection.Connections) == 0 {
+		return true
+	}
+	for _, current := range observed {
+		if root := selection.Root; root != nil && root.Target.Route.Connection == connection && root.Target.Reference.Address.Type == current.typ {
+			return true
+		}
+		for i := range selection.Connections {
+			entry := &selection.Connections[i]
+			if entry.Connection == connection && (len(entry.Types) == 0 || slices.Contains(entry.Types, current.typ)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // Observe says what the history reads of a connection now. A connection reads from the history only what it is itself
 // observing now (see [GraphIngest.observedBy]): the types whose listing one of its own sources holds that the history took,
 // with the environment the history named for each, the scopes it listed, and the authority its route's binding gives the
@@ -53,7 +76,7 @@ func (g *GraphIngest) Observe(ctx context.Context, pluginID, connection string) 
 	plan, _, sources := held.decided()
 	observed := g.observedBy(held, sources)
 	unobserved := unobservedTypes(plan, observed, sources)
-	if len(observed) == 0 {
+	if len(observed) == 0 || !selectedObservation(ctx, connection, observed) {
 		return access.Observation{Provider: "", Types: nil, Unobserved: unobserved}, nil
 	}
 	binding, err := g.ctrl.bindingOf(ctx, pluginID, resourcev2.AccessRoute{Connection: connection})

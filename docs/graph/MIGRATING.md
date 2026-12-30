@@ -3,6 +3,174 @@
 What a graph phase renamed, moved or removed, and what a caller does now. Each change has one entry. Nothing is kept under its old name: no alias, no
 deprecated wrapper, no second path.
 
+## Extensions v2: offers read links (G8 PR 6)
+
+- Import `@omniviewdev/runtime/ui/extensions/v2`. The host accepts `extensions.v2.json` (`schemaVersion: 2`) and refuses a v1 manifest with a sentence: rebuild with the matching vite plugin.
+- `defineRead`, a protocol's `read` and an offer's `requestRead` are gone. A view or section offer at a `detail-tab` or `overview-section` point declares `linked: { kinds: [...], relationships?: [...], includeWeak?: true }` with types of its own plugin.
+- A view's `related` prop is now `linked` (`LinkedV2`): rows carry a `handle` and no address. A section that declares `linked` is given it as its second argument.
+- A condition of `when` can be `{ linked: kind }`. It holds while the index of that kind is not listed. In this release it holds only on a detail page; context menus and sidebar entries with it are not shown (G8 PR 7).
+- The owner-answered read (`ReadRelatedV1`) is gone from the host. A plugin backend can drop its implementation; the SDK removes it in a later tag.
+
+## `ctx.graph` replaces `ctx.history` (G8 PR 5b)
+
+A plugin's pages read the graph through `ContextV1.graph` (`GraphHostV1`). `ContextV1.history` and everything only it had are gone, with no alias: a bundle built against it finds `ctx.history` absent, which is the platform's normal answer for a removed member, as on a host with no history, and offers no view of it until it is rebuilt.
+
+Every page has `ctx.graph`; `ctx.history` existed only where the window records the page's connection. A plugin that draws its history views only where there is one asks `graph.info` (or binds it): `available` is false where the connection has none, and `recording` says whether it records. Each request names the connection (`target: { pluginID, route: { connection } }`), and the resource where a read is about one; `ctx.history` named neither. The types are the hub's (`Graph…`, from `@omniviewdev/runtime/ui/v2`) and not the `GraphHistory…` and `History…V1` names the handle had.
+
+| Before | After |
+| --- | --- |
+| `history.versions(request)` | `graph.history(request)`: `{ target: { pluginID, route, reference }, limit?, cursor? }` |
+| `history.neighbourhood(request)` | `graph.neighbourhood(request)`: `target` as above; `up`, `down`, `relationships`, `maxNodes`, `at`, `attributes` |
+| `history.changes(request)` | `graph.changes(request)` |
+| `history.coverage(request)` | `graph.coverage(request)` |
+| `history.find(request)` | `graph.find(request)` |
+| `history.info()` | `graph.info(request)`: the same five members (`GraphPageInfo`: `available`, `reason`, `historyStart`, `neighbourhoodDepth`, `recording`). A page's `info` binding is told no other either: the other members of its answer are zero or empty |
+| `history.actionRuns(request)` | `graph.actionRuns(request)`: the request must name a resource. A run carries `title` where the window knows its action, or `removed` where the action is proven to be offered no longer |
+| `history.show(request)` | `graph.show({ target, at? })`: the target names the resource; only the page's own plugin |
+| `history.onChange(listener)` | `useBinding({ source: 'graph', read: 'history' \| 'changes' \| 'info', request })`: a change moves the binding's `data` and `generation` |
+| `history.onLive(listener)` | the binding's `state`: `live`, or `stale` with the reason |
+| `createHistoryDouble` | `createGraphDouble` (`@omniviewdev/runtime/ui/testing`) |
+| (none) | `linked`, `path`, `diff`, `explain`, `dependents`, `catalog` |
+
+**Which reads follow and which are snapshots.** A page's binding of `history`, `changes` or `info` is followed: they read recorded state only, so they hold no live interest, and `history` and `changes` are feeds (`GraphFeed`: the first page, then each delta, a run of an action included, told with no run in it). A page's binding of `neighbourhood`, `find` or `coverage`, and every read of `ctx.graph`, is a snapshot. A tab or card over a neighbourhood that must stay current reads it again once for each move of a followed `info` or `changes`, never on a timer. A feed of `changes` names one resource.
+
+**What has no equivalent, and what else changed.**
+
+- `history.onChange` told of anything in the page's connection. There is no connection-wide follow: a page follows one resource (`changes` or `history` of it) or the connection's `info`. What changes elsewhere in the connection moves neither.
+- A feed whose request names its end (`to`) reads a fixed stretch: it is read once and is not followed.
+- A request of `info` is `{ pluginID, route }`, not a target; `history.info()` took none.
+- Whether a part is current is its binding's `state.freshness`: `live`, or `stale` while the host cannot tell it of changes (a snapshot, a watch refused, the events connection down until the view is built again).
+- The runtime's window follower and its names are gone from `@omniviewdev/runtime/api`: `graphHistoryFollower`, `createGraphHistoryFollower`, `GraphHistoryFollower`, `GraphHistorySignal`. So are `GraphQueryService.Watch`, `WatchNext` and `Unwatch`: a window's views watch the hub.
+- A page is told no fact of an edge, and `changes` and `actionRuns` name one resource.
+
+**What differs.** `ctx.graph` is served where the window records nothing as well, from the connection as it is now where the hub does that; the answer says what it was read from. A page is told no links between connections and no runs, as before.
+
+## A linked read follows links
+
+Nothing is renamed or removed.
+
+- **Changed: `graphquery.Linked` of the host and of a person's own window follows the strong links by default** (`GraphLinkedRequest.links`, `LinkedRequest.Links`). Rows gain the resources that keys join a root to, each with a `via` on its edge, and counts include them. Name `links: 'off'` for the declared relationships only, or `'all'` to add weak links. Plugin reads, browser pages, audit sessions and agents answer as they did.
+- **Changed for who implements `graphquery.Live`:** `Live.Linked` returns `(LiveLinked, error)`, the answer with the keys of the roots when `LiveRequest.Keys` asks for them.
+
+## A find match names the object it found, and the history takes more of a read (seam)
+
+Nothing is renamed or removed.
+
+- **Changed: the reference of a recorded find match carries an incarnation**, as that of a neighbourhood node does: in `Find`, in the agent's `find` tool, in a `hostgraph` find and in the palette's identifier rows. A read about that reference is held to that object, as it is for a reference from a neighbourhood: where it followed the name before, it now says that the object was replaced or is not found. A view-data binding with `read: 'path'`, `'explain'` or `'diff'` refuses a reference that names an incarnation (`UNSUPPORTED`): drop `incarnation` to read about the name. Not every recorded match is bound to an object: one for which the history gives no incarnation, or one that holds a character that is not drawn and that the host therefore leaves out, gives a reference by address alone, which can follow a replacement. Recorded matches carry an incarnation only once the release links a history provider that gives one.
+- **Added to the history seam**, for who implements `graphhistory.Backend`: `LinkedQuery.Links` and `.Weak`, `StatementQuery.NoProcedures` and `Match.Incarnation`. An implementation that does not honour them still compiles. The `linked:`, `statement:` and `find:` sentences of `graphhistorytest` say what each must do.
+
+## The Relationships section lists the links of other plugins (G5b PR 11a)
+
+Nothing is renamed or removed. A resource detail page's Relationships section now asks the hub for the links that keys make, and draws what the hub says.
+
+- **Added: the setting `graphHistory.weakLinks`** ("Probable links on resource pages", a toggle, off). Off, the section binds its neighbourhood with `links: 'strong'`: the sure links, which an identity both ends hold proves. On, it binds with `links: 'all'`, and marks each row that only probable links reach as `Probable`. The section stays `Live`: the hub tells a change that only they make, as it does of the sure ones. Turning it off withholds the answer that held them at once. The binding is made again when the setting changes. The Graph page has its own Links choice for each tab, which this does not set. `RecordedState.weakLinks` (`ui-next/shell/settings/model/recordedConnections.ts`) reads it; a host that declares no such setting reads as off.
+- **Changed: `RelationshipsPort.binding(request, weak)`** takes the mode, and `RelationshipsSource` (what `historyHostsOf(...).relationships` hands the section) gains `weakLinks` (`subscribe`, `getSnapshot`) and `refreshLinks` (`ui-next/plugins/host/relationships/graphLinksClient.ts`, the host's own call of `GraphQueryService.RefreshLinks`: no plugin can reach it through a shared module). A source made elsewhere must supply both.
+- **Changed: a kind of another plugin is named by its own plugin's catalog** (`port.kinds` once for each other plugin and connection the answer reaches), and by its token while that plugin gives none. Rows, links and the relationship graph's cards say it alike. It was named by the page's plugin's catalog, so two plugins that share a token shared a name.
+- **Added: the words are the Graph page's.** `Why linked`, `Joined by`, `Reason`, `Sure` and `Probable` for how and how surely a link joins, `Not readable` for a resource that the window may not read (one row for each stub the hub returns: its kind and plugin's mark, no name, no count, nothing to open), `Links incomplete` while the hub's index of keys does not know every type it was asked of (or the answer caps the entries it lists), `Links as of` for a type that nothing keeps current, `Points elsewhere` for references that matched nothing (counted over the neighbourhood, never named), and `Refresh links`, which asks a connection to list again, once for each press and connection at a time. A refusal is `Refresh available at` the time it ends, and is not asked again before then; a failed call says `Refresh failed`. Both are gone when the next answer comes.
+
+## Chips, findings, hover cards and cards of one size (F11)
+
+Nothing is renamed or removed: a flow now draws what a caller could already give it, and its cards are taller.
+
+- **Chips.** The Kit draws `CanvasNode.chips` on the card of a present original: as many of the first three as the card's line has room for (166 units: two chips of ordinary words and the count, or three of a few characters), each whole, cut at fourteen characters with its whole text in its tip, and "+N" for the rest. Put the chips that matter first: a chip is never skipped for a later one that is shorter. The whole text of every chip is in the card's name, the list row and the hover card. Keep a chip's `id` stable: a chip repaints in place, a card at most once a frame and four times a second.
+- **Findings.** Set `CanvasNode.findings` to `{ count, severity }`: how many findings are open, and the highest step of the severity scale. The Kit's `isSeverity` guards a step that arrives as text. The card draws one `Badge` of that step on its top right corner and says it in its name and in the list. A graph read by the person's own window carries `findings` on each live node (`ReadNode.findings`).
+- **Hover cards.** Pass `renderNodeHover(id)` and `renderEdgeHover(id)` inside a `HoverCardHost` to give a card to a present original and to a connection of its own. Each is called once, when a rest of half a second has lasted or when the keyboard's ring stays on the item; a stack, a folded group, a merged line and a node that is not present have none. A flow with `renderEdgeHover` lets `C` move the keyboard along the connections even without `onSelectEdge`; selecting one still needs `onSelectEdge`. Make the content from the same facts as the inspector, so that the card says nothing the inspector does not.
+- **Cards in view.** `onVisibleNodes(ids)` names, in id order, the present originals whose cards are on screen in a live flow, at full detail, where a card draws its chips (below it the list is empty). The host's own pages give them to the demand hook of the Graph page; a plugin's page has no measurement hook for them.
+- **`sceneOf`.** Give it the Kit's `isSeverity`, and `pictureAt` and `parseInstant` for the instant a status began. `SceneWords.chips` says the host's restarts, ready and age chips (`restarts(count)`, `ready(count, desired?)`, `age(seconds)`); `graphHintAttributes` takes `hostFacts` to ask for the recorded facts they read. A `SceneNode` carries `chips`, `findings` and `signalAlerts`. With `liveStatus` on, a live node carries its findings and the alerts that a pack's `attentionAbove` sets; with it off, or on a removal ghost, it carries neither.
+- **Sizes.** A card, a stack and a summary are 184 by 64, so a custom engine reads `box` and never assumes a card's height. The count of the hidden connections of a card with leaves stands inside its upper left corner, and the failures pip says "99+" beyond 99.
+- **The double line.** `CanvasEdge.equivalent` is drawn: the line is double. A host engine reads `GraphSceneEdge.equivalent` and draws two rails of the line's ink and dashes with the canvas between them.
+- **The Graph page.** Nothing is asked of a plugin. The page draws a flow's chips, findings, cards and cards in view from `core/inspector.ts` and `view/GraphDetailLayer.tsx`, and a flow always asks the host's chip facts (`graphHintAttributes(…, hostFacts)`). A graph that carries facts is read again for each change the host tells, at most once in 1.5 s (`FACTS_GAP_MS`), where a graph without facts applies the change as a delta: a change tells no fact, so there is nothing to apply. See "What it costs" in `ui-next/graph/README.md`.
+- **`GraphNode.findings`.** The runtime's `GraphNode` (`@omniviewdev/runtime/models`) now types what the host sends on a live neighbourhood of the person's own window: `findings?: GraphFindings | null`, with `GraphFindings` as `{ count, severity }`, the severity as text. A fixture or a double that builds nodes may leave it out. Absence says nothing about whether the resource has been checked, so no reader takes it for "no findings".
+
+## Offer Structure on a page's own graph (F8)
+
+Nothing is renamed or removed, and one type is wider (the last item below). A page that draws its own graph, as the Kubernetes history topology and the Helm release do, can offer the Graph page's Rings or Structure choice with the parts below instead of keeping copies of them.
+
+- **The toolbar.** `GraphViewToggle` takes `structure: GraphStructureControls`: the `layout` (`rings` or `flow`) with `onLayoutChange`, and optionally a `lens` and a `groupBy` (`GraphChoice`: a `value`, its `options` and `onValueChange`). The Kit names no lens and no grouping: the page names each option and keeps each value. The two selects show only in `flow`, and only when they have options. `compact` draws the views and the layouts as glyphs with the same names as tips: give it when the toolbar is narrower than the controls need (the Graph page does below 700 px, which leaves the lens and the grouping the room to stand beside them). Pass the canvas the same `view` and `onViewChange` with `viewToggle="external"`, so that there is one Graph | List switch. In a `flow` the canvas's own toolbar then offers the direction (when it is given `onDirectionChange`), Tidy, Re-arrange, the boundary list and Fit.
+- **The canvas.** For `layout="flow"` give `GraphCanvas` the scene's `groups`, `lanes`, `boundaries`, `spine` and `direction`, `onCollapse` with each group's `collapsed`, and a `fit` key that changes with the centre, the lens and the grouping, never with a live batch. Rings take none of them. Keep the person's direction apart from the lens's: `direction ?? scene.direction`.
+- **A neighbourhood.** `sceneOf(read, { layout: 'flow', lens, groupBy, ... })` draws it. The lens is a `graphLenses` preset, a pack's preset from `graphLensChoices(read, visuals)` or a plain `GraphLens` of the page's own; `groupBy` replaces the frames of the lens (`[]` turns them off, absent leaves them to it) and never its boundaries. `CanvasNode.step` is signed in a flow, negative upstream of the centre, and drives only the lanes of a lens that draws them (Traffic): the order of the drawing is that of the lines of the lens's spine, each in its own direction. Rings keep the absolute distance. The facts that a lens or a grouping names go on the next read: pass `graphAttributes(lens, status)`, or `graphHintAttributes(lens, status, read, visuals)` once an answer names the types, as `attributes`; for the person's own frames pass `{ groupBy, boundaries: lens.boundaries }` where it takes a lens, so that their frames replace the lens's and its boundaries stay. The grouping a type asks for (`groupBy` of a visual pack's type hint) is asked for only where neither a lens nor a `groupBy` decides the frames. Leaving Structure for Rings changes the facts asked for, and a page that reads them replaces its read.
+- **A graph that is not a neighbourhood.** `projectGraph(nodes, edges, options)` draws the resources it is given: no centre, disconnected resources kept, and only the lines between the given ids. Use it for a page that holds its own nodes, such as a release, with a `graphLenses` preset or a lens of its own, and `groupBy` for its frames. A node is a `SceneNode` of a `ReadResource`; a line is `{ id, source, target, edge: { type, to, sense?, via? } }`, and its relationship type picks its role (`roleOf`, or a role the visual pack declares).
+- **The lenses to offer.** `offeredGraphLenses(graphLensChoices(read, visuals), scene.centreRoles, lens)` is the list for a centre: Ownership and Placement always, Traffic only where a `flow` line reaches the centre, Dependencies where a `flow` or a `reference` line does, and the lens in use whatever a filter hides. `Scene.centreRoles` is made before the lens hides any line. Before the first read there are no roles and neither of the two is offered. A preset is known by its id, so a copy of one is offered and kept the same way. A graph with no centre (a result, a release) has none: offer the presets that suit it, as the Graph page's results offer all four. A lens that draws lanes by tier needs signed depths: `projectGraph` of nodes at depth 0 (a result has no centre to measure from) draws one lane that says nothing, so give it the lens with `lanes: false`, as the Graph page's results do.
+- **Network frames, selections and cycles.** A `GraphGroupBy` of `scope` or `relation` can say `kind` (`scope`, `placement`, `network`, `ownership` or `custom`), and a `relation` can say `group: 'source'` to make a set of each source out of what it reaches. A lens can say `relations: 'spine'` to draw only the lines whose role ranks the drawing. The Traffic lens uses them: lanes by tier, `network` frames (a line that crosses their border is marked), and each source of a `selects` relationship, such as a network policy, as a boundary round what it selects. The Dependencies lens ranks `flow` and `reference` lines downward: a cycle places every node and its returning line is routed back, in its own direction.
+- **`GraphLens.relations` is wider.** It was `readonly string[] | 'all'` and is now also `'spine'`: only the relationships whose role is in the lens's `spine` (the built-in roles and the roles a visual pack declares) are drawn. Code that reads a lens, and treated anything that was not a list as `'all'`, must handle the third value: a `switch` over `relations` now has a case to write, and a page that filters the lines of its own graph by `lens.relations` filters them by `lens.spine` for `'spine'`. A page that only passes lenses to `sceneOf`, `projectGraph` or `offeredGraphLenses` changes nothing. The lines a lens does not draw are not in the list view either.
+
+## Add drawing hints to a visual pack (F12)
+
+No migration is needed. To advise the graph, add `graph` to a declared `omniview.visuals/v1` pack. For example, a `pgo` pack can describe its own relation and only the Pods it marks:
+
+```json
+{
+  "graph": {
+    "relations": [{ "type": "pgo.replicates", "role": "flow", "first": "source" }],
+    "types": [{
+      "target": { "provider": "kubernetes", "type": "core::v1::Pod" },
+      "when": [{ "field": "pgo.cluster", "op": "present" }],
+      "tier": 2,
+      "groupBy": { "fact": "pgo.role" },
+      "chips": [{ "fact": "pgo.lagMs", "format": "duration", "attentionAbove": 1000 }]
+    }]
+  }
+}
+```
+
+Use `omniview-dev plugin verify --path <plugin-directory>` to check declared visual packs and assets. If `omniview-dev version --require 'plugin verify'` fails, run `DEV="$(GOWORK=off task --silent dev:cli:build)"` in the trusted host checkout, then `"$DEV" plugin verify --path /absolute/path/to/plugin`.
+
+A tier outside 0–15 or a fold threshold outside 2–50 produces a warning and is clamped. Unknown fields and attempts to change a core relationship are errors. Custom roles belong in the pack, not the relationship descriptor. Drawing code and arbitrary styling are not supported. The [plugin author guide to graph hints](../plugins/graph-hints.md) has every field, the bounds and who wins.
+
+A personal choice wins over a lens, which wins over the pack. Use at most four chips per type and fourteen distinct chip facts per pack. A duration is in milliseconds; other formats use the Kit unit registry. Missing facts are not zero. Supply the window’s visual reader to `sceneOf` and use `graphHintAttributes` for the next neighbourhood read after the first answer identifies the types. `graphLensChoices` includes the centre provider’s presets.
+
+`CanvasNode.chips` carries the facts a pack asks to show. The Kit draws them on cards (F11).
+
+## Project a neighbourhood through a lens (F7)
+
+Import `sceneOf`, `graphLenses`, `sameNeighbourhood` and `settledMillis` from `@omniviewdev/runtime/ui/v2` instead of copying them into a plugin. Give `sceneOf` your names and state labels, filters and a `lens` such as `graphLenses.ownership`. The scene supplies the structural roles, drawing direction, groups, lanes and boundaries. With no lens, the distance used by rings remains absolute. A flow can distinguish upstream and downstream nodes.
+
+Pass `graphAttributes(lens, status)` as `attributes` on the neighbourhood request. Read only the returned facts. An omitted fact is not an empty or healthy value. Changing the lens can change the facts needed by the drawing.
+
+`CanvasEdge.equivalent` marks the two ends of an equivalent pair, and a bundle keeps it only when every connection in it does. The Kit draws the line of an equivalent pair double (F11).
+
+## Steady placement, Tidy and Re-arrange (F5)
+
+A `flow` no longer lays itself out again for every change. It keeps the last layout and applies each change to it: a resource that stays keeps its place, a new one takes a free place beside its siblings or the frame grows to hold it, and one with no room waits. The status line counts what waits, its parent shows "+N waiting", and the list marks it "Waiting for space". Nothing else moves and no change fits the view again.
+
+- **To make room**, the person presses Tidy (closes holes and places what waits, in the current order) or Re-arrange (a full layout again). Both are in the canvas's toolbar, neither moves the camera, and the canvas never runs either by itself.
+- **A caller that relied on a fresh layout for each change** gives the canvas a new `fit` key when the picture is another one (a new centre, lens or grouping; a different direction, spine, lanes or frame arrangement also start one). A resize, a live change and opening or closing a frame never do.
+- **Fit** changes only the camera. A canvas that is drawn in rings keeps the rule it had.
+
+## Cards and the camera (F4)
+
+A `flow` draws cards in place of circles, and its detail follows the zoom (full, compact, overview) instead of dropping names above 150 resources. Pass `form: 'dot'` on a node to keep a dot, or `'pill'` where a smaller shape makes sense. Rings keep their circles and the limit of 150 labelled resources (`LABELLED_NODE_LIMIT`).
+
+- **A custom engine** reads `GraphSceneNode.box` and `form` and never assumes a circle for a flow. The baseline drawing now moves pan and zoom with one composited wrapper instead of a transform on an inner element, so that a pan commits nothing in React; the frames of a host engine still go through React.
+- **The status line** counts what shaping did (docked, stacked, collapsed, merged and over budget) and each count opens the list on what it hid.
+
+## Connection paths in a custom engine (F3)
+
+Read `edge.path` instead of the old endpoint and bend fields. Use `graphPathData(edge.path)` for an SVG path, or draw the straight, rounded orthogonal or cubic segments in your renderer. Use the scene’s arrow and label placement. Do not estimate picking geometry from the endpoints. Flow routes can share a trunk and keep a count of the original connections. Open a bundle and choose its original before inspecting the relationship. See the Kit site’s host engine example.
+
+## Structural connections and lanes (F2)
+
+`flow` follows `hierarchy` and `flow` connections by default. Give each structural connection a `role`. An edge without one is a reference: its label cannot make it structural. To follow a different set, give `GraphCanvas` and `graphRows` the same `spine`.
+
+Use `tier` to order peers. To pin tiers, pass `lanes`. Set `arrange` on a top-level group to choose between shared ranks (`aligned`) and independent frames (`packed`). A nested group follows its parent and ignores `arrange`. Without an explicit choice, the layout considers how many structural connections cross frames.
+
+## Flow nodes and connections (F1)
+
+Rename `CanvasNode.rank` to `CanvasNode.tier`. The number still starts at 0. Leave it out to let the flow place the node from its incoming connections.
+Rings still use `step`.
+
+Pass the original nodes and connections to `GraphCanvas` and `graphRows`. Both now accept `layout="flow"` and keep every original node in the list,
+including members of stacks and closed groups. Use `shapeGraph` separately to inspect the drawing's `reductions` and membership.
+
+- Set `CanvasEdge.role` to `hierarchy`, `flow`, `reference` or `placement`. An omitted role means `reference`, regardless of the label.
+  A leaf referenced by just one node can now dock on it.
+- Set `CanvasNode.form` to override the form chosen for a flow. Name tiers with `lanes` and overlapping sets of nodes with `boundaries`.
+- A frame can specify `kind` and `arrange`. To control whether it is closed, pass `GraphGroup.collapsed` and update it in `onCollapse(groupId, collapsed)`.
+
+## Graph canvas (F0)
+
+The `layers` layout was removed. For a hierarchy, pass `layout="flow"` and `direction="down"` to `GraphCanvas`. Use `groups` and `groupId` for frames. For a neighbourhood around a centre, omit `layout` to keep rings.
+
 ## Redactor
 
 ### One redactor for logs and for agents (G1)
@@ -283,7 +451,7 @@ There is no alias and no second reader: every caller moved.
   (`WithNativeWindowCreation`), and only that realm says it: `(*WindowRealm).HostWindow(principal)`, through `invocation.HostWindows`. There is no `Principal.HostWindow()` and
   no exported `ForHostWindow`: a realm made elsewhere with a creation hook marks windows of its own, which the realm a service stands on does not take. A browser page, a
   session of the audit gateway and every window of a realm without that hook (the server build) never carry it. Every method of `GraphHistoryAdminService` requires it of the
-  realm of the admission, and `ActionRuns` shows a session label and a parameter hash only to such a window that the transport authenticated for the call
+  realm of the admission, and `ActionRuns` shows a session label only to such a window that the transport authenticated for the call
   (`AuthenticatedWindows.CallerCurrent`). `AdmitCaller` no longer decides either. History maintenance is therefore not offered to a window of the server build.
 - The activity list shows the label of an agent session (`Actor.sessionLabel`) only to a window of that realm: `activity.NewService(root, emit, activity.WithHostWindows(realm))`,
   and only in a reply to that window's own call (a snapshot, an attachment, a subscription, the record that a presentation control or a stop returns). No event carries it: an
@@ -531,7 +699,7 @@ the delta with a call. No alias is left: every caller moved.
 
 ### For a window
 
-- The follower keeps its exported names (`graphHistoryFollower`, `createGraphHistoryFollower`, `GraphHistoryFollower`, `GraphHistorySignal`) and the three flags, so `ctx.history.onChange` and `onLive` do not
+- The follower kept its exported names until G8 PR 5b removed it (`graphHistoryFollower`, `createGraphHistoryFollower`, `GraphHistoryFollower`, `GraphHistorySignal`) and the three flags, so `ctx.history.onChange` and `onLive` do not
   move. `GraphHistoryFollowerStats.interests` is `watches`, and `GraphHistoryFollowerDeps` takes `watch`, `unwatch`, `next` and `listen` in place of `subscribe` and `unsubscribe`.
 - A page that is shown again, or whose events connection came back, reads its watches with `WatchNext` from the cursor the follower holds and is told only if the delta says something changed or says a reset.
   It used to be told everything, once. A watch that the host does not know is taken again, and its pages are told everything when it is granted. The window no longer takes its watches again when the events
@@ -554,9 +722,9 @@ the delta with a call. No alias is left: every caller moved.
 - **Runtime:** `GraphClient` (`@omniviewdev/runtime/api`), `useRelatedResources`, `useDependencyTree`, `useResourceGraph`, `useGraphObservation`, `relationshipLabel`, `toRelatedResources`, `sameGraphNode` and the
   types of `resource/v2/graph.ts` (`GraphNode`, `GraphEdge`, `DependencyTree`, `Subgraph` and the `HostGraphObservation*` and `RelatedRequest`/`RelatedResult` models). The vite plugin's shims no longer list them.
 - `graphextract.Selector.Pairs` and `Selector.Bytes`, which only the deleted cache used.
-- **`ResolveRelationships`**, which nothing called: `controller.ResolveRelationships`, the `Service` and `ServiceWrapper` methods (its Wails binding and its row in `internal/auditgate/policy.json`),
-  `ResourceClient.ResolveRelationships` and the runtime's `ResolvedRelationship` and `RelationshipTarget` types, and the target builder they stood on (`relationship_bindings.go`), with their tests. The plugin SDK's own
-  `RelationshipProvider.ResolveRelationships` stays, as a method of the plugins' wire contract that the host no longer calls; the SDK is not changed here.
+- **The unused relationship resolver**: its controller, service and resource client methods, Wails binding, audit policy entry,
+  runtime types, target builder and tests. The SDK kept the corresponding provider method until v0.56.0, which removed
+  it along with its request and result types and ancillary operation.
 
 ### Kept, and moved
 
@@ -595,6 +763,19 @@ Every detail page has a Relationships section in its Overview, from the hub: `ui
 - **A failure** is the host's own sentence in the kit's `ErrorBody`, with a Retry unless asking again cannot change the answer (`INVALID_REQUEST`, `FORBIDDEN`, `UNAUTHORIZED`, `UNSUPPORTED`): no Retry is offered for those, no signal reads them again, and the signals that waited for the read that was refused are dropped. A Retry whose call ended with no answer is not left busy.
 - **Runtime types (additive).** `GraphHistoryEdge` gains the optional `sense`, `origin` and `via`; `GraphHistoryCoverage` gains the optional `unread` (`GraphHistoryUnread`); `GraphHistoryOrigin` gains `live`. The hub always sent them; the hand-written types did not name them. `graph-query-client.test.ts` reads the hub's golden answers against them.
 - **Not here.** Links across plugins, "Why linked" and stubs (G5b); opening the resource of another plugin from a row, which waits for G9's `openResource`; the plugin's own Used by, Ingresses and Selected Pods cards stay (question O).
+
+## G5b PRs 7 and 8: a path, an explanation, a diff and a statement follow links, and a find reads an identifier (additive)
+
+- `PathRequest.links`, `ExplainRequest.links` and `DiffRequest.links` default to `strong`; `off` follows declared edges only and `all` includes weak links. `StatementRequest.links` defaults to `off`. Other modes are `INVALID_REQUEST`.
+- Only the host and authenticated windows created by it can follow links. Browser and audit callers get the plain read. Path and explain can name two connections only when following links. Hidden and missing destinations look the same.
+  The view arm keeps path, explain, diff and identifier find local. `Linked` takes no mode.
+- Omit the statement target and opt in with `links: "strong"` or `"all"` to cross connections. A named statement stays on its connection. Only populations admitted whole enter the linked plan; `skipped` reports stalled connections.
+- `Explanation.keys` gives `matched`, `noKey`, `noMatch`, `noRule` or `cold` for linked reads. Incomplete coverage does not prove two resources unrelated. `origin: "keys"` edges carry `via`; a non-sensitive key value may be up to 2048 bytes.
+  `coverage.left` reports live-only types. A diff over partly admitted populations is partial and does not promise a complete watermark.
+- `FindRequest.identifier` searches non-sensitive kinds only. It can include type, scope and prefix, but not name, labels, key, count or cursor. The single page orders recorded matches before live matches.
+  Current live holders are eligible even with a type or `includeRemoved`. A past instant never returns a live holder.
+- Runtime request and answer fields are optional. No bound method or event is added. Implementations of the host's `links.Reader` must supply bounded, cancellable `Holders` pages for one connection.
+- **For a test.** The goldens `pathLinks.json`, `explainLinks.json`, `explainKeys.json` and `findIdentifier.json` are what a window gets; `graph-query-client.test.ts` reads them as the hand-written types, and `src/graph/model.test.ts` holds `Explanation` and `KeyReason` to the generated classes.
 
 ## G5b PR 7: the hub follows links (additive)
 
@@ -712,9 +893,9 @@ of it.
   `LinkSource.Kinds`. The hub's `links.Reader` consumers are unchanged. `graphhistorytest.LinkCoverages` no longer has `pendingPair`: the three pair cases name the hub test that runs them. The runtime's `GraphHistoryEdgeChange` declares `sense`, `origin` and `via`, all
   optional: the host has always sent the first two, and `via` is set on a change of the origin `keys`.
 - **For a window.** A delta whose `reset.cause` is `links` holds no change: read again the neighbourhood the watch follows. Every new member is absent when not asked.
-- **For a page of a window (the follower).** A watch is told of a change of keys on the connections it names and no others, so the Graph page and the Relationships section name, with the connection they follow, the connections that the links of the answer they last read reach
-  (`GraphHistoryFollowOptions.links`, said again with `GraphHistoryFollowing.links`; at most `GRAPH_WATCH_MAX_TARGETS`, 32, for one watch). `GraphHistoryFollower.onLive` tells its listener whether the page is `complete`, and the page says that it is not live when the watch leaves some of them out
-  or the host refused it (`FORBIDDEN`: the window may not read one of them, and the follower follows the connection alone). `ctx.history.onChange` and `onLive` for a plugin are as they were. A link that opens to a connection that no link of the answer reaches is found by the next read. What the resets cost a page is in `budgets.md`.
+- **For a page of a window (the binding).** A watch is told of a change of keys on the connections it names and no others. The Graph page, the Relationships section and the Settings history views bind the graph arm's reads (`useGraphBinding`), and the arm names, with the connection a binding follows, the connections that the links of the answer it last read reach
+  (`linkedConnections`, `backend/pkg/plugin/resource/view_graph_verbs.go`; at most `MaxWatchTargets`, 32, for one watch): no page names them. A page says that it is not live when the answer of its binding is not kept current (`freshness` is not `live`; `NotLiveMark`). The window's follower keeps `GraphHistoryFollowOptions.links` and
+  `GraphHistoryFollower.onLive` (`complete`) for the handles of `ctx.history`, and `ctx.history.onChange` and `onLive` for a plugin are as they were. A link that opens to a connection that no link of the answer reaches is found by the next read. What the resets cost a page is in `budgets.md`.
 
 ## One address key in the window (G9 PR 1)
 
@@ -754,20 +935,20 @@ no longer read.
 
 ## G7 PR 2: host actions and tools are named by `ident`
 
-A tool of a host family has one id form, `omniview/<area>.<verb>.v<major>` (`ident.HostActionID`, plugin SDK v0.47.0), and one name in MCP, `omniview_<area>_<verb>`. The major is left out of the name, since one major is listed at a time. A plugin's tool keeps its name `<plugin id>_<tool id>`. The host's delete (`@host/delete`) takes the host id form in action phase P9.
+A tool of a host family has one id form, `omniview/<area>.<verb>.v<major>` (`ident.HostActionID`, plugin SDK v0.47.0), and one name in MCP, `omniview_<area>_<verb>`. The major is left out of the name, since one major is listed at a time. A plugin's tool keeps its name `<plugin id>_<tool id>`. The host's delete took the host id form in action phase P9, PR 4: it is `omniview/resource.delete.v1` (see `docs/actions/MIGRATING.md`).
 
 | Before                                                      | Now                                                                 |
 | ----------------------------------------------------------- | ------------------------------------------------------------------- |
 | development tool ids `dev_plugins`, `dev_load`, `dev_unload`, `dev_reload`, `dev_rebuild`, `dev_logs`, `dev_problems` | `omniview/dev.plugins.v1`, `omniview/dev.load.v1`, `omniview/dev.unload.v1`, `omniview/dev.reload.v1`, `omniview/dev.rebuild.v1`, `omniview/dev.logs.v1`, `omniview/dev.problems.v1` |
 | their names in MCP                                          | the same: `omniview_dev_plugins`, `omniview_dev_load`, and so on    |
 | `devtools.FamilyID = "omniview"`, `access.HostPlugin = "omniview"` | both are `ident.HostPlugin`                                  |
-| `actions.MCPEligible` dropped every id with the prefix `@host/` | `MCPEligible` looks at no id: `d != nil && !d.Streaming && d.AgentEligible()` |
+| `actions.MCPEligible` dropped every id with the old host prefix | `MCPEligible` looks at no id: `d != nil && !d.Streaming && d.AgentEligible()` |
 
 - **The dev tools.** Their names in MCP, saved overrides and presets, and the family's switch (`omniview`) are unchanged. The consent request carries the host id as `Target.Action` and the window still shows the name in MCP. New activity rows for tool calls use the full MCP name, for example `omniview_dev_unload` for the host or `acme_omniview_dev_unload` for a plugin. Earlier rows keep their original titles.
 - **Reserved plugin ids.** Installation and loading refuse `omniview` (`ident.HostPlugin`) and every id starting with `omniview_`. Joining either to a tool id would put the name in the host's namespace. `omniview-dev` is not reserved. Remove an older installation and choose a different id before reinstalling. A plugin cannot take a host tool's name however it writes it, even when no development plugin is linked. This also applies to generated tools such as `list_connections` and the resource groups. A conflicting declaration is `conflict`, never runs and never inherits the host's settings.
-- **Tool ids.** The tools controller checks the whole plugin catalog at load (`admitTools` / `sdktools.ValidateCatalog`). One invalid tool id, such as `Find`, `find-it` or `@host/delete`, fails admission for all the plugin's tools. None reaches the relay. Only a host-written id can produce an `invalid-name` row in settings. A host descriptor must fit the document limit with its original id. When two host ids write the same MCP name (two majors or an underscore in two places), both are `conflict` and neither runs.
-- **Resource actions.** The registry rejects a provider that advertises any id accepted by `ident.ParseHostActionID` or starting with `@host/`, including `@host/delete`. These ids cannot select a provider action, individually or in bulk.
-- **For the host.** `backend/pkg/access` imports `plugin-sdk/pkg/ident` (its import test lists it). The `HostTools` doc says how a family's tools are named.
+- **Tool ids.** The tools controller checks the whole plugin catalog at load (`admitTools` / `sdktools.ValidateCatalog`). One invalid tool id, such as `Find`, `find-it` or `host/delete`, fails admission for all the plugin's tools. None reaches the relay. Only a host-written id can produce an `invalid-name` row in settings. A host descriptor must fit the document limit with its original id. When two host ids write the same MCP name (two majors or an underscore in two places), both are `conflict` and neither runs.
+- **Resource actions.** The registry rejects a provider that advertises any id accepted by `ident.ParseHostActionID`, including the host's delete, `omniview/resource.delete.v1`. These ids cannot select a provider action, individually or in bulk. Since P9 PR 4 the old host prefix has no meaning to the registry.
+- **For the host.** `backend/pkg/access` imports `plugin-sdk/pkg/ident` (its import test lists it). The `actions.HostFamily` doc says how a family's tools are named.
 ## G7 PR 5: agents read the graph through nine tools; the relay's `related` is gone
 
 Agents read the recorded graph with the tools of one host family, `backend/pkg/graphtools`, and the hub is the only reader behind them. The relay's `related` operation is deleted. It is not routed through the hub.
@@ -789,13 +970,13 @@ The tools are `omniview_graph_neighbourhood`, `_path`, `_explain`, `_diff`, `_hi
 - **No output schema.** The schema check of the relay stops at a fixed amount of work, and a graph answer of a few hundred values is past it. A tool that declared a schema would fail every real answer. The text of an answer and its structured content are the same JSON, and the text is the structured content in the envelope of agent data.
 - **Times are RFC 3339** in the arguments and in the answers.
 - **Sizes.** An answer fits one reply of 32 KiB. It is cut by whole entries, and an `omitted` member says what was left out. A page that is cut gives no cursor, because the cursor would skip what was left out. Start again without the cursor and with a smaller `limit`. A path or an explanation that does not fit is given without its chain, never in part.
-- **Trimmed.** The neighbourhood follows no link that a key makes, and no node is a stub. The agent sees only runs with proven readable original targets, without session labels or parameter hashes. A resource whose identity looks like a credential is left out with its relationships. Filtered answers say that entries were withheld, without counting them. A chain that cannot be shown intact is marked truncated and is not reported as a match.
+- **Trimmed.** The neighbourhood follows no link that a key makes, and no node is a stub. The agent sees only runs with proven readable original targets, without session labels. A resource whose identity looks like a credential is left out with its relationships. Filtered answers say that entries were withheld, without counting them. A chain that cannot be shown intact is marked truncated and is not reported as a match.
 - **Untrusted text.** `agentout.Plain` removes control sequences and bidirectional formatting controls and escapes Omniview envelope tags. The host then redacts known credential patterns. These steps do not remove natural-language instructions: treat the entire answer as data.
 - **Connections.** `find` and `coverage` name at least one connection. `catalog` may name none, and the hub expands it to the connections the session may read. The first connection named is the one the call is about, and a session that may not read it is refused as for one that does not exist. A later connection that it may not read is left out and named as such.
 - **Admission.** Each host tool declares its own `MCPHostTool.NativeOperations` (one operation, until G7 PR 6). The authority admits only those operations against the session's connection settings. The hub checks the operation again at entry. The audit includes rejected tool attempts, session and tool identifiers and the plugin and connection of each admitted route, never arguments or answers.
 - **Sessions.** The end of a session lets go of the watches the hub holds for it (`GraphReadPool.Retire`).
 - **Consent.** Turning on Graph reads asks permission to read resources, relationships, changes and trimmed action runs of connections the agent may read. Changes that grant this access also name it in their confirmation.
-- **Not offered yet.** The relay has no `linked` or `statement` tool (G7 PR 6 added `changes`). The hub’s changes window accepts opt-in runs, but an agent gets only runs with proven readable targets, trimmed as in `action_runs`. The relay’s `diff` never opts in. Links and stubs come with the work on key joins for agents.
+- **Not offered yet.** The relay has no `linked` or `statement` tool (G7 PR 6 added `changes`). The hub’s changes window accepts opt-in runs, but an agent gets only runs with proven readable targets, trimmed as in `action_runs`. The relay’s `diff` listed no runs until G7 PR 7. Links and stubs come with the work on key joins for agents.
 
 ## G7 PR 6: agents follow changes with `omniview_graph_changes`, and read the runs of connections
 
@@ -812,7 +993,7 @@ The graph family gains its tenth tool, and `omniview_graph_action_runs` gains a 
 ### Added
 
 - **`omniview_graph_changes`** reads a window of changes, and follows what changes after it.
-  - **Window.** `target` (a resource, with `up`, `down` and `relationships`) or `connections`, or neither for every connection the session may read, with `from`, `to`, `limit` and `cursor`. The runs of actions that touched what it reads are in the window, trimmed: no session label, no parameter hash, and no identifier of the record the host keeps. The last page of a window that ends now has `follow`, the cursor of a watch that begins at the `settled` time of that page (`Hub.FollowAfter`): nothing between the window and the follow is missed or told twice. A window that has an end of its own has no `follow`.
+  - **Window.** `target` (a resource, with `up`, `down` and `relationships`) or `connections`, or neither for every connection the session may read, with `from`, `to`, `limit` and `cursor`. The runs of actions that touched what it reads are in the window, trimmed: no session label and no identifier of the record the host keeps. The last page of a window that ends now has `follow`, the cursor of a watch that begins at the `settled` time of that page (`Hub.FollowAfter`): nothing between the window and the follow is missed or told twice. A window that has an end of its own has no `follow`.
   - **Follow.** Pass the latest `follow` with the same `target` or `connections`. Call again immediately only when `more` is true; otherwise pass `wait_seconds` (0 to 30, default 20). `reset` means the session must read the window again, then follow from the cursor of its last page. A follow around a resource tells no runs, and a follow of connections does.
   - **Waiting.** Only visible changes end the wait early. A waiting call holds no place in the read pool. At most two follows of a session wait at once, and the third is refused in the words of a full pool. The end of a session wakes every wait of it, and each ends with no answer.
   - **Watches.** The family keeps the name of one watch for each session and request. A session holds at most sixteen (`MaxWatchesGuest`): the seventeenth follow lets go of the one that was read longest ago, which is taken again from its cursor when it is next followed. A watch that the hub no longer holds is taken again once from the cursor. A cursor is the session's and the request's. A change of the relay's settings invalidates it, and the agent reads a window again.
@@ -822,7 +1003,72 @@ The graph family gains its tenth tool, and `omniview_graph_action_runs` gains a 
 
 ### Not offered yet
 
-`omniview_graph_linked` and `omniview_graph_statement`. Their reads are not on `main`.
+`omniview_graph_statement`: it came with G7 PR 8, below. `omniview_graph_linked` came with G7 PR 7, below.
+
+## G7 PR 7: agents read what resources are linked to, the facts recorded of them and counts of them
+
+The graph family gains its eleventh tool, `omniview_graph_linked`, and the neighbourhood, history and find tools gain optional arguments. Nothing an agent could do is taken away. One answer gains a member: `omniview_graph_diff` lists the runs between its two instants.
+
+### Changed
+
+| Piece | What a caller does now |
+| --- | --- |
+| `graphquery.Hub.Linked` for an agent | An agent reads it, and only through the tool that declares `graphquery.OperationLinked`: the hub holds an agent's call to the operation it was admitted for, so no other tool can ask it. The hub counts no `Dependents` for an agent, as before. A plugin and an automation read neither. The reach, the cover of whole populations (`CoversGraphPopulation`, which the relay's authority gives only for the operations that a dispatched tool declares) and every other rule are those of every read of an agent |
+| `omniview_graph_diff` | The answer has `runs`, oldest first: the runs recorded between the two instants that touched the resource or one around it. They are the trimmed runs of `omniview_graph_action_runs`, and a run is told only when the hub could show every resource it was meant for |
+| The consent text of **Graph reads** | It names the facts recorded of resources and counts of them besides resources, relationships, changes and trimmed action runs |
+
+### Added
+
+- **`omniview_graph_linked`** lists, for each of one to 50 `targets` of one connection, the resources of the `kinds` named that it is related to, one hop away in either direction, with `relationships`, `attributes`, `per_root` (10 when omitted, at most 100) and `at`. The answer has one entry in `roots` for each target, in the order they were named: `found`, `linked` (each resource with its reference, its `depth` (1 for a resource the target reads to, -1 for one that reads to the target), its relationship and its sense), `count` (how many there are in all, exact or `at_least`) and `omitted` when the reply left some out. A target that is not found, never recorded, of a type the session may not read, or names another incarnation is `found: false` with an exact zero, all alike. Targets of two connections are refused before anything is read, whether or not either may be read. A reply that cannot hold every listed resource keeps the first resource of each target in turn.
+- **Facts.** `attributes` on `omniview_graph_neighbourhood`, `omniview_graph_history`, `omniview_graph_find` and `omniview_graph_linked` names at most 16 recorded facts. A node, a version, a match or a linked resource then has `attributes`, the JSON object of the facts it holds among those named, and none that were not named. The hub returns every recorded fact of a version when a history names none, and the tool tells an agent of none it did not name. Every string in a fact, and every name, is made plain and redacted as any text of an answer is.
+- **Counts.** `counts` and `count_by` on `omniview_graph_neighbourhood` count the resources one relationship away, whatever the depth of the walk and `max_nodes`, by relationship, direction and type, and by the value of a recorded fact. `count` on `omniview_graph_history` counts the versions of the window. `count` with `types` on `omniview_graph_find` counts the resources of up to 64 types in the connections named, one row for each connection and type, and names the reason (`pending`, `refused`, `neverRecorded`, `notCounted`) where it has no number. A count is `{n, at_least}`: exact, or a lower bound that a bound of the read stopped, and never "about". `notCounted` means the session cannot be shown to read every resource that would be counted, and a number is never made of what was seen.
+- **Origin of a count.** A find that counts has `origin` as a find that lists has: `stored` for the numbers of the recorded history at the instant, and `live` for a current read of a connection that the history holds nothing of.
+- **Tests.** The family's tests add the linked tool to the golden answers; the leak comparisons (an answer with and without a resource of a type the session may not read, with and without a resource of such a type that holds a relationship into one the session may read, and with and without a run meant for one); the refusal of an unreadable connection in the words of an absent one; the cut of a reply by whole entries; the marks of a session that cannot be shown to read every resource of a population (a count is then at least what was listed, or `notCounted`, and never an exact number); the facts of an edge, which no answer holds; and the operations each tool of the family is admitted for, which are its own and no other. The hub's tests compare an agent's `Linked` with and without what lies outside its reach, and hold an agent to the one operation its tool was admitted for.
+
+### Not offered
+
+This change is the part of the agent's graph reads that needs no link mode and no find by identifier. Four things the plan names for it are not in it:
+
+- **A link mode on `omniview_graph_linked`, `via`, `weak`, stubs and the proof that rests on them.** The tool has no `links` argument. The hub's `Linked` has no link mode, and the hub follows the links that keys make for the host and its windows alone: an agent reads only the relationships that resources declare. `omniview_graph_linked` therefore does not answer what a resource of one plugin is joined to in another by a value both hold, and the proof of the plan, one call on the two-plugin Ingress fixture that answers the certificate of an Ingress with its `via`, is not here, nor is the hand-run script for it. The description of the tool says what it follows.
+- **`identifier` on `omniview_graph_find`.** `graphquery.FindRequest` has no identifier yet (G5b PR 8's find by identifier is not on `main`).
+- **Edge attributes on `omniview_graph_linked`.** The hub tells the facts recorded with an edge, such as the path a resource is mounted at (`Edge.Attributes`, G4 PR 12). No tool of the family tells them to an agent, and this one does not: an edge is its relationship, its sense and its origin, as in every other tool, and a test records an edge with facts and finds none of them in the answers.
+- **`omniview_graph_statement`.** It came with G7 PR 8, below.
+
+## G7 PR 8: agents run read-only statements with `omniview_graph_statement`
+
+The graph family gains its twelfth and last tool, `omniview_graph_statement` (`omniview/graph.statement.v1`). An agent session now lists twelve tools. Nothing an agent could do is taken away, and no other caller is changed.
+
+### Added
+
+- **The tool.** It runs one bounded, read-only statement of the history's language over the connections the session may read. Its arguments are `text` (required, at most 16 KiB), `params` (a JSON object of at most 16 KiB), `at` (an RFC 3339 time, now when omitted), `explain` and `connections` (`{plugin, connection_id}` each, every connection the session may read when none is named, the first one refused when the session may not read it, a later one left out and named). The schema is closed: a member the tool does not name, such as `links`, `max_rows` or `budget`, is refused before anything is admitted or read. The request to the hub is built member by member and asks for no link that keys make.
+- **The answer** has `columns` (`name`, `type`, and `withheld` for a column that is named like a credential), `rows` (a cell for each column; a cell is null or has one member named for its type: `string`, `int`, `float`, `bool`, `time`, `json`, `list`, `map`, `node`, `edge`, `path` or `withheld`), `nodes` (the resources that the rows name, each with `plugin`, `connection_id`, `type`, `name` and the `reference` that the resource tools take) and `edges` (`from`, `to`, `relationship`, `label`, `sense`, `origin`, with the positions of `nodes`), `cost` and `budget` (`rounds`, `operations`, `anchors`, `rows`), `as_of`, `complete`, `limit_reached`, `bounded_instants`, `omitted` when the reply was cut, and the `coverage`, `truncation` and `settled` of the other tools. A node cell is `{"node": n}` and an edge cell `{"edge": n}`: positions in `nodes` and `edges`, numbered in the order the rows name them, so a reply that is cut keeps the first rows with the first nodes and the first edges.
+- **Host refusals.** Before admission or any hub read, the agent tool rejects `CALL`, `CREATE`, `MERGE`, `DELETE`, `DETACH`, `SET`, `REMOVE`, `DROP`, `LOAD` and `FOREACH` as bare words in any case. Write property and variable names that match these words in backticks. Rename matching parameters: they cannot be backticked. The tool rejects `PROFILE` and `EXPLAIN` prefixes, multiple statements and unterminated quotes. One trailing semicolon is fine. No comments are allowed: `//` and `/*` are refused outside strings and backtick-quoted names. Even in quotes, the tool rejects U+0085, U+2028, U+2029 and C0 controls other than tab, LF and CRLF. These refusals use one `INVALID_REQUEST` sentence. They do not affect the Graph page or its `CALL graph.catalog` queries.
+- **Provider refusals.** A language error can return a `diagnostic` (`message`, `code`, `line`, `column`, `end_line`, `end_column`, counted from one) and no rows. The audit and span mark it failed and record no diagnostic text. The provider must still reject writes. The kit currently checks only `CREATE`, `MATCH … DELETE` and `MATCH … SET` for that rule.
+- **The budget** of an agent is `GuestStatementBudget`: at most 2 rounds, 6 reads of the history, 50 starting resources and 500 rows. The tool requests 500 rows; use `LIMIT` for fewer. The hub refuses an over-budget plan **before running the statement**, with `RESOURCE_LIMIT`: "The statement costs more than this caller may run. Set explain to true to read its plan and its cost beside your budget." `explain: true` returns the plan, its `cost` and the `budget` without running it, even if over budget. `graphquery.OverBudget(err)` distinguishes this refusal from other limits. The hub checks the returned row count and reported ceilings against the plan; the provider must enforce the work limits during execution.
+- **Limits on replies.** The tool cuts a reply to 32 KiB by whole rows and reports `omitted` counts for the rows, nodes and edges dropped. A reply cut or any withholding makes `complete` false. A cell with more than 64 nested lists, maps or JSON containers is withheld whole. Integer tokens outside −(2⁵³−1) to 2⁵³−1 are decimal strings even inside JSON.
+- **What a call needs.** The hub already admitted an agent for `OperationStatement` and held its call to the operation it was admitted for (`owned`), and the relay's authority admits an operation only to the tool that declares it in `NativeOperations`: the statement tool is the one tool that declares `graphquery.Statement`, and `TestEachGraphToolIsAdmittedForItsOwnOperationsAndNoOther` pins it. `admitsOperation`, the hub's one statement of which kinds run the operations that not every kind runs, now names the statement: the host, a window and an agent run one, and a plugin, the UI of a plugin and an automation run none. The refusal of those three kinds is still the hub's words of `budgetOf`, which come first, so no answer of any kind changes. The relay certifies a whole population for that operation under the session's live grant, which the hub requires before it plans a statement. A statement that names no connection is expanded to the connections the session may read before its plan is asked for and before it runs.
+- **Consent.** The text of **Graph reads** (the confirmation, and `AiToolsSettingsPage`) names the rows of read-only statements.
+- **Telemetry.** The span `omniview/graph.statement.v1` records the outcome, the result bytes and whether the reply was cut, and no argument.
+
+### What an agent is not told
+
+- **Facts of an edge, and what a node holds.** A node of the answer is what the rows name: its resource and its reference. Its labels and its recorded facts are not told, and no fact recorded with a relationship is, as in every tool of the family. A statement returns the values it wants as cells.
+- **Links that keys make** (`via`, `weak`, stubs): the tool has no link mode. Its request to the hub names `StatementRequest.Links` as `off`, and the hub gives an agent no link whatever mode a request names, since only the host and the person's own window follow links (`TestAnAgentsStatementFollowsNoLinkWhateverItsRequestSays`). An envelope that holds a `via` for a statement that followed none is the history's fault, as for every caller.
+- **Credential-like values** are withheld after bounded percent decoding. The same key check protects `json` members, `map` entries and entire columns, including aliases. Withholding by column name is best-effort: an alias such as `n.attrs.tokenExpiry AS x` can rename a sensitive attribute. The original name is not available to the tool. A handle-shaped value fails the call whether or not that handle exists. A node that is not shown is left out with the relationships that reach it, and the cell or path that names it is `{"withheld": true}`.
+- **The statement, its parameters and the cells.** The audit of the relay records the session, the tool, the operation, the connections admitted and the outcome, as for every graph tool, and none of the text, a hash of it or its length: no record of a window's statement holds one either. The span has no argument.
+
+### Not changed
+
+The hub's budgets, the statement language, the envelope (version 3) and every other operation of `admitsOperation`. `ReadEnvelope` is the only reader of the answer.
+
+### Not offered
+
+`max_rows` and any other argument that would move a limit of the budget; the facts of an edge; the labels and the recorded facts of the nodes of an answer; statements for plugins (permissions Z4).
+
+### Carried to the next seam and provider pair
+
+- Add kit cases for `MERGE`, `REMOVE`, `DROP`, `LOAD`, `FOREACH` and multiple statements, checking the refusal location and unchanged history.
+- Add a query flag to turn procedures off before planning, with a kit case for a provider that supports `CALL`.
 
 ## G4 PR 7: the hub reads paths, explanations and diffs, and finds by labels, a key and a name (additive)
 
@@ -851,7 +1097,7 @@ A resource of any plugin opens its page from anywhere: a Relationships row, a Gr
 | kit `ResourceRef` | The mark of the plugin's kind of thing (`ResourceGlyph`), the kind in words and the name, as a link when the host has a page for it. States: `stub` (the mark and the kind, no name, no link), `removed` (name struck), `unavailable` (no page: a mark with the caller's words, not a link). The host's answer decides `unavailable` when the caller gives a target |
 | runtime `openResource(resource, activation?)` | In `@omniviewdev/runtime/api` and `ui/v2` (MINOR). Opens the page that shows the resource, in the tab the activation chooses, and answers `opened` or `unavailable`. It reads nothing. The window says how with `provideResourceOpener` (`api` only); a contributor's copy of `ui/v2` has no `openResource` |
 
-The page is the one the plugin's own mapping of an address to its page names (`palette.resourceTarget`), from the contributions the window has admitted (`ui-next/plugins/host/resources.ts`, which the palette's `detailRoute` serves too): one resolver. A plugin that is not loaded, a kind with no page, and a mapping that names a page that shows no resource open nothing.
+The page is the one the plugin's own mapping of an address to its page names (`palette.resourceTarget`), from the contributions the window has admitted (`ui-next/plugins/host/pages/resources.ts`, which the palette's `detailRoute` serves too): one resolver. A plugin that is not loaded, a kind with no page, and a mapping that names a page that shows no resource open nothing.
 
 ### Changed
 
@@ -881,7 +1127,7 @@ stand-ins in the tests did the work of one. Each exists once now. Nothing is kep
 | `ui-next/graph/authority.ts`, a re-export of `withCurrentAuthority` and its types                                                                     | import them from `@omniviewdev/runtime/api`. `createGraphReads()` applies the decorator to the reads of the window     |
 | `createRecordedStore(runtimeClient())` in `ui-next/graph/index.ts`, `PluginHostScreen.tsx` and `GraphHistoryConnections.tsx`                          | `recordedConnections()`. `createRecordedStore(client)` stays the model's own, for the store of a given client          |
 | `hostCompact`, written again in `GraphHistoryCompaction.tsx` and `GraphHistoryOlderDetails.tsx`                                                       | `hostCompact` of `ui-next/shell/settings/view/compactionCost.ts`                                                       |
-| `createFollowerDouble`, `fakeHistory` (`ui-next/graph/testing.ts`), `createSourceDouble` and `createPortDouble` as stand-ins of their own, and `ui-next/testing/followerHost.ts` | `createGraphDouble` and `createFollowerHost` of `ui-next/testing/graphDouble.ts`: the reads, the follower of the host's signal and the host's watches under the real follower |
+| `createFollowerDouble`, `fakeHistory` (`ui-next/graph/testing.ts`), `createSourceDouble` and `createPortDouble` as stand-ins of their own, and `ui-next/testing/followerHost.ts` | `createGraphDouble` of `ui-next/testing/graphDouble.ts`: the reads, the bindings of the graph arm that the pages bind (`bindings`), and the follower of the host's signal that the handles of `ctx.history` follow through (`changes`) |
 
 ### What changes for a test
 
@@ -908,7 +1154,7 @@ The kit named the nodes and the connections of its canvas `GraphNode` and `Graph
 | --- | --- |
 | kit `GraphNode` | kit `CanvasNode` |
 | kit `GraphEdge` | kit `CanvasEdge` |
-| runtime `LogLevel` (`@omniviewdev/runtime/ui/v2`: how serious a line is, as the backend says, `fatal` included) | `LogLineLevel`. The kit has a `LogLevel` of its own, the levels its log view tells apart, which has no `fatal`: one name for two types in the two packages |
+| runtime `LogLevel` (`@omniviewdev/runtime/ui/v2`: how serious a line is, as the backend says, `fatal` included) | `LogLineLevel`. The kit has a `LogLevel` of its own, the levels its log view tells apart (the same six, since the view stopped folding `fatal` into `error`): one name for two types in the two packages |
 
 The other types of the canvas keep their names: `GraphCanvasProps`, `GraphCanvasReady`, `GraphKind`, `GraphNodeState`, `GraphEdgeState`, `GraphMark`, `GraphLegend` and the rest. The runtime's `Scene` (`nodes`, `edges`), `SceneGhost` (`canvas`) and the scene that `sceneOf` returns have the
 same shapes under the new names. A plugin that types them by `Scene` changes nothing. A plugin that names the kit's types renames them.
@@ -1037,8 +1283,16 @@ The hub answers the facts a caller names, counts what a bound on its nodes would
 - **A plugin UI can use `Linked` only on its page anchor.** Only types its own connections read are requested. If none remain, the answer checks the root alone. Asking for the anchor's type when both sides read it always returns `RESOURCE_LIMIT`, regardless of the population's contents. Anchored reads omit `settled`; stubs carry no facts. An anchored neighbourhood cannot request counts.
 - **Added: `Dependents`.** `GraphQueryService.Dependents` and `Hub.Dependents` count the resources that depend on one, in all and by type, never listing them: one walk up through `uses`, `runs_on`, `backed_by`, `authenticates_with` and `manages`, and one down through `owns`, to a depth of 3 unless the request says up to 5. If either walk stops early, the total and every type are lower bounds.
 - **Added to the runtime.** `GraphQueryClient.Linked` and `GraphQueryClient.Dependents`; the types `GraphCount`, `GraphCounts`, `GraphRelationshipCount`, `GraphAttributeCount`, `GraphFindCount`, `GraphCountRow`, `GraphCountReason`, `GraphLinkedRequest`, `GraphLinked`, `GraphLinkedRoot`, `GraphDependentsRequest`, `GraphDependents`, `GraphTypeCount` and `GraphFacts`, and optional members on `GraphHistoryRequest`, `GraphNeighbourhoodRequest`, `GraphFindRequest`, `GraphNode`, `GraphNeighbourhood`, `GraphMatch`, `GraphMatches` and `GraphHistoryResult`. `src/graph/model.test.ts` checks each against its generated class. The contract of `ctx.history` says the members a second time, as it does every answer (`GraphHistoryCounts`, `GraphHistoryCountRow`, `GraphHistoryFacts` and the others of the same names, and `attributes`, `counts`, `count` on `GraphHistoryNode`, `GraphHistoryNeighbourhood`, `GraphHistoryMatch`, `GraphHistoryMatches`, `GraphHistoryVersions` and `GraphHistoryFindRequest`), so that the host hands the answers of its reads to the handle as they are: a handle asks for none of them, and its answers never hold them.
-- **Audit.** The host and windows, including browser and remote windows under the ordinary access rules, can read `Linked` and `Dependents`. Plugins, automations and agents cannot. The plugin UI exception is the page anchor above.
+- **Audit.** The host and windows, including browser and remote windows under the ordinary access rules, can read `Linked` and `Dependents`. Plugins and automations cannot, and an agent reads `Linked` only through the relay's linked tool (G7 PR 7). The plugin UI exception is the page anchor above.
 - **Test support.** `liar` has hooks for `Count`, `Tally` and `Linked`; the golden files `linked.json`, `dependents.json`, `findCounts.json`, `neighbourhoodCounts.json` and `historyCount.json` are new, and the node and the replica set of the fixture hold recorded facts.
+## The Graph page and the Settings views follow through the graph binding (G9 PR 6)
+
+- **Changed: the Graph page, the Settings history views and the mark of a page that is not live follow through `useGraphBinding`**, and no longer through the window's follower. The model says what it follows (`GraphSnapshot.follows`: the `info` of its connection, and a `changes` feed), the page binds both and hands what they answer back (`hearInfo`, `hearFeed`), and the Settings views bind one `info` and read again when it answers another. Gone: `GraphPageDeps.follower`, the follower wrapper of `ui-next/graph/index.ts`, `NotLive` and `useLive` (`NotLiveMark` stays), the `changes` props of the Settings views, and `createFollowerHost`. `graphHistoryFollower` has one caller in the window, `ui-next/plugins/host/historyHost.ts`, for the handles of `ctx.history`.
+- **Changed: a told change is applied to the graph the Graph page holds, and the graph is not read again for it.** The graph that shows now is read once, and the page follows the feed from the instant that read is complete up to (`settled`), around its centre and for the steps it reads. Each change after that instant is applied to the graph held (`ui-next/graph/core/delta.ts`), so a node that stays does not move. The graph is read again, once, when a change cannot be applied: a reset or a gap of the feed, a page that was cut, a removed centre, or a graph that would hold more resources than a neighbourhood does (250). While no graph can be followed from, the page follows the changes of the connection and reads the graph again for each.
+- **Changed: a tab that is shown again** follows again from the instant its graph was read as of and applies what came meanwhile, which the first page of the feed tells. It no longer reads the graph again.
+- **Removed: `ui-next/graph/core/linked.ts`.** The page no longer names the connections that its links reach; the arm does.
+- **Changed in the arm (`backend/pkg/plugin/resource/view_graph_*.go`).** A reset of a feed whose first page says what the reader held is told as a reset (a view built again), and a first page that is read again with no reset behind it and says the same still tells nothing. The runtime's graph view gives its reader a new first page when a generation opens, so a page knows that its feed began again. A change of what the host's record says of a connection (the questions about older details, how far their removal has gone, a clearing: `record`) wakes the `info` and the `coverage` of that connection, and no other read. The answer of an `info` that names no connection (`request: {}`, what the Settings pages follow) carries `heard`, how many times the hub told the window that recording or the record of a connection it may read changed, so that it moves with either. `GraphQueryInfo.Heard` is new, and zero in every other answer.
+- **For a test.** `createGraphDouble()` also gives `bindings`: `use` (a test of a page gives it for `useGraphBinding` of `@omniviewdev/runtime/api`), `say`, `feed`, `more`, `reset`, `live`, `signal`, and `drive(model)` for a test of the model.
 
 ## Current reads on an unrecorded connection (G4 PR 14)
 
@@ -1101,3 +1355,47 @@ The hub no longer passes the envelope of the history through. It reads the one t
 - **Paths and completeness.** Each hop must join the adjacent nodes of its path, in either direction. Both readers report `complete: false` for a cut, truncation, partial coverage or a positive `unobservedTotal`, even if the list of unobserved populations is empty. Reaching the statement's own limit alone does not make it incomplete.
 - **Removed: the byte rewriter.** The hub no longer rewrites the bytes of the envelope in place, nor copies a node reference it does not read. The pass reads the envelope once and writes the answer as it goes; what it allocates for is the nodes it admits and the rows it copies.
 - **For a test.** The goldens `statement.json` (version 3), `statementNodes.json` and `statementCut.json` are what a window gets. `FuzzTheReaderOfAnEnvelope` and `FuzzTheEnvelopeIsWrittenAsTheOracleReadsIt` hold the reader and the writer to an independent reading of the envelope by the names of its members. The page's `answerRows`, `wireNode`, `wireEdge` and `wireMeta` (`ui-next/graph/testing.ts`) write the new form.
+
+## Live status on nodes and lines, off by default (F9)
+
+- **Added: `CanvasNode.status` and `CanvasEdge.status`.** A flow draws the caller's word on a present card (`{ role?, label }`) and a glyph for its role; a line says its role (`{ role }`) and an `error` or `attention` one draws a glyph on the line too. A stack or a folded group draws its worst role and `N/M` of its members that have a problem (`attention` or `error`; a member that runs, waits, is stopped or only informs is not counted), an ancestor says how many failures lie below it, and the list and the keyboard say the same words. A fact with no role is the word alone; a fact that was not read, is stale, removed, unavailable or only referred to is drawn with no mark. `GraphCanvas` computes nothing and a host asks for nothing while no node or line carries a status. Rings ignore it.
+- **Added to the Kit.** `worstStatusRole`, `GraphSceneNode.status`, `rollup` and `failures`, `GraphSceneEdge.status` and `GraphPalette.status` (the ink and tint of each of the seven roles). An engine that draws its own scene reads them from the scene.
+- **Added to the runtime.** `SceneOptions.liveStatus`, `recordedStatus` and `isStatusRole`, `GraphKit.isStatusRole` and `SceneOptions.marks.unknown`. A status is drawn only for a resource that is current, observed and live, and never from a retained or historical answer. `status` and `statusRole` are reserved: a lens or a visual pack cannot ask for them.
+- **Added to the host.** The setting `graph.liveStatus` (category `graph`, off by default) and `GraphModel.setLiveStatus`. Off, the Graph page asks for no status fact; on, a page that draws a flow and shows now (and the live end of a comparison) reads `status` and `statusRole` with the neighbourhood, and is read again for each change the host tells, at most once in `FACTS_GAP_MS`.
+- **Not added.** The switch for colour along strong links (links plan L7). The failure path is built and tested (`graphStatus` with `ink`), and the canvas never asks for it.
+
+## Live ticks: a watch follows the source of a population the history does not record (G6 PR 4, additive)
+
+- **Added.** `ResetCause` `live` (`GraphWatchResetCause`): a population that the history does not record, and that the watch names, changed in its source. The delta holds no change and its `reset.connections` lists the connections the watch reads, the ones the history does not read
+  included. Read again what the watch follows, as for `links`. `graphquery.Config.Ticks` (`graphquery.Ticks`, `graphquery.LivePopulation`), the host's means to follow a source; a hub with none follows only what the history records, as before.
+- **Who can follow live data.** Only the host and the person's authenticated native windows. Browser pages, audit-gateway sessions, plugins, agents and automations have no live interests. Plugin UIs cannot watch the graph.
+- **For a caller.** Name every type and scope the view depends on. A connection without types follows only recorded history. A neighbourhood follows its root's type and scope, not every type it crosses.
+  `WatchFollow` requires available history and, for each selection, a recording or an active stream of updates. Handle `ErrFollowNotCovered` at registration and from `NextFollow`, including a wait interrupted by lost coverage. A window or hub interest limit returns `*graphquery.FollowCapacityError` instead. Its `Wait(ctx)` reports when to try again without polling.
+  An ordinary watch still opens without live coverage. Snapshot-only sources are not polled.
+- **Admission and limits.** Configure `WholePopulation` as well as `Ticks`. Every read must prove it can read every member under its own admitted operation. A reach refresh keeps streams still readable and unrecorded; a `live` reset prompts a new proof when a lost population becomes eligible again.
+  A window can hold 64 interests and a hub 256, from before session lookup through release. A waiting page or read binding retries when enough places are returned. A full connection needs another admitted request or a changed reach. Other refusals and terminal loss are not retried on an unchanged population decision.
+  Concurrent follows wait for the same initial listing, each under its own call context. The pump's five-second read timeout does not limit that listing.
+- **For an implementer of `graphquery.Ticks`.** Share the resolved list session and one reader identity per audience. Do not allocate a window view or request linked visual sources. Return success only after the update stream synchronizes.
+  Honor cancellation while opening. The interest outlives the open call, not its watch. Call `changed` on updates and `ended` once after cleanup on terminal failure, denial, invalidation, connection stop or plugin restart.
+  Callbacks run without locks. A superseded open is cancelled; an early end cannot establish coverage. The hub holds ticks during a reach change and drops marks the fresh reach no longer admits.
+
+## A plugin's backend reads the graph through `hostgraph` (G8 PR 4, additive)
+
+Nothing is renamed or removed. The host now binds the SDK's `hostgraph` service to each plugin process, so a plugin's Go code can read and follow the graph of its own connections.
+
+- **SDK.** The host pins plugin-sdk v0.55.1 (from v0.54.0). The bump alone changes no existing behaviour: it adds `pkg/v1/hostgraph` (the surface `sdk/graph-queries@1`), `lifecycle.Client.ServeHostGraph` (which takes gRPC server options) and `hostgraphtest`. The host passes the conformance suite with no exception.
+- **For a plugin author.** On a host with this change, `plugin.HostGraph()` reads the neighbourhood, history, changes, finds, paths, diffs, explanations, coverage, catalog and action runs of the plugin's own connections, and `Watch` follows the recorded populations. A call on an older host returns `hostgraph.ErrUnavailable`. A plugin built on an older SDK answers `Unimplemented` to the bind and reads no graph. What a plugin is told, and what it is not, is the plugin row of `DECISIONS.md` ("A plugin's backend reads the graph through `hostgraph`").
+- **For the host.** `plugin.ConfigureHostGraph(manager, resource.NewHostGraphServer(admission, hub, audit))` (`main.go`) binds the service beside the activity reporter. `access.AuthorizePlugin` and `access.PluginOperations` are the boundary's rule for the plugin principal, and `Authority.Authorize` hands every `KindPlugin` call to it (it refused them all before). A new `Lifecycle` that serves a plugin process answers `ServeHostGraph(ctx, hostgraph.Service) (func(), error)`; the native lifecycle declines with `Unimplemented`.
+- **No Wails method, no binding, no audit-gate row.** The service is gRPC to a plugin process and is not a method of any service that a window or a remote browser can call.
+
+## Motion, off by default (F10)
+
+- **Changed: `animate` plays a flow's changes.** A canvas that is asked to animate draws each batch of changes of a live flow as one sequence of at most 600 ms: what leaves fades out and shrinks to 96%, what stays is moved only by Tidy, Re-arrange and the closing or opening of a frame or a stack (never by a watch update), what arrives fades in and its line draws in, and a changed status cross-fades, with one pulse of the border for a card that turns to `error` or `attention`. A batch of 61 to 150 changes cross-fades only, and above 150 is drawn at once. `animate` still defaults to off, still glides the camera to a fit, and still plays nothing for rings, a past time or a host engine. The Graph page passes it from `graph.liveStatus` (`GraphSnapshot.animate`: the setting is on and the page draws a flow of now).
+- **Changed: a flow's progress glyph no longer turns by itself.** A glyph in progress on a flow's card, pill, dot or docked leaf (`activity` or the role of a `status`) was drawn turning for ever, up to three at a time. A flow now draws it still unless the canvas animates, and then it turns only while its card is in view and for 30 seconds after the last change of what it says (at most 60 at a time, and none during a sequence). Rings keep their arcs.
+- **Changed: both reduced-motion gates, in one place.** The canvas, the sequence and the glyph read the window's setting (`data-ov-motion` on the root) and the system's preference with the truth table of every part's own CSS: `reduced` in the window stops motion, `normal` in the window plays it, and without either the system decides. The kit's duration tokens follow the same two gates (they were zeroed by the system's preference alone, whatever the window said).
+- **Added: duration tokens.** `--ov-duration-exit` (120 ms), `--ov-duration-move` (240 ms, the reference time of a move before its distance) and `--ov-duration-pulse` (600 ms) beside `--ov-duration-short`. They are kit constants, not theme roles; a theme cannot set motion.
+- **Added: the Live changes example plays each event of the motion table,** with the buttons Migrate (the same instance on another host: a copy of its card travels between the two frames) and Animate.
+
+## A cut neighbourhood shares its room between the kinds
+
+- **Changed, for a history provider: `Neighbourhood` cuts as `graphhistory.ShareFarEnds` and `ShareNodes` say, and so do the members of `Changes` and of `Diff`.** They kept the first nodes in order, so that a kind with one resource vanished behind one with hundreds. The bound on links spares the first one to each resource (`CutExtra`). `fanOut` is now said for more resources than are followed from one, and no longer for more edges. Two new sentences of the contract, "neighbourhood: a cut shares its room between the kinds" and "changes: a window holds what the shared cut of the neighbourhood holds", fail for a provider until it follows. `Diff` has no sentence of its own. A reach that has no cut answers as before.

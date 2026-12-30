@@ -3,10 +3,14 @@ package plugin
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,13 +19,117 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/internal/keycustody"
 	"github.com/omniviewdev/omniview/internal/version"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 	regclient "github.com/omniviewdev/registry"
 )
+
+// withoutUpdateCheck is a registry older than the batch update check.
+func withoutUpdateCheck(next http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/plugins/updates" {
+			http.NotFound(w, r)
+			return
+		}
+		next(w, r)
+	})
+}
+
+func setUpdateMode(pm *pluginManager, mode string) {
+	pm.settingsProvider = pkgsettings.NewProvider(pkgsettings.ProviderOpts{PluginSettings: []pkgsettings.Category{{
+		ID: "general", Settings: map[string]pkgsettings.Setting{
+			"update_mode": {ID: "update_mode", Type: pkgsettings.Text, Default: mode},
+		},
+	}}})
+}
+
+func TestHostChannelSyncInstallsOnlyWhenAutomatic(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	pm := newTestManager(t)
+	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("feature-abc")
+	pm.records["sample"] = plugintypes.NewPluginRecord("sample", config.PluginMeta{ID: "sample", Version: "1.0.0"}, lifecycle.PhaseInstalled)
+
+	pm.syncHostChannelPlugins(t.Context()) // No settings at all.
+	pm.settingsProvider = pkgsettings.NewProvider(pkgsettings.ProviderOpts{})
+	pm.syncHostChannelPlugins(t.Context()) // The setting is missing.
+	for _, mode := range []string{"", "check_only", "manual"} {
+		setUpdateMode(pm, mode)
+		pm.syncHostChannelPlugins(t.Context())
+	}
+	require.Zero(t, requests.Load())
+	setUpdateMode(pm, "automatic")
+	pm.syncHostChannelPlugins(t.Context())
+	require.Positive(t, requests.Load())
+}
+
+func TestArchiveUpdateCodeConsentMatrix(t *testing.T) {
+	shapes := []struct {
+		name     string
+		caps     []string
+		dataOnly bool
+	}{
+		{"T", []string{"themes"}, true},
+		{"TV", []string{"themes", "visuals"}, true},
+		{"C", []string{"checks"}, true},
+		{"TC", []string{"themes", "checks"}, true},
+		{"V", []string{"visuals"}, true},
+		{"B", []string{"resource"}, false},
+		{"TB", []string{"themes", "resource"}, false},
+		{"N", nil, false},
+	}
+	for _, from := range shapes {
+		record := plugintypes.NewPluginRecord("sample", config.PluginMeta{
+			ID: "sample", Version: "1.0.0", Capabilities: from.caps,
+		}, lifecycle.PhaseRunning)
+		current := hostChannelCandidate{id: record.ID, version: record.Metadata.Version, revision: record.Revision}
+		release, eligible := current.selection(record, registry.VersionInfo{Version: "2.0.0"})
+		require.True(t, eligible)
+		for _, to := range shapes {
+			t.Run(from.name+"-to-"+to.name, func(t *testing.T) {
+				next := &config.PluginMeta{ID: record.ID, Version: release.Version, Capabilities: to.caps}
+				check := func(err error, refused bool) {
+					t.Helper()
+					if !refused {
+						require.NoError(t, err)
+						return
+					}
+					var problem *apperror.AppError
+					require.ErrorAs(t, err, &problem)
+					require.Equal(t, apperror.TypePluginThemeConsentMismatch, problem.Type)
+				}
+				needsConsent := from.dataOnly && !to.dataOnly
+				check(keepUnreviewedUpdateDataOnly(record, next), needsConsent)
+				check(checkCodeConsent(release.RequireDataOnly, next), needsConsent)
+				check(checkCodeConsent(true, next), !to.dataOnly)
+				check(checkCodeConsent(false, next), false)
+			})
+		}
+	}
+}
+
+// The window that asks for an unselected update may have no release review, so its
+// refusal says what happened to the plugin and names no place to go.
+func TestUnreviewedCodeUpdateSentenceNamesNoScreen(t *testing.T) {
+	record := plugintypes.NewPluginRecord("sample", config.PluginMeta{
+		ID: "sample", Version: "1.0.0", Capabilities: []string{"checks"},
+	}, lifecycle.PhaseRunning)
+	err := keepUnreviewedUpdateDataOnly(record, &config.PluginMeta{ID: "sample", Version: "2.0.0", Capabilities: []string{"resource"}})
+	var problem *apperror.AppError
+	require.ErrorAs(t, err, &problem)
+	require.Equal(t, apperror.TypePluginThemeConsentMismatch, problem.Type)
+	require.Equal(t, "This release adds plugin code to a plugin that had none, so the installed version was kept.", problem.Detail)
+}
 
 func TestPluginReleaseChannelPersistenceAndSelection(t *testing.T) {
 	pm := newTestManager(t)
@@ -44,16 +152,16 @@ func TestPluginReleaseChannelPersistenceAndSelection(t *testing.T) {
 }
 
 func TestPluginChannelVersionValidation(t *testing.T) {
-	pm := newTestManager(t)
 	for _, pair := range [][2]string{{"nightly", "1.0.0"}, {"feature-abc", "1.0.0"}, {"feature-abc", "1.0.0-feature-other.1.1"}, {"stable", "1.0.0-feature-abc.1.1"}} {
-		_, err := pm.InstallPluginChannelVersion("sample", pair[0], pair[1])
-		require.EqualError(t, err, "invalid channel or version")
+		require.False(t, validChannelVersion(pair[0], pair[1]), pair)
 	}
+	require.True(t, validChannelVersion("stable", "1.0.0"))
+	require.True(t, validChannelVersion("feature-abc", "1.0.0-feature-abc.1.1"))
 }
 
 func TestHostChannelSyncSkipsExplicitAndRetriesFailures(t *testing.T) {
 	var attempts, heads atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(withoutUpdateCheck(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/plugins/follow/channels":
 			switch attempts.Add(1) {
@@ -79,6 +187,7 @@ func TestHostChannelSyncSkipsExplicitAndRetriesFailures(t *testing.T) {
 	defer server.Close()
 	pm := newTestManager(t)
 	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("feature-abc")
+	setUpdateMode(pm, "automatic")
 	pm.syncHostChannelPlugins(t.Context())
 	require.Zero(t, attempts.Load(), "an empty profile needs no discovery or install")
 
@@ -118,7 +227,7 @@ func TestHostChannelSyncRejectsIneligibleHeads(t *testing.T) {
 		"busy":         {Channel: host, Version: next},
 	}
 	var checked atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(withoutUpdateCheck(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/channels"):
 			_, _ = w.Write([]byte(`{"success":true,"data":[{"channel":"feature-abc","status":"active"}]}`))
@@ -136,24 +245,30 @@ func TestHostChannelSyncRejectsIneligibleHeads(t *testing.T) {
 	defer server.Close()
 	pm := newTestManager(t)
 	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel(host)
+	setUpdateMode(pm, "automatic")
 	for id := range heads {
 		pm.records[id] = plugintypes.NewPluginRecord(id, config.PluginMeta{ID: id, Version: "2.0.0"}, lifecycle.PhaseInstalled)
 	}
 
-	// An interactive operation can already be in progress when the head arrives.
+	// An interactive operation can already be in progress when the head arrives. Its plugin is tried again later, and holds up no other.
 	busy := pm.installOpsLock("busy")
 	busy.Lock()
 	defer busy.Unlock()
+	pm.SetPrepareReplace(nil, func(string) (func(), int, int, string, <-chan struct{}) { return func() {}, 0, 0, "", nil })
+	ctx, quit := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		pm.syncHostChannelPlugins(t.Context())
+		pm.syncHostChannelPlugins(ctx)
 	}()
+	require.Eventually(t, func() bool { return checked.Load() == int32(len(heads)) }, 10*time.Second, time.Millisecond)
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("background discovery queued behind a manual operation")
+		t.Error("the busy plugin was given up")
+	case <-time.After(100 * time.Millisecond):
 	}
+	quit()
+	<-done
 	require.Equal(t, int32(len(heads)), checked.Load())
 	for id := range heads {
 		require.Equal(t, "2.0.0", pm.records[id].Metadata.Version)
@@ -164,7 +279,7 @@ func TestHostChannelUserInstallRequiresConfirmedRelease(t *testing.T) {
 	const host = "feature-ui-next"
 	const release = "1.0.1-feature-ui-next.4.1"
 	const id = "sample"
-	data, checksum, signature, key := signedArtifact(t, extensionPackage(t, id, ""))
+	data, checksum, signature, key := signedArtifact(t, extensionRelease(t, id, release, ""))
 	var requests, downloads atomic.Int32
 	var published atomic.Bool
 	var trusted atomic.Bool
@@ -208,6 +323,7 @@ func TestHostChannelUserInstallRequiresConfirmedRelease(t *testing.T) {
 
 	pm := newTestManager(t)
 	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel(host)
+	setUpdateMode(pm, "automatic")
 	pm.registryClient.Configure(server.URL, key)
 	require.NoError(t, pm.stateRoot.WriteFile("plugin-channel-sync.json", []byte(`{"hostChannel":"feature-ui-next"}`), 0600))
 	pm.syncHostChannelPlugins(t.Context())
@@ -252,7 +368,7 @@ func TestHostChannelUserInstallRequiresConfirmedRelease(t *testing.T) {
 func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 	const version = "1.0.1-feature-abc.1.1"
 	archive := writeTestTarball(t, []tarEntry{
-		{name: "plugin.yaml", mode: 0644, body: "id: flux\nversion: 1.0.0\ncapabilities: [ui]\n"},
+		{name: "plugin.yaml", mode: 0644, body: "id: flux\nversion: " + version + "\ncapabilities: [ui]\n"},
 		{name: "assets/", mode: 0755, dir: true},
 		{name: "assets/entry.js", mode: 0644, body: "feature bundle"},
 	})
@@ -264,7 +380,7 @@ func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 	var published atomic.Bool
 	var downloads atomic.Int32
 	listedChecksum.Store(reviewTestChecksum)
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server = httptest.NewServer(withoutUpdateCheck(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "/explicit/") {
 			explicitRequests++
 			http.Error(w, "explicit plugin must not be queried", http.StatusInternalServerError)
@@ -309,6 +425,7 @@ func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 
 	pm := newTestManager(t)
 	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("feature-abc")
+	setUpdateMode(pm, "automatic")
 	pm.registryClient.Configure(server.URL, key)
 	for _, id := range []string{"flux", "explicit"} {
 		installPluginFixture(t, pm, id, []string{"ui"}, false)
@@ -329,7 +446,7 @@ func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 	require.Equal(t, previousRevision, pm.records["flux"].Revision, "a differently published signed artifact cannot replace the install")
 
 	listedChecksum.Store("")
-	candidate := hostChannelCandidate{id: "flux", version: pm.records["flux"].Metadata.Version, revision: previousRevision}
+	candidate := hostChannelCandidate{id: "flux", version: pm.records["flux"].Metadata.Version, revision: previousRevision, update: new(automaticUpdate)}
 	require.ErrorIs(t, pm.syncHostChannelPlugin(t.Context(), "feature-abc", candidate), registry.ErrRegistryChanged)
 	require.Equal(t, previousRevision, pm.records["flux"].Revision)
 
@@ -362,29 +479,83 @@ func TestHostChannelSyncInstallsSignedFeatureArchive(t *testing.T) {
 	require.Equal(t, int32(2), downloads.Load(), "only the mismatched and successful downloads were needed")
 }
 
+// The automatic pass is no review of a release either: it gives no process to a plugin that had only a part in the window.
+func TestHostChannelSyncAddsNoProcessToAPluginThatHadNone(t *testing.T) {
+	const next = "1.0.1-feature-abc.1.1"
+	archive := writeTestTarball(t, []tarEntry{
+		{name: "plugin.yaml", mode: 0644, body: "id: good\nversion: " + next + "\ncapabilities: [resource]\n"},
+		{name: "bin/plugin", mode: 0755, body: "#!/bin/sh\n"},
+	})
+	data, checksum, signature, key := signedArtifact(t, archive)
+	var server *httptest.Server
+	server = httptest.NewServer(withoutUpdateCheck(func(w http.ResponseWriter, r *http.Request) {
+		reply := func(body any) {
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"success": true, "data": body}))
+		}
+		version := published(next, "feature-abc")
+		version.Artifacts[regclient.CurrentPlatform()] = regclient.Artifact{Checksum: checksum, Signature: signature, Size: int64(len(data))}
+		switch {
+		case r.URL.Path == "/artifact":
+			http.ServeContent(w, r, "plugin.tar.gz", time.Time{}, bytes.NewReader(data))
+		case strings.Contains(r.URL.Path, "/download/"):
+			http.Redirect(w, r, server.URL+"/artifact", http.StatusFound)
+		case strings.HasSuffix(r.URL.Path, "/channels"):
+			reply([]map[string]string{{"channel": "feature-abc", "status": "active"}})
+		case strings.HasSuffix(r.URL.Path, "/versions"):
+			reply([]regclient.PluginVersion{version})
+		default:
+			reply(version)
+		}
+	}))
+	defer server.Close()
+	pm := newTestManager(t)
+	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("feature-abc")
+	pm.registryClient.Configure(server.URL, key)
+	setUpdateMode(pm, "automatic")
+	addInstalled(pm, "good").Metadata.Capabilities = []string{"ui"}
+	// The program would run: nothing but the refusal keeps the release out.
+	pm.backendFactory = func(config.PluginMeta, string) (plugintypes.PluginBackend, error) {
+		return plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": struct{}{}}}), nil
+	}
+
+	pm.syncHostChannelPlugins(t.Context())
+
+	require.Equal(t, "1.0.0", pm.records["good"].Metadata.Version)
+	listed := pm.ListPluginUpdates(t.Context())
+	require.Len(t, listed.Failed, 1)
+	require.Contains(t, listed.Failed[0].Message, "adds a program")
+	require.Len(t, listed.Available, 1, "the release stays listed for a review")
+	require.Equal(t, next, listed.Available[0].Version)
+}
+
 func TestChannelInstallsAndHostSyncSerialize(t *testing.T) {
 	const feature = "1.0.1-feature-abc.1.1"
 	const stable = "1.0.0"
-	archive := writeTestTarball(t, []tarEntry{
-		{name: "plugin.yaml", mode: 0644, body: "id: flux\nversion: 1.0.0\ncapabilities: [ui]\n"},
-		{name: "assets/", mode: 0755, dir: true},
-		{name: "assets/entry.js", mode: 0644, body: "bundle"},
-	})
-	data, checksum, signature, key := signedArtifact(t, archive)
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	require.NoError(t, err)
+	releases := map[string]integrityRelease{}
+	for _, version := range []string{feature, stable} {
+		data, checksum, signature := signTestArchive(t, writeTestTarball(t, []tarEntry{
+			{name: "plugin.yaml", mode: 0644, body: "id: flux\nversion: " + version + "\ncapabilities: [ui]\n"},
+			{name: "assets/", mode: 0755, dir: true},
+			{name: "assets/entry.js", mode: 0644, body: "bundle"},
+		}), privateKey)
+		releases[version] = integrityRelease{data, checksum, signature}
+	}
 	syncWaiting, releaseSync := make(chan struct{}), make(chan struct{})
 	installWaiting, releaseInstall := make(chan struct{}), make(chan struct{})
 	var downloads atomic.Int32
 	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server = httptest.NewServer(withoutUpdateCheck(func(w http.ResponseWriter, r *http.Request) {
 		switch {
-		case r.URL.Path == "/artifact":
+		case strings.HasPrefix(r.URL.Path, "/artifact/"):
 			if downloads.Add(1) == 1 {
 				close(installWaiting)
 				<-releaseInstall
 			}
-			http.ServeContent(w, r, "artifact.tar.gz", time.Time{}, bytes.NewReader(data))
+			http.ServeContent(w, r, "artifact.tar.gz", time.Time{}, bytes.NewReader(releases[path.Base(r.URL.Path)].data))
 		case strings.Contains(r.URL.Path, "/download/"):
-			http.Redirect(w, r, server.URL+"/artifact", http.StatusFound)
+			http.Redirect(w, r, server.URL+"/artifact/"+path.Base(path.Dir(r.URL.Path)), http.StatusFound)
 		case strings.HasSuffix(r.URL.Path, "/channels"):
 			_, _ = w.Write([]byte(`{"success":true,"data":[{"channel":"feature-abc","status":"active"}]}`))
 		case strings.HasSuffix(r.URL.Path, "/latest-version"):
@@ -395,20 +566,13 @@ func TestChannelInstallsAndHostSyncSerialize(t *testing.T) {
 				"data": map[string]any{
 					"version": feature, "channel": "feature-abc",
 					"artifacts": map[string]any{
-						regclient.CurrentPlatform(): map[string]string{"checksum": checksum},
+						regclient.CurrentPlatform(): map[string]string{"checksum": releases[feature].checksum},
 					},
 				},
 			})
 		default:
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"success": true,
-				"data": map[string]any{
-					"version": stable,
-					"artifacts": map[string]any{
-						regclient.CurrentPlatform(): map[string]string{"checksum": checksum, "signature": signature},
-					},
-				},
-			})
+			version := path.Base(r.URL.Path)
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": releases[version].metadata(version)})
 		}
 	}))
 	defer server.Close()
@@ -427,10 +591,11 @@ func TestChannelInstallsAndHostSyncSerialize(t *testing.T) {
 
 	pm := newTestManager(t)
 	pm.registryClient = registry.NewClient(server.URL).WithHostReleaseChannel("feature-abc")
-	pm.registryClient.Configure(server.URL, key)
+	setUpdateMode(pm, "automatic")
+	pm.registryClient.Configure(server.URL, hex.EncodeToString(publicKey))
 	installPluginFixture(t, pm, "flux", []string{"ui"}, false)
 	require.NoError(t, os.MkdirAll(pm.pluginsRoot.ResolvePath("flux/assets"), 0755))
-	_, err := pm.LoadPlugin("flux", nil)
+	_, err = pm.LoadPlugin("flux", nil)
 	require.NoError(t, err)
 
 	syncDone := make(chan struct{})
@@ -445,16 +610,21 @@ func TestChannelInstallsAndHostSyncSerialize(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("sync blocked before the release lookup")
 	}
+	install := func(channel, version string) error {
+		installMu := pm.installOpsLock("flux")
+		installMu.Lock()
+		defer installMu.Unlock()
+		_, installErr := pm.installPluginVersionLocked("flux", version, channel, nil, true, keycustody.Person{})
+		return installErr
+	}
 	featureDone := make(chan error, 1)
 	go func() {
-		_, installErr := pm.InstallPluginChannelVersion("flux", "feature-abc", feature)
-		featureDone <- installErr
+		featureDone <- install("feature-abc", feature)
 	}()
 	<-installWaiting
 	stableDone := make(chan error, 1)
 	go func() {
-		_, installErr := pm.InstallPluginChannelVersion("flux", "stable", stable)
-		stableDone <- installErr
+		stableDone <- install("stable", stable)
 	}()
 	close(releaseInstall)
 	require.NoError(t, <-featureDone)

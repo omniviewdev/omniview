@@ -1,7 +1,10 @@
 import { IconButton, RovingGroup, tip } from '@omniviewdev/kit';
 import { hidePanel, togglePanelMaximized } from './focus';
 import { usePanel } from './context';
-import { useActiveTool, useSessionIds } from './hooks';
+import { useActiveTool, useOpen, useSessionIds, useToolItem } from './hooks';
+import { useRef } from 'react';
+import { useMaybeNotices } from '../notices/context';
+import { StripListSeat } from '../StripListSeat';
 import styles from './Header.module.css';
 import { NewSession, SessionTabs } from './SessionTabs';
 import { ToolTabs } from './ToolTabs';
@@ -16,31 +19,57 @@ type PanelHeaderProps = {
   readonly maximized: boolean;
 };
 
+// The list of all sessions and its button, read once there are tabs that could be out of view.
+const loadAllSessions = async () => (await import('../stripLists')).AllSessions;
+
 /**
- * The panel's header, 41 px (ch16 S113): the tool tabs, a 1 x 16 px separator, the session tabs of the tool on screen with the `+` that starts one, and the trailing actions. It reads which
- * tool is on screen and whether that tool has sessions, and nothing of a session: a session changing state renders its own tab. Not built: the options menu
- * (docs/ui-next/status/P1a.md, "What later tools need").
+ * The panel's header, one row of 34 px (ch16 S113): the tools, the sessions of the tool on screen, and at the end, where nothing moves them, the list of all sessions while some have no room, the `+` that starts one, and what maximizes and hides the panel. It
+ * reads which tool is on screen and which sessions it has, and nothing of a session: a session changing state renders its own tab.
  */
 export function PanelHeader({ prefix, controls, maximized, platform }: PanelHeaderProps) {
   const { store, newSessionOf } = usePanel();
+  const open = useOpen();
   const tool = useActiveTool();
   const sessions = useSessionIds(tool);
   const add = tool === null ? undefined : newSessionOf(tool);
-  const hasSessions = tool !== null && (sessions.length > 0 || add !== undefined);
+  const scroller = useRef<HTMLDivElement>(null);
+  const label = useToolItem(tool ?? '')?.label ?? 'Tool';
+  const say = useMaybeNotices()?.announcer.polite.announce;
   const maximize = useCommandChord('host.panel.maximize', { platform, native: true });
   const toggle = useCommandChord('host.panel.toggle', { platform, native: true });
   return (
     <div className={styles.header} data-shell-part="panelHeader">
       <ToolTabs prefix={prefix} controls={controls} />
-      {hasSessions && tool !== null ? (
-        <>
-          <span className={styles.separator} aria-hidden="true" data-shell-part="panelSeparator" />
-          <div className={styles.sessions} data-shell-part="panelSessions">
-            <SessionTabs tool={tool} prefix={prefix} controls={controls} />
-            {add === undefined ? null : <NewSession label={add.label} onStart={add.start} {...(add.menu === undefined ? {} : { menu: add.menu })} />}
-          </div>
-        </>
-      ) : null}
+      {tool === null || (sessions.length === 0 && add === undefined) ? null : (
+        <span className={styles.separator} aria-hidden="true" data-shell-part="panelSeparator" />
+      )}
+      {tool === null || sessions.length === 0 ? (
+        <span className={styles.sessions} />
+      ) : (
+        <div className={styles.sessions} data-shell-part="panelSessions">
+          <SessionTabs tool={tool} prefix={prefix} controls={controls} scroller={scroller} />
+        </div>
+      )}
+      {tool === null || sessions.length < 2 ? null : (
+        <StripListSeat
+          key={tool}
+          scroller={scroller}
+          ids={sessions}
+          what={`the list of all ${label} sessions`}
+          load={loadAllSessions}
+          given={{ tool, label }}
+          say={say}
+        />
+      )}
+      {add === undefined ? null : (
+        <NewSession
+          label={add.label}
+          where={add.where}
+          onStart={add.start}
+          // A closed panel stays mounted, and asks the tool, and the tool the host, for nothing.
+          {...(add.menu === undefined || !open ? {} : { menu: add.menu })}
+        />
+      )}
       <div className={styles.actions} data-shell-part="panelActions">
         <RovingGroup label="Panel actions" gap={4}>
           <IconButton
@@ -48,7 +77,9 @@ export function PanelHeader({ prefix, controls, maximized, platform }: PanelHead
             label="Maximize panel"
             pressed={maximized}
             variant="ghost"
-            {...tip(`${maximized ? 'Restore panel size' : 'Maximize panel'}${maximize === undefined ? '' : `\n${maximize.text}`}`)}
+            {...tip(
+              `${maximized ? 'Restore panel size' : 'Maximize panel'}${maximize === undefined ? '' : `\n${maximize.text}`}`,
+            )}
             onClick={() => {
               togglePanelMaximized(store);
             }}

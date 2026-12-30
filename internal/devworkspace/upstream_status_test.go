@@ -7,8 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/internal/devcontract"
 )
 
 func TestNextCommandQuotesLiteralShellMetacharacters(t *testing.T) {

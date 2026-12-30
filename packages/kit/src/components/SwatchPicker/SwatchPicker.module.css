@@ -28,7 +28,7 @@
     border-radius: var(--ov-radius-control);
     background-color: transparent;
     font-feature-settings: var(--ov-font-features);
-    cursor: pointer;
+    cursor: default;
   }
 
   .option:not([aria-disabled='true']):hover {
@@ -93,5 +93,91 @@
   .option[data-ov-color='gray'] {
     --_hue: var(--ov-data-gray);
     --_tint: var(--ov-tint-gray);
+  }
+
+  /* The word of the default choice stands beside its dot, so the target is as wide as both. */
+  .option[data-ov-auto] {
+    width: auto;
+    gap: var(--ov-spacing-8);
+    padding: 0 var(--ov-spacing-8) 0 var(--ov-spacing-4);
+    color: var(--ov-fg);
+    font-size: var(--ov-fs-13);
+    line-height: var(--ov-lh-18);
+  }
+
+  /* An unavailable tone has no tint of its own: its dot is a ring of the hue. */
+  .root[data-ov-palette='tone'] .option[aria-disabled='true'] .dot {
+    background-color: transparent;
+    box-shadow: inset 0 0 0 2px var(--_hue);
+  }
+
+  /* The eight tones of a visual, in the brand hues a tile is drawn in. */
+  .root[data-ov-palette='tone'] .option[data-ov-color='neutral'] {
+    --_hue: var(--ov-icon);
+  }
+
+  .root[data-ov-palette='tone'] .option[data-ov-color='orange'] {
+    --_hue: var(--ov-brand-orange);
+  }
+
+  .root[data-ov-palette='tone'] .option[data-ov-color='green'] {
+    --_hue: var(--ov-brand-green);
+  }
+
+  .root[data-ov-palette='tone'] .option[data-ov-color='blue'] {
+    --_hue: var(--ov-brand-blue);
+  }
+
+  .root[data-ov-palette='tone'] .option[data-ov-color='purple'] {
+    --_hue: var(--ov-brand-purple);
+  }
+
+  .root[data-ov-palette='tone'] .option[data-ov-color='pink'] {
+    --_hue: var(--ov-brand-pink);
+  }
+
+  .root[data-ov-palette='tone'] .option[data-ov-color='red'] {
+    --_hue: var(--ov-brand-red);
+  }
+
+  .root[data-ov-palette='tone'] .option[data-ov-color='teal'] {
+    --_hue: var(--ov-brand-teal);
+  }
+
+  /* The eight fills of a connection's tile, with their ink. */
+  .root[data-ov-palette='identity'] .dot {
+    color: var(--ov-identity-ink);
+  }
+
+  .root[data-ov-palette='identity'] .option[data-ov-color='blue'] {
+    --_hue: var(--ov-identity-blue);
+  }
+
+  .root[data-ov-palette='identity'] .option[data-ov-color='purple'] {
+    --_hue: var(--ov-identity-purple);
+  }
+
+  .root[data-ov-palette='identity'] .option[data-ov-color='teal'] {
+    --_hue: var(--ov-identity-teal);
+  }
+
+  .root[data-ov-palette='identity'] .option[data-ov-color='pink'] {
+    --_hue: var(--ov-identity-pink);
+  }
+
+  .root[data-ov-palette='identity'] .option[data-ov-color='neutral'] {
+    --_hue: var(--ov-identity-neutral);
+  }
+
+  .root[data-ov-palette='identity'] .option[data-ov-color='orange'] {
+    --_hue: var(--ov-identity-orange);
+  }
+
+  .root[data-ov-palette='identity'] .option[data-ov-color='green'] {
+    --_hue: var(--ov-identity-green);
+  }
+
+  .root[data-ov-palette='identity'] .option[data-ov-color='red'] {
+    --_hue: var(--ov-identity-red);
   }
 }

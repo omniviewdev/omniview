@@ -511,12 +511,8 @@ func (m *Manager) pendingUpdatePlan(w Workspace) (*UpdatePlan, bool, error) {
 	} else if !os.IsNotExist(err) {
 		return nil, false, err
 	}
-	var intent refreshIntent
 	path := filepath.Join(m.Root, ".omniview-dev", "recovery", w.Manifest.WorkspaceID, "refresh.json")
-	if err := devsession.ReadPrivateJSON(path, &intent); err == nil {
-		if intent.WorkspaceID != w.Manifest.WorkspaceID || intent.Root != w.Root {
-			return nil, false, devcontract.Fail(followConflictExit, "foreign_recovery", "retained update identity differs")
-		}
+	if intent, err := loadRefreshIntent(w, path); err == nil {
 		return intent.Plan, true, nil
 	} else if !os.IsNotExist(err) {
 		return nil, false, err

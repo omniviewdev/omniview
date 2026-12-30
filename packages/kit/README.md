@@ -12,21 +12,21 @@ pnpm add @omniviewdev/kit@feature-ui-next
 
 Pin the same version as the plugin's `@omniviewdev/runtime`. React and React DOM (`^19.3.1`) are peer dependencies. Import the parts from `@omniviewdev/kit` and the stylesheet from `@omniviewdev/kit/styles.css`.
 
-The package ships the root entry, the stylesheet and `@omniviewdev/kit/theme` for authoring tools. `@omniviewdev/kit/examples` is for the parts page, the kit's tests and the workshop; it is not in the tarball, and it is never on the plugin shared-module list. The workflow publishes the kit only when the repository variable `NPM_PUBLISH_KIT` is `true` (`LICENSING.md`).
+The package ships the root entry, the stylesheet and `@omniviewdev/kit/theme` for authoring tools and `@omniviewdev/kit/tree`, the framework-free tree model (rows, keys, open state, filter, type-ahead). `@omniviewdev/kit/splitter` is the resize engine of a separator (one style a frame, one commit on release, Escape, the keys), which the shell and `PaneStack` use. `@omniviewdev/kit/examples` is for the parts page, the kit's tests and the workshop; it is not in the tarball, and it is never on the plugin shared-module list. The workflow publishes the kit only when the repository variable `NPM_PUBLISH_KIT` is `true` (`LICENSING.md`).
 
 ## Extending the editor from a plugin
 
 Use the host's `CodeEditor` from `@omniviewdev/kit`. Give it a parent with a definite height (for a detail tab, use `fill: true`). The plugin owns the draft, permissions, parsing and actions. The kit owns rendering, keyboard navigation, undo and worker lifetime. Do not bundle Monaco or register providers on a global editor.
 
-| Goal | Public API | What the plugin supplies |
-| --- | --- | --- |
-| Collapse generated sections by default | `presentation.initialFolds` | Stable IDs and complete line ranges. Users can expand them. |
-| Show an ownership or change lens | `presentation.marks` | Gutter ranges, plain-text labels and `exclusive` or `shared` variants. `localChange` adds a change indicator. |
-| Report errors and warnings | `markers`, `diagnostics` | A new array for the checked text. Clear stale results on edits; don't apply late results to a different revision. |
-| Offer YAML or JSON assistance | `schema` | An immutable local JSON Schema. Use fragment-only references (`#…`), not external URLs. Diagnostics do not authorize a write. |
-| Add a query language | `language`, `completion` | `EditorLanguageDefinition` with a line tokenizer, theme roles and optional triggers. Offer completions from memory; `glyph` supplies a `VisualRef`. |
-| Run a command or navigate to text | `onRun`, `onDismiss`, `select` | Command/Ctrl+Enter, Escape outside popups, or a fresh selection object. `select` takes focus; omit it and `autoFocus` for passive views. |
-| Add a lens toggle or review mode | `EditorWorkspace.actions`, `views`, `DiffEditor` | Plugin-owned controls and view state. Keep source mounted but hidden during review. Share `uri`, draft and `onChange` for editable review. |
+| Goal                                   | Public API                                       | What the plugin supplies                                                                                                                            |
+| -------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Collapse generated sections by default | `presentation.initialFolds`                      | Stable IDs and complete line ranges. Users can expand them.                                                                                         |
+| Show an ownership or change lens       | `presentation.marks`                             | Gutter ranges, plain-text labels and `exclusive` or `shared` variants. `localChange` adds a change indicator.                                       |
+| Report errors and warnings             | `markers`, `diagnostics`                         | A new array for the checked text. Clear stale results on edits; don't apply late results to a different revision.                                   |
+| Offer YAML or JSON assistance          | `schema`                                         | An immutable local JSON Schema. Use fragment-only references (`#…`), not external URLs. Diagnostics do not authorize a write.                       |
+| Add a query language                   | `language`, `completion`                         | `EditorLanguageDefinition` with a line tokenizer, theme roles and optional triggers. Offer completions from memory; `glyph` supplies a `VisualRef`. |
+| Run a command or navigate to text      | `onRun`, `onDismiss`, `select`                   | Command/Ctrl+Enter, Escape outside popups, or a fresh selection object. `select` takes focus; omit it and `autoFocus` for passive views.            |
+| Add a lens toggle or review mode       | `EditorWorkspace.actions`, `views`, `DiffEditor` | Plugin-owned controls and view state. Keep source mounted but hidden during review. Share `uri`, draft and `onChange` for editable review.          |
 
 ### Fold a section and annotate a line
 
@@ -39,18 +39,20 @@ const value = 'service: reports\ngenerated:\n  build: 17\n  revision: abc\nrepli
 const presentation = {
   documentKey: 'reports/config',
   value,
-  initialFolds: [
-    { id: 'generated', startLineNumber: 2, endLineNumber: 4, verified: true },
-  ],
-  marks: [
-    { startLineNumber: 5, variant: 'shared', label: 'Release team and autoscaler' },
-  ],
+  initialFolds: [{ id: 'generated', startLineNumber: 2, endLineNumber: 4, verified: true }],
+  marks: [{ startLineNumber: 5, variant: 'shared', label: 'Release team and autoscaler' }],
 } satisfies CodeEditorPresentation;
 
 export function ConfigPreview() {
   return (
-    <CodeEditor uri="reports/config/17.yaml" language="yaml" readOnly
-      accessibleLabel="Reports configuration" value={value} presentation={presentation} />
+    <CodeEditor
+      uri="reports/config/17.yaml"
+      language="yaml"
+      readOnly
+      accessibleLabel="Reports configuration"
+      value={value}
+      presentation={presentation}
+    />
   );
 }
 ```
@@ -68,7 +70,7 @@ For an editable document, pass `value` and `onChange` from the same draft. Deriv
 
 `CodeEditor.preload()` returns `Promise<void>`. It loads shared code, styles and theme for this window, not a model, language worker, schema or plugin data. It does real main-thread work. Schedule it during idle time only after a readable, editor-capable view becomes likely to need it. Cancel a pending callback on departure. Do not block navigation on it or call it at plugin registration. Loading a plugin's own lazy editor component is separate.
 
-On hosts with different kit versions, check `typeof CodeEditor?.preload === 'function'` before calling it and handle rejection. Mounting normally still works without preloading. Check `CodeEditor?.supportsPresentation === true` before doing expensive annotation work; this flag does not guarantee first-paint folding on older hosts.
+On hosts with different kit versions, check `typeof CodeEditor?.preload === 'function'` before calling it and handle rejection. Mounting normally still works without preloading. Check `CodeEditor?.supportsPresentation === true` before doing expensive annotation work; this flag does not guarantee first-paint folding on older hosts. Check `CodeEditor?.supportsChosenSuggestions === true` before offering completions in an editor with `suggestions="chosen"`: an older host ignores the prop, and Enter then writes the first row.
 
 In the repository, `src/components/CodeEditor/CodeEditor.examples.tsx` demonstrates tokenization, completions, markers and schemas. `src/components/EditorWorkspace/EditorWorkspace.examples.tsx` demonstrates shared undo with editable review. These are source examples, not plugin imports.
 
@@ -100,19 +102,52 @@ Never merge a generated file by hand. Resolve the conflicts in your part's files
 `ui-next` provides one `MenuHost` per window. Register a local definition with `useMenu` **once per owning view**, not once per row. Give each trigger a stable record key. The resolver runs when a trigger opens, not when the table renders.
 
 ```tsx
-const menu = useMenu(key => {
+const menu = useMenu((key) => {
   const record = key === undefined ? undefined : records.get(key);
   if (!record) return [];
   return [{ kind: 'action', id: 'inspect', label: 'Inspect', onSelect: () => inspect(record.id) }];
 });
 
 // Inside the row renderer:
-<button {...menuTrigger(menu, record.id)} aria-label={`Actions for ${record.name}`}>…</button>
+<button {...menuTrigger(menu, record.id)} aria-label={`Actions for ${record.name}`}>
+  …
+</button>;
 ```
 
 Use `menuTrigger(menu, record.id, 'context')` on a keyboard-reachable element for secondary click, Shift+F10 and the Menu key. The same definition serves both invocations. Keep commands in the owning view; use `Select` for a form value and a palette for searchable commands.
 
 The **Menu** section of `/?screen=parts` demonstrates toolbar overflow, grouped launch targets, nested commands, tab context actions, checked settings, and a virtualized 20,000-record table.
+
+## Indentation
+
+One scale for every hierarchical row (trees, settings nav, keymap tree, `PathTree`, `PipelineTree`, nested groups and menus). Tokens: `--ov-row-inset` (8), `--ov-indent-step` (20), `--ov-disclosure-size` (16), `--ov-indent-gap` (4), `--ov-glyph-size` (16).
+
+A row starts at `--ov-row-inset + depth × --ov-indent-step`, then lays out `[disclosure 16][gap 4][glyph 16][gap 4][label]`. The disclosure slot is reserved on every row and empty on leaves, so a leaf's label aligns with its siblings' labels and a child's chevron sits under its parent's glyph. `--ov-indent-step` is the disclosure slot plus `--ov-indent-gap`.
+
+Write the depth as a private custom property (`--_depth`, from `aria-level - 1`) and multiply it by the token: `calc(var(--ov-row-inset) + var(--_depth) * var(--ov-indent-step))`. A literal such as `calc(var(--_depth) * 16px)` fails `pnpm run lint:css` in every `*.module.css` outside the `Tree` internals. A part that is not hierarchical (the inspector's identity tile) keeps its own measure and says why.
+
+The settings page measures are tokens too: `--ov-settings-label-col` (200), `--ov-settings-control-max` (420), `--ov-page-pad` (24).
+
+## Tree, settings and keymap parts
+
+Parts that a settings or keymap screen is built from. All have closed props (no `className`, `style`); each has examples on the parts page.
+
+| Part                                           | Use                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Tree`                                         | Selectable `role="tree"`: roving focus, arrows, Home/End, `*`, type-ahead, Enter, Shift+F10 menu, a fixed-height windower (about 60 DOM rows at 10,000 nodes). Nodes: `id`, `label`, `children`, `visual`, `emphasis`, `detail`, `count`, `status`, `modified`, `disabled`, `spoken`. Props: controlled `open`/`onOpenChange`, `selected`, `onSelect`, `onActivate`, `matcher`, `trailing`, `contextMenu`, `surface`, `handle`. The chevron slot is held on every row, so depth follows the indentation scale. |
+| `GroupHeader`                                  | Titled separator: title (Title Case, at most four words), a line to the pane's right edge, optional fold with the chevron in the disclosure slot, `depth` 0 to 2, `count` while folded, `aside`.                                                                                                                                                                                                                                                                                                               |
+| `Divider`                                      | `hr` or vertical separator. `bleed` (`none`, `end`, `both`) cancels `--ov-page-pad`, so the container must pad by it; `inset` 0 to 2 steps.                                                                                                                                                                                                                                                                                                                                                                    |
+| `SettingsRow`                                  | One setting: `aligned` (label column `--ov-settings-label-col`, control up to `--ov-settings-control-max`; switches stand in the control column) or `stacked`; `depth`, `modified` start bar, `onReset` slot, one message lane, `restart`, `disabledReason`, `matcher`, `flash`, `divider`. Help and message are not reserved: a bare row is 32 px.                                                                                                                                                            |
+| `Toolbar`, `ToolbarToggle`, `ToolbarSeparator` | `role="toolbar"`; every button stays a Tab stop and arrows, Home and End also move; toggles are `aria-pressed` with a count or dot badge.                                                                                                                                                                                                                                                                                                                                                                      |
+| `SearchField` modes                            | `modes`, `onModesChange`, `modeOptions` add three toggles (match case, whole word, regex) inside the field. An invalid regex marks the field `invalid` on its own.                                                                                                                                                                                                                                                                                                                                             |
+| `Highlight`, `createMatcher`                   | `createMatcher(query, mode)` compiles once and returns a `Matcher` or `{ error }`; never throws. `Highlight` marks its ranges and allocates nothing when there is no match.                                                                                                                                                                                                                                                                                                                                    |
+| `KeyHint`                                      | `variant="caps"` draws one outlined keycap per key; `keys` takes a chord or a list of chords.                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `ShortcutRecorder`                             | Captures a chord. `record` mode applies the modifier rule and the caller's `validate`; `find` mode commits every chord with no rule. Tab leaves, bare Escape cancels.                                                                                                                                                                                                                                                                                                                                          |
+| `Select`                                       | `SelectOption.group` draws runs of one group as an `optgroup`.                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+
+### The tree model
+
+`@omniviewdev/kit/tree` is the DOM-free model under `Tree` and the shell sidebar: `flatten`, `visibleRows`, `allGroupIds`, `filterTree` (keeps the ancestors of a hit and opens them), `typeahead`, `press` (keys to a result), `toggled`, `revealed`, `startingOpen`, `stopOf` and `createTreeMemory`. It imports nothing from React; the `check-dist` script fails the build if it does.
 
 ## Large views: one scroll region
 
@@ -127,13 +162,15 @@ Build it with `ViewFrame`, not with your own CSS: the min-height chain, the bott
   tabs={<Tabs id={id} label="Item sections" tabs={tabs} selected={selected} onSelect={select} />}
   resetKey={selected}
 >
-  <TabPanel id={id} selected={selected}>{section}</TabPanel>
+  <TabPanel id={id} selected={selected}>
+    {section}
+  </TabPanel>
 </ViewFrame>
 ```
 
 - `label` names the scroll region; give it a name of its own, not the tablist's. With no tabs the region is a Tab stop, so the keyboard scrolls it; with tabs the tab panel is the stop.
 - A section that is a virtualized table, an editor or a log owns its scrolling: set `fill`, and the frame adds no scrollbar of its own.
-- A collection page (rows, quick filters, toolbar, footer) is `DataView`, which already keeps its chrome fixed and scrolls the table.
+- A collection page (rows, toolbar, footer) is `DataView`, which already keeps its chrome fixed and scrolls the table.
 - The frame fills its parent and owns its 12 px inline inset and the scrollbar's 8 px lane (the shell's one slim scrollbar, always on): the chrome reserves the same lane as the body, so their content ends at the same edge. In the host, a page whose root is a frame declares `layout: 'frame'` (the host adds no padding around it); a page that does not is a `document` and scrolls whole, or a `pane` that owns its scrolling.
 - `resetKey` names the selected tab. The frame keeps one offset for each: a tab it has not shown opens at its start, and one it has shown opens where it was left, so a tab never opens at the offset of the one before it. It is also written on the region as `data-ov-view`, so a host that remembers offsets keeps one for each tab.
 - While the body is scrolled a 1 px rule shows at the chrome's bottom edge. It is drawn over the chrome's own air, so nothing changes size or moves.

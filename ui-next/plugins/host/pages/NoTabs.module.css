@@ -1,0 +1,10 @@
+/* The empty window (decision A17): the Home page in the island, a pane: its list and the column beside it scroll, each by itself. Host composition: every rule sits in ov.shell, above the kit's parts. */
+@layer ov.shell {
+  /* It adds no inset of its own: Home stands where it does in a tab. */
+  .window {
+    display: grid;
+    flex: 1 1 auto;
+    grid-template-rows: minmax(0, 1fr);
+    min-block-size: 0;
+  }
+}

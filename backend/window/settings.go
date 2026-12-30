@@ -191,7 +191,7 @@ func (s *Service) HideSettings() error {
 	native := entry.native
 	s.settingsRevision++
 	s.settingsNativeBusy = true
-	entry.hidden = true
+	entry.hidden, entry.shut = true, true
 	s.settingsState.Visible = false
 	s.emitter.emit(EventSettingsState, s.settingsState)
 	s.mu.Unlock()
@@ -207,19 +207,6 @@ func (s *Service) GetSettingsState() SettingsState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.settingsState
-}
-
-// SetSettingsLocation records only navigation accepted for the current request.
-func (s *Service) SetSettingsLocation(target string, requestID uint64) error {
-	if !validSettingsTarget(target) {
-		return fmt.Errorf("invalid settings target")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if requestID == s.settingsState.RequestID && target != "" {
-		s.settingsState.Target = target
-	}
-	return nil
 }
 
 func validSettingsTarget(target string) bool {
@@ -242,6 +229,9 @@ func (s *Service) finishSettingsNativeOperation(visible bool) {
 	s.settingsNativeBusy = false
 	if entry, ok := s.registry.get(SettingsWindowName); ok {
 		entry.hidden = !visible
+		if visible {
+			entry.shut = false
+		}
 		if visible && s.registry.focusedName() != SettingsWindowName {
 			s.registry.bringToFront(SettingsWindowName)
 			s.emitWindowsChangedLocked()
@@ -251,7 +241,10 @@ func (s *Service) finishSettingsNativeOperation(visible bool) {
 
 // Native events can arrive after a later hide/show operation. Read actual
 // visibility outside mu and fence the result against concurrent operations.
-func (s *Service) reconcileSettingsVisibility(focused bool) {
+// A window that another one covers reads as not visible too (macOS occlusion),
+// so the page is told it is hidden only where the window was put away: it would
+// stop drawing, and stay blank in Mission Control and in captures.
+func (s *Service) reconcileSettingsVisibility(focused, putAway bool) {
 	s.mu.Lock()
 	entry, ok := s.registry.get(SettingsWindowName)
 	if !ok || entry.native == nil || s.settingsNativeBusy || s.shuttingDown {
@@ -267,7 +260,7 @@ func (s *Service) reconcileSettingsVisibility(focused bool) {
 		return
 	}
 	entry.hidden = !visible
-	if s.settingsState.Visible != visible {
+	if s.settingsState.Visible != visible && (visible || putAway) {
 		s.settingsState.Visible = visible
 		s.emitter.emit(EventSettingsState, s.settingsState)
 	}

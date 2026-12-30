@@ -66,6 +66,11 @@ export class AppearancePreferences {
     "motion": string;
     "tabLabels": string;
 
+    /**
+     * ReduceTransparency asks for solid surfaces whatever material and opacities are chosen. The choices are kept.
+     */
+    "reduceTransparency": boolean;
+
     /** Creates a new AppearancePreferences instance. */
     constructor($$source: Partial<AppearancePreferences> = {}) {
         if (!("windowMaterial" in $$source)) {
@@ -109,6 +114,9 @@ export class AppearancePreferences {
         }
         if (!("tabLabels" in $$source)) {
             this["tabLabels"] = "";
+        }
+        if (!("reduceTransparency" in $$source)) {
+            this["reduceTransparency"] = false;
         }
 
         Object.assign(this, $$source);
@@ -313,6 +321,43 @@ export class ConnectionSetting {
         return new ConnectionSetting($$parsedSource as Partial<ConnectionSetting>);
     }
 }
+
+/**
+ * PickOutcome is what came of asking the person for a path. It never holds the path.
+ */
+export enum PickOutcome {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * PickAdded means that the path is in the setting now.
+     */
+    PickAdded = "added",
+
+    /**
+     * PickSaved means that it is stored and that what uses the setting has not taken it, or may not have: it is in effect after a restart.
+     */
+    PickSaved = "saved",
+
+    /**
+     * PickThere means that it was in the setting already.
+     */
+    PickThere = "there",
+    PickCancelled = "cancelled",
+    PickFailed = "failed",
+
+    /**
+     * PickBusy means that another dialog is open.
+     */
+    PickBusy = "busy",
+
+    /**
+     * PickUnavailable means that the window has no native dialog, as a browser.
+     */
+    PickUnavailable = "unavailable",
+};
 
 export class Scope {
     "kind": string;

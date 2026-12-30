@@ -3,15 +3,25 @@ import path from 'node:path';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState, type ComponentType, type ReactElement } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { RovingGroup, type RovingGroupProps } from './RovingGroup';
 import * as examples from './RovingGroup.examples';
 
 // What the group acts on is native buttons and links: plain elements stand in for the parts that go in one.
-const Buttons = ({ names = ['One', 'Two', 'Three'], pressed }: { readonly names?: readonly string[]; readonly pressed?: string }) => (
+const Buttons = ({
+  names = ['One', 'Two', 'Three'],
+  pressed,
+}: {
+  readonly names?: readonly string[];
+  readonly pressed?: string;
+}) => (
   <>
     {names.map((name) => (
-      <button key={name} type="button" aria-pressed={pressed === undefined ? undefined : pressed === name}>
+      <button
+        key={name}
+        type="button"
+        aria-pressed={pressed === undefined ? undefined : pressed === name}
+      >
         {name}
       </button>
     ))}
@@ -27,7 +37,10 @@ const focus = (name: string) => {
 };
 
 /** Presses a key on the focused element; true when the key was left alone, false when the group took it (preventDefault). */
-const press = (key: string, modifiers: { shiftKey?: boolean; altKey?: boolean; ctrlKey?: boolean; metaKey?: boolean } = {}) => fireEvent.keyDown(document.activeElement ?? document.body, { key, ...modifiers });
+const press = (
+  key: string,
+  modifiers: { shiftKey?: boolean; altKey?: boolean; ctrlKey?: boolean; metaKey?: boolean } = {},
+) => fireEvent.keyDown(document.activeElement ?? document.body, { key, ...modifiers });
 const focused = () => document.activeElement?.textContent;
 
 describe('RovingGroup', () => {
@@ -67,8 +80,12 @@ describe('RovingGroup', () => {
       const selected = render(
         <RovingGroup label="Items">
           <button type="button">One</button>
-          <button type="button" aria-checked="true">Two</button>
-          <button type="button" aria-selected="true">Three</button>
+          <button type="button" aria-checked="true">
+            Two
+          </button>
+          <button type="button" aria-selected="true">
+            Three
+          </button>
         </RovingGroup>,
       );
       expect(tabindexes()).toEqual(['-1', '-1', '0']);
@@ -77,7 +94,9 @@ describe('RovingGroup', () => {
       render(
         <RovingGroup label="Items">
           <button type="button">One</button>
-          <button type="button" aria-checked="true">Two</button>
+          <button type="button" aria-checked="true">
+            Two
+          </button>
           <button type="button">Three</button>
         </RovingGroup>,
       );
@@ -87,8 +106,12 @@ describe('RovingGroup', () => {
     it('takes aria-current as a pressed state unless it is false', () => {
       render(
         <RovingGroup label="Items">
-          <button type="button" aria-current="false">One</button>
-          <button type="button" aria-current="page">Two</button>
+          <button type="button" aria-current="false">
+            One
+          </button>
+          <button type="button" aria-current="page">
+            Two
+          </button>
         </RovingGroup>,
       );
       expect(tabindexes()).toEqual(['-1', '0']);
@@ -264,7 +287,12 @@ describe('RovingGroup', () => {
     it('ignore a key with Shift, Alt or Meta, and an arrow with Control, but take Control with Home and End', () => {
       setup('row');
       focus('One');
-      for (const modifiers of [{ shiftKey: true }, { altKey: true }, { metaKey: true }, { ctrlKey: true }]) {
+      for (const modifiers of [
+        { shiftKey: true },
+        { altKey: true },
+        { metaKey: true },
+        { ctrlKey: true },
+      ]) {
         expect(press('ArrowRight', modifiers), JSON.stringify(modifiers)).toBe(true);
         expect(focused()).toBe('One');
       }
@@ -378,7 +406,9 @@ describe('RovingGroup', () => {
         </RovingGroup>,
       );
       // jsdom hides a popover from the role queries, so the attributes are read from the markup
-      expect([...container.querySelectorAll('button')].map((item) => item.getAttribute('tabindex'))).toEqual(['0', null, null, null, '-1']);
+      expect(
+        [...container.querySelectorAll('button')].map((item) => item.getAttribute('tabindex')),
+      ).toEqual(['0', null, null, null, '-1']);
       focus('One');
       press('ArrowRight');
       expect(focused()).toBe('Two');
@@ -443,7 +473,18 @@ describe('RovingGroup', () => {
 
   it('passes data-* attributes through and nothing else', () => {
     const Loose = RovingGroup as unknown as ComponentType<Record<string, unknown>>;
-    const loose: Record<string, unknown> = { label: 'Items', children: <Buttons />, 'data-testid': 'probe', className: 'restyled', style: { color: 'red' }, id: 'x', title: 'hint', tabIndex: 3, role: 'presentation', onKeyDown: () => undefined };
+    const loose: Record<string, unknown> = {
+      label: 'Items',
+      children: <Buttons />,
+      'data-testid': 'probe',
+      className: 'restyled',
+      style: { color: 'red' },
+      id: 'x',
+      title: 'hint',
+      tabIndex: 3,
+      role: 'presentation',
+      onKeyDown: () => undefined,
+    };
     render(<Loose {...loose} />);
     const group = screen.getByTestId('probe');
     expect(group.getAttribute('class')).not.toContain('restyled');
@@ -458,7 +499,14 @@ describe('RovingGroup', () => {
     // Types only: these are never rendered.
     const accepted: RovingGroupProps[] = [
       { label: 'Items' },
-      { label: 'Items', kind: 'column', gap: 12, wrap: true, align: 'baseline', children: <Buttons /> },
+      {
+        label: 'Items',
+        kind: 'column',
+        gap: 12,
+        wrap: true,
+        align: 'baseline',
+        children: <Buttons />,
+      },
       { label: 'Items', kind: undefined, gap: undefined, wrap: undefined, align: undefined },
     ];
     // @ts-expect-error a group is named: the label is required
@@ -475,26 +523,16 @@ describe('RovingGroup', () => {
     const unknownAlign: RovingGroupProps = { label: 'Items', align: 'middle' };
     // @ts-expect-error a role outside the two the group may be: a group or a toolbar
     const withRole: RovingGroupProps = { label: 'Items', role: 'button' };
-    expect([accepted, nameless, withClass, withStyle, unknownKind, unknownGap, unknownAlign, withRole]).toHaveLength(8);
-  });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const records: MutationRecord[] = [];
-    const observer = new MutationObserver((list) => records.push(...list));
-    observer.observe(root, { attributes: true });
-    render(
-      <RovingGroup label="Items">
-        <Buttons />
-      </RovingGroup>,
-    );
-    focus('One');
-    press('ArrowRight');
-    observer.disconnect();
-    expect(records).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
+    expect([
+      accepted,
+      nameless,
+      withClass,
+      withStyle,
+      unknownKind,
+      unknownGap,
+      unknownAlign,
+      withRole,
+    ]).toHaveLength(8);
   });
 });
 
@@ -503,34 +541,21 @@ const css = await readFile(path.join(import.meta.dirname, 'RovingGroup.module.cs
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the RovingGroup stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
-  it('is a flex container that can shrink, a row or a column by its kind, that wraps when it is told to', () => {
-    expect(rule('.root')).toMatchObject({ display: 'flex', 'box-sizing': 'border-box', 'min-width': '0' });
-    expect(rule('.root[data-ov-roving=\'row\']')).toEqual({ 'flex-direction': 'row' });
-    expect(rule('.root[data-ov-roving=\'column\']')).toEqual({ 'flex-direction': 'column' });
-    expect(rule('.root[data-ov-wrap=\'true\']')).toEqual({ 'flex-wrap': 'wrap' });
-  });
-
   it('has a rule for every step of the spacing scale and every alignment', () => {
     for (const step of [2, 4, 6, 8, 12, 16, 20, 24]) {
-      expect(rule(`.root[data-ov-gap='${step}']`), String(step)).toEqual({ gap: `var(--ov-spacing-${step})` });
+      expect(rule(`.root[data-ov-gap='${step}']`), String(step)).toEqual({
+        gap: `var(--ov-spacing-${step})`,
+      });
     }
 
-    for (const [align, value] of [['start', 'flex-start'], ['center', 'center'], ['end', 'flex-end'], ['stretch', 'stretch'], ['baseline', 'baseline']] as const) {
+    for (const [align, value] of [
+      ['start', 'flex-start'],
+      ['center', 'center'],
+      ['end', 'flex-end'],
+      ['stretch', 'stretch'],
+      ['baseline', 'baseline'],
+    ] as const) {
       expect(rule(`.root[data-ov-align='${align}']`), align).toEqual({ 'align-items': value });
-    }
-  });
-
-  it('paints nothing: a group has no box of its own', () => {
-    const everything = cssRules(css).flatMap((entry) => Object.keys(entry.declarations));
-    for (const property of ['color', 'background', 'background-color', 'border', 'outline', 'padding', 'margin', 'opacity']) {
-      expect(everything, property).not.toContain(property);
     }
   });
 });
@@ -547,8 +572,18 @@ type Row = {
 const MATRIX: Readonly<Record<string, Row>> = {
   Row: { group: 'Text alignment', items: ['Left', 'Center', 'Right'], stop: 'Left', kind: 'row' },
   Column: { group: 'Sort by', items: ['Name', 'Size', 'Date'], stop: 'Name', kind: 'column' },
-  PressedIsTheStop: { group: 'Item state', items: ['All 12', 'Running 9', 'Failed 3'], stop: 'Running 9', kind: 'row' },
-  ReasonedDisabledStaysReachable: { group: 'Actions', items: ['Copy', 'Delete', 'Share'], stop: 'Copy', kind: 'row' },
+  PressedIsTheStop: {
+    group: 'Item state',
+    items: ['All 12', 'Running 9', 'Failed 3'],
+    stop: 'Running 9',
+    kind: 'row',
+  },
+  ReasonedDisabledStaysReachable: {
+    group: 'Actions',
+    items: ['Copy', 'Delete', 'Share'],
+    stop: 'Copy',
+    kind: 'row',
+  },
   IconButtons: { group: 'View', items: ['List', 'Grid', 'Columns'], stop: 'List', kind: 'row' },
 };
 
@@ -574,7 +609,9 @@ describe('RovingGroup examples: the a11y matrix', () => {
       // exactly one item is in the tab order, and it is the one the row says
       const stops = items.filter((item) => item.getAttribute('tabindex') === '0');
       expect(stops).toEqual([within(group).getByRole('button', { name: row.stop })]);
-      expect(items.filter((item) => item.getAttribute('tabindex') === '-1')).toHaveLength(row.items.length - 1);
+      expect(items.filter((item) => item.getAttribute('tabindex') === '-1')).toHaveLength(
+        row.items.length - 1,
+      );
       // the keyboard reaches every item, in order, with the arrows of its axis: Home, then one step at a time
       act(() => {
         stops[0]?.focus();

@@ -13,37 +13,70 @@ import { useRovingGrid } from './useRovingGrid';
 type Role = Extract<FoundationToken, { by: 'theme' }>;
 type Copy = 'hex' | 'var';
 
-const copyOptions = [{ value: 'hex', label: 'Hex' }, { value: 'var', label: 'var()' }] as const;
+const copyOptions = [
+  { value: 'hex', label: 'Hex' },
+  { value: 'var', label: 'var()' },
+] as const;
 
 function Matrix({ file }: { file: TokensFile }) {
   const [copyAs, setCopyAs] = useState<Copy>('hex');
   const [query, setQuery] = useState('');
   const { copy, toast } = useCopy();
   const needle = query.trim().toLowerCase();
-  const groups = useMemo(() => file.groups
-    .filter(({ kind }) => kind === 'color')
-    .map((group) => ({
-      group,
-      roles: group.tokens.filter((token): token is Role => token.by === 'theme' && (needle === '' || `${token.name} ${group.label}`.toLowerCase().includes(needle))),
-    }))
-    .filter(({ roles }) => roles.length > 0), [file, needle]);
-  const total = groups.reduce((sum, { roles }) => sum + roles.length, 0);
+  const { groups, total } = useMemo(() => {
+    const groups = [];
+    let total = 0;
+    for (const group of file.groups) {
+      if (group.kind !== 'color') continue;
+      const roles = group.tokens.filter(
+        (token): token is Role =>
+          token.by === 'theme' &&
+          (needle === '' || `${token.name} ${group.label}`.toLowerCase().includes(needle)),
+      );
+      if (!roles.length) continue;
+      groups.push({ group, roles, offset: total });
+      total += roles.length;
+    }
+    return { groups, total };
+  }, [file, needle]);
   // The name is the first cell of a row, and the themes follow it.
   const { root, onKeyDown, cell } = useRovingGrid<HTMLTableElement>(total, file.themes.length + 1);
-  let row = -1;
 
   return (
     <>
       <div className="color-controls">
-        <SearchField label="Filter colour roles" placeholder="Filter roles" value={query} onValueChange={setQuery} count={needle ? `${total} found` : undefined} />
-        <SegmentedControl label="A click on a value copies" options={copyOptions} value={copyAs} onValueChange={setCopyAs} />
+        <SearchField
+          label="Filter colour roles"
+          placeholder="Filter roles"
+          value={query}
+          onValueChange={setQuery}
+          count={needle ? `${total} found` : undefined}
+        />
+        <SegmentedControl
+          label="A click on a value copies"
+          options={copyOptions}
+          value={copyAs}
+          onValueChange={setCopyAs}
+        />
       </div>
-      {total === 0 && <p className="inline-status" role="status">No colour roles match “{query.trim()}”.</p>}
+      {total === 0 && (
+        <p className="inline-status" role="status">
+          No colour roles match “{query.trim()}”.
+        </p>
+      )}
       <div className="matrix-scroll" role="region" aria-label="Colour roles by theme" tabIndex={-1}>
-        <table className="color-matrix" role="grid" aria-label="Colour roles in each theme" ref={root} onKeyDown={onKeyDown}>
+        <table
+          className="color-matrix"
+          role="grid"
+          aria-label="Colour roles in each theme"
+          ref={root}
+          onKeyDown={onKeyDown}
+        >
           <thead>
             <tr role="row">
-              <th scope="col" className="role-head">Role</th>
+              <th scope="col" className="role-head">
+                Role
+              </th>
               {file.themes.map(({ id, name, scheme }) => (
                 <th key={id} scope="col" className="theme-head">
                   <ThemeSwatch id={id} />
@@ -53,7 +86,7 @@ function Matrix({ file }: { file: TokensFile }) {
               ))}
             </tr>
           </thead>
-          {groups.map(({ group, roles }) => (
+          {groups.map(({ group, roles, offset }) => (
             <tbody key={group.id} id={`colors-${group.id}`}>
               <tr className="group-row" role="row">
                 <th scope="colgroup" colSpan={file.themes.length + 1}>
@@ -61,12 +94,18 @@ function Matrix({ file }: { file: TokensFile }) {
                   <p>{group.description}</p>
                 </th>
               </tr>
-              {roles.map((token) => {
-                const at = ++row;
+              {roles.map((token, index) => {
+                const at = offset + index;
                 return (
                   <tr key={token.name} role="row">
                     <th scope="row" role="rowheader">
-                      <button type="button" className="copy-name" {...cell(at, 0)} onClick={() => copy(`var(${token.name})`)} title={`Copy var(${token.name})`}>
+                      <button
+                        type="button"
+                        className="copy-name"
+                        {...cell(at, 0)}
+                        onClick={() => copy(`var(${token.name})`)}
+                        title={`Copy var(${token.name})`}
+                      >
                         <code>{token.name}</code>
                       </button>
                     </th>
@@ -82,7 +121,11 @@ function Matrix({ file }: { file: TokensFile }) {
                             aria-label={`${token.name} in ${name}: ${hex}`}
                             onClick={() => copy(copyAs === 'hex' ? hex : `var(${token.name})`)}
                           >
-                            <span className="swatch" style={{ background: hex }} aria-hidden="true" />
+                            <span
+                              className="swatch"
+                              style={{ background: hex }}
+                              aria-hidden="true"
+                            />
                             <span className="hex">{hex}</span>
                           </button>
                         </td>

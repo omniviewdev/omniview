@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
@@ -46,7 +47,10 @@ func (h *Hub) Find(ctx context.Context, principal invocation.Principal, request 
 	}
 	if live {
 		if request.IncludeRemoved || request.Key != nil {
-			return Matches{}, notRecorded(request.Target.Route.Connection)
+			return Matches{}, NotRecorded(request.Target.Route.Connection)
+		}
+		if request.Identifier != "" {
+			return c.findLiveIdentifier(ctx, &request, unit)
 		}
 		request.Cursor = cursor
 		return c.liveFind(ctx, request, unit)
@@ -56,7 +60,7 @@ func (h *Hub) Find(ctx context.Context, principal invocation.Principal, request 
 	}
 	environments := c.environmentsOf(unit)
 	if len(environments) == 0 {
-		return Matches{}, c.words(ctx, graphhistory.ErrNotFound)
+		return Matches{}, c.missingPopulation(ctx)
 	}
 	position := 0
 	if tag != "" {
@@ -69,6 +73,13 @@ func (h *Hub) Find(ctx context.Context, principal invocation.Principal, request 
 		}
 	}
 	return c.findIn(ctx, request, unit, environments, position, cursor)
+}
+
+func (c *call) missingPopulation(ctx context.Context) error {
+	if c.principal.Kind() == invocation.KindPlugin {
+		return c.noRecording()
+	}
+	return c.words(ctx, graphhistory.ErrNotFound)
 }
 
 func (r *FindRequest) bindFind(f *fields) *fields {
@@ -186,6 +197,9 @@ func checkFound(matches []graphhistory.Match, asked *graphhistory.FindQuery) err
 		if !removalFits(match, asked) {
 			return resourcev2.NewError("INTERNAL", "Graph history returned a removal that does not fit what was asked.")
 		}
+		if !graphhistory.ValidText(match.Incarnation) {
+			return resourcev2.NewError("INTERNAL", "Graph history named an object by more than a name of one holds.")
+		}
 		if err := checkFacts(match.Attributes, asked.Attributes); err != nil {
 			return err
 		}
@@ -212,11 +226,21 @@ func removalFits(match *graphhistory.Match, asked *graphhistory.FindQuery) bool 
 	return err == nil && gap <= removedAt
 }
 
+// drawnText reports whether every character of the text is one that is drawn or a space: it holds no control, format or line
+// separator character. The history holds such text as it was recorded, and no reference carries it to a caller.
+func drawnText(text string) bool {
+	return strings.IndexFunc(text, func(r rune) bool { return !unicode.IsGraphic(r) }) < 0
+}
+
 // matchesOf names every match of the answer in the caller's terms and admits each of them again. The cursor is the one a window is given, sealed.
 func (c *call) matchesOf(ctx context.Context, found []graphhistory.Match, next string, said *trust) (Matches, error) {
 	matches := make([]Match, 0, len(found))
 	for _, match := range found {
-		resource, err := c.resourceOf(ctx, match.Ref, "")
+		incarnation := match.Incarnation
+		if !drawnText(incarnation) {
+			incarnation = ""
+		}
+		resource, err := c.resourceOf(ctx, match.Ref, incarnation)
 		if err != nil {
 			return Matches{}, err
 		}

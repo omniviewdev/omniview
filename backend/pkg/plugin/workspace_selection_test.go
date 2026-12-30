@@ -134,6 +134,47 @@ func TestInitializeRetainsRemovedOrReboundDevInventoryWithoutExecutingOldSource(
 	}
 }
 
+func TestDevWorkspaceStartupCannotRelinkDataAsCode(t *testing.T) {
+	const checks = "checks: {packs: [checks/rules.yaml]}\n"
+	for _, tc := range []struct {
+		name, declaration string
+		theme             bool
+	}{
+		{"C", "capabilities: [checks]\n" + checks, false},
+		{"TC", "capabilities: [themes, checks]\nthemes: {families: [themes/night.theme.json]}\n" + checks, true},
+		{"V", "capabilities: [visuals]\nvisuals: {packs: [visuals/brand.json]}\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			manager, servers, selected, _ := workspaceSelectionFixture(t, "selected")
+			manager.ctx = t.Context()
+			const id = "flux"
+			manifest := "id: flux\nversion: 1.0.0\n" + tc.declaration
+			writeBundleFile(t, manager.pluginsRoot.ResolvePath(id), pluginMetaFile, manifest)
+			writeBundleFile(t, selected, pluginMetaFile, uiOnlyYaml)
+			var meta config.PluginMeta
+			require.NoError(t, meta.Load(strings.NewReader(manifest)))
+			states := []plugintypes.PluginStateRecord{{ID: id, Metadata: meta, Enabled: true, DevMode: true, DevPath: selected}}
+			_, links := manager.planPluginLoads(nil, states)
+			require.Len(t, links, 1)
+			manager.startDevServers(links)
+			installed, err := manager.pluginsRoot.ReadFile(filepath.Join(id, pluginMetaFile))
+			require.NoError(t, err)
+			require.Equal(t, manifest, string(installed))
+			if tc.theme {
+				// The family watcher also refuses a source with a changed capability list.
+				require.False(t, servers.IsManaged(id))
+				_, err = servers.StartDevServerForPath(id, selected)
+				require.ErrorContains(t, err, "changed identity or capabilities")
+			} else {
+				state := servers.GetDevServerState(id)
+				require.True(t, state.Ready)
+				require.Equal(t, devserver.DevProcessStatusNotApplicable, state.ViteStatus)
+				require.Equal(t, devserver.StageNotApplicable, state.BuildStatus)
+			}
+		})
+	}
+}
+
 func TestSupervisedStartupPreservesDevInventoryUntilCanonicalLink(t *testing.T) {
 	manager, servers, selected, _ := workspaceSelectionFixture(t, "selected")
 	manager.ctx = context.Background()

@@ -1,5 +1,16 @@
 import { BOUNDS, countOf, instantOf, lineOf, MAX_FACTS, MAX_PROBLEMS, plain } from './text';
-import type { Action, ActionFact, Build, LogLine, LogPage, Phase, Plugin, Problem, Snapshot, Stage } from './types';
+import type {
+  Action,
+  ActionFact,
+  Build,
+  LogLine,
+  LogPage,
+  Phase,
+  Plugin,
+  Problem,
+  Snapshot,
+  Stage,
+} from './types';
 
 // What the page keeps of what the service answers. Each reader takes the members it names and no others, and builds a new object from them: whatever else an answer carries (a member of a newer host, one that a defect put there) is not copied, so it cannot
 // reach a screen or a snapshot. Text is bounded and cleaned here (`text.ts`), before it enters the store; a word of the host's is one of the words it promised, or `unknown`; a list Go sent as `null` is empty.
@@ -9,10 +20,12 @@ type Loose = Readonly<Record<string, unknown>>;
 const NOTHING: Loose = Object.freeze({});
 
 /** The members of a value that is an object, and none for anything else. */
-const looseOf = (value: unknown): Loose => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Loose) : NOTHING);
+const looseOf = (value: unknown): Loose =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Loose) : NOTHING;
 
 /** The items of a list; a list Go sent as `null`, or anything that is not a list, is empty. */
-const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? (value as readonly unknown[]) : []);
+const listOf = (value: unknown): readonly unknown[] =>
+  Array.isArray(value) ? (value as readonly unknown[]) : [];
 
 const PHASES: readonly Phase[] = ['ready', 'starting', 'building', 'failed', 'stopped'];
 export const ACTIONS: readonly Action[] = ['start', 'stop', 'restart', 'rebuild', 'reload'];
@@ -21,7 +34,8 @@ const phaseOf = (value: unknown): Phase => PHASES.find((phase) => phase === valu
 const actionOf = (value: unknown): Action | undefined => ACTIONS.find((action) => action === value);
 
 /** An id is matched against the window's own and sent back to the host: it is kept as it came when it is text of a sane length, and is nothing otherwise. */
-const idOf = (value: unknown): string => (typeof value === 'string' && value.length > 0 && value.length <= BOUNDS.id ? value : '');
+const idOf = (value: unknown): string =>
+  typeof value === 'string' && value.length > 0 && value.length <= BOUNDS.id ? value : '';
 
 function stageOf(wire: unknown): Stage | undefined {
   const stage = looseOf(wire);
@@ -109,7 +123,11 @@ export function snapshotOf(wire: unknown): Snapshot {
     }
   }
 
-  return { revision: countOf(snapshot.revision), plugins, worst: plugins.length === 0 ? undefined : phaseOf(snapshot.worst) };
+  return {
+    revision: countOf(snapshot.revision),
+    plugins,
+    worst: plugins.length === 0 ? undefined : phaseOf(snapshot.worst),
+  };
 }
 
 const LEVELS = ['debug', 'info', 'warn', 'error'] as const;
@@ -122,13 +140,22 @@ export function lineOfEntry(wire: unknown): LogLine | undefined {
     return undefined;
   }
 
-  return { seq, timestamp: typeof entry.timestamp === 'string' ? entry.timestamp : '', level: LEVELS.find((level) => level === entry.level), text: lineOf(entry.message) };
+  return {
+    seq,
+    timestamp: typeof entry.timestamp === 'string' ? entry.timestamp : '',
+    level: LEVELS.find((level) => level === entry.level),
+    text: lineOf(entry.message),
+  };
 }
 
 /** A page of output: its lines in the order the host sent them (which is the order they were written in), and the cursor after them. */
 export function logPageOf(wire: unknown): LogPage {
   const page = looseOf(wire);
-  return { lines: listOf(page.entries).map(lineOfEntry).filter(present), next: countOf(page.next), more: page.more === true };
+  return {
+    lines: listOf(page.entries).map(lineOfEntry).filter(present),
+    next: countOf(page.next),
+    more: page.more === true,
+  };
 }
 
 /** The lines of one plugin in a batch of the output event, which carries those of every plugin: the host's event is an array of entries, each naming its plugin. */

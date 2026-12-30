@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -15,7 +16,7 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 // The lifetime of a credential bind with a real plugin process and the SDK's own client: what the SDK delivers once the host
@@ -198,7 +199,7 @@ func TestAPluginWhoseProcessIsKilledIsRecoveredOnceWhenItsLostBindAndTheControll
 	reported := make(chan struct{})
 	go func() {
 		defer close(reported)
-		c.pm.HandlePluginCrash(credentialPluginID)
+		c.pm.reportCrash(credentialPluginID)
 	}()
 	c.awaitRecovered(from)
 	receive(t, reported, "the controller's report to be answered")
@@ -248,7 +249,7 @@ func TestTheControllersReportOfAKilledPluginIsNotASecondCrashWhenTheLostBindIsHa
 	reported := make(chan struct{})
 	go func() {
 		defer close(reported)
-		c.pm.HandlePluginCrash(credentialPluginID)
+		c.pm.reportCrash(credentialPluginID)
 	}()
 	receive(t, reported, "the report of the crash, which is the crash that the host is recovering")
 
@@ -273,7 +274,7 @@ func TestTheLostBindOfAPluginTheControllerReportedFirstIsNotAnotherCrash(t *test
 	c.adopt()
 	from := len(c.events.getEvents())
 
-	c.pm.HandlePluginCrash(credentialPluginID)
+	c.pm.reportCrash(credentialPluginID)
 	c.awaitQuiet()
 
 	require.Equal(t, 1, c.crashesCharged(), "the crash was counted once")
@@ -483,9 +484,10 @@ func TestAStartOfAPluginWhoseBindWasLostFailsAtTheHostUntilItIsRecoveredAndNever
 	c.awaitQuiet()
 	c.adopt()
 	require.NoError(t, c.start("conn-1"))
-	require.Len(t, c.observer.attaches(), 1, "the first start after the recovery attaches a set to the new bind")
-	plugin := c.plugin()
-	require.Equal(t, "conn-1=ok", plugin[len(plugin)-1], "and goes on to the provider, which finds its source in it")
+	// The host starts the connection that was on by itself, before this start, beside it or after it.
+	taken := slices.DeleteFunc(c.observer.attaches(), func(one credentialAttached) bool { return one.connection != "conn-1" })
+	require.Len(t, taken, 1, "the first start after the recovery attaches a set to the new bind")
+	require.Contains(t, c.plugin()[asked:], "conn-1=ok", "and goes on to the provider, which finds its source in it")
 }
 
 // A start that has been told that its plugin holds sources, and whose plugin then loses its bind before the attach, fails at
@@ -571,7 +573,7 @@ func TestAStartIssuedWhileTheLoadOfABoundPluginIsFinishingIsAttachedItsSourcesAn
 		recorded, bound bool
 		started         error
 	}
-	c.pm.connfullControllers[sdktypes.CapabilityResource] = startingInsideItsStart{LifecycleController: c.ctrl, issue: func() {
+	c.pm.connfullControllers[capability.Resource] = startingInsideItsStart{LifecycleController: c.ctrl, issue: func() {
 		c.pm.recordsMu.RLock()
 		_, window.recorded = c.pm.records[credentialPluginID]
 		c.pm.recordsMu.RUnlock()

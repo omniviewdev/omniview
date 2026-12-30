@@ -14,10 +14,10 @@ import (
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
-	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
-// Every class of failed load the host produces, with the cause the window is told and the title the host words the failure with (docs/ui-next/status/S4.md, "Every class of failed load"). A refusal by protocol
+// Every class of failed load the host produces, with the cause the window is told and the title the host words the failure with. A refusal by protocol
 // number (`incompatible`) has to stay distinct from every other: a plugin that crashed at start, one that said nothing within the loader's start timeout, one whose channel failed its mutual TLS (#591), one whose
 // SDK release the workspace refuses (`sdk_release_untrusted`), one with no binary or no usable metadata, and the one that speaks a protocol so far ahead that go-plugin names nothing. A real process stands for each class
 // that a process makes: the fixture executable exits, or stays silent, or is a real go-plugin server that presents the wrong certificate or serves protocol 2. Only the SDK's refusal of a workspace's release is made at
@@ -126,9 +126,16 @@ func failedLoadClasses() []failedLoadClass {
 				installPluginFixture(t, pm, "acme", []string{"exec"}, true)
 				backend := plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"exec": struct{}{}}})
 				pm.backendFactory = func(config.PluginMeta, string) (plugintypes.PluginBackend, error) { return backend, nil }
-				pm.connlessControllers[sdktypes.CapabilityExec] = &lifecycleFailureController{start: errors.New("the controller's start failed")}
+				pm.connlessControllers[capability.Exec] = &lifecycleFailureController{start: errors.New("the controller's start failed")}
 			},
 			cause: "failed", title: "Failed to start plugin", says: "start exec controller: the controller's start failed",
+		},
+		{
+			name: "the process reports a capability that is not on this host's list",
+			install: func(t *testing.T, pm *pluginManager) {
+				installProtocolPlugin(t, pm, "acme", 1, modeReportsUnknown)
+			},
+			cause: "failed", title: "Failed to start plugin", says: "unknown capability reported by the plugin",
 		},
 		{
 			name: "the process speaks plugin protocol 2, which the host does not run",

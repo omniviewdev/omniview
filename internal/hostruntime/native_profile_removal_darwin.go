@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -15,11 +16,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/omniviewdev/omniview/internal/devcontract"
-	"github.com/omniviewdev/omniview/internal/instance"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 	"golang.org/x/sys/unix"
+
+	"github.com/omniviewdev/omniview/internal/devcontract"
+	"github.com/omniviewdev/omniview/internal/instance"
 )
 
 // HandleNativeProfileRemoval dispatches the hidden removal command before normal
@@ -98,12 +100,31 @@ func HandleNativeProfileRemoval(args []string) (bool, int) {
 	}
 	select {
 	case err := <-result:
-		if err == context.DeadlineExceeded {
-			return fail(7, "native profile removal: callback deadline exceeded; no cleanup success recorded")
+		if code, message := nativeRemovalOutcome(err); code != 0 {
+			return fail(code, message)
 		}
 		return true, 0
 	default:
 		return fail(5, "native profile removal: event loop exited before deletion callback")
+	}
+}
+
+// The exit codes of a removal that was not done.
+const (
+	nativeRemovalFailed     = 5
+	nativeRemovalUnanswered = 7
+)
+
+// nativeRemovalOutcome is what the removal's callback means for the process: 0 and nothing for a removal that was done.
+func nativeRemovalOutcome(err error) (int, string) {
+	switch {
+	case err == nil:
+		return 0, ""
+	case errors.Is(err, context.DeadlineExceeded):
+		return nativeRemovalUnanswered, "native profile removal: callback deadline exceeded; no cleanup success recorded"
+	default:
+		// The error itself may name the person's paths.
+		return nativeRemovalFailed, "native profile removal: deletion failed; no cleanup success recorded"
 	}
 }
 

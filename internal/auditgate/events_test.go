@@ -29,8 +29,12 @@ func TestFilterEventMessageForwardsAllowedEvents(t *testing.T) {
 		"connection/status",
 		"source/STATE",
 		"resource/connection/metadata",
+		"resource/catalog/presentation",
+		"resource/catalog/revision",
+		"resource/shown/changed",
 		"resource/graph-watch/changed",
 		"resource/estate-inventory/changed",
+		"resource/linked/changed",
 		"settings/changed",
 		"windows/changed",
 		"metric/observation",
@@ -41,8 +45,6 @@ func TestFilterEventMessageForwardsAllowedEvents(t *testing.T) {
 		"core/logs/event/session-1",
 		"core/logs2/lines/session-1",
 		"core/logs2/event/session-1",
-		"plugin/process/log",
-		"internal/log/update:ui",
 		"core/metrics/data/sub-1",
 		"core/metrics/error/sub-1",
 		"activity/change/abc123",
@@ -80,14 +82,11 @@ func TestFilterEventMessageForwardsAllowedEvents(t *testing.T) {
 func TestFilterEventMessageDropsExplicitlyDeniedEvents(t *testing.T) {
 	policy := defaultPolicy(t)
 	for _, name := range []string{
-		"core/exec/stream/stdout/session-1",
-		"core/exec/stream/stderr/session-1",
-		"core/exec/signal/CLOSE/session-1",
-		"core/exec/signal/ERROR/session-1",
 		"mcp/status",
 		"mcp/config_changed",
 		"mcp/tools_changed",
 		"action/stream/action-1",
+		"action/host-catalog/changed",
 		"menu/view/terminal/create",
 		"menu/context/drawer-tab/close",
 		"extensions/diagnostics/request",
@@ -96,10 +95,12 @@ func TestFilterEventMessageDropsExplicitlyDeniedEvents(t *testing.T) {
 		"windows/tab/deliver",
 		"plugin/state_write_error",
 		"plugin/deprecated_protocol",
+		"signals/s1",
+		"signals/health",
 		// A deny rule wins over an allow suffix.
+		"signals/x/connection/sync",
 		"mcp/x/connection/sync",
 		"action/stream/x/connection/sync",
-		"core/exec/stream/stdout/abc/source/STATE",
 	} {
 		t.Run(name, func(t *testing.T) {
 			verdict := filterText(policy, eventMessage(name))
@@ -119,7 +120,7 @@ func TestFilterEventMessageDropsUnlistedEvents(t *testing.T) {
 		"plugin/crash2",
 		"plugin/state_change/",
 		"plugin/state_changed",
-		"plugin/process/log2",
+		"plugin/devserver/log2",
 		"Plugin/state_change",
 		"core/other",
 		"core/log/lines/x",
@@ -137,11 +138,6 @@ func TestFilterEventMessageDropsUnlistedEvents(t *testing.T) {
 		"viewdata/batch/",
 		"viewdata/batch/0f8fad5b-d9cb-469f-a165-70867728950e",
 		"custom/event",
-		// The host emits internal/log/update:<name>; the bare prefix and a
-		// different separator are not that event.
-		"internal/log/update",
-		"internal/log/updates",
-		"internal/log/update/ui",
 	} {
 		t.Run(name, func(t *testing.T) {
 			verdict := filterText(policy, eventMessage(name))
@@ -262,7 +258,6 @@ func TestClassifyEvent(t *testing.T) {
 func TestDecidedEventDropsStayDropped(t *testing.T) {
 	policy := defaultPolicy(t)
 	for _, name := range []string{
-		"core/exec/stream/stdout/s", "core/exec/signal/CLOSE/s",
 		"mcp/status", "action/stream/a", "menu/view/zoom/in", "extensions/diagnostics/request",
 	} {
 		decision, rule, matched := policy.ClassifyEvent(name)
@@ -286,7 +281,7 @@ func FuzzFilterEventMessage(f *testing.F) {
 		`{"Name":"plugin/state_change"}`,
 		`{"name":"plugin/state_change","data":1,"sender":"main"}`,
 		`{"data":[1,2],"name":"core/logs/lines/s"}`,
-		`{"name":"core/exec/stream/stdout/s","data":"x"}`,
+		`{"name":"action/stream/a","data":"x"}`,
 		`{"name":"a\u0000b"}`,
 		`{}`,
 		`[]`,

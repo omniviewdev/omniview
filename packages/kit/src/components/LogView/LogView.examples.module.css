@@ -9,4 +9,9 @@
     border: 1px solid var(--ov-border-subtle);
     border-radius: var(--ov-radius-control);
   }
+
+  /* A log needs the width of a panel: in a cell of about 200 px its find bar is wider than the box. */
+  [data-example^='LogView/'] {
+    grid-column: 1 / -1;
+  }
 }

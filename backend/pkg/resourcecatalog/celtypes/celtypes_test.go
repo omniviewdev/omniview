@@ -13,6 +13,7 @@ import (
 
 	"cel.dev/cel-go/cel"
 	"cel.dev/cel-go/common/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/celprofile"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
@@ -137,7 +138,7 @@ func eval(t *testing.T, env *cel.Env, expression string, body resourcev2.Value) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	resource, err := ToCEL(body)
+	resource, err := celprofile.ToCEL(body)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -410,28 +411,6 @@ func TestNewEnvironmentRequiresEntry(t *testing.T) {
 	}
 }
 
-func TestToCEL(t *testing.T) {
-	v, err := ToCEL(obj("t", resourcev2.Value{Kind: "timestamp", Timestamp: "2026-11-01T00:00:00Z"},
-		"u", resourcev2.Value{Kind: "uint64", Uint: "18446744073709551615"},
-		"d", resourcev2.Value{Kind: "double", Double: 1.5}, "n", null()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	env, _ := cel.NewEnv(cel.Variable("resource", cel.DynType))
-	ast, _ := env.Compile(`resource.t == timestamp("2026-11-01T00:00:00Z") && resource.u == 18446744073709551615u && resource.d == 1.5 && resource.n == null`)
-	program, _ := env.Program(ast)
-	out, _, err := program.Eval(map[string]any{"resource": v})
-	if err != nil || out != types.True {
-		t.Fatalf("out = %v, %v", out, err)
-	}
-	if _, err := ToCEL(obj("x", obj("y", resourcev2.Value{Kind: "int64", Int: "nope"}))); err == nil || !strings.Contains(err.Error(), "'/x/y'") {
-		t.Fatalf("err = %v", err)
-	}
-	if _, err := ToCEL(resourcev2.Value{Kind: "bogus"}); err == nil {
-		t.Fatal("unknown kind must fail")
-	}
-}
-
 func resolveKubernetesPod(t *testing.T) fixture {
 	t.Helper()
 	file, err := os.Open("../testdata/kubernetes/api__v1.json.gz")
@@ -512,7 +491,7 @@ func evalResult(t *testing.T, env *cel.Env, expression string, value resourcev2.
 	if err != nil {
 		t.Fatal(err)
 	}
-	resource, err := ToCEL(value)
+	resource, err := celprofile.ToCEL(value)
 	if err != nil {
 		t.Fatal(err)
 	}

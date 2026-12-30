@@ -472,12 +472,12 @@ type issuedChain struct {
 // closes the consumer's bind.
 func newIssuedChain(t *testing.T, before ...func(*pluginManager)) *issuedChain {
 	t.Helper()
-	c := newUnloadedBindingChain(t)
+	c := newWiredBindingChain(t, false, nil)
 	for _, change := range before {
 		change(c.pm)
 	}
 	ic := &issuedChain{bindingChain: c}
-	ic.installIssuer(t)
+	ic.installPair(t)
 	t.Cleanup(c.pm.credentialBinds.closeIssued)
 	c.load()
 	c.adopt()
@@ -485,11 +485,28 @@ func newIssuedChain(t *testing.T, before ...func(*pluginManager)) *issuedChain {
 	return ic
 }
 
-// installIssuer installs the fake issuer as a plugin of the manager, which runs the test binary as the issuer's process.
-func (ic *issuedChain) installIssuer(t *testing.T) {
+// installPair scopes the socket root and child settings to the two executables, so
+// independent hosts can run concurrently without changing the test process environment.
+func (ic *issuedChain) installPair(t *testing.T) {
 	t.Helper()
 	binary, err := os.Executable()
 	require.NoError(t, err)
+	sockets := newSocketDir(t, "cr-")
+	ic.pids = filepath.Join(t.TempDir(), "pids")
+	mode, heard := credentialModeSources, credentialHeardFile(ic.pids)
+	installPluginFixture(t, ic.pm, credentialPluginID, []string{credential.PluginID, "resource"}, true)
+	writePluginFixture(t, filepath.Join(ic.pm.pluginsRoot.ResolvePath(credentialPluginID), "bin"), &pluginFixtureBehaviour{
+		Env: map[string]*string{
+			"TMPDIR": &sockets, "TMP": &sockets, "TEMP": &sockets,
+			credentialChildEnv: &mode, credentialChildPIDEnv: &ic.pids, credentialChildHeardEnv: &heard, credentialChildCreatedEnv: &ic.created,
+		},
+		Run: []string{binary, "-test.run=^TestCredentialBindChildProcess$"},
+	})
+	t.Cleanup(func() {
+		for _, pid := range pidsIn(t, ic.pids) {
+			killProcess(pid)
+		}
+	})
 	ic.issuerPids = filepath.Join(t.TempDir(), "issuer-pids")
 	ic.audit = filepath.Join(t.TempDir(), "issuer-audit")
 	ic.gate = filepath.Join(t.TempDir(), "issuer-gate")
@@ -497,6 +514,7 @@ func (ic *issuedChain) installIssuer(t *testing.T) {
 	installPluginFixture(t, ic.pm, credentialIssuerPluginID, []string{credential.PluginID}, true)
 	writePluginFixture(t, filepath.Join(ic.pm.pluginsRoot.ResolvePath(credentialIssuerPluginID), "bin"), &pluginFixtureBehaviour{
 		Env: map[string]*string{
+			"TMPDIR": &sockets, "TMP": &sockets, "TEMP": &sockets,
 			credentialIssuerEnv: &on, credentialChildPIDEnv: &pids, credentialIssuerLogEnv: &audit, credentialIssuerGateEnv: &gate,
 		},
 		Run: []string{binary, "-test.run=^TestCredentialIssuerChildProcess$"},

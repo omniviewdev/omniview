@@ -6,6 +6,11 @@
     display: contents;
   }
 
+  /* Hears the keys of the list's table and footer, and takes no room. */
+  .keys {
+    display: contents;
+  }
+
   /* The seat of the Columns command: the lane lays out the command it holds, not the seat. */
   .seat {
     display: contents;

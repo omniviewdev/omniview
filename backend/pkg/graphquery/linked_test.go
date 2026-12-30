@@ -10,6 +10,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -277,6 +278,12 @@ func linkedLies() []lie {
 		linkedCase("a linked answer that is within what was asked", LinkedRequest{}, showsAnswer, func(*fixture, *graphhistory.LinkedResult) {}),
 		linkedCase("a linked answer for fewer roots than were asked", LinkedRequest{}, internalFault, func(_ *fixture, out *graphhistory.LinkedResult) { out.Roots = nil }),
 		linkedCase("a list longer than the bound of the root", LinkedRequest{PerRoot: 1}, internalFault, func(*fixture, *graphhistory.LinkedResult) {}),
+		linkedCase("an exact count past a list that is not full", LinkedRequest{}, internalFault, func(_ *fixture, out *graphhistory.LinkedResult) {
+			out.Roots[0].Count = graphhistory.Count{N: 42, AtLeast: false}
+		}),
+		linkedCase("an exact count past a full list that says no cut", LinkedRequest{PerRoot: 2}, internalFault, func(_ *fixture, out *graphhistory.LinkedResult) {
+			out.Roots[0].Count = graphhistory.Count{N: 3, AtLeast: false}
+		}),
 		linkedCase("a list that holds a resource of a type that was not asked for", LinkedRequest{Types: []string{"nodes"}}, internalFault, func(*fixture, *graphhistory.LinkedResult) {}),
 		linkedCase("a link of a relationship that was not asked for", LinkedRequest{Relationships: []string{"runs_on"}}, internalFault, func(*fixture, *graphhistory.LinkedResult) {}),
 		linkedCase("a link that does not join the root and the resource", LinkedRequest{}, internalFault, func(f *fixture, out *graphhistory.LinkedResult) {
@@ -340,4 +347,24 @@ func linkedLies() []lie {
 			out.Roots[0].Nodes[0].Attributes = json.RawMessage(`{"ready":true,"zone":"a"}`)
 		}),
 	}
+}
+
+// A history reads no more than fifty roots, and only the host may name more, of what no history holds.
+func TestLinkedRefusesMoreThanFiftyRootsOfWhatIsRecorded(t *testing.T) {
+	f := newFixture(t, false)
+	roots := make([]resourcev2.ResourceReference, MaxLinkedRoots+1)
+	for i := range roots {
+		roots[i] = *f.pod("web-0").Reference
+	}
+	request := LinkedRequest{Target: f.connection(), Roots: roots, Types: []string{"nodes"}}
+
+	_, err := f.hub.Linked(f.ctx, f.principal, request)
+	require.ErrorContains(t, err, "from one to 50 resources")
+
+	host := invocation.HostContext(t.Context())
+	admitted, err := invocation.NewBoundary(nil).Admit(host, OperationLinked, invocation.Target{Provider: f.connection().PluginID, Connection: f.connection().Route.Connection})
+	require.NoError(t, err)
+	principal, _ := invocation.PrincipalOf(admitted)
+	_, err = f.hub.Linked(admitted, principal, request)
+	require.ErrorIs(t, err, ErrManyRootsRecorded)
 }

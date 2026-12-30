@@ -17,10 +17,10 @@
     line-height: var(--ov-lh-16);
   }
 
-  /* Without a footer the pane stops 12 px short of its parent's bottom: the mock's content keeps `padding-block-end: 12px` unless a footer is the pane's last
-     lane (core.css `[data-layout='pane'] > .content:has(.data-view__footer)`), and the shell's pane gives none, so the inset is the pane's own. */
+  /* Without a footer the pane keeps 12 px under its body: the mock's content keeps `padding-block-end: 12px` unless a footer is the pane's last
+     lane (core.css `[data-layout='pane'] > .content:has(.data-view__footer)`), and the shell's pane gives none, so the inset is the pane's own, inside its box. */
   .root[data-ov-footless] {
-    height: calc(100% - var(--ov-spacing-12));
+    padding-block-end: var(--ov-spacing-12);
   }
 
   /* Each lane has its own row, whatever the view draws. Placed by their order, a pane without a header put the body in the header's row, sized to its
@@ -72,13 +72,47 @@
     flex: 1 1 auto;
   }
 
+  /* The search says its own width: WebKit's text field is wider by itself than Chromium's, and the toolbar's max-content width, which decides whether it fits beside the strip, followed it. */
   .toolbar :has(> input[type='search']) {
+    width: 220px;
     max-width: 280px;
   }
 
   .compactToolbar {
     flex: 1 1 100%;
     min-width: 0;
+  }
+
+  /* As one line (`PageLineProvider`): the strip, the toolbar and the page's commands. A header that is alone above it leaves nothing there and takes no room. */
+  .lane {
+    display: flex;
+    flex-basis: 100%;
+    align-items: center;
+    gap: var(--ov-spacing-12);
+    min-width: 0;
+    min-height: 36px;
+  }
+
+  /* The same with no page's header in it: the strip and the toolbar stand as ever. */
+  .free {
+    display: contents;
+  }
+
+  .free > [data-ov-line-seat] {
+    display: none;
+  }
+
+  .across {
+    flex-basis: 100%;
+  }
+
+  .lane > .compactToolbar {
+    flex: 1 1 0;
+  }
+
+  .header[data-ov-line]
+    > .top:has(> [data-ov-line='']:only-child, > :only-child > [data-ov-line='']:only-child) {
+    position: absolute;
   }
 
   /* The filters in force: a line of their own under the strip and the toolbar, the chips and then the command that clears them. */
@@ -99,14 +133,17 @@
     overflow: hidden;
   }
 
+  /* A scroll region of its own (data-ov-scroll-region: a Tab stop with no ring). */
   .body[role='region'] {
     overflow: auto;
     overscroll-behavior: contain;
   }
 
-  .body[role='region']:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+  /* Cards stand on the body's edges, so it holds their rings' 4 px gutter inside its clip without moving them. By the view, which is one from the first frame to the last, and not by
+     the state: a box that grows when a failure arrives is a layout shift. A failure's button stands inside the notice's own padding. */
+  .root[data-ov-view='cards'] > .body {
+    margin: calc(-1 * var(--ov-spacing-4));
+    padding: var(--ov-spacing-4);
   }
 
   /* The table's header stays over one line that says why there are no rows: the header as tall as it is, the line under it. */
@@ -121,40 +158,6 @@
      read never flashes one; under reduced motion the 250 ms stays and the fade goes. */
   .skeleton {
     min-width: 0;
-  }
-
-  :where(:root:not([data-ov-motion='reduced'])) .skeleton {
-    animation: reveal-fade 150ms ease-out 250ms both;
-  }
-
-  @keyframes reveal-fade {
-    from {
-      opacity: 0;
-      visibility: hidden;
-    }
-
-    to {
-      opacity: 1;
-      visibility: visible;
-    }
-  }
-
-  :where(:root[data-ov-motion='reduced']) .skeleton {
-    visibility: hidden;
-    animation: reveal-step 0s linear 250ms forwards;
-  }
-
-  @keyframes reveal-step {
-    to {
-      visibility: visible;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    :where(:root:not([data-ov-motion='normal'])) .skeleton {
-      visibility: hidden;
-      animation: reveal-step 0s linear 250ms forwards;
-    }
   }
 
   .skeletonRow {

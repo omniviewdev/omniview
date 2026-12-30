@@ -45,7 +45,7 @@ type CredentialSources interface {
 
 	// RevokeCredentialSources revokes, in the host, every reference of the sources of the connections. It is called
 	// before the plugin sees what retires them: a profile that is replaced or removed, a configuration that the plugin
-	// changed itself, or sources that the plugin has lost and the host took for current. It runs under profilesMu where a
+	// changed itself, or sources that the plugin has lost and the host took for current. It runs under a profile lock where a
 	// transaction calls it, so it makes no call to the plugin, and none to the controller but the read of whether a
 	// connection runs (ConnectionStarted), and does not wait for anything. It does not keep connectionIDs.
 	RevokeCredentialSources(pluginID string, connectionIDs []string)
@@ -118,12 +118,10 @@ type CredentialStops interface {
 	ConnectionStopped(pluginID, connectionID string)
 }
 
-// credentialStops is the hook's notice of stopped connections, read under profilesMu, which guards the hook. It is nil for a hook that
-// does not take it. It is read before a stop registers its call, which a profile transaction waits for while it holds profilesMu.
+// credentialStops is the hook's notice of stopped connections. It is nil for a hook that does not take it.
 func (c *controller) credentialStops() CredentialStops {
-	c.profilesMu.Lock()
-	defer c.profilesMu.Unlock()
-	stops, _ := c.credentialSources.(CredentialStops)
+	sources, _ := c.hooks.installed()
+	stops, _ := sources.(CredentialStops)
 	return stops
 }
 
@@ -245,11 +243,11 @@ func (r CredentialRefusalError) Error() string {
 }
 
 // SetCredentialSources installs the manager's CredentialSources. Registration occurs before plugin loading. The field is
-// guarded by profilesMu, like the connection change hook beside it, and is read only under it.
+// kept with the connection change hook (nativeHooks).
 func (c *controller) SetCredentialSources(sources CredentialSources) {
-	c.profilesMu.Lock()
-	defer c.profilesMu.Unlock()
-	c.credentialSources = sources
+	c.hooks.mu.Lock()
+	defer c.hooks.mu.Unlock()
+	c.hooks.credentials = sources
 }
 
 // attachCredentialSources is the step of a start between its checks and the call to the provider. It does nothing for a
@@ -261,7 +259,7 @@ func (c *controller) SetCredentialSources(sources CredentialSources) {
 // connection at the attach, and never lets it go on to the plugin that holds the set it had.
 //
 // When the attach would replace sources that a client of the connection may be running on, that client is stopped first
-// (stopRunningGeneration), which moves the lifecycle epoch: the epoch the start goes on under is returned, with an error
+// (stopRunningGeneration, with replacing called before it), which moves the lifecycle epoch: the epoch the start goes on under is returned, with an error
 // that is the stop's own when it failed. It also returns what the attach was, as the manager said before it
 // (CredentialSourcesAttachment). Current: the host took the plugin to hold the connection's sources already and the attach
 // left them alone, so a plugin that then fails the start as unauthorized has lost them (dropBelievedCredentialSources).
@@ -274,7 +272,7 @@ func (c *controller) SetCredentialSources(sources CredentialSources) {
 // the start.
 func (c *controller) attachCredentialSources(
 	ctx context.Context, sources CredentialSources, generation *pluginState, provider resourcev2.ConnectionLifecycle,
-	pluginID, connectionID string, epoch uint64, bindingsErr error,
+	pluginID, connectionID string, epoch uint64, bindingsErr error, replacing func(),
 ) (uint64, CredentialAttachment, error) {
 	if !sources.HoldsCredentialSources(pluginID) {
 		return epoch, CredentialAttachmentNone, nil
@@ -288,6 +286,7 @@ func (c *controller) attachCredentialSources(
 		return epoch, attachment, nil
 	}
 	if attachment == CredentialAttachmentReplaced {
+		replacing()
 		var stopErr error
 		if epoch, stopErr = c.stopRunningGeneration(ctx, generation, provider, pluginID, connectionID, epoch); stopErr != nil {
 			return epoch, attachment, stopErr
@@ -482,7 +481,7 @@ func credentialAttachmentsAgainst(attached map[string]types.Connection, listed [
 	return stale, unchanged
 }
 
-// credentialRetirements is, for the caller that holds profilesMu, the connections of a load whose credential sources are
+// credentialRetirements is, for the caller that holds the profile lock, the connections of a load whose credential sources are
 // revoked and whose routes are retired. It starts from the ones the load found new or changed against the controller's list
 // (retire), and judges them by what the sources were attached under. A failed load or refresh empties the list while the
 // plugin runs on, so the next load finds every connection new: a connection that the list lost, and whose sources were
@@ -490,7 +489,7 @@ func credentialAttachmentsAgainst(attached map[string]types.Connection, listed [
 // runs on them, are not retired. A connection the plugin changed or dropped is retired though the list did not say so. The
 // sources of a connection the host has attached none for are revoked as they were, which revokes nothing.
 func (c *controller) credentialRetirements(pluginID string, before, loaded []types.Connection, retire []string) []string {
-	if c.credentialSources == nil {
+	if sources, _ := c.hooks.installed(); sources == nil {
 		return retire
 	}
 	attached := c.attachedCredentialConfigs(pluginID)
@@ -517,11 +516,11 @@ func (c *controller) credentialRetirements(pluginID string, before, loaded []typ
 	return retired
 }
 
-// staleCredentialAttachments is, for the caller that holds profilesMu, the connections that the host holds credential
+// staleCredentialAttachments is, for the caller that holds the profile lock, the connections that the host holds credential
 // sources for and that a watch refresh found the plugin changed or dropped. The plugin retires the sources of a connection
 // whose configuration it changes itself, and nothing else tells the host.
 func (c *controller) staleCredentialAttachments(pluginID string, listed []types.Connection) []string {
-	if c.credentialSources == nil {
+	if sources, _ := c.hooks.installed(); sources == nil {
 		return nil
 	}
 	attached := c.attachedCredentialConfigs(pluginID)
@@ -556,7 +555,7 @@ func (c *controller) dropBelievedCredentialSources(
 
 // revokeCredentialSources tells the manager which connections a profile change, or a configuration that the plugin changed
 // itself, turns away from their plugin, before the plugin sees the change where it can, and forgets what the sources were
-// attached under. Caller holds profilesMu, which guards the hook field.
+// attached under. Caller holds the plugin's profile lock.
 func (c *controller) revokeCredentialSources(pluginID string, connections []string) {
 	if c.revokeSources(pluginID, connections) {
 		c.forgetCredentialAttachments(pluginID, connections)
@@ -566,9 +565,9 @@ func (c *controller) revokeCredentialSources(pluginID string, connections []stri
 // revokeSources is revokeCredentialSources that keeps the records of what the sources were attached under, for a caller that
 // forgets them itself once what it began is done (a refresh that retires the routes of what the plugin changed: a refresh
 // that could not retire them must find the records again at the next one). It says whether the hook was told. Caller holds
-// profilesMu.
+// the plugin's profile lock.
 func (c *controller) revokeSources(pluginID string, connections []string) bool {
-	sources := c.credentialSources
+	sources, _ := c.hooks.installed()
 	if sources == nil || len(connections) == 0 {
 		return false
 	}
@@ -583,11 +582,12 @@ func bindsCredentials(sources CredentialSources, pluginID, connectionID string) 
 }
 
 // forgettingCredentialBindings is what the removal of a connection does about the credentials it was bound to, as a function
-// for the caller to run once the profile lock is let go: the hook is read here, under profilesMu, which guards it, and the
+// for the caller to run once the profile lock is let go: the hook is read here, and the
 // call is made with a context that does not end with the caller's, because the removal was made whatever the caller does. It
 // is nil for a hook that is not a CredentialBinder.
 func (c *controller) forgettingCredentialBindings(ctx context.Context, pluginID, connectionID string) func() {
-	binder, ok := c.credentialSources.(CredentialBinder)
+	sources, _ := c.hooks.installed()
+	binder, ok := sources.(CredentialBinder)
 	if !ok {
 		return nil
 	}
@@ -659,13 +659,10 @@ func (c *controller) RestartRunningConnection(ctx context.Context, pluginID, con
 
 // loadCredentialBindings is the first step of a start, before its call is registered: it asks the hook to make the host's bindings of
 // the connection known (CredentialBinder.LoadCredentialBindings), which calls the host's credential records. No lock of the controller
-// and no registration is held across it, so that a store that is slow stalls this start and nothing else; the hook is read under
-// profilesMu, which guards it, and the lock is let go before the call. What it answers is kept for the attach step, which refuses
+// and no registration is held across it, so that a store that is slow stalls this start and nothing else. What it answers is kept for the attach step, which refuses
 // the start with it: the failure is then kept and announced as every refused attach's is.
 func (c *controller) loadCredentialBindings(ctx context.Context, pluginID, connectionID string) error {
-	c.profilesMu.Lock()
-	sources := c.credentialSources
-	c.profilesMu.Unlock()
+	sources, _ := c.hooks.installed()
 	binder, ok := sources.(CredentialBinder)
 	if !ok {
 		return nil

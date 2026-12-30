@@ -19,6 +19,10 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 )
 
 // waitUntil waits for something that another goroutine does and that nothing signals. It spins on the condition; only a hang
@@ -341,7 +345,6 @@ func TestSubscriptionsARequestForASubscriptionThatIsBeingAdmittedAgainAwaitsThat
 // told that it subscribed: it is told what a read of that content is told, and its first subscription ends with nothing sent.
 func TestSubscriptionsADuplicateSubscribeAwaitsTheAdmissionAgainThatALoweredKeyBegan(t *testing.T) {
 	f := newSubscriptionsFixture(t)
-	closeIdleConnections(t)
 	f.watched.refuse = func(call BoundRead, uri string) error {
 		if uri == fixtureContext && call.Sharing() == SharingOff {
 			return ErrNotFound
@@ -1191,7 +1194,7 @@ func TestSubscriptionsAKeyThatIsGivenAgainDoesNotEstablishTheSubscriptionThatTak
 
 func TestSubscriptionsAreAdvertisedOnlyWhenAProviderCanWatch(t *testing.T) {
 	plain := func() ResourceProvider {
-		return newFakeResources(ResourceSpec{Area: AreaChecks, URI: "omniview://checks/summary", Name: "summary", MIMEType: "text/plain"})
+		return newFakeResources(ResourceSpec{Area: AreaChecks, Plugin: ident.HostPlugin, URI: "omniview://checks/summary", Name: "summary", MIMEType: "text/plain"})
 	}
 	cases := []struct {
 		name      string
@@ -1235,7 +1238,7 @@ func TestSubscriptionsAreAdvertisedOnlyWhenAProviderCanWatch(t *testing.T) {
 func TestSubscriptionsAResourceThatCannotBeWatchedIsRefusedWithAFixedSentence(t *testing.T) {
 	const summary, hiddenDoc = "omniview://checks/summary", "omniview://checks/other-plugin-doc"
 	plain := newFakeResources(
-		ResourceSpec{Area: AreaChecks, URI: summary, Name: "summary"},
+		ResourceSpec{Area: AreaChecks, Plugin: ident.HostPlugin, URI: summary, Name: "summary"},
 		ResourceSpec{Area: AreaChecks, Plugin: otherPlugin, URI: hiddenDoc, Name: "doc"})
 	f := newSubscriptionsFixture(t, func(o *Options) { o.Resources = append(o.Resources, plain) })
 	c := f.connectWatching(t, "")
@@ -1634,7 +1637,7 @@ func TestSubscriptionsAnEntryOfAPluginIsAdmittedAgainWhenAConnectionIsBlocked(t 
 	require.True(t, first.call.Sees(fixturePlugin, connection), "the connection is allowed")
 	f.quiet(t, c)
 
-	require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, fixturePlugin, connection, AccessBlocked))
+	require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, fixturePlugin, "", connection, actions.AccessBlocked))
 	first.wait(t) // Its bound read no longer says what the policy says: the subscription is admitted again, and its provider refuses.
 	f.relay.subs.attempts.Wait()
 	first.updated()
@@ -1642,6 +1645,72 @@ func TestSubscriptionsAnEntryOfAPluginIsAdmittedAgainWhenAConnectionIsBlocked(t 
 	f.watched.none(t)
 	total, keys, sessions := f.held()
 	require.Equal(t, [3]int{0, 0, 0}, [3]int{total, keys, sessions})
+}
+
+// TestSubscriptionsAnEntryIsAdmittedAgainWhenAConnectionIsBlockedThroughAFormerID tests the block that a view of the
+// connections brings: the connection states the id that the person blocked as one that it had before. That view is no new
+// revision of the policy, and the watch holds a bound read of the view before it.
+func TestSubscriptionsAnEntryIsAdmittedAgainWhenAConnectionIsBlockedThroughAFormerID(t *testing.T) {
+	const before, now = "connection-before", "connection-now"
+	listed := func(former ...string) idView {
+		return viewOf(map[string][]resource.ConnectionIdentity{fixturePlugin: {{ID: now, Stated: true, FormerIDs: former}}})
+	}
+	f := newSubscriptionsFixture(t)
+	f.watched.refuse = func(call BoundRead, uri string) error {
+		if uri == fixtureInstructions && !call.Sees(fixturePlugin, now) {
+			return ErrNotFound
+		}
+		return nil
+	}
+	require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, fixturePlugin, "", before, actions.AccessBlocked))
+	rediscover(f.relay) // So that nothing reads the connections of the host again after the views below.
+	f.relay.takeView(listed())
+	c := f.connectWatching(t, "")
+	c.subscribe(t, fixtureInstructions)
+	first := f.watched.next(t)
+	require.True(t, first.call.Sees(fixturePlugin, now), "nothing says yet that the block is this connection's")
+	f.quiet(t, c)
+
+	f.relay.takeView(listed(before))
+
+	first.wait(t)
+	f.relay.subs.attempts.Wait()
+	first.updated()
+	f.quiet(t, c) // The client is told nothing, and the changes of the connection are not told.
+	f.watched.none(t)
+	total, keys, sessions := f.held()
+	require.Equal(t, [3]int{0, 0, 0}, [3]int{total, keys, sessions})
+}
+
+// TestSubscriptionsAnEntryIsAdmittedAgainWhenAViewOfTheConnectionsGivesAnAnswerBack tests a connection that is listed
+// from now on: before, it took the block of an id that is listed by nobody, and listed it takes none. The view is no new
+// revision of the policy and takes nothing away.
+func TestSubscriptionsAnEntryIsAdmittedAgainWhenAViewOfTheConnectionsGivesAnAnswerBack(t *testing.T) {
+	const gone, now, other = "connection-gone", "connection-now", "connection-other"
+	listed := func(ids ...string) idView {
+		var connections []resource.ConnectionIdentity
+		for _, id := range ids {
+			connections = append(connections, resource.ConnectionIdentity{ID: id, Stated: true})
+		}
+		return viewOf(map[string][]resource.ConnectionIdentity{fixturePlugin: connections})
+	}
+	f := newSubscriptionsFixture(t)
+	require.NoError(t, f.service.SetConnectionAccess(f.settingsCtx, fixturePlugin, "", gone, actions.AccessBlocked))
+	rediscover(f.relay) // So that nothing reads the connections of the host again after the views below.
+	f.relay.takeView(listed(other))
+	c := f.connectWatching(t, "")
+	c.subscribe(t, fixtureInstructions)
+	first := f.watched.next(t)
+	require.False(t, first.call.Sees(fixturePlugin, now), "an id that is not listed takes the block of one that is gone")
+	f.quiet(t, c)
+
+	f.relay.takeView(listed(other, now))
+
+	first.wait(t)
+	second := f.watched.next(t)
+	require.True(t, second.call.Sees(fixturePlugin, now))
+	c.expect(t, fixtureInstructions) // Told once, to read again.
+	f.quiet(t, c)
 }
 
 // TestSubscriptionsAnEntryOfTheHostThatItsProviderRefusesEndsWhenThePolicyChanges tests the entry of the host's that serves the
@@ -1989,13 +2058,13 @@ func TestSubscriptionsTheServerHoldsOnlyKeysOfTheRelaysChoosing(t *testing.T) {
 	}
 	waitUntil(t, "the server forgot its sessions", func() bool {
 		sessions := 0
-		for range f.relay.server.Sessions() {
+		for range f.relay.gens.newestServer().Sessions() {
 			sessions++
 		}
 		return sessions == 0
 	})
 	// The server keeps a key for each URI that a client subscribed to, and keeps it when the session ends: here are what it holds.
-	held := reflect.ValueOf(f.relay.server).Elem().FieldByName("resourceSubscriptions")
+	held := reflect.ValueOf(f.relay.gens.newestServer()).Elem().FieldByName("resourceSubscriptions")
 	require.LessOrEqual(t, held.Len(), maxSubscriptions, "20 clients subscribed to 1,280 URIs that they made up, and the server holds no more keys than the relay allows subscriptions")
 	for _, key := range held.MapKeys() {
 		require.True(t, strings.HasPrefix(key.String(), subscriptionKeyPrefix), "the server holds a key that a client chose: %s", key.String())
@@ -2041,7 +2110,7 @@ func TestSubscriptionsOnTheStatelessProtocol(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	clientTransport, serverTransport := mcp.NewInMemoryTransports()
-	server, err := f.relay.server.Connect(f.relay.authority.Authenticate(ctx), serverTransport, nil)
+	server, err := f.relay.gens.newestServer().Connect(f.relay.authority.Authenticate(ctx), serverTransport, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = server.Close() })
 	updated := make(chan *mcp.ResourceUpdatedNotificationParams, 16)
@@ -2106,18 +2175,18 @@ func TestSubscriptionsOnTheStatelessProtocol(t *testing.T) {
 func TestSubscriptionsAWatchThatPanicsIsTheContentBeingUnavailable(t *testing.T) {
 	f := newSubscriptionsFixture(t)
 	c := f.connectWatching(t, "")
-	f.watched.watchHook = func(string, func()) { panic("the watch panicked at token=abc123") }
+	f.watched.watchHook = func(string, func()) { panic("the watch panicked at token=hunter-two") }
 	f.audited()
 	err := c.Subscribe(t.Context(), &mcp.SubscribeParams{URI: fixtureContext})
 	require.ErrorContains(t, err, readUnavailableSentence)
-	require.NotContains(t, err.Error(), "abc123")
+	require.NotContains(t, err.Error(), "hunter-two")
 	require.Equal(t, []string{auditAdmitted, auditFailed}, outcomesOf(f.audited()))
 	failures := f.logged("mcp relay: a provider's read did not complete")
 	require.Len(t, failures, 1)
 	require.Equal(t, "string", failures[0]["panicType"])
 	require.Equal(t, string(ResourcesSubscribe), failures[0]["operation"])
 	for _, record := range f.logs.Records() {
-		require.NotContains(t, fmt.Sprint(record.Message, record.Fields), "abc123", "the text of a panic is never logged")
+		require.NotContains(t, fmt.Sprint(record.Message, record.Fields), "hunter-two", "the text of a panic is never logged")
 	}
 	total, keys, sessions := f.held()
 	require.Equal(t, [3]int{0, 0, 0}, [3]int{total, keys, sessions})
@@ -2163,7 +2232,7 @@ func TestSubscriptionsAWatchThatDoesNotReturnHasADeadlineAndNothingElseWaitsForI
 func TestSubscriptionsAWatchThatCannotBeStoppedIsReportedByClassOnly(t *testing.T) {
 	f := newSubscriptionsFixture(t)
 	c := f.connectWatching(t, "")
-	f.watched.cancelHook = func(string) { panic("the watch could not be stopped at token=abc123") }
+	f.watched.cancelHook = func(string) { panic("the watch could not be stopped at token=hunter-two") }
 	c.subscribe(t, fixtureContext)
 	watch := f.watched.next(t)
 	require.NoError(t, c.Unsubscribe(t.Context(), &mcp.UnsubscribeParams{URI: fixtureContext}))
@@ -2173,7 +2242,7 @@ func TestSubscriptionsAWatchThatCannotBeStoppedIsReportedByClassOnly(t *testing.
 	require.Len(t, failures, 1)
 	require.Equal(t, "string", failures[0]["panicType"])
 	for _, record := range f.logs.Records() {
-		require.NotContains(t, fmt.Sprint(record.Message, record.Fields), "abc123")
+		require.NotContains(t, fmt.Sprint(record.Message, record.Fields), "hunter-two")
 	}
 	c.subscribe(t, fixtureContext)
 	f.watched.next(t)
@@ -2209,7 +2278,7 @@ func TestSubscriptionsAuditEachOperationWithoutWhatWasAsked(t *testing.T) {
 
 	f.watched.watchHook = func(string, func()) { panic("failed") }
 	require.Error(t, c.Subscribe(t.Context(), &mcp.SubscribeParams{URI: fixtureContext}))
-	take(ResourcesSubscribe, string(AreaContext), "", auditAdmitted, auditFailed)
+	take(ResourcesSubscribe, string(AreaContext), ident.HostPlugin, auditAdmitted, auditFailed)
 
 	entered, gate := make(chan struct{}), make(chan struct{})
 	var once sync.Once

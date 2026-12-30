@@ -30,7 +30,16 @@ function setup(platform = 'MacIntel') {
 function actionItem(id: string, keybinding: string, plugin = 'fixture'): ActionItemV1 {
   return {
     ref: { action: id, target: { pluginID: plugin, route: { connection: 'one' } } },
-    descriptor: { id, label: id, icon: '', description: '', effect: 'write', scope: 'plugin', streaming: false, keybinding },
+    descriptor: {
+      id,
+      label: id,
+      icon: '',
+      description: '',
+      effect: 'write',
+      scope: 'plugin',
+      streaming: false,
+      keybinding,
+    },
   };
 }
 
@@ -39,11 +48,14 @@ function runnerOf() {
     runAction: vi.fn<ActionRunner['runAction']>().mockResolvedValue(undefined),
     runBulk: vi.fn<ActionRunner['runBulk']>(),
     runDelete: vi.fn<ActionRunner['runDelete']>(),
+    askPage: vi.fn<ActionRunner['askPage']>(),
     subscribe: () => () => undefined,
     getSnapshot: () => null,
     getPending: () => undefined,
     pending: () => false,
     busy: () => false,
+    front: () => false,
+    raise: () => false,
     dispose: () => undefined,
   } satisfies ActionRunner;
 }
@@ -80,7 +92,7 @@ describe('a host command', () => {
     expect(open()).toBe(true);
   });
 
-  it('refuses a chord that another command holds, or that is the owners\'', async () => {
+  it("refuses a chord that another command holds, or that is the owners'", async () => {
     const { bindings } = await mounted();
     expect(await bindings.setCommand('host.panel.maximize', 'Mod+J')).toBe('collision');
     expect(await bindings.setCommand('host.panel.toggle', 'Mod+C')).toBe('reserved');
@@ -119,7 +131,7 @@ describe('a host command', () => {
     expect(open()).toBe(true);
   });
 
-  it('leaves a terminal, an editor and a text field every key but the host\'s own', async () => {
+  it("leaves a terminal, an editor and a text field every key but the host's own", async () => {
     const { bindings, open } = await mounted();
     expect(await bindings.setCommand('host.panel.toggle', 'Control+D')).toBeUndefined();
     const control = { code: 'KeyD', key: 'd', ctrlKey: true };
@@ -136,7 +148,9 @@ describe('a host command', () => {
 
     expect(open()).toBe(false);
     // Anywhere else the chord is the shell's.
-    expect(fireEvent.keyDown(document.body.appendChild(document.createElement('button')), control)).toBe(false);
+    expect(
+      fireEvent.keyDown(document.body.appendChild(document.createElement('button')), control),
+    ).toBe(false);
     expect(open()).toBe(true);
 
     // What the host keeps for itself stays the window's wherever the focus is: Toggle Panel on its own chord again, in the same field.
@@ -184,25 +198,30 @@ describe('a host command bound to a key that types', () => {
   it.each([
     ['J', { code: 'KeyJ', key: 'j' }],
     ['Alt+N', { code: 'KeyN', key: 'n', altKey: true }],
-  ] as const)('leaves %s to a field and an editor, and answers it anywhere else', async (chord, press) => {
-    const { bindings, fixture, button } = await mounted();
-    expect(await bindings.setCommand('host.tab.next', chord)).toBeUndefined();
-    const before = fixture.active();
-    for (const target of fields()) {
-      expect(fireEvent.keyDown(target, press)).toBe(true);
-      expect(fixture.active()).toBe(before);
-    }
+  ] as const)(
+    'leaves %s to a field and an editor, and answers it anywhere else',
+    async (chord, press) => {
+      const { bindings, fixture, button } = await mounted();
+      expect(await bindings.setCommand('host.tab.next', chord)).toBeUndefined();
+      const before = fixture.active();
+      for (const target of fields()) {
+        expect(fireEvent.keyDown(target, press)).toBe(true);
+        expect(fixture.active()).toBe(before);
+      }
 
-    expect(fireEvent.keyDown(button, press)).toBe(false);
-    expect(fixture.active()).not.toBe(before);
-  });
+      expect(fireEvent.keyDown(button, press)).toBe(false);
+      expect(fixture.active()).not.toBe(before);
+    },
+  );
 
-  it('still answers a chord of the host\'s own in a field', async () => {
+  it("still answers a chord of the host's own in a field", async () => {
     const { fixture } = await mounted();
     const [field] = fields();
     const before = fixture.active();
     // Control Shift Tab is Previous Tab: a host chord, which stays the window's wherever the focus is.
-    expect(fireEvent.keyDown(field, { code: 'Tab', key: 'Tab', ctrlKey: true, shiftKey: true })).toBe(false);
+    expect(
+      fireEvent.keyDown(field, { code: 'Tab', key: 'Tab', ctrlKey: true, shiftKey: true }),
+    ).toBe(false);
     expect(fixture.active()).not.toBe(before);
   });
 });
@@ -217,9 +236,20 @@ describe('an action suggestion', () => {
     const runner = runnerOf();
     renderHook(() => {
       useWindowKeymap(bindings);
-      useActionChords({ active: () => items, current: () => true, runner });
+      useActionChords({
+        active: () => items,
+        current: () => true,
+        gone: () => false,
+        pin: () => () => true,
+        runner,
+      });
     });
-    return { bindings, runner, press: () => fireEvent.keyDown(button, { code: 'KeyR', key: '®', metaKey: true, altKey: true }) };
+    return {
+      bindings,
+      runner,
+      press: () =>
+        fireEvent.keyDown(button, { code: 'KeyR', key: '®', metaKey: true, altKey: true }),
+    };
   }
 
   it('does nothing until the person accepts it, and then runs', async () => {
@@ -233,9 +263,18 @@ describe('an action suggestion', () => {
   });
 
   it('is accepted all together for a plugin, except the ones that conflict', async () => {
-    const [one, two, three] = [actionItem('one', 'Mod+Shift+G'), actionItem('two', 'Mod+Shift+G'), actionItem('three', 'Mod+Shift+H')];
+    const [one, two, three] = [
+      actionItem('one', 'Mod+Shift+G'),
+      actionItem('two', 'Mod+Shift+G'),
+      actionItem('three', 'Mod+Shift+H'),
+    ];
     const { bindings } = await mounted([one, two, three]);
-    const answer = await bindings.acceptActions([one, two, three].map((item) => ({ identity: actionChordKey(item), chord: item.descriptor.keybinding ?? '' })));
+    const answer = await bindings.acceptActions(
+      [one, two, three].map((item) => ({
+        identity: actionChordKey(item),
+        chord: item.descriptor.keybinding ?? '',
+      })),
+    );
     expect(answer.saved.map(({ action }) => action)).toEqual(['one', 'three']);
     expect(answer.skipped).toEqual([{ identity: actionChordKey(two), problem: 'collision' }]);
     expect(bindings.getSnapshot().actions.map(({ action }) => action)).toEqual(['one', 'three']);
@@ -246,6 +285,8 @@ describe('an action suggestion', () => {
     const { bindings } = await mounted([item]);
     await bindings.setCommand('host.panel.toggle', 'Mod+Shift+Y');
     expect(bindings.validateAction(actionChordKey(item), 'Mod+Shift+Y')).toBe('collision');
-    expect(bindings.getSnapshot().keymap.conflict('action:x', ['global'], 'Mod+Shift+Y')?.command).toBe('host.panel.toggle');
+    expect(
+      bindings.getSnapshot().keymap.conflict('action:x', ['global'], 'Mod+Shift+Y')?.command,
+    ).toBe('host.panel.toggle');
   });
 });

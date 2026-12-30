@@ -37,8 +37,8 @@ func TestMetricQueryAdmissionSpanClassifiesWithoutProviderMessage(t *testing.T) 
 	require.Len(t, spans, 1)
 	require.Equal(t, "metric.Query", spans[0].Name())
 	text := fmt.Sprint(spans[0].Attributes(), spans[0].Events(), spans[0].Status())
-	require.Contains(t, text, "failure")
-	require.Contains(t, text, "FORBIDDEN")
+	require.Contains(t, text, "omniview.outcome")
+	require.Contains(t, text, "forbidden")
 	require.NotContains(t, text, "abc123")
 }
 

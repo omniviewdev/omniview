@@ -47,14 +47,14 @@ func resourceName(spec ResourceSpec) string {
 func mcpResource(spec ResourceSpec) *mcp.Resource {
 	resource := new(mcp.Resource)
 	resource.URI, resource.Name, resource.Title = spec.URI, resourceName(spec), label(spec.Title)
-	resource.Description, resource.MIMEType = describe(spec.Description), spec.MIMEType
+	resource.Description, resource.MIMEType = agentout.Description(spec.Description), spec.MIMEType
 	return resource
 }
 
 func mcpResourceTemplate(spec ResourceSpec) *mcp.ResourceTemplate {
 	template := new(mcp.ResourceTemplate)
 	template.URITemplate, template.Name, template.Title = spec.URITemplate, resourceName(spec), label(spec.Title)
-	template.Description, template.MIMEType = describe(spec.Description), spec.MIMEType
+	template.Description, template.MIMEType = agentout.Description(spec.Description), spec.MIMEType
 	return template
 }
 
@@ -76,11 +76,14 @@ func (r *Relay) readResource(item listedResource) mcp.ResourceHandler {
 	return func(requestCtx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		uri := req.Params.URI
 		target := readTarget{operation: ResourcesRead, subject: string(spec.Area), plugin: spec.Plugin, also: r.pluginsOf(uri)}
-		var reply agentout.Result
+		var text string
 		err := r.serveRead(requestCtx, req.Session, target, func(ctx context.Context, call BoundRead) error {
-			var readErr error
-			reply, readErr = provider.Read(ctx, call, uri)
-			return checkReply(reply, readErr)
+			reply, readErr := provider.Read(ctx, call, uri)
+			var shownErr error
+			text, shownErr = shownReply(call, spec.Plugin, "resource", reply, readErr, func(shown string) any {
+				return resourceReadResult(uri, spec.MIMEType, shown)
+			})
+			return shownErr
 		})
 		if errors.Is(err, ErrNotFound) {
 			return nil, mcp.ResourceNotFoundError(uri)
@@ -88,11 +91,16 @@ func (r *Relay) readResource(item listedResource) mcp.ResourceHandler {
 		if err != nil {
 			return nil, err
 		}
-		contents := new(mcp.ResourceContents)
-		contents.URI, contents.MIMEType, contents.Text = uri, spec.MIMEType, shown(spec.Plugin, "resource", reply.Text)
-		result := new(mcp.ReadResourceResult)
-		result.Contents = []*mcp.ResourceContents{contents}
-		result.CacheScope = privateScope
-		return result, nil
+		return resourceReadResult(uri, spec.MIMEType, text), nil
 	}
+}
+
+// resourceReadResult is the result of a read of a resource of a provider whose text, as shown, is text.
+func resourceReadResult(uri, mimeType, text string) *mcp.ReadResourceResult {
+	contents := new(mcp.ResourceContents)
+	contents.URI, contents.MIMEType, contents.Text = uri, mimeType, text
+	result := new(mcp.ReadResourceResult)
+	result.Contents = []*mcp.ResourceContents{contents}
+	result.CacheScope = privateScope
+	return result
 }

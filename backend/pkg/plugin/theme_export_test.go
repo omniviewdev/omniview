@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -37,6 +39,8 @@ func exportFixture(t *testing.T, choose func(context.Context) (string, error)) (
 	raw, err := os.ReadFile(path)
 	require.NoError(t, err)
 	paint := themepack.CacheColors(admitThemeDocument(t, themeOwner, string(raw))[0].Variants[0].Paint, nil)
+	// The window leaves these out of what it exports: no theme sets them.
+	maps.DeleteFunc(paint, func(role, _ string) bool { return strings.HasPrefix(role, "identity-") })
 	portable, err := json.Marshal(map[string]any{
 		"schema": "omniview.theme/v1", "contract": 3, "id": "portable", "name": "Portable",
 		"variants": []map[string]any{{

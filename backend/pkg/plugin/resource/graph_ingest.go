@@ -69,6 +69,8 @@ type GraphIngest struct {
 	noRoom atomic.Bool
 	// watches joins the ingest to the hub's registry of watches (graph_watch_feed.go): nil until the hub is built over the ingest.
 	watches atomic.Pointer[graphWatchFeed]
+	// views hears of a committed connection removal, not the temporary end of its sources.
+	views atomic.Pointer[GraphViewArm]
 	// promptness is the level the history was last given, so that a level that the person did not change is not told as a change.
 	promptness atomic.Pointer[graphhistory.Promptness]
 	// capMu orders the caps that the ingest gives the history: the size limit is read and given under it, so that the cap an environment ends with is the limit of the
@@ -86,10 +88,14 @@ type GraphIngest struct {
 	// installed, once the plugin system has said which (see PluginsInstalled): it is nil until then.
 	removedPlugins map[string]struct{}
 	installed      map[string]struct{}
+	// hostCredentials is what the writers of credentials and issuers read (see graph_host_credentials.go).
+	hostCredentials hostCredentials
 	// keys is what the ingest holds to send the keys of what it follows: what hashes the values of sensitive kinds and the feed of keys of the live index (see graph_ingest_keys.go).
 	keys ingestKeyState
 	// linkIndex is the host's live key index and what bounds how often a list is asked for to keep it current (see graph_ingest_linkindex.go).
 	linkIndex ingestLinks
+	// linked tells the windows which connections' linked reads rest on something that changed (see graph_ingest_linked.go).
+	linked linkedNotices
 	// ruleSet is the key catalog the host admitted: what the catalogs of the connections it follows declare of keys, what the connections it records hold of keys from their plugins' own configuration,
 	// and the rules that join them that the history holds (see graph_key_rules.go).
 	ruleSet *graphKeyCatalog
@@ -201,6 +207,21 @@ func (g *GraphIngest) capped() []graphhistory.Environment {
 	return environments
 }
 
+// askRefused has the recording of a connection ask again for the types it was refused, and says whether there is any.
+func (g *GraphIngest) askRefused(pluginID, connection string) bool {
+	if g == nil || g.ctrl == nil {
+		return false
+	}
+	g.mu.Lock()
+	held := g.connections[ingestConnectionKey{pluginID: pluginID, connection: connection}]
+	g.mu.Unlock()
+	if held == nil || !held.askRefused() {
+		return false
+	}
+	held.wake()
+	return true
+}
+
 // connectionReady says that a connection is connected: what is recorded of it is decided from now on.
 func (g *GraphIngest) connectionReady(pluginID, connection string) {
 	if g == nil || g.ctrl == nil {
@@ -213,13 +234,19 @@ func (g *GraphIngest) connectionReady(pluginID, connection string) {
 		return
 	}
 	held := g.connections[key]
-	if held == nil {
+	known := held != nil
+	if !known {
 		held = g.newConnection(key)
 		g.connections[key] = held
 		g.work.Add(1)
 		go held.run()
 	}
 	g.mu.Unlock()
+	// A new client is asked for everything, also for what the one before it refused. A connection that is new to the ingest has refused nothing, and its sources
+	// are asking already.
+	if known {
+		held.askRefused()
+	}
 	held.wake()
 	g.stateChangedOf(key)
 }
@@ -282,12 +309,35 @@ func (g *GraphIngest) catalogObserved(pluginID string, route resourcev2.AccessRo
 	}
 }
 
-// SettingsChanged says that the person's settings changed: the history is given the promptness the person chose and the size it may hold of each
-// environment, and every connection decides again what it records.
+// catalogKept says that the host kept a catalog of another revision of a connection, from a read that no plan was being
+// made from. The connection decides again what it follows: until it has, [graphLinkSource.Bearing] says that there is no plan.
+func (g *GraphIngest) catalogKept(pluginID, connection string) {
+	if g == nil {
+		return
+	}
+	g.mu.Lock()
+	held := g.connections[ingestConnectionKey{pluginID: pluginID, connection: connection}]
+	g.mu.Unlock()
+	if held != nil {
+		held.wake()
+	}
+}
+
+// FindingsChanged tells the windows that follow a connection's graph that its findings changed.
+func (g *GraphIngest) FindingsChanged(pluginID, connection string) {
+	if feed := g.watchFeed(); feed != nil {
+		feed.upkeep.FindingsChanged(pluginID, connection)
+	}
+}
+
+// SettingsChanged says that the person's settings changed: the sources of a connection that is not recorded any more are ended, the history is given
+// the promptness the person chose and the size it may hold of each environment, and every connection decides again what it records.
 func (g *GraphIngest) SettingsChanged() {
 	if g == nil {
 		return
 	}
+	// First, before anything that can wait: what the person turned off is not recorded from here on.
+	g.endUnrecorded()
 	if g.keyFeed() != nil {
 		g.applyLinkSwitch()
 	}
@@ -298,6 +348,22 @@ func (g *GraphIngest) SettingsChanged() {
 	g.stateChanged()
 	if wake := g.settingsChanged.Load(); wake != nil {
 		(*wake)()
+	}
+}
+
+// endUnrecorded tells every source that records a connection whose recording is off to end, and does not wait for it: a decision of the connection
+// may be waiting for its plugin, for as long as the plugin takes, and the sources must not write all that time. The next decision waits for them.
+func (g *GraphIngest) endUnrecorded() {
+	recording := g.settings.Recording()
+	for _, held := range g.held() {
+		if recording(held.key.pluginID, held.key.connection) {
+			continue
+		}
+		for _, source := range held.running() {
+			if source.typ.recorded() {
+				source.end(graphhistory.ResetStopped)
+			}
+		}
 	}
 }
 
@@ -390,6 +456,27 @@ func (g *GraphIngest) held() []*ingestConnection {
 	return all
 }
 
+// listing says that the ingest is about to list the type of a connection, or is listing it for the first time: a session of it is there soon, and nobody else needs to ask the plugin
+// what it holds. A source that was refused, or that lost its place, is not waited for, and neither is a type that is listed only now and then.
+func (g *GraphIngest) listing(pluginID, connection, typ string) bool {
+	if g == nil || !g.settings.Enabled(pluginID, connection) {
+		return false
+	}
+	g.mu.Lock()
+	held := g.connections[ingestConnectionKey{pluginID: pluginID, connection: connection}]
+	g.mu.Unlock()
+	if held == nil {
+		return false
+	}
+	if !held.planned.Load() {
+		return true
+	}
+	held.mu.Lock()
+	source := held.sources[typ]
+	held.mu.Unlock()
+	return source != nil && !source.typ.polled && source.status() == GraphHistoryTypeStarting
+}
+
 // Shutdown ends every interest, resets every unit and drains action history, then returns when the work of the
 // ingest has ended or ctx is done. The sink is not closed: it belongs to whoever opened it.
 func (g *GraphIngest) Shutdown(ctx context.Context) error {
@@ -402,6 +489,7 @@ func (g *GraphIngest) Shutdown(ctx context.Context) error {
 	cancelWrites := g.stopActionRecording()
 	g.cancel()
 	g.closeWatches()
+	g.linked.close()
 	done := make(chan struct{})
 	go func() {
 		g.work.Wait()
@@ -468,6 +556,9 @@ func (g *GraphIngest) onSinkEvent(event graphhistory.Event) {
 		g.log.Warnw(context.Background(), "graph history is stopped for want of disk space", "errorClass", telemetryutil.ErrorClass(event.Err))
 		g.stateChanged()
 	case graphhistory.EventCommitted:
+		if host := g.host.Load(); host != nil {
+			host.Committed(event)
+		}
 		g.watchCommitted(event)
 	}
 }

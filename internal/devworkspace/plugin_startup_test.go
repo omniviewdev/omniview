@@ -17,7 +17,7 @@ func startupWorkspace(t *testing.T, declarations [][2]string) Workspace {
 		id, owner := declaration[0], declaration[1]
 		path := filepath.Join(workspace.Root, id)
 		require.NoError(t, os.MkdirAll(path, 0700))
-		metadata := fmt.Sprintf("id: %s\ncapabilities: [resource, tools]\n", id)
+		metadata := fmt.Sprintf("id: %s\ncapabilities: [resource]\n", id)
 		if owner != "" {
 			metadata += fmt.Sprintf("requires:\n  connections:\n    - plugin: %s\n      operations: [catalog]\n      resource_types: [example/items]\n", owner)
 		}

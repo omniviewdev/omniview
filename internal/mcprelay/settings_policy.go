@@ -1,6 +1,7 @@
 package mcprelay
 
 import (
+	"errors"
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
@@ -34,14 +35,17 @@ func currentPreset(cfg *Config, scope Scope) string {
 	if scope.global() {
 		return cfg.Global.Preset
 	}
-	if preset := cfg.connectionPolicy(scope.PluginID, scope.ConnectionID).Preset; preset != "" {
+	if cfg.inheritedNone(scope) {
+		return actions.PresetNone + ", by a saved rule"
+	}
+	if preset := cfg.scopedPolicy(scope).Preset; preset != "" {
 		return preset
 	}
 	return "inherit global policy"
 }
 
 func accessLabel(access string) string {
-	if access == AccessInherit {
+	if access == actions.AccessInherit {
 		return "inherit default access"
 	}
 	return access
@@ -51,42 +55,49 @@ func scopedToolOverride(cfg *Config, scope Scope, name string) ToolOverride {
 	if scope.global() {
 		return cfg.Global.ToolOverrides[name]
 	}
-	return cfg.connectionPolicy(scope.PluginID, scope.ConnectionID).ToolOverrides[name]
+	return cfg.scopedPolicy(scope).ToolOverrides[name]
 }
 
+// settingsToolPolicy is what a scope answers for a tool of any name, what it inherits included, so that an edit is judged by the
+// answer before and after it and not by the row it changes.
 type settingsToolPolicy struct {
-	cfg        *Config
-	connection Policy
+	cfg   *Config
+	scope Scope
 }
 
 func toolPolicyForSettings(cfg *Config, scope Scope) settingsToolPolicy {
-	return settingsToolPolicy{cfg: cfg, connection: cfg.connectionPolicy(scope.PluginID, scope.ConnectionID).Policy}
+	return settingsToolPolicy{cfg: cfg, scope: scope}
 }
 
 func (p settingsToolPolicy) enables(name string, other, trustedRead bool) bool {
 	tool := actions.AgentToolPolicy{Name: name, Class: actions.AgentHostTool, ReadOnlyHint: trustedRead}
-	global, connection := p.cfg.Global.toolScope(name), p.connection.toolScope(name)
+	global, custom := p.cfg.Global.toolScope(name), p.cfg.presetTools
 	if other {
 		// The unlisted representative matches no user preset or override.
-		global.EnabledOverride, connection.EnabledOverride = nil, nil
-		return tool.Enabled(global, connection, noPresetTools)
+		global.EnabledOverride, custom = nil, noPresetTools
 	}
-	return tool.Enabled(global, connection, p.cfg.presetTools)
+	return p.cfg.enabledIn(p.scope, tool, global, custom, !other)
 }
 
 func noPresetTools(string) []string { return nil }
 
 func (p settingsToolPolicy) specialNames(into map[string]struct{}) {
-	for _, scope := range [...]Policy{p.cfg.Global, p.connection} {
-		for name, override := range scope.ToolOverrides {
+	add := func(policy Policy) {
+		for name, override := range policy.ToolOverrides {
 			if override.Enabled != nil {
 				into[name] = struct{}{}
 			}
 		}
-		for _, name := range p.cfg.presetTools(scope.Preset) {
+		for _, name := range p.cfg.presetTools(policy.Preset) {
 			into[name] = struct{}{}
 		}
 	}
+	add(p.cfg.Global)
+	add(p.cfg.scopedPolicy(p.scope).Policy)
+	p.cfg.anyInherited(p.scope, func(row ConnectionPolicy) bool {
+		add(row.Policy)
+		return false
+	})
 }
 
 // Evaluate both classes and every named exception. Comparing only catalog
@@ -94,7 +105,7 @@ func (p settingsToolPolicy) specialNames(into map[string]struct{}) {
 func presetWidens(before, after *Config, scope Scope) bool {
 	// Leaving "none" can open graph reach even when a resource-read exception
 	// already enabled the same tools in the old preset.
-	if after.GraphReads && before.effectivePreset(scope) == PresetNone && after.effectivePreset(scope) != PresetNone {
+	if after.GraphReads && before.effectivePreset(scope) == actions.PresetNone && after.effectivePreset(scope) != actions.PresetNone {
 		return true
 	}
 	old, next := toolPolicyForSettings(before, scope), toolPolicyForSettings(after, scope)
@@ -118,8 +129,8 @@ func inheritanceRemovesRestriction(before *Config, scope Scope, name string) boo
 	if scope.global() || name != "" {
 		return false
 	}
-	old := before.connectionPolicy(scope.PluginID, scope.ConnectionID)
-	if old.Preset != "" && old.Preset != PresetAll {
+	old := before.scopedPolicy(scope)
+	if old.Preset != "" && old.Preset != actions.PresetAll {
 		return true
 	}
 	for _, override := range old.ToolOverrides {
@@ -137,13 +148,12 @@ func nameWidens(old, next settingsToolPolicy, name string, other bool) bool {
 
 func presetConnections(cfg *Config, name string) []string {
 	var scopes []string
-	for pluginID, connections := range cfg.Connections {
-		for connectionID, policy := range connections {
-			if policy.Preset == name {
-				scopes = append(scopes, Scope{PluginID: pluginID, ConnectionID: connectionID}.String())
-			}
+	_ = cfg.eachConnectionPolicy(func(scope Scope, policy ConnectionPolicy) error {
+		if policy.Preset == name {
+			scopes = append(scopes, scope.String())
 		}
-	}
+		return nil
+	})
 	slices.Sort(scopes)
 	return scopes
 }
@@ -152,14 +162,15 @@ func savedPresetWidens(before, after *Config, name string) bool {
 	if presetWidens(before, after, globalPolicyScope()) {
 		return true
 	}
-	// Saving applies the preset globally and can also replace a definition
-	// still used by a connection's explicit preset.
-	for pluginID, connections := range before.Connections {
-		for connectionID, policy := range connections {
-			if policy.Preset == name && presetWidens(before, after, Scope{PluginID: pluginID, ConnectionID: connectionID}) {
-				return true
-			}
+	// Saving applies the preset globally and can also replace a definition still used by a connection's explicit preset: a
+	// connection of a plugin's own, or one that it borrows.
+	return errors.Is(before.eachConnectionPolicy(func(scope Scope, policy ConnectionPolicy) error {
+		if policy.Preset == name && presetWidens(before, after, scope) {
+			return errPresetWidens
 		}
-	}
-	return false
+		return nil
+	}), errPresetWidens)
 }
+
+// errPresetWidens ends the walk of savedPresetWidens at the first scope that the save widens.
+var errPresetWidens = errors.New("the preset widens a connection")

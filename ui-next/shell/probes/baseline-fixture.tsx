@@ -6,6 +6,7 @@
 //   [data-bl-case]    a part or a page whose own markup the probe reads (baseline-probe.mjs names what it compares in each)
 //
 // `?theme=<id>` sets the theme the window starts in.
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import '@omniviewdev/kit/styles.css';
 import '../../global.css';
 import {
@@ -33,8 +34,13 @@ import {
 } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { HostPageProps } from '../../plugins/host/hostPages';
-import { Home, type HomeConnectionGroup, type HomeEntry } from '../../plugins/host/Home';
+import type { HostPageProps } from '../hostPages';
+import {
+  Home,
+  type HomeConnectionGroup,
+  type HomeEntry,
+  type HomeProps,
+} from '../../plugins/host/home/Home';
 import { createDevPluginsPage } from '../dev-plugins-page/DevPluginsPage';
 import { createDevPluginsStore } from '../dev-plugins-page/store';
 import { createMemoryHost, devPlugin } from '../dev-plugins-page/testing';
@@ -47,21 +53,118 @@ const params = new URLSearchParams(window.location.search);
  * (a glyph alone, a tile, a facet's decoration), which the probe lets the line grow by a fraction of a pixel in an engine that rounds a face's ascent (baseline-probe.mjs, TOLERANCE).
  */
 const PARTS: ReadonlyArray<readonly [string, ReactNode, number, boolean]> = [
-  ['status', <Status role="healthy" data-bl-part="">Ready</Status>, 16, false],
-  ['status-queued', <Status role="progress" queued data-bl-part="">Pending</Status>, 16, false],
-  ['kind-label', <KindLabel icon="folder" data-bl-part="">Dir</KindLabel>, 16, false],
+  [
+    'status',
+    <Status role="healthy" data-bl-part="">
+      Ready
+    </Status>,
+    16,
+    false,
+  ],
+  [
+    'status-queued',
+    <Status role="progress" queued data-bl-part="">
+      Pending
+    </Status>,
+    16,
+    false,
+  ],
+  [
+    'kind-label',
+    <KindLabel icon="folder" data-bl-part="">
+      Dir
+    </KindLabel>,
+    16,
+    false,
+  ],
   ['chip', <Chip data-bl-part="">Official</Chip>, 18, false],
-  ['chip-icon', <Chip icon="lock" data-bl-part="">Locked</Chip>, 18, false],
-  ['chip-small', <Chip size="small" tone="neutral" data-bl-part="">v1.2.0</Chip>, 16, false],
-  ['chip-mono', <Chip mono data-bl-part="">0.1.0</Chip>, 18, false],
-  ['chip-count', <Chip count={3} data-bl-part="">Failed</Chip>, 18, false],
-  ['badge-count', <Badge count={3} label="Restarts" focusable={false} data-bl-part="" />, 16, false],
-  ['badge-glyph-count', <Badge icon="eye-off" count={3} label="Not observed" focusable={false} data-bl-part="" />, 16, false],
-  ['badge-glyph', <Badge icon="lock" label="Recorded by name only" focusable={false} data-bl-part="" />, 16, false],
+  [
+    'chip-icon',
+    <Chip icon="lock" data-bl-part="">
+      Locked
+    </Chip>,
+    18,
+    false,
+  ],
+  [
+    'chip-small',
+    <Chip size="small" tone="neutral" data-bl-part="">
+      v1.2.0
+    </Chip>,
+    16,
+    false,
+  ],
+  [
+    'chip-mono',
+    <Chip mono data-bl-part="">
+      0.1.0
+    </Chip>,
+    18,
+    false,
+  ],
+  [
+    'chip-count',
+    <Chip count={3} data-bl-part="">
+      Failed
+    </Chip>,
+    18,
+    false,
+  ],
+  [
+    'badge-count',
+    <Badge count={3} label="Restarts" focusable={false} data-bl-part="" />,
+    16,
+    false,
+  ],
+  [
+    'badge-glyph-count',
+    <Badge icon="eye-off" count={3} label="Not observed" focusable={false} data-bl-part="" />,
+    16,
+    false,
+  ],
+  [
+    'badge-glyph',
+    <Badge icon="lock" label="Recorded by name only" focusable={false} data-bl-part="" />,
+    16,
+    false,
+  ],
+  [
+    'badge-status',
+    <Badge status="error" label="Errors" focusable={false} data-bl-part="" />,
+    16,
+    false,
+  ],
+  [
+    'badge-status-count',
+    <Badge status="error" count={3} label="Errors" focusable={false} data-bl-part="" />,
+    16,
+    false,
+  ],
   ['access-chip', <AccessChip mode="read-only" data-bl-part="" />, 16, false],
-  ['resource-chip', <ResourceChip kind="Document" icon="scroll-text" data-bl-part="">quarterly-report</ResourceChip>, 16, false],
-  ['facet-state', <FacetLabel visual={{ role: 'healthy' }} data-bl-part="">Running</FacetLabel>, 16, true],
-  ['facet-kind', <FacetLabel visual={{ icon: 'box', tone: 'blue' }} data-bl-part="">Orders</FacetLabel>, 16, true],
+  [
+    'resource-chip',
+    <ResourceChip kind="Document" icon="scroll-text" data-bl-part="">
+      quarterly-report
+    </ResourceChip>,
+    16,
+    false,
+  ],
+  [
+    'facet-state',
+    <FacetLabel visual={{ role: 'healthy' }} data-bl-part="">
+      Running
+    </FacetLabel>,
+    16,
+    true,
+  ],
+  [
+    'facet-kind',
+    <FacetLabel visual={{ icon: 'box', tone: 'blue' }} data-bl-part="">
+      Orders
+    </FacetLabel>,
+    16,
+    true,
+  ],
   ['icon', <Icon name="clock" data-bl-part="" />, 16, true],
   ['kind-tile', <KindTile icon="box" size={16} data-bl-part="" />, 16, true],
 ];
@@ -72,7 +175,14 @@ function Lines() {
       {PARTS.map(([name, part, height, flowGlyph]) => (
         <div key={name}>
           {(['body', 'caption'] as const).map((variant) => (
-            <Text key={variant} as="p" variant={variant} data-bl-line={`${name}@${variant === 'body' ? 13 : 12}`} data-bl-height={String(height)} data-bl-flow-glyph={flowGlyph ? '' : undefined}>
+            <Text
+              key={variant}
+              as="p"
+              variant={variant}
+              data-bl-line={`${name}@${variant === 'body' ? 13 : 12}`}
+              data-bl-height={String(height)}
+              data-bl-flow-glyph={flowGlyph ? '' : undefined}
+            >
               <span data-bl-ref="">Build</span> {part} <span>after</span>
             </Text>
           ))}
@@ -85,20 +195,94 @@ function Lines() {
 type Item = { readonly key: string; readonly name: string };
 const ROWS: readonly Item[] = [{ key: 'orders-api', name: 'orders-api' }];
 const COLUMNS: ReadonlyArray<DataTableColumn<Item>> = [
-  { id: 'name', header: 'Name', fit: 'id', text: (row) => row.name, cell: (row) => <span data-bl-cell="name">{row.name}</span> },
-  { id: 'state', header: 'State', fit: 'fixed', width: 110, cell: () => <Status role="running" data-bl-cell="state">Running</Status> },
-  { id: 'glyph', header: 'Phase', fit: 'fixed', width: 110, cell: () => <><Icon name="clock" data-bl-glyph="" />{' '}<span data-bl-cell="glyph">Waiting</span></> },
-  { id: 'kind', header: 'Kind', fit: 'fixed', width: 90, cell: () => <KindLabel icon="folder" data-bl-cell="kind">Dir</KindLabel> },
-  { id: 'access', header: 'Access', fit: 'fixed', width: 80, cell: () => <AccessChip mode="read-write" data-bl-cell="access" /> },
-  { id: 'ref', header: 'Owner', fit: 'fixed', width: 150, cell: () => <ResourceChip kind="Document" icon="scroll-text" data-bl-cell="ref">quarterly-report</ResourceChip> },
-  { id: 'tag', header: 'Tag', fit: 'fixed', width: 90, cell: () => <Chip size="small" tone="neutral" data-bl-cell="tag">stable</Chip> },
-  { id: 'path', header: 'Path', fit: 'flex', text: () => [{ text: '/etc/ssl/chain.pem', font: 'mono' }], cell: () => <code data-bl-cell="path">/etc/ssl/chain.pem</code> },
+  {
+    id: 'name',
+    header: 'Name',
+    fit: 'id',
+    text: (row) => row.name,
+    cell: (row) => <span data-bl-cell="name">{row.name}</span>,
+  },
+  {
+    id: 'state',
+    header: 'State',
+    fit: 'fixed',
+    width: 110,
+    cell: () => (
+      <Status role="running" data-bl-cell="state">
+        Running
+      </Status>
+    ),
+  },
+  {
+    id: 'glyph',
+    header: 'Phase',
+    fit: 'fixed',
+    width: 110,
+    cell: () => (
+      <>
+        <Icon name="clock" data-bl-glyph="" /> <span data-bl-cell="glyph">Waiting</span>
+      </>
+    ),
+  },
+  {
+    id: 'kind',
+    header: 'Kind',
+    fit: 'fixed',
+    width: 90,
+    cell: () => (
+      <KindLabel icon="folder" data-bl-cell="kind">
+        Dir
+      </KindLabel>
+    ),
+  },
+  {
+    id: 'access',
+    header: 'Access',
+    fit: 'fixed',
+    width: 80,
+    cell: () => <AccessChip mode="read-write" data-bl-cell="access" />,
+  },
+  {
+    id: 'ref',
+    header: 'Owner',
+    fit: 'fixed',
+    width: 150,
+    cell: () => (
+      <ResourceChip kind="Document" icon="scroll-text" data-bl-cell="ref">
+        quarterly-report
+      </ResourceChip>
+    ),
+  },
+  {
+    id: 'tag',
+    header: 'Tag',
+    fit: 'fixed',
+    width: 90,
+    cell: () => (
+      <Chip size="small" tone="neutral" data-bl-cell="tag">
+        stable
+      </Chip>
+    ),
+  },
+  {
+    id: 'path',
+    header: 'Path',
+    fit: 'flex',
+    text: () => [{ text: '/etc/ssl/chain.pem', font: 'mono' }],
+    cell: () => <code data-bl-cell="path">/etc/ssl/chain.pem</code>,
+  },
 ];
 
 function Table() {
   return (
     <div className={styles.case} data-bl-case="table">
-      <DataTable label="Items" rows={ROWS} getRowKey={(row) => row.key} columns={COLUMNS} maxHeight={120} />
+      <DataTable
+        label="Items"
+        rows={ROWS}
+        getRowKey={(row) => row.key}
+        columns={COLUMNS}
+        maxHeight={120}
+      />
     </div>
   );
 }
@@ -107,7 +291,12 @@ const FACTS: readonly KeyValueRow[] = [
   { id: 'text', label: 'Owner', value: 'payments' },
   { id: 'status', label: 'State', value: <Status role="error">Failed</Status> },
   { id: 'mono', label: 'Image', value: 'registry.example/orders:1.4.2', mono: true },
-  { id: 'path', label: 'Source', value: <MiddleEllipsis path>/private/tmp/workspace/plugins/orders-broken</MiddleEllipsis>, mono: true },
+  {
+    id: 'path',
+    label: 'Source',
+    value: <MiddleEllipsis path>/private/tmp/workspace/plugins/orders-broken</MiddleEllipsis>,
+    mono: true,
+  },
 ];
 
 function Facts() {
@@ -121,13 +310,25 @@ function Facts() {
 function Sections() {
   return (
     <div className={styles.case} data-bl-case="sections">
-      <SectionCard title="Vault (broken)" meta="0.1.0" pad actions={<Status role="error">Failed</Status>} data-bl-section="">
+      <SectionCard
+        title="Vault (broken)"
+        meta="0.1.0"
+        pad
+        actions={<Status role="error">Failed</Status>}
+        data-bl-section=""
+      >
         <Text>Body</Text>
       </SectionCard>
       <Disclosure title="Problems" meta="3 errors" defaultOpen={false} data-bl-disclosure="">
         <Text>Body</Text>
       </Disclosure>
-      <PageHeader title="Dev plugins" subtitle="Plugins linked for development" tile={{ icon: 'wrench' }} state={{ label: 'Failed', role: 'error' }} data-bl-header="" />
+      <PageHeader
+        title="Dev plugins"
+        subtitle="Plugins linked for development"
+        tile={{ icon: 'wrench' }}
+        state={{ label: 'Failed', role: 'error' }}
+        data-bl-header=""
+      />
     </div>
   );
 }
@@ -141,18 +342,66 @@ const GROUPS: readonly HomeConnectionGroup[] = [
     plugin: 'orders',
     label: 'Orders',
     named: false,
+    waiting: 0,
+    unlisted: 0,
     rows: [
-      { id: 'orders/north', plugin: 'orders', key: 'north', name: 'north', detail: 'north-2', icon: 'box', tone: 'blue', visual: 'conn:orders/north', role: 'healthy', word: 'Connected' },
-      { id: 'orders/south', plugin: 'orders', key: 'south', name: 'south', icon: 'box', tone: 'blue', visual: 'conn:orders/south', role: 'error', word: 'Failed', reason: 'The service did not answer.' },
+      {
+        id: 'orders/north',
+        plugin: 'orders',
+        key: 'north',
+        app: 'Orders',
+        name: 'north',
+        detail: 'north-2',
+        identity: connectionIdentity({ plugin: 'orders', key: 'north', name: 'north' }),
+        role: 'healthy',
+        word: 'Connected',
+      },
+      {
+        id: 'orders/south',
+        plugin: 'orders',
+        key: 'south',
+        app: 'Orders',
+        name: 'south',
+        identity: connectionIdentity({ plugin: 'orders', key: 'south', name: 'south' }),
+        role: 'error',
+        word: 'Failed',
+        reason: 'The service did not answer.',
+      },
     ],
   },
 ];
+const NONE = { rows: [], waiting: 0, unlisted: 0 };
+const MODEL: HomeProps['model'] = {
+  by: 'none',
+  loose: NONE,
+  asks: [],
+  favourites: {
+    ...NONE,
+    rows: GROUPS[0].rows.map((row) => ({
+      ...row,
+      environment: { word: 'Production', production: true },
+    })),
+  },
+  folders: [],
+  recent: [],
+  groups: GROUPS,
+  notes: [],
+};
 const nothing = (): void => undefined;
 
 function HomeCase() {
   return (
     <div className={styles.frame} data-bl-case="home">
-      <Home entries={ENTRIES} recent={[]} groups={GROUPS} connections="ready" empty onOpenPlugin={nothing} onOpenConnection={nothing} onRetry={nothing} />
+      <Home
+        entries={ENTRIES}
+        model={MODEL}
+        connections="absent"
+        empty
+        onOpenPlugin={nothing}
+        onOpenConnection={nothing}
+        onRetry={nothing}
+        onLook={nothing}
+      />
     </div>
   );
 }
@@ -172,7 +421,16 @@ const host = createMemoryHost([
     ],
     lastBuild: { at: '2026-12-08T10:30:00Z', durationMs: 195 },
     error: 'Plugin build failed: pkg/zz_broken.go:3:8: "os" imported and not used',
-    problems: [{ source: 'Go build', severity: 'error', file: 'pkg/zz_broken.go', line: 3, column: 8, message: '"os" imported and not used' }],
+    problems: [
+      {
+        source: 'Go build',
+        severity: 'error',
+        file: 'pkg/zz_broken.go',
+        line: 3,
+        column: 8,
+        message: '"os" imported and not used',
+      },
+    ],
     errors: 1,
     actions: [{ action: 'rebuild' }, { action: 'stop' }],
   }),
@@ -195,7 +453,7 @@ const NO_WINDOW = {} as unknown as HostPageProps;
 
 function DevPluginsCase() {
   return (
-    <div className={styles.frame} data-bl-case="dev-plugins">
+    <div className={styles.wide} data-bl-case="dev-plugins">
       <DevPlugins {...NO_WINDOW} />
     </div>
   );

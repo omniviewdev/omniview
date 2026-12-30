@@ -52,9 +52,11 @@ type resource struct {
 	pos   uint32
 	unit  *unit
 	keys  []keyEntry
+	// incarnation is what the source said of the object with its keys (see [Index.Entry]).
+	incarnation string
 }
 
-// listState is the last result of a listing. The cell remembers it even when no member held a key and the unit itself was released.
+// listState is the last result of a listing of a type.
 type listState struct {
 	indexed  bool
 	failed   bool
@@ -63,12 +65,11 @@ type listState struct {
 }
 
 // unit is a population of a type that a source lists as one: a scope, or the whole type, as the history names it. A listing of it bumps its generation, a resource that the listing names
-// takes it, and the resources that do not are the ones that a complete listing closes.
+// takes it, and the resources that do not are the ones that a whole listing closes. The generation is bumped too when the source stops vouching for what it said.
 type unit struct {
 	name    string
 	gen     uint32
 	listing bool
-	last    listState
 	members []uint32
 	// pending are the kinds of the keys that began or ended in the parts of the listing that is under way: they are told when it ends, with the rest of what it changed, and not while it is
 	// under way.
@@ -88,6 +89,10 @@ type cell struct {
 	listing int
 	omitted int
 	dropped int
+	// taken says that another source took the type over and has listed none of it yet: what is held is what the one before it fed.
+	taken bool
+	// settle says that what the listing under way does not name is let go of when it ends, whole or not (see [Index.Settle]).
+	settle bool
 }
 
 // shard is one connection's index. Everything in it is guarded by mu, which is a leaf: nothing is called while it is held.
@@ -127,9 +132,10 @@ type wireKey struct {
 
 // wireMember is a member of a frame, ready to be applied, with its keys in order and none twice.
 type wireMember struct {
-	scope string
-	name  string
-	keys  []wireKey
+	scope       string
+	name        string
+	incarnation string
+	keys        []wireKey
 }
 
 func compareWire(a, b *wireKey) int {
@@ -147,7 +153,7 @@ func wireOf(members []graphextract.KeyMember) []wireMember {
 		}
 		slices.SortFunc(keys, func(a, b wireKey) int { return compareWire(&a, &b) })
 		keys = slices.CompactFunc(keys, func(a, b wireKey) bool { return compareWire(&a, &b) == 0 })
-		wired[i] = wireMember{scope: members[i].Scope, name: members[i].Name, keys: keys}
+		wired[i] = wireMember{scope: members[i].Scope, name: members[i].Name, incarnation: members[i].Incarnation, keys: keys}
 	}
 	return wired
 }
@@ -199,17 +205,21 @@ func (sh *shard) fits(need int64, newResource bool) bool {
 	return !newResource || (sh.count < limits.ConnectionResources && sh.index.resources.Load() < int64(limits.TotalResources))
 }
 
-// claim finds the cell that the source follows, for a frame of the source. A frame of a source that is older than the one that holds the type is ignored; a source that begins to follow
-// a type that an older source held takes it over, and what the older one fed is let go. Only a source that begins (create) takes a cell, so that what an ended source says late makes none.
-func (sh *shard) claim(source graphextract.KeySource, create bool, changed *kindSet) *cell {
+// claim finds the cell of the type for a source that begins to follow it, or to list it. A source that is older than the one that holds the type is given none. One that is newer takes the type
+// over: what the older one fed is let go, but for the scopes that keeps names.
+func (sh *shard) claim(source graphextract.KeySource, keeps func(scope string) bool, changed *kindSet) *cell {
 	c := sh.cells[source.Type]
 	switch {
 	case c != nil && c.session == source.Session:
 		return c
-	case c != nil && c.session > source.Session, !create:
+	case c != nil && c.session > source.Session:
 		return nil
-	}
-	if c != nil {
+	case c != nil && keeps != nil && c.last.indexed:
+		sh.narrow(c, keeps, changed)
+		sh.suspend(c, changed)
+		c.session, c.polled, c.taken = source.Session, source.Polled, true
+		return c
+	case c != nil:
 		sh.dropCell(c, changed)
 	}
 	if _, held := sh.strs.lookup(source.Type); !held && !sh.fits(costText+int64(len(source.Type)), false) {
@@ -219,10 +229,29 @@ func (sh *shard) claim(source graphextract.KeySource, create bool, changed *kind
 	sh.charge(added)
 	c = &cell{
 		typ: sh.strs.get(typID), typID: typID, session: source.Session, polled: source.Polled, units: make(map[string]*unit),
-		last: listState{indexed: false, failed: false, whole: false, listedAt: time.Time{}}, listing: 0, omitted: 0, dropped: 0,
+		last: listState{indexed: false, failed: false, whole: false, listedAt: time.Time{}}, listing: 0, omitted: 0, dropped: 0, taken: false, settle: false,
 	}
 	sh.cells[c.typ] = c
 	return c
+}
+
+// narrow lets go of the resources of a type in the scopes that keeps does not name.
+func (sh *shard) narrow(c *cell, keeps func(scope string) bool, changed *kindSet) {
+	kept := make(map[uint32]bool)
+	for _, u := range c.units {
+		for i := len(u.members) - 1; i >= 0; i-- {
+			id := u.members[i]
+			scope := sh.res[id].scope
+			stays, asked := kept[scope]
+			if !asked {
+				stays = keeps(sh.strs.get(scope))
+				kept[scope] = stays
+			}
+			if !stays {
+				sh.remove(id, changed)
+			}
+		}
+	}
 }
 
 // unit holds a unit only if the account has room for it and its name.
@@ -235,8 +264,7 @@ func (sh *shard) unit(c *cell, name string) *unit {
 		return nil
 	}
 	u := &unit{
-		name: strings.Clone(name), gen: 0, listing: false, last: listState{indexed: false, failed: false, whole: false, listedAt: time.Time{}},
-		members: nil, pending: kindSet{kinds: nil},
+		name: strings.Clone(name), gen: 0, listing: false, members: nil, pending: kindSet{kinds: nil},
 	}
 	c.units[u.name] = u
 	sh.charge(cost)
@@ -279,6 +307,13 @@ func (sh *shard) put(c *cell, name string, m *wireMember, changed *kindSet) {
 	r := &sh.res[id]
 	if r.unit.name == name && sh.sameKeys(r, m.keys) {
 		r.gen = r.unit.gen
+		if r.incarnation != m.incarnation {
+			// Another object at the name is a change of the entry, though it carries the same keys.
+			for i := range m.keys {
+				changed.add(m.keys[i].kind)
+			}
+			sh.reincarnate(r, m.incarnation)
+		}
 		return
 	}
 
@@ -311,7 +346,14 @@ func (sh *shard) replace(c *cell, id uint32, name string, m *wireMember, ended *
 	}
 	r.gen = r.unit.gen
 	sh.addKeys(id, m.keys, nil)
+	sh.reincarnate(r, m.incarnation)
 	return true
+}
+
+// reincarnate gives an entry the incarnation that was listed with its keys. The text is short and is charged as the name is; the bounds are on admission.
+func (sh *shard) reincarnate(r *resource, incarnation string) {
+	sh.charge(int64(len(incarnation)) - int64(len(r.incarnation)))
+	r.incarnation = strings.Clone(incarnation)
 }
 
 // sameKeys says whether a resource holds the keys that a member names.
@@ -384,7 +426,7 @@ func (sh *shard) keysCost(scope string, keys []wireKey) int64 {
 
 // add holds a resource that is not held, if there is room for it and its unit.
 func (sh *shard) add(c *cell, unitName string, m *wireMember, changed *kindSet) bool {
-	need := costResource + int64(len(m.name)) + sh.keysCost(m.scope, m.keys)
+	need := costResource + int64(len(m.name)+len(m.incarnation)) + sh.keysCost(m.scope, m.keys)
 	if c.units[unitName] == nil {
 		need += costUnit + int64(len(unitName))
 	}
@@ -402,16 +444,17 @@ func (sh *shard) add(c *cell, unitName string, m *wireMember, changed *kindSet) 
 		id, sh.free = sh.free[n-1], sh.free[:n-1]
 	} else {
 		id = ref(len(sh.res))
-		sh.res = append(sh.res, resource{name: "", typ: 0, scope: 0, gen: 0, pos: 0, unit: nil, keys: nil})
+		sh.res = append(sh.res, resource{name: "", typ: 0, scope: 0, gen: 0, pos: 0, unit: nil, keys: nil, incarnation: ""})
 	}
 	name := strings.Clone(m.name)
-	sh.res[id] = resource{name: name, typ: c.typID, scope: scope, gen: u.gen, pos: ref(len(u.members)), unit: u, keys: nil}
+	sh.res[id] = resource{name: name, typ: c.typID, scope: scope, gen: u.gen, pos: ref(len(u.members)), unit: u, keys: nil, incarnation: ""}
 	u.members = append(u.members, id)
 	sh.names[nameKey{typ: c.typID, scope: scope, name: name}] = id
 	sh.count++
 	sh.index.resources.Add(1)
 	sh.charge(costResource + int64(len(name)))
 	sh.addKeys(id, m.keys, changed)
+	sh.reincarnate(&sh.res[id], m.incarnation)
 	return true
 }
 
@@ -515,8 +558,8 @@ func (sh *shard) remove(id uint32, changed *kindSet) {
 		sh.res[moved].pos = r.pos
 	}
 	u.members = trimSparse(u.members[:last])
-	sh.charge(-costResource - int64(len(r.name)) - sh.strs.release(r.scope))
-	*r = resource{name: "", typ: 0, scope: 0, gen: 0, pos: 0, unit: nil, keys: nil}
+	sh.charge(-costResource - int64(len(r.name)+len(r.incarnation)) - sh.strs.release(r.scope))
+	*r = resource{name: "", typ: 0, scope: 0, gen: 0, pos: 0, unit: nil, keys: nil, incarnation: ""}
 	sh.free = append(sh.free, id)
 	sh.count--
 	sh.index.resources.Add(-1)
@@ -544,28 +587,20 @@ func (sh *shard) dropCell(c *cell, changed *kindSet) {
 	delete(sh.cells, c.typ)
 }
 
-// state says what the index knows of a type: it is listing while a unit is, failed when one failed and none is listing, indexed when every unit that was listed ended, and cold when
-// none has. It is as old as its oldest unit, and exhaustive only if each unit's last list was.
+// state says what the index knows of a type: it is listing while a unit is, or while the source that took it over has listed none of it, failed when the last list failed, indexed when it ended, and
+// cold when none has.
 func (sh *shard) state(c *cell) TypeState {
 	state := TypeState{
 		Plugin: sh.plugin, Connection: sh.connection, Type: c.typ, Phase: Cold, Polled: c.polled,
 		ListedAt: c.last.listedAt, Whole: c.last.whole, Resources: 0, Dropped: c.dropped,
 	}
-	failed := c.last.failed
 	for _, u := range c.units {
 		state.Resources += len(u.members)
-		failed = failed || u.last.failed
-		if u.last.indexed {
-			state.Whole = state.Whole && u.last.whole
-			if u.last.listedAt.Before(state.ListedAt) {
-				state.ListedAt = u.last.listedAt
-			}
-		}
 	}
 	switch {
-	case c.listing > 0:
+	case c.listing > 0, c.taken:
 		state.Phase = Listing
-	case failed:
+	case c.last.failed:
 		state.Phase = Failed
 	case c.last.indexed:
 		state.Phase = Indexed

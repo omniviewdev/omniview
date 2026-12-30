@@ -1,3 +1,6 @@
+import { createContext, use, type ReactNode } from 'react';
+import type { IdentityRef } from '../../shared/identityRef';
+import { Avatar } from '../Avatar';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Count } from '../Count';
 import { Icon, type IconName } from '../Icon';
@@ -6,7 +9,7 @@ import { tip as tipAttributes } from '../TooltipHost';
 import styles from './Chip.module.css';
 
 /**
- * The state a chip carries, by the roles of the design: its border, fill and text take the role. A tone is never the only cue: the text names the state. `neutral` is no state: the control edge on the inline fill, and the text
+ * The state a chip carries, by the roles of the design: its border, fill and text take the role. A tone is never the only cue: the text names the state. `neutral` is no state: a quiet edge on the inline fill, and the text
  * colour of the context (so a chip inside a link is the link's colour, and one in a muted line is muted).
  */
 export type ChipTone = 'success' | 'warning' | 'error' | 'info' | 'muted' | 'neutral';
@@ -25,6 +28,8 @@ type StaticLooks = {
   readonly size?: 'small' | undefined;
   /** A 12 px glyph from the registry before the text, in the icon role. */
   readonly icon?: IconName | undefined;
+  /** The connection the chip names: its tile, in place of `icon`. */
+  readonly identity?: IdentityRef | undefined;
   /** The text is an identifier or a path: the code face. */
   readonly mono?: boolean | undefined;
   /** Where a text that is longer than the room gives way: at its end (default), or in the middle, so its end stays whole (a generated name keeps the part that tells siblings apart). */
@@ -38,6 +43,7 @@ type StaticLooks = {
 type NoLooks = {
   readonly size?: undefined;
   readonly icon?: undefined;
+  readonly identity?: undefined;
   readonly mono?: undefined;
   readonly cut?: undefined;
   readonly tail?: undefined;
@@ -52,26 +58,36 @@ type ActionLooks = Omit<NoLooks, 'mono' | 'tip'> & {
   readonly tip?: string | undefined;
 };
 
-type StaticChip = ChipContent & StaticLooks & { readonly onClick?: undefined; readonly pressed?: undefined; readonly onRemove?: undefined };
-type ToggleChip = ChipContent & ActionLooks & {
-  /** Makes the chip a native button (28 px). */
-  readonly onClick: () => void;
-  /** Makes it a toggle: `aria-pressed`, and the pressed fill over its tone. Without it the button is a plain action. */
-  readonly pressed?: boolean | undefined;
-  readonly onRemove?: undefined;
-};
-type RemovableChip = ChipContent & NoLooks & {
-  /**
-   * Adds a 24 px Remove button inside the chip, named `Remove <text>`. The chip is not itself a button, so nothing interactive nests in a non-button. The chip is gone when the caller drops it, and
-   * the focus goes with it: a caller whose Remove may hold the focus hands it on (the row of applied filters of a `DataView` does), or the document gets it.
-   */
-  readonly onRemove: () => void;
-  readonly onClick?: undefined;
-  readonly pressed?: undefined;
-};
+type StaticChip = ChipContent &
+  StaticLooks & {
+    readonly onClick?: undefined;
+    readonly pressed?: undefined;
+    readonly onRemove?: undefined;
+  };
+type ToggleChip = ChipContent &
+  ActionLooks & {
+    /** Makes the chip a native button (28 px). */
+    readonly onClick: () => void;
+    /** Makes it a toggle: `aria-pressed`, and the pressed fill over its tone. Without it the button is a plain action. */
+    readonly pressed?: boolean | undefined;
+    readonly onRemove?: undefined;
+  };
+type RemovableChip = ChipContent &
+  NoLooks & {
+    /**
+     * Adds a 24 px Remove button inside the chip, named `Remove <text>`. The chip is not itself a button, so nothing interactive nests in a non-button. The chip is gone when the caller drops it, and
+     * the focus goes with it: a caller whose Remove may hold the focus hands it on (the row of applied filters of a `DataView` does), or the document gets it.
+     */
+    readonly onRemove: () => void;
+    readonly onClick?: undefined;
+    readonly pressed?: undefined;
+  };
 
 /** A static chip, a toggle (a button, optionally pressed) or a removable chip: one mode at a time. */
 export type ChipProps = StaticChip | ToggleChip | RemovableChip;
+
+/** A mark before a static chip's text in place of `icon`, 12 px: an image, which no glyph name says. Kit-internal (not exported from the package). */
+export const ChipLead = createContext<ReactNode>(undefined);
 
 /**
  * A small label with an optional count and a tone: static text 18 px high (16 px with `size="small"`), a toggle button 28 px high, or a chip with a Remove
@@ -80,7 +96,23 @@ export type ChipProps = StaticChip | ToggleChip | RemovableChip;
  * @category Chips & badges
  * @icon tag
  */
-export function Chip({ children, count, tone, size, icon, mono, cut, tail, tip, onClick, pressed, onRemove, ...rest }: ChipProps) {
+export function Chip({
+  children,
+  count,
+  tone,
+  size,
+  icon,
+  identity,
+  mono,
+  cut,
+  tail,
+  tip,
+  onClick,
+  pressed,
+  onRemove,
+  ...rest
+}: ChipProps) {
+  const lead = use(ChipLead);
   // A key and its value: a space separates the words from the box, in the text and not in the words, so that the chip reads "Failed 3" to assistive technology and the words keep their own box to be cut.
   const value =
     count === undefined ? null : (
@@ -96,6 +128,7 @@ export function Chip({ children, count, tone, size, icon, mono, cut, tail, tip, 
         {...dataAttributes(rest)}
         {...dataAttributes(tipAttributes(tip))}
         type="button"
+        tabIndex={0}
         className={styles.root}
         data-ov-shape="action"
         data-ov-tone={tone}
@@ -113,11 +146,17 @@ export function Chip({ children, count, tone, size, icon, mono, cut, tail, tip, 
 
   if (onRemove !== undefined) {
     return (
-      <span {...dataAttributes(rest)} className={styles.root} data-ov-shape="removable" data-ov-tone={tone}>
+      <span
+        {...dataAttributes(rest)}
+        className={styles.root}
+        data-ov-shape="removable"
+        data-ov-tone={tone}
+      >
         <span className={styles.label}>{children}</span>
         {value}
         <button
           type="button"
+          tabIndex={0}
           className={styles.remove}
           aria-label={`Remove ${count === undefined ? children : `${children} ${count}`}`}
           onClick={() => {
@@ -142,8 +181,23 @@ export function Chip({ children, count, tone, size, icon, mono, cut, tail, tip, 
       data-ov-size={size}
       data-ov-mono={mono === true ? 'true' : undefined}
     >
-      {icon === undefined ? null : <Icon name={icon} size={12} />}
-      {cut === 'middle' ? <MiddleEllipsis {...dataAttributes(tipped)} tail={tail}>{children}</MiddleEllipsis> : <span {...dataAttributes(tip === undefined ? { 'data-ov-clip': '' } : tipped)} className={styles.label}>{children}</span>}
+      {identity !== undefined ? (
+        <Avatar identity={identity} size={size === 'small' ? 14 : 16} />
+      ) : (
+        (lead ?? (icon === undefined ? null : <Icon name={icon} size={12} />))
+      )}
+      {cut === 'middle' ? (
+        <MiddleEllipsis {...dataAttributes(tipped)} tail={tail}>
+          {children}
+        </MiddleEllipsis>
+      ) : (
+        <span
+          {...dataAttributes(tip === undefined ? { 'data-ov-clip': '' } : tipped)}
+          className={styles.label}
+        >
+          {children}
+        </span>
+      )}
       {value}
     </span>
   );

@@ -3,8 +3,8 @@
 //
 // What the page is (the plugin's `ui/src/landing/`: pages.ts, home.tsx, collection.tsx, parts.tsx, navigator.ts; the host's `custom` page kind draws it, with no scope lane because it is read in no connection): a tab titled Kubernetes; a sidebar, which is the plugin's navigator,
 // a navigation named `Kubernetes connections` (the way back to the plugin's home, the state filters with their counts, and each connection as a leaf, a tree item and not a button), where a connection's own pages have the tree of their resources, a navigation named `Kubernetes resources`;
-// one h1, the plugin's name; a section Connections whose table, a region of that name, has one row for each connection the host lists for the plugin. The check reads that table and nothing of the navigator. A row says the connection's name (a button: its press opens the connection, which the
-// host starts first when it is not connected and then opens its Overview in a NEW tab, the landing staying where it is), its state in the host's word (`Disconnected`, `Connecting`, `Connected`, ...), the Kubernetes version of its server (`v1.35.0`, as the cluster says it once the connection
+// one h1, the plugin's name; a section Connections whose table, a region of that name, has one row for each connection the host lists for the plugin. The check reads that table and nothing of the navigator. A row says the connection's name (a link: its plain press opens the connection, which the
+// host starts first when it is not connected and then opens its Overview in a tab of its own), its state in the host's word (`Disconnected`, `Connecting`, `Connected`, ...), the Kubernetes version of its server (`v1.35.0`, as the cluster says it once the connection
 // is connected; for one that is not connected, the last version the host kept for it, drawn muted, and a dash when it kept none, which is what a host the check starts says, each on a home of its own; nothing while the read is on its way) and its region.
 
 /** The title of the landing's tab. */
@@ -26,7 +26,11 @@ export function readLanding(dom) {
   }
 
   const column = (head) => dom.heads.indexOf(head);
-  return dom.rows.map((row) => ({ name: row.name, status: row.cells[column('Status')], version: row.cells[column('Kubernetes')] }));
+  return dom.rows.map((row) => ({
+    name: row.name,
+    status: row.cells[column('Status')],
+    version: row.cells[column('Kubernetes')],
+  }));
 }
 
 /**
@@ -36,15 +40,21 @@ export function readLanding(dom) {
 export function listedProblems(read, context) {
   const name = JSON.stringify(context);
   if (context === undefined || context === '') {
-    return ['listed: kubectl has no current context, so the check cannot name the connection to open'];
+    return [
+      'listed: kubectl has no current context, so the check cannot name the connection to open',
+    ];
   }
 
   if (read === null) {
-    return [`listed: the page draws no table of connections (a region named ${JSON.stringify(LANDING_TABLE)}), wanted one that lists ${name}, the context kubectl calls current`];
+    return [
+      `listed: the page draws no table of connections (a region named ${JSON.stringify(LANDING_TABLE)}), wanted one that lists ${name}, the context kubectl calls current`,
+    ];
   }
 
   if (!read.some((row) => row.name === context)) {
-    return [`listed: the table lists ${read.length === 0 ? 'no connection' : read.map((row) => JSON.stringify(row.name)).join(', ')}, wanted one named ${name}, the context kubectl calls current`];
+    return [
+      `listed: the table lists ${read.length === 0 ? 'no connection' : read.map((row) => JSON.stringify(row.name)).join(', ')}, wanted one named ${name}, the context kubectl calls current`,
+    ];
   }
 
   return [];
@@ -66,13 +76,19 @@ export function compareLanding(read, { context, version }) {
   const row = read.find((candidate) => candidate.name === context);
   const name = JSON.stringify(context);
   if (row.status !== CONNECTED) {
-    problems.push(`state: the landing says ${name} is ${JSON.stringify(row.status)}, wanted ${JSON.stringify(CONNECTED)}: the press on it started the connection`);
+    problems.push(
+      `state: the landing says ${name} is ${JSON.stringify(row.status)}, wanted ${JSON.stringify(CONNECTED)}: the press on it started the connection`,
+    );
   }
 
   if (version === undefined || version === '') {
-    problems.push('version: kubectl says nothing of the server\'s version, so the check cannot compare the landing\'s');
+    problems.push(
+      "version: kubectl says nothing of the server's version, so the check cannot compare the landing's",
+    );
   } else if (row.version !== version) {
-    problems.push(`version: the landing says the Kubernetes version of ${name} is ${JSON.stringify(row.version)}, kubectl says the server is ${version}`);
+    problems.push(
+      `version: the landing says the Kubernetes version of ${name} is ${JSON.stringify(row.version)}, kubectl says the server is ${version}`,
+    );
   }
 
   return problems;

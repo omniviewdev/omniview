@@ -1,0 +1,29 @@
+@layer ov.shell {
+  .fallback {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    min-inline-size: 0;
+  }
+
+  .notice {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-8);
+  }
+
+  /* The placeholder a view holds the row's place with while its bundle loads: the height of one control, no motion. */
+  .loading {
+    min-block-size: var(--ov-control-height);
+    inline-size: 100%;
+    max-inline-size: 240px;
+    border-radius: var(--ov-radius-control);
+    background: var(--ov-bg-inline);
+  }
+
+  .page {
+    min-inline-size: 0;
+    padding-block: var(--ov-spacing-8);
+  }
+}

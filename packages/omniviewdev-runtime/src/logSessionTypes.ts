@@ -20,8 +20,10 @@ export interface LogLine {
   readonly seq: number;
   /** The id of the source the line came from (for a Pod, `pod/container`); '' when the backend names none. The same string for every line of a source. */
   readonly source: string;
-  /** When the backend says the line was written, as the RFC 3339 text it sent; '' when it has no time for it. */
+  /** When the backend says the line was written, as the RFC 3339 text it sent; '' when it has no time for it, and for a line that says it as a number (`atUs`). */
   readonly timestamp: string;
+  /** When the source says the line was written, in microseconds since the Unix epoch: the time of a signal log's line. A view orders and shows the line by it. */
+  readonly atUs?: number | undefined;
   /** The line as the backend sent it, with its ANSI escapes. */
   readonly text: string;
   /** The level the backend gave the line; undefined when it gave none (it gives none today). */
@@ -135,13 +137,17 @@ export interface LogSessionOpenRequest {
   readonly sinceSeconds?: number | undefined;
   /** Start from this time. Not with `sinceSeconds`. */
   readonly sinceTime?: Date | undefined;
+  /** A line that the log begins with, in its own words and of no source: what a reader has to know of the lines that follow. */
+  readonly opening?: string | undefined;
   /** Read the previous instance of each source (for a container, the one that exited). */
   readonly previous?: boolean | undefined;
   /**
    * What each source is drawn as where it is a control of its own (a chip, a row of the picker; never a line): the keys of the window's visual store for it, made with the visual key helpers (a container is its Pod's
    * key with `['container', name]`). Called once for a source and again only when its labels change, so a source's object stays the same. Absent: sources carry no visual.
    */
-  readonly sourceVisual?: ((source: LogSourceVisualInput) => LogSourceVisual | undefined) | undefined;
+  readonly sourceVisual?:
+    | ((source: LogSourceVisualInput) => LogSourceVisual | undefined)
+    | undefined;
 }
 
 /** What `sourceVisual` is told of a source. */
@@ -166,10 +172,27 @@ export interface LogSessionOpenOptions {
 }
 
 /** What a source is doing, as the host says it: `available` is in the catalog and not selected, `waiting` is selected and without a slot, `pending` is not openable yet; the rest is what a stream is doing. */
-export type LogSessionSourceState = 'available' | 'waiting' | 'pending' | 'connecting' | 'streaming' | 'reconnecting' | 'ended' | 'failed' | 'removed';
+export type LogSessionSourceState =
+  | 'available'
+  | 'waiting'
+  | 'pending'
+  | 'connecting'
+  | 'streaming'
+  | 'reconnecting'
+  | 'ended'
+  | 'failed'
+  | 'removed';
 
 /** Why a source waits: the session's limit on the sources that stream at once, or a breaker that holds promotions back after failures of one class. A reason this runtime does not know is none. */
 export type LogSessionWaitingReason = 'limit' | 'breaker';
+
+/** How a session is read on ({@link LogSession.continuation}). */
+export interface LogSessionContinuation {
+  /** Reads from a minute before the latest line, or before that of the source that was furthest behind, by the clocks that wrote them. A resource that knows no Since is read from its own tail. */
+  readonly request: LogSessionOpenRequest;
+  /** A source was so far behind the others that the request does not reach back to its latest line, or had not come to its first. */
+  readonly missing: boolean;
+}
 
 /** A source of a session, as far as the host's listing and events tell. An object for a source is the same until something in it changes. */
 export interface LogSessionSource {
@@ -216,6 +239,8 @@ export interface LogSessionSummary {
   readonly revision: number;
   /** The plugin has stopped following its catalog: the list is no longer live, and the sources that stream keep streaming. */
   readonly catalogStopped: boolean;
+  /** How many sources the catalog leaves out, when the source says (a signal log does). */
+  readonly unlisted?: number | undefined;
 }
 
 /** A key the sources of a resource vary by, as the plugin declares it, in the order that matters. */
@@ -266,6 +291,17 @@ export interface LogSessionStalled {
 }
 
 /**
+ * Why nothing streams yet, or any more, while the session goes on trying: no source streams, and the sources that hold a slot failed for a reason that may pass and are opened again after a wait. It holds through each new attempt, and is
+ * gone as soon as a source streams or none is tried any more.
+ */
+export interface LogSessionRetrying {
+  /** The class of the failure, as the plugin gives it (`unavailable`, `deadline`, `internal`, ...). */
+  readonly failureClass: string;
+  /** One sentence to show: the class in words. */
+  readonly message: string;
+}
+
+/**
  * The status of a session. A new object when something in it changed, the same one otherwise: the state, the pause, the cause, the end message, the stall, the list of sources, the counts, and what the resource declares. Changes to the sources, the counts, the stall and the declarations reach
  * subscribers at most every 50 ms (and before the lines of a source whose change is not published yet are announced); a change of the state or the pause, at once.
  */
@@ -276,6 +312,8 @@ export interface LogSessionSnapshot {
   readonly state: LogStreamState;
   /** True from `pause()` to `resume()`, whatever `state` says. */
   readonly paused: boolean;
+  /** True, and for good, once access to the logs has ended: the session holds nothing, and a view lets go of what it was given (`LogFeedSnapshot.revoked`). */
+  readonly revoked?: boolean | undefined;
   /** Why the session failed: defined when `state` is `failed`, and only then, which is how a view reads it. That every selected source failed is `stalled`. */
   readonly cause: LogSessionCause | undefined;
   /**
@@ -284,6 +322,8 @@ export interface LogSessionSnapshot {
   readonly endMessage?: string | undefined;
   /** Why nothing streams while the session stays open, when every selected source failed; undefined otherwise. */
   readonly stalled?: LogSessionStalled | undefined;
+  /** Why nothing streams while the session opens its sources again after failures; undefined otherwise. */
+  readonly retrying?: LogSessionRetrying | undefined;
   /**
    * The sources the host listed, in the order the session heard of them: the whole catalog while it is small (50 sources), and otherwise the selected ones, which are those that hold a slot and then the rest in streaming order. A source
    * a line names that the host did not list is listed as streaming. To read the rest of a large catalog, page it with `sources.list`.
@@ -373,9 +413,18 @@ export interface LogSelectionResult {
  */
 export interface LogSessionCatalog {
   /** One page of the catalog: the sources that match the query, from the cursor the previous page gave (undefined for the first). The host holds the catalog; nothing of it is kept here. */
-  readonly list: (query: LogSourceQuery, cursor: string | undefined, signal?: AbortSignal) => Promise<LogSourcePage>;
+  readonly list: (
+    query: LogSourceQuery,
+    cursor: string | undefined,
+    signal?: AbortSignal,
+  ) => Promise<LogSourcePage>;
   /** One page of the values of a dimension that hold `text`, from a cursor (undefined for the first). */
-  readonly facetValues: (key: string, text: string, cursor: string | undefined, signal?: AbortSignal) => Promise<LogFacetValuePage>;
+  readonly facetValues: (
+    key: string,
+    text: string,
+    cursor: string | undefined,
+    signal?: AbortSignal,
+  ) => Promise<LogFacetValuePage>;
   /** Replaces the selection, and the limit unless it is left out (or 0). It answers the revision it produced and never waits for output. */
   readonly select: (selection: LogSourceSelection, limit?: number) => Promise<LogSelectionResult>;
 }
@@ -401,9 +450,15 @@ export interface LogSession {
   readonly resume: () => void;
   /**
    * Stops listening, releases the buffer, every listener and every timer, and closes the session in the host. It is the window's own end of the session, which the host tells nothing of: the state is `ended` at once (`failed` for a session that had failed). The returned
-   * promise settles when the host has answered; it rejects if the host refused for a reason other than not knowing the session, and the session is closed either way. Safe to call twice.
+   * promise settles when the host holds nothing of the session, and the session is closed whatever becomes of it; the session of `openLogSession` rejects it if the host refused for a reason other than not knowing the session, and that of `openSignalLogs` tries again
+   * instead. Safe to call twice.
    */
   readonly close: () => Promise<void>;
   /** The catalog of the session and its selection. */
   readonly sources: LogSessionCatalog;
+  /**
+   * How the session is read on in another one, as plain data that can be kept over a reload of the window. The record of a resource is not in it (it can hold what must not be kept), so there is none for a session with an origin that has no reference to read
+   * it by. Absent: the session cannot be read on.
+   */
+  readonly continuation?: (() => LogSessionContinuation | undefined) | undefined;
 }

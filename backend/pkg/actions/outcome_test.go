@@ -21,6 +21,7 @@ type actionOutcomeCase struct {
 	events       []actionStreamEvent
 	want         []sdkaction.EventType
 	code         string
+	detail       string
 	wantResult   *sdkresource.Value
 	wantAffected []uint32
 	fenceErrorAt int
@@ -151,10 +152,38 @@ func TestActionStreamRequiresAuthoritativeTerminalEvent(t *testing.T) {
 			code:   "NOT_FOUND",
 		},
 		{
+			// An event carries no proof: a rate limit and a reply that is too large are one class.
+			name:   "provider-failed-on-a-limit",
+			events: []sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{{Type: sdkaction.EventError, Error: &sdkresource.ResourceOperationError{Code: "RESOURCE_LIMIT", Message: "too many requests"}}},
+			want:   []sdkaction.EventType{sdkaction.EventUnknown},
+			code:   "ACTIVITY_OBSERVATION_LOST",
+			// What the plugin said of why stays.
+			detail: "It is not known whether this was done. too many requests",
+		},
+		{
+			name:   "provider-failed-internally",
+			events: []sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{{Type: sdkaction.EventError, Error: &sdkresource.ResourceOperationError{Code: "INTERNAL", Message: "no"}}},
+			want:   []sdkaction.EventType{sdkaction.EventUnknown},
+			code:   "ACTIVITY_OBSERVATION_LOST",
+		},
+		{
+			name:   "provider-timed-out-with-no-mark",
+			events: []sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{{Type: sdkaction.EventError, Error: &sdkresource.ResourceOperationError{Code: "TIMEOUT", Message: "no"}}},
+			want:   []sdkaction.EventType{sdkaction.EventUnknown},
+			code:   "ACTIVITY_OBSERVATION_LOST",
+		},
+		{
+			// A run that ends itself as partly done says so in its own words: the event is its answer.
+			name:   "provider-partly-done",
+			events: []sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{{Type: sdkaction.EventError, Error: &sdkresource.ResourceOperationError{Code: "PARTIAL_RESULT", Message: "The node is cordoned."}}},
+			want:   []sdkaction.EventType{sdkaction.EventError},
+			code:   "PARTIAL_RESULT",
+		},
+		{
 			name:   "failed-with-oversized-presentation",
 			events: []sdkaction.Event[sdkresource.Value, sdkresource.ResourceOperationError, sdkresource.ActivityPresentation]{{Type: sdkaction.EventError, Error: privateFailure, Activity: largePresentation}},
-			want:   []sdkaction.EventType{sdkaction.EventError},
-			code:   "PROVIDER_ERROR",
+			want:   []sdkaction.EventType{sdkaction.EventUnknown},
+			code:   "ACTIVITY_OBSERVATION_LOST",
 		},
 		{
 			name:   "provider-cancelled",
@@ -276,6 +305,9 @@ func runActionOutcomeCase(t *testing.T, test *actionOutcomeCase, adopted bool, v
 	if code != "" {
 		require.NotNil(t, terminal.Event.Error)
 		require.Equal(t, code, terminal.Event.Error.Code)
+		if test.detail != "" {
+			require.Equal(t, test.detail, terminal.Event.Error.Detail)
+		}
 		require.NotContains(t, terminal.Event.Error.Error(), privateDiagnostic)
 		require.NoError(t, terminal.Event.Error.Unwrap())
 	} else {

@@ -1,0 +1,3 @@
+# telemetrylint baseline: accepted findings, one per line: category<TAB>file<TAB>message.
+# Findings not listed here fail the check. Regenerate after fixing findings (never to accept new
+# ones without review): telemetrylint -write-baseline <this file> ./...

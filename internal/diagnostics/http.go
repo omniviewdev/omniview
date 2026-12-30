@@ -12,9 +12,11 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
+
 	"github.com/omniviewdev/omniview/internal/devsession"
 )
 
@@ -27,7 +29,26 @@ type HTTPServer struct {
 	once      sync.Once
 	closeErr  error
 	done      chan struct{}
+	// failed is set when the endpoint stopped answering on its own.
+	failed atomic.Bool
+	// telemetry is the hub source of the telemetry routes, set once the telemetry service runs.
+	telemetry atomic.Pointer[TelemetrySource]
+	// sentDir is the sent ledger, <state>/telemetry/sent.
+	sentDir string
+	// telemetryCap overrides the NDJSON response cap when positive; tests lower it.
+	telemetryCap atomic.Int64
+	// stateRoot is the profile's state root, which holds telemetry/{crashes,flight,bundles}.
+	stateRoot string
+	// tools are the host parts of the crash, flight, profile and bundle routes.
+	tools atomic.Pointer[Tools]
+	// rateInterval overrides the POST rate limit interval when positive; tests lower it.
+	rateInterval atomic.Int64
+	rateMu       sync.Mutex
+	rateLast     map[string]time.Time
 }
+
+// errorMember is the member of an answer that holds what was refused.
+const errorMember = "error"
 
 // StartHTTP starts diagnostics in desktop and development builds alike.
 func StartHTTP(ctx context.Context, service *Service, options HTTPOptions) (*HTTPServer, error) {
@@ -75,12 +96,17 @@ func StartHTTP(ctx context.Context, service *Service, options HTTPOptions) (*HTT
 	if err != nil {
 		return nil, err
 	}
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	listen := options.listen
+	if listen == nil {
+		listen = net.Listen
+	}
+	listener, err := listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}
-	identity := EndpointIdentity{SchemaVersion: 1, WorkspaceID: options.WorkspaceID, InstanceID: service.GetCatalog().Identity.InstanceID, Generation: generation, StateRoot: options.StateRoot, Endpoint: "http://" + listener.Addr().String(), Process: process, Capabilities: []string{"catalog", "snapshot", "history", "captures", "compare", "prometheus"}}
-	s := &HTTPServer{service: service, identity: identity, token: token, directory: directory, done: make(chan struct{})}
+	identity := EndpointIdentity{SchemaVersion: 1, WorkspaceID: options.WorkspaceID, InstanceID: service.GetCatalog().Identity.InstanceID, Generation: generation, StateRoot: options.StateRoot, Endpoint: "http://" + listener.Addr().String(), Process: process, Capabilities: []string{"catalog", "snapshot", "history", "captures", captureRemoval, "compare", "prometheus", "telemetry"}}
+	s := &HTTPServer{ //nolint:exhaustruct // the server, the sync fields and the telemetry hooks are set later or zero
+		service: service, identity: identity, token: token, directory: directory, sentDir: filepath.Join(options.StateRoot, "telemetry", "sent"), stateRoot: options.StateRoot, done: make(chan struct{})}
 	s.server = &http.Server{Handler: s, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 8192}
 	tokenFile := filepath.Join(directory, "token-"+generation+".secret")
 	if err = devsession.WritePrivateFile(tokenFile, token); err == nil {
@@ -101,7 +127,7 @@ func StartHTTP(ctx context.Context, service *Service, options HTTPOptions) (*HTT
 		}
 		return nil, err
 	}
-	go s.server.Serve(listener)
+	go s.serve(listener)
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -112,9 +138,17 @@ func StartHTTP(ctx context.Context, service *Service, options HTTPOptions) (*HTT
 	return s, nil
 }
 
-// Address is where the endpoint listens, as host:port; empty for no server (a nil one is the endpoint that could not start).
+// serve answers on listener until the server is closed. An endpoint that fails on its own is closed, which withdraws its advertisement.
+func (s *HTTPServer) serve(listener net.Listener) {
+	if err := s.server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+		s.failed.Store(true)
+		_ = s.Close()
+	}
+}
+
+// Address is where the endpoint listens, as host:port; empty for no server (a nil one is the endpoint that could not start) and for one that has failed.
 func (s *HTTPServer) Address() string {
-	if s == nil {
+	if s == nil || s.failed.Load() {
 		return ""
 	}
 	return strings.TrimPrefix(s.identity.Endpoint, "http://")
@@ -164,7 +198,7 @@ func (s *HTTPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
-		json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": code, "message": message}})
+		_ = json.NewEncoder(w).Encode(map[string]any{errorMember: map[string]string{"code": code, "message": message}})
 	}
 	for key := range r.Header {
 		if strings.EqualFold(key, "Origin") || strings.EqualFold(key, "Forwarded") || strings.HasPrefix(strings.ToLower(key), "x-forwarded-") || strings.EqualFold(key, "Via") {
@@ -208,9 +242,12 @@ func (s *HTTPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-			io.WriteString(w, s.service.Prometheus())
+			_, _ = io.WriteString(w, s.service.Prometheus())
 			return
 		default:
+			if s.serveTelemetry(w, r) {
+				return
+			}
 			if id, ok := capturePath(path); ok {
 				result, callErr = s.service.GetCapture(id)
 			} else {
@@ -218,6 +255,8 @@ func (s *HTTPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+	} else if r.Method == http.MethodPost && s.servePost(w, r) {
+		return
 	} else if r.Method == http.MethodPost && path == "/diagnostics/v1/captures" {
 		if r.Header.Get("Content-Type") != "application/json" {
 			reject(415, "JSON content required")
@@ -263,7 +302,7 @@ func (s *HTTPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			status, message = http.StatusConflict, "capture count, size, or concurrency limit reached"
 		case "conflict":
 			status, message = http.StatusConflict, "capture conflicts with existing state"
-		case "incomplete":
+		case statusIncomplete:
 			status, message = http.StatusConflict, "capture is incomplete or not ready"
 		case "closed":
 			status, message = http.StatusServiceUnavailable, "diagnostics is shutting down"
@@ -274,11 +313,11 @@ func (s *HTTPServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
-		json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": code, "message": message}})
+		_ = json.NewEncoder(w).Encode(map[string]any{errorMember: map[string]string{"code": code, "message": message}})
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(result)
+	_ = json.NewEncoder(w).Encode(result)
 }
 
 func capturePath(path string) (string, bool) {

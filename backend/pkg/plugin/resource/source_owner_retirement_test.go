@@ -94,7 +94,7 @@ func TestSourceOwnerRetirementReleasesOnlyOwnedInterests(t *testing.T) {
 	})
 	// The last owner takes the session with it.
 	ctrl.RetireSourceOwner(other.Principal().Owner())
-	endLingers(ctrl)
+	keepNoneIdle(ctrl)
 	select {
 	case <-open.stream.closed:
 	case <-time.After(time.Second):

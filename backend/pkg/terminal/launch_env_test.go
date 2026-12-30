@@ -23,7 +23,7 @@ const envCanary = "CANARY-9f3a1c-value"
 
 func envOutput(t *testing.T, m *Manager, sink *chunkSink, script string, env map[string]string) string {
 	t.Helper()
-	info, err := m.Start(Options{Command: []string{sh(t), "-c", script}, Env: env}, nil)
+	info, err := m.Start(Options{Command: []string{sh(t), "-c", script}, Env: env})
 	require.NoError(t, err)
 	require.Equal(t, EndExited, sink.waitEnd(t, info.ID, 20*time.Second).Reason)
 	return string(sink.output(info.ID))
@@ -58,7 +58,7 @@ func TestARefusedLaunchEnvNamesTheFieldStartsNothingAndNeverEchoesAValue(t *test
 		env   map[string]string
 		field string
 	}{
-		"OMNIVIEW_ prefix":            {map[string]string{"OMNIVIEW_UI": envCanary}, "launch.env.OMNIVIEW_UI"},
+		"OMNIVIEW_ prefix":            {map[string]string{"OMNIVIEW_CHANNEL": envCanary}, "launch.env.OMNIVIEW_CHANNEL"},
 		"PLUGIN_ prefix":              {map[string]string{"PLUGIN_ID": envCanary}, "launch.env.PLUGIN_ID"},
 		"WAILS_ prefix":               {map[string]string{"WAILS_MCP_TOKEN": envCanary}, "launch.env.WAILS_MCP_TOKEN"},
 		"GOWORK":                      {map[string]string{"GOWORK": envCanary}, "launch.env.GOWORK"},
@@ -87,7 +87,7 @@ func TestARefusedLaunchEnvNamesTheFieldStartsNothingAndNeverEchoesAValue(t *test
 	} {
 		t.Run(name, func(t *testing.T) {
 			m, rec := newTestManager(t)
-			_, err := m.Start(Options{Command: []string{sh(t), "-c", "sleep 30"}, Env: c.env}, nil)
+			_, err := m.Start(Options{Command: []string{sh(t), "-c", "sleep 30"}, Env: c.env})
 			require.Error(t, err)
 			app := appErr(t, err)
 			assert.Equal(t, "INVALID_REQUEST", app.Code)
@@ -119,7 +119,7 @@ func TestAHostVariableNeverReachesTheShellThroughLaunchEnv(t *testing.T) {
 	m.base = recordedEnvironment(func() []string {
 		return []string{"HOME=" + os.Getenv("HOME"), "PATH=/usr/bin:/bin", "WAILS_MCP_TOKEN=" + envCanary}
 	})
-	_, err := m.Start(Options{Command: []string{sh(t), "-c", "echo token=$WAILS_MCP_TOKEN"}, Env: map[string]string{"WAILS_MCP_TOKEN": envCanary}}, nil)
+	_, err := m.Start(Options{Command: []string{sh(t), "-c", "echo token=$WAILS_MCP_TOKEN"}, Env: map[string]string{"WAILS_MCP_TOKEN": envCanary}})
 	require.Error(t, err)
 	// And with no launch.env the host's canary is stripped as before.
 	out := envOutput(t, m, sink, "echo token=${WAILS_MCP_TOKEN-unset}", nil)
@@ -170,7 +170,7 @@ func TestAZDOTDIRInLaunchEnvIsTheUsersAndTheIntegrationStillWorks(t *testing.T) 
 	require.NoError(t, os.MkdirAll(zd, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(zd, ".zshrc"), []byte("PS1='"+integrationPrompt+"'\nHISTFILE=/dev/null\nUSER_RC=ran\n"), 0o600))
 	f.m.base = func() ([]string, error) { return userEnvironment(f.home), nil }
-	info, err := f.m.Start(Options{Command: []string{shell}, Cwd: f.home, Cols: 100, Rows: 30, Env: map[string]string{"ZDOTDIR": zd}}, nil)
+	info, err := f.m.Start(Options{Command: []string{shell}, Cwd: f.home, Cols: 100, Rows: 30, Env: map[string]string{"ZDOTDIR": zd}})
 	require.NoError(t, err)
 	f.sink.waitFor(t, info.ID, integrationPrompt)
 	assert.Equal(t, IntegrationOn, info.Integration.State)
@@ -184,7 +184,7 @@ func TestXDGDataDirsInLaunchEnvIsTheUsersAndTheIntegrationStillWorks(t *testing.
 	shell := integrationShell(t, "fish")
 	f := newIntegrationFixture(t, "fish", shell)
 	f.m.base = func() ([]string, error) { return userEnvironment(f.home), nil }
-	info, err := f.m.Start(Options{Command: []string{shell}, Cwd: f.home, Cols: 100, Rows: 30, Env: map[string]string{"XDG_DATA_DIRS": "/opt/share:/usr/share"}}, nil)
+	info, err := f.m.Start(Options{Command: []string{shell}, Cwd: f.home, Cols: 100, Rows: 30, Env: map[string]string{"XDG_DATA_DIRS": "/opt/share:/usr/share"}})
 	require.NoError(t, err)
 	f.sink.waitFor(t, info.ID, integrationPrompt)
 	assert.Equal(t, IntegrationOn, info.Integration.State)

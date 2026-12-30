@@ -44,18 +44,27 @@ var (
 )
 
 // oracleExactEnvelope refuses an envelope that names a member of an object the host reads twice, or in another case than the seam writes it.
-func oracleExactEnvelope(raw json.RawMessage) error {
+func oracleExactEnvelope(raw json.RawMessage, verified map[string]json.RawMessage) error {
 	root, err := oracleMembers(raw, oracleRootNames)
 	if err != nil {
 		return err
 	}
-	if err = oracleObjects(root["columns"], oracleColumnNames); err != nil {
-		return err
+	// The three subtrees have independent rules. Only reuse a seed's verdict
+	// when the entire member is byte-identical, never just its decoded value.
+	if !bytes.Equal(root["columns"], verified["columns"]) {
+		if err = oracleObjects(root["columns"], oracleColumnNames); err != nil {
+			return err
+		}
 	}
-	if err = oracleGraph(root["graph"]); err != nil {
-		return err
+	if !bytes.Equal(root["graph"], verified["graph"]) {
+		if err = oracleGraph(root["graph"]); err != nil {
+			return err
+		}
 	}
-	return oracleMeta(root["meta"])
+	if !bytes.Equal(root["meta"], verified["meta"]) {
+		return oracleMeta(root["meta"])
+	}
+	return nil
 }
 
 func oracleGraph(raw json.RawMessage) error {
@@ -180,20 +189,21 @@ func oracleMisspelt(name string, known []string) bool {
 	return !slices.Contains(known, name) && slices.ContainsFunc(known, func(member string) bool { return strings.EqualFold(member, name) })
 }
 
-// accepts is what the host makes of an envelope once the scan has read it: the decoding that follows refuses a document that is not JSON, whatever the scan says of it.
-func accepts(err error, raw []byte) bool { return err == nil && json.Valid(raw) }
-
 // requireSameVerdict holds the scan to what the reading that was replaced made of a document: the same acceptance, and, when both refuse a document that is JSON, the same rule.
-func requireSameVerdict(t testing.TB, raw []byte, sameRule bool) {
+func requireSameVerdict(t testing.TB, raw []byte, sameRule bool, verified map[string]json.RawMessage) {
 	t.Helper()
-	was, is := oracleExactEnvelope(raw), graphhistory.ExactEnvelope(raw)
-	shown := raw
-	if len(shown) > 400 {
-		shown = shown[:400]
+	// Always exercise the scanner, even on malformed input. Both verdicts include
+	// the same final JSON validity check, so neither can accept invalid JSON.
+	is := graphhistory.ExactEnvelope(raw)
+	if !json.Valid(raw) {
+		return
 	}
-	require.Equal(t, accepts(was, raw), accepts(is, raw), "the verdict on %q: it was %v, and is %v", shown, was, is)
-	if sameRule && json.Valid(raw) {
-		require.Equal(t, fmt.Sprint(was), fmt.Sprint(is), "the rule that %q breaks", shown)
+	was := oracleExactEnvelope(raw, verified)
+	if (was == nil) != (is == nil) {
+		t.Fatalf("the verdict on %.400q: it was %v, and is %v", raw, was, is)
+	}
+	if sameRule && was != nil && was.Error() != is.Error() {
+		t.Fatalf("the rule that %.400q breaks: it was %v, and is %v", raw, was, is)
 	}
 }
 
@@ -336,7 +346,7 @@ func TestTheScanOfAnEnvelopeGivesTheVerdictOfTheReadingItReplaced(t *testing.T) 
 		documents = append(documents, encoded, pretty(t, encoded))
 	}
 	for _, document := range documents {
-		requireSameVerdict(t, document, true)
+		requireSameVerdict(t, document, true, nil)
 	}
 }
 
@@ -349,19 +359,27 @@ func TestTheScanOfAnEnvelopeGivesTheVerdictOfTheReadingItReplacedOnADocumentDama
 		`"meta":{"unobserved":[{"env":"e","kind":"nodes","scope":""}],"live":true,"n":-1.5e+3}}`))
 	damage := []byte(`{}[]",:\ 0e-+.tfnua/Ā` + "\n\x00\x01\x7f\xff")
 	for _, seed := range seeds {
+		require.NoError(t, oracleExactEnvelope(seed, nil))
+		verified, err := oracleMembers(seed, oracleRootNames)
+		require.NoError(t, err)
 		step := 1
 		if len(seed) > 1500 {
 			step = len(seed)/1500 + 1
 		}
+		inserted := make([]byte, len(seed)+1)
+		replaced := slices.Clone(seed)
 		for at := 0; at < len(seed); at += step {
-			requireSameVerdict(t, seed[:at], false)
-			requireSameVerdict(t, append(append([]byte{}, seed[:at]...), seed[at+1:]...), false)
+			requireSameVerdict(t, seed[:at], false, verified)
+			copy(inserted, seed[:at])
+			copy(inserted[at:], seed[at+1:])
+			requireSameVerdict(t, inserted[:len(seed)-1], false, verified)
+			copy(inserted[at+1:], seed[at:])
 			for _, byteOf := range damage {
-				inserted := append(append(append([]byte{}, seed[:at]...), byteOf), seed[at:]...)
-				replaced := append(append(append([]byte{}, seed[:at]...), byteOf), seed[at+1:]...)
-				requireSameVerdict(t, inserted, false)
-				requireSameVerdict(t, replaced, false)
+				inserted[at], replaced[at] = byteOf, byteOf
+				requireSameVerdict(t, inserted, false, verified)
+				requireSameVerdict(t, replaced, false, verified)
 			}
+			replaced[at] = seed[at]
 		}
 	}
 }
@@ -374,7 +392,7 @@ func TestTheScanOfAnEnvelopeRefusesWhatIsNestedDeeperThanTheHostReads(t *testing
 			`{"columns":[{"name":` + deepArrays(depth) + `}]}`,
 			`{"a":` + strings.Repeat(`{"a":`, depth) + `1` + strings.Repeat(`}`, depth) + `}`,
 		} {
-			requireSameVerdict(t, []byte(document), true)
+			requireSameVerdict(t, []byte(document), true, nil)
 		}
 	}
 	envelope := `{"labels":` + deepArrays(10_000) + `}`
@@ -388,7 +406,7 @@ func FuzzTheScanOfAnEnvelopeGivesTheVerdictOfTheReadingItReplaced(f *testing.F) 
 		f.Add([]byte(words))
 	}
 	f.Fuzz(func(t *testing.T, raw []byte) {
-		requireSameVerdict(t, raw, false)
+		requireSameVerdict(t, raw, false, nil)
 	})
 }
 

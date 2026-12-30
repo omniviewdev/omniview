@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -225,9 +226,6 @@ func TestTrailingSlashRegistryBaseURL(t *testing.T) {
 					}
 					return
 				}
-				if r.URL.Query().Get("q") != "logs & metrics" {
-					t.Errorf("lost search: %s", r.URL)
-				}
 				if _, err := w.Write([]byte(`{"success":true,"data":[{"id":"plugin","latest_version":"0.9.0"}]}`)); err != nil {
 					t.Errorf("writing plugin list: %v", err)
 				}
@@ -238,9 +236,9 @@ func TestTrailingSlashRegistryBaseURL(t *testing.T) {
 				client = NewClient("https://unused.example")
 				client.SetBaseURL(server.URL + "/registry/")
 			}
-			plugins, err := client.SearchPlugins(context.Background(), "logs & metrics", "", "")
+			plugins, err := client.ListPlugins(context.Background())
 			if err != nil || len(plugins) != 1 || plugins[0].LatestVer != "0.9.0" {
-				t.Fatalf("search: plugins=%v err=%v", plugins, err)
+				t.Fatalf("list: plugins=%v err=%v", plugins, err)
 			}
 			_, _, err = client.DownloadPlugin(context.Background(), "plugin", "0.9.0")
 			if !artifactSeen || !errors.Is(err, regclient.ErrChecksumMismatch) {
@@ -250,7 +248,7 @@ func TestTrailingSlashRegistryBaseURL(t *testing.T) {
 	}
 }
 
-func TestVersionDiscoveryPaginatesAndExplainsCompatibility(t *testing.T) {
+func TestVersionDiscoveryExplainsCompatibilityOnEachPage(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("include_incompatible") != "true" {
 			t.Errorf("missing truthful discovery context: %s", r.URL)
@@ -258,7 +256,7 @@ func TestVersionDiscoveryPaginatesAndExplainsCompatibility(t *testing.T) {
 		w.Header().Set("X-Omniview-Incompatible-Versions", "true")
 		body := `{"success":true,"data":[{"version":"0.9.0","min_ide_version":"0.20.0"}],"pagination":{"page":1,"total_pages":2}}`
 		if r.URL.Query().Get("page") == "2" {
-			body = `{"success":true,"data":[{"version":"0.15.0","min_ide_version":"999.0.0","artifacts":{}},{"version":"0.14.0","min_ide_version":"0.24.0","artifacts":{"` +
+			body = `{"success":true,"data":[{"version":"0.15.0","min_ide_version":"999.0.0","artifacts":{}},{"version":"0.14.0","min_ide_version":"0.24.0","capabilities":["ui"],"artifacts":{"` +
 				regclient.CurrentPlatform() + `":{"size":2048}}}],"pagination":{"page":2,"total_pages":2}}`
 		}
 		if _, err := w.Write([]byte(body)); err != nil {
@@ -266,19 +264,26 @@ func TestVersionDiscoveryPaginatesAndExplainsCompatibility(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	versions, err := NewClient(server.URL).GetPluginVersions(context.Background(), "kubernetes", "stable")
+	client := NewClient(server.URL)
+	first, more, err := client.GetPluginVersionsPage(context.Background(), "kubernetes", "stable", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(versions) != 3 || versions[0].Version != "0.15.0" || versions[1].Version != "0.14.0" {
-		t.Fatalf("lost semantic order or pages: %#v", versions)
+	if len(first) != 1 || !more || first[0].PlatformAvailable != nil {
+		t.Fatalf("first page: %#v, more = %v", first, more)
+	}
+	versions, more, err := client.GetPluginVersionsPage(context.Background(), "kubernetes", "stable", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(versions) != 2 || more || versions[0].Version != "0.15.0" || versions[1].Version != "0.14.0" {
+		t.Fatalf("last page: %#v, more = %v", versions, more)
 	}
 	if versions[0].Compatible || !versions[1].Compatible || !versions[1].DiscoverySupported {
 		t.Fatalf("incorrect compatibility evidence: %#v", versions)
 	}
 	if versions[0].PlatformAvailable == nil || *versions[0].PlatformAvailable ||
-		versions[1].PlatformAvailable == nil || !*versions[1].PlatformAvailable || versions[1].ArtifactSize != 2048 ||
-		versions[2].PlatformAvailable != nil {
+		versions[1].PlatformAvailable == nil || !*versions[1].PlatformAvailable || versions[1].ArtifactSize != 2048 {
 		t.Fatalf("incorrect platform evidence: %#v", versions)
 	}
 }
@@ -298,7 +303,7 @@ func TestRegistrySelectionCannotCrossRegistry(t *testing.T) {
 	}))
 	defer second.Close()
 	client := NewClient(first.URL)
-	versions, err := client.GetPluginVersions(t.Context(), "sample", "stable")
+	versions, _, err := client.GetPluginVersionsPage(t.Context(), "sample", "stable", 1)
 	if err != nil || len(versions) != 1 {
 		t.Fatalf("reading selected release: %v, %v", versions, err)
 	}
@@ -320,7 +325,7 @@ func TestRegistryTrustChangeInvalidatesSelectionsAndClearRestoresDefaults(t *tes
 	}))
 	defer server.Close()
 	client := NewClient(server.URL)
-	before, err := client.GetPluginVersions(t.Context(), "sample", "stable")
+	before, _, err := client.GetPluginVersionsPage(t.Context(), "sample", "stable", 1)
 	if err != nil || len(before) != 1 {
 		t.Fatalf("listing before the key change: %v, %v", before, err)
 	}
@@ -349,7 +354,8 @@ func TestRegistryHeaderReadsOnePageEvenWithLongHistory(t *testing.T) {
 		calls.Add(1)
 		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 		size, _ := strconv.Atoi(r.URL.Query().Get("per_page"))
-		if page < 1 || (size != 8 && size != 20) || (r.URL.Query().Get("summary") == "true") != (size == 8) {
+		if page < 1 || (size != 8 && size != 20) || (r.URL.Query().Get("summary") == "true") != (size == 8) ||
+			(r.URL.Query().Get("release") == "true") != (size == 20) {
 			t.Errorf("unexpected version page: %s", r.URL)
 			http.Error(w, "bad page", http.StatusBadRequest)
 			return
@@ -357,7 +363,7 @@ func TestRegistryHeaderReadsOnePageEvenWithLongHistory(t *testing.T) {
 		items := make([]map[string]any, size)
 		for index := range items {
 			items[index] = map[string]any{"version": fmt.Sprintf("1.0.%d", total-(page-1)*size-index),
-				"changelog": "Published release notes"}
+				"changelog": "Published release notes", "release": map[string]string{"schema": "omniview.release/v1"}}
 			if index == 0 {
 				items[index]["created_at"] = "2024-01-01T00:00:00Z"
 				items[index]["published_at"] = "2026-01-01T00:00:00Z"
@@ -372,7 +378,7 @@ func TestRegistryHeaderReadsOnePageEvenWithLongHistory(t *testing.T) {
 	client := NewClient(srv.URL)
 	started := time.Now()
 	header, more, err := client.GetPluginVersionsPage(t.Context(), "sample", "stable", 0)
-	if err != nil || !more || len(header) != 8 || header[0].Changelog != "" || calls.Load() != 1 {
+	if err != nil || !more || len(header) != 8 || header[0].Changelog != "" || header[0].Release != "" || calls.Load() != 1 {
 		t.Fatalf("header got %d versions, more=%v, HTTP requests=%d: %v", len(header), more, calls.Load(), err)
 	}
 	if header[0].PublishedAt != "2026-01-01T00:00:00Z" || header[0].CreatedAt == header[0].PublishedAt || header[1].PublishedAt != "" {
@@ -380,7 +386,7 @@ func TestRegistryHeaderReadsOnePageEvenWithLongHistory(t *testing.T) {
 	}
 	t.Logf("header for %d published versions: %d HTTP request, %d rows, %s", total, calls.Load(), len(header), time.Since(started))
 	page, more, err := client.GetPluginVersionsPage(t.Context(), "sample", "stable", 99)
-	if err != nil || !more || len(page) != 20 || page[0].Changelog == "" || calls.Load() != 2 {
+	if err != nil || !more || len(page) != 20 || page[0].Changelog == "" || page[0].Release != `{"schema":"omniview.release/v1"}` || calls.Load() != 2 {
 		t.Fatalf("penultimate page got %d versions, more=%v, HTTP requests=%d: %v", len(page), more, calls.Load(), err)
 	}
 	page, more, err = client.GetPluginVersionsPage(t.Context(), "sample", "stable", 100)
@@ -456,12 +462,12 @@ func TestRegistryVersionPageCancelsInflightRequest(t *testing.T) {
 
 func TestVersionDiscoveryDoesNotClaimOlderAPISupport(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, err := w.Write([]byte(`{"success":true,"data":[{"version":"0.14.0","min_ide_version":"0.24.0"}]}`)); err != nil {
+		if _, err := w.Write([]byte(`{"success":true,"data":[{"version":"0.14.0","min_ide_version":"0.24.0","capabilities":["ui"]}]}`)); err != nil {
 			t.Error(err)
 		}
 	}))
 	defer server.Close()
-	versions, err := NewClient(server.URL).GetPluginVersions(context.Background(), "kubernetes", "stable")
+	versions, _, err := NewClient(server.URL).GetPluginVersionsPage(context.Background(), "kubernetes", "stable", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -520,7 +526,7 @@ func TestNightlyBypassesCompatibility(t *testing.T) {
 	}))
 	defer server.Close()
 	client := NewClient(server.URL).WithHostReleaseChannel("nightly")
-	versions, err := client.GetPluginVersions(context.Background(), "plugin", "stable")
+	versions, _, err := client.GetPluginVersionsPage(context.Background(), "plugin", "stable", 1)
 	if err != nil || len(versions) != 1 || !versions[0].Compatible || versions[0].CompatibilityReason != "" {
 		t.Fatalf("nightly version discovery: %#v, %v", versions, err)
 	}
@@ -547,7 +553,7 @@ func TestDiscoveryDoesNotRelaxExactInstallLookup(t *testing.T) {
 	}))
 	defer server.Close()
 	client := NewClient(server.URL)
-	if _, err := client.GetPluginVersions(context.Background(), "kubernetes", "stable"); err != nil {
+	if _, _, err := client.GetPluginVersionsPage(context.Background(), "kubernetes", "stable", 1); err != nil {
 		t.Fatal(err)
 	}
 	if path, _, err := client.DownloadPlugin(context.Background(), "kubernetes", "0.15.0"); err == nil || path != "" {
@@ -583,16 +589,126 @@ func TestReleaseChannels(t *testing.T) {
 	if got := client.HostReleaseChannel(); got != "feature-abc" {
 		t.Fatalf("host channel = %q", got)
 	}
-	versions, err := client.GetPluginVersions(context.Background(), "kubernetes", "feature-abc")
+	versions, _, err := client.GetPluginVersionsPage(context.Background(), "kubernetes", "feature-abc", 1)
 	if err != nil || len(versions) != 1 || versions[0].Channel != "feature-abc" {
 		t.Fatalf("versions = %#v, err = %v", versions, err)
 	}
 	expectedChannel = ""
-	if _, err := client.GetPluginVersions(context.Background(), "kubernetes", "stable"); err != nil {
+	if _, _, err = client.GetPluginVersionsPage(context.Background(), "kubernetes", "stable", 1); err != nil {
 		t.Fatal(err)
 	}
 	channels, err := client.ListChannels(context.Background(), "kubernetes")
 	if err != nil || len(channels) != 1 || channels[0].Channel != "feature-abc" || channels[0].Branch != "feature/abc" {
 		t.Fatalf("channels = %#v, err = %v", channels, err)
+	}
+}
+
+func TestUpdateCheckBodyStaysWithItsHost(t *testing.T) {
+	var received atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { received.Add(1) }))
+	defer other.Close()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Query().Get("ide_version") == "" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+		}
+		http.Redirect(w, r, other.URL+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	defer server.Close()
+	_, _, err := NewClient(server.URL).CheckUpdates(context.Background(), []regclient.InstalledPlugin{{ID: "one", Version: "1.0.0"}})
+	if !errors.Is(err, regclient.ErrUpdateCheckUnsupported) {
+		t.Fatalf("a refused redirect must fall back to the per-plugin reads: %v", err)
+	}
+	if received.Load() != 0 {
+		t.Fatal("the request body reached another host")
+	}
+}
+
+func TestUpdateCheckFollowsAMoveToHTTPS(t *testing.T) {
+	secure := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil || r.Method != http.MethodPost || !strings.Contains(string(body), `"id":"one"`) {
+			t.Errorf("the request did not arrive whole: %s %s", r.Method, body)
+		}
+		_, _ = io.WriteString(w, `{"success":true,"data":[{"id":"one","status":"current"}]}`)
+	}))
+	defer secure.Close()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, secure.URL+r.URL.RequestURI(), http.StatusPermanentRedirect)
+	}))
+	defer server.Close()
+	client := NewClient(server.URL)
+	transport, ok := client.httpClient.Transport.(*compatibilityTransport)
+	if !ok {
+		t.Fatal("unexpected transport")
+	}
+	transport.next = secure.Client().Transport // Trusts the test certificate.
+	updates, _, err := client.CheckUpdates(context.Background(), []regclient.InstalledPlugin{{ID: "one", Version: "1.0.0"}})
+	if err != nil || len(updates) != 1 {
+		t.Fatalf("updates=%v err=%v", updates, err)
+	}
+}
+
+// Every kind of registry request names the build. A download that the registry puts on another host, and a redirect to
+// one, do not.
+func TestRegistryRequestsCarryUserAgent(t *testing.T) {
+	want := version.UserAgent()
+	agents := map[string]string{}
+	record := func(where string, r *http.Request) { agents[where+" "+r.URL.Path] = r.Header.Get("User-Agent") }
+	cdn := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		record("cdn", r)
+		http.ServeContent(w, r, "plugin", time.Time{}, strings.NewReader("artifact bytes"))
+	}))
+	defer cdn.Close()
+	var server *httptest.Server
+	location := ""
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		record("registry", r)
+		switch {
+		case r.URL.Path == "/v1/artifacts/plugin":
+			http.ServeContent(w, r, "plugin", time.Time{}, strings.NewReader("artifact bytes"))
+		case strings.Contains(r.URL.Path, "/download/"):
+			http.Redirect(w, r, location, http.StatusFound)
+		case strings.HasSuffix(r.URL.Path, "/theme"):
+			http.NotFound(w, r)
+		case r.URL.Path == "/v1/me":
+			http.Redirect(w, r, cdn.URL+"/moved", http.StatusFound)
+		case r.URL.Path == "/v1/plugins":
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": []any{}})
+		default:
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"version": "0.9.0", "artifacts": map[string]any{regclient.CurrentPlatform(): map[string]string{"checksum": strings.Repeat("0", 64)}}}})
+		}
+	}))
+	defer server.Close()
+	client := NewClient(server.URL)
+	ctx := context.Background()
+	if _, err := client.ListPlugins(ctx); err != nil {
+		t.Fatal(err)
+	}
+	source, _ := client.SourceSnapshot()
+	if _, err := client.GetThemePresentation(ctx, "plugin", "0.9.0", source, strings.Repeat("0", 64)); err != nil {
+		t.Fatal(err)
+	}
+	// The artifacts have no valid checksum: only the requests matter here.
+	for _, location = range []string{server.URL + "/v1/artifacts/plugin", cdn.URL + "/signed"} {
+		_, _, _ = client.DownloadPlugin(ctx, "plugin", "0.9.0")
+	}
+	_, _ = client.Username(ctx)
+
+	for _, request := range []string{
+		"registry /v1/plugins",
+		"registry /v1/plugins/plugin/versions/0.9.0",
+		"registry /v1/plugins/plugin/versions/0.9.0/theme",
+		"registry /v1/plugins/plugin/download/0.9.0/" + regclient.CurrentPlatform(),
+		"registry /v1/artifacts/plugin",
+		"registry /v1/me",
+	} {
+		if got := agents[request]; got != want {
+			t.Errorf("%s: User-Agent %q, want %q", request, got, want)
+		}
+	}
+	for _, request := range []string{"cdn /signed", "cdn /moved"} {
+		if got, seen := agents[request]; !seen || strings.Contains(got, "Omniview") {
+			t.Errorf("%s: seen=%v, User-Agent %q", request, seen, got)
+		}
 	}
 }

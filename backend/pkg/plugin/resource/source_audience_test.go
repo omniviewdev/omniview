@@ -17,8 +17,10 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
+	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata/viewdatatest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -36,7 +38,7 @@ func newAudienceRig(t *testing.T, catalog func(context.Context, resourcev2.Catal
 	ctrl, events := newTestControllerWithEmitter(t)
 	provider := newRequesterProvider("p1")
 	if catalog != nil {
-		provider.CatalogFunc = catalog
+		provider.setCatalog(catalog)
 	}
 	registerMockPlugin(ctrl, "p1", provider)
 	target := admittedReadTarget(t, ctrl, "p1", "conn-1", "native::Pod")
@@ -241,7 +243,7 @@ func TestTheWindowThatOpenedASessionClosesFirstAndTheOtherKeepsRowsVisualsSearch
 			engine.Stop()
 		})
 		rule := `{"id":"user/gold","target":{"provider":%q,"type":%q},"when":[{"field":"tier","op":"eq","value":"gold"}],"style":{"tone":"red","identity":"gold"}}`
-		engine.ApplySettings(`{"version":2,"revision":1,"rules":[`+fmt.Sprintf(rule, rig.target.Target.Provider, "native::Pod")+`]}`, false)
+		engine.ApplySettings(`{"version":2,"revision":1,"rules":[`+fmt.Sprintf(rule, rig.target.Target.Provider, "native::Pod")+`]}`, "", false)
 
 		a, actx := rig.window(t)
 		b, bctx := rig.window(t)
@@ -305,9 +307,9 @@ func TestTheWindowThatOpenedASessionClosesFirstAndTheOtherKeepsRowsVisualsSearch
 		require.NoError(t, rig.ctrl.closeView(bctx, "p1", viewB.ViewID))
 		synctest.Wait()
 		require.False(t, streamClosed(third), "the session stays for a reader that returns")
-		time.Sleep(sourceSessionLinger)
+		keepNoneIdle(rig.ctrl)
 		synctest.Wait()
-		require.True(t, streamClosed(third), "the last reader takes the session with it, once the linger is over")
+		require.True(t, streamClosed(third), "and goes when the host needs the memory")
 		require.Zero(t, rig.sessions())
 	})
 }
@@ -357,52 +359,153 @@ func permutations(items []string) [][]string {
 	return out
 }
 
-// Graph ingest reads a session as the host, and the person's windows read it as windows: they are one audience and one upstream. Whichever of the three goes first,
-// the session stays for the others, still follows the upstream for them, and closes with the last.
-func TestGraphIngestAndTwoWindowListsShareOneSessionWhateverLeavesFirst(t *testing.T) {
-	for _, order := range permutations([]string{"first window", "second window", "ingest"}) {
-		t.Run(strings.Join(order, ", "), func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				rig := newAudienceRig(t, nil)
-				a, actx := rig.window(t)
-				b, bctx := rig.window(t)
-				hostCtx, err := rig.ctrl.admit(invocation.HostContext(t.Context()), "viewdata.Open", readTarget("p1", rig.target.Target))
-				require.NoError(t, err)
-				ingest, err := rig.ctrl.sources.acquire(hostCtx, "p1", rig.target.Target, "required")
-				require.NoError(t, err)
-				t.Cleanup(func() { rig.ctrl.sources.releaseInterest(ingest) })
-				views := map[string]viewdata.Opened{"first window": rig.open(actx, t), "second window": rig.open(bctx, t)}
-				synctest.Wait()
-				opens, _ := rig.provider.drain()
-				require.Len(t, opens, 1, "the ingest and the two windows read one upstream")
-				upstream := opens[0]
-				snapshot(upstream, "r0")
-				synctest.Wait()
+// ingest acquires the list as graph ingest does: as the host, for the target alone, with no binding and no view.
+func (r *audienceRig) ingest(t *testing.T) *sourceInterest {
+	t.Helper()
+	ctx, err := r.ctrl.admit(invocation.HostContext(t.Context()), viewdata.OperationOpen, readTarget("p1", r.target.Target))
+	require.NoError(t, err)
+	ingest, err := r.ctrl.sources.acquire(ctx, "p1", r.target.Target, "required")
+	require.NoError(t, err)
+	t.Cleanup(func() { r.ctrl.sources.releaseInterest(ingest) })
+	return ingest
+}
 
-				leave := map[string]func(){
-					"first window":  func() { rig.ctrl.RetireSourceOwner(a.Principal().Owner()) },
-					"second window": func() { rig.ctrl.RetireSourceOwner(b.Principal().Owner()) },
-					"ingest":        func() { rig.ctrl.sources.releaseInterest(ingest) },
-				}
-				reading := map[string]bool{"first window": true, "second window": true, "ingest": true}
-				for step, who := range order {
-					leave[who]()
+// Graph ingest reads a session as the host, and the person's pages read it as windows, each through a binding of its own and with the fields it names: they are one audience and
+// one upstream, whichever opens it. Whichever of the three goes first, the session stays for the others, still follows the upstream for them, and closes with the last.
+func TestGraphIngestAndTwoWindowListsShareOneSessionWhateverLeavesFirst(t *testing.T) {
+	for _, opener := range []string{"ingest", "window"} {
+		for _, order := range permutations([]string{"first window", "second window", "ingest"}) {
+			t.Run(opener+" opens; "+strings.Join(order, ", ")+" leave", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					rig := newAudienceRig(t, nil)
+					a, actx := rig.window(t)
+					b, bctx := rig.window(t)
+					binding := resourcesBindingOf(rig.target)
+					var ingest *sourceInterest
+					if opener == "ingest" {
+						ingest = rig.ingest(t)
+						synctest.Wait()
+					}
+					views := map[string]viewdata.Opened{"first window": openReader(actx, t, rig, binding, viewdata.Reader{})}
 					synctest.Wait()
-					delete(reading, who)
-					rig.requireStillRead(t, upstream, views, reading, who, step)
-				}
+					opens, _ := rig.provider.drain()
+					require.Len(t, opens, 1, "the reader that opens the session reads the upstream")
+					upstream := opens[0]
+					snapshot(upstream, "r0")
+					synctest.Wait()
+					if ingest == nil {
+						ingest = rig.ingest(t)
+					}
+					views["second window"] = openReader(bctx, t, rig, binding, viewdata.Reader{Projection: viewdata.Projection{Fields: []string{"/name"}}})
+					synctest.Wait()
+					opens, _ = rig.provider.drain()
+					require.Empty(t, opens, "the readers after it join the session, and ask the plugin and its cluster nothing")
+					require.Equal(t, 1, rig.sessions())
+
+					leave := map[string]func(){
+						"first window":  func() { rig.ctrl.RetireSourceOwner(a.Principal().Owner()) },
+						"second window": func() { rig.ctrl.RetireSourceOwner(b.Principal().Owner()) },
+						"ingest":        func() { rig.ctrl.sources.releaseInterest(ingest) },
+					}
+					reading := map[string]bool{"first window": true, "second window": true, "ingest": true}
+					for step, who := range order {
+						leave[who]()
+						synctest.Wait()
+						delete(reading, who)
+						rig.requireStillRead(t, upstream, views, reading, who, step)
+					}
+				})
 			})
-		})
+		}
 	}
+}
+
+// A page that joins the session graph ingest opened is told what its own binding and its own fields say, and nothing of either is the session's.
+func TestAPageOnTheSessionOfGraphIngestIsToldItsOwnStateAndFields(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := newAudienceRig(t, nil)
+		rig.ingest(t)
+		synctest.Wait()
+		opens, _ := rig.provider.drain()
+		require.Len(t, opens, 1)
+		scope, ctx := rig.window(t)
+		binding := resourcesBindingOf(rig.target)
+		key, err := viewdata.KeyOf(access.AudienceOf(scope.Principal()), binding, graphquery.DetailTrimmed)
+		require.NoError(t, err)
+
+		// The session has begun to read its snapshot: the page is told the rows it holds, as it is told those of a session it opened.
+		stageRows(opens[0], "r1")
+		whole := openReader(ctx, t, rig, binding, viewdata.Reader{})
+		named := openReader(ctx, t, rig, binding, viewdata.Reader{Projection: viewdata.Projection{Fields: []string{"/absent"}}})
+		synctest.Wait()
+		sourceSend(opens[0].stream, sourceBoundary(resourcev2.EnumerationExhausted))
+		synctest.Wait()
+		for _, view := range []viewdata.Opened{whole, named} {
+			var kinds []string
+			for _, emitted := range rig.events.EventsWithKey(view.ViewID) {
+				event := requireSourceViewEvent(t, emitted)
+				kinds = append(kinds, event.Kind)
+				if event.Status != nil {
+					require.NotNil(t, event.State, event.Kind)
+					require.Equal(t, key.String(), event.State.Source.Key, event.Kind)
+				}
+				for _, record := range event.Records {
+					require.Equal(t, view.ViewID == whole.ViewID, len(viewdatatest.Exact(record.Record).Map) != 0, "%s: a page takes the fields it named", event.Kind)
+				}
+			}
+			require.Equal(t, []string{"snapshot", "snapshotEnd"}, kinds)
+		}
+	})
+}
+
+// A page and graph ingest that read one session bind again together, once, when the connection's binding changes, and a page the host refuses joins neither.
+func TestAPageAndGraphIngestBindAgainOnceAndARefusedPageJoinsNeither(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		catalog, err := audienceVisualCatalog(t.Context(), resourcev2.CatalogRequest{})
+		require.NoError(t, err)
+		catalog.Revision, err = resourcev2.BindCatalogRevision(bindingTestEpoch(t), "audience")
+		require.NoError(t, err)
+		rig := newAudienceRig(t, func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
+		refused, rctx := rig.window(t)
+		rig.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(p invocation.Principal, _ string, _ invocation.Target) error {
+			if p == refused.Principal() {
+				return errDeliveryHidden
+			}
+			return nil
+		}))
+		ingest := rig.ingest(t)
+		_, ctx := rig.window(t)
+		view := openReader(ctx, t, rig, resourcesBindingOf(rig.target), viewdata.Reader{})
+		synctest.Wait()
+		opens, _ := rig.provider.drain()
+		require.Len(t, opens, 1)
+		snapshot(opens[0], "r1")
+		synctest.Wait()
+		_, err = rig.ctrl.ViewArm().Open(rctx, resourcesBindingOf(rig.target), viewdata.Reader{})
+		require.Error(t, err, "graph ingest reads the list, and the window that the host refuses is told nothing of it")
+		require.Empty(t, rig.ctrl.sources.viewsOf(refused.Principal().Owner()))
+
+		catalog.Revision, err = resourcev2.BindCatalogRevision(bindingTestEpoch(t), "audience")
+		require.NoError(t, err)
+		_, _, err = rig.ctrl.ObserveCatalog(ctx, "p1", rig.target.Target.Route)
+		require.Equal(t, scopeCodeResetRequired, resourcev2.ErrorCode(err))
+		synctest.Wait()
+		opens, _ = rig.provider.drain()
+		require.Len(t, opens, 1, "one session binds again, for both")
+		require.Same(t, ingest.session, rig.sessionOf(view))
+		snapshot(opens[0], "r2")
+		synctest.Wait()
+		require.Equal(t, []string{"r2"}, rig.rows(t, view))
+	})
 }
 
 // requireStillRead holds that the session is open while any reader is left: it follows the upstream for each of them, and closes with the last.
 func (r *audienceRig) requireStillRead(t *testing.T, upstream scriptedSourceOpen, views map[string]viewdata.Opened, reading map[string]bool, left string, step int) {
 	t.Helper()
 	if len(reading) == 0 {
-		time.Sleep(sourceSessionLinger)
+		keepNoneIdle(r.ctrl)
 		synctest.Wait()
-		require.True(t, streamClosed(upstream), "the last reader to leave closes the session, once the linger is over")
+		require.True(t, streamClosed(upstream), "the last reader to leave leaves nothing to keep the session for but the memory it takes")
 		require.Zero(t, r.sessions())
 		return
 	}
@@ -490,7 +593,15 @@ func TestAWindowThatJoinsASessionMidSnapshotOrMidRefreshEndsWithTheCurrentRows(t
 		synctest.Wait()
 		_, bctx := rig.window(t)
 		viewB := rig.open(bctx, t)
-		require.Empty(t, rig.rows(t, viewB), "a snapshot that is not committed is shown to nobody")
+		synctest.Wait()
+		// The window is told the rows as a list that is still read (loadingRows): with no count and no end of the snapshot.
+		require.Equal(t, []string{"r1", "r2"}, rig.rows(t, viewB))
+		joined := rig.events.EventsWithKey(viewB.ViewID)
+		require.Len(t, joined, 1)
+		loading := requireSourceViewEvent(t, joined[0])
+		require.Equal(t, sourceEventSnapshot, loading.Kind)
+		require.Equal(t, "snapshotting", loading.Status.State)
+		require.Equal(t, resourcev2.Count{Kind: sourceCountUnknown, Value: nil}, loading.Status.Count)
 		sourceSend(first.stream, sourceBoundary(resourcev2.EnumerationExhausted))
 		synctest.Wait()
 		require.Equal(t, []string{"r1", "r2"}, rig.rows(t, viewA))
@@ -578,7 +689,7 @@ func TestAWindowThatLeavesASessionTakesNoneOfTheDemandsOfItsOtherReaders(t *test
 		require.False(t, streamClosed(pods))
 		require.False(t, streamClosed(owners), "the window that left takes no demand of a session the other still reads")
 		ctrl.RetireSourceOwner(b.Principal().Owner())
-		time.Sleep(sourceSessionLinger)
+		keepNoneIdle(ctrl)
 		synctest.Wait()
 		require.True(t, streamClosed(pods))
 		require.True(t, streamClosed(owners), "the last reader takes the demands of the session with it")
@@ -612,7 +723,7 @@ func TestASessionRunsUnderAPrincipalOfItsAudience(t *testing.T) {
 		call := opener.Context(t.Context())
 		audience, err := sessionAudience(opener.Principal())
 		require.NoError(t, err)
-		ctx, principal, err := (&sourceCoordinator{}).sessionContext(call, opener.Principal(), audience, "p1", resourcev2.ReadTarget{})
+		ctx, principal, err := (&sourceCoordinator{}).sessionContext(call, opener.Principal(), audience, readTarget("p1", resourcev2.ReadTarget{}))
 		require.NoError(t, err)
 		require.Equal(t, opener.Principal(), principal)
 		require.Equal(t, call, ctx)
@@ -669,7 +780,7 @@ func TestWindowsThatComeAndGoLeaveNoSessionInterestViewOrOwner(t *testing.T) {
 	wg.Wait()
 	close(stop)
 	drained.Wait()
-	endLingers(rig.ctrl)
+	keepNoneIdle(rig.ctrl)
 	sc := rig.ctrl.sources
 	sc.mu.Lock()
 	defer sc.mu.Unlock()

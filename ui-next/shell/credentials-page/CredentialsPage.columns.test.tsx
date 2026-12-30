@@ -6,8 +6,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { FIRST_READ_MS, SAVE_DELAY_MS } from '../../page/columnLayout';
 import { hostWindow, type HostWindow } from '../../page/columnLayout/testing';
 import { ColumnLayoutsContext } from '../../page/columnLayout/useColumnLayout';
-import type { HostConnections } from '../../plugins/host/connections';
-import type { HostPageProps } from '../../plugins/host/hostPages';
+import type { HostConnections } from '../connections/contracts';
+import type { HostPageProps } from '../hostPages';
 import type { TabsStore } from '../../shell';
 import { makeNotices, manualClock as noticesClock } from '../core/notices/testing';
 import { NoticesProvider } from '../notices/context';
@@ -20,12 +20,18 @@ import { createTwin, fakeConnections, filled, FILLED_CONNECTIONS, manualClock } 
 // Columns command in the end of its toolbar lane and applies the layout the host holds; what is under test is that the two lists are given the host's store under their own scope, that a list is held for the host's first read,
 // and what the choices of one do to the other. What the list page does with a layout (the sort, the field columns, the cost of a choice in rows) is `page/ListPage.columns.test.tsx`'s.
 
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 820 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 820 : 0;
+  },
+});
 HTMLCanvasElement.prototype.getContext = () => null;
 
 // What the table is handed, and the cells it calls: the kit's DataView is wrapped to keep hold of the table's props and to count the calls of each column's cell (the table renders a row by calling them), and delegates to the real one.
@@ -62,11 +68,25 @@ const CREDENTIALS = 'host:tables/host:credentials';
 const CONNECTIONS = 'host:tables/host:connections';
 const OTHER = 'host:tables/host:problems';
 
-const stored = (lists: Readonly<Record<string, unknown>>) => ({ version: 1, lists: { [OTHER]: { columns: [{ id: 'condition' }, { id: 'target', hidden: true }] }, ...lists } });
+const stored = (lists: Readonly<Record<string, unknown>>) => ({
+  version: 1,
+  lists: { [OTHER]: { columns: [{ id: 'condition' }, { id: 'target', hidden: true }] }, ...lists },
+});
 /** The person's choice for the credentials: Plugin and Updated are off. */
-const CREDENTIAL_CHOICE = { columns: [{ id: 'name' }, { id: 'plugin', hidden: true }, { id: 'kind' }, { id: 'state' }, { id: 'used' }, { id: 'updated', hidden: true }] };
+const CREDENTIAL_CHOICE = {
+  columns: [
+    { id: 'name' },
+    { id: 'plugin', hidden: true },
+    { id: 'kind' },
+    { id: 'state' },
+    { id: 'used' },
+    { id: 'updated', hidden: true },
+  ],
+};
 /** The person's choice for the connections: Slot is off. */
-const CONNECTION_CHOICE = { columns: [{ id: 'name' }, { id: 'slot', hidden: true }, { id: 'credential' }, { id: 'state' }] };
+const CONNECTION_CHOICE = {
+  columns: [{ id: 'name' }, { id: 'slot', hidden: true }, { id: 'credential' }, { id: 'state' }],
+};
 
 function stubTabs(): TabsStore {
   let pageState: unknown;
@@ -92,7 +112,10 @@ function stubTabs(): TabsStore {
 }
 
 const NO_PLUGINS: readonly never[] = [];
-const emptyPlugins = { getSnapshot: () => NO_PLUGINS, subscribe: () => () => undefined } as unknown as HostPageProps['plugins'];
+const emptyPlugins = {
+  getSnapshot: () => NO_PLUGINS,
+  subscribe: () => () => undefined,
+} as unknown as HostPageProps['plugins'];
 
 /** Lets every call that can finish finish: microtasks only. */
 async function flush(): Promise<void> {
@@ -103,7 +126,11 @@ async function flush(): Promise<void> {
   });
 }
 
-type Options = { readonly document?: unknown; readonly answered?: boolean; readonly provided?: boolean };
+type Options = {
+  readonly document?: unknown;
+  readonly answered?: boolean;
+  readonly provided?: boolean;
+};
 
 /** The window as the screen builds it: the host's store over a stand-in for the host's saved state, and the Credentials page over the credential service in memory, in a Profiler. */
 async function mount({ document, answered = true, provided = true }: Options = {}) {
@@ -114,7 +141,18 @@ async function mount({ document, answered = true, provided = true }: Options = {
   const page = createCredentialsPage({ client: twin.client, schedule: timers.schedule });
   const notices = makeNotices({}, noticesClock());
   const commits: string[] = [];
-  const props: HostPageProps = { tabs: stubTabs(), tabId: 't1', plugins: emptyPlugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source, recents: undefined, actions: undefined } as unknown as HostConnections };
+  const props: HostPageProps = {
+    tabs: stubTabs(),
+    tabId: 't1',
+    plugins: emptyPlugins,
+    onRetry: vi.fn(),
+    openPlugin: vi.fn(),
+    connections: {
+      store: connections.source,
+      recents: undefined,
+      actions: undefined,
+    } as unknown as HostConnections,
+  };
   const tree = (
     <Profiler
       id="credentials"
@@ -125,7 +163,11 @@ async function mount({ document, answered = true, provided = true }: Options = {
       <page.Page {...props} />
     </Profiler>
   );
-  const wrapped: ReactElement = provided ? <ColumnLayoutsContext.Provider value={window.layouts}>{tree}</ColumnLayoutsContext.Provider> : tree;
+  const wrapped: ReactElement = provided ? (
+    <ColumnLayoutsContext.Provider value={window.layouts}>{tree}</ColumnLayoutsContext.Provider>
+  ) : (
+    tree
+  );
   const view = render(
     <NoticesProvider notices={{ store: notices.store, announcer: createNoticesAnnouncer() }}>
       <MenuHost>
@@ -185,11 +227,13 @@ afterEach(() => {
 });
 
 describe('the Columns command of the Credentials list', () => {
-  it('is the list page\'s own, in the seat at the end of its toolbar lane: one button named Columns, a Tab stop, closed', async () => {
+  it("is the list page's own, in the seat at the end of its toolbar lane: one button named Columns, a Tab stop, closed", async () => {
     await mount({ document: stored({ [CREDENTIALS]: CREDENTIAL_CHOICE }) });
 
     expect(seats()).toHaveLength(1);
-    expect(within(seats()[0] as HTMLElement).getByRole('button', { name: 'Columns' })).toBe(trigger());
+    expect(within(seats()[0] as HTMLElement).getByRole('button', { name: 'Columns' })).toBe(
+      trigger(),
+    );
     expect(trigger().tabIndex).toBe(0);
     expect(trigger().getAttribute('aria-expanded')).toBe('false');
   });
@@ -202,12 +246,20 @@ describe('the Columns command of the Credentials list', () => {
     expect(document.querySelector('[data-ov-resize]')).toBeNull();
   });
 
-  it('lists the columns of the list, the Name as required and the row\'s details control not at all, and the ones the host holds as hidden unchecked', async () => {
+  it("lists the columns of the list, the Name as required and the row's details control not at all, and the ones the host holds as hidden unchecked", async () => {
     await mount({ document: stored({ [CREDENTIALS]: CREDENTIAL_CHOICE }) });
     fireEvent.click(trigger());
 
-    expect(within(dialog()).getAllByRole('checkbox').map((one) => [one.closest('label')?.textContent, (one as HTMLInputElement).checked])).toEqual([
-      ['Plugin', false], ['Kind', true], ['State', true], ['Used by', true], ['Updated', false],
+    expect(
+      within(dialog())
+        .getAllByRole('checkbox')
+        .map((one) => [one.closest('label')?.textContent, (one as HTMLInputElement).checked]),
+    ).toEqual([
+      ['Plugin', false],
+      ['Kind', true],
+      ['State', true],
+      ['Used by', true],
+      ['Updated', false],
     ]);
     expect(within(dialog()).getByText('Required')).toBeInTheDocument();
     expect(within(dialog()).queryByText('Details')).toBeNull();
@@ -215,22 +267,34 @@ describe('the Columns command of the Credentials list', () => {
 });
 
 describe('the columns the host holds for the Credentials list', () => {
-  it('draws them from the first frame: a column that is off has no header and no cell, a plugin\'s mark is not drawn for a row, and its cell is not called', async () => {
+  it("draws them from the first frame: a column that is off has no header and no cell, a plugin's mark is not drawn for a row, and its cell is not called", async () => {
     await mount({ document: stored({ [CREDENTIALS]: CREDENTIAL_CHOICE }) });
 
     expect(headers()).toEqual(['Name', 'Kind', 'State', 'Used by', 'Details']);
     // The Plugin filter in the lane draws marks of its own: the rows of the table draw none.
-    expect(within(screen.getByRole('region', { name: 'Credentials' })).queryAllByText('Atlas Deploy')).toHaveLength(0);
-    expect(screen.getByRole('region', { name: 'Credentials' }).querySelectorAll('[data-cu-part="plugin-mark"]')).toHaveLength(0);
+    expect(
+      within(screen.getByRole('region', { name: 'Credentials' })).queryAllByText('Atlas Deploy'),
+    ).toHaveLength(0);
+    expect(
+      screen
+        .getByRole('region', { name: 'Credentials' })
+        .querySelectorAll('[data-cu-part="plugin-mark"]'),
+    ).toHaveLength(0);
     expect(held.cells.get('name')).toBeGreaterThan(0);
     expect(held.cells.get('plugin')).toBeUndefined();
     expect(held.cells.get('updated')).toBeUndefined();
     // The first table the list drew already held the person's choice: it was never drawn with the declared columns and then moved.
-    expect(firstTable()?.layout).toEqual({ order: ['name', 'plugin', 'kind', 'state', 'used', 'updated'], hidden: ['plugin', 'updated'] });
+    expect(firstTable()?.layout).toEqual({
+      order: ['name', 'plugin', 'kind', 'state', 'used', 'updated'],
+      hidden: ['plugin', 'updated'],
+    });
   });
 
   it('holds the list while the first read of the host is out, and draws the declared columns, with no way to change them, when it does not answer in FIRST_READ_MS: the answer, when it comes, is applied once', async () => {
-    const { backend } = await mount({ document: stored({ [CREDENTIALS]: CREDENTIAL_CHOICE }), answered: false });
+    const { backend } = await mount({
+      document: stored({ [CREDENTIALS]: CREDENTIAL_CHOICE }),
+      answered: false,
+    });
     expect(screen.queryByRole('region', { name: 'Credentials' })).toBeNull();
 
     await act(async () => {
@@ -256,7 +320,11 @@ describe('what a choice costs the Credentials list', () => {
 
     expect(commits).toEqual(['update']);
     expect(headers()).toEqual(['Name', 'Plugin', 'Kind', 'State', 'Used by', 'Details']);
-    expect(screen.getByRole('region', { name: 'Credentials' }).querySelectorAll('[data-cu-part="plugin-mark"]').length).toBeGreaterThan(0);
+    expect(
+      screen
+        .getByRole('region', { name: 'Credentials' })
+        .querySelectorAll('[data-cu-part="plugin-mark"]').length,
+    ).toBeGreaterThan(0);
   });
 
   it('is no row at all to give a column a width by the keys of its handle', async () => {
@@ -268,7 +336,9 @@ describe('what a choice costs the Credentials list', () => {
     const handle = handleOf('kind');
     handle.focus();
     act(() => {
-      handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+      handle.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }),
+      );
     });
 
     expect(lastTable()?.layout?.widths?.kind).toBeGreaterThan(92);
@@ -278,8 +348,10 @@ describe('what a choice costs the Credentials list', () => {
 });
 
 describe('the choices persist, each for the scope of its own list', () => {
-  it('writes the credentials\' choice once, under host:credentials, 300 ms after the last of a burst, and leaves every other list of the document as it was read', async () => {
-    const { backend } = await mount({ document: stored({ [CREDENTIALS]: CREDENTIAL_CHOICE, [CONNECTIONS]: CONNECTION_CHOICE }) });
+  it("writes the credentials' choice once, under host:credentials, 300 ms after the last of a burst, and leaves every other list of the document as it was read", async () => {
+    const { backend } = await mount({
+      document: stored({ [CREDENTIALS]: CREDENTIAL_CHOICE, [CONNECTIONS]: CONNECTION_CHOICE }),
+    });
     fireEvent.click(trigger());
     fireEvent.click(box('Plugin'));
     fireEvent.click(box('Kind'));
@@ -294,21 +366,43 @@ describe('the choices persist, each for the scope of its own list', () => {
       version: 1,
       lists: {
         [OTHER]: { columns: [{ id: 'condition' }, { id: 'target', hidden: true }] },
-        [CREDENTIALS]: { columns: [{ id: 'name' }, { id: 'plugin' }, { id: 'kind', hidden: true }, { id: 'state' }, { id: 'used' }, { id: 'updated', hidden: true }] },
+        [CREDENTIALS]: {
+          columns: [
+            { id: 'name' },
+            { id: 'plugin' },
+            { id: 'kind', hidden: true },
+            { id: 'state' },
+            { id: 'used' },
+            { id: 'updated', hidden: true },
+          ],
+        },
         [CONNECTIONS]: CONNECTION_CHOICE,
       },
     });
   });
 
-  it('keeps the connections\' list under host:connections: its own columns, its own Columns command, and a choice there leaves the credentials\' alone', async () => {
-    const { backend } = await mount({ document: stored({ [CREDENTIALS]: CREDENTIAL_CHOICE, [CONNECTIONS]: CONNECTION_CHOICE }) });
+  it("keeps the connections' list under host:connections: its own columns, its own Columns command, and a choice there leaves the credentials' alone", async () => {
+    const { backend } = await mount({
+      document: stored({ [CREDENTIALS]: CREDENTIAL_CHOICE, [CONNECTIONS]: CONNECTION_CHOICE }),
+    });
     await goTo('Connections');
 
     expect(screen.getByRole('region', { name: 'Connections' })).toBeInTheDocument();
     expect(headers()).toEqual(['Connection', 'Credential', 'State', 'Details']);
-    expect(lastTable()?.layout).toEqual({ order: ['name', 'slot', 'credential', 'state'], hidden: ['slot'] });
+    expect(lastTable()?.layout).toEqual({
+      order: ['name', 'slot', 'credential', 'state'],
+      hidden: ['slot'],
+    });
     fireEvent.click(trigger());
-    expect(within(dialog()).getAllByRole('checkbox').map((one) => [one.closest('label')?.textContent, (one as HTMLInputElement).checked])).toEqual([['Slot', false], ['Credential', true], ['State', true]]);
+    expect(
+      within(dialog())
+        .getAllByRole('checkbox')
+        .map((one) => [one.closest('label')?.textContent, (one as HTMLInputElement).checked]),
+    ).toEqual([
+      ['Slot', false],
+      ['Credential', true],
+      ['State', true],
+    ]);
     expect(within(dialog()).getByText('Required')).toBeInTheDocument();
 
     fireEvent.click(box('Slot'));
@@ -321,7 +415,9 @@ describe('the choices persist, each for the scope of its own list', () => {
       lists: {
         [OTHER]: { columns: [{ id: 'condition' }, { id: 'target', hidden: true }] },
         [CREDENTIALS]: CREDENTIAL_CHOICE,
-        [CONNECTIONS]: { columns: [{ id: 'name' }, { id: 'slot' }, { id: 'credential' }, { id: 'state' }] },
+        [CONNECTIONS]: {
+          columns: [{ id: 'name' }, { id: 'slot' }, { id: 'credential' }, { id: 'state' }],
+        },
       },
     });
 

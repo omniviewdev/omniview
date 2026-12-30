@@ -40,12 +40,20 @@
 
   .content {
     grid-column: 4;
+    /* Flex stretches the page to the space left after WebKit adds the vertical scrollbar. */
+    display: flex;
+    flex-direction: column;
     container: settings-content / inline-size;
     min-block-size: 0;
     min-inline-size: 0;
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+
+  /* A page that is kept out of sight with its draft. */
+  .content[hidden] {
+    display: none;
   }
 
   .content > .state {

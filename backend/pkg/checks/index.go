@@ -7,134 +7,10 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
-	"cel.dev/cel-go/cel"
-	celast "cel.dev/cel-go/common/ast"
-	"cel.dev/cel-go/common/operators"
-	"cel.dev/cel-go/common/types"
-
-	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog/celtypes"
+	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 )
-
-// anchor is a test of one fact that a predicate cannot pass without: one of the conjuncts of its top level. It is an equality
-// with a text, a membership in a list of texts, or the presence of the fact. A subject that fails an anchor is clear, and the
-// engine says so without running CEL: the prefilter. The status logic is what it is for: statusRole in ["error", "attention"]
-// is false for nearly every object, and costs a lookup and a comparison instead of a run of the program.
-type anchor struct {
-	fact string
-	// values are the texts the fact may have. They are empty for a test of presence.
-	values []string
-}
-
-// anchorsOf finds the anchors of a predicate. The tests that it reads are the ones that hold for every subject whose facts it
-// could answer for: a fact that is a text is compared with the texts, and a fact of another kind, or one that is absent where
-// a comparison reads it, is left to CEL, which gives the result (and, for the absent fact, may be unknown).
-func anchorsOf(ast *cel.Ast) []anchor {
-	var anchors []anchor
-	collectAnchors(ast.NativeRep().Expr(), &anchors)
-	return anchors
-}
-
-// collectAnchors adds the anchors of an expression to the list: the conjuncts of its top level that are tests of one fact.
-func collectAnchors(expr celast.Expr, anchors *[]anchor) {
-	if expr.Kind() == celast.SelectKind {
-		if selected := expr.AsSelect(); selected.IsTestOnly() && isFacts(selected.Operand()) {
-			*anchors = append(*anchors, anchor{fact: selected.FieldName(), values: nil})
-		}
-		return
-	}
-	if expr.Kind() != celast.CallKind {
-		return
-	}
-	call := expr.AsCall()
-	args := call.Args()
-	if call.FunctionName() == operators.LogicalAnd {
-		for _, arg := range args {
-			collectAnchors(arg, anchors)
-		}
-		return
-	}
-	if len(args) != binaryOperands {
-		return
-	}
-	var found anchor
-	var ok bool
-	switch call.FunctionName() {
-	case operators.Equals:
-		if found, ok = equalityAnchor(args[0], args[1]); !ok {
-			found, ok = equalityAnchor(args[1], args[0])
-		}
-	case operators.In:
-		found, ok = membershipAnchor(args[0], args[1])
-	}
-	if ok {
-		*anchors = append(*anchors, found)
-	}
-}
-
-// isFacts reports whether an expression is self.facts.
-func isFacts(expr celast.Expr) bool {
-	if expr.Kind() != celast.SelectKind {
-		return false
-	}
-	selected := expr.AsSelect()
-	operand := selected.Operand()
-	return selected.FieldName() == factsField && operand.Kind() == celast.IdentKind && operand.AsIdent() == selfVar
-}
-
-// factOf returns the name of the fact an expression reads by a literal name: self.facts.name or self.facts["name"].
-func factOf(expr celast.Expr) (string, bool) {
-	if expr.Kind() == celast.SelectKind {
-		if selected := expr.AsSelect(); !selected.IsTestOnly() && isFacts(selected.Operand()) {
-			return selected.FieldName(), true
-		}
-		return "", false
-	}
-	if expr.Kind() != celast.CallKind {
-		return "", false
-	}
-	call := expr.AsCall()
-	if args := call.Args(); call.FunctionName() == operators.Index && len(args) == binaryOperands && isFacts(args[0]) {
-		return textOf(args[1])
-	}
-	return "", false
-}
-
-// textOf returns the text of a literal that is a text.
-func textOf(expr celast.Expr) (string, bool) {
-	if expr.Kind() != celast.LiteralKind {
-		return "", false
-	}
-	text, ok := expr.AsLiteral().(types.String)
-	return string(text), ok
-}
-
-// equalityAnchor reads fact == "text".
-func equalityAnchor(fact, literal celast.Expr) (anchor, bool) {
-	name, ok := factOf(fact)
-	if !ok {
-		return anchor{fact: "", values: nil}, false
-	}
-	text, ok := textOf(literal)
-	return anchor{fact: name, values: []string{text}}, ok
-}
-
-// membershipAnchor reads fact in ["text", ...].
-func membershipAnchor(fact, list celast.Expr) (anchor, bool) {
-	name, ok := factOf(fact)
-	if !ok || list.Kind() != celast.ListKind {
-		return anchor{fact: "", values: nil}, false
-	}
-	var values []string
-	for _, element := range list.AsList().Elements() {
-		text, isText := textOf(element)
-		if !isText {
-			return anchor{fact: "", values: nil}, false
-		}
-		values = append(values, text)
-	}
-	return anchor{fact: name, values: values}, len(values) > 0
-}
 
 // digest stands for the key of an object in the table of its type: 128 bits from two hashes with seeds of their own, so
 // that two keys share one only by a chance that is not worth guarding against. The table keeps this and not the key,
@@ -172,7 +48,7 @@ type entry struct {
 type need uint8
 
 const (
-	// needFacts says the facts changed: the checks that read facts judge the object again.
+	// needFacts says the facts changed: the checks that read facts or declare a binding judge the object again.
 	needFacts need = 1 << iota
 	// needBody says the body changed: the checks that need the body do.
 	needBody
@@ -182,7 +58,7 @@ const (
 
 // includes reports whether the run judges an object with this need.
 func (n need) includes(run *checkRun) bool {
-	return n&needEvery != 0 || (n&needFacts != 0 && run.facts) || (n&needBody != 0 && run.c.needsBody)
+	return n&needEvery != 0 || (n&needFacts != 0 && (run.facts || run.binds)) || (n&needBody != 0 && run.c.NeedsBody())
 }
 
 // judges reports whether the run judges an object that a change was last judged for in epoch seen: the change asks for it, or
@@ -195,14 +71,19 @@ func (n need) judges(run *checkRun, seen uint32) bool {
 // checkRun is a check as it runs on one connection: the check, the values of its parameters and the severity its findings
 // have there. A change of any of them is a new run, and the run that was is retired.
 type checkRun struct {
-	c *compiled
+	c *eval.Check
 	// overrides are the values that a person gave the parameters, from which params are bound.
 	overrides map[string]json.RawMessage
-	params    map[string]any
+	params    eval.Params
 	fc        FindingCheck
-	// facts says the check reads at least one fact. A check that reads none and not the body gives the same result for
-	// every object whatever changes about it, so it is judged when the object is new and when it is scanned.
+	// each says the check judges the elements of a list.
+	each bool
+	// facts says the check reads at least one fact. A check that reads none, not the body and no binding gives the same
+	// result for every object whatever changes about it, so it is judged when the object is new and when it is scanned.
 	facts bool
+	// binds says the check declares a binding, whose answer is of the object as it is: a new version of it, which may be
+	// another object under the key, is judged again although the check reads no fact.
+	binds bool
 	// retired says the run was replaced or turned off: a pass that holds it stops using it.
 	retired atomic.Bool
 	// quarantined says the check does not run on the connection: it broke a budget.
@@ -211,14 +92,29 @@ type checkRun struct {
 	since atomic.Uint32
 }
 
-func newCheckRun(c *compiled, overrides map[string]json.RawMessage, params map[string]any, fc FindingCheck) *checkRun {
+func newCheckRun(c *eval.Check, overrides map[string]json.RawMessage, params eval.Params, fc FindingCheck) *checkRun {
 	run := new(checkRun)
 	run.c = c
 	run.overrides = overrides
 	run.params = params
 	run.fc = fc
-	run.facts = len(c.reads) > 0
+	run.facts = len(c.Facts()) > 0
+	run.binds = len(c.Data().Bind) > 0
+	run.each = c.Data().Each != nil
 	return run
+}
+
+// names says whether the target of the check is the type itself and no pattern: only then does it judge an object of the
+// type that is sensitive.
+func (r *checkRun) names(typ string) bool { return r.c.Data().Target.Type == typ }
+
+// refusedBy reports whether the declared facts of a type refuse the check, which then judges none of its objects.
+func (r *checkRun) refusedBy(facts *eval.Facts) bool {
+	if facts == nil {
+		return false
+	}
+	program, _ := r.c.Program(eval.Env{Facts: facts, Body: nil})
+	return program == nil
 }
 
 // same reports whether two runs are the one run: the same check, parameters and severity.
@@ -240,15 +136,32 @@ type typeState struct {
 	listed bool
 	// relisting says the source lost its place and the next Snapshot is the full pass that confirms the findings.
 	relisting bool
-	// env is the CEL declarations of the bodies of the type, and envErr says why there are none. envRead says they were asked
+	// lent are the content keys of the lent facts that programs were compiled over for the type.
+	lent []string
+	// heldUntil is set where the machine slept: what the table holds is from before, and no check judges its age until a list of the type comes, or, while the source
+	// does not say that it lost its place, until this time (see Engine.sleptThrough). listedAt is when the latest list came.
+	heldUntil, listedAt time.Time
+	// env is what the CEL declarations of the type are made of, and envErr says why there is none. envRead says it was asked
 	// for.
-	env     *celtypes.Environment
+	env     eval.Env
 	envErr  error
 	envRead bool
 
-	// pending holds the checks that wait for a scan of the type, and scanning says a goroutine will make it. The
+	// declared and sensitive are what Reads says of the type without waiting for a turn: the facts of env, and whether an
+	// object of the type that was judged or listed may hold secrets. told says the port of the bindings has heard of the
+	// type as it is (see Engine.announce).
+	declared  atomic.Pointer[eval.Facts]
+	sensitive atomic.Bool
+	told      atomic.Bool
+
+	// detached says the engine no longer holds this state of the type: it was withdrawn, or no check targets it. A pass
+	// that still holds it judges and records nothing more of it. A withdrawal sets it while no turn is under way.
+	detached atomic.Bool
+
+	// pending holds the checks that wait for a scan of the type, and scanning says a goroutine will make it. A check maps
+	// to true when it waits only because it joined the type: what it has judged since then it does not judge again. The
 	// connection's lock guards both.
-	pending  map[string]struct{}
+	pending  map[string]bool
 	scanning bool
 }
 
@@ -256,7 +169,7 @@ func newTypeState(typ string) *typeState {
 	ts := new(typeState)
 	ts.typ = typ
 	ts.table = make(map[digest]entry)
-	ts.pending = make(map[string]struct{})
+	ts.pending = make(map[string]bool)
 	return ts
 }
 
@@ -264,11 +177,13 @@ func newTypeState(typ string) *typeState {
 type connState struct {
 	conn Connection
 	// mu guards what follows. It is held only to read or change it.
-	mu       sync.Mutex
-	runs     map[string]*checkRun
-	byType   map[string][]*checkRun
-	types    map[string]*typeState
-	patterns []string
+	mu     sync.Mutex
+	runs   map[string]*checkRun
+	byType map[string][]*checkRun
+	types  map[string]*typeState
+	wants  []Want
+	// lender says which runs may read a type, and is nil where every run reads every type.
+	lender Lender
 	// epoch counts the times a run was made or asked to judge every object again.
 	epoch uint32
 	feed  *feed
@@ -315,7 +230,7 @@ func (c *connState) runsAt(typ string) ([]*checkRun, uint32) {
 	}
 	var runs []*checkRun
 	for _, id := range slices.Sorted(maps.Keys(c.runs)) {
-		if run := c.runs[id]; run.c.matches(c.conn.Provider, typ) {
+		if run := c.runs[id]; c.judges(run, typ) {
 			runs = append(runs, run)
 		}
 	}
@@ -332,6 +247,26 @@ func (c *connState) rejudge(runs ...*checkRun) {
 	for _, run := range runs {
 		run.since.Store(c.epoch)
 	}
+}
+
+// detach lets go of the state of a type: what waits for a scan of it is thrown away, and what still holds it judges
+// nothing more of it.
+func (c *connState) detach(ts *typeState) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ts.detached.Store(true)
+	clear(ts.pending)
+	delete(c.types, ts.typ)
+}
+
+// judges says whether a run judges the objects of a type: its check targets it and, where the check is of another plugin
+// than the connection's, it runs on what is lent.
+func (c *connState) judges(run *checkRun, typ string) bool {
+	if !run.c.Matches(c.conn.Provider, typ) {
+		return false
+	}
+	_, runs := c.loanOf(run, typ)
+	return runs
 }
 
 // typeState returns the state of a type, making it if there is none and create is set.
@@ -357,6 +292,19 @@ func (c *connState) typeStates() []*typeState {
 	return states
 }
 
+// runsOf returns the runs of the connection whose check belongs to a plugin, or to user, ordered by check id.
+func (c *connState) runsOf(plugin string) []*checkRun {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var runs []*checkRun
+	for _, id := range slices.Sorted(maps.Keys(c.runs)) {
+		if run := c.runs[id]; run.fc.Plugin == plugin {
+			runs = append(runs, run)
+		}
+	}
+	return runs
+}
+
 // run returns the run of a check on the connection, or nil.
 func (c *connState) run(checkID string) *checkRun {
 	c.mu.Lock()
@@ -364,15 +312,11 @@ func (c *connState) run(checkID string) *checkRun {
 	return c.runs[checkID]
 }
 
-// sameEnvironment reports whether two schema environments declare the same body.
-func sameEnvironment(a *celtypes.Environment, aErr error, b *celtypes.Environment, bErr error) bool {
-	return envKey(a) == envKey(b) && (aErr == nil) == (bErr == nil)
-}
-
-// envKey is the content key of an environment, and the empty text for none.
-func envKey(env *celtypes.Environment) string {
-	if env == nil {
-		return ""
+// envKeys are the content keys of the facts and of the body of an environment, each the empty text for none.
+func envKeys(env eval.Env) (string, string) {
+	body := ""
+	if env.Body != nil {
+		body = env.Body.ContentKey
 	}
-	return env.ContentKey
+	return env.Facts.ContentKey(), body
 }

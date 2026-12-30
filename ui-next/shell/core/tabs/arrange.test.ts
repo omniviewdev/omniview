@@ -6,7 +6,7 @@ import { boot, cloudPage, doneId, hostPage, stackPage, tabOf, type Harness } fro
 // Ported from the design lab's harness (tests/shell-model-harness/R2Store/unit.cjs).
 
 const sound = (h: Harness) => {
-  expect(checkInvariants(h.state())).toEqual([]); 
+  expect(checkInvariants(h.state())).toEqual([]);
 };
 
 const tab = tabOf;
@@ -21,53 +21,52 @@ describe('pin and reorder (ch16 S38, S45)', () => {
     expect(h.ids()).toEqual([b, home, a, c]);
     expect(h.store.pin(b, true)).toEqual({ status: 'noop' });
     h.store.pin(c, true);
-    expect(flags(h)).toEqual([[b, true], [c, true], [home, false], [a, false]]);
+    expect(flags(h)).toEqual([
+      [b, true],
+      [c, true],
+      [home, false],
+      [a, false],
+    ]);
 
     // Drag a pinned tab past the boundary: it unpins.
     expect(h.store.reorder(b, 3, { pinned: false })).toMatchObject({ status: 'done' });
-    expect(flags(h)).toEqual([[c, true], [home, false], [a, false], [b, false]]);
+    expect(flags(h)).toEqual([
+      [c, true],
+      [home, false],
+      [a, false],
+      [b, false],
+    ]);
 
     // Drag an unpinned tab into the pinned zone: it pins.
     expect(h.store.reorder(a, 0)).toMatchObject({ status: 'done' });
-    expect(flags(h)).toEqual([[a, true], [c, true], [home, false], [b, false]]);
+    expect(flags(h)).toEqual([
+      [a, true],
+      [c, true],
+      [home, false],
+      [b, false],
+    ]);
 
     // The flag cannot contradict the zone: a pinned tab dropped past it lands at its end.
     h.store.reorder(a, 3, { pinned: true });
-    expect(flags(h)).toEqual([[c, true], [a, true], [home, false], [b, false]]);
+    expect(flags(h)).toEqual([
+      [c, true],
+      [a, true],
+      [home, false],
+      [b, false],
+    ]);
     expect(h.store.reorder(c, 0)).toEqual({ status: 'noop' });
     expect(h.store.reorder('nope', 0)).toMatchObject({ status: 'refused', reason: 'missing' });
     expect(h.store.reorder(b, Number.NaN)).toMatchObject({ status: 'refused', reason: 'invalid' });
 
     // Unpinning puts the tab in the first slot of the unpinned zone.
     h.store.pin(c, false);
-    expect(flags(h)).toEqual([[a, true], [c, false], [home, false], [b, false]]);
+    expect(flags(h)).toEqual([
+      [a, true],
+      [c, false],
+      [home, false],
+      [b, false],
+    ]);
     sound(h);
-  });
-
-  it('makes a preview permanent when it is pinned or moved', () => {
-    const h = boot({ home: false });
-    const a = h.open(cloudPage('instances'));
-    const p = h.open(stackPage('services'), { source: 'search' });
-    expect(tab(h, p).flags.preview).toBe(true);
-    h.store.reorder(p, 0);
-    expect(h.ids()).toEqual([p, a]);
-    expect(tab(h, p).flags).toMatchObject({ preview: false, pinned: false });
-
-    const q = h.open(hostPage('plugins'), { source: 'search' });
-    expect(tab(h, q).flags.preview).toBe(true);
-    h.store.pin(q);
-    expect(tab(h, q).flags).toMatchObject({ preview: false, pinned: true });
-    sound(h);
-  });
-
-  it('keeps a preview until keep, and keep on any other tab changes nothing', () => {
-    const h = boot({ home: false });
-    const a = h.open(cloudPage('instances'));
-    const p = h.open(stackPage('services'), { source: 'search' });
-    expect(h.store.keep(a)).toEqual({ status: 'noop' });
-    expect(h.store.keep(p)).toMatchObject({ status: 'done', id: p });
-    expect(tab(h, p).flags.preview).toBe(false);
-    expect(h.store.keep('nope')).toMatchObject({ status: 'refused', reason: 'missing' });
   });
 });
 
@@ -119,7 +118,11 @@ describe('showing a tab (ch16 S29, S47, S48)', () => {
     const h = boot();
     const home = h.current();
     const a = h.open(cloudPage('instances'));
-    const state = { filter: 'web', n: 3, scroll: { top: 333, left: 7, nested: [{ key: 'table', top: 55, left: 1 }] } };
+    const state = {
+      filter: 'web',
+      n: 3,
+      scroll: { top: 333, left: 7, nested: [{ key: 'table', top: 55, left: 1 }] },
+    };
     expect(h.store.setPageState(a, state)).toBe(true);
     h.store.activate(home);
     h.store.setPageState(home, { other: true });
@@ -140,10 +143,25 @@ describe('showing a tab (ch16 S29, S47, S48)', () => {
     const a = h.open(cloudPage('instances'));
     const cycle: { a: number; self?: unknown } = { a: 1 };
     cycle.self = cycle;
-    h.store.setPageState(a, { fn() {
-      return 1; 
-    }, set: new Set([1, 2]), map: new Map([['k', 1]]), when: new Date(0), cycle, nan: Number.NaN, ok: 'yes' });
-    expect(tab(h, a).pageState).toEqual({ set: [1, 2], map: { k: 1 }, when: '1970-01-01T00:00:00.000Z', cycle: { a: 1 }, nan: null, ok: 'yes' });
+    h.store.setPageState(a, {
+      fn() {
+        return 1;
+      },
+      set: new Set([1, 2]),
+      map: new Map([['k', 1]]),
+      when: new Date(0),
+      cycle,
+      nan: Number.NaN,
+      ok: 'yes',
+    });
+    expect(tab(h, a).pageState).toEqual({
+      set: [1, 2],
+      map: { k: 1 },
+      when: '1970-01-01T00:00:00.000Z',
+      cycle: { a: 1 },
+      nan: null,
+      ok: 'yes',
+    });
     h.store.activate(h.ids()[0] ?? a);
     sound(h);
   });

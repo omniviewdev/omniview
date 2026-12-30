@@ -56,6 +56,15 @@
     line-height: var(--ov-lh-20);
   }
 
+  /* The word of its environment goes to a line of its own before the name is cut. */
+  .who {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-6);
+    min-inline-size: 0;
+  }
+
   .name {
     margin: 0;
     overflow: hidden;

@@ -30,6 +30,36 @@
     --_time: 120px;
   }
 
+  /* ---- an excerpt (`excerpt`): the last lines of a log inside another page. It is as high as its lines, up to `--_most` rows, and the heads of its columns are for a screen reader alone. ---- */
+  .root[data-ov-excerpt='true'] {
+    height: auto;
+  }
+
+  .root[data-ov-excerpt='true'] .main {
+    flex-basis: auto;
+  }
+
+  .root[data-ov-excerpt='true'] .list {
+    flex: 0 1 auto;
+    max-height: calc(var(--_most, 12) * var(--_row));
+  }
+
+  .root[data-ov-excerpt='true'] .header {
+    height: 0;
+    border-bottom: 0;
+    overflow: hidden;
+  }
+
+  .root[data-ov-excerpt='true'] .overlay {
+    position: static;
+    margin: 0;
+    padding: 0;
+  }
+
+  .root[data-ov-excerpt='true'] .empty {
+    padding-block: var(--ov-spacing-12);
+  }
+
   /* ---- the filter row: a find bar and the level filter, one 38 px line with the border (28 px controls, 5 px above and below) ---- */
   .filters {
     display: flex;
@@ -46,6 +76,11 @@
     border-bottom: 1px solid var(--ov-border-subtle);
   }
 
+  /* The strip of sources takes the room the row leaves. Where that is less than the words of its button need ("20 of 340 sources"), it goes to a line of its own, where it has all of it. */
+  .filters > [data-ov-part='source-chips'] {
+    min-width: 160px;
+  }
+
   /* One group of 4 px gaps: the field, Match case, Use regular expression, Previous match, Next match (design 16 FBR1). The count is inside the field. */
   .find {
     display: flex;
@@ -59,6 +94,8 @@
     display: flex;
     flex: 0 1 280px;
     min-width: 200px;
+    /* WebKit sizes the group around the field by what the input would take with its count and hint lanes, wider than the basis: the group then keeps 80 px it draws nothing in. */
+    max-width: 280px;
   }
 
   /* ---- the level quick filter: a segmented radio group (the mock's `.seg`) ---- */
@@ -82,7 +119,7 @@
     min-height: var(--ov-control-height);
     margin: 0;
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
-    border: 1px solid var(--ov-border-control);
+    border: 1px solid var(--ov-border-rest);
     border-radius: 0;
     background-color: transparent;
     color: var(--ov-fg);
@@ -94,7 +131,7 @@
     letter-spacing: normal;
     line-height: var(--ov-lh-16);
     white-space: nowrap;
-    cursor: pointer;
+    cursor: default;
   }
 
   .seg > button + button {
@@ -116,7 +153,8 @@
     background-color: var(--ov-hover-row);
   }
 
-  .seg > button[aria-checked='true'] {
+  .seg > button[aria-checked='true'],
+  .seg > button[aria-pressed='true'] {
     z-index: 1;
     border-color: var(--ov-segment-border);
     background-color: var(--ov-segment-bg);
@@ -144,10 +182,11 @@
   }
 
   /* ---- the list: the one scroller, and the one tab stop (arrows, Page, Home, End) ---- */
+  /* It starts from nothing and not from its lines: 100,000 of them are 2.4 million px, of which WebKit rounds a part away as it shares out the height, and the list lost its last line for a frame, several times a second. */
   .main {
     position: relative;
     display: flex;
-    flex: 1 1 auto;
+    flex: 1 1 0;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
@@ -160,13 +199,11 @@
     isolation: isolate;
     min-width: 0;
     min-height: 0;
-    overflow: auto;
+    /* The lane of the horizontal scrollbar is always there: the mounted rows say how wide the content is, so a long line would otherwise take 8 px from the rows as it enters the window and give them back
+       as it leaves, and a followed log would move with it. A list that wraps has none (below). */
+    overflow-x: scroll;
+    overflow-y: auto;
     overscroll-behavior: contain;
-  }
-
-  .list:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
   }
 
   /* The content is as wide as the viewport, or as the widest mounted row when a line does not fit: a long line scrolls sideways. */
@@ -185,7 +222,7 @@
     align-items: center;
     height: var(--ov-table-header-height);
     border-bottom: 1px solid var(--ov-border-subtle);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
     color: var(--ov-fg-muted);
   }
 
@@ -213,13 +250,23 @@
     background-color: var(--ov-hover-row);
   }
 
-  /* A warning and an error mark the start of their row with a 2 px edge, as the mock's first cell does. */
+  /* A warning and an error mark the start of their row with a 2 px edge, as the mock's first cell does. A fatal line stands over an error: a 4 px edge in the same red and the error tint across the whole row.
+     The tint is a fill, so a hover is layered over it as a gradient (as a chip's is) and a selection, which comes after, replaces it. */
   .row[data-ov-level='warn'] {
     box-shadow: inset 2px 0 0 var(--ov-warning-fg);
   }
 
   .row[data-ov-level='error'] {
     box-shadow: inset 2px 0 0 var(--ov-error-fg);
+  }
+
+  .row[data-ov-level='fatal'] {
+    background-color: var(--ov-error-bg);
+    box-shadow: inset 4px 0 0 var(--ov-error-fg);
+  }
+
+  .row[data-ov-level='fatal']:not([aria-selected='true']):hover {
+    background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
   }
 
   .row[aria-selected='true'] {
@@ -232,7 +279,10 @@
   }
 
   .row[data-ov-current='true'] {
-    box-shadow: inset 2px 0 0 var(--ov-accent), inset 0 1px 0 var(--ov-accent), inset 0 -1px 0 var(--ov-accent);
+    box-shadow:
+      inset 2px 0 0 var(--ov-accent),
+      inset 0 1px 0 var(--ov-accent),
+      inset 0 -1px 0 var(--ov-accent);
   }
 
   .time,
@@ -264,6 +314,33 @@
 
   .level > svg {
     color: var(--ov-icon);
+  }
+
+  /* Each level says itself in its own colour as well as its own glyph and word (`SEVERITY_PRESENTATION` names the inks). Info, warning and error draw the status glyphs, which carry their colours; the other three are drawn in the ink of
+     their level: trace the faintest, in the colour of secondary text; debug a cool teal on a muted word; fatal the error red, the word in bold. */
+  .row[data-ov-level='trace'] .level {
+    color: var(--ov-fg-secondary);
+  }
+
+  .row[data-ov-level='trace'] .level > svg {
+    color: var(--ov-fg-secondary);
+  }
+
+  .row[data-ov-level='debug'] .level {
+    color: var(--ov-fg-muted);
+  }
+
+  .row[data-ov-level='debug'] .level > svg {
+    color: var(--ov-data-cyan);
+  }
+
+  .row[data-ov-level='fatal'] .level {
+    color: var(--ov-error-fg);
+    font-weight: 600;
+  }
+
+  .row[data-ov-level='fatal'] .level > svg {
+    color: var(--ov-error-fg);
   }
 
   /* The Source column of a log that follows more than one source (the mock's `.plog__table th:nth-child(3), td:nth-child(3) { width: 168px }`, shell-panel.css 103), between the level and the
@@ -346,6 +423,11 @@
     line-height: var(--ov-lh-18);
     tab-size: 4;
     white-space: pre;
+  }
+
+  /* The other fields of a line that is JSON, after its message. */
+  .fields {
+    color: var(--ov-fg-muted);
   }
 
   .head {
@@ -475,6 +557,8 @@
     position: absolute;
     inset-block: var(--ov-table-header-height) 0;
     inset-inline: 0;
+    margin: calc(-1 * var(--ov-spacing-4));
+    padding: var(--ov-spacing-4);
     overflow: auto;
     pointer-events: none;
   }
@@ -598,11 +682,252 @@
     text-overflow: ellipsis;
   }
 
+  /* What the sources say comes after the numbers and takes the room they leave, so that they stand where they stood when it comes and goes. */
+  .stat:has(+ .unread) {
+    flex: 0 1 auto;
+  }
+
+  .unread {
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ov-fg);
+    text-overflow: ellipsis;
+  }
+
+  .heard {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the visually hidden box takes its own pixel back (the mock's rule) */
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
   .actions {
     display: inline-flex;
     flex: 0 0 auto;
     align-items: center;
     gap: var(--ov-spacing-8);
+  }
+
+  /* The strip is at the foot of the view, 2 px under its buttons: their ring is inside them. */
+  .actions > button:focus-visible {
+    outline-offset: -2px;
+  }
+
+  /* ---- one row (`oneRow`): what the view says besides its lines is one line of 36 px, and the lines have the rest ---- */
+  .root[data-ov-one-row] {
+    position: relative;
+  }
+
+  .root[data-ov-one-row] .filters {
+    flex-wrap: nowrap;
+    gap: var(--ov-spacing-8);
+    height: 36px;
+    min-height: 36px;
+    padding-block: 0;
+    padding-inline: var(--ov-spacing-12) var(--ov-spacing-8);
+  }
+
+  .root[data-ov-one-row] .filters[data-ov-tone='warning'] {
+    background-color: var(--ov-warning-bg);
+  }
+
+  /* Nothing in the row shrinks below what it needs: what does not fit gives way in steps (`LogView.tsx`). */
+  .root[data-ov-one-row] .filters > * {
+    flex-shrink: 0;
+  }
+
+  .root[data-ov-one-row] .find {
+    flex: 0 1 auto;
+    min-width: 228px;
+  }
+
+  /* With the buttons of the previous and the next match beside the field. */
+  .root[data-ov-one-row] .find:has(> :nth-child(2)) {
+    min-width: 300px;
+  }
+
+  .root[data-ov-one-row] .find > :nth-child(2) {
+    flex-shrink: 0;
+  }
+
+  .root[data-ov-one-row] .field {
+    width: 300px;
+    min-width: 228px;
+    flex-basis: 300px;
+    max-width: none;
+  }
+
+  .root:is([data-ov-room='menus'], [data-ov-room='tight']) :is(.find, .field) {
+    min-width: 204px;
+  }
+
+  .root[data-ov-one-row] .filters > [data-ov-part='source-chips'],
+  .root[data-ov-one-row] .sourcesRoom {
+    /* "3 of 3 sources", whole. */
+    min-width: calc(152px * var(--ov-text-scale));
+  }
+
+  .sourcesRoom {
+    flex: 1 1 0;
+  }
+
+  .root:is([data-ov-room='tight'], [data-ov-room='least'])
+    .filters
+    > :is([data-ov-part='source-chips'], .sourcesRoom) {
+    min-width: 88px;
+  }
+
+  .root[data-ov-one-row] .filters[data-ov-search-glyph]:not([data-ov-seeking]) > .find {
+    display: none;
+  }
+
+  /* The search that was opened has the row, and the steps beside it. */
+  .root[data-ov-one-row] .filters[data-ov-seeking] > :not(.find) {
+    display: none;
+  }
+
+  .root[data-ov-one-row] .filters[data-ov-seeking] .field {
+    min-width: 0;
+  }
+
+  /* The least: the way to the sources is as wide as how many there are. */
+  .root:is([data-ov-room='last'], [data-ov-room='bare']) .filters {
+    gap: var(--ov-spacing-6);
+    padding-inline: var(--ov-spacing-8) var(--ov-spacing-4);
+  }
+
+  .root:is([data-ov-room='last'], [data-ov-room='bare']) .filters > [data-ov-part='source-chips'] {
+    flex: 1 0 72px;
+    min-width: 72px;
+    max-width: calc(152px * var(--ov-text-scale));
+  }
+
+  /* What is not as usual, in words: a line for each. The menu at the end of the row changes it. */
+  .set {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    max-width: calc(118px * var(--ov-text-scale));
+    color: var(--ov-fg);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+  }
+
+  .set > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .levelMenu {
+    display: inline-flex;
+    flex: 0 0 auto;
+  }
+
+  /* A glyph has no word to say that some lines are held back. */
+  .levelMenu[data-ov-set] > button {
+    color: var(--ov-accent);
+  }
+
+  .end {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    margin-inline-start: auto;
+  }
+
+  .root[data-ov-one-row] .header {
+    height: 0;
+    border-bottom: 0;
+    overflow: hidden;
+  }
+
+  .root[data-ov-one-row] .overlay {
+    inset-block-start: 0;
+  }
+
+  /* Whole lines only: what is left of the height is under the last one, so that the first is not cut while the list stands at its end. The 8 px are the lane of the scrollbar that is always there. */
+  .root[data-ov-one-row] .list:not([data-ov-wrap='true']) {
+    flex: 0 1 auto;
+    height: calc(round(down, 100% - 8px, var(--_row)) + 8px);
+  }
+
+  /* What must not be missed stands over the end of the last line: it comes and goes, and moves nothing. */
+  .float {
+    position: absolute;
+    z-index: 2;
+    inset-block-end: var(--ov-spacing-12);
+    inset-inline-end: var(--ov-spacing-16);
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    box-sizing: border-box;
+    max-width: calc(100% - 2 * var(--ov-spacing-16));
+    min-height: 32px;
+    padding: var(--ov-spacing-4) var(--ov-spacing-4) var(--ov-spacing-4) var(--ov-spacing-12);
+    border: 1px solid var(--ov-border-popup);
+    border-radius: var(--ov-radius-popup);
+    background-color: var(--ov-surface-sheet-raised-cover);
+    box-shadow: var(--ov-shadow-popup);
+    color: var(--ov-fg);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+  }
+
+  /* Nothing to say: the live regions stay, and nothing is drawn. */
+  .float:not([data-ov-shown]) {
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    clip-path: inset(50%);
+  }
+
+  .float .note,
+  .float .unread {
+    flex: 0 1 auto;
+    max-width: none;
+    padding-inline-end: var(--ov-spacing-8);
+  }
+
+  .behind {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The numbers where the host draws them: each in a box of its own, as wide as what it says most of the time, so that a count that grows does not move the rate. */
+  .numbers {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-12);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* A longer count takes its own room and never that of the next. */
+  .numbers > span {
+    flex: 0 0 auto;
+  }
+
+  .numbers > span:nth-child(1) {
+    min-width: 76px;
+  }
+
+  .numbers > span:nth-child(2) {
+    min-width: 84px;
+  }
+
+  .numbers > span:nth-child(3) {
+    min-width: 56px;
   }
 
   /* The probe the view reads the row height from: the height a row has at this density and text size, never a guess (the table does the same). */

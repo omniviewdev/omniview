@@ -286,7 +286,7 @@ func TestWorkspaceSavedLaunchFlagsIncludeFollowAndExplicitFalse(t *testing.T) {
 		t.Fatal(err)
 	}
 	saved := devworkspace.LaunchOptions{
-		Mode: "native", MCP: true, Watch: true, LiveFrontend: true,
+		Mode: "native", MCP: true, Watch: true, LiveFrontend: true, IsolatedPluginHome: true,
 		Timeout: 7 * time.Minute,
 	}
 	if err = devsession.WritePrivateJSON(filepath.Join(directory, "launch.json"), saved); err != nil {

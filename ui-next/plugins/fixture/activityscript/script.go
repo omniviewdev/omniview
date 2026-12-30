@@ -1,4 +1,4 @@
-// Package activityscript is the part of the seam's fixture processes that reports real activity on command: a plugin process that tells the host about tasks with progress and about alerts, through the plugin SDK's
+// Package activityscript is the part of the seam's fixture processes that reports real activity on command: a plugin process that tells the host about tasks with progress, about alerts and with messages, through the plugin SDK's
 // reporter, when (and only when) the check writes a line for it, so that the check can prove the window's Operations and Problems tools end to end against the real host and a real plugin process, not against a mock.
 //
 // The check appends lines to the file `activity-script` in the plugin's own directory (next to bin/), one command per line, fields separated by single spaces; the last field of a command is the rest of the line. Every line
@@ -10,6 +10,7 @@
 //	alert fire <key> <severity> <title...>           an alert for the key: <severity> is info, warning or error
 //	alert fire <key> <severity> connection=<id> <title...>   the same, for the connection <id>
 //	alert resolve <key>                              the alert for the key is resolved
+//	message tell <severity> <title...>[ | <details...>]  a message: <severity> is info, success, warning or error
 //
 // What came of each line is appended to `activity-script.log` in the same directory, one line each: `ok <n> <the command line>` or `error <n> <the error text>`, with n the 1-based number of the line in the script. The check
 // waits for that line to know the host has the fact, instead of waiting for a time.
@@ -57,6 +58,7 @@ type Reporter interface {
 	FinishTask(context.Context, activity.FinishTaskRequest) (activity.Record, error)
 	UpsertAlert(context.Context, activity.AlertRequest) (activity.Record, error)
 	ResolveAlert(context.Context, activity.ResolveAlertRequest) (activity.Record, error)
+	PublishMessage(context.Context, activity.Spec) (activity.Record, error)
 }
 
 // Clock is the time of the runner: the wall clock, and in a test a clock that moves when the test says so.
@@ -77,6 +79,7 @@ const (
 	kindTaskFinish
 	kindAlertFire
 	kindAlertResolve
+	kindMessageTell
 )
 
 // command is one line of the script, parsed.
@@ -121,6 +124,8 @@ func parse(line string) (command, error) {
 		err = parseFire(&c, rest)
 	case "alert resolve":
 		err = parseResolve(&c, rest)
+	case "message tell":
+		err = parseTell(&c, rest)
 	default:
 		err = errors.New("unknown command")
 	}
@@ -129,6 +134,26 @@ func parse(line string) (command, error) {
 	}
 
 	return c, nil
+}
+
+// parseTell reads `<severity> <title...>[ | <details...>]`.
+func parseTell(c *command, rest string) error {
+	severity, said, _ := strings.Cut(rest, " ")
+	switch severity {
+	case "info", "success", "warning", "error":
+	default:
+		return errors.New("the severity must be info, success, warning or error")
+	}
+	title, details, _ := strings.Cut(said, " | ")
+	if err := checkText("title", title, maxTitle, true); err != nil {
+		return err
+	}
+	if err := checkText("message", details, maxMessage, false); err != nil {
+		return err
+	}
+	c.kind, c.severity, c.title, c.message = kindMessageTell, severity, title, details
+
+	return nil
 }
 
 // parseBegin reads `<name> <total> <title...>`.
@@ -445,6 +470,12 @@ func (r *Runner) run(ctx context.Context, line string) error {
 		_, err = r.reporter.ResolveAlert(ctx, activity.ResolveAlertRequest{Key: c.key, ObservedAt: r.observedAt()})
 
 		return err
+	case kindMessageTell:
+		said := presentation(c.title, "", nil)
+		said.Details = c.message
+		_, err = r.reporter.PublishMessage(ctx, activity.Spec{Presentation: said, Source: nil, Severity: c.severity, ParentID: ""})
+
+		return err
 	}
 
 	return permanentf("unknown command: %q", line)
@@ -512,8 +543,8 @@ func (r *Runner) fire(ctx context.Context, c command) error {
 	return err
 }
 
-func presentation(title, message string, progress *resourcev2.ActivityProgress) activity.Presentation {
-	return activity.Presentation{Title: title, Message: message, Details: "", Progress: progress, Metrics: nil, Actions: nil}
+func presentation(title, message string, progress *resourcev2.ActivityProgress) resourcev2.ActivityPresentation {
+	return resourcev2.ActivityPresentation{Title: title, Message: message, Details: "", Progress: progress, Metrics: nil, Actions: nil}
 }
 
 // progress is "current of total items": the host wants the numbers as decimal text, and the current not past the total.

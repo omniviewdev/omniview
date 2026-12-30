@@ -8,7 +8,7 @@
     padding-inline: var(--ov-spacing-8);
     border: 1px solid var(--ov-border-popup);
     border-radius: var(--ov-radius-island);
-    background-color: var(--ov-bg-popup);
+    background-color: var(--ov-surface-sheet-raised-cover);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
     font-size: var(--ov-fs-12);

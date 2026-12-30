@@ -6,6 +6,7 @@ import (
 	"os"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -211,12 +212,16 @@ func TestWhatTheWindowIsToldOfAFailedLoadIsACodeAndNoText(t *testing.T) {
 }
 
 func TestACrashWhoseRecoveryDoesNotStartTellsTheWindowTheCrashThenTheReloadThenThatItFailed(t *testing.T) {
+	synctest.Test(t, checkFailedCrashRecoveryEvents)
+}
+
+func checkFailedCrashRecoveryEvents(t *testing.T) {
 	pm, recorder, failing := loadedBackendPlugin(t, "acme")
 	// No health checker: the manager's own single retry brings the plugin back a second later, as the crash recovery of the host does for a plugin that cannot start again.
 	pm.healthChecker = nil
 	failing.Store(true)
 
-	pm.HandlePluginCrash("acme")
+	pm.reportCrash("acme")
 
 	events := recorder.getEvents()
 	assert.Equal(t, toldOf("acme", "crashed", "reloaded", "failed"), toldUnloaded(t, events), "the window was told: %v", names(events))

@@ -2,7 +2,9 @@ package signals
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"slices"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -19,6 +21,20 @@ type QueryRequest struct {
 	Subjects []signals.QuerySubject
 	Signals  []string
 	Window   signals.ReadWindow
+	// Current, when not nil, says whether what admitted the subjects is still there. A caller that admitted them before the call sets it: the hub asks it after it has the
+	// providers of the call and before it sends them anything about a subject, and on each read of an observation. An error ends the call as unavailable, which the caller may
+	// try again: it admits the subjects anew. It is a port, asked under no lock.
+	Current func() error
+	// Rules, when not nil, decide in place of the hub's policy which connections this call reads, and a connection that
+	// they refuse is as one that the policy refuses. Only the host sets them, for a call that it has gated itself: the
+	// signals of the object that an agent is shown of a page are read under the agent's telemetry permission, and walk no
+	// graph. It is a port, asked under no lock.
+	Rules func(access.Key) bool
+	// Background says that no one waits for the answer: the host reads on a schedule of its own. No other caller may say so;
+	// the reads of agents and automations are background ones whatever they ask. What only such reads asked for is cached in
+	// the share of the cache that theirs is, at most half of it, and takes no ordinary entry for room in the pair cache. It
+	// changes nothing of when the read is made.
+	Background bool
 }
 
 // Answer holds only the requested pairs. Values and numeric row statuses identify their own subjects
@@ -45,18 +61,30 @@ func (h *Hub) Query(ctx context.Context, caller invocation.Principal, request Qu
 	return answer, err
 }
 
-func (h *Hub) openQuery(ctx context.Context, caller invocation.Principal, request QueryRequest) (*reader, error) {
+// openQuery admits the reader of a request, and gives a current read that names no instant the instant of now.
+func (h *Hub) openQuery(ctx context.Context, caller invocation.Principal, request *QueryRequest) (*reader, error) {
+	request.Window = atInstant(request.Window)
 	if len(request.Subjects) > signals.MaxSubjects || len(request.Signals) > signals.MaxSignals {
 		return nil, NewError(ClassTooLarge)
 	}
 	if len(request.Subjects) == 0 || len(request.Signals) == 0 {
 		return nil, NewError(ClassInvalid)
 	}
-	return h.authorize(ctx, caller, request.Subjects, len(request.Subjects)*len(request.Signals))
+	if request.Background && caller.Kind() != invocation.KindHost {
+		return nil, NewError(ClassDenied)
+	}
+	r, err := h.authorize(ctx, caller, request.Subjects, len(request.Subjects)*len(request.Signals), request.Rules)
+	if err != nil {
+		return nil, err
+	}
+	r.ids = slices.Clone(request.Signals)
+	// No pair of the reader is asked for yet, so nothing else reads this.
+	r.background = request.Background
+	return r, nil
 }
 
 func (h *Hub) query(ctx context.Context, caller invocation.Principal, request QueryRequest) (Answer, error) {
-	r, err := h.openQuery(ctx, caller, request)
+	r, err := h.openQuery(ctx, caller, &request)
 	if err != nil {
 		return Answer{}, err
 	}
@@ -71,6 +99,9 @@ func (h *Hub) query(ctx context.Context, caller invocation.Principal, request Qu
 	if err = h.discover(r); err != nil {
 		return Answer{}, err
 	}
+	if err = h.admitted(r, request.Current); err != nil {
+		return Answer{}, err
+	}
 	if err = h.collect(r, h.plan(r, request, subjects)); err != nil {
 		return Answer{}, err
 	}
@@ -82,6 +113,29 @@ func (h *Hub) query(ctx context.Context, caller invocation.Principal, request Qu
 		return Answer{}, err
 	}
 	return answer, nil
+}
+
+// atInstant is window with an instant for a current read that names none: now, brought down to [CurrentStep]. A source
+// is asked as of that instant, and one that is given none would answer for the first instant there is. The window of the
+// caller is not changed.
+func atInstant(window signals.ReadWindow) signals.ReadWindow {
+	if current := window.Current; current != nil && current.At == 0 {
+		window.Current = &signals.CurrentRead{At: time.Now().Truncate(CurrentStep).UnixMicro(), MaxSampleAge: current.MaxSampleAge}
+	}
+	return window
+}
+
+// admitted asks a caller that admitted the subjects before the call whether what admitted them is still there. The reader
+// holds the providers of the call by now and is registered, so a plugin that is replaced after this is retired from under
+// the reader, and one that was replaced before it is told nothing of the subjects. It is a port: no lock is held.
+func (h *Hub) admitted(r *reader, current func() error) error {
+	if current == nil || current() == nil {
+		return nil
+	}
+	if err := r.ctx.Err(); err != nil {
+		return err
+	}
+	return NewError(ClassUnavailable)
 }
 
 func validateQuery(q QueryRequest) error {
@@ -109,7 +163,7 @@ func validateQuery(q QueryRequest) error {
 	}
 	check := signals.QueryRequest{
 		Connection: first.Subject.Route.Connection, Subjects: q.Subjects[:1], Signals: q.Signals,
-		Window: q.Window, Recipes: nil, Deadline: MetricDeadline,
+		Window: q.Window, Recipes: nil, Deadline: MetricDeadline, Datasource: "",
 	}
 	if check.Validate() != nil {
 		return NewError(ClassInvalid)
@@ -158,17 +212,24 @@ type partition struct {
 	source          signals.Source
 	epoch           string
 	window          readWindow
+	// by is the plugin whose definition is read, so that another plugin's recipes are read apart from the rest.
+	by string
 }
 
 type pairKey struct {
 	partition
 	subject subjectKey
 	signal  string
+	// recipe says which recipe the pair is read with (recipeDigest), and is zero for a read with none. It is not of the
+	// partition: the signals of one batch have each their own.
+	recipe [sha256.Size]byte
 }
 
 // A slot belongs to one reader. It waits for either one exact demand or the outstanding spans of
 // one range. Every demand (including a hole) has an exact key and its own cancellation links.
 type pairSlot struct {
+	// by is the plugin that lends the definition read.
+	by       string
 	provider access.Key
 	desc     *signals.Descriptor
 	kind     signals.Kind
@@ -269,7 +330,11 @@ func (plan *queryPlan) demand(r *reader, index int) demand {
 	subject := plan.subjects[i]
 	catalog := r.catalogs[slot.provider]
 	var p demand
-	p.key = pairKey{partition{ownerOf(subject), slot.provider, slot.desc.Source, catalog.catalog.Epoch, plan.window}, plan.ids[i], slot.desc.ID}
+	var recipe [sha256.Size]byte
+	if slot.desc.Recipe != nil {
+		recipe = recipeDigest(slot.desc.Recipe)
+	}
+	p.key = pairKey{partition{ownerOf(subject), slot.provider, slot.desc.Source, catalog.catalog.Epoch, plan.window, slot.by}, plan.ids[i], slot.desc.ID, recipe}
 	p.key.window.kind = slot.kind
 	p.desc, p.subject, p.provider = slot.desc, subject, r.serving[slot.provider]
 	p.revision = catalog.order
@@ -288,42 +353,90 @@ func identify(subject signals.QuerySubject) (subjectKey, error) {
 	return subjectID(subject.PluginID, address, &subject.Subject), nil
 }
 
-func (h *Hub) selectPair(r *reader, subject signals.QuerySubject, signal string, window signals.ReadWindow) pairSlot {
+// claimFor chooses the claim that serves a signal of a subject among the sources of its route. Without one it says false, and the class of the subject's own provider
+// when that could not describe. The claims that can do what is asked (takes) are the candidates, when one can; preferences choose among all of them, and of
+// those that they cannot tell apart the first is taken. A read asks the same of every subject of a derivation.
+func (h *Hub) claimFor(r *reader, subject signals.QuerySubject, signal string, takes func(*signals.Descriptor) bool) (candidate, bool, Class) {
 	owner := ownerOf(subject)
+	// Only what recipes can serve costs enough to keep: every evaluator of the route may be a claim of it.
+	recipes := len(r.definitionsOf(owner, subject, signal).recipes) != 0
+	var asked derivation
+	if recipes {
+		asked = derivationOf(subject, signal)
+		if s, made := r.routes[owner].chosen[asked]; made {
+			return s.chosen, s.found, s.failure
+		}
+	}
 	var first [1]candidate
 	options := first[:0]
 	var failure Class
-	for _, key := range r.routes[owner].sources {
+	route := r.routes[owner]
+	for _, key := range route.sources {
 		d := r.catalogs[key]
 		if key == owner {
 			failure = d.failure
 		}
 		for _, desc := range d.bySignal[signal] {
-			if desc.Applies.Covers(subject.Subject) {
-				options = append(options, candidate{d, desc})
+			if desc.Applies.Covers(subject.Subject) && route.serves(key, desc.Source.DatasourceUID) {
+				options = append(options, route.direct(d, desc, subject))
 			}
 		}
 	}
+	options = append(options, r.recipeClaims(owner, subject, signal)...)
+	options = taking(options, takes)
+	// A claim that cannot be read under the grant is chosen only when no other can be.
+	if slices.ContainsFunc(options, candidate.readable) {
+		options = slices.DeleteFunc(options, func(option candidate) bool { return !option.readable() })
+	}
+	made := selection{
+		chosen: candidate{provider: nil, desc: nil, failed: "", foreign: false, inputs: nil, why: "", by: ""},
+		found:  len(options) != 0, failure: failure,
+	}
+	if made.found {
+		made.chosen = options[choose(r.preferences, owner, signal, options)]
+	}
+	if recipes {
+		if route.chosen == nil {
+			route.chosen = make(map[derivation]selection)
+			r.routes[owner] = route
+		}
+		route.chosen[asked] = made
+	}
+	return made.chosen, made.found, made.failure
+}
+
+func (h *Hub) selectPair(r *reader, subject signals.QuerySubject, signal string, window signals.ReadWindow) pairSlot {
 	var slot pairSlot
-	if len(options) == 0 {
+	chosen, found, failure := h.claimFor(r, subject, signal, func(desc *signals.Descriptor) bool {
+		_, ok := desc.FrameKind(window)
+		return ok
+	})
+	if !found {
+		if failure == "" && r.needsSource(ownerOf(subject), subject, signal) {
+			slot.result = noDataResult(windowOf(window).kind, ClassUnsupported.Status(), sentenceNeedsSource)
+			return slot
+		}
 		if failure == "" {
 			failure = ClassUnsupported
 		}
 		slot.result = failureResult(windowOf(window).kind, failure)
 		return slot
 	}
-	chosen := options[h.choose(owner, signal, options)]
 	slot.provider = chosen.provider.key
 	kind, supported := chosen.desc.FrameKind(window)
 	if !supported {
 		slot.result = failureResult(windowOf(window).kind, ClassUnsupported)
 		return slot
 	}
-	if chosen.provider.failure != "" {
-		slot.result = failureResult(kind, chosen.provider.failure)
+	if !chosen.readable() {
+		slot.result = noDataResult(kind, chosen.failed.Status(), chosen.why)
 		return slot
 	}
-	slot.desc, slot.kind = chosen.desc, kind
+	if chosen.failed != "" {
+		slot.result = failureResult(kind, chosen.failed)
+		return slot
+	}
+	slot.desc, slot.kind, slot.by = chosen.desc, kind, chosen.by
 	return slot
 }
 
@@ -353,7 +466,7 @@ func (h *Hub) enqueue(r *reader, plan *queryPlan) error {
 	}
 	r.pairs = plan.pairs
 	var hits cacheRead
-	hits.pairCache = &h.cache
+	hits.pairCache, hits.forBackground = &h.cache, r.cachesAsBackground()
 	defer hits.finish()
 	now := time.Now()
 	for i := range r.pairs {
@@ -474,7 +587,7 @@ func (h *Hub) settleLocked(p *demand, result *pairResult, failure Class) {
 			continue
 		}
 		keep = true
-		background = background && r.share.key.background()
+		background = background && r.cachesAsBackground()
 		done, err := h.receiveLocked(r, index, p, result, failure)
 		if err != nil {
 			h.abortLocked(r, err)
@@ -491,6 +604,12 @@ func (h *Hub) settleLocked(p *demand, result *pairResult, failure Class) {
 	}
 }
 
+// deniedPair says whether the rules keep a pair from the caller: its subject's connection, or that of the provider that
+// was chosen for it.
+func deniedPair(allowed map[access.Key]bool, owner, provider access.Key) bool {
+	return !allowed[owner] || (provider.Plugin != "" && provider != owner && !allowed[provider])
+}
+
 func (h *Hub) project(r *reader, q QueryRequest, mode ReadMode) (Answer, error) {
 	allowed := h.permissions(r)
 	var out Answer
@@ -500,7 +619,7 @@ func (h *Hub) project(r *reader, q QueryRequest, mode ReadMode) (Answer, error) 
 		subject, signal := i/len(q.Signals), i%len(q.Signals)
 		owner := ownerOf(q.Subjects[subject])
 		result := slot.result
-		if !allowed[owner] || (slot.provider.Plugin != "" && slot.provider != owner && !allowed[slot.provider]) {
+		if deniedPair(allowed, owner, slot.provider) {
 			if !errors.Is(r.routes[owner].err, NewError(ClassUnavailable)) {
 				result = failureResult(windowOf(q.Window).kind, ClassDenied)
 			}

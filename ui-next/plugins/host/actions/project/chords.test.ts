@@ -15,11 +15,24 @@ function action(type = 'fixture/a', incarnation = 'one'): ActionItemV1 {
     ref: {
       action: 'restart',
       target: {
-        pluginID: 'fixture', route: { connection: 'one' },
-        reference: { address: { provider: 'fixture', authority: 'one', type, scope: [], id: 'one' }, incarnation },
+        pluginID: 'fixture',
+        route: { connection: 'one' },
+        reference: {
+          address: { provider: 'fixture', authority: 'one', type, scope: [], id: 'one' },
+          incarnation,
+        },
       },
     },
-    descriptor: { id: 'restart', label: 'Restart', icon: '', description: '', effect: 'write', scope: 'instance', streaming: false, keybinding: suggested },
+    descriptor: {
+      id: 'restart',
+      label: 'Restart',
+      icon: '',
+      description: '',
+      effect: 'write',
+      scope: 'instance',
+      streaming: false,
+      keybinding: suggested,
+    },
   };
 }
 
@@ -28,11 +41,14 @@ function observingRunner() {
     runAction: vi.fn<ActionRunner['runAction']>().mockResolvedValue(undefined),
     runBulk: vi.fn<ActionRunner['runBulk']>(),
     runDelete: vi.fn<ActionRunner['runDelete']>(),
+    askPage: vi.fn<ActionRunner['askPage']>(),
     subscribe: () => () => undefined,
     getSnapshot: () => null,
     getPending: () => undefined,
     pending: () => false,
     busy: () => false,
+    front: () => false,
+    raise: () => false,
     dispose: () => undefined,
   } satisfies ActionRunner;
 }
@@ -51,12 +67,20 @@ describe('accepted action shortcuts', () => {
     expect(projectChords([item], bindings.getSnapshot().actions, 'mac')).toEqual([]);
 
     expect(await bindings.setAction(key, suggested, undefined)).toBeUndefined();
-    expect(projectChords([item], bindings.getSnapshot().actions, 'mac')).toMatchObject([{ item, chord: suggested }]);
-    expect(await bindings.setAction(key, custom, bindings.getSnapshot().actions[0]?.revision)).toBeUndefined();
+    expect(projectChords([item], bindings.getSnapshot().actions, 'mac')).toMatchObject([
+      { item, chord: suggested },
+    ]);
+    expect(
+      await bindings.setAction(key, custom, bindings.getSnapshot().actions[0]?.revision),
+    ).toBeUndefined();
 
     const restored = (await memoryBindings({ host })).bindings;
-    expect(projectChords([item], restored.getSnapshot().actions, 'mac')).toMatchObject([{ item, chord: custom }]);
-    expect(await restored.removeAction(key, restored.getSnapshot().actions[0]?.revision)).toBeUndefined();
+    expect(projectChords([item], restored.getSnapshot().actions, 'mac')).toMatchObject([
+      { item, chord: custom },
+    ]);
+    expect(
+      await restored.removeAction(key, restored.getSnapshot().actions[0]?.revision),
+    ).toBeUndefined();
     expect(projectChords([item], restored.getSnapshot().actions, 'mac')).toEqual([]);
   });
 
@@ -74,30 +98,39 @@ describe('accepted action shortcuts', () => {
     const staleRemove = second.removeAction(firstKey, undefined);
     const reserved = second.setAction(secondKey, 'Mod+K', undefined);
     const independent = second.setAction(secondKey, suggested, undefined);
-    expect(await Promise.all([winning, colliding, staleEdit, staleRemove, reserved, independent]))
-      .toEqual([undefined, 'collision', 'changed', 'changed', 'reserved', undefined]);
-    expect(projectChords([one, two], second.getSnapshot().actions, 'mac')).toMatchObject([{ item: one, chord: custom }, { item: two, chord: suggested }]);
+    expect(
+      await Promise.all([winning, colliding, staleEdit, staleRemove, reserved, independent]),
+    ).toEqual([undefined, 'collision', 'changed', 'changed', 'reserved', undefined]);
+    expect(projectChords([one, two], second.getSnapshot().actions, 'mac')).toMatchObject([
+      { item: one, chord: custom },
+      { item: two, chord: suggested },
+    ]);
   });
 
-  it.each(['rebind', 'clear'] as const)('rejects stale saves and clears after another window restores an assignment after %s', async (change) => {
-    const host = memoryHost();
-    const remote = (await memoryBindings({ host })).bindings;
-    const { bindings: editor, document: editing } = await memoryBindings({ host });
-    const key = actionChordKey(action());
-    expect(await remote.setAction(key, suggested, undefined)).toBeUndefined();
-    await editing.read();
-    const revision = remote.getSnapshot().actions[0]?.revision;
-    if (change === 'rebind') {
-      expect(await remote.setAction(key, custom, revision)).toBeUndefined();
-    } else {
-      expect(await remote.removeAction(key, revision)).toBeUndefined();
-    }
+  it.each(['rebind', 'clear'] as const)(
+    'rejects stale saves and clears after another window restores an assignment after %s',
+    async (change) => {
+      const host = memoryHost();
+      const remote = (await memoryBindings({ host })).bindings;
+      const { bindings: editor, document: editing } = await memoryBindings({ host });
+      const key = actionChordKey(action());
+      expect(await remote.setAction(key, suggested, undefined)).toBeUndefined();
+      await editing.read();
+      const revision = remote.getSnapshot().actions[0]?.revision;
+      if (change === 'rebind') {
+        expect(await remote.setAction(key, custom, revision)).toBeUndefined();
+      } else {
+        expect(await remote.removeAction(key, revision)).toBeUndefined();
+      }
 
-    expect(await remote.setAction(key, suggested, remote.getSnapshot().actions[0]?.revision)).toBeUndefined();
-    expect(await editor.setAction(key, 'Control+Shift+Y', revision)).toBe('changed');
-    expect(await editor.removeAction(key, revision)).toBe('changed');
-    expect(remote.getSnapshot().actions[0]?.chord).toBe(suggested);
-  });
+      expect(
+        await remote.setAction(key, suggested, remote.getSnapshot().actions[0]?.revision),
+      ).toBeUndefined();
+      expect(await editor.setAction(key, 'Control+Shift+Y', revision)).toBe('changed');
+      expect(await editor.removeAction(key, revision)).toBe('changed');
+      expect(remote.getSnapshot().actions[0]?.chord).toBe(suggested);
+    },
+  );
 
   it('does not write when the host cannot be asked, and keeps nothing', async () => {
     const { createKeymapBindings } = await import('../../../../shell/chords/bindings');
@@ -112,7 +145,13 @@ describe('accepted action shortcuts', () => {
     const { bindings } = await memoryBindings();
     await bindings.setAction(actionChordKey(item), custom, undefined);
     expect(projectChords([item, other], bindings.getSnapshot().actions, 'mac')).toEqual([]);
-    expect(projectChords([{ ...item, disabledReason: 'No longer ready' }], bindings.getSnapshot().actions, 'mac')).toEqual([]);
+    expect(
+      projectChords(
+        [{ ...item, disabledReason: 'No longer ready' }],
+        bindings.getSnapshot().actions,
+        'mac',
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -130,6 +169,8 @@ describe('running a shortcut in the host', () => {
     const host = {
       active: vi.fn(() => active),
       current: (item: ActionItemV1) => allowed && active.includes(item),
+      gone: () => false,
+      pin: () => () => true,
       runner,
     };
     renderHook(() => {
@@ -139,13 +180,16 @@ describe('running a shortcut in the host', () => {
     const key = actionChordKey(first);
     const button = document.body.appendChild(document.createElement('button'));
     button.focus();
-    const press = () => fireEvent.keyDown(button, { code: 'KeyR', key: '®', metaKey: true, altKey: true });
+    const press = () =>
+      fireEvent.keyDown(button, { code: 'KeyR', key: '®', metaKey: true, altKey: true });
 
     active = [first];
     expect(press()).toBe(true);
     expect(host.active).not.toHaveBeenCalled();
     await bindings.setAction(key, suggested, undefined);
-    expect(fireEvent.keyDown(button, { code: 'KeyT', key: '†', metaKey: true, altKey: true })).toBe(true);
+    expect(fireEvent.keyDown(button, { code: 'KeyT', key: '†', metaKey: true, altKey: true })).toBe(
+      true,
+    );
     expect(host.active).not.toHaveBeenCalled();
 
     active = [];
@@ -158,14 +202,16 @@ describe('running a shortcut in the host', () => {
     expect(press()).toBe(false);
     expect(runAction).toHaveBeenCalledTimes(1);
     expect(runAction.mock.calls[0]?.[0]).toBe(first);
-    const supplied = runAction.mock.calls[0]?.[1]?.current;
-    expect(supplied?.()).toBe(true);
+    const follow = runAction.mock.calls[0]?.[1]?.follow;
+    expect(follow?.()).toBe(first);
 
+    // Another object in its place is not the one the shortcut ran on.
     active = [replacement];
-    expect(supplied?.()).toBe(false);
+    expect(follow?.()).not.toBe(replacement);
     expect(press()).toBe(false);
     expect(runAction.mock.calls[1]?.[0]).toBe(replacement);
     const current = runAction.mock.calls[1]?.[1]?.current;
+    expect(current?.()).toBe(true);
     await bindings.setAction(key, custom, bindings.getSnapshot().actions[0]?.revision);
     expect(current?.()).toBe(false);
     expect(press()).toBe(true);
@@ -177,8 +223,13 @@ describe('running a shortcut in the host', () => {
     vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
     const { bindings, host: memory, document: held } = await memoryBindings();
     provideKeymapBindings(window, bindings);
-    const { ref: { target }, descriptor } = action();
-    const store = createActionStore(async () => [{ ...descriptor, paramsSchema: { type: 'object' } }]);
+    const {
+      ref: { target },
+      descriptor,
+    } = action();
+    const store = createActionStore(async () => [
+      { ...descriptor, paramsSchema: { type: 'object' } },
+    ]);
     store.retain(target);
     const runner = createActionRunner(store);
     const control = document.body.appendChild(document.createElement('button'));
@@ -191,13 +242,20 @@ describe('running a shortcut in the host', () => {
       const otherKey = actionChordKey(action('fixture/b'));
       renderHook(() => {
         useWindowKeymap(bindings);
-        useActionChords({ active: () => items, current: store.current, runner });
+        useActionChords({
+          active: () => items,
+          current: store.current,
+          gone: () => false,
+          pin: () => () => true,
+          runner,
+        });
       });
       const { bindings: remote, document: remoteHeld } = await memoryBindings({ host: memory });
       expect(await bindings.setAction(key, suggested, undefined)).toBeUndefined();
 
       control.focus();
-      const press = () => fireEvent.keyDown(control, { code: 'KeyR', key: '®', metaKey: true, altKey: true });
+      const press = () =>
+        fireEvent.keyDown(control, { code: 'KeyR', key: '®', metaKey: true, altKey: true });
       expect(press()).toBe(false);
       const draft = runner.getSnapshot();
       expect(draft?.kind).toBe('parameters');
@@ -206,14 +264,17 @@ describe('running a shortcut in the host', () => {
       await held.read();
       expect(runner.getSnapshot()).toBe(draft);
 
-      const assignedRevision = () => remote.getSnapshot().actions.find(binding => binding.resourceType === key.resourceType)?.revision;
+      const assignedRevision = () =>
+        remote.getSnapshot().actions.find((binding) => binding.resourceType === key.resourceType)
+          ?.revision;
       await remoteHeld.read();
       expect(await remote.setAction(key, custom, assignedRevision())).toBeUndefined();
       expect(await remote.setAction(key, suggested, assignedRevision())).toBeUndefined();
       await held.read();
       await waitFor(() => {
         expect(runner.getSnapshot()).toMatchObject({
-          kind: 'failure', message: 'This action is no longer available for the current target.',
+          kind: 'failure',
+          message: 'This action is no longer available for the current target.',
         });
       });
       expect(press()).toBe(false);
@@ -234,7 +295,13 @@ describe('running a shortcut in the host', () => {
     const { runAction } = runner;
     renderHook(() => {
       useWindowKeymap(bindings);
-      useActionChords({ active: () => [item], current: () => true, runner });
+      useActionChords({
+        active: () => [item],
+        current: () => true,
+        gone: () => false,
+        pin: () => () => true,
+        runner,
+      });
     });
     await bindings.setAction(actionChordKey(item), suggested, undefined);
     const area = document.body.appendChild(document.createElement('div'));
@@ -275,17 +342,25 @@ describe('running a shortcut in the host', () => {
     slottedDialog.replaceWith(slot);
 
     control.focus();
-    control.addEventListener('keydown', event => {
-      event.preventDefault();
-    }, { once: true });
+    control.addEventListener(
+      'keydown',
+      (event) => {
+        event.preventDefault();
+      },
+      { once: true },
+    );
     press();
     fireEvent.keyDown(control, { ...init, isComposing: true });
     fireEvent.keyDown(control, { ...init, modifierAltGraph: true });
     fireEvent.keyDown(control, { ...init, repeat: true });
     const next = area.appendChild(document.createElement('button'));
-    control.addEventListener('keydown', () => {
-      next.focus();
-    }, { once: true });
+    control.addEventListener(
+      'keydown',
+      () => {
+        next.focus();
+      },
+      { once: true },
+    );
     expect(press()).toBe(true);
     expect(next).toHaveFocus();
     expect(runAction).not.toHaveBeenCalled();

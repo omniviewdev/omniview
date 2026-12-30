@@ -30,21 +30,33 @@ describe('Notice', () => {
   it('puts a bold title before the message and draws none without one', () => {
     const { container, rerender } = render(<Notice title="Not saved.">Check the name.</Notice>);
     expect(container.querySelector('strong')?.textContent).toBe('Not saved.');
-    expect(container.querySelector('[data-ov-part="message"]')?.textContent).toBe('Not saved. Check the name.');
+    expect(container.querySelector('[data-ov-part="message"]')?.textContent).toBe(
+      'Not saved. Check the name.',
+    );
     rerender(<Notice title="">Check the name.</Notice>);
     expect(container.querySelector('strong')).toBeNull();
-    expect(container.querySelector('[data-ov-part="message"]')?.textContent).toBe('Check the name.');
+    expect(container.querySelector('[data-ov-part="message"]')?.textContent).toBe(
+      'Check the name.',
+    );
   });
 
   it('makes its message selectable, and its glyph and actions not', () => {
-    const { container } = render(<Notice actions={<button type="button">Retry</button>}>Failed.</Notice>);
-    expect(container.querySelector('[data-ov-part="message"]')?.hasAttribute('data-ov-selectable')).toBe(true);
-    expect(container.querySelector('[data-ov-part="actions"]')?.hasAttribute('data-ov-selectable')).toBe(false);
+    const { container } = render(
+      <Notice actions={<button type="button">Retry</button>}>Failed.</Notice>,
+    );
+    expect(
+      container.querySelector('[data-ov-part="message"]')?.hasAttribute('data-ov-selectable'),
+    ).toBe(true);
+    expect(
+      container.querySelector('[data-ov-part="actions"]')?.hasAttribute('data-ov-selectable'),
+    ).toBe(false);
     expect(container.querySelector('svg')?.closest('[data-ov-selectable]')).toBeNull();
   });
 
   it('puts its actions after the message, as Tab stops, and draws no group without any', () => {
-    const { container, rerender } = render(<Notice actions={<button type="button">Retry</button>}>Failed.</Notice>);
+    const { container, rerender } = render(
+      <Notice actions={<button type="button">Retry</button>}>Failed.</Notice>,
+    );
     const actions = container.querySelector('[data-ov-part="actions"]')!;
     expect(container.firstElementChild?.lastElementChild).toBe(actions);
     expect(screen.getByRole('button', { name: 'Retry' }).tabIndex).toBe(0);
@@ -54,7 +66,10 @@ describe('Notice', () => {
 
   it('holds back its details until the button before the commands opens them, and says which it is with aria-expanded', () => {
     const { container } = render(
-      <Notice details={{ label: 'More', text: 'The rest of it.' }} actions={<button type="button">Retry</button>}>
+      <Notice
+        details={{ label: 'More', text: 'The rest of it.' }}
+        actions={<button type="button">Retry</button>}
+      >
         The start of it.
       </Notice>,
     );
@@ -63,7 +78,10 @@ describe('Notice', () => {
     expect(more.hasAttribute('aria-controls')).toBe(false);
     expect(container.textContent).not.toContain('The rest of it.');
     // The disclosure comes before the commands the caller gave, and is a Tab stop like them.
-    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['More', 'Retry']);
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'More',
+      'Retry',
+    ]);
     expect(more.tabIndex).toBe(0);
 
     fireEvent.click(more);
@@ -72,7 +90,9 @@ describe('Notice', () => {
     expect(more.getAttribute('aria-expanded')).toBe('true');
     expect(more.getAttribute('aria-controls')).toBe(details.id);
     // It is part of the message, which a screen reader reads from the notice.
-    expect(container.querySelector('[data-ov-part="message"]')?.textContent).toBe('The start of it.The rest of it.');
+    expect(container.querySelector('[data-ov-part="message"]')?.textContent).toBe(
+      'The start of it.The rest of it.',
+    );
 
     fireEvent.click(more);
     expect(container.querySelector('[data-ov-part="details"]')).toBeNull();
@@ -82,34 +102,55 @@ describe('Notice', () => {
   it('lets the caller own whether the details are open, and starts open when asked', () => {
     const onOpenChange = vi.fn();
     const { container, rerender } = render(
-      <Notice details={{ label: 'More', text: 'The rest of it.', open: false, onOpenChange }}>The start of it.</Notice>,
+      <Notice details={{ label: 'More', text: 'The rest of it.', open: false, onOpenChange }}>
+        The start of it.
+      </Notice>,
     );
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
     expect(onOpenChange).toHaveBeenCalledWith(true);
     // The caller said it stays closed: it does.
     expect(container.querySelector('[data-ov-part="details"]')).toBeNull();
-    rerender(<Notice details={{ label: 'More', text: 'The rest of it.', open: true, onOpenChange }}>The start of it.</Notice>);
-    expect(container.querySelector('[data-ov-part="details"]')?.textContent).toBe('The rest of it.');
+    rerender(
+      <Notice details={{ label: 'More', text: 'The rest of it.', open: true, onOpenChange }}>
+        The start of it.
+      </Notice>,
+    );
+    expect(container.querySelector('[data-ov-part="details"]')?.textContent).toBe(
+      'The rest of it.',
+    );
     cleanup();
-    const fresh = render(<Notice details={{ label: 'More', text: 'The rest of it.', defaultOpen: true }}>The start of it.</Notice>);
+    const fresh = render(
+      <Notice details={{ label: 'More', text: 'The rest of it.', defaultOpen: true }}>
+        The start of it.
+      </Notice>,
+    );
     expect(fresh.container.querySelector('[data-ov-part="details"]')).not.toBeNull();
   });
 
   it('draws a close button after the commands that asks the caller to stop drawing the notice, and does not go away itself', () => {
     const onDismiss = vi.fn();
     const { container } = render(
-      <Notice dismiss={{ label: 'Dismiss', onDismiss }} actions={<button type="button">Retry</button>}>
+      <Notice
+        dismiss={{ label: 'Dismiss', onDismiss }}
+        actions={<button type="button">Retry</button>}
+      >
         Saved.
       </Notice>,
     );
-    expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['Retry', 'Dismiss']);
+    expect(
+      screen
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label') ?? button.textContent),
+    ).toEqual(['Retry', 'Dismiss']);
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(onDismiss).toHaveBeenCalledTimes(1);
     expect(container.querySelector('[data-ov-part="notice"]')).not.toBeNull();
   });
 
   it('draws its group of commands for details or a close button alone, and none for neither', () => {
-    const { container, rerender } = render(<Notice details={{ label: 'More', text: 'x' }}>Saved.</Notice>);
+    const { container, rerender } = render(
+      <Notice details={{ label: 'More', text: 'x' }}>Saved.</Notice>,
+    );
     expect(container.querySelector('[data-ov-part="actions"]')).not.toBeNull();
     rerender(<Notice dismiss={{ label: 'Dismiss', onDismiss: vi.fn() }}>Saved.</Notice>);
     expect(container.querySelector('[data-ov-part="actions"]')).not.toBeNull();
@@ -140,14 +181,24 @@ describe('Notice', () => {
 
 describe('a Notice with a description', () => {
   it('draws none of it: a screen reader reads it after the title, and it is not a tip, since a tip is a name', () => {
-    const { container } = render(<Notice title="Dec 7, 20:02" description="This is a past state of the graph, not what is there now." actions={<button type="button">Back to live</button>} />);
+    const { container } = render(
+      <Notice
+        title="Dec 7, 20:02"
+        description="This is a past state of the graph, not what is there now."
+        actions={<button type="button">Back to live</button>}
+      />,
+    );
     const root = container.firstElementChild as HTMLElement;
 
-    expect(root.textContent?.replace('This is a past state of the graph, not what is there now.', '')).toBe('Dec 7, 20:02Back to live');
+    expect(
+      root.textContent?.replace('This is a past state of the graph, not what is there now.', ''),
+    ).toBe('Dec 7, 20:02Back to live');
     expect(root.hasAttribute('data-ov-tip')).toBe(false);
     const described = root.getAttribute('aria-describedby') ?? '';
     expect(document.getElementById(described)?.hasAttribute('hidden')).toBe(true);
-    expect(document.getElementById(described)?.textContent).toBe('This is a past state of the graph, not what is there now.');
+    expect(document.getElementById(described)?.textContent).toBe(
+      'This is a past state of the graph, not what is there now.',
+    );
   });
 
   it('adds neither a tip nor a description when there is none', () => {
@@ -170,6 +221,10 @@ describe('a Notice with a glyph of its own', () => {
 
   it('draws the tone’s own glyph when it has none of its own', () => {
     const { container } = render(<Notice tone="warning" title="Read failed" />);
-    expect((container.firstElementChild as HTMLElement).querySelector('svg[data-ov-glyph="status-warning"]')).not.toBeNull();
+    expect(
+      (container.firstElementChild as HTMLElement).querySelector(
+        'svg[data-ov-glyph="status-warning"]',
+      ),
+    ).not.toBeNull();
   });
 });

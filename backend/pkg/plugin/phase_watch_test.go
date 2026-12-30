@@ -81,7 +81,9 @@ func TestPhaseWatchIsolatesPanickingSubscriber(t *testing.T) {
 	pm.OnPluginPhaseChange(func() { panic("private observer detail") })
 	pm.OnPluginPhaseChange(func() { calls++ })
 
-	require.NoError(t, sm.TransitionTo(lifecycle.PhaseRunning, "started"))
+	notice, err := sm.CollectTransition(lifecycle.PhaseRunning, "started")
+	require.NoError(t, err)
+	notice.Notify()
 	require.Equal(t, 1, calls)
 	require.Equal(t, lifecycle.PhaseRunning, sm.Phase())
 	records := sink.Records()
@@ -97,7 +99,9 @@ func TestAPluginsTransitionsTellThePhaseSubscribers(t *testing.T) {
 	stop := pm.OnPluginPhaseChange(func() { told++ })
 	pm.registerStateObserver("lender", sm)
 
-	require.NoError(t, sm.TransitionTo(lifecycle.PhaseRunning, "started"))
+	notice, err := sm.CollectTransition(lifecycle.PhaseRunning, "started")
+	require.NoError(t, err)
+	notice.Notify()
 	require.Equal(t, 1, told)
 	sm.ForcePhase(lifecycle.PhaseStopped, "unloaded")
 	require.Equal(t, 2, told)

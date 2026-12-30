@@ -4,6 +4,11 @@
      more, so a larger text size grows rows instead of clipping them (design 13 T2). */
   .region {
     --_row-height: max(var(--ov-row-height), calc(var(--ov-lh-16) + 2 * var(--ov-row-pad)));
+    /* The same for the header, with its line. */
+    --_head-height: max(
+      var(--ov-table-header-height),
+      calc(var(--ov-lh-16) + 2 * var(--ov-row-pad) + 1px)
+    );
 
     position: relative;
     box-sizing: border-box;
@@ -11,7 +16,15 @@
     min-height: 0;
     height: 100%;
     max-height: var(--_max-height, none);
-    overflow: auto;
+    /* The lane of the vertical scrollbar is there before it is needed, so that rows that come and fill the view move no column. Not `scrollbar-gutter`: WebKit keeps no room by it on a Mac whose scrollbars are drawn over the page. */
+    overflow: auto scroll;
+    /* The line under the header goes on over that lane, which no cell reaches, to the edge where the line over a footer ends. */
+    background-image: linear-gradient(var(--ov-border-subtle), var(--ov-border-subtle));
+    background-position: right calc(var(--_head-height) - 1px);
+    background-size: var(--ov-spacing-8) 1px;
+    background-repeat: no-repeat;
+    /* The sticky header and pinned cells raise themselves inside the table only, so that a control beside it can raise its own ring over the whole of it. */
+    isolation: isolate;
     scroll-padding-inline: var(--_cover-start, 0) var(--_cover-end, 0);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
@@ -23,8 +36,70 @@
     line-height: var(--ov-lh-16);
   }
 
+  .region:dir(rtl) {
+    background-position-x: left;
+  }
+
+  /* A table in a card grows with its rows, unless it was given the most it may be high. */
+  [data-ov-part='section-card'] .region:not([style*='--_max-height']) {
+    overflow-y: auto;
+    background-image: none;
+  }
+
   .region[data-ov-lines='2'] {
-    --_row-height: max(var(--ov-table-metadata-height), calc(2 * var(--ov-lh-16) + 2 * var(--ov-row-pad)));
+    --_row-height: max(
+      var(--ov-table-metadata-height),
+      calc(2 * var(--ov-lh-16) + 2 * var(--ov-row-pad))
+    );
+  }
+
+  .shades {
+    --_table-width: 0px;
+    --_view-width: 0px;
+    --_view-height: 0px;
+
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 5;
+    width: var(--_table-width);
+    height: 0;
+    pointer-events: none;
+  }
+
+  .held {
+    position: sticky;
+    inset-inline-start: 0;
+    width: var(--_view-width);
+  }
+
+  .shade {
+    position: absolute;
+    inset-block-start: 0;
+    width: var(--ov-spacing-12);
+    height: var(--_view-height);
+    /* By the theme's scheme (`renderThemeRule.ts`): what is a soft shade on a dark surface is a hard band on a light one. */
+    opacity: var(--_ov-plugin-default-light, 0.12) var(--_ov-plugin-default-dark, 0.35);
+  }
+
+  .shade[data-ov-shade='start'] {
+    inset-inline-start: var(--_cover-start, 0);
+    background: linear-gradient(to right, var(--ov-shadow-color), transparent);
+  }
+
+  .shade[data-ov-shade='end'] {
+    inset-inline-start: calc(var(--_view-width) - var(--_cover-end, 0px) - var(--ov-spacing-12));
+    background: linear-gradient(to left, var(--ov-shadow-color), transparent);
+  }
+
+  /* The edges are the reading direction's, so each shade fades the other way where it reads right to left. */
+  .shade:dir(rtl) {
+    transform: scaleX(-1);
+  }
+
+  /* A table that fits never scrolls sideways, not for one frame either. A vertical scrollbar that takes room (rows arriving in a table drawn at the full width) narrows the region before the columns are
+     planned again: a horizontal scrollbar would come for the old width and go with the new one inside one ResizeObserver delivery, changing the region's height twice (the engine reports an observer loop). */
+  .region:has(> .table[data-ov-fits]:not([data-ov-drag-overflow])) {
+    overflow-x: hidden;
   }
 
   /* A table that declares the glyph that leads its identity cell (`rowGlyph`) has rows as tall as the tile and the cell padding, which is what the mock's identity rows are (28 px: a 20 px tile and 4 px each side). The probe reads this, so the placeholders and the windowed rows keep one height. */
@@ -34,12 +109,10 @@
   }
 
   .region[data-ov-glyph='20'][data-ov-lines='2'] {
-    --_row-height: max(var(--ov-table-metadata-height), calc(2 * var(--ov-lh-16) + 2 * var(--ov-row-pad)));
-  }
-
-  .region:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    --_row-height: max(
+      var(--ov-table-metadata-height),
+      calc(2 * var(--ov-lh-16) + 2 * var(--ov-row-pad))
+    );
   }
 
   /* One invisible element that is as tall as a row: the table reads the row height from it, and is told when it changes (a density or
@@ -69,8 +142,8 @@
     width: var(--_width, auto);
   }
 
-  /* A cell is one line (design 14 E1). Only the cells of the flexible columns clip, and with an ellipsis (base.css 1275, the mock's `.fx`):
-     a fixed column has the width of its content, and a header is never cut, because the fit never takes a column below its header text.
+  /* A cell is one line (design 14 E1). Only the cells of the flexible columns, and of a column that has a mark (another's: its width is its owner's), clip, and with an ellipsis (base.css 1275, the mock's `.fx`):
+     a fixed column of the page's own has the width of its content, and a header is never cut, because the fit never takes a column below its header text.
      A clip on every cell cut a fixed value whose face was wider than its declared width ("10/..." where the mock draws "10/10") and
      cut the focus ring of the sort button down to two bars. */
   .head,
@@ -79,9 +152,35 @@
     white-space: nowrap;
   }
 
-  .cell[data-ov-flexible] {
+  .cell[data-ov-flexible],
+  .cell[data-ov-clip] {
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  /* A link that stands in such a cell is itself the box that truncates, no wider than the cell's content: its ring stays in the cell's inset. A link longer than its column is otherwise cut by the cell, and its ring
+     with it on both sides. */
+  .cell:is([data-ov-flexible], [data-ov-clip]) > a {
+    display: inline-block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+  }
+
+  /* A state is a box that never shrinks, which no ellipsis cuts: in a cell that clips another's value its glyph and word stand in the cell's line itself. */
+  /* It stays a box of its own, an inline one: a tip of its own is placed by it, which an element with no box cannot do. */
+  .cell[data-ov-clip] > [data-ov-role] {
+    display: inline;
+    line-height: var(--ov-lh-16);
+  }
+
+  /* The glyph is 16 px, in the middle of a line that is taller (a larger text size), and the row keeps its height. */
+  .cell[data-ov-clip] > [data-ov-role] > svg {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- half of what the line is taller than the glyph, a distance of the line and no step of the spacing scale */
+    margin-block: max(0px, calc((var(--ov-lh-16) - 16px) / 2));
+    margin-inline-end: var(--ov-spacing-4);
+    vertical-align: top;
   }
 
   /* A word that names a column for assistive technology and draws nothing: the mock's `.visually-hidden` (base.css 1592). */
@@ -103,14 +202,34 @@
     position: sticky;
     inset-block-start: 0;
     z-index: 2;
-    height: var(--ov-table-header-height);
+    height: var(--_head-height);
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the 10 px cell inset is the one value outside the spacing scale (design 13, tokens/manifest.ts SPACING) */
     padding: var(--ov-row-pad) 10px;
     border-bottom: 1px solid var(--ov-border-subtle);
-    background-color: var(--ov-bg-island);
     color: var(--ov-fg-muted);
     font-weight: 400;
     text-align: left;
+  }
+
+  /* A sticky cell always paints the content surface's cover: it hides what passes under it and is what the surface composites to, so on an opaque or
+     in-page material, in high contrast and under reduced transparency it is one surface with the cells beside it. The scroll can run ahead of React (WKWebView
+     scrolls off the main thread), so the cover may not wait for it. Only on glass and translucent, where the window colour stands in for the desktop and no
+     cover is exact, does the token sheet clear it at rest (`--_cover-at-rest`); it is back once the header's region has scrolled down, a start pin's
+     sideways, and an end pin keeps it (the planner pins the end only when the table overflows). The region names its scrolled axes only when they change, so
+     no scroll frame restyles. These rules stay below the drag and selection paints. */
+  .head,
+  .cell[data-ov-pin] {
+    --_rest: var(--_cover-at-rest, var(--ov-surface-content-cover));
+
+    background-color: var(--_rest);
+  }
+
+  :where(.region[data-ov-scrolled~='block']) .head,
+  :where(.region[data-ov-scrolled~='inline']) .head[data-ov-pin],
+  :where(.region[data-ov-scrolled~='inline']) .cell[data-ov-pin],
+  .head[data-ov-pin='end'],
+  .cell[data-ov-pin='end'] {
+    background-color: var(--ov-surface-content-cover);
   }
 
   .head:first-child,
@@ -189,6 +308,17 @@
   /* The sort control: a native button that is the header's text, with the arrow of the active direction after it. Its box is the row
      target and it has the radius of a control, so that its focus ring follows it (base.css 1229, 1243); the arrow keeps the icon colour
      at rest, on hover and in focus: only the word changes on hover. */
+  /* A header that draws its owner's mark before its word and cannot be sorted: the two in one line, as the sort button holds them. */
+  .marked {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+  }
+
+  .head[data-ov-align='end'] .marked {
+    justify-content: flex-end;
+  }
+
   .sort {
     display: inline-flex;
     box-sizing: border-box;
@@ -203,12 +333,12 @@
     border-radius: var(--ov-radius-control);
     background: transparent;
     color: inherit;
-    cursor: pointer;
+    cursor: default;
     font: inherit;
     text-align: inherit;
   }
 
-  .sort svg {
+  .sort > svg {
     color: var(--ov-icon);
   }
 
@@ -216,9 +346,23 @@
     color: var(--ov-fg);
   }
 
+  /* The header is at the top edge of the region, which clips: the ring is inside the button. The button gives its ring 4 px beside the word and takes them back, so the word does not move. */
   .sort:focus-visible {
+    max-width: calc(100% + var(--ov-spacing-8));
+    margin-inline: calc(-1 * var(--ov-spacing-4));
+    padding-inline: var(--ov-spacing-4);
     outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 2px;
+    outline-offset: -2px;
+  }
+
+  /* A command in a cell is as tall as its row: its ring is inside it, or the next row, the header or the region's edge takes part of it. */
+  .cell button:focus-visible {
+    outline-offset: -2px;
+  }
+
+  /* A control that takes the focus is scrolled clear of the sticky header. */
+  .cell :is(a, button, input, select, textarea, [tabindex]) {
+    scroll-margin-block-start: var(--ov-table-header-height);
   }
 
   .cell {
@@ -231,13 +375,14 @@
 
   /* The first row of a group draws a rule above itself in the cell's own box (a background, so it takes no height and leaves the pinned edges' shadows alone): the rows of one group read together. */
   .row[data-ov-group='start'] > .cell {
-    --_group-line: linear-gradient(to bottom, var(--ov-border-control) 1px, transparent 1px);
+    --_group-line: linear-gradient(to bottom, var(--ov-border-popup) 1px, transparent 1px);
     background-image: var(--_group-line);
   }
 
   /* A cell that holds a command or a SensitiveValue gives back its block padding: a 24 px command in a 24 px row would otherwise make the row 32 px, and a row
      that is taller than the virtualizer thinks drifts out of place (base.css 1317, 1615). */
   .cell:has(> button),
+  .cell:has(> .commands),
   .cell:has(> [data-ov-part='sensitive-value']) {
     padding-block: 0;
   }
@@ -263,14 +408,19 @@
      a span in the code face) has an ascent and a descent of its own, which at the cell's 16 px line put its line a pixel past the cell's in
      an engine that rounds them to whole pixels (Chromium): it stands on the cell's baseline and adds no line height of its own. A span is
      guarded by the weakest rule there is (no specificity at all), so that the line height a part or a consumer sets on its own span wins,
-     and a span that cuts its own text (`data-ov-clip`: a name cut in the middle) keeps the line it was given, which its clip box is. A glyph
+     and a span that cuts its own text (`data-ov-clip`: a name cut in the middle; `data-ov-stem`: a name with a shared stem) keeps the line it was given, which its clip box is. A glyph
      placed straight in a cell is centred on the capitals of the words beside it (Icon), which in Chromium puts a 16 px glyph a quarter of a
      pixel below the 16 px line and grows the row by as much: in a cell it fills its line instead, which is the same place within that
      quarter of a pixel. */
   .cell code,
-  :where(.cell) > :where(span:not([data-ov-clip])) {
+  :where(.cell) > :where(span:not([data-ov-clip], [data-ov-stem])) {
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the run adds no height to the cell's line: the line is the cell's */
     line-height: 1;
+  }
+
+  /* The same box deeper in such a span (a name beside its tile) would inherit that line and cut the descenders at it: it has the cell's line. */
+  :where(.cell) :where([data-ov-clip], [data-ov-stem]) {
+    line-height: var(--ov-lh-16);
   }
 
   .cell > svg[data-ov-size] {
@@ -304,7 +454,7 @@
     border: 0;
     border-radius: var(--ov-radius-control);
     background: transparent;
-    cursor: pointer;
+    cursor: default;
     vertical-align: middle;
   }
 
@@ -321,7 +471,7 @@
     height: 16px;
     border: 1px solid var(--ov-border-raised);
     border-radius: var(--ov-radius-control);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
   }
 
   .check:checked::before,
@@ -358,44 +508,70 @@
     outline-offset: -2px;
   }
 
+  /* The button that ends a row and opens its menu (`rowMenuLabel`). Every row draws it, with no pointer or focus needed: it is how a person sees that a row has actions. */
+  .menu {
+    display: inline-grid;
+    place-items: center;
+    box-sizing: border-box;
+    width: var(--ov-row-target);
+    height: var(--ov-row-target);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background: transparent;
+    color: var(--ov-icon);
+    cursor: pointer;
+    vertical-align: middle;
+  }
+
+  /* A button before the menu's (`rowButtons`) is quieter than it until the row is under the pointer or holds the focus: many of them on every row must not outweigh the values. */
+  .menu[data-ov-row-button] {
+    color: var(--ov-fg-muted);
+  }
+
+  .row:is(:hover, :focus-within) .menu {
+    color: var(--ov-icon);
+  }
+
+  .row .menu[data-ov-destructive]:hover {
+    color: var(--ov-error-fg);
+  }
+
+  .row .menu[aria-disabled] {
+    background: transparent;
+    color: var(--ov-icon-disabled);
+    cursor: default;
+  }
+
+  /* The commands that end a row, with the menu button after them. */
+  .commands {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--ov-spacing-4);
+  }
+
+  /* A control of the end pin is in view wherever the table is scrolled, but the region's scroll padding is for what the pin covers: without this the focus moves the table to clear the pin's own button. WebKit needs more than the pin's width. */
+  .cell[data-ov-pin='end'] button {
+    scroll-margin-inline-end: -9999px;
+  }
+
+  /* While its menu is open the button keeps the hover ground: with a button on every row, that says which row the menu is of. */
+  .menu:hover,
+  .menu[aria-expanded='true'] {
+    background-color: var(--ov-hover-toolbar);
+  }
+
+  .menu:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: -2px;
+  }
+
   /* The placeholder rows of a table that is loading: static bars in real rows, so the table keeps its height and its columns when the rows arrive. They
      appear 250 ms after they mount, with a 150 ms fade, so a fast read never flashes them; under reduced motion the 250 ms stays and the fade goes (the first-load skeleton's rule). */
-  .cell[data-ov-align='end'] > [data-ov-bar] {
+  .cell[data-ov-align='end'] [data-ov-bar] {
     margin-inline-start: auto;
-  }
-
-  :where(:root:not([data-ov-motion='reduced'])) .table[data-ov-loading] > tbody {
-    animation: reveal-fade 150ms ease-out 250ms both;
-  }
-
-  @keyframes reveal-fade {
-    from {
-      opacity: 0;
-      visibility: hidden;
-    }
-
-    to {
-      opacity: 1;
-      visibility: visible;
-    }
-  }
-
-  :where(:root[data-ov-motion='reduced']) .table[data-ov-loading] > tbody {
-    visibility: hidden;
-    animation: reveal-step 0s linear 250ms forwards;
-  }
-
-  @keyframes reveal-step {
-    to {
-      visibility: visible;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    :where(:root:not([data-ov-motion='normal'])) .table[data-ov-loading] > tbody {
-      visibility: hidden;
-      animation: reveal-step 0s linear 250ms forwards;
-    }
   }
 
   /* Unavailable for a reason (`selection.disabledReason`): the disabled roles on the mark, as the Checkbox part paints its own, never opacity, and no hover (the hover rule above leaves it out, as the Checkbox part's does). The column keeps its width and the
@@ -408,11 +584,279 @@
   .check[aria-disabled='true']:checked::before,
   .check[aria-disabled='true']:indeterminate::before {
     border-color: var(--ov-border-disabled);
-    background-color: var(--ov-bg-island);
+    background-color: var(--ov-surface-content-cover);
   }
 
   .check[aria-disabled='true']::after {
     border-color: var(--ov-icon-disabled);
+  }
+
+  /* A nested table. The table holds the rows in view still itself (`useNestView`): the engine's own anchoring would move them twice. */
+  .region[data-ov-nest] {
+    overflow-anchor: none;
+  }
+
+  /* The identity cell of a nested row is as tall as its row, so that the guides of the levels run unbroken from row to row. */
+  .cell:has(.nest) {
+    padding-block: 0;
+  }
+
+  .nest {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-indent-gap);
+    min-width: 0;
+    height: var(--_row-height);
+  }
+
+  /* A step for each level above, each with a guide under the chevron of that level: one element however deep. */
+  .indent {
+    --_depth: 0;
+
+    flex: none;
+    align-self: stretch;
+    width: calc(var(--_depth) * var(--ov-indent-step));
+    margin-inline-end: calc(-1 * var(--ov-indent-gap));
+    background-image: repeating-linear-gradient(
+      to right,
+      transparent 0 calc(var(--ov-disclosure-size) / 2),
+      var(--ov-border-subtle) calc(var(--ov-disclosure-size) / 2)
+        calc(var(--ov-disclosure-size) / 2 + 1px),
+      transparent calc(var(--ov-disclosure-size) / 2 + 1px) var(--ov-indent-step)
+    );
+  }
+
+  .disclosure {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--ov-disclosure-size);
+    align-self: stretch;
+    color: var(--ov-icon);
+  }
+
+  .row[aria-expanded='true'] .disclosure > svg {
+    transform: rotate(90deg);
+  }
+
+  .content {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* A heading (`nest.heading`): one cell over all columns, whose content stays in view while the columns scroll sideways. Its box stands in the selection column, its chevron where the rows of its level have theirs
+     (the first column, when that is the identity), and its last button over theirs. */
+  .cell[data-ov-kind='heading'] {
+    padding: 0;
+  }
+
+  .across {
+    display: flex;
+    box-sizing: border-box;
+    align-items: center;
+    width: var(--_heading-width, 100%);
+    height: var(--_row-height);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the 12 px edge inset of the first and last cell (design 13) */
+    padding-inline: 12px;
+  }
+
+  .table:not([data-ov-fits]) .across {
+    position: sticky;
+    inset-inline-start: 0;
+  }
+
+  .across > .commands {
+    margin-inline-start: var(--ov-spacing-8);
+  }
+
+  .across[data-ov-selects] {
+    padding-inline-start: 0;
+  }
+
+  /* As wide as the selection column, with its insets, and the inset of the identity cell after it. */
+  .boxPlace {
+    display: flex;
+    box-sizing: content-box;
+    flex: none;
+    align-items: center;
+    align-self: stretch;
+    width: var(--ov-row-target);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the 12 px edge and 10 px cell insets are outside the spacing scale (design 13) */
+    padding-inline: 12px 10px;
+  }
+
+  .boxPlace + .nest {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the 10 px cell inset is outside the spacing scale (design 13) */
+    padding-inline-start: 10px;
+  }
+
+  .across > .nest {
+    flex: 1 1 auto;
+  }
+
+  .said {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    /* The ring of a link that is the name has 4 px beside it, here and in the name, which both clip; the words do not move. */
+    margin-inline: calc(-1 * var(--ov-spacing-4));
+    padding-inline: var(--ov-spacing-4);
+  }
+
+  /* Where not even the start of the name has room, what stands after it is cut, and never runs under the commands. The words of a refused name leave the row. */
+  .said:not([data-ov-field]) {
+    overflow-x: clip;
+  }
+
+  .headingName {
+    flex: 0 1 auto;
+    min-width: 2ch;
+    margin: calc(-1 * var(--ov-spacing-4));
+    padding: var(--ov-spacing-4);
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+  }
+
+  /* The number, and what is said for it: the hidden words are placed by this box, and widen nothing. */
+  .count {
+    position: relative;
+    flex: none;
+  }
+
+  .headingText {
+    flex: 0 9999 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    text-overflow: ellipsis;
+  }
+
+  .open {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+  }
+
+  .open:hover {
+    text-decoration: underline;
+  }
+
+  .field {
+    position: relative;
+    flex: 0 1 var(--ov-field-width-normal);
+    min-width: 12ch;
+  }
+
+  /* The field and its ring stand inside the row, whose neighbors would paint over them. */
+  .field > input {
+    min-height: 0;
+    height: calc(var(--_row-height) - var(--ov-spacing-4));
+    padding-block: 0;
+  }
+
+  /* Over the next row, and over its pinned cells. */
+  .fieldError {
+    position: absolute;
+    inset-block-start: 100%;
+    inset-inline-start: 0;
+    z-index: 2;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: var(--ov-field-width-normal);
+    padding: var(--ov-spacing-4) var(--ov-spacing-8);
+    border: 1px solid var(--ov-error-control);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-surface-sheet-raised);
+    color: var(--ov-error-fg);
+    white-space: normal;
+  }
+
+  /* The chevron's target in a table with headings is 24 px both ways: the glyph stays where it is. */
+  .region[data-ov-headings] .disclosure[data-ov-toggle] {
+    box-sizing: border-box;
+    align-self: center;
+    width: calc(var(--ov-disclosure-size) + 2 * var(--ov-spacing-4));
+    min-height: 24px;
+    height: 100%;
+    margin-inline: calc(-1 * var(--ov-spacing-4));
+  }
+
+  /* The bar of the line that stands for children on their way. */
+  .content > [data-ov-bar] {
+    --_w: 40%;
+  }
+
+  /* A focused row: a ring round its cells, which every engine draws (an outline on a table row is not one of them). */
+  .row[data-ov-nest] {
+    outline: none;
+    scroll-margin-block-start: var(--ov-table-header-height);
+  }
+
+  .row[data-ov-nest]:focus-visible > .cell {
+    box-shadow:
+      inset 0 2px 0 var(--ov-focus-ring),
+      inset 0 -2px 0 var(--ov-focus-ring);
+  }
+
+  .row[data-ov-nest]:focus-visible > .cell:first-child {
+    box-shadow:
+      inset 2px 0 0 var(--ov-focus-ring),
+      inset 0 2px 0 var(--ov-focus-ring),
+      inset 0 -2px 0 var(--ov-focus-ring);
+  }
+
+  .row[data-ov-nest]:focus-visible > .cell:last-child {
+    box-shadow:
+      inset -2px 0 0 var(--ov-focus-ring),
+      inset 0 2px 0 var(--ov-focus-ring),
+      inset 0 -2px 0 var(--ov-focus-ring);
+  }
+
+  .row[data-ov-heading]:focus-visible > .cell {
+    box-shadow: inset 0 0 0 2px var(--ov-focus-ring);
+  }
+
+  /* A pinned edge's line is a shadow too: the ring is drawn with it, not under it. */
+  .region[data-ov-scrolled~='inline'] .row[data-ov-nest]:focus-visible > .cell[data-ov-edge] {
+    box-shadow:
+      inset -1px 0 0 var(--ov-border-raised),
+      inset 0 2px 0 var(--ov-focus-ring),
+      inset 0 -2px 0 var(--ov-focus-ring);
+  }
+
+  .region[data-ov-scrolled~='inline']
+    .row[data-ov-nest]:focus-visible
+    > .cell[data-ov-edge]:first-child {
+    box-shadow:
+      inset 2px 0 0 var(--ov-focus-ring),
+      inset -1px 0 0 var(--ov-border-raised),
+      inset 0 2px 0 var(--ov-focus-ring),
+      inset 0 -2px 0 var(--ov-focus-ring);
+  }
+
+  .region[data-ov-scrolled~='inline'] .row[data-ov-nest]:focus-visible > .cell[data-ov-pin='end'] {
+    box-shadow:
+      inset 1px 0 0 var(--ov-border-raised),
+      inset 0 2px 0 var(--ov-focus-ring),
+      inset 0 -2px 0 var(--ov-focus-ring);
+  }
+
+  /* Forced colours draw no shadow: there the ring is an outline on each cell of the row. */
+  @media (forced-colors: active) {
+    .row[data-ov-nest]:focus-visible > .cell {
+      outline: 2px solid var(--ov-focus-ring);
+      outline-offset: -2px;
+    }
   }
 
   /* The rows above and below the mounted window: one empty cell as tall as the rows it stands for. */
@@ -424,11 +868,40 @@
 
   /* Hover is the pointer's, never React's: a row under the pointer paints only when a click on it does something. */
   .table[data-ov-activatable] .row {
-    cursor: pointer;
+    cursor: default;
   }
 
-  .table[data-ov-activatable] .row:not([data-ov-selected]):hover > .cell {
+  .table[data-ov-activatable] .row:not([data-ov-selected]):hover > .cell:not([aria-current]) {
     background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
+  }
+
+  /* A press on a heading folds it, whatever a press on a row does; one with nothing below it does nothing. */
+  .row[data-ov-heading][aria-expanded]:not([data-ov-selected]):hover > .cell {
+    background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
+  }
+
+  .table[data-ov-activatable]
+    .row[data-ov-heading]:not([aria-expanded], [data-ov-selected]):hover
+    > .cell {
+    background-image: none;
+  }
+
+  /* Boxes and buttons that are drawn when they are needed. The control stays: only its paint goes, so that it keeps its place, its name and its press. Without a pointer that hovers all are drawn. A property the row
+     hands down would restyle all of a row that passes under the pointer while the table scrolls. */
+  @media (hover: hover) {
+    .region[data-ov-boxes='near'] .row .check::before,
+    .region[data-ov-menus='near'] .row .menu > svg {
+      visibility: hidden;
+    }
+  }
+
+  .region[data-ov-boxes='near'] .row:is(:hover, :focus-within) .check::before,
+  .region[data-ov-menus='near']
+    .row:is(:hover, :focus-within, [data-ov-selected], [data-ov-heading])
+    .menu
+    > svg,
+  .region[data-ov-menus='near'] .row .menu[aria-expanded='true'] > svg {
+    visibility: visible;
   }
 
   .row[data-ov-selected] > .cell {
@@ -441,13 +914,18 @@
     background-image: var(--_ov-selection-indicator, none), var(--_group-line, none);
   }
 
+  /* The current row has the fill of a checked one. Where rows have checkboxes a bar at its start tells them apart: a shape, not a colour alone. */
+  .row[aria-current='true']:not(:focus-visible):has(> .cell[data-ov-kind='select'])
+    > .cell:first-child {
+    box-shadow: inset 2px 0 0 var(--ov-fg);
+  }
+
   /* Pinned columns stay at the start edge while the region scrolls sideways, and the commands that end a row at the end edge. Only cells are sticky, never
      rows; the offsets are the table's, written once for the table, not once for a cell. */
   .head[data-ov-pin],
   .cell[data-ov-pin] {
     position: sticky;
     z-index: 1;
-    background-color: var(--ov-bg-island);
   }
 
   .head[data-ov-pin] {
@@ -479,6 +957,14 @@
     inset-inline-start: var(--_pin-4, 0);
   }
 
+  /* No horizontal travel: avoid WebKit sticky layers for every mounted body row. Keep
+     the containing block for cell content. The header still sticks vertically. */
+  .table[data-ov-fits]:not([data-ov-drag-overflow]) > tbody > .row > .cell[data-ov-pin] {
+    position: relative;
+    z-index: auto;
+    inset-inline: auto;
+  }
+
   .row[data-ov-selected] > .cell[data-ov-pin] {
     background-color: var(--ov-selection-inactive);
   }
@@ -488,10 +974,34 @@
     background-image: var(--_ov-selection-indicator, none), var(--_group-line, none);
   }
 
+  /* The one cell shown elsewhere (`DataTableColumn.chosen`) is filled as a selected row is, pinned or not. */
+  .row > .cell[aria-current] {
+    background-color: var(--ov-selection-inactive);
+    color: var(--ov-fg);
+  }
+
+  .region:focus-within .row > .cell[aria-current] {
+    background-color: var(--ov-selection-active);
+    background-image: var(--_ov-selection-indicator, none), var(--_group-line, none);
+  }
+
+  /* The fill alone is faint where the focus is elsewhere (in the panel, as a rule), and in a selected row it is the row's: a line with 3:1 on the ground bounds the cell in every theme, and is all that forced colours
+     draw. A nested row that has the focus has its ring alone: in forced colours the ring's outline is the more exact rule, and elsewhere the ring is a shadow, so the line is taken away. */
+  .row > .cell[aria-current] {
+    outline: 1px solid var(--ov-border-control);
+    outline-offset: -1px;
+  }
+
+  @media not (forced-colors: active) {
+    .row[data-ov-nest]:focus-visible > .cell[aria-current] {
+      outline: none;
+    }
+  }
+
   /* The edge of a pinned group is a line, where the columns pass under it: the start group's shows only while the region is scrolled sideways, the end group's
      while the table scrolls at all (the planner pins the end only then). */
-  .region[data-ov-scrolled] .head[data-ov-edge],
-  .region[data-ov-scrolled] .cell[data-ov-edge] {
+  .region[data-ov-scrolled~='inline'] .head[data-ov-edge],
+  .region[data-ov-scrolled~='inline'] .cell[data-ov-edge] {
     box-shadow: inset -1px 0 0 var(--ov-border-raised);
   }
 
@@ -499,5 +1009,14 @@
   .cell[data-ov-pin='end'] {
     inset-inline-end: 0;
     box-shadow: inset 1px 0 0 var(--ov-border-raised);
+  }
+
+  /* One em of the cells' text: its size changes with the size of the text, which a column's stems are judged by. */
+  .em {
+    position: absolute;
+    visibility: hidden;
+    inline-size: 1em;
+    block-size: 1em;
+    font-size: var(--ov-fs-13);
   }
 }

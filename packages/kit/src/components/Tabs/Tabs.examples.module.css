@@ -4,4 +4,9 @@
     width: 240px;
     max-width: 100%;
   }
+
+  /* The strip and the control beside it need more than one column. */
+  [data-example='Tabs/SegmentedBesideControls'] {
+    grid-column: span 3;
+  }
 }

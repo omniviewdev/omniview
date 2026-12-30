@@ -1,3 +1,4 @@
+import { graphHints } from './graph';
 import { resourceVisualKey, type VisualKey } from './keys';
 import type { HostRecordVisuals, VisualSnapshot, VisualStyle } from './types';
 
@@ -33,7 +34,12 @@ export type VisualHost = {
 };
 
 /** A resource the window's records told of: its key, its parts' keys by `<category>/<name>`, what its last record said, and how many views list it. */
-type Entity = { readonly key: VisualKey; parts: Map<string, VisualKey> | undefined; visuals: HostRecordVisuals | undefined; views: number };
+type Entity = {
+  readonly key: VisualKey;
+  parts: Map<string, VisualKey> | undefined;
+  visuals: HostRecordVisuals | undefined;
+  views: number;
+};
 
 /** Watches and unwatches wait this long, so a tab that remounts asks nothing. */
 const WATCH_DELAY_MS = 50;
@@ -45,18 +51,34 @@ const KEY_BYTES = 4096;
 /** How many resources that only finite reads told of are kept: the oldest goes first. */
 const LOOSE_LIMIT = 1024;
 
+/** How many described things (`like:`) stay watched after the last reader let go: what scrolls out of a list and back is drawn at once. The oldest goes first. */
+const RESTING_LIMIT = 256;
+
 const encoder = new TextEncoder();
 
+/** Whether a key is of one thing, a resource or a described one: its visual is held only while something in the window holds the key. */
+const ofOneThing = (key: VisualKey): boolean => key.startsWith('res:') || key.startsWith('like:');
+
 /** A key the host takes (a UTF-16 unit is at most three bytes of UTF-8). */
-const fitsHost = (key: VisualKey): boolean => key.length * 3 <= KEY_BYTES || encoder.encode(key).byteLength <= KEY_BYTES;
+const fitsHost = (key: VisualKey): boolean =>
+  key.length * 3 <= KEY_BYTES || encoder.encode(key).byteLength <= KEY_BYTES;
 
 function noop() {}
 
 function isStyle(value: unknown): value is VisualStyle {
-  return typeof value === 'object' && value !== null && 'id' in value && typeof value.id === 'number';
+  return (
+    typeof value === 'object' && value !== null && 'id' in value && typeof value.id === 'number'
+  );
 }
 
-const sameStyle = (a: VisualStyle, b: VisualStyle): boolean => a.icon === b.icon && a.src === b.src && a.mode === b.mode && a.tone === b.tone && a.identity === b.identity;
+const sameStyle = (a: VisualStyle, b: VisualStyle): boolean =>
+  a.icon === b.icon &&
+  a.src === b.src &&
+  a.mode === b.mode &&
+  a.tone === b.tone &&
+  a.identity === b.identity &&
+  a.letters === b.letters &&
+  a.auto === b.auto;
 
 /** A `[key, style]` pair of the wire: its key and style, or nothing. A style that is `null` is the default: the key is cleared. */
 function pairOf(value: unknown): readonly [VisualKey, VisualStyle | undefined] | undefined {
@@ -92,7 +114,7 @@ export class VisualStore {
   /** How many keys hold each style, and each image source. */
   readonly #refs = new Map<VisualStyle, number>();
   readonly #sources = new Map<string, number>();
-  /** Resources and their parts (`res:`). */
+  /** Resources and their parts (`res:`), and described things (`like:`). */
   readonly #resources = new Map<VisualKey, VisualStyle>();
   /** The defaults of types, connections and folders. */
   readonly #types = new Map<VisualKey, VisualStyle>();
@@ -108,17 +130,23 @@ export class VisualStore {
   #flushing = false;
   /** How many readers watch each key outside the window's views. */
   readonly #watched = new Map<VisualKey, number>();
+  /** The described things that stay watched with no reader, the oldest first. */
+  readonly #resting = new Set<VisualKey>();
   /** The part keys the host told of under a watched resource's key, which no record of the window names. */
   readonly #covered = new Map<VisualKey, Set<VisualKey>>();
   /** The keys the host was asked to watch. */
   readonly #sent = new Set<VisualKey>();
   #watchTimer: ReturnType<typeof setTimeout> | undefined;
+  /** An Unwatch is not answered yet: nothing else is sent, so that no Watch finds its places still taken. */
+  #unwatching = false;
   #epoch: string | undefined;
   /** The host's snapshot was read once: watches can be sent. */
   #ready = false;
   #started = false;
   #loading = false;
   #reload = false;
+  /** Defaults changed on the topic after the current snapshot was requested, including clears of absent keys. */
+  #changedDuringLoad: Set<VisualKey> | undefined;
 
   constructor(host: VisualHost) {
     this.#host = host;
@@ -126,10 +154,13 @@ export class VisualStore {
 
   /** The visual held for a key: a resource's, or the default of a type, connection or folder. */
   get(key: VisualKey): VisualStyle | undefined {
-    return (key.startsWith('res:') ? this.#resources : this.#types).get(key);
+    return (ofOneThing(key) ? this.#resources : this.#types).get(key);
   }
 
-  /** Calls the listener, at most once per frame, after the key's visual changed. */
+  /**
+   * Calls the listener, at most once per frame, after the key's visual changed. A described thing (`like:`) is told of by nothing but a watch,
+   * so reading one watches it: no reader has to.
+   */
   subscribe(key: VisualKey, listener: Listener): () => void {
     let listeners = this.#listeners.get(key);
     if (listeners === undefined) {
@@ -140,7 +171,9 @@ export class VisualStore {
     listeners.add(listener);
     this.#start();
     const held = listeners;
+    const unwatch = key.startsWith('like:') ? this.watch(key) : undefined;
     return () => {
+      unwatch?.();
       held.delete(listener);
       if (held.size === 0 && this.#listeners.get(key) === held) {
         this.#listeners.delete(key);
@@ -158,9 +191,10 @@ export class VisualStore {
       return noop;
     }
 
-    const count = this.#watched.get(key) ?? 0;
-    this.#watched.set(key, count + 1);
-    if (count === 0) {
+    const count = this.#watched.get(key);
+    this.#watched.set(key, (count ?? 0) + 1);
+    this.#resting.delete(key);
+    if (count === undefined) {
       this.#start();
       this.#scheduleWatch();
     }
@@ -178,16 +212,78 @@ export class VisualStore {
         return;
       }
 
-      this.#watched.delete(key);
-      this.#scheduleWatch();
-      const covered = this.#covered.get(key);
-      this.#covered.delete(key);
-      for (const held of [key, ...(covered ?? [])]) {
-        if (!this.#holds(held)) {
-          this.#clear(held);
-        }
+      if (!key.startsWith('like:')) {
+        this.#unwatch(key);
+        return;
+      }
+
+      this.#watched.set(key, 0);
+      this.#resting.add(key);
+      const [oldest] = this.#resting;
+      if (this.#resting.size > RESTING_LIMIT && oldest !== undefined) {
+        this.#resting.delete(oldest);
+        this.#unwatch(oldest);
       }
     };
+  }
+
+  /** The described things that nobody reads give up their places, for keys the host had no room for. */
+  #giveWay(): void {
+    for (const key of this.#resting) {
+      this.#unwatch(key);
+    }
+
+    this.#resting.clear();
+  }
+
+  #unwatch(key: VisualKey): void {
+    this.#watched.delete(key);
+    this.#scheduleWatch();
+    // The host tells of a key it was asked for until the unwatch is sent. Its visual stays until then: a watch that comes back sooner is not sent again, so nobody would answer it.
+    if (!this.#sent.has(key)) {
+      this.#dropWatched(key);
+    }
+  }
+
+  /** The host no longer follows the key. What it told goes, unless it is watched and so asked for again. */
+  #unsent(key: VisualKey): void {
+    this.#sent.delete(key);
+    if (!this.#watched.has(key)) {
+      this.#dropWatched(key);
+    }
+  }
+
+  /** Clears what only the watch of the key held. */
+  #dropWatched(key: VisualKey): void {
+    const covered = this.#covered.get(key);
+    this.#covered.delete(key);
+    for (const held of [key, ...(covered ?? [])]) {
+      this.#letGo(held);
+    }
+  }
+
+  /** One holder of the key less: its visual goes with the last one. A part that only a watch of its resource still holds goes with that watch. */
+  #letGo(key: VisualKey): void {
+    if (this.#owners.has(key)) {
+      return;
+    }
+
+    const watcher = this.#watcherOf(key);
+    if (watcher === undefined) {
+      this.#clear(key);
+    } else if (watcher !== key) {
+      this.#cover(watcher, key);
+    }
+  }
+
+  #cover(watcher: VisualKey, key: VisualKey): void {
+    let covered = this.#covered.get(watcher);
+    if (covered === undefined) {
+      covered = new Set();
+      this.#covered.set(watcher, covered);
+    }
+
+    covered.add(key);
   }
 
   /** A view lists the record: its visuals stay until each view that holds it releases it. */
@@ -245,7 +341,12 @@ export class VisualStore {
   #entity(addressKey: string): Entity {
     let entity = this.#entities.get(addressKey);
     if (entity === undefined) {
-      entity = { key: resourceVisualKey(addressKey), parts: undefined, visuals: undefined, views: 0 };
+      entity = {
+        key: resourceVisualKey(addressKey),
+        parts: undefined,
+        visuals: undefined,
+        views: 0,
+      };
       this.#entities.set(addressKey, entity);
       this.#owners.set(entity.key, addressKey);
     }
@@ -258,9 +359,7 @@ export class VisualStore {
     this.#loose.delete(addressKey);
     for (const key of [entity.key, ...(entity.parts?.values() ?? [])]) {
       this.#owners.delete(key);
-      if (!this.#holds(key)) {
-        this.#clear(key);
-      }
+      this.#letGo(key);
     }
   }
 
@@ -311,24 +410,20 @@ export class VisualStore {
     }
   }
 
-  /** The watched key that covers a key: the key itself, or the resource's key a part's key starts with. */
+  /** The key the host tells of (watched, or its unwatch not sent yet) that covers a key: the key itself, or the resource's key a part's key starts with. */
   #watcherOf(key: VisualKey): VisualKey | undefined {
-    if (this.#watched.has(key)) {
+    if (this.#watched.has(key) || this.#sent.has(key)) {
       return key;
     }
 
     for (let at = key.lastIndexOf('#'); at > 0; at = key.lastIndexOf('#', at - 1)) {
       const resource = key.slice(0, at);
-      if (this.#watched.has(resource)) {
+      if (this.#watched.has(resource) || this.#sent.has(resource)) {
         return resource;
       }
     }
 
     return undefined;
-  }
-
-  #holds(key: VisualKey): boolean {
-    return this.#owners.has(key) || this.#watcherOf(key) !== undefined;
   }
 
   /** What the host said of a key: kept for a type, a connection or a folder, and for a resource's key only while something holds it. */
@@ -338,20 +433,14 @@ export class VisualStore {
       return;
     }
 
-    if (key.startsWith('res:') && !this.#owners.has(key)) {
+    if (ofOneThing(key) && !this.#owners.has(key)) {
       const watcher = this.#watcherOf(key);
       if (watcher === undefined) {
         return;
       }
 
       if (watcher !== key) {
-        let covered = this.#covered.get(watcher);
-        if (covered === undefined) {
-          covered = new Set();
-          this.#covered.set(watcher, covered);
-        }
-
-        covered.add(key);
+        this.#cover(watcher, key);
       }
     }
 
@@ -362,13 +451,16 @@ export class VisualStore {
   #partsOf(key: VisualKey): VisualKey[] {
     const addressKey = this.#owners.get(key);
     const entity = addressKey === undefined ? undefined : this.#entities.get(addressKey);
-    return [...(entity?.key === key ? (entity.parts?.values() ?? []) : []), ...(this.#covered.get(key) ?? [])];
+    return [
+      ...(entity?.key === key ? (entity.parts?.values() ?? []) : []),
+      ...(this.#covered.get(key) ?? []),
+    ];
   }
 
   #set(key: VisualKey, wire: VisualStyle): void {
-    const values = key.startsWith('res:') ? this.#resources : this.#types;
+    const values = ofOneThing(key) ? this.#resources : this.#types;
     const held = values.get(key);
-    const style = this.#intern(wire);
+    const style = this.#intern(key, wire);
     if (held === style) {
       return;
     }
@@ -383,7 +475,7 @@ export class VisualStore {
   }
 
   #clear(key: VisualKey): void {
-    const values = key.startsWith('res:') ? this.#resources : this.#types;
+    const values = ofOneThing(key) ? this.#resources : this.#types;
     const held = values.get(key);
     if (held !== undefined) {
       values.delete(key);
@@ -392,12 +484,26 @@ export class VisualStore {
     }
   }
 
-  #intern(style: VisualStyle): VisualStyle {
-    const held = this.#byId.get(style.id);
-    if (held !== undefined && sameStyle(held, style)) {
+  #intern(key: VisualKey, wire: VisualStyle): VisualStyle {
+    const held = this.#byId.get(wire.id);
+    const graph =
+      wire.graph !== undefined && key.startsWith('type:')
+        ? graphHints(wire.graph, held?.graph)
+        : undefined;
+    if (held !== undefined && held.graph === graph && sameStyle(held, wire)) {
       return held;
     }
 
+    let style = wire;
+    if (wire.graph !== undefined) {
+      const resolved = { ...wire };
+      if (graph === undefined) {
+        delete resolved.graph;
+      } else {
+        resolved.graph = graph;
+      }
+      style = resolved;
+    }
     Object.freeze(style);
     this.#byId.set(style.id, style);
     return style;
@@ -409,7 +515,7 @@ export class VisualStore {
     if (count > 0) {
       this.#refs.set(style, count);
       if (count === 1 && step === 1) {
-        this.#source(style.src, 1);
+        this.#source(style, 1);
       }
 
       return;
@@ -420,10 +526,10 @@ export class VisualStore {
       this.#byId.delete(style.id);
     }
 
-    this.#source(style.src, -1);
+    this.#source(style, -1);
   }
 
-  #source(src: string | undefined, step: 1 | -1): void {
+  #source({ src, mode }: VisualStyle, step: 1 | -1): void {
     if (src === undefined) {
       return;
     }
@@ -439,6 +545,11 @@ export class VisualStore {
       // Fetched once while a style draws it, before the rows that draw it mount.
       const image = new Image();
       image.decoding = 'async';
+      if (mode === 'mask') {
+        // As the mask will ask (the kit's `KindTile`): WebKit drops a copy asked for in another mode and loads the picture again.
+        image.crossOrigin = 'anonymous';
+      }
+
       image.src = src;
     }
   }
@@ -495,9 +606,18 @@ export class VisualStore {
       do {
         this.#reload = false;
         try {
-          this.#accept(await this.#host.types());
+          const snapshot = await this.#host.types();
+          // The first delta can establish an epoch while the very first Types call is still in flight.
+          if (this.#changedDuringLoad && snapshot.epoch !== this.#epoch) {
+            this.#reload = true;
+          }
+          if (!this.#reload) {
+            this.#accept(snapshot);
+          }
         } catch {
           // The defaults stay as they are; the next reconnect reads them again.
+        } finally {
+          this.#changedDuringLoad = undefined;
         }
       } while (this.#reload);
     } finally {
@@ -513,26 +633,34 @@ export class VisualStore {
     this.#epoch = epoch;
     // A default the snapshot no longer holds, or holds as no style, is gone.
     for (const key of this.#types.keys()) {
-      if (!isStyle(types[key])) {
+      if (!this.#changedDuringLoad?.has(key) && !isStyle(types[key])) {
         this.#clear(key);
       }
     }
 
     for (const key in types) {
       const style = types[key];
-      if (isStyle(style)) {
+      if (!this.#changedDuringLoad?.has(key) && isStyle(style)) {
         this.#set(key, style);
       }
     }
 
     // Watches made before the first snapshot, and every watch after a reconnect (the host may have lost them), are sent again.
     this.#ready = true;
-    this.#sent.clear();
+    this.#unwatching = false;
+    for (const key of [...this.#sent]) {
+      this.#unsent(key);
+    }
     this.#syncWatches();
   }
 
   readonly #receive = (delta: unknown): void => {
-    if (typeof delta !== 'object' || delta === null || !('epoch' in delta) || typeof delta.epoch !== 'string') {
+    if (
+      typeof delta !== 'object' ||
+      delta === null ||
+      !('epoch' in delta) ||
+      typeof delta.epoch !== 'string'
+    ) {
       return;
     }
 
@@ -545,10 +673,14 @@ export class VisualStore {
       void this.#load();
     }
 
+    const changed = this.#loading ? (this.#changedDuringLoad ??= new Set()) : undefined;
     if ('set' in delta && Array.isArray(delta.set)) {
       for (const entry of delta.set) {
         const pair = pairOf(entry);
         if (pair !== undefined) {
+          if (changed && !ofOneThing(pair[0])) {
+            changed.add(pair[0]);
+          }
           this.#told(pair[0], pair[1]);
         }
       }
@@ -557,6 +689,9 @@ export class VisualStore {
     if ('clear' in delta && Array.isArray(delta.clear)) {
       for (const key of delta.clear) {
         if (typeof key === 'string') {
+          if (changed && !ofOneThing(key)) {
+            changed.add(key);
+          }
           this.#clear(key);
         }
       }
@@ -596,10 +731,37 @@ export class VisualStore {
   }
 
   #syncWatches(): void {
-    if (!this.#ready) {
+    if (!this.#ready || this.#unwatching) {
       return;
     }
 
+    const remove: VisualKey[] = [];
+    for (const key of this.#sent) {
+      if (!this.#watched.has(key)) {
+        this.#unsent(key);
+        remove.push(key);
+      }
+    }
+
+    if (remove.length > 0) {
+      this.#unwatching = true;
+      // What is added follows the answer, whatever it is, and goes before what has left since: keys that keep leaving hold up no new one.
+      void Promise.all(batches(remove).map((batch) => this.#host.unwatch(batch).catch(noop))).then(
+        () => {
+          this.#unwatching = false;
+          if (this.#ready) {
+            this.#sendWatches();
+          }
+          this.#syncWatches();
+        },
+      );
+      return;
+    }
+
+    this.#sendWatches();
+  }
+
+  #sendWatches(): void {
     const add: VisualKey[] = [];
     for (const key of this.#watched.keys()) {
       if (!this.#sent.has(key)) {
@@ -608,59 +770,58 @@ export class VisualStore {
       }
     }
 
-    const remove: VisualKey[] = [];
-    for (const key of this.#sent) {
-      if (!this.#watched.has(key)) {
-        this.#sent.delete(key);
-        remove.push(key);
-      }
-    }
-
     for (const batch of batches(add)) {
       const epoch = this.#epoch;
-      this.#host.watch(batch).then((answer) => {
-        if (this.#epoch !== epoch) {
-          return;
-        }
-
-        const read = typeof answer === 'object' && answer !== null ? answer : {};
-        const skipped = new Set<unknown>('skipped' in read && Array.isArray(read.skipped) ? read.skipped : []);
-        // A key the host did not follow is asked for again with the next change or reconnect.
-        for (const key of batch) {
-          if (skipped.has(key)) {
-            this.#sent.delete(key);
+      this.#host.watch(batch).then(
+        (answer) => {
+          if (this.#epoch !== epoch) {
+            return;
           }
-        }
 
-        const answered = new Set<VisualKey>();
-        for (const entry of 'bindings' in read && Array.isArray(read.bindings) ? read.bindings : []) {
-          const pair = pairOf(entry);
-          if (pair !== undefined) {
-            answered.add(pair[0]);
-            this.#told(pair[0], pair[1]);
+          const read = typeof answer === 'object' && answer !== null ? answer : {};
+          const skipped = new Set<unknown>(
+            'skipped' in read && Array.isArray(read.skipped) ? read.skipped : [],
+          );
+          // A key the host did not follow is asked for again with the next change or reconnect.
+          for (const key of batch) {
+            if (skipped.has(key)) {
+              this.#unsent(key);
+            }
           }
-        }
 
-        // A resource's key the answer leaves out has the default, and so has each part of it the window knows of that the answer leaves out.
-        for (const key of batch) {
-          if (key.startsWith('res:') && !skipped.has(key)) {
-            for (const part of [key, ...this.#partsOf(key)]) {
-              if (!answered.has(part)) {
-                this.#clear(part);
+          if (skipped.size > 0) {
+            this.#giveWay();
+          }
+
+          const answered = new Set<VisualKey>();
+          for (const entry of 'bindings' in read && Array.isArray(read.bindings)
+            ? read.bindings
+            : []) {
+            const pair = pairOf(entry);
+            if (pair !== undefined) {
+              answered.add(pair[0]);
+              this.#told(pair[0], pair[1]);
+            }
+          }
+
+          // A resource's key the answer leaves out has the default, and so has each part of it the window knows of that the answer leaves out.
+          for (const key of batch) {
+            if (ofOneThing(key) && !skipped.has(key)) {
+              for (const part of [key, ...this.#partsOf(key)]) {
+                if (!answered.has(part)) {
+                  this.#clear(part);
+                }
               }
             }
           }
-        }
-      }, () => {
-        // Only this batch is lost: it is asked for again with the next change or reconnect.
-        for (const key of batch) {
-          this.#sent.delete(key);
-        }
-      });
-    }
-
-    for (const batch of batches(remove)) {
-      this.#host.unwatch(batch).catch(noop);
+        },
+        () => {
+          // Only this batch is lost: it is asked for again with the next change or reconnect.
+          for (const key of batch) {
+            this.#unsent(key);
+          }
+        },
+      );
     }
   }
 }

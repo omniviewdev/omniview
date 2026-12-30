@@ -1,12 +1,15 @@
 import type { Json } from './types';
+import { compareText } from '../values';
 
 // Plain data: what a route, a reveal request and a page's saved state are made of. The model stores JSON-shaped data only, copies what it is given,
 // and freezes what it keeps, so a caller that holds on to a value can neither change a tab nor be surprised by one.
 
-const FORBIDDEN = new Set(['__proto__', 'constructor', 'prototype']);
+/** Names that reach a prototype: no member of plain data has one. */
+export const FORBIDDEN: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
 const MAX_DEPTH = 24;
 
-export const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object';
+export const isObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object';
 
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (!isObject(value) || Array.isArray(value)) {
@@ -70,7 +73,11 @@ export function strictJson(value: unknown, depth = 0): Json | undefined {
  * A deep copy that is JSON-shaped whatever it is given: a function, a symbol, `undefined` and a cycle drop, a Date becomes its ISO text, a Set an array, a Map an object,
  * NaN and Infinity null. For state a page keeps (its scroll offsets, its selection), which a page host cannot be expected to keep plain.
  */
-export function lenientJson(value: unknown, depth = 0, seen = new Set<unknown>()): Json | undefined {
+export function lenientJson(
+  value: unknown,
+  depth = 0,
+  seen = new Set<unknown>(),
+): Json | undefined {
   if (value === null || typeof value === 'string' || typeof value === 'boolean') {
     return value;
   }
@@ -94,11 +101,19 @@ export function lenientJson(value: unknown, depth = 0, seen = new Set<unknown>()
   seen.add(value);
   let out: Json;
   if (Array.isArray(value) || value instanceof Set) {
-    out = Object.freeze(Array.from(value as Iterable<unknown>, (item) => lenientJson(item, depth + 1, seen) ?? null));
+    out = Object.freeze(
+      Array.from(value as Iterable<unknown>, (item) => lenientJson(item, depth + 1, seen) ?? null),
+    );
   } else {
-    const entries: Array<[string, unknown]> = value instanceof Map ? Array.from(value as Map<unknown, unknown>, ([key, item]): [string, unknown] => [String(key), item]) : Object.entries(value);
+    const entries: Array<[string, unknown]> =
+      value instanceof Map
+        ? Array.from(value as Map<unknown, unknown>, ([key, item]): [string, unknown] => [
+            String(key),
+            item,
+          ])
+        : Object.entries(value);
     const copy: Record<string, Json> = {};
-    for (const [key, item] of entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    for (const [key, item] of entries.sort(([a], [b]) => compareText(a, b))) {
       const made = FORBIDDEN.has(key) ? undefined : lenientJson(item, depth + 1, seen);
       if (made !== undefined) {
         copy[key] = made;
@@ -132,7 +147,10 @@ export function equalJson(a: Json | undefined, b: Json | undefined): boolean {
   const left = a as Readonly<Record<string, Json>>;
   const right = b as Readonly<Record<string, Json>>;
   const keys = Object.keys(left);
-  return keys.length === Object.keys(right).length && keys.every((key) => Object.hasOwn(right, key) && equalJson(left[key], right[key]));
+  return (
+    keys.length === Object.keys(right).length &&
+    keys.every((key) => Object.hasOwn(right, key) && equalJson(left[key], right[key]))
+  );
 }
 
 /** A text of plain data that does not depend on the order of an object's keys. */
@@ -146,7 +164,10 @@ export function stableJson(value: Json): string {
   }
 
   const object = value as Readonly<Record<string, Json>>;
-  return `{${Object.keys(object).sort().map((key) => `${JSON.stringify(key)}:${stableJson(object[key] ?? null)}`).join(',')}}`;
+  return `{${Object.keys(object)
+    .sort()
+    .map((key) => `${JSON.stringify(key)}:${stableJson(object[key] ?? null)}`)
+    .join(',')}}`;
 }
 
 /** The UTF-8 byte length of well-formed text. Infinity rejects unpaired surrogates rather than silently replacing them. */
@@ -174,12 +195,15 @@ function utf8Bytes(text: string): number {
 }
 
 /** A UTF-16 unit takes at least one byte. Reject large input before scanning or decoding it. */
-export const fitsUtf8 = (text: string, limit: number): boolean => text.length <= limit && utf8Bytes(text) <= limit;
+export const fitsUtf8 = (text: string, limit: number): boolean =>
+  text.length <= limit && utf8Bytes(text) <= limit;
 
 /** JSON.stringify escapes lone surrogates, so these bytes match the JSON on the wire. */
 export const jsonBytes = (value: Json): number => utf8Bytes(JSON.stringify(value));
 
 /** The same list when `next` holds the same items in the same order, so a selector can hand back an answer that did not change. */
 export function sameItems<T>(previous: readonly T[] | undefined, next: readonly T[]): readonly T[] {
-  return previous?.length === next.length && previous.every((item, index) => item === next[index]) ? previous : next;
+  return previous?.length === next.length && previous.every((item, index) => item === next[index])
+    ? previous
+    : next;
 }

@@ -225,8 +225,8 @@ func TestAReplacementOfTheSourcesOfARunningConnectionStopsItFirstAndAttachesUnde
 	for _, event := range h.statusEvents() {
 		told = append(told, event.Status)
 	}
-	require.Equal(t, []string{"CONNECTED", "CONNECTED", "DISCONNECTED", "CONNECTED"}, told,
-		"the windows are told what the stop told them for any other stop")
+	require.Equal(t, []string{"CONNECTED", "CONNECTED"}, told,
+		"between the two the windows are told that it is being started (connection_held_test.go)")
 	requireNoStartFailures(t, h.ctrl, "after a start that stopped the connection first")
 	state := h.binds.CredentialSourcesAttachment(failurePlugin, "c1", h.lifecycleEpoch("c1"))
 	require.Equal(t, CredentialAttachmentCurrent, state, "and the set that was attached is the connection's now")
@@ -399,7 +399,7 @@ func TestTheStopOfAStartIsTheStopOfStopConnection(t *testing.T) {
 	require.Equal(t, []string{"retire c1", "stop c1"}, ownCalls, "the cancellation hook runs before the provider is asked, as it does for any stop")
 	require.Equal(t, ownCalls, startCalls)
 	require.Equal(t, []string{"DISCONNECTED"}, ownTold)
-	require.Equal(t, []string{"DISCONNECTED", "CONNECTED"}, startTold, "the stop, and then the start that went on")
+	require.Equal(t, []string{"CONNECTED"}, startTold, "that it is being started, and then the start that went on")
 	require.True(t, own.LastRefresh.IsZero())
 	require.False(t, started.LastRefresh.IsZero(), "the start that went on connected the connection again")
 }
@@ -971,7 +971,7 @@ func heldControllerLocks(c *controller, takenByTheCaller ...string) []string {
 		name string
 		lock sync.Locker
 	}{
-		{"profilesMu", &c.profilesMu},
+		{"profiles", c.profiles.plugin("p1")},
 		{"lifecycleMu", &c.lifecycleMu},
 		{"pluginsMu", &c.pluginsMu},
 		{"connsMu", &c.connsMu},
@@ -1050,7 +1050,7 @@ func TestEveryCallOfAStartThatReplacesSourcesIsMadeWithNoLockOfTheControllerHeld
 	}, calls)
 }
 
-// What a watch refresh revokes is revoked under profilesMu, as the transaction that calls it holds it, and not under pluginsMu:
+// What a watch refresh revokes is revoked under the profile lock, as the transaction that calls it holds it, and not under pluginsMu:
 // the manager's registry is a leaf. What a start drops because its plugin lost the sources is dropped with no lock of the
 // controller held.
 func TestTheRevokesOfARefreshAndOfADroppedStartAreMadeUnderTheLocksTheyNeed(t *testing.T) {
@@ -1061,16 +1061,16 @@ func TestTheRevokesOfARefreshAndOfADroppedStartAreMadeUnderTheLocksTheyNeed(t *t
 		var held []string
 		var transaction bool
 		h.hook.revoke = func(string, []string) {
-			if transaction = !h.ctrl.profilesMu.TryLock(); !transaction {
-				h.ctrl.profilesMu.Unlock()
+			if transaction = !h.ctrl.profiles.plugin("p1").TryLock(); !transaction {
+				h.ctrl.profiles.plugin("p1").Unlock()
 			}
-			held = heldControllerLocks(h.ctrl, "profilesMu")
+			held = heldControllerLocks(h.ctrl, "profiles")
 		}
 		h.setList(listedConnection("c1", "One", "https://moved"))
 
 		h.watchRefresh()
 
-		require.True(t, transaction, "the transaction holds profilesMu while it revokes")
+		require.True(t, transaction, "the transaction holds the profile lock while it revokes")
 		require.Empty(t, held, "and no other lock of the controller")
 	})
 	t.Run("a start the plugin failed as unauthorized", func(t *testing.T) {

@@ -53,7 +53,7 @@ func Installed(w devcontract.ResolvedWorkspace, consumer string) (Plan, error) {
 		return empty, refusal("invalid canonical links journal")
 	}
 	if journal.SchemaVersion != 2 || journal.Root != w.Root || journal.WorkspaceID != w.Manifest.WorkspaceID || journal.Phase != "linked" || journal.Plan.Composition == nil {
-		return empty, refusal("canonical links journal is not a completed schema2 composition; stop and reconfigure")
+		return empty, refusal("canonical links journal is not a completed schema2 composition; preserve outputs and review link ownership before repair")
 	}
 	if !reflect.DeepEqual(journal.Manifest, w.Manifest) {
 		return empty, refusal("linked manifest no longer matches selected workspace")
@@ -107,11 +107,11 @@ func Installed(w devcontract.ResolvedWorkspace, consumer string) (Plan, error) {
 		}
 		info, e := os.Lstat(path)
 		if e != nil || !info.Mode().IsRegular() {
-			return empty, refusal("generated composition file is unavailable")
+			return empty, refusal("generated composition file %q is unavailable; review link ownership before repair", file.Path)
 		}
 		raw, e := os.ReadFile(path)
 		if e != nil || file.AppliedHash == "" || hash(raw) != file.AppliedHash {
-			return empty, refusal("generated composition file changed; stop and reconfigure")
+			return empty, refusal("generated composition file %q changed or cannot be verified; preserve local edits and review link ownership before repair", file.Path)
 		}
 		generated[file.Path] = true
 	}

@@ -1,0 +1,1 @@
+{"point":"host/resource-item","offer":"cogs/purge","label":"Purge cog","target":{"subject":"owner","scopeKey":"uid-first","connection":"west","label":"Wheel","resource":{"plugin":"owner","key":"key-first"}},"input":{"name":"Wheel","type":"items"}}

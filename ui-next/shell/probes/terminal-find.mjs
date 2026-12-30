@@ -45,7 +45,15 @@ const NON_WORD = ' ~!@#$%^&*()+`-=[]{}|\\;:"\',./<>?';
  * The bar's controls in the order a person goes through them, written here and not read from the page: the field, then the six buttons of its row. The kit's roving group makes the row ONE Tab stop (its first button, while nothing in it is
  * pressed and nothing was focused) and its arrows walk the row without wrapping, so a Tab from the field reaches Match case and the arrows reach the others in this order. A button that the page took out of that order is still in this list.
  */
-const BAR_ORDER = ['Find in terminal', 'Match case', 'Use regular expression', 'Match whole word', 'Previous match', 'Next match', 'Close find'];
+const BAR_ORDER = [
+  'Find in terminal',
+  'Match case',
+  'Use regular expression',
+  'Match whole word',
+  'Previous match',
+  'Next match',
+  'Close find',
+];
 
 /** The mock's find bar, measured in each engine at each viewport (mock-terminal-find-measure.mjs): absent until it was run. */
 const reference = () => {
@@ -60,7 +68,10 @@ const reference = () => {
 
 /** Chromium says it runs on Linux: the seam's own way (SEAM_PLATFORM=linux), so that the chords and the words of the platforms that are not a Mac are run on a Mac. WebKit says what it is. */
 const LINUX = () => {
-  Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'Linux x86_64', configurable: true });
+  Object.defineProperty(Navigator.prototype, 'platform', {
+    get: () => 'Linux x86_64',
+    configurable: true,
+  });
 };
 
 /**
@@ -68,7 +79,13 @@ const LINUX = () => {
  * `clipboard-dropped`, a clipboard that keeps nothing it is given: the clipboard and its fault are made in this one script, so that the fault never waits on another script that Playwright does not order against it.
  */
 const CLIPBOARD = ({ drop }) => {
-  const clip = (window.__clip = { text: 'pasted from the clipboard', writes: [], reads: 0, drop, empty: false });
+  const clip = (window.__clip = {
+    text: 'pasted from the clipboard',
+    writes: [],
+    reads: 0,
+    drop,
+    empty: false,
+  });
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
     value: {
@@ -97,7 +114,9 @@ const HELPERS = () => {
     const named = body()?.querySelector('[data-shell-part="terminalFind"]');
     if (named !== null && named !== undefined) return named;
     const field = find.field();
-    return field === null ? null : (field.closest('[role="search"]') ?? field.parentElement?.parentElement ?? null);
+    return field === null
+      ? null
+      : (field.closest('[role="search"]') ?? field.parentElement?.parentElement ?? null);
   };
   /** The part of the bar that holds the field (the box the bar gives it, which is a direct child of the bar): the field and its count lane inside it. */
   find.fieldBox = () => {
@@ -107,14 +126,22 @@ const HELPERS = () => {
     while (node !== null && node.parentElement !== bar) node = node.parentElement;
     return node;
   };
-  find.count = () => find.field()?.parentElement?.querySelector('[data-ov-lane]')?.textContent?.trim() ?? null;
+  find.count = () =>
+    find.field()?.parentElement?.querySelector('[data-ov-lane]')?.textContent?.trim() ?? null;
   find.invalid = () => find.field()?.getAttribute('aria-invalid') === 'true';
   find.focused = () => find.field() !== null && document.activeElement === find.field();
-  find.nodes = () => body()?.querySelectorAll('input[type="search"], [role="search"], [data-shell-part="terminalFind"]').length ?? 0;
+  find.nodes = () =>
+    body()?.querySelectorAll(
+      'input[type="search"], [role="search"], [data-shell-part="terminalFind"]',
+    ).length ?? 0;
   find.decorations = () => document.querySelectorAll('.xterm-decoration').length;
   find.buttons = () => {
     const bar = find.bar();
-    return bar === null ? [] : [...bar.querySelectorAll('button')].filter((button) => button.getAttribute('aria-label') !== 'Clear search');
+    return bar === null
+      ? []
+      : [...bar.querySelectorAll('button')].filter(
+          (button) => button.getAttribute('aria-label') !== 'Clear search',
+        );
   };
   find.geometry = () => {
     const bar = find.bar();
@@ -125,25 +152,49 @@ const HELPERS = () => {
       bar: box(bar),
       field: box(find.fieldBox()),
       count: box(field?.parentElement?.querySelector('[data-ov-lane]') ?? null),
-      buttons: find.buttons().map((button) => ({ name: button.getAttribute('aria-label') ?? '', rect: box(button) })),
-      style: style === null ? null : { radius: style.borderTopLeftRadius, border: style.borderTopWidth, padding: style.paddingTop },
+      buttons: find
+        .buttons()
+        .map((button) => ({ name: button.getAttribute('aria-label') ?? '', rect: box(button) })),
+      style:
+        style === null
+          ? null
+          : {
+              radius: style.borderTopLeftRadius,
+              border: style.borderTopWidth,
+              padding: style.paddingTop,
+            },
     };
   };
   find.active = () => {
     const element = document.activeElement;
-    return element === null ? null : { name: element.getAttribute('aria-label') ?? element.tagName, inBar: find.bar() !== null && find.bar().contains(element), terminal: element.classList.contains('xterm-helper-textarea') };
+    return element === null
+      ? null
+      : {
+          name: element.getAttribute('aria-label') ?? element.tagName,
+          inBar: find.bar() !== null && find.bar().contains(element),
+          terminal: element.classList.contains('xterm-helper-textarea'),
+        };
   };
   find.menu = () => {
     const popup = document.querySelector('[role="menu"]');
     if (popup === null || popup.getClientRects().length === 0) return null;
     return {
       label: popup.getAttribute('aria-label'),
-      items: [...popup.querySelectorAll('[role="menuitem"]')].map((item) => ({ label: item.getAttribute('aria-label'), text: item.textContent ?? '', disabled: item.getAttribute('aria-disabled') === 'true', description: item.getAttribute('aria-description') ?? '' })),
+      items: [...popup.querySelectorAll('[role="menuitem"]')].map((item) => ({
+        label: item.getAttribute('aria-label'),
+        text: item.textContent ?? '',
+        disabled: item.getAttribute('aria-disabled') === 'true',
+        description: item.getAttribute('aria-description') ?? '',
+      })),
       separators: popup.querySelectorAll('[role="separator"]').length,
     };
   };
   /** The nodes that say how to follow a link: the elements with no child whose words start with "Follow link". */
-  find.tooltips = () => [...document.querySelectorAll('body *')].filter((element) => element.children.length === 0 && /^Follow link/.test((element.textContent ?? '').trim()));
+  find.tooltips = () =>
+    [...document.querySelectorAll('body *')].filter(
+      (element) =>
+        element.children.length === 0 && /^Follow link/.test((element.textContent ?? '').trim()),
+    );
   find.pointOf = (text) => {
     const rows = document.querySelector('.xterm-rows');
     if (rows === null) return null;
@@ -160,7 +211,10 @@ const HELPERS = () => {
 
     return null;
   };
-  find.rows = () => [...document.querySelectorAll('.xterm-rows > div')].map((row) => (row.textContent ?? '').replaceAll('\u00a0', ' ').trimEnd()).filter((text) => text !== '');
+  find.rows = () =>
+    [...document.querySelectorAll('.xterm-rows > div')]
+      .map((row) => (row.textContent ?? '').replaceAll('\u00a0', ' ').trimEnd())
+      .filter((text) => text !== '');
 };
 
 // ---------------------------------------------------------------------------------------------------- the parts and the negative controls
@@ -194,7 +248,14 @@ export const FIND_CONTROLS = {
     section: 'find-open',
     engines: ['chromium'],
     init: () => {
-      window.addEventListener('keydown', (event) => { if (event.key.toLowerCase() === 'f' && (event.ctrlKey || event.metaKey)) event.stopImmediatePropagation(); }, true);
+      window.addEventListener(
+        'keydown',
+        (event) => {
+          if (event.key.toLowerCase() === 'f' && (event.ctrlKey || event.metaKey))
+            event.stopImmediatePropagation();
+        },
+        true,
+      );
     },
   },
   'find-pushes-grid': {
@@ -219,29 +280,79 @@ export const FIND_CONTROLS = {
     section: 'find-open',
     engines: ['chromium'],
     stage: 'opened',
-    after: (page) => page.evaluate(() => { document.querySelector('[data-terminal-tool="find"]')?.setAttribute('aria-pressed', 'false'); }),
+    after: (page) =>
+      page.evaluate(() => {
+        document
+          .querySelector('[data-terminal-tool="find"]')
+          ?.setAttribute('aria-pressed', 'false');
+      }),
   },
   'find-button-dead': {
     assertion: 'find.open',
     section: 'find-open',
     engines: ['chromium'],
     init: () => {
-      document.addEventListener('click', (event) => { if (event.target instanceof Element && event.target.closest('[data-terminal-tool="find"]') !== null) event.stopImmediatePropagation(); }, true);
+      document.addEventListener(
+        'click',
+        (event) => {
+          if (
+            event.target instanceof Element &&
+            event.target.closest('[data-terminal-tool="find"]') !== null
+          )
+            event.stopImmediatePropagation();
+        },
+        true,
+      );
     },
   },
   // The count against the reference scan: output the screen lacks, and an emulator that reads a query without the case switch, without the whole word switch, without the pattern switch, or a find that does not leave the match it is on.
-  'known-short': { assertion: 'find.count', section: 'find-count', engines: ['chromium'], query: 'control=known-short' },
-  'count-case-ignored': { assertion: 'find.count', section: 'find-count', engines: ['chromium'], query: 'control=count-case-ignored' },
-  'count-word-ignored': { assertion: 'find.count', section: 'find-count', engines: ['chromium'], query: 'control=count-word-ignored' },
-  'count-regex-ignored': { assertion: 'find.count', section: 'find-count', engines: ['chromium'], query: 'control=count-regex-ignored' },
-  'step-stuck': { assertion: 'find.count', section: 'find-count', engines: ['chromium'], query: 'control=step-stuck' },
+  'known-short': {
+    assertion: 'find.count',
+    section: 'find-count',
+    engines: ['chromium'],
+    query: 'control=known-short',
+  },
+  'count-case-ignored': {
+    assertion: 'find.count',
+    section: 'find-count',
+    engines: ['chromium'],
+    query: 'control=count-case-ignored',
+  },
+  'count-word-ignored': {
+    assertion: 'find.count',
+    section: 'find-count',
+    engines: ['chromium'],
+    query: 'control=count-word-ignored',
+  },
+  'count-regex-ignored': {
+    assertion: 'find.count',
+    section: 'find-count',
+    engines: ['chromium'],
+    query: 'control=count-regex-ignored',
+  },
+  'step-stuck': {
+    assertion: 'find.count',
+    section: 'find-count',
+    engines: ['chromium'],
+    query: 'control=step-stuck',
+  },
   // An Escape that never reaches the bar, and an F3 that never reaches the find.
   'find-escape-stuck': {
     assertion: 'find.keys',
     section: 'find-keys',
     engines: ['chromium'],
     init: () => {
-      window.addEventListener('keydown', (event) => { if (event.key === 'Escape' && document.querySelector('[data-shell-part="terminalBody"] input[type="search"]') !== null) event.stopImmediatePropagation(); }, true);
+      window.addEventListener(
+        'keydown',
+        (event) => {
+          if (
+            event.key === 'Escape' &&
+            document.querySelector('[data-shell-part="terminalBody"] input[type="search"]') !== null
+          )
+            event.stopImmediatePropagation();
+        },
+        true,
+      );
     },
   },
   'find-f3-lost': {
@@ -249,7 +360,16 @@ export const FIND_CONTROLS = {
     section: 'find-keys',
     engines: ['chromium'],
     init: () => {
-      window.addEventListener('keydown', (event) => { if (event.key === 'F3') { event.preventDefault(); event.stopImmediatePropagation(); } }, true);
+      window.addEventListener(
+        'keydown',
+        (event) => {
+          if (event.key === 'F3') {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+          }
+        },
+        true,
+      );
     },
   },
   'find-escape-terminal-stuck': {
@@ -257,7 +377,18 @@ export const FIND_CONTROLS = {
     section: 'find-keys',
     engines: ['chromium'],
     init: () => {
-      window.addEventListener('keydown', (event) => { if (event.key === 'Escape' && document.activeElement?.classList.contains('xterm-helper-textarea') && document.querySelector('[data-shell-part="terminalFind"]') !== null) event.stopImmediatePropagation(); }, true);
+      window.addEventListener(
+        'keydown',
+        (event) => {
+          if (
+            event.key === 'Escape' &&
+            document.activeElement?.classList.contains('xterm-helper-textarea') &&
+            document.querySelector('[data-shell-part="terminalFind"]') !== null
+          )
+            event.stopImmediatePropagation();
+        },
+        true,
+      );
     },
   },
   'find-ctrl-f-lost': {
@@ -265,7 +396,21 @@ export const FIND_CONTROLS = {
     section: 'find-keys',
     engines: ['chromium'],
     init: () => {
-      window.addEventListener('keydown', (event) => { if (event.key.toLowerCase() === 'f' && event.ctrlKey && !event.shiftKey && !event.metaKey) { event.preventDefault(); event.stopImmediatePropagation(); } }, true);
+      window.addEventListener(
+        'keydown',
+        (event) => {
+          if (
+            event.key.toLowerCase() === 'f' &&
+            event.ctrlKey &&
+            !event.shiftKey &&
+            !event.metaKey
+          ) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+          }
+        },
+        true,
+      );
     },
   },
   // The row of buttons has one Tab stop, its first button, and a page that takes it out of the Tab order has no way into the row from the field.
@@ -275,76 +420,210 @@ export const FIND_CONTROLS = {
     engines: ['chromium'],
     init: () => {
       const strip = () => {
-        const button = document.querySelector('[data-shell-part="terminalFind"] button[aria-label="Match case"]');
-        if (button !== null && button.getAttribute('tabindex') !== '-1') button.setAttribute('tabindex', '-1');
+        const button = document.querySelector(
+          '[data-shell-part="terminalFind"] button[aria-label="Match case"]',
+        );
+        if (button !== null && button.getAttribute('tabindex') !== '-1')
+          button.setAttribute('tabindex', '-1');
       };
 
-      new MutationObserver(strip).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['tabindex'] });
+      new MutationObserver(strip).observe(document, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['tabindex'],
+      });
     },
   },
-  'reopen-forgets': { assertion: 'find.keys', section: 'find-keys', engines: ['chromium'], query: 'control=reopen-forgets' },
+  'reopen-forgets': {
+    assertion: 'find.keys',
+    section: 'find-keys',
+    engines: ['chromium'],
+    query: 'control=reopen-forgets',
+  },
   // The code that finds is asked for when the page loads.
-  'search-eager': { assertion: 'find.lazy', section: 'find-lazy', engines: ['chromium'], query: 'control=search-eager' },
+  'search-eager': {
+    assertion: 'find.lazy',
+    section: 'find-lazy',
+    engines: ['chromium'],
+    query: 'control=search-eager',
+  },
   // The host's replay lacks its last bytes: the last lines of the scrollback are not there to be found.
-  'find-replay-gap': { assertion: 'find.replay', section: 'find-replay', engines: ['chromium'], host: { faults: { replayGap: true } } },
+  'find-replay-gap': {
+    assertion: 'find.replay',
+    section: 'find-replay',
+    engines: ['chromium'],
+    host: { faults: { replayGap: true } },
+  },
   // A bar that stays in the document while it is closed, and a page that commits at rest.
   'find-mounted': {
     assertion: 'find.idle',
     section: 'find-idle',
     engines: ['chromium'],
     stage: 'idle',
-    after: (page) => page.evaluate(() => { const bar = document.createElement('div'); bar.setAttribute('role', 'search'); document.querySelector('[data-shell-part="terminalBody"]').append(bar); }),
+    after: (page) =>
+      page.evaluate(() => {
+        const bar = document.createElement('div');
+        bar.setAttribute('role', 'search');
+        document.querySelector('[data-shell-part="terminalBody"]').append(bar);
+      }),
   },
-  'idle-commits': { assertion: 'find.idle', section: 'find-idle', engines: ['chromium'], query: 'control=idle-commits' },
+  'idle-commits': {
+    assertion: 'find.idle',
+    section: 'find-idle',
+    engines: ['chromium'],
+    query: 'control=idle-commits',
+  },
   // No highest count, a buffer with fewer matches than the highest count, and highlights that are never let go of (elements for more matches than the find highlights).
-  'cap-unlimited': { assertion: 'find.cap', section: 'find-cap', engines: ['chromium'], query: 'control=cap-unlimited' },
-  'cap-short': { assertion: 'find.cap', section: 'find-cap', engines: ['chromium'], query: 'control=cap-short' },
+  'cap-unlimited': {
+    assertion: 'find.cap',
+    section: 'find-cap',
+    engines: ['chromium'],
+    query: 'control=cap-unlimited',
+  },
+  'cap-short': {
+    assertion: 'find.cap',
+    section: 'find-cap',
+    engines: ['chromium'],
+    query: 'control=cap-short',
+  },
   'decorations-leak': {
     assertion: 'find.cap',
     section: 'find-cap',
     engines: ['chromium'],
     stage: 'found',
-    after: (page) => page.evaluate(() => { const container = document.querySelector('.xterm-decoration-container'); for (let n = 0; n < 20_001; n += 1) { const element = document.createElement('div'); element.className = 'xterm-decoration'; container.append(element); } }),
+    after: (page) =>
+      page.evaluate(() => {
+        const container = document.querySelector('.xterm-decoration-container');
+        for (let n = 0; n < 20_001; n += 1) {
+          const element = document.createElement('div');
+          element.className = 'xterm-decoration';
+          container.append(element);
+        }
+      }),
   },
-  'find-axe': { assertion: 'axe.find', section: 'find-axe', engines: ['chromium'], stage: 'axe', after: plantImage('[data-probe-axe="find"]') },
+  'find-axe': {
+    assertion: 'axe.find',
+    section: 'find-axe',
+    engines: ['chromium'],
+    stage: 'axe',
+    after: plantImage('[data-probe-axe="find"]'),
+  },
   // The menu: an item that is not there, a paste that goes nowhere, an input that never gets the attributes of the menu's trigger (so that the keyboard does not open it), and a clipboard that keeps nothing it is given.
   'menu-item-missing': {
     assertion: 'menu.open',
     section: 'menu-open',
     engines: ['chromium'],
     stage: 'open',
-    after: (page) => page.evaluate(() => { document.querySelector('[role="menu"] [role="menuitem"][aria-label="Find"]')?.remove(); }),
+    after: (page) =>
+      page.evaluate(() => {
+        document.querySelector('[role="menu"] [role="menuitem"][aria-label="Find"]')?.remove();
+      }),
   },
   'menu-shortcut-drawn': {
     assertion: 'menu.open',
     section: 'menu-open',
     engines: ['chromium'],
     stage: 'open',
-    after: (page) => page.evaluate(() => { const item = document.querySelector('[role="menu"] [role="menuitem"][aria-label="Copy"]'); const hint = document.createElement('span'); hint.textContent = '⌘C'; item?.append(hint); }),
+    after: (page) =>
+      page.evaluate(() => {
+        const item = document.querySelector('[role="menu"] [role="menuitem"][aria-label="Copy"]');
+        const hint = document.createElement('span');
+        hint.textContent = '⌘C';
+        item?.append(hint);
+      }),
   },
-  'paste-lost': { assertion: 'menu.open', section: 'menu-open', engines: ['chromium'], query: 'control=paste-lost' },
-  'trigger-lost': { assertion: 'menu.open', section: 'menu-open', engines: ['chromium'], query: 'control=trigger-lost' },
-  'clipboard-dropped': { assertion: 'menu.open', section: 'menu-open', engines: ['chromium'], clipboard: { drop: true } },
+  'paste-lost': {
+    assertion: 'menu.open',
+    section: 'menu-open',
+    engines: ['chromium'],
+    query: 'control=paste-lost',
+  },
+  'trigger-lost': {
+    assertion: 'menu.open',
+    section: 'menu-open',
+    engines: ['chromium'],
+    query: 'control=trigger-lost',
+  },
+  'clipboard-dropped': {
+    assertion: 'menu.open',
+    section: 'menu-open',
+    engines: ['chromium'],
+    clipboard: { drop: true },
+  },
   // A shell that never asks for the mouse, an emulator that never says the program has it, and a Shift that never gets the menu through.
-  'mouse-never': { assertion: 'menu.mouse', section: 'menu-mouse', engines: ['chromium'], query: 'control=mouse-never' },
-  'mouse-reporting-lost': { assertion: 'menu.mouse', section: 'menu-mouse', engines: ['chromium'], query: 'control=mouse-reporting-lost' },
+  'mouse-never': {
+    assertion: 'menu.mouse',
+    section: 'menu-mouse',
+    engines: ['chromium'],
+    query: 'control=mouse-never',
+  },
+  'mouse-reporting-lost': {
+    assertion: 'menu.mouse',
+    section: 'menu-mouse',
+    engines: ['chromium'],
+    query: 'control=mouse-reporting-lost',
+  },
   'shift-menu-blocked': {
     assertion: 'menu.mouse',
     section: 'menu-mouse',
     engines: ['chromium'],
     init: () => {
-      window.addEventListener('contextmenu', (event) => { if (event.shiftKey) event.preventDefault(); }, true);
+      window.addEventListener(
+        'contextmenu',
+        (event) => {
+          if (event.shiftKey) event.preventDefault();
+        },
+        true,
+      );
     },
   },
-  'menu-axe': { assertion: 'axe.menu', section: 'menu-axe', engines: ['chromium'], stage: 'axe', after: plantImage('[data-probe-axe="menu"]') },
+  'menu-axe': {
+    assertion: 'axe.menu',
+    section: 'menu-axe',
+    engines: ['chromium'],
+    stage: 'axe',
+    after: plantImage('[data-probe-axe="menu"]'),
+  },
   // The pointer is never said to be on a link, and never said to have left it.
-  'links-hover-never': { assertion: 'links.tooltip', section: 'links-tooltip', engines: ['chromium'], query: 'control=links-hover-never' },
-  'links-leave-never': { assertion: 'links.tooltip', section: 'links-tooltip', engines: ['chromium'], query: 'control=links-leave-never' },
+  'links-hover-never': {
+    assertion: 'links.tooltip',
+    section: 'links-tooltip',
+    engines: ['chromium'],
+    query: 'control=links-hover-never',
+  },
+  'links-leave-never': {
+    assertion: 'links.tooltip',
+    section: 'links-tooltip',
+    engines: ['chromium'],
+    query: 'control=links-leave-never',
+  },
   // A click that the emulator says had the modifier held, a window whose way to open an address records every call twice, and a window that gives the way it says it cannot.
-  'links-plain-follows': { assertion: 'links.activate', section: 'links-activate', engines: ['chromium'], query: 'control=links-plain-follows' },
-  'open-twice': { assertion: 'links.activate', section: 'links-activate', engines: ['chromium'], query: 'control=open-twice' },
-  'open-given': { assertion: 'links.activate', section: 'links-activate', engines: ['chromium'], query: 'control=open-given' },
-  'tooltip-axe': { assertion: 'axe.tooltip', section: 'links-axe', engines: ['chromium'], stage: 'axe', after: plantImage('[data-probe-axe="tooltip"]') },
+  'links-plain-follows': {
+    assertion: 'links.activate',
+    section: 'links-activate',
+    engines: ['chromium'],
+    query: 'control=links-plain-follows',
+  },
+  'open-twice': {
+    assertion: 'links.activate',
+    section: 'links-activate',
+    engines: ['chromium'],
+    query: 'control=open-twice',
+  },
+  'open-given': {
+    assertion: 'links.activate',
+    section: 'links-activate',
+    engines: ['chromium'],
+    query: 'control=open-given',
+  },
+  'tooltip-axe': {
+    assertion: 'axe.tooltip',
+    section: 'links-axe',
+    engines: ['chromium'],
+    stage: 'axe',
+    after: plantImage('[data-probe-axe="tooltip"]'),
+  },
 };
 
 // ---------------------------------------------------------------------------------------------------- the reference scan
@@ -357,7 +636,8 @@ const countLiteral = (lines, term, { caseSensitive, wholeWord }) => {
     const text = caseSensitive ? line : line.toLowerCase();
     for (let at = text.indexOf(needle); at !== -1; at = text.indexOf(needle, at + needle.length)) {
       const before = at === 0 || NON_WORD.includes(text[at - 1]);
-      const after = at + needle.length === text.length || NON_WORD.includes(text[at + needle.length]);
+      const after =
+        at + needle.length === text.length || NON_WORD.includes(text[at + needle.length]);
       if (!wholeWord || (before && after)) count += 1;
     }
   }
@@ -369,7 +649,8 @@ const countLiteral = (lines, term, { caseSensitive, wholeWord }) => {
 const countPattern = (lines, pattern, { caseSensitive }) => {
   const expression = new RegExp(pattern, caseSensitive ? 'g' : 'gi');
   let count = 0;
-  for (const line of lines) for (const match of line.matchAll(expression)) if (match[0].length > 0) count += 1;
+  for (const line of lines)
+    for (const match of line.matchAll(expression)) if (match[0].length > 0) count += 1;
   return count;
 };
 
@@ -382,11 +663,17 @@ const saysFor = (n, k = 1) => (n === 0 ? 'No results' : `${String(k)} of ${Strin
 export function createFindSections({ check, note, report, runAxe }) {
   const sections = {};
   const sleep = async (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const near = (a, b, tolerance = 1) => typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= tolerance;
-  const rectNear = (a, b, tolerance = 1) => Array.isArray(a) && Array.isArray(b) && a.length === 4 && a.every((value, index) => near(value, b[index], tolerance));
+  const near = (a, b, tolerance = 1) =>
+    typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= tolerance;
+  const rectNear = (a, b, tolerance = 1) =>
+    Array.isArray(a) &&
+    Array.isArray(b) &&
+    a.length === 4 &&
+    a.every((value, index) => near(value, b[index], tolerance));
 
   /** What a control plants at the stage it names, as the probe's own `perturb` does. */
-  const perturb = async (ctx, page, stage) => (ctx.control?.stage === stage ? ctx.control.after?.(page, ctx.origin) : undefined);
+  const perturb = async (ctx, page, stage) =>
+    ctx.control?.stage === stage ? ctx.control.after?.(page, ctx.origin) : undefined;
 
   /** Whether the page is waited for: `done` is true of the page within `timeout` ms, read on every frame; false when it never was (what the assertion says is then what the page held). */
   const waitFor = async (page, done, arg, timeout = 15_000) =>
@@ -449,8 +736,12 @@ export function createFindSections({ check, note, report, runAxe }) {
     page.on('pageerror', (error) => page.errors.push(String(error.message).slice(0, 300)));
     page.on('request', (request) => page.requests.push(request.url()));
     await installIn(page, ctx);
-    const params = ['renderer=dom', query, control?.query].filter((part) => part !== undefined && part !== '').join('&');
-    await page.goto(`${dev ? devOrigin : origin}/shell/probes/terminal-fixture.html?${params}`, { waitUntil: 'load' });
+    const params = ['renderer=dom', query, control?.query]
+      .filter((part) => part !== undefined && part !== '')
+      .join('&');
+    await page.goto(`${dev ? devOrigin : origin}/shell/probes/terminal-fixture.html?${params}`, {
+      waitUntil: 'load',
+    });
     await page.waitForSelector('[data-shell-part="window"]');
     return page;
   }
@@ -462,7 +753,12 @@ export function createFindSections({ check, note, report, runAxe }) {
     await page.click('[data-shell-part="panelEmpty"] button');
     await page.waitForSelector('.xterm-helper-textarea', { timeout: 20_000 });
     await page.waitForFunction(
-      () => window.__engine.writes > 0 && window.__pty.log.resizes.length >= 1 && window.__pty.log.prompts >= 1 && window.__engine.accepted >= window.__pty.log.delivered && window.__engine.parsed === window.__engine.accepted,
+      () =>
+        window.__engine.writes > 0 &&
+        window.__pty.log.resizes.length >= 1 &&
+        window.__pty.log.prompts >= 1 &&
+        window.__engine.accepted >= window.__pty.log.delivered &&
+        window.__engine.parsed === window.__engine.accepted,
       null,
       { timeout: 20_000 },
     );
@@ -475,7 +771,11 @@ export function createFindSections({ check, note, report, runAxe }) {
     await page.keyboard.type(command);
     await page.keyboard.press('Enter');
     await page.waitForFunction(
-      (count) => window.__pty.log.prompts > count && window.__pty.log.waiting() === 0 && window.__engine.accepted >= window.__pty.log.delivered && window.__engine.parsed === window.__engine.accepted,
+      (count) =>
+        window.__pty.log.prompts > count &&
+        window.__pty.log.waiting() === 0 &&
+        window.__engine.accepted >= window.__pty.log.delivered &&
+        window.__engine.parsed === window.__engine.accepted,
       before,
       { timeout: 40_000 },
     );
@@ -497,7 +797,12 @@ export function createFindSections({ check, note, report, runAxe }) {
 
   /** The bar says something that matches `source` within `timeout` ms: answers what it says. */
   const countLike = async (page, source, timeout = 8000) => {
-    await waitFor(page, (pattern) => new RegExp(pattern).test(window.__find.count() ?? ''), source, timeout);
+    await waitFor(
+      page,
+      (pattern) => new RegExp(pattern).test(window.__find.count() ?? ''),
+      source,
+      timeout,
+    );
     return countText(page);
   };
 
@@ -514,9 +819,11 @@ export function createFindSections({ check, note, report, runAxe }) {
     return waitFor(page, () => window.__find.focused(), null, 6000);
   }
 
-  const barButton = (page, name) => page.locator('[data-shell-part="terminalFind"]').getByRole('button', { name });
+  const barButton = (page, name) =>
+    page.locator('[data-shell-part="terminalFind"]').getByRole('button', { name });
   const field = (page) => page.locator('[data-shell-part="terminalBody"] input[type="search"]');
-  const pressed = async (page, name) => (await barButton(page, name).getAttribute('aria-pressed')) === 'true';
+  const pressed = async (page, name) =>
+    (await barButton(page, name).getAttribute('aria-pressed')) === 'true';
 
   // ------------------------------------------------------------------------------------------------ find.open
   sections['find-open'] = async (ctx) => {
@@ -546,15 +853,47 @@ export function createFindSections({ check, note, report, runAxe }) {
       const ref = mock?.data?.[engine]?.[vp] ?? null;
       const gap = mock?.rules?.gap ?? 4;
       const round2 = (value) => Math.round(value * 100) / 100;
-      const items = [read.field, ...read.buttons.map((button) => button.rect)].filter((rect) => rect !== null).sort((a, b) => a[0] - b[0]);
-      const gaps = items.slice(1).map((rect, index) => round2(rect[0] - (items[index][0] + items[index][2])));
+      const items = [read.field, ...read.buttons.map((button) => button.rect)]
+        .filter((rect) => rect !== null)
+        .sort((a, b) => a[0] - b[0]);
+      const gaps = items
+        .slice(1)
+        .map((rect, index) => round2(rect[0] - (items[index][0] + items[index][2])));
       /** How far the bar is from the top of its screen and from the edge it is anchored to: the mock's bar is on the right (the distance from the right edge), or on the left when the measurement found it there. */
-      const side = ref !== null && ref.screen[0] + ref.screen[2] - (ref.find[0] + ref.find[2]) <= ref.find[0] - ref.screen[0] ? 'right' : 'left';
-      const insetOf = (bar, screen) => (bar === null || screen === null ? null : [round2(side === 'right' ? screen[0] + screen[2] - (bar[0] + bar[2]) : bar[0] - screen[0]), round2(bar[1] - screen[1])]);
+      const side =
+        ref !== null &&
+        ref.screen[0] + ref.screen[2] - (ref.find[0] + ref.find[2]) <= ref.find[0] - ref.screen[0]
+          ? 'right'
+          : 'left';
+      const insetOf = (bar, screen) =>
+        bar === null || screen === null
+          ? null
+          : [
+              round2(
+                side === 'right' ? screen[0] + screen[2] - (bar[0] + bar[2]) : bar[0] - screen[0],
+              ),
+              round2(bar[1] - screen[1]),
+            ];
       const inset = insetOf(read.bar, read.screen);
       /** The bar is its field, its buttons, the space between them and its own padding and border: the mock's bar is read by its parts, because its width in WebKit holds 10.61 px that none of them has (a shrink to fit of the mock's own). */
-      const chrome = ref === null ? 0 : Number.parseFloat(ref.style.paddingRight) + Number.parseFloat(ref.style.borderTopWidth);
-      const wanted = ref === null ? null : { inset: insetOf(ref.find, ref.screen), height: ref.find[3], field: ref.field[2], fieldHeight: ref.field[3], button: ref.buttons[0].slice(2), width: ref.field[2] + (ref.buttons.length + 1) * (ref.buttons[0][2] + gap) + 2 * chrome, buttons: ref.buttons.length + 1, side };
+      const chrome =
+        ref === null
+          ? 0
+          : Number.parseFloat(ref.style.paddingRight) + Number.parseFloat(ref.style.borderTopWidth);
+      const wanted =
+        ref === null
+          ? null
+          : {
+              inset: insetOf(ref.find, ref.screen),
+              height: ref.find[3],
+              field: ref.field[2],
+              fieldHeight: ref.field[3],
+              button: ref.buttons[0].slice(2),
+              width:
+                ref.field[2] + (ref.buttons.length + 1) * (ref.buttons[0][2] + gap) + 2 * chrome,
+              buttons: ref.buttons.length + 1,
+              side,
+            };
       const placed =
         wanted !== null &&
         inset !== null &&
@@ -565,15 +904,28 @@ export function createFindSections({ check, note, report, runAxe }) {
         near(read.field?.[3], wanted.fieldHeight) &&
         near(read.bar[2], wanted.width) &&
         read.buttons.length === wanted.buttons &&
-        read.buttons.every((button) => near(button.rect?.[2], wanted.button[0]) && near(button.rect?.[3], wanted.button[1])) &&
+        read.buttons.every(
+          (button) =>
+            near(button.rect?.[2], wanted.button[0]) && near(button.rect?.[3], wanted.button[1]),
+        ) &&
         gaps.length > 0 &&
         gaps.every((value) => near(value, gap));
       check(
         'find.open',
-        shown && focused && before.cols === after.cols && before.rows === after.rows && placed && pressedOpen === 'true' && closedByButton && pressedClosed === 'false' && openedByButton,
+        shown &&
+          focused &&
+          before.cols === after.cols &&
+          before.rows === after.rows &&
+          placed &&
+          pressedOpen === 'true' &&
+          closedByButton &&
+          pressedClosed === 'false' &&
+          openedByButton,
         `${tag}: the chord ${findChord(mac)} ${shown ? 'opened' : 'did NOT open'} the bar, the field ${focused ? 'has' : 'does NOT have'} the keyboard; the emulator had ${String(before.cols)} x ${String(before.rows)} cells and has ${String(after.cols)} x ${String(after.rows)} (the same is right); the bar is ${JSON.stringify(read.bar)} (${JSON.stringify(inset)} in from the screen ${JSON.stringify(read.screen)}), its field ${JSON.stringify(read.field)}, ${String(read.buttons.length)} buttons ${JSON.stringify(read.buttons.map((button) => button.name))} with gaps ${JSON.stringify(gaps)}; the mock's bar${ref === null ? ' is not measured (run mock-terminal-find-measure.mjs)' : ` is ${JSON.stringify(ref.find)} on its screen ${JSON.stringify(ref.screen)} with a field of ${String(ref.field[2])} px and ${String(ref.buttons.length)} buttons: ${JSON.stringify(wanted)} is what the host's must be (one more button: the whole word switch) at gaps of ${String(gap)} px`}; the toolbar's Find button is ${JSON.stringify(pressedOpen)} while the bar is open (pressed: "true"), the press ${closedByButton ? 'closed' : 'did NOT close'} the bar and the button is then ${JSON.stringify(pressedClosed)} ("false"), and a second press ${openedByButton ? 'opened' : 'did NOT open'} it with the keyboard in the field`,
       );
-      note(`find open ${tag}: the bar at ${JSON.stringify(inset)} from the screen, ${JSON.stringify(read.bar?.slice(2))} px, a field of ${String(read.field?.[2])} px, the emulator ${String(after.cols)} x ${String(after.rows)} before and after`);
+      note(
+        `find open ${tag}: the bar at ${JSON.stringify(inset)} from the screen, ${JSON.stringify(read.bar?.slice(2))} px, a field of ${String(read.field?.[2])} px, the emulator ${String(after.cols)} x ${String(after.rows)} before and after`,
+      );
       report.numbers[`find-open ${tag}`] = { read, gaps, before, after };
     } finally {
       await page.context().close();
@@ -612,7 +964,12 @@ export function createFindSections({ check, note, report, runAxe }) {
         await barButton(page, name).click();
         flags[key] = !flags[key];
         const says = await pressed(page, name);
-        steps.push({ name: `the ${key} switch ${flags[key] ? 'is pressed' : 'is let go'}`, want: flags[key], got: says, ok: says === flags[key] });
+        steps.push({
+          name: `the ${key} switch ${flags[key] ? 'is pressed' : 'is let go'}`,
+          want: flags[key],
+          got: says,
+          ok: says === flags[key],
+        });
       };
 
       // 1. A word with no switch: the first match is the screen's, the steps go to the last and wrap to the first, and back.
@@ -647,19 +1004,31 @@ export function createFindSections({ check, note, report, runAxe }) {
       await input.fill('(');
       await exact('a pattern that does not parse', 'Invalid pattern');
       const invalid = await page.evaluate(() => window.__find.invalid());
-      steps.push({ name: 'the field is aria-invalid for it', want: true, got: invalid, ok: invalid });
+      steps.push({
+        name: 'the field is aria-invalid for it',
+        want: true,
+        got: invalid,
+        ok: invalid,
+      });
       await press('regex', /regular expression|regex/i);
       await input.fill('zzzzzz');
       await exact('a word that is not there', 'No results');
       const valid = await page.evaluate(() => window.__find.invalid());
-      steps.push({ name: 'the field is not aria-invalid for it', want: false, got: valid, ok: !valid });
+      steps.push({
+        name: 'the field is not aria-invalid for it',
+        want: false,
+        got: valid,
+        ok: !valid,
+      });
       const wrong = steps.filter((step) => !step.ok);
       check(
         'find.count',
         open && wrong.length === 0,
         `${tag}: the bar ${open ? 'opened' : 'did NOT open'}; of ${String(steps.length)} readings of the count against the probe's own scan of the ${String(known.length)} lines, ${String(wrong.length)} are wrong: ${JSON.stringify(wrong.slice(0, 4))}`,
       );
-      note(`find count ${tag}: ${String(steps.length)} readings of the count, ${String(wrong.length)} wrong; alpha has ${String(first)} matches in ${String(known.length)} lines`);
+      note(
+        `find count ${tag}: ${String(steps.length)} readings of the count, ${String(wrong.length)} wrong; alpha has ${String(first)} matches in ${String(known.length)} lines`,
+      );
       report.numbers[`find-count ${tag}`] = { steps };
     } finally {
       await page.context().close();
@@ -675,7 +1044,10 @@ export function createFindSections({ check, note, report, runAxe }) {
       await start(page);
       await ran(page, 'known');
       const mac = await isMac(page);
-      const total = countLiteral(await page.evaluate(() => window.__known), 'alpha', { caseSensitive: false, wholeWord: false });
+      const total = countLiteral(await page.evaluate(() => window.__known), 'alpha', {
+        caseSensitive: false,
+        wholeWord: false,
+      });
       const open = await opened(page, mac);
       const readings = [];
       /** A reading waits for the count as long as a slow page needs, until one has failed (what follows a failed reading is read at once). */
@@ -703,10 +1075,22 @@ export function createFindSections({ check, note, report, runAxe }) {
       await page.keyboard.press('Escape');
       const closedFromTerminal = await waitFor(page, () => window.__find.nodes() === 0, null, 5000);
       await frames(page);
-      const leaked = await page.evaluate((count) => window.__pty.log.writes.slice(count).join(''), sent);
+      const leaked = await page.evaluate(
+        (count) => window.__pty.log.writes.slice(count).join(''),
+        sent,
+      );
       const reopened = await opened(page, mac);
-      const kept = await countLike(page, `^(\\d+|\\?) of ${String(total)}$`, readings.some((reading) => !reading.ok) ? 150 : 8000);
-      readings.push({ name: 'the bar opened again searches the text it kept', want: `${String(total)} matches`, got: kept, ok: kept !== null && new RegExp(`^(\\d+|\\?) of ${String(total)}$`).test(kept) });
+      const kept = await countLike(
+        page,
+        `^(\\d+|\\?) of ${String(total)}$`,
+        readings.some((reading) => !reading.ok) ? 150 : 8000,
+      );
+      readings.push({
+        name: 'the bar opened again searches the text it kept',
+        want: `${String(total)} matches`,
+        got: kept,
+        ok: kept !== null && new RegExp(`^(\\d+|\\?) of ${String(total)}$`).test(kept),
+      });
       // Escape in the field: the bar is gone, the highlights are gone and what is typed next is the shell's.
       await field(page).focus();
       const writes = await page.evaluate(() => window.__pty.log.writes.length);
@@ -717,7 +1101,10 @@ export function createFindSections({ check, note, report, runAxe }) {
       const left = await page.evaluate(() => window.__find.decorations());
       await page.keyboard.type('xyz');
       await waitFor(page, (count) => window.__pty.log.writes.length > count, writes, 5000);
-      const typed = await page.evaluate((count) => window.__pty.log.writes.slice(count).join(''), writes);
+      const typed = await page.evaluate(
+        (count) => window.__pty.log.writes.slice(count).join(''),
+        writes,
+      );
       // The platform's other chord (Control F: a Mac has only the one) opens the bar again. Then Tab leaves the field for the row of buttons, which is one stop (its first button), the arrows walk the row, and one Tab more leaves the bar. The
       // order expected is the probe's own list (`BAR_ORDER`) and is not read from the page, so a button that the page took out of the order cannot drop out of what is expected.
       const again = await opened(page, mac, mac ? findChord(mac) : 'Control+f');
@@ -732,14 +1119,30 @@ export function createFindSections({ check, note, report, runAxe }) {
 
       await page.keyboard.press(tabKey(engine));
       const out = await page.evaluate(() => window.__find.active());
-      const inOrder = begun?.name === BAR_ORDER[0] && JSON.stringify(walked) === JSON.stringify(BAR_ORDER.slice(1));
+      const inOrder =
+        begun?.name === BAR_ORDER[0] &&
+        JSON.stringify(walked) === JSON.stringify(BAR_ORDER.slice(1));
       const wrong = readings.filter((reading) => !reading.ok);
       check(
         'find.keys',
-        open && wrong.length === 0 && highlighted > 0 && closedFromTerminal && leaked === '' && reopened && closed && left === 0 && where?.terminal === true && typed === 'xyz' && again && inOrder && out?.inBar === false,
+        open &&
+          wrong.length === 0 &&
+          highlighted > 0 &&
+          closedFromTerminal &&
+          leaked === '' &&
+          reopened &&
+          closed &&
+          left === 0 &&
+          where?.terminal === true &&
+          typed === 'xyz' &&
+          again &&
+          inOrder &&
+          out?.inBar === false,
         `${tag}: the bar ${open ? 'opened' : 'did NOT open'}; ${String(readings.length - wrong.length)} of ${String(readings.length)} steps by the keys are right (${JSON.stringify(wrong.slice(0, 3))}); ${String(highlighted)} highlights while it was open; Escape in the terminal's input ${closedFromTerminal ? 'closed' : 'did NOT close'} the bar and the shell was sent ${JSON.stringify(leaked)} (nothing is right); Escape in the field ${closed ? 'closed' : 'did NOT close'} the bar and left ${String(left)} highlights (none is right), the keyboard is ${JSON.stringify(where)} (the terminal's input) and typing xyz reached the shell as ${JSON.stringify(typed)}; from the field (${JSON.stringify(begun?.name)}) Tab and the arrows went to ${JSON.stringify(walked)} where the bar's controls are ${JSON.stringify(BAR_ORDER.slice(1))}, and one Tab more went to ${JSON.stringify(out)} (out of the bar is right)`,
       );
-      note(`find keys ${tag}: ${String(readings.length)} steps by Enter, Shift+Enter, F3 and Shift+F3, Escape left ${String(left)} highlights of ${String(highlighted)} and the shell got ${JSON.stringify(typed)}, Tab and the arrows went through ${String(BAR_ORDER.length - 1)} controls`);
+      note(
+        `find keys ${tag}: ${String(readings.length)} steps by Enter, Shift+Enter, F3 and Shift+F3, Escape left ${String(left)} highlights of ${String(highlighted)} and the shell got ${JSON.stringify(typed)}, Tab and the arrows went through ${String(BAR_ORDER.length - 1)} controls`,
+      );
     } finally {
       await page.context().close();
     }
@@ -752,7 +1155,13 @@ export function createFindSections({ check, note, report, runAxe }) {
     const page = await openPage(ctx);
     try {
       const chunks = () => page.requests.filter((url) => /addon-search/.test(url)).length;
-      const entries = async () => page.evaluate(() => performance.getEntriesByType('resource').filter((entry) => /addon-search/.test(entry.name)).length);
+      const entries = async () =>
+        page.evaluate(
+          () =>
+            performance
+              .getEntriesByType('resource')
+              .filter((entry) => /addon-search/.test(entry.name)).length,
+        );
       await start(page);
       await ran(page, 'known');
       const early = { requests: chunks(), entries: await entries() };
@@ -769,10 +1178,17 @@ export function createFindSections({ check, note, report, runAxe }) {
       const second = { requests: chunks(), entries: await entries() };
       check(
         'find.lazy',
-        early.requests === 0 && early.entries === 0 && first.requests === 1 && first.entries === 1 && second.requests === 1 && second.entries === 1,
+        early.requests === 0 &&
+          early.entries === 0 &&
+          first.requests === 1 &&
+          first.entries === 1 &&
+          second.requests === 1 &&
+          second.entries === 1,
         `${tag}: requests for the code that finds: ${String(early.requests)} before the first find (${String(early.entries)} resource entries: none is right), ${String(first.requests)} after it (${String(first.entries)}: one) and ${String(second.requests)} after a second open (${String(second.entries)}: still one)`,
       );
-      note(`find lazy ${tag}: the code that finds was requested ${String(early.requests)} times before the first find, ${String(first.requests)} after it, ${String(second.requests)} after a second open`);
+      note(
+        `find lazy ${tag}: the code that finds was requested ${String(early.requests)} times before the first find, ${String(first.requests)} after it, ${String(second.requests)} after a second open`,
+      );
     } finally {
       await page.context().close();
     }
@@ -787,32 +1203,62 @@ export function createFindSections({ check, note, report, runAxe }) {
     const served = await serveContext(context, host);
     try {
       await installIn(context, ctx);
-      const query = ['host=shared', 'renderer=dom', control?.query].filter((part) => part !== undefined && part !== '').join('&');
+      const query = ['host=shared', 'renderer=dom', control?.query]
+        .filter((part) => part !== undefined && part !== '')
+        .join('&');
       const page = await context.newPage();
-      await page.goto(`${origin}/shell/probes/terminal-fixture.html?${query}`, { waitUntil: 'load' });
+      await page.goto(`${origin}/shell/probes/terminal-fixture.html?${query}`, {
+        waitUntil: 'load',
+      });
       await page.waitForSelector('[data-shell-part="window"]');
       await page.click('[data-shell-part="panelToggle"]');
       await page.waitForSelector('[data-shell-part="panelEmpty"]');
       await page.click('[data-shell-part="panelEmpty"] button');
       await page.waitForSelector('.xterm-helper-textarea', { timeout: 20_000 });
-      await page.waitForFunction(() => /user@synthetic/.test(document.querySelector('.xterm-rows')?.textContent ?? ''), null, { timeout: 20_000 });
+      await page.waitForFunction(
+        () => /user@synthetic/.test(document.querySelector('.xterm-rows')?.textContent ?? ''),
+        null,
+        { timeout: 20_000 },
+      );
       await page.locator('.xterm-helper-textarea').focus();
       const id = host.ids()[0];
       await page.keyboard.type(`flood ${String(REPLAY_LINES)} 80`);
       await page.keyboard.press('Enter');
-      const flooded = await waitHost(() => (host.state(id)?.end ?? 0) >= REPLAY_BYTES && (host.state(id)?.waiting ?? 1) === 0 && host.state(id)?.paused === false, 40_000);
-      await page.waitForFunction((last) => window.__engine.lines.last >= last, REPLAY_LINES - 1, { timeout: 40_000 });
+      const flooded = await waitHost(
+        () =>
+          (host.state(id)?.end ?? 0) >= REPLAY_BYTES &&
+          (host.state(id)?.waiting ?? 1) === 0 &&
+          host.state(id)?.paused === false,
+        40_000,
+      );
+      await page.waitForFunction((last) => window.__engine.lines.last >= last, REPLAY_LINES - 1, {
+        timeout: 40_000,
+      });
       // The page loads again: its terminal is attached to it, and the host's replay is the scrollback it has.
       const attaches = host.log.attaches.length;
       await page.reload({ waitUntil: 'load' });
       await page.waitForSelector('[data-shell-part="window"]');
       await waitHost(() => host.log.attaches.length > attaches, 15_000);
       // The panel comes back as it was left, and one left open a moment before the reload comes back closed in an engine that saves its state late (Chromium): a person opens it, and so does this.
-      const shown = await page.evaluate(() => (document.querySelector('[data-shell-part="panel"]')?.getBoundingClientRect().height ?? 0) > 0);
+      const shown = await page.evaluate(
+        () =>
+          (document.querySelector('[data-shell-part="panel"]')?.getBoundingClientRect().height ??
+            0) > 0,
+      );
       if (!shown) await page.click('[data-shell-part="panelToggle"]');
       // A page that was handed a replay it cannot join (the host's replay lacks its end: the stream does not continue where the replay says it ends) fails its terminal in words and shows no screen: it has nothing to find, and the check below says so.
-      const screen = await page.waitForSelector('.xterm-helper-textarea', { timeout: 20_000 }).then(() => true, () => false);
-      const replayed = screen && (await waitFor(page, (last) => window.__engine.lines.last >= last, REPLAY_LINES - 1, 12_000));
+      const screen = await page.waitForSelector('.xterm-helper-textarea', { timeout: 20_000 }).then(
+        () => true,
+        () => false,
+      );
+      const replayed =
+        screen &&
+        (await waitFor(
+          page,
+          (last) => window.__engine.lines.last >= last,
+          REPLAY_LINES - 1,
+          12_000,
+        ));
       let open = false;
       const readings = [];
       if (screen) {
@@ -834,7 +1280,9 @@ export function createFindSections({ check, note, report, runAxe }) {
         flooded && replayed && open && wrong.length === 0,
         `${tag}: the shell wrote ${String(REPLAY_LINES)} numbered lines ${flooded ? '' : '(NOT all of them reached the host) '}and the page, loaded again, ${replayed ? 'took' : 'did NOT take'} them in from the replay; the bar ${open ? 'opened' : 'did NOT open'}; finding the lines the host kept says ${JSON.stringify(readings)} (${JSON.stringify(saysFor(1))} each is right)`,
       );
-      note(`find replay ${tag}: after a reload the replayed scrollback holds ${String(REPLAY_LINES)} lines and a find says ${JSON.stringify(readings.map((reading) => reading.got))}`);
+      note(
+        `find replay ${tag}: after a reload the replayed scrollback holds ${String(REPLAY_LINES)} lines and a find says ${JSON.stringify(readings.map((reading) => reading.got))}`,
+      );
     } finally {
       host.stop();
       await served.close();
@@ -850,12 +1298,17 @@ export function createFindSections({ check, note, report, runAxe }) {
     try {
       await start(page);
       await ran(page, 'known');
+      // The window's first page behind the panel is a chunk of its own (#1874), which React draws some 300 ms after it was asked for: it is in before the count starts.
+      await page.getByText('Add a plugin').waitFor();
       await perturb(ctx, page, 'idle');
       // A count of frames at rest (not a time): what the page commits and what it holds of the bar, before the bar was ever opened.
       const rest = async () => {
         const commits = await page.evaluate(() => window.__commits.length);
         await frames(page, 90);
-        return page.evaluate((count) => ({ commits: window.__commits.length - count, nodes: window.__find.nodes() }), commits);
+        return page.evaluate(
+          (count) => ({ commits: window.__commits.length - count, nodes: window.__find.nodes() }),
+          commits,
+        );
       };
 
       const never = await rest();
@@ -871,7 +1324,9 @@ export function createFindSections({ check, note, report, runAxe }) {
         never.nodes === 0 && never.commits === 0 && used.nodes === 0 && used.commits === 0,
         `${tag}: with the bar closed and never opened the page holds ${String(never.nodes)} nodes of it and committed ${String(never.commits)} times in 90 frames; opened and closed again ${String(used.nodes)} nodes and ${String(used.commits)} commits (none of them is right)`,
       );
-      note(`find idle ${tag}: bar closed, 90 frames: ${String(never.nodes)} nodes and ${String(never.commits)} commits, and ${String(used.nodes)} nodes and ${String(used.commits)} commits after it was used`);
+      note(
+        `find idle ${tag}: bar closed, 90 frames: ${String(never.nodes)} nodes and ${String(never.commits)} commits, and ${String(used.nodes)} nodes and ${String(used.commits)} commits after it was used`,
+      );
     } finally {
       await page.context().close();
     }
@@ -888,7 +1343,12 @@ export function createFindSections({ check, note, report, runAxe }) {
       const mac = await isMac(page);
       const open = await opened(page, mac);
       await field(page).fill('needle');
-      const capped = await waitFor(page, () => /20,000\+/.test(window.__find.count() ?? ''), null, 15_000);
+      const capped = await waitFor(
+        page,
+        () => /20,000\+/.test(window.__find.count() ?? ''),
+        null,
+        15_000,
+      );
       const text = await countText(page);
       await perturb(ctx, page, 'found');
       const elements = await page.evaluate(() => window.__find.decorations());
@@ -897,7 +1357,9 @@ export function createFindSections({ check, note, report, runAxe }) {
         open && capped && elements <= 20_000,
         `${tag}: the bar ${open ? 'opened' : 'did NOT open'}; in a buffer of lines of six matches each the count says ${JSON.stringify(text)} (it ends in "20,000+": the matches are more than the find highlights) and the page holds ${String(elements)} elements of highlights (20,000 at most)`,
       );
-      note(`find cap ${tag}: the count says ${JSON.stringify(text)} and ${String(elements)} highlight elements are in the page`);
+      note(
+        `find cap ${tag}: the count says ${JSON.stringify(text)} and ${String(elements)} highlight elements are in the page`,
+      );
     } finally {
       await page.context().close();
     }
@@ -919,7 +1381,11 @@ export function createFindSections({ check, note, report, runAxe }) {
       await page.evaluate(() => window.__find.bar()?.setAttribute('data-probe-axe', 'find'));
       await perturb(ctx, page, 'axe');
       const found = open ? await runAxe(page, '[data-probe-axe="find"]') : ['the bar never opened'];
-      check('axe.find', open && found.length === 0, `${tag}: the find bar (open ${String(open)}) with its field, its switches and its count: ${JSON.stringify(found)}`);
+      check(
+        'axe.find',
+        open && found.length === 0,
+        `${tag}: the find bar (open ${String(open)}) with its field, its switches and its count: ${JSON.stringify(found)}`,
+      );
     } finally {
       await page.context().close();
     }
@@ -955,7 +1421,18 @@ export function createFindSections({ check, note, report, runAxe }) {
       const known = await page.evaluate(() => window.__known);
       // The items draw no shortcut: the kit names an item by its label alone, and a drawn shortcut makes the name differ from what is drawn (axe: label-content-name-mismatch), so the terminal's menu has none until the kit names the two together.
       const at = await screenPoint(page);
-      const labels = ['Copy', 'Paste', 'Select all', 'Clear', 'Find', 'Open link', 'New terminal here'];
+      const labels = [
+        'Copy',
+        'Paste',
+        'Select all',
+        'Clear',
+        'Find',
+        'Open link',
+        'Rename session…',
+        'Split terminal',
+        'Show a log beside',
+        'New terminal here',
+      ];
       const problems = [];
       const expect = (name, ok, got) => {
         if (!ok) problems.push({ name, got });
@@ -967,12 +1444,31 @@ export function createFindSections({ check, note, report, runAxe }) {
       await perturb(ctx, page, 'open');
       const again = await menuNow(page);
       expect('the pointer opens the menu', first !== null);
-      expect('its items', JSON.stringify(again?.items?.map((item) => item.label)) === JSON.stringify(labels), again?.items?.map((item) => item.label));
+      expect(
+        'its items',
+        JSON.stringify(again?.items?.map((item) => item.label)) === JSON.stringify(labels),
+        again?.items?.map((item) => item.label),
+      );
       expect('two separators', again?.separators === 2, again?.separators);
-      expect('Copy is unavailable without a selection', again?.items?.find((item) => item.label === 'Copy')?.disabled === true, again?.items);
-      expect('the others are available, and Open link is not while no link is in view', again?.items?.filter((item) => item.label !== 'Copy' && item.label !== 'Open link').every((item) => !item.disabled) === true && again?.items?.find((item) => item.label === 'Open link')?.disabled === true, again?.items);
+      expect(
+        'Copy is unavailable without a selection',
+        again?.items?.find((item) => item.label === 'Copy')?.disabled === true,
+        again?.items,
+      );
+      expect(
+        'the others are available, Open link is not while no link is in view, and Show a log beside is not while no log is open',
+        again?.items
+          ?.filter((item) => !['Copy', 'Open link', 'Show a log beside'].includes(item.label))
+          .every((item) => !item.disabled) === true &&
+          ['Open link', 'Show a log beside'].every(
+            (label) => again?.items?.find((item) => item.label === label)?.disabled === true,
+          ),
+        again?.items,
+      );
       expect('the menu is named', again?.label === 'Terminal actions', again?.label);
-      const drawn = (again?.items ?? []).filter((item) => item.text !== item.label || /⌘|Ctrl|Shift|Alt/.test(item.description)).map((item) => ({ label: item.label, text: item.text, description: item.description }));
+      const drawn = (again?.items ?? [])
+        .filter((item) => item.text !== item.label || /⌘|Ctrl|Shift|Alt/.test(item.description))
+        .map((item) => ({ label: item.label, text: item.text, description: item.description }));
       expect('no item draws a shortcut', drawn.length === 0, drawn);
       // 2. Escape closes it and the keyboard is where it was.
       await page.keyboard.press('Escape');
@@ -1002,7 +1498,13 @@ export function createFindSections({ check, note, report, runAxe }) {
           return false;
         }
 
-        const done = await page.locator(`[role="menu"] [role="menuitem"][aria-label="${label}"]`).click({ timeout: 3000 }).then(() => true, () => false);
+        const done = await page
+          .locator(`[role="menu"] [role="menuitem"][aria-label="${label}"]`)
+          .click({ timeout: 3000 })
+          .then(
+            () => true,
+            () => false,
+          );
         await menuShown(page, false, 3000);
         return done;
       };
@@ -1011,26 +1513,57 @@ export function createFindSections({ check, note, report, runAxe }) {
       expect('Select all is chosen from the menu', await choose('Select all'));
       await openByPointer(page, at);
       const selected = await menuShown(page, true, 3000);
-      expect('Copy is available once the buffer is selected', selected?.items?.find((item) => item.label === 'Copy')?.disabled === false, selected?.items);
-      const copyChosen = selected !== null && (await page.locator('[role="menu"] [role="menuitem"][aria-label="Copy"]').click({ timeout: 3000 }).then(() => true, () => false));
+      expect(
+        'Copy is available once the buffer is selected',
+        selected?.items?.find((item) => item.label === 'Copy')?.disabled === false,
+        selected?.items,
+      );
+      const copyChosen =
+        selected !== null &&
+        (await page
+          .locator('[role="menu"] [role="menuitem"][aria-label="Copy"]')
+          .click({ timeout: 3000 })
+          .then(
+            () => true,
+            () => false,
+          ));
       expect('Copy is chosen from the menu', copyChosen);
       await menuShown(page, false, 3000);
       if (copyChosen) await waitFor(page, () => window.__clip.writes.length > 0, null, 3000);
       const copied = await page.evaluate(() => window.__clip.writes);
       expect('Copy puts one text on the clipboard', copied.length === 1, copied.length);
-      expect('that text is the buffer: every known line, in order', known.every((line, index) => copied[0]?.includes(line) && (index === 0 || copied[0].indexOf(line) > copied[0].indexOf(known[index - 1]))), copied[0]?.slice(0, 120));
+      expect(
+        'that text is the buffer: every known line, in order',
+        known.every(
+          (line, index) =>
+            copied[0]?.includes(line) &&
+            (index === 0 || copied[0].indexOf(line) > copied[0].indexOf(known[index - 1])),
+        ),
+        copied[0]?.slice(0, 120),
+      );
       // 5. Paste sends what the clipboard holds to the shell, once.
       const wrote = await page.evaluate(() => window.__pty.log.writes.length);
       const pasteChosen = await choose('Paste');
       expect('Paste is chosen from the menu', pasteChosen);
-      if (pasteChosen) await waitFor(page, (count) => window.__pty.log.writes.length > count, wrote, 3000);
-      const pasted = await page.evaluate((count) => window.__pty.log.writes.slice(count).filter((text) => text.includes('pasted from the clipboard')).length, wrote);
+      if (pasteChosen)
+        await waitFor(page, (count) => window.__pty.log.writes.length > count, wrote, 3000);
+      const pasted = await page.evaluate(
+        (count) =>
+          window.__pty.log.writes
+            .slice(count)
+            .filter((text) => text.includes('pasted from the clipboard')).length,
+        wrote,
+      );
       expect('Paste sends the clipboard to the shell once', pasted === 1, pasted);
       // 6. Clear empties the screen of what was there.
       expect('Clear is chosen from the menu', await choose('Clear'));
       await frames(page);
       const rows = await page.evaluate(() => window.__find.rows());
-      expect('Clear leaves none of the known lines', !rows.some((row) => known.some((line) => row.includes(line))), rows.slice(0, 3));
+      expect(
+        'Clear leaves none of the known lines',
+        !rows.some((row) => known.some((line) => row.includes(line))),
+        rows.slice(0, 3),
+      );
       // 7. Find opens the bar, with the keyboard in it.
       expect('Find is chosen from the menu', await choose('Find'));
       const bar = await waitFor(page, () => window.__find.focused(), null, 3000);
@@ -1040,7 +1573,9 @@ export function createFindSections({ check, note, report, runAxe }) {
         problems.length === 0 && byKey === 2,
         `${tag}: ${String(problems.length)} of the readings of the menu are wrong: ${JSON.stringify(problems.slice(0, 4))}; the keyboard opened it ${String(byKey)} times of 2`,
       );
-      note(`menu open ${tag}: the items ${JSON.stringify(again?.items?.map((item) => item.label))}, opened by the pointer and by ${String(byKey)} keys, ${String(problems.length)} readings wrong`);
+      note(
+        `menu open ${tag}: the items ${JSON.stringify(again?.items?.map((item) => item.label))}, opened by the pointer and by ${String(byKey)} keys, ${String(problems.length)} readings wrong`,
+      );
     } finally {
       await page.context().close();
     }
@@ -1055,13 +1590,33 @@ export function createFindSections({ check, note, report, runAxe }) {
       await start(page);
       const at = await screenPoint(page);
       /** The reports of the right button in what the page wrote to the shell since `from`: a press and a release, in the SGR encoding. */
-      const reports = async (from) => page.evaluate((count) => ({ down: window.__pty.log.writes.slice(count).join('').match(/\u001b\[<2;\d+;\d+M/g)?.length ?? 0, up: window.__pty.log.writes.slice(count).join('').match(/\u001b\[<2;\d+;\d+m/g)?.length ?? 0 }), from);
+      const reports = async (from) =>
+        page.evaluate(
+          (count) => ({
+            down:
+              window.__pty.log.writes
+                .slice(count)
+                .join('')
+                .match(/\u001b\[<2;\d+;\d+M/g)?.length ?? 0,
+            up:
+              window.__pty.log.writes
+                .slice(count)
+                .join('')
+                .match(/\u001b\[<2;\d+;\d+m/g)?.length ?? 0,
+          }),
+          from,
+        );
       const mark = async () => page.evaluate(() => window.__pty.log.writes.length);
       // The program asks for the mouse: a right click is its own, and no menu opens.
       await ran(page, 'mouse-on');
       const from = await mark();
       await openByPointer(page, at);
-      await waitFor(page, (count) => window.__pty.log.writes.slice(count).join('').includes('\u001b[<2;'), from, 8000);
+      await waitFor(
+        page,
+        (count) => window.__pty.log.writes.slice(count).join('').includes('\u001b[<2;'),
+        from,
+        8000,
+      );
       await frames(page, 10);
       const given = await reports(from);
       const menuWhile = await menuNow(page);
@@ -1081,10 +1636,18 @@ export function createFindSections({ check, note, report, runAxe }) {
       await page.keyboard.press('Escape');
       check(
         'menu.mouse',
-        given.down === 1 && given.up === 1 && menuWhile === null && withShift !== null && off !== null && told.down === 0 && told.up === 0,
+        given.down === 1 &&
+          given.up === 1 &&
+          menuWhile === null &&
+          withShift !== null &&
+          off !== null &&
+          told.down === 0 &&
+          told.up === 0,
         `${tag}: with the program holding the mouse a right click reached it as ${String(given.down)} press and ${String(given.up)} release of button 2 (one of each is right) and ${menuWhile === null ? 'no menu opened (right)' : 'a menu OPENED'}; with Shift the menu ${withShift === null ? 'did NOT open' : 'opened'}; with the mouse given back the menu ${off === null ? 'did NOT open' : 'opened'} and the program was told ${String(told.down)} presses and ${String(told.up)} releases (none is right)`,
       );
-      note(`menu mouse ${tag}: with the mouse held a right click was ${String(given.down)} press, ${String(given.up)} release and ${menuWhile === null ? 'no menu' : 'a menu'}; with Shift ${withShift === null ? 'no menu' : 'the menu'}; with the mouse given back ${off === null ? 'no menu' : 'the menu'}`);
+      note(
+        `menu mouse ${tag}: with the mouse held a right click was ${String(given.down)} press, ${String(given.up)} release and ${menuWhile === null ? 'no menu' : 'a menu'}; with Shift ${withShift === null ? 'no menu' : 'the menu'}; with the mouse given back ${off === null ? 'no menu' : 'the menu'}`,
+      );
     } finally {
       await page.context().close();
     }
@@ -1102,10 +1665,17 @@ export function createFindSections({ check, note, report, runAxe }) {
       await openByPointer(page, at);
       const shown = await menuShown(page);
       await page.addScriptTag({ path: AXE });
-      await page.evaluate(() => document.querySelector('[role="menu"]')?.setAttribute('data-probe-axe', 'menu'));
+      await page.evaluate(() =>
+        document.querySelector('[role="menu"]')?.setAttribute('data-probe-axe', 'menu'),
+      );
       await perturb(ctx, page, 'axe');
-      const found = shown === null ? ['the menu never opened'] : await runAxe(page, '[data-probe-axe="menu"]');
-      check('axe.menu', shown !== null && found.length === 0, `${tag}: the open context menu (${shown === null ? 'NOT open' : `${String(shown.items.length)} items`}): ${JSON.stringify(found)}`);
+      const found =
+        shown === null ? ['the menu never opened'] : await runAxe(page, '[data-probe-axe="menu"]');
+      check(
+        'axe.menu',
+        shown !== null && found.length === 0,
+        `${tag}: the open context menu (${shown === null ? 'NOT open' : `${String(shown.items.length)} items`}): ${JSON.stringify(found)}`,
+      );
     } finally {
       await page.context().close();
     }
@@ -1123,7 +1693,10 @@ export function createFindSections({ check, note, report, runAxe }) {
     return point;
   };
 
-  const tooltipWords = async (page) => page.evaluate(() => window.__find.tooltips().map((element) => (element.textContent ?? '').trim()));
+  const tooltipWords = async (page) =>
+    page.evaluate(() =>
+      window.__find.tooltips().map((element) => (element.textContent ?? '').trim()),
+    );
 
   sections['links-tooltip'] = async (ctx) => {
     const { engine, vp } = ctx;
@@ -1142,10 +1715,18 @@ export function createFindSections({ check, note, report, runAxe }) {
       const after = (await tooltipWords(page)).length;
       check(
         'links.tooltip',
-        idle === 0 && point !== null && hovered && words.length === 1 && words[0] === wantWords(mac) && gone && after === 0,
+        idle === 0 &&
+          point !== null &&
+          hovered &&
+          words.length === 1 &&
+          words[0] === wantWords(mac) &&
+          gone &&
+          after === 0,
         `${tag}: with the pointer nowhere the page holds ${String(idle)} tooltip nodes (none is right); on the link${point === null ? ' (the link was NOT found on the screen)' : ''} it holds ${String(words.length)}: ${JSON.stringify(words)} (one, ${JSON.stringify(wantWords(mac))}); with the pointer off the link ${String(after)} nodes (none is right)`,
       );
-      note(`links tooltip ${tag}: ${String(idle)} nodes idle, ${JSON.stringify(words)} on the link, ${String(after)} nodes after it`);
+      note(
+        `links tooltip ${tag}: ${String(idle)} nodes idle, ${JSON.stringify(words)} on the link, ${String(after)} nodes after it`,
+      );
     } finally {
       await page.context().close();
     }
@@ -1186,7 +1767,11 @@ export function createFindSections({ check, note, report, runAxe }) {
       const once = await calls(page);
       // A script, another scheme and a name are not links: the modifier follows nothing.
       let others = 0;
-      for (const text of ['javascript:alert(1)', 'ftp://example.com/file', 'example.com in a line']) {
+      for (const text of [
+        'javascript:alert(1)',
+        'ftp://example.com/file',
+        'example.com in a line',
+      ]) {
         const point = await page.evaluate((word) => window.__find.pointOf(word), text);
         if (point === null) {
           others = -1000;
@@ -1208,10 +1793,19 @@ export function createFindSections({ check, note, report, runAxe }) {
       const deadCalls = (await calls(without)).length;
       check(
         'links.activate',
-        link !== null && plain === 0 && once.length === 1 && once[0] === URL_TEXT && others === 0 && none !== null && dead === 0 && deadCalls === 0,
+        link !== null &&
+          plain === 0 &&
+          once.length === 1 &&
+          once[0] === URL_TEXT &&
+          others === 0 &&
+          none !== null &&
+          dead === 0 &&
+          deadCalls === 0,
         `${tag}: a plain click on the link opened ${String(plain)} addresses (none is right); ${modifier} and a click opened ${JSON.stringify(once)} (the one address, once); the same click on a script, another scheme and a name opened ${String(others)} more (none); in a window that gave no way to open an address the link${none === null ? ' (not found on the screen)' : ''} was hovered and said ${String(dead)} tooltip nodes (none) and the click opened ${String(deadCalls)} (none)`,
       );
-      note(`links activate ${tag}: plain click ${String(plain)} calls, ${modifier} click ${JSON.stringify(once)}, script, scheme and name ${String(others)} more, a window with no way ${String(dead)} tooltips and ${String(deadCalls)} calls`);
+      note(
+        `links activate ${tag}: plain click ${String(plain)} calls, ${modifier} click ${JSON.stringify(once)}, script, scheme and name ${String(others)} more, a window with no way ${String(dead)} tooltips and ${String(deadCalls)} calls`,
+      );
     } finally {
       await page?.context().close();
       await without?.context().close();
@@ -1229,10 +1823,18 @@ export function createFindSections({ check, note, report, runAxe }) {
       await hoverAt(page, URL_TEXT);
       const shown = await waitFor(page, () => window.__find.tooltips().length > 0, null, 8000);
       await page.addScriptTag({ path: AXE });
-      await page.evaluate(() => window.__find.tooltips()[0]?.setAttribute('data-probe-axe', 'tooltip'));
+      await page.evaluate(() =>
+        window.__find.tooltips()[0]?.setAttribute('data-probe-axe', 'tooltip'),
+      );
       await perturb(ctx, page, 'axe');
-      const found = shown ? await runAxe(page, '[data-probe-axe="tooltip"]') : ['the tooltip never came'];
-      check('axe.tooltip', shown && found.length === 0, `${tag}: the tooltip of a link (${shown ? 'shown' : 'NOT shown'}): ${JSON.stringify(found)}`);
+      const found = shown
+        ? await runAxe(page, '[data-probe-axe="tooltip"]')
+        : ['the tooltip never came'];
+      check(
+        'axe.tooltip',
+        shown && found.length === 0,
+        `${tag}: the tooltip of a link (${shown ? 'shown' : 'NOT shown'}): ${JSON.stringify(found)}`,
+      );
     } finally {
       await page.context().close();
     }

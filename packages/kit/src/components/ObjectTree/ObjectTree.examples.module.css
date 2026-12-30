@@ -1,0 +1,16 @@
+/* The frame the examples stand in: a box of the width and height an object needs to scroll in. */
+@layer ov.components {
+  .frame {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    inline-size: 720px;
+    block-size: 360px;
+  }
+
+  .copied {
+    flex: none;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+}

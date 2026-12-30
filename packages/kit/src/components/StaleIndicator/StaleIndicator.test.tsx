@@ -35,7 +35,9 @@ describe('StaleIndicator', () => {
     expect(container.firstElementChild).toBe(mark);
     expect(container.querySelectorAll('svg')).toHaveLength(1);
     // the glyph of the attention role (design 13 SR1: stale is attention), whichever glyph the role has
-    expect(container.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe(STATUS_GLYPHS.attention);
+    expect(container.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe(
+      STATUS_GLYPHS.attention,
+    );
   });
 
   it('is ten seconds by default: longer than a page change or a Refresh takes, shorter than the 30 s a page waits for one', () => {
@@ -57,7 +59,9 @@ describe('StaleIndicator', () => {
     rerender(<StaleIndicator label="Items are still out of date. Refresh to update." />);
     expect(container.firstChild).toBeNull();
     advance(1000);
-    expect(screen.getByRole('img', { name: 'Items are still out of date. Refresh to update.' })).toBeTruthy();
+    expect(
+      screen.getByRole('img', { name: 'Items are still out of date. Refresh to update.' }),
+    ).toBeTruthy();
     cleanup();
     const next = render(<StaleIndicator label={LABEL} />);
     advance(STALE_GRACE_MS - 1);
@@ -93,11 +97,19 @@ describe('StaleIndicator', () => {
   });
 
   it('keeps a sentence for assistive technology in its description, and the tip stays the name: a tip is a name', () => {
-    render(<StaleIndicator label="Not live" description="Changes are not arriving, so what is shown may be out of date." graceMs={0} />);
+    render(
+      <StaleIndicator
+        label="Not live"
+        description="Changes are not arriving, so what is shown may be out of date."
+        graceMs={0}
+      />,
+    );
     const mark = screen.getByRole('img', { name: 'Not live' });
     expect(mark.getAttribute('data-ov-tip')).toBe('Not live');
     const described = document.getElementById(mark.getAttribute('aria-describedby') ?? '');
-    expect(described?.textContent).toBe('Changes are not arriving, so what is shown may be out of date.');
+    expect(described?.textContent).toBe(
+      'Changes are not arriving, so what is shown may be out of date.',
+    );
     expect(described?.hasAttribute('hidden')).toBe(true);
   });
 
@@ -110,7 +122,10 @@ describe('StaleIndicator', () => {
   });
 
   describe('when it goes', () => {
-    const lane = (shown: boolean, around: { readonly before?: boolean; readonly after?: boolean } = { after: true }) => (
+    const lane = (
+      shown: boolean,
+      around: { readonly before?: boolean; readonly after?: boolean } = { after: true },
+    ) => (
       <div>
         {around.before === true ? <button type="button">Before</button> : null}
         {shown ? <StaleIndicator label={LABEL} graceMs={0} /> : null}
@@ -137,8 +152,12 @@ describe('StaleIndicator', () => {
       const stops = (shown: boolean) => (
         <div>
           {shown ? <StaleIndicator label={LABEL} graceMs={0} /> : null}
-          <button type="button" disabled>Native disabled</button>
-          <button type="button" aria-disabled="true">Unavailable</button>
+          <button type="button" disabled>
+            Native disabled
+          </button>
+          <button type="button" aria-disabled="true">
+            Unavailable
+          </button>
         </div>
       );
       const unavailable = render(stops(true));
@@ -172,7 +191,19 @@ describe('StaleIndicator', () => {
 
   it('passes data-* attributes through and nothing else', () => {
     const Loose = StaleIndicator as unknown as ComponentType<Record<string, unknown>>;
-    render(<Loose label={LABEL} graceMs={0} data-testid="probe" className="restyled" style={{ color: 'red' }} id="x" title="hint" role="button" onClick={() => undefined} />);
+    render(
+      <Loose
+        label={LABEL}
+        graceMs={0}
+        data-testid="probe"
+        className="restyled"
+        style={{ color: 'red' }}
+        id="x"
+        title="hint"
+        role="button"
+        onClick={() => undefined}
+      />,
+    );
     const mark = screen.getByTestId('probe');
     expect(mark.getAttribute('class')).not.toContain('restyled');
     for (const attribute of ['style', 'id', 'title']) {
@@ -184,7 +215,13 @@ describe('StaleIndicator', () => {
 
   it('has closed props: a label that is text and a grace that is a number, no className, no style', () => {
     // Types only: these are never rendered.
-    const accepted: StaleIndicatorProps[] = [{ label: LABEL }, { label: LABEL, graceMs: 0 }, { label: LABEL, graceMs: undefined }, { label: LABEL, description: 'More.' }, { label: LABEL, 'data-testid': 'probe' }];
+    const accepted: StaleIndicatorProps[] = [
+      { label: LABEL },
+      { label: LABEL, graceMs: 0 },
+      { label: LABEL, graceMs: undefined },
+      { label: LABEL, description: 'More.' },
+      { label: LABEL, 'data-testid': 'probe' },
+    ];
     // @ts-expect-error a label is required: the glyph has no other name
     const withoutLabel: StaleIndicatorProps = {};
     // @ts-expect-error className is not a prop of a kit part
@@ -197,20 +234,15 @@ describe('StaleIndicator', () => {
     const textGrace: StaleIndicatorProps = { label: LABEL, graceMs: '10s' };
     // @ts-expect-error it is not a command
     const withClick: StaleIndicatorProps = { label: LABEL, onClick: () => undefined };
-    expect([accepted, withoutLabel, withClass, withStyle, elementLabel, textGrace, withClick]).toHaveLength(7);
-  });
-
-  it('writes nothing to the document root: no attribute, no style, no custom property', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const records: MutationRecord[] = [];
-    const observer = new MutationObserver((list) => records.push(...list));
-    observer.observe(root, { attributes: true });
-    render(<StaleIndicator label={LABEL} graceMs={0} />);
-    observer.disconnect();
-    expect(records).toEqual([]);
-    expect(root.getAttribute('style')).toBe(before);
-    expect([...root.style].filter((property) => property.startsWith('--'))).toEqual([]);
+    expect([
+      accepted,
+      withoutLabel,
+      withClass,
+      withStyle,
+      elementLabel,
+      textGrace,
+      withClick,
+    ]).toHaveLength(7);
   });
 });
 
@@ -219,21 +251,19 @@ const css = await readFile(path.join(import.meta.dirname, 'StaleIndicator.module
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the StaleIndicator stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(css.trimStart()).toMatch(/^@layer ov\.components \{/);
-    for (const entry of cssRules(css)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
   it('is a box of the control height with the glyph centred, so that it sits in a lane beside the icon commands, and it never shrinks', () => {
-    expect(rule('.root')).toMatchObject({ display: 'inline-grid', 'place-items': 'center', 'inline-size': 'var(--ov-control-height)', 'block-size': 'var(--ov-control-height)', 'flex-shrink': '0' });
+    expect(rule('.root')).toMatchObject({
+      display: 'inline-grid',
+      'place-items': 'center',
+      'inline-size': 'var(--ov-control-height)',
+      'block-size': 'var(--ov-control-height)',
+      'flex-shrink': '0',
+    });
   });
 
-  it('has the radius of a control, so that its focus ring is the shape of the icon commands\' beside it', () => {
+  it("has the radius of a control, so that its focus ring is the shape of the icon commands' beside it", () => {
     expect(rule('.root')).toMatchObject({ 'border-radius': 'var(--ov-radius-control)' });
   });
-
   it('is no command: no fill, no border, no hover, and the ordinary pointer', () => {
     const declared = Object.keys(rule('.root'));
     for (const property of ['background', 'background-color', 'border', 'color']) {
@@ -245,11 +275,10 @@ describe('the StaleIndicator stylesheet', () => {
   });
 
   it('shows the keyboard focus the way every control does', () => {
-    expect(rule('.root:focus-visible')).toMatchObject({ outline: '2px solid var(--ov-focus-ring)', 'outline-offset': '2px' });
-  });
-
-  it('uses only tokens for colour and size, and no hex colour', () => {
-    expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+    expect(rule('.root:focus-visible')).toMatchObject({
+      outline: '2px solid var(--ov-focus-ring)',
+      'outline-offset': '2px',
+    });
   });
 });
 

@@ -104,9 +104,9 @@ func (store *DiscoveryStore) Publish(ctx context.Context, descriptor devcontract
 				return devcontract.Discovery{}, ErrOwnership
 			}
 		} else {
-			live, err := processRecordLive(previous.Process)
-			if err != nil {
-				return devcontract.Discovery{}, err
+			live, liveErr := ProcessRecordLive(previous.Process)
+			if liveErr != nil {
+				return devcontract.Discovery{}, liveErr
 			}
 			if live {
 				return devcontract.Discovery{}, fmt.Errorf("%w: discovery belongs to a live generation", ErrOwnership)

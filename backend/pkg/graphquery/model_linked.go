@@ -99,6 +99,10 @@ type LinkedRequest struct {
 	Roots []resourcev2.ResourceReference `json:"roots"`
 	// omitted holds the positions the host refused at the boundary, before the call took a slot.
 	omitted uint64
+	// exact, set by the hub alone, holds the read to the relationships whose declarations name their other end (see [exactRead]).
+	exact *exactRead
+	// declarations, set by the hub alone, is what the walks of one call share where the read is live (see [LiveRequest.Declarations]).
+	declarations LiveDeclarations
 	// At is the instant to read, and now when empty.
 	At Instant `json:"at"`
 	// Types are the resource types of the far ends to list and to count, from one to MaxCountTypes of them.
@@ -109,6 +113,9 @@ type LinkedRequest struct {
 	Attributes []string `json:"attributes,omitempty"`
 	// PerRoot is how many linked resources of each root are listed: DefaultLinkedPerRoot when zero, at most MaxLinkedPerRoot. It limits the list and never the count.
 	PerRoot int `json:"perRoot"`
+	// Links says which of the links that keys make the read crosses as well, as [NeighbourhoodRequest.Links] does: left out, the strong ones. Only the host and the person's own window
+	// follow links, whatever a request names (see [Hub.Linked]).
+	Links LinkMode `json:"links,omitempty"`
 }
 
 // LinkedRoot is the answer for one root of a [LinkedRequest].

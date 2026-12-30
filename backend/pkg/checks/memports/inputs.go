@@ -8,9 +8,10 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/checks"
-	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog/celtypes"
+	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -23,14 +24,25 @@ type Object struct {
 	Key string
 	// Durable says the key is durable.
 	Durable bool
+	// Authority is that of the object's address, and empty for a test that reads no address.
+	Authority string
+	// Scope is the scope of the object's address, or nil for none.
+	Scope []resourcev2.ScopeEntry
 	// Facts are the facts of the object by name.
 	Facts map[string]resourcev2.FactValue
 	// Body is the body of the object, or nil for none.
 	Body *resourcev2.Value
+	// Revision is the provider's version of the object, empty for one that has none, and Read when it was taken in.
+	Revision string
+	Read     time.Time
 	// BodyRevision changes when the body does.
 	BodyRevision string
 	// Sensitive says the type of the object may hold secrets.
 	Sensitive bool
+	// Created is when the object was made, and zero for one that does not say.
+	Created time.Time
+	// Incarnation tells the object from another under its name, and is empty for one that does not say.
+	Incarnation string
 }
 
 // stored is an object as Inputs holds it: a copy that no call hands out, and the version of its facts.
@@ -44,8 +56,10 @@ type population struct {
 	connection checks.Connection
 	typ        string
 	objects    map[string]*stored
-	env        *celtypes.Environment
+	env        eval.Env
 	envErr     error
+	// partial says the source listed only part of the type.
+	partial bool
 }
 
 // observation is one call of Observe that has not been stopped.
@@ -103,8 +117,12 @@ func (in *Inputs) order(connection string, typ string) *sync.Mutex {
 }
 
 // Observe implements checks.Inputs. It feeds sink a Snapshot of each type the source already holds before it returns.
-func (in *Inputs) Observe(_ context.Context, connection checks.Connection, types []string, sink checks.InputSink) (func(), error) {
-	obs := &observation{connection: connection, patterns: slices.Clone(types), sink: sink, stopped: false}
+func (in *Inputs) Observe(_ context.Context, connection checks.Connection, wants []checks.Want, sink checks.InputSink) (func(), error) {
+	types := make([]string, len(wants))
+	for i := range wants {
+		types[i] = wants[i].Type
+	}
+	obs := &observation{connection: connection, patterns: types, sink: sink, stopped: false}
 	in.mu.Lock()
 	in.observations = append(in.observations, obs)
 	var held []*population
@@ -138,9 +156,17 @@ func (in *Inputs) snapshotTo(obs *observation, pop *population) {
 	order.Lock()
 	defer order.Unlock()
 	in.mu.Lock()
-	list := in.all(pop)
+	list, partial := in.all(pop), pop.partial
 	in.mu.Unlock()
-	in.deliverTo(obs, pop, func(subjects []checks.Subject) { obs.sink.Snapshot(pop.typ, subjects) }, list)
+	in.deliverTo(obs, pop, listOf(obs.sink, pop.typ, partial), list)
+}
+
+// listOf is how a list of a type is given to a sink.
+func listOf(sink checks.InputSink, typ string, partial bool) func([]checks.Subject) {
+	if partial {
+		return func(subjects []checks.Subject) { sink.Partial(typ, subjects) }
+	}
+	return func(subjects []checks.Subject) { sink.Snapshot(typ, subjects) }
 }
 
 // matches reports whether one of the patterns covers a type.
@@ -155,10 +181,23 @@ func matches(patterns []string, typ string) bool {
 
 // Subjects implements checks.Inputs.
 func (in *Inputs) Subjects(_ context.Context, connection checks.Connection, typ string, visit func(batch []checks.Subject) bool) error {
+	return in.visit(connection, typ, false, visit)
+}
+
+// PartSubjects implements checks.PartInputs.
+func (in *Inputs) PartSubjects(_ context.Context, connection checks.Connection, typ string, visit func(batch []checks.Subject) bool) error {
+	return in.visit(connection, typ, true, visit)
+}
+
+func (in *Inputs) visit(connection checks.Connection, typ string, parts bool, visit func(batch []checks.Subject) bool) error {
 	in.mu.Lock()
 	pop := in.populations[populationKey{connection: connection.ID, typ: typ}]
 	var objects []*stored
 	if pop != nil {
+		if pop.partial && !parts {
+			in.mu.Unlock()
+			return fmt.Errorf("%s: %w", typ, checks.ErrPartial)
+		}
 		objects = in.all(pop)
 	}
 	in.mu.Unlock()
@@ -176,10 +215,10 @@ func (in *Inputs) Subjects(_ context.Context, connection checks.Connection, typ 
 }
 
 // Schema implements checks.Inputs.
-func (in *Inputs) Schema(_ context.Context, connection checks.Connection, typ string) (*celtypes.Environment, error) {
+func (in *Inputs) Schema(_ context.Context, connection checks.Connection, typ string) (eval.Env, error) {
 	in.mu.Lock()
 	defer in.mu.Unlock()
-	var env *celtypes.Environment
+	var env eval.Env
 	var err error
 	if pop := in.populations[populationKey{connection: connection.ID, typ: typ}]; pop != nil {
 		env, err = pop.env, pop.envErr
@@ -201,7 +240,7 @@ func (in *Inputs) population(connection checks.Connection, typ string) *populati
 	key := populationKey{connection: connection.ID, typ: typ}
 	pop := in.populations[key]
 	if pop == nil {
-		pop = &population{connection: connection, typ: typ, objects: make(map[string]*stored), env: nil, envErr: nil}
+		pop = &population{connection: connection, typ: typ, objects: make(map[string]*stored), env: eval.Env{Facts: nil, Body: nil}, envErr: nil}
 		in.populations[key] = pop
 	}
 	return pop
@@ -247,9 +286,9 @@ func (in *Inputs) Put(connection checks.Connection, typ string, objects ...Objec
 }
 
 // versionFor returns the version of an object that replaces held: the one it had when only its body changed, because the
-// version says the facts did, and a new one otherwise. in.mu is held.
+// version says the facts did, or when it was made, and a new one otherwise. in.mu is held.
 func (in *Inputs) versionFor(held *stored, copied Object) uint64 {
-	if held != nil && reflect.DeepEqual(held.object.Facts, copied.Facts) {
+	if held != nil && reflect.DeepEqual(held.object.Facts, copied.Facts) && held.object.Created.Equal(copied.Created) {
 		return held.version
 	}
 	in.next++
@@ -259,6 +298,16 @@ func (in *Inputs) versionFor(held *stored, copied Object) uint64 {
 // Replace makes the objects the whole population of a type of a connection, and delivers it as a Snapshot. An object that is
 // the same as the one the source held keeps its version.
 func (in *Inputs) Replace(connection checks.Connection, typ string, objects ...Object) {
+	in.listed(connection, typ, false, objects)
+}
+
+// Partial makes the objects what the source could list of a type it cannot list whole, and delivers them as a Partial.
+// Subjects errs for the type until a Replace.
+func (in *Inputs) Partial(connection checks.Connection, typ string, objects ...Object) {
+	in.listed(connection, typ, true, objects)
+}
+
+func (in *Inputs) listed(connection checks.Connection, typ string, partial bool, objects []Object) {
 	order := in.order(connection.ID, typ)
 	order.Lock()
 	defer order.Unlock()
@@ -273,12 +322,12 @@ func (in *Inputs) Replace(connection checks.Connection, typ string, objects ...O
 		}
 		next[copied.Key] = &stored{object: copied, version: in.versionFor(pop.objects[copied.Key], copied)}
 	}
-	pop.objects = next
+	pop.objects, pop.partial = next, partial
 	observers := in.observers(connection, typ)
 	list := in.all(pop)
 	in.mu.Unlock()
 	for _, obs := range observers {
-		in.deliverTo(obs, pop, func(subjects []checks.Subject) { obs.sink.Snapshot(typ, subjects) }, list)
+		in.deliverTo(obs, pop, listOf(obs.sink, typ, partial), list)
 	}
 }
 
@@ -313,9 +362,9 @@ func (in *Inputs) Reset(connection checks.Connection, typ string) {
 	}
 }
 
-// SetSchema sets the CEL declarations of the bodies of a type of a connection, or the error that says they are not
+// SetSchema sets what the CEL declarations of a type of a connection are made of, or the error that says they are not
 // available, and tells the observations that want the type.
-func (in *Inputs) SetSchema(connection checks.Connection, typ string, env *celtypes.Environment, err error) {
+func (in *Inputs) SetSchema(connection checks.Connection, typ string, env eval.Env, err error) {
 	order := in.order(connection.ID, typ)
 	order.Lock()
 	defer order.Unlock()
@@ -371,15 +420,22 @@ func (*Inputs) subject(pop *population, held *stored, copied *Object) checks.Sub
 		Durable:    copied.Durable,
 		Reference: resourcev2.ResourceReference{
 			Address: resourcev2.ResourceAddress{
-				Provider: pop.connection.Provider, Authority: "", Type: pop.typ, Scope: nil, ID: copied.Key,
+				Provider: pop.connection.Provider, Authority: copied.Authority, Type: pop.typ, Scope: slices.Clone(copied.Scope), ID: copied.Key,
 			},
 			Incarnation: nil,
 		},
 		Version:      held.version,
+		Revision:     copied.Revision,
+		Read:         copied.Read,
 		BodyRevision: copied.BodyRevision,
 		Sensitive:    copied.Sensitive,
+		Created:      copied.Created,
 		Facts:        factReader(copied.Facts),
 		Body:         nil,
+	}
+	if copied.Incarnation != "" {
+		incarnation := copied.Incarnation
+		subject.Reference.Incarnation = &incarnation
 	}
 	if copied.Body != nil {
 		body := copied.Body
@@ -442,6 +498,10 @@ func copyValue(v reflect.Value) reflect.Value {
 		}
 		return copied
 	case reflect.Struct:
+		// A time is a value, and its members are not for a caller to set.
+		if v.Type() == reflect.TypeFor[time.Time]() {
+			return v
+		}
 		copied := reflect.New(v.Type()).Elem()
 		for i := range v.NumField() {
 			if copied.Field(i).CanSet() {

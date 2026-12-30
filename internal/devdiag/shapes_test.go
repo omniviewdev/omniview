@@ -1,0 +1,140 @@
+package devdiag
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+)
+
+// Each text holds "opaque" in the place of a credential, and what is kept says what the text was about.
+func TestRedactLinesFindsACredentialInEachOfItsForms(t *testing.T) {
+	for name, test := range map[string]struct{ in, want string }{
+		"flag":                         {"ran login --password opaque --user me", "ran login --password [REDACTED] --user me"},
+		"flag with a prefix":           {"--registry-token opaque1 failed", "--registry-token [REDACTED] failed"},
+		"quoted flag":                  {`x --api-key "opaque opaque" y`, `x --api-key "[REDACTED]" y`},
+		"temporary AWS key":            {"key ASIAIOSFODNN7EXAMPLE rejected", "key [REDACTED] rejected"},
+		"JSON in a string":             {`body: "{\"user\":\"me\",\"password\":\"opaque\",\"zone\":\"eu\"}"`, `body: "{\"user\":\"me\",\"password\":\"[REDACTED]\",\"zone\":\"eu\"}"`},
+		"JSON in a string in a string": {`{\\\"password\\\":\\\"opaque\\\"}`, `{\\\"password\\\":\\\"[REDACTED]\\\"}`},
+		"private key by name":          {"private_key=opaque secretKey: opaque", "private_key=[REDACTED] secretKey: [REDACTED]"},
+		"kubeconfig":                   {"user:\n  client-key-data: opaque\n  client-certificate-data: opaque", "user:\n  client-key-data: [REDACTED]\n  client-certificate-data: [REDACTED]"},
+		"value on the next line":       {"spec:\n  token:\n    opaque\n  zone: eu", "spec:\n  token:\n    [REDACTED]\n  zone: eu"},
+		"JSON value on the next line":  {"{\n  \"password\":\n    \"opaque\",\n  \"zone\": \"eu\"\n}", "{\n  \"password\":\n    [REDACTED]\n  \"zone\": \"eu\"\n}"},
+		"block":                        {"client-key-data: >-\n  opaque\n  opaque\nzone: eu", "client-key-data: [REDACTED]\n  [REDACTED]\n  [REDACTED]\nzone: eu"},
+		"private key": {
+			"read\n-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n\nopaque\nopaque==\n-----END RSA PRIVATE KEY-----\nand failed",
+			"read\n[REDACTED]\n[REDACTED]\n\n[REDACTED]\n[REDACTED]\n[REDACTED]\nand failed",
+		},
+		"PGP private key":       {"-----BEGIN PGP PRIVATE KEY BLOCK-----\nVersion: 1\n\nopaque\n=ab12", "[REDACTED]\n[REDACTED]\n\n[REDACTED]\n[REDACTED]"},
+		"private key in a line": {"got -----BEGIN PRIVATE KEY----- opaque -----END PRIVATE KEY----- here", "got [REDACTED] here"},
+		"private key cut":       {"got -----BEGIN PRIVATE KEY----- MIIopaqueopaqueopaque opaqueopaqueopaque== and stopped", "got [REDACTED] and stopped"},
+		"login":                 {"docker login -u me -p opaque registry.example", "docker login -u me -p [REDACTED] registry.example"},
+		"login, joined":         {"helm registry login x -popaque", "helm registry login x -p[REDACTED]"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, test.want, RedactLines(test.in))
+			require.Equal(t, test.want, RedactLines(test.want), "redacting twice must not change the result")
+			if !strings.Contains(test.in, "\n") { // Only a reader of lines knows where a block or a key ends.
+				require.NotContains(t, Redact(test.in), "opaque")
+			}
+		})
+	}
+}
+
+func TestRedactLinesLeavesOrdinaryWords(t *testing.T) {
+	for _, text := range []string{
+		"password reset failed",
+		"Couldn't read kubeconfig: no such file",
+		"the token expired, sign in again",
+		"flag needs an argument: --password",
+		"unknown flag: --token --verbose",
+		"wrong --password-file /etc/x",
+		"private key is missing",
+		"credentials:\n  name: registry\n  zone: eu",
+		"tokens:\n  - eu-west\nzone: eu",
+		"refreshing token:\nnext line",
+		"a public key\n-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----",
+		"ASIA region",
+		"docker run -p 8080:80 login",
+	} {
+		require.Equal(t, text, RedactLines(text))
+	}
+	// What follows a key that has no end is read again as soon as it is no key.
+	out := RedactLines("-----BEGIN PRIVATE KEY-----\nopaque\nand then the server stopped")
+	require.True(t, strings.HasSuffix(out, "\nand then the server stopped"), out)
+}
+
+// What the tools say of their flags, and an API server of its fields. A person has to read these: apperror.PublicText withholds a text that Redact changes.
+func TestRedactLeavesTheSentencesOfTools(t *testing.T) {
+	for _, text := range []string{
+		"flag --token is required",
+		"the --password flag is deprecated",
+		"error: --token and --username cannot be used together",
+		"either --api-key or --profile must be set",
+		"use --token instead of --password for login",
+		"setting a cookie: failed",
+		"cookie: missing; sign in again",
+		`error: unknown flag: --token`,
+		"error: flag needs an argument: --token",
+		"error: you must specify --token, --client-key or --username",
+		"Error: must provide --username and --password flags",
+		"Error: --password requires --username",
+		`Error: required flag(s) "password" not set`,
+		"      --password string                chart repository password where to locate the requested chart",
+		"WARNING! Using --password via the CLI is insecure. Use --password-stdin.",
+		"--password and --password-stdin are mutually exclusive",
+		"Must provide --username with --password-stdin",
+		"the --secret option requires BuildKit. Refer to https://docs.docker.com/go/buildkit/ to learn how to build images with BuildKit enabled",
+		"error: option `token' requires a value",
+		"fatal: could not read Password for 'https://github.com': terminal prompts disabled",
+		"aws: error: argument --secret-key: expected one argument",
+		"aws: error: the following arguments are required: --secret-id",
+		"The --access-key parameter is not valid for this command",
+		"specify only one of --with-token or --web",
+		"gh auth login --with-token < token.txt",
+		"--with-token may not be used in a terminal",
+		"To use GitHub CLI in a workflow, set the GH_TOKEN environment variable",
+		"tls.privateKey: Required value",
+		"spec.secretKey: Invalid value",
+		"secretKey: Not found",
+		"data.password: Forbidden: may not be changed",
+		"spec.token: Unsupported value",
+	} {
+		require.Equal(t, text, RedactLines(text))
+		require.Equal(t, text, Redact(text))
+		spans, _, _ := Spans(text, 1<<20)
+		require.Empty(t, spans, text)
+	}
+	for text, want := range map[string]string{
+		"kubectl --token abc123 get pods":                                  "kubectl --token [REDACTED] get pods",
+		"helm pull x --password hunter --username me":                      "helm pull x --password [REDACTED] --username me",
+		"docker login --username me --password issue-7":                    "docker login --username me --password [REDACTED]",
+		`aws configure --secret-key "is a pass phrase"`:                    `aws configure --secret-key "[REDACTED]"`,
+		"git -c http.extraHeader='Authorization: Basic abc'":               "git -c http.extraHeader='Authorization: [REDACTED]'",
+		"gh secret set X --token 'and'":                                    "gh secret set X --token '[REDACTED]'",
+		"Set-Cookie: session=abc; Path=/; HttpOnly was sent":               "Set-Cookie: [REDACTED] was sent",
+		`{"cookie":"sid=abc","zone":"eu"}`:                                 `{"cookie":"[REDACTED]","zone":"eu"}`,
+		`spec.password: Invalid value: "a \"b\" c": too short`:             `spec.password: Invalid value: [REDACTED]: too short`,
+		`{"e":"data[token]: Unsupported value: \"abc\": supported"}`:       `{"e":"data[token]: Unsupported value: [REDACTED]: supported"}`,
+		`users[0].secretKey: Duplicate value: "abc"`:                       `users[0].secretKey: Duplicate value: [REDACTED]`,
+		`metadata.name: Invalid value: "Web": must be lower case`:          `metadata.name: Invalid value: "Web": must be lower case`,
+		`"-----BEGIN PRIVATE KEY-----\nQUJDQUJDQUJDQUJD\nQUJDQUJDQUJDQUJD`: `"[REDACTED]`,
+		"password=required":   "password=[REDACTED]",
+		`password: "invalid"`: `password: "[REDACTED]"`,
+	} {
+		require.Equal(t, want, Redact(text))
+	}
+}
+
+func TestKeyBlocksWithoutAnEndTakeNoLongTime(t *testing.T) {
+	text := strings.Repeat("-----BEGIN PRIVATE KEY-----", 1<<13)
+	done := make(chan string, 1)
+	go func() { done <- Redact(text) }()
+	select {
+	case got := <-done:
+		require.NotContains(t, got, "BEGIN")
+	case <-time.After(5 * time.Second):
+		t.Fatal("not done after five seconds")
+	}
+}

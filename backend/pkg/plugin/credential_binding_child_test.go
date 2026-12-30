@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/extensionread"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/credentialstore"
@@ -21,7 +20,9 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	resourceplugin "github.com/omniviewdev/plugin-sdk/pkg/resource/v2/plugin"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
+	"github.com/omniviewdev/plugin-sdk/pkg/types/capability"
 )
 
 // The bindings (credential_binding.go) with a real plugin process and the real resource controller: the plugin of
@@ -131,6 +132,18 @@ func newUnloadedBindingChainOf(t *testing.T, ambient bool) *bindingChain {
 // when it is nil. The state root has no file of the store.
 func newUnloadedBindingChainWith(t *testing.T, ambient bool, custody keycustody.Custody) *bindingChain {
 	t.Helper()
+	c := newWiredBindingChain(t, ambient, custody)
+	if ambient {
+		c.pids = installCredentialAmbientPlugin(t, c.pm)
+	} else {
+		c.pids = installCredentialPlugin(t, c.pm, credentialModeSources, credential.PluginID, "resource")
+	}
+	t.Setenv(credentialChildCreatedEnv, c.created)
+	return c
+}
+
+func newWiredBindingChain(t *testing.T, ambient bool, custody keycustody.Custody) *bindingChain {
+	t.Helper()
 	cf := newCredentialStoreFixtureFor(t)
 	store := cf.store
 	if custody == nil {
@@ -140,13 +153,7 @@ func newUnloadedBindingChainWith(t *testing.T, ambient bool, custody keycustody.
 	}
 	c := &bindingChain{attachChain: &attachChain{t: t}, cf: cf, ambient: ambient}
 	c.wire(cf.pm, store, custody)
-	if ambient {
-		c.pids = installCredentialAmbientPlugin(t, c.pm)
-	} else {
-		c.pids = installCredentialPlugin(t, c.pm, credentialModeSources, credential.PluginID, "resource")
-	}
 	c.created = filepath.Join(t.TempDir(), "created")
-	t.Setenv(credentialChildCreatedEnv, c.created)
 	return c
 }
 
@@ -166,7 +173,7 @@ func (c *bindingChain) wire(pm *pluginManager, store *credentialstore.Store, cus
 		}
 	})
 	c.ctrl = ctrl
-	pm.connfullControllers[sdktypes.CapabilityResource] = ctrl
+	pm.connfullControllers[capability.Resource] = ctrl
 	pm.configureCredentialSources(ctrl)
 	if source, ok := ctrl.(interface {
 		SetFatalTransportCallback(func(string, plugintypes.PluginBackend, func(func()) bool))
@@ -339,7 +346,7 @@ func (b *stopFailingBackend) Dispense(name string) (interface{}, error) {
 	if err != nil || name != resource.PluginName {
 		return dispensed, err
 	}
-	client, ok := dispensed.(*extensionread.Client)
+	client, ok := dispensed.(*resourceplugin.Client)
 	if !ok {
 		return nil, errors.New("the resource client is not the host's")
 	}
@@ -347,7 +354,7 @@ func (b *stopFailingBackend) Dispense(name string) (interface{}, error) {
 }
 
 type stopFailingClient struct {
-	*extensionread.Client
+	*resourceplugin.Client
 	fail *atomic.Bool
 }
 

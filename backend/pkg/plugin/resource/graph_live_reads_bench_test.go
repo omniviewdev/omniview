@@ -55,7 +55,7 @@ func liveTestSources(t testing.TB, sidebar bool) *currentDataset {
 	engine.Start()
 	set.ctrl.SetDerived(engine)
 	t.Cleanup(engine.Stop)
-	set.provider.CatalogFunc = set.catalog
+	set.provider.setCatalog(set.catalog)
 	set.provider.GetRelationshipsFunc = func(_ context.Context, _ resourcev2.AccessRoute, typ string) ([]resourcev2.RelationshipDescriptor, error) {
 		if typ != "children" {
 			return nil, nil

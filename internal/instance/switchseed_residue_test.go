@@ -139,10 +139,18 @@ func residueFiles() []string {
 		"plugins/p1/store/resource-authorities-v1.2c0e.tmp",
 		"plugins/p1/store/connection-profiles-v1.invalid.1700000003",
 		"builtin/grafana/connections.tmp",
+		// The plain tokens of the built-in's earlier provider, which nothing reads.
+		"builtin/grafana/connections.json",
+		"builtin/grafana/datasources.json.tmp",
 		"builtin/grafana/connections.json.invalid.1700000004",
 		"builtin/other/connections.json",
 		"metrics/.configuration-6f1a9e0c-4b7d-4c6e-9f1a-2d3e4f5a6b7c",
 		"metrics/dashboards.json",
+		"organization.previous.json",
+		"organization.copy-2026-12-27.json",
+		"organization.json.new",
+		"organization.json.invalid.1700000005",
+		"organization-cache.json",
 	}
 }
 
@@ -151,13 +159,19 @@ func neededFiles() map[string]string {
 	return map[string]string{
 		"plugin_state.json":                       `[{"id":"p1"}]`,
 		"activities.json":                         `{"version":1,"records":[]}`,
+		"activity-history.json":                   `{"version":2,"records":{}}`,
+		"activity-runs.json":                      `{"version":1,"runs":{}}`,
+		"plugin_origins.json":                     `{}`,
 		"plugins/p1/plugin.yaml":                  "id: p1\n",
 		"plugins/p1/bin/plugin":                   "binary",
 		"plugins/p1/assets/a.js":                  "export {}",
+		"plugins/p1/contract.json":                `{"uses":[]}`,
+		"plugins/p1/themes/dark.json":             `{"name":"dark"}`,
+		"plugins/p1/checks/ready.yaml":            "id: ready\n",
 		"plugins/p1/data/recent.json":             `["kind-kind"]`,
 		"plugins/p1/store/connection-profiles-v1": `{"profiles":[]}`,
 		credentialFile:                            "live-credential",
-		"builtin/grafana/connections.json":        `{"connections":[]}`,
+		"builtin/grafana/datasources.json":        `[]`,
 		"metrics/configuration.json":              `{"bindings":[]}`,
 	}
 }
@@ -183,7 +197,7 @@ func apply(t *testing.T, source string) string {
 	if err := WriteSwitchSeed(target, source); err != nil {
 		t.Fatal(err)
 	}
-	if err := ApplySwitchSeed(target); err != nil {
+	if err := ApplySwitchSeed(target, nil); err != nil {
 		t.Fatal(err)
 	}
 	return target
@@ -233,7 +247,8 @@ func TestSwitchSeedCarriesExactlyWhatAProfileNeeds(t *testing.T) {
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("the new profile holds\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	wantDirs := "builtin\nbuiltin/grafana\nmetrics\nplugins\nplugins/p1\nplugins/p1/assets\nplugins/p1/bin\nplugins/p1/data\nplugins/p1/store"
+	wantDirs := "builtin\nbuiltin/grafana\nmetrics\nplugins\nplugins/p1\nplugins/p1/assets\nplugins/p1/bin\nplugins/p1/checks\n" +
+		"plugins/p1/data\nplugins/p1/store\nplugins/p1/themes"
 	if gotDirs := strings.Join(directories(t, target), "\n"); gotDirs != wantDirs {
 		t.Fatalf("the new profile holds the directories\n%s\nwant\n%s", gotDirs, wantDirs)
 	}
@@ -352,7 +367,7 @@ func TestSwitchSeedMakesNoDirectoryForAFileItDoesNotCarry(t *testing.T) {
 func TestStagingAFileThatIsAbsentMakesNoDirectory(t *testing.T) {
 	source, staging := t.TempDir(), t.TempDir()
 	writeFile(t, filepath.Join(source, "builtin", "grafana", "connections.tmp"), sentinel)
-	staged, err := stageNestedFile(source, staging, "builtin/grafana/connections.json")
+	staged, err := stageNestedFile(source, staging, "builtin/grafana/datasources.json")
 	if err != nil || staged {
 		t.Fatalf("staged %v: %v", staged, err)
 	}

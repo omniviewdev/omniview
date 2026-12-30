@@ -10,10 +10,13 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	sdk "github.com/omniviewdev/plugin-sdk/pkg/activity"
+	"github.com/omniviewdev/plugin-sdk/pkg/ident"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-const maxActionBatchChildren = 50
+// maxActionBatchChildren is the most runs one batch records: a plan writes one for each of its objects, and the batch is
+// recorded before its question is asked. A bulk run and a delete take fewer, by their own bounds.
+const maxActionBatchChildren = resourcev2.MaxPlanTargets
 
 // ErrActionRetryUnavailable does not distinguish missing, foreign, changed or
 // ineligible attempts. A retry must resolve and authorize the target afresh.
@@ -82,6 +85,9 @@ func (s *Service) beginUserActionAttempt(owner string, spec sdk.Spec, pin sdk.Ac
 			RetryRootID: r.ID, Attempt: 1, Superseded: false, TypeTarget: target, BatchSize: 0, BatchChild: false, BatchSkipped: false,
 		},
 	}
+	if err = s.fitOpenLocked(owner, &current); err != nil {
+		return sdk.Record{}, err
+	}
 	if retryOf == "" {
 		return s.commitLocked(current)
 	}
@@ -122,13 +128,30 @@ func (s *Service) OwnedActionRetryRoot(owner, id string) string {
 	return record.NativeAction.RetryRootID
 }
 
+// OwnedActionAttempt returns whether id, an action attempt of owner, was started with an origin (by a finding, as its fix or the
+// rollback of one), and then whether it is such an attempt at all.
+func (s *Service) OwnedActionAttempt(owner, id string) (bool, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	record, ok := s.state.Records[id]
+	if !ok || record.Owner != owner || record.NativeAction == nil {
+		return false, false
+	}
+	return record.Origin != nil, true
+}
+
 func retryableOutcome(state string) bool {
 	return state == stateFailed || state == stateDenied || state == stateCancelled
 }
 
 func retryEligible(v storedRecord) bool {
+	// A run of the host's own action is not retried: its lane takes none.
+	if pin := v.Record.Action; pin != nil && strings.HasPrefix(pin.ID, ident.HostPlugin+"/") {
+		return false
+	}
 	m := v.NativeAction
-	return m != nil && m.Attempt > 0 && m.Attempt < math.MaxUint32 && !m.Superseded &&
+	// A run with an origin is bound to what was approved for its finding; repeating its request would drop that.
+	return m != nil && m.Attempt > 0 && m.Attempt < math.MaxUint32 && !m.Superseded && v.Origin == nil &&
 		v.Actor != nil && v.Actor.Kind == actorYou && v.Record.Action != nil &&
 		v.Record.Task != nil && retryableOutcome(v.Record.Task.State) && v.Record.FinishedAt != ""
 }
@@ -180,9 +203,24 @@ func sameActionScopeConstraint(a, b resourcev2.ScopeConstraint) bool {
 	return slices.Equal(*a.Values, *b.Values)
 }
 
+// StopLeavesWork says that what a task started goes on when the task is stopped, for as long as this host has its record.
+func (s *Service) StopLeavesWork(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.state.Records[id]; !ok {
+		return
+	}
+	if s.leaves == nil {
+		s.leaves = make(map[string]bool)
+	}
+	s.leaves[id] = true
+}
+
 // RegisterUserActionStop binds a negotiated stop to the initiating window after
 // the native stream commits and before its readiness is published. The grant
 // and its request state are projected from memory, never from durable history.
+// A window that closed in the meantime leaves the stop to the host's others.
+// A member of a batch gets one once its batch goes on without it.
 func (s *Service) RegisterUserActionStop(owner, id string, caller invocation.Request, stop func() error) error {
 	principal := caller.Principal()
 	lifetime := principal.WindowLifetime()
@@ -196,13 +234,21 @@ func (s *Service) RegisterUserActionStop(owner, id string, caller invocation.Req
 	defer s.mu.Unlock()
 	v, err := s.ownedLocked(owner, id)
 	_, tracked := s.cancellations[id]
-	if err != nil || s.stopping || lifetime.Err() != nil || !active(v.Record) || !v.isNativeStreamingAttempt() ||
-		target.Provider != v.Record.Source.PluginID || target.Connection != v.Record.Source.ConnectionID ||
-		target.Action != v.Record.Action.ID || tracked {
+	if err != nil || s.stopping || lifetime.Err() != nil && s.hostWindows == nil || !active(v.Record) || tracked ||
+		target.Provider != v.Record.Source.PluginID || target.Connection != v.Record.Source.ConnectionID {
 		return errCancellationUnavailable
 	}
-	s.cancellations[id] = taskCancellation{run: stop, caller: principal, actionState: cancellationAvailable}
-	return nil
+	member := v.NativeAction != nil && v.NativeAction.BatchChild
+	if !member && (!v.isNativeStreamingAttempt() || target.Action != v.Record.Action.ID) {
+		return errCancellationUnavailable
+	}
+	s.cancellations[id] = taskCancellation{run: stop, caller: principal, actionState: cancellationAvailable, ofHost: false}
+	if member { // Its readiness was published long ago.
+		if _, err = s.persistAndPublishLocked(v); err != nil {
+			delete(s.cancellations, id)
+		}
+	}
+	return err
 }
 
 func (v *storedRecord) isNativeStreamingAttempt() bool {
@@ -212,25 +258,44 @@ func (v *storedRecord) isNativeStreamingAttempt() bool {
 // BeginUserActionBatch commits a native user's parent and all of its children
 // together. If supplied, cancel is callable only by native Go code.
 func (s *Service) BeginUserActionBatch(owner string, parent sdk.Spec, children []sdk.Spec, cancel func() error) (sdk.Record, []sdk.Record, error) {
-	return s.beginUserActionBatch(owner, parent, children, taskCancellation{run: cancel, caller: invocation.Principal{}, actionState: ""})
+	return s.beginUserActionBatch(owner, parent, children, taskCancellation{run: cancel, caller: invocation.Principal{}, actionState: "", ofHost: false})
 }
 
 // BeginUserActionBatchForCaller grants cancellation of the aggregate to the
-// same authenticated window principal that admitted the batch.
-func (s *Service) BeginUserActionBatchForCaller(owner string, caller invocation.Request, parent sdk.Spec, children []sdk.Spec, cancel func() error) (sdk.Record, []sdk.Record, error) {
+// same authenticated window principal that admitted the batch. The hub asks
+// first whether that caller may: a yes can outlive its window, and the stop of its
+// batch is then of the host's other windows.
+// origins, where given, are those of the children in their order.
+func (s *Service) BeginUserActionBatchForCaller(owner string, caller invocation.Request, parent sdk.Spec, children []sdk.Spec, cancel func() error, origins ...*access.Origin) (sdk.Record, []sdk.Record, error) {
 	principal := caller.Principal()
-	if caller.ID() == "" || principal.Kind() != invocation.KindWindow || principal.WindowLifetime().Err() != nil {
+	if caller.ID() == "" || principal.Kind() != invocation.KindWindow {
 		return sdk.Record{}, nil, errors.New("authenticated batch caller unavailable")
 	}
-	return s.beginUserActionBatch(owner, parent, children, taskCancellation{run: cancel, caller: principal, actionState: ""})
+	return s.beginUserActionBatch(owner, parent, children, taskCancellation{run: cancel, caller: principal, actionState: "", ofHost: false}, origins...)
 }
 
-func (s *Service) beginUserActionBatch(owner string, parent sdk.Spec, children []sdk.Spec, cancel taskCancellation) (sdk.Record, []sdk.Record, error) {
+// checkBatchShape refuses a batch that no host owns, that has a parent, or that names too few or too many children.
+func checkBatchShape(owner string, parent sdk.Spec, children int) error {
 	if !strings.HasPrefix(owner, "native:") || parent.ParentID != "" {
-		return sdk.Record{}, nil, errors.New("action batch requires a native owner and no parent")
+		return errors.New("action batch requires a native owner and no parent")
 	}
-	if len(children) == 0 || len(children) > maxActionBatchChildren {
-		return sdk.Record{}, nil, errors.New("invalid action batch size")
+	if children == 0 || children > maxActionBatchChildren {
+		return errors.New("invalid action batch size")
+	}
+	return nil
+}
+
+// originAt is the origin of the child at i of a batch, nil where the batch names none.
+func originAt(origins []*access.Origin, i int) *access.Origin {
+	if i >= len(origins) {
+		return nil
+	}
+	return cloneOrigin(origins[i])
+}
+
+func (s *Service) beginUserActionBatch(owner string, parent sdk.Spec, children []sdk.Spec, cancel taskCancellation, origins ...*access.Origin) (sdk.Record, []sdk.Record, error) {
+	if err := checkBatchShape(owner, parent, len(children)); err != nil {
+		return sdk.Record{}, nil, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -270,7 +335,7 @@ func (s *Service) beginUserActionBatch(owner string, parent sdk.Spec, children [
 			return sdk.Record{}, nil, errors.New("action batch child does not match its parent's source")
 		}
 		r.ParentID = root.ID
-		staged[i+1] = storedRecord{Record: r, Owner: owner, Actor: actor, Origin: nil, PreImage: nil, NativeAction: childMetadata}
+		staged[i+1] = storedRecord{Record: r, Owner: owner, Actor: actor, Origin: originAt(origins, i), PreImage: nil, NativeAction: childMetadata}
 	}
 	var pending [maxActionBatchChildren + 1]*storedRecord
 	for i := range staged {
@@ -279,6 +344,9 @@ func (s *Service) beginUserActionBatch(owner string, parent sdk.Spec, children [
 			return sdk.Record{}, nil, err
 		}
 		pending[i] = entry
+	}
+	if err = s.fitOpenLocked(owner, pending[:count]...); err != nil {
+		return sdk.Record{}, nil, err
 	}
 	// The owner-specific view is projected during publication, after the
 	// durable commit. Stage its callback under this same lock.

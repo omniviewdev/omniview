@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/internal/testexec"
 	hostexec "github.com/omniviewdev/omniview/backend/pkg/plugin/exec"
 	"github.com/omniviewdev/omniview/backend/pkg/terminal"
 	logging "github.com/omniviewdev/plugin-sdk/log"
@@ -32,7 +33,7 @@ import (
 )
 
 // THE REAL ROUTE. A Wails application in server mode on a free loopback port, the host's own controller and terminal manager
-// behind app.HandleStream("terminal", TerminalStreamHandler(controller)) as main.go registers it, and a WebSocket client that
+// behind app.HandleStream("terminal", TerminalStreamHandler(controller)) as backend/host registers it, and a WebSocket client that
 // speaks the frames of docs/ui-next/terminal-channel-protocol.md to /wails/stream/ws?name=terminal. In the server build a stream
 // is a plain WebSocket and each binary message is one frame, so the client is the page without the page. The frame table is
 // written out here again, by hand and with literal numbers: a test that built its frames with the host's encoder would agree
@@ -102,7 +103,7 @@ func waitServing(t *testing.T, port int) {
 	t.Fatal("the application did not start serving")
 }
 
-// theRoute starts the application the way main.go does for a terminal: the exec service with a real controller (which makes the
+// theRoute starts the application the way backend/host does for a terminal: the exec service with a real controller (which makes the
 // terminal manager when the application starts the service) and the one stream handler.
 func theRoute(t *testing.T) (int, *hostexec.ServiceWrapper) {
 	t.Helper()
@@ -133,7 +134,7 @@ func startTerminal(t *testing.T, wrapper *hostexec.ServiceWrapper, argv ...strin
 	path, err := osexec.LookPath(argv[0])
 	require.NoError(t, err)
 	argv[0] = path
-	info, err := wrapper.CreateTerminal(context.Background(), execsdk.SessionOptions{Command: argv}, terminal.Launch{Channel: true, Cols: 100, Rows: 30})
+	info, err := wrapper.CreateTerminal(context.Background(), execsdk.SessionOptions{Command: argv}, terminal.Launch{Cols: 100, Rows: 30})
 	require.NoError(t, err)
 	require.NotEmpty(t, info.Cap, "a channel terminal is answered its capability")
 	t.Cleanup(func() { _ = wrapper.CloseChannelTerminal(info.Cap) })
@@ -589,7 +590,7 @@ func TestTheMarksReachAPageOnTheRealRoute(t *testing.T) {
 	port, wrapper := theRoute(t)
 	dir := t.TempDir()
 	shell := filepath.Join(dir, "zsh")
-	require.NoError(t, os.WriteFile(shell, []byte(marksShell), 0o700))
+	require.NoError(t, testexec.WriteFile(shell, []byte(marksShell), 0o700))
 	info := startTerminal(t, wrapper, shell)
 	require.Equal(t, terminal.IntegrationOn, info.Integration.State, "the host gave the shell its integration")
 

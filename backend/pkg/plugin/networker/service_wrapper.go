@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/transportjson"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"go.opentelemetry.io/otel/attribute"
@@ -55,6 +56,9 @@ func (s *ServiceWrapper) ListPortForwardSessions(
 func (s *ServiceWrapper) ListAllPortForwardSessions() ([]*networkersdk.PortForwardSession, error) {
 	return s.Ctrl.ListAllPortForwardSessions()
 }
+func (s *ServiceWrapper) RunningPortForwardSessions() ([]*networkersdk.PortForwardSession, error) {
+	return s.Ctrl.RunningPortForwardSessions()
+}
 func (s *ServiceWrapper) FindPortForwardSessions(
 	pluginID, connectionID string,
 	request networkersdk.FindPortForwardSessionRequest,
@@ -69,15 +73,23 @@ func (s *ServiceWrapper) StartResourcePortForwardingSession(
 	var opts networkersdk.PortForwardSessionOptions
 	if err := transportjson.Decode(encoded, &opts, pluginID, connectionID); err != nil {
 		_, span := tracer.Start(ctx, "networker.StartResourcePortForwardingSession")
-		span.SetAttributes(attribute.String("plugin_id", pluginID), attribute.String("connection_id", connectionID))
+		span.SetAttributes(attribute.String("plugin_id", pluginID), telemetryutil.ConnectionID(connectionID))
 		finishNetworkerOp(span, &err)
 		span.End()
 		return nil, err
 	}
 	return s.Ctrl.StartResourcePortForwardingSession(s.realmContext(ctx), pluginID, connectionID, opts)
 }
-func (s *ServiceWrapper) ClosePortForwardSession(sessionID string) (*networkersdk.PortForwardSession, error) {
-	return s.Ctrl.ClosePortForwardSession(sessionID)
+
+// ClosePortForwardSession closes a forward: the one of the id that was created at created (Unix milliseconds), so that a caller that is late never closes a later forward
+// that was given the id again. That is refused as a forward the host does not have. 0 is any of the id.
+func (s *ServiceWrapper) ClosePortForwardSession(sessionID string, created int64) (*networkersdk.PortForwardSession, error) {
+	return s.Ctrl.ClosePortForwardSession(sessionID, created)
+}
+
+// RestartPortForwardSession starts a forward that ended again, on the port it had, and takes the ended one off the list. created is as for ClosePortForwardSession.
+func (s *ServiceWrapper) RestartPortForwardSession(ctx context.Context, sessionID string, created int64) (*networkersdk.PortForwardSession, error) {
+	return s.Ctrl.RestartPortForwardSession(s.realmContext(ctx), sessionID, created)
 }
 func (s *ServiceWrapper) ListPlugins() ([]string, error) {
 	return s.Ctrl.ListPlugins()

@@ -155,6 +155,11 @@ func (w *Windows) Authenticate(ctx context.Context) context.Context {
 // Principal is the principal of the window of the transport.
 func (w *Windows) Principal() invocation.Principal { return w.scope.Principal() }
 
+// CallerCurrent says whether ctx is a call of the transport's window and principal is its own.
+func (w *Windows) CallerCurrent(ctx context.Context, principal invocation.Principal) bool {
+	return ctx.Value(w) != nil && principal == w.Principal()
+}
+
 // AdmitCaller admits a context that [Windows.Authenticate] returned, and refuses every other.
 func (w *Windows) AdmitCaller(ctx context.Context) (invocation.WindowIdentity, *invocation.Scope, error) {
 	var none invocation.WindowIdentity

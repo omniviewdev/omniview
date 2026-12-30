@@ -22,14 +22,7 @@ import (
 // A channel terminal is reached by 32 random bytes the host minted and answered once, as the first frame of its stream and
 // as the first argument of five calls. It is invisible to every call that names a terminal by its id (they answer what an id
 // that never was gets), a capability that opens nothing gets one answer whatever the reason, and no answer repeats what it was
-// given. The page of the events lane is untouched: these tests start channel terminals beside it.
-
-// requireNotFound says an error is what a call answers for an id that never was, in the same words.
-func requireNotFound(t *testing.T, err error, id string) {
-	t.Helper()
-	require.Error(t, err)
-	assert.Equal(t, apperror.SessionNotFound(id).Error(), err.Error(), "the words of an id that never was")
-}
+// given.
 
 // requireNoCapabilityFor says an error is the one answer of a capability that opens nothing, which holds nothing the caller sent.
 func requireNoCapabilityFor(t *testing.T, err error, presented string) {
@@ -52,20 +45,16 @@ func requireACapability(t *testing.T, capability string) {
 	require.Len(t, raw, 32)
 }
 
-// A terminal opened with launch.channel is answered a capability, one for each terminal, 32 random bytes as base64url; the
-// answer of a terminal that is not a channel terminal has none. Nothing the host says afterwards holds it: not a list, not
-// the stream's ready frame.
-func TestAChannelTerminalIsAnsweredItsCapabilityOnceAndNothingElseShowsIt(t *testing.T) {
+// A terminal is answered a capability, one for each terminal, 32 random bytes as base64url. Nothing the host says afterwards holds it: not
+// a list, not the stream's ready frame.
+func TestATerminalIsAnsweredItsCapabilityOnceAndNothingElseShowsIt(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
-	a := m.startChannel(t, `sleep 600`, Options{})
-	b := m.startChannel(t, `sleep 600`, Options{})
-	plain, err := m.Start(Options{Command: []string{sh(t), "-c", "sleep 600"}}, "wA")
-	require.NoError(t, err)
+	a := m.startChannel(t, idleChannelScript, Options{})
+	b := m.startChannel(t, idleChannelScript, Options{})
 
 	requireACapability(t, a.Cap)
 	requireACapability(t, b.Cap)
 	assert.NotEqual(t, a.Cap, b.Cap, "one capability for each terminal")
-	assert.Empty(t, plain.Cap, "a terminal of the events lane has none")
 	assert.Equal(t, m.channel.ring, a.Limits.ChannelRingBytes, "the answer states the limits that apply")
 	assert.Equal(t, m.channel.high, a.Limits.ChannelHighBytes)
 	assert.Equal(t, m.channel.low, a.Limits.ChannelLowBytes)
@@ -80,7 +69,7 @@ func TestAChannelTerminalIsAnsweredItsCapabilityOnceAndNothingElseShowsIt(t *tes
 	page := m.attach(t, a.Cap, nil)
 	page.waitReady()
 	raw := make([]any, 0, 8)
-	raw = append(raw, listed, m.ListSessions(), m.List("wA", ""), m.List(nil, testKey))
+	raw = append(raw, listed, m.Running())
 	for _, frame := range page.f.allFrames() {
 		raw = append(raw, string(frame))
 	}
@@ -92,96 +81,22 @@ func TestAChannelTerminalIsAnsweredItsCapabilityOnceAndNothingElseShowsIt(t *tes
 	}
 }
 
-// A channel terminal is reached by its capability, not by a page key: asking for both is refused, naming the field, and
-// nothing starts. Its lease is the one a page key's terminal has: the default, the most, a lease out of range refused.
-func TestAChannelTerminalTakesALeaseAndRefusesAPageKey(t *testing.T) {
+// A terminal is kept for the lease its opener asks for, or the default; a lease out of range is refused, naming the field, and nothing
+// starts.
+func TestATerminalTakesALease(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
 
-	_, err := m.Start(Options{Command: []string{sh(t), "-c", "sleep 600"}, Channel: true, PageKey: testKey}, nil)
-	app := appErr(t, err)
-	assert.Equal(t, "INVALID_REQUEST", app.Code)
-	assert.Contains(t, app.Detail, "page_key", "the refusal names the field")
-	assert.Empty(t, m.running(), "nothing started")
-
 	for _, ms := range []int{-1, int(LeaseMax/time.Millisecond) + 1} {
-		_, err = m.Start(Options{Command: []string{sh(t), "-c", "sleep 600"}, Channel: true, LeaseMs: ms}, nil)
+		_, err := m.Start(Options{Command: []string{sh(t), "-c", "sleep 600"}, LeaseMs: ms})
 		assert.Equal(t, "INVALID_REQUEST", appErr(t, err).Code)
 		assert.Contains(t, appErr(t, err).Detail, "lease_ms")
 	}
 	assert.Empty(t, m.running())
 
-	one := m.startChannel(t, `sleep 600`, Options{LeaseMs: 1500})
+	one := m.startChannel(t, idleChannelScript, Options{LeaseMs: 1500})
 	assert.Equal(t, 1500, one.LeaseMs)
-	most := m.startChannel(t, `sleep 600`, Options{LeaseMs: int(LeaseMax / time.Millisecond)})
+	most := m.startChannel(t, idleChannelScript, Options{LeaseMs: int(LeaseMax / time.Millisecond)})
 	assert.Equal(t, int(LeaseMax/time.Millisecond), most.LeaseMs)
-
-	_, err = m.Start(Options{Command: []string{sh(t), "-c", "sleep 600"}, LeaseMs: 1000}, nil)
-	assert.Equal(t, "INVALID_REQUEST", appErr(t, err).Code, "a lease means something only for a terminal that is kept")
-}
-
-// A channel terminal is invisible to the events lane: every call that takes a terminal by its id answers what an id that
-// never was gets, in the same words, for whoever calls and whatever it passes as a key, nothing of it is listed, and none of
-// the calls touches it. This holds for a terminal that ended and is kept, too: nobody dismisses it by its id.
-func TestAChannelTerminalIsInvisibleToEveryCallThatNamesATerminalByItsId(t *testing.T) {
-	m, _ := newChannelManager(t, smallChannel)
-	info := m.startChannel(t, `stty -echo; printf 'up\n'; cat`, Options{})
-	dev := newGatedDevice()
-	dev.openAll()
-	m.chanOf(t, info).useDevice(dev)
-	id := info.ID
-
-	calls := map[string]func(id string) error{
-		"GetSession":       func(id string) error { _, err := m.GetSession(id); return err },
-		"Write":            func(id string) error { return m.Write(id, 0, []byte("x")) },
-		"Write (numbered)": func(id string) error { return m.Write(id, 1, []byte("x")) },
-		"Resize":           func(id string) error { return m.Resize(id, 0, 30, 90) },
-		"Ack":              func(id string) error { return m.Ack(id, 1) },
-		"Busy":             func(id string) error { _, err := m.Busy(id); return err },
-		"Cwd":              func(id string) error { _, err := m.Cwd(id); return err },
-		"AttachSession":    func(id string) error { _, _, err := m.AttachSession(id); return err },
-		"DetachSession":    func(id string) error { _, err := m.DetachSession(id); return err },
-		"CloseSession":     func(id string) error { return m.CloseSession(id) },
-		"Attach, no key":   func(id string) error { _, err := m.Attach(id, "wA", AttachRequest{}); return err },
-		"Attach, a key":    func(id string) error { _, err := m.Attach(id, "wA", AttachRequest{PageKey: testKey}); return err },
-		"Attach, no one":   func(id string) error { _, err := m.Attach(id, nil, AttachRequest{PageKey: testKey}); return err },
-		"Detach, no key":   func(id string) error { _, err := m.Detach(id, "wA", DetachRequest{}); return err },
-		"Detach, a key":    func(id string) error { _, err := m.Detach(id, nil, DetachRequest{PageKey: testKey}); return err },
-	}
-	guarded(t, "legacy-invisible", func() {
-		for name, call := range calls {
-			requireNotFound(t, call(id), id)
-			require.ErrorContains(t, call("no-such-session"), "no-such-session", name)
-		}
-		assert.False(t, m.CloseUnlessTakenOver(id, "wA"), "a window that did not make it cannot end it")
-		for _, listed := range m.ListSessions() {
-			assert.NotEqual(t, id, listed.ID, "a channel terminal is not a session of the events lane")
-		}
-		for _, key := range []string{"", testKey, otherTestKey} {
-			for _, owner := range []Owner{nil, "wA"} {
-				assert.Empty(t, m.List(owner, key), "no page lists it, whatever it passes")
-			}
-		}
-	})
-
-	assert.False(t, gone(info.PID), "none of the calls touched the shell")
-	assert.Empty(t, dev.log(), "and none of them typed or resized")
-	stats := m.chanOf(t, info).channelStats()
-	assert.False(t, stats.held)
-	assert.Zero(t, m.chanOf(t, info).queue.expects()-1, "no numbered input was taken")
-
-	// A channel terminal that ended and is kept is dismissed by its capability and by nothing that names its id.
-	ended := m.startChannel(t, `printf 'x\n'; exit 0`, Options{})
-	require.Eventually(t, func() bool { return m.tombstoneCount() == 1 }, settle, 5*time.Millisecond, "the end of a channel terminal is kept")
-	guarded(t, "legacy-invisible", func() {
-		requireNotFound(t, m.CloseSession(ended.ID), ended.ID)
-		_, err := m.Attach(ended.ID, "wA", AttachRequest{PageKey: testKey})
-		requireNotFound(t, err, ended.ID)
-		assert.Empty(t, m.List(nil, ""), "an empty key matches the key of no tombstone of a channel")
-		assert.Empty(t, m.List("wA", testKey))
-		assert.Equal(t, 1, m.tombstoneCount(), "the end is still there for its capability")
-	})
-	require.NoError(t, m.DismissChannel(ended.Cap))
-	assert.Zero(t, m.tombstoneCount())
 }
 
 // Every call that names a channel terminal by its capability answers it, and answers the one not-found for a capability that
@@ -190,8 +105,9 @@ func TestAChannelTerminalIsInvisibleToEveryCallThatNamesATerminalByItsId(t *test
 // it is given them, and never enumerates.
 func TestEveryCallThatNamesAChannelTerminalByItsCapabilityAnswersTheOneNotFoundForAnyThatOpensNothing(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
+	clock := withFakeClock(m)
 	a := m.startChannel(t, `stty -echo; printf 'up\n'; cat`, Options{})
-	b := m.startChannel(t, `sleep 600`, Options{})
+	b := m.startChannel(t, idleChannelScript, Options{})
 	dismissed := m.startChannel(t, `printf 'x\n'; exit 0`, Options{})
 	require.Eventually(t, func() bool { return m.tombstoneCount() == 1 }, settle, 5*time.Millisecond)
 	require.NoError(t, m.DismissChannel(dismissed.Cap))
@@ -269,9 +185,10 @@ func TestEveryCallThatNamesAChannelTerminalByItsCapabilityAnswersTheOneNotFoundF
 	require.NoError(t, err)
 	assert.Empty(t, empty, "a list that is given nothing answers nothing")
 
-	require.NoError(t, <-closingEnded)
+	require.NoError(t, finishChannelClose(t, clock, closingEnded))
 	requireNoCapabilityFor(t, m.CloseChannel(closing.Cap), closing.Cap)
-	require.NoError(t, m.CloseChannel(a.Cap), "the capability that opens a terminal closes it")
+	go func() { closingEnded <- m.CloseChannel(a.Cap) }()
+	require.NoError(t, finishChannelClose(t, clock, closingEnded), "the capability that opens a terminal closes it")
 	requireNoCapabilityFor(t, m.CloseChannel(a.Cap), a.Cap)
 }
 
@@ -281,7 +198,7 @@ func TestEveryCallThatNamesAChannelTerminalByItsCapabilityAnswersTheOneNotFoundF
 // stream closes. A valid attach that was queued behind the bad frame is not read, and the terminal was never held.
 func TestTheFirstFrameIsTheAttachAndAnythingElseGetsTheOneNotFoundAndTheStreamCloses(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
-	info := m.startChannel(t, `sleep 600`, Options{})
+	info := m.startChannel(t, idleChannelScript, Options{})
 	wrong := strings.Repeat("A", 43)
 	raw := func(typ byte, body string) []byte { return append([]byte{typ}, body...) }
 	cases := map[string][]byte{
@@ -349,7 +266,7 @@ func TestTheFirstFrameIsTheAttachAndAnythingElseGetsTheOneNotFoundAndTheStreamCl
 // and the capability attaches it again.
 func TestAProtocolTableNeverPanicsAndAlwaysClosesCleanly(t *testing.T) {
 	m, _ := newChannelManager(t, smallChannel)
-	info := m.startChannel(t, `sleep 600`, Options{})
+	info := m.startChannel(t, idleChannelScript, Options{})
 	s := m.chanOf(t, info)
 	raw := func(b ...byte) []byte { return b }
 	cases := map[string][]byte{
@@ -386,9 +303,8 @@ func TestAProtocolTableNeverPanicsAndAlwaysClosesCleanly(t *testing.T) {
 		held := s.channelStats().held
 		guarded(t, "stream-end-detaches", func() {
 			assert.False(t, held, "%s: the terminal was let go", name)
-			detached, owner, leaseRunning, _ := s.state()
+			detached, leaseRunning := s.state()
 			assert.True(t, detached, name)
-			assert.Nil(t, owner, "no window is used for a channel terminal")
 			assert.True(t, leaseRunning, "%s: its lease runs", name)
 		})
 		assert.False(t, gone(info.PID), "%s: the shell was not touched", name)
@@ -428,7 +344,7 @@ func TestInputResizeAndAcknowledgementsTravelOnTheStreamInTheOrderTheyWereSent(t
 	wg.Wait()
 	page.waitServed()
 	page.waitClosed()
-	detached, _, leaseRunning, _ := m.chanOf(t, info).state()
+	detached, leaseRunning := m.chanOf(t, info).state()
 	assert.True(t, detached, "a detach frame leaves the terminal at once")
 	assert.True(t, leaseRunning)
 }

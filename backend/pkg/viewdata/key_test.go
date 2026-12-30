@@ -244,6 +244,12 @@ func mutations(t *testing.T) map[string]map[string]string {
 			"path":       swap(schemaJSON, `"path":"/spec/size"`, `"path":"/spec/shape"`),
 			"whole":      swap(schemaJSON, `,"path":"/spec/size"`, ``),
 		},
+		string(SourceCounts): {
+			"plugin":     swap(countsJSON, `"plugin":"acme"`, `"plugin":"acme2"`),
+			"connection": swap(countsJSON, `"connection":"prod"`, `"connection":"dev"`),
+			"types":      swap(countsJSON, `"gadgets",`, ``),
+			"values":     swap(countsJSON, `"values":["a","b"]`, `"values":["a"]`),
+		},
 	}
 }
 
@@ -267,23 +273,6 @@ func TestEveryMemberThatNamesAnUpstreamChangesTheKey(t *testing.T) {
 		require.NotContains(t, keys, key)
 		keys[key] = e.source
 	}
-}
-
-// What a reader chooses for itself is not part of the key: the early first page of a collection.
-func TestWhatAReaderChoosesForItselfIsNotPartOfTheKey(t *testing.T) {
-	page := mustDecode(t, resourcesJSON)
-	none := mustDecode(t, strings.Replace(resourcesJSON, `"first":"page"`, `"first":"none"`, 1))
-	unsaid := mustDecode(t, strings.Replace(resourcesJSON, `,"first":"page"`, ``, 1))
-	require.NotEqual(t, page, none)
-	require.Equal(t, keyOf(t, windowAudience(), page), keyOf(t, windowAudience(), none))
-	require.Equal(t, keyOf(t, windowAudience(), page), keyOf(t, windowAudience(), unsaid))
-	canonical, err := sourceJSON(page)
-	require.NoError(t, err)
-	require.NotContains(t, string(canonical), "first")
-	// A binding is written with it, as a reader sets it.
-	written, err := json.Marshal(page)
-	require.NoError(t, err)
-	require.Contains(t, string(written), `"first":"page"`)
 }
 
 // The canonical text has the keys of every object sorted, so that it is one text for one binding: rewriting it by the rule of sorting changes nothing.

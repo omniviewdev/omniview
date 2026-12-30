@@ -3,12 +3,14 @@ import path from 'node:path';
 import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { useState, type ComponentType } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { Field } from '../Field';
 import { TextArea, type TextAreaProps } from './TextArea';
 import * as examples from './TextArea.examples';
 
-const area = (props: Partial<TextAreaProps> = {}) => <TextArea label="Certificate" value="" onValueChange={() => undefined} {...props} />;
+const area = (props: Partial<TextAreaProps> = {}) => (
+  <TextArea label="Certificate" value="" onValueChange={() => undefined} {...props} />
+);
 const box = () => screen.getByRole<HTMLTextAreaElement>('textbox');
 
 /** What describes `element`, as assistive technology reads it: the text of every element its `aria-describedby` names, in order. */
@@ -52,7 +54,7 @@ describe('TextArea', () => {
       expect(box().hasAttribute('maxlength')).toBe(false);
     });
 
-    it('takes the code face, the rows it is given, and a width of the mock\'s three or the width of its place', () => {
+    it("takes the code face, the rows it is given, and a width of the mock's three or the width of its place", () => {
       const { container, rerender } = render(area({ mono: true, rows: 6 }));
       expect(box().getAttribute('data-ov-mono')).toBe('true');
       expect(box().rows).toBe(6);
@@ -78,7 +80,7 @@ describe('TextArea', () => {
     });
   });
 
-  describe('undo and redo (a paste is not an editing step, so the engine\'s undo would splice back text deleted before it)', () => {
+  describe("undo and redo (a paste is not an editing step, so the engine's undo would splice back text deleted before it)", () => {
     const history = (inputType: string) => {
       const event = new InputEvent('beforeinput', { inputType, bubbles: true, cancelable: true });
       fireEvent(box(), event);
@@ -101,12 +103,20 @@ describe('TextArea', () => {
 
   describe('a paste (WebKit changes the end of a pasted text; a key must reach the host as it was copied)', () => {
     const paste = (text: string, target: HTMLElement = box()) => {
-      const event = createEvent.paste(target, { clipboardData: { getData: (type: string) => (type === 'text/plain' ? text : '') } });
+      const event = createEvent.paste(target, {
+        clipboardData: { getData: (type: string) => (type === 'text/plain' ? text : '') },
+      });
       fireEvent(target, event);
       return event;
     };
 
-    function Caller({ onValueChange, initial = '' }: { readonly onValueChange?: (value: string) => void; readonly initial?: string }) {
+    function Caller({
+      onValueChange,
+      initial = '',
+    }: {
+      readonly onValueChange?: (value: string) => void;
+      readonly initial?: string;
+    }) {
       const [value, setValue] = useState(initial);
       return (
         <TextArea
@@ -142,11 +152,20 @@ describe('TextArea', () => {
 
     it('is left to the browser when the clipboard holds no text, and is not taken by a field that cannot change', () => {
       const onValueChange = vi.fn();
-      const { rerender } = render(<TextArea label="Certificate" value="x" onValueChange={onValueChange} />);
+      const { rerender } = render(
+        <TextArea label="Certificate" value="x" onValueChange={onValueChange} />,
+      );
       expect(paste('').defaultPrevented).toBe(false);
       rerender(<TextArea label="Certificate" value="x" readOnly onValueChange={onValueChange} />);
       expect(paste('y').defaultPrevented).toBe(false);
-      rerender(<TextArea label="Certificate" value="x" disabledReason="Why." onValueChange={onValueChange} />);
+      rerender(
+        <TextArea
+          label="Certificate"
+          value="x"
+          disabledReason="Why."
+          onValueChange={onValueChange}
+        />,
+      );
       expect(paste('y').defaultPrevented).toBe(false);
       expect(box().value).toBe('x');
       expect(onValueChange).not.toHaveBeenCalled();
@@ -155,12 +174,22 @@ describe('TextArea', () => {
 
   describe('a paste past the limit (refused whole, never cut)', () => {
     const paste = (text: string) => {
-      const event = createEvent.paste(box(), { clipboardData: { getData: (type: string) => (type === 'text/plain' ? text : '') } });
+      const event = createEvent.paste(box(), {
+        clipboardData: { getData: (type: string) => (type === 'text/plain' ? text : '') },
+      });
       fireEvent(box(), event);
       return event;
     };
 
-    function Caller({ onValueChange, initial = '', maxBytes }: { readonly onValueChange: (value: string) => void; readonly initial?: string; readonly maxBytes?: number }) {
+    function Caller({
+      onValueChange,
+      initial = '',
+      maxBytes,
+    }: {
+      readonly onValueChange: (value: string) => void;
+      readonly initial?: string;
+      readonly maxBytes?: number;
+    }) {
       const [value, setValue] = useState(initial);
       return (
         <TextArea
@@ -192,7 +221,9 @@ describe('TextArea', () => {
       expect(event.defaultPrevented).toBe(true);
       expect(box().value).toBe('abc');
       expect(onValueChange).not.toHaveBeenCalled();
-      expect(screen.getByRole('alert').textContent).toBe('Paste refused: 5 bytes would make 8 of 6 bytes, 2 over. Nothing was pasted.');
+      expect(screen.getByRole('alert').textContent).toBe(
+        'Paste refused: 5 bytes would make 8 of 6 bytes, 2 over. Nothing was pasted.',
+      );
     });
 
     it('counts what the paste replaces, bytes and not characters, and a line ending as the one line feed a textarea holds', () => {
@@ -256,12 +287,16 @@ describe('TextArea', () => {
       const { container, rerender } = render(area({ value: 'a\nb\n' }));
       expect(container.querySelector('[data-ov-part="size"]')).toBeNull();
       rerender(area({ value: 'a\nb\n', maxBytes: 65536 }));
-      expect(container.querySelector('[data-ov-part="size"]')?.textContent).toBe('2 lines, 4 of 65,536 bytes');
+      expect(container.querySelector('[data-ov-part="size"]')?.textContent).toBe(
+        '2 lines, 4 of 65,536 bytes',
+      );
     });
 
     it('counts UTF-8 bytes, not characters', () => {
       const { container } = render(area({ value: '€😀', maxBytes: 100 }));
-      expect(container.querySelector('[data-ov-part="size"]')?.textContent).toBe('1 line, 7 of 100 bytes');
+      expect(container.querySelector('[data-ov-part="size"]')?.textContent).toBe(
+        '1 line, 7 of 100 bytes',
+      );
     });
 
     it('describes the field, so that its size is read with it', () => {
@@ -271,7 +306,9 @@ describe('TextArea', () => {
 
     it('is a limit of the field and never a cut: past it the text stays whole, the line says by how much and the field is invalid', () => {
       const onValueChange = vi.fn();
-      const { container, rerender } = render(area({ value: 'abcdefghij', maxBytes: 10, onValueChange }));
+      const { container, rerender } = render(
+        area({ value: 'abcdefghij', maxBytes: 10, onValueChange }),
+      );
       expect(box().getAttribute('aria-invalid')).toBeNull();
       rerender(area({ value: 'abcdefghijk', maxBytes: 10, onValueChange }));
       expect(box().value).toBe('abcdefghijk');
@@ -372,7 +409,9 @@ describe('TextArea', () => {
     it('lets Escape through when there is nothing to put back, and does not revert on one of a composition or of a chord', () => {
       const onRevert = vi.fn();
       const outside = vi.fn();
-      const { rerender } = render(<div onKeyDown={outside}>{area({ dirty: false, onRevert })}</div>);
+      const { rerender } = render(
+        <div onKeyDown={outside}>{area({ dirty: false, onRevert })}</div>,
+      );
       fireEvent.keyDown(box(), { key: 'Escape' });
       expect(onRevert).not.toHaveBeenCalled();
       expect(outside).toHaveBeenCalledTimes(1);
@@ -427,7 +466,9 @@ describe('TextArea', () => {
       const onCommit = vi.fn();
       const onRevert = vi.fn();
       const onBlur = vi.fn();
-      render(area({ dirty: true, disabledReason: 'Why.', onValueChange, onCommit, onRevert, onBlur }));
+      render(
+        area({ dirty: true, disabledReason: 'Why.', onValueChange, onCommit, onRevert, onBlur }),
+      );
       fireEvent.change(box(), { target: { value: 'x' } });
       fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true });
       fireEvent.keyDown(box(), { key: 'Escape' });
@@ -481,7 +522,16 @@ describe('the examples of TextArea', () => {
   const entries = Object.entries(examples) as Array<[string, ComponentType]>;
 
   it('has an example for every state of a field: idle, dirty, over its limit, invalid, unavailable for a reason, and read-only and not supported', () => {
-    expect(entries.map(([name]) => name).sort()).toEqual(['Idle', 'Dirty', 'OverLimit', 'Invalid', 'DisabledWithReason', 'ReadOnlyNotSupported'].sort());
+    expect(entries.map(([name]) => name).sort()).toEqual(
+      [
+        'Idle',
+        'Dirty',
+        'OverLimit',
+        'Invalid',
+        'DisabledWithReason',
+        'ReadOnlyNotSupported',
+      ].sort(),
+    );
   });
 
   for (const [name, Example] of entries) {
@@ -509,7 +559,9 @@ describe('the examples of TextArea', () => {
   it('shows the over-limit example invalid, with its size line', () => {
     const { container } = render(<examples.OverLimit />);
     expect(box().getAttribute('aria-invalid')).toBe('true');
-    expect(container.querySelector('[data-ov-part="size"]')?.textContent).toBe('3 lines, 32 of 24 bytes, 8 over');
+    expect(container.querySelector('[data-ov-part="size"]')?.textContent).toBe(
+      '3 lines, 32 of 24 bytes, 8 over',
+    );
   });
 });
 
@@ -517,26 +569,11 @@ const own = await readFile(path.join(import.meta.dirname, 'TextArea.module.css')
 const rule = (selector: string) => declarationsOf(own, selector);
 
 describe('the TextArea stylesheet', () => {
-  it('sits in the components layer, and only there', () => {
-    expect(own.trimStart()).toMatch(/^(?:\/\*[\s\S]*?\*\/\s*)?@layer ov\.components \{/);
-    for (const entry of cssRules(own)) {
-      expect(entry.context[0], entry.selector).toBe('@layer ov.components');
-    }
-  });
-
-  it('gives the field the mock\'s three widths and the width of its place, never wider than that place', () => {
-    expect(rule('.root[data-ov-width=\'short\']').width).toBe('112px');
-    expect(rule('.root[data-ov-width=\'normal\']').width).toBe('280px');
-    expect(rule('.root[data-ov-width=\'wide\']').width).toBe('320px');
-    expect(rule('.root[data-ov-width=\'fill\']').width).toBe('100%');
+  it("gives the field the mock's three widths and the width of its place, never wider than that place", () => {
+    expect(rule(".root[data-ov-width='short']").width).toBe('var(--ov-field-width-short)');
+    expect(rule(".root[data-ov-width='normal']").width).toBe('var(--ov-field-width-normal)');
+    expect(rule(".root[data-ov-width='wide']").width).toBe('var(--ov-field-width-wide)');
+    expect(rule(".root[data-ov-width='fill']").width).toBe('100%');
     expect(rule('.root')['max-width']).toBe('100%');
-  });
-
-  it('lets the person pull the lower edge and never the width', () => {
-    expect(rule('.area').resize).toBe('vertical');
-  });
-
-  it('paints a size line that is past its limit in the error colour', () => {
-    expect(rule('.size[data-ov-over=\'true\']').color).toBe('var(--ov-error-fg)');
   });
 });

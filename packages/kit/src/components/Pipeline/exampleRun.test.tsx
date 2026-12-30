@@ -7,8 +7,14 @@ describe('run playground data', () => {
   it('starts independent work at zero and waits for the last input of each join', () => {
     const run = schedule([
       [{ id: 'read', seconds: 2 }],
-      [{ id: 'process', seconds: 3 }, { id: 'cover', seconds: 4, from: [] }],
-      [{ id: 'join', seconds: 1 }, { id: 'preview', seconds: 2, from: ['cover'] }],
+      [
+        { id: 'process', seconds: 3 },
+        { id: 'cover', seconds: 4, from: [] },
+      ],
+      [
+        { id: 'join', seconds: 1 },
+        { id: 'preview', seconds: 2, from: ['cover'] },
+      ],
     ]);
     expect(run.duration).toBe(6);
     const frame = frameAt(run, 4);
@@ -26,14 +32,26 @@ describe('run playground data', () => {
 
   it('skips only blocked paths at the failure, without drawing time for work that never ran', () => {
     const run = schedule([
-      [{ id: 'bad', seconds: 2, fail: true }, { id: 'ok', seconds: 4 }],
-      [{ id: 'join', seconds: 20 }, { id: 'copy', seconds: 1, from: ['ok'] }],
+      [
+        { id: 'bad', seconds: 2, fail: true },
+        { id: 'ok', seconds: 4 },
+      ],
+      [
+        { id: 'join', seconds: 20 },
+        { id: 'copy', seconds: 1, from: ['ok'] },
+      ],
       [{ id: 'save', seconds: 20 }],
     ]);
     expect(run.duration).toBe(5);
     expect(frameAt(run, 1).columns[1]?.[0]?.status).toBe('Queued');
     const failure = frameAt(run, 2);
-    expect(failure.timeline.map(row => row.value)).toEqual(['Failed', 'Running', 'Skipped', 'Queued', 'Skipped']);
+    expect(failure.timeline.map((row) => row.value)).toEqual([
+      'Failed',
+      'Running',
+      'Skipped',
+      'Queued',
+      'Skipped',
+    ]);
     expect(failure.timeline[2]?.spans).toBeUndefined();
     expect(failure.timeline[4]?.duration).toBeUndefined();
     expect(frameAt(run, 4).currentId).toBe('copy');
@@ -81,7 +99,9 @@ describe('LivePlayground', () => {
       expect(vi.getTimerCount()).toBe(0);
       fireEvent.click(command('Open playground'));
       fireEvent.click(command('Edit JSON'));
-      fireEvent.change(screen.getByRole('textbox'), { target: { value: '[[{"id":"short","seconds":1}]]' } });
+      fireEvent.change(screen.getByRole('textbox'), {
+        target: { value: '[[{"id":"short","seconds":1}]]' },
+      });
       fireEvent.click(command('Apply JSON'));
       fireEvent.click(command('Play'));
       act(() => {
@@ -102,7 +122,11 @@ describe('LivePlayground', () => {
     const edit = (value: string) => fireEvent.change(field, { target: { value } });
     edit('[[{"id":"one","seconds":3}],[{"id":"two","seconds":1}]]');
     fireEvent.click(command('Apply JSON'));
-    fireEvent.click(within(screen.getByRole('group', { name: 'Run timing' })).getByRole('button', { name: /^one/ }));
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Run timing' })).getByRole('button', {
+        name: /^one/,
+      }),
+    );
     fireEvent.click(command('Step'));
     edit('[[]]');
     expect(field.getAttribute('aria-invalid')).toBe('true');
@@ -114,7 +138,9 @@ describe('LivePlayground', () => {
     fireEvent.click(screen.getByRole('treeitem', { selected: true }));
     edit('[[{"id":"replacement","seconds":2}]]');
     fireEvent.click(command('Apply JSON'));
-    expect(stages().getByRole('button', { name: 'replacement Running 0:00', pressed: true })).toBeTruthy();
+    expect(
+      stages().getByRole('button', { name: 'replacement Running 0:00', pressed: true }),
+    ).toBeTruthy();
     expect(command('Follow live').getAttribute('aria-pressed')).toBe('true');
   });
 });

@@ -5,9 +5,19 @@
 //   - `content-visibility` on the rows or the cells, as a data attribute of the region (`contentVisibility`);
 //   - cut, because the bench uses none of it: `rowMenu`, `pending` (the placeholder rows), `groupStart`, `onRowActivate`, `onRowFocus`, `rowGlyph`,
 //     `maxHeight`. The always-on handlers of the region (focus covering, the press flag, the scrolled flag) and the one click handler of the body stay.
-import { useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type TouchEvent as ReactTouchEvent } from 'react';
+import {
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent,
+  type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type TouchEvent as ReactTouchEvent,
+} from 'react';
 import { dataAttributes } from '../../../../packages/kit/src/shared/dataAttributes';
-import { heightOf, useMeasure, widthOf } from '../../../../packages/kit/src/components/DataTable/useMeasure';
+import { heightOf, useMeasure, widthOf } from '../../../../packages/kit/src/shared/useMeasure';
 import { useVirtualRows } from '../../../../packages/kit/src/table/useVirtualRows';
 import styles from './DataTable.module.css';
 import {
@@ -43,13 +53,20 @@ const TWO_LINES = 40;
 const INTERACTIVE =
   'button, a[href], input, select, textarea, label, summary, [role="button"], [role="link"], [role="checkbox"], [role="switch"], [role="menuitem"], [role="textbox"], [role="combobox"], [contenteditable]:not([contenteditable="false"]), [tabindex]';
 
-function nextDirection(sort: { readonly column: string; readonly direction: 'ascending' | 'descending' } | undefined, column: string): 'ascending' | 'descending' {
+function nextDirection(
+  sort: { readonly column: string; readonly direction: 'ascending' | 'descending' } | undefined,
+  column: string,
+): 'ascending' | 'descending' {
   // The first press sorts ascending, a press on the active column turns it round and back: there is no third state (the mock's rule).
   return sort?.column === column && sort.direction === 'ascending' ? 'descending' : 'ascending';
 }
 
 /** The declared columns, in the form the fit takes; the selection column leads the table when there is one. */
-function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSelection: boolean, sortable: boolean): Array<FitColumn<SortedRow<TRow>>> {
+function fitColumns<TRow>(
+  columns: ReadonlyArray<DataTableColumn<TRow>>,
+  hasSelection: boolean,
+  sortable: boolean,
+): Array<FitColumn<SortedRow<TRow>>> {
   // The fit samples the sorted rows (the rows in view are rows of the sorted order); a column reads its text from the caller's row.
   const declared: Array<FitColumn<SortedRow<TRow>>> = columns.map((column, index) => {
     const sorts = sortable && column.sortKey !== undefined;
@@ -63,12 +80,32 @@ function fitColumns<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>, hasSele
       lead: column.lead,
       trail: column.trail,
       // The last column, when it is fixed and has no word to show or sort by, is the row's commands: they stay at the end edge while the table scrolls.
-      trailing: index === columns.length - 1 && column.fit === 'fixed' && column.hideHeader === true && !sorts,
+      trailing:
+        index === columns.length - 1 &&
+        column.fit === 'fixed' &&
+        column.hideHeader === true &&
+        !sorts,
       text: (item: SortedRow<TRow>) => column.text?.(item.original) ?? '',
-      tail: column.keepEnd === undefined ? undefined : (item: SortedRow<TRow>) => column.keepEnd?.(item.original) ?? 0,
+      tail:
+        column.keepEnd === undefined
+          ? undefined
+          : (item: SortedRow<TRow>) => column.keepEnd?.(item.original) ?? 0,
     };
   });
-  return hasSelection ? [{ id: 'selection', kind: 'fixed', header: '', sortable: false, width: 46, utility: true, text: () => '' }, ...declared] : declared;
+  return hasSelection
+    ? [
+        {
+          id: 'selection',
+          kind: 'fixed',
+          header: '',
+          sortable: false,
+          width: 46,
+          utility: true,
+          text: () => '',
+        },
+        ...declared,
+      ]
+    : declared;
 }
 
 export function DataTable<TRow>({
@@ -99,24 +136,44 @@ export function DataTable<TRow>({
   const pressedRef = useRef(false);
   const [overrides, setOverrides] = useState<ReadonlyMap<string, number>>(NO_WIDTHS);
 
-  const { rows: sorted, table } = useRowModel({ rows, getRowKey, columns, sort, rowsAreImmutable, sizing: resize === 'tanstack' });
+  const { rows: sorted, table } = useRowModel({
+    rows,
+    getRowKey,
+    columns,
+    sort,
+    rowsAreImmutable,
+    sizing: resize === 'tanstack',
+  });
   const rowHeight = useMeasure(probeRef, heightOf, lines === 2 ? TWO_LINES : ONE_LINE);
   const width = useMeasure(regionRef, widthOf, 0);
-  const windowed = useVirtualRows({ count: sorted.length, getScrollElement: () => regionRef.current, rowHeight, overscan: OVERSCAN, rangeStep: RANGE_STEP });
+  const windowed = useVirtualRows({
+    count: sorted.length,
+    getScrollElement: () => regionRef.current,
+    rowHeight,
+    overscan: OVERSCAN,
+    rangeStep: RANGE_STEP,
+  });
 
   const hasSelection = selection !== undefined;
   // The selection is unavailable for a reason: its column stays, its checkboxes say why and do nothing. A blank reason is no reason, as a command reads its own.
   const reasonId = useId();
   const unavailable = selection?.disabledReason;
-  const selectReason = unavailable !== undefined && unavailable.trim() !== '' ? unavailable : undefined;
+  const selectReason =
+    unavailable !== undefined && unavailable.trim() !== '' ? unavailable : undefined;
   const canSort = onSortChange !== undefined;
-  const fitted = useMemo(() => fitColumns(columns, hasSelection, canSort), [columns, hasSelection, canSort]);
+  const fitted = useMemo(
+    () => fitColumns(columns, hasSelection, canSort),
+    [columns, hasSelection, canSort],
+  );
   const first = windowed.items[0];
   const last = windowed.items.at(-1);
   const { plan, base } = useTableFit({
     columns: fitted,
     rows: sorted,
-    window: first === undefined || last === undefined ? undefined : { first: first.index, last: last.index },
+    window:
+      first === undefined || last === undefined
+        ? undefined
+        : { first: first.index, last: last.index },
     available: width,
     scope: regionRef,
     epoch: rowHeight,
@@ -125,18 +182,36 @@ export function DataTable<TRow>({
 
   // The pins are one object for the table, with the same identity until the pinned set changes.
   const pinKey = plan.pinned.map((pinned) => (pinned ? '1' : '0')).join('');
-  const pins = useMemo<Pins>(() => ({ pinned: pinKey.split('').map((bit) => bit === '1'), edge: pinKey.lastIndexOf('1'), end: plan.end }), [pinKey, plan.end]);
+  const pins = useMemo<Pins>(
+    () => ({
+      pinned: pinKey.split('').map((bit) => bit === '1'),
+      edge: pinKey.lastIndexOf('1'),
+      end: plan.end,
+    }),
+    [pinKey, plan.end],
+  );
 
   const offset = (slot: number) => `${plan.offsets[slot] ?? 0}px`;
   // What the pinned columns cover at each edge, while the table scrolls. The browser scrolls a focused control into the region, and only a scroll padding keeps it from stopping under them.
   const lastPinned = plan.scroll ? plan.pinned.lastIndexOf(true) : -1;
-  const coverStart = lastPinned < 0 ? 0 : (plan.offsets[lastPinned] ?? 0) + (plan.widths[lastPinned] ?? 0);
+  const coverStart =
+    lastPinned < 0 ? 0 : (plan.offsets[lastPinned] ?? 0) + (plan.widths[lastPinned] ?? 0);
   const coverEnd = plan.end < 0 ? 0 : (plan.widths[plan.end] ?? 0);
 
   // ---- the resize strategies ----
 
   // What a drag reads of the table as the last commit left it (the refs, and a layout effect that writes the facts).
-  const env = useMemo<ResizeEnv>(() => ({ live: liveRef, table: tableRef, colgroup: colgroupRef, guide: guideRef, released: releasedRef, setOverrides }), []);
+  const env = useMemo<ResizeEnv>(
+    () => ({
+      live: liveRef,
+      table: tableRef,
+      colgroup: colgroupRef,
+      guide: guideRef,
+      released: releasedRef,
+      setOverrides,
+    }),
+    [],
+  );
   useLayoutEffect(() => {
     liveRef.current = { fitted, columns, base, available: width, plan, overrides };
   });
@@ -164,7 +239,10 @@ export function DataTable<TRow>({
     }
   });
 
-  const startResize = (id: string, event: ReactPointerEvent<HTMLElement> | MouseEvent<HTMLElement> | ReactTouchEvent<HTMLElement>) => {
+  const startResize = (
+    id: string,
+    event: ReactPointerEvent<HTMLElement> | MouseEvent<HTMLElement> | ReactTouchEvent<HTMLElement>,
+  ) => {
     switch (resize) {
       case 'state':
         resizeByState(env, flush)(id, event as ReactPointerEvent<HTMLElement>);
@@ -183,7 +261,10 @@ export function DataTable<TRow>({
         break;
       case 'tanstack':
         if (sizing !== undefined) {
-          resizeByTanstack(env, sizing)(id, event as MouseEvent<HTMLElement> | ReactTouchEvent<HTMLElement>);
+          resizeByTanstack(env, sizing)(
+            id,
+            event as MouseEvent<HTMLElement> | ReactTouchEvent<HTMLElement>,
+          );
         }
 
         break;
@@ -195,14 +276,23 @@ export function DataTable<TRow>({
   // WebKit counts a control inside the region as in view while a pinned column covers it, so a control that takes the focus is moved clear of the pins by hand, as the scroll padding does where an engine honours it.
   const onFocus = (event: FocusEvent<HTMLDivElement>) => {
     const { currentTarget: region, target } = event;
-    if (pressedRef.current || coverStart + coverEnd === 0 || target === region || !(target instanceof Element) || target.closest('[data-ov-pin]') !== null) {
+    if (
+      pressedRef.current ||
+      coverStart + coverEnd === 0 ||
+      target === region ||
+      !(target instanceof Element) ||
+      target.closest('[data-ov-pin]') !== null
+    ) {
       return;
     }
 
     const box = target.getBoundingClientRect();
     const left = region.getBoundingClientRect().left;
     const end = left + region.clientWidth - coverEnd;
-    region.scrollLeft += box.right > end ? Math.min(Math.ceil(box.right - end), box.left - left - coverStart) : Math.min(box.left - left - coverStart, 0);
+    region.scrollLeft +=
+      box.right > end
+        ? Math.min(Math.ceil(box.right - end), box.left - left - coverStart)
+        : Math.min(box.left - left - coverStart, 0);
   };
 
   // A press gives its control the focus in the same task as its mousedown, so the flag lasts that long.
@@ -220,13 +310,21 @@ export function DataTable<TRow>({
     }
 
     const element = target.closest('tr[data-ov-index]');
-    const original = element === null ? undefined : sorted[Number(element.getAttribute('data-ov-index'))]?.original;
+    const original =
+      element === null
+        ? undefined
+        : sorted[Number(element.getAttribute('data-ov-index'))]?.original;
     if (element === null || original === undefined || !event.currentTarget.contains(element)) {
       return;
     }
 
     const control = target.closest(INTERACTIVE);
-    if (control !== null && element.contains(control) && control.hasAttribute('data-ov-select') && selectReason === undefined) {
+    if (
+      control !== null &&
+      element.contains(control) &&
+      control.hasAttribute('data-ov-select') &&
+      selectReason === undefined
+    ) {
       // The row's own checkbox is the one control the table handles: one handler for every row's.
       selection?.onToggle(original);
     }
@@ -235,7 +333,14 @@ export function DataTable<TRow>({
   const tableStyle: Style | undefined =
     resize === 'tanstack'
       ? undefined
-      : { '--_table-width': `${plan.total}px`, '--_pin-0': offset(0), '--_pin-1': offset(1), '--_pin-2': offset(2), '--_pin-3': offset(3), '--_pin-4': offset(4) };
+      : {
+          '--_table-width': `${plan.total}px`,
+          '--_pin-0': offset(0),
+          '--_pin-1': offset(1),
+          '--_pin-2': offset(2),
+          '--_pin-3': offset(3),
+          '--_pin-4': offset(4),
+        };
 
   return (
     <div
@@ -247,7 +352,12 @@ export function DataTable<TRow>({
       tabIndex={0}
       data-ov-lines={lines}
       data-ov-cv={contentVisibility}
-      style={{ '--_cover-start': coverStart === 0 ? undefined : `${coverStart}px`, '--_cover-end': coverEnd === 0 ? undefined : `${coverEnd}px` } as Style}
+      style={
+        {
+          '--_cover-start': coverStart === 0 ? undefined : `${coverStart}px`,
+          '--_cover-end': coverEnd === 0 ? undefined : `${coverEnd}px`,
+        } as Style
+      }
       data-ov-scrolled={scrolled ? '' : undefined}
       onScroll={(event) => {
         // Only a change is state: a scroll event that leaves it as it is must not ask React to render.
@@ -266,14 +376,27 @@ export function DataTable<TRow>({
           {selectReason}
         </span>
       )}
-      <table ref={tableRef} className={styles.table} style={tableStyle} aria-rowcount={sorted.length + 1}>
+      <table
+        ref={tableRef}
+        className={styles.table}
+        style={tableStyle}
+        aria-rowcount={sorted.length + 1}
+      >
         <colgroup ref={colgroupRef}>
           {plan.widths.map((columnWidth, slot) => {
             const id = fitted[slot]?.id ?? slot;
             return resize === 'tanstack' ? (
-              <col key={id} className={styles.col} style={{ width: `calc(var(--col-${id}-size) * 1px)` }} />
+              <col
+                key={id}
+                className={styles.col}
+                style={{ width: `calc(var(--col-${id}-size) * 1px)` }}
+              />
             ) : (
-              <col key={id} className={styles.col} style={{ '--_width': `${columnWidth}px` } as Style} />
+              <col
+                key={id}
+                className={styles.col}
+                style={{ '--_width': `${columnWidth}px` } as Style}
+              />
             );
           })}
         </colgroup>
@@ -283,9 +406,13 @@ export function DataTable<TRow>({
           reason={selectReason}
           reasonId={reasonId}
           sort={sort}
-          onSort={onSortChange === undefined ? undefined : (column) => {
-            onSortChange({ column, direction: nextDirection(sort, column) });
-          }}
+          onSort={
+            onSortChange === undefined
+              ? undefined
+              : (column) => {
+                  onSortChange({ column, direction: nextDirection(sort, column) });
+                }
+          }
           pins={pins}
           resize={resize}
           onResize={startResize}
@@ -304,7 +431,9 @@ export function DataTable<TRow>({
           onClick={onBodyClick}
         />
       </table>
-      {resize === 'end' ? <div ref={guideRef} className={styles.guide} hidden aria-hidden="true" /> : null}
+      {resize === 'end' ? (
+        <div ref={guideRef} className={styles.guide} hidden aria-hidden="true" />
+      ) : null}
     </div>
   );
 }

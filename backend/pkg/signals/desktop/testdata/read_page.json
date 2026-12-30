@@ -1,0 +1,106 @@
+{
+  "frames": [
+    {
+      "k": "logs",
+      "v": [
+        1,
+        0
+      ],
+      "r": 1,
+      "f": [
+        {
+          "n": "time",
+          "t": "time",
+          "d": [
+            946684800000000
+          ]
+        },
+        {
+          "n": "body",
+          "t": "string",
+          "v": [
+            "first page"
+          ]
+        },
+        {
+          "n": "severity",
+          "t": "enum",
+          "v": [
+            null
+          ]
+        },
+        {
+          "n": "source",
+          "t": "source",
+          "v": [
+            0
+          ]
+        },
+        {
+          "n": "origin",
+          "t": "enum",
+          "v": [
+            1
+          ]
+        },
+        {
+          "n": "replay",
+          "t": "bool",
+          "v": [
+            false
+          ]
+        }
+      ],
+      "m": {
+        "status": "ok",
+        "source": {
+          "pluginId": "alpha",
+          "providerId": "alpha",
+          "native": true
+        },
+        "subjects": [
+          {
+            "n": 0,
+            "pluginId": "alpha",
+            "route": {
+              "connection": "a"
+            },
+            "reference": {
+              "address": {
+                "provider": "alpha",
+                "authority": "authority-of-a",
+                "type": "box",
+                "scope": [],
+                "id": "one"
+              }
+            },
+            "addressKey": "[\"omniview.address.v1\",\"alpha\",\"authority-of-a\",\"box\",[],\"one\"]"
+          }
+        ],
+        "sources": [
+          {
+            "n": 0,
+            "id": "source-1",
+            "subject": 0,
+            "timesAreSource": true
+          }
+        ],
+        "truncated": {
+          "truncated": true,
+          "causes": [
+            "rows"
+          ]
+        }
+      }
+    }
+  ],
+  "noData": [],
+  "summaries": [],
+  "nextCursor": "\u003csealed\u003e",
+  "truncated": {
+    "truncated": true,
+    "causes": [
+      "rows"
+    ]
+  }
+}

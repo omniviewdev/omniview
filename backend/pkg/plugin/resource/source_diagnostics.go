@@ -20,11 +20,11 @@ func (sc *sourceCoordinator) viewState() telemetry.SourceViewState {
 	sc.mu.Lock()
 	for _, s := range sc.sessions {
 		class := string(s.audience.Class())
-		if s.lingering != nil {
+		if s.idle.Load() != 0 {
 			state.Lingering[class]++
 			continue
 		}
-		// A session with no reader that does not linger is being closed.
+		// A session with no reader that is not idle is being closed.
 		if readers := int64(len(s.ownerSet())); readers > 0 {
 			state.Upstreams[class]++
 			state.Readers += readers

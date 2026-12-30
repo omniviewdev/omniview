@@ -81,10 +81,19 @@ func fitValue(v any, b Budget) (Result, Truncation) {
 	}
 	text := strings.TrimSuffix(buf.String(), "\n") // Encode ends what it writes with a newline
 	if len(text) > b.ResponseBytes {
-		t := Truncation{Truncated: true, Omitted: 0, Budget: b}
-		return Result{Text: notice(t), Structured: nil}, t
+		return TooLarge(b)
 	}
 	return Result{Text: text, Structured: v}, Truncation{Truncated: false, Omitted: 0, Budget: b}
+}
+
+// TooLarge is the reply to a value that does not fit b and cannot be cut: no value, and the
+// line with the Truncation as its text, whose Omitted is 0 because nothing was counted.
+// It is what [Fit] returns for a value that is not a list and is larger than the budget,
+// exported so that a caller with text of its own, which is never shortened into a
+// different fact, makes the same reply.
+func TooLarge(b Budget) (Result, Truncation) {
+	t := Truncation{Truncated: true, Omitted: 0, Budget: b.effective()}
+	return Result{Text: notice(t), Structured: nil}, t
 }
 
 // fitList is Fit for a list. It writes the entries one at a time, the way the standard

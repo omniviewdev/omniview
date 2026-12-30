@@ -286,8 +286,8 @@ func connectionStarted(ctrl *controller, plugin, id string) bool {
 
 func requireProfilesMuFree(t *testing.T, ctrl *controller) {
 	t.Helper()
-	require.True(t, ctrl.profilesMu.TryLock(), "profilesMu is held although no operation is running")
-	ctrl.profilesMu.Unlock()
+	require.True(t, ctrl.profiles.plugin("p1").TryLock(), "the profile lock is held although no operation is running")
+	ctrl.profiles.plugin("p1").Unlock()
 }
 
 // A start that waits inside the provider must not hold up the start or stop of
@@ -371,7 +371,7 @@ func TestStartsOfDifferentConnectionsRunConcurrentlyAndEachPublishItsState(t *te
 
 // A provider calls back into the host while its start runs: it reads the stored
 // profile of its connection, and it may start or stop other connections or reach
-// another plugin. Each of these host paths takes profilesMu. They are called
+// another plugin. Each of these host paths takes the profile lock. They are called
 // here synchronously from inside provider.StartConnection of the connection
 // "lease" of p1, with a fresh host context like a callback served from the
 // plugin process would have, and must return.
@@ -442,13 +442,13 @@ func TestInFlightCatalogAdmissionDoesNotBlockUnrelatedHostOperations(t *testing.
 	scope := newCallScope(t)
 	registerMockPlugin(ctrl, "p2", lockScopeProvider("p2-native"))
 	hold := scope.hold("hold")
-	catalog := p1.CatalogFunc
-	p1.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	catalog := p1.currentCatalog()
+	p1.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		if request.Route.Connection == "slow" {
 			hold.wait(ctx)
 		}
 		return catalog(ctx, request)
-	}
+	})
 	slow := scope.goCall(startCall(ctrl, "p1", "slow"))
 	awaitSignal(t, hold.entered, "the catalog admission of the slow start")
 
@@ -476,7 +476,7 @@ func TestInFlightCatalogAdmissionDoesNotBlockUnrelatedHostOperations(t *testing.
 	require.NoError(t, awaitDone(t, slow, "the slow start"))
 }
 
-// Two starts of one connection were serialized by profilesMu. They still are,
+// Two starts of one connection were serialized by the profile lock. They still are,
 // and both leave one correct cache entry behind.
 func TestSameConnectionStartsStaySerialized(t *testing.T) {
 	ctrl, emitter, provider := lifecycleCallFixture(t)
@@ -531,7 +531,7 @@ func TestSameConnectionStartsStaySerialized(t *testing.T) {
 	}
 	require.Equal(t, 1, entries, "the connection has one cache entry")
 	require.True(t, connectionStarted(ctrl, "p1", "same"))
-	require.Len(t, emitter.EventsWithKey(EventConnectionStatus), 2)
+	require.Len(t, emitter.EventsWithKey(EventConnectionStatus), 2, "one start is told and its end: the second start joined the client that the windows were told of")
 }
 
 // Starts and stops of one connection never overlap, whichever came first, and
@@ -797,7 +797,7 @@ func TestWaitingForAConnectionCallEndsWithItsContext(t *testing.T) {
 	require.NoError(t, awaitDone(t, scope.goCall(startCall(ctrl, "p1", "slow")), "a later start of the same connection"))
 }
 
-// Every way a call can end releases its connection and profilesMu.
+// Every way a call can end releases its connection and the profile lock.
 func TestFailedConnectionCallsReleaseTheirConnection(t *testing.T) {
 	ctrl, _, provider := lifecycleCallFixture(t)
 	scope := newCallScope(t)
@@ -852,17 +852,15 @@ func TestRetiredGenerationCallReleasesItsConnectionWhenItsRPCReturns(t *testing.
 	require.True(t, connectionStarted(ctrl, "p1", "route"))
 }
 
-// The connection change hook field is guarded by profilesMu. A start or stop
-// reads it before it releases the lock, and a transaction reads it inside the
-// lock, so every begin of the hook runs while its caller holds profilesMu. A
-// begin that runs without the lock reads the field unguarded.
-func TestConnectionChangeHookBeginsUnderProfilesMu(t *testing.T) {
+// A start or stop begins the connection change hook before it releases the profile lock, and a transaction inside it, so
+// that the begins of a connection are in order with its profile changes.
+func TestConnectionChangeHookBeginsUnderTheProfileLock(t *testing.T) {
 	ctrl, _, _ := lifecycleCallFixture(t)
 	var begins, outside atomic.Int32
 	ctrl.SetConnectionChangeHook(func(_, _ string) func() {
 		begins.Add(1)
-		if ctrl.profilesMu.TryLock() {
-			ctrl.profilesMu.Unlock()
+		if ctrl.profiles.plugin("p1").TryLock() {
+			ctrl.profiles.plugin("p1").Unlock()
 			outside.Add(1)
 		}
 		return func() {}
@@ -879,7 +877,7 @@ func TestConnectionChangeHookBeginsUnderProfilesMu(t *testing.T) {
 		require.NoError(t, operation.call(), operation.name)
 		require.Positive(t, begins.Load()-before, "%s never began the hook", operation.name)
 		require.Zero(t, outside.Load(),
-			"%s began the hook without profilesMu: the hook field is read outside its lock", operation.name)
+			"%s began the hook without the profile lock", operation.name)
 	}
 }
 
@@ -904,6 +902,10 @@ func TestConnectionHookReleaseEndsBeforeTheNextCallOnTheConnectionBegins(t *test
 			}
 			first := scope.goCall(call)
 			awaitSignal(t, hold.entered, "the first call to reach its hook release")
+			if kind == "start" {
+				// A second start would join the client and begin no pair: a stop is the next call that does.
+				call = stopCall(ctrl, "p1", "route")
+			}
 			second := scope.goCall(call)
 			requireStillWaiting(t, second, "a call on a connection whose earlier call is still in its hook release")
 			require.EqualValues(t, 1, begins.Load(),
@@ -917,9 +919,9 @@ func TestConnectionHookReleaseEndsBeforeTheNextCallOnTheConnectionBegins(t *test
 }
 
 // A stop closes the source interests of its connection, which can take seconds,
-// after it released profilesMu: the lock is not held across the teardown. The
+// after it released the profile lock: the lock is not held across the teardown. The
 // test blocks the teardown on the source coordinator's lock. Once the stop has
-// registered its connection it keeps it until it ends, so a free profilesMu
+// registered its connection it keeps it until it ends, so a free profile lock
 // then means the stop released it before the teardown, which stays blocked
 // until the test unlocks it.
 func TestStopReleasesProfilesMuBeforeTheSourceTeardown(t *testing.T) {
@@ -931,24 +933,22 @@ func TestStopReleasesProfilesMuBeforeTheSourceTeardown(t *testing.T) {
 	t.Cleanup(unlock) // runs before the scope waits for the stop
 	stop := scope.goCall(stopCall(ctrl, "p1", "route"))
 	require.Eventually(t, func() bool {
-		if !ctrl.calls.registered(connectionCallKey{plugin: "p1", connection: "route"}) || !ctrl.profilesMu.TryLock() {
+		if !ctrl.calls.registered(connectionCallKey{plugin: "p1", connection: "route"}) || !ctrl.profiles.plugin("p1").TryLock() {
 			return false
 		}
-		ctrl.profilesMu.Unlock()
+		ctrl.profiles.plugin("p1").Unlock()
 		return true
 	}, callTimeout, time.Millisecond,
-		"the stop holds profilesMu while it closes the connection's source interests")
+		"the stop holds the profile lock while it closes the connection's source interests")
 	requireStillWaiting(t, stop, "a stop whose source teardown is blocked")
 	unlock()
 	require.NoError(t, awaitDone(t, stop, "the stop"))
 }
 
-// The wait for a registered call ends with the caller's context (see
-// TestWaitingForAConnectionCallEndsWithItsContext). The plain profilesMu.Lock
-// that every start takes first does not: a start whose context has ended stays
-// there until the holder, here ListConnectionProfiles inside its plugin call,
-// unlocks. A caller cannot count on its context to leave that wait.
-func TestPlainProfileLockWaitDoesNotEndWithTheCallersContext(t *testing.T) {
+// The wait for the profile lock ends with the caller's context, as the wait for a registered call does
+// (TestWaitingForAConnectionCallEndsWithItsContext): a start behind a plugin that does not answer a transaction is
+// given up with its caller.
+func TestProfileLockWaitEndsWithTheCallersContext(t *testing.T) {
 	ctrl, _, provider := lifecycleCallFixture(t)
 	scope := newCallScope(t)
 	hold := scope.hold("list")
@@ -968,11 +968,15 @@ func TestPlainProfileLockWaitDoesNotEndWithTheCallersContext(t *testing.T) {
 		_, err := ctrl.StartConnection(ctx, "p1", "route")
 		return err
 	})
-	requireStillWaiting(t, start, "a start behind the holder of profilesMu")
+	require.Eventually(t, func() bool {
+		ctrl.profiles.mu.Lock()
+		defer ctrl.profiles.mu.Unlock()
+		lock := ctrl.profiles.of["p1"]
+		return lock != nil && lock.users == 2
+	}, callTimeout, time.Millisecond, "the start did not come to the profile lock")
 	cancel()
-	requireStillWaiting(t, start, "a start behind the holder of profilesMu whose context has ended")
+	require.ErrorIs(t, awaitDone(t, start, "the cancelled start"), context.Canceled)
 
 	hold.releaseRPC()
 	require.NoError(t, awaitDone(t, list, "ListConnectionProfiles"))
-	require.Error(t, awaitDone(t, start, "the cancelled start"))
 }

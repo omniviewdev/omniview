@@ -1,17 +1,48 @@
-import { keepVisual } from './face';
+import { mayStep } from './area';
+import { keepSaid } from './face';
 import { equalJson, lenientJson } from './json';
 import { normaliseKeepAlive } from './keepAlive';
-import { ensureHome, findByKey } from './open';
-import { replaced, stepped, type Context } from './resolve';
-import { sameRoute } from './route';
-import { applyKeepAlive, changeTab, fits, flagsOf, patch, pinnedCount, refuse, show, staleOrigin, unchanged, withTab, type Step } from './state';
-import { LIMITS, type Attention, type HistoryDirection, type HistoryItem, type KeepAlive, type NavigationGuard, type Tab, type TabId, type TabResult, type TabsState } from './types';
+import { ensureHome, findByKey, goesOn, openFrom } from './open';
+import { losesDraft, movedFlags, replaced, stepped, type Context, type Resolved } from './resolve';
+import { sameMount, sameRoute, sameView } from './route';
+import {
+  applyKeepAlive,
+  changeTab,
+  fits,
+  flagsOf,
+  patch,
+  pinnedCount,
+  refuse,
+  show,
+  staleOrigin,
+  unchanged,
+  withTab,
+  type Step,
+} from './state';
+import {
+  LIMITS,
+  type Attention,
+  type HistoryDirection,
+  type HistoryItem,
+  type KeepAlive,
+  type ExtensionViewRoute,
+  type NavigationGuard,
+  type Tab,
+  type TabId,
+  type TabResult,
+  type TabsState,
+  type ViewWords,
+} from './types';
 
 // Showing a tab, pinning, reordering, and the small facts a page reports about its tab: its state, its draft, its attention (ch16 S22, S29, S38, S45, S47, S48).
 // And a tab's history (S50, S60), and the model describing its tabs again when the plugins changed.
 
-const done = (state: TabsState, id: TabId): Step<TabResult> => ({ state, result: { status: 'done', id } });
-const missing = (state: TabsState, id: TabId | null): Step<TabResult> => refuse(state, 'missing', `There is no tab ${id ?? ''}.`);
+const done = (state: TabsState, id: TabId): Step<TabResult> => ({
+  state,
+  result: { status: 'done', id },
+});
+const missing = (state: TabsState, id: TabId | null): Step<TabResult> =>
+  refuse(state, 'missing', `There is no tab ${id ?? ''}.`);
 
 /** Shows a tab: it leads the mounted pages, and its attention is read (ch16 S22). The tab on screen is already shown. */
 export function activate(state: TabsState, id: TabId | null): Step<TabResult> {
@@ -35,7 +66,10 @@ export function activateOffset(state: TabsState, delta: number): Step<TabResult>
   }
 
   const at = order.indexOf(active);
-  return activate(state, order[(((at + delta) % order.length) + order.length) % order.length] ?? null);
+  return activate(
+    state,
+    order[(((at + delta) % order.length) + order.length) % order.length] ?? null,
+  );
 }
 
 /** The Nth tab, counting from 1 (ch16 S47); `goto(0)` and past the end are refused. */
@@ -44,9 +78,10 @@ export function goto(state: TabsState, n: number): Step<TabResult> {
   return id === undefined ? missing(state, null) : activate(state, id);
 }
 
-export const last = (state: TabsState): Step<TabResult> => activate(state, state.order.at(-1) ?? null);
+export const last = (state: TabsState): Step<TabResult> =>
+  activate(state, state.order.at(-1) ?? null);
 
-/** Pins or unpins: the tab moves across the pinned boundary, and a preview becomes permanent (ch16 S24, S38). */
+/** Pins or unpins: the tab moves across the pinned boundary (ch16 S38). A pinned tab keeps its page (`open.ts`). */
 export function pin(state: TabsState, id: TabId | null, pinned?: boolean): Step<TabResult> {
   const tab = id === null ? undefined : state.tabs[id];
   if (!tab || id === null) {
@@ -58,14 +93,27 @@ export function pin(state: TabsState, id: TabId | null, pinned?: boolean): Step<
     return unchanged(state);
   }
 
-  return reorder(state, id, pinnedCount(state, state.order.filter((other) => other !== id)), { pinned: want });
+  return reorder(
+    state,
+    id,
+    pinnedCount(
+      state,
+      state.order.filter((other) => other !== id),
+    ),
+    { pinned: want },
+  );
 }
 
 /**
  * Moves a tab to a final index in the strip, which crosses the pinned boundary only by pinning or unpinning it (ch16 S45): a tab dropped inside the pinned zone is pinned, one dropped
- * after it is not, and `pinned` says what the flag is after the move (a pinned tab dropped past the zone lands at its end). A move makes a preview permanent.
+ * after it is not, and `pinned` says what the flag is after the move (a pinned tab dropped past the zone lands at its end). A tab that a person puts somewhere is theirs, and no more the one beside another (`Tab.beside`).
  */
-export function reorder(state: TabsState, id: TabId | null, to: number, options: { readonly pinned?: boolean | undefined } = {}): Step<TabResult> {
+export function reorder(
+  state: TabsState,
+  id: TabId | null,
+  to: number,
+  options: { readonly pinned?: boolean | undefined } = {},
+): Step<TabResult> {
   const tab = id === null ? undefined : state.tabs[id];
   if (!tab || id === null) {
     return missing(state, id);
@@ -78,7 +126,8 @@ export function reorder(state: TabsState, id: TabId | null, to: number, options:
   const others = state.order.filter((other) => other !== id);
   const zone = pinnedCount(state, others);
   const wanted = Math.min(Math.max(Math.trunc(to), 0), others.length);
-  const pinned = options.pinned ?? (wanted < zone ? true : wanted > zone ? false : tab.flags.pinned);
+  const pinned =
+    options.pinned ?? (wanted < zone ? true : wanted > zone ? false : tab.flags.pinned);
   const target = pinned ? Math.min(wanted, zone) : Math.max(wanted, zone);
   const index = state.order.indexOf(id);
   if (target === index && pinned === tab.flags.pinned) {
@@ -86,18 +135,15 @@ export function reorder(state: TabsState, id: TabId | null, to: number, options:
   }
 
   const order = [...others.slice(0, target), id, ...others.slice(target)];
-  const moved = changeTab(tab, { flags: flagsOf({ ...tab.flags, pinned, preview: false }) });
-  return done(patch(withTab(state, moved), { order: order.every((other, i) => other === state.order[i]) ? state.order : Object.freeze(order) }), id);
-}
-
-/** A preview tab becomes permanent: on any click or key in the page, a double-click on the tab, pin, a move, or a second navigation (ch16 S24). */
-export function keep(state: TabsState, id: TabId | null): Step<TabResult> {
-  const tab = id === null ? undefined : state.tabs[id];
-  if (!tab || id === null) {
-    return missing(state, id);
-  }
-
-  return tab.flags.preview ? done(withTab(state, changeTab(tab, { flags: flagsOf({ ...tab.flags, preview: false }) })), id) : unchanged(state);
+  const moved = changeTab(tab, { flags: flagsOf({ ...tab.flags, pinned }), beside: undefined });
+  return done(
+    patch(withTab(state, moved), {
+      order: order.every((other, i) => other === state.order[i])
+        ? state.order
+        : Object.freeze(order),
+    }),
+    id,
+  );
 }
 
 /**
@@ -114,14 +160,24 @@ export function setPageState(state: TabsState, id: TabId, value: unknown): Step<
   return { state: withTab(state, changeTab(tab, { pageState })), result: true };
 }
 
-/** A draft makes a preview permanent. Clearing the draft may let the cap evict its page. */
-export function setUnsaved(state: TabsState, id: TabId, unsaved: boolean): Step<boolean> {
+/** Clearing the draft may let the cap evict its page. `part`: who says it, the page or the forms in it. */
+export function setDraft(
+  state: TabsState,
+  id: TabId,
+  part: 'reported' | 'holding' | 'keeping',
+  value: boolean,
+): Step<boolean> {
   const tab = state.tabs[id];
-  if (!tab || tab.flags.unsaved === unsaved) {
+  if (!tab || tab.flags[part] === value) {
     return { state, result: false };
   }
 
-  return { state: applyKeepAlive(withTab(state, changeTab(tab, { flags: flagsOf({ ...tab.flags, unsaved, preview: !unsaved && tab.flags.preview }) }))), result: true };
+  return {
+    state: applyKeepAlive(
+      withTab(state, changeTab(tab, { flags: flagsOf({ ...tab.flags, [part]: value }) })),
+    ),
+    result: true,
+  };
 }
 
 /** An operation started here ended badly while the tab was not on screen (ch16 S22). An outcome that ends while the tab is on screen sets nothing. */
@@ -131,7 +187,10 @@ export function markAttention(state: TabsState, id: TabId, attention: Attention)
     return { state, result: false };
   }
 
-  return { state: withTab(state, changeTab(tab, { flags: flagsOf({ ...tab.flags, attention }) })), result: true };
+  return {
+    state: withTab(state, changeTab(tab, { flags: flagsOf({ ...tab.flags, attention }) })),
+    result: true,
+  };
 }
 
 /** The page answered a reveal request. `true` when there was one with that number. */
@@ -145,7 +204,11 @@ export function consumeReveal(state: TabsState, id: TabId, seq: number): Step<bo
 }
 
 /** Draws the page again without changing where it is (ch16 S44): the generation rises. A tab with unsaved changes asks first. */
-export function reload(state: TabsState, id: TabId | null, guard: NavigationGuard = {}): Step<TabResult> {
+export function reload(
+  state: TabsState,
+  id: TabId | null,
+  guard: NavigationGuard = {},
+): Step<TabResult> {
   if (staleOrigin(state, guard.origin, id)) {
     return refuse(state, 'stale', 'The tab or its location changed.');
   }
@@ -155,19 +218,65 @@ export function reload(state: TabsState, id: TabId | null, guard: NavigationGuar
     return missing(state, id);
   }
 
-  if (tab.flags.unsaved && guard.confirmed !== true) {
+  if ((tab.flags.reported || tab.flags.holding) && guard.confirmed !== true) {
     return { state, result: { status: 'confirm', action: 'reload', tabs: [id] } };
   }
 
   const reloaded = Object.freeze({ ...tab.location, generation: tab.location.generation + 1 });
-  return done(applyKeepAlive(withTab(state, changeTab(tab, { location: reloaded, flags: flagsOf({ ...tab.flags, unsaved: false }) }))), id);
+  return done(
+    applyKeepAlive(
+      withTab(
+        state,
+        changeTab(tab, {
+          location: reloaded,
+          flags: flagsOf({ ...tab.flags, reported: false, holding: false }),
+        }),
+      ),
+    ),
+    id,
+  );
 }
 
-export const canGo = (tab: Tab | undefined, direction: HistoryDirection): boolean =>
-  tab !== undefined && (direction === 'back' ? tab.history.index > 0 : tab.history.index < tab.history.entries.length - 1);
+/** The entry a step leads to, never one of another area, and whether the tab itself goes there: a tab that holds its page goes between the entries of that page alone. */
+function stepOf(ctx: Context, tab: Tab, direction: HistoryDirection) {
+  const { entries, own, index: from } = tab.history;
+  const index = from + (direction === 'back' ? -1 : 1);
+  const route = entries[index];
+  if (route === undefined || !mayStep(ctx.plugins, tab, route)) {
+    return undefined;
+  }
 
-/** One step in a tab's history (ch16 S50): the page of that entry, given what that page kept when the tab left it, and nothing asked of the page. The page it leaves keeps its state with its entry (H7). Asks about unsaved changes. */
-export function step(state: TabsState, ctx: Context, id: TabId | null, direction: HistoryDirection, guard: NavigationGuard = {}): Step<TabResult> {
+  // What a view said of itself stands over a step between its own parameters: it is still drawn, and says nothing again of words that did not change.
+  const { face, key } = ctx.plugins.look(
+    route,
+    sameMount(tab.location.route, route) ? tab.said : undefined,
+  );
+  const to: Resolved = { route, face, key };
+  // The link between the two entries: the later one says who made it.
+  const linked = own?.[Math.max(index, from)] === true && !losesDraft(ctx, tab, true);
+  if (linked || goesOn(ctx, tab, to)) {
+    return { index, to, inPlace: true };
+  }
+
+  // A page there is one of has no other tab to open in: a pin steps in place, and an edit stays where it is.
+  const only = face.singleton && key === tab.location.key;
+  return only && losesDraft(ctx, tab, false) ? undefined : { index, to, inPlace: only };
+}
+
+/** Whether a step leads anywhere. Back from a page that its tab holds opens beside it; Forward does not. */
+export const canGo = (ctx: Context, tab: Tab | undefined, direction: HistoryDirection): boolean => {
+  const step = tab && stepOf(ctx, tab, direction);
+  return step !== undefined && (direction === 'back' || step.inPlace);
+};
+
+/** One step in a tab's history (ch16 S50): the page of that entry, given what that page kept when the tab left it, and nothing asked of the page. The page it leaves keeps its state with its entry (H7). Back from a page that the tab holds opens the entry beside it, as it was left, and leaves the tab its history. */
+export function step(
+  state: TabsState,
+  ctx: Context,
+  id: TabId | null,
+  direction: HistoryDirection,
+  guard: NavigationGuard = {},
+): Step<TabResult> {
   if (staleOrigin(state, guard.origin, id)) {
     return refuse(state, 'stale', 'The tab or its location changed.');
   }
@@ -177,41 +286,50 @@ export function step(state: TabsState, ctx: Context, id: TabId | null, direction
     return missing(state, id);
   }
 
-  if (!canGo(tab, direction)) {
+  const step = stepOf(ctx, tab, direction);
+  if (step === undefined || (direction === 'forward' && !step.inPlace)) {
     return unchanged(state);
   }
 
-  const index = tab.history.index + (direction === 'back' ? -1 : 1);
-  const route = tab.history.entries[index];
-  if (!route) {
-    return unchanged(state);
-  }
-
+  const { index, to } = step;
+  const { route } = to;
   // A singleton page is one tab in the whole app (ch16 S26): the entry that is that page shows the tab that holds it, and this tab stays where it is.
-  const looked = ctx.plugins.look(route);
-  const elsewhere = looked.face.singleton ? findByKey(state, looked.key, route.kind) : undefined;
+  const elsewhere = to.face.singleton ? findByKey(state, to.key, route.kind) : undefined;
   if (elsewhere && elsewhere.id !== id) {
     return done(show(state, elsewhere.id), elsewhere.id);
   }
 
-  if (tab.flags.unsaved && guard.confirmed !== true) {
-    return { state, result: { status: 'confirm', action: 'navigate', tabs: [id] } };
+  if (!step.inPlace) {
+    const pageState = tab.history.states?.[index] ?? undefined;
+    const opened = openFrom(
+      state,
+      { ctx, resolved: to, how: 'smart', ask: undefined, pageState },
+      tab,
+      state.active === id,
+    );
+    return done(opened.state, opened.result.id);
   }
 
   const arrived = stepped(tab.history, index, tab.pageState);
   const moved = changeTab(tab, {
-    location: Object.freeze({ route, key: looked.key, generation: tab.location.generation }),
-    face: looked.face,
+    location: Object.freeze({ route, key: to.key, generation: tab.location.generation }),
+    face: to.face,
     history: arrived.history,
     pageState: arrived.pageState,
-    flags: flagsOf({ ...tab.flags, unsaved: false }),
+    moves: tab.moves + 1,
+    flags: movedFlags(ctx, tab, to),
     reveal: undefined,
   });
   return done(applyKeepAlive(withTab(state, moved)), id);
 }
 
 /** The titles in a direction, nearest first, at most 10 (ch16 S50): what a long press on Back lists. */
-export function historyList(state: TabsState, ctx: Context, id: TabId | null, direction: HistoryDirection): readonly HistoryItem[] {
+export function historyList(
+  state: TabsState,
+  ctx: Context,
+  id: TabId | null,
+  direction: HistoryDirection,
+): readonly HistoryItem[] {
   const tab = id === null ? undefined : state.tabs[id];
   if (!tab) {
     return [];
@@ -219,7 +337,11 @@ export function historyList(state: TabsState, ctx: Context, id: TabId | null, di
 
   const items: HistoryItem[] = [];
   const delta = direction === 'forward' ? 1 : -1;
-  for (let i = tab.history.index + delta; i >= 0 && i < tab.history.entries.length && items.length < LIMITS.historyList; i += delta) {
+  for (
+    let i = tab.history.index + delta;
+    i >= 0 && i < tab.history.entries.length && items.length < LIMITS.historyList;
+    i += delta
+  ) {
     const route = tab.history.entries[i];
     if (route) {
       items.push({ index: i, route, title: ctx.plugins.look(route).face.title });
@@ -243,13 +365,18 @@ export function refresh(state: TabsState, ctx: Context, plugin?: string): TabsSt
     }
 
     const current = tab.location.route;
-    if (plugin !== undefined && current.plugin !== plugin && !(current.kind === 'extension-view' && current.offer.startsWith(`${plugin}/`))) {
+    if (
+      plugin !== undefined &&
+      current.plugin !== plugin &&
+      !(current.kind === 'extension-view' && current.offer.startsWith(`${plugin}/`))
+    ) {
       continue;
     }
 
-    const route = ctx.plugins.complete(tab.location.route, undefined, 'refresh') ?? tab.location.route;
+    const route =
+      ctx.plugins.complete(tab.location.route, undefined, 'refresh') ?? tab.location.route;
     const rerouted = !sameRoute(route, tab.location.route);
-    const looked = ctx.plugins.look(route);
+    const looked = ctx.plugins.look(route, rerouted ? undefined : tab.said);
     if (!looked.described && !rerouted) {
       // The plugin has said nothing yet, so the tab keeps its face; the host may still correct it (the name of its connection, once the host's list has it).
       const kept = route.kind === undefined ? ctx.plugins.restoreFace(tab.face, route) : tab.face;
@@ -261,7 +388,7 @@ export function refresh(state: TabsState, ctx: Context, plugin?: string): TabsSt
       continue;
     }
 
-    const described = rerouted ? looked.face : keepVisual(looked.face, tab.face);
+    const described = rerouted ? looked.face : keepSaid(looked.face, tab.face);
     const face = equalFace(described, tab.face) ? tab.face : described;
     if (!rerouted && face === tab.face && looked.key === tab.location.key) {
       continue;
@@ -269,22 +396,72 @@ export function refresh(state: TabsState, ctx: Context, plugin?: string): TabsSt
 
     changed = true;
     tabs[id] = rerouted
-      ? changeTab(tab, { location: Object.freeze({ route, key: looked.key, generation: tab.location.generation }), face, history: replaced(tab.history, route), pageState: null })
-      : changeTab(tab, { location: looked.key === tab.location.key ? tab.location : Object.freeze({ ...tab.location, key: looked.key }), face });
+      ? changeTab(tab, {
+          location: Object.freeze({ route, key: looked.key, generation: tab.location.generation }),
+          face,
+          history: replaced(tab.history, route, true),
+          pageState: null,
+        })
+      : changeTab(tab, {
+          location:
+            looked.key === tab.location.key
+              ? tab.location
+              : Object.freeze({ ...tab.location, key: looked.key }),
+          face,
+        });
   }
 
   const next = changed ? patch(state, { tabs: Object.freeze({ ...state.tabs, ...tabs }) }) : state;
   return ensureHome(next, ctx);
 }
 
-const equalFace = (a: Tab['face'], b: Tab['face']): boolean => JSON.stringify(a) === JSON.stringify(b);
+const equalFace = (a: Tab['face'], b: Tab['face']): boolean =>
+  JSON.stringify(a) === JSON.stringify(b);
 
 /** A new policy for the mounted pages. It applies at once: the pages beyond the cap are evicted, and raising the cap brings nothing back. */
 export function setKeepAlive(state: TabsState, change: Partial<KeepAlive>): Step<boolean> {
   const keepAlive = normaliseKeepAlive(change, state.keepAlive);
-  if (keepAlive.cap === state.keepAlive.cap && keepAlive.keepUnsaved === state.keepAlive.keepUnsaved) {
+  if (
+    keepAlive.cap === state.keepAlive.cap &&
+    keepAlive.keepUnsaved === state.keepAlive.keepUnsaved
+  ) {
     return { state, result: false };
   }
 
   return { state: applyKeepAlive(patch(state, { keepAlive })), result: true };
+}
+
+/** A view says what its tab shows, or (`undefined`) that it has nothing of its own to say. Told of a view that is no longer on screen, it changes nothing. */
+export function setViewTitle(
+  state: TabsState,
+  ctx: Context,
+  id: TabId,
+  view: ExtensionViewRoute,
+  words: ViewWords | undefined,
+): Step<boolean> {
+  const tab = state.tabs[id];
+  // The view in this place, whatever parameters it has there: it says its title as it moves by them.
+  if (tab?.location.route.kind !== 'extension-view' || !sameView(tab.location.route, view)) {
+    return { state, result: false };
+  }
+
+  const said =
+    words &&
+    Object.freeze({ name: words.name, ...(words.kind === undefined ? {} : { kind: words.kind }) });
+  if (tab.said?.name === said?.name && tab.said?.kind === said?.kind) {
+    return { state, result: true };
+  }
+
+  const looked = ctx.plugins.look(view, said);
+  // A plugin that is away says nothing of the place now: the tab keeps its face, and is described again when the plugin is back.
+  return {
+    state: withTab(
+      state,
+      changeTab(tab, {
+        said,
+        face: !looked.described || equalFace(looked.face, tab.face) ? tab.face : looked.face,
+      }),
+    ),
+    result: true,
+  };
 }

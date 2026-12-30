@@ -10,9 +10,21 @@ export type StatusSummaryTone = 'success' | 'warning' | 'error' | 'info' | 'mute
 
 export type StatusSummaryItem =
   /** A `Status`: the glyph of its role and the platform's word. `queued` goes only with the role `progress`. */
-  | { readonly status: { readonly role: StatusRole; readonly label: string; readonly queued?: boolean | undefined; readonly refinement?: StatusRefinement | undefined } }
+  | {
+      readonly status: {
+        readonly role: StatusRole;
+        readonly label: string;
+        readonly queued?: boolean | undefined;
+        readonly refinement?: StatusRefinement | undefined;
+      };
+    }
   /** A bold value and what it counts: "3/3 ready". A `detail` (one sentence) is the tip of the value and its description, for what the value does not say alone (a count of "5+" says a limit cut it). */
-  | { readonly value: string; readonly label?: string | undefined; readonly tone?: StatusSummaryTone | undefined; readonly detail?: string | undefined }
+  | {
+      readonly value: string;
+      readonly label?: string | undefined;
+      readonly tone?: StatusSummaryTone | undefined;
+      readonly detail?: string | undefined;
+    }
   /** A plain fact: "up to date". */
   | { readonly text: string; readonly tone?: StatusSummaryTone | undefined }
   /** A `Badge`: a glyph or a count with a name and a tip and no words of its own ("250+", a clock). The line draws no sentence for a state the badge can show. */
@@ -37,6 +49,7 @@ function ValueItem({ item }: { readonly item: ValueData }) {
         {...dataAttributes(tip(described))}
         className={styles.item}
         tabIndex={described === undefined ? undefined : 0}
+        data-ov-tip-target={described === undefined ? undefined : ''}
         aria-describedby={described === undefined ? undefined : descriptionId}
         data-ov-part="item"
         data-ov-kind="value"
@@ -64,7 +77,9 @@ function itemOf(item: StatusSummaryItem): ReactElement {
             {label}
           </Status>
         ) : (
-          <Status role={role} refinement={refinement}>{label}</Status>
+          <Status role={role} refinement={refinement}>
+            {label}
+          </Status>
         )}
       </span>
     );
@@ -103,7 +118,13 @@ export function StatusSummary({ label, items, ...rest }: StatusSummaryProps): Re
   }
 
   return (
-    <div {...dataAttributes(rest)} className={styles.root} role="group" aria-label={label} data-ov-part="status-summary">
+    <div
+      {...dataAttributes(rest)}
+      className={styles.root}
+      role="group"
+      aria-label={label}
+      data-ov-part="status-summary"
+    >
       {items.map((item, index) => (
         // The items are a list the caller gives in order and never reorders: the position is the identity.
         <Fragment key={index}>

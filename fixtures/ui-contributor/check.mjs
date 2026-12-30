@@ -6,9 +6,9 @@
 //
 // A scratch copy under the system's temporary directory is built, so no workspace, link or path of this checkout can reach it. The steps, each of which stops the run when it fails:
 //   1. the owner's contract package (`points/`) is built and packed, as its owner publishes it; the contributor pins its exact version, and a pnpm override installs the tarball in place of a registry package;
-//   2. `pnpm install` of the contributor (`ui/`), then `tsc --noEmit`;
+//   2. `pnpm install` of the contributor (`ui/`), then `tsc --noEmit`, `oxlint` and `oxfmt --check` with the configs of `@omniviewdev/vite-plugin`;
 //   3. `vite build` with the packager of `@omniviewdev/vite-plugin`;
-//   4. what it wrote is `assets/extensions.v1.json`, `extensions.js` and `views.js` and nothing else, the manifest decodes with the runtime's own decoder, and the files import only names the host shares.
+//   4. what it wrote is `assets/extensions.v2.json`, `extensions.js` and `views.js` and nothing else, the manifest decodes with the runtime's own decoder, and the files import only names the host shares.
 //
 // Run by hand before a release that changes a package, and after the first publish of the three. It is not part of any CI job.
 import assert from 'node:assert/strict';
@@ -24,9 +24,6 @@ import { parseArgs } from 'node:util';
 const { values } = parseArgs({ options: { version: { type: 'string' }, packs: { type: 'string' }, keep: { type: 'boolean', default: false } } });
 const here = path.dirname(fileURLToPath(import.meta.url));
 const NAMES = { '@omniviewdev/runtime': 'runtime', '@omniviewdev/kit': 'kit', '@omniviewdev/vite-plugin': 'vite-plugin' };
-// The names the host's loader serves to a contributor's views (`ui-next/plugins/loader/specifiers.ts`, and the packager's own list for `views.js`).
-const SHARED = new Set(['react', 'react/jsx-runtime', 'react/compiler-runtime', '@omniviewdev/kit', '@omniviewdev/runtime/ui/v2']);
-
 const packs = values.packs === undefined ? undefined : path.resolve(values.packs);
 const tarballOf = (name) => {
   assert.ok(packs !== undefined);
@@ -82,9 +79,11 @@ try {
   const owner = path.join(scratch, 'fixture-npm-owner-points-1.0.0.tgz');
 
   writeFileSync(path.join(ui, 'pnpm-workspace.yaml'), settings + overrides({ ...packageOverrides, '@fixture/npm-owner-points@1.0.0': owner }));
-  console.log('2/4 contributor: pnpm install, tsc --noEmit');
+  console.log('2/4 contributor: pnpm install, tsc --noEmit, oxlint and oxfmt with the published configs');
   run('pnpm', ['install', '--no-frozen-lockfile'], ui);
   run('pnpm', ['run', 'typecheck'], ui);
+  run('pnpm', ['run', 'lint'], ui);
+  run('pnpm', ['run', 'format:check'], ui);
 
   console.log('3/4 contributor: vite build');
   const output = path.join(scratch, 'out');
@@ -93,16 +92,18 @@ try {
 
   console.log('4/4 output');
   const assets = path.join(output, 'assets');
-  assert.deepEqual(readdirSync(assets).sort(), ['extensions.js', 'extensions.v1.json', 'views.js']);
+  assert.deepEqual(readdirSync(assets).sort(), ['extensions.js', 'extensions.v2.json', 'views.js']);
   const require = createRequire(path.join(ui, 'package.json'));
-  const { decodeExtensionManifest } = require('@omniviewdev/runtime/internal/extensions-v1');
-  const manifest = decodeExtensionManifest('fixture-npm-contributor', readFileSync(path.join(assets, 'extensions.v1.json'), 'utf8'));
+  // The names the host serves to a contributor's views, as the installed vite-plugin states them.
+  const shared = new Set(require('@omniviewdev/vite-plugin').EXTENSION_ROLE_IMPORTS_V1.views);
+  const { readDependencies } = require('@omniviewdev/runtime/internal/bundle-v1');
+  const { decodeExtensionManifest } = require('@omniviewdev/runtime/internal/extensions-v2');
+  const manifest = decodeExtensionManifest('fixture-npm-contributor', readFileSync(path.join(assets, 'extensions.v2.json'), 'utf8'));
   assert.deepEqual(manifest.offers.map((offer) => offer.id).sort(), ['describe', 'facts']);
   for (const file of ['extensions.js', 'views.js']) {
-    const registration = /System\.register\(\s*(?:(['"])(?:(?!\1).)*\1\s*,\s*)?\[([^\]]*)\]/.exec(readFileSync(path.join(assets, file), 'utf8'));
-    assert.ok(registration !== null, `${file} is not a System.register bundle`);
-    const imports = [...registration[2].matchAll(/(['"])((?:(?!\1).)*)\1/g)].map((match) => match[2]);
-    const stray = imports.filter((name) => !SHARED.has(name));
+    const imports = readDependencies(readFileSync(path.join(assets, file), 'utf8'));
+    assert.ok(imports !== undefined, `${file} is not a System.register bundle`);
+    const stray = imports.filter((name) => !shared.has(name));
     assert.deepEqual(stray, [], `${file} imports names the host does not share`);
   }
   console.log(`ok: the fixture contributor builds from @omniviewdev/{runtime,kit,vite-plugin}@${version} alone`);

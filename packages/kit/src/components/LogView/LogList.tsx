@@ -1,4 +1,12 @@
-import { useId, useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type RefObject, type ClipboardEvent } from 'react';
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  type KeyboardEvent,
+  type MouseEvent,
+  type RefObject,
+  type ClipboardEvent,
+} from 'react';
 import type { LogViewModel, ViewSnapshot } from '../../log/logViewModel';
 import type { LogTimestamps } from '../../log/types';
 import { LogRow } from './LogRow';
@@ -24,6 +32,13 @@ type LogListProps = {
   readonly listRef: RefObject<HTMLDivElement | null>;
   /** The clock the rows show, and a copy carries. */
   readonly timestamps: LogTimestamps;
+  readonly formatted: boolean;
+  /** The rows have a cell for the clock. */
+  readonly timeColumn: boolean;
+  /** The rows have a cell for the level. */
+  readonly levelColumn: boolean;
+  /** The list is as high as its rows, so what a measure of it finds can change its height. */
+  readonly grows: boolean;
 };
 
 /**
@@ -32,12 +47,24 @@ type LogListProps = {
  * of event, on the scroller, whatever the rows (T-07). Follow pins to the end after every commit that the model asked it to (HLT-9); nothing here decides
  * what follows: the model does, and the list reports what it measures and where it scrolls.
  */
-export function LogList({ model, snapshot, label, listRef, timestamps }: LogListProps) {
+export function LogList({
+  model,
+  snapshot,
+  label,
+  listRef,
+  timestamps,
+  formatted,
+  timeColumn,
+  levelColumn,
+  grows,
+}: LogListProps) {
   const uid = useId();
   const headerRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLDivElement>(null);
   // The last scroll command applied, with the model that issued it: each model numbers its commands from 1, so a number means something only with its owner.
-  const applied = useRef<{ readonly model: LogViewModel; readonly id: number } | undefined>(undefined);
+  const applied = useRef<{ readonly model: LogViewModel; readonly id: number } | undefined>(
+    undefined,
+  );
   // What a list that wraps measures, in a row nobody reads: the width of the message cell, a character cell and a line of its text.
   const widthRef = useRef<HTMLSpanElement>(null);
   const charRef = useRef<HTMLSpanElement>(null);
@@ -83,7 +110,11 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
     }
 
     const measure = () => {
-      model.setWrapMetrics({ width: width.getBoundingClientRect().width, cellWidth: character.getBoundingClientRect().width / CELLS_IN_PROBE, lineHeight: line.getBoundingClientRect().height });
+      model.setWrapMetrics({
+        width: width.getBoundingClientRect().width,
+        cellWidth: character.getBoundingClientRect().width / CELLS_IN_PROBE,
+        lineHeight: line.getBoundingClientRect().height,
+      });
     };
 
     measure();
@@ -91,14 +122,24 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
       return undefined;
     }
 
-    const observer = new ResizeObserver(measure);
+    // Rows that wrap anew make a list that grows another height, inside the notification that told of the width: the browser calls that an observer loop and reports it as an error. The next frame measures instead.
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      if (grows) {
+        frame = requestAnimationFrame(measure);
+      } else {
+        measure();
+      }
+    });
     observer.observe(width);
     observer.observe(character);
     observer.observe(line);
     return () => {
+      cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [model, wrapped]);
+  }, [model, wrapped, grows]);
 
   // A scroll command from the model (pin to the end, show a match, stay on a line when the head goes) is applied once, after the commit that carries
   // it, and the place it landed is reported so the scroll event that follows is not taken for the reader (HLT-9: `scrollTop` written in a layout
@@ -153,7 +194,12 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
       return;
     }
 
-    if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'a') {
+    if (
+      (event.metaKey || event.ctrlKey) &&
+      !event.altKey &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === 'a'
+    ) {
       event.preventDefault();
       letGoOfText();
       model.selectAll();
@@ -195,9 +241,14 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
   };
 
   const onClick = (event: MouseEvent<HTMLDivElement>) => {
-    const row = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-n]') : null;
+    const row =
+      event.target instanceof Element ? event.target.closest<HTMLElement>('[data-n]') : null;
     // Only a row of this grid is a line: `data-*` passes through to the root of the view, so an ancestor of the list may carry a `data-n` that is its caller's.
-    if (row !== null && row !== event.currentTarget && event.currentTarget.contains(row)) {
+    if (row === null) {
+      return;
+    }
+
+    if (row !== event.currentTarget && event.currentTarget.contains(row)) {
       // The control of a line that is cut is its own: it expands that one line or cuts it again, and does not select it.
       if (event.target instanceof Element && event.target.closest('[data-ov-more]') !== null) {
         model.toggleLine(Number(row.dataset.n));
@@ -262,6 +313,8 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
           active={selection?.focus === entry.n}
           pattern={hit ? (search.pattern ?? undefined) : undefined}
           sourceColumn={snapshot.sourceColumn}
+          timeColumn={timeColumn}
+          levelColumn={levelColumn}
           source={source}
           timestamps={timestamps}
           height={wrap.height}
@@ -281,8 +334,11 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
           current={hit && entry.n === search.current}
           pattern={hit ? (search.pattern ?? undefined) : undefined}
           sourceColumn={snapshot.sourceColumn}
+          timeColumn={timeColumn}
+          levelColumn={levelColumn}
           source={source}
           timestamps={timestamps}
+          formatted={formatted}
         />
       ),
     );
@@ -293,17 +349,22 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
     <div
       ref={listRef}
       className={styles.list}
+      data-ov-part="log-list"
       data-ov-wrap={wrapped ? 'true' : undefined}
       role="grid"
       tabIndex={0}
+      data-ov-scroll-region=""
       aria-label={`Log lines, ${label}`}
       aria-rowcount={snapshot.count + 1}
-      aria-colcount={snapshot.sourceColumn ? 4 : 3}
+      aria-colcount={1 + Number(timeColumn) + Number(levelColumn) + Number(snapshot.sourceColumn)}
       aria-multiselectable="true"
       aria-activedescendant={activeId}
       onScroll={(event) => {
         const list = event.currentTarget;
-        model.onScroll(list.scrollTop, { clientHeight: list.clientHeight, scrollHeight: list.scrollHeight });
+        model.onScroll(list.scrollTop, {
+          clientHeight: list.clientHeight,
+          scrollHeight: list.scrollHeight,
+        });
       }}
       onWheel={(event) => {
         if (event.deltaY < 0) {
@@ -317,12 +378,16 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
     >
       <div className={styles.canvas}>
         <div ref={headerRef} className={styles.header} role="row" aria-rowindex={1}>
-          <span role="columnheader" className={styles.head} data-ov-column="time">
-            Time
-          </span>
-          <span role="columnheader" className={styles.head} data-ov-column="level">
-            Level
-          </span>
+          {timeColumn ? (
+            <span role="columnheader" className={styles.head} data-ov-column="time">
+              Time
+            </span>
+          ) : null}
+          {levelColumn ? (
+            <span role="columnheader" className={styles.head} data-ov-column="level">
+              Level
+            </span>
+          ) : null}
           {snapshot.sourceColumn ? (
             <span role="columnheader" className={styles.head} data-ov-column="source">
               Source
@@ -340,15 +405,19 @@ export function LogList({ model, snapshot, label, listRef, timestamps }: LogList
           </div>
         ) : (
           <div className={styles.sizer} style={{ '--_total': snapshot.wrap.height }}>
-            <div className={styles.window} data-ov-columns={snapshot.wrap.columns > 0 ? snapshot.wrap.columns : undefined} style={{ '--_top': snapshot.wrap.top, '--_cols': snapshot.wrap.columns }}>
+            <div
+              className={styles.window}
+              data-ov-columns={snapshot.wrap.columns > 0 ? snapshot.wrap.columns : undefined}
+              style={{ '--_top': snapshot.wrap.top, '--_cols': snapshot.wrap.columns }}
+            >
               {rows}
             </div>
           </div>
         )}
         {snapshot.wrap === undefined ? null : (
           <div className={styles.wrapProbe} aria-hidden="true">
-            <span className={styles.time} />
-            <span className={styles.level} />
+            {timeColumn ? <span className={styles.time} /> : null}
+            {levelColumn ? <span className={styles.level} /> : null}
             {snapshot.sourceColumn ? <span className={styles.source} /> : null}
             <span className={styles.text}>
               <span ref={widthRef} className={styles.widthProbe} data-ov-probe="width" />

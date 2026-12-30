@@ -58,7 +58,7 @@ const (
 // settle is the bound of a wait for an event that must come.
 const settle = 30 * time.Second
 
-// controlOffVariable names the controls the runner switches off (docs/ui-next/status/T3-channel/mutate.py.txt).
+// controlOffVariable names the controls to switch off, set by hand (no runner is in the tree).
 const controlOffVariable = "TERMINAL_CHANNEL_CONTROL_OFF"
 
 // guarded runs the assertion that a negative control is named for. The runner puts a fault in a scratch copy of the
@@ -748,14 +748,15 @@ func (p *chanPage) waitBytes(n int) pageState {
 
 // ---- the manager ----
 
-// newChannelManager is a manager for channel terminals: its sink is the events lane's, so that any event a channel
-// terminal sends is seen, its limits are the ones given, and it ends every terminal when the test does.
-func newChannelManager(t *testing.T, limits func(*channelLimits)) (*Manager, *pageSink) {
+// newChannelManager is a manager whose limits are the ones given, and that ends every terminal when the test does.
+// It records how the terminals end and not what they wrote, which a page of the test reads.
+func newChannelManager(t *testing.T, limits func(*channelLimits)) (*Manager, *recorder) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
-	sink := newPageSink()
+	rec := newRecorder()
 	ctx, cancel := context.WithCancel(context.Background())
-	m := liveEnvironment(NewManager(ctx, logging.NewNop(), sink))
+	m := liveEnvironment(NewManager(ctx, logging.NewNop()))
+	m.onEnded = rec.Closed
 	if limits != nil {
 		limits(&m.channel)
 	}
@@ -763,7 +764,7 @@ func newChannelManager(t *testing.T, limits func(*channelLimits)) (*Manager, *pa
 		cancel()
 		m.Shutdown()
 	})
-	return m, sink
+	return m, rec
 }
 
 // smallChannel is the limits of the hidden-page tests: a ring that a test fills many times over in a moment.
@@ -775,12 +776,32 @@ func smallChannel(l *channelLimits) {
 	l.stall = 2 * time.Second
 }
 
+// Replace the shell rather than forking a child. On Linux a child still visible when
+// the shell is reaped can keep the close ladder running until HangupGrace.
+const idleChannelScript = "exec sleep 600"
+
+// finishChannelClose lets the close ladder run after the test has observed the
+// closing state. It arms on another goroutine, possibly after the first advance.
+func finishChannelClose(t *testing.T, clock *fakeClock, closed <-chan error) error {
+	t.Helper()
+	var err error
+	require.Eventually(t, func() bool {
+		clock.Advance(HangupGrace)
+		select {
+		case err = <-closed:
+			return true
+		default:
+			return false
+		}
+	}, settle, time.Millisecond, "the channel close did not finish")
+	return err
+}
+
 // startChannel starts a channel terminal that runs script, and says its capability.
 func (m *Manager) startChannel(t *testing.T, script string, opts Options) Session {
 	t.Helper()
 	opts.Command = []string{sh(t), "-c", script}
-	opts.Channel = true
-	info, err := m.Start(opts, nil)
+	info, err := m.Start(opts)
 	require.NoError(t, err)
 	require.NotEmpty(t, info.Cap, "a channel terminal is answered its capability")
 	return info
@@ -968,7 +989,7 @@ func (d *gatedDevice) waitEntered(t *testing.T) string {
 func (s *session) useDevice(dev device) {
 	s.mu.Lock()
 	old := s.queue
-	s.queue = newInputQueue(dev, queueLimits{ops: MaxPendingOps, bytes: MaxPendingBytes, ahead: MaxSeqAhead, gapWait: GapWait})
+	s.queue = newInputQueue(dev, queueLimits{ops: MaxPendingOps, bytes: MaxPendingBytes})
 	s.mu.Unlock()
 	old.close(errors.New("replaced by the test"))
 }

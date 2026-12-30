@@ -20,8 +20,8 @@ func authorityFixture(t *testing.T) (*Authority, Config, ToolInfo, context.Conte
 	t.Helper()
 	a := NewAuthority()
 	cfg := DefaultConfig("shared-secret")
-	cfg.Enabled = true
-	cfg.Global.Preset = PresetAll
+	cfg.Enabled, cfg.Context.Seen = true, true // as a person's switch-on leaves it
+	cfg.Global.Preset = actions.PresetAll
 	tool := ToolInfo{MCPName: "plugin_custom", PluginID: "plugin", Name: "custom", Scope: ScopePlugin, Status: StatusOK}
 	a.UpdatePolicy(cfg)
 	a.UpdateCatalog([]ToolInfo{tool})
@@ -52,15 +52,15 @@ func TestResourceGroupStartupAdmissionIsScopedAndRevocable(t *testing.T) {
 		require.Error(t, err)
 		_, err = boundary.Admit(callCtx, "resource.StartConnection", invocation.Target{Provider: "other", Connection: "cluster-a"})
 		require.Error(t, err)
-		actions := invocation.Target{Provider: tool.PluginID, Connection: "cluster-a", ResourceType: "pods", Scope: map[string]string{"resource-scope": "null", "authority": ""}}
-		_, err = boundary.Admit(callCtx, "resource.GetActions", actions)
+		listing := invocation.Target{Provider: tool.PluginID, Connection: "cluster-a", ResourceType: "pods", Scope: map[string]string{"resource-scope": "null", "authority": ""}}
+		_, err = boundary.Admit(callCtx, "resource.GetActions", listing)
 		require.NoError(t, err)
-		actions.Scope["authority"] = "other"
-		_, err = boundary.Admit(callCtx, "resource.GetActions", actions)
+		listing.Scope["authority"] = "other"
+		_, err = boundary.Admit(callCtx, "resource.GetActions", listing)
 		require.Error(t, err)
 		_, err = boundary.Admit(callCtx, "resource.Mutate", start)
 		require.Error(t, err)
-		cfg.Global.Preset = PresetNone
+		cfg.Global.Preset = actions.PresetNone
 		a.UpdatePolicy(cfg)
 		_, err = boundary.Admit(callCtx, "resource.StartConnection", start)
 		require.Error(t, err)
@@ -115,9 +115,82 @@ func TestResourceGroupResolvedToolPolicyAndTarget(t *testing.T) {
 		_, admitErr = invocation.NewBoundary(a).Admit(callCtx, "resource.ScopeValues",
 			invocation.Target{Provider: "alpha", Connection: "cluster-b"})
 		require.Error(t, admitErr, "resolved target must remain exact")
-		cfg.Global.Preset = PresetNone
+		cfg.Global.Preset = actions.PresetNone
 		a.UpdatePolicy(cfg)
 		require.Error(t, a.approveResolvedResource(callCtx), "group policy changes revoke the call")
+		return nil
+	}))
+}
+
+// The provider's advisory question about an agent's action is one preflight: bound to the action and incarnation the call resolved, open
+// only while the relay asks it, and never again for that call.
+func TestAccessPreflightIsOneAdmissionBoundToTheResolvedAction(t *testing.T) {
+	a, cfg, _, ctx := authorityFixture(t)
+	var group ToolInfo
+	for _, tool := range resourceGroupTools("alpha", "Alpha") {
+		if tool.Group == "action" {
+			group = tool
+			break
+		}
+	}
+	for _, scope := range []Scope{{}, {PluginID: "alpha", ConnectionID: "cluster"}} {
+		require.NoError(t, cfg.SetToolOverride(scope, group.MCPName, ToolOverride{Confirm: new(false)}))
+	}
+	a.UpdatePolicy(cfg)
+	a.UpdateCatalog([]ToolInfo{group})
+	bound, err := a.Bind(ctx, group, "cluster", []byte(`{}`))
+	require.NoError(t, err)
+	require.NoError(t, a.Approve(bound))
+	boundary := invocation.NewBoundary(a)
+	require.NoError(t, a.Dispatch(bound, func(call context.Context) error {
+		route := ResourceRoute{PluginID: "alpha", Route: resourcev2.AccessRoute{Connection: "cluster"}}
+		descriptor := &sdkaction.Descriptor{ID: "raise", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectWrite, ParamsSchema: closedFixtureSchema(nil)}
+		binding := ResourceBinding{
+			PluginID: "alpha", Route: route.Route, Type: "items", Operation: opResourceAction, Action: "raise", TypeAction: true,
+			Target:           resourcev2.ReadTarget{Route: route.Route, Provider: "alpha", Authority: "acme", Type: "items", Scope: nil, Representation: ""},
+			ActionDescriptor: descriptor,
+		}
+		_, _, resolveErr := a.resolveResourceGroup(call, actionToolInfo(route, binding, "raise"), []byte(`{"input":{"kind":"map","value":{}}}`))
+		require.NoError(t, resolveErr)
+		c, _ := call.Value(authorityContextKey{}).(*authorityCall)
+		probe := func(target invocation.Target) error {
+			_, admitErr := boundary.Admit(call, actions.ProviderAccessOperation, target)
+			return admitErr
+		}
+		request := resourcev2.ActionRequest{Route: route.Route, Action: "raise", ExpectedDescriptor: descriptor}
+
+		accessTarget := actions.ProviderAccessTarget(c.target, c.incarnation)
+		require.Error(t, probe(accessTarget), "no preflight was begun")
+		other := request
+		other.Action = "another"
+		_, err = a.beginAccessPreflight(call, other)
+		require.Error(t, err, "another action")
+		other = request
+		other.ExpectedDescriptor = &sdkaction.Descriptor{ID: "another", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectWrite}
+		_, err = a.beginAccessPreflight(call, other)
+		require.Error(t, err, "a descriptor that is not the action's")
+		other = request
+		other.Reference.Incarnation = new("a different incarnation")
+		_, err = a.beginAccessPreflight(call, other)
+		require.Error(t, err, "another incarnation")
+		require.Error(t, probe(accessTarget), "a refused preflight opens nothing")
+
+		end, preflightErr := a.beginAccessPreflight(call, request)
+		require.NoError(t, preflightErr)
+		require.Error(t, probe(c.target), "the run target without the incarnation it is asked for is not the question")
+		require.Error(t, probe(actions.ProviderAccessTarget(c.target, "another incarnation")), "another incarnation")
+		wrong := c.target
+		wrong.Action = "another"
+		require.Error(t, probe(actions.ProviderAccessTarget(wrong, c.incarnation)), "only the resolved target")
+		require.NoError(t, probe(accessTarget), "the admission")
+		require.NoError(t, probe(accessTarget), "and its one recheck")
+		require.Error(t, probe(accessTarget), "and nothing more while the preflight is open")
+		end()
+		require.Error(t, probe(accessTarget), "closed once the relay has asked")
+		_, err = a.beginAccessPreflight(call, request)
+		require.Error(t, err, "one preflight for a call, never a second")
+		require.NoError(t, a.approveResolvedResource(call))
+		require.Error(t, probe(accessTarget), "nor after approval, nor during dispatch")
 		return nil
 	}))
 }
@@ -131,7 +204,7 @@ func TestFixRunOverridesRelayWaiverAtBothGates(t *testing.T) {
 			break
 		}
 	}
-	for _, scope := range []Scope{{}, {"alpha", "cluster"}} {
+	for _, scope := range []Scope{{}, {PluginID: "alpha", ConnectionID: "cluster"}} {
 		require.NoError(t, cfg.SetToolOverride(scope, group.MCPName, ToolOverride{Confirm: new(false)}))
 	}
 	a.UpdatePolicy(cfg)
@@ -147,6 +220,7 @@ func TestFixRunOverridesRelayWaiverAtBothGates(t *testing.T) {
 		route := ResourceRoute{PluginID: "alpha", Route: resourcev2.AccessRoute{Connection: "cluster"}}
 		binding := ResourceBinding{
 			PluginID: "alpha", Route: route.Route, Type: "items", Operation: opResourceAction, Action: "raise", TypeAction: true,
+			Target:           resourcev2.ReadTarget{Route: route.Route, Provider: "alpha", Authority: "acme", Type: "items", Scope: nil, Representation: ""},
 			ActionDescriptor: &sdkaction.Descriptor{ID: "raise", Scope: sdkaction.ScopeType, Effect: sdkaction.EffectWrite, ParamsSchema: closedFixtureSchema(nil)},
 		}
 		resolved := actionToolInfo(route, binding, "raise")
@@ -165,10 +239,13 @@ func TestResolvedResourceActionConsentOverridesGroupWaiver(t *testing.T) {
 		name         string
 		effect       sdkaction.Effect
 		confirmation *sdkaction.Confirmation
+		wentOn       bool
 		required     bool
 	}{
 		{name: "ordinary read", effect: sdkaction.EffectRead},
 		{name: "ordinary write", effect: sdkaction.EffectWrite},
+		{name: "ordinary read whose group question was left out", effect: sdkaction.EffectRead, wentOn: true, required: true},
+		{name: "ordinary write whose group question was left out", effect: sdkaction.EffectWrite, wentOn: true, required: true},
 		{name: "explicit read", effect: sdkaction.EffectRead, confirmation: confirmation, required: true},
 		{name: "destructive", effect: sdkaction.EffectDestructive, confirmation: confirmation, required: true},
 	} {
@@ -183,13 +260,14 @@ func TestResolvedResourceActionConsentOverridesGroupWaiver(t *testing.T) {
 				}
 			}
 			require.NoError(t, cfg.SetToolOverride(Scope{}, group.MCPName, ToolOverride{Confirm: new(false)}))
-			require.NoError(t, cfg.SetToolOverride(Scope{plugin, connection}, group.MCPName, ToolOverride{Confirm: new(false)}))
+			require.NoError(t, cfg.SetToolOverride(Scope{PluginID: plugin, ConnectionID: connection}, group.MCPName, ToolOverride{Confirm: new(false)}))
 			a.UpdatePolicy(cfg)
 			a.UpdateCatalog([]ToolInfo{group})
 
 			route := ResourceRoute{PluginID: plugin, Route: resourcev2.AccessRoute{Connection: connection}}
 			binding := ResourceBinding{
 				PluginID: plugin, Route: route.Route, Type: "items", Operation: opResourceAction, Action: "check", TypeAction: true,
+				Target: resourcev2.ReadTarget{Route: route.Route, Provider: plugin, Authority: "acme", Type: "items", Scope: nil, Representation: ""},
 				ActionDescriptor: &sdkaction.Descriptor{
 					ID: "check", Scope: sdkaction.ScopeType, Effect: test.effect, ParamsSchema: closedFixtureSchema(nil), Confirmation: test.confirmation,
 				},
@@ -203,6 +281,9 @@ func TestResolvedResourceActionConsentOverridesGroupWaiver(t *testing.T) {
 			confirm, err := a.Confirm(bound)
 			require.NoError(t, err)
 			require.False(t, confirm, "the group may start without consent under its override")
+			if test.wentOn {
+				require.True(t, a.goOn(bound))
+			}
 			require.NoError(t, a.Dispatch(bound, func(callCtx context.Context) error {
 				args := []byte(`{"input":{"kind":"map","value":{}}}`)
 				_, required, resolveErr := a.resolveResourceGroup(callCtx, resolved, args)
@@ -269,6 +350,26 @@ func TestAuthorityRejectsMissingOrInvalidActionIncarnationBeforeExactConsent(t *
 	}
 }
 
+// Only what Authorize admits whatever it asks is certified so: a source may rely on it not to be refused later.
+func TestOnlyTheHostAndItsWindowsAreAdmittedUnconditionally(t *testing.T) {
+	boundary := invocation.NewBoundary(NewAuthority())
+	for _, tc := range []struct {
+		kind invocation.Kind
+		want bool
+	}{{invocation.KindHost, true}, {invocation.KindWindow, true}, {invocation.KindAgent, false}, {invocation.KindPlugin, false}} {
+		if got := NewAuthority().Unconditional(invocation.NewScope(tc.kind).Principal()); got != tc.want {
+			t.Fatalf("%s: unconditional = %v, want %v", tc.kind, got, tc.want)
+		}
+	}
+	admitted, err := boundary.Admit(invocation.NewScope(invocation.KindWindow).Context(t.Context()), "resource.Get", invocation.Target{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !boundary.Unconditional(admitted) {
+		t.Fatal("a window's admitted call is not certified by the boundary")
+	}
+}
+
 func TestAuthorityRevocationDuringConsentPreventsProviderCall(t *testing.T) {
 	a, cfg, tool, ctx := authorityFixture(t)
 	bound, err := a.Bind(ctx, tool, "", []byte(`{"input":"immutable"}`))
@@ -282,10 +383,12 @@ func TestAuthorityRevocationDuringConsentPreventsProviderCall(t *testing.T) {
 	})
 	relay := &Relay{authority: a, broker: actions.NewBroker(presenter)}
 	resolved := make(chan error, 1)
-	go func() { resolved <- relay.askConsent(bound, a.confirmation(bound, true), a.Approve) }()
+	go func() {
+		resolved <- relay.askConsent(bound, relay.requests.enter(request{}, ""), a.confirmation(bound, true), a.Approve)
+	}()
 	request := receiveRelay(t, shown)
 	require.Equal(t, "host-test-session", request.SessionID)
-	cfg.Global.Preset = PresetNone
+	cfg.Global.Preset = actions.PresetNone
 	a.UpdatePolicy(cfg)
 	require.ErrorIs(t, receiveRelay(t, resolved), errConsentCancelled, "revocation must not wait for a late presenter")
 	require.Error(t, a.Approve(bound))
@@ -301,7 +404,9 @@ func TestAuthorityUnrelatedCatalogChangeKeepsPendingConsent(t *testing.T) {
 	presenter := newControlledConsent()
 	relay := &Relay{authority: a, broker: actions.NewBroker(presenter)}
 	resolved := make(chan error, 1)
-	go func() { resolved <- relay.askConsent(bound, a.confirmation(bound, true), a.Approve) }()
+	go func() {
+		resolved <- relay.askConsent(bound, relay.requests.enter(request{}, ""), a.confirmation(bound, true), a.Approve)
+	}()
 	shown := presenter.next(t)
 	unrelated := ToolInfo{MCPName: "other_custom", PluginID: "other", Name: "custom", Scope: ScopePlugin, Status: StatusOK}
 	a.UpdateCatalog([]ToolInfo{tool, unrelated})
@@ -348,7 +453,7 @@ func TestAuthorityRetirementInvalidatesConsentAndLateResults(t *testing.T) {
 				replacement.Description = "replacement"
 				a.UpdateCatalog([]ToolInfo{replacement})
 			case "policy":
-				cfg.Global.Preset = PresetNone
+				cfg.Global.Preset = actions.PresetNone
 				a.UpdatePolicy(cfg)
 			}
 			require.Error(t, bound.Err())
@@ -453,18 +558,21 @@ func TestAuthorityAdmitsAnAutomationByItsGrantAlone(t *testing.T) {
 }
 
 func TestAuthorityAuditContainsCorrelatedConcreteOutcomes(t *testing.T) {
-	a, _, tool, ctx := authorityFixture(t)
-	tool.ReadOnly = true
+	a, _, _, ctx := authorityFixture(t)
+	read := pluginDescriptor("custom", sdkaction.ScopePlugin)
+	read.ParamsSchema = closedFixtureSchema(map[string]sdkaction.SchemaProperty{"secret": {Type: sdkaction.SchemaString}})
+	tool := agentActionTools("plugin", "plugin", []sdkaction.Descriptor{read})[0]
 	a.UpdateCatalog([]ToolInfo{tool})
 	presenter := relayApproverFunc(func(context.Context, access.Confirmation) (bool, error) { return true, nil })
 	nativeFailure := resourcev2.NewError("CONFLICT", "raw-secret-error")
-	relay := &Relay{authority: a, broker: actions.NewBroker(presenter), tools: &fakeTools{callErr: nativeFailure}}
+	hub := &hubFake{declared: map[string][]sdkaction.Descriptor{"plugin": {read}}, callErr: nativeFailure, fakeConnections: &fakeConnections{}}
+	relay := &Relay{authority: a, broker: actions.NewBroker(presenter), connections: hub}
 	var events []AuditEvent
 	a.SetAudit(func(e AuditEvent) { events = append(events, e) })
 	args := []byte(`{"secret":"never-audit"}`)
 	bound, err := a.Bind(ctx, tool, "", args)
 	require.NoError(t, err)
-	_, err = relay.runToolAttempt(bound, tool, nil, args)
+	_, err = relay.runToolAttempt(context.WithValue(bound, hubPinKey{}, &hubPin{}), tool, nil, args)
 	require.ErrorIs(t, err, nativeFailure)
 	var outcomes []string
 	for _, event := range events {
@@ -488,7 +596,7 @@ func TestConsentRequiresReachableWindow(t *testing.T) {
 		bound, err := a.Bind(ctx, tool, "", []byte(`{}`))
 		require.NoError(t, err)
 		relay := &Relay{authority: a, broker: broker}
-		require.ErrorIs(t, relay.askConsent(bound, a.confirmation(bound, true), a.Approve), errConsentUnavailable)
+		require.ErrorIs(t, relay.askConsent(bound, relay.requests.enter(request{}, ""), a.confirmation(bound, true), a.Approve), errConsentUnavailable)
 		require.Error(t, a.Dispatch(bound, func(context.Context) error {
 			t.Fatal("unavailable consent must not dispatch")
 			return nil
@@ -513,7 +621,9 @@ func TestConfirmationWirePreservesNumericMeaningAsText(t *testing.T) {
 	presenter := newControlledConsent()
 	relay := &Relay{authority: a, broker: actions.NewBroker(presenter)}
 	decided := make(chan error, 1)
-	go func() { decided <- relay.askConsent(bound, a.confirmation(bound, true), a.Approve) }()
+	go func() {
+		decided <- relay.askConsent(bound, relay.requests.enter(request{}, ""), a.confirmation(bound, true), a.Approve)
+	}()
 	request := presenter.next(t)
 	request.decide <- true
 	require.NoError(t, receiveRelay(t, decided))
@@ -567,7 +677,7 @@ func TestBoundBuiltinAdoptsConsentPolicyAfterBlockedDiscovery(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, confirm, "pre-discovery Confirm=false must not waive the bound requirement")
 	relay := &Relay{authority: a}
-	require.ErrorIs(t, relay.askConsent(bound, a.confirmation(bound, true), a.Approve), errConsentUnavailable)
+	require.ErrorIs(t, relay.askConsent(bound, relay.requests.enter(request{}, ""), a.confirmation(bound, true), a.Approve), errConsentUnavailable)
 	providerCalls := 0
 	require.Error(t, a.Dispatch(bound, func(callCtx context.Context) error {
 		_, err := invocation.NewBoundary(a).Admit(callCtx, "resource.ListConnections", invocation.Target{Provider: tool.PluginID})

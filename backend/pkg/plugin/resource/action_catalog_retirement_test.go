@@ -172,7 +172,7 @@ func TestConnectionCatalogAuthorityConflictReacquiresOnlyItsEpoch(t *testing.T) 
 			}
 
 			before := calls
-			current, accepted, err := ctrl.reacquireConnectionCatalog(ctx, "p1", route, fetched, admission, cause)
+			current, accepted, err := ctrl.reacquireConnectionCatalog(ctx, "p1", route, fetched, admission.catalogAdmission, cause)
 			if retire {
 				require.Equal(t, scopeCodeResetRequired, resourcev2.ErrorCode(err))
 				require.Equal(t, before, calls, "retired work must not reach a new source epoch")
@@ -180,7 +180,7 @@ func TestConnectionCatalogAuthorityConflictReacquiresOnlyItsEpoch(t *testing.T) 
 			}
 			require.NoError(t, err)
 			require.Equal(t, before+1, calls, "a current conflict spends exactly one reacquisition")
-			require.Equal(t, admission, current)
+			require.Equal(t, admission.catalogAdmission, current)
 			require.Equal(t, fetched.Revision, accepted.Revision)
 		})
 	}

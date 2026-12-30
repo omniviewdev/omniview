@@ -122,8 +122,8 @@ func TestProbeRunPassesEveryGateAndAsksWhatEachOneNeeds(t *testing.T) {
 
 	require.Equal(t, []string{"^19.0.0", "^18.0.0", "^18.0.0"}, fake.installs, "the cold install, then the same install with a React 18 peer warm, and again cold")
 	require.Equal(t, []string{"exec", "exec"}, fake.execs, "the fresh graph, then the stale one")
-	require.Equal(t, 10, fake.checks["before"], "the four checkouts and six packages, before the replacement")
-	require.Equal(t, 10, fake.checks["after"], "and after it")
+	require.Equal(t, 9, fake.checks["before"], "the four checkouts and five packages, before the replacement")
+	require.Equal(t, 9, fake.checks["after"], "and after it")
 }
 
 // A gate that is not failed by its fault is a gate that lets the fault through: with a pnpm that accepts a React 18 peer, the probe ends, and says which one.
@@ -164,7 +164,10 @@ func TestReachRegistry(t *testing.T) {
 
 	reachable := httptest.NewServer(answer)
 	defer reachable.Close()
-	require.NoError(t, reachRegistry(ctx, reachable.URL), "any answer is an answer")
+	require.ErrorContains(t, reachRegistry(ctx, reachable.URL), "HTTP 404")
+	success := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	defer success.Close()
+	require.NoError(t, reachRegistry(ctx, success.URL))
 
 	untrusted := httptest.NewTLSServer(answer)
 	defer untrusted.Close()
@@ -175,7 +178,7 @@ func TestReachRegistry(t *testing.T) {
 	closed.Close()
 	err := reachRegistry(ctx, closedURL)
 	require.ErrorContains(t, err, "could not be reached")
-	require.ErrorContains(t, err, strings.TrimPrefix(closedURL, "https://"))
+	require.ErrorContains(t, err, closed.Listener.Addr().String())
 
 	// The proxy settings are read when the registry is asked, so a proxy that is dead is a registry that cannot be reached, at once.
 	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")

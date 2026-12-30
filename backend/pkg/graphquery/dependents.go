@@ -51,6 +51,10 @@ func dependencyWalks(requested []string) ([]string, []string) {
 	return up, down
 }
 
+// DependentWalks is the relationships of the table of the hub, split by the way each is followed. A count over both walks counts a resource that both reach twice; a caller
+// that must not count it twice asks for each walk by naming its relationships.
+func DependentWalks() ([]string, []string) { return dependencyWalks(nil) }
+
 // validateDependents checks what a count of dependents asks before the host is asked about it, and returns the depth of the walks.
 func validateDependents(request *DependentsRequest) (int, error) {
 	if err := ValidateTarget(request.Target, TargetResource); err != nil {
@@ -126,6 +130,10 @@ func (c *call) tallyDependents(ctx context.Context, request *DependentsRequest, 
 	if err != nil {
 		return Dependents{}, err
 	}
+	// The types that can hold a dependent and that the connection is not reading are missing from the count, and a count that is missing them is not a whole one.
+	if unread := c.unreadWithin(dependentHolders(request), depth); len(unread) > 0 {
+		page.Coverage.Unread, page.Coverage.Partial = unread, true
+	}
 	if total.AtLeast || saysScan(truncation) {
 		total.AtLeast = true
 		for i := range byType {
@@ -163,6 +171,15 @@ func (c *call) dependentWalks(request *DependentsRequest, depth int) []graphhist
 		walks = append(walks, graphhistory.TallyQuery{Root: c.root, At: at, Up: 0, Down: depth, Relationships: down, Kinds: nil, Attribute: "", Allow: c.reach.Allow()})
 	}
 	return walks
+}
+
+// dependentHolders is the question of which types can hold a dependent of the target: the types that can hold a relationship into it, through the relationships that make a resource a
+// dependent, up and down.
+func dependentHolders(request *DependentsRequest) NeighbourhoodRequest {
+	up, down := dependencyWalks(request.Relationships)
+	var holders NeighbourhoodRequest
+	holders.Target, holders.Relationships = request.Target, slices.Concat(up, down)
+	return holders
 }
 
 // addTypeCounts adds the resources that a walk counted to the counts by type, each type once.

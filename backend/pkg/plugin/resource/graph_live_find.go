@@ -36,15 +36,7 @@ func (l *GraphLive) Find(ctx context.Context, request graphquery.LiveRequest, qu
 // rather than revalidating every unrelated type for every row of a sidebar.
 // Keep the full catalog for the observation digest and delivery checks.
 func (w *liveWalk) typeCatalog(typ string) resourcev2.Catalog {
-	catalog := w.catalog
-	for i := range catalog.Types {
-		if catalog.Types[i].Type == typ {
-			catalog.Types = catalog.Types[i : i+1 : i+1]
-			return catalog
-		}
-	}
-	catalog.Types = nil
-	return catalog
+	return validatedTypeCatalog(w.catalog, typ)
 }
 
 func (w *liveWalk) descriptor(typ string) *resourcev2.ResourceType {
@@ -110,7 +102,7 @@ func afterLive(cursor string) (graphhistory.Ref, error) {
 		number, rest, ok := strings.Cut(cursor, ":")
 		n, err := strconv.Atoi(number)
 		if !ok || err != nil || n < 0 || n > len(rest) {
-			return ref, resourcev2.NewError("INVALID_ARGUMENT", "Invalid live find position.")
+			return ref, resourcev2.NewError("INVALID_REQUEST", "Invalid live find position.")
 		}
 		*field, cursor = rest[:n], rest[n:]
 	}
@@ -209,8 +201,8 @@ func (s *livePageSelection) visit(ctx context.Context, w *liveWalk, member sourc
 	if len(query.Attributes) == 0 {
 		member.facts = nil
 	}
-	if !w.reserveMetadata(member.retainedHeaderBytes() + liveMemberMetadataBytes) {
-		return resourcev2.NewError("RESOURCE_LIMIT", "Graph listing metadata limit reached.")
+	if err := w.reserveMetadata(member.retainedHeaderBytes()+liveMemberMetadataBytes, "Graph listing metadata limit reached."); err != nil {
+		return err
 	}
 	s.matches = slices.Insert(s.matches, i, liveMatch{ref: ref, member: member})
 	return nil
@@ -358,7 +350,7 @@ func (w *liveWalk) countType(ctx context.Context, catalog *resourcev2.Catalog, t
 	read.cover = sourceCover{
 		pluginID: w.pluginID, window: request.Principal().Owner(), audience: audience, generation: w.admission.generation,
 		binding: sourceBinding{Descriptor: *descriptor, Representation: representation, CatalogRevision: w.revision, Epoch: w.admission.epoch},
-		target:  target, live: false, exact: true,
+		target:  target, exact: true, names: false,
 	}
 	native := liveNativeScope(descriptor, scope)
 	if native {
@@ -372,7 +364,7 @@ func (w *liveWalk) countType(ctx context.Context, catalog *resourcev2.Catalog, t
 		row.Reason = graphquery.CountPending
 		return ctx.Err()
 	}
-	count, ok, err := w.metadataCount(admitted, catalog, target)
+	count, ok, err := w.metadataCount(admitted, *catalog, target)
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
@@ -391,7 +383,7 @@ func (w *liveWalk) countType(ctx context.Context, catalog *resourcev2.Catalog, t
 // No interest or row escapes the session lock. A token is useful only for
 // validating this count; it cannot keep a retired view alive or readable.
 func (r *liveCountRead) openCount(ctx context.Context, sc *sourceCoordinator, locally []resourcev2.ScopeEntry, remaining *int) (graphquery.Count, bool) {
-	for _, s := range sc.coverCandidates(r.cover, nil) {
+	for _, s := range sc.coverCandidates(r.cover) {
 		s.mu.Lock()
 		if !r.usableLocked(sc, s) {
 			s.mu.Unlock()
@@ -431,37 +423,12 @@ func (r *liveCountRead) countLocked(ctx context.Context, localScope string, rema
 	return count
 }
 
-// A cold sidebar asks for cardinality, not enumeration. Request the smallest native page once;
-// neither follow a cursor nor confuse the length of a partial page or an estimate with an exact count.
-func (w *liveWalk) metadataCount(ctx context.Context, catalog *resourcev2.Catalog, target resourcev2.ReadTarget) (uint64, bool, error) {
-	request := resourcev2.EnumerateRequest{Target: target, PageSize: 1, Cursor: nil}
-	if err := resourcev2.ValidateEnumerateRequest(request); err != nil {
+// metadataCount is the exact count of a type that no open session holds. An estimate is not one, and neither is the length of a partial page.
+func (w *liveWalk) metadataCount(ctx context.Context, catalog resourcev2.Catalog, target resourcev2.ReadTarget) (uint64, bool, error) {
+	counted, err := w.live.ctrl.enumerateCount(ctx, w.pluginID, w.admission, catalog, target)
+	if err != nil || counted.Kind != sourceCountExact || counted.Value == nil {
 		return 0, false, err
 	}
-	descriptor, err := resourcev2.AdmitCatalogOperation(*catalog, request)
-	if err != nil {
-		return 0, false, err
-	}
-	provider, _, opctx, cleanup, err := w.live.ctrl.operationGenerationExpected(ctx, w.pluginID, w.route, &w.admission)
-	if err != nil {
-		return 0, false, err
-	}
-	defer cleanup()
-	reader, ok := provider.(resourcev2.Enumerator)
-	if !ok {
-		return 0, false, nil
-	}
-	page, err := reader.Enumerate(resourcev2.WithCatalogRevision(opctx, w.revision), request)
-	if err != nil {
-		return 0, false, err
-	}
-	if err = resourcev2.ValidateOperationResult(request, page, descriptor); err != nil {
-		return 0, false, err
-	}
-	const exact = "exact"
-	if page.Count.Kind != exact || page.Count.Value == nil {
-		return 0, false, nil
-	}
-	count, err := strconv.ParseUint(*page.Count.Value, 10, 64)
+	count, err := strconv.ParseUint(*counted.Value, 10, 64)
 	return count, err == nil, err
 }

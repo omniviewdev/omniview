@@ -4,10 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 
 	"cel.dev/cel-go/cel"
 
-	"github.com/omniviewdev/omniview/backend/pkg/celprofile"
+	"github.com/omniviewdev/plugin-sdk/pkg/celprofile"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -80,7 +81,7 @@ func Parse(ctx context.Context, q QuerySpec) (ParsedPredicate, error) {
 	}
 }
 func contextError(err error) error {
-	if err == context.DeadlineExceeded {
+	if errors.Is(err, context.DeadlineExceeded) {
 		return resourcev2.NewError("TIMEOUT", "query deadline exceeded")
 	}
 	return resourcev2.NewError("CANCELLED", "query cancelled")

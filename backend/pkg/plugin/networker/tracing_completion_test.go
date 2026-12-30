@@ -37,8 +37,8 @@ func TestPortForwardOpenFailureSpan(t *testing.T) {
 		t.Fatalf("unexpected spans: %v", spans)
 	}
 	attrs := fmt.Sprint(spans[0].Attributes, spans[0].Events, spans[0].Status)
-	if !strings.Contains(attrs, "outcome") || !strings.Contains(attrs, "failure") ||
-		!strings.Contains(attrs, "error_class") {
+	if !strings.Contains(attrs, "omniview.outcome") || !strings.Contains(attrs, "\"error\"") ||
+		!strings.Contains(attrs, "error.type") {
 		t.Fatalf("missing classification: %s", attrs)
 	}
 }
@@ -90,7 +90,7 @@ func TestProviderFailureAndMissingProviderAreSafe(t *testing.T) {
 			t.Fatalf("provider error leaked in span: %s", text)
 		}
 		if span.Name == "networker.GetSupportedPortForwardTargets" &&
-			(!strings.Contains(text, "failure") || !strings.Contains(text, "error_class")) {
+			(!strings.Contains(text, "omniview.outcome") || !strings.Contains(text, "error.type")) {
 			t.Fatalf("missing classification: %s", text)
 		}
 	}
@@ -117,7 +117,7 @@ func TestForwardWrapperDecodeFailureRedactsInput(t *testing.T) {
 	if strings.Contains(text, "fake-token-abc123") {
 		t.Fatalf("request secret leaked: %s", text)
 	}
-	if !strings.Contains(text, "failure") || !strings.Contains(text, "error_class") {
+	if !strings.Contains(text, "omniview.outcome") || !strings.Contains(text, "error.type") {
 		t.Fatalf("missing failure classification: %s", text)
 	}
 }

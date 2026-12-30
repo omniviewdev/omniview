@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
@@ -21,6 +23,7 @@ import (
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/link"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
 // The graph arm over the host's wiring of the hub: two connections of one plugin recorded into the reference history by the ingest, the hub over it with the clock of the registry of
@@ -67,7 +70,7 @@ func kindsOf(events []viewdata.Event) []string {
 
 type viewWindows struct {
 	mu      sync.Mutex
-	windows map[string]*viewWindow
+	windows map[string]application.Window
 }
 
 func (v *viewWindows) WindowOf(owner string) (application.Window, error) {
@@ -112,15 +115,35 @@ type graphArmRig struct {
 	windows  *viewWindows
 
 	mu sync.Mutex
-	// refused are the owners that the host refuses, and refusedOperations the operations that it refuses every owner. holds are the operations whose admission waits for the test to open the
-	// gate, and calls counts the admissions that were not refused, by operation: each read of the hub is one. invalid is what the host says of the catalog and the authority of a route.
+	// refused are the owners that the host refuses, and refusedOperations the operations that it refuses every owner. refusedTo are the connections that it refuses one window only, by owner and
+	// connection. holds are the operations whose admission waits for the test to open the gate, and calls counts the admissions that were not refused, by operation: each read of the hub is one, and
+	// connectionCalls the same by operation and connection. invalid is what the host says of the catalog and the authority of a route.
 	refused           map[string]bool
 	refusedOperations map[string]bool
 	refusedConnection string
-	holds             map[string]chan struct{}
-	calls             map[string]int
-	invalid           error
-	readers           map[string]bool
+	// certifies says that the policy authorizes every resource of a type and scope that it admits, as the host's own does for its windows: links are then followed from the roots of a linked read.
+	certifies       bool
+	refusedTo       map[[2]string]bool
+	holds           map[string]chan struct{}
+	calls           map[string]int
+	connectionCalls map[[2]string]int
+	invalid         error
+	readers         map[string]bool
+	// refusedObject names a resource that the policy of the host refuses every reader.
+	refusedObject string
+	// lending is what lends between plugins in a rig over a host's windows; nothing is lent without it.
+	lending access.Lenders
+}
+
+// Terms is [access.Lenders.Terms] of the rig's policy.
+func (r *graphArmRig) Terms(ctx context.Context, contributor string, owner access.Key, operation string, types []string) ([]access.Terms, error) {
+	r.mu.Lock()
+	lending := r.lending
+	r.mu.Unlock()
+	if lending == nil {
+		return make([]access.Terms, len(types)), nil
+	}
+	return lending.Terms(ctx, contributor, owner, operation, types)
 }
 
 func newGraphArmRig(t testing.TB) *graphArmRig {
@@ -132,11 +155,22 @@ func newGraphArmRig(t testing.TB) *graphArmRig {
 // it tells any other. With no realm none is.
 func newGraphArmRigOver(t testing.TB, host *hostWindowRealm) *graphArmRig {
 	t.Helper()
+	return newGraphArmRigSetup(t, host, nil)
+}
+
+func newGraphArmRigSetup(t testing.TB, host *hostWindowRealm, setup func(*GraphIngest)) *graphArmRig {
+	t.Helper()
 	rig := &graphArmRig{
-		watchHostRig: newWatchHostRig(t), t: t, windows: &viewWindows{windows: make(map[string]*viewWindow)},
-		refused: make(map[string]bool), refusedOperations: make(map[string]bool), holds: make(map[string]chan struct{}), calls: make(map[string]int), readers: make(map[string]bool),
+		watchHostRig: newWatchHostRigSetup(t, setup), t: t, windows: &viewWindows{windows: make(map[string]application.Window)},
+		refused: make(map[string]bool), refusedOperations: make(map[string]bool), refusedTo: make(map[[2]string]bool), holds: make(map[string]chan struct{}), calls: make(map[string]int),
+		connectionCalls: make(map[[2]string]int), readers: make(map[string]bool),
 	}
-	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(rig.authorize))
+	// The controller lists configured connections independently of which ones the ingest is observing.
+	ctrl := rig.ingest.ctrl
+	ctrl.connsMu.Lock()
+	ctrl.connections["p1"] = []types.Connection{{ID: "busy"}, {ID: "quiet"}, {ID: "waiting"}}
+	ctrl.connsMu.Unlock()
+	boundary := invocation.NewBoundary(armAuthority{rig})
 	valid := func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error {
 		rig.mu.Lock()
 		defer rig.mu.Unlock()
@@ -145,14 +179,14 @@ func newGraphArmRigOver(t testing.TB, host *hostWindowRealm) *graphArmRig {
 	admission := NewGraphHistoryAdmission(valid, graphTestRealm{host: host}, boundary, rig.settings, rig.ingest, logging.NewNop())
 	policy := rig.policy
 	if host != nil {
-		policy = historyWindowPolicy(admission)
-		rig.hub = newGraphHub(rig.history, admission, policy, rig.clock, nil)
+		policy = historyWindowPolicy(admission, access.WithLending(rig))
+		rig.hub = newGraphHub(rig.history, admission, policy, rig.clock, NewGraphLive(ctrl, boundary))
 	}
-	rig.queries = NewGraphQueryService(admission, rig.hub, policy)
+	rig.queries = NewGraphQueryService(admission, rig.hub, policy, nil)
 	// The delivery asks the arm what the controller's coordinator asks it (view_owner_hooks.go).
 	rig.delivery = viewdata.NewDelivery(func(owner string) { rig.arm.ResyncOwner(owner) }, func(owner string) { rig.arm.AnnounceOwner(owner) })
 	rig.delivery.SetWindows(rig.windows)
-	rig.arm = newGraphViewArm(rig.queries, rig.delivery, rig.ingest.watchFeed().windows, time.Now)
+	rig.arm = newGraphViewArm(rig.queries, rig.delivery, rig.ingest.watchFeed().windows, time.Now, viewdata.AfterFunc)
 	// What a test leaves open is closed with it, so that no worker of a view outlives the bubble of the test.
 	t.Cleanup(func() {
 		rig.mu.Lock()
@@ -168,13 +202,27 @@ func newGraphArmRigOver(t testing.TB, host *hostWindowRealm) *graphArmRig {
 	return rig
 }
 
+type armAuthority struct{ rig *graphArmRig }
+
+func (a armAuthority) Authorize(principal invocation.Principal, operation string, target invocation.Target) error {
+	return a.rig.authorize(principal, operation, target)
+}
+
+func (a armAuthority) CoversGraphPopulation(invocation.Principal, string, invocation.Target) bool {
+	a.rig.mu.Lock()
+	defer a.rig.mu.Unlock()
+	return a.rig.certifies
+}
+
 // authorize is the host's boundary for the arm: the readers that the test refuses are refused, and what a read of the hub does waits at its gate.
 func (r *graphArmRig) authorize(principal invocation.Principal, operation string, target invocation.Target) error {
 	r.mu.Lock()
-	refused := r.refused[principal.Owner()] || r.refusedOperations[operation] || target.Connection != "" && target.Connection == r.refusedConnection
+	refused := r.refused[principal.Owner()] || r.refusedOperations[operation] || target.Connection != "" && target.Connection == r.refusedConnection ||
+		r.refusedTo[[2]string{principal.Owner(), target.Connection}] || r.refusedObject != "" && strings.Contains(target.Object, r.refusedObject)
 	gate := r.holds[operation]
 	if !refused {
 		r.calls[operation]++
+		r.connectionCalls[[2]string{operation, target.Connection}]++
 	}
 	r.mu.Unlock()
 	if refused {
@@ -193,10 +241,24 @@ func (r *graphArmRig) reads(operation string) int {
 	return r.calls[operation]
 }
 
+// readsOf is how many reads of the hub of an operation the host admitted for a connection.
+func (r *graphArmRig) readsOf(operation, connection string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.connectionCalls[[2]string{operation, connection}]
+}
+
 // refuse makes the host refuse the owner, and allow it again.
 func (r *graphArmRig) refuse(owner string, refused bool) {
 	r.mu.Lock()
 	r.refused[owner] = refused
+	r.mu.Unlock()
+}
+
+// refuseConnectionTo makes the host refuse one window a connection and no other, as a policy that gives one window less than another does.
+func (r *graphArmRig) refuseConnectionTo(owner, connection string) {
+	r.mu.Lock()
+	r.refusedTo[[2]string{owner, connection}] = true
 	r.mu.Unlock()
 }
 
@@ -354,9 +416,9 @@ func (r *graphArmRig) linkPods() {
 	require.NoError(r.t, r.history.SetKeyLinkRules(r.t.Context(), r.ingest.ruleSet.rules()))
 	for _, connection := range []string{"busy", "quiet"} {
 		source := graphextract.KeySource{Plugin: "p1", Connection: connection, Type: "pods", Session: 1, Polled: false}
-		index.Follow(source)
+		index.Follow(source, nil)
 		index.Begin(source, "")
-		index.End(source, "", true, time.Unix(1, 0))
+		index.End(source, true, time.Unix(1, 0))
 		r.updateLinkedPod(connection, "linked")
 	}
 }
@@ -374,6 +436,10 @@ func (r *graphArmRig) updateLinkedPod(connection, revision string) {
 	population := graphhistory.Population{Environment: r.sink.named(connection), Type: "pods", Scope: ""}
 	require.NoError(r.t, r.history.Update(population, []graphhistory.Upsert{pod}, nil))
 	require.True(r.t, r.history.Drain(time.Minute))
+	// As the ingest does, the index is told the keys of what is listed, recorded or not.
+	r.ingest.linkIndex.index.Load().Update(
+		graphextract.KeySource{Plugin: "p1", Connection: connection, Type: "pods", Session: 1, Polled: false}, "",
+		[]graphextract.KeyMember{{Scope: "", Name: pod.Name, Incarnation: pod.Incarnation, Keys: []graphhistory.Key{key}}}, nil)
 }
 
 // addPod gives the connection another pod, and waits until the history has taken it and told the hub.

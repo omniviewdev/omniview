@@ -12,6 +12,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/resourceauthoring"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog/celtypes"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -60,7 +61,7 @@ func (c *controller) CompletePredicate(ctx context.Context, pluginID string, req
 		ctx,
 		"resource.CompletePredicate",
 		attribute.String("plugin_id", pluginID),
-		attribute.String("connection_id", request.Target.Route.Connection),
+		telemetryutil.ConnectionID(request.Target.Route.Connection),
 		attribute.String("resource_type", request.Target.Type),
 	)
 	defer end(&retErr)

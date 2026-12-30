@@ -53,7 +53,7 @@ func waitActionGraphSources(t *testing.T, rig *ingestRig, types ...string) {
 func actionGraphStart(rig *ingestRig, target resourcev2.ReadTarget, runID string) actions.RunStart {
 	return actions.RunStart{
 		RunID: runID, PluginID: "p1", ActorKind: "person", Started: rig.clock.Now(),
-		DescriptorDigest: strings.Repeat("a", 64), ParamsHash: strings.Repeat("b", 64),
+		DescriptorDigest: strings.Repeat("a", 64),
 		Request: resourcev2.ActionRequest{
 			Route: target.Route, Action: "drain",
 			Reference: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{
@@ -144,8 +144,8 @@ func (s graphActionCohortSink) EnsureEnvironment(ctx context.Context, spec graph
 
 func TestGraphActionRunUsesObservedEnvironmentAndExactAuthority(t *testing.T) {
 	rig := newIngestRig(t, resourcev2.QueryScope{})
-	catalogue := rig.provider.CatalogFunc
-	rig.provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	catalogue := rig.provider.currentCatalog()
+	rig.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog, err := catalogue(ctx, request)
 		if err != nil {
 			return catalog, err
@@ -155,7 +155,7 @@ func TestGraphActionRunUsesObservedEnvironmentAndExactAuthority(t *testing.T) {
 		servers.Type, servers.Environment = "servers", ingestTestEnvironment("uid-2")
 		catalog.Types = append(catalog.Types, workloads, servers)
 		return catalog, nil
-	}
+	})
 	rig.provider.set("r1", map[string][]resourcev2.RelationshipDescriptor{
 		"pods":      {ingestDeclared(resourcev2.RelRunsOn, "nodes", resourcev2.EdgeOutgoing, ingestFieldPath("spec.nodeName"))},
 		"workloads": {ingestDeclared(resourcev2.RelRunsOn, "servers", resourcev2.EdgeOutgoing, ingestFieldPath("spec.nodeName"))},

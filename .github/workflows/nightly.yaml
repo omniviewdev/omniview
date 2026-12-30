@@ -8,7 +8,6 @@ on:
 permissions:
   contents: write
   actions: read
-  id-token: write
   packages: read
 
 concurrency:
@@ -68,6 +67,32 @@ jobs:
             echo "No commits in the last 24 hours — skipping nightly build"
           fi
 
+  # Tells the update service that the build started. No job needs a report job, and none can fail the run.
+  report-building:
+    needs: check-changes
+    if: needs.check-changes.outputs.should_build == 'true'
+    runs-on: [omniview]
+    continue-on-error: true
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write # the update service checks with GitHub which run reports
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: build/updater
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Report the build
+        env:
+          UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
+          UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
+          CHANNEL: nightly
+          VERSION: ${{ needs.check-changes.outputs.nightly_version }}
+        run: node build/updater/report-build.mjs building
+
   build:
     needs: check-changes
     if: needs.check-changes.outputs.should_build == 'true'
@@ -80,6 +105,7 @@ jobs:
       state-dir: ~/.omniview-nightly
       inject-registry-key: false
       artifact-prefix: nightly-
+      mac-tests: true
 
   check-homebrew:
     needs: build
@@ -122,10 +148,38 @@ jobs:
           UPDATER_SIGNING_KEYS: ${{ secrets.UPDATER_SIGNING_KEYS }}
           UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
           UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           node build/updater/publish-to-update-service.mjs --channel nightly \
             --version "${{ needs.check-changes.outputs.nightly_version }}" --dir dist \
             --git-sha "$GITHUB_SHA" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+  report-end:
+    needs: [check-changes, build, check-homebrew, publish-updates]
+    if: always() && (needs.check-changes.result == 'failure' || needs.check-changes.outputs.should_build == 'true')
+    runs-on: [omniview]
+    continue-on-error: true
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: build/updater
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Report the end
+        env:
+          UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
+          UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
+          CHANNEL: nightly
+          VERSION: ${{ needs.check-changes.outputs.nightly_version }}
+          STATE: ${{ contains(needs.*.result, 'failure') && 'failed' || contains(needs.*.result, 'cancelled') && 'cancelled' || 'finished' }}
+          FAILED_JOB: ${{ needs.check-changes.result == 'failure' && 'resolve' || needs.build.result == 'failure' && 'build' || needs.check-homebrew.result == 'failure' && 'check' || needs.publish-updates.result == 'failure' && 'upload' || '' }}
+        run: node build/updater/report-build.mjs "$STATE" "$FAILED_JOB"
 
   # ─────────────────────────────────────────────────────────────────────────────
   # NPM — publish @omniviewdev/* nightly packages
@@ -133,6 +187,10 @@ jobs:
   publish-npm:
     needs: [check-changes, build, check-homebrew]
     if: needs.check-changes.outputs.should_build == 'true'
+    # npm knows this workflow as a trusted publisher and checks the identity of the run.
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/npm-publish.yml
     with:
       version: ${{ needs.check-changes.outputs.nightly_version }}
@@ -221,3 +279,76 @@ jobs:
           git diff --cached --quiet && echo "No changes to commit" && exit 0
           git commit -m "Update omniview-nightly to ${VERSION}"
           git push
+
+      # Said after the publication, so that a red Mac test opens the alarm without holding the nightly back.
+      - name: Fail if the tests on the Mac build failed
+        if: ${{ !cancelled() && needs.build.outputs.mac-tests == 'failure' }}
+        run: |
+          echo "::error::the tests that only run on a Mac failed: see the step 'Test what only a Mac runs' of the macOS build. The nightly is published."
+          exit 1
+
+  # ─────────────────────────────────────────────────────────────────────────────
+  # Race detector — the packages whose work is concurrent. Nothing needs this job: it never holds a publication back, and a
+  # red one turns the run red, which opens the alarm.
+  # ─────────────────────────────────────────────────────────────────────────────
+  race:
+    name: Go race detector
+    needs: check-changes
+    if: needs.check-changes.outputs.should_build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ghcr.io/omniviewdev/omniview-ci:ubuntu24-v1
+      options: --init
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The runner creates this mount as UID 1001; Git must see the same owner as the container user.
+      - name: Match checkout directory ownership to container user
+        run: chown "$(id -u):$(id -g)" "$PWD"
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup native pnpm for the dev server tests
+        uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
+        with:
+          version: 12.14.0
+          node-version-file: "false"
+          install: false
+
+      - uses: ./.github/actions/host-go
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Test with the race detector
+        run: |
+          modfile="$(task --silent host:prepare)"
+          go test -race -count=1 -timeout 30m -modfile="$modfile" ./backend/pkg/plugin/... ./internal/mcprelay ./internal/consent ./backend/pkg/actions
+
+      # The estate captures hold what the Kubernetes plugin declares. They are compared with the head of its branch: no commit of it is pinned.
+      # The AWS plugin's repository is private, so its half is checked from there.
+      - name: Check out the Kubernetes plugin at its head
+        if: ${{ !cancelled() }}
+        uses: actions/checkout@v4
+        with:
+          repository: omniviewdev/omniview-plugin-kubernetes
+          ref: feature/ui-next
+          path: .estate/kubernetes-plugin
+          persist-credentials: false
+
+      - name: Compare the estate captures with the Kubernetes plugin
+        if: ${{ !cancelled() }}
+        run: |
+          go run ./scripts/links/estate-eks-small -kubernetes-plugin "$PWD/.estate/kubernetes-plugin" -check
+          go run ./scripts/links/estate-eks-small -kubernetes-plugin "$PWD/.estate/kubernetes-plugin" -proof -check

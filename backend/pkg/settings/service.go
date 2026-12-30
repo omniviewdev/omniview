@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -101,7 +102,8 @@ type Diagnostic struct {
 	Message    string
 }
 type Plugins interface {
-	Snapshot(string) (pkgsettings.Category, error)
+	// Snapshot returns the plugin's pages in declared order; the first is its root page, "plugin".
+	Snapshot(string) ([]pkgsettings.Category, error)
 	ValidateSetting(string, string, any) (pkgsettings.ValidationResult, error)
 	CommitSettings(context.Context, string, map[string]any, pkgsettings.PersistFunc) (pkgsettings.CommitResult, error)
 	ReadConnection(pluginID, connection string) ConnectionResult
@@ -116,7 +118,9 @@ type Service struct {
 	baseline    map[string]any
 	diagnostics []Diagnostic
 	rejected    []string
-	mu          sync.RWMutex
+	// replaced are the rejected settings that were saved since.
+	replaced map[string]bool
+	mu       sync.RWMutex
 	// hostCommitMu preserves durable publication and live-effect order together.
 	// Apply and change handlers may read settings, but must not commit recursively.
 	hostCommitMu sync.Mutex
@@ -168,6 +172,7 @@ func Initialize(opts Options) (*Service, error) {
 	s.store = opts.Store
 	s.metadata = make(map[string]pkgsettings.Category)
 	s.baseline = make(map[string]any)
+	s.replaced = make(map[string]bool)
 	if opts.Store == nil {
 		s.diagnostics = append(s.diagnostics, Diagnostic{
 			CategoryID: "", SettingID: "",
@@ -247,7 +252,14 @@ func (s *Service) CategoryValues(id string) map[string]any {
 }
 func (s *Service) Diagnostics() []Diagnostic    { return append([]Diagnostic(nil), s.diagnostics...) }
 func (s *Service) RejectedSettingIDs() []string { return append([]string(nil), s.rejected...) }
-func (s *Service) AttachPlugins(p Plugins)      { s.mu.Lock(); s.plugins = p; s.mu.Unlock() }
+
+// Unread reports whether the saved value of one of the settings could not be read and still stands: its default is in effect, and is not what the person has.
+func (s *Service) Unread(ids ...string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.store == nil || slices.ContainsFunc(ids, func(id string) bool { return slices.Contains(s.rejected, id) && !s.replaced[id] })
+}
+func (s *Service) AttachPlugins(p Plugins) { s.mu.Lock(); s.plugins = p; s.mu.Unlock() }
 func (s *Service) SetApplyHandler(fn func(string, map[string]any) error) {
 	s.mu.Lock()
 	s.apply = fn
@@ -296,11 +308,13 @@ func (s *Service) GetSnapshot(scope Scope) (Snapshot, error) {
 		if p == nil {
 			return result, errors.New("plugin settings unavailable")
 		}
-		cat, err := p.Snapshot(scope.PluginID)
+		pages, err := p.Snapshot(scope.PluginID)
 		if err != nil {
 			return result, err
 		}
-		result.Categories[pluginScopeKind] = cat
+		for _, page := range pages {
+			result.Categories[page.ID] = page
+		}
 		return result, nil
 	}
 	for catID, cat := range s.provider.ListSettings() {
@@ -308,7 +322,22 @@ func (s *Service) GetSnapshot(scope Scope) (Snapshot, error) {
 		cat.Label = meta.Label
 		cat.Description = meta.Description
 		cat.Icon = meta.Icon
+		cat.Parent = meta.Parent
+		cat.Order = meta.Order
+		cat.Keywords = slices.Clone(meta.Keywords)
+		cat.Groups = cloneGroups(meta.Groups)
+		cat.Page = meta.Page
+		cat.PageOnly = meta.PageOnly
+		secret := func(id string) bool {
+			setting, known := cat.Settings[id]
+			return !known || setting.Sensitive || setting.Type == pkgsettings.Password
+		}
+		for i := range cat.Groups {
+			cat.Groups[i].VisibleWhen = WithoutSecretConditions(cat.Groups[i].VisibleWhen, secret)
+		}
 		for id, setting := range cat.Settings {
+			setting.VisibleWhen = WithoutSecretConditions(setting.VisibleWhen, secret)
+			setting.EnabledWhen = WithoutSecretConditions(setting.EnabledWhen, secret)
 			baseline, ok := s.baseline[catID+"."+id]
 			setting.PendingRestart = ok && !reflect.DeepEqual(baseline, setting.Value)
 			if setting.Sensitive || setting.Type == pkgsettings.Password {
@@ -321,6 +350,7 @@ func (s *Service) GetSnapshot(scope Scope) (Snapshot, error) {
 				setting.Default = nil
 				setting.Options = nil
 				setting.FileSelection = nil
+				setting.Placeholder = ""
 			}
 			cat.Settings[id] = setting
 		}
@@ -390,6 +420,13 @@ func (s *Service) Commit(scope Scope, values map[string]any) (CommitResult, erro
 	}
 	result.Applied = committed.Applied
 	result.Uncertain = committed.Uncertain
+	if scope.Kind == hostScopeKind && committed.Committed {
+		s.mu.Lock()
+		for id := range values {
+			s.replaced[id] = true
+		}
+		s.mu.Unlock()
+	}
 	if scope.Kind == hostScopeKind && committed.Committed && apply != nil {
 		if !s.applyHostChanges(categories, apply) {
 			result.Applied = false
@@ -426,6 +463,23 @@ func commitCategories(scope Scope, values map[string]any) []string {
 	}
 	sort.Strings(categories)
 	return categories
+}
+
+// refusal is why a commit of the host's settings would be refused as it stands, or nil: a setting that is not one, a
+// value it does not take, or what a guard says. It writes nothing.
+func (s *Service) refusal(values map[string]any) error {
+	for id, value := range values {
+		setting, err := s.provider.GetSetting(id)
+		if err != nil {
+			return &CommitError{Validation: true, cause: err}
+		}
+		if result := setting.Validation(value); !result.Valid {
+			return &CommitError{Validation: true, cause: errors.New(result.Message)}
+		}
+	}
+	s.hostCommitMu.Lock()
+	defer s.hostCommitMu.Unlock()
+	return s.guard(values)
 }
 
 // guard runs the guard of every proposed host setting that has one, in commit id order.
@@ -475,4 +529,11 @@ func holdsValue(setting pkgsettings.Setting) bool {
 		return v.Len() > 0
 	}
 	return true
+}
+
+func cloneGroups(groups []pkgsettings.Group) []pkgsettings.Group {
+	if groups == nil {
+		return nil
+	}
+	return pkgsettings.Category{Groups: groups}.Clone().Groups
 }

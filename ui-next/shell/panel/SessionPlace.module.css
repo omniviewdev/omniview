@@ -1,0 +1,214 @@
+/* Whose session it is (./SessionPlace.tsx). Two lines in a row of 36 px: the name with its plate, and what the session is of. */
+@layer ov.shell {
+  .place {
+    position: relative;
+    display: flex;
+    flex: 0 1 392px;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: min-content;
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+  }
+
+  /* A place that has no tile: a glyph in the room of one. */
+  .home {
+    display: grid;
+    flex: 0 0 24px;
+    place-items: center;
+    block-size: 24px;
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+    box-sizing: border-box;
+    color: var(--ov-icon);
+  }
+
+  /* As wide as the name and its plate, which are never cut: what the session is of takes no room of its own and is cut to theirs. */
+  .words {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+    justify-content: center;
+  }
+
+  .name {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-6);
+    color: var(--ov-fg);
+  }
+
+  .name b {
+    font-weight: 600;
+  }
+
+  .text,
+  .object {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .object {
+    inline-size: 0;
+    min-inline-size: 100%;
+    color: var(--ov-fg-muted);
+  }
+
+  /* The place of the warning is always there: it comes and goes with the page, and the tools after it stay. */
+  .other {
+    display: flex;
+    flex: 0 0 120px;
+    align-items: center;
+    gap: var(--ov-spacing-6);
+    inline-size: 120px;
+    color: var(--ov-warning-fg);
+  }
+
+  .otherWords {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-inline-size: 0;
+    font-weight: 600;
+  }
+
+  /* Less room: the warning is its glyph, whose tip has the words, which are read out as before. */
+  :is(
+      [data-ov-room='tight'],
+      [data-ov-room='glyph'],
+      [data-ov-room='least'],
+      [data-ov-room='last'],
+      [data-ov-room='bare']
+    )
+    .other {
+    flex: 0 0 16px;
+    inline-size: 16px;
+  }
+
+  :is(
+      [data-ov-room='tight'],
+      [data-ov-room='glyph'],
+      [data-ov-room='least'],
+      [data-ov-room='last'],
+      [data-ov-room='bare']
+    )
+    .otherWords {
+    position: absolute;
+    inline-size: 1px;
+    min-inline-size: 0;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  /* The least: the name over its plate, and nothing of what the session is of. Only here a name may be cut, one that is longer than the row; its tip has it whole. */
+  :is([data-ov-room='least'], [data-ov-room='last'], [data-ov-room='bare'])
+    .place
+    > :not(.words, .other) {
+    display: none;
+  }
+
+  :is([data-ov-room='least'], [data-ov-room='last'], [data-ov-room='bare']) .name {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+
+  :is([data-ov-room='least'], [data-ov-room='last'], [data-ov-room='bare'])
+    .name
+    > [data-shell-part='plate'] {
+    margin-block-start: var(--ov-spacing-2);
+  }
+
+  /* As much of the name as there is room for, and never less than its beginning, a short one whole, and its plate. */
+  :is([data-ov-room='least'], [data-ov-room='last'], [data-ov-room='bare']) .place {
+    --_begins: 82px;
+    --_most: 168px;
+
+    flex: 0 1 auto;
+    max-inline-size: calc(var(--_most) * var(--ov-text-scale));
+  }
+
+  [data-ov-room='least'] .place {
+    --_begins: 136px;
+    --_most: 240px;
+  }
+
+  :is([data-ov-room='least'], [data-ov-room='last'], [data-ov-room='bare']) .words {
+    flex: 0 1 auto;
+  }
+
+  /* A word longer than PRODUCTION is cut before the name goes; its tip has it whole. */
+  :is([data-ov-room='last'], [data-ov-room='bare']) .name > [data-shell-part='plate'] {
+    max-inline-size: calc(var(--_begins) * var(--ov-text-scale));
+  }
+
+  /* The name takes no width of its own: it is drawn as wide as there is room. Two copies of it that nobody sees or hears say what that may be, in the letters that it has: the first at the least, and the second, which may break anywhere, at the most. */
+  :is([data-ov-room='least'], [data-ov-room='last'], [data-ov-room='bare']) .text {
+    inline-size: 0;
+    min-inline-size: 100%;
+  }
+
+  :is([data-ov-room='least'], [data-ov-room='last'], [data-ov-room='bare']) .name::before,
+  :is([data-ov-room='least'], [data-ov-room='last'], [data-ov-room='bare']) .name::after {
+    block-size: 0;
+    overflow: hidden;
+    font-weight: 600;
+    content: attr(data-name);
+    visibility: hidden;
+  }
+
+  :is([data-ov-room='least'], [data-ov-room='last'], [data-ov-room='bare']) .name::before {
+    max-inline-size: calc(var(--_begins) * var(--ov-text-scale));
+  }
+
+  :is([data-ov-room='least'], [data-ov-room='last'], [data-ov-room='bare']) .name::after {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  :is([data-ov-room='least'], [data-ov-room='last'], [data-ov-room='bare'])
+    .name:has([data-shell-part='plate'])
+    + .object {
+    position: absolute;
+    inline-size: 1px;
+    min-inline-size: 0;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  :is([data-ov-room='least'], [data-ov-room='last'], [data-ov-room='bare']) .other:empty {
+    display: none;
+  }
+
+  /* No room for the warning: it is in the tip of the place and in the ground of the row, and read out. */
+  :is([data-page-unsaid], [data-ov-room='bare'] .place) .other {
+    position: absolute;
+    inline-size: 1px;
+    min-inline-size: 0;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  /* Less room than the name needs: its picture stands for it, and the tip has it. */
+  .place[data-place-tile] > :not(.words, .other) {
+    display: grid;
+  }
+
+  .place[data-place-tile] .words {
+    position: absolute;
+    inline-size: 1px;
+    min-inline-size: 0;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  /* The search that was opened has the row. */
+  [data-ov-seeking] > .place {
+    display: none;
+  }
+}

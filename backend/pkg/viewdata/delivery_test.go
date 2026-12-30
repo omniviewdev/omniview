@@ -530,6 +530,54 @@ func TestAPageIsSentNoDataAndReadsItsOwnEventsByAskingForThem(t *testing.T) {
 	require.Empty(t, d.pageBatch("an owner that holds nothing", "view-2", "initial"))
 }
 
+func TestDeliveryFirstRowWaitsForCompletionOrFallback(t *testing.T) {
+	for _, sink := range []string{"page", "native", "interrupted"} {
+		t.Run(sink, func(t *testing.T) {
+			d := newDeliveryUnderTest()
+			window := newDeliveredWindow()
+			if sink == "page" {
+				d.windows.reach("owner", &deliveredPage{deliveredWindow: window})
+			} else {
+				d.windows.reach("owner", window)
+			}
+			v := &fakeView{id: "v", owner: "owner", cursors: Cursors{Current: "initial"}, admitter: &fakeAdmitter{d: d, allow: true}}
+			d.views[v.id] = v
+			d.Add(Item{View: v, Event: viewEventOf("v", "snapshot", "1"), Bytes: 10, AwaitImmediate: true})
+			require.Empty(t, window.told())
+			if sink == "interrupted" {
+				d.clock.advance(16 * time.Millisecond)
+				require.Equal(t, [][]string{{"v/snapshot/1"}}, window.told())
+				return
+			}
+			d.Add(Item{View: v, Event: viewEventOf("v", "snapshotEnd", "2"), Bytes: 10, Immediate: true})
+			want := []string{"v/snapshot/1", "v/snapshotEnd/2"}
+			if sink == "page" {
+				require.Len(t, window.told(), 1)
+				require.Equal(t, want, eventsOf(d.pageBatch("owner", "v", "initial").Events))
+			} else {
+				require.Equal(t, [][]string{want}, window.told())
+			}
+			d.clock.advance(d.interval)
+			require.Len(t, window.told(), 1)
+		})
+	}
+}
+
+func TestFirstSnapshotCompletionAdvancesPendingPageNotice(t *testing.T) {
+	d := newDeliveryUnderTest()
+	page := &deliveredPage{deliveredWindow: newDeliveredWindow()}
+	d.windows.reach("owner", page)
+	d.add("owner", viewEventOf("v", "snapshot", "1"), 10, noCharge)
+	d.notify(page, false) // An ordinary notice is already scheduled.
+	d.Add(Item{View: d.views["v"], Event: viewEventOf("v", "snapshotEnd", "2"), Bytes: 10, Immediate: true})
+	require.Len(t, page.told(), 1)
+	d.clock.advance(16 * time.Millisecond)
+	require.Len(t, page.told(), 2)
+	require.Equal(t, []string{"v/snapshot/1", "v/snapshotEnd/2"}, eventsOf(d.pageBatch("owner", "v", "initial").Events))
+	d.clock.advance(d.interval)
+	require.Len(t, page.told(), 2, "the original timer must not fire again")
+}
+
 func TestPagesAreToldThatEventsAreHeldByOneBareEventAtMostOnceInAnInterval(t *testing.T) {
 	d := newDeliveryUnderTest()
 	first, second := &deliveredPage{deliveredWindow: newDeliveredWindow()}, &deliveredPage{deliveredWindow: newDeliveredWindow()}

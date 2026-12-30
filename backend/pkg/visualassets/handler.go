@@ -1,8 +1,8 @@
 package visualassets
 
 import (
+	"bytes"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 )
@@ -26,7 +26,11 @@ func (d *Disk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name, _ := strings.CutPrefix(r.URL.Path, URLPrefix)
-	id, ok := strings.CutSuffix(name, ".png")
+	id, side, sized := sizedName(name)
+	ok := sized
+	if !sized {
+		id, ok = strings.CutSuffix(name, ".png")
+	}
 	if !ok || !ValidID(id) {
 		http.NotFound(w, r)
 		return
@@ -35,16 +39,21 @@ func (d *Disk) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	file, err := os.Open(d.path(id))
-	if err != nil {
+	var data []byte
+	var whole bool
+	if sized {
+		data, whole = d.readSized(id, side)
+	} else {
+		data, whole = d.read(id)
+	}
+	if !whole {
 		http.NotFound(w, r)
 		return
 	}
-	defer file.Close()
 	header := w.Header()
 	header.Set("Content-Type", "image/png")
 	header.Set("X-Content-Type-Options", "nosniff")
 	header.Set("Cache-Control", "public, max-age=31536000, immutable")
-	header.Set("ETag", `"`+id+`"`)
-	http.ServeContent(w, r, "", time.Time{}, file)
+	header.Set("ETag", `"`+strings.TrimSuffix(name, ".png")+`"`)
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
 }

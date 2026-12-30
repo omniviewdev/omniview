@@ -21,6 +21,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
+	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/devdiag"
 	"github.com/omniviewdev/omniview/internal/devsdk"
@@ -164,7 +165,7 @@ func (gw *goWatcherProcess) startWatching() error {
 
 	// Watch the plugin root directory for go.mod/go.sum changes.
 	if addErr := watcher.Add(gw.devPath); addErr != nil {
-		gw.logger.Warnw(context.Background(), "failed to watch plugin root", "path", gw.devPath, "error", addErr)
+		telemetryutil.LogError(context.Background(), gw.logger, logging.LevelWarn, "failed to watch plugin root", addErr, "path", gw.devPath)
 	} else {
 		watchCount++
 	}
@@ -208,7 +209,7 @@ func (gw *goWatcherProcess) watchDirsFunc(watcher *fsnotify.Watcher, watchCount 
 				return filepath.SkipDir
 			}
 			if addErr := watcher.Add(path); addErr != nil {
-				gw.logger.Warnw(context.Background(), "failed to watch directory", "path", path, "error", addErr)
+				telemetryutil.LogError(context.Background(), gw.logger, logging.LevelWarn, "failed to watch directory", addErr, "path", path)
 			} else {
 				*watchCount++
 			}
@@ -281,7 +282,7 @@ func (gw *goWatcherProcess) watchWorkspaceModules(watcher *fsnotify.Watcher, wat
 // starts. Failures are logged and reflected in the status; the watcher still
 // starts so the user can fix the code and rebuild.
 func (gw *goWatcherProcess) initialBuild() {
-	_ = gw.buildAndReload(true, "")
+	_ = gw.buildAndReload(true, "", nil)
 }
 
 // beginActivity serializes admission with Stop sealing the publisher set.
@@ -366,7 +367,7 @@ func (gw *goWatcherProcess) eventLoop() {
 			if !ok {
 				return
 			}
-			gw.logger.Errorw(context.Background(), "fsnotify error", "error", err)
+			telemetryutil.LogError(context.Background(), gw.logger, logging.LevelError, "fsnotify error", err)
 			gw.appendLog(newLogEntry(logSourceGoWatch, logLevelError, fmt.Sprintf("Watcher error: %v", err)))
 
 		case event, ok := <-gw.watcher.Events:
@@ -398,7 +399,7 @@ func (gw *goWatcherProcess) debounceRebuild(mu *sync.Mutex, timers map[string]*t
 	t, exists := timers[name]
 	if !exists {
 		t = time.AfterFunc(math.MaxInt64, func() {
-			gw.handleRebuild(name)
+			_ = gw.handleRebuild(name, nil) // The build records and reports its own failure.
 			mu.Lock()
 			delete(timers, name)
 			mu.Unlock()
@@ -411,11 +412,11 @@ func (gw *goWatcherProcess) debounceRebuild(mu *sync.Mutex, timers map[string]*t
 }
 
 // handleRebuild compiles and publishes a private profile artifact, then reloads.
-func (gw *goWatcherProcess) handleRebuild(changedFile string) error {
-	return gw.buildAndReload(false, changedFile)
+func (gw *goWatcherProcess) handleRebuild(changedFile string, gate func() (func(), error)) error {
+	return gw.buildAndReload(false, changedFile, gate)
 }
 
-func (gw *goWatcherProcess) buildAndReload(initial bool, changedFile string) error {
+func (gw *goWatcherProcess) buildAndReload(initial bool, changedFile string, gate func() (func(), error)) error {
 	// Serialize the complete build/reload/result operation before admission.
 	// Queued requests must not join the publisher set while a reloader can Stop.
 	gw.buildMu.Lock()
@@ -426,6 +427,18 @@ func (gw *goWatcherProcess) buildAndReload(initial bool, changedFile string) err
 	}
 	if err := gw.ctx.Err(); err != nil {
 		return err
+	}
+
+	if gate != nil {
+		release, err := gate()
+		if err != nil {
+			return err
+		}
+		defer release()
+		// The watcher may have been stopped while the gate waited.
+		if err = gw.ctx.Err(); err != nil {
+			return err
+		}
 	}
 
 	// The mutable producer, including staging cleanup, has retired. Reload may

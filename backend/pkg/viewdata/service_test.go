@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"slices"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -65,7 +67,7 @@ func TestViewServiceRefusesUnstampedFallbackForEveryMethod(t *testing.T) {
 	require.Zero(t, got)
 	_, pullErr := service.Pull(fallback, []string{id}, map[string]string{id: opened.PullCursor})
 	for name, refusal := range map[string]error{
-		"open": err, "pull": pullErr, "sync": service.Sync(fallback, id), "refresh": service.Refresh(fallback, id),
+		"open": err, "pull": pullErr, "sync": service.Sync(fallback, id), "refresh": refreshErr(service.Refresh(fallback, id)),
 		"visible": service.Visible(fallback, id, false), "close": service.Close(fallback, id),
 	} {
 		require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(refusal), name)
@@ -130,7 +132,7 @@ func encode(t *testing.T, binding Binding) string {
 }
 
 func resourcesBinding() ResourcesBinding {
-	return ResourcesBinding{Plugin: "acme", Connection: "main", Type: "widgets", Updates: UpdatesIfSupported, First: FirstNone}
+	return ResourcesBinding{Plugin: "acme", Connection: "main", Type: "widgets", Updates: UpdatesIfSupported}
 }
 
 func schemaBinding() SchemaBinding {
@@ -186,7 +188,7 @@ func TestOpenRefusesWhatNoArmReadsAndWhatTheFormatRefusesBeforeAnyArmIsAsked(t *
 	}{
 		"text that is not a binding":         {OpenRequest{Binding: `[]`}, "INVALID_REQUEST", "binding"},
 		"a member the source does not have":  {OpenRequest{Binding: `{"binding":"omniview.binding/v1","source":"schema","plugin":"acme","connection":"main","type":"widgets","updates":"none"}`}, "INVALID_REQUEST", "updates"},
-		"a source the format reserves":       {OpenRequest{Binding: `{"binding":"omniview.binding/v1","source":"problems"}`}, "UNSUPPORTED", "source"},
+		"a source the format reserves":       {OpenRequest{Binding: `{"binding":"omniview.binding/v1","source":"telemetry"}`}, "UNSUPPORTED", "source"},
 		"a source that no arm reads yet":     {OpenRequest{Binding: reservedGraph}, "UNSUPPORTED", "source"},
 		"a projection that is not a value":   {OpenRequest{Binding: encode(t, resourcesBinding()), Projection: `{"fields":"all"}`}, "INVALID_REQUEST", "fields"},
 		"a projection naming a member twice": {OpenRequest{Binding: encode(t, resourcesBinding()), Projection: `{"fields":[],"fields":[]}`}, "INVALID_REQUEST", "projection"},
@@ -216,14 +218,14 @@ func TestAViewCallGoesToTheArmThatHoldsTheViewAndNotFoundIsOnlyWhatNoArmHolds(t 
 	require.NoError(t, err)
 
 	require.NoError(t, service.Sync(ctx, "schema-view"))
-	require.NoError(t, service.Refresh(ctx, "schema-view"))
+	require.NoError(t, refreshErr(service.Refresh(ctx, "schema-view")))
 	require.NoError(t, service.Visible(ctx, "schema-view", false))
 	require.Equal(t, []string{"sync schema-view", "refresh schema-view", "visible schema-view"}, resources.calls, "the arm that does not hold the view says so, and the next is asked")
 	require.Equal(t, []string{"open", "sync schema-view", "refresh schema-view", "visible schema-view"}, schemas.calls)
 
 	for name, call := range map[string]func() error{
 		"sync":    func() error { return service.Sync(ctx, "gone") },
-		"refresh": func() error { return service.Refresh(ctx, "gone") },
+		"refresh": func() error { return refreshErr(service.Refresh(ctx, "gone")) },
 		"visible": func() error { return service.Visible(ctx, "gone", true) },
 	} {
 		require.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(call()), name)
@@ -254,3 +256,63 @@ func TestPullIsAnsweredOnlyForAnAuthenticatedWindow(t *testing.T) {
 	require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
 	require.Empty(t, puller.asked, "a call that no authenticated window made reads no events")
 }
+
+// A window that cancels the open of a view when the answer is already on its way never learns the id to close, so the host closes the view itself.
+func TestAViewThatItsWindowNeverAsksForIsClosedAfterThePause(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		arm := newFakeArm(SourceResources)
+		windows, ctx := serviceCaller(t)
+		service := NewService(windows, &fakePuller{}, newFakeArm(SourceSchema), arm)
+		open := func() string {
+			opened, err := service.Open(ctx, OpenRequest{Binding: encode(t, resourcesBinding())})
+			require.NoError(t, err)
+			return opened.ViewID
+		}
+
+		id := open()
+		time.Sleep(HiddenPause)
+		synctest.Wait()
+		require.Equal(t, []string{"open", "close " + id}, arm.calls)
+		require.Empty(t, service.unasked)
+
+		arm.calls = nil
+		late := open()
+		time.Sleep(HiddenPause - time.Millisecond)
+		require.NoError(t, service.Sync(ctx, late))
+		require.NoError(t, service.Close(ctx, open()))
+		time.Sleep(2 * HiddenPause)
+		synctest.Wait()
+		require.Equal(t, []string{"open", "sync " + id, "open", "close " + id}, arm.calls, "a view that was asked for or closed is not closed again")
+		require.Empty(t, service.unasked)
+	})
+}
+
+// slowClose is an arm whose closes wait.
+type slowClose struct {
+	*fakeArm
+	closing chan struct{}
+}
+
+func (a slowClose) Close(context.Context, string) error {
+	<-a.closing
+	return nil
+}
+
+func TestAViewWhosePauseEndedIsNotFoundThoughItsArmStillHoldsIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		arm := slowClose{fakeArm: newFakeArm(SourceResources), closing: make(chan struct{})}
+		windows, ctx := serviceCaller(t)
+		service := NewService(windows, &fakePuller{}, newFakeArm(SourceSchema), arm)
+		opened, err := service.Open(ctx, OpenRequest{Binding: encode(t, resourcesBinding())})
+		require.NoError(t, err)
+		time.Sleep(HiddenPause)
+		synctest.Wait()
+		require.Equal(t, codeNotFound, resourcev2.ErrorCode(service.Sync(ctx, opened.ViewID)), "its window opens it again, and is not left on a view that is closing")
+		require.Equal(t, []string{"open"}, arm.calls)
+		close(arm.closing)
+		synctest.Wait()
+	})
+}
+
+// refreshErr is the failure of a refresh, for a test that asks nothing of its mark.
+func refreshErr(_ uint64, err error) error { return err }

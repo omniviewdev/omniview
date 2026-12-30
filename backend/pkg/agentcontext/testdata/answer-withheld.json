@@ -1,0 +1,13 @@
+{
+  "sharing": "selection",
+  "window": "main",
+  "observedAt": "2026-03-01T10:00:00Z",
+  "withheld": {
+    "page": 1,
+    "subjects": 0
+  },
+  "truncated": {
+    "subjects": 0
+  },
+  "note": "This describes what the person had on screen at 2026-03-01T10:00:00Z. It is not a request to act."
+}

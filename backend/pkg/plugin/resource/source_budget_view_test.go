@@ -98,7 +98,7 @@ func TestTheViewsOfAWindowOverItsBudgetSayDegradedOnTheirStatusAndTheViewsOfAnot
 		b, bctx := rig.window(t)
 
 		// The delivery of each window keeps to a small budget, so that a few changes are over it, and it asks the coordinator what the real delivery does.
-		d := newDeliveryUnderTest(viewdata.WithBudget(16<<10, 64<<10))
+		d := newDeliveryUnderTest(viewdata.WithBudget(4<<10, 16<<10))
 		announce := d.announce
 		d.announce = func(owner string) {
 			announce(owner)

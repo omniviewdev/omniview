@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { CONTEXT_LIMITS, connectionGroup, NO_CONTEXT, normaliseContext, sameContext } from './context';
+import {
+  CONTEXT_LIMITS,
+  connectionGroup,
+  NO_CONTEXT,
+  normaliseContext,
+  sameContext,
+} from './context';
 import { faceOf, savedFace } from './face';
 import { restoreTabs } from './persist';
 import { boot, doneId, stackPage, tabOf } from './testing';
@@ -18,45 +24,104 @@ const FULL: TabContext = {
 
 describe('normaliseContext', () => {
   it('keeps the three members it knows, trimmed, frozen and in one order, and nothing else', () => {
-    const context = normaliseContext({ resource: { name: ' orders-api ', kind: ' Worker ', extra: 1 }, extra: 'leaks', connection: { visual: 'conn:acme/n', name: ' north ', id: ' n ' }, plugin: { icon: { tone: 'blue', glyph: ' box ' }, name: ' Acme ', id: ' acme ' } });
-    expect(context).toEqual({ plugin: { id: 'acme', name: 'Acme', icon: { glyph: 'box', tone: 'blue' } }, connection: { id: 'n', name: 'north', visual: 'conn:acme/n' }, resource: { kind: 'Worker', name: 'orders-api' } });
+    const context = normaliseContext({
+      resource: { name: ' orders-api ', kind: ' Worker ', extra: 1 },
+      extra: 'leaks',
+      connection: { visual: 'conn:acme/n', name: ' north ', id: ' n ' },
+      plugin: { icon: { tone: 'blue', glyph: ' box ' }, name: ' Acme ', id: ' acme ' },
+    });
+    expect(context).toEqual({
+      plugin: { id: 'acme', name: 'Acme', icon: { glyph: 'box', tone: 'blue' } },
+      connection: { id: 'n', name: 'north', visual: 'conn:acme/n' },
+      resource: { kind: 'Worker', name: 'orders-api' },
+    });
     expect(Object.keys(context ?? {})).toEqual(['plugin', 'connection', 'resource']);
     expect(Object.keys(context?.plugin ?? {})).toEqual(['id', 'name', 'icon']);
-    expect(Object.isFrozen(context) && Object.isFrozen(context?.plugin) && Object.isFrozen(context?.plugin?.icon) && Object.isFrozen(context?.connection) && Object.isFrozen(context?.resource)).toBe(true);
+    expect(
+      Object.isFrozen(context) &&
+        Object.isFrozen(context?.plugin) &&
+        Object.isFrozen(context?.plugin?.icon) &&
+        Object.isFrozen(context?.connection) &&
+        Object.isFrozen(context?.resource),
+    ).toBe(true);
   });
 
   it('is nothing for what is not an object and for a context that holds nothing', () => {
-    for (const input of [undefined, null, 'acme', 4, [FULL], {}, { plugin: 'acme' }, { plugin: { name: 'Acme' } }, { connection: { name: 'north' } }, { resource: { kind: ' ', name: 3 } }]) {
+    for (const input of [
+      undefined,
+      null,
+      'acme',
+      4,
+      [FULL],
+      {},
+      { plugin: 'acme' },
+      { plugin: { name: 'Acme' } },
+      { connection: { name: 'north' } },
+      { resource: { kind: ' ', name: 3 } },
+    ]) {
       expect(normaliseContext(input)).toBeUndefined();
     }
   });
 
   it('needs an id for a plugin and a connection, and a kind or a name for a resource', () => {
-    expect(normaliseContext({ plugin: { id: 'acme' } })).toEqual({ plugin: { id: 'acme', name: '' } });
-    expect(normaliseContext({ connection: { id: 'n' } })).toEqual({ connection: { id: 'n', name: '' } });
-    expect(normaliseContext({ resource: { kind: 'Worker' } })).toEqual({ resource: { kind: 'Worker', name: '' } });
-    expect(normaliseContext({ resource: { name: 'orders-api' } })).toEqual({ resource: { kind: '', name: 'orders-api' } });
+    expect(normaliseContext({ plugin: { id: 'acme' } })).toEqual({
+      plugin: { id: 'acme', name: '' },
+    });
+    expect(normaliseContext({ connection: { id: 'n' } })).toEqual({
+      connection: { id: 'n', name: '' },
+    });
+    expect(normaliseContext({ resource: { kind: 'Worker' } })).toEqual({
+      resource: { kind: 'Worker', name: '' },
+    });
+    expect(normaliseContext({ resource: { name: 'orders-api' } })).toEqual({
+      resource: { kind: '', name: 'orders-api' },
+    });
   });
 
   it('drops a member that is not valid and keeps the others', () => {
-    expect(normaliseContext({ plugin: { id: 'a\nb', name: 'Acme' }, connection: { id: 'n', name: 'north' } })).toEqual({ connection: { id: 'n', name: 'north' } });
-    expect(normaliseContext({ plugin: { id: 'acme', icon: { glyph: 'a\nb', tone: 'blue' } } })).toEqual({ plugin: { id: 'acme', name: '' } });
-    expect(normaliseContext({ plugin: { id: 'acme', icon: { glyph: 'box', tone: 'mauve' } } })).toEqual({ plugin: { id: 'acme', name: '', icon: { glyph: 'box' } } });
-    expect(normaliseContext({ plugin: { id: 'acme', icon: { glyph: 'box', brand: 'postgresql' } } })).toEqual({ plugin: { id: 'acme', name: '', icon: { glyph: 'box', brand: 'postgresql' } } });
-    expect(normaliseContext({ plugin: { id: 'acme', icon: { glyph: 'box', brand: 7 } } })).toEqual({ plugin: { id: 'acme', name: '', icon: { glyph: 'box' } } });
-    expect(normaliseContext({ connection: { id: 'n', name: 'no\u0000rth', visual: 'conn:a\nb' } })).toEqual({ connection: { id: 'n', name: '' } });
-    expect(normaliseContext({ connection: { id: 'n', visual: 7 } })).toEqual({ connection: { id: 'n', name: '' } });
+    expect(
+      normaliseContext({
+        plugin: { id: 'a\nb', name: 'Acme' },
+        connection: { id: 'n', name: 'north' },
+      }),
+    ).toEqual({ connection: { id: 'n', name: 'north' } });
+    expect(
+      normaliseContext({ plugin: { id: 'acme', icon: { glyph: 'a\nb', tone: 'blue' } } }),
+    ).toEqual({ plugin: { id: 'acme', name: '' } });
+    expect(
+      normaliseContext({ plugin: { id: 'acme', icon: { glyph: 'box', tone: 'mauve' } } }),
+    ).toEqual({ plugin: { id: 'acme', name: '', icon: { glyph: 'box' } } });
+    expect(
+      normaliseContext({ plugin: { id: 'acme', icon: { glyph: 'box', brand: 'postgresql' } } }),
+    ).toEqual({ plugin: { id: 'acme', name: '', icon: { glyph: 'box', brand: 'postgresql' } } });
+    expect(normaliseContext({ plugin: { id: 'acme', icon: { glyph: 'box', brand: 7 } } })).toEqual({
+      plugin: { id: 'acme', name: '', icon: { glyph: 'box' } },
+    });
+    expect(
+      normaliseContext({ connection: { id: 'n', name: 'no\u0000rth', visual: 'conn:a\nb' } }),
+    ).toEqual({ connection: { id: 'n', name: '' } });
+    expect(normaliseContext({ connection: { id: 'n', visual: 7 } })).toEqual({
+      connection: { id: 'n', name: '' },
+    });
   });
 
   it('cuts a name at its bound with an ellipsis, and drops an id that is over its own', () => {
-    const name = normaliseContext({ resource: { kind: 'k'.repeat(300), name: 'n'.repeat(CONTEXT_LIMITS.name) } })?.resource;
+    const name = normaliseContext({
+      resource: { kind: 'k'.repeat(300), name: 'n'.repeat(CONTEXT_LIMITS.name) },
+    })?.resource;
     expect(name?.name).toBe('n'.repeat(CONTEXT_LIMITS.name));
     expect(name?.kind).toHaveLength(CONTEXT_LIMITS.name);
     expect(name?.kind.endsWith('…')).toBe(true);
     // An id is held to 2 KiB of UTF-8, not 2,048 characters: wide characters are over it with far fewer.
-    expect(normaliseContext({ connection: { id: 'x'.repeat(CONTEXT_LIMITS.id) } })?.connection?.id).toHaveLength(CONTEXT_LIMITS.id);
-    expect(normaliseContext({ connection: { id: 'x'.repeat(CONTEXT_LIMITS.id + 1) } })).toBeUndefined();
-    expect(normaliseContext({ connection: { id: '日'.repeat(682) } })?.connection?.id).toBeDefined();
+    expect(
+      normaliseContext({ connection: { id: 'x'.repeat(CONTEXT_LIMITS.id) } })?.connection?.id,
+    ).toHaveLength(CONTEXT_LIMITS.id);
+    expect(
+      normaliseContext({ connection: { id: 'x'.repeat(CONTEXT_LIMITS.id + 1) } }),
+    ).toBeUndefined();
+    expect(
+      normaliseContext({ connection: { id: '日'.repeat(682) } })?.connection?.id,
+    ).toBeDefined();
     expect(normaliseContext({ connection: { id: '日'.repeat(683) } })).toBeUndefined();
   });
 
@@ -80,9 +145,23 @@ describe('sameContext', () => {
       { ...FULL, plugin: { id: 'acme', name: 'Other' } },
       { ...FULL, plugin: { id: 'acme', name: 'Acme', icon: { glyph: 'server', tone: 'orange' } } },
       { ...FULL, plugin: { id: 'acme', name: 'Acme', icon: { glyph: 'box', tone: 'teal' } } },
-      { ...FULL, plugin: { id: 'acme', name: 'Acme', icon: { glyph: 'box', tone: 'orange', brand: 'postgresql' } } },
+      {
+        ...FULL,
+        plugin: {
+          id: 'acme',
+          name: 'Acme',
+          icon: { glyph: 'box', tone: 'orange', brand: 'postgresql' },
+        },
+      },
       { ...FULL, connection: { id: 'south', name: 'north', visual: 'conn:acme/north-57a082bd74' } },
-      { ...FULL, connection: { id: 'north-57a082bd74', name: 'renamed', visual: 'conn:acme/north-57a082bd74' } },
+      {
+        ...FULL,
+        connection: {
+          id: 'north-57a082bd74',
+          name: 'renamed',
+          visual: 'conn:acme/north-57a082bd74',
+        },
+      },
       { ...FULL, connection: { id: 'north-57a082bd74', name: 'north' } },
       { ...FULL, resource: { kind: 'Other', name: 'orders-api' } },
       { ...FULL, resource: { kind: 'Worker', name: 'other' } },
@@ -96,19 +175,52 @@ describe('sameContext', () => {
 
 describe('connectionGroup', () => {
   it('is the same for the tabs of one connection of one plugin, and none for a tab read in no connection', () => {
-    expect(connectionGroup(FULL)).toBe(connectionGroup({ plugin: FULL.plugin, connection: { id: 'north-57a082bd74', name: 'renamed' } }));
+    expect(connectionGroup(FULL)).toBe(
+      connectionGroup({
+        plugin: FULL.plugin,
+        connection: { id: 'north-57a082bd74', name: 'renamed' },
+      }),
+    );
     expect(connectionGroup({ plugin: FULL.plugin })).toBeUndefined();
     expect(connectionGroup({ connection: FULL.connection })).toBeUndefined();
     expect(connectionGroup(NO_CONTEXT)).toBeUndefined();
   });
 
   it('keeps one key of two plugins apart, and holds nothing of a window', () => {
-    const a = connectionGroup({ plugin: { id: 'acme', name: '' }, connection: { id: 'n', name: '' } });
-    const b = connectionGroup({ plugin: { id: 'beta', name: '' }, connection: { id: 'n', name: '' } });
+    const a = connectionGroup({
+      plugin: { id: 'acme', name: '' },
+      connection: { id: 'n', name: '' },
+    });
+    const b = connectionGroup({
+      plugin: { id: 'beta', name: '' },
+      connection: { id: 'n', name: '' },
+    });
     expect(a).not.toBe(b);
     // The pairs ["a","bc"] and ["ab","c"] are not one group, as a join with no separator would make them.
-    expect(connectionGroup({ plugin: { id: 'a', name: '' }, connection: { id: 'bc', name: '' } })).not.toBe(connectionGroup({ plugin: { id: 'ab', name: '' }, connection: { id: 'c', name: '' } }));
+    expect(
+      connectionGroup({ plugin: { id: 'a', name: '' }, connection: { id: 'bc', name: '' } }),
+    ).not.toBe(
+      connectionGroup({ plugin: { id: 'ab', name: '' }, connection: { id: 'c', name: '' } }),
+    );
     expect(JSON.parse(a ?? '')).toEqual(['acme', 'n']);
+  });
+});
+
+describe('a face with a mark', () => {
+  it('takes it for an extension view, which the host describes, and for no page, which a plugin does', () => {
+    const description = {
+      title: 'worker',
+      mark: { image: '/_/plugins/peer/icon?v=1' },
+      note: 'From peer',
+    };
+    expect(
+      faceOf(
+        { kind: 'extension-view', plugin: 'acme', point: 'tools', offer: 'peer/manager' },
+        description,
+      ),
+    ).toMatchObject({ mark: description.mark, note: 'From peer' });
+    expect(faceOf(ROUTE, description)).not.toHaveProperty('mark');
+    expect(faceOf(ROUTE, description)).not.toHaveProperty('note');
   });
 });
 
@@ -117,13 +229,25 @@ describe('a face with a context', () => {
     expect(faceOf(ROUTE, { title: 'worker', icon: 'box', context: FULL }).context).toEqual(FULL);
     expect(faceOf(ROUTE, { title: 'worker', icon: 'box' })).not.toHaveProperty('context');
     const hostile: unknown = { plugin: 3, connection: 'north' };
-    expect(faceOf(ROUTE, { title: 'worker', icon: 'box', context: hostile as TabContext })).not.toHaveProperty('context');
+    expect(
+      faceOf(ROUTE, { title: 'worker', icon: 'box', context: hostile as TabContext }),
+    ).not.toHaveProperty('context');
   });
 
   it('is read back from a saved face, member by member, and a face saved before there was one reads back with none', () => {
-    const saved: unknown = JSON.parse(JSON.stringify(faceOf(ROUTE, { title: 'worker', icon: 'box', context: FULL })));
+    const saved: unknown = JSON.parse(
+      JSON.stringify(faceOf(ROUTE, { title: 'worker', icon: 'box', context: FULL })),
+    );
     expect(savedFace(saved, ROUTE).context).toEqual(FULL);
-    const older: unknown = { title: 'worker', icon: 'box', path: [], facets: [], pluginName: '', singleton: false, identity: 'key' };
+    const older: unknown = {
+      title: 'worker',
+      icon: 'box',
+      path: [],
+      facets: [],
+      pluginName: '',
+      singleton: false,
+      identity: 'key',
+    };
     expect(savedFace(older, ROUTE)).not.toHaveProperty('context');
   });
 });
@@ -134,15 +258,24 @@ describe('the short label', () => {
     const service = h.open(stackPage('service', { connection: 'north', name: 'orders-api' }));
     const list = h.open(stackPage('services', { connection: 'north' }), { how: 'new' });
     const { selectors } = h.store;
-    expect(selectors.identity(h.state(), service)).toMatchObject({ title: 'orders-api · Service', shortTitle: 'orders-api', label: 'orders-api · Service' });
-    expect(selectors.identity(h.state(), list)).toMatchObject({ title: 'Services', shortTitle: 'Services' });
+    expect(selectors.identity(h.state(), service)).toMatchObject({
+      title: 'orders-api · Service',
+      shortTitle: 'orders-api',
+      label: 'orders-api · Service',
+    });
+    expect(selectors.identity(h.state(), list)).toMatchObject({
+      title: 'Services',
+      shortTitle: 'Services',
+    });
   });
 });
 
 describe('every tab of a strip', () => {
   it('has a context object, and the one the host described it with when it said one', () => {
     const h = boot();
-    const service = h.open(stackPage('service', { connection: 'north', name: 'orders-api' }), { how: 'new' });
+    const service = h.open(stackPage('service', { connection: 'north', name: 'orders-api' }), {
+      how: 'new',
+    });
     h.open({ route: { plugin: 'cloud', contribution: 'instances' } }, { how: 'new' });
     for (const item of h.store.selectors.strip(h.state())) {
       expect(typeof item.context).toBe('object');
@@ -155,7 +288,10 @@ describe('every tab of a strip', () => {
       resource: { kind: 'Service', name: 'orders-api' },
     });
     // A page of the host's own, which the host says nothing of, and a page of a plugin that says none, share the one empty object.
-    const empty = h.store.selectors.strip(h.state()).filter((one) => one.id !== service).map((one) => one.context);
+    const empty = h.store.selectors
+      .strip(h.state())
+      .filter((one) => one.id !== service)
+      .map((one) => one.context);
     expect(empty.length).toBeGreaterThan(1);
     expect(new Set(empty).size).toBe(1);
     expect(empty[0]).toBe(NO_CONTEXT);
@@ -182,15 +318,29 @@ describe('every tab of a strip', () => {
         icon: 'box',
         pluginName: 'Stack',
         path: ['Stack', 'Services'],
-        context: { plugin: { id: 'stack', name: 'Stack' }, connection: { id: keyOf(route.params.connection), name: names[keyOf(route.params.connection)] ?? '' } },
+        context: {
+          plugin: { id: 'stack', name: 'Stack' },
+          connection: {
+            id: keyOf(route.params.connection),
+            name: names[keyOf(route.params.connection)] ?? '',
+          },
+        },
       }),
     });
     const mine = h.open(stackPage('service', { connection: 'north', name: 'orders-api' }));
-    const other = h.open(stackPage('service', { connection: 'south', name: 'billing' }), { how: 'new' });
-    const before = [h.store.selectors.stripItem(h.state(), mine), h.store.selectors.stripItem(h.state(), other)];
+    const other = h.open(stackPage('service', { connection: 'south', name: 'billing' }), {
+      how: 'new',
+    });
+    const before = [
+      h.store.selectors.stripItem(h.state(), mine),
+      h.store.selectors.stripItem(h.state(), other),
+    ];
     names.north = 'renamed';
     h.world.changed();
-    const after = [h.store.selectors.stripItem(h.state(), mine), h.store.selectors.stripItem(h.state(), other)];
+    const after = [
+      h.store.selectors.stripItem(h.state(), mine),
+      h.store.selectors.stripItem(h.state(), other),
+    ];
     expect(after[0]).not.toBe(before[0]);
     expect(after[0]?.context.connection?.name).toBe('renamed');
     expect(after[1]).toBe(before[1]);
@@ -215,11 +365,15 @@ describe('a tab with a context, saved and moved', () => {
   it('is taken by another window with the tab, which then describes it again from what it knows', () => {
     const h = boot({ home: false });
     const service = h.open(stackPage('service', { connection: 'north', name: 'orders-api' }));
-    const sent: unknown = JSON.parse(JSON.stringify(h.store.serialise().tabs.find((tab) => tab.id === service)));
+    const sent: unknown = JSON.parse(
+      JSON.stringify(h.store.serialise().tabs.find((tab) => tab.id === service)),
+    );
     const other = boot({ home: false });
     other.world.uninstall('stack');
     const adopted = doneId(other.store.adopt(sent));
     // The other window has no plugin to ask: the tab arrives with the context it left with.
-    expect(other.store.selectors.stripItem(other.state(), adopted)?.context).toEqual(tabOf(h, service).face.context);
+    expect(other.store.selectors.stripItem(other.state(), adopted)?.context).toEqual(
+      tabOf(h, service).face.context,
+    );
   });
 });

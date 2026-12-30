@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       build_overrides:
-        description: 'One build only: JSON mapping ui and/or sdk to {branch, sha} feature heads'
+        description: 'One build only: JSON mapping sdk to a {branch, sha} feature head'
         required: false
         type: string
         default: ''
@@ -17,7 +17,8 @@ permissions:
 
 concurrency:
   group: feature-${{ github.ref }}
-  cancel-in-progress: true
+  # A started build finishes and publishes; of the pushes that wait meanwhile only the newest is built.
+  cancel-in-progress: false
 
 jobs:
   resolve:
@@ -28,7 +29,6 @@ jobs:
       enabled: ${{ steps.channel.outputs.enabled }}
       channel: ${{ steps.channel.outputs.channel }}
       version: ${{ steps.channel.outputs.version }}
-      ui_sha: ${{ steps.sources.outputs.ui }}
       sdk_sha: ${{ steps.sources.outputs.sdk }}
     steps:
       - uses: actions/checkout@v4
@@ -37,12 +37,11 @@ jobs:
           fetch-tags: true
           persist-credentials: false
       - id: channel
-        uses: omniviewdev/publish-plugin-action/resolve-channel@v1.2.0
+        uses: omniviewdev/publish-plugin-action/resolve-channel@main
         with:
           kind: host
           channels-url: https://updates.omniview.dev/channels/index.json
 
-      # Run the selected UI's build only on this read-only runner, never on a signing runner.
       - uses: actions/setup-node@v4
         if: inputs.build_overrides != ''
         with:
@@ -54,56 +53,32 @@ jobs:
           BUILD_OVERRIDES: ${{ inputs.build_overrides }}
           CHANNEL: ${{ steps.channel.outputs.channel }}
         run: node build/desktop-inputs.mjs resolve
-      - name: Checkout pinned UI
-        if: steps.sources.outputs.ui != ''
-        uses: actions/checkout@v4
+
+  # Tells the update service that the build started. No job needs a report job, and none can fail the run.
+  report-building:
+    needs: resolve
+    if: needs.resolve.outputs.enabled == 'true'
+    runs-on: [omniview]
+    continue-on-error: true
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write # the update service checks with GitHub which run reports
+    steps:
+      - uses: actions/checkout@v4
         with:
-          repository: omniviewdev/ui
-          ref: ${{ steps.sources.outputs.ui }}
-          path: build-inputs/ui
           persist-credentials: false
-      - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
-        if: steps.sources.outputs.ui != ''
+          sparse-checkout: build/updater
+      - uses: actions/setup-node@v4
         with:
-          version: 12.14.0
-          node-version-file: "false"
-          install: false
-      # Resolve the host graph once. Freeze it before running any code from the UI checkout.
-      - name: Prepare the shared desktop workspace lock
-        if: steps.sources.outputs.ui != ''
+          node-version: '26.13.0'
+      - name: Report the build
         env:
-          UI_SHA: ${{ steps.sources.outputs.ui }}
-        run: |
-          test "$(git -C build-inputs/ui rev-parse HEAD)" = "$UI_SHA"
-          node build/desktop-inputs.mjs stage-ui
-          pnpm install --lockfile-only --ignore-scripts --strict-peer-dependencies --no-frozen-lockfile
-          pnpm -r peers check --json --lockfile-only
-      - uses: actions/upload-artifact@v4
-        if: steps.sources.outputs.ui != ''
-        with:
-          name: feature-base-ui-graph-${{ steps.sources.outputs.ui }}
-          path: |
-            package.json
-            pnpm-lock.yaml
-            packages/base-ui/package.json
-            packages/omniviewdev-runtime/package.json
-          if-no-files-found: error
-          retention-days: 1
-      - name: Build pinned base-ui
-        if: steps.sources.outputs.ui != ''
-        working-directory: build-inputs/ui
-        env:
-          NODE_OPTIONS: "--max-old-space-size=4096"
-        run: |
-          pnpm install --frozen-lockfile --ignore-scripts
-          pnpm --filter @omniviewdev/base-ui --fail-if-no-match run build
-      - uses: actions/upload-artifact@v4
-        if: steps.sources.outputs.ui != ''
-        with:
-          name: feature-base-ui-${{ steps.sources.outputs.ui }}
-          path: build-inputs/ui/packages/base-ui/dist
-          if-no-files-found: error
-          retention-days: 1
+          UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
+          UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
+          CHANNEL: ${{ needs.resolve.outputs.channel }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: node build/updater/report-build.mjs building
 
   build:
     needs: resolve
@@ -117,8 +92,6 @@ jobs:
     with:
       version: ${{ needs.resolve.outputs.version }}
       channel: ${{ needs.resolve.outputs.channel }}
-      ui: ${{ needs.resolve.outputs.channel == 'feature-ui-next' && 'next' || 'current' }}
-      ui_sha: ${{ needs.resolve.outputs.ui_sha }}
       sdk_sha: ${{ needs.resolve.outputs.sdk_sha }}
       development: ${{ 'true' }}
       inject-registry-key: true
@@ -159,6 +132,7 @@ jobs:
           UPDATER_SIGNING_KEYS: ${{ secrets.UPDATER_SIGNING_KEYS }}
           UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
           UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
+          GITHUB_TOKEN: ${{ github.token }}
           CHANNEL: ${{ needs.resolve.outputs.channel }}
           VERSION: ${{ needs.resolve.outputs.version }}
           BUILD_OVERRIDES: ${{ inputs.build_overrides }}
@@ -166,6 +140,34 @@ jobs:
           node build/updater/publish-to-update-service.mjs --channel "$CHANNEL" \
             --version "$VERSION" --dir dist \
             --git-sha "$GITHUB_SHA" --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+  report-end:
+    needs: [resolve, build, publish-updates]
+    # Also where `resolve` did not finish: the update service shows a build that it dispatched before the run reports.
+    if: always() && (needs.resolve.result == 'failure' || needs.resolve.result == 'cancelled' || needs.resolve.outputs.enabled == 'true')
+    runs-on: [omniview]
+    continue-on-error: true
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: build/updater
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - name: Report the end
+        env:
+          UPDATE_SERVICE_PUBLISH_TOKEN: ${{ secrets.UPDATE_SERVICE_PUBLISH_TOKEN }}
+          UPDATE_SERVICE_URL: http://omniview-update-service-api.omniview.svc.cluster.local:5000
+          CHANNEL: ${{ needs.resolve.outputs.channel }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+          STATE: ${{ contains(needs.*.result, 'failure') && 'failed' || contains(needs.*.result, 'cancelled') && 'cancelled' || 'finished' }}
+          FAILED_JOB: ${{ needs.resolve.result == 'failure' && 'resolve' || needs.build.result == 'failure' && 'build' || needs.publish-updates.result == 'failure' && 'upload' || '' }}
+        run: node build/updater/report-build.mjs "$STATE" "$FAILED_JOB"
 
   # A mirror build is itself dispatched by GITHUB_TOKEN. Do not rely on
   # workflow_run delivery, or on an unrelated npm job, to advance the tap.
@@ -200,8 +202,8 @@ jobs:
           gh run watch "$run_id" --repo "$GITHUB_REPOSITORY" --exit-status --interval 15
 
   publish-npm:
-    needs: [resolve, build]
-    if: needs.resolve.outputs.enabled == 'true' && needs.resolve.outputs.ui_sha == '' && needs.resolve.outputs.sdk_sha == ''
+    needs: resolve
+    if: needs.resolve.outputs.enabled == 'true' && needs.resolve.outputs.sdk_sha == ''
     permissions:
       contents: read
       id-token: write

@@ -6,8 +6,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"golang.org/x/text/cases"
-	"golang.org/x/text/unicode/norm"
+	"github.com/omniviewdev/omniview/backend/pkg/querylex"
+	"github.com/omniviewdev/omniview/backend/pkg/textfold"
 )
 
 const (
@@ -17,61 +17,12 @@ const (
 	maxLimit      = 100
 )
 
-func fold(s string) string {
-	s = strings.TrimSpace(s)
-	if isASCII(s) {
-		return strings.ToLower(s)
-	}
-	return norm.NFC.String(cases.Fold().String(norm.NFC.String(s)))
-}
-
-func isASCII(s string) bool {
-	for i := range len(s) {
-		if s[i] >= utf8.RuneSelf {
-			return false
-		}
-	}
-	return true
-}
-
 // Tokenization uses letter/number boundaries and case transitions, but does
 // not change the punctuation-preserving text used for literal matching.
 func tokenize(s string) []string {
 	var terms []string
-	visitTerms(s, func(term string) { terms = append(terms, term) })
+	textfold.VisitTerms(s, func(term string) { terms = append(terms, term) })
 	return terms
-}
-
-func visitTerms(s string, visit func(string)) {
-	s = norm.NFC.String(s)
-	start := -1
-	var previous rune
-	for at, r := range s {
-		if unicode.IsMark(r) && start >= 0 {
-			continue
-		}
-		if !unicode.IsLetter(r) && !unicode.IsNumber(r) {
-			if start >= 0 {
-				visit(fold(s[start:at]))
-				start = -1
-			}
-			continue
-		}
-		if start < 0 {
-			start = at
-		} else if unicode.IsUpper(r) {
-			next, _ := utf8.DecodeRuneInString(s[at+utf8.RuneLen(r):])
-			if unicode.IsLower(previous) || unicode.IsNumber(previous) ||
-				unicode.IsUpper(previous) && unicode.IsLower(next) {
-				visit(fold(s[start:at]))
-				start = at
-			}
-		}
-		previous = r
-	}
-	if start >= 0 {
-		visit(fold(s[start:]))
-	}
 }
 
 type needle struct {
@@ -82,7 +33,7 @@ type needle struct {
 
 func makeNeedle(text string) (needle, bool) {
 	var n needle
-	n.literal, n.terms = fold(text), tokenize(text)
+	n.literal, n.terms = textfold.Fold(text), tokenize(text)
 	if len(n.terms) > maxTerms {
 		n.terms = nil
 		return n, true
@@ -152,7 +103,7 @@ func compileQueryScoped(q Query, scoped bool) queryPlan {
 		var limited bool
 		p.alternate, limited = makeNeedle(parsed.text[len(parsed.leading):])
 		if p.alternate.literal != "" {
-			p.implied = fold(parsed.leading)
+			p.implied = textfold.Fold(parsed.leading)
 		}
 		p.limited = p.limited || limited
 	}
@@ -203,13 +154,20 @@ func parseText(text string) (parsedText, bool) {
 	}
 	text = strings.TrimSpace(text)
 	var name nameText
+	// keyedField is the field of the last key that was accepted, so that a label is resolved once.
+	var keyedField field
+	keyed := func(label string) bool {
+		var ok bool
+		keyedField, ok = qualifier(label)
+		return ok
+	}
 	for rest := text; rest != ""; {
-		atom, trailing, ok := cutQueryAtom(rest)
+		atom, trailing, ok := querylex.Next(rest, keyed, false)
 		if !ok {
 			return parsed, false
 		}
-		if atom.filter {
-			if !parsed.setFacet(atom.field, fold(atom.value)) {
+		if atom.Key != "" {
+			if !parsed.setFacet(keyedField, textfold.Fold(atom.Value)) {
 				return parsed, false
 			}
 			name.afterFilter = true
@@ -223,15 +181,15 @@ func parseText(text string) (parsedText, bool) {
 	return parsed, true
 }
 
-func (p *parsedText) countName(atom queryAtom, first bool) {
-	if atom.quoted {
-		for range strings.FieldsSeq(atom.value) {
+func (p *parsedText) countName(atom querylex.Atom, first bool) {
+	if atom.Quoted {
+		for range strings.FieldsSeq(atom.Value) {
 			p.nameWords++
 		}
 		return
 	}
 	if first {
-		p.leading = atom.value
+		p.leading = atom.Value
 	}
 	p.nameWords++
 }
@@ -245,8 +203,8 @@ type nameText struct {
 	afterFilter bool
 }
 
-func (n *nameText) append(text string, start, end int, atom queryAtom) {
-	if !atom.quoted && !n.afterFilter && n.start != n.end {
+func (n *nameText) append(text string, start, end int, atom querylex.Atom) {
+	if !atom.Quoted && !n.afterFilter && n.start != n.end {
 		n.end = end
 		return
 	}
@@ -260,9 +218,9 @@ func (n *nameText) append(text string, start, end int, atom queryAtom) {
 	}
 	n.start, n.end = start, end
 	n.afterFilter = false
-	if atom.quoted {
+	if atom.Quoted {
 		n.start = end
-		n.quoted = atom.value
+		n.quoted = atom.Value
 	}
 }
 
@@ -282,72 +240,12 @@ func (n *nameText) finish(text string) string {
 	return n.prefix.String()
 }
 
-type queryAtom struct {
-	value  string
-	field  field
-	filter bool
-	quoted bool
-}
-
-func cutQueryAtom(text string) (queryAtom, string, bool) {
-	word, trailing := cutWord(text)
-	var atom queryAtom
-	atom.value = word
-	if label, value, hasColon := strings.Cut(word, ":"); hasColon {
-		if f, known := qualifier(label); known {
-			atom.value, atom.field, atom.filter = value, f, true
-			text = text[len(label)+1:]
-		}
-	}
-	atom.quoted = strings.HasPrefix(atom.value, `"`)
-	if !atom.quoted {
-		return atom, trailing, true
-	}
-	var ok bool
-	atom.value, trailing, ok = quoted(text)
-	return atom, trailing, ok
-}
-
 func (p *parsedText) setFacet(f field, value string) bool {
 	if value == "" || p.inline[f] != "" && p.inline[f] != value {
 		return false
 	}
 	p.inline[f] = value
 	return true
-}
-
-func cutWord(s string) (string, string) {
-	if n := strings.IndexFunc(s, unicode.IsSpace); n >= 0 {
-		return s[:n], s[n:]
-	}
-	return s, ""
-}
-
-func quoted(s string) (string, string, bool) {
-	var decoded strings.Builder
-	start := 1
-	for at := 1; at < len(s); at++ {
-		switch s[at] {
-		case '\\':
-			if at+1 < len(s) && (s[at+1] == '"' || s[at+1] == '\\') {
-				decoded.WriteString(s[start:at])
-				at++
-				decoded.WriteByte(s[at])
-				start = at + 1
-			}
-		case '"':
-			trailing := s[at+1:]
-			if r, _ := utf8.DecodeRuneInString(trailing); trailing != "" && !unicode.IsSpace(r) {
-				return "", "", false
-			}
-			if start == 1 {
-				return s[1:at], trailing, true
-			}
-			decoded.WriteString(s[start:at])
-			return decoded.String(), trailing, true
-		}
-	}
-	return "", "", false
 }
 
 func qualifier(label string) (field, bool) {

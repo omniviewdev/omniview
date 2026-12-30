@@ -1,7 +1,17 @@
 import { HoverCardHost, MenuHost, TooltipHost } from '@omniviewdev/kit';
+import { heldDrafts } from '../core/drafts';
 import { fieldLabel, typeTitle } from './core/titles';
 import { kindOf } from './core/kinds';
-import { act, cleanup, createEvent, fireEvent, render, screen, within, type RenderResult } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  within,
+  type RenderResult,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -9,22 +19,51 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Activity, type ReactElement } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HostConnection, HostConnections } from '../../plugins/host/connections';
-import type { HostPageDefinition, HostPageProps } from '../../plugins/host/hostPages';
-import { pageMemoryOf } from '../../plugins/host/pageMemory';
+import type { HostConnections } from '../connections/contracts';
+import type { HostConnection } from '../connections/types';
+import type { HostPageDefinition, HostPageProps } from '../hostPages';
+import { pageMemoryOf } from '../pageMemory';
 import type { TabsStore } from '../../shell';
 import { makeNotices, manualClock as noticesClock, type Fixture } from '../core/notices/testing';
 import { NoticesProvider } from '../notices/context';
 import { createNoticesAnnouncer } from '../notices/host';
 import { installPopover, teardown } from '../notices/testing';
-import type { WireCredential, WireDeclarations, WireIssuer, WireStatus } from './core/types';
+import type {
+  WireCredential,
+  WireDeclarations,
+  WireIssuer,
+  WireStatus,
+  WireSuggestion,
+} from './core/types';
 import { revocationsOf } from './core/read';
-import { stampOf } from './core/text';
+import { localOf } from './core/text';
 import { createCredentialsPage } from './CredentialsPage';
 import { ResetDialog } from './ResetDialog';
 import { warningOf } from './core/formats';
 import { COALESCE_MS, WAIT_MS } from './store';
-import { bound, connection, createTwin, ENGINE_LOGIN, fakeConnections, filled, FILLED_CONNECTIONS, issued, manualClock, refusal, revocation, revoking, storeError, stored, unusable, USABLE, withLease, type FakeConnections, type ManualClock, type Twin, type World } from './testing';
+import {
+  bound,
+  connection,
+  createTwin,
+  ENGINE_LOGIN,
+  fakeConnections,
+  filled,
+  FILLED_CONNECTIONS,
+  issued,
+  manualClock,
+  refusal,
+  revocation,
+  revoking,
+  storeError,
+  stored,
+  unusable,
+  USABLE,
+  withLease,
+  type FakeConnections,
+  type ManualClock,
+  type Twin,
+  type World,
+} from './testing';
 import type * as Formats from './core/formats';
 
 // The checks of the formats are the real ones, wrapped so that a test can count how often the page asks them.
@@ -36,19 +75,34 @@ vi.mock('./core/formats', async (importOriginal) => {
 // The Credentials page over the in-memory service: what it draws for each state of the store and of a credential, what a person can do on it (choose a row, search, filter, sort, read again, stop waiting) and what it never does. It is the host's list page
 // with this page's columns and filters, a quick-view panel for the detail, and one centred panel in place of the list when there is no list to draw. jsdom lays nothing out, so the table's region gets the size a browser would give it.
 
-Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 600 : 0;
-} });
-Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return this.getAttribute('role') === 'region' ? 820 : 0;
-} });
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 600 : 0;
+  },
+});
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+  configurable: true,
+  get: function get(this: HTMLElement) {
+    return this.getAttribute('role') === 'region' ? 820 : 0;
+  },
+});
 
 const NOW = Date.UTC(2026, 11, 7, 10, 0, 0);
+/** An instant as this machine's clock says it: `2026-11-14 12:03`. */
+const clock = (instant: string): string => {
+  const at = new Date(instant);
+  const two = (part: number): string => String(part).padStart(2, '0');
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}`;
+};
 
 beforeAll(() => {
   installPopover();
   // jsdom has no `showModal` or `close`, which the reset dialog's sheet uses: stand-ins that set and remove the attribute, as the markup would. Local to this file; the dialog's own behaviour (the top layer, Tab wrapping, Escape) is proven in a real engine by the page's probe.
-  const proto = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
+  const proto = HTMLDialogElement.prototype as unknown as {
+    showModal?: () => void;
+    close?: () => void;
+  };
   proto.showModal ??= function showModal(this: HTMLDialogElement) {
     this.setAttribute('open', '');
   };
@@ -101,11 +155,28 @@ type PluginSource = HostPageProps['plugins'];
 
 /** The window's plugin store as the page reads it: no plugin, in a snapshot that stays the same (the store's own does: a read that is new each time is an update that never ends). */
 const NO_PLUGINS: readonly never[] = [];
-const emptyPlugins = { getSnapshot: () => NO_PLUGINS, subscribe: () => () => undefined } as unknown as PluginSource;
+const emptyPlugins = {
+  getSnapshot: () => NO_PLUGINS,
+  subscribe: () => () => undefined,
+} as unknown as PluginSource;
 let plugins: PluginSource = emptyPlugins;
 
-function props(listed: readonly HostConnection[], connections: FakeConnections = fakeConnections(listed)): HostPageProps {
-  return { tabs, tabId: 't1', plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source, recents: undefined, actions: undefined } as unknown as HostConnections };
+function props(
+  listed: readonly HostConnection[],
+  connections: FakeConnections = fakeConnections(listed),
+): HostPageProps {
+  return {
+    tabs,
+    tabId: 't1',
+    plugins,
+    onRetry: vi.fn(),
+    openPlugin: vi.fn(),
+    connections: {
+      store: connections.source,
+      recents: undefined,
+      actions: undefined,
+    } as unknown as HostConnections,
+  };
 }
 
 /** Lets every call that can finish finish: microtasks only, and a call that is held stays pending. */
@@ -117,9 +188,22 @@ async function flush(): Promise<void> {
   });
 }
 
-type Drawn = { readonly twin: Twin; readonly clock: ManualClock; readonly view: RenderResult; readonly connections: FakeConnections; readonly notices: Fixture; readonly page: HostPageDefinition };
+type Drawn = {
+  readonly twin: Twin;
+  readonly clock: ManualClock;
+  readonly view: RenderResult;
+  readonly connections: FakeConnections;
+  readonly notices: Fixture;
+  readonly page: HostPageDefinition;
+};
 
-async function drawn(world: World = filled(NOW), listed = FILLED_CONNECTIONS, wrap: (page: ReactElement) => ReactElement = (page) => page, ready = true, before?: (twin: Twin) => void): Promise<Drawn> {
+async function drawn(
+  world: World = filled(NOW),
+  listed = FILLED_CONNECTIONS,
+  wrap: (page: ReactElement) => ReactElement = (page) => page,
+  ready = true,
+  before?: (twin: Twin) => void,
+): Promise<Drawn> {
   const twin = createTwin(world);
   before?.(twin);
   const timers = manualClock();
@@ -144,12 +228,45 @@ async function drawn(world: World = filled(NOW), listed = FILLED_CONNECTIONS, wr
 }
 
 /** What the window told in short, as the shell's notices hold it: the severity, the title and the second line of each toast. */
-const told = (notices: Fixture): string[] => notices.store.getSnapshot().toasts.items.map((item) => `${item.record?.severity} ${item.record?.title}: ${item.record?.text}`);
+const told = (notices: Fixture): string[] =>
+  notices.store
+    .getSnapshot()
+    .toasts.items.map(
+      (item) => `${item.record?.severity} ${item.record?.title}: ${item.record?.text}`,
+    );
 
 const tableOf = () => screen.getByRole('region', { name: 'Credentials' });
 const detailOf = () => screen.getByRole('complementary', { name: 'Credential details' });
-const labels = () => within(tableOf()).queryAllByRole('button', { name: /^Show details of / }).map((button) => (button.getAttribute('aria-label') ?? '').replace('Show details of ', ''));
-const rowOf = (name: string) => within(tableOf()).getByRole('button', { name: `Show details of ${name}` }).closest<HTMLElement>('tr')!;
+const detailButtons = () =>
+  within(tableOf()).queryAllByRole('button', { name: /^Show details of / });
+const labelOf = (button: HTMLElement) =>
+  (button.getAttribute('aria-label') ?? '').replace('Show details of ', '');
+const labels = () => detailButtons().map(labelOf);
+
+/** Read several rows from one render without recomputing every button's accessible name for each assertion. */
+function rowsOfTable(buttons = detailButtons()) {
+  const rows = new Map<string, HTMLElement>();
+  for (const button of buttons) {
+    const name = labelOf(button);
+    expect(button).toHaveAccessibleName(`Show details of ${name}`);
+    expect(rows.has(name), `Duplicate details button for ${name}`).toBe(false);
+    rows.set(name, button.closest<HTMLElement>('tr')!);
+  }
+
+  return (name: string) => {
+    const row = rows.get(name);
+    if (!row) {
+      throw new Error(`No row for ${name}.`);
+    }
+
+    return within(row);
+  };
+}
+
+const rowOf = (name: string) =>
+  within(tableOf())
+    .getByRole('button', { name: `Show details of ${name}` })
+    .closest<HTMLElement>('tr')!;
 const press = (name: string | RegExp) => {
   fireEvent.click(screen.getByRole('button', { name }));
 };
@@ -164,17 +281,21 @@ const lookFor = (text: string) => {
 describe('a store with entered and issued credentials', () => {
   it('lists every credential of every plugin that offers credentials, with its type, plugin, kind, state and the connections that use it, by name', async () => {
     await drawn();
-    expect(labels()).toHaveLength(16);
-    const ciToken = rowOf('ci-token');
-    expect(within(ciToken).getByText('Bearer token')).toBeInTheDocument();
-    expect(within(ciToken).getByText('Atlas Deploy')).toBeInTheDocument();
-    expect(within(ciToken).getByText('Entered')).toBeInTheDocument();
-    expect(within(ciToken).getByText('Ready')).toBeInTheDocument();
-    expect(within(ciToken).getByText('2 connections')).toBeInTheDocument();
-    expect(within(rowOf('dev-login')).getByText('Username and password')).toBeInTheDocument();
-    expect(within(rowOf('dev-login')).getByText('Not used')).toBeInTheDocument();
-    expect(within(rowOf('registry key')).getByText('Borealis Registry')).toBeInTheDocument();
-    expect(within(rowOf('registry key')).getByText('Main registry')).toBeInTheDocument();
+    const buttons = detailButtons();
+    expect(buttons).toHaveLength(16);
+    const row = rowsOfTable(buttons);
+    const ciToken = row('ci-token');
+    expect(ciToken.getByText('Bearer token')).toBeInTheDocument();
+    expect(ciToken.getByText('Atlas Deploy')).toBeInTheDocument();
+    expect(ciToken.getByText('Entered')).toBeInTheDocument();
+    expect(ciToken.getByText('Ready')).toBeInTheDocument();
+    expect(ciToken.getByText('2 connections')).toBeInTheDocument();
+    const login = row('dev-login');
+    expect(login.getByText('Username and password')).toBeInTheDocument();
+    expect(login.getByText('Not used')).toBeInTheDocument();
+    const registry = row('registry key');
+    expect(registry.getByText('Borealis Registry')).toBeInTheDocument();
+    expect(registry.getByText('Main registry')).toBeInTheDocument();
     expect(screen.getByText('16 Credentials')).toBeInTheDocument();
   });
 
@@ -202,40 +323,56 @@ describe('a store with entered and issued credentials', () => {
 
   it('opens in the order of the names, the first row in the detail', async () => {
     await drawn();
-    expect(labels().slice(0, 4)).toEqual(['archive token', 'audit token', 'build token', 'ci-token']);
-    expect(within(detailOf()).getByRole('heading', { level: 2, name: 'archive token' })).toBeInTheDocument();
+    expect(labels().slice(0, 4)).toEqual([
+      'archive token',
+      'audit token',
+      'build token',
+      'ci-token',
+    ]);
+    expect(
+      within(detailOf()).getByRole('heading', { level: 2, name: 'archive token' }),
+    ).toBeInTheDocument();
   });
 
-  it('says each state of a lease in the host\'s word, with the time it ends where one is served', async () => {
+  it("says each state of a lease in the host's word, with the time it ends where one is served", async () => {
     await drawn();
     const states: ReadonlyArray<readonly [string, string]> = [
-      ['deploy token', 'Active'], ['build token', 'Renewing'], ['nightly job', 'Idle'], ['preview token', 'Requesting'], ['audit token', 'Expired'], ['release token', 'Needs attention'], ['archive token', 'Issuer unavailable'],
+      ['deploy token', 'Active'],
+      ['build token', 'Renewing'],
+      ['nightly job', 'Idle'],
+      ['preview token', 'Requesting'],
+      ['audit token', 'Expired'],
+      ['release token', 'Needs attention'],
+      ['archive token', 'Issuer unavailable'],
     ];
+    const row = rowsOfTable();
     for (const [label, word] of states) {
-      expect(within(rowOf(label)).getByText(word)).toBeInTheDocument();
-      expect(within(rowOf(label)).getByText('Issued')).toBeInTheDocument();
+      const lease = row(label);
+      expect(lease.getByText(word)).toBeInTheDocument();
+      expect(lease.getByText('Issued')).toBeInTheDocument();
     }
 
-    expect(within(rowOf('deploy token')).getByText('in 42m')).toBeInTheDocument();
-    expect(within(rowOf('build token')).getByText('in 7m')).toBeInTheDocument();
+    expect(row('deploy token').getByText('in 42m')).toBeInTheDocument();
+    expect(row('build token').getByText('in 7m')).toBeInTheDocument();
     // The word is the host's: a lease whose time has passed keeps its word and says how long ago it ended.
-    expect(within(rowOf('audit token')).getByText('3m ago')).toBeInTheDocument();
-    expect(within(rowOf('nightly job')).queryByText(/ago|in \d/)).toBeNull();
+    expect(row('audit token').getByText('3m ago')).toBeInTheDocument();
+    expect(row('nightly job').queryByText(/ago|in \d/)).toBeNull();
   });
 
   it('says a record the host cannot read, one that fails authentication, a binding whose credential is gone and a damaged record of bindings, as rows of their own, with only what is known', async () => {
     await drawn();
-    const unreadable = rowOf('Unreadable credential');
-    expect(within(unreadable).getByText('cr-record-unreadable')).toBeInTheDocument();
-    expect(within(unreadable).getByText('Unreadable')).toBeInTheDocument();
-    const damaged = rowOf('Damaged credential');
-    expect(within(damaged).getByText('cr-record-damaged')).toBeInTheDocument();
-    expect(within(damaged).getByText('Sandbox')).toBeInTheDocument();
-    const missing = rowOf('Missing credential');
-    expect(within(missing).getByText('Missing')).toBeInTheDocument();
-    expect(within(missing).getByText('cr-removed')).toBeInTheDocument();
-    expect(within(missing).getByText('Unlisted connection')).toBeInTheDocument();
-    expect(within(rowOf('Damaged binding record')).getByText('Sandbox')).toBeInTheDocument();
+    const row = rowsOfTable();
+    const unreadable = row('Unreadable credential');
+    expect(unreadable.getByText('cr-record-unreadable')).toBeInTheDocument();
+    expect(unreadable.getByText('Unreadable')).toBeInTheDocument();
+    const damaged = row('Damaged credential');
+    expect(damaged.getByText('cr-record-damaged')).toBeInTheDocument();
+    expect(damaged.getByText('Sandbox')).toBeInTheDocument();
+    const missing = row('Missing credential');
+    expect(missing.getByText('Missing')).toBeInTheDocument();
+    expect(missing.getByText('cr-removed')).toBeInTheDocument();
+    expect(missing.getByText('Unlisted connection')).toBeInTheDocument();
+    expect(row('Damaged binding record').getByText('Sandbox')).toBeInTheDocument();
   });
 
   it('never draws the key of a connection, in the table or in the detail', async () => {
@@ -247,11 +384,21 @@ describe('a store with entered and issued credentials', () => {
   it('shows another credential in the detail when its control is pressed or its row is clicked, and says which control is pressed', async () => {
     await drawn();
     press('Show details of registry key');
-    expect(within(detailOf()).getByRole('heading', { level: 2, name: 'registry key' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Show details of registry key' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: 'Show details of ci-token' })).toHaveAttribute('aria-pressed', 'false');
+    expect(
+      within(detailOf()).getByRole('heading', { level: 2, name: 'registry key' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show details of registry key' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.getByRole('button', { name: 'Show details of ci-token' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
     fireEvent.click(within(rowOf('dev-login')).getByText('Atlas Deploy'));
-    expect(within(detailOf()).getByRole('heading', { level: 2, name: 'dev-login' })).toBeInTheDocument();
+    expect(
+      within(detailOf()).getByRole('heading', { level: 2, name: 'dev-login' }),
+    ).toBeInTheDocument();
   });
 
   it('closes the detail on Close, and shows a short line to choose one, until another is chosen', async () => {
@@ -259,7 +406,9 @@ describe('a store with entered and issued credentials', () => {
     fireEvent.click(within(detailOf()).getByRole('button', { name: 'Close' }));
     expect(within(detailOf()).getByText('Select a credential')).toBeInTheDocument();
     press('Show details of ci-token');
-    expect(within(detailOf()).getByRole('heading', { level: 2, name: 'ci-token' })).toBeInTheDocument();
+    expect(
+      within(detailOf()).getByRole('heading', { level: 2, name: 'ci-token' }),
+    ).toBeInTheDocument();
   });
 });
 
@@ -270,23 +419,41 @@ describe('the detail', () => {
     const detail = within(detailOf());
     expect(detail.getByText('Ready')).toBeInTheDocument();
     expect(detail.getByText('Bearer token')).toBeInTheDocument();
-    for (const [label, value] of [['Plugin', 'Atlas Deploy'], ['Kind', 'Entered'], ['Id', 'cr-ci-token'], ['Revision', '3']]) {
-      expect(detail.getByText(label, { selector: 'dt' }).nextElementSibling?.textContent).toBe(value);
+    for (const [label, value] of [
+      ['Plugin', 'Atlas Deploy'],
+      ['Kind', 'Entered'],
+      ['Id', 'cr-ci-token'],
+      ['Revision', '3'],
+    ]) {
+      expect(detail.getByText(label, { selector: 'dt' }).nextElementSibling?.textContent).toBe(
+        value,
+      );
     }
 
-    expect(detail.getByText('Created', { selector: 'dt' }).nextElementSibling?.textContent).toBe('2026-11-20 08:00 UTC');
+    const created = detail.getByText('Created', { selector: 'dt' }).nextElementSibling;
+    // The person's own clock, with the instant in UTC in the tooltip.
+    expect(created?.textContent).toBe(clock('2026-11-20T08:00:00Z'));
+    expect(created?.firstElementChild).toHaveAttribute('data-ov-tip', '2026-11-20 08:00 UTC');
+    // The tip shows on focus, so the time takes it.
+    expect(created?.firstElementChild).toHaveAttribute('tabindex', '0');
     const used = within(detail.getByRole('list', { name: 'What uses this credential' }));
-    expect(used.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['ProductionConnected \u00b7 Slot api', 'StagingDisconnected \u00b7 Slot api']);
+    expect(used.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'ProductionConnected \u00b7 Slot api',
+      'StagingDisconnected \u00b7 Slot api',
+    ]);
     expect(detail.queryByText('Lease')).toBeNull();
   });
 
   it('says where the lease of an issued credential stands: its state, when it ends and the exact instant, the issuer, the candidate and the longest lease', async () => {
     await drawn();
     press('Show details of deploy token');
-    const lease = within(detailOf()).getByRole('heading', { level: 3, name: 'Lease' }).closest<HTMLElement>('[data-cu-part="lease"]')!;
-    const row = (label: string) => within(lease).getByText(label, { selector: 'dt' }).nextElementSibling?.textContent;
+    const lease = within(detailOf())
+      .getByRole('heading', { level: 3, name: 'Lease' })
+      .closest<HTMLElement>('[data-cu-part="lease"]')!;
+    const row = (label: string) =>
+      within(lease).getByText(label, { selector: 'dt' }).nextElementSibling?.textContent;
     expect(row('State')).toBe('Active');
-    expect(row('Expires')).toBe('in 42m 2026-12-07 10:42 UTC');
+    expect(row('Expires')).toBe(`in 42m ${clock('2026-12-07T10:42:00Z')}`);
     expect(row('Issuer')).toBe('Delta Vault · tokens');
     expect(row('Candidate')).toBe('renewable');
     expect(row('Longest lease')).toBe('1 hour (host default)');
@@ -296,25 +463,44 @@ describe('the detail', () => {
     await drawn();
     press('Show details of release token');
     const detail = within(detailOf());
-    expect(detail.getByText('Input \u201clogin\u201d was deleted. Make a new issued credential.')).toBeInTheDocument();
-    expect(detail.getByText('Last failure', { selector: 'dt' }).nextElementSibling?.textContent).toBe('Input deleted');
+    expect(
+      detail.getByText('Input \u201clogin\u201d was deleted. Make a new issued credential.'),
+    ).toBeInTheDocument();
+    expect(
+      detail.getByText('Last failure', { selector: 'dt' }).nextElementSibling?.textContent,
+    ).toBe('Input deleted');
   });
 
   it('names the credential an input failure is about, and says what helps, though the lease is still being asked for', async () => {
     await drawn();
     press('Show details of preview token');
     const detail = within(detailOf());
-    expect(detail.getByText('\u201cvault login\u201d was rejected. Replace it.')).toBeInTheDocument();
-    expect(detail.getByText('Last failure', { selector: 'dt' }).nextElementSibling?.textContent).toBe('Input can\'t be used');
+    expect(
+      detail.getByText('\u201cvault login\u201d was rejected. Replace it.'),
+    ).toBeInTheDocument();
+    expect(
+      detail.getByText('Last failure', { selector: 'dt' }).nextElementSibling?.textContent,
+    ).toBe("Input can't be used");
     press('Show details of nightly job');
-    expect(within(detailOf()).getByText('The issuer needs access granted elsewhere. Omniview tries again.')).toBeInTheDocument();
+    expect(
+      within(detailOf()).getByText(
+        'The issuer needs access granted elsewhere. Omniview tries again.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('says no state, failure or input as Unknown, for any credential of the store', async () => {
     await drawn();
-    for (const name of labels()) {
-      press(`Show details of ${name}`);
-      expect({ name, unknown: /unknown/i.test(detailOf().textContent ?? '') }).toEqual({ name, unknown: false });
+    const buttons = detailButtons();
+    const row = rowsOfTable(buttons);
+    for (const name of buttons.map(labelOf)) {
+      const button = row(name).getByRole('button', { name: `Show details of ${name}` });
+      expect(button).toBeInTheDocument();
+      fireEvent.click(button);
+      expect({ name, unknown: /unknown/i.test(detailOf().textContent ?? '') }).toEqual({
+        name,
+        unknown: false,
+      });
     }
   });
 
@@ -332,15 +518,21 @@ describe('the detail', () => {
     press('Show details of Damaged credential');
     const detail = within(detailOf());
     expect(detail.getByText('The record failed authentication.')).toBeInTheDocument();
-    expect(detail.getByText('Id', { selector: 'dt' }).nextElementSibling?.textContent).toBe('cr-record-damaged');
-    expect(detail.getByRole('list', { name: 'What uses this credential' })).toHaveTextContent('Sandbox');
+    expect(detail.getByText('Id', { selector: 'dt' }).nextElementSibling?.textContent).toBe(
+      'cr-record-damaged',
+    );
+    expect(detail.getByRole('list', { name: 'What uses this credential' })).toHaveTextContent(
+      'Sandbox',
+    );
   });
 
   it('says a binding whose credential is gone', async () => {
     await drawn();
     press('Show details of Missing credential');
     expect(within(detailOf()).getByText('The credential was deleted.')).toBeInTheDocument();
-    expect(within(detailOf()).getByText('Plugin', { selector: 'dt' }).nextElementSibling?.textContent).toBe('Atlas Deploy');
+    expect(
+      within(detailOf()).getByText('Plugin', { selector: 'dt' }).nextElementSibling?.textContent,
+    ).toBe('Atlas Deploy');
   });
 });
 
@@ -348,12 +540,27 @@ describe('the chain: an issued credential and the credentials it reads', () => {
   it('shows the credential an issued one reads in its detail, by name and state and the input it fills, and chooses it', async () => {
     await drawn();
     press('Show details of deploy token');
-    const inputs = within(detailOf()).getByRole('list', { name: 'Credentials this credential reads' });
-    expect(within(inputs).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['vault loginNeeds attention \u00b7 Input login']);
-    expect(within(detailOf()).getByRole('heading', { level: 3, name: 'Inputs' }).closest('[data-cu-part="inputs"]')?.querySelector('[data-ov-part="count-box"]')).toHaveTextContent('1');
+    const inputs = within(detailOf()).getByRole('list', {
+      name: 'Credentials this credential reads',
+    });
+    expect(
+      within(inputs)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['vault loginNeeds attention \u00b7 Input login']);
+    expect(
+      within(detailOf())
+        .getByRole('heading', { level: 3, name: 'Inputs' })
+        .closest('[data-cu-part="inputs"]')
+        ?.querySelector('[data-ov-part="count-box"]'),
+    ).toHaveTextContent('1');
     fireEvent.click(within(inputs).getByRole('button'));
-    expect(within(detailOf()).getByRole('heading', { level: 2, name: 'vault login' })).toBeInTheDocument();
-    expect(within(detailOf()).getByText('Plugin', { selector: 'dt' }).nextElementSibling?.textContent).toBe('Delta Vault');
+    expect(
+      within(detailOf()).getByRole('heading', { level: 2, name: 'vault login' }),
+    ).toBeInTheDocument();
+    expect(
+      within(detailOf()).getByText('Plugin', { selector: 'dt' }).nextElementSibling?.textContent,
+    ).toBe('Delta Vault');
   });
 
   it('shows the issued credentials that read a credential in its Used by, by name and state, and chooses one', async () => {
@@ -361,18 +568,39 @@ describe('the chain: an issued credential and the credentials it reads', () => {
     press('Show details of vault login');
     const detail = within(detailOf());
     const used = detail.getByRole('list', { name: 'What uses this credential' });
-    expect(within(used).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['build tokenRenewing \u00b7 Input login', 'deploy tokenActive \u00b7 Input login', 'preview tokenRequesting \u00b7 Input login']);
-    expect(detail.getByRole('heading', { level: 3, name: 'Used by' }).closest('[data-cu-part="used-by"]')?.querySelector('[data-ov-part="count-box"]')).toHaveTextContent('3');
+    expect(
+      within(used)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual([
+      'build tokenRenewing \u00b7 Input login',
+      'deploy tokenActive \u00b7 Input login',
+      'preview tokenRequesting \u00b7 Input login',
+    ]);
+    expect(
+      detail
+        .getByRole('heading', { level: 3, name: 'Used by' })
+        .closest('[data-cu-part="used-by"]')
+        ?.querySelector('[data-ov-part="count-box"]'),
+    ).toHaveTextContent('3');
     expect(detail.getByText('Its target rejected it. Replace it.')).toBeInTheDocument();
     fireEvent.click(within(used).getByRole('button', { name: /^deploy token/ }));
-    expect(within(detailOf()).getByRole('heading', { level: 2, name: 'deploy token' })).toBeInTheDocument();
+    expect(
+      within(detailOf()).getByRole('heading', { level: 2, name: 'deploy token' }),
+    ).toBeInTheDocument();
   });
 
   it('says an input whose credential is gone as a missing credential, which is not a row to choose', async () => {
     await drawn();
     press('Show details of release token');
-    const inputs = within(detailOf()).getByRole('list', { name: 'Credentials this credential reads' });
-    expect(within(inputs).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Missing credentialMissing \u00b7 Input login']);
+    const inputs = within(detailOf()).getByRole('list', {
+      name: 'Credentials this credential reads',
+    });
+    expect(
+      within(inputs)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Missing credentialMissing \u00b7 Input login']);
     expect(within(inputs).queryByRole('button')).toBeNull();
   });
 
@@ -386,15 +614,18 @@ describe('the chain: an issued credential and the credentials it reads', () => {
 
   it('says in the table what reads a credential: a number of recipes, beside the connections that use it', async () => {
     await drawn();
-    expect(within(rowOf('vault login')).getByText('3 recipes')).toBeInTheDocument();
-    expect(within(rowOf('deploy token')).getByText('Production')).toBeInTheDocument();
-    expect(within(rowOf('ci-token')).getByText('2 connections')).toBeInTheDocument();
+    const row = rowsOfTable();
+    expect(row('vault login').getByText('3 recipes')).toBeInTheDocument();
+    expect(row('deploy token').getByText('Production')).toBeInTheDocument();
+    expect(row('ci-token').getByText('2 connections')).toBeInTheDocument();
   });
 
   it('counts a credential that issued credentials read as in use', async () => {
     await drawn();
     press('Add filter');
-    fireEvent.click(document.querySelector<HTMLButtonElement>('button[data-ov-filter-section="use"]')!);
+    fireEvent.click(
+      document.querySelector<HTMLButtonElement>('button[data-ov-filter-section="use"]')!,
+    );
     act(() => {
       vi.advanceTimersByTime(20);
     });
@@ -407,11 +638,21 @@ describe('the chain: an issued credential and the credentials it reads', () => {
     const { connections } = await drawn();
     expect(connections.reads()).toBe(1);
     press('Show details of ci-token');
-    expect(within(detailOf()).getByRole('list', { name: 'What uses this credential' })).toHaveTextContent('ProductionConnected');
+    expect(
+      within(detailOf()).getByRole('list', { name: 'What uses this credential' }),
+    ).toHaveTextContent('ProductionConnected');
     act(() => {
-      connections.set(FILLED_CONNECTIONS.map((entry) => (entry.key === 'production' ? connection('atlas', 'production', 'Production', 'unauthorized') : entry)));
+      connections.set(
+        FILLED_CONNECTIONS.map((entry) =>
+          entry.key === 'production'
+            ? connection('atlas', 'production', 'Production', 'unauthorized')
+            : entry,
+        ),
+      );
     });
-    expect(within(detailOf()).getByRole('list', { name: 'What uses this credential' })).toHaveTextContent('ProductionNeeds sign-in');
+    expect(
+      within(detailOf()).getByRole('list', { name: 'What uses this credential' }),
+    ).toHaveTextContent('ProductionNeeds sign-in');
     expect(connections.reads()).toBe(1);
     press('Refresh Credentials');
     await flush();
@@ -419,13 +660,16 @@ describe('the chain: an issued credential and the credentials it reads', () => {
   });
 });
 
-describe('searching, filtering and sorting, as the plugins\' resource lists do', () => {
-  it('has the list page\'s own bar: a search, the pinned filters State, Kind and Plugin, and Add filter', async () => {
+describe("searching, filtering and sorting, as the plugins' resource lists do", () => {
+  it('keeps the pinned credential fields inside the filter inspector until applied', async () => {
     await drawn();
     const bar = screen.getByRole('group', { name: 'Search and filter Credentials' });
     expect(within(bar).getByRole('searchbox', { name: 'Search Credentials' })).toBeInTheDocument();
-    for (const name of ['State', 'Kind', 'Plugin', 'Add filter']) {
-      expect(within(bar).getByRole('button', { name })).toBeInTheDocument();
+    press('Add filter');
+    const inspector = within(screen.getByRole('dialog', { name: 'Filter fields' }));
+    for (const name of ['State', 'Kind', 'Plugin']) {
+      expect(within(bar).queryByRole('button', { name })).toBeNull();
+      expect(inspector.getByRole('button', { name })).toBeVisible();
     }
   });
 
@@ -450,12 +694,22 @@ describe('searching, filtering and sorting, as the plugins\' resource lists do',
   it('filters by a choice in the Add filter panel, and says the count of what is shown', async () => {
     await drawn();
     press('Add filter');
-    fireEvent.click(document.querySelector<HTMLButtonElement>('button[data-ov-filter-section="kind"]')!);
+    fireEvent.click(
+      document.querySelector<HTMLButtonElement>('button[data-ov-filter-section="kind"]')!,
+    );
     act(() => {
       vi.advanceTimersByTime(20);
     });
     fireEvent.click(screen.getByRole('checkbox', { name: 'Issued' }));
-    expect(labels()).toEqual(['archive token', 'audit token', 'build token', 'deploy token', 'nightly job', 'preview token', 'release token']);
+    expect(labels()).toEqual([
+      'archive token',
+      'audit token',
+      'build token',
+      'deploy token',
+      'nightly job',
+      'preview token',
+      'release token',
+    ]);
     expect(screen.getByText('7 of 16 Credentials')).toBeInTheDocument();
   });
 
@@ -479,7 +733,11 @@ describe('a store that cannot be used', () => {
     const panel = panelOf()!;
     expect(panel).toHaveAttribute('data-cu-state', 'store');
     expect(panel).toHaveTextContent('Keychain lockedUnlock it, then try again.Try again');
-    expect(within(panel).getAllByRole('button').map((button) => button.textContent)).toEqual(['Try again']);
+    expect(
+      within(panel)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Try again']);
     expect(screen.queryByRole('region', { name: 'Credentials' })).toBeNull();
     expect(screen.queryByRole('complementary', { name: 'Credential details' })).toBeNull();
     expect(screen.queryByRole('searchbox')).toBeNull();
@@ -488,19 +746,32 @@ describe('a store that cannot be used', () => {
 
   it('says a store that only a person ends as an error panel whose one action is the reset, and a build with no keychain as information with the same', async () => {
     await drawn({ ...filled(NOW), status: unusable('key-missing', 'user') });
-    expect(panelOf()).toHaveTextContent('Key missingThe stored credentials can\'t be unlocked.Reset store');
+    expect(panelOf()).toHaveTextContent(
+      "Key missingThe stored credentials can't be unlocked.Reset store",
+    );
     expect(panelOf()).toHaveAttribute('data-cu-tone', 'error');
-    expect(within(panelOf()!).getAllByRole('button').map((button) => button.textContent)).toEqual(['Reset store']);
+    expect(
+      within(panelOf()!)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Reset store']);
     cleanup();
     await drawn({ ...filled(NOW), status: unusable('no-custody', 'user') });
-    expect(panelOf()).toHaveTextContent('No keychainThis build can\'t keep credentials.Reset store');
+    expect(panelOf()).toHaveTextContent("No keychainThis build can't keep credentials.Reset store");
     expect(panelOf()).toHaveAttribute('data-cu-tone', 'info');
-    expect(within(panelOf()!).getAllByRole('button').map((button) => button.textContent)).toEqual(['Reset store']);
+    expect(
+      within(panelOf()!)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Reset store']);
   });
 
   it('says a panel in a title and one short line, and points at no other text', async () => {
     for (const reason of ['custody-locked', 'damaged', 'io', 'unsupported-version']) {
-      await drawn({ ...filled(NOW), status: unusable(reason, reason === 'custody-locked' || reason === 'io' ? 'retry' : 'user') });
+      await drawn({
+        ...filled(NOW),
+        status: unusable(reason, reason === 'custody-locked' || reason === 'io' ? 'retry' : 'user'),
+      });
       const text = panelOf()!.textContent ?? '';
       expect(text.length).toBeLessThan(80);
       expect(text).not.toMatch(/above|below|message|see /i);
@@ -514,13 +785,18 @@ describe('a store that cannot be used', () => {
     twin.set({ status: USABLE });
     fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Try again' }));
     await flush();
-    expect(twin.calls.filter((call) => call.name === 'credentials').map((call) => call.plugin)).toEqual(['atlas', 'borealis', 'cirrus', 'delta-vault']);
+    expect(
+      twin.calls.filter((call) => call.name === 'credentials').map((call) => call.plugin),
+    ).toEqual(['atlas', 'borealis', 'cirrus', 'delta-vault']);
     expect(panelOf()).toBeNull();
     expect(labels()).toHaveLength(16);
   });
 
   it('reads the lists again when the host says the store became usable, and the list takes the place of the panel', async () => {
-    const { twin, clock: timers } = await drawn({ ...filled(NOW), status: unusable('custody-locked', 'retry') });
+    const { twin, clock: timers } = await drawn({
+      ...filled(NOW),
+      status: unusable('custody-locked', 'retry'),
+    });
     twin.set({ status: USABLE });
     await act(async () => {
       twin.emit({ kind: 'status', status: USABLE });
@@ -546,33 +822,76 @@ describe('a store that cannot be used', () => {
 describe('the states with nothing to list', () => {
   it('says no plugin offers credentials when none declares the capability', async () => {
     await drawn({ status: USABLE, plugins: [], credentials: {}, bindings: {} });
-    expect(panelOf()).toHaveTextContent('No credential pluginsPlugins that keep credentials appear here.');
+    expect(panelOf()).toHaveTextContent(
+      'No credential pluginsPlugins that keep credentials appear here.',
+    );
     expect(within(panelOf()!).queryAllByRole('button')).toEqual([]);
   });
 
   it('says there are no credentials yet when plugins offer them and none is stored', async () => {
-    await drawn({ status: USABLE, plugins: [{ id: 'atlas', name: 'Atlas Deploy', running: true }], credentials: { atlas: [] }, bindings: { atlas: [] } });
-    expect(panelOf()).toHaveTextContent('No credentials yetEntered and issued credentials appear here.');
+    await drawn({
+      status: USABLE,
+      plugins: [{ id: 'atlas', name: 'Atlas Deploy', running: true }],
+      credentials: { atlas: [] },
+      bindings: { atlas: [] },
+    });
+    expect(panelOf()).toHaveTextContent(
+      'No credentials yetEntered and issued credentials appear here.',
+    );
   });
 
   // The panel of a store with nothing in it is where the first credential is made, so the header has the commands it has with a list: every button of the page that is not in the panel.
-  const EMPTY_STORE: World = { status: USABLE, plugins: [{ id: 'atlas', name: 'Atlas Deploy', running: true }], credentials: { atlas: [] }, bindings: { atlas: [] } };
-  const headerOf = (): string[] => screen.getAllByRole('button').filter((button) => panelOf()?.contains(button) !== true).map((button) => button.getAttribute('aria-label') ?? button.textContent ?? '');
+  const EMPTY_STORE: World = {
+    status: USABLE,
+    plugins: [{ id: 'atlas', name: 'Atlas Deploy', running: true }],
+    credentials: { atlas: [] },
+    bindings: { atlas: [] },
+  };
+  const headerOf = (): string[] =>
+    screen
+      .getAllByRole('button')
+      .filter((button) => panelOf()?.contains(button) !== true)
+      .map((button) => button.getAttribute('aria-label') ?? button.textContent ?? '');
 
   it('offers the first credential where there is none: New credential in the panel and in the header, with New issued credential and Connections, and either opens the gallery of kinds', async () => {
     await drawn(EMPTY_STORE);
-    expect(within(panelOf()!).getAllByRole('button').map((button) => button.textContent)).toEqual(['New credential']);
-    expect(headerOf()).toEqual(['New credential', 'New issued credential', 'Connections', 'Refresh Credentials']);
+    expect(
+      within(panelOf()!)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['New credential']);
+    expect(headerOf()).toEqual([
+      'New credential',
+      'New issued credential',
+      'Connections',
+      'Refresh Credentials',
+    ]);
     fireEvent.click(within(panelOf()!).getByRole('button', { name: 'New credential' }));
     await flush();
-    expect(within(screen.getByRole('dialog', { name: 'New credential' })).getByRole('radiogroup', { name: 'Kind of credential' })).toBeInTheDocument();
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'New credential' })).getByRole('button', { name: 'Cancel' }));
-    fireEvent.click(screen.getAllByRole('button', { name: 'New credential' }).find((button) => panelOf()?.contains(button) !== true)!);
+    expect(
+      within(screen.getByRole('dialog', { name: 'New credential' })).getByRole('radiogroup', {
+        name: 'Kind of credential',
+      }),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'New credential' })).getByRole('button', {
+        name: 'Cancel',
+      }),
+    );
+    fireEvent.click(
+      screen
+        .getAllByRole('button', { name: 'New credential' })
+        .find((button) => panelOf()?.contains(button) !== true)!,
+    );
     await flush();
-    expect(within(screen.getByRole('dialog', { name: 'New credential' })).getByRole('radiogroup', { name: 'Kind of credential' })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('dialog', { name: 'New credential' })).getByRole('radiogroup', {
+        name: 'Kind of credential',
+      }),
+    ).toBeInTheDocument();
   });
 
-  it('goes to the connections\' side from an empty store, which has the way back and no command to make a credential', async () => {
+  it("goes to the connections' side from an empty store, which has the way back and no command to make a credential", async () => {
     await drawn(EMPTY_STORE);
     press('Connections');
     await flush();
@@ -586,7 +905,12 @@ describe('the states with nothing to list', () => {
   it('keeps the commands in the header of a store with no plugin that keeps credentials, and says why a credential cannot be made', async () => {
     await drawn({ status: USABLE, plugins: [], credentials: {}, bindings: {} });
     // A command that cannot be used says why in its description, which is part of what the button reads.
-    expect(headerOf()).toEqual([expect.stringMatching(/^New credential/), expect.stringMatching(/^New issued credential/), 'Connections', 'Refresh Credentials']);
+    expect(headerOf()).toEqual([
+      expect.stringMatching(/^New credential/),
+      expect.stringMatching(/^New issued credential/),
+      'Connections',
+      'Refresh Credentials',
+    ]);
     const create = screen.getByRole('button', { name: 'New credential' });
     expect(create).toHaveAttribute('aria-disabled', 'true');
     expect(create).toHaveAccessibleDescription('No plugin that keeps credentials is running.');
@@ -596,58 +920,98 @@ describe('the states with nothing to list', () => {
     ['locked', unusable('custody-locked', 'retry')],
     ['damaged', unusable('damaged', 'user')],
     ['without a keychain', unusable('no-custody', 'user')],
-  ])('keeps only Refresh in the header of a store that is %s: nothing is made in it', async (_name, status) => {
-    await drawn({ ...EMPTY_STORE, status });
-    expect(headerOf()).toEqual(['Refresh Credentials']);
-    expect(screen.queryByRole('button', { name: 'New credential' })).toBeNull();
-  });
+  ])(
+    'keeps only Refresh in the header of a store that is %s: nothing is made in it',
+    async (_name, status) => {
+      await drawn({ ...EMPTY_STORE, status });
+      expect(headerOf()).toEqual(['Refresh Credentials']);
+      expect(screen.queryByRole('button', { name: 'New credential' })).toBeNull();
+    },
+  );
 
   it('says the list of plugins could not be read, with the one action that can help', async () => {
     const twin = createTwin({ status: USABLE, plugins: [], credentials: {}, bindings: {} });
     twin.fail('plugins', undefined, new Error('x'));
     const timers = manualClock();
     const page = createCredentialsPage({ client: twin.client, schedule: timers.schedule });
-    render(<MenuHost><page.Page {...props([])} /></MenuHost>);
+    render(
+      <MenuHost>
+        <page.Page {...props([])} />
+      </MenuHost>,
+    );
     await flush();
-    expect(panelOf()).toHaveTextContent('Can\'t list pluginsOmniview did not answer.Try again');
+    expect(panelOf()).toHaveTextContent("Can't list pluginsOmniview did not answer.Try again");
     twin.fail('plugins', undefined, undefined);
     fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Try again' }));
     await flush();
     expect(panelOf()).toHaveTextContent('No credential plugins');
   });
 
-  it('says every plugin that could not be read as one panel, with the host\'s line for the first', async () => {
+  it("says every plugin that could not be read as one panel, with the host's line for the first", async () => {
     const twin = createTwin(filled(NOW));
-    twin.fail('credentials', undefined, refusal('omniview:resource/timeout', 'CREDENTIAL_TIMEOUT', 408, 'The credential operation took too long. Try again.'));
+    twin.fail(
+      'credentials',
+      undefined,
+      refusal(
+        'omniview:resource/timeout',
+        'CREDENTIAL_TIMEOUT',
+        408,
+        'The credential operation took too long. Try again.',
+      ),
+    );
     const page = createCredentialsPage({ client: twin.client, schedule: manualClock().schedule });
-    render(<MenuHost><page.Page {...props(FILLED_CONNECTIONS)} /></MenuHost>);
+    render(
+      <MenuHost>
+        <page.Page {...props(FILLED_CONNECTIONS)} />
+      </MenuHost>,
+    );
     await flush();
-    expect(panelOf()).toHaveTextContent('Couldn\'t read credentialsThe credential operation took too long. Try again.Try again');
+    expect(panelOf()).toHaveTextContent(
+      "Couldn't read credentialsThe credential operation took too long. Try again.Try again",
+    );
     expect(panelOf()).toHaveAttribute('data-cu-tone', 'error');
   });
 
   it('says a plugin that could not be read, beside others that could, as a row of its own with a Try again that reads that plugin alone', async () => {
     const twin = createTwin(filled(NOW));
-    twin.fail('credentials', 'borealis', refusal('omniview:resource/timeout', 'CREDENTIAL_TIMEOUT', 408, 'The credential operation took too long. Try again.'));
+    twin.fail(
+      'credentials',
+      'borealis',
+      refusal(
+        'omniview:resource/timeout',
+        'CREDENTIAL_TIMEOUT',
+        408,
+        'The credential operation took too long. Try again.',
+      ),
+    );
     const page = createCredentialsPage({ client: twin.client, schedule: manualClock().schedule });
-    render(<MenuHost><page.Page {...props(FILLED_CONNECTIONS)} /></MenuHost>);
+    render(
+      <MenuHost>
+        <page.Page {...props(FILLED_CONNECTIONS)} />
+      </MenuHost>,
+    );
     await flush();
     expect(panelOf()).toBeNull();
     expect(labels()).toHaveLength(16);
     expect(labels()).not.toContain('registry key');
-    const problem = rowOf('Couldn\'t read credentials');
+    const problem = rowOf("Couldn't read credentials");
     expect(within(problem).getByText('Borealis Registry')).toBeInTheDocument();
     expect(within(problem).getByText('Failed')).toBeInTheDocument();
     // The detail says why, in the host's line, and asks again too.
-    press('Show details of Couldn\'t read credentials');
-    expect(within(detailOf()).getByText('The credential operation took too long. Try again.')).toBeInTheDocument();
+    press("Show details of Couldn't read credentials");
+    expect(
+      within(detailOf()).getByText('The credential operation took too long. Try again.'),
+    ).toBeInTheDocument();
     twin.fail('credentials', 'borealis', undefined);
     const before = twin.calls.length;
     fireEvent.click(within(problem).getByRole('button', { name: 'Try again' }));
     await flush();
-    expect(twin.calls.slice(before).map((call) => `${call.name}:${call.plugin ?? ''}`)).toEqual(['credentials:borealis', 'bindings:borealis']);
+    expect(twin.calls.slice(before).map((call) => `${call.name}:${call.plugin ?? ''}`)).toEqual([
+      'credentials:borealis',
+      'bindings:borealis',
+    ]);
     expect(labels()).toContain('registry key');
-    expect(labels()).not.toContain('Couldn\'t read credentials');
+    expect(labels()).not.toContain("Couldn't read credentials");
   });
 });
 
@@ -657,14 +1021,20 @@ describe('a read that waits', () => {
     twin.hold('credentials', 'atlas');
     const timers = manualClock();
     const page = createCredentialsPage({ client: twin.client, schedule: timers.schedule });
-    render(<MenuHost><page.Page {...props(FILLED_CONNECTIONS)} /></MenuHost>);
+    render(
+      <MenuHost>
+        <page.Page {...props(FILLED_CONNECTIONS)} />
+      </MenuHost>,
+    );
     await flush();
     expect(panelOf()).toBeNull();
     await act(async () => {
       timers.fire(WAIT_MS);
     });
     expect(panelOf()).toHaveAttribute('data-cu-state', 'waiting');
-    expect(panelOf()).toHaveTextContent('Waiting for the keychainApprove the prompt to go on.Stop waiting');
+    expect(panelOf()).toHaveTextContent(
+      'Waiting for the keychainApprove the prompt to go on.Stop waiting',
+    );
     fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Stop waiting' }));
     await flush();
     expect(panelOf()).toHaveAttribute('data-cu-state', 'stopped');
@@ -690,34 +1060,48 @@ describe('a lease that moves', () => {
     expect(within(rowOf('deploy token')).getByText('Expired')).toBeInTheDocument();
   });
 
-  it('counts down to the new end of a lease the host renewed, in the row and in the detail, with no refresh: the host\'s word moves it, and the clock alone does not', async () => {
+  it("counts down to the new end of a lease the host renewed, in the row and in the detail, with no refresh: the host's word moves it, and the clock alone does not", async () => {
     const { twin, clock: timers } = await drawn();
     press('Show details of deploy token');
-    const expires = () => within(detailOf()).getByText('Expires', { selector: 'dt' }).nextElementSibling?.textContent;
-    expect(expires()).toBe('in 42m 2026-12-07 10:42 UTC');
+    const expires = () =>
+      within(detailOf()).getByText('Expires', { selector: 'dt' }).nextElementSibling?.textContent;
+    expect(expires()).toBe(`in 42m ${clock('2026-12-07T10:42:00Z')}`);
     // A renewal installs a lease that ends later: the window is told that it moved, and nothing else.
-    twin.set(withLease(twin.world(), 'atlas', 'cr-active', { state: 'active', expires: new Date(NOW + 90 * 60_000).toISOString() }));
+    twin.set(
+      withLease(twin.world(), 'atlas', 'cr-active', {
+        state: 'active',
+        expires: new Date(NOW + 90 * 60_000).toISOString(),
+      }),
+    );
     vi.setSystemTime(NOW + 5 * 60_000);
-    expect(expires()).toContain('2026-12-07 10:42 UTC');
+    expect(expires()).toContain(clock('2026-12-07T10:42:00Z'));
     await act(async () => {
       twin.emit({ kind: 'lease', plugin: 'atlas', credential: 'cr-active' });
       timers.fire(COALESCE_MS);
     });
     await flush();
-    expect(expires()).toContain('2026-12-07 11:30 UTC');
-    expect(expires()).not.toContain('10:42');
+    expect(expires()).toContain(clock('2026-12-07T11:30:00Z'));
+    expect(expires()).not.toContain(clock('2026-12-07T10:42:00Z'));
     expect(within(rowOf('deploy token')).queryByText('in 42m')).toBeNull();
   });
 
   it('reads once when the window is shown again, and counts down to a renewal it was never told of; a focus, and a window that is hidden, read nothing', async () => {
     const { twin, clock: timers } = await drawn();
     press('Show details of deploy token');
-    const expires = () => within(detailOf()).getByText('Expires', { selector: 'dt' }).nextElementSibling?.textContent;
+    const expires = () =>
+      within(detailOf()).getByText('Expires', { selector: 'dt' }).nextElementSibling?.textContent;
     // What the page reads when it is shown, but the list of plugins and what they declare (asked once): the status, then each plugin.
-    const shown = twin.calls.filter((call) => !['plugins', 'declarations', 'issuers'].includes(call.name)).map((call) => call.name);
-    expect(expires()).toBe('in 42m 2026-12-07 10:42 UTC');
+    const shown = twin.calls
+      .filter((call) => !['plugins', 'declarations', 'issuers'].includes(call.name))
+      .map((call) => call.name);
+    expect(expires()).toBe(`in 42m ${clock('2026-12-07T10:42:00Z')}`);
     // The window was hidden, and what the host said of the renewal was never heard: the service holds the lease that ends later, and nothing told the page.
-    twin.set(withLease(twin.world(), 'atlas', 'cr-active', { state: 'active', expires: new Date(NOW + 90 * 60_000).toISOString() }));
+    twin.set(
+      withLease(twin.world(), 'atlas', 'cr-active', {
+        state: 'active',
+        expires: new Date(NOW + 90 * 60_000).toISOString(),
+      }),
+    );
     const before = twin.calls.length;
     await act(async () => {
       window.dispatchEvent(new Event('focus'));
@@ -728,7 +1112,7 @@ describe('a lease that moves', () => {
     });
     await flush();
     expect(twin.calls.length).toBe(before);
-    expect(expires()).toContain('10:42');
+    expect(expires()).toContain(clock('2026-12-07T10:42:00Z'));
     visibility('visible');
     await act(async () => {
       document.dispatchEvent(new Event('visibilitychange'));
@@ -737,7 +1121,7 @@ describe('a lease that moves', () => {
     });
     await flush();
     expect(twin.calls.slice(before).map((call) => call.name)).toEqual(shown);
-    expect(expires()).toContain('2026-12-07 11:30 UTC');
+    expect(expires()).toContain(clock('2026-12-07T11:30:00Z'));
   });
 });
 
@@ -787,25 +1171,53 @@ describe('the Used by of a credential that recipes read', () => {
   it('counts each recipe once, though one reads the credential through two inputs, and still shows both inputs in the detail', async () => {
     const world: World = {
       status: USABLE,
-      plugins: [{ id: 'atlas', name: 'Atlas Deploy', running: true }, { id: 'delta-vault', name: 'Delta Vault', running: true }],
-      credentials: { atlas: [issued({ id: 'cr-recipe', label: 'nightly job', inputs: { login: 'cr-login', backup: 'cr-login' } })], 'delta-vault': [stored({ id: 'cr-login', label: 'vault login' })] },
+      plugins: [
+        { id: 'atlas', name: 'Atlas Deploy', running: true },
+        { id: 'delta-vault', name: 'Delta Vault', running: true },
+      ],
+      credentials: {
+        atlas: [
+          issued({
+            id: 'cr-recipe',
+            label: 'nightly job',
+            inputs: { login: 'cr-login', backup: 'cr-login' },
+          }),
+        ],
+        'delta-vault': [stored({ id: 'cr-login', label: 'vault login' })],
+      },
       bindings: { atlas: [], 'delta-vault': [] },
     };
     await drawn(world);
-    expect(rowOf('vault login')).toHaveTextContent('1 recipe');
-    expect(rowOf('vault login')).not.toHaveTextContent('2 recipes');
+    const login = rowOf('vault login');
+    expect(login).toHaveTextContent('1 recipe');
+    expect(login).not.toHaveTextContent('2 recipes');
     press('Show details of vault login');
-    expect(within(detailOf()).getByRole('list', { name: 'What uses this credential' })).toHaveTextContent('Input backup');
+    expect(
+      within(detailOf()).getByRole('list', { name: 'What uses this credential' }),
+    ).toHaveTextContent('Input backup');
   });
 
-  it('says beside a connection\'s own state, in the host\'s meaning, that the lease of the recipe it uses ended or was never made, and makes no verdict of the two', async () => {
+  it("says beside a connection's own state, in the host's meaning, that the lease of the recipe it uses ended or was never made, and makes no verdict of the two", async () => {
     const world = filled(NOW);
-    const atlas = (world.bindings.atlas ?? []).filter((entry) => !(entry.connection === 'production' && entry.slot === 'deploy'));
-    await drawn({ ...world, bindings: { ...world.bindings, atlas: [...atlas, bound('production', 'deploy', 'cr-expired'), bound('staging', 'deploy', 'cr-idle'), bound('production', 'api', 'cr-active')] } });
+    const atlas = (world.bindings.atlas ?? []).filter(
+      (entry) => !(entry.connection === 'production' && entry.slot === 'deploy'),
+    );
+    await drawn({
+      ...world,
+      bindings: {
+        ...world.bindings,
+        atlas: [
+          ...atlas,
+          bound('production', 'deploy', 'cr-expired'),
+          bound('staging', 'deploy', 'cr-idle'),
+          bound('production', 'api', 'cr-active'),
+        ],
+      },
+    });
     const used = () => within(detailOf()).getByRole('list', { name: 'What uses this credential' });
     press('Show details of audit token');
     expect(used()).toHaveTextContent('ProductionConnected · Lease ended · Slot deploy');
-    expect(used()).not.toHaveTextContent('Can\'t authenticate');
+    expect(used()).not.toHaveTextContent("Can't authenticate");
     press('Show details of nightly job');
     expect(used()).toHaveTextContent('StagingDisconnected · No lease · Slot deploy');
     press('Show details of deploy token');
@@ -824,45 +1236,77 @@ describe('the keyboard', () => {
     for (let press_ = 0; press_ < 20; press_ += 1) {
       await user.tab();
       const focused = document.activeElement as HTMLElement;
-      stops.push(focused.getAttribute('aria-label') ?? focused.textContent?.replace(/\s+/g, ' ').trim().slice(0, 40) ?? '');
+      stops.push(
+        focused.getAttribute('aria-label') ??
+          focused.textContent?.replace(/\s+/g, ' ').trim().slice(0, 40) ??
+          '',
+      );
     }
 
-    // The header's New credential, New issued credential, Connections and Refresh, the filter bar (search, Add filter and the three pinned filters), the table, its sortable headers, and then the control of each row.
-    expect(stops.slice(0, 11)).toEqual(['New credential', 'New issued credential', 'Connections', 'Refresh Credentials', 'Search Credentials', 'Add filter', 'State', 'Kind', 'Plugin', 'Credentials', 'Name']);
+    // No unapplied field adds a tab stop between the closed inspector and the table.
+    expect(stops.slice(0, 8)).toEqual([
+      'New credential',
+      'New issued credential',
+      'Connections',
+      'Refresh Credentials',
+      'Search Credentials',
+      'Add filter',
+      'Credentials',
+      'Name',
+    ]);
     expect(stops).toContain('Show details of archive token');
-    const control = within(rowOf('dev-login')).getByRole('button', { name: 'Show details of dev-login' });
+    const control = within(rowOf('dev-login')).getByRole('button', {
+      name: 'Show details of dev-login',
+    });
     control.focus();
     await user.keyboard('{Enter}');
-    expect(within(detailOf()).getByRole('heading', { level: 2, name: 'dev-login' })).toBeInTheDocument();
+    expect(
+      within(detailOf()).getByRole('heading', { level: 2, name: 'dev-login' }),
+    ).toBeInTheDocument();
     within(rowOf('ci-token')).getByRole('button', { name: 'Show details of ci-token' }).focus();
     await user.keyboard(' ');
-    expect(within(detailOf()).getByRole('heading', { level: 2, name: 'ci-token' })).toBeInTheDocument();
+    expect(
+      within(detailOf()).getByRole('heading', { level: 2, name: 'ci-token' }),
+    ).toBeInTheDocument();
   });
 });
 
 describe('what the page never does', () => {
-  it('draws no control that changes a credential or a binding but the page\'s own: New credential, New issued credential and Connections in the header, Bind, Ask again, Replace values, Rename credential and Delete in the detail, and Change and Clear on the line of a connection that uses the credential, each of which asks first', async () => {
+  it("draws no control that changes a credential or a binding but the page's own: New credential, New issued credential and Connections in the header, Bind, Ask again, Replace values, Rename credential and Delete in the detail, and Change and Clear on the line of a connection that uses the credential, each of which asks first", async () => {
     await drawn();
-    const names = screen.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent ?? '');
-    const allowed = /^(New credential|Refresh Credentials|Add filter|State|Kind|Plugin|Name|Used by|Updated|Show details of .+|Close|New issued credential|Connections|Bind|Ask again|Replace values|Rename credential|Delete|(Change|Clear) .+)$/;
+    const names = screen
+      .getAllByRole('button')
+      .map((button) => button.getAttribute('aria-label') ?? button.textContent ?? '');
+    const allowed =
+      /^(New credential|Refresh Credentials|Add filter|State|Kind|Plugin|Name|Used by|Updated|Show details of .+|Close|New issued credential|Connections|Bind|Ask again|Replace values|Rename credential|Delete|(Change|Clear) .+)$/;
     expect(names.filter((name) => !allowed.test(name))).toEqual([]);
     expect(screen.queryAllByRole('menuitem')).toEqual([]);
   });
 
   it('reads no more than the status, the plugins, what they declare, the lists and the leases that are revoked, and calls the reset only for a person who confirmed it', async () => {
     const { twin } = await drawn();
-    expect([...new Set(twin.calls.map((call) => call.name))].sort()).toEqual(['bindings', 'credentials', 'declarations', 'issuers', 'plugins', 'revocations', 'status']);
+    expect([...new Set(twin.calls.map((call) => call.name))].sort()).toEqual([
+      'bindings',
+      'credentials',
+      'declarations',
+      'issuers',
+      'plugins',
+      'revocations',
+      'status',
+    ]);
   });
 });
 
 const PHRASE = 'erase credentials';
 const dialogOf = (): HTMLElement => screen.getByRole('dialog', { name: 'Reset credential store' });
-const phraseField = (): HTMLElement => within(dialogOf()).getByRole('textbox', { name: `Type ${PHRASE} to confirm` });
+const phraseField = (): HTMLElement =>
+  within(dialogOf()).getByRole('textbox', { name: `Type ${PHRASE} to confirm` });
 const type = (text: string): void => {
   fireEvent.change(phraseField(), { target: { value: text } });
 };
 
-const resetCalls = (twin: Twin): number => twin.calls.filter((call) => call.name === 'reset').length;
+const resetCalls = (twin: Twin): number =>
+  twin.calls.filter((call) => call.name === 'reset').length;
 const damaged = (): World => ({ ...filled(NOW), status: unusable('damaged', 'user') });
 
 /** The dialog's confirm command: it stays focusable and says why it does nothing (`aria-disabled`), as the kit's commands do. */
@@ -870,17 +1314,39 @@ const confirmOf = (): HTMLElement => within(dialogOf()).getByRole('button', { na
 
 describe('resetting the credential store', () => {
   it('is offered for exactly the states that only a reset ends, a build with no keychain included, and for no other', async () => {
-    const offered: Array<[string, 'retry' | 'user']> = [['key-missing', 'user'], ['kind-mismatch', 'user'], ['damaged', 'user'], ['unsupported-version', 'user'], ['owed-list-unreadable', 'user'], ['no-custody', 'user']];
+    const offered: Array<[string, 'retry' | 'user']> = [
+      ['key-missing', 'user'],
+      ['kind-mismatch', 'user'],
+      ['damaged', 'user'],
+      ['unsupported-version', 'user'],
+      ['owed-list-unreadable', 'user'],
+      ['no-custody', 'user'],
+    ];
     for (const [reason, recovery] of offered) {
       await drawn({ ...filled(NOW), status: unusable(reason, recovery) });
-      expect({ reason, buttons: within(panelOf()!).getAllByRole('button').map((button) => button.textContent) }).toEqual({ reason, buttons: ['Reset store'] });
+      expect({
+        reason,
+        buttons: within(panelOf()!)
+          .getAllByRole('button')
+          .map((button) => button.textContent),
+      }).toEqual({ reason, buttons: ['Reset store'] });
       cleanup();
     }
 
-    const refused: Array<[string, 'retry' | 'user']> = [['custody-locked', 'retry'], ['no-custody', 'retry'], ['io', 'retry'], ['unavailable', 'retry']];
+    const refused: Array<[string, 'retry' | 'user']> = [
+      ['custody-locked', 'retry'],
+      ['no-custody', 'retry'],
+      ['io', 'retry'],
+      ['unavailable', 'retry'],
+    ];
     for (const [reason, recovery] of refused) {
       await drawn({ ...filled(NOW), status: unusable(reason, recovery) });
-      expect({ reason, buttons: within(panelOf()!).getAllByRole('button').map((button) => button.textContent) }).toEqual({ reason, buttons: ['Try again'] });
+      expect({
+        reason,
+        buttons: within(panelOf()!)
+          .getAllByRole('button')
+          .map((button) => button.textContent),
+      }).toEqual({ reason, buttons: ['Try again'] });
       cleanup();
     }
 
@@ -888,7 +1354,12 @@ describe('resetting the credential store', () => {
     await drawn();
     expect(screen.queryByRole('button', { name: /reset/i })).toBeNull();
     cleanup();
-    await drawn({ status: USABLE, plugins: [{ id: 'atlas', name: 'Atlas Deploy', running: true }], credentials: { atlas: [] }, bindings: { atlas: [] } });
+    await drawn({
+      status: USABLE,
+      plugins: [{ id: 'atlas', name: 'Atlas Deploy', running: true }],
+      credentials: { atlas: [] },
+      bindings: { atlas: [] },
+    });
     expect(screen.queryByRole('button', { name: /reset/i })).toBeNull();
   });
 
@@ -896,8 +1367,14 @@ describe('resetting the credential store', () => {
     const { twin } = await drawn(damaged());
     fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
     const dialog = dialogOf();
-    expect(dialog).toHaveTextContent('Erases every stored credential and binding of every plugin on this installation.');
-    expect(within(dialog).getAllByRole('paragraph').map((line) => line.textContent)).toEqual(['Erases every stored credential and binding of every plugin on this installation.']);
+    expect(dialog).toHaveTextContent(
+      'Erases every stored credential and binding of every plugin on this installation.',
+    );
+    expect(
+      within(dialog)
+        .getAllByRole('paragraph')
+        .map((line) => line.textContent),
+    ).toEqual(['Erases every stored credential and binding of every plugin on this installation.']);
     expect(confirmOf()).toHaveAttribute('aria-disabled', 'true');
     expect(phraseField()).toHaveFocus();
     expect(resetCalls(twin)).toBe(0);
@@ -906,10 +1383,19 @@ describe('resetting the credential store', () => {
   it('keeps Reset off for any text but the phrase, by the button and by Enter, and calls nothing', async () => {
     const { twin } = await drawn(damaged());
     fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
-    for (const wrong of ['', 'erase', 'erase credential', 'Erase credentials', 'erase  credentials', 'reset credentials', 'erase credentials now']) {
+    for (const wrong of [
+      '',
+      'erase',
+      'erase credential',
+      'Erase credentials',
+      'erase  credentials',
+      'reset credentials',
+      'erase credentials now',
+    ]) {
       type(wrong);
-      expect(confirmOf()).toHaveAttribute('aria-disabled', 'true');
-      fireEvent.click(confirmOf());
+      const reset = confirmOf();
+      expect(reset).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(reset);
       fireEvent.keyDown(phraseField(), { key: 'Enter' });
     }
 
@@ -943,7 +1429,11 @@ describe('resetting the credential store', () => {
 
   it('leaves without a call by Cancel, by Close and by Escape, and asks again from the start the next time', async () => {
     const { twin } = await drawn(damaged());
-    for (const leave of [() => fireEvent.click(within(dialogOf()).getByRole('button', { name: 'Cancel' })), () => fireEvent.click(within(dialogOf()).getByRole('button', { name: 'Close' })), () => fireEvent(dialogOf(), new Event('cancel', { cancelable: true }))]) {
+    for (const leave of [
+      () => fireEvent.click(within(dialogOf()).getByRole('button', { name: 'Cancel' })),
+      () => fireEvent.click(within(dialogOf()).getByRole('button', { name: 'Close' })),
+      () => fireEvent(dialogOf(), new Event('cancel', { cancelable: true })),
+    ]) {
       fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
       type(PHRASE);
       leave();
@@ -954,6 +1444,24 @@ describe('resetting the credential store', () => {
     fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
     expect(phraseField()).toHaveValue('');
     expect(resetCalls(twin)).toBe(0);
+  });
+
+  it('says in the main area, when the host could not revoke a lease before it erased the store, how many and until when they may stay valid', async () => {
+    const until = new Date(NOW + 47 * 60_000).toISOString();
+    const { twin } = await drawn({
+      ...damaged(),
+      resetLoss: { unrevoked: 1, unrevokedUntil: until },
+    });
+    fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
+    type(PHRASE);
+    fireEvent.click(confirmOf());
+    await flush();
+    expect(resetCalls(twin)).toBe(1);
+    expect(panelOf()).toHaveAttribute('data-cu-state', 'reset');
+    expect(panelOf()).toHaveAttribute('data-cu-tone', 'warning');
+    expect(panelOf()).toHaveTextContent(
+      `Store resetEvery stored credential is erased. 1 lease could not be confirmed revoked before the store was erased, and nothing records it any more. It may stay valid until ${localOf(NOW + 47 * 60_000)} at the latest.`,
+    );
   });
 
   it('keeps the dialog, busy and not dismissable, while the reset runs, and then says in the main area that the store was reset, reading everything again', async () => {
@@ -992,12 +1500,21 @@ describe('resetting the credential store', () => {
     expect(panelOf()).toHaveAttribute('data-cu-state', 'reset');
     fireEvent.click(screen.getByRole('button', { name: 'Refresh Credentials' }));
     await flush();
-    expect(panelOf()).toHaveTextContent('No keychainThis build can\'t keep credentials.Reset store');
+    expect(panelOf()).toHaveTextContent("No keychainThis build can't keep credentials.Reset store");
   });
 
   it('says a reset that failed in the main area, with the status read afterwards, and makes it again through the same dialog', async () => {
     const { twin } = await drawn(damaged());
-    twin.fail('reset', undefined, refusal('omniview:credential/store-unavailable', 'CREDENTIAL_STORE_IO', 424, 'Omniview could not read or write the credential store. The change may or may not have been made: reload the list to check before you try again.'));
+    twin.fail(
+      'reset',
+      undefined,
+      refusal(
+        'omniview:credential/store-unavailable',
+        'CREDENTIAL_STORE_IO',
+        424,
+        'Omniview could not read or write the credential store. The change may or may not have been made: reload the list to check before you try again.',
+      ),
+    );
     fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
     type(PHRASE);
     const before = twin.calls.length;
@@ -1006,7 +1523,7 @@ describe('resetting the credential store', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(panelOf()).toHaveAttribute('data-cu-state', 'resetFailed');
     expect(panelOf()).toHaveAttribute('data-cu-tone', 'error');
-    expect(panelOf()).toHaveTextContent('Couldn\'t reset the storeYou can try again.Try again');
+    expect(panelOf()).toHaveTextContent("Couldn't reset the storeYou can try again.Try again");
     expect(twin.calls.slice(before).map((call) => call.name)).toContain('status');
     twin.fail('reset', undefined, undefined);
     fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Try again' }));
@@ -1049,7 +1566,16 @@ describe('resetting the credential store', () => {
 
   it('offers a reset that failed again though the store now reads as usable, through the same dialog, and ends it', async () => {
     const { twin } = await drawn(damaged());
-    twin.fail('reset', undefined, refusal('omniview:credential/store-unavailable', 'CREDENTIAL_STORE_IO', 424, 'Omniview could not read or write the credential store.'));
+    twin.fail(
+      'reset',
+      undefined,
+      refusal(
+        'omniview:credential/store-unavailable',
+        'CREDENTIAL_STORE_IO',
+        424,
+        'Omniview could not read or write the credential store.',
+      ),
+    );
     fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
     type(PHRASE);
     fireEvent.click(confirmOf());
@@ -1138,9 +1664,24 @@ describe('resetting the credential store', () => {
 });
 
 /** The source of axe-core, from the kit package that depends on it (the root has none), run in the test's own window. */
-const AXE = readFileSync(createRequire(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../packages/kit/package.json')).resolve('axe-core/axe.min.js'), 'utf8');
+const AXE = readFileSync(
+  createRequire(
+    path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../packages/kit/package.json'),
+  ).resolve('axe-core/axe.min.js'),
+  'utf8',
+);
 
-type Axe = { readonly run: (context: Element, options: Record<string, unknown>) => Promise<{ readonly violations: ReadonlyArray<{ readonly id: string; readonly nodes: ReadonlyArray<{ readonly target: readonly string[] }> }> }> };
+type Axe = {
+  readonly run: (
+    context: Element,
+    options: Record<string, unknown>,
+  ) => Promise<{
+    readonly violations: ReadonlyArray<{
+      readonly id: string;
+      readonly nodes: ReadonlyArray<{ readonly target: readonly string[] }>;
+    }>;
+  }>;
+};
 
 /** axe-core in the test's window, loaded once. */
 function axeOf(): Axe {
@@ -1158,8 +1699,13 @@ const pageOf = (): Element => document.querySelector('[data-cu-page]')!;
 async function violationsOf(container: Element): Promise<string[]> {
   // The timers are the test's: axe waits on none when the page is already settled.
   vi.useRealTimers();
-  const result = await axeOf().run(container, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
-  return result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`);
+  const result = await axeOf().run(container, {
+    rules: { 'color-contrast': { enabled: false }, region: { enabled: false } },
+  });
+  return result.violations.map(
+    (violation) =>
+      `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
+  );
 }
 
 describe('axe-core in jsdom', () => {
@@ -1170,7 +1716,12 @@ describe('axe-core in jsdom', () => {
   });
 
   it('finds no violation in a locked store, a build with no keychain, a damaged store and an empty one', async () => {
-    for (const world of [{ ...filled(NOW), status: unusable('custody-locked', 'retry') }, { ...filled(NOW), status: unusable('no-custody', 'user') }, { ...filled(NOW), status: unusable('damaged', 'user') }, { status: USABLE, plugins: [], credentials: {}, bindings: {} }]) {
+    for (const world of [
+      { ...filled(NOW), status: unusable('custody-locked', 'retry') },
+      { ...filled(NOW), status: unusable('no-custody', 'user') },
+      { ...filled(NOW), status: unusable('damaged', 'user') },
+      { status: USABLE, plugins: [], credentials: {}, bindings: {} },
+    ]) {
       vi.useFakeTimers();
       await drawn(world);
       expect(await violationsOf(pageOf())).toEqual([]);
@@ -1182,16 +1733,22 @@ describe('axe-core in jsdom', () => {
 describe('what no plugin can put on the page', () => {
   const SENTINEL = 'SENTINEL-sk_live_4242';
 
-  it('shows nothing a credential holds, even when the host\'s answer carries a member it never promised', async () => {
+  it("shows nothing a credential holds, even when the host's answer carries a member it never promised", async () => {
     const world = filled(NOW);
     // Members the page never reads, spread into the wire objects the host answers with.
     const planted = { material: SENTINEL, secret: SENTINEL, token: SENTINEL, value: SENTINEL };
     const leaky: WireCredential = { ...stored({ id: 'cr-leak', label: 'leaky' }), ...planted };
     const status: WireStatus = { ...USABLE, ...planted };
-    await drawn({ ...world, credentials: { ...world.credentials, atlas: [leaky, ...(world.credentials.atlas ?? [])] }, status });
+    await drawn({
+      ...world,
+      credentials: { ...world.credentials, atlas: [leaky, ...(world.credentials.atlas ?? [])] },
+      status,
+    });
     expect(labels()).toContain('leaky');
     expect(document.body.innerHTML).not.toContain(SENTINEL);
-    expect(JSON.stringify([{ ...window.localStorage }, { ...window.sessionStorage }])).not.toContain(SENTINEL);
+    expect(
+      JSON.stringify([{ ...window.localStorage }, { ...window.sessionStorage }]),
+    ).not.toContain(SENTINEL);
   });
 
   // The plugin-fed fields: a credential's label, a type, a plugin's name, a connection's name, the issuer's name and its declarations. Each is planted with markup, a link, a bidirectional override, an escape and a megabyte of text.
@@ -1207,15 +1764,51 @@ describe('what no plugin can put on the page', () => {
     it(`draws only cleaned, bounded text for ${name} in every field a plugin feeds: it creates no element, no link, and keeps the layout bounded`, async () => {
       const world: World = {
         status: USABLE,
-        plugins: [{ id: 'atlas', name: text, running: true }, { id: 'issuer', name: text, running: true }],
+        plugins: [
+          { id: 'atlas', name: text, running: true },
+          { id: 'issuer', name: text, running: true },
+        ],
         credentials: {
           atlas: [
             stored({ id: 'cr-a', label: text, type: text }),
-            issued({ id: 'cr-b', label: `${text} b`, type: text, issued: { issuerPlugin: 'issuer', issuer: text, parameters: { candidate: text, maxLeaseSeconds: 300 }, lease: { state: 'active', failure: '', expires: new Date(NOW + 60_000).toISOString() } } }),
+            issued({
+              id: 'cr-b',
+              label: `${text} b`,
+              type: text,
+              issued: {
+                issuerPlugin: 'issuer',
+                issuer: text,
+                parameters: { candidate: text, maxLeaseSeconds: 300 },
+                lease: {
+                  state: 'active',
+                  failure: '',
+                  expires: new Date(NOW + 60_000).toISOString(),
+                },
+              },
+            }),
           ],
           issuer: [],
         },
-        bindings: { atlas: [{ connection: 'k', slot: text, credential: 'cr-a', exists: true, status: 'ready', damaged: false }, { connection: 'k', slot: text, credential: 'cr-b', exists: true, status: 'ready', damaged: false }] },
+        bindings: {
+          atlas: [
+            {
+              connection: 'k',
+              slot: text,
+              credential: 'cr-a',
+              exists: true,
+              status: 'ready',
+              damaged: false,
+            },
+            {
+              connection: 'k',
+              slot: text,
+              credential: 'cr-b',
+              exists: true,
+              status: 'ready',
+              damaged: false,
+            },
+          ],
+        },
       };
       const { view } = await drawn(world, [connection('atlas', 'k', text)]);
       fireEvent.click(screen.getAllByRole('button', { name: /^Show details of / })[1]);
@@ -1226,21 +1819,35 @@ describe('what no plugin can put on the page', () => {
       expect(page.textContent).not.toContain('pwned');
       // Each field is bounded: a megabyte of text is cut to what a row holds, not drawn.
       expect(page.textContent?.length ?? 0).toBeLessThan(9000);
-      expect([...page.querySelectorAll('[id]')].filter((element) => /alert|pwned|evil|pay/i.test(element.id))).toEqual([]);
+      expect(
+        [...page.querySelectorAll('[id]')].filter((element) =>
+          /alert|pwned|evil|pay/i.test(element.id),
+        ),
+      ).toEqual([]);
     });
   }
 });
 
 describe('a connection the host refused to start on a credential', () => {
-  const refused = FILLED_CONNECTIONS.map((entry) => (entry.key === 'review' ? connection('atlas', 'review', 'Review apps', 'failed', 'CREDENTIAL_AUDIENCE_MISMATCH') : entry));
+  const refused = FILLED_CONNECTIONS.map((entry) =>
+    entry.key === 'review'
+      ? connection('atlas', 'review', 'Review apps', 'failed', 'CREDENTIAL_AUDIENCE_MISMATCH')
+      : entry,
+  );
 
-  it('says why under the credential\'s Used by, naming the connection, in the page\'s words for the host\'s code, and says the state the window gives it', async () => {
+  it("says why under the credential's Used by, naming the connection, in the page's words for the host's code, and says the state the window gives it", async () => {
     const { connections } = await drawn(filled(NOW), refused);
     press('Show details of build token');
     const detail = within(detailOf());
-    expect(detail.getByText('Not valid for this server. Use another credential, or point the connection at the server it was issued for.')).toBeInTheDocument();
+    expect(
+      detail.getByText(
+        'Not valid for this server. Use another credential, or point the connection at the server it was issued for.',
+      ),
+    ).toBeInTheDocument();
     expect(detail.getByText('Review apps', { selector: 'strong' })).toBeInTheDocument();
-    expect(detail.getByRole('list', { name: 'What uses this credential' })).toHaveTextContent('Review appsConnection failed');
+    expect(detail.getByRole('list', { name: 'What uses this credential' })).toHaveTextContent(
+      'Review appsConnection failed',
+    );
     // A connection that came back says nothing of the refusal.
     act(() => {
       connections.set(FILLED_CONNECTIONS);
@@ -1249,7 +1856,14 @@ describe('a connection the host refused to start on a credential', () => {
   });
 
   it('says nothing for a connection that failed for a reason that is no refusal of its credential', async () => {
-    await drawn(filled(NOW), FILLED_CONNECTIONS.map((entry) => (entry.key === 'review' ? connection('atlas', 'review', 'Review apps', 'unauthorized', 'UNAUTHORIZED') : entry)));
+    await drawn(
+      filled(NOW),
+      FILLED_CONNECTIONS.map((entry) =>
+        entry.key === 'review'
+          ? connection('atlas', 'review', 'Review apps', 'unauthorized', 'UNAUTHORIZED')
+          : entry,
+      ),
+    );
     press('Show details of build token');
     expect(detailOf().querySelector('[data-cu-part="refusal"]')).toBeNull();
   });
@@ -1268,7 +1882,10 @@ describe('the header after Refresh', () => {
     });
     expect(screen.queryAllByText('Refreshing…')).toHaveLength(0);
     expect(screen.queryByRole('article', { name: 'Success: Refresh Credentials' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Refresh Credentials' })).not.toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('button', { name: 'Refresh Credentials' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
   });
 });
 
@@ -1309,7 +1926,10 @@ describe('deleting a credential', () => {
     fireEvent.click(within(deleteDialog()).getByRole('button', { name: 'Delete' }));
     await flush();
     expect(removals(twin)).toEqual([]);
-    fireEvent.change(within(deleteDialog()).getByRole('textbox', { name: 'Type ci-token to confirm' }), { target: { value: 'ci-token' } });
+    fireEvent.change(
+      within(deleteDialog()).getByRole('textbox', { name: 'Type ci-token to confirm' }),
+      { target: { value: 'ci-token' } },
+    );
     fireEvent.click(within(deleteDialog()).getByRole('button', { name: 'Delete' }));
     await flush();
     expect(removals(twin)).toHaveLength(1);
@@ -1318,7 +1938,16 @@ describe('deleting a credential', () => {
 
   it('says why when the host refuses, keeps the dialog and the credential, and deletes when the person asks again', async () => {
     const { twin } = await drawn();
-    twin.fail('remove', 'atlas', refusal('omniview:credential/store-unavailable', 'CREDENTIAL_STORE_IO', 424, 'Omniview could not read or write the credential store. Try again.'));
+    twin.fail(
+      'remove',
+      'atlas',
+      refusal(
+        'omniview:credential/store-unavailable',
+        'CREDENTIAL_STORE_IO',
+        424,
+        'Omniview could not read or write the credential store. Try again.',
+      ),
+    );
     ask('dev-login');
     const before = deleteDialog().textContent ?? '';
     fireEvent.click(within(deleteDialog()).getByRole('button', { name: 'Delete' }));
@@ -1342,7 +1971,8 @@ describe('deleting a credential', () => {
 describe('entering a credential', () => {
   const SECRET = 'correct-horse-battery-staple-4821';
   const sheetOf = (title: string): HTMLElement => screen.getByRole('dialog', { name: title });
-  const boxOf = (sheet: HTMLElement, name: RegExp): HTMLElement => within(sheet).getByLabelText(name);
+  const boxOf = (sheet: HTMLElement, name: RegExp): HTMLElement =>
+    within(sheet).getByLabelText(name);
   const writes = (twin: Twin, name: string) => twin.calls.filter((call) => call.name === name);
   /** Chooses an option of a select whose options carry marks (`RichSelect`): it opens its list, a popup in the top layer outside the sheet, and chooses the row by its name. */
   const choose = (select: HTMLElement, option: string): void => {
@@ -1393,9 +2023,30 @@ describe('entering a credential', () => {
       {
         id: 'core.aws-credentials/v1',
         fields: [
-          { name: 'access_key_id', secret: false, required: true, format: 'aws-access-key-id', multiline: false, maxBytes: 0 },
-          { name: 'secret_access_key', secret: true, required: true, format: 'aws-secret-access-key', multiline: false, maxBytes: 0 },
-          { name: 'session_token', secret: true, required: false, format: 'aws-session-token', multiline: false, maxBytes: 0 },
+          {
+            name: 'access_key_id',
+            secret: false,
+            required: true,
+            format: 'aws-access-key-id',
+            multiline: false,
+            maxBytes: 0,
+          },
+          {
+            name: 'secret_access_key',
+            secret: true,
+            required: true,
+            format: 'aws-secret-access-key',
+            multiline: false,
+            maxBytes: 0,
+          },
+          {
+            name: 'session_token',
+            secret: true,
+            required: false,
+            format: 'aws-session-token',
+            multiline: false,
+            maxBytes: 0,
+          },
         ],
       },
     ],
@@ -1405,13 +2056,25 @@ describe('entering a credential', () => {
     await drawn();
     const sheet = await openNew();
     const cards = within(sheet).getByRole('radiogroup', { name: 'Kind of credential' });
-    for (const title of ['Bearer token', 'Username and password', 'TLS certificate and key', 'SSH private key', 'SSH certificate']) {
-      expect(within(cards).getByRole('radio', { name: title })).not.toHaveAttribute('aria-disabled', 'true');
+    for (const title of [
+      'Bearer token',
+      'Username and password',
+      'TLS certificate and key',
+      'SSH private key',
+      'SSH certificate',
+    ]) {
+      expect(within(cards).getByRole('radio', { name: title })).not.toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
     }
 
     // A kind is known by its title and its mark, and never by the id of its type.
     expect(cards).not.toHaveTextContent('core.');
-    expect(within(sheet).getByRole('button', { name: 'Next' })).toHaveAttribute('aria-disabled', 'true');
+    expect(within(sheet).getByRole('button', { name: 'Next' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     typeOf(sheet, 'core.basic/v1');
     expect(boxOf(sheet, /^Username/)).not.toHaveAttribute('type', 'password');
     expect(boxOf(sheet, /^Password/)).toHaveAttribute('type', 'password');
@@ -1427,10 +2090,32 @@ describe('entering a credential', () => {
     expect(document.body.innerHTML).not.toContain(SECRET);
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
     await flush();
-    expect(writes(twin, 'create')).toMatchObject([{ plugin: 'atlas', type: 'core.basic/v1', label: 'staging login', material: { username: 'deploy', password: SECRET } }]);
+    expect(writes(twin, 'create')).toMatchObject([
+      {
+        plugin: 'atlas',
+        type: 'core.basic/v1',
+        label: 'staging login',
+        material: { username: 'deploy', password: SECRET },
+      },
+    ]);
     expect(screen.queryByRole('dialog', { name: 'New credential' })).toBeNull();
     expect(labels()).toContain('staging login');
     expect(document.body.innerHTML).not.toContain(SECRET);
+  });
+
+  // What is typed for a credential is kept nowhere: it is asked about before the window goes.
+  it('holds what is typed for a new credential as a draft of the window, and not a kind alone', async () => {
+    await drawn();
+    const sheet = await openNew();
+    const held = () => heldDrafts().map((draft) => draft.title);
+    typeOf(sheet, 'core.basic/v1');
+    expect(held()).toEqual([]);
+    fireEvent.change(boxOf(sheet, /^Password/), { target: { value: SECRET } });
+    expect(held()).toEqual(['New credential']);
+    fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'staging login' } });
+    expect(held()).toEqual(['staging login']);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+    expect(held()).toEqual([]);
   });
 
   it('starts at the gallery: no kind is chosen for the person, no plugin is asked, and Next says what to do', async () => {
@@ -1438,21 +2123,41 @@ describe('entering a credential', () => {
     press('New credential');
     await flush();
     const sheet = sheetOf('New credential');
-    expect(within(sheet).getAllByRole('radio').some((card) => card.getAttribute('aria-checked') === 'true')).toBe(false);
+    expect(
+      within(sheet)
+        .getAllByRole('radio')
+        .some((card) => card.getAttribute('aria-checked') === 'true'),
+    ).toBe(false);
     expect(within(sheet).queryByRole('combobox')).toBeNull();
-    expect(within(sheet).getByRole('button', { name: 'Next' })).toHaveAttribute('aria-disabled', 'true');
-    expect(within(sheet).getByRole('button', { name: 'Next' })).toHaveAccessibleDescription('Choose a kind of credential.');
+    expect(within(sheet).getByRole('button', { name: 'Next' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    expect(within(sheet).getByRole('button', { name: 'Next' })).toHaveAccessibleDescription(
+      'Choose a kind of credential.',
+    );
+    expect(within(sheet).getByRole('searchbox')).toHaveFocus();
     // What the plugins declare was read with the inventory, once for each: the gallery is made of it, and choosing a kind asks nothing more.
-    expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas', 'borealis', 'delta-vault']);
+    expect(
+      twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin),
+    ).toEqual(['atlas', 'borealis', 'delta-vault']);
     typeOf(sheet, 'core.bearer/v1');
-    expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas', 'borealis', 'delta-vault']);
+    expect(boxOf(sheet, /^Name/)).toHaveFocus();
+    const back = within(sheet).getByRole('button', { name: 'Change kind' });
+    back.focus();
+    fireEvent.click(back);
+    expect(within(sheet).getByRole('searchbox')).toHaveFocus();
+    expect(
+      twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin),
+    ).toEqual(['atlas', 'borealis', 'delta-vault']);
   });
 
-  it('draws the official mark of its brand on the card of a kind that is a brand\'s product, and its category\'s glyph on a generic one', async () => {
+  it("draws the official mark of its brand on the card of a kind that is a brand's product, and its category's glyph on a generic one", async () => {
     await drawn();
     const sheet = await openNew();
+    const cards = within(sheet).getAllByRole('radio');
     const cardOf = (title: string): HTMLElement => {
-      const card = within(sheet).getAllByRole('radio').find((radio) => radio.textContent?.startsWith(title));
+      const card = cards.find((radio) => radio.textContent?.startsWith(title));
       if (card === undefined) {
         throw new Error(`No card of ${title}.`);
       }
@@ -1460,8 +2165,16 @@ describe('entering a credential', () => {
       return card;
     };
 
-    for (const [title, brand] of [['AWS access keys', 'amazonwebservices'], ['GitHub token', 'github'], ['Redis login', 'redis'], ['MongoDB login', 'mongodb']] as const) {
-      expect(cardOf(title).querySelector('[data-ov-brand]')?.getAttribute('data-ov-brand'), title).toBe(brand);
+    for (const [title, brand] of [
+      ['AWS access keys', 'amazonwebservices'],
+      ['GitHub token', 'github'],
+      ['Redis login', 'redis'],
+      ['MongoDB login', 'mongodb'],
+    ] as const) {
+      expect(
+        cardOf(title).querySelector('[data-ov-brand]')?.getAttribute('data-ov-brand'),
+        title,
+      ).toBe(brand);
     }
 
     for (const title of ['Bearer token', 'Database login', 'SSH private key']) {
@@ -1469,39 +2182,93 @@ describe('entering a credential', () => {
     }
   });
 
-  it('labels the fields of a kind by their names read as words, groups them in the kind\'s sections, leaves out what the kind hides, and marks a secret by a lock, not by a word in or under its label', async () => {
+  it("draws the mark of the brand a plugin's manifest names on the cards of its types and issuers, ahead of the glyph they declare, and the declared glyph on those of a plugin that names no brand", async () => {
+    const declared = filled(NOW);
+    await drawn({
+      ...declared,
+      plugins: declared.plugins.map((plugin) =>
+        plugin.id === 'delta-vault' ? { ...plugin, icon: 'SiVault' } : plugin,
+      ),
+    });
+    const sheet = await openNew();
+    const cards = within(sheet).getAllByRole('radio');
+    const branded = cards
+      .filter((card) => card.querySelector('[data-ov-brand="vault"]') !== null)
+      .map((card) => card.textContent ?? '');
+    expect(branded).toContain('tokensIssued by Delta Vault');
+    expect(branded).toContain('certsIssued by Delta Vault');
+    // The cards of another plugin's types and issuers keep what they declare, and the kinds of the catalog their own marks.
+    expect(
+      cards.filter(
+        (card) =>
+          card.querySelector('[data-ov-brand="vault"]') === null &&
+          card.querySelector('[data-ov-brand]') !== null,
+      ).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("labels the fields of a kind by their names read as words, groups them in the kind's sections, leaves out what the kind hides, and marks a secret by a lock, not by a word in or under its label", async () => {
     await drawn({ ...filled(NOW), declarations: { atlas: AWS } });
     const sheet = await openNew();
     typeOf(sheet, 'core.aws-credentials/v1');
     expect(sheet).toHaveTextContent('AWS access keys');
-    expect(within(sheet).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Credential', 'Access keys']);
-    expect([...sheet.querySelectorAll('label')].map((label) => label.textContent)).toEqual(['Name*', 'Access key ID*', 'Secret access key*']);
+    expect(
+      within(sheet)
+        .getAllByRole('heading', { level: 3 })
+        .map((heading) => heading.textContent),
+    ).toEqual(['Credential', 'Access keys']);
+    expect([...sheet.querySelectorAll('label')].map((label) => label.textContent)).toEqual([
+      'Name*',
+      'Access key ID*',
+      'Secret access key*',
+    ]);
     // No name of a field and no id of a type is said anywhere in the form.
     expect(sheet).not.toHaveTextContent(/access_key_id|secret_access_key|session_token|core\.aws/);
     // A secret has a lock beside its label, named Secret, which describes its field; a field that is no secret has none.
     expect(within(sheet).getAllByRole('img', { name: 'Secret' })).toHaveLength(1);
-    expect(boxOf(sheet, /^Secret access key/)).toHaveAccessibleDescription(/Secret\. Hidden as you type it/);
+    expect(boxOf(sheet, /^Secret access key/)).toHaveAccessibleDescription(
+      /Secret\. Hidden as you type it/,
+    );
     expect(boxOf(sheet, /^Access key ID/)).not.toHaveAccessibleDescription(/Secret/);
     // The temporary kind of the same type asks for the session token too, which the first leaves out.
     pick(sheet, 'AWS temporary credentials');
-    expect(within(sheet).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Credential', 'Access keys']);
-    expect([...sheet.querySelectorAll('label')].map((label) => label.textContent)).toEqual(['Name*', 'Access key ID*', 'Secret access key*', 'Session token*']);
+    expect(
+      within(sheet)
+        .getAllByRole('heading', { level: 3 })
+        .map((heading) => heading.textContent),
+    ).toEqual(['Credential', 'Access keys']);
+    expect([...sheet.querySelectorAll('label')].map((label) => label.textContent)).toEqual([
+      'Name*',
+      'Access key ID*',
+      'Secret access key*',
+      'Session token*',
+    ]);
     expect(within(sheet).getAllByRole('img', { name: 'Secret' })).toHaveLength(2);
   });
 
-  it('says the label of a field where the host\'s refusal names it, as the form does: the name of the field is in no text and no attribute of the sheet', async () => {
+  it("says the label of a field where the host's refusal names it, as the form does: the name of the field is in no text and no attribute of the sheet", async () => {
     const { twin } = await drawn({ ...filled(NOW), declarations: { atlas: AWS } });
     const sheet = await openNew();
     typeOf(sheet, 'core.aws-credentials/v1');
     fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'prod keys' } });
     fireEvent.change(boxOf(sheet, /^Access key ID/), { target: { value: 'AKIAEXAMPLE' } });
     for (const [code, sentence, said] of [
-      ['CREDENTIAL_FIELD_MISSING', 'The field "access_key_id" is required. Enter a value for it.', 'The field "Access key ID" is required. Enter a value for it.'],
-      ['CREDENTIAL_FIELD_TOO_LARGE', 'The value of "secret_access_key" is too large. Shorten it.', 'The value of "Secret access key" is too large. Shorten it.'],
+      [
+        'CREDENTIAL_FIELD_MISSING',
+        'The field "access_key_id" is required. Enter a value for it.',
+        'The field "Access key ID" is required. Enter a value for it.',
+      ],
+      [
+        'CREDENTIAL_FIELD_TOO_LARGE',
+        'The value of "secret_access_key" is too large. Shorten it.',
+        'The value of "Secret access key" is too large. Shorten it.',
+      ],
     ] as const) {
       twin.fail('create', 'atlas', refusal('omniview:validation', code, 422, sentence));
       // A refusal drops the secrets, so the one that the form asks for is typed again.
-      fireEvent.change(boxOf(sheetOf('New credential'), /^Secret access key/), { target: { value: SECRET } });
+      fireEvent.change(boxOf(sheetOf('New credential'), /^Secret access key/), {
+        target: { value: SECRET },
+      });
       fireEvent.click(within(sheetOf('New credential')).getByRole('button', { name: 'Create' }));
       await flush();
       const refused = sheetOf('New credential');
@@ -1512,19 +2279,49 @@ describe('entering a credential', () => {
   });
 
   it('never asks which plugin keeps a credential, whoever takes the kind: the form is drawn from what the first plugin that declares it says, and the host is sent the credential once', async () => {
-    const KEYS: WireDeclarations = { reason: '', maxLabelBytes: 256, types: [{ id: 'core.bearer/v1', origin: 'core', owner: '', title: 'Bearer token', fields: [{ name: 'token', secret: true, required: true, format: '', multiline: false, maxBytes: 0 }] }] };
-    const { twin } = await drawn({ ...filled(NOW), declarations: { atlas: KEYS, borealis: KEYS, 'delta-vault': KEYS } });
+    const KEYS: WireDeclarations = {
+      reason: '',
+      maxLabelBytes: 256,
+      types: [
+        {
+          id: 'core.bearer/v1',
+          origin: 'core',
+          owner: '',
+          title: 'Bearer token',
+          fields: [
+            {
+              name: 'token',
+              secret: true,
+              required: true,
+              format: '',
+              multiline: false,
+              maxBytes: 0,
+            },
+          ],
+        },
+      ],
+    };
+    const { twin } = await drawn({
+      ...filled(NOW),
+      declarations: { atlas: KEYS, borealis: KEYS, 'delta-vault': KEYS },
+    });
     const sheet = await openNew();
     typeOf(sheet, 'core.bearer/v1');
     // Three running plugins declare the type and none is asked for: the form is the kind's, at once.
     expect(within(sheet).queryByRole('combobox', { name: /^(Keep for|Plugin)/ })).toBeNull();
     expect(within(sheet).queryByText('Choose a plugin.')).toBeNull();
     fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'deploy token' } });
-    fireEvent.change(within(sheet).getByLabelText(/^Token/), { target: { value: 'never-an-example' } });
+    fireEvent.change(within(sheet).getByLabelText(/^Token/), {
+      target: { value: 'never-an-example' },
+    });
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
     await flush();
-    expect(twin.calls.filter((call) => call.name === 'create')).toMatchObject([{ plugin: 'atlas' }]);
-    expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas', 'borealis', 'delta-vault']);
+    expect(twin.calls.filter((call) => call.name === 'create')).toMatchObject([
+      { plugin: 'atlas' },
+    ]);
+    expect(
+      twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin),
+    ).toEqual(['atlas', 'borealis', 'delta-vault']);
   });
 
   it('warns, once a value has rested, that it is not the shape its field says, in words that never hold the value, and does not turn Create off', async () => {
@@ -1540,11 +2337,16 @@ describe('entering a credential', () => {
     await act(async () => {
       vi.advanceTimersByTime(700);
     });
-    expect(sheet.textContent).toContain('A long-lived key ID starts with AKIA. For ASIA, use temporary credentials.');
+    expect(sheet.textContent).toContain(
+      'A long-lived key ID starts with AKIA. For ASIA, use temporary credentials.',
+    );
     expect(sheet.textContent).toContain('A secret access key has 40 characters. Copy it again.');
     expect(sheet.textContent).not.toContain(NOT_A_KEY_ID);
     expect(document.body.innerHTML).not.toContain(SECRET);
-    expect(within(sheet).getByRole('button', { name: 'Create' })).not.toHaveAttribute('aria-disabled', 'true');
+    expect(within(sheet).getByRole('button', { name: 'Create' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     // A key that begins as the kind says but is not the shape of a key ID is told by the format's line instead.
     fireEvent.change(boxOf(sheet, /^Access key ID/), { target: { value: 'AKIA123' } });
     await act(async () => {
@@ -1561,7 +2363,14 @@ describe('entering a credential', () => {
     expect(sheet.textContent).not.toContain('key ID starts with');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
     await flush();
-    expect(writes(twin, 'create')).toMatchObject([{ plugin: 'atlas', type: 'core.aws-credentials/v1', label: 'aws keys', material: { access_key_id: 'AKIAIOSFODNN7EXAMPLE', secret_access_key: SECRET } }]);
+    expect(writes(twin, 'create')).toMatchObject([
+      {
+        plugin: 'atlas',
+        type: 'core.aws-credentials/v1',
+        label: 'aws keys',
+        material: { access_key_id: 'AKIAIOSFODNN7EXAMPLE', secret_access_key: SECRET },
+      },
+    ]);
   });
 
   it('asks a format once for each value that rests, and not again at a render that a key in another field causes', async () => {
@@ -1589,7 +2398,9 @@ describe('entering a credential', () => {
     const sheet = await openNew();
     typeOf(sheet, 'core.basic/v1');
     fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'login' } });
-    fireEvent.change(boxOf(sheet, /^Username/), { target: { value: 'not an email, and the field declares no format' } });
+    fireEvent.change(boxOf(sheet, /^Username/), {
+      target: { value: 'not an email, and the field declares no format' },
+    });
     await act(async () => {
       vi.advanceTimersByTime(700);
     });
@@ -1600,7 +2411,9 @@ describe('entering a credential', () => {
   it('says what is missing beside the command that is off, one thing at a time in the order the form is drawn, and sends nothing', async () => {
     const { twin } = await drawn();
     const sheet = await openNew();
-    expect(within(sheet).getByRole('button', { name: 'Next' })).toHaveAccessibleDescription('Choose a kind of credential.');
+    expect(within(sheet).getByRole('button', { name: 'Next' })).toHaveAccessibleDescription(
+      'Choose a kind of credential.',
+    );
     typeOf(sheet, 'core.bearer/v1');
     const create = () => within(sheet).getByRole('button', { name: 'Create' });
     expect(create()).toHaveAttribute('aria-disabled', 'true');
@@ -1615,7 +2428,16 @@ describe('entering a credential', () => {
 
   it('says why when the host refuses, keeps the name and what is not secret, forgets the secret, and creates when the person types it again', async () => {
     const { twin } = await drawn();
-    twin.fail('create', 'atlas', refusal('omniview:credential/store-unavailable', 'CREDENTIAL_STORE_IO', 424, 'Omniview could not read or write the credential store. Try again.'));
+    twin.fail(
+      'create',
+      'atlas',
+      refusal(
+        'omniview:credential/store-unavailable',
+        'CREDENTIAL_STORE_IO',
+        424,
+        'Omniview could not read or write the credential store. Try again.',
+      ),
+    );
     const sheet = await openNew();
     typeOf(sheet, 'core.basic/v1');
     fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'deploy login' } });
@@ -1635,19 +2457,33 @@ describe('entering a credential', () => {
     twin.fail('create', 'atlas', undefined);
     fireEvent.click(within(refused).getByRole('button', { name: 'Create' }));
     await flush();
-    expect(within(refused).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Enter password.');
+    expect(within(refused).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription(
+      'Enter password.',
+    );
     expect(writes(twin, 'create')).toHaveLength(1);
     fireEvent.change(boxOf(refused, /^Password/), { target: { value: SECRET } });
     fireEvent.click(within(refused).getByRole('button', { name: 'Create' }));
     await flush();
-    expect(writes(twin, 'create')).toMatchObject([{}, { label: 'deploy login', material: { username: 'deploy', password: SECRET } }]);
+    expect(writes(twin, 'create')).toMatchObject([
+      {},
+      { label: 'deploy login', material: { username: 'deploy', password: SECRET } },
+    ]);
     expect(screen.queryByRole('dialog', { name: 'New credential' })).toBeNull();
     expect(labels()).toContain('deploy login');
   });
 
   it('forgets the secret after a refused replacement as well, and asks for it again', async () => {
     const { twin } = await drawn();
-    twin.fail('replace', 'atlas', refusal('omniview:credential/store-unavailable', 'CREDENTIAL_STORE_IO', 424, 'Omniview could not read or write the credential store. Try again.'));
+    twin.fail(
+      'replace',
+      'atlas',
+      refusal(
+        'omniview:credential/store-unavailable',
+        'CREDENTIAL_STORE_IO',
+        424,
+        'Omniview could not read or write the credential store. Try again.',
+      ),
+    );
     press('Show details of ci-token');
     fireEvent.click(within(detailOf()).getByRole('button', { name: 'Replace values' }));
     await flush();
@@ -1657,13 +2493,36 @@ describe('entering a credential', () => {
     expect(boxOf(sheetOf('Replace values'), /^Token/)).toHaveValue('');
     twin.fail('replace', 'atlas', undefined);
     fireEvent.click(within(sheetOf('Replace values')).getByRole('button', { name: 'Replace' }));
-    expect(within(sheetOf('Replace values')).getByRole('button', { name: 'Replace' })).toHaveAccessibleDescription('Enter token.');
+    expect(
+      within(sheetOf('Replace values')).getByRole('button', { name: 'Replace' }),
+    ).toHaveAccessibleDescription('Enter token.');
     expect(writes(twin, 'replace')).toHaveLength(1);
   });
 
   it('forgets what was typed when another type is chosen: a secret typed for one type is not sent for another that has a field of the same name', async () => {
-    const declared = (id: string): WireDeclarations['types'][number] => ({ id, fields: [{ name: 'token', secret: true, required: true, format: 'text', multiline: false, maxBytes: 64 }] });
-    const { twin } = await drawn({ ...filled(NOW), declarations: { atlas: { reason: '', maxLabelBytes: 256, types: [declared('vendor.a/v1'), declared('vendor.b/v1')] } } });
+    const declared = (id: string): WireDeclarations['types'][number] => ({
+      id,
+      fields: [
+        {
+          name: 'token',
+          secret: true,
+          required: true,
+          format: 'text',
+          multiline: false,
+          maxBytes: 64,
+        },
+      ],
+    });
+    const { twin } = await drawn({
+      ...filled(NOW),
+      declarations: {
+        atlas: {
+          reason: '',
+          maxLabelBytes: 256,
+          types: [declared('vendor.a/v1'), declared('vendor.b/v1')],
+        },
+      },
+    });
     const sheet = await openNew();
     typeOf(sheet, 'vendor.a/v1');
     fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'either' } });
@@ -1671,7 +2530,9 @@ describe('entering a credential', () => {
     typeOf(sheet, 'vendor.b/v1');
     expect(boxOf(sheet, /^Token/)).toHaveValue('');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
-    expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Enter token.');
+    expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription(
+      'Enter token.',
+    );
     expect(writes(twin, 'create')).toEqual([]);
   });
 
@@ -1679,7 +2540,22 @@ describe('entering a credential', () => {
   const PRESENTED: WireDeclarations = {
     reason: '',
     maxLabelBytes: 256,
-    types: [ENGINE_LOGIN, { id: 'atlas.plain/v1', fields: [{ name: 'address', secret: false, required: true, format: 'url', multiline: false, maxBytes: 0 }] }],
+    types: [
+      ENGINE_LOGIN,
+      {
+        id: 'atlas.plain/v1',
+        fields: [
+          {
+            name: 'address',
+            secret: false,
+            required: true,
+            format: 'url',
+            multiline: false,
+            maxBytes: 0,
+          },
+        ],
+      },
+    ],
   };
   const ENGINE = 'Engine login';
 
@@ -1687,16 +2563,33 @@ describe('entering a credential', () => {
     await drawn({ ...filled(NOW), declarations: { atlas: PRESENTED } });
     const sheet = await openNew();
     // The card says what the type is for, in the plugin's words, and the form is drawn from the type.
-    expect(within(sheet).getByRole('radio', { name: ENGINE })).toHaveAccessibleDescription(/^Signs in to an engine\.\s*$/);
+    expect(within(sheet).getByRole('radio', { name: ENGINE })).toHaveAccessibleDescription(
+      /^Signs in to an engine\.\s*$/,
+    );
     pick(sheet, ENGINE);
     expect(sheet).toHaveTextContent('Engine login');
-    expect(within(sheet).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Credential', 'Server', 'Sign in']);
-    expect([...sheet.querySelectorAll('label')].map((label) => label.textContent)).toEqual(['Name*', 'Engine*', 'Server address*', 'Access token*']);
+    expect(
+      within(sheet)
+        .getAllByRole('heading', { level: 3 })
+        .map((heading) => heading.textContent),
+    ).toEqual(['Credential', 'Server', 'Sign in']);
+    expect([...sheet.querySelectorAll('label')].map((label) => label.textContent)).toEqual([
+      'Name*',
+      'Engine*',
+      'Server address*',
+      'Access token*',
+    ]);
     expect(boxOf(sheet, /^Server address/)).toHaveAttribute('placeholder', 'https://host:8200');
-    expect(boxOf(sheet, /^Server address/)).toHaveAccessibleDescription(/^Where the engine listens\.\s*$/);
+    expect(boxOf(sheet, /^Server address/)).toHaveAccessibleDescription(
+      /^Where the engine listens\.\s*$/,
+    );
     const engine = boxOf(sheet, /^Engine/);
     expect(engine.tagName).toBe('SELECT');
-    expect([...(engine as HTMLSelectElement).options].map((option) => option.textContent)).toEqual(['Choose a value', 'Key-value', 'Database']);
+    expect([...(engine as HTMLSelectElement).options].map((option) => option.textContent)).toEqual([
+      'Choose a value',
+      'Key-value',
+      'Database',
+    ]);
     expect(boxOf(sheet, /^Access token/)).toHaveAttribute('type', 'password');
     expect(boxOf(sheet, /^Access token/)).toHaveAccessibleDescription(/From your account page\./);
     expect(sheet.innerHTML).not.toContain('never-an-example');
@@ -1710,14 +2603,16 @@ describe('entering a credential', () => {
     expect(boxOf(sheet, /^Server address/)).toHaveValue('https://127.0.0.1:8200');
     expect(boxOf(sheet, /^Engine/)).toHaveValue('kv');
     expect(boxOf(sheet, /^Access token/)).toHaveValue('');
-    fireEvent.change(boxOf(sheet, /^Server address/), { target: { value: 'https://typed.example' } });
+    fireEvent.change(boxOf(sheet, /^Server address/), {
+      target: { value: 'https://typed.example' },
+    });
     typeOf(sheet, 'atlas.plain/v1');
     expect(boxOf(sheet, /^Address/)).toHaveValue('');
     pick(sheet, ENGINE);
     expect(boxOf(sheet, /^Server address/)).toHaveValue('https://127.0.0.1:8200');
   });
 
-  it('sends what the form started from with what was typed: the defaults are the material\'s values, and the secret is only what the person typed', async () => {
+  it("sends what the form started from with what was typed: the defaults are the material's values, and the secret is only what the person typed", async () => {
     const { twin } = await drawn({ ...filled(NOW), declarations: { atlas: PRESENTED } });
     const sheet = await openNew();
     pick(sheet, ENGINE);
@@ -1725,7 +2620,14 @@ describe('entering a credential', () => {
     fireEvent.change(boxOf(sheet, /^Access token/), { target: { value: SECRET } });
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
     await flush();
-    expect(writes(twin, 'create')).toMatchObject([{ plugin: 'atlas', type: 'atlas.engine/v1', label: 'engine login', material: { address: 'https://127.0.0.1:8200', engine: 'kv', token: SECRET } }]);
+    expect(writes(twin, 'create')).toMatchObject([
+      {
+        plugin: 'atlas',
+        type: 'atlas.engine/v1',
+        label: 'engine login',
+        material: { address: 'https://127.0.0.1:8200', engine: 'kv', token: SECRET },
+      },
+    ]);
   });
 
   it('keeps a value that the credential holds and the type does not offer among the choices of its field, so that the select says the value that is sent', async () => {
@@ -1733,7 +2635,10 @@ describe('entering a credential', () => {
     const world: World = {
       ...base,
       declarations: { atlas: PRESENTED },
-      credentials: { ...base.credentials, atlas: [stored({ id: 'cr-engine', label: 'engine login', type: 'atlas.engine/v1' })] },
+      credentials: {
+        ...base.credentials,
+        atlas: [stored({ id: 'cr-engine', label: 'engine login', type: 'atlas.engine/v1' })],
+      },
       plain: { atlas: { 'cr-engine': { engine: 'legacy', address: 'https://old.example' } } },
     };
     await drawn(world);
@@ -1743,48 +2648,109 @@ describe('entering a credential', () => {
     const sheet = sheetOf('Replace values');
     expect(boxOf(sheet, /^Server address/)).toHaveValue('https://old.example');
     expect(boxOf(sheet, /^Engine/)).toHaveValue('legacy');
-    expect([...(boxOf(sheet, /^Engine/) as HTMLSelectElement).options].map((option) => option.textContent)).toEqual(['Choose a value', 'Key-value', 'Database', 'legacy']);
+    expect(
+      [...(boxOf(sheet, /^Engine/) as HTMLSelectElement).options].map(
+        (option) => option.textContent,
+      ),
+    ).toEqual(['Choose a value', 'Key-value', 'Database', 'legacy']);
   });
 
   it('lets a field that may be left empty return to empty among the values it offers, and asks for a value where one is required', async () => {
-    const pick = (name: string, required: boolean) => ({ name, secret: false, required, format: '', multiline: false, maxBytes: 0, choices: [{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }] });
-    await drawn({ ...filled(NOW), declarations: { atlas: { reason: '', maxLabelBytes: 256, types: [{ id: 'atlas.pick/v1', fields: [pick('first', true), pick('second', false)] }] } } });
+    const pick = (name: string, required: boolean) => ({
+      name,
+      secret: false,
+      required,
+      format: '',
+      multiline: false,
+      maxBytes: 0,
+      choices: [
+        { value: 'a', label: 'Alpha' },
+        { value: 'b', label: 'Beta' },
+      ],
+    });
+    await drawn({
+      ...filled(NOW),
+      declarations: {
+        atlas: {
+          reason: '',
+          maxLabelBytes: 256,
+          types: [{ id: 'atlas.pick/v1', fields: [pick('first', true), pick('second', false)] }],
+        },
+      },
+    });
     const sheet = await openNew();
     typeOf(sheet, 'atlas.pick/v1');
     const first = boxOf(sheet, /^First/) as HTMLSelectElement;
     const second = boxOf(sheet, /^Second/) as HTMLSelectElement;
-    expect([...first.options].map((option) => option.textContent)).toEqual(['Choose a value', 'Alpha', 'Beta']);
-    expect([...second.options].map((option) => option.textContent)).toEqual(['None', 'Alpha', 'Beta']);
+    expect([...first.options].map((option) => option.textContent)).toEqual([
+      'Choose a value',
+      'Alpha',
+      'Beta',
+    ]);
+    expect([...second.options].map((option) => option.textContent)).toEqual([
+      'None',
+      'Alpha',
+      'Beta',
+    ]);
     fireEvent.change(second, { target: { value: 'b' } });
     expect(second).toHaveValue('b');
     fireEvent.change(second, { target: { value: '' } });
     expect(second).toHaveValue('');
-    expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Name it.');
+    expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription(
+      'Name it.',
+    );
   });
 
   // A field's name is the plugin's text, and the SDK takes any lower-case name: `constructor` and `toString` are names every object has, and `__proto__` is one it cannot be given.
-  it.each<[string, boolean]>([['constructor', false], ['constructor', true], ['__proto__', false], ['__proto__', true], ['toString', false], ['toString', true]])(
+  it.each<[string, boolean]>([
+    ['constructor', false],
+    ['constructor', true],
+    ['__proto__', false],
+    ['__proto__', true],
+    ['toString', false],
+    ['toString', true],
+  ])(
     'draws a declared field named %s (secret: %s) like any other: it asks for it, and sends it as a member of the material',
     async (name, secret) => {
-      const odd: WireDeclarations = { reason: '', maxLabelBytes: 256, types: [{ id: 'vendor.odd/v1', fields: [{ name, secret, required: true, format: 'text', multiline: false, maxBytes: 64 }] }] };
+      const odd: WireDeclarations = {
+        reason: '',
+        maxLabelBytes: 256,
+        types: [
+          {
+            id: 'vendor.odd/v1',
+            fields: [
+              { name, secret, required: true, format: 'text', multiline: false, maxBytes: 64 },
+            ],
+          },
+        ],
+      };
       const { twin } = await drawn({ ...filled(NOW), declarations: { atlas: odd } });
       const sheet = await openNew();
       typeOf(sheet, 'vendor.odd/v1');
       fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
-      expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Name it.');
+      expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription(
+        'Name it.',
+      );
       expect(writes(twin, 'create')).toEqual([]);
       fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'odd one' } });
-      fireEvent.change(boxOf(sheet, new RegExp(`^${fieldLabel(name)}`)), { target: { value: SECRET } });
+      fireEvent.change(boxOf(sheet, new RegExp(`^${fieldLabel(name)}`)), {
+        target: { value: SECRET },
+      });
       fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
       await flush();
-      expect(writes(twin, 'create').map((call) => JSON.stringify(call.material))).toEqual([JSON.stringify({ [name]: SECRET })]);
+      expect(writes(twin, 'create').map((call) => JSON.stringify(call.material))).toEqual([
+        JSON.stringify({ [name]: SECRET }),
+      ]);
       expect(screen.queryByRole('dialog', { name: 'New credential' })).toBeNull();
     },
   );
 
   it('draws no section with nothing in it: the sheet that replaces values has the one of its values, the others have theirs', async () => {
     await drawn();
-    const headings = (sheet: HTMLElement): Array<string | null> => within(sheet).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
+    const headings = (sheet: HTMLElement): Array<string | null> =>
+      within(sheet)
+        .getAllByRole('heading', { level: 3 })
+        .map((heading) => heading.textContent);
     press('Show details of ci-token');
     fireEvent.click(within(detailOf()).getByRole('button', { name: 'Replace values' }));
     await flush();
@@ -1801,27 +2767,46 @@ describe('entering a credential', () => {
 
   it('replaces everything a stored credential holds: it says every required field is entered again, sends the whole material, and the revision moves', async () => {
     const { twin } = await drawn();
-    const revision = twin.world().credentials.atlas?.find((credential) => credential.label === 'ci-token')?.revision ?? 0;
+    const revision =
+      twin.world().credentials.atlas?.find((credential) => credential.label === 'ci-token')
+        ?.revision ?? 0;
     press('Show details of ci-token');
     fireEvent.click(within(detailOf()).getByRole('button', { name: 'Replace values' }));
     await flush();
     const sheet = sheetOf('Replace values');
     expect(sheet).toHaveTextContent('Replaces everything it holds. Enter the secrets again');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Replace' }));
-    expect(within(sheet).getByRole('button', { name: 'Replace' })).toHaveAccessibleDescription('Enter token.');
+    expect(within(sheet).getByRole('button', { name: 'Replace' })).toHaveAccessibleDescription(
+      'Enter token.',
+    );
     expect(writes(twin, 'replace')).toEqual([]);
     fireEvent.change(boxOf(sheet, /^Token/), { target: { value: SECRET } });
     fireEvent.click(within(sheet).getByRole('button', { name: 'Replace' }));
     await flush();
-    expect(writes(twin, 'replace')).toMatchObject([{ plugin: 'atlas', material: { token: SECRET } }]);
+    expect(writes(twin, 'replace')).toMatchObject([
+      { plugin: 'atlas', material: { token: SECRET } },
+    ]);
     expect(screen.queryByRole('dialog', { name: 'Replace values' })).toBeNull();
-    expect(twin.world().credentials.atlas?.find((credential) => credential.label === 'ci-token')?.revision).toBe(revision + 1);
+    expect(
+      twin.world().credentials.atlas?.find((credential) => credential.label === 'ci-token')
+        ?.revision,
+    ).toBe(revision + 1);
     expect(document.body.innerHTML).not.toContain(SECRET);
   });
 
   it('starts a replacement from what the host holds of the fields that are no secret and leaves every secret empty, though the host answered one: the Replace goes with what is there and what was typed', async () => {
     const base = filled(NOW);
-    const { twin } = await drawn({ ...base, plain: { atlas: { 'cr-dev-login': { username: 'ada@example.test', password: 'a-secret-the-host-should-not-have-sent' } } } });
+    const { twin } = await drawn({
+      ...base,
+      plain: {
+        atlas: {
+          'cr-dev-login': {
+            username: 'ada@example.test',
+            password: 'a-secret-the-host-should-not-have-sent',
+          },
+        },
+      },
+    });
     press('Show details of dev-login');
     fireEvent.click(within(detailOf()).getByRole('button', { name: 'Replace values' }));
     await flush();
@@ -1829,16 +2814,23 @@ describe('entering a credential', () => {
     expect(boxOf(sheet, /^Username/)).toHaveValue('ada@example.test');
     expect(boxOf(sheet, /^Password/)).toHaveValue('');
     expect(document.body.innerHTML).not.toContain('a-secret-the-host-should-not-have-sent');
-    expect(within(sheet).getByRole('button', { name: 'Replace' })).toHaveAccessibleDescription('Enter password.');
+    expect(within(sheet).getByRole('button', { name: 'Replace' })).toHaveAccessibleDescription(
+      'Enter password.',
+    );
     fireEvent.change(boxOf(sheet, /^Password/), { target: { value: SECRET } });
     fireEvent.click(within(sheet).getByRole('button', { name: 'Replace' }));
     await flush();
-    expect(writes(twin, 'replace')).toMatchObject([{ plugin: 'atlas', material: { username: 'ada@example.test', password: SECRET } }]);
+    expect(writes(twin, 'replace')).toMatchObject([
+      { plugin: 'atlas', material: { username: 'ada@example.test', password: SECRET } },
+    ]);
   });
 
   it('leaves the form empty when the host cannot say what it holds, and keeps what a person typed over what the host says late', async () => {
     const base = filled(NOW);
-    const { twin } = await drawn({ ...base, plain: { atlas: { 'cr-dev-login': { username: 'ada@example.test' } } } });
+    const { twin } = await drawn({
+      ...base,
+      plain: { atlas: { 'cr-dev-login': { username: 'ada@example.test' } } },
+    });
     twin.fail('plainFields', 'atlas', new Error('refused'));
     press('Show details of dev-login');
     fireEvent.click(within(detailOf()).getByRole('button', { name: 'Replace values' }));
@@ -1881,18 +2873,26 @@ describe('entering a credential', () => {
   // A key and a certificate: the fields the SDK declares for its canonical types, each of several lines (`core.x509/v1`: a certificate chain and a private key that is secret; `core.ssh-key/v1`: a private key that is secret).
   const SENTINEL = 'b3BlbnNzaC1rZXktdjE-7f3a91c2';
   const KEY = `-----BEGIN OPENSSH PRIVATE KEY-----\n${SENTINEL}\nAAAAB3NzaC1lZDI1NTE5AAAAIPRIVATEKEYDEMO\n-----END OPENSSH PRIVATE KEY-----\n`;
-  const CHAIN = '-----BEGIN CERTIFICATE-----\nMIIBdemoCertificateChain\n-----END CERTIFICATE-----\n';
+  const CHAIN =
+    '-----BEGIN CERTIFICATE-----\nMIIBdemoCertificateChain\n-----END CERTIFICATE-----\n';
   const paste = (box: HTMLElement, text: string): void => {
-    fireEvent(box, createEvent.paste(box, { clipboardData: { getData: (kind: string) => (kind === 'text/plain' ? text : '') } }));
+    fireEvent(
+      box,
+      createEvent.paste(box, {
+        clipboardData: { getData: (kind: string) => (kind === 'text/plain' ? text : '') },
+      }),
+    );
   };
 
   /** Whether a text is anywhere the page keeps one: its markup, the value of any field, either storage. */
   const held = (text: string): boolean =>
-    document.documentElement.outerHTML.includes(text)
-    || [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].some((box) => box.value.includes(text))
-    || JSON.stringify({ ...localStorage, ...sessionStorage }).includes(text);
+    document.documentElement.outerHTML.includes(text) ||
+    [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].some(
+      (box) => box.value.includes(text),
+    ) ||
+    JSON.stringify({ ...localStorage, ...sessionStorage }).includes(text);
 
-  it('draws a certificate chain as a text area and a private key as a covered secret of several lines, each with the size line against the host\'s limit', async () => {
+  it("draws a certificate chain as a text area and a private key as a covered secret of several lines, each with the size line against the host's limit", async () => {
     await drawn();
     const sheet = await openNew();
     typeOf(sheet, 'core.x509/v1');
@@ -1904,7 +2904,9 @@ describe('entering a credential', () => {
     expect(key).toHaveAttribute('data-ov-masked', 'true');
     expect(within(sheet).getAllByText('0 lines, 0 of 65,536 bytes')).toHaveLength(2);
     paste(key, KEY);
-    expect(within(sheet).getByText(`4 lines, ${String(KEY.length)} of 65,536 bytes`)).toBeInTheDocument();
+    expect(
+      within(sheet).getByText(`4 lines, ${String(KEY.length)} of 65,536 bytes`),
+    ).toBeInTheDocument();
   });
 
   it('sends a pasted key to the host as it was pasted (LF line endings), with the chain typed beside it, and the key is in no field, markup or storage of the page', async () => {
@@ -1920,7 +2922,11 @@ describe('entering a credential', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
     await flush();
     expect(writes(twin, 'create')).toHaveLength(1);
-    expect(writes(twin, 'create')[0]).toMatchObject({ plugin: 'atlas', type: 'core.x509/v1', label: 'mesh client' });
+    expect(writes(twin, 'create')[0]).toMatchObject({
+      plugin: 'atlas',
+      type: 'core.x509/v1',
+      label: 'mesh client',
+    });
     expect(writes(twin, 'create')[0]?.material?.private_key).toBe(KEY);
     expect(writes(twin, 'create')[0]?.material?.certificate_chain).toBe(CHAIN);
     expect(screen.queryByRole('dialog', { name: 'New credential' })).toBeNull();
@@ -1938,13 +2944,34 @@ describe('entering a credential', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
     await flush();
     expect(writes(twin, 'create')).toHaveLength(1);
-    expect(writes(twin, 'create')[0]).toMatchObject({ type: 'core.ssh-key/v1', label: 'deploy key' });
+    expect(writes(twin, 'create')[0]).toMatchObject({
+      type: 'core.ssh-key/v1',
+      label: 'deploy key',
+    });
     expect(Object.keys(writes(twin, 'create')[0]?.material ?? {})).toEqual(['private_key']);
     expect(writes(twin, 'create')[0]?.material?.private_key).toBe(KEY);
   });
 
   it('refuses a paste that would pass the limit of the field, whole and with its words: the field stays empty, and is asked for', async () => {
-    const small: WireDeclarations = { reason: '', maxLabelBytes: 256, types: [{ id: 'vendor.key/v1', fields: [{ name: 'key', secret: true, required: true, format: 'pem-private-key', multiline: true, maxBytes: 40 }] }] };
+    const small: WireDeclarations = {
+      reason: '',
+      maxLabelBytes: 256,
+      types: [
+        {
+          id: 'vendor.key/v1',
+          fields: [
+            {
+              name: 'key',
+              secret: true,
+              required: true,
+              format: 'pem-private-key',
+              multiline: true,
+              maxBytes: 40,
+            },
+          ],
+        },
+      ],
+    };
     const { twin } = await drawn({ ...filled(NOW), declarations: { atlas: small } });
     const sheet = await openNew();
     typeOf(sheet, 'vendor.key/v1');
@@ -1953,18 +2980,42 @@ describe('entering a credential', () => {
     expect(within(sheet).getByText(/^Paste refused/)).toBeInTheDocument();
     expect(within(sheet).getByText('0 lines, 0 of 40 bytes')).toBeInTheDocument();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
-    expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription(/^(Name it|Enter key)\./);
+    expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription(
+      /^(Name it|Enter key)\./,
+    );
     expect(writes(twin, 'create')).toEqual([]);
   });
 
   it('says a text typed past the limit of a field is too long, in bytes, and sends nothing', async () => {
-    const small: WireDeclarations = { reason: '', maxLabelBytes: 256, types: [{ id: 'vendor.cert/v1', fields: [{ name: 'chain', secret: false, required: true, format: 'pem-certificate-chain', multiline: true, maxBytes: 40 }] }] };
+    const small: WireDeclarations = {
+      reason: '',
+      maxLabelBytes: 256,
+      types: [
+        {
+          id: 'vendor.cert/v1',
+          fields: [
+            {
+              name: 'chain',
+              secret: false,
+              required: true,
+              format: 'pem-certificate-chain',
+              multiline: true,
+              maxBytes: 40,
+            },
+          ],
+        },
+      ],
+    };
     const { twin } = await drawn({ ...filled(NOW), declarations: { atlas: small } });
     const sheet = await openNew();
     typeOf(sheet, 'vendor.cert/v1');
     fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'too long' } });
     fireEvent.change(boxOf(sheet, /^Chain/), { target: { value: CHAIN } });
-    expect(within(sheet).getByText(`3 lines, ${String(CHAIN.length)} of 40 bytes, ${String(CHAIN.length - 40)} over`)).toBeInTheDocument();
+    expect(
+      within(sheet).getByText(
+        `3 lines, ${String(CHAIN.length)} of 40 bytes, ${String(CHAIN.length - 40)} over`,
+      ),
+    ).toBeInTheDocument();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
     expect(within(sheet).getByText('Too long. Use 40 bytes or fewer.')).toBeInTheDocument();
     expect(writes(twin, 'create')).toEqual([]);
@@ -1972,7 +3023,16 @@ describe('entering a credential', () => {
 
   it('forgets a key the host refused, as it forgets any secret: the covered field is empty and asked for again, and the person pastes it again', async () => {
     const { twin } = await drawn();
-    twin.fail('create', 'atlas', refusal('omniview:credential/store-unavailable', 'CREDENTIAL_STORE_IO', 424, 'Omniview could not read or write the credential store. Try again.'));
+    twin.fail(
+      'create',
+      'atlas',
+      refusal(
+        'omniview:credential/store-unavailable',
+        'CREDENTIAL_STORE_IO',
+        424,
+        'Omniview could not read or write the credential store. Try again.',
+      ),
+    );
     const sheet = await openNew();
     typeOf(sheet, 'core.ssh-key/v1');
     fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'deploy key' } });
@@ -1987,7 +3047,9 @@ describe('entering a credential', () => {
     twin.fail('create', 'atlas', undefined);
     fireEvent.click(within(refused).getByRole('button', { name: 'Create' }));
     await flush();
-    expect(within(refused).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Enter private key.');
+    expect(within(refused).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription(
+      'Enter private key.',
+    );
     expect(writes(twin, 'create')).toHaveLength(1);
     paste(boxOf(refused, /^Private key/), KEY);
     fireEvent.click(within(refused).getByRole('button', { name: 'Create' }));
@@ -2000,27 +3062,32 @@ describe('entering a credential', () => {
   it.each<[string, string, RegExp, 'type' | 'paste']>([
     ['a secret of one line', 'core.basic/v1', /^Password/, 'type'],
     ['a covered secret of several lines', 'core.ssh-key/v1', /^Private key/, 'paste'],
-  ])('lets Escape empty %s, and the form forgets it: nothing is sent for it', async (_what, id, name, how) => {
-    const { twin } = await drawn();
-    const sheet = await openNew();
-    typeOf(sheet, id);
-    fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'forgotten' } });
-    if (id === 'core.basic/v1') {
-      fireEvent.change(boxOf(sheet, /^Username/), { target: { value: 'deploy' } });
-    }
+  ])(
+    'lets Escape empty %s, and the form forgets it: nothing is sent for it',
+    async (_what, id, name, how) => {
+      const { twin } = await drawn();
+      const sheet = await openNew();
+      typeOf(sheet, id);
+      fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'forgotten' } });
+      if (id === 'core.basic/v1') {
+        fireEvent.change(boxOf(sheet, /^Username/), { target: { value: 'deploy' } });
+      }
 
-    if (how === 'paste') {
-      paste(boxOf(sheet, name), KEY);
-    } else {
-      fireEvent.change(boxOf(sheet, name), { target: { value: SECRET } });
-    }
+      if (how === 'paste') {
+        paste(boxOf(sheet, name), KEY);
+      } else {
+        fireEvent.change(boxOf(sheet, name), { target: { value: SECRET } });
+      }
 
-    fireEvent.keyDown(boxOf(sheet, name), { key: 'Escape' });
-    expect(boxOf(sheet, name)).toHaveValue('');
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
-    expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription(/^Enter /);
-    expect(writes(twin, 'create')).toEqual([]);
-  });
+      fireEvent.keyDown(boxOf(sheet, name), { key: 'Escape' });
+      expect(boxOf(sheet, name)).toHaveValue('');
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
+      expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription(
+        /^Enter /,
+      );
+      expect(writes(twin, 'create')).toEqual([]);
+    },
+  );
 
   it('replaces the values of a credential of a type with fields of several lines: every field is entered again, and the host gets the whole material', async () => {
     const { twin } = await drawn();
@@ -2030,7 +3097,9 @@ describe('entering a credential', () => {
     const sheet = sheetOf('Replace values');
     expect(sheet).toHaveTextContent('Replaces everything it holds. Enter the secrets again');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Replace' }));
-    expect(within(sheet).getByRole('button', { name: 'Replace' })).toHaveAccessibleDescription(/^Enter /);
+    expect(within(sheet).getByRole('button', { name: 'Replace' })).toHaveAccessibleDescription(
+      /^Enter /,
+    );
     expect(writes(twin, 'replace')).toEqual([]);
     fireEvent.change(boxOf(sheet, /^Certificate chain/), { target: { value: CHAIN } });
     paste(boxOf(sheet, /^Private key/), KEY);
@@ -2046,7 +3115,8 @@ describe('entering a credential', () => {
   it('gives a type with fields of several lines a wider sheet than one of single lines: a line of a key fits in it', async () => {
     await drawn();
     const sheet = await openNew();
-    const size = (): string | null => sheet.querySelector('[data-ov-size]')?.getAttribute('data-ov-size') ?? null;
+    const size = (): string | null =>
+      sheet.querySelector('[data-ov-size]')?.getAttribute('data-ov-size') ?? null;
     // The gallery is as wide as its cards need, the form of a key is as wide as a line of one, and the form of a token is narrow.
     expect(size()).toBe('standard');
     typeOf(sheet, 'core.bearer/v1');
@@ -2055,14 +3125,24 @@ describe('entering a credential', () => {
     expect(size()).toBe('standard');
   });
 
-  it('goes on from an issuer\'s card to the sheet that makes an issued credential, with that issuer chosen, and not to a form of material', async () => {
+  it("goes on from an issuer's card to the sheet that makes an issued credential, with that issuer chosen, and not to a form of material", async () => {
     await drawn();
     const sheet = await openNew();
     fireEvent.click(within(sheet).getByRole('radio', { name: 'tokens' }));
-    expect(within(sheet).getByRole('radio', { name: 'tokens' })).toHaveAccessibleDescription('Issued by Delta Vault');
+    expect(within(sheet).getByRole('radio', { name: 'tokens' })).toHaveAccessibleDescription(
+      'Issued by Delta Vault',
+    );
     // An issuer whose plugin declares no category stands in the page's own group of them, and not in the category of a kind of what it makes.
-    expect(within(within(sheet).getByRole('group', { name: /^Issued/ })).getByRole('radio', { name: 'tokens' })).toBeInTheDocument();
-    expect(within(within(sheet).getByRole('group', { name: /^Cloud/ })).queryByRole('radio', { name: 'tokens' })).toBeNull();
+    expect(
+      within(within(sheet).getByRole('group', { name: /^Issued/ })).getByRole('radio', {
+        name: 'tokens',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(within(sheet).getByRole('group', { name: /^Cloud/ })).queryByRole('radio', {
+        name: 'tokens',
+      }),
+    ).toBeNull();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Next' }));
     await flush();
     expect(screen.queryByRole('dialog', { name: 'New credential' })).toBeNull();
@@ -2079,10 +3159,15 @@ describe('entering a credential', () => {
     expect(nobody).toHaveAccessibleDescription('No running plugin takes this.');
     const sso = within(sheet).getByRole('radio', { name: 'sso' });
     expect(sso).toHaveAttribute('aria-disabled', 'true');
-    expect(sso).toHaveAccessibleDescription('The host does not serve this issuer yet: may ask you to sign in.');
+    expect(sso).toHaveAccessibleDescription(
+      'The host does not serve this issuer yet: may ask you to sign in.',
+    );
     fireEvent.click(nobody);
     fireEvent.click(sso);
-    expect(within(sheet).getByRole('button', { name: 'Next' })).toHaveAttribute('aria-disabled', 'true');
+    expect(within(sheet).getByRole('button', { name: 'Next' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
   });
 
   it('says that a plugin could not say what it accepts, with a Try again, and not that the plugins are being read for ever: the cards it may take are not known and not refused, and the command asks again', async () => {
@@ -2090,15 +3175,24 @@ describe('entering a credential', () => {
       own.fail('declarations', 'atlas', new Error('not loaded'));
     });
     const sheet = await openNew();
-    expect(sheet).toHaveTextContent('Couldn\'t read what some plugins accept, so some kinds may be missing.');
+    expect(sheet).toHaveTextContent(
+      "Couldn't read what some plugins accept, so some kinds may be missing.",
+    );
     expect(sheet).not.toHaveTextContent('Reading what the plugins accept');
-    expect(within(sheet).getByRole('radio', { name: 'OAuth tokens' })).toHaveAccessibleDescription('Couldn\'t read what every plugin accepts.');
+    expect(within(sheet).getByRole('radio', { name: 'OAuth tokens' })).toHaveAccessibleDescription(
+      "Couldn't read what every plugin accepts.",
+    );
     twin.fail('declarations', 'atlas', undefined);
     fireEvent.click(within(sheet).getByRole('button', { name: 'Try again' }));
     await flush();
     expect(within(sheet).queryByRole('button', { name: 'Try again' })).toBeNull();
-    expect(within(sheet).getByRole('radio', { name: 'OAuth tokens' })).toHaveAccessibleDescription('No running plugin takes this.');
-    expect(within(sheet).getByRole('radio', { name: 'AWS access keys' })).not.toHaveAttribute('aria-disabled', 'true');
+    expect(within(sheet).getByRole('radio', { name: 'OAuth tokens' })).toHaveAccessibleDescription(
+      'No running plugin takes this.',
+    );
+    expect(within(sheet).getByRole('radio', { name: 'AWS access keys' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
   });
 
   it('finds the cards that match every word of a search, says so when none does, and leaves nothing chosen that the search hides', async () => {
@@ -2106,11 +3200,18 @@ describe('entering a credential', () => {
     const sheet = await openNew();
     const search = within(sheet).getByRole('searchbox', { name: 'Search the kinds of credential' });
     fireEvent.click(within(sheet).getByRole('radio', { name: 'Bearer token' }));
-    expect(within(sheet).getByRole('button', { name: 'Next' })).not.toHaveAttribute('aria-disabled', 'true');
+    expect(within(sheet).getByRole('button', { name: 'Next' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     fireEvent.change(search, { target: { value: 'aws temp' } });
     expect(within(sheet).getAllByRole('radio')).toHaveLength(1);
-    expect(within(sheet).getByRole('radio', { name: 'AWS temporary credentials' })).toBeInTheDocument();
-    expect(within(sheet).getByRole('button', { name: 'Next' })).toHaveAccessibleDescription('Choose a kind of credential.');
+    expect(
+      within(sheet).getByRole('radio', { name: 'AWS temporary credentials' }),
+    ).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'Next' })).toHaveAccessibleDescription(
+      'Choose a kind of credential.',
+    );
     fireEvent.change(search, { target: { value: 'zzzz nothing like it' } });
     expect(within(sheet).queryAllByRole('radio')).toHaveLength(0);
     expect(sheet).toHaveTextContent('No kind of credential matches');
@@ -2120,14 +3221,30 @@ describe('entering a credential', () => {
 describe('the marks of the plugins', () => {
   /** The window's plugin store as the rail reads it: each plugin names a glyph and a hue, and the host serves the image of one. */
   const marked = (): PluginSource => {
-    const entry = (id: string, name: string, icon: string, accent: string, iconUrl?: string) => ({ id, name, phase: 'ready', ...(iconUrl === undefined ? {} : { iconUrl }), contribution: { plugin: { name, accent }, rail: { icon } } });
-    const entries = [entry('atlas', 'Atlas Deploy', 'rocket', 'teal', '/_/plugins/atlas/icon?v=1'), entry('borealis', 'Borealis Registry', 'package', 'blue'), entry('delta-vault', 'Delta Vault', 'lock', 'purple')];
-    return { getSnapshot: () => entries, subscribe: () => () => undefined } as unknown as PluginSource;
+    const entry = (id: string, name: string, icon: string, accent: string, iconUrl?: string) => ({
+      id,
+      name,
+      phase: 'ready',
+      ...(iconUrl === undefined ? {} : { iconUrl }),
+      contribution: { plugin: { name, accent }, rail: { icon } },
+    });
+    const entries = [
+      entry('atlas', 'Atlas Deploy', 'rocket', 'teal', '/_/plugins/atlas/icon?v=1'),
+      entry('borealis', 'Borealis Registry', 'package', 'blue'),
+      entry('delta-vault', 'Delta Vault', 'lock', 'purple'),
+    ];
+    return {
+      getSnapshot: () => entries,
+      subscribe: () => () => undefined,
+    } as unknown as PluginSource;
   };
 
   const IMAGE = '/_/plugins/atlas/icon?v=1';
   /** What a mark draws: the plugin's image, or its glyph. */
-  const drawnBy = (scope: Element | null | undefined): string => scope?.querySelector('img')?.getAttribute('src') ?? scope?.querySelector('svg')?.getAttribute('data-ov-glyph') ?? 'nothing';
+  const drawnBy = (scope: Element | null | undefined): string =>
+    scope?.querySelector('img')?.getAttribute('src') ??
+    scope?.querySelector('svg')?.getAttribute('data-ov-glyph') ??
+    'nothing';
   const sheetOf = (title: string): HTMLElement => screen.getByRole('dialog', { name: title });
 
   it('draws each plugin in the Plugin column by the mark the rail draws for it: its own image where the host serves one, else its glyph', async () => {
@@ -2135,13 +3252,16 @@ describe('the marks of the plugins', () => {
     await drawn();
     const list = document.querySelector<HTMLElement>('[data-cu-part="list"]');
     expect(list).not.toBeNull();
-    const markOf = (name: string): Element | null | undefined => within(list!).getAllByText(name)[0]?.parentElement?.querySelector('[data-cu-part="plugin-mark"]');
+    const markOf = (name: string): Element | null | undefined =>
+      within(list!)
+        .getAllByText(name)[0]
+        ?.parentElement?.querySelector('[data-cu-part="plugin-mark"]');
     expect(drawnBy(markOf('Atlas Deploy'))).toBe(IMAGE);
     expect(drawnBy(markOf('Borealis Registry'))).toBe('package');
     expect(drawnBy(markOf('Delta Vault'))).toBe('lock');
   });
 
-  it('draws a plugin the window does not list by a key and never by the host\'s package, and never fails for it', async () => {
+  it("draws a plugin the window does not list by a key and never by the host's package, and never fails for it", async () => {
     await drawn();
     const first = document.querySelector('[data-cu-part="list"] [data-cu-part="plugin-mark"]');
     expect(drawnBy(first)).toBe('key-round');
@@ -2154,40 +3274,83 @@ describe('the marks of the plugins', () => {
       ...declared,
       plugins: declared.plugins.map((plugin) => {
         switch (plugin.id) {
-          case 'atlas': return { ...plugin, icon: 'LuVault', iconUrl: IMAGE };
-          case 'borealis': return { ...plugin, icon: 'LuLock' };
-          default: return { ...plugin, icon: 'LuNoSuchGlyph' };
+          case 'atlas':
+            return { ...plugin, icon: 'LuVault', iconUrl: IMAGE };
+          case 'borealis':
+            return { ...plugin, icon: 'LuLock' };
+          default:
+            return { ...plugin, icon: 'LuNoSuchGlyph' };
         }
       }),
     };
     await drawn(world);
     const list = document.querySelector<HTMLElement>('[data-cu-part="list"]');
-    const markOf = (name: string): Element | null | undefined => within(list!).getAllByText(name)[0]?.parentElement?.querySelector('[data-cu-part="plugin-mark"]');
+    const markOf = (name: string): Element | null | undefined =>
+      within(list!)
+        .getAllByText(name)[0]
+        ?.parentElement?.querySelector('[data-cu-part="plugin-mark"]');
     expect(drawnBy(markOf('Atlas Deploy'))).toBe(IMAGE);
     expect(drawnBy(markOf('Borealis Registry'))).toBe('lock');
     expect(drawnBy(markOf('Delta Vault'))).toBe('key-round');
     press('Show details of ci-token');
-    expect(drawnBy(detailOf().querySelector('[data-ov-part="header"] [data-ov-part="icon"]'))).toBe(IMAGE);
-    fireEvent.click(document.querySelector<HTMLButtonElement>('button[data-ov-filter-field="plugin"]')!);
+    expect(drawnBy(detailOf().querySelector('[data-ov-part="header"] [data-ov-part="icon"]'))).toBe(
+      IMAGE,
+    );
+    press('Add filter');
+    fireEvent.click(
+      document.querySelector<HTMLButtonElement>('button[data-ov-filter-section="plugin"]')!,
+    );
     const editor = screen.getByRole('group', { name: 'Plugin values' });
-    expect(drawnBy(within(editor).getByRole('checkbox', { name: 'Atlas Deploy' }).closest('label'))).toBe(IMAGE);
+    expect(
+      drawnBy(within(editor).getByRole('checkbox', { name: 'Atlas Deploy' }).closest('label')),
+    ).toBe(IMAGE);
   });
 
-  it('draws a plugin the window\'s store lists by the mark of the rail, whatever its manifest declares', async () => {
+  it("draws a plugin the window's store lists by the mark of the rail, whatever its manifest declares", async () => {
     plugins = marked();
     const declared = filled(NOW);
-    await drawn({ ...declared, plugins: declared.plugins.map((plugin) => (plugin.id === 'delta-vault' ? { ...plugin, icon: 'LuLock', iconUrl: '/_/plugins/delta-vault/icon?v=9' } : plugin)) });
+    await drawn({
+      ...declared,
+      plugins: declared.plugins.map((plugin) =>
+        plugin.id === 'delta-vault'
+          ? { ...plugin, icon: 'LuLock', iconUrl: '/_/plugins/delta-vault/icon?v=9' }
+          : plugin,
+      ),
+    });
     const list = document.querySelector<HTMLElement>('[data-cu-part="list"]');
-    const markOf = (name: string): Element | null | undefined => within(list!).getAllByText(name)[0]?.parentElement?.querySelector('[data-cu-part="plugin-mark"]');
+    const markOf = (name: string): Element | null | undefined =>
+      within(list!)
+        .getAllByText(name)[0]
+        ?.parentElement?.querySelector('[data-cu-part="plugin-mark"]');
     expect(drawnBy(markOf('Delta Vault'))).toBe('lock');
   });
 
-  it('draws a plugin that ships no image and names no glyph by a key, never by the host\'s package, and falls back to the same key when its image cannot be loaded', async () => {
-    const entries = [{ id: 'delta-vault', name: 'Delta Vault', phase: 'ready', contribution: { plugin: { name: 'Delta Vault' } } }, { id: 'atlas', name: 'Atlas Deploy', phase: 'ready', iconUrl: IMAGE, contribution: { plugin: { name: 'Atlas Deploy' } } }];
-    plugins = { getSnapshot: () => entries, subscribe: () => () => undefined } as unknown as PluginSource;
+  it("draws a plugin that ships no image and names no glyph by a key, never by the host's package, and falls back to the same key when its image cannot be loaded", async () => {
+    const entries = [
+      {
+        id: 'delta-vault',
+        name: 'Delta Vault',
+        phase: 'ready',
+        contribution: { plugin: { name: 'Delta Vault' } },
+      },
+      {
+        id: 'atlas',
+        name: 'Atlas Deploy',
+        phase: 'ready',
+        iconUrl: IMAGE,
+        contribution: { plugin: { name: 'Atlas Deploy' } },
+      },
+    ];
+    plugins = {
+      getSnapshot: () => entries,
+      subscribe: () => () => undefined,
+    } as unknown as PluginSource;
     await drawn();
     const list = document.querySelector<HTMLElement>('[data-cu-part="list"]');
-    const markOf = (name: string): Element | null | undefined => within(list!).getAllByText(name)[0]?.parentElement?.querySelector('[data-cu-part="plugin-mark"]');
+    const markOf = (name: string): Element | null | undefined =>
+      within(list!)
+        .getAllByText(name)[0]
+        ?.parentElement?.querySelector('[data-cu-part="plugin-mark"]');
     expect(drawnBy(markOf('Delta Vault'))).toBe('key-round');
     expect(drawnBy(markOf('Atlas Deploy'))).toBe(IMAGE);
     fireEvent.error(markOf('Atlas Deploy')!.querySelector('img')!);
@@ -2199,42 +3362,75 @@ describe('the marks of the plugins', () => {
     await drawn();
     press('Show details of ci-token');
     const detail = detailOf();
-    expect(drawnBy(detail.querySelector('[data-ov-part="header"] [data-ov-part="icon"]'))).toBe(IMAGE);
-    expect(drawnBy(within(detail).getByText('Plugin', { selector: 'dt' }).nextElementSibling)).toBe(IMAGE);
+    expect(drawnBy(detail.querySelector('[data-ov-part="header"] [data-ov-part="icon"]'))).toBe(
+      IMAGE,
+    );
+    expect(drawnBy(within(detail).getByText('Plugin', { selector: 'dt' }).nextElementSibling)).toBe(
+      IMAGE,
+    );
     const type = within(detail).getByText('Type', { selector: 'dt' }).nextElementSibling;
     expect(type?.textContent).toBe('Bearer token');
     expect(drawnBy(type)).toBe('key-round');
-    expect(within(detail).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Details', 'Used by']);
+    expect(
+      within(detail)
+        .getAllByRole('heading', { level: 3 })
+        .map((heading) => heading.textContent),
+    ).toEqual(['Details', 'Used by']);
   });
 
-  it('lays the detail\'s actions out as one group whose buttons are apart', async () => {
+  it("lays the detail's actions out as one group whose buttons are apart", async () => {
     await drawn();
     press('Show details of ci-token');
     const actions = within(detailOf()).getByRole('group', { name: 'Actions' });
-    expect([...actions.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['Bind', 'Replace values', 'Rename credential', 'Delete']);
+    expect([...actions.querySelectorAll('button')].map((button) => button.textContent)).toEqual([
+      'Bind',
+      'Replace values',
+      'Rename credential',
+      'Delete',
+    ]);
     expect(actions).toHaveAttribute('data-cu-part', 'actions');
   });
 
   it('offers the Plugin filter as a choice of the plugins the rows are of, each with its mark', async () => {
     plugins = marked();
     await drawn();
-    fireEvent.click(document.querySelector<HTMLButtonElement>('button[data-ov-filter-field="plugin"]')!);
+    press('Add filter');
+    fireEvent.click(
+      document.querySelector<HTMLButtonElement>('button[data-ov-filter-section="plugin"]')!,
+    );
     const editor = screen.getByRole('group', { name: 'Plugin values' });
-    const optionOf = (name: string): Element | null => within(editor).getByRole('checkbox', { name }).closest('label');
+    const optionOf = (name: string): Element | null =>
+      within(editor).getByRole('checkbox', { name }).closest('label');
     expect(drawnBy(optionOf('Atlas Deploy'))).toBe(IMAGE);
     expect(drawnBy(optionOf('Borealis Registry'))).toBe('package');
     expect(drawnBy(optionOf('Delta Vault'))).toBe('lock');
-    expect(within(editor).getAllByRole('checkbox').map((box) => box.closest('label')?.textContent)).toEqual(['Atlas Deploy', 'Borealis Registry', 'Delta Vault']);
+    expect(
+      within(editor)
+        .getAllByRole('checkbox')
+        .map((box) => box.closest('label')?.textContent),
+    ).toEqual(['Atlas Deploy', 'Borealis Registry', 'Delta Vault']);
   });
 
-  it('says whose a type is that no kind is for, by the plugin\'s mark and name, so that a plugin\'s type titled like a built-in one does not read as it', async () => {
+  it("says whose a type is that no kind is for, by the plugin's mark and name, so that a plugin's type titled like a built-in one does not read as it", async () => {
     plugins = marked();
     const SAME_TITLE: WireDeclarations = {
       reason: '',
       maxLabelBytes: 256,
       types: [
-        { id: 'core.aws-credentials/v1', origin: 'core', owner: '', title: 'AWS credentials', fields: [] },
-        { id: 'atlas.aws/v1', origin: 'plugin', owner: 'atlas', title: 'AWS credentials', fields: [] },
+        {
+          id: 'core.aws-credentials/v1',
+          origin: 'core',
+          owner: '',
+          title: 'AWS credentials',
+          fields: [],
+        },
+        {
+          id: 'atlas.aws/v1',
+          origin: 'plugin',
+          owner: 'atlas',
+          title: 'AWS credentials',
+          fields: [],
+        },
       ],
     };
     await drawn({ ...filled(NOW), declarations: { atlas: SAME_TITLE } });
@@ -2253,34 +3449,85 @@ describe('the marks of the plugins', () => {
 describe('the detail after a lease failure, and after a choice made in it', () => {
   const world = (failure: 'unavailable'): World => ({
     status: USABLE,
-    plugins: [{ id: 'atlas', name: 'Atlas Deploy', running: true }, { id: 'delta-vault', name: 'Delta Vault', running: true }],
-    credentials: { atlas: [issued({ id: 'cr-recipe', label: 'nightly job', lease: { state: 'idle', failure }, inputs: { login: 'cr-login' } })], 'delta-vault': [stored({ id: 'cr-login', label: 'vault login' })] },
+    plugins: [
+      { id: 'atlas', name: 'Atlas Deploy', running: true },
+      { id: 'delta-vault', name: 'Delta Vault', running: true },
+    ],
+    credentials: {
+      atlas: [
+        issued({
+          id: 'cr-recipe',
+          label: 'nightly job',
+          lease: { state: 'idle', failure },
+          inputs: { login: 'cr-login' },
+        }),
+      ],
+      'delta-vault': [stored({ id: 'cr-login', label: 'vault login' })],
+    },
     bindings: { atlas: [], 'delta-vault': [] },
   });
 
   it('says what a failure the lease reports means even where the state needs no attention', async () => {
     await drawn(world('unavailable'));
     press('Show details of nightly job');
-    expect(within(detailOf()).getByText('The issuer failed or did not answer. Omniview tries again.')).toBeInTheDocument();
+    expect(
+      within(detailOf()).getByText('The issuer failed or did not answer. Omniview tries again.'),
+    ).toBeInTheDocument();
   });
 
   it('moves the focus to the detail when a credential is chosen in it, so that it is not left on a control that went', async () => {
     await drawn(world('unavailable'));
     press('Show details of nightly job');
-    fireEvent.click(within(within(detailOf()).getByRole('list', { name: 'Credentials this credential reads' })).getByRole('button'));
-    expect(within(detailOf()).getByRole('heading', { level: 2, name: 'vault login' })).toBeInTheDocument();
+    fireEvent.click(
+      within(
+        within(detailOf()).getByRole('list', { name: 'Credentials this credential reads' }),
+      ).getByRole('button'),
+    );
+    expect(
+      within(detailOf()).getByRole('heading', { level: 2, name: 'vault login' }),
+    ).toBeInTheDocument();
     expect(document.activeElement).toBe(detailOf());
   });
 });
 
 describe('binding a credential to a slot of a connection', () => {
   const sheetOf = (title: string): HTMLElement => screen.getByRole('dialog', { name: title });
-  const asked = (twin: Twin, name: 'bind' | 'unbind') => twin.calls.filter((call) => call.name === name);
-  const boxOf = (sheet: HTMLElement, field: RegExp): HTMLSelectElement => within(sheet).getByRole<HTMLSelectElement>('combobox', { name: field });
-  const offered = (sheet: HTMLElement, field: RegExp): string[] => within(boxOf(sheet, field)).getAllByRole<HTMLOptionElement>('option').filter((option) => option.value !== '').map((option) => option.textContent ?? '');
+  const asked = (twin: Twin, name: 'bind' | 'unbind') =>
+    twin.calls.filter((call) => call.name === name);
+  const boxOf = (sheet: HTMLElement, field: RegExp): HTMLSelectElement =>
+    within(sheet).getByRole<HTMLSelectElement>('combobox', { name: field });
+  /** The list of a select whose options carry marks: opened, it stands in the top layer. */
+  const listOf = (box: HTMLElement): HTMLElement => {
+    fireEvent.click(box);
+    return screen.getByRole('listbox');
+  };
+  const isNative = (box: HTMLElement): boolean => box instanceof HTMLSelectElement;
+  const offered = (sheet: HTMLElement, field: RegExp): readonly string[] => {
+    const box = boxOf(sheet, field);
+    if (isNative(box)) {
+      return within(box)
+        .getAllByRole<HTMLOptionElement>('option')
+        .filter((option) => option.value !== '')
+        .map((option) => option.textContent ?? '');
+    }
+
+    const names = within(listOf(box))
+      .getAllByRole('option')
+      .map((option) => option.getAttribute('aria-label') ?? option.textContent ?? '');
+    fireEvent.click(box);
+    return names;
+  };
   const choose = (sheet: HTMLElement, field: RegExp, label: string): void => {
     const box = boxOf(sheet, field);
-    fireEvent.change(box, { target: { value: within(box).getByRole<HTMLOptionElement>('option', { name: label }).value } });
+    if (isNative(box)) {
+      fireEvent.change(box, {
+        target: {
+          value: within(box).getByRole<HTMLOptionElement>('option', { name: label }).value,
+        },
+      });
+    } else {
+      fireEvent.click(within(listOf(box)).getByRole('option', { name: label }));
+    }
   };
 
   const openBind = async (credential: string): Promise<HTMLElement> => {
@@ -2290,7 +3537,11 @@ describe('binding a credential to a slot of a connection', () => {
     return sheetOf('Bind credential');
   };
 
-  const openUse = async (credential: string, control: string, title: string): Promise<HTMLElement> => {
+  const openUse = async (
+    credential: string,
+    control: string,
+    title: string,
+  ): Promise<HTMLElement> => {
     press(`Show details of ${credential}`);
     fireEvent.click(within(detailOf()).getByRole('button', { name: control }));
     await flush();
@@ -2303,7 +3554,8 @@ describe('binding a credential to a slot of a connection', () => {
   };
 
   /** The refusal a sheet says in its own words: the host's sentence under the title of what was asked. */
-  const refusedIn = (sheet: HTMLElement): HTMLElement | null => sheet.querySelector<HTMLElement>('[data-cu-part="refused"]');
+  const refusedIn = (sheet: HTMLElement): HTMLElement | null =>
+    sheet.querySelector<HTMLElement>('[data-cu-part="refused"]');
 
   const usedBy = () => within(detailOf()).getByRole('list', { name: 'What uses this credential' });
 
@@ -2314,7 +3566,12 @@ describe('binding a credential to a slot of a connection', () => {
       expect(within(detailOf()).getByRole('button', { name: 'Bind' })).toBeInTheDocument();
     }
 
-    for (const name of ['Unreadable credential', 'Damaged credential', 'Missing credential', 'Damaged binding record']) {
+    for (const name of [
+      'Unreadable credential',
+      'Damaged credential',
+      'Missing credential',
+      'Damaged binding record',
+    ]) {
       press(`Show details of ${name}`);
       expect(within(detailOf()).queryByRole('button', { name: 'Bind' })).toBeNull();
     }
@@ -2323,7 +3580,12 @@ describe('binding a credential to a slot of a connection', () => {
   it('offers the connections of the plugin by name and only the slots that take the type, and holds no connection key anywhere in its markup', async () => {
     await drawn();
     const sheet = await openBind('dev-login');
-    expect(offered(sheet, /^Connection/)).toEqual(['Production', 'Staging', 'Review apps', 'Sandbox']);
+    expect(offered(sheet, /^Connection/)).toEqual([
+      'Production',
+      'Staging',
+      'Review apps',
+      'Sandbox',
+    ]);
     expect(offered(sheet, /^Slot/)).toEqual(['api']);
     expect(document.body.innerHTML).not.toMatch(/(production|staging|review|sandbox|registry)"/);
     fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
@@ -2331,11 +3593,29 @@ describe('binding a credential to a slot of a connection', () => {
     expect(offered(again, /^Slot/)).toEqual(['api', 'deploy']);
   });
 
+  it('says of a binding of a built-in that it is used from now on', async () => {
+    const world = filled(NOW);
+    const { notices } = await drawn({
+      ...world,
+      plugins: world.plugins.map((plugin) =>
+        plugin.id === 'atlas' ? { ...plugin, builtin: true } : plugin,
+      ),
+    });
+    const sheet = await openBind('ci-token');
+    choose(sheet, /^Connection/, 'Review apps');
+    choose(sheet, /^Slot/, 'deploy');
+    await confirm(sheet, 'Bind');
+    expect(told(notices)).toEqual(['success Bound: The connection uses it from now on.']);
+  });
+
   it('binds at the next start unless the person chooses otherwise: Now is off for a connection that does not run, the host is asked once with what was chosen, and a short confirmation says how it ended while the list and the detail stay', async () => {
     const { twin, notices } = await drawn();
     const sheet = await openBind('ci-token');
     // Nothing is chosen yet.
-    expect(within(sheet).getByRole('button', { name: 'Bind' })).toHaveAttribute('aria-disabled', 'true');
+    expect(within(sheet).getByRole('button', { name: 'Bind' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     // A slot that holds nothing: the button says Bind, and nothing is said of what it holds.
     choose(sheet, /^Connection/, 'Review apps');
     choose(sheet, /^Slot/, 'deploy');
@@ -2344,9 +3624,19 @@ describe('binding a credential to a slot of a connection', () => {
     expect(now).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(now);
     expect(within(sheet).getByRole('radio', { name: 'At next start' })).toBeChecked();
-    expect(within(sheet).queryByText('Stops the connection and starts it again on this credential.')).toBeNull();
+    expect(
+      within(sheet).queryByText('Stops the connection and starts it again on this credential.'),
+    ).toBeNull();
     await confirm(sheet, 'Bind');
-    expect(asked(twin, 'bind')).toMatchObject([{ plugin: 'atlas', connection: 'review', slot: 'deploy', credential: 'cr-ci-token', apply: 'next-start' }]);
+    expect(asked(twin, 'bind')).toMatchObject([
+      {
+        plugin: 'atlas',
+        connection: 'review',
+        slot: 'deploy',
+        credential: 'cr-ci-token',
+        apply: 'next-start',
+      },
+    ]);
     expect(screen.queryByRole('dialog', { name: 'Bind credential' })).toBeNull();
     expect(told(notices)).toEqual(['success Bound: The connection uses it from its next start.']);
     expect(panelOf()).toBeNull();
@@ -2363,7 +3653,10 @@ describe('binding a credential to a slot of a connection', () => {
     const sheet = await openBind('dev-login');
     choose(sheet, /^Connection/, 'Production');
     const warning = 'Stops the connection and starts it again on this credential.';
-    expect(within(sheet).getByRole('radio', { name: 'Now' })).not.toHaveAttribute('aria-disabled', 'true');
+    expect(within(sheet).getByRole('radio', { name: 'Now' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     expect(within(sheet).queryByText(warning)).toBeNull();
     fireEvent.click(within(sheet).getByRole('radio', { name: 'Now' }));
     expect(within(sheet).getByText(warning)).toBeInTheDocument();
@@ -2375,26 +3668,44 @@ describe('binding a credential to a slot of a connection', () => {
     fireEvent.click(within(sheet).getByRole('radio', { name: 'Now' }));
     await confirm(sheet, 'Bind');
     expect(asked(twin, 'bind')).toMatchObject([{ connection: 'production', apply: 'now' }]);
-    expect(told(notices)).toEqual(['success Restarted: dev-login replaced ci-token. The connection restarted.']);
+    expect(told(notices)).toEqual([
+      'success Restarted: dev-login replaced ci-token. The connection restarted.',
+    ]);
   });
 
-  it('says a restart that failed in a short confirmation, saved but not started, with why in the page\'s words', async () => {
+  it("says a restart that failed in a short confirmation, saved but not started, with why in the page's words", async () => {
     const { twin, notices } = await drawn();
-    twin.set({ running: [['atlas', 'production']], restarts: { 'atlas/production': 'CREDENTIAL_TARGET_MISMATCH' } });
+    twin.set({
+      running: [['atlas', 'production']],
+      restarts: { 'atlas/production': 'CREDENTIAL_TARGET_MISMATCH' },
+    });
     const sheet = await openBind('dev-login');
     choose(sheet, /^Connection/, 'Production');
     fireEvent.click(within(sheet).getByRole('radio', { name: 'Now' }));
     await confirm(sheet, 'Bind');
-    expect(told(notices)).toEqual(['warning Saved, but it didn\'t start: Approved for another server. dev-login replaced ci-token.']);
+    expect(told(notices)).toEqual([
+      "warning Saved, but it didn't start: Approved for another server. dev-login replaced ci-token.",
+    ]);
   });
 
-  it('says the host\'s refusal in the sheet with the host\'s own sentence, which stays open with what was chosen, tells the window nothing and leaves the list as it was', async () => {
+  it("says the host's refusal in the sheet with the host's own sentence, which stays open with what was chosen, tells the window nothing and leaves the list as it was", async () => {
     const { twin, notices } = await drawn();
-    twin.fail('bind', 'atlas', refusal('omniview:validation', 'CREDENTIAL_BINDING_TYPE_MISMATCH', 422, 'The slot does not take a credential of this type.'));
+    twin.fail(
+      'bind',
+      'atlas',
+      refusal(
+        'omniview:validation',
+        'CREDENTIAL_BINDING_TYPE_MISMATCH',
+        422,
+        'The slot does not take a credential of this type.',
+      ),
+    );
     const sheet = await openBind('dev-login');
     choose(sheet, /^Connection/, 'Staging');
     await confirm(sheet, 'Bind');
-    expect(refusedIn(sheet)).toHaveTextContent('Couldn\'t bind The slot does not take a credential of this type.');
+    expect(refusedIn(sheet)).toHaveTextContent(
+      "Couldn't bind The slot does not take a credential of this type.",
+    );
     expect(sheetOf('Bind credential')).toBe(sheet);
     expect(told(notices)).toEqual([]);
     expect(panelOf()).toBeNull();
@@ -2408,22 +3719,49 @@ describe('binding a credential to a slot of a connection', () => {
     twin.set({ status: unusable('custody-locked', 'retry') });
     await confirm(sheet, 'Bind');
     expect(panelOf()).toHaveTextContent('Keychain lockedUnlock it, then try again.Try again');
-    expect(panelOf()).not.toHaveTextContent('Couldn\'t bind');
+    expect(panelOf()).not.toHaveTextContent("Couldn't bind");
   });
 
   it('changes the credential of a slot from the line of its connection: only what the slot takes is offered, an issued credential too, the bound one is chosen, and the host is asked once', async () => {
     const { twin, notices } = await drawn();
     const sheet = await openUse('ci-token', 'Change Production, slot api', 'Bind credential');
     expect(within(sheet).getByText('Production')).toBeInTheDocument();
-    expect(offered(sheet, /^Credential/)).toEqual(['archive token \u00b7 Issuer unavailable', 'audit token \u00b7 Expired', 'build token', 'ci-token', 'deploy token', 'dev-login', 'mesh client certificate \u00b7 Needs attention', 'nightly job \u00b7 Idle', 'preview token \u00b7 Requesting', 'release token \u00b7 Needs attention']);
+    expect(offered(sheet, /^Credential/)).toEqual([
+      'archive token \u00b7 Issuer unavailable',
+      'audit token \u00b7 Expired',
+      'build token',
+      'ci-token',
+      'deploy token',
+      'dev-login',
+      'mesh client certificate \u00b7 Needs attention',
+      'nightly job \u00b7 Idle',
+      'preview token \u00b7 Requesting',
+      'release token \u00b7 Needs attention',
+    ]);
     expect(boxOf(sheet, /^Credential/).value).toBe('cr-ci-token');
     choose(sheet, /^Credential/, 'dev-login');
     await confirm(sheet, 'Bind');
-    expect(asked(twin, 'bind')).toMatchObject([{ plugin: 'atlas', connection: 'production', slot: 'api', credential: 'cr-dev-login', apply: 'next-start' }]);
-    expect(told(notices)).toEqual(['success Replaced: dev-login replaces ci-token from its next start.']);
-    const deploy = await openUse('deploy token', 'Change Production, slot deploy', 'Bind credential');
+    expect(asked(twin, 'bind')).toMatchObject([
+      {
+        plugin: 'atlas',
+        connection: 'production',
+        slot: 'api',
+        credential: 'cr-dev-login',
+        apply: 'next-start',
+      },
+    ]);
+    expect(told(notices)).toEqual([
+      'success Replaced: dev-login replaces ci-token from its next start.',
+    ]);
+    const deploy = await openUse(
+      'deploy token',
+      'Change Production, slot deploy',
+      'Bind credential',
+    );
     expect(offered(deploy, /^Credential/)).not.toContain('dev-login');
-    expect(offered(deploy, /^Credential/)).not.toContain('mesh client certificate \u00b7 Needs attention');
+    expect(offered(deploy, /^Credential/)).not.toContain(
+      'mesh client certificate \u00b7 Needs attention',
+    );
     expect(offered(deploy, /^Credential/)).toContain('ci-token');
   });
 
@@ -2434,18 +3772,26 @@ describe('binding a credential to a slot of a connection', () => {
     expect(within(sheet).getByText('api')).toBeInTheDocument();
     expect(within(sheet).getByText('ci-token', { selector: 'dd, dd *' })).toBeInTheDocument();
     await confirm(sheet, 'Clear');
-    expect(asked(twin, 'unbind')).toMatchObject([{ plugin: 'atlas', connection: 'staging', slot: 'api', apply: 'next-start' }]);
-    expect(told(notices)).toEqual(['success Cleared: The connection has none from its next start.']);
+    expect(asked(twin, 'unbind')).toMatchObject([
+      { plugin: 'atlas', connection: 'staging', slot: 'api', apply: 'next-start' },
+    ]);
+    expect(told(notices)).toEqual([
+      'success Cleared: The connection has none from its next start.',
+    ]);
     press('Show details of ci-token');
     expect(usedBy()).not.toHaveTextContent('Staging');
     expect(usedBy()).toHaveTextContent('Production');
   });
 
-  it('clears what no credential can be bound to: a binding whose credential is gone, and a damaged record of a connection\'s bindings, which has no slot to change', async () => {
+  it("clears what no credential can be bound to: a binding whose credential is gone, and a damaged record of a connection's bindings, which has no slot to change", async () => {
     const { twin } = await drawn();
     press('Show details of Missing credential');
-    expect(within(detailOf()).getByRole('button', { name: 'Change Unlisted connection, slot api' })).toBeInTheDocument();
-    fireEvent.click(within(detailOf()).getByRole('button', { name: 'Clear Unlisted connection, slot api' }));
+    expect(
+      within(detailOf()).getByRole('button', { name: 'Change Unlisted connection, slot api' }),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      within(detailOf()).getByRole('button', { name: 'Clear Unlisted connection, slot api' }),
+    );
     await flush();
     await confirm(sheetOf('Clear credential'), 'Clear');
     expect(labels()).not.toContain('Missing credential');
@@ -2455,7 +3801,10 @@ describe('binding a credential to a slot of a connection', () => {
     await flush();
     await confirm(sheetOf('Clear credential'), 'Clear');
     expect(labels()).not.toContain('Damaged binding record');
-    expect(asked(twin, 'unbind')).toMatchObject([{ connection: 'legacy', slot: 'api' }, { connection: 'sandbox', slot: '' }]);
+    expect(asked(twin, 'unbind')).toMatchObject([
+      { connection: 'legacy', slot: 'api' },
+      { connection: 'sandbox', slot: '' },
+    ]);
   });
 
   it('asks the host for nothing when the person cancels, and says why it cannot bind when no slot takes the type', async () => {
@@ -2466,14 +3815,25 @@ describe('binding a credential to a slot of a connection', () => {
     expect(screen.queryByRole('dialog', { name: 'Bind credential' })).toBeNull();
     expect(asked(twin, 'bind')).toEqual([]);
     const none = await openBind('vault login');
-    expect(within(none).getByRole('button', { name: 'Bind' })).toHaveAttribute('aria-disabled', 'true');
-    expect(within(none).getByRole('button', { name: 'Bind' })).toHaveAccessibleDescription('No slot of this plugin takes this type.');
+    expect(within(none).getByRole('button', { name: 'Bind' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    expect(within(none).getByRole('button', { name: 'Bind' })).toHaveAccessibleDescription(
+      'No slot of this plugin takes this type.',
+    );
     expect(asked(twin, 'bind')).toEqual([]);
   });
 
-  const targetChanged = FILLED_CONNECTIONS.map((entry) => (entry.key === 'production' ? connection('atlas', 'production', 'Production', 'failed', 'CREDENTIAL_TARGET_MISMATCH') : entry));
-  const holds = (sheet: HTMLElement): string | null => sheet.querySelector('[data-cu-part="holds"]')?.textContent ?? null;
-  const movedOf = (sheet: HTMLElement): string | null => sheet.querySelector('[data-cu-part="moved"]')?.textContent ?? null;
+  const targetChanged = FILLED_CONNECTIONS.map((entry) =>
+    entry.key === 'production'
+      ? connection('atlas', 'production', 'Production', 'failed', 'CREDENTIAL_TARGET_MISMATCH')
+      : entry,
+  );
+  const holds = (sheet: HTMLElement): string | null =>
+    sheet.querySelector('[data-cu-part="holds"]')?.textContent ?? null;
+  const movedOf = (sheet: HTMLElement): string | null =>
+    sheet.querySelector('[data-cu-part="moved"]')?.textContent ?? null;
 
   it('says what a bind replaces beside its button, which keeps its one name: a slot that is bound is taken off its credential, which the person is told, and so is a binding whose credential cannot be read', async () => {
     await drawn();
@@ -2481,13 +3841,19 @@ describe('binding a credential to a slot of a connection', () => {
     expect(holds(sheet)).toBeNull();
     choose(sheet, /^Connection/, 'Production');
     expect(holds(sheet)).toBe('Replaces ci-token');
-    expect(within(sheet).getByRole('button', { name: 'Bind' })).not.toHaveAttribute('aria-disabled', 'true');
+    expect(within(sheet).getByRole('button', { name: 'Bind' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     expect(within(sheet).queryByRole('button', { name: 'Replace' })).toBeNull();
     choose(sheet, /^Connection/, 'Review apps');
     expect(holds(sheet)).toBe('Replaces build token');
     choose(sheet, /^Connection/, 'Sandbox');
-    expect(holds(sheet)).toBe('Replaces a credential Omniview can\'t read');
-    expect(within(sheet).getByRole('button', { name: 'Bind' })).not.toHaveAttribute('aria-disabled', 'true');
+    expect(holds(sheet)).toBe("Replaces a credential Omniview can't read");
+    expect(within(sheet).getByRole('button', { name: 'Bind' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     expect(within(sheet).queryByRole('button', { name: 'Replace' })).toBeNull();
   });
 
@@ -2496,8 +3862,18 @@ describe('binding a credential to a slot of a connection', () => {
     const sheet = await openBind('dev-login');
     choose(sheet, /^Connection/, 'Staging');
     await confirm(sheet, 'Bind');
-    expect(asked(twin, 'bind')).toMatchObject([{ plugin: 'atlas', connection: 'staging', slot: 'api', credential: 'cr-dev-login', apply: 'next-start' }]);
-    expect(told(notices)).toEqual(['success Replaced: dev-login replaces ci-token from its next start.']);
+    expect(asked(twin, 'bind')).toMatchObject([
+      {
+        plugin: 'atlas',
+        connection: 'staging',
+        slot: 'api',
+        credential: 'cr-dev-login',
+        apply: 'next-start',
+      },
+    ]);
+    expect(told(notices)).toEqual([
+      'success Replaced: dev-login replaces ci-token from its next start.',
+    ]);
     press('Show details of dev-login');
     expect(usedBy()).toHaveTextContent('Staging');
   });
@@ -2515,12 +3891,23 @@ describe('binding a credential to a slot of a connection', () => {
     await flush();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
     const change = await openUse('ci-token', 'Change Production, slot api', 'Bind credential');
-    expect(within(change).getByRole('button', { name: 'Bind' })).toHaveAttribute('aria-disabled', 'true');
-    expect(within(change).getByRole('button', { name: 'Bind' })).toHaveAccessibleDescription('It is bound to this credential already.');
+    expect(within(change).getByRole('button', { name: 'Bind' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    expect(within(change).getByRole('button', { name: 'Bind' })).toHaveAccessibleDescription(
+      'It is bound to this credential already.',
+    );
     choose(change, /^Credential/, 'dev-login');
-    expect(within(change).getByRole('button', { name: 'Bind' })).not.toHaveAttribute('aria-disabled', 'true');
+    expect(within(change).getByRole('button', { name: 'Bind' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     choose(change, /^Credential/, 'ci-token');
-    expect(within(change).getByRole('button', { name: 'Bind' })).toHaveAttribute('aria-disabled', 'true');
+    expect(within(change).getByRole('button', { name: 'Bind' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     expect(asked(twin, 'bind')).toEqual([]);
   });
 
@@ -2540,11 +3927,29 @@ describe('binding a credential to a slot of a connection', () => {
 
   it('offers a new issued credential, and no Ask again, for a recipe whose input was deleted though nothing asked the host for its lease', async () => {
     const base = filled(NOW);
-    await drawn({ ...base, credentials: { ...base.credentials, atlas: [...(base.credentials.atlas ?? []), issued({ id: 'cr-never', label: 'never asked', lease: { state: 'idle' }, inputs: { login: 'cr-vault-deleted' } })] } });
+    await drawn({
+      ...base,
+      credentials: {
+        ...base.credentials,
+        atlas: [
+          ...(base.credentials.atlas ?? []),
+          issued({
+            id: 'cr-never',
+            label: 'never asked',
+            lease: { state: 'idle' },
+            inputs: { login: 'cr-vault-deleted' },
+          }),
+        ],
+      },
+    });
     press('Show details of never asked');
-    expect(within(detailOf()).getByRole('button', { name: 'New issued credential' })).toBeInTheDocument();
+    expect(
+      within(detailOf()).getByRole('button', { name: 'New issued credential' }),
+    ).toBeInTheDocument();
     expect(within(detailOf()).queryByRole('button', { name: 'Ask again' })).toBeNull();
-    expect(within(detailOf()).getByText(/was deleted\. Make a new issued credential\./)).toBeInTheDocument();
+    expect(
+      within(detailOf()).getByText(/was deleted\. Make a new issued credential\./),
+    ).toBeInTheDocument();
   });
 
   it('approves what the host refused a connection for, which is binding the credential it uses again (the host counts that as the approval): the line beside the button says it, from the bind and from the change, and the host is asked once each', async () => {
@@ -2555,12 +3960,18 @@ describe('binding a credential to a slot of a connection', () => {
     expect(holds(sheet)).toBe('Approves the server this connection reports now.');
     expect(within(sheet).queryByRole('button', { name: 'Approve' })).toBeNull();
     await confirm(sheet, 'Bind');
-    expect(asked(twin, 'bind')).toMatchObject([{ connection: 'production', slot: 'api', credential: 'cr-ci-token' }]);
+    expect(asked(twin, 'bind')).toMatchObject([
+      { connection: 'production', slot: 'api', credential: 'cr-ci-token' },
+    ]);
     const change = await openUse('ci-token', 'Change Production, slot api', 'Bind credential');
     expect(holds(change)).toBe('Approves the server this connection reports now.');
     await confirm(change, 'Bind');
     expect(asked(twin, 'bind')).toHaveLength(2);
-    expect(asked(twin, 'bind')[1]).toMatchObject({ connection: 'production', slot: 'api', credential: 'cr-ci-token' });
+    expect(asked(twin, 'bind')[1]).toMatchObject({
+      connection: 'production',
+      slot: 'api',
+      credential: 'cr-ci-token',
+    });
   });
 
   it('follows the window as it says a connection starts or stops while a Change is open: Now is offered once Staging runs, and withdrawn, with the next start chosen again, when it stops', async () => {
@@ -2569,7 +3980,11 @@ describe('binding a credential to a slot of a connection', () => {
     const now = (): HTMLElement => within(sheet).getByRole('radio', { name: 'Now' });
     expect(now()).toHaveAttribute('aria-disabled', 'true');
     act(() => {
-      connections.set(FILLED_CONNECTIONS.map((entry) => (entry.key === 'staging' ? connection('atlas', 'staging', 'Staging', 'connected') : entry)));
+      connections.set(
+        FILLED_CONNECTIONS.map((entry) =>
+          entry.key === 'staging' ? connection('atlas', 'staging', 'Staging', 'connected') : entry,
+        ),
+      );
     });
     expect(now()).not.toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(now());
@@ -2581,7 +3996,7 @@ describe('binding a credential to a slot of a connection', () => {
     expect(within(sheet).getByRole('radio', { name: 'At next start' })).toBeChecked();
   });
 
-  it('does not cancel while the change runs: the sheet stays until the host has answered, so that the next sheet is not refused as one at a time and the end of the first does not close it', async () => {
+  it('takes its change back by Cancel while the host has not answered, as while it asks a person: nothing is bound, and the sheet goes once the call has ended', async () => {
     const { twin, notices } = await drawn();
     const sheet = await openBind('dev-login');
     choose(sheet, /^Connection/, 'Staging');
@@ -2589,16 +4004,45 @@ describe('binding a credential to a slot of a connection', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Bind' }));
     await flush();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
-    expect(sheetOf('Bind credential')).toBe(sheet);
-    twin.release('bind');
     await flush();
     expect(screen.queryByRole('dialog', { name: 'Bind credential' })).toBeNull();
-    expect(told(notices)).toEqual(['success Replaced: dev-login replaces ci-token from its next start.']);
+    twin.release('bind');
+    await flush();
+    expect(told(notices)).toEqual([]);
+  });
+
+  it('says that it was bound when the yes came before the Cancel did', async () => {
+    const { twin, notices } = await drawn();
+    const bind = twin.client.bind;
+    vi.spyOn(twin.client, 'bind').mockImplementation(
+      async (plugin, connection, slot, credential, apply, signal) => {
+        await bind(plugin, connection, slot, credential, apply);
+        return new Promise((_, reject) => {
+          signal?.addEventListener('abort', () => {
+            reject(new Error('cancelled'));
+          });
+        });
+      },
+    );
+    const sheet = await openBind('dev-login');
+    choose(sheet, /^Connection/, 'Staging');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Bind' }));
+    await flush();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+    await flush();
+    expect(screen.queryByRole('dialog', { name: 'Bind credential' })).toBeNull();
+    expect(told(notices)).toEqual([
+      'success Replaced: dev-login replaces ci-token from its next start.',
+    ]);
   });
 
   it('gives the focus back to the control a sheet was opened from, though a click does not focus a button on a Mac: Bind, Change and Clear', async () => {
     await drawn();
-    for (const [credential, control, title] of [['dev-login', 'Bind', 'Bind credential'], ['ci-token', 'Change Production, slot api', 'Bind credential'], ['ci-token', 'Clear Staging, slot api', 'Clear credential']] as const) {
+    for (const [credential, control, title] of [
+      ['dev-login', 'Bind', 'Bind credential'],
+      ['ci-token', 'Change Production, slot api', 'Bind credential'],
+      ['ci-token', 'Clear Staging, slot api', 'Clear credential'],
+    ] as const) {
       press(`Show details of ${credential}`);
       const opener = within(detailOf()).getByRole('button', { name: control });
       fireEvent.click(opener);
@@ -2621,7 +4065,10 @@ describe('binding a credential to a slot of a connection', () => {
 
   describe('a slot that another window changed while the sheet was open', () => {
     /** What another window does reaches this one as the host's event: the plugin's bindings are read again after the burst. */
-    const otherWindow = async (timers: ManualClock, change: () => Promise<unknown>): Promise<void> => {
+    const otherWindow = async (
+      timers: ManualClock,
+      change: () => Promise<unknown>,
+    ): Promise<void> => {
       await act(async () => {
         await change();
         timers.fire(COALESCE_MS);
@@ -2634,8 +4081,13 @@ describe('binding a credential to a slot of a connection', () => {
       const sheet = await openUse('ci-token', 'Change Production, slot api', 'Bind credential');
       choose(sheet, /^Credential/, 'deploy token');
       expect(movedOf(sheet)).toBeNull();
-      expect(within(sheet).getByRole('button', { name: 'Bind' })).not.toHaveAttribute('aria-disabled', 'true');
-      await otherWindow(timers, async () => twin.client.bind('atlas', 'production', 'api', 'cr-dev-login', 'next-start'));
+      expect(within(sheet).getByRole('button', { name: 'Bind' })).not.toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
+      await otherWindow(timers, async () =>
+        twin.client.bind('atlas', 'production', 'api', 'cr-dev-login', 'next-start'),
+      );
       expect(movedOf(sheet)).toBe('Changed meanwhile. Now: dev-login.');
       const change = within(sheet).getByRole('button', { name: 'Bind' });
       expect(change).toHaveAttribute('aria-disabled', 'true');
@@ -2654,7 +4106,9 @@ describe('binding a credential to a slot of a connection', () => {
       const { twin, clock: timers } = await drawn();
       const sheet = await openUse('ci-token', 'Clear Staging, slot api', 'Clear credential');
       expect(movedOf(sheet)).toBeNull();
-      await otherWindow(timers, async () => twin.client.unbind('atlas', 'staging', 'api', 'next-start'));
+      await otherWindow(timers, async () =>
+        twin.client.unbind('atlas', 'staging', 'api', 'next-start'),
+      );
       expect(movedOf(sheet)).toBe('Changed meanwhile. Nothing is bound now.');
       const clear = within(sheet).getByRole('button', { name: 'Clear' });
       expect(clear).toHaveAttribute('aria-disabled', 'true');
@@ -2669,14 +4123,37 @@ describe('binding a credential to a slot of a connection', () => {
       const sheet = await openUse('ci-token', 'Change Production, slot api', 'Bind credential');
       choose(sheet, /^Credential/, 'deploy token');
       // The host's world changed and this window was told nothing: no event, no read.
-      twin.set({ bindings: { ...twin.world().bindings, atlas: [...(twin.world().bindings.atlas ?? []).filter((entry) => !(entry.connection === 'production' && entry.slot === 'api')), { connection: 'production', slot: 'api', credential: 'cr-dev-login', exists: true, status: 'ready', damaged: false }] } });
+      twin.set({
+        bindings: {
+          ...twin.world().bindings,
+          atlas: [
+            ...(twin.world().bindings.atlas ?? []).filter(
+              (entry) => !(entry.connection === 'production' && entry.slot === 'api'),
+            ),
+            {
+              connection: 'production',
+              slot: 'api',
+              credential: 'cr-dev-login',
+              exists: true,
+              status: 'ready',
+              damaged: false,
+            },
+          ],
+        },
+      });
       expect(movedOf(sheet)).toBeNull();
       await confirm(sheet, 'Bind');
       expect(movedOf(sheet)).toBe('Changed meanwhile. Now: dev-login.');
       expect(screen.getByRole('dialog', { name: 'Bind credential' })).toBe(sheet);
       expect(asked(twin, 'bind')).toEqual([]);
       expect(panelOf()).toBeNull();
-      expect(twin.world().bindings.atlas?.find((entry) => entry.connection === 'production' && entry.slot === 'api')?.credential).toBe('cr-dev-login');
+      expect(
+        twin
+          .world()
+          .bindings.atlas?.find(
+            (entry) => entry.connection === 'production' && entry.slot === 'api',
+          )?.credential,
+      ).toBe('cr-dev-login');
     });
 
     it('says what the slot holds now while a bind is being chosen, and names the credential it replaced as it was when the person confirmed', async () => {
@@ -2684,46 +4161,489 @@ describe('binding a credential to a slot of a connection', () => {
       const sheet = await openBind('dev-login');
       choose(sheet, /^Connection/, 'Production');
       expect(holds(sheet)).toBe('Replaces ci-token');
-      await otherWindow(timers, async () => twin.client.bind('atlas', 'production', 'api', 'cr-active', 'next-start'));
+      await otherWindow(timers, async () =>
+        twin.client.bind('atlas', 'production', 'api', 'cr-active', 'next-start'),
+      );
       expect(holds(sheet)).toBe('Replaces deploy token');
       await confirm(sheet, 'Bind');
-      expect(told(notices)).toEqual(['success Replaced: dev-login replaces deploy token from its next start.']);
+      expect(told(notices)).toEqual([
+        'success Replaced: dev-login replaces deploy token from its next start.',
+      ]);
     });
   });
 });
 
 describe('the slots of each connection', () => {
   const sheetOf = (title: string): HTMLElement => screen.getByRole('dialog', { name: title });
-  const asked = (twin: Twin, name: 'bind' | 'unbind') => twin.calls.filter((call) => call.name === name);
+  const asked = (twin: Twin, name: 'bind' | 'unbind') =>
+    twin.calls.filter((call) => call.name === name);
   const slotsTable = () => screen.getByRole('region', { name: 'Connections' });
-  const slotRows = () => within(slotsTable()).queryAllByRole('button', { name: /^Show details of / }).map((button) => (button.getAttribute('aria-label') ?? '').replace('Show details of ', ''));
-  const slotRow = (name: string) => within(slotsTable()).getByRole('button', { name: `Show details of ${name}` }).closest<HTMLElement>('tr')!;
+  const slotRows = () =>
+    within(slotsTable())
+      .queryAllByRole('button', { name: /^Show details of / })
+      .map((button) => (button.getAttribute('aria-label') ?? '').replace('Show details of ', ''));
+  const slotRow = (name: string) =>
+    within(slotsTable())
+      .getByRole('button', { name: `Show details of ${name}` })
+      .closest<HTMLElement>('tr')!;
   const slotDetail = () => screen.getByRole('complementary', { name: 'Slot details' });
 
-  const openSlots = async (world: World = filled(NOW), listed: readonly HostConnection[] = FILLED_CONNECTIONS): Promise<Drawn> => {
+  const openSlots = async (
+    world: World = filled(NOW),
+    listed: readonly HostConnection[] = FILLED_CONNECTIONS,
+  ): Promise<Drawn> => {
     const view = await drawn(world, listed);
     press('Connections');
     await flush();
     return view;
   };
 
-  const credentialBox = (sheet: HTMLElement): HTMLSelectElement => within(sheet).getByRole<HTMLSelectElement>('combobox', { name: /^Credential/ });
+  describe('a slot that nothing is bound to and the host suggests for', () => {
+    // The role and the region hold what a view cleans and a call must not: a mark that turns the text around.
+    const ROLE =
+      'urn:acme:iam::123456789012:role/deploy/a-role-with-a-name-long-enough-that-a-row-would-cut-it';
+    const REGION = 'eu\u202Ewest-1';
+    const way = (over: Partial<WireSuggestion> = {}): WireSuggestion => ({
+      action: 'create',
+      reason: 'sign-in',
+      credential: '',
+      issuerPlugin: 'delta-vault',
+      issuer: 'cluster',
+      candidate: 'prod-profile',
+      parameters: { cluster: 'payments', region: REGION, role: ROLE },
+      holderPlugin: 'delta-vault',
+      holderConnection: 'prod-profile',
+      ...over,
+    });
+    /** A way whose settings the host takes: the twin refuses what is not printable, as the host does. */
+    const CLEAN = way({ parameters: { cluster: 'payments', region: 'eu-west-1', role: ROLE } });
+    const BIND_WAY = way({
+      action: 'bind',
+      reason: 'audience',
+      credential: 'cr-ci-token',
+      parameters: {},
+      holderPlugin: '',
+      holderConnection: '',
+    });
+    const suggesting = (ways: readonly WireSuggestion[] = [way()], leftOut = 0): World => ({
+      ...filled(NOW),
+      issuers: [
+        {
+          plugin: 'delta-vault',
+          issuer: 'cluster',
+          produces: 'core.bearer/v1',
+          serving: true,
+          reason: '',
+          title: 'Cluster token',
+          parameters: [
+            { name: 'cluster', required: true, format: '', label: 'Cluster' },
+            { name: 'region', required: true, format: '', label: 'Region' },
+            { name: 'role', required: false, format: '', label: 'Role' },
+          ],
+          inputs: [],
+        },
+      ],
+      candidates: {
+        'delta-vault/cluster': [
+          {
+            key: 'prod-profile',
+            type: 'core.bearer/v1',
+            identityLabel: 'prod-profile',
+            provenance: '',
+            privilegeTier: null,
+            targetClaims: [],
+          },
+        ],
+      },
+      suggestions: { 'atlas/review': [{ slot: 'deploy', ways, leftOut }] },
+    });
+    const WITH_HOLDER = [
+      ...FILLED_CONNECTIONS,
+      connection('delta-vault', 'prod-profile', 'Payments account'),
+    ];
+    const changes = (twin: Twin) =>
+      twin.calls.filter(
+        (call) => call.name === 'bind' || call.name === 'unbind' || call.name === 'createIssued',
+      );
+    /** The part of the page that shows a suggestion is loaded when it is first needed. */
+    const loaded = async (): Promise<void> => {
+      await act(async () => {
+        await vi.dynamicImportSettled();
+      });
+      await flush();
+    };
 
-  it('opens on the credentials, goes between the two sides with the header\'s commands, and reads what each plugin declares once, whichever side is shown', async () => {
+    /** The button of the way of a title. */
+    const reviewOf = (title: string | RegExp) =>
+      within(within(slotDetail()).getByRole('group', { name: title })).getByRole('button', {
+        name: 'Review\u2026',
+      });
+    const through = () => reviewOf(/^Sign in through .+ Payments account$/);
+
+    const openSuggested = async (world: World = suggesting()): Promise<Drawn> => {
+      const view = await openSlots(world, WITH_HOLDER);
+      press('Show details of Review apps, slot deploy');
+      await loaded();
+      return view;
+    };
+
+    it("says each way with the plugin's id, the connection, what it signs in as and every setting in full, and changes nothing until a person chooses", async () => {
+      const { twin } = await openSuggested(suggesting([way(), BIND_WAY], 3));
+      through();
+      const detail = slotDetail();
+      expect(reviewOf('Use ci-token')).toHaveAccessibleDescription('Use ci-token');
+      for (const said of [
+        /delta-vault/,
+        'Payments account',
+        'prod-profile',
+        'payments',
+        ROLE,
+        'euwest-1',
+      ]) {
+        expect(within(detail).getAllByText(said).length).toBeGreaterThan(0);
+      }
+
+      expect(within(detail).getByText('3 more ways are not shown.')).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(changes(twin)).toEqual([]);
+    });
+
+    it("says that the plugins state a shared sign-in and that nobody checked it, the issuing plugin's id on every way, and calls no way the best", async () => {
+      await openSuggested(suggesting([CLEAN, BIND_WAY]));
+      const detail = slotDetail();
+      expect(
+        within(detail).getByText(
+          'The plugins say that the two connections sign in alike. Omniview has not checked this.',
+        ),
+      ).toBeInTheDocument();
+      expect(within(detail).getAllByText(/\(delta-vault\)$/)).toHaveLength(2);
+      expect(detail.textContent).not.toMatch(/best|recommended|verified/i);
+    });
+
+    it('tells two credentials that differ by nothing else apart by their names, and counts a way it cannot name among those not shown', async () => {
+      await openSuggested(
+        suggesting(
+          [
+            BIND_WAY,
+            { ...BIND_WAY, credential: 'cr-active' },
+            { ...BIND_WAY, credential: 'cr-nobody-lists' },
+          ],
+          1,
+        ),
+      );
+      expect(reviewOf('Use ci-token')).toBeInTheDocument();
+      expect(reviewOf('Use deploy token')).toBeInTheDocument();
+      expect(within(slotDetail()).getByText('2 more ways are not shown.')).toBeInTheDocument();
+    });
+
+    it('holds the place of the suggestions while the host is asked, and says where there are none and where they cannot be read', async () => {
+      const { twin } = await openSlots(suggesting([]), WITH_HOLDER);
+      twin.hold('suggestions');
+      press('Show details of Review apps, slot deploy');
+      await loaded();
+      expect(within(slotDetail()).getByText('Reading suggestions\u2026')).toBeInTheDocument();
+      await act(async () => {
+        twin.release('suggestions');
+      });
+      await flush();
+      expect(
+        within(slotDetail()).getByText('Nothing is suggested for this slot.'),
+      ).toBeInTheDocument();
+      twin.fail('suggestions', 'atlas', new Error('no'));
+      press('Show details of Production, slot api');
+      press('Show details of Review apps, slot deploy');
+      await loaded();
+      expect(within(slotDetail()).getByText("Couldn't read suggestions.")).toBeInTheDocument();
+    });
+
+    it('opens nothing and chooses nothing where there is one way alone', async () => {
+      const { twin } = await openSuggested();
+      through();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(changes(twin)).toEqual([]);
+    });
+
+    it('asks the host for nothing for a slot that is bound', async () => {
+      const { twin } = await openSlots(suggesting(), WITH_HOLDER);
+      press('Show details of Production, slot api');
+      await flush();
+      expect(twin.calls.filter((call) => call.name === 'suggestions')).toEqual([]);
+    });
+
+    const saysIn = (sheet: HTMLElement, text: string | RegExp) => within(sheet).getByText(text);
+    const openWay = async (title: string | RegExp): Promise<HTMLElement> => {
+      fireEvent.click(reviewOf(title));
+      await loaded();
+      return screen.getByRole('dialog');
+    };
+
+    it('fixes the credential in the sheet of a suggestion, which says it again with why, so that no other identity can be bound than the one shown', async () => {
+      const { twin } = await openSuggested(suggesting([BIND_WAY]));
+      const sheet = await openWay('Use ci-token');
+      expect(within(sheet).queryByRole('combobox')).toBeNull();
+      saysIn(sheet, 'ci-token');
+      saysIn(sheet, 'Its issuer says it is for the server of this connection.');
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Bind' }));
+      await flush();
+      expect(changes(twin)).toMatchObject([
+        {
+          name: 'bind',
+          connection: 'review',
+          slot: 'deploy',
+          credential: 'cr-ci-token',
+          apply: 'next-start',
+        },
+      ]);
+    });
+
+    it('says in the sheet that the sign-in is what the plugins state and was not checked', async () => {
+      await openSuggested(suggesting([CLEAN]));
+      saysIn(
+        await openWay(/^Sign in through/),
+        'The plugins say that the two connections sign in alike. Omniview has not checked this.',
+      );
+    });
+
+    it('names a new credential after what it signs in as, and says where no role is set', async () => {
+      await openSuggested(
+        suggesting([CLEAN, way({ parameters: { cluster: 'payments', region: 'eu-west-1' } })]),
+      );
+      expect(within(slotDetail()).getByText('No role')).toBeInTheDocument();
+      fireEvent.click(
+        within(
+          within(slotDetail()).getAllByRole('group', { name: /^Sign in through/ })[0],
+        ).getByRole('button', { name: 'Review\u2026' }),
+      );
+      await loaded();
+      const sheet = screen.getByRole('dialog');
+      expect(within(sheet).getByRole('textbox', { name: /^Name/ })).toHaveValue(
+        'prod-profile a-role-with-a-name-long-enough-that-a-row-would-cut-it eu-west-1 payments',
+      );
+    });
+
+    it('does not offer a way whose setting would draw as nothing', async () => {
+      await openSuggested(suggesting([way({ parameters: { role: 'deploy\u3164' } })]));
+      expect(within(slotDetail()).queryByRole('button', { name: 'Review\u2026' })).toBeNull();
+      expect(within(slotDetail()).getByText('1 more way is not shown.')).toBeInTheDocument();
+    });
+
+    it('binds nothing over a slot that was bound while the credential was being made, and says that one was made', async () => {
+      const { twin } = await openSuggested(suggesting([CLEAN]));
+      const sheet = await openWay(/^Sign in through/);
+      twin.hold('createIssued');
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Create and bind' }));
+      await flush();
+      twin.set({
+        bindings: {
+          ...twin.world().bindings,
+          atlas: [...(twin.world().bindings.atlas ?? []), bound('review', 'deploy', 'cr-ci-token')],
+        },
+      });
+      await act(async () => {
+        twin.release('createIssued');
+      });
+      await flush();
+      saysIn(sheet, 'Changed meanwhile. Now: ci-token.');
+      saysIn(sheet, 'A credential was created. It is not bound to this slot.');
+      expect(changes(twin).map((call) => call.name)).toEqual(['createIssued']);
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+      await flush();
+      expect(document.activeElement).toBe(
+        slotDetail().closest('[data-cu-part="detail"]') ?? slotDetail(),
+      );
+    });
+
+    it('lets neither the name nor the longest lease be changed once the credential is made', async () => {
+      const { twin } = await openSuggested(suggesting([CLEAN]));
+      twin.fail(
+        'bind',
+        'atlas',
+        refusal('omniview:validation', 'CREDENTIAL_GRANT_DENIED', 403, 'You did not allow it.'),
+      );
+      const sheet = await openWay(/^Sign in through/);
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Create and bind' }));
+      await flush();
+      expect(within(sheet).getByRole('textbox', { name: /^Name/ })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
+      expect(within(sheet).getByRole('combobox', { name: /^Longest lease/ })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
+    });
+
+    it('asks again when a person refreshes and when a plugin starts or stops, and shows what the host says then', async () => {
+      const { twin, clock } = await openSuggested(suggesting([CLEAN]));
+      twin.set({ suggestions: {} });
+      press(/^Refresh/);
+      await flush();
+      expect(
+        within(slotDetail()).getByText('Nothing is suggested for this slot.'),
+      ).toBeInTheDocument();
+      twin.set({ suggestions: suggesting([CLEAN]).suggestions });
+      await act(async () => {
+        twin.emitInventory();
+        clock.fire(COALESCE_MS);
+      });
+      await flush();
+      expect(through()).toBeInTheDocument();
+    });
+
+    it('cancels its request when the slot is left', async () => {
+      const { twin } = await openSlots(suggesting(), WITH_HOLDER);
+      twin.hold('suggestions');
+      press('Show details of Review apps, slot deploy');
+      await loaded();
+      const pending = twin.pending();
+      press('Show details of Production, slot api');
+      await flush();
+      expect(twin.pending()).toBe(pending - 1);
+    });
+
+    it('says that an issuer did not answer, and not that nothing is suggested', async () => {
+      await openSuggested({
+        ...suggesting(),
+        suggestions: {
+          'atlas/review': [{ slot: 'deploy', ways: [], leftOut: 0, unanswered: true }],
+        },
+      });
+      expect(
+        within(slotDetail()).getByText('An issuer did not answer. Refresh to ask again.'),
+      ).toBeInTheDocument();
+      expect(within(slotDetail()).queryByText('Nothing is suggested for this slot.')).toBeNull();
+    });
+
+    it('creates and binds what was shown once a person confirms', async () => {
+      const { twin } = await openSuggested(suggesting([CLEAN]));
+      fireEvent.click(through());
+      await loaded();
+      const sheet = sheetOf('New issued credential');
+      expect(within(sheet).getByText(ROLE)).toBeInTheDocument();
+      expect(within(sheet).getByText('delta-vault', { exact: false })).toBeInTheDocument();
+      expect(changes(twin)).toEqual([]);
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Create and bind' }));
+      await flush();
+      expect(changes(twin)).toMatchObject([
+        {
+          name: 'createIssued',
+          plugin: 'atlas',
+          issuer: 'cluster',
+          candidate: 'prod-profile',
+          parameters: { cluster: 'payments', region: 'eu-west-1', role: ROLE },
+        },
+        {
+          name: 'bind',
+          plugin: 'atlas',
+          connection: 'review',
+          slot: 'deploy',
+          credential: 'issue-1',
+          apply: 'next-start',
+        },
+      ]);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('cleans a setting for the view and sends the host the value exactly as it said it', async () => {
+      const { twin } = await openSuggested();
+      fireEvent.click(through());
+      await loaded();
+      const sheet = sheetOf('New issued credential');
+      expect(within(sheet).getByText('euwest-1')).toBeInTheDocument();
+      expect(sheet.textContent).not.toContain('\u202E');
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Create and bind' }));
+      await flush();
+      expect(changes(twin)).toMatchObject([
+        { name: 'createIssued', parameters: { region: REGION } },
+      ]);
+    });
+
+    it('binds nothing when the credential cannot be created, and says why', async () => {
+      const { twin } = await openSuggested();
+      twin.fail(
+        'createIssued',
+        'atlas',
+        refusal(
+          'omniview:validation',
+          'CREDENTIAL_CANDIDATE_INVALID',
+          422,
+          'The issuer does not offer that candidate.',
+        ),
+      );
+      fireEvent.click(through());
+      await loaded();
+      const sheet = sheetOf('New issued credential');
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Create and bind' }));
+      await flush();
+      expect(
+        within(sheet).getByText('The issuer does not offer that candidate.'),
+      ).toBeInTheDocument();
+      expect(changes(twin).map((call) => call.name)).toEqual(['createIssued']);
+    });
+
+    it('does not create a second credential when the bind was refused and the person asks again', async () => {
+      const { twin } = await openSuggested(suggesting([CLEAN]));
+      twin.fail(
+        'bind',
+        'atlas',
+        refusal('omniview:validation', 'CREDENTIAL_GRANT_DENIED', 403, 'You did not allow it.'),
+      );
+      fireEvent.click(through());
+      await loaded();
+      const sheet = sheetOf('New issued credential');
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Create and bind' }));
+      await flush();
+      expect(
+        within(sheet).getByText('A credential was created. It is not bound to this slot.'),
+      ).toBeInTheDocument();
+      twin.fail('bind', 'atlas', undefined);
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Bind' }));
+      await flush();
+      expect(changes(twin).map((call) => call.name)).toEqual(['createIssued', 'bind', 'bind']);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('creates nothing for a slot that was bound meanwhile', async () => {
+      const { twin } = await openSuggested(suggesting([CLEAN]));
+      fireEvent.click(through());
+      await loaded();
+      const sheet = sheetOf('New issued credential');
+      // The host's world changed and this window was told nothing: no event, no read.
+      twin.set({
+        bindings: {
+          ...twin.world().bindings,
+          atlas: [...(twin.world().bindings.atlas ?? []), bound('review', 'deploy', 'cr-ci-token')],
+        },
+      });
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Create and bind' }));
+      await flush();
+      expect(within(sheet).getByText('Changed meanwhile. Now: ci-token.')).toBeInTheDocument();
+      expect(changes(twin)).toEqual([]);
+    });
+  });
+
+  const credentialBox = (sheet: HTMLElement): HTMLSelectElement =>
+    within(sheet).getByRole<HTMLSelectElement>('combobox', { name: /^Credential/ });
+
+  it("opens on the credentials, goes between the two sides with the header's commands, and reads what each plugin declares once, whichever side is shown", async () => {
     const { twin } = await drawn();
     expect(screen.queryByRole('region', { name: 'Connections' })).toBeNull();
-    expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas', 'borealis', 'delta-vault']);
+    expect(
+      twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin),
+    ).toEqual(['atlas', 'borealis', 'delta-vault']);
     press('Connections');
     await flush();
     expect(slotsTable()).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Credentials' })).toBeNull();
-    expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas', 'borealis', 'delta-vault']);
+    expect(
+      twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin),
+    ).toEqual(['atlas', 'borealis', 'delta-vault']);
     press('Credentials');
     expect(tableOf()).toBeInTheDocument();
     expect(labels()).toHaveLength(16);
   });
 
-  it('is taken back to the credentials by the page\'s own entry, the rail\'s key or the palette\'s command, which tell the page through the tab\'s memory since the tab does not move: what the list keeps there stays', async () => {
+  it("is taken back to the credentials by the page's own entry, the rail's key or the palette's command, which tell the page through the tab's memory since the tab does not move: what the list keeps there stays", async () => {
     const { page } = await openSlots();
     expect(slotsTable()).toBeInTheDocument();
     const memory = pageMemoryOf(tabs, 't1', () => true);
@@ -2751,7 +4671,7 @@ describe('the slots of each connection', () => {
     expect(tableOf()).toBeInTheDocument();
   });
 
-  it('lists every slot of every connection by name, what is bound to it and nothing for what is not, and draws no connection\'s key anywhere', async () => {
+  it("lists every slot of every connection by name, what is bound to it and nothing for what is not, and draws no connection's key anywhere", async () => {
     await openSlots();
     expect(slotRows()).toEqual([
       'Main registry, slot login',
@@ -2769,15 +4689,25 @@ describe('the slots of each connection', () => {
     expect(within(slotRow('Production, slot api')).getByText('ci-token')).toBeInTheDocument();
     expect(within(slotRow('Production, slot api')).getByText('Ready')).toBeInTheDocument();
     expect(within(slotRow('Review apps, slot deploy')).getByText('Not bound')).toBeInTheDocument();
-    expect(within(slotRow('Unlisted connection, slot api')).getByText('Missing')).toBeInTheDocument();
+    expect(
+      within(slotRow('Unlisted connection, slot api')).getByText('Missing'),
+    ).toBeInTheDocument();
     expect(document.body.innerHTML).not.toMatch(/(production|staging|review|sandbox|legacy)/);
   });
 
   it('finds the slots nothing is bound to by the search', async () => {
     await openSlots();
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search Connections' }), { target: { value: 'not bound' } });
-    fireEvent.keyDown(screen.getByRole('searchbox', { name: 'Search Connections' }), { key: 'Enter' });
-    expect(slotRows()).toEqual(['Review apps, slot deploy', 'Sandbox, slot deploy', 'Staging, slot deploy']);
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search Connections' }), {
+      target: { value: 'not bound' },
+    });
+    fireEvent.keyDown(screen.getByRole('searchbox', { name: 'Search Connections' }), {
+      key: 'Enter',
+    });
+    expect(slotRows()).toEqual([
+      'Review apps, slot deploy',
+      'Sandbox, slot deploy',
+      'Staging, slot deploy',
+    ]);
   });
 
   it('binds a slot nothing is bound to from its detail: Choose offers what the slot takes, the host is asked once, and the main area says it is bound until Done', async () => {
@@ -2787,14 +4717,28 @@ describe('the slots of each connection', () => {
     await flush();
     const sheet = sheetOf('Bind credential');
     expect(within(sheet).getAllByText('Review apps').length).toBeGreaterThan(0);
-    const offered = within(credentialBox(sheet)).getAllByRole<HTMLOptionElement>('option').filter((option) => option.value !== '').map((option) => option.textContent);
+    const offered = within(credentialBox(sheet))
+      .getAllByRole<HTMLOptionElement>('option')
+      .filter((option) => option.value !== '')
+      .map((option) => option.textContent);
     expect(offered).toContain('ci-token');
     expect(offered).not.toContain('dev-login');
-    expect(within(sheet).getByRole('button', { name: 'Bind' })).toHaveAttribute('aria-disabled', 'true');
+    expect(within(sheet).getByRole('button', { name: 'Bind' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     fireEvent.change(credentialBox(sheet), { target: { value: 'cr-ci-token' } });
     fireEvent.click(within(sheet).getByRole('button', { name: 'Bind' }));
     await flush();
-    expect(asked(twin, 'bind')).toMatchObject([{ plugin: 'atlas', connection: 'review', slot: 'deploy', credential: 'cr-ci-token', apply: 'next-start' }]);
+    expect(asked(twin, 'bind')).toMatchObject([
+      {
+        plugin: 'atlas',
+        connection: 'review',
+        slot: 'deploy',
+        credential: 'cr-ci-token',
+        apply: 'next-start',
+      },
+    ]);
     expect(told(notices)).toEqual(['success Bound: The connection uses it from its next start.']);
     expect(slotsTable()).toBeInTheDocument();
     expect(within(slotRow('Review apps, slot deploy')).getByText('ci-token')).toBeInTheDocument();
@@ -2810,7 +4754,9 @@ describe('the slots of each connection', () => {
     fireEvent.change(credentialBox(change), { target: { value: 'cr-dev-login' } });
     fireEvent.click(within(change).getByRole('button', { name: 'Bind' }));
     await flush();
-    expect(asked(twin, 'bind')).toMatchObject([{ plugin: 'atlas', connection: 'production', slot: 'api', credential: 'cr-dev-login' }]);
+    expect(asked(twin, 'bind')).toMatchObject([
+      { plugin: 'atlas', connection: 'production', slot: 'api', credential: 'cr-dev-login' },
+    ]);
     press('Show details of Staging, slot api');
     fireEvent.click(within(slotDetail()).getByRole('button', { name: 'Clear' }));
     await flush();
@@ -2818,12 +4764,16 @@ describe('the slots of each connection', () => {
     expect(within(clear).getAllByText('ci-token').length).toBeGreaterThan(0);
     fireEvent.click(within(clear).getByRole('button', { name: 'Clear' }));
     await flush();
-    expect(asked(twin, 'unbind')).toMatchObject([{ plugin: 'atlas', connection: 'staging', slot: 'api', apply: 'next-start' }]);
-    expect(told(notices)).toContain('success Cleared: The connection has none from its next start.');
+    expect(asked(twin, 'unbind')).toMatchObject([
+      { plugin: 'atlas', connection: 'staging', slot: 'api', apply: 'next-start' },
+    ]);
+    expect(told(notices)).toContain(
+      'success Cleared: The connection has none from its next start.',
+    );
     expect(within(slotRow('Staging, slot api')).getByText('Not bound')).toBeInTheDocument();
   });
 
-  it('offers Clear alone for a connection\'s damaged record, which has no slot, and Choose and Clear for a binding of a connection the window does not list', async () => {
+  it("offers Clear alone for a connection's damaged record, which has no slot, and Choose and Clear for a binding of a connection the window does not list", async () => {
     await openSlots();
     press('Show details of Sandbox');
     expect(within(slotDetail()).queryByRole('button', { name: 'Choose\u2026' })).toBeNull();
@@ -2834,18 +4784,29 @@ describe('the slots of each connection', () => {
     expect(slotDetail()).toHaveTextContent('The credential was deleted.');
   });
 
-  it('says why the host refused to start a connection on what is bound, in the slot\'s detail, as the credential\'s detail says it', async () => {
-    const refused = FILLED_CONNECTIONS.map((entry) => (entry.key === 'review' ? connection('atlas', 'review', 'Review apps', 'failed', 'CREDENTIAL_AUDIENCE_MISMATCH') : entry));
+  it("says why the host refused to start a connection on what is bound, in the slot's detail, as the credential's detail says it", async () => {
+    const refused = FILLED_CONNECTIONS.map((entry) =>
+      entry.key === 'review'
+        ? connection('atlas', 'review', 'Review apps', 'failed', 'CREDENTIAL_AUDIENCE_MISMATCH')
+        : entry,
+    );
     await openSlots(filled(NOW), refused);
     press('Show details of Review apps, slot api');
-    expect(within(slotDetail()).getByText('Not valid for this server. Use another credential, or point the connection at the server it was issued for.')).toBeInTheDocument();
+    expect(
+      within(slotDetail()).getByText(
+        'Not valid for this server. Use another credential, or point the connection at the server it was issued for.',
+      ),
+    ).toBeInTheDocument();
     expect(within(slotRow('Review apps, slot api')).getByText('Renewing')).toBeInTheDocument();
   });
 
   it('gives the focus back to Choose\u2026 and to Clear when their sheet is cancelled, though a click does not focus a button on a Mac', async () => {
     await openSlots();
     press('Show details of Production, slot api');
-    for (const [name, title] of [['Choose\u2026', 'Bind credential'], ['Clear', 'Clear credential']] as const) {
+    for (const [name, title] of [
+      ['Choose\u2026', 'Bind credential'],
+      ['Clear', 'Clear credential'],
+    ] as const) {
       const opener = within(slotDetail()).getByRole('button', { name });
       fireEvent.click(opener);
       await flush();
@@ -2856,9 +4817,13 @@ describe('the slots of each connection', () => {
   });
 
   describe('a slot that another window changed while the sheet was open', () => {
-    const movedOf = (sheet: HTMLElement): string | null => sheet.querySelector('[data-cu-part="moved"]')?.textContent ?? null;
+    const movedOf = (sheet: HTMLElement): string | null =>
+      sheet.querySelector('[data-cu-part="moved"]')?.textContent ?? null;
     /** What another window does reaches this one as the host's event: the plugin's bindings are read again after the burst. */
-    const otherWindow = async (timers: ManualClock, change: () => Promise<unknown>): Promise<void> => {
+    const otherWindow = async (
+      timers: ManualClock,
+      change: () => Promise<unknown>,
+    ): Promise<void> => {
       await act(async () => {
         await change();
         timers.fire(COALESCE_MS);
@@ -2866,7 +4831,15 @@ describe('the slots of each connection', () => {
       await flush();
     };
 
-    const open = async (slot: string, control: string, title: string): Promise<{ readonly sheet: HTMLElement; readonly twin: Twin; readonly timers: ManualClock }> => {
+    const open = async (
+      slot: string,
+      control: string,
+      title: string,
+    ): Promise<{
+      readonly sheet: HTMLElement;
+      readonly twin: Twin;
+      readonly timers: ManualClock;
+    }> => {
       const { twin, clock: timers } = await openSlots();
       press(`Show details of ${slot}`);
       fireEvent.click(within(slotDetail()).getByRole('button', { name: control }));
@@ -2874,12 +4847,21 @@ describe('the slots of each connection', () => {
       return { sheet: sheetOf(title), twin, timers };
     };
 
-    it('is said to have changed and is not changed over, for a Change from the slot\'s detail: the sheet opened on ci-token is refused once another window bound the slot to deploy token, nothing is asked of the host, and the list follows', async () => {
-      const { sheet, twin, timers } = await open('Production, slot api', 'Choose\u2026', 'Bind credential');
+    it("is said to have changed and is not changed over, for a Change from the slot's detail: the sheet opened on ci-token is refused once another window bound the slot to deploy token, nothing is asked of the host, and the list follows", async () => {
+      const { sheet, twin, timers } = await open(
+        'Production, slot api',
+        'Choose\u2026',
+        'Bind credential',
+      );
       fireEvent.change(credentialBox(sheet), { target: { value: 'cr-dev-login' } });
       expect(movedOf(sheet)).toBeNull();
-      expect(within(sheet).getByRole('button', { name: 'Bind' })).not.toHaveAttribute('aria-disabled', 'true');
-      await otherWindow(timers, async () => twin.client.bind('atlas', 'production', 'api', 'cr-active', 'next-start'));
+      expect(within(sheet).getByRole('button', { name: 'Bind' })).not.toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
+      await otherWindow(timers, async () =>
+        twin.client.bind('atlas', 'production', 'api', 'cr-active', 'next-start'),
+      );
       expect(movedOf(sheet)).toBe('Changed meanwhile. Now: deploy token.');
       const change = within(sheet).getByRole('button', { name: 'Bind' });
       expect(change).toHaveAttribute('aria-disabled', 'true');
@@ -2894,23 +4876,33 @@ describe('the slots of each connection', () => {
     });
 
     it('is said to have changed for a slot that was bound to nothing when the sheet opened: another window bound it, and the choice is not made over it', async () => {
-      const { sheet, twin, timers } = await open('Review apps, slot deploy', 'Choose\u2026', 'Bind credential');
+      const { sheet, twin, timers } = await open(
+        'Review apps, slot deploy',
+        'Choose\u2026',
+        'Bind credential',
+      );
       fireEvent.change(credentialBox(sheet), { target: { value: 'cr-ci-token' } });
       expect(movedOf(sheet)).toBeNull();
-      await otherWindow(timers, async () => twin.client.bind('atlas', 'review', 'deploy', 'cr-active', 'next-start'));
+      await otherWindow(timers, async () =>
+        twin.client.bind('atlas', 'review', 'deploy', 'cr-active', 'next-start'),
+      );
       expect(movedOf(sheet)).toBe('Changed meanwhile. Now: deploy token.');
       const bind = within(sheet).getByRole('button', { name: 'Bind' });
       expect(bind).toHaveAttribute('aria-disabled', 'true');
       fireEvent.click(bind);
       await flush();
       expect(asked(twin, 'bind')).toHaveLength(1);
-      expect(asked(twin, 'bind')).toMatchObject([{ connection: 'review', slot: 'deploy', credential: 'cr-active' }]);
+      expect(asked(twin, 'bind')).toMatchObject([
+        { connection: 'review', slot: 'deploy', credential: 'cr-active' },
+      ]);
     });
 
-    it('is refused with nothing is bound now when the other window cleared the slot, for a Clear from the slot\'s detail', async () => {
+    it("is refused with nothing is bound now when the other window cleared the slot, for a Clear from the slot's detail", async () => {
       const { sheet, twin, timers } = await open('Staging, slot api', 'Clear', 'Clear credential');
       expect(movedOf(sheet)).toBeNull();
-      await otherWindow(timers, async () => twin.client.unbind('atlas', 'staging', 'api', 'next-start'));
+      await otherWindow(timers, async () =>
+        twin.client.unbind('atlas', 'staging', 'api', 'next-start'),
+      );
       expect(movedOf(sheet)).toBe('Changed meanwhile. Nothing is bound now.');
       const clear = within(sheet).getByRole('button', { name: 'Clear' });
       expect(clear).toHaveAttribute('aria-disabled', 'true');
@@ -2922,7 +4914,24 @@ describe('the slots of each connection', () => {
     it('is caught as the person confirms when this window has not heard of the change yet: the host is asked what the slot holds, nothing is changed, and the sheet stays open and says what it holds', async () => {
       const { sheet, twin } = await open('Staging, slot api', 'Clear', 'Clear credential');
       // The host's world changed and this window was told nothing: no event, no read.
-      twin.set({ bindings: { ...twin.world().bindings, atlas: [...(twin.world().bindings.atlas ?? []).filter((entry) => !(entry.connection === 'staging' && entry.slot === 'api')), { connection: 'staging', slot: 'api', credential: 'cr-dev-login', exists: true, status: 'ready', damaged: false }] } });
+      twin.set({
+        bindings: {
+          ...twin.world().bindings,
+          atlas: [
+            ...(twin.world().bindings.atlas ?? []).filter(
+              (entry) => !(entry.connection === 'staging' && entry.slot === 'api'),
+            ),
+            {
+              connection: 'staging',
+              slot: 'api',
+              credential: 'cr-dev-login',
+              exists: true,
+              status: 'ready',
+              damaged: false,
+            },
+          ],
+        },
+      });
       expect(movedOf(sheet)).toBeNull();
       fireEvent.click(within(sheet).getByRole('button', { name: 'Clear' }));
       await flush();
@@ -2935,13 +4944,19 @@ describe('the slots of each connection', () => {
 });
 
 describe('making an issued credential, and asking an issuer again', () => {
-  const issuedSheet = (): HTMLElement => screen.getByRole('dialog', { name: 'New issued credential' });
-  const asked = (twin: Twin, name: 'createIssued' | 'resetRecipe' | 'candidates') => twin.calls.filter((call) => call.name === name);
-  const boxOf = (sheet: HTMLElement, name: RegExp): HTMLSelectElement => within(sheet).getByRole<HTMLSelectElement>('combobox', { name });
-  const fieldOf = (sheet: HTMLElement, name: RegExp): HTMLElement => within(sheet).getByRole('textbox', { name });
+  const issuedSheet = (): HTMLElement =>
+    screen.getByRole('dialog', { name: 'New issued credential' });
+  const asked = (twin: Twin, name: 'createIssued' | 'resetRecipe' | 'candidates') =>
+    twin.calls.filter((call) => call.name === name);
+  const boxOf = (sheet: HTMLElement, name: RegExp): HTMLSelectElement =>
+    within(sheet).getByRole<HTMLSelectElement>('combobox', { name });
+  const fieldOf = (sheet: HTMLElement, name: RegExp): HTMLElement =>
+    within(sheet).getByRole('textbox', { name });
   const choose = (sheet: HTMLElement, name: RegExp, option: RegExp | string): void => {
     const box = boxOf(sheet, name);
-    fireEvent.change(box, { target: { value: within(box).getByRole<HTMLOptionElement>('option', { name: option }).value } });
+    fireEvent.change(box, {
+      target: { value: within(box).getByRole<HTMLOptionElement>('option', { name: option }).value },
+    });
   };
 
   const openIssued = async (): Promise<HTMLElement> => {
@@ -2950,7 +4965,8 @@ describe('making an issued credential, and asking an issuer again', () => {
     return issuedSheet();
   };
 
-  const candidates = (sheet: HTMLElement): HTMLElement => within(sheet).getByRole('list', { name: 'Candidates' });
+  const candidates = (sheet: HTMLElement): HTMLElement =>
+    within(sheet).getByRole('list', { name: 'Candidates' });
 
   /** The sheet filled in as a person would for the issuer that makes a bearer token from a login. */
   const fill = async (sheet: HTMLElement): Promise<void> => {
@@ -2967,20 +4983,37 @@ describe('making an issued credential, and asking an issuer again', () => {
     await drawn();
     const sheet = await openIssued();
     const issuer = boxOf(sheet, /^Issuer/);
-    const options = within(issuer).getAllByRole<HTMLOptionElement>('option').filter((option) => option.value !== '');
+    const options = within(issuer)
+      .getAllByRole<HTMLOptionElement>('option')
+      .filter((option) => option.value !== '');
     expect(options.map((option) => option.textContent)).toEqual([
       'Delta Vault \u00b7 tokens \u00b7 Bearer token',
       'Delta Vault \u00b7 certs \u00b7 X.509 certificate',
       'Delta Vault \u00b7 sso \u00b7 Bearer token (may ask you to sign in)',
-      'Delta Vault \u00b7 burst \u00b7 Bearer token (revokes what it makes, in a way Omniview can\'t use yet)',
+      "Delta Vault \u00b7 burst \u00b7 Bearer token (revokes what it makes, in a way Omniview can't use yet)",
     ]);
     expect(options.map((option) => option.disabled)).toEqual([false, false, true, true]);
-    expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAttribute('aria-disabled', 'true');
-    expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Choose an issuer.');
+    expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription(
+      'Choose an issuer.',
+    );
   });
 
   it('shows a required setting that has choices and no placeholder as not chosen, so that the choice a person sees first is one that was chosen', async () => {
-    const regional: WireIssuer = { plugin: 'delta-vault', issuer: 'tokens', produces: 'core.bearer/v1', serving: true, reason: '', parameters: [{ name: 'region', required: true, format: '', choices: [{ value: 'eu', label: 'Europe' }] }], inputs: [] };
+    const regional: WireIssuer = {
+      plugin: 'delta-vault',
+      issuer: 'tokens',
+      produces: 'core.bearer/v1',
+      serving: true,
+      reason: '',
+      parameters: [
+        { name: 'region', required: true, format: '', choices: [{ value: 'eu', label: 'Europe' }] },
+      ],
+      inputs: [],
+    };
     await drawn({ ...filled(NOW), issuers: [regional] });
     const sheet = await openIssued();
     choose(sheet, /^Issuer/, /\u00b7 tokens \u00b7/);
@@ -2996,15 +5029,22 @@ describe('making an issued credential, and asking an issuer again', () => {
     const { twin } = await drawn(filled(NOW), FILLED_CONNECTIONS, undefined, true, (own) => {
       own.fail('declarations', 'atlas', new Error('not loaded'));
     });
-    const declarations = (): number => twin.calls.filter((call) => call.name === 'declarations' && call.plugin === 'atlas').length;
+    const declarations = (): number =>
+      twin.calls.filter((call) => call.name === 'declarations' && call.plugin === 'atlas').length;
     expect(declarations()).toBe(1);
     twin.fail('declarations', 'atlas', undefined);
     const sheet = await openIssued();
     expect(declarations()).toBe(2);
     choose(sheet, /^Issuer/, /\u00b7 tokens \u00b7/);
     await flush();
-    const plugins = within(boxOf(sheet, /^For plugin/)).getAllByRole<HTMLOptionElement>('option').filter((option) => option.value !== '');
-    expect(plugins.map((option) => [option.textContent, option.disabled])).toEqual([['Atlas Deploy', false], ['Borealis Registry', true], ['Delta Vault', true]]);
+    const plugins = within(boxOf(sheet, /^For plugin/))
+      .getAllByRole<HTMLOptionElement>('option')
+      .filter((option) => option.value !== '');
+    expect(plugins.map((option) => [option.textContent, option.disabled])).toEqual([
+      ['Atlas Deploy', false],
+      ['Borealis Registry', true],
+      ['Delta Vault', true],
+    ]);
   });
 
   it('asks the issuer for its candidates when it is chosen and lists them in the order a person reads them, with where each comes from, its tier and what it claims, and offers only the plugins that have a slot that takes what the issuer makes', async () => {
@@ -3013,14 +5053,22 @@ describe('making an issued credential, and asking an issuer again', () => {
     choose(sheet, /^Issuer/, /\u00b7 tokens \u00b7/);
     await flush();
     expect(asked(twin, 'candidates')).toMatchObject([{ plugin: 'delta-vault', issuer: 'tokens' }]);
-    const rows = within(candidates(sheet)).getAllByRole('listitem').map((item) => item.textContent);
+    const rows = within(candidates(sheet))
+      .getAllByRole('listitem')
+      .map((item) => item.textContent);
     expect(rows).toEqual([
       'Read-only auditorVault role auditor \u00b7 level 1 of vault \u00b7 audience: https://audit.example \u00b7 region: eu',
       'Deploy robotVault role deploy-robot \u00b7 level 3 of vault \u00b7 audience: https://deploy.example',
       'Ad hoc tokenTyped by an operator',
     ]);
-    const plugins = within(boxOf(sheet, /^For plugin/)).getAllByRole<HTMLOptionElement>('option').filter((option) => option.value !== '');
-    expect(plugins.map((option) => [option.textContent, option.disabled])).toEqual([['Atlas Deploy', false], ['Borealis Registry', true], ['Delta Vault', true]]);
+    const plugins = within(boxOf(sheet, /^For plugin/))
+      .getAllByRole<HTMLOptionElement>('option')
+      .filter((option) => option.value !== '');
+    expect(plugins.map((option) => [option.textContent, option.disabled])).toEqual([
+      ['Atlas Deploy', false],
+      ['Borealis Registry', true],
+      ['Delta Vault', true],
+    ]);
     expect(boxOf(sheet, /^For plugin/).value).toBe('atlas');
   });
 
@@ -3028,14 +5076,31 @@ describe('making an issued credential, and asking an issuer again', () => {
     const { twin, notices } = await drawn();
     const sheet = await openIssued();
     await fill(sheet);
-    expect(within(sheet).getByRole('button', { name: 'Create' })).not.toHaveAttribute('aria-disabled', 'true');
+    expect(within(sheet).getByRole('button', { name: 'Create' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
     await flush();
-    expect(asked(twin, 'createIssued')).toMatchObject([{ plugin: 'atlas', issuer: 'tokens', candidate: 'renewable', label: 'ci robot', seconds: 900, parameters: { audience: 'https://deploy.example' }, inputs: { login: 'cr-vault-login' } }]);
+    expect(asked(twin, 'createIssued')).toMatchObject([
+      {
+        plugin: 'atlas',
+        issuer: 'tokens',
+        candidate: 'renewable',
+        label: 'ci robot',
+        seconds: 900,
+        parameters: { audience: 'https://deploy.example' },
+        inputs: { login: 'cr-vault-login' },
+      },
+    ]);
     expect(Object.keys(asked(twin, 'createIssued')[0]?.parameters ?? {})).toEqual(['audience']);
     expect(screen.queryByRole('dialog', { name: 'New issued credential' })).toBeNull();
-    expect(told(notices)).toEqual(['success Created: Nothing is issued yet. The issuer is asked at a connection\'s start.']);
-    expect(within(detailOf()).getByRole('heading', { level: 2, name: 'ci robot' })).toBeInTheDocument();
+    expect(told(notices)).toEqual([
+      "success Created: Nothing is issued yet. The issuer is asked at a connection's start.",
+    ]);
+    expect(
+      within(detailOf()).getByRole('heading', { level: 2, name: 'ci robot' }),
+    ).toBeInTheDocument();
     expect(within(detailOf()).getByRole('button', { name: 'Bind' })).toBeInTheDocument();
     expect(labels()).toContain('ci robot');
   });
@@ -3058,39 +5123,56 @@ describe('making an issued credential, and asking an issuer again', () => {
     const sheet = await openIssued();
     await fill(sheet);
     for (const text of ['\u00a0', '\u2003', '\u3000', '\ue000']) {
-      fireEvent.change(fieldOf(sheet, /^audience/), { target: { value: `https://deploy.example/a${text}b` } });
+      fireEvent.change(fieldOf(sheet, /^audience/), {
+        target: { value: `https://deploy.example/a${text}b` },
+      });
       fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
       await flush();
-      expect(within(sheet).getByText('Not valid. Use plain text and ordinary spaces.')).toBeInTheDocument();
+      expect(
+        within(sheet).getByText('Not valid. Use plain text and ordinary spaces.'),
+      ).toBeInTheDocument();
       expect(asked(twin, 'createIssued')).toEqual([]);
     }
 
-    fireEvent.change(fieldOf(sheet, /^audience/), { target: { value: 'https://deploy.example/a b' } });
+    fireEvent.change(fieldOf(sheet, /^audience/), {
+      target: { value: 'https://deploy.example/a b' },
+    });
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
     await flush();
-    expect(asked(twin, 'createIssued')).toMatchObject([{ parameters: { audience: 'https://deploy.example/a b' } }]);
+    expect(asked(twin, 'createIssued')).toMatchObject([
+      { parameters: { audience: 'https://deploy.example/a b' } },
+    ]);
   });
 
   it('sends a setting exactly as it was typed, spaces and all, since the host does not trim, and trims only the name, as the entry form does', async () => {
     const { twin } = await drawn();
     const sheet = await openIssued();
     await fill(sheet);
-    fireEvent.change(fieldOf(sheet, /^audience/), { target: { value: ' https://deploy.example ' } });
+    fireEvent.change(fieldOf(sheet, /^audience/), {
+      target: { value: ' https://deploy.example ' },
+    });
     fireEvent.change(fieldOf(sheet, /^scope/), { target: { value: '  ' } });
     fireEvent.change(fieldOf(sheet, /^Name/), { target: { value: '  ci robot  ' } });
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
     await flush();
-    expect(asked(twin, 'createIssued')).toMatchObject([{ label: 'ci robot', parameters: { audience: ' https://deploy.example ', scope: '  ' } }]);
+    expect(asked(twin, 'createIssued')).toMatchObject([
+      { label: 'ci robot', parameters: { audience: ' https://deploy.example ', scope: '  ' } },
+    ]);
   });
 
-  it('draws the issuer\'s own settings and the credentials it reads from what it declares, and drops what was typed for one issuer when another is chosen', async () => {
+  it("draws the issuer's own settings and the credentials it reads from what it declares, and drops what was typed for one issuer when another is chosen", async () => {
     await drawn();
     const sheet = await openIssued();
     choose(sheet, /^Issuer/, /\u00b7 tokens \u00b7/);
     await flush();
     expect(fieldOf(sheet, /^audience/)).toBeInTheDocument();
     expect(fieldOf(sheet, /^scope/)).toBeInTheDocument();
-    expect(within(boxOf(sheet, /^login/)).getAllByRole<HTMLOptionElement>('option').filter((option) => option.value !== '').map((option) => option.textContent)).toEqual(['vault login \u00b7 Needs attention']);
+    expect(
+      within(boxOf(sheet, /^login/))
+        .getAllByRole<HTMLOptionElement>('option')
+        .filter((option) => option.value !== '')
+        .map((option) => option.textContent),
+    ).toEqual(['vault login \u00b7 Needs attention']);
     fireEvent.change(fieldOf(sheet, /^audience/), { target: { value: 'typed for tokens' } });
     choose(sheet, /^Issuer/, /\u00b7 certs \u00b7/);
     await flush();
@@ -3101,15 +5183,27 @@ describe('making an issued credential, and asking an issuer again', () => {
     expect(fieldOf(sheet, /^audience/)).toHaveValue('');
   });
 
-  it('says a failure of the issuer in the host\'s own words, offers to ask again, and asks the issuer again when the person does', async () => {
+  it("says a failure of the issuer in the host's own words, offers to ask again, and asks the issuer again when the person does", async () => {
     const { twin } = await drawn();
-    twin.fail('candidates', 'delta-vault', refusal('omniview:credential/issuer', 'CREDENTIAL_ISSUER_FAILED', 502, 'The issuer did not answer. Try again.'));
+    twin.fail(
+      'candidates',
+      'delta-vault',
+      refusal(
+        'omniview:credential/issuer',
+        'CREDENTIAL_ISSUER_FAILED',
+        502,
+        'The issuer did not answer. Try again.',
+      ),
+    );
     const sheet = await openIssued();
     choose(sheet, /^Issuer/, /\u00b7 tokens \u00b7/);
     await flush();
     expect(within(sheet).getByText('The issuer did not answer. Try again.')).toBeInTheDocument();
     expect(within(sheet).queryByRole('list', { name: 'Candidates' })).toBeNull();
-    expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAttribute('aria-disabled', 'true');
+    expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     twin.fail('candidates', 'delta-vault', undefined);
     fireEvent.click(within(sheet).getByRole('button', { name: 'Try again' }));
     await flush();
@@ -3118,15 +5212,28 @@ describe('making an issued credential, and asking an issuer again', () => {
     expect(within(sheet).queryByText('The issuer did not answer. Try again.')).toBeNull();
   });
 
-  it('says the host\'s refusal in the sheet, which stays open with what was typed', async () => {
+  it("says the host's refusal in the sheet, which stays open with what was typed", async () => {
     const { twin } = await drawn();
-    twin.fail('createIssued', 'atlas', refusal('omniview:validation', 'CREDENTIAL_ISSUER_PARAMETER_INVALID', 422, 'The value of "audience" must be 1 to 2048 bytes of printable text on one line. Enter another value.'));
+    twin.fail(
+      'createIssued',
+      'atlas',
+      refusal(
+        'omniview:validation',
+        'CREDENTIAL_ISSUER_PARAMETER_INVALID',
+        422,
+        'The value of "audience" must be 1 to 2048 bytes of printable text on one line. Enter another value.',
+      ),
+    );
     const sheet = await openIssued();
     await fill(sheet);
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
     await flush();
     expect(issuedSheet()).toBe(sheet);
-    expect(within(sheet).getByText('The value of "audience" must be 1 to 2048 bytes of printable text on one line. Enter another value.')).toBeInTheDocument();
+    expect(
+      within(sheet).getByText(
+        'The value of "audience" must be 1 to 2048 bytes of printable text on one line. Enter another value.',
+      ),
+    ).toBeInTheDocument();
     expect(fieldOf(sheet, /^audience/)).toHaveValue('https://deploy.example');
     expect(fieldOf(sheet, /^Name/)).toHaveValue('ci robot');
     expect(panelOf()).toBeNull();
@@ -3149,7 +5256,9 @@ describe('making an issued credential, and asking an issuer again', () => {
   });
 
   it('offers Ask again for an issued credential the host stopped asking the issuer for, and for no other, and says what the host answered', async () => {
-    const { twin, notices } = await drawn(withLease(filled(NOW), 'atlas', 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA', { failure: 'refused' }));
+    const { twin, notices } = await drawn(
+      withLease(filled(NOW), 'atlas', 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA', { failure: 'refused' }),
+    );
     for (const name of ['deploy token', 'nightly job', 'ci-token']) {
       press(`Show details of ${name}`);
       expect(within(detailOf()).queryByRole('button', { name: 'Ask again' })).toBeNull();
@@ -3158,23 +5267,41 @@ describe('making an issued credential, and asking an issuer again', () => {
     press('Show details of release token');
     fireEvent.click(within(detailOf()).getByRole('button', { name: 'Ask again' }));
     await flush();
-    expect(asked(twin, 'resetRecipe')).toMatchObject([{ plugin: 'atlas', id: 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA' }]);
+    expect(asked(twin, 'resetRecipe')).toMatchObject([
+      { plugin: 'atlas', id: 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA' },
+    ]);
     expect(told(notices)).toEqual(['info Asking again: The issuer is asked for a lease again.']);
-    expect(within(detailOf()).getByRole('heading', { level: 2, name: 'release token' })).toBeInTheDocument();
+    expect(
+      within(detailOf()).getByRole('heading', { level: 2, name: 'release token' }),
+    ).toBeInTheDocument();
   });
 
-  it('says the host\'s refusal of Ask again in the detail, under the actions where it was pressed, and in a toast as well, until the person asks again', async () => {
-    const { twin, notices } = await drawn(withLease(filled(NOW), 'atlas', 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA', { failure: 'refused' }));
-    twin.fail('resetRecipe', 'atlas', refusal('omniview:resource/not-found', 'CREDENTIAL_NOT_FOUND', 404, 'The credential was not found.'));
+  it("says the host's refusal of Ask again in the detail, under the actions where it was pressed, and in a toast as well, until the person asks again", async () => {
+    const { twin, notices } = await drawn(
+      withLease(filled(NOW), 'atlas', 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA', { failure: 'refused' }),
+    );
+    twin.fail(
+      'resetRecipe',
+      'atlas',
+      refusal(
+        'omniview:resource/not-found',
+        'CREDENTIAL_NOT_FOUND',
+        404,
+        'The credential was not found.',
+      ),
+    );
     const said = () => detailOf().querySelector<HTMLElement>('[data-cu-part="ask-refused"]');
     press('Show details of release token');
     expect(said()).toBeNull();
     fireEvent.click(within(detailOf()).getByRole('button', { name: 'Ask again' }));
     await flush();
-    expect(said()?.textContent).toContain('Couldn\'t ask again');
+    expect(said()?.textContent).toContain("Couldn't ask again");
     expect(said()?.textContent).toContain('The credential was not found.');
-    expect(said()?.compareDocumentPosition(within(detailOf()).getByText('Plugin', { selector: 'dt' })) ?? 0).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(told(notices)).toEqual(['error Couldn\'t ask again: The credential was not found.']);
+    expect(
+      said()?.compareDocumentPosition(within(detailOf()).getByText('Plugin', { selector: 'dt' })) ??
+        0,
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(told(notices)).toEqual(["error Couldn't ask again: The credential was not found."]);
     // Asked again, and the host answers: the line of the refusal is put away.
     twin.fail('resetRecipe', 'atlas', undefined);
     fireEvent.click(within(detailOf()).getByRole('button', { name: 'Ask again' }));
@@ -3184,8 +5311,19 @@ describe('making an issued credential, and asking an issuer again', () => {
   });
 
   it('puts the line of a refused Ask again away when the lease moved, which made it stale, and says it for no other credential', async () => {
-    const { twin, clock: timers } = await drawn(withLease(filled(NOW), 'atlas', 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA', { failure: 'refused' }));
-    twin.fail('resetRecipe', 'atlas', refusal('omniview:resource/not-found', 'CREDENTIAL_NOT_FOUND', 404, 'The credential was not found.'));
+    const { twin, clock: timers } = await drawn(
+      withLease(filled(NOW), 'atlas', 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA', { failure: 'refused' }),
+    );
+    twin.fail(
+      'resetRecipe',
+      'atlas',
+      refusal(
+        'omniview:resource/not-found',
+        'CREDENTIAL_NOT_FOUND',
+        404,
+        'The credential was not found.',
+      ),
+    );
     const said = () => detailOf().querySelector<HTMLElement>('[data-cu-part="ask-refused"]');
     press('Show details of release token');
     fireEvent.click(within(detailOf()).getByRole('button', { name: 'Ask again' }));
@@ -3195,7 +5333,9 @@ describe('making an issued credential, and asking an issuer again', () => {
     expect(said()).toBeNull();
     press('Show details of release token');
     expect(said()).not.toBeNull();
-    twin.set(withLease(twin.world(), 'atlas', 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA', { failure: 'rejected' }));
+    twin.set(
+      withLease(twin.world(), 'atlas', 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA', { failure: 'rejected' }),
+    );
     await act(async () => {
       twin.emit({ kind: 'lease', plugin: 'atlas', credential: 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA' });
       timers.fire(COALESCE_MS);
@@ -3229,10 +5369,15 @@ describe('making an issued credential, and asking an issuer again', () => {
 describe('the leases of the issuers that revoke', () => {
   const MINUTE = 60_000;
   const at = (minutes: number): number => NOW + minutes * MINUTE;
-  const squash = (element: Element | null | undefined): string => (element?.textContent ?? '').replace(/\s+/g, ' ').trim();
-  const cardOf = (): HTMLElement | null => detailOf().querySelector<HTMLElement>('[data-cu-part="revocation"]');
-  const blocksOf = (card: HTMLElement): HTMLElement[] => [...card.querySelectorAll<HTMLElement>('[data-cu-part="lease-line"]')];
-  const noticeOf = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-cu-part="revocation-notice"]');
+  const squash = (element: Element | null | undefined): string =>
+    (element?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const cardOf = (): HTMLElement | null =>
+    detailOf().querySelector<HTMLElement>('[data-cu-part="revocation"]');
+  const blocksOf = (card: HTMLElement): HTMLElement[] => [
+    ...card.querySelectorAll<HTMLElement>('[data-cu-part="lease-line"]'),
+  ];
+  const noticeOf = (): HTMLElement | null =>
+    document.querySelector<HTMLElement>('[data-cu-part="revocation-notice"]');
   const sheetOf = (): HTMLElement => screen.getByRole('dialog', { name: 'Not revoked yet' });
   const show = (name: string): void => {
     press(`Show details of ${name}`);
@@ -3242,12 +5387,21 @@ describe('the leases of the issuers that revoke', () => {
     it('draw, under its lease, the leases it made, newest first: the latest four in full, and the rest by their words', async () => {
       await drawn(revoking(NOW));
       show('deploy token');
-      expect(within(detailOf()).getByRole('heading', { level: 3, name: 'Revocation' })).toBeInTheDocument();
+      expect(
+        within(detailOf()).getByRole('heading', { level: 3, name: 'Revocation' }),
+      ).toBeInTheDocument();
       const blocks = blocksOf(cardOf()!);
-      expect(blocks.map((block) => block.dataset.cuLease)).toEqual(['serving', 'owed', 'revoked', 'revoked']);
-      expect(squash(cardOf()!.querySelector('[data-cu-part="revocation-earlier"]'))).toBe('Earlier: 2 revoked, 1 ended by itself.');
+      expect(blocks.map((block) => block.dataset.cuLease)).toEqual([
+        'serving',
+        'owed',
+        'revoked',
+        'revoked',
+      ]);
+      expect(squash(cardOf()!.querySelector('[data-cu-part="revocation-earlier"]'))).toBe(
+        'Earlier: 2 revoked, 1 ended by itself.',
+      );
       expect(squash(blocks[0])).toContain('In use');
-      expect(squash(blocks[0])).toContain(stampOf(at(47)));
+      expect(squash(blocks[0])).toContain(localOf(at(47)));
       expect(squash(blocks[2])).toContain('Revoked');
       expect(squash(blocks[2])).not.toContain('Valid until');
     });
@@ -3259,11 +5413,19 @@ describe('the leases of the issuers that revoke', () => {
       const text = squash(owed);
       expect(owed.querySelector('[data-ov-icon-motion]')).toBeNull();
       expect(text).toContain('Revocation pending');
-      expect(within(owed).getByText('Ended').nextElementSibling).toHaveTextContent(`6m ago ${stampOf(at(-6))}A newer one took over.`);
-      expect(within(owed).getByText('Next try').nextElementSibling).toHaveTextContent(`in 2m ${stampOf(at(2))}`);
-      expect(within(owed).getByText('Valid until').nextElementSibling).toHaveTextContent(`in 54m ${stampOf(at(54))}`);
+      expect(within(owed).getByText('Ended').nextElementSibling).toHaveTextContent(
+        `6m ago ${localOf(at(-6))}A newer one took over.`,
+      );
+      expect(within(owed).getByText('Next try').nextElementSibling).toHaveTextContent(
+        `in 2m ${localOf(at(2))}`,
+      );
+      expect(within(owed).getByText('Valid until').nextElementSibling).toHaveTextContent(
+        `in 54m ${localOf(at(54))}`,
+      );
       expect(within(owed).getByText('Tries').nextElementSibling).toHaveTextContent('3 tries');
-      expect(within(owed).getByText('Why').nextElementSibling).toHaveTextContent('The issuer can\'t be reached. Omniview tries again.');
+      expect(within(owed).getByText('Why').nextElementSibling).toHaveTextContent(
+        "The issuer can't be reached. Omniview tries again.",
+      );
     });
 
     it('say of a revocation that is not known where the lease stays valid until, and never draw it as settled', async () => {
@@ -3272,8 +5434,10 @@ describe('the leases of the issuers that revoke', () => {
       const [unknown] = blocksOf(cardOf()!);
       expect(unknown?.dataset.cuLease).toBe('unknown');
       expect(squash(unknown)).toContain('Revocation unknown');
-      expect(within(unknown).getByText('Valid until').nextElementSibling).toHaveTextContent(`in 1h ${stampOf(at(95))}`);
-      expect(squash(unknown)).toContain('The issuer can\'t end this kind of lease.');
+      expect(within(unknown).getByText('Valid until').nextElementSibling).toHaveTextContent(
+        `in 1h ${localOf(at(95))}`,
+      );
+      expect(squash(unknown)).toContain("The issuer can't end this kind of lease.");
       expect(squash(unknown)).not.toContain('Revoked');
       expect(unknown?.querySelector('[data-ov-role="healthy"]')).toBeNull();
       expect(unknown?.querySelector('[data-ov-role="info"]')).not.toBeNull();
@@ -3285,13 +5449,15 @@ describe('the leases of the issuers that revoke', () => {
       const [failed] = blocksOf(cardOf()!);
       expect(squash(failed)).toContain('Revocation failed');
       expect(squash(failed)).toContain('The issuer refused to revoke it.');
-      expect(squash(failed)).toContain(stampOf(at(30)));
+      expect(squash(failed)).toContain(localOf(at(30)));
       expect(squash(failed)).toContain('You deleted the credential.');
       show('release token');
       const [unreadable] = blocksOf(cardOf()!);
       expect(squash(unreadable)).toContain('Unreadable');
       expect(squash(unreadable)).not.toContain('Revocation failed');
-      expect(squash(unreadable)).toContain('This version of Omniview can\'t read what it kept to revoke it by, so it can\'t try.');
+      expect(squash(unreadable)).toContain(
+        "This version of Omniview can't read what it kept to revoke it by, so it can't try.",
+      );
     });
 
     it('say of a lease that ended by itself that there was nothing to revoke', async () => {
@@ -3303,7 +5469,7 @@ describe('the leases of the issuers that revoke', () => {
       expect(squash(ended)).not.toContain('Valid until');
     });
 
-    it('are not drawn for a credential that was entered, nor for an issued one that has made none, where the host\'s journal was read', async () => {
+    it("are not drawn for a credential that was entered, nor for an issued one that has made none, where the host's journal was read", async () => {
       await drawn(revoking(NOW));
       show('ci-token');
       expect(cardOf()).toBeNull();
@@ -3312,18 +5478,38 @@ describe('the leases of the issuers that revoke', () => {
       expect(detailOf().querySelector('[data-cu-part="revocation-unread"]')).toBeNull();
     });
 
-    it('say that the host\'s journal could not be read where it could not, and draw nothing that would say there is nothing to revoke', async () => {
-      await drawn(revoking(NOW), FILLED_CONNECTIONS, (page) => page, true, (twin) => {
-        twin.fail('revocations', undefined, new Error('the host failed'));
-      });
+    it("say that the host's journal could not be read where it could not, and draw nothing that would say there is nothing to revoke", async () => {
+      await drawn(
+        revoking(NOW),
+        FILLED_CONNECTIONS,
+        (page) => page,
+        true,
+        (twin) => {
+          twin.fail('revocations', undefined, new Error('the host failed'));
+        },
+      );
       show('deploy token');
       expect(cardOf()).toBeNull();
-      expect(detailOf().querySelector('[data-cu-part="revocation-unread"]')).toHaveTextContent('Revocations couldn\'t be read, so this may be out of date.');
+      expect(detailOf().querySelector('[data-cu-part="revocation-unread"]')).toHaveTextContent(
+        "Revocations couldn't be read, so this may be out of date.",
+      );
       expect(noticeOf()).toBeNull();
     });
 
     it('say a state and a reason of a newer host as unknown, and name no reason it cannot', async () => {
-      const world = { ...revoking(NOW), revocations: [revocation({ id: 'op-new', credentialID: 'cr-active', label: 'deploy token', state: 'paused', reason: 'sulking', ended: new Date(at(-1)).toISOString() })] };
+      const world = {
+        ...revoking(NOW),
+        revocations: [
+          revocation({
+            id: 'op-new',
+            credentialID: 'cr-active',
+            label: 'deploy token',
+            state: 'paused',
+            reason: 'sulking',
+            ended: new Date(at(-1)).toISOString(),
+          }),
+        ],
+      };
       await drawn(world);
       show('deploy token');
       const [odd] = blocksOf(cardOf()!);
@@ -3335,7 +5521,13 @@ describe('the leases of the issuers that revoke', () => {
       const { twin, clock } = await drawn(revoking(NOW));
       show('deploy token');
       expect(blocksOf(cardOf()!)[1]?.dataset.cuLease).toBe('owed');
-      twin.set({ revocations: (twin.world().revocations ?? []).map((entry) => (entry.id === 'op-active-6' ? { ...entry, state: 'revoked', reason: '', settled: new Date(at(1)).toISOString() } : entry)) });
+      twin.set({
+        revocations: (twin.world().revocations ?? []).map((entry) =>
+          entry.id === 'op-active-6'
+            ? { ...entry, state: 'revoked', reason: '', settled: new Date(at(1)).toISOString() }
+            : entry,
+        ),
+      });
       await act(async () => {
         twin.emit({ kind: 'revocation', id: 'op-active-6' });
         clock.fire(COALESCE_MS);
@@ -3349,18 +5541,44 @@ describe('the leases of the issuers that revoke', () => {
     it('says how many leases are not revoked yet and how they stand, as a warning where the host gave up on one', async () => {
       await drawn(revoking(NOW));
       // The title is a sentence of its own: the notice draws the line after it on the same row.
-      expect(noticeOf()).toHaveTextContent('4 leases are not revoked yet. 2 waiting, 2 could not be revoked.');
+      expect(noticeOf()).toHaveTextContent(
+        '4 leases are not revoked yet. 2 waiting, 2 could not be revoked.',
+      );
       expect(within(noticeOf()!).getByRole('button', { name: 'Show' })).toBeInTheDocument();
       expect(noticeOf()!.querySelector('[data-ov-tone="warning"]')).not.toBeNull();
       expect(document.querySelector('[data-cu-part="list"]')).toHaveAttribute('data-cu-notice');
     });
 
     it('is an information where leases only wait, and is not drawn where none is waiting or given up on', async () => {
-      await drawn({ ...revoking(NOW), revocations: [revocation({ id: 'op-1', credentialID: 'cr-active', label: 'deploy token', state: 'owed', reason: 'unreachable' }), revocation({ id: 'op-2', credentialID: 'cr-active', label: 'deploy token' })] });
+      await drawn({
+        ...revoking(NOW),
+        revocations: [
+          revocation({
+            id: 'op-1',
+            credentialID: 'cr-active',
+            label: 'deploy token',
+            state: 'owed',
+            reason: 'unreachable',
+          }),
+          revocation({ id: 'op-2', credentialID: 'cr-active', label: 'deploy token' }),
+        ],
+      });
       expect(noticeOf()).toHaveTextContent('1 lease is not revoked yet');
       expect(noticeOf()!.querySelector('[data-ov-tone="info"]')).not.toBeNull();
       cleanup();
-      await drawn({ ...revoking(NOW), revocations: [revocation({ id: 'op-2', credentialID: 'cr-active', label: 'deploy token' }), revocation({ id: 'op-3', credentialID: 'cr-renewing', label: 'build token', state: 'unknown', reason: 'issuer-cannot' })] });
+      await drawn({
+        ...revoking(NOW),
+        revocations: [
+          revocation({ id: 'op-2', credentialID: 'cr-active', label: 'deploy token' }),
+          revocation({
+            id: 'op-3',
+            credentialID: 'cr-renewing',
+            label: 'build token',
+            state: 'unknown',
+            reason: 'issuer-cannot',
+          }),
+        ],
+      });
       expect(noticeOf()).toBeNull();
       expect(document.querySelector('[data-cu-part="list"]')).not.toHaveAttribute('data-cu-notice');
       cleanup();
@@ -3374,11 +5592,25 @@ describe('the leases of the issuers that revoke', () => {
       await flush();
       const sheet = sheetOf();
       const blocks = [...sheet.querySelectorAll<HTMLElement>('[data-cu-part="lease-line"]')];
-      expect(blocks.map((block) => squash(within(block).getByText('Credential').nextElementSibling))).toEqual(['deploy token', 'nightly job', 'release token', 'old robot \u00b7 Deleted credential']);
-      expect(blocks.map((block) => block.dataset.cuLease)).toEqual(['owed', 'failed', 'failed', 'owed']);
+      expect(
+        blocks.map((block) => squash(within(block).getByText('Credential').nextElementSibling)),
+      ).toEqual([
+        'deploy token',
+        'nightly job',
+        'release token',
+        'old robot \u00b7 Deleted credential',
+      ]);
+      expect(blocks.map((block) => block.dataset.cuLease)).toEqual([
+        'owed',
+        'failed',
+        'failed',
+        'owed',
+      ]);
       const gone = blocks[3];
       expect(squash(gone)).toContain('Revocation pending');
-      expect(squash(gone)).toContain('The issuer\'s plugin isn\'t running. Omniview asks as soon as it starts.');
+      expect(squash(gone)).toContain(
+        "The issuer's plugin isn't running. Omniview asks as soon as it starts.",
+      );
       expect(squash(blocks[2])).toContain('Unreadable');
       fireEvent.click(within(sheet).getAllByRole('button', { name: 'Close' }).at(-1)!);
       await flush();
@@ -3390,7 +5622,13 @@ describe('the leases of the issuers that revoke', () => {
       fireEvent.click(within(noticeOf()!).getByRole('button', { name: 'Show' }));
       await flush();
       expect(sheetOf().querySelectorAll('[data-cu-part="lease-line"]')).toHaveLength(4);
-      twin.set({ revocations: (twin.world().revocations ?? []).map((entry) => ({ ...entry, state: 'revoked', reason: '' })) });
+      twin.set({
+        revocations: (twin.world().revocations ?? []).map((entry) => ({
+          ...entry,
+          state: 'revoked',
+          reason: '',
+        })),
+      });
       await act(async () => {
         twin.emit({ kind: 'revocation', id: 'op-gone-1' });
         clock.fire(COALESCE_MS);
@@ -3402,7 +5640,10 @@ describe('the leases of the issuers that revoke', () => {
     });
 
     it('is not drawn over a panel: a store that cannot be used has no list, and its journal is not asked', async () => {
-      const { twin } = await drawn({ ...revoking(NOW), status: unusable('custody-locked', 'retry') });
+      const { twin } = await drawn({
+        ...revoking(NOW),
+        status: unusable('custody-locked', 'retry'),
+      });
       expect(noticeOf()).toBeNull();
       expect(twin.calls.some((call) => call.name === 'revocations')).toBe(false);
     });
@@ -3415,21 +5656,30 @@ describe('the leases of the issuers that revoke', () => {
       fireEvent.click(within(detailOf()).getByRole('button', { name: 'Delete' }));
     };
 
-    const said = (): string => squash(dialog().querySelector('[data-cu-part="delete-revocations"]'));
+    const said = (): string =>
+      squash(dialog().querySelector('[data-cu-part="delete-revocations"]'));
 
-    it('says of a credential that issuers sign in with what the host asks first, and what cannot be revoked once it is gone and until when each lease stays valid', async () => {
+    it('says of a credential that issuers sign in with that the host first ends the leases in use and the ones that are owed and asks the issuers to revoke them, what cannot be revoked once it is gone and until when each lease stays valid', async () => {
       await drawn(revoking(NOW));
       ask('vault login');
-      expect(said()).toContain('Before it is deleted, Omniview asks the issuers to revoke 1 lease that is waiting to be, for up to 10 seconds. What is not revoked by then can\'t be once it is gone.');
-      expect(said()).toContain(`1 lease made with it can't be revoked once it is deleted. It stays valid until ${stampOf(at(47))} at the latest.`);
-      expect(said()).toContain(`1 lease could not be revoked. It stays valid until ${stampOf(at(95))} at the latest.`);
+      expect(said()).toContain(
+        `Before it is deleted, Omniview ends 2 leases that are in use or waiting to be revoked and asks the issuers to revoke them, for up to 10 seconds. What is not revoked by then can't be once it is gone. They stay valid until ${localOf(at(54))} at the latest.`,
+      );
+      expect(said()).toContain(
+        `1 lease can't be revoked: this kind of lease ends at its expiry. It stays valid until ${localOf(at(95))} at the latest.`,
+      );
+      expect(said()).not.toContain('could not be revoked');
     });
 
     it('says of an issued credential that the host asks the issuer to revoke the lease it holds, and keeps asking for what is owed, and no longer says that a lease already given is not revoked', async () => {
       await drawn(revoking(NOW));
       ask('deploy token');
-      expect(said()).toContain('Omniview asks the issuer to revoke the lease it holds, once the credential is deleted.');
-      expect(said()).toContain('1 lease is still waiting to be revoked. Omniview keeps asking after the credential is gone.');
+      expect(said()).toContain(
+        'Omniview asks the issuer to revoke the lease it holds, once the credential is deleted.',
+      );
+      expect(said()).toContain(
+        '1 lease is still waiting to be revoked. Omniview keeps asking after the credential is gone.',
+      );
       expect(dialog()).toHaveTextContent('The host drops the lease it holds of it.');
       expect(dialog()).not.toHaveTextContent('is not revoked at the service');
     });
@@ -3453,7 +5703,7 @@ describe('the leases of the issuers that revoke', () => {
   });
 
   describe('in the dialog that resets the store', () => {
-    it('says, where the store went bad after the journal was read, that no lease can be revoked before it is erased, and until when the last of them stays valid', async () => {
+    it('says, where the store went bad after the journal was read, that the host may not be able to revoke the leases before it is erased, and until when the last of them may stay valid', async () => {
       const { twin } = await drawn(revoking(NOW));
       const bad = unusable('damaged', 'user');
       twin.set({ status: bad });
@@ -3462,7 +5712,9 @@ describe('the leases of the issuers that revoke', () => {
       });
       await flush();
       press('Reset store');
-      expect(squash(dialogOf().querySelector('[data-cu-part="reset-revocations"]'))).toBe(`The store can't be read, so 6 leases can't be revoked before it is erased. They stay valid until ${stampOf(at(120))} at the latest.`);
+      expect(squash(dialogOf().querySelector('[data-cu-part="reset-revocations"]'))).toBe(
+        `The store can't be read, so Omniview may not be able to revoke 6 leases before it is erased. They may stay valid until ${localOf(at(120))} at the latest.`,
+      );
     });
 
     it('says nothing of leases where the journal was never read, which is the store of a first reset', async () => {
@@ -3471,13 +5723,32 @@ describe('the leases of the issuers that revoke', () => {
       expect(dialogOf().querySelector('[data-cu-part="reset-revocations"]')).toBeNull();
     });
 
-    it('says, where the store can be used, what the host asks first and what it cannot revoke once the store is erased', () => {
-      const view = { entries: revocationsOf(revoking(NOW).revocations), read: true, failed: false, now: () => NOW };
-      render(<ResetDialog revocations={view} usable pending={false} onConfirm={vi.fn()} onCancel={vi.fn()} />);
+    it('says, where the store can be used, that the host first ends the leases in use and the ones that are owed and asks the issuers to revoke them, and what it cannot revoke once the store is erased', () => {
+      const view = {
+        entries: revocationsOf(revoking(NOW).revocations),
+        read: true,
+        failed: false,
+        now: () => NOW,
+      };
+      render(
+        <ResetDialog
+          revocations={view}
+          usable
+          pending={false}
+          onConfirm={vi.fn()}
+          onCancel={vi.fn()}
+        />,
+      );
       const said = squash(dialogOf().querySelector('[data-cu-part="reset-revocations"]'));
-      expect(said).toContain('Before the store is erased, Omniview asks the issuers to revoke 2 leases that are waiting to be, for up to 15 seconds. What is not revoked by then can\'t be once the store is erased.');
-      expect(said).toContain(`1 lease in use can't be revoked after the reset. It stays valid until ${stampOf(at(47))} at the latest.`);
-      expect(said).toContain(`3 leases could not be revoked. They stay valid until ${stampOf(at(95))} at the latest.`);
+      expect(said).toContain(
+        `Before the store is erased, Omniview ends 3 leases that are in use or waiting to be revoked and asks the issuers to revoke them, for up to 15 seconds. What is not revoked by then can't be once the store is erased. They stay valid until ${localOf(at(120))} at the latest.`,
+      );
+      expect(said).toContain(
+        `2 leases could not be revoked. They stay valid until ${localOf(at(30))} at the latest.`,
+      );
+      expect(said).toContain(
+        `1 lease can't be revoked: this kind of lease ends at its expiry. It stays valid until ${localOf(at(95))} at the latest.`,
+      );
     });
   });
 });

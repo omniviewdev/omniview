@@ -1,0 +1,26 @@
+{
+  "coverage": {
+    "beforeHistoryStart": false,
+    "historyStart": "1700000000000004",
+    "partial": false,
+    "skipped": [],
+    "unobserved": [],
+    "unobservedTotal": 0
+  },
+  "edges": [],
+  "keys": [
+    {
+      "end": "to",
+      "reason": "noKey"
+    }
+  ],
+  "next": "",
+  "nodes": [],
+  "reason": "unrelated",
+  "related": false,
+  "settled": "1700000000000009",
+  "truncation": {
+    "causes": [],
+    "truncated": false
+  }
+}

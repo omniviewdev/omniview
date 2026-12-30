@@ -28,6 +28,7 @@ export function Bell({ centre }: { readonly centre: Centre }) {
       <button
         ref={button}
         type="button"
+        tabIndex={0}
         className={styles.bell}
         aria-label={bell.label}
         aria-haspopup="dialog"
@@ -39,10 +40,14 @@ export function Bell({ centre }: { readonly centre: Centre }) {
       >
         <span className={styles.glyph} data-notices-part="bellGlyph" aria-hidden="true">
           <Icon name="bell" />
-          {bell.dot === '' ? null : <i className={styles.dot} data-notices-part="bellDot" data-tone={bell.dot} />}
+          {bell.dot === '' ? null : (
+            <i className={styles.dot} data-notices-part="bellDot" data-tone={bell.dot} />
+          )}
         </span>
       </button>
-      {open && place !== null ? <CentrePopover id={id} place={place} centre={centre} invoker={button} /> : null}
+      {open && place !== null ? (
+        <CentrePopover id={id} place={place} centre={centre} invoker={button} />
+      ) : null}
     </>
   );
 }

@@ -64,12 +64,47 @@ const CodeCredentialUnusable = "CREDENTIAL_UNUSABLE" //nolint:gosec // G101: the
 // not make. Only the host raises it; the words of the class are the host's own.
 const CodeDeclined = "DECLINED"
 
+// CodeConfirmationUnavailable is the class of a run that needed the person's approval and could not ask for it: the host has no
+// confirmation window, the window did not answer, or its line had no place. Nobody was asked, so it is not the person's answer. Only
+// the host raises it, with ConfirmationUnavailable; a provider's error with this code is not passed on as it.
+const CodeConfirmationUnavailable = "CONFIRMATION_UNAVAILABLE"
+
+// CodeEnding is the class of a run that the host refuses because what it would run on is ending: Omniview itself, its plugin or its
+// connection. The action was not sent. The words of the class are the host's own.
+const CodeEnding = "ENDING"
+
+// confirmationUnavailableError is the host's own refusal, which a provider's error cannot be.
+type confirmationUnavailableError struct {
+	*resource.ResourceOperationError
+}
+
+func (e confirmationUnavailableError) Unwrap() error { return e.ResourceOperationError }
+
+// ConfirmationUnavailable is the refusal of a run whose confirmation could not be asked for.
+func ConfirmationUnavailable() error {
+	return confirmationUnavailableError{&resource.ResourceOperationError{Code: CodeConfirmationUnavailable, Message: "The question could not be shown.", Err: nil, Title: "", Suggestions: nil, Fields: nil}}
+}
+
+// ConfirmationUnavailableOver is ConfirmationUnavailable for an end that did not happen, and says what it would have ended.
+func ConfirmationUnavailableOver(ends string) error {
+	return confirmationUnavailableError{&resource.ResourceOperationError{
+		Code: CodeConfirmationUnavailable, Message: "The question could not be shown, so nothing was done: it would have ended " + ends + ".",
+		Err: nil, Title: "", Suggestions: nil, Fields: nil,
+	}}
+}
+
 type resourceClass struct {
 	uri      string
 	status   int
 	recovery string
 	title    string
 	detail   string
+}
+
+// ClassTitle is what the host calls a class of errors: "Access denied". No provider has a word in it.
+func ClassTitle(code string) string {
+	_, class := classifyResource(code)
+	return class.title
 }
 
 func classifyResource(code string) (string, resourceClass) {
@@ -90,7 +125,7 @@ func classifyResource(code string) (string, resourceClass) {
 	case CodeDeclined:
 		c = resourceClass{TypeActionDeclined, statusClientClosedRequest, "none", "Declined", "The request was not approved."}
 	case "UNAUTHORIZED":
-		c = resourceClass{TypeResourceUnauthorized, 401, "none", "Authentication required", "The provider requires authentication."}
+		c = resourceClass{TypeResourceUnauthorized, 401, "none", "Authentication required", "The connection needs you to sign in."}
 	case "NOT_FOUND":
 		c = resourceClass{TypeResourceNotFound, 404, "none", "Not found", "The requested resource was not found."}
 	case "ALREADY_EXISTS", "CONFLICT":
@@ -101,8 +136,12 @@ func classifyResource(code string) (string, resourceClass) {
 		c = resourceClass{TypeResourceTimeout, 408, "none", "Timed out", "The operation exceeded its deadline."}
 	case "UNAVAILABLE", "CONNECTION_ERROR":
 		c = resourceClass{TypeConnectionFailed, 503, "reconnect", "Source unavailable", "The source is unavailable."}
+	case CodeConfirmationUnavailable:
+		c = resourceClass{TypeConnectionFailed, 503, "none", "Confirmation unavailable", "The question could not be shown."}
+	case CodeEnding:
+		c = resourceClass{TypeConnectionFailed, 503, "none", "Not started", "Nothing was started: what it runs on is being stopped or updated. Try again."}
 	case "CERTIFICATE_ERROR":
-		c = resourceClass{TypeConnectionFailed, 502, "reconnect", "Connection failed", "The provider connection could not be verified."}
+		c = resourceClass{TypeConnectionFailed, 502, "reconnect", "Connection failed", "The certificate of the server could not be verified."}
 	case "RESOURCE_LIMIT":
 		c = resourceClass{TypeResourceLimit, 429, "correctRequest", "Resource limit", "The operation exceeds a host resource limit."}
 	case "CONTINUATION_EXPIRED":
@@ -169,6 +208,59 @@ func ResourceSentence(code string) string {
 	return class.detail
 }
 
+// Why a change was not made, where the class says more of a change than of any operation. A person, an agent, a notice and a record read the same sentence.
+const (
+	ChangeLimited  = "A limit was reached."
+	ChangeNotValid = "The change is not valid."
+	// ChangeRefused is said of a change refused as not valid where no field of it is named: a provider answers a rule of its own so too.
+	ChangeRefused     = "The server refused this change."
+	ChangeConflicts   = "The resource changed since it was read."
+	ChangeExists      = "The resource already exists."
+	ChangeGone        = "The resource was not found."
+	ChangeReplaced    = "The resource or its connection changed since it was read."
+	ChangeUnsupported = "This change is not supported."
+)
+
+// What [WriteSentence] says where the class says less of the write than of an edit: a plugin refuses an action or a create for reasons of its own, and
+// neither read what it would have replaced.
+const (
+	writeConflicts = "The change conflicts with what is there."
+	actionMoved    = "The action or its target changed since it was read."
+)
+
+// WriteSentence is why a write of the verb was not made: "create", "update", "delete", and anything else for an action. It is what its caller, its record and
+// the person's row read.
+func WriteSentence(verb, code string) string {
+	switch {
+	case code == "CONFLICT" && verb != "update" && verb != "delete":
+		return writeConflicts
+	case code == "RESET_REQUIRED" && verb != "create" && verb != "update" && verb != "delete":
+		return actionMoved
+	}
+	return ChangeSentence(code)
+}
+
+// ChangeSentence is the host's one sentence for a change that failed with the class.
+func ChangeSentence(code string) string {
+	switch code {
+	case "RESOURCE_LIMIT":
+		return ChangeLimited
+	case "INVALID_REQUEST", "INVALID_INPUT", "FILTER_UNKNOWN_FIELD", "FILTER_INVALID_OPERATOR":
+		return ChangeRefused
+	case "CONFLICT":
+		return ChangeConflicts
+	case "ALREADY_EXISTS":
+		return ChangeExists
+	case "NOT_FOUND":
+		return ChangeGone
+	case "RESET_REQUIRED":
+		return ChangeReplaced
+	case "UNSUPPORTED":
+		return ChangeUnsupported
+	}
+	return ResourceSentence(code)
+}
+
 func codeFromType(e *AppError) string {
 	if e.Code != "" {
 		return e.Code
@@ -211,15 +303,18 @@ func codeFromType(e *AppError) string {
 	}
 }
 
+// MaxDetail is the longest detail that [ForResource] shows of what a provider says: a longer one is cut to it.
+const MaxDetail = 512
+
 // ForResource normalizes a resource-boundary failure. It never trusts an error's
 // Go concrete type as proof of safe provider fields. Correlation is host-owned.
 //
 // The class decides the title and the sentence the user reads. For a class that may
 // show provider text the provider's own sentence replaces the class's, after
 // PublicText has cleaned it, and the class's stays when there is none or it is
-// refused. FORBIDDEN, UNAUTHORIZED, INTERNAL, PROVIDER_ERROR, CANCELLED, DECLINED, CREDENTIAL_STORE_UNREADABLE, CREDENTIAL_RECORD_DAMAGED,
+// refused. FORBIDDEN, UNAUTHORIZED, INTERNAL, PROVIDER_ERROR, CANCELLED, DECLINED, CONFIRMATION_UNAVAILABLE, ENDING, CREDENTIAL_STORE_UNREADABLE, CREDENTIAL_RECORD_DAMAGED,
 // CREDENTIAL_REMOVAL_LIST_UNUSABLE, CREDENTIAL_ISSUER_UNAVAILABLE, CREDENTIAL_UNUSABLE, CREDENTIAL_TARGET_MISMATCH and
-// CREDENTIAL_AUDIENCE_MISMATCH always use the class's text.
+// CREDENTIAL_AUDIENCE_MISMATCH always use the class's text, but for the host's own refusal to send ([NotSent]).
 func ForResource(err error, requestID string) *AppError {
 	if err == nil {
 		return nil
@@ -266,16 +361,34 @@ func ForResource(err error, requestID string) *AppError {
 			code = "INTERNAL"
 		}
 	}
+	var unavailable confirmationUnavailableError
+	if code == CodeConfirmationUnavailable && !errors.As(err, &unavailable) {
+		code = "INTERNAL" // a provider cannot say it for the host
+	}
+	class := classOfError(err, code)
 	code, c := classifyResource(code)
 	out := &AppError{Err: err, Type: c.uri, Status: c.status, Code: code, Title: c.title, Detail: c.detail, Recovery: c.recovery, RequestID: requestID}
+	out.Class = class
+	if class == ClassBusy {
+		out.Recovery = "none"
+	}
+	out.ProviderAccess = carriedDenial(err)
+	if code == CodeConfirmationUnavailable {
+		out.Detail = unavailable.Message // The host's own words: no provider can make this error.
+	}
 	// These explicitly structured classifications may carry provider-declared
 	// public-safe diagnostics, each admitted by PublicText: a sentence it refuses
 	// leaves the class's own. Denial/internal/raw paths always use fixed text.
+	if IsNotSent(err) {
+		if text, ok := PublicText(detail, MaxDetail); ok {
+			out.Detail = text
+		}
+	}
 	if !classTextOnly(code) { //nolint:nestif // the nesting is the block's own, as it was before its condition grew.
 		if text, ok := PublicText(title, 256); ok {
 			out.Title = text
 		}
-		if text, ok := PublicText(detail, 512); ok {
+		if text, ok := PublicText(detail, MaxDetail); ok {
 			out.Detail = text
 		}
 		for _, s := range suggestions {
@@ -322,7 +435,7 @@ func providerSentence(roe *resource.ResourceOperationError) string {
 // whatever a provider says.
 func classTextOnly(code string) bool {
 	switch code {
-	case "FORBIDDEN", "UNAUTHORIZED", "INTERNAL", "PROVIDER_ERROR", "CANCELLED", CodeDeclined, CodeCredentialStoreUnreadable, CodeCredentialRecordDamaged,
+	case "FORBIDDEN", "UNAUTHORIZED", "INTERNAL", "PROVIDER_ERROR", "CANCELLED", CodeDeclined, CodeConfirmationUnavailable, CodeEnding, CodeCredentialStoreUnreadable, CodeCredentialRecordDamaged,
 		CodeCredentialRemovalListUnusable, CodeCredentialIssuerUnavailable, CodeCredentialUnusable, CodeCredentialTargetMismatch, CodeCredentialAudienceMismatch:
 		return true
 	}

@@ -45,14 +45,30 @@ describe('makeLineEntry', () => {
   });
 
   it('paints a standard colour and not a 256 or 24-bit one of the same hex: the design paints the 16 only', () => {
-    expect(makeLineEntry(line({ text: '\x1b[31mERROR\x1b[0m failed' }), 1).runs).toEqual([{ text: 'ERROR', hue: 'red' }, { text: ' failed' }]);
-    expect(makeLineEntry(line({ text: '\x1b[38;5;1mERROR\x1b[0m failed' }), 1)).toMatchObject({ text: 'ERROR failed', runs: undefined, level: 'error' });
-    expect(makeLineEntry(line({ text: '\x1b[38;2;204;0;0mERROR\x1b[0m failed' }), 1)).toMatchObject({ text: 'ERROR failed', runs: undefined, level: 'error' });
+    expect(makeLineEntry(line({ text: '\x1b[31mERROR\x1b[0m failed' }), 1).runs).toEqual([
+      { text: 'ERROR', hue: 'red' },
+      { text: ' failed' },
+    ]);
+    expect(makeLineEntry(line({ text: '\x1b[38;5;1mERROR\x1b[0m failed' }), 1)).toMatchObject({
+      text: 'ERROR failed',
+      runs: undefined,
+      level: 'error',
+    });
+    expect(makeLineEntry(line({ text: '\x1b[38;2;204;0;0mERROR\x1b[0m failed' }), 1)).toMatchObject(
+      { text: 'ERROR failed', runs: undefined, level: 'error' },
+    );
   });
 
   it('has no runs when the escapes only reset, or paint nothing the design paints', () => {
-    expect(makeLineEntry(line({ text: '\x1b[0mplain text' }), 1)).toMatchObject({ text: 'plain text', runs: undefined });
-    expect(makeLineEntry(line({ text: '\x1b[31m\x1b[0m' }), 1)).toMatchObject({ text: '', runs: undefined, level: undefined });
+    expect(makeLineEntry(line({ text: '\x1b[0mplain text' }), 1)).toMatchObject({
+      text: 'plain text',
+      runs: undefined,
+    });
+    expect(makeLineEntry(line({ text: '\x1b[31m\x1b[0m' }), 1)).toMatchObject({
+      text: '',
+      runs: undefined,
+      level: undefined,
+    });
   });
 
   describe('level', () => {
@@ -60,21 +76,33 @@ describe('makeLineEntry', () => {
       expect(makeLineEntry(line({ text: 'ERROR looks bad', level: 'info' }), 1).level).toBe('info');
     });
 
-    it('takes a feed fatal as error: the view tells five levels apart', () => {
-      expect(makeLineEntry(line({ level: 'fatal' }), 1).level).toBe('error');
-    });
+    it.each(['trace', 'debug', 'info', 'warn', 'error', 'fatal'] as const)(
+      'keeps a feed %s as it is: the view tells all six levels apart, and a fatal is no error',
+      (level) => {
+        expect(makeLineEntry(line({ level }), 1).level).toBe(level);
+      },
+    );
 
-    it.each(['trace', 'debug', 'info', 'warn', 'error'] as const)('keeps a feed %s as it is', (level) => {
-      expect(makeLineEntry(line({ level }), 1).level).toBe(level);
+    it('is a fatal when the text says so and the feed said nothing, and an error when the feed said error of text that says fatal', () => {
+      expect(makeLineEntry(line({ text: 'FATAL: out of memory' }), 1).level).toBe('fatal');
+      expect(makeLineEntry(line({ text: 'FATAL: out of memory', level: 'error' }), 1).level).toBe(
+        'error',
+      );
     });
 
     it('is detected from the text when the feed gave none, through the escapes', () => {
-      expect(makeLineEntry(line({ text: '\x1b[1;31mERROR\x1b[0m database down' }), 1).level).toBe('error');
-      expect(makeLineEntry(line({ text: '2024-01-01 WARN disk almost full' }), 1).level).toBe('warn');
+      expect(makeLineEntry(line({ text: '\x1b[1;31mERROR\x1b[0m database down' }), 1).level).toBe(
+        'error',
+      );
+      expect(makeLineEntry(line({ text: '2024-01-01 WARN disk almost full' }), 1).level).toBe(
+        'warn',
+      );
     });
 
     it('is detected after the widest timestamp a feed writes: RFC 3339 with nine fraction digits and a numeric offset, then its separator', () => {
-      expect(makeLineEntry(line({ text: '2024-01-01T10:00:00.123456789+00:00 ERROR failed' }), 1).level).toBe('error');
+      expect(
+        makeLineEntry(line({ text: '2024-01-01T10:00:00.123456789+00:00 ERROR failed' }), 1).level,
+      ).toBe('error');
     });
 
     it('is undefined for a line that says none', () => {
@@ -83,7 +111,7 @@ describe('makeLineEntry', () => {
   });
 
   describe('system', () => {
-    it('is true for a line the feed gave the origin `system`: the log engine\'s own words, which an export says apart from a source\'s', () => {
+    it("is true for a line the feed gave the origin `system`: the log engine's own words, which an export says apart from a source's", () => {
       expect(makeLineEntry(line({ origin: 'system' }), 1).system).toBe(true);
     });
 

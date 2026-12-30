@@ -24,11 +24,11 @@ func (c *controller) SetDerived(engine *derived.Engine) {
 	}
 }
 
-func (c *controller) newVisualHolder() *derived.Holder {
+func (c *controller) newVisualHolder(pluginID, connectionID string) *derived.Holder {
 	if c.visuals == nil {
 		return nil
 	}
-	return c.visuals.NewHolder()
+	return c.visuals.NewHolder().On(pluginID, connectionID)
 }
 
 // linkAuthorities binds a source session's derived links to the authorities
@@ -59,9 +59,6 @@ func (c *controller) linkAuthoritiesFor(pluginID, connectionID string) linkAutho
 func (s *sourceSession) memberFacts(o resourcev2.SourceObservation, prior *derived.FactSet, frame sourceFrameContext) *derived.FactSet {
 	if s.visuals == nil {
 		return prior
-	}
-	if frame.tapped {
-		return frame.facts
 	}
 	if prior.Same(o.Derived, &s.links) {
 		return prior
@@ -102,10 +99,11 @@ func (s *sourceSession) priorFacts(key string, touched map[string]*sourceMember)
 	return s.stale[key].facts
 }
 
-func observedOf(key string, member sourceMember) derived.Observed {
+// observedOf is a member as the derived store and the checks are given it, by the name the plugin chose only where it may be told.
+func observedOf(key string, member sourceMember, named bool) derived.Observed {
 	h := member.header
 	name := h.reference.Address.ID
-	if h.displayName != nil {
+	if named && h.displayName != nil {
 		name = *h.displayName
 	}
 	var labels map[string]string
@@ -113,7 +111,7 @@ func observedOf(key string, member sourceMember) derived.Observed {
 	if hasLabels {
 		labels = member.metadata.Labels
 	}
-	return derived.Observed{Key: key, Reference: &h.reference, Name: name, Labels: labels, HasLabels: hasLabels, Facts: member.facts}
+	return derived.Observed{Key: key, Reference: &h.reference, Name: name, Labels: labels, HasLabels: hasLabels, Facts: member.facts, Version: h.representation.ID}
 }
 
 // visualReplaceLocked counts the controller links a snapshot replacement
@@ -158,10 +156,13 @@ func (s *sourceSession) visualSnapshotLocked(replaced map[string]sourceMember, e
 	}
 	for key, member := range s.members {
 		if member.header != nil {
-			batch.tx().Upsert(observedOf(key, member))
+			batch.tx().Upsert(observedOf(key, member, s.searchNamed))
 		}
 	}
 	batch.commit()
+	if exhausted && s.object == nil {
+		s.visuals.Read(s.target.Provider, s.target.Type)
+	}
 	s.coordinator.ctrl.visualDemand.observe(s)
 }
 
@@ -214,11 +215,25 @@ func (s *sourceSession) visualChangesLocked(touched map[string]*sourceMember, go
 	}
 	for key, next := range touched {
 		if next != nil && next.header != nil {
-			batch.tx().Upsert(observedOf(key, *next))
+			batch.tx().Upsert(observedOf(key, *next, s.searchNamed))
 		}
 	}
 	batch.commit()
 	s.coordinator.ctrl.visualDemand.observe(s)
+}
+
+// visualRenameLocked gives the derived store the members it holds again, after what they may be named by changed.
+func (s *sourceSession) visualRenameLocked() {
+	if s.visuals == nil || len(s.members) == 0 {
+		return
+	}
+	batch := newVisualBatch(s.visuals)
+	for key, member := range s.members {
+		if member.header != nil {
+			batch.tx().Upsert(observedOf(key, member, s.searchNamed))
+		}
+	}
+	batch.commit()
 }
 
 // visualDetachLocked releases the session's membership without saying any
@@ -233,6 +248,7 @@ func (s *sourceSession) visualDetachLocked() {
 		batch.tx().Detach(key)
 	}
 	batch.commit()
+	s.visuals.Unread()
 	s.coordinator.ctrl.visualDemand.forget(s)
 }
 

@@ -32,7 +32,8 @@ export type FieldControl = {
   readonly locked: boolean;
 };
 
-const reasonOf = (text: string | undefined): string | undefined => (text === undefined || text.trim() === '' ? undefined : text);
+const reasonOf = (text: string | undefined): string | undefined =>
+  text === undefined || text.trim() === '' ? undefined : text;
 
 /**
  * What every control of a form shares. A control inside a Field is named by the Field's label, described by its help and lane, and
@@ -41,7 +42,12 @@ const reasonOf = (text: string | undefined): string | undefined => (text === und
  * the reason itself and no reason is ever left unsaid. A control on its own names itself with `label` and describes itself by its own reason
  * (design P2, DR1, 04 DR1).
  */
-export function useFieldControl({ label, invalid, readOnly, disabledReason }: ControlInput): FieldControl {
+export function useFieldControl({
+  label,
+  invalid,
+  readOnly,
+  disabledReason,
+}: ControlInput): FieldControl {
   const field = useField();
   const ownId = useId();
   const reasonId = useId();
@@ -50,7 +56,9 @@ export function useFieldControl({ label, invalid, readOnly, disabledReason }: Co
   // The lane says the reason of its Field, and says it for a control whose reason is the same words; any other reason is described by the control.
   const inLane = field?.reasonShown === true && (own === undefined || own === field.disabledReason);
   const described = reason !== undefined && !inLane;
-  const describedBy = [field?.describedBy, described ? reasonId : undefined].filter((id) => id !== undefined).join(' ');
+  const describedBy = [field?.describedBy, described ? reasonId : undefined]
+    .filter((id) => id !== undefined)
+    .join(' ');
   const isReadOnly = readOnly === true || field?.readOnly === true;
 
   return {

@@ -537,18 +537,18 @@ IDs, connection IDs, query text and caller names are never metric attributes.
 | --- | --- | --- |
 | `omniview.process.cpu_time` | cumulative counter / `s` | OS process CPU time, `state=user/system`; utilization requires observed counter deltas divided by elapsed time |
 | `omniview.process.memory_peak_rss` | gauge / `By` | OS peak resident memory, not current RSS |
-| `omniview.process.go_heap_bytes` | gauge / `By` | Go heap objects, not total process memory |
+| `omniview.process.go_heap_size` | gauge / `By` | Go heap objects, not total process memory |
 | `omniview.process.goroutines` | gauge | Current Go goroutines |
 | `omniview.operation.calls`, `.active` | counter, up/down counter | Completed and executing host operations, bounded `domain` and `operation` |
 | `omniview.resource.op_duration`, `.op_errors`, `.records` | histogram / `ms`, counters | Get/enumerate/query/mutate latency, errors, successful returned record counts |
 | `omniview.plugin.load_duration`, `.active`, `.crashes`, `.quarantines` | histogram / `ms`, up/down counter, counters | Load attempts and actual lifecycle transitions; active means Running |
 | `omniview.metric.pipeline.state` | gauge / `{item}` | Queued sample interests with uncovered work, sample jobs, catalog jobs/readers, cache entries and observations |
-| `omniview.metric.pipeline.state_bytes` | gauge / `By` | Retained sample cache and displayed observation snapshot bytes |
+| `omniview.metric.pipeline.state_size` | gauge / `By` | Retained sample cache and displayed observation snapshot bytes |
 | `omniview.metric.pipeline.queue_duration` | histogram / `ms` | Oldest sample interest age at dispatch |
 | `omniview.metric.pipeline.provider_duration` | histogram / `ms` | Actual finite provider query/catalog calls, excluding host admission/projection |
 | `omniview.metric.pipeline.events` | counter | Sample pair cache hits/misses, dispatches, canceled reader interests and abandoned-provider cancellation requests |
 | `omniview.metric.pipeline.work` | counter | Dispatched targets/pairs and validated response results, not scanned inventory |
-| `omniview.metric.pipeline.response_bytes` | histogram / `By` | Validated bounded provider response JSON bytes before caller projection |
+| `omniview.metric.pipeline.response_size` | histogram / `By` | Validated bounded provider response JSON bytes before caller projection |
 
 Operation outcomes are `success`, `error`, `canceled` or `timeout`. A canceled
 provider retains its inflight slot until it actually returns. State gauges read

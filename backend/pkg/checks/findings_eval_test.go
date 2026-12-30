@@ -5,7 +5,23 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/omniviewdev/plugin-sdk/pkg/check"
+	"github.com/omniviewdev/plugin-sdk/pkg/check/eval"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
+
+func eachCheck() check.Check {
+	data := widgetCheck()
+	data.ID = "demo/widget.pods"
+	data.Each = &check.Each{In: "self.facts.pods", As: "p", Key: "p", Part: "pod"}
+	data.When = `p.startsWith("bad")`
+	return data
+}
+
+func pods(names ...string) Subject {
+	return widget(facts{"pods": resourcev2.StringsFact(names)})
+}
 
 // steadyClock is a Clock that reads one time. The store reads time to stamp what it does and arms nothing, so a test
 // that does not step time has no need of the fake clock of memports, which this package cannot import.
@@ -20,16 +36,27 @@ func (steadyClock) After(time.Duration) <-chan time.Time { return nil }
 // store has are the parts that the next call clears when its list no longer holds them.
 func TestTheStoreTakesWhatEvaluateGivesAndGivesBackWhatItClears(t *testing.T) {
 	c := load(t, eachCheck())
+	data := c.Data()
 	store := NewStore(t.Context(), steadyClock{at: epoch()}, nil)
 	t.Cleanup(store.Close)
 	rule := FindingCheck{
-		Plugin: c.owner, ID: c.data.ID, Version: c.data.Version, Major: c.major, Severity: c.data.Severity, Declared: "",
+		Plugin: c.Owner(), ID: data.ID, Version: data.Version, Major: c.Major(), Severity: data.Severity, Declared: "",
 	}
+	program, issues := c.Program(eval.Env{})
+	params, err := c.BindParams(nil)
+	if program == nil || len(issues) != 0 || err != nil {
+		t.Fatal(issues, err)
+	}
+	evaluator := eval.NewEvaluator(redaction{redactor: passthrough{}})
 	run := func(subject Subject) {
 		t.Helper()
-		fired := store.Parts(subject.Connection, subject.Key, c.data.ID)
-		got := evaluateWith(t, c, subject, request{params: c.params.defaults, now: epoch(), fired: fired})
-		store.Apply([]Verdict{{Subject: &subject, Check: rule, Evaluations: got.results}})
+		fired := store.Parts(subject.Connection, subject.Key, data.ID)
+		evaluator.Reset(eval.Subject{Source: &subject, Sensitive: false, Facts: subject.Facts, Body: nil, Bindings: nil})
+		got, _, evalErr := evaluator.Evaluate(t.Context(), program, eval.Request{Params: params, Now: epoch(), Fired: fired}, nil)
+		if evalErr != nil {
+			t.Fatal(evalErr)
+		}
+		store.Apply([]Verdict{{Subject: &subject, Check: rule, Evaluations: got}})
 	}
 	// live lists the parts that have a live finding, and says why one is stale.
 	live := func() []string {
@@ -60,7 +87,7 @@ func TestTheStoreTakesWhatEvaluateGivesAndGivesBackWhatItClears(t *testing.T) {
 		t.Fatalf("the part that is gone was not cleared: %d resolved findings", gone.Len())
 	}
 
-	tooLong := make([]string, MaxEachElements+1)
+	tooLong := make([]string, eval.MaxEachElements+1)
 	for i := range tooLong {
 		tooLong[i] = fmt.Sprintf("p%d", i)
 	}

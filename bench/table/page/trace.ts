@@ -25,7 +25,9 @@ declare global {
 }
 
 // React's shared internals are not in its types: a view of the module that has them, to read the one object the dispatcher lives on.
-const withInternals: typeof React & { readonly __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE: Internals } = React as never;
+const withInternals: typeof React & {
+  readonly __CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE: Internals;
+} = React as never;
 const internals = withInternals.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
 const trace: TraceEntry[] = [];
 window.__trace = trace;
@@ -35,16 +37,30 @@ Error.stackTraceLimit = 60;
 export const note = (entry: Record<string, unknown> & { readonly k: string }) => {
   // The first render of a burst says how React came to it (a microtask for a discrete update, a scheduler task for the rest): the stack from the hook to the task.
   const opens = entry.k === 'render' && trace.at(-1)?.k !== 'render';
-  trace.push({ t: Math.round(performance.now() * 1000) / 1000, ...entry, ...(opens ? { stack: (new Error().stack ?? '').split('\n').slice(1, 40).map((line) => line.trim().replace(/\(?https?:\/\/[^/]*\//, '(')).join(' | ') } : {}) });
+  trace.push({
+    t: Math.round(performance.now() * 1000) / 1000,
+    ...entry,
+    ...(opens
+      ? {
+          stack: (new Error().stack ?? '')
+            .split('\n')
+            .slice(1, 40)
+            .map((line) => line.trim().replace(/\(?https?:\/\/[^/]*\//, '('))
+            .join(' | '),
+        }
+      : {}),
+  });
 };
 
-const SKIP = /^(Error|useState|useReducer|useSyncExternalStore|traced|tracedStore|wrapped|mountState|mountReducer|mountSyncExternalStore|updateState|updateReducer|renderWithHooks|updateFunctionComponent|beginWork|performUnitOfWork|workLoop\w*|renderRoot\w*|performWork\w*|<anonymous>)$/;
+const SKIP =
+  /^(Error|useState|useReducer|useSyncExternalStore|traced|tracedStore|wrapped|mountState|mountReducer|mountSyncExternalStore|updateState|updateReducer|renderWithHooks|updateFunctionComponent|beginWork|performUnitOfWork|workLoop\w*|renderRoot\w*|performWork\w*|<anonymous>)$/;
 
 /** The names of the functions that called a hook, nearest first, without the machinery of the wrapper and of React's render. */
 function callers(): string {
   const names: string[] = [];
   for (const line of (new Error().stack ?? '').split('\n').slice(1)) {
-    const name = /^\s*at (?:async )?([^\s(]+)/.exec(line)?.[1] ?? /^([^@\s]*)@/.exec(line.trim())?.[1] ?? '';
+    const name =
+      /^\s*at (?:async )?([^\s(]+)/.exec(line)?.[1] ?? /^([^@\s]*)@/.exec(line.trim())?.[1] ?? '';
     const bare = name.replace(/^.*\./, '');
     if (bare !== '' && !SKIP.test(bare) && names.length < 5) {
       names.push(bare);
@@ -55,7 +71,13 @@ function callers(): string {
 }
 
 function describe(value: unknown): unknown {
-  if (value === null || typeof value === 'number' || typeof value === 'string' || typeof value === 'boolean' || value === undefined) {
+  if (
+    value === null ||
+    typeof value === 'number' ||
+    typeof value === 'string' ||
+    typeof value === 'boolean' ||
+    value === undefined
+  ) {
     return value ?? null;
   }
 
@@ -71,14 +93,20 @@ function describe(value: unknown): unknown {
     return `${value.constructor.name}(${value.size})`;
   }
 
-  return `{${Object.keys(value as object).slice(0, 6).join(',')}}`;
+  return `{${Object.keys(value as object)
+    .slice(0, 6)
+    .join(',')}}`;
 }
 
 type Slot = { value: unknown; readonly where: string };
 const slots = new WeakMap<object, Slot>();
 const setters = new WeakMap<object, (...args: unknown[]) => void>();
 
-function traced(setter: (...args: unknown[]) => void, kind: string, value: unknown): (...args: unknown[]) => void {
+function traced(
+  setter: (...args: unknown[]) => void,
+  kind: string,
+  value: unknown,
+): (...args: unknown[]) => void {
   const known = slots.get(setter);
   if (known !== undefined) {
     known.value = value;
@@ -91,7 +119,15 @@ function traced(setter: (...args: unknown[]) => void, kind: string, value: unkno
   note({ k: 'render', hook: kind, where: slot.where, value: describe(value) });
   const wrapped = (...args: unknown[]) => {
     const action = args[0];
-    note({ k: 'set', hook: kind, where: slot.where, prev: describe(slot.value), next: typeof action === 'function' ? 'updater' : describe(action), same: typeof action !== 'function' && Object.is(action, slot.value), caller: callers() });
+    note({
+      k: 'set',
+      hook: kind,
+      where: slot.where,
+      prev: describe(slot.value),
+      next: typeof action === 'function' ? 'updater' : describe(action),
+      same: typeof action !== 'function' && Object.is(action, slot.value),
+      caller: callers(),
+    });
     setter(...args);
   };
   setters.set(setter, wrapped);
@@ -100,7 +136,11 @@ function traced(setter: (...args: unknown[]) => void, kind: string, value: unkno
 
 const stores = new WeakMap<object, (onChange: () => void) => () => void>();
 
-function tracedStore(subscribe: (onChange: () => void) => () => void, getSnapshot: () => unknown, where: string): (onChange: () => void) => () => void {
+function tracedStore(
+  subscribe: (onChange: () => void) => () => void,
+  getSnapshot: () => unknown,
+  where: string,
+): (onChange: () => void) => () => void {
   const known = stores.get(subscribe);
   if (known !== undefined) {
     return known;
@@ -131,16 +171,30 @@ function wrap(dispatcher: Dispatcher): Dispatcher {
   const wrapped: Dispatcher = {
     ...dispatcher,
     useState: ((initial: unknown) => {
-      const pair = (dispatcher.useState as (initial: unknown) => [unknown, (...args: unknown[]) => void])(initial);
+      const pair = (
+        dispatcher.useState as (initial: unknown) => [unknown, (...args: unknown[]) => void]
+      )(initial);
       return [pair[0], traced(pair[1], 'useState', pair[0])];
     }) as never,
     useReducer: ((reducer: unknown, initial: unknown, init: unknown) => {
-      const pair = (dispatcher.useReducer as (a: unknown, b: unknown, c: unknown) => [unknown, (...args: unknown[]) => void])(reducer, initial, init);
+      const pair = (
+        dispatcher.useReducer as (
+          a: unknown,
+          b: unknown,
+          c: unknown,
+        ) => [unknown, (...args: unknown[]) => void]
+      )(reducer, initial, init);
       return [pair[0], traced(pair[1], 'useReducer', pair[0])];
     }) as never,
-    useSyncExternalStore: ((subscribe: (onChange: () => void) => () => void, getSnapshot: () => unknown, server: unknown) => {
+    useSyncExternalStore: ((
+      subscribe: (onChange: () => void) => () => void,
+      getSnapshot: () => unknown,
+      server: unknown,
+    ) => {
       const where = callers();
-      const snapshot = (dispatcher.useSyncExternalStore as (a: unknown, b: unknown, c: unknown) => unknown)(tracedStore(subscribe, getSnapshot, where), getSnapshot, server);
+      const snapshot = (
+        dispatcher.useSyncExternalStore as (a: unknown, b: unknown, c: unknown) => unknown
+      )(tracedStore(subscribe, getSnapshot, where), getSnapshot, server);
       note({ k: 'render', hook: 'useSyncExternalStore', where, value: describe(snapshot) });
       return snapshot;
     }) as never,
@@ -167,7 +221,12 @@ window.ResizeObserver = class TracedObserver extends NativeObserver {
         k: 'observe',
         entries: entries.map((entry) => {
           const element = entry.target;
-          return { tag: element.tagName.toLowerCase(), cls: String(element.getAttribute('class') ?? '').slice(0, 40), w: Math.round(entry.contentRect.width * 100) / 100, h: Math.round(entry.contentRect.height * 100) / 100 };
+          return {
+            tag: element.tagName.toLowerCase(),
+            cls: String(element.getAttribute('class') ?? '').slice(0, 40),
+            w: Math.round(entry.contentRect.width * 100) / 100,
+            h: Math.round(entry.contentRect.height * 100) / 100,
+          };
         }),
       });
       callback(entries, observer);
@@ -175,11 +234,35 @@ window.ResizeObserver = class TracedObserver extends NativeObserver {
   }
 };
 
-for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'lostpointercapture', 'mousedown', 'mouseup', 'click', 'dblclick', 'focusin', 'focusout', 'scroll', 'keydown']) {
-  window.addEventListener(type, (event) => {
-    const target = event.target instanceof Element ? event.target : null;
-    note({ k: 'event', type, target: target === null ? null : `${target.tagName.toLowerCase()}${target.hasAttribute('data-ov-resize') ? '[data-ov-resize]' : ''}` });
-  }, true);
+for (const type of [
+  'pointerdown',
+  'pointerup',
+  'pointercancel',
+  'lostpointercapture',
+  'mousedown',
+  'mouseup',
+  'click',
+  'dblclick',
+  'focusin',
+  'focusout',
+  'scroll',
+  'keydown',
+]) {
+  window.addEventListener(
+    type,
+    (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      note({
+        k: 'event',
+        type,
+        target:
+          target === null
+            ? null
+            : `${target.tagName.toLowerCase()}${target.hasAttribute('data-ov-resize') ? '[data-ov-resize]' : ''}`,
+      });
+    },
+    true,
+  );
 }
 
 // The animation frames: a callback that a component or the table's controller asked for shows here by its name (the harness's own loop is `tick`).
@@ -193,7 +276,14 @@ window.requestAnimationFrame = (callback) =>
 // React's Scheduler asks for its tasks through a message port: a render that comes from a task (not a microtask after a discrete event) has a post before it.
 const nativePost = MessagePort.prototype.postMessage;
 function post(this: MessagePort, ...args: unknown[]): void {
-  note({ k: 'post', stack: (new Error().stack ?? '').split('\n').slice(2, 12).map((line) => line.trim().replace(/\(?https?:\/\/[^/]*\//, '(')).join(' | ') });
+  note({
+    k: 'post',
+    stack: (new Error().stack ?? '')
+      .split('\n')
+      .slice(2, 12)
+      .map((line) => line.trim().replace(/\(?https?:\/\/[^/]*\//, '('))
+      .join(' | '),
+  });
   Reflect.apply(nativePost, this, args);
 }
 

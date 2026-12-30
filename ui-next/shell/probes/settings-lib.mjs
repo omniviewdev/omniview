@@ -10,7 +10,17 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 export const repo = path.resolve(here, '../../..');
 
 /** The nine themes the host persists (the kit's ids). */
-export const THEMES = ['void', 'dark', 'light', 'obsidian', 'carbon', 'solarized-dark', 'solarized-light', 'high-contrast-dark', 'high-contrast-light'];
+export const THEMES = [
+  'void',
+  'dark',
+  'light',
+  'obsidian',
+  'carbon',
+  'solarized-dark',
+  'solarized-light',
+  'high-contrast-dark',
+  'high-contrast-light',
+];
 
 /** The six host fixture pages in the design's order, by id and by the title the sheet shows. */
 export const PAGES = [
@@ -18,12 +28,15 @@ export const PAGES = [
   { id: 'general', title: 'General' },
   { id: 'editor', title: 'Editor' },
   { id: 'terminal', title: 'Terminal' },
-  { id: 'telemetry', title: 'Telemetry' },
-  { id: 'developer', title: 'Developer Settings' },
+  { id: 'telemetry', title: 'Privacy & Diagnostics' },
+  { id: 'developer', title: 'Advanced' },
 ];
 
 /** Next's preferred native Settings size and the minimum supported by the window host. */
-export const WINDOW_SIZES = { preferred: { width: 1280, height: 800 }, minimum: { width: 960, height: 600 } };
+export const WINDOW_SIZES = {
+  preferred: { width: 1280, height: 800 },
+  minimum: { width: 960, height: 600 },
+};
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export const round = (value) => Math.round(value * 100) / 100;
@@ -63,7 +76,16 @@ export function note(section, key, value) {
 export function buildFixture(mode = 'production') {
   const existing = process.env.FIXTURE_DIST;
   if (existing !== undefined && existing !== '') return existing;
-  return sharedBuild({ kind: 'settings-fixture', mode, build: (out, env) => execFileSync('node', [path.join(here, 'settings-build.mjs'), out, mode], { cwd: repo, env: { ...env, OMNIVIEW_UI: 'next', NODE_ENV: mode }, stdio: 'pipe' }) });
+  return sharedBuild({
+    kind: 'settings-fixture',
+    mode,
+    build: (out, env) =>
+      execFileSync('node', [path.join(here, 'settings-build.mjs'), out, mode], {
+        cwd: repo,
+        env: { ...env, NODE_ENV: mode },
+        stdio: 'pipe',
+      }),
+  });
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -74,7 +96,11 @@ export function buildFixture(mode = 'production') {
  * scripts added before the page's own, the first frame waited for. `query` is the fixture's address (`case=sheet&host=ok`), `ready` the selector that says the page is drawn. `fonts`: `normalize` puts the UI font as the shell probes do
  * (the measured pages), `none` leaves the page's own fonts and timers alone (the pages whose timers and frames are counted).
  */
-export async function openFixture(env, query, { viewport, init = [], ready, fonts = 'normalize', theme } = {}) {
+export async function openFixture(
+  env,
+  query,
+  { viewport, init = [], ready, fonts = 'normalize', theme } = {},
+) {
   const context = await env.browser.newContext({ viewport: viewport ?? env.viewport });
   const page = await context.newPage();
   // Every wait of a section has a deadline of its own: a step that cannot be done is a failure of the section, soon, and not the end of the run.
@@ -82,22 +108,38 @@ export async function openFixture(env, query, { viewport, init = [], ready, font
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message.slice(0, 200)));
   page.on('console', (message) => {
-    if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) errors.push(message.text().slice(0, 200));
+    if (message.type() === 'error' && !message.text().startsWith('Failed to load resource'))
+      errors.push(message.text().slice(0, 200));
   });
   page.on('response', (response) => {
-    if (response.status() >= 400 && !response.url().endsWith('/favicon.ico') && !response.url().includes('/wails/')) errors.push(`${response.status()} ${response.url()}`);
+    if (
+      response.status() >= 400 &&
+      !response.url().endsWith('/favicon.ico') &&
+      !response.url().includes('/wails/')
+    )
+      errors.push(`${response.status()} ${response.url()}`);
   });
   for (const script of init) await page.addInitScript(script);
   const themed = theme === undefined ? '' : `&theme=${theme}`;
-  await page.goto(`${env.origin}/shell/probes/settings-fixture.html?${query}${themed}`, { waitUntil: 'load' });
-  await page.waitForSelector(ready ?? (query.includes('case=window') ? '[data-settings-part="window"]' : '[data-shell-part="window"]'), { timeout: 10_000 });
+  await page.goto(`${env.origin}/shell/probes/settings-fixture.html?${query}${themed}`, {
+    waitUntil: 'load',
+  });
+  await page.waitForSelector(
+    ready ??
+      (query.includes('case=window')
+        ? '[data-settings-part="window"]'
+        : '[data-shell-part="window"]'),
+    { timeout: 10_000 },
+  );
   if (fonts === 'normalize') await normalizeFont(page, { rootVar: '--ov-font-ui' });
   return { page, context, errors };
 }
 
 /** The chord that opens Settings in this page: Command comma on a Mac, Control comma elsewhere (the page decides by `navigator.platform`, as the shell does). */
 export async function chordOf(page) {
-  return (await page.evaluate(() => /mac/i.test(navigator.platform))) ? 'Meta+Comma' : 'Control+Comma';
+  return (await page.evaluate(() => /mac/i.test(navigator.platform)))
+    ? 'Meta+Comma'
+    : 'Control+Comma';
 }
 
 /** The key that closes a window on this platform: Command W on a Mac, Control W elsewhere. */
@@ -114,24 +156,43 @@ export async function openSheet(page) {
 /** Opens the same Settings body in either container, with the supplied fixture query parameters. */
 export async function openSettings(env, container, params = {}) {
   const query = new URLSearchParams({ case: container, ...params });
-  if (container === 'window') query.set('request', JSON.stringify({ requestId: 1, target: '/settings?category=appearance', visible: true }));
-  const opened = await openFixture(env, query.toString(), { viewport: container === 'window' ? WINDOW_SIZES.preferred : env.viewport });
+  if (container === 'window')
+    query.set(
+      'request',
+      JSON.stringify({ requestId: 1, target: '/settings?category=appearance', visible: true }),
+    );
+  const opened = await openFixture(env, query.toString(), {
+    viewport: container === 'window' ? WINDOW_SIZES.preferred : env.viewport,
+  });
   if (container === 'sheet') await openSheet(opened.page);
-  else await opened.page.waitForSelector('[data-settings-part="window"][data-visible="true"] [data-settings-row]', { timeout: 10_000 });
+  else
+    await opened.page.waitForSelector(
+      '[data-settings-part="window"][data-visible="true"] [data-settings-row]',
+      { timeout: 10_000 },
+    );
   return opened;
 }
 
 /** Chooses a page in the expanded Settings tree and waits for its content in either container. */
 export async function goToPage(page, id) {
-  await page.locator(`[data-settings-part="tree"] [role="treeitem"][data-settings-page="${id}"]`).click();
+  await page.locator(`[data-settings-part="nav"] [role="treeitem"][data-ov-id="${id}"]`).click();
   // `attached`, not visible: Playwright's WebKit does not call a page's section visible when it is taller than the pane that scrolls it (its header and rows are).
-  await page.waitForSelector(`[data-settings-part="page"][data-settings-page-id="${id}"]`, { state: 'attached', timeout: 5000 });
+  await page.waitForSelector(`[data-settings-part="page"][data-settings-page-id="${id}"]`, {
+    state: 'attached',
+    timeout: 5000,
+  });
 }
 
 /** The window's own page told to show: the host's `OpenSettings(target)` (a new request id and the target) and the event that reaches the page. Answers when the rows are in. */
 export async function showWindow(page, target = '/settings?category=terminal', requestId = 1) {
-  await page.evaluate(([to, id]) => window.__windows.emit({ requestId: id, target: to, visible: true }), [target, requestId]);
-  await page.waitForSelector('[data-settings-part="window"][data-visible="true"] [data-settings-row]', { timeout: 10_000 });
+  await page.evaluate(
+    ([to, id]) => window.__windows.emit({ requestId: id, target: to, visible: true }),
+    [target, requestId],
+  );
+  await page.waitForSelector(
+    '[data-settings-part="window"][data-visible="true"] [data-settings-row]',
+    { timeout: 10_000 },
+  );
 }
 
 /**
@@ -146,14 +207,16 @@ export async function tabKeys(browser) {
   await page.keyboard.press('Tab');
   const plain = await page.evaluate(() => document.activeElement?.id === 'b');
   await context.close();
-  return plain ? { forward: 'Tab', backward: 'Shift+Tab' } : { forward: 'Alt+Tab', backward: 'Alt+Shift+Tab' };
+  return plain
+    ? { forward: 'Tab', backward: 'Shift+Tab' }
+    : { forward: 'Alt+Tab', backward: 'Alt+Shift+Tab' };
 }
 
 /** A short name of what has the focus: an element's accessible name, its label or its text. Runs in the page. */
 export const WHO = () => {
   const element = document.activeElement;
   if (element === null || element === document.body) return 'body';
-  const labelled = element.getAttribute('aria-label') ?? (element.labels?.[0]?.textContent ?? null);
+  const labelled = element.getAttribute('aria-label') ?? element.labels?.[0]?.textContent ?? null;
   const text = (element.textContent ?? '').trim();
   const own = (labelled ?? text).replace(/\s+/g, ' ').slice(0, 48);
   return own === '' ? element.tagName.toLowerCase() : own;
@@ -198,8 +261,14 @@ export function commitWalker() {
   const COMPONENT = new Set([0, 11, 14, 15]);
   const PERFORMED_WORK = 1;
   let before = new WeakSet();
-  const rowId = (fiber) => (fiber.tag === 5 && fiber.memoizedProps !== null && typeof fiber.memoizedProps === 'object' ? fiber.memoizedProps['data-settings-row'] : undefined);
-  const rendered = (fiber) => COMPONENT.has(fiber.tag) && !before.has(fiber) && (fiber.flags & PERFORMED_WORK) === PERFORMED_WORK;
+  const rowId = (fiber) =>
+    fiber.tag === 5 && fiber.memoizedProps !== null && typeof fiber.memoizedProps === 'object'
+      ? fiber.memoizedProps['data-settings-row']
+      : undefined;
+  const rendered = (fiber) =>
+    COMPONENT.has(fiber.tag) &&
+    !before.has(fiber) &&
+    (fiber.flags & PERFORMED_WORK) === PERFORMED_WORK;
   const anyBelow = (fiber) => {
     for (let child = fiber.child; child !== null; child = child.sibling) {
       if (rendered(child) || anyBelow(child)) return true;

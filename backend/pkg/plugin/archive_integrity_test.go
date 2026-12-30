@@ -117,6 +117,7 @@ func TestRegistryIntegrityNeverPublishesRejectedTheme(t *testing.T) {
 		{"unsigned registry archive", integrityRelease{other.data, other.checksum, ""}, "did not supply a signature", false},
 		{"malformed signature", integrityRelease{other.data, other.checksum, "!"}, "not valid", false},
 		{"different signing key", other, "not valid", false},
+		{"older signed release under a newer version", old, `contains version "1.0.0"`, false},
 		{"file replaced after signed download", old, "checksum", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -176,9 +177,8 @@ func TestArchiveReceiptTracksInstallRatherThanIdenticalBytes(t *testing.T) {
 	pm := newTestManager(t)
 	archive := themeArchive(t, "1.0.0", themeFamily("#81A1C1"))
 	local := plugintypes.ArchiveProvenance{Kind: plugintypes.ArchiveLocal}
-	pick, err := pm.previewLocalPlugin(archive, false)
-	require.NoError(t, err)
-	require.NoError(t, pm.InstallNewLocalPlugin(pick.Token), "no registry, custom trust setting, or signing key for local installs")
+	_, err := pm.installPickedFile(t.Context(), archive, (&person{allow: true}).ask)
+	require.NoError(t, err, "no registry, custom trust setting, or signing key for local installs")
 	require.Equal(t, local, listedPlugin(t, pm, themeOwner).ArchiveProvenance, "a picker digest is not a signature")
 
 	release, key := signedTestRelease(t, archive)
@@ -245,7 +245,7 @@ func TestReviewedReleaseCannotReplaceAnotherRegistrysSignedTheme(t *testing.T) {
 		Version: review.Version, Channel: "stable", RegistrySource: review.RegistrySource, ArtifactChecksum: review.ArtifactChecksum,
 		PreviousVersion: &before.Metadata.Version, PreviousRevision: before.Revision,
 	}
-	_, err = pm.installRegistryRelease(themeOwner, selection, false)
+	_, err = pm.installRegistryRelease(themeOwner, selection, false, keycustody.Person{})
 	var problem *apperror.AppError
 	require.ErrorAs(t, err, &problem)
 	require.Equal(t, http.StatusForbidden, problem.Status, "a non-host caller cannot acquire B’s private release")
@@ -281,7 +281,7 @@ func reviewedIntegrityPair(t *testing.T, pm *pluginManager, private bool, candid
 	}
 	review := func(version string) RegistryRelease {
 		return RegistryRelease{Version: version, Channel: "stable", RegistrySource: origin.Source,
-			ArtifactChecksum: releases[version].checksum, DataOnlyTheme: true}
+			ArtifactChecksum: releases[version].checksum, RequireDataOnly: true}
 	}
 	return origin, review("1.0.0"), review("2.0.0")
 }
@@ -374,7 +374,7 @@ func TestReviewedDataOnlyThemeRejectsSignedMixedPackage(t *testing.T) {
 			require.Equal(t, apperror.TypePluginThemeConsentMismatch, problem.Type, "a version number alone cannot grant code execution")
 			require.Equal(t, previous, listedPlugin(t, pm, themeOwner))
 			require.Equal(t, files, archiveDeadRuntimeTree(t, pm.pluginsRoot.ResolvePath("")))
-			update.DataOnlyTheme = false // Control: a user explicitly agreed to plugin code.
+			update.RequireDataOnly = false // Control: a user explicitly agreed to plugin code.
 			_, err = pm.InstallRegistryRelease(themeOwner, update)
 			require.NoError(t, err)
 			require.FileExists(t, pm.pluginsRoot.ResolvePath(themeOwner+"/assets/entry.js"))

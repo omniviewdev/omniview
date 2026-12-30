@@ -3,23 +3,24 @@
     overflow-wrap: anywhere;
   }
 
-  .group {
-    min-inline-size: 0;
-    margin: 0;
-    padding: 0;
-    padding-block-start: var(--ov-spacing-4);
-    padding-inline-start: var(--ov-spacing-8);
-    border: 0;
-    border-inline-start: 1px solid var(--ov-border-subtle);
+  /* The server's words are as long as it likes: they take no more of the window than leaves the buttons in it. */
+  .refusal {
+    max-block-size: 30dvh;
+    overflow: auto;
   }
 
-  .group > legend {
-    max-inline-size: 100%;
-    padding: 0;
+  /* A line about what the action would hit: the value and, muted beside it, what it is of. */
+  .fact {
+    display: flex;
+    align-items: baseline;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    white-space: nowrap;
   }
 
-  .group .group .group {
-    padding-inline-start: 0;
-    border-inline-start: 0;
+  .factDetail {
+    flex: 1;
+    min-width: 0;
+    color: var(--ov-fg-muted);
   }
 }

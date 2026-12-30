@@ -18,7 +18,15 @@ export function installSampler({ specs, eps }) {
       return [box.x, box.y, box.width, box.height];
     });
   const base = read();
-  const state = { frames: 0, phase: 'start', phases: {}, moves: {}, shiftValue: 0, shifts: 0, stopped: false };
+  const state = {
+    frames: 0,
+    phase: 'start',
+    phases: {},
+    moves: {},
+    shiftValue: 0,
+    shifts: 0,
+    stopped: false,
+  };
   // Only what happens from here on: a buffered observer would also count the load and the setup of the case, which are not the operation's.
   let observer = null;
   try {
@@ -44,7 +52,12 @@ export function installSampler({ specs, eps }) {
       if (was === null || is === null) {
         if ((was === null) !== (is === null)) {
           const key = `${spec.name}.present`;
-          state.moves[key] = state.moves[key] ?? { max: 1, frames: 0, phase: state.phase, frame: state.frames };
+          state.moves[key] = state.moves[key] ?? {
+            max: 1,
+            frames: 0,
+            phase: state.phase,
+            frame: state.frames,
+          };
           state.moves[key].frames += 1;
         }
         return;
@@ -56,7 +69,12 @@ export function installSampler({ specs, eps }) {
         const d = Math.abs(is[k] - was[k]);
         if (d <= eps) continue;
         const key = `${spec.name}.${letter}`;
-        const move = state.moves[key] ?? { max: 0, frames: 0, phase: state.phase, frame: state.frames };
+        const move = state.moves[key] ?? {
+          max: 0,
+          frames: 0,
+          phase: state.phase,
+          frame: state.frames,
+        };
         move.max = Math.max(move.max, d);
         move.frames += 1;
         state.moves[key] = move;
@@ -108,9 +126,6 @@ export const LIST_PARTS = [
   { name: 'title', sel: 'h1', ignore: 'w' },
   { name: 'commands', sel: '[role="group"][aria-label$=" commands"]' },
   { name: 'refresh', sel: '[role="group"][aria-label$=" commands"] button' },
-  { name: 'quick', sel: '[data-ov-block="filters"] > [role="group"]' },
-  { name: 'chipAll', sel: '[data-ov-block="filters"] button', nth: 0 },
-  { name: 'chipCompleted', sel: '[data-ov-block="filters"] button', nth: 4 },
   { name: 'toolbar', sel: '[data-ov-block="toolbar"] > [role="group"]' },
   { name: 'search', sel: 'input[type="search"]' },
   { name: 'thead', sel: 'thead' },
@@ -130,9 +145,16 @@ export const HEADER_PARTS = [
   { name: 'next', sel: '[data-fixture="next"]' },
 ];
 
-const LONG = 'Waiting for the API server to confirm that every replica of orders-api in the checkout deployment is ready to receive traffic in the staging environment';
+const LONG =
+  'Waiting for the API server to confirm that every replica of orders-api in the checkout deployment is ready to receive traffic in the staging environment';
 const TITLE = 'Scale orders-api';
-const running = { title: TITLE, state: 'running', text: 'Adding 3 replicas', progress: 0.33, actions: ['cancel'] };
+const running = {
+  title: TITLE,
+  state: 'running',
+  text: 'Adding 3 replicas',
+  progress: 0.33,
+  actions: ['cancel'],
+};
 
 /**
  * One operation going through its states, in the realistic texts of the mock's slot and longer ones: queued, running (determinate and indeterminate, a
@@ -140,21 +162,102 @@ const running = { title: TITLE, state: 'running', text: 'Adding 3 replicas', pro
  * cancelled, unknown, retried, dismissed. `null` is the slot at rest.
  */
 export const OPERATIONS = [
-  ['queued', { title: TITLE, state: 'queued', text: 'Queued · waiting for a free worker', progress: 'indeterminate', actions: ['cancel'] }],
+  [
+    'queued',
+    {
+      title: TITLE,
+      state: 'queued',
+      text: 'Queued · waiting for a free worker',
+      progress: 'indeterminate',
+      actions: ['cancel'],
+    },
+  ],
   ['running determinate', running],
   ['running with no Cancel', { ...running, actions: [] }],
-  ['running indeterminate', { ...running, text: 'Waiting for the API server', progress: 'indeterminate' }],
+  [
+    'running indeterminate',
+    { ...running, text: 'Waiting for the API server', progress: 'indeterminate' },
+  ],
   ['running label too long', { ...running, text: LONG, progress: 0.6 }],
-  ['paused', { title: TITLE, state: 'paused', text: 'Paused · Waiting for approval', progress: 0.5, actions: ['cancel'] }],
-  ['succeeded', { title: TITLE, state: 'succeeded', text: 'Scaled orders-api to 3 replicas', dismiss: true }],
-  ['succeeded two lines', { title: TITLE, state: 'succeeded', text: 'Scaled orders-api to 3 replicas in checkout and waited for every replica to report ready in the staging environment', dismiss: true }],
-  ['succeeded with no Dismiss', { title: TITLE, state: 'succeeded', text: 'Scaled orders-api to 3 replicas' }],
-  ['failed two lines', { title: TITLE, state: 'failed', text: "Couldn't scale orders-api. The API server refused: the checkout quota allows 2 replicas.", actions: ['retry'], dismiss: true }],
-  ['failed longer than two lines', { title: TITLE, state: 'failed', text: `${LONG}. ${LONG}.`, actions: ['retry'], dismiss: true }],
-  ['failed with no Retry', { title: TITLE, state: 'failed', text: "Couldn't scale orders-api. The API server refused.", dismiss: true }],
+  [
+    'paused',
+    {
+      title: TITLE,
+      state: 'paused',
+      text: 'Paused · Waiting for approval',
+      progress: 0.5,
+      actions: ['cancel'],
+    },
+  ],
+  [
+    'succeeded',
+    { title: TITLE, state: 'succeeded', text: 'Scaled orders-api to 3 replicas', dismiss: true },
+  ],
+  [
+    'succeeded two lines',
+    {
+      title: TITLE,
+      state: 'succeeded',
+      text: 'Scaled orders-api to 3 replicas in checkout and waited for every replica to report ready in the staging environment',
+      dismiss: true,
+    },
+  ],
+  [
+    'succeeded with no Dismiss',
+    { title: TITLE, state: 'succeeded', text: 'Scaled orders-api to 3 replicas' },
+  ],
+  [
+    'failed two lines',
+    {
+      title: TITLE,
+      state: 'failed',
+      text: "Couldn't scale orders-api. The API server refused: the checkout quota allows 2 replicas.",
+      actions: ['retry'],
+      dismiss: true,
+    },
+  ],
+  [
+    'failed longer than two lines',
+    { title: TITLE, state: 'failed', text: `${LONG}. ${LONG}.`, actions: ['retry'], dismiss: true },
+  ],
+  [
+    'failed with no Retry',
+    {
+      title: TITLE,
+      state: 'failed',
+      text: "Couldn't scale orders-api. The API server refused.",
+      dismiss: true,
+    },
+  ],
   ['failed with neither', { title: TITLE, state: 'failed', text: "Couldn't scale orders-api." }],
-  ['cancelled', { title: TITLE, state: 'cancelled', text: 'Canceled · Stopped before every replica was ready', actions: ['retry'], dismiss: true }],
-  ['unknown', { title: TITLE, state: 'unknown', text: 'The connection dropped before the API server answered; the scale may or may not have happened', dismiss: true }],
-  ['retried', { title: TITLE, state: 'running', text: 'Attempt 2 · Adding 3 replicas', progress: 0, actions: ['cancel'] }],
+  [
+    'cancelled',
+    {
+      title: TITLE,
+      state: 'cancelled',
+      text: 'Canceled · Stopped before every replica was ready',
+      actions: ['retry'],
+      dismiss: true,
+    },
+  ],
+  [
+    'unknown',
+    {
+      title: TITLE,
+      state: 'unknown',
+      text: 'The connection dropped before the API server answered; the scale may or may not have happened',
+      dismiss: true,
+    },
+  ],
+  [
+    'retried',
+    {
+      title: TITLE,
+      state: 'running',
+      text: 'Attempt 2 · Adding 3 replicas',
+      progress: 0,
+      actions: ['cancel'],
+    },
+  ],
   ['dismissed', null],
 ];

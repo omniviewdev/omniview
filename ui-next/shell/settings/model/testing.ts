@@ -1,9 +1,11 @@
+import type { AgentAccessRow } from './agentAccess';
 import type { RecordedConnection, RecordedState } from './recordedConnections';
 import type { SettingsSession } from './session';
 import type { HostCategory, HostCommit, HostOption, HostSetting, HostSettingType, HostSnapshot, HostValidation, SettingsChange, SettingsClient, SettingsPlugin, SettingsRequest, SettingsWindowClient } from './types';
+import { addListener, tellAll } from '../../../listen';
 
 // Test support only: nothing in the model imports this file. A host snapshot built as plain data, with the host's own categories as the Go side declares them today (`internal/settings/{general,appearance,terminal,
-// editor,developer,telemetry}.go`: ids, types, labels, descriptions, options and defaults), and a client that answers from memory, the way the host's settings service does (`backend/pkg/settings/service.go`).
+// editor,developer,telemetry,keymap}.go` and `placement.go`: ids, types, labels, descriptions, groups, order, display, units, options and defaults; `internal/settings/fixture_categories_next_test.go` keeps the copy true), and a client that answers from memory, the way the host's settings service does (`backend/pkg/settings/service.go`).
 
 type Extra = Partial<Omit<HostSetting, 'id' | 'type' | 'label' | 'description' | 'default' | 'value'>>;
 
@@ -29,125 +31,131 @@ export function setting(id: string, type: HostSettingType, label: string, descri
   };
 }
 
-export function category(id: string, label: string, description: string, icon: string, settings: readonly HostSetting[]): HostCategory {
-  return { id, label, description, icon, settings: Object.fromEntries(settings.map((entry) => [entry.id, entry])) };
+export function category(id: string, label: string, description: string, icon: string, settings: readonly HostSetting[], meta: Pick<HostCategory, 'parent' | 'order' | 'keywords' | 'groups' | 'page' | 'pageOnly'> = {}): HostCategory {
+  return { id, label, description, icon, settings: Object.fromEntries(settings.map((entry) => [entry.id, entry])), ...meta };
 }
 
 /** What the store of recorded connections holds when the host has been read: the connections a person chose are recorded (the mode is `chosen`, which is how recording was before it had one), the history is on and the notice was shown. */
 export function recordedState(chosen: readonly RecordedConnection[] = [], rest: Partial<RecordedState> = {}): RecordedState {
-  return { phase: 'ready', mode: 'chosen', chosen, excluded: [], on: true, noticed: true, ...rest };
+  return { phase: 'ready', mode: 'chosen', chosen, excluded: [], on: true, noticed: true, weakLinks: false, ...rest };
 }
 
 const file = { enabled: true, allowFolders: false, multiple: false, extensions: [] as readonly string[], relative: false };
 
-export const GENERAL = category('general', 'General', 'General settings for the application', 'LuSettings2', [
-  setting('language', 'text', 'Language', 'The language to use when displaying text', 'en', { options: opts(['en', 'English'], ['es', 'Spanish']) }),
-]);
+export const GENERAL = category('general', 'General', '', 'LuSettings2', [
+  setting('language', 'text', 'Language', '', 'en', { options: opts(['en', 'English'], ['es', 'Spanish']), group: 'language-region', order: 1 }),
+  setting('restoreSession', 'toggle', 'Reopen tabs on launch', '', true, { group: 'startup', order: 2 }),
+  setting('update_mode', 'text', 'Update mode', '', 'check_only', { options: [{ value: 'automatic', label: 'Automatic', description: 'Download updates in the background and ask to restart' }, { value: 'check_only', label: 'Check only', description: 'Tell you when an update is available. Nothing is downloaded until you ask.' }, { value: 'manual', label: 'Manual', description: 'Check only when you ask' }], group: 'updates', order: 4, display: 'radio' }),
+  setting('check_interval_hours', 'integer', 'Check every', '', 6, { group: 'updates', order: 5, unit: 'h', min: 1, max: 168, enabledWhen: { setting: 'update_mode', notEquals: 'manual' }, disabledReason: 'Choose Automatic or Check only to check in the background.' }),
+  setting('live_metrics', 'text', 'Live metrics', '', 'normal', { options: opts(['normal', 'Every 15 s'], ['slower', 'Every minute'], ['off', 'Off']), group: 'metrics', order: 3, display: 'radio' }),
+  setting('whats_new', 'text', 'What’s new', '', 'large', { options: [{ value: 'large', label: 'After large updates', description: 'Open the page after a large update, and show a notice after others' }, { value: 'always', label: 'After every update', description: 'Open the page after every update' }, { value: 'never', label: 'Never', description: 'Show a notice only when an update leaves something for you to do' }], group: 'updates', order: 6, display: 'radio' }),
+], { order: 30, groups: [{ id: 'language-region', label: 'Language & Region', order: 1 }, { id: 'startup', label: 'Startup', order: 2 }, { id: 'updates', label: 'Updates', order: 3 }, { id: 'metrics', label: 'Metrics', order: 4 }] });
 
-export const APPEARANCE = category('appearance', 'Appearance', 'Customize the look and feel of the application', 'LuPaintbrush', [
-  setting('windowMaterial', 'text', 'Material', '', 'opaque', { options: opts(['opaque', 'Opaque'], ['translucent', 'Translucent'], ['glass', 'Liquid Glass']) }),
-  setting('glassStyle', 'text', 'Glass style', '', 'regular', { options: opts(['regular', 'Regular'], ['clear', 'Clear']) }),
-  setting('chromeOpacity', 'integer', 'Window chrome', '', 62),
-  setting('contentOpacity', 'integer', 'Content', '', 94),
-  setting('menuOpacity', 'integer', 'In-app menus', '', 90),
-  setting('sheetOpacity', 'integer', 'Sheets and dialogs', '', 96),
-  setting('theme', 'text', 'Theme', 'The color theme for the application UI', 'void'),
-  setting('themeMode', 'text', 'Theme mode', '', 'fixed', { options: opts(['fixed', 'Fixed'], ['system', 'Follow System']) }),
-  setting('themeDark', 'text', 'Dark theme', '', 'void'),
-  setting('themeLight', 'text', 'Light theme', '', 'light'),
-  setting('density', 'text', 'UI Density', 'Choose comfortable spacing or a compact layout.', 'comfortable', { options: opts(['comfortable', 'Comfortable'], ['compact', 'Compact']) }),
-  setting('textSize', 'text', 'UI Text Size', 'Scale interface text independently of density. Terminal and code editor fonts stay unchanged.', '100', {
-    options: opts(['80', '80%'], ['90', '90%'], ['100', '100%'], ['110', '110%'], ['125', '125%']),
-  }),
-  setting('motion', 'text', 'Motion', 'Follow the system accessibility preference or choose animation behavior.', 'system', { options: opts(['system', 'Follow System'], ['normal', 'Normal'], ['reduced', 'Reduced']) }),
-]);
 
-export const TERMINAL = category('terminal', 'Terminal', 'Customize the behavior of the terminal', 'LuSquareTerminal', [
-  setting('nativeApplication', 'text', 'Native Terminal Application', 'macOS application for a fresh external resource shell. Built-in terminals are unchanged.', 'terminal'),
-  setting('defaultShell', 'text', 'Default Shell', 'The default shell to use when opening a terminal', '/bin/zsh'),
-  setting('remoteShells', 'text', 'Remote Shells', 'The shells to try, in order, when a terminal opens inside a resource such as a container. The first one the resource has starts, and sh is tried last. Names or absolute paths, separated by spaces.', 'bash zsh ash sh'),
-  setting('shellIntegration', 'toggle', 'Shell Integration', 'Let the shell tell the terminal where each command starts and ends, and in which directory. Applies to terminals opened after the change; the shell\'s startup files are never edited.', true),
-  setting('theme', 'text', 'Theme', 'The color theme for the terminal', 'application', {
-    options: opts(['application', 'Application'], ['dracula', 'Dracula'], ['solarized-dark', 'Solarized Dark'], ['solarized-light', 'Solarized Light'], ['nord', 'Nord'], ['one-light', 'One Light']),
-  }),
-  setting('fontSize', 'integer', 'Font Size', 'The size of the font in the terminal, in pixels, from 6 to 72.', 12),
-  setting('fontFamily', 'text', 'Font Family', 'Font names for the terminal, separated by commas, tried in order before the theme\'s monospace face. Empty uses the theme\'s face. Applies to the new Terminal tool.', ''),
-  setting('lineHeight', 'float', 'Line Height', 'The height of a row as a multiple of the font size, from 1 to 2. A row is never shorter than the font\'s own line height. Applies to the new Terminal tool.', 1.5),
-  setting('scrollback', 'integer', 'Scrollback', 'Lines the terminal keeps above the screen, from 0 to 100000. A larger value uses more memory for each terminal. Applies to the new Terminal tool.', 5000),
-  setting('cursorStyle', 'text', 'Cursor Style', 'The style of the cursor in the terminal', 'block', { options: opts(['block', 'Block'], ['underline', 'Underline'], ['bar', 'Bar']) }),
-  setting('cursorBlink', 'toggle', 'Cursor Blink', 'Whether the cursor should blink in the terminal', true),
-  setting('blinkingCursor', 'toggle', 'Blinking Cursor (new terminal)', 'Whether the cursor blinks in the new terminal. A blinking cursor keeps a timer running while the terminal has the focus, so it is off unless you turn it on. Applies to the new Terminal tool.', false),
-  setting('macOptionIsMeta', 'text', 'Option as Meta', 'Whether the Option key acts as Meta (Alt+B moves back a word) instead of typing a character. Automatic turns it on for the US and US International layouts. Applies to the new Terminal tool.', 'auto', { options: opts(['auto', 'Automatic'], ['on', 'On'], ['off', 'Off']) }),
-  setting('bell', 'text', 'Bell', 'What the terminal does when a program rings the bell. The terminal never makes a sound. Applies to the new Terminal tool.', 'visual', { options: opts(['off', 'Off'], ['visual', 'Visual']) }),
-  setting('gpuAcceleration', 'text', 'GPU Acceleration', 'Whether the terminal draws with the GPU. Automatic uses it while the terminal is shown and falls back to the slower renderer if it fails. Applies to the new Terminal tool.', 'auto', { options: opts(['auto', 'Automatic'], ['on', 'On'], ['off', 'Off']) }),
-  setting('copyOnSelect', 'toggle', 'Copy on Select', 'Copy the selected text to the clipboard when you finish selecting it with the mouse. Applies to the new Terminal tool.', false),
-  setting('multiLinePasteWarning', 'text', 'Multi-line Paste Warning', 'Ask before pasting text of more than one line. Automatic asks only when the program has not asked for bracketed paste. Applies to the new Terminal tool.', 'auto', { options: opts(['auto', 'Automatic'], ['always', 'Always ask'], ['never', 'Never ask']) }),
-]);
+export const APPEARANCE = category('appearance', 'Appearance', '', 'LuPaintbrush', [
+  setting('themeMode', 'text', 'Theme mode', 'Use one theme, or switch between a dark and a light theme with the system appearance.', 'fixed', { options: opts(['fixed', 'Fixed'], ['system', 'Follow system']), group: 'theme', order: 1, display: 'segmented' }),
+  setting('theme', 'text', 'Color theme', '', 'void', { group: 'theme', order: 2, editor: 'host:theme-picker', visibleWhen: { setting: 'themeMode', notEquals: 'system' } }),
+  setting('themeDark', 'text', 'Dark theme', 'Used while the system appearance is dark.', 'void', { group: 'theme', order: 3, editor: 'host:theme-picker', visibleWhen: { setting: 'themeMode', equals: 'system' } }),
+  setting('themeLight', 'text', 'Light theme', 'Used while the system appearance is light.', 'light', { group: 'theme', order: 4, editor: 'host:theme-picker', visibleWhen: { setting: 'themeMode', equals: 'system' } }),
+  setting('density', 'text', 'Density', '', 'comfortable', { options: opts(['comfortable', 'Comfortable'], ['compact', 'Compact']), group: 'layout-text', order: 5, display: 'segmented' }),
+  setting('textSize', 'text', 'Text size', 'Scale interface, terminal and code editor text independently of density.', '100', { options: opts(['80', '80%'], ['90', '90%'], ['100', '100%'], ['110', '110%'], ['125', '125%']), group: 'layout-text', order: 6, display: 'segmented' }),
+  setting('tabLabels', 'text', 'Tab labels', 'How much of a tab\'s name its tab shows: the full title, the name of the resource without its kind, or the icon alone. A tab\'s tooltip always says the full name.', 'full', { options: opts(['full', 'Full'], ['short', 'Short'], ['icon', 'Icon only']), group: 'layout-text', order: 7, display: 'segmented' }),
+  setting('windowMaterial', 'text', 'Window material', 'Whether the window is solid or lets the desktop show through. The four opacity settings below apply only when it is not Opaque.', 'opaque', { options: opts(['opaque', 'Opaque'], ['translucent', 'Translucent'], ['glass', 'Liquid Glass']), group: 'window-material', order: 8 }),
+  setting('glassStyle', 'text', 'Glass style', 'How much of the desktop shows through Liquid Glass.', 'regular', { options: opts(['regular', 'Regular'], ['clear', 'Clear']), group: 'window-material', order: 9, display: 'segmented', visibleWhen: { setting: 'windowMaterial', equals: 'glass' } }),
+  setting('chromeOpacity', 'integer', 'Window frame opacity', 'How solid the window frame is: top bar, rail, status bar, gaps, and the title strips of Settings and reports. 0 shows the desktop through it.', 62, { group: 'opacity', order: 10, display: 'slider', unit: '%', min: 0, max: 100, enabledWhen: { setting: 'windowMaterial', in: ['translucent', 'glass'] }, disabledReason: 'Requires a translucent material.' }),
+  setting('contentOpacity', 'integer', 'Sidebar and page opacity', 'How solid the sidebar, page, inspector and bottom panel are. The window frame lies under them, so the desktop shows only if both are see-through.', 94, { group: 'opacity', order: 11, display: 'slider', unit: '%', min: 0, max: 100, enabledWhen: { setting: 'windowMaterial', in: ['translucent', 'glass'] }, disabledReason: 'Requires a translucent material.' }),
+  setting('menuOpacity', 'integer', 'Menu and picker opacity', 'How solid menus, pickers and the filter panel are. 0 shows what is behind them, 100 is solid.', 90, { group: 'opacity', order: 12, display: 'slider', unit: '%', min: 0, max: 100, enabledWhen: { setting: 'windowMaterial', in: ['translucent', 'glass'] }, disabledReason: 'Requires a translucent material.' }),
+  setting('sheetOpacity', 'integer', 'Dialog and sheet opacity', 'How solid dialogs, sheets, popovers, hover cards, the command palette and the Settings window are. 0 shows what is behind them, 100 is solid.', 96, { group: 'opacity', order: 13, display: 'slider', unit: '%', min: 0, max: 100, enabledWhen: { setting: 'windowMaterial', in: ['translucent', 'glass'] }, disabledReason: 'Requires a translucent material.' }),
+  setting('motion', 'text', 'Motion', '', 'system', { options: opts(['system', 'Follow system'], ['normal', 'Normal'], ['reduced', 'Reduced']), group: 'accessibility', order: 14 }),
+  setting('reduceTransparency', 'toggle', 'Reduce transparency', 'Draw every surface of the window solid, whatever its material and opacity settings say. Those choices are kept for when this is off.', false, { group: 'accessibility', order: 15 }),
+], { order: 10, groups: [{ id: 'theme', label: 'Theme', order: 1 }, { id: 'layout-text', label: 'Layout & Text', order: 2 }, { id: 'window-material', label: 'Window Material', order: 3 }, { id: 'opacity', label: 'Opacity', parent: 'window-material', order: 1 }, { id: 'accessibility', label: 'Accessibility', order: 4 }] });
 
-export const EDITOR = category('editor', 'Editor', 'Change settings within the code editor', 'LuCode', [
-  setting('theme', 'text', 'Theme', 'The color theme for the editor', 'application', { options: opts(['application', 'Application'], ['brilliance-black', 'Brilliance Black'], ['github-dark', 'GitHub Dark']) }),
-  setting('folding', 'toggle', 'Folding', 'Enable code folding. Defaults to true.', true),
-  setting('foldingHighlight', 'toggle', 'Folding Highlight', 'Enable highlight for folded regions. Defaults to true.', true),
-  setting('fontSize', 'integer', 'Font Size', 'The size of the font in the editor.', 11),
-  setting('fontWeight', 'text', 'Font Weight', 'The font weight.', 'normal'),
-  setting('formatOnPaste', 'toggle', 'Format On Paste', 'Enable format on paste. Defaults to false.', false),
-  setting('formatOnType', 'toggle', 'Format On Type', 'Enable format on type. Defaults to false.', false),
-  setting('lineHeight', 'integer', 'Line Height', 'The line height.', 1),
-  setting('lineNumbers', 'text', 'Line Numbers', 'Control the rendering of line numbers. Defaults to \'on\'.', 'on', { options: opts(['on', 'On'], ['off', 'Off'], ['relative', 'Relative'], ['interval', 'Interval']) }),
-  setting('lineNumbersMinChars', 'integer', 'Line Number Width', 'Control the width of line numbers, by reserving horizontal space for rendering at least an amount of digits. Defaults to 5.', 5),
-  setting('minimapEnabled', 'toggle', 'Minimap Enabled', 'Enable the rendering of the minimap. Defaults to \'true\'', true),
-  setting('minimapScale', 'integer', 'Minimap Scale', 'Relative size of the font in the minimap. Defaults to 1.', 1),
-  setting('minimapShowSlider', 'text', 'Minimap Slider', 'Control the rendering of the minimap slider. Defaults to \'mouseover\'.', 'mouseover', { options: opts(['mouseover', 'Mouseover'], ['always', 'Always']) }),
-  setting('minimapSide', 'text', 'Minimap Side', 'Control the side of the minimap in editor. Defaults to \'right\'', 'right', { options: opts(['right', 'Right'], ['left', 'Left']) }),
-  setting('minimapSize', 'text', 'Minimap Size', 'Control the minimap rendering mode. Defaults to \'actual\'.', 'actual', { options: opts(['actual', 'Actual'], ['proportional', 'Proportional'], ['fill', 'Fill'], ['fit', 'Fit']) }),
-]);
+export const TERMINAL = category('terminal', 'Terminal', '', 'LuSquareTerminal', [
+  setting('defaultShell', 'text', 'Startup shell', '', '/bin/zsh', { group: 'shell', order: 1 }),
+  setting('remoteShells', 'text', 'Remote shells', 'The shells to try, in order, when a terminal opens inside a resource such as a container. The first one the resource has starts, and sh is tried last. Names or absolute paths, separated by spaces.', 'bash zsh ash sh', { group: 'shell', order: 2 }),
+  setting('shellIntegration', 'toggle', 'Shell integration', 'Let the shell tell the terminal where each command starts and ends, and in which directory. Applies to terminals opened after the change; the shell\'s startup files are never edited.', true, { group: 'shell', order: 3 }),
+  setting('nativeApplication', 'text', 'External terminal app', 'macOS application for a fresh external resource shell. Built-in terminals are unchanged.', 'terminal', { group: 'shell', order: 4, editor: 'host:native-terminal' }),
+  setting('theme', 'text', 'Color scheme', '', 'application', { options: opts(['application', 'Application'], ['dracula', 'Dracula'], ['solarized-dark', 'Solarized Dark'], ['solarized-light', 'Solarized Light'], ['one-dark-pro', 'One Dark Pro'], ['monokai', 'Monokai'], ['nord', 'Nord'], ['gruvbox-dark', 'Gruvbox Dark'], ['tokyo-night', 'Tokyo Night'], ['catppuccin-mocha', 'Catppuccin Mocha'], ['github-dark', 'GitHub Dark'], ['github-light', 'GitHub Light'], ['material-dark', 'Material Dark'], ['cobalt2', 'Cobalt2'], ['ayu-dark', 'Ayu Dark'], ['synthwave-84', 'Synthwave \'84'], ['rose-pine', 'Rose Pine'], ['kanagawa', 'Kanagawa'], ['everforest-dark', 'Everforest Dark'], ['one-light', 'One Light']), group: 'appearance', order: 5 }),
+  setting('fontFamily', 'text', 'Font', 'Font names for the terminal, separated by commas, tried in order before the theme\'s monospace face. Empty uses the theme\'s face.', '', { group: 'appearance', order: 6, display: 'mono' }),
+  setting('fontSize', 'integer', 'Font size', '', 12, { group: 'appearance', order: 7, unit: 'px' }),
+  setting('lineHeight', 'float', 'Line height', 'The height of a row as a multiple of the font size, from 1 to 2. A row is never shorter than the font\'s own line height.', 1.5, { group: 'appearance', order: 8 }),
+  setting('cursorStyle', 'text', 'Cursor style', '', 'block', { options: opts(['block', 'Block'], ['underline', 'Underline'], ['bar', 'Bar']), group: 'cursor', order: 9, display: 'segmented' }),
+  setting('blinkingCursor', 'toggle', 'Blinking cursor', 'Whether the cursor blinks in the new terminal. A blinking cursor keeps a timer running while the terminal has the focus, so it is off unless you turn it on.', false, { group: 'cursor', order: 10 }),
+  setting('cursorBlink', 'toggle', 'Cursor blink', '', true, { group: 'cursor', order: 11, deprecated: 'Superseded by Blinking cursor.' }),
+  setting('scrollback', 'integer', 'Scrollback lines', '', 5000, { group: 'behavior', order: 12 }),
+  setting('copyOnSelect', 'toggle', 'Copy on select', '', false, { group: 'behavior', order: 13 }),
+  setting('multiLinePasteWarning', 'text', 'Warn on multi-line paste', 'Ask before pasting text of more than one line. Automatic asks only when the program has not asked for bracketed paste.', 'auto', { options: opts(['auto', 'Automatic'], ['always', 'Always ask'], ['never', 'Never ask']), group: 'behavior', order: 14 }),
+  setting('macOptionIsMeta', 'text', 'Use Option as Meta', 'Whether the Option key acts as Meta (Alt+B moves back a word) instead of typing a character. Automatic turns it on for the US and US International layouts.', 'auto', { options: opts(['auto', 'Automatic'], ['on', 'On'], ['off', 'Off']), group: 'behavior', order: 15 }),
+  setting('bell', 'text', 'Bell', 'What the terminal does when a program rings the bell. The terminal never makes a sound.', 'visual', { options: opts(['off', 'Off'], ['visual', 'Visual']), group: 'behavior', order: 16 }),
+  setting('confirmOnExit', 'toggle', 'Confirm closing running sessions', 'When off, closing a terminal ends its program.', true, { group: 'behavior', order: 17 }),
+  setting('wordSeparators', 'text', 'Word separators', 'Double-click selects up to one of these characters.', ' ()[]{}\',"`', { group: 'behavior', order: 18, display: 'mono' }),
+  setting('gpuAcceleration', 'text', 'GPU rendering', 'Whether the terminal draws with the GPU. Automatic uses it while the terminal is shown and falls back to the slower renderer if it fails.', 'auto', { options: opts(['auto', 'Automatic'], ['on', 'On'], ['off', 'Off']), group: 'performance', order: 19 }),
+], { order: 50, groups: [{ id: 'shell', label: 'Shell', order: 1 }, { id: 'appearance', label: 'Appearance', order: 2 }, { id: 'cursor', label: 'Cursor', order: 3 }, { id: 'behavior', label: 'Behavior', order: 4 }, { id: 'performance', label: 'Performance', order: 5 }] });
 
-export const DEVELOPER = category('developer', 'Developer Settings', 'Settings for developing or writing plugins within Omniview', 'LuBeaker', [
-  setting('show_feature_channels', 'toggle', 'Show feature channels', 'List feature branch release channels for the app and plugins.', false),
-  setting('ui_inspection_enabled', 'toggle', 'UI inspection (WebKit)', 'Inspect this app from Safari Develop after restarting. Captures can expose sensitive application data.', false, { requiresRestart: true }),
-  setting('pprof_enabled', 'toggle', 'Enable local pprof', 'Enable unauthenticated profiling on 127.0.0.1 after restarting Omniview. Captures can expose sensitive process data. Do not forward this endpoint.', false, { requiresRestart: true }),
-  setting('plugin_pprof_enabled', 'toggle', 'Enable plugin pprof', 'Enable unauthenticated plugin profiling on 127.0.0.1 after restarting Omniview. Captures can expose sensitive process data. Do not forward these endpoints.', false, { requiresRestart: true }),
-  setting('pprof_port', 'integer', 'Host profiling port', 'Local pprof port after restarting Omniview. Use 0 to select an available port.', 6060, { requiresRestart: true }),
-  setting('registry_url', 'text', 'Registry URL', 'Base URL for the plugin registry API. Change this to point to a staging or self-hosted instance.', 'https://mkt.omniview.dev'),
-  setting(
-    'registry_public_key',
-    'text',
-    'Registry Signing Key',
-    'Hex-encoded Ed25519 public key used to verify plugin artifacts. Leave empty to use the built-in key; set it when the registry URL points to a staging or self-hosted instance that signs with its own key.',
-    '',
-  ),
-  setting('gopath', 'text', 'Go Path', 'Path to the Go binary', '', { fileSelection: file }),
-  setting('pnpmpath', 'text', 'PNPM Path', 'PNPM binary for standalone plugin development. Named workspaces require their owned launcher; select native pnpm with OMNIVIEW_PNPM_EXECUTABLE when starting the workspace instead.', '', { fileSelection: file }),
-  setting('nodepath', 'text', 'Node Path', 'Path to the Node binary', '', { fileSelection: file }),
-]);
+export const EDITOR = category('editor', 'Editor', '', 'LuCode', [
+  setting('theme', 'text', 'Color scheme', '', 'application', { options: opts(['application', 'Application'], ['brilliance-black', 'Brilliance Black'], ['github-dark', 'GitHub Dark']), group: 'appearance', order: 1 }),
+  setting('fontSize', 'integer', 'Font size', '', 11, { group: 'font', order: 2, unit: 'px' }),
+  setting('fontWeight', 'text', 'Font weight', 'The weight of the editor font, such as normal, bold or 500.', 'normal', { group: 'font', order: 3 }),
+  setting('lineHeight', 'integer', 'Line height', '', 1, { group: 'font', order: 4 }),
+  setting('formatOnPaste', 'toggle', 'Format on paste', '', false, { group: 'code-editing', order: 5 }),
+  setting('formatOnType', 'toggle', 'Format on type', '', false, { group: 'code-editing', order: 6 }),
+  setting('lineNumbers', 'text', 'Line numbers', '', 'on', { options: opts(['on', 'On'], ['off', 'Off'], ['relative', 'Relative'], ['interval', 'Interval']), group: 'gutter', order: 7 }),
+  setting('lineNumbersMinChars', 'integer', 'Line number width', 'The fewest digits the gutter reserves room for.', 5, { group: 'gutter', order: 8 }),
+  setting('folding', 'toggle', 'Code folding', '', true, { group: 'gutter', order: 9 }),
+  setting('foldingHighlight', 'toggle', 'Highlight folded regions', '', true, { group: 'gutter', order: 10, enabledWhen: { setting: 'folding' } }),
+  setting('minimapEnabled', 'toggle', 'Show minimap', '', true, { group: 'minimap', order: 11 }),
+  setting('minimapSide', 'text', 'Side', '', 'right', { options: opts(['right', 'Right'], ['left', 'Left']), group: 'minimap', order: 12, display: 'segmented', enabledWhen: { setting: 'minimapEnabled' } }),
+  setting('minimapSize', 'text', 'Size', 'How the minimap is sized against the file.', 'actual', { options: opts(['actual', 'Actual'], ['proportional', 'Proportional'], ['fill', 'Fill'], ['fit', 'Fit']), group: 'minimap', order: 13, enabledWhen: { setting: 'minimapEnabled' } }),
+  setting('minimapScale', 'integer', 'Scale', 'Size of the minimap text relative to the editor.', 1, { group: 'minimap', order: 14, enabledWhen: { setting: 'minimapEnabled' } }),
+  setting('minimapShowSlider', 'text', 'Show slider', 'When the slider that marks the visible part shows.', 'mouseover', { options: opts(['mouseover', 'Mouseover'], ['always', 'Always']), group: 'minimap', order: 15, display: 'segmented', enabledWhen: { setting: 'minimapEnabled' } }),
+], { order: 40, groups: [{ id: 'appearance', label: 'Appearance', order: 1 }, { id: 'font', label: 'Font', order: 2 }, { id: 'code-editing', label: 'Code Editing', order: 3 }, { id: 'gutter', label: 'Gutter', order: 4 }, { id: 'minimap', label: 'Minimap', order: 5 }] });
 
-export const TELEMETRY = category('telemetry', 'Telemetry', 'Configure observability, logging, tracing, metrics, and profiling', 'LuActivity', [
-  setting('enabled', 'toggle', 'Enable Telemetry', 'Master switch for all telemetry export. When off, no data is shipped externally.', false),
-  setting('client_id', 'text', 'Client ID', 'Optional installation identifier included in exported telemetry. Use only non-sensitive values. Changes require restart.', '', { requiresRestart: true }),
-  setting('traces', 'toggle', 'Traces', 'Enable distributed tracing via OpenTelemetry', true),
-  setting('metrics', 'toggle', 'Metrics', 'Enable metrics collection via OpenTelemetry', true),
-  setting('logs_ship', 'toggle', 'Ship Logs', 'Ship host logs using the selected log format. Local logs are always written.', true),
-  setting('logs_format', 'text', 'Log Export Format', 'Choose OTLP or the native Loki push API for shipped host logs.', 'otlp', { options: opts(['otlp', 'OpenTelemetry (OTLP)'], ['loki', 'Loki']) }),
-  setting('logs_ship_level', 'text', 'Log Ship Level', 'Minimum log level to ship externally', 'warn', { options: opts(['debug', 'debug'], ['info', 'info'], ['warn', 'warn'], ['error', 'error']) }),
-  setting('profiling', 'toggle', 'Continuous Profiling', 'Enable continuous profiling via Pyroscope (CPU, memory, goroutines)', false),
-  setting('endpoint_otlp', 'text', 'OTLP Traces and Metrics Endpoint', 'OTLP HTTP endpoint for traces and metrics (e.g., localhost:4318). Also used for OTLP logs when the OTLP log endpoint is empty.', ''),
-  setting('endpoint_otlp_logs', 'text', 'OTLP Log Endpoint', 'Optional OTLP HTTP endpoint for logs. When empty, logs reuse the traces and metrics endpoint and authentication.', ''),
-  setting('otlp_logs_tenant_id', 'text', 'OTLP Log Tenant ID', 'Optional X-Scope-OrgID header for OTLP logs.', ''),
-  setting('otlp_logs_auth_header', 'text', 'OTLP Log Auth Header', 'Optional HTTP authentication header name for a separate OTLP log endpoint.', ''),
-  setting('otlp_logs_auth_value', 'password', 'OTLP Log Auth Value', 'Optional HTTP authentication header value for a separate OTLP log endpoint.', '', { sensitive: true }),
-  setting('endpoint_loki', 'text', 'Loki Log Endpoint', 'Full Loki push URL, for example https://loki.example.com/loki/api/v1/push. Required when shipping logs in Loki format.', ''),
-  setting('loki_tenant_id', 'text', 'Loki Tenant ID', 'Optional Loki tenant sent in the X-Scope-OrgID header.', ''),
-  setting('loki_auth_header', 'text', 'Loki Auth Header', 'Optional HTTP authentication header name for Loki.', ''),
-  setting('loki_auth_value', 'password', 'Loki Auth Value', 'Optional HTTP authentication header value for Loki.', '', { sensitive: true }),
-  setting('endpoint_pyroscope', 'text', 'Pyroscope Endpoint', 'Pyroscope endpoint for continuous profiling (e.g., localhost:4040)', ''),
-  setting('auth_header', 'text', 'OTLP Traces and Metrics Auth Header', 'HTTP authentication header name for traces and metrics. Also used for OTLP logs when the OTLP log endpoint is empty.', ''),
-  setting('auth_value', 'password', 'OTLP Traces and Metrics Auth Value', 'HTTP authentication header value for traces and metrics. Also used for OTLP logs when the OTLP log endpoint is empty.', '', { sensitive: true }),
-]);
+export const DEVELOPER = category('developer', 'Advanced', '', 'LuBeaker', [
+  setting('show_feature_channels', 'toggle', 'Show feature channels', 'Offers releases built from feature branches.', false, { group: 'general', order: 1 }),
+  setting('ui_inspection_enabled', 'toggle', 'Web inspector', 'Inspect this app from Safari Develop after restarting. Captures can expose sensitive application data.', false, { requiresRestart: true, group: 'diagnostics', order: 2 }),
+  setting('pprof_enabled', 'toggle', 'Host profiling', 'Enable unauthenticated profiling on 127.0.0.1 after restarting Omniview. Captures can expose sensitive process data. Do not forward this endpoint.', false, { requiresRestart: true, group: 'profiling', order: 3 }),
+  setting('plugin_pprof_enabled', 'toggle', 'Plugin profiling', 'Enable unauthenticated plugin profiling on 127.0.0.1 after restarting Omniview. Captures can expose sensitive process data. Do not forward these endpoints.', false, { requiresRestart: true, group: 'profiling', order: 4 }),
+  setting('pprof_port', 'integer', 'Profiling port', 'Local pprof port after restarting Omniview. Use 0 to select an available port.', 6060, { requiresRestart: true, group: 'profiling', order: 5, enabledWhen: { any: [{ setting: 'pprof_enabled' }, { setting: 'plugin_pprof_enabled' }] }, disabledReason: 'Turn on host or plugin profiling to set a port.' }),
+  setting('registry_url', 'text', 'Registry URL', 'Base URL for the plugin registry API. Change this to point to a staging or self-hosted instance.', 'https://mkt.omniview.dev', { group: 'marketplace', order: 6 }),
+  setting('registry_public_key', 'text', 'Signing key', 'Hex-encoded Ed25519 public key used to verify plugin artifacts. Leave empty to use the built-in key; set it when the registry URL points to a staging or self-hosted instance that signs with its own key.', '', { group: 'marketplace', order: 7, display: 'mono', advanced: true }),
+  setting('gopath', 'text', 'Go', '', '', { fileSelection: file, group: 'toolchain', order: 8 }),
+  setting('pnpmpath', 'text', 'pnpm', 'PNPM binary for standalone plugin development. Named workspaces require their owned launcher; select native pnpm with OMNIVIEW_PNPM_EXECUTABLE when starting the workspace instead.', '', { fileSelection: file, group: 'toolchain', order: 9 }),
+  setting('nodepath', 'text', 'Node', '', '', { fileSelection: file, group: 'toolchain', order: 10 }),
+], { order: 90, groups: [{ id: 'general', label: 'General', order: 1 }, { id: 'diagnostics', label: 'Diagnostics', order: 2 }, { id: 'profiling', label: 'Profiling', order: 3 }, { id: 'marketplace', label: 'Marketplace', order: 4 }, { id: 'toolchain', label: 'Toolchain Paths', order: 5 }] });
+
+export const TELEMETRY = category('telemetry', 'Privacy & Diagnostics', 'Choose what Omniview shares to help find crashes, errors and slow spots', 'LuActivity', [
+  setting('level', 'text', 'What Omniview shares', 'Omniview records diagnostics on this computer and shares them only as you choose here. Your organization\'s policy can lower this. Requests for updates, release notes and plugins always name the app version, system and processor type. “What’s new” loads its pictures from our update server; if you check for updates manually, only after you do. Checks for plugin updates list the plugins you installed from a registry. Our update and plugin servers log the IP address of each request.', 'local', { options: [{ value: 'off', label: 'Off', description: 'Don\'t record diagnostics.' }, { value: 'local', label: 'This computer only', description: 'Record diagnostics on this computer and share none of them.' }, { value: 'crash', label: 'Crash reports', description: 'Share crash reports.' }, { value: 'error', label: 'Crashes and errors', description: 'Share crash reports and errors.' }, { value: 'all', label: 'Crashes, errors and performance', description: 'Share crash reports, errors and performance data.' }], group: 'sharing', order: 1 }),
+  setting('crash_auto_send', 'toggle', 'Send crash reports without asking', 'Send a short crash summary after a crash, with no prompt. Applies when Omniview shares crash reports or more. At most one report an hour and five a day are sent, and the crash text is never included.', false, { group: 'sharing', order: 2, enabledWhen: { setting: 'level', in: ['crash', 'error', 'all'] }, disabledReason: 'Share crash reports to send them automatically.', advanced: true }),
+  setting('profiling', 'toggle', 'Continuous profiling', 'Allow CPU and memory profiles when Omniview shares performance data.', false, { group: 'sharing', order: 3, enabledWhen: { setting: 'level', equals: 'all' }, disabledReason: 'Share performance data to allow profiling.', advanced: true }),
+  setting('endpoint', 'text', 'OTLP endpoint', 'Your own OTLP HTTP endpoint (for example localhost:4318). Traces, metrics and logs go to its standard paths when the level is set to share performance data.', '', { group: 'export', order: 4, advanced: true }),
+  setting('endpoint_header', 'password', 'Auth header', 'One HTTP header sent to your endpoint, written as Name: value (for example Authorization: Bearer token).', '', { sensitive: true, group: 'export', order: 5, advanced: true }),
+  setting('deployment_tag', 'text', 'Deployment tag', 'A label for this installation, sent only to your own endpoint. Up to 32 lower-case letters, digits and hyphens. Changes require restart.', '', { requiresRestart: true, group: 'export', order: 6, advanced: true }),
+], { order: 80, groups: [{ id: 'sharing', label: 'Data Sharing', order: 1 }, { id: 'export', label: 'Export Endpoint', collapsed: true, order: 2 }] });
 
 /** The Keyboard page's category: one text setting, the document the page edits itself (`internal/settings/keymap.go`). */
-export const KEYMAP = category('keymap', 'Keyboard', '', 'LuKeyboard', [
-  setting('bindings', 'text', 'Keyboard bindings', '', '{"version":1,"revision":0,"bindings":[]}'),
-]);
+export const NOTIFICATIONS = category('notifications', 'Notifications', '', 'LuBell', [
+  setting('toastDuration', 'integer', 'Notification duration', 'Failures and questions stay until closed.', 8, { group: 'toasts', order: 1, unit: 's', min: 2, max: 60 }),
+], { parent: 'general', order: 10, groups: [{ id: 'toasts', label: 'Toasts', order: 1 }] });
+
+export const NETWORK = category('network', 'Network & Proxy', '', 'LuNetwork', [
+  setting('proxyMode', 'text', 'Proxy', 'The proxy the app\'s own requests go through (marketplace, updates, chart icons, telemetry export). System follows the HTTP_PROXY, HTTPS_PROXY and NO_PROXY variables the app was started with. Plugins make their own connections and are not affected. Connections already open keep their route until they close.', 'system', { options: [{ value: 'none', label: 'None', description: 'Connect directly' }, { value: 'system', label: 'System', description: 'Use the proxy environment variables' }, { value: 'manual', label: 'Manual', description: 'Use the proxy entered below' }], group: 'proxy', order: 1, display: 'radio' }),
+  setting('proxyUrl', 'text', 'Proxy URL', 'The address of the proxy, such as http://proxy.example.com:3128. http, https, socks5 and socks5h are accepted. A proxy that asks for a password needs the System setting; no password is kept here. Requests fail while this is empty or not valid.', '', { group: 'proxy', order: 2, display: 'mono', visibleWhen: { setting: 'proxyMode', equals: 'manual' } }),
+  setting('noProxy', 'text', 'Bypass proxy for', 'Host names, domains, addresses and networks, separated by commas, that are reached directly, such as internal.example.com, .corp.example.com, 10.0.0.0/8. Local addresses are always reached directly.', '', { group: 'proxy', order: 3, display: 'mono', visibleWhen: { setting: 'proxyMode', equals: 'manual' } }),
+  setting('caFiles', 'text', 'Extra CA certificates', 'PEM files of certificate authorities to trust in addition to the system\'s. Certificates are always checked; this only adds authorities, such as your company\'s.', [], { group: 'certificates', order: 4, requiresRestart: true, fileSelection: { enabled: true, allowFolders: false, multiple: true, extensions: ['pem', 'crt', 'cer'], relative: false } }),
+], { parent: 'general', order: 20, groups: [{ id: 'proxy', label: 'HTTP Proxy', order: 1 }, { id: 'certificates', label: 'Certificates', order: 2 }] });
+
+export const KEYMAP = category('keymap', 'Keymap', '', 'LuKeyboard', [
+  setting('bindings', 'text', 'Keyboard bindings', '', '{"version":2,"revision":0,"active":"omniview","schemes":[]}', { order: 1, editor: 'host:keymap' }),
+], { order: 20 });
+
+/** One connection of an invented plugin as the host's policy list says it: open, with nothing saved about it. */
+export function agentRow(overrides: Partial<AgentAccessRow> = {}): AgentAccessRow {
+  return {
+    pluginID: 'acme', pluginName: 'Acme', ownerID: '', ownerName: '', connectionID: 'east', connectionName: 'East', access: '', effectiveAccess: true, reach: 'read', changingTools: 0, tools: [], preset: '', effectivePreset: 'read-only',
+    inheritedFrom: [], inheritedReason: '', inheritedBlockedBy: [], inheritedUnmatched: [], blockAlsoBlocks: [], blockSavedFor: [], noneSavedFor: [], blockedFrom: '', noneFrom: '', blockedFromClaimed: false, noneFromClaimed: false, reasonsTold: true, gone: false, inheritedNone: false, anyTool: true, serverOff: false, pluginOff: false, ownerOff: false, takenFromEarlier: false,
+    ...overrides,
+  };
+}
 
 /** The host's own categories, in the order the Go side lists them (`Definitions`). */
 export const HOST_CATEGORIES: readonly HostCategory[] = [GENERAL, APPEARANCE, TERMINAL, EDITOR, DEVELOPER, TELEMETRY];
@@ -159,6 +167,20 @@ export function withKeymap(client: SettingsClient): SettingsClient {
     snapshot: async (scope) => {
       const answer = await client.snapshot(scope);
       return scope.kind === 'host' ? { ...answer, categories: { ...answer.categories, keymap: KEYMAP } } : answer;
+    },
+  };
+}
+
+/** The Agent access page as the Go side declares it (`internal/settings/agent_access.go`): a view of the host draws it, and it holds no setting. */
+export const AGENT_ACCESS = category('agentAccess', 'Agent access', '', 'LuShield', [], { order: 75, page: 'host:agent-access', pageOnly: true });
+
+/** A host that declares the Agent access page. */
+export function withAgentAccess(client: SettingsClient): SettingsClient {
+  return {
+    ...client,
+    snapshot: async (scope) => {
+      const answer = await client.snapshot(scope);
+      return scope.kind === 'host' ? { ...answer, categories: { ...answer.categories, agentAccess: AGENT_ACCESS } } : answer;
     },
   };
 }
@@ -194,8 +216,10 @@ export type FakeHost = {
   readonly values: Map<string, unknown>;
   readonly calls: { snapshot: number; readonly validate: Array<readonly [string, unknown]>; readonly commit: Array<Readonly<Record<string, unknown>>> };
   readonly pluginCalls: { inventory: number; readonly snapshot: string[]; readonly validate: Array<readonly [string, string, unknown]>; readonly commit: Array<readonly [string, Readonly<Record<string, unknown>>]> };
-  readonly plugin: (plugin: SettingsPlugin, settings: readonly HostSetting[]) => void;
+  readonly plugin: (plugin: SettingsPlugin, settings: readonly HostSetting[], pages?: readonly HostCategory[], root?: Pick<HostCategory, 'groups' | 'page' | 'pageOnly'>) => void;
   readonly removePlugin: (id: string) => void;
+  /** The generation the host reports for an installed plugin now. */
+  readonly inventoryGeneration: (id: string) => string | undefined;
   readonly inventoryListeners: () => number;
   /** Someone else changes a setting (another window, an agent): the host says so to every listener. */
   readonly change: (id: string, value: unknown) => void;
@@ -219,9 +243,10 @@ export function fakeHost(initial: Readonly<Record<string, unknown>> = {}, stored
   const secrets = new Map<string, boolean>(Object.entries(stored));
   const listeners = new Set<(change: SettingsChange) => void>();
   const inventoryListeners = new Set<() => void>();
-  const installed = new Map<string, { plugin: SettingsPlugin; schema: HostCategory; values: Map<string, unknown> }>();
+  const installed = new Map<string, { plugin: SettingsPlugin; schema: HostCategory; pages: readonly HostCategory[]; values: Map<string, unknown> }>();
   const pluginCalls: FakeHost['pluginCalls'] = { inventory: 0, snapshot: [], validate: [], commit: [] };
   const reconnects = new Set<() => void>();
+  let loads = 0;
   const pendingRestart = new Set<string>();
   const calls: FakeHost['calls'] = { snapshot: 0, validate: [], commit: [] };
   const next: FakeHost['next'] = {};
@@ -255,7 +280,7 @@ export function fakeHost(initial: Readonly<Record<string, unknown>> = {}, stored
         ? { ...one, sensitive: true, value: '[REDACTED]', default: '[REDACTED]', options: [], fileSelection: null, pendingRestart }
         : { ...one, value, pendingRestart }];
     }));
-    return { categories: { plugin: { ...entry.schema, settings } } };
+    return { categories: { ...Object.fromEntries(entry.pages.map((page) => [page.id, page])), plugin: { ...entry.schema, settings } } };
   };
 
   const client: SettingsClient = {
@@ -263,12 +288,7 @@ export function fakeHost(initial: Readonly<Record<string, unknown>> = {}, stored
       pluginCalls.inventory++;
       return [...installed.values()].map((entry) => entry.plugin);
     },
-    onInventoryChanged: (listener) => {
-      inventoryListeners.add(listener);
-      return () => {
-        inventoryListeners.delete(listener);
-      };
-    },
+    onInventoryChanged: (listener) => addListener(inventoryListeners, listener),
     snapshot: async (scope) => {
       if (scope.kind === 'plugin') {
         pluginCalls.snapshot.push(scope.pluginId);
@@ -335,18 +355,8 @@ export function fakeHost(initial: Readonly<Record<string, unknown>> = {}, stored
 
       return { snapshot: snapshot(), applied: true, uncertain: false, message: '' };
     },
-    onChanged: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    onReconnect: (listener) => {
-      reconnects.add(listener);
-      return () => {
-        reconnects.delete(listener);
-      };
-    },
+    onChanged: (listener) => addListener(listeners, listener),
+    onReconnect: (listener) => addListener(reconnects, listener),
   };
 
   return {
@@ -354,12 +364,15 @@ export function fakeHost(initial: Readonly<Record<string, unknown>> = {}, stored
     values,
     calls,
     pluginCalls,
-    plugin: (plugin, settings) => {
-      installed.set(plugin.id, { plugin, schema: category('plugin', 'Plugin', '', '', settings), values: installed.get(plugin.id)?.values ?? new Map() });
+    plugin: (plugin, settings, pages = [], root = {}) => {
+      loads += 1;
+      // Each call is a new load of the plugin unless the test names the generation (a reload, an update).
+      installed.set(plugin.id, { plugin: { generation: `g${String(loads)}`, ...plugin }, schema: category('plugin', 'Plugin', '', '', settings, root), pages, values: installed.get(plugin.id)?.values ?? new Map() });
       for (const listener of inventoryListeners) {
         listener();
       }
     },
+    inventoryGeneration: (id) => installed.get(id)?.plugin.generation,
     removePlugin: (id) => {
       installed.delete(id);
       for (const listener of inventoryListeners) {
@@ -375,9 +388,7 @@ export function fakeHost(initial: Readonly<Record<string, unknown>> = {}, stored
     },
     listeners: () => listeners.size,
     reconnect: () => {
-      for (const listener of [...reconnects]) {
-        listener();
-      }
+      tellAll(reconnects);
     },
     reconnectListeners: () => reconnects.size,
     next,
@@ -394,9 +405,12 @@ export function fakeSession(dispose: () => void = () => undefined): SettingsSess
     load: () => undefined,
     refresh: () => undefined,
     resetMaterial: async () => false,
+    changedSinceOpen: () => [],
+    revertToOpen: async () => false,
+    validate: async () => ({ valid: true }),
     elsewhere: { getSnapshot: () => ({}), subscribe: () => () => undefined },
     announcements: { getSnapshot: () => ({ text: '', serial: 0 }), subscribe: () => () => undefined },
-    plugins: { getSnapshot: () => empty, subscribe: () => () => undefined, refresh: () => undefined },
+    plugins: { getSnapshot: () => empty, subscribe: () => () => undefined, refresh: () => undefined, onReloaded: () => () => undefined },
     dispose,
   };
 }
@@ -425,21 +439,14 @@ export function fakeWindows(initial: SettingsRequest = { requestId: 1, target: '
     failRendered: false,
     emit: (request) => {
       windows.state = request;
-      for (const listener of [...listeners]) {
-        listener(request);
-      }
+      tellAll(listeners, request);
     },
     client: {
       state: async () => {
         windows.calls.state += 1;
         return windows.state;
       },
-      onState: (listener) => {
-        listeners.add(listener);
-        return () => {
-          listeners.delete(listener);
-        };
-      },
+      onState: (listener) => addListener(listeners, listener),
       hide: async () => {
         windows.calls.hide += 1;
         if (windows.failHide) {

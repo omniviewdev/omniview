@@ -219,7 +219,8 @@ func (b *credentialBinds) currentUse(who credentialhost.Requester) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	process, bound := b.processes[who.Plugin]
-	if !bound || process.credentials.ID() != who.Bind {
+	// A built-in's bind has no registry, and nothing is attached through it.
+	if !bound || process.inProcess || process.credentials.ID() != who.Bind {
 		return false
 	}
 	held, attached := process.attached[who.Connection]
@@ -231,7 +232,7 @@ func (b *credentialBinds) currentUse(who credentialhost.Requester) bool {
 // is not the connection's attached one, or that is not attached yet. The caller holds mu.
 func (b *credentialBinds) attachedSetLocked(who credentialhost.Requester) bindingPins {
 	process, bound := b.processes[who.Plugin]
-	if !bound || process.credentials.ID() != who.Bind {
+	if !bound || process.inProcess || process.credentials.ID() != who.Bind {
 		return nil
 	}
 	attached, ok := process.attached[who.Connection]

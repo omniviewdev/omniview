@@ -13,9 +13,9 @@ permissions:
   pull-requests: read
 
 env:
-  GO_VERSION: "1.27"
-  NODE_VERSION: "26.13.0"
-  GOWORK: "off"
+  GO_VERSION: '1.27'
+  NODE_VERSION: '26.13.0'
+  GOWORK: 'off'
 
 # Every job has a timeout of about twice its measured p90 (N24, docs/ui-next/status/N24-U1.md) and never under 5 minutes, except the aggregating `UI checks`:
 # a stalled download ends a job in minutes, not after GitHub's default of 6 hours.
@@ -35,6 +35,7 @@ jobs:
       skip_host: ${{ steps.classify.outputs.skip_host }}
       skip_ui: ${{ steps.classify.outputs.skip_ui }}
       skip_code: ${{ steps.classify.outputs.skip_code }}
+      skip_lint: ${{ steps.classify.outputs.skip_lint }}
     steps:
       # HEAD^1 is the base of the merge commit a pull request is checked out as: two commits are all the script needs.
       - uses: actions/checkout@v4
@@ -72,8 +73,26 @@ jobs:
           node --test scripts/check-tracked-outputs.test.mjs
           node scripts/check-tracked-outputs.mjs --base HEAD^1
 
+      # What people are told about the change (.changes/, packages/omniviewdev-vite-plugin/changes), and what may enter the repository. A missing answer is a warning, a malformed change file or a large file an error.
+      - name: Check the change files
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node --test packages/omniviewdev-vite-plugin/changes/*.test.mjs scripts/changes.test.mjs scripts/submit.test.mjs
+          node scripts/changes.mjs check --base HEAD^1
+
+      - name: Check the size of what is added
+        if: ${{ !cancelled() }}
+        run: node scripts/changes.mjs size --base HEAD^1
+
       - name: Check the path classifier
         run: node --test scripts/ci/changes.test.mjs
+
+      - name: Check what a release tag publishes
+        run: node --test scripts/ci/release-tags.test.mjs
+
+      - name: Check the desktop update publishing scripts
+        run: node --test build/updater/*.test.mjs
 
       - name: Check the data directory guard of task dev:native-next
         run: node --test scripts/native-next.test.mjs
@@ -103,7 +122,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "26.13.0"
+          node-version: '26.13.0'
 
       - name: Check the failed-test summary
         run: node --test scripts/go-test-failures.test.mjs
@@ -112,34 +131,21 @@ jobs:
         uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
         with:
           version: 12.14.0
-          node-version-file: "false"
+          node-version-file: 'false'
           install: false
 
-      - uses: actions/setup-go@v7
+      - uses: ./.github/actions/host-go
+        id: go-cache
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: go.sum
-
-      - name: Select restored Go cache for Task
-        id: go-cache
-        run: |
-          GO_BUILD_CACHE_DIRECTORY="$(GOWORK=off GOFLAGS= go env GOCACHE)"
-          printf 'directory=%s\n' "$GO_BUILD_CACHE_DIRECTORY" >> "$GITHUB_OUTPUT"
-          GOWORK=off GOFLAGS= go env -json GOVERSION GOOS GOARCH GOCACHE
-
-      - name: Install Task
-        uses: arduino/setup-task@v2
-        with:
-          version: 3.x
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Verify effective Task Go cache
-        run: task check:go-cache GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}"
 
       # The format check needs only Go and Task: it runs before the build, the vet and the tests, so a misformatted file fails in seconds, not after four minutes.
-      - name: Install goimports
-        run: go install golang.org/x/tools/cmd/goimports@v0.53.0
+      - name: Select pinned goimports
+        run: |
+          if ! go version -m "$(command -v goimports)" 2>/dev/null | awk '$1 == "mod" && $2 == "golang.org/x/tools" && $3 == "v0.53.0" { ok=1 } END { exit !ok }'; then
+            GOBIN="$RUNNER_TEMP/goimports-bin" go install golang.org/x/tools/cmd/goimports@v0.53.0
+            echo "$RUNNER_TEMP/goimports-bin" >> "$GITHUB_PATH"
+          fi
 
       - name: Format check
         run: task check:fmt-check GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}"
@@ -154,10 +160,21 @@ jobs:
       # `-short` is the tier of a pull request: the slow tests skip themselves with a reason that starts `slow:` (rule 40 of docs/ui-next/AGENTS.md) and the summary counts the skips by reason.
       # The nightly (pr.yml, `Go build cache primer`) runs every test, uncached.
       # The action RPC and persistence counts run here; their elapsed-time budgets run at night.
+      # The full vet above covers the same packages, tags and module graph.
+      # Give waiting subprocess suites one extra slot on the four-core runner.
       - name: Test
         run: |
           set -o pipefail
-          task check:go-test GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}" -- -short | tee "$RUNNER_TEMP/go-test.jsonl"
+          # Keep every event for the summary. Avoid sending duplicate framework
+          # chatter and zero-duration successes through the runner's log service.
+          task check:go-test GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}" -- -short -vet=off -p=5 |
+            tee "$RUNNER_TEMP/go-test.jsonl" |
+            LC_ALL=C awk '
+              /"Action":"(run|pause|cont)"/ { next }
+              /"OutputType":"frame"/ && /"Output":" *(=== (RUN|PAUSE|CONT|NAME) |--- PASS: )/ { next }
+              /"Action":"pass"/ && /"Test":/ && /"Elapsed":0}/ { next }
+              { print }
+            '
 
       - name: Name the failed Go tests, and count the skipped ones by reason, in the job summary
         if: ${{ !cancelled() }}
@@ -166,10 +183,16 @@ jobs:
       - name: Test development control (devcontrol tag)
         run: task check:go-test-devcontrol GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}"
 
+      # `wails_server_test.go` builds only with the server tag, so the step above never runs it.
+      - name: Test binding trace (server tag)
+        run: task check:go-test-bindingtrace-server GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}"
+
       # Bindings freshness (it was a job of its own).
       - name: Install pinned private Wails CLI
         if: ${{ !cancelled() }}
-        run: GOWORK=off GOFLAGS= bash ./scripts/install-wails-cli.sh
+        run: |
+          capability="$(GOWORK=off GOFLAGS= bash ./scripts/install-wails-cli.sh --capability)"
+          printf 'OMNIVIEW_WAILS_TOOL_CAPABILITY=%s\n' "$capability" >> "$GITHUB_ENV"
 
       - name: Check bindings are up to date
         if: ${{ !cancelled() }}
@@ -183,7 +206,7 @@ jobs:
   go-lint:
     name: Go lint
     needs: changes
-    if: ${{ needs.changes.outputs.skip_host != 'true' }}
+    if: ${{ needs.changes.outputs.skip_lint != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     container:
@@ -203,27 +226,10 @@ jobs:
 
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-go@v7
+      - uses: ./.github/actions/host-go
+        id: go-cache
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: go.sum
-
-      - name: Select restored Go cache for Task
-        id: go-cache
-        run: |
-          GO_BUILD_CACHE_DIRECTORY="$(GOWORK=off GOFLAGS= go env GOCACHE)"
-          printf 'directory=%s\n' "$GO_BUILD_CACHE_DIRECTORY" >> "$GITHUB_OUTPUT"
-          GOWORK=off GOFLAGS= go env -json GOVERSION GOOS GOARCH GOCACHE
-
-      - name: Install Task
-        uses: arduino/setup-task@v2
-        with:
-          version: 3.x
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Verify effective Task Go cache
-        run: task check:go-cache GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}"
 
       # The Lint step blocks: a finding on a line the PR changes (`--new-from-patch`) fails this job. Reproduce locally: see docs/ui-next/status/N24-L2.md.
       # Lint runs in a detached worktree on the committed go.mod/go.sum graph.
@@ -249,6 +255,7 @@ jobs:
         uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0
+          skip-save-cache: true
           only-new-issues: false
           working-directory: ${{ steps.lint-source.outputs.directory }}
           args: >-
@@ -256,8 +263,13 @@ jobs:
             --new=false --new-from-rev= --new-from-merge-base=
             --path-prefix=
         env:
-          GOWORK: "off"
-          GOFLAGS: ""
+          GOWORK: 'off'
+          GOFLAGS: ''
+
+      # The telemetry registry is valid and telemetry/gen matches it; telemetrylint fails only on findings not in telemetry/telemetrylint.baseline. Reproduce: `task check:telemetry`.
+      - name: Telemetry registry and lint
+        if: ${{ !cancelled() }}
+        run: task check:telemetry GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}"
 
   # The C02 error transport corpus and the UI runtime contract are ONE job (N31): the Go side makes the corpus and the node side reads it, so the artifact that carried it between two jobs, and the second job's setup, are gone.
   # The same image holds Go, Node, pnpm and Task. The checks that need the installed dependencies only (no built workspace package) and, for the transport check and the runtime's tests, the C02 corpus.
@@ -293,30 +305,13 @@ jobs:
         uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
         with:
           version: 12.14.0
-          node-version-file: "false"
+          node-version-file: 'false'
           install: false
 
-      - uses: actions/setup-go@v7
+      - uses: ./.github/actions/host-go
+        id: go-cache
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: go.sum
-
-      - name: Select restored Go cache for Task
-        id: go-cache
-        run: |
-          GO_BUILD_CACHE_DIRECTORY="$(GOWORK=off GOFLAGS= go env GOCACHE)"
-          printf 'directory=%s\n' "$GO_BUILD_CACHE_DIRECTORY" >> "$GITHUB_OUTPUT"
-          GOWORK=off GOFLAGS= go env -json GOVERSION GOOS GOARCH GOCACHE
-
-      - name: Install Task
-        uses: arduino/setup-task@v2
-        with:
-          version: 3.x
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Verify effective Task Go cache
-        run: task check:go-cache GO_BUILD_CACHE_DIRECTORY="${{ steps.go-cache.outputs.directory }}"
 
       # The corpus is made here and read below: its name is the job's own, in the runner's temp directory.
       - name: Generate fresh C02 error transport corpus
@@ -354,15 +349,16 @@ jobs:
         if: always()
         run: node scripts/vitest-failures.mjs "Runtime contract=$RUNNER_TEMP/vitest-runtime.json"
 
-  # The frontend build and the guards that read its output, the static checks, the kit's contracts, the runtime's API report and the root vitest run are ONE job (N31): three jobs each repeated the checkout, Node, pnpm,
-  # Task and the install, and built the workspace packages twice. The groups run in order in one checkout; a group that comes after another runs whatever happened before it (`!cancelled()`), so one push shows
-  # every failing group. A new step goes into the group that has what it needs.
-  ui-build:
-    name: UI build, lint and contracts
+  # Produce one exact set of packages for the build and every test shard. The
+  # editor chunks are required even in jsdom.
+  ui-packages:
+    name: UI workspace packages
     needs: changes
+    outputs:
+      component-key: ${{ steps.component-key.outputs.key }}
     if: ${{ needs.changes.outputs.skip_ui != 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -373,7 +369,7 @@ jobs:
       - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
         with:
           version: 12.14.0
-          node-version-file: "false"
+          node-version-file: 'false'
           install: false
 
       - name: Install Task
@@ -396,17 +392,101 @@ jobs:
       - name: Install dependencies
         run: task check:ui-install
 
+      - name: Build the workspace packages
+        run: |
+          task packages
+          tar -cf "$RUNNER_TEMP/workspace.tar" packages/*/dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-workspace
+          path: ${{ runner.temp }}/workspace.tar
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+      # Collect, but do not run, representative suites. Their shared host, Kit and
+      # runtime imports would otherwise go through Babel on every cold runner.
+      - name: Identify shared component transforms
+        id: component-key
+        env:
+          PREFIX: ${{ runner.os }}-${{ runner.arch }}-${{ env.NODE_VERSION }}-vitest-common-${{ hashFiles('pnpm-lock.yaml', 'patches/**', 'vite*.ts', 'tsconfig*.json', 'packages/omniviewdev-vite-plugin/src/**') }}-
+        run: |
+          echo "key=$PREFIX$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          echo "prefix=$PREFIX" >> "$GITHUB_OUTPUT"
+      - name: Cache shared component transforms
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/omniview-vitest/*/modules
+            ${{ runner.temp }}/node-compile
+          key: ${{ steps.component-key.outputs.key }}
+          restore-keys: ${{ steps.component-key.outputs.prefix }}
+      - name: Compile shared component imports
+        run: pnpm exec vitest list --staticParse=false ui-next/plugins/host/PluginHost.test.tsx ui-next/graph/view/GraphPage.test.tsx ui-next/shell/credentials-page/CredentialsPage.test.tsx > /dev/null
+        env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile
+          OMNIVIEW_ACTION_BASELINE: '0'
+
+  ui-build:
+    name: UI build, lint and contracts
+    needs: [changes, ui-packages]
+    if: ${{ needs.changes.outputs.skip_ui != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The format check compares with the base of the pull request (scripts/ci/format-check.mjs).
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
+        with:
+          version: 12.14.0
+          node-version-file: 'false'
+          install: false
+      - name: Install Task
+        uses: arduino/setup-task@v2
+        with:
+          version: 3.x
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        run: echo "STORE_PATH=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: ${{ runner.os }}-pnpm-store-
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-workspace
+          path: ${{ runner.temp }}
+      - name: Unpack workspace packages
+        run: tar -xf "$RUNNER_TEMP/workspace.tar"
+
       # The build, and the guards that read its output.
-      # Needs only the installed dependencies, so it runs before the build.
       - name: Test shared view lint rules
-        run: node --test packages/omniviewdev-vite-plugin/eslint/*.test.mjs
+        run: node --test packages/omniviewdev-vite-plugin/oxlint/*.test.mjs scripts/ui-audit/*.test.mjs
+
+      # Windows paths are written into the inputs, so this holds the Vite plugin to them on Linux.
+      - name: Test the Vite plugin's path comparisons
+        run: pnpm --filter @omniviewdev/vite-plugin exec tsx --test scripts/paths.test.ts
+
+      - name: Test the build, bench, probe and other scripts
+        run: |
+          node --test bench/app/*.test.mjs bench/log/*.test.mjs bench/table/corpus/*.test.mjs \
+            build/*.test.mjs build/darwin/*.test.mjs internal/wkperf/boot.test.mjs ui-next/shell/probes/terminal-host.test.mjs \
+            scripts/managed-kit-feedback.test.mjs scripts/strip-sourcemaps.test.mjs scripts/ui-next-telemetry/verify.test.mjs
 
       - name: Check React compiler source admission
         run: node --test scripts/react-compiler.test.mjs
 
       - name: Build
-        id: frontend-build
-        run: task check:ui-build
+        run: pnpm build
 
       - name: Check each frontend flavour ships only its own tree
         run: node --test scripts/ui-flavour.test.mjs
@@ -426,21 +506,12 @@ jobs:
           done
           node --test scripts/ci/*.test.mjs
 
-      # The typed lint, the typecheck and the API reports resolve the workspace packages through their built output (task check:ui-build runs this step inside the build step above; the component tests need them too).
-      # `task check:ui-build` runs `task packages` first: when that step succeeded the packages are built and this one has nothing to do (N32: it repeated four package builds, 33 s).
-      - name: Build the workspace packages
-        if: ${{ !cancelled() && steps.frontend-build.outcome != 'success' }}
-        run: task packages
-
       - name: Typecheck
         if: ${{ !cancelled() }}
         run: task check:ui-typecheck
 
       - name: Lint
         if: ${{ !cancelled() }}
-        # One eslint process reads every UI source in the repository, and its heap passes Node's default limit.
-        env:
-          NODE_OPTIONS: "--max-old-space-size=8192"
         run: task check:ui-lint
 
       # The kit's build, typecheck and stylelint already ran above (task packages, task check:ui-typecheck, task check:ui-lint).
@@ -460,76 +531,74 @@ jobs:
         if: ${{ !cancelled() }}
         run: pnpm --filter @omniviewdev/runtime run check:pages-v1
 
-  # The component tests are a job of their own (N34): they were 249 s of a 571 s job, and run beside the build, the lint and the contracts.
+  # Every shard runs even when a sibling fails. UI checks requires their aggregate result.
   ui-test:
-    name: UI component tests
-    needs: changes
+    name: UI component tests (${{ matrix.shard }}/${{ strategy.job-total }})
+    needs: [changes, ui-packages]
     if: ${{ needs.changes.outputs.skip_ui != 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-
       - uses: pnpm/setup@fa36a5ef7dcdefc3a7cb25655c122e00cf6e636e # v3.1.2
         with:
           version: 12.14.0
-          node-version-file: "false"
+          node-version-file: 'false'
           install: false
-
-      - name: Install Task
-        uses: arduino/setup-task@v2
-        with:
-          version: 3.x
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Get pnpm store directory
         id: pnpm-cache
-        shell: bash
-        run: echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
-
-      - uses: actions/cache@v4
+        run: echo "STORE_PATH=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
         with:
           path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
           key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
           restore-keys: ${{ runner.os }}-pnpm-store-
-
       - name: Install dependencies
-        run: task check:ui-install
+        run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-workspace
+          path: ${{ runner.temp }}
+      - name: Unpack workspace packages
+        run: tar -xf "$RUNNER_TEMP/workspace.tar"
 
-      # The tests import the built workspace packages (the kit's output).
-      - name: Build the workspace packages
-        run: task packages
-
-      # The root vitest run. The kit has to be built: ui-next imports its output.
+      # Cache compiled code, never test results. Vitest tracks source contents;
+      # invalidate plugin options and tool versions outside its module hashes.
+      - name: Restore component transforms
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            /tmp/omniview-vitest/*/modules
+            ${{ runner.temp }}/node-compile
+          key: ${{ needs.ui-packages.outputs.component-key }}
       # The JSON reports go to the runner's temp directory (outside tracked paths) beside the default reporter; the exit code stays vitest's.
-      # The last step of the job names what failed in the job summary. The one-file run is the cheap one, so it goes first.
-      - name: Age clock DST regressions
-        if: ${{ !cancelled() }}
-        run: pnpm exec vitest run ui/utils/ageClock.test.tsx --reporter=default --reporter=json --outputFile.json="${{ runner.temp }}/vitest-ageclock.json"
-        env:
-          TZ: America/New_York
-
+      # The last step of the job names what failed in the job summary.
       - name: Component tests
         if: ${{ !cancelled() }}
-        run: pnpm test --reporter=default --reporter=json --outputFile.json="${{ runner.temp }}/vitest-component.json"
+        # Vitest normally reserves one core. These runners run only one shard.
+        run: pnpm test --reporter=default --reporter=json --outputFile.json="${{ runner.temp }}/vitest-component.json" --maxWorkers=100% --shard=${{ matrix.shard }}/${{ strategy.job-total }}
         env:
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile
           # Run deterministic action counts without the nightly timing probes.
-          OMNIVIEW_ACTION_BASELINE: "0"
+          OMNIVIEW_ACTION_BASELINE: '0'
 
       - name: Name the failed vitest tests in the job summary
         if: always()
-        run: node scripts/vitest-failures.mjs "Component tests=$RUNNER_TEMP/vitest-component.json" "Age clock=$RUNNER_TEMP/vitest-ageclock.json"
+        run: node scripts/vitest-failures.mjs "Component tests=$RUNNER_TEMP/vitest-component.json"
 
   # Green only when every part above succeeded, or was skipped by path (the classifier skipped the UI jobs: a documentation-only change). A part that failed, timed out (cancelled) or was
   # skipped for any other reason (the corpus job failed, or the classifier did not say skip) fails this job, and so does a classifier that did not succeed: nothing then says whether the parts
   # had to run. A cancelled run does not run it. List a new part in `needs`.
   ui-checks:
     name: UI checks
-    needs: [changes, c02-corpus, ui-build, ui-test]
+    needs: [changes, c02-corpus, ui-packages, ui-build, ui-test]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-slim
     timeout-minutes: 2

@@ -49,7 +49,12 @@ func seedFiles() []string {
 	return []string{
 		// The plugin inventory: which plugins are installed, at which version, enabled or not.
 		"plugin_state.json",
-		// The activity history.
+		// What v0.36.0 drops of the inventory when it rewrites it.
+		"plugin_origins.json",
+		// The activity history, and v0.36.0's own, which the new profile takes over or keeps for going back.
+		"activity-history.json",
+		// How the runs of its actions stood.
+		"activity-runs.json",
 		"activities.json",
 	}
 }
@@ -58,8 +63,8 @@ func seedFiles() []string {
 // else of that directory is carried.
 func seedNestedFiles() []string {
 	return []string{
-		// The built-in Grafana provider's connections, secrets included.
-		"builtin/grafana/connections.json",
+		// The built-in Grafana provider's datasources, which hold no secret: their tokens are credentials.
+		"builtin/grafana/datasources.json",
 		// The metric definitions, bindings and source defaults the user made. A metric
 		// provider keeps its own connections and their secrets elsewhere.
 		"metrics/configuration.json",
@@ -67,11 +72,11 @@ func seedNestedFiles() []string {
 }
 
 // seedPluginEntries are the parts of one plugin's directory a new profile is given:
-// what the install laid down (plugin.yaml, bin, assets, visuals) and what the plugin and the
-// host keep for it (data, store: the plugin's files, its connection profiles and
-// their credential files). Anything else in the directory is not carried.
+// what the install laid down (plugin.yaml, contract.json, bin, assets, visuals, themes, checks)
+// and what the plugin and the host keep for it (data, store: the plugin's files, its connection
+// profiles and their credential files). Anything else in the directory is not carried.
 func seedPluginEntries() []string {
-	return []string{"plugin.yaml", "bin", "assets", "visuals", "data", "store"}
+	return []string{"plugin.yaml", "contract.json", "bin", "assets", "visuals", "themes", "checks", "data", "store"}
 }
 
 // firstComponent returns the first element of a slash-separated path.
@@ -85,10 +90,17 @@ func keptMode(info os.FileInfo) os.FileMode {
 	return info.Mode() & keptModeBits
 }
 
+// seedOrganization is the file of what a person said of their connections. Its own package stages it (StageFile).
+const seedOrganization = "organization.json"
+
+// StageFile puts one file of the source profile into staging, under the name that it has there, and reports whether there is one. It is
+// for a file that only the package that owns it can read.
+type StageFile func(source, staging string) (bool, error)
+
 // isSeedTopLevel reports whether name is an entry of the state root that
 // stageSwitchProfile can make.
 func isSeedTopLevel(name string) bool {
-	if name == seedSettingsDatabase || name == seedPluginsDirectory {
+	if name == seedSettingsDatabase || name == seedPluginsDirectory || name == seedOrganization {
 		return true
 	}
 	if slices.Contains(seedFiles(), name) {
@@ -105,7 +117,7 @@ func isSeedTopLevel(name string) bool {
 // stageSwitchProfile copies what a new profile needs from source into staging and
 // returns the names of the entries it made at the top of staging. It writes
 // nothing to source.
-func stageSwitchProfile(source, staging string) ([]string, error) {
+func stageSwitchProfile(source, staging string, organization StageFile) ([]string, error) {
 	names := []string{}
 	add := func(name string, staged bool) {
 		if staged && !slices.Contains(names, name) {
@@ -118,6 +130,14 @@ func stageSwitchProfile(source, staging string) ([]string, error) {
 		return nil, fmt.Errorf("stage settings database: %w", err)
 	}
 	add(seedSettingsDatabase, staged)
+
+	if organization != nil {
+		staged, err = organization(source, staging)
+		if err != nil {
+			return nil, fmt.Errorf("stage the organization file: %w", err)
+		}
+		add(seedOrganization, staged)
+	}
 
 	for _, name := range seedFiles() {
 		staged, err = stageEntry(filepath.Join(source, name), filepath.Join(staging, name), nil)

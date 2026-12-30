@@ -43,7 +43,7 @@ func TestTheShellStartsFromTheLaunchEnvironmentSoTheUsersPathOrderSurvives(t *te
 			m.base = recordedEnvironment(func() []string {
 				return []string{"HOME=" + home, "USER=omniview-test", "PATH=/usr/bin:/bin:/usr/sbin:/sbin"}
 			})
-			info, err := m.Start(Options{Command: []string{shellPath, "-c", "echo path=$PATH"}}, nil)
+			info, err := m.Start(Options{Command: []string{shellPath, "-c", "echo path=$PATH"}})
 			require.NoError(t, err)
 			require.Equal(t, EndExited, sink.waitEnd(t, info.ID, 20*time.Second).Reason)
 			out := string(sink.output(info.ID))
@@ -62,14 +62,14 @@ func TestTheHostsOwnVariablesAndTheLaunchingTerminalsAreStrippedFromTheShell(t *
 	m.base = recordedEnvironment(func() []string {
 		return []string{
 			"HOME=" + home, "PATH=/usr/bin:/bin",
-			"OMNIVIEW_UI=next", "GOWORK=off", "PLUGIN_ID=x",
+			"OMNIVIEW_CHANNEL=next", "GOWORK=off", "PLUGIN_ID=x",
 			"TMUX=/tmp/tmux-1/default,1,0", "STY=1.x", "VTE_VERSION=1", "TERM_SESSION_ID=abc",
 			"KEEP_ME=yes",
 		}
 	})
-	script := "echo omniview=${OMNIVIEW_UI-unset}; echo gowork=${GOWORK-unset}; echo plugin=${PLUGIN_ID-unset}; " +
+	script := "echo omniview=${OMNIVIEW_CHANNEL-unset}; echo gowork=${GOWORK-unset}; echo plugin=${PLUGIN_ID-unset}; " +
 		"echo tmux=${TMUX-unset}; echo sty=${STY-unset}; echo vte=${VTE_VERSION-unset}; echo session=${TERM_SESSION_ID-unset}; echo keep=${KEEP_ME-unset}"
-	info, err := m.Start(Options{Command: []string{shell, "-c", script}}, nil)
+	info, err := m.Start(Options{Command: []string{shell, "-c", script}})
 	require.NoError(t, err)
 	require.Equal(t, EndExited, sink.waitEnd(t, info.ID, 20*time.Second).Reason)
 	out := string(sink.output(info.ID))
@@ -89,7 +89,7 @@ func TestPWDIsTheDirectoryTheShellWasToldAndNotItsResolvedPath(t *testing.T) {
 	require.NoError(t, os.Symlink(target, link))
 	sink := newChunkSink()
 	m := newChunkManager(t, sink)
-	info, err := m.Start(Options{Command: []string{shell, "-c", "echo pwd=$PWD"}, Cwd: link}, nil)
+	info, err := m.Start(Options{Command: []string{shell, "-c", "echo pwd=$PWD"}, Cwd: link})
 	require.NoError(t, err)
 	require.Equal(t, EndExited, sink.waitEnd(t, info.ID, 20*time.Second).Reason)
 	assert.Contains(t, string(sink.output(info.ID)), "pwd="+link+"\r\n")
@@ -113,7 +113,7 @@ func TestThePtyCarriesUTF8(t *testing.T) {
 
 func TestAShellThatIsNotInstalledFallsBackAndTheAnswerSaysWhichStarted(t *testing.T) {
 	m, rec := newTestManager(t)
-	info, err := m.Start(Options{Command: []string{"/nonexistent/bin/zsh"}}, nil)
+	info, err := m.Start(Options{Command: []string{"/nonexistent/bin/zsh"}})
 	require.NoError(t, err, "the next shell of the stated order starts")
 	assert.Equal(t, "/nonexistent/bin/zsh", info.Shell.Requested, "the answer names the shell that was asked for")
 	assert.NotEmpty(t, info.Shell.Path)
@@ -121,7 +121,7 @@ func TestAShellThatIsNotInstalledFallsBackAndTheAnswerSaysWhichStarted(t *testin
 	send(t, m, info.ID, "echo fell-back-$((40+2))")
 	rec.waitFor(t, info.ID, "fell-back-42")
 
-	asked, err := m.Start(Options{Command: []string{sh(t)}}, nil)
+	asked, err := m.Start(Options{Command: []string{sh(t)}})
 	require.NoError(t, err)
 	assert.Empty(t, asked.Shell.Requested, "a shell that was asked for and started says nothing of a request")
 }
@@ -131,7 +131,7 @@ func TestTheAnswerStatesTheEnvironmentSourceAndAFailedLoginProbe(t *testing.T) {
 	m.probe = func() shellenv.ProbeResult {
 		return shellenv.ProbeResult{State: shellenv.ProbeFailed, Message: "login environment resolution failed or timed out"}
 	}
-	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
+	info, err := m.Start(Options{Command: []string{sh(t)}})
 	require.NoError(t, err)
 	assert.Equal(t, EnvironmentLaunch, info.Environment.Source)
 	assert.Equal(t, "failed", info.Environment.Probe.State, "a failed probe is stated, not swallowed")
@@ -141,14 +141,14 @@ func TestTheAnswerStatesTheEnvironmentSourceAndAFailedLoginProbe(t *testing.T) {
 // Measure, then create: a size that is not a size is never applied to the pty.
 func TestZeroSizesAreNeverAppliedToThePty(t *testing.T) {
 	m, rec := newTestManager(t)
-	info, err := m.Start(Options{Command: []string{sh(t)}, Cols: 0, Rows: 0}, nil)
+	info, err := m.Start(Options{Command: []string{sh(t)}, Cols: 0, Rows: 0})
 	require.NoError(t, err)
 	assert.Equal(t, DefaultCols, info.Cols, "zero is not given: the default")
 	assert.Equal(t, DefaultRows, info.Rows)
 	send(t, m, info.ID, "echo first-$(stty size | tr ' ' x)")
 	rec.waitFor(t, info.ID, "first-24x80")
 	for name, size := range map[string][2]int{"0 x 0": {0, 0}, "0 columns": {30, 0}, "0 rows": {0, 100}} {
-		resizeErr := m.Resize(info.ID, 0, size[0], size[1])
+		resizeErr := m.resizeTo(info.ID, size[0], size[1])
 		require.ErrorIs(t, resizeErr, ErrInvalid, name)
 	}
 	send(t, m, info.ID, "echo second-$(stty size | tr ' ' x)")

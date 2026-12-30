@@ -12,12 +12,12 @@ import (
 
 func TestGraphLiveSidebarRejectsInvalidCatalogBeforeReadingSelectedType(t *testing.T) {
 	set := liveTestSources(t, true)
-	set.provider.CatalogFunc = func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+	set.provider.setCatalog(func(ctx context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
 		catalog, err := set.catalog(ctx, request)
 		// The selected type is valid. Two other types conflict.
 		catalog.Types[2].Type = catalog.Types[1].Type
 		return catalog, err
-	}
+	})
 	query := set.sidebar(false)
 	query.Count.Types = set.types[:1]
 	_, err := set.live.Find(set.context(t, graphquery.OperationFind), set.scope.Principal(), query)
@@ -35,7 +35,7 @@ func (s *currentDataset) refusal(t *testing.T, open scriptedSourceOpen) func() {
 	for _, session := range sc.sessions {
 		if session.target.Type == open.request.Target.Type && scopeSame(session.target.Scope, open.request.Target.Scope) {
 			return func() {
-				session.receiveError(open.request.Generation, nil, resourcev2.NewError("FORBIDDEN", "Provider access revoked."))
+				session.receiveError(open.request.Generation, resourcev2.NewError("FORBIDDEN", "Provider access revoked."))
 			}
 		}
 	}

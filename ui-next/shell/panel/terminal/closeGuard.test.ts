@@ -7,9 +7,19 @@ import type { CloseQuestion } from './state';
 // panel's own paths to a close (the tab's button, its middle button, Delete on the tab, the close chord) all end in `store.closeSession`, and that call is synchronous by design: the guard is the store they are
 // given, whose `closeSession` asks first when the session has a question and closes at once when it has none. What the registry or a plugin does through the host's own store never asks.
 
-const QUESTION: CloseQuestion = { title: 'Terminate session?', body: 'This ends the terminal session.', confirm: 'Terminate session' };
+const QUESTION: CloseQuestion = {
+  title: 'Terminate session?',
+  body: 'This ends the terminal session.',
+  confirm: 'Terminate session',
+};
 
-type Rig = { readonly store: PanelStore; readonly guard: CloseGuard; readonly guarded: PanelStore; readonly ids: readonly string[]; readonly asked: Mock<(id: string) => CloseQuestion | undefined> };
+type Rig = {
+  readonly store: PanelStore;
+  readonly guard: CloseGuard;
+  readonly guarded: PanelStore;
+  readonly ids: readonly string[];
+  readonly asked: Mock<(id: string) => CloseQuestion | undefined>;
+};
 
 function rig(questions: Record<string, CloseQuestion | undefined> = {}): Rig {
   let counter = 0;
@@ -20,8 +30,14 @@ function rig(questions: Record<string, CloseQuestion | undefined> = {}): Rig {
     return opened.status === 'done' ? opened.id : '';
   });
   // The questions are given by the title of the session they are about.
-  const asked = vi.fn<(id: string) => CloseQuestion | undefined>((id) => questions[store.getSnapshot().sessions[id]?.title ?? '']);
-  const guard = createCloseGuard({ questionOf: asked, nameOf: (id) => store.selectors.sessionItem(store.getSnapshot(), id)?.name ?? id });
+  const asked = vi.fn<(id: string) => CloseQuestion | undefined>(
+    (id) => questions[store.getSnapshot().sessions[id]?.title ?? ''],
+  );
+  const guard = createCloseGuard({
+    questionOf: asked,
+    whereOf: () => undefined,
+    nameOf: (id) => store.selectors.sessionItem(store.getSnapshot(), id)?.name ?? id,
+  });
   return { store, guard, guarded: guard.guard(store), ids, asked };
 }
 
@@ -42,12 +58,17 @@ describe('a close with nothing to ask', () => {
 });
 
 describe('a close with a question', () => {
-  it('closes nothing, asks, and says that it did not close: the callers of a close read the answer, and the keyboard\'s Delete keeps its focus', () => {
+  it("closes nothing, asks, and says that it did not close: the callers of a close read the answer, and the keyboard's Delete keeps its focus", () => {
     const { store, guard, guarded, ids } = rig({ two: QUESTION });
     const result = guarded.closeSession(ids[1] ?? '');
     expect(result.status).not.toBe('done');
     expect(store.getSnapshot().sessions[ids[1] ?? '']).toBeDefined();
-    expect(guard.getSnapshot()).toEqual({ session: ids[1], name: 'two', question: QUESTION });
+    expect(guard.getSnapshot()).toEqual({
+      session: ids[1],
+      name: 'two',
+      of: undefined,
+      question: QUESTION,
+    });
   });
 
   it('closes the session when the person confirms, through the store, and answers where the strip went', () => {
@@ -83,7 +104,12 @@ describe('a close with a question', () => {
     expect(guarded.closeSession(ids[2] ?? '').status).toBe('refused');
     expect(guard.getSnapshot()).toBe(first);
     guard.cancel();
-    expect(guard.getSnapshot()).toEqual({ session: ids[2], name: 'three', question: QUESTION });
+    expect(guard.getSnapshot()).toEqual({
+      session: ids[2],
+      name: 'three',
+      of: undefined,
+      question: QUESTION,
+    });
     expect(store.getSnapshot().sessions[ids[2] ?? '']).toBeDefined();
     guard.cancel();
     expect(guard.getSnapshot()).toBeNull();
@@ -125,7 +151,7 @@ describe('a close with a question', () => {
 });
 
 describe('the store it hands the panel', () => {
-  it('is the host\'s own store in everything but the close: every other member is the same, so the panel reads and changes the same model', () => {
+  it("is the host's own store in everything but the close: every other member is the same, so the panel reads and changes the same model", () => {
     const { store, guarded } = rig();
     for (const name of Object.keys(store)) {
       if (name !== 'closeSession') {
@@ -136,7 +162,7 @@ describe('the store it hands the panel', () => {
     expect(guarded.closeSession).not.toBe(store.closeSession);
   });
 
-  it('leaves the host\'s own close alone: what the registry and a plugin close through the host\'s store never asks', () => {
+  it("leaves the host's own close alone: what the registry and a plugin close through the host's store never asks", () => {
     const { store, guard, ids } = rig({ two: QUESTION });
     expect(store.closeSession(ids[1] ?? '')).toMatchObject({ status: 'done' });
     expect(guard.getSnapshot()).toBeNull();
@@ -156,7 +182,10 @@ function asyncRig(options: { readonly focused?: boolean } = {}) {
     const opened = store.openSession({ tool: 'terminal', plugin: HOST, title, state: 'running' });
     return opened.status === 'done' ? opened.id : '';
   });
-  const deferred: Array<{ readonly id: string; readonly resolve: (question: CloseQuestion | undefined) => void }> = [];
+  const deferred: Array<{
+    readonly id: string;
+    readonly resolve: (question: CloseQuestion | undefined) => void;
+  }> = [];
   const questionOf = vi.fn<(id: string) => Answer>(async (id) => {
     const { promise, resolve } = Promise.withResolvers<CloseQuestion | undefined>();
     deferred.push({ id, resolve });
@@ -171,6 +200,7 @@ function asyncRig(options: { readonly focused?: boolean } = {}) {
   const askedAbout: Array<string | undefined> = [];
   const guard = createCloseGuard({
     questionOf,
+    whereOf: () => undefined,
     nameOf: (id) => store.selectors.sessionItem(store.getSnapshot(), id)?.name ?? id,
     focused: (session) => {
       sampled.push(Object.keys(store.getSnapshot().sessions).length);
@@ -203,7 +233,7 @@ function asyncRig(options: { readonly focused?: boolean } = {}) {
 }
 
 describe('a close whose question is asked of the producer first', () => {
-  it('closes nothing at once and says that it did not: the callers of a close read the answer, and the question is the producer\'s to answer', () => {
+  it("closes nothing at once and says that it did not: the callers of a close read the answer, and the question is the producer's to answer", () => {
     const { store, guard, guarded, ids } = asyncRig();
     const result = guarded.closeSession(ids[1] ?? '');
     expect(result.status).toBe('refused');
@@ -217,13 +247,18 @@ describe('a close whose question is asked of the producer first', () => {
     guard.subscribe(heard);
     guarded.closeSession(ids[1] ?? '');
     await answer(0, QUESTION);
-    expect(guard.getSnapshot()).toEqual({ session: ids[1], name: 'two', question: QUESTION });
+    expect(guard.getSnapshot()).toEqual({
+      session: ids[1],
+      name: 'two',
+      of: undefined,
+      question: QUESTION,
+    });
     expect(heard).toHaveBeenCalledTimes(1);
     expect(store.getSnapshot().sessions[ids[1] ?? '']).toBeDefined();
     expect(closedLater).not.toHaveBeenCalled();
   });
 
-  it('closes the session itself when the producer says nothing runs: through the host\'s store, with no dialog, and says so to whoever follows the focus, with whether the focus was in the panel when the close was pressed and still is when it is made', async () => {
+  it("closes the session itself when the producer says nothing runs: through the host's store, with no dialog, and says so to whoever follows the focus, with whether the focus was in the panel when the close was pressed and still is when it is made", async () => {
     const { store, guard, guarded, ids, answer, closedLater } = asyncRig({ focused: true });
     guarded.closeSession(ids[1] ?? '');
     await answer(0, undefined);
@@ -246,14 +281,17 @@ describe('a close whose question is asked of the producer first', () => {
     { pressed: true, now: false, moved: false },
     { pressed: false, now: true, moved: false },
     { pressed: false, now: false, moved: false },
-  ])('moves the focus after the close only when it was in the panel at the press and still is when the close is made (in the panel at the press: $pressed, in the panel then: $now, so moved: $moved)', async ({ pressed, now, moved }) => {
-    const { guarded, ids, answer, closedLater, moveFocus } = asyncRig({ focused: pressed });
-    guarded.closeSession(ids[1] ?? '');
-    // The person goes elsewhere, or comes in, while the host is asked: the close removes the tab that had the focus, so it must not take back a focus that is on a page control, nor send one that was never in the panel.
-    moveFocus(now);
-    await answer(0, undefined);
-    expect(closedLater.mock.calls[0]?.[1]).toBe(moved);
-  });
+  ])(
+    'moves the focus after the close only when it was in the panel at the press and still is when the close is made (in the panel at the press: $pressed, in the panel then: $now, so moved: $moved)',
+    async ({ pressed, now, moved }) => {
+      const { guarded, ids, answer, closedLater, moveFocus } = asyncRig({ focused: pressed });
+      guarded.closeSession(ids[1] ?? '');
+      // The person goes elsewhere, or comes in, while the host is asked: the close removes the tab that had the focus, so it must not take back a focus that is on a page control, nor send one that was never in the panel.
+      moveFocus(now);
+      await answer(0, undefined);
+      expect(closedLater.mock.calls[0]?.[1]).toBe(moved);
+    },
+  );
 
   it('asks where the focus is again right before it closes, while the session is still there: closing removes the node that has it, so the answer after the close would always be no', async () => {
     const { guarded, ids, answer, sampled } = asyncRig({ focused: true });
@@ -307,7 +345,7 @@ describe('a close whose question is asked of the producer first', () => {
     guarded.closeSession(ids[1] ?? '');
     await answer(1, QUESTION);
     const onScreen = guard.getSnapshot();
-    expect(onScreen).toEqual({ session: ids[1], name: 'two', question: QUESTION });
+    expect(onScreen).toEqual({ session: ids[1], name: 'two', of: undefined, question: QUESTION });
     // The answer for the first session arrives while the second is asked about, and changes nothing the person sees.
     await answer(0, { ...QUESTION, body: 'Something else.' });
     expect(guard.getSnapshot()).toBe(onScreen);
@@ -324,7 +362,12 @@ describe('a close whose question is asked of the producer first', () => {
     await answer(1, QUESTION);
     await answer(0, { ...QUESTION, body: 'Something else.' });
     guard.confirm();
-    expect(guard.getSnapshot()).toEqual({ session: ids[0], name: 'one', question: { ...QUESTION, body: 'Something else.' } });
+    expect(guard.getSnapshot()).toEqual({
+      session: ids[0],
+      name: 'one',
+      of: undefined,
+      question: { ...QUESTION, body: 'Something else.' },
+    });
     expect(guard.confirm()).toMatchObject({ status: 'done', closed: ids[0] });
     expect(store.getSnapshot().sessions[ids[0] ?? '']).toBeUndefined();
     expect(guard.getSnapshot()).toBeNull();
@@ -394,7 +437,12 @@ describe('a close whose question is asked of the producer first', () => {
     let counter = 0;
     const store = createPanelStore({ now: () => 1_000, newId: () => `s${String(++counter)}` });
     store.registerTool({ id: 'terminal', label: 'Terminal', icon: 'square-terminal', order: 10 });
-    const opened = store.openSession({ tool: 'terminal', plugin: HOST, title: 'one', state: 'running' });
+    const opened = store.openSession({
+      tool: 'terminal',
+      plugin: HOST,
+      title: 'one',
+      state: 'running',
+    });
     const id = opened.status === 'done' ? opened.id : '';
     // The producer first says that nothing runs. The guard looks where the focus is right before it closes, and a press of the same close that comes at that moment finds a question for the person.
     let asks = 0;
@@ -405,6 +453,7 @@ describe('a close whose question is asked of the producer first', () => {
         asks += 1;
         return asks === 1 ? Promise.resolve(undefined) : QUESTION;
       },
+      whereOf: () => undefined,
       nameOf: () => 'one',
       focused: () => {
         looks += 1;

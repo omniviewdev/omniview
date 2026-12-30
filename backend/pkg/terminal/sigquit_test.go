@@ -92,12 +92,16 @@ func TestControlBackslashTypedIntoATerminalReachesTheForegroundProgramAsSigquit(
 	dir := t.TempDir()
 	files := filesIn(dir)
 	files.killScript(t)
-	info, err := m.Start(Options{Command: []string{sh(t)}}, nil)
+	info, err := m.Start(Options{Command: []string{sh(t)}})
 	require.NoError(t, err)
-	send(t, m, info.ID, bashPath(t)+" -c '"+files.script()+"'")
+	// From a file: the line is typed before the shell has taken the terminal over, and a line of more than 1,024 bytes is not
+	// taken whole by a macOS terminal that still edits lines itself.
+	script := filepath.Join(dir, "script")
+	require.NoError(t, os.WriteFile(script, []byte(files.script()), 0o600))
+	send(t, m, info.ID, bashPath(t)+" "+script)
 	waitFile(t, files.ready)
 
-	require.NoError(t, m.Write(info.ID, 1, []byte{0x1c}))
+	require.NoError(t, m.writeTo(info.ID, []byte{0x1c}))
 	waitFileLines(t, files.record, "QUIT")
 }
 
@@ -112,7 +116,7 @@ func TestAHostProcessForTheSignalTests(t *testing.T) {
 	}
 	m, _ := newTestManager(t)
 	files := filesIn(dir)
-	_, err := m.Start(Options{Command: []string{bashPath(t), "-c", files.script()}}, nil)
+	_, err := m.Start(Options{Command: []string{bashPath(t), "-c", files.script()}})
 	require.NoError(t, err)
 	waitFile(t, files.ready)
 	_, _ = os.Stdout.WriteString("HOST-READY\n")

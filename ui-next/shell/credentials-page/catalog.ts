@@ -3,6 +3,7 @@ import { standingOf, type SlotRow } from './core/slots';
 import type { Row } from './core/types';
 import { FILTERS, SLOTS } from './core/words';
 import { NO_MARK, visualOf, type PluginMark } from './marks';
+import { compareText } from '../core/values';
 
 // How the list is searched and filtered: the fields of the filter bar, as the host's list page takes them (`ListFilterCatalog`), the same bar the plugins' resource lists have. A field is a question about a row: a closed choice where the answers are
 // known (state, kind, use) and the values the rows hold where they are not (type). A reader answers `undefined` for a row the question does not apply to, which an applied filter leaves out. The Plugin filter is a closed choice of the plugins the rows
@@ -41,7 +42,10 @@ const kind: ListFilterField<Row> = {
 export type PluginChoice = { readonly name: string; readonly mark: PluginMark };
 
 /** The plugins the rows are of, once each by the name a row says, in the order of their names, each with the mark of the first plugin of that name. */
-export function pluginChoicesOf(rows: ReadonlyArray<{ readonly plugin: string; readonly pluginName: string }>, marks: ReadonlyMap<string, PluginMark>): readonly PluginChoice[] {
+export function pluginChoicesOf(
+  rows: ReadonlyArray<{ readonly plugin: string; readonly pluginName: string }>,
+  marks: ReadonlyMap<string, PluginMark>,
+): readonly PluginChoice[] {
   const byName = new Map<string, PluginChoice>();
   for (const row of rows) {
     if (row.pluginName !== '' && !byName.has(row.pluginName)) {
@@ -49,18 +53,33 @@ export function pluginChoicesOf(rows: ReadonlyArray<{ readonly plugin: string; r
     }
   }
 
-  return [...byName.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  return [...byName.values()].sort((a, b) => compareText(a.name, b.name));
 }
 
 /**
  * The Plugin filter: one option for each plugin the rows are of, by the name a row says (which is what a saved filter holds), drawn with the plugin's mark. Until a row is there (the list is loading) there is no option to offer, and a choice with
  * none is not a field: the filter takes the values the rows hold, as it did.
  */
-function pluginField<TRow extends { readonly pluginName: string }>(plugins: readonly PluginChoice[]): ListFilterField<TRow> {
-  const base = { id: 'plugin', label: FILTERS.plugin.label, visual: { icon: 'puzzle', tone: 'teal' } } as const;
+function pluginField<TRow extends { readonly pluginName: string }>(
+  plugins: readonly PluginChoice[],
+): ListFilterField<TRow> {
+  const base = {
+    id: 'plugin',
+    label: FILTERS.plugin.label,
+    visual: { icon: 'puzzle', tone: 'teal' },
+  } as const;
   return plugins.length === 0
     ? { ...base, kind: 'string', suggest: 'observed', read: (row) => row.pluginName }
-    : { ...base, kind: 'choice', options: plugins.map(({ name, mark }) => ({ value: name, label: name, visual: visualOf(mark) })), read: (row) => row.pluginName };
+    : {
+        ...base,
+        kind: 'choice',
+        options: plugins.map(({ name, mark }) => ({
+          value: name,
+          label: name,
+          visual: visualOf(mark),
+        })),
+        read: (row) => row.pluginName,
+      };
 }
 
 const type: ListFilterField<Row> = {
@@ -81,11 +100,18 @@ const use: ListFilterField<Row> = {
     { value: 'used', label: FILTERS.use.used },
     { value: 'unused', label: FILTERS.use.unused },
   ],
-  read: (row) => (row.form === 'credential' ? (row.usedBy.length + row.readBy.length > 0 ? 'used' : 'unused') : undefined),
+  read: (row) =>
+    row.form === 'credential'
+      ? row.usedBy.length + row.readBy.length > 0
+        ? 'used'
+        : 'unused'
+      : undefined,
 };
 
 /** The catalog made for the plugins it was last made for, again while they are the same: the list page keeps what a person chose against the catalog it is given, so the same plugins give the same catalog, not an equal one. */
-function memoOf<TRow>(make: (plugins: readonly PluginChoice[]) => ListFilterCatalog<TRow>): (plugins: readonly PluginChoice[]) => ListFilterCatalog<TRow> {
+function memoOf<TRow>(
+  make: (plugins: readonly PluginChoice[]) => ListFilterCatalog<TRow>,
+): (plugins: readonly PluginChoice[]) => ListFilterCatalog<TRow> {
   let last: { readonly signature: string; readonly catalog: ListFilterCatalog<TRow> } | undefined;
   return (plugins) => {
     const signature = JSON.stringify(plugins);
@@ -97,11 +123,28 @@ function memoOf<TRow>(make: (plugins: readonly PluginChoice[]) => ListFilterCata
   };
 }
 
-export const filtersOf = memoOf<Row>((plugins) => ({ primary: 'state', pinned: ['state', 'kind', 'plugin'], fields: [state, kind, pluginField<Row>(plugins), type, use] }));
+export const filtersOf = memoOf<Row>((plugins) => ({
+  primary: 'state',
+  pinned: ['state', 'kind', 'plugin'],
+  fields: [state, kind, pluginField<Row>(plugins), type, use],
+}));
 
 /** Everything a person can read in a row, in lower case: what the search looks in. Never a key of a connection, never anything a credential holds. */
 export const searchTextOf = (row: Row): string =>
-  [row.label, row.pluginName, row.typeWord, row.type, row.kindWord, row.face.word, row.id, ...row.usedBy.map((use_) => use_.name), ...row.readBy.map((reader) => reader.label), ...row.inputs.map((input) => input.label)].join(' ').toLowerCase();
+  [
+    row.label,
+    row.pluginName,
+    row.typeWord,
+    row.type,
+    row.kindWord,
+    row.face.word,
+    row.id,
+    ...row.usedBy.map((use_) => use_.name),
+    ...row.readBy.map((reader) => reader.label),
+    ...row.inputs.map((input) => input.label),
+  ]
+    .join(' ')
+    .toLowerCase();
 
 // The connections' list: where a slot stands is the question a person comes with (which slots need a credential, which are in trouble), then which plugin and which slot.
 
@@ -127,7 +170,14 @@ const slotName: ListFilterField<SlotRow> = {
   read: (row) => (row.slot === '' ? undefined : row.slotTitle),
 };
 
-export const slotFiltersOf = memoOf<SlotRow>((plugins) => ({ primary: 'standing', pinned: ['standing', 'plugin'], fields: [standing, pluginField<SlotRow>(plugins), slotName] }));
+export const slotFiltersOf = memoOf<SlotRow>((plugins) => ({
+  primary: 'standing',
+  pinned: ['standing', 'plugin'],
+  fields: [standing, pluginField<SlotRow>(plugins), slotName],
+}));
 
 /** Everything a person can read in a slot's row, in lower case: what the search looks in. Never the key of a connection. */
-export const slotSearchTextOf = (row: SlotRow): string => [row.name, row.pluginName, row.slot, row.slotTitle, row.label, row.face.word].join(' ').toLowerCase();
+export const slotSearchTextOf = (row: SlotRow): string =>
+  [row.name, row.pluginName, row.slot, row.slotTitle, row.label, row.face.word]
+    .join(' ')
+    .toLowerCase();

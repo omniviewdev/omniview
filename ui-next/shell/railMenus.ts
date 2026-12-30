@@ -15,8 +15,12 @@ export type RailMenuActions = {
  * What the two menus are made from, as one value: an open menu is a snapshot of the entries it was opened on (the kit's `useMenu` takes this as its `revision` and dismisses the menu when it changes). It holds what the menus show, the
  * name and glyph of each entry and whether it is on the rail, in the order of the rail, which is what Move up and Move down act on, and which entries the overflow menu lists. What the rail draws and the menus do not (a badge, a tip) is not in it.
  */
-export function menuRevision(entries: readonly ShellRailEntry[], more: readonly ShellRailEntry[]): string {
-  const each = ({ id, label, icon, hidden }: ShellRailEntry) => `${id}\u0000${label}\u0000${icon}\u0000${hidden === true ? '1' : '0'}`;
+export function menuRevision(
+  entries: readonly ShellRailEntry[],
+  more: readonly ShellRailEntry[],
+): string {
+  const each = ({ id, label, icon, brand, hidden }: ShellRailEntry) =>
+    `${id}\u0000${label}\u0000${icon}\u0000${brand ?? ''}\u0000${hidden === true ? '1' : '0'}`;
   return `${entries.map(each).join('\u0001')}\u0002${more.map(({ id }) => id).join('\u0001')}`;
 }
 
@@ -24,15 +28,26 @@ export function menuRevision(entries: readonly ShellRailEntry[], more: readonly 
  * The overflow menu: the entries that are not on the rail (`more`, in the order of the rail) to choose from, and, when the rail can be arranged, a checkbox for each entry of the rail that says whether it is on it
  * (checked: on the rail, unless there is no room for it). An entry that does not fit the column is checked and in the first list: it is the window's size that keeps it off the rail, not the person.
  */
-export function overflowItems(entries: readonly ShellRailEntry[], more: readonly ShellRailEntry[], actions: RailMenuActions): readonly MenuItem[] {
+export function overflowItems(
+  entries: readonly ShellRailEntry[],
+  more: readonly ShellRailEntry[],
+  actions: RailMenuActions,
+): readonly MenuItem[] {
   const items: MenuItem[] = [];
   if (more.length > 0) {
     items.push({
       kind: 'group',
       id: 'more',
-      items: more.map((entry) => ({ kind: 'action', id: `open:${entry.id}`, label: entry.label, icon: entry.icon, onSelect: () => {
-        actions.select(entry.id); 
-      } })),
+      items: more.map((entry) => ({
+        kind: 'action',
+        id: `open:${entry.id}`,
+        label: entry.label,
+        icon: entry.icon,
+        brand: entry.brand,
+        onSelect: () => {
+          actions.select(entry.id);
+        },
+      })),
     });
   }
 
@@ -46,9 +61,17 @@ export function overflowItems(entries: readonly ShellRailEntry[], more: readonly
       kind: 'group',
       id: 'show',
       label: 'Show on rail',
-      items: entries.map((entry) => ({ kind: 'checkbox', id: `show:${entry.id}`, label: entry.label, icon: entry.icon, checked: entry.hidden !== true, onChange: (checked) => {
-        hide(entry.id, !checked); 
-      } })),
+      items: entries.map((entry) => ({
+        kind: 'checkbox',
+        id: `show:${entry.id}`,
+        label: entry.label,
+        icon: entry.icon,
+        brand: entry.brand,
+        checked: entry.hidden !== true,
+        onChange: (checked) => {
+          hide(entry.id, !checked);
+        },
+      })),
     });
   }
 
@@ -59,7 +82,11 @@ export function overflowItems(entries: readonly ShellRailEntry[], more: readonly
  * The menu of one entry that is on the rail: move it one place up or down among the entries on the rail (the keyboard's way to what the pointer does by dragging), and take it off the rail. An entry at an end
  * has no place to move to, and says so.
  */
-export function entryItems(entries: readonly ShellRailEntry[], id: string, actions: RailMenuActions): readonly MenuItem[] {
+export function entryItems(
+  entries: readonly ShellRailEntry[],
+  id: string,
+  actions: RailMenuActions,
+): readonly MenuItem[] {
   const items: MenuItem[] = [];
   const { move, hide } = actions;
   if (move !== undefined) {
@@ -67,16 +94,30 @@ export function entryItems(entries: readonly ShellRailEntry[], id: string, actio
     const up = sortableStep(drawn, id, -1);
     const down = sortableStep(drawn, id, 1);
     items.push(
-      { kind: 'action', id: 'up', label: 'Move up', icon: 'arrow-up', disabled: up === undefined ? 'Already first on the rail.' : undefined, onSelect: () => {
-        if (up !== undefined) {
-          move(id, up.before); 
-        } 
-      } },
-      { kind: 'action', id: 'down', label: 'Move down', icon: 'arrow-down', disabled: down === undefined ? 'Already last on the rail.' : undefined, onSelect: () => {
-        if (down !== undefined) {
-          move(id, down.before); 
-        } 
-      } },
+      {
+        kind: 'action',
+        id: 'up',
+        label: 'Move up',
+        icon: 'arrow-up',
+        disabled: up === undefined ? 'Already first on the rail.' : undefined,
+        onSelect: () => {
+          if (up !== undefined) {
+            move(id, up.before);
+          }
+        },
+      },
+      {
+        kind: 'action',
+        id: 'down',
+        label: 'Move down',
+        icon: 'arrow-down',
+        disabled: down === undefined ? 'Already last on the rail.' : undefined,
+        onSelect: () => {
+          if (down !== undefined) {
+            move(id, down.before);
+          }
+        },
+      },
     );
   }
 
@@ -85,9 +126,15 @@ export function entryItems(entries: readonly ShellRailEntry[], id: string, actio
       items.push({ kind: 'separator', id: 'rule' });
     }
 
-    items.push({ kind: 'action', id: 'hide', label: 'Hide from rail', icon: 'eye-off', onSelect: () => {
-      hide(id, true); 
-    } });
+    items.push({
+      kind: 'action',
+      id: 'hide',
+      label: 'Hide from rail',
+      icon: 'eye-off',
+      onSelect: () => {
+        hide(id, true);
+      },
+    });
   }
 
   return items;

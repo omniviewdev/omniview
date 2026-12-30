@@ -1,3 +1,4 @@
+import type { IdentityRef } from '../../shared/identityRef';
 import type { IconName } from '../Icon';
 import type { StatusRefinement, StatusRole } from '../Status';
 
@@ -12,6 +13,8 @@ export type ScopePickerOption = {
   /** A unique id without NUL characters. It is not drawn. */
   readonly id: string;
   readonly label: string;
+  /** The connection the option is: its tile stands in place of the picker's glyph. */
+  readonly identity?: IdentityRef | undefined;
   /** Secondary text, also searched. A reason takes its line when both are given. */
   readonly detail?: string | undefined;
   readonly state: ScopePickerState;
@@ -35,6 +38,13 @@ export type ScopePickerMany = {
   readonly accept?: boolean | undefined;
 };
 
+/** A command about the current choice. */
+export type ScopePickerAction = {
+  readonly label: string;
+  readonly icon: IconName;
+  readonly onSelect: () => void;
+};
+
 export type ScopePickerModel = {
   /** Names the search field and list. */
   readonly title: string;
@@ -47,17 +57,25 @@ export type ScopePickerModel = {
   readonly note?: string | undefined;
 } & (
   | {
-    readonly many?: undefined;
-    /** The single choice now, which starts active. Undefined when no choice is known. */
-    readonly current: string | undefined;
-    /** The popup stays open while the consumer applies the choice. */
-    readonly onChoose: (id: string) => void;
-  }
+      readonly many?: undefined;
+      /** The single choice now, which starts active. Undefined when no choice is known. */
+      readonly current: string | undefined;
+      /** The popup stays open while the consumer applies the choice. */
+      readonly onChoose: (id: string) => void;
+      /** A command about the current choice, as the last row of the list while nothing is typed. Choosing it closes the popup and runs it. */
+      readonly action?:
+        | { readonly label: string; readonly icon: IconName; readonly onSelect: () => void }
+        | undefined;
+      /** Several of them, after it. */
+      readonly actions?: readonly ScopePickerAction[] | undefined;
+    }
   | {
-    readonly many: ScopePickerMany;
-    readonly current?: undefined;
-    readonly onChoose?: undefined;
-  }
+      readonly many: ScopePickerMany;
+      readonly current?: undefined;
+      readonly onChoose?: undefined;
+      readonly action?: undefined;
+      readonly actions?: undefined;
+    }
 );
 
 export type ScopePickerProps = {
@@ -68,6 +86,8 @@ export type ScopePickerProps = {
   readonly id: string;
   /** Close by unmounting the popup. */
   readonly onClose: () => void;
+  /** The menu of an option, by the id `useMenu` answers and with the option's own id as the context key: a right click on the option opens it, and the Menu key or Shift+F10 on the active one. Absent: options have none. */
+  readonly menu?: string | undefined;
   /** Optional focus fallback when the trigger cannot take focus, for example after navigation. */
   readonly onFocusLost?: ((anchor: HTMLElement) => void) | undefined;
 };

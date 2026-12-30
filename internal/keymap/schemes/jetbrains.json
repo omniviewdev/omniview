@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "id": "jetbrains",
+  "title": "JetBrains",
+  "parent": "omniview",
+  "bindings": [
+    { "command": "host.search", "context": "global", "chord": "Mod+Shift+A", "match": "character", "menu": { "windows": "text" } },
+    { "command": "host.search", "context": "palette", "chord": "Mod+Shift+A", "match": "character" },
+    { "command": "host.panel.toggle", "context": "global", "chord": "Mod+Shift+F12", "menu": { "mac": "accelerator", "windows": "text" } },
+    { "command": "host.panel.toggle", "context": "global", "chord": "Control+Alt+J", "alternate": true },
+    { "command": "host.tab.next", "context": "tabs", "chord": "Control+ArrowRight", "platform": "mac", "menu": { "mac": "accelerator" } },
+    { "command": "host.tab.next", "context": "tabs", "chord": "Alt+ArrowRight", "platform": "other", "menu": { "windows": "text" } },
+    { "command": "host.tab.next", "context": "tabs", "chord": "Control+Alt+ArrowRight", "alternate": true },
+    { "command": "host.tab.previous", "context": "tabs", "chord": "Control+ArrowLeft", "platform": "mac", "menu": { "mac": "accelerator" } },
+    { "command": "host.tab.previous", "context": "tabs", "chord": "Alt+ArrowLeft", "platform": "other", "menu": { "windows": "text" } },
+    { "command": "host.tab.previous", "context": "tabs", "chord": "Control+Alt+ArrowLeft", "alternate": true },
+    { "command": "host.settings.open", "context": "global", "chord": "Mod+,", "platform": "mac", "menu": { "mac": "accelerator" } },
+    { "command": "host.settings.open", "context": "global", "chord": "Control+Alt+S", "platform": "other", "menu": { "windows": "accelerator", "linux": "accelerator" } },
+    { "command": "host.settings.open", "context": "global", "chord": "Control+Alt+,", "alternate": true }
+  ]
+}

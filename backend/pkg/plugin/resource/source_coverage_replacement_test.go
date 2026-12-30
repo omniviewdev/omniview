@@ -11,6 +11,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata/viewdatatest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -136,7 +137,7 @@ func TestSourceCoverageReplacementKeepsOnlyCurrentAuthority(t *testing.T) {
 	otherGuard, err := ctrl.GuardObservedReference(otherCtx, "metric.Query", "p1", otherTarget.Target.Route, otherA.Record.Reference)
 	require.NoError(t, err)
 
-	require.NoError(t, ctrl.refreshView(ctx, "p1", view.ViewID))
+	require.NoError(t, s.refresh(ctx))
 	partial := sourceNextOpen(t, provider)
 	b2 := coverageObservation(target.Target, "B", "uid-b2", "opaque:a/b")
 	c := coverageObservation(target.Target, "C", "uid-c", "opaque:c")
@@ -185,7 +186,7 @@ func TestSourceCoverageReplacementKeepsOnlyCurrentAuthority(t *testing.T) {
 	require.Equal(t, partial.request.Generation, progressStamp.generation)
 	require.Equal(t, *progress, progressStamp.coverage)
 
-	require.NoError(t, ctrl.refreshView(ctx, "p1", view.ViewID))
+	require.NoError(t, s.refresh(ctx))
 	unknown := sourceNextOpen(t, provider)
 	unknownEnd := finishCoverageSnapshot(t, events, view, unknown.stream, resourcev2.EnumerationUnknown, "unknown")
 	requireCoverageRows(t, events, view, unknownEnd)
@@ -199,7 +200,7 @@ func TestSourceCoverageReplacementKeepsOnlyCurrentAuthority(t *testing.T) {
 	require.Equal(t, unknown.request.SessionID, unknownStamp.sessionID)
 	require.Equal(t, unknown.request.Generation, unknownStamp.generation)
 
-	require.NoError(t, ctrl.refreshView(ctx, "p1", view.ViewID))
+	require.NoError(t, s.refresh(ctx))
 	complete := sourceNextOpen(t, provider)
 	completeEnd := finishCoverageSnapshot(t, events, view, complete.stream, resourcev2.EnumerationExhausted, "empty commit")
 	requireCoverageRows(t, events, view, completeEnd)
@@ -214,7 +215,7 @@ func TestSourceCoverageReplacementKeepsOnlyCurrentAuthority(t *testing.T) {
 	require.NoError(t, otherGuard(otherCtx))
 	require.NoError(t, ctrl.closeView(ctx, "p1", view.ViewID))
 	waitCoverageViewClosed(t, events, view)
-	endLingers(ctrl)
+	keepNoneIdle(ctrl)
 	require.Zero(t, sourceCoverageLedgerBytes(s))
 }
 
@@ -268,7 +269,7 @@ func TestSourceCoverageReplacementSparseRetiresOnlyTouchedEvidence(t *testing.T)
 	}}})
 	change := waitSourceView(t, events, view.ViewID, func(e viewdata.Event) bool { return e.Kind == "changes" && len(e.Upserts) == 1 })
 	require.Empty(t, change.Removes, "stale retirement cannot emit a removal of a current row")
-	require.Equal(t, "new B", change.Upserts[0].Record.Body.Map["name"].String)
+	require.Equal(t, "new B", viewdatatest.Exact(change.Upserts[0].Record).Map["name"].String)
 	s.mu.Lock()
 	staleCount, untouched, current := len(s.stale), s.stale[keyC], s.members[keyB]
 	s.mu.Unlock()
@@ -368,7 +369,7 @@ func TestSourceCoverageReplacementRefreshesFullPopulationWithLatePin(t *testing.
 		}
 		for _, row := range event.Records {
 			if row.Record.Reference.Address.ID == "A" {
-				names = append(names, row.Record.Body.Map["name"].String)
+				names = append(names, viewdatatest.Exact(row.Record).Map["name"].String)
 			}
 		}
 	}
@@ -529,7 +530,7 @@ func TestSourceCoverageReplacementBudgetRejectsAtomicallyAndRecovers(t *testing.
 	s.memberLedger.releaseMembers(exactBytes, exactItems)
 	require.NoError(t, ctrl.closeView(ctx, "p1", view.ViewID))
 	waitCoverageViewClosed(t, events, view)
-	endLingers(ctrl)
+	keepNoneIdle(ctrl)
 	require.Equal(t, pinned.size+pinned.ref.provenance.ownership.size, sourceCoverageLedgerBytes(s))
 	retiredRef := pinned.ref
 	pinned.release()
@@ -578,7 +579,7 @@ func TestSourceCoverageReplacementRetiresOnDenialCloseAndUnload(t *testing.T) {
 			case "close":
 				require.NoError(t, ctrl.closeView(ctx, "p1", view.ViewID))
 				waitCoverageViewClosed(t, events, view)
-				endLingers(ctrl)
+				keepNoneIdle(ctrl)
 			case "unload":
 				require.NoError(t, ctrl.OnPluginStop("p1", defaultMeta()))
 				waitCoverageViewClosed(t, events, view)
@@ -639,7 +640,7 @@ func TestSourceCoverageReplacementCoveragePinSurvivesEmptyDelivery(t *testing.T)
 	close(release)
 	release = nil
 	waitCoverageViewClosed(t, events, view)
-	endLingers(ctrl)
+	keepNoneIdle(ctrl)
 	require.Zero(t, sourceCoverageLedgerBytes(s))
 }
 

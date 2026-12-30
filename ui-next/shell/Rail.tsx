@@ -1,4 +1,11 @@
-import { RailItem, RovingGroup, menuTrigger, sortableItem, useMenu, useSortable } from '@omniviewdev/kit';
+import {
+  RailItem,
+  RovingGroup,
+  menuTrigger,
+  sortableItem,
+  useMenu,
+  useSortable,
+} from '@omniviewdev/kit';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { fitRail, placeAfter, slotsOf } from './core/rail';
 import { entryItems, menuRevision, overflowItems, type RailMenuActions } from './railMenus';
@@ -24,9 +31,9 @@ const MORE = '\u0000more';
 const NO_FOOTER: readonly ShellRailEntry[] = [];
 
 /**
- * The rail (ch16 R5, ch12 section 4): a 40 px column of entries, each a kit `RailItem` as wide as the column and 40 px high with a 24 px mark in the middle of it (the plugin's own image, else its glyph, with what has happened to the place as a badge on it), so the room on both sides of the glyph is the
- * same and the whole cell is the target. It is one tab stop in the kit's roving group: the arrows move the focus and select nothing, Enter and Space choose. The entry whose sidebar is shown is `aria-current` and has the
- * accent fill whether or not the focus is in the rail. A tip names every entry and opens at once, as a stripe tool's does. F6 lands on the current entry.
+ * The rail (ch16 R5, ch12 section 4): a 40 px column of square `RailItem` targets with centred 28 px artwork or 24 px fallback glyphs.
+ * It is one tab stop in the kit's roving group: the arrows move the focus and select nothing, Enter and Space choose. The entry whose sidebar is shown is `aria-current` and keeps its
+ * accent bar whether or not the focus is in the rail. A tip names every entry and opens at once, as a stripe tool's does. F6 lands on the current entry.
  *
  * The order is the host's, and the person arranges it (`ShellProps.onMoveRail`): an entry is dragged along the column, with a line where it will land (the kit's `useSortable`), moved with Alt and Up or Down, or from its menu
  * (a right click or the Menu key); and it is taken off the rail from the same menu. The entries that were taken off, and the ones that do not fit the column (its height over an entry's, counted once and again only when the
@@ -41,16 +48,33 @@ export function Rail({ rail, onSelect, onSelectFooter, onMove, onHide }: RailPro
     return <div className={styles.rail} data-shell-part="rail" aria-hidden="true" />;
   }
 
-  return <ArrangedRail rail={rail} onSelect={onSelect} onSelectFooter={onSelectFooter} onMove={onMove} onHide={onHide} />;
+  return (
+    <ArrangedRail
+      rail={rail}
+      onSelect={onSelect}
+      onSelectFooter={onSelectFooter}
+      onMove={onMove}
+      onHide={onHide}
+    />
+  );
 }
 
-function ArrangedRail({ rail, onSelect, onSelectFooter, onMove, onHide }: RailProps & { readonly rail: ShellRail }) {
+function ArrangedRail({
+  rail,
+  onSelect,
+  onSelectFooter,
+  onMove,
+  onHide,
+}: RailProps & { readonly rail: ShellRail }) {
   const { entries, current } = rail;
   // How many entries the column holds: counted when it is attached and again when it changes size, and the render is made again only when that number is another one.
   const [slots, setSlots] = useState(Number.POSITIVE_INFINITY);
   const footer = rail.footer?.entries ?? NO_FOOTER;
   // The bottom group takes its cells first: the entries are fitted to what is left.
-  const { drawn, more } = useMemo(() => fitRail(entries, slots - footer.length), [entries, slots, footer.length]);
+  const { drawn, more } = useMemo(
+    () => fitRail(entries, slots - footer.length),
+    [entries, slots, footer.length],
+  );
   // What is said to a screen reader about a move, which the eye sees and the ear does not.
   const [said, setSaid] = useState('');
   const track = useRef<HTMLDivElement | null>(null);
@@ -58,11 +82,18 @@ function ArrangedRail({ rail, onSelect, onSelectFooter, onMove, onHide }: RailPr
   // event of React says so: the focus is on nothing, and the next Tab starts from the top of the window.
   const held = useRef<Element | null>(null);
 
-  const placed = useMemo(() => entries.filter((entry) => entry.hidden !== true).map((entry) => entry.id), [entries]);
+  const placed = useMemo(
+    () => entries.filter((entry) => entry.hidden !== true).map((entry) => entry.id),
+    [entries],
+  );
   const move = useCallback(
     (id: string, before: string | undefined) => {
       const entry = entries.find((one) => one.id === id);
-      setSaid(entry === undefined ? '' : `${entry.label} moved to place ${String(placeAfter(placed, id, before))} of ${String(placed.length)}`);
+      setSaid(
+        entry === undefined
+          ? ''
+          : `${entry.label} moved to place ${String(placeAfter(placed, id, before))} of ${String(placed.length)}`,
+      );
       onMove?.(id, before);
     },
     [entries, placed, onMove],
@@ -78,9 +109,17 @@ function ArrangedRail({ rail, onSelect, onSelectFooter, onMove, onHide }: RailPr
   // An open menu is a snapshot of what it was opened on, and Move up and Move down act on the order it saw: the host, or another window, can change that under it, and the menu is then dismissed.
   const revision = menuRevision(entries, more);
   const overflow = useMenu(() => overflowItems(entries, more, actions), revision);
-  const own = useMenu((key) => (key === undefined ? null : entryItems(entries, key, actions)), revision);
+  const own = useMenu(
+    (key) => (key === undefined ? null : entryItems(entries, key, actions)),
+    revision,
+  );
   // The cells hold the first entries of the order and the overflow menu the rest: the sortable is given the order whole, so that a key, or a drop at the end of the cells, moves along it and not along the cells.
-  const sortable = useSortable({ axis: 'block', onMove: move, enabled: onMove !== undefined, order: placed });
+  const sortable = useSortable({
+    axis: 'block',
+    onMove: move,
+    enabled: onMove !== undefined,
+    order: placed,
+  });
 
   // The focus of a cell that is gone goes to the overflow button, where the entry is now if it is anywhere, else to the cell that stands for the rail. A focus that was not on a cell is left where it is.
   useLayoutEffect(() => {
@@ -93,7 +132,10 @@ function ArrangedRail({ rail, onSelect, onSelectFooter, onMove, onHide }: RailPr
     const { activeElement, body } = lost.ownerDocument;
     if (activeElement === null || activeElement === body) {
       const cells = track.current;
-      (cells?.querySelector<HTMLElement>('[data-shell-part="railMore"]') ?? cells?.querySelector<HTMLElement>('[data-shell-focus]'))?.focus({ preventScroll: true });
+      (
+        cells?.querySelector<HTMLElement>('[data-shell-part="railMore"]') ??
+        cells?.querySelector<HTMLElement>('[data-shell-focus]')
+      )?.focus({ preventScroll: true });
     }
   });
 
@@ -101,8 +143,18 @@ function ArrangedRail({ rail, onSelect, onSelectFooter, onMove, onHide }: RailPr
   const holdsCurrent = more.some((entry) => entry.id === current);
   // The cell that holds the tab stop, and the one F6 lands on: the current entry, else the overflow button when the current entry is in its menu, else the first cell.
   // The page of the bottom group on screen is where F6 lands, and the entries above hold no landing then.
-  const footerCurrent = rail.footer?.entries.some((entry) => entry.id === rail.footer?.current) === true ? rail.footer?.current : undefined;
-  const focused = footerCurrent === undefined ? (drawn.some((entry) => entry.id === current) ? current : holdsCurrent || drawn.length === 0 ? MORE : drawn[0]?.id) : undefined;
+  const footerCurrent =
+    rail.footer?.entries.some((entry) => entry.id === rail.footer?.current) === true
+      ? rail.footer?.current
+      : undefined;
+  const focused =
+    footerCurrent === undefined
+      ? drawn.some((entry) => entry.id === current)
+        ? current
+        : holdsCurrent || drawn.length === 0
+          ? MORE
+          : drawn[0]?.id
+      : undefined;
   const arrangeable = onMove !== undefined || onHide !== undefined;
 
   // The kit's `useSortable` binds the track's pointer and key handlers; the track's height is counted here, once now and again when it changes.
@@ -115,9 +167,12 @@ function ArrangedRail({ rail, onSelect, onSelectFooter, onMove, onHide }: RailPr
       }
 
       setSlots(slotsOf(element.clientHeight));
-      const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(([change]) => {
-        setSlots(slotsOf(change?.contentRect.height ?? element.clientHeight));
-      });
+      const observer =
+        typeof ResizeObserver === 'undefined'
+          ? undefined
+          : new ResizeObserver(([change]) => {
+              setSlots(slotsOf(change?.contentRect.height ?? element.clientHeight));
+            });
       observer?.observe(element);
       return () => {
         observer?.disconnect();
@@ -140,8 +195,13 @@ function ArrangedRail({ rail, onSelect, onSelectFooter, onMove, onHide }: RailPr
         held.current = null;
       }}
     >
-      <div className={styles.cells} {...(onHide === undefined ? {} : { ...menuTrigger(overflow, undefined, 'context'), 'data-ov-menu-label': rail.label })}>
-        <RovingGroup label={rail.label} kind="column">
+      <div
+        className={styles.cells}
+        {...(onHide === undefined
+          ? {}
+          : { ...menuTrigger(overflow, undefined, 'context'), 'data-ov-menu-label': rail.label })}
+      >
+        <RovingGroup label={rail.label} kind="column" data-ov-tip-side="right">
           {drawn.map((entry) => (
             <RailItem
               key={entry.id}
@@ -157,7 +217,12 @@ function ArrangedRail({ rail, onSelect, onSelectFooter, onMove, onHide }: RailPr
                 onSelect?.(entry.id);
               }}
               {...(onMove === undefined ? {} : sortableItem(entry.id))}
-              {...(arrangeable ? { ...menuTrigger(own, entry.id, 'context'), 'data-ov-menu-label': `${entry.label} actions` } : {})}
+              {...(arrangeable
+                ? {
+                    ...menuTrigger(own, entry.id, 'context'),
+                    'data-ov-menu-label': `${entry.label} actions`,
+                  }
+                : {})}
             />
           ))}
           {hasMore ? (
@@ -175,7 +240,7 @@ function ArrangedRail({ rail, onSelect, onSelectFooter, onMove, onHide }: RailPr
       </div>
       {footer.length === 0 ? null : (
         <div className={styles.foot}>
-          <RovingGroup label={rail.footer?.label ?? ''} kind="column">
+          <RovingGroup label={rail.footer?.label ?? ''} kind="column" data-ov-tip-side="right">
             {footer.map((entry) => (
               <RailItem
                 key={entry.id}
@@ -183,6 +248,7 @@ function ArrangedRail({ rail, onSelect, onSelectFooter, onMove, onHide }: RailPr
                 brand={entry.brand}
                 image={entry.image}
                 status={entry.status}
+                badge={entry.badge}
                 label={entry.label}
                 problem={entry.problem}
                 current={entry.id === footerCurrent}

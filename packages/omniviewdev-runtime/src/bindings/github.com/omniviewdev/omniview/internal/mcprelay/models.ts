@@ -5,6 +5,10 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as agentcontext$0 from "../../backend/pkg/agentcontext/models.js";
+
 /**
  * ConfigView is the server part of the settings page. It carries no
  * credential: the bearer token never reaches the page, which shows a mask and
@@ -17,6 +21,13 @@ export class ConfigView {
     "endpoint": string;
     "blockConnectionsByDefault": boolean;
     "globalPreset": string;
+
+    /**
+     * DefaultReach is what agents may do on a connection with no choice of its own, and DefaultChangingTools how many tools may
+     * change something there where it is reading.
+     */
+    "defaultReach": Reach;
+    "defaultChangingTools": number;
     "userPresets": string[];
 
     /**
@@ -26,10 +37,48 @@ export class ConfigView {
     "contextSearchText": boolean;
 
     /**
+     * ContextSharingUnanswered says that the server was on before the person was shown what sharing shows, and that nothing is
+     * shared until they choose a level.
+     */
+    "contextSharingUnanswered": boolean;
+
+    /**
+     * ResponseBytes is the size of one reply to an agent, in bytes of text: the person's setting.
+     */
+    "responseBytes": number;
+
+    /**
+     * SavedToolChoices is how many choices for single tools are saved, on the global policy and on connections.
+     */
+    "savedToolChoices": number;
+
+    /**
+     * WiderConnections are the connections with a preset of their own that gives more than read-only, and LooserToolChoices the
+     * saved choices for single tools that give more. Both are what a reset removes.
+     */
+    "widerConnections": number;
+    "looserToolChoices": number;
+
+    /**
+     * ResetChangesPreset says that a reset would give the global policy another preset.
+     */
+    "resetChangesPreset": boolean;
+
+    /**
      * AgentContentOff are the plugins whose content switch for agents is off, sorted. It is the key as stored: a plugin whose own
      * switch is off shows no content to agents whatever it says.
      */
     "agentContentOff": string[];
+
+    /**
+     * Quarantined are the saved grants that are kept and applied to nothing, because they could have belonged to a plugin that can no longer be loaded. They wait for the person to review them.
+     */
+    "quarantined": QuarantinedGrantView[];
+
+    /**
+     * RefusedIDsUnknown says that the application cannot read its list of refused plugin ids, so that no saved grant without an owner is applied until it can.
+     */
+    "refusedIdsUnknown": boolean;
 
     /** Creates a new ConfigView instance. */
     constructor($$source: Partial<ConfigView> = {}) {
@@ -51,17 +100,47 @@ export class ConfigView {
         if (!("globalPreset" in $$source)) {
             this["globalPreset"] = "";
         }
+        if (!("defaultReach" in $$source)) {
+            this["defaultReach"] = Reach.$zero;
+        }
+        if (!("defaultChangingTools" in $$source)) {
+            this["defaultChangingTools"] = 0;
+        }
         if (!("userPresets" in $$source)) {
             this["userPresets"] = [];
         }
         if (!("contextSharing" in $$source)) {
-            this["contextSharing"] = ContextSharing.$zero;
+            this["contextSharing"] = agentcontext$0.Sharing.$zero;
         }
         if (!("contextSearchText" in $$source)) {
             this["contextSearchText"] = false;
         }
+        if (!("contextSharingUnanswered" in $$source)) {
+            this["contextSharingUnanswered"] = false;
+        }
+        if (!("responseBytes" in $$source)) {
+            this["responseBytes"] = 0;
+        }
+        if (!("savedToolChoices" in $$source)) {
+            this["savedToolChoices"] = 0;
+        }
+        if (!("widerConnections" in $$source)) {
+            this["widerConnections"] = 0;
+        }
+        if (!("looserToolChoices" in $$source)) {
+            this["looserToolChoices"] = 0;
+        }
+        if (!("resetChangesPreset" in $$source)) {
+            this["resetChangesPreset"] = false;
+        }
         if (!("agentContentOff" in $$source)) {
             this["agentContentOff"] = [];
+        }
+        if (!("quarantined" in $$source)) {
+            this["quarantined"] = [];
+        }
+        if (!("refusedIdsUnknown" in $$source)) {
+            this["refusedIdsUnknown"] = false;
         }
 
         Object.assign(this, $$source);
@@ -71,31 +150,121 @@ export class ConfigView {
      * Creates a new ConfigView instance from a string or object.
      */
     static createFrom($$source: any = {}): ConfigView {
-        const $$createField6_0 = $$createType0;
-        const $$createField9_0 = $$createType0;
+        const $$createField8_0 = $$createType0;
+        const $$createField17_0 = $$createType0;
+        const $$createField18_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("userPresets" in $$parsedSource) {
-            $$parsedSource["userPresets"] = $$createField6_0($$parsedSource["userPresets"]);
+            $$parsedSource["userPresets"] = $$createField8_0($$parsedSource["userPresets"]);
         }
         if ("agentContentOff" in $$parsedSource) {
-            $$parsedSource["agentContentOff"] = $$createField9_0($$parsedSource["agentContentOff"]);
+            $$parsedSource["agentContentOff"] = $$createField17_0($$parsedSource["agentContentOff"]);
+        }
+        if ("quarantined" in $$parsedSource) {
+            $$parsedSource["quarantined"] = $$createField18_0($$parsedSource["quarantined"]);
         }
         return new ConfigView($$parsedSource as Partial<ConfigView>);
     }
 }
 
 /**
- * ConnectionPolicyView is one connection row with its policy.
+ * ConnectionPolicyView is one connection row with its policy. A connection that the plugin borrows names its owner: the policy of
+ * that row is kept for the plugin and that owner, apart from the plugin's own connection of the same id.
  */
 export class ConnectionPolicyView {
     "pluginID": string;
     "pluginName": string;
+    "ownerID": string;
+    "ownerName": string;
     "connectionID": string;
     "connectionName": string;
     "access": string;
     "effectiveAccess": boolean;
     "preset": string;
     "effectivePreset": string;
+
+    /**
+     * Reach is what agents may do on the connection now, whatever saved rule or choice says so, and ChangingTools how many tools
+     * may change something where it is reading. Tools are those that run on it, for the person's window alone.
+     */
+    "reach": Reach;
+    "changingTools": number;
+    "tools": ReachTool[];
+
+    /**
+     * InheritedFrom are the ids whose saved rules restrict the connection beside its own row, each cut for display, and
+     * InheritedReason says why they do: inheritedFormer or inheritedUnmatched, or "" with none. They are for the person's
+     * window alone: no agent is told a former id.
+     */
+    "inheritedFrom": string[];
+    "inheritedReason": string;
+
+    /**
+     * BlockAlsoBlocks are the former ids that a block of this connection is saved under too, each cut for display.
+     */
+    "blockAlsoBlocks": string[];
+
+    /**
+     * BlockedFrom and NoneFrom are the ids, cut for display, whose rules made the app block this row and set it to the preset
+     * none; each is empty once the person has chosen it.
+     */
+    "blockedFrom": string;
+    "noneFrom": string;
+
+    /**
+     * BlockedFromClaimed and NoneFromClaimed say that the connection claims that id itself: it had it before. Otherwise the
+     * two only share an earlier id, or nothing claims either any more.
+     */
+    "blockedFromClaimed": boolean;
+    "noneFromClaimed": boolean;
+
+    /**
+     * ReasonsTold says that this caller is told the reasons at all; without it an empty one means nothing.
+     */
+    "reasonsTold": boolean;
+
+    /**
+     * InheritedNone says that a saved rule of another id keeps the connection at the preset None, and AnyTool that agents
+     * get some tool on it all the same.
+     */
+    "inheritedNone": boolean;
+    "anyTool": boolean;
+
+    /**
+     * ServerOff and PluginOff say that no agent reaches any connection now: the server is off, or the plugin for agents.
+     */
+    "serverOff": boolean;
+    "pluginOff": boolean;
+
+    /**
+     * OwnerOff says that the plugin that lends the connection is off for agents, which closes the loan.
+     */
+    "ownerOff": boolean;
+
+    /**
+     * TakenFromEarlier says that this start took over a change that a person made in v0.36.0, which turned the server off or
+     * restricted something.
+     */
+    "takenFromEarlier": boolean;
+
+    /**
+     * InheritedBlockedBy are those of InheritedFrom whose rules keep agents out, and InheritedUnmatched those that match no
+     * listed connection.
+     */
+    "inheritedBlockedBy": string[];
+    "inheritedUnmatched": string[];
+
+    /**
+     * BlockSavedFor and NoneSavedFor are the ids under which the person's own block, and preset none, of this connection are
+     * saved too.
+     */
+    "blockSavedFor": string[];
+    "noneSavedFor": string[];
+
+    /**
+     * Gone says that no listed connection has the id or claims it: the row is a saved rule alone, which the person can remove.
+     */
+    "gone": boolean;
 
     /** Creates a new ConnectionPolicyView instance. */
     constructor($$source: Partial<ConnectionPolicyView> = {}) {
@@ -104,6 +273,12 @@ export class ConnectionPolicyView {
         }
         if (!("pluginName" in $$source)) {
             this["pluginName"] = "";
+        }
+        if (!("ownerID" in $$source)) {
+            this["ownerID"] = "";
+        }
+        if (!("ownerName" in $$source)) {
+            this["ownerName"] = "";
         }
         if (!("connectionID" in $$source)) {
             this["connectionID"] = "";
@@ -123,6 +298,72 @@ export class ConnectionPolicyView {
         if (!("effectivePreset" in $$source)) {
             this["effectivePreset"] = "";
         }
+        if (!("reach" in $$source)) {
+            this["reach"] = Reach.$zero;
+        }
+        if (!("changingTools" in $$source)) {
+            this["changingTools"] = 0;
+        }
+        if (!("tools" in $$source)) {
+            this["tools"] = [];
+        }
+        if (!("inheritedFrom" in $$source)) {
+            this["inheritedFrom"] = [];
+        }
+        if (!("inheritedReason" in $$source)) {
+            this["inheritedReason"] = "";
+        }
+        if (!("blockAlsoBlocks" in $$source)) {
+            this["blockAlsoBlocks"] = [];
+        }
+        if (!("blockedFrom" in $$source)) {
+            this["blockedFrom"] = "";
+        }
+        if (!("noneFrom" in $$source)) {
+            this["noneFrom"] = "";
+        }
+        if (!("blockedFromClaimed" in $$source)) {
+            this["blockedFromClaimed"] = false;
+        }
+        if (!("noneFromClaimed" in $$source)) {
+            this["noneFromClaimed"] = false;
+        }
+        if (!("reasonsTold" in $$source)) {
+            this["reasonsTold"] = false;
+        }
+        if (!("inheritedNone" in $$source)) {
+            this["inheritedNone"] = false;
+        }
+        if (!("anyTool" in $$source)) {
+            this["anyTool"] = false;
+        }
+        if (!("serverOff" in $$source)) {
+            this["serverOff"] = false;
+        }
+        if (!("pluginOff" in $$source)) {
+            this["pluginOff"] = false;
+        }
+        if (!("ownerOff" in $$source)) {
+            this["ownerOff"] = false;
+        }
+        if (!("takenFromEarlier" in $$source)) {
+            this["takenFromEarlier"] = false;
+        }
+        if (!("inheritedBlockedBy" in $$source)) {
+            this["inheritedBlockedBy"] = [];
+        }
+        if (!("inheritedUnmatched" in $$source)) {
+            this["inheritedUnmatched"] = [];
+        }
+        if (!("blockSavedFor" in $$source)) {
+            this["blockSavedFor"] = [];
+        }
+        if (!("noneSavedFor" in $$source)) {
+            this["noneSavedFor"] = [];
+        }
+        if (!("gone" in $$source)) {
+            this["gone"] = false;
+        }
 
         Object.assign(this, $$source);
     }
@@ -131,28 +372,44 @@ export class ConnectionPolicyView {
      * Creates a new ConnectionPolicyView instance from a string or object.
      */
     static createFrom($$source: any = {}): ConnectionPolicyView {
+        const $$createField12_0 = $$createType4;
+        const $$createField13_0 = $$createType0;
+        const $$createField15_0 = $$createType0;
+        const $$createField27_0 = $$createType0;
+        const $$createField28_0 = $$createType0;
+        const $$createField29_0 = $$createType0;
+        const $$createField30_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("tools" in $$parsedSource) {
+            $$parsedSource["tools"] = $$createField12_0($$parsedSource["tools"]);
+        }
+        if ("inheritedFrom" in $$parsedSource) {
+            $$parsedSource["inheritedFrom"] = $$createField13_0($$parsedSource["inheritedFrom"]);
+        }
+        if ("blockAlsoBlocks" in $$parsedSource) {
+            $$parsedSource["blockAlsoBlocks"] = $$createField15_0($$parsedSource["blockAlsoBlocks"]);
+        }
+        if ("inheritedBlockedBy" in $$parsedSource) {
+            $$parsedSource["inheritedBlockedBy"] = $$createField27_0($$parsedSource["inheritedBlockedBy"]);
+        }
+        if ("inheritedUnmatched" in $$parsedSource) {
+            $$parsedSource["inheritedUnmatched"] = $$createField28_0($$parsedSource["inheritedUnmatched"]);
+        }
+        if ("blockSavedFor" in $$parsedSource) {
+            $$parsedSource["blockSavedFor"] = $$createField29_0($$parsedSource["blockSavedFor"]);
+        }
+        if ("noneSavedFor" in $$parsedSource) {
+            $$parsedSource["noneSavedFor"] = $$createField30_0($$parsedSource["noneSavedFor"]);
+        }
         return new ConnectionPolicyView($$parsedSource as Partial<ConnectionPolicyView>);
     }
 }
 
 /**
- * ContextSharing is how much of what a person has open in Omniview an agent may be shown: nothing, the page, or the page and what is
- * selected on it. The relay holds the level and the provider of that content answers by it ([BoundRead.Sharing]).
+ * ContextSharing is how much of what a person has open in Omniview an agent may be shown. The relay holds the level and
+ * the provider of that content answers by it ([BoundRead.Sharing]).
  */
-export enum ContextSharing {
-    /**
-     * The Go zero value for the underlying type of the enum.
-     */
-    $zero = "",
-
-    /**
-     * The levels of [ContextSharing], from the least that an agent is shown to the most.
-     */
-    SharingOff = "off",
-    SharingPage = "page",
-    SharingSelection = "selection",
-};
+export type ContextSharing = agentcontext$0.Sharing;
 
 /**
  * PresetView is one selectable preset.
@@ -187,16 +444,116 @@ export class PresetView {
 }
 
 /**
- * Scope selects the global policy (zero value) or one connection policy.
+ * QuarantinedGrantView is one quarantined grant as the settings page lists it.
+ */
+export class QuarantinedGrantView {
+    "kind": string;
+    "tool": string;
+    "preset": string;
+    "sentence": string;
+
+    /** Creates a new QuarantinedGrantView instance. */
+    constructor($$source: Partial<QuarantinedGrantView> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+        if (!("tool" in $$source)) {
+            this["tool"] = "";
+        }
+        if (!("preset" in $$source)) {
+            this["preset"] = "";
+        }
+        if (!("sentence" in $$source)) {
+            this["sentence"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new QuarantinedGrantView instance from a string or object.
+     */
+    static createFrom($$source: any = {}): QuarantinedGrantView {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new QuarantinedGrantView($$parsedSource as Partial<QuarantinedGrantView>);
+    }
+}
+
+/**
+ * Reach is how much agents may do.
+ */
+export enum Reach {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    ReachNever = "never",
+    ReachRead = "read",
+    ReachChange = "change",
+
+    /**
+     * ReachDefault takes the connection's own choice away. It is chosen and never told.
+     */
+    ReachDefault = "default",
+};
+
+/**
+ * ReachTool is one tool on a connection, and what agents may do with it there.
+ */
+export class ReachTool {
+    "name": string;
+    "title": string;
+    "reach": Reach;
+
+    /**
+     * Asks says that the person is asked before each call.
+     */
+    "asks": boolean;
+
+    /** Creates a new ReachTool instance. */
+    constructor($$source: Partial<ReachTool> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("reach" in $$source)) {
+            this["reach"] = Reach.$zero;
+        }
+        if (!("asks" in $$source)) {
+            this["asks"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ReachTool instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ReachTool {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ReachTool($$parsedSource as Partial<ReachTool>);
+    }
+}
+
+/**
+ * Scope selects the global policy (zero value) or one connection policy. OwnerID names the plugin that owns a connection that
+ * PluginID borrows; it is empty for a connection of PluginID's own.
  */
 export class Scope {
     "pluginID": string;
+    "ownerID": string;
     "connectionID": string;
 
     /** Creates a new Scope instance. */
     constructor($$source: Partial<Scope> = {}) {
         if (!("pluginID" in $$source)) {
             this["pluginID"] = "";
+        }
+        if (!("ownerID" in $$source)) {
+            this["ownerID"] = "";
         }
         if (!("connectionID" in $$source)) {
             this["connectionID"] = "";
@@ -258,6 +615,12 @@ export class ToolOverride {
     "enabled"?: boolean | null;
     "confirm"?: boolean | null;
 
+    /**
+     * Owner is the plugin that owned the tool when the override was saved. A global override is keyed by a tool name, <plugin>_<tool>, and an override saved before plugin ids were held to
+     * ident.CheckPluginID has no owner: if its name could have been a plugin's that the rule now refuses, it is quarantined (see Config.quarantine).
+     */
+    "owner"?: string;
+
     /** Creates a new ToolOverride instance. */
     constructor($$source: Partial<ToolOverride> = {}) {
 
@@ -294,13 +657,14 @@ export class ToolView {
     "enabled": boolean;
 
     /**
-     * override | preset | inherited | plugin-disabled | connection-blocked
+     * EnabledSource is override | preset | inherited | plugin-disabled | graph-reads-off | connection-blocked | connection-not-allowed:
+     * the last is a lent connection that the person has not allowed for agents under its owner, which no default opens.
      */
     "enabledSource": string;
     "confirm": boolean;
 
     /**
-     * required | override | global-override | default
+     * required | override | global-override | saved-rule | default
      */
     "confirmSource": string;
     "overrideEnabled": boolean | null;
@@ -383,3 +747,7 @@ export class ToolView {
 
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
+const $$createType1 = QuarantinedGrantView.createFrom;
+const $$createType2 = $Create.Array($$createType1);
+const $$createType3 = ReachTool.createFrom;
+const $$createType4 = $Create.Array($$createType3);

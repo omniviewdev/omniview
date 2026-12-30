@@ -19,16 +19,30 @@ import { TEXT_CASES } from './strip-text-cases.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const MOCK_TREE = 'c8e44a445bdbec07ad81d5ec036dd26cc0a8bef0';
-const VIEWPORTS = { '1440x900': { width: 1440, height: 900 }, '1280x800': { width: 1280, height: 800 } };
+const VIEWPORTS = {
+  '1440x900': { width: 1440, height: 900 },
+  '1280x800': { width: 1280, height: 800 },
+};
 const started = Date.now();
 
-const MOCK_DIR = process.env.MOCK_DIR ?? '/Users/joshuapare/Repos/omniviewdev/aws-wails-native-lab/app/OmniviewNativeLab/frontend/mock';
+const MOCK_DIR =
+  process.env.MOCK_DIR ??
+  '/Users/joshuapare/Repos/omniviewdev/aws-wails-native-lab/app/OmniviewNativeLab/frontend/mock';
 let server = null;
 let url = process.env.MOCK_URL;
 if (url === undefined) {
   const copy = path.join(mkdtempSync(path.join(tmpdir(), 'mock-strip-text-')), 'server.cjs');
-  writeFileSync(copy, readFileSync(path.join(MOCK_DIR, 'server.js'), 'utf8').replace('const root=__dirname', `const root=${JSON.stringify(MOCK_DIR)}`));
-  server = spawn(process.execPath, [copy], { env: { ...process.env, PORT: '49474' }, stdio: 'ignore' });
+  writeFileSync(
+    copy,
+    readFileSync(path.join(MOCK_DIR, 'server.js'), 'utf8').replace(
+      'const root=__dirname',
+      `const root=${JSON.stringify(MOCK_DIR)}`,
+    ),
+  );
+  server = spawn(process.execPath, [copy], {
+    env: { ...process.env, PORT: '49474' },
+    stdio: 'ignore',
+  });
   url = 'http://127.0.0.1:49474/';
   await sleep(1500);
 }
@@ -57,7 +71,9 @@ const READ = `((pages) => {
 const data = {};
 let failed = false;
 for (const [engineName, engine] of Object.entries(ENGINES)) {
-  const browser = await engine.launch(engineName === 'chromium' ? { args: ['--font-render-hinting=none'] } : {});
+  const browser = await engine.launch(
+    engineName === 'chromium' ? { args: ['--font-render-hinting=none'] } : {},
+  );
   data[engineName] = {};
   for (const [viewportName, viewport] of Object.entries(VIEWPORTS)) {
     data[engineName][viewportName] = {};
@@ -73,27 +89,52 @@ for (const [engineName, engine] of Object.entries(ENGINES)) {
       const reading = await page.evaluate(`${READ}(${JSON.stringify(pages)})`);
       await sleep(200);
       if (reading.length !== pages.length) {
-        console.log('MISSING tabs', engineName, viewportName, id, reading.length, 'of', pages.length);
+        console.log(
+          'MISSING tabs',
+          engineName,
+          viewportName,
+          id,
+          reading.length,
+          'of',
+          pages.length,
+        );
         failed = true;
       }
       data[engineName][viewportName][id] = reading;
     }
     // The first case again: a strip drawn again reads as the one the page drew first.
     const again = await page.evaluate(`${READ}(${JSON.stringify(TEXT_CASES[0].pages)})`);
-    if (JSON.stringify(again) !== JSON.stringify(data[engineName][viewportName][TEXT_CASES[0].id])) {
+    if (
+      JSON.stringify(again) !== JSON.stringify(data[engineName][viewportName][TEXT_CASES[0].id])
+    ) {
       console.log('DIFFERENT when drawn again', engineName, viewportName, TEXT_CASES[0].id);
       failed = true;
     }
     await page.context().close();
-    console.log(engineName, viewportName, Object.keys(data[engineName][viewportName]).length, 'cases');
+    console.log(
+      engineName,
+      viewportName,
+      Object.keys(data[engineName][viewportName]).length,
+      'cases',
+    );
   }
   await browser.close();
 }
 
 const file = path.join(here, 'mock-strip-text.json');
-writeFileSync(file, `${JSON.stringify({ mockTree: MOCK_TREE, viewports: VIEWPORTS, cases: TEXT_CASES, note: 'Rectangles [x, y, w, h] in viewport px, rounded to 0.01. The mock default context, the font normalized (Helvetica, Arial). The first tab of a case is on screen.', data })}\n`);
+writeFileSync(
+  file,
+  `${JSON.stringify({ mockTree: MOCK_TREE, viewports: VIEWPORTS, cases: TEXT_CASES, note: 'Rectangles [x, y, w, h] in viewport px, rounded to 0.01. The mock default context, the font normalized (Helvetica, Arial). The first tab of a case is on screen.', data })}\n`,
+);
 server?.kill();
-console.log('wrote', file, statSync(file).size, 'bytes', Math.round((Date.now() - started) / 1000), 's');
+console.log(
+  'wrote',
+  file,
+  statSync(file).size,
+  'bytes',
+  Math.round((Date.now() - started) / 1000),
+  's',
+);
 if (failed) {
   console.log('FAILED: a case did not draw the tabs it was given');
   process.exit(1);

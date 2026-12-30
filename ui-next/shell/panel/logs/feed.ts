@@ -1,10 +1,11 @@
 import type { LogFeed, LogFeedDimension, LogFeedSnapshot, LogFeedSource } from '@omniviewdev/kit';
+import type { LogSessionContinuation } from '@omniviewdev/runtime/ui/v2';
 import type { RouteInput, TabContext } from '../../core/tabs';
 import type { ResourceIdentity } from '../resourceSubject';
 import type { LogSourceCatalog, LogSourceSelection } from './catalog';
 
 // What the Logs tool of the host reads and is told, in the host's own terms. A plugin's `LogFeedV1` and `LogTargetV1` (plugins/contract/v1.ts) are the same shapes written for plugins; the shell never
-// imports the contract (the contract imports the shell), so the host maps one to the other where it hands a target over (plugins/host/panelHost.ts), and a type test keeps the two apart from drifting.
+// imports the contract (the contract imports the shell), so the host maps one to the other where it hands a target over (plugins/host/panel/panelHost.ts), and a type test keeps the two apart from drifting.
 
 /** A source a feed lists, as the host draws it: what the kit's `LogFeedSource` says, and whether the selection takes it, whether it names it, why it waits and how it failed. */
 export type LogSourceListing = LogFeedSource & {
@@ -22,6 +23,8 @@ export type LogSourceListing = LogFeedSource & {
 export type LogSummary = {
   /** How many sources the catalog holds. */
   readonly total?: number | undefined;
+  /** How many sources the catalog leaves out, when the feed says. */
+  readonly unlisted?: number | undefined;
   /** How many of them are selected. */
   readonly selected?: number | undefined;
   /** How many hold a slot. */
@@ -56,9 +59,16 @@ export type LogStalled = {
   readonly message: string;
 };
 
+/** Why nothing streams while the feed goes on trying: every source it follows is opened again after a failure that may pass. */
+export type LogRetrying = {
+  readonly failureClass?: string | undefined;
+  /** One sentence to show: the class of the failure in words. */
+  readonly message: string;
+};
+
 /**
  * The status of a feed as the host reads it: the kit's (the state, the pause, the cause, the sources it lists and the dimensions they vary by) and what only a feed of a set of sources says: the counts (`summary`), what its
- * resource supports (`options`), why nothing streams (`stalled`) and how the session ended (`endMessage`). The same object until something in it changes.
+ * resource supports (`options`), why nothing streams (`stalled`, or `retrying` while it goes on trying) and how the session ended (`endMessage`). The same object until something in it changes.
  */
 export type LogFeedStatus = Omit<LogFeedSnapshot, 'sources' | 'dimensions'> & {
   readonly sources?: readonly LogSourceListing[] | undefined;
@@ -66,6 +76,7 @@ export type LogFeedStatus = Omit<LogFeedSnapshot, 'sources' | 'dimensions'> & {
   readonly summary?: LogSummary | undefined;
   readonly options?: LogSupportedOptions | undefined;
   readonly stalled?: LogStalled | undefined;
+  readonly retrying?: LogRetrying | undefined;
   /** The words the end of the session carried, whatever its cause. Absent while it runs and when the end carried none. */
   readonly endMessage?: string | undefined;
 };
@@ -80,6 +91,8 @@ export type LogFeedHandle = Omit<LogFeed, 'getSnapshot'> & {
   readonly getSnapshot: () => LogFeedStatus;
   readonly close: () => Promise<void> | void;
   readonly sources?: LogSourceCatalog | undefined;
+  /** How the log is read on, as plain data; absent, or none, for a stream that cannot be read on. */
+  readonly continuation?: (() => LogSessionContinuation | undefined) | undefined;
 };
 
 /**
@@ -112,7 +125,14 @@ export type LogTarget = {
   /** The muted qualifier after the title, which the tab draws only to tell two sessions of one title apart (TI1). Presentation only: it is not part of the session's identity. */
   readonly scope?: string | undefined;
   /** The resource the lines belong to: its display text, the word of the card's button, its glyph and its page (a route of the tab model), and the host's key for it and its type, from which the tab and the card draw it as a badge (`ResourceIdentity`). */
-  readonly resource?: ({ readonly label: string; readonly kind?: string | undefined; readonly icon?: string | undefined; readonly route?: RouteInput | undefined } & ResourceIdentity) | undefined;
+  readonly resource?:
+    | ({
+        readonly label: string;
+        readonly kind?: string | undefined;
+        readonly icon?: string | undefined;
+        readonly route?: RouteInput | undefined;
+      } & ResourceIdentity)
+    | undefined;
   /** Where the session belongs (`TabContext`), as the host's registration says it: the plugin, the connection and the resource. Absent: the host says none. */
   readonly context?: TabContext | undefined;
   /** Starts the stream. Called once, when the session opens, and with the options the host reopens it with (none the first time). */

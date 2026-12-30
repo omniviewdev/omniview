@@ -14,6 +14,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
+	"github.com/omniviewdev/omniview/backend/pkg/viewdata/viewdatatest"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
@@ -86,24 +87,109 @@ func TestAReaderThatNamesFieldsIsToldThemAndNothingElseOfTheBodyAndNoOtherReader
 				synctest.Wait()
 
 				narrowRow, wholeRow := toldRows(t, rig, narrow)["a"], toldRows(t, rig, whole)["a"]
-				require.Equal(t, map[string]resourcev2.Value{"score": {Kind: "int64", Int: "4"}}, narrowRow.Record.Body.Map, "the fields the reader named, in the snapshot and in the change after it, and no other")
+				require.Equal(t, map[string]resourcev2.Value{"score": {Kind: "int64", Int: "4"}}, viewdatatest.Exact(narrowRow.Record).Map, "the fields the reader named, in the snapshot and in the change after it, and no other")
 				require.Equal(t, "partial", narrowRow.Record.Coverage.Kind, "and the record says that it is not the whole object")
 				require.Equal(t, "complete", narrowRow.ProjectedFrom)
 				require.Empty(t, wholeRow.ProjectedFrom)
 				require.Equal(t, "2", *narrowRow.Record.SourceRevision, "the revision of the record is the reader's too")
-				require.Equal(t, "kept", wholeRow.Record.Body.Map["outside"].String, "a reader that names no field is told the whole body")
+				require.Equal(t, "kept", viewdatatest.Exact(wholeRow.Record).Map["outside"].String, "a reader that names no field is told the whole body")
 				require.Equal(t, "complete", wholeRow.Record.Coverage.Kind)
 
 				// The rows that the session holds are never cut to what a reader takes: they are what the host reads back from it, and what a reader that opens later is told.
-				held, err := materializeSourceRecord(rig.sessionOf(narrow).members[narrowRow.AddressKey])
+				held, err := materializeSourceRecord(rig.sessionOf(narrow).members[narrowRow.AddressKey], nil)
 				require.NoError(t, err)
 				require.Equal(t, "kept", held.Body.Map["outside"].String)
 				require.Equal(t, "complete", held.Coverage.Kind)
 				later := openReader(ctx, t, rig, binding, viewdata.Reader{})
 				synctest.Wait()
-				require.Equal(t, "kept", toldRows(t, rig, later)["a"].Record.Body.Map["outside"].String)
+				require.Equal(t, "kept", viewdatatest.Exact(toldRows(t, rig, later)["a"].Record).Map["outside"].String)
 			})
 		})
+	}
+}
+
+func TestAReaderThatTakesNoBodyIsToldTheIdentityOfARecordAndNoMemberOfIt(t *testing.T) {
+	for _, kind := range []string{"resources", "object"} {
+		t.Run(kind, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newAudienceRig(t, nil)
+				_, ctx := rig.window(t)
+				// Read from the text a window sends, as the open of a view does.
+				projection, err := viewdata.DecodeProjection([]byte(`{"noBody":true,"displayName":true}`))
+				require.NoError(t, err)
+				identity := openReader(ctx, t, rig, bindingOfKind(kind, rig), viewdata.Reader{Projection: projection})
+				open := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+				name := "Alpha"
+				row := podRow(open.request.Target, "a", "3", true, "1")
+				row.DisplayName = &name
+				// The member with the empty name is a member like any other: no pointer stands for no body.
+				row.Record.Body.Map[""] = resourcev2.Value{Kind: "string", String: "unnamed"}
+				sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{row}}})
+				sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+				synctest.Wait()
+
+				told := func(revision string) {
+					t.Helper()
+					got := toldRows(t, rig, identity)["a"]
+					require.Empty(t, viewdatatest.Exact(got.Record).Map, "no member of the body reaches the window")
+					require.Equal(t, "Alpha", got.DisplayName)
+					require.Equal(t, "a", got.Record.Reference.Address.ID)
+					require.Equal(t, revision, *got.Record.SourceRevision)
+					require.Equal(t, "partial", got.Record.Coverage.Kind)
+					require.Equal(t, "complete", got.ProjectedFrom, "what the source read is still said")
+					require.Empty(t, got.Facts)
+					encoded, encodeErr := json.Marshal(got)
+					require.NoError(t, encodeErr)
+					require.NotContains(t, string(encoded), "unnamed")
+					require.NotContains(t, string(encoded), "kept")
+				}
+				told("1")
+				change := podRow(open.request.Target, "a", "4", true, "2")
+				change.DisplayName = &name
+				upserted(open, change)
+				synctest.Wait()
+				told("2")
+			})
+		})
+	}
+}
+
+func TestWhatAReaderIsToldOfABodyIsWhatItsProjectionNames(t *testing.T) {
+	number := func(value string) resourcev2.Value { return resourcev2.Value{Kind: "int64", Int: value} }
+	text := func(value string) resourcev2.Value { return resourcev2.Value{Kind: "string", String: value} }
+	whole := map[string]resourcev2.Value{"score": number("3"), "outside": text("kept")}
+	for name, combination := range map[string]struct {
+		projection string
+		body       map[string]resourcev2.Value
+		coverage   string
+	}{
+		"no body and no field: the identity alone":   {projection: `{"noBody":true}`, body: map[string]resourcev2.Value{}, coverage: "partial"},
+		"no body and empty fields: the same":         {projection: `{"noBody":true,"fields":[]}`, body: map[string]resourcev2.Value{}, coverage: "partial"},
+		"no body but the fields: those fields":       {projection: `{"noBody":true,"fields":["/score"]}`, body: map[string]resourcev2.Value{"score": number("3")}, coverage: "partial"},
+		"no body but a field it has not: none of it": {projection: `{"noBody":true,"fields":["/absent"]}`, body: map[string]resourcev2.Value{}, coverage: "partial"},
+		"empty fields and no flag: the whole body":   {projection: `{"fields":[]}`, body: whole, coverage: "complete"},
+	} {
+		for _, kind := range []string{"resources", "object"} {
+			t.Run(name+"/"+kind, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					rig := newAudienceRig(t, nil)
+					_, ctx := rig.window(t)
+					projection, err := viewdata.DecodeProjection([]byte(combination.projection))
+					require.NoError(t, err)
+					view := openReader(ctx, t, rig, bindingOfKind(kind, rig), viewdata.Reader{Projection: projection})
+					open := sourceNextOpen(t, rig.provider.scriptedSourceProvider)
+					row := podRow(open.request.Target, "a", "3", true, "1")
+					row.Record.Body.Map = maps.Clone(whole)
+					sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{row}}})
+					sourceSend(open.stream, sourceBoundary(resourcev2.EnumerationExhausted))
+					synctest.Wait()
+
+					told := toldRows(t, rig, view)["a"]
+					require.Equal(t, combination.body, viewdatatest.Exact(told.Record).Map)
+					require.Equal(t, combination.coverage, told.Record.Coverage.Kind)
+				})
+			})
+		}
 	}
 }
 
@@ -228,6 +314,25 @@ func TestADisplayNameOfASensitiveTypeIsNeverToldAsTheSearchNamesItByItsID(t *tes
 	})
 }
 
+// A long list is told while it is read, before the end that commits it: a name is withheld from the first row on.
+func TestADisplayNameOfASensitiveTypeIsNotToldWhileTheListLoads(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig := factsRig(t, true)
+		_, ctx := rig.window(t)
+		view := openReader(ctx, t, rig, resourcesBindingOf(rig.target), viewdata.Reader{})
+		open := nextOpenOf(t, rig.provider.scriptedSourceProvider, visualPodType)
+		name := "a name the plugin chose"
+		row := podRow(open.request.Target, "a", "1", true, "1")
+		row.DisplayName = &name
+		sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{row}}})
+		synctest.Wait()
+
+		told, shown := toldRows(t, rig, view)["a"]
+		require.True(t, shown, "the row is told before the end of the list")
+		require.Empty(t, told.DisplayName)
+	})
+}
+
 func TestViewProjectedChangesDoNotChargeUnselectedBodies(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		rig := newAudienceRig(t, nil)
@@ -244,7 +349,7 @@ func TestViewProjectedChangesDoNotChargeUnselectedBodies(t *testing.T) {
 		change := requireSourceViewEvent(t, events[len(events)-1])
 		require.Equal(t, viewdata.KindChanges, change.Kind, "a cut field cannot overflow a change and force a resnapshot")
 		require.Len(t, change.Upserts, 1)
-		require.Equal(t, map[string]resourcev2.Value{"score": {Kind: "int64", Int: "4"}}, change.Upserts[0].Record.Body.Map)
+		require.Equal(t, map[string]resourcev2.Value{"score": {Kind: "int64", Int: "4"}}, viewdatatest.Exact(change.Upserts[0].Record).Map)
 	})
 }
 
@@ -265,7 +370,7 @@ func TestViewChangesDoNotChargeWithheldSensitiveNames(t *testing.T) {
 		require.Equal(t, viewdata.KindChanges, change.Kind, "a withheld name cannot overflow a change and force a resnapshot")
 		require.Len(t, change.Upserts, 1)
 		require.Empty(t, change.Upserts[0].DisplayName)
-		require.Equal(t, "4", change.Upserts[0].Record.Body.Map["score"].Int)
+		require.Equal(t, "4", viewdatatest.Exact(change.Upserts[0].Record).Map["score"].Int)
 	})
 }
 

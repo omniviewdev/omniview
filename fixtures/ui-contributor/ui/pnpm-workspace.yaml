@@ -1,12 +1,8 @@
 packages: []
 linkWorkspacePackages: false
 strictPeerDependencies: true
-# The runtime declares peers the new UI never loads: its `ui/v2` entry reads React and TanStack Query only.
+# A peer the build does not load is not installed for it: one that is missing fails the install.
 autoInstallPeers: false
-peerDependencyRules:
-  ignoreMissing:
-    - '@omniviewdev/base-ui'
-    - react-router
 pmOnFail: error
 minimumReleaseAge: 1440
 minimumReleaseAgeExclude:

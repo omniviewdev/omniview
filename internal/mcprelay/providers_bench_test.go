@@ -19,7 +19,7 @@ import (
 func providersRelay(b *testing.B, plugins, perPlugin int) *Relay {
 	b.Helper()
 	relay := New(Options{
-		Log: logging.NewNop(), Tools: &fakeTools{}, Version: "bench",
+		Log: logging.NewNop(), Version: "bench",
 		Resources: []ResourceProvider{newFakeResources(manyResources(plugins, perPlugin)...)},
 		Prompts:   []PromptProvider{newFakePrompts(manyPrompts(plugins, perPlugin)...)},
 	})
@@ -39,7 +39,7 @@ func serveInMemory(b *testing.B, relay *Relay) *mcp.ClientSession {
 	ctx, cancel := context.WithCancel(context.Background())
 	b.Cleanup(cancel)
 	clientTransport, serverTransport := mcp.NewInMemoryTransports()
-	server, err := relay.server.Connect(relay.authority.Authenticate(ctx), serverTransport, nil)
+	server, err := relay.gens.newestServer().Connect(relay.authority.Authenticate(ctx), serverTransport, nil)
 	require.NoError(b, err)
 	b.Cleanup(func() { _ = server.Close() })
 	client, err := mcp.NewClient(&mcp.Implementation{Name: "bench", Version: "0"}, nil).Connect(ctx, clientTransport, nil)
@@ -85,7 +85,7 @@ func BenchmarkProviderComplete(b *testing.B) {
 		return values, nil
 	}
 	session := serveInMemory(b, relay)
-	params := completePrompt("fixture-plugin-00_prompt-0000", "connection", "c")
+	params := completePrompt("fixture-plugin-00_prompt_0000", "connection", "c")
 	durations := make([]time.Duration, 0, 4096)
 	b.ReportAllocs()
 	for b.Loop() {
@@ -118,7 +118,10 @@ func BenchmarkBoundRead(b *testing.B) {
 	b.Cleanup(func() { _ = client.Close() })
 	receipt := authority.Authenticate(ctx)
 	reply := agentout.Result{Text: strings.Repeat("x", 1<<10), Structured: nil}
-	provider := func(context.Context, BoundRead) error { return checkReply(reply, nil) }
+	provider := func(_ context.Context, call BoundRead) error {
+		_, shownErr := shownReply(call, "", "resource", reply, nil, func(text string) any { return promptResult(text) })
+		return shownErr
+	}
 
 	b.Run("provider alone", func(b *testing.B) {
 		b.ReportAllocs()
@@ -191,7 +194,7 @@ func BenchmarkProjectProviders(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			relay.mu.Lock()
-			relay.projectProviders(relay.surface, &relay.lists, &on)
+			relay.projectProviders(relay.gens.newestSurface(), &relay.lists, &on)
 			relay.mu.Unlock()
 		}
 	})
@@ -199,8 +202,8 @@ func BenchmarkProjectProviders(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			relay.mu.Lock()
-			relay.projectProviders(relay.surface, &relay.lists, &off)
-			relay.projectProviders(relay.surface, &relay.lists, &on)
+			relay.projectProviders(relay.gens.newestSurface(), &relay.lists, &off)
+			relay.projectProviders(relay.gens.newestSurface(), &relay.lists, &on)
 			relay.mu.Unlock()
 		}
 	})

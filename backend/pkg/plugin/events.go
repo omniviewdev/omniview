@@ -6,7 +6,6 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/pluginlog"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -31,12 +30,12 @@ func init() {
 	application.RegisterEvent[InventoryChangedPayload](EventInventoryChanged)
 	application.RegisterEvent[string](EventThemesChanged)
 	application.RegisterEvent[application.Void](EventRailChanged)
+	application.RegisterEvent[application.Void](EventUpdatesChanged)
 	application.RegisterEvent[PluginErrorPayload](EventCrash)
 	application.RegisterEvent[PluginErrorPayload](EventCrashRecoveryFailed)
 	application.RegisterEvent[PluginErrorPayload](EventRecovered)
 	application.RegisterEvent[StateWriteErrorPayload](EventStateWriteError)
 	application.RegisterEvent[DeprecatedProtocolPayload](EventDeprecatedProtocol)
-	application.RegisterEvent[pluginlog.LogEntry](EventProcessLog)
 	application.RegisterEvent[CredentialChangedPayload](EventCredentialChanged)
 	application.RegisterEvent[CredentialBindingChangedPayload](EventCredentialBindingChanged)
 	application.RegisterEvent[CredentialStoreStatus](EventCredentialStoreStatusChanged)
@@ -74,6 +73,9 @@ const (
 	EventUpdateError    = "plugin/update_error"
 	EventUpdateComplete = "plugin/update_complete"
 
+	// What ListPluginUpdates reports of the start-up sync changed. It carries nothing.
+	EventUpdatesChanged = "plugin/updates_changed"
+
 	// Initialization.
 	EventInitComplete = "plugin/init_complete"
 
@@ -96,9 +98,6 @@ const (
 
 	// Protocol version.
 	EventDeprecatedProtocol = "plugin/deprecated_protocol"
-
-	// Process logging.
-	EventProcessLog = "plugin/process/log"
 )
 
 // InventoryChangedPayload invalidates only the affected source; the next
@@ -137,6 +136,9 @@ const (
 	// UnloadIncompatible: the plugin's process speaks a plugin protocol this host does not run. Decided from the NUMBER the handshake negotiated (admitProtocol), never from go-plugin's text, before the host dispenses anything
 	// from the plugin. Retrying cannot help: the window offers no Retry for it, and the crash recovery does not try again. The two numbers ride the event and the plugin's inventory entry (types.Incompatibility).
 	UnloadIncompatible UnloadCause = "incompatible"
+	// UnloadIDRefused: the plugin's ID breaks the plugin ID rule (ident.CheckPluginID). Decided by the loader from the ID alone, before anything of the plugin is read or started. Retrying cannot help. The event carries the code
+	// and nothing else: a window that does not word this cause holds no failed entry for the plugin (so it offers no Retry), and learns the rule from the plugin's inventory entry (types.PluginInfo.IDRefused).
+	UnloadIDRefused UnloadCause = "refused"
 )
 
 // UnloadedPayload is sent with EventUnloaded: the plugin and why it stopped. Its only other member is the facts of a refusal by protocol number (Incompatibility, set for the cause `incompatible` and for no other): two public-safe

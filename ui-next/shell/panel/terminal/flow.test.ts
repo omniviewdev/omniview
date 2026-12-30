@@ -4,7 +4,14 @@ import { createExecFeed, type ExecAttach, type ExecFeed } from './execFeed';
 import type { TerminalModes, TerminalReplay } from './feed';
 import { FLOW, createScreen, type TerminalScreen } from './screen';
 import { createScreenReaderChoice } from './screenReader';
-import { fakeChannels, fakeEngineLoader, fakeTerminalFeed, type FakeChannels, type FakeEngine, type FakeStream } from './testing';
+import {
+  fakeChannels,
+  fakeEngineLoader,
+  fakeTerminalFeed,
+  type FakeChannels,
+  type FakeEngine,
+  type FakeStream,
+} from './testing';
 
 // The whole data path over the terminal channel: the page's feed over the fake host the test speaks for (`fakeChannels`, testing.ts), the screen over a fake emulator. What the feed owes the host's flow control is
 // that every byte the emulator PARSED of what the shell wrote live is acknowledged, once, and no other (never a byte of a replay, never a gap, never what the emulator has not parsed yet), and what the screen owes
@@ -15,7 +22,15 @@ const MIB = 1_048_576;
 const READ = 20_480;
 
 const APPEARANCE: EngineAppearance = {
-  theme: { background: '#000', foreground: '#fff', cursor: '#fff', cursorAccent: '#000', selectionBackground: '#222', selectionInactiveBackground: '#111', palette: Array.from({ length: 16 }, () => '#888') },
+  theme: {
+    background: '#000',
+    foreground: '#fff',
+    cursor: '#fff',
+    cursorAccent: '#000',
+    selectionBackground: '#222',
+    selectionInactiveBackground: '#111',
+    palette: Array.from({ length: 16 }, () => '#888'),
+  },
   fontFamily: 'monospace',
   fontSize: 12,
   lineHeight: 1.33,
@@ -29,7 +44,8 @@ const turns = async (count = 12): Promise<void> => {
 };
 
 /** The bytes `[from, from + count)` of a counting sequence (0, 1, ... 250, 0, ...): a test can tell that every byte arrived, once, in order. */
-const sequence = (from: number, count: number): Uint8Array => Uint8Array.from({ length: count }, (_, index) => (from + index) % 251);
+const sequence = (from: number, count: number): Uint8Array =>
+  Uint8Array.from({ length: count }, (_, index) => (from + index) % 251);
 
 type Wire = {
   readonly channels: FakeChannels;
@@ -48,9 +64,16 @@ type Wire = {
   readonly widest: () => number;
 };
 
-async function wire(options: { readonly auto?: boolean; readonly attach?: ExecAttach } = {}): Promise<Wire> {
+async function wire(
+  options: { readonly auto?: boolean; readonly attach?: ExecAttach } = {},
+): Promise<Wire> {
   const channels = fakeChannels();
-  const feed = createExecFeed({ channels, newId: () => 'term-1', warn: () => undefined, ...(options.attach === undefined ? {} : { attach: options.attach }) });
+  const feed = createExecFeed({
+    channels,
+    newId: () => 'term-1',
+    warn: () => undefined,
+    ...(options.attach === undefined ? {} : { attach: options.attach }),
+  });
   const loader = fakeEngineLoader({ auto: options.auto ?? true });
   const element = document.createElement('div');
   const queue: Array<() => void> = [];
@@ -81,7 +104,11 @@ async function wire(options: { readonly auto?: boolean; readonly attach?: ExecAt
   await turns();
   let ran = 0;
   let widest = 0;
-  const engineBytes = (): number => (loader.engines.at(-1)?.writes ?? []).reduce((sum, piece) => sum + (typeof piece === 'string' ? piece.length : piece.byteLength), 0);
+  const engineBytes = (): number =>
+    (loader.engines.at(-1)?.writes ?? []).reduce(
+      (sum, piece) => sum + (typeof piece === 'string' ? piece.length : piece.byteLength),
+      0,
+    );
   const frame = () => {
     const before = engineBytes();
     for (const callback of queue.splice(0)) {
@@ -136,7 +163,8 @@ function written(engine: FakeEngine): Uint8Array {
   return out;
 }
 
-const same = (one: Uint8Array, other: Uint8Array): boolean => one.length === other.length && one.every((value, index) => value === other[index]);
+const same = (one: Uint8Array, other: Uint8Array): boolean =>
+  one.length === other.length && one.every((value, index) => value === other[index]);
 
 /** The sum of the acknowledgements a stream carried. */
 const acked = (stream: FakeStream): number => stream.acks().reduce((sum, count) => sum + count, 0);
@@ -158,7 +186,7 @@ afterEach(() => {
 });
 
 describe('a terminal the page made', () => {
-  it('turns the host\'s window on when the stream is ready, before any byte, and acknowledges what the emulator parsed of what the shell wrote, once, to the byte', async () => {
+  it("turns the host's window on when the stream is ready, before any byte, and acknowledges what the emulator parsed of what the shell wrote, once, to the byte", async () => {
     const w = await wire();
     await made(w);
     expect(w.stream().acks()).toEqual([0]);
@@ -182,11 +210,11 @@ describe('a terminal the page made', () => {
     expect(acked(w.stream())).toBe(8);
   });
 
-  it('does NOT stall the shell when the panel is hidden: 10 MiB in a session that is not shown is parsed once in order and acknowledged to the end, in frames of a bounded share, and nothing is drawn', async () => {
+  it('does NOT stall the shell when the panel is hidden: more than one frame may take, in a session that is not shown, is parsed once in order and acknowledged to the end, in frames of a bounded share, and nothing is drawn', async () => {
     const w = await wire();
     await made(w);
     w.screen.hide();
-    const total = 10 * MIB;
+    const total = FLOW.hiddenFrame + FLOW.slice + 1;
     for (let offset = 0; offset < total; offset += READ) {
       w.stream().output(offset, sequence(offset, Math.min(READ, total - offset)));
     }
@@ -201,11 +229,11 @@ describe('a terminal the page made', () => {
     expect(w.frames()).toBe(0);
   });
 
-  it('does NOT stall a host whose credit window is 1 MiB when the panel is hidden: it sends only while the window has room, the hidden screen parses and acknowledges, and the rest of 5 MiB follows', async () => {
+  it('does NOT stall a host whose credit window is 1 MiB when the panel is hidden: it sends only while the window has room, the hidden screen parses and acknowledges, and what did not fit the window follows', async () => {
     const w = await wire();
     await made(w);
     w.screen.hide();
-    const total = 5 * MIB;
+    const total = MIB + READ;
     let sent = 0;
     let most = 0;
     for (let round = 0; round < 2_000 && sent < total; round += 1) {
@@ -228,7 +256,8 @@ describe('a terminal the page made', () => {
   it('acknowledges only what the emulator has parsed: nothing while it parses slowly, and then as fast as it parses, never ahead of it', async () => {
     const w = await wire({ auto: false });
     await made(w);
-    const total = 4 * MIB;
+    // More than one frame takes, so that there is a next one to hold back.
+    const total = FLOW.frame + FLOW.slice + 1;
     for (let offset = 0; offset < total; offset += READ) {
       w.stream().output(offset, sequence(offset, Math.min(READ, total - offset)));
     }
@@ -239,7 +268,11 @@ describe('a terminal the page made', () => {
     expect(w.engine().pendingWrites()).toBeGreaterThan(0);
     expect(w.stream().acks()).toEqual([0]);
     let parsed = 0;
-    for (let guard = 0; guard < 2_000 && (acked(w.stream()) < total || w.frames() > 0); guard += 1) {
+    for (
+      let guard = 0;
+      guard < 2_000 && (acked(w.stream()) < total || w.frames() > 0);
+      guard += 1
+    ) {
       w.frame();
       await turns();
       // What the emulator was handed and has not parsed is not credited yet.
@@ -281,7 +314,7 @@ describe('a reload: a page takes a terminal over', () => {
     expect(w.feed.getSnapshot()).toEqual({ state: 'running', program: 'zsh' });
   });
 
-  it('writes what was typed while the replay is applied after it, in order, and none of it before: it is the person\'s, and the shell has the replay first', async () => {
+  it("writes what was typed while the replay is applied after it, in order, and none of it before: it is the person's, and the shell has the replay first", async () => {
     const w = await reattached(false);
     w.stream().output(1_000, sequence(1_000, REPLAY));
     w.frame();
@@ -299,16 +332,31 @@ describe('a reload: a page takes a terminal over', () => {
     expect(acked(w.stream())).toBe(REPLAY);
   });
 
-  it('is brought to a terminal of the size and the modes it has: the screen takes the replay\'s own, which the feed read from the host\'s ready', async () => {
+  it("is brought to a terminal of the size and the modes it has: the screen takes the replay's own, which the feed read from the host's ready", async () => {
     const w = await wire({ attach: { id: 'term-1' } });
-    w.stream().ready({ start: 0, end: 4, size: { cols: 132, rows: 43 }, startSize: { cols: 80, rows: 24 }, startModes: { alt_screen: true, bracketed_paste: true }, modes: { alt_screen: true, bracketed_paste: true } });
+    w.stream().ready({
+      start: 0,
+      end: 4,
+      size: { cols: 132, rows: 43 },
+      startSize: { cols: 80, rows: 24 },
+      startModes: { alt_screen: true, bracketed_paste: true },
+      modes: { alt_screen: true, bracketed_paste: true },
+    });
     w.stream().output(0, 'vim!');
     await w.drain();
     expect(w.engine().text()).toContain('vim!');
     // The bytes were written at the size they were written under, after the modes they were written under were put on; the terminal's size at the end follows them.
-    const at = w.engine().writes.findIndex((data) => typeof data !== 'string' && new TextDecoder().decode(data) === 'vim!');
+    const at = w
+      .engine()
+      .writes.findIndex(
+        (data) => typeof data !== 'string' && new TextDecoder().decode(data) === 'vim!',
+      );
     expect(w.engine().writeSizes[at]).toEqual([80, 24]);
-    const before = w.engine().writes.slice(0, at).filter((data): data is string => typeof data === 'string').join('');
+    const before = w
+      .engine()
+      .writes.slice(0, at)
+      .filter((data): data is string => typeof data === 'string')
+      .join('');
     expect(before).toContain('\u001b[?1049h');
     expect(before).toContain('\u001b[?2004h');
     expect(w.engine().resizes).toContainEqual([132, 43]);
@@ -352,7 +400,9 @@ describe('a stream that dropped and was connected again', () => {
     again.output(5_040, sequence(5_040, 25));
     await w.drain();
     expect(w.engine().resets()).toBe(1);
-    expect(same(written(w.engine()), Uint8Array.from([...sequence(0, 100), ...sequence(5_000, 65)]))).toBe(true);
+    expect(
+      same(written(w.engine()), Uint8Array.from([...sequence(0, 100), ...sequence(5_000, 65)])),
+    ).toBe(true);
     expect(again.acks()).toEqual([0, 40, 25]);
   });
 });
@@ -367,14 +417,32 @@ describe('a gap: the host overwrote bytes the page did not take', () => {
     w.stream().output(9_000, sequence(9_000, 30));
     await w.drain();
     expect(w.engine().resets()).toBe(1);
-    expect(same(written(w.engine()), Uint8Array.from([...sequence(0, 50), ...sequence(9_000, 30)]))).toBe(true);
+    expect(
+      same(written(w.engine()), Uint8Array.from([...sequence(0, 50), ...sequence(9_000, 30)])),
+    ).toBe(true);
     expect(acked(w.stream())).toBe(80);
   });
 });
 
 describe('the fake feed of the tests of the Terminal tool, as far as a replay that comes later needs it', () => {
-  const modes: TerminalModes = { altScreen: false, bracketedPaste: false, applicationCursor: false, focusEvents: false, cursorHidden: false, mouseTracking: 0, mouseEncoding: 0, kittyKeyboard: [] };
-  const replayOf = (text: string): TerminalReplay => ({ data: new TextEncoder().encode(text), startSize: { cols: 80, rows: 24 }, startModes: modes, size: { cols: 80, rows: 24 }, modes, end: text.length });
+  const modes: TerminalModes = {
+    altScreen: false,
+    bracketedPaste: false,
+    applicationCursor: false,
+    focusEvents: false,
+    cursorHidden: false,
+    mouseTracking: 0,
+    mouseEncoding: 0,
+    kittyKeyboard: [],
+  };
+  const replayOf = (text: string): TerminalReplay => ({
+    data: new TextEncoder().encode(text),
+    startSize: { cols: 80, rows: 24 },
+    startModes: modes,
+    size: { cols: 80, rows: 24 },
+    modes,
+    end: text.length,
+  });
 
   it('has `takeReplay` only when it is asked to', () => {
     const plain = fakeTerminalFeed();

@@ -19,7 +19,7 @@ import (
 
 const (
 	actionBaselineOwner          = "native:action-baseline"
-	actionBaselineFile           = "activities.json"
+	actionBaselineFile           = "activity-history.json"
 	actionBaselineReports        = 16
 	actionBaselineConcurrentRuns = 4
 )
@@ -52,7 +52,7 @@ func startActionBaselineRuns(tb testing.TB, s *Service, count int) []actionBasel
 	tb.Helper()
 	runs := make([]actionBaselineRun, count)
 	for i := range runs {
-		presentation := sdk.Presentation{Title: "Restart", Message: fmt.Sprintf("Synthetic target %d", i)}
+		presentation := resourcev2.ActivityPresentation{Title: "Restart", Message: fmt.Sprintf("Synthetic target %d", i)}
 		r, err := s.BeginOwnedTask(actionBaselineOwner, sdk.Spec{Presentation: presentation}, nil)
 		if err != nil {
 			tb.Fatal(err)
@@ -312,7 +312,7 @@ func readActionBaselineSnapshot(t testing.TB, root *appstate.ScopedRoot) Snapsho
 	t.Helper()
 	// Unlike NewService, reading the file does not rewrite active observations.
 	reader := Service{root: root}
-	if err := reader.load(); err != nil {
+	if _, _, err := reader.load(); err != nil {
 		t.Fatal(err)
 	}
 	return reader.snapshotLocked(invocation.Principal{})
@@ -332,6 +332,10 @@ func actionBaselineRecord(t *testing.T, snapshot Snapshot, id string) sdk.Record
 func assertActionBaselineProgress(t *testing.T, run actionBaselineRun, record sdk.Record) {
 	t.Helper()
 	want := run.reports[len(run.reports)-1].Presentation
+	// What it said last is no news of a run that was lost.
+	if why := record.Presentation.Message; why == HostStopped || why == PluginStopped {
+		want.Message, want.Details = why, "Last message: "+want.Message
+	}
 	if !reflect.DeepEqual(record.Presentation, want) {
 		t.Fatalf("activity %s lost its final progress: got %+v (%+v), want %+v (%+v)",
 			run.id, record.Presentation, record.Presentation.Progress, want, want.Progress)
@@ -350,7 +354,7 @@ func watchDurableActionBaseline(t *testing.T, s *Service, root *appstate.ScopedR
 			return
 		}
 		reader := Service{root: root}
-		if err := reader.load(); err != nil {
+		if _, _, err := reader.load(); err != nil {
 			publishErr = err
 			return
 		}
@@ -532,7 +536,7 @@ func TestActionBaselineShutdownRollback(t *testing.T) {
 	after := readActionBaselineSnapshot(t, root)
 	r := actionBaselineRecord(t, after, runs[0].id)
 	if !published || after.Revision <= before.Revision || r.Task == nil || r.Task.State != "unknown" ||
-		r.Task.UnknownReason != "observation-lost" || r.FinishedAt == "" {
+		r.Task.UnknownReason != "observation-lost" || r.FinishedAt == "" || r.Presentation.Message != HostStopped {
 		t.Fatalf("retry did not commit and publish the lost observation: %+v", after)
 	}
 	assertActionBaselineProgress(t, runs[0], r)

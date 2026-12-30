@@ -9,13 +9,60 @@ import { systemJs } from './systemjs';
 // The shared list is the ABI a plugin's bundle is built against. Here: the loaders serve exactly the names the list states, and what a plugin imports
 // through SystemJS is the instance this module graph holds: the host's own React and kit, never a copy.
 
+// Plugin JavaScript runs in the host's realm and can call whatever a shared module exports, or a member of what it exports. The MCP settings binding
+// puts the bearer credential on the clipboard; pending approvals and their answers stay in native consent; inventory attachment, the apply client and
+// action orchestration are calls of the host's own.
+const HOST_ONLY_NAMES: readonly string[] = [
+  'boundTo',
+  'McpRelayClient',
+  'ResolveConfirmation',
+  'ListPendingConfirmations',
+  'PendingConfirmation',
+  'ConfirmationResolved',
+  'CopyClientSetup',
+  'EstateInventoryBinding',
+  'AttachEstateInventory',
+  'GetHostActions',
+  'ListPinned',
+  'actionDescriptorDigestOf',
+  'applyResource',
+  'assertHostActionRequestBudget',
+  'callHostAction',
+  'confirmExtensionCommand',
+  'previewAction',
+  'retryAction',
+  'runBulkAction',
+  'runDeleteBatch',
+  'watchHostActionReadiness',
+  'withdrawDeleteBatch',
+  'withHostActionConnectionReady',
+];
+
+const reachableNames = (module: Record<string, unknown>): string[] =>
+  Object.entries(module).flatMap(([name, value]) =>
+    value !== null && (typeof value === 'object' || typeof value === 'function')
+      ? [name, ...Object.keys(value)]
+      : [name],
+  );
+
 describe('the shared list', () => {
+  it('serves no private host service through the runtime entry a plugin imports', () => {
+    const names = reachableNames(runtime);
+
+    expect(names).toContain('runAction');
+    expect(names.filter((name) => HOST_ONLY_NAMES.includes(name))).toEqual([]);
+  });
+
   it('has a loader for exactly the names it states, so a build and the host cannot disagree', () => {
     expect(Object.keys(SHARED_V1).sort()).toEqual([...SHARED_SPECIFIERS_V1].sort());
   });
 
   it('names no module of the old shell: the new shell does not carry the old libraries', () => {
-    const old = SHARED_SPECIFIERS_V1.filter((name) => /base-ui|ai-ui|editors|react-router|react-dom|monaco|runtime\/(?:api|runtime|models)/.test(name));
+    const old = SHARED_SPECIFIERS_V1.filter((name) =>
+      /base-ui|ai-ui|editors|react-router|react-dom|monaco|runtime\/(?:api|runtime|models)/.test(
+        name,
+      ),
+    );
 
     expect(old).toEqual([]);
   });
@@ -48,9 +95,15 @@ describe('registered in SystemJS', () => {
   it('shares the host hooks but leaves the calls that are bound to an owner to plugin page loads', async () => {
     const served = await systemJs.import<typeof runtime>('@omniviewdev/runtime/ui/v2');
 
-    expect(Object.keys(served).sort()).toEqual(Object.keys(runtime).filter(name => name !== 'callAction').sort());
+    expect(Object.keys(served).sort()).toEqual(
+      Object.keys(runtime)
+        .filter((name) => name !== 'callAction' && name !== 'runAction')
+        .sort(),
+    );
     expect(served.callAction).toBeUndefined();
-    expect(served.useResources).toBe(runtime.useResources);
+    expect(served.runAction).toBeUndefined();
+    expect(served).not.toHaveProperty('useResources');
+    expect(served.useBinding).toBe(runtime.useBinding);
     expect(served.useConnections).toBe(runtime.useConnections);
     expect(served.parseAppError).toBe(runtime.parseAppError);
   });
@@ -62,7 +115,13 @@ describe('registered in SystemJS', () => {
   });
 
   it('serves a development JSX runtime that has jsxDEV whatever the build made of the module', async () => {
-    const served = await systemJs.import<{ jsxDEV: (type: string, props: Record<string, unknown>, key?: string) => { type: string; key: string | null } }>('react/jsx-dev-runtime');
+    const served = await systemJs.import<{
+      jsxDEV: (
+        type: string,
+        props: Record<string, unknown>,
+        key?: string,
+      ) => { type: string; key: string | null };
+    }>('react/jsx-dev-runtime');
 
     expect(typeof served.jsxDEV).toBe('function');
     expect(served.jsxDEV('div', {}, 'k')).toMatchObject({ type: 'div', key: 'k' });

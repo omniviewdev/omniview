@@ -40,14 +40,20 @@
 
 import type { CancellablePromise } from '@wailsio/runtime';
 import type { Session } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2/models';
-import { AckLines, CloseSession, CreateSession, GetSupportedResources } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2/servicewrapper';
+import {
+  AckLines,
+  CloseSession,
+  CreateSession,
+  GetSupportedResources,
+} from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2/servicewrapper';
 import { parseAppError } from './errors/parseAppError';
 import { ErrorTypes } from './errors/types';
+import { createLineBuffer, DEFAULT_MAX_CHARS, DEFAULT_MAX_LINES } from './logBuffer';
 import { createCatalog } from './logSessionCatalog';
+import { createVisuals, isOpening, retryingOf, stalledOf } from './logSources';
 import { decodePayload } from './logSessionEvents';
 import { subscribeSessionTopics, type SessionTopics } from './logSessionTopics';
 import type {
-  LogLine,
   LogSession,
   LogSessionBatch,
   LogSessionCause,
@@ -57,18 +63,16 @@ import type {
   LogSessionSnapshot,
   LogSessionSource,
   LogSessionSourceState,
+  LogSessionRetrying,
   LogSessionStalled,
   LogSessionSummary,
   LogSessionSupportedOptions,
   LogSourceReplay,
   LogSourceSelection,
-  LogSourceVisual,
-  LogSourceVisualInput,
 } from './logSessionTypes';
 import {
   dropsOf,
   endOf,
-  isRecord,
   labelsOf,
   LEVELS,
   NO_LABELS,
@@ -85,12 +89,11 @@ import {
   timestampOf,
   type ParsedSource,
 } from './logSessionWire';
+import { isRecord } from './values';
 import { encodeRequestJSON } from './resource/v2/requestJSON';
 import { observeFrontendOperation } from './telemetry/frontendSpans';
+import { addListener } from './listen';
 
-/** Lines held unread: the viewer's own cap (docs/ui-next/optimisations.md, HLT-4 and HLT-6). */
-const DEFAULT_MAX_LINES = 100_000;
-const DEFAULT_MAX_CHARS = 32 * 1024 * 1024;
 /** The lines wanted for the whole view when the request says neither a tail budget nor a Since (HLT-20): a view must not start with an unbounded history read. A request with a Since has none: the range is read whole, and the view's buffer is the bound. */
 const DEFAULT_TAIL_BUDGET = 1000;
 /** The tail budget the host reads as no limit on the tail (logsv2 doc.go: an absent tail budget, or 0). */
@@ -101,12 +104,14 @@ const PUBLISH_MS = 50;
 const CREATE_DEADLINE_MS = 120_000;
 /** The host is told which payloads of lines the session has taken in at most this often: the first at once, and one more at the end of each window in which more came in. */
 const ACK_MS = 250;
-/** Past this many released slots, and once they are half of the array, the buffer is rebuilt without them. */
-const COMPACT_AFTER = 4096;
 /** How many removed sources the list keeps, as the plugin's own catalog keeps them (the ones that the selection pins stay, and count for none of them): past it the oldest to have been removed are forgotten. */
 const MAX_REMOVED = 1000;
 /** What a viewer that names no selection wants: the plugin's default sources. An absent selection would select nothing. */
-const DEFAULT_SELECTION: LogSourceSelection = { rules: [{ defaultsOnly: true }], include: [], exclude: [] };
+const DEFAULT_SELECTION: LogSourceSelection = {
+  rules: [{ defaultsOnly: true }],
+  include: [],
+  exclude: [],
+};
 /** What a resource supports before the plugin has been asked. */
 const NO_OPTIONS: LogSessionSupportedOptions = Object.freeze({});
 
@@ -135,18 +140,26 @@ type SourceRecord = {
   marked: boolean;
   /** The number (`LogLine.seq`) of the latest line of this source that the session accepted, 0 for none: a removed source whose latest line is older than the oldest line held has no line held. */
   lastSeq: number;
+  /** The time of its latest line, as `latest` of the session is, and whether that line came live and yet more than a minute behind the latest of all. */
+  latest: number;
+  lagging: boolean;
+  /** `latest` of the session when the source was first heard of, or when it last stopped streaming: up to then it is known to have had nothing more. */
+  left: number;
   view: LogSessionSource | undefined;
 };
 
-/** Lines that the host dropped, which stood between lines that are held: before the line numbered `before`, the first that follows them, and how many of each source's. */
-type Gap = { readonly before: number; readonly bySource: ReadonlyArray<readonly [source: string, lost: number]> };
-
-/** A source that holds a slot or is about to: it is opening, streaming, or reconnecting. */
-const isOpening = (state: LogSessionSourceState): boolean => state === 'connecting' || state === 'streaming' || state === 'reconnecting';
-
 const sameSummary = (a: LogSessionSummary, b: LogSessionSummary): boolean =>
-  a.total === b.total && a.selected === b.selected && a.streaming === b.streaming && a.waiting === b.waiting && a.pending === b.pending && a.failed === b.failed
-  && a.failureClass === b.failureClass && a.limit === b.limit && a.ceiling === b.ceiling && a.revision === b.revision && a.catalogStopped === b.catalogStopped;
+  a.total === b.total &&
+  a.selected === b.selected &&
+  a.streaming === b.streaming &&
+  a.waiting === b.waiting &&
+  a.pending === b.pending &&
+  a.failed === b.failed &&
+  a.failureClass === b.failureClass &&
+  a.limit === b.limit &&
+  a.ceiling === b.ceiling &&
+  a.revision === b.revision &&
+  a.catalogStopped === b.catalogStopped;
 
 /** The time a session starts from, as one absolute time, or undefined for none. */
 function sinceOf(request: LogSessionOpenRequest): Date | undefined {
@@ -161,7 +174,11 @@ function sinceOf(request: LogSessionOpenRequest): Date | undefined {
 }
 
 /** The request the host's `CreateSession` decodes, as the object it is encoded from; a request that is not well formed throws. */
-function sessionRequest(id: string, request: LogSessionOpenRequest, several: boolean): Record<string, unknown> {
+function sessionRequest(
+  id: string,
+  request: LogSessionOpenRequest,
+  several: boolean,
+): Record<string, unknown> {
   if (request.origins.length === 0) {
     throw new TypeError('origins must name at least one origin');
   }
@@ -179,40 +196,48 @@ function sessionRequest(id: string, request: LogSessionOpenRequest, several: boo
     limit: nonNegativeInteger('limit', request.limit ?? 0),
     options: {
       follow: request.follow ?? true,
-      tail_budget: nonNegativeInteger('tailBudget', request.tailBudget ?? (since === undefined ? DEFAULT_TAIL_BUDGET : NO_TAIL_BUDGET)),
+      tail_budget: nonNegativeInteger(
+        'tailBudget',
+        request.tailBudget ?? (since === undefined ? DEFAULT_TAIL_BUDGET : NO_TAIL_BUDGET),
+      ),
       since_time: since?.toISOString(),
       previous: request.previous ?? false,
     },
   };
 }
 
+/** The number of the origin `system` on the wire. */
+const SYSTEM = ORIGINS.indexOf('system');
+/** How far one source of a session may be behind another unnoticed: a session is read on from that much earlier. */
+const BEHIND_MS = 60_000;
+/** How far back a session is read on for a source that is known to be behind. */
+const REACH_MS = 10 * 60_000;
+
 /**
  * Opens a log session and returns its store at once, `starting`; failures arrive as the state `failed`, not as exceptions (a request that is not well formed throws). The session id is reserved and both topics are subscribed before the call is made.
  * The returned object is a kit `LogFeed` and the contract's `LogFeedV1` as it is; give it to the log view, and call `close` when the tab that shows it closes.
  */
-export function openLogSession(request: LogSessionOpenRequest, options: LogSessionOpenOptions = {}): LogSession {
+export function openLogSession(
+  request: LogSessionOpenRequest,
+  options: LogSessionOpenOptions = {},
+): LogSession {
   const plugin = required('plugin', request.plugin);
   const connection = required('connection', request.connection);
-  const maxLines = positiveInteger('maxBufferedLines', options.maxBufferedLines ?? DEFAULT_MAX_LINES);
-  const maxChars = positiveInteger('maxBufferedChars', options.maxBufferedChars ?? DEFAULT_MAX_CHARS);
+  const maxLines = positiveInteger(
+    'maxBufferedLines',
+    options.maxBufferedLines ?? DEFAULT_MAX_LINES,
+  );
+  const maxChars = positiveInteger(
+    'maxBufferedChars',
+    options.maxBufferedChars ?? DEFAULT_MAX_CHARS,
+  );
   const several = request.origins.length > 1;
   const id = crypto.randomUUID();
   const wire = sessionRequest(id, request, several);
   const resourceKey = request.origins[0]?.resourceKey ?? '';
   const deadline = new Error('Log session creation timed out after 120 seconds.');
 
-  // The buffer: lines from `head` on are held; the slots before it are released, and the array is rebuilt once most of it is.
-  let ring: LogLine[] = [];
-  let head = 0;
-  let heldChars = 0;
-  let seq = 0;
-  let dropped = 0;
-  let droppedSinceRead = 0;
-  const droppedBySource = new Map<string, number>();
-  // What the host dropped between lines that are held, oldest first from `gapHead`: a read ends before the lines that follow a drop, and the batch that gives those says it, so the row that says it stands where the lines were lost. What stands before the first line held is
-  // in `droppedSinceRead` and `droppedBySource`, with what the buffer dropped, which was the oldest.
-  let gaps: Gap[] = [];
-  let gapHead = 0;
+  const buffer = createLineBuffer(maxLines, maxChars);
 
   // The table of sources: which source each `n` is. Whole, and outside the buffer and its bounds.
   const table = new Map<number, string>();
@@ -226,6 +251,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
   let sourceList: readonly LogSessionSource[] = [];
   let listStale = false;
   let stalled: LogSessionStalled | undefined;
+  let retrying: LogSessionRetrying | undefined;
   /** The list of sources or the counts changed since the stall was read. */
   let stalledStale = false;
   let summary: LogSessionSummary | undefined;
@@ -253,6 +279,8 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
   let changed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The latest time a source wrote a line at, in microseconds since the Unix epoch by the clock of its node; 0 for none. The log engine's own lines have the time of another clock. */
+  let latest = 0;
   const listeners = new Set<() => void>();
   let isReadableNotified = false;
   let topics: SessionTopics | undefined;
@@ -270,7 +298,19 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     refused = reject;
   });
   ready.catch(() => undefined);
-  let snapshot: LogSessionSnapshot = { id, state: 'starting', paused: false, cause: undefined, endMessage, stalled, sources: sourceList, dimensions, summary, options: supportedOptions };
+  let snapshot: LogSessionSnapshot = {
+    id,
+    state: 'starting',
+    paused: false,
+    cause: undefined,
+    endMessage,
+    stalled,
+    retrying,
+    sources: sourceList,
+    dimensions,
+    summary,
+    options: supportedOptions,
+  };
 
   const notify = (): void => {
     for (const listener of [...listeners]) {
@@ -283,37 +323,14 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
   };
 
   // A source's visual keys, asked of the plugin once per source the session lists and again only when its labels change: a source keeps its object, and a row of the catalog for it gets the same one.
-  const visuals = new Map<string, { readonly labels: Readonly<Record<string, string>>; readonly visual: LogSourceVisual | undefined }>();
-  /** The plugin's visual keys for a source, asked anew. */
-  const describeVisual = (source: LogSourceVisualInput): LogSourceVisual | undefined => {
-    try {
-      return request.sourceVisual?.({ id: source.id, label: source.label, labels: source.labels });
-    } catch (error) {
-      console.error('A log source visual failed:', error);
-      return undefined;
-    }
-  };
-  const visualFor = (source: LogSourceVisualInput): LogSourceVisual | undefined => {
-    if (request.sourceVisual === undefined) {
-      return undefined;
-    }
-
-    const held = visuals.get(source.id);
-    if (held !== undefined && (held.labels === source.labels || sameLabels(held.labels, source.labels))) {
-      return held.visual;
-    }
-
-    const visual = describeVisual(source);
-    visuals.set(source.id, { labels: source.labels, visual });
-    return visual;
-  };
+  const visuals = createVisuals(request.sourceVisual);
 
   const viewOf = (record: SourceRecord): LogSessionSource => {
     if (record.view !== undefined) {
       return record.view;
     }
 
-    const visual = visualFor(record);
+    const visual = visuals.of(record);
     record.view = {
       id: record.id,
       label: record.label,
@@ -331,41 +348,6 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
   };
 
   /**
-   * Why nothing streams while the session stays open: no source holds a slot, at least one selected source failed, and none waits or is not openable yet. The listing says it at once and the counts the plugin gave say what the listing does not (a catalog that is
-   * larger than what it lists): either says that a source holds a slot, or waits, or is not openable, and the larger count of the sources that failed is the count. It names the class the plugin gave (the failure that holds promotions back) or else the class the first
-   * failed source gave, and the words of that source. The same object stands for the same reason.
-   */
-  const stalledOf = (): LogSessionStalled | undefined => {
-    let holding = 0;
-    let waiting = 0;
-    let pending = 0;
-    let listedFailed = 0;
-    let first: SourceRecord | undefined;
-    for (const record of sources.values()) {
-      if (!record.selected) {
-        continue;
-      }
-      if (isOpening(record.state)) {
-        holding++;
-      } else if (record.state === 'waiting') {
-        waiting++;
-      } else if (record.state === 'pending') {
-        pending++;
-      } else if (record.state === 'failed') {
-        listedFailed++;
-        first ??= record;
-      }
-    }
-    const failed = Math.max(listedFailed, summary?.failed ?? 0);
-    if (failed === 0 || holding > 0 || waiting > 0 || pending > 0 || (summary?.streaming ?? 0) > 0 || (summary?.waiting ?? 0) > 0 || (summary?.pending ?? 0) > 0) {
-      return undefined;
-    }
-    const failureClass = summary?.failureClass !== undefined && summary.failureClass !== '' ? summary.failureClass : first?.code;
-    const message = first?.message ?? (failed === 1 ? 'The log source failed.' : 'The log sources failed.');
-    return stalled !== undefined && stalled.failureClass === failureClass && stalled.failed === failed && stalled.message === message ? stalled : { failureClass, failed, message };
-  };
-
-  /**
    * Forgets the oldest of the removed sources past `MAX_REMOVED` (the ones that the selection pins stay, and count for none), but never one that has a line that is held: a view that reads that line looks its source up in the listing. A source that came back is not
    * removed any more, and is none of them.
    */
@@ -377,7 +359,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     for (const record of removed) {
       surplus += Number(!record.pinned);
     }
-    const oldestHeld = head < ring.length ? (ring[head] as LogLine).seq : Infinity;
+    const oldestHeld = buffer.oldestSeq();
     let forgot = false;
     for (const record of removed) {
       if (surplus <= 0) {
@@ -385,7 +367,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
       }
       if (!record.pinned && record.lastSeq < oldestHeld) {
         sources.delete(record.id);
-        visuals.delete(record.id);
+        visuals.forget(record.id);
         caughtUp.delete(record.id);
         removed.delete(record);
         surplus--;
@@ -410,7 +392,8 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     }
     if (stalledStale) {
       stalledStale = false;
-      stalled = stalledOf();
+      stalled = stalledOf(sources.values(), summary, stalled);
+      retrying = retryingOf(sources.values(), summary, retrying);
     }
     snapshot = {
       id,
@@ -419,6 +402,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
       cause: failure,
       endMessage,
       stalled,
+      retrying,
       sources: sourceList,
       dimensions,
       summary,
@@ -436,7 +420,8 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
 
   // What a source is, and what the session makes of the word of the host about it.
 
-  const goesLive = (record: SourceRecord): boolean => record.replay === 'live' && isOpening(record.state);
+  const goesLive = (record: SourceRecord): boolean =>
+    record.replay === 'live' && isOpening(record.state);
 
   const setReplay = (record: SourceRecord, replay: LogSourceReplay): void => {
     if (record.replay !== replay) {
@@ -463,6 +448,9 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     if (record.state !== state) {
       const was = goesLive(record);
       const opens = !isOpening(record.state) && isOpening(state);
+      if (record.state === 'streaming') {
+        record.left = latest;
+      }
       record.state = state;
       if (state === 'removed') {
         removed.add(record);
@@ -498,7 +486,11 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
   };
 
   const addRecord = (next: ParsedSource, heard: Heard): void => {
-    const replay: LogSourceReplay = caughtUp.has(next.id) ? 'live' : markers === 'yes' && isOpening(next.state) ? 'replaying' : 'unknown';
+    const replay: LogSourceReplay = caughtUp.has(next.id)
+      ? 'live'
+      : markers === 'yes' && isOpening(next.state)
+        ? 'replaying'
+        : 'unknown';
     const record: SourceRecord = {
       id: next.id,
       label: next.label,
@@ -513,6 +505,9 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
       heard,
       marked: false,
       lastSeq: 0,
+      latest: 0,
+      lagging: false,
+      left: latest,
       view: undefined,
     };
     sources.set(next.id, record);
@@ -535,8 +530,15 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
       addRecord(next, heard);
     } else if (heard >= record.heard) {
       record.heard = heard;
-      if (record.label !== next.label || !sameLabels(record.labels, next.labels) || record.message !== next.message || record.code !== next.code
-        || record.waitingReason !== next.waitingReason || record.selected !== next.selected || record.pinned !== next.pinned) {
+      if (
+        record.label !== next.label ||
+        !sameLabels(record.labels, next.labels) ||
+        record.message !== next.message ||
+        record.code !== next.code ||
+        record.waitingReason !== next.waitingReason ||
+        record.selected !== next.selected ||
+        record.pinned !== next.pinned
+      ) {
         record.label = next.label;
         record.labels = next.labels;
         record.message = next.message;
@@ -563,21 +565,24 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     lastN = -1;
     let record = sources.get(sourceId);
     if (record === undefined) {
-      addRecord({
-        id: sourceId,
-        origin,
-        plain: typeof raw.id === 'string' ? raw.id : '',
-        kind: '',
-        default: false,
-        label: typeof raw.label === 'string' && raw.label !== '' ? raw.label : sourceId,
-        labels: labelsOf(raw.labels),
-        state: phase === 'ended' ? 'ended' : 'streaming',
-        message: undefined,
-        code: undefined,
-        waitingReason: undefined,
-        selected: true,
-        pinned: false,
-      }, FROM_ENTRY);
+      addRecord(
+        {
+          id: sourceId,
+          origin,
+          plain: typeof raw.id === 'string' ? raw.id : '',
+          kind: '',
+          default: false,
+          label: typeof raw.label === 'string' && raw.label !== '' ? raw.label : sourceId,
+          labels: labelsOf(raw.labels),
+          state: phase === 'ended' ? 'ended' : 'streaming',
+          message: undefined,
+          code: undefined,
+          waitingReason: undefined,
+          selected: true,
+          pinned: false,
+        },
+        FROM_ENTRY,
+      );
       record = sources.get(sourceId);
     } else if (record.labels === NO_LABELS) {
       const labels = labelsOf(raw.labels);
@@ -664,13 +669,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
    * dropped (the contract's rule for a window whose creation fails).
    */
   const discard = (): void => {
-    ring = [];
-    head = 0;
-    heldChars = 0;
-    droppedSinceRead = 0;
-    droppedBySource.clear();
-    gaps = [];
-    gapHead = 0;
+    buffer.clear();
     table.clear();
     lastN = -1;
     lastRecord = undefined;
@@ -708,91 +707,25 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
       return;
     }
     const app = parseAppError(error);
-    refuse({ stage: 'create', message: app.detail || app.title, failureClass: app.code, error: app }, app.type === ErrorTypes.SESSION_NOT_FOUND);
+    refuse(
+      { stage: 'create', message: app.detail || app.title, failureClass: app.code, error: app },
+      app.type === ErrorTypes.SESSION_NOT_FOUND,
+    );
   };
 
-  /** Releases the slots read or dropped; once most of the array is released, or all of it, the array is rebuilt. */
-  const compact = (): void => {
-    if (head === ring.length) {
-      ring = [];
-      head = 0;
-      heldChars = 0;
-    } else if (head > COMPACT_AFTER && head * 2 >= ring.length) {
-      ring = ring.slice(head);
-      head = 0;
-    }
-  };
-
-  /** Says lines of a source that were lost before the first line held: the next batch says it before its first line. */
-  const lostBeforeHeld = (source: string, lost: number): void => {
-    droppedSinceRead += lost;
-    droppedBySource.set(source, (droppedBySource.get(source) ?? 0) + lost);
-  };
-
-  /** Counts lines of a source that the buffer dropped, which were the oldest. */
-  const countDropped = (source: string, lost: number): void => {
-    dropped += lost;
-    lostBeforeHeld(source, lost);
-  };
-
-  /** The drops of the host that now stand before the first line held (the lines before them were read, or let go of), or before lines that have not come, were lost before everything the next batch gives: it says them. */
-  const foldGaps = (): void => {
-    while (gapHead < gaps.length && (head === ring.length || (ring[head] as LogLine).seq >= (gaps[gapHead] as Gap).before)) {
-      for (const [source, lost] of (gaps[gapHead++] as Gap).bySource) {
-        lostBeforeHeld(source, lost);
-      }
-    }
-    if (gapHead === gaps.length) {
-      gaps = [];
-      gapHead = 0;
-    } else if (gapHead > COMPACT_AFTER && gapHead * 2 >= gaps.length) {
-      gaps = gaps.slice(gapHead);
-      gapHead = 0;
-    }
-  };
-
-  /**
-   * Lines the host dropped, counted for the `n` it names: they stood where its payload stood, after the lines held and before the lines of the payload (a jump in `seq` says where). With no line held they were lost before the next, as those the buffer drops are.
-   */
+  /** Lines the host dropped, counted for the `n` it names. */
   const dropByHost = (drops: ReadonlyArray<readonly [n: number, count: number]>): void => {
-    let total = 0;
     const bySource = new Map<string, number>();
     for (const [n, lost] of drops) {
-      total += lost;
       const source = table.get(n) ?? '';
       bySource.set(source, (bySource.get(source) ?? 0) + lost);
     }
-    seq += total;
-    dropped += total;
-    if (head === ring.length) {
-      for (const [source, lost] of bySource) {
-        lostBeforeHeld(source, lost);
-      }
-    } else {
-      gaps.push({ before: seq + 1, bySource: [...bySource] });
-    }
-  };
-
-  /** Drops the oldest lines until the buffer is within both bounds. */
-  const enforceBounds = (): void => {
-    let held = ring.length - head;
-    if (held <= maxLines && heldChars <= maxChars) {
-      return;
-    }
-    while (held > 0 && (held > maxLines || heldChars > maxChars)) {
-      const oldest = ring[head] as LogLine;
-      heldChars -= oldest.text.length;
-      ring[head++] = undefined as never;
-      held--;
-      countDropped(oldest.source, 1);
-    }
-    foldGaps();
-    compact();
+    buffer.dropByHost(bySource);
   };
 
   /** Something is readable: a line, or the count of lines that were lost, which a batch with no line says. */
   const notifyReadable = (): void => {
-    if (!isReadableNotified && !paused && !closed && (ring.length > head || droppedSinceRead > 0 || gapHead < gaps.length)) {
+    if (!isReadableNotified && !paused && !closed && buffer.readable()) {
       isReadableNotified = true;
       notify();
     }
@@ -854,6 +787,13 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
         }
         const text = typeof raw.text === 'string' ? raw.text : '';
         const replay = raw.replay === true;
+        if (typeof raw.ts === 'number' && raw.ts > 0 && raw.origin !== SYSTEM) {
+          latest = Math.max(latest, raw.ts);
+          if (lastRecord !== undefined) {
+            lastRecord.latest = Math.max(lastRecord.latest, raw.ts);
+            lastRecord.lagging = !replay && raw.ts < latest - BEHIND_MS * 1000;
+          }
+        }
         // A flagged line is a replay on its way, and starts the wait for the `caught_up` that follows it, however the source stood before (a restart replays again).
         if (replay && lastRecord !== undefined && lastRecord.replay !== 'replaying') {
           setReplay(lastRecord, 'replaying');
@@ -864,8 +804,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
         if (!replay && lastRecord !== undefined && goesLive(lastRecord)) {
           liveLines++;
         }
-        ring.push({
-          seq: ++seq,
+        const line = buffer.push({
           source: lastSource,
           timestamp: timestampOf(raw.ts),
           text,
@@ -874,13 +813,12 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
           replay,
         });
         if (lastRecord !== undefined) {
-          lastRecord.lastSeq = seq;
+          lastRecord.lastSeq = line.seq;
         }
-        heldChars += text.length;
         accepted++;
       }
     }
-    enforceBounds();
+    buffer.enforceBounds();
     if (phase === 'starting' && accepted > 0) {
       begin();
     } else if (unpublished) {
@@ -962,42 +900,13 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
   };
 
   const read = (maxLines: number): LogSessionBatch => {
-    const held = ring.length - head;
-    const count = Math.min(maxLines > 0 ? Math.floor(maxLines) : 0, held);
-    if (closed || paused || (count === 0 && held > 0)) {
-      return { lines: [], dropped: 0, held };
+    if (closed || paused || (!(maxLines >= 1) && buffer.held() > 0)) {
+      return { lines: [], dropped: 0, held: buffer.held() };
     }
-    // What was lost before the first line to give is this batch's to say. What the host dropped after it ends the batch, which does not pass the first line that follows the drop: the row that says it stands where the lines were lost, and the next batch says it.
-    foldGaps();
-    let end = head + count;
-    const next = gaps[gapHead];
-    if (next !== undefined) {
-      let low = head;
-      let high = end;
-      while (low < high) {
-        const middle = (low + high) >>> 1;
-        if ((ring[middle] as LogLine).seq >= next.before) {
-          high = middle;
-        } else {
-          low = middle + 1;
-        }
-      }
-      end = low;
-    }
-    const lines = ring.slice(head, end);
-    for (const line of lines) {
-      heldChars -= line.text.length;
-      ring[head++] = undefined as never;
-    }
-    compact();
-    const batch: LogSessionBatch = droppedSinceRead === 0
-      ? { lines, dropped: 0, held: ring.length - head }
-      : { lines, dropped: droppedSinceRead, droppedBySource: Object.fromEntries(droppedBySource), held: ring.length - head };
-    droppedSinceRead = 0;
-    droppedBySource.clear();
+    const batch = buffer.read(maxLines);
     isReadableNotified = false;
     // A drop of the host's that stands after the last line there was is something to read, and no line holds it: the reader is told.
-    if (head === ring.length) {
+    if (buffer.held() === 0) {
       notifyReadable();
     }
     return batch;
@@ -1036,15 +945,10 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     clearTimeout(ackTimer);
     ackTimer = undefined;
     topics?.release();
-    ring = [];
-    head = 0;
-    heldChars = 0;
+    buffer.clear();
     table.clear();
     lastN = -1;
     lastRecord = undefined;
-    droppedBySource.clear();
-    gaps = [];
-    gapHead = 0;
     if (phase === 'starting' || phase === 'streaming') {
       phase = 'ended';
       endSources();
@@ -1052,39 +956,71 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     publish();
     listeners.clear();
     const pending = creation;
-    finishClosing((async () => {
-      if (hasNoSession) {
-        return;
-      }
-      if (pending !== undefined) {
-        // The call that opens the session may still be out: cancel it and wait for it to settle, so that the host has retired what it was creating before the close below asks.
+    finishClosing(
+      (async () => {
+        if (hasNoSession) {
+          return;
+        }
+        if (pending !== undefined) {
+          // The call that opens the session may still be out: cancel it and wait for it to settle, so that the host has retired what it was creating before the close below asks.
+          try {
+            await pending.cancel();
+            await pending.then(
+              () => undefined,
+              () => undefined,
+            );
+          } catch {
+            // The cancelled call rejects; what matters is that it settled.
+          }
+        }
         try {
-          await pending.cancel();
-          await pending.then(() => undefined, () => undefined);
-        } catch {
-          // The cancelled call rejects; what matters is that it settled.
+          await observeFrontendOperation(
+            'frontend.logs.session',
+            { plugin_id: plugin, operation: 'close' },
+            CloseSession(plugin, connection, id),
+          );
+        } catch (error) {
+          if (parseAppError(error).status !== 404) {
+            throw error;
+          }
         }
-      }
-      try {
-        await observeFrontendOperation('frontend.logs.session', { plugin_id: plugin, operation: 'close' }, CloseSession(plugin, connection, id));
-      } catch (error) {
-        if (parseAppError(error).status !== 404) {
-          throw error;
-        }
-      }
-    })());
+      })(),
+    );
     return closing;
   };
 
   // A row of the catalog for a source the session lists gets that source's object; one for a source it does not list is asked for its own, and nothing of it is kept.
-  const catalog = createCatalog({ plugin, connection, id, several, ready, isClosed: () => closed, visualOf: (source) => (sources.has(source.id) ? visualFor(source) : describeVisual(source)) });
+  const catalog = createCatalog({
+    plugin,
+    connection,
+    id,
+    several,
+    ready,
+    isClosed: () => closed,
+    visualOf: (source) => (sources.has(source.id) ? visuals.of(source) : visuals.describe(source)),
+  });
+
+  if (request.opening !== undefined) {
+    buffer.push({
+      source: '',
+      timestamp: '',
+      text: request.opening,
+      level: undefined,
+      origin: 'system',
+      replay: false,
+    });
+  }
 
   // Open. Both topics are subscribed before the call leaves (output the host sends while it is still answering is kept, bounded), and the store takes them over at once: lines and events reach it from the first.
   try {
     const encoded = encodeRequestJSON(wire, [plugin, connection]);
     topics = subscribeSessionTopics(id);
     creation = CreateSession(plugin, connection, encoded);
-    observeFrontendOperation('frontend.logs.session', { plugin_id: plugin, operation: 'create' }, creation);
+    observeFrontendOperation(
+      'frontend.logs.session',
+      { plugin_id: plugin, operation: 'create' },
+      creation,
+    );
     deadlineTimer = setTimeout(() => {
       void creation?.cancel(deadline);
     }, CREATE_DEADLINE_MS);
@@ -1122,7 +1058,9 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
         const resource = resources.find((each) => each.resource === resourceKey);
         if (!closed && resource !== undefined) {
           dimensions = (resource.dimensions ?? []).map(({ key, label }) => ({ key, label }));
-          const declared: { -readonly [Kind in keyof LogSessionSupportedOptions]: LogSessionSupportedOptions[Kind] } = {};
+          const declared: {
+            -readonly [Kind in keyof LogSessionSupportedOptions]: LogSessionSupportedOptions[Kind];
+          } = {};
           for (const option of resource.options ?? []) {
             if (option.kind === 'since' || option.kind === 'previous' || option.kind === 'tail') {
               declared[option.kind] = { label: option.label };
@@ -1148,17 +1086,70 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
       if (closed) {
         return () => undefined;
       }
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return addListener(listeners, listener);
     },
     getSnapshot: () => snapshot,
     read,
-    stats: () => ({ received: seq, dropped, held: ring.length - head, live: liveSources > 0 ? liveLines : undefined }),
+    stats: () => ({
+      received: buffer.received(),
+      dropped: buffer.dropped(),
+      held: buffer.held(),
+      live: liveSources > 0 ? liveLines : undefined,
+    }),
     pause,
     resume,
     close,
     sources: catalog,
+    continuation: () => {
+      if (
+        !request.origins.every(
+          (origin) => origin.reference !== undefined && origin.route !== undefined,
+        )
+      ) {
+        return undefined;
+      }
+      const {
+        tailBudget,
+        sinceSeconds: _seconds,
+        sinceTime,
+        sourceVisual: _visual,
+        opening: _opening,
+        origins,
+        ...rest
+      } = request;
+      const kept = {
+        ...rest,
+        origins: origins.map(({ resourceKey: key, resourceId, reference, route }) => ({
+          resourceKey: key,
+          resourceId,
+          reference,
+          route,
+        })),
+      };
+      // With no line yet, or before the resource has said that it knows Since, a session that was itself read on begins where it began.
+      if (latest === 0 || supportedOptions.since === undefined) {
+        return {
+          request: { ...kept, ...(sinceTime === undefined ? { tailBudget } : { sinceTime }) },
+          missing: false,
+        };
+      }
+      // A node whose clock is ahead writes lines from the future, and a read from there would leave out every other source until then: it begins at this machine's now at the latest.
+      const newest = Math.min(Math.floor(latest / 1000), Date.now());
+      let from = newest;
+      for (const record of sources.values()) {
+        // A source that streams and is quiet is not behind. One whose clock is, that still replays, or that has lost its stream, is.
+        const isReplaying = record.lagging || record.replay === 'replaying';
+        if (isOpening(record.state) && (isReplaying || record.state !== 'streaming')) {
+          const at =
+            isReplaying && record.latest > 0 ? record.latest : Math.max(record.latest, record.left);
+          from = Math.min(from, at > 0 ? Math.floor(at / 1000) : (sinceTime?.getTime() ?? 0));
+        }
+      }
+      const missing = from < newest - REACH_MS;
+      return {
+        request: { ...kept, sinceTime: new Date((missing ? newest - REACH_MS : from) - BEHIND_MS) },
+        missing,
+      };
+    },
   };
 }

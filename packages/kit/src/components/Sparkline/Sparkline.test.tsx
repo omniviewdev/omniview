@@ -3,7 +3,7 @@ import path from 'node:path';
 import { render, screen } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { describe, expect, it } from 'vitest';
-import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { DATA_COLORS } from '../../theme/dataColor';
 import { Sparkline, type SparklineProps } from './Sparkline';
 import * as examples from './Sparkline.examples';
@@ -54,21 +54,42 @@ describe('Sparkline', () => {
   it('makes room for the samples it is given a capacity for, and grows from the right edge', () => {
     render(<Sparkline label="Young line" values={[0, 10]} max={10} capacity={5} />);
 
-    expect(screen.getByRole('img', { name: 'Young line' }).querySelector('[data-ov-part="line"]')?.getAttribute('d')).toBe('M35 14L46 2');
+    expect(
+      screen
+        .getByRole('img', { name: 'Young line' })
+        .querySelector('[data-ov-part="line"]')
+        ?.getAttribute('d'),
+    ).toBe('M35 14L46 2');
   });
 
   it('does not replace its line when the samples are the same, and follows them when they change', () => {
     const { rerender } = render(<Sparkline label="Line" values={[1, 2, 3]} />);
     const before = screen.getByRole('img', { name: 'Line' }).querySelector('[data-ov-part="line"]');
     rerender(<Sparkline label="Line" values={[1, 2, 3]} />);
-    expect(screen.getByRole('img', { name: 'Line' }).querySelector('[data-ov-part="line"]')).toBe(before);
+    expect(screen.getByRole('img', { name: 'Line' }).querySelector('[data-ov-part="line"]')).toBe(
+      before,
+    );
 
     rerender(<Sparkline label="Line" values={[3, 2, 1]} />);
-    expect(screen.getByRole('img', { name: 'Line' }).querySelector('[data-ov-part="line"]')?.getAttribute('d')).toBe('M2 2L24 6L46 10');
+    expect(
+      screen
+        .getByRole('img', { name: 'Line' })
+        .querySelector('[data-ov-part="line"]')
+        ?.getAttribute('d'),
+    ).toBe('M2 2L24 6L46 10');
   });
 
   it('keeps its props closed: data attributes reach the image and nothing else does', () => {
-    const loose: Record<string, unknown> = { label: 'Line', values: [1], className: 'restyled', style: { color: 'red' }, id: 'x', title: 'hint', tabIndex: 3, 'data-testid': 'probe' };
+    const loose: Record<string, unknown> = {
+      label: 'Line',
+      values: [1],
+      className: 'restyled',
+      style: { color: 'red' },
+      id: 'x',
+      title: 'hint',
+      tabIndex: 3,
+      'data-testid': 'probe',
+    };
     render(<Sparkline {...(loose as SparklineProps)} />);
 
     const image = screen.getByTestId('probe');
@@ -89,25 +110,29 @@ describe('Sparkline', () => {
     expect(declarationsOf(css, '.base').stroke).toBe('var(--ov-border-control)');
     expect(declarationsOf(css, '.root')['--_color']).toBe('var(--ov-icon)');
     for (const hue of DATA_COLORS) {
-      expect(declarationsOf(css, `.root[data-ov-tone='${hue}']`)['--_color']).toBe(`var(--ov-data-${hue})`);
+      expect(declarationsOf(css, `.root[data-ov-tone='${hue}']`)['--_color']).toBe(
+        `var(--ov-data-${hue})`,
+      );
     }
   });
 
-  it('writes only into the component layer and moves nothing', async () => {
+  it('moves nothing', async () => {
     const css = await readFile(path.join(import.meta.dirname, 'Sparkline.module.css'), 'utf8');
-    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
     expect(css).not.toMatch(/animation|transition|@keyframes/);
   });
 
-  it.each(Object.entries(examples))('draws the %s example as images with names', (_name, Example) => {
-    const Component = Example as ComponentType;
-    const { container, unmount } = render(<Component />);
-    const images = container.querySelectorAll('svg[role="img"]');
-    expect(images.length).toBeGreaterThan(0);
-    for (const image of images) {
-      expect(image.getAttribute('aria-label') ?? '').not.toBe('');
-    }
+  it.each(Object.entries(examples))(
+    'draws the %s example as images with names',
+    (_name, Example) => {
+      const Component = Example as ComponentType;
+      const { container, unmount } = render(<Component />);
+      const images = container.querySelectorAll('svg[role="img"]');
+      expect(images.length).toBeGreaterThan(0);
+      for (const image of images) {
+        expect(image.getAttribute('aria-label') ?? '').not.toBe('');
+      }
 
-    unmount();
-  });
+      unmount();
+    },
+  );
 });

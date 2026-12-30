@@ -4,6 +4,7 @@ import { linesOfBatch, pluginsOfBatch, snapshotOf } from './core/read';
 import { BOUNDS, plain } from './core/text';
 import type { Action, DevPluginsClient, Phase, Plugin, Snapshot } from './core/types';
 import { ACTION_FAILED } from './core/words';
+import { tellAll } from '../../listen';
 
 // What the window holds of the plugins a developer links from a checkout: what the host says of each (`devtools/`, the descriptor), what the person asked of one and the host has not answered, and why the last thing asked of one failed. A framework-free store over the
 // development service's seam (`DevPluginsClient`), shared by the page and by the Problems tool, so the window has ONE listener for `plugin/devtools/changed` however many of them read it.
@@ -57,12 +58,39 @@ const NONE: Readonly<Record<string, never>> = Object.freeze({});
 /** Whether two descriptors say the same: every member of what a card draws, compared one by one, so that a plugin that did not change keeps its object, and with it the card and the rows made from it. */
 function same(a: Plugin, b: Plugin): boolean {
   return (
-    a.id === b.id && a.name === b.name && a.version === b.version && a.source === b.source && a.phase === b.phase && a.busy === b.busy && a.ui === b.ui && a.backend === b.backend && a.devServer === b.devServer &&
-    a.generation === b.generation && a.error === b.error && a.errors === b.errors && a.warnings === b.warnings &&
-    a.lastBuild?.at === b.lastBuild?.at && a.lastBuild?.durationMs === b.lastBuild?.durationMs &&
-    a.stages.length === b.stages.length && a.stages.every((stage, index) => stage.name === b.stages[index]?.name && stage.state === b.stages[index].state) &&
-    a.actions.length === b.actions.length && a.actions.every((action, index) => action.action === b.actions[index]?.action && action.disabled === b.actions[index].disabled) &&
-    a.problems.length === b.problems.length && a.problems.every((problem, index) => problem.source === b.problems[index]?.source && problem.severity === b.problems[index].severity && problem.location === b.problems[index].location && problem.message === b.problems[index].message)
+    a.id === b.id &&
+    a.name === b.name &&
+    a.version === b.version &&
+    a.source === b.source &&
+    a.phase === b.phase &&
+    a.busy === b.busy &&
+    a.ui === b.ui &&
+    a.backend === b.backend &&
+    a.devServer === b.devServer &&
+    a.generation === b.generation &&
+    a.error === b.error &&
+    a.errors === b.errors &&
+    a.warnings === b.warnings &&
+    a.lastBuild?.at === b.lastBuild?.at &&
+    a.lastBuild?.durationMs === b.lastBuild?.durationMs &&
+    a.stages.length === b.stages.length &&
+    a.stages.every(
+      (stage, index) =>
+        stage.name === b.stages[index]?.name && stage.state === b.stages[index].state,
+    ) &&
+    a.actions.length === b.actions.length &&
+    a.actions.every(
+      (action, index) =>
+        action.action === b.actions[index]?.action && action.disabled === b.actions[index].disabled,
+    ) &&
+    a.problems.length === b.problems.length &&
+    a.problems.every(
+      (problem, index) =>
+        problem.source === b.problems[index]?.source &&
+        problem.severity === b.problems[index].severity &&
+        problem.location === b.problems[index].location &&
+        problem.message === b.problems[index].message,
+    )
   );
 }
 
@@ -81,8 +109,19 @@ function without<T>(record: Readonly<Record<string, T>>, id: string): Readonly<R
   return Object.fromEntries(Object.entries(record).filter(([key]) => key !== id));
 }
 
-export function createDevPluginsStore({ client, warn, clock }: DevPluginsStoreOptions): DevPluginsStore {
-  let snapshot: DevPluginsSnapshot = { status: 'loading', revision: 0, plugins: [], worst: undefined, asked: NONE, failures: NONE };
+export function createDevPluginsStore({
+  client,
+  warn,
+  clock,
+}: DevPluginsStoreOptions): DevPluginsStore {
+  let snapshot: DevPluginsSnapshot = {
+    status: 'loading',
+    revision: 0,
+    plugins: [],
+    worst: undefined,
+    asked: NONE,
+    failures: NONE,
+  };
   const listeners = new Set<() => void>();
   const outputs = new Map<string, Output>();
   let stops: Array<() => void> = [];
@@ -95,9 +134,7 @@ export function createDevPluginsStore({ client, warn, clock }: DevPluginsStoreOp
 
   const publish = (next: DevPluginsSnapshot): void => {
     snapshot = next;
-    for (const listener of [...listeners]) {
-      listener();
-    }
+    tellAll(listeners);
   };
 
   /** Tells each output what its plugin is now, and lets go of the output of a plugin that is gone while nobody reads it. */
@@ -122,16 +159,31 @@ export function createDevPluginsStore({ client, warn, clock }: DevPluginsStoreOp
       const held = before.get(plugin.id);
       return held !== undefined && same(held, plugin) ? held : plugin;
     });
-    const unchanged = snapshot.status === 'ready' && plugins.length === snapshot.plugins.length && plugins.every((plugin, index) => plugin === snapshot.plugins[index]);
+    const unchanged =
+      snapshot.status === 'ready' &&
+      plugins.length === snapshot.plugins.length &&
+      plugins.every((plugin, index) => plugin === snapshot.plugins[index]);
     // A plugin that is no longer there has nothing to say of its last action.
     const present = new Set(plugins.map((plugin) => plugin.id));
     const gone = Object.keys(snapshot.failures).filter((id) => !present.has(id));
     const failures = gone.reduce(without, snapshot.failures);
-    if (unchanged && failures === snapshot.failures && next.worst === snapshot.worst && next.revision === snapshot.revision) {
+    if (
+      unchanged &&
+      failures === snapshot.failures &&
+      next.worst === snapshot.worst &&
+      next.revision === snapshot.revision
+    ) {
       return;
     }
 
-    publish({ ...snapshot, status: 'ready', revision: next.revision, plugins: unchanged ? snapshot.plugins : plugins, worst: next.worst, failures });
+    publish({
+      ...snapshot,
+      status: 'ready',
+      revision: next.revision,
+      plugins: unchanged ? snapshot.plugins : plugins,
+      worst: next.worst,
+      failures,
+    });
     observe();
   };
 
@@ -236,7 +288,11 @@ export function createDevPluginsStore({ client, warn, clock }: DevPluginsStoreOp
     refresh: read,
     run: async (id, action) => {
       const plugin = snapshot.plugins.find((candidate) => candidate.id === id);
-      publish({ ...snapshot, asked: { ...snapshot.asked, [id]: action }, failures: without(snapshot.failures, id) });
+      publish({
+        ...snapshot,
+        asked: { ...snapshot.asked, [id]: action },
+        failures: without(snapshot.failures, id),
+      });
       let failure: string | undefined;
       try {
         await client.run(action, id);
@@ -245,7 +301,12 @@ export function createDevPluginsStore({ client, warn, clock }: DevPluginsStoreOp
         failure = `${ACTION_FAILED(action, plugin?.name ?? id)} ${sentenceOf(error)}`.trim();
       }
 
-      publish({ ...snapshot, asked: without(snapshot.asked, id), failures: failure === undefined ? snapshot.failures : { ...snapshot.failures, [id]: failure } });
+      publish({
+        ...snapshot,
+        asked: without(snapshot.asked, id),
+        failures:
+          failure === undefined ? snapshot.failures : { ...snapshot.failures, [id]: failure },
+      });
       // The host tells what the action did in its own event, a moment after; reading once more is what holds when that event was lost.
       if (listeners.size > 0) {
         await read();

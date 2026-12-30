@@ -3,7 +3,6 @@ package resource
 import (
 	"context"
 	"encoding/json"
-	"slices"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -85,23 +84,19 @@ func (c *deliveryClock) advance(by time.Duration) {
 	}
 }
 
-// deliveryWindows says which window serves each owner, as the realm of windows does: the owner that is not reached has the error the realm gives.
+// deliveryWindows says which window serves each owner, as the realm of windows does: the owner that is not reached has no window.
 type deliveryWindows struct {
 	mu      sync.Mutex
 	windows map[string]application.Window
-	failing map[string]error
 }
 
 func newDeliveryWindows() *deliveryWindows {
-	return &deliveryWindows{mu: sync.Mutex{}, windows: make(map[string]application.Window), failing: make(map[string]error)}
+	return &deliveryWindows{mu: sync.Mutex{}, windows: make(map[string]application.Window)}
 }
 
 func (w *deliveryWindows) WindowOf(owner string) (application.Window, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if err := w.failing[owner]; err != nil {
-		return nil, err
-	}
 	if window, ok := w.windows[owner]; ok {
 		return window, nil
 	}
@@ -112,13 +107,6 @@ func (w *deliveryWindows) reach(owner string, window application.Window) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.windows[owner] = window
-	delete(w.failing, owner)
-}
-
-func (w *deliveryWindows) fail(owner string, err error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.failing[owner] = err
 }
 
 // deliveredWindow is a native window as Wails builds it, to the extent that a batch reaches it: through its own, and it records what it was told.
@@ -178,14 +166,13 @@ func viewEventOf(view, kind, sequence string) viewdata.Event {
 	return event
 }
 
-// deliveryUnderTest is a delivery on a clock that a test moves, with the windows a test gives it. resynced lists the owners whose views it asked to be built again. The delivery
+// deliveryUnderTest is a delivery on a clock that a test moves, with the windows a test gives it. The delivery
 // itself is tested in package viewdata; what is tested here is what the views of the coordinator do with it.
 type deliveryUnderTest struct {
 	*viewdata.Delivery
-	clock    *deliveryClock
-	windows  *deliveryWindows
-	mu       sync.Mutex
-	resynced []string
+	clock   *deliveryClock
+	windows *deliveryWindows
+	mu      sync.Mutex
 	// announced lists the owners whose views the delivery asked to tell their window their status again, in order: each time what the budget of their window says of them changed.
 	announced []string
 	views     map[string]*sourceView
@@ -196,11 +183,7 @@ type deliveryUnderTest struct {
 
 func newDeliveryUnderTest(options ...viewdata.Option) *deliveryUnderTest {
 	d := &deliveryUnderTest{clock: newDeliveryClock(), windows: newDeliveryWindows(), views: make(map[string]*sourceView), interval: viewdata.BatchInterval}
-	d.resync = func(owner string) {
-		d.mu.Lock()
-		d.resynced = append(d.resynced, owner)
-		d.mu.Unlock()
-	}
+	d.resync = func(string) {}
 	d.announce = func(owner string) {
 		d.mu.Lock()
 		d.announced = append(d.announced, owner)
@@ -234,12 +217,6 @@ func (d *deliveryUnderTest) add(owner string, event viewdata.Event, bytes int, d
 
 func (d *deliveryUnderTest) pageBatch(owner, id, cursor string) viewdata.Batch {
 	return d.pull(owner, []string{id}, map[string]string{id: cursor})
-}
-
-func (d *deliveryUnderTest) resyncs() []string {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return slices.Clone(d.resynced)
 }
 
 func noCharge() {}
@@ -279,7 +256,7 @@ func (d *deliveryUnderTest) run(t *testing.T, by time.Duration) {
 
 func TestDeliverySnapshotFitsBeforeAssigningSequences(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		// Two observations of about 2.25 MiB each under the delivery estimate.
+		// Two observations of about 2.25 MiB each under the estimate that splits a snapshot, so that each has its own batch.
 		v := boundedSourceViewFixture(t, 384<<10, 2)
 		defer v.close()
 		d := newDeliveryUnderTest()
@@ -290,16 +267,50 @@ func TestDeliverySnapshotFitsBeforeAssigningSequences(t *testing.T) {
 		v.statusLocked()
 		go v.emitLoop()
 		synctest.Wait()
+		require.Equal(t, [][]string{{"view/snapshot/1"}, {"view/snapshot/2", "view/snapshotEnd/3"}}, window.told(), "the end of a snapshot, which its rows wait for, is not paced")
 		d.clock.advance(d.interval)
-		require.Equal(t, [][]string{{"view/snapshot/1"}, {"view/snapshot/2", "view/snapshotEnd/3", "view/status/4"}}, window.told())
+		require.Equal(t, [][]string{{"view/snapshot/1"}, {"view/snapshot/2", "view/snapshotEnd/3"}, {"view/status/4"}}, window.told())
 		require.Len(t, window.batches[0][0].Records, 1)
 		require.Len(t, window.batches[1][0].Records, 1)
 	})
 }
 
-func TestDeliverySnapshotWaitsForEarlierChunk(t *testing.T) {
+// A window pays for what it is sent. The estimate that reserves memory before a row is encoded takes a character for six bytes, and is no price.
+func TestDeliveryChargesASnapshotTheBytesItEncodes(t *testing.T) {
+	for name, fields := range map[string][]string{"whole rows": nil, "named fields": {"/large"}} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				v := boundedSourceViewFixture(t, 4<<10, 300)
+				defer v.close()
+				v.projection = viewdata.Projection{Fields: fields}
+				v.fields = sourceFields(v.projection)
+				d := newDeliveryUnderTest()
+				v.session.coordinator.delivery = d.Delivery
+				window := newDeliveredWindow()
+				d.windows.reach(v.owner, window)
+				v.syncLocked("")
+				go v.emitLoop()
+				synctest.Wait()
+				encoded, rows := 0, 0
+				for _, batch := range window.batches {
+					for _, event := range batch {
+						size, err := sourceJSONSize(event)
+						require.NoError(t, err)
+						encoded += size
+						rows += len(event.Records)
+					}
+				}
+				require.InEpsilon(t, encoded, d.Stats().Used, 0.1)
+				require.Equal(t, 300, rows)
+			})
+		})
+	}
+}
+
+// An encoded chunk holds its own bytes and no more, so the next one does not wait until the window was told it.
+func TestDeliverySnapshotDoesNotWaitForAnEarlierChunk(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		v := boundedSourceViewFixture(t, 0, 2)
+		v := boundedSourceViewFixture(t, 0, 3*sourceViewChunkRecords)
 		defer v.close()
 		for id, member := range v.session.members {
 			member.transient = 140 << 20
@@ -311,15 +322,14 @@ func TestDeliverySnapshotWaitsForEarlierChunk(t *testing.T) {
 		d.windows.reach(v.owner, window)
 		d.add(v.owner, viewEventOf("other", "status", "1"), viewdata.ControlBytes, noCharge)
 		v.syncLocked("")
+		require.Len(t, v.snapshotChunks, 3, "one record is decoded at a time, so a chunk takes as many as it may hold")
 		generation := v.generation
 		go v.emitLoop()
 		synctest.Wait()
-		for range 2 {
-			d.clock.advance(d.interval)
-			synctest.Wait()
-		}
-		require.Equal(t, [][]string{{"other/status/1"}, {"view/snapshot/1"}, {"view/snapshot/2", "view/snapshotEnd/3"}}, window.told())
-		require.Equal(t, generation, window.batches[2][0].ViewGeneration)
+		d.clock.advance(d.interval)
+		synctest.Wait()
+		require.Equal(t, [][]string{{"other/status/1"}, {"view/snapshot/1", "view/snapshot/2", "view/snapshot/3", "view/snapshotEnd/4"}}, window.told())
+		require.Equal(t, generation, window.batches[1][0].ViewGeneration)
 		require.True(t, v.transientLedger.reserve(maxSourceTransientBytes))
 		v.transientLedger.release(maxSourceTransientBytes)
 	})
@@ -469,7 +479,7 @@ func TestDeliveryPageRequiresAuthenticatedCaller(t *testing.T) {
 		ctrl.SetViewWindows(realm)
 		direct := context.WithValue(t.Context(), application.WindowKey, page)
 		ctx := invocation.WithPage(direct, page.ClientID())
-		binding, err := json.Marshal(viewdata.ResourcesBinding{Plugin: "p1", Connection: target.Target.Route.Connection, Type: target.Target.Type, Scope: target.Target.Scope, Representation: target.Target.Representation, Updates: viewdata.UpdatesIfSupported, First: viewdata.FirstNone})
+		binding, err := json.Marshal(viewdata.ResourcesBinding{Plugin: "p1", Connection: target.Target.Route.Connection, Type: target.Target.Type, Scope: target.Target.Scope, Representation: target.Target.Representation, Updates: viewdata.UpdatesIfSupported})
 		require.NoError(t, err)
 		request := viewdata.OpenRequest{Binding: string(binding), TargetID: target.TargetID}
 		stale := "old"
@@ -514,7 +524,7 @@ func TestDeliveryPageRequiresAuthenticatedCaller(t *testing.T) {
 		}
 		got, err := service.Pull(ctx, ids, since)
 		require.NoError(t, err)
-		require.Equal(t, []string{view.ViewID + "/snapshot/1"}, eventsOf(got.Events))
+		require.Equal(t, []string{view.ViewID + "/snapshot/1", view.ViewID + "/snapshotEnd/2"}, eventsOf(got.Events))
 		require.True(t, got.Cursors[view.ViewID] != "" && got.Cursors[view.ViewID] != view.PullCursor)
 		require.NoError(t, service.Close(ctx, view.ViewID))
 		synctest.Wait()

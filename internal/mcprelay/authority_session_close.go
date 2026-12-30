@@ -19,7 +19,9 @@ func (a *Authority) sessionLocked(server *mcp.ServerSession) *authoritySession {
 		return session
 	}
 	sessionCtx, cancel := context.WithCancel(context.Background())
-	session = &authoritySession{id: uuid.NewString(), epoch: a.epoch, ctx: sessionCtx, cancel: cancel, receipt: nil}
+	session = &authoritySession{ //nolint:exhaustruct // A session has used no entry yet.
+		id: uuid.NewString(), epoch: a.epoch, ctx: sessionCtx, cancel: cancel, receipt: nil,
+	}
 	a.sessions[server] = session
 	a.sessionIDs[session.id] = session
 	// The end of the session's context is the end of the session, whichever way it comes (the transport, the listener's close, a retirement): the one place that says it, and says it once.
@@ -44,7 +46,7 @@ func (a *Authority) sessionLocked(server *mcp.ServerSession) *authoritySession {
 	return session
 }
 
-// OnSessionEnd installs the function that is told, once for each session, that the session ended: the relay tells the host families that keep something for it ([SessionEnder]). It runs on a goroutine
+// OnSessionEnd installs the function that is told, once for each session, that the session ended: the relay tells the host families that keep something for it (toolcatalog.SessionEnder). It runs on a goroutine
 // of its own after the session's context ended, with no lock of the authority held. Installing another replaces the one before.
 func (a *Authority) OnSessionEnd(end func(session string)) {
 	a.mu.Lock()
@@ -87,8 +89,9 @@ func (a *Authority) CloseSession(ctx context.Context, server *mcp.ServerSession)
 	session.cancel()
 	// AfterFunc propagation is asynchronous. Cancel matching calls directly so
 	// approval/dispatch cannot win after this method's close-start boundary.
+	// A call that follows its agent ends with the scope of the session, and one whose write was sent goes on.
 	for _, call := range a.calls {
-		if call.session == session.id {
+		if call.session == session.id && call.caller == nil {
 			call.cancel()
 		}
 	}

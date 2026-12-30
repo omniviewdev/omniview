@@ -1,11 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
 import { checkInvariants, createTabsStore, STATE_VERSION } from './index';
-import { boot, cloudPage, dest, doneId, hostPage, makeWorld, pageTabOf as tab, stackPage, type Harness } from './testing';
+import {
+  boot,
+  cloudPage,
+  dest,
+  doneId,
+  hostPage,
+  makeWorld,
+  pageTabOf as tab,
+  stackPage,
+  type Harness,
+} from './testing';
 
 // The store: one immutable snapshot, subscribe, and a selector per consumer so that each re-renders for its own slice only (docs/ui-next/optimisations.md HSH-24, MNR-K2).
 
 const sound = (h: Harness) => {
-  expect(checkInvariants(h.state())).toEqual([]); 
+  expect(checkInvariants(h.state())).toEqual([]);
 };
 
 describe('the snapshot', () => {
@@ -16,7 +26,21 @@ describe('the snapshot', () => {
     expect(state.version).toBe(STATE_VERSION);
     expect(JSON.parse(JSON.stringify(state))).toEqual(JSON.parse(JSON.stringify(state)));
     const id = h.current();
-    for (const value of [state, state.tabs, state.order, state.mounted, state.closed, tab(h, id), tab(h, id).location, tab(h, id).location.route, tab(h, id).location.route.params, tab(h, id).face, tab(h, id).history, tab(h, id).history.entries, tab(h, id).flags]) {
+    for (const value of [
+      state,
+      state.tabs,
+      state.order,
+      state.mounted,
+      state.closed,
+      tab(h, id),
+      tab(h, id).location,
+      tab(h, id).location.route,
+      tab(h, id).location.route.params,
+      tab(h, id).face,
+      tab(h, id).history,
+      tab(h, id).history.entries,
+      tab(h, id).flags,
+    ]) {
       expect(Object.isFrozen(value)).toBe(true);
     }
 
@@ -65,7 +89,6 @@ describe('subscribe', () => {
     calls.length = 0;
     h.store.activate(a);
     h.store.pin(a, false);
-    h.store.keep(a);
     h.store.setUnsaved(a, false);
     h.store.refresh();
     expect(calls).toEqual([]);
@@ -100,7 +123,6 @@ describe('subscribe', () => {
     const unchanged = [
       h.store.activate(a),
       h.store.pin(a, false),
-      h.store.keep(a),
       h.store.reorder(a, index),
       h.store.back(a),
       h.store.forward(a),
@@ -115,7 +137,25 @@ describe('subscribe', () => {
       h.store.refresh(),
       h.store.setKeepAlive({}),
     ];
-    expect(unchanged.map((result) => (typeof result === 'object' ? result.status : result))).toEqual(['noop', 'noop', 'noop', 'noop', 'noop', 'noop', 'noop', 'noop', 'noop', false, false, false, false, false, false, false]);
+    expect(
+      unchanged.map((result) => (typeof result === 'object' ? result.status : result)),
+    ).toEqual([
+      'noop',
+      'noop',
+      'noop',
+      'noop',
+      'noop',
+      'noop',
+      'noop',
+      'noop',
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
     expect(h.state()).toBe(before);
     expect(listener).not.toHaveBeenCalled();
   });
@@ -135,7 +175,7 @@ describe('subscribe', () => {
     expect(seen).toEqual([1, 2, 2, 3]);
   });
 
-  it('tells a selector\'s listener only when its value changed', () => {
+  it("tells a selector's listener only when its value changed", () => {
     const h = boot({ home: false });
     const a = h.open(cloudPage('instances'));
     const b = h.open(stackPage('services'));
@@ -160,7 +200,7 @@ describe('subscribe', () => {
 });
 
 describe('selectors: a tab strip, a page host and a breadcrumb each see their slice only', () => {
-  it('keeps every selector\'s answer for another tab the same object when one tab\'s title changes', () => {
+  it("keeps every selector's answer for another tab the same object when one tab's title changes", () => {
     const h = boot({ home: false });
     const a = h.open(cloudPage('instances'));
     const b = h.open(stackPage('services'));
@@ -208,11 +248,15 @@ describe('selectors: a tab strip, a page host and a breadcrumb each see their sl
 
     h.store.navigate(b, stackPage('nodes', { connection: 'one' }));
     expect(crumbs).toHaveBeenCalledTimes(1);
-    expect(h.store.selectors.breadcrumb(h.state())?.crumbs.map((crumb) => crumb.label)).toEqual(['Stack', 'one', 'Services']);
+    expect(h.store.selectors.breadcrumb(h.state())?.crumbs.map((crumb) => crumb.label)).toEqual([
+      'Stack',
+      'one',
+      'Services',
+    ]);
     expect(h.store.selectors.breadcrumb(h.state())?.tab).toBe(b);
   });
 
-  it('answers the same list for the same snapshot, and keeps the strip\'s items when only the order changed', () => {
+  it("answers the same list for the same snapshot, and keeps the strip's items when only the order changed", () => {
     const h = boot({ home: false });
     const a = h.open(cloudPage('instances'));
     const b = h.open(stackPage('services'));
@@ -230,7 +274,15 @@ describe('selectors: a tab strip, a page host and a breadcrumb each see their sl
   it('has no answer for a tab that is not there', () => {
     const h = boot();
     const { selectors } = h.store;
-    for (const answer of [selectors.tab, selectors.location, selectors.face, selectors.flags, selectors.reveal, selectors.identity, selectors.stripItem]) {
+    for (const answer of [
+      selectors.tab,
+      selectors.location,
+      selectors.face,
+      selectors.flags,
+      selectors.reveal,
+      selectors.identity,
+      selectors.stripItem,
+    ]) {
       expect(answer(h.state(), 'nope')).toBeUndefined();
     }
   });
@@ -298,7 +350,10 @@ describe('the plugins changed (the host subscribes the model to them)', () => {
     world.install({
       id: 'later',
       name: 'Later',
-      describe: (route) => (phase === 'ready' ? { title: `Real ${route.contribution}`, icon: 'clock' } : { title: 'Later', icon: 'box', provisional: true }),
+      describe: (route) =>
+        phase === 'ready'
+          ? { title: `Real ${route.contribution}`, icon: 'clock' }
+          : { title: 'Later', icon: 'box', provisional: true },
     });
     const h = boot({ home: false, world });
     const a = h.open(dest('later', 'one'));
@@ -335,7 +390,10 @@ describe('ids and independent stores', () => {
   it('never gives a tab an id that is live or closed, even from a generator that repeats', () => {
     const world = makeWorld();
     const ids = ['x', 'x', 'x', 'y', 'y', 'z'];
-    const store = createTabsStore({ contributions: world.contributions, newId: () => ids.shift() ?? 'last' });
+    const store = createTabsStore({
+      contributions: world.contributions,
+      newId: () => ids.shift() ?? 'last',
+    });
     expect(store.getSnapshot().order).toEqual(['x']);
     expect(doneId(store.open(cloudPage('instances')))).toBe('y');
     store.close('y');
@@ -358,7 +416,10 @@ describe('ids and independent stores', () => {
     h.world.uninstall('cloud');
     h.world.changed();
     expect(tab(h, a).face.title).toBe('Instances');
-    expect(h.store.open(cloudPage('buckets'), { how: 'new' })).toMatchObject({ status: 'refused', reason: 'unavailable' });
+    expect(h.store.open(cloudPage('buckets'), { how: 'new' })).toMatchObject({
+      status: 'refused',
+      reason: 'unavailable',
+    });
     expect(h.ids()).toEqual([a]);
     sound(h);
   });

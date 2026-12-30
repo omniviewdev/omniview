@@ -29,14 +29,32 @@ export type OlderDetailsRowProps = {
   readonly compaction: CompactionPhase;
 };
 
-export function OlderDetailsRow({ view, connection, actions, blocked, working, compaction }: OlderDetailsRowProps) {
+export function OlderDetailsRow({
+  view,
+  connection,
+  actions,
+  blocked,
+  working,
+  compaction,
+}: OlderDetailsRowProps) {
   const names = view.names.join(', ');
   const describe = (verb: string): string => OLDER.describe(verb, names, connection);
   const { mark } = view;
   return (
-    <li className={styles.row} data-ov-part="older-row" data-ov-state={view.state} data-ov-tone={view.state === 'awaiting' ? 'warning' : undefined}>
+    <li
+      className={styles.row}
+      data-ov-part="older-row"
+      data-ov-state={view.state}
+      data-ov-tone={view.state === 'awaiting' ? 'warning' : undefined}
+    >
       <span className={styles.state}>
-        <Badge icon={mark.icon} tone={mark.tone} spin={mark.spin} label={mark.label} detail={mark.detail} />
+        <Badge
+          icon={mark.icon}
+          tone={mark.tone}
+          spin={mark.spin}
+          label={mark.label}
+          detail={mark.detail}
+        />
         {/* The word says what the mark's name says, so a screen reader is given it once. */}
         <span className={styles.word} data-ov-part="state-word" aria-hidden="true">
           {mark.word}
@@ -44,12 +62,20 @@ export function OlderDetailsRow({ view, connection, actions, blocked, working, c
       </span>
       <span className={styles.types} role="group" aria-label={names}>
         {view.names.map((name) => (
-          <Chip key={name} icon="shield" tone="neutral" tip={`${OLDER.sensitiveLabel}\n${OLDER.sensitive}`} data-ov-prose="data">
+          <Chip
+            key={name}
+            icon="shield"
+            tone="neutral"
+            tip={`${OLDER.sensitiveLabel}\n${OLDER.sensitive}`}
+            data-ov-prose="data"
+          >
             {name}
           </Chip>
         ))}
       </span>
-      {view.unknown ? <Badge icon="circle-dashed" label={OLDER.unknownLabel} detail={OLDER.unknown} /> : null}
+      {view.unknown ? (
+        <Badge icon="circle-dashed" label={OLDER.unknownLabel} detail={OLDER.unknown} />
+      ) : null}
       {view.earlier ? (
         <Chip icon="archive" tone="muted" tip={OLDER.earlierDetail}>
           {OLDER.earlier}
@@ -58,9 +84,15 @@ export function OlderDetailsRow({ view, connection, actions, blocked, working, c
       {view.shared.length === 0 ? null : (
         <span className={styles.shared} role="group" aria-label={OLDER.sameHistory}>
           <Badge icon="database" label={OLDER.sameHistory} detail={OLDER.sameHistoryDetail} />
-          {view.shared.map((name) => (
-            <Chip key={name} icon="server" tone="muted" tip={OLDER.sameHistoryDetail} data-ov-prose="data">
-              {name}
+          {view.shared.map((one) => (
+            <Chip
+              key={one.visual}
+              identity={one}
+              tone="muted"
+              tip={OLDER.sameHistoryDetail}
+              data-ov-prose="data"
+            >
+              {one.name}
             </Chip>
           ))}
         </span>
@@ -73,7 +105,11 @@ export function OlderDetailsRow({ view, connection, actions, blocked, working, c
         )}
         {view.bar === undefined ? null : (
           <span className={styles.bar}>
-            <ProgressBar label={OLDER.progress} value="indeterminate" paused={view.bar === 'paused'} />
+            <ProgressBar
+              label={OLDER.progress}
+              value="indeterminate"
+              paused={view.bar === 'paused'}
+            />
           </span>
         )}
         {view.time === undefined ? null : (
@@ -85,10 +121,21 @@ export function OlderDetailsRow({ view, connection, actions, blocked, working, c
       <span className={styles.actions}>
         {view.state === 'awaiting' ? (
           <>
-            <Button size="row" variant="primary" description={describe(OLDER.remove)} disabledReason={blocked} onClick={actions.remove}>
+            <Button
+              size="row"
+              variant="primary"
+              description={describe(OLDER.remove)}
+              disabledReason={blocked}
+              onClick={actions.remove}
+            >
               {OLDER.remove}
             </Button>
-            <Button size="row" description={describe(OLDER.keep)} disabledReason={blocked} onClick={actions.keep}>
+            <Button
+              size="row"
+              description={describe(OLDER.keep)}
+              disabledReason={blocked}
+              onClick={actions.keep}
+            >
               {OLDER.keep}
             </Button>
           </>
@@ -96,24 +143,53 @@ export function OlderDetailsRow({ view, connection, actions, blocked, working, c
         {view.state === 'removing' ? (
           <>
             {view.failure === undefined ? null : (
-              <Button size="row" busy={working === 'retry'} description={describe(OLDER.retry)} disabledReason={blocked} onClick={actions.retry}>
+              <Button
+                size="row"
+                busy={working === 'retry'}
+                description={describe(OLDER.retry)}
+                disabledReason={blocked}
+                onClick={actions.retry}
+              >
                 {OLDER.retry}
               </Button>
             )}
-            <Button size="row" description={describe(OLDER.stop)} disabledReason={blocked} onClick={actions.stop}>
+            <Button
+              size="row"
+              description={describe(OLDER.stop)}
+              disabledReason={blocked}
+              onClick={actions.stop}
+            >
               {OLDER.stop}
             </Button>
           </>
         ) : null}
         {view.state === 'kept' ? (
-          <Button size="row" description={describe(OLDER.remove)} disabledReason={blocked} onClick={actions.remove}>
+          <Button
+            size="row"
+            description={describe(OLDER.remove)}
+            disabledReason={blocked}
+            onClick={actions.remove}
+          >
             {OLDER.remove}
           </Button>
         ) : null}
         {view.state === 'removed' && view.onDisk ? (
           <>
-            {compaction === 'failed' ? <Badge icon="status-warning" tone="warning" label={COMPACTION.failed} detail={COMPACTION.failedDetail} /> : null}
-            <Button size="row" busy={working === 'compact'} description={describe(COMPACTION.button)} disabledReason={blocked} onClick={actions.compact}>
+            {compaction === 'failed' ? (
+              <Badge
+                icon="status-warning"
+                tone="warning"
+                label={COMPACTION.failed}
+                detail={COMPACTION.failedDetail}
+              />
+            ) : null}
+            <Button
+              size="row"
+              busy={working === 'compact'}
+              description={describe(COMPACTION.button)}
+              disabledReason={blocked}
+              onClick={actions.compact}
+            >
               {compaction === 'failed' ? COMPACTION.retry : COMPACTION.button}
             </Button>
           </>

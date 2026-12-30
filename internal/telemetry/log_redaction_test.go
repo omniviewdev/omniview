@@ -98,7 +98,7 @@ func TestHostLogPipelineRedactsProviderErrorText(t *testing.T) {
 	)
 	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
 
-	zl, _, berr := buildZapLogger(false, provider, "debug", logDir)
+	zl, _, berr := buildZapLogger(false, provider, "debug", logDir, nil)
 	require.NoError(t, berr)
 
 	// Same shape as controller.go CheckConnection / auto-connect: a plugin

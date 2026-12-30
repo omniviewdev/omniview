@@ -1,6 +1,7 @@
 # Claude Code Guidelines
 
 New UI work (`ui-next/`, `packages/kit`): read `docs/ui-next/AGENTS.md` first.
+For UI component development or performance work, use `.agents/skills/omniview-webkit/SKILL.md` for WebKit checks and deterministic scroll replay.
 
 ## Wails Bindings
 
@@ -25,7 +26,7 @@ Use `GOWORK=off` for all Go commands — the module is not in the parent `go.wor
 
 ## UI
 
-The frontend is built on `@omniviewdev/base-ui` (with `ai-ui` and `editors`), published from the `omniviewdev/ui` repo. MUI, Emotion and the legacy `@omniviewdev/ui` package are gone, and the host no longer shares them with plugins: a plugin built against them (for example older marketplace releases of upstream plugins such as `omniview-plugin-aws`) fails to load. The plugin shared-deps list lives in `ui/features/plugins/api/shared_dependencies.ts` and `packages/omniviewdev-vite-plugin/src/sharedPackages.ts`; keep them in sync. The MCP relay binding (`McpRelayClient`) is host-only: import it from `ui/hooks/mcp/hostRelayClient.ts` and never export it from `packages/omniviewdev-runtime/src/api.ts` or any other shared module (`ui/features/plugins/api/sharedSurface.test.ts` fails if you do).
+The window is `ui-next/`, built on `@omniviewdev/kit` (`packages/kit`). `@omniviewdev/base-ui`, `ai-ui`, `editors`, MUI, Emotion and the legacy `@omniviewdev/ui` package are not imported by it (lint refuses). What a plugin's bundle may import from the host is listed in `ui-next/plugins/loader/specifiers.ts`; `ui-next/plugins/loader/shared.test.ts` keeps host-only calls off it. The MCP relay binding is host-only: never export it from `packages/omniviewdev-runtime/src/api.ts` or any other shared module.
 
 ## Component composition
 
@@ -36,14 +37,15 @@ generic component; keep those decisions in the view that owns them.
 
 ## Releases
 
-Pushing a `vX.Y.Z` tag triggers `.github/workflows/release.yaml`. The release publishes the desktop artifacts and stamps `@omniviewdev/providers`, `@omniviewdev/vite-plugin`, and `@omniviewdev/runtime` with the tag version before publishing them to npm. `@omniviewdev/kit` is stamped and published with them only when the repository variable `NPM_PUBLISH_KIT` is `true` (`LICENSING.md`); it lives at `packages/kit`, not `packages/omniviewdev-*`.
+Pushing a `vX.Y.Z` tag triggers `.github/workflows/release.yaml`. The release publishes the desktop artifacts and stamps `@omniviewdev/vite-plugin` and `@omniviewdev/runtime` with the tag version before publishing them to npm. `@omniviewdev/kit` is stamped and published with them only when the repository variable `NPM_PUBLISH_KIT` is `true` (`LICENSING.md`); it lives at `packages/kit`, not `packages/omniviewdev-*`.
 
 Before a release that changes `@omniviewdev/runtime`, `@omniviewdev/kit` or `@omniviewdev/vite-plugin`, `pnpm pack` the three and run `node fixtures/ui-contributor/check.mjs --packs <directory>` (in a `--cpus 2` container): it builds a contributor that has only those npm packages, and `--version <semver>` does the same from the registry once they are published. It is a hand-run script, not a CI job.
 
-Build `@omniviewdev/kit` before `@omniviewdev/runtime`: the runtime's declarations and checks import the kit, so its build reads the kit's built types. Build `@omniviewdev/runtime` before `@omniviewdev/vite-plugin`. The Vite plugin build regenerates and verifies its dev-mode shims against the runtime bundle; reversing that order can publish shims without newly added runtime exports.
+Build `@omniviewdev/kit` before `@omniviewdev/runtime`: the runtime's declarations and checks import the kit, so its build reads the kit's built types. Build `@omniviewdev/runtime` before `@omniviewdev/vite-plugin`. The Vite plugin compiles the runtime's extension contract in, so the reverse order publishes an older one.
 
 npm trusted publishers must target the calling workflow filename: `release.yaml` for stable releases and `nightly.yaml` for nightlies. Both call `.github/workflows/npm-publish.yml`, but npm validates the caller for reusable workflows. Merge publishing-workflow changes to `main` before pushing the release tag so the tagged commit contains the OIDC configuration.
 
 ## Commits
 
+- Submitting: commit on a branch, then run `node scripts/submit.mjs`. It formats, checks and says what is left, up to the command that opens the pull request.
 - Do not add `Co-Authored-By` or any Claude attribution to commits or PRs.

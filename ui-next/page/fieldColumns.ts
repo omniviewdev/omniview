@@ -1,8 +1,14 @@
-import { fieldColumn, type DataTableColumn, type DataTableLayout, type FieldColumnValue } from '@omniviewdev/kit';
+import {
+  fieldColumn,
+  type DataTableColumn,
+  type DataTableLayout,
+  type FieldColumnValue,
+} from '@omniviewdev/kit';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ListFilterCatalog, ListFilterField } from '@omniviewdev/runtime/ui/pages/v1';
 import { MAX_ID } from './columnLayout';
 import { allowedKeyMode } from './FilterListToolbar';
+import { compareText } from '../shell/core/values';
 
 // The columns a list's keyed fields offer (a `ListFilterField` of kind `keyed`: the keys a row holds, a reader for the value of one key, and the owner's policy for a
 // key). One column for each key the person chooses, named `<field>:<key>` in their layout and drawn from the field's own reader: the owner has said which keys exist
@@ -46,14 +52,19 @@ export type AvailableFieldColumns = {
   readonly more: boolean;
 };
 
-const NOTHING: AvailableFieldColumns = Object.freeze({ columns: Object.freeze([]), partial: false, more: false });
+const NOTHING: AvailableFieldColumns = Object.freeze({
+  columns: Object.freeze([]),
+  partial: false,
+  more: false,
+});
 const EMPTY: readonly never[] = Object.freeze([]);
 const NOT_TAKEN: ReadonlySet<string> = new Set();
 
 /** What a keyed field says of the keys of one row: its names, and whether they are all of them; `null` when the row cannot say. */
 type Projection = { readonly names: Iterable<string>; readonly complete: boolean } | null;
 
-const isKeyed = <TRow>(field: ListFilterField<TRow>): field is KeyedField<TRow> => field.kind === 'keyed';
+const isKeyed = <TRow>(field: ListFilterField<TRow>): field is KeyedField<TRow> =>
+  field.kind === 'keyed';
 
 /** A field's reader is the plugin's code: one that throws, or answers what is not a value, is said once for the field, and its rows read as not known. */
 const said = new WeakSet();
@@ -61,12 +72,19 @@ const said = new WeakSet();
 function report(field: WeakKey, label: string, reason: unknown): void {
   if (!said.has(field)) {
     said.add(field);
-    console.error(`[page] ${label}: its reader failed, so the value of its columns is not available`, reason);
+    console.error(
+      `[page] ${label}: its reader failed, so the value of its columns is not available`,
+      reason,
+    );
   }
 }
 
 /** What a field reads for one key of a row: a value, `true` for presence, `undefined` for absent, `null` for not known (which is what a reader that fails is). */
-function readKey<TRow>(field: KeyedField<TRow>, row: TRow, key: string): string | true | null | undefined {
+function readKey<TRow>(
+  field: KeyedField<TRow>,
+  row: TRow,
+  key: string,
+): string | true | null | undefined {
   let value: unknown;
   try {
     value = field.read(row, key);
@@ -79,7 +97,13 @@ function readKey<TRow>(field: KeyedField<TRow>, row: TRow, key: string): string 
     return value;
   }
 
-  report(field, field.label, new TypeError('A keyed field answered a value that is neither text, presence, absence nor unknown'));
+  report(
+    field,
+    field.label,
+    new TypeError(
+      'A keyed field answered a value that is neither text, presence, absence nor unknown',
+    ),
+  );
   return null;
 }
 
@@ -90,7 +114,12 @@ function build<TRow>(field: KeyedField<TRow>, key: string, mode: KeyMode): DataT
     return mode === 'presence' && typeof value === 'string' ? true : value;
   };
 
-  return fieldColumn<TRow & WeakKey>({ id: fieldColumnId(field.id, key), header: key, read, defaultHidden: true }) as DataTableColumn<TRow>;
+  return fieldColumn<TRow & WeakKey>({
+    id: fieldColumnId(field.id, key),
+    header: key,
+    read,
+    defaultHidden: true,
+  }) as DataTableColumn<TRow>;
 }
 
 // One column for each key of each field, made when first asked for and never again: the table is handed the same object for as long as the field is the owner's same
@@ -116,7 +145,10 @@ function columnFor<TRow>(field: KeyedField<TRow>, key: string): DataTableColumn<
 }
 
 /** The field a column id belongs to, and its key: the field with the LONGEST id that starts it, so that a field id may extend another's and a key may hold a colon. */
-function ownerOf<TRow>(fields: ReadonlyArray<KeyedField<TRow>>, id: string): { readonly field: KeyedField<TRow>; readonly key: string } | undefined {
+function ownerOf<TRow>(
+  fields: ReadonlyArray<KeyedField<TRow>>,
+  id: string,
+): { readonly field: KeyedField<TRow>; readonly key: string } | undefined {
   for (const field of fields) {
     const end = field.id.length;
     if (id.length > end + 1 && id.charCodeAt(end) === 58 && id.startsWith(field.id)) {
@@ -166,7 +198,7 @@ export function namedFieldColumns<TRow>(
 
 /** Natural order, so that `zone-2` comes before `zone-10`, with the code units to settle what the collator calls equal. */
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-const naturally = (a: string, b: string) => collator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
+const naturally = (a: string, b: string) => collator.compare(a, b) || compareText(a, b);
 
 /**
  * The columns the rows could offer: the keys they hold in each keyed field, minus the keys the owner hides, the columns `taken` (the ones the table has) and the keys too long
@@ -216,7 +248,8 @@ export function availableFieldColumns<TRow>(
 
           // A key the table has, and one whose id is longer than a layout keeps (the person's choice of it would be dropped), are not offered.
           const id = fieldColumnId(field.id, name);
-          const mode = id.length > MAX_ID || taken.has(id) ? undefined : allowedKeyMode(field, name);
+          const mode =
+            id.length > MAX_ID || taken.has(id) ? undefined : allowedKeyMode(field, name);
           modes.set(name, mode);
           if (mode !== undefined) {
             offered += 1;
@@ -238,36 +271,60 @@ export function availableFieldColumns<TRow>(
     }
 
     more ||= capped;
-    const keys = [...modes].flatMap(([key, mode]) => (mode === undefined ? [] : [key])).sort(naturally);
+    const keys = [...modes]
+      .flatMap(([key, mode]) => (mode === undefined ? [] : [key]))
+      .sort(naturally);
     for (const key of keys) {
-      columns.push({ id: fieldColumnId(field.id, key), field: field.id, key, group: field.label, presence: modes.get(key) === 'presence' });
+      columns.push({
+        id: fieldColumnId(field.id, key),
+        field: field.id,
+        key,
+        group: field.label,
+        presence: modes.get(key) === 'presence',
+      });
     }
   }
 
   return { columns, partial, more };
 }
 
-function sameMembers<TRow>(a: ReadonlyArray<DataTableColumn<TRow>>, b: ReadonlyArray<DataTableColumn<TRow>>): boolean {
+function sameMembers<TRow>(
+  a: ReadonlyArray<DataTableColumn<TRow>>,
+  b: ReadonlyArray<DataTableColumn<TRow>>,
+): boolean {
   return a.length === b.length && a.every((column, index) => column === b[index]);
 }
 
 /**
- * The columns the table declares: the page's own, the field columns the layout names after them, and the page's commands column (the last declared, fixed, with no word to
- * show and nothing to sort by: the table's own rule for the buttons that end a row) still the last. That is `declared` itself when no field column is named, and `previous`
- * when it holds the same columns, so that what is built from the list (every row in view) is not built again for a layout that makes the same choice.
+ * The columns a table declares with more named after its own, the page's commands column (the last declared, fixed, with no word to show and nothing to sort by: the table's own rule for the buttons that end a row) still the last.
+ * That is `declared` itself when none is named.
  */
-function declare<TRow>(
+export function beforeCommands<TRow>(
   declared: ReadonlyArray<DataTableColumn<TRow>>,
   named: ReadonlyArray<DataTableColumn<TRow>>,
-  previous: ReadonlyArray<DataTableColumn<TRow>> | undefined,
 ): ReadonlyArray<DataTableColumn<TRow>> {
   if (named.length === 0) {
     return declared;
   }
 
   const tail = declared.at(-1);
-  const end = tail?.fit === 'fixed' && tail.hideHeader === true && tail.sortKey === undefined ? declared.length - 1 : declared.length;
-  const next = [...declared.slice(0, end), ...named, ...declared.slice(end)];
+  const end =
+    tail?.fit === 'fixed' && tail.hideHeader === true && tail.sortKey === undefined
+      ? declared.length - 1
+      : declared.length;
+  return [...declared.slice(0, end), ...named, ...declared.slice(end)];
+}
+
+/**
+ * The page's own columns, the field columns the layout names after them and its commands column last ([`beforeCommands`]). `previous` when it holds the same columns, so that what is built from the list (every row in view)
+ * is not built again for a layout that makes the same choice.
+ */
+function declare<TRow>(
+  declared: ReadonlyArray<DataTableColumn<TRow>>,
+  named: ReadonlyArray<DataTableColumn<TRow>>,
+  previous: ReadonlyArray<DataTableColumn<TRow>> | undefined,
+): ReadonlyArray<DataTableColumn<TRow>> {
+  const next = beforeCommands(declared, named);
   return previous !== undefined && sameMembers(previous, next) ? previous : next;
 }
 
@@ -292,8 +349,13 @@ export function useFieldColumns<TRow>(
   rows: readonly TRow[],
 ): FieldColumns<TRow> {
   const order = layout?.order;
-  const [kept, setKept] = useState(() => declare(declared, namedFieldColumns(declared, catalog, order), undefined));
-  const columns = useMemo(() => declare(declared, namedFieldColumns(declared, catalog, order), kept), [declared, catalog, order, kept]);
+  const [kept, setKept] = useState(() =>
+    declare(declared, namedFieldColumns(declared, catalog, order), undefined),
+  );
+  const columns = useMemo(
+    () => declare(declared, namedFieldColumns(declared, catalog, order), kept),
+    [declared, catalog, order, kept],
+  );
   // A new choice replaces what is kept in this render (React's way to derive state from the last render), so that the table never draws a list the layout no longer holds.
   if (columns !== kept) {
     setKept(columns);
@@ -306,6 +368,14 @@ export function useFieldColumns<TRow>(
     liveRows.current = rows;
     liveColumns.current = columns;
   });
-  const available = useCallback(() => availableFieldColumns(catalog, liveRows.current, new Set(liveColumns.current.map((column) => column.id))), [catalog]);
+  const available = useCallback(
+    () =>
+      availableFieldColumns(
+        catalog,
+        liveRows.current,
+        new Set(liveColumns.current.map((column) => column.id)),
+      ),
+    [catalog],
+  );
   return { columns, available };
 }

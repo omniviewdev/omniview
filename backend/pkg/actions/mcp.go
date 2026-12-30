@@ -2,29 +2,32 @@ package actions
 
 import (
 	"context"
-	"strings"
 
+	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // MCPConnectionID is the public argument for the advertised connection.
-const MCPConnectionID = "connection_id"
+const MCPConnectionID = toolcatalog.ConnectionIDArgument
 
 const mcpInputArgument = "input"
 
-// MCPEligible reports whether a descriptor can be offered to a finite MCP caller.
-// It does not authorize execution, and it looks at no id: each lane that names a
-// tool holds its ids to its own rule, so an id that breaks it is not offered.
-func MCPEligible(d *sdkaction.Descriptor) bool {
-	return d != nil && !d.Streaming && d.AgentEligible()
-}
-
 // MCPResourceActionEligible restricts the grouped action tool to resource scopes.
 func MCPResourceActionEligible(d *sdkaction.Descriptor) bool {
-	return MCPEligible(d) && (d.Scope == sdkaction.ScopeInstance || d.Scope == sdkaction.ScopeType)
+	return toolcatalog.EligibleResourceAction(d)
+}
+
+// MCPConnectionActionEligible reports whether a connection or plugin action is offered to a finite MCP caller. Its plugin
+// must have opted in: Presentation.Agent is a pointer to true. Nil is not enough for these two scopes, as it is for a
+// resource action: such actions were written for a window, and an agent must not get one because a field was absent. A
+// stream and an open-ui action are never offered. Like toolcatalog.Eligible it authorizes nothing.
+func MCPConnectionActionEligible(d *sdkaction.Descriptor) bool {
+	return toolcatalog.Eligible(d) && (d.Scope == sdkaction.ScopeConnection || d.Scope == sdkaction.ScopePlugin) &&
+		d.Effect != sdkaction.EffectOpenUI && toolcatalog.OptedIn(d)
 }
 
 func mcpResourceActionRequiresIncarnation(d *sdkaction.Descriptor) bool {
@@ -75,22 +78,26 @@ func ProjectMCPResourceAction(d *sdkaction.Descriptor, typ *resourcev2.ResourceT
 		return absent, false
 	}
 	retained := d.Clone()
-	label := retained.Label
+	label := agentout.Inline(retained.Label, agentout.LabelBytes)
 	separator := ": "
 	if label == "" {
+		// An id that cleaning would change is not said in a title: the catalog entry's action member holds it exactly.
 		label, separator = "action_"+retained.ID, " "
+		if agentout.Inline(label, agentout.LabelBytes) != label {
+			label = "action"
+		}
 	}
 	hints := MCPHintsForDescriptor(&retained)
-	description := "(action " + retained.ID + " on " + target.Type + " through route " + target.Route.Connection + ".)"
-	if text := strings.TrimSpace(retained.Description); text != "" {
-		description = text + " " + description
-	}
-	if hints.Destructive {
-		description += " The provider marks this action destructive: it can disrupt workloads or lose data."
+	// The provider's words, then how to write `input`. The id, the type and the
+	// destructive mark are members of the catalog entry, not text. The host's
+	// sentence is added after the cleaning and on a line of its own, so that no
+	// words of a provider change it, whatever redacts the reply.
+	description := "Values use canonical tagged resource Value encoding."
+	if text := agentout.Description(retained.Description); text != "" {
+		description = text + "\n" + description
 	}
 	return MCPResourceAction{
-		MCPHints: hints, Title: typ.DisplayName + separator + label,
-		Description: description + " Values use canonical tagged resource Value encoding.",
+		MCPHints: hints, Title: agentout.Inline(typ.DisplayName, agentout.LabelBytes) + separator + label, Description: description,
 		InputSchema: mcpResourceActionSchema(&retained, typ, target), Descriptor: &retained,
 	}, true
 }
@@ -120,6 +127,28 @@ func MCPPreflightError(err error) *apperror.AppError {
 	problem := apperror.ForResource(err, "")
 	problem.NotDispatched = true
 	return problem
+}
+
+// DispatchMCPConnectionAction sends an exact, host-observed unary connection or plugin action through the native pipeline,
+// for an agent's call. An action that borrows a connection runs on the route of the borrowed connection: the mark that says
+// so is set here from the pinned descriptor, and the hub refuses a call whose resolved descriptor says otherwise, so the
+// request cannot choose. The token is not made here: the hub mints it after the question for this call, and the plugin's
+// handler never sees it.
+func DispatchMCPConnectionAction(ctx context.Context, dispatcher mcpActionDispatcher, pluginID string, request resourcev2.ActionRequest) (resourcev2.Value, error) {
+	descriptor := request.ExpectedDescriptor
+	if !MCPConnectionActionEligible(descriptor) {
+		err := resourcev2.NewError("UNSUPPORTED", "Action is not available to agents.")
+		return resourcev2.Value{}, MCPPreflightError(err)
+	}
+	request.ExpectedDescriptor = nil
+	if err := resourcev2.ValidateActionDescriptorRequest(request, *descriptor, false); err != nil {
+		return resourcev2.Value{}, MCPPreflightError(err)
+	}
+	request.ExpectedDescriptor = descriptor
+	if borrows(descriptor) {
+		ctx = WithBorrowedRoute(ctx)
+	}
+	return dispatcher.Action(ctx, pluginID, request)
 }
 
 // DispatchMCPResourceAction sends an exact, host-observed unary action through

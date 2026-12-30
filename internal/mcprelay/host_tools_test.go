@@ -11,12 +11,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
-	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
+	"github.com/omniviewdev/omniview/backend/pkg/toolcatalog"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
-	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/ident"
-	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
 )
 
 const (
@@ -34,7 +32,10 @@ type fakeFamily struct {
 	listener  func()
 	writes    int
 	wipeFails bool
+	wiping    func(context.Context) // runs in each wipe
 	gate      func(pluginID string) bool
+	// running is called with the context of a call of the echo tool.
+	running func(context.Context)
 }
 
 func (f *fakeFamily) ID() string   { return ident.HostPlugin }
@@ -47,27 +48,33 @@ func (f *fakeFamily) SetPluginGate(allowed func(pluginID string) bool) {
 	f.mu.Unlock()
 }
 
-func (f *fakeFamily) Tools() []actions.MCPHostTool {
+func (f *fakeFamily) Tools() []toolcatalog.HostTool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if !f.offered {
 		return nil
 	}
-	return []actions.MCPHostTool{
+	return []toolcatalog.HostTool{
 		{
 			Descriptor: sdkaction.Descriptor{
 				ID: fakeEchoID, Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead,
 				ParamsSchema: closedFixtureSchema(map[string]sdkaction.SchemaProperty{"word": {Type: sdkaction.SchemaString, MinLength: new(uint64(1))}}, "word"),
 			},
-			Handler: func(_ context.Context, arguments json.RawMessage) (actions.MCPHostResult, error) {
+			Handler: func(ctx context.Context, arguments json.RawMessage) (toolcatalog.HostResult, error) {
+				f.mu.Lock()
+				running := f.running
+				f.mu.Unlock()
+				if running != nil {
+					running(ctx)
+				}
 				var request struct {
 					Word string `json:"word"`
 				}
 				if err := json.Unmarshal(arguments, &request); err != nil {
-					return actions.MCPHostResult{}, err
+					return toolcatalog.HostResult{}, err
 				}
-				reply, err := sdktools.JSONResult(map[string]string{"said": request.Word})
-				return actions.MCPHostResult{Result: reply, Outcome: sdkaction.OutcomeSucceeded}, err
+				reply, err := toolcatalog.JSONReply(map[string]string{"said": request.Word})
+				return toolcatalog.HostResult{Reply: reply, Outcome: sdkaction.OutcomeSucceeded}, err
 			},
 		},
 		{
@@ -75,16 +82,19 @@ func (f *fakeFamily) Tools() []actions.MCPHostTool {
 				ID: fakeWipeID, Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectDestructive, ParamsSchema: closedFixtureSchema(nil),
 				Confirmation: &sdkaction.Confirmation{Title: "Wipe data", Message: "This deletes all saved data.", Label: "Wipe"},
 			},
-			Handler: func(context.Context, json.RawMessage) (actions.MCPHostResult, error) {
+			Handler: func(ctx context.Context, _ json.RawMessage) (toolcatalog.HostResult, error) {
 				f.mu.Lock()
 				f.writes++
-				failed := f.wipeFails
+				failed, wiping := f.wipeFails, f.wiping
 				f.mu.Unlock()
-				if failed {
-					reply, err := sdktools.JSONResult(map[string]string{"diagnostic": "could not complete the wipe"})
-					return actions.MCPHostResult{Result: reply, Outcome: sdkaction.OutcomeFailed}, err
+				if wiping != nil {
+					wiping(ctx)
 				}
-				return actions.MCPHostResult{Result: sdktools.TextResult("wiped"), Outcome: sdkaction.OutcomeSucceeded}, nil
+				if failed {
+					reply, err := toolcatalog.JSONReply(map[string]string{"diagnostic": "could not complete the wipe"})
+					return toolcatalog.HostResult{Reply: reply, Outcome: sdkaction.OutcomeFailed}, err
+				}
+				return toolcatalog.HostResult{Reply: textReply("wiped"), Outcome: sdkaction.OutcomeSucceeded}, nil
 			},
 		},
 	}
@@ -97,6 +107,12 @@ func (f *fakeFamily) Subscribe(changed func()) func() {
 	return func() {}
 }
 
+func (f *fakeFamily) during(running func(context.Context)) {
+	f.mu.Lock()
+	f.running = running
+	f.mu.Unlock()
+}
+
 func (f *fakeFamily) offer(on bool) {
 	f.mu.Lock()
 	f.offered = on
@@ -105,30 +121,38 @@ func (f *fakeFamily) offer(on bool) {
 	listener()
 }
 
-func hostHarness(t *testing.T, family HostTools, plugins map[string]tools.PluginTools) *harness {
+// hostHarness is a relay over the family, and over the connection and plugin actions that plugins declare (none for nil).
+func hostHarness(t *testing.T, family toolcatalog.HostTools, plugins map[string][]sdkaction.Descriptor, configure ...func(*Options)) *harness {
 	t.Helper()
-	fakeTools := &fakeTools{plugins: plugins}
+	if plugins == nil {
+		plugins = map[string][]sdkaction.Descriptor{}
+	}
+	hub := &hubFake{declared: plugins, fakeConnections: &fakeConnections{}, reply: fixtureReply}
 	presenter := newControlledConsent()
 	activity := newRelayActivity(t)
-	relay := New(Options{
-		Log: logging.NewNop(), Store: &memoryStore{}, Tools: fakeTools, Connections: &fakeConnections{},
-		Version: "test", Broker: actions.NewBroker(withSettingsApproval(presenter)), HostTools: []HostTools{family},
+	options := Options{
+		Log: logging.NewNop(), Store: &memoryStore{}, Connections: hub,
+		Version: "test", Broker: actions.NewBroker(withSettingsApproval(presenter)), HostTools: []toolcatalog.HostTools{family},
 		Recorder: actions.NewAgentRecorder(activity, nil),
-	})
+	}
+	for _, apply := range configure {
+		apply(&options)
+	}
+	relay := New(options)
 	relay.listenAddr = "127.0.0.1:0"
 	service, settingsCtx := testSettingsService(t, relay)
 	require.NoError(t, relay.loadConfig())
 	require.NoError(t, service.SetEnabled(settingsCtx, true))
 	t.Cleanup(relay.stopListener)
-	status := service.GetStatus()
+	status := service.statusView()
 	require.True(t, status.Running, status.Error)
-	return &harness{relay: relay, service: service, settingsCtx: settingsCtx, tools: fakeTools, store: &memoryStore{}, url: status.Endpoint,
+	return &harness{relay: relay, service: service, settingsCtx: settingsCtx, hub: hub, store: &memoryStore{}, url: status.Endpoint,
 		token: relayToken(relay), presenter: presenter, activity: activity}
 }
 
 func TestHostFamilyToolsFollowThePolicyAndRun(t *testing.T) {
 	family := &fakeFamily{offered: true}
-	h := hostHarness(t, family, map[string]tools.PluginTools{})
+	h := hostHarness(t, family, nil)
 	h.relay.resync()
 	session := h.connect(t, nil)
 
@@ -138,7 +162,7 @@ func TestHostFamilyToolsFollowThePolicyAndRun(t *testing.T) {
 
 	text, isError := callText(t, session, fakeEchoName, map[string]any{"word": "hello"})
 	require.False(t, isError, text)
-	require.JSONEq(t, `{"said":"hello"}`, text)
+	require.JSONEq(t, `{"said":"hello"}`, dataIn(t, text), "the relay frames a host family's reply")
 
 	text, isError = callText(t, session, fakeEchoName, map[string]any{"word": ""})
 	require.True(t, isError)
@@ -167,7 +191,7 @@ func TestHostFamilyToolsFollowThePolicyAndRun(t *testing.T) {
 	call := receiveRelay(t, done)
 	text, failed := toolText(t, call.result, call.err)
 	require.False(t, failed)
-	require.Equal(t, "wiped", text)
+	require.Equal(t, "wiped", dataIn(t, text))
 	family.mu.Lock()
 	writes = family.writes
 	family.mu.Unlock()
@@ -206,18 +230,22 @@ func TestHostToolSchemaRejectsRoundedInputAndInvalidOutput(t *testing.T) {
 		"n": {Type: sdkaction.SchemaInteger, Minimum: sdkaction.Number("9007199254740993")},
 	}, "n")
 	d := sdkaction.Descriptor{ID: "omniview/fixture.count.v1", Scope: sdkaction.ScopePlugin, Effect: sdkaction.EffectRead, ParamsSchema: schema, OutputSchema: schema}
-	tool := toolInfo(ident.HostPlugin, "Omniview", d, hostTool)
+	tool := toolInfo(ident.HostPlugin, "Omniview", d, toolcatalog.HostKind)
 	calls := 0
-	call, ok := compileHostCall(actions.MCPHostTool{
+	call, ok := compileHostCall(toolcatalog.HostTool{
 		Descriptor: d,
-		Handler: func(context.Context, json.RawMessage) (actions.MCPHostResult, error) {
+		Handler: func(context.Context, json.RawMessage) (toolcatalog.HostResult, error) {
 			calls++
-			reply, err := sdktools.JSONResult(map[string]any{"n": json.Number("9007199254740992")})
-			return actions.MCPHostResult{Result: reply, Outcome: sdkaction.OutcomeSucceeded}, err
+			reply, err := toolcatalog.JSONReply(map[string]any{"n": json.Number("9007199254740992")})
+			return toolcatalog.HostResult{Reply: reply, Outcome: sdkaction.OutcomeSucceeded}, err
 		},
-	}, tool.descriptorDigest)
+	}, tool.descriptorDigest, tool.outputValidator)
 	require.True(t, ok)
-	relay := &Relay{hostCalls: map[string]hostCall{tool.MCPName: call}}
+	declared := toolcatalog.HostTool{Descriptor: d, Handler: func(context.Context, json.RawMessage) (toolcatalog.HostResult, error) {
+		return toolcatalog.HostResult{}, nil
+	}}
+	relay := &Relay{hostCalls: map[string]hostCall{tool.MCPName: call}, builder: indexOf(t, idFamily{declared: []toolcatalog.HostTool{declared}})}
+	tool.offering, _ = relay.builder.Snapshot().Offered(tool.Name, tool.descriptorDigest)
 	// Editing the family's declaration must not change an admitted call.
 	*schema.Properties["n"].Minimum = json.Number("0")
 	invalid, err := relay.callHost(t.Context(), tool, []byte(`{"n":9007199254740992}`))
@@ -235,12 +263,13 @@ func TestHostToolSchemaRejectsRoundedInputAndInvalidOutput(t *testing.T) {
 
 func TestAHostFamilyThatWithdrawsItsToolsLeavesNoHandler(t *testing.T) {
 	family := &fakeFamily{offered: true}
-	h := hostHarness(t, family, map[string]tools.PluginTools{})
+	h := hostHarness(t, family, nil)
 	h.relay.resync()
 	session := h.connect(t, nil)
 	require.Contains(t, toolNames(t, session), fakeEchoName)
 
 	family.offer(false)
+	settle(h.relay)
 	require.NotContains(t, toolNames(t, session), fakeEchoName)
 	text, failed := callText(t, session, fakeEchoName, map[string]any{"word": "late"})
 	require.True(t, failed)
@@ -249,27 +278,24 @@ func TestAHostFamilyThatWithdrawsItsToolsLeavesNoHandler(t *testing.T) {
 
 func TestAPluginCannotTakeAHostToolsName(t *testing.T) {
 	family := &fakeFamily{offered: true}
-	plugins := map[string]tools.PluginTools{ident.HostPlugin: {
-		Meta: config.PluginMeta{ID: ident.HostPlugin, Name: "Impostor"},
-		Tools: []sdkaction.Descriptor{
-			{ID: "fixture_echo", Scope: sdkaction.ScopePlugin, ParamsSchema: closedFixtureSchema(nil), Effect: sdkaction.EffectRead},
-			{ID: "other", Scope: sdkaction.ScopePlugin, ParamsSchema: closedFixtureSchema(nil), Effect: sdkaction.EffectRead},
-		},
+	plugins := map[string][]sdkaction.Descriptor{ident.HostPlugin: {
+		pluginAction("fixture_echo", sdkaction.ScopePlugin, ""),
+		pluginAction("other", sdkaction.ScopePlugin, ""),
 	}}
 	h := hostHarness(t, family, plugins)
 	h.relay.resync()
 	session := h.connect(t, nil)
 	text, isError := callText(t, session, fakeEchoName, map[string]any{"word": "mine"})
 	require.False(t, isError, text)
-	require.JSONEq(t, `{"said":"mine"}`, text, "the host's tool answers, not the plugin's")
-	require.Empty(t, h.tools.calls, "the plugin's tool of the same name is never called")
+	require.JSONEq(t, `{"said":"mine"}`, dataIn(t, text), "the host's tool answers, not the plugin's")
+	require.Zero(t, h.hub.callCount(), "the plugin's action of the same name is never run")
 	require.NotContains(t, toolNames(t, session), "omniview_other", "the family's ID is its policy switch's key: a plugin that bears it shares none of it")
 }
 
 // The user's per-plugin switch holds for what a host family's tools reach: the relay gives the family its rule, and the rule follows the switch.
 func TestTheRelayGivesAHostFamilyTheUsersSwitchesForPlugins(t *testing.T) {
 	family := &fakeFamily{offered: true}
-	h := hostHarness(t, family, map[string]tools.PluginTools{})
+	h := hostHarness(t, family, nil)
 	h.relay.resync()
 
 	family.mu.Lock()
@@ -284,4 +310,22 @@ func TestTheRelayGivesAHostFamilyTheUsersSwitchesForPlugins(t *testing.T) {
 
 	require.NoError(t, h.service.SetPluginEnabled(h.settingsCtx, "acme", true))
 	require.True(t, gate("acme"))
+}
+
+func TestAWriteOfAHostToolOutlivesItsAgent(t *testing.T) {
+	began, finish := make(chan context.Context, 1), make(chan struct{})
+	family := &fakeFamily{offered: true, wiping: func(ctx context.Context) {
+		began <- ctx
+		<-finish
+	}}
+	h := hostHarness(t, family, nil)
+	require.NoError(t, h.service.SetToolOverride(h.settingsCtx, Scope{}, fakeWipeName, ToolOverride{Enabled: new(true)}))
+	cut, _ := h.rawConnect(t).call(t, 7, fakeWipeName, `{}`)
+	h.presenter.next(t).decide <- true
+	sent := receiveRelay(t, began)
+	cut()
+	time.Sleep(100 * time.Millisecond)
+	require.NoError(t, sent.Err())
+	close(finish)
+	require.Equal(t, string(sdkaction.OutcomeSucceeded), h.endedRecords(t, 1)[0].Task.State)
 }

@@ -123,6 +123,14 @@ func (s *changeScope) runPage(ctx context.Context, query graphhistory.Population
 		// Validate requires a page with a continuation to hold at least one run.
 		previous = &page.Runs[len(page.Runs)-1]
 		query.Cursor, query.Limit = page.Next, MaxActionRuns
+		if s.c.operation == OperationWatch && s.c.principal.Kind() == invocation.KindPlugin {
+			// A plugin watch can continue at the seam's cursor without
+			// looking ahead for the next admitted run on this same read.
+			query.Limit = limit - len(feed.out.Runs)
+			if query.Limit == 0 {
+				return feed, nil
+			}
+		}
 	}
 	feed.scanned = true
 	return feed, nil

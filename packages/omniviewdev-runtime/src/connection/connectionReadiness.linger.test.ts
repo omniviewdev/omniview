@@ -24,16 +24,29 @@ vi.mock('@wailsio/runtime', async (importOriginal) => {
     },
   };
 });
-vi.mock('../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper', () => ({
-  CheckConnection: transport.check,
-  StartConnection: transport.start,
-  StopConnection: transport.stop,
-}));
+vi.mock(
+  '../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper',
+  () => ({
+    CheckConnection: transport.check,
+    StartConnection: transport.start,
+    StopConnection: transport.stop,
+  }),
+);
 
 import { useConnectionReadiness } from '../hooks/connection/useConnectionReadiness';
-import { READINESS_FRESH_MS, READINESS_LINGER_MS, getConnectionReadinessGeneration, resetConnectionReadinessForTests } from './connectionReadiness';
+import {
+  READINESS_FRESH_MS,
+  READINESS_LINGER_MS,
+  getConnectionReadinessGeneration,
+  resetConnectionReadinessForTests,
+} from './connectionReadiness';
 
-const status = (value: string) => ({ status: value, connection: { id: 'cluster', name: 'Cluster' }, error: '', details: '' });
+const status = (value: string) => ({
+  status: value,
+  connection: { id: 'cluster', name: 'Cluster' },
+  error: '',
+  details: '',
+});
 const options = { pluginID: 'kubernetes', connectionID: 'cluster' };
 const generation = () => getConnectionReadinessGeneration(options.pluginID, options.connectionID);
 const listening = () => [...transport.listeners.values()].some((listeners) => listeners.size > 0);
@@ -87,7 +100,9 @@ describe('a connection that nobody observes for a moment', () => {
     expect(transport.check).toHaveBeenCalledTimes(1);
     fresh.unmount();
     // Once what the event said is older than READINESS_FRESH_MS, a return checks it, showing what it showed until the answer.
-    act(() => { vi.advanceTimersByTime(READINESS_FRESH_MS); });
+    act(() => {
+      vi.advanceTimersByTime(READINESS_FRESH_MS);
+    });
     const check = Promise.withResolvers<unknown>();
     transport.check.mockReturnValue(check.promise);
     const { result, phases } = mountPage();
@@ -99,12 +114,41 @@ describe('a connection that nobody observes for a moment', () => {
     expect([...fresh.phases, ...phases]).not.toContain('checking');
   });
 
+  it.each([
+    [
+      'plugin/state_change',
+      {
+        to: 'Failed',
+        reason:
+          'force: shutdown resource: rpc error: code = Unavailable desc = resource transport failed',
+      },
+    ],
+    [
+      'plugin/crash',
+      { error: 'rpc error: code = Unavailable desc = transport: error while dialing' },
+    ],
+    ['plugin/crash_recovery_failed', { error: 'fork/exec /tmp/plugin: no such file or directory' }],
+  ])(
+    'says why a plugin is gone in words of its own, never with what the host logged: %s',
+    async (name, said) => {
+      await leftConnected();
+      emit(name, { pluginID: options.pluginID, ...said });
+      const gone = mountPage();
+      expect(gone.result.current.phase).toBe('error');
+      expect(gone.result.current.message).not.toMatch(/rpc error|force:|fork\/exec/);
+      expect(gone.result.current.message).toMatch(/plugin/i);
+    },
+  );
+
   it('hears a plugin crash and its recovery while it lingers', async () => {
     const kept = await leftConnected();
     emit('plugin/crash', { pluginID: options.pluginID, error: 'The plugin stopped.' });
     expect(generation()).not.toBe(kept);
     const crashed = mountPage();
-    expect(crashed.result.current).toMatchObject({ phase: 'error', message: 'The plugin stopped.' });
+    expect(crashed.result.current).toMatchObject({
+      phase: 'error',
+      message: 'The plugin stopped unexpectedly.',
+    });
     // Nothing is asked of a plugin that is down.
     await act(async () => {});
     expect(transport.check).toHaveBeenCalledTimes(1);
@@ -121,7 +165,9 @@ describe('a connection that nobody observes for a moment', () => {
 
   it('moves the generation when the check of a return finds the connection lost while nobody watched', async () => {
     const kept = await leftConnected();
-    act(() => { vi.advanceTimersByTime(READINESS_FRESH_MS); });
+    act(() => {
+      vi.advanceTimersByTime(READINESS_FRESH_MS);
+    });
     transport.check.mockResolvedValue(status('DISCONNECTED'));
     const { result, phases } = mountPage();
     expect(phases[0]).toBe('connected');
@@ -167,7 +213,72 @@ describe('resetConnectionReadinessForTests', () => {
     const page = renderHook(() => useConnectionReadiness(options));
     await waitFor(() => expect(page.result.current.phase).toBe('connected'));
     page.unmount();
-    act(() => { vi.advanceTimersByTime(READINESS_LINGER_MS); });
+    act(() => {
+      vi.advanceTimersByTime(READINESS_LINGER_MS);
+    });
     expect(listening()).toBe(false);
+  });
+});
+
+describe('a connection that holds an error', () => {
+  it('reads once more at the sync of its plugin, and shows what the host then says', async () => {
+    transport.check.mockResolvedValueOnce(status('FAILED'));
+    const { result, phases } = mountPage();
+    await waitFor(() => expect(result.current.phase).toBe('error'));
+    phases.length = 0;
+
+    // A start that joined the connection's client tells no status: the list is all that is told.
+    emit('kubernetes/connection/sync', []);
+    await waitFor(() => expect(result.current.phase).toBe('connected'));
+    expect(phases).not.toContain('checking');
+    expect(transport.check).toHaveBeenCalledTimes(2);
+
+    // A connection that holds no error reads nothing at a sync.
+    emit('kubernetes/connection/sync', []);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(transport.check).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('a held error and the words of a start that fails', () => {
+  // A page connects when it is told "disconnected", and a start that fails tells the list again: any answer but CONNECTED
+  // that the error took would go round for ever, with a login program each time.
+  it('keeps the error and its reason when the check answers anything else, and checks at most once in 5 s', async () => {
+    transport.check
+      .mockResolvedValueOnce({ ...status('FAILED'), error: 'The login failed.' })
+      .mockResolvedValue(status('DISCONNECTED'));
+    const { result, phases } = mountPage();
+    await waitFor(() => expect(result.current.phase).toBe('error'));
+    phases.length = 0;
+    const told = async () => {
+      emit('kubernetes/connection/sync', []);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+    };
+
+    await told();
+    expect(transport.check).toHaveBeenCalledTimes(2);
+    expect(result.current).toMatchObject({ phase: 'error', message: 'The login failed.' });
+
+    transport.check.mockRejectedValueOnce(new Error('no answer'));
+    await told();
+    await told();
+    expect(transport.check).toHaveBeenCalledTimes(2);
+
+    // What was told meanwhile is read once, at the end of the 5 s, and no more without a further word.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5_000);
+    });
+    expect(transport.check).toHaveBeenCalledTimes(3);
+    expect(result.current).toMatchObject({ phase: 'error', message: 'The login failed.' });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(transport.check).toHaveBeenCalledTimes(3);
+    expect(phases.filter((phase) => phase !== 'error')).toEqual([]);
+    expect(transport.start).not.toHaveBeenCalled();
   });
 });

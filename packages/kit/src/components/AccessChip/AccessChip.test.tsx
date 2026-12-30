@@ -21,16 +21,18 @@ describe('AccessChip', () => {
   });
 
   it('draws the lock for read access alone, so a read-only mount is never colour or letters alone', () => {
-    const drawn = Object.fromEntries(MODES.map(([mode]) => {
-      const { container, unmount } = render(<AccessChip mode={mode} />);
-      const lock = container.querySelector('svg') !== null;
-      unmount();
-      return [mode, lock];
-    }));
+    const drawn = Object.fromEntries(
+      MODES.map(([mode]) => {
+        const { container, unmount } = render(<AccessChip mode={mode} />);
+        const lock = container.querySelector('svg') !== null;
+        unmount();
+        return [mode, lock];
+      }),
+    );
     expect(drawn).toEqual({ 'read-only': true, 'write-only': false, 'read-write': false });
   });
 
-  it('is the small chip with the control edge and no tone of a state', () => {
+  it('is the small chip with the neutral edge and no tone of a state', () => {
     const { container } = render(<AccessChip mode="read-write" />);
     const chip = container.querySelector('[data-ov-shape="static"]');
     expect(chip?.getAttribute('data-ov-size')).toBe('small');

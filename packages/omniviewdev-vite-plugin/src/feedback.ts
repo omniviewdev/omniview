@@ -1,7 +1,14 @@
 import { execFile, execFileSync } from 'node:child_process';
 import {
-  closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync,
-  statSync, watch,
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readSync,
+  realpathSync,
+  statSync,
+  watch,
 } from 'node:fs';
 import type { BigIntStats, FSWatcher } from 'node:fs';
 import type { EventEmitter } from 'node:events';
@@ -18,10 +25,7 @@ type FeedbackContext = {
   generation: string;
   workspaceRoot: string;
   file: string;
-  authority?: {
-    executable: string;
-    identity: { volume: string; fileID: string };
-  };
+  authority?: { executable: string; identity: { volume: string; fileID: string } };
 };
 
 type ObservedStatus = {
@@ -33,9 +37,7 @@ type ObservedStatus = {
   failedStage?: string;
 };
 
-type FeedbackChannel = {
-  send(payload: unknown, data?: unknown): void;
-};
+type FeedbackChannel = { send(payload: unknown, data?: unknown): void };
 
 // The common server surface deliberately avoids tying the host's Vite 8
 // configuration to the plugin package's Vite 5 Plugin/ViteDevServer types.
@@ -44,7 +46,9 @@ type ManagedFeedbackServer = {
   httpServer: EventEmitter | null;
   ws: FeedbackChannel & { readonly clients: { readonly size: number } };
   middlewares: {
-    use(handler: (request: IncomingMessage, response: ServerResponse, next: () => void) => void): unknown;
+    use(
+      handler: (request: IncomingMessage, response: ServerResponse, next: () => void) => void,
+    ): unknown;
   };
   environments?: Record<string, { hot: FeedbackChannel }>;
   close(): Promise<void>;
@@ -62,38 +66,68 @@ function feedbackContext(raw: string): FeedbackContext {
   }
 
   const context = value as Record<string, unknown>;
-  if (context.schemaVersion !== 1
-    || typeof context.workspaceID !== 'string'
-    || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(context.workspaceID)
-    || typeof context.generation !== 'string' || !context.generation || context.generation.includes('\0')
-    || typeof context.workspaceRoot !== 'string' || !path.isAbsolute(context.workspaceRoot)
-    || context.workspaceRoot.includes('\0') || path.parse(context.workspaceRoot).root === context.workspaceRoot
-    || typeof context.file !== 'string' || !path.isAbsolute(context.file)
-    || context.file.includes('\0') || path.resolve(context.file) !== context.file) {
-    throw new Error('Managed Vite feedback requires versioned, explicit workspace and file ownership');
+  if (
+    context.schemaVersion !== 1 ||
+    typeof context.workspaceID !== 'string' ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(context.workspaceID) ||
+    typeof context.generation !== 'string' ||
+    !context.generation ||
+    context.generation.includes('\0') ||
+    typeof context.workspaceRoot !== 'string' ||
+    !path.isAbsolute(context.workspaceRoot) ||
+    context.workspaceRoot.includes('\0') ||
+    path.parse(context.workspaceRoot).root === context.workspaceRoot ||
+    typeof context.file !== 'string' ||
+    !path.isAbsolute(context.file) ||
+    context.file.includes('\0') ||
+    path.resolve(context.file) !== context.file
+  ) {
+    throw new Error(
+      'Managed Vite feedback requires versioned, explicit workspace and file ownership',
+    );
   }
 
-  if (realpathSync(context.workspaceRoot) !== context.workspaceRoot || !statSync(context.workspaceRoot).isDirectory()) {
+  if (
+    realpathSync(context.workspaceRoot) !== context.workspaceRoot ||
+    !statSync(context.workspaceRoot).isDirectory()
+  ) {
     throw new Error('Managed Vite feedback workspace must be an existing canonical directory');
   }
 
   let authority: FeedbackContext['authority'];
   if (context.authority !== undefined) {
-    if (!context.authority || typeof context.authority !== 'object' || Array.isArray(context.authority)) {
+    if (
+      !context.authority ||
+      typeof context.authority !== 'object' ||
+      Array.isArray(context.authority)
+    ) {
       throw new Error('Managed Vite feedback authority must be explicit supervisor ownership');
     }
 
     const value = context.authority as Record<string, unknown>;
-    if (typeof value.executable !== 'string' || !path.isAbsolute(value.executable)
-      || value.executable.includes('\0') || path.resolve(value.executable) !== value.executable
-      || realpathSync(value.executable) !== value.executable || !lstatSync(value.executable).isFile()
-      || !value.identity || typeof value.identity !== 'object' || Array.isArray(value.identity)) {
-      throw new Error('Managed Vite feedback authority requires its exact canonical supervisor executable');
+    if (
+      typeof value.executable !== 'string' ||
+      !path.isAbsolute(value.executable) ||
+      value.executable.includes('\0') ||
+      path.resolve(value.executable) !== value.executable ||
+      realpathSync(value.executable) !== value.executable ||
+      !lstatSync(value.executable).isFile() ||
+      !value.identity ||
+      typeof value.identity !== 'object' ||
+      Array.isArray(value.identity)
+    ) {
+      throw new Error(
+        'Managed Vite feedback authority requires its exact canonical supervisor executable',
+      );
     }
 
     const identity = value.identity as Record<string, unknown>;
-    if (typeof identity.volume !== 'string' || !/^[0-9]+$/.test(identity.volume)
-      || typeof identity.fileID !== 'string' || !/^[0-9a-f]{32}$/.test(identity.fileID)) {
+    if (
+      typeof identity.volume !== 'string' ||
+      !/^[0-9]+$/.test(identity.volume) ||
+      typeof identity.fileID !== 'string' ||
+      !/^[0-9a-f]{32}$/.test(identity.fileID)
+    ) {
       throw new Error('Managed Vite feedback authority requires the full stable file identity');
     }
 
@@ -115,41 +149,59 @@ function feedbackContext(raw: string): FeedbackContext {
 
 /** Windows delegates SID/DACL and full file-ID checks to the same owned CLI. */
 export function readViteFeedbackAuthority(raw: string): boolean {
+  return readSupervisorHold(raw) !== false;
+}
+
+// Unknown authority blocks navigation but cannot authorize preparation.
+type Hold = boolean | undefined;
+
+function readSupervisorHold(raw: string): Hold {
   try {
     const context = feedbackContext(raw);
     if (!context.authority) {
-      return true;
+      return undefined;
     }
 
-    const output = execFileSync(context.authority.executable, ['vite-feedback-read', '--context', raw], {
-      encoding: 'utf8',
-      shell: false,
-      windowsHide: true,
-      timeout: 2000,
-      maxBuffer: 1024,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    const output = execFileSync(
+      context.authority.executable,
+      ['vite-feedback-read', '--context', raw],
+      {
+        encoding: 'utf8',
+        shell: false,
+        windowsHide: true,
+        timeout: 2000,
+        maxBuffer: 1024,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
     const result: unknown = JSON.parse(output);
-    if (!result || typeof result !== 'object' || Array.isArray(result)
-      || Object.keys(result).length !== 1) {
-      return true;
+    if (
+      !result ||
+      typeof result !== 'object' ||
+      Array.isArray(result) ||
+      Object.keys(result).length !== 1 ||
+      !('held' in result) ||
+      typeof result.held !== 'boolean'
+    ) {
+      return undefined;
     }
 
-    return (result as Record<string, unknown>).held !== false;
+    return result.held;
   } catch {
-    return true;
+    return undefined;
   }
 }
 
-type FeedbackAuthorityReader = {
-  initiallyHeld: boolean;
-  readHeld(): boolean;
-};
+type FeedbackAuthorityReader = { initiallyHeld: Hold; readHeld(): Hold };
 
 function privateFeedbackFile(stat: BigIntStats): boolean {
   const owner = process.getuid?.();
-  return stat.isFile() && owner !== undefined && stat.uid === BigInt(owner)
-    && (stat.mode & 0o777n) === 0o600n;
+  return (
+    stat.isFile() &&
+    owner !== undefined &&
+    stat.uid === BigInt(owner) &&
+    (stat.mode & 0o777n) === 0o600n
+  );
 }
 
 /** Retain the selected Unix inode; no subsequent read may adopt a replacement. */
@@ -157,15 +209,18 @@ function retainUnixFeedbackAuthority(context: FeedbackContext): FeedbackAuthorit
   const bytes = Buffer.alloc(maximumStateBytes + 1);
   let identity: BigIntStats | undefined;
 
-  function readHeld(captureIdentity = false): boolean {
+  function readHeld(captureIdentity = false): Hold {
     // Identity is captured only by the initial read below, even if it fails.
     let descriptor: number | undefined;
     try {
       // O_NONBLOCK also prevents an untrusted FIFO replacement from hanging Vite.
-      descriptor = openSync(context.file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      descriptor = openSync(
+        context.file,
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      );
       const stat = fstatSync(descriptor, { bigint: true });
       if (!privateFeedbackFile(stat) || realpathSync(context.file) !== context.file) {
-        return true;
+        return undefined;
       }
 
       if (captureIdentity) {
@@ -173,34 +228,49 @@ function retainUnixFeedbackAuthority(context: FeedbackContext): FeedbackAuthorit
       }
 
       if (stat.dev !== identity?.dev || stat.ino !== identity.ino) {
-        return true;
+        return undefined;
       }
 
       const linked = lstatSync(context.file, { bigint: true });
-      if (!privateFeedbackFile(linked) || linked.dev !== identity.dev || linked.ino !== identity.ino
-        || stat.size < 1n || stat.size > maximumStateSize) {
-        return true;
+      if (
+        !privateFeedbackFile(linked) ||
+        linked.dev !== identity.dev ||
+        linked.ino !== identity.ino ||
+        stat.size < 1n ||
+        stat.size > maximumStateSize
+      ) {
+        return undefined;
       }
 
       const length = readSync(descriptor, bytes, 0, bytes.length, 0);
       if (BigInt(length) !== stat.size) {
-        return true;
+        return undefined;
       }
 
       const state: unknown = JSON.parse(bytes.toString('utf8', 0, length));
       if (!state || typeof state !== 'object' || Array.isArray(state)) {
-        return true;
+        return undefined;
       }
 
       const value = state as Record<string, unknown>;
       const after = lstatSync(context.file, { bigint: true });
-      return !privateFeedbackFile(after) || after.dev !== identity.dev || after.ino !== identity.ino
-        || value.schemaVersion !== context.schemaVersion || value.workspaceID !== context.workspaceID
-        || value.generation !== context.generation || value.workspaceRoot !== context.workspaceRoot
-        || typeof value.held !== 'boolean' || value.held;
+      if (
+        !privateFeedbackFile(after) ||
+        after.dev !== identity.dev ||
+        after.ino !== identity.ino ||
+        value.schemaVersion !== context.schemaVersion ||
+        value.workspaceID !== context.workspaceID ||
+        value.generation !== context.generation ||
+        value.workspaceRoot !== context.workspaceRoot ||
+        typeof value.held !== 'boolean'
+      ) {
+        return undefined;
+      }
+
+      return value.held;
     } catch {
       // A partial durable publication, missing path, or foreign file never releases.
-      return true;
+      return undefined;
     } finally {
       if (descriptor !== undefined) {
         closeSync(descriptor);
@@ -216,14 +286,26 @@ function feedbackAuthorityReader(context: FeedbackContext, raw: string): Feedbac
     return retainUnixFeedbackAuthority(context);
   }
 
-  return {
-    initiallyHeld: readViteFeedbackAuthority(raw),
-    readHeld: () => readViteFeedbackAuthority(raw),
-  };
+  return { initiallyHeld: readSupervisorHold(raw), readHeld: () => readSupervisorHold(raw) };
 }
 
+type FeedbackHooks = {
+  /** A fresh, explicit hold only. Checking this never releases consumers. */
+  onReady?(isHeld: () => boolean): void;
+  /** Reset pending work on a new hold or loss of trusted authority. */
+  onHold(): void;
+  /** Includes the navigation that first observes release, before onRelease. */
+  onNavigation?(payload: unknown): void;
+  /** Return true only after publishing a replacement for the full reload. */
+  onRelease(): boolean;
+};
+
 /** Attach only to the explicitly selected child; ordinary Vite is unchanged. */
-export function attachManagedViteFeedback(server: ManagedFeedbackServer, raw = process.env.OMNIVIEW_VITE_FEEDBACK): void {
+export function attachManagedViteFeedback(
+  server: ManagedFeedbackServer,
+  raw = process.env.OMNIVIEW_VITE_FEEDBACK,
+  hooks?: FeedbackHooks,
+): void {
   if (raw === undefined) {
     return;
   }
@@ -235,8 +317,11 @@ export function attachManagedViteFeedback(server: ManagedFeedbackServer, raw = p
 
   const httpServer = server.httpServer;
   const hmr = typeof server.config.server.hmr === 'object' ? server.config.server.hmr : undefined;
-  if (!httpServer || Boolean(hmr?.server && hmr.server !== httpServer)
-    || Boolean(hmr?.port && hmr.port !== server.config.server.port)) {
+  if (
+    !httpServer ||
+    Boolean(hmr?.server && hmr.server !== httpServer) ||
+    Boolean(hmr?.port && hmr.port !== server.config.server.port)
+  ) {
     throw new Error('Managed Vite feedback requires HMR on its owned HTTP listener');
   }
 
@@ -248,12 +333,23 @@ export function attachManagedViteFeedback(server: ManagedFeedbackServer, raw = p
       return Promise.resolve(null);
     }
 
-    observing ??= execFileAsync(context.authority.executable, [
-      'workspace', 'inspect', '--workspace', context.workspaceRoot, '--json',
-    ], { encoding: 'utf8', shell: false, windowsHide: true, timeout: 30000, maxBuffer: 2 * 1024 * 1024 })
+    observing ??= execFileAsync(
+      context.authority.executable,
+      ['workspace', 'inspect', '--workspace', context.workspaceRoot, '--json'],
+      {
+        encoding: 'utf8',
+        shell: false,
+        windowsHide: true,
+        timeout: 30000,
+        maxBuffer: 2 * 1024 * 1024,
+      },
+    )
       .then(({ stdout }) => {
         const value: ObservedStatus | null = JSON.parse(stdout);
-        if (value?.generation !== context.generation || value?.manifest?.workspaceID !== context.workspaceID) {
+        if (
+          value?.generation !== context.generation ||
+          value?.manifest?.workspaceID !== context.workspaceID
+        ) {
           throw new Error('Observed development status identity changed');
         }
 
@@ -261,7 +357,7 @@ export function attachManagedViteFeedback(server: ManagedFeedbackServer, raw = p
       })
       .catch(() => null)
       .finally(() => {
-        observing = undefined; 
+        observing = undefined;
       });
     return observing;
   };
@@ -273,8 +369,16 @@ export function attachManagedViteFeedback(server: ManagedFeedbackServer, raw = p
   let held = authority.initiallyHeld;
   const pendingPings = new Set<ServerResponse>();
 
-  function readHeld(): boolean {
-    return closed || watchFailed || authority.readHeld();
+  // Record a hold even if preparation beats the watcher. Keep a pending
+  // release latched until the publication path checks authority twice.
+  function observeHold(): Hold {
+    const current = closed || watchFailed ? undefined : authority.readHeld();
+    if (current !== false && current !== held) {
+      held = current;
+      hooks?.onHold();
+    }
+
+    return current;
   }
 
   const originalWebSocketSend = server.ws.send;
@@ -289,8 +393,7 @@ export function attachManagedViteFeedback(server: ManagedFeedbackServer, raw = p
 
   function releasePendingHTTPPings(): 'held' | 'released' {
     for (const response of pendingPings) {
-      held = readHeld();
-      if (held) {
+      if (observeHold() !== false) {
         return 'held';
       }
 
@@ -301,24 +404,29 @@ export function attachManagedViteFeedback(server: ManagedFeedbackServer, raw = p
     return 'released';
   }
 
-  function refreshReadinessAndReleaseConsumers(): 'held' | 'released' | 'ready' {
-    const previouslyHeld = held;
-    held = readHeld();
-    if (held) {
-      return 'held';
-    }
-
-    if (!previouslyHeld) {
+  function refreshReadinessAndReleaseConsumers(
+    navigation?: unknown,
+  ): 'held' | 'released' | 'ready' {
+    const current = observeHold();
+    if (held === false) {
       return 'ready';
     }
 
+    if (navigation !== undefined) {
+      hooks?.onNavigation?.(navigation);
+    }
+
     // Check again at publication, including when a watcher noticed the release.
-    held = readHeld();
-    if (held) {
+    if (current !== false || observeHold() !== false) {
       return 'held';
     }
 
-    reloadConnectedConsumers();
+    const explicitHold = held === true;
+    held = false;
+    if (!explicitHold || hooks?.onRelease() !== true) {
+      reloadConnectedConsumers();
+    }
+
     return releasePendingHTTPPings();
   }
 
@@ -333,10 +441,18 @@ export function attachManagedViteFeedback(server: ManagedFeedbackServer, raw = p
   for (const channel of channels) {
     const original = channel.send;
     channel.send = function (payload, data) {
-      if (payload && typeof payload === 'object' && 'type' in payload
-        && typeof payload.type === 'string' && navigationTypes[payload.type]) {
-        // A release replaces queued/partial feedback with one complete reload.
-        if (refreshReadinessAndReleaseConsumers() !== 'ready' || server.ws.clients.size === 0) {
+      if (
+        payload &&
+        typeof payload === 'object' &&
+        'type' in payload &&
+        typeof payload.type === 'string' &&
+        navigationTypes[payload.type]
+      ) {
+        // A release replaces queued/partial feedback with one publication.
+        if (
+          refreshReadinessAndReleaseConsumers(payload) !== 'ready' ||
+          server.ws.clients.size === 0
+        ) {
           return;
         }
       }
@@ -349,18 +465,28 @@ export function attachManagedViteFeedback(server: ManagedFeedbackServer, raw = p
     if (request.url === '/__omniview_development_status') {
       let fd: number | undefined;
       try {
-        fd = openSync(path.join(context.workspaceRoot, '.local', 'launch-status.json'), constants.O_RDONLY | constants.O_NOFOLLOW);
+        fd = openSync(
+          path.join(context.workspaceRoot, '.local', 'launch-status.json'),
+          constants.O_RDONLY | constants.O_NOFOLLOW,
+        );
         const stat = fstatSync(fd);
-        if (!stat.isFile() || stat.size > 1024 * 1024
-          || process.platform !== 'win32' && ((stat.mode & 0o077) !== 0
-            || typeof process.getuid === 'function' && stat.uid !== process.getuid())) {
+        if (
+          !stat.isFile() ||
+          stat.size > 1024 * 1024 ||
+          (process.platform !== 'win32' &&
+            ((stat.mode & 0o077) !== 0 ||
+              (typeof process.getuid === 'function' && stat.uid !== process.getuid())))
+        ) {
           throw new Error('Development status ownership changed');
         }
 
         const bytes = Buffer.alloc(stat.size);
         readSync(fd, bytes, 0, bytes.length, 0);
         const status = JSON.parse(bytes.toString('utf8'));
-        if (status.generation !== context.generation || status.manifest?.workspaceID !== context.workspaceID) {
+        if (
+          status.generation !== context.generation ||
+          status.manifest?.workspaceID !== context.workspaceID
+        ) {
           throw new Error('Development status identity changed');
         }
 
@@ -369,19 +495,47 @@ export function attachManagedViteFeedback(server: ManagedFeedbackServer, raw = p
 
         response.setHeader('Cache-Control', 'no-store');
         response.setHeader('Content-Type', 'application/json');
-        response.end(JSON.stringify({
-          workspaceID: context.workspaceID,
-          generation: context.generation,
-          health: Object.fromEntries(['build', 'hmr', 'servedSource', 'checkoutSinceReady', 'sourceReload', 'dependencies', 'readiness'].flatMap((key) =>
-            typeof observed?.health?.[key] === 'string' && observed.health[key] ? [[key, observed.health[key]]] : [])),
-          builds: Object.fromEntries(Object.entries(current.builds ?? {}).map(([name, build]) => [name, {
-            phase: build && typeof build === 'object' && 'phase' in build && typeof build.phase === 'string' ? build.phase : 'unknown',
-          }])),
-          selectedPluginCount: Array.isArray(current.manifest?.plugins) ? current.manifest.plugins.length : null,
-          phase: current.launchPhase,
-          failedStage: current.failedStage,
-          recoveryCommand: `omniview-dev workspace refresh ${context.workspaceID}`,
-        }));
+        response.end(
+          JSON.stringify({
+            workspaceID: context.workspaceID,
+            generation: context.generation,
+            health: Object.fromEntries(
+              [
+                'build',
+                'hmr',
+                'servedSource',
+                'checkoutSinceReady',
+                'sourceReload',
+                'dependencies',
+                'readiness',
+              ].flatMap((key) =>
+                typeof observed?.health?.[key] === 'string' && observed.health[key]
+                  ? [[key, observed.health[key]]]
+                  : [],
+              ),
+            ),
+            builds: Object.fromEntries(
+              Object.entries(current.builds ?? {}).map(([name, build]) => [
+                name,
+                {
+                  phase:
+                    build &&
+                    typeof build === 'object' &&
+                    'phase' in build &&
+                    typeof build.phase === 'string'
+                      ? build.phase
+                      : 'unknown',
+                },
+              ]),
+            ),
+            selectedPluginCount: Array.isArray(current.manifest?.plugins)
+              ? current.manifest.plugins.length
+              : null,
+            phase: current.launchPhase,
+            failedStage: current.failedStage,
+            recoveryCommand: `omniview-dev workspace refresh ${context.workspaceID}`,
+          }),
+        );
       } catch {
         response.writeHead(503).end();
       } finally {
@@ -394,7 +548,8 @@ export function attachManagedViteFeedback(server: ManagedFeedbackServer, raw = p
     }
 
     if (request.headers.accept !== 'text/x-vite-ping') {
-      next(); return;
+      next();
+      return;
     }
 
     if (refreshReadinessAndReleaseConsumers() !== 'held') {
@@ -454,32 +609,40 @@ export function attachManagedViteFeedback(server: ManagedFeedbackServer, raw = p
   };
 
   httpServer.once('close', cleanup);
+  if (held !== false) {
+    hooks?.onHold();
+  }
+
+  function disableWatcher() {
+    watchFailed = true;
+    observeHold();
+  }
+
   try {
     // Publication extends this retained inode with WriteAt; it need not change
     // a directory entry. Watch the file itself so a release wakes pending pings.
     // Refresh still verifies the canonical path and captured inode before use.
     watcher = watch(context.file, { persistent: false }, () => {
-      refreshReadinessAndReleaseConsumers(); 
+      refreshReadinessAndReleaseConsumers();
     });
-    watcher.on('error', () => {
-      watchFailed = true; held = true; 
-    });
+    watcher.on('error', disableWatcher);
     // Cover a release between the initial read and installing the native watch.
     refreshReadinessAndReleaseConsumers();
   } catch {
-    watchFailed = true;
-    held = true;
+    disableWatcher();
   }
+
+  hooks?.onReady?.(() => observeHold() === true);
 }
 
 /** Shared host entry point; plugin Vite attaches the identical barrier itself. */
-export function managedViteFeedback() {
+export function managedViteFeedback(hooks?: FeedbackHooks) {
   return {
     name: 'omniview-managed-vite-feedback',
     apply: 'serve' as const,
     enforce: 'pre' as const,
     configureServer(server: ManagedFeedbackServer) {
-      attachManagedViteFeedback(server);
+      attachManagedViteFeedback(server, process.env.OMNIVIEW_VITE_FEEDBACK, hooks);
     },
   };
 }
