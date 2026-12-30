@@ -1774,7 +1774,7 @@ describe('a connection opened in a window where the app has none', () => {
     const { host } = mount(entry(true), { session: saved(['h', 'host', 'home', 'Home']) });
     fireEvent.click(
       within(await screen.findByRole('region', { name: 'Connections' })).getByRole('button', {
-        name: /^north/,
+        name: 'north',
       }),
       { shiftKey: true },
     );

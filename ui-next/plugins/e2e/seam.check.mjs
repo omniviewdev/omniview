@@ -7421,6 +7421,9 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
         has: target.getByText(name, { exact: true }),
       })
       .filter({ visible: true });
+  /** What opens a connection on Home: its name in its row. */
+  const homeName = (target, name) =>
+    homeRow(target, name).getByRole('button', { name, exact: true });
   /** The rows of the table the page on screen draws, the name and the connection each says: the Items list's, or, on the overview (HM3: the page a connection lands on), the Items table of its own, which lists the same three. */
   const itemsShown = async (target) =>
     target
@@ -7931,7 +7934,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
 
     // 3. HOME starts a connection and opens it: the row that is pressed says Connecting… for as long as the host takes (the start is held on its way), no tab opens meanwhile, and then a tab Overview opens in north, the plugin's home, with the chip named after it (HM3: a connection lands on its overview); Home's row says Connected.
     const startingNorth = await holdStart(page);
-    await homeRow(page, 'north').click();
+    await homeName(page, 'north').click();
     await waitUntil('the window to ask the host to start north', startingNorth.held, 15_000);
     await asserting(
       'home-connecting',
@@ -8403,7 +8406,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
       15_000,
     );
     const connecting = await holdStart(page);
-    await homeRow(page, 'south').click();
+    await homeName(page, 'south').click();
     await waitUntil('the window to ask the host to start south', connecting.held, 15_000);
     await opensMenu(page, 'south');
     const STILL_CONNECTING = 'This connection is still connecting. Open it when it has connected.';
@@ -8455,7 +8458,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
         (await homeRows(second)).length === 2,
       15_000,
     );
-    await homeRow(second, 'north').click();
+    await homeName(second, 'north').click();
     await strip(second)
       .getByRole('tab', { name: 'Overview, north', exact: true })
       .waitFor({ timeout: 30_000 });
@@ -8606,7 +8609,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
         (await homeRows(landed)).every((row) => row.state === 'Connected'),
       15_000,
     );
-    await homeRow(landed, 'north').click();
+    await homeName(landed, 'north').click();
     await strip(landed)
       .getByRole('tab', { name: 'Overview, north', exact: true })
       .waitFor({ timeout: 30_000 });
@@ -8919,7 +8922,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
 
     // Window C: the palette. -------------------------------------------------------------------------------------------------------------------------------------------------------------------
     const { page: third } = await windowOf();
-    await homeRow(third, 'north').click();
+    await homeName(third, 'north').click();
     await strip(third)
       .getByRole('tab', { name: 'Overview, north', exact: true })
       .waitFor({ timeout: 30_000 });
@@ -9127,7 +9130,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     const { page: fourth, starts: startsD } = await windowOf();
     // The other window (step 8): opened BEFORE anything is started or fails, and left on Home, the empty window. It does nothing from here on, so whatever it says of a connection it has learned from the host.
     const { page: watcher, starts: startsWatcher } = await windowOf();
-    await homeRow(fourth, 'north').click();
+    await homeName(fourth, 'north').click();
     await strip(fourth)
       .getByRole('tab', { name: 'Overview, north', exact: true })
       .waitFor({ timeout: 30_000 });
@@ -9351,7 +9354,7 @@ async function checkConnectionsAndHome(browser, engine, binary, work) {
     await strip(fourth).getByRole('tab', { name: 'Home', exact: true }).click();
     await homeRow(fourth, 'south').waitFor({ timeout: 15_000 });
     const refusedByHome = await holdStart(fourth);
-    await homeRow(fourth, 'south').click();
+    await homeName(fourth, 'south').click();
     await waitUntil('the window to ask the host to start south', refusedByHome.held, 15_000);
     assert.deepEqual(
       (await homeRows(fourth)).map(({ name, state, busy }) => [name, state, busy]),
