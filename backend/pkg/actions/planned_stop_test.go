@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -225,6 +227,67 @@ func TestTheRecordOfARunThePersonStoppedWhileWritingSaysCancelled(t *testing.T) 
 	require.Len(t, parents, 1)
 	require.Equal(t, string(sdkaction.OutcomeCancelled), parents[0].Task.State)
 	require.Equal(t, "1 succeeded, 2 skipped.", parents[0].Presentation.Message)
+}
+
+// An end that takes the lent connection would leave the write that is being sent with nobody who hears how it went, and what comes after it not sent.
+func TestAnEndAsksAboutAPlanThatIsBeingWritten(t *testing.T) {
+	for name, scope := range map[string]EndScope{
+		"of the app": {}, "of the lent connection": {PluginID: borrowOwner, ConnectionID: borrowedRoute1},
+		"of the owner": {PluginID: borrowOwner}, "of the plugin that plans": {PluginID: borrowConsumer},
+	} {
+		for _, ends := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, answered %t", name, ends), func(t *testing.T) {
+				r, window := newStopRig(t, "a", "b", "c"), newEndWindow()
+				endings := NewEndings(r.hub, window)
+				ending := Ending{Scope: scope, Verb: "Disconnect", Do: "disconnect"}
+				require.Empty(t, endings.Running(scope))
+				var ended <-chan endResult
+				r.store.sending = func(string) {
+					if ended != nil {
+						return
+					}
+					ended = prepareEnd(t, endings, ending, nil)
+					question := receiveConsentTest(t, window.shown)
+					assert.Len(t, question.Operations, 1)
+					window.answer <- ends
+					if ends {
+						// The end waits for what is being written, which is not cut.
+						assert.True(t, receiveConsentTest(t, window.shown).Stopping)
+						assert.Empty(t, ended)
+					}
+				}
+				done := r.call(r.windows.caller(1), t, uuid.NewString(), "a", "b", "c")
+				reached(t, r.person.asked, done)
+				r.person.answer <- true
+				end := r.answered(t, done)
+				require.NoError(t, end.err)
+				require.NotNil(t, ended)
+				result := receiveConsentTest(t, ended)
+				if !ends {
+					require.Error(t, result.err)
+					require.Len(t, r.store.writes(), 3)
+					require.Empty(t, endings.Running(scope))
+					return
+				}
+				require.NoError(t, result.err)
+				defer result.release()
+				require.Equal(t, []string{"Node a: spec.unschedulable: false -> true"}, end.result.Sent)
+				require.Len(t, r.store.writes(), 1)
+			})
+		}
+	}
+}
+
+func TestAPlanIsNotWrittenOnceAnEndHoldsItsConnection(t *testing.T) {
+	r := newStopRig(t, "a")
+	done := r.call(r.windows.caller(1), t, uuid.NewString(), "a")
+	reached(t, r.person.asked, done)
+	release := r.hub.runs.unhold(r.hub.runs.holdScope(EndScope{PluginID: borrowOwner, ConnectionID: borrowedRoute1}))
+	defer release()
+	r.person.answer <- true
+	end := r.answered(t, done)
+	require.Equal(t, apperror.CodeEnding, apperror.ForResource(end.err, "").Code)
+	require.Empty(t, r.store.writes())
 }
 
 // The window that pressed is told that the person is asked, and then of each write as it begins.
