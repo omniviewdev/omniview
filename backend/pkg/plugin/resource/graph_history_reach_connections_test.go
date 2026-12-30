@@ -527,3 +527,46 @@ func errorClassOf(err error) string {
 	}
 	return "OTHER"
 }
+
+// The history ends the coverage of a type for every connection that records it, and two connections to one cluster record one history. Only a listing opens the coverage
+// again, so when one of the two leaves, the other writes what it lists again, from the session it holds.
+func TestAConnectionToTheSameClusterListsAgainWhenTheOtherLeavesTheRecording(t *testing.T) {
+	t.Parallel()
+	for name, leaves := range map[string]func(*reachRig){
+		"turned off": func(r *reachRig) {
+			r.settings.silence("p1", reachFull, true)
+			r.ingest.SettingsChanged()
+		},
+		"disconnected": func(r *reachRig) { r.ingest.connectionStopped("p1", reachFull) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rig := newReachRig(t, resourcev2.QueryScope{})
+			rig.recordFull(t)
+			rig.ingest.connectionReady("p1", reachRestricted)
+			nodes, pods := rig.session(t, reachRestricted, "nodes"), rig.session(t, reachRestricted, "pods")
+			ingestSnapshot(nodes, resourcev2.EnumerationExhausted)
+			ingestSnapshot(pods, resourcev2.EnumerationExhausted)
+			rig.listed(t, "nodes", 2)
+			rig.listed(t, "pods", 2)
+
+			leaves(rig)
+
+			for _, typ := range []string{"nodes", "pods"} {
+				require.Eventually(t, func() bool {
+					stopped := false
+					for _, frame := range rig.history.sink.all() {
+						switch {
+						case frame.population.Type != typ:
+						case frame.kind == "reset":
+							stopped = true
+						case stopped && frame.kind == "end":
+							return true
+						}
+					}
+					return false
+				}, 10*time.Second, time.Millisecond, "a listing of %s follows the reset that the leaving connection wrote", typ)
+			}
+		})
+	}
+}

@@ -43,9 +43,10 @@ type ingestConnectionKey struct {
 // GraphIngest records what the host observes of the connections whose history a person turned on: it holds a standing
 // interest in the types of such a connection that take part in a recorded relationship, follows each through the source
 // sessions the host already keeps, and hands what it sees to the history's sink. It is the only caller of the sink's
-// frames, and a unit of the history, a type of an environment in a scope, has one writer: the source that follows it. What the
+// frames, and each connection writes a unit of the history, a type of an environment in a scope, with one source: the one that
+// follows it. Two connections to one cluster or account write the same units (see [GraphIngest.listAgainBesides]). What the
 // host knows of itself is recorded in an environment of its own by writers of their own (graph_host_writers.go), under the same
-// switches, and a unit of that environment has one writer too.
+// switches, and a unit of that environment has one writer.
 //
 // It owns its interests. They are not the connection interests of the source coordinator, which belong to a plugin's
 // own policy, and they end when the connection stops, recording is turned off for it, the host can no longer read the
@@ -561,6 +562,20 @@ func (g *GraphIngest) onSinkEvent(event graphhistory.Event) {
 		}
 		g.watchCommitted(event)
 	}
+}
+
+// listAgainBesides asks the other sources that record what the ended one recorded, one type of one environment, to list it again: two connections to one cluster or account
+// record one history, which ends its coverage when either stops observing, and only a listing opens it again. A history that is being cleared is listed when the clearing
+// ends, and a connection that was left out of the recording is about to be ended and writes nothing more.
+func (g *GraphIngest) listAgainBesides(ended *ingestSource) {
+	if g.clearing(ended.env) {
+		return
+	}
+	g.each(func(other *ingestSource) {
+		if other != ended && other.env == ended.env && other.typ.typ == ended.typ.typ && g.settings.Enabled(other.conn.key.pluginID, other.conn.key.connection) {
+			other.relistSoon()
+		}
+	})
 }
 
 // each calls visit on every source the ingest holds.
