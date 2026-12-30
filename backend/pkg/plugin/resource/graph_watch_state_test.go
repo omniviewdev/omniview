@@ -803,6 +803,8 @@ func TestGraphWatchStateWindowsAreToldOfTheSwitchWithARealPlanner(t *testing.T) 
 				}
 				ingestBaselineOfBoth(t, connected)
 				before := follow(first, "before")
+				// As the Settings window follows: every connection.
+				every := rig.followEvery(first)
 				passed()
 				if hangs {
 					plugin.hold.Store(true)
@@ -829,6 +831,23 @@ func TestGraphWatchStateWindowsAreToldOfTheSwitchWithARealPlanner(t *testing.T) 
 				assert.Greater(t, heardCount(second, joined.Token), toldJoined, "as is the window that joined while it was off")
 				for _, recorded := range rig.ingest.recording("p1", "conn-1").Types {
 					assert.Equal(t, GraphHistoryTypeStarting, recorded.State, recorded.Type)
+				}
+				told, toldEvery := heardCount(first, before.Token), heardCount(first, every.Token)
+
+				plugin.answer()
+				nodes, pods := connected.open(t, "nodes"), connected.open(t, "pods")
+				ingestSnapshot(nodes, resourcev2.EnumerationExhausted)
+				ingestSnapshot(pods, resourcev2.EnumerationExhausted)
+				connected.waitFrames(t, "listed again", func(sink *ingestSink) bool {
+					return len(sink.of("end", "nodes")) == 2 && len(sink.of("end", "pods")) == 2
+				})
+				passed()
+				passed()
+
+				assert.Greater(t, heardCount(first, before.Token), told, "and of the types recording again")
+				assert.Greater(t, heardCount(first, every.Token), toldEvery, "as is the window that follows every connection")
+				for _, recorded := range rig.ingest.recording("p1", "conn-1").Types {
+					assert.Equal(t, GraphHistoryTypeRecording, recorded.State, recorded.Type)
 				}
 			})
 		})
