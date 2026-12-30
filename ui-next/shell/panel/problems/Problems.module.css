@@ -39,7 +39,7 @@
   }
 
   .facet[aria-pressed='true'] {
-    outline: 1px solid var(--ov-fg-muted);
+    outline: 1px solid var(--ov-border-control);
   }
 
   /* Under the foot of a list of rows, its words where those of the foot begin. */

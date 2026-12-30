@@ -13,7 +13,7 @@ import {
 import type { FormStore } from '../../core/fields';
 import { useSuspendedModals } from '../../tabs/modals';
 import { DraftScope } from '../../useHeldDraft';
-import { SettingsJumpContext, type SettingsJump } from '../context';
+import { SettingsJumpContext, SettingsWindowShown, type SettingsJump } from '../context';
 import type { PageMemory } from '../host';
 import type { SettingsModel } from '../model/adapter';
 import type { SessionState, SettingsSession } from '../model/session';
@@ -278,8 +278,13 @@ function Ready({ headingLevel, model, form, session, memory, request }: ReadyPro
   }, [memory, pageId]);
 
   const layout = useRef<HTMLDivElement>(null);
-  // The same search opens both the native window and the sheet, even before plugin discovery finishes, and again at each new native request.
+  const shown = useContext(SettingsWindowShown);
+  // The same search opens both the native window and the sheet, even before plugin discovery finishes, and again at each new native request. A window that was hidden has lost its focus: it goes there when it is shown.
   useEffect(() => {
+    if (!shown) {
+      return;
+    }
+
     const root = layout.current;
     const active = document.activeElement;
     const caption = root
@@ -293,7 +298,7 @@ function Ready({ headingLevel, model, form, session, memory, request }: ReadyPro
     ) {
       focusEntry(root);
     }
-  }, [request]);
+  }, [request, shown]);
 
   // A fresh Body, or a new native request, cannot inherit a secret from an input that no longer exists.
   useEffect(() => {

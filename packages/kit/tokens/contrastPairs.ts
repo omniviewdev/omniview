@@ -120,8 +120,8 @@ for (const ink of dataInks) {
   priorInk = ink;
 }
 
-const quietLevelInks = ['fg-secondary', 'data-cyan'] as const;
-const levelStatusInks = ['status-info', 'status-attention', 'status-error'] as const;
+const quietLevelInks = ['fg-secondary', 'fg-muted', 'icon'] as const;
+const levelStatusInks = ['status-attention', 'status-error'] as const;
 
 const allStatusDistances = (inks: readonly ColorRole[]) =>
   inks.flatMap((foreground, i) =>
@@ -196,8 +196,7 @@ const groups = {
       nonText(ink, 'bg-island', overWindow),
     ]),
     ...DATA_COLORS.map((hue) => nonText(`data-${hue}`, `tint-${hue}`, overIsland)),
-    // The severity scale (`SEVERITY_PRESENTATION`): debug's glyph on a plain surface, and the solid fill of a fatal badge.
-    advisoryMark('data-cyan', 'bg-island', overWindow),
+    // The severity scale (`SEVERITY_PRESENTATION`): the solid fill of a fatal badge.
     advisoryMark('error-control', 'bg-island', overWindow),
     ...identityFills.map((fill) => advisoryMark(fill, 'bg-island', overWindow)), // Avatar
   ],
@@ -258,7 +257,7 @@ const groups = {
     ...allStatusDistances(statusInks),
     ...allStatusDistances(severityFills.map(([ink]) => ink)),
   ],
-  // The two quiet steps of the severity scale against the three status inks the scale shares (info, warning, error). Trace and debug are not compared with each other: they are told apart by their glyph and their container, and their inks are
+  // The quiet steps of the severity scale (trace, debug, info) against the two status inks it shares (warning, error). Trace and debug are not compared with each other: they are told apart by their glyph and their container, and their inks are
   // too near for a reader who sees no red or green.
   'level-separation': quietLevelInks.flatMap((quiet) =>
     levelStatusInks.map((loud) => levelDistance(quiet, loud, overIsland)),

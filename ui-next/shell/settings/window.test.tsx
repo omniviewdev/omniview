@@ -173,6 +173,24 @@ describe('the window', () => {
     );
   });
 
+  it('gives the focus back to its search when it is shown again: a hidden window loses it, and the system goes on drawing for the field that had it', async () => {
+    const { windows } = await mountWindow();
+    const search = screen.getByRole('searchbox', { name: 'Search settings' });
+    await act(async () => {
+      windows.emit({ requestId: 1, target: '/settings?category=general', visible: false });
+    });
+    act(() => {
+      search.blur();
+    });
+    await settle();
+    expect(document.activeElement).toBe(document.body);
+    await act(async () => {
+      windows.emit({ requestId: 1, target: '/settings?category=general', visible: true });
+    });
+    await settle();
+    expect(document.activeElement).toBe(search);
+  });
+
   it('hides the window with Close, Escape and the close chord, and takes a key that something already used from nobody', async () => {
     const { windows } = await mountWindow();
     const user = userEvent.setup();

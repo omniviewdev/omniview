@@ -87,7 +87,7 @@
     box-sizing: border-box;
     block-size: 40px;
     padding-inline: var(--ov-spacing-12);
-    border-block-end: 1px solid var(--ov-border-popup);
+    border-block-end: 1px solid var(--ov-border-subtle);
     color: var(--ov-icon);
   }
 

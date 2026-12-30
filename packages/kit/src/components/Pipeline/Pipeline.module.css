@@ -18,7 +18,7 @@
     background-image: radial-gradient(var(--ov-border-popup) 0.8px, transparent 0.9px);
     background-size: 14px 14px;
     background-attachment: local;
-    border-block-end: 1px solid var(--ov-border-popup);
+    border-block-end: 1px solid var(--ov-border-subtle);
   }
 
   /* One equal track per stage, including its top and bottom clearances. The lines span two column margins. */

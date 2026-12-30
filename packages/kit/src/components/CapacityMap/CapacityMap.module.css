@@ -325,7 +325,7 @@
   }
 
   button.tile:hover:not(:focus-visible) {
-    outline: 1px solid var(--ov-fg-muted);
+    outline: 1px solid var(--ov-border-control);
   }
 
   button.tile[aria-pressed='true'] {

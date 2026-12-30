@@ -42,7 +42,7 @@
     box-sizing: border-box;
     min-inline-size: 0;
     padding: var(--ov-spacing-8) var(--ov-spacing-12);
-    border-block-end: 1px solid var(--ov-border-popup);
+    border-block-end: 1px solid var(--ov-border-subtle);
   }
 
   .heading {
@@ -73,7 +73,7 @@
     box-sizing: border-box;
     min-inline-size: 0;
     padding: var(--ov-spacing-8) var(--ov-spacing-12);
-    border-block-end: 1px solid var(--ov-border-popup);
+    border-block-end: 1px solid var(--ov-border-subtle);
   }
 
   /* The tools are the kit's roving group; Filter stands at the far end, as the mock's does. */

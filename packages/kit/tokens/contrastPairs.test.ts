@@ -80,11 +80,8 @@ describe('contrast pair coverage', () => {
     },
   );
 
-  it("audits the paints of the severity scale as advisory: debug's glyph and the solid fill of fatal on a plain surface, and the two quiet steps against the three status inks they share", () => {
-    for (const [foreground, background] of [
-      ['data-cyan', 'bg-island'],
-      ['error-control', 'bg-island'],
-    ] as const) {
+  it('audits the paints of the severity scale as advisory: the solid fill of fatal on a plain surface, and the quiet steps against the two status inks it shares', () => {
+    for (const [foreground, background] of [['error-control', 'bg-island']] as const) {
       expect(normalFindings).toContainEqual(
         expect.objectContaining({
           foreground,
@@ -105,8 +102,8 @@ describe('contrast pair coverage', () => {
       );
     }
 
-    for (const quiet of ['fg-secondary', 'data-cyan'] as const) {
-      for (const loud of ['status-info', 'status-attention', 'status-error'] as const) {
+    for (const quiet of ['fg-secondary', 'fg-muted', 'icon'] as const) {
+      for (const loud of ['status-attention', 'status-error'] as const) {
         expect(normalFindings, `${quiet} vs ${loud}`).toContainEqual(
           expect.objectContaining({
             foreground: quiet,

@@ -7,7 +7,7 @@
     block-size: 13px;
     max-inline-size: 120px;
     padding-inline: var(--ov-spacing-4);
-    border: 1px solid var(--ov-fg-muted);
+    border: 1px solid var(--ov-border-control);
     border-radius: var(--ov-radius-small);
     overflow: hidden;
     color: var(--ov-fg);

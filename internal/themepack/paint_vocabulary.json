@@ -3575,23 +3575,6 @@
       ]
     },
     {
-      "id": "non-text:data-cyan/bg-island@bg-window",
-      "foreground": "data-cyan",
-      "background": "bg-island",
-      "normal": {
-        "level": "warning",
-        "min": 3
-      },
-      "high": {
-        "level": "warning",
-        "min": 4.5
-      },
-      "kind": "ratio",
-      "backdrop": [
-        "bg-window"
-      ]
-    },
-    {
       "id": "non-text:error-control/bg-island@bg-window",
       "foreground": "error-control",
       "background": "bg-island",

@@ -271,7 +271,7 @@
     height: 0;
     margin-block: var(--ov-spacing-4);
     margin-inline: var(--ov-spacing-4);
-    border-block-start: 1px solid var(--ov-border-popup);
+    border-block-start: 1px solid var(--ov-border-subtle);
   }
 
   /* Keep this lane the same size as the widest hint line, so moving focus never shifts a placed panel. */
@@ -280,7 +280,7 @@
     flex: 0 0 auto;
     padding: var(--ov-spacing-8) var(--ov-spacing-16);
     overflow: hidden;
-    border-block-start: 1px solid var(--ov-border-popup);
+    border-block-start: 1px solid var(--ov-border-subtle);
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
   }

@@ -314,7 +314,7 @@
     --ov-hover: #FFFFFF14;
     --ov-selection: #0A72E8;
     --ov-selection-fg: #FFFFFF;
-    --ov-selection-quiet: #FFFFFF24;
+    --ov-selection-quiet: #FFFFFF21;
     --ov-chosen-fill: transparent;
     --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #FFFFFF1A;
@@ -698,7 +698,7 @@
     --ov-hover: #FFFFFF17;
     --ov-selection: #3871E1;
     --ov-selection-fg: #FFFFFF;
-    --ov-selection-quiet: #FFFFFF24;
+    --ov-selection-quiet: #FFFFFF21;
     --ov-chosen-fill: transparent;
     --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #FFFFFF1A;
@@ -890,7 +890,7 @@
     --ov-hover: #FFFFFF12;
     --ov-selection: #226CF7;
     --ov-selection-fg: #FFFFFF;
-    --ov-selection-quiet: #FFFFFF24;
+    --ov-selection-quiet: #FFFFFF21;
     --ov-chosen-fill: transparent;
     --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #FFFFFF1A;
@@ -1274,7 +1274,7 @@
     --ov-hover: #FFFFFF17;
     --ov-selection: #7856F7;
     --ov-selection-fg: #FFFFFF;
-    --ov-selection-quiet: #FFFFFF24;
+    --ov-selection-quiet: #FFFFFF21;
     --ov-chosen-fill: transparent;
     --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #FFFFFF1A;
@@ -1466,7 +1466,7 @@
     --ov-hover: #FFFFFF12;
     --ov-selection: #1E76D2;
     --ov-selection-fg: #FFFFFF;
-    --ov-selection-quiet: #FFFFFF24;
+    --ov-selection-quiet: #FFFFFF21;
     --ov-chosen-fill: transparent;
     --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #FFFFFF1A;
@@ -1658,7 +1658,7 @@
     --ov-hover: #FFFFFF0D;
     --ov-selection: #2079BA;
     --ov-selection-fg: #FFFFFF;
-    --ov-selection-quiet: #FFFFFF24;
+    --ov-selection-quiet: #FFFFFF21;
     --ov-chosen-fill: transparent;
     --ov-icon-mark: #FFFFFF;
     --ov-border-subtle: #FFFFFF1A;
@@ -1671,7 +1671,7 @@
     --_frame-tinted: #073642A6;
     --_backdrop: var(--_frame);
     --_frame-group: #FFFFFF0D;
-    --_frame-fg: #D4D8D8;
+    --_frame-fg: #CFD3D3;
     --_frame-fg-muted: #A8B0B2;
     --_frame-fg-faint: #7BA0A5;
     --_frame-icon: #A5B2B2;
