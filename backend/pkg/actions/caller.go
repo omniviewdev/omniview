@@ -49,6 +49,14 @@ func follow(values, call context.Context) (context.Context, context.CancelFunc) 
 	return context.WithValue(ctx, callKey{}, caller), func() { caller.leave(); cancel() }
 }
 
+// followAgain has a run whose yes was dropped end with the call of its window once more, until KeepRunning: what is asked now waits for that window.
+func followAgain(ctx context.Context) (context.Context, context.CancelFunc) {
+	run, cancel := context.WithCancel(ctx)
+	call := windowOf(ctx)
+	caller := &followed{call: call, cancel: cancel, leave: context.AfterFunc(call, cancel), mu: sync.Mutex{}, kept: false}
+	return context.WithValue(run, callKey{}, caller), func() { caller.leave(); cancel() }
+}
+
 func (c *followed) isKept() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()

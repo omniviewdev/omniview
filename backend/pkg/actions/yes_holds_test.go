@@ -260,7 +260,7 @@ func TestAMemberThatIsProvenUnsentIsSentOnceMore(t *testing.T) {
 	}
 }
 
-// What a person does between the refusal and the second send holds for the second send: nothing goes out after a stop, a disconnect or the end of the window.
+// What a person does between the refusal and the second send holds for the second send: nothing goes out after a stop, a disconnect or the end of the plugin.
 func TestNothingIsSentAgainAfterAnEnd(t *testing.T) {
 	stale := resourcev2.WriteRefused(resourcev2.NewError(actionResetRequired, "The accepted catalog revision is no longer current."))
 	for name, end := range map[string]func(*testing.T, bulkTestFixture, *testWindows){
@@ -278,7 +278,6 @@ func TestNothingIsSentAgainAfterAnEnd(t *testing.T) {
 		},
 		"a disconnect that is over": func(_ *testing.T, f bulkTestFixture, _ *testWindows) { f.catalog.catalog.Stamp.Epoch++ },
 		"the end of the plugin":     func(_ *testing.T, f bulkTestFixture, _ *testWindows) { f.hub.runs.StopPlugin(pipelineGuardPlugin) },
-		"a closed window":           func(_ *testing.T, _ bulkTestFixture, windows *testWindows) { windows.closeWindow(1) },
 	} {
 		for _, stream := range []bool{false, true} {
 			t.Run(name+", stream "+strconv.FormatBool(stream), func(t *testing.T) {

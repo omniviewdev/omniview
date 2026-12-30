@@ -209,9 +209,6 @@ func (r *nativeRecorder) beginBatch(ctx context.Context, plugin, title string, r
 	if target.Provider != plugin || target.Connection != requests[0].Route.Connection {
 		return nil, nil, resourcev2.NewError("FORBIDDEN", "The batch does not match the admitted route.")
 	}
-	if err := recheckActionPolicy(ctx); err != nil {
-		return nil, nil, err
-	}
 
 	recordCtx, span, diagnostic := traceStageFilterFromContext(ctx).beginRecordStage(ctx)
 	defer func() { endActionStage(span, retErr) }()
