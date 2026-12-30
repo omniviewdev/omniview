@@ -27,8 +27,8 @@ export class DetailFocus extends Component<Props> {
       active.closest('[data-detail-layer]') !== null ||
       (panel &&
         (panel.contains(active) ||
-          (active.getAttribute('role') === 'tab' &&
-            active.getAttribute('aria-controls') === panel.id)))
+          // Only the selected tab names the panel; the arrows may have the focus on the next one already.
+          (active.getAttribute('role') === 'tab' && active.id.startsWith(`${this.props.id}-tab-`))))
     ) {
       return { node: active, inDialog: active.closest('dialog') !== null };
     }

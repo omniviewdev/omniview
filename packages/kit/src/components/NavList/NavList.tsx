@@ -243,7 +243,7 @@ export function NavList({
                 id={tabId(id, item.id)}
                 className={styles.item}
                 aria-selected={isSelected}
-                aria-controls={panelId(id)}
+                aria-controls={isSelected ? panelId(id) : undefined}
                 aria-label={nameOf(group, item, step)}
                 tabIndex={item.id === stop ? 0 : -1}
                 data-ov-part="item"

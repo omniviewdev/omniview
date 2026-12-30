@@ -109,13 +109,15 @@ describe('an entry with a count and a switch', () => {
 });
 
 describe('NavList structure', () => {
-  it('is one vertical tablist that names the panel each tab switches', () => {
+  it('is one vertical tablist that names its panel with the selected tab alone', () => {
     render(list());
     const tablist = screen.getByRole('tablist', { name: 'Parts' });
     expect(tablist.getAttribute('aria-orientation')).toBe('vertical');
     expect(tabs()).toHaveLength(6);
     for (const item of tabs()) {
-      expect(item.getAttribute('aria-controls')).toBe('parts-panel');
+      expect(item.getAttribute('aria-controls')).toBe(
+        item.getAttribute('aria-selected') === 'true' ? 'parts-panel' : null,
+      );
     }
 
     expect(tab('Whole set').getAttribute('id')).toBe('parts-tab-all');
