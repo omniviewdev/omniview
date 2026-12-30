@@ -10,6 +10,7 @@ import {
 import { flushSync } from 'react-dom';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { focusEntry, requestFocus, tryFocus } from '../../shared/entry';
+import { watchSizes } from '../../shared/useMeasure';
 import { Count } from '../Count';
 import type { FacetVisual } from '../FacetLabel';
 import { Icon, type IconName } from '../Icon';
@@ -166,22 +167,10 @@ export function Tabs({
     };
 
     read();
-    if (typeof ResizeObserver === 'undefined') {
-      return undefined;
-    }
-
     // Drawn before the frame that has the new width is painted.
-    const observer = new ResizeObserver(() => {
+    return watchSizes([element, ...faces], () => {
       flushSync(read);
     });
-    observer.observe(element);
-    for (const face of faces) {
-      observer.observe(face);
-    }
-
-    return () => {
-      observer.disconnect();
-    };
     // `whole` is the box's own width, which the next reading needs.
   }, [stopIndex, tabs.length, segmented, fit.whole]);
   const out = new Set(fit.out === '' ? [] : fit.out.split(',').map(Number));
@@ -228,19 +217,9 @@ export function Tabs({
     };
 
     place();
-    if (typeof ResizeObserver === 'undefined') {
-      return undefined;
-    }
-
-    const observer = new ResizeObserver(place);
-    observer.observe(element);
-    for (const face of faces) {
-      observer.observe(face);
-    }
-
-    return () => {
-      observer.disconnect();
-    };
+    return watchSizes([element, ...faces], () => {
+      flushSync(place);
+    });
   }, [segmented, stopIndex, tabs.length, fit.out]);
 
   const first = tabs[0];
@@ -354,7 +333,7 @@ export function Tabs({
               id={tabId(id, tab.id)}
               className={styles.tab}
               aria-selected={isSelected}
-              aria-controls={panelId(id)}
+              aria-controls={isSelected ? panelId(id) : undefined}
               tabIndex={tab.id === stop ? 0 : -1}
               data-ov-part="tab"
               data-ov-folded={out.has(index) ? '' : undefined}
