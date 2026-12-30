@@ -177,6 +177,8 @@ const origin = {
   route: { page: 'item', params: { name: 'wheel' } },
 };
 const tab = (name: string) => screen.getByRole('tab', { name });
+// Not the picture of the build before (`Still`), which has the same text and leaves as soon as the new build has drawn.
+const newBuild = async (text: RegExp) => screen.findByText(text, { ignore: '[data-still] *' });
 const scope = { tag: 'enabled' };
 function view(
   key = 'first',
@@ -873,7 +875,7 @@ it('keeps the chosen tab of a plugin that is updated while the window is hidden'
       authority.setUpdating(peer.id, false);
     });
     see(false);
-    expect(await screen.findByText(/^Inspect /)).toBeVisible();
+    expect(await newBuild(/^Inspect /)).toBeVisible();
     expect(
       within(screen.getByRole('tablist', { name: 'Item sections' })).getByRole('tab', {
         selected: true,
@@ -1524,7 +1526,7 @@ it('keeps a contributed tab chosen over an update of its plugin, and draws the n
   act(() => {
     authority.setUpdating('peer', false);
   });
-  expect(await screen.findByText(/^Inspect /)).toBeVisible();
+  expect(await newBuild(/^Inspect /)).toBeVisible();
   expect(tab('Peer panel (peer/inspect)')).toHaveAttribute('aria-selected', 'true');
 });
 
@@ -1569,7 +1571,7 @@ it('keeps a chosen tab chosen over a restart of a plugin whose conditions make i
   await act(async () =>
     authority.replaceSources([{ ...conditional, generation: 'peer-restarted' }, owner]),
   );
-  expect(await screen.findByText(/^Inspect /)).toBeVisible();
+  expect(await newBuild(/^Inspect /)).toBeVisible();
   expect(tab('Peer panel (peer/inspect)')).toHaveAttribute('aria-selected', 'true');
 });
 
