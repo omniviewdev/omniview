@@ -83,7 +83,7 @@ export function SessionPlace({
         </span>
       )}
       <span className={styles.words}>
-        <span className={styles.name}>
+        <span className={styles.name} data-name={name ?? title}>
           <span className={styles.text} data-ov-clip="">
             <b>{name ?? title}</b>
           </span>

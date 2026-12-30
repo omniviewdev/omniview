@@ -20,9 +20,10 @@ export function Plate({ environment }: { readonly environment: Environment | und
       className={styles.plate}
       data-shell-part="plate"
       data-production={isProduction(environment) ? '' : undefined}
+      data-ov-clip=""
       {...(environment.doubt === undefined
         ? {}
-        : tip(environment.doubt === 'unread' ? UNREAD : DOUBT))}
+        : tip(`${environment.word}\n${environment.doubt === 'unread' ? UNREAD : DOUBT}`))}
     >
       {environment.word}
     </span>
