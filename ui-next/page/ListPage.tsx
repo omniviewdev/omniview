@@ -1555,15 +1555,15 @@ function ListCollection<TRow>({
     readonly itemsOf: typeof itemsOf;
     readonly menuFor: (key: string, trigger: Element) => readonly MenuItem[] | MenuSource | null;
   }>(undefined);
-  /** The page's own, Copy's and the host's items of a row that may be acted on; nothing where the host may not be asked now. */
+  /** What opens a row, the page's own, Copy's and the host's items of a row that may be acted on; nothing where the host may not be asked now. */
   const itemsOf = (row: TRow, key: string, trigger: Element) => {
     // The host's items of a row that may be out of date are made to be shown, of a batch that nothing comes of.
     if (heldReason !== undefined) {
       const shown = rowItems?.(row, unusable(row, key)) ?? NO_ITEMS;
       return {
         items: [
-          ...ownItems(definition, row),
           ...opened(trigger),
+          ...ownItems(definition, row),
           ...copying(row, key, trigger),
           ...shown,
         ],
@@ -1581,11 +1581,12 @@ function ListCollection<TRow>({
 
     const added = rowAction?.(row, guardBatch(selected.rowBatch(row), authority, selectionScope));
     const own = ownItems(definition, row);
-    const copy = [...opened(trigger), ...copying(row, key, trigger)];
+    const open = opened(trigger);
+    const copy = copying(row, key, trigger);
     const items =
-      copy.length === 0 && (added === undefined || added.length === 0)
+      open.length === 0 && copy.length === 0 && (added === undefined || added.length === 0)
         ? own
-        : [...own, ...copy, ...(added ?? NO_ITEMS)];
+        : [...open, ...own, ...copy, ...(added ?? NO_ITEMS)];
     return { items, hosted: added !== undefined && added.length !== 0 };
   };
 

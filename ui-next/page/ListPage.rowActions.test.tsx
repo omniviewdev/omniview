@@ -5,7 +5,7 @@ import {
   type LinkHandler,
   type MenuItem,
 } from '@omniviewdev/kit';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { installPopover, teardown } from '../shell/notices/testing';
@@ -87,9 +87,11 @@ const page = (
 );
 const button = (name: string) => screen.getByRole('button', { name: `Actions for ${name}` });
 const labels = () =>
-  within(screen.getAllByRole('menu').at(-1)!)
-    .getAllByRole('menuitem')
-    .map((entry) => entry.getAttribute('aria-label'));
+  Array.from(
+    screen.getAllByRole('menu').at(-1)!.querySelectorAll('[role="menuitem"], [role="separator"]'),
+    (entry) =>
+      entry.getAttribute('role') === 'separator' ? '—' : entry.getAttribute('aria-label'),
+  );
 
 beforeAll(installPopover);
 afterEach(() => {
@@ -130,6 +132,9 @@ describe('ListPage: the button of a row and copying from it', () => {
     const onOpen = vi.fn<LinkHandler['onOpen']>();
     const linked = {
       ...definition,
+      rowMenu: (): readonly MenuItem[] => [
+        { kind: 'action', id: 'name', label: 'Copy name', onSelect: () => undefined },
+      ],
       columns: definition.columns.map((column) =>
         column.id === 'name'
           ? {
@@ -143,12 +148,12 @@ describe('ListPage: the button of a row and copying from it', () => {
     };
     const drawn = (opensRowsIn: 'tab' | 'window') => (
       <LinkProvider handler={{ hrefOf: ({ page: to }) => `/${to}`, onOpen }}>
-        {page({ opensRowsIn }, undefined, linked)}
+        {page({ opensRowsIn, onCopyValue: vi.fn() }, undefined, linked)}
       </LinkProvider>
     );
     const view = render(drawn('tab'));
     await user.click(button('beta'));
-    expect(labels()).toEqual(['Open in new tab']);
+    expect(labels()).toEqual(['Open in new tab', '—', 'Copy name', 'Copy']);
     await user.click(screen.getByRole('menuitem', { name: 'Open in new tab' }));
     expect(onOpen).toHaveBeenLastCalledWith(
       { page: 'item', params: { name: 'beta' } },
@@ -157,6 +162,7 @@ describe('ListPage: the button of a row and copying from it', () => {
 
     view.rerender(drawn('window'));
     await user.click(button('beta'));
+    expect(labels()).toEqual(['Open in new tab', 'Open in new window', '—', 'Copy name', 'Copy']);
     await user.click(screen.getByRole('menuitem', { name: 'Open in new window' }));
     expect(onOpen).toHaveBeenLastCalledWith(
       { page: 'item', params: { name: 'beta' } },
