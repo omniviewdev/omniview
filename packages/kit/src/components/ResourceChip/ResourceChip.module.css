@@ -20,9 +20,8 @@
     text-decoration: underline;
   }
 
-  /* The hover of a link chip is the hover of a chip that is a button: the raised edge, and the hover fill layered over the chip's own. */
+  /* The hover of a link chip is the hover of a chip that is a button: the hover fill layered over the chip's own. */
   a:hover > .root > [data-ov-shape='static'] {
-    border-color: var(--ov-border-raised);
     background-image: linear-gradient(var(--ov-hover), var(--ov-hover));
   }
 
@@ -36,7 +35,4 @@
   }
 
   /* The ring of a focused link chip sits 1 px off its edge: the 3 px it takes with its width fit the padding of a cell of a 24 px row (4 px, 3 px compact), so the clip box of the cell does not cut it. */
-  a:has(> .root):focus-visible {
-    outline-offset: 1px;
-  }
 }

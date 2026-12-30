@@ -50,8 +50,9 @@
     min-width: 0;
     margin: 0;
     padding: var(--ov-spacing-8) var(--ov-spacing-12) var(--ov-spacing-12);
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-group);
+    background-color: var(--ov-fill-quiet);
   }
 
   /* A group's name and its Unset: the line is as high as the command in every group, so that one that comes or goes moves nothing. */
@@ -243,7 +244,6 @@
       padding-inline: var(--ov-spacing-8) 0;
       border-block: 0;
       border-inline-end: 0;
-      border-radius: 0;
     }
   }
 }

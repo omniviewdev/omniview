@@ -30,13 +30,8 @@
     overflow-wrap: anywhere;
   }
 
-  .notify:focus {
-    outline: 0;
-  }
-
   .notify:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* The 16 px label over the 4 px track with a 4 px gap: 24 px, centred in the 28 px cell. */

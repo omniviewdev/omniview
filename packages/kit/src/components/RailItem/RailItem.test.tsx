@@ -79,7 +79,7 @@ describe('RailItem paint', () => {
   it('fills the whole cell: as wide as its rail, 40 px high, the glyph centred, so that the room on both sides is the same', () => {
     const root = rule('.root');
     expect(root['inline-size']).toBe('100%');
-    expect(root['block-size']).toBe('40px');
+    expect(root['block-size']).toBe('var(--ov-height-40)');
     expect(root['place-items']).toBe('center');
   });
   it('paints the item whose place is shown in the accent, with no condition on the focus', () => {
@@ -111,8 +111,7 @@ describe('RailItem paint', () => {
 
   it('draws the ring inside the cell so the rail never cuts it off', () => {
     expect(rule('.root:focus-visible')).toMatchObject({
-      outline: '2px solid var(--ov-focus-ring)',
-      'outline-offset': '-2px',
+      'outline-offset': 'calc(-1 * var(--ov-focus-ring-width))',
     });
   });
 });

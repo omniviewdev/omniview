@@ -133,7 +133,6 @@
   }
 
   .taken:not([data-ov-parts]) {
-    border-radius: var(--ov-radius-mark);
     background-color: var(--_fill);
     opacity: 0.82;
   }
@@ -154,7 +153,6 @@
     position: absolute;
     inset-block: 0;
     inset-inline: var(--_of) 0;
-    border-radius: var(--ov-radius-mark);
     background-color: var(--_fill);
     opacity: 0.4;
   }
@@ -264,7 +262,6 @@
     inset-inline-end: 0;
     inline-size: 5px;
     border-inline-start: 1px solid var(--ov-fill-quiet);
-    border-radius: 0 var(--ov-radius-mark) var(--ov-radius-mark) 0;
     background-color: var(--ov-error-fg);
     content: '';
   }
@@ -327,26 +324,16 @@
     cursor: default;
   }
 
-  button.tile:hover {
+  button.tile:hover:not(:focus-visible) {
     outline: 1px solid var(--ov-fg-muted);
   }
 
   button.tile[aria-pressed='true'] {
     --_ring: 0 0 0 2px var(--ov-fg);
-
-    outline: none;
   }
 
   button.tile:focus-visible {
     /* A tile is positioned, so the one after it would paint over the ring of the focused one. */
     z-index: 1;
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 1px;
-  }
-
-  /* Outside the ring of the one that is chosen: both are seen. */
-  button.tile[aria-pressed='true']:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 2px;
   }
 }

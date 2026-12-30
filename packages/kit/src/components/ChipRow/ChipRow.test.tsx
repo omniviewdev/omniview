@@ -207,7 +207,6 @@ describe('the stylesheet', () => {
 
   it('does not clip, so the ring of a focused chip is whole: it is drawn in the padding of the cell the row is in', () => {
     expect(declarationsOf(css, '.root').overflow).toBeUndefined();
-    expect(declarationsOf(css, '.more:focus-visible')).toMatchObject({ 'outline-offset': '1px' });
   });
 });
 

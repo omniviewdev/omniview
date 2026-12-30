@@ -6,9 +6,8 @@
 @layer ov.components {
   .group {
     --_border: var(--ov-edge);
-    --_bg: var(--ov-fill);
+    --_bg: var(--ov-fill-quiet);
     --_fg: var(--ov-fg);
-    --_ring: var(--ov-focus-ring);
 
     display: flex;
     box-sizing: border-box;
@@ -33,26 +32,20 @@
   }
 
   .group:focus-within {
-    --_border: var(--ov-focus-ring-inner);
-
-    outline: 2px solid var(--_ring);
-    outline-offset: 0;
+    outline: var(--ov-focus-ring-width) solid var(--ov-focus-ring);
   }
 
   .group:has([aria-invalid='true']) {
-    --_border: var(--ov-error-control-inactive);
+    --_border: var(--ov-error-control);
   }
 
   .group:has([aria-invalid='true']):focus-within {
-    --_border: var(--ov-fill);
-    --_ring: var(--ov-error-control);
+    outline-color: var(--ov-error-control);
   }
 
-  /* A read-only field and an unavailable one sit on the inline surface with a quiet edge (the mock's `:has(> input:is([readonly], [aria-disabled]))`);
-     an unavailable one dims its text as well. */
+  /* A read-only field has nothing to type in, and no fill; an unavailable one dims its text. */
   .group:has(> input[readonly]) {
-    --_bg: var(--ov-fill-quiet);
-    --_border: var(--ov-border-subtle);
+    --_bg: transparent;
   }
 
   .group:has(> input[aria-disabled='true']) {

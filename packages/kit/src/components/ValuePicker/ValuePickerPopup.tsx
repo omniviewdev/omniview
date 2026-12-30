@@ -699,6 +699,7 @@ export function ValuePickerPopup({
         ref={list}
         id={listId}
         className={styles.list}
+        data-ov-chooser="always"
         role="listbox"
         aria-label={name}
         aria-multiselectable={selection.kind === 'multiple' ? 'true' : undefined}

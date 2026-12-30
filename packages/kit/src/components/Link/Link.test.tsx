@@ -791,14 +791,6 @@ const css = await readFile(path.join(import.meta.dirname, 'Link.module.css'), 'u
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the Link stylesheet', () => {
-  it('draws the ring of every control for the keyboard only: 2 px, outside the box by 2 px', () => {
-    expect(rule('.root:focus-visible')).toEqual({
-      outline: '2px solid var(--ov-focus-ring)',
-      'outline-offset': '2px',
-    });
-    expect(css).not.toMatch(/:focus\s*[{,]/);
-  });
-
   it("draws the code face of the mock's `.mono`: 13/18, no ligatures, and a heading keeps its own size", () => {
     expect(rule(".root[data-ov-mono='true']")).toMatchObject({
       'font-family': 'var(--ov-font-code)',

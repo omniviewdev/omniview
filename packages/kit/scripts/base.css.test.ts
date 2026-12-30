@@ -29,4 +29,10 @@ describe('the base stylesheet', () => {
     expect(said('a')).toEqual({});
     expect(said('img')).toEqual({});
   });
+
+  it('draws the one focus ring, for the keyboard only', () => {
+    expect(said(':focus-visible')).toEqual({
+      outline: 'var(--ov-focus-ring-width) solid var(--ov-focus-ring)',
+    });
+  });
 });

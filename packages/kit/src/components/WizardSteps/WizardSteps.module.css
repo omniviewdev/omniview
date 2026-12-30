@@ -49,8 +49,7 @@
   /* The current step holds the focus after a person opened it from a button, and shows the ring the button had. */
   button.face:focus-visible,
   span.face:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* The marker: a 20 px ring with the step's number; the current step's is filled with the accent, a done step's holds a check. */
@@ -61,8 +60,9 @@
     box-sizing: border-box;
     inline-size: 20px;
     block-size: 20px;
-    border: 1px solid var(--ov-border-control);
+    border: 1px solid var(--ov-edge);
     border-radius: 50%;
+    background-color: var(--ov-fill-quiet);
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
     font-variant-numeric: tabular-nums;

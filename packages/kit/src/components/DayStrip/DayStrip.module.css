@@ -7,17 +7,12 @@
     forced-color-adjust: none;
   }
 
-  .root[role='slider']:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 0;
-  }
-
   .root > svg {
     display: block;
   }
 
   .none {
-    fill: var(--ov-border-raised);
+    fill: var(--ov-border-control);
   }
 
   .zero {

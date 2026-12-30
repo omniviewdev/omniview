@@ -723,20 +723,12 @@ describe('Tree geometry', () => {
     );
   });
 
-  it('fills a selected row edge to edge (accent with the focus in the tree, muted without) and rings only a focused row that is not selected', async () => {
+  it('fills a chosen row with what the theme says, 6 px off both edges, and draws no ring on top of it', async () => {
     const rules = await css();
-    const selectors = rules.map((rule) => rule.selector);
-    expect(
-      rules.find((rule) => rule.selector.startsWith(".row[aria-selected='true']"))?.declarations[
-        'background-color'
-      ],
-    ).toBe('var(--ov-selection-quiet)');
-    expect(
-      rules.find((rule) => rule.selector.startsWith('.root:focus-within .row[aria-selected'))
-        ?.declarations['background-color'],
-    ).toBe('var(--ov-selection)');
-    expect(selectors.find((selector) => selector.includes(':focus-visible'))).toMatch(
-      /:not\(\[aria-selected='true'\]/,
-    );
+    const said = (selector: string) =>
+      rules.find((rule) => rule.selector === selector)?.declarations;
+    expect(said('.row')?.['inset-inline']).toBe('var(--ov-spacing-6)');
+    expect(said('.row[data-ov-chosen]')?.['background-color']).toBe('var(--ov-chosen-fill)');
+    expect(said('.row[data-ov-chosen]:focus')?.outline).toBe('0');
   });
 });

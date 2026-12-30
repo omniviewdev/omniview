@@ -230,8 +230,8 @@ describe('the Toggle stylesheet', () => {
     const root = rule('.root');
     expect(root.width).toBe('34px');
     expect(root['min-width']).toBe('34px');
-    expect(root.height).toBe('24px');
-    expect(root['min-height']).toBe('24px');
+    expect(root.height).toBe('var(--ov-height-24)');
+    expect(root['min-height']).toBe('var(--ov-height-24)');
     expect(root.padding).toBe('0');
     expect(root.border).toBe('0');
     expect(root['border-radius']).toBe('var(--ov-radius-control)');
@@ -258,8 +258,9 @@ describe('the Toggle stylesheet', () => {
     expect(rule(".root:not([aria-disabled='true']):hover")['background-color']).toBe(
       'var(--ov-hover)',
     );
-    expect(rule('.root:focus-visible').outline).toBe('2px solid var(--ov-focus-ring)');
-    expect(rule('.root:focus-visible')['outline-offset']).toBe('-2px');
+    expect(rule('.root:focus-visible')['outline-offset']).toBe(
+      'calc(-1 * var(--ov-focus-ring-width))',
+    );
     expect(rule(".root[aria-disabled='true']").cursor).toBe('default');
   });
 });

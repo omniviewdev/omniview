@@ -87,6 +87,7 @@ export const LogWrappedRow = memo(function LogWrappedRow({
       id={id}
       aria-rowindex={position}
       aria-selected={selected ? 'true' : undefined}
+      data-ov-chosen={selected ? '' : undefined}
       aria-description={description}
       className={styles.row}
       data-n={entry.n}

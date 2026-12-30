@@ -41,11 +41,6 @@
     cursor: default;
   }
 
-  .more:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 1px;
-  }
-
   /* What the card lists: the items that did not fit, one under the other, each as the row draws it. */
   .card {
     display: flex;

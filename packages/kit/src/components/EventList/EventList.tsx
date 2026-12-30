@@ -119,6 +119,7 @@ const Row = memo(function Row({
       data-index={index}
       data-ov-part="row"
       data-ov-active={active ? '' : undefined}
+      data-ov-chosen={selected ? (active ? '' : 'quiet') : undefined}
     >
       <span
         {...dataAttributes(tip(formatTime(entry.at, 'datetime', zone)))}
@@ -405,6 +406,7 @@ export function EventList({
         ref={scroller}
         className={styles.scroller}
         role="listbox"
+        data-ov-chooser=""
         aria-label={label}
         aria-activedescendant={active < 0 ? undefined : `${uid}-${String(active)}`}
         tabIndex={0}

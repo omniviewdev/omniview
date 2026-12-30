@@ -506,7 +506,7 @@ const Lane = memo(function Lane({
       data-ov-items={items ? 'true' : undefined}
       data-ov-part="row"
       data-ov-row={row.id}
-      data-ov-selected={selected ? 'true' : undefined}
+      data-ov-chosen={selected ? 'quiet' : undefined}
       data-ov-depth={
         row.depth !== undefined && row.depth >= 1 ? (row.depth >= 2 ? 2 : 1) : undefined
       }
@@ -825,6 +825,7 @@ export function Timeline({
     <div
       {...dataAttributes(rest)}
       className={styles.root}
+      data-ov-chooser=""
       role="group"
       aria-label={label}
       ref={travel}

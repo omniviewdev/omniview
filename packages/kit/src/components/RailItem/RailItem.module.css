@@ -8,7 +8,7 @@
     flex: 0 0 40px;
     place-items: center;
     inline-size: 100%;
-    block-size: 40px;
+    block-size: var(--ov-height-40);
     margin: 0;
     padding: 0;
     border: 0;
@@ -16,7 +16,6 @@
     background-color: transparent;
     color: var(--ov-icon);
     cursor: default;
-    outline: none;
     touch-action: none;
   }
 
@@ -39,8 +38,7 @@
   }
 
   .root:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* BrandMark normally leaves room around inline artwork. The rail already provides that space. */
@@ -56,7 +54,7 @@
     inset-block-end: 6px;
     inset-inline-end: 6px;
     display: flex;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-small);
     background-color: var(--ov-fill);
     pointer-events: none;
   }
@@ -67,7 +65,7 @@
     inset-block-start: 3px;
     inset-inline-end: 3px;
     display: flex;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-small);
     background-color: var(--ov-fill);
     outline: 1px solid var(--ov-status-attention);
     pointer-events: none;

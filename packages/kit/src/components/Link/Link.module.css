@@ -31,11 +31,6 @@
     text-decoration: underline;
   }
 
-  .root:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 2px;
-  }
-
   /* An identifier: the mock's `.mono`, the code face at the interface's 13/18 (a heading keeps its own size). */
   .root[data-ov-mono='true'] {
     font-family: var(--ov-font-code);

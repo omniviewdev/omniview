@@ -823,8 +823,7 @@ describe('the Tabs stylesheet', () => {
 
   it('draws the focus ring for the keyboard only, inside the face', () => {
     expect(rule('.tab:focus-visible')).toEqual({
-      outline: '2px solid var(--ov-focus-ring)',
-      'outline-offset': '-2px',
+      'outline-offset': 'calc(-1 * var(--ov-focus-ring-width))',
     });
     expect(css).not.toMatch(/:focus\s*[{,]/);
   });

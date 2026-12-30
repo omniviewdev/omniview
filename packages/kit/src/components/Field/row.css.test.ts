@@ -43,7 +43,9 @@ describe('the stylesheet of the row layout', () => {
   });
 
   it('keeps the focus ring of what the slot holds inside the slot: the row has no room beyond its end (shell-page-settings.css 40)', () => {
-    expect(rule(`${ROW} .trailing > :focus-visible`)['outline-offset']).toBe('-2px');
+    expect(rule(`${ROW} .trailing > :focus-visible`)['outline-offset']).toBe(
+      'calc(-1 * var(--ov-focus-ring-width))',
+    );
   });
 
   it('writes no colour of its own, no z-index and no animation of geometry', () => {
@@ -78,7 +80,7 @@ describe('the stylesheet of the line layout', () => {
     expect(root['align-items']).toBe('center');
     expect(root['justify-content']).toBe('space-between');
     expect(root.width).toBe('100%');
-    expect(root['min-height']).toBe('24px');
+    expect(root['min-height']).toBe('var(--ov-height-24)');
     expect(root['box-sizing']).toBe('border-box');
     expect(root.flex).toBe('0 0 auto');
   });

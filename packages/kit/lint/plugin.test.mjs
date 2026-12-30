@@ -122,6 +122,20 @@ tester.run('no-restyle', plugin.rules['no-restyle'], {
   ],
 });
 
+tester.run('no-boxed-icon-button', plugin.rules['no-boxed-icon-button'], {
+  valid: [
+    { code: 'const a = <IconButton icon="copy" label="Copy" />;' },
+    { code: 'const a = <IconButton icon="copy" label="Copy" variant="primary" />;' },
+    { code: 'const a = <Button variant="secondary">Copy</Button>;' },
+  ],
+  invalid: [
+    {
+      code: 'const a = <IconButton icon="copy" label="Copy" variant="secondary" />;',
+      errors: [{ messageId: 'boxed' }],
+    },
+  ],
+});
+
 tester.run('no-raw-token-string', plugin.rules['no-raw-token-string'], {
   valid: [{ code: "const a = tokenVar('--ov-bg-window');" }],
   invalid: [

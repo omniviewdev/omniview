@@ -35,7 +35,7 @@
     inset-block: var(--ov-spacing-2);
     inset-inline-start: calc(var(--_depth) * var(--ov-indent-step) - var(--ov-spacing-8));
     width: 2px;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-pill);
     background-color: var(--ov-accent);
   }
 
@@ -85,7 +85,7 @@
   }
 
   .slot > :focus-visible {
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* A link opened this row: the fill is the info fill and fades out. Under reduced motion it holds still for the same time and goes at once. */

@@ -194,7 +194,7 @@ describe('the stylelint config makes its exceptions, each in one file only', () 
     expect(
       await lint(
         '.a { inline-size: calc(var(--_depth, 0) * 16px); }',
-        'src/components/Tree/Tree.module.css',
+        'src/components/Tree/Probe.module.css',
       ),
     ).toEqual([]);
     expect(
@@ -326,7 +326,7 @@ describe('the stylelint config keeps the places of a window to the theme', () =>
   it.each([
     ['.a { background-color: var(--ov-bg-island); }', 'read --ov-fill.'],
     ['.a { background-color: var(--ov-surface-content-cover); }', 'read --ov-fill.'],
-    ['.a { border: 1px solid var(--ov-border-rest); }', 'read --ov-edge.'],
+    ['.a { color: var(--ov-border-rest); }', 'read --ov-edge.'],
     [
       '.a { background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row)); }',
       'read --ov-hover.',
@@ -400,5 +400,87 @@ describe('the stylelint config keeps a part inside the components layer', () => 
         'src/components/Probe/Probe.examples.module.css',
       ),
     ).toEqual([]);
+  });
+});
+
+describe('the rules of the look', () => {
+  const rejected: ReadonlyArray<readonly [name: string, code: string, rule: string]> = [
+    [
+      'a card with an outline',
+      '.a { border: 1px solid var(--ov-border-subtle); }',
+      'ov/closed-line',
+    ],
+    [
+      'an outline by shadow',
+      '.a { box-shadow: inset 0 0 0 1px var(--ov-border-control); }',
+      'ov/closed-line',
+    ],
+    [
+      'the rim of a popup on what does not float',
+      '.a { border: 1px solid var(--ov-border-popup); }',
+      'ov/closed-line',
+    ],
+    [
+      'a private colour that is no edge',
+      '.a { --_b: var(--ov-link); border: 1px solid var(--_b); }',
+      'ov/closed-line',
+    ],
+    ['hover at rest', '.a { background-color: var(--ov-hover); }', 'ov/state-fill'],
+    [
+      'an accent for what is chosen',
+      '.a[aria-selected] { background-color: var(--ov-accent); }',
+      'ov/accent-place',
+    ],
+    ['a height by hand', '.a { min-height: 34px; }', 'ov/height-scale'],
+    [
+      'the corner of a button on a small box',
+      '.a { height: 16px; border-radius: var(--ov-radius-control); }',
+      'ov/small-corner',
+    ],
+    ['a corner set alone', '.a { border-start-start-radius: 0; }', 'ov/single-corner'],
+    [
+      'a second focus ring',
+      '.a:focus-visible { outline: var(--ov-focus-ring-width) solid var(--ov-focus-ring); }',
+      'ov/focus-ring',
+    ],
+    [
+      'a ring at an offset of its own',
+      '.a:focus-visible { outline-offset: 2px; }',
+      'ov/focus-ring',
+    ],
+  ];
+  it.each(rejected)('refuse %s', async (_name, code, rule) => {
+    expect(await lint(code)).toEqual([rule]);
+  });
+
+  it.each([
+    ['the edge that high contrast draws', '.a { border: 1px solid var(--ov-edge); }'],
+    ['an edge that a state colours', '.a { --_b: var(--ov-edge); border: 1px solid var(--_b); }'],
+    ['a line on one side', '.a { border-block-end: 1px solid var(--ov-border-subtle); }'],
+    [
+      'the rim of what floats',
+      '.a { border: 1px solid var(--ov-border-popup); box-shadow: var(--ov-shadow-popup); }',
+    ],
+    ['a hover', '.a:hover { background-image: linear-gradient(var(--ov-hover) 0 0); }'],
+    ['a step of the scale', '.a { block-size: var(--ov-height-32); }'],
+    ['a square picture', '.a { width: 24px; height: 24px; }'],
+    [
+      'the ring of an element that stands for another',
+      '.a:has(> input:focus-visible) { outline: var(--ov-focus-ring-width) solid var(--ov-focus-ring); }',
+    ],
+    [
+      'a ring drawn inside',
+      '.a:focus-visible { outline-offset: calc(-1 * var(--ov-focus-ring-width)); }',
+    ],
+  ])('accept %s', async (_name, code) => {
+    expect(await lint(code)).toEqual([]);
+  });
+
+  it('hold a file to its listed number, and ask for a lower one when it does better', async () => {
+    const file = 'src/components/Tabs/Tabs.module.css';
+    const line = '.a { border-block-end: 2px solid var(--ov-accent); }';
+    expect(await lint(line, file)).toEqual([]);
+    expect(await lint(`${line} ${line.replace('.a', '.b')}`, file)).toContain('ov/accent-place');
+    expect(await lint('.a { color: var(--ov-fg); }', file)).toEqual(['ov/accent-place']);
   });
 });

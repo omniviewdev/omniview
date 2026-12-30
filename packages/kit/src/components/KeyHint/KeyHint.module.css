@@ -31,8 +31,8 @@
     align-items: center;
     justify-content: center;
     padding-inline: var(--ov-spacing-4);
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-small);
     background-color: var(--ov-fill-quiet);
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the keys' line is the box inside the 1 px edges: one line of the scale less the two edges */
     line-height: calc(var(--ov-lh-16) - 2px);
@@ -57,7 +57,7 @@
     box-sizing: border-box;
     padding-inline: var(--ov-spacing-4);
     border-color: var(--ov-edge);
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-small);
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the box inside the 1 px edges: one 20 line less the two edges */
     line-height: calc(var(--ov-lh-20) - 2px);
   }

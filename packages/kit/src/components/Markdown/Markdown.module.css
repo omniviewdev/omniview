@@ -74,10 +74,6 @@
     text-align: start;
     cursor: pointer;
   }
-  .root :is(a, .inlineLink, summary, [tabindex]:is(li, h1, h2, h3, h4, h5, h6)):focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 2px;
-  }
 
   /* The parts of a long list are drawn as lists of their own, and read as one. */
   .root [data-ov-follows='tight'] {
@@ -92,7 +88,7 @@
     padding: var(--ov-spacing-2) var(--ov-spacing-4);
   }
   .root :is(:not(pre) > code, kbd, blockquote, .alert) {
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-small);
     background-color: var(--ov-fill-quiet);
   }
 
@@ -103,8 +99,8 @@
   /* Inside a box of the same colour, which in some themes is that of the editor as well. */
   .root :is(blockquote, .alert) :is(:not(pre) > code, kbd) {
     padding-inline: var(--ov-spacing-2);
-    border: 1px solid var(--ov-border-subtle);
-    background-color: var(--ov-fill);
+    border: 1px solid var(--ov-edge);
+    background-color: var(--ov-fill-quiet);
   }
   /* The colours of the syntax are checked against this ground. */
   .root .codeBlock {
@@ -113,9 +109,9 @@
     align-items: flex-start;
     gap: var(--ov-spacing-4);
     padding: var(--ov-spacing-4) var(--ov-spacing-4) var(--ov-spacing-4) var(--ov-spacing-8);
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
-    background-color: var(--ov-fill);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-group);
+    background-color: var(--ov-fill-quiet);
   }
   .root .turning {
     display: contents;
@@ -259,12 +255,11 @@
     inline-size: 100%;
   }
   .root th {
-    background-color: var(--ov-fill-quiet);
     text-align: start;
   }
   .root :is(th, td) {
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
-    border: 1px solid var(--ov-border-subtle);
+    border-block-end: 1px solid var(--ov-border-subtle);
   }
   .root [data-ov-align='left'] {
     text-align: left;

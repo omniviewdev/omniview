@@ -65,22 +65,21 @@
     padding-inline: var(--ov-spacing-6);
     overflow-x: hidden;
     overflow-y: auto;
-    border-radius: var(--ov-radius-mark);
+    border-radius: var(--ov-radius-small);
     background-color: var(--ov-fill-quiet);
-    outline: 1px solid var(--ov-border-subtle);
+    outline: 1px solid var(--ov-edge);
     outline-offset: -1px;
     overflow-wrap: anywhere;
     white-space: pre-wrap;
   }
 
   .value[role='textbox']:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* In a table the row is as high as the button and the header is sticky over the first row: the ring is inside the button. */
   td .root > button:focus-visible {
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .problem {

@@ -57,6 +57,7 @@ function MenuButton({
       tabIndex={-1}
       className={styles.item}
       data-ov-menu-item={row.index}
+      data-ov-chosen={row.disabled ? undefined : 'focus'}
       onPointerEnter={intent?.onPointerEnter}
       onPointerLeave={intent?.onPointerLeave}
       onFocus={intent?.onFocus}

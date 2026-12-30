@@ -18,6 +18,7 @@ import styles from './DataTable.module.css';
 import { headerReorder } from './headerReorder';
 import type { Pins } from './Row';
 import type { Below } from './rowsBelow';
+import { bandPlaces, bandsAfter } from './bands';
 import { TableBody } from './TableBody';
 import { TableHeader } from './TableHeader';
 import type {
@@ -592,7 +593,7 @@ export function DataTable<TRow>({
   );
   const pick = range.pick;
 
-  const boxes = selection?.boxes;
+  const boxes = selection?.boxes ?? 'near';
   // Something is selected, and a press on a row then ticks it.
   const pressTicks = selection?.press === 'row' && selection.selected.size > 0;
   const open = nest?.open;
@@ -669,6 +670,19 @@ export function DataTable<TRow>({
   );
 
   const { totalSize } = windowed;
+  const places = useMemo(
+    () =>
+      bandPlaces(
+        sorted.length,
+        below === undefined
+          ? undefined
+          : (index) =>
+              nested?.[index]?.loading !== true &&
+              below.heading(sorted[index]!.original) !== undefined,
+      ),
+    [sorted, nested, below],
+  );
+  const bandsBelow = placeholder ? [] : bandsAfter(places, sorted.length, rowHeight, viewHeight);
   const body = useMemo(
     () => (
       <TableBody
@@ -694,6 +708,7 @@ export function DataTable<TRow>({
         nest={nested}
         identity={identity}
         below={below}
+        places={places}
         editing={editing}
         onEditing={setEditing}
         onClick={onBodyClick}
@@ -723,6 +738,7 @@ export function DataTable<TRow>({
       pendingRows,
       current,
       below,
+      places,
       editing,
       setEditing,
       onBodyClick,
@@ -774,12 +790,19 @@ export function DataTable<TRow>({
       role="region"
       aria-label={label}
       data-ov-scroll-region=""
+      data-ov-chooser=""
       tabIndex={0}
       data-ov-lines={lines}
       data-ov-glyph={rowGlyph}
       data-ov-nest={nest === undefined ? undefined : ''}
       data-ov-headings={below === undefined ? undefined : ''}
-      data-ov-boxes={boxes === 'near' ? (selection!.selected.size > 0 ? 'all' : 'near') : undefined}
+      data-ov-boxes={
+        selection !== undefined && boxes === 'near'
+          ? selection.selected.size > 0
+            ? 'all'
+            : 'near'
+          : undefined
+      }
       data-ov-menus={rowMenuShown === 'near' ? 'near' : undefined}
       style={{
         '--_max-height': maxHeight === undefined ? undefined : `${maxHeight}px`,
@@ -891,6 +914,17 @@ export function DataTable<TRow>({
           )}
         </StemDecisions.Provider>
       </table>
+      {bandsBelow.length === 0 ? null : (
+        <div
+          className={styles.below}
+          aria-hidden="true"
+          style={{ '--_rows': sorted.length, '--_table-width': `${plan.total}px` }}
+        >
+          {bandsBelow.map((at) => (
+            <span key={at} className={styles.band} style={{ '--_at': at }} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

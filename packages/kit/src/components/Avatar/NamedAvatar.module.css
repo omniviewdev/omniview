@@ -48,7 +48,7 @@
   }
 
   .root[data-ov-shape='square'] {
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-tile);
   }
 
   .root[data-ov-color='green'] {

@@ -13,7 +13,7 @@
     align-items: center;
     justify-content: center;
     border: 0;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-tile);
     color: var(--_tone);
   }
 

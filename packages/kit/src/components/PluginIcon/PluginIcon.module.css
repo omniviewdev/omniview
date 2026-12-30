@@ -54,7 +54,7 @@
     justify-content: center;
     width: 100%;
     height: 100%;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-tile);
   }
 
   /* The plugin's image in the glyph's box: contained, whole, never the pointer's target. */

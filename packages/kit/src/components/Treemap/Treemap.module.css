@@ -150,7 +150,7 @@
   }
   .row:focus-visible,
   .row:focus-visible .tile {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline: var(--ov-focus-ring-width) solid var(--ov-focus-ring);
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 }

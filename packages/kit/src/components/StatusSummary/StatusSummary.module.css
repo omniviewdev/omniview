@@ -8,7 +8,7 @@
     align-items: center;
     gap: var(--ov-spacing-4) var(--ov-spacing-8);
     min-width: 0;
-    min-height: 24px;
+    min-height: var(--ov-height-24);
     margin: 0;
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
@@ -30,8 +30,6 @@
   /* A value with a detail is a tooltip target in the tab order: it draws the ring as a control does. */
   .item:focus-visible {
     border-radius: var(--ov-radius-control);
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 2px;
   }
 
   .item b {

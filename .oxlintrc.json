@@ -216,6 +216,7 @@
       "excludeFiles": ["**/*.test.*", "**/*.spec.*"],
       "rules": {
         "kit/no-static-style": "error",
+        "kit/no-boxed-icon-button": "error",
         "kit/no-runtime-style-write": "error",
         "no-restricted-imports": [
           "error",

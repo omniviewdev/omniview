@@ -39,7 +39,7 @@
 
     position: sticky;
     inset-block-start: 0;
-    z-index: 5;
+    z-index: 6;
     width: var(--_table-width);
     height: 0;
     pointer-events: none;
@@ -49,6 +49,22 @@
     position: sticky;
     inset-inline-start: 0;
     width: var(--_view-width);
+  }
+
+  /* While the table scrolls sideways the rows keep their distance from both edges of the region: what passes there is covered. */
+  .held::before,
+  .held::after {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    width: var(--ov-spacing-6);
+    height: var(--_view-height);
+    background-color: var(--ov-fill);
+    content: '';
+  }
+
+  .held::after {
+    inset-inline: auto 0;
   }
 
   .shade {
@@ -180,7 +196,7 @@
   .head {
     position: sticky;
     inset-block-start: 0;
-    z-index: 2;
+    z-index: 3;
     height: var(--ov-table-header-height);
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the 10 px cell inset is the one value outside the spacing scale (design 13, tokens/manifest.ts SPACING) */
     padding: var(--ov-row-pad) 10px;
@@ -216,7 +232,7 @@
   /* The header a drag has hold of (`useSortable` on the header row, `headerReorder.ts`) follows the pointer over the others, on a fill of its own so that they do not show through it, and above the pinned ones; the others stay
      where they are and the body does not move. */
   .head[data-ov-sortable-dragging] {
-    z-index: 4;
+    z-index: 5;
     background-color: var(--ov-fill);
     opacity: 0.8;
   }
@@ -239,7 +255,6 @@
     margin: 0;
     padding: 0;
     border: 0;
-    border-radius: var(--ov-radius-control);
     background: transparent;
     cursor: col-resize;
     touch-action: none;
@@ -251,7 +266,7 @@
     position: absolute;
     inset-block: 0;
     inset-inline: 2px;
-    background-color: var(--ov-border-raised);
+    background-color: var(--ov-border-subtle);
     opacity: 0;
   }
 
@@ -266,8 +281,7 @@
   }
 
   .resize:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* The sort control: a native button that is the header's text, with the arrow of the active direction after it. Its box is the row
@@ -316,13 +330,12 @@
     max-width: calc(100% + var(--ov-spacing-8));
     margin-inline: calc(-1 * var(--ov-spacing-4));
     padding-inline: var(--ov-spacing-4);
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* A command in a cell is as tall as its row: its ring is inside it, or the next row, the header or the region's edge takes part of it. */
   .cell button:focus-visible {
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* A control that takes the focus is scrolled clear of the sticky header. */
@@ -340,8 +353,23 @@
 
   /* The first row of a group draws a rule above itself in the cell's own box (a background, so it takes no height and leaves the pinned edges' shadows alone): the rows of one group read together. */
   .row[data-ov-group='start'] > .cell {
-    --_group-line: linear-gradient(to bottom, var(--ov-border-popup) 1px, transparent 1px);
+    --_group-line: linear-gradient(to bottom, var(--ov-border-subtle) 1px, transparent 1px);
+
     background-image: var(--_group-line);
+  }
+
+  /* Every second row has the quiet band of a list (`bands.ts` says which), and no line stands between two rows. High contrast has no band: a line on both sides of these rows parts them there. */
+  .row[data-ov-band] > .cell,
+  .band {
+    --_band:
+      linear-gradient(
+        var(--ov-edge) 1px,
+        transparent 1px calc(100% - 1px),
+        var(--ov-edge) calc(100% - 1px)
+      ),
+      linear-gradient(var(--ov-row-alternate) 0 0);
+
+    background-image: var(--_group-line, none), var(--_band);
   }
 
   /* A cell that holds a command or a SensitiveValue gives back its block padding: a 24 px command in a 24 px row would otherwise make the row 32 px, and a row
@@ -427,15 +455,15 @@
     background-color: var(--ov-hover);
   }
 
-  /* The mark: a 16 px box with the radius of a control, an island fill and the raised edge when off; accent, edge and all, when on or
+  /* The mark: a 16 px box with the control edge when off; accent, edge and all, when on or
      mixed (base.css 1138-1139). */
   .check::before {
     content: '';
     box-sizing: border-box;
     width: 16px;
     height: 16px;
-    border: 1px solid var(--ov-border-raised);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-border-control);
+    border-radius: var(--ov-radius-small);
     background-color: var(--ov-fill);
   }
 
@@ -443,6 +471,11 @@
   .check:indeterminate::before {
     border-color: var(--ov-accent);
     background-color: var(--ov-accent);
+  }
+
+  /* The accent is lost on the fill of a chosen row: the edge there is the selection's ink. */
+  .row[data-ov-chosen] .check::before {
+    border-color: var(--ov-border-control);
   }
 
   /* The mark: a check or a dash, drawn as a second pseudo-element over the box, so a checkbox is one element. */
@@ -469,8 +502,7 @@
   }
 
   .check:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* The button that ends a row and opens its menu (`rowMenuLabel`). Every row draws it, with no pointer or focus needed: it is how a person sees that a row has actions. */
@@ -529,8 +561,7 @@
   }
 
   .menu:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* The placeholder rows of a table that is loading: static bars in real rows, so the table keeps its height and its columns when the rows arrive. They
@@ -548,7 +579,7 @@
   .check[aria-disabled='true']::before,
   .check[aria-disabled='true']:checked::before,
   .check[aria-disabled='true']:indeterminate::before {
-    border-color: var(--ov-border-disabled);
+    border-color: var(--ov-icon-disabled);
     background-color: var(--ov-fill);
   }
 
@@ -673,7 +704,7 @@
   }
 
   /* Where not even the start of the name has room, what stands after it is cut, and never runs under the commands. The words of a refused name leave the row. */
-  .said:not([data-ov-field]) {
+  .across:not([data-ov-field]) .said {
     overflow-x: clip;
   }
 
@@ -729,7 +760,12 @@
     padding-block: 0;
   }
 
-  /* Over the next row, and over its pinned cells. */
+  /* A heading whose name is written stands over the pinned cells of the rows below, where the words of a refusal lie. */
+  .across[data-ov-field] {
+    z-index: 2;
+  }
+
+  /* Over the next row, and over its pinned cells. No wider than the field, which ends before the row's own commands. */
   .fieldError {
     position: absolute;
     inset-block-start: 100%;
@@ -737,7 +773,7 @@
     z-index: 2;
     box-sizing: border-box;
     width: max-content;
-    max-width: var(--ov-field-width-normal);
+    max-width: 100%;
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
     border: 1px solid var(--ov-error-control);
     border-radius: var(--ov-radius-control);
@@ -750,7 +786,7 @@
     box-sizing: border-box;
     align-self: center;
     width: calc(var(--ov-disclosure-size) + 2 * var(--ov-spacing-4));
-    min-height: 24px;
+    min-height: var(--ov-height-24);
     height: 100%;
     margin-inline: calc(-1 * var(--ov-spacing-4));
   }
@@ -793,7 +829,7 @@
   /* A pinned edge's line is a shadow too: the ring is drawn with it, not under it. */
   .region[data-ov-scrolled~='inline'] .row[data-ov-nest]:focus-visible > .cell[data-ov-edge] {
     box-shadow:
-      inset -1px 0 0 var(--ov-border-raised),
+      inset -1px 0 0 var(--ov-border-subtle),
       inset 0 2px 0 var(--ov-focus-ring),
       inset 0 -2px 0 var(--ov-focus-ring);
   }
@@ -803,14 +839,14 @@
     > .cell[data-ov-edge]:first-child {
     box-shadow:
       inset 2px 0 0 var(--ov-focus-ring),
-      inset -1px 0 0 var(--ov-border-raised),
+      inset -1px 0 0 var(--ov-border-subtle),
       inset 0 2px 0 var(--ov-focus-ring),
       inset 0 -2px 0 var(--ov-focus-ring);
   }
 
   .region[data-ov-scrolled~='inline'] .row[data-ov-nest]:focus-visible > .cell[data-ov-pin='end'] {
     box-shadow:
-      inset 1px 0 0 var(--ov-border-raised),
+      inset 1px 0 0 var(--ov-border-subtle),
       inset 0 2px 0 var(--ov-focus-ring),
       inset 0 -2px 0 var(--ov-focus-ring);
   }
@@ -830,22 +866,22 @@
     border: 0;
   }
 
-  /* Hover is the pointer's, never React's: a row under the pointer paints only when a click on it does something. */
+  /* Hover is the pointer's, never React's: a row under the pointer paints only when a click on it does something. It takes the place of a band: both together would cost text its contrast. */
   .table[data-ov-activatable] .row {
     cursor: default;
   }
 
-  .table[data-ov-activatable] .row:not([data-ov-selected]):hover > .cell:not([aria-current]) {
-    background-image: linear-gradient(var(--ov-hover), var(--ov-hover));
+  .table[data-ov-activatable] .row:not([data-ov-chosen]):hover > .cell:not([data-ov-chosen]) {
+    background-image: linear-gradient(var(--ov-hover) 0 0);
   }
 
   /* A press on a heading folds it, whatever a press on a row does; one with nothing below it does nothing. */
-  .row[data-ov-heading][aria-expanded]:not([data-ov-selected]):hover > .cell {
-    background-image: linear-gradient(var(--ov-hover), var(--ov-hover));
+  .row[data-ov-heading][aria-expanded]:not([data-ov-chosen]):hover > .cell {
+    background-image: linear-gradient(var(--ov-hover) 0 0);
   }
 
   .table[data-ov-activatable]
-    .row[data-ov-heading]:not([aria-expanded], [data-ov-selected]):hover
+    .row[data-ov-heading]:not([aria-expanded], [data-ov-chosen]):hover
     > .cell {
     background-image: none;
   }
@@ -861,21 +897,85 @@
 
   .region[data-ov-boxes='near'] .row:is(:hover, :focus-within) .check::before,
   .region[data-ov-menus='near']
-    .row:is(:hover, :focus-within, [data-ov-selected], [data-ov-heading])
+    .row:is(:hover, :focus-within, [data-ov-chosen], [data-ov-heading])
     .menu
     > svg,
   .region[data-ov-menus='near'] .row .menu[aria-expanded='true'] > svg {
     visibility: visible;
   }
 
-  .row[data-ov-selected] > .cell {
-    background-color: var(--ov-selection-quiet);
+  /* A chosen row, and the one cell shown elsewhere (`DataTableColumn.chosen`). The fill is laid over the cell's own ground, so that a pinned cell goes on hiding what passes under it. */
+  .row[data-ov-chosen] > .cell,
+  .cell[data-ov-chosen] {
+    background-image:
+      var(--_ov-selection-indicator, none), linear-gradient(var(--ov-chosen-fill) 0 0),
+      var(--_group-line, none);
     color: var(--ov-fg);
   }
 
-  .region:focus-within .row[data-ov-selected] > .cell {
-    background-color: var(--ov-selection);
-    background-image: var(--_ov-selection-indicator, none), var(--_group-line, none);
+  /* stylelint-disable ov/single-corner -- a `tr` has no corner of its own: its end cells make it */
+  /* The fill of a row stands 6 px off both edges of the table, with the corners of a row: the two end cells keep those 6 px as a border that nothing paints. */
+  .row > .cell:not([data-ov-kind='heading']):first-child {
+    border-inline-start: var(--ov-spacing-6) solid transparent;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the corner of the padding box is that of a row: the border's width is added on its side */
+    border-start-start-radius: calc(var(--ov-radius-row) + var(--ov-spacing-6)) var(--ov-radius-row);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- as above */
+    border-end-start-radius: calc(var(--ov-radius-row) + var(--ov-spacing-6)) var(--ov-radius-row);
+    background-clip: padding-box;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- what the border leaves of the 12 px edge inset of the first cell */
+    padding-inline-start: 6px;
+  }
+
+  .row > .cell:not([data-ov-kind='heading']):last-child {
+    border-inline-end: var(--ov-spacing-6) solid transparent;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- as above */
+    border-start-end-radius: calc(var(--ov-radius-row) + var(--ov-spacing-6)) var(--ov-radius-row);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- as above */
+    border-end-end-radius: calc(var(--ov-radius-row) + var(--ov-spacing-6)) var(--ov-radius-row);
+    background-clip: padding-box;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- what the border leaves of the 12 px edge inset of the last cell */
+    padding-inline-end: 6px;
+  }
+
+  /* Chosen rows that touch are one shape, round at its outer corners alone. */
+  .row:is([data-ov-touches='before'], [data-ov-touches='both'])
+    > .cell:is(:first-child, :last-child):not([data-ov-kind='heading']) {
+    border-start-start-radius: 0;
+    border-start-end-radius: 0;
+  }
+
+  .row:is([data-ov-touches='after'], [data-ov-touches='both'])
+    > .cell:is(:first-child, :last-child):not([data-ov-kind='heading']) {
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+
+  /* stylelint-enable ov/single-corner */
+
+  /* The bands go on below the last row to the end of the region, as wide as the table. */
+  .below {
+    --_rows: 0;
+
+    position: absolute;
+    inset-block: calc(
+        max(var(--ov-table-header-height), var(--ov-lh-16) + 2 * var(--ov-row-pad) + 1px) +
+          var(--_rows) * var(--_row-height)
+      )
+      0;
+    inset-inline-start: 0;
+    inline-size: max(100%, var(--_table-width));
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .band {
+    --_at: 0;
+
+    position: absolute;
+    inset-block-start: calc(var(--_at) * var(--_row-height));
+    inset-inline: var(--ov-spacing-6);
+    block-size: var(--_row-height);
+    border-radius: var(--ov-radius-row);
   }
 
   /* The current row has the fill of a checked one. Where rows have checkboxes a bar at its start tells them apart: a shape, not a colour alone. */
@@ -893,7 +993,7 @@
   }
 
   .head[data-ov-pin] {
-    z-index: 3;
+    z-index: 4;
   }
 
   .head[data-ov-pin='0'],
@@ -929,35 +1029,15 @@
     inset-inline: auto;
   }
 
-  .row[data-ov-selected] > .cell[data-ov-pin] {
-    background-color: var(--ov-selection-quiet);
-  }
-
-  .region:focus-within .row[data-ov-selected] > .cell[data-ov-pin] {
-    background-color: var(--ov-selection);
-    background-image: var(--_ov-selection-indicator, none), var(--_group-line, none);
-  }
-
-  /* The one cell shown elsewhere (`DataTableColumn.chosen`) is filled as a selected row is, pinned or not. */
-  .row > .cell[aria-current] {
-    background-color: var(--ov-selection-quiet);
-    color: var(--ov-fg);
-  }
-
-  .region:focus-within .row > .cell[aria-current] {
-    background-color: var(--ov-selection);
-    background-image: var(--_ov-selection-indicator, none), var(--_group-line, none);
-  }
-
   /* The fill alone is faint where the focus is elsewhere (in the panel, as a rule), and in a selected row it is the row's: a line with 3:1 on the ground bounds the cell in every theme, and is all that forced colours
      draw. A nested row that has the focus has its ring alone: in forced colours the ring's outline is the more exact rule, and elsewhere the ring is a shadow, so the line is taken away. */
-  .row > .cell[aria-current] {
+  .row > .cell[data-ov-chosen] {
     outline: 1px solid var(--ov-border-control);
     outline-offset: -1px;
   }
 
   @media not (forced-colors: active) {
-    .row[data-ov-nest]:focus-visible > .cell[aria-current] {
+    .row[data-ov-nest]:focus-visible > .cell[data-ov-chosen] {
       outline: none;
     }
   }
@@ -966,13 +1046,13 @@
      while the table scrolls at all (the planner pins the end only then). */
   .region[data-ov-scrolled~='inline'] .head[data-ov-edge],
   .region[data-ov-scrolled~='inline'] .cell[data-ov-edge] {
-    box-shadow: inset -1px 0 0 var(--ov-border-raised);
+    box-shadow: inset -1px 0 0 var(--ov-border-subtle);
   }
 
   .head[data-ov-pin='end'],
   .cell[data-ov-pin='end'] {
     inset-inline-end: 0;
-    box-shadow: inset 1px 0 0 var(--ov-border-raised);
+    box-shadow: inset 1px 0 0 var(--ov-border-subtle);
   }
 
   /* One em of the cells' text: its size changes with the size of the text, which a column's stems are judged by. */

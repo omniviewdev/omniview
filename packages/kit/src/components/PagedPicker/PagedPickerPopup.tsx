@@ -535,6 +535,7 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
           ref={list}
           id={`${listId}-list`}
           className={styles.list}
+          data-ov-chooser="always"
           role="listbox"
           aria-label={label}
           aria-multiselectable="true"

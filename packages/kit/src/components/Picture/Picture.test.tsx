@@ -155,7 +155,6 @@ describe('the Picture stylesheet', () => {
     });
     expect(declarationsOf(css, '.root').overflow).toBe('clip');
     expect(declarationsOf(css, '.missing')['justify-content']).toBe('safe center');
-    expect(declarationsOf(css, '.open:focus-visible').outline).toContain('2px solid');
   });
   it('takes the size of the box from the caller, with the file out of the flow', () => {
     expect(declarationsOf(css, '.root')['aspect-ratio']).toBe('var(--_width) / var(--_height)');

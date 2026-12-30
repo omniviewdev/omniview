@@ -49,7 +49,7 @@
     align-items: center;
     gap: var(--ov-spacing-8);
     box-sizing: border-box;
-    block-size: 32px;
+    block-size: var(--ov-height-32);
     padding-inline: var(--ov-spacing-16);
   }
 
@@ -70,7 +70,6 @@
     margin: 0;
     padding: 0;
     border: 0;
-    border-radius: 0;
     background-color: transparent;
     color: var(--ov-fg);
     caret-color: var(--ov-fg-editor);
@@ -94,7 +93,7 @@
     flex: 0 0 auto;
     align-items: center;
     box-sizing: border-box;
-    block-size: 24px;
+    block-size: var(--ov-height-24);
     padding-inline: var(--ov-spacing-16);
     border-block-start: 1px solid var(--ov-border-popup);
     color: var(--ov-fg-muted);
@@ -147,23 +146,23 @@
     min-block-size: 26px;
     margin: 0;
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-row);
     background-color: transparent;
     color: var(--ov-fg);
     cursor: default;
   }
 
   /* The active option is the one fill, shared by the keyboard and the pointer. */
-  .option[data-active] {
-    --_sub: var(--ov-fg-editor);
+  .option[data-ov-chosen] {
+    --_sub: var(--ov-fg-muted);
 
-    background-color: var(--ov-selection);
+    background-color: var(--ov-chosen-fill);
     background-image: var(--_ov-selection-indicator, none);
   }
 
   /* A fill is not drawn in forced colours: the active option is an outline there. */
   @media (forced-colors: active) {
-    .option[data-active] {
+    .option[data-ov-chosen] {
       outline: 2px solid currentcolor;
       outline-offset: -2px;
     }
@@ -188,7 +187,7 @@
     inline-size: 14px;
     block-size: 14px;
     border: 1px solid var(--ov-border-control);
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-small);
     color: var(--ov-fg);
   }
 

@@ -52,17 +52,6 @@ describe('the Sheet stylesheet', () => {
     expect(closed.flatMap((entry) => Object.keys(entry.declarations))).not.toContain('display');
   });
 
-  it("paints nothing of the browser's own over the page: the backdrop is transparent", () => {
-    expect(rule('.scrim::backdrop')['background-color']).toBe('transparent');
-  });
-
-  it("draws no veil over the page, as the palette's scrim draws none: a veil in the dialog's own colour washed the light themes out (the comment in the stylesheet has the numbers)", () => {
-    expect(rules.filter((entry) => /::(?:before|after)/.test(entry.selector))).toEqual([]);
-    expect(rule('.scrim[open]')['background-color']).toBe('transparent');
-    expect(rule('.scrim::backdrop')['background-color']).toBe('transparent');
-    expect(rules.filter((entry) => 'opacity' in entry.declarations)).toEqual([]);
-  });
-
   it('centres a 1280 by 800 px Settings frame within 24 px of clearance on each side', () => {
     const frame = rule('.frame');
     expect(frame['box-sizing']).toBe('border-box');

@@ -6,8 +6,8 @@
     align-items: center;
     gap: var(--ov-spacing-8);
     min-width: 0;
-    height: 41px;
-    min-height: 41px;
+    height: var(--ov-height-40);
+    min-height: var(--ov-height-40);
     padding-inline: var(--ov-spacing-12) var(--ov-spacing-8);
     color: var(--ov-fg);
   }

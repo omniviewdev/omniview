@@ -29,11 +29,11 @@
     overflow: hidden;
   }
 
-  /* A box of its own: an edge and the control radius, with the rows inside it. */
+  /* A box of its own: a quiet fill and the control radius, with the rows inside it. */
   .root[data-ov-surface='bordered'] {
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
-    background-color: var(--ov-fill);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-group);
+    background-color: var(--ov-fill-quiet);
   }
 
   .canvas {
@@ -44,14 +44,14 @@
     min-inline-size: 0;
   }
 
-  /* A row starts at the row inset plus its depth times the indent step, then holds the chevron slot, the gap, the glyph slot (when the tree has glyphs), the gap and the label. The slots are on every row, so a child's chevron stands under its parent's glyph and a leaf's label under its siblings'. Selection runs edge to edge. */
+  /* A row starts at the row inset plus its depth times the indent step, then holds the chevron slot, the gap, the glyph slot (when the tree has glyphs), the gap and the label. The slots are on every row, so a child's chevron stands under its parent's glyph and a leaf's label under its siblings'. The fill of a row stands 6 px off both edges of the tree. */
   .row {
     --_depth: 0;
     --_row: 0;
 
     position: absolute;
     inset-block-start: calc(var(--_row) * var(--_row-height));
-    inset-inline: 0;
+    inset-inline: var(--ov-spacing-6);
     display: flex;
     box-sizing: border-box;
     align-items: center;
@@ -59,6 +59,7 @@
     block-size: var(--_row-height);
     padding-inline-start: calc(var(--ov-row-inset) + var(--_depth) * var(--ov-indent-step));
     padding-inline-end: var(--ov-row-inset);
+    border-radius: var(--ov-radius-row);
     color: var(--ov-fg);
     cursor: default;
   }
@@ -67,30 +68,18 @@
     background-color: var(--ov-hover);
   }
 
-  .row[aria-selected='true'],
-  .row[data-ov-selected='true'] {
-    background-color: var(--ov-selection-quiet);
+  .row[data-ov-chosen] {
+    background-color: var(--ov-chosen-fill);
+    background-image: var(--_ov-selection-indicator, none);
   }
 
-  .root:focus-within .row[aria-selected='true'],
-  .root:focus-within .row[data-ov-selected='true'] {
-    background-color: var(--ov-selection);
+  .row:focus-visible {
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
-  .row:focus {
+  /* A chosen row is the filled bar, in full while the tree has the focus: no ring on top of it. */
+  .row[data-ov-chosen]:focus {
     outline: 0;
-  }
-
-  /* The window has lost the system's focus (the shell marks its element): the selection calms, as a native source list's does. */
-  :global([data-window-inactive]) .root:focus-within .row[aria-selected='true'],
-  :global([data-window-inactive]) .root:focus-within .row[data-ov-selected='true'] {
-    background-color: var(--ov-selection-quiet);
-  }
-
-  /* A selected row is the filled bar (accent while the tree has focus, muted otherwise); only a row that is not selected shows the keyboard ring. */
-  .row:focus-visible:not([aria-selected='true'], [data-ov-selected='true']) {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
   }
 
   .row[aria-disabled='true'] {

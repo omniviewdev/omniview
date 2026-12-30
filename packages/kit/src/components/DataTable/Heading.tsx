@@ -322,7 +322,7 @@ function HeadingImpl<TRow>({
       className={styles.row}
       aria-rowindex={index + 2}
       data-ov-index={index}
-      data-ov-selected={current === true ? 'true' : undefined}
+      data-ov-chosen={current === true ? '' : undefined}
       aria-current={current === true ? 'true' : undefined}
       tabIndex={-1}
       data-ov-nest=""
@@ -340,7 +340,11 @@ function HeadingImpl<TRow>({
         colSpan={span}
         aria-colspan={span}
       >
-        <div className={styles.across} data-ov-selects={selects ? '' : undefined}>
+        <div
+          className={styles.across}
+          data-ov-selects={selects ? '' : undefined}
+          data-ov-field={heading.field === undefined ? undefined : ''}
+        >
           {selects ? (
             <span className={styles.boxPlace} data-ov-box-place="">
               {ticked === undefined ? null : (
@@ -389,10 +393,7 @@ function HeadingImpl<TRow>({
             >
               {expanded === undefined ? null : <Icon name="chevron-right" size={12} />}
             </span>
-            <div
-              className={styles.said}
-              data-ov-field={heading.field === undefined ? undefined : ''}
-            >
+            <div className={styles.said}>
               {heading.picture}
               {heading.field === undefined ? (
                 <Name heading={heading} />

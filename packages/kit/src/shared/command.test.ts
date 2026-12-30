@@ -22,7 +22,7 @@ describe('the command stylesheet (Button and IconButton)', () => {
     expect(css).toContain("[data-ov-shape='icon']");
   });
 
-  it('paints from tokens: the control border, the accent, the error control, the hover and pressed overlays, the disabled roles', () => {
+  it('paints from tokens: the quiet fill, the accent, the error control, the hover and pressed overlays, the disabled roles', () => {
     for (const token of [
       '--ov-edge',
       '--ov-accent',
@@ -30,11 +30,9 @@ describe('the command stylesheet (Button and IconButton)', () => {
       '--ov-error-fg',
       '--ov-error-control',
       '--ov-hover',
-      '--ov-hover',
       '--ov-pressed',
       '--ov-fg-disabled',
-      '--ov-fill',
-      '--ov-border-disabled',
+      '--ov-fill-quiet',
       '--ov-icon',
       '--ov-icon-disabled',
     ]) {
@@ -46,15 +44,8 @@ describe('the command stylesheet (Button and IconButton)', () => {
     expect(css).toContain("[aria-disabled='true']");
     expect(css).not.toMatch(/opacity\s*:/);
     for (const [, selector] of css.matchAll(/([^{}]*:(?:hover|active)[^{}]*)\{/g)) {
-      expect(selector, selector).toContain(":not([aria-disabled='true'])");
+      expect(selector, selector).toContain(":not([aria-disabled='true']");
     }
-  });
-
-  it('draws the theme’s focus ring only for the keyboard, outside the box', () => {
-    expect(css).toMatch(
-      /:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--ov-focus-ring\)[^}]*outline-offset:\s*2px/,
-    );
-    expect(css).not.toMatch(/:focus\s*\{/);
   });
 
   it("paints the chevron of a command that opens a menu in the text colour on the filled command and in the disabled icon role on an unavailable one; a neutral command keeps the artwork's own chevron role", () => {

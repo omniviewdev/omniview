@@ -50,7 +50,7 @@
     padding-block: var(--ov-spacing-2);
     padding-inline: var(--ov-spacing-8);
     border: 1px solid transparent;
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-row);
     background-color: transparent;
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
@@ -64,26 +64,18 @@
     cursor: default;
   }
 
-  .item:not([data-ov-selected]):hover {
+  .item:not([data-ov-chosen]):hover {
     background-color: var(--ov-hover);
   }
 
-  /* A source list's selection, as the tree draws it: a fill with no edge, the active one while the list has the focus, and calm again while the window does not. */
-  .item[data-ov-selected='true'] {
-    background-color: var(--ov-selection-quiet);
-  }
-
-  .root:focus-within .item[data-ov-selected='true'] {
-    background-color: var(--ov-selection);
-  }
-
-  :global([data-window-inactive]) .root:focus-within .item[data-ov-selected='true'] {
-    background-color: var(--ov-selection-quiet);
+  /* What is chosen, as the tree draws it. */
+  .item[data-ov-chosen] {
+    background-color: var(--ov-chosen-fill);
+    background-image: var(--_ov-selection-indicator, none);
   }
 
   .item:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* The step of a sequence: a 16 px circle with its number in the figures of a table. The line that joins it to the step before and the step after is a 1 px rule on the circle's axis,
@@ -96,7 +88,7 @@
     justify-content: center;
     inline-size: 16px;
     block-size: 16px;
-    border: 1px solid var(--ov-border-control);
+    border: 1px solid var(--ov-edge);
     border-radius: 50%;
     background-color: var(--ov-fill-quiet);
     color: var(--ov-fg-muted);
@@ -105,10 +97,8 @@
     line-height: var(--ov-lh-16);
   }
 
-  .item[data-ov-selected='true'] > .step {
-    border-color: var(--ov-accent);
-    background-color: var(--ov-accent);
-    color: var(--ov-fg-over-accent);
+  .item[data-ov-chosen] > .step {
+    font-weight: 600;
   }
 
   .item[data-ov-join='before']::before,
@@ -185,10 +175,6 @@
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
     font-variant-numeric: tabular-nums;
-  }
-
-  .item[data-ov-selected='true'] > .count {
-    color: var(--ov-fg);
   }
 
   /* An entry with a switch: the switch lies over the end of the entry, which keeps its room, so that the fill of the entry is under both. */

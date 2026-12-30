@@ -5,9 +5,9 @@
     min-width: 0;
     max-width: 100%;
     padding: var(--ov-spacing-4);
-    border: 1px solid var(--ov-border-subtle);
+    border: 1px solid var(--ov-border-popup);
     border-radius: var(--ov-radius-floating);
-    background-color: var(--ov-fill);
+    box-shadow: var(--ov-shadow-tooltip);
   }
 
   /* Wrap between choices first, keeping each set of commands together when it fits. */

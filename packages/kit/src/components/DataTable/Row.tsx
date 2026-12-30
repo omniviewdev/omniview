@@ -17,6 +17,9 @@ export type Pins = {
   readonly end: number;
 };
 
+/** The sides on which a chosen row touches another chosen one. */
+export type Joins = 'before' | 'after' | 'both' | undefined;
+
 type RowProps<TRow> = {
   readonly row: TRow;
   /** The position among the sorted rows, from 0. */
@@ -49,6 +52,10 @@ type RowProps<TRow> = {
   readonly menuKey: string;
   /** The first row of a group (`groupStart` of the table): it draws a rule above itself. */
   readonly start: boolean;
+  /** Every second row of the list has the quiet band. */
+  readonly band: boolean;
+  /** A chosen row that stands beside other chosen ones makes one shape with them. */
+  readonly joins: Joins;
   /** The row's level in a nested table, from 1; undefined in a flat one, as the three below. */
   readonly level: number | undefined;
   readonly setSize: number | undefined;
@@ -118,6 +125,8 @@ function RowImpl<TRow>({
   rowKey,
   menuKey,
   start,
+  band,
+  joins,
   level,
   setSize,
   position: place,
@@ -214,6 +223,7 @@ function RowImpl<TRow>({
             className={styles.cell}
             // Not `aria-selected`, which a plain table's cell cannot say and a treegrid's row already says of its checkbox: any element may be the current one.
             aria-current={column.chosen?.(row) === true ? 'true' : undefined}
+            data-ov-chosen={column.chosen?.(row) === true ? '' : undefined}
             data-ov-align={column.align === 'end' ? 'end' : undefined}
             // The cell of a flexible column takes the width the planner gives it and clips (the mock's `.fx`). This is NOT `data-ov-clip`: that is
             // the cut signal the tip host reads (a part that cuts its own text names the text a tip may show), and a cell is not such a part.
@@ -253,9 +263,11 @@ function RowImpl<TRow>({
       className={styles.row}
       aria-rowindex={index + 2}
       data-ov-index={index}
-      data-ov-selected={selected === true || current === true ? 'true' : undefined}
+      data-ov-chosen={selected === true || current === true ? '' : undefined}
       aria-current={current === true ? 'true' : undefined}
       data-ov-group={group}
+      data-ov-band={band ? '' : undefined}
+      data-ov-touches={joins}
       tabIndex={level === undefined ? undefined : -1}
       data-ov-nest={level === undefined ? undefined : ''}
       aria-level={level}
@@ -271,9 +283,11 @@ function RowImpl<TRow>({
       className={styles.row}
       aria-rowindex={index + 2}
       data-ov-index={index}
-      data-ov-selected={selected === true || current === true ? 'true' : undefined}
+      data-ov-chosen={selected === true || current === true ? '' : undefined}
       aria-current={current === true ? 'true' : undefined}
       data-ov-group={group}
+      data-ov-band={band ? '' : undefined}
+      data-ov-touches={joins}
       tabIndex={level === undefined ? undefined : -1}
       data-ov-nest={level === undefined ? undefined : ''}
       aria-level={level}
@@ -297,6 +311,7 @@ export function LoadingRow<TRow>({
   pins,
   selects,
   menu,
+  band,
 }: {
   readonly index: number;
   readonly level: number;
@@ -305,6 +320,7 @@ export function LoadingRow<TRow>({
   readonly pins: Pins;
   readonly selects: boolean;
   readonly menu: boolean;
+  readonly band: boolean;
 }) {
   const shift = selects ? 1 : 0;
   return (
@@ -314,6 +330,7 @@ export function LoadingRow<TRow>({
       aria-level={level}
       aria-busy="true"
       data-ov-loading=""
+      data-ov-band={band ? '' : undefined}
     >
       {selects ? (
         <td

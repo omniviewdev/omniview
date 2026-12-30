@@ -94,7 +94,7 @@ describe('the severity vocabulary', () => {
 
 // The stylesheets paint a step by its own data attribute and cannot read the table, so what they say is held to it here: a step that changed colour in one place and not the other would be drawn two ways.
 describe('the stylesheets that draw a step', () => {
-  it('paints a badge from the table: its fill, its ink on that fill, and a border of its own only for the solid step', async () => {
+  it('paints a badge from the table: its fill and its ink on that fill', async () => {
     const css = await read('../components/Badge/Badge.module.css');
     const rules = cssRules(css);
     for (const severity of names) {
@@ -102,9 +102,6 @@ describe('the stylesheets that draw a step', () => {
       const declarations = declarationsOf(css, `.root[data-ov-severity='${severity}']`);
       expect(declarations['--_fg'], `${severity} ink`).toBe(onFill);
       expect(declarations['--_bg'], `${severity} fill`).toBe(fill);
-      expect(declarations['--_border'], `${severity} border`).toBe(
-        severity === 'fatal' ? fill : undefined,
-      );
     }
 
     // The count is the plain text colour, and the colour of text over an accent on the solid fill.

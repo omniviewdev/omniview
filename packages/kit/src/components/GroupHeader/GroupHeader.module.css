@@ -63,11 +63,6 @@
     cursor: default;
   }
 
-  .trigger:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 2px;
-  }
-
   /* The chevron is centred in the disclosure slot and turns 90 degrees when open; its geometry never animates. */
   .slot {
     display: flex;

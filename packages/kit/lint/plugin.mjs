@@ -241,6 +241,35 @@ export const noRestyle = {
   },
 };
 
+/** A glyph has no box at rest: `ghost`, the part's default, or the one accented command of a view (`primary`). */
+export const noBoxedIconButton = {
+  meta: {
+    type: 'problem',
+    docs: { description: 'Do not give an IconButton the box of a push button' },
+    messages: {
+      boxed:
+        'An IconButton has no box: leave `variant` out. A command that needs a box to be seen has a word (Button).',
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      JSXOpeningElement(node) {
+        if (node.name.type !== 'JSXIdentifier' || node.name.name !== 'IconButton') return;
+        for (const attribute of node.attributes) {
+          if (
+            attribute.type === 'JSXAttribute' &&
+            attribute.name.name === 'variant' &&
+            attribute.value?.value === 'secondary'
+          ) {
+            context.report({ node: attribute, messageId: 'boxed' });
+          }
+        }
+      },
+    };
+  },
+};
+
 const WRITE_MESSAGE =
   'Do not write custom properties at run time (strategy R6): flip an attribute, or bind a value on one leaf with an inline `style` of custom properties.';
 
@@ -493,6 +522,7 @@ export default {
     'no-static-style': noStaticStyle,
     'closed-props': closedProps,
     'no-restyle': noRestyle,
+    'no-boxed-icon-button': noBoxedIconButton,
     'no-runtime-style-write': noRuntimeStyleWrite,
     'no-raw-token-string': noRawTokenString,
     'no-hand-made-identity': noHandMadeIdentity,

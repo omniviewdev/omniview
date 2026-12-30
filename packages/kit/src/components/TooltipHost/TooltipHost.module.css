@@ -66,8 +66,8 @@
     align-items: center;
     justify-content: center;
     padding-inline: var(--ov-spacing-4);
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-small);
     background-color: var(--ov-fill-quiet);
     font-family: var(--ov-font-ui);
     font-size: var(--ov-fs-12);

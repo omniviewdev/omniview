@@ -48,8 +48,8 @@
     overflow: auto;
     overflow-anchor: none;
     border: var(--_frame) solid transparent;
-    border-radius: var(--ov-radius-control);
-    outline: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-group);
+    outline: 1px solid var(--ov-edge);
     outline-offset: -1px;
     scroll-padding-block-start: var(--_head-height);
   }
@@ -137,13 +137,13 @@
   }
 
   .cell:has(> .windowFace:focus-visible) {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline: var(--ov-focus-ring-width) solid var(--ov-focus-ring);
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* The face scrolls, so it clips: the one control it holds draws its ring inside itself. */
   .windowFace .mark[data-ov-detail-trigger]:focus-visible {
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .root[data-ov-windowed][data-ov-column-sizing='content'] .cell,
@@ -483,8 +483,7 @@
   }
 
   .groupName[aria-expanded]:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .root[data-ov-windowed] .groupName {
@@ -573,10 +572,6 @@
     background-color: var(--ov-hover);
   }
 
-  .mark[data-ov-detail-trigger]:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-  }
-
   .details {
     white-space: normal;
     overflow-wrap: anywhere;
@@ -622,7 +617,7 @@
     block-size: var(--ov-lh-16);
     min-inline-size: var(--ov-row-target);
     padding-inline: var(--ov-spacing-4);
-    border-radius: var(--ov-radius-control);
+    border-radius: var(--ov-radius-small);
     color: var(--_ink);
     font-size: var(--ov-fs-12);
     font-variant-numeric: tabular-nums;

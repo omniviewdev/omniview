@@ -1,14 +1,11 @@
 @layer ov.components {
-  /* The face of a command, shared by Button and IconButton. The paint is a handful of private properties that the variant, the tone
-     and the unavailable state set and the rules below read, so a state never repeats a colour. Hover and pressed never reach an
-     unavailable command (design 14 V62), and nothing here changes the box: geometry is the same in every state (02 section 8). */
+  /* The face of a command, shared by Button and IconButton: a quiet fill and no line. The paint is a handful of private properties that the variant, the tone
+     and the unavailable state set and the rules below read, so a state never repeats a colour. Hover and pressed are laid over the fill and never reach an
+     unavailable command, and nothing here changes the box: geometry is the same in every state. */
   .root {
     --_fg: var(--ov-fg);
     --_icon: var(--ov-icon);
-    --_bg: var(--ov-hover);
-    --_border: var(--ov-edge);
-    --_hover: var(--ov-hover);
-    --_active: var(--ov-pressed);
+    --_bg: var(--ov-fill-quiet);
 
     display: inline-flex;
     box-sizing: border-box;
@@ -20,7 +17,7 @@
     min-height: var(--ov-control-height);
     margin: 0;
     padding: var(--ov-spacing-4) var(--ov-spacing-12);
-    border: 1px solid var(--_border);
+    border: 1px solid var(--ov-edge);
     border-radius: var(--ov-radius-control);
     background-color: var(--_bg);
     color: var(--_fg);
@@ -59,16 +56,12 @@
     --_fg: var(--ov-fg-over-accent);
     --_icon: currentcolor;
     --_bg: var(--ov-accent);
-    --_border: var(--ov-accent);
-    --_hover: var(--ov-accent);
-    --_active: var(--ov-accent);
   }
 
   .root:where([data-ov-variant='ghost']) {
     --_bg: transparent;
-    --_border: transparent;
-    --_hover: var(--ov-hover);
-    --_active: var(--ov-pressed);
+
+    border-color: transparent;
   }
 
   .root:where([data-ov-tone='danger']) {
@@ -79,20 +72,14 @@
   .root:where([data-ov-variant='primary'][data-ov-tone='danger']) {
     --_fg: var(--ov-fg-over-accent);
     --_bg: var(--ov-error-control);
-    --_border: var(--ov-error-control);
-    --_hover: var(--ov-error-control);
-    --_active: var(--ov-error-control);
   }
 
-  /* Pressed: a toggle (the caller owns `aria-pressed`) fills quietly with the inactive selection and takes the text colour, and hover
-     and press keep that fill. The border is the variant's own. An unavailable toggle is painted by the disabled rules, and the
+  /* Pressed: a toggle (the caller owns `aria-pressed`) has the quiet fill of what is chosen and takes the text colour. An unavailable toggle is painted by the disabled rules, and the
      primary variant keeps its accent: a pressed primary says nothing a fill could add. */
   .root[aria-pressed='true']:not([aria-disabled='true'], [data-ov-variant='primary']) {
     --_fg: var(--ov-fg);
     --_icon: currentcolor;
     --_bg: var(--ov-selection-quiet);
-    --_hover: var(--ov-selection-quiet);
-    --_active: var(--ov-selection-quiet);
   }
 
   /* Compact: the toolbar and lane command. Same height, a tighter side. */
@@ -119,27 +106,23 @@
     padding: 0;
   }
 
-  .root:not([aria-disabled='true']):hover {
-    background-color: var(--_hover);
+  .root:not([aria-disabled='true'], [data-ov-variant='primary']):hover {
+    background-image: linear-gradient(var(--ov-hover) 0 0);
   }
 
-  .root:not([aria-disabled='true']):active {
-    background-color: var(--_active);
+  .root:not([aria-disabled='true'], [data-ov-variant='primary']):active {
+    background-image: linear-gradient(var(--ov-pressed) 0 0);
   }
 
-  /* Unavailable for a reason: the disabled roles, never opacity; the quiet variant keeps no box. The control stays focusable. */
+  /* Unavailable for a reason: the disabled inks over the quiet fill, never opacity; the quiet variant keeps no box. The control stays focusable. */
   .root[aria-disabled='true'] {
     --_fg: var(--ov-fg-disabled);
     --_icon: var(--ov-icon-disabled);
-    --_bg: var(--ov-fill);
-    --_border: var(--ov-border-disabled);
-
-    cursor: default;
+    --_bg: var(--ov-fill-quiet);
   }
 
   .root[aria-disabled='true']:where([data-ov-variant='ghost']) {
     --_bg: transparent;
-    --_border: transparent;
   }
 
   /* The chevron of a command that opens a menu (the part draws it after the label, 12 px, set 4 px from it by the face's own gap). The artwork pins its stroke to the chevron role, as the mock's scope widgets paint theirs, and a neutral command
@@ -150,10 +133,5 @@
 
   .root[aria-disabled='true'] > svg[data-ov-chevron] path[data-ov-stroke='chevron'] {
     stroke: var(--_icon);
-  }
-
-  .root:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 2px;
   }
 }

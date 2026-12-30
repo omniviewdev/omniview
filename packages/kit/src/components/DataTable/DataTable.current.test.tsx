@@ -31,7 +31,7 @@ describe('the current row', () => {
   it('marks the whole row, without a checkbox column, and draws only the two rows concerned on a change', () => {
     const view = render(table('r1'));
     expect(rowOf('r1').getAttribute('aria-current')).toBe('true');
-    expect(rowOf('r1').hasAttribute('data-ov-selected')).toBe(true);
+    expect(rowOf('r1').hasAttribute('data-ov-chosen')).toBe(true);
     expect(screen.queryByRole('checkbox')).toBeNull();
 
     drawn.mockClear();

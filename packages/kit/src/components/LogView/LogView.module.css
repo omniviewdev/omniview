@@ -93,78 +93,6 @@
     max-width: 280px;
   }
 
-  /* ---- the level quick filter: a segmented radio group (the mock's `.seg`) ---- */
-  .seg {
-    display: inline-flex;
-    flex: 0 0 auto;
-    align-items: stretch;
-    box-sizing: border-box;
-    min-height: var(--ov-control-height);
-    max-width: 100%;
-    border-radius: var(--ov-radius-control);
-  }
-
-  .seg > button {
-    position: relative;
-    display: inline-flex;
-    flex-shrink: 0;
-    box-sizing: border-box;
-    align-items: center;
-    justify-content: center;
-    min-height: var(--ov-control-height);
-    margin: 0;
-    padding: var(--ov-spacing-4) var(--ov-spacing-8);
-    border: 1px solid var(--ov-edge);
-    border-radius: 0;
-    background-color: transparent;
-    color: var(--ov-fg);
-    font-family: var(--ov-font-ui);
-    font-feature-settings: var(--ov-font-features);
-    font-size: var(--ov-fs-13);
-    font-synthesis: none;
-    font-weight: 400;
-    letter-spacing: normal;
-    line-height: var(--ov-lh-16);
-    white-space: nowrap;
-    cursor: default;
-  }
-
-  .seg > button + button {
-    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the 1 px borders of two neighbours overlap (the mock's `.seg > button + button`): outside the spacing scale */
-    margin-inline-start: -1px;
-  }
-
-  .seg > button:first-child {
-    border-start-start-radius: var(--ov-radius-control);
-    border-end-start-radius: var(--ov-radius-control);
-  }
-
-  .seg > button:last-child {
-    border-start-end-radius: var(--ov-radius-control);
-    border-end-end-radius: var(--ov-radius-control);
-  }
-
-  .seg > button:hover {
-    background-color: var(--ov-hover);
-  }
-
-  .seg > button[aria-checked='true'],
-  .seg > button[aria-pressed='true'] {
-    z-index: 1;
-    border-color: var(--ov-segment-border);
-    background-color: var(--ov-segment-bg);
-  }
-
-  .seg > button:focus-visible {
-    z-index: 2;
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
-  }
-
-  .seg > button[aria-checked='true']:focus-visible {
-    background-color: var(--ov-segment-focused-bg);
-  }
-
   /* ---- the controls of what the feed is read with (the `readOptions` slot): the host's Since and Previous, one group between the level filter and the strip of sources, 8 px apart. The group takes what its controls
      need, and the strip after it takes the room that is left (`flex: 1 1 0`) ---- */
   .readOptions {
@@ -263,12 +191,8 @@
     background-image: linear-gradient(var(--ov-hover), var(--ov-hover));
   }
 
-  .row[aria-selected='true'] {
-    background-color: var(--ov-selection-quiet);
-  }
-
-  .list:focus-visible .row[aria-selected='true'] {
-    background-color: var(--ov-selection);
+  .row[data-ov-chosen] {
+    background-color: var(--ov-chosen-fill);
     background-image: var(--_ov-selection-indicator, none);
   }
 
@@ -361,8 +285,9 @@
     min-width: 0;
     max-width: 100%;
     padding: 0 var(--ov-spacing-6);
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-small);
+    background-color: var(--ov-fill-quiet);
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
     line-height: var(--ov-lh-16);
@@ -596,8 +521,8 @@
     box-sizing: border-box;
     min-width: 0;
     padding: var(--ov-spacing-8) var(--ov-spacing-12);
-    border: 1px solid var(--ov-error-border);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-group);
     background-color: var(--ov-error-bg);
     color: var(--ov-fg);
     font-size: var(--ov-fs-13);
@@ -634,7 +559,7 @@
     gap: var(--ov-spacing-12);
     box-sizing: border-box;
     min-width: 0;
-    height: 28px;
+    height: var(--ov-height-28);
     padding-inline: var(--ov-spacing-12);
     border-top: 1px solid var(--ov-border-subtle);
     color: var(--ov-fg-muted);
@@ -712,7 +637,7 @@
 
   /* The strip is at the foot of the view, 2 px under its buttons: their ring is inside them. */
   .actions > button:focus-visible {
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* ---- one row (`oneRow`): what the view says besides its lines is one line of 36 px, and the lines have the rest ---- */
@@ -807,7 +732,7 @@
     gap: var(--ov-spacing-8);
     box-sizing: border-box;
     max-width: calc(100% - 2 * var(--ov-spacing-16));
-    min-height: 32px;
+    min-height: var(--ov-height-32);
     padding: var(--ov-spacing-4) var(--ov-spacing-4) var(--ov-spacing-4) var(--ov-spacing-12);
     border: 1px solid var(--ov-border-popup);
     border-radius: var(--ov-radius-floating);
@@ -975,8 +900,7 @@
   }
 
   .more:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* What a list that wraps measures: a row that is built as a row is, that nobody reads and that takes no room. Its message cell holds the width of the cell, a hundred characters of its font, and a line of its text. */

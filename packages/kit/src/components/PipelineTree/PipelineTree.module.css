@@ -31,19 +31,20 @@
     text-align: start;
     white-space: nowrap;
     cursor: default;
+    border-radius: var(--ov-radius-row);
   }
 
   .row:hover {
     background-color: var(--ov-hover);
   }
 
-  .row[aria-selected='true'] {
-    background-color: var(--ov-selection);
+  .row[data-ov-chosen] {
+    background-color: var(--ov-chosen-fill);
+    background-image: var(--_ov-selection-indicator, none);
   }
 
   .row:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   .indent {
@@ -96,7 +97,7 @@
   .time {
     min-inline-size: 5ch;
     color: var(--ov-fg-muted);
-    font-size: var(--ov-fs-12);
+    font-size: var(--ov-fs-13);
     text-align: end;
   }
 

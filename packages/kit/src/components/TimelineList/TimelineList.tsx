@@ -513,6 +513,7 @@ function ReadyList({ variant, list, nouns, dense }: ReadyListProps) {
         ref={scroller}
         className={styles.scroller}
         role="listbox"
+        data-ov-chooser=""
         aria-label={list['aria-label']}
         aria-multiselectable={compareOn ? true : undefined}
         aria-activedescendant={

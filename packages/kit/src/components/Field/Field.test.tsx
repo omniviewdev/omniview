@@ -1253,12 +1253,11 @@ describe('the Field stylesheet', () => {
 
   it("makes Retry a link of the lane: a 24 px target in the link colour, underlined on hover, in the lane's own type", () => {
     const retry = rule('.retry');
-    expect(retry['min-height']).toBe('24px');
+    expect(retry['min-height']).toBe('var(--ov-height-24)');
     expect(retry.color).toBe('var(--ov-link)');
     expect(retry.border).toBe('0');
     expect(retry.font).toBe('inherit');
     expect(rule('.retry:hover')['text-decoration']).toBe('underline');
-    expect(rule('.retry:focus-visible').outline).toBe('2px solid var(--ov-focus-ring)');
   });
 
   it('hides the word of a kind from the eye and leaves it to assistive technology', () => {

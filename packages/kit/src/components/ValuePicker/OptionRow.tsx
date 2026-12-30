@@ -64,6 +64,7 @@ export const OptionRow = memo(function OptionRow({
       data-ov-single={single === true ? '' : undefined}
       data-ov-counted={countLabel === undefined ? undefined : ''}
       data-ov-active={active ? '' : undefined}
+      data-ov-chosen={active && reason === undefined ? '' : undefined}
       aria-selected={selected}
       aria-disabled={reason === undefined ? undefined : 'true'}
       aria-posinset={index + 1}

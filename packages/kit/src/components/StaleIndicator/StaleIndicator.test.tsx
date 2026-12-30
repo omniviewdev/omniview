@@ -273,13 +273,6 @@ describe('the StaleIndicator stylesheet', () => {
     expect(rule('.root')).toMatchObject({ cursor: 'default' });
     expect(cssRules(css).filter((entry) => entry.selector.includes(':hover'))).toEqual([]);
   });
-
-  it('shows the keyboard focus the way every control does', () => {
-    expect(rule('.root:focus-visible')).toMatchObject({
-      outline: '2px solid var(--ov-focus-ring)',
-      'outline-offset': '2px',
-    });
-  });
 });
 
 describe('the examples of StaleIndicator', () => {

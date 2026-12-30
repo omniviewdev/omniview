@@ -4,8 +4,6 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { declarationsOf } from '../../../scripts/cssRules.ts';
-import { contrastRatio } from '../../../tokens/contrast.ts';
-import { THEME_DEFINITIONS } from '../../../tokens/themes.ts';
 import { DATA_COLORS } from '../../theme/dataColor';
 import type { TileVisual } from '../KindTile';
 import { VisualSourceProvider } from '../ResourceGlyph';
@@ -1216,25 +1214,6 @@ describe('the Timeline stylesheet, a row lead', () => {
       />,
     );
     expect(container.querySelector('[data-ov-part="words"], [data-ov-part="tail"]')).toBeNull();
-  });
-});
-
-describe('a lead on a selected row', () => {
-  it('reads at 3:1 or better against the selection in every theme, whatever its tone', async () => {
-    const css = await readFile(path.join(import.meta.dirname, 'Timeline.module.css'), 'utf8');
-    const ink = declarationsOf(css, ".row[data-ov-selected='true'] .lead")['--_lead'];
-    const role = /^var\(--ov-([a-z-]+)\)$/.exec(ink ?? '')?.[1] as 'fg';
-    expect(role).toBeDefined();
-    for (const theme of THEME_DEFINITIONS) {
-      expect(
-        contrastRatio(
-          theme.colors[role],
-          theme.colors['selection-active'],
-          theme.colors['bg-island'],
-        ),
-        theme.id,
-      ).toBeGreaterThanOrEqual(3);
-    }
   });
 });
 

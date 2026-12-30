@@ -143,6 +143,7 @@ const Item = memo(function Item({
       aria-setsize={siblings}
       aria-posinset={index + 1}
       aria-selected={selected}
+      data-ov-chosen={selected ? '' : undefined}
       aria-expanded={open}
       className={styles.row}
     >
@@ -419,6 +420,7 @@ export function PipelineTree({
       role="tree"
       aria-label={label}
       data-ov-part="pipeline-tree"
+      data-ov-chooser=""
       className={styles.root}
       onKeyDown={navigate}
       onClick={(event) => {

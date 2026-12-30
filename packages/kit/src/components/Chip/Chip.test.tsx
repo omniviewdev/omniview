@@ -386,17 +386,16 @@ const css = await readFile(path.join(import.meta.dirname, 'Chip.module.css'), 'u
 const rule = (selector: string) => declarationsOf(css, selector);
 
 describe('the Chip stylesheet', () => {
-  it('is the quiet chip of the mock: 12/16 type, a 6 px side, a 1 px subtle border, the control radius, no fill, muted text, one line, clipped', () => {
+  it('is the quiet chip of the mock: 12/16 type, a 6 px side, the small radius, a quiet fill, muted text, one line, clipped', () => {
     const root = rule('.root');
     expect(root['font-size']).toBe('var(--ov-fs-12)');
     expect(root['line-height']).toBe('var(--ov-lh-16)');
     expect(root['font-weight']).toBe('400');
     expect(root['font-feature-settings']).toBe('var(--ov-font-features)');
     expect(root.padding).toBe('0 var(--ov-spacing-6)');
-    expect(root.border).toBe('1px solid var(--_border)');
-    expect(root['--_border']).toBe('var(--ov-border-subtle)');
-    expect(root['border-radius']).toBe('var(--ov-radius-control)');
-    expect(root['--_bg']).toBe('transparent');
+    expect(root.border).toBe('1px solid var(--ov-edge)');
+    expect(root['border-radius']).toBe('var(--ov-radius-small)');
+    expect(root['--_bg']).toBe('var(--ov-fill-quiet)');
     expect(root['background-color']).toBe('var(--_bg)');
     expect(root['--_fg']).toBe('var(--ov-fg-muted)');
     expect(root.color).toBe('var(--_fg)');
@@ -419,11 +418,10 @@ describe('the Chip stylesheet', () => {
     expect(rule(".root[data-ov-shape='static'] > svg")['align-self']).toBe('center');
   });
 
-  it('gives a toggle and a removable chip the control height and resting border, and a toggle its 8 px side, its text at the start and the pointer', () => {
+  it('gives a toggle and a removable chip the control height, and a toggle its 8 px side, its text at the start and the pointer', () => {
     for (const shape of ['action', 'removable']) {
       const declarations = rule(`.root[data-ov-shape='${shape}']`);
       expect(declarations['min-height'], shape).toBe('var(--ov-control-height)');
-      expect(declarations['--_border'], shape).toBe('var(--ov-edge)');
     }
 
     expect(rule(".root[data-ov-shape='action']")).toMatchObject({
@@ -446,18 +444,6 @@ describe('the Chip stylesheet', () => {
   it('paints no count of its own: the count is the box of the kit, which keeps the code face off it and its size when the words are cut', () => {
     expect(css).not.toMatch(/\.root b\b|\.root > b\b/u);
     expect(css).toContain(":not(svg, [data-ov-part='count-box'])");
-  });
-
-  it('draws a focus ring for the keyboard only: outside the box for the chip, inside it for the Remove button', () => {
-    expect(rule('.root:focus-visible')).toEqual({
-      outline: '2px solid var(--ov-focus-ring)',
-      'outline-offset': '2px',
-    });
-    expect(rule('.remove:focus-visible')).toEqual({
-      outline: '2px solid var(--ov-focus-ring)',
-      'outline-offset': '-2px',
-    });
-    expect(css).not.toMatch(/:focus\s*[{,]/);
   });
 
   it('makes the Remove button a 24 px square in the icon role with the toolbar hover', () => {

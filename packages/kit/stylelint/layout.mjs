@@ -1,6 +1,6 @@
 // Layout and focus-ring rules for the kit's and the host's stylesheets.
 // A focus ring is drawn on controls and rows only, with the ring tokens and one of the allowed offsets; a scroll region draws none.
-// A ring may stand up to 4 px outside its control (2 px wide, offset at most 2 px). The layout parts keep that 4 px focus gutter;
+// A ring stands around its control (3 px, offset 0). The layout parts keep a 4 px focus gutter for it;
 // whether a box cuts a ring is judged at run time (packages/kit/probes/ring-clip-probe.mjs), which CSS alone cannot decide.
 import stylelint from 'stylelint';
 
@@ -15,18 +15,19 @@ const SCROLL_ROLE = /\[(?:role=['"]?(?:region|tabpanel)['"]?|data-ov-scroll-regi
 const CONTROL_ROLE = /\[role=['"]?textbox['"]?\]/;
 const OVERFLOW = /^overflow(?:-x|-y|-inline|-block)?$/;
 const SCROLLS = /\b(?:auto|scroll)\b/;
-const RING = '2px solid var(--ov-focus-ring)';
-// The ring is the focus token, or the private `--_ring` a form control sets to it (or to its error colour). A transparent ring is the menus' forced-colours outline.
-const RINGS = new Set([RING, '2px solid var(--_ring)', '2px solid transparent', '0', 'none']);
+// The ring itself is one rule (styles/base.css). A part writes it only for an element that shows the focus of another.
+const RING = 'var(--ov-focus-ring-width) solid var(--ov-focus-ring)';
+// A transparent ring is the menus' forced-colours outline.
+const RINGS = new Set([RING, '2px solid transparent', '0', 'none']);
 const RING_COLOURS = new Set([
   'var(--ov-focus-ring)',
-  'var(--_ring)',
   'var(--ov-error-control)',
   'var(--ov-warning-control)',
   'currentcolor',
   'transparent',
 ]);
-const OFFSETS = new Set(['-2px', '0', '1px', '2px']);
+const INSIDE = 'calc(-1 * var(--ov-focus-ring-width))';
+const OFFSETS = new Set([INSIDE, '0']);
 
 // The compounds of a selector, split at its combinators but not inside a pseudo-class's parentheses.
 function compounds(selector) {
@@ -224,13 +225,20 @@ const page = (primary) => (root, result) => {
 page.ruleName = pageName;
 page.messages = pageMessages;
 
+// The element a selector styles is the one with the keyboard's focus, and not one that stands for it.
+const hasTheFocus = (selector) => {
+  const subject = (compounds(selector).pop() ?? '').replace(/:has\([^)]*\)/g, '');
+  return /:focus-visible(?![\w-])/.test(subject) && !subject.includes('::');
+};
+
 // (iii) A focus ring is the ring token at one of the allowed offsets.
 const ringName = 'ov/focus-ring';
 const ringMessages = ruleMessages(ringName, {
   outline: (value) =>
-    `A focus ring is \`outline: ${RING}\` (or 0/none to draw none; a form control's \`var(--_ring)\`), not \`${value}\`.`,
+    `A focus ring is \`outline: ${RING}\` (or 0/none to draw none), not \`${value}\`.`,
   offset: (value) =>
-    `outline-offset ${value} is not a ring offset. Use -2px (inside the control) or 0, 1px, 2px (outside it, within the 4 px focus gutter).`,
+    `outline-offset ${value} is not a ring offset. A ring is around its control (0), or inside it where a box cuts it (${INSIDE}).`,
+  copy: "The ring of an element that has the focus is one rule, in styles/base.css: remove this one. Only its offset is a part's own.",
 });
 const ring = (primary) => (root, result) => {
   if (!validateOptions(result, ringName, { actual: primary })) {
@@ -238,7 +246,11 @@ const ring = (primary) => (root, result) => {
   }
 
   root.walkRules((rule) => {
-    if (forcedColours(rule) || !rule.selectors.some((selector) => FOCUS.test(selector))) {
+    // `:not(:focus-visible)` is what the element is without the ring.
+    if (
+      forcedColours(rule) ||
+      !rule.selectors.some((selector) => FOCUS.test(selector.replace(/:not\([^)]*\)/g, '')))
+    ) {
       return;
     }
 
@@ -248,7 +260,9 @@ const ring = (primary) => (root, result) => {
       }
 
       const value = decl.value.trim();
-      if (decl.prop === 'outline' && !RINGS.has(value)) {
+      if (decl.prop === 'outline' && value === RING && rule.selectors.every(hasTheFocus)) {
+        report({ ruleName: ringName, result, node: decl, message: ringMessages.copy });
+      } else if (decl.prop === 'outline' && !RINGS.has(value)) {
         report({ ruleName: ringName, result, node: decl, message: ringMessages.outline(value) });
       } else if (
         decl.prop === 'outline-color'
@@ -302,9 +316,170 @@ const layer = (primary) => (root, result) => {
 layer.ruleName = layerName;
 layer.messages = layerMessages;
 
+/*
+ * The rules of the look. Each says how one thing is drawn, so that a change of the look is a change of the theme. `known` names the files that still break a rule and how often: a number may
+ * only go down, and a file that no longer needs its number loses it.
+ */
+const lookRule = (ruleName, explain, breaks) => {
+  const messages = ruleMessages(ruleName, {
+    rejected: (written) => `${written}: ${explain}`,
+    fewer: (file, found, listed) =>
+      `${file} breaks this rule ${found} times and is listed with ${listed}: lower its number in stylelint/known.mjs.`,
+  });
+  const rule =
+    (primary, { known = {} } = {}) =>
+    (root, result) => {
+      if (!validateOptions(result, ruleName, { actual: primary })) {
+        return;
+      }
+
+      const path = (root.source?.input.file ?? '').replaceAll('\\', '/');
+      const file = Object.keys(known).find((name) => path.endsWith(`/${name}`));
+      const listed = file === undefined ? 0 : known[file];
+      const found = [];
+      root.walkDecls((decl) => {
+        if (!forcedColours(decl) && breaks(decl, root)) {
+          found.push(decl);
+        }
+      });
+      if (found.length > listed) {
+        for (const node of found) {
+          report({
+            ruleName,
+            result,
+            node,
+            message: messages.rejected(`${node.prop}: ${node.value}`),
+          });
+        }
+      } else if (found.length < listed) {
+        report({
+          ruleName,
+          result,
+          node: root,
+          message: messages.fewer(file, found.length, listed),
+        });
+      }
+    };
+  rule.ruleName = ruleName;
+  rule.messages = messages;
+  return createPlugin(ruleName, rule);
+};
+
+const selectorsOf = (decl) => ruleOf(decl)?.selectors ?? [];
+const LINE = /^(?:\d*\.?\d+px|var\(--_[\w-]+\)) (?:solid|dashed|dotted)\b/;
+const INSET_LINE = /(?:^|,\s*)(?:inset )?0 0 0 \d*\.?\d+px /;
+const declares = (root, name, value) => {
+  let found = false;
+  root.walkDecls(name, (decl) => {
+    found ||= decl.value.includes(value);
+  });
+  return found;
+};
+
+// (v) A box is told by its fill. A closed line belongs to what floats, to what the theme draws in high contrast (`--ov-edge`) and to the mark of a control.
+const closedLine = lookRule(
+  'ov/closed-line',
+  'a card, a bar, a pane, a button, a field, a chip and a badge have no outline. Tell the thing by its fill and write `1px solid var(--ov-edge)`, which high contrast draws; between two things put a line on one side.',
+  (decl, root) => {
+    const value = decl.value.trim().replace(/\s+/g, ' ');
+    if (
+      /\btransparent$/.test(value) ||
+      selectorsOf(decl).some((selector) => FOCUS.test(selector))
+    ) {
+      return false;
+    }
+
+    if (decl.prop === 'border') {
+      const color = /var\((--[\w-]+)\)$/.exec(value)?.[1];
+      return (
+        LINE.test(value) &&
+        color !== '--ov-edge' &&
+        !(
+          color === '--ov-border-popup' &&
+          decl.parent.some((node) => /^var\(--ov-shadow-/.test(node.value ?? ''))
+        ) &&
+        !(color?.startsWith('--_') && declares(root, color, 'var(--ov-edge)'))
+      );
+    }
+
+    return (
+      !value.includes('var(--ov-edge)') &&
+      ((decl.prop === 'box-shadow' && INSET_LINE.test(value)) ||
+        (decl.prop === 'outline' && LINE.test(value)))
+    );
+  },
+);
+
+// (vi) Hover and pressed say what the pointer does: nothing at rest has their fill.
+const STATES = /var\(--ov-(?:hover|pressed)\)/;
+const WHILE =
+  /:hover|:active|\[aria-expanded|\[data-highlighted|\[data-(?:ov-)?(?:sortable-)?(?:drag|over|drop)/;
+const stateFill = lookRule(
+  'ov/state-fill',
+  'hover and pressed are what the pointer does. At rest a part has --ov-fill-quiet, or --ov-selection-quiet when it is chosen.',
+  (decl) =>
+    /^background(?:-color|-image)?$/.test(decl.prop) &&
+    STATES.test(decl.value) &&
+    !selectorsOf(decl).some((selector) => WHILE.test(selector)),
+);
+
+// (vii) The accent has few addresses: the primary command, a checked control, the line of a page's tab, a link of progress, a chart.
+const accentPlace = lookRule(
+  'ov/accent-place',
+  "the accent is for the primary command, a checked control and the line under a page's tab. What is chosen paints --ov-chosen-fill or --ov-selection-quiet.",
+  (decl) => /var\(--ov-accent\)/.test(decl.value),
+);
+
+// (viii) Controls and bars take their height from one scale. A square is a picture or a target, which has a size and no height.
+const isSquare = (decl) => {
+  const side = /^(\d+)px$/.exec(decl.value.trim())?.[1];
+  return (
+    side !== undefined &&
+    decl.parent.some(
+      (node) =>
+        /^(?:width|inline-size)$/.test(node.prop ?? '') && node.value.trim() === `${side}px`,
+    )
+  );
+};
+
+const heightScale = lookRule(
+  'ov/height-scale',
+  'a control or a bar is as high as a step of the scale: var(--ov-height-24), 28, 32 or 40.',
+  (decl) =>
+    /^(?:min-|max-)?(?:height|block-size)$/.test(decl.prop) &&
+    !isSquare(decl) &&
+    [...decl.value.matchAll(/(?<![\w.-])(\d+)px/g)].some(([, size]) => size >= 22 && size <= 44),
+);
+
+const BIG_CORNER = /var\(--ov-radius-(?:control|row|group|floating|sheet)\)/;
+const lowerThan = (decl, limit) =>
+  decl.parent.nodes.some(
+    ({ prop, value }) =>
+      /^(?:height|block-size)$/.test(prop ?? '') &&
+      /^\d+px$/.test(value) &&
+      parseInt(value) <= limit,
+  );
+const smallCorner = lookRule(
+  'ov/small-corner',
+  'the corner of a button makes a box of 20 px or less nearly round: use var(--ov-radius-small), or -mark, -tile, -pill for what they name.',
+  (decl) => /radius$/.test(decl.prop) && BIG_CORNER.test(decl.value) && lowerThan(decl, 20),
+);
+
+const singleCorner = lookRule(
+  'ov/single-corner',
+  'joined parts are one well, and what fills a round box is clipped by it: no corner is set alone.',
+  (decl) => /^border-(?:start|end|top|bottom)-(?:start|end|left|right)-radius$/.test(decl.prop),
+);
+
 export default [
   createPlugin(noRingName, noRing),
   createPlugin(pageName, page),
   createPlugin(ringName, ring),
   createPlugin(layerName, layer),
+  closedLine,
+  stateFill,
+  accentPlace,
+  heightScale,
+  smallCorner,
+  singleCorner,
 ];

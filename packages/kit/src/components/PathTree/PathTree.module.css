@@ -175,8 +175,7 @@
   }
 
   .toggle:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: -2px;
+    outline-offset: calc(-1 * var(--ov-focus-ring-width));
   }
 
   /* The name takes only what it needs and gives way in the middle, so that its end stays whole. A directory that no row names is muted: it only leads on. */

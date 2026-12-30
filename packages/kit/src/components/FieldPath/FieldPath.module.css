@@ -78,8 +78,8 @@
   .more {
     flex: none;
     padding: 0 var(--ov-spacing-4);
-    border-radius: var(--ov-radius-control);
-    background-color: var(--ov-hover);
+    border-radius: var(--ov-radius-small);
+    background-color: var(--ov-fill-quiet);
     color: var(--ov-fg-muted);
     font-family: var(--ov-font-ui);
   }

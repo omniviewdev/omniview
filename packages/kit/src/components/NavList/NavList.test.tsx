@@ -406,16 +406,12 @@ describe('the NavList examples', () => {
 const css = await readFile(path.join(import.meta.dirname, 'NavList.module.css'), 'utf8');
 
 describe('the NavList stylesheet', () => {
-  it('gives a row the density row height, and paints a selected row with the selection roles and no edge', () => {
+  it('gives a row the density row height, and what is chosen the fill the theme says', () => {
     expect(declarationsOf(css, '.item')).toMatchObject({
       'min-block-size': 'var(--ov-row-height)',
     });
-    expect(declarationsOf(css, ".item[data-ov-selected='true']")).toEqual({
-      'background-color': 'var(--ov-selection-quiet)',
+    expect(declarationsOf(css, '.item[data-ov-chosen]')).toMatchObject({
+      'background-color': 'var(--ov-chosen-fill)',
     });
-    expect(declarationsOf(css, ".root:focus-within .item[data-ov-selected='true']")).toEqual({
-      'background-color': 'var(--ov-selection)',
-    });
-    expect(declarationsOf(css, '.item:focus-visible')).toMatchObject({ 'outline-offset': '-2px' });
   });
 });

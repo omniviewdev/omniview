@@ -37,8 +37,9 @@
     min-width: 0;
     max-width: 100%;
     overflow: clip;
-    border: 1px solid var(--ov-border-subtle);
-    border-radius: var(--ov-radius-control);
+    border: 1px solid var(--ov-edge);
+    border-radius: var(--ov-radius-small);
+    background-color: var(--ov-fill-quiet);
     color: var(--ov-fg);
     font-family: var(--ov-font-code);
     font-size: var(--ov-fs-12);
@@ -113,10 +114,5 @@
   .toggle:hover {
     background: transparent;
     text-decoration: underline;
-  }
-
-  .toggle:focus-visible {
-    outline: 2px solid var(--ov-focus-ring);
-    outline-offset: 2px;
   }
 }
