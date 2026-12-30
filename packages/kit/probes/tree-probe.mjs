@@ -3,9 +3,9 @@
 //   pnpm --filter @omniviewdev/kit run build && node packages/kit/probes/tree-probe.mjs      (DIST=<dir> to reuse a build)
 //
 // Per engine and viewport it measures, with layout:
-//   indent    every row starts at the row inset plus its depth times the indent step; its chevron slot is 16 px wide and its label starts one gap after it (after the glyph slot too, when the tree has glyphs)
+//   indent    every row's fill stands 6 px off both edges of the tree (a row is a rounded bar, as every chosen row is), and the row starts at the row inset in it plus its depth times the indent step; its chevron slot is 16 px wide and its label starts one gap after it (after the glyph slot too, when the tree has glyphs)
 //   gutter    a child's chevron stands exactly under its parent's label (no glyphs) or glyph (glyphs); the labels of the leaves of one level stand at one x, whether a sibling is a group or not
-//   rows      every row is as high as the density's row height, in the comfortable density and in the compact one, and fills the tree edge to edge
+//   rows      every row is as high as the density's row height, in the comfortable density and in the compact one, and as wide as the tree less those 6 px on each side
 //   window    ten thousand rows: no more than 60 rows in the document, End focuses the last row and brings it into view, an arrow key moves the one Tab stop
 // Exit code 1 when anything differs.
 import { writeFileSync } from 'node:fs';
@@ -17,6 +17,8 @@ const viewportNames = (process.env.VIEWPORTS ?? '1440x900,1280x800').split(',');
 const failures = [];
 const report = {};
 const fail = (where, what) => failures.push(`${where}: ${what}`);
+/** What the fill of a row stands off the edges of its tree: the 6 px of every row of a list (`Tree.module.css`, `DataTable.module.css`). */
+const OFF = 6;
 const close = (a, b) => Math.abs(a - b) <= 0.5;
 
 /** The geometry of every row of one example, from the page: the scale, the tree, and for each row its slots. */
@@ -67,7 +69,7 @@ function indent(where, example, data, glyphs) {
   const byId = new Map(data.rows.map((row) => [row.id, row]));
   const levels = new Map();
   for (const row of data.rows) {
-    const start = data.tree.left + data.inset + row.depth * data.step;
+    const start = data.tree.left + OFF + data.inset + row.depth * data.step;
     if (!close(row.chevron, start))
       fail(
         where,
@@ -86,10 +88,10 @@ function indent(where, example, data, glyphs) {
       );
     if (glyphs && !close(row.glyph, start + data.slot + data.gap))
       fail(where, `${example} ${row.id}: glyph at ${row.glyph - data.tree.left}`);
-    if (!close(row.left, data.tree.left) || !close(row.width, data.tree.width))
+    if (!close(row.left, data.tree.left + OFF) || !close(row.width, data.tree.width - 2 * OFF))
       fail(
         where,
-        `${example} ${row.id}: row ${row.left - data.tree.left}+${row.width}, wanted the tree's ${data.tree.width}`,
+        `${example} ${row.id}: row ${row.left - data.tree.left}+${row.width}, wanted ${OFF}+${data.tree.width - 2 * OFF}`,
       );
     if (!close(row.height, data.height))
       fail(where, `${example} ${row.id}: ${row.height} high, wanted ${data.height}`);

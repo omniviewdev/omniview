@@ -205,10 +205,50 @@ async function open(browser, url, viewport, countWork = true) {
   return { page, context, errors };
 }
 
+/** Two frames, and before them the end of what is leaving: a menu is gone at once and its picture fades (`shared/fadeOut.ts`), which is over when its animation says so. A picture that never goes is left to the counts after this. */
 const settle = (page) =>
-  page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-  );
+  page.evaluate(async () => {
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    await frame();
+    const pictures = [...document.querySelectorAll('[data-ov-leaving]')];
+    await Promise.race([
+      Promise.all(
+        pictures.flatMap((picture) => picture.getAnimations()).map(({ finished }) => finished),
+      ),
+      new Promise((resolve) => setTimeout(resolve, 2000)),
+    ]);
+    await frame();
+  });
+
+/** Page side: tells, as each picture of a menu that left comes into the page, whether anything of it can be pressed, focused or read. */
+function watchLeaving() {
+  const known = window.__leaving !== undefined;
+  window.__leaving = [];
+  if (known) return;
+  new (window.__NativeMutationObserver ?? MutationObserver)((records) => {
+    for (const picture of records.flatMap(({ addedNodes }) => [...addedNodes])) {
+      if (!(picture instanceof HTMLElement) || !picture.hasAttribute('data-ov-leaving')) continue;
+      const box = picture.getBoundingClientRect();
+      const under = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      window.__leaving.push({
+        drawn: box.width > 0,
+        pressed: under !== null && picture.contains(under),
+        inert: picture.inert,
+        hidden: picture.getAttribute('aria-hidden') === 'true',
+        menu: picture.matches('[role="menu"]') || picture.querySelector('[role="menu"]') !== null,
+        focused: picture.contains(document.activeElement),
+      });
+    }
+  }).observe(document.body, { childList: true });
+}
+const GONE = {
+  drawn: true,
+  pressed: false,
+  inert: true,
+  hidden: true,
+  menu: false,
+  focused: false,
+};
 
 // ---- what the page looks like right now, read in the page -------------------------------------------------------------------------
 function snapshot() {
@@ -490,8 +530,15 @@ async function cycle(page, where, example, trigger, mode, expectation) {
         ? `item:${popup?.items.filter((item) => !item.disabled).at(-1)?.text}`
         : `item:${popup?.items.find((item) => !item.disabled)?.text}`;
   check(label, open.focus === wanted, `focus is ${open.focus}, ${wanted} expected`);
+  await page.evaluate(watchLeaving);
   await page.keyboard.press('Escape');
   await settle(page);
+  const left = await page.evaluate(() => window.__leaving);
+  check(
+    label,
+    JSON.stringify(left) === JSON.stringify([GONE]),
+    `the picture of the menu that left is ${JSON.stringify(left)}, wanted one that nobody can press, focus or read`,
+  );
   const closed = await read(page);
   check(label, closed.roots === 0, `${closed.roots} popup roots after Escape`);
   check(label, closed.portals === 0, `${closed.portals} connected menu portals after Escape`);
@@ -1222,6 +1269,7 @@ async function look(page, where) {
       ],
       paths: circles,
       outlineOffset: cs.outlineOffset,
+      ring: cs.getPropertyValue('--ov-focus-ring-width').trim(),
       outlineStyle: cs.outlineStyle,
       outlineWidth: cs.outlineWidth,
       focusVisible: button.matches(':focus-visible'),
@@ -1244,12 +1292,13 @@ async function look(page, where) {
     JSON.stringify(style.glyphCentre) === JSON.stringify([12, 12]),
     `glyph centre ${JSON.stringify(style.glyphCentre)}`,
   );
+  // The ring of every control, as wide as its token says and inside the button, which is as tall as its row.
   if (style.focusVisible)
     check(
       label,
-      style.outlineOffset === '-2px' &&
+      style.outlineOffset === `-${style.ring}` &&
         style.outlineStyle === 'solid' &&
-        style.outlineWidth === '2px',
+        style.outlineWidth === style.ring,
       `focus ring ${style.outlineStyle} ${style.outlineWidth} at ${style.outlineOffset}`,
     );
   await locator.evaluate((button) => button.blur());
@@ -1283,6 +1332,9 @@ async function look(page, where) {
       itemHeight: Math.round(first.height * 100) / 100,
       itemInset: Math.round((first.left - box.left - 1) * 100) / 100,
       itemRadius: ics.borderTopLeftRadius,
+      // A surface has its own corner, and what stands in it 4 px off its edge and inside its line the corner that nests in it.
+      wantedRadius: cs.getPropertyValue('--ov-radius-floating').trim(),
+      wantedItemRadius: `${parseFloat(cs.borderTopLeftRadius) - parseFloat(cs.borderTopWidth) - (first.left - box.left - parseFloat(cs.borderLeftWidth))}px`,
       itemPadding: ics.paddingLeft,
       itemBackground: ics.backgroundColor,
       destructiveColor: getComputedStyle(destructive).color,
@@ -1307,11 +1359,11 @@ async function look(page, where) {
   check(
     label,
     popup.border === '1px solid' &&
-      popup.radius === '8px' &&
+      popup.radius === popup.wantedRadius &&
+      popup.itemRadius === popup.wantedItemRadius &&
       popup.position === 'fixed' &&
       popup.itemHeight === 24 &&
       popup.itemInset === inset &&
-      popup.itemRadius === '4px' &&
       popup.paddingBlock === `${inset}px ${inset}px`,
     `popup ${JSON.stringify(popup)}`,
   );

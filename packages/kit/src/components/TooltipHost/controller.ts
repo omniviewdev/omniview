@@ -417,6 +417,11 @@ export function attachTooltips(host: HTMLElement): () => void {
 
     const box = owner.getBoundingClientRect();
     if (arrived !== null && moved(arrived, box)) {
+      // A font that came, or a line above it, moved it under a pointer that rests on it still: the engine says no new arrival, so the delay begins again.
+      if (matches(owner, ':hover')) {
+        schedule(owner);
+      }
+
       return;
     }
 
