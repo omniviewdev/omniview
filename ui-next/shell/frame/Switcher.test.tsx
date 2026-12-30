@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -117,6 +117,40 @@ describe('the switcher', () => {
     expect(screen.getByRole('combobox')).toHaveFocus();
     await user.keyboard('{Escape}');
     expect(cell).toHaveFocus();
+  });
+
+  it('closes on a press anywhere else, which does there what it does, and stays open for one in it', async () => {
+    const pressed = vi.fn();
+    const { user, cell } = mount();
+    const other = document.createElement('button');
+    other.textContent = 'Other';
+    other.addEventListener('click', pressed);
+    document.body.append(other);
+    await user.click(cell);
+    await user.click(screen.getByRole('combobox'));
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    await user.click(other);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(pressed).toHaveBeenCalledOnce();
+    await user.click(cell);
+    await user.pointer({ target: document.body, keys: '[MouseLeft>]' });
+    // The release may never come: the system has the rest of a press that moves the window.
+    expect(screen.queryByRole('listbox')).toBeNull();
+    other.remove();
+  });
+
+  it('closes when the window loses the focus, and on a second press of its cell', async () => {
+    const { user, cell } = mount();
+    await user.click(cell);
+    act(() => {
+      window.dispatchEvent(new Event('blur'));
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('listbox')).toBeNull();
+    });
+    await user.click(cell);
+    await user.click(cell);
+    expect(screen.queryByRole('listbox')).toBeNull();
   });
 
   it('fills a page that waits for a connection, and only that', async () => {

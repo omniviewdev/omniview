@@ -186,6 +186,7 @@ export function TabStrip({ prefix, panelId, onNewTab }: TabStripProps) {
           type="button"
           tabIndex={0}
           className={styles.new}
+          data-slide="new"
           aria-label="New tab"
           {...tip('New tab')}
           onClick={() => {

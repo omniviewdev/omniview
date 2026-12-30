@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DragOut } from './core/tabs';
-import { bindStripDrag, dropSlot, stripReceiver } from './stripDrag';
+import { bindStripDrag, dropSlot, landing, stripReceiver, yielding } from './stripDrag';
 
 // The pointer's drag of a tab (ch16 S45, S56 to S59), without React and with a frame queue of its own, as the splitter's test has: the drop rule on plain numbers, then what the drag writes to the document, once per
 // frame and never to the root, and what it leaves behind when it ends (docs/ui-next/optimisations.md MNR-K3, LIB-32). That the order changes, and what is said of it, is the strip's test (tabs/TabStrip.test.tsx).
@@ -51,6 +51,48 @@ describe('the place a drop asks for', () => {
     ]);
     expect([10, 400].map((x) => slot(x, 3, 4).pinned)).toEqual([undefined, undefined]);
     expect([10, 200].map((x) => slot(x, 3, 0).pinned)).toEqual([undefined, undefined]);
+  });
+});
+
+describe('a tab that rides along its strip', () => {
+  // Three tabs of 100 px, 10 px apart, and one of 60 at the end.
+  const spans = [
+    { start: 0, end: 100 },
+    { start: 110, end: 210 },
+    { start: 220, end: 320 },
+    { start: 330, end: 390 },
+  ];
+
+  it('takes the place of another once its leading edge has passed the middle of that one, and gives it back the same way', () => {
+    expect([0, 59, 61, 169, 171, 261].map((start) => landing(spans, 0, start).to)).toEqual([
+      0, 0, 1, 1, 2, 3,
+    ]);
+    expect([330, 271, 269, 159, 49].map((start) => landing(spans, 3, start).to)).toEqual([
+      3, 3, 2, 1, 0,
+    ]);
+  });
+
+  it('stays among the tabs of its own', () => {
+    expect(landing(spans, 1, 900, { first: 0, last: 2 }).to).toBe(2);
+  });
+
+  it('is on the side of the border of the pinned ones that its middle is on, and says nothing elsewhere', () => {
+    const at = (from: number, start: number) => landing(spans, from, start, { zone: 2 }).pinned;
+    expect([at(2, 220), at(2, 160), at(1, 110), at(1, 170), at(3, 330), at(0, 0)]).toEqual([
+      false,
+      true,
+      true,
+      false,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it('is given its room and the gap beside it by those that it passes, and by no other', () => {
+    expect(yielding(spans, 0, 2)).toEqual([0, -110, -110, 0]);
+    expect(yielding(spans, 3, 1)).toEqual([0, 70, 70, 0]);
+    expect(yielding(spans, 1, 1)).toEqual([0, 0, 0, 0]);
+    expect(yielding([spans[0]], 0, 0)).toEqual([0]);
   });
 });
 
@@ -167,7 +209,8 @@ function setup(pinned = 0, onDragOut?: (id: string) => DragOut | undefined) {
     tab,
     face: (id: string) => tab(id).parentElement!,
     layer: () => part('tabDrag'),
-    marker: () => part('tabDrag')?.firstElementChild as HTMLElement | undefined,
+    marker: () => part('tabMarker'),
+    shifts: () => ['a', 'b', 'c', 'd'].map((id) => tab(id).parentElement!.style.translate),
     zone: () => part('tabDrag')?.firstElementChild as HTMLElement | undefined,
     ghost: () => part('tabGhost'),
   };
@@ -196,49 +239,39 @@ describe('a drag', () => {
     expect(shell).toHaveAttribute('data-tab-dragging');
   });
 
-  it("marks the window and the face and draws one layer, in the window: the marker and a copy of the tab, which has none of the tab's ids and is as wide as it", () => {
-    const { shell, face, layer, ghost } = drag(300);
-
+  it('moves the tab itself, held where it was taken, and the others make room: nothing is copied and no line is drawn', () => {
+    const { shell, face, ghost, marker, shifts, scroller } = drag(56);
     expect(shell).toHaveAttribute('data-tab-dragging');
     expect(face('a')).toHaveAttribute('data-dragging');
-    expect(shell.querySelectorAll('[data-shell-part="tabDrag"]')).toHaveLength(1);
-    expect(layer()).toHaveAttribute('popover', 'manual');
-    expect(layer()?.parentElement).toBe(shell);
-    expect(layer()).toContainElement(ghost() ?? null);
-    expect(ghost()).toHaveTextContent('a');
-    expect(ghost()?.querySelector('[id]')).toBeNull();
-    expect(ghost()?.style.inlineSize).toBe('100px');
+    expect(shifts()).toEqual(['6px', '', '', '']);
+    travel(scroller, 300);
+    expect(shifts()).toEqual(['250px', '-104px', '-104px', '']);
+    expect(ghost()).toBeNull();
+    expect(marker()?.hidden).toBe(true);
+    travel(scroller, 150);
+    expect(shifts()).toEqual(['100px', '-104px', '', '']);
   });
 
-  it('places the marker in the gap the pointer is over and the ghost at the pointer, 12 px from it, and the root of the document is not touched', () => {
-    const root = document.documentElement;
-    const before = root.getAttribute('style');
-    const { marker, ghost } = drag(300);
-
-    expect(marker()?.style.translate).toBe('310px 4px');
-    expect(ghost()?.style.translate).toBe('312px 32px');
-    expect(root.hasAttribute('data-tab-dragging')).toBe(false);
-    expect(root.getAttribute('style')).toBe(before);
-  });
-
-  it('writes one position for the marker and one for the ghost in a frame, however many moves come in it, and nothing before it', () => {
+  it('writes one position in a frame, however many moves come in it, and nothing before it; to another tab only as it gives way', () => {
     const { scroller } = drag(300);
     const writes = vi.spyOn(
       Object.getPrototypeOf(scroller.style) as CSSStyleDeclaration,
       'translate',
       'set',
     );
-    for (let x = 301; x <= 310; x += 1) {
+    for (let x = 291; x <= 300; x += 1) {
       fire(scroller, 'pointermove', x);
     }
 
     expect(writes).not.toHaveBeenCalled();
     expect(queue).toHaveLength(1);
     frame();
-    expect(writes).toHaveBeenCalledTimes(2);
+    expect(writes).toHaveBeenCalledOnce();
+    expect(document.documentElement).not.toHaveAttribute('style');
+    expect(document.documentElement).not.toHaveAttribute('data-tab-dragging');
   });
 
-  it('asks for the move once, on the release, with the place the marker shows, and leaves nothing behind', () => {
+  it('asks for the move once, on the release, with the place the tab has taken, and leaves nothing behind', () => {
     const { shell, scroller, onMove } = drag(300);
     expect(onMove).not.toHaveBeenCalled();
     fire(scroller, 'pointerup', 300);
@@ -291,23 +324,34 @@ describe('a drag', () => {
     document.removeEventListener('keydown', below);
   });
 
-  it("hides the marker 18 px below the strip and drops nothing there, and shows it again within 9 px of the strip, as the window's edge does too", () => {
-    const { scroller, marker, onMove } = drag(300);
+  it('goes out of the strip 18 px below it, as a picture of its size held at the same point, and back in within 9 px, as at the edge of the window', () => {
+    const { scroller, face, ghost, shifts, onMove } = drag(300);
     travel(scroller, 300, 58);
-    expect(marker()?.hidden).toBe(false);
+    expect(ghost()).toBeNull();
     travel(scroller, 300, 59);
-    expect(marker()?.hidden).toBe(true);
+    expect(face('a')).toHaveAttribute('data-away');
+    expect(shifts()).toEqual(['', '', '', '']);
+    expect(ghost()?.style.inlineSize).toBe('100px');
+    expect(ghost()?.style.blockSize).toBe('32px');
+    expect(ghost()?.style.translate).toBe('250px 43px');
+    expect(ghost()?.querySelector('[id]')).toBeNull();
     travel(scroller, 300, 50);
-    expect(marker()?.hidden).toBe(true);
+    expect(face('a')).toHaveAttribute('data-away');
     travel(scroller, 300, 48);
-    expect(marker()?.hidden).toBe(false);
+    expect(face('a')).not.toHaveAttribute('data-away');
+    expect(ghost()?.hidden).toBe(true);
     travel(scroller, -5, 20);
-    expect(marker()?.hidden).toBe(true);
-    travel(scroller, 300, 20);
-    travel(scroller, 300, 60);
-    fire(scroller, 'pointerup', 300, 60);
-
+    expect(ghost()?.hidden).toBe(false);
+    fire(scroller, 'pointerup', -5, 20);
     expect(onMove).not.toHaveBeenCalled();
+    expect(face('a')).not.toHaveAttribute('data-away');
+  });
+
+  it('asks for nothing where the tab is let go in its own place', () => {
+    const { scroller, onMove, shifts } = drag(80);
+    fire(scroller, 'pointerup', 80);
+    expect(onMove).not.toHaveBeenCalled();
+    expect(shifts()).toEqual(['', '', '', '']);
   });
 
   it('scrolls the strip at its edges, faster the nearer the edge, a step a frame for as long as it can', () => {
@@ -358,7 +402,7 @@ describe('a drag', () => {
   });
 
   it('reads a strip that is right to left from its right edge: the first tab is the one at the right', () => {
-    const { scroller, tab, marker, onMove } = setup();
+    const { scroller, tab, shifts, onMove } = setup();
     scroller.style.direction = 'rtl';
     [...scroller.children].forEach((face, at) => {
       (face as HTMLElement).getBoundingClientRect = rect(400 - at * 104, 500 - at * 104);
@@ -366,15 +410,15 @@ describe('a drag', () => {
 
     fire(tab('a'), 'pointerdown', 450);
     travel(scroller, 300);
-    expect(marker()?.style.translate).toBe('294px 4px');
+    expect(shifts()).toEqual(['-150px', '104px', '', '']);
     fire(scroller, 'pointerup', 300);
     expect(onMove.mock.calls).toEqual([['a', 1, undefined]]);
   });
 
   it('follows the pointer that pressed and no other', () => {
-    const { scroller, onMove, marker } = drag(300);
+    const { scroller, onMove, shifts } = drag(300);
     travel(scroller, 10, 20, { pointerId: 2 });
-    expect(marker()?.style.translate).toBe('310px 4px');
+    expect(shifts()[0]).toBe('250px');
     fire(scroller, 'pointerup', 10, 20, { pointerId: 2 });
     expect(onMove).not.toHaveBeenCalled();
   });
@@ -506,14 +550,14 @@ describe('a drag out of the strip (ch16 S58)', () => {
     s.shell.append(other);
     fire(s.tab('a'), 'pointerdown', 50);
     travel(s.scroller, 300, 60);
-    expect(s.layer()?.children).toHaveLength(2);
+    expect(s.layer()?.querySelector('div[style*="inline-size: 400px"]')).toBeNull();
   });
 
   it('draws no outline where the strip has nowhere to take the tab: it only cancels there', () => {
-    const { layer, scroller, marker, onMove } = drag(300, 60);
+    const { layer, scroller, ghost, onMove } = drag(300, 60);
 
-    expect(layer()?.children).toHaveLength(2);
-    expect(marker()?.hidden).toBe(true);
+    expect(ghost()).not.toBeNull();
+    expect(layer()?.querySelector('div[style*="inline-size: 400px"]')).toBeNull();
     fire(scroller, 'pointerup', 300, 60);
     expect(onMove).not.toHaveBeenCalled();
   });

@@ -160,7 +160,6 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
     <div
       className={styles.item}
       data-ov-area={active ? 'content' : undefined}
-      data-ov-joins={NEW_FRAME && active ? 'below' : undefined}
       data-shell-part="tab"
       data-tab-id={id}
       data-active={active ? '' : undefined}
@@ -170,6 +169,14 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
       {...menuTrigger(menu, id, 'context')}
       {...hoverCardAnchor()}
     >
+      {NEW_FRAME && active ? (
+        <span
+          className={styles.face}
+          data-ov-area="content"
+          data-ov-joins="below"
+          data-slide-part="ground"
+        />
+      ) : null}
       <button
         type="button"
         role="tab"
@@ -183,6 +190,7 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
         aria-description={item.note}
         tabIndex={stop ? 0 : -1}
         data-tab-id={id}
+        data-slide-part="body"
         data-shell-focus={stop ? '' : undefined}
         {...hoverCard(tabCardKey(id))}
         onPointerDown={(event) => {
@@ -263,6 +271,7 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
         className={styles.close}
         tabIndex={-1}
         aria-hidden="true"
+        data-slide-part="end"
         data-unsaved={item.unsaved ? '' : undefined}
         {...tip(closeLabel)}
         onClick={() => {

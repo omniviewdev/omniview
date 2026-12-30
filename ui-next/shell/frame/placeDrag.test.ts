@@ -41,8 +41,7 @@ const drag = (id: string, ...xs: readonly number[]): void => {
     flush();
   }
 };
-const marker = () =>
-  document.querySelector<HTMLElement>('[data-shell-part="tabDrag"] > :first-child');
+const marker = () => document.querySelector<HTMLElement>('[data-shell-part="tabMarker"]');
 
 beforeEach(() => {
   frames = [];
@@ -78,14 +77,19 @@ describe('a place that is dragged', () => {
     ['to another place in its own folder', 'b', 15, 'one', { place: 'a', side: 'before' }],
     ['out of no folder into one', 'x', 420, 'two', { place: 'c', side: 'after' }],
     ['to the end of a folded one', 'a', 650, 'shut', undefined],
-  ] as const)('goes %s', (_words, id, x, folder, beside) => {
+  ] as const)('goes %s', async (_words, id, x, folder, beside) => {
     drag(id, x);
     pointer('pointerup', x);
+    // The folder has taken it: the row is drawn again.
+    at('row').append(document.createElement('i'));
+    await Promise.resolve();
     expect(onDrop.mock.calls).toEqual([
       [id, beside === undefined ? { folder } : { folder, beside }],
     ]);
     expect(
-      document.querySelector('[data-shell-part="tabDrag"], [data-drop], [data-dragging]'),
+      document.querySelector(
+        '[data-shell-part="tabDrag"], [data-drop], [data-dragging], [data-away], [data-yields], [style]',
+      ),
     ).toBeNull();
   });
 
@@ -108,6 +112,18 @@ describe('a place that is dragged', () => {
     window.dispatchEvent(new Event('blur'));
     pointer('pointerup', 420);
     expect(onDrop).not.toHaveBeenCalled();
+  });
+
+  it('rides along its own folder, where the others make room, and is a picture of its size held at the same point beyond it', () => {
+    drag('a', 120);
+    expect([at('a'), at('b')].map((chip) => chip.style.translate)).toEqual(['60px', '-104px']);
+    expect(document.querySelector('[data-shell-part="tabGhost"]')).toBeNull();
+    pointer('pointermove', 260);
+    flush();
+    const picture = document.querySelector<HTMLElement>('[data-shell-part="tabGhost"]');
+    expect(picture?.style.translate).toBe('210px 0px');
+    expect(picture?.style.inlineSize).toBe('100px');
+    expect([at('a'), at('b')].map((chip) => chip.style.translate)).toEqual(['', '']);
   });
 
   it('lights up the folded folder under it, and that alone', () => {

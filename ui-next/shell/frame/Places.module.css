@@ -151,23 +151,34 @@
   }
 
   .tray {
+    position: relative;
+    isolation: isolate;
     display: flex;
     flex: none;
     align-items: center;
     box-sizing: border-box;
+    gap: var(--ov-spacing-6);
     block-size: 30px;
     padding-inline: var(--ov-spacing-2);
+  }
+
+  /* What a tray lies on stretches by itself while the tray gets another width. */
+  .ground {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
     border-radius: var(--ov-radius-group);
     background-color: var(--ov-fill-quiet);
     box-shadow: inset 0 0 0 1px var(--ov-edge);
+    pointer-events: none;
   }
 
-  .tray[data-holds] {
+  .tray[data-holds] > .ground {
     background-color: var(--ov-selection-quiet);
   }
 
   /* A drop goes into this folded tray. */
-  .tray[data-drop] {
+  .tray[data-drop] > .ground {
     box-shadow: inset 0 0 0 2px var(--ov-accent);
   }
 

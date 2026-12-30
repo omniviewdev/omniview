@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { tablistKey } from './core/tablist';
 import type { DragOut } from './core/tabs';
 import { bindStripDrag } from './stripDrag';
@@ -214,7 +215,10 @@ export function useTablist({ ids, selected, onClose, onMove, onDragOut }: Tablis
     return bindStripDrag(
       element,
       (id, to, pinned) => {
-        dropping.current.move(id, to, pinned);
+        // The new order is drawn when this returns: the tabs slide to it from where they were let go.
+        flushSync(() => {
+          dropping.current.move(id, to, pinned);
+        });
       },
       leaving ? (id) => dropping.current.onDragOut?.(id) : undefined,
     );

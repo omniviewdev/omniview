@@ -183,7 +183,13 @@ describe('a strip that gets narrower', () => {
 });
 
 describe('the pointer dragging a tab', () => {
-  // jsdom lays nothing out, so every face is at x = 0 and the place a drop asks for is the start of the strip.
+  // jsdom lays nothing out: the faces are 100 px wide from x = 0.
+  const lay = (strip: HTMLElement) => {
+    [...strip.children].forEach((face, at) => {
+      face.getBoundingClientRect = () => new DOMRect(at * 100, 0, 100, 30);
+    });
+    strip.getBoundingClientRect = () => new DOMRect(0, 0, 300, 30);
+  };
   const pointer = (x: number, y = 10) => ({
     pointerId: 1,
     isPrimary: true,
@@ -195,8 +201,9 @@ describe('the pointer dragging a tab', () => {
   /** Presses on the tab `c`, travels past the threshold (to `y`: 10 is in the strip) and waits for the frame that draws the drag; the release is the test's. */
   async function drag(container: HTMLElement, y?: number) {
     const strip = stripOf(container);
+    lay(strip);
     fireEvent.pointerDown(within(strip).getByRole('tab', { name: 'c' }), pointer(300));
-    fireEvent.pointerMove(strip, pointer(320, y));
+    fireEvent.pointerMove(strip, pointer(20, y));
     await act(async () => {
       const { promise, resolve } = Promise.withResolvers<void>();
       requestAnimationFrame(() => {
@@ -218,7 +225,7 @@ describe('the pointer dragging a tab', () => {
     expect(container.querySelector('[data-shell-part="window"]')).toHaveAttribute(
       'data-tab-dragging',
     );
-    fireEvent.pointerUp(strip, pointer(320));
+    fireEvent.pointerUp(strip, pointer(20));
 
     expect(first).not.toHaveBeenCalled();
     expect(second.mock.calls).toEqual([['c', 0, undefined]]);
@@ -234,12 +241,12 @@ describe('the pointer dragging a tab', () => {
     );
     rerender(<Strip ids={['a', 'b', 'c']} onMove={() => true} onDragOut={second} />);
 
-    const strip = await drag(container, 40);
-    fireEvent.pointerUp(strip, pointer(320, 40));
+    const strip = await drag(container, 60);
+    fireEvent.pointerUp(strip, pointer(20, 60));
 
     expect(first).not.toHaveBeenCalled();
     expect(second.mock.calls).toEqual([['c']]);
-    expect(drop.mock.calls).toEqual([[320, 40]]);
+    expect(drop.mock.calls).toEqual([[20, 60]]);
   });
 
   it("does not drag a strip that cannot move a tab, such as the panel's tool strip: nothing is drawn and nothing is asked", async () => {

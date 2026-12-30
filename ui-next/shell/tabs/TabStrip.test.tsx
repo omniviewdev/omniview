@@ -794,10 +794,11 @@ describe('dragging a tab with the pointer (ch16 S45, S56 to S59)', () => {
       const { h } = mountDraggable(given);
 
       await drag(/^Alpha/, 50, 300, 70);
-      const visible = document.querySelectorAll('[data-shell-part="tabDrag"] > :not([hidden])');
-      expect([...visible].map((part) => part.getAttribute('data-shell-part'))).toEqual([
-        'tabGhost',
-      ]);
+      const layer = document.querySelector('[data-shell-part="tabDrag"]');
+      expect(layer?.querySelector('[data-shell-part="tabGhost"]:not([hidden])')).not.toBeNull();
+      expect([...(layer?.children ?? [])].filter((part) => !part.matches('[hidden]'))).toHaveLength(
+        1,
+      );
       release(300, 70);
       expect(h.titles()).toEqual(['Alpha', 'Beta', 'Gamma', 'Delta']);
     });

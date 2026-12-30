@@ -1,5 +1,6 @@
 import { fadeOut } from '../../shared/fadeOut';
 import { closeAfterBlur } from '../../shared/closeAfterBlur';
+import { whenWindowLeft } from '../../shared/usedElsewhere';
 import { menuHosts, type MenuTriggerMode } from './menuTrigger';
 import {
   type MenuSubmenu,
@@ -554,6 +555,9 @@ export function createMenuController(rootId: string): MenuController {
       win?.addEventListener('keydown', dismissHovered, true);
     }
 
+    const stopWindow = whenWindowLeft(win, () => {
+      close(false);
+    });
     doc.addEventListener('focusin', focus);
     open.overlay?.addEventListener('toggle', ownerToggle);
     open.overlay?.addEventListener('close', ownerClose);
@@ -563,6 +567,7 @@ export function createMenuController(rootId: string): MenuController {
       win?.removeEventListener('scroll', scroll, true);
       win?.removeEventListener('resize', resize);
       win?.removeEventListener('keydown', dismissHovered, true);
+      stopWindow();
       doc.removeEventListener('focusin', focus);
       open.overlay?.removeEventListener('toggle', ownerToggle);
       open.overlay?.removeEventListener('close', ownerClose);

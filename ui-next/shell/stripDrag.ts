@@ -1,15 +1,16 @@
 import { platformOf } from './core/chords';
+import { motionOf, shortOf } from './frame/useSlide';
 import type { DragOut, TabPlace, TabReceiver } from './core/tabs';
 import styles from './stripDrag.module.css';
 
 // The pointer's way to move a tab in a strip (ch16 S45, S56 to S59), bound by `useTablist` for every strip of the shell that can move one. A strip is a scroller whose direct children are the tabs' faces; a tab is the `role="tab"`
-// element in a face, and the faces with `data-pinned` are the pinned tabs, at the start. A press on a tab that travels 6 px is a drag, and a drag costs next to nothing (docs/ui-next/optimisations.md MNR-K3, LIB-32): the DOM keeps its
-// order (S59) and the order is committed once, on the release, through `onMove`, the callback the keyboard asks. A pointer move writes nothing: ONE animation-frame callback places the marker and the ghost, each with ONE `style.translate`,
-// and scrolls the strip while the pointer is at its edge. The window, never <html>, carries `data-tab-dragging`, and the face dragged `data-dragging`. The marker and the ghost (a copy of the face, `data-shell-part="tabGhost"`, which
-// the strip's stylesheet draws on the popup's plane, S57) are one popover, so the top layer holds them without a z-index. Escape (before anything below it), the window's blur and a cancelled pointer put everything back as it was.
+// element in a face, and the faces with `data-pinned` are the pinned tabs, at the start. A press on a tab that travels 6 px is a drag. In its strip the tab itself rides along under the pointer, held where it was taken, and the others slide to make
+// room; it looks as it did. Out of the strip it is a picture of the same size (`data-shell-part="tabGhost"`), held at the same point, in a popover that the top layer holds over the window. A drag costs next to nothing
+// (docs/ui-next/optimisations.md MNR-K3, LIB-32): the DOM keeps its order (S59) and the order is committed once, on the release, through `onMove`, the callback the keyboard asks. A pointer move writes nothing: ONE animation-frame callback
+// places the tab with ONE `style.translate`, writes to another only as it gives way or comes back, and scrolls the strip while the pointer is at its edge. The window, never <html>, carries `data-tab-dragging`, and the face dragged
+// `data-dragging`. What is let go slides to its place, and so it does on Escape (before anything below it), the window's blur and a cancelled pointer, which move nothing.
 
 const THRESHOLD = 6;
-const OFFSET = 12;
 // S58: the row's room under a face, how far below the row the pointer has left the strip, and how far it must come back.
 const ROW = 4;
 const LEAVE = 18;
@@ -18,7 +19,7 @@ const RETURN = 9;
 const EDGE = 32;
 const STEP = 20;
 
-/** Where a drop lands: the place the tab takes (what `onMove` is asked for) and where the marker stands on the screen. */
+/** Where the drop of a tab from elsewhere lands: the place it takes and where the marker stands on the screen. */
 type DropSlot = TabPlace & { readonly x: number };
 
 /**
@@ -53,6 +54,56 @@ export function dropSlot(
   return { to: gap > from ? gap - 1 : gap, x: sign * edge, pinned };
 }
 
+/** Where something stands along its row, from the edge that the row begins at: a row that reads right to left is read as its mirror. */
+export type Span = { readonly start: number; readonly end: number };
+
+export const spanOf = (
+  { left, right }: { readonly left: number; readonly right: number },
+  rtl: boolean,
+): Span => (rtl ? { start: -right, end: -left } : { start: left, end: right });
+
+/**
+ * The place that one of a row has while it rides at `start`: past every other whose middle its leading edge has passed, among those from `first` to `last`. The first `zone` are pinned. Beside the border of the pinned ones the same place is two, one on each
+ * side of it, and the side its own middle is on chooses.
+ */
+export function landing(
+  spans: readonly Span[],
+  from: number,
+  start: number,
+  {
+    zone = 0,
+    first = 0,
+    last = spans.length - 1,
+  }: { zone?: number; first?: number; last?: number } = {},
+): TabPlace {
+  const middle = (one: Span): number => (one.start + one.end) / 2;
+  const end = start + spans[from].end - spans[from].start;
+  let to = from;
+  while (to < last && end > middle(spans[to + 1])) {
+    to += 1;
+  }
+
+  while (to <= from && to > first && start < middle(spans[to - 1])) {
+    to -= 1;
+  }
+
+  const gap = to > from ? to + 1 : to;
+  const beside =
+    zone > 0 && zone < spans.length && (gap === zone || (to === from && from === zone - 1));
+  return {
+    to,
+    pinned: beside ? (start + end) / 2 < (spans[zone - 1].end + spans[zone].start) / 2 : undefined,
+  };
+}
+
+/** How far each of a row moves, along it, while the one at `from` is on its way to `to`: those between give it the room it leaves. */
+export function yielding(spans: readonly Span[], from: number, to: number): readonly number[] {
+  const beside = from + 1 < spans.length ? from : from - 1;
+  const room = spans.length < 2 ? 0 : spans[beside + 1].start - spans[beside].end;
+  const by = spans[from].end - spans[from].start + room;
+  return spans.map((_, at) => (at > from && at <= to ? -by : at < from && at >= to ? by : 0));
+}
+
 /** How far the strip scrolls in a frame for a pointer at `x`: nothing until it is 32 px from an edge of the strip, then more and more, to 20 px at the edge and beyond it. */
 function edgeSpeed(x: number, box: DOMRect): number {
   const toward = (depth: number) => Math.min(STEP, Math.ceil((depth / EDGE) * STEP));
@@ -62,7 +113,7 @@ function edgeSpeed(x: number, box: DOMRect): number {
 }
 
 /** What a press takes hold of: the element that is dragged, and the window that it is in. */
-type Grab = { readonly id: string; readonly face: Element; readonly home: HTMLElement };
+type Grab = { readonly id: string; readonly face: HTMLElement; readonly home: HTMLElement };
 
 /** A pointer is down on something that can be dragged; `stop` takes off the window the listeners the press added. */
 type Press = Grab & {
@@ -76,48 +127,43 @@ type Press = Grab & {
 
 type Point = { readonly x: number; readonly y: number };
 
-/** The layer of a drag: one popover in the window, which the top layer holds over the window without a z-index, with the marker of the place a drop lands and the `parts` that go with it. */
+/** The layer of a drag: one popover in the window, which the top layer holds over the window without a z-index, with the marker of the place where what comes from another row lands. */
 type Stage = { readonly layer: HTMLElement; readonly marker: HTMLElement };
 
-function stage(home: HTMLElement, ...parts: HTMLElement[]): Stage {
+function stage(home: HTMLElement): Stage {
   const layer = document.createElement('div');
   const marker = document.createElement('div');
   layer.className = styles.layer;
   marker.className = styles.marker;
+  marker.dataset.shellPart = 'tabMarker';
+  marker.hidden = true;
   layer.dataset.shellPart = 'tabDrag';
   layer.setAttribute('popover', 'manual');
   layer.setAttribute('inert', '');
-  layer.append(marker, ...parts);
+  layer.append(marker);
   home.append(layer);
   layer.showPopover?.();
   return { layer, marker };
 }
 
-/** Where a drop at `x` lands among the faces of the strip, and the marker put there (`translate`, in the window's pixels). `face` is the face dragged: a tab from another window has none, and takes a gap among them all. */
+/** Where a drop at `x` of a tab from another window lands among the faces of the strip, and the marker put there (`translate`, in the window's pixels). */
 function slotAt(
   scroller: HTMLElement,
   box: DOMRect,
   marker: HTMLElement,
   x: number,
-  face: Element | undefined,
   rtl: boolean,
 ): DropSlot {
   const within = (at: number) => Math.min(Math.max(at, box.left), box.right);
-  // A tab that stands in a group stays in it: the marker is shown where it can go, and nowhere else.
-  const group = face instanceof HTMLElement ? face.dataset.group : undefined;
-  const all = [...scroller.children];
-  const faces =
-    group === undefined
-      ? all
-      : all.filter((one) => one instanceof HTMLElement && one.dataset.group === group);
-  const found = dropSlot(
+  const faces = [...scroller.children];
+  const slot = dropSlot(
     within(x),
     faces.map((one) => one.getBoundingClientRect()),
-    face === undefined ? faces.length : faces.indexOf(face),
+    faces.length,
     faces.filter((one) => one.hasAttribute('data-pinned')).length,
     rtl,
   );
-  const slot = { ...found, to: found.to + Math.max(0, all.indexOf(faces[0])) };
+  marker.hidden = false;
   marker.style.translate = `${String(within(slot.x))}px ${String(box.top)}px`;
   return slot;
 }
@@ -157,30 +203,139 @@ export function stripReceiver(scroller: HTMLElement): TabReceiver {
       box,
       staged.marker,
       at.x,
-      undefined,
       getComputedStyle(scroller).direction === 'rtl',
     );
   };
 }
 
+/** What is dragged, as it is moved: along its row as itself, or as a picture over the window. */
+type Hand = Stage & {
+  /** Where the pointer holds it: how far it is from its start and its top. */
+  readonly grip: Point;
+  /** Where it stood when it was taken, and its size. */
+  readonly box: DOMRect;
+  /** Puts it so far from its place in the row, in pixels to the right. */
+  readonly ride: (by: number) => void;
+  /** A picture of it goes with the pointer, held at the same point, and its room stays empty. */
+  readonly float: (at: Point) => void;
+};
+
 /** What a drag of one kind does with the gesture of `bindDrag`. `D` is what it keeps while a drag runs. */
 type DragKind<D> = {
   /** What a press takes hold of, or nothing. */
   readonly grab: (event: PointerEvent) => Grab | undefined;
-  readonly begin: (grab: Grab, stage: Stage) => D;
-  /** The pointer is at a point: marks where a drop would land. True asks for the next frame too. */
-  readonly move: (dragged: D, at: Point, grab: Grab, stage: Stage) => boolean;
-  /** The one end of a drag: at the point of the release, or without one, which leaves all as it was. */
-  readonly end: (dragged: D, grab: Grab, at: Point | undefined) => void;
+  readonly begin: (grab: Grab, hand: Hand) => D;
+  /** The pointer is at a point: moves what is dragged. True asks for the next frame too. */
+  readonly move: (dragged: D, at: Point, grab: Grab, hand: Hand) => boolean;
+  /** The one end of a drag: at the point of the release, or without one, which leaves all as it was. True: it has gone to another place, and does not come back to its own. A function is told how to show it there once it is drawn: until then its picture stays where it was let go. */
+  readonly end: (
+    dragged: D,
+    grab: Grab,
+    at: Point | undefined,
+  ) => boolean | ((show: () => void) => void);
 };
 
-/** The gesture of a drag, for whatever can be dragged in `root`: a press that travels 6 px, a ghost under the pointer, one frame for each move, and Escape, the window's blur or a cancelled pointer to end it without a drop. Returns the way to stop. */
+const shiftOf = (face: HTMLElement): number => Number.parseFloat(face.style.translate) || 0;
+
+/** Makes the others of a row give way, or come back: writes to those alone whose place changes. */
+export function giveWay(faces: readonly HTMLElement[], by: readonly number[], rtl: boolean): void {
+  faces.forEach((face, at) => {
+    const shift = rtl ? -by[at] : by[at];
+    if (!face.hasAttribute('data-dragging') && shiftOf(face) !== shift) {
+      face.setAttribute('data-yields', '');
+      face.style.translate = shift === 0 ? '' : `${String(shift)}px`;
+    }
+  });
+}
+
+export const drawnAt = (faces: readonly HTMLElement[]): readonly number[] =>
+  faces.map((face) => face.getBoundingClientRect().left);
+
+/** Takes off a row what the drag put on it, has `commit` change its order, and lets each slide from where it was drawn (`was`) to where it stands now. */
+export function settle(
+  faces: readonly HTMLElement[],
+  commit: () => void = () => undefined,
+  was: readonly number[] = drawnAt(faces),
+): void {
+  for (const face of faces) {
+    face.removeAttribute('data-yields');
+    face.style.removeProperty('translate');
+    if (face.getAttribute('style') === '') {
+      face.removeAttribute('style');
+    }
+  }
+
+  commit();
+  faces.forEach((face, at) => {
+    if (!face.isConnected || typeof face.animate !== 'function') {
+      return;
+    }
+
+    // What the row itself set going for the new order starts from places that it does not know.
+    for (const one of face.getAnimations()) {
+      one.cancel();
+    }
+
+    const by = was[at] - face.getBoundingClientRect().left;
+    const motion = motionOf(face);
+    if (Math.abs(by) >= 0.5 && motion.duration > 0) {
+      face.animate([{ transform: `translateX(${String(by)}px)` }, { transform: 'none' }], {
+        ...motion,
+        id: 'slide',
+      });
+    }
+  });
+}
+
+/** A picture of an element, as big as it is and without the ids that are in it once. What draws it may come from what it stands in, so shells of those go around it, up to the window's own row, and take no room. */
+function pictureOf(
+  face: HTMLElement,
+  { width, height }: DOMRect,
+  home: HTMLElement,
+): { readonly root: HTMLElement; readonly picture: HTMLElement } {
+  const picture = face.cloneNode(true) as HTMLElement;
+  picture.dataset.shellPart = 'tabGhost';
+  // It floats, whatever its face stood on.
+  picture.dataset.ovArea = 'floating';
+  delete picture.dataset.ovJoins;
+  delete picture.dataset.active;
+  delete picture.dataset.dragging;
+  Object.assign(picture.style, {
+    translate: '',
+    flex: 'none',
+    inlineSize: `${String(width)}px`,
+    minInlineSize: '0',
+    maxInlineSize: 'none',
+    blockSize: `${String(height)}px`,
+  });
+  for (const element of [picture, ...picture.querySelectorAll('[id]')]) {
+    element.removeAttribute('id');
+  }
+
+  let root = picture;
+  for (
+    let around = face.parentElement;
+    around !== null && around !== home && !around.hasAttribute('data-shell-region');
+    around = around.parentElement
+  ) {
+    const shell = document.createElement('div');
+    shell.className = around.className;
+    shell.toggleAttribute('data-joined', around.hasAttribute('data-joined'));
+    shell.style.display = 'contents';
+    shell.append(root);
+    root = shell;
+  }
+
+  return { root, picture };
+}
+
+/** The gesture of a drag, for whatever can be dragged in `root`: a press that travels 6 px, one frame for each move, and Escape, the window's blur or a cancelled pointer to end it without a drop. Returns the way to stop. */
 export function bindDrag<D>(root: HTMLElement, kind: DragKind<D>): () => void {
-  type Running = Stage & { readonly ghost: HTMLElement; readonly own: D; frame: number };
+  type Running = { readonly hand: Hand; readonly own: D; frame: number; picture?: HTMLElement };
   let press: Press | undefined;
   let drag: Running | undefined;
 
-  // The one place a drag ends. The frame is drawn once more where the pointer is let go, so that the drop is where the marker stands.
+  // The one place a drag ends. The frame is drawn once more where the pointer is let go, so that the drop is where what is dragged stands.
   function end(release?: PointerEvent): void {
     const pressed = press;
     const dragged = drag;
@@ -199,17 +354,44 @@ export function bindDrag<D>(root: HTMLElement, kind: DragKind<D>): () => void {
     }
 
     cancelAnimationFrame(dragged.frame);
-    dragged.layer.remove();
-    pressed.face.removeAttribute('data-dragging');
-    pressed.home.removeAttribute('data-tab-dragging');
-    kind.end(dragged.own, pressed, release && { x: release.clientX, y: release.clientY });
+    const { face, home } = pressed;
+    const { layer } = dragged.hand;
+    home.removeAttribute('data-tab-dragging');
+    const gone = kind.end(
+      dragged.own,
+      pressed,
+      release && { x: release.clientX, y: release.clientY },
+    );
+    face.removeAttribute('data-dragging');
+    const { picture } = dragged;
+    const duration = gone !== false || picture?.isConnected !== true ? 0 : shortOf(face);
+    const show = (): void => {
+      layer.remove();
+      face.removeAttribute('data-away');
+    };
+    if (typeof gone === 'function') {
+      gone(show);
+      return;
+    }
+
+    if (picture === undefined || duration === 0 || typeof picture.animate !== 'function') {
+      show();
+      return;
+    }
+
+    // Home, from where it was let go.
+    const { left, top } = face.getBoundingClientRect();
+    picture
+      .animate([{}, { translate: `${String(left)}px ${String(top)}px` }], {
+        ...motionOf(face),
+        fill: 'forwards',
+      })
+      .finished.then(show, show);
   }
 
   function draw(pressed: Press, dragged: Running): void {
     dragged.frame = 0;
-    const { x, y } = pressed;
-    dragged.ghost.style.translate = `${String(x + OFFSET)}px ${String(y + OFFSET)}px`;
-    if (kind.move(dragged.own, pressed, pressed, dragged)) {
+    if (kind.move(dragged.own, pressed, pressed, dragged.hand)) {
       schedule(pressed, dragged);
     }
   }
@@ -220,29 +402,45 @@ export function bindDrag<D>(root: HTMLElement, kind: DragKind<D>): () => void {
     });
   }
 
-  // The pointer has travelled far enough. The ghost is a copy of the face, made before the face is marked, without the ids that are in it once.
+  // The pointer has travelled far enough. Nothing is drawn otherwise than before: what is dragged is where it was, and as it was.
   function begin(pressed: Press): Running {
-    const ghost = pressed.face.cloneNode(true) as HTMLElement;
-    for (const element of [ghost, ...ghost.querySelectorAll('[id]')]) {
-      element.removeAttribute('id');
-    }
+    const { face, home } = pressed;
+    const box = face.getBoundingClientRect();
+    // From here on it stands in its place in the row, wherever it was held in sight.
+    home.setAttribute('data-tab-dragging', '');
+    const staged = stage(home);
+    const hand: Hand = {
+      ...staged,
+      box,
+      grip: { x: pressed.x0 - box.left, y: pressed.y0 - box.top },
+      ride: (by) => {
+        dragged.picture?.setAttribute('hidden', '');
+        face.removeAttribute('data-away');
+        face.style.translate = `${String(by)}px`;
+      },
+      float: ({ x, y }) => {
+        if (dragged.picture === undefined) {
+          const made = pictureOf(face, box, home);
+          dragged.picture = made.picture;
+          staged.layer.append(made.root);
+        }
 
-    ghost.dataset.shellPart = 'tabGhost';
-    // It floats, whatever its face stood on.
-    ghost.dataset.ovArea = 'floating';
-    delete ghost.dataset.ovJoins;
-    ghost.style.inlineSize = `${String(pressed.face.getBoundingClientRect().width)}px`;
-    const staged = stage(pressed.home, ghost);
-    const own = kind.begin(pressed, staged);
-    pressed.home.setAttribute('data-tab-dragging', '');
-    pressed.face.setAttribute('data-dragging', '');
+        face.style.translate = '';
+        face.setAttribute('data-away', '');
+        dragged.picture.removeAttribute('hidden');
+        dragged.picture.style.translate = `${String(x - hand.grip.x)}px ${String(y - hand.grip.y)}px`;
+      },
+    };
+    const own = kind.begin(pressed, hand);
+    const dragged: Running = { hand, own, frame: 0 };
+    face.setAttribute('data-dragging', '');
     try {
       root.setPointerCapture(pressed.pointerId);
     } catch {
       // There is no such pointer to capture where the events are made up: the drag still follows the events it gets.
     }
 
-    return { ...staged, ghost, own, frame: 0 };
+    return dragged;
   }
 
   const onPointer = (event: PointerEvent): void => {
@@ -331,13 +529,18 @@ export function bindDrag<D>(root: HTMLElement, kind: DragKind<D>): () => void {
 type TabDrag = {
   readonly zone: HTMLElement | undefined;
   readonly rtl: boolean;
+  readonly faces: readonly HTMLElement[];
+  /** Where the faces stood when the drag began, in what the strip scrolls. */
+  readonly spans: readonly Span[];
+  readonly from: number;
+  readonly among: { readonly zone: number; readonly first: number; readonly last: number };
   out: boolean;
   away: DragOut | undefined;
-  slot: DropSlot | undefined;
+  place: TabPlace;
 };
 
 /**
- * Makes the tabs of the strip draggable, and returns the way to stop. A drop asks `onMove` for the tab, the index it takes and, beside the separator of the pinned tabs, the side it is dropped on. When the pointer first goes out of the strip `onDragOut` is asked
+ * Makes the tabs of the strip draggable, and returns the way to stop. A drop asks `onMove` for the tab, the index it takes and, beside the separator of the pinned tabs, the side it is dropped on: `onMove` draws the new order before it returns. When the pointer first goes out of the strip `onDragOut` is asked
  * for the tab's way out, which is told where the pointer is while it is out and how the drag ends there: a release (a drop), or anything else, including the pointer coming back.
  */
 export function bindStripDrag(
@@ -354,12 +557,12 @@ export function bindStripDrag(
       const face =
         tab === null ? undefined : [...scroller.children].find((child) => child.contains(tab));
       const home = scroller.closest<HTMLElement>('[data-shell-part="window"]');
-      return id === undefined || face === undefined || home === null
+      return id === undefined || !(face instanceof HTMLElement) || home === null
         ? undefined
         : { id, face, home };
     },
     // The page is the one the tab on screen controls, where the strip can take a tab out.
-    begin: (_pressed, { layer }) => {
+    begin: ({ face }, { layer }) => {
       const page =
         onDragOut === undefined
           ? null
@@ -373,15 +576,36 @@ export function bindStripDrag(
         layer.prepend(zone);
       }
 
+      const rtl = getComputedStyle(scroller).direction === 'rtl';
+      const faces = [...scroller.children].filter((one) => one instanceof HTMLElement);
+      const { scrollLeft } = scroller;
+      const spans = faces.map((one) => {
+        const { left, right } = one.getBoundingClientRect();
+        return spanOf({ left: left + scrollLeft, right: right + scrollLeft }, rtl);
+      });
+      const from = faces.indexOf(face);
+      // A tab that stands in a group stays in it.
+      const { group } = face.dataset;
+      const same = faces.flatMap((one, at) => (one.dataset.group === group ? [at] : []));
       return {
         zone,
-        rtl: getComputedStyle(scroller).direction === 'rtl',
+        rtl,
+        faces,
+        spans,
+        from,
+        among: {
+          zone: faces.filter((one) => one.hasAttribute('data-pinned')).length,
+          first: group === undefined ? 0 : (same[0] ?? from),
+          last: group === undefined ? faces.length - 1 : (same.at(-1) ?? from),
+        },
         out: false,
         away: undefined,
-        slot: undefined,
+        place: { to: from, pinned: undefined },
       };
     },
-    move: (dragged, { x, y }, { id, face }, { marker }) => {
+    move: (dragged, at, { id }, hand) => {
+      const { x, y } = at;
+      const { faces, spans, from, among, rtl } = dragged;
       const box = scroller.getBoundingClientRect();
       const below = y - (box.bottom + ROW);
       const wasOut = dragged.out;
@@ -391,13 +615,14 @@ export function bindStripDrag(
         x > window.innerWidth ||
         y > window.innerHeight ||
         (wasOut ? below >= RETURN : below > LEAVE);
-      marker.hidden = dragged.out;
       if (dragged.out) {
         if (!wasOut) {
           dragged.away = onDragOut?.(id);
           dragged.zone?.toggleAttribute('hidden', dragged.away === undefined);
+          giveWay(faces, yielding(spans, from, from), rtl);
         }
 
+        hand.float(at);
         dragged.away?.move(x, y);
         return false;
       }
@@ -408,24 +633,46 @@ export function bindStripDrag(
         dragged.away = undefined;
       }
 
-      // The strip scrolls before the faces are measured, so that the marker is drawn where they are; it goes on in the next frame for as long as it moves.
+      // The strip scrolls before the tab is placed, so that it stays under the pointer; it goes on in the next frame for as long as it moves.
       const was = scroller.scrollLeft;
       const push = edgeSpeed(x, box);
       if (push !== 0) {
         scroller.scrollLeft += push;
       }
 
-      dragged.slot = slotAt(scroller, box, marker, x, face, dragged.rtl);
-      return scroller.scrollLeft !== was;
+      // From the first place that it can take to the last, and never out of what is seen of the strip.
+      const { scrollLeft } = scroller;
+      const width = hand.box.width;
+      const ends = [spans[among.first], spans[among.last]].map((span) =>
+        rtl
+          ? { left: -span.end - scrollLeft, right: -span.start - scrollLeft }
+          : { left: span.start - scrollLeft, right: span.end - scrollLeft },
+      );
+      const least = Math.max(box.left, Math.min(ends[0].left, ends[1].left));
+      const most = Math.min(box.right, Math.max(ends[0].right, ends[1].right)) - width;
+      const left = Math.max(least, Math.min(most, x - hand.grip.x));
+      const { start: at0, end: at1 } = spans[from];
+      hand.ride(left + scrollLeft - (rtl ? -at1 : at0));
+      const { start } = spanOf({ left: left + scrollLeft, right: left + scrollLeft + width }, rtl);
+      dragged.place = landing(spans, from, start, among);
+      giveWay(faces, yielding(spans, from, dragged.place.to), rtl);
+      return scrollLeft !== was;
     },
-    end: ({ out, away, slot }, { id }, at) => {
-      if (at === undefined) {
+    end: ({ faces, from, among, out, away, place }, { id }, at) => {
+      const moved =
+        place.to !== from || (place.pinned !== undefined && place.pinned !== from < among.zone);
+      settle(faces, () => {
+        if (at !== undefined && !out && moved) {
+          onMove(id, place.to, place.pinned);
+        }
+      });
+      if (!out || at === undefined) {
         away?.cancel();
-      } else if (out) {
-        away?.drop(at.x, at.y);
-      } else if (slot !== undefined) {
-        onMove(id, slot.to, slot.pinned);
+        return false;
       }
+
+      away?.drop(at.x, at.y);
+      return away !== undefined;
     },
   });
 }
