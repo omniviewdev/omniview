@@ -117,7 +117,7 @@
 //   rail.entry        the rail's bottom group (CU7) is a group named Pages after the plugins' group, with one entry, Credentials
 //   rail.cell         that entry is a whole cell as the plugins' are: as wide as the track (40 px) and 40 px high, from the track's left edge, with a 24 px glyph in the middle of it
 //   rail.pinned       the group stands at the end of the track, under every plugin entry with room between them, and a plugin entry is current only while a plugin's page is
-//   rail.current      with the page on screen the entry is aria-current and has the accent bar, and no plugin entry is current
+//   rail.current      with the page on screen the entry is aria-current and has the fill of what is chosen, and no plugin entry is current
 //   rail.tip          the entry is named by a tip that opens at once
 //   rail.keys         Tab from the plugins' tab stop reaches the entry (it is a Tab stop of its own, one), and Shift+Tab goes back to the plugins
 //   rail.open         from another page the entry opens the Credentials page in the tab, and pressed again it opens no second tab; the pointer over the entry fills it with the hover fill, and the keyboard focus draws the ring
@@ -1540,10 +1540,11 @@ async function scenesSection(
           if (!near(D.w, 360))
             fail('layout.detail', `${scene}: the detail is ${D.w} px wide, wanted 360`);
           const gap = D.x - L.r;
-          if (!near(gap, 5) || !near(L.h, D.h) || !near(L.h, P.h) || L.h < 300)
+          // Two panes of one sheet: they touch, and the line at the detail's start parts them.
+          if (!near(gap, 0) || !near(L.h, D.h) || !near(L.h, P.h) || L.h < 300)
             fail(
               'layout.panes',
-              `${scene}: the gap between the list and the detail is ${gap} px (wanted 5), the list is ${L.h} px tall, the detail ${D.h}, the page ${P.h} (wanted equal and 300 or more)`,
+              `${scene}: the gap between the list and the detail is ${gap} px (wanted 0), the list is ${L.h} px tall, the detail ${D.h}, the page ${P.h} (wanted equal and 300 or more)`,
             );
         }
         const byLabel = new Map(rows);
@@ -1672,12 +1673,14 @@ async function a11ySection(browser, engine, viewportName, viewport, origin, plan
   return out;
 }
 
-/** The name of what holds the focus: the label of a control, or its words. */
+/** The name of what holds the focus: the label of a control, or its words; a row of the table by the command that opens it. */
 const focusedName = async (page) =>
   page.evaluate(() =>
     (
       document.activeElement?.getAttribute('aria-label') ??
-      document.activeElement?.textContent ??
+      (document.activeElement?.matches('tbody > tr')
+        ? `Row: ${document.activeElement.querySelector('button[aria-label^="Show details of"]')?.getAttribute('aria-label')}`
+        : document.activeElement?.textContent) ??
       ''
     )
       .replace(/\s+/g, ' ')
@@ -1699,7 +1702,8 @@ async function keyboardSection(browser, engine, viewportName, viewport, origin, 
     const stops = [await focusedName(page)];
     for (
       let press = 0;
-      press < 30 && !stops[stops.length - 1].startsWith('Show details of');
+      // The table is one Tab stop, on its row (the arrows move the choice): the button in the row is none.
+      press < 30 && !stops[stops.length - 1].startsWith('Row: ');
       press += 1
     ) {
       await page.keyboard.press(TAB(engine));
@@ -1716,7 +1720,7 @@ async function keyboardSection(browser, engine, viewportName, viewport, origin, 
       'State',
       'Used by',
       'Updated',
-      'Show details of archive token',
+      'Row: Show details of archive token',
     ];
     if (JSON.stringify(stops) !== JSON.stringify(want))
       fail(
@@ -4761,12 +4765,23 @@ const SAID_READ = (selector) => {
   };
 };
 
-/** The time the page says for an instant: by the person's clock, which is this machine's here (#2097; UTC is in the tooltip). */
-const wallOf = (iso) => {
-  const at = new Date(iso);
-  const two = (part) => String(part).padStart(2, '0');
-  return `${String(at.getFullYear())}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}`;
-};
+/** The engines put a time after its date with a comma or with "at", and some space in it is a narrow one: read alike. */
+const alike = (text) =>
+  String(text ?? '')
+    .replace(/\s+/g, ' ')
+    .replace(/(\d{4}),? at (?=\d)/g, '$1, ');
+
+/** The time the page says for an instant: the kit's `timeText`, in words, by the person's clock, which is this machine's here (#2097; UTC is in the tooltip). */
+const wallOf = (iso) =>
+  alike(
+    new Intl.DateTimeFormat('en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    }).format(new Date(iso)),
+  );
 
 async function revocationsSection(browser, engine, viewportName, viewport, origin, plant, axe) {
   const { out, fail } = reporter(`${engine} ${viewportName}`);
@@ -4830,10 +4845,10 @@ async function revocationsSection(browser, engine, viewportName, viewport, origi
             'layout.revocations',
             `the notice is at ${Math.round(box.x)},${Math.round(box.y)} to ${Math.round(box.r)},${Math.round(box.b)}, the list's island ${Math.round(L.x)},${Math.round(L.y)} to ${Math.round(L.r)},${Math.round(L.b)} and the page's own header starts at ${Math.round(H.y)} (wanted the notice inside the island and over the header)`,
           );
-        if (!near(D.w, 360) || !near(D.x - L.r, 5) || !near(L.h, D.h) || !near(L.h, P.h))
+        if (!near(D.w, 360) || !near(D.x - L.r, 0) || !near(L.h, D.h) || !near(L.h, P.h))
           fail(
             'layout.revocations',
-            `with the notice the detail is ${D.w} px wide (wanted 360), ${D.x - L.r} px from the list (wanted 5), and the list is ${L.h} px tall, the detail ${D.h}, the page ${P.h} (wanted equal)`,
+            `with the notice the detail is ${D.w} px wide (wanted 360), ${D.x - L.r} px from the list (wanted 0), and the list is ${L.h} px tall, the detail ${D.h}, the page ${P.h} (wanted equal)`,
           );
         if (T.h < 150 || T.b > L.b + 1)
           fail(
@@ -4957,7 +4972,7 @@ async function revocationsSection(browser, engine, viewportName, viewport, origi
         const rows = new Map(owed?.rows ?? []);
         if (
           !/^(in )?[0-9]+m/.test(rows.get('Next try') ?? '') ||
-          !(rows.get('Next try') ?? '').includes(wallOf(entry('op-active-6').next))
+          !alike(rows.get('Next try')).includes(wallOf(entry('op-active-6').next))
         )
           lacks.push(
             `its next try says "${rows.get('Next try')}" (wanted the time left and ${wallOf(entry('op-active-6').next)})`,
@@ -4974,7 +4989,7 @@ async function revocationsSection(browser, engine, viewportName, viewport, origi
 
       if (
         name === 'build token' &&
-        !(new Map(seen[0]?.rows ?? []).get('Valid until') ?? '').includes(
+        !alike(new Map(seen[0]?.rows ?? []).get('Valid until')).includes(
           wallOf(entry('op-renewing-1').notAfter),
         )
       )
@@ -5082,7 +5097,7 @@ async function revocationsSection(browser, engine, viewportName, viewport, origi
           `They stay valid until ${wallOf(entry('op-active-6').notAfter)} at the latest.`,
         `1 lease can't be revoked: this kind of lease ends at its expiry. It stays valid until ${wallOf(entry('op-renewing-1').notAfter)} at the latest.`,
       ];
-      const lacks = lines.filter((line) => read === null || !read.text.includes(line));
+      const lacks = lines.filter((line) => read === null || !alike(read.text).includes(line));
       if (lacks.length > 0 || !inWindow(read))
         fail(
           'revocations.dialogs',
@@ -5138,7 +5153,7 @@ async function revocationsSection(browser, engine, viewportName, viewport, origi
     else {
       const read = await page.evaluate(SAID_READ, DIALOG);
       const line = `The store can't be read, so Omniview may not be able to revoke 6 leases before it is erased. They may stay valid until ${wallOf(entry('op-gone-1').notAfter)} at the latest.`;
-      if (read === null || !read.text.includes(line) || !inWindow(read))
+      if (read === null || !alike(read.text).includes(line) || !inWindow(read))
         fail(
           'revocations.dialogs',
           `the reset dialog says "${read?.text}" (wanted "${line}", inside the window)`,
@@ -5178,10 +5193,10 @@ const RAIL_READ = () => {
     const b = el.getBoundingClientRect();
     return { x: r2(b.x), y: r2(b.y), w: r2(b.width), h: r2(b.height), bottom: r2(b.bottom) };
   };
-  const colour = (token) => {
+  const colour = (token, where) => {
     const probe = document.createElement('i');
     probe.style.backgroundColor = `var(${token})`;
-    document.body.append(probe);
+    where.append(probe);
     const value = getComputedStyle(probe).backgroundColor;
     probe.remove();
     return value;
@@ -5202,7 +5217,12 @@ const RAIL_READ = () => {
       tip: button.getAttribute('data-ov-tip'),
       delay: button.getAttribute('data-ov-tip-delay'),
       fill: style.backgroundColor,
-      bar: getComputedStyle(button, '::before').backgroundColor,
+      // The look's rules, as they are at the entry: what is chosen has a fill, the pointer its own, and the ring is the theme's.
+      rules: {
+        chosen: colour('--ov-chosen-fill', button),
+        hover: colour('--ov-hover', button),
+        ring: `solid ${style.getPropertyValue('--ov-focus-ring-width').trim()} ${colour('--ov-focus-ring', button)}`,
+      },
       ring: `${style.outlineStyle} ${style.outlineWidth} ${style.outlineColor}`,
     };
   };
@@ -5220,8 +5240,6 @@ const RAIL_READ = () => {
       (tab.textContent ?? '').trim(),
     ),
     onScreen: document.querySelector('[data-cu-page]') !== null,
-    accent: colour('--ov-accent'),
-    hover: colour('--ov-hover-toolbar'),
   };
 };
 
@@ -5285,12 +5303,12 @@ async function railSection(browser, engine, viewportName, viewport, origin, plan
 
       if (
         one.current !== 'true' ||
-        one.bar !== at.accent ||
+        one.fill !== one.rules.chosen ||
         at.plugins.some((entry) => entry.current !== null)
       ) {
         fail(
           'rail.current',
-          `with the page on screen the entry is aria-current "${one.current}" with the bar ${one.bar} (the accent is ${at.accent}), and ${at.plugins.filter((entry) => entry.current !== null).length} plugin entries are current (wanted: it is current with the accent bar, no plugin entry is)`,
+          `with the page on screen the entry is aria-current "${one.current}" with the fill ${one.fill} (what is chosen has ${one.rules.chosen}), and ${at.plugins.filter((entry) => entry.current !== null).length} plugin entries are current (wanted: it is current with that fill, no plugin entry is)`,
         );
       }
 
@@ -5343,10 +5361,10 @@ async function railSection(browser, engine, viewportName, viewport, origin, plan
       await page.mouse.move(centre.x + centre.w / 2, centre.y + centre.h / 2);
       await sleep(250);
       const hovered = (await page.evaluate(RAIL_READ)).pages[0];
-      if (hovered.fill !== at.hover)
+      if (hovered.fill !== hovered.rules.hover)
         fail(
           'rail.open',
-          `the pointer over the entry fills it ${hovered.fill} (wanted the hover fill ${at.hover})`,
+          `the pointer over the entry fills it ${hovered.fill} (wanted the hover fill ${hovered.rules.hover})`,
         );
       await shot('rail-hover');
       await page.mouse.move(700, 450);
@@ -5358,10 +5376,10 @@ async function railSection(browser, engine, viewportName, viewport, origin, plan
     });
     await sleep(100);
     const focused = (await page.evaluate(RAIL_READ)).pages[0];
-    if (!/^solid 2px /.test(focused.ring))
+    if (focused.ring !== focused.rules.ring)
       fail(
         'rail.open',
-        `the focused entry has the ring "${focused.ring}" (wanted a solid 2 px line)`,
+        `the focused entry has the ring "${focused.ring}" (wanted ${focused.rules.ring})`,
       );
     await shot('rail-focus');
 

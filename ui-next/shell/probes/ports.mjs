@@ -2662,14 +2662,15 @@ export function createPortsSections({ check, note, report, runAxe, axe }) {
 
           if (
             read.footer === null ||
-            !near(read.footer.rect?.[3], wanted.footer.rect[3]) ||
+            // The least of the kit's footer, its line among them (`--ov-height-32`): the mock's lane is a line and 32 px under it.
+            !near(read.footer.rect?.[3], 32) ||
             !near(
               (read.footer.rect?.[1] ?? 0) + (read.footer.rect?.[3] ?? 0),
               (read.panel?.[1] ?? 0) + (read.panel?.[3] ?? 0),
             )
           )
             problems.push(
-              `the footer is ${JSON.stringify(read.footer?.rect)}, the mock's lane is ${String(wanted.footer.rect[3])} px at the foot of the panel`,
+              `the footer is ${JSON.stringify(read.footer?.rect)}, wanted a lane of 32 px at the foot of the panel`,
             );
           note(
             `empty ${tag}: the glyph is ${JSON.stringify(read.glyph?.slice(2))} (the mock's ${JSON.stringify(wanted.parts[0].rect.slice(2))}), the hint ${String(hint?.size)} (the mock's ${wanted.parts[2].style['font-size']}), the mock's button ${JSON.stringify(wanted.buttons.map((button) => button.text))} is not drawn`,
