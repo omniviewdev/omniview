@@ -258,8 +258,9 @@ end_leftovers() {
     pid=${link#/proc/}
     pid=${pid%/exe}
     parent=$(awk '$1 == "PPid:" { print $2 }' "/proc/$pid/status" 2>/dev/null) || parent=unknown
-    described="pid $pid still executed the program after its run: $(tr '\0\n' '  ' < "/proc/$pid/cmdline" 2>/dev/null)"
-    described+="(parent ${parent}: $(tr '\0\n' '  ' < "/proc/$parent/cmdline" 2>/dev/null))"
+    # Either may be gone by the time it is read, which must not end the job.
+    described="pid $pid still executed the program after its run: $(tr '\0\n' '  ' < "/proc/$pid/cmdline" 2>/dev/null)" || true
+    described+="(parent ${parent}: $(tr '\0\n' '  ' < "/proc/$parent/cmdline" 2>/dev/null))" || true
     printf 'action-benchmarks: %s\n' "$described" >&2
     # On the run's summary page too: a job that goes on must not hide who it was.
     if [[ -n ${GITHUB_ACTIONS-} ]]; then
@@ -355,7 +356,7 @@ measure_pair() {
       else
         directory=$candidate fixture=$candidate_fixture
       fi
-      # A new file: the last one may be executed by a process that the look through /proc does not see.
+      # A new file: the last one may be executed by a process that the look through /proc does not see. A second line, without a test.
       rm -f -- "$work/benchmark.test"
       cp -- "$work/$side.bin" "$work/benchmark.test"
       started=$SECONDS

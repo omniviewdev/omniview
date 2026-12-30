@@ -90,6 +90,7 @@ if [[ \${SCENARIO-} == held ]]; then
   cp -- "$BASH" "$0.held" && mv -f -- "$0.held" "$0"
   [[ -p $0.pipe ]] || mkfifo -- "$0.pipe"
   "$0" -c 'read -r -t 30 <>"$1"' held "$0.pipe" </dev/null >/dev/null 2>&1 &
+  printf '%s\\n' "$!" >> "$run_log.holders"
   for ((i = 0; i < 100; i++)); do [[ /proc/$!/exe -ef $0 ]] && break; sleep 0.05; done
   [[ /proc/$!/exe -ef $0 ]] || { echo 'the holder does not execute the program' >&2; exit 1; }
 fi
@@ -582,6 +583,12 @@ test(
     assert.match(run.stderr, named);
     assert.match(run.stderr, /action-benchmarks: ending it/);
     assert.match(run.stdout, /^::warning title=A benchmark program was still running::pid \d+ /m);
+    // Ended, not only written past: none of them executes anything any more.
+    const holders = readFileSync(path.join(run.dir, 'runs.txt.holders'), 'utf8').trim().split('\n');
+    assert.deepEqual(
+      holders.filter((pid) => existsSync(`/proc/${pid}/exe`)),
+      [],
+    );
     assert.equal(run.runsOf(registryPackage).length, 10);
   },
 );
