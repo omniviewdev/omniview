@@ -28246,8 +28246,8 @@ async function checkExtensions(browser, engine, binary, work) {
     // again, with the owner back), a right click on the first thing's row opens the owner's `Copy name` and, after a separator, the contributor's two items for that row's facts; the second thing, whose manager the items are not for, has its own and the contributor's `Show edges`, which is for its manager; Shift+F10 on the third thing's link opens the first's menu.
     // The list's header menu adds the two after the owner's `Export things`, and the keyboard chooses the last item of a row's menu, which opens the contributor's tool in the window's one tab. The board's header menu and the menu of its first card say the same, and its second card's has the owner's item alone.
     // The contributor uninstalled while a row's menu is open closes that menu by itself, and the menus of the rows and of the list's header are the owner's alone.
-    // The list page offers Copy, a submenu of what the row says, after the owner's own items (#1877).
-    const ROW_OWN = ['Copy name', 'Copy'];
+    // The list page offers a new tab for the page the row's name leads to, before the owner's own items, and Copy, a submenu of what the row says, after them (#1877).
+    const ROW_OWN = ['Open in new tab', '—', 'Copy name', 'Copy'];
     const ROW_SHOWN = [...ROW_OWN, '—', 'Describe', 'Open'];
     const ROW_BETA = [...ROW_OWN, '—', 'Show edges'];
     const thing = (name) => page.getByRole('table').getByRole('link', { name, exact: true });
@@ -28289,9 +28289,7 @@ async function checkExtensions(browser, engine, binary, work) {
     await thing('gamma').focus();
     await page.keyboard.press('Shift+F10');
     await page.getByRole('menu').waitFor({ timeout: 30_000 });
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('End');
     await page.keyboard.press('Enter');
     await tool('one').waitFor({ timeout: 30_000 });
     await asserting(
@@ -28391,9 +28389,11 @@ async function checkExtensions(browser, engine, binary, work) {
     await plant('[data-shell-part="page"]', '<div style="height: 4000px" data-decoy></div>');
     const pressAfterScroll = async (scrollAgain) => {
       const open = await page.evaluate(async (again) => {
-        const trigger = [...document.querySelectorAll('main button')].find((button) =>
-          (button.getAttribute('aria-label') ?? '').startsWith('More actions for '),
-        ); // The sidebar's menus have the same words.
+        const trigger = [...document.querySelectorAll('main button')].find(
+          (button) =>
+            button.getClientRects().length > 0 &&
+            (button.getAttribute('aria-label') ?? '').startsWith('More actions for '),
+        ); // In `main`: the sidebar's menus have the same words. One that is drawn: a tab the window kept holds its own header, hidden.
         let scroller = document.scrollingElement;
         for (let node = trigger.parentElement; node !== null; node = node.parentElement) {
           const { overflowY } = getComputedStyle(node);
