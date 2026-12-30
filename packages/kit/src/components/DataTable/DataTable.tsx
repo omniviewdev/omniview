@@ -327,14 +327,12 @@ export function DataTable<TRow>({
   // A nested table keeps the place of its focus itself (`useNestView`).
   useRowFocusKept(regionRef, nested === undefined ? sorted : NO_ROWS);
   useDrawnRows(onDrawnRows, sorted, items, nested);
-  // The column that draws the chevron and the indent: the identity, or the first where the table names none.
-  const identity =
-    nested === undefined
-      ? -1
-      : Math.max(
-          0,
-          visible.findIndex((column) => column.fit === 'id'),
-        );
+  // What a row is called: the identity, or the first column where the table names none. In a nested table it draws the chevron and the indent.
+  const name = Math.max(
+    0,
+    visible.findIndex((column) => column.fit === 'id'),
+  );
+  const identity = nested === undefined ? -1 : name;
 
   const hasSelection = selection !== undefined;
   const menuLabel = rowMenu === undefined ? undefined : rowMenuLabel;
@@ -706,6 +704,7 @@ export function DataTable<TRow>({
         placeholderRows={pendingRows}
         current={current}
         nest={nested}
+        name={name}
         identity={identity}
         below={below}
         places={places}
@@ -716,6 +715,7 @@ export function DataTable<TRow>({
     ),
     [
       nested,
+      name,
       identity,
       sorted,
       items,

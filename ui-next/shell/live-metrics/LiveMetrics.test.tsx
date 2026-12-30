@@ -205,7 +205,7 @@ describe('a page whose server does not answer', () => {
 
     view.rerender(shows(new Date(2026, 11, 7, 5, 56).getTime(), true));
     expect(screen.queryByRole('button', { name: 'Live' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'As of 05:56' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'As of 5:56 AM' })).toBeDefined();
 
     view.rerender(shows(undefined, true));
     expect(screen.getByRole('button', { name: 'Live' })).toBeDefined();
@@ -213,7 +213,7 @@ describe('a page whose server does not answer', () => {
     // A page that reads no live values says it too.
     cleanup();
     render(shows(new Date(2026, 11, 7, 5, 56).getTime(), false));
-    expect(screen.getByText('As of 05:56')).toBeDefined();
+    expect(screen.getByText('As of 5:56 AM')).toBeDefined();
   });
 });
 

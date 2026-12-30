@@ -1,3 +1,4 @@
+import { timeText } from '@omniviewdev/kit';
 import { packageSize } from '../plugins-page/ReleasePanels';
 import { BUSY_STATES } from './store';
 import type { DownloadProgress, UpdateStatus } from './types';
@@ -32,14 +33,7 @@ export function bytesOf(progress: DownloadProgress | undefined): string | undefi
 
 /** A time of the wire as this computer's clock reads it, or "" for none. The one formatter of the dialog's and Settings' dates, so that a day and its time cannot be of two zones. */
 function localDate(value: string, withTime: boolean, timeZone: string | undefined): string {
-  const at = Date.parse(value);
-  return Number.isFinite(at)
-    ? new Intl.DateTimeFormat('en-US', {
-        dateStyle: 'medium',
-        timeStyle: withTime ? 'short' : undefined,
-        timeZone,
-      }).format(at)
-    : '';
+  return timeText(Date.parse(value), withTime ? 'moment' : 'date', { zone: timeZone });
 }
 
 /** `timeZone` is the computer's when it is not given. */

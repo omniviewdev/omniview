@@ -758,10 +758,10 @@ describe('the time of an end', () => {
 
   it('is the time today, the day with it for six days, then the date', () => {
     expect([on(22), on(23, 0), on(28), on(29)]).toEqual([
-      '14:02',
-      'Tue 14:02',
-      'Tue 14:02',
-      '2026-12-22',
+      '2:02 PM',
+      'Tue 2:02 PM',
+      'Tue 2:02 PM',
+      'Dec 22, 2:02 PM',
     ]);
   });
 
@@ -771,7 +771,7 @@ describe('the time of an end', () => {
 
   it('is said of a success for ten minutes', () => {
     const until = at.getTime() + SUCCESS_SHOWN_MS;
-    expect(successWhen(at, until - 1)).toEqual({ text: '14:02', changesAt: until });
+    expect(successWhen(at, until - 1)).toEqual({ text: '2:02 PM', changesAt: until });
     expect(successWhen(at, until).text).toBe('');
   });
 });

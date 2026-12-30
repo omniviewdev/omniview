@@ -1,4 +1,4 @@
-import { HoverCardHost, MenuHost, TooltipHost } from '@omniviewdev/kit';
+import { HoverCardHost, MenuHost, TooltipHost, timeText } from '@omniviewdev/kit';
 import { heldDrafts } from '../core/drafts';
 import { fieldLabel, typeTitle } from './core/titles';
 import { kindOf } from './core/kinds';
@@ -89,12 +89,7 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
 });
 
 const NOW = Date.UTC(2026, 11, 7, 10, 0, 0);
-/** An instant as this machine's clock says it: `2026-11-14 12:03`. */
-const clock = (instant: string): string => {
-  const at = new Date(instant);
-  const two = (part: number): string => String(part).padStart(2, '0');
-  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())} ${two(at.getHours())}:${two(at.getMinutes())}`;
-};
+const clock = (instant: string): string => timeText(Date.parse(instant));
 
 beforeAll(() => {
   installPopover();
@@ -433,7 +428,10 @@ describe('the detail', () => {
     const created = detail.getByText('Created', { selector: 'dt' }).nextElementSibling;
     // The person's own clock, with the instant in UTC in the tooltip.
     expect(created?.textContent).toBe(clock('2026-11-20T08:00:00Z'));
-    expect(created?.firstElementChild).toHaveAttribute('data-ov-tip', '2026-11-20 08:00 UTC');
+    expect(created?.firstElementChild).toHaveAttribute(
+      'data-ov-tip',
+      timeText(Date.parse('2026-11-20T08:00:00Z'), 'datetime'),
+    );
     // The tip shows on focus, so the time takes it.
     expect(created?.firstElementChild).toHaveAttribute('tabindex', '0');
     const used = within(detail.getByRole('list', { name: 'What uses this credential' }));

@@ -436,7 +436,7 @@ describe('the ask to list a connection again', () => {
     expect(screen.getByRole('img', { name: 'Refresh available at' })).toBeInTheDocument();
     expect(screen.queryByRole('img', { name: 'Refresh refused' })).toBeNull();
     expect(document.querySelector('[data-relist="refused"]')?.textContent).toMatch(
-      /\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/u,
+      /\w{3} \d+, \d{4}, \d+:\d\d:\d\d [AP]M$/u,
     );
 
     await press();

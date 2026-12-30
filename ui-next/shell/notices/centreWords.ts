@@ -1,4 +1,4 @@
-import { ageTip, type IconName } from '@omniviewdev/kit';
+import { ageTip, type IconName, timeText } from '@omniviewdev/kit';
 import { TIMING, type Muted } from '../core/notices';
 
 // The words of the notification centre that are its own (ch16 S80, S81; the mock's `EMPTY`, `emptyHtml`, `barHtml`, the `commands` and their announcements, shell-feedback.js). The words of a record (its title,
@@ -8,14 +8,13 @@ import { TIMING, type Muted } from '../core/notices';
 export const plural = (count: number, one: string, many = `${one}s`): string =>
   `${String(count)} ${count === 1 ? one : many}`;
 
-/** The time of day in the viewer's locale, hour and minute: when a mute ends (the mock's `clock`). */
-export const clockOf = (time: number): string =>
-  new Date(time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+/** The time of day: when a mute ends (the mock's `clock`). */
+export const clockOf = (time: number): string => timeText(time, 'clock');
 
 const MINUTE = 60_000;
 
 /**
- * The tip of a record's time (the kit's `ageTip`: the instant in UTC and the span in words, "2026-11-14 11:03 UTC · 2 days ago"), as a label rule for the page's age clock, which keeps it as current as the label beside it: its
+ * The tip of a record's time (the kit's `ageTip`: the instant and the span in words, "Nov 14, 2026, 11:03 AM · 2 days ago"), as a label rule for the page's age clock, which keeps it as current as the label beside it: its
  * words change at most once a minute, so it is asked again at the next minute after the time. It has the shape the kit's `useAge` takes (`AgeFormatter`, which the kit does not export).
  */
 export function tipAge(

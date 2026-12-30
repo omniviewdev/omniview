@@ -1,3 +1,4 @@
+import { timeText } from '@omniviewdev/kit';
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { restoreNotices } from '../core/notices';
@@ -39,13 +40,7 @@ async function open(m: MountedWindow): Promise<void> {
 const local = (day: number, hour: number, minute = 0): number =>
   new Date(2026, 10, day, hour, minute).getTime();
 
-/** What a heading says of a date that is neither today nor yesterday: the weekday, month and day, in the viewer's locale. */
-const dated = (time: number): string =>
-  new Date(time).toLocaleDateString(undefined, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-  });
+const dated = (time: number): string => timeText(time, 'date');
 
 /** The list as it reads: a heading as `# words`, a row as its title. */
 const outline = (): string[] =>
@@ -236,7 +231,9 @@ describe('the list', () => {
     const time = rows()[0]?.querySelector('time');
     expect(time?.textContent).toBe('5m');
     expect(time?.getAttribute('datetime')).toBe(new Date(START).toISOString());
-    expect(time?.getAttribute('data-ov-tip')).toBe('2023-11-14 22:13 UTC · 5 minutes ago');
+    expect(time?.getAttribute('data-ov-tip')).toBe(
+      `${timeText(Date.UTC(2023, 10, 14, 22, 13))} · 5 minutes ago`,
+    );
   });
 
   it('marks an unread row with the word Unread and a dot, and a read one with neither', async () => {
@@ -621,7 +618,7 @@ describe('the Filter menu and the mute of a source', () => {
   });
 
   // The shared menu reserves a mark column for its radios and adds an icon column when it shows the source commands.
-  it('has a column for the marks of its radios, and one for the glyphs of its commands once a source is chosen', async () => {
+  it('has a column for the marks of its radios, and none for a glyph, which its radios have not', async () => {
     const m = mountWindow();
     await two(m);
     await m.user.click(tool('Filter'));
@@ -630,10 +627,10 @@ describe('the Filter menu and the mute of a source', () => {
     await m.user.click(within(menu()).getByRole('menuitemradio', { name: 'Cloud (2)' }));
     await m.user.click(tool('Filter'));
     expect(menu().querySelector('[data-ov-menu-body][data-ov-mark]')).not.toBeNull();
-    expect(menu().querySelector('[data-ov-menu-body][data-ov-icon]')).not.toBeNull();
+    expect(menu().querySelector('[data-ov-menu-body][data-ov-icon]')).toBeNull();
   });
 
-  it('marks the chosen source with a dot and no other source, and gives each command its glyph', async () => {
+  it('marks the chosen source with a dot and no other source, and offers its commands', async () => {
     const m = mountWindow();
     await two(m);
     await m.user.click(tool('Filter'));
@@ -651,16 +648,11 @@ describe('the Filter menu and the mute of a source', () => {
       ['Cloud (2)', true, false],
       ['Stack (1)', false, false],
     ]);
-    const glyphs = within(menu())
-      .getAllByRole('menuitem')
-      .map((command) => [
-        command.textContent,
-        command.querySelector('svg')?.getAttribute('data-ov-glyph'),
-      ]);
-    expect(glyphs).toEqual([
-      ['Mute Cloud for 1 hour', 'bell-off'],
-      ['Clear filters', 'close'],
-    ]);
+    expect(
+      within(menu())
+        .getAllByRole('menuitem')
+        .map((command) => command.textContent),
+    ).toEqual(['Mute Cloud for 1 hour', 'Clear filters']);
   });
 
   it("opens with its first item active, whichever source is chosen, as the mock's menu does", async () => {

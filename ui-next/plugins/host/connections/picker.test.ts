@@ -54,12 +54,12 @@ describe('the picker of the connection face', () => {
         'k2',
         'south',
         'unreachable',
-        'south does not answer since Dec 7, 14:32.',
+        'south does not answer since Dec 7, 2:32 PM.',
       ),
       since: Date.UTC(2026, 11, 7, 14, 32),
     };
     expect(pickerOf(input({ connections: [silent] }))?.options[0]?.reason).toBe(
-      'south does not answer since Dec 7, 14:32.',
+      'south does not answer since Dec 7, 2:32 PM.',
     );
 
     const lost: HostConnection = {
@@ -71,7 +71,7 @@ describe('the picker of the connection face', () => {
     expect(option.state.word).toBe('Needs sign-in');
     // The clock of every "since" is one form: hours of 24, and the date when the day is another.
     expect(option.reason).toMatch(
-      /^Since (Dec 7, )?\d\d:32 \u00b7 The connection needs you to sign in\.$/,
+      /^Since (Dec 7, )?\d+:32 [AP]M \u00b7 The connection needs you to sign in\.$/,
     );
   });
 

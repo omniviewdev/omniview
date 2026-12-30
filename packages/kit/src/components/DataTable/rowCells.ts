@@ -22,7 +22,9 @@ function chipWords(chips: Element): string {
 function dateOf(cell: Element): string | undefined {
   const tip = cell.querySelector('[data-ov-tip]');
   return tip?.textContent === cell.textContent
-    ? /^(\d{4}-\d\d-\d\d \d\d:\d\d UTC) \u00b7 /.exec(tip.getAttribute('data-ov-tip') ?? '')?.[1]
+    ? /^(.*\d.*) \u00b7 (?:just now|now|in .+|.+ ago)$/.exec(
+        tip.getAttribute('data-ov-tip') ?? '',
+      )?.[1]
     : undefined;
 }
 

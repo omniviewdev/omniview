@@ -1,3 +1,4 @@
+import { timeText } from '@omniviewdev/kit';
 import { THEME_FAMILY_CONTRACT } from '@omniviewdev/kit/theme';
 import type { RowView } from './model';
 import type { Installed, StateKind } from './types';
@@ -427,13 +428,9 @@ const RANK: Readonly<Partial<Record<StateKind, number>>> = {
   disabled: 6,
 };
 const BY_NAME = new Intl.Collator('en-US', { sensitivity: 'base' });
-const DATE = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' });
 const COMPACT = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
 export const compactCount = (count: number): string => COMPACT.format(count).replace(/K$/, 'k');
-export const dateLabel = (value: string): string => {
-  const timestamp = Date.parse(value);
-  return Number.isFinite(timestamp) ? DATE.format(timestamp) : '';
-};
+export const dateLabel = (value: string): string => timeText(Date.parse(value), 'date');
 
 export type ListEntry = {
   readonly id: string;

@@ -87,12 +87,15 @@ function rowOf(match: GraphMatch, host: GraphIdentifierHost): PaletteCandidate {
     rank: scoreExactTextMatch(1),
     resourceContext: {
       kindLabel: address.type,
-      kindVisual: typeVisualKey(address.provider, address.type),
       scope: address.scope.map(({ value }) => value).join(SEPARATOR),
       connection: host.connectionName?.(pluginID, route.connection) ?? route.connection,
     },
     icon: 'box',
-    subject: { visual: resourceVisualKey(addressKey), fallback: 'box' },
+    subject: {
+      visual: resourceVisualKey(addressKey),
+      type: typeVisualKey(address.provider, address.type),
+      fallback: 'box',
+    },
     // A resource that is gone has no page to open: the row says so and does nothing.
     ...(removed ? { unavailable: REMOVED } : {}),
   };

@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatSeverity } from '../../signals/severity';
 import { ageTip, compactAge, useAge } from '../../table/age';
+import { timeText } from '../../signals/timeText';
 import { Link, LinkProvider, type LinkHandler, type LinkTarget } from '../Link';
 import { MissingValue } from '../MissingValue';
 import { Status } from '../Status';
@@ -102,7 +103,9 @@ describe('CellView', () => {
     const container = draw({ kind: 'age', at: NOW - 17 * DAY });
     const span = container.firstElementChild as HTMLElement;
     expect(span.textContent).toBe('17d');
-    expect(span.getAttribute('data-ov-tip')).toBe('2026-10-31 12:00 UTC · 17 days ago');
+    expect(span.getAttribute('data-ov-tip')).toBe(
+      `${timeText(Date.UTC(2026, 9, 31, 12))} · 17 days ago`,
+    );
     // One timer for every age on the page, however many cells show one.
     draw({ kind: 'age', at: NOW - 3 * DAY });
     draw({ kind: 'age', at: NOW - 17 * DAY });
@@ -113,7 +116,9 @@ describe('CellView', () => {
     });
     expect(span.textContent).toBe('18d');
     // The tip is read when the cell mounts.
-    expect(span.getAttribute('data-ov-tip')).toBe('2026-10-31 12:00 UTC · 17 days ago');
+    expect(span.getAttribute('data-ov-tip')).toBe(
+      `${timeText(Date.UTC(2026, 9, 31, 12))} · 17 days ago`,
+    );
   });
 
   it('draws the dash for an age that is not an instant', () => {
@@ -145,9 +150,9 @@ describe('CellView', () => {
 
   it('draws a time as the wall clock of the viewer, as much of it as the cell shows, and the dash for what is not an instant', () => {
     const at = new Date(2026, 10, 16, 14, 3, 7).getTime();
-    expect(draw({ kind: 'time', at }).textContent).toBe('2026-11-16 14:03:07');
-    expect(draw({ kind: 'time', at, show: 'date' }).textContent).toBe('2026-11-16');
-    expect(draw({ kind: 'time', at, show: 'time' }).textContent).toBe('14:03:07');
+    expect(draw({ kind: 'time', at }).textContent).toBe('Nov 16, 2026, 2:03:07 PM');
+    expect(draw({ kind: 'time', at, show: 'date' }).textContent).toBe('Nov 16, 2026');
+    expect(draw({ kind: 'time', at, show: 'time' }).textContent).toBe('2:03:07 PM');
     expect(
       draw({ kind: 'time', at: Number.POSITIVE_INFINITY }).querySelector('[role="img"]'),
     ).not.toBeNull();
@@ -478,7 +483,7 @@ describe("CellView against a plugin's own cells", () => {
       html(<PluginAge createdAt={createdAt} />),
     );
     expect(html(<PluginAge createdAt={createdAt} />)).toBe(
-      '<span data-ov-tip="2026-10-31 12:00 UTC · 17 days ago">17d</span>',
+      `<span data-ov-tip="${timeText(Date.UTC(2026, 9, 31, 12))} · 17 days ago">17d</span>`,
     );
   });
 

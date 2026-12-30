@@ -184,7 +184,7 @@ export function Meter({
   const words = [...parts.map((part) => part.label), ...lines.map((mark) => mark.label)];
   const above = valuePlace === 'above';
   const read = age === undefined ? undefined : `Read ${age}`;
-  const said = `${valueText === undefined ? (above ? ', reading' : '') : `, ${valueText}`}${read === undefined ? '' : `, ${read.toLowerCase()}`}`;
+  const said = `${valueText === undefined ? (above ? ', reading' : '') : `, ${valueText}`}${age === undefined ? '' : `, read ${age}`}`;
   const name = `${label}${said}${words.length === 0 ? '' : `: ${words.join('; ')}`}`;
   // In a row the value and the end past the track say what the bar says: the bar alone is 4 px to point at.
   const barTip = above ? parts[0]?.label : undefined;

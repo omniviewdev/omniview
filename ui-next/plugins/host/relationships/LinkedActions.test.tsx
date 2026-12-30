@@ -844,7 +844,7 @@ describe('a menu that is opened', () => {
     // A pressed button takes no focus of its own in every engine: a click alone, as such an engine sends it.
     fireEvent.click(button, { detail: 1 });
     await flush();
-    fireEvent.click(entry('Scale'));
+    fireEvent.click(entry('Scale…'));
     await flush();
     await publish({ incarnation: 'uid-10' });
     fireEvent.click(
@@ -869,7 +869,7 @@ describe('a menu that is opened', () => {
       runner: createActionRunner,
     });
     await press(user);
-    await choose(user, 'Scale');
+    await choose(user, 'Scale…');
 
     expect(screen.getByRole('dialog', { name: /Scale/, hidden: true })).toHaveTextContent(
       'Gadget g',

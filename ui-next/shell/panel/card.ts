@@ -1,3 +1,4 @@
+import { timeText } from '@omniviewdev/kit';
 import type { StatusRole } from '@omniviewdev/kit';
 import { UNLOADED_CAUSE, type Route, type Session, type SessionState } from '../core/panel';
 import type { PanelCard } from './host';
@@ -56,27 +57,10 @@ export type ResolvedCard = {
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 const sentence = (value: string): string =>
   value === '' || /[.!?…]$/.test(value) ? value : `${value}.`;
-const pad = (n: number): string => String(n).padStart(2, '0');
 
-/** "08:41" for a time today, "yesterday 08:41", else "Nov 14 08:41"; nothing for a time that is not one (the mock's `sinceWords`). */
-export function sinceWords(ms: number, now: number): string {
-  if (!(ms > 0)) {
-    return '';
-  }
-
-  const date = new Date(ms);
-  const day = (value: Date) =>
-    new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
-  const behind = Math.round((day(new Date(now)) - day(date)) / 86_400_000);
-  const clock = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  if (behind <= 0) {
-    return clock;
-  }
-
-  return behind === 1
-    ? `yesterday ${clock}`
-    : `${date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} ${clock}`;
-}
+/** When a session began, as a near time; nothing for a time that is not one (the mock's `sinceWords`). */
+export const sinceWords = (ms: number, now: number): string =>
+  ms > 0 ? timeText(ms, 'near', { now }) : '';
 
 /**
  * The card of a session: the plugin's description (`given`), member by member over the host's defaults. The kind and the glyph default to the tool's; the state's words and role to the

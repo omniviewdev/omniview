@@ -5,7 +5,7 @@ import {
 } from '@omniviewdev/kit';
 import { isObject, strictJson } from '../tabs/json';
 import { normaliseRoute } from '../tabs/route';
-import { keyFits, member, normaliseSubject } from '../tabs/subject';
+import { normaliseSubject } from '../tabs/subject';
 import type { VisualSubject } from '../tabs/types';
 import {
   isOpener,
@@ -263,14 +263,7 @@ export function candidateOf(raw: unknown, owner: Owner): Cand | undefined {
         : `${kindLabel}${scope === '' ? '' : `, ${scope}`}${connection === '' ? '' : `, ${connection}`}`,
     ...(kindLabel === undefined
       ? {}
-      : {
-          resourceContext: Object.freeze({
-            kindLabel,
-            kindVisual: member(metadata?.kindVisual, keyFits),
-            scope,
-            connection,
-          }),
-        }),
+      : { resourceContext: Object.freeze({ kindLabel, scope, connection }) }),
     matchContext,
     keywords,
     aliases,

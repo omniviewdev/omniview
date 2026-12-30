@@ -11,7 +11,7 @@ import {
   Text,
   TextInput,
   TooltipHost,
-  formatTime,
+  timeText,
   type IconName,
 } from '@omniviewdev/kit';
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
@@ -397,7 +397,7 @@ function Why({
                 )}
                 <Text variant="caption" tone="muted">
                   <time dateTime={new Date(previewedAt).toISOString()}>
-                    {formatTime(previewedAt, 'time')}
+                    {timeText(previewedAt, 'time')}
                   </time>
                 </Text>
               </span>

@@ -1,5 +1,5 @@
 import { useState, type ReactElement, type ReactNode } from 'react';
-import { formatTime } from '../../signals/formatTime';
+import { timeText } from '../../signals/timeText';
 import { formatUnit } from '../../signals/formatUnit';
 import { SEVERITY_PRESENTATION } from '../../signals/severity';
 import { ageTip, compactAge, elapsedSince, formatElapsed, useAge } from '../../table/age';
@@ -332,7 +332,7 @@ export function CellView({ cell }: CellViewProps): ReactNode {
     case 'elapsed':
       return <ElapsedView since={cell.since} until={cell.until} />;
     case 'time': {
-      const shown = formatTime(cell.at, cell.show);
+      const shown = timeText(cell.at, cell.show ?? 'datetime');
       return shown === '' ? <MissingValue /> : shown;
     }
 

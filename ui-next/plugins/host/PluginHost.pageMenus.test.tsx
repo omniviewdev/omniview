@@ -1943,7 +1943,7 @@ it('runs a chosen row action on the version of the object that the list has at t
   await act(async () => undefined);
   openRow('alpha');
   set([observedRow(ROWS[0], 'observed-a', 'west', '2')]);
-  await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Restart item' }));
+  await userEvent.setup().click(screen.getByRole('menuitem', { name: /^Restart item…?$/ }));
   // The runner refuses a call whose version the list no longer has, so this call is bound to the newer one.
   await waitFor(() => {
     expect(nativeActions.startResourceAction).toHaveBeenCalledOnce();
@@ -1987,7 +1987,7 @@ it.each([false, true])(
     await act(async () => undefined);
 
     openRow('alpha');
-    await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Restart item' }));
+    await userEvent.setup().click(screen.getByRole('menuitem', { name: /^Restart item…?$/ }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(nativeActions.startResourceAction).toHaveBeenCalledOnce();
     expect(nativeActions.startResourceAction.mock.calls[0]?.[0]).toMatchObject({
@@ -2038,7 +2038,7 @@ it.each([
   await act(async () => undefined);
   openRow('alpha');
   const user = userEvent.setup();
-  await user.click(screen.getByRole('menuitem', { name: 'Restart item' }));
+  await user.click(screen.getByRole('menuitem', { name: /^Restart item…?$/ }));
   if (at === 'running') {
     await waitFor(() => {
       expect(nativeActions.startResourceAction).toHaveBeenCalledOnce();
@@ -2112,7 +2112,7 @@ it.each([false, true])(
     });
     await act(async () => undefined);
     openRow('alpha');
-    await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Restart item' }));
+    await userEvent.setup().click(screen.getByRole('menuitem', { name: /^Restart item…?$/ }));
 
     const cover = async (hidden: boolean) => {
       await act(async () => {
@@ -2175,7 +2175,7 @@ it('judges what changed while the window was out of sight when it shows again', 
   });
   await act(async () => undefined);
   openRow('alpha');
-  await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Restart item' }));
+  await userEvent.setup().click(screen.getByRole('menuitem', { name: /^Restart item…?$/ }));
   await waitFor(() => {
     expect(nativeActions.startResourceAction).toHaveBeenCalledOnce();
   });
@@ -2234,7 +2234,7 @@ it.each([false, true])(
       vi.advanceTimersByTime(READINESS_LINGER_MS);
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Report item' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: /^Report item…?$/ }));
     });
     // The form loads on its first opening; the fake clock drives no query retry.
     await act(async () => {
@@ -2294,7 +2294,7 @@ it.each(['revised in place', 'redrawn with a new row'] as const)(
     await act(async () => undefined);
     openRow('alpha');
     const user = userEvent.setup();
-    await user.click(screen.getByRole('menuitem', { name: 'Report item' }));
+    await user.click(screen.getByRole('menuitem', { name: /^Report item…?$/ }));
     const form = screen.getByRole('dialog', { name: /^Report item/ });
     await user.type(within(form).getByRole('textbox', { name: 'Note' }), 'kept');
     for (let version = 2; version < 6; version++) {
@@ -2350,7 +2350,7 @@ it.each([
     await act(async () => undefined);
     openRow('alpha');
     const user = userEvent.setup();
-    await user.click(screen.getByRole('menuitem', { name: 'Report item' }));
+    await user.click(screen.getByRole('menuitem', { name: /^Report item…?$/ }));
     const form = screen.getByRole('dialog', { name: /^Report item/ });
     await user.type(within(form).getByRole('textbox', { name: 'Note' }), 'kept');
     const again = observedRow(ROWS[0], 'new-incarnation');
@@ -2400,7 +2400,7 @@ it('opens a row action form again with what was typed once its connection is the
   });
   openRow('alpha');
   const user = userEvent.setup();
-  await user.click(screen.getByRole('menuitem', { name: 'Report item' }));
+  await user.click(screen.getByRole('menuitem', { name: /^Report item…?$/ }));
   const form = await screen.findByRole('dialog', { name: /^Report item/ });
   await user.type(within(form).getByRole('textbox', { name: 'Note' }), 'kept');
 
@@ -2468,7 +2468,7 @@ async function lapsedForm(kind: 'list' | 'item', options: Options = {}) {
     await user.click(await screen.findByRole('button', { name: 'More actions for alpha' }));
   }
 
-  await user.click(await screen.findByRole('menuitem', { name: 'Report item' }));
+  await user.click(await screen.findByRole('menuitem', { name: /^Report item…?$/ }));
   const form = await screen.findByRole('dialog', { name: /^Report item/ });
   await user.type(within(form).getByRole('textbox', { name: 'Note' }), 'kept');
   await mounted.hold(true);
@@ -2592,7 +2592,7 @@ it.each(['list', 'item'] as const)(
       await user.click(await screen.findByRole('button', { name: 'More actions for alpha' }));
     }
 
-    await user.click(await screen.findByRole('menuitem', { name: 'Report item' }));
+    await user.click(await screen.findByRole('menuitem', { name: /^Report item…?$/ }));
     const form = await screen.findByRole('dialog', { name: /^Report item/ });
     await user.type(within(form).getByRole('textbox', { name: 'Note' }), 'kept');
 
@@ -2648,7 +2648,7 @@ it('keeps a detail page’s form through a disconnect, and opens it again with w
   });
   const user = userEvent.setup();
   await user.click(await screen.findByRole('button', { name: 'More actions for alpha' }));
-  await user.click(await screen.findByRole('menuitem', { name: 'Report item' }));
+  await user.click(await screen.findByRole('menuitem', { name: /^Report item…?$/ }));
   const form = await screen.findByRole('dialog', { name: /^Report item/ });
   await user.type(within(form).getByRole('textbox', { name: 'Note' }), 'kept');
 
@@ -2700,7 +2700,7 @@ it('closes an opened action form on a retired visit', async () => {
   });
   await act(async () => undefined);
   openRow('alpha');
-  await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Report item' }));
+  await userEvent.setup().click(screen.getByRole('menuitem', { name: /^Report item…?$/ }));
   act(() => {
     tabs().activate('U');
     tabs().activate('T');

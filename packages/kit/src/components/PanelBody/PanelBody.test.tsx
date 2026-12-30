@@ -1,3 +1,4 @@
+import { timeText } from '../../signals/timeText';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SectionCard } from '../SectionCard';
@@ -28,7 +29,7 @@ const drawn = (
 const body = () => document.querySelector<HTMLElement>('[data-ov-part="body"]')!;
 const lane = () => document.querySelector<HTMLElement>('[data-ov-part="lane"]')!;
 const unknown = () => screen.queryByRole('img', { name: /^Not known/ });
-const readAt = `Read ${new Date(AT).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`;
+const readAt = `Read ${timeText(Date.parse(AT), 'clock')}`;
 
 afterEach(() => {
   vi.useRealTimers();

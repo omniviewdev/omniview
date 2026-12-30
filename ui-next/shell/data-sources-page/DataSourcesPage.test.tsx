@@ -461,7 +461,7 @@ describe('the Data sources page', () => {
     const { client } = world({ form: PLAIN });
     await open(client, { twin: credentials() });
     await addAt('Alpha', 'https://old.example');
-    expect(screen.getByRole('radiogroup', { name: 'Allow plain HTTP' })).toBeTruthy();
+    expect(screen.getByRole('switch', { name: 'Allow plain HTTP' })).toBeTruthy();
     await click('Test');
     expect(client.trySource.mock.calls[0]?.slice(1, 3)).toEqual([
       {
@@ -770,7 +770,7 @@ describe('the Data sources page', () => {
       await open(client);
       await addAt('Metrics server', 'http://metrics.example');
       // Every field the product declares, and nothing is guessed of what one is for.
-      const plain = () => screen.getByRole('radiogroup', { name: 'Allow plain HTTP' });
+      const plain = () => screen.getByRole('switch', { name: 'Allow plain HTTP' });
       expect(plain()).toBeTruthy();
       await click('Test');
       expect(screen.getByText(verdict)).toBeTruthy();
@@ -785,7 +785,7 @@ describe('the Data sources page', () => {
       expect(
         screen.queryByText('Turn this on for this address, or change the address.') !== null,
       ).toBe(named.length === 2);
-      fireEvent.click(within(plain()).getByRole('radio', { name: 'On' }));
+      fireEvent.click(plain());
       expect(screen.queryByText(/does not accept this address|Turn this on/)).toBeNull();
       await click('Test');
       expect(client.trySource.mock.calls[1]?.[1].settings).toContainEqual({
@@ -1294,7 +1294,7 @@ describe('the form of a new source', () => {
       ignore: '[hidden]',
     });
   const address = () => screen.getByRole('textbox', { name: /^Address/ });
-  const plain = () => screen.getByRole('radiogroup', { name: 'Allow plain HTTP' });
+  const plain = () => screen.getByRole('switch', { name: 'Allow plain HTTP' });
   const atTheAddress = () =>
     (plain().compareDocumentPosition(screen.getByRole('textbox', { name: /^Name/ })) &
       Node.DOCUMENT_POSITION_FOLLOWING) !==
@@ -1310,7 +1310,7 @@ describe('the form of a new source', () => {
     expect(red()).toBeNull();
     expect(atTheAddress()).toBe(true);
 
-    fireEvent.click(within(plain()).getByRole('radio', { name: 'On' }));
+    fireEvent.click(plain());
     await flush();
 
     expect(atTheAddress()).toBe(true);
@@ -1382,7 +1382,7 @@ describe('the form of a new source', () => {
 
     await click('Edit');
 
-    expect(screen.getAllByRole('radiogroup', { name: 'Allow plain HTTP' })).toHaveLength(1);
+    expect(screen.getAllByRole('switch', { name: 'Allow plain HTTP' })).toHaveLength(1);
   });
 
   it.each([

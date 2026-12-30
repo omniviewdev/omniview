@@ -1,6 +1,6 @@
 import { ConnectionLabel } from '../../ConnectionLabel';
 import type { MouseEvent } from 'react';
-import { Button, Icon, IconButton, tip, useAge, type IconName } from '@omniviewdev/kit';
+import { Button, Icon, IconButton, tip, useAge, type IconName, timeText } from '@omniviewdev/kit';
 import styles from './LeftOpenRow.module.css';
 import type { LeftOpenEntry } from './types';
 
@@ -18,20 +18,6 @@ const KINDS: Readonly<Record<LeftOpenEntry['who']['kind'], string>> = {
   automation: 'Automation',
 };
 
-const two = (part: number) => String(part).padStart(2, '0');
-
-/** As Activity says times: the time today, the day within a week, the date before it. */
-function dayOf(at: Date, now: number): string {
-  const today = new Date(now);
-  if (at.toDateString() === today.toDateString()) {
-    return `${two(at.getHours())}:${two(at.getMinutes())}`;
-  }
-
-  return now - at.getTime() < 7 * 24 * HOUR
-    ? at.toLocaleDateString('en-US', { weekday: 'short' })
-    : `${String(at.getFullYear())}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
-}
-
 /** The age of an open one, by the lists' one clock: it says when it next changes. */
 const ageOf = (from: Date, now: number) => {
   const passed = Math.max(0, now - from.getTime());
@@ -45,7 +31,7 @@ const ageOf = (from: Date, now: number) => {
 
 // The words of a day change at midnight.
 const sinceOf = (from: Date, now: number) => ({
-  text: `Not read since ${dayOf(from, now)}`,
+  text: `Not read since ${timeText(from.getTime(), 'near', { now })}`,
   changesAt: new Date(now).setHours(24, 0, 0, 0),
 });
 

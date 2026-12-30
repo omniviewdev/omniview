@@ -18,7 +18,7 @@ export type MenuEntry = {
   /** Stable and unique among siblings. */
   readonly id: string;
   readonly label: string;
-  /** Drawn where every item of its group has a glyph: between two separators all items have one, or none has. */
+  /** Drawn where every item of the menu has a glyph. A menu with one that has none draws no `icon`, whatever stands between them. */
   readonly icon?: IconName | undefined;
   /** The visual of the thing the item stands for (a resource or one of its parts), drawn in place of `icon`, which stays its fallback. */
   readonly visual?: VisualRef | undefined;
@@ -125,7 +125,7 @@ export type MenuRow = {
   readonly disabled: boolean;
   readonly reason: string | undefined;
   /** The item draws its `icon`, `visual`, `identity`, `brand` or `mark`. */
-  readonly glyph: boolean;
+  glyph: boolean;
 } & (
   | { readonly select: () => void; readonly submenu?: never }
   | { readonly select?: never; readonly submenu: readonly MenuItem[] }
@@ -218,32 +218,6 @@ export function buildMenu(items: readonly MenuItem[]): MenuModel {
     return { kind: 'row', row: item };
   }
 
-  /** Between two separators every item has a glyph, or no item draws an `icon`: a gap in a column of glyphs reads as a fault. */
-  function level(nodes: readonly MenuNode[]): readonly MenuNode[] {
-    const next = [...nodes];
-    let start = 0;
-    for (let end = 0; end <= next.length; end++) {
-      if (end < next.length && next[end]?.kind === 'row') {
-        continue;
-      }
-
-      const section = next.slice(start, end);
-      if (section.some((node) => node.kind === 'row' && !node.row.glyph)) {
-        for (const [at, node] of section.entries()) {
-          if (node.kind === 'row' && node.row.glyph && !depicts(node.row.entry)) {
-            const plain = { ...node.row, glyph: false };
-            rows[plain.index] = plain;
-            next[start + at] = { kind: 'row', row: plain };
-          }
-        }
-      }
-
-      start = end + 1;
-    }
-
-    return next;
-  }
-
   function group(entries: readonly MenuItem[]): MenuNode[] {
     const nodes: MenuNode[] = [];
     let separator: MenuSeparator | undefined;
@@ -254,7 +228,7 @@ export function buildMenu(items: readonly MenuItem[]): MenuModel {
           separator ??= item;
           continue;
         case 'group': {
-          const children = level(group(item.items));
+          const children = group(item.items);
           if (children.length === 0) {
             continue;
           }
@@ -272,12 +246,10 @@ export function buildMenu(items: readonly MenuItem[]): MenuModel {
             kind: 'group',
             id: item.id,
             label: item.label,
-            children: level(
-              item.options.map((option) =>
-                row(option, 'menuitemradio', item.value === option.id, () => {
-                  item.onChange(option.id);
-                }),
-              ),
+            children: item.options.map((option) =>
+              row(option, 'menuitemradio', item.value === option.id, () => {
+                item.onChange(option.id);
+              }),
             ),
           };
           break;
@@ -305,6 +277,13 @@ export function buildMenu(items: readonly MenuItem[]): MenuModel {
     return nodes;
   }
 
-  const nodes = level(group(items));
+  const nodes = group(items);
+  // Every item of a menu has a glyph, or no item draws an `icon`: a gap in the column of glyphs reads as a fault, wherever a line is drawn between them. The look of a thing stays.
+  if (rows.some((item) => !item.glyph)) {
+    for (const item of rows) {
+      item.glyph &&= depicts(item.entry);
+    }
+  }
+
   return { nodes, rows, mark, icon: rows.some((row) => row.glyph), arrow, metadataIcon, hinted };
 }

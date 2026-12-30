@@ -1,3 +1,5 @@
+import { timeText } from '@omniviewdev/kit';
+
 // What the Resource history page says of how much each connection's history holds, as plain data over what the host reports: how full it is against its size limit, how long the limit keeps it at the rate it has grown so far, and what each
 // connection holds. No React and no host call: a test reads it with a fake size and a fake clock.
 //
@@ -95,9 +97,7 @@ export function daysText(days: number): string {
 /** The day an instant falls on, as `Dec 4, 2026`; empty for an instant that is none. */
 export function dayText(instant: string): string {
   const ms = instantMs(instant);
-  return ms === undefined
-    ? ''
-    : new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' }).format(new Date(ms));
+  return ms === undefined ? '' : timeText(ms, 'date');
 }
 
 /** What a connection holds, as far as the host says: the live resources it reaches now, how much its history holds and when it begins. Each is absent when the host does not say it, which is never zero. */

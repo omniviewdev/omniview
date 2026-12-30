@@ -2262,7 +2262,7 @@ describe('a loss of health the host found', () => {
       since: Date.parse(found),
     });
     expect(connection(world, 'acme', 'main')?.reason).toMatch(
-      /^Does not answer since .*\d\d:\d\d\. The server refused the connection\.$/,
+      /^Does not answer since .*\d+:\d\d [AP]M\. The server refused the connection\.$/,
     );
 
     const again = world.store.refresh();

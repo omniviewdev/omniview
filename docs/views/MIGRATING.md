@@ -690,3 +690,23 @@ Added, optional: `DataState.heldCoverage`, beside `asOf`. A list or an object th
 
 A page that drew "there may be more" over every held answer can now keep what it drew while the answer was confirmed. It still says nothing of what a new read would find. A host that predates the member leaves it out.
 
+
+## A time is said one way, and a list has two levels of text
+
+Added, in `@omniviewdev/kit`: `timeText(at, style?, { zone, now }?)`, a date or a clock as the person's Mac writes it: its zone, its order and its 12 or 24 hours. `near` says a time by how far it is from now: the clock today, the weekday within a week, else the day. `zone` is for a time that a person asked to see elsewhere, with the zone's name beside it.
+
+Deprecated: `formatTime`, which writes `2026-11-16 14:03:07` in every region. It stays as it is, for a plugin that cuts its text by place.
+
+Changed, with nothing to do in a plugin:
+
+- The tip of an age, `CellView`'s `time`, `EventList` and `PanelBody` say their times with `timeText`. The tip was in UTC.
+- In a `DataTable` the name (the column with `fit: 'id'`, else the first) has the color of the page's text, and what stands beside it the second level (`--ov-fg-muted`). A `Status` and a tag keep their own.
+- A menu draws its glyphs when every item of it has one, and none otherwise.
+- An action that takes parameters has "…" after its label, and is red on the button of its form alone.
+- `ScopePicker` does not draw a state whose role is `info`: that a value is there, or is chosen, is what its row says.
+
+| Before | After |
+| --- | --- |
+| `new Date(at).toLocaleString()`, `new Intl.DateTimeFormat(…)`, `toISOString().slice(…)` in a text | `timeText(at)` |
+| `formatTime(at, 'time').slice(0, 5)` | `timeText(at, 'clock')` |
+| `label: "Rollout Restart"` | `label: "Rollout restart"` |

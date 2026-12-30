@@ -167,7 +167,7 @@ it('refuses a form submission when the list evidence changes before the header r
     presentation: { primary: true },
     paramsSchema: { type: 'object', properties: { mode: { type: 'string' } }, required: ['mode'] },
   });
-  fireEvent.click(await screen.findByRole('button', { name: 'Inspect collection' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Inspect collection…' }));
   const form = within(await screen.findByRole('dialog', { name: 'Inspect collection' }));
   fireEvent.change(form.getByRole('textbox', { name: 'Mode' }), { target: { value: 'summary' } });
 
@@ -235,7 +235,7 @@ it('keeps the form of a detail page through many versions of its object, and say
     undefined,
     at('1'),
   );
-  fireEvent.click(await screen.findByRole('button', { name: 'Tag item' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Tag item…' }));
   const form = within(await screen.findByRole('dialog', { name: /^Tag item/ }));
   fireEvent.change(form.getByRole('textbox', { name: 'Tag' }), { target: { value: 'kept' } });
   for (let version = 2; version < 6; version++) {
@@ -289,7 +289,7 @@ it('asks to open the action again when an object without an identity gets a new 
     undefined,
     at('1'),
   );
-  fireEvent.click(await screen.findByRole('button', { name: 'Tag item' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Tag item…' }));
   const form = within(await screen.findByRole('dialog', { name: /^Tag item/ }));
   mounted.show(at('2'));
   expect(form.getByRole('alert')).toHaveTextContent(

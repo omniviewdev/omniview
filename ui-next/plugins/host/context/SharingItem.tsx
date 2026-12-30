@@ -1,4 +1,4 @@
-import { Button, Notice, Stack, Text } from '@omniviewdev/kit';
+import { Button, Notice, Stack, Text, timeText } from '@omniviewdev/kit';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { PageContextV1 } from '../../../shell/core/context';
 import { useHostBarItem, type HostBarSpec } from '../../../shell/chrome/hostItems';
@@ -51,7 +51,7 @@ function Sent({ sent }: { readonly sent: NonNullable<PageShared['sent']> }) {
         as="p"
         variant="caption"
         tone="muted"
-      >{`Last given to Omniview at ${new Date(sent.at).toLocaleTimeString()}`}</Text>
+      >{`Last given to Omniview at ${timeText(new Date(sent.at).getTime(), 'clock')}`}</Text>
       <Text as="p" data-ov-selectable>
         {record.page.title}
       </Text>

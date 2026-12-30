@@ -165,6 +165,15 @@
     white-space: nowrap;
   }
 
+  /* The name of a row is read first: it has the ink of the page's text, and what stands beside it the second level, as in the system's lists. A state sets its own ink. */
+  .cell {
+    color: var(--ov-fg-muted);
+  }
+
+  .cell[data-ov-name] {
+    color: var(--ov-fg);
+  }
+
   .cell[data-ov-flexible],
   .cell[data-ov-clip] {
     overflow: hidden;

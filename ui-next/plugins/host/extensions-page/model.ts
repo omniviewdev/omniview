@@ -1,3 +1,4 @@
+import { timeText } from '@omniviewdev/kit';
 import type { ListFilterCatalog } from '@omniviewdev/runtime/ui/pages/v1';
 import { EMPTY_LIST_FILTER, type AppliedListFilter } from '../../../page/listFilters';
 import { normalizeSearch } from '../../../page/view';
@@ -271,7 +272,7 @@ const noCounts = (): Record<ExtensionState, number> => ({
   off: 0,
   over: 0,
 });
-const clock = (at: number): string => new Date(at).toTimeString().slice(0, 8);
+const clock = (at: number): string => timeText(at, 'time');
 
 /** What a point says of itself: the place (which says what it accepts), the protocol it is built to and the version of the contract; and what it gives and reads. */
 function describePoint(

@@ -93,6 +93,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/auditgate"
 	"github.com/omniviewdev/omniview/internal/bootstrap"
 	"github.com/omniviewdev/omniview/internal/builtinplugins/grafana"
+	"github.com/omniviewdev/omniview/internal/clockformat"
 	"github.com/omniviewdev/omniview/internal/consent"
 	"github.com/omniviewdev/omniview/internal/devcontract"
 	controlhost "github.com/omniviewdev/omniview/internal/devcontrol/host"
@@ -1831,9 +1832,9 @@ func assetMiddleware(
 			return (*loadThemeBoot)(r)
 		}
 		if perf == nil {
-			return instance.BootMiddlewareWithTheme(identity, theme)(dispatch)
+			return instance.BootMiddlewareWithTheme(identity, theme, clockformat.BootScript())(dispatch)
 		}
-		serve := instance.BootMiddlewareWithTheme(identity, theme, perf.BootScript(inspectorRequested))(dispatch)
+		serve := instance.BootMiddlewareWithTheme(identity, theme, clockformat.BootScript(), perf.BootScript(inspectorRequested))(dispatch)
 		return perf.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodGet && r.URL.Path == "/" {
 				perf.Mark("host.asset.root.entry")

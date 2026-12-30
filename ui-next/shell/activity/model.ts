@@ -1,4 +1,4 @@
-import { formatUnit, type ActivityTrackPart, type IconName } from '@omniviewdev/kit';
+import { formatUnit, type ActivityTrackPart, type IconName, timeText } from '@omniviewdev/kit';
 import { failureText } from '../core/failure';
 import { capped } from '../core/notices';
 import {
@@ -691,30 +691,14 @@ export function reachedOf(row: Operation): string | undefined {
 export const whyOf = (row: Operation): string | undefined =>
   row.state === 'cancelled' && isParent(row.batch) ? reachedOf(row) : row.message;
 
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
-const two = (value: number): string => String(value).padStart(2, '0');
-
-/** When something ended: `14:02` today, `Tue 14:02` in the last six days, else the date. A label rule for the kit's age clock. */
+/** When something ended, as a near time. A label rule for the kit's age clock. */
 export function endedWhen(
   date: Date,
   now: number,
 ): { readonly text: string; readonly changesAt: number } {
   const today = new Date(now);
   const midnight = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1).getTime();
-  const days = Math.round(
-    (midnight - new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime()) /
-      86_400_000,
-  );
-  const time = `${two(date.getHours())}:${two(date.getMinutes())}`;
-  return {
-    text:
-      days <= 0
-        ? time
-        : days < 7
-          ? `${DAYS[date.getDay()] ?? ''} ${time}`
-          : `${String(date.getFullYear())}-${two(date.getMonth() + 1)}-${two(date.getDate())}`,
-    changesAt: midnight,
-  };
+  return { text: timeText(date.getTime(), 'near', { now }), changesAt: midnight };
 }
 
 /** The same for the last run in the bar, which is news for ten minutes and then says nothing. */

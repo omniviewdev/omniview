@@ -15,7 +15,7 @@ import {
   type ReactNode,
 } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
-import { formatTime } from '../../signals/formatTime';
+import { timeText } from '../../signals/timeText';
 import { isSeverity, SEVERITY_PRESENTATION } from '../../signals/severity';
 import type { Severity } from '../../signals/vocabulary';
 import { Icon } from '../Icon';
@@ -97,7 +97,7 @@ const Row = memo(function Row({
   const subject = entry.subject === undefined ? '' : cut(entry.subject);
   const message = cut(entry.message);
   const name = [
-    formatTime(entry.at, 'datetime', zone),
+    timeText(entry.at, 'datetime', { zone }),
     word,
     reason,
     subject,
@@ -122,10 +122,10 @@ const Row = memo(function Row({
       data-ov-chosen={selected ? (active ? '' : 'quiet') : undefined}
     >
       <span
-        {...dataAttributes(tip(formatTime(entry.at, 'datetime', zone)))}
+        {...dataAttributes(tip(timeText(entry.at, 'datetime', { zone })))}
         className={styles.time}
       >
-        {formatTime(entry.at, 'time', zone)}
+        {timeText(entry.at, 'time', { zone })}
       </span>
       <span className={styles.severity} data-ov-severity={entry.severity}>
         {known === undefined ? null : <Icon name={known.glyph} size={12} />}

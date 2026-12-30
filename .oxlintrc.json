@@ -385,6 +385,22 @@
       "rules": { "kit/no-hand-made-identity": "error" }
     },
     {
+      "files": [
+        "packages/kit/src/**/*.{ts,tsx}",
+        "ui-next/**/*.{ts,tsx}",
+        "packages/omniviewdev-runtime/src/**/*.{ts,tsx}"
+      ],
+      "excludeFiles": [
+        "**/*.test.*",
+        "**/testing.ts",
+        "packages/kit/src/signals/timeText.ts",
+        "packages/kit/src/components/TimeAxis/**",
+        "ui-next/graph/core/time.ts",
+        "packages/omniviewdev-runtime/src/connection/silentSentence.ts"
+      ],
+      "rules": { "kit/one-clock": "error" }
+    },
+    {
       "files": ["ui-next/**/*.{ts,tsx}"],
       "excludeFiles": ["**/*.test.*", "**/*.spec.*"],
       "rules": {
@@ -709,7 +725,8 @@
               "../tabs/types",
               "../tabs/disposition",
               "../saver"
-            ]
+            ],
+            "names": { "@omniviewdev/kit": ["timeText"] }
           }
         ],
         "typescript/no-restricted-types": [
@@ -921,7 +938,10 @@
       "rules": {
         "kit/closed-imports": [
           "error",
-          { "allow": ["../../core/values", "../../core/notices/text"] }
+          {
+            "allow": ["../../core/values", "../../core/notices/text"],
+            "names": { "@omniviewdev/kit": ["timeText"] }
+          }
         ],
         "typescript/no-restricted-types": [
           "error",

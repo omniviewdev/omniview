@@ -218,7 +218,7 @@ function areaRules(): string {
       [name('row-alternate'), 'transparent'],
     ]),
     rule('list', [
-      [name('link-text'), `var(${name('fg')})`],
+      [name('link-text'), 'currentcolor'],
       [name('font-code'), `var(${name('font-ui')})`],
     ]),
     '  /* The one look of what is chosen: quiet, and in full where the keyboard is while the window is in front. `focus`: chosen while it has the focus itself (an entry of a menu); `quiet`: never in full. */',

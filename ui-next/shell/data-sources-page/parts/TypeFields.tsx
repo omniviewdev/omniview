@@ -1,10 +1,5 @@
-import { Field, SegmentedControl, Select, TextInput } from '@omniviewdev/kit';
+import { Field, Select, TextInput, Toggle } from '@omniviewdev/kit';
 import { nameOf, type ProductField } from '../model';
-
-const ON_OFF = [
-  { value: 'false', label: 'Off' },
-  { value: 'true', label: 'On' },
-] as const;
 
 /** One field of a source's form, in the plugin's words and as the kind of value it takes. */
 export function TypeField({
@@ -29,11 +24,11 @@ export function TypeField({
       message={error === undefined ? undefined : { kind: 'error', text: error }}
     >
       {field.type === 'boolean' ? (
-        <SegmentedControl
-          label={label}
-          value={value === 'true' ? 'true' : 'false'}
-          onValueChange={onChange}
-          options={ON_OFF}
+        <Toggle
+          checked={value === 'true'}
+          onCheckedChange={(on) => {
+            onChange(String(on));
+          }}
         />
       ) : field.type === 'choice' ? (
         <Select

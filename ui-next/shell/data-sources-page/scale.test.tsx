@@ -395,11 +395,7 @@ describe('a plain address with plain HTTP off', () => {
     ).toBeGreaterThan(0);
     expect(address().getAttribute('aria-invalid')).not.toBe('true');
     expect(screen.getByRole('button', { name: 'Test' }).getAttribute('aria-disabled')).toBe('true');
-    fireEvent.click(
-      within(screen.getByRole('radiogroup', { name: 'Allow plain HTTP' })).getByRole('radio', {
-        name: 'On',
-      }),
-    );
+    fireEvent.click(screen.getByRole('switch', { name: 'Allow plain HTTP' }));
     await flush();
     expect(screen.queryByText('Turn this on for this address, or change the address.')).toBeNull();
     expect(screen.getByRole('button', { name: 'Test' }).getAttribute('aria-disabled')).not.toBe(

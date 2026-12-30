@@ -145,6 +145,20 @@ tester.run('no-raw-token-string', plugin.rules['no-raw-token-string'], {
   ],
 });
 
+tester.run('one-clock', plugin.rules['one-clock'], {
+  valid: [
+    { code: "const said = timeText(at, 'near');" },
+    { code: 'const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;' },
+    { code: "const many = count.toLocaleString('en-US'); const iso = new Date(at).toISOString();" },
+  ],
+  invalid: [
+    'const F = new Intl.DateTimeFormat(undefined, {});',
+    'const a = new Date(at).toLocaleTimeString();',
+    'const a = date.toLocaleDateString("en-US");',
+    'const a = new Date(at).toLocaleString();',
+  ].map((code) => ({ code, errors: [{ messageId: 'clock' }] })),
+});
+
 tester.run('no-hand-made-identity', plugin.rules['no-hand-made-identity'], {
   valid: [
     { code: 'const a = <Avatar identity={connectionIdentity(connection)} />;' },

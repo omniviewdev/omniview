@@ -2,6 +2,7 @@ import { isIconName } from '@omniviewdev/kit';
 import type { ActionDescriptor } from '@omniviewdev/runtime/ui/v2';
 import type { ListSelectionAction } from '../../../../page/selection';
 import { requiresSourceRevision } from '../../../../shell/core/actions/parameters';
+import { actionFace } from './face';
 import { isOfferedToPeople } from '../types';
 
 export const MAX_BULK_TARGETS = 50;
@@ -14,7 +15,7 @@ type BulkCommand = Omit<ListSelectionAction<never>, 'onSelect' | 'refuses'>;
 
 /** Project retained metadata only. Selected records are read when the user presses a command. */
 export function projectBulk(descriptor: ActionDescriptor): BulkCommand | undefined {
-  const { id, label, icon, scope, effect, bulk } = descriptor;
+  const { id, icon, scope, effect, bulk } = descriptor;
   if (
     scope !== 'instance' ||
     bulk !== true ||
@@ -25,11 +26,12 @@ export function projectBulk(descriptor: ActionDescriptor): BulkCommand | undefin
     return undefined;
   }
 
+  const { label, destructive } = actionFace(descriptor);
   return {
     id: `omniview.menu:bulk:${id}`,
     label,
     icon: isIconName(icon) ? icon : undefined,
-    tone: effect === 'destructive' ? 'danger' : undefined,
+    tone: destructive ? 'danger' : undefined,
     limit: LIMIT,
   };
 }

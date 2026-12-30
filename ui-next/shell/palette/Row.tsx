@@ -3,7 +3,6 @@ import {
   Icon,
   KeyHint,
   KindTile,
-  ResourceGlyph,
   chordGlyphs,
   isBrandMarkId,
   isIconName,
@@ -141,7 +140,7 @@ function ResourceContext({
 }: {
   readonly context: NonNullable<RowData['resourceContext']>;
 }) {
-  const { kindLabel, kindVisual, scope, connection } = context;
+  const { kindLabel, scope, connection } = context;
   return (
     <span
       className={styles.body}
@@ -154,9 +153,6 @@ function ResourceContext({
         data-palette-part="identity"
         data-scope={scope === '' ? undefined : ''}
       >
-        <span className={styles.resourceGlyph} data-palette-part="type-glyph" aria-hidden="true">
-          <ResourceGlyph type={kindVisual} fallback={FALLBACK_GLYPH} size={16} />
-        </span>
         <span className={styles.context} data-palette-part="resource-kind" data-ov-clip="">
           {kindLabel}
         </span>

@@ -197,7 +197,7 @@ describe('what resolved, when something goes wrong', () => {
     const list = createResolved({ ...host, api });
     const stop = list.subscribe(() => undefined);
     await vi.waitFor(() => {
-      expect(list.getSnapshot().unseen).toBe('Not seen since 00:01');
+      expect(list.getSnapshot().unseen).toBe('Not seen since 12:01 AM');
     });
     expect(list.getSnapshot().since).toMatch(/\d{1,2} \p{L}{3}|\p{L}{3} \d{1,2}/u);
     stop();
@@ -221,9 +221,9 @@ describe('what resolved, when something goes wrong', () => {
     const list = createResolved({ ...host, api });
     const stop = list.subscribe(() => undefined);
     await vi.advanceTimersByTimeAsync(10);
-    expect(list.getSnapshot().since).toBe('18:04');
+    expect(list.getSnapshot().since).toBe('6:04 PM');
     await vi.advanceTimersByTimeAsync(2 * 60_000);
-    expect(list.getSnapshot().since).toBe('Fri 18:04');
+    expect(list.getSnapshot().since).toBe('Fri 6:04 PM');
     stop();
     expect(vi.getTimerCount()).toBeLessThanOrEqual(1);
   });
