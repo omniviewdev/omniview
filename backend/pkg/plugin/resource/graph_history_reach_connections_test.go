@@ -570,3 +570,22 @@ func TestAConnectionToTheSameClusterListsAgainWhenTheOtherLeavesTheRecording(t *
 		})
 	}
 }
+
+// A polled type has a gap after every list, whoever else records it: the reset that opens the gap asks nobody to list, or two connections to one cluster would ask each other forever.
+func TestTwoConnectionsToTheSameClusterDoNotAskEachOtherToListAPolledTypeAgain(t *testing.T) {
+	t.Parallel()
+	rig := newReachRig(t, resourcev2.QueryScope{})
+	rig.provider.polled = []string{"gadgets"}
+	sources := make(map[string]*ingestSource)
+	for _, connection := range []string{reachFull, reachRestricted} {
+		rig.ingest.connectionReady("p1", connection)
+		polledSnapshot(rig.session(t, connection, "gadgets"), resourcev2.EnumerationExhausted)
+		_, _, decided := rig.ingest.connection("p1", connection).decided()
+		source := decided["gadgets"]
+		require.NotNil(t, source)
+		require.Eventually(t, func() bool { return !source.busy() }, 10*time.Second, time.Millisecond, "the list of %s ends", connection)
+		sources[connection] = source
+	}
+
+	assert.False(t, sources[reachFull].busy(), "the gap after the list of the second connection asked the first for no list")
+}

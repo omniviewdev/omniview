@@ -1421,7 +1421,7 @@ func (s *ingestSource) sinkError(err error) error {
 // resetUnits tells the history, when the type is recorded, that the source stopped observing every unit it wrote, and why.
 // A reset ends coverage and no fact: the resources are still the last state that was seen.
 func (s *ingestSource) resetUnits(reason graphhistory.ResetReason) {
-	wrote := s.typ.recorded() && len(s.units) > 0
+	wrote := s.typ.recorded() && !s.typ.polled && len(s.units) > 0
 	for _, unit := range slices.Sorted(maps.Keys(s.units)) {
 		if s.typ.recorded() {
 			if err := s.conn.ingest.sink.Reset(s.population(unit), reason); err != nil {
@@ -1430,7 +1430,8 @@ func (s *ingestSource) resetUnits(reason graphhistory.ResetReason) {
 		}
 	}
 	clear(s.units)
-	// A reset for overflow is followed by this source's own listing. After any other, another connection's listing is what opens the coverage again.
+	// A reset for overflow is followed by this source's own listing. After any other, another connection's listing is what opens the coverage again. A polled type has a gap
+	// after every list: to ask for another after it would have two connections ask each other forever.
 	if wrote && reason != graphhistory.ResetOverflow {
 		s.conn.ingest.listAgainBesides(s)
 	}
