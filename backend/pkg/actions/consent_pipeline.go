@@ -190,12 +190,15 @@ func (h *Hub) beginConsent(ctx, lifetime context.Context) (*pendingConsent, erro
 	return &pendingConsent{hub: h, lifetime: lifetime, ctx: wait, unlink: unlink, fence: nil, done: sync.Once{}, committed: false, refused: false, approved: false}, nil
 }
 
+// errWindowClosed is why a question ended whose window closed.
+var errWindowClosed = errors.New("the window that asked was closed")
+
 // The last result stops it ending with the window, and nothing else of it.
 func (h *Hub) consentContext(ctx, lifetime context.Context) (context.Context, func(), func() bool) {
-	request, _ := invocation.FromContext(ctx)
-	wait, cancel := context.WithCancel(ctx)
-	stopLifetime := watchCancellation(lifetime, cancel)
-	stopWindow := watchCancellation(request.Principal().WindowLifetime(), cancel)
+	wait, end := context.WithCancelCause(ctx)
+	cancel := func() { end(nil) }
+	stopLifetime := watchCancellation(lifetime, func() { end(context.Cause(lifetime)) })
+	stopWindow := watchCancellation(invocation.WindowLifetime(ctx), func() { end(errWindowClosed) })
 	stopHub := watchCancellation(h.consentLifetime, cancel)
 	return wait, func() {
 		stopLifetime()
@@ -467,6 +470,15 @@ func (h *Hub) connectionLabel(plugin, connection string) (string, bool) {
 		return connection, true
 	}
 	return names.ConsentConnectionLabel(plugin, connection)
+}
+
+// namedConnection is connectionLabel as one text, with the id behind a name that does not say which connection it is.
+func (h *Hub) namedConnection(plugin, connection string) string {
+	label, showID := h.connectionLabel(plugin, connection)
+	if showID && label != connection {
+		label += " (" + connection + ")"
+	}
+	return label
 }
 
 // shownTypeName is the name of a type as a question says it.
@@ -935,6 +947,9 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 		confirmation.Target.ResourceType != target.ResourceType {
 		return nil, nil, nil, resourcev2.NewError("FORBIDDEN", "The batch does not match the admitted invocation.")
 	}
+	if !approved(ctx) {
+		ctx = invocation.Unconfirmed(ctx) // It is asked now.
+	}
 	batch := &countedBatch{run: nil, answered: func() {}, stopped: atomic.Bool{}, gentle: atomic.Pointer[func()]{}, cut: nil, last: atomic.Bool{}}
 	ctx = h.withTraceStageFilter(context.WithValue(ctx, countedBatchKey{}, batch))
 	if err := recheckActionPolicy(ctx); err != nil {
@@ -991,6 +1006,11 @@ func (h *Hub) confirmBatch(ctx, lifetime context.Context, confirmation access.Co
 		}
 		recordCtx = context.WithValue(wait, consentDispatchKey{}, approval.fences)
 	}
+	// A closed window's caller has a record only where its yes stands.
+	if err = recheckActionPolicy(recordCtx); err != nil {
+		approval.end()
+		return nil, nil, nil, err
+	}
 	parent, children, err := recorder.beginBatch(recordCtx, target.Provider, batchRecordTitle(confirmation, &requests[0], len(requests)), requests, requestCancel)
 	if err != nil {
 		approval.end()
@@ -1035,7 +1055,7 @@ func (a *batchApproval) checkOwner(ctx context.Context) error {
 	if err := a.lifetime.Err(); err != nil {
 		return err
 	}
-	if err := a.principal.WindowLifetime().Err(); err != nil {
+	if err := invocation.WindowLifetime(ctx).Err(); err != nil {
 		return err
 	}
 	request, ok := invocation.FromContext(ctx)
@@ -1067,12 +1087,75 @@ func (a *batchApproval) commit() (context.Context, error) {
 	if err := a.checkOwner(a.ctx); err != nil {
 		return nil, err
 	}
-	// What is sent runs to its end though the window closes; what is not yet sent is refused by checkOwner.
+	// What is sent runs to its end though the window closes. What is not sent is refused by checkOwner, but for a batch that outlives its window.
 	a.leaveWindow()
 	a.hub.activeBatches.Add(1)
 	a.release = a.hub.activeBatches.Done
 	a.pending.end()
 	return a.runCtx, nil
+}
+
+// outliveWindow has the batch go on when the window that asked closes, as it does when a tab or the main window is closed: the person's yes was to the whole of
+// it, and any window can stop it. It holds for the objects of the batch, and for reads of their connection. A window that has closed by now took its yes with it.
+func (a *batchApproval) outliveWindow(requests []resourcev2.ActionRequest) {
+	covers := coversBatch(a.target, requests)
+	run, alive := invocation.Confirm(a.runCtx, a.runCtx, covers)
+	if !alive {
+		return
+	}
+	a.runCtx = run
+	a.leaveWindow()
+	// What is read again before the first write goes on too, with its own time.
+	a.pending.ctx, _ = invocation.Confirm(a.pending.ctx, run, covers)
+	if err := a.pending.detachCaller(); err != nil {
+		return
+	}
+	wait, stopWait := context.WithTimeout(a.pending.ctx, confirmationTimeout)
+	cleanup := a.cleanup
+	a.ctx, a.cleanup = askingAbout(wait, a.parent), func() { stopWait(); cleanup() }
+}
+
+// confirmedInDialog takes up a yes that came with the call, from the window's own dialog: what is read before the batch has its record goes on without the window
+// too. A yes that turns out to be to another question is asked again, which needs the window. The function it answers ends it.
+func (h *Hub) confirmedInDialog(ctx context.Context, group invocation.Target, requests []resourcev2.ActionRequest) (context.Context, func(), error) {
+	if !approved(ctx) {
+		return ctx, func() {}, nil
+	}
+	if err := KeepRunning(ctx); err != nil {
+		h.recordUnseenRefusal(ctx, requests, errWindowClosed)
+		return ctx, func() {}, err
+	}
+	until, done := context.WithCancel(context.WithoutCancel(ctx))
+	ctx, _ = invocation.Confirm(ctx, until, coversBatch(group, requests))
+	return ctx, done, nil
+}
+
+// coversBatch is what the yes to a batch covers: its action on its objects, and reads.
+func coversBatch(group invocation.Target, requests []resourcev2.ActionRequest) func(string, invocation.Target) bool {
+	object := func(target invocation.Target) string {
+		return target.ResourceType + "\x00" + target.Object + "\x00" + target.Scope["resource-scope"] + "\x00" + target.Scope[invocationAuthority]
+	}
+	objects := make(map[string]struct{}, len(requests))
+	for i := range requests {
+		objects[object(TargetOfRequest(group.Provider, requests[i]).Invocation(""))] = struct{}{}
+	}
+	deletes := requests[0].Action == DeleteActionID
+	return func(operation string, target invocation.Target) bool {
+		if target.Provider != group.Provider || target.Connection != group.Connection {
+			return false
+		}
+		switch operation {
+		case applyAdmission, planOperation, "resource.StreamAction":
+			if target.Action != group.Action || (operation == applyAdmission) != deletes {
+				return false
+			}
+			_, confirmed := objects[object(target)]
+			return confirmed
+		case "resource.Catalog", "resource.Enumerate", "resource.Get", "resource.GetActions", "resource.GetRelated", "resource.GetRelationships":
+			return true
+		}
+		return false
+	}
 }
 
 func (a *batchApproval) childFence(runID string) *consentDispatchFence {

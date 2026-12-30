@@ -20,18 +20,28 @@ const LIST = 960;
 const COLUMN = 300 + 12;
 /** What the list needs for the boxes and the menus, a name, its details whole and its state, and with each column more: its environment, its app, and when it was opened. Where it has less, the last of them leaves first, so that the details, which tell one connection from another, are not cut. */
 const NEEDS = 96 + 244 + 216 + 150;
-const LEAST = [NEEDS + 100 + 112 + 128, NEEDS + 100 + 112, NEEDS + 100] as const;
+const LEAST = [112 + 128, 112, 0] as const;
+
+/** The width of the column of the environments: its words are not cut, and grow with the text size (`Plate.module.css`). */
+export const environmentWidth = (scale: number): number => Math.ceil(24 + 120 * scale);
 
 /** What the page has room for: the parts in a column, and how many columns leave the list. */
-type Room = { readonly wide: boolean; readonly gone: number };
+type Room = {
+  readonly wide: boolean;
+  readonly gone: number;
+  /** The text size, 1 for 100 %. */
+  readonly scale: number;
+};
 
 function roomIn(width: number): Room {
+  const scale = Number(document.documentElement.getAttribute('data-ov-text-size') ?? 100) / 100;
   const wide = width >= LIST + COLUMN;
   const list = wide ? width - COLUMN : width;
-  return { wide, gone: LEAST.filter((least) => list < least).length };
+  const least = NEEDS + environmentWidth(scale);
+  return { wide, gone: LEAST.filter((more) => list < least + more).length, scale };
 }
 
-const ALL: Room = { wide: true, gone: 0 };
+const ALL: Room = { wide: true, gone: 0, scale: 1 };
 
 /** The room of the page. It is drawn again only for another form, and one that is not laid out has room for all. */
 export function useRoom(page: RefObject<HTMLElement | null>): Room {
@@ -43,7 +53,10 @@ export function useRoom(page: RefObject<HTMLElement | null>): Room {
       const { clientWidth } = element;
       const next = roomIn(clientWidth);
       // A page that is hidden for now comes back as it was.
-      if (clientWidth > 0 && (drawn.wide !== next.wide || drawn.gone !== next.gone)) {
+      if (
+        clientWidth > 0 &&
+        (drawn.wide !== next.wide || drawn.gone !== next.gone || drawn.scale !== next.scale)
+      ) {
         drawn = next;
         setRoom(next);
       }
@@ -57,9 +70,12 @@ export function useRoom(page: RefObject<HTMLElement | null>): Room {
       frame = requestAnimationFrame(measure);
     });
     sized.observe(element);
+    const texts = new MutationObserver(measure);
+    texts.observe(document.documentElement, { attributeFilter: ['data-ov-text-size'] });
     return () => {
       cancelAnimationFrame(frame);
       sized.disconnect();
+      texts.disconnect();
     };
   }, [page]);
   return room;

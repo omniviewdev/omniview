@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -130,8 +131,8 @@ func TestTheYesIsMarkedBeforeWhatIsMadeAgain(t *testing.T) {
 	})
 }
 
-// The window closes while the first write is made: that one ends, nothing more is sent, and the record says why.
-func TestAWindowThatClosesDuringTheWritesEndsThem(t *testing.T) {
+// The window closes while the first write is made: the yes was to all of them.
+func TestTheFixesOutliveTheWindowThatAsked(t *testing.T) {
 	r := newBatchFixRig(t, "one", "two", "three")
 	windows := newTestWindows(t)
 	r.window = windows.caller(1)
@@ -145,16 +146,15 @@ func TestAWindowThatClosesDuringTheWritesEndsThem(t *testing.T) {
 	outcome, err := r.run()
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"one"}, written)
-	assert.Equal(t, map[string]sdkaction.EventType{"one": sdkaction.EventComplete}, r.ended)
-	assert.False(t, outcome.Done)
+	assert.Equal(t, []string{"one", "two", "three"}, written)
+	assert.True(t, outcome.Done)
 	_, message := batchRecord(t, r, outcome.Record)
-	assert.Equal(t, "1 fixed, 2 not tried. The window that asked was closed or reloaded, so the rest were not tried.", message)
+	assert.Equal(t, "3 fixed.", message)
 	require.NoError(t, r.hub.ShutdownActions(context.Background()))
 }
 
-// The call of a window that goes may end before the window is known to be closed, and that of one that is reloaded alone.
-func TestACallThatEndsDuringTheWritesEndsThemAndSaysWhy(t *testing.T) {
+// The call ends alone where a window is reloaded.
+func TestTheFixesOutliveTheCallThatAsked(t *testing.T) {
 	r := newBatchFixRig(t, "one", "two", "three")
 	call, leave := context.WithCancel(r.window)
 	defer leave()
@@ -163,36 +163,47 @@ func TestACallThatEndsDuringTheWritesEndsThemAndSaysWhy(t *testing.T) {
 	outcome, err := r.hub.RunFixes(call, pipelineGuardPlugin, r.pass, FixesBeside{})
 
 	require.NoError(t, err)
-	assert.Equal(t, 1, r.plugin.writes)
+	assert.Equal(t, 3, r.plugin.writes)
 	_, message := batchRecord(t, r, outcome.Record)
-	assert.Equal(t, "1 fixed, 2 not tried. The window that asked was closed or reloaded, so the rest were not tried.", message)
+	assert.Equal(t, "3 fixed.", message)
 	require.NoError(t, r.hub.ShutdownActions(context.Background()))
 }
 
-// It closes before the first write: nothing is written and nothing failed, also where a finding was left out.
-func TestAWindowThatClosesBeforeTheFirstWriteIsNoFailure(t *testing.T) {
+// What is made again after the yes is another plan, and the window that would be asked about it is gone: nothing is written, and nothing failed.
+func TestAPlanThatMovedAfterItsWindowClosedIsNotAskedAndNoFailure(t *testing.T) {
+	// The call may end a moment after its window.
+	for _, ended := range []bool{true, false} {
+		t.Run(fmt.Sprintf("its call ended %t", ended), func(t *testing.T) { testAPlanThatMovedAfterItsWindowClosed(t, ended) })
+	}
+}
+
+func testAPlanThatMovedAfterItsWindowClosed(t *testing.T, ended bool) {
+	t.Helper()
 	r := newBatchFixRig(t, "one", "two")
 	windows := newTestWindows(t)
-	r.window = windows.caller(1)
+	call, leave := context.WithCancel(windows.caller(1))
+	defer leave()
+	r.window = call
 	r.discover(r.window, t)
-	r.left = []FixSkipped{{Reference: r.member("three").Request.Reference, Reason: "Held."}}
 	pass := func(ctx context.Context, approved bool) ([]FixMember, []FixSkipped, error) {
-		members, left, err := r.pass(ctx, approved)
-		members[0].Run.Fence = func(context.Context) error {
+		if approved {
 			windows.closeWindow(1)
-			return nil
+			if ended {
+				leave()
+			}
+			r.ids = []string{"one"}
 		}
-		return members, left, err
+		return r.pass(ctx, approved)
 	}
 
 	outcome, err := r.hub.RunFixes(r.window, pipelineGuardPlugin, pass, FixesBeside{})
 
-	require.NoError(t, err)
+	require.Error(t, err)
 	assert.Zero(t, r.plugin.writes)
+	require.Len(t, runsOfSeveral(r), 1, "nobody is asked again")
 	state, message := batchRecord(t, r, outcome.Record)
 	assert.Equal(t, string(sdkaction.OutcomeCancelled), state)
-	assert.Contains(t, message, "2 not tried, 1 left out.")
-	assert.Contains(t, message, "The window that asked was closed or reloaded, so the rest were not tried.")
+	assert.Equal(t, "2 not tried. "+askerGone, message)
 }
 
 // The source is lost during the writes: nobody touched the rest, which are not tried, as the question said.

@@ -1,9 +1,10 @@
-import { ConfirmDialog, Notice } from '@omniviewdev/kit';
+import { Notice } from '@omniviewdev/kit';
 import { deleteRevocationsSaid, leasesOf, stakesOf } from './core/revocations';
 import { deleteMessage, DELETE } from './core/words';
 import type { Row } from './core/types';
 import styles from './CredentialsPage.module.css';
 import type { Revocations } from './store';
+import { Question } from '../Question';
 
 // The confirmation of the deletion of a credential: kit `ConfirmDialog`, danger tone, the credential named above the message. A credential that something uses (connections bound to it, issued credentials that read it) asks for its name to be typed before
 // Delete works (the destructive tier); one that nothing uses is confirmed in one press. The page asks for a deletion here and nowhere else. A refusal of the host is said in the dialog, which stays. Under the message the dialog says what the host does about the leases that
@@ -53,7 +54,8 @@ export function DeleteDialog({
     );
   const phase = pending ? 'pending' : undefined;
   return used ? (
-    <ConfirmDialog
+    <Question
+      of="credential"
       tier="destructive"
       tone="danger"
       icon="trash"
@@ -69,7 +71,8 @@ export function DeleteDialog({
       onCancel={onCancel}
     />
   ) : (
-    <ConfirmDialog
+    <Question
+      of="credential"
       tone="danger"
       icon="trash"
       title={DELETE.title}

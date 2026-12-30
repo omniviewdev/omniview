@@ -10,7 +10,6 @@
     font-size: var(--ov-fs-13);
     font-variant-numeric: tabular-nums;
     line-height: var(--ov-lh-16);
-    scrollbar-width: thin;
   }
 
   .row {

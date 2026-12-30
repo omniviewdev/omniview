@@ -866,9 +866,8 @@
      does not wrap is the list it was. The height of each row, the height of the content and the place of the window are numbers the model computes (a row's `--_h`, the sizer's `--_total`, the window's `--_top`: px, written once for
      a window and not per row), and the text is drawn in a block that is exactly the columns the model counted wide, so that the browser breaks the line where the model did. ---- */
   .list[data-ov-wrap='true'] {
-    overflow-x: hidden;
-    /* The room of the scrollbar is kept whether or not the content needs one, so that its coming does not change the width of the message cell and with it the columns. */
-    scrollbar-gutter: stable;
+    /* The lane of the scrollbar is there whether or not the content needs one, so that its coming does not change the width of the message cell and with it the columns. */
+    overflow: hidden scroll;
   }
 
   .list[data-ov-wrap='true'] .canvas {

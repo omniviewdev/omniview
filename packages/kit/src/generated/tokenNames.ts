@@ -446,6 +446,11 @@ export type TokenName =
   | '--ov-settings-label-col'
   | '--ov-settings-control-max'
   | '--ov-page-pad'
+  | '--ov-view-inset'
+  | '--ov-scroll-lane'
+  | '--ov-scroll-lane-wide'
+  | '--ov-scroll-lane-narrow'
+  | '--ov-view-inset-end'
   | '--ov-duration-short'
   | '--ov-duration-exit'
   | '--ov-duration-move'
@@ -688,6 +693,11 @@ export const TOKEN_NAMES = [
   '--ov-settings-label-col',
   '--ov-settings-control-max',
   '--ov-page-pad',
+  '--ov-view-inset',
+  '--ov-scroll-lane',
+  '--ov-scroll-lane-wide',
+  '--ov-scroll-lane-narrow',
+  '--ov-view-inset-end',
   '--ov-duration-short',
   '--ov-duration-exit',
   '--ov-duration-move',

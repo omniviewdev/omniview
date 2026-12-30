@@ -21,6 +21,7 @@ import { createRoot } from 'react-dom/client';
 import { useThemeCatalog } from './themeCatalog';
 import { prepareFirstPaint } from './themeBootstrap';
 import { WindowAppearance } from './appearance';
+import { followScrollbars } from './shell/scrollbars';
 import { WindowLiveMetrics } from './shell/live-metrics/LiveMetrics';
 import { PlacementReportContext, type PlacementReport } from './page';
 import { TooltipStress } from './parts/TooltipStress';
@@ -59,6 +60,8 @@ const params = new URLSearchParams(window.location.search);
 const screen = params.get('screen');
 const container = document.getElementById('root')!;
 const firstPaint = prepareFirstPaint(container);
+const stopScrollbars = followScrollbars(document);
+import.meta.hot?.dispose(stopScrollbars);
 
 function CommitStandalonePaint() {
   useLayoutEffect(() => {
@@ -68,7 +71,7 @@ function CommitStandalonePaint() {
 }
 
 // The content of the app's Settings window: a chunk of its own, fetched only by a window that is one.
-const SettingsWindow = lazy(async () => import('./shell/settings/window'));
+const SettingsWindow = lazy(async () => import('./SettingsWindow'));
 // The content of the Report a problem window: a chunk of its own that imports no plugin code (shell/report/window.imports.test.ts).
 const ReportWindow = lazy(async () => import('./shell/report/window'));
 // The parts page (`?screen=parts`) is a chunk of its own: it holds every kit example, and only a developer opens it.

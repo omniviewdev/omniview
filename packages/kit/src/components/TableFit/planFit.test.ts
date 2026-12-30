@@ -47,9 +47,9 @@ const narrow = [
 const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
 
 describe('the identity column takes the remainder', () => {
-  it('1440 wide: 640 and no more, and the last column has the rest', () => {
+  it('1440 wide: 640, and what is over goes to the name and the numbers by their widths, never to the end of the row', () => {
     const plan = planFit(narrow, 1117);
-    expect(plan.widths).toEqual([46, 640, 59, 157, 72, 59, 84]);
+    expect(plan.widths).toEqual([46, 660, 62, 165, 76, 62, 46]);
     expect(plan.scroll).toBe(false);
     expect(plan.total).toBe(1117);
   });
@@ -121,16 +121,16 @@ describe('floors', () => {
 });
 
 describe('deficit and extra width', () => {
-  it('extra width goes to the flexible columns in proportion to their natural widths', () => {
+  it('extra width goes to the name first, then to the other columns of words', () => {
     const columns = [fixed('select', 46, true), text('node', 100), identity(300), fixed('age', 59)];
-    // natural 46 + 100 + 300 + 59 = 505; 395 px extra: a quarter to the node column, three quarters to the identity.
+    // natural 46 + 100 + 300 + 59 = 505; 395 px extra: 340 to the identity, which is full at 640, and the rest to the node column.
     const plan = planFit(columns, 900);
-    expect(plan.widths).toEqual([46, 199, 596, 59]);
+    expect(plan.widths).toEqual([46, 155, 640, 59]);
     expect(plan.total).toBe(900);
-    // The identity stops at its most, and the other text column has the rest.
-    expect(planFit(columns, 1600).widths).toEqual([46, 855, 640, 59]);
+    // Both are full, and share what is over evenly.
+    expect(planFit(columns, 1600).widths).toEqual([46, 748, 747, 59]);
     // One whose names need more has what it needs.
-    expect(planFit([identity(800), fixed('age', 59)], 1000).widths).toEqual([800, 200]);
+    expect(planFit([identity(800), fixed('age', 59)], 1000).widths).toEqual([941, 59]);
   });
 
   it('a deficit comes from the text columns first, then from the identity column', () => {
@@ -254,7 +254,7 @@ describe('a width the person gave', () => {
     expect(plan.offsets).toEqual([0, 46, 0]);
   });
 
-  it('leaves no room empty when it was the one flexible column: the last column the person did not size takes the rest, the commands keep their width and the pins stay', () => {
+  it('leaves no room empty when it was the one flexible column: the column between takes the rest, the last goes on ending the row, the commands keep their width and the pins stay', () => {
     const commands: FitInput = { ...fixed('open', 40), trailing: true };
     const resting = planFit(
       [fixed('select', 46, true), identity(), fixed('age', 59), fixed('region', 120), commands],
@@ -270,7 +270,7 @@ describe('a width the person gave', () => {
       ],
       1000,
     );
-    expect(plan.widths).toEqual([46, 300, 59, 1000 - 46 - 300 - 59 - 40, 40]);
+    expect(plan.widths).toEqual([46, 300, 1000 - 46 - 300 - 120 - 40, 120, 40]);
     expect(plan.total).toBe(1000);
     expect(plan.pinned).toEqual(resting.pinned);
   });
@@ -303,7 +303,7 @@ describe('a width the person gave', () => {
     );
     expect(plan.pinned).toEqual([true, true, false, false]);
     expect(plan.widths[2]).toBe(150);
-    expect(plan.widths[1]).toBe(640);
+    expect(plan.widths[1]).toBe(1000 - 46 - 150 - 59);
   });
 });
 
@@ -341,5 +341,85 @@ describe('a column that cannot be resized', () => {
 
   it('takes it when every column is locked: the last of them, so that the table still fills', () => {
     expect(planFit([locked('on', 64), locked('switch', 64)], 500).widths).toEqual([64, 436]);
+  });
+});
+
+describe('the room that is left', () => {
+  const words = (id: string, width: number, whole = width): FitInput => ({
+    ...fixed(id, width),
+    natural: Math.max(width, whole),
+    whole: Math.max(width, whole),
+    words: true,
+  });
+  const menu: FitInput = { ...fixed('menu', 46), trailing: true };
+  const table = (count: number): FitInput[] => {
+    const kinds = [
+      (id: string) => words(id, 124, 170),
+      (id: string) => words(id, 150),
+      (id: string) => fixed(id, 59),
+      (id: string) => fixed(id, 90),
+    ];
+    return [
+      fixed('select', 30, true),
+      identity(300),
+      ...Array.from({ length: count - 2 }, (_, at) => kinds[at % 4]!(`c${String(at)}`)),
+      fixed('age', 59),
+      menu,
+    ];
+  };
+
+  it.each([4, 8, 14])(
+    'is given out whole at any width, with %i columns, and the last one ends in its own words',
+    (count) => {
+      for (const available of [420, 700, 1000, 1190, 1296, 1440, 1568, 1920, 2620, 2880]) {
+        const columns = table(count);
+        const plan = planFit(columns, available);
+        if (plan.scroll) {
+          expect(plan.total).toBeGreaterThanOrEqual(available);
+          continue;
+        }
+
+        expect(plan.total).toBe(available);
+        expect(plan.widths.slice(-2)).toEqual([59, 46]);
+        // Nothing is cut while another column has more than it asks for.
+        const cut = columns.some((input, at) => plan.widths[at]! < (input.whole ?? input.natural));
+        const spare = columns.some((input, at) => plan.widths[at]! > input.natural);
+        expect(cut && spare).toBe(false);
+      }
+    },
+  );
+
+  it('moves no column by more than the room that came, a pixel at a time', () => {
+    for (const count of [4, 8, 14]) {
+      let before = planFit(table(count), 1700).widths;
+      for (let available = 1701; available < 2700; available += 1) {
+        const { widths } = planFit(table(count), available);
+        for (const [at, width] of widths.entries()) {
+          expect(Math.abs(width - before[at]!)).toBeLessThanOrEqual(1);
+        }
+
+        before = widths;
+      }
+    }
+  });
+
+  it('moves nothing when a column takes the width it stands at for the width of the person', () => {
+    const columns = table(8);
+    const { widths } = planFit(columns, 2100);
+    for (const [at, input] of columns.entries()) {
+      if (input.utility === true || input.trailing === true) {
+        continue;
+      }
+
+      const width = widths[at]!;
+      const held = columns.map((column, index) =>
+        index === at
+          ? { ...column, natural: width, min: width, read: width, full: width, user: true }
+          : column,
+      );
+      for (const [index, now] of planFit(held, 2100).widths.entries()) {
+        expect(Math.abs(now - widths[index]!)).toBeLessThanOrEqual(1);
+      }
+    }
   });
 });

@@ -1,7 +1,6 @@
 import {
   Button,
   CodeEditor,
-  ConfirmDialog,
   EditorWorkspace,
   FormActions,
   KeyValue,
@@ -77,6 +76,7 @@ import {
 } from './typeSchema';
 import { keepingWithheld, withheldOf, withholdWriteOnly, type Withheld } from './withheld';
 import { clipText } from '../../../page/sectionClip';
+import { Question } from '../../../shell/Question';
 
 // An edit of one object on the host's page of it, as a form or as YAML. The draft is held here and nowhere else: it goes when the sheet does. It is of the incarnation and the representation it began from, and is sent against the latest record of that
 // object with only the places the person changed put onto it. Save runs the host's apply, which writes at once; what refuses it is said here. Nothing here writes by another path, and no sentence here holds a value of the object.
@@ -1021,7 +1021,8 @@ export function EditSheet({
   }
 
   const confirm = asking ? (
-    <ConfirmDialog
+    <Question
+      of="draft"
       title="Discard your changes?"
       message="The draft is kept nowhere else."
       confirmLabel="Discard"

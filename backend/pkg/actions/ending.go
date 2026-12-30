@@ -422,6 +422,8 @@ type Endings struct {
 	Agreed func(drafts []Draft)
 	// Warn takes what an end loses without a yes, where no window could ask. Set as AlsoEnds is.
 	Warn func(message string)
+	// connectionName is what a question calls a connection, with its id where the name does not say which one it is.
+	connectionName func(pluginID, connectionID string) string
 
 	mu sync.Mutex
 	// named is what the last dialog of an uninstall said of each plugin, until its uninstall. mu guards it.
@@ -437,7 +439,7 @@ type uninstallAnswer struct {
 
 // NewEndings asks through the host's window. A build that has none gives nil: the operations are then stopped and not asked about.
 func NewEndings(hub *Hub, ask EndWindow) *Endings {
-	return &Endings{runs: hub.runs, ask: ask, AlsoEnds: nil, PluginName: nil, Unsaved: nil, Agreed: nil, Warn: nil, mu: sync.Mutex{}, named: map[string]uninstallAnswer{}, open: nil, line: nil}
+	return &Endings{runs: hub.runs, ask: ask, AlsoEnds: nil, PluginName: nil, Unsaved: nil, Agreed: nil, Warn: nil, connectionName: hub.namedConnection, mu: sync.Mutex{}, named: map[string]uninstallAnswer{}, open: nil, line: nil}
 }
 
 // GoesOn counts the actions on a connection that go on without the app, such as a restart that rolls out. An end of the connection asks nothing about them,
@@ -1302,10 +1304,13 @@ func (e *Endings) endConfirmation(ending Ending, running []RunningOperation, wor
 	c.Stage = "end-operations"
 	c.Effect = string(sdkaction.EffectWrite)
 	c.Target.Provider, c.Target.Connection, c.Target.Action = ending.Scope.PluginID, ending.Scope.ConnectionID, "end"
+	if ending.Scope.PluginID != "" && ending.Scope.ConnectionID != "" {
+		c.ConnectionName = e.connectionName(ending.Scope.PluginID, ending.Scope.ConnectionID)
+	}
 	c.Operations = make([]access.EndedOperation, len(running))
 	for i, op := range running {
-		c.Operations[i] = access.EndedOperation{Title: op.Title, State: op.State, Plugin: e.nameOf(op.run.plugin), Where: op.Where,
-			Connection: access.ConnectionRef{Plugin: cmp.Or(op.run.owner, op.run.plugin), Connection: op.run.connection}, Tile: nil}
+		c.Operations[i] = access.EndedOperation{Title: op.Title, State: op.State, Plugin: e.nameOf(op.run.plugin), Where: cmp.Or(c.ConnectionName, op.Where), // An end of a connection reaches the runs on it alone.
+			Connection: access.ConnectionRef{Plugin: cmp.Or(op.run.owner, op.run.plugin), Connection: op.run.connection}, Tile: nil, Environment: nil}
 	}
 	word(&c, running)
 	return c

@@ -321,7 +321,8 @@ func TestALateYesToADeleteStillGetsItsRead(t *testing.T) {
 	})
 }
 
-func TestAWindowThatClosedAfterTheYesDeletesNothing(t *testing.T) {
+// The yes was given before the window closed, and what it was to is read once more: that goes on.
+func TestADeleteOutlivesTheWindowThatAsked(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		f := newWailsDeleteFixture(t)
 		rechecking, release := make(chan struct{}), make(chan struct{})
@@ -338,8 +339,8 @@ func TestAWindowThatClosedAfterTheYesDeletesNothing(t *testing.T) {
 		f.replaceCaller()
 		close(release)
 
-		requireWailsDeleteRefused(t, receiveConsentTest(t, done), "CANCELLED")
-		require.Zero(t, f.dispatched.Load())
+		requireWailsDeleteAccepted(t, done)
+		require.EqualValues(t, 1, f.dispatched.Load())
 	})
 }
 

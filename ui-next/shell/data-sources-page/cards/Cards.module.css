@@ -4,12 +4,12 @@
     flex: 1 1 0;
     min-height: 0;
     /* The page's inset is the frame's: this is only the room a focus ring needs inside the clip. */
-    padding: var(--ov-spacing-4);
+    padding-block: var(--ov-spacing-4);
+    padding-inline-start: var(--ov-spacing-4);
     /* stylelint-disable-next-line ov/page-layout -- the ring's room is outside the content, which starts where that of every page does */
-    margin: calc(-1 * var(--ov-spacing-4));
-    /* As the page frame's: what comes later moves nothing sideways. */
-    overflow: auto;
-    scrollbar-gutter: stable;
+    margin-block: calc(-1 * var(--ov-spacing-4));
+    /* stylelint-disable-next-line ov/page-layout -- as above */
+    margin-inline-start: calc(-1 * var(--ov-spacing-4));
   }
 
   .grid {

@@ -22,7 +22,7 @@
 //   perf     (K3a) 5,000 rows in a production build: a press on a header is one React commit, the table mounts the same few rows, and the time to the commit and to the next frame are read (probes/sort.mjs)
 // Tolerances: 1 px for a fixed size, 2 px for one that depends on its room or its text; a text box whose words differ from the mock's is compared by x, y
 // and height only. Exit code 1 when anything is outside them.
-import { ENGINES, VIEWPORTS } from '../../../packages/kit/probes/probe-lib.mjs';
+import { ENGINES, launch, VIEWPORTS } from '../../../packages/kit/probes/probe-lib.mjs';
 import {
   Report,
   buildFixture,
@@ -94,7 +94,7 @@ async function chrome(browser, engine, viewportName, viewport, origin) {
       target.kind === 'text' ? read[target.name]?.rect : read[target.name],
     ]),
   );
-  const { rail, lane } = await page.evaluate(frameAdditions, MOCK_RAIL);
+  const { rail } = await page.evaluate(frameAdditions, MOCK_RAIL);
   for (const error of errors) report.fail(`${engine} ${viewportName}`, `page error: ${error}`);
 
   for (const section of ['list', 'listNarrow']) {
@@ -122,7 +122,6 @@ async function chrome(browser, engine, viewportName, viewport, origin) {
       };
       if (target.rail !== undefined) add('x', rail);
       if (target.rail === 'shrinks') add('w', -rail);
-      if (target.lane) add('w', -lane);
       const result = diffRect(want, got, { ...target, adjust: known });
       const adjusted =
         Object.keys(known).length === 0 ? '' : `by construction ${JSON.stringify(known)}`;
@@ -406,7 +405,7 @@ const built = buildFixture();
 const { server, origin } = await serve(built);
 
 for (const engineName of engineNames) {
-  const browser = await ENGINES[engineName].launch();
+  const browser = await launch(engineName);
   for (const viewportName of viewportNames) {
     const viewport = VIEWPORTS[viewportName];
     if (stages.includes('chrome'))

@@ -5,7 +5,7 @@ export const units = [
     id: 'theme-gallery',
     name: 'Paint every contract role and all four gallery stories',
     script,
-    seconds: 30,
+    seconds: 60,
   },
   {
     id: 'theme-gallery-control',

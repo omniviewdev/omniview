@@ -224,6 +224,7 @@ export type FakeHost = HostConnections & {
   };
   readonly go: Mock<ConnectionActions['go']>;
   readonly removeFromHome: Mock<NonNullable<HostConnections['removeFromHome']>>;
+  readonly disconnect: Mock<NonNullable<HostConnections['disconnect']>>;
 };
 
 /** What a window that knows these connections hands Home: the store, a host that says nothing is organized and actions that record what they were asked and say they worked. */
@@ -253,6 +254,7 @@ export function hostConnections(store: FakeStore): FakeHost {
       favourite: vi.fn<Cards['favourite']>(async () => Promise.resolve(true)),
     },
     removeFromHome: vi.fn<NonNullable<HostConnections['removeFromHome']>>(),
+    disconnect: vi.fn<NonNullable<HostConnections['disconnect']>>(),
     actions: {
       switchTab: vi.fn<ConnectionActions['switchTab']>(worked),
       pending: { of: () => undefined, subscribe: () => () => undefined },

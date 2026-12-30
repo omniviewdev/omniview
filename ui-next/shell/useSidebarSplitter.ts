@@ -9,12 +9,11 @@ import {
   type PanelStore,
   type SidebarLayout,
 } from './core/panel';
-import { systemLane } from './scrollLane';
 import { createSplitter, type Splitter, type SplitterModel } from '@omniviewdev/kit/splitter';
 
 /** The width the sidebar is drawn at in a window this wide: its column when collapsed, else what the user chose within the window's limits. */
 export const sidebarWidth = (sidebar: SidebarLayout, viewport: number): number =>
-  sidebar.collapsed ? SIDEBAR_COLLAPSED : resolveWidth(sidebar.width, viewport, systemLane());
+  sidebar.collapsed ? SIDEBAR_COLLAPSED : resolveWidth(sidebar.width, viewport);
 
 /**
  * The sidebar's width as the shell's splitter sees it: its inline end, sized against the window's width (`viewport`, read once per gesture). A drag below the collapse line snaps to the column as it
@@ -56,7 +55,7 @@ export function sidebarSplitterModel(
         }
       }
 
-      const answer = widthKey(resolveWidth(sidebar.width, width, systemLane()), width, key, shift);
+      const answer = widthKey(resolveWidth(sidebar.width, width), width, key, shift);
       if (answer === undefined) {
         return false;
       }

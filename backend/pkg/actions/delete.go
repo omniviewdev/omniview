@@ -314,7 +314,9 @@ func (h *Hub) runAdmittedDeleteBatch(ctx context.Context, requests []resourcev2.
 		}
 		h.deletions.finish(key)
 	}()
-	stopWindow := watchCancellation(key.owner.WindowLifetime(), cancel)
+	ctx, end := context.WithCancelCause(ctx)
+	defer end(nil)
+	stopWindow := watchCancellation(key.owner.WindowLifetime(), func() { end(errWindowClosed) })
 	defer stopWindow()
 	stopHub := watchCancellation(h.consentLifetime, cancel)
 	defer stopHub()
@@ -327,8 +329,24 @@ func (h *Hub) runAdmittedDeleteBatch(ctx context.Context, requests []resourcev2.
 		if err := h.deletions.approve(key); err != nil {
 			return DeleteBatchResult{}, err
 		}
-		ctx = afterYes(ctx, yes)
+		caller, _ := invocation.FromContext(ctx)
+		confirmed, done, err := h.confirmedInDialog(ctx, caller.Target(), deleteRunRequests(requests))
+		if err != nil {
+			return DeleteBatchResult{}, err
+		}
+		defer done()
+		stopWindow()
+		ctx = afterYes(confirmed, yes)
 	}
+	result, err := h.prepareNativeDeleteBatch(ctx, requests, key, cancel, prepare)
+	onlyAsked = errors.Is(err, errAsked)
+	if err != nil && result.Record.ID == "" {
+		h.recordUnseenRefusal(ctx, deleteRunRequests(requests), err)
+	}
+	return result, err
+}
+
+func (h *Hub) prepareNativeDeleteBatch(ctx context.Context, requests []resourcev2.MutationRequest, key deleteFlightKey, cancel context.CancelFunc, prepare func(context.Context, []resourcev2.MutationRequest) (NativeDeletePlan, error)) (DeleteBatchResult, error) {
 	plan, err := observeDeleteCall(ctx, h.runs, cancel, func(*actionReservation) (NativeDeletePlan, error) {
 		return prepare(ctx, requests)
 	}, func(unclaimed NativeDeletePlan) { unclaimed.Release() })
@@ -336,9 +354,7 @@ func (h *Hub) runAdmittedDeleteBatch(ctx context.Context, requests []resourcev2.
 		return DeleteBatchResult{}, err
 	}
 	defer plan.Release()
-	result, err := h.confirmNativeDeleteBatch(plan, requests, key, cancel)
-	onlyAsked = errors.Is(err, errAsked)
-	return result, err
+	return h.confirmNativeDeleteBatch(plan, requests, key, cancel)
 }
 
 func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourcev2.MutationRequest, key deleteFlightKey, cancel context.CancelFunc) (DeleteBatchResult, error) {
@@ -377,6 +393,7 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 		return result, err
 	}
 	defer approval.end()
+	approval.outliveWindow(records)
 	// Where the yes came with this call it was to the window's dialog, and is as old as the call; one given in the host's window was given just now, to what was read before it.
 	yes, shown := time.Now(), plan.Evidence
 	if given, dialog := ctx.Value(afterYesKey{}).(time.Time); dialog && approved(ctx) {
@@ -385,7 +402,7 @@ func (h *Hub) confirmNativeDeleteBatch(plan NativeDeletePlan, requests []resourc
 	}
 	runCtx, err := approval.commit()
 	if err == nil {
-		err = h.deletions.commit(ctx, key)
+		err = h.deletions.commit(runCtx, key)
 	}
 	// It ends when a person stops the delete or allowed an end: nothing more is sent then, and what is sent is answered, if that comes soon.
 	open, closed := context.WithCancel(context.Background())
@@ -818,6 +835,14 @@ func deleteTarget(pluginID string, input resourcev2.MutationRequest) Target {
 
 func deleteRunRequest(input resourcev2.MutationRequest) resourcev2.ActionRequest {
 	return deleteTarget("", input).Request(DeleteActionID, input.Input)
+}
+
+func deleteRunRequests(requests []resourcev2.MutationRequest) []resourcev2.ActionRequest {
+	records := make([]resourcev2.ActionRequest, len(requests))
+	for i, request := range requests {
+		records[i] = deleteRunRequest(request)
+	}
+	return records
 }
 
 // rereadForDelete reads one target right before its DELETE, for as long as the yes and the server's answers allow.

@@ -65,7 +65,6 @@
   .news[data-held] {
     max-block-size: var(--_room, min(320px, 40dvh));
     overflow: hidden auto;
-    scrollbar-width: thin;
   }
 
   /* The track, and a line under it. */

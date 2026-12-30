@@ -2,7 +2,13 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { COLOR_ROLES, COLOR_ROLE_GROUPS as groups, THEME_COLOR_ROLES } from '../tokens/manifest.ts';
+import {
+  COLOR_ROLES,
+  COLOR_ROLE_GROUPS as groups,
+  RADII,
+  THEME_COLOR_ROLES,
+} from '../tokens/manifest.ts';
+import { groundProperties } from '../src/theme/grounds.ts';
 import { THEME_PALETTES } from '../src/generated/themePalettes.ts';
 import { buildEditorFixture } from './editor-fixture-build.mjs';
 import { awaitFonts, launch } from './probe-lib.mjs';
@@ -29,6 +35,36 @@ assert.ok(!control || Object.hasOwn(controlFindings, control), `Unknown control 
 const black = Object.fromEntries(COLOR_ROLES.map((role) => [role, '#000000']));
 const channels = ['#ff0000', '#00ff00', '#0000ff'];
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+
+/**
+ * Roles a theme may still set, and what became of them in the look. Each is measured to paint nothing anywhere in the gallery, in normal and in high contrast:
+ * one that paints again belongs to a specimen, and the list only shrinks.
+ */
+const unread = {
+  // Names that leave (LEAVING in tokens/manifest.ts): the ground's own fill stands in their place, and no ground is made from them.
+  leaving: ['bg-editor', 'bg-dialog', 'hover-row', 'selection-inactive'],
+  // No style reads them: a tab, a segment, a chip and a field out of the keyboard's list are fills of their ground.
+  unused: [
+    'tab-bg',
+    'tab-border',
+    'tab-inactive-bg',
+    'tab-inactive-border',
+    'segment-bg',
+    'segment-border',
+    'segment-focused-bg',
+    'info-border',
+    'warning-border',
+    'error-border',
+    'success-border',
+    'error-control-inactive',
+    'warning-control-inactive',
+    'focus-ring-inner',
+  ],
+  // The ground gives the accent instead (`groundProperties`).
+  replaced: ['graph-selected'],
+  // The thumb of the window's scroll bars, which the host draws and the gallery does not have.
+  host: ['border-raised'],
+};
 
 /** Changing two roles on the wrong items still changes the tile's pixels. Match inks to the words and marks they belong to. */
 async function inspectAssignments(gallery, draft) {
@@ -71,15 +107,23 @@ async function inspectAssignments(gallery, draft) {
       return [s.fontWeight, s.fontStyle, s.textDecorationLine];
     });
   assert.deepEqual(await type(), ['600', 'italic', 'underline']);
-  const radius = () => gallery.evaluate((el) => getComputedStyle(el).borderTopLeftRadius);
-  const round = await radius();
+  // The corner of a menu: that of a sheet follows the window's, which no shape changes.
+  const radius = () =>
+    gallery
+      .getByRole('list', { name: 'Resource commands' })
+      .evaluate((el) => getComputedStyle(el).borderTopLeftRadius);
+  assert.equal(await radius(), `${RADII.round.floating}px`, 'A radius preset sets the geometry');
   await draft(colors);
   assert.deepEqual(
     await type(),
     ['400', 'normal', 'none'],
     'Removing a syntax style repaints the mounted token',
   );
-  assert.notEqual(await radius(), round, 'Removing a radius preset restores the default geometry');
+  assert.equal(
+    await radius(),
+    `${RADII.default.floating}px`,
+    'Removing a radius preset restores the default geometry',
+  );
 
   const ansi = await gallery
     .getByRole('list', { name: 'ANSI colors' })
@@ -173,13 +217,16 @@ async function inspectPaint(page, gallery) {
   // Three independent changes per screenshot: only the first role can increase red, only the second green,
   // and only the third blue. Comparing rendered pixels also works for antialiased glyphs and thin SVG strokes.
   // Each witness is the relevant specimen, not the document, a CSS declaration, a role label or a swatch list.
-  async function witness(element, roles, state) {
-    await draft(black);
+  async function witness(element, roles, state, extras) {
+    await draft(black, extras);
     if (state) await state();
     await readImage(page, await element.screenshot(capture), true);
     for (let i = 0; i < roles.length; i += 3) {
       const batch = roles.slice(i, i + 3);
-      await draft({ ...black, ...Object.fromEntries(batch.map((role, c) => [role, channels[c]])) });
+      await draft(
+        { ...black, ...Object.fromEntries(batch.map((role, c) => [role, channels[c]])) },
+        extras,
+      );
       const hits = await readImage(page, await element.screenshot(capture));
       batch.forEach((role, c) => witnessed.set(role, witnessed.get(role) || hits[c] >= 2));
     }
@@ -219,10 +266,8 @@ async function inspectPaint(page, gallery) {
     'icon-chevron',
     'icon',
     'icon-active',
-    ...groups.tab,
   ]);
-  await witness(region('Detail panel'), ['bg-island', 'border-subtle', ...groups.brand]);
-  await witness(gallery.getByRole('tabpanel').locator('..'), ['border-raised']);
+  await witness(region('Detail panel'), ['bg-island', ...groups.brand]);
   await witness(region('Resource table'), [...groups.status, 'icon-warning-mark']);
   await witness(region('Activity'), [
     'fg-secondary',
@@ -235,46 +280,23 @@ async function inspectPaint(page, gallery) {
     'warning-fg',
     'error-fg',
     'info-bg',
-    'info-border',
     'warning-bg',
-    'warning-border',
     'error-bg',
-    'error-border',
     'success-bg',
-    'success-border',
   ]);
-  await witness(region('Code editor').locator('pre'), [
-    'bg-editor',
-    'fg-editor',
-    'fg-muted',
-    ...groups.syntax,
-  ]);
+  await witness(region('Code editor').locator('pre'), ['fg-editor', 'fg-muted', ...groups.syntax]);
   await witness(region('Terminal'), groups.terminal);
   await witness(region('Diff').locator('pre'), groups.diff);
-  await witness(region('Graph'), [
-    'graph-canvas',
-    'graph-edge',
-    'graph-edge-weak',
-    'graph-ring',
-    'graph-selected',
-    'segment-bg',
-    'segment-border',
-  ]);
+  await witness(region('Graph'), ['graph-canvas', 'graph-edge', 'graph-edge-weak', 'graph-ring']);
   const past = region('Graph').getByRole('radio', { name: 'Past' });
-  await witness(region('Graph'), ['graph-canvas-past', 'segment-focused-bg'], async () => {
+  await witness(region('Graph'), ['graph-canvas-past'], async () => {
     const live = region('Graph').getByRole('radio', { name: 'Live' });
     await live.focus();
     await page.keyboard.press('ArrowRight');
     assert.equal(await past.getAttribute('aria-checked'), 'true');
   });
   const states = region('Selection and focus');
-  await witness(states, [
-    'bg-inline',
-    ...groups.selection,
-    ...groups.focus,
-    'error-control-inactive',
-    'warning-control-inactive',
-  ]);
+  await witness(states, ['focus-ring']);
   await witness(states, ['warning-control'], () =>
     states.getByRole('textbox', { name: 'Retry limit' }).focus(),
   );
@@ -284,36 +306,37 @@ async function inspectPaint(page, gallery) {
   await witness(gallery.getByRole('tooltip'), ['bg-feedback', 'icon-help']);
   // The shadow is outside the tooltip's own border box.
   await witness(region('Tooltip'), groups.elevation);
-  await witness(gallery.getByRole('dialog'), [
-    'bg-dialog',
-    'border-control',
-    'accent',
-    'fg-over-accent',
-  ]);
-  await witness(region('Menu'), [
-    'bg-popup',
-    'border-popup',
-    'border-disabled',
-    'icon-disabled',
-    'fg-disabled',
-    'link',
-  ]);
+  await witness(gallery.getByRole('dialog'), ['accent', 'fg-over-accent']);
+  await witness(region('Menu'), ['bg-popup', 'border-popup', 'border-disabled', 'link']);
   const inactiveTab = gallery.getByRole('tab', { name: 'Jobs' });
   await witness(inactiveTab, ['hover-toolbar'], () => inactiveTab.hover());
   const command = gallery.getByRole('button', { name: 'Open details' });
-  await witness(command, ['hover-row'], () => command.hover());
+  await command.hover();
   await witness(command, ['pressed'], () => page.mouse.down());
   await page.mouse.up();
-  // Since tabs in a page are underlined and the window's tab on screen is a neutral face (#1816, decision A33), no tab of the gallery paints these two; ChoiceCards, Pipeline and ListFilterBar still use them.
-  const unshown = new Set(['tab-bg', 'tab-border']);
+  // A normal theme's quiet fills, lines, disabled inks and selection are made from its other colors; a high-contrast theme's are its own.
+  const high = { contrast: 'high' };
+  await witness(states, ['bg-inline', 'selection-active', 'border-control'], undefined, high);
+  await witness(region('Detail panel'), ['border-subtle'], undefined, high);
+  await witness(region('Menu'), ['fg-disabled', 'icon-disabled'], undefined, high);
   // The identity fills are no theme's to set, and a theme's preview shows what a theme can change.
+  const silent = Object.values(unread).flat();
   assert.deepEqual(
     paintFindings(
-      THEME_COLOR_ROLES.filter((role) => !unshown.has(role)),
+      THEME_COLOR_ROLES.filter((role) => !silent.includes(role)),
       witnessed,
-    ).filter((finding) => !/^Unexpected specimen for tab-(bg|border)$/.test(finding)),
+    ),
     [],
     'Every role a theme may set must paint its specimen',
+  );
+  witnessed.clear();
+  await page.mouse.move(0, 0);
+  await witness(gallery, silent);
+  await witness(gallery, silent, undefined, high);
+  assert.deepEqual(
+    silent.filter((role) => witnessed.get(role)),
+    [],
+    'A role that paints has a specimen, and leaves the list of those that nothing reads',
   );
 }
 
@@ -359,13 +382,13 @@ async function inspectStories(page, gallery, engine, viewport) {
           [...ctx.getImageData(Math.floor(img.width / 2), y, 1, 1).data].slice(0, 3);
         return { edge: rgb(3), fill: rgb(5) };
       }, shot.toString('base64'));
-      assert.deepEqual(
-        sample.fill,
-        rgb(theme.colors['selection-active']),
-        `${name}: selected face`,
-      );
-      const edge = high ? 'border-control' : 'selection-active';
-      assert.deepEqual(sample.edge, rgb(theme.colors[edge]), `${name}: high-contrast indicator`);
+      // What is chosen has the accent, darkened until its text reads: the rule of the theme (`grounds.ts`), and in high contrast the theme's own role.
+      const chosen = new Map(
+        groundProperties({ ...theme, contrast: high ? 'high' : 'normal' }),
+      ).get('selection');
+      assert.deepEqual(sample.fill, rgb(chosen), `${name}: selected face`);
+      const edge = high ? theme.colors['border-control'] : chosen;
+      assert.deepEqual(sample.edge, rgb(edge), `${name}: high-contrast indicator`);
     }
     if (process.env.GALLERY_SCREENSHOTS) {
       const dir = path.resolve(process.env.GALLERY_SCREENSHOTS, engine, viewport);
@@ -404,7 +427,7 @@ try {
             if (i === 0) await inspectPaint(page, gallery);
           }
           console.log(
-            `${engine}: ${THEME_COLOR_ROLES.length} roles painted their specimens; four stories rendered at ${sizes.join(', ')}`,
+            `${engine}: ${THEME_COLOR_ROLES.length - Object.values(unread).flat().length} roles painted their specimens; four stories rendered at ${sizes.join(', ')}`,
           );
         }
         assert.deepEqual(errors, [], 'Gallery raised a browser error');

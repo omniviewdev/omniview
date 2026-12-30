@@ -176,7 +176,7 @@ export function SourceWorkbench({ page, actionsFor, onAdd, onSaved, late }: Prop
               />
             </div>
           )}
-          <Scroller store={store} at="list" className={styles.rows}>
+          <Scroller store={store} at="list" className={styles.rows} scrolls="rows">
             <RovingGroup label="Sources" kind="column" role="toolbar" align="stretch">
               {draft === undefined
                 ? null
@@ -263,7 +263,7 @@ export function SourceWorkbench({ page, actionsFor, onAdd, onSaved, late }: Prop
         adding ? (
           <Setup page={page} onSaved={onSaved} />
         ) : offer !== undefined ? (
-          <Scroller store={store} at={`found:${offer.key}`} className={styles.body}>
+          <Scroller store={store} at={`found:${offer.key}`} className={styles.body} scrolls="pane">
             <FoundView page={page} found={offer} />
           </Scroller>
         ) : (
@@ -271,6 +271,7 @@ export function SourceWorkbench({ page, actionsFor, onAdd, onSaved, late }: Prop
             store={store}
             at={source === undefined ? `native:${native ?? ''}` : `source:${source.key}`}
             className={styles.body}
+            scrolls="pane"
           >
             <Stack gap={12}>
               <Notices page={page} late={late} />

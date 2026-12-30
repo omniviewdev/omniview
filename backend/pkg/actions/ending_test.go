@@ -135,6 +135,36 @@ func TestKeepRunningEndsNothingAndAdmitsRunsAgain(t *testing.T) {
 	require.Empty(t, f.hub.runs.ending)
 }
 
+func TestTheEndOfAConnectionNamesIt(t *testing.T) {
+	f := startEndRun(t, sdkaction.CancellationStop)
+	f.hub.host = namingHost{diagnosticHost: diagnosticHost{}, name: "West cluster"}
+	window := newEndWindow()
+	endings := NewEndings(f.hub, window)
+	for scope, want := range map[EndScope]string{
+		{PluginID: pipelineGuardPlugin, ConnectionID: "conn-1"}: "West cluster",
+		{PluginID: pipelineGuardPlugin}:                         "",
+		{}:                                                      "",
+	} {
+		done := prepareEnd(t, endings, Ending{Scope: scope, Verb: "Disconnect", Do: "disconnect"}, nil)
+		require.Equal(t, want, receiveConsentTest(t, window.shown).ConnectionName, scope)
+		window.answer <- false
+		require.Error(t, receiveConsentTest(t, done).err)
+	}
+}
+
+func TestTheEndOfAConnectionWhoseNameIsSharedSaysItsIDInItsRowsToo(t *testing.T) {
+	f := startEndRun(t, sdkaction.CancellationStop)
+	f.hub.host = namingHost{diagnosticHost: diagnosticHost{}, name: "West cluster", shared: true}
+	window := newEndWindow()
+	endings := NewEndings(f.hub, window)
+	done := prepareEnd(t, endings, Ending{Scope: EndScope{PluginID: pipelineGuardPlugin, ConnectionID: "conn-1"}, Verb: "Disconnect", Do: "disconnect"}, nil)
+	question := receiveConsentTest(t, window.shown)
+	require.Equal(t, "West cluster (conn-1)", question.ConnectionName)
+	require.Equal(t, "West cluster (conn-1)", question.Operations[0].Where)
+	window.answer <- false
+	require.Error(t, receiveConsentTest(t, done).err)
+}
+
 func TestStopAndQuitAsksThePluginToStopAndWaitsForTheEnd(t *testing.T) {
 	f := startEndRun(t, sdkaction.CancellationStop)
 	window := newEndWindow()

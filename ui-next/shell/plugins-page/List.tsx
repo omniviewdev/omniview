@@ -702,6 +702,7 @@ export function List({
       <div
         className={styles.scroll}
         data-pl-part="list-scroll"
+        data-ov-scrolls="rows"
         onKeyDownCapture={browse ? undefined : moveInstalledFocus}
       >
         {!browse || shared === undefined ? null : <SharedHead {...shared} searching={hasQuery} />}

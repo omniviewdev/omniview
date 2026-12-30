@@ -1,4 +1,4 @@
-import { ConfirmDialog, useMenu, type MenuItem } from '@omniviewdev/kit';
+import { useMenu, type MenuItem } from '@omniviewdev/kit';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   clip,
@@ -44,6 +44,7 @@ import {
   type HostPageProps,
 } from '../../../shell/hostPages';
 import type { HomeProblems } from '../../../shell/panel/problems/hostProblems';
+import { Question } from '../../../shell/Question';
 
 // Home as a page of the host (HM1, HM2; ch16 S8, S9, S34: "Home is an ordinary tab and several may exist"): the same content the empty window shows (decision A17), in a tab. `HomeContent` is that one content: both draw it, so they
 // cannot differ. It reads what the window knows (the plugins and the connections), joins it with what the host says of them (`homeModel.ts`), and decides what a choice means; `Home` draws what it is given. A window with no connection
@@ -512,10 +513,24 @@ export function HomeContent({
               },
             ];
     const card = [...marks, ...filing];
+    const disconnect = row.runs === true ? connections?.disconnect : undefined;
+    const ends: readonly MenuItem[] =
+      disconnect === undefined
+        ? []
+        : [
+            {
+              kind: 'action',
+              id: 'disconnect',
+              label: 'Disconnect',
+              onSelect: () => {
+                disconnect(row.plugin, row.key);
+              },
+            },
+          ];
     const remove = row.removable === true ? connections?.removeFromHome : undefined;
     if (row.closed === true) {
       return remove === undefined
-        ? [...card, copy]
+        ? [...ends, ...card, copy]
         : [
             ...card,
             copy,
@@ -551,6 +566,9 @@ export function HomeContent({
           go(row.plugin, row.key, 'new');
         },
       },
+      ...(ends.length === 0
+        ? []
+        : [{ kind: 'separator' as const, id: 'disconnect-separator' }, ...ends]),
       ...(editIdentity === undefined
         ? []
         : [
@@ -635,7 +653,8 @@ export function HomeContent({
         />
       )}
       {deleting === undefined ? null : (
-        <ConfirmDialog
+        <Question
+          of="folder"
           title={`Delete "${deleting.name}"`}
           message={['This cannot be undone.', staysWords(countOf(deleting))]
             .filter(Boolean)

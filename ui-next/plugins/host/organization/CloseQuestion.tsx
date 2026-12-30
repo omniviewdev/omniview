@@ -1,4 +1,4 @@
-import { ConfirmDialog } from '@omniviewdev/kit';
+import { Question } from '../../../shell/Question';
 
 /** Asks before a sheet closes over what was typed in it. `unanswered`: a change was sent and has no answer, so it may be made all the same, and this says what. */
 export function CloseQuestion({
@@ -11,7 +11,8 @@ export function CloseQuestion({
   readonly onCancel: () => void;
 }) {
   return (
-    <ConfirmDialog
+    <Question
+      of="draft"
       {...(unanswered === undefined
         ? { title: 'Discard changes', message: '', confirmLabel: 'Discard' }
         : {

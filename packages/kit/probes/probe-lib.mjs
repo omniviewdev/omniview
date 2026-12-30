@@ -18,10 +18,13 @@ export const ENGINES = { webkit: pw.webkit, chromium: pw.chromium };
  * Launch an engine for a probe. Headless Chromium on Linux hints glyphs and rounds every advance to a whole pixel (a 26-character
  * sample is 189 px against 187.27 px in WebKit, and on macOS); `--font-render-hinting=none` gives it the linear advances the other two
  * engines use, so one set of reference widths holds on every platform the probes run on (measured: Linux and macOS agree to 1/64 px).
+ * It also hides every scrollbar, the app's own with them, unless it is told not to: a view would have no lane there.
  */
 export function launch(engineName) {
   return ENGINES[engineName].launch(
-    engineName === 'chromium' ? { args: ['--font-render-hinting=none'] } : {},
+    engineName === 'chromium'
+      ? { args: ['--font-render-hinting=none'], ignoreDefaultArgs: ['--hide-scrollbars'] }
+      : {},
   );
 }
 export const VIEWPORTS = {
@@ -640,3 +643,12 @@ export function deviations(
 
   return out;
 }
+
+/** Until what comes has come (a dialog appears in 150 ms): what is read while it is half drawn is neither the page before nor the one after. What turns for ever is not waited for. */
+export const settled = (page) =>
+  page.evaluate(async () => {
+    const ending = document
+      .getAnimations()
+      .filter((one) => one.effect?.getComputedTiming().endTime !== Infinity);
+    await Promise.allSettled(ending.map((one) => one.finished));
+  });

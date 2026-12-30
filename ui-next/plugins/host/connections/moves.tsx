@@ -408,6 +408,7 @@ export function createMoves(
           icon: 'plug',
           tone: 'neutral',
           subject,
+          of: entry,
           message: `${movedWords(entry)} ${MOVED_ENDS}`,
           confirmLabel: RECONNECT,
         },

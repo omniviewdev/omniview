@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 92,
+  "revision": 88,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:04d21c62a01f30d9dc40f73aef0143faf9e1524508ae83c3715ed0b612781d85",
+  "digest": "sha256:53db9f365ac0c3e37083588f377b668155d268b30d42fb25014b522ee4a24c73",
   "items": [
     {
       "key": "export:AccessChip",
@@ -2902,6 +2902,14 @@
       "since": 0
     },
     {
+      "key": "export:SheetMarkProvider",
+      "since": 88
+    },
+    {
+      "key": "export:SheetMarkProviderProps",
+      "since": 88
+    },
+    {
       "key": "export:SheetProps",
       "since": 0
     },
@@ -3434,10 +3442,6 @@
       "since": 0
     },
     {
-      "key": "export:TimeTextStyle",
-      "since": 90
-    },
-    {
       "key": "export:TimeTicks",
       "since": 0
     },
@@ -3770,10 +3774,6 @@
       "since": 0
     },
     {
-      "key": "export:fadeOut",
-      "since": 89
-    },
-    {
       "key": "export:fieldColumn",
       "since": 0
     },
@@ -3964,10 +3964,6 @@
     {
       "key": "export:splitMatchedText",
       "since": 0
-    },
-    {
-      "key": "export:timeText",
-      "since": 90
     },
     {
       "key": "export:tip",
@@ -4800,10 +4796,6 @@
     {
       "key": "member:Cell.at",
       "since": 0
-    },
-    {
-      "key": "member:Cell.code",
-      "since": 88
     },
     {
       "key": "member:Cell.count",
@@ -5842,6 +5834,10 @@
       "since": 0
     },
     {
+      "key": "member:ConfirmSubject.mark",
+      "since": 88
+    },
+    {
       "key": "member:ConfirmSubject.meta",
       "since": 0
     },
@@ -6178,10 +6174,6 @@
       "since": 0
     },
     {
-      "key": "member:DataTableProps.isSection",
-      "since": 92
-    },
-    {
       "key": "member:DataTableProps.label",
       "since": 0
     },
@@ -6460,10 +6452,6 @@
     {
       "key": "member:DataViewProps.table.initialFit.width",
       "since": 0
-    },
-    {
-      "key": "member:DataViewProps.table.isSection",
-      "since": 92
     },
     {
       "key": "member:DataViewProps.table.layout",
@@ -8016,10 +8004,6 @@
     {
       "key": "member:GraphCanvasReady.viewport",
       "since": 0
-    },
-    {
-      "key": "member:GraphCanvasReady.wheel",
-      "since": 91
     },
     {
       "key": "member:GraphChip.icon",
@@ -10106,10 +10090,6 @@
       "since": 0
     },
     {
-      "key": "member:InspectorPanelRow.code",
-      "since": 88
-    },
-    {
       "key": "member:InspectorPanelRow.copyLabel",
       "since": 0
     },
@@ -10152,10 +10132,6 @@
     {
       "key": "member:KeyValueProps.rows",
       "since": 0
-    },
-    {
-      "key": "member:KeyValueRow.code",
-      "since": 88
     },
     {
       "key": "member:KeyValueRow.id",
@@ -12896,10 +12872,6 @@
     {
       "key": "member:PageHeaderCrumb.onSelect",
       "since": 0
-    },
-    {
-      "key": "member:PageHeaderFact.code",
-      "since": 88
     },
     {
       "key": "member:PageHeaderFact.copy",
@@ -15774,10 +15746,6 @@
       "since": 0
     },
     {
-      "key": "member:SensitiveValueProps.code",
-      "since": 88
-    },
-    {
       "key": "member:SensitiveValueProps.encoding",
       "since": 0
     },
@@ -16000,6 +15968,14 @@
     {
       "key": "member:ShapedGraph.reductions",
       "since": 0
+    },
+    {
+      "key": "member:SheetMarkProviderProps.children",
+      "since": 88
+    },
+    {
+      "key": "member:SheetMarkProviderProps.mark",
+      "since": 88
     },
     {
       "key": "member:SheetProps.actions",
@@ -16702,10 +16678,6 @@
       "since": 0
     },
     {
-      "key": "member:THEMES.10",
-      "since": 88
-    },
-    {
       "key": "member:THEMES.2",
       "since": 0
     },
@@ -16732,10 +16704,6 @@
     {
       "key": "member:THEMES.8",
       "since": 0
-    },
-    {
-      "key": "member:THEMES.9",
-      "since": 88
     },
     {
       "key": "member:THEMES.id",
@@ -17016,10 +16984,6 @@
     {
       "key": "member:TextAreaProps.width",
       "since": 0
-    },
-    {
-      "key": "member:TextCell.code",
-      "since": 88
     },
     {
       "key": "member:TextCell.kind",
@@ -17396,18 +17360,6 @@
     {
       "key": "member:ThemeOwner.kind",
       "since": 0
-    },
-    {
-      "key": "member:ThemeProviderProps.accent",
-      "since": 88
-    },
-    {
-      "key": "member:ThemeProviderProps.accent.dark",
-      "since": 88
-    },
-    {
-      "key": "member:ThemeProviderProps.accent.light",
-      "since": 88
     },
     {
       "key": "member:ThemeProviderProps.catalog",
@@ -18554,10 +18506,6 @@
       "since": 0
     },
     {
-      "key": "member:ValueChangeProps.code",
-      "since": 88
-    },
-    {
       "key": "member:ValueChangeProps.from",
       "since": 72
     },
@@ -18832,14 +18780,6 @@
     {
       "key": "member:sortableStep.().before",
       "since": 0
-    },
-    {
-      "key": "member:timeText.(2).now",
-      "since": 90
-    },
-    {
-      "key": "member:timeText.(2).zone",
-      "since": 90
     },
     {
       "key": "member:usageScale.().cap",

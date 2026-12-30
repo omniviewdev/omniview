@@ -11,9 +11,7 @@
 // page narrows it (the quick view). The mock pins at the start only; the end is the kit's.
 // A column whose width the person set (`user`) is counted with the fixed columns, as the mock's solver counts it (`fitSolve`): it takes no part in
 // sharing the room and gives none up. It keeps its kind, which the pins are planned from: an identity column the person made wider is still the identity.
-// The identity column takes extra width up to `ID_MOST`: beyond it a name and what is said beside it would be too far apart to be read as one row. The rest goes to the other text columns, or where a table has none, to the last column.
-// A table that fits fills its container. When no flexible column is left to take the room (the person sized each of them), the last column the person did not
-// size (and can size) and that does not end the row takes it, as the last column of a list in Finder does (`NSTableView`'s last-column autoresizing): a width of the person's
+// A table that fits fills its container, always: `shareOut` says who takes the room that is left. A width of the person's
 // is drawn as they gave it, and nothing is left empty at the end of the table.
 //
 // What the mock does with the DOM (it measures every cell of every row in a probe) the kit does with numbers: the natural width of a
@@ -47,6 +45,12 @@ export type FitInput = {
   readonly locked?: boolean | undefined;
   /** The person set this column's width, and `natural` is it: the column is counted with the fixed columns, whatever its kind, and keeps its kind for the pins. */
   readonly user?: boolean | undefined;
+  /** A `fixed` column of words (a place, a state): it takes room that is free, where a number or an age has no use for it. */
+  readonly words?: boolean | undefined;
+  /** The column draws its own content over its whole width (a time axis). */
+  readonly draws?: boolean | undefined;
+  /** The width at which nothing of the column is cut, where `natural` is held under it. */
+  readonly whole?: number | undefined;
 };
 
 export type FitPlan = {
@@ -67,7 +71,7 @@ export type FitPlan = {
 };
 
 export type FitOptions = {
-  /** Give extra width to the flexible columns, or when there is none, to the column that absorbs it (`absorber`). Default true: the table fills its container. */
+  /** Give the room that is left to the columns (`shareOut`). Default true: the table fills its container. */
   readonly stretch?: boolean | undefined;
 };
 
@@ -77,32 +81,97 @@ const PIN_RESERVE = 96;
 const PIN_SHARE = 0.5;
 /** The identity column pins only when it is within the first five columns. */
 const PIN_REACH = 4;
-/** The widest the identity column is stretched, in px. One whose names need more, or that the person made wider, has what it needs. */
-const ID_MOST = 640;
+/** The widest a column of words is stretched while another could be, in px. One whose text needs more, or that the person made wider, has what it needs. */
+const WORDS_MOST = 640;
 
 type FlexColumn = { readonly index: number; readonly input: FitInput };
 
-/**
- * The column that takes the room no flexible column is left to take, never the commands that end the row or a utility column: the last that the person can size and did not; else the last they sized; else, when every one is
- * locked, the last of those, so that the table still fills; else none.
- */
-function absorber(columns: readonly FitInput[]): FlexColumn | undefined {
-  let sized: FlexColumn | undefined;
-  let locked: FlexColumn | undefined;
-  for (let index = columns.length - 1; index >= 0; index -= 1) {
-    const input = columns[index];
-    if (input !== undefined && input.trailing !== true && input.utility !== true) {
-      if (input.locked === true) {
-        locked ??= { index, input };
-      } else if (input.user !== true) {
-        return { index, input };
-      } else {
-        sized ??= { index, input };
+/** Shares `room` out by weight, no column going over its `most`: what one leaves goes to the others. Answers what is left. */
+function pour(
+  real: number[],
+  takers: ReadonlyArray<{ readonly index: number; readonly weight: number; readonly most: number }>,
+  room: number,
+): number {
+  let left = room;
+  let open = takers.filter(({ index, most, weight }) => weight > 0 && (real[index] ?? 0) < most);
+  while (left > 0 && open.length > 0) {
+    const weights = open.reduce((total, { weight }) => total + weight, 0);
+    const share = left / weights;
+    const full = open.filter(
+      ({ index, weight, most }) => weight * share >= most - (real[index] ?? 0),
+    );
+    if (full.length === 0) {
+      for (const { index, weight } of open) {
+        real[index] = (real[index] ?? 0) + weight * share;
       }
+
+      return 0;
+    }
+
+    for (const { index, most } of full) {
+      left -= most - (real[index] ?? 0);
+      real[index] = most;
+    }
+
+    open = open.filter((taker) => !full.includes(taker));
+  }
+
+  return left;
+}
+
+/**
+ * Gives the columns the room that is left once each has what it asks for, all of it, so that the last one ends where the row does. Each step begins where the one before is full, so a pixel more of room moves no column by more
+ * than a pixel, and a column that takes a width of the person's where it stands moves none:
+ *
+ * 1. what is still cut, up to the whole of its longest text;
+ * 2. the name, up to `WORDS_MOST`, beside a column that draws (a time axis), which every pixel serves;
+ * 3. the other columns of words, up to the same;
+ * 4. all of these, evenly;
+ * 5. where there are no words but the name's, the name and the numbers, by their widths, which keeps a number near what it is of.
+ *
+ * The last column has words of its own at most: a wider one would end in nothing. Commands and the selection column take nothing, nor does a column that the person sized or cannot size, while there is another.
+ * Answers the columns that took room.
+ */
+function shareOut(
+  columns: readonly FitInput[],
+  real: number[],
+  room: number,
+): readonly FlexColumn[] {
+  const all = columns.map((input, index) => ({ index, input }));
+  const body = all.filter(({ input }) => input.trailing !== true && input.utility !== true);
+  const free = body.filter(({ input }) => input.user !== true && input.locked !== true);
+  const last = body.at(-1);
+  const inner = free.filter(({ index, input }) => index !== last?.index || input.kind !== 'fixed');
+  const wordy = inner.filter(({ input }) => input.kind !== 'fixed' || input.words === true);
+  const taker =
+    (most: (input: FitInput) => number) =>
+    ({ index, input }: FlexColumn) => ({ index, weight: input.natural, most: most(input) });
+  const limit = (input: FitInput) => (input.draws === true ? Infinity : WORDS_MOST);
+
+  const lacking = free
+    .filter(({ input }) => (input.whole ?? 0) > input.natural)
+    .map(({ index, input }) => ({
+      index,
+      weight: (input.whole ?? 0) - input.natural,
+      most: input.whole ?? 0,
+    }));
+  let left = pour(real, lacking, room);
+  const first = wordy.filter(({ input }) => input.kind === 'id' || input.draws === true);
+  left = pour(real, first.map(taker(limit)), left);
+  left = pour(real, wordy.map(taker(limit)), left);
+  const others = wordy.some(({ input }) => input.kind !== 'id');
+  const rest = others ? wordy.map(({ index }) => ({ index, weight: 1, most: Infinity })) : [];
+  left = pour(real, rest, left);
+  left = pour(real, inner.map(taker(() => Infinity)), left);
+  if (left > 0) {
+    // Nothing is left to share it but what the person sized or cannot size, or the last column.
+    const taken = free.at(-1) ?? body.findLast(({ input }) => input.locked !== true) ?? last;
+    if (taken !== undefined) {
+      real[taken.index] = (real[taken.index] ?? 0) + left;
     }
   }
 
-  return sized ?? locked;
+  return all.filter(({ index, input }) => (real[index] ?? 0) > input.natural);
 }
 
 export function planFit(
@@ -118,7 +187,8 @@ export function planFit(
   const flex: FlexColumn[] = [];
   let fixedTotal = 0;
   columns.forEach((input, index) => {
-    if (input.kind === 'fixed' || input.user === true) {
+    // A fixed column with words of its own gives up what they need over the width it declares, as a text column does.
+    if (input.user === true || (input.kind === 'fixed' && input.natural <= input.min)) {
       fixedTotal += input.natural;
     } else {
       flex.push({ index, input });
@@ -152,38 +222,14 @@ export function planFit(
   let sharing: readonly FlexColumn[] = flex;
 
   if (available >= naturalTotal) {
-    let extra = stretch ? available - naturalTotal : 0;
-    let takers = flex.filter(({ input }) => input.natural > 0);
-    const share = () => extra / takers.reduce((total, { input }) => total + input.natural, 0);
-    const held = takers.find(
-      ({ input }) => input.kind === 'id' && input.natural * (1 + share()) > ID_MOST,
-    );
-    if (held !== undefined) {
-      const width = Math.max(ID_MOST, held.input.natural);
-      extra -= width - held.input.natural;
-      real[held.index] = width;
-      takers = takers.filter((taker) => taker !== held);
-    }
-
-    if (takers.length > 0) {
-      const each = share();
-      for (const { index, input } of takers) {
-        real[index] = input.natural * (1 + each);
-      }
-
-      sharing = takers;
-    } else if (stretch) {
-      const taker = absorber(columns);
-      if (taker !== undefined) {
-        real[taker.index] = (real[taker.index] ?? 0) + extra;
-        sharing = [taker];
-      }
+    if (stretch) {
+      sharing = shareOut(columns, real, available - naturalTotal);
     }
   } else {
     let need = naturalTotal - available;
     // The text columns give up the deficit first, then the identity column.
     for (const group of [
-      flex.filter((column) => column.input.kind === 'flex'),
+      flex.filter((column) => column.input.kind !== 'id'),
       flex.filter((column) => column.input.kind === 'id'),
     ]) {
       const room = group.reduce((total, { input }) => total + input.natural - floorOf(input), 0);

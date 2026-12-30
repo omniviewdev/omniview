@@ -133,7 +133,10 @@ func (s *Stops) confirmation(target invocation.Target, record *hostactivity.Reco
 			c.Subject.Scope = append(c.Subject.Scope, access.SubjectScope{Dimension: part.Dimension, Value: agentout.Redact(part.Value)})
 		}
 	}
-	if target.Connection != "" {
+	if lender := record.Lender; lender != nil {
+		c.Connection = access.ConnectionRef{Plugin: lender.PluginID, Connection: lender.ConnectionID}
+		c.Subject.Meta = s.hub.namedConnection(lender.PluginID, lender.ConnectionID) // The window draws the id of a target's connection alone.
+	} else if target.Connection != "" {
 		c.Subject.Meta, c.ShowConnectionID = s.hub.connectionLabel(target.Provider, target.Connection)
 	}
 	return c

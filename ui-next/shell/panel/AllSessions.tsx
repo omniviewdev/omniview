@@ -4,14 +4,13 @@ import { HOST, type PanelState, type Session, type SessionId, type ToolId } from
 import type { TabContext } from '../core/tabs';
 import { connectionGroup } from '../core/tabs/context';
 import { normaliseIdentity } from '../core/tabs/subject';
-import { Plate } from '../Plate';
 import { StripList, StripRows, type StripRow } from '../StripList';
 import { closeSessions, focusAfterClose } from './afterClose';
 import { askBodyFocus } from './bodyFocus';
 import { usePanel } from './context';
 import { usePanelSelector, useSessionIds } from './hooks';
 import { SessionLead } from './SessionLead';
-import { useEnvironment } from './SessionPlace';
+import { ConnectionPlate, keyOf } from '../organization/environment';
 import { sessionName } from './words';
 
 /** What the sessions of no connection stand under. */
@@ -46,7 +45,7 @@ export default function AllSessions({ scroller, tool, label }: Props) {
 
 /** The word of the environment a connection is of. */
 function Environment({ context }: { readonly context: TabContext }) {
-  return <Plate environment={useEnvironment(context)} />;
+  return <ConnectionPlate of={keyOf(context)} />;
 }
 
 /** Every session in the strip's order, found by its title, its connection and its state, each by its whole name. */

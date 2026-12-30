@@ -156,6 +156,7 @@ export function Matches({
       </div>
       <div
         className={styles.matchesBody}
+        data-ov-scrolls="pane"
         data-ov-scroll-region=""
         role="region"
         aria-label="Matching resources"

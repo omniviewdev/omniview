@@ -1,5 +1,5 @@
 import type { IdentityRef } from '../../shared/identityRef';
-import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { use, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { focusSearch, requestFocus, tryFocus } from '../../shared/entry';
 import { restoreFocus } from '../../shared/restoreFocus';
@@ -7,6 +7,7 @@ import type { IconName } from '../Icon';
 import { tokenVar } from '../../theme/tokenVar';
 import { opener, tabStops, wrapTarget } from './focus';
 import { SheetFrame, type SheetSize } from './SheetFrame';
+import { SheetMark } from './SheetMark';
 import { NoPageLine } from '../PageHeader/line';
 import { fadeOut } from '../../shared/fadeOut';
 import styles from './Sheet.module.css';
@@ -82,6 +83,8 @@ export function Sheet({
   ...rest
 }: SheetProps) {
   const titleId = useId();
+  const markId = useId();
+  const mark = use(SheetMark);
   const dialog = useRef<HTMLDialogElement>(null);
   const step = rest['data-ov-form'];
   const provisionalClose = useRef(true);
@@ -202,7 +205,9 @@ export function Sheet({
       ref={dialog}
       className={styles.scrim}
       aria-labelledby={titleId}
-      aria-describedby={describedBy}
+      aria-describedby={
+        mark === undefined ? describedBy : [markId, describedBy].filter(Boolean).join(' ')
+      }
       data-ov-part="sheet"
       onBlurCapture={() => {
         provisionalClose.current = false;
@@ -245,6 +250,8 @@ export function Sheet({
         icon={icon}
         meta={meta}
         identity={identity}
+        markId={markId}
+        mark={mark}
         actions={actions}
         footer={footer}
         onClose={onClose}

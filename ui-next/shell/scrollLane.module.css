@@ -1,9 +1,0 @@
-@layer ov.shell {
-  /* A box that always scrolls, only to be measured. */
-  .box {
-    position: absolute;
-    inline-size: var(--ov-spacing-24);
-    overflow: scroll;
-    visibility: hidden;
-  }
-}

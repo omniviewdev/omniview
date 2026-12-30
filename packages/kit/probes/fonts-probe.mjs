@@ -33,8 +33,14 @@ const EXPECTED_WIDTH = [
 ];
 const WIDTH_TOLERANCE = 0.25;
 
-// The faces the frame page draws with: Inter 400 for text, 600 for titles. The mono face is declared and not used by the frame.
-const USED = ['Int UI Inter 400', 'Int UI Inter 600'];
+// The faces of ours the page draws with. A Mac draws the system's own, and its own engine the system's mono face too.
+const MAC = process.platform === 'darwin';
+const usedBy = (engineName) =>
+  !MAC
+    ? ['Int UI Inter 400', 'Int UI Inter 600']
+    : engineName === 'webkit'
+      ? []
+      : ['Int UI Mono 400'];
 
 const failures = [];
 const report = { delivery: {}, metrics: {}, features: {}, shift: {}, slowFetch: {}, variants: {} };
@@ -213,7 +219,7 @@ async function main() {
           responses,
         };
         report.delivery[where] = delivery;
-        for (const used of USED) {
+        for (const used of usedBy(engineName)) {
           if (!faces.includes(`${used} loaded`))
             fail(where, `${used} did not reach the state loaded: ${faces.join(', ')}`);
         }

@@ -67,6 +67,39 @@ type ConnectionTile struct {
 	Tone string `json:"tone,omitempty"`
 }
 
+// ConnectionEnvironment is the word of a connection for its environment, as every window says it beside its name. The host's window sets it
+// as it shows a question, as it does the [ConnectionTile], and no caller says it. None: nobody said a word of the connection.
+type ConnectionEnvironment struct {
+	Word string `json:"word"`
+	// Production says whether the word counts as production, and is absent where nobody said so.
+	Production *bool `json:"production,omitempty"`
+	// Doubt says why the word may not hold now: "replaced", "unconfirmed" or "unread".
+	Doubt string `json:"doubt,omitempty"`
+}
+
+// Said is the environment in words, for the system's own dialog, and empty where the word is certainly harmless: the rule and the words of
+// every window (ui-next/shell/doubt.ts).
+func (e *ConnectionEnvironment) Said() string {
+	switch {
+	case e == nil || e.Doubt == "" && e.Production != nil && !*e.Production:
+		return ""
+	case e.Doubt == "":
+		return e.Word
+	case e.Word == NotKnownHere:
+		return e.Word
+	case e.Doubt == DoubtUnread:
+		return e.Word + "? Cannot be read now"
+	}
+	return e.Word + "? May be another system now"
+}
+
+const (
+	// NotKnownHere is the word where nobody can read whether there is one, or that has none here.
+	NotKnownHere = "Not known here"
+	// DoubtUnread says of a word that it cannot be read now.
+	DoubtUnread = "unread"
+)
+
 // FactValue is one value of a [Fact].
 type FactValue struct {
 	Text string `json:"text"`
@@ -78,9 +111,10 @@ type FactValue struct {
 	Warn string `json:"warn,omitempty"`
 	// Address is an address, which is shown whole.
 	Address bool `json:"address,omitempty"`
-	// Connection is the connection that Text names, and Tile its tile.
-	Connection ConnectionRef   `json:"-"`
-	Tile       *ConnectionTile `json:"tile,omitempty"`
+	// Connection is the connection that Text names, Tile its tile and Environment the word of its environment.
+	Connection  ConnectionRef          `json:"-"`
+	Tile        *ConnectionTile        `json:"tile,omitempty"`
+	Environment *ConnectionEnvironment `json:"environment,omitempty"`
 }
 
 // TypeTarget names the resource type of an action on a type, for display. IDDimension is the dimension of its scope that selects objects by their id, if one does.
@@ -302,9 +336,11 @@ type Confirmation struct {
 	PluginName     string `json:"pluginName"`
 	ConnectionID   string `json:"connectionID"`
 	ConnectionName string `json:"connectionName"`
-	// Connection is the connection of the question where it is not ConnectionID of the plugin, or of the owner of a borrowed one. ConnectionTile is its tile.
-	Connection     ConnectionRef   `json:"-"`
-	ConnectionTile *ConnectionTile `json:"connectionTile,omitempty"`
+	// Connection is the connection of the question where it is not ConnectionID of the plugin, or of the owner of a borrowed one. ConnectionTile is its tile,
+	// and ConnectionEnvironment the word of its environment.
+	Connection            ConnectionRef          `json:"-"`
+	ConnectionTile        *ConnectionTile        `json:"connectionTile,omitempty"`
+	ConnectionEnvironment *ConnectionEnvironment `json:"connectionEnvironment,omitempty"`
 	// TitleParts is the title in its parts, where it has a value. Title is the same as one text, with long values cut.
 	TitleParts []TitlePart `json:"titleParts,omitempty"`
 	// TypeTarget is set where the target is a type and no object of it.
@@ -383,9 +419,10 @@ type EndedOperation struct {
 	// Plugin is what the host's records call the plugin that runs it, and Where the connection.
 	Plugin string `json:"plugin"`
 	Where  string `json:"where,omitempty"`
-	// Connection is the connection that Where names, and Tile its tile.
-	Connection ConnectionRef   `json:"-"`
-	Tile       *ConnectionTile `json:"tile,omitempty"`
+	// Connection is the connection that Where names, Tile its tile and Environment the word of its environment.
+	Connection  ConnectionRef          `json:"-"`
+	Tile        *ConnectionTile        `json:"tile,omitempty"`
+	Environment *ConnectionEnvironment `json:"environment,omitempty"`
 }
 
 // EndChange is what is new for the open window of a question about an end: the operations and the title that counts them, and with Raise a

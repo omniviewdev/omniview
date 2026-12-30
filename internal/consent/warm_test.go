@@ -40,6 +40,8 @@ type servedFrame struct {
 	Request   string            `json:"request"`
 	Challenge string            `json:"challenge"`
 	Anchor    *application.Rect `json:"anchor"`
+	// Said is what the child can say under the title.
+	Said string `json:"said"`
 }
 
 func runFakeChild(rest string) int {
@@ -67,6 +69,7 @@ func runFakeChild(rest string) int {
 	}
 	served, marshalErr := json.Marshal(servedFrame{
 		Profile: profile, Request: frame.Request.ID, Challenge: frame.Challenge, Anchor: frame.Anchor,
+		Said: systemWords(&frame.Request),
 	})
 	if marshalErr != nil || os.WriteFile(name+".served", served, 0o600) != nil {
 		return exitFailure
@@ -349,6 +352,23 @@ func TestHostFrameReachesTheChildOnlyWhenThereIsOne(t *testing.T) {
 	require.Nil(t, byRequest["unanchored"].Anchor)
 }
 
+func TestTheWindowIsSentTheEnvironmentOfItsConnection(t *testing.T) {
+	p, dir := fakePresenter(t, "serve", nil)
+	p.connections = Connections{Tile: nil, Environment: func(connection access.ConnectionRef) *access.ConnectionEnvironment {
+		return &access.ConnectionEnvironment{Word: connection.Connection, Production: nil, Doubt: ""}
+	}}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	allowed, err := p.Approve(ctx, access.Confirmation{ID: "one", Kind: "window", PluginID: "p", ConnectionID: "Production"})
+	require.NoError(t, err)
+	require.True(t, allowed)
+	asked := served(t, dir)
+	require.Len(t, asked, 1)
+	for _, frame := range asked {
+		require.Equal(t, "Production", frame.Said)
+	}
+}
+
 func TestEachPromptGetsItsOwnChallenge(t *testing.T) {
 	p, dir := fakePresenter(t, "serve", nil)
 	_, err := askFor(t, p, "one")
@@ -421,12 +441,18 @@ func askEnd(t *testing.T, web, system string, stopping bool, changes chan access
 	if system != "" {
 		p.system = fakeChildArgument + system + ":" + systemDir
 	}
+	p.connections = Connections{Tile: nil, Environment: func(connection access.ConnectionRef) *access.ConnectionEnvironment {
+		return &access.ConnectionEnvironment{Word: connection.Connection, Production: nil, Doubt: ""}
+	}}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	begun := time.Now()
-	allowed, err := p.ApproveEnd(ctx, access.Confirmation{ID: "end", Kind: "window", Title: "one", Stopping: stopping}, changes)
+	allowed, err := p.ApproveEnd(ctx, access.Confirmation{ID: "end", Kind: "window", Title: "one", Stopping: stopping, PluginID: "p", ConnectionID: "Production"}, changes)
 	require.Less(t, time.Since(begun), 30*time.Second)
 	require.Len(t, served(t, dir), 1)
+	for _, frame := range served(t, dir) {
+		require.Equal(t, "Production", frame.Said)
+	}
 	return allowed, served(t, systemDir), err
 }
 
@@ -437,6 +463,9 @@ func TestAnEndIsAskedInTheSystemsDialogWhereTheWindowShowsNothing(t *testing.T) 
 			require.NoError(t, err)
 			require.True(t, allowed)
 			require.Len(t, asked, 1)
+			for _, frame := range asked {
+				require.Equal(t, "Production", frame.Said, "as the window says it")
+			}
 
 			allowed, _, err = askEnd(t, web, "die", false, nil)
 			require.Error(t, err, "nobody could be asked, which is no answer")

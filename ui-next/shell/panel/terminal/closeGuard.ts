@@ -1,4 +1,5 @@
 import type { CloseResult, PanelStore, SessionId } from '../../core/panel';
+import type { ConnectionKey } from '../../organization/environment';
 import type { CloseQuestion } from './state';
 import { addListener, tellAll } from '../../../listen';
 
@@ -22,6 +23,8 @@ import { addListener, tellAll } from '../../../listen';
 export type ClosePrompt = {
   readonly session: SessionId;
   readonly name: string;
+  /** Whose connection it runs on: `undefined` for a shell of this computer. */
+  readonly of: ConnectionKey | undefined;
   readonly question: CloseQuestion;
 };
 
@@ -49,6 +52,7 @@ export type CloseGuardOptions = {
   ) => CloseQuestion | undefined | Promise<CloseQuestion | undefined>;
   /** What the session is called, as its tab says. */
   readonly nameOf: (session: SessionId) => string;
+  readonly whereOf: (session: SessionId) => ConnectionKey | undefined;
   /**
    * Whether the focus still belongs to the session being closed (its own tab, or its body while it is on screen: the focus belongs to a session, and is not just somewhere in the panel): asked when a close that has to wait for
    * the producer is pressed, and again right before the close the guard makes itself, and told back with the outcome.
@@ -81,6 +85,7 @@ export function createCloseGuard(options: CloseGuardOptions): CloseGuard {
         return {
           session: entry.session,
           name: options.nameOf(entry.session),
+          of: options.whereOf(entry.session),
           question: entry.question,
         };
       }
@@ -96,7 +101,7 @@ export function createCloseGuard(options: CloseGuardOptions): CloseGuard {
   /** A question for the person: on screen at once when none is, otherwise it waits its turn. The same session asked again is the same question: what is on screen, or waits, stands. */
   const ask = (id: SessionId, question: CloseQuestion) => {
     if (prompt === null) {
-      set({ session: id, name: options.nameOf(id), question });
+      set({ session: id, name: options.nameOf(id), of: options.whereOf(id), question });
     } else if (!questioned(id)) {
       waiting.push({ session: id, question });
     }

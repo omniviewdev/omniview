@@ -1,4 +1,5 @@
-import { isIconName } from '@omniviewdev/kit';
+import { SheetMarkProvider, isIconName } from '@omniviewdev/kit';
+import { ConnectionInWords, keyOf } from '../organization/environment';
 import { useEffect, useRef } from 'react';
 import { serveBodyFocus } from './bodyFocus';
 import type { SessionId } from '../core/panel';
@@ -93,7 +94,10 @@ function BodySlot({ id, prefix }: SlotProps) {
             : { index: Number(seat.split('/')[0]) - 1, count: Number(seat.split('/')[1]), active }
         }
       >
-        {renderBody(session, shown)}
+        {/* A dialog that a plugin draws over its session says the environment as one over its page does. */}
+        <SheetMarkProvider mark={<ConnectionInWords of={keyOf(session.context)} />}>
+          {renderBody(session, shown)}
+        </SheetMarkProvider>
       </PaneSeatProvider>
     </div>
   );

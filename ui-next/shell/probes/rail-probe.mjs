@@ -6,7 +6,8 @@
 // What the owner changed (WS2, "Rail ordering and interaction"), and this probe holds to the new numbers and not the mock's:
 //   geometry   an entry is the whole cell: as wide as the track (40 px, the mock's 37 x 40 target with a 30 x 30 face inset 5 px before and 2 px after is gone) and 40 px high, so the cells touch and the
 //              target and the paint are one box; the glyph is 24 px (the mock's 20) and sits in the middle of the cell, with the same room on both sides.
-//   selection  the open entry keeps its normal colours and a persistent accent bar; other entries use the neutral hover fill.
+//   selection  the open entry keeps its ink and has the fill of what is chosen (`--ov-chosen-fill`) and no bar, whatever the pointer or the focus does; another entry has the hover fill (`--ov-hover`) under the pointer. Both as they are at the entry: the look says
+//              what is chosen by a fill, in the rail as in a list.
 //   focus      the ring is the theme's (`--ov-focus-ring`), drawn inside the cell (3 px, offset -3 px).
 //
 //   node ui-next/shell/probes/rail-probe.mjs        builds the fixture into a temp dir, serves it, probes it
@@ -24,7 +25,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ENGINES, normalizeFont } from '../../../packages/kit/probes/probe-lib.mjs';
+import { ENGINES, launch, normalizeFont } from '../../../packages/kit/probes/probe-lib.mjs';
 import { NATIVE_VIEWPORTS, buildFixtures, open, serveFixtures, sleep } from './harness.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -169,6 +170,14 @@ async function geometry(browser, engine, viewportName, viewport, origin) {
 const PAINT = (el) => {
   const cs = getComputedStyle(el);
   const bar = getComputedStyle(el, '::before');
+  // A token has the value it has where the entry stands.
+  const at = (fill) => {
+    const sample = el.appendChild(document.createElement('i'));
+    sample.style.backgroundColor = fill;
+    const { backgroundColor } = getComputedStyle(sample);
+    sample.remove();
+    return backgroundColor;
+  };
   return {
     matches: {
       hover: el.matches(':hover'),
@@ -176,6 +185,7 @@ const PAINT = (el) => {
       focusVisible: el.matches(':focus-visible'),
     },
     color: cs.color,
+    rules: { chosen: at('var(--ov-chosen-fill)'), hover: at('var(--ov-hover)') },
     bar: bar.content === 'none' ? null : [bar.backgroundColor, bar.width, bar.height, bar.left],
     face: {
       backgroundColor: cs.backgroundColor,
@@ -242,7 +252,6 @@ async function states(browser, engine, viewportName, viewport, origin) {
   report.states[`${engine} ${viewportName}`] = mine;
 
   const mock = reference.states[engine][viewportName];
-  const bar = [mock.openFocus.open.face.backgroundColor, '2px', `${CELL}px`, '0px'];
   const ring = (state) => state === 'focus' || state === 'openFocus';
   for (const state of STATES) {
     for (const part of ['open', 'other']) {
@@ -258,12 +267,17 @@ async function states(browser, engine, viewportName, viewport, origin) {
           );
       }
       if (got.color !== wanted.color) fail(where, `colour ${got.color}, wanted ${wanted.color}`);
-      if (got.face.backgroundColor !== wanted.face.backgroundColor)
-        fail(where, `fill ${got.face.backgroundColor}, wanted ${wanted.face.backgroundColor}`);
+      const fill =
+        part === 'open'
+          ? got.rules.chosen
+          : got.matches.hover
+            ? got.rules.hover
+            : wanted.face.backgroundColor;
+      if (got.face.backgroundColor !== fill)
+        fail(where, `fill ${got.face.backgroundColor}, wanted ${fill}`);
       if (got.face.borderRadius !== wanted.face.borderRadius)
         fail(where, `radius ${got.face.borderRadius}, the mock's is ${wanted.face.borderRadius}`);
-      if (JSON.stringify(got.bar) !== JSON.stringify(part === 'open' ? bar : null))
-        fail(where, `unexpected selection bar ${JSON.stringify(got.bar)}`);
+      if (got.bar !== null) fail(where, `unexpected selection bar ${JSON.stringify(got.bar)}`);
       const drawn = ring(state) && (part === 'open' ? state === 'openFocus' : state === 'focus');
       if (!drawn) {
         if (got.face.outline.style !== 'none')
@@ -294,9 +308,7 @@ async function states(browser, engine, viewportName, viewport, origin) {
 // ---------------------------------------------------------------------------------------------------------------------------
 const production = await serveFixtures(buildFixtures('production'));
 for (const engineName of engineNames) {
-  const browser = await (engineName === 'chromium'
-    ? ENGINES.chromium.launch({ args: ['--font-render-hinting=none'] })
-    : ENGINES[engineName].launch());
+  const browser = await launch(engineName);
   for (const viewportName of viewportNames) {
     const viewport = NATIVE_VIEWPORTS[viewportName];
     await geometry(browser, engineName, viewportName, viewport, production.origin);
@@ -311,7 +323,7 @@ report.notes.push(
   'The mock opens a rail tip to the right of its tool; the kit tooltip host opens below its trigger (no side option on `tip`): not compared.',
 );
 report.notes.push(
-  'Geometry and selection differ from the mock on purpose (WS2): the whole cell is the target and the paint, the glyph is 24 px, and the open entry keeps the accent whatever has the focus.',
+  'Geometry and selection differ from the mock on purpose (WS2): the whole cell is the target and the paint, the glyph is 24 px, and the open entry keeps the fill of what is chosen whatever has the focus.',
 );
 if (process.env.REPORT) writeFileSync(process.env.REPORT, `${JSON.stringify(report, null, 2)}\n`);
 console.log(

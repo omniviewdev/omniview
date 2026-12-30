@@ -1,3 +1,4 @@
+import type { ConnectionKey } from '../../organization/environment';
 import { oneLineOf, previewOf, type PastePreview } from './pastePolicy';
 import { addListener, tellPresent } from '../../../listen';
 
@@ -13,6 +14,8 @@ export type PasteRequest = {
   readonly text: string;
   /** What the terminal is called, as its tab says. */
   readonly name: string;
+  /** Whose connection it runs on: `undefined` for a shell of this computer. */
+  readonly of: ConnectionKey | undefined;
   /** Sends a text through the terminal's paste path: what the person chose (the text, or one line of it). */
   readonly send: (text: string) => void;
   /** Whose question this is, for `drop`: the terminal that asked. */
@@ -20,7 +23,11 @@ export type PasteRequest = {
 };
 
 /** What the dialog draws: whose paste, and what of it. */
-export type PastePrompt = { readonly name: string; readonly preview: PastePreview };
+export type PastePrompt = {
+  readonly name: string;
+  readonly of: ConnectionKey | undefined;
+  readonly preview: PastePreview;
+};
 
 export type PasteGuard = {
   /** A paste waits for the person's answer. */
@@ -53,7 +60,10 @@ export function createPasteGuard(): PasteGuard {
     current =
       request === undefined
         ? undefined
-        : { request, prompt: { name: request.name, preview: previewOf(request.text) } };
+        : {
+            request,
+            prompt: { name: request.name, of: request.of, preview: previewOf(request.text) },
+          };
   };
 
   /** Answers the question on screen: it is gone before the text is sent, so that what the send does cannot find it still asked. */

@@ -159,12 +159,16 @@ type sourceSession struct {
 	searchResnapshot bool
 	// ticket is what the host answered of the owners of the session, for the critical section that took the lock with lockAdmitted (source_readers.go).
 	ticket readerTicket
-	// The coordinator lock guards run refresh scheduling, including while a
+	// What the session is owed after runs (source_run_refresh.go). The coordinator lock guards it, including while a
 	// worker is blocked on this session's lock or on reader admission.
-	runRefreshedAt time.Time
-	runTimer       *sourceRunTimer
-	runKeys        map[string]struct{}
-	runQueued      bool
+	runOwedFrom time.Time       // A read is owed that begins no earlier than this; zero where none is.
+	runOwedNext time.Time       // The same for the read after that one, the second of a batch.
+	runReadAt   time.Time       // When a read was last begun for what is owed.
+	runRetry    bool            // The read of a change is made once more if it fails.
+	runTimer    *sourceRunTimer // Until the read that is owed may be made.
+	runBatches  map[string]int  // How many objects that the session reads each batch that goes on has written.
+	runQueued   bool
+	runWoken    bool // Queued again while a worker had it.
 	// stagedOrder is the order in which the rows of the first snapshot arrived, for the views that are told them while it is read (source_loading_rows.go).
 	stagedOrder []*sourceMemberHeader
 }
@@ -280,6 +284,7 @@ func (s *sourceSession) publishStatusLocked(state string, err error) {
 	}
 	s.emitStateLocked()
 	s.notifyReadLocked()
+	s.tellRunsLocked(state, accessLost)
 	if state == sourceStateFailed && s.idle.Load() != 0 {
 		go s.coordinator.settleIdle(s, true)
 	}
@@ -327,6 +332,14 @@ func (s *sourceSession) startLocked() {
 		s.stream = nil
 	}
 	s.openAttemptLocked(nil)
+	s.tellReadBegunLocked()
+}
+
+// tellReadBegunLocked is runReadBegunLocked for a caller that holds the session's lock alone.
+func (s *sourceSession) tellReadBegunLocked() {
+	s.coordinator.mu.Lock()
+	defer s.coordinator.mu.Unlock()
+	s.runReadBegunLocked(s.opened)
 }
 
 func (s *sourceSession) retireAttemptLocked() {
@@ -951,6 +964,7 @@ func (s *sourceSession) readBoundLocked(ctx context.Context) error {
 	if err = s.refreshLocked(ctx, nil); err != nil {
 		return err
 	}
+	s.tellReadBegunLocked()
 	return ctx.Err()
 }
 
@@ -998,7 +1012,6 @@ func (s *sourceSession) refreshLocked(ctx context.Context, refresh *sourceSearch
 
 // Caller holds both coordinator and session locks.
 func (s *sourceSession) rebindLocked(target resourcev2.ReadTarget, opener resourcev2.SourceStreamOpener, generation *pluginState, ctx context.Context, cancel context.CancelFunc, mode string) {
-	s.cancelRunRefreshLocked()
 	s.cancel()
 	s.retrying = false
 	s.retireAttemptLocked()
@@ -1025,6 +1038,7 @@ func (s *sourceSession) rebindLocked(target resourcev2.ReadTarget, opener resour
 		}
 	}
 	s.openAttemptLocked(nil)
+	s.runReadBegunLocked(s.opened)
 }
 
 // Caller holds both coordinator and session locks.

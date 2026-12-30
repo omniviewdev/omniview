@@ -364,6 +364,7 @@
   .tooltip {
     display: grid;
     gap: var(--ov-spacing-4);
+    border-color: var(--ov-bg-feedback);
     box-shadow: var(--ov-shadow-tooltip);
   }
 

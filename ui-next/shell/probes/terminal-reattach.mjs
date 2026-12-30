@@ -1166,6 +1166,10 @@ export function createReattachSections({ check, note, report, runAxe }) {
       const mark = host.log.detaches.length;
       const closedMark = host.log.closed.length;
       await reload(page, w, { attaches: 2 });
+      await until(
+        () => host.log.detaches.length,
+        (count) => count >= mark + 2,
+      );
       const sent = host.log.detaches.slice(mark).filter((entry) => owners.includes(entry.stream));
       const each = ids.map((id) => sent.filter((entry) => entry.id === id).length);
       check(

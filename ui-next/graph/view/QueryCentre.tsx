@@ -3,7 +3,6 @@ import {
   Button,
   Chip,
   CodeEditor,
-  ConfirmDialog,
   Disclosure,
   EmptyState,
   IconButton,
@@ -54,6 +53,7 @@ import { Marks } from './Marks';
 import styles from './Page.module.css';
 import { useResultLayout, type ResultLayout } from './Results';
 import { Screen } from './States';
+import { Question } from '../../shell/Question';
 
 // The Query view: a statement over what the history recorded, run on the person's word, and what came of it. The toolbar runs (and cancels while it runs) and says which time the statement reads as of; the editor takes the text (a refusal marks where the text is
 // wrong); the result is the answer's table, or the state that is not one (running, cancelled, denied, failed, refused, an answer this version cannot read, no history for the time, no rows), each a glyph and a title. Under the result is the footer of a grid: the count with what
@@ -133,7 +133,8 @@ function RecentMenu({ model, state }: Pick<PanelProps, 'model' | 'state'>) {
         {...menuTrigger(menu)}
       />
       {pending === undefined ? null : (
-        <ConfirmDialog
+        <Question
+          of="query text"
           title={STATEMENT.replace.title}
           icon="code"
           message={STATEMENT.replace.message}

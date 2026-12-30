@@ -12,7 +12,6 @@
     padding: var(--ov-spacing-8) var(--ov-spacing-4);
     overflow-x: auto;
     overscroll-behavior-inline: contain;
-    scrollbar-width: thin;
     scroll-padding-inline: var(--ov-spacing-16);
     background-color: var(--ov-fill);
     background-image: radial-gradient(var(--ov-border-popup) 0.8px, transparent 0.9px);

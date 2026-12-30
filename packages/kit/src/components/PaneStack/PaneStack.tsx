@@ -177,6 +177,7 @@ export function PaneStack({ panes, onChange, onMove, ...rest }: PaneStackProps) 
       ref={sortable}
       className={styles.root}
       data-ov-part="pane-stack"
+      data-ov-scrolls="rows"
     >
       {panes.map((pane, at) => {
         const open = !pane.collapsed;

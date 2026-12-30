@@ -9,7 +9,7 @@ const { default: stylelint } = await import(
 );
 const { default: shipped } = await import(pathToFileURL(join(kit, 'stylelint.config.mjs')).href);
 
-const RULES = ['ov/scroll-region-no-ring', 'ov/page-layout', 'ov/focus-ring'];
+const RULES = ['ov/scroll-region-no-ring', 'ov/page-layout', 'ov/focus-ring', 'ov/scroll-lane'];
 
 // Lint with the shipped config; `off` names a layout rule to switch off (the control: the same fault then passes).
 async function lint(code, file, off) {
@@ -63,6 +63,24 @@ const cases = [
     KIT,
     '.pre { overflow: auto; padding: var(--ov-spacing-8); }\n.root :is(a, .pre):focus-visible { outline: 2px solid var(--ov-focus-ring); }',
     ['ov/scroll-region-no-ring:2'],
+  ],
+  [
+    'a gutter for a scrollbar of its own on a page',
+    PAGE,
+    '.body { overflow: auto; scrollbar-gutter: stable; }',
+    ['ov/scroll-lane:1'],
+  ],
+  [
+    'a scrollbar that always stands on a page',
+    PAGE,
+    '.body { overflow-y: scroll; }',
+    ['ov/scroll-lane:1'],
+  ],
+  [
+    'an inset less the lane in a part that owns no edge',
+    KIT,
+    '.body { padding-inline-end: var(--ov-view-inset-end); }',
+    ['ov/scroll-lane:1'],
   ],
   [
     'a negative margin on a page',

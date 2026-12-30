@@ -28,7 +28,6 @@ import { Rail } from './Rail';
 import type { ShellRegistration } from './registration';
 import { ScopeLane } from './ScopeLane';
 import { SettingsProvider } from './settings/context';
-import { systemLane } from './scrollLane';
 import type { SettingsControl } from './settings/host';
 import { Settings } from './settings/Settings';
 import styles from './Shell.module.css';
@@ -254,8 +253,6 @@ export function Shell({
         data-ov-area="window"
         data-shell-part="window"
         data-rows={NEW_FRAME && placed ? '' : undefined}
-        // What a scroll bar of the system takes in the sidebar, for it and for the cell over it.
-        style={{ '--_bar-lane': `${String(systemLane())}px` }}
       >
         {NEW_FRAME && placed ? (
           <FrameTop

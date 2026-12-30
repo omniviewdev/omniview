@@ -38,7 +38,12 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ENGINES, channels, normalizeFont } from '../../../packages/kit/probes/probe-lib.mjs';
+import {
+  ENGINES,
+  channels,
+  launch,
+  normalizeFont,
+} from '../../../packages/kit/probes/probe-lib.mjs';
 import {
   AXE,
   NATIVE_VIEWPORTS,
@@ -1720,9 +1725,7 @@ const development = await serveFixtures(buildFixtures('development'));
 const axe = readFileSync(AXE, 'utf8');
 
 for (const engineName of engineNames) {
-  const browser = await (engineName === 'chromium'
-    ? ENGINES.chromium.launch({ args: ['--font-render-hinting=none'] })
-    : ENGINES[engineName].launch());
+  const browser = await launch(engineName);
   for (const viewportName of viewportNames) {
     const viewport = NATIVE_VIEWPORTS[viewportName];
     if (CONTROL !== '') {

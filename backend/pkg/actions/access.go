@@ -281,9 +281,7 @@ func (h *Hub) askProvider(ctx context.Context, pluginID string, source Source, s
 		call = catalogContext(call, request.Route, stamp.Revision)
 	}
 	// A window that retires ends the call and gives its slot back, though the caller's own context may live on.
-	if caller, known := invocation.FromContext(ctx); known {
-		defer context.AfterFunc(caller.Principal().WindowLifetime(), cancel)()
-	}
+	defer context.AfterFunc(invocation.WindowLifetime(ctx), cancel)()
 	replies := make(chan providerReply, 1)
 	h.providerCalls.Add(1)
 	go func() {
@@ -314,7 +312,7 @@ func (h *Hub) lateAccess(ctx context.Context, pluginID string, request resourcev
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if caller, known := invocation.FromContext(ctx); known && caller.Principal().WindowLifetime().Err() != nil {
+	if invocation.WindowLifetime(ctx).Err() != nil {
 		return nil, context.Canceled
 	}
 	h.host.Log(ctx, logging.LevelWarn, "Provider access answer timed out; action access unknown", logging.String("pluginID", pluginID))
@@ -499,9 +497,7 @@ func (h *Hub) deniedChildren(ctx context.Context, pluginID string, requests []re
 	defer cancel()
 	stop := watchCancellation(h.consentLifetime, cancel)
 	defer stop()
-	if caller, known := invocation.FromContext(ctx); known {
-		defer context.AfterFunc(caller.Principal().WindowLifetime(), cancel)()
-	}
+	defer context.AfterFunc(invocation.WindowLifetime(ctx), cancel)()
 	first := TargetOfRequest(pluginID, requests[0]).accessRequestFor([]string{d.ID})
 	// Under the source the batch was admitted under, and no other: the children were pinned to this stamp.
 	session, err := h.openAccessWithin(pass, pluginID, first, &pin.key.stamp)

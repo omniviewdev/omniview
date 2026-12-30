@@ -149,6 +149,7 @@ export function DocumentLayout({ label, outline, facts, children, ...rest }: Doc
         aria-label={label}
         tabIndex={0}
         data-ov-scroll-region=""
+        data-ov-scrolls="body"
       >
         {isWide ? null : cards}
         {children}

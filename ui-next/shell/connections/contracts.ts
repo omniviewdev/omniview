@@ -7,6 +7,7 @@ import type { TabsStore, TabId } from '..';
 import type { PluginSource } from '../../plugins/loader/pluginSource';
 import type { PanelStore } from '../core/panel';
 import type { IconName, ButtonTone, ConfirmSubject } from '@omniviewdev/kit';
+import type { NamedKey } from '../organization/environment';
 import type {
   OrganizationStore,
   EnvironmentSource,
@@ -156,6 +157,8 @@ export type Question = {
   readonly icon: IconName;
   readonly tone: ButtonTone;
   readonly subject: ConfirmSubject;
+  /** The connection that it is about, whose environment the dialog says. */
+  readonly of: NamedKey;
   readonly message: string;
   /** How many of the tabs it reaches hold unsaved changes: drawn as a mark under the message. */
   readonly unsaved?: number | undefined;
@@ -315,6 +318,8 @@ export type HostConnections = {
   readonly environments?: EnvironmentSource | undefined;
   /** Takes a connection that is not listed off Home, and tells the person, who can undo it. */
   readonly removeFromHome?: ((plugin: string, key: string, name: string) => void) | undefined;
+  /** Asks the person, and then disconnects the connection. Absent: nothing here can. */
+  readonly disconnect?: ((plugin: string, key: string) => void) | undefined;
   /** What the person says of each connection, and where it is edited. Absent: nothing can be said. */
   readonly cards?: Cards | undefined;
   /** What the person does to the folders of the host. Absent: nothing can be done. */

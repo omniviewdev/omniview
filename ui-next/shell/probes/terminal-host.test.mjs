@@ -567,6 +567,17 @@ test(
     await second.until('closed', () => second.closed);
     assert.equal(host.state('t').holder, null);
     assert.equal(host.log.detaches.length, 1);
+    // The farewell of a stream that is over is known, and takes nothing from the stream that holds the terminal now.
+    const third = pageOf(host, cap);
+    await third.until('ready', () => third.ready !== undefined);
+    first.stream.close();
+    first.stream.send(pageFrames.detach());
+    assert.deepEqual(
+      host.log.detaches.map((entry) => entry.late ?? false),
+      [false, true],
+    );
+    assert.equal(host.state('t').holder, third.stream.id);
+    third.stream.close();
     const listed = await host.call('ListChannelTerminals', [[cap]]);
     assert.equal(listed[0].attached, false);
     assert.ok(listed[0].lease_expires_unix_ms > 0, 'a detached terminal says when it ends');

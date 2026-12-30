@@ -209,11 +209,9 @@
     grid-area: 3 / 1 / 4 / -1;
     box-sizing: border-box;
     min-block-size: 0;
-    padding: var(--ov-spacing-4) var(--ov-spacing-8) var(--ov-spacing-8);
-    overflow-x: hidden;
-    overflow-y: auto;
-    /* The room of the scrollbar is kept, so that no row changes width when it comes. */
-    scrollbar-gutter: stable;
+    /* The inset of the kinds above it, the lane of the scrollbar within the right one: no row changes width when the bar comes. */
+    padding: var(--ov-spacing-4) var(--ov-view-inset-end) var(--ov-spacing-8) var(--ov-view-inset);
+    overflow: hidden scroll;
     overscroll-behavior: contain;
     border-block-start: 1px solid var(--ov-border-subtle);
   }

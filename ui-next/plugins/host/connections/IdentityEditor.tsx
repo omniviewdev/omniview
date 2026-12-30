@@ -8,13 +8,13 @@ import {
   Icon,
   Pending,
   SegmentedControl,
-  Sheet,
   SwatchPicker,
   TextInput,
   useTheme,
   type IconName,
   type IdentityRef,
 } from '@omniviewdev/kit';
+import { ConnectionSheet } from '../../../shell/organization/environment';
 import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CENTRED, cropped, isBlank, type Crop } from './crop';
@@ -356,7 +356,8 @@ export function IdentityEditor({ connection, looks, onSaved, onClose }: Identity
   }
 
   return (
-    <Sheet
+    <ConnectionSheet
+      of={connection}
       title="Edit identity"
       icon="pencil"
       meta={connection.name}
@@ -377,7 +378,7 @@ export function IdentityEditor({ connection, looks, onSaved, onClose }: Identity
           </p>
         )}
       </div>
-    </Sheet>
+    </ConnectionSheet>
   );
 }
 
@@ -680,7 +681,8 @@ function Form({
   );
   const shownName = asked === '' ? source : asked;
   return (
-    <Sheet
+    <ConnectionSheet
+      of={subject}
       title="Edit identity"
       data-ov-form="identity"
       icon="pencil"
@@ -876,6 +878,6 @@ function Form({
           </div>
         </div>
       </div>
-    </Sheet>
+    </ConnectionSheet>
   );
 }

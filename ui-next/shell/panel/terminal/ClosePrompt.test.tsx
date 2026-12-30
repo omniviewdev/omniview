@@ -42,6 +42,7 @@ function mount(): Rig {
   const guard = createCloseGuard({
     questionOf: (id) =>
       id === ids[0] || id === ids[1] ? closeQuestionOf({ state: 'running' }) : undefined,
+    whereOf: () => undefined,
     nameOf: (id) => store.getSnapshot().sessions[id]?.title ?? '',
     closedLater: (result) => {
       if (result.status === 'done') {
@@ -97,7 +98,7 @@ describe('the dialog of the close question', () => {
     const dialog = screen.getByRole('alertdialog', { name: 'Terminate session?' });
     expect(dialog).toHaveAttribute('open');
     expect(dialog).toHaveAccessibleDescription(
-      'This ends the terminal session. Programs it left running in the background may keep running.',
+      'one This ends the terminal session. Programs it left running in the background may keep running.',
     );
     expect(screen.getByText('one')).toBeInTheDocument();
     // Nothing was closed yet.

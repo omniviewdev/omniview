@@ -2,12 +2,15 @@ import path from 'node:path';
 import { normalizePath, type InlineConfig, type Plugin, type PluginOption } from 'vite';
 
 const CONSENT_ASSETS = 'assets/consent';
+/** What the windows and the questions of the host draw in one way. */
+const SHARED = ['shell/Plate.tsx', 'shell/Plate.module.css', 'shell/doubt.ts'];
 const reactModule = /\/node_modules\/(?:react|react-dom|scheduler)\//;
 
 function isolatedConsent(repository: string, root: string): Plugin {
   const shared = `${normalizePath(path.join(repository, 'consent-ui'))}/`;
   const screen = `${normalizePath(path.join(root, 'consent'))}/`;
   const html = normalizePath(path.join(root, 'consent.html'));
+  const drawn = new Set(SHARED.map((file) => normalizePath(path.join(root, file))));
   const library = '@omniviewdev/kit';
   let libraryDirectory: string;
 
@@ -39,6 +42,7 @@ function isolatedConsent(repository: string, root: string): Plugin {
               source === html ||
               source.startsWith(screen) ||
               source.startsWith(shared) ||
+              drawn.has(source) ||
               source === 'commonjsHelpers.js' ||
               reactModule.test(source) ||
               path.posix.dirname(source) === libraryDirectory

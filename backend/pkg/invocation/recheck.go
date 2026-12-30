@@ -69,7 +69,7 @@ func Recheck(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := request.principal.checkWindow(); err != nil {
+	if err := request.checkWindow(ctx); err != nil {
 		return err
 	}
 	if b := request.boundary; b != nil && b.authorizer != nil {
@@ -80,5 +80,5 @@ func Recheck(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return request.principal.checkWindow()
+	return request.checkWindow(ctx)
 }

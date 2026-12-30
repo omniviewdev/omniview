@@ -435,6 +435,34 @@ describe('TooltipHost', () => {
       expect(isOpen()).toBe(false);
     });
 
+    it('opens for a trigger that a late font moved under the pointer, a delay after it stands still', async () => {
+      mount(
+        <button type="button" {...tip('Search')}>
+          S
+        </button>,
+      );
+      const trigger = document.querySelector('button')!;
+      let top = 98;
+      trigger.getBoundingClientRect = () => new DOMRect(40, top, 36, 15);
+      const plain = Element.prototype.matches;
+      vi.spyOn(trigger, 'matches').mockImplementation(
+        (selector: string) => selector === ':hover' || plain.call(trigger, selector),
+      );
+      hover(trigger, 0);
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      top = 92;
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(isOpen()).toBe(false);
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(isOpen()).toBe(true);
+    });
+
     it('does not open for focus that is handed back, as a palette does when Escape closes it', async () => {
       render(
         <>

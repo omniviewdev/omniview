@@ -123,3 +123,39 @@ func TestPIDTrackerKillsOnlyTheProcessesOfThisHost(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, live)
 }
+
+// unsyncable makes a state folder in which files can be replaced and which cannot be opened to be synced.
+func unsyncable(t *testing.T, root *appstate.ScopedRoot) {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("root opens every folder")
+	}
+	require.NoError(t, os.Chmod(root.ResolvePath(""), 0o300))
+	t.Cleanup(func() { _ = os.Chmod(root.ResolvePath(""), 0o700) })
+	require.ErrorIs(t, root.ReplaceFile("probe", nil), appstate.ErrDirectoryNotSynced)
+}
+
+// The records are in place when only their folder could not be synced: the plugin's process is recorded, and its load goes on.
+func TestPIDTrackerGoesOnWhenTheFolderCannotBeSynced(t *testing.T) {
+	root := appstate.NewTestService(t).RootDir()
+	unsyncable(t, root)
+	tracker := NewPIDTracker(root)
+	var told []error
+	tracker.unsynced = func(err error) { told = append(told, err) }
+	id, err := tracker.releaseID()
+	require.NoError(t, err)
+	require.Len(t, told, 1)
+	require.ErrorIs(t, told[0], appstate.ErrDirectoryNotSynced)
+	again, err := tracker.releaseID()
+	require.NoError(t, err)
+	require.Equal(t, id, again, "the id is kept")
+
+	owner := trackerOwner()
+	record, err := devsession.CaptureProcess(os.Getpid(), owner)
+	require.NoError(t, err)
+	tracker.pids["fixture"] = record
+	require.NoError(t, tracker.Save())
+	require.Error(t, tracker.MayRun("fixture"), "the record is there to be read")
+	require.NoError(t, tracker.Ended(record))
+	require.NoError(t, tracker.MayRun("fixture"))
+}

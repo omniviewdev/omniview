@@ -1,7 +1,6 @@
 @layer ov.components {
-  /* The footer of a collection (design 13 G1 to G5): one flex lane of 12/16 muted tabular text. Its block padding is 4 px above and below the
-     16 px line, and the lane's minimum height is 33 px: the 1 px separator and 32 px, which is also what a 24 px row-size command needs with that
-     padding. Its inline inset is 12 px, owned once here, so the text starts on the table's first-cell rail. It is the last lane of its pane: the
+  /* The footer of a collection (design 13 G1 to G5): one flex lane of 12/16 muted tabular text. It is 32 px at the least, the 1 px separator
+     among them: with the 4 px under it, and as many above, a 24 px row-size command fits, so a command that comes and goes moves nothing. Its inline inset is 12 px, owned once here, so the text starts on the table's first-cell rail. It is the last lane of its pane: the
      pane adds nothing beneath it. */
   .root {
     display: flex;
@@ -13,7 +12,8 @@
     min-width: 0;
     min-height: var(--ov-height-32);
     margin: 0;
-    padding: var(--ov-spacing-4) var(--ov-spacing-12);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the separator is the first px of the 4 above */
+    padding: calc(var(--ov-spacing-4) - 1px) var(--ov-spacing-12) var(--ov-spacing-4);
     border-top: 1px solid var(--ov-border-subtle);
     color: var(--ov-fg-muted);
     font-family: var(--ov-font-ui);

@@ -262,11 +262,13 @@ func (s *Service) BeginUserActionBatch(owner string, parent sdk.Spec, children [
 }
 
 // BeginUserActionBatchForCaller grants cancellation of the aggregate to the
-// same authenticated window principal that admitted the batch.
+// same authenticated window principal that admitted the batch. The hub asks
+// first whether that caller may: a yes can outlive its window, and the stop of its
+// batch is then of the host's other windows.
 // origins, where given, are those of the children in their order.
 func (s *Service) BeginUserActionBatchForCaller(owner string, caller invocation.Request, parent sdk.Spec, children []sdk.Spec, cancel func() error, origins ...*access.Origin) (sdk.Record, []sdk.Record, error) {
 	principal := caller.Principal()
-	if caller.ID() == "" || principal.Kind() != invocation.KindWindow || principal.WindowLifetime().Err() != nil {
+	if caller.ID() == "" || principal.Kind() != invocation.KindWindow {
 		return sdk.Record{}, nil, errors.New("authenticated batch caller unavailable")
 	}
 	return s.beginUserActionBatch(owner, parent, children, taskCancellation{run: cancel, caller: principal, actionState: "", ofHost: false}, origins...)

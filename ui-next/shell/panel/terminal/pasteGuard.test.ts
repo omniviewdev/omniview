@@ -10,7 +10,7 @@ const ask = (
   send = vi.fn(),
   name = 'zsh',
 ) => {
-  guard.ask({ text, name, send });
+  guard.ask({ text, name, of: undefined, send });
   return send;
 };
 
@@ -74,8 +74,8 @@ describe('the paste question', () => {
     const guard = createPasteGuard();
     const gone = vi.fn();
     const stays = vi.fn();
-    guard.ask({ text: 'a\nb', name: 'gone', send: gone, owner: 'g' });
-    guard.ask({ text: 'c\nd', name: 'stays', send: stays, owner: 's' });
+    guard.ask({ text: 'a\nb', name: 'gone', of: undefined, send: gone, owner: 'g' });
+    guard.ask({ text: 'c\nd', name: 'stays', of: undefined, send: stays, owner: 's' });
     guard.drop('g');
     expect(guard.getSnapshot()?.name).toBe('stays');
     guard.paste();

@@ -36,9 +36,8 @@
     container: settings-content / inline-size;
     min-block-size: 0;
     min-inline-size: 0;
-    overflow-x: hidden;
-    overflow-y: auto;
-    scrollbar-gutter: stable;
+    /* The lane is there before the bar; what stands in the page takes it from its right inset (`Page.module.css`). */
+    overflow: hidden scroll;
     overscroll-behavior: contain;
   }
 

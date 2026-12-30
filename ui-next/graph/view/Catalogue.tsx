@@ -1,7 +1,6 @@
 import {
   Badge,
   Button,
-  ConfirmDialog,
   Count,
   Disclosure,
   EmptyState,
@@ -22,6 +21,7 @@ import { problemLine } from '../core/present';
 import { CATALOGUE, STATEMENT } from '../words';
 import styles from './Page.module.css';
 import { Screen } from './States';
+import { Question } from '../../shell/Question';
 
 // The pane beside the statement: what the history holds now, as lists a person looks a name up in, and statements to start from. Choosing an example puts its statement in the editor in place of the one that is there, and asks first when that text was edited and has not
 // run (a dialog, which may say it); the lists are read, not chosen from. A list that was cut, a population that was not observed, the relationships that are not recorded and a read that could not be repeated are each a mark above the lists, and a read that
@@ -94,13 +94,13 @@ export function Catalogue({
     case 'idle':
     case 'loading':
       return (
-        <div className={styles.scroll}>
+        <div className={styles.scroll} data-ov-scrolls="pane">
           <Status role="progress">{CATALOGUE.loading}</Status>
         </div>
       );
     case 'failed':
       return (
-        <div className={styles.scroll}>
+        <div className={styles.scroll} data-ov-scrolls="pane">
           <Screen
             compact
             description={`${CATALOGUE.failed.description} ${problemLine(catalog.problem)}`}
@@ -123,7 +123,7 @@ export function Catalogue({
         ...pane.notes.map(markOf),
       ];
       return (
-        <div className={styles.scroll}>
+        <div className={styles.scroll} data-ov-scrolls="pane">
           {marks.length === 0 ? null : (
             <div className={styles.catalogueMarks} data-graph-part="catalogue-marks">
               {marks.map((mark) => (
@@ -158,7 +158,8 @@ export function Catalogue({
           <Section title={CATALOGUE.relationships} rows={pane.relationships} open={false} />
           <Section title={CATALOGUE.labelKeys} rows={pane.labelKeys} open={false} />
           {pending === undefined ? null : (
-            <ConfirmDialog
+            <Question
+              of="query text"
               title={STATEMENT.replace.title}
               icon="code"
               message={STATEMENT.replace.message}

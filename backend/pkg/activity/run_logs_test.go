@@ -151,3 +151,18 @@ func TestTheLogEndsWithALostStream(t *testing.T) {
 		require.Equal(t, kept, len(logOf(t, s, id)) != 0, state)
 	}
 }
+
+// The windows are told whose connection a run borrowed, which its source does not name: a stop of it says so.
+func TestARunSaysTheConnectionThatItBorrowed(t *testing.T) {
+	s, _ := testService(t)
+	lent, own := beginOn(t, s, "gamma", ""), beginOn(t, s, "gamma", "one")
+	var told []Record
+	watchActionBaseline(t, s, func(_ string, change Change) { told = append(told, change.Records...) })
+	s.LendOwnedTask("native:gamma", lent, "beta", "north")
+	require.Len(t, told, 1)
+	require.Equal(t, &sdk.Source{PluginID: "beta", ConnectionID: "north"}, told[0].Lender)
+	require.Empty(t, told[0].Source.ConnectionID)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	require.Nil(t, s.lenderLocked(own))
+}

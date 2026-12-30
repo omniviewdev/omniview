@@ -32,6 +32,8 @@ type ScopedRoot struct {
 	// interrupt is asked before each change, and a change it answers with an error is not made. It is set only by a test
 	// (Service.InterruptChanges).
 	interrupt func() error
+	// flush puts a directory's entries on the disk ((*os.File).Sync). Only a test sets another.
+	flush func(*os.File) error
 }
 
 // changing is what every operation that changes the directory asks first.
@@ -70,7 +72,7 @@ func newScopedRoot(dir string) (*ScopedRoot, error) {
 	if err != nil {
 		return nil, fmt.Errorf("appstate: open root %q: %w", dir, err)
 	}
-	return &ScopedRoot{mu: sync.RWMutex{}, root: r, path: dir, relocator: nil, interrupt: nil}, nil
+	return &ScopedRoot{mu: sync.RWMutex{}, root: r, path: dir, relocator: nil, interrupt: nil, flush: (*os.File).Sync}, nil
 }
 
 // openExistingScopedRoot opens an os.Root at dir without creating it.
@@ -80,7 +82,7 @@ func openExistingScopedRoot(dir string) (*ScopedRoot, error) {
 	if err != nil {
 		return nil, fmt.Errorf("appstate: open root %q: %w", dir, err)
 	}
-	return &ScopedRoot{mu: sync.RWMutex{}, root: r, path: dir, relocator: nil, interrupt: nil}, nil
+	return &ScopedRoot{mu: sync.RWMutex{}, root: r, path: dir, relocator: nil, interrupt: nil, flush: (*os.File).Sync}, nil
 }
 
 // Close releases the underlying os.Root handle, after the operations in flight.

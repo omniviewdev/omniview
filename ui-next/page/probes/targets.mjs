@@ -2,7 +2,7 @@
 //
 // A target says where the mock's number is (`ref`: a key of the record, a path, or a function of the record) and where the page's is (`sel`: a selector in
 // the page region; `nth` picks one of several). The numbers compared are `keys` of the rectangle: x, y, w, h, and the right edge r and the bottom edge b.
-// `rail` says how the rail's track moves it (`moves` right, or `shrinks` too) and `lane` that the table's scrollbar takes room from its width (#962). `flex` lists the keys that depend on the room or the text (2 px instead of 1). `adjust` is a known, exact difference by construction, in px, applied
+// `rail` says how the rail's track moves it (`moves` right, or `shrinks` too). The table's scrollbar takes nothing from its width: its lane lies in the view's right inset. `flex` lists the keys that depend on the room or the text (2 px instead of 1). `adjust` is a known, exact difference by construction, in px, applied
 // to the mock's number: the page draws less than the mock's list (no Create, no overflow, no pickers) and the reasons are written beside each.
 // A target with `words: false` is a text box whose words differ from the mock's: its x, y and height are compared, its width is not.
 
@@ -74,8 +74,8 @@ export const CHROME = [
     sel: '[data-ov-block="toolbar"] svg[data-ov-glyph="search"]',
     rail: 'moves',
   },
-  { name: 'thead', ref: 'thead', sel: 'thead', rail: 'shrinks', lane: true },
-  { name: 'firstRow', ref: 'tr0', sel: 'tbody tr[data-ov-index]', rail: 'shrinks', lane: true },
+  { name: 'thead', ref: 'thead', sel: 'thead', rail: 'shrinks' },
+  { name: 'firstRow', ref: 'tr0', sel: 'tbody tr[data-ov-index]', rail: 'shrinks' },
   {
     name: 'count',
     ref: 'cluster0',

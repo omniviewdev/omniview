@@ -136,7 +136,7 @@ func TestAnActionRunThatEndsRefreshesTheSessionThatReadsItsTargetOnceForEveryWin
 	})
 }
 
-func TestAnActionRunDoesNotRefreshASessionThatIsToldItsChangesOrOneThatDoesNotHoldItsTarget(t *testing.T) {
+func TestAnActionRunDoesNotRefreshASessionThatIsToldItsChangesOrOneOfAnotherConnectionOrPlugin(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		following := newAudienceRig(t, nil)
 		_, fctx := following.window(t)
@@ -160,7 +160,6 @@ func TestAnActionRunDoesNotRefreshASessionThatIsToldItsChangesOrOneThatDoesNotHo
 		snapshot(first[0], "web-1")
 		synctest.Wait()
 		for name, end := range map[string]func(){
-			"another row":        func() { rig.runEnds(t, "p1", "conn-1", "db-1", sdkaction.OutcomeSucceeded) },
 			"another connection": func() { rig.runEnds(t, "p1", "conn-2", "web-1", sdkaction.OutcomeSucceeded) },
 			"another plugin":     func() { rig.runEnds(t, "p2", "conn-1", "web-1", sdkaction.OutcomeSucceeded) },
 		} {

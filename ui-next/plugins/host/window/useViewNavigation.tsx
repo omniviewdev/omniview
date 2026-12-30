@@ -1,4 +1,3 @@
-import { ConfirmDialog } from '@omniviewdev/kit';
 import { useCallback, useState, useSyncExternalStore } from 'react';
 import type { NoticesStore, TabsStore } from '../../../shell';
 import { keptNames } from '../../../shell/core/keptDrafts';
@@ -18,6 +17,7 @@ import {
   type Tab,
 } from '../../../shell/core/tabs';
 import { addListener } from '../../../listen';
+import { Question } from '../../../shell/Question';
 
 export type OpenView = (
   route: TabRoute,
@@ -327,7 +327,8 @@ export function useViewNavigation(
   }
 
   const dialog = confirm && (
-    <ConfirmDialog
+    <Question
+      of="draft"
       title="Discard unsaved changes?"
       message={message}
       confirmLabel="Discard"
