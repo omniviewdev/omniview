@@ -115,11 +115,12 @@ it.each([
       </TabPanel>,
     );
     const panel = screen.getByRole('tabpanel');
-    const show = (isShown: boolean) =>
-      act(async () => {
+    const show = async (isShown: boolean) => {
+      await act(async () => {
         shown.set(isShown);
         await Promise.resolve();
       });
+    };
     expect(panel.tabIndex).toBe(0);
     drawn.mockClear();
     await show(false);
