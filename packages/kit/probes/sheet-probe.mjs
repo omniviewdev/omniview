@@ -13,7 +13,7 @@
 //   closed   nothing is open at load, and the page has no dialog
 //   modal    pressing the opener opens ONE modal dialog (`:modal`) and the focus is inside it
 //   inert    the page behind cannot take the focus while it is open
-//   frame    the frame prefers 1280 x 800 and is centred with at least 24 px clearance, the header 41 px, Close 24 x 24 at its end, the title 13/16 at 600
+//   frame    the frame prefers 1280 x 800 and is centred with at least 24 px clearance, the header 40 px, Close 24 x 24 at its end, the title 13/16 at 600
 //   paint    the frame's fill, edge, text colour and shadow are the tokens they name, and nothing is drawn over the page (no veil: the dialog and its backdrop are transparent)
 //   axe      axe-core (colour contrast included) finds no serious or critical violation in the open sheet in Void and Light
 //   trap     12 presses of Tab and 12 of Shift+Tab never leave the dialog and cycle through its five controls in order (WebKit on macOS reaches buttons with Option+Tab: that is what is pressed there)
@@ -252,10 +252,10 @@ async function steps(page, engine, where, size) {
       `the frame is at ${frame.frame.x},${frame.frame.y}, not centred at ${want.x},${want.y}`,
     );
     check(
-      near(frame.header.h, 41),
+      near(frame.header.h, 40),
       here,
       'frame',
-      `the header is ${frame.header.h} px high, not 41`,
+      `the header is ${frame.header.h} px high, not 40`,
     );
     check(
       near(frame.close.w, 24) && near(frame.close.h, 24),
@@ -290,14 +290,14 @@ async function steps(page, engine, where, size) {
       const frameElement = dialog.querySelector('[data-ov-part="frame"]');
       const title = dialog.querySelector('[data-ov-part="title"]');
       const probe = document.createElement('div');
-      dialog.append(probe);
+      dialog.querySelector('[data-ov-part="frame"]').append(probe);
       const resolve = (property, value) => {
         probe.style.cssText = `${property}: ${value}`;
         return getComputedStyle(probe)[property];
       };
       const frameStyle = getComputedStyle(frameElement);
       const result = {
-        fill: [frameStyle.backgroundColor, resolve('background-color', 'var(--ov-bg-dialog)')],
+        fill: [frameStyle.backgroundColor, resolve('background-color', 'var(--ov-fill)')],
         edge: [frameStyle.borderTopColor, resolve('border-top-color', 'var(--ov-border-popup)')],
         text: [getComputedStyle(title).color, resolve('color', 'var(--ov-fg)')],
         shadow: [frameStyle.boxShadow, resolve('box-shadow', 'var(--ov-shadow-popup)')],
@@ -306,6 +306,7 @@ async function steps(page, engine, where, size) {
           resolve('border-radius', 'var(--ov-radius-floating)'),
         ],
         edgeWidth: frameStyle.borderTopWidth,
+        scrim: resolve('background-color', 'var(--ov-scrim)'),
         veil: {
           dialog: getComputedStyle(dialog).backgroundColor,
           backdrop: getComputedStyle(dialog, '::backdrop').backgroundColor,
@@ -328,10 +329,10 @@ async function steps(page, engine, where, size) {
       );
     check(paint.edgeWidth === '1px', here, 'paint', `the edge is ${paint.edgeWidth}, not 1px`);
     check(
-      paint.veil.dialog === 'rgba(0, 0, 0, 0)' && paint.veil.backdrop === 'rgba(0, 0, 0, 0)',
+      paint.veil.dialog === 'rgba(0, 0, 0, 0)' && paint.veil.backdrop === paint.scrim,
       here,
       'paint',
-      `a veil: dialog ${paint.veil.dialog}, backdrop ${paint.veil.backdrop}`,
+      `what lies behind the sheet: dialog ${paint.veil.dialog}, wanted none, backdrop ${paint.veil.backdrop}, wanted the scrim ${paint.scrim}`,
     );
     check(
       ['none', 'normal'].includes(paint.veil.before) &&

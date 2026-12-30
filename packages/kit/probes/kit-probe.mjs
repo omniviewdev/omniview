@@ -1674,6 +1674,7 @@ async function chartPaint(page, where, onlyPart) {
     'chart-axis',
     'border-control',
     'accent',
+    'accent-fill',
     'icon',
     'fg-muted',
     'fg-on-data',
