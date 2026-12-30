@@ -1,4 +1,8 @@
 {
+  "packages/kit/probes/area-probe.mjs": {
+    "probe": true,
+    "controls": ["opaque-sticky", "clear-page", "painted-corner", "line-under"]
+  },
   "packages/kit/probes/brand-mark-probe.mjs": {
     "probe": true,
     "controls": ["light-shows-dark-version", "image-stretched"]
@@ -88,10 +92,6 @@
     "probe": true,
     "controls": ["unpainted-axis", "missing-axis-witness"]
   },
-  "packages/kit/probes/area-probe.mjs": {
-    "probe": true,
-    "controls": ["opaque-sticky", "clear-page", "painted-corner", "line-under"]
-  },
   "packages/kit/probes/tooltip-probe.mjs": { "probe": true, "controls": [] },
   "packages/kit/probes/tree-probe.mjs": { "probe": true, "controls": [] },
   "ui-next/page/probes/detail-probe.mjs": { "probe": true, "controls": [] },
@@ -177,6 +177,7 @@
       "delete-silent"
     ]
   },
+  "ui-next/shell/probes/frame-probe.mjs": { "probe": true, "controls": ["round-foot", "cut-foot"] },
   "ui-next/shell/probes/home-perf-probe.mjs": {
     "probe": true,
     "controls": ["late-change", "second-row", "key-commits", "idle-timer", "push-out"]

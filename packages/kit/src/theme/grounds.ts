@@ -42,8 +42,8 @@ const DESKTOPS = {
   light: ['#D0CECC', '#E5E3E1', '#E0DEDC', '#E9CDCB', '#CCE4CB', '#D9CDE2', '#D6D4D2'],
 } as const;
 
-/** How much of the frame's colour lies over the system's material, in percent. */
-const TINTS = { dark: 30, light: 15 } as const;
+/** How much of the frame's colour lies over the system's material, in percent: a black and a white desktop make the frame no more than 9 L* apart, as in the system's own windows. */
+const TINTS = { dark: 65, light: 15 } as const;
 const QUIET = { dark: 7, light: 5 } as const;
 const GROUP = { dark: 5, light: 3 } as const;
 const SELECTED = { dark: 14, light: 8 } as const;
@@ -126,7 +126,7 @@ export function groundProperties(
     raised = over(pole, sheet, share);
   }
 
-  // The band of every second row, as strong as the text on it allows; a text that does not read on the sheet itself does not count.
+  // What lies under a row, the band of every second one and the pointer's, is as strong as the text on it allows; a text that does not read on the sheet itself does not count.
   const texts = [
     colors.fg,
     colors['fg-muted'],
@@ -135,10 +135,21 @@ export function groundProperties(
     colors['warning-fg'],
     colors['error-fg'],
   ].filter((ink) => contrastRatio(ink, sheet) >= READABLE);
-  let band = high ? 0 : ALTERNATE[mode];
-  while (band > 0 && texts.some((ink) => contrastRatio(ink, over(pole, sheet, band)) < READABLE)) {
-    band--;
-  }
+  const under = (fill: string, share: number): number => {
+    let most = share;
+    while (
+      most > 0 &&
+      texts.some((ink) => contrastRatio(ink, over(fill.slice(0, 7), sheet, most)) < READABLE)
+    ) {
+      most--;
+    }
+
+    return most;
+  };
+
+  const band = high ? 0 : under(pole, ALTERNATE[mode]);
+  const wanted = colors['hover-toolbar'];
+  const hover = high ? wanted : veil(wanted, under(wanted, Math.round(alphaOf(wanted) * 100)));
 
   // The ring is as light as it can be and still stand off the sheet.
   let ring = colors['focus-ring'];
@@ -156,7 +167,7 @@ export function groundProperties(
     ['fg-faint', colors['fg-secondary']],
     ['link-text', 'var(--ov-link)'],
     ['row-alternate', 'var(--_band)'],
-    ['hover', colors['hover-toolbar']],
+    ['hover', hover],
     ['selection', selection],
     ['selection-fg', onSelection],
     ['selection-quiet', chosen],

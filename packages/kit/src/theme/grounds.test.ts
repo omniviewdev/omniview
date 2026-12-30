@@ -42,10 +42,19 @@ describe('the grounds of a theme', () => {
   );
 
   it.each(themes.filter(({ contrast }) => contrast === 'normal'))(
-    '$id: most of what the material lets through reaches a person',
+    '$id: a black and a white desktop can be told apart in the frame, and are no more than 9 L* apart',
     (theme) => {
       const tinted = of(theme).get('--_frame-tinted') ?? '';
-      expect(share(tinted)).toBeLessThanOrEqual(0.31);
+      const lightness = (hex: string) => {
+        const y = (contrastRatio(hex, '#000000') - 1) * 0.05;
+        return y > 0.008856 ? 116 * Math.cbrt(y) - 16 : 903.3 * y;
+      };
+      const [black = '', white = ''] = MATERIAL[theme.scheme].map((material) =>
+        mix(tinted, material, share(tinted)),
+      );
+      const apart = lightness(white) - lightness(black);
+      expect(apart).toBeGreaterThanOrEqual(2);
+      expect(apart).toBeLessThanOrEqual(9);
     },
   );
 
@@ -56,6 +65,32 @@ describe('the grounds of a theme', () => {
     expect(contrastRatio(theme.colors.fg, at('fill-raised'))).toBeGreaterThanOrEqual(4.5);
     const ring = at('focus-ring');
     expect(contrastRatio(mix(ring, at('fill'), share(ring)), at('fill'))).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each(themes)('$id: text reads on a row under the pointer and on every second one', (theme) => {
+    const ground = of(theme);
+    const sheet = ground.get('fill') ?? '';
+    for (const name of ['hover', '--_band']) {
+      const fill = ground.get(name) ?? '';
+      if (fill === 'transparent') {
+        continue;
+      }
+
+      const row = mix(fill, sheet, share(fill));
+      for (const ink of [
+        'fg',
+        'fg-muted',
+        'link',
+        'success-fg',
+        'warning-fg',
+        'error-fg',
+      ] as const) {
+        const color = theme.colors[ink];
+        if (contrastRatio(color, sheet) >= 4.5) {
+          expect(contrastRatio(color, row), `${ink} on ${name}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
   });
 
   it('has no veil in high contrast, nor in a theme that asks to be solid', () => {

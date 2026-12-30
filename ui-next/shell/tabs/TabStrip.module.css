@@ -96,13 +96,13 @@
     pointer-events: none;
   }
 
-  /* The pinned zone ends in the mock's separator: 1 px with the 4 px gap on each side. The first tab after the pinned ones takes its 5 px and draws it, whatever the hover and selection. */
+  /* The pinned zone ends in the mock's separator: 1 px with the 4 px gap on each side. The first tab after the pinned ones takes its 5 px, and draws it unless one of the two is on screen. */
   .item[data-pinned] + .item:not([data-pinned]) {
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the separator's 1 px and the strip's 4 px gap: the scale has no 5 */
     margin-inline-start: 5px;
   }
 
-  .item[data-pinned] + .item:not([data-pinned])::before {
+  .item[data-pinned]:not([data-active]) + .item:not([data-pinned], [data-active])::before {
     content: '';
     position: absolute;
     inset-block-start: 8px;

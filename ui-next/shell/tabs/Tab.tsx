@@ -15,6 +15,7 @@ import { useTabLabels } from '../labels';
 import { SubjectGlyph } from '../SubjectGlyph';
 import { useTabs } from './context';
 import { useStripItem } from './hooks';
+import { NEW_FRAME } from '../newFrame';
 import styles from './TabStrip.module.css';
 import { tabCardKey, tabDomId, tabName } from './words';
 
@@ -154,7 +155,7 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
     <div
       className={styles.item}
       data-ov-area={active ? 'content' : undefined}
-      data-ov-joins={active ? 'below' : undefined}
+      data-ov-joins={NEW_FRAME && active ? 'below' : undefined}
       data-shell-part="tab"
       data-tab-id={id}
       data-active={active ? '' : undefined}

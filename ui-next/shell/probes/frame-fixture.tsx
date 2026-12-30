@@ -144,7 +144,7 @@ const registration: ShellRegistration = {
 };
 
 createRoot(document.getElementById('root') ?? document.body).render(
-  <ThemeProvider themeId={params.get('theme') === 'light' ? 'light' : 'dark'}>
+  <ThemeProvider themeId={params.get('theme') ?? 'dark'}>
     <TooltipHost />
     <MenuHost>
       <Shell

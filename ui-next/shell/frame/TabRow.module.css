@@ -134,6 +134,8 @@
     position: sticky;
     z-index: 1;
     inset-inline: var(--ov-radius-group);
+    /* The shape is the area's, not the strip's. */
+    border-radius: revert-layer;
     background: linear-gradient(var(--_line, transparent), var(--_line, transparent)) top / 100% 2px
       no-repeat border-box var(--ov-fill);
     box-shadow: none;

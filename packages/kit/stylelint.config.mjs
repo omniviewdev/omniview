@@ -131,6 +131,8 @@ export default {
       [spacingProperties('margin')]: [sides(`(?:${spacing}|${layout}|${bleed}|0|auto)`)],
       '/^border(?:-(?:top|bottom)-(?:left|right)|-(?:start|end)-(?:start|end))?-radius$/': [
         sides(`(?:${radius}|50%|0)`),
+        // The shape of an area that joins its sheet (`data-ov-joins`), where a part has given the element corners of its own.
+        'revert-layer',
       ],
       '/^(?:color|background-color|border-color|outline-color|fill|stroke|caret-color|accent-color)$/':
         [`/^${colour}$/`],
