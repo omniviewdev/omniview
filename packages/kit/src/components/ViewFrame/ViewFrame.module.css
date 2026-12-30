@@ -22,11 +22,14 @@
     /* It keeps the lane that the body under it keeps for its scrollbar, as wide as the system makes it, so that both end at one edge. */
     overflow: hidden;
     scrollbar-gutter: stable;
+    /* What stands out of its last line, the mark of the selected tab and a ring, is inside its clip. */
+    margin-block-end: calc(-1 * var(--ov-spacing-4));
+    padding-block-end: var(--ov-spacing-4);
   }
 
   .chrome::after {
     position: absolute;
-    inset-block-end: 0;
+    inset-block-end: var(--ov-spacing-4);
     inset-inline: 0;
     block-size: 1px;
     content: '';
