@@ -105,6 +105,34 @@ export function StructuralHtml() {
   );
 }
 
+/** A table with more in it than the pane is wide: only a word that is longer than a key is broken. */
+export function WideTable() {
+  return (
+    <Markdown
+      label="Settings"
+      source={[
+        '| Key | Type | Default | Description |',
+        '| --- | --- | --- | --- |',
+        '| server.metrics.enabled | bool | `false` | Whether the numbers of the server are published |',
+        '| server.metrics.applicationSet.serviceMonitor.scrapeTimeout | string | `""` | How long one reading may take |',
+        '| server.metrics.port | integer | `8080` | The port they are published on, beside the one for requests |',
+        '| server.autoscaling.targetMemory | string | `""` | The memory that one more worker is started at |',
+      ].join('\n')}
+    />
+  );
+}
+
+/** A long table is drawn in parts, whose columns meet. */
+export function LongTable() {
+  return <Markdown label="Reference" source={REFERENCE} />;
+}
+
+const REFERENCE = `| Key | Type | Description |\n| --- | --- | --- |\n${Array.from(
+  { length: 260 },
+  (_, at) =>
+    `| \`server.workers.replicas.${at}\` | \`integer\` | How many of them **REQUEST_WORKER_POOL** has |`,
+).join('\n')}`;
+
 /** Relative links are read against the address of the document, and a caller chooses which pictures are loaded. */
 export function AddressesAndImages() {
   return (

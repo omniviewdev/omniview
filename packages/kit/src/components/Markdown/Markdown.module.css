@@ -254,9 +254,21 @@
   .root table {
     border-collapse: collapse;
   }
+  /* A character of ordinary words is about 0.8 of a digit wide. */
   .root table[data-ov-split] {
+    --_characters: 0;
+    --_columns: 1;
+    --_cell: calc(2 * var(--ov-spacing-8) + 1px);
+
     table-layout: fixed;
     inline-size: 100%;
+    min-inline-size: calc(var(--_characters) * 0.8ch + var(--_columns) * var(--_cell));
+  }
+  .root col {
+    inline-size: calc(var(--_characters) * 0.8ch + var(--_cell));
+  }
+  .root col[data-ov-rest] {
+    inline-size: auto;
   }
   .root th {
     background-color: var(--ov-bg-inline);
@@ -265,6 +277,20 @@
   .root :is(th, td) {
     padding: var(--ov-spacing-4) var(--ov-spacing-8);
     border: 1px solid var(--ov-border-subtle);
+  }
+  /* A column is as wide as its longest word, and the table scrolls where that is too much. */
+  .root :is(th, td) {
+    overflow-wrap: break-word;
+  }
+  .root .longWord {
+    overflow-wrap: anywhere;
+  }
+  /* What breaks anywhere asks for no width, and would stand in a column of a few letters. */
+  .root [data-ov-long] {
+    min-inline-size: 12ch;
+  }
+  .root [data-ov-long='pieces'] {
+    overflow-wrap: anywhere;
   }
   .root [data-ov-align='left'] {
     text-align: left;

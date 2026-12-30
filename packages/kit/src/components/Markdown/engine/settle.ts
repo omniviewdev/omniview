@@ -3,6 +3,10 @@
 // into a heading.
 import type { BlockKind } from './blocks';
 import { DEEPEST } from './limits';
+import { linkAt, LONGEST_HELD, tagAt } from './unfinished';
+
+/** What is read again for links that are none, in lengths of the text. Past it they are words. */
+const MOST_AGAIN = 4;
 
 /** A last line of marks alone, which can still become a list, a rule, a heading or a fence. */
 const MARKS_ALONE = /(^|\n)[ \t>]*(?:[-=*+_#`~|:]{1,3}|\d{1,9}[.)]?)[ \t]*$/;
@@ -47,6 +51,7 @@ function settleLine(text: string): string {
   const open: string[] = [];
   let bracket = -1;
   let picture = false;
+  let again = 0;
   let at = lastRun(text);
   while (at < text.length) {
     const character = text[at]!;
@@ -82,15 +87,19 @@ function settleLine(text: string): string {
       picture = text[at - 1] === '!';
     } else if (character === ']' && bracket >= 0) {
       const next = text[at + 1];
-      const end =
-        next === '('
-          ? text.indexOf(')', at)
-          : next === '['
-            ? text.indexOf(']', at + 1)
-            : next === undefined
-              ? -1
-              : at;
-      if (end < 0) {
+      let end = at;
+      let isHeld = next === undefined;
+      if (next === '(' && again <= MOST_AGAIN * text.length) {
+        const link = linkAt(text, at + 1);
+        isHeld = link === 'held';
+        end = typeof link === 'number' ? link : at;
+        again += link === undefined ? Math.max(text.slice(at).search(/\s|$/), 1) : 0;
+      } else if (next === '[') {
+        end = text.indexOf(']', at + 1);
+        isHeld = end < 0 && text.length - at <= LONGEST_HELD;
+      }
+
+      if (isHeld) {
         // The address is still being written: the words stand without it.
         return picture
           ? text.slice(0, bracket - 1) + closing(open)
@@ -99,8 +108,16 @@ function settleLine(text: string): string {
 
       at = Math.max(end, at);
       bracket = -1;
-    } else if (character === '<' && /^<(?:\/?[a-z][^<>]*|\/?)$/i.test(text.slice(at, at + 2000))) {
-      return text.slice(0, at) + closing(open);
+    } else if (character === '<') {
+      const tag = tagAt(text, at);
+      if (tag === 'held') {
+        return text.slice(0, at) + closing(open);
+      }
+
+      if (tag !== undefined) {
+        at = tag;
+        continue;
+      }
     } else if (character === '*' || character === '_' || character === '~') {
       let end = at;
       while (text[end] === character) {
@@ -136,7 +153,7 @@ function settleLine(text: string): string {
     at += 1;
   }
 
-  if (bracket >= 0) {
+  if (bracket >= 0 && !(picture && text.length - bracket > LONGEST_HELD)) {
     return picture
       ? text.slice(0, bracket - 1) + closing(open)
       : text.slice(0, bracket) + text.slice(bracket + 1) + closing(open);
@@ -168,8 +185,13 @@ function endsInFence(text: string): boolean {
 }
 
 export function settle(text: string, kind: BlockKind): string {
-  if (kind === 'indented' || kind === 'rule' || kind === 'note') {
+  if (kind === 'indented' || kind === 'rule') {
     return text;
+  }
+
+  if (kind === 'note') {
+    const words = text.indexOf(']:') + 2;
+    return words < 2 ? text : text.slice(0, words) + settle(text.slice(words), 'quote');
   }
 
   if (kind === 'fence') {
@@ -182,7 +204,13 @@ export function settle(text: string, kind: BlockKind): string {
 
   if (kind === 'html') {
     const open = text.lastIndexOf('<');
-    return open >= 0 && !text.includes('>', open) ? text.slice(0, open) : text;
+    // Nothing of a comment is drawn, so all of it waits.
+    const isHeld =
+      open >= 0 &&
+      (/[!?]/.test(text.charAt(open + 1))
+        ? !text.includes('>', open)
+        : tagAt(text, open) === 'held');
+    return isHeld ? text.slice(0, open) : text;
   }
 
   if (kind === 'list' || kind === 'quote') {
@@ -214,7 +242,7 @@ export function settle(text: string, kind: BlockKind): string {
   ) {
     // It draws nothing when it is whole. Until then its title, which makes a paragraph of it, waits.
     const [whole, address = '', rest = ''] = definition;
-    if (address === '') {
+    if (address === '' || (rest === '' && /^<[^>]*$/.test(address))) {
       return kept.slice(0, line);
     }
 
