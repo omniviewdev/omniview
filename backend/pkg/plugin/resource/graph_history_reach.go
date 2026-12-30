@@ -152,8 +152,9 @@ func (g *GraphIngest) recording(pluginID, connection string) *GraphHistoryRecord
 	for _, t := range plan.types {
 		state := GraphHistoryTypeStarting
 		var older *GraphHistoryOlderDetails
-		// A type whose history is being cleared is not recorded and not read, whatever its source still does.
-		if source := sources[t.typ]; source != nil && !g.clearing(handles[t.typ]) {
+		// A type whose history is being cleared is not recorded and not read, whatever its source still does. A source that was told to end says nothing of its type: the next
+		// decision starts another.
+		if source := sources[t.typ]; source != nil && source.ctx.Err() == nil && !g.clearing(handles[t.typ]) {
 			state = source.status()
 			// What the history holds of a type that other connections recorded is told only to a connection that observes the type
 			// itself: the older details are of the history, and a connection that cannot read the type learns nothing of them.

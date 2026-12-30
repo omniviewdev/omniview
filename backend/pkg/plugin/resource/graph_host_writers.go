@@ -275,7 +275,20 @@ func (g *GraphIngest) hostConnections(topic string, limit int) []hostgraph.Plugi
 		g.bindConnections(pluginID, recorded)
 		listed = append(listed, hostgraph.PluginConnections{Plugin: pluginID, Total: total, Connections: recorded, Removed: false})
 	}
+	// Listing may have waited for the key custody and the credential store: the switches are read again, and what was turned off meanwhile is listed to no writer.
+	recording = g.settings.Recording()
+	for i := range listed {
+		before := len(listed[i].Connections)
+		listed[i].Connections = slices.DeleteFunc(listed[i].Connections, func(connection hostgraph.Connection) bool {
+			return !recording(listed[i].Plugin, connection.ID)
+		})
+		listed[i].Total -= before - len(listed[i].Connections)
+	}
 	g.followConfiguredKeys(topic, recording)
+	if !g.settings.Active() {
+		// Nothing is listed while the history is off. A plugin that is gone is told once, so it is told all the same.
+		return listed[:len(gone)]
+	}
 	return listed
 }
 

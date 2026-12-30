@@ -129,6 +129,14 @@ type Change = {
 };
 class Observer {
   static readonly live = new Set<Observer>();
+  /** One step of an engine, in its order: what asked for the frame runs, and then each observer is told of the boxes it observes by then, one that it observed anew among them. */
+  static step(width: (element: Element) => number | undefined): void {
+    frame();
+    for (const observer of Observer.live) {
+      observer.report(width);
+    }
+  }
+
   readonly observed = new Set<Element>();
   constructor(private readonly callback: (changes: Change[]) => void) {
     Observer.live.add(this);
@@ -142,11 +150,12 @@ class Observer {
     this.observed.delete(element);
   }
 
+  /** It observes nothing now, and can observe again. */
   disconnect(): void {
-    Observer.live.delete(this);
+    this.observed.clear();
   }
 
-  report(width: (element: Element) => number | undefined): void {
+  private report(width: (element: Element) => number | undefined): void {
     const changes: Change[] = [];
     for (const target of this.observed) {
       const inlineSize = width(target);
@@ -159,7 +168,9 @@ class Observer {
       }
     }
 
-    this.callback(changes);
+    if (changes.length > 0) {
+      this.callback(changes);
+    }
   }
 }
 
@@ -875,9 +886,7 @@ describe('the status bar over the item controller', () => {
 
     const report = (path: number, group: number) => {
       act(() => {
-        for (const observer of Observer.live) {
-          observer.report(widths(path, group));
-        }
+        Observer.step(widths(path, group));
       });
     };
 
@@ -1154,11 +1163,9 @@ describe('the status bar over the item controller', () => {
     check();
 
     act(() => {
-      for (const observer of Observer.live) {
-        observer.report((element) =>
-          element.matches('nav') ? 60 : element.matches('[data-shell-part="barGroup"]') ? 316 : 100,
-        );
-      }
+      Observer.step((element) =>
+        element.matches('nav') ? 60 : element.matches('[data-shell-part="barGroup"]') ? 316 : 100,
+      );
     });
     expect(within(toolbar(world.bar)!).getByRole('button', { name: 'More' })).toBeTruthy();
     check();
@@ -1265,15 +1272,13 @@ describe('the top row over the item controller', () => {
     // Each box is 30 px, 4 px apart. The browser reports the lane and the group when they change, and the lane is what is left of the row: it keeps 48 px, and an item never counts on the pixel after them.
     const report = (lane: number, group: number) => {
       act(() => {
-        for (const observer of Observer.live) {
-          observer.report((element) =>
-            element.matches('[data-shell-part="dragLane"]')
-              ? lane
-              : element.matches('[data-shell-part="barGroup"]')
-                ? group
-                : 30,
-          );
-        }
+        Observer.step((element) =>
+          element.matches('[data-shell-part="dragLane"]')
+            ? lane
+            : element.matches('[data-shell-part="barGroup"]')
+              ? group
+              : 30,
+        );
       });
     };
 

@@ -855,6 +855,174 @@ func TestIngestHoldsNoInterestWhileRecordingIsOffAndFollowsTheSetting(t *testing
 	}
 }
 
+// slowPlugin keeps a decision waiting: while hold is set, what asks the plugin for the relationships of a type waits for answer.
+type slowPlugin struct {
+	hold   atomic.Bool
+	asked  chan struct{}
+	answer func()
+}
+
+// slowsDown makes the plugin of the rig one that can be kept waiting. It is called before a connection is ready.
+func (r *ingestRig) slowsDown(t *testing.T) *slowPlugin {
+	t.Helper()
+	answered := make(chan struct{})
+	slow := &slowPlugin{asked: make(chan struct{}, 1), answer: sync.OnceFunc(func() { close(answered) })}
+	t.Cleanup(slow.answer)
+	relationships := r.provider.GetRelationshipsFunc
+	r.provider.GetRelationshipsFunc = func(ctx context.Context, route resourcev2.AccessRoute, typ string) ([]resourcev2.RelationshipDescriptor, error) {
+		if slow.hold.Load() {
+			select {
+			case slow.asked <- struct{}{}:
+			default:
+			}
+			<-answered
+		}
+		return relationships(ctx, route, typ)
+	}
+	return slow
+}
+
+// waiting returns when a decision waits for the plugin.
+func (s *slowPlugin) waiting(t *testing.T) {
+	t.Helper()
+	select {
+	case <-s.asked:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no decision asked the plugin")
+	}
+}
+
+// A decision waits for the plugin for as long as the plugin takes. Leaving the connection out does not wait for it.
+func TestTurningRecordingOffEndsTheSourcesWhileADecisionWaitsForThePlugin(t *testing.T) {
+	rig := newIngestRig(t, resourcev2.QueryScope{})
+	plugin := rig.slowsDown(t)
+	ingestBaselineOfBoth(t, rig)
+	plugin.hold.Store(true)
+	rig.ingest.decideAgain()
+	plugin.waiting(t)
+
+	rig.settings.silence("p1", "conn-1", true)
+	rig.ingest.SettingsChanged()
+
+	// A source that has reset what it wrote has ended: it writes nothing more.
+	rig.waitFrames(t, "both types reset while the plugin has not answered", func(sink *ingestSink) bool {
+		return len(sink.of("reset", "pods")) == 1 && len(sink.of("reset", "nodes")) == 1
+	})
+	assert.Equal(t, graphhistory.ResetStopped, rig.sink.of("reset", "pods")[0].reason)
+}
+
+// ingestEnded returns when every one of the sources has ended.
+func ingestEnded(t *testing.T, sources []*ingestSource) {
+	t.Helper()
+	for _, source := range sources {
+		select {
+		case <-source.done:
+		case <-time.After(10 * time.Second):
+			t.Fatal("a source did not end")
+		}
+	}
+}
+
+// The sources that the switch ended are not ones the plugin refused: on again, their types start, and wait for the plugin as before.
+func TestRecordingTurnedOffAndOnWhileADecisionWaitsSaysStartingAndNotStopped(t *testing.T) {
+	rig := newIngestRig(t, resourcev2.QueryScope{})
+	plugin := rig.slowsDown(t)
+	ingestBaselineOfBoth(t, rig)
+	plugin.hold.Store(true)
+	rig.ingest.decideAgain()
+	plugin.waiting(t)
+	ended := rig.ingest.connection("p1", "conn-1").running()
+	require.Len(t, ended, 2)
+	rig.settings.enabled.Store(false)
+	rig.ingest.SettingsChanged()
+	ingestEnded(t, ended)
+
+	rig.settings.enabled.Store(true)
+	rig.ingest.SettingsChanged()
+
+	recording := rig.ingest.recording("p1", "conn-1")
+	require.NotEmpty(t, recording.Types)
+	for _, recorded := range recording.Types {
+		assert.Equal(t, GraphHistoryTypeStarting, recorded.State, recorded.Type)
+	}
+}
+
+// frameGate keeps the first frame of the pods of one kind, "begin" or "update", until the test lets it through.
+type frameGate struct {
+	*ingestSink
+	kind    string
+	once    sync.Once
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (s *frameGate) wait(kind string, population graphhistory.Population) {
+	if kind == s.kind && population.Type == "pods" {
+		s.once.Do(func() {
+			close(s.entered)
+			<-s.release
+		})
+	}
+}
+
+func (s *frameGate) BeginSnapshot(population graphhistory.Population) error {
+	s.wait("begin", population)
+	return s.ingestSink.BeginSnapshot(population)
+}
+
+func (s *frameGate) Update(population graphhistory.Population, upserts []graphhistory.Upsert, removes []graphhistory.Remove) error {
+	s.wait("update", population)
+	return s.ingestSink.Update(population, upserts, removes)
+}
+
+// A type written scope by scope takes a frame and more for each. Only the one that is being written when the recording is turned off follows.
+func TestNoFrameButTheOneUnderWayFollowsTheRecordingTurnedOff(t *testing.T) {
+	for kind, during := range map[string]string{"begin": "a listing", "update": "the changes of a pass"} {
+		t.Run(during, func(t *testing.T) {
+			names := []string{"a", "b", "c"}
+			rig := newIngestRig(t, resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeOneOf, Values: &names}}, "namespace")
+			sink := &frameGate{ingestSink: rig.sink, kind: kind, once: sync.Once{}, entered: make(chan struct{}), release: make(chan struct{})}
+			release := sync.OnceFunc(func() { close(sink.release) })
+			t.Cleanup(release)
+			rig.ingest = newGraphIngest(rig.ctrl, sink, rig.settings, logging.NewNop(), rig.clock)
+			rig.ctrl.graphIngest.Store(rig.ingest)
+			rig.ingest.connectionReady("p1", "conn-1")
+			nodes, pods := rig.open(t, "nodes"), rig.open(t, "pods")
+			inEach := make([]resourcev2.SourceObservation, 0, len(names))
+			for _, name := range names {
+				pod := ingestObservation(pods, "pod-"+name, "", ingestNodeName("node-1"), nil)
+				pod.Record.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: name}}
+				inEach = append(inEach, pod)
+			}
+			ingestSnapshot(nodes, resourcev2.EnumerationExhausted)
+			ingestSnapshot(pods, resourcev2.EnumerationExhausted, inEach...)
+			if kind == "update" {
+				rig.waitFrames(t, "listed", func(sink *ingestSink) bool { return len(sink.of("end", "pods")) == len(names) })
+				for i := range inEach {
+					inEach[i].Metadata = &resourcev2.ResourceMetadata{Labels: map[string]string{"changed": "yes"}}
+				}
+				ingestChanged(pods, inEach...)
+			}
+			select {
+			case <-sink.entered:
+			case <-time.After(10 * time.Second):
+				t.Fatal("no frame of the pods was written")
+			}
+			before := len(rig.sink.all())
+			sources := rig.ingest.connection("p1", "conn-1").running()
+
+			rig.settings.enabled.Store(false)
+			rig.ingest.SettingsChanged()
+			release()
+
+			ingestEnded(t, sources)
+			followed := slices.DeleteFunc(rig.sink.all()[before:], func(frame ingestFrame) bool { return frame.population.Type != "pods" || frame.kind == "reset" })
+			require.Len(t, followed, 1)
+			assert.Equal(t, kind, followed[0].kind)
+		})
+	}
+}
+
 func TestIngestResetsWhatItWroteWhenTheConnectionStopsOrTheHostShutsDown(t *testing.T) {
 	rig := newIngestRig(t, resourcev2.QueryScope{})
 	ingestBaselineOfBoth(t, rig)
