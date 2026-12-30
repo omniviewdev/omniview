@@ -18,7 +18,7 @@ beforeEach(() => {
   };
 });
 vi.mock('@omniviewdev/runtime/runtime', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
+  ...(await importOriginal<Record<string, unknown>>()),
   Window: { IsMaximised: async () => false },
 }));
 
