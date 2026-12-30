@@ -7,6 +7,7 @@ import {
   IconButton,
   KindTile,
   menuTrigger,
+  PageHeader,
   SearchField,
   Select,
   StatusMark,
@@ -487,6 +488,7 @@ export function HomeList({
     >
       <DataView<HomeTableRow>
         label="Connections"
+        header={<PageHeader title="Home" />}
         toolbarLayout="compact"
         toolbar={
           <WorkspaceToolbar
@@ -561,7 +563,10 @@ export function HomeList({
           current: best?.id,
           handle: table,
           onRowActivate: activate,
-          nest: { children: childrenOf, open, onOpenChange: fold, heading },
+          // With nothing to fold no row keeps the room of a chevron.
+          nest: rows.some(isHeading)
+            ? { children: childrenOf, open, onOpenChange: fold, heading }
+            : undefined,
           rowMenu: menu,
           rowMenuKey: menuKeyOf,
           rowMenuLabel: menuLabelOf,

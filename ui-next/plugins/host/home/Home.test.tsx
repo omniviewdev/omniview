@@ -185,9 +185,7 @@ describe('the page', () => {
     const { again } = mount();
     const page = screen.getByRole('region', { name: 'Home' });
 
-    expect(within(page).getByRole('heading', { level: 1, name: 'Home' })).toBe(
-      page.firstElementChild,
-    );
+    expect(within(page).getAllByRole('heading', { level: 1, name: 'Home' })).toHaveLength(1);
     expect(screen.queryByText('No tabs are open.')).toBeNull();
     again({ empty: true });
     expect(screen.getByText('No tabs are open.')).toBeInTheDocument();

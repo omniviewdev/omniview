@@ -10,6 +10,7 @@ import {
   Text,
   tip,
   menuTrigger,
+  PageLineProvider,
   type DataColor,
   type IconName,
   type KindTileTone,
@@ -541,9 +542,11 @@ export function Home({
       onKeyDown={typeIntoField}
       onFocus={keepFocus}
     >
-      <h1 className={styles.said} tabIndex={-1}>
-        Home
-      </h1>
+      {isListed ? null : (
+        <h1 className={styles.said} tabIndex={-1}>
+          Home
+        </h1>
+      )}
       {empty ? (
         <Text as="p" tone="muted">
           No tabs are open.
@@ -553,17 +556,20 @@ export function Home({
       <div className={styles.grid} data-aside={aside ? '' : undefined}>
         <div className={styles.main} data-home-part="main">
           {isListed ? (
-            <HomeList
-              model={model}
-              gone={gone}
-              menu={menu}
-              parts={wide ? NO_PARTS : parts}
-              onOpenPlugin={onOpenPlugin}
-              onOpenConnection={onOpenConnection}
-              onSignIn={onSignIn}
-              onCancel={onCancel}
-              {...list}
-            />
+            // The line of its lane is where every list has it. The tab says the name.
+            <PageLineProvider said="Home">
+              <HomeList
+                model={model}
+                gone={gone}
+                menu={menu}
+                parts={wide ? NO_PARTS : parts}
+                onOpenPlugin={onOpenPlugin}
+                onOpenConnection={onOpenConnection}
+                onSignIn={onSignIn}
+                onCancel={onCancel}
+                {...list}
+              />
+            </PageLineProvider>
           ) : (
             <PartsColumn parts={parts} />
           )}

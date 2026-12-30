@@ -47,7 +47,7 @@
     min-inline-size: 0;
     overflow: hidden auto;
     overscroll-behavior: contain;
-    padding-block-end: var(--ov-spacing-12);
+    padding-block: var(--ov-spacing-4) var(--ov-spacing-12);
   }
 
   .side > * {
