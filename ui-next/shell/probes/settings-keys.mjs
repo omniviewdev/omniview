@@ -242,7 +242,6 @@ const MARK = (rootSelector) => {
     tree: stops.flatMap((element, index) =>
       element.matches('[role="treeitem"]') ? [[index, element.getAttribute('data-ov-id')]] : [],
     ),
-    reset: stops.findIndex((element) => element.matches('[data-settings-part="reset-material"]')),
     // The controls each row has, which must all be among the stops: the steppers of a number field are not, by design (the field is one stop and the arrows step it, as the mock's `oneStop`); they are read apart and must stay out.
     rowControls: [...root.querySelectorAll('[data-settings-row]')].map((row) => ({
       id: row.getAttribute('data-settings-row'),
@@ -290,7 +289,7 @@ async function reachPart(env, container) {
           'keys.reach',
           `the first Tab stops are ${JSON.stringify(mark.names.slice(0, plugin ? 4 : 3))}, wanted Close, search, ${plugin ? "the pages' tree and " : ''}the current ${entry.title} tree item`,
         );
-        // Each field has a tab stop. The material reset is the sole page action outside a setting row.
+        // Each field has a tab stop.
         const missing = mark.rowControls.filter(
           (row) => row.controls.length === 0 || row.controls.includes(-1),
         );
@@ -300,22 +299,9 @@ async function reachPart(env, container) {
           'keys.reach',
           `the rows ${missing.map((row) => row.id).join(', ')} have a control that is not a Tab stop`,
         );
-        if (entry.id === 'appearance') {
-          check(
-            mark.rows[mark.reset - 1] === 'appearance.sheetOpacity' &&
-              mark.rows[mark.reset + 1] === 'appearance.motion',
-            here_,
-            'keys.reach',
-            'Reset material settings is not the Tab stop that closes the Window Material group, between Opacity and Motion',
-          );
-        }
         const orphans = mark.rows
           .slice(plugin ? 4 : 3)
-          .map((id, index) =>
-            id === null && (entry.id !== 'appearance' || mark.reset !== index + (plugin ? 4 : 3))
-              ? mark.names[index + (plugin ? 4 : 3)]
-              : null,
-          )
+          .map((id, index) => (id === null ? mark.names[index + (plugin ? 4 : 3)] : null))
           .filter((name) => name !== null);
         // Outside the rows: General's update check (#1760), the three actions of the Privacy page (the catalog, the ledger, the folder) and the trigger of its folded group.
         const allowed =

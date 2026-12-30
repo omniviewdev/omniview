@@ -76,7 +76,7 @@ function appearance(page) {
         [...sheet.cssRules].some((rule) => rule.cssText.replaceAll('\\', '').includes(id)),
       ),
       inlineStyle: root.getAttribute('style'),
-      material: root.getAttribute('data-ov-material'),
+      glass: root.hasAttribute('data-ov-glass'),
       graph: css.getPropertyValue('--ov-graph-edge').trim().toUpperCase(),
       ansi: css.getPropertyValue('--ov-ansi-red').trim().toUpperCase(),
       radius: css.getPropertyValue('--ov-radius-control').trim(),
@@ -283,7 +283,7 @@ async function openProof(name, browser, base, generation, graphOld, artifacts) {
   assert.equal(initial.theme, theme);
   assert.equal(initial.sheet, true);
   assert.equal(initial.inlineStyle, null);
-  assert.equal(initial.material, 'opaque');
+  assert.equal(initial.glass, false);
   assert.equal(initial.graph, graphOld);
   assert.notEqual(initial.ansi, ansiNew);
   assert.match(initial.ansi, /^#[0-9A-F]{6}$/);

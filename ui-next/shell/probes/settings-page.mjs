@@ -39,15 +39,8 @@ const mockOf = (env, theme) => MOCK[env.engine][env.viewportName][theme];
 const REFERENCE_THEMES = ['void', 'light'];
 
 /** The sheet open on a page of the fixture, the keyboard and the pointer away from it, as a reading of the page at rest wants. */
-// Concise rows that still say a line of help, with no message lane reserved under it: the window material's (#1563, `helpLine`).
-const HELP_LINE = new Set([
-  'appearance.windowMaterial',
-  'appearance.glassStyle',
-  'appearance.chromeOpacity',
-  'appearance.contentOpacity',
-  'appearance.menuOpacity',
-  'appearance.sheetOpacity',
-]);
+// Concise rows that still say a line of help, with no message lane reserved under it (`helpLine`).
+const HELP_LINE = new Set(['appearance.glass']);
 
 async function openOn(env, pageId, { theme, query = 'case=sheet' } = {}) {
   const opened = await openFixture(env, query, { theme });
@@ -688,10 +681,9 @@ async function readGeometry(page) {
 
 /** The rows each host page draws, in the order its sections declare them (the fixture's six host categories). */
 const ROW_ORDER = {
-  appearance:
-    'themeMode,theme,density,textSize,tabLabels,windowMaterial,chromeOpacity,contentOpacity,menuOpacity,sheetOpacity,motion,reduceTransparency'
-      .split(',')
-      .map((key) => `appearance.${key}`),
+  appearance: 'themeMode,theme,density,textSize,tabLabels,glass,motion,reduceTransparency'
+    .split(',')
+    .map((key) => `appearance.${key}`),
   general: 'language,restoreSession,update_mode,check_interval_hours,whats_new,live_metrics'
     .split(',')
     .map((key) => `general.${key}`),
@@ -741,13 +733,7 @@ async function listPart(env) {
       );
       if (grouped) {
         const names = read.groups.map((group) => `${group.levels}:${group.name}`);
-        const expected = [
-          '0:Theme',
-          '0:Layout & Text',
-          '0:Window Material',
-          '1:Opacity',
-          '0:Accessibility',
-        ];
+        const expected = ['0:Theme', '0:Layout & Text', '0:Window', '0:Accessibility'];
         check(
           JSON.stringify(names) === JSON.stringify(expected),
           here_,
@@ -1291,7 +1277,7 @@ const READ_TOKENS = () => {
     caption: [caption.backgroundColor, chrome],
     navGutter: [nav.boxShadow.includes(chrome), true],
     contentGutter: [content.boxShadow.includes(chrome), true],
-    // Each pane sees the one sheet fill; a second translucent layer makes the opacity control inaccurate.
+    // Each pane sees the one sheet fill; a second fill over it is a second plane.
     navSurface: [nav.backgroundColor, clear],
     contentSurface: [content.backgroundColor, clear],
   };
