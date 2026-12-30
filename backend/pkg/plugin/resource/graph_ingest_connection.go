@@ -35,7 +35,7 @@ type ingestConnection struct {
 
 	// refreshMu orders concurrent refresh requests through selection and hand-off. It is never taken by the planner or a source.
 	refreshMu sync.Mutex
-	// mu guards the fields below. A source registration may take the ingest's registry lock or the record of details' lock, never the reverse.
+	// mu guards the fields below. A source registration may take the ingest's registry lock, the record of details' lock or the settings', never the reverse.
 	mu       sync.Mutex
 	revision string
 	// outdated says that a session read a catalog of another revision than the one the connection planned from, and that no plan
@@ -286,6 +286,10 @@ func (c *ingestConnection) reconcile() <-chan time.Time {
 	plan, err := g.loadPlan(c.ctx, c.key.pluginID, route)
 	if err != nil {
 		return c.retryLater("graph history could not plan a connection", err)
+	}
+	// The plugin may have taken long to answer. Nothing of a connection that is not recorded any more is named to the history or noted: the switch asked for the next decision.
+	if recording && !g.settings.Enabled(c.key.pluginID, c.key.connection) {
+		return nil
 	}
 	run := plan.running(recording, indexing)
 	var environments map[string]graphhistory.Environment

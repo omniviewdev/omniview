@@ -75,7 +75,13 @@ func (g *GraphIngest) credentialsChanged() {
 // readHostCredentials is the source of the writers of credentials and issuers. It is called from the one goroutine of the
 // writers.
 func (g *GraphIngest) readHostCredentials(ctx context.Context) hostgraph.Credentials {
-	return g.currentFacts(ctx).facts
+	facts := g.currentFacts(ctx).facts
+	// The credential store may have taken long to answer: nothing is listed to the writers once the history is off.
+	if !g.settings.Active() {
+		var off hostgraph.Credentials
+		return off
+	}
+	return facts
 }
 
 // currentFacts is the facts as the host graph takes them, read once after each change. It is called from the one goroutine

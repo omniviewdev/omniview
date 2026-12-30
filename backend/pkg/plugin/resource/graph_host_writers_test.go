@@ -191,6 +191,53 @@ func (s *hostSink) next(t *testing.T) hostFrame {
 	}
 }
 
+// slowFacts is a credential store that answers only after the person has turned something off.
+type slowFacts struct{ meanwhile func() }
+
+func (s slowFacts) CredentialFacts(context.Context) CredentialFacts {
+	s.meanwhile()
+	return CredentialFacts{Known: true}
+}
+
+func (slowFacts) OnCredentialChange(func()) {}
+
+// The host's own writers read the switches and then may wait for the credential store. What was turned off meanwhile is not listed to them.
+func TestTheHostListsNothingThatWasTurnedOffWhileTheCredentialStoreWasAsked(t *testing.T) {
+	for name, c := range map[string]struct {
+		active      bool
+		recorded    []string
+		connections []string
+	}{
+		"one connection left out":   {active: true, recorded: []string{"p1/kept"}, connections: []string{"kept"}},
+		"the whole history off":     {active: false},
+		"nothing changes meanwhile": {active: true, recorded: []string{"p1/kept", "p1/left"}, connections: []string{"kept", "left"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := buildHostRig(t, true)
+			rig.settings.set(true, "p1/kept", "p1/left")
+			rig.connections("p1", types.Connection{ID: "kept"}, types.Connection{ID: "left"})
+			rig.ingest.connectionsListed("p1")
+			rig.ingest.SetCredentialFacts(slowFacts{meanwhile: func() { rig.settings.set(c.active, c.recorded...) }})
+
+			listed := rig.ingest.hostConnections("p1", 10)
+
+			var connections []string
+			total := 0
+			for _, plugin := range listed {
+				total += plugin.Total
+				for _, connection := range plugin.Connections {
+					connections = append(connections, connection.ID)
+				}
+			}
+			assert.Equal(t, c.connections, connections)
+			assert.Equal(t, len(c.connections), total)
+
+			rig.ingest.credentialsChanged()
+			assert.Equal(t, c.active, rig.ingest.readHostCredentials(context.Background()).Known, "the credentials are listed only while the history is on")
+		})
+	}
+}
+
 // hostRig is an ingest with the writers of the host environment over the reference history, and a controller whose connections the test sets.
 type hostRig struct {
 	ctrl     *controller
@@ -636,7 +683,7 @@ func TestHostConnectionsAreTheFirstByIdentifierThePersonRecordsWhateverOrderTheP
 		"the first by identifier, so that which connections are inside a bound never depends on the order a plugin lists them in")
 	assert.Equal(t, "Connection a", plugins[0].Connections[0].Name)
 	readings, asking := rig.settings.reads()
-	assert.Equal(t, snapshots+1, readings, "the switches of the person are read once for the call, and not once for each connection of the plugin")
+	assert.Equal(t, snapshots+2, readings, "the switches of the person are read before the waits of the call and after them, and not once for each connection of the plugin")
 	assert.Equal(t, asked, asking, "and no switch is asked of the settings by itself")
 	assert.Empty(t, rig.ingest.hostConnections("p2", 2), "a topic names one plugin, and a plugin whose list is not known is not among them")
 	assert.Len(t, rig.ingest.hostConnections("p1", 2), 1)

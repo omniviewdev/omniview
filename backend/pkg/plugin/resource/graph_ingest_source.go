@@ -766,6 +766,9 @@ func (l *ingestListing) begin(unit string) error {
 	s.observed.writing = append(s.observed.writing, unit)
 	s.watching.Unlock()
 	if s.typ.recorded() {
+		if err := s.ctx.Err(); err != nil {
+			return err
+		}
 		if err := s.sinkError(s.conn.ingest.sink.BeginSnapshot(s.population(unit))); err != nil {
 			return err
 		}
@@ -800,6 +803,9 @@ func (l *ingestListing) flush(unit string) error {
 	}
 	l.pending[unit], l.keyed[unit] = nil, nil
 	if s.typ.recorded() {
+		if err := s.ctx.Err(); err != nil {
+			return err
+		}
 		if err := s.sinkError(s.conn.ingest.sink.SnapshotPart(s.population(unit), part)); err != nil {
 			return err
 		}
@@ -819,6 +825,9 @@ func (l *ingestListing) end(whole bool) error {
 			return err
 		}
 		if s.typ.recorded() {
+			if err := s.ctx.Err(); err != nil {
+				return err
+			}
 			if err := s.sinkError(s.conn.ingest.sink.EndSnapshot(s.population(unit), complete)); err != nil {
 				return err
 			}
@@ -1261,6 +1270,9 @@ func (s *ingestSource) changes(ctx context.Context, snapshot *sourceReadSnapshot
 			s.observeAgain(unit)
 		}
 		if s.typ.recorded() {
+			if err = s.ctx.Err(); err != nil {
+				return err
+			}
 			if err = s.sinkError(s.conn.ingest.sink.Update(s.population(unit), update.upserts, update.removes)); err != nil {
 				return err
 			}

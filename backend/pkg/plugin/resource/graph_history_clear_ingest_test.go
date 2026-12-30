@@ -313,6 +313,27 @@ func TestADecisionThatPlannedBeforeTheRecordingWasTurnedOffRegistersNoSource(t *
 	assert.Empty(t, held.running())
 }
 
+// A decision that waited for its plugin asks the switch again: nothing of a connection that is not recorded any more is named to the history or noted by the host.
+func TestADecisionThatWaitedForItsPluginNamesNothingOnceTheRecordingIsOff(t *testing.T) {
+	rig := newClearReachRig(t, appstate.NewTestService(t).RootDir())
+	plugin := rig.slowsDown(t)
+	plugin.hold.Store(true)
+	rig.ingest.connectionReady("p1", reachFull)
+	plugin.waiting(t)
+	rig.settings.enabled.Store(false)
+	rig.ingest.SettingsChanged()
+
+	plugin.answer()
+
+	held := rig.ingest.connection("p1", reachFull)
+	require.Eventually(t, held.planned.Load, 10*time.Second, time.Millisecond, "the decision ended")
+	rig.history.sink.mu.Lock()
+	named := len(rig.history.sink.ensured)
+	rig.history.sink.mu.Unlock()
+	assert.Zero(t, named, "no environment is named to the history")
+	assert.Empty(t, historiesKnown(rig.details, "p1", reachFull), "and the record says the connection recorded into no history")
+}
+
 func TestRecordingTurnedOffWhileTheHistoryIsBeingClearedStaysOffWhenItIsCleared(t *testing.T) {
 	rig := newClearReachRig(t, appstate.NewTestService(t).RootDir())
 	rig.recordFull(t)
