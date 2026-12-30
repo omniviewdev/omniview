@@ -371,6 +371,17 @@ for (const [label, candidate, row] of [
   });
 }
 
+test('a logs row that its own rule fails is not also warned as passed', (t) => {
+  const result = invocation(t, {
+    baseline: logsOutput(),
+    candidate: logsOutput({ logs: ['102.5', '115', '116', '117', '118'] }),
+    required: logsRequired,
+  })();
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /logs row slower than the baseline .*p=0\.032/);
+  assert.ok(!result.stdout.includes('::warning'), result.stdout);
+});
+
 test('rows that are not logs rows are held to +10% only', (t) => {
   const result = invocation(t, {
     baseline: logsOutput(),
@@ -399,14 +410,31 @@ test('a run measured once for both snapshots has no regression to report on a lo
   assert.equal(result.status, 0, result.stderr);
 });
 
-// The samples of the nightly run 52725922168: one candidate sample of five is within the baseline's (p=0.032), and the
-// code gave no such change when measured again.
-test('a median above +10% passes where the two sets of five samples overlap', (t) => {
-  const result = invocation(t, {
-    baseline: output({ host: ['9038738', '9053784', '9178657', '9237607', '9061950'] }),
-    candidate: output({ host: ['11365336', '9606365', '10404917', '9170694', '11282340'] }),
-  })();
-  assert.equal(result.status, 0, result.stderr);
+// The three outcomes of a median above +10%. The overlapping samples with p=0.032 are those of the nightly run
+// 52725922168; those with p=0.55 are of 52088400629.
+test('a median above +10% fails where the samples are apart, warns where they overlap at p < 0.05, else says nothing', (t) => {
+  const baseline = output({
+    host: ['9038738', '9053784', '9178657', '9237607', '9061950'],
+    sibling: ['12456', '11947', '12726', '11606', '12110'],
+  });
+  const rows = {
+    host: ['11365336', '9606365', '10404917', '9170694', '11282340'],
+    sibling: ['11597', '11684', '13535', '14463', '16301'],
+  };
+  const warning = `::warning title=Action benchmark budget::${HOST} ${LEAF}: median ns/op 9061950 -> 10404917 (+14.81…%25; limit +10%25), p=0.032: the samples overlap, not failed`;
+  const warnings = (result) => result.stdout.split('\n').filter((line) => line.startsWith('::'));
+
+  const red = invocation(t, { baseline, candidate: output({ ...rows, sdk: repeat('9000') }) })();
+  assert.equal(red.status, 1, red.stderr);
+  assert.equal(
+    red.stderr.trim(),
+    `Action benchmark budget: ${SDK} ${LEAF}: median ns/op 4000 -> 9000 (+125.00%; limit +10%)`,
+  );
+  assert.deepEqual(warnings(red), [warning]);
+
+  const green = invocation(t, { baseline, candidate: output(rows) })();
+  assert.equal(green.status, 0, green.stderr);
+  assert.deepEqual(warnings(green), [warning]);
 });
 
 // The samples of the nightly run 52088400629, where six medians were more than 10% up: three of them by the spread of the
