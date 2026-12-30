@@ -55,7 +55,7 @@
   .root:where([data-ov-variant='primary']) {
     --_fg: var(--ov-fg-over-accent);
     --_icon: currentcolor;
-    --_bg: var(--ov-accent);
+    --_bg: var(--ov-accent-fill);
   }
 
   .root:where([data-ov-variant='ghost']) {

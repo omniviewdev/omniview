@@ -25,7 +25,7 @@ describe('the command stylesheet (Button and IconButton)', () => {
   it('paints from tokens: the quiet fill, the accent, the error control, the hover and pressed overlays, the disabled roles', () => {
     for (const token of [
       '--ov-edge',
-      '--ov-accent',
+      '--ov-accent-fill',
       '--ov-fg-over-accent',
       '--ov-error-fg',
       '--ov-error-control',

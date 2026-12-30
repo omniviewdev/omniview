@@ -193,6 +193,17 @@ export function groundProperties(
       ? colors.accent
       : (bearing.find(seen) ?? bearing.at(-1) ?? colors.accent);
 
+  // On what floats a mark goes further than a fill that bears words: its sign has to be seen on it and not read.
+  const floating = [float, group(float)];
+  const onFloats = (color: string) =>
+    floating.every((ground) => contrastRatio(color, ground) >= MARK);
+  const floatAccent =
+    high || onFloats(accent)
+      ? accent
+      : (lighter.find(
+          (color) => onFloats(color) && contrastRatio(colors['fg-over-accent'], color) >= MARK,
+        ) ?? accent);
+
   const floatGrounds = [float, group(float), over(quiet, group(float), 100)];
   const onFloat = (ink: string) =>
     high ? ink : lift(over(ink, float, 100), pole, floatGrounds, READABLE);
@@ -212,6 +223,7 @@ export function groundProperties(
 
   return [
     ['accent', accent],
+    ['accent-fill', accent],
     ['fg-disabled', disabled(colors['fg-disabled'])],
     ['icon-disabled', disabled(colors['icon-disabled'])],
     ['graph-selected', high ? colors.accent : accent],
@@ -264,6 +276,7 @@ export function groundProperties(
     ['--_sheet-warning-fg', colors['warning-fg']],
     ['--_sheet-error-fg', colors['error-fg']],
     ['--_float', float],
+    ['--_float-accent', floatAccent],
     ['--_float-fg', colors.fg],
     ['--_float-fg-muted', onFloat(colors['fg-muted'])],
     ['--_float-fg-faint', colors['fg-secondary']],

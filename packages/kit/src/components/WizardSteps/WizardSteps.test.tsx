@@ -157,7 +157,7 @@ const css = await readFile(path.join(import.meta.dirname, 'WizardSteps.module.cs
 describe('the WizardSteps stylesheet', () => {
   it("fills the current step's marker with the accent", () => {
     expect(declarationsOf(css, ".step[data-ov-state='current'] .marker")).toMatchObject({
-      'background-color': 'var(--ov-accent)',
+      'background-color': 'var(--ov-accent-fill)',
       color: 'var(--ov-fg-over-accent)',
     });
   });

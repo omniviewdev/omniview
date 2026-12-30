@@ -71,7 +71,7 @@
 
   .step[data-ov-state='current'] .marker {
     border-color: var(--ov-accent);
-    background-color: var(--ov-accent);
+    background-color: var(--ov-accent-fill);
     color: var(--ov-fg-over-accent);
   }
 

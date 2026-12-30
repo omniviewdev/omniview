@@ -907,6 +907,26 @@ describe('GraphCanvas', () => {
     expect(onViewportChange.mock.calls[0]?.[0].k).toBeGreaterThan(1);
   });
 
+  it('leaves the wheel to the page it stands in, and zooms by a pinch or with Command', () => {
+    fakeViewportTime();
+    const onViewportChange = vi.fn();
+    const { container } = render(
+      <GraphCanvas {...ready()} wheel="page" onViewportChange={onViewportChange} />,
+    );
+    const group = canvasOf(container);
+    const turn = { deltaY: -100, clientX: 400, clientY: 250 };
+    // What a listener does not cancel, the page scrolls by.
+    expect(fireEvent.wheel(group, turn)).toBe(true);
+    advanceTime(150);
+    expect(onViewportChange).not.toHaveBeenCalled();
+    for (const held of [{ metaKey: true }, { ctrlKey: true }]) {
+      expect(fireEvent.wheel(group, { ...turn, ...held })).toBe(false);
+      advanceTime(150);
+    }
+
+    expect(onViewportChange).toHaveBeenCalledTimes(2);
+  });
+
   it('reports a wheel zoom once, after the wheel has been still', () => {
     fakeViewportTime();
     const onViewportChange = vi.fn();

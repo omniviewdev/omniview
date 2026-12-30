@@ -63,6 +63,17 @@ describe('the accent of the system', () => {
         );
       }
 
+      const floating = got.get('--_float-accent') ?? '';
+      expect(contrastRatio(themeOf(id).colors['fg-over-accent'], floating)).toBeGreaterThanOrEqual(
+        3,
+      );
+      for (const ground of ['--_float', '--_float-group']) {
+        expect(
+          contrastRatio(floating, grounds.get(ground) ?? ''),
+          `${id} mark on ${ground}`,
+        ).toBeGreaterThanOrEqual(3);
+      }
+
       const ring = got.get('--ov-focus-ring') ?? '';
       for (const ground of [
         '--_sheet',

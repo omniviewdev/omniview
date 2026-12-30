@@ -428,7 +428,7 @@ const stateFill = lookRule(
 const accentPlace = lookRule(
   'ov/accent-place',
   'the accent is for the primary command, a checked control and a bar of progress. What is chosen paints --ov-chosen-fill or --ov-selection-quiet.',
-  (decl) => /var\(--ov-accent\)/.test(decl.value),
+  (decl) => /var\(--ov-accent(?:-fill)?\)/.test(decl.value),
 );
 
 // (viii) Controls and bars take their height from one scale. A square is a picture or a target, which has a size and no height.

@@ -608,6 +608,7 @@ export type TokenName =
   | '--ov-identity-green'
   | '--ov-identity-red'
   | '--ov-shadow-color'
+  | '--ov-accent-fill'
   | '--ov-fill'
   | '--ov-fill-quiet'
   | '--ov-fill-raised'
@@ -848,6 +849,7 @@ export const TOKEN_NAMES = [
   '--ov-identity-green',
   '--ov-identity-red',
   '--ov-shadow-color',
+  '--ov-accent-fill',
   '--ov-fill',
   '--ov-fill-quiet',
   '--ov-fill-raised',

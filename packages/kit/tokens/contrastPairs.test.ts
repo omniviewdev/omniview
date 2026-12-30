@@ -14,6 +14,7 @@ const varName = (value?: string) => /^var\((--[a-z0-9_-]+)\)$/.exec(value ?? '')
 // The names of a ground are derived (`src/theme/grounds.ts`): each is held to the pairs of the role that it comes from. The ground itself is read as a sheet's.
 const ORIGIN: Readonly<Partial<Record<string, ColorRole>>> = {
   fill: 'bg-island',
+  'accent-fill': 'accent',
   'fill-quiet': 'bg-inline',
   'fg-faint': 'fg-secondary',
   selection: 'selection-active',

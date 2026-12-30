@@ -2604,6 +2604,11 @@ function ReadyBody({ canvas, label, root, patience }: BodyProps & { readonly pat
 
   // The wheel and the touchpad pinch need listeners that may cancel the page's own scroll and zoom, which React's are not.
   const wheel = useEffectEvent((event: WheelEvent) => {
+    // A browser says a pinch as a wheel with Control.
+    if (canvas.wheel === 'page' && !event.ctrlKey && !event.metaKey) {
+      return;
+    }
+
     event.preventDefault();
     zoomGesture(
       zoomAt(

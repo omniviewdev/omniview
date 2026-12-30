@@ -336,6 +336,7 @@ export const AREAS = ['window', 'sidebar', 'content', 'group', 'floating', 'list
 /**
  * The names whose value follows the ground a part stands on, beside `fg`, `fg-muted` and `icon`. `src/theme/grounds.ts` derives them.
  *
+ * - `accent-fill`: the accent under words (a primary command). `accent` is the one of marks, which goes further where it stands on what floats.
  * - `fill`: the ground itself, opaque but in a sidebar; a sticky part paints it.
  * - `fill-quiet`: a field, a button, a count, a well at rest. `fill-raised`: the chosen part of a well, a knob.
  * - `link-text`: the word of a link; `link` stays the colour of marks.
@@ -348,6 +349,7 @@ export const AREAS = ['window', 'sidebar', 'content', 'group', 'floating', 'list
  * - `edge`: the line of a part that its fill tells apart: seen in high contrast only.
  */
 export const GROUND_TOKENS = [
+  'accent-fill',
   'fill',
   'fill-quiet',
   'fill-raised',
