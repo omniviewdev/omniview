@@ -822,19 +822,25 @@ it('drops retained host rows when their plugin leaves, even if it declared no se
   }
 });
 
-/** The tab commands (`shell/tabs/commands.ts`) the palette lists, in its order, when they can run: with the last of two tabs on screen, and with the only tab. */
+/** The tab commands (`shell/tabs/commands.ts`) the palette lists, in its order, when they can run: with the last of two tabs on screen, each of an app of its own, and with the only tab. */
 const TWO_TABS = [
   'Close tab',
-  'Close other tabs',
-  'Close tabs to the left',
-  'Close all but pinned',
+  'Close all but pinned in Beta',
+  'Close all in Beta',
   'Duplicate tab',
   'Pin tab',
   'Reload tab',
   'Next tab',
   'Previous tab',
 ];
-const ONE_TAB = ['Close tab', 'Close all but pinned', 'Duplicate tab', 'Pin tab', 'Reload tab'];
+const ONE_TAB = [
+  'Close tab',
+  'Close all but pinned',
+  'Close all in Acme',
+  'Duplicate tab',
+  'Pin tab',
+  'Reload tab',
+];
 /** The Close tab and Toggle panel chords the palette says. */
 const chordsOf = (w: World) =>
   rowsOf(w, 'commands')
@@ -1093,7 +1099,6 @@ describe('the pages source', () => {
     w.store.open({ kind: 'goto' });
     expect(w.store.getSnapshot().hints.map((hint) => hint.label)).toEqual([
       'Open',
-      'Here',
       'New tab',
       'Background tab',
     ]);
@@ -1120,7 +1125,6 @@ describe('the pages source', () => {
     w.store.open({ kind: 'goto' });
     expect(w.store.getSnapshot().hints.map((hint) => hint.label)).toEqual([
       'Open',
-      'Here',
       'New tab',
       'Background tab',
       'New window',
@@ -2355,7 +2359,7 @@ describe("the host's sources", () => {
     for (const [kind, section, count] of [
       ['goto', 'goto', 7],
       ['tabs', 'tabs', 3],
-      ['commands', 'commands', 14],
+      ['commands', 'commands', 13],
     ] as const) {
       w.store.open({ kind });
       expect(rowsOf(w, section)).toHaveLength(count);
@@ -2470,9 +2474,8 @@ describe('the commands', () => {
         .map((row) => [row.title, row.icon, row.shortcut, row.command]),
     ).toEqual([
       ['Close tab', 'close', '⌘W', 'host.tab.close'],
-      ['Close other tabs', 'close', undefined, 'host.tab.close-others'],
-      ['Close tabs to the left', 'close', undefined, 'host.tab.close-left'],
-      ['Close all but pinned', 'close', undefined, 'host.tab.close-unpinned'],
+      ['Close all but pinned in Beta', 'close', undefined, 'host.tab.close-unpinned'],
+      ['Close all in Beta', 'close', undefined, 'host.tab.close-area'],
       ['Duplicate tab', 'copy', undefined, 'host.tab.duplicate'],
       ['Pin tab', 'pin', undefined, 'host.tab.pin'],
       ['Reload tab', 'refresh', undefined, 'host.tab.reload'],
@@ -2575,6 +2578,7 @@ describe('the commands', () => {
     expect(
       rowsOf(w, 'commands').map((row) => [row.title.text, row.availability, row.word]),
     ).toEqual([
+      ['New tab', { state: 'unavailable', reason: 'This window has no new tab' }, 'Unavailable'],
       ...[
         'Close tab',
         'Close other tabs',
@@ -2592,12 +2596,14 @@ describe('the commands', () => {
       ['Next tab', { state: 'unavailable', reason: 'There is no other tab.' }, 'Unavailable'],
       ['Previous tab', { state: 'unavailable', reason: 'There is no other tab.' }, 'Unavailable'],
       ['Close all but pinned', { state: 'unavailable', reason: 'There is no tab' }, 'Unavailable'],
+      ['Close all', { state: 'unavailable', reason: 'There is no tab' }, 'Unavailable'],
     ]);
 
     // One tab: it can be closed, and there is no other to go to.
     w.open(at('acme', 'widgets'));
     w.store.refresh();
     expect(rowsOf(w, 'commands').map((row) => [row.title.text, row.availability.state])).toEqual([
+      ['New tab', 'unavailable'],
       ['Close tab', 'available'],
       ...['Close other tabs', 'Close tabs to the right', 'Close tabs to the left'].map((title) => [
         title,
@@ -2606,6 +2612,7 @@ describe('the commands', () => {
       ...['Duplicate tab', 'Pin tab', 'Reload tab'].map((title) => [title, 'available']),
       ...['Reopen closed tab', 'Next tab', 'Previous tab'].map((title) => [title, 'unavailable']),
       ['Close all but pinned', 'available'],
+      ['Close all in Acme', 'available'],
     ]);
 
     w.open(at('beta', 'items'));
@@ -2768,7 +2775,7 @@ describe('the commands', () => {
     vi.useRealTimers();
   });
 
-  it("offers New terminal when the window has the Terminal tool: in the tool's own words and glyph, in the Panel context, and with no chord, which only the app's menu binds", () => {
+  it("offers New terminal when the window has the Terminal tool: in the tool's own words and glyph, in the Panel context, and with no chord in a browser tab, which keeps it for itself", () => {
     const without = build({ platform: 'mac', panel: createPanelStore() });
     without.store.open({ kind: 'commands' });
     expect(titlesOf(without, 'commands')).not.toContain(NEW_TERMINAL);
@@ -3476,7 +3483,7 @@ describe('through the palette store', () => {
     w.open(at('beta', 'items'));
     const stop = w.palette.attach();
 
-    // The page of another plugin than the tab on screen: it opens in a tab of its own, a preview.
+    // The page of another plugin than the tab on screen: it opens in a tab of its own, after those of its app.
     w.store.open(w.palette.opening());
     w.store.setQuery('gadgets');
     expect(w.store.getSnapshot().rows[0]).toMatchObject({
@@ -3484,7 +3491,7 @@ describe('through the palette store', () => {
       title: { text: 'Gadgets' },
     });
     expect(w.store.activate()).toMatchObject({ status: 'opened' });
-    expect(stripOf(w)).toEqual(['acme/widgets', 'beta/items', 'acme/gadgets']);
+    expect(stripOf(w)).toEqual(['acme/widgets', 'acme/gadgets', 'beta/items']);
     expect(w.store.getSnapshot().open).toBe(false);
 
     w.store.open(w.palette.opening());
@@ -3600,11 +3607,6 @@ describe('through the palette store', () => {
       stop();
     });
 
-    /** The tab goes to Gadgets in north, as when the person or an answer moves it while the palette is open. */
-    const goesNorth = (w: World, id: string): void => {
-      nameConnection(w, routeAt('acme', 'gadgets', 'north'), 'north', 'Gadgets');
-      expect(w.tabs.navigate(id, at('acme', 'gadgets', 'north')).status).toBe('done');
-    };
     const nothingOpens = (w: World): void => {
       const before = w.tabs.getSnapshot();
       w.store.key({ key: 'Enter' });
@@ -3612,24 +3614,17 @@ describe('through the palette store', () => {
       expect(w.store.getSnapshot().open).toBe(true);
     };
 
-    it.each(['leads', 'was chosen by an arrow'])(
-      'lets go of a tab that %s once the tab is of another connection',
-      (how) => {
-        const { w, ids, stop } = narrowed([['south', 'south']]);
-        w.store.setKind('tabs');
-        w.store.setQuery('gadgets');
-        if (how !== 'leads') {
-          w.store.key({ key: 'ArrowDown' });
-        }
-
-        expect(w.store.getSnapshot()).toMatchObject({ activeIndex: 0, focused: how !== 'leads' });
-        goesNorth(w, ids[0]);
-        expect(w.store.getSnapshot().rows[0]).toMatchObject({ elsewhere: true });
-        expect(w.store.getSnapshot()).toMatchObject({ active: '', focused: false });
-        nothingOpens(w);
-        stop();
-      },
-    );
+    it('lets go of a page that was chosen by an arrow once it would open in another connection (#2682)', () => {
+      const { w, stop } = narrowed([]);
+      w.store.setQuery('gadgets');
+      w.store.key({ key: 'ArrowDown' });
+      expect(w.store.getSnapshot()).toMatchObject({ activeIndex: 0, focused: true });
+      nameConnection(w, routeAt('acme', 'widgets', 'north'), 'north');
+      w.tabs.navigate(w.tabs.getSnapshot().active!, at('acme', 'widgets', 'north'));
+      expect(w.store.getSnapshot()).toMatchObject({ active: '', focused: false });
+      nothingOpens(w);
+      stop();
+    });
 
     it('takes the pages for ones of the connection that they would open in, once the tab on screen is of another', () => {
       const { w, stop } = narrowed([]);
@@ -4364,12 +4359,12 @@ describe('the providers the plugins bring', () => {
       stop();
     });
 
-    it('opens it here with Alt Enter: the tab on screen goes to the page, whatever plugin it is of', () => {
+    it('opens a page of another plugin in a tab of its own with Alt Enter too: no tab leaves its connection', () => {
       const { w, row, stop } = setup();
 
       w.store.activate(row('east')?.id, { altKey: true });
 
-      expect(stripOf(w)).toEqual(['east/gadgets']);
+      expect(stripOf(w)).toEqual(['west/widgets', 'east/gadgets']);
       stop();
     });
 

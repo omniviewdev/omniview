@@ -25,6 +25,8 @@ import { pluginSource } from './home/homeTesting';
 import { PluginHost } from './PluginHost';
 import type { PluginEntry } from '../loader/pluginStore';
 import { NO_ROUTE } from './pages/route';
+import { GRAPH_PAGE } from '../../graph/route';
+import type { Route } from '../../shell/core/tabs';
 
 // A tab that moves to another page keeps the page it had until the new one has drawn something (`PAGE_HOLD_MS`, `useReportSettled`). The host says for each kind of page when that is: rows, the empty set or a failure of a list; the object, or what
 // became of it, for a detail and an overview page; the first commit for a page the plugin draws whole, for a page of the host's own, for a state of a plugin that is not there and for the fallback of a page that threw. A page that is only waiting does
@@ -292,7 +294,25 @@ function go(
   params: Readonly<Record<string, string>> = {},
 ): void {
   act(() => {
-    store?.open({ route: { plugin, contribution, params } }, { how: 'here', source: 'test' });
+    store?.open({ route: { plugin, contribution, params } }, { source: 'test' });
+  });
+}
+
+/** A tab at a page of Acme that goes Forward to a page of another plugin: in one place, as only a saved tab does. */
+function stepTo(
+  contribution: string,
+  plugin: string,
+  params: Route['params'] = {},
+  before: Route = { plugin: 'acme', contribution: 'widgets', params: {} },
+): void {
+  const route = { plugin, contribution, params };
+  act(() => {
+    const first = store?.getSnapshot().active;
+    store?.adopt({ id: 'steps', route: before, history: { entries: [before, route], index: 0 } });
+    store?.close(first ?? undefined);
+  });
+  act(() => {
+    store?.forward();
   });
 }
 
@@ -452,11 +472,14 @@ describe('an extension view whose plugin does not run', () => {
             offer: 'peer/manager',
           },
         },
-        { how: 'here', source: 'test' },
+        { source: 'test' },
       );
     });
 
-    const tab = screen.getByRole('tab').querySelector('svg')?.getAttribute('data-ov-glyph');
+    const tab = screen
+      .getByRole('tab', { selected: true })
+      .querySelector('svg')
+      ?.getAttribute('data-ov-glyph');
     expect(tab).toBeTruthy();
     expect(
       screen
@@ -561,7 +584,7 @@ describe('a page that is settled when it is drawn', () => {
     });
     mount();
 
-    go('settles-itself', HOST_PLUGIN);
+    stepTo('settles-itself', HOST_PLUGIN);
 
     expect(holding()).toBe(true);
     expect(screen.getByText('Loading its body')).toBeInTheDocument();
@@ -592,9 +615,20 @@ describe('a page that is settled when it is drawn', () => {
 describe('a page that says a plugin is loading', () => {
   it('holds the page before, as the loading it says is waiting for something, until the plugin is there or the hold ends', () => {
     vi.useFakeTimers();
+    registerHostPage({ id: GRAPH_PAGE, title: 'Graph', icon: 'box', Page: () => <p>Graph</p> });
     mount();
 
-    go('overview', 'late');
+    // The graph of a connection is of its area, whichever plugin has loaded.
+    stepTo(
+      'overview',
+      'late',
+      { connection: 'north' },
+      {
+        plugin: HOST_PLUGIN,
+        contribution: GRAPH_PAGE,
+        params: { plugin: 'late', connection: 'north' },
+      },
+    );
     expect(holding()).toBe(true);
     act(() => {
       vi.advanceTimersByTime(PAGE_HOLD_MS);

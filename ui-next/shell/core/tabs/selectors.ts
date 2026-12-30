@@ -1,5 +1,5 @@
 import { NO_CONTEXT, sameContext } from './context';
-import { identities, type IdentityEntry } from './identity';
+import { identities, outside, type IdentityEntry } from './identity';
 import { sameItems } from './json';
 import { sameSubject } from './subject';
 import type { Breadcrumb, Identity, Selectors, StripItem, Tab, TabId, TabsState } from './types';
@@ -10,6 +10,7 @@ import type { Breadcrumb, Identity, Selectors, StripItem, Tab, TabId, TabsState 
 // rule for rows, applied to tabs: a unit renders for its own data).
 
 type Derived = {
+  readonly outside: boolean;
   readonly tabs: TabsState['tabs'];
   readonly order: TabsState['order'];
   readonly entries: ReadonlyMap<TabId, IdentityEntry>;
@@ -25,7 +26,6 @@ const stripItemOf = (id: TabId, identity: Identity, tab: Tab): StripItem =>
     context: tab.face.context ?? NO_CONTEXT,
     scope: tab.face.scope?.label ?? '',
     pinned: tab.flags.pinned,
-    preview: tab.flags.preview,
     unsaved: tab.flags.unsaved,
     attention: tab.flags.attention,
     singleton: tab.face.singleton,
@@ -39,7 +39,6 @@ const sameStripItem = (item: StripItem, identity: Identity, tab: Tab): boolean =
   item.icon === tab.face.icon &&
   item.scope === (tab.face.scope?.label ?? '') &&
   item.pinned === tab.flags.pinned &&
-  item.preview === tab.flags.preview &&
   item.unsaved === tab.flags.unsaved &&
   item.attention === tab.flags.attention &&
   item.singleton === tab.face.singleton &&
@@ -62,7 +61,11 @@ export function createSelectors(): Selectors {
     | undefined;
 
   const derive = (state: TabsState): Derived => {
-    if (derived?.tabs === state.tabs && derived.order === state.order) {
+    if (
+      derived?.tabs === state.tabs &&
+      derived.order === state.order &&
+      derived.outside === outside(state)
+    ) {
       return derived;
     }
 
@@ -86,6 +89,7 @@ export function createSelectors(): Selectors {
     }
 
     derived = {
+      outside: outside(state),
       tabs: state.tabs,
       order: state.order,
       entries,

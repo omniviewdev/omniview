@@ -17,7 +17,6 @@ import type {
 //
 // PORTED (harness case, file:line):
 //   P1  how(event): the modifier mapping of S64                       R2Store/unit.cjs:314    through a palette row, on both platforms
-//   P2  preview tabs (S24): search opens a preview ...               R2Store/unit.cjs:261    a result opens as one, the next replaces it, the settings change it
 //   P3  availability (S65): available, degraded, unavailable          R2Store/unit.cjs:113    the row says it; Enter opens, opens the recovery page or refuses with the reason
 //   P4  K1: an open singleton is activated and pointed at the place   R2Store/unit.cjs:1598-1711  a setting row is the Settings page with its row as the reveal
 //   P5  a plugin whose functions throw never breaks the model (S89)  R2Store/unit.cjs:955    a provider, the host's availability or describe that throws
@@ -53,7 +52,7 @@ const cloud = (match: () => readonly Candidate[]) => ({
 describe('P1: the modifier mapping of S64, on a palette row', () => {
   const mac = [
     [{}, 'smart'],
-    [{ altKey: true }, 'here'],
+    [{ altKey: true }, 'smart'],
     [{ metaKey: true }, 'background'],
     [{ metaKey: true, shiftKey: true }, 'new'],
     [{ shiftKey: true }, 'window'],
@@ -117,11 +116,10 @@ describe('P1: the modifier mapping of S64, on a palette row', () => {
     expect(hows).toEqual(['smart', 'new']);
   });
 
-  it('gives every disposition its result: here navigates the tab on screen, background leaves the focus, window is handed back', () => {
+  it('gives every disposition its result: a plain press navigates the tab on screen, background leaves the focus, window is handed back', () => {
     const f = makePalette({ windows: true });
     f.palette.registerProvider(cloud(() => [instances(), page('volumes', 'Volumes')]));
     const first = f.tabs.open({ route: { plugin: 'cloud', contribution: 'buckets' } });
-    f.tabs.store.keep(first);
     const open = (query: string, how: ModifierEvent | OpenHow) => {
       f.palette.open();
       f.palette.setQuery(query);
@@ -148,92 +146,6 @@ describe('P1: the modifier mapping of S64, on a palette row', () => {
       result: { status: 'window' },
     });
     expect(f.tabs.ids()).toHaveLength(3);
-  });
-});
-
-describe('P2: a result opens as a preview tab, and the settings change that (S24)', () => {
-  const setup = (): Fixture => {
-    const f = makePalette();
-    f.palette.registerProvider(
-      cloud(() => [
-        page('instances', 'Instances', { route: { plugin: 'cloud', contribution: 'instances' } }),
-        {
-          id: 'users',
-          kind: 'page',
-          title: 'Users',
-          route: { plugin: 'access', contribution: 'users' },
-        },
-        {
-          id: 'service',
-          kind: 'page',
-          title: 'Services',
-          route: { plugin: 'stack', contribution: 'services' },
-        },
-      ]),
-    );
-    f.tabs.open({ route: { plugin: 'host', contribution: 'home' } });
-    return f;
-  };
-
-  const choose = (f: Fixture, query: string): ActivateResult => {
-    f.palette.open();
-    f.palette.setQuery(query);
-    return f.palette.activate();
-  };
-
-  it('opens the first as a preview, and the next of another plugin replaces it in place', () => {
-    const f = setup();
-    const before = f.tabs.ids().length;
-    const first = choose(f, 'inst');
-    expect(first).toMatchObject({
-      status: 'opened',
-      result: { status: 'done', change: 'created' },
-    });
-    const previews = () => f.tabs.ids().filter((id) => f.tabs.state().tabs[id]?.flags.preview);
-    expect(previews()).toHaveLength(1);
-    const preview = previews()[0];
-    const place = f.tabs.ids().indexOf(preview ?? '');
-    choose(f, 'users');
-    expect(previews()).toHaveLength(1);
-    expect(f.tabs.state().tabs[preview ?? '']).toBeUndefined();
-    expect(f.tabs.ids().indexOf(previews()[0] ?? '')).toBe(place);
-    expect(f.tabs.ids()).toHaveLength(before + 1);
-    expect(f.tabs.state().closed).toHaveLength(0);
-  });
-
-  it('keeps a tab that was kept, and opens the next preview beside it', () => {
-    const f = setup();
-    choose(f, 'inst');
-    const preview = f.tabs.current();
-    f.tabs.store.keep(preview);
-    choose(f, 'users');
-    expect(f.tabs.state().tabs[preview]).toBeDefined();
-    expect(f.tabs.ids().filter((id) => f.tabs.state().tabs[id]?.flags.preview)).toHaveLength(1);
-  });
-
-  it('follows the setting "Open search results": always a new tab, or always the current one', () => {
-    const f = setup();
-    f.tabs.preferences.openResults = 'new-tab';
-    const created = choose(f, 'inst');
-    expect(
-      created.status === 'opened' &&
-        created.result.status === 'done' &&
-        f.tabs.state().tabs[created.result.id]?.flags.preview,
-    ).toBe(false);
-    f.tabs.preferences.openResults = 'current-tab';
-    const here = f.tabs.current();
-    const navigated = choose(f, 'users');
-    expect(
-      navigated.status === 'opened' && navigated.result.status === 'done' && navigated.result.id,
-    ).toBe(here);
-    f.tabs.preferences.openResults = 'smart';
-    f.tabs.preferences.reusePreview = false;
-    const plain = choose(f, 'serv');
-    expect(
-      plain.status === 'opened' &&
-        plain.result.status === 'done' &&
-        f.tabs.state().tabs[plain.result.id]?.flags.preview,
-    ).toBe(false);
   });
 });
 

@@ -267,7 +267,6 @@ function mount(ticked: boolean, seen: readonly string[] = ['name', 'zone', 'mark
           route: { plugin: 'acme', contribution: 'widgets', params: { connection: 'north' } },
           key: 'acme:widgets:',
           pinned: false,
-          preview: false,
         },
       ],
     },

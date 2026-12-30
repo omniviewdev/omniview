@@ -9,7 +9,16 @@ import {
   type Route,
   type RouteInput,
 } from '../../../shell';
-import type { TabRoute } from '../../../shell/core/tabs';
+import {
+  connectionArea,
+  UNKNOWN_AREA,
+  type AreaFace,
+  type AreaKey,
+  type TabRoute,
+} from '../../../shell/core/tabs';
+import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
+import { GRAPH_PAGE } from '../../../graph/route';
+import { NEW_TAB_PAGE, newTabPlace } from '../pages/newTabRoute';
 import type {
   ContributionV1,
   CustomPageV1,
@@ -34,7 +43,7 @@ import {
 import { HOME_ROUTE, hostPageOf } from '../../../shell/hostPages';
 import type { PluginEntry } from '../../loader/pluginStore';
 import type { PluginSource } from '../../loader/pluginSource';
-import { HOME_PAGE } from '../../../shell/hostPages';
+import { HOME_PAGE, HOST_PLUGIN } from '../../../shell/hostPages';
 import type { Published } from './published';
 import { isSchemaPage, sameSchemaSubject } from '../schemaPages/routes';
 import { tabContextOf, type PageAbout } from '../pages/tabContext';
@@ -354,6 +363,122 @@ export function samePage(plugins: PluginSource, a: TabRoute, b: TabRoute): boole
 export const readsNoConnection = (page: PageV1 | undefined): boolean =>
   page?.kind === 'custom' && page.scope === 'plugin';
 
+/** The connection whose objects the page at `route` shows: none for a page that is read in none. The host's Graph page and the page of an empty tab name another plugin's in their parameters. */
+export function shownConnectionOf(
+  entries: readonly PluginEntry[],
+  route: TabRoute,
+): { readonly plugin: string; readonly key: string } | undefined {
+  if (route.kind !== 'extension-view' && route.plugin === HOST_PLUGIN) {
+    const plugin =
+      route.contribution === GRAPH_PAGE || route.contribution === NEW_TAB_PAGE
+        ? textParamsOf(route).plugin
+        : undefined;
+    const key = connectionOf(route);
+    return plugin === undefined || key === undefined ? undefined : { plugin, key };
+  }
+
+  const entry = entries.find((candidate) => candidate.id === route.plugin);
+  if (
+    route.kind !== 'extension-view' &&
+    entry?.phase === 'ready' &&
+    readsNoConnection(entry.contribution.pages[pageOf(entry.contribution, route)])
+  ) {
+    return undefined;
+  }
+
+  // A view in a sidebar is read in the connection it names, and in none where it names none.
+  const key = connectionOf(route);
+  return key === undefined ? undefined : { plugin: route.plugin, key };
+}
+
+/** The area of the window's own pages, and that of the pages of an app that are read in none of its connections. */
+const HOME_AREA: AreaKey = 'home';
+const appArea = (plugin: string): AreaKey => JSON.stringify(['app', plugin]);
+
+/** The connection whose area a page is of: the one it shows, or is about (`CustomPageV1.subject`: its settings), whichever plugin draws it. */
+export function areaConnectionOf(
+  entries: readonly PluginEntry[],
+  route: TabRoute,
+): { readonly plugin: string; readonly key: string } | undefined {
+  const shown = shownConnectionOf(entries, route);
+  if (shown !== undefined || route.kind === 'extension-view') {
+    return shown;
+  }
+
+  const entry = entries.find((candidate) => candidate.id === route.plugin);
+  const page =
+    entry?.phase === 'ready'
+      ? entry.contribution.pages[pageOf(entry.contribution, route)]
+      : undefined;
+  const about =
+    page?.kind === 'custom' && page.scope === 'plugin' && page.subject !== undefined
+      ? textParamsOf(route)[page.subject]
+      : undefined;
+  return about === undefined ? undefined : { plugin: route.plugin, key: about };
+}
+
+/**
+ * The area of a page, which a tab never leaves (`Contributions.area`): its connection; else the app's, or the window's own. None for a page of a connection, and the graph of one, that names none: it waits for a choice. Not known while its plugin has not loaded.
+ */
+function areaOf(entries: readonly PluginEntry[], route: TabRoute): AreaKey | undefined {
+  const connection = areaConnectionOf(entries, route);
+  if (connection !== undefined) {
+    return connectionArea(connection.plugin, connection.key);
+  }
+
+  if (route.kind === 'extension-view') {
+    return appArea(route.plugin);
+  }
+
+  const empty = newTabPlace(route)?.plugin;
+  if (empty !== undefined) {
+    // An app with a landing has pages of its own; in any other, what is opened first says the connection.
+    const app = entries.find((candidate) => candidate.id === empty);
+    return app?.phase === 'ready' && app.contribution.landing === undefined
+      ? undefined
+      : appArea(empty);
+  }
+
+  if (route.plugin === HOST_PLUGIN) {
+    return route.contribution === GRAPH_PAGE ? undefined : HOME_AREA;
+  }
+
+  const entry = entries.find((candidate) => candidate.id === route.plugin);
+  if (entry?.phase !== 'ready') {
+    return UNKNOWN_AREA;
+  }
+
+  return readsNoConnection(entry.contribution.pages[pageOf(entry.contribution, route)])
+    ? appArea(route.plugin)
+    : undefined;
+}
+
+/** What a person knows a connection by, where its name is not known: the key is never said. */
+const UNNAMED = 'this connection';
+
+/** The words and the picture of an area (`Contributions.describeArea`). */
+function areaFaceOf(
+  entries: readonly PluginEntry[],
+  names: ConnectionNames,
+  route: TabRoute,
+): AreaFace | undefined {
+  const connection = areaConnectionOf(entries, route);
+  if (connection !== undefined) {
+    const { plugin, key } = connection;
+    const name = names.named(plugin, key) ?? names.get(plugin, key) ?? UNNAMED;
+    return { name, connection: connectionIdentity({ plugin, key, name }) };
+  }
+
+  const owner = newTabPlace(route)?.plugin ?? route.plugin;
+  if (owner === HOST_PLUGIN) {
+    return { name: 'Home', plugin: { id: HOST_PLUGIN, name: 'Home', icon: { glyph: 'house' } } };
+  }
+
+  const entry = entries.find((candidate) => candidate.id === owner);
+  const { plugin } = entry === undefined ? {} : tabContextOf({ entry });
+  return plugin && { name: plugin.name, plugin };
+}
+
 /** The routes that were read while their plugin had several connections: nobody chose, and the last one that is left is no choice of the person's either. */
 const toChoose = new WeakSet<Route>();
 
@@ -544,6 +669,10 @@ export function createContributions({
 
   return {
     describeView,
+    area: (route) => areaOf(plugins.getSnapshot(), route),
+    afterLast: (route) =>
+      areaConnectionOf(plugins.getSnapshot(), route) === undefined ? HOME_ROUTE : undefined,
+    describeArea: (route) => areaFaceOf(plugins.getSnapshot(), names, route),
     describe: (route): Description | undefined => {
       // A page of the host's own (the Plugins page, Home): no scope, no path and no plugin name (ch16 X7). Plugins is a singleton tab of the whole window (ch16 S9); Home is an ordinary tab, and several may exist.
       const hosted = hostPageOf(route);
@@ -552,6 +681,7 @@ export function createContributions({
           title: hosted.titleOf?.(route) ?? hosted.title,
           icon: hosted.icon,
           singleton: hosted.singleton !== false,
+          empty: hosted.empty,
           path: [],
         };
       }
@@ -777,7 +907,10 @@ export function createContributions({
       }
 
       // A sidebar entry names a page, not a connection: the page opens in the connection of the tab it is opened from.
-      const inherited = from?.plugin === route.plugin ? connectionOf(from) : undefined;
+      const inherited =
+        from !== undefined && (newTabPlace(from)?.plugin ?? from.plugin) === route.plugin
+          ? connectionOf(from)
+          : undefined;
       let params =
         route.params.connection === undefined && typeof inherited === 'string'
           ? { ...route.params, connection: inherited }

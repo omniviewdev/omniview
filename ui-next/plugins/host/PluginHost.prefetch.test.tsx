@@ -474,7 +474,7 @@ describe('a link that goes away with the pointer or the focus on it', () => {
     act(() => {
       tabs().open(
         { route: { plugin: 'acme', contribution: 'plain', params: {} } },
-        { how: 'here', source: 'test' },
+        { source: 'test' },
       );
     });
     wait(PREFETCH_RELEASE_MS);
@@ -614,13 +614,13 @@ describe('a row of the palette that is highlighted', () => {
     act(() => {
       tabs().open(
         { route: { plugin: 'acme', contribution: 'gadgets', params: {} } },
-        { how: 'here', source: 'test' },
+        { source: 'test' },
       );
     });
     act(() => {
       tabs().open(
         { route: { plugin: 'acme', contribution: 'widgets', params: {} } },
-        { how: 'here', source: 'test' },
+        { source: 'test' },
       );
     });
 

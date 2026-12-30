@@ -1,7 +1,8 @@
+import { mayStep } from './area';
 import { keepSaid } from './face';
 import { equalJson, lenientJson } from './json';
 import { normaliseKeepAlive } from './keepAlive';
-import { ensureHome, findByKey } from './open';
+import { ensureHome, findByKey, goesOn, openFrom } from './open';
 import { losesDraft, movedFlags, replaced, stepped, type Context, type Resolved } from './resolve';
 import { sameMount, sameRoute, sameView } from './route';
 import {
@@ -80,7 +81,7 @@ export function goto(state: TabsState, n: number): Step<TabResult> {
 export const last = (state: TabsState): Step<TabResult> =>
   activate(state, state.order.at(-1) ?? null);
 
-/** Pins or unpins: the tab moves across the pinned boundary, and a preview becomes permanent (ch16 S24, S38). */
+/** Pins or unpins: the tab moves across the pinned boundary (ch16 S38). A pinned tab keeps its page (`open.ts`). */
 export function pin(state: TabsState, id: TabId | null, pinned?: boolean): Step<TabResult> {
   const tab = id === null ? undefined : state.tabs[id];
   if (!tab || id === null) {
@@ -105,7 +106,7 @@ export function pin(state: TabsState, id: TabId | null, pinned?: boolean): Step<
 
 /**
  * Moves a tab to a final index in the strip, which crosses the pinned boundary only by pinning or unpinning it (ch16 S45): a tab dropped inside the pinned zone is pinned, one dropped
- * after it is not, and `pinned` says what the flag is after the move (a pinned tab dropped past the zone lands at its end). A move makes a preview permanent.
+ * after it is not, and `pinned` says what the flag is after the move (a pinned tab dropped past the zone lands at its end). A tab that a person puts somewhere is theirs, and no more the one beside another (`Tab.beside`).
  */
 export function reorder(
   state: TabsState,
@@ -134,7 +135,7 @@ export function reorder(
   }
 
   const order = [...others.slice(0, target), id, ...others.slice(target)];
-  const moved = changeTab(tab, { flags: flagsOf({ ...tab.flags, pinned, preview: false }) });
+  const moved = changeTab(tab, { flags: flagsOf({ ...tab.flags, pinned }), beside: undefined });
   return done(
     patch(withTab(state, moved), {
       order: order.every((other, i) => other === state.order[i])
@@ -143,18 +144,6 @@ export function reorder(
     }),
     id,
   );
-}
-
-/** A preview tab becomes permanent: on any click or key in the page, a double-click on the tab, pin, a move, or a second navigation (ch16 S24). */
-export function keep(state: TabsState, id: TabId | null): Step<TabResult> {
-  const tab = id === null ? undefined : state.tabs[id];
-  if (!tab || id === null) {
-    return missing(state, id);
-  }
-
-  return tab.flags.preview
-    ? done(withTab(state, changeTab(tab, { flags: flagsOf({ ...tab.flags, preview: false }) })), id)
-    : unchanged(state);
 }
 
 /**
@@ -171,7 +160,7 @@ export function setPageState(state: TabsState, id: TabId, value: unknown): Step<
   return { state: withTab(state, changeTab(tab, { pageState })), result: true };
 }
 
-/** A draft makes a preview permanent. Clearing the draft may let the cap evict its page. `part`: who says it, the page or the forms in it. */
+/** Clearing the draft may let the cap evict its page. `part`: who says it, the page or the forms in it. */
 export function setDraft(
   state: TabsState,
   id: TabId,
@@ -185,12 +174,7 @@ export function setDraft(
 
   return {
     state: applyKeepAlive(
-      withTab(
-        state,
-        changeTab(tab, {
-          flags: flagsOf({ ...tab.flags, [part]: value, preview: !value && tab.flags.preview }),
-        }),
-      ),
+      withTab(state, changeTab(tab, { flags: flagsOf({ ...tab.flags, [part]: value }) })),
     ),
     result: true,
   };
@@ -253,13 +237,39 @@ export function reload(
   );
 }
 
-export const canGo = (tab: Tab | undefined, direction: HistoryDirection): boolean =>
-  tab !== undefined &&
-  (direction === 'back'
-    ? tab.history.index > 0
-    : tab.history.index < tab.history.entries.length - 1);
+/** The entry a step leads to, never one of another area, and whether the tab itself goes there: a tab that holds its page goes between the entries of that page alone. */
+function stepOf(ctx: Context, tab: Tab, direction: HistoryDirection) {
+  const { entries, own, index: from } = tab.history;
+  const index = from + (direction === 'back' ? -1 : 1);
+  const route = entries[index];
+  if (route === undefined || !mayStep(ctx.plugins, tab, route)) {
+    return undefined;
+  }
 
-/** One step in a tab's history (ch16 S50): the page of that entry, given what that page kept when the tab left it, and nothing asked of the page. The page it leaves keeps its state with its entry (H7). Asks about unsaved changes. */
+  // What a view said of itself stands over a step between its own parameters: it is still drawn, and says nothing again of words that did not change.
+  const { face, key } = ctx.plugins.look(
+    route,
+    sameMount(tab.location.route, route) ? tab.said : undefined,
+  );
+  const to: Resolved = { route, face, key };
+  // The link between the two entries: the later one says who made it.
+  const linked = own?.[Math.max(index, from)] === true && !losesDraft(ctx, tab, true);
+  if (linked || goesOn(ctx, tab, to)) {
+    return { index, to, inPlace: true };
+  }
+
+  // A page there is one of has no other tab to open in: a pin steps in place, and an edit stays where it is.
+  const only = face.singleton && key === tab.location.key;
+  return only && losesDraft(ctx, tab, false) ? undefined : { index, to, inPlace: only };
+}
+
+/** Whether a step leads anywhere. Back from a page that its tab holds opens beside it; Forward does not. */
+export const canGo = (ctx: Context, tab: Tab | undefined, direction: HistoryDirection): boolean => {
+  const step = tab && stepOf(ctx, tab, direction);
+  return step !== undefined && (direction === 'back' || step.inPlace);
+};
+
+/** One step in a tab's history (ch16 S50): the page of that entry, given what that page kept when the tab left it, and nothing asked of the page. The page it leaves keeps its state with its entry (H7). Back from a page that the tab holds opens the entry beside it, as it was left, and leaves the tab its history. */
 export function step(
   state: TabsState,
   ctx: Context,
@@ -276,45 +286,38 @@ export function step(
     return missing(state, id);
   }
 
-  if (!canGo(tab, direction)) {
+  const step = stepOf(ctx, tab, direction);
+  if (step === undefined || (direction === 'forward' && !step.inPlace)) {
     return unchanged(state);
   }
 
-  const index = tab.history.index + (direction === 'back' ? -1 : 1);
-  const route = tab.history.entries[index];
-  if (!route) {
-    return unchanged(state);
-  }
-
+  const { index, to } = step;
+  const { route } = to;
   // A singleton page is one tab in the whole app (ch16 S26): the entry that is that page shows the tab that holds it, and this tab stays where it is.
-  // What a view said of itself stands over a step between its own parameters: it is still drawn, and says nothing again of words that did not change.
-  const looked = ctx.plugins.look(
-    route,
-    sameMount(tab.location.route, route) ? tab.said : undefined,
-  );
-  const elsewhere = looked.face.singleton ? findByKey(state, looked.key, route.kind) : undefined;
+  const elsewhere = to.face.singleton ? findByKey(state, to.key, route.kind) : undefined;
   if (elsewhere && elsewhere.id !== id) {
     return done(show(state, elsewhere.id), elsewhere.id);
   }
 
-  const to: Resolved = { route, face: looked.face, key: looked.key };
-  // The link between the two entries: the later one says who made it.
-  if (
-    losesDraft(ctx, tab, tab.history.own?.[Math.max(index, tab.history.index)] === true) &&
-    guard.confirmed !== true
-  ) {
-    return { state, result: { status: 'confirm', action: 'navigate', tabs: [id] } };
+  if (!step.inPlace) {
+    const pageState = tab.history.states?.[index] ?? undefined;
+    const opened = openFrom(
+      state,
+      { ctx, resolved: to, how: 'smart', ask: undefined, pageState },
+      tab,
+      state.active === id,
+    );
+    return done(opened.state, opened.result.id);
   }
 
   const arrived = stepped(tab.history, index, tab.pageState);
   const moved = changeTab(tab, {
-    location: Object.freeze({ route, key: looked.key, generation: tab.location.generation }),
-    face: looked.face,
+    location: Object.freeze({ route, key: to.key, generation: tab.location.generation }),
+    face: to.face,
     history: arrived.history,
     pageState: arrived.pageState,
     moves: tab.moves + 1,
-    // A step in the history is no new keep of a preview.
-    flags: flagsOf({ ...movedFlags(ctx, tab, to), preview: tab.flags.preview }),
+    flags: movedFlags(ctx, tab, to),
     reveal: undefined,
   });
   return done(applyKeepAlive(withTab(state, moved)), id);

@@ -3,7 +3,7 @@ import type { PanelStore } from '../core/panel';
 import { focusTab, inPanel, moveToPane, togglePanel, togglePanelMaximized } from './focus';
 
 /** The panel owns Close Session even when no session is shown, not Close Tab. */
-export function usePanelChords(store: PanelStore | undefined): void {
+export function usePanelChords(store: PanelStore | undefined, newTerminal?: () => void): void {
   useChordRoute(
     'panel',
     (event, { keymap }) => {
@@ -12,7 +12,7 @@ export function usePanelChords(store: PanelStore | undefined): void {
       }
 
       const hit = keymap.route('panel', event, { inPanel: inPanel(event.target) });
-      if (hit === undefined) {
+      if (hit === undefined || (hit.command === 'host.terminal.new' && newTerminal === undefined)) {
         return;
       }
 
@@ -35,7 +35,11 @@ export function usePanelChords(store: PanelStore | undefined): void {
       }
 
       event.preventDefault();
-      if (hit.command === 'host.panel.maximize') {
+      if (hit.command === 'host.terminal.new') {
+        if (!event.repeat) {
+          newTerminal?.();
+        }
+      } else if (hit.command === 'host.panel.maximize') {
         if (!event.repeat) {
           togglePanelMaximized(store);
         }

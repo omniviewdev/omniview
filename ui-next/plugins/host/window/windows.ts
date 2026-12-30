@@ -137,7 +137,13 @@ export function withWindows(
     service.open(
       JSON.stringify({
         version: SESSION_VERSION,
-        tabs: { version: STATE_VERSION, active: tab.id, recent: [tab.id], tabs: [tab] },
+        // It stands beside no tab there (`Tab.beside`).
+        tabs: {
+          version: STATE_VERSION,
+          active: tab.id,
+          recent: [tab.id],
+          tabs: [{ ...tab, beside: undefined }],
+        },
       }),
       at === undefined ? undefined : { window: await own(), ...at },
     );

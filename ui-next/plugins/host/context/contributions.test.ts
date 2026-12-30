@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createTabsStore, type Description, type Route } from '../../../shell';
+import { connectionArea, UNKNOWN_AREA } from '../../../shell/core/tabs';
 import type { CustomPageV1, FrameV1, OverviewPageV1 } from '@omniviewdev/runtime/ui/pages/v1';
 import { unloadedFailure } from '../../loader/failure';
 import { admitOrThrow } from '../../contract/admit';
@@ -1212,8 +1213,9 @@ describe('a custom page about a connection of its plugin', () => {
       connections: [connection('acme', NORTH, 'Payments'), connection('acme', SOUTH, 'south')],
     });
     expect(nameOf(first)).toBe('Connection settings, Payments');
-    tabs.replace(first, at('gone-0123456789'));
-    expect(nameOf(first)).not.toContain('Payments');
+    expect(nameOf(open('gone-0123456789'))).not.toContain('Payments');
+    // Another connection's settings are another tab: a page cannot take its own there.
+    expect(tabs.replace(first, at(SOUTH)).status).toBe('refused');
   });
 
   it('is a stand-in, which a tab that has a face keeps, while the host holds no such connection of this plugin (a list not read; a key only another plugin lists), and none for a page with no usable subject', () => {
@@ -1541,5 +1543,85 @@ describe('whether two routes are one page, with other filters at most', () => {
   it('says so of no page of the host, and of none whose plugin has not loaded', () => {
     expect(samePage(plugins, HOME_ROUTE, { ...HOME_ROUTE, params: { q: 'a' } })).toBe(false);
     expect(samePage(plugins, route('slow', 'list'), route('slow', 'list', { q: 'a' }))).toBe(false);
+  });
+});
+
+describe('the area of a page: what a tab stays in', () => {
+  const page = (over: Partial<CustomPageV1>): CustomPageV1 => ({
+    kind: 'custom',
+    title: 'Page',
+    icon: 'box',
+    scope: 'plugin',
+    Body: () => null,
+    ...over,
+  });
+  const pages = { ...acme().pages, landing: page({}), settings: page({ subject: 'id' }) };
+  const { contributions } = world([
+    ready('acme', 'Acme', { pages, landing: 'landing' }),
+    ready('other', 'Other'),
+    loading(),
+  ]);
+  const { area } = contributions;
+  const north = { connection: 'north' };
+  const view = {
+    kind: 'extension-view',
+    plugin: 'acme',
+    point: 'tools',
+    offer: 'other/releases',
+  } as const;
+
+  it('is one connection for its pages, a view of another plugin in it, its graph and the page of its settings', () => {
+    const own = area?.(route('acme', 'widgets', north));
+    expect(own).toBe(connectionArea('acme', 'north'));
+    expect(area?.({ ...view, ...north })).toBe(own);
+    expect(area?.(route(HOST_PLUGIN, 'graph', { plugin: 'acme', ...north }))).toBe(own);
+    expect(area?.(route('acme', 'settings', { id: 'north' }))).toBe(own);
+    expect(area?.(route('acme', 'omniview.schema-list', { type: 'cogs', ...north }))).toBe(own);
+  });
+
+  it('is told apart for a connection of the same key in another plugin, and for another connection', () => {
+    const areas = [
+      area?.(route('acme', 'widgets', north)),
+      area?.(route('acme', 'widgets', { connection: 'south' })),
+      area?.(route('other', 'widgets', north)),
+      area?.(route('acme', 'landing')),
+      area?.(view),
+      area?.(route(HOST_PLUGIN, 'home')),
+    ];
+    expect(areas[3]).toBe(areas[4]);
+    expect(new Set(areas).size).toBe(5);
+    expect(areas).not.toContain(undefined);
+  });
+
+  it('is none for a page that waits for a choice, and is not known for one of a plugin that has not loaded', () => {
+    expect(area?.(route('acme', 'widgets'))).toBeUndefined();
+    expect(area?.(route(HOST_PLUGIN, 'graph'))).toBeUndefined();
+    expect(area?.(route('slow', 'landing'))).toBe(UNKNOWN_AREA);
+    expect(area?.(route('slow', 'landing', north))).toBe(connectionArea('slow', 'north'));
+  });
+
+  it('is left with no page in a connection, and leads Home from any other', () => {
+    const { afterLast } = contributions;
+    expect(afterLast?.(route('acme', 'widgets', north))).toBeUndefined();
+    expect(afterLast?.(route('acme', 'settings', { id: 'north' }))).toBeUndefined();
+    expect(afterLast?.(route('acme', 'landing'))).toEqual(HOME_ROUTE);
+    expect(afterLast?.(HOME_ROUTE)).toEqual(HOME_ROUTE);
+  });
+
+  it('is known by the name of its connection, never by the key, and by the name of its app', () => {
+    const known = world([ready('acme', 'Acme', { pages, landing: 'landing' })]);
+    const say = (at: Route) => known.contributions.describeArea?.(at);
+    expect(say(route('acme', 'widgets', north))?.name).toBe('this connection');
+    known.names.give('acme', 'north', 'prod-eu');
+    expect(say(route('acme', 'widgets', north))).toEqual({
+      name: 'prod-eu',
+      connection: { visual: 'conn:acme/north', name: 'prod-eu' },
+    });
+    expect(say(route('acme', 'landing'))).toMatchObject({ name: 'Acme', plugin: { id: 'acme' } });
+    expect(say(HOME_ROUTE)?.name).toBe('Home');
+  });
+
+  it('is the home of the window for its own pages', () => {
+    expect(area?.(route(HOST_PLUGIN, 'settings'))).toBe(area?.(HOME_ROUTE));
   });
 });

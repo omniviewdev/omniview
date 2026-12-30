@@ -11,7 +11,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { heldDrafts } from '../core/drafts';
 import type { KeepAlive, TabRoute, TabsStore } from '../core/tabs';
-import { boot, cloudPage } from '../core/tabs/testing';
+import { areaWorld, boot, cloudPage, stackPage } from '../core/tabs/testing';
 import { Shell } from '../Shell';
 import { useHeldDraft } from '../useHeldDraft';
 import { useDrawnPage, usePageLocation, type DrawnPage } from './drawn';
@@ -99,6 +99,42 @@ const slots = () => [...document.querySelectorAll<HTMLElement>('[data-page-slot]
 const slotOf = (id: string) => slots().find((slot) => slot.dataset.tabId === id);
 const shown = (slot: HTMLElement | undefined) =>
   slot !== undefined && slot.style.display !== 'none';
+
+describe('a window with tabs and none on screen', () => {
+  it('keeps the drawn pages of the other connections out of sight, with what is typed in them', async () => {
+    const h = boot({ home: false, world: areaWorld() });
+    const us = h.open(stackPage('services', { connection: 'us' }));
+    render(
+      <Shell
+        registration={{ plugin: { name: 'Cloud' } }}
+        tabs={h.store}
+        renderPage={() => <input aria-label="Field" />}
+        empty={<p>No pages open</p>}
+      />,
+    );
+    const user = userEvent.setup();
+    const field = screen.getByLabelText('Field');
+    await user.type(field, 'typed');
+    act(() => {
+      h.store.setHolding(us, true);
+      h.open(stackPage('services', { connection: 'eu' }));
+    });
+    act(() => {
+      h.store.close();
+    });
+    expect(screen.getByText('No pages open')).toBeVisible();
+    expect(field.isConnected).toBe(true);
+    expect(field).not.toBeVisible();
+    expect(screen.queryByRole('tabpanel')).toBeNull();
+
+    act(() => {
+      h.store.activate(us);
+    });
+    expect(screen.getByLabelText('Field')).toBe(field);
+    expect(field).toBeVisible();
+    expect(field).toHaveValue('typed');
+  });
+});
 
 describe('a tab that leaves with a page that throws as it goes', () => {
   // Armed just before the tab is closed: a page that is hidden releases its effects too.

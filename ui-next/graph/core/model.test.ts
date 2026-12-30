@@ -739,6 +739,24 @@ describe('which connection the page is about', () => {
   });
 });
 
+describe('the graph of another connection', () => {
+  it('leaves this page as it is where the tab does not go there: that graph is a tab of its own', async () => {
+    const asked: unknown[] = [];
+    const made = await drawn({
+      connections: [connection('north'), connection('south')],
+      writeRoute: (params) => {
+        asked.push(params);
+        return false;
+      },
+    });
+    const before = made.model.getSnapshot();
+    made.model.chooseConnection(PLUGIN, 'south');
+    expect(asked).toEqual([{ plugin: PLUGIN, connection: 'south' }]);
+    expect(made.model.getSnapshot()).toBe(before);
+    expect(made.host.calls.changes.some((call) => call.cancelled())).toBe(false);
+  });
+});
+
 describe('the route', () => {
   it('is adopted when it changes some other way, and what the model wrote is not read back as a change', async () => {
     const made = await drawn();

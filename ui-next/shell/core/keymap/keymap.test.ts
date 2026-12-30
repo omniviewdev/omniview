@@ -142,10 +142,11 @@ describe('what a person is shown', () => {
     },
   );
 
-  it('says a chord only the menu answers when it is asked for: Close Window, and not New Terminal', () => {
+  it('says a chord only the menu answers when it is asked for: Close Window; New Terminal says the one of the panel', () => {
     expect(text('host.window.close', 'mac', true)).toBeUndefined();
     expect(text('host.window.close', 'mac', true, true)).toBe('⌘⇧W');
-    expect(text('host.terminal.new', 'mac', true)).toBeUndefined();
+    expect(text('host.terminal.new', 'mac', true)).toBe('⌘T');
+    expect(text('host.terminal.new', 'other', true)).toBeUndefined();
   });
 
   it('writes a chord for a screen reader, and as aria-keyshortcuts', () => {

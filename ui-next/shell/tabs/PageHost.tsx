@@ -463,11 +463,7 @@ export function PageHost({
   const shown = boxOf(hold.held?.layout ?? layout);
   const box = boxOf(layout);
 
-  // A press or a key in the page is use: a preview tab becomes permanent (S24); a permanent tab is no change.
-  const keep = () => {
-    store.keep();
-  };
-
+  // With no tab on screen (`TabsState.left`) the mounted pages stay behind the empty one, with what is typed in them.
   const hosted = active !== null && mounted.length > 0;
   const emptyEntry = usePageEntry(!hosted);
   const searchKeys = usePageSearchKeys();
@@ -481,31 +477,25 @@ export function PageHost({
       aria-labelledby={hosted ? tabDomId(prefix, active) : undefined}
       data-shell-part="page"
       data-layout={shown}
-      onPointerDownCapture={keep}
-      onKeyDownCapture={keep}
     >
       {/* A closed tab leaves through a boundary of its own (`Staying`): the other tabs are not drawn anew for what its page throws. */}
       {around(
         <Staying
           around={around}
-          items={
-            hosted
-              ? mounted.map((id) => ({
-                  key: id,
-                  node: (
-                    <PageSlot
-                      id={id}
-                      visible={id === active}
-                      layout={box}
-                      held={id === active ? hold.held : null}
-                      release={hold.release}
-                      renderPage={renderPage}
-                      pageKey={pageKey}
-                    />
-                  ),
-                }))
-              : []
-          }
+          items={mounted.map((id) => ({
+            key: id,
+            node: (
+              <PageSlot
+                id={id}
+                visible={id === active}
+                layout={box}
+                held={id === active ? hold.held : null}
+                release={hold.release}
+                renderPage={renderPage}
+                pageKey={pageKey}
+              />
+            ),
+          }))}
         />,
       )}
       {hosted ? null : (

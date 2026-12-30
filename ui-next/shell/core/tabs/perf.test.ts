@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { checkInvariants } from './index';
-import { boot, cloudPage, doneId, stackPage, type Harness } from './testing';
+import { boot, cloudPage, dest, doneId, stackPage, type Harness } from './testing';
 
 // Every operation is O(1) or O(tabs), and asks the plugins a fixed number of questions (docs/ui-next/optimisations.md HSH-24: a router event at one path made the
 // old shell re-render the strip, the panes and the persistence). 500 open tabs is far past anything a person keeps and must still be cheap.
@@ -68,7 +68,10 @@ function scenario(): number {
   }
 
   for (let i = 0; i < TABS; i += 3) {
-    h.store.navigate(ids[i] ?? '', cloudPage('buckets', { item: `b-${i}` }));
+    const id = ids[i] ?? '';
+    const { plugin = '' } = h.state().tabs[id]?.location.route ?? {};
+    const same = i % 2 === 0 ? {} : { connection: `c-${i % 3}` };
+    h.store.navigate(id, dest(plugin, 'buckets', { item: `b-${i}`, ...same }), { byPage: true });
   }
 
   for (const id of ids) {
@@ -151,7 +154,7 @@ describe('500 open tabs', () => {
     () => {
       const run = () => {
         const h = boot({ home: false });
-        const first = h.open(cloudPage('instances', { item: 'i-0' }), { how: 'new' });
+        const first = h.open(stackPage('services'), { how: 'new' });
         for (let i = 1; i < TABS; i += 1) {
           h.open(cloudPage('instances', { item: `i-${i}` }), { how: 'new' });
         }
@@ -159,7 +162,8 @@ describe('500 open tabs', () => {
         const found: string[] = [];
         const started = performance.now();
         for (let i = 0; i < TABS; i += 1) {
-          found.push(doneId(h.store.open(cloudPage('instances', { item: 'i-0' }))));
+          h.store.last();
+          found.push(doneId(h.store.open(stackPage('services'))));
         }
 
         const elapsed = performance.now() - started;

@@ -5,8 +5,8 @@ import { addressOf } from './route';
 
 // What a link inside a plugin's page does (the kit's `Link`, which asks its `LinkProvider`): the address it shows, and where it opens. A link names a page of the plugin it is in and that page's
 // parameters; the connection the page is read in goes with it unless the link names another, so an object opens in the connection of the page that links to it. The tab model decides where
-// it lands (design 16 S26, S64): a plain click or Enter is smart (a tab that shows the destination is shown, else this tab goes there, else a new one), Command or Control, or a middle click,
-// opens a background tab, Command and Shift together a new tab, Alt here, Shift a window (which the model has none of, and says so). A link to a RESOURCE (the kit's `resource` target) names the plugin and the connection itself, and the window finds the page that shows it
+// it lands (design 16 S26, S64): a plain click or Enter goes there in this tab, or beside it where the tab is pinned or edited, and shows or opens a tab for a page of another connection. Command or Control, or a middle click,
+// opens a background tab, Command and Shift together a new tab, Shift a window (which the model has none of, and says so). A link to a RESOURCE (the kit's `resource` target) names the plugin and the connection itself, and the window finds the page that shows it
 // (`resources.ts`), so it goes to a page of any plugin, in the connection the resource is in.
 
 export type LinkHost = {

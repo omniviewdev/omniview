@@ -10,6 +10,7 @@ import type {
   TabId,
   TabsState,
 } from './types';
+import { connectionArea } from './area';
 import { createTabsStore, type TabsStore, type TabsStoreOptions } from './store';
 import { addListener, tellAll } from '../../../listen';
 
@@ -118,6 +119,7 @@ const stack: FixturePlugin = {
       path: ['Stack', ...(connection ? [connection] : []), 'Services', ...(isObject ? [name] : [])],
       facets: isObject ? [group, connection] : [connection],
       key: `${route.contribution}|${group}|${name}`,
+      empty: route.contribution === 'new',
     };
   },
   complete: (route, from) => {
@@ -295,6 +297,36 @@ export function makeWorld(): World {
   };
 }
 
+/** The fixture world with what the plugin host says of areas: `overview` of a plugin is read in no connection, a page of the host is the window's own, and the last page of either leads Home. */
+export function areaWorld(): World {
+  const world = makeWorld();
+  const contributions: Contributions = {
+    ...world.contributions,
+    area: (route) => {
+      if (route.kind === undefined && route.plugin === 'host') {
+        const { plugin, connection } = route.params;
+        return typeof plugin === 'string' && typeof connection === 'string'
+          ? connectionArea(plugin, connection)
+          : 'home';
+      }
+
+      const key = route.kind === undefined ? route.params.connection : route.connection;
+      if (typeof key === 'string') {
+        return connectionArea(route.plugin, key);
+      }
+
+      return route.kind === undefined && route.contribution === 'overview'
+        ? `app:${route.plugin}`
+        : undefined;
+    },
+    afterLast: (route) =>
+      route.kind === undefined && route.params.connection === undefined
+        ? { plugin: 'host', contribution: 'home' }
+        : undefined,
+  };
+  return { ...world, contributions };
+}
+
 /** Destinations, written the short way. */
 export const dest = (
   plugin: string,
@@ -360,8 +392,6 @@ export function pageTabOf(h: { readonly state: () => TabsState }, id: TabId): Pa
 export type Harness = {
   readonly store: TabsStore;
   readonly world: World;
-  /** The settings the store reads: a test changes them in place. */
-  readonly preferences: { openResults: 'smart' | 'new-tab' | 'current-tab'; reusePreview: boolean };
   readonly state: () => TabsState;
   /** The strip, as tab ids. */
   readonly ids: () => readonly TabId[];
@@ -385,27 +415,26 @@ export function boot(
     readonly initial?: TabsState;
     readonly world?: World;
     readonly samePage?: TabsStoreOptions['samePage'];
+    readonly keepsPage?: TabsStoreOptions['keepsPage'];
   } = {},
 ): Harness {
   const world = options.world ?? makeWorld();
   world.setHome(options.home ?? true);
-  const preferences: Harness['preferences'] = { openResults: 'smart', reusePreview: true };
   let counter = 0;
   const errors: Harness['errors'] = [];
   const store = createTabsStore({
     contributions: world.contributions,
-    preferences: () => preferences,
     newId: () => `t${++counter}`,
     onError: (error, where) => errors.push({ error, where }),
     ...(options.keepAlive ? { keepAlive: options.keepAlive } : {}),
     ...(options.initial ? { initial: options.initial } : {}),
-    ...(options.samePage ? { samePage: options.samePage } : {}),
+    samePage: options.samePage,
+    keepsPage: options.keepsPage,
   });
   const state = () => store.getSnapshot();
   return {
     store,
     world,
-    preferences,
     state,
     errors,
     ids: () => state().order,

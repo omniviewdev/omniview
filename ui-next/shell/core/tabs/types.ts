@@ -56,6 +56,9 @@ export type TabDestination =
 
 export type TabId = string;
 
+/** Which pages a tab may go to: those of one connection, of one app outside every connection, or of the window itself (`area.ts`). Text to compare, never to read or draw. */
+export type AreaKey = string;
+
 /** The context a page is read in (a connection, an account): the model compares ids and shows the label, at most 24 characters (ch16 S10). */
 export type Scope = { readonly id: string; readonly label: string };
 
@@ -133,6 +136,13 @@ export type TabContext = {
   readonly resourceKey?: string | undefined;
 };
 
+/** What an area is called and drawn by: the tile of its connection, the mark of its app, or its name alone. */
+export type AreaFace = {
+  readonly name: string;
+  readonly connection?: ContextIdentity | undefined;
+  readonly plugin?: ContextPlugin | undefined;
+};
+
 /** The picture of the plugin that added a view to another's sidebar: its image on the window's own origin, else its brand's mark. */
 export type TabMark = { readonly image?: string | undefined; readonly brand?: string | undefined };
 
@@ -162,6 +172,8 @@ export type Description = {
   readonly pluginName?: string | undefined;
   /** `none`: a fresh blank view, so every open is a new tab (S26). */
   readonly identity?: 'none' | undefined;
+  /** The page of an empty tab: the next page that is opened takes its place in the tab and in its history, and a tab closed on it is not kept to be reopened. */
+  readonly empty?: boolean | undefined;
   /** One tab of this page in the whole app (the host's Settings, Plugins, Developer Tools): a singleton beats every disposition (S26). */
   readonly singleton?: boolean | undefined;
   /** The part of the key that says which page this is. Absent: the contribution and its parameters. A plugin leaves out what is not identity (a sub-tab). */
@@ -206,6 +218,12 @@ export type Contributions = {
         context: { readonly from: TabRoute | undefined; readonly source: string },
       ) => Route | undefined)
     | undefined;
+  /** The area a page belongs to (`AreaKey`). `undefined`: it is read in a connection that nobody has chosen yet. `UNKNOWN_AREA`: its plugin has not loaded, and no tab goes there or leaves it. Absent, or failing: a route is of the connection that it names. */
+  readonly area?: ((route: TabRoute) => AreaKey | undefined) | undefined;
+  /** The page that the window shows once the last tab of the area of `route` is closed: its Home. `undefined`: the window stays there with no page (`TabsState.left`), as in a connection. Absent: so for an area, and the neighbour in the strip for a page of none. */
+  readonly afterLast?: ((route: TabRoute) => RouteInput | undefined) | undefined;
+  /** What a person knows the area of a page by. Absent: what the tab's own face says. */
+  readonly describeArea?: ((route: TabRoute) => AreaFace | undefined) | undefined;
   /** Runs on a saved or recently closed tab before it comes back: the plugin may rewrite its route or drop the tab (`false`) (ch16 DM1). */
   readonly restore?: ((route: Route) => Route | false) | undefined;
   /**
@@ -231,6 +249,8 @@ export type Face = {
   readonly pluginName: string;
   readonly singleton: boolean;
   readonly identity: 'key' | 'none';
+  /** `Description.empty`. */
+  readonly empty?: true | undefined;
   /** What the page is about: the tab draws the resource's own visual, or its type's, over `icon` (`VisualSubject`). */
   readonly subject?: VisualSubject | undefined;
   /** Where the tab belongs (`TabContext`). */
@@ -270,9 +290,7 @@ export type Attention = false | 'warning' | 'error';
 
 export type Flags = {
   readonly pinned: boolean;
-  /** Muted, and replaced by the next preview open (ch16 S24). At most one in the strip. */
-  readonly preview: boolean;
-  /** The page holds a draft that closing would discard (ch16 S27): it says so itself (`reported`), a form in it holds typed text (`holding`), or the window keeps such text for it (`keeping`). Leaving the page asks for the first two only. */
+  /** The page holds a draft that closing would discard (ch16 S27): it says so itself (`reported`), a form in it holds typed text (`holding`), or the window keeps such text for it (`keeping`). Leaving the page keeps the first two: it opens elsewhere (`open.ts`). */
   readonly unsaved: boolean;
   /** What `setUnsaved` said of the page. */
   readonly reported: boolean;
@@ -284,7 +302,7 @@ export type Flags = {
   readonly attention: Attention;
 };
 
-export type OpenHow = 'smart' | 'here' | 'new' | 'background' | 'window';
+export type OpenHow = 'smart' | 'new' | 'background' | 'window';
 
 /** A request to show something in the page, left by an open for the page host to answer (ch16 K1). Transient: never saved, dropped when the tab leaves its route or closes. */
 export type Reveal = {
@@ -317,6 +335,8 @@ export type Tab = {
   readonly pageState: Json;
   /** Raised by every move of the tab that its page did not make itself: a link, an open, Back and Forward, also to the same page or place. What the page does to its own route (`replace`, `NavigateOptions.byPage`) and what the host says of it (`refresh`, `restate`, `reroute`) raise nothing. Never saved. */
   readonly moves: number;
+  /** The tab that what is opened from a tab that holds its page goes to (`open.ts`): `pins` for the pinned tabs of its area, else the id of the edited tab. Pinned, moved by hand or in another window it is so no more. Only `pins` is saved. */
+  readonly beside?: 'pins' | TabId | undefined;
   readonly reveal?: Reveal | undefined;
 };
 
@@ -351,15 +371,17 @@ export type TabsState = {
   readonly order: readonly TabId[];
   /** The tab on screen; null in an empty strip or when only background views have opened and none was selected. */
   readonly active: TabId | null;
+  /** The page that was on screen when the last tab of its connection was closed: the window is still in that connection, with no page, until a tab is shown. Only while `active` is null. It is saved. */
+  readonly left?: TabRoute | undefined;
   /** Changes when another tab is shown, even if the user returns to the same tab and location. Never saved. */
   readonly activeVisit: number;
   /**
-   * The tabs whose page is mounted, most recently shown first; the tab on screen leads (ch16 S29, S32). A tab enters when it is shown, never before (a tab restored or opened in the
+   * The tabs whose page is mounted, most recently shown first; the tab on screen leads (ch16 S29, S32); with none on screen they all stay behind, with what is typed in them. A tab enters when it is shown, never before (a tab restored or opened in the
    * background has no page); it leaves when it is closed or when `keepAlive` evicts it, the least recently shown first. A tab that left is mounted again only when it is shown again:
    * closing a tab or raising the cap brings nothing back. `selectors.mounted` lists the same tabs in strip order.
    */
   readonly mounted: readonly TabId[];
-  /** The order of use: every tab that was shown and is still open, most recently shown first, so the tab on screen leads. A tab that was only opened behind is not in it. Unlike `mounted` it has no cap, and it is saved. */
+  /** The order of use: every tab that was shown and is still open, most recently shown first, so the tab on screen leads where there is one. A tab that was only opened behind is not in it. Unlike `mounted` it has no cap, and it is saved. */
   readonly recent: readonly TabId[];
   /** Newest first, at most 25 (ch16 S30). */
   readonly closed: readonly ClosedTab[];
@@ -399,7 +421,7 @@ export const LIMITS = Object.freeze({
   historyList: 10,
 });
 
-export type GuardedAction = 'navigate' | 'close' | 'reload';
+export type GuardedAction = 'close' | 'reload';
 
 export type RefusedReason =
   /** The destination's plugin cannot serve it, or the plugin refused to complete it. */
@@ -443,13 +465,12 @@ export type OpenResult =
       /** The tab is the one on screen now. False for a background open, so the caller can say "Opened {title} in a new tab". */
       readonly focused: boolean;
     }>
-  | Noop
-  | Confirm
   | Refused
   /** The destination wants a window of its own (ch16 S64) and the model has none: nothing changed. `existing` is the singleton that is already open. */
   | { readonly status: 'window'; readonly route: TabRoute; readonly existing?: TabId | undefined };
 
-export type CloseScope = 'others' | 'right' | 'left' | 'unpinned';
+/** Which tabs of the area of a tab a close takes: `area` is all of them, the pinned too, which the others skip. */
+export type CloseScope = 'others' | 'right' | 'left' | 'unpinned' | 'area';
 
 export type CloseResult =
   | Done<{ readonly closed: readonly TabId[]; readonly active: TabId | null }>
@@ -457,13 +478,6 @@ export type CloseResult =
   | Confirm
   | Refused;
 export type TabResult = Done<{ readonly id: TabId }> | Noop | Confirm | Refused;
-
-export type Preferences = {
-  /** The setting "Open search results" (ch16 S64, L6). */
-  readonly openResults: 'smart' | 'new-tab' | 'current-tab';
-  /** Reuse a preview tab for search results (ch16 S24). */
-  readonly reusePreview: boolean;
-};
 
 /** Where something was asked for: the tab on screen (`''` with none), the count of its moves (`Tab.moves`) and the visit (`pressedAt`). What ends late compares it with where the person is (`movedOn`). */
 export type PressedAt = { readonly tab: TabId; readonly moves: number; readonly visit: number };
@@ -478,15 +492,14 @@ export type NavigationOrigin = {
 export type Guard = { readonly confirmed?: boolean | undefined };
 export type NavigationGuard = Guard & { readonly origin?: NavigationOrigin | undefined };
 
-export type OpenOptions = NavigationGuard & {
+export type OpenOptions = Pick<NavigationGuard, 'origin'> & {
   readonly how?: OpenHow | undefined;
-  /** Where the destination came from; `search` opens a preview tab (ch16 S24) and follows the setting. */
+  /** Where the destination came from. */
   readonly source?: string | undefined;
-  /** A new tab goes directly after this one (ch16 S28). Default: after the tab on screen. */
+  /** A new tab goes directly after this one (ch16 S28). Default: after the last one of the area of its page. */
   readonly after?: TabId | undefined;
   /**
-   * Where the open was asked for, when it is answered later: the tab, its moves and the visit (`pressedAt`), empty for a window with no tab on screen. While the person has not left that, `smart` navigates a page that is read in no scope into the
-   * destination's scope, as a browser follows a link. Once they have, also when they came back: nothing comes to the front, whatever `how` says. It opens behind what is on screen, and `smart` leaves a tab that already shows the destination as it is.
+   * Where the open was asked for, when it is answered later: the tab, its moves and the visit (`pressedAt`), empty for a window with no tab on screen. Once the person has left that, also when they came back: nothing comes to the front, whatever `how` says. It opens behind what is on screen, and `smart` leaves a tab that already shows the destination as it is.
    */
   readonly follow?: PressedAt | undefined;
 };
@@ -521,15 +534,15 @@ export type TabWindows = {
   readonly receive: (strip: TabReceiver) => () => void;
 };
 
-export type NavigateOptions = NavigationGuard & {
-  /** `push` (the default) adds an entry to the tab's history; `replace` swaps the current one, as a change of scope does (ch16 S60). */
+export type NavigateOptions = Pick<NavigationGuard, 'origin'> & {
+  /** `push` (the default) adds an entry to the tab's history; `replace` swaps the current one (ch16 S60). A page of another area opens in a tab of its own, whichever is said. */
   readonly history?: 'push' | 'replace' | undefined;
   readonly source?: string | undefined;
-  /** The page asks for itself, for a change of its own parameters (`setParams`): it stays drawn and knows what it keeps, so the typed text of its forms is not asked about (`Flags.holding`). */
+  /** The page asks for itself, for a change of its own parameters (`setParams`), which is refused where it would leave its area: it stays drawn and knows what it keeps, so it moves its tab whatever that holds. */
   readonly byPage?: boolean | undefined;
   /**
-   * A place is one tab (ch16 S26: `{plugin}:{scope}:{page}`): `open` shows the tab that already shows a key instead of opening a second one, but a navigation moves THIS tab, so two tabs may come to show one place, as `new` and Duplicate let them. With `reuse`, a destination that another tab already
-   * shows is that tab's: it is shown, and this tab stays where it is with its route and its history, as it does for a singleton page. A change of scope asks it (the connection of a tab chosen while an overview or a list of that connection is open in another tab: N4 of the review of HM3b).
+   * A place is one tab (ch16 S26: `{plugin}:{scope}:{page}`): `open` shows the tab that already shows a key instead of opening a second one, but a navigation moves THIS tab within its area, so two tabs may come to show one place, as `new` and Duplicate let them. With `reuse`, a destination that another tab already
+   * shows is that tab's: it is shown, and this tab stays where it is with its route and its history, as it does for a singleton page. A page of another area is asked so always (`area.ts`).
    */
   readonly reuse?: boolean | undefined;
 };
@@ -537,6 +550,8 @@ export type NavigateOptions = NavigationGuard & {
 export type ReopenOptions = {
   /** A closed tab to bring back. Default: the newest that its plugin can still serve. */
   readonly id?: TabId | undefined;
+  /** Only a tab of this area. */
+  readonly area?: AreaKey | undefined;
 };
 
 /** Whether a closed tab can come back, and if not why (ch16 CR3). `message` is for a person; `reason` is for a program. */
@@ -602,7 +617,6 @@ export type StripItem = {
   /** The scope's label, for the face's muted text. */
   readonly scope: string;
   readonly pinned: boolean;
-  readonly preview: boolean;
   readonly unsaved: boolean;
   readonly attention: Attention;
   readonly singleton: boolean;
@@ -632,6 +646,8 @@ export type Selectors = {
 
 /** What a saved tab holds: no page state (not the page on screen's, and none of its history's), no flags that mean "now" (unsaved, attention), no reveal request. */
 export type PersistedTab = {
+  /** The place of an empty tab, which `route` says as Home. */
+  readonly empty?: Route | undefined;
   readonly id: TabId;
   /** A view's is saved without its parameters, which stand beside it (`params`, `history.params`): an app that knows none of them then keeps the tab and opens the view at its start. */
   readonly route: TabRoute;
@@ -642,7 +658,7 @@ export type PersistedTab = {
   /** What the view of a sidebar said its tab shows, so that the tab says it again before the view is drawn. */
   readonly said?: ViewWords;
   readonly pinned: boolean;
-  readonly preview: boolean;
+  readonly beside?: 'pins';
   /** `params[i]`: those of the view of `entries[i]`; absent while no entry has any. */
   readonly history: PersistedHistory & {
     readonly params?: ReadonlyArray<Readonly<Record<string, string>> | null> | undefined;
@@ -655,5 +671,7 @@ export type PersistedTabs = {
   readonly active: TabId | null;
   /** The order of use (`TabsState.recent`). */
   readonly recent: readonly TabId[];
+  /** `TabsState.left`. A build that does not know it opens with nothing chosen. */
+  readonly left?: TabRoute;
   readonly tabs: readonly PersistedTab[];
 };

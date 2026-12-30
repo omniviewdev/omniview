@@ -439,7 +439,10 @@ describe("the glyph of a plugin's page header", () => {
         );
     expect(all()).toEqual(['rocket']);
 
-    fireEvent.click(screen.getByRole('button', { name: 'New tab' }));
+    fireEvent.click(screen.getByRole('treeitem', { name: 'Widgets' }), {
+      ctrlKey: true,
+      shiftKey: true,
+    });
     await screen.findByRole('heading', { level: 1, name: 'Chart none' });
     fireEvent.click(screen.getByRole('button', { name: 'Go to two' }));
     await screen.findByRole('heading', { level: 1, name: 'Chart two' });
@@ -526,6 +529,7 @@ const HOST_GLYPHS: Readonly<
   Record<string, { readonly name: string; readonly glyph: string } | undefined>
 > = {
   home: { name: 'Home', glyph: 'house' },
+  'new-tab': { name: 'New tab', glyph: 'grid-2x2' },
   extensions: undefined,
   credentials: { name: 'Credentials', glyph: 'key-round' },
   'data-sources': { name: 'Data sources', glyph: 'cable' },

@@ -52,7 +52,7 @@ const rowOf = (f: Fixture, title: string) => {
 };
 
 describe('choosing a place', () => {
-  it('opens it through the tab model as a search result: a preview tab, with the palette closed after (S24, S64)', () => {
+  it('opens it through the tab model as a search result, with the palette closed after (S24, S64)', () => {
     const f = makePalette();
     world(f);
     f.palette.open();
@@ -64,7 +64,6 @@ describe('choosing a place', () => {
     });
     const tab = f.tabs.state().tabs[f.tabs.current()];
     expect(tab?.location.route).toEqual({ plugin: 'cloud', contribution: 'instances', params: {} });
-    expect(tab?.flags.preview).toBe(true);
     expect(state(f)).toMatchObject({ open: false, rows: [], query: '' });
   });
 
@@ -634,7 +633,6 @@ describe('the keys (S66, S69, S70)', () => {
     f.palette.setQuery('vol');
     expect(state(f).hints).toEqual([
       { keys: 'Enter', label: 'Open' },
-      { keys: 'Alt+Enter', label: 'Here' },
       { keys: 'Mod+Shift+Enter', label: 'New tab' },
       { keys: 'Mod+Enter', label: 'Background tab' },
     ]);
@@ -654,7 +652,6 @@ describe('the keys (S66, S69, S70)', () => {
     f.palette.setQuery('vol');
     expect(state(f).hints.map((hint) => hint.label)).toEqual([
       'Open',
-      'Here',
       'New tab',
       'Background tab',
       'New window',

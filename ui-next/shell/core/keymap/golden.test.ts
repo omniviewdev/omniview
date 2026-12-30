@@ -31,6 +31,22 @@ type Spec = {
 const JUMPS = ['1', '2', '3', '4', '5', '6', '7', '8'] as const;
 
 const SPEC: readonly Spec[] = [
+  { route: 'tabs', command: 'host.tab.new', chords: ['Meta+T'], platform: 'mac', window: 'app' },
+  {
+    route: 'tabs',
+    command: 'host.tab.new',
+    chords: ['Control+T'],
+    platform: 'other',
+    window: 'app',
+  },
+  {
+    route: 'panel',
+    command: 'host.terminal.new',
+    chords: ['Meta+T'],
+    platform: 'mac',
+    window: 'app',
+    focus: 'panel',
+  },
   { route: 'tabs', command: 'host.tab.close', chords: ['Meta+W'], platform: 'mac' },
   { route: 'tabs', command: 'host.tab.close', chords: ['Control+W'], platform: 'other' },
   { route: 'tabs', command: 'host.tab.close', chords: ['Control+Alt+W'] },

@@ -102,6 +102,7 @@ import type { PageMemory } from './memory';
 import type { OfferedAction } from './offered';
 import { refreshReason } from './refresh';
 import { rowCopyItems } from './rowCopy';
+import { rowOpenItems } from './rowOpen';
 import { identityName, rowName } from './rowName';
 import {
   useListSelection,
@@ -131,6 +132,8 @@ type ListMenus<TRow> = {
    * Host-only: puts the text a person chose in a row's menu on the clipboard and says how that went. With it every row has a menu, which offers what each column of the row says and, from a selected row among several, their names.
    */
   readonly onCopyValue?: ((text: string) => void) | undefined;
+  /** Host-only: a row's menu offers the page its name leads to in a new tab, and with `window` in a new window too. */
+  readonly opensRowsIn?: 'tab' | 'window' | undefined;
   /** Host-only: what the person is told about a row menu: it was closed because the object of its row is gone or replaced, or an item chosen from it is not offered by the row as it is now. */
   readonly onRowMenuNotice?: ((title: string) => void) | undefined;
   /** Host-only: the rows' menus cannot be made whole yet (their connection is being verified after an outage): an open one stays as it was. */
@@ -1205,6 +1208,7 @@ function ListCollection<TRow>({
   onSelected,
   selectionHint,
   onCopyValue,
+  opensRowsIn,
   onRowMenuNotice,
   rowIncarnation,
   rowMenusWait,
@@ -1539,6 +1543,11 @@ function ListCollection<TRow>({
           return typeof text === 'string' ? text : text?.map((run) => run.text).join('\n');
         }).map(onlyShows);
 
+  const opened = (trigger: Element) =>
+    opensRowsIn === undefined
+      ? NO_ITEMS
+      : rowOpenItems(trigger, opensRowsIn === 'window').map(onlyShows);
+
   const [holds] = useState(createHeld);
   // What an item chosen later acts on: the list and its items as they are then. Told before the open menu is checked against the rows, so that one made again is what is checked.
   const latest = useRef<{
@@ -1552,7 +1561,12 @@ function ListCollection<TRow>({
     if (heldReason !== undefined) {
       const shown = rowItems?.(row, unusable(row, key)) ?? NO_ITEMS;
       return {
-        items: [...ownItems(definition, row), ...copying(row, key, trigger), ...shown],
+        items: [
+          ...ownItems(definition, row),
+          ...opened(trigger),
+          ...copying(row, key, trigger),
+          ...shown,
+        ],
         hosted: false,
       };
     }
@@ -1567,7 +1581,7 @@ function ListCollection<TRow>({
 
     const added = rowAction?.(row, guardBatch(selected.rowBatch(row), authority, selectionScope));
     const own = ownItems(definition, row);
-    const copy = copying(row, key, trigger);
+    const copy = [...opened(trigger), ...copying(row, key, trigger)];
     const items =
       copy.length === 0 && (added === undefined || added.length === 0)
         ? own
@@ -1838,9 +1852,10 @@ function ListCollection<TRow>({
                     onRowFocus(ready ? row : undefined, ready ? key : undefined);
                   },
             selection,
-            // With Copy there is a menu whatever the rows may be used for, so that its column stays.
+            // With Copy, or a page to open, there is a menu whatever the rows may be used for, so that its column stays.
             rowMenu:
               onCopyValue !== undefined ||
+              opensRowsIn !== undefined ||
               (heldReason === undefined
                 ? actionRows !== undefined &&
                   (definition.rowMenu !== undefined ||

@@ -1,7 +1,9 @@
 import { Link } from '@omniviewdev/kit';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
+import { addListener, tellAll } from '../../listen';
+import { watchedRun } from '../loader/pageApplyGate';
 import userEvent from '@testing-library/user-event';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TabsStore } from '../../shell';
 import { agreeDrafts } from '../../shell/core/drafts';
@@ -435,27 +437,77 @@ describe('a detail page local draft', () => {
   const catalog = [ready(draftPage)];
   const installed = { ...plugins, getSnapshot: () => catalog };
 
-  it('protects the local draft from Back until Discard, and does not restore it on Forward', async () => {
+  it('keeps the local draft over Back, which opens the page before beside it', async () => {
     const { user } = mount({ plugins: installed });
     await user.click(screen.getByRole('link', { name: 'alpha' }));
     await user.click(screen.getByRole('tab', { name: /Notes/ }));
     await user.type(screen.getByRole('textbox', { name: 'Local draft' }), 'edited');
-    await user.click(screen.getByRole('tab', { name: 'Overview' }));
-    const back = screen.getByRole('button', { name: 'Back' });
-    await user.click(back);
-    const cancel = await screen.findByRole('button', { name: 'Cancel' });
-    expect(cancel).toHaveFocus();
-    await user.click(cancel);
-    expect(screen.getByRole('heading', { name: 'alpha' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByRole('heading', { name: 'Widgets' })).toBeVisible();
+    expect(screen.queryByRole('dialog')).toBeNull();
 
-    await user.click(back);
-    await user.click(await screen.findByRole('button', { name: 'Discard' }));
-    expect(screen.getByRole('heading', { name: 'Widgets' })).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Forward' }));
-    await user.click(screen.getByRole('tab', { name: /Notes/ }));
-    expect(screen.getByRole('textbox', { name: 'Local draft' })).toHaveValue('');
-    expect(selectedTab()).not.toHaveAccessibleName(/unsaved changes/);
+    await user.click(screen.getByRole('tab', { name: /unsaved changes/ }));
+    expect(screen.getByRole('heading', { name: 'alpha' })).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'Local draft' })).toHaveValue('edited');
+    expect(screen.getByRole('button', { name: 'Forward' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
   });
+
+  it.each([
+    ['nothing was typed since', '', false],
+    ['text was typed since', 'more', true],
+  ])(
+    'takes the mark off behind another tab once a save is answered: %s',
+    async (_when, since, marked) => {
+      const listeners = new Set<() => void>();
+      let text = '';
+      const write = (next: string) => {
+        text = next;
+        tellAll(listeners);
+      };
+      const answer = Promise.withResolvers<void>();
+      const save = async () => {
+        await watchedRun('acme', '', async () => answer.promise);
+        if (text === 'edited') {
+          write('');
+        }
+      };
+      const page: DetailPageV1 = {
+        ...draftPage,
+        usePage: (context) => {
+          const unsaved = useSyncExternalStore(
+            (listener) => addListener(listeners, listener),
+            () => text !== '',
+          );
+          return { ...draftPage.usePage(context), unsaved };
+        },
+      };
+      const entries = [ready(page)];
+      const { user } = mount({ plugins: { ...plugins, getSnapshot: () => entries } });
+      await user.click(screen.getByRole('link', { name: 'alpha' }));
+      act(() => {
+        write('edited');
+      });
+      const saved = save();
+      if (since !== '') {
+        act(() => {
+          write(since);
+        });
+      }
+
+      await user.click(screen.getByRole('treeitem', { name: 'Widgets' }));
+      expect(screen.getByRole('tab', { name: /alpha · Sprocket.*unsaved changes/ })).toBeVisible();
+      await act(async () => {
+        answer.resolve();
+        await saved;
+      });
+      await waitFor(() => {
+        expect(screen.queryByRole('tab', { name: /unsaved changes/ }) !== null).toBe(marked);
+      });
+    },
+  );
 
   it('retains the draft under keep-alive pressure and closes only after Discard', async () => {
     let store: TabsStore | undefined;
@@ -664,7 +716,7 @@ describe('a detail page local draft', () => {
     },
   );
 
-  it('keeps the draft when a connection switch is cancelled and navigates only after Discard', async () => {
+  it('keeps the draft in its tab when another connection is chosen, and asks nothing', async () => {
     const read = (id: string) => ({ connection: { id, name: id }, readiness: 'CONNECTED' });
     const connections: ConnectionsApi = {
       ...unusedVerbs,
@@ -686,12 +738,11 @@ describe('a detail page local draft', () => {
       };
 
       await switchToSouth();
-      await user.click(await screen.findByRole('button', { name: 'Cancel' }));
-      expect(screen.getByRole('textbox', { name: 'Local draft' })).toHaveValue('edited');
-      await switchToSouth();
-      await user.click(await screen.findByRole('button', { name: 'Discard' }));
       expect(await screen.findByRole('heading', { name: 'Widgets' })).toBeVisible();
       expect(selectedTab()).toHaveAccessibleName('Widgets, south');
+      expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).toBeNull();
+      await user.click(screen.getByRole('tab', { name: /alpha · Sprocket.*unsaved changes/ }));
+      expect(screen.getByRole('textbox', { name: 'Local draft' })).toHaveValue('edited');
     } finally {
       showPopover.remove();
     }

@@ -2,7 +2,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TabsState } from '../../shell/core/tabs';
+import type { TabsState, TabsStore } from '../../shell/core/tabs';
 import {
   openSession,
   SESSION_VERSION,
@@ -242,7 +242,6 @@ function sessionOf(places: readonly Place[]): LoadedSession {
     },
     key: `${place.plugin}:${place.page}:${place.connection ?? ''}`,
     pinned: false,
-    preview: false,
   }));
   const text = JSON.stringify({
     version: SESSION_VERSION,
@@ -274,7 +273,7 @@ function watched(session: LoadedSession) {
         throw new Error('the window gave its tabs to no session');
       }
 
-      return held.options.tabs.getSnapshot();
+      return (held.options.tabs as TabsStore).getSnapshot();
     },
   };
 }
@@ -1069,7 +1068,7 @@ describe('a custom page that is read in a connection', () => {
     expect(screen.getByRole('combobox', { name: 'Zones' })).toBeInTheDocument();
     start.reject(new Error('Connection refused.'));
 
-    expect(await screen.findByText(/did not change to south$/)).toBeInTheDocument();
+    expect(await screen.findByText(/did not open in south$/)).toBeInTheDocument();
   });
 
   it.each(['a press in it', 'no press'])(

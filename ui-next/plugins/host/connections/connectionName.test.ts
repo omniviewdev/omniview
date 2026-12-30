@@ -779,8 +779,10 @@ describe("the files that read a route's connection parameter", () => {
       "reads the connection the Graph page is about from its route and writes it back: the key is the plugin's id for it, sent to the graph history and compared with the window's list, and never drawn (the page says the connection's name, which the list gives)",
     'shell/connections/connectionName.ts':
       'the naming module: a saved face holds the key of its route, and the key is taken out of it here',
+    'shell/core/tabs/area.ts':
+      'says which connection a tab stays in, where the host does not: the key is compared, never displayed',
     'plugins/host/connections/actions.ts':
-      "changes a tab's connection and opens a plugin's first page in one: the route it makes carries the key the person chose, and a tab already in that connection is left alone",
+      "opens a tab's page in another connection and a plugin's first page in one: the route it makes carries the key the person chose, and a tab already in that connection is left alone",
     'plugins/host/connections/moves.tsx':
       'finds the pages of a connection that now reaches another system, and writes the key into the route a tab goes back to; the key is compared and carried, never drawn',
     'plugins/host/connections/reach.ts':
@@ -798,6 +800,8 @@ describe("the files that read a route's connection parameter", () => {
     'plugins/host/palette/palette.ts':
       "opens a place in the connection it was last used in, and compares a chip's id with the key: what is drawn is the name",
     'plugins/host/panel/panel.ts': 'addresses a route a session of the bottom panel can open again',
+    'plugins/host/pages/newTabRoute.ts':
+      'says the place an empty tab stands in, which its page then names by the name of the connection',
     'plugins/host/pages/sidebarMount.ts':
       'checks an owner sidebar against the connected inventory; a view face shows the connection name if known, never the route key',
   };
@@ -1051,7 +1055,6 @@ describe("what a plugin's lane and a saved face can hold that is not a name (C1g
         identity: 'key',
       },
       pinned: false,
-      preview: false,
       history: { entries: [route], index: 0 },
     };
     const result = restoreTabs(

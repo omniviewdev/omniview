@@ -202,6 +202,7 @@ export const ROUTES: Readonly<Record<Routed, RouteTable>> = {
       'host.panel.maximize',
       'host.panel.session.close',
       'host.sidebar.toggle',
+      'host.terminal.new',
       ...PANE,
     ],
     ({ inPanel }) => (inPanel === true ? PANEL : GLOBAL),
@@ -212,6 +213,7 @@ export const ROUTES: Readonly<Record<Routed, RouteTable>> = {
   ),
   tabs: tableOf(
     [
+      'host.tab.new',
       'host.tab.close',
       'host.tab.reopen',
       'host.tab.next',

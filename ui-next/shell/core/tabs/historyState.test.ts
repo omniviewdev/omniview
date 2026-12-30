@@ -160,26 +160,10 @@ describe('Back and Forward: a history entry carries the page state of the page i
     expect(heard).toHaveLength(3);
   });
 
-  it("changes nothing when the step asks about unsaved changes and is not confirmed, and gives the entry's state when it is", () => {
-    const { h, a, state } = onList();
-    h.store.navigate(a, item('i-1'));
-    h.store.setPageState(a, { draft: true });
-    h.store.setUnsaved(a, true);
-    const before = h.state();
-    expect(h.store.back(a)).toEqual({ status: 'confirm', action: 'navigate', tabs: [a] });
-    expect(h.state()).toBe(before);
-    expect(h.store.back(a, { confirmed: true })).toMatchObject({ status: 'done', id: a });
-    expect(stateOf(h, a)).toEqual(state);
-    expect(h.store.forward(a)).toMatchObject({ status: 'done' });
-    expect(stateOf(h, a)).toEqual({ draft: true });
-    sound(h);
-  });
-
   it('changes nothing in the tab when the entry it steps to is a singleton page that another tab holds: that tab is shown, and this one stays where it is', () => {
     const h = boot({ home: false });
-    const a = h.open(list);
-    h.store.navigate(a, hostPage('settings'));
-    h.store.navigate(a, item('i-1'));
+    const a = h.open(hostPage('settings'));
+    h.store.navigate(a, hostPage('home'));
     h.store.setPageState(a, { keep: 1 });
     // The window's one Settings tab is now another tab: the entry in this tab's history is that page.
     const settings = h.open(hostPage('settings'), { how: 'new' });
@@ -193,14 +177,15 @@ describe('Back and Forward: a history entry carries the page state of the page i
 });
 
 describe('a scope change, an in-page change and a reload', () => {
-  it('replaces the entry with a clean page for a scope change, and leaves the states of the other entries', () => {
+  it('replaces the entry with a clean page for a change of the page, and leaves the states of the other entries', () => {
     const h = boot({ home: false });
     const a = h.open(stackPage('services', { connection: 'one' }));
     h.store.setPageState(a, { page: 'first' });
     h.store.navigate(a, stackPage('service', { connection: 'one', group: 'g', name: 'api' }));
     h.store.setPageState(a, { page: 'detail' });
-    h.store.navigate(a, stackPage('service', { connection: 'two', group: 'g', name: 'api' }), {
+    h.store.navigate(a, stackPage('service', { connection: 'one', group: 'h', name: 'api' }), {
       history: 'replace',
+      byPage: true,
     });
     expect(stateOf(h, a)).toBeNull();
     expect(savedOf(h, a)).toEqual([{ page: 'first' }, null]);
@@ -412,13 +397,16 @@ describe("a new navigation to a place the tab has been at opens as it was left (
     sound(h);
   });
 
-  it('takes no state for a scope change, which replaces the entry: the place is another one, even where an earlier entry is the same route', () => {
+  it('takes no state for a change that replaces the entry: the place is another one, even where an earlier entry is the same route', () => {
     const h = boot({ home: false });
     const a = h.open(stackPage('services', { connection: 'one' }));
     h.store.setPageState(a, { sort: 'name' });
     h.store.navigate(a, stackPage('service', { connection: 'one', group: 'g', name: 'api' }));
     expect(
-      h.store.navigate(a, stackPage('services', { connection: 'one' }), { history: 'replace' }),
+      h.store.navigate(a, stackPage('services', { connection: 'one' }), {
+        history: 'replace',
+        byPage: true,
+      }),
     ).toMatchObject({ status: 'done' });
     expect(stateOf(h, a)).toBeNull();
     expect(tab(h, a).history.entries).toHaveLength(2);
@@ -667,7 +655,6 @@ describe("the saved session: the page state of a history entry is for the window
       'id',
       'key',
       'pinned',
-      'preview',
       'route',
     ]);
     expect(Object.keys(document.tabs[0]?.history ?? {})).toEqual(['entries', 'index']);

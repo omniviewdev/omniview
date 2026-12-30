@@ -210,26 +210,14 @@ describe('a window that is saved and comes back', () => {
           version: 2,
           active: 'b',
           tabs: [
-            {
-              id: 'a',
-              route,
-              pinned: true,
-              preview: false,
-              history: { entries: [route], index: 0 },
-            },
-            {
-              id: 'b',
-              route: { ...route, contribution: 'buckets' },
-              pinned: false,
-              preview: false,
-            },
+            { id: 'a', route, pinned: true, history: { entries: [route], index: 0 } },
+            { id: 'b', route: { ...route, contribution: 'buckets' }, pinned: false },
             {
               id: 'v',
               route: view,
               params: { at: 'web' },
               said: { name: 'web', kind: 'Worker' },
               pinned: false,
-              preview: false,
               history: { entries: [view, view], index: 1, params: [null, { at: 'web' }] },
             },
           ],

@@ -84,6 +84,17 @@ function reveal(scroller: HTMLElement, face: HTMLElement): void {
   }
 }
 
+/** Brings the tab that the keyboard is on, else the one on screen, whole into view. */
+export function revealCurrent(scroller: HTMLElement): void {
+  const target =
+    scroller.querySelector<HTMLElement>('[role="tab"]:focus') ??
+    scroller.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+  const face = target === null ? undefined : faceOf(scroller, target.dataset.tabId ?? '');
+  if (face !== undefined) {
+    reveal(scroller, face);
+  }
+}
+
 export function useTablist({ ids, selected, onClose, onMove, onDragOut }: TablistOptions): Tablist {
   // Where the focus is in the strip: the roving stop. Out of the strip, the stop is the tab on screen, so Tab and Shift+Tab always land on it.
   const [roving, setRoving] = useState<string | null>(null);
@@ -123,13 +134,7 @@ export function useTablist({ ids, selected, onClose, onMove, onDragOut }: Tablis
     }
 
     const observer = new ResizeObserver(() => {
-      const target =
-        element.querySelector<HTMLElement>('[role="tab"]:focus') ??
-        element.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-      const face = target === null ? undefined : faceOf(element, target.dataset.tabId ?? '');
-      if (face !== undefined) {
-        reveal(element, face);
-      }
+      revealCurrent(element);
     });
     observer.observe(element);
     for (const face of element.children) {

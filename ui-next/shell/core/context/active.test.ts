@@ -66,7 +66,7 @@ describe('activePageOf', () => {
     expect(back?.visit).not.toBe(first?.visit);
     expect(back).not.toBe(first);
 
-    h.store.navigate(a ?? '', stackPage('services'));
+    h.store.navigate(a ?? '', cloudPage('buckets'));
     const moved = activePageOf(h.state(), back);
     expect(moved).not.toBe(back);
     expect(moved?.location).not.toBe(back?.location);
@@ -135,7 +135,7 @@ describe('activePageIn', () => {
     expect(switched?.tabId).toBe(b);
 
     h.store.setUnsaved(b ?? '', false);
-    h.store.navigate(b ?? '', stackPage('services'));
+    h.store.navigate(b ?? '', cloudPage('buckets'));
     const moved = activePageIn(h.store);
     expect(moved).not.toBe(switched);
     expect(moved?.location).toBe(h.state().tabs[b ?? '']?.location);
@@ -199,7 +199,7 @@ describe('activePlaceIn', () => {
     expect(back?.visit).not.toBe(first?.visit);
 
     h.store.setUnsaved(a ?? '', false);
-    h.store.navigate(a ?? '', stackPage('services'));
+    h.store.navigate(a ?? '', cloudPage('buckets'));
     expect(activePlaceIn(h.store)).not.toBe(back);
   });
 

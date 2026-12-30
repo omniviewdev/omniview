@@ -550,7 +550,6 @@ const saved = (
             identity: 'key',
           },
           pinned: false,
-          preview: false,
           history: { entries: [{ plugin, contribution: page, params }], index: 0 },
         })),
       },
@@ -594,7 +593,7 @@ afterEach(() => {
 });
 
 describe('a plugin that declares a landing', () => {
-  it("is what Home's row, the rail and + open, with no choosing of a connection and without waiting for the list of connections", async () => {
+  it("is what Home's row and the rail open, with no choosing of a connection and without waiting for the list of connections", async () => {
     const host = fakeHost();
     host.hold();
     const { user } = mount(entry(true), { session: saved(['h', 'host', 'home', 'Home']) }, host);
@@ -619,7 +618,7 @@ describe('a plugin that declares a landing', () => {
     });
 
     await user.click(screen.getByRole('button', { name: 'New tab' }));
-    expect(faces()).toEqual(['Home', 'Acme home', 'Acme home']);
+    expect(faces()).toEqual(['Home', 'Acme home', 'New tab']);
   });
 
   it('is what a route to a page of a connection that names no connection opens, with two connections and none used: the plugin chooses nothing for the person', async () => {
@@ -629,13 +628,13 @@ describe('a plugin that declares a landing', () => {
     expect(faces()).toEqual(['Acme home']);
   });
 
-  it("follows a press as a browser follows a link: the host starts the connection first and the landing's tab becomes the connection's home", async () => {
+  it('opens a tab for a connection that is pressed: the host starts it first, and the landing stays', async () => {
     const { user, host } = mount(entry(true), { link: link(undefined) });
 
     await user.click(await screen.findByRole('button', { name: 'Open north' }));
 
     await waitFor(() => {
-      expect(faces()).toEqual(['Widgets']);
+      expect(faces()).toEqual(['Acme home', 'Widgets']);
     });
     expect(host.api.start).toHaveBeenCalledExactlyOnceWith('acme', NORTH);
     expect(screen.getByRole('tab', { name: /Widgets/ })).toHaveAttribute('aria-selected', 'true');
@@ -832,7 +831,7 @@ describe('a plugin whose sidebar answers on its landing', () => {
     expect(faces()).toEqual(['Acme home']);
   });
 
-  it("opens a connection from the entry that names it, as a press on one of Home's rows does: the host starts it first, and the landing's tab becomes the connection's home", async () => {
+  it("opens a connection from the entry that names it, as a press on one of Home's rows does: the host starts it first, and the connection's home opens beside the landing", async () => {
     const { user, host } = mount(navigated(), { link: link(undefined) });
     const tree = await sidebar();
     await user.click(await tree.findByRole('treeitem', { name: 'Connections' }));
@@ -840,7 +839,7 @@ describe('a plugin whose sidebar answers on its landing', () => {
     await user.click(tree.getByRole('treeitem', { name: /^north/ }));
 
     await waitFor(() => {
-      expect(faces()).toEqual(['Widgets']);
+      expect(faces()).toEqual(['Acme home', 'Widgets']);
     });
     expect(host.api.start).toHaveBeenCalledExactlyOnceWith('acme', NORTH);
   });
@@ -983,12 +982,13 @@ describe('a custom page that changes its own parameters', () => {
     await user.click(screen.getByRole('button', { name: 'Set the filter' }));
     expect(await screen.findByText('Filter: attention')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'New tab' }));
-    expect(await screen.findByText('Filter: all')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'Link to connected' }), {
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    expect(await screen.findByText('Filter: connected')).toBeInTheDocument();
     expect(search()).toHaveValue('');
     await user.type(search(), 'xyz');
-    await user.click(screen.getByRole('button', { name: 'Push the filter' }));
-    expect(await screen.findByText('Filter: connected')).toBeInTheDocument();
 
     await user.click(screen.getAllByRole('tab')[0]);
     expect(await screen.findByText('Filter: attention')).toBeInTheDocument();
@@ -1070,14 +1070,26 @@ describe('a custom page that changes its own parameters', () => {
       });
     };
 
-    // The tab goes to the page of south, in place (Alt is "here"): north's page is drawn no more, and a call it left behind finds the tab in south's.
-    fireEvent.click(screen.getByRole('link', { name: 'Show south' }), { altKey: true });
+    // South's page is another tab: north's is not on screen, and a call from it changes neither.
+    await user.click(screen.getByRole('link', { name: 'Show south' }));
     expect(await screen.findByText(`Connection: ${SOUTH}`)).toBeInTheDocument();
     callLeft();
-    expect(screen.getByText('Tab: none')).toBeInTheDocument();
+    for (const tab of screen.getAllByText(/^Tab:/)) {
+      expect(tab).toHaveTextContent('Tab: none');
+    }
+
     expect(screen.queryByRole('complementary')).toBeNull();
+    fireEvent(
+      screen.getByRole('tab', { selected: true, name: /south/ }),
+      new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true }),
+    );
+    await user.click(screen.getByRole('tab', { name: /north/ }));
+    expect(await screen.findByText(`Connection: ${NORTH}`)).toBeInTheDocument();
 
     // Back is north's page again, drawn anew: the callbacks of the page that was are still not its own.
+    act(() => {
+      given.openPage?.({ page: 'widgets' });
+    });
     await user.click(back());
     expect(await screen.findByText(`Connection: ${NORTH}`)).toBeInTheDocument();
     callLeft();
@@ -1695,6 +1707,48 @@ describe('a custom page that opens new tabs in a loop', () => {
     expect(
       warn.mock.calls.filter(([line]) => typeof line === 'string' && line.startsWith('[plugins]')),
     ).toEqual([['[plugins] acme page landing: openPage was ignored: at most 8 new tabs a second']]);
+    warn.mockRestore();
+  });
+});
+
+describe('a custom page that opens pages of another area in a loop', () => {
+  it('is held to eight opens in a second, as with `newTab`, and says so once', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    mount(entry(true), {
+      link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} },
+    });
+    expect(await screen.findByText(`Connection: ${NORTH}`)).toBeInTheDocument();
+    const { openPage } = given;
+    act(() => {
+      for (let n = 0; n < 10; n += 1) {
+        openPage?.({ page: 'all', params: { n: String(n) } });
+      }
+    });
+    // The first one opens a tab, and the ones after it are pages of that tab.
+    expect(faces()).toEqual(['Acme settings', 'Acme all']);
+    expect(
+      warn.mock.calls.filter(([line]) => typeof line === 'string' && line.startsWith('[plugins]')),
+    ).toEqual([
+      ['[plugins] acme page settings: openPage was ignored: at most 8 new tabs a second'],
+    ]);
+    warn.mockRestore();
+  });
+
+  it('counts no page of its own connection: each goes where the one before it was', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    mount(entry(true), {
+      link: { plugin: 'acme', page: 'settings', connection: NORTH, params: {} },
+    });
+    expect(await screen.findByText(`Connection: ${NORTH}`)).toBeInTheDocument();
+    const { openPage } = given;
+    act(() => {
+      for (let n = 0; n < 10; n += 1) {
+        openPage?.({ page: 'settings', params: { tab: String(n) } });
+      }
+    });
+    expect(faces()).toHaveLength(1);
+    expect(await screen.findByText('Tab: 9')).toBeInTheDocument();
+    expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
   });
 });

@@ -112,7 +112,7 @@
     background-color: var(--ov-border-subtle);
   }
 
-  /* The pin or the eye of S23 and S24 (the pin wins): a 16 px column after the page's glyph, 2 px from it. A preview tab's title is muted: on the text each `Text` draws (as the title of the tab being dragged is), since a `Text` sets its own colour. */
+  /* The pin of S23: a 16 px column after the page's glyph, 2 px from it. */
   .mark {
     display: grid;
     flex: 0 0 16px;
@@ -122,8 +122,8 @@
     color: var(--ov-icon);
   }
 
-  .item[data-preview] .mark,
-  .item:is([data-preview], [data-dragging]) .title * {
+  /* The title of the tab being dragged is muted on the text each `Text` draws, since a `Text` sets its own colour. */
+  .item[data-dragging] .title * {
     color: var(--ov-fg-muted);
   }
 
@@ -448,10 +448,21 @@
 
   .allList {
     max-block-size: min(60dvh, 28rem);
+    overflow-y: auto;
+  }
+
+  .allRows {
     margin: 0;
     padding: 0;
-    overflow-y: auto;
     list-style: none;
+  }
+
+  .allHeading {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-8) var(--ov-spacing-8) var(--ov-spacing-4);
+    overflow-wrap: anywhere;
   }
 
   .allRow {

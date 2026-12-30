@@ -102,6 +102,33 @@ describe('window chord routing', () => {
     expect(fixture.ids()).toHaveLength(1);
   });
 
+  it('starts a terminal for Command T in the panel, and opens a tab anywhere else, once for a key that is held', () => {
+    vi.stubGlobal('webkit', { messageHandlers: { external: { postMessage: vi.fn() } } });
+    const fixture = tabs();
+    const panel = staticPanel();
+    const terminal = vi.fn();
+    const tab = vi.fn();
+    renderHook(() => {
+      useTabChords(fixture.store, undefined, tab);
+      usePanelChords(panel.store, terminal);
+    });
+    const region = document.createElement('section');
+    region.setAttribute('data-shell-region', 'panel');
+    document.body.append(region);
+    const chord = { code: 'KeyT', key: 't', metaKey: true };
+    const inside = focusButton(region);
+    expect(fireEvent.keyDown(inside, chord)).toBe(false);
+    fireEvent.keyDown(inside, { ...chord, repeat: true });
+    expect([terminal.mock.calls.length, tab.mock.calls.length]).toEqual([1, 0]);
+
+    const input = document.createElement('input');
+    document.body.append(input);
+    input.focus();
+    expect(fireEvent.keyDown(input, chord)).toBe(false);
+    fireEvent.keyDown(input, { ...chord, repeat: true });
+    expect([terminal.mock.calls.length, tab.mock.calls.length]).toEqual([1, 1]);
+  });
+
   it('toggles the sidebar from a page control and from a text input, and not under a dialog', () => {
     vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
     const panel = staticPanel();

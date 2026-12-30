@@ -9,6 +9,8 @@ import styles from './NoTabs.module.css';
 // part the shell's probes read.
 
 type NoTabsProps = {
+  /** Whether the window has no tab, which the page then says. */
+  readonly none: boolean;
   /** The window's plugin store: Home lists the plugins that can be opened and the connections of the ones that contribute. */
   readonly plugins: PluginSource;
   /** What the window knows of the connections and what choosing one does. Absent: the window has none, and no section is drawn for them. */
@@ -23,13 +25,13 @@ type NoTabsProps = {
 
 /**
  * The empty window: the Home page with a muted line that says no tab is open. Each plugin is a button that opens the plugin's home page in a tab, each connection one that opens the connection. It is a document the island scrolls.
- * Command W here closes the window on a Mac (`Shell`'s `onCloseWindow`), which the app menu's Close Window does too; on Windows and Linux the chord does nothing for now (a main window that hides has no way back there).
+ * Command W does nothing here: the app menu's Close Window closes the window.
  */
-export function NoTabs({ plugins, connections, onOpen, onAddPlugin, problems }: NoTabsProps) {
+export function NoTabs({ none, plugins, connections, onOpen, onAddPlugin, problems }: NoTabsProps) {
   return (
     <div className={styles.window} data-shell-part="home">
       <HomeContent
-        empty
+        empty={none}
         plugins={plugins}
         connections={connections}
         problems={problems}

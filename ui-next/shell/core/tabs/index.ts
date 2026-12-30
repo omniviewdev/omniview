@@ -1,12 +1,12 @@
 // The tab and open model of the shell: framework-free, plugin-agnostic, no UI. README.md in this directory is the guide; types.ts is the contract.
 export { createTabsStore, newUuid } from './store';
-export { closeSet } from './close';
 export type { TabsStore, TabsStoreOptions } from './store';
+export { connectionArea, UNKNOWN_AREA } from './area';
 export { createSelectors } from './selectors';
 export { dispositionOf } from './disposition';
 export { qualify, hostFacets } from './identity';
 export type { QualifyItem } from './identity';
-export { restoreTabs, serialise, migrate, MIGRATIONS } from './persist';
+export { restoreTabs, migrate, MIGRATIONS } from './persist';
 export type {
   Migration,
   MigrateOptions,

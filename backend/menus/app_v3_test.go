@@ -43,11 +43,11 @@ func rendered(chord string) string {
 func fileItems(goos string) []menuRow {
 	switch goos {
 	case "darwin":
-		return []menuRow{{Label: "Close Tab"}, {Label: "Reopen Closed Tab", Accelerator: rendered("Cmd+Shift+T")}}
+		return []menuRow{{Label: "New Tab"}, {Label: "Close Tab"}, {Label: "Reopen Closed Tab", Accelerator: rendered("Cmd+Shift+T")}}
 	case "windows":
-		return []menuRow{{Label: "Close Tab\tCtrl+W"}, {Label: "Reopen Closed Tab\tCtrl+Alt+Shift+T"}}
+		return []menuRow{{Label: "New Tab\tCtrl+T"}, {Label: "Close Tab\tCtrl+W"}, {Label: "Reopen Closed Tab\tCtrl+Alt+Shift+T"}}
 	default:
-		return []menuRow{{Label: "Close Tab"}, {Label: "Reopen Closed Tab"}}
+		return []menuRow{{Label: "New Tab"}, {Label: "Close Tab"}, {Label: "Reopen Closed Tab"}}
 	}
 }
 

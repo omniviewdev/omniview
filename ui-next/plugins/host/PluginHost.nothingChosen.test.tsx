@@ -76,7 +76,6 @@ async function reopen(
             route: { plugin: 'acme', contribution: page, params },
             key: `acme:${page}:t`,
             pinned: false,
-            preview: false,
           },
         ],
       },

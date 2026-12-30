@@ -3,7 +3,6 @@ import type { Platform } from '../core/chords';
 import { shortcutText } from '../core/keymap/shortcuts';
 import { defaultKeymap, type Keymap } from '../core/keymap/keymap';
 import {
-  closeSet,
   type CloseResult,
   type CloseScope,
   type TabId,
@@ -42,7 +41,7 @@ type Deps = {
 
 const NO_TAB = 'There is no tab';
 
-/** The words of the four ways to close many (S42): the title, and the reason when nothing is left to close because there is no such tab, or because every such tab is pinned. */
+/** The words of the ways to close many (S42), which take tabs of one connection alone (`areaFace`): the title, and the reason when nothing is left to close because there is no such tab, or because every such tab is pinned. */
 const CLOSING = {
   others: {
     title: 'Close other tabs',
@@ -64,6 +63,7 @@ const CLOSING = {
     bare: 'There are no unpinned tabs',
     pinned: 'There are no unpinned tabs',
   },
+  area: { title: 'Close all', bare: '', pinned: '' },
 } as const;
 
 /** The windows' rows: only an app with more than one window has them. */
@@ -73,17 +73,19 @@ export const WINDOW_GROUP = ['move-new', 'move-to'] as const;
 export const TAB_MENU_GROUPS = [
   ['new-right', 'duplicate', 'pin', 'reload'],
   WINDOW_GROUP,
-  ['close', 'close-others', 'close-right', 'close-left', 'close-unpinned'],
+  ['close', 'close-others', 'close-right', 'close-left', 'close-unpinned', 'close-area'],
   ['reopen'],
 ] as const;
 
 /** What the palette lists, in order: the same rows, and the two that move the focus between tabs. */
 export const TAB_PALETTE_COMMANDS = [
+  'new',
   'close',
   'close-others',
   'close-right',
   'close-left',
   'close-unpinned',
+  'close-area',
   'duplicate',
   'pin',
   'reload',
@@ -93,6 +95,7 @@ export const TAB_PALETTE_COMMANDS = [
 ] as const;
 
 export type TabCommandId =
+  | 'new'
   | 'new-right'
   | 'duplicate'
   | 'pin'
@@ -102,6 +105,7 @@ export type TabCommandId =
   | 'close-right'
   | 'close-left'
   | 'close-unpinned'
+  | 'close-area'
   | 'move-new'
   | 'move-to'
   | 'reopen'
@@ -113,40 +117,60 @@ export function tabCommands(
   { tabs, platform, native, onNewTab, keymap = defaultKeymap(platform, native) }: Deps,
   id: TabId | null,
 ): Record<TabCommandId, TabCommand> {
-  const shortcutOf = (command: 'close' | 'reopen' | 'next' | 'previous'): string | undefined =>
-    shortcutText(keymap, `host.tab.${command}`, platform, native);
+  const shortcutOf = (
+    command: 'new' | 'close' | 'reopen' | 'next' | 'previous',
+  ): string | undefined => shortcutText(keymap, `host.tab.${command}`, platform, native);
 
   const state = tabs.getSnapshot();
   const tab = id === null ? undefined : state.tabs[id];
-  const at = id === null ? -1 : state.order.indexOf(id);
   const none = tab === undefined ? NO_TAB : undefined;
+  const area = tab === undefined ? [] : tabs.inArea(tab.id);
+  const at = tab === undefined ? -1 : area.indexOf(tab.id);
   const nothingBetween = {
-    others: state.order.length === 1,
-    right: at === state.order.length - 1,
+    others: area.length === 1,
+    right: at === area.length - 1,
     left: at === 0,
     unpinned: true,
+    area: true,
   };
-  const closing = (scope: CloseScope): TabCommand => ({
-    title: CLOSING[scope].title,
-    icon: 'close',
-    unavailable:
-      tab === undefined
-        ? NO_TAB
-        : closeSet(state, scope, tab.id).length > 0
-          ? undefined
-          : CLOSING[scope][nothingBetween[scope] ? 'bare' : 'pinned'],
-    run: () => tabs.closeMany(scope, id ?? undefined),
-  });
+  const name = tab === undefined ? '' : ` in ${tabs.areaFace(tab.id).name}`;
+  // The strip shows every connection: where there are several, the words say which one a close stays in.
+  const where = area.length < state.order.length ? name : '';
+  const closing = (scope: CloseScope): TabCommand => {
+    const words = CLOSING[scope];
+    return {
+      title: `${words.title}${scope === 'area' ? name : where}`,
+      icon: 'close',
+      unavailable:
+        tab === undefined
+          ? NO_TAB
+          : tabs.closing(scope, tab.id).length > 0
+            ? undefined
+            : `${words[nothingBetween[scope] ? 'bare' : 'pinned']}${where}`,
+      run: () => tabs.closeMany(scope, id ?? undefined),
+    };
+  };
   const reopen = tabs.canReopen();
   const others = state.order.length > 1 ? undefined : 'There is no other tab.';
+  const noNew = onNewTab === undefined ? 'This window has no new tab' : undefined;
   const { windows } = tabs;
   const elsewhere = windows?.others() ?? [];
   const moveUnavailable = tab === undefined ? NO_TAB : windows?.moveUnavailable(tab.id);
   return {
+    new: {
+      title: 'New tab',
+      icon: 'plus',
+      shortcut: shortcutOf('new'),
+      unavailable: noNew,
+      run: () => {
+        onNewTab?.();
+        return { status: 'done' };
+      },
+    },
     'new-right': {
       title: 'New tab to the right',
       icon: 'plus',
-      unavailable: none ?? (onNewTab === undefined ? 'This window has no new tab' : undefined),
+      unavailable: none ?? noNew,
       run: () => {
         onNewTab?.(id ?? undefined);
         return { status: 'done' };
@@ -182,6 +206,7 @@ export function tabCommands(
     'close-right': closing('right'),
     'close-left': closing('left'),
     'close-unpinned': closing('unpinned'),
+    'close-area': closing('area'),
     'move-new': {
       title: 'Move to new window',
       icon: 'external-link',

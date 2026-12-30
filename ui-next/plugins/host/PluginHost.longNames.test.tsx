@@ -239,14 +239,14 @@ describe('a connection name of a million characters, in the window', () => {
     expect(carried()).toBeLessThan(ROOM);
   });
 
-  it('is clipped when the person chooses it: the tab goes to the connection and its heading, its path and its lane say the clipped name', async () => {
+  it('is clipped when the person chooses it: a tab opens there, and its heading, its path and its lane say the clipped name', async () => {
     const { user } = mount({ link: at(SOUTH) });
     await settled();
     await user.click(await screen.findByRole('button', { name: `Zone: ${NORMAL}` }));
     await user.click(await screen.findByRole('option', { name: (name) => name.startsWith('n') }));
 
     await waitFor(() => {
-      expect(document.querySelector('h1')?.textContent).toHaveLength(NAME_MAX);
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toHaveLength(NAME_MAX);
     });
     expect(carried()).toBeLessThan(ROOM);
   });

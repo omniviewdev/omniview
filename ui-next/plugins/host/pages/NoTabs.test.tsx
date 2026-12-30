@@ -23,7 +23,7 @@ const connections = () => screen.getByRole('region', { name: 'Connections' });
 describe('the empty window', () => {
   it("is the page with its line, inside the part the shell's probes read", () => {
     const { container } = render(
-      <NoTabs plugins={pluginSource([readyEntry('acme', 'Acme')])} onOpen={none} />,
+      <NoTabs none plugins={pluginSource([readyEntry('acme', 'Acme')])} onOpen={none} />,
     );
 
     const part = container.querySelector('[data-shell-part="home"]');
@@ -42,6 +42,7 @@ describe('the empty window', () => {
     const onOpen = vi.fn<(id: string) => void>();
     render(
       <NoTabs
+        none
         plugins={pluginSource([readyEntry('acme', 'Acme'), readyEntry('beta', 'Beta')])}
         onOpen={onOpen}
       />,
@@ -60,7 +61,7 @@ describe('the empty window', () => {
   });
 
   it('draws no connections unless the window has some', () => {
-    render(<NoTabs plugins={pluginSource([readyEntry('acme', 'Acme')])} onOpen={none} />);
+    render(<NoTabs none plugins={pluginSource([readyEntry('acme', 'Acme')])} onOpen={none} />);
 
     expect(screen.queryByRole('region', { name: 'Connections' })).toBeNull();
     expect(screen.queryByText('Reading connections…')).toBeNull();
@@ -70,6 +71,7 @@ describe('the empty window', () => {
     const host = hostConnections(connectionStore([connection('acme', 'k1', 'staging')]));
     render(
       <NoTabs
+        none
         plugins={pluginSource([readyEntry('acme', 'Acme')])}
         connections={host}
         onOpen={none}
@@ -87,6 +89,7 @@ describe('the empty window', () => {
   it('says what the window knows of the connections when it has not read them yet', () => {
     render(
       <NoTabs
+        none
         plugins={pluginSource([readyEntry('acme', 'Acme')])}
         connections={hostConnections(connectionStore([], { loaded: false }))}
         onOpen={none}

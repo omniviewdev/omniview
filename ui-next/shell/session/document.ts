@@ -1,5 +1,5 @@
 import { serialise as serialisePanel, type PanelState } from '../core/panel';
-import { migrate, serialise as serialiseTabs, type Migration, type TabsState } from '../core/tabs';
+import { migrate, type Migration, type TabsStore } from '../core/tabs';
 import { SESSION_VERSION, type PersistedSession } from './types';
 import { isRecord, errorMessage } from '../core/values';
 
@@ -15,7 +15,8 @@ export const MIGRATIONS: Readonly<Record<number, Migration>> = Object.freeze({
 });
 
 export type SessionParts = {
-  readonly tabs: TabsState;
+  /** The model itself: it alone knows what an older build can draw of a tab (`serialise`). */
+  readonly tabs: Pick<TabsStore, 'serialise'>;
   readonly panel: PanelState;
   readonly terminalScreenReader: boolean;
 };
@@ -28,7 +29,7 @@ export function serialiseSession({
 }: SessionParts): PersistedSession {
   return {
     version: SESSION_VERSION,
-    tabs: serialiseTabs(tabs),
+    tabs: tabs.serialise(),
     panel: serialisePanel(panel),
     terminalScreenReader,
   };

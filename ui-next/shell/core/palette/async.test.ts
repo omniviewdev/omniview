@@ -950,7 +950,7 @@ describe('the order of what is in memory, and what is asked', () => {
         openDeferred: async (ref) => {
           return () => {
             opened.push(ref);
-            return { status: 'noop' };
+            return { status: 'refused', reason: 'stale', message: '' };
           };
         },
       });

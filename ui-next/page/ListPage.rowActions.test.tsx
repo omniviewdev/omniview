@@ -1,4 +1,10 @@
-import { MenuHost, type MenuItem } from '@omniviewdev/kit';
+import {
+  IdentityCell,
+  LinkProvider,
+  MenuHost,
+  type LinkHandler,
+  type MenuItem,
+} from '@omniviewdev/kit';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -66,7 +72,10 @@ const source = (rows: readonly Item[] = ITEMS): ListSource<Item> => ({
   refreshing: false,
   refresh: async () => undefined,
 });
-type Extra = Pick<ListPageProps<Item>, 'onCopyValue' | 'onRowMenuNotice' | 'selection'>;
+type Extra = Pick<
+  ListPageProps<Item>,
+  'onCopyValue' | 'opensRowsIn' | 'onRowMenuNotice' | 'selection'
+>;
 const page = (
   extra: Extra = {},
   rows?: readonly Item[],
@@ -114,6 +123,46 @@ describe('ListPage: the button of a row and copying from it', () => {
     await user.click(button('gamma'));
     await user.click(screen.getByRole('menuitem', { name: 'Copy' }));
     expect(labels()).toEqual(['Name']);
+  });
+
+  it('opens the page the name of a row leads to in a tab behind, and in a window where the app has them', async () => {
+    const user = userEvent.setup();
+    const onOpen = vi.fn<LinkHandler['onOpen']>();
+    const linked = {
+      ...definition,
+      columns: definition.columns.map((column) =>
+        column.id === 'name'
+          ? {
+              ...column,
+              cell: (row: Item) => (
+                <IdentityCell name={row.name} to={{ page: 'item', params: { name: row.name } }} />
+              ),
+            }
+          : column,
+      ),
+    };
+    const drawn = (opensRowsIn: 'tab' | 'window') => (
+      <LinkProvider handler={{ hrefOf: ({ page: to }) => `/${to}`, onOpen }}>
+        {page({ opensRowsIn }, undefined, linked)}
+      </LinkProvider>
+    );
+    const view = render(drawn('tab'));
+    await user.click(button('beta'));
+    expect(labels()).toEqual(['Open in new tab']);
+    await user.click(screen.getByRole('menuitem', { name: 'Open in new tab' }));
+    expect(onOpen).toHaveBeenLastCalledWith(
+      { page: 'item', params: { name: 'beta' } },
+      expect.objectContaining({ metaKey: true, ctrlKey: true, shiftKey: false }),
+    );
+
+    view.rerender(drawn('window'));
+    await user.click(button('beta'));
+    await user.click(screen.getByRole('menuitem', { name: 'Open in new window' }));
+    expect(onOpen).toHaveBeenLastCalledWith(
+      { page: 'item', params: { name: 'beta' } },
+      expect.objectContaining({ metaKey: false, ctrlKey: false, shiftKey: true }),
+    );
+    expect(onOpen).toHaveBeenCalledTimes(2);
   });
 
   it('copies the names of the selected rows from the menu of one of them, and of no other row', async () => {

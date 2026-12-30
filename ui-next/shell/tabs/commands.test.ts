@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boot, dest } from '../core/tabs/testing';
+import { areaWorld, boot, dest, stackPage } from '../core/tabs/testing';
 import { tabCommands, type TabCommandId } from './commands';
 
 // The reasons a tab command says it cannot run (the mock's words, `shell-tabs.js` `menuItems`), asked of the real model. A reason is only said when the model would do nothing.
@@ -23,6 +23,7 @@ describe('why a command cannot run', () => {
     const { ids, reasons } = world(1);
 
     expect(reasons(ids[0] ?? null)).toEqual({
+      new: 'This window has no new tab',
       'new-right': 'This window has no new tab',
       'close-others': 'There are no other tabs',
       'close-right': 'There are no tabs to the right',
@@ -68,6 +69,7 @@ describe('why a command cannot run', () => {
       close: 'There is no tab',
       pin: 'There is no tab',
       'close-unpinned': 'There is no tab',
+      'close-area': 'There is no tab',
       duplicate: 'There is no tab',
     });
   });
@@ -80,6 +82,32 @@ describe('what the commands are called, and what they show', () => {
       tabCommands({ tabs: h.store, platform: 'mac', native: true }, id ?? null).pin.title;
 
     expect([titleOf(ids[0]), titleOf(ids[1])]).toEqual(['Unpin tab', 'Pin tab']);
+  });
+
+  it('names the connection that a close stays in while tabs of several are open, and in Close all always', () => {
+    const h = boot({ home: false, world: areaWorld() });
+    const eu = h.open(stackPage('services', { connection: 'eu' }));
+    const at = () => tabCommands({ tabs: h.store, platform: 'mac', native: true }, eu);
+    const words = () =>
+      (['close-others', 'close-right', 'close-left', 'close-unpinned', 'close-area'] as const).map(
+        (id) => [at()[id].title, at()[id].unavailable],
+      );
+    expect(words()).toEqual([
+      ['Close other tabs', 'There are no other tabs'],
+      ['Close tabs to the right', 'There are no tabs to the right'],
+      ['Close tabs to the left', 'There are no tabs to the left'],
+      ['Close all but pinned', undefined],
+      ['Close all in eu (north)', undefined],
+    ]);
+
+    h.open(stackPage('services', { connection: 'us' }));
+    expect(words()).toEqual([
+      ['Close other tabs in eu (north)', 'There are no other tabs in eu (north)'],
+      ['Close tabs to the right in eu (north)', 'There are no tabs to the right in eu (north)'],
+      ['Close tabs to the left in eu (north)', 'There are no tabs to the left in eu (north)'],
+      ['Close all but pinned in eu (north)', undefined],
+      ['Close all in eu (north)', undefined],
+    ]);
   });
 
   it.each([

@@ -23,9 +23,9 @@ describe('closing a tab with unsaved changes where the app has a question window
     expect(declined).toHaveBeenCalledTimes(1 - closes);
   });
 
-  it('asks over the page about leaving a page, and with no question window about everything', () => {
+  it('asks over the page about a reload, and with no question window about everything', () => {
     for (const [action, app] of [
-      ['navigate', vi.fn(async () => true)],
+      ['reload', vi.fn(async () => true)],
       ['close', undefined],
     ] as const) {
       const navigation = createTabNavigation(tabs, app);
@@ -53,7 +53,7 @@ describe('while a save of the tab is on its way', () => {
     expect(navigation.getSnapshot()).toBeNull();
     expect(declined).toHaveBeenCalledOnce();
     expect(run).not.toHaveBeenCalled();
-    navigation.ask({ status: 'confirm', action: 'navigate', tabs: ['t1'] }, run);
+    navigation.ask({ status: 'confirm', action: 'reload', tabs: ['t1'] }, run);
     expect(navigation.getSnapshot()).toMatchObject({ saving: false });
   });
 });
@@ -75,7 +75,7 @@ describe("while the app's question about a close is open", () => {
     navigation.ask({ status: 'confirm', action: 'close', tabs: ['t1'] }, first);
     navigation.ask({ status: 'confirm', action: 'close', tabs: ['t1'] }, again, declined);
     navigation.ask({ status: 'confirm', action: 'close', tabs: ['t2'] }, again, declined);
-    navigation.ask({ status: 'confirm', action: 'navigate', tabs: ['t2'] }, again, declined);
+    navigation.ask({ status: 'confirm', action: 'reload', tabs: ['t2'] }, again, declined);
     // Each further request asks the host for the question that is open, which brings its window to the front; no page dialog is drawn.
     expect(app.mock.calls.map(([tabs]) => tabs)).toEqual(
       Array.from({ length: 4 }, () => [{ id: 't1', title: 'web' }]),

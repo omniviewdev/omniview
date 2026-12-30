@@ -294,7 +294,7 @@ describe('what tells two tabs apart: the connection by its name (the mock: a fac
       ['services', 'north'],
     ]);
 
-    expect([text(0), text(1), text(2)]).toEqual(['Nodesnorth', 'Nodessouth', 'Services']);
+    expect([text(0), text(1), text(2)]).toEqual(['Nodesnorth', 'Services', 'Nodessouth']);
   });
 
   it('takes the qualifier off a tab when its twin closes: a lone tab draws none', () => {
@@ -895,13 +895,12 @@ describe('layout it cannot see', () => {
   });
 });
 
-describe('pinned and preview tabs (ch16 S23, S24)', () => {
-  /** A pinned tab, a preview tab (a search result of another plugin, so it is a tab of its own) and a plain tab, the preview on screen. */
+describe('pinned tabs (ch16 S23)', () => {
+  /** A pinned tab and a plain one. */
   function mountMarked() {
     const h = boot({ home: false });
     const plain = h.open(cloudPage('instances'));
     const pinned = h.open(cloudPage('volumes'), { how: 'new' });
-    const preview = h.open(stackPage('services'), { source: 'search' });
     h.store.pin(pinned, true);
     render(
       <Shell
@@ -913,57 +912,22 @@ describe('pinned and preview tabs (ch16 S23, S24)', () => {
     );
     const face = (id: string) =>
       document.querySelector<HTMLElement>(`[data-shell-part="tab"][data-tab-id="${id}"]`)!;
-    return { h, plain, pinned, preview, face, user: userEvent.setup() };
+    return { h, plain, pinned, face, user: userEvent.setup() };
   }
 
-  it('marks a pinned tab and a preview tab apart from a plain one, with a glyph each and the flag on the face for the stylesheet', () => {
-    const { plain, pinned, preview, face } = mountMarked();
-
+  it('marks a pinned tab apart from a plain one, with a glyph and the flag on the face for the stylesheet', () => {
+    const { plain, pinned, face } = mountMarked();
     expect(face(pinned)).toHaveAttribute('data-pinned');
-    expect(face(preview)).toHaveAttribute('data-preview');
     expect(face(plain)).not.toHaveAttribute('data-pinned');
-    expect(face(plain)).not.toHaveAttribute('data-preview');
-    const glyphs = (id: string) =>
-      [...face(id).querySelectorAll('[data-ov-glyph]')].map((svg) =>
-        svg.getAttribute('data-ov-glyph'),
-      );
-    expect(glyphs(pinned)).toContain('pin');
-    expect(glyphs(preview)).toContain('eye');
-    expect(glyphs(plain)).not.toContain('pin');
-    expect(glyphs(plain)).not.toContain('eye');
+    expect(face(pinned).querySelector('[data-ov-glyph="pin"]')).not.toBeNull();
+    expect(face(plain).querySelector('[data-ov-glyph="pin"]')).toBeNull();
   });
 
-  const previewed = () =>
-    screen
-      .getAllByRole('tab')
-      .some((element) => element.getAttribute('aria-label')?.includes('preview'));
-
-  it('makes a preview tab permanent on a double-click on it', async () => {
-    const { h, preview, user } = mountMarked();
-    expect(previewed()).toBe(true);
-
-    await user.dblClick(screen.getByRole('tab', { name: /preview/ }));
-
-    expect(previewed()).toBe(false);
-    expect(h.state().tabs[preview]?.flags.preview).toBe(false);
-  });
-
-  it.each([
-    ['a press', (page: HTMLElement) => fireEvent.pointerDown(page)],
-    ['a key', (page: HTMLElement) => fireEvent.keyDown(page, { key: 'a' })],
-  ])('makes a preview tab permanent on %s in its page', (_case, press) => {
-    const { preview } = mountMarked();
-
-    press(screen.getByText(`page of ${preview}`));
-
-    expect(previewed()).toBe(false);
-  });
-
-  it('keeps a preview tab a preview while only its tab is pressed once', async () => {
-    const { user } = mountMarked();
-
-    await user.click(screen.getByRole('tab', { name: /preview/ }));
-
-    expect(previewed()).toBe(true);
+  it('pins a tab on a double-click on it, and leaves a pinned one', async () => {
+    const { h, plain, pinned, face, user } = mountMarked();
+    for (const id of [plain, pinned]) {
+      await user.dblClick(within(face(id)).getByRole('tab'));
+      expect(h.state().tabs[id]?.flags.pinned).toBe(true);
+    }
   });
 });

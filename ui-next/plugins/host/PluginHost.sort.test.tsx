@@ -175,7 +175,6 @@ function sessionOf(specs: readonly TabSpec[], active: string): LoadedSession | u
         },
         key: `acme:${page}:${connection ?? ''}`,
         pinned: false,
-        preview: false,
       })),
     },
     rail: null,

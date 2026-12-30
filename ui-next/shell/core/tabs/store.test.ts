@@ -89,7 +89,6 @@ describe('subscribe', () => {
     calls.length = 0;
     h.store.activate(a);
     h.store.pin(a, false);
-    h.store.keep(a);
     h.store.setUnsaved(a, false);
     h.store.refresh();
     expect(calls).toEqual([]);
@@ -124,7 +123,6 @@ describe('subscribe', () => {
     const unchanged = [
       h.store.activate(a),
       h.store.pin(a, false),
-      h.store.keep(a),
       h.store.reorder(a, index),
       h.store.back(a),
       h.store.forward(a),
@@ -142,7 +140,6 @@ describe('subscribe', () => {
     expect(
       unchanged.map((result) => (typeof result === 'object' ? result.status : result)),
     ).toEqual([
-      'noop',
       'noop',
       'noop',
       'noop',

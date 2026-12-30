@@ -349,8 +349,8 @@ export type GraphModelDeps = {
     | Pick<ConnectionsStore, 'getSnapshot' | 'subscribe' | 'connect' | 'startUnasked'>
     | undefined;
   readonly recorded: Pick<RecordedStore, 'getSnapshot' | 'subscribe' | 'record'>;
-  /** Writes what the person changed into the tab's route: `replace` keeps the history entry, `push` makes a new one. */
-  readonly writeRoute: (params: Record<string, Json>, how: 'replace' | 'push') => void;
+  /** Writes what the person changed into the tab's route: `replace` keeps the history entry, `push` makes a new one. Answers whether the tab is at it: the graph of another connection opens as another tab. */
+  readonly writeRoute: (params: Record<string, Json>, how: 'replace' | 'push') => boolean;
   readonly memory: PageMemory;
   /** The wall clock, and a monotonic one for timing a read, both in milliseconds. */
   readonly clock: { readonly now: () => number; readonly tick: () => number };
@@ -5226,18 +5226,19 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       move(read.request, undefined);
     },
     chooseConnection: (plugin, key) => {
-      move(
-        {
-          plugin,
-          connection: key,
-          resource: undefined,
-          at: undefined,
-          depth: undefined,
-          compare: undefined,
-          view: request.view,
-        },
-        'push',
-      );
+      const next: GraphRequest = {
+        plugin,
+        connection: key,
+        resource: undefined,
+        at: undefined,
+        depth: undefined,
+        compare: undefined,
+        view: request.view,
+      };
+      // A tab never changes its connection: the graph of another one opens as a tab of its own, and this page stays with what it shows.
+      if (writeRoute(paramsOf(next), 'push')) {
+        move(next, undefined);
+      }
     },
     openFound: (found) => {
       // A resource that did not exist at the time the finder read opens as it was at the last instant it did: the one before its last state ended. The page then shows that time.

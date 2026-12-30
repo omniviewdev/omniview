@@ -69,7 +69,6 @@ export const flagsOf = (flags: Partial<Flags> = {}): Flags => {
   const keeping = flags.keeping === true;
   return Object.freeze({
     pinned: flags.pinned === true,
-    preview: flags.preview === true && flags.pinned !== true,
     unsaved: reported || holding || keeping,
     reported,
     holding,
@@ -120,6 +119,7 @@ export type TabInput = {
   readonly history?: History;
   readonly flags?: Partial<Flags>;
   readonly pageState?: Json;
+  readonly beside?: Tab['beside'];
   readonly reveal?: Reveal | undefined;
 };
 
@@ -138,6 +138,7 @@ export function makeTab(input: TabInput): Tab {
     flags: flagsOf(input.flags),
     pageState: input.pageState ?? null,
     moves: 0,
+    ...(input.beside === undefined ? {} : { beside: input.beside }),
     ...(input.reveal ? { reveal: input.reveal } : {}),
   });
 }
@@ -264,6 +265,7 @@ export function show(state: TabsState, id: TabId): TabsState {
     tabs,
     recent,
     active: id,
+    left: undefined,
     activeVisit: state.active === id ? state.activeVisit : state.activeVisit + 1,
     mounted,
     started: true,
@@ -319,8 +321,8 @@ export function checkInvariants(state: TabsState): string[] {
   }
 
   checkTabs(state, bad);
-  if (state.active === null && state.mounted.length > 0) {
-    bad.push('pages are mounted with no tab on screen');
+  if (state.active !== null && state.left !== undefined) {
+    bad.push('a tab is on screen in a window that was left with none');
   }
 
   if (state.active !== null && state.mounted[0] !== state.active) {
@@ -341,7 +343,7 @@ export function checkInvariants(state: TabsState): string[] {
     bad.push('the order of use holds what is not a tab, or a tab twice');
   }
 
-  if ((state.recent[0] ?? null) !== state.active) {
+  if (state.active !== null && state.recent[0] !== state.active) {
     bad.push('the tab on screen does not lead the order of use');
   }
 
@@ -380,7 +382,7 @@ export function checkInvariants(state: TabsState): string[] {
 
 function checkTabs(state: TabsState, bad: string[]): void {
   let loose = false;
-  let previews = 0;
+  const besides: Tab[] = [];
   const singletons = new Set<string>();
   for (const id of state.order) {
     const tab = state.tabs[id];
@@ -397,10 +399,10 @@ function checkTabs(state: TabsState, bad: string[]): void {
     }
 
     loose ||= !tab.flags.pinned;
-    if (tab.flags.preview) {
-      previews += 1;
-      if (tab.flags.pinned) {
-        bad.push(`tab ${id} is pinned and a preview`);
+    if (tab.beside !== undefined) {
+      besides.push(tab);
+      if (tab.flags.pinned || tab.beside === id) {
+        bad.push(`tab ${id} is beside itself`);
       }
     }
 
@@ -441,7 +443,8 @@ function checkTabs(state: TabsState, bad: string[]): void {
     }
   }
 
-  if (previews > 1) {
-    bad.push(`${previews} preview tabs`);
+  const keys = besides.flatMap(({ beside }) => (beside === 'pins' ? [] : [beside]));
+  if (new Set(keys).size !== keys.length) {
+    bad.push('two tabs are beside the same one');
   }
 }

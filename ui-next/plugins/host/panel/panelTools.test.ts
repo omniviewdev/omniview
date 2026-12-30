@@ -1140,7 +1140,7 @@ describe('choosing a row', () => {
       { kind: 'connection', plugin: 'alpha', connection: 'c-1' },
       { altKey: true, type: 'click' },
     );
-    expect(go).toHaveBeenCalledWith('alpha', 'c-1', { how: 'here', source: 'problems' });
+    expect(go).toHaveBeenCalledWith('alpha', 'c-1', { how: 'smart', source: 'problems' });
     expect(open).not.toHaveBeenCalled();
   });
 
@@ -1156,7 +1156,6 @@ describe('choosing a row', () => {
       ['the connection did not start', 'The server did not answer.'],
       ['the plugin is not available any more', 'This plugin is not available.'],
       ['the open model refused the page', 'This plugin is not installed, or is turned off.'],
-      ['the tab it would replace has unsaved changes', 'This tab has unsaved changes.'],
     ];
 
     it.each(REFUSALS)(
@@ -1303,13 +1302,6 @@ describe('choosing a row', () => {
         { status: 'connected' },
         refusedPage,
         'This plugin is not installed, or is turned off.',
-      ],
-      [
-        'the tab it would replace has unsaved changes',
-        ready('alpha', 'Alpha Cloud'),
-        { status: 'connected' },
-        { status: 'confirm', action: 'navigate', tabs: ['t1'] },
-        'This tab has unsaved changes.',
       ],
       [
         'the page opened',

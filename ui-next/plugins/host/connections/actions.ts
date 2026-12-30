@@ -4,17 +4,14 @@ import {
   navigationOrigin,
   pressedAt,
   type ExtensionViewRoute,
-  type OpenResult,
   type PressedAt,
-  type TabResult,
   type TabRoute,
 } from '../../../shell/core/tabs';
 import type { ExtensionBinding } from '../extensions/extensionAuthority';
 import { connectionOf, objectOf, readsNoConnection } from '../context/contributions';
 import { type PluginSource, entryOf } from '../../loader/pluginSource';
-import { sameLoad, type PluginEntry } from '../../loader/pluginStore';
+import type { PluginEntry } from '../../loader/pluginStore';
 import { NO_WINDOWS } from '../window/windows';
-import type { AskDiscard } from '../window/useViewNavigation';
 import type { ConnectionsStore } from '../../../shell/connections/contracts';
 import { labelIn } from '../../../shell/connections/labels';
 import type { ConnectOutcome } from '../../../shell/connections/types';
@@ -25,11 +22,10 @@ import type { ConnectionActions, ActionResult } from '../../../shell/connections
 // the store saying "connecting" while it runs and why it failed when it did (`store.ts`); only a connection that is connected is routed to. A page is never left to start the connection it finds stopped: the person has said which one
 // they want, and the window says what became of it where they said it.
 //
-//   `switchTab`  the tab on screen goes to another connection of ITS plugin: the same page when the page is a list or an overview (the page of a scope: the new connection has its own), the list the page belongs to when it is an object's page (the object is the old connection's), and
-//                the change replaces the tab's history entry, as a change of scope does (ch16 S60). The tab keeps its place, its pin, and its panel sessions: sessions of the host's tools belong to the host (A21). A place is one tab (ch16 S26): when another tab already shows
-//                where it would go, that tab is shown and this one keeps its own connection, as `go` does (N4 of the review of HM3b: there were two tabs on one place, named alike).
-//                The start takes its time, and the change belongs to the page it was asked on: every move of the person, to another tab or in this one, ends it, though it is to the same page or they come back (what the page does to its own parameters is no move), and so does a newer choice, of the connection the tab is in too. What ends late leaves the tab
-//                as it is and a notice says so. Until then `pending` says to what the page is changing.
+//   `switchTab`  another connection of the plugin of the tab on screen, from its scope lane: a tab never changes its connection, so the page opens there, and a tab that shows it already is shown (ch16 S26): the same page when the page is a list or an overview (the page of a scope: the new connection has its own), the list the page belongs to when it is an object's page (the object is the old connection's).
+//                The tab it was asked in stays as it is, with what is typed in it; a page that waits for a choice of its connection is the one that is filled.
+//                The start takes its time, and the change belongs to the page it was asked on: every move of the person, to another tab or in this one, ends it, though it is to the same page or they come back (what the page does to its own parameters is no move), and so does a newer choice, of the connection the tab is in too. What ends late opens
+//                nothing and a notice says so. Until then `pending` says to what the page is changing.
 //   `go`         from anywhere (Home): the plugin's own first page in that connection, in a tab, by the open model's rules (a tab that already shows it is shown).
 //   `goOrSwitch` from the palette: `switchTab` when the tab on screen is the connection's plugin's, else `go`.
 
@@ -44,13 +40,13 @@ export type ConnectionActionsDeps = {
   readonly connections: ConnectionsStore;
   /** Re-read this mounted leaf's declaration, admission and collisions. Never resolve it as an ordinary page. */
   readonly viewBinding?: ((route: ExtensionViewRoute) => ExtensionBinding | undefined) | undefined;
-  readonly askDiscard?: AskDiscard | undefined;
   /** Says what a start that ended after the person had left came to. */
   readonly notify?: NoticesStore['notify'] | undefined;
+  /** Tells a screen reader, once, which page of which connection is on screen now. */
+  readonly say?: ((words: string) => void) | undefined;
 };
 
 const NOT_AVAILABLE = 'This plugin is not available.';
-const UNSAVED = 'This tab has unsaved changes.';
 const LEFT = 'You went to another page first.';
 
 export function createConnectionActions({
@@ -58,8 +54,8 @@ export function createConnectionActions({
   plugins,
   connections,
   viewBinding,
-  askDiscard,
   notify,
+  say,
 }: ConnectionActionsDeps): ConnectionActions {
   const readyEntry = (plugin: string): Ready | undefined => {
     const entry = entryOf(plugins, plugin);
@@ -107,32 +103,9 @@ export function createConnectionActions({
     readonly status: string;
     readonly message?: string;
   }): ActionResult => {
-    if (result.status === 'refused') {
-      return { ok: false, reason: result.message ?? NOT_AVAILABLE };
-    }
-
-    return result.status === 'confirm' ? { ok: false, reason: UNSAVED } : { ok: true };
-  };
-
-  const afterDiscard = (
-    result: OpenResult | TabResult,
-    retry: () => ActionResult,
-  ): ActionResult | Promise<ActionResult> => {
-    if (result.status !== 'confirm' || !askDiscard) {
-      return answerOf(result);
-    }
-
-    return new Promise<ActionResult>((resolve) => {
-      askDiscard(
-        result,
-        () => {
-          resolve(retry());
-        },
-        () => {
-          resolve({ ok: false, reason: 'Navigation cancelled.', cancelled: true });
-        },
-      );
-    });
+    return result.status === 'refused'
+      ? { ok: false, reason: result.message ?? NOT_AVAILABLE }
+      : { ok: true };
   };
 
   // One that waits for a person counts: it is gone to as it is, and its page tells them.
@@ -182,7 +155,7 @@ export function createConnectionActions({
       const name = nameIn(from.plugin, key);
       notify?.({
         severity,
-        title: stays ? `Couldn't connect to ${name}` : `${face.title} did not change to ${name}`,
+        title: stays ? `Couldn't connect to ${name}` : `${face.title} did not open in ${name}`,
         detail: reason,
         initiator: 'user',
       });
@@ -250,25 +223,23 @@ export function createConnectionActions({
         route = targetOf(entry, from, key);
       }
 
-      // Reuse an open destination without discarding the departing tab's draft.
-      const options = { history: 'replace' as const, source: 'connection', reuse: true, origin };
-      const result = tabs.navigate(tab, { route }, options);
-      const answer = await afterDiscard(result, () => {
-        if (latest.get(tab) !== change) {
-          return { ok: true };
-        }
+      // Another connection is another tab, whatever this one holds. `replace` is for the page that waits for this choice: Back does not lead to it.
+      const result = tabs.navigate(
+        tab,
+        { route },
+        { history: 'replace', source: 'connection', reuse: true, origin },
+      );
+      const answer = answerOf(result);
+      if (!answer.ok) {
+        return refused(answer.reason);
+      }
 
-        if (!sameLoad(readyEntry(from.plugin), entry) || !connected(from.plugin, key)) {
-          return { ok: false, reason: NOT_AVAILABLE };
-        }
+      const shown = result.status === 'done' ? tabs.getSnapshot().tabs[result.id] : undefined;
+      if (shown !== undefined) {
+        say?.(`${shown.face.title}, ${nameIn(from.plugin, key)}`);
+      }
 
-        if (route.kind === 'extension-view' && viewBinding?.(route) !== witness) {
-          return { ok: false, reason: 'View unavailable.' };
-        }
-
-        return answerOf(tabs.navigate(tab, { route }, { ...options, confirmed: true }));
-      });
-      return answer.ok || answer.cancelled ? answer : refused(answer.reason);
+      return answer;
     } finally {
       stop();
       if (latest.get(tab) === change) {
@@ -321,18 +292,7 @@ export function createConnectionActions({
       ...options,
       follow: linked === press || options.how === 'background' ? pressed : NOWHERE,
     };
-    const result = tabs.open({ route }, link);
-    const origin =
-      result.status === 'confirm'
-        ? (options.origin ?? navigationOrigin(tabs.getSnapshot()))
-        : undefined;
-    return afterDiscard(result, () => {
-      if (!sameLoad(readyEntry(plugin), entry) || !connected(plugin, key)) {
-        return { ok: false, reason: NOT_AVAILABLE };
-      }
-
-      return answerOf(tabs.open({ route }, { ...link, origin, confirmed: true }));
-    });
+    return answerOf(tabs.open({ route }, link));
   };
 
   const goOrSwitch: ConnectionActions['goOrSwitch'] = async (plugin, key) => {

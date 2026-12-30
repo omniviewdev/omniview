@@ -5,7 +5,6 @@ import {
   consumeReveal,
   goto,
   historyList,
-  keep,
   last,
   markAttention,
   pin,
@@ -18,12 +17,14 @@ import {
   setViewTitle,
   step,
 } from './arrange';
+import { areaOfTab, inArea, sameArea } from './area';
 import {
   adopt,
   canReopen,
   close,
   closeMany,
   closePlugin,
+  closeSet,
   detach,
   duplicate,
   reopen,
@@ -36,6 +37,8 @@ import type { Context } from './resolve';
 import { createSelectors } from './selectors';
 import { applyKeepAlive, emptyState, patch, type Step } from './state';
 import type {
+  AreaFace,
+  AreaKey,
   Attention,
   CloseResult,
   CloseScope,
@@ -50,7 +53,6 @@ import type {
   OpenOptions,
   OpenResult,
   PersistedTabs,
-  Preferences,
   ReopenCheck,
   ReopenOptions,
   RouteInput,
@@ -58,6 +60,7 @@ import type {
   ExtensionViewRoute,
   TabId,
   TabResult,
+  TabRoute,
   TabsState,
   TabWindows,
   ViewWords,
@@ -74,8 +77,6 @@ export type TabsStoreOptions = {
   readonly initial?: TabsState | undefined;
   /** Overrides the policy of `initial`; see `KeepAlive` and `DEFAULT_KEEP_ALIVE`. */
   readonly keepAlive?: Partial<KeepAlive> | undefined;
-  /** The settings that change where a search result opens; read at each open. Default: smart, with a preview tab. */
-  readonly preferences?: (() => Preferences) | undefined;
   /** Which moves keep the page that is drawn, and so the mark of its forms (`Context.keepsPage`). Default: none. */
   readonly keepsPage?: Context['keepsPage'];
   /** `Context.samePage`. */
@@ -111,6 +112,15 @@ export type TabsStore = {
   /** A change inside the page that is part of its route: replaces the current history entry and keeps the page. A mounted view changes its parameters alone. */
   readonly replace: (id: TabId, route: RouteInput | ExtensionViewRoute) => TabResult;
 
+  /** The area of a tab (`area.ts`); `undefined` for one that waits for a choice of its connection, and for no tab. */
+  readonly areaOf: (id: TabId) => AreaKey | undefined;
+  /** What a person knows the area of a tab by. */
+  readonly areaFace: (id: TabId) => AreaFace;
+  /** The tabs of the area of a tab, in the order of the strip. */
+  readonly inArea: (id: TabId) => readonly TabId[];
+  /** Whether the tab can go to `route` itself; anything else opens as another tab. */
+  readonly sameArea: (id: TabId, route: TabRoute) => boolean;
+
   readonly activate: (id: TabId) => TabResult;
   readonly next: () => TabResult;
   readonly previous: () => TabResult;
@@ -124,7 +134,9 @@ export type TabsStore = {
   readonly detach: (id: TabId, guard?: Guard) => CloseResult;
   /** Shows a tab that arrives from another window, as `serialise` saved it there: with its id, route, history and pin. */
   readonly adopt: (tab: unknown) => TabResult;
+  /** Closes tabs of the area of a tab; `closing` says which. */
   readonly closeMany: (scope: CloseScope, id?: TabId, guard?: Guard) => CloseResult;
+  readonly closing: (scope: CloseScope, id: TabId) => readonly TabId[];
   readonly closePlugin: (plugin: string, guard?: Guard) => CloseResult;
   readonly reopen: (options?: ReopenOptions) => TabResult;
   readonly canReopen: (options?: ReopenOptions) => ReopenCheck;
@@ -136,8 +148,6 @@ export type TabsStore = {
     to: number,
     options?: { readonly pinned?: boolean | undefined },
   ) => TabResult;
-  /** Makes a preview tab permanent. */
-  readonly keep: (id?: TabId) => TabResult;
 
   readonly back: (id?: TabId, guard?: NavigationGuard) => TabResult;
   readonly forward: (id?: TabId, guard?: NavigationGuard) => TabResult;
@@ -176,11 +186,6 @@ export type TabsStore = {
   readonly dispose: () => void;
 };
 
-const DEFAULT_PREFERENCES: Preferences = Object.freeze({
-  openResults: 'smart',
-  reusePreview: true,
-});
-
 /** A random id from the platform; without one the clock and a counter stand in, which is unique within a run. */
 let fallbackCounter = 0;
 export function newUuid(): TabId {
@@ -209,7 +214,6 @@ export function createTabsStore(options: TabsStoreOptions): TabsStore {
   const ctx: Context = {
     plugins: guardContributions(options.contributions, onError),
     newId: options.newId ?? newUuid,
-    preferences: options.preferences ?? (() => DEFAULT_PREFERENCES),
     keepsPage: options.keepsPage,
     samePage: options.samePage,
     holds: options.holds,
@@ -271,16 +275,38 @@ export function createTabsStore(options: TabsStoreOptions): TabsStore {
       run(navigate(state, ctx, id, destination, navigateOptions)),
     replace: (id, route) => run(replace(state, ctx, id, route)),
 
+    areaOf: (id) => {
+      const tab = state.tabs[id];
+      return tab && areaOfTab(ctx.plugins, tab);
+    },
+    areaFace: (id) => {
+      const { location, face } = state.tabs[id];
+      return (
+        ctx.plugins.describeArea(location.route) ?? {
+          name:
+            [face.context?.connection?.name, face.scope?.label, face.pluginName].find(
+              (name) => name !== undefined && name !== '',
+            ) ?? face.title,
+        }
+      );
+    },
+    inArea: (id) => inArea(state, ctx.plugins, id),
+    sameArea: (id, route) => {
+      const tab = state.tabs[id];
+      return tab !== undefined && sameArea(ctx.plugins, tab, route);
+    },
+
     activate: (id) => run(activate(state, id)),
     next: () => run(activateOffset(state, 1)),
     previous: () => run(activateOffset(state, -1)),
     goto: (n) => run(goto(state, n)),
     last: () => run(last(state)),
 
-    close: (id, guard) => run(close(state, target(id), guard)),
-    detach: (id, guard) => run(detach(state, id, guard)),
+    close: (id, guard) => run(close(state, ctx, target(id), guard)),
+    detach: (id, guard) => run(detach(state, ctx, id, guard)),
     adopt: (saved) => run(adopt(state, ctx, saved)),
-    closeMany: (scope, id, guard) => run(closeMany(state, scope, target(id), guard)),
+    closeMany: (scope, id, guard) => run(closeMany(state, ctx, scope, target(id), guard)),
+    closing: (scope, id) => closeSet(state, ctx, scope, id),
     closePlugin: (plugin, guard) => run(closePlugin(state, plugin, guard)),
     reopen: (reopenOptions) => run(reopen(state, ctx, reopenOptions)),
     canReopen: (reopenOptions) => canReopen(state, ctx, reopenOptions),
@@ -288,12 +314,11 @@ export function createTabsStore(options: TabsStoreOptions): TabsStore {
 
     pin: (id, pinned) => run(pin(state, target(id), pinned)),
     reorder: (id, to, reorderOptions) => run(reorder(state, id, to, reorderOptions)),
-    keep: (id) => run(keep(state, target(id))),
 
     back: (id, guard) => run(step(state, ctx, target(id), 'back', guard)),
     forward: (id, guard) => run(step(state, ctx, target(id), 'forward', guard)),
-    canBack: (id) => canGo(state.tabs[target(id) ?? ''], 'back'),
-    canForward: (id) => canGo(state.tabs[target(id) ?? ''], 'forward'),
+    canBack: (id) => canGo(ctx, state.tabs[target(id) ?? ''], 'back'),
+    canForward: (id) => canGo(ctx, state.tabs[target(id) ?? ''], 'forward'),
     historyList: (id, direction = 'back') => historyList(state, ctx, target(id), direction),
     reload: (id, guard) => run(reload(state, target(id), guard)),
 
@@ -308,7 +333,7 @@ export function createTabsStore(options: TabsStoreOptions): TabsStore {
 
     refresh: refreshNow,
     setKeepAlive: (change) => run(setKeepAlive(state, change)),
-    serialise: () => serialise(state),
+    serialise: () => serialise(state, ctx.plugins),
     dispose: () => {
       stop?.();
       stop = undefined;

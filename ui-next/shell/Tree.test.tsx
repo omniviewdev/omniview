@@ -1,13 +1,16 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { VisualSourceProvider } from '@omniviewdev/kit';
+import { MenuHost, VisualSourceProvider } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTreeMemory } from '@omniviewdev/kit/tree';
 import type { ShellTreeNode } from '@omniviewdev/runtime/ui/pages/v1';
 import { fakeVisuals, type FakeVisuals } from './testingVisuals';
+import { boot } from './core/tabs/testing';
+import { installPopover } from './notices/testing';
+import { TabsProvider } from './tabs/context';
 import { Tree } from './Tree';
 
 // The sidebar's tree on its own, over an invented sidebar: the count slot at the end of an entry's row (what each kind of count draws, what a row that has no number yet holds, how a row is named) and the
@@ -765,5 +768,44 @@ describe('the intent of an entry (a pointer that rests, a focus): told to the ho
       fireEvent.pointerOver(alpha, { pointerType: 'mouse' });
       fireEvent.pointerOut(alpha, { pointerType: 'mouse' });
     }).not.toThrow();
+  });
+});
+
+describe('the menu of an entry', () => {
+  it('opens its page behind, and in a window where the app has them; a group has none', () => {
+    installPopover();
+    const { store } = boot();
+    const onChoose = vi.fn();
+    const drawn = (tabs: typeof store) => (
+      <MenuHost>
+        <TabsProvider store={tabs}>
+          <Tree
+            label="Acme items"
+            nodes={[group('things', 'Things', [entry('widgets', 'Widgets')])]}
+            open={['things']}
+            current={undefined}
+            accent={undefined}
+            onChoose={onChoose}
+          />
+        </TabsProvider>
+      </MenuHost>
+    );
+    const view = render(drawn(store));
+    const choose = (name: string) => {
+      fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'Widgets' }));
+      fireEvent.click(screen.getByRole('menuitem', { name }));
+    };
+
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'Things' }));
+    expect(screen.queryByRole('menu')).toBeNull();
+    choose('Open in new tab');
+    expect(screen.queryByRole('menuitem', { name: 'Open in new window' })).toBeNull();
+    const windows = { others: () => [] } as unknown as NonNullable<typeof store.windows>;
+    view.rerender(drawn({ ...store, windows }));
+    choose('Open in new window');
+    expect(onChoose.mock.calls).toEqual([
+      ['widgets', { button: 1 }],
+      ['widgets', { shiftKey: true }],
+    ]);
   });
 });

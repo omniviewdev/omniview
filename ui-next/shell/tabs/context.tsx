@@ -22,6 +22,9 @@ export function TabsProvider({
 }
 
 /** The tab model of the shell this component is in. */
+/** Whether a page can open in a window of its own. */
+export const useOpensWindows = (): boolean => useContext(TabsContext)?.windows !== undefined;
+
 export function useTabs(): TabsStore {
   const store = useContext(TabsContext);
   if (store === null) {

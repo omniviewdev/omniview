@@ -175,7 +175,7 @@ describe('switching the tab on screen to another connection', () => {
     expect(w.navigate).not.toHaveBeenCalled();
   });
 
-  it("starts the connection first and then replaces the tab's history entry with the same list page in the new connection, unless another tab already shows it (reuse)", async () => {
+  it('starts the connection first and then asks for the same list page in the new connection, or the tab that already shows it (reuse)', async () => {
     const w = world(route('jobs', 'north'));
 
     await expect(w.actions.switchTab('t1', 'south')).resolves.toEqual({ ok: true });
@@ -367,6 +367,7 @@ describe('a change of connection that is still starting', () => {
     const north = h.open(stackPage('services', { connection: 'north' }));
     const starts = new Map<string, PromiseWithResolvers<ConnectOutcome>>();
     const notify = vi.fn();
+    const say = vi.fn();
     const stack = {
       id: 'stack',
       phase: 'ready',
@@ -395,16 +396,17 @@ describe('a change of connection that is still starting', () => {
       connections,
       viewBinding,
       notify,
+      say,
     });
     const end = (outcome: ConnectOutcome = { status: 'connected' }) =>
       starts.get('south')?.resolve(outcome);
     const at = (id = north) => h.state().tabs[id]?.location.route;
-    return { h, north, notify, actions, end, at, viewBinding };
+    return { h, north, notify, say, actions, end, at, viewBinding };
   }
 
   const said = (detail: string) => ({
     severity: 'info',
-    title: 'services did not change to South yard',
+    title: 'services did not open in South yard',
     detail,
     initiator: 'user',
   });
@@ -447,7 +449,7 @@ describe('a change of connection that is still starting', () => {
       expect(w.h.state()).toBe(before);
       expect(w.notify).toHaveBeenCalledExactlyOnceWith({
         ...said(LEFT),
-        title: `${name} did not change to South yard`,
+        title: `${name} did not open in South yard`,
       });
     },
   );
@@ -514,7 +516,8 @@ describe('a change of connection that is still starting', () => {
     end();
 
     await expect(pending).resolves.toEqual({ ok: true });
-    expect(at()).toEqual(stackPage('services', { connection: 'south' }).route);
+    expect(at(h.current())).toEqual(stackPage('services', { connection: 'south' }).route);
+    expect(at()).toMatchObject({ params: { connection: 'north', name: 'three' } });
     expect(notify).not.toHaveBeenCalled();
   });
 
@@ -532,7 +535,8 @@ describe('a change of connection that is still starting', () => {
     end();
 
     await expect(pending).resolves.toEqual({ ok: true });
-    expect(at(id)).toEqual({ ...view, connection: 'south' });
+    expect(at(h.current())).toEqual({ ...view, connection: 'south' });
+    expect(at(id)).toEqual({ ...view, params: { at: 'two' } });
     expect(notify).not.toHaveBeenCalled();
   });
 
@@ -548,7 +552,7 @@ describe('a change of connection that is still starting', () => {
     expect(h.state()).toBe(before);
     expect(notify).toHaveBeenCalledExactlyOnceWith({
       severity: 'warning',
-      title: `${title(h, id)} did not change to South yard`,
+      title: `${title(h, id)} did not open in South yard`,
       detail: 'View unavailable.',
       initiator: 'user',
     });
@@ -646,7 +650,7 @@ describe('a change of connection that is still starting', () => {
     end();
 
     await expect(pending).resolves.toEqual({ ok: true });
-    expect(at()).toMatchObject({ params: { connection: 'south' } });
+    expect(at(h.current())).toMatchObject({ params: { connection: 'south' } });
   });
 
   it('is told to who draws it: when it begins, when it is left and when it ends', async () => {
@@ -663,18 +667,41 @@ describe('a change of connection that is still starting', () => {
     stop();
   });
 
-  it('changes the page, or shows the tab that is there already, while the person is on it, and says nothing', async () => {
-    for (const shown of [false, true]) {
-      const { h, north, notify, actions, end, at } = late();
-      const south = shown ? h.open(stackPage('services', { connection: 'south' })) : north;
-      h.store.activate(north);
+  it('opens the page there, or shows the tab that is there already, keeps the tab it was asked in with what is typed there, and announces it once', async () => {
+    const { h, north, notify, say, actions, end, at } = late();
+    h.store.setUnsaved(north, true);
+    const before = h.state().tabs[north];
+    for (const count of [1, 2]) {
       const pending = actions.switchTab(north, 'south');
       end();
       await expect(pending).resolves.toEqual({ ok: true });
-      expect(h.active()).toBe(south);
-      expect(at(south)).toMatchObject({ params: { connection: 'south' } });
-      expect(notify).not.toHaveBeenCalled();
+      expect(h.ids()).toHaveLength(2);
+      expect(at(h.current())).toEqual(stackPage('services', { connection: 'south' }).route);
+      expect(h.store.canBack()).toBe(false);
+      expect(h.state().tabs[north]).toBe(before);
+      expect(say).toHaveBeenCalledTimes(count);
+      expect(say).toHaveBeenLastCalledWith(`${title(h, h.current())}, South yard`);
+      h.store.activate(north);
     }
+
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('fills the tab of a page that waits for a choice, and opens no second one', async () => {
+    const { h, north, actions, end, at } = late();
+    const waiting = 'waiting';
+    h.store.adopt({
+      id: waiting,
+      route: { plugin: 'stack', contribution: 'services', params: {} },
+      pinned: false,
+    });
+    h.store.close(north);
+    const pending = actions.switchTab(waiting, 'south');
+    end();
+    await expect(pending).resolves.toEqual({ ok: true });
+    expect(h.ids()).toEqual([waiting]);
+    expect(at(waiting)).toMatchObject({ params: { connection: 'south' } });
+    expect(h.store.canBack(waiting)).toBe(false);
   });
 
   it('says an open from elsewhere that failed after the person left, and marks it as told', async () => {
@@ -779,96 +806,5 @@ describe('going to a connection in a window of its own', () => {
       { route: { plugin: 'acme', contribution: 'items', params: { connection: 'north' } } },
       { how: 'window', source: 'home', follow: { tab: '', moves: 0 } },
     );
-  });
-});
-
-describe('a connection that now points elsewhere, chosen over a draft', () => {
-  it('is gone to once the person said to discard it, where its page tells them', async () => {
-    const open = vi
-      .fn()
-      .mockReturnValueOnce({ status: 'confirm' })
-      .mockReturnValue({ status: 'done', id: 't2', focused: true });
-    const actions = createConnectionActions({
-      tabs: { getSnapshot: () => ({ active: null, tabs: {} }), open } as unknown as TabsStore,
-      plugins: { getSnapshot: () => [entry], subscribe: () => () => undefined },
-      connections: {
-        connect: vi.fn(async () => ({
-          status: 'failed',
-          state: 'failed',
-          reason: 'moved',
-          moved: true,
-        })),
-        getSnapshot: () => ({
-          loaded: true,
-          failed: false,
-          connections: [{ plugin: 'acme', key: 'south', state: 'disconnected', moved: 'move-1' }],
-        }),
-      } as unknown as ConnectionsStore,
-      askDiscard: (_result, confirm) => {
-        confirm();
-      },
-    });
-
-    await expect(actions.go('acme', 'south', { how: 'smart', source: 'palette' })).resolves.toEqual(
-      { ok: true },
-    );
-    expect(open).toHaveBeenLastCalledWith(
-      expect.anything(),
-      expect.objectContaining({ confirmed: true }),
-    );
-  });
-});
-
-describe('a plugin that is put elsewhere on the rail while the window asks whether to discard a draft', () => {
-  // The store gives a plugin another entry object when the host's rail puts it elsewhere, and the load is the same: the open that was confirmed goes through. A plugin that was loaded again in the meantime is another load, and it does not.
-  function asking(replacement: PluginEntry) {
-    let entries: readonly PluginEntry[] = [entry];
-    const open = vi
-      .fn()
-      .mockReturnValueOnce({ status: 'confirm' })
-      .mockReturnValue({ status: 'done', id: 't2', focused: true });
-    const tabs = { getSnapshot: () => ({ active: null, tabs: {} }), open } as unknown as TabsStore;
-    const connections = {
-      connect: vi.fn(async () => ({ status: 'connected' })),
-      getSnapshot: () => ({
-        loaded: true,
-        failed: false,
-        connections: [{ plugin: 'acme', key: 'north', state: 'connected' }],
-      }),
-    } as unknown as ConnectionsStore;
-    const actions = createConnectionActions({
-      tabs,
-      plugins: { getSnapshot: () => entries, subscribe: () => () => undefined },
-      connections,
-      askDiscard: (_result, confirm) => {
-        entries = [replacement];
-        confirm();
-      },
-    });
-    return {
-      go: async () => actions.go('acme', 'north', { how: 'smart', source: 'palette' }),
-      open,
-    };
-  }
-
-  it('opens the page: it is the same load', async () => {
-    const w = asking({ ...entry, place: 0 });
-    await expect(w.go()).resolves.toEqual({ ok: true });
-    expect(w.open).toHaveBeenCalledTimes(2);
-    expect(w.open).toHaveBeenLastCalledWith(
-      expect.anything(),
-      expect.objectContaining({ confirmed: true }),
-    );
-  });
-
-  it('does not open it for a plugin that was loaded again: the answer is that the plugin is not available', async () => {
-    const w = asking({
-      ...entry,
-      contribution: {
-        ...(entry as Extract<PluginEntry, { readonly phase: 'ready' }>).contribution,
-      },
-    } as PluginEntry);
-    await expect(w.go()).resolves.toEqual({ ok: false, reason: 'This plugin is not available.' });
-    expect(w.open).toHaveBeenCalledTimes(1);
   });
 });

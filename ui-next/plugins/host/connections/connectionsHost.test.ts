@@ -235,7 +235,7 @@ describe('open and the verbs', () => {
       'smart',
       'background',
       'new',
-      'here',
+      'smart',
     ]);
   });
 

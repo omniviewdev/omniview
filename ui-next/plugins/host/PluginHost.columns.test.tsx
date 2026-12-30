@@ -121,7 +121,6 @@ function sessionOf(page: string): LoadedSession | undefined {
           route: { plugin: 'acme', contribution: page, params: {} },
           key: `acme:${page}:`,
           pinned: false,
-          preview: false,
         },
       ],
     },

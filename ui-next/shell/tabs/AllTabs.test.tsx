@@ -1,6 +1,7 @@
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { areaWorld, boot, stackPage } from '../core/tabs/testing';
 import { StaticShell, staticTabs, type StaticPage } from '../testing';
 
 const PAGES: readonly StaticPage[] = [
@@ -64,6 +65,28 @@ describe('the list of all tabs', () => {
 
     mount(true);
     expect(button()).toBeNull();
+  });
+
+  it('keeps the tab on screen whole in the commit its button takes room from the strip in', async () => {
+    const box = (left: number, right: number) => DOMRect.fromRect({ x: left, width: right - left });
+    // The strip is 32 px narrower once the button stands beside it, and its last tab is the one on screen.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rect(
+      this: HTMLElement,
+    ) {
+      return this.dataset.shellPart === 'tab'
+        ? box(764, 900)
+        : box(0, document.querySelector('[data-all-tabs]') === null ? 900 : 868);
+    });
+    let left = 0;
+    const scrolled = vi
+      .spyOn(HTMLElement.prototype, 'scrollLeft', 'set')
+      .mockImplementation((to) => {
+        left = to;
+      });
+    mount(false);
+    await screen.findByRole('button', { name: 'All tabs' });
+    expect(scrolled).toHaveBeenCalled();
+    expect(left).toBe(32);
   });
 
   it('lists every tab with the one on screen marked, and finds by name, kind and connection', async () => {
@@ -157,6 +180,43 @@ describe('the list of all tabs', () => {
       'dir',
       'auto',
     );
+  });
+
+  it('puts the tabs of each connection under its name, in the order of the strip, and drops a heading with no match', async () => {
+    widths = { scroll: 900, client: 300 };
+    const h = boot({ home: false, world: areaWorld() });
+    const add = (name: string, connection: string) =>
+      h.open(stackPage('service', { name, connection }), { how: 'new' });
+    const eu = add('api', 'eu');
+    add('api', 'us');
+    const web = add('web', 'eu');
+    render(<StaticShell registration={{ plugin: { name: 'Stack' } }} tabs={h.store} />);
+    const { user, names } = await openList();
+    const groups = () =>
+      within(popover())
+        .getAllByRole('list')
+        .map((list) => [
+          list.getAttribute('aria-label'),
+          within(list).getAllByRole('listitem').length,
+        ]);
+    expect(groups()).toEqual([
+      ['eu (north)', 2],
+      ['us (north)', 1],
+    ]);
+    expect(within(popover()).getAllByText('eu (north)')).toHaveLength(1);
+    expect(names().map((name) => name?.split(',')[0])).toEqual([
+      'api · Service',
+      'web · Service',
+      'api · Service',
+    ]);
+
+    // The keyboard goes through the groups as through one list.
+    await user.keyboard('{ArrowDown}{ArrowDown}{Delete}');
+    expect(h.ids()).not.toContain(web);
+    await user.type(search(), 'us');
+    expect(groups()).toEqual([['us (north)', 1]]);
+    await user.keyboard('{Enter}');
+    expect(h.active()).not.toBe(eu);
   });
 
   it('has the keyboard in the search each time it opens', async () => {
