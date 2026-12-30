@@ -1733,12 +1733,12 @@
     {
       "id": "host/ui-contribution@1",
       "native": "@omniviewdev/runtime/ui/pages/v1",
-      "revision": 30,
+      "revision": 31,
       "kind": [
         "ts"
       ],
       "direction": "produced",
-      "digest": "sha256:561d8b2428008678190118a4339b35e479bfecd2b5ef0f80a80e859f7edd1ebc",
+      "digest": "sha256:256d6e5802c35d2be2569d9b7b3f9117494ca6548b1ad6dff55e0edbcd69c6f2",
       "items": [
         {
           "key": "export:ColumnLayoutSnapshotV1",
@@ -2630,13 +2630,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 88,
+      "revision": 89,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:53db9f365ac0c3e37083588f377b668155d268b30d42fb25014b522ee4a24c73",
+      "digest": "sha256:f5664f9ebb2cfa5af84a5aa192683942ab03bfbe5073ca34f022ed21bd754f71",
       "items": [
         {
           "key": "export:AccessChip",
@@ -6071,6 +6071,10 @@
           "since": 0
         },
         {
+          "key": "export:TimeTextStyle",
+          "since": 89
+        },
+        {
           "key": "export:TimeTicks",
           "since": 0
         },
@@ -6403,6 +6407,10 @@
           "since": 0
         },
         {
+          "key": "export:fadeOut",
+          "since": 89
+        },
+        {
           "key": "export:fieldColumn",
           "since": 0
         },
@@ -6595,6 +6603,10 @@
           "since": 0
         },
         {
+          "key": "export:timeText",
+          "since": 89
+        },
+        {
           "key": "export:tip",
           "since": 0
         },
@@ -6673,6 +6685,14 @@
         {
           "key": "export:useWidth",
           "since": 81
+        },
+        {
+          "key": "export:whenUsedElsewhere",
+          "since": 89
+        },
+        {
+          "key": "export:whenWindowLeft",
+          "since": 89
         },
         {
           "key": "export:withheldMenuItems",
@@ -8028,12 +8048,12 @@
     {
       "id": "host/css-tokens@1",
       "native": "--ov-* custom properties",
-      "revision": 1,
+      "revision": 5,
       "kind": [
         "css"
       ],
       "direction": "provided",
-      "digest": "sha256:3c4f86ef863208b77f384abe750cd9e5fffd2d26a77f48b21b6630ad61bfd9b3",
+      "digest": "sha256:d0f37f2fcfbd687eaa5811d8cfbd04247cbd94f0149e73dd5e55d63ba012664d",
       "items": [
         {
           "key": "layer:ov.plugin",
@@ -8042,6 +8062,10 @@
         {
           "key": "token:--ov-accent",
           "since": 0
+        },
+        {
+          "key": "token:--ov-accent-fill",
+          "since": 3
         },
         {
           "key": "token:--ov-ansi-black",
@@ -8196,6 +8220,10 @@
           "since": 0
         },
         {
+          "key": "token:--ov-chosen-fill",
+          "since": 2
+        },
+        {
           "key": "token:--ov-control-height",
           "since": 0
         },
@@ -8268,6 +8296,10 @@
           "since": 0
         },
         {
+          "key": "token:--ov-edge",
+          "since": 2
+        },
+        {
           "key": "token:--ov-error-bg",
           "since": 0
         },
@@ -8300,6 +8332,10 @@
           "since": 0
         },
         {
+          "key": "token:--ov-fg-faint",
+          "since": 2
+        },
+        {
           "key": "token:--ov-fg-muted",
           "since": 0
         },
@@ -8328,12 +8364,28 @@
           "since": 0
         },
         {
+          "key": "token:--ov-fill",
+          "since": 2
+        },
+        {
+          "key": "token:--ov-fill-quiet",
+          "since": 2
+        },
+        {
+          "key": "token:--ov-fill-raised",
+          "since": 2
+        },
+        {
           "key": "token:--ov-focus-ring",
           "since": 0
         },
         {
           "key": "token:--ov-focus-ring-inner",
           "since": 0
+        },
+        {
+          "key": "token:--ov-focus-ring-width",
+          "since": 2
         },
         {
           "key": "token:--ov-font-code",
@@ -8392,6 +8444,26 @@
           "since": 0
         },
         {
+          "key": "token:--ov-height-24",
+          "since": 2
+        },
+        {
+          "key": "token:--ov-height-28",
+          "since": 2
+        },
+        {
+          "key": "token:--ov-height-32",
+          "since": 2
+        },
+        {
+          "key": "token:--ov-height-40",
+          "since": 2
+        },
+        {
+          "key": "token:--ov-hover",
+          "since": 2
+        },
+        {
           "key": "token:--ov-hover-row",
           "since": 0
         },
@@ -8426,6 +8498,10 @@
         {
           "key": "token:--ov-icon-info",
           "since": 0
+        },
+        {
+          "key": "token:--ov-icon-mark",
+          "since": 2
         },
         {
           "key": "token:--ov-icon-success",
@@ -8512,6 +8588,10 @@
           "since": 0
         },
         {
+          "key": "token:--ov-link-text",
+          "since": 2
+        },
+        {
           "key": "token:--ov-page-pad",
           "since": 0
         },
@@ -8528,6 +8608,18 @@
           "since": 0
         },
         {
+          "key": "token:--ov-radius-floating",
+          "since": 2
+        },
+        {
+          "key": "token:--ov-radius-group",
+          "since": 2
+        },
+        {
+          "key": "token:--ov-radius-inner",
+          "since": 2
+        },
+        {
           "key": "token:--ov-radius-island",
           "since": 0
         },
@@ -8536,12 +8628,40 @@
           "since": 0
         },
         {
+          "key": "token:--ov-radius-pill",
+          "since": 2
+        },
+        {
           "key": "token:--ov-radius-popup",
           "since": 0
         },
         {
+          "key": "token:--ov-radius-row",
+          "since": 2
+        },
+        {
+          "key": "token:--ov-radius-sheet",
+          "since": 2
+        },
+        {
+          "key": "token:--ov-radius-small",
+          "since": 2
+        },
+        {
           "key": "token:--ov-radius-tab",
           "since": 0
+        },
+        {
+          "key": "token:--ov-radius-tile",
+          "since": 2
+        },
+        {
+          "key": "token:--ov-radius-window",
+          "since": 2
+        },
+        {
+          "key": "token:--ov-row-alternate",
+          "since": 2
         },
         {
           "key": "token:--ov-row-height",
@@ -8560,6 +8680,22 @@
           "since": 0
         },
         {
+          "key": "token:--ov-scrim",
+          "since": 2
+        },
+        {
+          "key": "token:--ov-scroll-lane",
+          "since": 5
+        },
+        {
+          "key": "token:--ov-scroll-lane-narrow",
+          "since": 5
+        },
+        {
+          "key": "token:--ov-scroll-lane-wide",
+          "since": 5
+        },
+        {
           "key": "token:--ov-segment-bg",
           "since": 0
         },
@@ -8572,12 +8708,24 @@
           "since": 0
         },
         {
+          "key": "token:--ov-selection",
+          "since": 2
+        },
+        {
           "key": "token:--ov-selection-active",
           "since": 0
         },
         {
+          "key": "token:--ov-selection-fg",
+          "since": 2
+        },
+        {
           "key": "token:--ov-selection-inactive",
           "since": 0
+        },
+        {
+          "key": "token:--ov-selection-quiet",
+          "since": 2
         },
         {
           "key": "token:--ov-settings-control-max",
@@ -8836,6 +8984,10 @@
           "since": 0
         },
         {
+          "key": "token:--ov-tile-edge",
+          "since": 4
+        },
+        {
           "key": "token:--ov-tint-amber",
           "since": 0
         },
@@ -8862,6 +9014,14 @@
         {
           "key": "token:--ov-tint-red",
           "since": 0
+        },
+        {
+          "key": "token:--ov-view-inset",
+          "since": 5
+        },
+        {
+          "key": "token:--ov-view-inset-end",
+          "since": 5
         },
         {
           "key": "token:--ov-warning-bg",
