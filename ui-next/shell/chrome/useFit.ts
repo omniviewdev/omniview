@@ -7,6 +7,10 @@ const YIELDS = '\u0000yields';
 const GROUP = '\u0000group';
 const MORE = '\u0000more';
 
+const atOnce = (change: () => void) => {
+  change();
+};
+
 /** The rule of a bar: what its yielding part keeps, and the most items that stand in it before the rest are in More. */
 export type FitRule = { readonly floor: number; readonly most?: number | undefined };
 
@@ -26,9 +30,11 @@ export function useFit(
   const elements = useRef(new Map<string, HTMLElement>());
   const keys = useRef(new Map<Element, string>());
   const watcher = useRef<ResizeObserver | null>(null);
+  /** While what the observer called for is drawn: what is attached then is read, not observed. */
+  const drawing = useRef(false);
   const latest = useRef({ ids, count, floor, most });
 
-  const settle = useCallback((now: boolean) => {
+  const settle = useCallback((draw: (change: () => void) => void) => {
     const { ids: current, count: shown, floor: kept, most: cap } = latest.current;
     const known = sizes.current;
     const yielding = known.get(YIELDS);
@@ -45,13 +51,9 @@ export function useFit(
     );
     if (next !== Math.min(shown, current.length)) {
       latest.current.count = next;
-      if (now) {
-        flushSync(() => {
-          setCount(next);
-        });
-      } else {
+      draw(() => {
         setCount(next);
-      }
+      });
     }
   }, []);
 
@@ -70,7 +72,11 @@ export function useFit(
     if (element !== null) {
       elements.current.set(key, element);
       keys.current.set(element, key);
-      watcher.current?.observe(element);
+      if (drawing.current) {
+        sizes.current.set(key, element.getBoundingClientRect().width);
+      } else {
+        watcher.current?.observe(element);
+      }
     }
   }, []);
 
@@ -80,6 +86,23 @@ export function useFit(
     }
 
     measure(YIELDS, yields.current);
+    let frame = 0;
+    const watch = () => {
+      watcher.current = observer;
+      for (const element of elements.current.values()) {
+        observer.observe(element);
+      }
+    };
+    // What is drawn anew resizes boxes that are observed (the group, and what yields to it), and an observer cannot be told of that in the frame it is telling in: the engine writes a page error ("ResizeObserver loop"). So nothing is observed while
+    // the bar is drawn, what it draws anew is read as it is attached, and all is observed again in the next frame.
+    const drawNow = (change: () => void) => {
+      watcher.current = null;
+      observer.disconnect();
+      drawing.current = true;
+      flushSync(change);
+      drawing.current = false;
+      frame = requestAnimationFrame(watch);
+    };
     const observer = new ResizeObserver((changes) => {
       for (const change of changes) {
         const key = keys.current.get(change.target);
@@ -88,14 +111,12 @@ export function useFit(
         }
       }
 
-      settle(true);
+      settle(drawNow);
     });
-    watcher.current = observer;
-    for (const element of elements.current.values()) {
-      observer.observe(element);
-    }
+    watch();
 
     return () => {
+      cancelAnimationFrame(frame);
       observer.disconnect();
       watcher.current = null;
     };
@@ -111,7 +132,7 @@ export function useFit(
       }
     }
 
-    settle(false);
+    settle(atOnce);
   });
 
   const group = useCallback(
