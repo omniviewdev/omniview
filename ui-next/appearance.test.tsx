@@ -371,22 +371,45 @@ describe('committed window appearance', () => {
 
   it('gives the accent of the system to its own theme alone, and follows it when it changes', async () => {
     const accents = (dark: string) => ({ accentDark: dark, accentLight: '#0064E1' });
-    const fx = client();
-    fx.read.mockResolvedValueOnce(snapshot(1, { theme: 'system-dark' }, accents('#7D2A8E')));
-    render(<WindowAppearance source={fx.source}>{null}</WindowAppearance>);
-    await waitFor(() => {
-      expect(root.style.getPropertyValue('--ov-selection')).toBe('#7D2A8E');
+    vi.stubGlobal(
+      'CSSStyleSheet',
+      class {
+        css = '';
+
+        replaceSync(value: string) {
+          this.css = value;
+        }
+      },
+    );
+    Object.defineProperty(document, 'adoptedStyleSheets', {
+      configurable: true,
+      writable: true,
+      value: [],
     });
-    fx.read.mockResolvedValueOnce(snapshot(2, { theme: 'system-dark' }, accents('#0059D1')));
-    await act(async () => {
-      fx.change(2);
-    });
-    expect(root.style.getPropertyValue('--ov-selection')).not.toBe('#7D2A8E');
-    fx.read.mockResolvedValueOnce(snapshot(3, { theme: 'void' }, accents('#7D2A8E')));
-    await act(async () => {
-      fx.change(3);
-    });
-    expect(root.style.getPropertyValue('--ov-selection')).toBe('');
+    const painted = () => JSON.stringify(document.adoptedStyleSheets);
+    try {
+      const fx = client();
+      fx.read.mockResolvedValueOnce(snapshot(1, { theme: 'system-dark' }, accents('#7D2A8E')));
+      render(<WindowAppearance source={fx.source}>{null}</WindowAppearance>);
+      await waitFor(() => {
+        expect(painted()).toContain('--ov-selection: #7D2A8E;');
+      });
+      fx.read.mockResolvedValueOnce(snapshot(2, { theme: 'system-dark' }, accents('#0059D1')));
+      await act(async () => {
+        fx.change(2);
+      });
+      expect(document.adoptedStyleSheets).toHaveLength(1);
+      expect(painted()).toContain('--ov-selection: #0059D1;');
+      fx.read.mockResolvedValueOnce(snapshot(3, { theme: 'void' }, accents('#7D2A8E')));
+      await act(async () => {
+        fx.change(3);
+      });
+      expect(document.adoptedStyleSheets).toHaveLength(0);
+    } finally {
+      cleanup();
+      Reflect.deleteProperty(document, 'adoptedStyleSheets');
+      vi.unstubAllGlobals();
+    }
   });
 
   it('marks every window that is behind another app, and only then', async () => {

@@ -1,13 +1,13 @@
 {
   "id": "host/kit@0",
   "native": "@omniviewdev/kit",
-  "revision": 83,
+  "revision": 84,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:2da603acee653bfaade5cbf8278d450e342f638a12163e4392e3d23b0bc08311",
+  "digest": "sha256:6031dedffe0b9a2cf8baa9fa609cabc9d547d881837edbce62c75803e7a791f1",
   "items": [
     {
       "key": "export:AccessChip",
@@ -516,6 +516,18 @@
     {
       "key": "export:DataTableFit",
       "since": 0
+    },
+    {
+      "key": "export:DataTableHandle",
+      "since": 83
+    },
+    {
+      "key": "export:DataTableHeading",
+      "since": 83
+    },
+    {
+      "key": "export:DataTableHeadingField",
+      "since": 83
     },
     {
       "key": "export:DataTableLayout",
@@ -2159,7 +2171,7 @@
     },
     {
       "key": "export:PageLineProvider",
-      "since": 83
+      "since": 84
     },
     {
       "key": "export:PageLinkTarget",
@@ -5990,6 +6002,74 @@
       "since": 0
     },
     {
+      "key": "member:DataTableHandle.reveal",
+      "since": 83
+    },
+    {
+      "key": "member:DataTableHandle.reveal.(1).focus",
+      "since": 83
+    },
+    {
+      "key": "member:DataTableHeading.commands",
+      "since": 83
+    },
+    {
+      "key": "member:DataTableHeading.count",
+      "since": 83
+    },
+    {
+      "key": "member:DataTableHeading.countLabel",
+      "since": 83
+    },
+    {
+      "key": "member:DataTableHeading.field",
+      "since": 83
+    },
+    {
+      "key": "member:DataTableHeading.name",
+      "since": 83
+    },
+    {
+      "key": "member:DataTableHeading.onOpen",
+      "since": 83
+    },
+    {
+      "key": "member:DataTableHeading.picture",
+      "since": 83
+    },
+    {
+      "key": "member:DataTableHeading.text",
+      "since": 83
+    },
+    {
+      "key": "member:DataTableHeading.to",
+      "since": 83
+    },
+    {
+      "key": "member:DataTableHeadingField.error",
+      "since": 83
+    },
+    {
+      "key": "member:DataTableHeadingField.label",
+      "since": 83
+    },
+    {
+      "key": "member:DataTableHeadingField.onCancel",
+      "since": 83
+    },
+    {
+      "key": "member:DataTableHeadingField.onChange",
+      "since": 83
+    },
+    {
+      "key": "member:DataTableHeadingField.onConfirm",
+      "since": 83
+    },
+    {
+      "key": "member:DataTableHeadingField.value",
+      "since": 83
+    },
+    {
       "key": "member:DataTableLayout.hidden",
       "since": 0
     },
@@ -6008,6 +6088,10 @@
     {
       "key": "member:DataTableNest.children",
       "since": 42
+    },
+    {
+      "key": "member:DataTableNest.heading",
+      "since": 83
     },
     {
       "key": "member:DataTableNest.onOpenChange",
@@ -6032,6 +6116,10 @@
     {
       "key": "member:DataTableProps.groupStart",
       "since": 0
+    },
+    {
+      "key": "member:DataTableProps.handle",
+      "since": 83
     },
     {
       "key": "member:DataTableProps.initialFit",
@@ -6110,8 +6198,16 @@
       "since": 0
     },
     {
+      "key": "member:DataTableProps.rowMenuKey",
+      "since": 83
+    },
+    {
       "key": "member:DataTableProps.rowMenuLabel",
       "since": 10
+    },
+    {
+      "key": "member:DataTableProps.rowMenuShown",
+      "since": 83
     },
     {
       "key": "member:DataTableProps.rows",
@@ -6178,8 +6274,16 @@
       "since": 0
     },
     {
+      "key": "member:DataTableSelection.boxes",
+      "since": 83
+    },
+    {
       "key": "member:DataTableSelection.disabledReason",
       "since": 0
+    },
+    {
+      "key": "member:DataTableSelection.keys",
+      "since": 83
     },
     {
       "key": "member:DataTableSelection.label",
@@ -6192,6 +6296,14 @@
     {
       "key": "member:DataTableSelection.onToggle",
       "since": 0
+    },
+    {
+      "key": "member:DataTableSelection.press",
+      "since": 83
+    },
+    {
+      "key": "member:DataTableSelection.selectable",
+      "since": 83
     },
     {
       "key": "member:DataTableSelection.selected",
@@ -6286,6 +6398,10 @@
       "since": 0
     },
     {
+      "key": "member:DataViewProps.table.handle",
+      "since": 83
+    },
+    {
       "key": "member:DataViewProps.table.initialFit",
       "since": 0
     },
@@ -6358,8 +6474,16 @@
       "since": 0
     },
     {
+      "key": "member:DataViewProps.table.rowMenuKey",
+      "since": 83
+    },
+    {
       "key": "member:DataViewProps.table.rowMenuLabel",
       "since": 10
+    },
+    {
+      "key": "member:DataViewProps.table.rowMenuShown",
+      "since": 83
     },
     {
       "key": "member:DataViewProps.table.rows",
@@ -12811,15 +12935,15 @@
     },
     {
       "key": "member:PageLineProvider.(0).before",
-      "since": 83
+      "since": 84
     },
     {
       "key": "member:PageLineProvider.(0).children",
-      "since": 83
+      "since": 84
     },
     {
       "key": "member:PageLineProvider.(0).said",
-      "since": 83
+      "since": 84
     },
     {
       "key": "member:PageLinkTarget.page",

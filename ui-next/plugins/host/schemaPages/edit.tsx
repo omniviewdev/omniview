@@ -26,7 +26,15 @@ import {
   type ResourceType,
   type Value,
 } from '@omniviewdev/runtime/ui/v2';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useInsertionEffect,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { sameObject } from '../actions/availability';
 import {
   applyResource,
@@ -521,10 +529,10 @@ export function EditSheet({
     }
   }, [problem, refused]);
 
-  // The call in flight ends with the draft: Cancel, another page, or a tab put away.
+  // The call in flight ends with the draft: Cancel, another page, or a tab that is closed. An insertion effect: one behind another tab goes on.
   const flight = useRef<AbortController>(undefined);
   const writing = useRef(false);
-  useEffect(
+  useInsertionEffect(
     () => () => {
       flight.current?.abort();
     },

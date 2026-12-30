@@ -148,6 +148,12 @@ function inventoryEvents() {
   };
 }
 
+const asked = vi.hoisted(() => vi.fn());
+vi.mock('../../shell/core/tabs/reroute', async (original) => {
+  asked();
+  return original();
+});
+
 type TestTransport = Omit<ObservedResourceTransport, 'changed'> &
   Partial<Pick<ObservedResourceTransport, 'changed'>>;
 
@@ -1394,6 +1400,8 @@ describe('observed resources through the host palette', () => {
       } else {
         const after = tabs.getSnapshot();
         expect(after.tabs[after.active ?? '']?.location.route).toEqual(draft);
+        // No tab holds an address of its views, so the code that takes them off is not asked for.
+        expect(asked).not.toHaveBeenCalled();
         expect(screen.queryByRole('heading', { name: item.id })).not.toBeInTheDocument();
       }
     },

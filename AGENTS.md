@@ -39,6 +39,12 @@ For UI component development or performance work, use `.agents/skills/omniview-w
 - A break is never a side effect. Work with another goal leaves existing signatures as they are; a better shape you notice on the way is a proposal in your report, not a change.
 - Know the callers before you change one: for `packages/omniviewdev-runtime`, type-check the Kubernetes plugin's UI against the built runtime before pushing.
 
+## Work during a release
+
+- Never make an agent wait for a release or a tag. Work on the latest `origin/main`, push drafts, and rebase when the release is in. Only merging waits.
+- Cleanup work updates its row in `docs/codebase/violations.md` in the same pull request.
+- A pull request that moves files or changes who imports what runs every test that can see it before it is called ready: `go test -short ./...`, or `pnpm lint`, `pnpm test` and `pnpm build`. Rules that read the tree live in packages far from the change.
+
 ## Machine
 
 - Work in a worktree under `../worktrees/`. The owner's checkout is read-only.

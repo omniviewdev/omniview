@@ -494,11 +494,16 @@ describe('saving the window', () => {
 
     const saved = lastWrite(memory);
     expect(
-      saved.tabs.tabs.map((tab) => [tab.route.plugin, tab.route.contribution, tab.face.title]),
+      saved.tabs.tabs.map((tab) => [
+        tab.route.plugin,
+        tab.route.contribution,
+        (tab.face as { readonly title: string } | undefined)?.title,
+      ]),
     ).toEqual([
       ['gone', 'items', 'Items'],
       ['acme', 'widgets', 'Widgets'],
-      ['host', 'new-tab', 'New tab'],
+      // The empty tab, as an older build is to draw it.
+      ['host', 'home', undefined],
     ]);
   });
 });

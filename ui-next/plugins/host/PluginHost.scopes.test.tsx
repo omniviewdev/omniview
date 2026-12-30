@@ -2,7 +2,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TabsState } from '../../shell/core/tabs';
+import type { TabsState, TabsStore } from '../../shell/core/tabs';
 import {
   openSession,
   SESSION_VERSION,
@@ -273,7 +273,7 @@ function watched(session: LoadedSession) {
         throw new Error('the window gave its tabs to no session');
       }
 
-      return held.options.tabs.getSnapshot();
+      return (held.options.tabs as TabsStore).getSnapshot();
     },
   };
 }

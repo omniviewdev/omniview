@@ -22,7 +22,7 @@ const FAMILY = 'Int UI Inter';
 const SYSTEM_FAMILY = '-apple-system';
 /** Only WebKit on a Mac knows the system's text styles, and its face by that name; to every other engine the name is no font. */
 const systemFace = (): boolean =>
-  typeof CSS !== 'undefined' && CSS.supports?.('font', '-apple-system-body') === true;
+  typeof CSS !== 'undefined' && (CSS.supports?.('font', '-apple-system-body') ?? false);
 /** What a sum may fall short of the drawn name by (0.014 px measured), and a pixel. */
 const MARGIN = 1.02;
 

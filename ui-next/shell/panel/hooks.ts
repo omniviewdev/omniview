@@ -44,7 +44,16 @@ export function useToolIds(): readonly ToolId[] {
 }
 
 /** A host that gives no badges: no tab carries one, and nothing is subscribed to. One object, so a tab's subscription is not made again at every render. */
-const NO_BADGES: ToolBadges = { subscribe: () => () => undefined, of: () => undefined };
+const NO_BADGES: ToolBadges = {
+  subscribe: () => () => undefined,
+  of: () => undefined,
+  counts: () => false,
+};
+
+/** Whether a tool's tab keeps the room of a count. */
+export function useToolCounts(tool: ToolId): boolean {
+  return (usePanel().badges ?? NO_BADGES).counts(tool);
+}
 
 /** What a tool tab carries beside its words: the host's badge for the tool, or nothing. The tab renders when its own badge changes. */
 export function useToolBadge(tool: ToolId): ToolBadge | undefined {

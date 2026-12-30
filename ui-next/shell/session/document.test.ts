@@ -18,7 +18,7 @@ describe('what the session writes', () => {
     panel.store.show({ tool: 'logs' });
 
     const document = serialiseSession({
-      tabs: tabs.state(),
+      tabs: tabs.store,
       panel: panel.snapshot(),
       terminalScreenReader: true,
     });
@@ -32,7 +32,7 @@ describe('what the session writes', () => {
 
   it('is a whole document for a window with nothing in it', () => {
     const document = serialiseSession({
-      tabs: bootTabs({ home: false }).state(),
+      tabs: bootTabs({ home: false }).store,
       panel: createPanelStore().getSnapshot(),
       terminalScreenReader: false,
     });
@@ -54,11 +54,7 @@ describe('what the session writes', () => {
     panel.store.setSessionState('s1', { state: 'running' });
 
     const text = JSON.stringify(
-      serialiseSession({
-        tabs: tabs.state(),
-        panel: panel.snapshot(),
-        terminalScreenReader: false,
-      }),
+      serialiseSession({ tabs: tabs.store, panel: panel.snapshot(), terminalScreenReader: false }),
     );
     for (const word of [
       'scroll',
@@ -83,7 +79,7 @@ describe('what the session writes', () => {
     panel.store.resize({ size: 333 });
 
     const document = serialiseSession({
-      tabs: bootTabs({ home: false }).state(),
+      tabs: bootTabs({ home: false }).store,
       panel: panel.snapshot(),
       terminalScreenReader: false,
     });

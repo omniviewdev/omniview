@@ -6,12 +6,12 @@ import {
   LIMITS,
   migrate,
   restoreTabs,
-  serialise,
   STATE_VERSION,
   type Contributions,
   type PersistedTabs,
   type Route,
 } from './index';
+import { serialise } from './persist';
 import {
   boot,
   cloudPage,

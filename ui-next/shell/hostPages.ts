@@ -187,9 +187,12 @@ export function openHostPage(
           );
         })
       : undefined;
+  // An empty tab has no page to keep: whatever opens takes its place.
+  const empty = state.active !== null && state.tabs[state.active]?.face.empty === true;
+  const fresh = how === 'new' || page.singleton === false;
   const opened =
     holding === undefined
-      ? tabs.open({ route }, { how: how ?? (page.singleton === false ? 'new' : 'smart'), source })
+      ? tabs.open({ route }, { how: fresh && !empty ? 'new' : 'smart', source })
       : tabs.activate(holding);
   if (opened.status === 'done') {
     page.opened?.(tabs, opened.id);

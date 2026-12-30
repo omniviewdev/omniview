@@ -6,7 +6,7 @@ export { createSelectors } from './selectors';
 export { dispositionOf } from './disposition';
 export { qualify, hostFacets } from './identity';
 export type { QualifyItem } from './identity';
-export { restoreTabs, serialise, migrate, MIGRATIONS } from './persist';
+export { restoreTabs, migrate, MIGRATIONS } from './persist';
 export type {
   Migration,
   MigrateOptions,

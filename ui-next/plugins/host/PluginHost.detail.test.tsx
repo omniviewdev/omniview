@@ -1,7 +1,9 @@
 import { Link } from '@omniviewdev/kit';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
+import { addListener, tellAll } from '../../listen';
+import { watchedRun } from '../loader/pageApplyGate';
 import userEvent from '@testing-library/user-event';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TabsStore } from '../../shell';
 import { agreeDrafts } from '../../shell/core/drafts';
@@ -452,6 +454,60 @@ describe('a detail page local draft', () => {
       'true',
     );
   });
+
+  it.each([
+    ['nothing was typed since', '', false],
+    ['text was typed since', 'more', true],
+  ])(
+    'takes the mark off behind another tab once a save is answered: %s',
+    async (_when, since, marked) => {
+      const listeners = new Set<() => void>();
+      let text = '';
+      const write = (next: string) => {
+        text = next;
+        tellAll(listeners);
+      };
+      const answer = Promise.withResolvers<void>();
+      const save = async () => {
+        await watchedRun('acme', '', async () => answer.promise);
+        if (text === 'edited') {
+          write('');
+        }
+      };
+      const page: DetailPageV1 = {
+        ...draftPage,
+        usePage: (context) => {
+          const unsaved = useSyncExternalStore(
+            (listener) => addListener(listeners, listener),
+            () => text !== '',
+          );
+          return { ...draftPage.usePage(context), unsaved };
+        },
+      };
+      const entries = [ready(page)];
+      const { user } = mount({ plugins: { ...plugins, getSnapshot: () => entries } });
+      await user.click(screen.getByRole('link', { name: 'alpha' }));
+      act(() => {
+        write('edited');
+      });
+      const saved = save();
+      if (since !== '') {
+        act(() => {
+          write(since);
+        });
+      }
+
+      await user.click(screen.getByRole('treeitem', { name: 'Widgets' }));
+      expect(screen.getByRole('tab', { name: /alpha · Sprocket.*unsaved changes/ })).toBeVisible();
+      await act(async () => {
+        answer.resolve();
+        await saved;
+      });
+      await waitFor(() => {
+        expect(screen.queryByRole('tab', { name: /unsaved changes/ }) !== null).toBe(marked);
+      });
+    },
+  );
 
   it('retains the draft under keep-alive pressure and closes only after Discard', async () => {
     let store: TabsStore | undefined;

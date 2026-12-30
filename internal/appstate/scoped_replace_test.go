@@ -2,6 +2,7 @@ package appstate
 
 import (
 	"errors"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -37,7 +38,9 @@ func TestReplaceFileLeavesOneWholeFile(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "first", string(held))
 	require.Equal(t, before, names())
-	info, err := root.Stat("record")
-	require.NoError(t, err)
-	require.Equal(t, "-rw-------", info.Mode().String())
+	if runtime.GOOS != "windows" { // Windows has no such bits.
+		info, statErr := root.Stat("record")
+		require.NoError(t, statErr)
+		require.Equal(t, "-rw-------", info.Mode().String())
+	}
 }

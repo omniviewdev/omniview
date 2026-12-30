@@ -294,6 +294,7 @@ import {
   type PageContextSource,
   type PageFacts,
 } from './context/context';
+import { pageAnswered, useDrawnAfterAnswer } from './pages/pageAnswers';
 import { admitPageApply, takenBackSentence, type PageApplyWindow } from './pages/pageApply';
 import {
   createRowRecords,
@@ -3258,6 +3259,23 @@ function useDraftFlag(
     }
     // No cleanup: Activity hides effects but keeps the draft. Departure, owner retirement and error fallbacks clear lost drafts.
   }, [tabs, tabId, location, unsaved]);
+  // A save that ends behind another tab takes the mark off there: only an insertion effect runs then, and it may write no store.
+  useDrawnAfterAnswer(tabId);
+  useInsertionEffect(() => {
+    if (unsaved !== false) {
+      return undefined;
+    }
+
+    let live = true;
+    queueMicrotask(() => {
+      if (live && tabs.getSnapshot().tabs[tabId]?.location === location) {
+        tabs.setUnsaved(tabId, false);
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [tabs, tabId, location, unsaved]);
 }
 
 /**
@@ -5783,9 +5801,16 @@ export function PluginHost({
     () =>
       providePageRuns((pluginID, connection) => {
         const made = host.pageContext.facts();
-        return made?.route.plugin === pluginID && (made.connection.verified ?? '') === connection
-          ? host.navigation.writing(made.active.tabId)
-          : undefined;
+        if (made?.route.plugin !== pluginID || (made.connection.verified ?? '') !== connection) {
+          return undefined;
+        }
+
+        const { tabId } = made.active;
+        const landed = host.navigation.writing(tabId);
+        return () => {
+          landed();
+          pageAnswered(tabId);
+        };
       }),
     [host],
   );
@@ -5943,26 +5968,33 @@ export function PluginHost({
     unreadable,
   ]);
 
-  // An uninstalled plugin takes what its views wrote in the addresses of tabs, open and closed: the tabs stand, at the views' start.
+  // An uninstalled plugin takes what its views wrote in the addresses of tabs, open and closed: the tabs stand, at the views' start. The code for it is asked for only where one of the routes it goes through is such an address.
   useEffect(
     () =>
       plugins.onUninstalled?.((gone) => {
-        void import('../../shell/core/tabs/reroute').then(({ reroute }) => {
-          tabs.apply((state, context) =>
-            reroute(state, context, (route) => {
-              if (
-                route.kind !== 'extension-view' ||
-                route.params === undefined ||
-                pluginOf(route.offer) !== gone
-              ) {
-                return undefined;
-              }
+        const without = (route: TabRoute): TabRoute | undefined => {
+          if (
+            route.kind !== 'extension-view' ||
+            route.params === undefined ||
+            pluginOf(route.offer) !== gone
+          ) {
+            return undefined;
+          }
 
-              const { params: _gone, ...view } = route;
-              return view;
-            }),
-          );
-        });
+          const { params: _gone, ...view } = route;
+          return view;
+        };
+
+        const { tabs: open, closed } = tabs.getSnapshot();
+        if (
+          [...Object.values(open), ...closed].some(({ location, history }) =>
+            [location.route, ...history.entries].some((route) => without(route) !== undefined),
+          )
+        ) {
+          void import('../../shell/core/tabs/reroute').then(({ reroute }) => {
+            tabs.apply((state, context) => reroute(state, context, without));
+          });
+        }
       }),
     [plugins, tabs],
   );

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { restoreTabs, serialise } from './index';
+import { restoreTabs } from './index';
+import { serialise } from './persist';
 import { boot, cloudPage, stackPage } from './testing';
 
 // The order of use: which tab a person was in last, saved with the tabs. The rail goes back to an app by it, so it holds what was shown and never what was only opened behind.

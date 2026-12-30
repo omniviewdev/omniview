@@ -4,7 +4,7 @@ import { useTablist } from '../tablist';
 import { askShownBodyFocus } from './bodyFocus';
 import { hidePanel, showPanel } from './focus';
 import { usePanel } from './context';
-import { useActiveTool, useToolBadge, useToolIds, useToolItem } from './hooks';
+import { useActiveTool, useToolBadge, useToolCounts, useToolIds, useToolItem } from './hooks';
 import styles from './Header.module.css';
 import { NOT_ALL_READ, type ToolBadge } from './badge';
 import { isQuiet, tabName, ToolBadgeMark } from './ToolBadge';
@@ -25,10 +25,12 @@ function ToolFace({
   id,
   item,
   badge,
+  counts,
 }: {
   readonly id: ToolId;
   readonly item: ToolItem;
   readonly badge: ToolBadge | undefined;
+  readonly counts: boolean;
 }) {
   return (
     <>
@@ -40,7 +42,7 @@ function ToolFace({
       >
         <Text>{item.label}</Text>
       </span>
-      {badge === undefined ? null : <ToolBadgeMark badge={badge} />}
+      <ToolBadgeMark badge={badge} counts={counts} />
     </>
   );
 }
@@ -64,6 +66,7 @@ function ToolTab({ id, stop, selected, controls, prefix }: ToolTabProps) {
   const { store } = usePanel();
   const item = useToolItem(id);
   const badge = useToolBadge(id);
+  const counts = useToolCounts(id);
   if (item === undefined) {
     return null;
   }
@@ -97,7 +100,7 @@ function ToolTab({ id, stop, selected, controls, prefix }: ToolTabProps) {
         askShownBodyFocus(store);
       }}
     >
-      <ToolFace id={id} item={item} badge={badge} />
+      <ToolFace id={id} item={item} badge={badge} counts={counts} />
     </button>
   );
 }
@@ -152,6 +155,7 @@ function ToolWord({
   const { store } = usePanel();
   const item = useToolItem(id);
   const badge = useToolBadge(id);
+  const counts = useToolCounts(id);
   if (item === undefined) {
     return null;
   }
@@ -169,7 +173,7 @@ function ToolWord({
         showPanel(store, { tool: id });
       }}
     >
-      <ToolFace id={id} item={item} badge={badge} />
+      <ToolFace id={id} item={item} badge={badge} counts={counts} />
     </button>
   );
 }

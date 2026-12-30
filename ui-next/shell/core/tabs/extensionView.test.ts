@@ -9,7 +9,6 @@ import {
   normaliseTabRoute,
   restoreTabs,
   sameRoute,
-  serialise,
   STATE_VERSION,
   type Contributions,
   type Description,
@@ -18,6 +17,7 @@ import {
   type Route,
   type TabsStore,
 } from './index';
+import { serialise } from './persist';
 import { reroute } from './reroute';
 import { doneId } from './testing';
 

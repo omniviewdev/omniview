@@ -5,6 +5,7 @@ import {
   type PageApplyAdmission,
   type PageApplyAsk,
 } from '../../loader/pageApplyGate';
+import { sameReference } from '../actions/availability';
 import type { AppliedRecord } from '../actions/host';
 import type { PageFacts } from '../context/context';
 
@@ -139,18 +140,34 @@ export function admitPageApply(
     input: shownWith(pluginID, connection, ask.input, record),
   });
   const { active } = facts;
+  const { reference } = record.subject;
+  /** Another object that the page shows now that it is on screen again. */
+  const other = (): ResourceReference | undefined => {
+    const shows = shown.record();
+    return shows?.tabId === active.tabId && !sameReference(shows.subject.reference, reference)
+      ? shows.subject.reference
+      : undefined;
+  };
+
   /** A person who pressed Save and went on to another tab did not take it back: its page is there, behind. */
   const current = (): boolean => {
     const now = shown.facts();
     return now?.active.tabId === active.tabId && now.active.visit === active.visit
       ? onScreen(now, record, pluginID, connection) && record.current()
-      : shown.kept(active, pluginID, connection);
+      : shown.kept(active, pluginID, connection) && other() === undefined;
   };
 
   return Object.freeze({
     request,
     current,
-    replaced: record.replaced,
+    replaced: () => {
+      const now = other();
+      return (
+        record.replaced() ||
+        (now !== undefined &&
+          sameReference({ ...now, incarnation: reference.incarnation }, reference))
+      );
+    },
     closed: shown.closed,
     subscribe: shown.subscribe,
   });

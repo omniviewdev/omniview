@@ -326,80 +326,90 @@ describe('an open that waits for the list of connections', () => {
   });
 });
 
-describe('120 random steps through the window', () => {
-  it('keep the rail, the sidebar, its connection and the scope of one page (G7)', () => {
-    let seed = 80;
-    const next = (n: number) => {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      // The high bits: the low ones of such a generator repeat after a few steps.
-      return (seed >>> 16) % n;
-    };
+// One short walk of a fixed seed, on which each planted memory of a place is seen: an app that keeps its first connection, and a rail that keeps its app beside Home. The nightly probe walks many and longer (`ui-next/shell/probes/one-place-probe.mjs`).
+const NIGHTLY = Number(process.env.ONE_PLACE_WALKS ?? 0);
+const STEPS = NIGHTLY > 0 ? 60 : 24;
 
-    mount(windowOf([NORTH, PIER, SOUTH, HOME_TAB], 'n'));
-    const some = (elements: readonly HTMLElement[], then: (element: HTMLElement) => void) => {
-      if (elements.length > 0) {
-        then(elements[next(elements.length)]);
+describe(`${String(STEPS)} random steps through the window`, () => {
+  it.each(NIGHTLY > 0 ? Array.from({ length: NIGHTLY }, (_none, walk) => walk + 1) : [38])(
+    'keep the rail, the sidebar, its connection and the scope of one page (G7), walk %i',
+    (walk) => {
+      let seed = walk;
+      const next = (n: number) => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        // The high bits: the low ones of such a generator repeat after a few steps.
+        return (seed >>> 16) % n;
+      };
+
+      mount(windowOf([NORTH, PIER, SOUTH, HOME_TAB], 'n'));
+      const some = (elements: readonly HTMLElement[], then: (element: HTMLElement) => void) => {
+        if (elements.length > 0) {
+          then(elements[next(elements.length)]);
+        }
+      };
+
+      const click = (element: HTMLElement) => {
+        fireEvent.click(element);
+      };
+
+      const steps: ReadonlyArray<() => void> = [
+        () => {
+          click(railButton('Orchard'));
+        },
+        () => {
+          click(railButton('Harbour'));
+        },
+        () => {
+          some(tabs(), click);
+        },
+        () => {
+          some(tabs(), click);
+        },
+        () => {
+          some(tabs(), (tab) => {
+            fireEvent.keyDown(tab, { key: 'Delete' });
+          });
+        },
+        () => {
+          some(every('[role="treeitem"]'), (row) => {
+            fireEvent.click(row, { ctrlKey: next(3) === 0 });
+          });
+        },
+        () => {
+          click(every('button[aria-label="New tab"]')[0]);
+        },
+        () => {
+          some(every('button[aria-label="Back"], button[aria-label="Forward"]'), click);
+        },
+      ];
+      const apps = new Set<string>();
+      for (let i = 0; i < STEPS; i += 1) {
+        const at = next(steps.length);
+        steps[at]?.();
+        const page = every('main')[0].getAttribute('aria-label')?.replace(' workspace', '') ?? '';
+        const own = page === 'Omniview' ? undefined : page;
+        const where = `step ${String(i)}, operation ${String(at)}, on ${page}`;
+        expect(railCurrent(), where).toEqual(own === undefined ? [] : [own]);
+        // The landing is read in no connection, and its tree says so.
+        const connection = /north|south|pier/.exec(scope() ?? '')?.[0];
+        expect(sidebars(), where).toEqual(own === undefined ? [] : [`${own} navigation`]);
+        apps.add(page);
+        // An empty tab, and a connection with no page open, have the sidebar of the connection and no lane that says it.
+        if (shownTab() < 0 || tabs()[shownTab()].textContent === 'New tab') {
+          continue;
+        }
+
+        expect(treeRows(), where).toEqual(
+          own === undefined
+            ? []
+            : [`Widgets in ${connection ?? 'none'}`, `Gadgets in ${connection ?? 'none'}`],
+        );
       }
-    };
 
-    const click = (element: HTMLElement) => {
-      fireEvent.click(element);
-    };
-
-    const steps: ReadonlyArray<() => void> = [
-      () => {
-        click(railButton('Orchard'));
-      },
-      () => {
-        click(railButton('Harbour'));
-      },
-      () => {
-        some(tabs(), click);
-      },
-      () => {
-        some(tabs(), click);
-      },
-      () => {
-        some(tabs(), (tab) => {
-          fireEvent.keyDown(tab, { key: 'Delete' });
-        });
-      },
-      () => {
-        some(every('[role="treeitem"]'), (row) => {
-          fireEvent.click(row, { ctrlKey: next(3) === 0 });
-        });
-      },
-      () => {
-        click(every('button[aria-label="New tab"]')[0]);
-      },
-      () => {
-        some(every('button[aria-label="Back"], button[aria-label="Forward"]'), click);
-      },
-    ];
-    const apps = new Set<string>();
-    for (let i = 0; i < 120; i += 1) {
-      const at = next(steps.length);
-      steps[at]?.();
-      const page = every('main')[0].getAttribute('aria-label')?.replace(' workspace', '') ?? '';
-      const own = page === 'Omniview' ? undefined : page;
-      const where = `step ${String(i)}, operation ${String(at)}, on ${page}`;
-      expect(railCurrent(), where).toEqual(own === undefined ? [] : [own]);
-      // The landing is read in no connection, and its tree says so.
-      const connection = /north|south|pier/.exec(scope() ?? '')?.[0];
-      expect(sidebars(), where).toEqual(own === undefined ? [] : [`${own} navigation`]);
-      apps.add(page);
-      // An empty tab has the sidebar of its connection, and no lane that says it.
-      if (tabs()[shownTab()]?.textContent === 'New tab') {
-        continue;
+      // The walk that stands for all of them goes everywhere.
+      if (NIGHTLY === 0) {
+        expect([...apps].sort()).toEqual(['Harbour', 'Omniview', 'Orchard']);
       }
-
-      expect(treeRows(), where).toEqual(
-        own === undefined
-          ? []
-          : [`Widgets in ${connection ?? 'none'}`, `Gadgets in ${connection ?? 'none'}`],
-      );
-    }
-
-    expect([...apps].sort()).toEqual(['Harbour', 'Omniview', 'Orchard']);
-  });
+    },
+  );
 });

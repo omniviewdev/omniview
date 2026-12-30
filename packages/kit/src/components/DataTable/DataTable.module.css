@@ -4,6 +4,11 @@
      more, so a larger text size grows rows instead of clipping them (design 13 T2). */
   .region {
     --_row-height: max(var(--ov-row-height), calc(var(--ov-lh-16) + 2 * var(--ov-row-pad)));
+    /* The same for the header, with its line. */
+    --_head-height: max(
+      var(--ov-table-header-height),
+      calc(var(--ov-lh-16) + 2 * var(--ov-row-pad) + 1px)
+    );
 
     position: relative;
     box-sizing: border-box;
@@ -11,7 +16,13 @@
     min-height: 0;
     height: 100%;
     max-height: var(--_max-height, none);
-    overflow: auto;
+    /* The lane of the vertical scrollbar is there before it is needed, so that rows that come and fill the view move no column. Not `scrollbar-gutter`: WebKit keeps no room by it on a Mac whose scrollbars are drawn over the page. */
+    overflow: auto scroll;
+    /* The line under the header goes on over that lane, which no cell reaches, to the edge where the line over a footer ends. */
+    background-image: linear-gradient(var(--ov-border-subtle), var(--ov-border-subtle));
+    background-position: right calc(var(--_head-height) - 1px);
+    background-size: var(--ov-spacing-8) 1px;
+    background-repeat: no-repeat;
     /* The sticky header and pinned cells raise themselves inside the table only, so that a control beside it can raise its own ring over the whole of it. */
     isolation: isolate;
     scroll-padding-inline: var(--_cover-start, 0) var(--_cover-end, 0);
@@ -23,6 +34,16 @@
     font-weight: 400;
     letter-spacing: normal;
     line-height: var(--ov-lh-16);
+  }
+
+  .region:dir(rtl) {
+    background-position-x: left;
+  }
+
+  /* A table in a card grows with its rows, unless it was given the most it may be high. */
+  [data-ov-part='section-card'] .region:not([style*='--_max-height']) {
+    overflow-y: auto;
+    background-image: none;
   }
 
   .region[data-ov-lines='2'] {
@@ -197,7 +218,7 @@
     position: sticky;
     inset-block-start: 0;
     z-index: 3;
-    height: var(--ov-table-header-height);
+    height: var(--_head-height);
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the 10 px cell inset is the one value outside the spacing scale (design 13, tokens/manifest.ts SPACING) */
     padding: var(--ov-row-pad) 10px;
     border-bottom: 1px solid var(--ov-border-subtle);

@@ -23,7 +23,7 @@ import {
   type TextSize,
   type ThemeScheme,
 } from '../generated/tokenNames';
-import { accentProperties } from './accent';
+import { accentProperties, adoptAccent } from './accent';
 import { applyRootAttributes } from './applyRoot';
 import { ThemeCatalog, type ThemeCatalogTheme } from './ThemeCatalog';
 import { addListener } from '../shared/listen';
@@ -126,19 +126,12 @@ export function ThemeProvider({
   const taken = accent?.[scheme];
   useInsertionEffect(() => {
     const definition = paintCatalog.getDefinition(id);
-    const { style } = paintCatalog.documentRoot ?? document.documentElement;
-    const properties = definition
-      ? accentProperties(id, definition, taken)
-      : new Map<string, string>();
-    for (const [name, value] of properties) {
-      style.setProperty(name, value);
-    }
-
-    return () => {
-      for (const name of properties.keys()) {
-        style.removeProperty(name);
-      }
-    };
+    return definition === undefined
+      ? undefined
+      : adoptAccent(
+          (paintCatalog.documentRoot ?? document.documentElement).ownerDocument,
+          accentProperties(id, definition, taken),
+        );
   }, [paintCatalog, id, revision, taken]);
 
   useLayoutEffect(() => {

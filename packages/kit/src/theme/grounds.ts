@@ -1,4 +1,5 @@
 import { contrastRatio } from '../../tokens/contrast.ts';
+import { tokenVar } from './tokenVar.ts';
 
 /**
  * What a theme's planes and inks become on each ground: the frame (the window, its bars and its sidebar), the sheet (a page, a panel) and what floats.
@@ -168,7 +169,7 @@ export function groundProperties(
     ['fill-quiet', quiet],
     ['fill-raised', raised],
     ['fg-faint', colors['fg-secondary']],
-    ['link-text', 'var(--ov-link)'],
+    ['link-text', tokenVar('--ov-link')],
     ['row-alternate', 'var(--_band)'],
     ['hover', hover],
     ['selection', selection],

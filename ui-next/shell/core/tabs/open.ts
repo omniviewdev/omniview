@@ -226,7 +226,8 @@ export function openFrom(state: TabsState, plan: Plan, tab: Tab, shown: boolean)
   }
 
   const beside = tab.flags.pinned ? 'pins' : tab.id;
-  const area = areaOfTab(ctx.plugins, tab);
+  // An empty tab that is pinned may lead to another connection: the one tab is that connection's.
+  const area = areaOfRoute(ctx.plugins, plan.resolved.route) ?? areaOfTab(ctx.plugins, tab);
   const used = state.order.find((id) => {
     const other = state.tabs[id];
     return other.beside === beside && (beside !== 'pins' || areaOfTab(ctx.plugins, other) === area);

@@ -32,3 +32,24 @@ export function accentProperties(
 
   return changed;
 }
+
+/** Paints them on the document, over its theme's own rule and under every part; a theme shown inside the page keeps its own. */
+export function adoptAccent(target: Document, properties: ReadonlyMap<string, string>): () => void {
+  const Sheet = target.defaultView?.CSSStyleSheet ?? globalThis.CSSStyleSheet;
+  if (
+    properties.size === 0 ||
+    target.adoptedStyleSheets === undefined ||
+    typeof Sheet?.prototype?.replaceSync !== 'function'
+  ) {
+    return () => undefined;
+  }
+
+  const sheet = new Sheet();
+  sheet.replaceSync(
+    `@layer ov.tokens {\n:root:root {\n${Array.from(properties, ([name, value]) => `${name}: ${value};`).join('\n')}\n}\n}`,
+  );
+  target.adoptedStyleSheets = [...target.adoptedStyleSheets, sheet];
+  return () => {
+    target.adoptedStyleSheets = target.adoptedStyleSheets.filter((one) => one !== sheet);
+  };
+}

@@ -7,9 +7,18 @@ import {
   type TabsState,
   type TabsStore,
 } from '../../../shell/core/tabs';
+import { createPanelStore } from '../../../shell/core/panel';
+import { serialiseSession } from '../../../shell/session/document';
 import { ConnectionNames } from '../../../shell/connections/connectionName';
 import { GRAPH_PAGE } from '../../../graph/route';
-import { HOME_PAGE_ID, HOME_ROUTE, HOST_PLUGIN, registerHostPage } from '../../../shell/hostPages';
+import {
+  HOME_PAGE_ID,
+  HOME_ROUTE,
+  HOST_PLUGIN,
+  hostPageOf,
+  openHostPage,
+  registerHostPage,
+} from '../../../shell/hostPages';
 import type { PluginEntry } from '../../loader/pluginStore';
 import { acme } from '../../testing';
 import { createConnectionActions } from '../connections/actions';
@@ -180,7 +189,16 @@ it('saves an empty tab as Home for an older build, and has it back as it was', (
   const store = w.store();
   const empty = newTabRoute({ plugin: 'acme', connection: 'eu' });
   store.open({ route: empty }, { how: 'new' });
-  const document: unknown = JSON.parse(JSON.stringify(store.serialise()));
+  // As the window writes it.
+  const { tabs: document } = JSON.parse(
+    JSON.stringify(
+      serialiseSession({
+        tabs: store,
+        panel: createPanelStore().getSnapshot(),
+        terminalScreenReader: false,
+      }),
+    ),
+  ) as { readonly tabs: unknown };
   expect(document).toMatchObject({
     tabs: [{ route: HOME_ROUTE, history: { entries: [HOME_ROUTE], index: 0 } }],
   });
@@ -189,6 +207,32 @@ it('saves an empty tab as Home for an older build, and has it back as it was', (
     false,
     empty,
   ]);
+});
+
+it('keeps one tab beside the pins of the connection that a pinned empty tab leads to', () => {
+  const w = makeWorld();
+  const store = w.store();
+  const us = { connection: 'us' };
+  store.open({ route: at('widgets', us) });
+  store.pin(onScreen(store).id, true);
+  store.open({ route: at('gadgets', us) });
+  const beside = onScreen(store).id;
+  store.open({ route: newTabRoute({ plugin: 'acme', connection: 'eu' }) }, { how: 'new' });
+  store.pin(onScreen(store).id, true);
+  store.open({ route: at('widgets', { ...us, q: 'x' }) });
+  expect(onScreen(store).id).toBe(beside);
+});
+
+it('opens Home in the empty tab on screen, and nowhere over a page', () => {
+  const store = makeWorld().store();
+  const home = hostPageOf(HOME_ROUTE)!;
+  store.open({ route: newTabRoute({}) }, { how: 'new' });
+  openHostPage(store, home, 'command', 'new');
+  expect(store.getSnapshot().order).toHaveLength(1);
+  expect(onScreen(store).location.route).toEqual(HOME_ROUTE);
+  store.open({ route: at('landing') }, { how: 'new' });
+  openHostPage(store, home, 'command', 'new');
+  expect(store.getSnapshot().order).toHaveLength(3);
 });
 
 it('steps in place in a pinned page there is one of', () => {
@@ -343,5 +387,4 @@ it.each([1, 2, 3, 4])(
       }
     }
   },
-  30_000,
 );

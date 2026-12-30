@@ -2630,13 +2630,13 @@
     {
       "id": "host/kit@0",
       "native": "@omniviewdev/kit",
-      "revision": 83,
+      "revision": 84,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:2da603acee653bfaade5cbf8278d450e342f638a12163e4392e3d23b0bc08311",
+      "digest": "sha256:6031dedffe0b9a2cf8baa9fa609cabc9d547d881837edbce62c75803e7a791f1",
       "items": [
         {
           "key": "export:AccessChip",
@@ -3145,6 +3145,18 @@
         {
           "key": "export:DataTableFit",
           "since": 0
+        },
+        {
+          "key": "export:DataTableHandle",
+          "since": 83
+        },
+        {
+          "key": "export:DataTableHeading",
+          "since": 83
+        },
+        {
+          "key": "export:DataTableHeadingField",
+          "since": 83
         },
         {
           "key": "export:DataTableLayout",
@@ -4788,7 +4800,7 @@
         },
         {
           "key": "export:PageLineProvider",
-          "since": 83
+          "since": 84
         },
         {
           "key": "export:PageLinkTarget",
