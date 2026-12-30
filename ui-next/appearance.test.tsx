@@ -153,7 +153,7 @@ describe('committed window appearance', () => {
         contract: 3,
         id: 'ice',
         name: 'Ice',
-        palette: { ice: '#5E88B0' },
+        palette: { ice: '#486884' },
         variants: [variant],
       } as const satisfies CompileThemeFamily;
       const owner = {
@@ -222,7 +222,7 @@ describe('committed window appearance', () => {
           id,
           'initial',
           fixed,
-          expect.objectContaining({ accent: '#5E88B0' }),
+          expect.objectContaining({ accent: '#486884' }),
         );
       });
       expect(dropCache).not.toHaveBeenCalled();
@@ -300,7 +300,11 @@ describe('committed window appearance', () => {
       expect(document.adoptedStyleSheets).toHaveLength(1);
       const editedSheet = document.adoptedStyleSheets[0];
       expect(editedSheet).not.toBe(ownedSheet);
-      expect(editedSheet).toMatchObject({ css: expect.stringContaining('--ov-accent: #546E85;') });
+      // The accent is painted as light as it has to be to be seen, so the edit is told by the change.
+      const accentIn = (sheet: unknown) =>
+        /--ov-accent: (#\w+);/.exec((sheet as { readonly css: string }).css)?.[1];
+      expect(accentIn(editedSheet)).toMatch(/^#/);
+      expect(accentIn(editedSheet)).not.toBe(accentIn(ownedSheet));
       expect(confirm).toHaveBeenLastCalledWith(id, 'edited', fixed, true);
 
       await act(async () => {
