@@ -3063,7 +3063,7 @@ async function axe(ctx) {
     `${engine}: the terminal, with its ended lane (the exit code) and the exit line in the transcript: ${JSON.stringify(ended)}`,
   );
   // A second terminal, from the strip's plus, runs a program: closing it asks, and names the program.
-  await page.locator('[data-shell-part="sessionAdd"]').click();
+  await page.locator('[data-shell-part="sessionAdd"] button').first().click();
   await page.waitForFunction(() => window.__pty.log.created.length === 2);
   await sleep(700);
   await typeLine(page, 'sleep 30');
