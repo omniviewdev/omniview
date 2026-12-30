@@ -11,9 +11,11 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/encoding/protowire"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/organization"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/union"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -476,5 +478,77 @@ func TestAListTellsNoValueOfATypeThatHoldsCredentials(t *testing.T) {
 		assert.Equal(t, []string{"/spec/tokenOutside"}, covered())
 		item.member = &unionMember{}
 		assert.Nil(t, item.coversOf(f.ctrl, "p1"), "any other type is told as its page asks")
+	})
+}
+
+func TestAListSaysOfAConnectionThatItsRowsCannotBeTold(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newUnionRig(t, "a", "b")
+		_, window := r.window(t)
+		list, synced := r.list(window, t, of("a", "b")), map[string]bool{}
+		r.streamed()
+		snapshot(r.streams["a"], "web", "api")
+		snapshot(r.streams["b"], "web")
+		require.Equal(t, "a:ready[api,web]2 b:ready[web]1", r.says(window, t, list, synced))
+		view := r.ctrl.sources.views[r.members(t, list)[0].View.ViewID]
+		view.mu.Lock()
+		view.failSnapshotLocked("Source view snapshot exceeds host limits.", scopeCodeResourceLimit)
+		view.mu.Unlock()
+		assert.Equal(t, "a:tooLarge b:ready[web]1", r.says(window, t, list, synced))
+		assert.Equal(t, "RESOURCE_LIMIT", r.members(t, list)[0].Code)
+		events := r.events.EventsWithKey(list.ViewID)
+		assert.Equal(t, viewdata.CoveragePartial, requireSourceViewEvent(t, events[len(events)-1]).State.Coverage)
+
+		require.NoError(t, r.arm.Change(window, list.ViewID, of("a", "b")))
+		r.streamed()
+		assert.Equal(t, "a:ready[api,web]2 b:ready[web]1", r.says(window, t, list, synced), "a person can have it tried again")
+	})
+}
+
+func TestAListSaysOfAConnectionThatARowCannotBeRead(t *testing.T) {
+	field := func(tag uint64, data []byte) []byte {
+		return protowire.AppendBytes(protowire.AppendVarint(nil, tag), data)
+	}
+	object := func(key string, value []byte) []byte {
+		return field(packedMapTag, field(packedChildTag, append(field(packedKeyTag, []byte(key)), field(packedEntryTag, value)...)))
+	}
+	for name, broken := range map[string][]byte{
+		"when it is measured": []byte("{"),
+		"when it is told":     object("metadata", object("name", field(packedStringTag, []byte{0xff}))),
+	} {
+		t.Run(name, func(t *testing.T) { rowCannotBeRead(t, broken) })
+	}
+}
+
+func rowCannotBeRead(t *testing.T, broken []byte) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) {
+		r := newUnionRig(t, "a", "b")
+		_, window := r.window(t)
+		list, synced := r.list(window, t, of("a", "b")), map[string]bool{}
+		r.streamed()
+		snapshot(r.streams["a"], "web")
+		snapshot(r.streams["b"], "web")
+		session := r.ctrl.sources.views[r.members(t, list)[0].View.ViewID].session
+		var whole []byte
+		is := func(body []byte) {
+			session.mu.Lock()
+			defer session.mu.Unlock()
+			for key, member := range session.members {
+				whole, member.body = member.body, body
+				session.members[key] = member
+			}
+		}
+		is(broken)
+		assert.Equal(t, "a:failed b:ready[web]1", r.says(window, t, list, synced))
+		assert.Equal(t, union.CodeUnreadable, r.members(t, list)[0].Code)
+		told := len(r.events.EventsWithKey(list.ViewID))
+		time.Sleep(5 * time.Minute)
+		unionSettle()
+		assert.Len(t, r.events.EventsWithKey(list.ViewID), told, "it does not come and go by itself")
+
+		is(whole)
+		require.NoError(t, r.arm.Refresh(window, list.ViewID))
+		assert.Equal(t, "a:ready[web]1 b:ready[web]1", r.says(window, t, list, synced), "a person can have it tried again")
 	})
 }

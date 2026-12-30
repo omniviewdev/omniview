@@ -336,6 +336,17 @@ export async function openAnswerView(
     return recovery;
   }
 
+  /** Opens the view again with another binding. When that fails the change is not done, and the next opening asks for the binding of before. */
+  async function replace(binding: string) {
+    const before = request;
+    request = { ...request, binding };
+    denied = false;
+    await reopen(true);
+    if (closed || (!failed && !denied)) return;
+    request = before;
+    throw lostOpens.get(client) ?? new Error('The view could not be opened again.');
+  }
+
   listen(opened);
   visibility.attach(opened.viewId);
   const stopReconnect = onEventsReconnect(() => {
@@ -367,17 +378,26 @@ export async function openAnswerView(
       }
     },
     async change(binding) {
-      const before = request;
-      request = { ...request, binding };
-      if (recovery) return recovery;
-      const view = opened;
-      try {
-        await ViewData.Change(view.viewId, binding);
-      } catch (error) {
-        if (closed || view !== opened || recovery) return recovery;
-        if (parseAppError(error).code === 'NOT_FOUND') return reopen(true);
-        request = before;
-        throw error;
+      // The binding is taken once the host has: until then a recovery opens the view with the one before. Where one replaced the view meanwhile, the new view is asked, and where it failed, the view is opened with this binding.
+      for (;;) {
+        while (recovery) await recovery;
+        if (closed) return;
+        if (failed || denied || !unsubscribe) return replace(binding);
+        const view = opened;
+        try {
+          await ViewData.Change(view.viewId, binding);
+          if (closed) return;
+          if (view === opened && !recovery && !failed && !denied) {
+            request = { ...request, binding };
+            return;
+          }
+        } catch (error) {
+          if (closed) return;
+          if (view === opened && !recovery) {
+            if (parseAppError(error).code === 'NOT_FOUND') return replace(binding);
+            throw error;
+          }
+        }
       }
     },
     visible: visibility.visible,

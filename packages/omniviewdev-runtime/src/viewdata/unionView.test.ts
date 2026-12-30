@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ViewDataEvent, ViewDataOpened, ViewDataRecord } from '../resource/v2/host';
 
 const mocks = vi.hoisted(() => ({
@@ -307,4 +307,280 @@ it('says how many rows of a connection have come before all of them are here', a
   await settled();
   expect(part()).toMatchObject({ arrived: true, arriving: 0 });
   expect(part()?.records.size).toBe(3);
+});
+
+const part = () => list.getSnapshot().parts[0];
+const withA = async () => {
+  stands(member('a', 'ready', { view: viewOf('a'), rows: 1, complete: true }));
+  await settled();
+};
+
+it('does not call a list whole while the rows of a connection are on their way', async () => {
+  await withA();
+  expect(list.getSnapshot().state.coverage).toBe('partial');
+  gives('a', ['web']);
+  await settled();
+  expect(list.getSnapshot().state.coverage).toBe('complete');
+});
+
+it('says that a connection failed whose rows the host could not tell', async () => {
+  await withA();
+  gives('a', ['web']);
+  await settled();
+  const end = ends('a', 'view-a', 0, '2');
+  emit({
+    data: {
+      events: [
+        event('view-a', { kind: 'reset', reset: { reason: 'resync', message: '' } }),
+        event('view-a', { kind: 'snapshot', viewGeneration: 'g2', records: [] }),
+        {
+          ...end,
+          viewGeneration: 'g2',
+          status: {
+            ...end.status!,
+            state: 'failed',
+            error: { code: 'RESOURCE_LIMIT', title: '', message: 'no' },
+          },
+          state: { ...ready, phase: 'failed', coverage: 'unknown', asOf: undefined },
+          viewSyncFailed: true,
+        } as ViewDataEvent,
+      ],
+    },
+  });
+  await settled();
+  expect(part()).toMatchObject({ arrived: false, arriving: 0, member: { state: 'failed' } });
+  expect(part()?.member.code).toBe('RESOURCE_LIMIT');
+  expect(list.getSnapshot().state.coverage).toBe('partial');
+  const before = part();
+  emit({ data: { events: [] } });
+  await settled();
+  expect(part()).toBe(before);
+});
+
+it.each([true, false])(
+  'says that a connection failed whose events stay out of order, and reads it again when it is asked (rows before: %s)',
+  async (had) => {
+    await withA();
+    if (had) gives('a', ['web']);
+    await settled();
+    for (let i = 2; i < 6; i++) {
+      emit({
+        data: {
+          events: [
+            event('view-a', { kind: 'snapshot', viewGeneration: `g${i}`, records: [] }),
+            event('view-a', { kind: 'snapshot', viewGeneration: `g${i}`, sequence: '7' }),
+          ],
+        },
+      });
+    }
+    await settled();
+    expect(part()).toMatchObject({ arrived: false, arriving: 0, member: { state: 'failed' } });
+    expect(part()?.records.size).toBe(0);
+    expect(list.getSnapshot().state.coverage).toBe('partial');
+
+    await list.refresh();
+    expect(mocks.refresh.mock.calls).toEqual([['list'], ['view-a']]);
+    emit({
+      data: {
+        events: [
+          event('view-a', {
+            kind: 'snapshot',
+            viewGeneration: 'g9',
+            records: [record('a', 'web')],
+          }),
+          { ...ends('a', 'view-a', 1), viewGeneration: 'g9' },
+        ],
+      },
+    });
+    await settled();
+    expect(part()).toMatchObject({ arrived: true, member: { state: 'ready' } });
+    expect(part()?.records.size).toBe(1);
+  },
+);
+
+it('keeps the rows of a connection whose list has outgrown the host', async () => {
+  await withA();
+  gives('a', ['web']);
+  emit({
+    data: {
+      events: [
+        event('view-a', {
+          kind: 'status',
+          sequence: '3',
+          status: {
+            state: 'failed',
+            mode: 'snapshotAndUpdates',
+            count: { kind: 'unknown' },
+            error: { code: 'RESOURCE_LIMIT', title: '', message: 'no' },
+          },
+          state: { ...ready, phase: 'failed', coverage: 'unknown' },
+        }),
+      ],
+    },
+  });
+  stands(member('a', 'stale', { view: viewOf('a'), rows: 1, code: 'RESOURCE_LIMIT' }));
+  await settled();
+  expect(shown()).toBe('a:stale[a/web]');
+  expect(part()?.arrived).toBe(true);
+});
+
+it('does not take a view that has nothing and says why for one without rows', async () => {
+  await withA();
+  const end = ends('a', 'view-a', 0);
+  emit({
+    data: {
+      events: [
+        event('view-a', { kind: 'snapshot', records: [] }),
+        {
+          ...end,
+          status: { ...end.status!, state: 'failed' },
+          state: { ...ready, phase: 'unavailable', coverage: 'unknown', asOf: undefined },
+        },
+      ],
+    },
+  });
+  await settled();
+  expect(part()?.arrived).toBe(false);
+});
+
+describe('a change while the list is opened again', () => {
+  const connectionsOf = (binding: unknown) =>
+    (JSON.parse(binding as string) as { connections: string[] }).connections.join('');
+  const reconnect = () => (mocks.onReconnect.mock.calls[0]?.[0] as () => void)();
+  const next = { ...viewOf(''), viewId: 'next' };
+
+  it('is sent to the view that replaces it', async () => {
+    let answer: (view: ViewDataOpened) => void = () => {};
+    mocks.open.mockImplementationOnce(
+      () => new Promise<ViewDataOpened>((resolve) => (answer = resolve)),
+    );
+    reconnect();
+    const changed = list.change({ connections: ['a', 'b', 'c'] });
+    await settled();
+    expect(mocks.change).not.toHaveBeenCalled();
+    answer(next);
+    await changed;
+    expect(mocks.change.mock.calls.map(([id, binding]) => [id, connectionsOf(binding)])).toEqual([
+      ['next', 'abc'],
+    ]);
+  });
+
+  it('is told to have failed when the host refuses it, and the list stays', async () => {
+    mocks.open.mockResolvedValueOnce(next);
+    reconnect();
+    mocks.change.mockRejectedValueOnce(
+      Object.assign(new Error('no'), { code: 'INVALID_REQUEST', title: '', message: 'no' }),
+    );
+    await expect(list.change({ folder: 'gone', connections: [] })).rejects.toThrow('no');
+    expect(mocks.open).toHaveBeenCalledTimes(2);
+    expect(connectionsOf((mocks.open.mock.calls[1]?.[0] as { binding: string }).binding)).toBe(
+      'ab',
+    );
+  });
+
+  it('opens the list with it when nothing could be opened, and says so when that fails too', async () => {
+    const no = Object.assign(new Error('no'), {
+      code: 'INVALID_REQUEST',
+      title: '',
+      message: 'no',
+    });
+    mocks.open.mockRejectedValueOnce(no).mockRejectedValueOnce(no);
+    reconnect();
+    await expect(list.change({ connections: ['c'] })).rejects.toThrow('no');
+    expect(list.getSnapshot().state.phase).toBe('failed');
+    mocks.open.mockResolvedValueOnce(next);
+    await list.change({ connections: ['d'] });
+    expect(connectionsOf((mocks.open.mock.lastCall?.[0] as { binding: string }).binding)).toBe('d');
+    expect(mocks.change).not.toHaveBeenCalled();
+  });
+
+  const no = (code: string) => Object.assign(new Error('no'), { code, title: '', message: 'no' });
+  const opens = () =>
+    mocks.open.mock.calls.map(([asked]) => connectionsOf((asked as { binding: string }).binding));
+
+  it('is refused and leaves the list as it was, when the list is opened again during the call', async () => {
+    let refuse: (error: Error) => void = () => {};
+    mocks.change
+      .mockImplementationOnce(() => new Promise<void>((_, reject) => (refuse = reject)))
+      .mockRejectedValueOnce(no('INVALID_REQUEST'));
+    let answer: (view: ViewDataOpened) => void = () => {};
+    mocks.open.mockImplementationOnce(
+      () => new Promise<ViewDataOpened>((resolve) => (answer = resolve)),
+    );
+    const changed = list.change({ connections: ['x'] });
+    await settled();
+    reconnect();
+    refuse(no('INVALID_REQUEST'));
+    answer(next);
+    await expect(changed).rejects.toThrow('no');
+    expect(opens()).toEqual(['ab', 'ab']);
+    expect(mocks.change.mock.calls.map(([id]) => id as string)).toEqual(['list', 'next']);
+    expect(list.getSnapshot().state.phase).not.toBe('failed');
+  });
+
+  it('is sent again when the view that took it was replaced during the call', async () => {
+    let took: () => void = () => {};
+    mocks.change.mockImplementationOnce(() => new Promise<void>((resolve) => (took = resolve)));
+    mocks.open.mockResolvedValueOnce(next);
+    const changed = list.change({ connections: ['c'] });
+    await settled();
+    reconnect();
+    took();
+    await changed;
+    expect(mocks.change.mock.calls.map(([id, to]) => [id, connectionsOf(to)])).toEqual([
+      ['list', 'c'],
+      ['next', 'c'],
+    ]);
+  });
+
+  it('opens the list with it when the opening of the list failed during the call', async () => {
+    let took: () => void = () => {};
+    mocks.change.mockImplementationOnce(() => new Promise<void>((resolve) => (took = resolve)));
+    mocks.open.mockRejectedValueOnce(no('INVALID_REQUEST')).mockResolvedValueOnce(next);
+    const changed = list.change({ connections: ['c'] });
+    await settled();
+    reconnect();
+    await settled();
+    expect(list.getSnapshot().state.phase).toBe('failed');
+    took();
+    await changed;
+    expect(opens()).toEqual(['ab', 'ab', 'c']);
+    expect(list.getSnapshot().state.phase).not.toBe('failed');
+  });
+
+  it('that cannot be opened is not what a refresh asks for', async () => {
+    mocks.change.mockRejectedValueOnce(no('NOT_FOUND'));
+    mocks.open.mockRejectedValueOnce(no('INVALID_REQUEST')).mockResolvedValueOnce(next);
+    await expect(list.change({ connections: ['x'] })).rejects.toThrow('no');
+    await list.refresh();
+    expect(opens()).toEqual(['ab', 'x', 'ab']);
+  });
+
+  it('asks again for a list that was refused, and fails when it is refused again', async () => {
+    emit({
+      data: {
+        events: [event('list', { state: { ...ready, phase: 'denied', coverage: 'unknown' } })],
+      },
+    });
+    await settled();
+    expect(list.getSnapshot().state.phase).toBe('denied');
+    mocks.open.mockRejectedValueOnce(no('FORBIDDEN')).mockResolvedValueOnce(next);
+    await expect(list.change({ connections: ['c'] })).rejects.toThrow();
+    await list.change({ connections: ['d'] });
+    expect(opens()).toEqual(['ab', 'c', 'd']);
+  });
+
+  it('is done with when the list closes meanwhile', async () => {
+    let answer: (view: ViewDataOpened) => void = () => {};
+    mocks.open.mockImplementationOnce(
+      () => new Promise<ViewDataOpened>((resolve) => (answer = resolve)),
+    );
+    reconnect();
+    const changed = list.change({ connections: ['c'] });
+    void list.close();
+    answer(next);
+    await changed;
+    expect(mocks.change).not.toHaveBeenCalled();
+    expect(mocks.close).toHaveBeenCalledWith('next');
+  });
 });

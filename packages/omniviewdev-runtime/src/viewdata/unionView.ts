@@ -1,10 +1,12 @@
+import { replaceEqualDeep } from '@tanstack/react-query';
 import type { QueryScope } from '../resource/v2/domain';
 import type { HostRecord, ViewDataOpened } from '../resource/v2/host';
 import { addListener } from '../listen';
 import { openAnswerView } from './answerView';
 import { BINDING_VERSION, type BindingProjection } from './binding';
+import { retiredSourceSnapshots } from './failure';
 import type { DataState } from './state';
-import { openView, type SourceViewClient } from './store';
+import { openView, type SourceViewClient, type SourceViewSnapshot } from './store';
 
 /**
  * One type in several connections of one plugin. It names the connections, at most 14 and in the order in which a person chose them (where there is no room for all, the last ones give way), or a folder of
@@ -44,7 +46,7 @@ export interface UnionMember {
   readonly connection: string;
   readonly name?: string;
   readonly state: UnionState;
-  /** The class of a failure, also of one that is `stale` for another reason than that nothing answers (`RESOURCE_LIMIT`: its list has outgrown the host), and when one that is `stale` answered last. */
+  /** The class of a failure, also of one that is `stale` for another reason than that nothing answers (`RESOURCE_LIMIT`: its list has outgrown the host), the reason of one that `failed` (`ROW_UNREADABLE`: the host cannot read a row that it gave), and when one that is `stale` answered last. */
   readonly code?: string;
   readonly since?: string;
   readonly rows: number;
@@ -76,6 +78,7 @@ const none: ReadonlyMap<string, HostRecord> = new Map();
 
 /** A connection of a list with its rows: none, unless it is `ready` or `stale` and its first rows are here, all of them. */
 export interface UnionPart {
+  /** What the host says of it. Where its rows cannot be put together here, though the host has them, it is `failed`, with the code: `refresh` reads it again. */
   readonly member: UnionMember;
   readonly records: ReadonlyMap<string, HostRecord>;
   /** Its rows are here. A `ready` one whose rows are still on their way is not `arrived`. */
@@ -88,6 +91,7 @@ export interface UnionSnapshot {
   readonly answer?: UnionAnswer;
   /** In the order of the list. The part of a connection of which nothing changed is the same object. */
   readonly parts: readonly UnionPart[];
+  /** Of the whole list. Its coverage is `complete` only once the rows of every connection are here. */
   readonly state: DataState;
 }
 
@@ -107,6 +111,36 @@ interface Held {
   client?: SourceViewClient;
   gone: boolean;
   arriving: number;
+  /** Its rows were let go here: what is said of it in place of what the host says. */
+  failed?: { readonly of: UnionMember; readonly member: UnionMember };
+}
+
+/**
+ * The rows of a snapshot are here. A view that ended a snapshot once stays `complete`: after a failure of its events, a refusal, and where the host has nothing to tell (it says no time of any rows), that is no list
+ * without rows. A failure alone is no such sign: a list that outgrew the host keeps its rows, as of then.
+ */
+const isHere = (rows: SourceViewSnapshot) =>
+  rows.complete &&
+  !retiredSourceSnapshots.has(rows) &&
+  rows.state.phase !== 'denied' &&
+  (rows.state.asOf !== undefined ||
+    (rows.state.phase !== 'failed' && rows.state.phase !== 'unavailable'));
+
+/** What is said of a connection, whose own words stay the same object while nothing changes. */
+function saidOf(member: UnionMember, one?: Held, rows?: SourceViewSnapshot): UnionMember {
+  if (!one) return member;
+  if (!rows || retiredSourceSnapshots.get(rows)?.kind !== 'sync') {
+    one.failed = undefined;
+    return member;
+  }
+  if (one.failed?.of !== member) {
+    const { complete: _complete, since: _since, ...rest } = member;
+    one.failed = {
+      of: member,
+      member: { ...rest, state: 'failed', code: rows.state.error?.code, rows: 0 },
+    };
+  }
+  return one.failed.member;
 }
 
 const textOf = (binding: UnionBinding) =>
@@ -192,7 +226,7 @@ export async function openUnionView(
   }
 
   function read() {
-    const { answer, state } = list.getSnapshot();
+    const { answer, state: answered } = list.getSnapshot();
     // The answer of this source is the host's own, and no part of what a plugin's reader can hold.
     const told = answer as unknown as UnionAnswer | undefined;
     const members = told?.members ?? [];
@@ -207,14 +241,14 @@ export async function openUnionView(
     }
     for (const connection of held.keys()) if (!named.has(connection)) drop(connection);
     const before = new Map(snapshot.parts.map((part) => [part.member.connection, part]));
-    const parts = members.map((member): UnionPart => {
+    const parts = members.map((from): UnionPart => {
+      const one = held.get(from.connection);
       const rows =
-        member.state === 'ready' || member.state === 'stale'
-          ? held.get(member.connection)?.client?.getSnapshot()
-          : undefined;
-      const arrived = rows?.complete === true && rows.state.phase !== 'denied';
+        from.state === 'ready' || from.state === 'stale' ? one?.client?.getSnapshot() : undefined;
+      const member = saidOf(from, one, rows);
+      const arrived = rows !== undefined && isHere(rows);
       const records = arrived ? rows.records : none;
-      const arriving = arrived ? 0 : (held.get(member.connection)?.arriving ?? 0);
+      const arriving = arrived || member !== from ? 0 : (one?.arriving ?? 0);
       const last = before.get(member.connection);
       return last?.member === member &&
         last.records === records &&
@@ -226,6 +260,12 @@ export async function openUnionView(
     const same =
       parts.length === snapshot.parts.length &&
       parts.every((part, at) => part === snapshot.parts[at]);
+    const state = replaceEqualDeep(
+      snapshot.state,
+      answered.coverage === 'complete' && parts.some(({ arrived }) => !arrived)
+        ? { ...answered, coverage: 'partial' as const }
+        : answered,
+    );
     if (same && state === snapshot.state && told === snapshot.answer) return false;
     snapshot = { answer: told, parts: same ? snapshot.parts : parts, state };
     return true;
@@ -266,8 +306,12 @@ export async function openUnionView(
         }
       })());
     },
-    refresh: async (connection) =>
-      connection === undefined ? list.refresh() : held.get(connection)?.client?.refresh(),
+    refresh: async (connection) => {
+      if (connection !== undefined) return held.get(connection)?.client?.refresh();
+      // The host does not know of rows that were let go here, and their view takes nothing before it is asked itself.
+      const failed = [...held.values()].filter((one) => one.failed);
+      await Promise.all([list.refresh(), ...failed.map(({ client }) => client?.refresh())]);
+    },
     visible: (shown) => list.visible(shown),
     close() {
       closed = true;
