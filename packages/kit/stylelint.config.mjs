@@ -8,7 +8,7 @@ import {
   RADII,
   SPACING,
 } from './tokens/manifest.ts';
-import { ACCENTS, CLOSED_LINES, HEIGHTS_BY_HAND } from './stylelint/known.mjs';
+import { ACCENTS, CLOSED_LINES, HEIGHTS_BY_HAND, SMALL_AND_MUTED } from './stylelint/known.mjs';
 
 // Depth math: a calc() that multiplies by a literal pixel length (`calc(var(--_depth) * 16px)`). Unit casts (`* 1px`) are not depth.
 const DEPTH_MATH =
@@ -158,6 +158,7 @@ export default {
     'ov/state-fill': true,
     'ov/accent-place': [true, { known: ACCENTS }],
     'ov/height-scale': [true, { known: HEIGHTS_BY_HAND }],
+    'ov/small-muted': [true, { known: SMALL_AND_MUTED }],
     'ov/small-corner': true,
     'ov/single-corner': true,
     'no-unknown-custom-properties': true,
@@ -231,6 +232,7 @@ export default {
       rules: {
         'ov/components-layer': null,
         'ov/closed-line': null,
+        'ov/small-muted': null,
         'declaration-property-value-disallowed-list': disallowedValues({
           '/.*/': ['/var\\(--ov-[^)]*,/', DEPTH_MATH],
         }),

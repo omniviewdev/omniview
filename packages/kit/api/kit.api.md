@@ -2529,7 +2529,6 @@ export type GroupHeaderProps = {
     readonly collapsible?: boolean | undefined;
     readonly count?: number | undefined;
     readonly aside?: ReactNode;
-    readonly bleed?: 'none' | 'end' | undefined;
     readonly children: ReactNode;
 } & ExpandState & DataAttributes;
 
@@ -6948,9 +6947,6 @@ export const useField: () => FieldContextValue | undefined;
 
 // @public
 export function useHoverCard(content: HoverCardContent | undefined): HoverCardAttributes;
-
-// @public
-export function useIdentityColor(identity: IdentityRef | undefined): string | undefined;
 
 // @public
 export function useMarkdownHeadings(outline: MarkdownOutline): {

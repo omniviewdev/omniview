@@ -451,6 +451,17 @@ const heightScale = lookRule(
     [...decl.value.matchAll(/(?<![\w.-])(\d+)px/g)].some(([, size]) => size >= 22 && size <= 44),
 );
 
+const smallMuted = lookRule(
+  'ov/small-muted',
+  'text is small or muted, not both. A head, a count or a note is <Text variant="caption" tone="muted">; a label or a value is 13 px.',
+  (decl) =>
+    decl.prop === 'color' &&
+    /var\(--ov-fg-(?:muted|faint)\)/.test(decl.value) &&
+    decl.parent.nodes.some(
+      ({ prop, value }) => prop === 'font-size' && value === 'var(--ov-fs-12)',
+    ),
+);
+
 const BIG_CORNER = /var\(--ov-radius-(?:control|row|group|floating|sheet)\)/;
 const lowerThan = (decl, limit) =>
   decl.parent.nodes.some(
@@ -480,6 +491,7 @@ export default [
   stateFill,
   accentPlace,
   heightScale,
+  smallMuted,
   smallCorner,
   singleCorner,
 ];

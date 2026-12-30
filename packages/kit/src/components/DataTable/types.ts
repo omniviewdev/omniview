@@ -134,7 +134,7 @@ export type DataTableSelection<TRow> = {
   readonly selectable?: ((row: TRow) => boolean) | undefined;
   /**
    * When a row draws its box. `near` (default): under the pointer, with the focus in its row, and on every row once anything is selected; always on a screen without a pointer. `always`: at rest too. Its place
-   * is kept, it is always there for the keyboard and assistive technology, and a press beside it in its cell ticks too. The header's box is always drawn.
+   * is kept, it is always there for the keyboard and assistive technology, and a press beside it in its cell ticks too. The header's box comes with the first of them.
    */
   readonly boxes?: 'always' | 'near' | undefined;
   /** `space`: Space ticks the focused row (a row of a nested table, or the row of a focused link), and on a heading what is below it. Enter goes on activating. Absent: in a nested table Space does what Enter does. */

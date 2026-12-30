@@ -240,11 +240,11 @@ describe('the stylelint config makes its exceptions, each in one file only', () 
 
   it('lets the stylesheets that draw code name the code face, and no other', async () => {
     const css = '.a { font-family: var(--ov-font-code); }';
-    expect(await lint(css, 'src/components/DiffView/DiffView.module.css')).toEqual([]);
+    expect(await lint(css, 'src/components/Markdown/Markdown.module.css')).toEqual([]);
     expect(await lint(css)).toEqual(['declaration-property-value-allowed-list']);
     // The other scales hold there as everywhere.
     expect(
-      await lint('.a { font-weight: 500; }', 'src/components/DiffView/DiffView.module.css'),
+      await lint('.a { font-weight: 500; }', 'src/components/Markdown/Markdown.module.css'),
     ).toEqual(['declaration-property-value-allowed-list']);
   });
 
@@ -446,6 +446,11 @@ describe('the rules of the look', () => {
       'the corner of a button on a small box',
       '.a { height: 16px; border-radius: var(--ov-radius-control); }',
       'ov/small-corner',
+    ],
+    [
+      'text that is small and muted',
+      '.a { color: var(--ov-fg-muted); font-size: var(--ov-fs-12); }',
+      'ov/small-muted',
     ],
     ['a corner set alone', '.a { border-start-start-radius: 0; }', 'ov/single-corner'],
     [
