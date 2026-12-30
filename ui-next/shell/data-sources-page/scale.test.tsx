@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { connection, createTwin, fakeConnections, filled } from '../credentials-page/testing';
 import { createDataSourcesPage } from './DataSourcesPage';
+import { createReader } from './reader';
 import { source, tabStrip, world, type World } from './testing';
 import type { Binding, CatalogSignal } from './types';
 
@@ -68,7 +69,7 @@ async function open(over: World = {}, listed = many(1)) {
     />,
   );
   await flush();
-  return made;
+  return { ...made, connections };
 }
 
 const click = async (name: string | RegExp, scope: Pick<typeof screen, 'getByRole'> = screen) => {
@@ -158,6 +159,53 @@ describe('many connections', () => {
     expect(screen.queryByText('The signal read exceeds a limit.')).toBeNull();
     expect(screen.getAllByRole('combobox', { name: /reads from$/ })).toHaveLength(30);
     expect(one.seen.peak).toBeLessThanOrEqual(8);
+  });
+
+  it('says what a connection reads through another one once that connects', async () => {
+    let up = false;
+    const { connections } = await open(
+      {
+        catalogue: async ({ connection: one }) =>
+          one === 'b-1' && up ? [{ ...SIGNAL, alternatives: [] }] : [],
+      },
+      [...many(1), connection('beta', 'b-2', 'Cluster 2', 'disconnected')],
+    );
+    /** What the plugin of these connections is said to give, beside how many there are. */
+    const given = () => screen.getByText(/^\d connections?$/).parentElement!.textContent;
+    expect(given()).toBe('Beta2 connections');
+
+    up = true;
+    await act(async () => {
+      connections.set(many(2));
+    });
+    await flush();
+    expect(given()).toBe('Beta2 connectionsMetrics');
+  });
+
+  it('keeps no card of a connection that went while it was asked', async () => {
+    const waiting: Array<() => void> = [];
+    const made = world();
+    const reader = createReader({
+      ...made.client,
+      settings: async () => {
+        await new Promise<void>((answer) => {
+          waiting.push(answer);
+        });
+        return undefined;
+      },
+    });
+    const first = reader.load(many(2));
+    await flush();
+    const second = reader.load(many(1));
+    await flush();
+    for (const answer of waiting) {
+      answer();
+    }
+
+    await Promise.all([first, second]);
+    expect(
+      [...reader.getSnapshot().kept.values()].map(({ keeper }) => keeper.target.connection),
+    ).toEqual(['default', 'b-1']);
   });
 
   it('asks again for a catalogue that the host had no room for', async () => {

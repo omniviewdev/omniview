@@ -513,6 +513,21 @@ describe('what was found in the connections', () => {
     expect(within(strip()!).getByText('Not looked at: West')).toBeTruthy();
   });
 
+  it('asks again where a connection does not know yet, and says it was not looked at where it goes on so', async () => {
+    vi.useFakeTimers();
+    try {
+      await open({ unknown: { 'beta/east': 2, 'beta/west': 99 } });
+      await act(async () => vi.advanceTimersByTimeAsync(3000));
+
+      expect(found()).toEqual([
+        'Metrics server in EastIngress monitoring/metrics, metrics.east.exampleHideUse it',
+      ]);
+      expect(within(strip()!).getByText('Not looked at: West')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps what a connection said while the page is away, when it cannot say again', async () => {
     const made = world({ found: HELD });
     const page = createDataSourcesPage({

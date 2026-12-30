@@ -626,8 +626,12 @@ export class FixedConnection {
 /**
  * FoundAnswer is what was found in a connection. More says that it holds more than are said, Hidden is how many of them a person hid, and ReadKinds are the
  * kinds of object that were read for it: none says nothing of kinds.
+ * 
+ * Served is false for a plugin that looks for no data sources, and Known is false where one that does could not say what is there: neither says that there is none.
  */
 export class FoundAnswer {
+    "served": boolean;
+    "known": boolean;
     "sources": FoundSource[];
     "more": boolean;
     "hidden": number;
@@ -635,6 +639,12 @@ export class FoundAnswer {
 
     /** Creates a new FoundAnswer instance. */
     constructor($$source: Partial<FoundAnswer> = {}) {
+        if (!("served" in $$source)) {
+            this["served"] = false;
+        }
+        if (!("known" in $$source)) {
+            this["known"] = false;
+        }
         if (!("sources" in $$source)) {
             this["sources"] = [];
         }
@@ -652,14 +662,14 @@ export class FoundAnswer {
      * Creates a new FoundAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): FoundAnswer {
-        const $$createField0_0 = $$createType22;
-        const $$createField3_0 = $$createType6;
+        const $$createField2_0 = $$createType22;
+        const $$createField5_0 = $$createType6;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("sources" in $$parsedSource) {
-            $$parsedSource["sources"] = $$createField0_0($$parsedSource["sources"]);
+            $$parsedSource["sources"] = $$createField2_0($$parsedSource["sources"]);
         }
         if ("readKinds" in $$parsedSource) {
-            $$parsedSource["readKinds"] = $$createField3_0($$parsedSource["readKinds"]);
+            $$parsedSource["readKinds"] = $$createField5_0($$parsedSource["readKinds"]);
         }
         return new FoundAnswer($$parsedSource as Partial<FoundAnswer>);
     }
@@ -1419,6 +1429,10 @@ export class SettingField {
  * SettingsAnswer is the form of a connection's datasources.
  */
 export class SettingsAnswer {
+    /**
+     * TakesSources is false for a plugin that keeps no datasources, whose form is then empty.
+     */
+    "takesSources": boolean;
     "fields": SettingField[];
     "credentialSlots": CredentialSlot[];
 
@@ -1429,6 +1443,9 @@ export class SettingsAnswer {
 
     /** Creates a new SettingsAnswer instance. */
     constructor($$source: Partial<SettingsAnswer> = {}) {
+        if (!("takesSources" in $$source)) {
+            this["takesSources"] = false;
+        }
         if (!("fields" in $$source)) {
             this["fields"] = [];
         }
@@ -1446,18 +1463,18 @@ export class SettingsAnswer {
      * Creates a new SettingsAnswer instance from a string or object.
      */
     static createFrom($$source: any = {}): SettingsAnswer {
-        const $$createField0_0 = $$createType44;
-        const $$createField1_0 = $$createType46;
-        const $$createField2_0 = $$createType48;
+        const $$createField1_0 = $$createType44;
+        const $$createField2_0 = $$createType46;
+        const $$createField3_0 = $$createType48;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("fields" in $$parsedSource) {
-            $$parsedSource["fields"] = $$createField0_0($$parsedSource["fields"]);
+            $$parsedSource["fields"] = $$createField1_0($$parsedSource["fields"]);
         }
         if ("credentialSlots" in $$parsedSource) {
-            $$parsedSource["credentialSlots"] = $$createField1_0($$parsedSource["credentialSlots"]);
+            $$parsedSource["credentialSlots"] = $$createField2_0($$parsedSource["credentialSlots"]);
         }
         if ("types" in $$parsedSource) {
-            $$parsedSource["types"] = $$createField2_0($$parsedSource["types"]);
+            $$parsedSource["types"] = $$createField3_0($$parsedSource["types"]);
         }
         return new SettingsAnswer($$parsedSource as Partial<SettingsAnswer>);
     }

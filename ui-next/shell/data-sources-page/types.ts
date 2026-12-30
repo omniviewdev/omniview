@@ -171,6 +171,9 @@ export type FoundAnswer = {
     | undefined;
 };
 
+/** What a connection answers when it is asked what it holds. `unserved`: its plugin looks for no sources. `unknown`: it could not say yet, which is not that there is none. */
+export type Holding = FoundAnswer | 'unserved' | 'unknown';
+
 /** What a person hides of what was found, by what it looks like and where it is. */
 export type FoundObject = Pick<FoundSource, 'type' | 'where' | 'id'>;
 
@@ -191,8 +194,8 @@ export type Catalogue = {
 export type Idle = { readonly plugin: string; readonly name: string };
 export type DatasourcesClient = {
   readonly saved: () => Promise<Saved>;
-  /** What the connection says it holds that looks like a source; nothing that it names is contacted. It fails where that is not known. */
-  readonly found: (target: Target) => Promise<FoundAnswer>;
+  /** What the connection says it holds that looks like a source; nothing that it names is contacted. */
+  readonly found: (target: Target) => Promise<Holding>;
   readonly hideFound: (target: Target, found: readonly FoundObject[]) => Promise<void>;
   /** Brings back what was hidden of a connection. */
   readonly showFound: (target: Target) => Promise<void>;
@@ -219,7 +222,8 @@ export type DatasourcesClient = {
   readonly providers: () => Promise<readonly Provider[]>;
   /** The installed plugins that serve signals and do not run: `providers` answers only for those that do. */
   readonly notRunning: () => Promise<readonly Idle[]>;
-  readonly settings: (target: Target) => Promise<Form>;
+  /** The form of the sources that the connection keeps, and none where its plugin keeps no sources. */
+  readonly settings: (target: Target) => Promise<Form | undefined>;
   readonly list: (
     target: Target,
   ) => Promise<{ readonly datasources: readonly Datasource[]; readonly droppedValues: number }>;

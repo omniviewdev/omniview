@@ -21,7 +21,11 @@ type FoundSource struct {
 
 // FoundAnswer is what was found in a connection. More says that it holds more than are said, Hidden is how many of them a person hid, and ReadKinds are the
 // kinds of object that were read for it: none says nothing of kinds.
+//
+// Served is false for a plugin that looks for no data sources, and Known is false where one that does could not say what is there: neither says that there is none.
 type FoundAnswer struct {
+	Served    bool          `json:"served"`
+	Known     bool          `json:"known"`
 	Sources   []FoundSource `json:"sources"`
 	More      bool          `json:"more"`
 	Hidden    int           `json:"hidden"`
@@ -45,7 +49,10 @@ func (s *Service) FoundSources(ctx context.Context, request string) (*FoundAnswe
 	if err != nil {
 		return nil, appError(err)
 	}
-	out := &FoundAnswer{Sources: make([]FoundSource, 0, len(found.Sources)), More: found.More, Hidden: found.Hidden, ReadKinds: found.ReadKinds}
+	out := &FoundAnswer{
+		Served: found.Served, Known: found.Known,
+		Sources: make([]FoundSource, 0, len(found.Sources)), More: found.More, Hidden: found.Hidden, ReadKinds: found.ReadKinds,
+	}
 	for _, one := range found.Sources {
 		out.Sources = append(out.Sources, FoundSource{
 			Type: one.Type, Name: one.Name, Where: one.Where, Address: one.Address, Inside: one.Inside, ID: one.ID, ObjectKind: one.ObjectKind,

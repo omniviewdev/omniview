@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
+	otelcodes "go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"google.golang.org/grpc/codes"
@@ -863,7 +864,7 @@ func TestAPluginWithoutConfigureIsUnsupported(t *testing.T) {
 	plain := hubtest.NewFake()
 	b.found.providers[hubtest.Alpha] = plain
 	requests := asked()
-	requests["settings"] = signals.ConfigureRequest{Settings: &signals.ReadSettings{}}
+	requests["list"] = signals.ConfigureRequest{List: &signals.ListDatasources{}}
 	for name, request := range requests {
 		t.Run(name, func(t *testing.T) {
 			_, err := b.do(t, request)
@@ -871,6 +872,89 @@ func TestAPluginWithoutConfigureIsUnsupported(t *testing.T) {
 			require.Empty(t, b.person.got)
 		})
 	}
+	answer, err := b.do(t, readSettings())
+	require.NoError(t, err)
+	require.Nil(t, answer.Settings)
+}
+
+func readSettings() signals.ConfigureRequest {
+	return signals.ConfigureRequest{Settings: &signals.ReadSettings{}}
+}
+
+// newUndeclared puts a client of a plugin that keeps no datasources in the place of alpha: it has the method, as the SDK's client does, and its catalog does not declare it.
+func newUndeclared(b broker) *hubtest.ConfigFake {
+	plugin := hubtest.NewConfigFake(signals.Form{})
+	plugin.SetCatalog(signals.Catalog{})
+	plugin.OnConfigure(func(context.Context, signals.ConfigureRequest) (signals.ConfigureResponse, error) {
+		return signals.ConfigureResponse{}, grpcstatus.Error(codes.Unimplemented, "no settings")
+	})
+	b.found.providers[hubtest.Alpha] = plugin
+	return plugin
+}
+
+func TestAPluginThatDeclaresNoSettingsIsNotAskedForThem(t *testing.T) {
+	recorder := tracetest.NewSpanRecorder()
+	previous := otel.GetTracerProvider()
+	otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder)))
+	defer otel.SetTracerProvider(previous)
+
+	b := newBroker(t)
+	plugin := newUndeclared(b)
+	answer, err := b.do(t, readSettings())
+	require.NoError(t, err)
+	require.Nil(t, answer.Settings, "it takes no source")
+	require.Empty(t, plugin.Requests(), "what the plugin declared is not asked")
+	require.NotEmpty(t, recorder.Ended())
+	for _, span := range recorder.Ended() {
+		assert.NotEqual(t, otelcodes.Error, span.Status().Code, span.Name())
+	}
+
+	// What it is asked to do all the same is refused as it was.
+	_, err = b.do(t, asked()["save"])
+	require.Equal(t, hub.ClassUnsupported, hub.ClassOf(err))
+}
+
+// A catalog that cannot be read says nothing: the plugin is asked, and what it answers is the answer.
+func TestASettingsReadAsksWhereTheCatalogFails(t *testing.T) {
+	b := newBroker(t)
+	b.alpha.FailDescribe(grpcstatus.Error(codes.Internal, "broken"))
+	answer, err := b.do(t, readSettings())
+	require.NoError(t, err)
+	require.NotNil(t, answer.Settings)
+
+	plugin := newUndeclared(b)
+	plugin.FailDescribe(grpcstatus.Error(codes.Internal, "broken"))
+	answer, err = b.do(t, readSettings())
+	require.NoError(t, err)
+	require.Nil(t, answer.Settings, "a plugin that does not know the call takes no source")
+	require.Len(t, plugin.Requests(), 1)
+}
+
+func TestAFailureToReadSettingsStaysAnError(t *testing.T) {
+	for _, failure := range []struct {
+		code  codes.Code
+		class hub.Class
+	}{{codes.Unavailable, hub.ClassUnavailable}, {codes.Internal, hub.ClassFailed}, {codes.PermissionDenied, hub.ClassDenied}, {codes.InvalidArgument, hub.ClassInvalid}} {
+		b := newBroker(t)
+		b.alpha.OnConfigure(func(context.Context, signals.ConfigureRequest) (signals.ConfigureResponse, error) {
+			return signals.ConfigureResponse{}, grpcstatus.Error(failure.code, "no")
+		})
+		_, err := b.do(t, readSettings())
+		require.Equal(t, failure.class, hub.ClassOf(err), failure.code.String())
+	}
+}
+
+// A plugin that is replaced while its catalog is read has said nothing of the one that runs now.
+func TestARetirementWhileTheCatalogIsReadIsNoAnswer(t *testing.T) {
+	b := newBroker(t)
+	plugin := newUndeclared(b)
+	plugin.OnDescribe(func(context.Context, signals.DescribeRequest) (signals.Catalog, error) {
+		b.hub.Retire(hubtest.Alpha, "")
+		return signals.Catalog{}, nil
+	})
+	_, err := b.do(t, readSettings())
+	require.Equal(t, hub.ClassUnavailable, hub.ClassOf(err))
+	require.Empty(t, plugin.Requests())
 }
 
 func TestAProvidersAnswerAndItsErrorsAreTheHosts(t *testing.T) {

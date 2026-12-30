@@ -1,5 +1,4 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { parseAppError } from '../../../packages/omniviewdev-runtime/src/errors/parseAppError';
 import type { HostConnection } from '../connections/types';
 import { addressOf, keyOf, nameOf, type Product, type Source } from './model';
 import { DELAYS, patient } from './patient';
@@ -197,20 +196,35 @@ export function useAnswers(
   useEffect(() => {
     let current = true;
     const ask = async (stamp: string, target: Target): Promise<void> => {
+      const unread = (): void => {
+        kept.set((held) => ({ ...held, unread: new Set(held.unread).add(stamp) }));
+      };
+
       try {
-        const answer = await patient(DELAYS, async () => client.found(target));
-        if (current) {
-          kept.set((held) => ({
-            ...held,
-            answers: new Map(held.answers).set(stamp, merged(held.answers.get(stamp), answer)),
-            unread: new Set([...held.unread].filter((each) => each !== stamp)),
-          }));
+        const answer = await patient(
+          DELAYS,
+          async () => client.found(target),
+          (said) => said !== 'unknown',
+        );
+        // Of a plugin that looks for no sources nothing is said.
+        if (!current || answer === 'unserved') {
+          return;
         }
+
+        if (answer === 'unknown') {
+          unread();
+          return;
+        }
+
+        kept.set((held) => ({
+          ...held,
+          answers: new Map(held.answers).set(stamp, merged(held.answers.get(stamp), answer)),
+          unread: new Set([...held.unread].filter((each) => each !== stamp)),
+        }));
       } catch (error) {
-        // A plugin that finds nothing of its kind cannot say, ever: nothing is said of it.
-        if (current && parseAppError(error).code !== 'UNSUPPORTED') {
+        if (current) {
           console.warn('[data-sources] what a connection holds is not known', error);
-          kept.set((held) => ({ ...held, unread: new Set(held.unread).add(stamp) }));
+          unread();
         }
       }
     };

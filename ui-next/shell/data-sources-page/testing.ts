@@ -9,6 +9,7 @@ import type {
   FoundObject,
   FoundSource,
   Health,
+  Holding,
   Idle,
   Preference,
   Provider,
@@ -143,6 +144,8 @@ export type World = {
   found?: Record<string, readonly FoundSource[]>;
   /** The connections whose lists were not read. */
   unread?: readonly string[];
+  /** How often each connection answers that it does not know, before it does. */
+  unknown?: Record<string, number>;
   /** The connections that hold more than they say. */
   more?: readonly string[];
   tried?: (datasource: Datasource, signIn: SignIn | null) => Promise<TestResult>;
@@ -161,6 +164,7 @@ export function world(over: World = {}) {
   const keyOf = (target: Target) => `${target.plugin}/${target.connection}`;
   const calls: string[] = [];
   const hidden = new Set<string>();
+  const notYet = new Map(Object.entries(over.unknown ?? {}));
   const aboutOf = (key: string) => {
     const [pluginId, connection] = key.split('/') as [string, string];
     return { pluginId, connection };
@@ -171,15 +175,7 @@ export function world(over: World = {}) {
     notRunning: async () => over.notRunning ?? [],
     settings: async (target: Target) => {
       if (target.plugin === NATIVE.pluginId) {
-        throw new Error(
-          JSON.stringify({
-            type: 'about:blank',
-            code: 'UNSUPPORTED',
-            title: 'Unsupported',
-            status: 501,
-            detail: 'No datasources.',
-          }),
-        );
+        return undefined;
       }
 
       return over.formOf?.[target.plugin] ?? over.form ?? TYPED;
@@ -264,7 +260,7 @@ export function world(over: World = {}) {
         : { signals: answer, fills: over.fills ?? [], failures: [] };
     },
     health: async () => health,
-    found: vi.fn(async (target: Target) => {
+    found: vi.fn(async (target: Target): Promise<Holding> => {
       if (over.unread?.includes(keyOf(target)) === true) {
         throw new Error(
           JSON.stringify({
@@ -277,17 +273,15 @@ export function world(over: World = {}) {
         );
       }
 
+      const unknown = notYet.get(keyOf(target)) ?? 0;
+      if (unknown > 0) {
+        notYet.set(keyOf(target), unknown - 1);
+        return 'unknown';
+      }
+
       const answer = over.found?.[keyOf(target)];
       if (answer === undefined) {
-        throw new Error(
-          JSON.stringify({
-            type: 'about:blank',
-            code: 'UNSUPPORTED',
-            title: 'Unsupported',
-            status: 501,
-            detail: 'Not known.',
-          }),
-        );
+        return 'unserved';
       }
 
       const sources = answer.filter(
