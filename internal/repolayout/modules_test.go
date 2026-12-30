@@ -16,7 +16,8 @@ import (
 // moduleRules hold a package together whose one large type, the root, is being split into modules (row S3 of docs/codebase/violations.md).
 // Each rule is a method that answers what breaks it. It covers this one directory: who holds or takes the root in another package is not seen.
 // Names are read, not types, so neither is an assertion that takes the place of another in a function that is listed, what a function does
-// that a module is given, or a type switch in a function that is no method of a module.
+// that a module is given, a type switch in a function that is no method of a module, or a generic function that casts, called in a method that
+// is there already.
 type moduleRules struct {
 	dir string
 	// roots are the type that joins the modules, and the interfaces that stand for all of it.
@@ -31,6 +32,8 @@ type moduleRules struct {
 	holders, takers []string
 	// casts is how many type assertions the package makes to a type that leads to the root.
 	casts int
+	// writeLocks are the modules whose methods alone lock a mutex to write, by the name of the mutex. A write without the lock is not seen.
+	writeLocks map[string]string
 }
 
 // moduleSize is how many methods and fields a module has. A number that goes up gets a comment beside it with the reason and the pull request.
@@ -67,7 +70,7 @@ func TestModulesAreClosedCatchesEachWayRound(t *testing.T) {
 		},
 		"a module that stands after it": {
 			"type generations struct{ book *connectionBook }",
-			"generations names connectionBook, which stands after it. Give it a function or an interface",
+			"generations reaches connectionBook, which stands after it: generations -> connectionBook. Give it a function or an interface",
 		},
 		"an interface with most of the root": {
 			"type everything interface{ " + wide.String() + "}; type connectionBook struct{ all everything }",
@@ -80,15 +83,19 @@ func TestModulesAreClosedCatchesEachWayRound(t *testing.T) {
 
 		"an interface without a name, one type away": {
 			"type connectionLooks struct{ all interface{ ServiceShutdown() error } }",
-			"connectionLooks has an interface without a name, which could hold the root",
+			"connectionLooks has an interface without a name or without a method, which could hold the root: name what it is used for",
 		},
 		"a field of any type, one type away": {
 			"type connectionLooks struct{ all any }",
-			"connectionLooks has an interface without a name, which could hold the root",
+			"connectionLooks has an interface without a name or without a method, which could hold the root: name what it is used for",
 		},
 		"an assertion of what is behind an interface": {
 			"func (b *connectionBook) tried() { _ = b.history().(*GraphIngest).ctrl }",
 			"connectionBook.tried makes 1 type assertions, its entry says 0. Add the method that it needs to the interface",
+		},
+		"an interface without a method": {
+			"type everything interface{}; type connectionLooks struct{ all everything }",
+			"everything has an interface without a name or without a method, which could hold the root",
 		},
 		"a type switch on it": {
 			"func (b *connectionBook) tried() { switch b.history().(type) {} }",
@@ -118,6 +125,10 @@ func TestModulesAreClosedCatchesEachWayRound(t *testing.T) {
 		"a function that takes the root under another name": {
 			"type hub = *controller; type other = hub; func tried(c other) {}",
 			"tried takes or answers the root",
+		},
+		"a write of what a module guards": {
+			"func (c *controller) tried() { c.connectionBook.connsMu.Lock() }",
+			"controller.tried locks connsMu for writing, which only methods of connectionBook may do. Add a method there that makes the whole write, and call it",
 		},
 		"a method more": {
 			"func (b *connectionBook) tried() {}",
@@ -152,7 +163,7 @@ func TestModulesAreClosedCatchesAnEntryForNothing(t *testing.T) {
 func (rules moduleRules) faults(pkg sourcePackage) []string {
 	return slices.Concat(
 		rules.reachFaults(pkg), rules.orderFaults(pkg), rules.interfaceFaults(pkg), rules.assertionFaults(pkg),
-		rules.variableFaults(pkg), rules.takerFaults(pkg), rules.sizeFaults(pkg),
+		rules.variableFaults(pkg), rules.takerFaults(pkg), rules.sizeFaults(pkg), rules.writeFaults(pkg),
 	)
 }
 
@@ -176,8 +187,9 @@ func (rules moduleRules) orderFaults(pkg sourcePackage) []string {
 	var faults []string
 	for i, module := range rules.modules {
 		for _, later := range rules.modules[i+1:] {
-			if pkg.wayTo([]string{later.name}, module.name) != nil {
-				faults = append(faults, fmt.Sprintf("%s names %s, which stands after it. Give it a function or an interface", module.name, later.name))
+			if way := pkg.wayTo([]string{later.name}, module.name); way != nil {
+				faults = append(faults, fmt.Sprintf("%s reaches %s, which stands after it: %s. Give it a function or an interface",
+					module.name, later.name, strings.Join(way, " -> ")))
 			}
 		}
 	}
@@ -194,10 +206,12 @@ func (rules moduleRules) interfaceFaults(pkg sourcePackage) []string {
 	}
 	for _, name := range slices.Sorted(maps.Keys(reached)) {
 		for _, declared := range pkg.types[name] {
-			if _, is := declared.(*ast.InterfaceType); is {
+			_, is := declared.(*ast.InterfaceType)
+			if is {
 				methods[name] = pkg.methodsOf(name, map[string]bool{})
-			} else if slices.Contains(typeNames(declared), "any") {
-				faults = append(faults, name+" has an interface without a name, which could hold the root: name it, and give it an entry")
+			}
+			if is && methods[name] == 0 || !is && slices.Contains(typeNames(declared), "any") {
+				faults = append(faults, name+" has an interface without a name or without a method, which could hold the root: name what it is used for")
 			}
 		}
 	}
@@ -293,6 +307,29 @@ func (rules moduleRules) sizeFaults(pkg sourcePackage) []string {
 			faults = append(faults, fmt.Sprintf("%s has %d methods and %d fields, its entry says %d and %d. A cast through unsafe, reflect or a generic also shows here",
 				module.name, methods, fields, module.methods, module.fields))
 		}
+	}
+	return faults
+}
+
+// writeFaults: what a module guards is written by its own methods.
+func (rules moduleRules) writeFaults(pkg sourcePackage) []string {
+	var faults []string
+	for _, fn := range pkg.functions {
+		ast.Inspect(fn, func(node ast.Node) bool {
+			lock, is := node.(*ast.SelectorExpr)
+			if !is || lock.Sel.Name != "Lock" && lock.Sel.Name != "TryLock" {
+				return true
+			}
+			mutex, _ := lock.X.(*ast.SelectorExpr)
+			if mutex == nil {
+				return true
+			}
+			if owner := rules.writeLocks[mutex.Sel.Name]; owner != "" && owner != receiverOf(fn) {
+				faults = append(faults, fmt.Sprintf("%s locks %s for writing, which only methods of %s may do. Add a method there that makes the whole write, and call it",
+					nameOf(fn), mutex.Sel.Name, owner))
+			}
+			return true
+		})
 	}
 	return faults
 }

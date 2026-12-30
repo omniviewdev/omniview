@@ -24,9 +24,7 @@ func (c *controller) OnPluginUninstalled(pluginID string) error {
 	c.finite.mu.Lock()
 	delete(c.finite.authorities, pluginID)
 	c.finite.mu.Unlock()
-	c.connsMu.Lock()
-	delete(c.stoppedOwners, pluginID)
-	c.connsMu.Unlock()
+	c.forgetStoppedOwners(pluginID)
 	// What only a person ends for a connection is kept through a stop, and ends with the plugin.
 	c.forgetPlugin(pluginID)
 	c.heldChanged()
