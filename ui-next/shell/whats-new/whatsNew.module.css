@@ -505,7 +505,7 @@
     padding: 0;
     border: 2px solid var(--ov-fg-over-accent);
     border-radius: 50%;
-    background-color: var(--ov-accent);
+    background-color: var(--ov-accent-fill);
     color: var(--ov-fg-over-accent);
     font: inherit;
     font-weight: 600;

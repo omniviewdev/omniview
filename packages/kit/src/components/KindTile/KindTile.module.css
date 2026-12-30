@@ -125,7 +125,7 @@
   .badge[data-ov-plate] {
     --_plate: 12px;
     --_glyph: 10px;
-    --_fill: var(--ov-accent);
+    --_fill: var(--ov-accent-fill);
     --_ring: var(--ov-fill);
     --_ink: var(--ov-fg-over-accent);
 

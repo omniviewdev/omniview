@@ -34,11 +34,12 @@ const painted = (color: string, ground: string): string => {
 it('stands off the page and its groups in every theme, as the focus ring does', () => {
   for (const theme of THEME_DEFINITIONS.filter(({ id }) => !id.startsWith('high-contrast-'))) {
     const got = new Map(groundProperties(theme));
+    const over = theme.colors['fg-over-accent'];
+    expect(contrastRatio(over, got.get('accent-fill') ?? ''), theme.id).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(over, got.get('accent') ?? ''), theme.id).toBeGreaterThanOrEqual(3);
     for (const ground of ['--_sheet', '--_sheet-group']) {
       const under = got.get(ground) ?? '';
-      // On a group, the accent of Solarized goes as far as the text on it lets it.
-      const least = ground === '--_sheet' ? 3 : 2.8;
-      expect(contrastRatio(got.get('accent') ?? '', under), theme.id).toBeGreaterThanOrEqual(least);
+      expect(contrastRatio(got.get('accent') ?? '', under), theme.id).toBeGreaterThanOrEqual(3);
       expect(
         contrastRatio(painted(got.get('focus-ring') ?? '', under), under),
         theme.id,

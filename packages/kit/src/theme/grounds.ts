@@ -186,28 +186,27 @@ export function groundProperties(
     ring = least === undefined ? solidRing : veil(solidRing, least);
   }
 
-  // The accent as a mark (a tick, a line under a tab, a bar) is seen on the page and its groups, as far as its text still reads. A theme's own that is seen stays as it is.
-  const seen = (color: string) =>
-    [sheet, group(sheet)].every((ground) => contrastRatio(color, ground) >= MARK);
+  // The accent under words is seen on the page and its groups as far as the words still read. A theme's own that is seen stays as it is.
+  const seenOn = (color: string, grounds: readonly string[]) =>
+    grounds.every((ground) => contrastRatio(color, ground) >= MARK);
+  const page = [sheet, group(sheet)];
   const lighter = Array.from({ length: 101 }, (_, share) => over(pole, colors.accent, share));
   const bearing = lighter.filter(
     (color) => contrastRatio(colors['fg-over-accent'], color) >= READABLE,
   );
-  const accent =
-    high || seen(colors.accent)
+  const accentFill =
+    high || seenOn(colors.accent, page)
       ? colors.accent
-      : (bearing.find(seen) ?? bearing.at(-1) ?? colors.accent);
-
-  // On what floats a mark goes further than a fill that bears words: its sign has to be seen on it and not read.
-  const floating = [float, group(float)];
-  const onFloats = (color: string) =>
-    floating.every((ground) => contrastRatio(color, ground) >= MARK);
-  const floatAccent =
-    high || onFloats(accent)
-      ? accent
+      : (bearing.find((color) => seenOn(color, page)) ?? bearing.at(-1) ?? colors.accent);
+  // As a mark (a tick, a line under a tab, a bar) it goes further: its sign has to be seen on it and not read.
+  const markOn = (color: string, grounds: readonly string[]) =>
+    high || seenOn(color, grounds)
+      ? color
       : (lighter.find(
-          (color) => onFloats(color) && contrastRatio(colors['fg-over-accent'], color) >= MARK,
-        ) ?? accent);
+          (one) => seenOn(one, grounds) && contrastRatio(colors['fg-over-accent'], one) >= MARK,
+        ) ?? color);
+  const accent = markOn(accentFill, page);
+  const floatAccent = markOn(accent, [float, group(float)]);
 
   const floatGrounds = [float, group(float), over(quiet, group(float), 100)];
   const onFloat = (ink: string) =>
@@ -228,7 +227,7 @@ export function groundProperties(
 
   return [
     ['accent', accent],
-    ['accent-fill', accent],
+    ['accent-fill', accentFill],
     ['fg-disabled', disabled(colors['fg-disabled'])],
     ['icon-disabled', disabled(colors['icon-disabled'])],
     ['graph-selected', high ? colors.accent : accent],

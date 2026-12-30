@@ -48,7 +48,7 @@
     width: var(--_w, 0);
     height: var(--ov-lh-16);
     border-radius: var(--ov-radius-small);
-    background-color: var(--ov-accent);
+    background-color: var(--ov-accent-fill);
     color: var(--ov-fg-over-accent);
     font-variant-numeric: tabular-nums;
     font-weight: 600;
@@ -169,7 +169,7 @@
     place-items: center;
     block-size: var(--ov-lh-16);
     border-radius: var(--ov-radius-small);
-    background-color: var(--ov-accent);
+    background-color: var(--ov-accent-fill);
     color: var(--ov-fg-over-accent);
     font-variant-numeric: tabular-nums;
     font-weight: 600;

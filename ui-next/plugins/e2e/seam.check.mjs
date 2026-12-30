@@ -13247,8 +13247,26 @@ async function settingsTruth(c) {
     '',
     `${engine}: and the draft's row says nothing of a change elsewhere: the setting that changed is another`,
   );
+  // The lane is there to be read: it says a change of this very setting, so that its silence above is no lane that is missing.
+  const elsewhere = '/bin/seam-elsewhere';
+  await c.commit({ 'terminal.defaultShell': elsewhere });
+  assert.ok(
+    await c.until(5000, async () =>
+      (await lane.allTextContents()).join('').includes(`Changed elsewhere to`),
+    ),
+    `${engine}: and the draft's row says a change elsewhere of its own setting`,
+  );
   await shell.press('Escape');
-  assert.equal(await shell.inputValue(), had, `${engine}: Escape takes the draft`);
+  assert.equal(
+    await shell.inputValue(),
+    elsewhere,
+    `${engine}: Escape takes the draft for what the setting is now`,
+  );
+  await c.commit({ 'terminal.defaultShell': had });
+  assert.ok(
+    await c.until(5000, async () => (await shell.inputValue()) === had),
+    `${engine}: and the sheet has the shell it had`,
+  );
   assert.equal(await dialog.count(), 1, `${engine}: and the sheet stays`);
   await c.commit({ 'terminal.blinkingCursor': false });
 
