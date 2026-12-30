@@ -63,30 +63,24 @@ afterEach(() => {
 });
 
 describe('ListFilterBar end', () => {
-  it("draws what it is given at the end of the lane, inside the bar's group, after Filter, the pinned fields and Clear", () => {
+  it("draws what it is given beside Filter, inside the bar's group, with the pinned fields and Clear after it", () => {
     mockFacetLane(208);
     render(bar(<button type="button">Columns</button>, true));
     const columns = within(lane()).getByRole('button', { name: 'Columns' });
-    const before = [
-      within(lane()).getByRole('searchbox', { name: 'Search items' }),
-      within(lane()).getByRole('button', { name: 'Add filter' }),
-      ...Array.from(lane().querySelectorAll('button[data-ov-filter-field]')),
+    const stands = (control: Element) =>
+      control.compareDocumentPosition(columns) & Node.DOCUMENT_POSITION_FOLLOWING
+        ? 'before'
+        : 'after';
+    expect(stands(within(lane()).getByRole('searchbox', { name: 'Search items' }))).toBe('before');
+    expect(stands(within(lane()).getByRole('button', { name: 'Add filter' }))).toBe('before');
+    const after = [
+      ...lane().querySelectorAll('button[data-ov-filter-field]'),
       within(lane()).getByRole('button', { name: 'Clear search and filters' }),
     ];
-    expect(before).toHaveLength(5);
-    for (const control of before) {
-      expect(
-        control.compareDocumentPosition(columns) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-    }
+    expect(after).toHaveLength(3);
+    expect(after.map(stands)).toEqual(['after', 'after', 'after']);
 
-    const end = columns.closest('[data-ov-end]');
-    expect(end?.parentElement).toBe(lane());
-    expect(
-      end?.previousElementSibling?.contains(
-        within(lane()).getByRole('button', { name: 'Clear search and filters' }),
-      ),
-    ).toBe(true);
+    expect(columns.closest('[data-ov-end]')?.parentElement).toBe(lane());
   });
 
   it('draws no end group when it is given nothing', () => {

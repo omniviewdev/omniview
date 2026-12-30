@@ -94,38 +94,32 @@ describe('GroupHeader', () => {
     expect(container.querySelector('[data-ov-part="count-box"]')).toBeNull();
   });
 
-  it('keeps the aside outside the heading, as its own Tab stop, and the line out of the accessibility tree', () => {
-    const { container } = render(
+  it('keeps the aside outside the heading, as its own Tab stop', () => {
+    render(
       <GroupHeader title="Layout" aside={<button type="button">Restore defaults</button>}>
         <p>row</p>
       </GroupHeader>,
     );
     const aside = screen.getByRole('button', { name: 'Restore defaults' });
     expect(aside.closest('h3')).toBeNull();
-    expect(container.querySelector('[data-ov-part="line"]')?.getAttribute('aria-hidden')).toBe(
-      'true',
-    );
   });
 
-  it('says its bleed and openness as attributes the stylesheet reads', () => {
+  it('puts its rows on a card, and those of a group inside a card on none of their own', () => {
     const { container, rerender } = render(
       <GroupHeader title="Opacity" collapsible defaultOpen>
         <p>row</p>
       </GroupHeader>,
     );
-    const root = container.firstElementChild!;
-    expect(root.getAttribute('data-ov-open')).toBe('true');
-    expect(container.querySelector('[data-ov-part="line"]')?.getAttribute('data-ov-bleed')).toBe(
-      'end',
-    );
+    const area = () =>
+      container.querySelector('[data-ov-part="body"]')?.getAttribute('data-ov-area') ?? null;
+    expect(container.firstElementChild!.getAttribute('data-ov-open')).toBe('true');
+    expect(area()).toBe('group');
     rerender(
-      <GroupHeader title="Opacity" bleed="none">
+      <GroupHeader title="Opacity" level={4}>
         <p>row</p>
       </GroupHeader>,
     );
-    expect(container.querySelector('[data-ov-part="line"]')?.hasAttribute('data-ov-bleed')).toBe(
-      false,
-    );
+    expect(area()).toBeNull();
   });
 
   it('titles every example in Title Case, four words at most, and renders them all', () => {

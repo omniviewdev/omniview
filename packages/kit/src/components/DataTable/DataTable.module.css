@@ -910,12 +910,14 @@
   /* Boxes and buttons that are drawn when they are needed. The control stays: only its paint goes, so that it keeps its place, its name and its press. Without a pointer that hovers all are drawn. A property the row
      hands down would restyle all of a row that passes under the pointer while the table scrolls. */
   @media (hover: hover) {
-    .region[data-ov-boxes='near'] .row .check::before,
+    .region[data-ov-boxes='near'] .check::before,
     .region[data-ov-menus='near'] .row .menu > svg {
       visibility: hidden;
     }
   }
 
+  /* The box of the header comes with the first box of a row: the pointer or the keyboard is in the table. */
+  .region[data-ov-boxes='near']:is(:hover, :focus-within) .head .check::before,
   .region[data-ov-boxes='near'] .row:is(:hover, :focus-within) .check::before,
   .region[data-ov-menus='near']
     .row:is(:hover, :focus-within, [data-ov-chosen], [data-ov-heading])

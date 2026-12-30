@@ -116,7 +116,7 @@
     block-size: var(--ov-control-height);
   }
 
-  /* The view's controls at the end of the lane (the Columns chooser): as wide as they are, never shrunk, and the pinned fields give way to them. */
+  /* The view's controls beside the filter's (the Columns chooser), so that commands stand together and what is filtered follows them: as wide as they are, never shrunk, and the pinned fields give way to them. */
   .end {
     display: flex;
     flex: none;

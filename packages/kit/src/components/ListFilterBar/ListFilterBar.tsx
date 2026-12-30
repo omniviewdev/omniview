@@ -951,6 +951,11 @@ export function ListFilterBar(props: ListFilterBarProps) {
         <Icon name="plus" size={12} />
         <span className={styles.addText}>Filter</span>
       </button>
+      {end === undefined || end === null ? null : (
+        <div className={styles.end} data-ov-end="">
+          {end}
+        </div>
+      )}
       <div ref={facets} className={styles.facets}>
         {visible.map((id) => (
           <FacetTrigger
@@ -991,11 +996,6 @@ export function ListFilterBar(props: ListFilterBarProps) {
           />
         )}
       </div>
-      {end === undefined || end === null ? null : (
-        <div className={styles.end} data-ov-end="">
-          {end}
-        </div>
-      )}
       {applied === 0 ? null : (
         <span
           id={statusId}
