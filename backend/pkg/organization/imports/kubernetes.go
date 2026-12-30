@@ -68,7 +68,7 @@ func Read(documents map[string]Document) (organization.Rows, organization.Report
 		order: nil, counts: map[string]*organization.Kind{},
 		rows: organization.Rows{
 			Words: organization.StandardWords(),
-			Marks: map[string]organization.Marks{}, Tags: map[string][]string{}, Favourites: nil, Folders: nil, Opened: map[string]time.Time{},
+			Marks: map[string]organization.Marks{}, Tags: map[string][]string{}, Unreadable: nil, Favourites: nil, Folders: nil, Opened: map[string]time.Time{},
 		},
 	}
 	for _, kind := range []string{
@@ -341,6 +341,7 @@ func (r *reading) card(key string, value any) {
 	_, tagsRead := tags.([]any)
 	if key == "" || entry == nil || !noteRead || !environmentRead || !colourRead || tagged && !tagsRead {
 		r.left(organization.KindCards, WhyUnreadable)
+		r.rows.Unreadable = append(r.rows.Unreadable, key)
 		return
 	}
 	r.unknown(entry, "tags", "note", "color", "environment")

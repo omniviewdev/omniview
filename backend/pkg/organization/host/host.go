@@ -231,11 +231,20 @@ type Kept struct {
 	// reading keeps the last read the last one that is shown.
 	reading sync.Mutex
 	told    string
+	// again is the next read after one that failed, and retries how many there were since the last good one. Nobody may write for hours, and what is shown is in doubt until then.
+	again   *time.Timer
+	retries int
+}
+
+// pauseAfter is how long a read that failed waits for the next one.
+func pauseAfter(retries int) time.Duration {
+	pauses := []time.Duration{10 * time.Second, 30 * time.Second, time.Minute, 5 * time.Minute}
+	return pauses[min(retries, len(pauses)-1)]
 }
 
 // NewKept shows it in service, which may be nil. It reads nothing before ReadFrom.
 func NewKept(service *organization.Service, log logging.Logger) *Kept {
-	return &Kept{service: service, data: nil, log: log, reading: sync.Mutex{}, told: ""}
+	return &Kept{service: service, data: nil, log: log, reading: sync.Mutex{}, told: "", again: nil, retries: 0}
 }
 
 // ReadFrom reads what is saved now. Changed is told of what is saved from here on.
@@ -253,18 +262,56 @@ func (k *Kept) Changed(change data.Changed) {
 	}
 }
 
+// retry has it read again after a read that failed. A write that comes in between does not put that off. The caller holds reading.
+func (k *Kept) retry(failed bool) {
+	if !failed {
+		if k.again != nil {
+			k.again.Stop()
+		}
+		k.again, k.retries = nil, 0
+		return
+	}
+	if k.again != nil {
+		return
+	}
+	var mine *time.Timer
+	mine = time.AfterFunc(pauseAfter(k.retries), func() {
+		k.reading.Lock()
+		defer k.reading.Unlock()
+		if k.again != mine {
+			return // A good read came first.
+		}
+		k.again = nil
+		k.retries++
+		k.readLocked()
+	})
+	k.again = mine
+}
+
 func (k *Kept) read(pluginID string) {
 	if k == nil || k.service == nil || pluginID != imports.Kubernetes {
 		return
 	}
 	k.reading.Lock()
 	defer k.reading.Unlock()
-	documents := map[string]imports.Document{}
+	k.readLocked()
+}
+
+func (k *Kept) readLocked() {
+	select {
+	case <-k.service.Closed():
+		return
+	default:
+	}
+	const pluginID = imports.Kubernetes
+	documents, failed := map[string]imports.Document{}, false
 	for _, key := range imports.KubernetesKeys() {
 		if stored, err := k.data.GetSnapshot(pluginID, key); err != nil || stored.Revision != "" {
 			documents[key] = imports.Document{Value: stored.Value, Unreadable: err != nil}
+			failed = failed || err != nil
 		}
 	}
+	k.retry(failed)
 	rows, report := imports.Read(documents)
 	k.service.Lay(pluginID, rows, report)
 	if said := fmt.Sprintf("%+v", report); said != k.told {
