@@ -462,6 +462,7 @@ export function SourceView({ page, source, actions, takes = true, keeps = false 
                 provider={keeper.target}
                 datasource={datasource.id}
                 connections={page.connections}
+                names={page.state.names}
                 busy={page.busy}
                 actions={actions}
               />

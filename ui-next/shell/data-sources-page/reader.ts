@@ -51,6 +51,8 @@ export type Snapshot = {
   readonly health: readonly Health[];
   /** By the key of the connection that reads (`about`). */
   readonly routes: ReadonlyMap<string, Routes>;
+  /** Every saved binding, as the list was last read. Absent until it was. */
+  readonly bindings?: Saved['bindings'] | undefined;
 };
 
 export type Reader = {
@@ -63,6 +65,8 @@ export type Reader = {
   readonly load: (connections: readonly HostConnection[], quietly?: boolean) => Promise<void>;
   /** Reads one connection's list again. */
   readonly relist: (target: Target) => Promise<readonly Source[] | undefined>;
+  /** Reads again what is saved. */
+  readonly resave: () => Promise<void>;
   /** Reads again what is saved, and then, not waited for, the catalogue of one connection, or of every one. */
   readonly reroute: (about?: Target) => Promise<void>;
   /** Follows the health of the sources; answers what stops it. */
@@ -297,6 +301,9 @@ export function createReader(client: DatasourcesClient): Reader {
       saved = answer;
       unsaved = unread;
       compose();
+      if (unread === undefined) {
+        set({ bindings: answer.bindings });
+      }
     }
   };
 
@@ -474,6 +481,7 @@ export function createReader(client: DatasourcesClient): Reader {
       const kept = snapshot.kept.get(keyOf(target));
       return kept?.form === undefined ? undefined : list(kept, kept.form);
     },
+    resave,
     reroute: async (target) => {
       await resave();
       if (target === undefined) {

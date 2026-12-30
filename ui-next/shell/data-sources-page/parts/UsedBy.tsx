@@ -15,6 +15,7 @@ import { useState } from 'react';
 import type { HostConnection } from '../../connections/types';
 import { keyOf, nameOf, toldOf, typeOf } from '../model';
 import type { Routes, Snapshot } from '../reader';
+import { bindingKey, savedName, type PageState } from '../state';
 import type { Binding, Claim, Target } from '../types';
 import styles from './UsedBy.module.css';
 import { sharedWords } from '../words';
@@ -42,6 +43,8 @@ export type UsedByActions = {
     about: Target,
     values?: ReadonlyArray<{ readonly name: string; readonly value: string }>,
   ) => void;
+  /** Keeps a typed name, with what is `saved` now. */
+  readonly name: (about: Target, input: string, value: string, saved: string) => void;
   readonly unbind: (about: Target, binding: Binding) => void;
   /** Chooses where signals are read from, one after another; `source` null removes a choice. */
   readonly prefer: (about: Target, chosen: readonly Chosen[]) => void;
@@ -61,6 +64,8 @@ type Props = {
   readonly connections: readonly HostConnection[];
   readonly busy: boolean;
   readonly refused?: string | undefined;
+  /** What is typed and not saved, kept by the window. */
+  readonly names: PageState['names'];
   readonly actions: UsedByActions;
 };
 
@@ -245,12 +250,12 @@ export function UsedBy({
   connections,
   busy,
   refused,
+  names,
   actions,
 }: Props) {
   const [removing, setRemoving] = useState<
     { readonly about: HostConnection; readonly binding: Binding } | undefined
   >(undefined);
-  const [typed, setTyped] = useState<ReadonlyMap<string, string>>(() => new Map());
   const readers = readersOf(snapshot, connections, provider);
   const source = snapshot.kept
     .get(keyOf(provider))
@@ -350,18 +355,12 @@ export function UsedBy({
               ? []
               : [{ signal, claims, preference }];
           });
+          const typed = names.get(bindingKey(provider, datasource, target));
           const wanted = inputs.map((input) => ({
             name: input,
-            value:
-              typed.get(`${about.key}\n${input}`) ??
-              binding?.values.find((value) => value.name === input)?.value ??
-              '',
+            value: typed?.get(input)?.value ?? savedName(binding, input),
           }));
-          const changed = wanted.some(
-            (value) =>
-              value.value !==
-              (binding?.values.find((each) => each.name === value.name)?.value ?? ''),
-          );
+          const changed = wanted.some((each) => each.value !== savedName(binding, each.name));
           return (
             <div key={keyOf(target)} className={styles.row} role="group" aria-label={name}>
               <span className={styles.name}>
@@ -387,22 +386,33 @@ export function UsedBy({
                 ) : null}
               </span>
               <span className={styles.more}>
-                {inputs.map((input) => (
-                  <label key={input} className={styles.choice}>
-                    <Text
-                      variant="caption"
-                      tone="muted"
-                    >{`Name of this ${nameOf(input)} in the source`}</Text>
-                    <TextInput
-                      label={`Name of this ${nameOf(input)} in the source, for ${name}`}
-                      value={wanted.find((value) => value.name === input)?.value ?? ''}
-                      onValueChange={(value) => {
-                        setTyped((before) => new Map(before).set(`${about.key}\n${input}`, value));
-                      }}
-                      mono
-                    />
-                  </label>
-                ))}
+                {inputs.map((input) => {
+                  const saved = savedName(binding, input);
+                  const own = typed?.get(input);
+                  return (
+                    <label key={input} className={styles.choice}>
+                      <Text
+                        variant="caption"
+                        tone="muted"
+                      >{`Name of this ${nameOf(input)} in the source`}</Text>
+                      <TextInput
+                        label={`Name of this ${nameOf(input)} in the source, for ${name}`}
+                        value={own?.value ?? saved}
+                        onValueChange={(value) => {
+                          actions.name(target, input, value, saved);
+                        }}
+                        mono
+                      />
+                      {own === undefined || own.over === saved ? null : (
+                        <Text variant="caption" tone="muted">
+                          {saved === ''
+                            ? 'No name is saved now. Save values saves this one.'
+                            : `\u201c${nameOf(saved)}\u201d is saved now. Save values replaces it.`}
+                        </Text>
+                      )}
+                    </label>
+                  );
+                })}
                 {changed ? (
                   <Button
                     size="compact"
