@@ -24,56 +24,70 @@ type listings struct {
 }
 
 func listingsOf(frames []ingestFrame, typ string) listings {
-	var seen listings
-	open := make(map[graphhistory.Population]map[string]bool)
-	live := make(map[graphhistory.Population]map[string]bool)
+	history := listingRuns{open: make(map[graphhistory.Population]map[string]bool), live: make(map[graphhistory.Population]map[string]bool)}
 	for _, frame := range frames {
-		population := frame.population
-		if population.Type != typ {
-			continue
-		}
-		if live[population] == nil {
-			live[population] = make(map[string]bool)
-		}
-		switch frame.kind {
-		case "begin":
-			if open[population] != nil {
-				seen.overlapped++
-			}
-			seen.begun++
-			open[population] = make(map[string]bool)
-		case "part", "update":
-			// The history refuses a part and an end of a listing that a reset closed, so they open and close nothing.
-			if frame.kind == "part" && open[population] == nil {
-				continue
-			}
-			for _, upsert := range frame.upserts {
-				live[population][upsert.Name] = true
-				if open[population] != nil {
-					open[population][upsert.Name] = true
-				}
-			}
-		case "end":
-			if frame.complete && open[population] != nil {
-				seen.whole++
-				for name := range live[population] {
-					if !open[population][name] {
-						seen.gone++
-					}
-				}
-			}
-			delete(open, population)
-		case "reset":
-			delete(open, population)
+		if frame.population.Type == typ {
+			history.take(frame)
 		}
 	}
-	return seen
+	return history.seen
+}
+
+// listingRuns is what the history holds of the listings it is given: the names of the open one of each population, and the resources it holds as there.
+type listingRuns struct {
+	seen listings
+	open map[graphhistory.Population]map[string]bool
+	live map[graphhistory.Population]map[string]bool
+}
+
+func (h *listingRuns) take(frame ingestFrame) {
+	population := frame.population
+	named := h.open[population]
+	switch frame.kind {
+	case "begin":
+		if named != nil {
+			h.seen.overlapped++
+		}
+		h.seen.begun++
+		h.open[population] = make(map[string]bool)
+	case "part", "update":
+		// The history refuses a part and an end of a listing that a reset closed, so they open and close nothing.
+		if frame.kind == "part" && named == nil {
+			return
+		}
+		if h.live[population] == nil {
+			h.live[population] = make(map[string]bool)
+		}
+		for _, upsert := range frame.upserts {
+			h.live[population][upsert.Name] = true
+			if named != nil {
+				named[upsert.Name] = true
+			}
+		}
+	case "end":
+		if frame.complete && named != nil {
+			h.close(population, named)
+		}
+		delete(h.open, population)
+	case "reset":
+		delete(h.open, population)
+	}
+}
+
+// close counts what the end of a whole listing records as gone.
+func (h *listingRuns) close(population graphhistory.Population, named map[string]bool) {
+	h.seen.whole++
+	for name := range h.live[population] {
+		if !named[name] {
+			h.seen.gone++
+		}
+	}
 }
 
 // holdPart holds the next part of pods that a source gives the history, until release is called: that source's listing is open for as long.
-func holdPart(t *testing.T, rig *sharing) (release func()) {
+func holdPart(t *testing.T, rig *sharing) func() {
 	gate := make(chan struct{})
-	release = sync.OnceFunc(func() { close(gate) })
+	release := sync.OnceFunc(func() { close(gate) })
 	// A test that fails before it releases must not leave the bubble with a source that is held.
 	t.Cleanup(release)
 	var taken atomic.Bool
@@ -229,7 +243,7 @@ func TestTheCoverageIsNotResetUnderAListingThatIsBeingWritten(t *testing.T) {
 				release()
 				synctest.Wait()
 				assert.Len(t, rig.history.sink.of("reset", "pods"), test.resets)
-				assert.Equal(t, 2, len(rig.history.sink.of("end", "pods")))
+				assert.Len(t, rig.history.sink.of("end", "pods"), 2)
 				assert.Equal(t, 0, rig.listingsOfPods().gone)
 			})
 		})

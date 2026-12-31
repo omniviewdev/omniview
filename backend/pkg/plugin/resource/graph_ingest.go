@@ -592,7 +592,7 @@ type ingestListingTurn struct {
 // second has not named yet. Several connections to one cluster write the same populations, so one of them writes at a time and the others wait, outside the read of their
 // session. The wait ends by itself: a listing is written from what the session already holds whole, into calls of the history that return at once, so that no plugin, no
 // network and no file is waited for while the turn is held, and the turn is given up however the listing ends.
-func (g *GraphIngest) takeListingTurn(environment graphhistory.Environment, typ string) (done func(), busy <-chan struct{}) {
+func (g *GraphIngest) takeListingTurn(environment graphhistory.Environment, typ string) (func(), <-chan struct{}) {
 	key := ingestListingKey{environment: environment, typ: typ}
 	g.covering.Lock()
 	defer g.covering.Unlock()
