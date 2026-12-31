@@ -16,7 +16,7 @@ const LINES = 'textarea, [contenteditable]:not([contenteditable="false"])';
  */
 export function guardHeldKeys(win: Window): () => void {
   /** By the key itself: an input method gives it another name while it composes. */
-  const pressed = new Map<string, EventTarget>();
+  const pressed = new Map<string, EventTarget | undefined>();
   const down = (event: KeyboardEvent): void => {
     const { code, key, repeat } = event;
     // The field itself, also in a shadow tree of a plugin.

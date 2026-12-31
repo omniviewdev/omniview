@@ -1,6 +1,7 @@
+// @vitest-environment jsdom
 import { fireEvent } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { guardHeldKeys } from './heldKey';
+import { guardHeldKeys } from '../../../../../ui-next/shell/heldKey';
 
 // jsdom draws nothing: the editor asks a canvas for the scale of its pixels, and paints its minimap on one.
 const canvas = new Proxy(
@@ -20,9 +21,13 @@ const canvas = new Proxy(
 
 it('writes a line for every repeat of a held Enter in the code editor, and takes a letter for every one of Backspace', async () => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(canvas as never);
+  vi.stubGlobal('matchMedia', () => ({
+    matches: false,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
   Object.assign(performance, { mark: () => undefined, measure: () => undefined });
-  const { editor } =
-    await import('../../packages/kit/node_modules/monaco-editor/esm/vs/editor/editor.api.js');
+  const { editor } = await import('monaco-editor/esm/vs/editor/editor.api.js');
   const box = document.createElement('div');
   document.body.append(box);
   const made = editor.create(box, { value: 'one two', dimension: { width: 400, height: 200 } });
@@ -40,7 +45,7 @@ it('writes a line for every repeat of a held Enter in the code editor, and takes
   };
 
   made.setPosition({ lineNumber: 1, column: 8 });
-  expect(box).toContainElement(document.activeElement as HTMLElement);
+  expect(box.contains(document.activeElement)).toBe(true);
   hold('Backspace', 8);
   expect(made.getValue()).toBe('one ');
   hold('Enter', 13);
