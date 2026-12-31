@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"slices"
 	"strconv"
 	"sync/atomic"
@@ -29,6 +30,8 @@ type severalDeletes struct {
 	read, reply   chan struct{}
 	// stop is a person's Stop of the delete.
 	stop func()
+	// asked, where set, runs while the gate of a delete is asked.
+	asked func()
 }
 
 func deleteSeveral(t *testing.T, count int) (*severalDeletes, <-chan DeleteBatchResult) {
@@ -74,7 +77,12 @@ func deleteSeveral(t *testing.T, count int) (*severalDeletes, <-chan DeleteBatch
 						return resourcev2.ResourceReference{}, err
 					}
 					defer func() { host.Finish(child, &err) }()
-					if err = gate(child, func() error { return invocation.Recheck(child) }); err != nil {
+					if err = gate(child, func() error {
+						if d.asked != nil {
+							d.asked()
+						}
+						return invocation.Recheck(child)
+					}); err != nil {
 						return resourcev2.ResourceReference{}, err
 					}
 					d.sent <- request.Reference.Address.ID
@@ -541,6 +549,50 @@ func TestAnEndThatHoldsItsScopeWhileTheSecondSendIsAskedSendsNothing(t *testing.
 		require.ErrorContains(t, err, "Nothing was changed.")
 		require.EqualValues(t, 1, calls.Load())
 	})
+}
+
+// The same before anything was sent. The stop reaches the send through a goroutine of its own, which on one processor cannot run before the send looks.
+func TestAnEndSaidYesToWhileTheGateOfADeleteIsAskedSendsNothing(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	d, done := deleteSeveral(t, 1)
+	close(d.reply)
+	d.asked = func() {
+		d.hub.runs.holdScope(EndScope{PluginID: pipelineGuardPlugin, ConnectionID: d.input.Requests[0].Route.Connection})
+	}
+	close(d.read)
+	result := receiveConsentTest(t, done)
+	require.Empty(t, d.sent)
+	require.Equal(t, deleteSkipped, result.Outcomes[0].Status, "%+v", result.Outcomes[0].Error)
+}
+
+// An action of one and of several asks its gate before it is counted among what runs, or looks at whether its batch is stopped after: an end that has its
+// yes while the gate is asked for the first send keeps it back too.
+func TestAnEndThatHoldsItsScopeWhileTheFirstSendIsAskedSendsNothing(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		for _, members := range []int{1, 2} {
+			t.Run(fmt.Sprintf("of %d, stream %t", members, stream), func(t *testing.T) {
+				f, windows := newBulkTestFixture(t, members, stream, nil), newTestWindows(t)
+				f.approve()
+				calls := refusesAsItsCatalogMoves(f, func(*registryFixture) {}, nil, false)
+				f.hub.WriteGate().Use(&gateAt{at: 1, during: func() {
+					f.hub.runs.holdScope(EndScope{PluginID: pipelineGuardPlugin, ConnectionID: f.input.Requests[0].Route.Connection})
+				}})
+				switch {
+				case members > 1:
+					result := receiveConsentTest(t, f.start(windows.caller(1)))
+					require.NoError(t, result.err)
+					f.terminal(t, result.record)
+				case stream:
+					_, err := f.hub.StreamAction(windows.caller(1), pipelineGuardPlugin, f.input.Requests[0])
+					require.Error(t, err)
+				default:
+					_, err := f.hub.Action(windows.caller(1), pipelineGuardPlugin, f.input.Requests[0])
+					require.Error(t, err)
+				}
+				require.Zero(t, calls.Load())
+			})
+		}
+	}
 }
 
 // Where what was asked about is another by the time of the yes nothing is sent, and the record says why, not only how many were left.

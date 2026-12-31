@@ -1071,6 +1071,10 @@ func (g *nativeDeleteGate) commit(ctx context.Context, approval *batchApproval, 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	// A stop is told under the lock that is held here, and reaches ctx only through a goroutine of its own.
+	if approval.batch.stopped.Load() {
+		return context.Canceled
+	}
 	// The last thing before the send: what stood before it may have answered late.
 	if g.late = g.late || stillYes(g.yes, g.now()) != nil; g.late {
 		g.refused = true
