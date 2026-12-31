@@ -445,12 +445,34 @@ func loginRefusal() *apperror.AppError {
 // and why the host holds a connection. Pages start by themselves what they find stopped. It is told before the list is written anew.
 func (l *connectionLife) keepRefusedLogins(pluginID string) {
 	for _, connection := range l.connectionBook.getConnections(pluginID) {
-		refusal := l.refusedOnce(pluginID, connection.ID)
-		if refusal == nil && l.connectionHeld(pluginID, connection.ID) {
-			refusal = l.connectionBook.lastStartFailure(pluginID, connection.ID)
-		}
-		l.connectionBook.setRefusal(pluginID, connection, refusal)
+		l.connectionBook.setRefusal(pluginID, connection, l.refusalToKeep(pluginID, connection.ID))
 	}
+}
+
+// refusalToKeep is why only a person may start a listed connection: its login is refused, or the host holds it. Nil: it is not so.
+func (l *connectionLife) refusalToKeep(pluginID, connectionID string) *apperror.AppError {
+	refusal := l.refusedOnce(pluginID, connectionID)
+	if refusal == nil && l.connectionHeld(pluginID, connectionID) {
+		refusal = l.connectionBook.lastStartFailure(pluginID, connectionID)
+	}
+	return refusal
+}
+
+// refusedBefore is why only a person may start a connection, and what the checks know where they found it. checks is nil where a start did.
+type refusedBefore struct {
+	failure *apperror.AppError
+	checks  *healthEntry
+}
+
+// refusedOf is what is known of those of the connections that only a person may start.
+func (l *connectionLife) refusedOf(pluginID string, connectionIDs []string) map[string]refusedBefore {
+	refused := make(map[string]refusedBefore)
+	for _, id := range connectionIDs {
+		if failure := l.refusalToKeep(pluginID, id); failure != nil {
+			refused[id] = refusedBefore{failure: failure, checks: l.connectionBook.healthRefused(pluginID, id)}
+		}
+	}
+	return refused
 }
 
 // keepOpenLogin keeps that a login was open when its plugin ended, as of a start that gave up during one: only a person starts the connection

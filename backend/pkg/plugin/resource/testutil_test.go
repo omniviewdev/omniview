@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -133,6 +134,9 @@ func (e *recordingEmitter) Reset() {
 
 // mockProvider exposes canonical operations through test closures.
 type mockProvider struct {
+	// hidesPrivate has ListConnections answer as a plugin's process does, which keeps the private data of its connections to itself.
+	hidesPrivate bool
+
 	// catalogMu guards CatalogFunc once the provider is serving: a test swaps it through setCatalog while the controller's goroutines read it through currentCatalog. A test that builds the
 	// provider sets the field in its literal, which nothing reads yet.
 	catalogMu                  sync.RWMutex
@@ -393,7 +397,14 @@ func (m *mockProvider) ListConnections(ctx context.Context) ([]types.Connection,
 	if err != nil {
 		return nil, err
 	}
-	return m.effectiveConnections(connections), nil
+	effective := m.effectiveConnections(connections)
+	if m.hidesPrivate {
+		effective = slices.Clone(effective)
+		for i := range effective {
+			effective[i].SetSensitiveData(nil)
+		}
+	}
+	return effective, nil
 }
 
 func (m *mockProvider) NativeConnections(ctx context.Context) ([]types.Connection, error) {
