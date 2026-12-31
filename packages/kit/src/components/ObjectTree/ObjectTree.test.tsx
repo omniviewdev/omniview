@@ -97,7 +97,7 @@ afterEach(() => {
 describe('ObjectTree structure', () => {
   // WebKit reads a tree as an outline only where nothing but rows, groups and "presentation" stands in it; it does not count "none", its synonym. Else VoiceOver says no level and not whether a row is open.
   it('holds nothing between itself and its rows that takes the outline from VoiceOver', () => {
-    render(<ObjectTree label="Object" value={VALUE} />);
+    render(<ObjectTree onCopy={() => undefined} label="Object" value={VALUE} />);
     const between = [...screen.getByRole('tree').querySelectorAll('*')].filter(
       (element) =>
         element.querySelector('[role="treeitem"]') !== null &&
