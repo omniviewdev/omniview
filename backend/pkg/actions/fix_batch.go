@@ -402,17 +402,12 @@ func (h *Hub) askAndFix(
 		}
 		return outcome, err
 	}
-	window, stop := context.WithCancelCause(window)
-	defer stop(nil)
-	approval.batch.stopGently(func() { stop(errPlanStopped) })
-	writeCtx, cancel := context.WithCancel(writeCtx)
-	defer cancel()
-	// The yes was to all of them: only a stop ends them, and not the end of the call that asked.
-	defer context.AfterFunc(window, func() {
-		if pressStopped(window) {
-			cancel()
-		}
-	})()
+	// The yes was to all of them: only a stop ends them, and not the end of the call that asked. A stop ends the check
+	// under way and the rest at once. What is sent is answered, as a bulk action's is, until the batch is cut.
+	over, stopFollowing := context.WithCancel(writeCtx)
+	defer stopFollowing()
+	approval.batch.stopGently(stopFollowing)
+	writeCtx = context.WithValue(writeCtx, batchOverKey{}, over)
 	outcome.Message, outcome.Done = h.writeFixes(writeCtx, window, plugin, now, beside.Record, approval, parent, children)
 	return outcome, nil
 }
@@ -490,8 +485,11 @@ func (h *Hub) writeFixes(
 	reasons := batchReasons{total: len(children), names: nil, order: nil}
 	// ended is why the run ends before the rest, empty while it goes on.
 	ended := ""
+	// The batch holds every stop, also one that came when the window was gone. It hears of a press stop a moment after
+	// the press's call does.
+	stopped := func() bool { return approval.batch.stopped.Load() || pressStopped(window) }
 	for i, child := range children {
-		if i >= len(pass.targets) || ended != "" || pressStopped(window) || ctx.Err() != nil || h.consentLifetime.Err() != nil {
+		if i >= len(pass.targets) || ended != "" || stopped() || ctx.Err() != nil || h.consentLifetime.Err() != nil {
 			markBatchSkipped(child)
 			tally.skipped++
 			continue
@@ -500,11 +498,13 @@ func (h *Hub) writeFixes(
 		planProgress(ctx, i+1, len(children))
 		target.member.Began(child.Current().ID)
 		member := fixContext(ctx, &target.member.Run)
+		// Nothing is sent yet, so the checks end with a stop.
+		checking := fixContext(batchOver(ctx), &target.member.Run)
 		var snapshot ActionSnapshot
 		sent := false
-		err := h.runHook(member, target.request.Action, target.member.Run.Fence)
+		err := h.runHook(checking, target.request.Action, target.member.Run.Fence)
 		if final := target.member.Run.Final; err == nil && final != nil {
-			err = h.runHook(member, target.request.Action, final)
+			err = h.runHook(checking, target.request.Action, final)
 		}
 		if errors.Is(err, ErrFixUnread) {
 			markBatchSkipped(child)
@@ -535,7 +535,7 @@ func (h *Hub) writeFixes(
 			ended = replaced
 		}
 	}
-	tally.own = tally.own || pressStopped(window)
+	tally.own = tally.own || stopped()
 	tally.leave(left)
 	tally.said = append(leftWords(left, name), said...)
 	if why := untried(&tally, ended, parent); why != "" {
