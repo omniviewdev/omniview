@@ -16,7 +16,9 @@ const LINES = 'textarea, [contenteditable]:not([contenteditable="false"])';
  */
 export function guardHeldKeys(win: Window): () => void {
   /** By the key itself: an input method gives it another name while it composes. */
-  const pressed = new Map<string, EventTarget>();
+  const pressed = new Map<string, EventTarget | undefined>();
+  /** Went down with Command or Control, which sends what was written: they may be let go before it. */
+  const sent = new Set<string>();
   const down = (event: KeyboardEvent): void => {
     const { code, key, repeat } = event;
     // The field itself, also in a shadow tree of a plugin.
@@ -24,6 +26,11 @@ export function guardHeldKeys(win: Window): () => void {
     const isLines = target instanceof Element && target.matches(LINES);
     if (!repeat) {
       pressed.set(code, target);
+      if (event.metaKey || event.ctrlKey) {
+        sent.add(code);
+      } else {
+        sent.delete(code);
+      }
     }
 
     if (event.keyCode === 229) {
@@ -33,7 +40,8 @@ export function guardHeldKeys(win: Window): () => void {
     } else if (
       repeat &&
       ACTS.has(key) &&
-      (pressed.get(code) !== target || (key === 'Enter' && !isLines))
+      (pressed.get(code) !== target ||
+        (key === 'Enter' && (!isLines || event.metaKey || event.ctrlKey || sent.has(code))))
     ) {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -42,11 +50,13 @@ export function guardHeldKeys(win: Window): () => void {
 
   const up = ({ code }: KeyboardEvent): void => {
     pressed.delete(code);
+    sent.delete(code);
   };
 
   const leave = (event: FocusEvent): void => {
     if (event.target === win) {
       pressed.clear();
+      sent.clear();
     }
   };
 
