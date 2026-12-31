@@ -33,6 +33,7 @@ import type {
   StatusCell,
   TagsCell,
 } from './cell';
+import { SHOWN_TAGS, tagLabel } from './tags';
 import styles from './CellView.module.css';
 
 export type CellViewProps = {
@@ -42,8 +43,6 @@ export type CellViewProps = {
 
 /** A text longer than this many UTF-16 units is cut in the middle, so that its end stays whole; a shorter one is cut at its end, if at all. */
 const LONG_TEXT = 64;
-/** The tags a cell draws. The row measures each of them before it paints, so the cost of a column is bounded here, not by what a plugin sends. */
-const SHOWN_TAGS = 8;
 const MARKS = {
   all: { icon: 'check', word: 'All' },
   some: { icon: 'circle-dashed-check', word: 'Some' },
@@ -173,9 +172,6 @@ function ratioOf(cell: RatioCell): ReactElement {
 }
 
 /** What a tag says: its words, and its value after them. The chip, its item's label and the names behind the `+N` say it alike. */
-const tagLabel = (tag: CellTag): string =>
-  tag.value === undefined ? tag.text : `${tag.text}: ${tag.value}`;
-
 function tagItem(tag: CellTag, index: number): ChipRowItem {
   const label = tagLabel(tag);
   const chip = (

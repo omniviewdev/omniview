@@ -75,7 +75,10 @@
     font-family: var(--ov-font-ui);
     font-size: var(--ov-fs-13);
     line-height: var(--ov-lh-16);
-    resize: vertical;
+    /* As the kit's text area: no grip, it grows with its text. */
+    inline-size: 100%;
+    resize: none;
+    field-sizing: content;
   }
 
   .listEntry > [data-mono] {
