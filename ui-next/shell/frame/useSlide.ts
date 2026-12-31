@@ -30,6 +30,41 @@ export function drawnBy(element: Element): { readonly by: number; readonly scale
   return { by: m41, scale: m11 };
 }
 
+/** Whatever a thing goes with on its way: itself, and what it stands in, up to the window. */
+function* carriersOf(element: Element): Generator<Element> {
+  for (
+    let one: Element | null = element;
+    one !== null && !one.matches('[data-shell-part="window"]');
+    one = one.parentElement
+  ) {
+    yield one;
+  }
+}
+
+/** Where a thing has its place in the row, whether it is on its way there or not. */
+export function placeOf(element: Element): DOMRect {
+  const { x, y, width, height } = element.getBoundingClientRect();
+  let by = 0;
+  for (const one of carriersOf(element)) {
+    if (slides(one)) {
+      by += drawnBy(one).by;
+    }
+  }
+
+  return new DOMRect(x - by, y, width, height);
+}
+
+/** A thing that is taken in hand goes nowhere by itself. */
+export function endSlide(element: Element): void {
+  for (const one of carriersOf(element)) {
+    for (const animation of typeof one.getAnimations === 'function' ? one.getAnimations() : []) {
+      if (animation.id === 'slide') {
+        animation.cancel();
+      }
+    }
+  }
+}
+
 /** Whether a thing is on its way. */
 export function slides(element: Element): boolean {
   return (

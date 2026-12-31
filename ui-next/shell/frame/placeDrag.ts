@@ -9,6 +9,7 @@ import {
   yielding,
   type Span,
 } from '../stripDrag';
+import { placeOf } from './useSlide';
 import type { PlaceDrop } from './types';
 
 /** A tray in which the place that is dragged can stand elsewhere: its chips, and where they stood when the drag began. */
@@ -96,7 +97,7 @@ export function bindPlaceDrag(
             : {
                 tray,
                 chips,
-                spans: chips.map((chip) => spanOf(chip.getBoundingClientRect(), rtl)),
+                spans: chips.map((chip) => spanOf(placeOf(chip), rtl)),
                 from: chips.indexOf(face),
               },
         drop: undefined,
@@ -161,7 +162,7 @@ export function bindPlaceDrag(
       const chips = chipsOf(tray);
       const slot = dropSlot(
         x,
-        chips.map((chip) => chip.getBoundingClientRect()),
+        chips.map(placeOf),
         chips.length,
         0,
         rtl,

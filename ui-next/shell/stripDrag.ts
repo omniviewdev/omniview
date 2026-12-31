@@ -1,5 +1,5 @@
 import { platformOf } from './core/chords';
-import { motionOf, shortOf } from './frame/useSlide';
+import { endSlide, motionOf, placeOf, shortOf } from './frame/useSlide';
 import type { DragOut, TabPlace, TabReceiver } from './core/tabs';
 import styles from './stripDrag.module.css';
 
@@ -158,7 +158,7 @@ function slotAt(
   const faces = [...scroller.children];
   const slot = dropSlot(
     within(x),
-    faces.map((one) => one.getBoundingClientRect()),
+    faces.map(placeOf),
     faces.length,
     faces.filter((one) => one.hasAttribute('data-pinned')).length,
     rtl,
@@ -380,7 +380,7 @@ export function bindDrag<D>(root: HTMLElement, kind: DragKind<D>): () => void {
     }
 
     // Home, from where it was let go.
-    const { left, top } = face.getBoundingClientRect();
+    const { left, top } = placeOf(face);
     picture
       .animate([{}, { translate: `${String(left)}px ${String(top)}px` }], {
         ...motionOf(face),
@@ -406,13 +406,19 @@ export function bindDrag<D>(root: HTMLElement, kind: DragKind<D>): () => void {
   function begin(pressed: Press): Running {
     const { face, home } = pressed;
     const box = face.getBoundingClientRect();
+    // The row can be on its way still: this one goes with the pointer from where it is drawn, and the others go on to their places.
+    endSlide(face);
     // From here on it stands in its place in the row, wherever it was held in sight.
     home.setAttribute('data-tab-dragging', '');
     const staged = stage(home);
     const hand: Hand = {
       ...staged,
       box,
-      grip: { x: pressed.x0 - box.left, y: pressed.y0 - box.top },
+      // It may have slid from under the pointer since the press.
+      grip: {
+        x: Math.min(Math.max(pressed.x0 - box.left, 0), box.width),
+        y: pressed.y0 - box.top,
+      },
       ride: (by) => {
         dragged.picture?.setAttribute('hidden', '');
         face.removeAttribute('data-away');
@@ -583,7 +589,7 @@ export function bindStripDrag(
       const faces = [...scroller.children].filter((one) => one instanceof HTMLElement);
       const { scrollLeft } = scroller;
       const spans = faces.map((one) => {
-        const { left, right } = one.getBoundingClientRect();
+        const { left, right } = placeOf(one);
         return spanOf({ left: left + scrollLeft, right: right + scrollLeft }, rtl);
       });
       const from = faces.indexOf(face);
