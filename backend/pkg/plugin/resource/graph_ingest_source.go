@@ -854,14 +854,17 @@ func (l *ingestListing) end(whole bool) error {
 	return nil
 }
 
-// abandon ends every unit that end did not: as a listing that is not whole, which closes nothing. A listing that failed is not left open in the history past the turn it was
-// written in, for the changes of the next source to be counted as named by it.
+// abandon ends what end did not of the units that another source observes, as a listing that is not whole, which closes nothing: no reset follows for those, which would end it.
+// The others are reset by the source that failed (see [ingestSource.resetUnits]).
 func (l *ingestListing) abandon() {
 	s := l.source
 	if !s.typ.recorded() {
 		return
 	}
 	for _, unit := range slices.Sorted(maps.Keys(l.begun)) {
+		if !s.conn.ingest.observedBesides(s.population(unit), s) {
+			continue
+		}
 		if err := s.conn.ingest.sink.EndSnapshot(s.population(unit), false); err != nil && !errors.Is(err, graphhistory.ErrRelist) {
 			s.conn.ingest.log.Warnw(s.ctx, "graph history could not end a listing", "errorClass", telemetryutil.ErrorClass(err))
 		}

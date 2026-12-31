@@ -642,6 +642,18 @@ func (g *GraphIngest) dropCoverage(population graphhistory.Population, source *i
 	delete(g.observers[population], source)
 }
 
+// observedBesides says that a source other than this one observes the population.
+func (g *GraphIngest) observedBesides(population graphhistory.Population, source *ingestSource) bool {
+	g.covering.Lock()
+	defer g.covering.Unlock()
+	for other := range g.observers[population] {
+		if other != source {
+			return true
+		}
+	}
+	return false
+}
+
 // leaveCoverage says that a source stops observing the population, and resets it in the history when no other source observes it: at once, or after the listing of its type
 // that is being written. The lock is held over the reset, so that a source that begins to observe does so before the history is told, and lets go of nothing, or after.
 func (g *GraphIngest) leaveCoverage(population graphhistory.Population, source *ingestSource, reason graphhistory.ResetReason) {

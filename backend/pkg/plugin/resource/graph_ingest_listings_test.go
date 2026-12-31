@@ -193,7 +193,9 @@ func TestAConnectionThatLeavesInItsListingGivesItsTurnToTheNext(t *testing.T) {
 		synctest.Wait()
 
 		ended(t, leaving)
-		assert.Equal(t, listings{begun: 2, whole: 1, overlapped: 0, gone: 0}, rig.listingsOfPods())
+		// The listing that was left is never ended: the next begins over it, which takes its run from it, and nothing is closed by it.
+		assert.Equal(t, listings{begun: 2, whole: 1, overlapped: 1, gone: 0}, rig.listingsOfPods())
+		assert.Len(t, rig.history.sink.of("end", "pods"), 1, "the one that left ends nothing")
 		assert.True(t, rig.sourceOf(t, "conn-2", "pods").following())
 	})
 }
