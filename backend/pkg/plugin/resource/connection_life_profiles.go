@@ -795,6 +795,8 @@ func (l *connectionLife) changeConnectionProfile(ctx context.Context, pluginID, 
 	}
 	routes, retire := profileConnectionChanges(current, native, claims.resolve(next).state)
 	held := slices.Clone(l.connectionBook.getConnections(pluginID))
+	// The change takes them out of the list, which forgets why.
+	refused, removals := l.refusedOf(pluginID, retire), l.comebacks.removalsOf(pluginID)
 	release, err := l.beginConfigurationChanges(ctx, pluginID, generation, routes, retire)
 	if err != nil {
 		return ConnectionProfileResult{}, err
@@ -804,10 +806,21 @@ func (l *connectionLife) changeConnectionProfile(ctx context.Context, pluginID, 
 	}
 	effective, err := applyDesiredConnections(ctx, source, root, claims, previous, next)
 	if err != nil {
+		// Whatever became of the change: nobody signed in, and the plugin may list the connection now or later.
+		l.comebacks.unlessRemoved(pluginID, removals, func() {
+			for _, connection := range held {
+				if was, isRefused := refused[connection.ID]; isRefused {
+					l.connectionBook.setRefusal(pluginID, connection, was.failure)
+				}
+			}
+		})
 		// The plugin has the configuration it had, so the host lists what it listed. A caller that gave up while the plugin
 		// did not answer heard nothing: what the change retired is put back too.
 		if resourcev2.ErrorCode(err) == applyConflictCode || ctx.Err() != nil {
 			l.settleFailedList(pluginID, generation, true, held, current)
+			for id, was := range refused {
+				l.connectionBook.healthPutBack(pluginID, id, was.checks)
+			}
 			defer l.connectionBook.emitConnectionSync(pluginID)
 		}
 		if effective != nil && resourcev2.ErrorCode(err) == "RESET_REQUIRED" {
@@ -834,6 +847,10 @@ func (l *connectionLife) changeConnectionProfile(ctx context.Context, pluginID, 
 	}
 	committed = true
 	lastKnown.forget(id)
+	if slices.Contains(retire, id) {
+		// What was refused is what it connected with before. The list does not show a new token: a plugin keeps private data to itself.
+		l.connectionBook.forgetRefusal(pluginID, id)
+	}
 	if operation == "remove" {
 		// The removal is recorded for the connection's name and look now, whatever becomes of the publication and of the credential cleanup below.
 		// A rename of the connection once it is back does the removal first and keeps its own name; one that looked at the list before
