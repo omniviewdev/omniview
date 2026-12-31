@@ -122,12 +122,12 @@ func targetOf(target resourcev2.ReadTarget, dimension string, values []string) r
 }
 
 // askSource asks the plugin for the first rows of a list, with the authority of ctx: of each value of its scope where it names several, and of those alone that part names, where it is not nil.
-func (c *controller) askSource(ctx context.Context, pluginID string, target resourcev2.ReadTarget, part resourcev2.QueryScope) (sourceAnswer, error) {
+func (sc *sourceCoordinator) askSource(ctx context.Context, pluginID string, target resourcev2.ReadTarget, part resourcev2.QueryScope) (sourceAnswer, error) {
 	ctx, cancel := context.WithTimeout(ctx, sourceAskWhole)
 	defer cancel()
 	var none sourceAnswer
-	asked := c.sources.now()
-	admission, catalog, err := c.routeCatalog(ctx, pluginID, target.Route)
+	asked := sc.now()
+	admission, catalog, err := sc.ctrl.routeCatalog(ctx, pluginID, target.Route)
 	if err != nil {
 		return none, err
 	}
@@ -138,7 +138,7 @@ func (c *controller) askSource(ctx context.Context, pluginID string, target reso
 	}
 	// The names of a list are asked for together, as each may be a right of its own.
 	request.PageSize = min(max(request.PageSize, uint32(len(namedIDs(target.Scope, &descriptor)))), resourcev2.MaxPageRecords) //nolint:gosec // A scope is bounded.
-	provider, _, opctx, cleanup, err := c.operationGenerationExpected(ctx, pluginID, target.Route, &admission.catalogAdmission)
+	provider, _, opctx, cleanup, err := sc.ctrl.operationGenerationExpected(ctx, pluginID, target.Route, &admission.catalogAdmission)
 	if err != nil {
 		return none, err
 	}
@@ -268,7 +268,7 @@ func (s *sourceSession) askNow(ctx context.Context, target resourcev2.ReadTarget
 	if v != nil && v.part != nil {
 		part = v.part.scope
 	}
-	answer, err := s.coordinator.ctrl.askSource(ctx, s.pluginID, target, part)
+	answer, err := s.coordinator.askSource(ctx, s.pluginID, target, part)
 	if !s.lockAdmitted(true, false) {
 		return false, nil
 	}
@@ -326,12 +326,18 @@ func (s *sourceSession) confirmLocked(v *sourceView, whole bool) {
 	}
 }
 
-// askDueLocked says that the source is to be asked for a reader: it is followed, or refused the session, all or a part. Any other session is read again in any case.
+// askDueLocked says that the source is to be asked for a reader: the session has rows that it follows or reads again, or was refused, all or a part. One that has none, or that failed another way, is
+// read again in any case. While it reads again, a press is asked too: the read began before it, and the plugin may serve it from a watch that knows nothing of the right.
 func (s *sourceSession) askDueLocked() bool {
-	if s.closed || s.mode != resourcev2.SourceModeSnapshotAndUpdates || s.object != nil {
+	switch {
+	case s.closed || s.mode != resourcev2.SourceModeSnapshotAndUpdates || s.object != nil:
 		return false
+	case len(s.refusals) > 0:
+		return true
+	case s.status.State == sourceStateFailed:
+		return isDenialCode(s.readFailureCode)
 	}
-	return s.status.State == sourceStateFollowing || len(s.refusals) > 0 || s.status.State == sourceStateFailed && isDenialCode(s.readFailureCode)
+	return s.hasSnapshot
 }
 
 // answerReaderLocked is takeAnswerLocked with the mark of the view v counted first where the session is refused: what is told of it carries the mark.
@@ -519,7 +525,7 @@ func (s *sourceSession) divide(ctx context.Context, target resourcev2.ReadTarget
 	}
 	defer s.asking.Unlock()
 	// Of all that the list names, so that the answer is one to each refusal that stands.
-	answer, err := s.coordinator.ctrl.askSource(ctx, s.pluginID, target, nil)
+	answer, err := s.coordinator.askSource(ctx, s.pluginID, target, nil)
 	if !s.lockAdmitted(true, false) {
 		return
 	}

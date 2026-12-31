@@ -488,3 +488,29 @@ func TestEachReaderOfAPartIsDatedByTheAnswerItShares(t *testing.T) {
 		}
 	})
 }
+
+// A refresh has the source read again. A person who presses while that read is under way is not answered from it: the plugin may serve it from a watch that knows nothing of the right.
+func TestAPressIsAskedWhileTheRowsAreReadAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig, source := newAskedRig(t)
+		_, ctx := rig.window(t)
+		_, other := rig.window(t)
+		view, second := rig.openTeams(ctx, t, teamScope("blue")), rig.openTeams(other, t, teamScope("blue"))
+		answerTeams(rig.reads()[0], "blue")
+		synctest.Wait()
+		require.NoError(t, rig.ctrl.ViewArm().Refresh(ctx, view.ViewID))
+		reading := rig.reads()
+		require.Len(t, reading, 1)
+		source.take()
+
+		source.say(map[string]error{"blue": forbidden()})
+		require.NoError(t, rig.ctrl.ViewArm().Refresh(other, second.ViewID))
+		require.Equal(t, []string{"blue"}, source.take())
+		answerTeams(reading[0], "blue")
+		synctest.Wait()
+		for _, page := range []viewdata.Opened{view, second} {
+			require.Equal(t, viewdata.PhaseDenied, rig.phase(t, page))
+			require.Empty(t, rig.rows(t, page))
+		}
+	})
+}
