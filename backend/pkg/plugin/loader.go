@@ -1033,7 +1033,7 @@ func (pm *pluginManager) besideRecovery(id string) func(error) {
 	waits := pm.healthChecker.waiting(id)
 	if waits == nil {
 		// Nothing to go on with: a reload that is not refused gives new tries.
-		ended := pm.holds(id) && pm.guardArchiveRecovery(id) == nil && pm.healthChecker.CancelRecovery(id)
+		ended := pm.holds(id) && pm.guardUninstallRecovery(id) == nil && pm.guardArchiveRecovery(id) == nil && pm.healthChecker.CancelRecovery(id)
 		return func(err error) {
 			if err != nil && ended {
 				pm.recoveryAbandoned(id, "the reload that took the recovery's place failed")
@@ -1090,6 +1090,10 @@ func (pm *pluginManager) tracedReload(
 }
 
 func (pm *pluginManager) reloadPluginLocked(id string) (plugintypes.PluginInfo, error) {
+	// Only the uninstall can go on with a plugin whose uninstall is not finished: it stays as it is, listed, so that it can be uninstalled again.
+	if err := pm.guardUninstallRecovery(id); err != nil {
+		return plugintypes.PluginInfo{}, err
+	}
 	if err := pm.guardArchiveRecovery(id); err != nil {
 		return plugintypes.PluginInfo{}, err
 	}
@@ -1128,22 +1132,31 @@ func (pm *pluginManager) reloadPluginLocked(id string) (plugintypes.PluginInfo, 
 	// The plugin is stopped and about to start again: the window is told it is gone before it is told it runs again (EventStateChange to Running, from the load below), so what it reads last is true.
 	emitUnloaded(pm.emitter, id, UnloadReloaded)
 	info, err := pm.loadPluginLocked(id, opts)
-	if err != nil && pm.dropUnreplaced(id, stopped) {
+	if err != nil && pm.settleUnreplaced(id, stopped, err) {
 		// The load was refused before it began (a recovery that is pending, a source the workspace does not select): it stored no failed record, and the window was just told the plugin starts again, so it is told that it will not.
 		emitLoadFailed(pm.emitter, id, err)
 	}
 	return info, err
 }
 
-// dropUnreplaced drops the entry that a reload left for its load to replace, where the load was refused and did not. A built-in's entry is its own.
-func (pm *pluginManager) dropUnreplaced(id string, stopped *plugintypes.PluginRecord) bool {
+// settleUnreplaced settles the entry that a reload left for its load to replace, where the load was refused and did not, and says whether it did.
+// The entry is dropped. Where an uninstall began meanwhile (it writes its marker without the lifecycle lock) it stays, failed: only a plugin that
+// is listed can be uninstalled again. A built-in's entry is its own. The caller holds the plugin's lifecycle lock.
+func (pm *pluginManager) settleUnreplaced(id string, stopped *plugintypes.PluginRecord, cause error) bool {
+	uninstalling := pm.guardUninstallRecovery(id) != nil
 	pm.recordsMu.Lock()
-	defer pm.recordsMu.Unlock()
 	record := pm.records[id]
 	if record != nil && (record != stopped || record.Origin == builtinPluginOrigin) {
+		pm.recordsMu.Unlock()
 		return false
 	}
-	delete(pm.records, id)
+	if record == nil || !uninstalling {
+		delete(pm.records, id)
+		pm.recordsMu.Unlock()
+		return true
+	}
+	pm.recordsMu.Unlock()
+	pm.storeFailedRecord(id, record, cause)
 	return true
 }
 

@@ -271,10 +271,12 @@ func TestADevelopmentLinkWhoseLoadFailsTellsTheWindowOnceAndNotTwice(t *testing.
 }
 
 func TestAReloadThatTheHostRefusesBeforeTheLoadBeginsStillTellsTheWindow(t *testing.T) {
-	pm, recorder := loadedPlugin(t, "acme")
-	// A marker of an uninstall that did not finish, which the host cannot read: the load of the plugin is refused before it begins, and the reload has already stopped the plugin and told the window it starts again.
-	marker := pm.stateRoot.ResolvePath(uninstallRecoveryName("acme"))
-	require.NoError(t, os.WriteFile(marker, []byte("not a marker"), 0o600))
+	pm, _ := loadedPlugin(t, "acme")
+	// A marker that comes once the reload has stopped the plugin and told the window it starts again: the load is refused before it begins.
+	recorder := &reloadHook{whenReloaded: func() {
+		require.NoError(t, pm.stateRoot.WriteFile(archiveRecoveryName("acme"), []byte("not a marker"), 0o600))
+	}}
+	pm.emitter = recorder
 
 	_, err := pm.ReloadPlugin("acme")
 	require.Error(t, err)
