@@ -31,6 +31,7 @@ import { worstOf } from './marks';
 import type { Place, PlaceMark, PlacesSource, PlaceUnit } from './types';
 import { useSlide } from './useSlide';
 import { useTextWidth, useWindowControls, useWindowWidth } from './useRoom';
+import { inPage } from '../tabs/pageFocus';
 
 // The metrics of the row, which the stylesheet draws and the fit counts with.
 const NARROW = 1100;
@@ -117,7 +118,14 @@ function usePress(act: () => void) {
         event.pointerType !== 'touch' &&
         !(event.ctrlKey && platformOf(navigator) === 'mac');
       if (pressed.current) {
+        (event.currentTarget as HTMLElement).focus({ preventScroll: true });
         act();
+      }
+    },
+    // The page that came with the press has the keyboard: what the browser does next would take it back.
+    onMouseDown: (event: MouseEvent) => {
+      if (pressed.current && inPage(document.activeElement)) {
+        event.preventDefault();
       }
     },
     onClick: (event: MouseEvent) => {
