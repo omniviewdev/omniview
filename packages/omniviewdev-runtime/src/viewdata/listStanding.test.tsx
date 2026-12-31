@@ -85,3 +85,36 @@ it.each([
   unmount();
   for (const one of leave) one();
 });
+
+it('takes no list with a constraint that was not chosen for the list of the page', () => {
+  const named = [...some('north'), { dimension: 'name', match: 'oneOf', values: ['one'] }];
+  const leave = [
+    standIn('p', 'c', 'pods', at(1), some('north')),
+    standIn('p', 'c', 'pods', at(9), named),
+  ];
+  const { result, unmount } = renderHook(() => useListStanding('p', 'c', 'pods', some('north')));
+  expect(result.current).toEqual({ refused: [], confirmedAt: minute(1) });
+  unmount();
+  for (const one of leave) one();
+});
+
+it('says that a part was refused also where the host names none of what the page shows', () => {
+  const { client } = view({
+    state: {},
+    status: { refused: { dimension: 'zone', values: ['a', 'b'], more: 3 } },
+  });
+  const leave = standIn('p', 'c', 'pods', client, some('a', 'b', 'c', 'd', 'e', 'f'));
+  const { result, unmount } = renderHook(() => useListStanding('p', 'c', 'pods', some('e', 'f')));
+  expect(result.current).toEqual({ refused: [{ dimension: 'zone', values: [], more: 3 }] });
+  unmount();
+  leave();
+});
+
+it('says of a list that is read once that a read serves those who ask soon after', () => {
+  const { client } = view({ state: { asOf: '2026-12-30T12:00:00Z' } });
+  const leave = standIn('p', 'c', 'pods', Object.assign(client, { mode: 'snapshot' }), all);
+  const { result, unmount } = renderHook(() => useListStanding('p', 'c', 'pods', all));
+  expect(result.current.readOnce).toBe(true);
+  unmount();
+  leave();
+});

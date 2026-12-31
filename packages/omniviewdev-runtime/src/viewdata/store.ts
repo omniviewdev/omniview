@@ -1538,13 +1538,15 @@ async function startView(
     },
   };
   openViews.add(client);
-  leaveStanding = standIn(
-    pluginID,
-    opened.target?.route?.connection ?? '',
-    resourceType,
-    client,
-    opened.target?.scope ?? undefined,
-  );
+  // A page of one object is no list, and says nothing of one.
+  if (given || (JSON.parse(asked.binding) as { source?: string }).source !== 'object')
+    leaveStanding = standIn(
+      pluginID,
+      opened.target?.route?.connection ?? '',
+      resourceType,
+      client,
+      opened.target?.scope ?? undefined,
+    );
   try {
     await initial.call('Sync', () => ViewData.Sync(opened.viewId));
   } catch (error) {

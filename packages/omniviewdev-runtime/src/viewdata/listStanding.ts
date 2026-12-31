@@ -17,6 +17,8 @@ export interface ListStanding {
   readonly refused: readonly RefusedValues[];
   /** When a source last confirmed the rows of one of the lists, in milliseconds. */
   readonly confirmedAt?: number;
+  /** A list among them is read once and not followed, and a read of it serves those who refresh it soon after. */
+  readonly readOnce?: boolean;
 }
 
 /**
@@ -97,12 +99,21 @@ function listen(key: string, listener: () => void): () => void {
 const valuesOf = (choice: ScopeChoice | undefined): readonly string[] | undefined =>
   choice?.match === 'oneOf' ? (choice.values ?? []) : undefined;
 
-/** Whether the list reads all that is chosen, and no more where `only` is set. */
+/** Whether the list reads all that is chosen, and no more where `only` is set: a dimension that is not chosen is one that the page shows whole. */
 function reads(
   scope: readonly ScopeChoice[],
   chosen: readonly ScopeChoice[],
   only: boolean,
 ): boolean {
+  if (
+    only &&
+    scope.some(
+      (held) =>
+        valuesOf(held) !== undefined &&
+        !chosen.some(({ dimension }) => dimension === held.dimension),
+    )
+  )
+    return false;
   return chosen.every((choice) => {
     const read = valuesOf(scope.find(({ dimension }) => dimension === choice.dimension));
     const wanted = valuesOf(choice);
@@ -127,19 +138,21 @@ function shown(held: Lists | undefined, chosen: readonly ScopeChoice[]): SourceV
 function standingOf(key: string, chosen: readonly ScopeChoice[]): string {
   const refused: RefusedValues[] = [];
   let confirmedAt: number | undefined;
+  let readOnce: true | undefined;
   for (const view of shown(lists.get(key), chosen)) {
     const { status, state } = view.getSnapshot();
     if (status?.refused) {
       const { dimension, values, more } = status.refused;
       const wanted = valuesOf(chosen.find((choice) => choice.dimension === dimension));
       const named = (values ?? []).filter((value) => wanted?.includes(value) ?? true);
-      if (named.length > 0) refused.push({ dimension, values: named, more: more ?? 0 });
+      if (named.length > 0 || more) refused.push({ dimension, values: named, more: more ?? 0 });
     }
+    if (view.mode === 'snapshot') readOnce = true;
     if (state.asOf !== undefined) confirmedAt = Math.max(confirmedAt ?? 0, Date.parse(state.asOf));
   }
   return refused.length === 0 && confirmedAt === undefined
     ? ''
-    : JSON.stringify({ refused, confirmedAt });
+    : JSON.stringify({ refused, confirmedAt, readOnce });
 }
 
 const EVERYTHING: readonly ScopeChoice[] = Object.freeze([]);

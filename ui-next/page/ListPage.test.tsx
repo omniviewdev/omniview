@@ -183,6 +183,36 @@ describe('ListPage: the composition', () => {
     },
   );
 
+  it('gives a refresh thirty seconds in all, also where the rows are read after the call, and goes on with it when its tab is shown again', async () => {
+    vi.useFakeTimers();
+    try {
+      const call = Promise.withResolvers<void>();
+      const shown = (mode: 'visible' | 'hidden') => (
+        <Activity mode={mode}>
+          {page({ refreshing: true, refresh: async () => call.promise })}
+        </Activity>
+      );
+      const { rerender } = render(shown('visible'));
+      // The button waits for a list that is read, so the press comes before.
+      rerender(<Activity mode="visible">{page({ refresh: async () => call.promise })}</Activity>);
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh Items' }));
+      rerender(shown('visible'));
+      await act(async () => vi.advanceTimersByTimeAsync(20_000));
+      await act(async () => {
+        call.resolve();
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      expect(screen.getAllByText('Refreshing…').length).toBeGreaterThan(0);
+      rerender(shown('hidden'));
+      rerender(shown('visible'));
+      expect(screen.getAllByText('Refreshing…').length).toBeGreaterThan(0);
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(screen.getByText('Refresh did not finish')).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('tells a page which row was clicked, for a page that shows it beside the list, and draws nothing of its own for it', () => {
     const activated = vi.fn();
     render(<ListPage definition={definition} source={source()} onRowActivate={activated} />);

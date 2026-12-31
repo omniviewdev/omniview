@@ -31,8 +31,8 @@ const (
 	sourceAskWhole = 25 * time.Second
 	// sourceAskParallel is how many values are asked for at once.
 	sourceAskParallel = 8
-	// maxRefusedTold is how many refused values a reader is told by name.
-	maxRefusedTold = 4
+	// maxRefusedTold is how many refused values a reader is told by name: it says those of its page, which may show a part of the list.
+	maxRefusedTold = 64
 )
 
 // errNotAsked is the failure of a value that was not asked for, because the source had already left another without an answer.
@@ -297,6 +297,7 @@ func (s *sourceSession) askNow(ctx context.Context, target resourcev2.ReadTarget
 		return true, unanswered
 	case answerDivides:
 		// What the readers are told before the read has begun answers nothing (refreshViewFor).
+		s.undated = !answer.dated
 		if err = s.refreshBoundLocked(ctx); err != nil {
 			return true, err
 		}
@@ -314,15 +315,12 @@ func (s *sourceSession) confirmLocked(v *sourceView, whole bool) {
 	if s.answer.unanswered(s.answer.values) != nil {
 		return
 	}
-	if whole {
-		s.undated = !s.answer.dated
-	}
 	switch following := s.status.State == sourceStateFollowing; {
 	case !s.answer.dated || !following:
 	case whole:
 		s.confirmed.Store(s.answer.asked.UnixNano())
 	case v != nil:
-		v.confirmed = s.answer.asked
+		v.confirmed.Store(s.answer.asked.UnixNano())
 	}
 }
 
@@ -403,7 +401,7 @@ func (s *sourceSession) forgetRefusalsLocked() {
 	s.refuseLocked("", nil)
 	s.undated = false
 	for _, v := range s.views {
-		v.confirmed = time.Time{}
+		v.confirmed.Store(0)
 	}
 }
 
@@ -573,10 +571,22 @@ func (v *sourceView) tellRefusedLocked(status *viewdata.HostSourceStatus) {
 	status.Coverage, status.HeldEnumeration = &coverage, coverage.Enumeration
 }
 
-// confirmedAtLocked is when the source last confirmed the rows that the reader has: with those of the session, or those of its own part by themselves.
-func (v *sourceView) confirmedAtLocked() time.Time {
-	if at := v.session.confirmedAt(); at.After(v.confirmed) {
-		return at
+// confirmedAt is when the source last confirmed the rows that the reader has: with those of the session, or those of its own part by themselves.
+func (v *sourceView) confirmedAt() time.Time {
+	at := v.session.confirmedAt()
+	if own := v.confirmed.Load(); own != 0 && own > at.UnixNano() {
+		return time.Unix(0, own).UTC()
 	}
-	return v.confirmed
+	return at
+}
+
+// toldWholeLocked says that the source told all that it has at the address: of the list, or of its part that was not refused.
+func (s *sourceSession) toldWholeLocked(address []resourcev2.ScopeEntry) bool {
+	if s.provenance.coverage.Enumeration == resourcev2.EnumerationExhausted {
+		return true
+	}
+	return s.narrowed && !slices.ContainsFunc(address, func(entry resourcev2.ScopeEntry) bool {
+		_, refused := s.refusals[entry.Value]
+		return refused && entry.Dimension == s.divided
+	})
 }

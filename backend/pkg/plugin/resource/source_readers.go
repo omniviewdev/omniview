@@ -684,13 +684,14 @@ func (s *sourceSession) refreshViewFor(ctx context.Context, v *sourceView, admit
 	}
 	// So is one that reads a part of a wider list that is followed: the source answered for the part (askForReader), and to read the whole again would have it wait for the others.
 	if s.recordedLocked() || v.part != nil && s.status.State == sourceStateFollowing {
-		s.undated = false // Nothing is read that it would date.
 		v.refreshes++
 		v.resetLocked("sourceReset", "Source refreshed.")
 		v.syncLocked("")
 		return v.refreshes, ctx.Err()
 	}
 	// The read tells the readers what the session holds before it begins (refreshLocked), which answers nothing: the mark is counted once it has begun.
+	// Where the source could not date its answer, the rows that come now are not newer for it.
+	s.undated = shared && len(s.answer.values) > 0 && !s.answer.dated
 	if err := s.refreshBoundLocked(ctx); err != nil {
 		return 0, err
 	}

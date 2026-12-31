@@ -142,7 +142,8 @@ export function useRefreshFeedback({
     const mine = asked.current;
     if (mine === undefined) {
       // An "Updated" that stood as the page was left is long past.
-      if (phase === 'updated' || phase === 'ended') {
+      // One whose rows are still read goes on.
+      if (phase === 'updated' || (phase === 'ended' && !reading)) {
         setPhase('idle');
       }
 
@@ -221,12 +222,12 @@ export function useRefreshFeedback({
       () => {
         setPhase(stale || reading ? 'failed' : 'idle');
       },
-      reading ? REFRESH_LIMIT_MS : LATE_MS,
+      reading ? Math.max(0, askedAt + REFRESH_LIMIT_MS - Date.now()) : LATE_MS,
     );
     return () => {
       clearTimeout(late);
     };
-  }, [phase, stale, reading]);
+  }, [phase, stale, reading, askedAt]);
   const operation: PageOperation | null = running
     ? {
         title: `Refresh ${title}`,

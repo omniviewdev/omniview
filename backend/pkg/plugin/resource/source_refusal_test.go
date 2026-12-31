@@ -524,3 +524,28 @@ func TestAPressIsAskedWhileTheRowsAreReadAgain(t *testing.T) {
 		})
 	}
 }
+
+// What the source says of its coverage reaches the reader of a part also where the whole list was in part before and after.
+func TestAPartHearsThatItsSourceLostSight(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		rig, source := newAskedRig(t)
+		_, ctx := rig.window(t)
+		view := rig.openTeams(ctx, t, teamScope("blue", "green"))
+		answerTeams(rig.reads()[0], "blue", "green")
+		synctest.Wait()
+		part := rig.openTeams(ctx, t, teamScope("blue"))
+		source.say(map[string]error{"green": forbidden()})
+		require.NoError(t, rig.ctrl.ViewArm().Refresh(ctx, view.ViewID))
+		open := rig.reads()[0]
+		answerTeams(open, "blue")
+		synctest.Wait()
+		for _, claimed := range []string{resourcev2.EnumerationPartial, resourcev2.EnumerationExhausted} {
+			coverage := *lastBindingEvent(t, rig, view).Status.Coverage
+			coverage.Enumeration = claimed
+			sourceSend(open.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Coverage: &coverage}})
+			synctest.Wait()
+			require.Equal(t, viewdata.CoveragePartial, lastBindingEvent(t, rig, view).State.Coverage)
+			require.Equal(t, claimed, rig.told(t, part).Coverage.Enumeration)
+		}
+	})
+}

@@ -79,7 +79,7 @@ type sourceSession struct {
 	// readAt is when the session last began to read its source again (refreshLocked), for the reads that a reader asks for: a re-read that began a short while ago serves a reader that
 	// asks now. The session's lock guards it.
 	readAt time.Time
-	// asking is held while the source is asked for a reader, asks counts the questions, answer is that to the last one, askFailed why it could not be put, and undated says that the answer named no revision of the source (source_ask.go). refusals
+	// asking is held while the source is asked for a reader, asks counts the questions, answer is that to the last one, askFailed why it could not be put, and undated says that the answer before the read under way named no revision of the source (source_ask.go). refusals
 	// are the values of the dimension divided that were refused: they are not read. narrowed says that the source told all of the others. The session's lock guards all after asks.
 	asking             authorityMutex
 	asks               atomic.Uint64
@@ -1267,7 +1267,7 @@ func (s *sourceSession) commitSnapshotLocked(frame sourceFrameContext, end *reso
 	c.pluginsMu.RUnlock()
 	s.visualSnapshotLocked(replaced, exhausted)
 	var removed []resourcev2.ResourceReference
-	if exhausted && len(s.refusals) == 0 {
+	if exhausted { // The rows of a refused value were let go before, and are not in held.
 		removed = s.removedByListing(held)
 	}
 	s.tellLeftOpenLocked(nil, removed)
@@ -1716,7 +1716,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		defer s.transientLedger.release(preparedBytes)
 		var upserts []sourceMember
 		var removes []resourcev2.ResourceReference
-		provenance := s.provenance
+		provenance, narrowed := s.provenance, s.narrowed
 		if claimed := frame.Changes.Coverage; claimed != nil {
 			if coverage := s.coverageOfLocked(*claimed); !provenance.matches(coverage) {
 				provenance, err = reserveSourceProvenance(&s.memberLedger, provenance.sourceProvenanceIdentity, coverage)
@@ -1822,7 +1822,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		if s.object == nil || len(touched) != 0 || provenance != previous {
 			s.deliverChangesLocked(upserts, removes)
 		}
-		if provenance != previous {
+		if provenance != previous || narrowed != s.narrowed {
 			// The changes tell a reader the rows, and only a status tells the coverage. A source that no longer knows it may have lost its server.
 			for _, v := range s.views {
 				v.statusLocked()
