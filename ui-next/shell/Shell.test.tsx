@@ -372,38 +372,6 @@ describe('the window controls', () => {
     expect(appWindow.Close).toHaveBeenCalledOnce();
   });
 
-  it('keeps the caption buttons in reach over an open dialog, the last one opened, and takes them back when it closes', async () => {
-    Object.assign(window, webView2);
-    render(<CaptionBar />);
-    const [first, second] = [document.createElement('dialog'), document.createElement('dialog')];
-    document.body.append(first, second);
-    try {
-      const over = () => [first, second].map((dialog) => within(dialog).queryByRole('button', { name: 'Close' }) !== null);
-      second.setAttribute('open', '');
-      await waitFor(() => {
-        expect(over()).toEqual([false, true]);
-      });
-      first.setAttribute('open', '');
-      await waitFor(() => {
-        expect(over()).toEqual([true, false]);
-      });
-      fireEvent.click(within(first).getByRole('button', { name: 'Close' }));
-      expect(appWindow.Close).toHaveBeenCalledOnce();
-
-      first.removeAttribute('open');
-      await waitFor(() => {
-        expect(over()).toEqual([false, true]);
-      });
-      second.removeAttribute('open');
-      await waitFor(() => {
-        expect(over()).toEqual([false, false]);
-      });
-    } finally {
-      first.remove();
-      second.remove();
-    }
-  });
-
   it('leaves the double click to the runtime and the desktop in the macOS and Linux window', () => {
     Object.assign(window, webKit);
     const { container } = renderShell();

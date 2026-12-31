@@ -75,19 +75,29 @@ function Glyph({ children }: { readonly children: ReactNode }) {
   );
 }
 
-/** The dialog that lies over the window, the last one opened: all that is outside it is inert. */
+/**
+ * The modal dialog that lies over the window, the last one opened: all that is outside it is inert.
+ * The kit, the shell and each plugin open their own, so the document is what knows. One is modal until it is closed or leaves the document with the attribute on, as when React takes it out.
+ */
 function useTopDialog(): HTMLDialogElement | undefined {
   const [top, setTop] = useState<HTMLDialogElement>();
   useEffect(() => {
+    // In the order in which they were opened.
     let open = [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')];
     const tell = () => {
-      open = open.filter((dialog) => dialog.isConnected && dialog.hasAttribute('open'));
+      open = open.filter((dialog) => dialog.matches(':modal'));
       setTop(open.at(-1));
+      // What comes and goes in the document matters only while one lies over it.
+      observer.observe(document, {
+        subtree: true,
+        attributeFilter: ['open'],
+        childList: open.length > 0,
+      });
     };
 
     const observer = new MutationObserver((changes) => {
-      for (const { target } of changes) {
-        if (target instanceof HTMLDialogElement) {
+      for (const { type, target } of changes) {
+        if (type === 'attributes' && target instanceof HTMLDialogElement) {
           open = [...open.filter((dialog) => dialog !== target), target];
         }
       }
@@ -95,7 +105,6 @@ function useTopDialog(): HTMLDialogElement | undefined {
       tell();
     });
     tell();
-    observer.observe(document, { subtree: true, attributeFilter: ['open'] });
     return () => {
       observer.disconnect();
     };
@@ -129,6 +138,14 @@ function Buttons({ over = false }: { readonly over?: boolean }) {
       aria-label="Window controls"
       data-shell-part="windowControls"
       data-over={over ? '' : undefined}
+      // A press leaves the focus where it is in the dialog, as one on a title bar of the system does.
+      onMouseDown={
+        over
+          ? (event) => {
+              event.preventDefault();
+            }
+          : undefined
+      }
     >
       <button
         type="button"

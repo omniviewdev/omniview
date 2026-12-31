@@ -3,7 +3,7 @@
 //   drag     what is free in either row moves the window, and no place, tab or button does; a double click there maximizes it
 //   buttons  Minimize, Maximize and Close end the row whole, 46 px each and as high as it, at every width a window can have, and do what they say
 //   contrast  in high contrast the place on screen and the button under the pointer are told from the others
-//   over     they answer over the open search, too, and it stays open
+//   over     they answer over the open search, too, which stays open with the focus in it, and again once a question over it is gone
 //
 //   node ui-next/shell/probes/windows-frame-probe.mjs        (after `task packages`; BASE=<url of a served frame-fixture.html> builds nothing; SHOTS=<folder> keeps pictures)
 // NEGATIVE_CONTROL=dead-row makes the row of the tabs no part of what moves the window.
@@ -124,7 +124,24 @@ try {
   const over = await press(`dialog[open] ${part('windowControls')}`);
   if (over !== wanted) say('over', `over the search they ask for ${over}, not ${wanted}`);
   if (!(await field.isVisible())) say('over', 'a press on them closes the search');
+  if (!(await field.evaluate((element) => element === document.activeElement)))
+    say('over', 'a press on them takes the focus out of the search');
   await shoot(page, 'over-search', 600);
+  // A question over it goes as React takes one away: the element, with its attribute on.
+  await page.evaluate(() => {
+    const asks = document.createElement('dialog');
+    asks.id = 'asks';
+    document.body.append(asks);
+    asks.showModal();
+  });
+  await page.locator(`#asks ${part('windowControls')}`).waitFor({ state: 'attached' });
+  await page.evaluate(() => document.querySelector('#asks').remove());
+  const under = page.locator(`dialog[open] ${part('windowControls')}`);
+  const back = await under.waitFor({ state: 'attached', timeout: 2000 }).then(
+    () => true,
+    () => false,
+  );
+  if (!back) say('over', 'they do not come back over the search once a question over it is gone');
   await page.close();
 
   for (const [name, query, options] of [
