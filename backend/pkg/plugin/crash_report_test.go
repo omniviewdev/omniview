@@ -203,15 +203,17 @@ func TestARefusedReloadLeavesTheRecoveryOfAPluginWithNoRecord(t *testing.T) {
 				_, err := pm.LoadPlugin("fixture-plugin", nil)
 				require.NoError(t, err)
 
+				// An archive marker that comes once the attempt has stopped the plugin refuses the load before a record is stored.
+				marker := archiveRecoveryName("fixture-plugin")
+				pm.emitter = &reloadHook{whenReloaded: func() {
+					assert.NoError(t, pm.stateRoot.WriteFile(marker, []byte("{"), 0o600))
+				}}
 				recovered := make(chan struct{})
 				go func() {
 					defer close(recovered)
 					pm.HandlePluginCrash("fixture-plugin", first)
 				}()
 				synctest.Wait() // The first backoff.
-				// An uninstall marker that cannot be read refuses the load before a record is stored.
-				marker := uninstallRecoveryName("fixture-plugin")
-				require.NoError(t, pm.stateRoot.WriteFile(marker, []byte("{"), 0o600))
 				time.Sleep(initialCrashBackoff)
 				synctest.Wait() // The first attempt has been refused, and the second backoff runs.
 				require.False(t, pm.holds("fixture-plugin"), "the premise: the attempt left no record")

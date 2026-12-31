@@ -63,7 +63,7 @@ type generatedNativeSource struct {
 	mutationIncarnation *string
 	// facts, when set, is declared as a "tier" fact and returned with every record.
 	facts *resourcev2.DerivedFacts
-	// body, when set, is the body of the record that Get answers.
+	// body, when set, is the body of each record that is read.
 	body *resourcev2.Value
 }
 
@@ -156,6 +156,9 @@ func (source *generatedNativeSource) Enumerate(ctx context.Context, request reso
 	for index := start; index < end; index++ {
 		record := generatedRecord(request.Target, strconv.Itoa(index))
 		record.Derived = source.facts
+		if source.body != nil {
+			record.Body = *source.body
+		}
 		records = append(records, record)
 	}
 	var next *string

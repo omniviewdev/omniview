@@ -12,6 +12,14 @@ func TestTheValueOfAnEntryNamedForASecretIsRedacted(t *testing.T) {
 		`{"env":[{"name":"DB_PASSWORD","value":"hunter2"},{"name":"MODE","value":"fast"}]}`,
 		`{"env":[{"value":"hunter2","key":"api-token"},{"name":"MODE","value":"fast"}]}`,
 		`{"kind":"map","value":{"name":{"kind":"string","value":"DB_PASSWORD"},"value":{"kind":"string","value":"hunter2"}},"mode":"fast"}`,
+		`{"Environment":[{"Name":"DB_PASSWORD","Value":"hunter2"},{"Name":"MODE","Value":"fast"}]}`,
+		`{"Tags":[{"Value":"hunter2","Key":"api-token"},{"Key":"Owner","Value":"fast"}]}`,
+		`{"KEY":"DB_PASSWORD","VALUE":"hunter2","mode":"fast"}`,
+		`{"value":"hunter2","Name":"DB_PASSWORD","Value":"hunter2","mode":"fast"}`,
+		`{"Name":"DB_PASSWORD","Value":["hunter2",{"a":"hunter2"}],"mode":"fast"}`,
+		`{"kind":"map","value":{"Value":{"kind":"string","value":"hunter2"},"Name":{"kind":"string","value":"DB_PASSWORD"}},"mode":"fast"}`,
+		`{"definition":"[{\"Value\":\"hunter2\",\"Name\":\"DB_PASSWORD\"},{\"Name\":\"MODE\",\"Value\":\"fast\"}]"}`,
+		`{"log":"registered {\"Name\":\"DB_PASSWORD\",\"Value\":\"hunter2\"} as fast"}`,
 	} {
 		out := string(agentout.RedactJSON([]byte(doc)))
 		if strings.Contains(out, "hunter2") || !strings.Contains(out, "fast") {
