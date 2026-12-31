@@ -257,7 +257,7 @@ describe('UI Next production bundle', () => {
     }
   });
 
-  // `ui-next/shell/newFrame.ts`: the frame is in a build made with OMNIVIEW_NEW_FRAME=1, and in no release.
+  // `ui-next/shell/newFrame.ts`: the frame is in a build made with OMNIVIEW_NEW_FRAME=1, and in no other.
   test("the build holds nothing of the window's new frame", async () => {
     for (const file of files.filter((name) => /\.(?:js|css)$/.test(name))) {
       assert.doesNotMatch(

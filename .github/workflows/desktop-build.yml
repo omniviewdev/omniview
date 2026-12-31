@@ -49,6 +49,8 @@ env:
   BUILD_DEVELOPMENT: ${{ inputs.development }}
   STATE_DIR_LDFLAGS: ${{ inputs.state-dir != '' && format('-X github.com/omniviewdev/omniview/internal/appstate.buildStateDir={0}', inputs.state-dir) || '' }}
   HOST_BUILD_TAGS: production
+  # The window's new frame (ui-next/shell/newFrame.ts). feature-channel.yaml refuses a feature-look app without it.
+  OMNIVIEW_NEW_FRAME: ${{ inputs.channel == 'feature-look' && '1' || '' }}
   # Where a crash summary goes when the person sends it, or has turned on sending without asking. Every channel.
   CRASH_LDFLAGS: -X github.com/omniviewdev/omniview/internal/telemetry/crashsend.DefaultGatewayURL=https://ingest.omniview.dev
   FIELD_LDFLAGS: ${{ inputs.channel == 'feature-ui-next' && '-X main.fieldGateway=https://ingest.omniview.dev' || '' }}
