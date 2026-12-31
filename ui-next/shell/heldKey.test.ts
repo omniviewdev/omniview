@@ -66,7 +66,13 @@ it.each(['metaKey', 'ctrlKey'])('sends a text once with a held Enter and %s', (m
     down(element, 'Enter', repeat, { [modifier]: true });
   }
 
+  // The modifier is let go first, and Enter is still down.
+  down(element, 'Enter', true);
   expect(heard).toHaveBeenCalledTimes(1);
+  fireEvent.keyUp(element, { key: 'Enter', code: 'Enter' });
+  down(element, 'Enter');
+  down(element, 'Enter', true);
+  expect(heard).toHaveBeenCalledTimes(3);
 });
 
 it('leaves a held Backspace in its field, the arrows, and two quick presses', () => {
