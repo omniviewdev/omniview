@@ -567,6 +567,8 @@ export function createWhereSections({ check, note, report, runAxe }) {
           renameProblems.push(
             `Escape left the name ${JSON.stringify(unchanged)}, not ${JSON.stringify(first)}`,
           );
+        // A double press of its own: one half a second after the last still belongs to that (`shell/doublePress.ts`).
+        await page.waitForTimeout(550);
         await page.locator('[data-shell-part="sessionTabs"] [role="tab"]').first().dblclick();
         await field.waitFor({ timeout: 5_000 });
         await field.fill(NAME);
