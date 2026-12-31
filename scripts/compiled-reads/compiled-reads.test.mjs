@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { REPO, keptReads, problemsOf } from './reads.mjs';
+import ts from 'typescript';
 
-const ts = createRequire(path.join(REPO, 'packages/kit/package.json'))('typescript');
+import { keptReads, problemsOf } from './reads.mjs';
 
 const SOURCE = `
 type Places = {

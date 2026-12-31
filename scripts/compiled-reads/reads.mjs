@@ -7,16 +7,14 @@
 // NOT SEEN: a function that reads the store and is called by its name, one of the component (`const at = () => places.here(); at()`) as well as one that is handed the store; a method taken off the store (`const { here } = places`, `ids.filter(places.has)`); and
 // an object whose type does not say that it can be followed, by `subscribe` and no other name (`follow`, `onListed`).
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import babel from '@babel/core';
+import compiler from 'babel-plugin-react-compiler';
+import ts from 'typescript';
+
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-// The kit has all three as its own dependencies, at the versions of the app.
-const require = createRequire(path.join(REPO, 'packages/kit/package.json'));
-const babel = require('@babel/core');
-const ts = require('typescript');
-const compiler = require.resolve('babel-plugin-react-compiler');
 
 const KEPT = /\$\w*\[\d+\]/;
 const inline = (text) => text.replaceAll(/\s+/g, ' ');
