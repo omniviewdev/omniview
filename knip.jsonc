@@ -34,6 +34,8 @@
         "ui-next/plugins/e2e/*.mjs",
         "ui-next/plugins/fixture/theme-proof/*.mjs",
         "scripts/ui-next-pods/*.mjs",
+        // Run by hand: it needs the window's new frame in the server.
+        "scripts/ui-next-together/check.mjs",
         // Run with `node` by hand or by an agent skill.
         "scripts/{gen-extension-manifest,native-probe,ui-next-bundle}.mjs",
         ".agents/skills/**/*.{js,jsx,mjs}",
