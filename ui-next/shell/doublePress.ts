@@ -10,7 +10,7 @@ const REPEATS = 'data-press-repeats';
  * is ever taken for the one before. What stays the same element (`+`, Back, a stepper, the next match) needs no mark.
  *
  * - `tab`: the cross of a tab, and of the next, which moves there. A tab comes back (Reopen). The cross of a session of the panel has no mark, nor has any other control that ends something: what runs in the neighbour would not come back.
- * - `face`: a tab itself, which the middle button closes.
+ * - `face`: a tab itself, for the middle button alone, which closes it: the main button chooses, and the tab that came there was not meant.
  * - `split`: Split terminal, of the pane that the first press made.
  */
 export const pressRepeats = (as: 'tab' | 'face' | 'split'): { readonly [REPEATS]: string } => ({
@@ -47,6 +47,7 @@ export function guardDoublePress(win: Window): () => void {
       now !== press.on &&
       !(
         press.on.hasAttribute(REPEATS) &&
+        (press.button === 1 || press.on.getAttribute(REPEATS) !== 'face') &&
         press.on.getAttribute(REPEATS) === target.getAttribute(REPEATS)
       )
     );

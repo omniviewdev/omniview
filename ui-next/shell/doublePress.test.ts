@@ -137,4 +137,8 @@ it('guards the middle button too, which ends a session of the panel, and lets it
   under = page2.made;
   press(page2.made, 3100, 100, 100, 1);
   expect(heard).toHaveBeenCalledTimes(1);
+  // The main button chooses: the tab that a scroll brought there was not meant.
+  press(page1.made, 5000);
+  press(page2.made, 5100);
+  expect(page2.heard).not.toHaveBeenCalledWith('click');
 });
