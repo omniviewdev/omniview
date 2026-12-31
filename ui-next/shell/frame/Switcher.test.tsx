@@ -179,13 +179,43 @@ describe('the switcher', () => {
     expect(choose.mock.calls).toEqual([['us', false]]);
   });
 
+  it('does what can be done with the connection on screen by the keyboard too, and says it', async () => {
+    const { user, choose, disconnect, cell } = mount();
+    await user.click(cell);
+    const act = screen.getByRole('button', { name: 'Disconnect' });
+    await user.tab();
+    expect(act).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(disconnect).toHaveBeenCalledOnce();
+    expect(choose).not.toHaveBeenCalled();
+  });
+
+  it('keeps what the arrows mark in sight, the way to several too', async () => {
+    const seen: string[] = [];
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function scrolled(
+      this: Element,
+    ) {
+      seen.push(this.getAttribute('aria-label') ?? this.textContent);
+    });
+    const { user, cell } = mount(undefined, {
+      label: () => 'Several',
+      list: () => undefined,
+      open: () => undefined,
+      asked: () => () => undefined,
+    });
+    await user.click(cell);
+    await user.keyboard('{ArrowDown}');
+    expect(seen.at(-1)).toMatch(/^lab,/);
+    await user.keyboard('{ArrowDown}{ArrowDown}');
+    expect(seen.at(-1)).toBe('Several');
+  });
+
   it('does what can be done with the connection on screen', async () => {
     const { user, disconnect, cell } = mount();
     await user.click(cell);
     await user.click(
       within(screen.getByRole('group', { name: 'This one' })).getByRole('button', {
         name: 'Disconnect',
-        hidden: true,
       }),
     );
     expect(disconnect).toHaveBeenCalledTimes(1);
