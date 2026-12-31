@@ -1,5 +1,5 @@
 ---
-kind: fixed
+kind: changed
 area: palette
 title: Search stays in your connection
 since: 0.37.0
