@@ -179,6 +179,11 @@ func (r *Runs) holdScope(scope EndScope) *endHold {
 func (r *Runs) holdLocked(scope EndScope) *endHold {
 	hold := &endHold{scope: scope, settled: false, attempt: nil}
 	r.ending[hold] = struct{}{}
+	// What the hold cuts is told before anybody can be refused for it: asking each run to stop comes later, and a write that was proven unsent
+	// must not go out again in between.
+	for _, run := range r.stoppableLocked(scope) {
+		run.stopOpening()
+	}
 	return hold
 }
 
