@@ -464,9 +464,9 @@ export function bindDrag<D>(root: HTMLElement, kind: DragKind<D>): () => void {
         Math.hypot(pressed.x - pressed.x0, pressed.y - pressed.y0) >= THRESHOLD
       ) {
         drag = begin(pressed);
-      }
-
-      if (drag?.frame === 0) {
+        // At once: until it is drawn in hand it would stand in its place in the row for a frame, where its slide has just ended.
+        draw(pressed, drag);
+      } else if (drag?.frame === 0) {
         schedule(pressed, drag);
       }
     }

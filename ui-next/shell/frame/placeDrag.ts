@@ -124,9 +124,11 @@ export function bindPlaceDrag(
         const width = hand.box.width;
         const edges = spans.map((span) => (rtl ? -span.end : span.start));
         const ends = spans.map((span) => (rtl ? -span.start : span.end));
+        // Its folder's places, and where it was drawn when it was taken: the folder can have been on its way.
+        const { left: taken } = hand.box;
         const left = Math.max(
-          Math.min(...edges),
-          Math.min(Math.max(...ends) - width, x - hand.grip.x),
+          Math.min(...edges, taken),
+          Math.min(Math.max(Math.max(...ends) - width, taken), x - hand.grip.x),
         );
         hand.ride(left - edges[from]);
         const { to } = landing(spans, from, spanOf({ left, right: left + width }, rtl).start);

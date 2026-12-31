@@ -631,6 +631,55 @@ for (const engine of engines) {
       }
     }
 
+    // A place of a later folder, taken while its folder slides: from the first frame in hand it is where it was drawn. The slide is slowed, so that a hop is none of its own steps.
+    {
+      const page = await open('tabs=5');
+      await page.evaluate(() =>
+        document.documentElement.style.setProperty('--ov-duration-short', '2000ms'),
+      );
+      await page.locator('[data-tray] button[aria-expanded]').first().click();
+      await page.waitForTimeout(300);
+      await page.evaluate((one) => {
+        const face = [...document.querySelectorAll(one)].at(-1);
+        window.steps = [];
+        let x = 0;
+        addEventListener('pointermove', (event) => (x = event.clientX), true);
+        const read = () => {
+          // Beside its folder, which slid on, a picture of it is what is in hand.
+          const seen = face.hasAttribute('data-away')
+            ? document.querySelector('[data-shell-part="tabGhost"]')
+            : face;
+          window.steps.push({
+            left: seen.getBoundingClientRect().left,
+            x,
+            held: face.hasAttribute('data-dragging'),
+          });
+          requestAnimationFrame(read);
+        };
+        read();
+      }, PLACE);
+      const box = (await boxes(page, PLACE)).at(-1);
+      await page.mouse.move(box.left + 40, (box.top + box.bottom) / 2);
+      await page.mouse.down();
+      for (let step = 1; step <= 5; step += 1)
+        await page.mouse.move(box.left + 40 - 3 * step, (box.top + box.bottom) / 2);
+      await page.waitForTimeout(200);
+      const steps = await page.evaluate(() => window.steps);
+      await page.mouse.up();
+      const taken = steps.findIndex(({ held }) => held);
+      const hop = Math.max(
+        ...steps
+          .slice(taken, taken + 12)
+          .map(({ left }, at, some) =>
+            Math.abs(left - (at === 0 ? steps[taken - 1].left : some[at - 1].left)),
+          ),
+      );
+      if (taken < 1) say('again', 'a folder folds', 'its place was not taken');
+      else if (hop > 20)
+        say('again', 'a folder folds', `the place in hand hops ${hop.toFixed(0)} px`);
+      await page.close();
+    }
+
     // What closes the list of the cell. The mouse is the engine's own: nothing is told to an element.
     const shell = await open('tabs=3');
     const middle = async (selector) => {
