@@ -602,11 +602,7 @@ func (c *controller) OnPluginInit(pluginID string, _ config.PluginMeta) {
 
 	// The legacy mixed cache is passive review/import data, not source truth.
 	// Leave its bytes untouched so failed discovery and restarts cannot erase it.
-	c.connsMu.Lock()
-	c.connections[pluginID] = make([]types.Connection, 0)
-	delete(c.lostConnections, pluginID)
-	c.pruneStartFailuresLocked(pluginID)
-	c.connsMu.Unlock()
+	c.beginList(pluginID)
 }
 
 func (c *controller) OnPluginStart(pluginID string, meta config.PluginMeta, backend plugintypes.PluginBackend) error {
@@ -885,12 +881,7 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	c.sources.invalidate(pluginID, "")
 
 	c.keepRefusedLogins(pluginID)
-	c.connsMu.Lock()
-	c.rememberOwnedLocked(pluginID)
-	delete(c.connections, pluginID)
-	delete(c.lostConnections, pluginID)
-	c.pruneStartFailuresLocked(pluginID)
-	c.connsMu.Unlock()
+	c.endList(pluginID)
 	c.connectionsChanged()
 	c.clearAutoConnectAttempts(pluginID)
 
@@ -1285,9 +1276,7 @@ func (c *controller) startConnection(
 		if conn.Connection.ExpiryTime == 0 {
 			conn.Connection.ExpiryTime = types.ConnectionDefaultExpiryTime
 		}
-		c.connsMu.Lock()
-		c.connections[pluginID] = upsertEffectiveConnectionStatus(c.connections[pluginID], *conn.Connection)
-		c.connsMu.Unlock()
+		c.putRow(pluginID, *conn.Connection)
 		c.connectionListChanged(pluginID)
 	}
 
@@ -1556,9 +1545,7 @@ func (c *controller) stopNative(
 
 	// Clear LastRefresh so the frontend TTL check shows disconnected.
 	conn.LastRefresh = time.Time{}
-	c.connsMu.Lock()
-	c.connections[pluginID] = upsertEffectiveConnectionStatus(c.connections[pluginID], conn)
-	c.connsMu.Unlock()
+	c.putRow(pluginID, conn)
 	// The connection was told to the writers when it stopped, before the plugin said what it is now: they list it as it is now.
 	c.connectionListChanged(pluginID)
 
@@ -1824,15 +1811,9 @@ func (read connectionRead) leaveOut(ctx context.Context, lists map[string]connec
 	for pluginID := range lists {
 		switch state := c.plugins[pluginID]; {
 		case state == nil:
-			c.connsMu.Lock()
-			for _, row := range c.connections[pluginID] {
+			for _, row := range c.dropLeftoverRows(pluginID) {
 				left = append(left, pluginID, row.ID)
 			}
-			// An empty list is the one that a plugin's init made: its start goes on with it.
-			if len(c.connections[pluginID]) != 0 {
-				delete(c.connections, pluginID)
-			}
-			c.connsMu.Unlock()
 			delete(lists, pluginID)
 		case read.discovery && state.reading.Load():
 			delete(lists, pluginID)

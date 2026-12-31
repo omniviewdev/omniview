@@ -443,17 +443,9 @@ func (c *controller) keepRefusedLogins(pluginID string) {
 	for _, connection := range c.getConnections(pluginID) {
 		refusal := c.refusedOnce(pluginID, connection.ID)
 		if refusal == nil && c.connectionHeld(pluginID, connection.ID) {
-			c.connsMu.RLock()
-			refusal = c.startFailures[pluginID][connection.ID]
-			c.connsMu.RUnlock()
+			refusal = c.lastStartFailure(pluginID, connection.ID)
 		}
-		c.connsMu.Lock()
-		if refusal == nil {
-			delete(c.refusedLogins[pluginID], connection.ID)
-		} else {
-			c.keepRefusedLocked(pluginID, connection, refusal)
-		}
-		c.connsMu.Unlock()
+		c.setRefusal(pluginID, connection, refusal)
 	}
 }
 
@@ -547,7 +539,5 @@ func (c *controller) forgetPlugin(pluginID string) {
 	}
 	c.comebacks.removed[pluginID]++
 	c.comebacks.mu.Unlock()
-	c.connsMu.Lock()
-	delete(c.refusedLogins, pluginID)
-	c.connsMu.Unlock()
+	c.forgetRefusals(pluginID)
 }

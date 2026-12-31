@@ -1,12 +1,14 @@
 package resource
 
 import (
+	"context"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
@@ -62,4 +64,134 @@ func TestTheListsOfAPluginAreToldInTheirOrder(t *testing.T) {
 	require.True(t, ok)
 	require.Len(t, older, 1)
 	require.Len(t, newer, 2)
+}
+
+// standing is what the host knows of the connections beside the one that a test starts or stops: b failed and is paused, c is watched, and so
+// is one that the plugin does not list. It shows whether an entry is still there, not whether it changed.
+func standing(ctrl *controller) []any {
+	ctrl.connsMu.RLock()
+	defer ctrl.connsMu.RUnlock()
+	return []any{
+		ctrl.startFailures[failurePlugin]["b"], ctrl.startPauses[healthKey{failurePlugin, "b"}],
+		ctrl.healthEntryOf(failurePlugin, "c"), ctrl.healthEntryOf(failurePlugin, "unlisted"),
+	}
+}
+
+func newStandingHarness(t *testing.T) *failureHarness {
+	t.Helper()
+	h := newFailureHarness(t, listedConnection("a", "A", "old"), listedConnection("b", "B", "b"), listedConnection("c", "C", "c"))
+	h.ctrl.health.after = func(time.Duration, func()) func() { return func() {} }
+	h.ctrl.keepStartFailure(failurePlugin, "b", loginRefusal())
+	h.ctrl.healthTrack(failurePlugin, "c")
+	h.ctrl.healthTrack(failurePlugin, "unlisted")
+	for _, known := range standing(h.ctrl) {
+		require.NotZero(t, known)
+	}
+	return h
+}
+
+// A start or a stop that is answered writes the row of its own connection. It takes no row away, so what is known of the others stays, also of
+// one that is watched and not listed: a loss of it is still told.
+func TestTheAnswerOfAStartOrAStopKeepsWhatIsKnownOfTheOthers(t *testing.T) {
+	t.Run("start", func(t *testing.T) {
+		h := newStandingHarness(t)
+		before := standing(h.ctrl)
+		h.setStart(func(context.Context, string) (types.ConnectionStatus, error) {
+			answered := listedConnection("a", "A", "new")
+			return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &answered}, nil
+		})
+		require.NoError(t, h.startErr("a"))
+		listed := h.ctrl.getConnections(failurePlugin)
+		require.Len(t, listed, 3)
+		require.Equal(t, "new", listed[0].Data["endpoint"])
+		require.Equal(t, before, standing(h.ctrl))
+	})
+	t.Run("stop", func(t *testing.T) {
+		h := newStandingHarness(t)
+		h.ctrl.keepStartFailure(failurePlugin, "a", loginRefusal())
+		h.ctrl.healthTrack(failurePlugin, "a")
+		before := standing(h.ctrl)
+		require.NoError(t, h.stopErr("a"))
+		require.Len(t, h.ctrl.getConnections(failurePlugin), 3)
+		require.Nil(t, h.ctrl.lastStartFailure(failurePlugin, "a"))
+		require.Nil(t, h.ctrl.healthEntryOf(failurePlugin, "a"))
+		require.Equal(t, before, standing(h.ctrl))
+	})
+}
+
+// The row that a stop writes when its plugin has ended meanwhile is dropped by the next read of the states, and said once. The empty list that
+// the plugin's init makes stays, and its next start knows no failure of the row.
+func TestTheRowOfAStopThatIsAnsweredAfterItsPluginEndedIsDropped(t *testing.T) {
+	h := newFailureHarness(t, listedConnection("a", "A", "a"))
+	sink, logger := recordingLogger()
+	h.ctrl.logger = logger
+	stopping, answer := make(chan struct{}), make(chan struct{})
+	h.base.StopConnectionFunc = func(context.Context, string) (types.Connection, error) {
+		close(stopping)
+		<-answer
+		return h.connection("a"), nil
+	}
+	stopped := make(chan error, 1)
+	go func() { stopped <- h.stopErr("a") }()
+	<-stopping
+	require.NoError(t, h.ctrl.OnPluginStop(failurePlugin, config.PluginMeta{}))
+	close(answer)
+	require.NoError(t, <-stopped)
+	require.Len(t, h.ctrl.getConnections(failurePlugin), 1, "the answer wrote the row")
+
+	h.states()
+	h.states()
+	require.Empty(t, h.ctrl.getConnections(failurePlugin))
+	said := 0
+	for _, record := range sink.Records() {
+		if record.Message == "a connection of a plugin that no longer runs was still listed" {
+			said++
+		}
+	}
+	require.Equal(t, 1, said)
+
+	h.ctrl.OnPluginInit(failurePlugin, config.PluginMeta{})
+	_, err := h.ctrl.collectConnectionStates(testInvocationContext(), failurePlugin, false)
+	require.NoError(t, err)
+	h.ctrl.connsMu.RLock()
+	empty, made := h.ctrl.connections[failurePlugin]
+	h.ctrl.connsMu.RUnlock()
+	require.True(t, made)
+	require.Empty(t, empty)
+	h.register()
+	h.load()
+	requireNoStartFailures(t, h.ctrl, "after the next start")
+}
+
+// What the book keeps is written and read under connsMu, also by the methods that no test calls beside a writer.
+func TestTheBookWaitsForItsLock(t *testing.T) {
+	book := &newJoinedController().connectionBook
+	book.beginList("p")
+	for name, tried := range map[string]struct {
+		lock, unlock func()
+		call         func()
+	}{
+		"keepRefusal waits for a reader": {
+			book.connsMu.RLock, book.connsMu.RUnlock, func() { book.keepRefusal("p", "a", loginRefusal()) },
+		},
+		"connectionListed waits for a writer": {
+			book.connsMu.Lock, book.connsMu.Unlock, func() { book.connectionListed("p", "a") },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tried.lock()
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				tried.call()
+			}()
+			select {
+			case <-done:
+				t.Error("it did not wait")
+			case <-time.After(50 * time.Millisecond):
+			}
+			tried.unlock()
+			<-done
+		})
+	}
 }

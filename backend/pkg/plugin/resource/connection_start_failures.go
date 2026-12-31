@@ -24,7 +24,7 @@ import (
 // of what it connects with) or its plugin is unloaded, which only a refused login outlasts
 // (keepRefusedLogins). A later start that fails replaces it. So the
 // reasons kept never outnumber the connections listed, and none is kept for a connection that is
-// gone. Every write of a plugin's list is followed by pruneStartFailuresLocked, which keeps that true.
+// gone. Every write of a plugin's list is followed by pruneUnlistedLocked, which keeps that true.
 
 // answeredFailureCode is the class of the public error of a start whose provider call ended without an
 // error and answered status, or "" when the status is not a failure of the start. The window made a
@@ -171,9 +171,9 @@ func (b *connectionBook) forgetStartFailure(pluginID, connectionID string) {
 	}
 }
 
-// pruneStartFailuresLocked drops the failure of every connection of the plugin that is not in its
-// list any more. The caller holds connsMu and has just written b.connections[pluginID].
-func (b *connectionBook) pruneStartFailuresLocked(pluginID string) {
+// pruneUnlistedLocked drops the start failure and its pause, and ends the health watch, of every connection of the plugin that is not in its
+// list. The caller holds connsMu and has just written b.connections[pluginID].
+func (b *connectionBook) pruneUnlistedLocked(pluginID string) {
 	b.healthPruneLocked(pluginID)
 	failures := b.startFailures[pluginID]
 	if len(failures) == 0 {

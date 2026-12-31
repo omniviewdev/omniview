@@ -7,7 +7,8 @@ func resourceModules() moduleRules {
 		roots: []string{"controller", "Controller", "Service"},
 		modules: []moduleSize{
 			{name: "generations", methods: 26, fields: 7},
-			{name: "connectionBook", methods: 51, fields: 23},
+			// 14 more than #2750: the writes that the controller made itself.
+			{name: "connectionBook", methods: 65, fields: 23},
 		},
 		interfaces: map[string]int{
 			"EventEmitter":       1,
@@ -93,6 +94,7 @@ func resourceModules() moduleRules {
 			"queuedSourceViewEvent.materialize",
 		},
 		// Most of them ask a Controller for the host's own type. They go with the functions that are given one.
-		casts: 35,
+		casts:      35,
+		writeLocks: map[string]string{"connsMu": "connectionBook"},
 	}
 }

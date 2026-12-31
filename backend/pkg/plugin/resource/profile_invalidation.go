@@ -190,22 +190,6 @@ func (c *controller) finishSourceRetirementLocked(pluginID string, generation *p
 	return persistenceErr
 }
 
-func (c *controller) removeRetiredConnection(pluginID, connection string) {
-	c.connsMu.Lock()
-	delete(c.lostConnections[pluginID], connection)
-	cached := c.connections[pluginID]
-	for i := range cached {
-		if cached[i].ID == connection {
-			// Cap the prefix so append cannot shift a published snapshot.
-			c.connections[pluginID] = append(cached[:i:i], cached[i+1:]...)
-			break
-		}
-	}
-	c.pruneStartFailuresLocked(pluginID)
-	c.connsMu.Unlock()
-	c.connectionListChanged(pluginID)
-}
-
 // Caller holds pluginsMu.RLock across its final mutation/delivery fence.
 // This read never issues authority, performs provider IO, or normalizes identity.
 func (c *controller) referenceCurrentLocked(pluginID string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference) bool {
