@@ -72,7 +72,14 @@ func (g *GraphIngest) stateChangedOf(key ingestConnectionKey) {
 	}
 }
 
-// infoChanged says that what Info says of every connection changed at once: the size of the history after a compaction, the start of it, the promptness it runs with, its failure.
+// historyFailed says that the history can no longer be used. It is a fact about no connection, so it is not found by comparing what Info says of each: every state watch is told at once.
+func (g *GraphIngest) historyFailed() {
+	if feed := g.watchFeed(); feed != nil {
+		feed.upkeep.HistoryChanged()
+	}
+}
+
+// infoChanged says that what Info says of every connection changed at once: the size of the history after a compaction, the start of it, the promptness it runs with.
 func (g *GraphIngest) infoChanged() {
 	if feed := g.watchFeed(); feed != nil {
 		feed.state.infoChanged()

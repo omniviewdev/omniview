@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -158,9 +159,11 @@ type watchCaller struct {
 type watchHostRig struct {
 	*capPathRig
 	history *graphhistorytest.Reference
-	hub     *graphquery.Hub
-	clock   *watchClock
-	a, b    *watchCaller
+	// served is the history as the hub reads it: the reference until a test says that it failed.
+	served *servedHistory
+	hub    *graphquery.Hub
+	clock  *watchClock
+	a, b   *watchCaller
 	// boundary and policy are what the callers of the service stand on.
 	boundary *invocation.Boundary
 	policy   *access.Policy
@@ -170,6 +173,25 @@ type watchHostRig struct {
 	changes map[string]int
 	// details is the host's record of what the person decided about older details, which the state of a connection says part of.
 	details *GraphHistoryDetailsRecord
+}
+
+// servedHistory is the reference history that a test can fail, as a file found damaged fails a real one.
+type servedHistory struct {
+	*graphhistorytest.Reference
+	failed atomic.Bool
+}
+
+func (h *servedHistory) Info(ctx context.Context) (graphhistory.Info, error) {
+	if h.failed.Load() {
+		return graphhistory.NewUnavailable(graphhistory.ReasonFile).Info(ctx)
+	}
+	return h.Reference.Info(ctx)
+}
+
+// historyFails fails the history as a write of the host that finds its file damaged does.
+func (r *watchHostRig) historyFails() {
+	r.served.failed.Store(true)
+	r.ingest.fail(graphhistory.Unavailable(graphhistory.ReasonFile))
 }
 
 // newWatchHostRig records the connections busy and quiet, one pod each, and builds the hub over the history. The second window may not read the connection busy: the boundary refuses
@@ -202,6 +224,7 @@ func watchHostRigWith(t testing.TB, native bool, setup func(*GraphIngest), optio
 		changes: make(map[string]int),
 	}
 	rig.settings.maxSize.Store(int64(1) << 30)
+	rig.served = &servedHistory{Reference: history, failed: atomic.Bool{}}
 	rig.details = NewGraphHistoryDetailsRecord(nil, logging.NewNop())
 	rig.ingest.details, rig.details.notify = rig.details, rig.ingest.stateChanged
 	if setup != nil {
@@ -249,7 +272,7 @@ func watchHostRigWith(t testing.TB, native bool, setup func(*GraphIngest), optio
 	}))
 	valid := func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil }
 	policy := access.New(rig.ingest, options...)
-	rig.hub = newGraphHub(history, NewGraphHistoryAdmission(valid, invocation.NewScope(invocation.KindHost), boundary, rig.settings, rig.ingest, logging.NewNop()), policy, rig.clock, nil)
+	rig.hub = newGraphHub(rig.served, NewGraphHistoryAdmission(valid, invocation.NewScope(invocation.KindHost), boundary, rig.settings, rig.ingest, logging.NewNop()), policy, rig.clock, nil)
 	t.Cleanup(func() { rig.ingest.closeWatches() })
 	rig.boundary, rig.policy = boundary, policy
 	rig.a, rig.b = rig.callerOf(scopeA, windowA, windowA), rig.callerOf(scopeB, windowB, windowB)
