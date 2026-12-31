@@ -539,10 +539,10 @@ export function ActivityIndicator({ binding }: { readonly binding?: ActivityBind
         data-shell-part="activity"
         face={
           shown.length === 0 ? (
-            <>
+            <span className={styles.activitySegment}>
               <Icon name={OPERATIONS_ICON} />
               {OPERATIONS_WORDS.name}
-            </>
+            </span>
           ) : (
             shown.map((segment) => (
               <span
