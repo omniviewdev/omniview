@@ -97,6 +97,8 @@ describe('the places of the window', () => {
   it('are named as their tabs were saved until the window knows the app', () => {
     const { tabs, places } = world();
     vi.spyOn(tabs, 'areaOf').mockReturnValue(appArea('stack'));
+    // An empty tab names no app, and does not hide the one that does.
+    tabs.open({ route: newTabRoute({ plugin: 'stack' }) }, { how: 'new' });
     const id = doneId(tabs.open(dest('stack', 'settings'), { how: 'new' }));
     const said = tabs.getSnapshot().tabs[id].face.pluginName;
     expect(said).not.toBe('stack');

@@ -119,9 +119,9 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
 
     // The window opens before it has read its plugins: what a saved tab says of its own is the name that stays.
     const saved = Object.values(tabs.getSnapshot().tabs).find(
-      ({ location }) => ownerOf(location.route) === plugin,
+      ({ location, face }) => face.pluginName !== '' && ownerOf(location.route) === plugin,
     );
-    return { name: saved?.face.pluginName || plugin, icon: 'package' };
+    return { name: saved?.face.pluginName ?? plugin, icon: 'package' };
   };
 
   const openPlaces = (): readonly OpenPlace[] => {
