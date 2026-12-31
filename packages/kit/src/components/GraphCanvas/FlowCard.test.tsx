@@ -3,8 +3,12 @@ import path from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules } from '../../../scripts/cssRules.ts';
+import { contrastRatio } from '../../../tokens/contrast.ts';
+import { THEME_DEFINITIONS } from '../../../tokens/themes.ts';
 import type { GraphSceneNode } from './engine';
+import { groundProperties } from '../../theme/grounds';
 import { FlowCard } from './FlowCard';
+import { GraphChips } from './GraphChips';
 import { flowDockBoxes, truncateMiddle } from './geometry';
 import type { CanvasNode } from './types';
 
@@ -467,15 +471,69 @@ describe('what a card says at a glance', () => {
   });
 });
 
-it('has one ink on the tint of a state, on which muted words cannot be read', () => {
+describe('the tint of a state', () => {
   const css = readFileSync(path.join(import.meta.dirname, 'FlowCard.module.css'), 'utf8');
-  for (const state of ['attention', 'error']) {
+  const chipsCss = readFileSync(path.join(import.meta.dirname, 'GraphChips.module.css'), 'utf8');
+  const declared = (sheet: string, wanted: string) =>
+    cssRules(sheet).find(({ selector }) => selector === wanted)?.declarations ?? {};
+  const states = ['attention', 'error'] as const;
+  // What a rule paints with, followed through what the state's own rule says of it.
+  const inkOf = (value: string | undefined, state: (typeof states)[number]) => {
+    const own = /^var\((--_.*)\)$/.exec(value ?? '')?.[1];
+    const paint =
+      own === undefined ? value : declared(css, `.item[data-ov-status='${state}']`)[own];
+    return paint?.replace(/^var\(--ov-(.*)\)$/, '$1') ?? '';
+  };
+
+  it.each(THEME_DEFINITIONS)(
+    'has words that can be read in $id: the second line, a chip on its own fill, and the count after the chips',
+    (theme) => {
+      const high = theme.id.startsWith('high-contrast-');
+      const least = high ? 7 : 4.5;
+      // The inks and fills that the grounds of the theme decide stand before those of its own colors.
+      const colors: Readonly<Record<string, string>> = {
+        ...theme.colors,
+        ...Object.fromEntries(groundProperties({ ...theme, contrast: high ? 'high' : 'normal' })),
+      };
+      const row = declared(css, ".item [data-ov-part='chips']").color;
+      const ground = declared(css, ".item [data-ov-part='chips'] [data-ov-tone='neutral']")[
+        'background-color'
+      ];
+      const low = states.flatMap((state) => {
+        const tint = colors[`status-${state}-tint`] ?? '';
+        const line = colors[inkOf('var(--_secondary)', state)] ?? '';
+        const chip = colors[inkOf(row ?? 'var(--ov-fg-muted)', state)] ?? '';
+        const more = colors[inkOf(declared(chipsCss, '.more').color ?? row, state)] ?? '';
+        return Object.entries({
+          line: contrastRatio(line, tint),
+          chip: contrastRatio(
+            chip,
+            colors[inkOf(ground ?? 'var(--ov-fill-quiet)', state)] ?? '',
+            tint,
+          ),
+          more: contrastRatio(more, tint),
+        })
+          .filter(([, ratio]) => ratio < least)
+          .map(([part, ratio]) => `${state} ${part}: ${ratio.toFixed(2)}`);
+      });
+      expect(low).toEqual([]);
+    },
+  );
+
+  it('gives a chip without a tone the ink of its line', () => {
+    const { container } = render(
+      <GraphChips
+        chips={[
+          { id: 'plain', text: 'web' },
+          { id: 'toned', text: 'late', tone: 'warning' },
+        ]}
+        room={400}
+      />,
+    );
     expect(
-      cssRules(css).find(({ selector }) => selector === `.item[data-ov-status='${state}']`)
-        ?.declarations,
-    ).toMatchObject({
-      'background-color': `var(--ov-status-${state}-tint)`,
-      '--_secondary': 'var(--ov-fg)',
-    });
-  }
+      [...container.querySelectorAll('[data-ov-chip]')].map((chip) =>
+        chip.getAttribute('data-ov-tone'),
+      ),
+    ).toEqual(['neutral', 'warning']);
+  });
 });
