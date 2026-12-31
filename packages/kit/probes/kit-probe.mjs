@@ -1959,7 +1959,9 @@ async function chartPaint(page, where, onlyPart) {
       const errors = [];
       for (const tick of document.querySelectorAll('[data-ov-part="value-tick"]')) {
         const { top } = tick.getBoundingClientRect();
-        for (let box = tick.parentElement; box !== null; box = box.parentElement) {
+        // Above its example a chart is only cut by where the page is scrolled to.
+        const example = tick.closest('[data-example]');
+        for (let box = tick.parentElement; box !== example; box = box.parentElement) {
           const cut = box.getBoundingClientRect().top - top;
           if (getComputedStyle(box).overflowY !== 'visible' && cut > 0.5)
             errors.push(`the value ${tick.textContent} of a chart is cut by ${cut.toFixed(1)} px`);
