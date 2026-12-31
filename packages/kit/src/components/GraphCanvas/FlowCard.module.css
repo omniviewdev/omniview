@@ -4,7 +4,7 @@
     --_hue: var(--ov-data-gray);
     --_tint: var(--ov-tint-gray);
     --_mark: var(--ov-fg-muted);
-    --_secondary: var(--ov-fg-muted);
+    --_secondary: var(--_card-fg-muted);
     --_chip: var(--ov-fill-quiet);
     --_mark-tint: var(--ov-fill);
 
