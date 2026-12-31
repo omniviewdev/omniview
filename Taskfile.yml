@@ -615,6 +615,11 @@ tasks:
     cmds:
       - node scripts/ci/local-checks.mjs seam {{.CLI_ARGS}}
 
+  local:compiled-reads:
+    summary: 'Find reads of a store that the React Compiler keeps for good, after `task packages` (about 40 s)'
+    cmds:
+      - node scripts/compiled-reads/check.mjs
+
   packages:
     summary: Build all workspace packages in dependency order
     cmds:
