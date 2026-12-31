@@ -427,3 +427,14 @@ func TestConnectionMetadataReplacementRevokesOldTransportBeforeReadiness(t *test
 	close(next.release)
 	require.NoError(t, <-done)
 }
+
+func TestAStopSaysThatTheMetadataOfThePluginIsNoLongerCurrent(t *testing.T) {
+	ctrl, emitter := newTestControllerWithEmitter(t)
+	metadataTestState(ctrl, "p", &mockProvider{})
+	require.NoError(t, ctrl.OnPluginStop("p", defaultMeta()))
+	events := emitter.EventsWithKey(EventConnectionMetadata)
+	require.Len(t, events, 1)
+	last, isMetadata := events[0].Data[0].(HostConnectionMetadata)
+	require.True(t, isMetadata)
+	require.False(t, last.TransportAvailable)
+}

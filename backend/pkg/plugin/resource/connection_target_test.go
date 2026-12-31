@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/require"
 
@@ -659,4 +660,28 @@ func TestAnActionOnAConnectionThatMovedSaysSo(t *testing.T) {
 	require.ErrorContains(t, err, movedSentence)
 	_, err = ctrl.prepareDeleteBatch(window, "plugin", []resourcev2.MutationRequest{request})
 	require.ErrorContains(t, err, movedSentence)
+}
+
+// An answer to a move waits for every stop that the move began, not for the first that is over: what still ends could take the new connection's
+// work with it.
+func TestAnAnswerWaitsForEachStopOfTheMove(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _ := newTestControllerWithEmitter(t)
+		ctrl.acceptedTargets = map[string]map[string]string{"plugin": {"route": "one"}}
+		ctrl.listedTargets = map[string]map[string]string{"plugin": {"route": "two"}}
+		moveID, waits := ctrl.move("plugin", "route")
+		require.True(t, waits)
+		_, first := ctrl.beginEnding("plugin", "route")
+		_, second := ctrl.beginEnding("plugin", "route")
+
+		answered := make(chan error, 1)
+		go func() { answered <- ctrl.answerMove(testInvocationContext(), "plugin", "route", moveID) }()
+		first()
+		synctest.Wait()
+		require.Empty(t, answered, "a stop of the move still runs")
+		require.True(t, ctrl.targetMoved("plugin", "route"))
+		second()
+		require.NoError(t, <-answered)
+		require.False(t, ctrl.targetMoved("plugin", "route"))
+	})
 }
