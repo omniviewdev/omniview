@@ -116,6 +116,30 @@ func (r *sharing) connects(t *testing.T, connection string, pods ...string) {
 
 func (r *sharing) listingsOfPods() listings { return listingsOf(r.history.sink.all(), "pods") }
 
+// fromTheSecondListing are the frames of pods from the begin of the second listing on, which is the listing of the connection that waited. Nothing of the first belongs among
+// them: a reset would end the coverage that the second holds, and an end would end its run. Whether the first resets before that begin is for the scheduler: it gives up its
+// turn and then resets, and the second takes the turn before that reset, which keeps the population covered, or after it.
+func (r *sharing) fromTheSecondListing() []string {
+	var frames []string
+	begins := 0
+	for _, frame := range r.history.sink.all() {
+		if frame.population.Type != "pods" {
+			continue
+		}
+		if frame.kind == "begin" {
+			begins++
+		}
+		switch {
+		case begins < 2:
+		case frame.kind == "end" && !frame.complete:
+			frames = append(frames, "partial end")
+		default:
+			frames = append(frames, frame.kind)
+		}
+	}
+	return frames
+}
+
 func TestConnectionsThatListAtOnceWriteOneListingAtATime(t *testing.T) {
 	for name, connections := range map[string][]string{
 		"two": {"conn-1", "conn-2"}, "three": {"conn-1", "conn-2", "conn-3"}, "five": {"conn-1", "conn-2", "conn-3", "conn-4", "conn-5"},
@@ -183,7 +207,8 @@ func TestAListingThatFailsGivesItsTurnToTheNextAndListsAfterIt(t *testing.T) {
 		// The one that failed tries again at the next word of its session, or when its delay is over, whichever comes first.
 		rig.clock.fire()
 		synctest.Wait()
-		assert.Equal(t, listings{begun: 3, whole: 2, overlapped: 0, gone: 0}, rig.listingsOfPods(), "the second listed, and the first again, each on its own")
+		assert.Equal(t, []string{"begin", "part", "end", "begin", "part", "end"}, rig.fromTheSecondListing(), "the second listed, and the first again, each on its own")
+		assert.Zero(t, rig.listingsOfPods().gone)
 		assert.True(t, rig.sourceOf(t, "conn-1", "pods").following())
 		assert.True(t, rig.sourceOf(t, "conn-2", "pods").following())
 	})
@@ -207,8 +232,8 @@ func TestAConnectionThatLeavesInItsListingGivesItsTurnToTheNext(t *testing.T) {
 		synctest.Wait()
 
 		ended(t, leaving)
-		// The listing that was left is never ended: the next begins over it, which takes its run from it, and nothing is closed by it.
-		assert.Equal(t, listings{begun: 2, whole: 1, overlapped: 1, gone: 0}, rig.listingsOfPods())
+		assert.Equal(t, []string{"begin", "part", "end"}, rig.fromTheSecondListing())
+		assert.Zero(t, rig.listingsOfPods().gone)
 		assert.Len(t, rig.history.sink.of("end", "pods"), 1, "the one that left ends nothing")
 		assert.True(t, rig.sourceOf(t, "conn-2", "pods").following())
 	})
