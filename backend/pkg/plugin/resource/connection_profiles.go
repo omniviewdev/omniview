@@ -614,7 +614,7 @@ func withoutDesiredConnection(state desiredConnectionState, id string) desiredCo
 func (l *connectionLife) changeConnectionProfile(ctx context.Context, pluginID, id, operation string, connection *types.Connection, credentials *ConnectionProfileCredentials) (_result ConnectionProfileResult, retErr error) {
 	// Every change of a connection's profile (a save, an import, a reset, a removal) drops what the host last knew of it: that is
 	// about a connection that was configured otherwise, or is gone. The plugin's file is read before any lock is taken.
-	lastKnown := l.lastKnownOf(pluginID)
+	lastKnown := l.connectionMetadata.lastKnownOf(pluginID)
 	defer l.inventorySubscriptions.notifyInventory()
 	// The name and the look of a connection that is removed go once the profile lock is let go (deferred calls run in reverse order), so that a disk
 	// that is slow does not hold up the profile changes of the plugin. The removal is recorded before, under the lock, in no time.

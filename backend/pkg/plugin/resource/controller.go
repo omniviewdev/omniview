@@ -339,6 +339,7 @@ type controller struct {
 	generations
 	connectionBook
 	connectionTargets
+	connectionMetadata
 	connectionLife
 	inventorySubscriptions
 	*actions.Hub
@@ -1637,7 +1638,7 @@ func (l *connectionLife) loadConnections(
 		telemetryutil.RecordError(span, err)
 		return nil, err
 	}
-	l.retainLastKnownMetadata(pluginID, conns)
+	l.connectionMetadata.retainLastKnownMetadata(pluginID, conns)
 	return l.connectionBook.displayed(pluginID, conns), nil
 }
 
