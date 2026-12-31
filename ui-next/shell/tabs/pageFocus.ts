@@ -4,7 +4,7 @@ import type { PanelStore } from '../core/panel';
 import type { HistoryDirection, TabId, TabResult, TabsStore } from '../core/tabs';
 import { focusOf, withinChordTarget } from '../chords/router';
 import { clearBodyFocus } from '../panel/bodyFocus';
-import { isCovered } from '../swipe';
+import { openLayers } from '../swipe';
 
 const ISLAND = '[data-shell-region="island"]';
 
@@ -126,7 +126,7 @@ export function stepHistory(
     return;
   }
 
-  const covered = isCovered(document);
+  const before = openLayers(document);
   field.blur();
   const mine: Leaving = { store, tab, at: placeIn(store, tab), steps: [{ direction, went }] };
   leaving = mine;
@@ -135,7 +135,8 @@ export function stepHistory(
       leaving = undefined;
     }
 
-    if ((!covered && isCovered(document)) || placeIn(store, tab) !== mine.at) {
+    const asked = openLayers(document).some((layer) => !before.includes(layer));
+    if (asked || placeIn(store, tab) !== mine.at) {
       return;
     }
 
