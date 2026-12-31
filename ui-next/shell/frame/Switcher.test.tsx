@@ -1,7 +1,8 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { guardHeldKeys } from '../heldKey';
 import { Switcher } from './Switcher';
 import type { PlacesSource, SeveralWay, ShellPlaces, SwitcherRow, SwitcherSection } from './types';
 
@@ -126,9 +127,10 @@ describe('the switcher', () => {
     expect(screen.getByText('No connections')).toBeVisible();
   });
 
-  it('gives the focus back on Escape', async () => {
+  it('is a dialog with a name, and gives the focus back on Escape', async () => {
     const { user, cell } = mount();
     await user.click(cell);
+    expect(screen.getByRole('dialog', { name: 'Connections' })).toBeVisible();
     expect(screen.getByRole('combobox')).toHaveFocus();
     await user.keyboard('{Escape}');
     expect(cell).toHaveFocus();
@@ -288,6 +290,25 @@ describe('the ticks of a list over several connections', () => {
     expect(on()).toEqual(['eu']);
   });
 
+  it('are given up by an Enter that is held on Cancel, and nothing opens after them', async () => {
+    const stop = guardHeldKeys(window);
+    const { choose, cell } = await ticks();
+    screen.getByRole('button', { name: 'Cancel' }).focus();
+    for (const repeat of [false, true, true, true]) {
+      const on = document.activeElement!;
+      if (fireEvent.keyDown(on, { key: 'Enter', code: 'Enter', repeat })) {
+        act(() => {
+          (on as HTMLElement).click();
+        });
+      }
+    }
+
+    stop();
+    expect(choose).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(cell).toHaveFocus();
+  });
+
   it('are given up with the button, and when another page comes while the list is away', async () => {
     const { user, apply, on, open, goTo } = await ticks();
     await user.click(screen.getByRole('button', { name: 'Show' }));
@@ -353,5 +374,53 @@ describe('the ticks of a list over several connections', () => {
     });
     expect(screen.getAllByRole('option', { selected: true })).toHaveLength(1);
     expect(screen.getByRole('option', { selected: true })).toHaveAccessibleName(/^us,/);
+  });
+});
+
+// What the window does for all that is in it.
+describe('the switcher, by an Enter that is held', () => {
+  beforeEach(() => guardHeldKeys(window));
+  /** The key goes to what has the focus, and presses a button as an engine does. */
+  const enter = (init: KeyboardEventInit = {}) => {
+    const on = document.activeElement!;
+    if (fireEvent.keyDown(on, { key: 'Enter', ...init }) && on instanceof HTMLButtonElement) {
+      act(() => {
+        on.click();
+      });
+    }
+  };
+
+  it('opens on the press and chooses nothing on the repeats, and goes back on a second press', () => {
+    const { cell, choose } = mount();
+    cell.focus();
+    enter();
+    enter({ repeat: true });
+    enter({ repeat: true });
+    expect(choose).not.toHaveBeenCalled();
+    expect(screen.getByRole('combobox')).toHaveFocus();
+    fireEvent.keyUp(document.activeElement!, { key: 'Enter' });
+    enter();
+    expect(choose.mock.calls).toEqual([['us', false]]);
+  });
+
+  it('does what a button of the list says, once, and opens nothing after it', () => {
+    const { cell, choose, disconnect } = mount();
+    cell.focus();
+    enter();
+    screen.getByRole('button', { name: 'Disconnect' }).focus();
+    enter();
+    enter({ repeat: true });
+    enter({ repeat: true });
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    expect(choose).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('goes nowhere with the Enter that takes the word of an input method', () => {
+    const { cell, choose } = mount();
+    cell.focus();
+    enter();
+    enter({ keyCode: 229 });
+    expect(choose).not.toHaveBeenCalled();
   });
 });

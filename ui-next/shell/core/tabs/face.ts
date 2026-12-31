@@ -86,6 +86,7 @@ export function faceOf(route: TabRoute, description: Description | undefined): F
       ].slice(0, LIMITS.facets)
     : [];
   const scope = scopeOf(source.scope);
+  const among = text(source.among);
   const pluginName = text(source.pluginName);
   const subject = normaliseSubject(source.subject);
   const context = normaliseContext(source.context);
@@ -97,6 +98,7 @@ export function faceOf(route: TabRoute, description: Description | undefined): F
     ...(mark === undefined ? {} : { mark }),
     ...(note === '' ? {} : { note }),
     ...(scope ? { scope } : {}),
+    ...(among === '' ? {} : { among }),
     path: Object.freeze(path),
     facets: Object.freeze(facets),
     ...(typeof source.qualifier === 'string'

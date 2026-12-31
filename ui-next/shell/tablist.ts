@@ -167,7 +167,10 @@ export function useTablist({ ids, selected, onClose, onMove, onDragOut }: Tablis
       refocus.current = null;
       const face = faceOf(element, id);
       if (face !== undefined) {
-        buttonOf(face)?.focus();
+        const button = buttonOf(face);
+        button?.setAttribute('data-ov-inherits-focus', '');
+        button?.focus();
+        button?.removeAttribute('data-ov-inherits-focus');
       }
     }
   });

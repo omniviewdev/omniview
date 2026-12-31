@@ -50,6 +50,8 @@ export type SetFace = {
   readonly members: readonly string[];
   readonly names: readonly string[];
   readonly name: string;
+  /** The name with all of them, but where it is the name of their folder. */
+  readonly full: string;
   readonly reaches: Nouns;
 };
 
@@ -82,10 +84,12 @@ export function faceOfSet(
 ): SetFace {
   const members = membersOf(set, home);
   const names = connectionNames(set, members, connections, home);
+  const name = setName(set, names, home);
   return {
     members,
     names,
-    name: setName(set, names, home),
+    name,
+    full: set.folder === undefined && names.length > 1 ? names.join(' + ') : name,
     reaches: nounsOf(connections, set.plugin),
   };
 }
@@ -403,7 +407,7 @@ export function createTogether({
         }
 
         const home = homeNow();
-        const { members, names, name } = faceOfSet(set, rows(), home);
+        const { members, names, name, full } = faceOfSet(set, rows(), home);
         const said = gaps.get(set.id);
         const marked = markOf(
           members.map((key) => {
@@ -417,7 +421,7 @@ export function createTogether({
         );
         return {
           name,
-          full: set.folder === undefined ? names.join(' + ') : undefined,
+          full: set.folder === undefined ? full : undefined,
           app: entryOf(plugins, set.plugin)?.name ?? set.plugin,
           several: {
             count: members.length,

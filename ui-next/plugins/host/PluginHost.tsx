@@ -1355,22 +1355,25 @@ function createHost(
   // The lists over several connections. The new frame alone draws them, and every window keeps them. What the tabs name is read before the tabs are.
   const sets = createSets(session?.sets);
   const model: { current: TabsStore | undefined } = { current: undefined };
+  const faceOf = (id: string) => {
+    const set = sets.get(id);
+    return (
+      set &&
+      faceOfSet(
+        set,
+        known.current?.store.getSnapshot().connections ?? [],
+        known.current?.organization?.getSnapshot().home,
+      )
+    );
+  };
+
   const contributions = createContributions({
     plugins,
     frames,
     names,
     together: {
-      nameOf: (id) => {
-        const set = sets.get(id);
-        return (
-          set &&
-          faceOfSet(
-            set,
-            known.current?.store.getSnapshot().connections ?? [],
-            known.current?.organization?.getSnapshot().home,
-          ).name
-        );
-      },
+      nameOf: (id) => faceOf(id)?.name,
+      fullOf: (id) => faceOf(id)?.full,
       backOf: (id) => {
         const from = sets.get(id)?.from;
         const state = model.current?.getSnapshot();

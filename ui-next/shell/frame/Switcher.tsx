@@ -399,7 +399,7 @@ export function Switcher({
         type="button"
         tabIndex={0}
         className={styles.cell}
-        aria-haspopup="listbox"
+        aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         aria-label={said === undefined ? `Switch from ${name}` : `Switch from ${name}, ${said}`}
@@ -425,6 +425,8 @@ export function Switcher({
           popover="manual"
           className={styles.popup}
           data-ov-area="floating"
+          role="dialog"
+          aria-label={ticks === undefined ? 'Connections' : ticks.title}
           data-shell-part="switcher"
         >
           {ticks === undefined ? (
