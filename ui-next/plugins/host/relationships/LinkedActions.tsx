@@ -36,8 +36,8 @@ type Hold = ReturnType<typeof createHold>;
 
 function createHold() {
   let release: (() => void) | undefined;
-  // Not set while the ask is still to make; after it, or once the menu has closed, what ends it.
   let stopAccess: (() => void) | undefined;
+  let closed = false;
   return {
     /** Keeps the actions of the kind retained, in place of what was retained before. */
     retain(next: () => void) {
@@ -48,20 +48,21 @@ function createHold() {
       release?.();
       release = undefined;
     },
-    /** Asks about access, once for the opening. */
-    askOnce(ask: () => () => void): boolean {
-      if (stopAccess !== undefined) {
-        return false;
+    /** Asks about access for as long as the menu is open. The store asks the plugin once for one list and one version of the object: the new hold is taken before the old one goes, so that the same is not asked twice. */
+    ask(request: () => () => void) {
+      if (closed) {
+        return;
       }
 
-      stopAccess = () => undefined;
-      stopAccess = ask();
-      return true;
+      const next = request();
+      stopAccess?.();
+      stopAccess = next;
     },
     /** The menu has closed: the ask about access was for the menu, and is not made again. */
     closed() {
+      closed = true;
       stopAccess?.();
-      stopAccess = () => undefined;
+      stopAccess = undefined;
     },
     /** The opening is gone (its menu closed with nothing chosen, its run is over, or the section went, which leaves a waiting run nothing to run on), or is drawn again as a development build does. */
     gone() {
@@ -372,11 +373,9 @@ function Reader({ port, host, standing, opening, drop }: ReaderProps) {
       reference: answer.record.reference,
       record: answer.record,
     };
+    // Before the items are read, so that they say that they wait for the answer.
+    hold.ask(() => store.requestAccess(target));
     let items = store.items(target);
-    // The ask itself tells the store's readers, this one among them.
-    if (hold.askOnce(() => store.requestAccess(target))) {
-      items = store.items(target);
-    }
 
     preloadDialogPart();
 

@@ -6,6 +6,8 @@ import { installDialog } from '../../../shell/palette/testing';
 import { ActionDialogs } from './ActionDialogs';
 // The form is a chunk of its own: loaded here, its first load is not part of the first test that draws it.
 import './ActionParameters';
+import type { Approval } from '../../../../packages/omniviewdev-runtime/src/action/host';
+import type { Runs } from './firstAnswer';
 import { createActionRunner, triggerAction } from './run';
 import type { ActionStore } from './store';
 import type { ActionItemV1 } from './types';
@@ -84,7 +86,7 @@ const refused = (fields: Record<string, string>, code = 'INVALID_REQUEST') =>
     }),
   );
 
-async function open(descriptor: ActionDescriptor) {
+async function open(descriptor: ActionDescriptor, runs?: Runs) {
   const item: ActionItemV1 = {
     ref: { action: descriptor.id, target: { pluginID: 'fixture', route: { connection: '' } } },
     descriptor,
@@ -112,7 +114,7 @@ async function open(descriptor: ActionDescriptor) {
     hostEntry: () => undefined,
     requestAccess: () => () => undefined,
   };
-  const runner = createActionRunner(store);
+  const runner = createActionRunner(store, undefined, true, runs, () => undefined);
   onTestFinished(runner.dispose);
   render(<ActionDialogs runner={runner} pluginName={() => 'Fixture Tools'} />);
   await act(async () => {
@@ -185,6 +187,83 @@ it('opens the form again with what was typed when a run that answers the window 
     value: { name: { kind: 'string', value: 'quiet' } },
   });
   expect(await screen.findByRole('dialog', { name: 'Look up' })).toBeInTheDocument();
+});
+
+const denied = () =>
+  new Error(
+    JSON.stringify({
+      type: 'omniview:resource/forbidden',
+      title: 'Access denied',
+      status: 403,
+      detail: 'The operation is not permitted.',
+      code: 'FORBIDDEN',
+      notDispatched: true,
+      providerAccess: { reason: 'Your role cannot do this.', denied: 1, targets: 1 },
+    }),
+  );
+
+it.each([
+  ['a write', resize, 'startResourceAction', 'spinbutton', 'Copies', '40'],
+  ['a run that answers the window', lookup, 'callHostAction', 'textbox', 'Name', 'Loud'],
+] as const)(
+  'keeps the form of %s that the plugin does not allow, with what was typed and why, until the person closes it',
+  async (_what, descriptor, call, role, field, typed) => {
+    native[call].mockRejectedValue(denied());
+    const { user, form } = await open(descriptor);
+    await user.type(within(form()).getByRole(role, { name: field }), typed);
+    const send = () => within(form()).getByRole('button', { name: descriptor.label });
+
+    // The second press is refused as the first one was.
+    for (const times of [1, 2]) {
+      await user.click(send());
+      expect(native[call]).toHaveBeenCalledTimes(times);
+      expect(within(form()).getByRole(role, { name: field })).toHaveValue(typed);
+      expect(form()).toHaveTextContent(
+        'The action was not run. fixture says: “Your role cannot do this.”',
+      );
+      expect(send()).toBeEnabled();
+    }
+
+    await user.click(within(form()).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  },
+);
+
+it('goes back to what was typed last when the server refuses what followed a denial', async () => {
+  const question = { id: 'q', title: 'Resize it?', label: 'Yes, resize', destructive: false };
+  const answers = [
+    async () => Promise.reject(denied()),
+    async () => ({
+      id: 'run',
+      revision: 1,
+      presentation: { message: 'The server said no.' },
+      refused: true,
+      task: { state: 'failed' },
+    }),
+  ];
+  native.startResourceAction.mockImplementation(
+    async (_request: unknown, _observe: unknown, approval: Approval) => {
+      await approval.ask(question);
+      return answers.shift()!();
+    },
+  );
+  const { user, form } = await open(resize, {
+    subscribe: () => () => undefined,
+    getSnapshot: () => [],
+    getError: () => undefined,
+  });
+  for (const [typed, why] of [
+    ['11', 'Your role cannot do this.'],
+    ['22', 'The server said no.'],
+  ]) {
+    const copies = within(form()).getByRole('spinbutton', { name: 'Copies' });
+    await user.clear(copies);
+    await user.type(copies, typed);
+    await user.click(within(form()).getByRole('button', { name: 'Resize' }));
+    await user.click(await screen.findByRole('button', { name: 'Yes, resize' }));
+    expect(await screen.findByText(new RegExp(why))).toBeInTheDocument();
+    expect(within(form()).getByRole('spinbutton', { name: 'Copies' })).toHaveValue(typed);
+  }
 });
 
 it('refreshes the catalog and says so, and reopens no stale form, when a run that refuses fields says the actions changed', async () => {

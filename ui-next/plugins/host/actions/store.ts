@@ -46,7 +46,8 @@ export type ActionStore = {
    * Ask the plugin, once, whether the person's own credential allows the arm-declaring items of this target, and keep the answer
    * until the returned release runs (the menu closing) or the catalog observation is renewed. It asks nothing for a target none
    * of whose items declare the arm, and a second request for the same target while one is held joins it. Call it when a person
-   * opens a menu, never for a row on screen. The answer can only disable an item or say why.
+   * opens a menu, never for a row on screen. The answer can only disable an item or say why. For a newer version of the object take
+   * the new hold before the old one goes: what was answered of the old version stands until the new one is answered.
    */
   requestAccess(target: ActionTargetV1): () => void;
   /** Discover instance declarations from a retained type without inventing a reference or evaluating availability. */
@@ -124,8 +125,12 @@ type Observation = {
 type Access = {
   readonly observation: Observation;
   readonly abort: AbortController;
+  /** The object they are of, whatever its version (`objectKey`). */
+  readonly object: string;
   users: number;
   answers?: Map<string, ProviderAccessState>;
+  /** What was answered of the version of the object before this one: it stands until the answers are here. */
+  readonly before: ReadonlyMap<string, ProviderAccessState> | undefined;
 };
 type Catalog = {
   readonly pluginID: string;
@@ -153,12 +158,9 @@ function scopeOf({ reference, typeTarget, route }: ActionTargetV1): ActionScope 
   return reference ? 'instance' : typeTarget ? 'type' : route.connection ? 'connection' : 'plugin';
 }
 
-/**
- * The answers are held for one target of one catalog observation: the same resource at the same incarnation and source revision.
- * A recreated or changed object asks again.
- */
-function accessKey(
-  { pluginID, route, reference, typeTarget, record }: ActionTargetV1,
+/** One target of one catalog observation, whatever version of it a menu read: a recreated object is another one. */
+function objectKey(
+  { pluginID, route, reference, typeTarget }: ActionTargetV1,
   observation: Observation,
 ): string {
   return JSON.stringify([
@@ -167,9 +169,12 @@ function accessKey(
     route.connection,
     reference === undefined ? null : [reference.address, reference.incarnation ?? null],
     typeTarget ?? null,
-    record?.sourceRevision ?? null,
   ]);
 }
+
+/** The answers are held for one version of the object, by its source revision: a changed object asks again. */
+const accessKey = (target: ActionTargetV1, object: string): string =>
+  JSON.stringify([object, target.record?.sourceRevision ?? null]);
 
 function catalogType({ route, reference, typeTarget }: ActionTargetV1): string | undefined {
   const instance = reference !== undefined;
@@ -491,13 +496,13 @@ export function createActionStore(
       return undefined;
     }
 
-    const held = accesses.get(accessKey(target, observation));
+    const held = accesses.get(accessKey(target, objectKey(target, observation)));
     if (held === undefined || held.observation !== observation) {
       return undefined;
     }
 
     return (
-      held.answers?.get(descriptor.id) ??
+      (held.answers ?? held.before)?.get(descriptor.id) ??
       (held.answers === undefined ? { kind: 'pending' } : UNKNOWN_ACCESS)
     );
   }
@@ -810,11 +815,22 @@ export function createActionStore(
         return noop;
       }
 
-      const key = accessKey(target, entry.observation);
+      const object = objectKey(target, entry.observation);
+      const key = accessKey(target, object);
       let access = accesses.get(key);
       if (access === undefined || access.observation !== entry.observation) {
+        // A menu takes its hold on the new version before it lets the old one go, so the old one is still here.
+        let before: Access['before'];
+        for (const held of accesses.values()) {
+          if (held.object === object && held.observation === entry.observation) {
+            before = held.answers ?? held.before ?? before;
+          }
+        }
+
         const created: Access = {
           observation: entry.observation,
+          object,
+          before,
           abort: new AbortController(),
           users: 0,
         };

@@ -2649,9 +2649,7 @@ describe('a backend action added as a row button', () => {
         },
       },
     ];
-    const later = Promise.withResolvers<unknown>();
-    const allowed = [{ action: 'restart', state: 'allowed' }];
-    host.access.mockImplementation(async () => allowed);
+    host.access.mockImplementation(async () => [{ action: 'restart', state: 'allowed' }]);
     let sourceRevision = '1';
     const { leave } = await mount('list', [cogs, bolts], {
       recordOfRow: (name) => {
@@ -2669,26 +2667,17 @@ describe('a backend action added as a row button', () => {
     await userEvent.click(item('Restart'));
     const form = await screen.findByRole('dialog');
 
-    // The object changes twice under the open form, and the provider is slow to answer of the last version.
+    // The object changes twice under the open form, and the provider never answers of the last version.
     sourceRevision = '2';
     leave('row-30');
     await act(async () => undefined);
-    host.access.mockReturnValue(later.promise);
+    host.access.mockReturnValue(new Promise(() => undefined));
     sourceRevision = '3';
     leave('row-31');
     await act(async () => undefined);
     await userEvent.type(within(form).getByRole('textbox'), 'late');
     await userEvent.click(within(form).getByRole('button', { name: /^Restart/ }));
-    // Held for the answer, and nothing against the action is said meanwhile.
-    expect([
-      host.run.mock.calls.length,
-      form.textContent?.includes('no longer'),
-      form.textContent?.includes('Waiting for the resource to be read again.'),
-    ]).toEqual([0, false, true]);
-    await act(async () => {
-      later.resolve(allowed);
-    });
-
+    // What was answered of the version before stands: the form is sent, on the last version. The host asks the provider itself before it runs anything.
     await waitFor(() => {
       expect(host.run).toHaveBeenCalledOnce();
     });

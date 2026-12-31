@@ -1023,6 +1023,54 @@ describe('bound action joins', () => {
     },
   };
 
+  it('goes back to the common form, with what was typed and why, when the plugin does not allow the batch', async () => {
+    const { runner } = setup();
+    const receipt = { id: 'activity-parent', task: { state: 'running' } };
+    native.runBulkAction
+      .mockRejectedValueOnce(
+        JSON.stringify({
+          type: 'omniview:resource/forbidden',
+          title: 'Access denied',
+          status: 403,
+          detail: 'The operation is not permitted.',
+          code: 'FORBIDDEN',
+          notDispatched: true,
+          providerAccess: { denied: 1, targets: 2 },
+        }),
+      )
+      .mockResolvedValueOnce(receipt);
+    const descriptor = { ...first.descriptor, paramsSchema: { type: 'object' } as const };
+    const run = runner.runBulk([
+      { ...first, descriptor },
+      { ...second, descriptor },
+    ]);
+    const typed = { mode: 'fast' };
+    const send = () => {
+      const form = runner.getSnapshot();
+      if (form?.kind !== 'parameters') {
+        throw new Error('Missing batch form');
+      }
+
+      form.keep(typed);
+      form.submit(input);
+    };
+
+    send();
+    await vi.waitFor(() => {
+      expect(runner.getSnapshot()).toMatchObject({
+        kind: 'parameters',
+        draft: typed,
+        failure:
+          'The action was not run: fixture reports that 1 of 2 selected resources are not allowed for your credential.',
+      });
+    });
+    expect(runner.getPending()).toBeUndefined();
+    send();
+    await expect(run).resolves.toBe(receipt);
+    expect(native.runBulkAction).toHaveBeenCalledTimes(2);
+    runner.dispose();
+  });
+
   it('collects one common input, then releases the runner on an immutable batch admission', async () => {
     const { runner } = setup();
     const receipt = { id: 'activity-parent', task: { state: 'running' } };
