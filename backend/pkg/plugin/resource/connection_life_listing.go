@@ -617,7 +617,7 @@ func (l *connectionLife) loadConfiguredConnections(ctx context.Context, pluginID
 	if err = l.publishListedConnections(ctx, pluginID, generation, l.connectionBook.profileNative.of(pluginID), effective); err != nil {
 		return nil, err
 	}
-	l.tellEndedClients(ctx, pluginID, raw, changed)
+	l.tellEndedClients(ctx, pluginID, raw, changed) // What the plugin cannot say, the next read of the connection finds.
 	return effective, nil
 }
 
@@ -665,7 +665,7 @@ func (l *connectionLife) publishListedConnections(ctx context.Context, pluginID 
 		}
 	}
 	l.connectionBook.forgetEarlierLists(pluginID)
-	l.tellDroppedConnections(pluginID, listed, dropped)
+	l.tellDroppedConnections(ctx, pluginID, listed, dropped)
 	return nil
 }
 
@@ -771,7 +771,7 @@ func (l *connectionLife) refreshWatchedConnections(ctx context.Context, pluginID
 		return nil, err
 	}
 	l.connectionBook.emitConnectionSync(pluginID)
-	l.tellEndedClients(ctx, pluginID, provider, changed)
+	l.tellEndedClients(ctx, pluginID, provider, changed) // As after a load.
 	l.scheduleAutoConnect(pluginID, connections, types.ConnectionAutoConnectTriggerConnectionDiscovered)
 	return connections, nil
 }
@@ -779,13 +779,27 @@ func (l *connectionLife) refreshWatchedConnections(ctx context.Context, pluginID
 // tellDroppedConnections tells, for the caller that holds the profile lock, every window of the connections that the publication before this one listed
 // and this one does not: the plugin ends their clients and says nothing of it, so a window would go on reading one. They are told as not found,
 // which no page answers by connecting, and as disconnected when a later publication has them again, which a page on screen answers by
-// connecting once. Dropped is what the host held until now and the list lacks, which may never have been published (a start adds what it
+// connecting once, unless their client runs. Dropped is what the host held until now and the list lacks, which may never have been published (a start adds what it
 // answers). What the publication before listed counts as well: a reload or a profile removal takes a connection out of what the host holds
 // before it publishes.
-func (l *connectionLife) tellDroppedConnections(pluginID string, listed []types.Connection, dropped []string) {
+func (l *connectionLife) tellDroppedConnections(ctx context.Context, pluginID string, listed []types.Connection, dropped []string) {
 	back, gone := l.connectionBook.notePublished(pluginID, listed, dropped)
+	var again []string // Started since they were told as gone, before this list was read. The plugin may have ended these clients too.
 	for _, id := range back {
+		if l.generations.connectionStarted(pluginID, id) {
+			again = append(again, id)
+			continue
+		}
 		l.tellClientEnded(pluginID, id, types.ConnectionStatusDisconnected)
+	}
+	if len(again) != 0 {
+		provider, err := l.generations.getLifecycle(ctx, pluginID)
+		if err == nil {
+			again = l.tellEndedClients(ctx, pluginID, provider, again)
+		}
+		for _, id := range again { // Nobody knows whether the client runs: a page connects again.
+			l.tellClientEnded(pluginID, id, types.ConnectionStatusDisconnected)
+		}
 	}
 	for _, id := range gone {
 		l.tellClientEnded(pluginID, id, types.ConnectionStatusNotFound)
@@ -794,22 +808,26 @@ func (l *connectionLife) tellDroppedConnections(pluginID string, listed []types.
 
 // tellEndedClients tells every window of the changed connections whose client the plugin ended. A plugin ends the client of a connection whose
 // configuration it changed itself and says nothing of it: without this a window goes on reading a client that is gone, and offers no way to
-// connect again.
-func (l *connectionLife) tellEndedClients(ctx context.Context, pluginID string, provider any, changed []string) {
+// connect again. It answers the connections that the plugin said nothing of.
+func (l *connectionLife) tellEndedClients(ctx context.Context, pluginID string, provider any, changed []string) []string {
 	readiness, ok := provider.(resourcev2.ConnectionReadinessProvider)
 	if !ok {
-		return
+		return changed
 	}
+	var unanswered []string
 	// For all of them together: the plugin is asked under its profile lock.
 	reading, cancel := context.WithTimeout(ctx, healthProbeTimeout)
 	defer cancel()
 	for _, id := range changed {
 		status, err := readiness.GetConnectionStatus(reading, id)
-		if err != nil || status.Status != types.ConnectionStatusDisconnected {
-			continue // What it cannot say, the next read of the connection finds.
+		switch {
+		case err != nil:
+			unanswered = append(unanswered, id)
+		case status.Status == types.ConnectionStatusDisconnected:
+			l.tellClientEnded(pluginID, id, status.Status)
 		}
-		l.tellClientEnded(pluginID, id, status.Status)
 	}
+	return unanswered
 }
 
 // tellClientEnded forgets what the host kept of a connection's client and tells every window that it is gone.
