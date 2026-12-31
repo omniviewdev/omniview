@@ -12,6 +12,7 @@
   "ui-next/plugins/host/relationships/graphHost.ts": {
     "window?.showOf(state, plugin, connection)": 1
   },
+  "ui-next/plugins/host/window/useViewNavigation.tsx": { "tabs.getSnapshot()": 1 },
   "ui-next/shell/panel/Beside.tsx": { "store.getSnapshot()": 2 },
   "ui-next/shell/panel/hooks.ts": { "(usePanel().badges ?? NO_BADGES).counts(tool)": 1 },
   "ui-next/shell/panel/logs/LogSources.tsx": {
@@ -19,8 +20,12 @@
     "choice.hide(before.hidden, true)": 1,
     "choice.setView(before.view)": 1
   },
+  "ui-next/shell/plugins-page/List.tsx": { "model.row(id)": 2 },
   "ui-next/shell/settings/view/Body.tsx": { "plugin.session.getState()": 1 },
   "ui-next/shell/settings/view/Sections.tsx": { "context.form.field(id)": 1 },
   "ui-next/shell/settings/view/SettingRow.tsx": { "session.browse?.(id)": 1 },
-  "ui-next/shell/tabs/AllTabs.tsx": { "store.areaFace(id)": 1 }
+  "ui-next/shell/tabs/AllTabs.tsx": {
+    "store.areaFace(id)": 1,
+    "store.selectors.stripItem(state, id)": 1
+  }
 }

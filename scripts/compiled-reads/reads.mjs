@@ -4,7 +4,8 @@
 // The components and hooks are compiled as the app's build compiles them (vite.config.ts), and each call that the compiler keeps is looked up in the source with its types. A call is reported when it is made on an object that can be followed, or on a part of
 // one: its type has a `subscribe`. What `useSyncExternalStore` reads is not kept this way, and a component with 'use no memo' is not compiled, so neither is reported.
 //
-// Not seen: a plain function that is handed the store and reads it, and an object whose type does not say that it can be followed.
+// NOT SEEN: a function that reads the store and is called by its name, one of the component (`const at = () => places.here(); at()`) as well as one that is handed the store; a method taken off the store (`const { here } = places`, `ids.filter(places.has)`); and
+// an object whose type does not say that it can be followed, by `subscribe` and no other name (`follow`, `onListed`).
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -33,30 +34,50 @@ function nodeAt(source, start, end) {
   return found;
 }
 
-/** The calls of `name` in an expression, but for those of the functions in it. */
-function callsIn(expression, name) {
+/** What calls the function it is given at once, for each item. */
+const AT_ONCE = new Set(
+  'map flatMap filter find findIndex findLast some every reduce sort toSorted forEach'.split(' '),
+);
+
+/** The calls that `node` makes as it is evaluated: what a function in it does is made later, but for one that a list calls for each of its items. */
+function callsOf(node) {
   const found = [];
-  const visit = (node) => {
-    if (ts.isFunctionLike(node)) return;
+  const visit = (at) => {
     if (
-      ts.isCallExpression(node) &&
-      ts.isPropertyAccessExpression(node.expression) &&
-      node.expression.name.text === name
+      ts.isFunctionLike(at) &&
+      !(
+        ts.isCallExpression(at.parent) &&
+        ts.isPropertyAccessExpression(at.parent.expression) &&
+        AT_ONCE.has(at.parent.expression.name.text)
+      )
     )
-      found.push(node);
-    ts.forEachChild(node, visit);
+      return;
+    if (ts.isCallExpression(at)) found.push(at);
+    ts.forEachChild(at, visit);
   };
-  visit(expression);
+  visit(node);
   return found;
 }
+
+const nameOf = ({ expression }) =>
+  ts.isPropertyAccessExpression(expression) ? expression.name.text : undefined;
+const placeOf = (source, node) =>
+  source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
 
 /** Whether what a call is made on, or what holds that, can be followed. */
 function isFollowed(checker, call) {
   let at = call.expression;
   while (ts.isPropertyAccessExpression(at) || ts.isNonNullExpression(at)) {
     at = at.expression;
-    if (checker.getNonNullableType(checker.getTypeAtLocation(at)).getProperty('subscribe'))
-      return true;
+    const type = checker.getNonNullableType(checker.getTypeAtLocation(at));
+    if (type.flags & ts.TypeFlags.Any) {
+      const source = call.getSourceFile();
+      throw new Error(
+        `${path.basename(source.fileName)}:${placeOf(source, at)} \`${inline(at.getText(source))}\` has no type, so nobody can tell whether it is a store: are the packages built (\`task packages\`)?`,
+      );
+    }
+
+    if (type.getProperty('subscribe')) return true;
   }
   return false;
 }
@@ -91,11 +112,19 @@ export function keptReads(program, files, root = REPO) {
             const name = node.callee.property?.name;
             if (name === undefined || !node.loc?.start?.line) return;
             const at = nodeAt(source, position(node.loc.start), position(node.loc.end));
-            if (at === undefined) return;
+            if (at === undefined)
+              throw new Error(
+                `${file}:${node.loc.start.line} the call of \`${name}\` is not found in the source.`,
+              );
             // A call in `a ? b : c` or `a ?? b` has the place of the whole expression.
-            for (const call of ts.isCallExpression(at) ? [at] : callsIn(at, name))
-              if (ts.isPropertyAccessExpression(call.expression) && isFollowed(checker, call))
-                kept.add(call);
+            const calls = ts.isCallExpression(at)
+              ? [at]
+              : callsOf(at).filter((call) => nameOf(call) === name);
+            for (const call of calls.flatMap((each) => [
+              each,
+              ...(AT_ONCE.has(nameOf(each)) ? each.arguments.flatMap(callsOf) : []),
+            ]))
+              if (nameOf(call) !== undefined && isFollowed(checker, call)) kept.add(call);
           },
         });
       },
@@ -103,7 +132,7 @@ export function keptReads(program, files, root = REPO) {
     for (const call of [...kept].toSorted((a, b) => a.pos - b.pos))
       reads.push({
         file: path.relative(root, file).replaceAll('\\', '/'),
-        line: source.getLineAndCharacterOfPosition(call.getStart(source)).line + 1,
+        line: placeOf(source, call),
         call: inline(call.getText(source)),
       });
   }
@@ -118,7 +147,7 @@ export function problemsOf(reads, known) {
     if (left[file]?.[call] > 0) left[file][call] -= 1;
     else
       problems.push(
-        `${file}:${line} \`${call}\` is kept by the React Compiler and goes stale: read it with useSyncExternalStore, or give the component 'use no memo' and let it subscribe.`,
+        `${file}:${line} \`${call}\` is kept by the React Compiler and may go stale: read it with useSyncExternalStore, or give the component 'use no memo' and let it subscribe; one that never changes goes on the list, scripts/compiled-reads/known.json.`,
       );
   }
   for (const [file, calls] of Object.entries(left))
@@ -163,5 +192,6 @@ export function appProgram() {
       const from = path.relative(REPO, file).replaceAll('\\', '/');
       return compiled.test(from) && !unseen.test(from);
     });
+  if (files.length === 0) throw new Error('tsconfig.app.json names no file of the app.');
   return { program, files };
 }

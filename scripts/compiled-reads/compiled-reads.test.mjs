@@ -13,6 +13,7 @@ const SOURCE = `
 type Places = {
   readonly subscribe: (listener: () => void) => () => void;
   readonly here: () => string;
+  readonly has: (id: string) => boolean;
   readonly several?: { readonly label: () => string };
 };
 type Format = { readonly word: (text: string) => string };
@@ -47,6 +48,26 @@ test('a store that is asked by a plain call in a component is reported, and so i
   );
 });
 
+test('a store that is asked for each item of a list while the list is drawn is reported', () => {
+  assert.deepEqual(
+    reported(`export function Part({ places, ids }: { places: Places; ids: readonly string[] }) {
+      const open = ids.filter((id) => places.has(id)).length;
+      return <ul title={String(open)}>{ids.map((id) => <li key={id} title={ids.some((one) => places.has(one + id)) ? places.here() : id} />)}</ul>;
+    }`),
+    ['places.has(id)', 'places.has(one + id)', 'places.here()'],
+  );
+});
+
+test('a store whose type is not known ends the run: it could be any object', () => {
+  assert.throws(
+    () =>
+      reported(
+        'export function Part({ places }: { places: any }) {\n  return <p>{places.here()}</p>;\n}',
+      ),
+    /Part\.tsx:11 `places` has no type/,
+  );
+});
+
 test('a store that is followed, a component that is not compiled, a press and an object that cannot be followed are not', () => {
   assert.deepEqual(
     reported(`export function Followed({ places }: { places: Places }) {
@@ -58,7 +79,7 @@ test('a store that is followed, a component that is not compiled, a press and an
       return <p>{places.here()}</p>;
     }
     export function Pressed({ places, go }: { places: Places; go: (to: string) => void }) {
-      return <button onClick={() => { go(places.here()); }}>Go</button>;
+      return <ul>{['a', 'b'].map((id) => <li key={id} onClick={() => { go(places.here() + id); }}>Go</li>)}</ul>;
     }
     export function Plain({ format, text }: { format: Format; text: string }) {
       return <p>{format.word(text)}</p>;
