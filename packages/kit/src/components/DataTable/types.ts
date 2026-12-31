@@ -107,7 +107,7 @@ export type DataTableColumn<TRow> = {
   /** The value the column sorts by. A column without one cannot be sorted. A missing value (`undefined`) is last in either direction. */
   readonly sortKey?: ((row: TRow) => string | number | undefined) | undefined;
   readonly sortKind?: DataTableSortKind | undefined;
-  /** The text the cell shows, for the sampled measurement of the width a column of words needs. */
+  /** The text the cell shows, for the sampled measurement of the width a column of words needs. Without it that is the text it sorts by, and without either the words of a cell that is a string or a `CellView`, in a list of up to 1,000 rows without headings. */
   readonly text?: ((row: TRow) => string | readonly TextRun[]) | undefined;
   /** A `flex` or `id` column whose text is cut in the middle: how many trailing characters stay whole (the part that tells siblings apart). */
   readonly keepEnd?: ((row: TRow) => number) | undefined;
