@@ -579,7 +579,6 @@ func (c *controller) OnPluginInit(pluginID string, _ config.PluginMeta) {
 	c.lifecycleMu.Lock()
 	defer c.lifecycleMu.Unlock()
 	c.graphIngest.Load().pluginInstalled(pluginID)
-	c.keepRefusedLogins(pluginID)
 
 	// The legacy mixed cache is passive review/import data, not source truth.
 	// Leave its bytes untouched so failed discovery and restarts cannot erase it.
@@ -861,7 +860,6 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	c.queueCatalogRetirement(pluginID, "")
 	c.sources.invalidate(pluginID, "")
 
-	c.keepRefusedLogins(pluginID)
 	c.endList(pluginID)
 	c.connectionsChanged()
 	c.clearAutoConnectAttempts(pluginID)
@@ -1079,7 +1077,7 @@ func (l *connectionLife) startConnection(
 		}
 	case restart == nil && !startsByPress(ctx):
 		// It says nothing of who asks, such as a call of a plugin, whose Retry goes past the pause and past no login.
-		if refused := l.refusedOnce(pluginID, connectionID); refused != nil {
+		if refused := l.connectionBook.refusedOnce(pluginID, connectionID); refused != nil {
 			return types.ConnectionStatus{}, refused
 		}
 		l.connectionBook.endStartPause(pluginID, connectionID)

@@ -106,7 +106,7 @@ func (l *connectionLife) startTheOthers(quit context.Context, pluginID, provenID
 
 // loginWasRefused says that a sign-in is what the connection waits for.
 func (l *connectionLife) loginWasRefused(pluginID, connectionID string) bool {
-	refusal := l.refusedOnce(pluginID, connectionID)
+	refusal := l.connectionBook.refusedOnce(pluginID, connectionID)
 	return refusal != nil && refusal.Code == unauthorizedCode
 }
 

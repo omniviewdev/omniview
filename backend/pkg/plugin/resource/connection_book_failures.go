@@ -226,8 +226,13 @@ func (b *connectionBook) lastStartFailure(pluginID, connectionID string) *apperr
 // Nil: it does not.
 func (b *connectionBook) LoginRefused(pluginID, connectionID string) *apperror.AppError {
 	b.connsMu.RLock()
+	defer b.connsMu.RUnlock()
+	return b.loginRefusedLocked(pluginID, connectionID)
+}
+
+// loginRefusedLocked is LoginRefused. The caller holds connsMu.
+func (b *connectionBook) loginRefusedLocked(pluginID, connectionID string) *apperror.AppError {
 	refusal, before := b.startFailures[pluginID][connectionID], b.refusedLogins[pluginID][connectionID].failure
-	b.connsMu.RUnlock()
 	if refusal == nil {
 		b.health.mu.Lock()
 		if entry := b.health.entries[healthKey{pluginID, connectionID}]; entry != nil {

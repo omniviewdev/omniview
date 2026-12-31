@@ -79,7 +79,7 @@ func (of *comebacks) unlessRemoved(pluginID string, seen uint64, keep func()) {
 func (l *connectionLife) PluginGone(pluginID string, died bool) {
 	// An open run may not say that it goes on for as long as the plugin once asked to wait.
 	defer l.tellRuns(pluginID, "")
-	l.keepRefusedLogins(pluginID)
+	l.connectionBook.keepRefusedLogins(pluginID)
 	l.endExpected(pluginID)
 	l.connectionBook.connsMu.RLock()
 	listed := slices.Collect(maps.Keys(l.connectionBook.lostConnections[pluginID])) // A read of the list that failed as the plugin died emptied it.
@@ -89,7 +89,7 @@ func (l *connectionLife) PluginGone(pluginID string, died bool) {
 	l.connectionBook.connsMu.RUnlock()
 	on := make(map[string]bool)
 	for _, id := range listed {
-		if l.loginOpen(pluginID, id) && l.refusedOnce(pluginID, id) == nil {
+		if l.loginOpen(pluginID, id) && l.connectionBook.refusedOnce(pluginID, id) == nil {
 			_ = l.connectionBook.keepOpenLogin(pluginID, id)
 		}
 		if l.generations.connectionStarted(pluginID, id) {
@@ -143,7 +143,7 @@ func (l *connectionLife) endExpected(pluginID string) {
 // onlyByPerson is why the connection is started by nobody but a person: its login is refused, by a single check too, or was not finished, it
 // is held, or it points elsewhere now. Nil: it is not.
 func (l *connectionLife) onlyByPerson(pluginID, connectionID string) error {
-	if refusal := l.refusedOnce(pluginID, connectionID); refusal != nil {
+	if refusal := l.connectionBook.refusedOnce(pluginID, connectionID); refusal != nil {
 		return refusal
 	}
 	return l.mayStart(pluginID, connectionID)
@@ -409,6 +409,11 @@ const maxRefusedLogins = 1024
 func (b *connectionBook) loginUnfinished(pluginID, connectionID string) *apperror.AppError {
 	b.connsMu.RLock()
 	defer b.connsMu.RUnlock()
+	return b.loginUnfinishedLocked(pluginID, connectionID)
+}
+
+// loginUnfinishedLocked is loginUnfinished. The caller holds connsMu.
+func (b *connectionBook) loginUnfinishedLocked(pluginID, connectionID string) *apperror.AppError {
 	failure := b.startFailures[pluginID][connectionID]
 	if failure == nil {
 		failure = b.refusedLogins[pluginID][connectionID].failure
@@ -421,14 +426,21 @@ func (b *connectionBook) loginUnfinished(pluginID, connectionID string) *apperro
 
 // refusedOnce is LoginRefused, and counts a single check too, which a window has told as a sign-in already, and a login that was not
 // finished.
-func (l *connectionLife) refusedOnce(pluginID, connectionID string) *apperror.AppError {
-	if refusal := cmp.Or(l.connectionBook.LoginRefused(pluginID, connectionID), l.connectionBook.loginUnfinished(pluginID, connectionID)); refusal != nil {
+func (b *connectionBook) refusedOnce(pluginID, connectionID string) *apperror.AppError {
+	b.connsMu.RLock()
+	defer b.connsMu.RUnlock()
+	return b.refusedOnceLocked(pluginID, connectionID)
+}
+
+// refusedOnceLocked is refusedOnce. The caller holds connsMu.
+func (b *connectionBook) refusedOnceLocked(pluginID, connectionID string) *apperror.AppError {
+	if refusal := cmp.Or(b.loginRefusedLocked(pluginID, connectionID), b.loginUnfinishedLocked(pluginID, connectionID)); refusal != nil {
 		return refusal
 	}
-	l.connectionBook.health.mu.Lock()
-	entry := l.connectionBook.health.entries[healthKey{pluginID, connectionID}]
+	b.health.mu.Lock()
+	entry := b.health.entries[healthKey{pluginID, connectionID}]
 	refused := entry != nil && entry.refusals > 0
-	l.connectionBook.health.mu.Unlock()
+	b.health.mu.Unlock()
 	if !refused {
 		return nil
 	}
@@ -441,19 +453,35 @@ func loginRefusal() *apperror.AppError {
 	return refusal
 }
 
-// keepRefusedLogins keeps, through a stop of the plugin and a list without the connection, what only a person ends: that a login is refused,
-// and why the host holds a connection. Pages start by themselves what they find stopped. It is told before the list is written anew.
-func (l *connectionLife) keepRefusedLogins(pluginID string) {
-	for _, connection := range l.connectionBook.getConnections(pluginID) {
-		l.connectionBook.setRefusal(pluginID, connection, l.refusalToKeep(pluginID, connection.ID))
+// keepRefusedLogins keeps of each listed connection, through a stop of the plugin and a list without it, what only a person ends: that a login
+// is refused, and why the host holds a connection. Pages start by themselves what they find stopped.
+func (b *connectionBook) keepRefusedLogins(pluginID string) {
+	b.connsMu.Lock()
+	defer b.connsMu.Unlock()
+	b.keepRefusedLoginsLocked(pluginID)
+}
+
+// keepRefusedLoginsLocked is keepRefusedLogins. The caller holds connsMu, and drops rows only after it.
+func (b *connectionBook) keepRefusedLoginsLocked(pluginID string) {
+	for _, connection := range b.connections[pluginID] {
+		b.keepRefusedLoginLocked(pluginID, connection)
 	}
 }
 
-// refusalToKeep is why only a person may start a listed connection: its login is refused, or the host holds it. Nil: it is not so.
-func (l *connectionLife) refusalToKeep(pluginID, connectionID string) *apperror.AppError {
-	refusal := l.refusedOnce(pluginID, connectionID)
-	if refusal == nil && l.connectionHeld(pluginID, connectionID) {
-		refusal = l.connectionBook.lastStartFailure(pluginID, connectionID)
+func (b *connectionBook) keepRefusedLoginLocked(pluginID string, connection types.Connection) {
+	if refusal := b.refusalToKeepLocked(pluginID, connection.ID); refusal != nil {
+		b.keepRefusedLocked(pluginID, connection, refusal)
+	} else {
+		delete(b.refusedLogins[pluginID], connection.ID)
+	}
+}
+
+// refusalToKeepLocked is why only a person may start a listed connection: its login is refused, or the host holds it. Nil: it is not so.
+// The caller holds connsMu.
+func (b *connectionBook) refusalToKeepLocked(pluginID, connectionID string) *apperror.AppError {
+	refusal := b.refusedOnceLocked(pluginID, connectionID)
+	if refusal == nil && b.held(pluginID, connectionID) {
+		refusal = b.startFailures[pluginID][connectionID]
 	}
 	return refusal
 }
@@ -465,11 +493,13 @@ type refusedBefore struct {
 }
 
 // refusedOf is what is known of those of the connections that only a person may start.
-func (l *connectionLife) refusedOf(pluginID string, connectionIDs []string) map[string]refusedBefore {
+func (b *connectionBook) refusedOf(pluginID string, connectionIDs []string) map[string]refusedBefore {
+	b.connsMu.RLock()
+	defer b.connsMu.RUnlock()
 	refused := make(map[string]refusedBefore)
 	for _, id := range connectionIDs {
-		if failure := l.refusalToKeep(pluginID, id); failure != nil {
-			refused[id] = refusedBefore{failure: failure, checks: l.connectionBook.healthRefused(pluginID, id)}
+		if failure := b.refusalToKeepLocked(pluginID, id); failure != nil {
+			refused[id] = refusedBefore{failure: failure, checks: b.healthRefused(pluginID, id)}
 		}
 	}
 	return refused

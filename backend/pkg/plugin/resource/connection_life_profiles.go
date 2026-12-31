@@ -796,7 +796,7 @@ func (l *connectionLife) changeConnectionProfile(ctx context.Context, pluginID, 
 	routes, retire := profileConnectionChanges(current, native, claims.resolve(next).state)
 	held := slices.Clone(l.connectionBook.getConnections(pluginID))
 	// The change takes them out of the list, which forgets why.
-	refused, removals := l.refusedOf(pluginID, retire), l.comebacks.removalsOf(pluginID)
+	refused, removals := l.connectionBook.refusedOf(pluginID, retire), l.comebacks.removalsOf(pluginID)
 	release, err := l.beginConfigurationChanges(ctx, pluginID, generation, routes, retire)
 	if err != nil {
 		return ConnectionProfileResult{}, err
@@ -810,7 +810,7 @@ func (l *connectionLife) changeConnectionProfile(ctx context.Context, pluginID, 
 		l.comebacks.unlessRemoved(pluginID, removals, func() {
 			for _, connection := range held {
 				if was, isRefused := refused[connection.ID]; isRefused {
-					l.connectionBook.setRefusal(pluginID, connection, was.failure)
+					l.connectionBook.keepRefusalOf(pluginID, connection, was.failure)
 				}
 			}
 		})

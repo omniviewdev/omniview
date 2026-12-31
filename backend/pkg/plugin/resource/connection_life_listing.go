@@ -439,7 +439,6 @@ func (l *connectionLife) settleFailedList(pluginID string, generation *pluginSta
 	if l.generations.plugins[pluginID] != generation || generation.ctx.Err() != nil {
 		return
 	}
-	l.keepRefusedLogins(pluginID)
 	if keep {
 		if !l.connectionBook.putBackRows(pluginID, held, listed) {
 			return
@@ -525,7 +524,7 @@ func (l *connectionLife) loadConfiguredConnections(ctx context.Context, pluginID
 		return nil, err
 	}
 	defer cleanup()
-	l.keepRefusedLogins(pluginID)
+	defer l.connectionBook.readList(pluginID)()
 	features, err := l.generations.providerFeatures(ctx, pluginID, raw)
 	if err != nil {
 		return nil, err
@@ -703,7 +702,7 @@ func (l *connectionLife) refreshWatchedConnections(ctx context.Context, pluginID
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	l.keepRefusedLogins(pluginID)
+	defer l.connectionBook.readList(pluginID)()
 	// What the plugin lists itself is read on both sides of the list: a list is published with the one it was made of.
 	before, err := l.watchedNative(ctx, pluginID)
 	if err != nil {

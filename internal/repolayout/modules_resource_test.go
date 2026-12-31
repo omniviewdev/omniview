@@ -10,14 +10,14 @@ func resourceModules() moduleRules {
 			{name: "inventorySubscriptions", methods: 2, fields: 3},
 			{name: "generations", methods: 26, fields: 7},
 			// 19 more than #2750: the writes that the controller made itself, and what tells of a listing.
-			// 2 methods more: healthRefused and healthPutBack, for a removal that the plugin refuses.
-			{name: "connectionBook", methods: 72, fields: 23},
+			// 12 methods and 2 fields more: why only a person starts a connection is kept as its row is dropped, under one hold of connsMu. 4 came
+			// from connectionLife; the others are what has to be asked under the lock, and what a removal that the plugin refuses gives back.
+			{name: "connectionBook", methods: 82, fields: 25},
 			// 2 methods and 1 field more than #2760: the last answered move that a create is held to, and whether it is on the disk.
 			{name: "connectionTargets", methods: 35, fields: 24},
 			{name: "connectionMetadata", methods: 12, fields: 5},
 			// 55 methods and 5 fields more than #2768, besides tellRuns: what starts, stops, checks and lists connections, and changes their profiles.
-			// 2 more: refusedOf and refusalToKeep, for a removal that the plugin refuses.
-			{name: "connectionLife", methods: 143, fields: 30},
+			{name: "connectionLife", methods: 139, fields: 30},
 			// The creates that are followed: new with its first create, so nothing of the root moved.
 			{name: "createRuns", methods: 14, fields: 9},
 		},
