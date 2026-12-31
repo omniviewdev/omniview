@@ -96,14 +96,19 @@ const GRAPH = [
 const HELD = ['useDraft', 'useOpenPage', 'useUnsaved', 'useViewParams', 'useViewTitle'];
 /** Owner-page capabilities that never reach a contribution. */
 const WITHHELD = [
+  'RunLine',
   'callAction',
+  'createObject',
   'extensionRootOf',
+  'newPress',
   'openResource',
   'pluginData',
   'runAction',
   'telemetry',
   'useConnectionFindings',
   'useFindings',
+  'useRun',
+  'useRuns',
 ];
 
 function entry() {

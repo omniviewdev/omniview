@@ -218,6 +218,9 @@ describe('the runtime a loaded bundle is given', () => {
     const { names } = (await importBundle('acme')) as { readonly names: readonly string[] };
 
     expect(names).toContain('runAction');
+    expect(names).toEqual(
+      expect.arrayContaining(['RunLine', 'createObject', 'newPress', 'useRun', 'useRuns']),
+    );
     expect(
       names.filter((name) =>
         ['applyResource', 'previewAction', 'callHostAction', 'runBulkAction'].includes(name),

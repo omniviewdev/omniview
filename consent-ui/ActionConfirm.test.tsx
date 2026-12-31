@@ -3144,6 +3144,24 @@ describe('the next window for an apply', () => {
     expect(prompt.getByRole('button', { name: 'Apply' })).toBeVisible();
   });
 
+  it('says once, and not as a warning, what a plugin does not tell of a create', async () => {
+    const { prompt } = await showWire({
+      ...applyRun,
+      facts: [
+        {
+          label: 'Not told',
+          values: [{ text: 'Not told by Widgets: account, side effects, preview' }],
+        },
+      ],
+    });
+    expect(factOf(prompt, 'Not told')).toHaveTextContent(
+      'Not told by Widgets: account, side effects, preview',
+    );
+    expect(prompt.queryByText('Not checked by server')).toBeNull();
+    expect(prompt.queryByText('Previewed')).toBeNull();
+    expect(document.querySelector('[data-ov-role="attention"]')).toBeNull();
+  });
+
   it("says when a page of a plugin asked, names the plugin as text, and keeps the window's own apply as it was", async () => {
     const { prompt } = await showWire({
       ...applyRun,
@@ -3381,9 +3399,9 @@ describe('the next window for a fix that says why', () => {
       context: { ...fixRun.context, changes, omittedChanges: undefined },
     });
     const items = within(prompt.getByRole('list', { name: 'Changes' })).getAllByRole('listitem');
-    expect(within(items[0]).getAllByRole('img', { name: 'Value withheld' })).toHaveLength(2);
-    expect(within(items[1]).getAllByRole('img', { name: 'Value withheld' })).toHaveLength(1);
-    expect(within(items[2]).getAllByRole('img', { name: 'Value withheld' })).toHaveLength(1);
+    expect(within(items[0]).getAllByText('hidden')).toHaveLength(2);
+    expect(within(items[1]).getAllByText('hidden')).toHaveLength(1);
+    expect(within(items[2]).getAllByText('hidden')).toHaveLength(1);
   });
 
   it('draws only what the context holds', async () => {

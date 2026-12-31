@@ -381,6 +381,20 @@ export class ConnectionStatus {
      */
     "clientId"?: string;
 
+    /**
+     * Place is the account or cluster that the client of a CONNECTED status reaches, as Lifecycle.Reached said when this
+     * status was made. PlaceState is PlaceReached with a Place, PlaceNotKnown when it could not be read, and empty when
+     * the plugin cannot tell. Both travel only to a host that announced resourcev2.FeatureWrites.
+     */
+    "place"?: string;
+    "placeState"?: string;
+
+    /**
+     * Found is how the SDK carries the name in resourcev2.NewReplaced to a host. A plugin does not set it, and a host
+     * reads it with resourcev2.FoundTarget.
+     */
+    "found"?: string;
+
     /** Creates a new ConnectionStatus instance. */
     constructor($$source: Partial<ConnectionStatus> = {}) {
         if (!("connection" in $$source)) {

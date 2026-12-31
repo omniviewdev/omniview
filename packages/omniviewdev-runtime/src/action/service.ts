@@ -3,6 +3,8 @@ import { projectActivityRecord } from '../activity/proposals';
 import type { ActivityRecord } from '../activity/types';
 import { ErrorTypes } from '../errors/types';
 import type { Value } from '../resource/v2/domain';
+import type { CreateOutcome } from '../ui/createObject';
+import type { RunEntry } from '../ui/runs';
 import type { ActionAnswer, Approval, DeleteBatchResult } from './hostTypes';
 
 const service = 'github.com/omniviewdev/omniview/backend/pkg/actions.Service';
@@ -45,6 +47,10 @@ type RunResults = {
   'delete-withdraw': { value: Value };
   'run-withdraw': { value: Value };
   command: { value: Value };
+  create: { create: CreateOutcome };
+  'create-withdraw': { value: Value };
+  runs: { runs?: readonly RunEntry[] };
+  'run-do': { runs?: readonly RunEntry[] };
 };
 
 /**

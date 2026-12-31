@@ -1,6 +1,7 @@
 package mcprelay
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 const toolAuthorizationExpired = "tool authorization expired"
@@ -201,11 +203,16 @@ func consentEffect(tool ToolInfo) string {
 	switch {
 	case tool.ReadOnly:
 		return string(sdkaction.EffectRead)
-	case tool.Destructive && tool.Group == "":
+	case tool.Destructive && tool.Group == "" && !tool.creates():
 		return string(sdkaction.EffectDestructive)
 	default:
 		return string(sdkaction.EffectWrite)
 	}
+}
+
+// creates says that the tool makes a new object of a resource type.
+func (t ToolInfo) creates() bool {
+	return t.Resource != nil && t.Resource.Operation == opResourceMutate && t.Resource.Verb == resourcev2.VerbCreate
 }
 
 func setConsentText(req *access.Confirmation, tool ToolInfo) {
@@ -216,6 +223,12 @@ func setConsentText(req *access.Confirmation, tool ToolInfo) {
 	if tool.Group != "" {
 		req.Label = "Continue"
 		req.Message = "Starts the connection. Does not approve an operation."
+		return
+	}
+
+	if tool.creates() {
+		actions.SetCreateTitle(req, tool.Resource.Descriptor.DisplayName, tool.Resource.Type, apperror.CleanDisplayText(req.Target.Object))
+		req.Facts = append(req.Facts, actions.NothingToldOfCreate(cmp.Or(req.PluginName, req.PluginID)))
 		return
 	}
 

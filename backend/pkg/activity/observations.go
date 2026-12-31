@@ -322,6 +322,9 @@ func (s *Service) ClearHistory() error {
 		return err
 	}
 	s.publishLocked(removed)
+	if s.followed != nil {
+		s.keepClearedLocked(time.Now().UTC())
+	}
 	cleared = true
 	return nil
 }
@@ -577,6 +580,8 @@ func (s *Service) retire(owner string) error {
 		}
 		lost := ""
 		switch {
+		case active(v.Record) && s.isFollowed(id):
+			continue
 		case active(v.Record):
 			lost = why
 			v = detach(v)

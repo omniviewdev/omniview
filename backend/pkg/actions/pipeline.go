@@ -74,6 +74,9 @@ type Hub struct {
 	borrowing     Borrowing
 	pluginNames   func(pluginID string) string
 	grants        liveGrants
+	// creates are the presses of creates that are asked about, and follow the runs that came of them (create_follow.go).
+	creates createFlights
+	follow  runFollow
 }
 
 func New(host Host, emit func(string, ActionSnapshot)) *Hub {
@@ -89,6 +92,10 @@ func New(host Host, emit func(string, ActionSnapshot)) *Hub {
 		pendingConsent: sync.WaitGroup{}, activeBatches: sync.WaitGroup{}, pageDeclines: pageDeclines{mu: sync.Mutex{}, held: nil, refusals: nil}, pageRefusals: pageDeclines{mu: sync.Mutex{}, held: nil, refusals: nil},
 		accessDeadline: actionAccessDeadline, bulkAccessDeadline: bulkAccessDeadline,
 		delegator: nil, borrowing: nil, pluginNames: nil, grants: liveGrants{mu: sync.Mutex{}, closed: false, live: nil},
+		creates: createFlights{mu: sync.Mutex{}, calls: nil, withdrawn: nil}, follow: runFollow{
+			files: nil, clock: wallClock{}, source: nil, rows: nil, emit: nil, mu: sync.Mutex{}, memories: nil, recalled: nil, named: nil, calling: nil,
+			watches: nil, atOnce: nil, shown: nil, told: nil, ctx: nil, stop: nil, timer: nil, looks: sync.WaitGroup{},
+		},
 	}
 }
 

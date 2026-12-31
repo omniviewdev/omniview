@@ -115,6 +115,8 @@ func toolResponse(ctx context.Context, tool ToolInfo, args []byte, result *mcp.C
 		return errorResult(agentRecordUnavailable), nil
 	case errors.Is(err, actions.ErrCannotRunActions):
 		return errorResult(actions.CannotRunActions), nil
+	case errors.Is(err, errCreateInWindow):
+		return errorResult(createInWindow), nil
 	case errors.Is(err, resource.ErrAgentWriteOnly):
 		return errorResult(resource.AgentWriteOnlySentence), nil
 	case errors.Is(err, resource.ErrConnectionDisconnected):

@@ -14,7 +14,7 @@
 //      meaning. It lands in this file, the report and the list of names in `v2.test.ts` together. Plugins that need a new name state which host
 //      version first serves it.
 //
-// The values are the owner's data accessors and helpers, the log session store, a plugin's own saved data, the one-shot action call, the opaque native-root accessor and the helpers that draw the history's graph. No component, no router, no raw RPC.
+// The values are the owner's data accessors and helpers, the log session store, a plugin's own saved data, the one-shot action call, the opaque native-root accessor, the helpers that draw the history's graph, and a page's create with its runs. One component, `RunLine`, which the host draws; no router, no raw RPC.
 // The TYPES are the closure of their signatures: every type a hook's parameters or results mention is exported here, so the API report holds the
 // whole shape a plugin compiles against and a change to any of them shows in its diff (the build fails on a type that is mentioned and not exported).
 
@@ -27,7 +27,8 @@ import { collectionRootOf, type ExtensionRootV1 } from '../resource/v2/extension
 import type { HostRecord } from '../resource/v2/host';
 import { noTelemetry, type PluginTelemetry } from './pluginTelemetry';
 import type { LinkedResource } from '@omniviewdev/kit';
-import { useCallback, useContext, useState } from 'react';
+import { createElement, useCallback, useContext, useState, type ReactElement } from 'react';
+import type { RunLineProps } from './runLineProps';
 import { OwnViewDoubleContext } from '../viewdata/readsDouble';
 
 /**
@@ -357,6 +358,21 @@ export type { CallActionOptions } from './callAction';
 // `omniview/resource.apply.v1`, on the record the page on screen shows: the window's gate builds the request it sends (`ui-next/plugins/loader/pageApplyGate.ts`). A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the name, so a plugin tests for it.
 export { runAction } from './runAction';
 export type { ActionOutcome, RunActionOptions } from './runAction';
+
+// One object that a page creates, and what becomes of it: `createObject` asks the host, which asks the person, saves the run, sends once and follows it; `useRun` and `useRuns` read the host's record live, also after a restart; `RunLine` draws one run. Each acts for the page's own plugin:
+// the loader binds them (`ui-next/plugins/loader/importBundle.ts`), and a contributor has none of them. MINOR additions, on the terms of rule 4: a host that predates them has an entry without the names, so a plugin tests for them.
+export { createObject, newPress } from './createObject';
+export type { CreateOptions, CreateOutcome, RunView } from './createObject';
+export { useRun, useRuns } from './runs';
+export type { RunLineProps } from './runLineProps';
+
+/**
+ * The line of one run, to place above the list of its type: the host's words, the sentence of the plugin under the plugin's name, and the buttons that the run has now. A page draws none of these itself. Give it a run of `useRuns`, or the one that `createObject` answered: the line follows it either way.
+ * Open and Create again are the page's (`onOpen`, `onCreateAgain`); the others the host does. The host draws the line in the entry it serves to a page; anywhere else, as in a plugin's tests, it is the words alone.
+ */
+export function RunLine({ run }: RunLineProps): ReactElement {
+  return createElement('div', null, run.words);
+}
 
 // The page that shows a resource, opened from code that has no link to put it behind (a press on a menu item, a canvas node): `openResource(resource, activation?)` asks the window to open the page of the plugin that serves the resource, in the connection it is in, as a `Link` to
 // the same resource (the kit's `LinkTarget` with a `resource`) does, and answers at once whether it did. It navigates and reads nothing: the page it opens reads under the same reach as any page. A MINOR addition, on the terms of rule 4: a host that predates it has an entry without

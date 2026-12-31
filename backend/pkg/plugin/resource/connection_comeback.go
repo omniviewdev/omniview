@@ -75,6 +75,8 @@ func (of *comebacks) unlessRemoved(pluginID string, seen uint64, keep func()) {
 // PluginGone notes which connections of the plugin are on, just before they end with it: died says that its process did, else a load of
 // the plugin follows. It is told again of one end without harm, except of a death.
 func (l *connectionLife) PluginGone(pluginID string, died bool) {
+	// An open run may not say that it goes on for as long as the plugin once asked to wait.
+	defer l.tellRuns(pluginID, "")
 	l.keepRefusedLogins(pluginID)
 	l.endExpected(pluginID)
 	l.connectionBook.connsMu.RLock()

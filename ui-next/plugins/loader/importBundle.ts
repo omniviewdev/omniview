@@ -7,7 +7,10 @@ import { unsavedHook } from '../unsavedHook';
 import { registerPluginScripts, registerSourceKinds, unregisterPluginScripts } from './attribution';
 import { BundleTimeoutError, DevServerError, IncompatibleBundleError } from './failure';
 import { dataOf } from '../../../packages/omniviewdev-runtime/src/resource/v2/subject';
+import { boundTo } from '../../../packages/omniviewdev-runtime/src/hooks/boundPlugin';
 import { withdrawPageApply } from '../../../packages/omniviewdev-runtime/src/ui/callAction';
+import { pageCreates } from '../../../packages/omniviewdev-runtime/src/ui/createObject';
+import { RunLine } from '../../../packages/omniviewdev-runtime/src/ui/RunLine';
 import { objectReads } from './objectReads';
 import {
   runFrontAction,
@@ -122,6 +125,45 @@ function pageRunOptions(
     ? { requested, request, requestSignal, reviewed: reviewed === true }
     : undefined;
 }
+
+/** The members of a page's `createObject` options, each read once as own data, as those of `runAction` are. `undefined` for what is not such data. */
+function pageCreateOptions(options: unknown): Runtime.CreateOptions | undefined {
+  const members = dataOf(options, [
+    'route',
+    'target',
+    'name',
+    'object',
+    'press',
+    'after',
+    'signal',
+  ]);
+  const connection = dataOf(members?.[0], ['connection'])?.[0];
+  const target = dataOf(members?.[1], ['provider', 'authority', 'type', 'scope']);
+  if (members === undefined || typeof connection !== 'string' || target === undefined) {
+    return undefined;
+  }
+
+  const [, , name, object, press, after, signal] = members;
+  const [provider, authority, type, scope] = target;
+  if (typeof press !== 'string' || !(signal === undefined || signal instanceof AbortSignal)) {
+    return undefined;
+  }
+
+  const read: Readonly<Record<keyof Runtime.CreateOptions, unknown>> = {
+    route: { connection },
+    target: { provider, authority, type, scope },
+    name,
+    object,
+    press,
+    after,
+    signal,
+  };
+  // The host judges the rest.
+  return read as Runtime.CreateOptions;
+}
+
+/** The host's create (`actions.CreateActionID` in Go), by which the window is asked whether its page is on screen. */
+const CREATE_ACTION = 'omniview/resource.create.v1';
 
 const forbidden = (what: string): Error =>
   Object.assign(new Error(`A page can ${what} only for its own plugin.`), {
@@ -268,6 +310,21 @@ async function ownerRuntime(
     }
   };
 
+  // A create has no plugin in its options: it is the page's own. The host asks in its own window, always; what this side holds is that the page is on screen, in the connection it names.
+  const create = pageCreates(pluginID, signal);
+  const createObject: typeof Runtime.createObject = async (options) => {
+    const asked = pageCreateOptions(options);
+    if (asked === undefined) {
+      return { status: 'denied' };
+    }
+
+    const { route, target, object } = asked;
+    const request = { route, action: CREATE_ACTION, input: object, typeTarget: target };
+    return watchedRun(pluginID, route.connection, async () =>
+      create(asked, () => pageFront(pluginID, request, signal) !== undefined),
+    );
+  };
+
   const handle = pageTelemetry(pluginID, declared, signal);
   const telemetry: typeof Runtime.telemetry = () => handle;
   const named = otherPluginNotice(pluginID, development);
@@ -284,6 +341,10 @@ async function ownerRuntime(
     ...boundCalls(pluginID, runtime, named),
     callAction,
     runAction,
+    createObject,
+    useRun: boundTo(pluginID, runtime.useRun),
+    useRuns: boundTo(pluginID, runtime.useRuns),
+    RunLine: boundTo(pluginID, RunLine),
     telemetry,
     pluginData,
     useUnsaved,

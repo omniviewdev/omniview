@@ -68,6 +68,12 @@ type wailsController interface {
 	RetryAction(context.Context, string, RetryRequest) (sdkactivity.Record, error)
 	RunDeleteBatch(context.Context, string, DeleteBatchRequest) (DeleteBatchResult, error)
 	RunApply(context.Context, string, ApplyRequest) (sdkactivity.Record, error)
+	RunCreate(context.Context, string, CreateRequest) (CreateAnswer, error)
+	// WithdrawCreate, PageRuns, DoRun and DismissRun are those of the [Hub].
+	WithdrawCreate(ctx context.Context, plugin, press, call string) (bool, error)
+	PageRuns(context.Context, string, PageRunsQuery) ([]PageRun, error)
+	DoRun(ctx context.Context, plugin, run, do string) (PageRun, error)
+	DismissRun(ctx context.Context, plugin, id string) error
 	// RunPlanned runs an action that accepts chosen objects: see [Hub.RunPlanned].
 	RunPlanned(context.Context, string, resourcev2.ActionRequest) (PlannedOutcome, error)
 	PlannedForm(context.Context, string, resourcev2.ActionRequest) (resourcev2.Value, error)
@@ -117,6 +123,9 @@ type RunResult struct {
 	Message string `json:"message,omitempty"`
 	// Sent says what became of each object that a run on chosen objects sent a write for: what a person who stopped it is shown.
 	Sent []string `json:"sent,omitempty"`
+	// Create is what came of a page's create, and Runs are the runs that a page asked for.
+	Create *CreateAnswer `json:"create,omitempty"`
+	Runs   []PageRun     `json:"runs,omitempty"`
 }
 
 // Question is what the window asks the person in its own dialog before a change that needs their yes.
@@ -328,8 +337,17 @@ func (s *Service) RunAsking(ctx context.Context, pluginID, lane, encoded string)
 	return s.serve(ctx, pluginID, lane, encoded, true, nil)
 }
 
-// serve runs a call of a lane. asking says that the caller draws a question; approval is nil for a call with no yes, else the id of the question the person answered, empty for a form's button.
+// serve is the one way out of every lane.
 func (s *Service) serve(ctx context.Context, pluginID, lane, encoded string, asking bool, approval *string) (RunResult, error) {
+	result, err := s.serveLane(ctx, pluginID, lane, encoded, asking, approval)
+	if lane == laneCreate {
+		err = createError(err)
+	}
+	return result, err
+}
+
+// serveLane runs a call of a lane. asking says that the caller draws a question; approval is nil for a call with no yes, else the id of the question the person answered, empty for a form's button.
+func (s *Service) serveLane(ctx context.Context, pluginID, lane, encoded string, asking bool, approval *string) (RunResult, error) {
 	ctx, scope, err := s.admit(ctx)
 	if err != nil {
 		// A call that is not admitted never reached the hub. A page reads that as a refusal before dispatch.
@@ -398,6 +416,14 @@ func (s *Service) dispatch(ctx context.Context, scope *invocation.Scope, pluginI
 		return s.runDeleteWithdraw(ctx, pluginID, encoded)
 	case laneApply:
 		return s.runApply(ctx, scope.Principal(), pluginID, encoded)
+	case laneCreate:
+		return s.runCreate(ctx, scope.Principal(), pluginID, encoded)
+	case laneCreateWithdraw:
+		return s.runCreateWithdraw(ctx, scope.Principal(), pluginID, encoded)
+	case laneRuns:
+		return s.listRuns(ctx, scope.Principal(), pluginID, encoded)
+	case laneRunDo:
+		return s.doRun(ctx, scope.Principal(), pluginID, encoded)
 	case laneCommand:
 		return s.runCommand(ctx, pluginID, encoded)
 	case laneHost:

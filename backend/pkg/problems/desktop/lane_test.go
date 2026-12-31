@@ -53,6 +53,7 @@ type otherLanes interface {
 	PreviewApply(context.Context, string, resourcev2.ActionRequest) (actions.ApplyPreview, error)
 	RunDeleteBatch(context.Context, string, actions.DeleteBatchRequest) (actions.DeleteBatchResult, error)
 	RunApply(context.Context, string, actions.ApplyRequest) (sdkactivity.Record, error)
+	RunCreate(context.Context, string, actions.CreateRequest) (actions.CreateAnswer, error)
 }
 
 type lane struct {

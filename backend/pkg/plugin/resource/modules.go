@@ -6,6 +6,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/appstate"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
@@ -68,6 +69,7 @@ func (c *controller) joinModules(boundary *invocation.Boundary) {
 		movesEnding:          nil,
 		answerLocks:          nil,
 		unsavedTargets:       nil,
+		unsavedMoves:         nil,
 		onMoved:              nil,
 		onAccepted:           nil,
 		onMoveAnswered:       nil,
@@ -88,7 +90,9 @@ func (c *controller) joinModules(boundary *invocation.Boundary) {
 		onStartCommitted: func(pluginID, connectionID string) {
 			c.searchObservations.noteConnectionStarted(observedSearchRouteKey{pluginID, connectionID})
 			c.estateInventory.Load().connectionReady(pluginID, connectionID)
+			c.RunsConnection(pluginID, connectionID)
 		},
+		tellRuns:              func(pluginID, connectionID string) { c.RunsConnection(pluginID, connectionID) },
 		startConnection:       c.startConnection,
 		stopRunningGeneration: c.stopRunningGeneration,
 		proveSignIn:           c.proveSignIn,
@@ -102,5 +106,20 @@ func (c *controller) joinModules(boundary *invocation.Boundary) {
 		starting:              sync.Map{},
 		background:            ownedWork{mu: sync.Mutex{}, running: sync.WaitGroup{}, ctx: nil, cancel: nil, closed: false},
 		lastKnown:             newLastKnownMetadata(c.logger, store),
+	}
+	c.creates = createRuns{
+		generations: &c.generations,
+		book:        &c.connectionBook,
+		targets:     &c.connectionTargets,
+		host:        c,
+		path: func(pluginID string, route resourcev2.AccessRoute, provider ResourceProvider, admission catalogAdmission) createPath {
+			return actionCatalogSource{ctrl: c, plugin: pluginID, route: route, provider: provider, admission: admission}
+		},
+		pluginName: func(pluginID string) string { return c.PluginName(pluginID) },
+		wrote: func(pluginID, connectionID string, target resourcev2.TypeActionTarget, scope []resourcev2.ScopeEntry) {
+			c.sources.wroteTo(pluginID, connectionID, target, scope)
+		},
+		mu:    sync.Mutex{},
+		heard: nil,
 	}
 }

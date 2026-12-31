@@ -91,6 +91,11 @@ type Service interface {
 	RunDeleteBatch(ctx context.Context, pluginID string, request actions.DeleteBatchRequest) (actions.DeleteBatchResult, error)
 	RunApply(ctx context.Context, pluginID string, request actions.ApplyRequest) (sdkactivity.Record, error)
 	WithdrawDelete(ctx context.Context, pluginID, token string) (bool, error)
+	RunCreate(ctx context.Context, pluginID string, request actions.CreateRequest) (actions.CreateAnswer, error)
+	WithdrawCreate(ctx context.Context, pluginID, press, call string) (bool, error)
+	PageRuns(ctx context.Context, pluginID string, query actions.PageRunsQuery) ([]actions.PageRun, error)
+	DoRun(ctx context.Context, pluginID, run, do string) (actions.PageRun, error)
+	DismissRun(ctx context.Context, pluginID, id string) error
 	WithdrawPageApply(ctx context.Context, pluginID string, request actions.ApplyRequest, nonce string) (bool, error)
 	ConfirmExtensionCommand(ctx context.Context, windows invocation.AuthenticatedWindows, resolver actions.CommandResolver, pluginID string, request actions.CommandRequest) (bool, error)
 	Preview(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (sdkaction.Preview, actions.ActionObservation, error)

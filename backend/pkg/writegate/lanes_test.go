@@ -35,6 +35,7 @@ var sends = map[string]map[string]string{
 		"backend/pkg/plugin/connshare/service.go Update":                    behind,
 		"internal/mcprelay/resource_tools.go dispatchBoundResource":         behind,
 	},
+	"Write": {"backend/pkg/plugin/resource/create.go sendWrite": gated},
 	// The writer that dispatchMutation is given for a patch.
 	"MutatePatch": {"backend/pkg/plugin/resource/apply.go Mutate": behind},
 	"CreateSession": {
@@ -114,6 +115,8 @@ var passes = map[string][]string{
 		"backend/pkg/plugin/resource.Service.ScopeValues",
 		"backend/pkg/plugin/resource.Service.WatchScopeValues",
 		"backend/pkg/plugin/resource.connectionProfileSource.ListConnections",
+		"backend/pkg/plugin/resource.createHost.CheckConnection",
+		"backend/pkg/plugin/resource.runReader.ObserveRun",
 		"backend/pkg/viewdata.ReadHost.Catalog",
 		"pkg/resource/v2.ActionAccessor.ActionAccess",
 		"pkg/resource/v2.ActionCatalog.GetActions",

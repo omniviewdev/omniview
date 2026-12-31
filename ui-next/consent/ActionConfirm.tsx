@@ -6,7 +6,6 @@ import {
   Field,
   FormActions,
   Icon,
-  MissingValue,
   Status,
   Text,
   TextInput,
@@ -296,7 +295,9 @@ const opWord = { add: 'Add', replace: 'Replace', remove: 'Remove' } as const;
 
 function Value({ text }: { readonly text: string | undefined }) {
   return text === undefined ? (
-    <MissingValue name="Value withheld" />
+    <Text as="span" tone="muted">
+      hidden
+    </Text>
   ) : (
     <bdi>{visibleText(text)}</bdi>
   );
@@ -358,8 +359,10 @@ function ChangeItem({
 function Why({
   context,
   planned,
+  told,
 }: {
   readonly context: RunContext;
+  /** A fact of the question says already that nothing previewed it. */ readonly told: boolean;
   /** A plan lists each object's changes itself. */ readonly planned: boolean;
 }) {
   const {
@@ -401,10 +404,9 @@ function Why({
               <Status role="attention">No preview</Status>
             ) : (
               <span className={styles.preview}>
-                {unchecked === true ? (
+                {unchecked !== true && <Status role="info">Previewed</Status>}
+                {unchecked === true && !told && (
                   <Status role="attention">Not checked by server</Status>
-                ) : (
-                  <Status role="info">Previewed</Status>
                 )}
                 <Text variant="caption" tone="muted">
                   <time dateTime={new Date(previewedAt).toISOString()}>
@@ -1382,7 +1384,11 @@ function Question({ request, onDecision, refusedNos, onContentHeight }: ActionCo
           />
         )}
         {context !== undefined && (
-          <Why context={context} planned={request.stage === 'action-plan'} />
+          <Why
+            context={context}
+            planned={request.stage === 'action-plan'}
+            told={facts.some((fact) => fact.label === 'Not told')}
+          />
         )}
         {request.stage === 'action-plan' && (
           <div className={styles.planned}>

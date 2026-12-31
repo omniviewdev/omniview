@@ -1365,6 +1365,12 @@ export enum Feature {
     FeatureLeavingField = "leavingField",
 
     /**
+     * FeatureWrites says that a plugin serves the arm write and ObserveRun, and that a host sends them and reads
+     * ResourceType.Writes and types.ConnectionStatus.Place.
+     */
+    FeatureWrites = "writes",
+
+    /**
      * FeatureConditionsWithoutStatus is announced by a host that reads
      * ConditionsHint.WithoutStatus. A plugin sends a hint that says it only on calls that
      * announce it: a host from before the field refuses the whole catalog that carries
@@ -1431,6 +1437,18 @@ export enum Feature {
      * status without it.
      */
     FeatureConnectionClientID = "connectionClientId",
+
+    /**
+     * FeatureConnectionAccepted is announced by a host that keeps the name in NewReplaced with the question it asks a
+     * person, and gives it to the start that follows their answer (WithAcceptedTarget). A plugin sends that name only on
+     * calls that announce it: a host from before it is sent the plain RESET_REQUIRED. The SDK of a plugin states it by
+     * itself, and a host sends an accepted name only to a plugin that states it: one from before it refuses the field.
+     * It asks the host to hold the connection until a person answered, so the host announces it with
+     * plugin.Client.Announce. The SDK announces it for no host.
+     * A plugin with its own ConnectionLifecycle in place of the Controller states it too, and has to do what the
+     * Controller does: a start that carries a name joins no client that was made without it.
+     */
+    FeatureConnectionAccepted = "connectionAccepted",
 
     /**
      * FeatureAgentValues is announced by a host that reads

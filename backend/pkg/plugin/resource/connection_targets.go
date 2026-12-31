@@ -47,6 +47,8 @@ type connectionTargets struct {
 	answerLocks map[[2]string]*sync.Mutex
 	// unsavedTargets names the plugins whose accepted targets could not be saved; the next listing tries again.
 	unsavedTargets map[string]bool
+	// unsavedMoves names the plugins whose answered moves could not be read or saved: after a restart nobody would know of the answer.
+	unsavedMoves map[string]bool
 
 	// onMoved ends what the host itself runs on a connection that moved. It runs at every listing while the move waits, and once more at the
 	// answer (OnConnectionMoved).
