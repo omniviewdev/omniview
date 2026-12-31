@@ -13,7 +13,6 @@ import {
 } from '@omniviewdev/kit';
 import { useImperativeHandle, useSyncExternalStore, type RefObject } from 'react';
 import { CutParts } from '../CutName';
-import { pressRepeats } from '../doublePress';
 import { useCommandChord } from '../chords/useKeymap';
 import type { SessionId, ToolId } from '../core/panel';
 import { connectionGroup } from '../core/tabs/context';
@@ -220,7 +219,6 @@ function SessionTab({
         type="button"
         className={styles.sessionClose}
         data-shell-part="sessionClose"
-        {...pressRepeats('session')}
         tabIndex={-1}
         aria-hidden="true"
         {...tip(`Close ${item.name}`)}

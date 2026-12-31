@@ -9,10 +9,10 @@ const REPEATS = 'data-press-repeats';
  * What is pressed several times in one place although it is another element each time, and what is said on it. Only the author of a control knows this: two that have the same name can do another thing (a Next, and a Next that writes), so no other
  * is ever taken for the one before. What stays the same element (`+`, Back, a stepper, the next match) needs no mark.
  *
- * - `tab`, `session`: the cross of one that closes, and of the next, which moves there.
+ * - `tab`: the cross of a tab, and of the next, which moves there. A tab comes back (Reopen). The cross of a session of the panel has no mark, nor has any other control that ends something: what runs in the neighbour would not come back.
  * - `split`: Split terminal, of the pane that the first press made.
  */
-export const pressRepeats = (as: 'tab' | 'session' | 'split'): { readonly [REPEATS]: string } => ({
+export const pressRepeats = (as: 'tab' | 'split'): { readonly [REPEATS]: string } => ({
   [REPEATS]: as,
 });
 
