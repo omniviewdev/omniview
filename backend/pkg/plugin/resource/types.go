@@ -41,7 +41,7 @@ type ConnectionState struct {
 	// failed, the next read may have an answer, and a start that answered connected stands beside it.
 	Unanswered bool `json:"unanswered,omitempty"`
 
-	// Held: a person disconnected it, or its plugin keeps stopping (it then reads FAILED), and the host starts it for no one until a window asks with ConnectConnection (connection_held.go).
+	// Held: a person disconnected it, or its plugin keeps stopping (it then reads FAILED), and the host starts it for no one until a window asks with ConnectConnection (connection_life_held.go).
 	Held bool `json:"held,omitempty"`
 
 	// ListUnread: the host could not read the list of the plugin's connections. This one is known from before or was started since, and
@@ -57,10 +57,10 @@ type ConnectionState struct {
 	// it is why the provider could not report the registered state.
 	ReadinessError *apperror.AppError `json:"readinessError,omitempty"`
 
-	// When the host found the connection not answering (connection_health.go). Set only with a ReadinessError that is a loss of health, never for a failed start.
+	// When the host found the connection not answering (connection_life_health.go). Set only with a ReadinessError that is a loss of health, never for a failed start.
 	ReadinessSince *time.Time `json:"readinessSince,omitempty"`
 
-	// Pending: the connection is started, and its last check was not done, or its start runs and waits for a login: `login` where the plugin says that a login is under way, such as one that waits for a person in a browser, else `connecting` (connection_health.go).
+	// Pending: the connection is started, and its last check was not done, or its start runs and waits for a login: `login` where the plugin says that a login is under way, such as one that waits for a person in a browser, else `connecting` (connection_life_health.go).
 	Pending string `json:"pending,omitempty"`
 
 	// Per-resource source states (resource key → source state).

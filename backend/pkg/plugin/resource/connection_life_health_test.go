@@ -13,7 +13,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
-// The host asks every connection it started whether its server still answers (connection_health.go): one entry for each
+// The host asks every connection it started whether its server still answers (connection_life_health.go): one entry for each
 // started connection, a check every 30 s, a loss shown when the server has not answered for 15 s, a backoff of 5 s to 60 s while it
 // lasts, none while the login is refused, and CONNECTED again, announced to every window, at the first check that finds it healthy.
 

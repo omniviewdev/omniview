@@ -12,7 +12,7 @@ import (
 )
 
 // Optional artifact is consumed by the runtime parser transport acceptance test. The first cases are what a provider says, and the host
-// tells back; the last are what the host itself refuses a start with (credential_hook.go), which no provider can say: the corpus holds
+// tells back; the last are what the host itself refuses a start with (connection_life_credentials.go), which no provider can say: the corpus holds
 // them so that the parser's reading of their words is held to what the host says.
 func TestC02ErrorTransportCorpus(t *testing.T) {
 	cases := []struct {

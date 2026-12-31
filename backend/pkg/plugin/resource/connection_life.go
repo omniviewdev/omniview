@@ -11,11 +11,10 @@ import (
 )
 
 // connectionLife is what happens to a connection from its start to its end, with the credentials it runs on.
-// Every start, stop, listing and profile change goes through one gate (connection_calls.go).
+// Every start, stop, listing and profile change goes through one gate (connection_life_gate.go).
 //
-// Where to look: starts, stops and states are in controller.go, lists in connection_change.go, profiles in connection_profiles.go,
-// credentials in credential_hook.go, checks in connection_health.go, disconnects by a person in connection_held.go, and what comes back
-// with its plugin in connection_comeback.go. The rest is in the other connection_*.go files, ask_refused.go and borrowed_inventory.go.
+// Its methods are in the connection_life_*.go files. Starts, stops and states are still in controller.go, what ends a connection that moved in
+// connection_target.go, what is said of a failed start in connection_book_failures.go, and the commit of a start in borrowed_inventory.go.
 type connectionLife struct {
 	generations            *generations
 	connectionBook         *connectionBook
@@ -56,18 +55,18 @@ type connectionLife struct {
 
 	// What follows has locks of its own.
 
-	// profileLocks orders the profile transactions of each plugin (connection_calls.go).
+	// profileLocks orders the profile transactions of each plugin (connection_life_gate.go).
 	profileLocks profileLocks
 	// connectionCalls registers the starts and stops of connections. They run their plugin calls without the profile lock (beginConnectionCall).
 	connectionCalls connectionCalls
-	// nativeHooks is what native composition installs (connection_change.go).
+	// nativeHooks is what native composition installs (connection_life_listing.go).
 	nativeHooks nativeHooks
-	// comebacks are the connections that are started again with their plugin (connection_comeback.go).
+	// comebacks are the connections that are started again with their plugin (connection_life_comeback.go).
 	comebacks comebacks
-	// signInProofs are the refused connections that may be started once more, because their sign-in was good elsewhere (connection_signin_once.go).
+	// signInProofs are the refused connections that may be started once more, because their sign-in was good elsewhere (connection_life_signin_once.go).
 	signInProofs signInProofs
 	// heldConnections are the connections that nobody but a person may start: a person disconnected them, or their plugin keeps stopping
-	// (connection_held.go).
+	// (connection_life_held.go).
 	heldConnections connectionHolds
 	// expectedStarts holds each connection whose start follows and did not begin yet, by its connectionCallKey (ExpectStart).
 	expectedStarts sync.Map
