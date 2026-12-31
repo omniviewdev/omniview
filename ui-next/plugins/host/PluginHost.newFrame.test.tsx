@@ -28,16 +28,21 @@ const plugin: PluginEntry = {
 
 const PLUGINS = [plugin];
 
-async function mount(tabs: ReadonlyArray<readonly [id: string, page: string, key: string]>) {
+async function mount(
+  tabs: ReadonlyArray<readonly [id: string, page: string, key: string]>,
+  /** The one that is not connected, and does not come up. */
+  down?: string,
+) {
   const api: ConnectionsApi = {
     ...unusedVerbs,
     states: async () => ({
       acme: [EU, US, LAB].map((id) => ({
         connection: { id, name: NAMES[id] },
-        readiness: 'CONNECTED',
+        readiness: id === down ? 'DISCONNECTED' : 'CONNECTED',
       })),
     }),
-    start: async () => ({ status: 'CONNECTED' }),
+    start: async () =>
+      down === undefined ? { status: 'CONNECTED' } : { status: 'FAILED', error: 'No route to it' },
     onStatus: () => () => undefined,
     onSync: () => () => undefined,
   };
@@ -183,6 +188,16 @@ describe('the window with its new frame', () => {
     });
     shown.remove();
   });
+
+  it.each([{}, { metaKey: true }])(
+    'says that a connection chosen in the list did not open, pressed with %o',
+    async (keys) => {
+      const { user } = await mount([['eu', 'widgets', EU]], LAB);
+      await user.click(screen.getByRole('button', { name: /^Switch from/ }));
+      fireEvent.click(await screen.findByRole('option', { name: /^lab,/, hidden: true }), keys);
+      expect(await screen.findByText(/^Couldn't open lab/)).toBeInTheDocument();
+    },
+  );
 
   it('counts the tabs that are drawn', async () => {
     const { user } = await mount(TABS);

@@ -177,6 +177,9 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
     return marks;
   };
 
+  /** The connection that was chosen last, and where. */
+  let asked: { readonly to: AreaKey; readonly from: AreaKey } | undefined;
+
   const make = (): ShellPlaces => {
     const state = organization?.getSnapshot();
     const entries = plugins.getSnapshot();
@@ -207,8 +210,13 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
       app,
       markOf: (area) => marks.get(area),
     });
+    const waited = listed.find(
+      ({ plugin, key, busy }) =>
+        busy === 'connecting' && asked?.from === here() && connectionArea(plugin, key) === asked.to,
+    );
+    const answer = waited === undefined ? next : { ...next, starting: waited.name };
     // The order is on its way: what stood here before it came would move when it does. The place on screen is named by the row below meanwhile.
-    return state?.phase === 'asked' && !settled ? { ...next, units: NONE.units } : next;
+    return state?.phase === 'asked' && !settled ? { ...answer, units: NONE.units } : answer;
   };
 
   // The environment of the connection on screen alone is followed.
@@ -323,6 +331,9 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
 
       const target = keys.get(id);
       if (target !== undefined) {
+        asked = { to: id, from: here() };
+        read = [];
+        update();
         open(target.plugin, target.key, apart);
       }
     },

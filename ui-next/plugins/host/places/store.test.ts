@@ -172,6 +172,28 @@ describe('the places of the window', () => {
     expect(name()).toBe('Unnamed connection');
   });
 
+  it('say which connection a choice waits for, while the person stays where they made it', () => {
+    const { tabs, places, connections } = world();
+    const start = (key?: string) => {
+      connections.set({
+        connections: eight.map((one) =>
+          one.key === key ? { ...one, busy: 'connecting' as const } : one,
+        ),
+      });
+    };
+    tabs.open(widgets('a'), { how: 'new' });
+    start('b');
+    // Somebody else starts it: nobody waits for it here.
+    expect(places.getSnapshot().starting).toBeUndefined();
+    places.choose(connectionArea('stack', 'b'));
+    expect(places.getSnapshot().starting).toBe('b');
+    start();
+    expect(places.getSnapshot().starting).toBeUndefined();
+    start('b');
+    tabs.open(widgets('c'), { how: 'new' });
+    expect(places.getSnapshot().starting).toBeUndefined();
+  });
+
   it('stay at a connection whose last tab was closed', () => {
     const { tabs, places, row } = world();
     tabs.open(widgets('a'), { how: 'new' });
