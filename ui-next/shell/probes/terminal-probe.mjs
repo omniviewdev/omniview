@@ -1969,7 +1969,11 @@ async function close(ctx) {
     await asks(path);
     if (how === 'Escape') await page.keyboard.press('Escape');
     else if (how === 'Enter on Cancel') await page.keyboard.press('Enter');
-    else await page.mouse.click(4, 4);
+    else {
+      // The press on the scrim before was at this very place: no hand asks two questions within a double press (`shell/doublePress.ts`).
+      await page.waitForTimeout(550);
+      await page.mouse.click(4, 4);
+    }
     await goes(path);
     await noted(path);
   }
