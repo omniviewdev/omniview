@@ -247,3 +247,13 @@ func TestAClockSetBackMakesNoOldListNewer(t *testing.T) {
 		})
 	}
 }
+
+// Whether the connection of an object that is left open reaches another system now is read with where a person last had it connected to.
+func TestTheReachOfALeftOpenObjectSaysThatItsConnectionMoved(t *testing.T) {
+	ctrl := newJoinedController()
+	ctrl.acceptedTargets = map[string]map[string]string{"p1": {"c": "one", "stays": "two"}}
+	ctrl.waitingMoves = map[[2]string]connectionMove{{"p1", "c"}: {target: "other", id: "move", cause: ""}}
+	connections := leftOpenConnections{ctrl}
+	require.Equal(t, leftopen.Reach{Target: "one", Moved: true}, connections.Reach("p1", "c"))
+	require.Equal(t, leftopen.Reach{Target: "two", Moved: false}, connections.Reach("p1", "stays"))
+}

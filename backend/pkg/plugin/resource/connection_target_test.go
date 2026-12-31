@@ -108,8 +108,8 @@ func until(done func() bool) {
 // untilKept waits until the host has kept what the started connection reaches: what is said before that is what it is first taken to reach.
 func (r *reaching) untilKept() {
 	until(func() bool {
-		r.ctrl.targets.mu.Lock()
-		defer r.ctrl.targets.mu.Unlock()
+		r.ctrl.targetsMu.Lock()
+		defer r.ctrl.targetsMu.Unlock()
 		return r.ctrl.acceptedLocked("plugin")["route"] != ""
 	})
 }
@@ -151,10 +151,10 @@ func TestTheListsAreToldThatAMoveIsAnswered(t *testing.T) {
 	require.True(t, r.moved(t))
 	var saysMoved atomic.Bool
 	saysMoved.Store(true)
-	ctrl.joinViewOwners(viewOwnerHooks{connections: func() {
-		if ctrl.targets.mu.TryLock() {
-			saysMoved.Store(len(ctrl.targets.moves) != 0)
-			ctrl.targets.mu.Unlock()
+	ctrl.viewOwners.join(viewOwnerHooks{connections: func() {
+		if ctrl.targetsMu.TryLock() {
+			saysMoved.Store(len(ctrl.waitingMoves) != 0)
+			ctrl.targetsMu.Unlock()
 		}
 	}})
 	require.NoError(t, ctrl.AcceptConnectionTarget(aPersons(t), "plugin", "route", r.move(t)))
@@ -648,7 +648,7 @@ func TestAnActionOnAConnectionThatMovedSaysSo(t *testing.T) {
 	}
 	require.NoError(t, acquire())
 	r.says(t, "two", "two")
-	require.Equal(t, systemWords{ctrl}.moved("plugin", "route"), acquire())
+	require.Equal(t, systemWords{&ctrl.connectionBook}.moved("plugin", "route"), acquire())
 	request := resourcev2.MutationRequest{
 		Route: resourcev2.AccessRoute{Connection: "route"}, Operation: string(resourcev2.OperationDelete),
 		Reference: resourcev2.ResourceReference{Address: resourcev2.ResourceAddress{Provider: "plugin", Type: "example::v1::Widget", Authority: "authority", ID: "one"}},

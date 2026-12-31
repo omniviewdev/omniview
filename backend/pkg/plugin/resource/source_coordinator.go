@@ -1062,7 +1062,7 @@ func (c *controller) RetireSourceOwner(owner string) {
 	c.scopeWatches.retireOwner(owner)
 	c.schemaArm.RetireOwner(owner)
 	c.graphIngest.Load().retireWatches(owner)
-	c.retireViewOwners(owner)
+	c.viewOwners.retire(owner)
 	// Never acquire a session lock or join a stream while holding sc.mu.
 	sc.closeSessions(closing)
 }
@@ -1087,7 +1087,7 @@ func (c *controller) EndSourcePage(owner string) {
 		}
 	}
 	sc.mu.Unlock()
-	closes := append(c.schemaArm.ViewsOf(owner), c.viewsOfOwner(owner)...)
+	closes := append(c.schemaArm.ViewsOf(owner), c.viewOwners.viewsOf(owner)...)
 	c.releaseShown(owner, nil)
 	c.scopeWatches.closeOwner(owner)
 	for _, end := range closes {

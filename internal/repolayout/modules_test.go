@@ -17,7 +17,7 @@ import (
 // Each rule is a method that answers what breaks it. It covers this one directory: who holds or takes the root in another package is not seen.
 // Names are read, not types, so neither is an assertion that takes the place of another in a function that is listed, what a function does
 // that a module is given, a type switch in a function that is no method of a module, or a generic function that casts, called in a method that
-// is there already.
+// is there already. A mutex that is locked through a pointer or a sync.Locker is not seen either.
 type moduleRules struct {
 	dir string
 	// roots are the type that joins the modules, and the interfaces that stand for all of it.

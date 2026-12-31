@@ -227,9 +227,9 @@ func TestAWriteWhoseConnectionChangedWhileTheGateWasAskedIsNotSent(t *testing.T)
 		code, told string
 	}{
 		"moved": {change: func(c *controller) {
-			c.targets.mu.Lock()
-			defer c.targets.mu.Unlock()
-			c.targets.replaced = map[[2]string]bool{{"p1", "conn-1"}: true}
+			c.targetsMu.Lock()
+			defer c.targetsMu.Unlock()
+			c.replacedTargets = map[[2]string]bool{{"p1", "conn-1"}: true}
 		}, code: "RESET_REQUIRED", told: "conn-1 now points at another cluster. Nothing was changed."},
 		"configured anew": {change: func(c *controller) {
 			c.pluginsMu.Lock()
@@ -309,9 +309,9 @@ func TestASecondSendOfASaveOnAMovedConnectionSaysSoInItsRecord(t *testing.T) {
 	asked := 0
 	f.ctrl.WriteGate().Use(&writegatetest.Port{During: func() {
 		if asked++; asked == 2 {
-			f.ctrl.targets.mu.Lock()
-			defer f.ctrl.targets.mu.Unlock()
-			f.ctrl.targets.replaced = map[[2]string]bool{{"p1", "conn-1"}: true}
+			f.ctrl.targetsMu.Lock()
+			defer f.ctrl.targetsMu.Unlock()
+			f.ctrl.replacedTargets = map[[2]string]bool{{"p1", "conn-1"}: true}
 		}
 	}})
 	record, err := f.ctrl.RunApply(applyWindow(t), "p1", f.request(t, "r1", nil))

@@ -13,7 +13,8 @@ import (
 )
 
 // connectionBook is the list of each plugin's connections, as the windows see it.
-// Its methods are in the connection_*.go files, controller.go, credential_hook.go and page_context.go.
+// Its methods are in the connection_*.go files, controller.go, credential_hook.go, organization_port.go
+// and page_context.go.
 type connectionBook struct {
 	generations   *generations
 	viewOwners    *viewOwners
@@ -77,7 +78,8 @@ type connectionHistory interface {
 
 // What follows writes the list of a plugin, one method for each thing that can happen to it. A method that can remove a row of a running plugin
 // also calls pruneUnlistedLocked, in the same hold of connsMu. Before beginList, endList and emptyFailedList the caller runs keepRefusedLogins,
-// which reads what they drop.
+// which reads what they drop. A load and a refresh run it before setList too: a connection that the plugin leaves out may come back. A change of
+// a profile does not: what a person changed or removed is not what was refused.
 
 // beginList gives a plugin that is initialized an empty list, and drops what was known of earlier rows.
 func (b *connectionBook) beginList(pluginID string) {
