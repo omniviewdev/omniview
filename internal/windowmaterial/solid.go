@@ -13,6 +13,7 @@ import (
 // but on a Mac. Server windows exist only in the registry: never run or show them.
 func Configure(app *application.App, service *settings.Service, options *application.WebviewWindowOptions, manager plugin.Manager) plugin.ThemeAppearanceConfirmation {
 	options.Mac.Backdrop = application.MacBackdropNormal
+	backWebViews(app, options)
 	projection := newProjection(manager, false)
 	return setup(app, service, projection, func() {}, func(string) settings.AppearanceMaterial {
 		return projection.solid()
