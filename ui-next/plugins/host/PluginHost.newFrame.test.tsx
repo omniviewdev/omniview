@@ -145,6 +145,35 @@ describe('the window with its new frame', () => {
     });
   });
 
+  it('gives the keyboard to the page of a place that is pressed', async () => {
+    const { user } = await mount(TABS);
+    await user.click(place('prod-us'));
+    await waitFor(() => {
+      expect(document.activeElement?.closest('[data-page-layer="shown"]')).not.toBeNull();
+    });
+  });
+
+  it('gives the keyboard to the page once the last tab of the window was closed in the list of all tabs', async () => {
+    // jsdom does not apply the browser's `:popover-open` display rule, and what is not shown takes no focus.
+    const shown = document.createElement('style');
+    shown.textContent = '[popover][data-test-popover-open] { display: block !important; }';
+    document.head.append(shown);
+    const { user, order } = await mount([
+      ['eu', 'widgets', EU],
+      ['us', 'widgets', US],
+    ]);
+    await user.click(await screen.findByRole('button', { name: /^All tabs/ }));
+    await waitFor(() => {
+      expect(screen.getByLabelText('Search tabs', { selector: 'input' })).toHaveFocus();
+    });
+    await user.keyboard('{ArrowDown}{Delete}{Delete}');
+    expect(order()).toEqual([]);
+    await waitFor(() => {
+      expect(document.activeElement?.closest('[data-shell-region="island"]')).not.toBeNull();
+    });
+    shown.remove();
+  });
+
   it('counts the tabs that are drawn', async () => {
     const { user } = await mount(TABS);
     await user.click(place('prod-us'));

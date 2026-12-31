@@ -126,6 +126,15 @@ describe('the list of all tabs', () => {
     expect(screen.queryByLabelText('All tabs', { selector: '[role="dialog"]' })).toBeNull();
   });
 
+  it('gives the keyboard to the tab that is left when it goes', async () => {
+    const tabs = mount(false);
+    const { user } = await openList();
+    await user.click(search());
+    await user.keyboard('{ArrowDown}{Delete}{Delete}');
+    expect(tabs.getSnapshot().order).toHaveLength(1);
+    expect(screen.getByRole('tab')).toHaveFocus();
+  });
+
   it('closes a tab by its own control, and Enter in the search goes to the first match', async () => {
     const tabs = mount(false);
     const ids = tabs.getSnapshot().order;

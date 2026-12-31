@@ -72,16 +72,24 @@ function Button({
   readonly children: ReactNode;
 }) {
   const seat = useRef<HTMLSpanElement>(null);
-  // The button goes when every face is in view again. Where the keyboard was on it (a list closed by Escape), it goes to the tab on screen and not to the page.
+  // The button goes when every face is in view again. Where the keyboard was on it (a list closed by Escape) or in its list (the last tab closed there), it goes to the tab on screen, and to the page where there is none.
   useLayoutEffect(() => {
     const element = seat.current;
     const strip = scroller.current;
     return () => {
-      if (element?.contains(document.activeElement)) {
-        strip
-          ?.querySelector<HTMLElement>('[role=tab][tabindex="0"]')
-          ?.focus({ preventScroll: true });
+      if (!element?.contains(document.activeElement)) {
+        return;
       }
+
+      // The tab on screen has its stop once this commit is done: until then it is on the one that closes.
+      queueMicrotask(() => {
+        if (document.activeElement === document.body) {
+          (
+            strip?.querySelector<HTMLElement>('[role=tab][tabindex="0"]') ??
+            document.querySelector<HTMLElement>('[data-shell-region="island"]')
+          )?.focus({ preventScroll: true });
+        }
+      });
     };
   }, [scroller]);
   return (
