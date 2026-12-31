@@ -1954,6 +1954,20 @@ async function chartPaint(page, where, onlyPart) {
       { checks: selected, inks },
     ))
       fail(where, error);
+    // The words of the value axis stand half above their line: the highest one needs that room inside whatever clips around the chart, such as the body of a section card.
+    for (const error of await page.evaluate(() => {
+      const errors = [];
+      for (const tick of document.querySelectorAll('[data-ov-part="value-tick"]')) {
+        const { top } = tick.getBoundingClientRect();
+        for (let box = tick.parentElement; box !== null; box = box.parentElement) {
+          const cut = box.getBoundingClientRect().top - top;
+          if (getComputedStyle(box).overflowY !== 'visible' && cut > 0.5)
+            errors.push(`the value ${tick.textContent} of a chart is cut by ${cut.toFixed(1)} px`);
+        }
+      }
+      return errors;
+    }))
+      fail(where, error);
   } finally {
     await sheet.evaluate((style) => style.remove());
   }

@@ -1,4 +1,4 @@
-import { TagList, type TagItem } from '@omniviewdev/kit';
+import { SectionCard, TagList, type TagItem } from '@omniviewdev/kit';
 import styles from './TagList.examples.module.css';
 
 const few: readonly TagItem[] = [
@@ -24,6 +24,13 @@ const twelve: readonly TagItem[] = [
 
 /** A few tags: each is a key and its value in one chip, the chips wrapping in rows, 8 px apart. */
 export const FewTags = () => <TagList label="Labels" items={few} />;
+
+/** On a section card, as on the page of an object: the card has a fill of its own under the chips', and the key is read on both. */
+export const OnCard = () => (
+  <SectionCard title="Labels" count={few.length} pad>
+    <TagList label="Labels" items={few} />
+  </SectionCard>
+);
 
 /** More than six: the first six show and "Show all 12" says how many there are. The button is a Tab stop and says it is collapsed. */
 export const ManyTagsCollapsed = () => <TagList label="Labels" items={twelve} />;

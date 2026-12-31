@@ -106,7 +106,7 @@ function Row({ chips, room }: { readonly chips: readonly GraphChip[]; readonly r
             key={chip.id}
             size="small"
             icon={chip.icon}
-            tone={chip.tone}
+            tone={chip.tone ?? 'neutral'}
             tip={chipLabel(chip)}
             data-ov-part="chip"
             data-ov-chip={chip.id}

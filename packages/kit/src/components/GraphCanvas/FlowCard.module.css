@@ -5,6 +5,7 @@
     --_tint: var(--ov-tint-gray);
     --_mark: var(--ov-fg-muted);
     --_secondary: var(--ov-fg-muted);
+    --_chip: var(--ov-fill-quiet);
     --_mark-tint: var(--ov-fill);
 
     position: absolute;
@@ -488,11 +489,27 @@
     border-left-color: var(--ov-status-attention);
   }
 
+  /* The line of chips has the card's second ink: a chip without a tone and the count after them take it from here. */
+  .item [data-ov-part='chips'] {
+    color: var(--_secondary);
+  }
+
+  .item [data-ov-part='chips'] [data-ov-tone='neutral'] {
+    background-color: var(--_chip);
+  }
+
+  /* A chip has a neutral ground on the tint of a state: its quiet fill would lie over the tint, and take its words under 4.5:1. */
   .item[data-ov-status='attention'] {
+    --_secondary: var(--ov-fg);
+    --_chip: var(--ov-fill);
+
     background-color: var(--ov-status-attention-tint);
   }
 
   .item[data-ov-status='error'] {
+    --_secondary: var(--ov-fg);
+    --_chip: var(--ov-fill);
+
     background-color: var(--ov-status-error-tint);
   }
 
