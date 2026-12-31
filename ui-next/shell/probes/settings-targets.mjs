@@ -273,10 +273,11 @@ export async function readNavStates(page, side) {
       await sleep(150);
       out[target.name][state] = await handle.evaluate((element) => {
         const cs = getComputedStyle(element);
-        // What the look has for it: what is chosen has the quiet fill, the full one with the focus, and any other row the one fill of a pointer.
+        // What the look has for it: what is chosen has the quiet fill, the full one with the focus, and any other row the one fill of a pointer, or the ring where Tab has put the focus on a page that is not shown.
         const chosen = element.getAttribute('aria-selected') === 'true';
+        const focused = document.activeElement === element;
         const [fill, ink] =
-          document.activeElement === element
+          chosen && focused
             ? ['--ov-selection', '--ov-selection-fg']
             : chosen
               ? ['--ov-selection-quiet', '--ov-fg']
@@ -284,10 +285,14 @@ export async function readNavStates(page, side) {
                 ? ['--ov-hover', '--ov-fg']
                 : ['', '--ov-fg'];
         const sample = document.createElement('i');
-        sample.style.cssText = `background-color: ${fill === '' ? 'transparent' : `var(${fill})`}; color: var(${ink})`;
+        sample.style.cssText = `background-color: ${fill === '' ? 'transparent' : `var(${fill})`}; color: var(${ink}); outline: ${focused && !chosen ? 'var(--ov-focus-ring-width) solid var(--ov-focus-ring)' : 'none'}; outline-offset: calc(-1 * var(--ov-focus-ring-width))`;
         element.parentElement.append(sample);
-        const { backgroundColor, color } = getComputedStyle(sample);
-        const look = { fill: backgroundColor, color };
+        const outlineOf = (style) =>
+          style.outlineStyle === 'none'
+            ? 'none'
+            : `${style.outlineStyle} ${style.outlineWidth} ${style.outlineColor} offset ${style.outlineOffset}`;
+        const drawn = getComputedStyle(sample);
+        const look = { fill: drawn.backgroundColor, color: drawn.color, outline: outlineOf(drawn) };
         sample.remove();
         return {
           look,
@@ -299,10 +304,7 @@ export async function readNavStates(page, side) {
           color: cs.color,
           fill: cs.backgroundColor,
           radius: cs.borderTopLeftRadius,
-          outline:
-            cs.outlineStyle === 'none'
-              ? 'none'
-              : `${cs.outlineStyle} ${cs.outlineWidth} ${cs.outlineColor} offset ${cs.outlineOffset}`,
+          outline: outlineOf(cs),
         };
       });
     }
