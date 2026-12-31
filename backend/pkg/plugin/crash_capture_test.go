@@ -223,7 +223,7 @@ func TestHandlePluginCrashRecordsEarlierReportAsEvent(t *testing.T) {
 	recorder := recordLifecycleSpans(t)
 	pm := crashingManager(t, "crashy")
 	sink := &logtest.RecordingSink{}
-	pm.logger = logging.New(logging.Config{Name: "plugins", Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelDebug)})
+	logTo(pm, logging.New(logging.Config{Name: "plugins", Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelDebug)}))
 	writePluginCrashFixture(t, pm, "crashy", "sess1")
 	writePluginCrashFixture(t, pm, "crashy", "sess2")
 

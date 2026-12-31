@@ -29,19 +29,20 @@ func processBackendExited(backend plugintypes.PluginBackend) bool {
 }
 
 // GetPluginProcesses never performs RPCs or adopts processes for lifecycle control.
-func (pm *pluginManager) GetPluginProcesses() []PluginProcessInfo {
-	return pm.getPluginProcesses(devsession.ObserveProcess)
+func (pr *pluginRecords) GetPluginProcesses() []PluginProcessInfo {
+	return pr.getPluginProcesses(devsession.ObserveProcess)
 }
 
-func (pm *pluginManager) getPluginProcesses(observe func(int) (devsession.ProcessObservation, error)) []PluginProcessInfo {
-	pm.recordsMu.RLock()
-	snapshots := make([]profilingBackendSnapshot, 0, len(pm.records))
-	for id, record := range pm.records {
+//nolint:gocognit // Three passes in order: copy the records, look at each process, and check that nothing changed meanwhile.
+func (pr *pluginRecords) getPluginProcesses(observe func(int) (devsession.ProcessObservation, error)) []PluginProcessInfo {
+	pr.recordsMu.RLock()
+	snapshots := make([]profilingBackendSnapshot, 0, len(pr.records))
+	for id, record := range pr.records {
 		if record.Phase == lifecycle.PhaseRunning && record.Backend != nil {
 			snapshots = append(snapshots, profilingBackendSnapshot{id: id, record: record, backend: record.Backend})
 		}
 	}
-	pm.recordsMu.RUnlock()
+	pr.recordsMu.RUnlock()
 	sort.Slice(snapshots, func(i, j int) bool { return snapshots[i].id < snapshots[j].id })
 	results := make([]PluginProcessInfo, len(snapshots))
 	for i, snapshot := range snapshots {
@@ -77,11 +78,11 @@ func (pm *pluginManager) getPluginProcesses(observe func(int) (devsession.Proces
 	for i, snapshot := range snapshots {
 		// No inventory lock spans kernel I/O or backend callbacks.
 		exited := processBackendExited(snapshot.backend)
-		pm.recordsMu.RLock()
-		current := pm.records[snapshot.id]
+		pr.recordsMu.RLock()
+		current := pr.records[snapshot.id]
 		unchanged := current == snapshot.record && current != nil &&
 			current.Backend == snapshot.backend && current.Phase == lifecycle.PhaseRunning
-		pm.recordsMu.RUnlock()
+		pr.recordsMu.RUnlock()
 		if exited || !unchanged {
 			results[i] = PluginProcessInfo{PluginID: snapshot.id, Ownership: "unverified", Error: "Plugin backend is not running or has changed"}
 		}

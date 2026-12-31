@@ -131,7 +131,7 @@ func newUnloadedAttachChain(t *testing.T, declared ...string) *attachChain {
 	recorder := &testRecordingEmitter{}
 	pm.emitter = recorder
 	logs := newManagerRecordingBackend()
-	pm.logger = logging.New(logging.Config{Name: "omniview", Backend: logs, Level: logging.NewLevelController(logging.LevelDebug)})
+	logTo(pm, logging.New(logging.Config{Name: "omniview", Backend: logs, Level: logging.NewLevelController(logging.LevelDebug)}))
 	c := &attachChain{t: t, pm: pm, book: newLeaseBook(), events: recorder, logs: logs}
 	t.Cleanup(func() {
 		if t.Failed() {

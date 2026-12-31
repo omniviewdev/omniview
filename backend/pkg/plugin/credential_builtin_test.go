@@ -503,9 +503,9 @@ func TestNoSecretIsInAnErrorOrALog(t *testing.T) {
 	const value = "Bearer-s3cr3t-value"
 	sink := newManagerRecordingBackend()
 	f := newBuiltinFixture(t)
-	f.pm.logger = logging.New(logging.Config{
+	logTo(f.pm, logging.New(logging.Config{
 		Name: "omniview", Backend: sink, Level: logging.NewLevelController(logging.LevelDebug),
-	})
+	}))
 	id := f.token(value)
 	f.set(builtinID, "one", builtinSlot, id)
 	requireSecret(t, f.port(), "one", value)

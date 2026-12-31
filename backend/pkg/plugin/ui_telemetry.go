@@ -10,10 +10,10 @@ import (
 // there). It is nil for a plugin that is not running or declares none. The
 // block comes straight from the plugin's record, so a reload replaces it and an
 // unload or uninstall removes it with the record. The caller must not modify it.
-func (pm *pluginManager) UITelemetry(id string) *config.UITelemetrySpec {
-	pm.recordsMu.RLock()
-	defer pm.recordsMu.RUnlock()
-	record := pm.records[id]
+func (pr *pluginRecords) UITelemetry(id string) *config.UITelemetrySpec {
+	pr.recordsMu.RLock()
+	defer pr.recordsMu.RUnlock()
+	record := pr.records[id]
 	if record == nil || record.Phase != lifecycle.PhaseRunning || record.Metadata.Telemetry == nil {
 		return nil
 	}

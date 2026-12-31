@@ -29,11 +29,11 @@ func closingPlugin(t *testing.T, fails error) (*pluginManager, *signalsProcess, 
 	t.Helper()
 	pm, _ := signalsManager(t)
 	recorded := newManagerRecordingBackend()
-	pm.logger = logging.New(logging.Config{
+	logTo(pm, logging.New(logging.Config{
 		Name:    "omniview",
 		Backend: recorded,
 		Level:   logging.NewLevelController(logging.LevelDebug),
-	})
+	}))
 	first, _ := newSignalsProcess()
 	second, _ := newSignalsProcess()
 	servedBy(pm, first, second)

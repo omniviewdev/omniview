@@ -50,7 +50,7 @@ func (pm *pluginManager) restoreInterrupted(id string) (info plugintypes.PluginI
 		return info, apperror.New(apperror.TypeValidation, http.StatusConflict, "The version before is not there to put back",
 			"Remove the plugin instead. Its files are kept.").WithInstance(id)
 	}
-	aside := &setAside{pm: pm, id: id, directory: ""}
+	aside := &setAside{records: &pm.pluginRecords, id: id, directory: ""}
 	if err = pm.putBackPrevious(recovery, from, aside); err != nil {
 		return info, apperror.Internal(err, "The version before could not be put back").WithInstance(id)
 	}
@@ -111,7 +111,7 @@ func (pm *pluginManager) finishRemoval(ctx context.Context, recovery *archiveRec
 	if err := pm.finishUninstall(ctx, id); err != nil {
 		return err
 	}
-	aside := &setAside{pm: pm, id: id, directory: ""}
+	aside := &setAside{records: &pm.pluginRecords, id: id, directory: ""}
 	if err := aside.move(recovery.Stage, "transaction"); err != nil {
 		return err
 	}
@@ -341,13 +341,13 @@ func (pm *pluginManager) startRecovered(ctx context.Context, state plugintypes.P
 
 // setAside is the directory of the plugins root that keeps what a recovery of a plugin moves out of the way. It is made at the first move.
 type setAside struct {
-	pm            *pluginManager
+	records       *pluginRecords
 	id, directory string
 }
 
 // move keeps what is at from, if anything is there, as name. A link or a file is moved as the entry it is, and is not followed.
 func (s *setAside) move(from, name string) error {
-	info, err := s.pm.pluginsRoot.Lstat(from)
+	info, err := s.records.pluginsRoot.Lstat(from)
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -355,25 +355,25 @@ func (s *setAside) move(from, name string) error {
 		return err
 	}
 	if s.directory == "" {
-		directory, makeErr := s.pm.pluginsRoot.MkdirTemp(keptPrefix + s.id + "-")
+		directory, makeErr := s.records.pluginsRoot.MkdirTemp(keptPrefix + s.id + "-")
 		if makeErr != nil {
 			return makeErr
 		}
 		s.directory = directory
-		s.pm.installLogger().Warnw(s.pm.installBaseContext(), "kept what an installation that did not commit left", "pluginID", s.id,
-			"directory", s.pm.pluginsRoot.ResolvePath(directory))
-	} else if err = s.pm.pluginsRoot.MkdirAll(s.directory, keptDirMode); err != nil {
+		s.records.installLogger().Warnw(s.records.installBaseContext(), "kept what an installation that did not commit left", "pluginID", s.id,
+			"directory", s.records.pluginsRoot.ResolvePath(directory))
+	} else if err = s.records.pluginsRoot.MkdirAll(s.directory, keptDirMode); err != nil {
 		return err // One that was named before its first move.
 	}
 	if info.IsDir() {
-		err = s.pm.pluginsRoot.RenameDirectoryNoReplace(from, filepath.Join(s.directory, name))
+		err = s.records.pluginsRoot.RenameDirectoryNoReplace(from, filepath.Join(s.directory, name))
 	} else {
 		// The directory it goes into was just made: nothing is there to be replaced.
-		err = s.pm.pluginsRoot.Rename(from, filepath.Join(s.directory, name))
+		err = s.records.pluginsRoot.Rename(from, filepath.Join(s.directory, name))
 	}
 	if err != nil {
 		// Where nothing went in, the folder holds nothing and would be listed as kept. One that holds something is not removed.
-		_ = s.pm.pluginsRoot.Remove(s.directory)
+		_ = s.records.pluginsRoot.Remove(s.directory)
 	}
 	return err
 }

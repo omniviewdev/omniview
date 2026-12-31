@@ -60,9 +60,9 @@ func (pm *pluginManager) GetInstalledPluginReadme(id string, revision string) (s
 	return string(data), nil
 }
 
-func (pm *pluginManager) openPluginBundleRoot(id string, source string, linked bool) (*os.Root, error) {
+func (pr *pluginRecords) openPluginBundleRoot(id string, source string, linked bool) (*os.Root, error) {
 	if !linked {
-		plugins, err := pm.pluginsRoot.OpenRoot(".")
+		plugins, err := pr.pluginsRoot.OpenRoot(".")
 		if err != nil {
 			return nil, err
 		}

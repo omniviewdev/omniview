@@ -18,8 +18,8 @@ import (
 const keptDirMode = 0o700
 
 // keptFolders are the folders set aside, by the plugin they are of.
-func (pm *pluginManager) keptFolders() (map[string][]string, error) {
-	entries, err := pm.pluginsRoot.ReadDir(".")
+func (pr *pluginRecords) keptFolders() (map[string][]string, error) {
+	entries, err := pr.pluginsRoot.ReadDir(".")
 	if err != nil {
 		return nil, err
 	}
@@ -35,8 +35,8 @@ func (pm *pluginManager) keptFolders() (map[string][]string, error) {
 }
 
 // ListKeptPluginFiles is what recoveries set aside and that is still there.
-func (pm *pluginManager) ListKeptPluginFiles() ([]plugintypes.KeptPluginFiles, error) {
-	folders, err := pm.keptFolders()
+func (pr *pluginRecords) ListKeptPluginFiles() ([]plugintypes.KeptPluginFiles, error) {
+	folders, err := pr.keptFolders()
 	if err != nil {
 		return nil, apperror.Internal(err, "The plugins folder could not be read")
 	}
@@ -45,14 +45,14 @@ func (pm *pluginManager) ListKeptPluginFiles() ([]plugintypes.KeptPluginFiles, e
 		files := plugintypes.KeptPluginFiles{PluginID: id, Name: "", Folders: names, Stays: nil}
 		// An uninstall that is under way leaves what it set aside. Without a marker that reads, none is: an uninstall is refused on one that does not.
 		stays := ""
-		if recovery, readErr := pm.readUninstallRecovery(id); readErr == nil && recovery != nil {
+		if recovery, readErr := pr.readUninstallRecovery(id); readErr == nil && recovery != nil {
 			stays = keptOfUninstall(id, recovery.Stage)
 		}
 		for i, folder := range names {
 			if files.Name == "" {
-				files.Name = pm.keptName(folder)
+				files.Name = pr.keptName(folder)
 			}
-			names[i] = pm.pluginsRoot.ResolvePath(folder)
+			names[i] = pr.pluginsRoot.ResolvePath(folder)
 			if folder == stays {
 				files.Stays = []string{names[i]}
 			}
@@ -64,9 +64,9 @@ func (pm *pluginManager) ListKeptPluginFiles() ([]plugintypes.KeptPluginFiles, e
 }
 
 // keptName is the plugin's name as a package that was set aside says it, or "" where the folder holds none that reads.
-func (pm *pluginManager) keptName(folder string) string {
+func (pr *pluginRecords) keptName(folder string) string {
 	for _, place := range []string{"installed", stagedPluginDirectory, filepath.Join("transaction", "previous"), filepath.Join("transaction", "candidate")} {
-		manifest, err := pm.pluginsRoot.ReadFile(filepath.Join(folder, place, pluginMetaFile))
+		manifest, err := pr.pluginsRoot.ReadFile(filepath.Join(folder, place, pluginMetaFile))
 		if err != nil {
 			continue // What was set aside may hold no package: only the data a plugin wrote.
 		}
@@ -79,26 +79,26 @@ func (pm *pluginManager) keptName(folder string) string {
 }
 
 // DeleteKeptPluginFiles deletes what was set aside of the plugin.
-func (pm *pluginManager) DeleteKeptPluginFiles(id string) error {
-	installMu := pm.installOpsLock(id)
+func (pr *pluginRecords) DeleteKeptPluginFiles(id string) error {
+	installMu := pr.pluginLocks.installOpsLock(id)
 	installMu.Lock()
 	defer installMu.Unlock()
-	if err := pm.deleteKeptFolders(id, ""); err != nil {
+	if err := pr.deleteKeptFolders(id, ""); err != nil {
 		return apperror.Internal(err, "The kept files could not be deleted").WithInstance(id)
 	}
 	return nil
 }
 
 // deleteKeptFolders deletes what was set aside of the plugin, but for the folder spared.
-func (pm *pluginManager) deleteKeptFolders(id, spared string) error {
-	folders, err := pm.keptFolders()
+func (pr *pluginRecords) deleteKeptFolders(id, spared string) error {
+	folders, err := pr.keptFolders()
 	if err != nil {
 		return err
 	}
 	var errs []error
 	for _, name := range folders[id] {
 		if name != spared {
-			errs = append(errs, pm.pluginsRoot.RemoveAll(name))
+			errs = append(errs, pr.pluginsRoot.RemoveAll(name))
 		}
 	}
 	return errors.Join(errs...)

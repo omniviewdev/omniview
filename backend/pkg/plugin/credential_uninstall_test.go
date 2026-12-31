@@ -203,7 +203,7 @@ func (f *credentialStoreFixture) restart(t *testing.T, custody keycustody.Custod
 	restarted := newTestManager(t)
 	restarted.stateRoot, restarted.pluginsRoot = f.pm.stateRoot, f.pm.pluginsRoot
 	restarted.pidTracker = NewPIDTracker(f.pm.stateRoot)
-	restarted.logger = f.pm.logger
+	logTo(restarted, f.pm.logger)
 	store := f.open(t, custody)
 	restarted.AddUninstallObserver(NewCredentialRecords(restarted.stateRoot, storeOf(store), custody.Kind(), restarted.logger))
 	require.NoError(t, restarted.Initialize(context.Background()))

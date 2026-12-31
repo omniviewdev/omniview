@@ -15,17 +15,19 @@ import (
 )
 
 func TestGetPlugin_Found(t *testing.T) {
-	pm := &pluginManager{
+	pm := joined(&pluginManager{
 		logger: testLogger(t),
-		records: map[string]*plugintypes.PluginRecord{
-			"test-plugin": {
-				ID:       "test-plugin",
-				Phase:    lifecycle.PhaseRunning,
-				Metadata: config.PluginMeta{ID: "test-plugin", Name: "Test"},
-				Enabled:  true,
+		pluginRecords: pluginRecords{
+			records: map[string]*plugintypes.PluginRecord{
+				"test-plugin": {
+					ID:       "test-plugin",
+					Phase:    lifecycle.PhaseRunning,
+					Metadata: config.PluginMeta{ID: "test-plugin", Name: "Test"},
+					Enabled:  true,
+				},
 			},
 		},
-	}
+	})
 
 	info, err := pm.GetPlugin("test-plugin")
 	require.NoError(t, err)
@@ -34,10 +36,12 @@ func TestGetPlugin_Found(t *testing.T) {
 }
 
 func TestGetPlugin_NotFound(t *testing.T) {
-	pm := &pluginManager{
-		logger:  testLogger(t),
-		records: make(map[string]*plugintypes.PluginRecord),
-	}
+	pm := joined(&pluginManager{
+		logger: testLogger(t),
+		pluginRecords: pluginRecords{
+			records: make(map[string]*plugintypes.PluginRecord),
+		},
+	})
 
 	_, err := pm.GetPlugin("nonexistent")
 	require.Error(t, err)
@@ -45,33 +49,37 @@ func TestGetPlugin_NotFound(t *testing.T) {
 }
 
 func TestListPlugins_Empty(t *testing.T) {
-	pm := &pluginManager{
-		logger:  testLogger(t),
-		records: make(map[string]*plugintypes.PluginRecord),
-	}
+	pm := joined(&pluginManager{
+		logger: testLogger(t),
+		pluginRecords: pluginRecords{
+			records: make(map[string]*plugintypes.PluginRecord),
+		},
+	})
 
 	plugins := pm.ListPlugins()
 	assert.Empty(t, plugins)
 }
 
 func TestListPlugins_Multiple(t *testing.T) {
-	pm := &pluginManager{
+	pm := joined(&pluginManager{
 		logger: testLogger(t),
-		records: map[string]*plugintypes.PluginRecord{
-			"a": {
-				ID:       "a",
-				Phase:    lifecycle.PhaseRunning,
-				Metadata: config.PluginMeta{ID: "a"},
-				Enabled:  true,
-			},
-			"b": {
-				ID:       "b",
-				Phase:    lifecycle.PhaseStopped,
-				Metadata: config.PluginMeta{ID: "b"},
-				Enabled:  false,
+		pluginRecords: pluginRecords{
+			records: map[string]*plugintypes.PluginRecord{
+				"a": {
+					ID:       "a",
+					Phase:    lifecycle.PhaseRunning,
+					Metadata: config.PluginMeta{ID: "a"},
+					Enabled:  true,
+				},
+				"b": {
+					ID:       "b",
+					Phase:    lifecycle.PhaseStopped,
+					Metadata: config.PluginMeta{ID: "b"},
+					Enabled:  false,
+				},
 			},
 		},
-	}
+	})
 
 	plugins := pm.ListPlugins()
 	assert.Len(t, plugins, 2)
@@ -85,15 +93,17 @@ func TestListPlugins_Multiple(t *testing.T) {
 }
 
 func TestGetPluginMeta_Found(t *testing.T) {
-	pm := &pluginManager{
+	pm := joined(&pluginManager{
 		logger: testLogger(t),
-		records: map[string]*plugintypes.PluginRecord{
-			"test": {
-				ID:       "test",
-				Metadata: config.PluginMeta{ID: "test", Name: "Test Plugin", Version: "2.0"},
+		pluginRecords: pluginRecords{
+			records: map[string]*plugintypes.PluginRecord{
+				"test": {
+					ID:       "test",
+					Metadata: config.PluginMeta{ID: "test", Name: "Test Plugin", Version: "2.0"},
+				},
 			},
 		},
-	}
+	})
 
 	meta, err := pm.GetPluginMeta("test")
 	require.NoError(t, err)
@@ -102,10 +112,12 @@ func TestGetPluginMeta_Found(t *testing.T) {
 }
 
 func TestGetPluginMeta_NotFound(t *testing.T) {
-	pm := &pluginManager{
-		logger:  testLogger(t),
-		records: make(map[string]*plugintypes.PluginRecord),
-	}
+	pm := joined(&pluginManager{
+		logger: testLogger(t),
+		pluginRecords: pluginRecords{
+			records: make(map[string]*plugintypes.PluginRecord),
+		},
+	})
 
 	_, err := pm.GetPluginMeta("nonexistent")
 	require.Error(t, err)
@@ -113,12 +125,14 @@ func TestGetPluginMeta_NotFound(t *testing.T) {
 }
 
 func TestHandlePluginCrash_WithHealthChecker(t *testing.T) {
-	pm := &pluginManager{
+	pm := joined(&pluginManager{
 		logger:  testLogger(t),
-		records: make(map[string]*plugintypes.PluginRecord),
 		ctx:     context.Background(),
 		emitter: testNoopEmitter{},
-	}
+		pluginRecords: pluginRecords{
+			records: make(map[string]*plugintypes.PluginRecord),
+		},
+	})
 
 	pm.records["crash-test"] = &plugintypes.PluginRecord{
 		ID:           "crash-test",
@@ -142,12 +156,14 @@ func TestHandlePluginCrash_WithHealthChecker(t *testing.T) {
 }
 
 func TestHandlePluginCrash_SetsPhaseRecovering(t *testing.T) {
-	pm := &pluginManager{
+	pm := joined(&pluginManager{
 		logger:  testLogger(t),
-		records: make(map[string]*plugintypes.PluginRecord),
 		ctx:     context.Background(),
 		emitter: testNoopEmitter{},
-	}
+		pluginRecords: pluginRecords{
+			records: make(map[string]*plugintypes.PluginRecord),
+		},
+	})
 
 	sm := lifecycle.NewPluginStateMachine("phase-plugin", lifecycle.PhaseRunning)
 	pm.records["phase-plugin"] = &plugintypes.PluginRecord{
@@ -174,13 +190,15 @@ func TestHandlePluginCrash_SetsPhaseRecovering(t *testing.T) {
 
 func TestHandlePluginCrash_FallbackContextAware(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	pm := &pluginManager{
+	pm := joined(&pluginManager{
 		logger:  testLogger(t),
-		records: make(map[string]*plugintypes.PluginRecord),
 		ctx:     ctx,
 		emitter: testNoopEmitter{},
 		// No healthChecker — forces fallback path.
-	}
+		pluginRecords: pluginRecords{
+			records: make(map[string]*plugintypes.PluginRecord),
+		},
+	})
 
 	pm.records["fallback-plugin"] = &plugintypes.PluginRecord{
 		ID:    "fallback-plugin",
@@ -205,7 +223,7 @@ func TestHandlePluginCrash_FallbackContextAware(t *testing.T) {
 }
 
 func TestRegisterStateObserver(t *testing.T) {
-	pm := &pluginManager{logger: testLogger(t), emitter: testNoopEmitter{}}
+	pm := joined(&pluginManager{logger: testLogger(t), emitter: testNoopEmitter{}})
 	sm := lifecycle.NewPluginStateMachine("test", lifecycle.PhaseStarting)
 
 	var observed bool
@@ -223,11 +241,13 @@ func TestRegisterStateObserver(t *testing.T) {
 
 func TestShutdown_EmptyRecords(t *testing.T) {
 	svc := appstate.NewTestService(t)
-	pm := &pluginManager{
+	pm := joined(&pluginManager{
 		logger:     testLogger(t),
-		records:    make(map[string]*plugintypes.PluginRecord),
 		pidTracker: NewPIDTracker(svc.RootDir()),
-	}
+		pluginRecords: pluginRecords{
+			records: make(map[string]*plugintypes.PluginRecord),
+		},
+	})
 
 	// Should not panic with empty records.
 	assert.NotPanics(t, func() { pm.Shutdown() })
@@ -274,13 +294,16 @@ func TestNotRunning(t *testing.T) {
 	}
 	resources := record(lifecycle.PhaseFailed, true, &refusal)
 	resources.Metadata.Capabilities = []string{"resource"}
-	pm := &pluginManager{logger: testLogger(t), records: map[string]*plugintypes.PluginRecord{
-		"cluster": resources,
-		"held":    record(lifecycle.PhaseFailed, true, &refusal),
-		"off":     record(lifecycle.PhaseFailed, false, &refusal),
-		"broken":  record(lifecycle.PhaseFailed, true, nil),
-		"runs":    record(lifecycle.PhaseRunning, true, nil),
-	}}
+	pm := joined(&pluginManager{logger: testLogger(t),
+		pluginRecords: pluginRecords{records: map[string]*plugintypes.PluginRecord{
+			"cluster": resources,
+			"held":    record(lifecycle.PhaseFailed, true, &refusal),
+			"off":     record(lifecycle.PhaseFailed, false, &refusal),
+			"broken":  record(lifecycle.PhaseFailed, true, nil),
+			"runs":    record(lifecycle.PhaseRunning, true, nil),
+		},
+		},
+	})
 
 	assert.Equal(t, map[string]plugintypes.Held{
 		"cluster": {Why: refusal, Connections: true}, "held": {Why: refusal, Connections: false},

@@ -125,22 +125,22 @@ func dropReleasedMembers(fields map[string]jsontext.Value, strict bool) error {
 
 // writePluginStateJSON atomically persists plugin records as JSON.
 // Write to .tmp file then rename for POSIX atomicity.
-func (pm *pluginManager) writePluginStateJSON() error {
+func (pr *pluginRecords) writePluginStateJSON() error {
 	stateMu.Lock()
 	defer stateMu.Unlock()
 
-	return pm.writePluginStateRecords(pm.pluginStateSnapshot(""))
+	return pr.writePluginStateRecords(pr.pluginStateSnapshot(""))
 }
 
 // pluginStateSnapshot keeps an in-flight archive's durable preimage visible to
 // unrelated state writers. Only its commit may publish that candidate.
-func (pm *pluginManager) pluginStateSnapshot(committingID string) []types.PluginStateRecord {
-	pm.recordsMu.RLock()
-	defer pm.recordsMu.RUnlock()
-	records := make([]types.PluginStateRecord, 0, len(pm.records)+len(pm.pendingArchiveState))
-	for id, record := range pm.records {
+func (pr *pluginRecords) pluginStateSnapshot(committingID string) []types.PluginStateRecord {
+	pr.recordsMu.RLock()
+	defer pr.recordsMu.RUnlock()
+	records := make([]types.PluginStateRecord, 0, len(pr.records)+len(pr.pendingArchiveState))
+	for id, record := range pr.records {
 		if id != committingID {
-			if _, pending := pm.pendingArchiveState[id]; pending {
+			if _, pending := pr.pendingArchiveState[id]; pending {
 				continue
 			}
 		}
@@ -148,7 +148,7 @@ func (pm *pluginManager) pluginStateSnapshot(committingID string) []types.Plugin
 			records = append(records, record.ToStateRecord())
 		}
 	}
-	for id, previous := range pm.pendingArchiveState {
+	for id, previous := range pr.pendingArchiveState {
 		if id != committingID && previous != nil {
 			records = append(records, *previous)
 		}
@@ -158,23 +158,22 @@ func (pm *pluginManager) pluginStateSnapshot(committingID string) []types.Plugin
 
 // The caller holds stateMu. Sync both the file and its rename before a recovery
 // marker may authorize irreversible disposal of the previous installation.
-func (pm *pluginManager) writePluginStateRecords(records []types.PluginStateRecord) error {
-
+func (pr *pluginRecords) writePluginStateRecords(records []types.PluginStateRecord) error {
 	data, err := json.MarshalIndent(records, "", "  ")
 	if err != nil {
 		return fmt.Errorf("error marshaling plugin state: %w", err)
 	}
-	if err = pm.writePluginOrigins(records); err != nil {
+	if err = pr.writePluginOrigins(records); err != nil {
 		return err
 	}
-	return pm.writeStateFile(stateFileName, data)
+	return pr.writeStateFile(stateFileName, data)
 }
 
 // The caller holds stateMu.
-func (pm *pluginManager) writeStateFile(name string, data []byte) error {
+func (pr *pluginRecords) writeStateFile(name string, data []byte) error {
 	tmpName := name + ".tmp"
 
-	file, err := pm.stateRoot.OpenFile(tmpName, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, stateFilePerm)
+	file, err := pr.stateRoot.OpenFile(tmpName, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, stateFilePerm)
 	if err != nil {
 		return fmt.Errorf("error opening temp state file: %w", err)
 	}
@@ -186,45 +185,45 @@ func (pm *pluginManager) writeStateFile(name string, data []byte) error {
 		return fmt.Errorf("error writing temp state file: %w", err)
 	}
 
-	if err = pm.stateRoot.Rename(tmpName, name); err != nil {
-		_ = pm.stateRoot.Remove(tmpName)
+	if err = pr.stateRoot.Rename(tmpName, name); err != nil {
+		_ = pr.stateRoot.Remove(tmpName)
 		return fmt.Errorf("error renaming state file: %w", err)
 	}
 
-	return syncUninstallDirectory(pm.stateRoot, ".")
+	return syncUninstallDirectory(pr.stateRoot, ".")
 }
 
 // mergeAndWritePluginState writes the current in-memory records but also
 // preserves any persisted state entries for plugins that failed to load.
 // This prevents Initialize() from destructively overwriting state for
 // plugins that couldn't start (e.g. missing binary after crash).
-func (pm *pluginManager) mergeAndWritePluginState(persisted []types.PluginStateRecord) error {
+func (pr *pluginRecords) mergeAndWritePluginState(persisted []types.PluginStateRecord) error {
 	stateMu.Lock()
 	defer stateMu.Unlock()
 
 	// Start with current in-memory records.
-	pm.recordsMu.RLock()
-	merged := make(map[string]types.PluginStateRecord, len(pm.records)+len(persisted))
-	for id, record := range pm.records {
-		if _, pending := pm.pendingArchiveState[id]; pending {
+	pr.recordsMu.RLock()
+	merged := make(map[string]types.PluginStateRecord, len(pr.records)+len(persisted))
+	for id, record := range pr.records {
+		if _, pending := pr.pendingArchiveState[id]; pending {
 			continue
 		}
 		if record != nil {
 			merged[id] = record.ToStateRecord()
 		}
 	}
-	for id, previous := range pm.pendingArchiveState {
+	for id, previous := range pr.pendingArchiveState {
 		if previous != nil {
 			merged[id] = *previous
 		}
 	}
-	pm.recordsMu.RUnlock()
+	pr.recordsMu.RUnlock()
 
 	// Keep persisted entries that are NOT in the loaded records,
 	// but only if their plugin directory still exists on disk.
 	for _, s := range persisted {
 		if _, loaded := merged[s.ID]; !loaded {
-			if _, statErr := pm.pluginsRoot.Stat(s.ID); os.IsNotExist(statErr) {
+			if _, statErr := pr.pluginsRoot.Stat(s.ID); os.IsNotExist(statErr) {
 				// Ghost entry — plugin directory was removed; drop it.
 				continue
 			}
@@ -237,18 +236,18 @@ func (pm *pluginManager) mergeAndWritePluginState(persisted []types.PluginStateR
 		records = append(records, r)
 	}
 
-	return pm.writePluginStateRecords(records)
+	return pr.writePluginStateRecords(records)
 }
 
 // The caller holds stateMu.
-func (pm *pluginManager) writePluginOrigins(records []types.PluginStateRecord) error {
+func (pr *pluginRecords) writePluginOrigins(records []types.PluginStateRecord) error {
 	origins := make(map[string]pluginOrigin, len(records))
 	for i := range records {
 		r := &records[i]
 		if r.DevMode || (r.ReleaseChannel == "" && r.ArchiveProvenance.Kind == "" && r.InstalledAt.IsZero()) {
 			continue
 		}
-		folder, ok := pm.pluginFolder(r.ID)
+		folder, ok := pr.pluginFolder(r.ID)
 		if !ok {
 			continue
 		}
@@ -258,7 +257,7 @@ func (pm *pluginManager) writePluginOrigins(records []types.PluginStateRecord) e
 		}
 	}
 	if len(origins) == 0 {
-		if err := pm.stateRoot.Remove(originsFileName); err != nil && !os.IsNotExist(err) {
+		if err := pr.stateRoot.Remove(originsFileName); err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("error removing plugin origins: %w", err)
 		}
 		return nil
@@ -267,16 +266,16 @@ func (pm *pluginManager) writePluginOrigins(records []types.PluginStateRecord) e
 	if err != nil {
 		return fmt.Errorf("error marshaling plugin origins: %w", err)
 	}
-	return pm.writeStateFile(originsFileName, data)
+	return pr.writeStateFile(originsFileName, data)
 }
 
 // pluginFolder identifies the directory that holds a plugin's package. A plugin that has none of its own has no
 // identity to bind an origin to.
-func (pm *pluginManager) pluginFolder(id string) (appstate.FilesystemIdentity, bool) {
+func (pr *pluginRecords) pluginFolder(id string) (appstate.FilesystemIdentity, bool) {
 	var none appstate.FilesystemIdentity
-	folder, err := pm.identityOf(id)
+	folder, err := pr.identityOf(id)
 	if err != nil {
-		telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelWarn, "failed to identify a plugin folder", err)
+		telemetryutil.LogError(pr.hostContext(), pr.logger, logging.LevelWarn, "failed to identify a plugin folder", err)
 		return none, false
 	}
 	return folder, !folder.IsZero()
@@ -285,11 +284,11 @@ func (pm *pluginManager) pluginFolder(id string) (appstate.FilesystemIdentity, b
 // restorePluginOrigins gives back to an inventory that v0.36.0 rewrote what it dropped, for the packages it did not
 // replace or link. That build saves every entry with "installedAt", which this one never writes, so an inventory without it is
 // this build's own and is taken as it is. The caller holds stateMu.
-func (pm *pluginManager) restorePluginOrigins(inventory []byte, records []types.PluginStateRecord) {
+func (pr *pluginRecords) restorePluginOrigins(inventory []byte, records []types.PluginStateRecord) {
 	if !bytes.Contains(inventory, []byte(`"installedAt"`)) {
 		return
 	}
-	data, err := pm.stateRoot.ReadFile(originsFileName)
+	data, err := pr.stateRoot.ReadFile(originsFileName)
 	if os.IsNotExist(err) {
 		return
 	}
@@ -298,7 +297,7 @@ func (pm *pluginManager) restorePluginOrigins(inventory []byte, records []types.
 		err = json.Unmarshal(data, &origins)
 	}
 	if err != nil {
-		telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelWarn, "failed to read plugin origins", err)
+		telemetryutil.LogError(pr.hostContext(), pr.logger, logging.LevelWarn, "failed to read plugin origins", err)
 		return
 	}
 	for i := range records {
@@ -307,7 +306,7 @@ func (pm *pluginManager) restorePluginOrigins(inventory []byte, records []types.
 		if !known || r.DevMode || origin.Version != r.Metadata.Version || r.ArchiveProvenance.Kind != "" || r.ReleaseChannel != "" {
 			continue
 		}
-		folder, ok := pm.pluginFolder(r.ID)
+		folder, ok := pr.pluginFolder(r.ID)
 		if !ok {
 			continue
 		}
@@ -321,16 +320,15 @@ func (pm *pluginManager) restorePluginOrigins(inventory []byte, records []types.
 }
 
 // readPluginStateJSON reads persisted plugin state from JSON.
-func (pm *pluginManager) readPluginStateJSON() ([]types.PluginStateRecord, error) {
+func (pr *pluginRecords) readPluginStateJSON() ([]types.PluginStateRecord, error) {
 	stateMu.RLock()
 	defer stateMu.RUnlock()
-	return pm.readPluginStateJSONLocked()
+	return pr.readPluginStateJSONLocked()
 }
 
 // The caller holds stateMu.
-func (pm *pluginManager) readPluginStateJSONLocked() ([]types.PluginStateRecord, error) {
-
-	data, err := pm.stateRoot.ReadFile(stateFileName)
+func (pr *pluginRecords) readPluginStateJSONLocked() ([]types.PluginStateRecord, error) {
+	data, err := pr.stateRoot.ReadFile(stateFileName)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil
@@ -342,7 +340,7 @@ func (pm *pluginManager) readPluginStateJSONLocked() ([]types.PluginStateRecord,
 	if err = jsonv2.Unmarshal(data, &records, json.DefaultOptionsV1(), jsontext.AllowDuplicateNames(false), storedMetadata); err != nil {
 		return nil, fmt.Errorf("error parsing state file: %w", err)
 	}
-	pm.restorePluginOrigins(data, records)
+	pr.restorePluginOrigins(data, records)
 
 	return records, nil
 }

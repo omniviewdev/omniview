@@ -356,7 +356,7 @@ func (s *owedScenario) start(
 	pm := newTestManager(t)
 	pm.stateRoot, pm.pluginsRoot = s.f.pm.stateRoot, s.f.pm.pluginsRoot
 	pm.pidTracker = NewPIDTracker(s.f.pm.stateRoot)
-	pm.logger = s.f.pm.logger
+	logTo(pm, s.f.pm.logger)
 	records := recordsOver(pm.stateRoot, s.sourceOf(func() keycustody.Custody { return custody }), custody.Kind(), pm.logger)
 	pm.AddUninstallObserver(records)
 	if customize != nil {

@@ -69,14 +69,14 @@ func lacksOf(report contract.VerifyReport, document []byte) []plugintypes.Lack {
 }
 
 // fitRefusal is the refusal of a package that does not fit, in the words of the app, with what became of the install.
-func (pm *pluginManager) fitRefusal(metadata *config.PluginMeta, unfit plugintypes.Unfit) *apperror.AppError {
+func (pr *pluginRecords) fitRefusal(metadata *config.PluginMeta, unfit plugintypes.Unfit) *apperror.AppError {
 	words := contract.Fit(unfit.Fit).Words()
 	kind := apperror.TypePluginIncompatible
 	if contract.Fit(unfit.Fit) == contract.FitTooNew {
 		kind = apperror.TypePluginNeedsNewerOmniview
 	}
 	kept := "Nothing was installed."
-	if pm.installedIdentity(metadata.ID).present {
+	if pr.installedIdentity(metadata.ID).present {
 		kept = "The installed version was kept."
 	}
 	title := shownName(metadata.Name, metadata.ID) + " " + shownVersion(metadata.Version) + " " + words
@@ -86,24 +86,24 @@ func (pm *pluginManager) fitRefusal(metadata *config.PluginMeta, unfit plugintyp
 }
 
 // admitFit refuses the package unpacked in folder, relative to the plugins' root, if it does not fit this build.
-func (pm *pluginManager) admitFit(ctx context.Context, folder string, metadata *config.PluginMeta) error {
-	if unfit, _ := pm.judgeFolder(ctx, folder, metadata); unfit != nil {
-		return pm.fitRefusal(metadata, *unfit)
+func (pr *pluginRecords) admitFit(ctx context.Context, folder string, metadata *config.PluginMeta) error {
+	if unfit, _ := pr.judgeFolder(ctx, folder, metadata); unfit != nil {
+		return pr.fitRefusal(metadata, *unfit)
 	}
 	return nil
 }
 
 // judgeFolder is why the package in folder does not fit this build, or nil, and whether it was judged and fits. A file
 // of it that cannot be read is not judged.
-func (pm *pluginManager) judgeFolder(ctx context.Context, folder string, metadata *config.PluginMeta) (*plugintypes.Unfit, bool) {
-	facts, err := pm.readPackaged(folder, archiveFactsFile, contract.MaxIndexBytes)
+func (pr *pluginRecords) judgeFolder(ctx context.Context, folder string, metadata *config.PluginMeta) (*plugintypes.Unfit, bool) {
+	facts, err := pr.readPackaged(folder, archiveFactsFile, contract.MaxIndexBytes)
 	var manifest []byte
 	if err == nil && facts != nil {
-		manifest, err = pm.readPackaged(folder, pluginMetaFile, maxPluginMetadataSize)
+		manifest, err = pr.readPackaged(folder, pluginMetaFile, maxPluginMetadataSize)
 	}
 	switch {
 	case err != nil:
-		pm.installLogger().Warnw(ctx, "plugin contract.json cannot be opened, so the plugin was not checked",
+		pr.installLogger().Warnw(ctx, "plugin contract.json cannot be opened, so the plugin was not checked",
 			"pluginID", metadata.ID, "errorClass", telemetryutil.ErrorClass(err))
 		return nil, false
 	case facts == nil:
@@ -112,7 +112,7 @@ func (pm *pluginManager) judgeFolder(ctx context.Context, folder string, metadat
 	unfit, fits := unfitPackage(metadata, facts, manifest)
 	if unfit == nil {
 		if _, unread := contract.ParseFacts(facts); unread != nil {
-			pm.installLogger().Warnw(ctx, "plugin contract.json cannot be used, so the plugin was not checked",
+			pr.installLogger().Warnw(ctx, "plugin contract.json cannot be used, so the plugin was not checked",
 				"pluginID", metadata.ID)
 		}
 	}
@@ -130,16 +130,16 @@ func unfitRefusal(unfit *plugintypes.Unfit, waitsFor string) *plugintypes.Incomp
 
 // readPackaged reads a file of an unpacked package, and one byte more than limit at most. A file that is not there, or
 // is not a regular one, is nil.
-func (pm *pluginManager) readPackaged(folder, name string, limit int) ([]byte, error) {
+func (pr *pluginRecords) readPackaged(folder, name string, limit int) ([]byte, error) {
 	path := filepath.Join(folder, name)
-	stat, err := pm.pluginsRoot.Stat(path)
+	stat, err := pr.pluginsRoot.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) || (err == nil && !stat.Mode().IsRegular()) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	file, err := pm.pluginsRoot.OpenFile(path, os.O_RDONLY, 0)
+	file, err := pr.pluginsRoot.OpenFile(path, os.O_RDONLY, 0)
 	if err != nil {
 		return nil, err
 	}

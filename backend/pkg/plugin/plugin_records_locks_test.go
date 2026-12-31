@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/internal/contractindex"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 )
 
@@ -119,6 +120,7 @@ func TestTheLedgerKeepsEachRefusedIDOfUninstallsThatRunAtOnce(t *testing.T) {
 func TestARefusedReleaseIsRememberedOnlyWhileNobodyReadsTheRecord(t *testing.T) {
 	pm := newTestManager(t)
 	pm.records["alpha"] = &plugintypes.PluginRecord{ID: "alpha"}
+	contractindex.Build() // The first call is slow, and would be taken for the wait.
 	remembered := make(chan struct{})
 	pm.recordsMu.RLock()
 	go func() { defer close(remembered); pm.rememberUnfit("alpha", "1.0.0", "checksum", "newer") }()

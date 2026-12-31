@@ -68,11 +68,11 @@ func readUninstallRecoveryHeader(file *os.File) (bool, error) {
 	return phase == '1', nil
 }
 
-func (pm *pluginManager) readUninstallRecovery(id string) (*uninstallRecovery, error) {
+func (pr *pluginRecords) readUninstallRecovery(id string) (*uninstallRecovery, error) {
 	if err := sdkstate.ValidateComponent(id); err != nil {
 		return nil, err
 	}
-	file, identity, err := pm.stateRoot.OpenPrivateFile(uninstallRecoveryName(id), os.O_RDONLY)
+	file, identity, err := pr.stateRoot.OpenPrivateFile(uninstallRecoveryName(id), os.O_RDONLY)
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
@@ -105,7 +105,7 @@ func (pm *pluginManager) readUninstallRecovery(id string) (*uninstallRecovery, e
 		recovery.OwnedIdentity.IsZero() || recovery.StageIdentity.IsZero() {
 		return nil, errors.New("uninstall recovery ownership does not match this plugin")
 	}
-	here, err := pm.recordedHere(recovery.ProfileRoot, &recovery.ProfileIdentity, &recovery.PluginsIdentity, &recovery.StageIdentity, &recovery.OwnedIdentity)
+	here, err := pr.recordedHere(recovery.ProfileRoot, &recovery.ProfileIdentity, &recovery.PluginsIdentity, &recovery.StageIdentity, &recovery.OwnedIdentity)
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +162,7 @@ func (pm *pluginManager) prepareUninstallRecovery(id string, record *plugintypes
 // takeOverStaging readies the staging of another copy's uninstall, under its name, for the uninstall of id: a private directory that holds nothing, or, with keepPlugin, the plugin alone. What else was there goes
 // to the kept folder of that name (keptOfUninstall), which the uninstall that goes on in this staging does not delete. Every step can be made again.
 func (pm *pluginManager) takeOverStaging(id, stage string, keepPlugin bool) error {
-	aside := &setAside{pm: pm, id: id, directory: keptOfUninstall(id, stage)}
+	aside := &setAside{records: &pm.pluginRecords, id: id, directory: keptOfUninstall(id, stage)}
 	info, err := pm.pluginsRoot.Lstat(stage)
 	switch {
 	case os.IsNotExist(err):
@@ -361,18 +361,18 @@ func (pm *pluginManager) removeUninstallRecovery(recovery *uninstallRecovery, fi
 	return nil
 }
 
-func (pm *pluginManager) guardUninstallRecovery(id string) error {
-	recovery, err := pm.readUninstallRecovery(id)
+func (pr *pluginRecords) guardUninstallRecovery(id string) error {
+	recovery, err := pr.readUninstallRecovery(id)
 	if err != nil {
 		return apperror.Internal(err, "Invalid pending plugin uninstall").WithInstance(id)
 	}
 	if recovery != nil {
-		if _, builtin := pm.builtin(id); builtin {
+		if _, builtin := pr.builtin(id); builtin {
 			return apperror.Internal(fmt.Errorf("built-in ownership blocks uninstall; remove or relocate external recovery explicitly; marker at %s; owned recovery files at %s",
-				pm.stateRoot.ResolvePath(uninstallRecoveryName(id)), pm.pluginsRoot.ResolvePath(recovery.Stage)),
+				pr.stateRoot.ResolvePath(uninstallRecoveryName(id)), pr.pluginsRoot.ResolvePath(recovery.Stage)),
 				"Plugin uninstall requires recovery").WithInstance(id)
 		}
-		return apperror.Internal(fmt.Errorf("complete the pending uninstall; owned recovery files remain at %s", pm.pluginsRoot.ResolvePath(recovery.Stage)),
+		return apperror.Internal(fmt.Errorf("complete the pending uninstall; owned recovery files remain at %s", pr.pluginsRoot.ResolvePath(recovery.Stage)),
 			"Plugin uninstall requires recovery").WithInstance(id)
 	}
 	return nil
@@ -506,9 +506,9 @@ func (pm *pluginManager) restoreUninstallRecovery(ctx context.Context, id string
 // when it is spent, the remaining markers are left for the next start.
 const defaultStartupUninstallBudget = 30 * time.Second
 
-func (pm *pluginManager) startupUninstallBudget() time.Duration {
-	if pm.startupEraseBudget != 0 {
-		return pm.startupEraseBudget
+func (pr *pluginRecords) startupUninstallBudget() time.Duration {
+	if pr.startupEraseBudget != 0 {
+		return pr.startupEraseBudget
 	}
 	return defaultStartupUninstallBudget
 }

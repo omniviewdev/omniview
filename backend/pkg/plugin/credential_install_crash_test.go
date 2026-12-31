@@ -63,7 +63,7 @@ func (h *rollbackHost) restart(before ...func()) {
 	pm := newTestManager(t)
 	pm.stateRoot, pm.pluginsRoot = h.pm.stateRoot, h.pm.pluginsRoot
 	pm.pidTracker = NewPIDTracker(pm.stateRoot)
-	pm.logger = h.pm.logger
+	logTo(pm, h.pm.logger)
 	pm.backendFactory = h.pm.backendFactory
 	// The process of the host that died may still be ending: the start waits for it, however long that takes, and so does the test.
 	pm.leftoverBound = context.WithCancel

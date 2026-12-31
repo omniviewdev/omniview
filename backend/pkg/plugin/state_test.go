@@ -20,13 +20,15 @@ import (
 func newTestManagerWithAppstate(t *testing.T) *pluginManager {
 	t.Helper()
 	svc := appstate.NewTestService(t)
-	return &pluginManager{
-		logger:      testLogger(t),
-		stateRoot:   svc.RootDir(),
-		pluginsRoot: svc.Plugins(),
-		records:     make(map[string]*types.PluginRecord),
-		pidTracker:  NewPIDTracker(svc.RootDir()),
-	}
+	return joined(&pluginManager{
+		logger:     testLogger(t),
+		pidTracker: NewPIDTracker(svc.RootDir()),
+		pluginRecords: pluginRecords{
+			stateRoot:   svc.RootDir(),
+			pluginsRoot: svc.Plugins(),
+			records:     make(map[string]*types.PluginRecord),
+		},
+	})
 }
 
 func TestWriteAndReadJSON_RoundTrip(t *testing.T) {

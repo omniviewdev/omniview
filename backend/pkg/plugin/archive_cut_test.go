@@ -54,7 +54,7 @@ func (h *cutHost) wire(pm *pluginManager) {
 	pm.connfullControllers[capability.Resource] = &trackingController{}
 	pm.AddUninstallObserver(h.erased)
 	if h.logger != nil {
-		pm.logger = h.logger
+		logTo(pm, h.logger)
 	}
 	pm.leftoverBound = h.bound
 	if h.bound == nil {

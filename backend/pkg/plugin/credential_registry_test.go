@@ -813,7 +813,7 @@ func TestAPanicInTheStopOfARetiredBindDoesNotTakeTheHostDown(t *testing.T) {
 	_, err := pm.LoadPlugin(credentialPluginID, nil)
 	require.NoError(t, err)
 	raw := &rawLogs{}
-	pm.logger = logging.New(logging.Config{Name: "omniview", Backend: raw, Level: logging.NewLevelController(logging.LevelDebug)})
+	logTo(pm, logging.New(logging.Config{Name: "omniview", Backend: raw, Level: logging.NewLevelController(logging.LevelDebug)}))
 
 	pm.retireCredential(credentialPluginID)
 	requireStopsReturn(t, pm)
@@ -995,9 +995,9 @@ func TestNothingOfALeaseOrAReferenceReachesALogOrAPrintOfTheHostAndTheRegistryEm
 	h.pm.emitter = recorder
 	redacted := newManagerRecordingBackend()
 	raw := &rawLogs{}
-	h.pm.logger = logging.New(logging.Config{
+	logTo(h.pm, logging.New(logging.Config{
 		Name: "omniview", Backend: &teeLogs{raw: raw, next: redacted}, Level: logging.NewLevelController(logging.LevelDebug),
-	})
+	}))
 	set := h.attach("conn-1", map[string]credentialhost.CredentialID{"api": "cred-1"})
 	h.attach("conn-3", map[string]credentialhost.CredentialID{"api": "cred-3"})
 	lines := h.must("start conn-1", "get conn-1", "invalidate conn-1", "watch conn-1", "start conn-3", "get conn-3")

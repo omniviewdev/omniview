@@ -44,23 +44,23 @@ type CatalogEntry struct {
 // TakeUnreadSetups answers the built-ins that are on and hold a setup that this build does not read: for each name, the
 // file that still holds what the earlier build saved, secrets included. Each is answered one time only, so the caller
 // shows what it takes.
-func (pm *pluginManager) TakeUnreadSetups() map[string]string {
+func (pr *pluginRecords) TakeUnreadSetups() map[string]string {
 	out := map[string]string{}
-	if pm.catalog == nil {
+	if pr.catalog == nil {
 		return out
 	}
-	for _, id := range slices.Sorted(maps.Keys(pm.catalog.entries)) {
-		entry := pm.catalog.entries[id]
-		pm.recordsMu.RLock()
-		record := pm.records[id]
+	for _, id := range slices.Sorted(maps.Keys(pr.catalog.entries)) {
+		entry := pr.catalog.entries[id]
+		pr.recordsMu.RLock()
+		record := pr.records[id]
 		on := record != nil && record.Enabled
-		pm.recordsMu.RUnlock()
+		pr.recordsMu.RUnlock()
 		if !on || entry.TakeUnreadSetup == nil {
 			continue
 		}
 		file, err := entry.TakeUnreadSetup()
 		if err != nil {
-			telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelWarn, "failed to look for an earlier setup of a built-in", err, "pluginID", id)
+			telemetryutil.LogError(pr.hostContext(), pr.logger, logging.LevelWarn, "failed to look for an earlier setup of a built-in", err, "pluginID", id)
 			continue
 		}
 		if file != "" {
@@ -184,11 +184,11 @@ func cloneMetadata(meta config.PluginMeta) config.PluginMeta {
 	return meta
 }
 
-func (pm *pluginManager) builtin(id string) (CatalogEntry, bool) {
-	if pm.catalog == nil {
+func (pr *pluginRecords) builtin(id string) (CatalogEntry, bool) {
+	if pr.catalog == nil {
 		return CatalogEntry{}, false
 	}
-	entry, ok := pm.catalog.entries[id]
+	entry, ok := pr.catalog.entries[id]
 	return entry, ok
 }
 
@@ -291,8 +291,8 @@ func idRefusalOf(err error) (*plugintypes.IDRefusal, bool) {
 
 // storeRefusedRecord keeps a plugin that the ID rule refuses listed as failed, with the rule's sentence, in every mode (installed, development link, workspace link). What the state file holds
 // of the plugin (durable) is kept as it is: startup never rewrites it, and it is not marked failed there. A plugin with no durable record has none written beyond what the load makes.
-func (pm *pluginManager) storeRefusedRecord(id string, record *plugintypes.PluginRecord, refusal *plugintypes.IDRefusal, durable *plugintypes.PluginStateRecord) {
-	pm.recordsMu.Lock()
+func (pr *pluginRecords) storeRefusedRecord(id string, record *plugintypes.PluginRecord, refusal *plugintypes.IDRefusal, durable *plugintypes.PluginStateRecord) {
+	pr.recordsMu.Lock()
 	record.Phase = lifecycle.PhaseFailed
 	record.LastError = idRefusedSentence + refusal.Rule
 	record.Incompatible, record.Unfit = nil, nil
@@ -301,36 +301,36 @@ func (pm *pluginManager) storeRefusedRecord(id string, record *plugintypes.Plugi
 	if durable != nil {
 		record.ErrorCount = durable.ErrorCount
 	}
-	pm.records[id] = record
-	pm.noteRefusedIDLocked(id)
+	pr.records[id] = record
+	pr.noteRefusedIDLocked(id)
 	machine := record.StateMachine
-	pm.recordsMu.Unlock()
+	pr.recordsMu.Unlock()
 	if machine != nil {
 		machine.ForcePhase(lifecycle.PhaseFailed, record.LastError)
 	}
 }
 
-func (pm *pluginManager) guardProductOwned(id string) error {
+func (pr *pluginRecords) guardProductOwned(id string) error {
 	if err := checkPluginID(id); err != nil {
 		return err
 	}
-	if err := pm.guardCaseAlias(id); err != nil {
+	if err := pr.guardCaseAlias(id); err != nil {
 		return err
 	}
-	return pm.guardBuiltin(id)
+	return pr.guardBuiltin(id)
 }
 
 // guardCaseAlias refuses an ID that differs from another installed plugin's only in letter case, before any file is touched. On a file system that ignores case the two would share one directory: installing or linking
 // the valid ID would overwrite the manifest and remove the binary of the refused one. A new ID is otherwise a separate installation: the data of an installation under another ID is not migrated.
-func (pm *pluginManager) guardCaseAlias(id string) error {
+func (pr *pluginRecords) guardCaseAlias(id string) error {
 	alias := false
-	pm.recordsMu.RLock()
-	for other := range pm.records {
+	pr.recordsMu.RLock()
+	for other := range pr.records {
 		alias = alias || (other != id && strings.EqualFold(other, id))
 	}
-	pm.recordsMu.RUnlock()
+	pr.recordsMu.RUnlock()
 	if !alias {
-		entries, err := os.ReadDir(pm.pluginsRoot.ResolvePath(""))
+		entries, err := os.ReadDir(pr.pluginsRoot.ResolvePath(""))
 		if err != nil {
 			return nil //nolint:nilerr // No plugin directory yet: no other installation to alias.
 		}
@@ -347,15 +347,16 @@ func (pm *pluginManager) guardCaseAlias(id string) error {
 
 // Only built-ins are protected against removal. An older installation
 // with a now-refused ID can still be uninstalled or unlinked.
-func (pm *pluginManager) guardBuiltin(id string) error {
-	if _, ok := pm.builtin(id); ok {
+func (pr *pluginRecords) guardBuiltin(id string) error {
+	if _, ok := pr.builtin(id); ok {
 		return fmt.Errorf("plugin %q is built into this product and cannot be installed, replaced, dev-linked, or uninstalled", id)
 	}
 	return nil
 }
 
-func (pm *pluginManager) builtinCollision(id string) error {
-	_, err := os.Lstat(pm.pluginsRoot.ResolvePath(id))
+func (pr *pluginRecords) builtinCollision(id string) error {
+	// #nosec G703 -- id is one of the product's own built-ins.
+	_, err := os.Lstat(pr.pluginsRoot.ResolvePath(id))
 	if err == nil {
 		return fmt.Errorf("installed plugin %q collides with product-owned built-in; remove or relocate external installation explicitly", id)
 	}

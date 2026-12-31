@@ -30,13 +30,15 @@ func TestPluginCrashContextStaysOutOfErrorLogs(t *testing.T) {
 	_, err = logs.Stream("crash-test").Write([]byte("[ERROR] " + pluginText + "\n"))
 	require.NoError(t, err)
 
-	pm := &pluginManager{
+	pm := joined(&pluginManager{
 		logger:       logger,
-		records:      make(map[string]*plugintypes.PluginRecord),
 		ctx:          context.Background(),
 		emitter:      testNoopEmitter{},
 		pluginLogMgr: logs,
-	}
+		pluginRecords: pluginRecords{
+			records: make(map[string]*plugintypes.PluginRecord),
+		},
+	})
 	pm.records["crash-test"] = &plugintypes.PluginRecord{
 		ID:           "crash-test",
 		Phase:        lifecycle.PhaseRunning,

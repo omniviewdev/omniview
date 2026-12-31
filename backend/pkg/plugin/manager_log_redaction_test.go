@@ -74,11 +74,11 @@ func TestManagerShutdownLogDoesNotCarryPluginErrorSecrets(t *testing.T) {
 
 	backend := newManagerRecordingBackend()
 	pm := newTestManager(t)
-	pm.logger = logging.New(logging.Config{
+	logTo(pm, logging.New(logging.Config{
 		Name:    "omniview",
 		Backend: backend,
 		Level:   logging.NewLevelController(logging.LevelDebug),
-	})
+	}))
 	pm.records = map[string]*plugintypes.PluginRecord{
 		"leaky": {
 			ID:       "leaky",
