@@ -633,7 +633,13 @@ for (const engine of engines) {
 
     // What is taken while it slides is, from the first frame in hand, where it was drawn. The slide is slowed, so that a hop is none of its own steps.
     const SLOW = {
-      'a folder folds': [
+      // The first place of a folder of two, and its last one: only the first goes on in its folder.
+      'a folder folds, first': [
+        PLACE,
+        async (page) => page.locator('[data-tray] button[aria-expanded]').first().click(),
+        -2,
+      ],
+      'a folder folds, last': [
         PLACE,
         async (page) => page.locator('[data-tray] button[aria-expanded]').first().click(),
       ],
@@ -654,33 +660,36 @@ for (const engine of engines) {
         },
       ],
     };
-    for (const [name, [which, begins]] of Object.entries(SLOW)) {
+    for (const [name, [which, begins, index = -1]] of Object.entries(SLOW)) {
       const page = await open('tabs=5');
       await page.evaluate(() =>
         document.documentElement.style.setProperty('--ov-duration-short', '2000ms'),
       );
       await begins(page);
       await page.waitForTimeout(300);
-      await page.evaluate((one) => {
-        const face = [...document.querySelectorAll(one)].at(-1);
-        window.steps = [];
-        let x = 0;
-        addEventListener('pointermove', (event) => (x = event.clientX), true);
-        const read = () => {
-          // Beside its folder, which slid on, a picture of it is what is in hand.
-          const seen = face.hasAttribute('data-away')
-            ? document.querySelector('[data-shell-part="tabGhost"]')
-            : face;
-          window.steps.push({
-            left: seen.getBoundingClientRect().left,
-            x,
-            held: face.hasAttribute('data-dragging'),
-          });
-          requestAnimationFrame(read);
-        };
-        read();
-      }, which);
-      const box = (await boxes(page, which)).at(-1);
+      await page.evaluate(
+        ([one, at]) => {
+          const face = [...document.querySelectorAll(one)].at(at);
+          window.steps = [];
+          let x = 0;
+          addEventListener('pointermove', (event) => (x = event.clientX), true);
+          const read = () => {
+            // Beside its folder, which slid on, a picture of it is what is in hand.
+            const seen = face.hasAttribute('data-away')
+              ? document.querySelector('[data-shell-part="tabGhost"]')
+              : face;
+            window.steps.push({
+              left: seen.getBoundingClientRect().left,
+              x,
+              held: face.hasAttribute('data-dragging'),
+            });
+            requestAnimationFrame(read);
+          };
+          read();
+        },
+        [which, index],
+      );
+      const box = (await boxes(page, which)).at(index);
       await page.mouse.move(box.left + 40, (box.top + box.bottom) / 2);
       await page.mouse.down();
       for (let step = 1; step <= 5; step += 1)
