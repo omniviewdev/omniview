@@ -498,7 +498,8 @@ for (const engine of engines) {
       const isPlace = name.includes('folder');
       const which = isPlace ? PLACE : TAB;
       for (const scale of [1, 2]) {
-        for (const end of scale === 1 || name === 'after a close' ? ENDS : ENDS.slice(0, 1)) {
+        const runs = [...(scale === 1 || name === 'after a close' ? ENDS : ENDS.slice(0, 1))];
+        for (const end of runs) {
           const where = `${name}, ${scale}x, ended by ${end}`;
           // Of twelve each gets narrower for one more.
           const isNew = name.includes('new tab');
@@ -526,6 +527,7 @@ for (const engine of engines) {
               (event) => {
                 // Whichever slides by there: it is the one in hand.
                 face = event.target.closest(one);
+                window.cross = event.target.closest('[data-slide-part="end"]') !== null;
                 window.took = face !== null;
                 window.slid = document.getAnimations().some(({ id }) => id === 'slide');
               },
@@ -576,25 +578,39 @@ for (const engine of engines) {
             await page.mouse.move(hold[0], hold[1] + 300, { steps: 4 });
           await page.mouse.up();
           await page.waitForTimeout(500);
-          const { off, slid, took, inside, last, rest, ends, left } = await page.evaluate((one) => {
-            const faces = [...document.querySelectorAll(one)];
-            const lefts = faces.map((face) => face.getBoundingClientRect().left);
-            return {
-              off: window.again,
-              slid: window.slid,
-              took: window.took,
-              inside: window.inside,
-              last: window.last,
-              rest: lefts[faces.indexOf(window.hand)],
-              ends: [lefts[0], lefts.at(-1)],
-              left: [
-                ...document.querySelectorAll(
-                  '[data-tab-dragging], [data-dragging], [data-away], [data-yields], [data-shell-part="tabDrag"]',
-                ),
-                ...faces.filter((face) => face.style.translate !== ''),
-              ].length,
-            };
-          }, which);
+          const { off, slid, cross, took, inside, last, rest, ends, left } = await page.evaluate(
+            (one) => {
+              const faces = [...document.querySelectorAll(one)];
+              const lefts = faces.map((face) => face.getBoundingClientRect().left);
+              return {
+                off: window.again,
+                slid: window.slid,
+                cross: window.cross,
+                took: window.took,
+                inside: window.inside,
+                last: window.last,
+                rest: lefts[faces.indexOf(window.hand)],
+                ends: [lefts[0], lefts.at(-1)],
+                left: [
+                  ...document.querySelectorAll(
+                    '[data-tab-dragging], [data-dragging], [data-away], [data-yields], [data-shell-part="tabDrag"]',
+                  ),
+                  ...faces.filter((face) => face.style.translate !== ''),
+                ].length,
+              };
+            },
+            which,
+          );
+          // The case is a tab that is taken by its face while the row slides. Where the press came later than that, it is another one, and begins again: a cross that came under the pointer takes no tab.
+          if (
+            (cross || (!slid && !name.includes('width'))) &&
+            runs.filter((one) => one === end).length < 6
+          ) {
+            runs.push(end);
+            await page.close();
+            continue;
+          }
+
           if (!took || off.length < 5) {
             say(
               'again',
