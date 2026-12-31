@@ -226,3 +226,39 @@ func TestAWrittenListAgreesWithWhatIsKnownOfItsRows(t *testing.T) {
 		})
 	}
 }
+
+// A method that drops a row keeps why only a person starts the connection, by what is known in that moment. A change of a profile keeps nothing.
+func TestARowThatIsDroppedLeavesWhyOnlyAPersonStartsIt(t *testing.T) {
+	a := types.Connection{ID: "a"}
+	for name, tried := range map[string]struct {
+		drop  func(book *connectionBook)
+		keeps bool
+	}{
+		"beginList":           {func(book *connectionBook) { book.beginList("p") }, true},
+		"endList":             {func(book *connectionBook) { book.endList("p") }, true},
+		"emptyFailedList":     {func(book *connectionBook) { book.emptyFailedList("p") }, true},
+		"a list that is read": {func(book *connectionBook) { defer book.readList("p")(); book.setList("p", nil, nil) }, true},
+		"a route that is retired as the list is read": {
+			func(book *connectionBook) { defer book.readList("p")(); book.removeRetiredConnection("p", "a") }, true,
+		},
+		"a profile that is changed":    {func(book *connectionBook) { book.readList("p")(); book.setList("p", nil, nil) }, false},
+		"a connection that is removed": {func(book *connectionBook) { book.removeRetiredConnection("p", "a") }, false},
+	} {
+		for found, refuse := range map[string]func(book *connectionBook){
+			"by a start": func(book *connectionBook) {
+				book.startFailures = map[string]map[string]*apperror.AppError{"p": {"a": loginRefusal()}}
+			},
+			"by a check": func(book *connectionBook) {
+				book.health.entries = map[healthKey]*healthEntry{{"p", "a"}: {refusals: 1}}
+			},
+		} {
+			t.Run(name+", refused "+found, func(t *testing.T) {
+				book := &newJoinedController().connectionBook
+				book.connections["p"] = []types.Connection{a}
+				refuse(book)
+				tried.drop(book)
+				require.Equal(t, tried.keeps, book.LoginRefused("p", "a") != nil)
+			})
+		}
+	}
+}

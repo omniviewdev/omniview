@@ -1582,3 +1582,41 @@ func TestARemovalThatCannotBeTakenBackKeepsWhyAConnectionNeedsASignIn(t *testing
 	require.Equal(t, unauthorizedCode, h.state(id).ReadinessError.Code)
 	require.Error(t, h.ctrl.mayStartByItself(failurePlugin, id))
 }
+
+// While the host reads the list of a plugin, a check can find that a login is refused. If the connection is not in the list that is read, the
+// refusal is kept all the same: once the plugin lists it again, only a person starts it.
+func TestALoginThatIsRefusedWhileTheListIsReadIsKept(t *testing.T) {
+	for name, read := range map[string]func(h *healthHarness){
+		"a load":    func(h *healthHarness) { h.load() },
+		"a refresh": func(h *healthHarness) { h.watchRefresh() },
+		"a load that fails": func(h *healthHarness) {
+			h.setListErr(errors.New("discovery failed"))
+			_, err := h.ctrl.LoadConnections(testInvocationContext(), failurePlugin)
+			require.Error(t, err)
+			h.setListErr(nil)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHealthHarness(t)
+			listed, list := h.connection("c1"), h.base.NativeConnectionsFunc
+			h.setList()
+			var once sync.Once
+			h.base.NativeConnectionsFunc = func(ctx context.Context) ([]types.Connection, error) {
+				once.Do(func() {
+					h.answers(types.ConnectionStatusUnauthorized, nil)
+					h.timers.fire(t)
+					h.timers.fire(t)
+				})
+				return list(ctx)
+			}
+			read(h)
+
+			h.setReadiness(types.ConnectionStatusDisconnected)
+			h.setList(listed)
+			h.load()
+			require.NotNil(t, h.ctrl.LoginRefused(failurePlugin, "c1"))
+			require.Equal(t, unauthorizedCode, h.state("c1").ReadinessError.Code)
+			require.Error(t, h.ctrl.mayStartByItself(failurePlugin, "c1"))
+		})
+	}
+}

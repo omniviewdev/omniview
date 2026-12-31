@@ -29,6 +29,8 @@ type connectionBook struct {
 	// history is what records the connections. It is asked at each use, because it is installed later.
 	// It never answers nil: before that, its methods do nothing.
 	history func() connectionHistory
+	// held says whether the host holds a connection, so that only a person starts it. It is asked under connsMu.
+	held func(pluginID, connectionID string) bool
 	// connectionsObserver runs whenever the windows are told of a connection (OnConnectionsChange). emitConnectionSync holds syncMu then.
 	connectionsObserver atomic.Pointer[func()]
 	// evidence is told which system is behind each connection (organization_port.go).
@@ -41,7 +43,7 @@ type connectionBook struct {
 	// statusMu orders what is noted as told of a connection's status with its event (emitConnectionStatus). Take it before pluginsMu.
 	statusMu sync.Mutex
 
-	// connsMu guards the fields down to startPauses. Only methods of the book write them.
+	// connsMu guards the fields down to readingList. Only methods of the book write them.
 	// Take it after pluginsMu and syncMu, and before health.mu. Never take health.pub while holding it.
 	connsMu     sync.RWMutex
 	connections map[string][]types.Connection
@@ -53,10 +55,12 @@ type connectionBook struct {
 	publishedConnections map[string]map[string]bool
 	// startFailures is, by plugin and listed connection, why its last start failed, in public form (connection_book_failures.go).
 	startFailures map[string]map[string]*apperror.AppError
-	// refusedLogins is, by plugin and connection, why only a person may start it. It is kept while the connection is not listed (keepRefusedLogins).
+	// refusedLogins is, by plugin and connection, why only a person may start it. It is kept while the connection is not listed (keepRefusedLoginsLocked).
 	refusedLogins map[string]map[string]keptRefusal
 	// startPauses is how long the host waits before it starts a connection again by itself, after a start that failed.
 	startPauses map[healthKey]startPause
+	// readingList says, by plugin, that its list is being read (readList).
+	readingList map[string]bool
 
 	// These have locks of their own.
 
@@ -76,14 +80,15 @@ type connectionHistory interface {
 }
 
 // What follows writes the list of a plugin, one method for each thing that can happen to it. A method that can remove a row of a running plugin
-// also calls pruneUnlistedLocked, in the same hold of connsMu. Before beginList, endList and emptyFailedList the caller runs keepRefusedLogins,
-// which reads what they drop. A load and a refresh run it before setList too: a connection that the plugin leaves out may come back. A change of
-// a profile does not: what a person changed or removed is not what was refused.
+// also calls pruneUnlistedLocked, in the same hold of connsMu. A connection that the plugin leaves out may come back, so before that a method
+// keeps why only a person starts it (keepRefusedLoginsLocked), in that hold too: a refusal can be found at any time. A change of a profile does
+// not keep it: what a person changed or removed is not what was refused.
 
 // beginList gives a plugin that is initialized an empty list, and drops what was known of earlier rows.
 func (b *connectionBook) beginList(pluginID string) {
 	b.connsMu.Lock()
 	defer b.connsMu.Unlock()
+	b.keepRefusedLoginsLocked(pluginID)
 	b.connections[pluginID] = make([]types.Connection, 0)
 	delete(b.lostConnections, pluginID)
 	b.pruneUnlistedLocked(pluginID)
@@ -94,6 +99,7 @@ func (b *connectionBook) endList(pluginID string) {
 	b.connsMu.Lock()
 	defer b.connsMu.Unlock()
 	b.rememberOwnedLocked(pluginID)
+	b.keepRefusedLoginsLocked(pluginID)
 	delete(b.connections, pluginID)
 	delete(b.lostConnections, pluginID)
 	b.pruneUnlistedLocked(pluginID)
@@ -103,6 +109,9 @@ func (b *connectionBook) endList(pluginID string) {
 func (b *connectionBook) setList(pluginID string, native, effective []types.Connection) {
 	b.connsMu.Lock()
 	defer b.connsMu.Unlock()
+	if b.readingList[pluginID] {
+		b.keepRefusedLoginsLocked(pluginID)
+	}
 	b.profileNative.set(pluginID, native)
 	b.connections[pluginID] = effective
 	b.giveRefusedLoginsLocked(pluginID)
@@ -115,6 +124,7 @@ func (b *connectionBook) emptyFailedList(pluginID string) {
 	b.connsMu.Lock()
 	defer b.connsMu.Unlock()
 	b.keepBaselineLocked(pluginID)
+	b.keepRefusedLoginsLocked(pluginID)
 	b.connections[pluginID] = nil
 	b.pruneUnlistedLocked(pluginID)
 }
@@ -167,6 +177,9 @@ func (b *connectionBook) removeRetiredConnection(pluginID, connection string) {
 	cached := b.connections[pluginID]
 	for i := range cached {
 		if cached[i].ID == connection {
+			if b.readingList[pluginID] {
+				b.keepRefusedLoginLocked(pluginID, cached[i])
+			}
 			// Cap the prefix so append cannot shift a published snapshot.
 			b.connections[pluginID] = append(cached[:i:i], cached[i+1:]...)
 			break
@@ -233,15 +246,27 @@ func (b *connectionBook) notePublished(pluginID string, listed []types.Connectio
 	return back, gone
 }
 
-// setRefusal keeps why only a person may start a connection, or ends it where refusal is nil.
-func (b *connectionBook) setRefusal(pluginID string, connection types.Connection, refusal *apperror.AppError) {
+// readList says that a load or a refresh reads the list of a plugin, until the answered function is called: why only a person starts a
+// connection is kept then, also of one whose route is retired before the list is written. The caller holds the profile lock of the plugin.
+func (b *connectionBook) readList(pluginID string) func() {
 	b.connsMu.Lock()
 	defer b.connsMu.Unlock()
-	if refusal == nil {
-		delete(b.refusedLogins[pluginID], connection.ID)
-	} else {
-		b.keepRefusedLocked(pluginID, connection, refusal)
+	if b.readingList == nil {
+		b.readingList = make(map[string]bool)
 	}
+	b.readingList[pluginID] = true
+	return func() {
+		b.connsMu.Lock()
+		defer b.connsMu.Unlock()
+		delete(b.readingList, pluginID)
+	}
+}
+
+// keepRefusalOf keeps why only a person may start a connection that is taken out of the list, and what it connected with.
+func (b *connectionBook) keepRefusalOf(pluginID string, connection types.Connection, refusal *apperror.AppError) {
+	b.connsMu.Lock()
+	defer b.connsMu.Unlock()
+	b.keepRefusedLocked(pluginID, connection, refusal)
 }
 
 func (b *connectionBook) forgetRefusals(pluginID string) {
