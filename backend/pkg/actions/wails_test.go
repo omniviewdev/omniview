@@ -145,8 +145,13 @@ type wailsLaneController struct {
 	retry          func(context.Context, string, RetryRequest) (sdkactivity.Record, error)
 	delete         func(context.Context, string, DeleteBatchRequest) (DeleteBatchResult, error)
 	apply          func(context.Context, string, ApplyRequest) (sdkactivity.Record, error)
+	create         func(context.Context, string, CreateRequest) (CreateAnswer, error)
 	withdrawDelete func(context.Context, string, string) (bool, error)
 	command        func(context.Context, string, CommandRequest) (bool, error)
+}
+
+func (c *wailsLaneController) RunCreate(ctx context.Context, pluginID string, input CreateRequest) (CreateAnswer, error) {
+	return c.create(ctx, pluginID, input)
 }
 
 func (c *wailsLaneController) RunBulk(ctx context.Context, pluginID string, input BulkRequest) (sdkactivity.Record, error) {

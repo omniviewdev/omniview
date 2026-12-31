@@ -541,3 +541,19 @@ func TestARecordThatWasForgottenHasNoRun(t *testing.T) {
 	_, ok := s.Run(id)
 	require.False(t, ok)
 }
+
+// The runs have files of their own, by which their rows would come back.
+func TestAClearThatCannotBeKeptClearsNothing(t *testing.T) {
+	s, root := testService(t)
+	s.followed = func(string) bool { return false }
+	id := beginRunTask(t, s)
+	_, err := s.FinishOwnedTask(checkpointOwner, sdk.FinishTaskRequest{ID: id, State: stateFailed})
+	require.NoError(t, err)
+	require.NoError(t, root.MkdirAll(clearedFile+"/x", 0o700))
+	before := s.Snapshot()
+	require.Error(t, s.ClearHistory())
+	require.Equal(t, before, s.Snapshot())
+	require.NoError(t, root.RemoveAll(clearedFile))
+	require.NoError(t, s.ClearHistory())
+	require.Empty(t, s.Snapshot().Records)
+}

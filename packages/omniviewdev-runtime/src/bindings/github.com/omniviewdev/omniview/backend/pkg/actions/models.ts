@@ -13,6 +13,9 @@ import * as access$0 from "../access/models.js";
 import * as apperror$0 from "../apperror/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as runs$0 from "../runs/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as action$0 from "../../../../plugin-sdk/pkg/action/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -123,6 +126,43 @@ export class CatalogRoute {
     }
 }
 
+/**
+ * CreateAnswer is what came of one press.
+ */
+export class CreateAnswer {
+    "status": string;
+    "run"?: runs$0.View | null;
+    "message"?: string;
+    "fields"?: { [_ in string]?: string };
+    "code"?: string;
+    "retryAfterSeconds"?: number;
+
+    /** Creates a new CreateAnswer instance. */
+    constructor($$source: Partial<CreateAnswer> = {}) {
+        if (!("status" in $$source)) {
+            this["status"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CreateAnswer instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CreateAnswer {
+        const $$createField1_0 = $$createType6;
+        const $$createField3_0 = $$createType7;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("run" in $$parsedSource) {
+            $$parsedSource["run"] = $$createField1_0($$parsedSource["run"]);
+        }
+        if ("fields" in $$parsedSource) {
+            $$parsedSource["fields"] = $$createField3_0($$parsedSource["fields"]);
+        }
+        return new CreateAnswer($$parsedSource as Partial<CreateAnswer>);
+    }
+}
+
 export class DeleteBatchOutcome {
     "target": DeleteBatchTarget;
     "status": string;
@@ -145,8 +185,8 @@ export class DeleteBatchOutcome {
      * Creates a new DeleteBatchOutcome instance from a string or object.
      */
     static createFrom($$source: any = {}): DeleteBatchOutcome {
-        const $$createField0_0 = $$createType5;
-        const $$createField2_0 = $$createType7;
+        const $$createField0_0 = $$createType8;
+        const $$createField2_0 = $$createType10;
         const $$createField3_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
@@ -182,8 +222,8 @@ export class DeleteBatchResult {
      * Creates a new DeleteBatchResult instance from a string or object.
      */
     static createFrom($$source: any = {}): DeleteBatchResult {
-        const $$createField0_0 = $$createType8;
-        const $$createField1_0 = $$createType10;
+        const $$createField0_0 = $$createType11;
+        const $$createField1_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("record" in $$parsedSource) {
             $$parsedSource["record"] = $$createField0_0($$parsedSource["record"]);
@@ -214,12 +254,57 @@ export class DeleteBatchTarget {
      * Creates a new DeleteBatchTarget instance from a string or object.
      */
     static createFrom($$source: any = {}): DeleteBatchTarget {
-        const $$createField0_0 = $$createType6;
+        const $$createField0_0 = $$createType9;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
         }
         return new DeleteBatchTarget($$parsedSource as Partial<DeleteBatchTarget>);
+    }
+}
+
+/**
+ * PageRun is one run as a page lists it.
+ */
+export class PageRun {
+    "run": runs$0.View;
+    "connection": string;
+    "type": string;
+    "pluginName": string;
+
+    /**
+     * AgainMS is when the words change by themselves.
+     */
+    "againMs"?: number;
+
+    /** Creates a new PageRun instance. */
+    constructor($$source: Partial<PageRun> = {}) {
+        if (!("run" in $$source)) {
+            this["run"] = (new runs$0.View());
+        }
+        if (!("connection" in $$source)) {
+            this["connection"] = "";
+        }
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+        if (!("pluginName" in $$source)) {
+            this["pluginName"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PageRun instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PageRun {
+        const $$createField0_0 = $$createType5;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("run" in $$parsedSource) {
+            $$parsedSource["run"] = $$createField0_0($$parsedSource["run"]);
+        }
+        return new PageRun($$parsedSource as Partial<PageRun>);
     }
 }
 
@@ -292,7 +377,7 @@ export class Question {
      * Creates a new Question instance from a string or object.
      */
     static createFrom($$source: any = {}): Question {
-        const $$createField8_0 = $$createType12;
+        const $$createField8_0 = $$createType15;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("given" in $$parsedSource) {
             $$parsedSource["given"] = $$createField8_0($$parsedSource["given"]);
@@ -330,6 +415,12 @@ export class RunResult {
      */
     "sent"?: string[];
 
+    /**
+     * Create is what came of a page's create, and Runs are the runs that a page asked for.
+     */
+    "create"?: CreateAnswer | null;
+    "runs"?: PageRun[];
+
     /** Creates a new RunResult instance. */
     constructor($$source: Partial<RunResult> = {}) {
 
@@ -340,10 +431,12 @@ export class RunResult {
      * Creates a new RunResult instance from a string or object.
      */
     static createFrom($$source: any = {}): RunResult {
-        const $$createField2_0 = $$createType13;
-        const $$createField3_0 = $$createType15;
-        const $$createField5_0 = $$createType17;
-        const $$createField7_0 = $$createType18;
+        const $$createField2_0 = $$createType16;
+        const $$createField3_0 = $$createType18;
+        const $$createField5_0 = $$createType20;
+        const $$createField7_0 = $$createType21;
+        const $$createField8_0 = $$createType23;
+        const $$createField9_0 = $$createType25;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("record" in $$parsedSource) {
             $$parsedSource["record"] = $$createField2_0($$parsedSource["record"]);
@@ -357,6 +450,12 @@ export class RunResult {
         if ("sent" in $$parsedSource) {
             $$parsedSource["sent"] = $$createField7_0($$parsedSource["sent"]);
         }
+        if ("create" in $$parsedSource) {
+            $$parsedSource["create"] = $$createField8_0($$parsedSource["create"]);
+        }
+        if ("runs" in $$parsedSource) {
+            $$parsedSource["runs"] = $$createField9_0($$parsedSource["runs"]);
+        }
         return new RunResult($$parsedSource as Partial<RunResult>);
     }
 }
@@ -367,17 +466,24 @@ const $$createType1 = $Create.Nullable($$createType0);
 const $$createType2 = resourcev2$0.ActivityPresentation.createFrom;
 const $$createType3 = $Create.Nullable($$createType2);
 const $$createType4 = ActionEventDTO.createFrom;
-const $$createType5 = DeleteBatchTarget.createFrom;
-const $$createType6 = resourcev2$0.ResourceReference.createFrom;
-const $$createType7 = $Create.Nullable($$createType6);
-const $$createType8 = activity$0.Record.createFrom;
-const $$createType9 = DeleteBatchOutcome.createFrom;
-const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = access$0.Given.createFrom;
-const $$createType12 = $Create.Array($$createType11);
-const $$createType13 = $Create.Nullable($$createType8);
-const $$createType14 = DeleteBatchResult.createFrom;
-const $$createType15 = $Create.Nullable($$createType14);
-const $$createType16 = Question.createFrom;
-const $$createType17 = $Create.Nullable($$createType16);
-const $$createType18 = $Create.Array($Create.Any);
+const $$createType5 = runs$0.View.createFrom;
+const $$createType6 = $Create.Nullable($$createType5);
+const $$createType7 = $Create.Map($Create.Any, $Create.Any);
+const $$createType8 = DeleteBatchTarget.createFrom;
+const $$createType9 = resourcev2$0.ResourceReference.createFrom;
+const $$createType10 = $Create.Nullable($$createType9);
+const $$createType11 = activity$0.Record.createFrom;
+const $$createType12 = DeleteBatchOutcome.createFrom;
+const $$createType13 = $Create.Array($$createType12);
+const $$createType14 = access$0.Given.createFrom;
+const $$createType15 = $Create.Array($$createType14);
+const $$createType16 = $Create.Nullable($$createType11);
+const $$createType17 = DeleteBatchResult.createFrom;
+const $$createType18 = $Create.Nullable($$createType17);
+const $$createType19 = Question.createFrom;
+const $$createType20 = $Create.Nullable($$createType19);
+const $$createType21 = $Create.Array($Create.Any);
+const $$createType22 = CreateAnswer.createFrom;
+const $$createType23 = $Create.Nullable($$createType22);
+const $$createType24 = PageRun.createFrom;
+const $$createType25 = $Create.Array($$createType24);

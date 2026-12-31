@@ -11,8 +11,12 @@ func resourceModules() moduleRules {
 			{name: "generations", methods: 26, fields: 7},
 			// 19 more than #2750: the writes that the controller made itself, and what tells of a listing.
 			{name: "connectionBook", methods: 70, fields: 23},
-			{name: "connectionTargets", methods: 33, fields: 23},
-			{name: "connectionLife", methods: 86, fields: 24},
+			// 2 methods and 1 field more than #2760: the last answered move that a create is held to, and whether it is on the disk.
+			{name: "connectionTargets", methods: 35, fields: 24},
+			// 1 field more than #2768: tellRuns, by which a hold and the end of a plugin reach the creates that go on. The hook of a stop is the relay's.
+			{name: "connectionLife", methods: 86, fields: 25},
+			// The creates that are followed: new with its first create, so nothing of the root moved.
+			{name: "createRuns", methods: 14, fields: 9},
 		},
 		anyAllowed: []string{
 			"lastKnownEntry", // The JSON value that a plugin answered as metadata.
@@ -23,6 +27,8 @@ func resourceModules() moduleRules {
 			"ResourceProvider":   1,
 			"connectionHistory":  2,
 			"connectionSources":  4,
+			"createHost":         5,
+			"createPath":         5,
 			"failedCallObserver": 2,
 			"refusalRetrier":     1,
 		},
@@ -40,9 +46,14 @@ func resourceModules() moduleRules {
 			"connectionLife.pressExpected":                1,
 			"connectionLife.startMetadata":                1,
 			"connectionLife.startWaitsForLogin":           1,
-			"generations.currentGenerationLocked":         2,
-			"generations.lifecycleGeneration":             1,
-			"generations.operationGenerationExpected":     1,
+			// Each asks a plugin for a part of the SDK that it can lack.
+			"createRuns.FindNamed":                    1,
+			"createRuns.LookAtRun":                    1,
+			"createRuns.exists":                       1,
+			"createRuns.sendMutation":                 1,
+			"generations.currentGenerationLocked":     2,
+			"generations.lifecycleGeneration":         1,
+			"generations.operationGenerationExpected": 1,
 		},
 		holders: []string{
 			"CheckHost",

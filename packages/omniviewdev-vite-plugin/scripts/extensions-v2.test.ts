@@ -694,12 +694,17 @@ test('a view and a feature may import the curated runtime entry, and no other pa
     [featureFile, features],
   ] as const) {
     for (const [name, type] of [
+      ['RunLine', 'RunLineProps'],
       ['callAction', 'CallActionOptions'],
+      ['createObject', 'CreateOptions'],
       ['extensionRootOf', 'ExtensionRootV1'],
+      ['newPress', 'CreateOptions'],
       ['openResource', 'OpenedResource'],
       ['pluginData', 'PluginData'],
       ['runAction', 'ActionOutcome'],
       ['telemetry', 'PluginTelemetry'],
+      ['useRun', 'RunView'],
+      ['useRuns', 'RunView'],
     ] as const) {
       for (const statement of [
         `import { ${name} } from '${RUNTIME}'; void ${name};`,

@@ -34,6 +34,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/leftopen"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
+	"github.com/omniviewdev/omniview/backend/pkg/runs"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/viewdata"
 	"github.com/omniviewdev/omniview/backend/pkg/writegate"
@@ -122,6 +123,10 @@ type Controller interface {
 	WriteGate() *writegate.Gate
 	// OnConnectionMoved ends what the host itself runs on a connection that reaches another system now.
 	OnConnectionMoved(end func(pluginID, connectionID string) error)
+	// FollowRuns gives the hub the creates of the state folder and follows those that go on, until what it answers is called; RunsAwake is told that the
+	// computer woke ([actions.Hub.FollowRuns]).
+	FollowRuns(files *runs.Store, rows actions.RunRows, emit func(string, any)) (stop func())
+	RunsAwake()
 	// OnConnectionStopped tells of each connection that was disconnected.
 	OnConnectionStopped(stopped func(pluginID, connectionID string))
 	// CancelStart ends the start of a connection that runs now.
@@ -357,6 +362,9 @@ type controller struct {
 	hintOrder      atomic.Uint64
 	catalogReads   int // under presentationMu: while there are any, retired hint records are kept
 
+	// creates prepares the creates of pages and follows their runs (create.go).
+	creates createRuns
+
 	// lifecycleMu fences admission against the entire previous generation's
 	// retirement. Take it before subordinate state locks; never hold pluginsMu
 	// across cancellation, action delivery retirement, or graph cleanup.
@@ -479,6 +487,8 @@ func NewController(
 		c.emitter.Emit("action/stream/" + id)
 	})
 	c.WriteGate().Follow(c.reach)
+	c.SetRunSource(&c.creates)
+	c.OnConnectionRemoved(c.RunsRemoved)
 	return c
 }
 
@@ -869,6 +879,7 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	c.evidence.tellShown(pluginID)
 	c.viewOwners.connectionsChanged()
 	c.lifecycleMu.Unlock()
+	c.RunsConnection(pluginID, "") // After the plugin is taken out above, so that a look finds nothing connected.
 	// Closed with neither lock held: the call waits for the plugin, and no other plugin is to wait with it.
 	return stopped.closeSource(retired)
 }
@@ -1456,6 +1467,7 @@ func (c *controller) StopConnection(ctx context.Context, pluginID, connectionID 
 	conn, err := c.stopConnection(ctx, pluginID, connectionID)
 	if err == nil {
 		c.tellStopped(pluginID, connectionID)
+		c.RunsConnection(pluginID, connectionID)
 	}
 	return conn, err
 }

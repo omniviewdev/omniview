@@ -628,6 +628,10 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 	if err != nil {
 		return _result, err
 	}
+	// A page creates through [controller.RunCreate], which asks, saves and follows. The relay asks about an agent's itself.
+	if human && request.Operation == string(resourcev2.OperationCreate) {
+		return _result, resourcev2.NewError("UNSUPPORTED", "Use the create of the page.")
+	}
 	needsConsent := human && actions.MutationRequiresConfirmation(request.Operation)
 	if request.Operation == mutationUpdate {
 		// The schema that guards the update is read under the catalog that admits it, not another of its own.
@@ -825,21 +829,32 @@ func mutationCatalogExpectation(ctx context.Context, source actionCatalogSource)
 	return catalogBindingExpectation{revision: &observed.discovery.stamp, authorityChanges: &observed.discovery.authorityChanges, input: nil}, nil
 }
 
-func (c *controller) admitMutation(ctx context.Context, source actionCatalogSource, request resourcev2.MutationRequest, stamp *actions.Stamp) (context.Context, resourcev2.ResourceType, error) {
+// writeTarget is where a write goes, of a mutation or of a create that may have no name.
+func writeTarget(request any) resourcev2.TypeActionTarget {
+	if create, ok := request.(resourcev2.WriteRequest); ok {
+		return create.Target
+	}
+	mutation, _ := request.(resourcev2.MutationRequest)
+	address := mutation.Reference.Address
+	return resourcev2.TypeActionTarget{Provider: address.Provider, Authority: address.Authority, Type: address.Type, Scope: nil}
+}
+
+// admitMutation admits a [resourcev2.MutationRequest] or a [resourcev2.WriteRequest].
+func (c *controller) admitMutation(ctx context.Context, source actionCatalogSource, request any, stamp *actions.Stamp) (context.Context, resourcev2.ResourceType, error) {
 	expected, err := mutationCatalogExpectation(ctx, source)
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
 	defer c.beginCatalogRead()()
-	catalog, read, err := c.askCatalog(ctx, source.provider, resourcev2.CatalogRequest{Route: request.Route, Refresh: false})
+	catalog, read, err := c.askCatalog(ctx, source.provider, resourcev2.CatalogRequest{Route: source.route, Refresh: false})
 	if err != nil {
 		return ctx, resourcev2.ResourceType{}, err
 	}
-	address := request.Reference.Address
-	ctx, descriptor, err := c.admitBoundOperationCatalog(ctx, source.plugin, source.admission.generation, request.Route, catalog, read, address.Authority, address.Provider, request, expected, stamp)
+	address := writeTarget(request)
+	ctx, descriptor, err := c.admitBoundOperationCatalog(ctx, source.plugin, source.admission.generation, source.route, catalog, read, address.Authority, address.Provider, request, expected, stamp)
 	if batch := admissionBatchFrom(ctx); batch != nil && err == nil {
 		admitted := captureCatalogAdmission(ctx, source.admission.generation)
-		key := admissionBatchKey{plugin: source.plugin, route: request.Route, generation: source.admission.generation, epoch: admitted.epoch, typ: address.Type}
+		key := admissionBatchKey{plugin: source.plugin, route: source.route, generation: source.admission.generation, epoch: admitted.epoch, typ: address.Type}
 		batch.store(key, ancillaryCatalogAdmission{catalog: catalog, authority: address.Authority, read: read})
 	}
 	return ctx, descriptor, err
@@ -876,7 +891,7 @@ type offered struct {
 // offeredAgain reads after a person's yes what the route offers now. The yes is held to the type it was given for (digest), on the same system and by
 // the same start of the plugin and the connection. What else came to the catalog or left it says nothing of the change. ctx observes no earlier
 // revision of the catalog: the caller goes on under the one that is answered.
-func (c *controller) offeredAgain(ctx context.Context, source actionCatalogSource, asked actions.Stamp, digest string, request resourcev2.MutationRequest) (offered, error) {
+func (c *controller) offeredAgain(ctx context.Context, source actionCatalogSource, asked actions.Stamp, digest string, request any) (offered, error) {
 	var now offered
 	err := actions.LookUntilStill(ctx, func() (bool, error) {
 		var moving bool
@@ -890,7 +905,7 @@ func (c *controller) offeredAgain(ctx context.Context, source actionCatalogSourc
 }
 
 // readOffer is one look of offeredAgain. True says that the host was taking over another catalog meanwhile, so that another look can answer.
-func (c *controller) readOffer(ctx context.Context, source actionCatalogSource, asked actions.Stamp, digest string, request resourcev2.MutationRequest) (offered, bool, error) {
+func (c *controller) readOffer(ctx context.Context, source actionCatalogSource, asked actions.Stamp, digest string, request any) (offered, bool, error) {
 	var none offered
 	if err := invocation.Recheck(ctx); err != nil {
 		return none, false, err
@@ -916,7 +931,7 @@ func (c *controller) readOffer(ctx context.Context, source actionCatalogSource, 
 	if catalog.Revision == asked.Revision && source.checkStamp(ctx, asked) == nil {
 		return now, false, nil
 	}
-	address := request.Reference.Address
+	address := writeTarget(request)
 	if _, _, err = c.admitBoundOperationCatalog(ctx, source.plugin, source.admission.generation, source.route, catalog, read, address.Authority, address.Provider, request, expected, &now.stamp); err != nil {
 		return none, resourcev2.ErrorCode(err) == scopeCodeResetRequired, err
 	}
@@ -945,13 +960,13 @@ func currentDeleteCatalog(ctx context.Context, source actionCatalogSource, stamp
 	return catalog, nil
 }
 
-func verifyDeleteDescriptor(catalog resourcev2.Catalog, digest string, request resourcev2.MutationRequest) (resourcev2.ResourceType, error) {
+func verifyDeleteDescriptor(catalog resourcev2.Catalog, digest string, request any) (resourcev2.ResourceType, error) {
 	descriptor, err := resourcev2.AdmitCatalogOperation(catalog, request)
 	if err != nil {
 		return resourcev2.ResourceType{}, errCatalogRevisionChanged
 	}
 	fresh, err := deleteDescriptorDigest(descriptor)
-	if err != nil || fresh != digest || catalog.Provider != request.Reference.Address.Provider {
+	if err != nil || fresh != digest || catalog.Provider != writeTarget(request).Provider {
 		return resourcev2.ResourceType{}, errCatalogRevisionChanged
 	}
 	return descriptor, nil

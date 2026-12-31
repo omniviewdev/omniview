@@ -523,7 +523,8 @@ func Run(cfg Config) {
 	}
 	inventoryBinding := resource.NewEstateInventoryBinding(authenticatedWindows, attachInventory)
 	resourceVisuals := derived.NewResourceVisuals(visualEngine, resourceUIRealm, visualAssets)
-	activityFeeds, activityService := openActivity(browserSockets, stateDir, app, log, resourceUIRealm)
+	runFiles := openRuns(stateDir, log)
+	activityFeeds, activityService := openActivity(browserSockets, stateDir, app, log, resourceUIRealm, runFiles)
 	// The graph history of this build: the one a build that includes it provides, and for every other build the backend
 	// that says it is not here. It creates nothing on disk until it records; the service closes it at shutdown.
 	graphHistoryBackend, graphHistoryErr := graphhistory.Open(graphhistory.Config{
@@ -1284,7 +1285,7 @@ func Run(cfg Config) {
 	// A window reads the list again when it changes: the event carries nothing.
 	stopHostCatalogEvents := actions.AnnounceHostCatalogChanges(hostCatalog, func(name string, data any) { app.Event.Emit(name, data) })
 	cleanup.add(stopHostCatalogEvents)
-	hubEntries := []actions.HubEntry{actions.DeleteHubEntry(), actions.ApplyHubEntry()}
+	hubEntries := []actions.HubEntry{actions.DeleteHubEntry(), actions.ApplyHubEntry(), actions.CreateHubEntry()}
 	// Every change of check settings is a host action, which a person is asked about.
 	checkEntries, checkEntriesErr := hostactions.Entries(hostactions.Config{
 		Store: checkStore, Host: checkHost, Engine: checkHost.Engine(), Clock: checks.SystemClock(),
@@ -1387,6 +1388,10 @@ func Run(cfg Config) {
 		return errors.Join(mcpRelay.EndConnectionGrants(context.Background(), pluginID, connectionID), metricController.EndConnection(pluginID, connectionID))
 	})
 	resourceController.OnMoveAnswered(activityService.ConnectionMoved)
+	// Before a plugin starts, and after everything is named that a run is told with.
+	stopRuns := resourceController.FollowRuns(runFiles, activityService, func(name string, data any) { app.Event.Emit(name, data) })
+	cleanup.add(stopRuns)
+	app.OnShutdown(stopRuns)
 	relayService := &mcprelay.ServiceWrapper{Relay: mcpRelay, Windows: authenticatedWindows}
 	if desktopQuit != nil {
 		desktopQuit.Guard(endings)
@@ -1560,6 +1565,7 @@ func Run(cfg Config) {
 	app.Event.OnApplicationEvent(events.Common.SystemDidWake, func(_ *application.ApplicationEvent) {
 		problemList.Woke()
 		connectionProblems.Changed()
+		resourceController.RunsAwake()
 	})
 	// The detectors pause while no window is on screen, from the main window's first show on.
 	visibility := window.NewVisibility(app.Window.GetAll, stalls.SetVisible)

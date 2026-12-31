@@ -39,6 +39,7 @@ type generatedNativeSource struct {
 	integerInputs             bool
 	actions                   bool
 	writes                    bool
+	declares                  []resourcev2.WriteDeclaration
 	// unprepared leaves prepared dispatch unstated, as a plugin that did not negotiate it.
 	unprepared           bool
 	unmarked             bool
@@ -109,6 +110,7 @@ func (source *generatedNativeSource) Catalog(_ context.Context, request resource
 	if source.facts != nil {
 		descriptor.Facts = []resourcev2.FactField{{Name: "tier", Kind: resourcev2.FactKindString}}
 	}
+	descriptor.Writes = source.declares
 	if source.writes {
 		descriptor.Capabilities = append(descriptor.Capabilities, resourcev2.Capability{Operation: resourcev2.OperationCreate, Scope: resourcev2.QueryScope{}}, resourcev2.Capability{Operation: resourcev2.OperationMutationUpdate, Scope: resourcev2.QueryScope{}})
 	}

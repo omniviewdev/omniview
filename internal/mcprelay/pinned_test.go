@@ -170,12 +170,12 @@ func newPinnedHarness(t *testing.T) (*harness, *oneObject, func(operation string
 func signIn(profile string) link.SignIns { return link.SignIns{{Kind: "aws.profile", Value: profile}} }
 
 // newPinnedHarnessOf has the connection say which system it reaches.
-func newPinnedHarnessOf(t *testing.T, target string) (*harness, *oneObject, func(operation string, change map[string]any) <-chan relayToolReply) {
+func newPinnedHarnessOf(t *testing.T, target string, declares ...resourcev2.WriteDeclaration) (*harness, *oneObject, func(operation string, change map[string]any) <-chan relayToolReply) {
 	t.Helper()
 	object := &oneObject{}
 	object.listed.Store(sdktypes.Connection{Target: target, SignIn: signIn("one")})
 	object.reached.Store(target)
-	h, _, _ := newNativeRelayHarnessWith(t, &generatedNativeSource{gets: true, writes: true, unmarked: true}, nil, func(p *lazyCatalogProvider) any {
+	h, _, _ := newNativeRelayHarnessWith(t, &generatedNativeSource{gets: true, writes: true, unmarked: true, declares: declares}, nil, func(p *lazyCatalogProvider) any {
 		object.lazyCatalogProvider = p
 		return object
 	})

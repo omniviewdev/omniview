@@ -21,6 +21,15 @@ vi.mock('../../../packages/omniviewdev-runtime/src/ui/runAction', async (origina
   runPageApply: pageApply.run,
   runFrontAction: pageApply.front,
 }));
+// The runtime's create for one load of a page: what the loader hands it, and what it says of the page on screen.
+const creates = vi.hoisted(() => ({ made: vi.fn(), create: vi.fn() }));
+vi.mock('../../../packages/omniviewdev-runtime/src/ui/createObject', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  pageCreates: (plugin: string, load: AbortSignal) => {
+    creates.made(plugin, load);
+    return creates.create;
+  },
+}));
 vi.mock('../../../packages/omniviewdev-runtime/src/ui/callAction', async (original) => ({
   ...(await original<Record<string, unknown>>()),
   withdrawPageApply: pageApply.withdraw,
@@ -155,6 +164,118 @@ describe('importBundle', () => {
     } finally {
       clearBundle(pluginID);
     }
+  });
+
+  describe('createObject', () => {
+    const CREATE =
+      'System.register(["@omniviewdev/runtime/ui/v2"],function(e){return{setters:[function(m){e("create",m.createObject)}],execute:function(){}}});';
+    const { pluginID } = actionOptions;
+    const options: Runtime.CreateOptions = {
+      route: { connection: 'dev' },
+      target: { provider: 'native', authority: 'test', type: 'items', scope: [] },
+      name: 'item-1',
+      object: { kind: 'null' },
+      press: 'press-aaaaaaaaaaaaaaaaaaaaaaaa',
+    };
+    type Handed = [Runtime.CreateOptions, () => boolean];
+    const load = async (owner?: AbortSignal) => {
+      vi.spyOn(SHARED_V1, UI_RUNTIME_V2).mockResolvedValue({});
+      files[entryUrl(pluginID)] = { body: CREATE };
+      const page = (await importBundle(pluginID, undefined, owner)) as {
+        create: typeof Runtime.createObject;
+      };
+      return page.create;
+    };
+
+    beforeEach(() => {
+      creates.made.mockReset();
+      creates.create.mockReset().mockResolvedValue({ status: 'cancelled' });
+    });
+    afterEach(() => {
+      clearBundle(pluginID);
+    });
+
+    it('is made for the plugin the page belongs to, whatever the options name, and hands on what it read once', async () => {
+      const create = await load();
+      await create({ ...options, pluginID: 'other' } as Runtime.CreateOptions);
+      expect(creates.made).toHaveBeenCalledExactlyOnceWith(pluginID, expect.any(AbortSignal));
+      const [[handed]] = creates.create.mock.calls as Handed[];
+      expect(handed).toEqual({ ...options, after: undefined, signal: undefined });
+    });
+
+    it('says that the page is on screen only where the window has it in front, in the connection of the call', async () => {
+      const create = await load();
+      const said = async (connection: string) => {
+        await create({ ...options, route: { connection } });
+        return (creates.create.mock.lastCall as Handed)[1]();
+      };
+
+      // A loader with no window shows no page.
+      expect(await said('dev')).toBe(false);
+      const stop = providePageFront((plugin, request) =>
+        plugin === pluginID && request.route.connection === 'dev' ? async () => true : undefined,
+      );
+      try {
+        expect(await said('dev')).toBe(true);
+        expect(await said('prod')).toBe(false);
+      } finally {
+        stop();
+      }
+    });
+
+    it('is watched by the window until it is answered', async () => {
+      const create = await load();
+      const reply = Promise.withResolvers<Runtime.CreateOutcome>();
+      creates.create.mockReturnValue(reply.promise);
+      const done = vi.fn();
+      const began = vi.fn(() => done);
+      const stop = providePageRuns(began);
+      try {
+        const pending = create(options);
+        expect(began).toHaveBeenCalledExactlyOnceWith(pluginID, 'dev');
+        expect(done).not.toHaveBeenCalled();
+        reply.resolve({ status: 'denied' });
+        await pending;
+        expect(done).toHaveBeenCalledOnce();
+      } finally {
+        stop();
+      }
+    });
+
+    it("hands on the page's own signal, and apart from it the end of its load", async () => {
+      const create = await load();
+      const { signal } = new AbortController();
+      await create({ ...options, signal });
+      expect((creates.create.mock.lastCall as Handed)[0].signal).toBe(signal);
+      const [[, ending]] = creates.made.mock.calls as Array<[string, AbortSignal]>;
+      expect(ending.aborted).toBe(false);
+      clearBundle(pluginID);
+      expect(ending.aborted).toBe(true);
+    });
+
+    it('hands on a call whose signal has ended, since its press may have been sent before', async () => {
+      const create = await load();
+      await create({ ...options, signal: AbortSignal.abort() });
+      expect((creates.create.mock.lastCall as Handed)[0].signal?.aborted).toBe(true);
+    });
+
+    it('denies options that are not plain data, and runs no getter', async () => {
+      const create = await load();
+      const getter = vi.fn(() => options.press);
+      const { press: _press, ...rest } = options;
+      for (const wrong of [
+        undefined,
+        rest,
+        { ...options, route: undefined },
+        { ...options, signal: 'stop' },
+        Object.defineProperty({ ...rest }, 'press', { get: getter, enumerable: true }),
+      ]) {
+        expect(await create(wrong as never)).toEqual({ status: 'denied' });
+      }
+
+      expect(getter).not.toHaveBeenCalled();
+      expect(creates.create).not.toHaveBeenCalled();
+    });
   });
 
   it('lets a call with no connection go only while the window shows a page of this plugin that declares it is read in none', async () => {

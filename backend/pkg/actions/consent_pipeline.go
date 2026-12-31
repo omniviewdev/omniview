@@ -514,11 +514,7 @@ func NameTypeTarget(confirmation *access.Confirmation, typ *resourcev2.ResourceT
 	if shared && name != "" {
 		about.ID = typ.Type
 	}
-	for _, dimension := range typ.QueryDimensions {
-		if dimension.SelectsID {
-			about.IDDimension = dimension.Name
-		}
-	}
+	about.IDDimension = IDDimension(typ)
 	confirmation.TypeTarget = about
 	if confirmation.Subject != nil {
 		confirmation.Subject.Kind = "Type"
@@ -526,6 +522,16 @@ func NameTypeTarget(confirmation *access.Confirmation, typ *resourcev2.ResourceT
 			confirmation.Subject.Name = name
 		}
 	}
+}
+
+// IDDimension is the dimension of a list's scope that selects one object of the type by its id, or empty.
+func IDDimension(typ *resourcev2.ResourceType) string {
+	for _, dimension := range typ.QueryDimensions {
+		if dimension.SelectsID {
+			return dimension.Name
+		}
+	}
+	return ""
 }
 
 // isOfPlugin says whether a question is about the plugin itself: no connection, type or object is its target.

@@ -76,6 +76,7 @@ func (l *connectionLife) HoldConnection(pluginID, connectionID string) func() {
 	if first {
 		l.emitHeld(key, true)
 		l.connectionTargets.tellStopped(pluginID, connectionID)
+		l.tellRuns(pluginID, connectionID)
 	}
 	return func() {
 		if l.held.takeBack(key, count) {

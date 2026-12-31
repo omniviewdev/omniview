@@ -32,6 +32,7 @@ import type { LinkedResource } from '@omniviewdev/kit';
 import type { PanelRead } from '@omniviewdev/kit';
 import type { parseInstant } from '@omniviewdev/kit';
 import { QueryObserverResult } from '@tanstack/react-query';
+import { ReactElement } from 'react';
 import { RefetchOptions } from '@tanstack/react-query';
 import type { Selected } from '@omniviewdev/kit';
 import type { Severity } from '@omniviewdev/kit';
@@ -706,6 +707,38 @@ export interface Coverage {
 export function coverageUnitsOf(addresses: readonly ResourceAddress[], limit?: number): {
     readonly units: readonly GraphUnit[];
     readonly cut: boolean;
+};
+
+// @public
+export function createObject(options: CreateOptions): Promise<CreateOutcome>;
+
+// @public
+export type CreateOptions = {
+    readonly route: AccessRoute;
+    readonly target: TypeActionTarget;
+    readonly name?: string | undefined;
+    readonly object: Value;
+    readonly press: string;
+    readonly after?: string | undefined;
+    readonly signal?: AbortSignal | undefined;
+};
+
+// @public
+export type CreateOutcome = {
+    readonly status: 'run';
+    readonly run: RunView;
+} | {
+    readonly status: 'refused';
+    readonly message: string;
+    readonly fields?: Readonly<Record<string, string>>;
+    readonly code?: string;
+    readonly run?: RunView;
+} | {
+    readonly status: 'denied';
+    readonly code?: 'PAUSED' | 'FORBIDDEN' | 'UNAUTHORIZED';
+    readonly retryAfterSeconds?: number;
+} | {
+    readonly status: 'cancelled';
 };
 
 // @public
@@ -2637,6 +2670,9 @@ export interface NativeQueryDescriptor {
 }
 
 // @public
+export function newPress(): string;
+
+// @public
 export type NotCheckedV1 = {
     readonly type: string;
     readonly why: string;
@@ -3272,6 +3308,30 @@ export function runAction(input: RunActionOptions): Promise<ActionOutcome>;
 // @public
 export type RunActionOptions = CallActionOptions & {
     readonly reviewed?: boolean | undefined;
+};
+
+// @public
+export function RunLine(input: RunLineProps): ReactElement;
+
+// @public
+export type RunLineProps = {
+    readonly run: RunView;
+    readonly onOpen?: ((reference: ResourceReference) => void) | undefined;
+    readonly onCreateAgain?: ((after: string) => void) | undefined;
+};
+
+// @public
+export type RunView = {
+    readonly id: string;
+    readonly open: boolean;
+    readonly outcome?: 'succeeded' | 'failed' | 'unknown' | 'refused';
+    readonly effect: 'none' | 'some' | 'all' | 'unknown';
+    readonly name?: string;
+    readonly words: string;
+    readonly said?: string;
+    readonly warnings?: readonly string[];
+    readonly reference?: ResourceReference;
+    readonly can: ReadonlyArray<'open' | 'signIn' | 'connect' | 'check' | 'look' | 'stopChecking' | 'createAgain' | 'dismiss'>;
 };
 
 // @public
@@ -4114,6 +4174,15 @@ export const useResourceTypes: (input: {
 }) => {
     resourceTypes: UseQueryResult<readonly ResourceType[], Error>;
 };
+
+// @public
+export function useRun(id: string | undefined): RunView | undefined;
+
+// @public
+export function useRuns(where: {
+    readonly route: AccessRoute;
+    readonly type: string;
+}): readonly RunView[];
 
 // @public
 export function useSignalCatalog(subject: SignalSubjectRequest | undefined): SignalCatalog;

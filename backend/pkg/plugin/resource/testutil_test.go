@@ -691,7 +691,7 @@ func logTo(ctrl *controller, logger logging.Logger) {
 // newJoinedController is a controller with its modules and nothing else of what NewController makes. A test fills the modules after this:
 // joining makes each of them anew.
 func newJoinedController() *controller {
-	ctrl := &controller{logger: logging.NewNop()}
+	ctrl := &controller{logger: logging.NewNop(), Hub: actions.New(nil, func(string, actions.ActionSnapshot) {})}
 	ctrl.joinModules(nil)
 	return ctrl
 }

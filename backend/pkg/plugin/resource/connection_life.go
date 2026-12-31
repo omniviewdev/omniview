@@ -31,9 +31,12 @@ type connectionLife struct {
 	// recheckCatalog reads the catalog of a connection again if a window holds it, and stops when life, the context of the plugin's process,
 	// ends. It can wait, so call it on a goroutine of its own.
 	recheckCatalog func(life context.Context, pluginID, connectionID string)
-	// onStartCommitted runs when a start is recorded as successful, so that search takes the connection as started. pluginsMu is held: it must
+	// onStartCommitted runs when a start is recorded as successful, so that search takes the connection as started and its creates are looked at. pluginsMu is held: it must
 	// not wait.
 	onStartCommitted func(pluginID, connectionID string)
+	// tellRuns has the creates that go on looked at at once, because their connection was held, or with no connection because the plugin ends. It does
+	// not wait, so a lock may be held.
+	tellRuns func(pluginID, connectionID string)
 	// startConnection starts a connection, or joins the client that runs. With restart it starts only if the connection still runs, and restart
 	// says whether it declined.
 	startConnection func(ctx context.Context, pluginID, connectionID string, restart *restartGuard) (types.ConnectionStatus, error)

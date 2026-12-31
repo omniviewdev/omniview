@@ -25,7 +25,7 @@ func DescriptorRequiresConfirmation(descriptor sdkaction.Descriptor) bool {
 
 // MutationRequiresConfirmation identifies raw mutations that cannot waive consent.
 func MutationRequiresConfirmation(verb string) bool {
-	return verb == string(resourcev2.OperationDelete)
+	return verb == string(resourcev2.OperationDelete) || verb == string(resourcev2.OperationCreate)
 }
 
 // AgentPluginAllowed applies the opt-out switch, including to host tool families.
