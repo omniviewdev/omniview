@@ -63,10 +63,10 @@ func (g *generations) checkBorrowableStartLocked(ctx context.Context, pluginID, 
 	return nil
 }
 
-func (c *controller) commitBorrowableStart(ctx context.Context, pluginID, connection string, state *pluginState, epoch uint64) error {
-	c.pluginsMu.Lock()
-	defer c.pluginsMu.Unlock()
-	if err := c.checkBorrowableStartLocked(ctx, pluginID, connection, state, epoch); err != nil {
+func (l *connectionLife) commitBorrowableStart(ctx context.Context, pluginID, connection string, state *pluginState, epoch uint64) error {
+	l.generations.pluginsMu.Lock()
+	defer l.generations.pluginsMu.Unlock()
+	if err := l.generations.checkBorrowableStartLocked(ctx, pluginID, connection, state, epoch); err != nil {
 		return err
 	}
 	if state.borrowableStarts == nil {
@@ -75,7 +75,6 @@ func (c *controller) commitBorrowableStart(ctx context.Context, pluginID, connec
 	state.borrowableStarts[connection] = state.sourceEpoch[connection]
 	// Publish both fences before releasing the route lock. A stopped answer
 	// already in flight must neither retire search evidence nor park its lane.
-	c.searchObservations.noteConnectionStarted(observedSearchRouteKey{pluginID, connection})
-	c.estateInventory.Load().connectionReady(pluginID, connection)
+	l.onStartCommitted(pluginID, connection)
 	return nil
 }

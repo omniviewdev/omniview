@@ -358,17 +358,17 @@ const PluginKeepsStoppingSentence = "The plugin keeps stopping, so its connectio
 var ErrPluginKeepsStopping = resourcev2.NewError("CONNECTION_ERROR", PluginKeepsStoppingSentence)
 
 // mayStart is the one question of whether a connection may be started, whoever asks: a page, the start on discovery, an agent or the host.
-func (c *controller) mayStart(pluginID, connectionID string) error {
+func (l *connectionLife) mayStart(pluginID, connectionID string) error {
 	// A connection that moved says so also where a person disconnected it: its notice is what they are to answer.
-	if c.targetMoved(pluginID, connectionID) {
-		return systemWords{&c.connectionBook}.moved(pluginID, connectionID)
+	if l.connectionTargets.targetMoved(pluginID, connectionID) {
+		return systemWords{l.connectionBook}.moved(pluginID, connectionID)
 	}
-	if !c.connectionHeld(pluginID, connectionID) {
+	if !l.connectionHeld(pluginID, connectionID) {
 		return nil
 	}
-	c.connsMu.RLock()
-	defer c.connsMu.RUnlock()
-	if failure := c.startFailures[pluginID][connectionID]; failure != nil && failure.Detail == pluginKeepsStopping {
+	l.connectionBook.connsMu.RLock()
+	defer l.connectionBook.connsMu.RUnlock()
+	if failure := l.connectionBook.startFailures[pluginID][connectionID]; failure != nil && failure.Detail == pluginKeepsStopping {
 		return ErrPluginKeepsStopping // A person's disconnect leaves no failure.
 	}
 	return ErrConnectionDisconnected

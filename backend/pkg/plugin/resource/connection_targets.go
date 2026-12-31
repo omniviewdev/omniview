@@ -23,8 +23,8 @@ type connectionTargets struct {
 	// call it with that held.
 	stopMovedConnections func(pluginID string)
 
-	// targetsMu guards all fields below. Take it after evidence.telling. It is held while a plugin's store is read or written. Of the hooks,
-	// only onMoveAnswered is called with it held.
+	// targetsMu guards all fields below. Take it after the profile lock and evidence.telling, and take no pluginsMu or connsMu under it.
+	// It is held while a plugin's store is read or written. Of the hooks, only onMoveAnswered is called with it held.
 	// A key of two strings is a plugin and a connection.
 	targetsMu sync.Mutex
 	// listedTargets is what each connection last said it reaches, by plugin and connection.

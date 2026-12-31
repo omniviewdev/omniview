@@ -17,9 +17,9 @@ func TestMetadataWatchFailureIsClassified(t *testing.T) {
 	const secret = "fake-provider-error-secret"
 	ctrl, _ := newTestControllerWithEmitter(t)
 	sink := &logtest.RecordingSink{}
-	ctrl.logger = logging.New(logging.Config{
+	logTo(ctrl, logging.New(logging.Config{
 		Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelDebug),
-	})
+	}))
 	second := make(chan struct{})
 	calls := 0
 	provider := &metadataTestProvider{mockProvider: &mockProvider{}}

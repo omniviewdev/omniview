@@ -580,7 +580,7 @@ func noServingPathCarriesAHintThatWasNotAdmitted(t *testing.T) {
 	declared := declaredPresentation(column("size", "spec", "size"), marked, named)
 	f := newPresentationFixture(t, map[string]string{"widgets": presentationSchema(true)}, presentedType("widgets", declared))
 	sink, logger := recordingLogger()
-	f.ctrl.logger = logger
+	logTo(f.ctrl, logger)
 	route := resource.AccessRoute{Connection: "conn-1"}
 	request := targetedSchemaRequest("conn-1", "widgets")
 	sent := map[string]any{}
@@ -636,7 +636,7 @@ func TestABlockOutsideItsBoundsThatReachesTheHostDecodedIsDroppedAndItsTypeKept(
 	hidden.Columns[0].Title = "Size\u202e"
 	f := newPresentationFixture(t, nil, presentedType("widgets", declaredPresentation(columns...)), presentedType("gadgets", hidden))
 	sink, logger := recordingLogger()
-	f.ctrl.logger = logger
+	logTo(f.ctrl, logger)
 
 	served := f.catalog(t)
 	assert.Nil(t, presentationOf(t, served, "widgets"))

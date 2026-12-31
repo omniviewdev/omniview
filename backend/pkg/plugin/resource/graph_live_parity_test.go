@@ -639,7 +639,7 @@ func TestDeleteReviewSecretProjection(t *testing.T) {
 		t.Run(enumeration, func(t *testing.T) {
 			t.Parallel()
 			rig := newIngestRig(t, resourcev2.QueryScope{})
-			rig.ctrl.logger = logging.New(logging.Config{Backend: logging.NewSinkBackend(rig.logs), Level: logging.NewLevelController(logging.LevelDebug)})
+			logTo(rig.ctrl, logging.New(logging.Config{Backend: logging.NewSinkBackend(rig.logs), Level: logging.NewLevelController(logging.LevelDebug)}))
 			catalog := kubernetesReviewCatalog()
 			rig.provider.setCatalog(func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) { return catalog, nil })
 			rig.provider.GetFunc = func(_ context.Context, req resourcev2.GetRequest) (resourcev2.Record, error) {

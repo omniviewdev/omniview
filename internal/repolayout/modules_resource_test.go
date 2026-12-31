@@ -12,17 +12,37 @@ func resourceModules() moduleRules {
 			// 19 more than #2750: the writes that the controller made itself, and what tells of a listing.
 			{name: "connectionBook", methods: 70, fields: 23},
 			{name: "connectionTargets", methods: 33, fields: 23},
+			{name: "connectionLife", methods: 86, fields: 24},
+		},
+		anyAllowed: []string{
+			"lastKnownEntry", // The JSON value that a plugin answered as metadata.
 		},
 		interfaces: map[string]int{
+			"CredentialSources":  4,
 			"EventEmitter":       1,
 			"ResourceProvider":   1,
 			"connectionHistory":  2,
+			"connectionSources":  4,
 			"failedCallObserver": 2,
+			"refusalRetrier":     1,
 		},
+		// Those of connectionLife ask what a plugin or the credential sources can do, or read a sync.Map.
 		assertions: map[string]int{
-			"generations.currentGenerationLocked":     2,
-			"generations.lifecycleGeneration":         1,
-			"generations.operationGenerationExpected": 1,
+			"connectionLife.CancelStart":                  1,
+			"connectionLife.StandingFailure":              1,
+			"connectionLife.connectionMetadata":           1,
+			"connectionLife.credentialStops":              1,
+			"connectionLife.endExpected":                  1,
+			"connectionLife.forgettingCredentialBindings": 1,
+			"connectionLife.generationMayRun":             1,
+			"connectionLife.loadCredentialBindings":       1,
+			"connectionLife.loginOpen":                    1,
+			"connectionLife.pressExpected":                1,
+			"connectionLife.startMetadata":                1,
+			"connectionLife.startWaitsForLogin":           1,
+			"generations.currentGenerationLocked":         2,
+			"generations.lifecycleGeneration":             1,
+			"generations.operationGenerationExpected":     1,
 		},
 		holders: []string{
 			"CheckHost",
@@ -38,10 +58,8 @@ func resourceModules() moduleRules {
 			"actionCatalogSource",
 			"actionHost",
 			"catalogDiscovery",
-			"connectionCall",
 			"connectionRead",
 			"countsViewOwner",
-			"expectedStart",
 			"graphWatchTicks",
 			"leftOpenConnections",
 			"readHost",
@@ -96,7 +114,7 @@ func resourceModules() moduleRules {
 			"queuedSourceViewEvent.materialize",
 		},
 		// Most of them ask a Controller for the host's own type. They go with the functions that are given one.
-		casts:      35,
+		casts:      33,
 		writeLocks: map[string]string{"connsMu": "connectionBook", "targetsMu": "connectionTargets"},
 	}
 }

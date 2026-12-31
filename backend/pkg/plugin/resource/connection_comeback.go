@@ -74,37 +74,37 @@ func (of *comebacks) unlessRemoved(pluginID string, seen uint64, keep func()) {
 
 // PluginGone notes which connections of the plugin are on, just before they end with it: died says that its process did, else a load of
 // the plugin follows. It is told again of one end without harm, except of a death.
-func (c *controller) PluginGone(pluginID string, died bool) {
-	c.keepRefusedLogins(pluginID)
-	c.endExpected(pluginID)
-	c.connsMu.RLock()
-	listed := slices.Collect(maps.Keys(c.lostConnections[pluginID])) // A read of the list that failed as the plugin died emptied it.
-	for i := range c.connections[pluginID] {
-		listed = append(listed, c.connections[pluginID][i].ID)
+func (l *connectionLife) PluginGone(pluginID string, died bool) {
+	l.keepRefusedLogins(pluginID)
+	l.endExpected(pluginID)
+	l.connectionBook.connsMu.RLock()
+	listed := slices.Collect(maps.Keys(l.connectionBook.lostConnections[pluginID])) // A read of the list that failed as the plugin died emptied it.
+	for i := range l.connectionBook.connections[pluginID] {
+		listed = append(listed, l.connectionBook.connections[pluginID][i].ID)
 	}
-	c.connsMu.RUnlock()
+	l.connectionBook.connsMu.RUnlock()
 	on := make(map[string]bool)
 	for _, id := range listed {
-		if c.loginOpen(pluginID, id) && c.refusedOnce(pluginID, id) == nil {
-			_ = c.keepOpenLogin(pluginID, id)
+		if l.loginOpen(pluginID, id) && l.refusedOnce(pluginID, id) == nil {
+			_ = l.connectionBook.keepOpenLogin(pluginID, id)
 		}
-		if c.connectionStarted(pluginID, id) {
-			on[id] = c.sources.followedByWindow(pluginID, id)
+		if l.generations.connectionStarted(pluginID, id) {
+			on[id] = l.sources().followedByWindow(pluginID, id)
 		}
 	}
-	now := c.health.clock()
-	c.comebacks.mu.Lock()
-	defer c.comebacks.mu.Unlock()
-	noted := c.comebacks.plugins[pluginID]
+	now := l.connectionBook.health.clock()
+	l.comebacks.mu.Lock()
+	defer l.comebacks.mu.Unlock()
+	noted := l.comebacks.plugins[pluginID]
 	if noted == nil {
-		if c.comebacks.plugins == nil {
-			c.comebacks.plugins = make(map[string]*comeback)
+		if l.comebacks.plugins == nil {
+			l.comebacks.plugins = make(map[string]*comeback)
 		}
 		noted = &comeback{deaths: 0, died: time.Time{}, afterDeath: false, on: make(map[string]bool)}
-		c.comebacks.plugins[pluginID] = noted
+		l.comebacks.plugins[pluginID] = noted
 	}
 	maps.Copy(noted.on, on)
-	maps.DeleteFunc(noted.on, func(id string, _ bool) bool { return c.onlyByPerson(pluginID, id) != nil })
+	maps.DeleteFunc(noted.on, func(id string, _ bool) bool { return l.onlyByPerson(pluginID, id) != nil })
 	if !died {
 		return
 	}
@@ -116,21 +116,21 @@ func (c *controller) PluginGone(pluginID string, died bool) {
 }
 
 // PluginTurnedOff says that a person ends the plugin: nothing of it comes back by itself, whenever it is turned on again.
-func (c *controller) PluginTurnedOff(pluginID string) {
-	c.comebacks.mu.Lock()
-	if noted := c.comebacks.plugins[pluginID]; noted != nil {
+func (l *connectionLife) PluginTurnedOff(pluginID string) {
+	l.comebacks.mu.Lock()
+	if noted := l.comebacks.plugins[pluginID]; noted != nil {
 		clear(noted.on)
 		noted.afterDeath = false
 	}
-	c.comebacks.mu.Unlock()
-	c.endExpected(pluginID)
+	l.comebacks.mu.Unlock()
+	l.endExpected(pluginID)
 }
 
 // endExpected ends what is said of starts of the host that follow: the plugin ends before them. A person's own is theirs to end.
-func (c *controller) endExpected(pluginID string) {
-	c.expected.Range(func(key, value any) bool {
+func (l *connectionLife) endExpected(pluginID string) {
+	l.expected.Range(func(key, value any) bool {
 		if of, ok := value.(*expectedStart); ok && of.key.plugin == pluginID && !of.pressed {
-			c.expected.CompareAndDelete(key, value)
+			l.expected.CompareAndDelete(key, value)
 		}
 		return true
 	})
@@ -138,33 +138,33 @@ func (c *controller) endExpected(pluginID string) {
 
 // onlyByPerson is why the connection is started by nobody but a person: its login is refused, by a single check too, or was not finished, it
 // is held, or it points elsewhere now. Nil: it is not.
-func (c *controller) onlyByPerson(pluginID, connectionID string) error {
-	if refusal := c.refusedOnce(pluginID, connectionID); refusal != nil {
+func (l *connectionLife) onlyByPerson(pluginID, connectionID string) error {
+	if refusal := l.refusedOnce(pluginID, connectionID); refusal != nil {
 		return refusal
 	}
-	return c.mayStart(pluginID, connectionID)
+	return l.mayStart(pluginID, connectionID)
 }
 
 // mayStartByItself is the one question of whether a start may be made now that nobody pressed. It answers the failure that stands, where
 // that is why not.
-func (c *controller) mayStartByItself(pluginID, connectionID string) error {
+func (l *connectionLife) mayStartByItself(pluginID, connectionID string) error {
 	// A sign-in that was proven good since is the one reason to start what was refused.
-	proven := c.signInProven(pluginID, connectionID)
-	if err := c.onlyByPerson(pluginID, connectionID); err != nil && (!proven || c.mayStart(pluginID, connectionID) != nil) {
+	proven := l.signInProven(pluginID, connectionID)
+	if err := l.onlyByPerson(pluginID, connectionID); err != nil && (!proven || l.mayStart(pluginID, connectionID) != nil) {
 		return err
 	}
-	if !slices.ContainsFunc(c.getConnections(pluginID), hasID(connectionID)) {
+	if !slices.ContainsFunc(l.connectionBook.getConnections(pluginID), hasID(connectionID)) {
 		return resource.NewError("NOT_FOUND", "")
 	}
-	if _, err := c.getProvider(pluginID); err != nil {
+	if _, err := l.generations.getProvider(pluginID); err != nil {
 		return err
 	}
-	now, loggingIn := c.health.clock(), c.LoginPending(pluginID, connectionID)
-	c.connsMu.RLock()
-	defer c.connsMu.RUnlock()
-	failure := c.startFailures[pluginID][connectionID]
+	now, loggingIn := l.connectionBook.health.clock(), l.LoginPending(pluginID, connectionID)
+	l.connectionBook.connsMu.RLock()
+	defer l.connectionBook.connsMu.RUnlock()
+	failure := l.connectionBook.startFailures[pluginID][connectionID]
 	switch {
-	case failure != nil && (loggingIn || !proven && now.Before(c.startPauses[healthKey{pluginID, connectionID}].until)):
+	case failure != nil && (loggingIn || !proven && now.Before(l.connectionBook.startPauses[healthKey{pluginID, connectionID}].until)):
 		return failure
 	case loggingIn: // Another login would open beside the one that is not done.
 		return resource.NewError(applyConflictCode, "")
@@ -173,8 +173,8 @@ func (c *controller) mayStartByItself(pluginID, connectionID string) error {
 }
 
 // MayStartByItself is mayStartByItself, for what a window asks.
-func (c *controller) MayStartByItself(pluginID, connectionID string) error {
-	return c.mayStartByItself(pluginID, connectionID)
+func (l *connectionLife) MayStartByItself(pluginID, connectionID string) error {
+	return l.mayStartByItself(pluginID, connectionID)
 }
 
 const (
@@ -224,8 +224,8 @@ func byItself(ctx context.Context) context.Context {
 }
 
 // startByItself starts a connection that nobody asked for. Whether it may is asked inside the start, once no other start of it runs.
-func (c *controller) startByItself(ctx context.Context, pluginID, connectionID string) (types.ConnectionStatus, error) {
-	return c.StartConnection(byItself(invocation.HostContext(ctx)), pluginID, connectionID)
+func (l *connectionLife) startByItself(ctx context.Context, pluginID, connectionID string) (types.ConnectionStatus, error) {
+	return l.startConnection(byItself(invocation.HostContext(ctx)), pluginID, connectionID, nil)
 }
 
 func startsByItself(ctx context.Context) bool { return ctx.Value(byItselfKey{}) != nil }
@@ -239,10 +239,10 @@ type returning struct {
 // comingBack are the connections that the host starts once the plugin has listed them, those that a window shows first, and how long it
 // waits before. They read PENDING from now on. The names are of those that it starts no more, which are held from now on.
 // generation is the process that starts.
-func (c *controller) comingBack(pluginID string, generation *pluginState) ([]returning, []string, time.Duration) {
-	c.comebacks.mu.Lock()
-	defer c.comebacks.mu.Unlock()
-	noted := c.comebacks.plugins[pluginID]
+func (l *connectionLife) comingBack(pluginID string, generation *pluginState) ([]returning, []string, time.Duration) {
+	l.comebacks.mu.Lock()
+	defer l.comebacks.mu.Unlock()
+	noted := l.comebacks.plugins[pluginID]
 	if noted != nil {
 		generation.follows = noted.died
 	}
@@ -264,7 +264,7 @@ func (c *controller) comingBack(pluginID string, generation *pluginState) ([]ret
 		if noted.deaths > len(pauses) {
 			clear(noted.on)
 			return nil, slices.DeleteFunc(ids, func(id string) bool {
-				_, first := c.held.add(heldConnection{pluginID, id})
+				_, first := l.held.add(heldConnection{pluginID, id})
 				return !first // A person disconnected it while the host waited.
 			}), 0
 		}
@@ -272,24 +272,24 @@ func (c *controller) comingBack(pluginID string, generation *pluginState) ([]ret
 	}
 	back := make([]returning, 0, len(ids))
 	for _, id := range ids {
-		back = append(back, returning{id: id, expected: c.expectStart(pluginID, id, false)})
+		back = append(back, returning{id: id, expected: l.expectStart(pluginID, id, false)})
 	}
 	return back, nil, pause
 }
 
 // cameBack ends what is owed to a connection.
-func (c *controller) cameBack(pluginID, connectionID string) {
-	c.comebacks.mu.Lock()
-	defer c.comebacks.mu.Unlock()
-	noted := c.comebacks.plugins[pluginID]
+func (l *connectionLife) cameBack(pluginID, connectionID string) {
+	l.comebacks.mu.Lock()
+	defer l.comebacks.mu.Unlock()
+	noted := l.comebacks.plugins[pluginID]
 	if noted != nil {
 		delete(noted.on, connectionID)
 	}
 }
 
 // bringBack starts the connections of the plugin that is up again, a few at a time.
-func (c *controller) bringBack(pluginID string, generation *pluginState, back []returning, pause time.Duration) {
-	listed := c.getConnections(pluginID)
+func (l *connectionLife) bringBack(pluginID string, generation *pluginState, back []returning, pause time.Duration) {
+	listed := l.connectionBook.getConnections(pluginID)
 	// A stop ends the generation before it takes its list: a list read while it has not ended is the generation's.
 	if generation.ctx.Err() != nil {
 		for _, one := range back {
@@ -297,17 +297,17 @@ func (c *controller) bringBack(pluginID string, generation *pluginState, back []
 		}
 		return // The plugin ended meanwhile: what it is owed stays owed.
 	}
-	c.comebacks.mu.Lock()
+	l.comebacks.mu.Lock()
 	// The plugin is up: its next end can be another. A death noted since it began is this one's, and keeps its pause.
-	if noted := c.comebacks.plugins[pluginID]; noted != nil && noted.died.Equal(generation.follows) {
+	if noted := l.comebacks.plugins[pluginID]; noted != nil && noted.died.Equal(generation.follows) {
 		noted.afterDeath = false
 	}
-	c.comebacks.mu.Unlock()
+	l.comebacks.mu.Unlock()
 	back = slices.DeleteFunc(back, func(one returning) bool {
 		gone := !slices.ContainsFunc(listed, hasID(one.id))
 		if gone {
 			one.expected.end()
-			c.cameBack(pluginID, one.id)
+			l.cameBack(pluginID, one.id)
 		}
 		return gone
 	})
@@ -322,71 +322,71 @@ func (c *controller) bringBack(pluginID string, generation *pluginState, back []
 	var turns func(quit context.Context)
 	turns = func(quit context.Context) {
 		for one := range queue {
-			next := c.health.schedule(comebackTurn, func() { c.background.start(turns) })
-			c.bringOneBack(quit, pluginID, generation, one)
+			next := l.connectionBook.health.schedule(comebackTurn, func() { l.background.start(turns) })
+			l.bringOneBack(quit, pluginID, generation, one)
 			next()
 		}
 	}
 	begin := func() {
 		for range min(comebacksAtOnce, len(back)) {
-			c.background.start(turns)
+			l.background.start(turns)
 		}
 	}
 	if pause == 0 {
 		begin()
 		return
 	}
-	c.health.schedule(pause, begin)
+	l.connectionBook.health.schedule(pause, begin)
 }
 
-func (c *controller) bringOneBack(quit context.Context, pluginID string, generation *pluginState, one returning) {
+func (l *connectionLife) bringOneBack(quit context.Context, pluginID string, generation *pluginState, one returning) {
 	defer one.expected.end()
 	if generation.ctx.Err() != nil {
 		return // The plugin ended meanwhile: the connection is owed its start still.
 	}
 	if one.expected.stands() {
-		removals := c.comebacks.removalsOf(pluginID)
-		status, err := c.startByItself(quit, pluginID, one.id)
+		removals := l.comebacks.removalsOf(pluginID)
+		status, err := l.startByItself(quit, pluginID, one.id)
 		isRefused := status.Status == types.ConnectionStatusUnauthorized || (err != nil && apperror.ForResource(err, "").Code == unauthorizedCode)
-		if isRefused && !c.connectionStarted(pluginID, one.id) {
+		if isRefused && !l.generations.connectionStarted(pluginID, one.id) {
 			// Also where the plugin ended before the answer was taken, and not where it was uninstalled meanwhile.
-			c.comebacks.unlessRemoved(pluginID, removals, func() { c.keepRefusal(pluginID, one.id, loginRefusal()) })
+			l.comebacks.unlessRemoved(pluginID, removals, func() { l.connectionBook.keepRefusal(pluginID, one.id, loginRefusal()) })
 		} else if err != nil && (generation.ctx.Err() != nil || (generation.backend != nil && generation.backend.Exited())) {
 			return // Its plugin died of it, or beside it.
 		}
 		if err != nil {
-			telemetryutil.LogError(quit, c.logger, logging.LevelWarn, "a connection did not come back with its plugin", err, "pluginID", pluginID, "connection_id", one.id)
+			telemetryutil.LogError(quit, l.logger, logging.LevelWarn, "a connection did not come back with its plugin", err, "pluginID", pluginID, "connection_id", one.id)
 		}
 	}
-	c.cameBack(pluginID, one.id)
+	l.cameBack(pluginID, one.id)
 }
 
 // holdStopped says of connections that are held since their plugin started that it keeps stopping.
-func (c *controller) holdStopped(pluginID string, generation *pluginState, connectionIDs []string) {
+func (l *connectionLife) holdStopped(pluginID string, generation *pluginState, connectionIDs []string) {
 	// Of the class of a plugin that failed: a server that does not answer is another thing, and is told as such.
 	failure := apperror.ForResource(resource.NewError(providerErrorCode, ""), "")
 	failure.Detail, failure.Err = pluginKeepsStopping, nil
 	for _, id := range connectionIDs {
-		listed := c.getConnections(pluginID)
+		listed := l.connectionBook.getConnections(pluginID)
 		if generation.ctx.Err() != nil {
 			return // As in bringBack: a list that is gone with its plugin releases nothing.
 		}
 		if !slices.ContainsFunc(listed, hasID(id)) {
-			c.ReleaseConnection(pluginID, id)
+			l.ReleaseConnection(pluginID, id)
 			continue
 		}
 		// Under the lock that a stop takes the generation under: a plugin that replaced it hears nothing of the hold.
-		c.pluginsMu.RLock()
-		isCurrent, name := c.plugins[pluginID] == generation && generation.ctx.Err() == nil, ""
+		l.generations.pluginsMu.RLock()
+		isCurrent, name := l.generations.plugins[pluginID] == generation && generation.ctx.Err() == nil, ""
 		if isCurrent {
-			name = c.keepStartFailure(pluginID, id, failure)
+			name = l.connectionBook.keepStartFailure(pluginID, id, failure)
 		}
-		c.pluginsMu.RUnlock()
+		l.generations.pluginsMu.RUnlock()
 		if !isCurrent {
 			return
 		}
-		c.emitHeld(heldConnection{pluginID, id}, true)
-		c.emitConnectionStatus(ConnectionStatusPayload{
+		l.emitHeld(heldConnection{pluginID, id}, true)
+		l.connectionBook.emitConnectionStatus(ConnectionStatusPayload{
 			PluginID: pluginID, ConnectionID: id, Status: string(types.ConnectionStatusFailed), Name: name, Error: failure, Since: nil,
 		})
 	}
@@ -417,14 +417,14 @@ func (b *connectionBook) loginUnfinished(pluginID, connectionID string) *apperro
 
 // refusedOnce is LoginRefused, and counts a single check too, which a window has told as a sign-in already, and a login that was not
 // finished.
-func (c *controller) refusedOnce(pluginID, connectionID string) *apperror.AppError {
-	if refusal := cmp.Or(c.LoginRefused(pluginID, connectionID), c.loginUnfinished(pluginID, connectionID)); refusal != nil {
+func (l *connectionLife) refusedOnce(pluginID, connectionID string) *apperror.AppError {
+	if refusal := cmp.Or(l.connectionBook.LoginRefused(pluginID, connectionID), l.connectionBook.loginUnfinished(pluginID, connectionID)); refusal != nil {
 		return refusal
 	}
-	c.health.mu.Lock()
-	entry := c.health.entries[healthKey{pluginID, connectionID}]
+	l.connectionBook.health.mu.Lock()
+	entry := l.connectionBook.health.entries[healthKey{pluginID, connectionID}]
 	refused := entry != nil && entry.refusals > 0
-	c.health.mu.Unlock()
+	l.connectionBook.health.mu.Unlock()
 	if !refused {
 		return nil
 	}
@@ -439,13 +439,13 @@ func loginRefusal() *apperror.AppError {
 
 // keepRefusedLogins keeps, through a stop of the plugin and a list without the connection, what only a person ends: that a login is refused,
 // and why the host holds a connection. Pages start by themselves what they find stopped. It is told before the list is written anew.
-func (c *controller) keepRefusedLogins(pluginID string) {
-	for _, connection := range c.getConnections(pluginID) {
-		refusal := c.refusedOnce(pluginID, connection.ID)
-		if refusal == nil && c.connectionHeld(pluginID, connection.ID) {
-			refusal = c.lastStartFailure(pluginID, connection.ID)
+func (l *connectionLife) keepRefusedLogins(pluginID string) {
+	for _, connection := range l.connectionBook.getConnections(pluginID) {
+		refusal := l.refusedOnce(pluginID, connection.ID)
+		if refusal == nil && l.connectionHeld(pluginID, connection.ID) {
+			refusal = l.connectionBook.lastStartFailure(pluginID, connection.ID)
 		}
-		c.setRefusal(pluginID, connection, refusal)
+		l.connectionBook.setRefusal(pluginID, connection, refusal)
 	}
 }
 
@@ -531,13 +531,13 @@ func (b *connectionBook) forgetRefusal(pluginID, connectionID string) {
 }
 
 // forgetPlugin drops what is kept through the stops of a plugin that is removed.
-func (c *controller) forgetPlugin(pluginID string) {
-	c.comebacks.mu.Lock()
-	delete(c.comebacks.plugins, pluginID)
-	if c.comebacks.removed == nil {
-		c.comebacks.removed = make(map[string]uint64)
+func (l *connectionLife) forgetPlugin(pluginID string) {
+	l.comebacks.mu.Lock()
+	delete(l.comebacks.plugins, pluginID)
+	if l.comebacks.removed == nil {
+		l.comebacks.removed = make(map[string]uint64)
 	}
-	c.comebacks.removed[pluginID]++
-	c.comebacks.mu.Unlock()
-	c.forgetRefusals(pluginID)
+	l.comebacks.removed[pluginID]++
+	l.comebacks.mu.Unlock()
+	l.connectionBook.forgetRefusals(pluginID)
 }

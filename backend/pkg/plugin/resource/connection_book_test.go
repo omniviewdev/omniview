@@ -125,7 +125,7 @@ func TestTheAnswerOfAStartOrAStopKeepsWhatIsKnownOfTheOthers(t *testing.T) {
 func TestTheRowOfAStopThatIsAnsweredAfterItsPluginEndedIsDropped(t *testing.T) {
 	h := newFailureHarness(t, listedConnection("a", "A", "a"))
 	sink, logger := recordingLogger()
-	h.ctrl.logger = logger
+	logTo(h.ctrl, logger)
 	stopping, answer := make(chan struct{}), make(chan struct{})
 	h.base.StopConnectionFunc = func(context.Context, string) (types.Connection, error) {
 		close(stopping)
