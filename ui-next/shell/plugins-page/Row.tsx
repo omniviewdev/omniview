@@ -1,7 +1,12 @@
 import { Line, Toggle } from '@omniviewdev/kit';
 import { memo } from 'react';
 import { waitsSentence, waitsUnavailableSentence } from '../../plugins/loader/failure';
-import { hasNewerPublication, type CatalogPlugin } from './core/catalog';
+import {
+  hasNewerPublication,
+  registryInstallation,
+  type CatalogPlugin,
+  type RegistryRef,
+} from './core/catalog';
 import type { PluginsModel } from './core/model';
 import { useRow, useWaitedOn } from './hooks';
 import styles from './Row.module.css';
@@ -15,11 +20,20 @@ type RowProps = {
   readonly id: string;
   /** Whether this is the plugin whose detail is shown. */
   readonly selected: boolean;
+  /** What `registry` lists under this ID. It is this plugin's listing only while the installed copy came from there. */
   readonly catalog?: CatalogPlugin | undefined;
+  readonly registry?: RegistryRef | undefined;
   readonly releaseBusy?: boolean | undefined;
 };
 
-export const Row = memo(function Row({ model, id, selected, catalog, releaseBusy }: RowProps) {
+export const Row = memo(function Row({
+  model,
+  id,
+  selected,
+  catalog,
+  registry,
+  releaseBusy,
+}: RowProps) {
   const row = useRow(model, id);
   const waitsFor = row?.state.waitsFor;
   // A plugin that waits names the other by its name, which is in that one's row and not in this state.
@@ -74,7 +88,7 @@ export const Row = memo(function Row({ model, id, selected, catalog, releaseBusy
           {/* The lines are blocks to the eye and run together to a name made of text alone, so a space stands between them (a flex container draws none). */}{' '}
           <Line gap={6} data-pl-part="row-line2">
             {state.word === '' ? (
-              hasNewerPublication(row, catalog) ? (
+              hasNewerPublication(registryInstallation(row, registry), catalog) ? (
                 <span data-pl-part="row-update">Newer release published</span>
               ) : null
             ) : (
