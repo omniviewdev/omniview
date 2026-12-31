@@ -338,6 +338,28 @@ func TestAHubEntryIsRefusedWhenItBreaksTheRules(t *testing.T) {
 	require.Equal(t, HostRevision(1), revision)
 }
 
+// The palette of a window can run no entry that has a lane of its own, so none may become a row there.
+func TestAHubEntryThatThePaletteWouldListIsRefused(t *testing.T) {
+	entryOf := func(scope sdkaction.Scope, palette *bool) HubEntry {
+		entry := ApplyHubEntry()
+		entry.Descriptor.Scope = scope
+		entry.Descriptor.Presentation = &sdkaction.Presentation{Palette: palette}
+		return entry
+	}
+	for _, entry := range []HubEntry{
+		entryOf(sdkaction.ScopeType, nil), entryOf(sdkaction.ScopeConnection, nil), entryOf(sdkaction.ScopeInstance, new(true)),
+	} {
+		catalog := NewHostCatalog()
+		t.Cleanup(catalog.Close)
+		require.ErrorIs(t, catalog.RegisterHub(entry), errHostEntryPalette)
+	}
+	for _, entry := range []HubEntry{entryOf(sdkaction.ScopeType, new(false)), entryOf(sdkaction.ScopeInstance, nil)} {
+		catalog := NewHostCatalog()
+		t.Cleanup(catalog.Close)
+		require.NoError(t, catalog.RegisterHub(entry))
+	}
+}
+
 func TestTheHubsEntriesStayInTheOrderTheyWereRegistered(t *testing.T) {
 	catalog := NewHostCatalog(newCatalogFamily(ident.HostPlugin, catalogTool("omniview/fixture.echo.v1")))
 	t.Cleanup(catalog.Close)
