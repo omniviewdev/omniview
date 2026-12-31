@@ -83,6 +83,7 @@ function Row({
         .filter(Boolean)
         .join(', ')}
       className={styles.row}
+      data-active={active ? '' : undefined}
       data-ov-chosen={active ? '' : undefined}
       onPointerMove={onPoint}
       onClick={(event) => {
@@ -152,7 +153,7 @@ function List({
   const idOf = (row: SwitcherRow): string => `${listId}-${encodeURIComponent(row.id)}`;
   useEffect(() => {
     list.current?.querySelector<HTMLElement>('[data-active]')?.scrollIntoView({ block: 'nearest' });
-  }, [active?.id]);
+  }, [active?.id, onLast]);
 
   const go = (row: SwitcherRow | undefined, apart: boolean): void => {
     if (row !== undefined) {
@@ -170,7 +171,12 @@ function List({
       const ids = [...rows.map(({ id }) => id), ...(several === undefined ? [] : [SEVERAL])];
       const at = ids.indexOf(onLast ? SEVERAL : (active?.id ?? ''));
       setMarked(ids[Math.min(Math.max(at + by, 0), ids.length - 1)]);
-    } else if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+    } else if (
+      event.key === 'Enter' &&
+      // On a button of the list it presses that.
+      event.target instanceof HTMLInputElement &&
+      !event.nativeEvent.isComposing
+    ) {
       event.preventDefault();
       if (onLast || (active === undefined && several !== undefined)) {
         onSeveral(query);
@@ -223,10 +229,13 @@ function List({
         {drawn.map(({ id, label, rows: held }) => (
           <div key={id} role="group" aria-label={label}>
             {held.length === 0 ? null : (
-              <div className={styles.label} aria-hidden="true">
-                <Text variant="caption" tone="muted">
-                  {label}
-                </Text>
+              <div className={styles.label}>
+                {/* The group has this name. */}
+                <span aria-hidden="true">
+                  <Text variant="caption" tone="muted">
+                    {label}
+                  </Text>
+                </span>
                 {id === 'here'
                   ? acts.map((act) => (
                       <button
@@ -267,6 +276,7 @@ function List({
             role="option"
             aria-selected={onLast}
             className={styles.several}
+            data-active={onLast ? '' : undefined}
             data-ov-chosen={onLast ? '' : undefined}
             onPointerMove={() => {
               setMarked(SEVERAL);
