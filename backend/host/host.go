@@ -1285,7 +1285,7 @@ func Run(cfg Config) {
 	// A window reads the list again when it changes: the event carries nothing.
 	stopHostCatalogEvents := actions.AnnounceHostCatalogChanges(hostCatalog, func(name string, data any) { app.Event.Emit(name, data) })
 	cleanup.add(stopHostCatalogEvents)
-	hubEntries := []actions.HubEntry{actions.DeleteHubEntry(), actions.ApplyHubEntry(), actions.CreateHubEntry()}
+	hubEntries := []actions.HubEntry{actions.DeleteHubEntry(), actions.ApplyHubEntry()}
 	// Every change of check settings is a host action, which a person is asked about.
 	checkEntries, checkEntriesErr := hostactions.Entries(hostactions.Config{
 		Store: checkStore, Host: checkHost, Engine: checkHost.Engine(), Clock: checks.SystemClock(),

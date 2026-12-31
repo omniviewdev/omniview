@@ -77,7 +77,7 @@ type HubEntry struct {
 var (
 	errHostEntryID        = errors.New("host entry id is not a host id")
 	errHostEntryInvalid   = errors.New("host entry descriptor is invalid")
-	errHostEntryPalette   = errors.New("host entry that the host lane runs must keep itself out of the palette")
+	errHostEntryPalette   = errors.New("host entry must keep itself out of the palette")
 	errHostEntryEffect    = errors.New("host entry that the host lane runs must write")
 	errHostEntryStreaming = errors.New("host entry cannot stream")
 	errHostEntryTransport = errors.New("host entry does not fit the window's transport")
@@ -200,15 +200,21 @@ func (c *HostCatalog) Close() {
 }
 
 // RegisterHub adds an entry the hub runs itself. It is refused when its id is not a host id, its descriptor fails the checks a plugin's does, it streams
-// (the hub's entries are finite), another hub entry holds its id or its MCP name, or the host lane runs it and it does not keep itself out of the
-// palette, which collects no input for it. A family's tool that holds the id or the name is dropped from the list, whatever came first: the hub's
+// (the hub's entries are finite), another hub entry holds its id or its MCP name, or it does not keep itself out of the palette: that collects no input
+// for one that the host lane runs, and can run no other. A family's tool that holds the id or the name is dropped from the list, whatever came first: the hub's
 // entry is the host's own.
 func (c *HostCatalog) RegisterHub(entry HubEntry) error {
 	checked, err := checkHostDescriptor(entry.Descriptor, "", RunnerHub)
 	if err != nil {
 		return err
 	}
-	if shown := checked.Descriptor.Presentation; entry.Run != nil && (shown == nil || shown.Palette == nil || *shown.Palette) {
+	// Where a descriptor does not say, the window's palette lists the actions of a type and of a connection.
+	scope := checked.Descriptor.Scope
+	listed := entry.Run != nil || scope == sdkaction.ScopeType || scope == sdkaction.ScopeConnection
+	if shown := checked.Descriptor.Presentation; shown != nil && shown.Palette != nil {
+		listed = *shown.Palette
+	}
+	if listed {
 		return errHostEntryPalette
 	}
 	// A run of the host lane is recorded as a change.
