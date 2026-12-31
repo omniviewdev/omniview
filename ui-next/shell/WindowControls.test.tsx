@@ -59,42 +59,106 @@ describe('the caption buttons over what lies over the window', () => {
     readonly [string, (two: Two) => void, ReadonlyArray<(two: Two) => void>, readonly string[]]
   >([
     ['nothing is open', () => undefined, [], []],
-    ['one opens', ({ lower }) => open(lower), [], ['lower']],
-    ['one is closed', ({ lower }) => open(lower), [({ lower }) => shut(lower)], []],
-    ['one is taken out', ({ lower }) => open(lower), [({ lower }) => lower.remove()], []],
+    [
+      'one opens',
+      ({ lower }) => {
+        open(lower);
+      },
+      [],
+      ['lower'],
+    ],
+    [
+      'one is closed',
+      ({ lower }) => {
+        open(lower);
+      },
+      [
+        ({ lower }) => {
+          shut(lower);
+        },
+      ],
+      [],
+    ],
+    [
+      'one is taken out',
+      ({ lower }) => {
+        open(lower);
+      },
+      [
+        ({ lower }) => {
+          lower.remove();
+        },
+      ],
+      [],
+    ],
     [
       'a second opens over the first',
-      ({ lower }) => open(lower),
-      [({ upper }) => open(upper)],
+      ({ lower }) => {
+        open(lower);
+      },
+      [
+        ({ upper }) => {
+          open(upper);
+        },
+      ],
       ['upper'],
     ],
     [
       'the upper is closed',
-      ({ lower, upper }) => [lower, upper].forEach(open),
-      [({ upper }) => shut(upper)],
+      ({ lower, upper }) => {
+        [lower, upper].forEach(open);
+      },
+      [
+        ({ upper }) => {
+          shut(upper);
+        },
+      ],
       ['lower'],
     ],
     [
       'the upper is taken out',
-      ({ lower, upper }) => [lower, upper].forEach(open),
-      [({ upper }) => upper.remove()],
+      ({ lower, upper }) => {
+        [lower, upper].forEach(open);
+      },
+      [
+        ({ upper }) => {
+          upper.remove();
+        },
+      ],
       ['lower'],
     ],
     [
       'the lower is taken out first',
-      ({ lower, upper }) => [lower, upper].forEach(open),
-      [({ lower }) => lower.remove()],
+      ({ lower, upper }) => {
+        [lower, upper].forEach(open);
+      },
+      [
+        ({ lower }) => {
+          lower.remove();
+        },
+      ],
       ['upper'],
     ],
     [
       'the lower is taken out first, and then the upper',
-      ({ lower, upper }) => [lower, upper].forEach(open),
-      [({ lower }) => lower.remove(), ({ upper }) => upper.remove()],
+      ({ lower, upper }) => {
+        [lower, upper].forEach(open);
+      },
+      [
+        ({ lower }) => {
+          lower.remove();
+        },
+        ({ upper }) => {
+          upper.remove();
+        },
+      ],
       [],
     ],
     [
       'both are taken out at once',
-      ({ lower, upper }) => [lower, upper].forEach(open),
+      ({ lower, upper }) => {
+        [lower, upper].forEach(open);
+      },
       [
         ({ lower, upper }) => {
           lower.remove();
@@ -105,13 +169,17 @@ describe('the caption buttons over what lies over the window', () => {
     ],
     [
       'the one that stands first in the document opened last',
-      ({ lower, upper }) => [upper, lower].forEach(open),
+      ({ lower, upper }) => {
+        [upper, lower].forEach(open);
+      },
       [],
       ['lower'],
     ],
     [
       'a tab closes both and opens them again in one step',
-      ({ lower, upper }) => [lower, upper].forEach(open),
+      ({ lower, upper }) => {
+        [lower, upper].forEach(open);
+      },
       [
         ({ lower, upper }) => {
           [upper, lower].forEach(shut);
@@ -120,7 +188,14 @@ describe('the caption buttons over what lies over the window', () => {
       ],
       ['upper'],
     ],
-    ['one that is no modal is drawn', ({ lower }) => lower.setAttribute('open', ''), [], []],
+    [
+      'one that is no modal is drawn',
+      ({ lower }) => {
+        lower.setAttribute('open', '');
+      },
+      [],
+      [],
+    ],
   ])('%s', async (_what, before, steps, expected) => {
     render(<WindowControls />);
     const two = { lower: dialog('lower'), upper: dialog('upper') };
