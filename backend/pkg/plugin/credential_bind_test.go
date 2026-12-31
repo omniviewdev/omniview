@@ -48,7 +48,7 @@ func newCredentialBindManager(t *testing.T) (*pluginManager, *testRecordingEmitt
 	recorder := &testRecordingEmitter{}
 	pm.emitter = recorder
 	logs := newManagerRecordingBackend()
-	pm.logger = logging.New(logging.Config{Name: "omniview", Backend: logs, Level: logging.NewLevelController(logging.LevelDebug)})
+	logTo(pm, logging.New(logging.Config{Name: "omniview", Backend: logs, Level: logging.NewLevelController(logging.LevelDebug)}))
 	return pm, recorder, logs
 }
 

@@ -1,5 +1,7 @@
+import { ownKey } from '../ownKey';
+
 // Which source was made of what was found, kept where every window and the next start find it: the address may be typed, or changed later, so no answer of a connection says it. Both are said by their keys, and nothing of the source is kept.
-const USED = 'ov.sources.used:';
+const USED = ownKey('ov.sources.used:');
 
 /** By what was found (`Found.keys`), the source it became (`Source.key`). */
 export function readUsed(): ReadonlyMap<string, string> {

@@ -83,8 +83,8 @@ func unknownKeysOf(raw []byte) (unknownKeys, bool) {
 
 // laterManifest is the refusal of the start of an installed plugin whose plugin.yaml cannot be read because it is of a
 // later Omniview, or has keys that this host does not know: nil for any other.
-func (pm *pluginManager) laterManifest(id string) *plugintypes.IncompatibleError {
-	root, err := pm.openPluginBundleRoot(id, "", false)
+func (pr *pluginRecords) laterManifest(id string) *plugintypes.IncompatibleError {
+	root, err := pr.openPluginBundleRoot(id, "", false)
 	if err != nil {
 		return nil
 	}
@@ -101,15 +101,15 @@ func (pm *pluginManager) laterManifest(id string) *plugintypes.IncompatibleError
 		return newerHostNeeded(found.needed)
 	}
 	fit := contract.FitMissing
-	if pm.packedForLater(id, found.meta, raw) {
+	if pr.packedForLater(id, found.meta, raw) {
 		fit = contract.FitTooNew
 	}
 	return unfitRefusal(&plugintypes.Unfit{Fit: string(fit), Lacks: found.lacks, More: found.more}, "")
 }
 
 // packedForLater says that the contract.json beside this manifest is its own and shows a later Omniview.
-func (pm *pluginManager) packedForLater(id string, meta config.PluginMeta, manifest []byte) bool {
-	document, err := pm.readPackaged(id, archiveFactsFile, contract.MaxIndexBytes)
+func (pr *pluginRecords) packedForLater(id string, meta config.PluginMeta, manifest []byte) bool {
+	document, err := pr.readPackaged(id, archiveFactsFile, contract.MaxIndexBytes)
 	if err != nil || document == nil {
 		return false
 	}

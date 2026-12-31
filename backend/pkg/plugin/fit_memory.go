@@ -26,21 +26,21 @@ const maxUnfitReleases = 8
 
 // rememberRefusal keeps a release that cause refused for what it lacks itself. A refusal for what another plugin lacks
 // says nothing of this package.
-func (pm *pluginManager) rememberRefusal(ctx context.Context, pluginID, version, checksum string, cause error) {
+func (pr *pluginRecords) rememberRefusal(ctx context.Context, pluginID, version, checksum string, cause error) {
 	var refused *plugintypes.IncompatibleError
 	if !errors.As(cause, &refused) || refused.Unfit == nil || refused.WaitsFor != "" {
 		return
 	}
-	pm.rememberUnfit(pluginID, version, checksum, refused.Unfit.Fit)
-	if err := pm.writePluginStateJSON(); err != nil {
-		pm.installLogger().Warnw(ctx, "a refused release could not be remembered", "pluginID", pluginID)
+	pr.rememberUnfit(pluginID, version, checksum, refused.Unfit.Fit)
+	if err := pr.writePluginStateJSON(); err != nil {
+		pr.installLogger().Warnw(ctx, "a refused release could not be remembered", "pluginID", pluginID)
 	}
 }
 
-func (pm *pluginManager) rememberUnfit(pluginID, version, checksum, fit string) {
-	pm.recordsMu.Lock()
-	defer pm.recordsMu.Unlock()
-	record := pm.records[pluginID]
+func (pr *pluginRecords) rememberUnfit(pluginID, version, checksum, fit string) {
+	pr.recordsMu.Lock()
+	defer pr.recordsMu.Unlock()
+	record := pr.records[pluginID]
 	if record == nil || checksum == "" {
 		return
 	}
@@ -58,10 +58,10 @@ func (pm *pluginManager) rememberUnfit(pluginID, version, checksum, fit string) 
 func appBuild() string { return version.Version + "+" + version.GitCommit }
 
 // unfitReason is the sentence for a release that this build of the app has refused, or empty.
-func (pm *pluginManager) unfitReason(pluginID, version, checksum string) string {
-	pm.recordsMu.RLock()
-	defer pm.recordsMu.RUnlock()
-	record := pm.records[pluginID]
+func (pr *pluginRecords) unfitReason(pluginID, version, checksum string) string {
+	pr.recordsMu.RLock()
+	defer pr.recordsMu.RUnlock()
+	record := pr.records[pluginID]
 	if record == nil || checksum == "" {
 		return ""
 	}
@@ -77,9 +77,9 @@ func (pm *pluginManager) unfitReason(pluginID, version, checksum string) string 
 }
 
 // markUnfit is versions with those that this build refused marked as not to be had, so that none is offered.
-func (pm *pluginManager) markUnfit(pluginID string, versions []registry.VersionInfo) []registry.VersionInfo {
+func (pr *pluginRecords) markUnfit(pluginID string, versions []registry.VersionInfo) []registry.VersionInfo {
 	for i := range versions {
-		if reason := pm.unfitReason(pluginID, versions[i].Version, versions[i].ArtifactChecksum); reason != "" {
+		if reason := pr.unfitReason(pluginID, versions[i].Version, versions[i].ArtifactChecksum); reason != "" {
 			versions[i].Compatible, versions[i].CompatibilityReason = false, reason
 		}
 	}
@@ -89,7 +89,7 @@ func (pm *pluginManager) markUnfit(pluginID string, versions []registry.VersionI
 // unfitAhead is what is in the way of a newer release: the newest of versions, which are newest first, that this build
 // refused, unless one as new or newer is to be had. It goes by what the registry answers now, so a release that was
 // withdrawn, published anew or left behind with its channel is not spoken of. had says that a release can be installed.
-func (pm *pluginManager) unfitAhead(
+func (pr *pluginRecords) unfitAhead(
 	plugin pluginUpdateCandidate, channel string, versions []registry.VersionInfo, had func(registry.VersionInfo) bool,
 ) *PluginUpdateBlocked {
 	installed := "v" + strings.TrimPrefix(plugin.version, "v")
@@ -100,7 +100,7 @@ func (pm *pluginManager) unfitAhead(
 		if had(v) || semver.Compare("v"+v.Version, installed) <= 0 {
 			return nil
 		}
-		if reason := pm.unfitReason(plugin.id, v.Version, v.ArtifactChecksum); reason != "" {
+		if reason := pr.unfitReason(plugin.id, v.Version, v.ArtifactChecksum); reason != "" {
 			return &PluginUpdateBlocked{PluginID: plugin.id, Name: plugin.name, Version: v.Version, Message: reason}
 		}
 	}

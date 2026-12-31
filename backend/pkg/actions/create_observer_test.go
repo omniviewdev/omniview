@@ -3,6 +3,7 @@ package actions
 import (
 	"context"
 	"errors"
+	"fmt"
 	"runtime"
 	"sync"
 	"testing"
@@ -87,6 +88,45 @@ func looked(t *testing.T, looks <-chan struct{}, why string) {
 	case <-looks:
 	case <-time.After(5 * time.Second):
 		t.Fatal("no look: " + why)
+	}
+}
+
+// A tick that read the runs before the newest one began must not take the timer of that one away.
+func TestARunThatBeginsBesideOtherTicksKeepsItsTimer(t *testing.T) {
+	hub, files, old := followsOne(t, foundAgain{looks: make(chan struct{}, 8)}, nil)
+	w := &hub.follow
+	for i := range 40 {
+		begun := old
+		begun.RunID, begun.Press = resourcev2.NewRunID(), fmt.Sprintf("press-%024d", i)
+		begun.Head.RunID = begun.RunID
+		w.mu.Lock()
+		w.watchOf(old.RunID).stopped = true
+		w.watchOf(begun.RunID).due = w.clock.Now().Add(time.Hour)
+		w.mu.Unlock()
+		hub.tick() // No run is due now, so there is no timer.
+		old = begun
+		over := make(chan struct{})
+		var ticks sync.WaitGroup
+		for range 8 {
+			ticks.Go(func() {
+				for {
+					select {
+					case <-over:
+						return
+					default:
+						hub.tick()
+					}
+				}
+			})
+		}
+		require.NoError(t, files.Begin(begun))
+		close(over)
+		hub.tick()
+		ticks.Wait()
+		w.mu.Lock()
+		planned := w.timer != nil
+		w.mu.Unlock()
+		require.True(t, planned)
 	}
 }
 

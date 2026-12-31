@@ -29,16 +29,16 @@ func refusedManifest(id, detail string) error {
 // readLinkedManifestAnew puts the plugin.yaml of a linked plugin's source in place of the installation's copy, for the
 // load that follows. It changes nothing of a plugin that is not linked, of a workspace's managed source, whose manifest
 // its own lifecycle publishes, and where the source holds no manifest any more.
-func (pm *pluginManager) readLinkedManifestAnew(id string) error {
-	source := pm.linkedSource(id)
+func (pr *pluginRecords) readLinkedManifestAnew(id string) error {
+	source := pr.linkedSource(id)
 	if source == "" {
 		return nil
 	}
-	if managed, err := pm.validateManagedSource(id, source, nil); managed || err != nil {
+	if managed, err := pr.validateManagedSource(id, source, nil); managed || err != nil {
 		return nil
 	}
 	// A folder that cannot be opened as a link's source leaves the installed manifest.
-	root, err := pm.openPluginBundleRoot("", source, true)
+	root, err := pr.openPluginBundleRoot("", source, true)
 	if err != nil {
 		return nil
 	}
@@ -58,7 +58,7 @@ func (pm *pluginManager) readLinkedManifestAnew(id string) error {
 		return refusedManifest(id, "Its plugin.yaml now names another plugin. Link the folder again.")
 	}
 	// What is wrong with the installation is the load's to say.
-	installed, err := pm.pluginsRoot.ReadFile(filepath.Join(id, pluginMetaFile))
+	installed, err := pr.pluginsRoot.ReadFile(filepath.Join(id, pluginMetaFile))
 	if err != nil {
 		return nil
 	}
@@ -85,20 +85,20 @@ func (pm *pluginManager) readLinkedManifestAnew(id string) error {
 		return refusedManifest(id, "Its plugin.yaml could not be written.")
 	}
 	temporary := filepath.Join(id, linkedManifestTemp)
-	if err = pm.pluginsRoot.WriteFile(temporary, manifest, pluginManifestFileMode); err != nil {
+	if err = pr.pluginsRoot.WriteFile(temporary, manifest, pluginManifestFileMode); err != nil {
 		return apperror.Internal(err, "Failed to copy plugin metadata").WithInstance(id)
 	}
-	if err = pm.pluginsRoot.Rename(temporary, filepath.Join(id, pluginMetaFile)); err != nil {
+	if err = pr.pluginsRoot.Rename(temporary, filepath.Join(id, pluginMetaFile)); err != nil {
 		return apperror.Internal(err, "Failed to copy plugin metadata").WithInstance(id)
 	}
 	return nil
 }
 
 // linkedSource is the folder a plugin is linked to, or empty.
-func (pm *pluginManager) linkedSource(id string) string {
-	pm.recordsMu.RLock()
-	defer pm.recordsMu.RUnlock()
-	record := pm.records[id]
+func (pr *pluginRecords) linkedSource(id string) string {
+	pr.recordsMu.RLock()
+	defer pr.recordsMu.RUnlock()
+	record := pr.records[id]
 	if record == nil || record.Origin == builtinPluginOrigin || !devLinked(record.DevMode, record.DevPath) {
 		return ""
 	}

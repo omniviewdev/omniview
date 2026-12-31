@@ -68,10 +68,10 @@ type installedIdentity struct {
 	fromRegistry bool
 }
 
-func (pm *pluginManager) installedIdentity(id string) installedIdentity {
-	pm.recordsMu.RLock()
-	defer pm.recordsMu.RUnlock()
-	return identityOf(pm.records[id])
+func (pr *pluginRecords) installedIdentity(id string) installedIdentity {
+	pr.recordsMu.RLock()
+	defer pr.recordsMu.RUnlock()
+	return identityOf(pr.records[id])
 }
 
 func identityOf(record *plugintypes.PluginRecord) installedIdentity {

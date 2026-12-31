@@ -41,8 +41,8 @@ const refusedIDNotRecordedCode = "REFUSED_PLUGIN_ID_NOT_RECORDED"
 
 // readRefusedLedger reads the ledger within its bounds. A ledger that is not there holds no ID; one that cannot be read, is not a list, is over a bound or holds an ID that no directory could be named is an
 // error, never an empty ledger.
-func (pm *pluginManager) readRefusedLedger() ([]string, error) {
-	file, err := pm.stateRoot.OpenFile(refusedLedgerName, os.O_RDONLY, 0)
+func (pr *pluginRecords) readRefusedLedger() ([]string, error) {
+	file, err := pr.stateRoot.OpenFile(refusedLedgerName, os.O_RDONLY, 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -79,56 +79,56 @@ func (pm *pluginManager) readRefusedLedger() ([]string, error) {
 
 // discoverRefusedIDs makes the refused IDs known, from the ledger and from the plugin directories listed in files, before any plugin loads, so that nothing the relay offers is decided before it knows them. Until
 // it has run they are unknown: a start that stops before the directories are listed leaves them so.
-func (pm *pluginManager) discoverRefusedIDs(files []os.DirEntry) {
-	pm.loadRefusedLedger()
-	pm.recordsMu.Lock()
-	defer pm.recordsMu.Unlock()
+func (pr *pluginRecords) discoverRefusedIDs(files []os.DirEntry) {
+	pr.loadRefusedLedger()
+	pr.recordsMu.Lock()
+	defer pr.recordsMu.Unlock()
 	for _, file := range files {
 		// A name that starts with a dot is the host's own staging or recovery directory, never a plugin.
 		if file.IsDir() && !strings.HasPrefix(file.Name(), ".") && checkPluginID(file.Name()) != nil {
-			pm.noteRefusedIDLocked(file.Name())
+			pr.noteRefusedIDLocked(file.Name())
 		}
 	}
-	pm.refusedScanned = true
+	pr.refusedScanned = true
 }
 
 // loadRefusedLedger adds the IDs of the ledger to the uninstalled refused IDs. While the ledger cannot be read the refused IDs are unknown (refusedLedgerErr) and nothing writes the ledger, so the IDs it may hold are
 // not lost.
-func (pm *pluginManager) loadRefusedLedger() {
-	ids, err := pm.readRefusedLedger()
-	pm.recordsMu.Lock()
-	defer pm.recordsMu.Unlock()
+func (pr *pluginRecords) loadRefusedLedger() {
+	ids, err := pr.readRefusedLedger()
+	pr.recordsMu.Lock()
+	defer pr.recordsMu.Unlock()
 	if err != nil {
-		if pm.refusedLedgerErr == nil {
-			pm.logger.Warnw(pm.ctx, "plugin: the list of refused plugin ids cannot be read; saved agent grants without an owner are not applied", "errorClass", telemetryutil.ErrorClass(err))
+		if pr.refusedLedgerErr == nil {
+			pr.logger.Warnw(pr.hostContext(), "plugin: the list of refused plugin ids cannot be read; saved agent grants without an owner are not applied", "errorClass", telemetryutil.ErrorClass(err))
 		}
-		pm.refusedLedgerErr = errors.Join(errRefusedLedgerUnreadable, err)
+		pr.refusedLedgerErr = errors.Join(errRefusedLedgerUnreadable, err)
 		return
 	}
-	pm.refusedLedgerErr, pm.refusedLedgerRead = nil, true
+	pr.refusedLedgerErr, pr.refusedLedgerRead = nil, true
 	for _, id := range ids {
-		if pm.refusedPending == nil {
-			pm.refusedPending = map[string]struct{}{}
+		if pr.refusedPending == nil {
+			pr.refusedPending = map[string]struct{}{}
 		}
-		pm.refusedPending[id] = struct{}{}
-		pm.noteRefusedIDLocked(id)
+		pr.refusedPending[id] = struct{}{}
+		pr.noteRefusedIDLocked(id)
 	}
 }
 
 // writeRefusedLedgerLocked saves ids as the ledger and answers whether it is on disk: written, renamed into place and the directory that holds it synced. The caller holds recordsMu. No IDs remove the file. A
 // ledger that has not been read, or could not be, is never written over.
-func (pm *pluginManager) writeRefusedLedgerLocked(ids []string) error {
-	if pm.refusedLedgerErr != nil {
-		return pm.refusedLedgerErr
+func (pr *pluginRecords) writeRefusedLedgerLocked(ids []string) error {
+	if pr.refusedLedgerErr != nil {
+		return pr.refusedLedgerErr
 	}
-	if !pm.refusedLedgerRead {
+	if !pr.refusedLedgerRead {
 		return errRefusedIDsUnknown
 	}
 	if len(ids) == 0 {
-		if err := pm.stateRoot.Remove(refusedLedgerName); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := pr.stateRoot.Remove(refusedLedgerName); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
-		return pm.syncLedgerDirectory()
+		return pr.syncLedgerDirectory()
 	}
 	if len(ids) > maxRefusedLedgerEntries {
 		return fmt.Errorf("the ledger would hold over %d ids", maxRefusedLedgerEntries)
@@ -143,7 +143,7 @@ func (pm *pluginManager) writeRefusedLedgerLocked(ids []string) error {
 		return err
 	}
 	tmp := refusedLedgerName + ".tmp"
-	file, err := pm.stateRoot.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, stateFilePerm)
+	file, err := pr.stateRoot.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, stateFilePerm)
 	if err != nil {
 		return err
 	}
@@ -152,75 +152,75 @@ func (pm *pluginManager) writeRefusedLedgerLocked(ids []string) error {
 		err = file.Sync()
 	}
 	if err = errors.Join(err, file.Close()); err == nil {
-		err = pm.stateRoot.Rename(tmp, refusedLedgerName)
+		err = pr.stateRoot.Rename(tmp, refusedLedgerName)
 	}
 	if err != nil {
-		_ = pm.stateRoot.Remove(tmp)
+		_ = pr.stateRoot.Remove(tmp)
 		return err
 	}
-	return pm.syncLedgerDirectory()
+	return pr.syncLedgerDirectory()
 }
 
 // syncLedgerDirectory syncs the state root, so that the rename or removal of the ledger is on disk.
-func (pm *pluginManager) syncLedgerDirectory() error {
-	if pm.syncLedgerDir != nil {
-		return pm.syncLedgerDir()
+func (pr *pluginRecords) syncLedgerDirectory() error {
+	if pr.syncLedgerDir != nil {
+		return pr.syncLedgerDir()
 	}
-	return syncUninstallDirectory(pm.stateRoot, ".")
+	return syncUninstallDirectory(pr.stateRoot, ".")
 }
 
 // noteRefusedIDLocked adds id to the refused IDs in memory; the caller holds recordsMu. An installed plugin's ID needs no record: its directory is found again at every start, and its uninstall records it first
 // (recordRefusedID).
-func (pm *pluginManager) noteRefusedIDLocked(id string) {
-	if pm.refusedIDs == nil {
-		pm.refusedIDs = map[string]struct{}{}
+func (pr *pluginRecords) noteRefusedIDLocked(id string) {
+	if pr.refusedIDs == nil {
+		pr.refusedIDs = map[string]struct{}{}
 	}
-	pm.refusedIDs[id] = struct{}{}
+	pr.refusedIDs[id] = struct{}{}
 }
 
 // recordRefusedID puts the ID of a refused plugin in the ledger on disk before its uninstall removes its directory, the one thing a restart would find it by otherwise. An uninstall that cannot record it does
 // not happen. An ID that the rule takes needs no record.
-func (pm *pluginManager) recordRefusedID(id string) error {
+func (pr *pluginRecords) recordRefusedID(id string) error {
 	if checkPluginID(id) == nil {
 		return nil
 	}
 	// The ledger is read before it is written, also when startup stopped before it read it.
-	pm.recordsMu.RLock()
-	read := pm.refusedLedgerRead && pm.refusedLedgerErr == nil
-	pm.recordsMu.RUnlock()
+	pr.recordsMu.RLock()
+	read := pr.refusedLedgerRead && pr.refusedLedgerErr == nil
+	pr.recordsMu.RUnlock()
 	if !read {
-		pm.loadRefusedLedger()
+		pr.loadRefusedLedger()
 	}
-	pm.recordsMu.Lock()
-	defer pm.recordsMu.Unlock()
-	pending := maps.Clone(pm.refusedPending)
+	pr.recordsMu.Lock()
+	defer pr.recordsMu.Unlock()
+	pending := maps.Clone(pr.refusedPending)
 	if pending == nil {
 		pending = map[string]struct{}{}
 	}
 	pending[id] = struct{}{}
-	if err := pm.writeRefusedLedgerLocked(slices.Sorted(maps.Keys(pending))); err != nil {
+	if err := pr.writeRefusedLedgerLocked(slices.Sorted(maps.Keys(pending))); err != nil {
 		problem := apperror.Wrap(err, apperror.TypeInternal, http.StatusInternalServerError, "Plugin was not uninstalled").WithInstance(id).
 			WithSuggestions("Omniview could not record that this plugin's id is not allowed, and the record keeps the AI tool choices saved for it from passing to another plugin. Check that Omniview can write to its state folder, then uninstall the plugin again.")
 		problem.Code = refusedIDNotRecordedCode
 		return problem
 	}
-	pm.refusedPending = pending
-	pm.noteRefusedIDLocked(id)
+	pr.refusedPending = pending
+	pr.noteRefusedIDLocked(id)
 	return nil
 }
 
 // SettleRefusedIDs is told by the MCP relay which refused IDs have their saved grants quarantined in its durable store. An ID whose plugin is no longer installed is forgotten; one that is still installed stays,
 // because it is refused at every start. An uninstalled ID is forgotten only once the ledger without it is on disk. Never a Wails method.
-func (pm *pluginManager) SettleRefusedIDs(ids []string) {
-	pm.recordsMu.Lock()
-	defer pm.recordsMu.Unlock()
+func (pr *pluginRecords) SettleRefusedIDs(ids []string) {
+	pr.recordsMu.Lock()
+	defer pr.recordsMu.Unlock()
 	var gone []string
-	pending := maps.Clone(pm.refusedPending)
+	pending := maps.Clone(pr.refusedPending)
 	for _, id := range ids {
-		if _, known := pm.refusedIDs[id]; !known {
+		if _, known := pr.refusedIDs[id]; !known {
 			continue
 		}
-		if _, statErr := pm.pluginsRoot.Stat(id); statErr == nil {
+		if _, statErr := pr.pluginsRoot.Stat(id); statErr == nil {
 			continue
 		}
 		gone = append(gone, id)
@@ -229,31 +229,31 @@ func (pm *pluginManager) SettleRefusedIDs(ids []string) {
 	if len(gone) == 0 {
 		return
 	}
-	if len(pending) != len(pm.refusedPending) {
-		if err := pm.writeRefusedLedgerLocked(slices.Sorted(maps.Keys(pending))); err != nil {
-			pm.logger.Warnw(pm.ctx, "plugin: could not forget settled refused plugin ids", "errorClass", telemetryutil.ErrorClass(err))
+	if len(pending) != len(pr.refusedPending) {
+		if err := pr.writeRefusedLedgerLocked(slices.Sorted(maps.Keys(pending))); err != nil {
+			pr.logger.Warnw(pr.hostContext(), "plugin: could not forget settled refused plugin ids", "errorClass", telemetryutil.ErrorClass(err))
 			return
 		}
-		pm.refusedPending = pending
+		pr.refusedPending = pending
 	}
 	for _, id := range gone {
-		delete(pm.refusedIDs, id)
+		delete(pr.refusedIDs, id)
 	}
 }
 
 // RefusedPluginIDs are the IDs of the plugins that the ID rule refuses and that the relay has not settled, sorted. Until the ledger has been read and the plugin directories listed, and while the ledger cannot be
 // read, they are unknown and the error says so; a ledger that could not be read is read again at each call. Never a Wails method.
-func (pm *pluginManager) RefusedPluginIDs() ([]string, error) {
-	pm.recordsMu.RLock()
-	scanned, unreadable := pm.refusedScanned, pm.refusedLedgerErr != nil
-	pm.recordsMu.RUnlock()
+func (pr *pluginRecords) RefusedPluginIDs() ([]string, error) {
+	pr.recordsMu.RLock()
+	scanned, unreadable := pr.refusedScanned, pr.refusedLedgerErr != nil
+	pr.recordsMu.RUnlock()
 	if !scanned {
 		return nil, errRefusedIDsUnknown
 	}
 	if unreadable {
-		pm.loadRefusedLedger()
+		pr.loadRefusedLedger()
 	}
-	pm.recordsMu.RLock()
-	defer pm.recordsMu.RUnlock()
-	return slices.Sorted(maps.Keys(pm.refusedIDs)), pm.refusedLedgerErr
+	pr.recordsMu.RLock()
+	defer pr.recordsMu.RUnlock()
+	return slices.Sorted(maps.Keys(pr.refusedIDs)), pr.refusedLedgerErr
 }

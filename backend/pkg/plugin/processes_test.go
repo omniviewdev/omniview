@@ -29,9 +29,12 @@ func (b *inventoryBackend) Exited() bool { return b.exited }
 
 func inventoryFixture() (*pluginManager, *inventoryBackend) {
 	backend := &inventoryBackend{identity: devsession.ProcessObservation{PID: 123, StartIdentity: "start-1", Executable: "/plugin"}}
-	return &pluginManager{records: map[string]*plugintypes.PluginRecord{
-		"a": {ID: "a", Phase: lifecycle.PhaseRunning, Backend: backend},
-	}}, backend
+	return joined(&pluginManager{
+		pluginRecords: pluginRecords{records: map[string]*plugintypes.PluginRecord{
+			"a": {ID: "a", Phase: lifecycle.PhaseRunning, Backend: backend},
+		},
+		},
+	}), backend
 }
 
 func TestPluginProcessesIndependentOfProfilingAndRPC(t *testing.T) {
@@ -122,9 +125,12 @@ func TestPluginProcessesUnavailableAndExited(t *testing.T) {
 }
 
 func TestPluginProcessesSharedInProcess(t *testing.T) {
-	pm := &pluginManager{records: map[string]*plugintypes.PluginRecord{
-		"builtin": {ID: "builtin", Phase: lifecycle.PhaseRunning, Backend: plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{})},
-	}}
+	pm := joined(&pluginManager{
+		pluginRecords: pluginRecords{records: map[string]*plugintypes.PluginRecord{
+			"builtin": {ID: "builtin", Phase: lifecycle.PhaseRunning, Backend: plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{})},
+		},
+		},
+	})
 	results := pm.getPluginProcesses(func(int) (devsession.ProcessObservation, error) {
 		t.Fatal("in-process plugin identity belongs to the host collector")
 		return devsession.ProcessObservation{}, nil

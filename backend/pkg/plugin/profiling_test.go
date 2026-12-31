@@ -54,7 +54,7 @@ func TestPluginProfilingDefaultsAndFrozenStartupSetting(t *testing.T) {
 
 func TestPluginProfilingEnvironmentOverridesAllInheritedValues(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
-		pm := &pluginManager{pluginPprofEnabled: enabled}
+		pm := joined(&pluginManager{pluginPprofEnabled: enabled})
 		environment := pm.pluginProfilingEnvironment([]string{
 			"PATH=/bin", "OMNIVIEW_PLUGIN_PPROF_ENABLED=true", "OMNIVIEW_PPROF_PORT=6060",
 			"OMNIVIEW_PLUGIN_PPROF_ENABLED=false", "OMNIVIEW_PPROF_PORT=7070",
@@ -84,7 +84,7 @@ func profilingTestBackend(query func(context.Context) (*lifecyclepb.ProfilingSta
 }
 
 func TestPluginProfilingStatusesUseLifecycleStatusAndStableOrdering(t *testing.T) {
-	pm := &pluginManager{records: map[string]*plugintypes.PluginRecord{}}
+	pm := joined(&pluginManager{pluginRecords: pluginRecords{records: map[string]*plugintypes.PluginRecord{}}})
 	responses := map[string]*lifecyclepb.ProfilingStatusResponse{
 		"running":  {Running: true, Url: "http://127.0.0.1:43210", Pid: 1234},
 		"disabled": {Pid: 2345},
@@ -107,7 +107,7 @@ func TestPluginProfilingStatusesUseLifecycleStatusAndStableOrdering(t *testing.T
 		{PluginID: "failed", Supported: true, Error: "listen failed", PID: 3456},
 		{PluginID: "running", Supported: true, Running: true, URL: "http://127.0.0.1:43210", PID: 1234},
 	}, wrapper.GetPluginProfilingStatuses())
-	require.Empty(t, (&pluginManager{}).GetPluginProfilingStatuses())
+	require.Empty(t, (joined(&pluginManager{})).GetPluginProfilingStatuses())
 }
 
 func TestPluginProfilingStatusesDistinguishUnsupportedAndRPCFailure(t *testing.T) {
@@ -124,9 +124,12 @@ func TestPluginProfilingStatusesDistinguishUnsupportedAndRPCFailure(t *testing.T
 			backend := profilingTestBackend(func(context.Context) (*lifecyclepb.ProfilingStatusResponse, error) {
 				return nil, test.err
 			})
-			pm := &pluginManager{records: map[string]*plugintypes.PluginRecord{
-				"fixture": {ID: "fixture", Phase: lifecycle.PhaseRunning, Backend: backend},
-			}}
+			pm := joined(&pluginManager{
+				pluginRecords: pluginRecords{records: map[string]*plugintypes.PluginRecord{
+					"fixture": {ID: "fixture", Phase: lifecycle.PhaseRunning, Backend: backend},
+				},
+				},
+			})
 			result := pm.GetPluginProfilingStatuses()
 			require.Len(t, result, 1)
 			require.Equal(t, test.supported, result[0].Supported)
@@ -141,9 +144,12 @@ func TestPluginProfilingStatusesDistinguishUnsupportedAndRPCFailure(t *testing.T
 func TestPluginProfilingLegacyLifecycleRPCReportsUnsupported(t *testing.T) {
 	client, server := serveLifecycleFixture(t, &lifecycleRPCFixture{})
 	backend := plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"lifecycle": client}})
-	pm := &pluginManager{records: map[string]*plugintypes.PluginRecord{
-		"legacy": {ID: "legacy", Phase: lifecycle.PhaseRunning, Backend: backend},
-	}}
+	pm := joined(&pluginManager{
+		pluginRecords: pluginRecords{records: map[string]*plugintypes.PluginRecord{
+			"legacy": {ID: "legacy", Phase: lifecycle.PhaseRunning, Backend: backend},
+		},
+		},
+	})
 	result := pm.GetPluginProfilingStatuses()
 	require.False(t, result[0].Supported)
 	require.Equal(t, "Plugin SDK does not support profiling status", result[0].Error)
@@ -170,9 +176,12 @@ func TestPluginProfilingStatusesDropDisplacedOrExitedBackend(t *testing.T) {
 					return nil, ctx.Err()
 				}
 			})
-			pm := &pluginManager{records: map[string]*plugintypes.PluginRecord{
-				"fixture": {ID: "fixture", Phase: lifecycle.PhaseRunning, Backend: backend},
-			}}
+			pm := joined(&pluginManager{
+				pluginRecords: pluginRecords{records: map[string]*plugintypes.PluginRecord{
+					"fixture": {ID: "fixture", Phase: lifecycle.PhaseRunning, Backend: backend},
+				},
+				},
+			})
 			done := make(chan []PluginProfilingStatus, 1)
 			go func() { done <- pm.GetPluginProfilingStatuses() }()
 			<-entered
@@ -210,10 +219,13 @@ func TestPluginProfilingStatusesRecheckEarlierResults(t *testing.T) {
 		first.Kill()
 		return &lifecyclepb.ProfilingStatusResponse{}, nil
 	})
-	pm := &pluginManager{records: map[string]*plugintypes.PluginRecord{
-		"a": {ID: "a", Phase: lifecycle.PhaseRunning, Backend: first},
-		"b": {ID: "b", Phase: lifecycle.PhaseRunning, Backend: second},
-	}}
+	pm := joined(&pluginManager{
+		pluginRecords: pluginRecords{records: map[string]*plugintypes.PluginRecord{
+			"a": {ID: "a", Phase: lifecycle.PhaseRunning, Backend: first},
+			"b": {ID: "b", Phase: lifecycle.PhaseRunning, Backend: second},
+		},
+		},
+	})
 	result := pm.GetPluginProfilingStatuses()
 	require.False(t, result[0].Running)
 	require.Empty(t, result[0].URL)
@@ -240,10 +252,13 @@ func checkProfilingPollDeadline(t *testing.T) {
 			return nil, ctx.Err()
 		}
 	})
-	pm := &pluginManager{records: map[string]*plugintypes.PluginRecord{
-		"a": {ID: "a", Phase: lifecycle.PhaseRunning, Backend: first},
-		"b": {ID: "b", Phase: lifecycle.PhaseRunning, Backend: second},
-	}}
+	pm := joined(&pluginManager{
+		pluginRecords: pluginRecords{records: map[string]*plugintypes.PluginRecord{
+			"a": {ID: "a", Phase: lifecycle.PhaseRunning, Backend: first},
+			"b": {ID: "b", Phase: lifecycle.PhaseRunning, Backend: second},
+		},
+		},
+	})
 	started := time.Now()
 	result := pm.GetPluginProfilingStatuses()
 	require.Less(t, time.Since(started), 2*pluginProfilingTimeout)
@@ -267,12 +282,15 @@ func TestPluginProfilingStatusesExcludeInactiveBackends(t *testing.T) {
 		t.Error("stopped backend must not be queried")
 		return nil, errors.New("unexpected RPC")
 	})
-	pm := &pluginManager{records: map[string]*plugintypes.PluginRecord{
-		"no-backend": {ID: "no-backend", Phase: lifecycle.PhaseRunning},
-		"stopped":    {ID: "stopped", Phase: lifecycle.PhaseStopped, Backend: backend},
-		"disabled":   {ID: "disabled", Phase: lifecycle.PhaseStopped, Enabled: false},
-		"failed":     {ID: "failed", Phase: lifecycle.PhaseFailed, Backend: backend},
-	}}
+	pm := joined(&pluginManager{
+		pluginRecords: pluginRecords{records: map[string]*plugintypes.PluginRecord{
+			"no-backend": {ID: "no-backend", Phase: lifecycle.PhaseRunning},
+			"stopped":    {ID: "stopped", Phase: lifecycle.PhaseStopped, Backend: backend},
+			"disabled":   {ID: "disabled", Phase: lifecycle.PhaseStopped, Enabled: false},
+			"failed":     {ID: "failed", Phase: lifecycle.PhaseFailed, Backend: backend},
+		},
+		},
+	})
 	require.Empty(t, pm.GetPluginProfilingStatuses())
 }
 
@@ -280,13 +298,16 @@ func TestPluginProfilingURLNamesTheProfilerOrTheReason(t *testing.T) {
 	answer := func(r *lifecyclepb.ProfilingStatusResponse, err error) *plugintypes.InProcessBackend {
 		return profilingTestBackend(func(context.Context) (*lifecyclepb.ProfilingStatusResponse, error) { return r, err })
 	}
-	pm := &pluginManager{records: map[string]*plugintypes.PluginRecord{
-		"on":      {ID: "on", Phase: lifecycle.PhaseRunning, Backend: answer(&lifecyclepb.ProfilingStatusResponse{Running: true, Url: "http://127.0.0.1:43210/debug/pprof/"}, nil)},
-		"off":     {ID: "off", Phase: lifecycle.PhaseRunning, Backend: answer(&lifecyclepb.ProfilingStatusResponse{}, nil)},
-		"failed":  {ID: "failed", Phase: lifecycle.PhaseRunning, Backend: answer(&lifecyclepb.ProfilingStatusResponse{Error: "listen failed"}, nil)},
-		"old":     {ID: "old", Phase: lifecycle.PhaseRunning, Backend: answer(nil, status.Error(codes.Unimplemented, "unknown method"))},
-		"stopped": {ID: "stopped", Phase: lifecycle.PhaseStopped, Backend: answer(&lifecyclepb.ProfilingStatusResponse{Running: true, Url: "http://127.0.0.1:1/"}, nil)},
-	}}
+	pm := joined(&pluginManager{
+		pluginRecords: pluginRecords{records: map[string]*plugintypes.PluginRecord{
+			"on":      {ID: "on", Phase: lifecycle.PhaseRunning, Backend: answer(&lifecyclepb.ProfilingStatusResponse{Running: true, Url: "http://127.0.0.1:43210/debug/pprof/"}, nil)},
+			"off":     {ID: "off", Phase: lifecycle.PhaseRunning, Backend: answer(&lifecyclepb.ProfilingStatusResponse{}, nil)},
+			"failed":  {ID: "failed", Phase: lifecycle.PhaseRunning, Backend: answer(&lifecyclepb.ProfilingStatusResponse{Error: "listen failed"}, nil)},
+			"old":     {ID: "old", Phase: lifecycle.PhaseRunning, Backend: answer(nil, status.Error(codes.Unimplemented, "unknown method"))},
+			"stopped": {ID: "stopped", Phase: lifecycle.PhaseStopped, Backend: answer(&lifecyclepb.ProfilingStatusResponse{Running: true, Url: "http://127.0.0.1:1/"}, nil)},
+		},
+		},
+	})
 	ctx := context.Background()
 	url, err := pm.PluginProfilingURL(ctx, "on")
 	require.NoError(t, err)

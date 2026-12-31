@@ -15,15 +15,15 @@ import (
 
 // State observers are installed only after successful activation. Failed startup
 // records therefore never contribute an active plugin or a matching decrement.
-func (pm *pluginManager) recordPluginActivation(pluginID string) {
-	telemetry.RecordPluginActive(telemetry.WithPlugin(pm.metricContext(), pluginID), 1)
+func (pr *pluginRecords) recordPluginActivation(pluginID string) {
+	telemetry.RecordPluginActive(telemetry.WithPlugin(pr.metricContext(), pluginID), 1)
 }
 
-// metricContext is the manager context for metric records, which no lifecycle
+// metricContext is the context of the host for metric records, which no lifecycle
 // observer receives a caller context for.
-func (pm *pluginManager) metricContext() context.Context {
-	if pm.ctx != nil {
-		return pm.ctx
+func (pr *pluginRecords) metricContext() context.Context {
+	if ctx := pr.hostContext(); ctx != nil {
+		return ctx
 	}
 	return context.Background()
 }
@@ -41,9 +41,9 @@ func pluginTransitionMeasurements(t lifecycle.Transition) (activeDelta int64, cr
 	return activeDelta, t.From == lifecycle.PhaseRunning && t.To == lifecycle.PhaseRecovering
 }
 
-func (pm *pluginManager) recordPluginTransition(pluginID string, t lifecycle.Transition) {
+func (pr *pluginRecords) recordPluginTransition(pluginID string, t lifecycle.Transition) {
 	delta, crashed := pluginTransitionMeasurements(t)
-	ctx := telemetry.WithPlugin(pm.metricContext(), pluginID)
+	ctx := telemetry.WithPlugin(pr.metricContext(), pluginID)
 	if delta != 0 {
 		telemetry.RecordPluginActive(ctx, delta)
 	}
@@ -56,11 +56,13 @@ func (pm *pluginManager) recordPluginTransition(pluginID string, t lifecycle.Tra
 // holds the inventory lock only while copying; calls happen in the poller.
 // Generation is the backend value itself, so a replaced backend is a new
 // generation and its cached capability probe is discarded.
-func (pm *pluginManager) DiagnosticsTargets() []telemetry.PluginDiagnosticsTarget {
-	pm.recordsMu.RLock()
-	defer pm.recordsMu.RUnlock()
-	targets := make([]telemetry.PluginDiagnosticsTarget, 0, len(pm.records))
-	for id, record := range pm.records {
+//
+//nolint:gocognit // One pass over the records; the nesting is the functions that each target gets.
+func (pr *pluginRecords) DiagnosticsTargets() []telemetry.PluginDiagnosticsTarget {
+	pr.recordsMu.RLock()
+	defer pr.recordsMu.RUnlock()
+	targets := make([]telemetry.PluginDiagnosticsTarget, 0, len(pr.records))
+	for id, record := range pr.records {
 		if record.Phase != lifecycle.PhaseRunning || record.Backend == nil {
 			continue
 		}
@@ -73,8 +75,8 @@ func (pm *pluginManager) DiagnosticsTargets() []telemetry.PluginDiagnosticsTarge
 			if err != nil {
 				// Builtin in-process backends serve no lifecycle RPC; a stopped
 				// external backend ends its generation. Neither is retried.
-				if pm.logger != nil {
-					pm.logger.Debugw(ctx, "plugin lifecycle capability unavailable for diagnostics",
+				if pr.logger != nil {
+					pr.logger.Debugw(ctx, "plugin lifecycle capability unavailable for diagnostics",
 						"pluginID", id, "errorClass", telemetryutil.ErrorClass(err))
 				}
 				return nil, status.Error(codes.Unimplemented, "plugin serves no lifecycle capability")

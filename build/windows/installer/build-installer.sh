@@ -1,17 +1,34 @@
 #!/bin/bash
 # Builds the per-user Windows setup from a built Omniview.exe:
-#   build-installer.sh <Omniview.exe> <version> <out-dir>
+#   build-installer.sh <Omniview.exe> <version> <out-dir> <channel>
 # writes <out-dir>/Omniview_<version>_windows_amd64_setup.exe and prints its path.
+# The setup of a feature channel installs beside the app, as "Omniview (<channel>)"
+# with its own folder, uninstall entry and Start Menu shortcut; stable and nightly
+# install as "Omniview".
 # Needs makensis on PATH (or MAKENSIS) and Go; the WebView2 bootstrapper comes
 # from the Wails CLI version that go.mod pins.
 set -euo pipefail
 
-if [ "$#" -ne 3 ]; then
-  printf 'usage: %s <Omniview.exe> <version> <out-dir>\n' "$0" >&2
+if [ "$#" -ne 4 ]; then
+  printf 'usage: %s <Omniview.exe> <version> <out-dir> <channel>\n' "$0" >&2
   exit 2
 fi
-exe="$1" version="$2" out_dir="$3"
+exe="$1" version="$2" out_dir="$3" channel="$4"
 [ -f "$exe" ] || { printf 'no such executable: %s\n' "$exe" >&2; exit 1; }
+
+# The name goes into a folder, a registry key and a file name. An unknown channel
+# stops here: taken for stable, its setup would install over stable.
+# The feature pattern is that of internal/releasechannel.
+case "$channel" in
+  stable | nightly) name=Omniview ;;
+  *)
+    if [[ ! "$channel" =~ ^feature-[a-z][a-z0-9-]{0,30}[a-z0-9]$ ]]; then
+      printf 'not a release channel: %s\n' "$channel" >&2
+      exit 1
+    fi
+    name="Omniview ($channel)"
+    ;;
+esac
 
 # VIProductVersion takes four numbers: drop the prerelease and build suffix and pad.
 numeric="${version%%[-+]*}"
@@ -35,6 +52,7 @@ mkdir -p "$out_dir"
 out="$(cd -- "$out_dir" && pwd -P)/Omniview_${version}_windows_amd64_setup.exe"
 "${MAKENSIS:-makensis}" -WX -V2 \
   "-DOMNIVIEW_EXE=$(native "$(cd -- "$(dirname -- "$exe")" && pwd -P)/$(basename -- "$exe")")" \
+  "-DOMNIVIEW_NAME=$name" \
   "-DOMNIVIEW_VERSION=$version" \
   "-DOMNIVIEW_FILE_VERSION=$numeric.0" \
   "-DWEBVIEW2_BOOTSTRAPPER=$(native "$work/MicrosoftEdgeWebview2Setup.exe")" \

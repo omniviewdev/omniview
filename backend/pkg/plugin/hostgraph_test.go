@@ -69,7 +69,7 @@ func (hostGraphBackend) NegotiatedVersion() int { return 0 }
 
 func hostGraphManager() *pluginManager {
 	admission := resource.NewGraphHistoryAdmission(nil, invocation.NewScope(invocation.KindHost), invocation.NewBoundary(nil), nil, nil, logging.NewNop())
-	return &pluginManager{hostGraph: &hostGraphBinding{server: resource.NewHostGraphServer(admission, nil, nil), processes: make(map[string]hostGraphProcess)}}
+	return joined(&pluginManager{hostGraph: &hostGraphBinding{server: resource.NewHostGraphServer(admission, nil, nil), processes: make(map[string]hostGraphProcess)}})
 }
 
 func retired(t *testing.T, process *resource.HostGraphProcess) bool {
@@ -107,7 +107,7 @@ func TestHostGraphIsServedWithTheServerOptionsOfItsGeneration(t *testing.T) {
 	rows := make(chan resource.HostGraphEvent, 1)
 	admission := resource.NewGraphHistoryAdmission(nil, invocation.NewScope(invocation.KindHost), invocation.NewBoundary(nil), nil, nil, logging.NewNop())
 	server := resource.NewHostGraphServer(admission, nil, func(event resource.HostGraphEvent) { rows <- event })
-	pm := &pluginManager{hostGraph: &hostGraphBinding{server: server, processes: make(map[string]hostGraphProcess)}}
+	pm := joined(&pluginManager{hostGraph: &hostGraphBinding{server: server, processes: make(map[string]hostGraphProcess)}})
 	lifecycle := &hostGraphLifecycle{}
 	require.NoError(t, pm.bindHostGraph("p1", hostGraphBackend{lifecycle: lifecycle}))
 	require.Len(t, lifecycle.served, 1)
@@ -156,7 +156,7 @@ func TestHostGraphIsBoundToNoProcessThatDeclinesIt(t *testing.T) {
 }
 
 func TestHostGraphBindsNothingWhenTheHostDoesNotConfigureIt(t *testing.T) {
-	pm := &pluginManager{}
+	pm := joined(&pluginManager{})
 	lifecycle := &hostGraphLifecycle{}
 	require.NoError(t, pm.bindHostGraph("p1", hostGraphBackend{lifecycle: lifecycle}))
 	pm.retireHostGraph("p1")

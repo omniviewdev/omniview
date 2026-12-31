@@ -74,3 +74,22 @@ func TestAReloadGivesALinkOfDataNoCode(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"checks/more.yaml"}, info.Metadata.Checks.Packs)
 }
+
+// The manifest of a source that the workspace manages is published by the workspace's own lifecycle: a reload of the plugin takes none.
+func TestAReloadOfASourceThatTheWorkspaceManagesLeavesItsManifest(t *testing.T) {
+	pm := newTestManager(t)
+	pm.devServerMgr = &transactionDevServers{}
+	source := devSourceFixture(t, uiOnlyYaml)
+	_, err := pm.InstallDevPluginFromPath(source)
+	require.NoError(t, err)
+	before, err := pm.pluginsRoot.ReadFile(filepath.Join("flux", pluginMetaFile))
+	require.NoError(t, err)
+
+	pm.devServerMgr = &managedFixtureServers{}
+	editSource(t, source, "id: flux\nversion: 0.9.0\ncapabilities: [ui]\n")
+	require.NoError(t, pm.readLinkedManifestAnew("flux"))
+
+	after, err := pm.pluginsRoot.ReadFile(filepath.Join("flux", pluginMetaFile))
+	require.NoError(t, err)
+	assert.Equal(t, string(before), string(after))
+}

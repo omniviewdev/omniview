@@ -257,16 +257,16 @@ func diagnosticPrefix(value string, limit int) string {
 // installOpsLock serializes install/rebind/unlink/uninstall transactions, but
 // does not hold the load/reload mutex while the watcher's initial build calls
 // back into ReloadPlugin.
-func (pm *pluginManager) installOpsLock(id string) *sync.Mutex {
-	pm.pluginOpsMu.Lock()
-	defer pm.pluginOpsMu.Unlock()
-	if pm.installOpsLocks == nil {
-		pm.installOpsLocks = make(map[string]*sync.Mutex)
+func (l *pluginLocks) installOpsLock(id string) *sync.Mutex {
+	l.pluginOpsMu.Lock()
+	defer l.pluginOpsMu.Unlock()
+	if l.installOpsLocks == nil {
+		l.installOpsLocks = make(map[string]*sync.Mutex)
 	}
-	mu := pm.installOpsLocks[id]
+	mu := l.installOpsLocks[id]
 	if mu == nil {
 		mu = &sync.Mutex{}
-		pm.installOpsLocks[id] = mu
+		l.installOpsLocks[id] = mu
 	}
 	return mu
 }

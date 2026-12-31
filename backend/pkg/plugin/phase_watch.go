@@ -60,6 +60,6 @@ func callPhaseObserver(logger logging.Logger, changed func()) {
 //
 // What a plugin may borrow of the connections of another follows which plugins run, and what each declares ([pluginManager.BorrowedConnections]), so the MCP relay lists the tools of a borrowing plugin by it
 // and wants to know when it changes. The callback runs synchronously after the record and state machine locks are released.
-func (pm *pluginManager) OnPluginPhaseChange(changed func()) func() {
-	return pm.phases.subscribe(changed)
+func (pr *pluginRecords) OnPluginPhaseChange(changed func()) func() {
+	return pr.phases.subscribe(changed)
 }

@@ -5,10 +5,12 @@ package hostruntime
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 
 	"github.com/omniviewdev/omniview/internal/instance"
+	"github.com/omniviewdev/omniview/internal/releasechannel"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -17,6 +19,11 @@ import (
 // persistent datastore on Mac.
 func ConfigureNativeProfile(options *application.Options, profile instance.Profile) error {
 	if profile.Descriptor.Kind != "development" {
+		// Without a folder WebView2 takes one by the name of the executable, which is Omniview.exe in every channel. A feature channel is
+		// installed beside the stable app and gets its own; nightly is installed over it, and both keep the one they have.
+		if releasechannel.IsFeature(profile.Descriptor.Channel) {
+			options.Windows.WebviewUserDataPath = filepath.Join(profile.Descriptor.StateRoot, "webview")
+		}
 		return nil
 	}
 	options.Windows.WebviewUserDataPath = profile.WebviewRoot

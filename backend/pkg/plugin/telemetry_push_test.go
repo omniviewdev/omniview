@@ -60,7 +60,7 @@ func (b *lifecycleBackend) Dispense(name string) (interface{}, error) {
 
 func newTelemetryPushManager(t *testing.T) *pluginManager {
 	t.Helper()
-	return &pluginManager{logger: testLogger(t)}
+	return joined(&pluginManager{logger: testLogger(t)})
 }
 
 func requireLevel(t *testing.T, state *live.State, want privacy.Level) {

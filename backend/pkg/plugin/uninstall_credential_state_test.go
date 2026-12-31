@@ -112,18 +112,19 @@ func newCredentialFixtureOver(t *testing.T, svc *appstate.Service, dbPath string
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 
 	f := &credentialFixture{svc: svc, store: store, settings: nil, dbPath: dbPath, onList: nil}
-	pm := &pluginManager{
+	pm := joined(&pluginManager{
 		logger:              testLogger(t),
-		stateRoot:           svc.RootDir(),
-		pluginsRoot:         svc.Plugins(),
-		records:             make(map[string]*plugintypes.PluginRecord),
 		connlessControllers: make(map[capability.Capability]plugintypes.Controller),
 		connfullControllers: make(map[capability.Capability]plugintypes.LifecycleController),
 		managers:            make(map[string]plugintypes.PluginManager),
 		pidTracker:          NewPIDTracker(svc.RootDir()),
-		pluginOpsLocks:      make(map[string]*sync.Mutex),
 		emitter:             testNoopEmitter{},
-	}
+		pluginRecords: pluginRecords{
+			stateRoot:   svc.RootDir(),
+			pluginsRoot: svc.Plugins(),
+			records:     make(map[string]*plugintypes.PluginRecord),
+		},
+	})
 	pm.SetPluginStateReleaser(svc.ReleasePluginRoots)
 	f.settings = settings.NewController(pm.logger, store)
 	pm.connlessControllers[capability.Settings] = f.settings

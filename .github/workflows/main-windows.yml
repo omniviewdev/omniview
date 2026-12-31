@@ -98,10 +98,13 @@ jobs:
 
       - name: Build setup
         shell: bash
-        run: bash build/windows/installer/build-installer.sh bin/Omniview "0.0.0-main.${{ github.run_number }}" bin
+        run: |
+          bash build/windows/installer/build-installer.sh bin/Omniview "0.0.0-main.${{ github.run_number }}" bin stable
+          # For the smoke test alone: a feature channel's setup, to install beside the one above.
+          bash build/windows/installer/build-installer.sh bin/Omniview "0.0.0-main.${{ github.run_number }}" bin/beside feature-smoke
 
       - name: Smoke-test setup
-        run: ./build/windows/installer/smoke.ps1 -Setup "bin/Omniview_0.0.0-main.${{ github.run_number }}_windows_amd64_setup.exe" -ExpectedExe bin/Omniview
+        run: ./build/windows/installer/smoke.ps1 -Setup "bin/Omniview_0.0.0-main.${{ github.run_number }}_windows_amd64_setup.exe" -ExpectedExe bin/Omniview -Channel stable -BesideSetup "bin/beside/Omniview_0.0.0-main.${{ github.run_number }}_windows_amd64_setup.exe" -BesideChannel feature-smoke
 
       - name: Upload setup
         uses: actions/upload-artifact@v4

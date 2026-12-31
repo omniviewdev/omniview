@@ -54,12 +54,14 @@ func (b *healthDispenseBackend) Dispense(string) (interface{}, error) {
 func newTestHealthChecker(t *testing.T) (*HealthChecker, *pluginManager) {
 	t.Helper()
 	// Recovery can register after the state observer fires. Tie it to the test.
-	pm := &pluginManager{
+	pm := joined(&pluginManager{
 		logger:  testLogger(t),
-		records: make(map[string]*plugintypes.PluginRecord),
 		ctx:     t.Context(),
 		emitter: testNoopEmitter{},
-	}
+		pluginRecords: pluginRecords{
+			records: make(map[string]*plugintypes.PluginRecord),
+		},
+	})
 	hc := NewHealthChecker(testLogger(t), pm)
 	return hc, pm
 }
@@ -641,12 +643,14 @@ func TestCheckAll_UnhealthyPlugin_TriggersRecovery(t *testing.T) {
 }
 
 func TestHandleCrashWithBackoff_NilContext(t *testing.T) {
-	pm := &pluginManager{
+	pm := joined(&pluginManager{
 		logger:  testLogger(t),
-		records: make(map[string]*plugintypes.PluginRecord),
 		emitter: testNoopEmitter{},
 		// ctx intentionally nil
-	}
+		pluginRecords: pluginRecords{
+			records: make(map[string]*plugintypes.PluginRecord),
+		},
+	})
 	hc := NewHealthChecker(testLogger(t), pm)
 	pm.records["nil-ctx-plugin"] = &plugintypes.PluginRecord{ID: "nil-ctx-plugin", Phase: lifecycle.PhaseRunning}
 

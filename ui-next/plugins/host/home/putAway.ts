@@ -1,4 +1,5 @@
 import { addListener, tellAll } from '../../../listen';
+import { ownKey } from '../../../shell/ownKey';
 
 // What a person put away of what needs them: of each thing, which failure of it. One that fails again is another. It is kept where every window finds it, and the next one that loads.
 
@@ -8,7 +9,7 @@ export type Away = ReadonlyMap<string, string>;
 
 export const isAway = (away: Away, { of, as }: Mark): boolean => away.get(of) === as;
 
-const KEY = 'ov.home.away';
+const KEY = ownKey('ov.home.away');
 const NONE: Away = new Map();
 
 const listeners = new Set<() => void>();

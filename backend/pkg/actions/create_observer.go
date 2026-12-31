@@ -106,6 +106,8 @@ func (h *Hub) tick() {
 	if w.files == nil {
 		return
 	}
+	w.ticking.Lock()
+	defer w.ticking.Unlock()
 	followed := slices.DeleteFunc(w.files.Runs(""), func(f runs.File) bool { return !looksOn(f) })
 	slices.SortStableFunc(followed, func(a, b runs.File) int { return cmp.Compare(a.Began, b.Began) })
 	h.startLooks(followed)

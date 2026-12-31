@@ -35,9 +35,9 @@ func installCaptureSpans(t *testing.T) *tracetest.InMemoryExporter {
 
 func installRecordingLogger(pm *pluginManager) *logtest.RecordingSink {
 	sink := &logtest.RecordingSink{}
-	pm.logger = logging.New(logging.Config{
+	logTo(pm, logging.New(logging.Config{
 		Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelDebug),
-	})
+	}))
 	return sink
 }
 
