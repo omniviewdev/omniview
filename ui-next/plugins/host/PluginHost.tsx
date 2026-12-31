@@ -746,9 +746,9 @@ export type PluginHostProps = {
 };
 
 type Host = {
-  /** The lists over several connections. Absent: the window has none. */
   /** What the lists over several connections are of: saved with the window, whether it draws them or not. */
   readonly sets: Sets;
+  /** The lists over several connections. Absent: the window has none. */
   readonly together: TogetherHost | undefined;
   /** How often a connection was lost (`countLosses`). Absent: the window has no connection API. */
   readonly lost: ((plugin: string, key: string) => number) | undefined;
