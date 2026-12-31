@@ -8,7 +8,8 @@ import type {
 import { addListener, tellAll } from '../../../listen';
 import type { TabId, TabsStore } from '../../../shell/core/tabs';
 import type { createRows } from './rows';
-import { ends } from './coverage';
+import { REFRESH_LIMIT_MS } from '../../../page/useRefreshFeedback';
+import { ends, isComing, isSilent } from './coverage';
 import { createArrivals, type Arrived, type Presence } from './arrivals';
 
 /** What a list asks of the host: it is the window's own, and no plugin is given it. */
@@ -39,7 +40,8 @@ export type TogetherList = {
   readonly subscribe: (listener: () => void) => () => void;
   readonly change: (members: Members) => void;
   /** Reads all again and tries those that gave no rows, or reads one that has some. */
-  readonly refresh: (connection?: string) => Promise<void>;
+  /** `false`: the time was over before all had answered. */
+  readonly refresh: (connection?: string) => Promise<boolean>;
   /** Shows the rows that wait. */
   readonly release: () => void;
   readonly visible: (shown: boolean) => void;
@@ -222,7 +224,7 @@ export function openList(
     refresh: async (connection) => {
       if (client === undefined || ends(client.getSnapshot().state.phase)) {
         await start(wishOf(wanted));
-        return;
+        return true;
       }
 
       const wish = wishOf(wanted);
@@ -230,13 +232,13 @@ export function openList(
         try {
           await client.change(wish);
           found();
-          return;
+          return true;
         } catch {
           // It is not there: the list goes on with who was in it.
         }
       }
 
-      await client.refresh(connection);
+      return client.refresh(connection);
     },
     visible: (next) => {
       if (shown === next || closed) {
@@ -305,4 +307,47 @@ export function createLists(tabs: Pick<TabsStore, 'getSnapshot' | 'subscribe'>):
       return list;
     },
   };
+}
+
+/** How long after a refresh the list may take to say what came of it. */
+const LATE_MS = 1000;
+
+/** A person's Refresh of a list. It is over once nothing that it brings is on its way, and fails where a connection did not answer: the page says then that it did not finish. */
+export async function refreshAll(
+  list: Pick<TogetherList, 'getSnapshot' | 'subscribe' | 'refresh'>,
+) {
+  const partsNow = () => list.getSnapshot().union?.parts ?? [];
+  const isAnswered = await list.refresh();
+  if (isAnswered) {
+    await new Promise<void>((resolve) => {
+      let isLate = false;
+      const look = (): void => {
+        const parts = partsNow();
+        // One that was silent is tried again: that the list says a moment later.
+        if (isComing(parts) || (isSilent(parts) && !isLate)) {
+          return;
+        }
+
+        clearTimeout(late);
+        clearTimeout(limit);
+        stop();
+        resolve();
+      };
+      const late = setTimeout(() => {
+        isLate = true;
+        look();
+      }, LATE_MS);
+      // The page has given up by then.
+      const limit = setTimeout(() => {
+        stop();
+        resolve();
+      }, REFRESH_LIMIT_MS);
+      const stop = list.subscribe(look);
+      look();
+    });
+  }
+
+  if (!isAnswered || isSilent(partsNow())) {
+    throw new Error('a connection of the list did not answer');
+  }
 }

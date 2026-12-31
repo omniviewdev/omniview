@@ -70,7 +70,7 @@ function world(
           throw refusal;
         }
       },
-      refresh: async () => undefined,
+      refresh: async () => true,
       visible: async () => undefined,
       close: async () => {
         one.closed = true;

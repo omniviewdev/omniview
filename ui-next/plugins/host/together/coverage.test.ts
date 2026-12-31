@@ -5,7 +5,7 @@ import type {
   UnionMember,
   UnionPart,
 } from '../../../../packages/omniviewdev-runtime/src/viewdata/unionView';
-import { coverageOf, type CoverageInput } from './coverage';
+import { coverageOf, standingOf, type CoverageInput } from './coverage';
 
 const record = (key: string) => ({ key, addressKey: key }) as unknown as HostRecord;
 const part = (
@@ -130,6 +130,23 @@ describe('what a list over several connections says at its count', () => {
     expect(said(parts)[0]).not.toContain('5,005');
     expect(whole(parts).complete).toBe(false);
     expect(whole(parts).why.some(({ words }) => words.includes('gives no'))).toBe(false);
+  });
+
+  it('takes the word of the rows that are here before that of the list, which comes a moment later', () => {
+    const us = { ...part('us', 'ready', 3, { complete: false }), whole: true };
+    expect(said([part('eu', 'ready', 5), us])).toEqual([
+      '8 Items from 2 clusters',
+      undefined,
+      undefined,
+    ]);
+    expect(whole([part('eu', 'ready', 5), us]).complete).toBe(true);
+  });
+
+  it('counts rows that nobody dated as not confirmed, beside those that are', () => {
+    const dated = { ...part('eu', 'ready', 5), confirmedAt: 7000 };
+    expect(standingOf([dated]).confirmedAt).toBe(7000);
+    expect(standingOf([dated, part('us', 'ready', 5)]).confirmedAt).toBe(0);
+    expect(standingOf([part('us', 'ready', 5)]).confirmedAt).toBeUndefined();
   });
 
   it('names what one refused, and does not call the rest too many', () => {

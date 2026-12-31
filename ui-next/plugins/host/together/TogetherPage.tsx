@@ -30,7 +30,7 @@ import { useWindowWidth } from '../../../shell/frame/useRoom';
 import { NARROW, SAID, SAID_NARROW, togetherDefinition } from './definition';
 import { faceOfSet, holderOf, severalScope, type Gap, type TogetherHost } from './host';
 import { dimensionsOf } from './lane';
-import { openList, STILL_MS, type Members } from './list';
+import { openList, refreshAll, STILL_MS, type Members } from './list';
 import type { ListRecords } from './route';
 import { createRows, type RowOwner, type TogetherRow } from './rows';
 import type { Together } from './sets';
@@ -550,7 +550,7 @@ export default function TogetherPage(props: TogetherPageProps) {
       complete: all,
       refreshing: false,
       // The page says of its own Refresh whether it finished.
-      refresh: async () => list.refresh(),
+      refresh: async () => refreshAll(list),
       filtering: {
         contextKey,
         received:

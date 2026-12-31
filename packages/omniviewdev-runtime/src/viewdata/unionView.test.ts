@@ -867,7 +867,8 @@ describe('a connection whose rows were let go', () => {
     mocks.refresh.mockReturnValue(new Promise(() => {}));
     const refreshed = list.refresh();
     await vi.advanceTimersByTimeAsync(11_000);
-    await expect(refreshed).resolves.toBeUndefined();
+    // Whoever asked is told that the time was over.
+    await expect(refreshed).resolves.toBe(false);
   });
 });
 
@@ -897,4 +898,30 @@ it('says of each connection what it was refused, and when its source confirmed t
   expect(a).toMatchObject({ refused, confirmedAt: Date.parse('2026-12-16T02:00:00Z') });
   expect(b?.refused).toBeUndefined();
   expect(b?.confirmedAt).toBe(Date.parse('2026-12-16T01:00:00Z'));
+});
+
+it('says that all rows of a connection are here by the word that came with them', async () => {
+  // What the list says of it comes later: it is not `complete` by that so far.
+  stands(member('a', 'ready', { view: viewOf('a'), rows: 1 }));
+  await settled();
+  const end = (sequence: string, enumeration: string) => {
+    const said = ends('a', 'view-a', 1, sequence);
+    return {
+      ...said,
+      status: { ...said.status, coverage: { enumeration, fields: 'complete' } },
+    } as unknown as ViewDataEvent;
+  };
+  emit({
+    data: {
+      events: [
+        event('view-a', { kind: 'snapshot', records: [record('a', 'web')] }),
+        end('2', 'partial'),
+      ],
+    },
+  });
+  await settled();
+  expect(list.getSnapshot().parts[0]?.whole).toBe(false);
+  emit({ data: { events: [{ ...end('3', 'exhausted'), kind: 'status' }] } });
+  await settled();
+  expect(list.getSnapshot().parts[0]?.whole).toBe(true);
 });

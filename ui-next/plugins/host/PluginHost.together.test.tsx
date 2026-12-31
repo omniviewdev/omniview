@@ -117,7 +117,7 @@ function unionHost() {
     },
     getSnapshot: () => snapshot,
     change: vi.fn(async () => undefined),
-    refresh: vi.fn(async () => undefined),
+    refresh: vi.fn(async () => true),
     visible: vi.fn(async () => undefined),
     close: vi.fn(async () => undefined),
   };
@@ -524,6 +524,33 @@ describe('one list over several connections', () => {
       );
     });
   });
+
+  it.each(['the call ends without its answer', 'it is tried again meanwhile'])(
+    'says that a refresh did not finish where one connection stays silent: %s',
+    async (how) => {
+      const world = await mount();
+      await together(world);
+      world.confirm({ [EU]: Date.now() + 60_000 });
+      const late = how === 'the call ends without its answer';
+      world.say([EU, 'ready', 'a'], late ? [US, 'ready', 'b'] : [US, 'noAnswer']);
+      vi.mocked(world.client.refresh).mockResolvedValueOnce(!late);
+      await waitFor(() => {
+        expect(names().length).toBeGreaterThan(0);
+      });
+      await world.user.click(screen.getByRole('button', { name: /^Refresh/ }));
+      if (!late) {
+        world.say([EU, 'ready', 'a'], [US, 'reading']);
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 900)));
+        expect(screen.queryByText('Updated')).toBeNull();
+        expect(screen.getByText('Refreshing…')).toBeInTheDocument();
+        world.say([EU, 'ready', 'a'], [US, 'noAnswer']);
+      }
+
+      expect(await screen.findByText('Refresh did not finish')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+      expect(screen.queryByText('Updated')).toBeNull();
+    },
+  );
 
   it('says that a refresh did not finish which one connection did not answer', async () => {
     const world = await mount();

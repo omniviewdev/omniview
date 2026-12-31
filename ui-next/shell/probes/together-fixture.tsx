@@ -175,7 +175,7 @@ const client: UnionViewClient = {
   subscribe: (listener) => addListener(listeners, listener),
   getSnapshot: () => snapshot,
   change: async () => undefined,
-  refresh: async () => undefined,
+  refresh: async () => true,
   visible: async () => undefined,
   close: async () => undefined,
 };

@@ -179,6 +179,10 @@ const reading = ({ name, coming }: Of): Sorted => coming('reading', `Reading ${n
 const silent = ({ act, missing }: Of): Sorted =>
   missing('did not answer', 'error', act('read', 'Try again'));
 
+/** All rows of one are here. One that was refused a part says that itself. */
+const isWhole = ({ member, refused, whole }: UnionPart): boolean =>
+  !refused && (whole === true || member.complete === true);
+
 /** What each state of a connection says, and its button. No state may be left out. Nothing is said of one that is well. */
 const OF_MEMBER: Readonly<Record<UnionState, (of: Of) => Sorted>> = {
   waiting: reading,
@@ -279,7 +283,7 @@ const OF_MEMBER: Readonly<Record<UnionState, (of: Of) => Sorted>> = {
     }
 
     // The host leaves the word out where they are not all.
-    if (member.complete !== true) {
+    if (!isWhole(part)) {
       const words = `has more ${input.nouns.other} than the ${number(records.size)} here`;
       return {
         group: 'cut',
@@ -440,7 +444,7 @@ export function coverageOf(input: CoverageInput): Coverage {
   const first = [...(early?.values() ?? [])].reduce((sum, rows) => sum + rows, 0);
   const rows = here.reduce((sum, { records }) => sum + records.size, 0) + first;
   // One that stopped answering says that first, and its rows may be not all either.
-  const cut = here.some(({ member }) => member.complete !== true);
+  const cut = here.some((part) => !isWhole(part));
   const asked = parts.length - groups.none.length;
   // Those whose rows are in the count, early ones too. What is old, or on its way, says itself beside it; that one gives none is said at the count as well.
   const giving = here.length + (early?.size ?? 0);
@@ -524,15 +528,31 @@ export function coverageOf(input: CoverageInput): Coverage {
 /** Those that were asked and did not answer, or no longer do. The others that give no rows were not read, or said why. */
 const SILENT: ReadonlySet<UnionState> = new Set(['noAnswer', 'failed', 'stale']);
 
+/** One of them does not answer. */
+export const isSilent = (parts: readonly UnionPart[]): boolean =>
+  parts.some(({ member }) => SILENT.has(member.state));
+
+/** Rows of one of them are on their way. One that is being connected is not waited for: that can take a person. */
+export const isComing = (parts: readonly UnionPart[]): boolean =>
+  parts.some(
+    ({ member: { state }, arrived }) =>
+      state === 'waiting' || state === 'reading' || (state === 'ready' && !arrived),
+  );
+
 /** When the rows of a list were confirmed as a whole: as long ago as those of the connection that was confirmed first, and never while one of them does not answer. What each was refused is said at the count. */
 export function standingOf(parts: readonly UnionPart[]): ListStanding {
-  if (parts.some(({ member }) => SILENT.has(member.state))) {
+  if (isSilent(parts)) {
     return { refused: [], confirmedAt: 0 };
   }
 
-  const [first] = parts
-    .filter(({ arrived, confirmedAt }) => arrived && confirmedAt !== undefined)
-    .toSorted((a, b) => (a.confirmedAt ?? 0) - (b.confirmedAt ?? 0));
+  const shown = parts.filter(({ arrived }) => arrived);
+  const dated = shown.filter(({ confirmedAt }) => confirmedAt !== undefined);
+  if (dated.length > 0 && dated.length < shown.length) {
+    // Nothing says when the rest was so.
+    return { refused: [], confirmedAt: 0 };
+  }
+
+  const [first] = dated.toSorted((a, b) => (a.confirmedAt ?? 0) - (b.confirmedAt ?? 0));
   return first === undefined
     ? { refused: [] }
     : { refused: [], confirmedAt: first.confirmedAt, readOnce: first.readOnce };

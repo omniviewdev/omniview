@@ -92,6 +92,8 @@ export interface UnionPart {
   readonly first?: ReadonlyMap<string, HostRecord> | undefined;
   /** The values of the scope that its source refused, whose rows are missing: whoever draws the rows says so. */
   readonly refused?: HostSourceStatus['refused'];
+  /** Its rows are all that there are, by the word that came with them: what the list says of it (`member.complete`) comes a moment later. */
+  readonly whole?: boolean | undefined;
   /** When its source last confirmed the rows that are here, in milliseconds. */
   readonly confirmedAt?: number | undefined;
   /** It is read once and not followed, and a read serves those who ask soon after. */
@@ -111,8 +113,8 @@ export interface UnionViewClient {
   getSnapshot(): UnionSnapshot;
   /** Other connections in the same list. With the same ones it tries those again that gave no rows, and does not wait for them. */
   change(set: Pick<UnionBinding, 'connections' | 'folder'>): Promise<void>;
-  /** Reads every connection again, or one that has a view. It ends after 10 s at the latest, and fails only when the list refuses, or the one connection that was asked for and has rows. */
-  refresh(connection?: string): Promise<void>;
+  /** Reads every connection again, or one that has a view. It ends after 10 s at the latest, and fails only when the list refuses, or the one connection that was asked for and has rows. `false`: the time was over before all had answered. */
+  refresh(connection?: string): Promise<boolean>;
   visible(shown: boolean): Promise<void>;
   close(): Promise<void>;
 }
@@ -292,19 +294,21 @@ export async function openUnionView(
       if (one && (arrived || (rows !== undefined && isRefused(rows)))) one.first = undefined;
       const first = member.state === 'ready' ? one?.first : undefined;
       const arriving = first?.size ?? 0;
-      const refused = arrived ? rows.status?.refused : undefined;
       const confirmedAt =
         arrived && rows.state.asOf !== undefined ? Date.parse(rows.state.asOf) : undefined;
       const readOnce = one?.client?.mode === 'snapshot' || undefined;
       const last = before.get(member.connection);
+      const whole = arrived && rows.status?.coverage?.enumeration === 'exhausted';
+      const refused = arrived ? rows.status?.refused : undefined;
       return last?.member === member &&
         last.records === records &&
         last.arrived === arrived &&
         last.arriving === arriving &&
         last.refused === refused &&
+        last.whole === whole &&
         last.confirmedAt === confirmedAt
         ? last
-        : { member, records, arrived, arriving, first, refused, confirmedAt, readOnce };
+        : { member, records, arrived, arriving, first, refused, whole, confirmedAt, readOnce };
     });
     const same =
       parts.length === snapshot.parts.length &&
@@ -391,13 +395,16 @@ export async function openUnionView(
     refresh: async (connection) => {
       if (connection !== undefined) {
         const one = held.get(connection);
-        if (one?.failed) await again(one);
-        else if (one?.client) await inTime(one.client.refresh());
-        return;
+        if (one?.failed) {
+          await again(one);
+          return one.came === undefined;
+        }
+        return one?.client ? inTime(one.client.refresh()) : true;
       }
       const failed = [...held.values()].filter((one) => one.failed);
       const [whole] = await Promise.allSettled([inTime(list.refresh()), ...failed.map(again)]);
       if (whole.status === 'rejected') throw whole.reason;
+      return whole.value && failed.every(({ came }) => came === undefined);
     },
     visible: (shown) => list.visible(shown),
     close() {
