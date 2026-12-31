@@ -41,8 +41,7 @@ const HELPERS = () => {
     };
   };
   reader.input = () => document.activeElement?.classList.contains('xterm-helper-textarea') === true;
-  // Without the emulator's own rows, which it can be drawing again while the view opens.
-  reader.total = () => document.querySelectorAll('*:not(.xterm-rows *)').length;
+  reader.total = () => document.querySelectorAll('*').length;
 };
 
 export const ACCESSIBLE_PARTS = { accessible: ['accessible-view'] };
@@ -216,6 +215,8 @@ export function createAccessibleSections({ check, note, report, runAxe }) {
 
       // ---- open, by the keyboard only: the chord is the terminal's own key, so the shell is sent nothing.
       const written = host.log.writes.length;
+      // The page over the panel is loaded on its own and can come this late: it is no cost of the view.
+      await page.waitForSelector('[data-ov-part="view-frame"]', { state: 'attached' });
       const nodesBefore = await page.evaluate(() => window.__reader.total());
       await page.keyboard.press('Alt+F2');
       const opened = await until(async () => (await view(page)) !== null);
