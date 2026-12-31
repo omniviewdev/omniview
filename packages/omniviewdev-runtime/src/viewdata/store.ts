@@ -36,6 +36,7 @@ import {
   refusedState,
   type DataState,
 } from './state';
+import { standIn } from './listStanding';
 import { backoff, lostOpens, mayPass, retryWait } from './retry';
 import {
   openingTraces,
@@ -661,6 +662,7 @@ async function startView(
   let awaitingGeneration = true;
   let closed = false;
   let closing: Promise<void> | undefined;
+  let leaveStanding: (() => void) | undefined;
   let failed = false;
   let revision = 0;
   let frame: number | undefined;
@@ -1524,6 +1526,7 @@ async function startView(
       wakeRetry?.();
       pending = undefined;
       openViews.delete(client);
+      leaveStanding?.();
       const stopped = stopView();
       if (frame !== undefined && typeof cancelAnimationFrame === 'function')
         cancelAnimationFrame(frame);
@@ -1535,6 +1538,15 @@ async function startView(
     },
   };
   openViews.add(client);
+  // A page of one object is no list, and says nothing of one.
+  if (given || (JSON.parse(asked.binding) as { source?: string }).source !== 'object')
+    leaveStanding = standIn(
+      pluginID,
+      opened.target?.route?.connection ?? '',
+      resourceType,
+      client,
+      opened.target?.scope ?? undefined,
+    );
   try {
     await initial.call('Sync', () => ViewData.Sync(opened.viewId));
   } catch (error) {

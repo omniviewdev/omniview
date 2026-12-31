@@ -2255,8 +2255,28 @@ describe('a stale reply: the last rows stay on screen', () => {
       expect(screen.getByRole('button', { name: 'Refresh Items' })).not.toHaveAttribute(
         'aria-disabled',
       );
-      expect(screen.queryByRole('article', { name: /Refresh Items/ })).toBeNull();
+      // The rows are still on their way, and the slot says so for as long as a refresh may take.
+      expect(screen.getAllByText('Refreshing…')[0]).toBeVisible();
+      await act(async () => vi.advanceTimersByTimeAsync(5000));
+      expect(screen.getAllByText('Refreshing…')[0]).toBeVisible();
       expect(screen.queryByText('Updated')).toBeNull();
+      expect(names()).toHaveLength(5);
+      await act(async () => vi.advanceTimersByTimeAsync(REFRESH_LIMIT_MS));
+      expect(screen.getByRole('article', { name: 'Error: Refresh Items' })).toBeVisible();
+    });
+
+    it('says that it did not finish where the rows are as old as before, and nothing reads them', async () => {
+      render(
+        page({
+          ...stale(),
+          state: { kind: 'failed', message: 'no answer' },
+          refresh: async () => undefined,
+        }),
+      );
+      press('Refresh Items');
+      await act(async () => vi.advanceTimersByTimeAsync(FELT_MS));
+      await act(async () => vi.advanceTimersByTimeAsync(1000));
+      expect(screen.getByRole('article', { name: 'Error: Refresh Items' })).toBeVisible();
       expect(names()).toHaveLength(5);
     });
 

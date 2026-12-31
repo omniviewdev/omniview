@@ -313,8 +313,15 @@ func (m *mockProvider) Enumerate(ctx context.Context, request resource.Enumerate
 	if m.EnumerateFunc != nil {
 		return m.EnumerateFunc(ctx, request)
 	}
-	var zero resource.SourcePage
-	return zero, nil
+	return emptySourcePage(), nil
+}
+
+// emptySourcePage is the answer of a source that may be listed and holds nothing.
+func emptySourcePage() resource.SourcePage {
+	return resource.SourcePage{
+		Records: []resource.Record{}, NextCursor: nil, Count: resource.Count{Kind: "exact", Value: new("0")},
+		Coverage: resource.Coverage{Kind: "complete", Paths: []string{}}, Consistency: resource.ConsistencyPointInTime, SourceRevision: new("1"),
+	}
 }
 
 func (m *mockProvider) NativeQuery(ctx context.Context, request resource.NativeQueryRequest) (resource.SourcePage, error) {

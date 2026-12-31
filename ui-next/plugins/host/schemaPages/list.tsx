@@ -373,7 +373,7 @@ function useSchemaRows(spec: ListSpec, context: ContextV1): ListPageViewV1<HostR
   }
 
   const source = useMemo<ListSource<HostRecord>>(() => {
-    // A refresh that failed is told by the state; the promise of the page's Refresh never rejects.
+    // A Retry has nobody to tell; the page's Refresh is told by the promise when the host could not make it, which is in no state of the binding.
     const again = async (): Promise<void> => refresh().catch(() => undefined);
     const listed = listSourceStateOf(state, () => {
       again().catch(() => undefined);
@@ -391,7 +391,7 @@ function useSchemaRows(spec: ListSpec, context: ContextV1): ListPageViewV1<HostR
       rows,
       complete: state.phase === 'ready' && state.coverage === 'complete',
       refreshing: reading,
-      refresh: again,
+      refresh,
     };
   }, [data, state, refresh, last, narrowed]);
   const typeTarget = useMemo<TypeActionTarget>(

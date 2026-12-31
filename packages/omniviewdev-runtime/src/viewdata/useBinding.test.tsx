@@ -70,6 +70,7 @@ import type {
   ResourcesBinding,
 } from './binding';
 import { VIEW_LINGER_MS } from './limits';
+import { RefusedToldContext } from './listStanding';
 import { registryFor } from './registry';
 import { busyWait } from './retry';
 import type { DataState } from './state';
@@ -722,6 +723,61 @@ describe('what the host is asked', () => {
     expect(Object.keys(asked).sort()).toEqual(['binding', 'projection']);
   });
 
+  it('gives the rows of a list that was refused a part only to a page that says what is missing: any other is told that it was refused', async () => {
+    const part: DataState = { ...live, coverage: 'partial' };
+    const refused = { dimension: 'namespace', values: ['team-b'] };
+    let told: string | undefined;
+    const around = ({ children }: { children: React.ReactNode }) =>
+      React.createElement(
+        RefusedToldContext.Provider,
+        { value: told },
+        React.createElement(wrapper, null, children),
+      );
+    const view = renderHook(() => useBinding(binding), { wrapper: around });
+    await waitFor(() => {
+      expect(mocks.sync).toHaveBeenCalledTimes(1);
+    });
+    await tell(
+      { viewGeneration: 'one', sequence: '1', kind: 'snapshot', records: [row('a')] },
+      {
+        viewGeneration: 'one',
+        sequence: '2',
+        kind: 'snapshotEnd',
+        status: { ...following, refused },
+        state: part,
+      },
+    );
+    for (const type of [undefined, 'others']) {
+      told = type;
+      view.rerender();
+      expect(view.result.current.data).toEqual([]);
+      expect(view.result.current.state).toMatchObject({
+        phase: 'denied',
+        error: { code: 'FORBIDDEN' },
+      });
+    }
+
+    const { state } = view.result.current;
+    view.rerender();
+    expect(view.result.current.state).toBe(state);
+    told = 'items';
+    view.rerender();
+    expect(view.result.current.data.map((record) => record.key)).toEqual(['a']);
+    expect(view.result.current.state).toEqual(part);
+
+    // The right is back.
+    told = undefined;
+    view.rerender();
+    await tell({
+      viewGeneration: 'one',
+      sequence: '3',
+      kind: 'status',
+      status: following,
+      state: live,
+    });
+    expect(view.result.current.data.map((record) => record.key)).toEqual(['a']);
+    expect(view.result.current.state).toEqual(live);
+  });
   it('gives the rows of a source that is still read as some of the rows, and all of them when its snapshot ends', async () => {
     const some: DataState = {
       phase: 'loading',

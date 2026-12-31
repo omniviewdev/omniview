@@ -127,6 +127,10 @@ func (s *sourceSession) count(q countsQuestion) (viewdata.TypeCount, sessionHold
 	case !s.hasSnapshot:
 		return uncounted(typ, viewdata.CountLoading), holdsNoneYet
 	}
+	refused := s.refusedValuesLocked(q.target.Scope)
+	if constraint := scopeConstraintOf(q.target.Scope, s.divided); len(refused) > 0 && constraint != nil && constraint.Values != nil && len(refused) == len(*constraint.Values) {
+		return uncounted(typ, viewdata.CountNoAccess), holdsLive
+	}
 	n := int64(len(s.members))
 	if !scopeSame(s.target.Scope, q.target.Scope) {
 		n = 0
@@ -136,7 +140,7 @@ func (s *sourceSession) count(q countsQuestion) (viewdata.TypeCount, sessionHold
 			}
 		}
 	}
-	whole := s.provenance != nil && s.provenance.coverage.Enumeration == resourcev2.EnumerationExhausted
+	whole := s.provenance != nil && s.provenance.coverage.Enumeration == resourcev2.EnumerationExhausted || s.narrowed && len(refused) == 0
 	row := viewdata.TypeCount{Type: typ, Count: &n, Approximate: !whole, Reason: ""}
 	if s.status.State == sourceStateFollowing {
 		return row, holdsLive

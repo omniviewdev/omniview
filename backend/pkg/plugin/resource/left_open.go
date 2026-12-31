@@ -122,7 +122,7 @@ func (s *sourceSession) sightLocked(watch leftopen.Watch, only map[string]*sourc
 	}
 	// Only a whole listing that began after the run says that there is no such object.
 	if only != nil || !seen.Newer || s.object != nil || s.provenance == nil ||
-		s.provenance.coverage.Enumeration != resourcev2.EnumerationExhausted || !scopeHolds(s.target.Scope, watch.Address.Scope) {
+		!s.toldWholeLocked(watch.Address.Scope) || !scopeHolds(s.target.Scope, watch.Address.Scope) {
 		return none, false
 	}
 	seen.Absent = true

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
 import { ListPage } from './ListPage';
 import { ConnectedContext, SignInContext } from './signIn';
+import { StandingContext } from './standing';
 import { FELT_MS, REFRESH_LIMIT_MS } from './useRefreshFeedback';
 import { SEARCH_DELAY_MS } from './useSearchDraft';
 
@@ -114,6 +115,102 @@ describe('ListPage: the composition', () => {
     expect(screen.getByRole('region', { name: 'Items' })).toBeInTheDocument();
     expect(rowNames()).toEqual(['alpha-one', 'alpha-two', 'beta-one', 'beta-two', 'gamma']);
     expect(footer(container)).toBe('5 Items');
+  });
+
+  it('says what of the list was refused, over the rows of the rest', () => {
+    render(
+      <StandingContext.Provider
+        value={{ refused: [{ dimension: 'zone', values: ['north', 'east'], more: 2 }] }}
+      >
+        {page()}
+      </StandingContext.Provider>,
+    );
+    expect(screen.getByText('You may not list Items in east, north and 2 more.')).toBeTruthy();
+    expect(rowNames()).toHaveLength(ITEMS.length);
+  });
+
+  it('says "Updated" only when the source confirmed the rows for the refresh', async () => {
+    vi.useFakeTimers();
+    try {
+      const drawn = (confirmedAt: number) => (
+        <StandingContext.Provider value={{ refused: [], confirmedAt }}>
+          {page()}
+        </StandingContext.Provider>
+      );
+      const old = Date.now() - 60_000;
+      const { rerender } = render(drawn(old));
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh Items' }));
+      await act(async () => vi.advanceTimersByTimeAsync(FELT_MS));
+      expect(screen.queryByText('Updated')).toBeNull();
+      expect(screen.queryByText('Items refreshed')).toBeNull();
+      expect(screen.queryByText('Refresh did not finish')).toBeNull();
+      // The answer may come a moment after the call.
+      rerender(drawn(Date.now()));
+      expect(screen.getByText('Updated')).toBeTruthy();
+
+      // Long after a press that brought nothing, somebody else's refresh is not its answer.
+      cleanup();
+      const later = render(drawn(old));
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh Items' }));
+      await act(async () => vi.advanceTimersByTimeAsync(FELT_MS));
+      await act(async () => vi.advanceTimersByTimeAsync(5000));
+      later.rerender(drawn(Date.now()));
+      expect(screen.queryByText('Updated')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['ends well', {}, 'Updated'],
+    ['fails', { state: { kind: 'failed', message: 'no' } }, null],
+  ] as const)(
+    'says "Updated" after the rows were read again, when that %s',
+    async (_, end, said) => {
+      vi.useFakeTimers();
+      try {
+        const { rerender } = render(page());
+        fireEvent.click(screen.getByRole('button', { name: 'Refresh Items' }));
+        rerender(page({ refreshing: true }));
+        await act(async () => vi.advanceTimersByTimeAsync(FELT_MS));
+        await act(async () => vi.advanceTimersByTimeAsync(3000));
+        expect(screen.queryByText('Updated')).toBeNull();
+        rerender(page(end));
+        expect(screen.queryByText('Updated')?.textContent ?? null).toBe(said);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('gives a refresh thirty seconds in all, also where the rows are read after the call, and goes on with it when its tab is shown again', async () => {
+    vi.useFakeTimers();
+    try {
+      const call = Promise.withResolvers<void>();
+      const shown = (mode: 'visible' | 'hidden') => (
+        <Activity mode={mode}>
+          {page({ refreshing: true, refresh: async () => call.promise })}
+        </Activity>
+      );
+      const { rerender } = render(shown('visible'));
+      // The button waits for a list that is read, so the press comes before.
+      rerender(<Activity mode="visible">{page({ refresh: async () => call.promise })}</Activity>);
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh Items' }));
+      rerender(shown('visible'));
+      await act(async () => vi.advanceTimersByTimeAsync(20_000));
+      await act(async () => {
+        call.resolve();
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      expect(screen.getAllByText('Refreshing…').length).toBeGreaterThan(0);
+      rerender(shown('hidden'));
+      rerender(shown('visible'));
+      expect(screen.getAllByText('Refreshing…').length).toBeGreaterThan(0);
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(screen.getByText('Refresh did not finish')).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('tells a page which row was clicked, for a page that shows it beside the list, and draws nothing of its own for it', () => {

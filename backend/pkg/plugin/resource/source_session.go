@@ -78,7 +78,17 @@ type sourceSession struct {
 	confirmed atomic.Int64
 	// readAt is when the session last began to read its source again (refreshLocked), for the reads that a reader asks for: a re-read that began a short while ago serves a reader that
 	// asks now. The session's lock guards it.
-	readAt             time.Time
+	readAt time.Time
+	// asking is held while the source is asked for a reader, asks counts the questions, answer is that to the last one, askFailed why it could not be put, and undated says that the answer before the read under way named no revision of the source (source_ask.go). refusals
+	// are the values of the dimension divided that were refused: they are not read. narrowed says that the source told all of the others. The session's lock guards all after asks.
+	asking             authorityMutex
+	asks               atomic.Uint64
+	askFailed          error
+	answer             sourceAnswer
+	undated            bool
+	divided            string
+	refusals           sourceRefusals
+	narrowed           bool
 	target             resourcev2.ReadTarget
 	mode               string
 	opener             resourcev2.SourceStreamOpener
@@ -383,7 +393,7 @@ func (s *sourceSession) openAttemptLocked(refresh *sourceSearchRefresh) {
 
 func (s *sourceSession) sourceOpenRequest(binding sourceBinding, sessionID, generation string) resourcev2.SourceOpenRequest {
 	return resourcev2.SourceOpenRequest{
-		SessionID: sessionID, Generation: generation, Target: s.target, Mode: s.mode,
+		SessionID: sessionID, Generation: generation, Target: s.readTargetLocked(), Mode: s.mode,
 		Acquisition: resourcev2.SourceAcquisition{Kind: resourcev2.SourceAcquisitionEnumerate, Language: "", Query: nil},
 		Limits:      resourcev2.SourceLimits{MaxFrameBytes: defaultSourceMaxFrameBytes, MaxBatchItems: defaultSourceMaxBatchItems},
 		Binding:     resourcev2.RepresentationBinding{Representation: binding.Representation},
@@ -771,12 +781,18 @@ func (s *sourceSession) receiveError(generation string, err error) {
 	code := resourcev2.ErrorCode(err)
 	if code == "RESET_REQUIRED" {
 		if denial := sourceTransportDenial(err); denial != nil {
+			if s.divideRefusalLocked(generation, denial) {
+				return
+			}
 			s.statusLocked(sourceStateFailed, denial)
 			return
 		}
 	}
 	if !s.searchResnapshot && (code == "RESET_REQUIRED" || errors.Is(err, io.EOF) || s.autoReopening && sourceTransientError(code)) {
 		s.resetLocked("Source continuity lost.")
+		return
+	}
+	if s.divideRefusalLocked(generation, err) {
 		return
 	}
 	s.statusLocked("failed", err)
@@ -916,12 +932,27 @@ func (s *sourceSession) refresh(ctx context.Context) error {
 	return s.refreshBoundLocked(ctx)
 }
 
-// restartFailed reads the source again for a reader that joined the session after it failed: the readers it already has wait for somebody to ask, and this one just did.
+// restartFailed reads the source again for a reader that joined the session after it failed, and asks again for the part of it that was refused: the readers it already has wait for somebody to
+// ask, and this one just did.
 func (s *sourceSession) restartFailed(ctx context.Context) error {
 	s.mu.Lock()
-	failed := s.status.State == sourceStateFailed
+	reading := s.ctx
+	failed, denied, divided := s.status.State == sourceStateFailed, isDenialCode(s.readFailureCode), len(s.refusals) > 0
 	s.mu.Unlock()
-	if !failed || !s.lockAdmitted(true, false) {
+	if !failed {
+		if divided {
+			// It has the rows of the others at once. An answer that fails changes nothing for it.
+			go func() { _, _ = s.askForReader(reading, nil) }()
+		}
+		return ctx.Err()
+	}
+	if denied {
+		// The plugin may serve what was refused from a watch that somebody else holds. With no answer the refusal stands, and the reader is told of it.
+		if settled, err := s.askForReader(ctx, nil); settled || err != nil {
+			return ctx.Err()
+		}
+	}
+	if !s.lockAdmitted(true, false) {
 		return ctx.Err()
 	}
 	defer s.unlockAdmitted()
@@ -1019,6 +1050,7 @@ func (s *sourceSession) rebindLocked(target resourcev2.ReadTarget, opener resour
 		s.stream.Close()
 		s.stream = nil
 	}
+	s.forgetRefusalsLocked()
 	changed := target.Provider != s.target.Provider || target.Authority != s.target.Authority || target.Route != s.target.Route
 	s.target = target
 	s.opener = opener
@@ -1200,7 +1232,7 @@ func (s *sourceSession) commitSnapshotLocked(frame sourceFrameContext, end *reso
 	identity := sourceProvenanceIdentity{
 		bindingKey: s.key, pluginGeneration: s.pluginGeneration.generationID, sessionID: s.sessionID, generation: s.generation,
 	}
-	provenance, err := reserveSourceProvenance(&s.memberLedger, identity, end.Coverage)
+	provenance, err := reserveSourceProvenance(&s.memberLedger, identity, s.coverageOfLocked(end.Coverage))
 	if err != nil {
 		return err
 	}
@@ -1235,7 +1267,7 @@ func (s *sourceSession) commitSnapshotLocked(frame sourceFrameContext, end *reso
 	c.pluginsMu.RUnlock()
 	s.visualSnapshotLocked(replaced, exhausted)
 	var removed []resourcev2.ResourceReference
-	if exhausted {
+	if exhausted { // The rows of a refused value were let go before, and are not in held.
 		removed = s.removedByListing(held)
 	}
 	s.tellLeftOpenLocked(nil, removed)
@@ -1332,7 +1364,10 @@ func (s *sourceSession) replaceSnapshotLocked(exhausted bool, provenance *source
 	s.hasSnapshot = true
 	s.quiet = false
 	s.warm.Store(true)
-	s.confirmed.Store(s.coordinator.now().UnixNano())
+	if !s.undated || s.confirmed.Load() == 0 {
+		s.confirmed.Store(s.coordinator.now().UnixNano())
+	}
+	s.undated = false
 	s.autoReopening = false
 }
 
@@ -1681,11 +1716,13 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		defer s.transientLedger.release(preparedBytes)
 		var upserts []sourceMember
 		var removes []resourcev2.ResourceReference
-		provenance := s.provenance
-		if coverage := frame.Changes.Coverage; coverage != nil && !provenance.matches(*coverage) {
-			provenance, err = reserveSourceProvenance(&s.memberLedger, provenance.sourceProvenanceIdentity, *coverage)
-			if err != nil {
-				return true, err
+		provenance, narrowed := s.provenance, s.narrowed
+		if claimed := frame.Changes.Coverage; claimed != nil {
+			if coverage := s.coverageOfLocked(*claimed); !provenance.matches(coverage) {
+				provenance, err = reserveSourceProvenance(&s.memberLedger, provenance.sourceProvenanceIdentity, coverage)
+				if err != nil {
+					return true, err
+				}
 			}
 		}
 		previous := s.provenance
@@ -1785,7 +1822,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		if s.object == nil || len(touched) != 0 || provenance != previous {
 			s.deliverChangesLocked(upserts, removes)
 		}
-		if provenance != previous {
+		if provenance != previous || narrowed != s.narrowed {
 			// The changes tell a reader the rows, and only a status tells the coverage. A source that no longer knows it may have lost its server.
 			for _, v := range s.views {
 				v.statusLocked()
@@ -1809,8 +1846,8 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 	case frame.Failed != nil:
 		if s.autoReopening && sourceTransientError(frame.Failed.Code) {
 			s.resetLocked("Source continuity lost.")
-		} else {
-			s.statusLocked("failed", resourcev2.NewError(frame.Failed.Code, "Source session failed."))
+		} else if failure := resourcev2.NewError(frame.Failed.Code, "Source session failed."); !s.divideRefusalLocked(s.generation, failure) {
+			s.statusLocked("failed", failure)
 		}
 		return true, nil
 	}

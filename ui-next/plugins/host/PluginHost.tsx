@@ -13,6 +13,8 @@ import {
   provideResourceOpener,
   SaveFileDialog,
   useGraphBinding,
+  RefusedToldContext,
+  useListStanding,
   WriteFileContent,
 } from '@omniviewdev/runtime/api';
 import { addressKey, type ResourceReference, connectionIdentity } from '@omniviewdev/runtime/ui/v2';
@@ -49,6 +51,7 @@ import {
   type PageMemory,
 } from '../../page';
 import { SignInContext } from '../../page/signIn';
+import { StandingContext } from '../../page/standing';
 import { checkListFilterMemory, clearListFilterMemory } from '../../page/listFilters';
 import {
   ColumnLayoutsContext,
@@ -2627,15 +2630,21 @@ function ListContribution(
   }
 
   return (
-    <ListData
-      key={`${page.kind}:${props.entry.generation ?? ''}:${page.resourceType ?? ''}`}
-      {...props}
-      list={page}
-    />
+    <RefusedToldContext.Provider value={typeOf(page)}>
+      <ListData
+        key={`${page.kind}:${props.entry.generation ?? ''}:${page.resourceType ?? ''}`}
+        {...props}
+        list={page}
+      />
+    </RefusedToldContext.Provider>
   );
 }
 
 type ListDataProps<TRow> = ListProps & { readonly list: ListPageV1<TRow> | FilterListPageV1<TRow> };
+
+/** The type that a list page lists, as its plugin's catalog names it. */
+const typeOf = ({ resourceType }: { readonly resourceType?: string | undefined }) =>
+  resourceType?.slice(resourceType.indexOf('/') + 1);
 
 /** The plugin's one list hook and frame publication. List commands and outlets are read below the authority gate. */
 function ListData<TRow>({
@@ -2692,6 +2701,7 @@ function ListData<TRow>({
   );
   const view = page.usePage(context);
   const { frame } = view;
+  const standing = useListStanding(entry.id, readIn, typeOf(page), chosen);
   const source = view.source;
   // Where the person's choices of columns for this list are kept: its owner's store, under the scope of the type it lists (else the page's own id). The window's store was started with the window (`PluginHostScreen`), so it is reading, or has read, by now.
   const layouts = useContext(ColumnLayoutsContext);
@@ -3087,18 +3097,39 @@ function ListData<TRow>({
     }
 
     return (
+      <StandingContext.Provider value={standing}>
+        <ListPage
+          kind="filter-list"
+          definition={page.definition}
+          source={source}
+          memory={memory}
+          ownerKey={ownerKey}
+          selectionHint={selectionHint}
+          asked={
+            'params' in route && typeof route.params.filter === 'string'
+              ? route.params.filter
+              : undefined
+          }
+          selection={selectionOptions}
+          withMenus={withMenus}
+          onRowFocus={actionPage.onRowFocus}
+          onSelected={onSelected}
+          linked={contributed.columns}
+          columnLayout={columnLayout}
+          summary={view.summary}
+          onDrawnRows={drawn.report}
+        />
+      </StandingContext.Provider>
+    );
+  }
+
+  return (
+    <StandingContext.Provider value={standing}>
       <ListPage
-        kind="filter-list"
         definition={page.definition}
         source={source}
         memory={memory}
-        ownerKey={ownerKey}
         selectionHint={selectionHint}
-        asked={
-          'params' in route && typeof route.params.filter === 'string'
-            ? route.params.filter
-            : undefined
-        }
         selection={selectionOptions}
         withMenus={withMenus}
         onRowFocus={actionPage.onRowFocus}
@@ -3108,24 +3139,7 @@ function ListData<TRow>({
         summary={view.summary}
         onDrawnRows={drawn.report}
       />
-    );
-  }
-
-  return (
-    <ListPage
-      definition={page.definition}
-      source={source}
-      memory={memory}
-      selectionHint={selectionHint}
-      selection={selectionOptions}
-      withMenus={withMenus}
-      onRowFocus={actionPage.onRowFocus}
-      onSelected={onSelected}
-      linked={contributed.columns}
-      columnLayout={columnLayout}
-      summary={view.summary}
-      onDrawnRows={drawn.report}
-    />
+    </StandingContext.Provider>
   );
 }
 

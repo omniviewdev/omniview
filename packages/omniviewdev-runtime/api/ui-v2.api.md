@@ -2201,6 +2201,11 @@ export interface HostSourceStatus {
     };
     // (undocumented)
     mode: SourceMode;
+    refused?: {
+        readonly dimension: string;
+        readonly values: readonly string[] | null;
+        readonly more?: number;
+    } | null;
     // (undocumented)
     state: SourceSessionState;
 }
