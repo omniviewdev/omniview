@@ -94,6 +94,15 @@ describe('the places of the window', () => {
     expect(places.getSnapshot().chosen?.name).toBe('stack');
   });
 
+  it('are named as their tabs were saved until the window knows the app', () => {
+    const { tabs, places } = world();
+    vi.spyOn(tabs, 'areaOf').mockReturnValue(appArea('stack'));
+    const id = doneId(tabs.open(dest('stack', 'settings'), { how: 'new' }));
+    const said = tabs.getSnapshot().tabs[id].face.pluginName;
+    expect(said).not.toBe('stack');
+    expect(places.getSnapshot().chosen?.name).toBe(said);
+  });
+
   it('say that the connection on screen is production, and follow no other card', () => {
     const { tabs, places, followed, production } = world();
     tabs.open(widgets('a'), { how: 'new' });

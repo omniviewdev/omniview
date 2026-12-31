@@ -113,9 +113,15 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
     }
 
     const entry = entries.find((one) => one.id === plugin);
-    return entry === undefined
-      ? { name: plugin, icon: 'package' }
-      : { name: entry.name, icon: fallbackGlyphOf(entry), brand: entry.brand };
+    if (entry !== undefined) {
+      return { name: entry.name, icon: fallbackGlyphOf(entry), brand: entry.brand };
+    }
+
+    // The window opens before it has read its plugins: what a saved tab says of its own is the name that stays.
+    const saved = Object.values(tabs.getSnapshot().tabs).find(
+      ({ location }) => ownerOf(location.route) === plugin,
+    );
+    return { name: saved?.face.pluginName || plugin, icon: 'package' };
   };
 
   const openPlaces = (): readonly OpenPlace[] => {
