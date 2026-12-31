@@ -1832,9 +1832,28 @@ function ListCollection<TRow>({
       stale={stale}
     />
   );
-  // Escape ends the selection where nothing nearer took the key: a menu, a dialog and a search with text to clear do.
+  // Escape ends the selection where nothing nearer took the key: a menu, a dialog and a search with text to clear do. The arrow down goes from the page's search to its rows, past the buttons of the header.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const { key, target } = event;
+    if (
+      key === 'ArrowDown' &&
+      !event.defaultPrevented &&
+      !event.nativeEvent.isComposing &&
+      !(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) &&
+      target instanceof Element &&
+      target.matches('[data-ov-search][aria-keyshortcuts]')
+    ) {
+      const row = event.currentTarget
+        .querySelector('tbody tr[data-ov-index][tabindex="0"], tbody tr [tabindex="0"]')
+        ?.closest('tr');
+      if (row != null) {
+        event.preventDefault();
+        row.focus();
+      }
+
+      return;
+    }
+
     if (
       key === 'Escape' &&
       !event.defaultPrevented &&

@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ListPageDefinition, ListSource } from '@omniviewdev/runtime/ui/pages/v1';
+import { SearchShortcutProvider } from '@omniviewdev/kit';
 import { ListPage, type ListPageProps } from './ListPage';
 import type { ListSelectionBatch, ListSelectionOptions } from './selection';
 import { SEARCH_DELAY_MS } from './useSearchDraft';
@@ -83,6 +84,30 @@ const unavailable =
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+});
+
+describe('ListPage: the way from its search to its rows', () => {
+  it('goes to the row that the list was left at, the first one before that, and leaves a key with a modifier to the field', async () => {
+    const user = userEvent.setup();
+    // As the window has it: the search that its key goes to is the page's.
+    render(
+      <SearchShortcutProvider keys="/" root={{ current: document.body }}>
+        {page(undefined)}
+      </SearchShortcutProvider>,
+    );
+    const search = screen.getByRole('searchbox', { name: 'Search Items' });
+    const row = (name: string) => screen.getByRole('row', { name: new RegExp(name) });
+    await user.click(search);
+    await user.keyboard('{Shift>}{ArrowDown}{/Shift}');
+    expect(search).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(row('alpha')).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(row('beta')).toHaveFocus();
+    await user.click(search);
+    await user.keyboard('{ArrowDown}');
+    expect(row('beta')).toHaveFocus();
+  });
 });
 
 describe('ListPage: selected rows', () => {
