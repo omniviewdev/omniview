@@ -315,16 +315,24 @@ func (s *Service) ClearHistory() error {
 	if len(removed) == 0 {
 		return nil
 	}
+	before := s.runsClearedLocked()
+	if s.followed != nil {
+		// Kept first: without it the rows of ended runs would come back at the next start.
+		if err := s.keepClearedLocked(time.Now().UTC()); err != nil {
+			s.state = old
+			return err
+		}
+	}
 	s.tally = nil
 	s.state.Revision++
 	if err := s.persistStateLocked(); err != nil {
 		s.state = old
+		if s.followed != nil {
+			_ = s.keepClearedLocked(before) // The rows are all still there, so a time that is too late hides none of them.
+		}
 		return err
 	}
 	s.publishLocked(removed)
-	if s.followed != nil {
-		s.keepClearedLocked(time.Now().UTC())
-	}
 	cleared = true
 	return nil
 }

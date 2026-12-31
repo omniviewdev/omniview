@@ -40,13 +40,25 @@ func (wallClock) AfterFunc(d time.Duration, f func()) func() bool { return time.
 type RunSource interface {
 	// LookAtRun asks the plugin how a run stands. An error says nothing of the run.
 	LookAtRun(ctx context.Context, f runs.File) (resourcev2.RunAnswer, error)
-	// RunNow is what the connection of a run is now. Only whole asks the plugin, for its account and its catalog.
-	RunNow(ctx context.Context, f runs.File, whole bool) runs.Now
+	// RunNow is what the connection of a run is now.
+	RunNow(ctx context.Context, f runs.File, account RunAccount) runs.Now
 	// FindNamed reads the object of the name that the run was given: nil where there is none.
 	FindNamed(ctx context.Context, f runs.File) (*resourcev2.ResourceReference, error)
 	// RunWrote has the lists of the type read again.
 	RunWrote(f runs.File)
 }
+
+// RunAccount is how RunNow finds out which account the connection reaches.
+type RunAccount int
+
+const (
+	// AccountNotAsked asks the plugin nothing.
+	AccountNotAsked RunAccount = iota
+	// AccountHeard takes what the plugin said a moment ago, or asks it for the account and its catalog.
+	AccountHeard
+	// AccountAnew asks it now, whatever it said before.
+	AccountAnew
+)
 
 // RunRows is where the activity keeps a row for each run.
 type RunRows interface {
@@ -71,6 +83,8 @@ const (
 	maxRunMemories = 64
 	saidRunes      = 300
 	expireEvery    = time.Hour
+	firstRowAgain  = time.Minute
+	latestRowAgain = time.Hour
 )
 
 // runMemory is what the host knows of a run and saves nowhere: the sentences of the plugin, which can repeat the input, and the texts of the input, which
@@ -79,6 +93,12 @@ type runMemory struct {
 	message string
 	fields  map[string]string
 	held    *runs.Held
+}
+
+// owedRow is a row that is tried again after a while, twice as long each time.
+type owedRow struct {
+	after time.Duration
+	waits bool // For its timer.
 }
 
 // runFollow follows the runs. The zero value with a clock follows none.
@@ -99,6 +119,10 @@ type runFollow struct {
 	atOnce  map[string]int
 	// shown is what the row of each run last said, so that a row that a person cleared does not come back for nothing.
 	shown map[string]hostactivity.RunRow
+	// owed are the runs whose row could not be written.
+	owed map[string]owedRow
+	// rowing is held while a row is written, so that the newest state of a run is written last.
+	rowing sync.Mutex
 	// told is each run as windows were last told of it.
 	told  map[string]runs.File
 	ctx   context.Context //nolint:containedctx // The life of the following, not of a call.
@@ -127,7 +151,7 @@ func (h *Hub) FollowRuns(files *runs.Store, rows RunRows, emit func(string, any)
 	h.expireRuns()
 	unsubscribe := files.Subscribe(h.showRun)
 	for _, f := range files.Runs("") {
-		h.putRow(f, true)
+		h.putRow(f.RunID, true)
 	}
 	h.spreadLooks()
 	return sync.OnceFunc(func() {
@@ -181,7 +205,7 @@ func (h *Hub) showRun(f runs.File) {
 	w.told[f.RunID] = f
 	delete(w.named, f.RunID)
 	w.mu.Unlock()
-	h.putRow(f, false)
+	h.putRow(f.RunID, false)
 	h.follow.tell(RunsChanged{Plugin: f.Plugin, Run: f.RunID, Connection: f.Head.Route.Connection, Type: f.Head.Target.Type})
 }
 
@@ -193,8 +217,12 @@ func (w *runFollow) tell(changed RunsChanged) {
 
 // putRow makes the row of a run in the activity from its file, with an ID that comes from the run's: a row that was lost is the same one again.
 // kept says that the run is of an earlier host: its end does not come back where a person cleared the history.
-func (h *Hub) putRow(f runs.File, kept bool) {
-	if h.follow.rows == nil {
+// One that could not be written is written later, also where nothing more happens to the run.
+func (h *Hub) putRow(run string, kept bool) {
+	h.follow.rowing.Lock()
+	defer h.follow.rowing.Unlock()
+	f, known := h.follow.files.Run(run)
+	if h.follow.rows == nil || !known {
 		return
 	}
 	row := hostactivity.RunRow{
@@ -221,6 +249,7 @@ func (h *Hub) putRow(f runs.File, kept bool) {
 	}
 	if err := w.rows.PutRun(row); err != nil {
 		h.logRun(context.Background(), "A run could not be shown in the activity", f.Plugin, err)
+		h.owesRow(run, kept)
 		return
 	}
 	w.mu.Lock()
@@ -229,6 +258,32 @@ func (h *Hub) putRow(f runs.File, kept bool) {
 		w.shown = map[string]hostactivity.RunRow{}
 	}
 	w.shown[f.RunID] = row
+	delete(w.owed, f.RunID)
+}
+
+// owesRow tries a row again, less often each time.
+func (h *Hub) owesRow(run string, kept bool) {
+	w := &h.follow
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.owed == nil {
+		w.owed = map[string]owedRow{}
+	}
+	owed := w.owed[run]
+	if owed.waits {
+		return
+	}
+	owed.after, owed.waits = min(max(owed.after+owed.after, firstRowAgain), latestRowAgain), true
+	w.owed[run] = owed
+	w.clock.AfterFunc(owed.after, func() {
+		w.mu.Lock()
+		owed.waits = false
+		w.owed[run] = owed
+		w.mu.Unlock()
+		if w.running() {
+			h.putRow(run, kept)
+		}
+	})
 }
 
 func (h *Hub) logRun(ctx context.Context, message, plugin string, err error) {
@@ -244,28 +299,31 @@ func errorClassOf(err error) string {
 
 // plainView is a run without its sentences and its reference, and asks no plugin.
 func (h *Hub) plainView(f runs.File) runs.View {
-	return runs.ViewOf(f, h.runNow(context.Background(), f, false), "", h.follow.clock.Now())
+	return runs.ViewOf(f, h.runNow(context.Background(), f, AccountNotAsked), "", h.follow.clock.Now())
 }
 
 // viewOf is a run as the page of its plugin reads it.
 func (h *Hub) viewOf(ctx context.Context, f runs.File) runs.View {
 	// What a person can do with a run that nobody knows the end of asks for the account too.
-	whole := f.Reference != nil || !f.Open && f.Outcome == string(resourcev2.Unknown)
-	view := runs.ViewOf(f, h.runNow(ctx, f, whole), h.follow.saidOf(f.RunID).message, h.follow.clock.Now())
+	account := AccountNotAsked
+	if f.Reference != nil || !f.Open && f.Outcome == string(resourcev2.Unknown) {
+		account = AccountHeard
+	}
+	view := runs.ViewOf(f, h.runNow(ctx, f, account), h.follow.saidOf(f.RunID).message, h.follow.clock.Now())
 	return h.withNamed(f, view)
 }
 
 // viewSent is the view of a run that was sent a moment ago. The account is what the door found right before the send, so that no page waits for a
 // connection that says nothing any more.
 func (h *Hub) viewSent(f runs.File) runs.View {
-	now := h.runNow(context.Background(), f, false)
+	now := h.runNow(context.Background(), f, AccountNotAsked)
 	now.Place, now.Hint, now.Authority = f.Head.Place, f.Hint, f.Head.Target.Authority
 	return runs.ViewOf(f, now, h.follow.saidOf(f.RunID).message, h.follow.clock.Now())
 }
 
 // plainViewOf is viewOf without the account, which nobody waits for: what needs it is missing until the page reads the run again.
 func (h *Hub) plainViewOf(f runs.File) runs.View {
-	return h.withNamed(f, runs.ViewOf(f, h.runNow(context.Background(), f, false), h.follow.saidOf(f.RunID).message, h.follow.clock.Now()))
+	return h.withNamed(f, runs.ViewOf(f, h.runNow(context.Background(), f, AccountNotAsked), h.follow.saidOf(f.RunID).message, h.follow.clock.Now()))
 }
 
 func (h *Hub) withNamed(f runs.File, view runs.View) runs.View {
@@ -277,10 +335,10 @@ func (h *Hub) withNamed(f runs.File, view runs.View) runs.View {
 	return view
 }
 
-func (h *Hub) runNow(ctx context.Context, f runs.File, whole bool) runs.Now {
+func (h *Hub) runNow(ctx context.Context, f runs.File, account RunAccount) runs.Now {
 	var now runs.Now
 	if h.follow.source != nil {
-		now = h.follow.source.RunNow(ctx, f, whole)
+		now = h.follow.source.RunNow(ctx, f, account)
 	}
 	now.PluginName = h.PluginName(f.Plugin)
 	return now
@@ -384,7 +442,7 @@ func (w *runFollow) within(d time.Duration, done <-chan struct{}) {
 
 // sendCreate makes the one send of a run that is saved, and lays the answer into its file. The channel is closed once the file says what
 // became of the begin. over is called once, when nothing waits for the answer any more.
-func (h *Hub) sendCreate(ctx context.Context, plan CreatePlan, pass writegate.Pass, f runs.File, over func()) <-chan struct{} {
+func (h *Hub) sendCreate(ctx context.Context, plan CreatePlan, place CreatePlace, pass writegate.Pass, f runs.File, over func()) <-chan struct{} {
 	w := &h.follow
 	settled := make(chan struct{})
 	end := sync.OnceFunc(func() {
@@ -415,7 +473,7 @@ func (h *Hub) sendCreate(ctx context.Context, plan CreatePlan, pass writegate.Pa
 	current := w.asking(f.RunID)
 	go func() {
 		defer cancel()
-		answer, err := plan.Dispatch(call, pass, f.Head)
+		answer, err := plan.send(call, place, pass, f.Head)
 		late()
 		h.settleBegin(f, answer, err, current)
 		end()

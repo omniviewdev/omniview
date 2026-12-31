@@ -517,6 +517,11 @@ func (s *Store) change(e *entry, change func(*File)) (File, error) {
 	next.By, next.Began, next.Lane, next.Head, next.Effects = kept.By, kept.Began, kept.Lane, kept.Head, kept.Effects
 	next.System, next.Hint, next.Moved, next.unsaved = kept.System, kept.Hint, kept.Moved, kept.unsaved
 	next.boundHandle(kept.Handle)
+	// Objects that the file had no room for and that this change brings again are not missing any more. One that has all of them leaves none out.
+	next.Cut = count(len(kept.Objects) + int(kept.Cut) - len(next.Objects))
+	if next.Complete {
+		next.Cut = 0
+	}
 	// Another end is news, and so is more that was made, or one more object that costs.
 	next.Dismissed = next.Dismissed && !next.Open && next.Outcome == kept.Outcome && next.made() <= kept.made() && next.costing() <= kept.costing()
 	if forgotten {

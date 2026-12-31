@@ -46,8 +46,19 @@ func (s *Service) runCreate(ctx context.Context, caller invocation.Principal, pl
 		{name: createNameArgument, destination: &in.Name, optional: true},
 		{name: "object", destination: &in.Object, optional: false},
 		{name: "after", destination: &in.After, optional: true},
+		{name: "known", destination: &in.Known, optional: true},
 	}); err != nil {
 		return RunResult{}, err
+	}
+	run := func() (RunResult, error) {
+		answer, err := s.controller.RunCreate(withPageLane(ctx, laneRun, caller), pluginID, in)
+		if err != nil {
+			return RunResult{}, err
+		}
+		return createResult(&answer), nil
+	}
+	if in.Known {
+		return run()
 	}
 	// A page served to a browser has no window of the host's to be asked in.
 	if !s.windows.HostWindow(caller) {
@@ -56,15 +67,16 @@ func (s *Service) runCreate(ctx context.Context, caller invocation.Principal, pl
 	}
 	release, err := s.pageRuns.enter(caller)
 	if err != nil {
-		return RunResult{}, err
+		in.Known = true // Of a press that was sent the page still hears.
+		result, knownErr := run()
+		if knownErr == nil && result.Create.Status == statusUnknownPress {
+			*result.Create = createRefused("RESOURCE_LIMIT", createTooMany)
+		}
+		return result, knownErr
 	}
 	defer release()
 	in.Sent = release
-	answer, err := s.controller.RunCreate(withPageLane(ctx, laneRun, caller), pluginID, in)
-	if err != nil {
-		return RunResult{}, err
-	}
-	return createResult(&answer), nil
+	return run()
 }
 
 func createResult(answer *CreateAnswer) RunResult {

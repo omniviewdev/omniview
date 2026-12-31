@@ -115,17 +115,47 @@ export function pageCreates(
   // By connection and type: the first run of a press that was used for other content. The next question there warns of it, until a create is sent.
   const earlier = new Map<string, string>();
 
-  return async ({ route, target, name, object, press, after, signal }, onScreen) => {
-    if (!presses.has(press)) {
-      if (signal?.aborted === true) return { status: 'cancelled' };
-      if (load.aborted) return pluginStopped();
-      if (!onScreen()) return { status: 'denied' };
-    }
+  /** Why nobody is asked about a press that this load does not know, or nothing where the person is. */
+  const unasked = (
+    signal: AbortSignal | undefined,
+    onScreen: () => boolean,
+  ): CreateOutcome | undefined => {
+    if (signal?.aborted === true) return { status: 'cancelled' };
+    if (load.aborted) return pluginStopped();
+    return onScreen() ? undefined : { status: 'denied' };
+  };
 
+  return async ({ route, target, name, object, press, after, signal }, onScreen) => {
     // Read once: what is remembered for a place is what was sent for it.
     const { connection } = route;
     const { type } = target;
     const place = JSON.stringify([connection, type]);
+    const used = (outcome: CreateOutcome): boolean => {
+      if (outcome.status !== 'refused' || outcome.code !== 'PRESS_USED') return false;
+      if (outcome.run) earlier.set(place, outcome.run.id);
+      return true;
+    };
+
+    const own = presses.has(press) ? undefined : unasked(signal, onScreen);
+    if (own !== undefined) {
+      // An earlier load of the page, or an earlier start of Omniview, can have sent it. The host looks it up, and neither asks nor sends.
+      try {
+        const { create: found } = await runAction(
+          pluginID,
+          'create',
+          encodeRequestJSON({ press, route: { connection }, target, name, object, known: true }, [
+            pluginID,
+            'create',
+          ]),
+        );
+        if (found.status === 'unknown-press') return own;
+        used(found);
+        return found;
+      } catch (cause) {
+        throw rejection(parseAppError(cause));
+      }
+    }
+
     const warned = after ?? earlier.get(place);
     // Names this one call, so that taking it back cannot take back a later call of the same press.
     const call = crypto.randomUUID();
@@ -170,10 +200,10 @@ export function pageCreates(
             });
         }
 
-        ({ create: outcome } = await running);
-        known.kept ||=
-          outcome.status === 'run' ||
-          (outcome.status === 'refused' && outcome.code === 'PRESS_USED');
+        const { create: answered } = await running;
+        if (answered.status === 'unknown-press') throw new Error('Not an answer to a create.');
+        outcome = answered;
+        if (outcome.status === 'run' || used(outcome)) known.kept = true;
       } catch (cause) {
         known.kept = true;
         throw cause;
@@ -183,11 +213,7 @@ export function pageCreates(
         if (known.out === 0 && !known.kept) presses.delete(press);
       }
 
-      if (outcome.status === 'run') {
-        if (warned === earlier.get(place)) earlier.delete(place);
-      } else if (outcome.status === 'refused' && outcome.code === 'PRESS_USED' && outcome.run) {
-        earlier.set(place, outcome.run.id);
-      }
+      if (outcome.status === 'run' && warned === earlier.get(place)) earlier.delete(place);
 
       return outcome.status === 'cancelled' && by === load ? pluginStopped() : outcome;
     } catch (cause) {

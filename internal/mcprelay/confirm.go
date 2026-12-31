@@ -1,7 +1,6 @@
 package mcprelay
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -228,7 +227,6 @@ func setConsentText(req *access.Confirmation, tool ToolInfo) {
 
 	if tool.creates() {
 		actions.SetCreateTitle(req, tool.Resource.Descriptor.DisplayName, tool.Resource.Type, apperror.CleanDisplayText(req.Target.Object))
-		req.Facts = append(req.Facts, actions.NothingToldOfCreate(cmp.Or(req.PluginName, req.PluginID)))
 		return
 	}
 

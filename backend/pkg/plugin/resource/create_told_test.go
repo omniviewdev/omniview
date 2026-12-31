@@ -13,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/runs"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -586,7 +587,7 @@ func TestWhatMovedWhileTheAccountWasAskedCounts(t *testing.T) {
 	creates.mu.Unlock()
 	answered := make(chan runs.Now, 1)
 	waiting := waitedContext{Context: t.Context(), waits: make(chan struct{}, 8)}
-	go func() { answered <- creates.RunNow(waiting, f, true) }()
+	go func() { answered <- creates.RunNow(waiting, f, actions.AccountHeard) }()
 	<-waiting.waits // It has read the moves once, and waits for the account.
 	r.ctrl.targetsMu.Lock()
 	r.ctrl.answeredLocked(createPlugin)[createConn] = "another"
@@ -696,4 +697,16 @@ func TestTheWarningOfAnEarlierCreateSaysTheNameOfTheServer(t *testing.T) {
 	r.person(declined)
 	r.create(r.call(pressTwo, ""))
 	require.Contains(t, warningsOf(r.question())[0], "The first one can still exist: slow-41")
+}
+
+// What a connection said of its account a moment ago is good enough for a button, but not for what is told of an object.
+func TestALookForTheNameAsksForTheAccountAnew(t *testing.T) {
+	r := newCreateRig(t)
+	r.answers(func() error { return errors.New("lost") })
+	run := r.made(r.call(pressOne, "db-1"))
+	require.Contains(t, r.run(run.ID).Can, "look") // It has asked for the account.
+	r.plug.set(func(p *createPlug) { p.place = "account-2" })
+	_, err := r.lane("run-do", map[string]any{"run": run.ID, "do": "look"})
+	require.ErrorContains(t, err, "another account")
+	require.NotContains(t, r.run(run.ID).Words, "of this name")
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -126,15 +127,16 @@ type savedClear struct {
 	At time.Time `json:"at"`
 }
 
-func (s *Service) keepClearedLocked(at time.Time) {
-	s.cleared = &at
+func (s *Service) keepClearedLocked(at time.Time) error {
 	data, err := json.Marshal(savedClear{At: at})
 	if err == nil {
 		err = replaceFile(s.root, clearedFile, data)
 	}
 	if err != nil {
-		slog.Warn("That the history was cleared could not be kept", telemetryutil.LogKeyErrorType, telemetryutil.ErrorType(err))
+		return fmt.Errorf("keep that the history was cleared: %w", err)
 	}
+	s.cleared = &at
+	return nil
 }
 
 // runsClearedLocked is the zero time where nobody cleared the history, or where that cannot be read: a row too many says nothing wrong.

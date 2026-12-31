@@ -55,12 +55,9 @@ func (h *Hub) createQuestion(plan CreatePlan, plugin string, in CreateRequest, s
 	confirmation.Subject = resourceSubject(target, plan.DisplayName, 1)
 	SetCreateTitle(&confirmation, plan.DisplayName, in.Target.Type, in.Name)
 	confirmation.PageOf = pageOf(plan.Context, target)
-	if warnings := h.createWarnings(plan, plugin, in); len(warnings) > 0 {
-		values := make([]access.FactValue, len(warnings))
-		for i, warning := range warnings {
-			values[i].Text, values[i].Warn = warning, createWarns
-		}
-		confirmation.Facts = append(confirmation.Facts, access.Fact{Label: createWarnings, Values: values})
+	if plan.IDDimension != "" {
+		// That a list's scope takes any name says nothing of the object. The title has its name.
+		confirmation.TypeTarget = &access.TypeTarget{Name: "", ID: "", IDDimension: plan.IDDimension}
 	}
 	if silent := createSilence(plan, place); len(silent) > 0 {
 		confirmation.Facts = append(confirmation.Facts, notTold(h.PluginName(plugin), silent))
@@ -77,6 +74,20 @@ func (h *Hub) createQuestion(plan CreatePlan, plugin string, in CreateRequest, s
 	}
 	confirmation.Context = &reason
 	return confirmation, nil
+}
+
+// withWarnings is the question with its warnings before the other facts.
+func withWarnings(question access.Confirmation, warnings []string) access.Confirmation {
+	question.Subject = new(*question.Subject) // The asking completes it.
+	if len(warnings) == 0 {
+		return question
+	}
+	values := make([]access.FactValue, len(warnings))
+	for i, warning := range warnings {
+		values[i].Text, values[i].Warn = warning, createWarns
+	}
+	question.Facts = append([]access.Fact{{Label: createWarnings, Values: values}}, question.Facts...)
+	return question
 }
 
 // SetCreateTitle asks for a create in the host's words, of which the name is a value. The kind is a part of its own, so nothing in it is a placeholder.
@@ -161,9 +172,13 @@ func notTold(pluginName string, silent []string) access.Fact {
 	return access.Fact{Label: createNotTold, Values: []access.FactValue{quiet}}
 }
 
-// NothingToldOfCreate is the quiet row of a create that is sent without a plan of the plugin, as an agent's is.
-func NothingToldOfCreate(pluginName string) access.Fact {
-	return notTold(pluginName, []string{"side effects", "preview"})
+// NothingToldOfCreate is the quiet row of a create that is sent without a plan of the plugin, as an agent's is. placeState is what the connection says of its
+// account, as in a [CreatePlace].
+func NothingToldOfCreate(pluginName, placeState string) access.Fact {
+	var plan CreatePlan
+	var place CreatePlace
+	place.State = placeState
+	return notTold(pluginName, createSilence(plan, place))
 }
 
 // createSilence is what the plugin does not say of this create.

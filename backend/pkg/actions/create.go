@@ -3,12 +3,14 @@ package actions
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/runs"
@@ -36,6 +38,8 @@ const (
 	statusRefused   = "refused"
 	statusDenied    = "denied"
 	statusCancelled = "cancelled"
+	// statusUnknownPress answers a call that only asks: the host knows nothing of the press.
+	statusUnknownPress = "unknown-press"
 
 	createPageOnly       = "Only a page of a plugin can create this. Nothing was sent."
 	createNoWindow       = "This build of Omniview cannot ask you about a create, so it creates nothing."
@@ -48,6 +52,7 @@ const (
 	createPluginEnded    = "The plugin stopped. Nothing was sent."
 	createUnreadable     = "Omniview cannot read what became of this."
 	createNoFolder       = "Omniview cannot read its folder of creates, so it creates nothing."
+	createTooMany        = "Too many creates at once. Nothing was sent."
 	createTooLarge       = "This object cannot be shown whole, so it cannot be confirmed. Nothing was sent."
 
 	// createAnswerWithin is how long a page waits after the send. The run goes on.
@@ -89,6 +94,8 @@ type CreateRequest struct {
 	Object resourcev2.Value
 	// After is an earlier run that can have made the object: the question names it.
 	After string
+	// Known only asks what became of the press. It asks nobody, saves nothing and sends nothing.
+	Known bool
 	// Call names this one call of the press, for [Hub.WithdrawCreate].
 	Call string
 	// Sent, when set, is called once nothing keeps the page's place any more.
@@ -110,6 +117,8 @@ type CreatePlan struct {
 	Context, Lifetime               context.Context
 	Generation, Digest, DisplayName string
 	Revision                        uint64
+	// IDDimension is the dimension of a list's scope that selects one name, where the type has one.
+	IDDimension string
 	// Exists says that an object of this name is there.
 	Exists bool
 	// Privacy, Covered and Sensitive are those of an [ApplyPlan].
@@ -166,7 +175,7 @@ type createFlight struct {
 }
 
 // join is the flight of a press, and whether the caller is the one that flies it. gone says that this call was withdrawn before it came: whether anything was
-// sent for its press is for the caller to find out.
+// sent for its press is for the caller to find out. A call with other content is no part of the flight, so that its withdrawal takes nothing back.
 func (f *createFlights) join(key, call, asked string, now time.Time) (_ *createFlight, first, gone bool) { //nolint:nonamedreturns // Their names tell the two apart.
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -175,9 +184,11 @@ func (f *createFlights) join(key, call, asked string, now time.Time) (_ *createF
 		gone = now.Before(until)
 	}
 	if one := f.calls[key]; one != nil {
-		one.mu.Lock()
-		one.calls[call] = true
-		one.mu.Unlock()
+		if one.asked == asked {
+			one.mu.Lock()
+			one.calls[call] = true
+			one.mu.Unlock()
+		}
 		return one, false, gone
 	}
 	if f.calls == nil {
@@ -187,6 +198,13 @@ func (f *createFlights) join(key, call, asked string, now time.Time) (_ *createF
 	one := &createFlight{asked: asked, done: make(chan struct{}), answer: unanswered, mu: sync.Mutex{}, calls: map[string]bool{call: true}, pending: nil, taken: false}
 	f.calls[key] = one
 	return one, true, gone
+}
+
+// flying is the flight of a press, if it has one now.
+func (f *createFlights) flying(key string) *createFlight {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls[key]
 }
 
 func (f *createFlights) end(key string, one *createFlight) {
@@ -314,11 +332,17 @@ func (h *Hub) RunNativeCreate(ctx context.Context, plugin string, in CreateReque
 	}
 	files := h.follow.files
 	if files == nil {
+		if in.Known {
+			return unanswered, resourcev2.NewError("UNAVAILABLE", createNoFolder)
+		}
 		return createRefused("UNAVAILABLE", createNoFolder), nil
 	}
 	asked := files.Asked(runs.Asked{
 		Connection: in.Route.Connection, Provider: in.Target.Provider, Type: in.Target.Type, Name: in.Name, Scope: in.Target.Scope, Object: in.Object,
 	})
+	if in.Known {
+		return h.knownCreate(ctx, plugin, by, asked, in.Press)
+	}
 	if files.Ready(plugin) != nil {
 		if known, ok := files.Press(plugin, by, in.Press); ok {
 			return h.knownPress(ctx, known, asked), nil
@@ -330,19 +354,11 @@ func (h *Hub) RunNativeCreate(ctx context.Context, plugin string, in CreateReque
 	}
 	key := createKey(plugin, by, in.Press)
 	one, first, gone := h.creates.join(key, in.Call, asked, h.follow.clock.Now())
-	switch {
-	case !first && one.asked != asked:
-		return createRefused(PressUsed, "Already used for another create. Nothing more was sent."), nil
-	case !first:
-		if gone {
+	if !first {
+		if gone && one.asked == asked {
 			one.withdraw() // As if it had come first. The flight says what became of the press.
 		}
-		select {
-		case <-one.done:
-			return one.answer, nil
-		case <-ctx.Done():
-			return unanswered, ctx.Err() // Nobody hears it. The first call goes on.
-		}
+		return one.answerTo(ctx, asked)
 	}
 	defer h.creates.end(key, one)
 	// 1. The press is known by its file.
@@ -359,6 +375,37 @@ func (h *Hub) RunNativeCreate(ctx context.Context, plugin string, in CreateReque
 		one.answer = createCancelled()
 	}
 	return one.answer, nil
+}
+
+// answerTo is what the flight answers another call of its press.
+func (f *createFlight) answerTo(ctx context.Context, asked string) (CreateAnswer, error) {
+	if f.asked != asked {
+		return createRefused(PressUsed, "Already used for another create. Nothing more was sent."), nil
+	}
+	select {
+	case <-f.done:
+		return f.answer, nil
+	case <-ctx.Done():
+		var unanswered CreateAnswer
+		return unanswered, ctx.Err() // Nobody hears it. The first call goes on.
+	}
+}
+
+// knownCreate answers a call that only asks what became of its press. The flight comes first: it ends after the file is there. An error says that nobody can
+// tell.
+func (h *Hub) knownCreate(ctx context.Context, plugin, by, asked, press string) (CreateAnswer, error) {
+	if one := h.creates.flying(createKey(plugin, by, press)); one != nil {
+		return one.answerTo(ctx, asked)
+	}
+	var answer CreateAnswer
+	if known, ok := h.follow.files.Press(plugin, by, press); ok {
+		return h.knownPress(ctx, known, asked), nil
+	}
+	if h.follow.files.Ready(plugin) != nil {
+		return answer, resourcev2.NewError("UNAVAILABLE", createNoFolder)
+	}
+	answer.Status = statusUnknownPress
+	return answer, nil
 }
 
 // knownPress answers a press that has a file.
@@ -421,14 +468,55 @@ func (p CreatePlan) reached(ctx context.Context) (CreatePlace, error) {
 
 // unmoved says that the create can still be sent as the person was asked.
 func (p CreatePlan) unmoved(ctx context.Context, asked CreatePlace) error {
-	now, err := p.reached(ctx)
-	if err != nil {
+	if err := p.reaches(ctx, asked); err != nil {
 		return err
 	}
-	if !now.same(asked) {
-		return resourcev2.NewError(actionResetRequired, createElsewhere)
-	}
 	return p.Recheck(ctx)
+}
+
+// reaches says that the connection reaches the account that the person was asked about.
+func (p CreatePlan) reaches(ctx context.Context, asked CreatePlace) error {
+	now, err := p.reached(ctx)
+	if err == nil && !now.same(asked) {
+		err = resourcev2.NewError(actionResetRequired, createElsewhere)
+	}
+	return err
+}
+
+// send is the one send. A declared create names the account, and the SDK compares it. A mutate cannot, so it is compared here once more, after the save and
+// everything else that takes time. What is left between the two is the call itself.
+func (p CreatePlan) send(ctx context.Context, asked CreatePlace, pass writegate.Pass, head resourcev2.WriteHead) (resourcev2.RunAnswer, error) {
+	if !p.Writes {
+		if err := p.reaches(ctx, asked); err != nil {
+			var none resourcev2.RunAnswer
+			return none, resourcev2.WriteRefused(err)
+		}
+	}
+	return p.Dispatch(ctx, pass, head)
+}
+
+// askCreate asks the person, and holds their yes to what they were asked. The first error is why there is no yes, and the second why it is worth nothing any more.
+func (h *Hub) askCreate(ctx context.Context, place *seat, question access.Confirmation, plan CreatePlan, plugin string, in CreateRequest, account CreatePlace) (unsaid, moved error) { //nolint:nonamedreturns // Their names tell the two apart.
+	warnings := h.createWarnings(plan, plugin, in)
+	for {
+		if err := h.askSeated(ctx, place, withWarnings(question, warnings)); err != nil {
+			return err, nil
+		}
+		// 7. The account first: what is another one is told as that, and not as a catalog that moved.
+		if err := plan.unmoved(ctx, account); err != nil {
+			return nil, err
+		}
+		// Another create can have been sent while this question stood in the line. The person has not read of it, so their yes is none to it.
+		now := h.createWarnings(plan, plugin, in)
+		if slices.Equal(now, warnings) {
+			return nil, nil
+		}
+		warnings = now
+		var err error
+		if place, err = h.reserveQuestion(ctx); err != nil {
+			return err, nil
+		}
+	}
 }
 
 // create is the steps 2 to 10 of the door. Each that fails ends it, and until the save nothing is left behind.
@@ -522,18 +610,18 @@ func (h *Hub) create(ctx context.Context, plugin, by, asked string, in CreateReq
 	if err != nil {
 		return h.createEnd(err)
 	}
-	err = h.askSeated(pending.ctx, seat, confirmation)
-	pending.answered(err == nil)
-	if err != nil {
+	unsaid, moved := h.askCreate(pending.ctx, seat, confirmation, plan, plugin, in, place)
+	if unsaid != nil {
+		pending.answered(false)
 		if page != nil && page.held.Load() > 0 {
-			err = pagePaused(page)
+			unsaid = pagePaused(page)
 		}
-		return ended(err)
+		return ended(unsaid)
 	}
-	// 7. The account first: what is another one is told as that, and not as a catalog that moved.
-	if err = plan.unmoved(pending.ctx, place); err != nil {
-		return failed(err)
+	if moved != nil {
+		return failed(moved)
 	}
+	pending.answered(true)
 	f := h.newRun(plan, plugin, by, asked, in, place)
 	send, answered, err := h.AwaitWrite(context.WithoutCancel(plan.Context), plugin, "", strings.TrimSpace(createLabel+" "+in.Name), nil)
 	defer func() {
@@ -567,7 +655,7 @@ func (h *Hub) create(ctx context.Context, plugin, by, asked string, in CreateReq
 	if in.Sent != nil {
 		in.Sent()
 	}
-	settled := h.sendCreate(send, plan, pass, f, func() { answered(); release() })
+	settled := h.sendCreate(send, plan, place, pass, f, func() { answered(); release() })
 	h.follow.within(createAnswerWithin, settled)
 	f, _ = h.follow.files.Run(f.RunID)
 	return h.answerOf(f, h.viewSent(f))

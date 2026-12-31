@@ -17,7 +17,7 @@ import { useOwnerPluginId } from '../hooks/boundPlugin';
 import { encodeRequestJSON } from '../resource/v2/requestJSON';
 import type { RunView } from './createObject';
 import type { RunLineProps } from './runLineProps';
-import { useRunEntry } from './runs';
+import { useRunEntry, type RunEntry } from './runs';
 
 type Can = RunView['can'][number];
 
@@ -57,28 +57,70 @@ const TONES: Readonly<Record<Exclude<NonNullable<RunView['outcome']>, 'succeeded
  * `RunLine` as the window's loader gives it to a page (`ui-next/plugins/loader/importBundle.ts`). The entry `ui/v2` cannot hold it: no script of the entry imports the kit, which carries a stylesheet (`scripts/check-ui-v2.ts`).
  * The words are the host's. The run is drawn as the host's record has it now, and as the page gave it until that is read or once the record is gone.
  */
-export function RunLine({ run: given, onOpen, onCreateAgain }: RunLineProps): ReactElement {
+export function RunLine(props: RunLineProps): ReactElement {
+  // Read here: only this part runs bound to its plugin (`boundTo`), and what it draws does not.
   const pluginID = useOwnerPluginId();
-  const entry = useRunEntry(given.id);
-  const [pressed, setPressed] = useState<Can>();
-  const [problem, setProblem] = useState<string>();
-  const [dismissed, setDismissed] = useState<string>();
+  const { id } = props.run;
+  // What was pressed, what failed and an open menu are of one run.
+  return <Line key={id} {...props} pluginID={pluginID} entry={useRunEntry(id)} />;
+}
+
+/** One request for an action at a time. It is no state of the drawing: two presses can come before the next one. */
+function oneOfEach() {
+  const out = new Set<Can>();
+  return {
+    /** Whether the request may go out. */
+    begin: (can: Can): boolean => !out.has(can) && out.add(can).has(can),
+    end: (can: Can): void => {
+      out.delete(can);
+    },
+  };
+}
+
+/** Starts the connection, and answers why that failed. The store never rejects: it tells its snapshot. */
+async function connect(pluginID: string, connection: string): Promise<string | undefined> {
+  const { retryByPress, getSnapshot } = connectionReadinessStore(pluginID, connection);
+  await retryByPress();
+  const { phase, message, silent } = getSnapshot();
+  return phase === 'connecting' || phase === 'checking' || (phase === 'connected' && !silent)
+    ? undefined
+    : (message ?? 'The connection is not connected.');
+}
+
+function Line({
+  run: given,
+  onOpen,
+  onCreateAgain,
+  pluginID,
+  entry,
+}: RunLineProps & {
+  readonly pluginID: string | undefined;
+  readonly entry: RunEntry | undefined;
+}): ReactElement {
+  const [pending, setPending] = useState<readonly Can[]>([]);
+  const [requests] = useState(oneOfEach);
+  const [problem, setProblem] = useState<{ readonly can: Can; readonly said: string }>();
+  const [dismissed, setDismissed] = useState(false);
   const run = entry?.run ?? given;
 
-  const ask = async (can: Can, call: () => Promise<unknown>) => {
-    setPressed(can);
+  /** `call` answers why it failed, or rejects. */
+  const ask = async (can: Can, call: () => Promise<string | undefined>) => {
+    if (!requests.begin(can)) return;
+    setPending((others) => [...others, can]);
     setProblem(undefined);
     try {
-      await call();
-      if (can === 'dismiss') setDismissed(run.id);
+      const said = await call();
+      if (said !== undefined) setProblem({ can, said });
+      else if (can === 'dismiss') setDismissed(true);
     } catch (error) {
       const { code, detail } = parseAppError(error);
       // Another window was first.
-      if (can === 'dismiss' && code === 'NOT_FOUND') setDismissed(run.id);
-      else setProblem(detail);
+      if (can === 'dismiss' && code === 'NOT_FOUND') setDismissed(true);
+      else setProblem({ can, said: detail });
     }
 
-    setPressed(undefined);
+    requests.end(can);
+    setPending((others) => others.filter((other) => other !== can));
   };
 
   /** What a button does, or nothing where this line cannot do it: then it is not drawn. */
@@ -96,18 +138,19 @@ export function RunLine({ run: given, onOpen, onCreateAgain }: RunLineProps): Re
         // The same press of a person as Connect on the connection's own page, which signs in where that is needed.
         return pluginID === undefined || entry === undefined
           ? undefined
-          : () => void ask(can, connectionReadinessStore(pluginID, entry.connection).retryByPress);
+          : () => void ask(can, async () => connect(pluginID, entry.connection));
       default:
         return pluginID === undefined
           ? undefined
           : () =>
-              void ask(can, () =>
-                runAction(
+              void ask(can, async () => {
+                await runAction(
                   pluginID,
                   'run-do',
                   encodeRequestJSON({ run: run.id, do: can }, [pluginID, 'run-do']),
-                ),
-              );
+                );
+                return undefined;
+              });
     }
   };
 
@@ -126,13 +169,13 @@ export function RunLine({ run: given, onOpen, onCreateAgain }: RunLineProps): Re
 
   const dismiss = run.can.includes('dismiss') ? deed('dismiss') : undefined;
   // The page can still hold a run that was dismissed. It is drawn again when a later look finds something else.
-  if (dismissed === run.id && (entry === undefined || !(run.open || dismiss))) return <></>;
+  if (dismissed && (entry === undefined || !(run.open || dismiss))) return <></>;
 
   const commands =
     deeds.length === 0 ? undefined : (
       <>
         {deeds.slice(0, SHOWN).map(({ can, act }) => (
-          <Button key={can} size="compact" busy={pressed === can} onClick={act}>
+          <Button key={can} size="compact" busy={pending.includes(can)} onClick={act}>
             {LABELS[can]}
           </Button>
         ))}
@@ -141,7 +184,7 @@ export function RunLine({ run: given, onOpen, onCreateAgain }: RunLineProps): Re
             icon="ellipsis"
             label="More actions"
             variant="ghost"
-            busy={more.some(({ can }) => can === pressed)}
+            busy={more.some(({ can }) => pending.includes(can))}
             {...menuTrigger(menu)}
           />
         )}
@@ -198,7 +241,10 @@ export function RunLine({ run: given, onOpen, onCreateAgain }: RunLineProps): Re
               selectable
             >{`${entry.pluginName} says: ${sentence}`}</Text>
           ))}
-      {problem === undefined ? null : <Text selectable>{problem}</Text>}
+      {/* What failed is told while it can be tried again. */}
+      {problem === undefined || !run.can.includes(problem.can) ? null : (
+        <Text selectable>{problem.said}</Text>
+      )}
     </Stack>
   );
 }

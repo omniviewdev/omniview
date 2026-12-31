@@ -181,7 +181,7 @@ func (h *Hub) spreadLooks() {
 	now := w.clock.Now()
 	for i, f := range followed {
 		one := w.watchOf(f.RunID)
-		one.due, one.wait = now.Add(firstLooksIn*time.Duration(i)/time.Duration(len(followed))), firstLookIn
+		one.due, one.wait, one.woken = now.Add(firstLooksIn*time.Duration(i)/time.Duration(len(followed))), firstLookIn, one.busy
 	}
 	w.mu.Unlock()
 	h.tick()
@@ -430,13 +430,14 @@ func (h *Hub) lookNow(ctx context.Context, f runs.File) {
 		return
 	}
 	done := make(chan struct{})
+	current := w.asking(f.RunID) // Numbered now, so that a stop that follows voids it.
 	w.looks.Go(func() {
 		defer close(done)
-		h.look(w.ctx, f, w.asking(f.RunID))
+		h.look(w.ctx, f, current)
+		h.tick() // It can have opened the run again.
 	})
 	select {
 	case <-done:
-		h.tick()
 	case <-ctx.Done(): // The look goes on, and its answer is shown.
 	}
 }
@@ -470,7 +471,7 @@ func (h *Hub) lookForNamed(ctx context.Context, f runs.File) error {
 		h.lookNow(ctx, f)
 		return nil
 	}
-	now := h.runNow(ctx, f, true)
+	now := h.runNow(ctx, f, AccountHeard)
 	if err := reachesRun(f, now); err != nil {
 		return err
 	}
@@ -478,8 +479,16 @@ func (h *Hub) lookForNamed(ctx context.Context, f runs.File) error {
 	if err != nil {
 		return err
 	}
-	if after := h.runNow(ctx, f, false); after.Moving || after.Moved != now.Moved || after.System != now.System {
+	// What was heard before the read can be of a moment ago, and the account can have changed since.
+	after := h.runNow(ctx, f, AccountAnew)
+	switch {
+	case after.Moving, after.Moved != now.Moved, after.System != now.System:
 		return resourcev2.NewError(actionResetRequired, createLooksElsewhere) // It moved while it was read.
+	case !after.Up:
+		return resourcev2.NewError("UNAVAILABLE", createLookUnchecked)
+	}
+	if err = reachesRun(f, after); err != nil {
+		return err
 	}
 	said := createNoneNamed
 	if found != nil {

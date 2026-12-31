@@ -63,6 +63,7 @@ type File struct {
 	Named     string                 `json:"named,omitempty"`
 	Objects   []resourcev2.RunObject `json:"objects,omitempty"`
 	More      uint32                 `json:"more,omitempty"`
+	Cut       uint32                 `json:"cut,omitempty"` // Objects that this file had no room for. More are those that the plugin left out.
 	Complete  bool                   `json:"complete,omitempty"`
 	Warnings  []string               `json:"warnings,omitempty"`
 	Handle    *Handle                `json:"handle,omitempty"`

@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -126,6 +125,7 @@ type createPlug struct {
 	hint     string
 	dryRun   func(resourcev2.MutationRequest) (resourcev2.Record, error)
 	exists   bool
+	byName   bool // Its lists can be asked for one name.
 	listed   []types.Connection
 	mutate   func(context.Context, resourcev2.MutationRequest) (resourcev2.Record, error)
 	create   func(context.Context, resourcev2.WriteRequest) (resourcev2.RunReport, error)
@@ -176,6 +176,24 @@ func createdRecord(address resourcev2.ResourceAddress) resourcev2.Record {
 	record := canonicalTestRecord(address.Provider, address.Authority, address.Type, address.ID)
 	record.Reference.Address = address
 	return record
+}
+
+// listsByName has the lists of a type take one name, as those of many plugins do.
+func listsByName(typ *resourcev2.ResourceType) {
+	typ.QueryDimensions = append(typ.QueryDimensions, resourcev2.Dimension{Name: "name", SelectsID: true})
+	for i := range typ.Capabilities {
+		typ.Capabilities[i].Scope = append(slices.Clone(typ.Capabilities[i].Scope), resourcev2.ScopeConstraint{Dimension: "name", Match: resourcev2.ScopeAny})
+	}
+}
+
+// describe is what a test has the plugin say of its type. The caller holds the lock.
+func (p *createPlug) describe(typ *resourcev2.ResourceType) {
+	if p.byName {
+		listsByName(typ)
+	}
+	if p.hint != "" {
+		typ.NativeAuthorityHint = &resourcev2.NativeAuthorityHint{Scheme: "test", ID: p.hint, Continuity: resourcev2.ContinuityConnectionLocal}
+	}
 }
 
 // serve is a new process of the plugin.
@@ -266,9 +284,7 @@ func (p *createPlug) serve(t *testing.T) resourcev2.Provider {
 			typ.Capabilities = []resourcev2.Capability{{Operation: resourcev2.OperationGet, Scope: anywhere}, {Operation: resourcev2.OperationCreate, Scope: anywhere, DryRun: dry != nil}}
 			p.mu.Lock()
 			defer p.mu.Unlock()
-			if p.hint != "" {
-				typ.NativeAuthorityHint = &resourcev2.NativeAuthorityHint{Scheme: "test", ID: p.hint, Continuity: resourcev2.ContinuityConnectionLocal}
-			}
+			p.describe(typ)
 			return catalog, nil
 		},
 		Lifecycle: lifecycle, Registrations: []resourcev2.Registration[createClient]{registration},
@@ -521,7 +537,9 @@ func (r *createRig) saved() map[string]string {
 		if err != nil || entry.IsDir() {
 			return nil //nolint:nilerr // There is no folder before the first run.
 		}
-		raw, readErr := r.state.RootDir().ReadFile(strings.TrimPrefix(path, r.state.Root()+"/"))
+		within, relErr := filepath.Rel(r.state.Root(), path)
+		require.NoError(r.t, relErr)
+		raw, readErr := r.state.RootDir().ReadFile(within)
 		require.NoError(r.t, readErr)
 		out[path] = string(raw)
 		return nil

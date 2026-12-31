@@ -56,13 +56,28 @@ const sent = (): Sent[] =>
       return { plugin, lane, payload: JSON.parse(payload) as Record<string, unknown> };
     },
   );
-const creates = () => sent().filter(({ lane }) => lane === 'create');
+const creates = () =>
+  sent().filter(({ lane, payload }) => lane === 'create' && payload.known !== true);
+const lookups = () => sent().filter(({ payload }) => payload.known === true);
+/** A host that answers each create with `outcome`, and knows nothing of a press that is only looked up. */
+const hostAnswers =
+  (outcome?: CreateOutcome) =>
+  async (_method: string, _plugin: string, lane: string, payload: string): Promise<unknown> =>
+    Promise.resolve(
+      lane !== 'create'
+        ? { value: { kind: 'bool', value: true } }
+        : {
+            create: (JSON.parse(payload) as { known?: boolean }).known
+              ? { status: 'unknown-press' }
+              : outcome,
+          },
+    );
 const answer = (outcome: CreateOutcome) =>
   transport.call.mockResolvedValueOnce({ create: outcome });
 const shown = () => true;
 
 beforeEach(() => {
-  transport.call.mockReset();
+  transport.call.mockReset().mockImplementation(hostAnswers());
 });
 
 describe('createObject of a page', () => {
@@ -92,11 +107,11 @@ describe('createObject of a page', () => {
     );
   });
 
-  it('asks nothing for a page that is not on screen', async () => {
+  it('asks nobody for a page that is not on screen', async () => {
     expect(
       await pageCreates('inventory', new AbortController().signal)(options, () => false),
     ).toEqual({ status: 'denied' });
-    expect(transport.call).not.toHaveBeenCalled();
+    expect(creates()).toEqual([]);
   });
 
   it('outside a page it rejects', async () => {
@@ -161,6 +176,77 @@ describe('a lost call', () => {
   });
 });
 
+describe('a press that this load of the page does not know', () => {
+  const stopped: CreateOutcome = {
+    status: 'refused',
+    code: 'UNAVAILABLE',
+    message: 'The plugin stopped. Nothing was sent.',
+  };
+  /** Each way in which the page would answer by itself, and what it then says. */
+  const ways: ReadonlyArray<
+    [
+      name: string,
+      more: Partial<CreateOptions>,
+      onScreen: boolean,
+      ended: boolean,
+      own: CreateOutcome,
+    ]
+  > = [
+    ['its signal has ended', { signal: AbortSignal.abort() }, true, false, { status: 'cancelled' }],
+    ['the page is not on screen', {}, false, false, { status: 'denied' }],
+    ['the plugin has stopped', {}, true, true, stopped],
+  ];
+  const ask = (
+    [, more, onScreen, ended]: (typeof ways)[number],
+    create = pageCreates('inventory', ended ? AbortSignal.abort() : new AbortController().signal),
+  ) => create({ ...options, ...more }, () => onScreen);
+
+  it.each(ways)('is looked up where %s: the run of an earlier load is answered', async (...way) => {
+    answer({ status: 'run', run });
+    expect(await ask(way)).toEqual({ status: 'run', run });
+    expect(sent()).toHaveLength(1);
+    expect(lookups()[0]?.payload).toEqual({ ...options, known: true });
+  });
+
+  it.each(ways)(
+    'and that the host does not know either, where %s: nothing was sent',
+    async (...way) => {
+      expect(await ask(way)).toEqual(way[4]);
+      expect(creates()).toEqual([]);
+    },
+  );
+
+  it.each(ways)(
+    'says nothing of it where the look is lost and %s, and asks nobody later',
+    async (...way) => {
+      const create = pageCreates(
+        'inventory',
+        way[3] ? AbortSignal.abort() : new AbortController().signal,
+      );
+      transport.call.mockRejectedValueOnce(new Error('gone'));
+      await expect(ask(way, create)).rejects.toThrow();
+      expect(await ask(way, create)).toEqual(way[4]);
+      expect(creates()).toEqual([]);
+    },
+  );
+
+  it('is only looked up by each of two calls at once', async () => {
+    const create = pageCreates('inventory', new AbortController().signal);
+    await Promise.all([create(options, () => false), create(options, () => false)]);
+    expect(lookups()).toHaveLength(2);
+    expect(creates()).toEqual([]);
+  });
+
+  it('and that was used for other content is named to the next question', async () => {
+    const create = pageCreates('inventory', new AbortController().signal);
+    answer({ status: 'refused', code: 'PRESS_USED', message: 'Already used.', run });
+    await create(options, () => false);
+    answer({ status: 'denied' });
+    await create({ ...options, press: newPress() }, shown);
+    expect(creates()[0]?.payload.after).toBe(run.id);
+  });
+});
+
 describe('a press that the host has answered', () => {
   const make = () => pageCreates('inventory', new AbortController().signal);
 
@@ -172,7 +258,7 @@ describe('a press that the host has answered', () => {
     expect(await create({ ...options, signal: AbortSignal.abort() }, shown)).toEqual({
       status: 'cancelled',
     });
-    expect(transport.call).toHaveBeenCalledOnce();
+    expect(creates()).toHaveLength(1);
     answer({ status: 'run', run });
     expect(await create(options, shown)).toEqual({ status: 'run', run });
   });
@@ -182,7 +268,7 @@ describe('a press that the host has answered', () => {
     const used = { status: 'refused', message: 'Already used.', code: 'PRESS_USED' } as const;
     answer(used);
     await create(options, shown);
-    answer(used);
+    transport.call.mockImplementation(hostAnswers(used));
     expect(await create(options, () => false)).toEqual(used);
   });
 
@@ -198,9 +284,7 @@ describe('a press that the host has answered', () => {
       await expect(create(options, shown)).rejects.toThrow();
       answer(outcome);
       await create(options, shown);
-      transport.call.mockImplementation(async (_method, _plugin, lane: string) =>
-        Promise.resolve(lane === 'create' ? { create: { status: 'run', run } } : {}),
-      );
+      transport.call.mockImplementation(hostAnswers({ status: 'run', run }));
       expect(await create({ ...options, signal: AbortSignal.abort() }, () => false)).toEqual({
         status: 'run',
         run,
@@ -224,9 +308,7 @@ describe('a press that the host has answered', () => {
       const [one, two] = calls as [(typeof calls)[0], (typeof calls)[0]];
       /** A call that this side alone would answer "denied" or "cancelled". */
       const asksAgain = async () => {
-        transport.call.mockImplementation(async (_method, _plugin, lane: string) =>
-          Promise.resolve(lane === 'create' ? { create: { status: 'run', run } } : {}),
-        );
+        transport.call.mockImplementation(hostAnswers({ status: 'run', run }));
         for (const [signal, onScreen] of [
           [undefined, false],
           [AbortSignal.abort(), true],
@@ -281,7 +363,7 @@ describe('a press that the host has answered', () => {
     await create(options, shown);
     first.reject(new Error('gone'));
     await expect(lost).rejects.toThrow();
-    answer({ status: 'run', run });
+    transport.call.mockImplementation(hostAnswers({ status: 'run', run }));
     expect(await create(options, () => false)).toEqual({ status: 'run', run });
   });
 });
@@ -294,7 +376,7 @@ describe('signal', () => {
         shown,
       ),
     ).toEqual({ status: 'cancelled' });
-    expect(transport.call).not.toHaveBeenCalled();
+    expect(creates()).toEqual([]);
   });
 
   it.each<[string, CreateOutcome]>([
@@ -381,7 +463,7 @@ describe('signal', () => {
     it('that has ended before the call asks nothing', async () => {
       const create = pageCreates('inventory', AbortSignal.abort());
       expect(await create(options, shown)).toEqual(stopped);
-      expect(transport.call).not.toHaveBeenCalled();
+      expect(creates()).toEqual([]);
     });
   });
 

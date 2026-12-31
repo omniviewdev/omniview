@@ -30,9 +30,9 @@ const (
 )
 
 // fit cuts objects, then texts, until the file has at most the size of a report. The end and the handle are never cut. The
-// next look brings the same objects again, so what was cut is not added up.
+// next look brings the same objects again, so Store.change takes them out of what was cut before.
 func (f *File) fit() ([]byte, error) {
-	all, more := len(f.Objects), f.More
+	all, cut := len(f.Objects), f.Cut
 	for {
 		raw, err := json.Marshal(f)
 		if err != nil || len(raw) <= resourcev2.MaxReportBytes {
@@ -41,7 +41,7 @@ func (f *File) fit() ([]byte, error) {
 		switch {
 		case len(f.Objects) > 0:
 			f.Objects = declaredFirst(f.Objects)[:len(f.Objects)/2]
-			f.More, f.Complete = max(more, count(all-len(f.Objects))), false
+			f.Cut, f.Complete = count(int(cut)+all-len(f.Objects)), false
 		case len(f.Warnings) > 0:
 			f.Warnings = f.Warnings[:len(f.Warnings)/2]
 		case len(f.Waits) > 0:

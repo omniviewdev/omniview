@@ -5,6 +5,7 @@ import (
 	"maps"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/runs"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -115,7 +116,7 @@ func (n *heardNow) over() bool {
 	}
 }
 
-func (r *createRuns) RunNow(ctx context.Context, f runs.File, whole bool) runs.Now {
+func (r *createRuns) RunNow(ctx context.Context, f runs.File, account actions.RunAccount) runs.Now {
 	connection := f.Head.Route.Connection
 	read := func() runs.Now {
 		var now runs.Now
@@ -125,10 +126,10 @@ func (r *createRuns) RunNow(ctx context.Context, f runs.File, whole bool) runs.N
 		return now
 	}
 	now := read()
-	if !whole || !now.Up || now.Moving {
+	if account == actions.AccountNotAsked || !now.Up || now.Moving {
 		return now
 	}
-	heard := r.ask(ctx, heardPlace{f.Plugin, f.Head.Route})
+	heard := r.ask(ctx, heardPlace{f.Plugin, f.Head.Route}, account == actions.AccountAnew)
 	select {
 	case <-heard.done:
 	case <-ctx.Done(): // The question goes on for the others.
@@ -143,13 +144,13 @@ func (r *createRuns) RunNow(ctx context.Context, f runs.File, whole bool) runs.N
 	return now
 }
 
-// ask asks a connection for its account, or answers the question that was asked a moment ago, or is asked right now.
-func (r *createRuns) ask(ctx context.Context, key heardPlace) *heardNow {
+// ask asks a connection for its account. Unless it is to be asked anew, the question that was asked a moment ago, or is asked right now, answers too.
+func (r *createRuns) ask(ctx context.Context, key heardPlace, anew bool) *heardNow {
 	of, _ := startOf(r.generations, key.plugin, key.route.Connection)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	maps.DeleteFunc(r.heard, func(_ heardPlace, one *heardNow) bool { return one.over() })
-	if one := r.heard[key]; one != nil && one.of == of {
+	if one := r.heard[key]; one != nil && one.of == of && !anew {
 		return one
 	}
 	if r.heard == nil {

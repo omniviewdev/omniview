@@ -6,6 +6,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -238,8 +240,8 @@ func TestAPressOfAnUnreadableFileIsNotSentAgain(t *testing.T) {
 		})
 	}
 	t.Run("a closed folder", func(t *testing.T) {
-		if os.Getuid() == 0 {
-			t.Skip("root reads every folder")
+		if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+			t.Skip("requires unprivileged Unix directory permissions")
 		}
 		r := newCreateRig(t)
 		call := r.call(pressOne, "db-1")
@@ -295,8 +297,8 @@ func TestARefusalStaysItsDay(t *testing.T) {
 }
 
 func TestAFailedSaveLeavesNoFile(t *testing.T) {
-	if os.Getuid() == 0 {
-		t.Skip("root writes to every folder")
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("requires unprivileged Unix directory permissions")
 	}
 	bothLanes(t, func(t *testing.T, r *createRig) {
 		r.made(r.call(pressOne, "db-1")) // It makes the folder.
@@ -571,7 +573,10 @@ func TestTheRecordHasNoInput(t *testing.T) {
 	require.Len(t, r.file(run.ID).Objects, 1, "the touched object is still there")
 	require.Contains(t, after.Words, "Created: Snapshot")
 	require.NotContains(t, after.Words, createSecret)
-	everything := []any{during, r.saved(), r.activity.Snapshot(), r.logs.Records(), r.questions(), r.events}
+	r.mu.Lock()
+	events := slices.Clone(r.events)
+	r.mu.Unlock()
+	everything := []any{during, r.saved(), r.activity.Snapshot(), r.logs.Records(), r.questions(), events}
 	for _, part := range everything {
 		raw, err := json.Marshal(part)
 		require.NoError(t, err)
@@ -801,9 +806,21 @@ func TestAnErrorOfACreateDoesNotSayThatNothingWasSent(t *testing.T) {
 		encoded := encode(r.call(strings.Repeat("b", 25)+strconv.Itoa(i), "db-2"))
 		asking.Go(func() { _, _ = r.service.Run(window, createPlugin, "create", encoded) })
 	}
-	full := func() bool { _, err := r.lane("create", sent); return err != nil }
+	other := r.call(strings.Repeat("c", 26), "db-3")
+	full := func() bool { return r.create(other).Code == "RESOURCE_LIMIT" }
+	r.person(func(ctx context.Context, asked access.Confirmation) (bool, error) {
+		if strings.Contains(asked.Title, "db-3") {
+			return false, nil // There was a place still.
+		}
+		<-ctx.Done()
+		return false, ctx.Err()
+	})
 	if assert.Eventually(t, full, eventually, often, "the page has no place left") {
-		fails(r.window, encode(sent), "a page that has too many calls")
+		answer := r.create(other)
+		require.Equal(t, "refused", answer.Status)
+		require.Equal(t, "Too many creates at once. Nothing was sent.", answer.Message)
+		require.NotNil(t, r.create(sent).Run, "a press that was sent is told all the same")
+		fails(t.Context(), encode(sent), "no window, and too many calls")
 	}
 	end()
 	asking.Wait()
@@ -854,4 +871,112 @@ func TestASignalAfterTheSendStopsNothing(t *testing.T) {
 		working.release()
 		require.Equal(t, "Created", (<-answered).Words)
 	})
+}
+
+// Between the check of the account and the send lie the catalog, the gate and the save, and a mutate compares nothing by itself.
+func TestTheAccountMovesRightBeforeTheSend(t *testing.T) {
+	bothLanes(t, func(t *testing.T, r *createRig) {
+		stop := r.files.Subscribe(func(runs.File) { r.plug.set(func(p *createPlug) { p.place = "account-2" }) }) // The save tells it.
+		answer := r.create(r.call(pressOne, "db-1"))
+		stop()
+		require.Zero(t, r.plug.sends())
+		require.Equal(t, "refused", answer.Status)
+		require.Contains(t, answer.Message, "another account")
+		require.Contains(t, answer.Message, "Nothing was sent.")
+	})
+}
+
+func TestACallWithOtherContentIsNoPartOfTheFirst(t *testing.T) {
+	r := newCreateRig(t)
+	asked, answer := make(chan struct{}), make(chan struct{})
+	r.person(func(ctx context.Context, _ access.Confirmation) (bool, error) {
+		close(asked)
+		select {
+		case <-answer:
+			return true, nil
+		case <-ctx.Done():
+			return false, ctx.Err()
+		}
+	})
+	one := r.call(pressOne, "db-1", func(call createCall) { call["call"] = "one" })
+	two := r.call(pressOne, "db-2", func(call createCall) { call["call"] = "two" })
+	first := make(chan actions.CreateAnswer, 1)
+	go func() { first <- r.create(one) }()
+	<-asked
+	require.Equal(t, actions.PressUsed, r.create(two).Code)
+	result, err := r.lane("create-withdraw", map[string]any{"press": pressOne, "call": "two"})
+	require.NoError(t, err)
+	require.False(t, result.Value.Bool)
+	close(answer)
+	require.Equal(t, "run", (<-first).Status)
+}
+
+// A page that was loaded anew does not know which presses were sent.
+func TestAPageAsksWhatIsKnownOfAPress(t *testing.T) {
+	bothLanes(t, func(t *testing.T, r *createRig) {
+		known := func(name string) createCall {
+			return r.call(pressOne, name, func(call createCall) { call["known"], call["call"] = true, "looks" })
+		}
+		look, other := known("db-1"), known("db-2")
+		require.Equal(t, "unknown-press", r.create(look).Status)
+		require.Empty(t, r.questions())
+		require.Empty(t, r.saved())
+
+		asked, answer := make(chan struct{}), make(chan struct{})
+		r.person(func(context.Context, access.Confirmation) (bool, error) { close(asked); <-answer; return true, nil })
+		call := r.call(pressOne, "db-1")
+		go r.create(call)
+		<-asked
+		waits := make(chan actions.CreateAnswer, 1)
+		go func() { waits <- r.create(look) }()
+		require.Equal(t, actions.PressUsed, r.create(other).Code)
+		result, err := r.lane("create-withdraw", map[string]any{"press": pressOne, "call": "looks"})
+		require.NoError(t, err)
+		require.False(t, result.Value.Bool, "it takes nobody's question back")
+		close(answer)
+		sent := (<-waits).Run
+		require.NotNil(t, sent)
+
+		r.reboot() // The plugin is not there, and neither is its connection.
+		require.Equal(t, sent.ID, r.create(look).Run.ID)
+		require.Equal(t, actions.PressUsed, r.create(other).Code)
+		require.Equal(t, 1, r.plug.sends())
+		require.Len(t, r.questions(), 1)
+	})
+}
+
+func TestAYesToAQuestionThatIsOutOfDateIsAskedAgain(t *testing.T) {
+	r := newCreateRig(t)
+	r.answers(func() error { return errors.New("lost") })
+	asked, answer := make(chan struct{}, 3), make(chan bool)
+	r.person(func(context.Context, access.Confirmation) (bool, error) { asked <- struct{}{}; return <-answer, nil })
+	one, two := r.call(pressOne, "db-1"), r.call(pressTwo, "db-1")
+	first, second := make(chan actions.CreateAnswer, 1), make(chan actions.CreateAnswer, 1)
+	go func() { first <- r.create(one) }()
+	<-asked
+	go func() { second <- r.create(two) }()
+	time.Sleep(300 * time.Millisecond) // The second question stands in the line by now. If not, it warns at once, and the test proves less.
+	answer <- true
+	require.Equal(t, "unknown", (<-first).Run.Outcome)
+	<-asked
+	if len(warningsOf(r.question())) == 0 {
+		answer <- true // The person did not read that the first one can exist.
+		<-asked
+	}
+	require.Contains(t, warningsOf(r.question())[0], "The first one can still exist: db-1")
+	answer <- false
+	require.Equal(t, "denied", (<-second).Status)
+	require.Equal(t, 1, r.plug.sends())
+}
+
+func TestTheQuestionDoesNotSayThatTheNameIsAny(t *testing.T) {
+	r := newCreateRig(t)
+	r.made(r.call(pressOne, "db-1", func(call createCall) {
+		r.plug.set(func(p *createPlug) { p.byName = true })
+		target := call["target"].(resourcev2.TypeActionTarget) //nolint:errcheck // The rig puts it there.
+		target.Scope = append(target.Scope, resourcev2.ScopeConstraint{Dimension: "name", Match: resourcev2.ScopeAny})
+		call["target"] = target
+	}))
+	require.NotNil(t, r.question().TypeTarget)
+	require.Equal(t, "name", r.question().TypeTarget.IDDimension, "the window leaves this one out")
 }

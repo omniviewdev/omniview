@@ -194,7 +194,7 @@ func (f File) sideWords() []string {
 			parts = append(parts, f.objectWords(o, outcome))
 		}
 	}
-	if others := uint64(max(len(f.Objects)-maxNamed, 0)) + uint64(f.More); others > 0 {
+	if others := uint64(max(len(f.Objects)-maxNamed, 0)) + uint64(f.More) + uint64(f.Cut); others > 0 {
 		parts = append(parts, fmt.Sprintf("And %d more", others))
 	}
 	if f.Complete || outcome == resourcev2.Failed && effect == resourcev2.EffectNone {

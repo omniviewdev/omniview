@@ -47,7 +47,8 @@ type RunResults = {
   'delete-withdraw': { value: Value };
   'run-withdraw': { value: Value };
   command: { value: Value };
-  create: { create: CreateOutcome };
+  /** `unknown-press` answers only a create that is sent with `known`, which looks a press up. */
+  create: { create: CreateOutcome | { readonly status: 'unknown-press' } };
   'create-withdraw': { value: Value };
   runs: { runs?: readonly RunEntry[] };
   'run-do': { runs?: readonly RunEntry[] };

@@ -214,7 +214,7 @@ func (r *createRuns) prepare(ctx context.Context, pluginID string, in actions.Cr
 	schema, withheld, _ := r.host.applySchema(ctx, pluginID, provider, generation, mutation, representation, nil)
 	plan := actions.CreatePlan{
 		Context: unread, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName,
-		Revision: stamp.Changes, Exists: false, Privacy: newApplyScope(ctx, schema), Covered: coveredPlaces(ctx, schema),
+		Revision: stamp.Changes, IDDimension: actions.IDDimension(&descriptor), Exists: false, Privacy: newApplyScope(ctx, schema), Covered: coveredPlaces(ctx, schema),
 		Sensitive: withheld || descriptor.History != nil && descriptor.History.Sensitive,
 		Writes:    offer.writes, Facts: offer.facts,
 		Place: func(ctx context.Context) (actions.CreatePlace, error) {

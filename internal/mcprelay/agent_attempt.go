@@ -15,6 +15,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/agentout"
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -25,6 +26,8 @@ const (
 	agentRecordUnavailable = "could not record the agent operation"
 	resourceActionGroup    = "action"
 	resourceWriteGroup     = "write"
+	// placeStateWithin bounds what a question waits for to say whether the account is known.
+	placeStateWithin = 5 * time.Second
 )
 
 var errAgentRecordUnavailable = errors.New(agentRecordUnavailable)
@@ -237,11 +240,25 @@ func (r *Relay) finishAgentAttempt(ctx context.Context, attempt *agentAttempt, e
 	r.authority.Record(ctx, string(outcome))
 }
 
+// placeState is what a connection says of the account that it reaches, as types.ConnectionStatus has it. It is empty where nobody says so in time.
+func (r *Relay) placeState(ctx context.Context, tool ToolInfo, connection string) string {
+	ctx, cancel := context.WithTimeout(invocation.HostContext(ctx), placeStateWithin)
+	defer cancel()
+	status, err := r.connections.CheckConnection(ctx, cmp.Or(tool.ConnectionOwner, tool.PluginID), connection)
+	if err != nil {
+		return ""
+	}
+	return status.PlaceState
+}
+
 func (r *Relay) prepareAgentAttempt(ctx context.Context, attempt *agentAttempt, tool ToolInfo, exact *resourceInvocation, confirm bool, approve func(context.Context) error) (context.Context, error) {
 	begin := !tool.ReadOnly && !attempt.unresolved && attempt.run == nil
 	var req access.Confirmation
 	if begin || confirm {
 		req = r.authority.confirmation(ctx, confirm)
+	}
+	if confirm && tool.Group == "" && tool.creates() {
+		req.Facts = append(req.Facts, actions.NothingToldOfCreate(cmp.Or(req.PluginName, req.PluginID), r.placeState(ctx, tool, req.ConnectionID)))
 	}
 	if begin {
 		var err error

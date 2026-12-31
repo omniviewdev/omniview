@@ -59,5 +59,5 @@ func TestTheQuestionOfAnAgentsCreateIsOfACreate(t *testing.T) {
 	require.Contains(t, asked.TitleParts, access.TitlePart{Text: asked.Target.Object, Value: true})
 	require.Equal(t, "Create", asked.Label)
 	require.Empty(t, asked.Message)
-	require.Equal(t, []access.Fact{{Label: "Not told", Values: []access.FactValue{{Text: "Not told by alpha: side effects, preview"}}}}, asked.Facts)
+	require.Equal(t, []access.Fact{{Label: "Not told", Values: []access.FactValue{{Text: "Not told by alpha: account, side effects, preview"}}}}, asked.Facts)
 }

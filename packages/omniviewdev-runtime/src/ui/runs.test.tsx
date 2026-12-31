@@ -9,6 +9,7 @@ import { useRun, useRuns, type RunEntry } from './runs';
 const host = vi.hoisted(() => ({
   call: vi.fn(),
   connect: vi.fn(),
+  snapshot: { phase: 'connected' } as { phase: string; message?: string; silent?: boolean },
   events: new Set<(event: unknown) => void>(),
   back: new Set<() => void>(),
 }));
@@ -30,6 +31,7 @@ vi.mock('../eventsReconnect', () => ({
 }));
 vi.mock('../connection/connectionReadiness', () => ({
   connectionReadinessStore: (plugin: string, connection: string) => ({
+    getSnapshot: () => host.snapshot,
     retryByPress: async () => {
       host.connect(plugin, connection);
       return Promise.resolve();
@@ -81,6 +83,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   held = {};
   host.connect.mockReset();
+  host.snapshot = { phase: 'connected' };
   host.call
     .mockReset()
     .mockImplementation(async (_method, plugin: string, lane: string, payload: string) => {
@@ -432,6 +435,107 @@ describe('RunLine', () => {
     await press(name);
     expect(host.connect).toHaveBeenCalledExactlyOnceWith(PLUGIN, 'east');
     expect(done()).toEqual([]);
+  });
+
+  it.each([
+    ['Sign in', 'signIn', { phase: 'unauthorized', message: 'The login was refused.' }],
+    ['Connect', 'connect', { phase: 'error', message: 'The server did not answer.' }],
+    ['Connect', 'connect', { phase: 'connected', silent: true, message: 'The server is silent.' }],
+  ] as const)('%s that fails says why, for as long as it is offered', async (name, can, found) => {
+    await draw(view('a', { can: [can] }));
+    host.snapshot = found;
+    await press(name);
+    expect(screen.getByText(found.message)).toBeTruthy();
+    held[PLUGIN] = [entry(view('a'))];
+    await tell({ run: 'a' });
+    expect(screen.queryByText(found.message)).toBeNull();
+  });
+
+  it('that fails without a sentence says so, and one that goes on is no failure', async () => {
+    await draw(view('a', { can: ['connect'] }));
+    host.snapshot = { phase: 'connecting' };
+    await press('Connect');
+    expect(screen.queryByText('The connection is not connected.')).toBeNull();
+    host.snapshot = { phase: 'disconnected' };
+    await press('Connect');
+    expect(screen.getByText('The connection is not connected.')).toBeTruthy();
+  });
+
+  it('sends one request for an action at a time, and holds up no other action', async () => {
+    await draw(view('a', { open: false, outcome: 'unknown', can: ['check', 'look', 'dismiss'] }));
+    const reply = Promise.withResolvers<unknown>();
+    host.call.mockReturnValueOnce(reply.promise);
+    await press('Look for it');
+    await press('Look for it');
+    await press('Check again');
+    await press('Look for it');
+    expect(done().map(([, asked]) => (asked as { do: string }).do)).toEqual(['look', 'check']);
+    expect(screen.getByRole('button', { name: 'Look for it' }).getAttribute('aria-busy')).toBe(
+      'true',
+    );
+    await act(async () => {
+      reply.resolve({ runs: [] });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await press('Look for it');
+    expect(done()).toHaveLength(3);
+  });
+
+  describe('that is given another run', () => {
+    const can = ['check', 'look', 'createAgain'] as const;
+    const of = (id: string) => view(id, { open: false, outcome: 'unknown', can });
+    const both = async () => {
+      const onCreateAgain = vi.fn();
+      held[PLUGIN] = [entry(of('a')), entry(of('b'))];
+      const line = (id: string) => (
+        <MenuHost>
+          <Line run={of(id)} onCreateAgain={onCreateAgain} />
+        </MenuHost>
+      );
+      const { rerender } = render(line('a'));
+      await settle();
+      const change = async () => {
+        rerender(line('b'));
+        await settle();
+      };
+
+      return { change, onCreateAgain };
+    };
+
+    it('has no menu of the first any more', async () => {
+      const { change, onCreateAgain } = await both();
+      await press('More actions');
+      await change();
+      expect(screen.queryByRole('menuitem')).toBeNull();
+      await press('More actions');
+      await act(async () => {
+        screen.getByRole('menuitem', { name: 'Create again' }).click();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(onCreateAgain).toHaveBeenCalledExactlyOnceWith('b');
+    });
+
+    it('says no error of the first, and acts for the plugin of the page', async () => {
+      const { change } = await both();
+      const reply = Promise.withResolvers<unknown>();
+      host.call.mockReturnValueOnce(reply.promise);
+      await press('Look for it');
+      await change();
+      expect(
+        screen.getByRole('button', { name: 'Look for it' }).getAttribute('aria-busy'),
+      ).toBeNull();
+      await act(async () => {
+        reply.reject(
+          new Error(
+            JSON.stringify({ type: 'omniview:x', title: 'No', status: 503, detail: 'No.' }),
+          ),
+        );
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.queryByText('No.')).toBeNull();
+      await press('Look for it');
+      expect(done().at(-1)).toEqual([PLUGIN, { run: 'b', do: 'look' }]);
+    });
   });
 
   it('Open and Create again are the page’s', async () => {

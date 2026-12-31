@@ -94,7 +94,7 @@ func New(host Host, emit func(string, ActionSnapshot)) *Hub {
 		delegator: nil, borrowing: nil, pluginNames: nil, grants: liveGrants{mu: sync.Mutex{}, closed: false, live: nil},
 		creates: createFlights{mu: sync.Mutex{}, calls: nil, withdrawn: nil}, follow: runFollow{
 			files: nil, clock: wallClock{}, source: nil, rows: nil, emit: nil, mu: sync.Mutex{}, memories: nil, recalled: nil, named: nil, calling: nil,
-			watches: nil, atOnce: nil, shown: nil, told: nil, ctx: nil, stop: nil, timer: nil, looks: sync.WaitGroup{},
+			watches: nil, atOnce: nil, shown: nil, owed: nil, rowing: sync.Mutex{}, told: nil, ctx: nil, stop: nil, timer: nil, looks: sync.WaitGroup{},
 		},
 	}
 }

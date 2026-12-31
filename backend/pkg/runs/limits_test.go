@@ -24,7 +24,7 @@ func TestAFileHasAtMostTheSizeOfAReport(t *testing.T) {
 	for range 3 { // The same look again counts nothing twice.
 		f, err = s.Change("A", func(f *File) { f.Objects, f.Complete = objects, true })
 		require.NoError(t, err)
-		require.Equal(t, 900, len(f.Objects)+int(f.More))
+		require.Contains(t, f.sideWords(), "And 898 more", "3 of them the plugin left out")
 	}
 	require.Equal(t, "snap", f.Objects[0].Effect, "a declared one is kept before others")
 	require.False(t, f.Complete)
@@ -190,4 +190,24 @@ func TestANameIsKeptAsItIsAndBounded(t *testing.T) {
 	require.Len(t, []rune(long.Named), maxText+1)
 	require.Len(t, []rune(long.Called()), maxText)
 	require.True(t, strings.HasSuffix(long.Called(), "…"), "a person sees that it was cut")
+}
+
+// What the plugin left out and what the file has no room for are both told, and a look that says the same counts nothing twice.
+func TestAFullFileKeepsWhatThePluginLeftOut(t *testing.T) {
+	d := newDisk(t)
+	s, err := open(d, start)
+	require.NoError(t, err)
+	require.NoError(t, s.Begin(run("A", press1, LaneWrite)))
+	var objects []resourcev2.RunObject
+	for i := range 900 {
+		objects = append(objects, resourcev2.RunObject{Label: fmt.Sprint(i, strings.Repeat("x", 250))})
+	}
+	for range 3 {
+		_, err = s.Change("A", func(f *File) { f.Objects, f.More = objects, 100 })
+		require.NoError(t, err)
+		s, _ = d.restart(t, start)
+		f, changeErr := s.Change("A", func(f *File) { f.Looks++ }) // It brings no object.
+		require.NoError(t, changeErr)
+		require.Contains(t, f.sideWords(), "And 995 more")
+	}
 }
