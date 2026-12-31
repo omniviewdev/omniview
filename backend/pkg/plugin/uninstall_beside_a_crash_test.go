@@ -83,23 +83,80 @@ func TestAnUninstallBesideACrashEndsAsAnUninstall(t *testing.T) {
 	}
 }
 
-// shutdownHook is a controller that calls stops while its plugin is stopped.
-type shutdownHook struct {
-	*uninstallObserverStub
-	stops func()
+// A plugin whose uninstall is not finished cannot start, and only the uninstall can finish it: a retry leaves it listed, with its error.
+func TestAReloadLeavesAPluginWhoseUninstallIsNotFinishedListed(t *testing.T) {
+	for name, reload := range personReloads() {
+		t.Run(name, func(t *testing.T) {
+			pm := loadedAlpha(t)
+			observer := newUninstallObserverStub()
+			observer.err = errors.New("store offline")
+			pm.connlessControllers[capability.Exec] = observer
+			failed, err := pm.UninstallPlugin("alpha")
+			require.Error(t, err)
+
+			_, err = reload(pm, "alpha")
+			require.ErrorContains(t, err, "complete the pending uninstall")
+			listed := pm.ListPlugins()
+			require.Len(t, listed, 1)
+			require.Equal(t, failed.Phase, listed[0].Phase)
+			require.Equal(t, failed.LastError, listed[0].LastError)
+
+			observer.err = nil
+			_, err = pm.UninstallPlugin("alpha")
+			require.NoError(t, err)
+			require.Empty(t, pm.ListPlugins())
+			recovery, err := pm.readUninstallRecovery("alpha")
+			require.NoError(t, err)
+			require.Nil(t, recovery)
+		})
+	}
 }
 
-func (h *shutdownHook) OnPluginShutdown(string, config.PluginMeta) error { h.stops(); return nil }
-
-// A release can be refused, and remembered, while the uninstall stops the plugin.
-func TestAFailedUninstallKeepsWhatTheRecordCameToHold(t *testing.T) {
+// A marker that cannot be read says that an uninstall may be owed. The next start moves it aside. Until then the plugin is left as it is.
+func TestAReloadDoesNotStopAPluginWhoseUninstallMarkerCannotBeRead(t *testing.T) {
 	pm := loadedAlpha(t)
-	hook := &shutdownHook{uninstallObserverStub: newUninstallObserverStub(), stops: func() { pm.rememberUnfit("alpha", "2.0.0", "sum", "newer") }}
-	hook.err = errors.New("store offline")
-	pm.connlessControllers[capability.Exec] = hook
-	_, err := pm.UninstallPlugin("alpha")
-	require.Error(t, err)
-	require.Len(t, pm.records["alpha"].UnfitReleases, 1)
+	require.NoError(t, pm.stateRoot.WriteFile(uninstallRecoveryName("alpha"), []byte("{"), 0o600))
+	_, err := pm.ReloadPlugin("alpha")
+	require.ErrorContains(t, err, "Invalid pending plugin uninstall")
+	listed := pm.ListPlugins()
+	require.Len(t, listed, 1)
+	require.Equal(t, string(lifecycle.PhaseRunning), listed[0].Phase)
+}
+
+// An uninstall writes its marker without the lifecycle lock, so it can come after a reload has looked for one.
+func TestAnUninstallThatBeginsWithinAReloadFindsThePluginListed(t *testing.T) {
+	pm := loadedAlpha(t)
+	recorder := &reloadHook{whenReloaded: func() {
+		_, err := pm.prepareUninstallRecovery("alpha", pm.records["alpha"])
+		require.NoError(t, err)
+	}}
+	pm.emitter = recorder
+	_, err := pm.ReloadPlugin("alpha")
+	require.ErrorContains(t, err, "complete the pending uninstall")
+	require.Equal(t, toldOf("alpha", "reloaded", "failed"), toldUnloaded(t, recorder.getEvents()))
+	listed := pm.ListPlugins()
+	require.Len(t, listed, 1)
+	require.Equal(t, string(lifecycle.PhaseFailed), listed[0].Phase)
+	_, err = pm.UninstallPlugin("alpha")
+	require.NoError(t, err)
+	require.Empty(t, pm.ListPlugins())
+}
+
+// reloadHook is an emitter that calls whenReloaded once, where a reload has stopped the plugin and has not begun to load it.
+type reloadHook struct {
+	testRecordingEmitter
+	once         sync.Once
+	whenReloaded func()
+}
+
+func (h *reloadHook) Emit(event string, data ...any) {
+	h.testRecordingEmitter.Emit(event, data...)
+	if event != EventUnloaded {
+		return
+	}
+	if told, ok := data[0].(UnloadedPayload); ok && told.Cause == UnloadReloaded {
+		h.once.Do(h.whenReloaded)
+	}
 }
 
 func loadedAlpha(t *testing.T) *pluginManager {

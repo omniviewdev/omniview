@@ -929,22 +929,18 @@ func (pm *pluginManager) uninstallPlugin(ctx context.Context, id string) (plugin
 		}
 		log.Warnw(ctx, "plugin uninstall did not complete", "pluginID", id, "incomplete", incomplete,
 			"staged", staged, "errorClass", telemetryutil.ErrorClass(cause))
-		// Copied again: a release that was refused until the unload is remembered on the record that was held.
-		pm.recordsMu.RLock()
-		restored := *held
-		pm.recordsMu.RUnlock()
-		restored.Phase = lifecycle.PhaseStopped
+		record.Phase = lifecycle.PhaseStopped
 		if incomplete {
-			restored.Phase = lifecycle.PhaseFailed
+			record.Phase = lifecycle.PhaseFailed
 		}
-		restored.Backend = nil
-		restored.LastError = cause.Error()
-		if restored.StateMachine != nil {
-			restored.StateMachine.ForcePhase(restored.Phase, "uninstall did not complete")
+		record.Backend = nil
+		record.LastError = cause.Error()
+		if record.StateMachine != nil {
+			record.StateMachine.ForcePhase(record.Phase, "uninstall did not complete")
 		}
-		failed := restored.ToInfo()
+		failed := record.ToInfo()
 		pm.recordsMu.Lock()
-		pm.records[id] = &restored
+		pm.records[id] = record
 		pm.recordsMu.Unlock()
 		return failed, apperror.Internal(errors.Join(cause, pm.persistPluginOperation(id)), "Failed to uninstall plugin").WithInstance(id)
 	}
