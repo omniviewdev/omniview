@@ -407,6 +407,7 @@ import {
   type RailBadges,
 } from '../../shell/hostPages';
 import { HOST_PLUGIN, type RailBadge } from '../../shell/hostPages';
+import { canStep, stepHistory } from '../../shell/tabs/pageFocus';
 import { HOST_PLUGIN as ACTIONS_HOST } from './actions/types';
 import { createLinkHandler } from './pages/links';
 import { createResourceLinks, resourceRoute } from './pages/resources';
@@ -6928,13 +6929,20 @@ export function PluginHost({
           return;
         }
 
+        const direction =
+          id === 'host.tab.back' ? 'back' : id === 'host.tab.forward' ? 'forward' : undefined;
+        if (direction !== undefined && canStep(tabs, direction)) {
+          stepHistory(tabs, direction);
+          return;
+        }
+
         void Promise.resolve(host.palette.run({ id })).then((outcome) => {
           if (typeof outcome === 'object' && outcome.ok === false) {
             host.notices.announcer.polite.announce(outcome.reason ?? 'It could not run.');
           }
         });
       }),
-    [windows, host, updates],
+    [windows, host, updates, tabs],
   );
   useEffect(() => {
     if (windows === undefined) {

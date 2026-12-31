@@ -18,7 +18,7 @@ import { ActionHostContext } from '../actions/context';
 import { loadDialogPart } from '../actions/dialogPart';
 import type { ActionHost } from '../actions/host';
 import { createActionRunner, type ActionRunner } from '../actions/run';
-import { createActionStore, type ActionStore } from '../actions/store';
+import { createActionStore, recordRevisionOf, type ActionStore } from '../actions/store';
 import type { ActionItemV1, ActionTargetV1 } from '../actions/types';
 import {
   relationshipsPortOf,
@@ -90,12 +90,16 @@ vi.mock(
 
 type Read = {
   readonly incarnation?: string | undefined;
+  readonly sourceRevision?: string;
   readonly id?: string | undefined;
   readonly phase?: DataState['phase'];
 };
 
 /** The snapshot of the view of the far gadget's record, or of none when the read ended without one. */
-function snapshotOf({ incarnation, id = 'g', phase = 'ready' }: Read, answers: number) {
+function snapshotOf(
+  { incarnation, sourceRevision, id = 'g', phase = 'ready' }: Read,
+  answers: number,
+) {
   const record = {
     key: 'k',
     addressKey: 'a',
@@ -106,6 +110,7 @@ function snapshotOf({ incarnation, id = 'g', phase = 'ready' }: Read, answers: n
         address: { provider: 'cloud', authority: 'current', type: 'gadgets', scope: [], id },
         ...(incarnation === undefined ? {} : { incarnation }),
       },
+      ...(sourceRevision === undefined ? {} : { sourceRevision }),
       representation: { id: 'json' },
       body: {},
       // What a record says that the host cut from a complete one: a field that the reader named and the object leaves out is not in it.
@@ -657,6 +662,125 @@ describe('what a menu reads', () => {
     });
   });
 
+  describe('an action that only the plugin can say is allowed', () => {
+    const armed = (id: string): ActionDescriptor => ({
+      id,
+      label: id,
+      description: '',
+      icon: '',
+      scope: 'instance',
+      effect: 'write',
+      streaming: false,
+      availability: { reason: '', provider: { operations: ['gadgets:update'] } },
+    });
+    const opened = async (
+      answer: (
+        action: string,
+      ) => Promise<{ readonly action: string; readonly state: 'allowed' }> = async (action) => ({
+        action,
+        state: 'allowed',
+      }),
+    ) => {
+      const ask = vi.fn(async (_target: ActionTargetV1, actions: readonly string[]) =>
+        Promise.all(actions.map(answer)),
+      );
+      const discover = vi
+        .fn<() => Promise<readonly ActionDescriptor[]>>()
+        .mockResolvedValueOnce([armed('Old')])
+        .mockResolvedValue([armed('New')]);
+      const store = createActionStore(discover, undefined, undefined, ask);
+      world.snapshot = snapshotOf({ incarnation: 'uid-9', sourceRevision: '1' }, 1);
+      const { user, runAction } = await open(one, { store });
+      await press(user);
+      return { ask, store, user, runAction };
+    };
+    const expectOn = (name: string) => {
+      expect(entry(name)).not.toHaveAttribute('aria-disabled', 'true');
+    };
+
+    it('is asked about once for one list and one version of the object', async () => {
+      const { ask } = await opened();
+      expectOn('Old');
+      await publish({ incarnation: 'uid-9', sourceRevision: '1' });
+      expectOn('Old');
+      expect(ask).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['invalidate', 'reread'] as const)(
+      'is asked about again when the list is read again under the open menu (%s)',
+      async (again) => {
+        const { ask, store } = await opened();
+        act(() => {
+          store[again]('cloud', 'c1');
+        });
+        await flush();
+
+        expectOn('New');
+        expect(ask).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    it('is asked about again when the object has changed under the open menu', async () => {
+      const { ask } = await opened();
+      await publish({ incarnation: 'uid-9', sourceRevision: '2' });
+
+      expectOn('Old');
+      expect(ask).toHaveBeenCalledTimes(2);
+    });
+
+    it('can be pressed all the while when the object changes twenty times', async () => {
+      const never = new Promise<never>(() => undefined);
+      let answered = false;
+      const { ask, runAction, user } = await opened(async (action) => {
+        if (answered) {
+          return never;
+        }
+
+        answered = true;
+        return { action, state: 'allowed' };
+      });
+      for (let version = 2; version <= 21; version += 1) {
+        await publish({ incarnation: 'uid-9', sourceRevision: String(version) });
+        expectOn('Old');
+      }
+
+      // Once for each version, as the row menu does.
+      expect(ask).toHaveBeenCalledTimes(21);
+      await choose(user, 'Old');
+      expect(recordRevisionOf(runAction.mock.calls[0][0])).toBe('21');
+      expect(runAction.mock.calls[0][0].disabledReason).toBeUndefined();
+    });
+
+    it('is not asked about again and again when the plugin gives no answer', async () => {
+      const { ask } = await opened(async () => Promise.reject(new Error('no answer')));
+
+      expect(entry('Old')).toHaveAttribute('aria-disabled', 'true');
+      expect(ask).toHaveBeenCalledTimes(1);
+    });
+
+    it('is not asked about once the menu has closed', async () => {
+      const { ask, store, user } = await opened();
+      await user.keyboard('{Escape}');
+      await flush();
+      act(() => {
+        store.invalidate('cloud', 'c1');
+      });
+      await flush();
+
+      expect(ask).toHaveBeenCalledTimes(1);
+    });
+
+    it('is not asked about once an action was chosen, while its run waits and the object changes', async () => {
+      const { ask, user, runAction } = await opened();
+      // `runAction` of the double says nothing of the end of the run, so the opening stays.
+      await choose(user, 'Old');
+      expect(runAction).toHaveBeenCalledTimes(1);
+      await publish({ incarnation: 'uid-9', sourceRevision: '2' });
+
+      expect(ask).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('is still reading while the connection is being checked', async () => {
     world.readiness = { phase: 'checking' };
     const { user } = await open();
@@ -759,7 +883,6 @@ describe('a menu that is opened', () => {
     ).toBeInTheDocument();
     await publish({ incarnation: 'uid-9' });
     expect(store.retain).toHaveBeenCalledTimes(1);
-    expect(store.requestAccess).toHaveBeenCalledTimes(1);
     await choose(user, 'Restart');
 
     const [ran, options] = runAction.mock.calls[0];
@@ -771,7 +894,8 @@ describe('a menu that is opened', () => {
     expect(options).toMatchObject({ subject: 'Gadget g' });
     expect(options?.preview).toBeUndefined();
     expect(options?.current?.()).toBe(true);
-    expect(stopAccess).toHaveBeenCalledTimes(1);
+    // Each hold on the answer is let go: the run takes its own.
+    expect(stopAccess).toHaveBeenCalledTimes(store.requestAccess.mock.calls.length);
     expect(release).not.toHaveBeenCalled();
     await act(async () => {
       options?.release?.();
@@ -813,7 +937,6 @@ describe('a menu that is opened', () => {
     });
     const actions = createActionStore(async () => [described('Restart', 0), described('Scale', 1)]);
     const retain = vi.spyOn(actions, 'retain');
-    const access = vi.spyOn(actions, 'requestAccess');
     const { user, runAction } = await open(one, { store: actions });
     await press(user);
     // The test engine draws a popover as shut and focuses nothing in it, so the menu is told to it as a plain element; the focus is then the first Down's.
@@ -828,7 +951,6 @@ describe('a menu that is opened', () => {
 
     expect(runAction.mock.calls.map(([ran]) => ran.ref.action)).toEqual(['Scale']);
     expect(retain).toHaveBeenCalledTimes(1);
-    expect(access).toHaveBeenCalledTimes(1);
   });
 
   it("says that the resource changed when the open menu's record becomes another one", async () => {

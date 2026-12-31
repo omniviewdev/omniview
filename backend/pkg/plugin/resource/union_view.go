@@ -89,6 +89,18 @@ func (m *unionMember) tell(v *sourceView) {
 	m.watch.Tell(progress)
 }
 
+// untold says that the rows of the view cannot be told: a snapshot of them has no room, or the host cannot read one of them, and the next would be no better. It takes no lock but the list's own.
+func (m *unionMember) untold(code string) {
+	if m == nil {
+		return
+	}
+	state := viewdata.UnionTooLarge
+	if code == union.CodeUnreadable {
+		state = viewdata.UnionFailed
+	}
+	m.watch.Tell(union.Progress{State: state, Code: code, Answered: true, Rows: 0, Complete: false, Since: time.Time{}})
+}
+
 // stood has the list look at the view again: the server behind it stopped answering, or answers again, or refuses the read. The caller holds the session's lock.
 func (v *sourceView) stood() { v.member.tell(v) }
 

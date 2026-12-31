@@ -17,7 +17,8 @@ func TestTheHostReadsHowListedConnectionsSignInAndAWindowDoesNot(t *testing.T) {
 		SignIn: link.SignIns{{Kind: link.KindAWSProfile, Value: "prod@0123456789abcdef", Parameters: map[string]string{"role": "arn:x"}}},
 		Keys:   []link.ConnectionKey{{Kind: link.KindHTTPOrigin, Value: "HTTPS://SSO.Example.com:443/start"}, {Kind: "other.kind", Value: "x"}},
 	}
-	ctrl := &controller{connections: map[string][]types.Connection{"p": {signsIn, {ID: "b", Name: "B"}}}}
+	ctrl := newJoinedController()
+	ctrl.connections["p"] = []types.Connection{signsIn, {ID: "b", Name: "B"}}
 
 	got := ListedSignIns(ctrl)
 

@@ -114,8 +114,8 @@ func (c *controller) heldIdentities() map[string][]ConnectionIdentity {
 
 // lastListedLocked is listed, what the list of a plugin holds, with the connections that a list that failed emptied from it
 // and none has listed since: a failure says nothing about which connections the plugin has. The caller holds connsMu.
-func (c *controller) lastListedLocked(pluginID string, listed []types.Connection) []types.Connection {
-	lost := c.lostConnections[pluginID]
+func (b *connectionBook) lastListedLocked(pluginID string, listed []types.Connection) []types.Connection {
+	lost := b.lostConnections[pluginID]
 	if len(lost) == 0 {
 		return listed
 	}
@@ -130,8 +130,8 @@ func (c *controller) lastListedLocked(pluginID string, listed []types.Connection
 
 // statesFormerIDsLocked says, from the features the plugin answered when it started, whether it states the former ids of its
 // connections, and whether the host's profiles are laid over what it lists. The caller holds pluginsMu.
-func (c *controller) statesFormerIDsLocked(pluginID string) (bool, bool) {
-	state := c.plugins[pluginID]
+func (g *generations) statesFormerIDsLocked(pluginID string) (bool, bool) {
+	state := g.plugins[pluginID]
 	if state == nil {
 		return false, false
 	}

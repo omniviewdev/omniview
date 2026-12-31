@@ -291,6 +291,8 @@ export type Keymap = {
   readonly editorChords: () => readonly string[];
   /** Whether this press is one of `editorChords`. */
   readonly takesFromEditor: (event: KeyEventLike) => boolean;
+  /** Whether a field of one line leaves this key to the application: Back and Forward, on a key that types, moves and deletes nothing there. */
+  readonly takesFromField: (event: KeyEventLike) => boolean;
 };
 
 /** Whether a chord bound in one context can be pressed where a chord bound in another is: the table in the header. */
@@ -313,11 +315,18 @@ const EVERYWHERE: readonly Context[] = ['global', 'tabs', 'palette'];
  * Whether a chord bound to the application is the application's in a code editor too. It is one that types nothing and edits nothing there: Command (Control where that is the platform's), Control with Alt, or a chord the host
  * reserves with a modifier. Command with a bracket indents, a Mac's Control alone is the text's editing keys (Control D deletes), and Alt alone types characters (Alt L is `@` on a German keyboard): those stay the editor's.
  */
-function leavesEditors(chord: string, platform: Platform): boolean {
-  if (chord === 'Mod+[' || chord === 'Mod+]') {
-    return false;
-  }
+const leavesEditors = (chord: string, platform: Platform): boolean =>
+  chord !== 'Mod+[' && chord !== 'Mod+]' && isCommandKey(chord, platform);
 
+/** The keys that move the caret or change the text whatever is held with them. */
+const TEXT_KEY = /\+(?:Arrow\w+|Home|End|Page\w+|Backspace|Delete|Insert|Enter|Space)$/;
+/** A field of one line has nothing to indent, and a list opens with the cursor in one: Back and Forward go from there. */
+const leavesFields = ({ command, chord }: Entry, platform: Platform): boolean =>
+  (command === 'host.tab.back' || command === 'host.tab.forward') &&
+  isCommandKey(chord, platform) &&
+  !TEXT_KEY.test(chord);
+
+function isCommandKey(chord: string, platform: Platform): boolean {
   const parts = new Set(chord.split('+').slice(0, -1));
   if (
     parts.has('Mod') ||
@@ -415,6 +424,7 @@ export function createKeymap(input: KeymapInput): Keymap {
 
   const actions = new Set((input.actions ?? []).map(({ command }) => command));
   const inEditors = new Set<Entry>();
+  const inFields = new Set<Entry>();
   for (const entry of entries) {
     add(byCommand, entry.command, entry);
     const resolved = resolveChord(entry.chord, platform);
@@ -434,6 +444,10 @@ export function createKeymap(input: KeymapInput): Keymap {
       !actions.has(entry.command)
     ) {
       inEditors.add(entry);
+    }
+
+    if (leavesFields(entry, platform)) {
+      inFields.add(entry);
     }
   }
 
@@ -541,6 +555,7 @@ export function createKeymap(input: KeymapInput): Keymap {
     conflict,
     editorChords: () => [...new Set([...inEditors].map(({ chord }) => chord))],
     takesFromEditor: (event) => lookup(event).some((hit) => inEditors.has(hit)),
+    takesFromField: (event) => lookup(event).some((hit) => inFields.has(hit)),
     validate: (command, contexts, chord, kind) => {
       if (parseChord(chord) === undefined) {
         return 'invalid';

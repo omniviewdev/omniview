@@ -3,7 +3,6 @@ package resource
 import (
 	"context"
 	"errors"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,7 +14,6 @@ import (
 
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
-	logging "github.com/omniviewdev/plugin-sdk/log"
 	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -86,20 +84,9 @@ func TestIsConnectionError_GRPCStatusErrors(t *testing.T) {
 // newCrashTestController builds a minimal controller suitable for
 // triggerCrashRecovery tests. It uses a recording emitter so we don't need Wails.
 func newCrashTestController() *controller {
-	ctrl := &controller{
-		logger:  logging.NewNop(),
-		emitter: NoopEmitter{},
-		schemas: resourcecatalog.NewCatalog(resourcecatalog.DefaultPolicy()),
-	}
-	ctrl.generations = generations{
-		logger:          ctrl.logger,
-		boundary:        nil,
-		failedCalls:     ctrl,
-		onProcessLost:   func(pluginID string) { ctrl.PluginGone(pluginID, false) },
-		onCrashCallback: nil,
-		pluginsMu:       sync.RWMutex{},
-		plugins:         make(map[string]*pluginState),
-	}
+	ctrl := newJoinedController()
+	ctrl.emitter = NoopEmitter{}
+	ctrl.schemas = resourcecatalog.NewCatalog(resourcecatalog.DefaultPolicy())
 	return ctrl
 }
 

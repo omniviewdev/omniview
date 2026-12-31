@@ -170,6 +170,68 @@ describe('the provider arm in the action store', () => {
     expect(reasonOf(store, 'item-0')).toMatch(/unavailable/i);
   });
 
+  describe('a new version of the object while it is asked of again', () => {
+    const at = (sourceRevision: string, over: Partial<ActionTargetV1> = {}): ActionTargetV1 => ({
+      ...target,
+      record: { ...record, sourceRevision },
+      ...over,
+    });
+    const said = (store: ActionStore, of: ActionTargetV1) =>
+      store.items(of).map(({ disabledReason }) => disabledReason);
+
+    it('keeps the last answers through any number of versions, until its own are here', async () => {
+      const gates: Array<(state: 'allowed' | 'denied') => void> = [];
+      const ask = vi.fn<AskAccess>(async (_target, ids) => {
+        const gate = Promise.withResolvers<'allowed' | 'denied'>();
+        gates.push(gate.resolve);
+        const state = await gate.promise;
+        return ids.map((action) => ({ action, state }));
+      });
+      const store = await openStore(catalog(1, 1), ask);
+      let release = store.requestAccess(at('0'));
+      expect(said(store, at('0'))[0]).toMatch(/checking your access/i);
+      gates[0]('allowed');
+      await vi.waitFor(() => {
+        expect(said(store, at('0'))).toEqual([undefined]);
+      });
+
+      for (let version = 1; version <= 20; version += 1) {
+        const next = store.requestAccess(at(String(version)));
+        release();
+        release = next;
+        expect(said(store, at(String(version)))).toEqual([undefined]);
+      }
+
+      expect(ask).toHaveBeenCalledTimes(21);
+      // The first nineteen are asked for nobody any more: only the last one's answer counts.
+      gates[5]('denied');
+      gates[20]('denied');
+      await vi.waitFor(() => {
+        expect(said(store, at('20'))[0]).toMatch(/example says/i);
+      });
+    });
+
+    it('waits for another object, and for one that no menu held an answer of', async () => {
+      const ask = vi
+        .fn<AskAccess>()
+        .mockResolvedValueOnce([{ action: 'item-0', state: 'allowed' }])
+        .mockReturnValue(new Promise(() => undefined));
+      const store = await openStore(catalog(1, 1), ask);
+      const release = store.requestAccess(at('1'));
+      await vi.waitFor(() => {
+        expect(said(store, at('1'))).toEqual([undefined]);
+      });
+
+      const recreated = at('2', { reference: { ...target.reference!, incarnation: 'second' } });
+      store.requestAccess(recreated);
+      expect(said(store, recreated)[0]).toMatch(/checking your access/i);
+
+      release();
+      store.requestAccess(at('3'));
+      expect(said(store, at('3'))[0]).toMatch(/checking your access/i);
+    });
+  });
+
   it('publishes the pending state when a menu starts asking, so an open menu can say so', async () => {
     const { ask } = deferredAnswer();
     const store = await openStore(catalog(2, 1), ask);

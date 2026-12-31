@@ -446,12 +446,20 @@ function deniedByPlugin(
     : `The action was not run. ${pluginSays(plugin, reason)}`;
 }
 
+/** What a person reads when the plugin does not allow them the action, which the host asks before it runs anything; `undefined` for any other failure. */
+function denialOf(error: unknown, plugin: string): string | undefined {
+  const { code, providerAccess } = parseAppError(error);
+  return code === 'FORBIDDEN' && providerAccess !== undefined
+    ? deniedByPlugin(plugin, providerAccess)
+    : undefined;
+}
+
 function publicIssue(error: unknown, plugin = 'The plugin'): RunIssue {
   if (error instanceof RunIssue) {
     return error;
   }
 
-  const { code, providerAccess } = parseAppError(error);
+  const { code } = parseAppError(error);
   if (code === 'DECLINED') {
     return new DeniedIssue();
   }
@@ -460,8 +468,9 @@ function publicIssue(error: unknown, plugin = 'The plugin'): RunIssue {
     return new RunIssue(cancelled);
   }
 
-  if (code === 'FORBIDDEN' && providerAccess !== undefined) {
-    return new RunIssue(deniedByPlugin(plugin, providerAccess));
+  const denial = denialOf(error, plugin);
+  if (denial !== undefined) {
+    return new RunIssue(denial);
   }
 
   // A source that did not answer is said in the host's own sentence: the fixed words alone name nothing a person can do. No word of a provider's is in it.
@@ -1992,6 +2001,16 @@ export function createActionRunner(
         let failure: string | undefined;
         // What was typed for a run that comes back to its form after the status of it took the form's place.
         let kept: Refused['draft'] | undefined;
+        /** A form that was not accepted asks again, with what was typed and why. */
+        const again = (draft: Refused['draft'], why: string) => {
+          check();
+          kept = draft;
+          refused = undefined;
+          failure = why;
+          sentToHost = false;
+          intent.answered();
+          setPending(undefined);
+        };
         // Once, and again for each run that sends the form back: with the fields it refused, or with the server's words.
         for (;;) {
           let draft: Refused['draft'] = {};
@@ -2219,18 +2238,30 @@ export function createActionRunner(
 
           if (envelope.lane === 'tracked' || envelope.lane === 'retry') {
             const { route } = envelope.request.request;
-            const record = await admitMutation(
-              pluginID,
-              route,
-              signal,
-              envelope,
-              () => {
-                sendWrite(route);
-              },
-              beforeDispatch,
-              readyIn,
-              approval,
-            );
+            let record: ActivityRecord;
+            try {
+              record = await admitMutation(
+                pluginID,
+                route,
+                signal,
+                envelope,
+                () => {
+                  sendWrite(route);
+                },
+                beforeDispatch,
+                readyIn,
+                approval,
+              );
+            } catch (error) {
+              const denial = asks ? denialOf(error, pluginID) : undefined;
+              if (denial === undefined || gone.signal.aborted) {
+                throw error;
+              }
+
+              again(draft, denial);
+              continue;
+            }
+
             // Admission is not completion. The operation's host-owned activity reports its outcome.
             const answer =
               waits === undefined || gone.signal.aborted
@@ -2245,6 +2276,7 @@ export function createActionRunner(
             const heard = !gone.signal.aborted && !signal.aborted;
             if (heard && typeof answer === 'object') {
               // Refused: the form asks again, with what was typed and the server's words.
+              kept = draft;
               failure = answer.refused;
               sentToHost = false;
               intent.answered();
@@ -2297,6 +2329,12 @@ export function createActionRunner(
                     },
                   });
           } catch (error) {
+            const denial = asks ? denialOf(error, pluginID) : undefined;
+            if (denial !== undefined) {
+              again(draft, denial);
+              continue;
+            }
+
             const { code, fields } = parseAppError(error);
             // Changed actions come first: the catalog is read again, and what was typed is not for the form of the new action.
             if (!asks || fields === undefined || code === 'RESET_REQUIRED') {
@@ -2306,6 +2344,7 @@ export function createActionRunner(
             check();
             setPending(undefined);
             refused = { draft, fields };
+            failure = undefined;
             continue;
           }
 
@@ -2366,53 +2405,85 @@ export function createActionRunner(
           }),
         });
         const supplied = options?.input;
-        const input =
-          supplied !== undefined
-            ? structuredClone(supplied)
-            : needsParameters(descriptor)
-              ? await ask(
-                  intent,
-                  first,
-                  (value) => {
-                    assertHostActionRequestBudget(pluginID, {
-                      lane: 'bulk',
-                      request: request(value),
-                    });
-                  },
-                  undefined,
-                  undefined,
-                  undefined,
-                  { items: selected, subject: undefined },
-                )
-              : emptyParameters(descriptor);
-        check();
-        show(null);
-        setPending(
-          new Set([
-            bulkPendingKey(pluginID, route.connection, first.ref.action),
-            ...selected.map(actionPendingKey),
-          ]),
-        );
+        const asks = supplied === undefined && needsParameters(descriptor);
+        const about: About = { items: selected, subject: undefined };
         // A new version of a target is the host's to judge: the question stands while the person and what they selected do.
         const approval = intent.approval({
-          about: { items: selected, subject: undefined },
+          about,
           reviewed: supplied === undefined && hasParameters(descriptor),
           stands: () => options?.current?.() ?? true,
         });
-        const record = await admitMutation(
-          pluginID,
-          route,
-          signal,
-          { lane: 'bulk', request: request(input) },
-          () => {
+        let typed: Refused['draft'] | undefined;
+        const keep = (draft: Refused['draft']) => {
+          typed = draft;
+        };
+        let failure: string | undefined;
+        let record: ActivityRecord;
+        // Once, and again for each batch that the plugin does not allow: with what was typed and why.
+        for (;;) {
+          let input: Value;
+          if (asks) {
+            const answered = ask(
+              intent,
+              first,
+              (value) => {
+                assertHostActionRequestBudget(pluginID, { lane: 'bulk', request: request(value) });
+              },
+              undefined,
+              undefined,
+              keep,
+              about,
+              undefined,
+              undefined,
+              undefined,
+              typed,
+            );
+            if (failure !== undefined && dialog?.kind === 'parameters') {
+              show({ ...dialog, failure });
+            }
+
+            input = await answered;
+          } else {
+            input =
+              supplied === undefined ? emptyParameters(descriptor) : structuredClone(supplied);
+          }
+
+          check();
+          show(null);
+          setPending(
+            new Set([
+              bulkPendingKey(pluginID, route.connection, first.ref.action),
+              ...selected.map(actionPendingKey),
+            ]),
+          );
+          try {
+            record = await admitMutation(
+              pluginID,
+              route,
+              signal,
+              { lane: 'bulk', request: request(input) },
+              () => {
+                check();
+                sent(pluginID, route, { asked: asksFirst(descriptor) });
+                signal.throwIfAborted();
+              },
+              undefined,
+              pluginID,
+              approval,
+            );
+            break;
+          } catch (error) {
+            failure = asks ? denialOf(error, pluginID) : undefined;
+            if (failure === undefined) {
+              throw error;
+            }
+
             check();
-            sent(pluginID, route, { asked: asksFirst(descriptor) });
-            signal.throwIfAborted();
-          },
-          undefined,
-          pluginID,
-          approval,
-        );
+            intent.answered();
+            setPending(undefined);
+          }
+        }
+
         requireKnownAdmission(record.task?.state);
         if (record.task === undefined) {
           throw new RunIssue(unknown);

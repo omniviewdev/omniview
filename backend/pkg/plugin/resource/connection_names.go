@@ -25,7 +25,7 @@ import (
 )
 
 // The names a person gave connections. The host says a name wherever it lists
-// connections to a window, in place of the source's: the cache of a plugin's connections (controller.connections) stays what the source
+// connections to a window, in place of the source's: the cache of a plugin's connections (connectionBook.connections) stays what the source
 // said, and shown puts a name on a copy at each place a window is answered (the list reads, GetDisplayedConnection, the results of a
 // start, a stop and a check, and the events that emitConnectionSync and emitConnectionStatus build). GetConnection, which plugin contexts
 // are built from, never says a name: it is the person's text and goes to no plugin.
@@ -212,17 +212,17 @@ func (n *connectionNames) replace(
 }
 
 // displayed is a copy of src as a window reads it (shown). It never changes src, which is the cache or a snapshot of it.
-func (c *controller) displayed(pluginID string, src []types.Connection) []types.Connection {
+func (b *connectionBook) displayed(pluginID string, src []types.Connection) []types.Connection {
 	out := make([]types.Connection, len(src))
 	for i, connection := range src {
-		out[i] = c.shown(pluginID, connection)
+		out[i] = b.shown(pluginID, connection)
 	}
 	return out
 }
 
 // shown is connection as a window reads it: under the name a person gave it, and without what no window reads (forWindow).
-func (c *controller) shown(pluginID string, connection types.Connection) types.Connection {
-	connection.Name = c.displayedName(pluginID, connection.ID, connection.Name)
+func (b *connectionBook) shown(pluginID string, connection types.Connection) types.Connection {
+	connection.Name = b.displayedName(pluginID, connection.ID, connection.Name)
 	forWindow(&connection)
 	return connection
 }
@@ -235,8 +235,8 @@ func forWindow(connection *types.Connection) {
 }
 
 // displayedName is the name a window says for a connection: the person's if there is one, else sourceName.
-func (c *controller) displayedName(pluginID, connectionID, sourceName string) string {
-	if name, named := c.identities.names.of(pluginID)[connectionID]; named {
+func (b *connectionBook) displayedName(pluginID, connectionID, sourceName string) string {
+	if name, named := b.identities.names.of(pluginID)[connectionID]; named {
 		return name
 	}
 	return sourceName
@@ -244,34 +244,34 @@ func (c *controller) displayedName(pluginID, connectionID, sourceName string) st
 
 // connectionNameOf is the name a window says for a connection the host lists, and empty when it lists none by the id. It reads the cache a listing is made
 // from, and asks nothing of the plugin.
-func (c *controller) connectionNameOf(pluginID, connectionID string) string {
-	c.connsMu.RLock()
-	listed := c.connections[pluginID]
-	c.connsMu.RUnlock()
+func (b *connectionBook) connectionNameOf(pluginID, connectionID string) string {
+	b.connsMu.RLock()
+	listed := b.connections[pluginID]
+	b.connsMu.RUnlock()
 	for _, connection := range listed {
 		if connection.ID == connectionID {
-			return c.displayedName(pluginID, connection.ID, connection.Name)
+			return b.displayedName(pluginID, connection.ID, connection.Name)
 		}
 	}
 	return ""
 }
 
 // connectionNamesOf is what a window calls every listed connection of a plugin, by id.
-func (c *controller) connectionNamesOf(pluginID string) map[string]string {
-	c.connsMu.RLock()
-	listed := c.connections[pluginID]
-	c.connsMu.RUnlock()
+func (b *connectionBook) connectionNamesOf(pluginID string) map[string]string {
+	b.connsMu.RLock()
+	listed := b.connections[pluginID]
+	b.connsMu.RUnlock()
 	names := make(map[string]string, len(listed))
 	for _, connection := range listed {
-		names[connection.ID] = c.displayedName(pluginID, connection.ID, connection.Name)
+		names[connection.ID] = b.displayedName(pluginID, connection.ID, connection.Name)
 	}
 	return names
 }
 
 // displayedStatus is the answer of a start or a check as a window reads it.
-func (c *controller) displayedStatus(pluginID string, status types.ConnectionStatus) types.ConnectionStatus {
+func (b *connectionBook) displayedStatus(pluginID string, status types.ConnectionStatus) types.ConnectionStatus {
 	if status.Connection != nil {
-		connection := c.shown(pluginID, *status.Connection)
+		connection := b.shown(pluginID, *status.Connection)
 		status.Connection = &connection
 	}
 	return status
@@ -279,49 +279,49 @@ func (c *controller) displayedStatus(pluginID string, status types.ConnectionSta
 
 // GetDisplayedConnection is GetConnection as a window reads it (shown). The bound GetConnection is this one. GetConnection itself,
 // which the plugin contexts are built from, says what the source says.
-func (c *controller) GetDisplayedConnection(ctx context.Context, pluginID, connectionID string) (types.Connection, error) {
-	connection, err := c.GetConnection(ctx, pluginID, connectionID)
+func (b *connectionBook) GetDisplayedConnection(ctx context.Context, pluginID, connectionID string) (types.Connection, error) {
+	connection, err := b.GetConnection(ctx, pluginID, connectionID)
 	if err != nil {
 		return connection, err
 	}
-	return c.shown(pluginID, connection), nil
+	return b.shown(pluginID, connection), nil
 }
 
 // emitConnectionSync tells every window that the connections of a plugin changed, with the list as a window reads it. It is the only
 // place that builds the payload, from the cache and the names as they are when it emits and under syncMu, so that of two events the
 // later never says less than the earlier did: the event of a rename, of a refresh of the source and of a start cannot cross. The
 // derived store's connection entities follow the same list, in the same order.
-func (c *controller) emitConnectionSync(pluginID string) {
-	c.syncMu.Lock()
-	defer c.syncMu.Unlock()
-	displayed := c.displayed(pluginID, c.getConnections(pluginID))
-	c.emitter.Emit(pluginID+"/connection/sync", displayed)
-	c.connectionsChanged()
-	c.identities.style(pluginID, displayed)
+func (b *connectionBook) emitConnectionSync(pluginID string) {
+	b.syncMu.Lock()
+	defer b.syncMu.Unlock()
+	displayed := b.displayed(pluginID, b.getConnections(pluginID))
+	b.emitter.Emit(pluginID+"/connection/sync", displayed)
+	b.connectionsChanged()
+	b.identities.style(pluginID, displayed)
 	// The list that was just told is the host's list of the plugin's connections: the host environment records it, as a window shows it.
-	c.graphIngest.Load().connectionsListed(pluginID)
+	b.history().connectionsListed(pluginID)
 }
 
 // emitConnectionStatus tells every window that a connection's status changed, naming it as a window does.
-func (c *controller) emitConnectionStatus(payload ConnectionStatusPayload) {
-	payload.Name = c.displayedName(payload.PluginID, payload.ConnectionID, payload.Name)
+func (b *connectionBook) emitConnectionStatus(payload ConnectionStatusPayload) {
+	payload.Name = b.displayedName(payload.PluginID, payload.ConnectionID, payload.Name)
 	// What is noted as told is in the order it is sent: crossed, a late failure would follow a connected that stays noted,
 	// and the next start would not tell the windows.
-	c.statusMu.Lock()
-	turned := c.noteToldStatus(payload.PluginID, payload.ConnectionID, payload.Status)
-	c.emitter.Emit(EventConnectionStatus, payload)
-	c.statusMu.Unlock()
+	b.statusMu.Lock()
+	turned := b.noteToldStatus(payload.PluginID, payload.ConnectionID, payload.Status)
+	b.emitter.Emit(EventConnectionStatus, payload)
+	b.statusMu.Unlock()
 	if turned {
-		c.evidence.tellShown(payload.PluginID)
+		b.evidence.tellShown(payload.PluginID)
 	}
-	c.connectionsChanged()
+	b.connectionsChanged()
 }
 
 // noteToldStatus keeps whether the windows are told that a connection is connected, and says whether they were told otherwise before.
-func (c *controller) noteToldStatus(pluginID, connectionID, status string) bool {
-	c.pluginsMu.Lock()
-	defer c.pluginsMu.Unlock()
-	state, connected := c.plugins[pluginID], status == string(types.ConnectionStatusConnected)
+func (b *connectionBook) noteToldStatus(pluginID, connectionID, status string) bool {
+	b.generations.pluginsMu.Lock()
+	defer b.generations.pluginsMu.Unlock()
+	state, connected := b.generations.plugins[pluginID], status == string(types.ConnectionStatusConnected)
 	if state == nil || state.toldConnected[connectionID] == connected {
 		return false
 	}
@@ -337,16 +337,16 @@ func (c *controller) noteToldStatus(pluginID, connectionID, status string) bool 
 }
 
 // windowsToldConnected says that the last the windows were told of a connection is that it is connected.
-func (c *controller) windowsToldConnected(pluginID, connectionID string) bool {
-	c.pluginsMu.RLock()
-	defer c.pluginsMu.RUnlock()
-	state := c.plugins[pluginID]
+func (b *connectionBook) windowsToldConnected(pluginID, connectionID string) bool {
+	b.generations.pluginsMu.RLock()
+	defer b.generations.pluginsMu.RUnlock()
+	state := b.generations.plugins[pluginID]
 	return state != nil && state.toldConnected[connectionID]
 }
 
-func (c *controller) connectionsChanged() {
-	c.viewOwners.connectionsChanged()
-	if changed := c.connectionsObserver.Load(); changed != nil {
+func (b *connectionBook) connectionsChanged() {
+	b.viewOwners.connectionsChanged()
+	if changed := b.connectionsObserver.Load(); changed != nil {
 		(*changed)()
 	}
 }
@@ -457,7 +457,7 @@ func OnConnectionsChange(ctrl Controller, changed func()) error {
 // connection, or gives the source's own name back when name is empty. The name is kept in its canonical form
 // (canonicalConnectionName). It is kept by the host and is not sent to the plugin. Windows are told with the plugin's connection/sync
 // event. It takes neither the profile lock nor the plugin lock, and changes nothing else of the connection.
-func (c *controller) RenameConnection(ctx context.Context, pluginID, connectionID, name string) error {
+func (b *connectionBook) RenameConnection(ctx context.Context, pluginID, connectionID, name string) error {
 	ctx, end := h3StartOperation(
 		ctx,
 		"resource.RenameConnection",
@@ -465,10 +465,10 @@ func (c *controller) RenameConnection(ctx context.Context, pluginID, connectionI
 		telemetryutil.ConnectionID(connectionID),
 	)
 	target := invocation.Target{Provider: pluginID, Connection: connectionID, ResourceType: "", Object: "", Action: "", Scope: nil}
-	ctx, err := c.admit(ctx, "resource.RenameConnection", target)
+	ctx, err := b.generations.admit(ctx, "resource.RenameConnection", target)
 	if err == nil {
 		// A rename that took effect says so, whatever became of its request after: finishResource would call it a failure.
-		if err = c.renameConnection(ctx, pluginID, connectionID, name); err != nil {
+		if err = b.renameConnection(ctx, pluginID, connectionID, name); err != nil {
 			finishResource(ctx, &err)
 		}
 	}
@@ -485,7 +485,7 @@ func acceptedConnectionName(name string) (string, error) {
 }
 
 // renameConnection is RenameConnection once the call is admitted.
-func (c *controller) renameConnection(ctx context.Context, pluginID, connectionID, name string) error {
+func (b *connectionBook) renameConnection(ctx context.Context, pluginID, connectionID, name string) error {
 	if connectionID == "" || !utf8.ValidString(connectionID) {
 		return nameNotAccepted("A connection ID is required to give a connection a name.")
 	}
@@ -493,24 +493,24 @@ func (c *controller) renameConnection(ctx context.Context, pluginID, connectionI
 	if err != nil {
 		return err
 	}
-	if err = c.identities.running(pluginID); err != nil {
+	if err = b.identities.running(pluginID); err != nil {
 		return err
 	}
-	changed, err := c.identities.names.set(ctx, pluginID, connectionID, name, c.identities.listed(pluginID, connectionID))
+	changed, err := b.identities.names.set(ctx, pluginID, connectionID, name, b.identities.listed(pluginID, connectionID))
 	if errors.Is(err, errStoreStopped) {
 		return pluginRestarting(pluginID)
 	}
 	if err != nil || !changed {
 		return err
 	}
-	c.identities.tellRenamed(pluginID)
+	b.identities.tellRenamed(pluginID)
 	return nil
 }
 
 // tellRenamed tells that a name changed: who keeps the names that the host says, and then the windows. Every way of naming a connection ends here.
 func (i *connectionIdentities) tellRenamed(pluginID string) {
-	if i.c.evidence.renamed != nil {
-		i.c.evidence.renamed(pluginID)
+	if i.book.evidence.renamed != nil {
+		i.book.evidence.renamed(pluginID)
 	}
-	i.c.emitConnectionSync(pluginID)
+	i.book.emitConnectionSync(pluginID)
 }

@@ -98,6 +98,33 @@ test('a dry run prints the commands and starts nothing; a missing or unknown uni
   }
 });
 
+test('a changed UI file that no unit draws is one line that names it and exit 1; a diff with only tests is one line and exit 0', async () => {
+  const written = [];
+  const writes = [process.stdout, process.stderr].map((stream) => [stream, stream.write]);
+  for (const [stream] of writes)
+    stream.write = (text) => {
+      written.push(String(text));
+      return true;
+    };
+  const statuses = [];
+  const support = [
+    'ui-next/App.test.tsx',
+    'ui-next/test-setup.ts',
+    'ui-next/shell/whats-new/fixtures.ts',
+    'ui-next/shell/core/context/context.bench.ts',
+  ];
+  try {
+    for (const files of [['ui-next/index.html'], support])
+      statuses.push(await main(['probes', '--changed', '--dry'], { changed: () => files }));
+  } finally {
+    for (const [stream, write] of writes) stream.write = write;
+  }
+  assert.deepEqual(statuses, [1, 0]);
+  assert.equal(written.length, 2);
+  assert.match(written[0], /NOT PROBED, .*: ui-next\/index\.html\. .*task local:probes -- <unit>/);
+  assert.match(written[1], /no unit to run/);
+});
+
 test('the selectors a shell left behind (SEAM_PHASES, SEAM_CONTROL, SEAM_ONLY, SEAM_REMOVE, ENGINES) never reach a child: only the invocation sets them', () => {
   const base = {
     PATH: '/bin',

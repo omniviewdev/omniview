@@ -51,14 +51,10 @@ const MODAL_LAYER = 'dialog[open], [aria-modal="true"]';
 const SETTINGS_LAYER = '[data-settings-part="sheet"]';
 const PALETTE_LAYER = '[data-palette-part="scrim"]';
 const INACTIVE_LAYER = '[hidden], [inert]';
-const WIDGET = [
-  'input',
+/** What keeps every key of what is in it: it uses them itself, or is open above the page. */
+const KEEPER = [
   'textarea',
-  'select',
   '[contenteditable]:not([contenteditable="false"])',
-  '[role="textbox"]',
-  '[role="searchbox"]',
-  '[role="combobox"]',
   '[role="menu"]',
   '[role="listbox"]',
   '[popover]',
@@ -66,12 +62,12 @@ const WIDGET = [
   '[data-ov-editor-diff]',
   '.monaco-editor',
   '.cm-editor',
-  '.xterm',
-  '[data-shell-part="terminalBody"]',
-  '[data-shell-part="terminalScreen"]',
   '[hidden]',
   '[inert]',
 ].join(', ');
+/** A terminal takes its keys in a text area: an `input` beside its screen is its find field, a field as any other. */
+const TERMINAL = '.xterm, [data-shell-part="terminalBody"], [data-shell-part="terminalScreen"]';
+const WIDGET = `input, select, [role="textbox"], [role="searchbox"], [role="combobox"], ${TERMINAL}, ${KEEPER}`;
 
 /** A code editor: the application's own chords are its even here (`Keymap.takesFromEditor`). */
 const EDITOR = '[data-ov-editor-input], [data-ov-editor-diff], .monaco-editor, .cm-editor';
@@ -90,7 +86,8 @@ export function withinChordTarget(target: Element | null, selector: string): boo
   return false;
 }
 
-function focusOf(doc: Document): Element | null {
+/** What has the keyboard, inside an open shadow root too. */
+export function focusOf(doc: Document): Element | null {
   let focus = doc.activeElement;
   for (;;) {
     const inner = focus?.shadowRoot?.activeElement;
@@ -196,10 +193,16 @@ function createRouter(scope: Window): Register {
       // A terminal, an editor and a text field take every key but the host's own (the header of `../core/keymap/keymap.ts`): in every phase, a route leaves them what a person bound that is not a host chord (^D is
       // the terminal's, and J or Alt+N is typed, whatever Next Tab was given). The terminal's own clear is the one route that is for them.
       // A code editor keeps less: the application's own chords are taken from it (the person's too), as the editor's engine is told to hold nothing on them.
+      // A field of one line on the page keeps all but Back and Forward (`Keymap.takesFromField`).
       const widgetKeys =
         inWidget &&
         !isHostChord(chordFromEvent(event, platform) ?? '') &&
-        !(withinChordTarget(target, EDITOR) && keymap.takesFromEditor(event));
+        !(withinChordTarget(target, EDITOR) && keymap.takesFromEditor(event)) &&
+        !(
+          target?.matches('input') === true &&
+          keymap.takesFromField(event) &&
+          !withinChordTarget(target, KEEPER)
+        );
       for (const name of ordered) {
         // Settings opens in search. Its remapped window shortcut must still work there,
         // without claiming printable keys, editor shortcuts or a field's handled Escape.

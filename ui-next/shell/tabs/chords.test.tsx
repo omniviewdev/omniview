@@ -1,5 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { customDocument, memoryBindings, memoryHost } from '../chords/testing';
+import { installKeymap } from '../chords/bindings';
 import { areaWorld, boot, cloudPage, stackPage, type Harness } from '../core/tabs/testing';
 import { askBodyFocus, pendingBodyFocus } from '../panel/bodyFocus';
 import { staticPanel } from '../panel/testing';
@@ -36,6 +38,7 @@ const titles = (h: Harness) => h.titles();
 
 afterEach(() => {
   cleanup();
+  document.body.replaceChildren();
   vi.restoreAllMocks();
 });
 
@@ -441,5 +444,128 @@ describe('Back and Forward', () => {
 
     press({ code: 'BracketLeft', key: '[', ctrlKey: true });
     expect(at()).toBe(1);
+  });
+
+  // A list opens with the cursor in its search field.
+  const BACK = { code: 'BracketLeft', key: '[', metaKey: true };
+  /** The field of the page on screen, once it is there: a page on its way in or out is inert, and holds one too. */
+  const shownField = async () =>
+    waitFor(() => {
+      const shown = screen
+        .getAllByLabelText('A field')
+        .find((one) => one.closest('[inert], [style*="none"]') === null);
+      if (shown === undefined) {
+        throw new Error('no page is shown');
+      }
+
+      return shown;
+    });
+  const inside = (html: string): Element => {
+    const box = document.createElement('div');
+    box.innerHTML = html;
+    document.body.append(box);
+    return box.querySelector('[data-here]')!;
+  };
+
+  it.each([
+    '<input data-here>',
+    '<input data-here type="search">',
+    '<input data-here role="combobox" aria-expanded="false">',
+    '<input data-here type="checkbox">',
+    // The find field of a terminal, as that of a log: the terminal's own input is a text area.
+    '<div data-shell-part="terminalBody"><div data-shell-part="terminalFind"><input data-here></div></div>',
+  ])('go from a field of one line: %s', (html) => {
+    const { at } = walked('MacIntel');
+    const input = inside(html);
+
+    expect(press(BACK, input)).toBe(false);
+    expect(at()).toBe(0);
+    expect(press({ code: 'BracketRight', key: ']', metaKey: true }, input)).toBe(false);
+    expect(at()).toBe(1);
+  });
+
+  it.each([
+    '<textarea data-here></textarea>',
+    '<div contenteditable="true" data-here></div>',
+    '<div class="monaco-editor"><input data-here></div>',
+    '<div class="xterm"><textarea data-here></textarea></div>',
+    '<div data-shell-part="terminalBody"><div class="xterm"><textarea data-here></textarea></div></div>',
+    '<div data-shell-part="terminalBody" data-here></div>',
+    '<div popover="manual"><input data-here></div>',
+  ])('stay with what has a use for them, or is open above the page: %s', (html) => {
+    const { at } = walked('MacIntel');
+
+    expect(press(BACK, inside(html))).toBe(true);
+    expect(at()).toBe(1);
+  });
+
+  it('leave the cursor in the field with nowhere to go', async () => {
+    const { h, ids } = walked('MacIntel');
+    act(() => {
+      h.store.back(ids[0]);
+    });
+    const input = await shownField();
+    input.focus();
+    press(BACK, input);
+    await act(async () => Promise.resolve());
+
+    expect(input).toHaveFocus();
+  });
+
+  it('leave a tab with an unsaved edit where it is, as the arrow does: the page before it opens beside it', async () => {
+    const { h, ids, at } = walked('MacIntel');
+    act(() => {
+      h.store.setUnsaved(ids[0], true);
+    });
+    press(BACK, await shownField());
+
+    expect(at()).toBe(1);
+    expect(h.active()).not.toBe(ids[0]);
+  });
+
+  describe("the person's own key for Back, in a field of one line", () => {
+    let release: (() => void) | undefined;
+    const own = async (platform: 'mac' | 'other', chord: string) => {
+      const world = walked(platform === 'mac' ? 'MacIntel' : 'Win32');
+      const host = memoryHost();
+      host.write(() => customDocument({ kind: 'command', command: 'host.tab.back', chord }));
+      const { bindings } = await memoryBindings({ host, platform });
+      release = installKeymap(window, bindings);
+      return world;
+    };
+
+    afterEach(() => {
+      release?.();
+    });
+
+    it.each([
+      ['mac', 'Mod+Shift+Y', { code: 'KeyY', key: 'y', metaKey: true, shiftKey: true }],
+      ['other', 'Mod+[', { code: 'BracketLeft', key: '[', ctrlKey: true }],
+      ['other', 'Mod+Alt+B', { code: 'KeyB', key: 'b', ctrlKey: true, altKey: true }],
+    ] as const)('goes where it types nothing: %s, %s', async (platform, chord, init) => {
+      const { at } = await own(platform, chord);
+
+      expect(press(init, await shownField())).toBe(false);
+      expect(at()).toBe(0);
+    });
+
+    it.each([
+      ['mac', 'Mod+ArrowLeft', { code: 'ArrowLeft', key: 'ArrowLeft', metaKey: true }],
+      ['mac', 'Control+D', { code: 'KeyD', key: 'd', ctrlKey: true }],
+      ['mac', 'Alt+B', { code: 'KeyB', key: '∫', altKey: true }],
+      ['other', 'Mod+Backspace', { code: 'Backspace', key: 'Backspace', ctrlKey: true }],
+      ['other', 'Mod+Home', { code: 'Home', key: 'Home', ctrlKey: true }],
+      ['other', 'J', { code: 'KeyJ', key: 'j' }],
+    ] as const)(
+      "stays the field's where it types, moves or deletes: %s, %s",
+      async (platform, chord, init) => {
+        const { at } = await own(platform, chord);
+
+        expect(press(init, await shownField())).toBe(true);
+        expect(at()).toBe(1);
+        expect(press(init)).toBe(false);
+        expect(at()).toBe(0);
+      },
+    );
   });
 });

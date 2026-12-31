@@ -332,15 +332,13 @@ func (s *pluginState) closeSource(provider ResourceProvider) error {
 // controller manages resource plugins on the engine side.
 type controller struct {
 	generations
+	connectionBook
 	*actions.Hub
 	// ownershipWait is how long a delete's question waits for the ownership walk; zero is [actions.CountWait].
 	ownershipWait    time.Duration
 	app              *application.App
 	logger           logging.Logger
 	settingsProvider pkgsettings.Provider
-	emitter          EventEmitter
-	// connectionsObserver is told as the windows are, see [OnConnectionsChange].
-	connectionsObserver atomic.Pointer[func()]
 	// heldObserver is told when the types held of a connection may be others, see [PageContext.Observe].
 	heldObserver atomic.Pointer[func()]
 
@@ -361,53 +359,24 @@ type controller struct {
 	// across cancellation, action delivery retirement, or graph cleanup.
 	lifecycleMu sync.Mutex
 
-	connsMu     sync.RWMutex
-	connections map[string][]types.Connection
-	// lostConnections is, by plugin and connection, what the host listed when a refresh or a load failed and emptied the
-	// list: what was read is of it, so the next list that is listed successfully is compared with it (connection_change.go).
-	// Guarded by connsMu.
-	lostConnections map[string]map[string][]types.Connection
-	// stoppedOwners are, by plugin, the ids of the connections that it listed when it stopped. Guarded by connsMu.
-	stoppedOwners map[string]map[string]struct{}
-	// publishedConnections are, by plugin, the ids that a publication has listed, and whether the last one did. The map is guarded
-	// by connsMu, and the ids of a plugin by its profile lock.
-	publishedConnections map[string]map[string]bool
 	// profiles orders the profile transactions of each plugin (connection_calls.go).
 	profiles profileLocks
-	// profileNative is what each plugin listed itself at its last publication (connection_identity.go). Written under connsMu, with
-	// the list that was made of it.
-	profileNative nativeLists
 	// hooks is what native composition installs (connection_change.go).
 	hooks nativeHooks
 	// leftOpen watches the objects that are left open (LeftOpen).
 	leftOpen leftopen.Watcher
 	// connectionRemovedHooks are told of each connection that is removed (OnConnectionRemoved).
 	connectionRemovedHooks []func(pluginID, connectionID string) func() error
-	// evidence is who is told which system is behind each connection (organization_port.go).
-	evidence             evidenceObservers
-	connectionRetireHook func(pluginID, connectionID string)
+	connectionRetireHook   func(pluginID, connectionID string)
 	// retirements carries every source retirement to connectionRetireHook outside the resource locks (connection_change.go).
 	retirements routeRetirements
 	// catalogRetired tells its subscribers of the action catalogs retired for cause (retirement_notifications.go).
 	catalogRetired catalogRetirements
-	// startFailures holds, for each connection in a plugin's list, why its last start failed, in
-	// public form and without the raw error, until a later start answers, the connection is stopped
-	// or it leaves the list. It is guarded by connsMu and bounded by the lists. See
-	// connection_start_failures.go.
-	startFailures map[string]map[string]*apperror.AppError
-	// refusedLogins holds, by plugin and connection, what only a person starts, and why, also while it is not listed (keepRefusedLogins).
-	// Guarded by connsMu.
-	refusedLogins map[string]map[string]keptRefusal
-	// startPauses are how long no start is made by itself of a connection whose last one failed. Guarded by connsMu.
-	startPauses map[healthKey]startPause
 	// agentStarts are the starts that run for agents (startForAgent).
 	agentStarts agentStarts
 	// comebacks are the connections that are started again with their plugin (connection_comeback.go).
 	comebacks comebacks
 	proofs    signInProofs
-
-	// health watches the connections that are started (connection_health.go).
-	health healthMonitor
 
 	// calls registers connection starts and stops. They run their plugin calls
 	// without the profile lock; see beginConnectionCall.
@@ -457,15 +426,6 @@ type controller struct {
 	// lastKnown is the host's copy of what each plugin's connections last answered as metadata, kept across restarts. Its mutex is a
 	// leaf lock: take it after pluginsMu and a profile lock, never before them, and never call into the controller while holding it.
 	lastKnown *lastKnownMetadata
-	// identities is what the host keeps of who each connection is, its name and its look (connection_identities.go).
-	identities *connectionIdentities
-	redaction  connectionRedaction
-	// syncMu orders the events that carry a plugin's list of connections, whose payload is built as they are emitted
-	// (emitConnectionSync). Take it before connsMu and the names' locks, and never while holding either.
-	syncMu sync.Mutex
-	// statusMu orders what is noted as told of a connection's status with its event (emitConnectionStatus). It is taken
-	// before pluginsMu.
-	statusMu sync.Mutex
 	// schemas is the authoritative schema catalog. Its mutex is a leaf lock:
 	// never call into the controller while holding it.
 	schemas *resourcecatalog.Catalog
@@ -482,9 +442,7 @@ type controller struct {
 	rechecks catalogRechecks
 	// shownAsks are what the windows asked about the resources they show (shown_resource.go).
 	shownAsks shownAsks
-	// visuals is the derived-metadata store (nil: none); visualDemand keeps the
-	// owners and releases its entities name observed.
-	visuals      *derived.Engine
+	// visualDemand keeps the sources open that the rows of a session link to (visual_demand.go).
 	visualDemand *visualDemand
 	// graphIngest records what the host observes of the connections whose history a person turned on (graph_ingest.go). It is
 	// empty until the host installs it, and every hook on it is safe to call then.
@@ -515,9 +473,6 @@ func NewController(
 		app:                 nil,
 		logger:              logger.Named("ResourceController"),
 		settingsProvider:    sp,
-		emitter:             nil,
-		connsMu:             sync.RWMutex{},
-		connections:         make(map[string][]types.Connection),
 		autoConnectMu:       sync.Mutex{},
 		autoConnectAttempts: make(map[string]string),
 		actionWarmups:       make(chan struct{}, actionWarmupWorkers),
@@ -529,17 +484,7 @@ func NewController(
 		countViews:          nil,
 		countsArm:           nil,
 	}
-	// The names keep their file in the same store as the profiles: the function is read when it is called.
-	c.identities = newConnectionIdentities(c, logger.Named("ResourceController"))
-	c.generations = generations{
-		logger:          c.logger,
-		boundary:        boundary,
-		failedCalls:     c,
-		onProcessLost:   func(pluginID string) { c.PluginGone(pluginID, false) },
-		onCrashCallback: nil,
-		pluginsMu:       sync.RWMutex{},
-		plugins:         make(map[string]*pluginState),
-	}
+	c.joinModules(boundary)
 	c.sources = newSourceCoordinator(c)
 	c.schemas.OnResolved(c.schemaResolved)
 	c.schemaViews = newSchemaViewOwner(c)
@@ -1045,19 +990,19 @@ func (g *generations) providerFeatures(ctx context.Context, pluginID string, pro
 // Connection Management
 // ============================================================================
 
-func (c *controller) getConnections(pluginID string) []types.Connection {
-	c.connsMu.RLock()
-	defer c.connsMu.RUnlock()
-	return c.connections[pluginID]
+func (b *connectionBook) getConnections(pluginID string) []types.Connection {
+	b.connsMu.RLock()
+	defer b.connsMu.RUnlock()
+	return b.connections[pluginID]
 }
 
 // VisitConnections calls visit with each connection that the plugins list, as the host holds it: with the keys and the
 // sign-ins that no window reads. It is the host's own read, so it admits no one. visit keeps no pointer, changes nothing
 // and calls nothing that lists.
-func (c *controller) VisitConnections(visit func(pluginID string, connection *types.Connection)) {
-	c.connsMu.RLock()
-	defer c.connsMu.RUnlock()
-	for pluginID, connections := range c.connections {
+func (b *connectionBook) VisitConnections(visit func(pluginID string, connection *types.Connection)) {
+	b.connsMu.RLock()
+	defer b.connsMu.RUnlock()
+	for pluginID, connections := range b.connections {
 		for i := range connections {
 			visit(pluginID, &connections[i])
 		}
@@ -2176,17 +2121,17 @@ type connectionList struct {
 
 // knownConnectionLists leaves out a plugin of which the host has read no list and knows no connection: an empty list would
 // tell a window that every connection its tabs name is gone.
-func (c *controller) knownConnectionLists() map[string]connectionList {
-	c.pluginsMu.RLock()
-	defer c.pluginsMu.RUnlock()
-	c.connsMu.RLock()
-	defer c.connsMu.RUnlock()
-	lists := make(map[string]connectionList, len(c.connections))
-	for pluginID, held := range c.connections {
-		_, lost := c.lostConnections[pluginID]
-		state := c.plugins[pluginID]
+func (b *connectionBook) knownConnectionLists() map[string]connectionList {
+	b.generations.pluginsMu.RLock()
+	defer b.generations.pluginsMu.RUnlock()
+	b.connsMu.RLock()
+	defer b.connsMu.RUnlock()
+	lists := make(map[string]connectionList, len(b.connections))
+	for pluginID, held := range b.connections {
+		_, lost := b.lostConnections[pluginID]
+		state := b.generations.plugins[pluginID]
 		list := connectionList{
-			connections: c.lastListedLocked(pluginID, held),
+			connections: b.lastListedLocked(pluginID, held),
 			unread:      lost || state == nil || state.unlistedLocked(),
 		}
 		if len(list.connections) != 0 || !list.unread {
@@ -2306,7 +2251,8 @@ func (c *controller) observeConnection(ctx context.Context, pluginID string, pro
 	return nil
 }
 
-func (c *controller) GetConnection(ctx context.Context, pluginID, connectionID string) (_result types.Connection, retErr error) {
+//nolint:nonamedreturns // Deferred span completion observes the returned error.
+func (b *connectionBook) GetConnection(ctx context.Context, pluginID, connectionID string) (_result types.Connection, retErr error) {
 	ctx, end := h3StartOperation(
 		ctx,
 		"resource.GetConnection",
@@ -2314,14 +2260,16 @@ func (c *controller) GetConnection(ctx context.Context, pluginID, connectionID s
 		telemetryutil.ConnectionID(connectionID),
 	)
 	defer end(&retErr)
-	ctx, admissionErr := c.admit(ctx, "resource.GetConnection", invocation.Target{Provider: pluginID, Connection: connectionID})
+	ctx, admissionErr := b.generations.admit(ctx, "resource.GetConnection", invocation.Target{
+		Provider: pluginID, Connection: connectionID, ResourceType: "", Object: "", Action: "", Scope: nil,
+	})
 	if admissionErr != nil {
 		return _result, admissionErr
 	}
 	defer finishResource(ctx, &retErr)
-	c.connsMu.RLock()
-	conns, ok := c.connections[pluginID]
-	c.connsMu.RUnlock()
+	b.connsMu.RLock()
+	conns, ok := b.connections[pluginID]
+	b.connsMu.RUnlock()
 	if !ok {
 		return types.Connection{}, apperror.New(apperror.TypeConnectionNotFound, http.StatusNotFound,
 			"No connections", fmt.Sprintf("Plugin '%s' has no connections configured.", pluginID))

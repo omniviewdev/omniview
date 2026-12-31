@@ -124,24 +124,24 @@ func (c *controller) announceStartFailure(
 // the windows know the connection by: its listed name, else its id. A connection the plugin does
 // not list is named by its id and is not kept, because nothing would ever remove its reason.
 // The caller holds pluginsMu.
-func (c *controller) keepStartFailure(pluginID, connectionID string, failure *apperror.AppError) string {
-	c.connsMu.Lock()
-	defer c.connsMu.Unlock()
-	listed := c.connections[pluginID]
+func (b *connectionBook) keepStartFailure(pluginID, connectionID string, failure *apperror.AppError) string {
+	b.connsMu.Lock()
+	defer b.connsMu.Unlock()
+	listed := b.connections[pluginID]
 	for i := range listed {
 		if listed[i].ID != connectionID {
 			continue
 		}
-		if c.startFailures == nil {
-			c.startFailures = make(map[string]map[string]*apperror.AppError)
+		if b.startFailures == nil {
+			b.startFailures = make(map[string]map[string]*apperror.AppError)
 		}
-		if c.startFailures[pluginID] == nil {
-			c.startFailures[pluginID] = make(map[string]*apperror.AppError)
+		if b.startFailures[pluginID] == nil {
+			b.startFailures[pluginID] = make(map[string]*apperror.AppError)
 		}
-		c.startFailures[pluginID][connectionID] = failure
-		delete(c.refusedLogins[pluginID], connectionID)
-		c.pauseStartsLocked(pluginID, connectionID)
-		c.healthUntrack(pluginID, connectionID)
+		b.startFailures[pluginID][connectionID] = failure
+		delete(b.refusedLogins[pluginID], connectionID)
+		b.pauseStartsLocked(pluginID, connectionID)
+		b.healthUntrack(pluginID, connectionID)
 		if listed[i].Name != "" {
 			return listed[i].Name
 		}
@@ -152,35 +152,35 @@ func (c *controller) keepStartFailure(pluginID, connectionID string, failure *ap
 
 // forgetStartFailure drops the failure of a connection's last start: a later start answered, or
 // the connection was stopped.
-func (c *controller) forgetStartFailure(pluginID, connectionID string) {
-	c.connsMu.RLock()
-	_, kept := c.startFailures[pluginID][connectionID]
-	_, refused := c.refusedLogins[pluginID][connectionID]
-	c.connsMu.RUnlock()
+func (b *connectionBook) forgetStartFailure(pluginID, connectionID string) {
+	b.connsMu.RLock()
+	_, kept := b.startFailures[pluginID][connectionID]
+	_, refused := b.refusedLogins[pluginID][connectionID]
+	b.connsMu.RUnlock()
 	if !kept && !refused {
 		return
 	}
-	c.connsMu.Lock()
-	defer c.connsMu.Unlock()
-	delete(c.refusedLogins[pluginID], connectionID)
-	delete(c.startPauses, healthKey{pluginID, connectionID})
-	failures := c.startFailures[pluginID]
+	b.connsMu.Lock()
+	defer b.connsMu.Unlock()
+	delete(b.refusedLogins[pluginID], connectionID)
+	delete(b.startPauses, healthKey{pluginID, connectionID})
+	failures := b.startFailures[pluginID]
 	delete(failures, connectionID)
 	if len(failures) == 0 {
-		delete(c.startFailures, pluginID)
+		delete(b.startFailures, pluginID)
 	}
 }
 
 // pruneStartFailuresLocked drops the failure of every connection of the plugin that is not in its
-// list any more. The caller holds connsMu and has just written c.connections[pluginID].
-func (c *controller) pruneStartFailuresLocked(pluginID string) {
-	c.healthPruneLocked(pluginID)
-	failures := c.startFailures[pluginID]
+// list any more. The caller holds connsMu and has just written b.connections[pluginID].
+func (b *connectionBook) pruneStartFailuresLocked(pluginID string) {
+	b.healthPruneLocked(pluginID)
+	failures := b.startFailures[pluginID]
 	if len(failures) == 0 {
 		return
 	}
 	stays := make(map[string]struct{}, len(failures))
-	listed := c.connections[pluginID]
+	listed := b.connections[pluginID]
 	for i := range listed {
 		if _, failed := failures[listed[i].ID]; failed {
 			stays[listed[i].ID] = struct{}{}
@@ -188,12 +188,12 @@ func (c *controller) pruneStartFailuresLocked(pluginID string) {
 	}
 	for id := range failures {
 		if _, listedStill := stays[id]; !listedStill {
-			delete(c.startPauses, healthKey{pluginID, id})
+			delete(b.startPauses, healthKey{pluginID, id})
 			delete(failures, id)
 		}
 	}
 	if len(failures) == 0 {
-		delete(c.startFailures, pluginID)
+		delete(b.startFailures, pluginID)
 	}
 }
 
@@ -201,13 +201,13 @@ func (c *controller) pruneStartFailuresLocked(pluginID string) {
 // a plugin reports no reason with FAILED, and reports DISCONNECTED or PENDING for a start that
 // never registered a client. The connection then reads FAILED, with that reason. CONNECTED is the
 // plugin's word that a client is registered, and then the connection is not failed.
-func (c *controller) withStartFailure(pluginID string, state *ConnectionState) {
+func (b *connectionBook) withStartFailure(pluginID string, state *ConnectionState) {
 	if state.Readiness == types.ConnectionStatusConnected {
 		return
 	}
-	c.connsMu.RLock()
-	failure := c.startFailures[pluginID][state.Connection.ID]
-	c.connsMu.RUnlock()
+	b.connsMu.RLock()
+	failure := b.startFailures[pluginID][state.Connection.ID]
+	b.connsMu.RUnlock()
 	if failure == nil {
 		return
 	}
@@ -215,26 +215,26 @@ func (c *controller) withStartFailure(pluginID string, state *ConnectionState) {
 	state.ReadinessError = failure
 }
 
-func (c *controller) lastStartFailure(pluginID, connectionID string) *apperror.AppError {
-	c.connsMu.RLock()
-	defer c.connsMu.RUnlock()
-	return c.startFailures[pluginID][connectionID]
+func (b *connectionBook) lastStartFailure(pluginID, connectionID string) *apperror.AppError {
+	b.connsMu.RLock()
+	defer b.connsMu.RUnlock()
+	return b.startFailures[pluginID][connectionID]
 }
 
 // LoginRefused is why a connection needs a person to sign in, by what the host heard last: its last start failed so, or its login is refused since.
 // Nil: it does not.
-func (c *controller) LoginRefused(pluginID, connectionID string) *apperror.AppError {
-	c.connsMu.RLock()
-	refusal, before := c.startFailures[pluginID][connectionID], c.refusedLogins[pluginID][connectionID].failure
-	c.connsMu.RUnlock()
+func (b *connectionBook) LoginRefused(pluginID, connectionID string) *apperror.AppError {
+	b.connsMu.RLock()
+	refusal, before := b.startFailures[pluginID][connectionID], b.refusedLogins[pluginID][connectionID].failure
+	b.connsMu.RUnlock()
 	if refusal == nil {
-		c.health.mu.Lock()
-		if entry := c.health.entries[healthKey{pluginID, connectionID}]; entry != nil {
+		b.health.mu.Lock()
+		if entry := b.health.entries[healthKey{pluginID, connectionID}]; entry != nil {
 			refusal = entry.lost
 		} else {
 			refusal = before // It is not listed, or not listed yet.
 		}
-		c.health.mu.Unlock()
+		b.health.mu.Unlock()
 	}
 	if refusal == nil || refusal.Code != "UNAUTHORIZED" {
 		return nil

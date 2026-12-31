@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { attachSwipe, isCovered, type SwipeShown } from '../swipe';
 import { useTabs } from './context';
 import styles from './HistoryGestures.module.css';
+import { canStep, stepHistory } from './pageFocus';
 
 /** What a page is told of the two side buttons of a mouse, by the number of the button. */
 const SIDE: Readonly<Record<number, 'back' | 'forward' | undefined>> = { 3: 'back', 4: 'forward' };
@@ -15,10 +16,9 @@ export function HistoryGestures() {
   const store = useTabs();
   const [swipe, setSwipe] = useState<SwipeShown>();
   useEffect(() => {
-    const can = (direction: 'back' | 'forward') =>
-      direction === 'back' ? store.canBack() : store.canForward();
+    const can = (direction: 'back' | 'forward') => canStep(store, direction);
     const go = (direction: 'back' | 'forward') => {
-      store[direction]();
+      stepHistory(store, direction);
     };
 
     const detach = attachSwipe(window, {

@@ -1838,6 +1838,39 @@ it('asks the provider once when a row menu opens, and draws its answer in the op
   expect(accessCalls()).toHaveLength(2);
 });
 
+it('keeps an action that the provider allowed on through twenty versions of the object, and runs it while the provider is asked about the last one', async () => {
+  serveRowActions([{ ...armedActions[0], effect: 'write' } satisfies ActionDescriptor]);
+  nativeAccess.answer = '[{"action":"rotate","state":"allowed"}]';
+  nativeActions.startResourceAction.mockReturnValue(
+    Object.assign(new Promise<never>(() => undefined), { cancel: vi.fn() }),
+  );
+  const { set } = await mount('list', {
+    rows: [observedRow(ROWS[0])],
+    record: (row) => row.record,
+    menu: false,
+    outlet: false,
+  });
+  await act(async () => undefined);
+  openRow('alpha');
+  const rotate = () => screen.getByRole('menuitem', { name: 'Rotate item' });
+  await waitFor(() => {
+    expect(rotate()).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  // No answer comes between two of them.
+  for (let version = 2; version <= 21; version += 1) {
+    set([observedRow(ROWS[0], 'observed-a', 'west', String(version))]);
+    expect(rotate()).not.toHaveAttribute('aria-disabled', 'true');
+  }
+
+  expect(accessCalls()).toHaveLength(21);
+  fireEvent.click(rotate());
+  await waitFor(() => {
+    expect(nativeActions.startResourceAction).toHaveBeenCalledOnce();
+  });
+  expect(screen.queryByRole('dialog', { name: / failed$/ })).toBeNull();
+});
+
 it('makes no provider call when a row menu opens and none of its actions declares the arm', async () => {
   serveRowActions(rowActions);
   await mount('list', {

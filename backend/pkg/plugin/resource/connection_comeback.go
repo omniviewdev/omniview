@@ -191,19 +191,19 @@ type startPause struct {
 }
 
 // pauseStartsLocked is told of a start that failed. The caller holds connsMu.
-func (c *controller) pauseStartsLocked(pluginID, connectionID string) {
+func (b *connectionBook) pauseStartsLocked(pluginID, connectionID string) {
 	key := healthKey{pluginID, connectionID}
-	wait := min(max(startPauseFirst, startPauseGrowth*c.startPauses[key].wait), startPauseLongest)
-	if c.startPauses == nil {
-		c.startPauses = make(map[healthKey]startPause)
+	wait := min(max(startPauseFirst, startPauseGrowth*b.startPauses[key].wait), startPauseLongest)
+	if b.startPauses == nil {
+		b.startPauses = make(map[healthKey]startPause)
 	}
-	c.startPauses[key] = startPause{wait: wait, until: c.health.clock().Add(wait)}
+	b.startPauses[key] = startPause{wait: wait, until: b.health.clock().Add(wait)}
 }
 
-func (c *controller) endStartPause(pluginID, connectionID string) {
-	c.connsMu.Lock()
-	delete(c.startPauses, healthKey{pluginID, connectionID})
-	c.connsMu.Unlock()
+func (b *connectionBook) endStartPause(pluginID, connectionID string) {
+	b.connsMu.Lock()
+	delete(b.startPauses, healthKey{pluginID, connectionID})
+	b.connsMu.Unlock()
 }
 
 type byItselfKey struct{}
@@ -402,12 +402,12 @@ type keptRefusal struct {
 const maxRefusedLogins = 1024
 
 // loginUnfinished is the failure of a last start that ended while its login was open. Another start would open another login. Nil: it did not.
-func (c *controller) loginUnfinished(pluginID, connectionID string) *apperror.AppError {
-	c.connsMu.RLock()
-	defer c.connsMu.RUnlock()
-	failure := c.startFailures[pluginID][connectionID]
+func (b *connectionBook) loginUnfinished(pluginID, connectionID string) *apperror.AppError {
+	b.connsMu.RLock()
+	defer b.connsMu.RUnlock()
+	failure := b.startFailures[pluginID][connectionID]
 	if failure == nil {
-		failure = c.refusedLogins[pluginID][connectionID].failure
+		failure = b.refusedLogins[pluginID][connectionID].failure
 	}
 	if failure == nil || failure.Code != applyConflictCode {
 		return nil
@@ -459,53 +459,53 @@ func (c *controller) keepRefusedLogins(pluginID string) {
 
 // keepOpenLogin keeps that a login was open when its plugin ended, as of a start that gave up during one: only a person starts the connection
 // then. It answers that failure.
-func (c *controller) keepOpenLogin(pluginID, connectionID string) error {
+func (b *connectionBook) keepOpenLogin(pluginID, connectionID string) error {
 	unfinished := resource.NewError(applyConflictCode, "")
 	failure := apperror.ForResource(unfinished, "")
 	failure.Err = nil
-	c.keepRefusal(pluginID, connectionID, failure)
+	b.keepRefusal(pluginID, connectionID, failure)
 	return unfinished
 }
 
 // keepRefusal keeps the refusal of a login whose answer came when the start was no longer admitted.
-func (c *controller) keepRefusal(pluginID, connectionID string, refusal *apperror.AppError) {
-	c.connsMu.Lock()
-	defer c.connsMu.Unlock()
+func (b *connectionBook) keepRefusal(pluginID, connectionID string, refusal *apperror.AppError) {
+	b.connsMu.Lock()
+	defer b.connsMu.Unlock()
 	connection := types.Connection{ID: connectionID}
-	for _, listed := range c.connections[pluginID] {
+	for _, listed := range b.connections[pluginID] {
 		if listed.ID == connectionID {
 			connection = listed
 		}
 	}
-	if c.startFailures[pluginID][connectionID] != nil {
-		c.startFailures[pluginID][connectionID] = refusal // The failure of an earlier start would speak for the connection.
+	if b.startFailures[pluginID][connectionID] != nil {
+		b.startFailures[pluginID][connectionID] = refusal // The failure of an earlier start would speak for the connection.
 	}
-	c.keepRefusedLocked(pluginID, connection, refusal)
+	b.keepRefusedLocked(pluginID, connection, refusal)
 }
 
-func (c *controller) keepRefusedLocked(pluginID string, connection types.Connection, refusal *apperror.AppError) {
-	kept := c.refusedLogins[pluginID]
+func (b *connectionBook) keepRefusedLocked(pluginID string, connection types.Connection, refusal *apperror.AppError) {
+	kept := b.refusedLogins[pluginID]
 	if _, known := kept[connection.ID]; !known && len(kept) >= maxRefusedLogins {
 		return
 	}
 	if kept == nil {
-		if c.refusedLogins == nil {
-			c.refusedLogins = make(map[string]map[string]keptRefusal)
+		if b.refusedLogins == nil {
+			b.refusedLogins = make(map[string]map[string]keptRefusal)
 		}
 		kept = make(map[string]keptRefusal)
-		c.refusedLogins[pluginID] = kept
+		b.refusedLogins[pluginID] = kept
 	}
 	kept[connection.ID] = keptRefusal{failure: refusal, connection: connection}
 }
 
 // giveRefusedLoginsLocked makes what was kept the failure of each connection that the plugin lists again, unless it connects with something
-// else now. The caller holds connsMu and has just written c.connections[pluginID].
-func (c *controller) giveRefusedLoginsLocked(pluginID string) {
-	kept := c.refusedLogins[pluginID]
+// else now. The caller holds connsMu and has just written b.connections[pluginID].
+func (b *connectionBook) giveRefusedLoginsLocked(pluginID string) {
+	kept := b.refusedLogins[pluginID]
 	if len(kept) == 0 {
 		return
 	}
-	for _, connection := range c.connections[pluginID] {
+	for _, connection := range b.connections[pluginID] {
 		refused, known := kept[connection.ID]
 		if !known {
 			continue
@@ -514,28 +514,28 @@ func (c *controller) giveRefusedLoginsLocked(pluginID string) {
 			delete(kept, connection.ID)
 			continue
 		}
-		c.health.mu.Lock()
-		_, watched := c.health.entries[healthKey{pluginID, connection.ID}]
-		c.health.mu.Unlock()
-		if watched || c.startFailures[pluginID][connection.ID] != nil {
+		b.health.mu.Lock()
+		_, watched := b.health.entries[healthKey{pluginID, connection.ID}]
+		b.health.mu.Unlock()
+		if watched || b.startFailures[pluginID][connection.ID] != nil {
 			continue // What is known of it now counts.
 		}
-		if c.startFailures == nil {
-			c.startFailures = make(map[string]map[string]*apperror.AppError)
+		if b.startFailures == nil {
+			b.startFailures = make(map[string]map[string]*apperror.AppError)
 		}
-		if c.startFailures[pluginID] == nil {
-			c.startFailures[pluginID] = make(map[string]*apperror.AppError)
+		if b.startFailures[pluginID] == nil {
+			b.startFailures[pluginID] = make(map[string]*apperror.AppError)
 		}
-		c.startFailures[pluginID][connection.ID] = refused.failure
+		b.startFailures[pluginID][connection.ID] = refused.failure
 	}
 }
 
 // forgetRefusal ends the refusal of a connection: its login was good, or a person removed it.
-func (c *controller) forgetRefusal(pluginID, connectionID string) {
-	c.connsMu.Lock()
-	delete(c.refusedLogins[pluginID], connectionID)
-	c.connsMu.Unlock()
-	c.forgetStartFailure(pluginID, connectionID)
+func (b *connectionBook) forgetRefusal(pluginID, connectionID string) {
+	b.connsMu.Lock()
+	delete(b.refusedLogins[pluginID], connectionID)
+	b.connsMu.Unlock()
+	b.forgetStartFailure(pluginID, connectionID)
 }
 
 // forgetPlugin drops what is kept through the stops of a plugin that is removed.
