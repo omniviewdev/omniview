@@ -130,7 +130,7 @@ func TestAnAnswerOnItsWayDoesNotUndoStopChecking(t *testing.T) {
 		return runEnded(resourcev2.RunEnd{Outcome: resourcev2.Succeeded, Effect: resourcev2.EffectAll}), nil
 	})
 	run := r.made(r.call(pressOne, "db-1"))
-	<-looking.reached // The first look begins with the answer to the page.
+	looking.firstLook(t)
 	r.do(run.ID, "stopChecking")
 	looking.release()
 	r.still()

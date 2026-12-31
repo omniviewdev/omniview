@@ -155,7 +155,7 @@ func TestASentenceStandsOnlyUnderItsOutcome(t *testing.T) {
 		looking := holdPlugin(t)
 		r.observes(func() (resourcev2.RunReport, error) { looking.wait(); return failed, nil })
 		run := r.made(r.call(pressOne, "db-1"))
-		<-looking.reached // The first look begins with the answer to the page.
+		looking.firstLook(t)
 		r.do(run.ID, "stopChecking")
 		looking.release()
 		r.still()
@@ -175,7 +175,7 @@ func TestAnOverlookedAnswerDoesNotTakeTheHandle(t *testing.T) {
 		return resourcev2.Going(resourcev2.Handle{Format: 1, Data: []byte("new")}, resourcev2.RunStatus{Waits: []string{"the disk"}, AgainMS: 3_600_000}), nil
 	})
 	run := r.made(r.call(pressOne, "db-1"))
-	<-slow.reached // The first look begins with the answer to the page.
+	slow.firstLook(t)
 	r.do(run.ID, "check")
 	handle := func() string { return string(r.file(run.ID).Handle.Data) }
 	require.Equal(t, "new", handle())

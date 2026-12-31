@@ -584,6 +584,16 @@ func holdPlugin(t *testing.T) *heldPlugin {
 
 func (h *heldPlugin) wait() { h.reached <- struct{}{}; <-h.free }
 
+// firstLook waits until the first look is held. It begins with the answer to the page, so no time has to go by.
+func (h *heldPlugin) firstLook(t *testing.T) {
+	t.Helper()
+	select {
+	case <-h.reached:
+	case <-time.After(eventually):
+		t.Fatal("the first look did not come")
+	}
+}
+
 func (h *heldPlugin) release() {
 	select {
 	case <-h.free:
