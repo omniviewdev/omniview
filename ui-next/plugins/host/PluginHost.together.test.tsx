@@ -524,7 +524,7 @@ describe('one list over several connections', () => {
     await together(world);
     const at = world.route();
     fireEvent.keyDown(document, { code: 'KeyA', metaKey: true, altKey: true });
-    await world.user.keyboard('lab{Enter}{Escape}');
+    await world.user.keyboard('lab{Enter}{Escape}{Escape}');
     expect(world.client.change).not.toHaveBeenCalled();
     fireEvent.keyDown(document, { code: 'KeyA', metaKey: true, altKey: true });
     await world.user.keyboard('lab{Enter}');

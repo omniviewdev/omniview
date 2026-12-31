@@ -221,7 +221,6 @@ const MOCK = (() => {
     foot: {
       height: footer.rect[3],
       dx: footer.count.rect[0] - footer.rect[0],
-      dy: footer.count.rect[1] - footer.rect[1],
       textHeight: footer.count.rect[3],
       paint: mock.styles[rows.paint.footerCount],
     },
@@ -1394,7 +1393,8 @@ async function geometrySection({ browser, engine, vpName, viewport, production }
             'geometry.foot',
             where,
             `${kind} footer words, from the footer's top`,
-            MOCK.foot.dy,
+            // In the middle of the foot, which has no line of its own over it.
+            (MOCK.foot.height - MOCK.foot.textHeight) / 2,
             read.footerWords[1] - read.footer[1],
           );
           near(

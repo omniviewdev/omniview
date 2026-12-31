@@ -784,10 +784,19 @@ Object.assign(CONTROLS, {
     named: 'rail.keys',
     allowed: ['rail.keys'],
     plant: async (page) =>
-      page.evaluate(
-        (cell) => document.querySelector(cell).setAttribute('tabindex', '-1'),
-        FOOTER_CELL,
-      ),
+      page.evaluate((cell) => {
+        // The entry is drawn again once its count is there: the fault stays.
+        const keep = () => {
+          const entry = document.querySelector(cell);
+          if (entry !== null && entry.tabIndex !== -1) entry.tabIndex = -1;
+        };
+        keep();
+        new MutationObserver(keep).observe(document.body, {
+          subtree: true,
+          childList: true,
+          attributes: true,
+        });
+      }, FOOTER_CELL),
   },
   // A rail entry that does nothing opens no tab, and it cannot take the page back to the credentials from the Connections side either: `rail.open` is what it is named for and `rail.back` follows from the same fault.
   'rail-dead': {
@@ -1709,6 +1718,10 @@ async function keyboardSection(browser, engine, viewportName, viewport, origin, 
       await page.keyboard.press(TAB(engine));
       stops.push(await focusedName(page));
     }
+    // And the next press leaves the table.
+    await page.keyboard.press(TAB(engine));
+    if (await page.evaluate(() => document.activeElement?.closest('tbody') != null))
+      stops.push(`in the table: ${await focusedName(page)}`);
     const want = [
       'Refresh Credentials',
       'Search Credentials',

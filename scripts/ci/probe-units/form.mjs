@@ -46,7 +46,7 @@ export const units = [
     controls: [
       'row-glyph-gutter',
       'row-clamp',
-      'row-tip-missing',
+      'row-help-cut',
       'rich-closed-typing',
       'cards-tab-stop',
       'cards-focus',
@@ -96,7 +96,7 @@ export const units = [
     name: 'Probe that the form probe sees a form that is wrong (the cards, third part of form-controls-2)',
     script: 'packages/kit/probes/form-probe.mjs',
     env: { DIST: '$PROBE_DIST' },
-    controls: ['cards-ring', 'cards-stay', 'cards-unavailable'],
+    controls: ['cards-fill', 'cards-stay', 'cards-unavailable'],
     plants: 'page',
     seconds: 430,
   },

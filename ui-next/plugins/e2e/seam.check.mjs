@@ -5355,8 +5355,6 @@ async function checkFailedLoad(browser, engine, binary, work) {
     // The process says nothing at all: Retry shows the plugin starting again for as long as the host waits, and the load ends, within the loader's own start timeout, as a plugin that took too long.
     await writeFile(mode, 'hang');
     const third = frames.length;
-    // The button is another one since the last press, half a second ago at the least: a second press sooner is that of a double press, and is not heard (`shell/doublePress.ts`).
-    await sleep(600);
     const pressed = Date.now();
     await retry.click();
     await page
@@ -12413,6 +12411,23 @@ const settingsPage = (root, id) => root.locator(`${settingsTreeItems}[data-ov-id
 
 const paneHeadingBox = (root) => root.locator('[data-settings-part="page"] > header').boundingBox();
 /** Where the pane starts and how wide its content may be: a scrollbar that takes room (WebKit's) is not part of it. */
+/**
+ * The check presses faster than a hand: what it presses next can stand where the press before it was, within the time of a double press, whose second half the window does not hear (`shell/doublePress.ts`, with a probe of its own). A press of
+ * another button on the same control, which nothing there listens to, ends the press before.
+ */
+async function eachPressItsOwn(browser) {
+  const page = await browser.newPage();
+  const presses = Object.getPrototypeOf(page.locator('body'));
+  await page.close();
+  if (presses.click.isOwn) return;
+  const { click } = presses;
+  presses.click = async function (...given) {
+    await this.dispatchEvent('pointerdown', { button: 5 }).catch(() => undefined);
+    return click.apply(this, given);
+  };
+  presses.click.isOwn = true;
+}
+
 /** The page's pane to the edge that is seen: its bar lies in the page's right inset. */
 const paneBox = (root) =>
   root
@@ -31643,6 +31658,7 @@ try {
     ['chromium', chromium],
   ].filter(([name]) => engineNames.includes(name))) {
     const browser = await engine.launch();
+    await eachPressItsOwn(browser);
     failedRequests.length = 0;
     // Every page of the engine's run, whoever opens it, has its failed requests recorded (`watchRequests`).
     const openPage = browser.newPage.bind(browser);
