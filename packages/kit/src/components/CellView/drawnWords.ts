@@ -19,11 +19,12 @@ export function drawnWords(node: ReactNode): string | readonly TextRun[] {
 
   const { cell } = node.props;
   if (cell.kind === 'text' || cell.kind === 'ref') {
-    return cell.text;
+    // What a plugin sends in its own code is held to no type.
+    return String(cell.text);
   }
 
   if (cell.kind === 'status') {
-    return [{ text: cell.label, extra: GLYPH }];
+    return [{ text: String(cell.label), extra: GLYPH }];
   }
 
   if (cell.kind === 'tags') {

@@ -149,9 +149,18 @@ function leastWidth<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>): number
 // By column and row: a cell is a function of its row alone, and each patch of a live list measures all its rows again.
 const cellWords = new WeakMap<WeakKey, WeakMap<WeakKey, ReturnType<typeof drawnWords>>>();
 
+/** The words of a cell that may be out of view. One that fails says none here: it is the row's to fail, where it is drawn. */
+function readCell<TRow>(column: DataTableColumn<TRow>, row: TRow) {
+  try {
+    return drawnWords(column.cell(row));
+  } catch {
+    return '';
+  }
+}
+
 function wordsOfCell<TRow>(column: DataTableColumn<TRow>, row: TRow) {
   if (typeof row !== 'object' || row === null) {
-    return drawnWords(column.cell(row));
+    return readCell(column, row);
   }
 
   let byRow = cellWords.get(column);
@@ -162,7 +171,7 @@ function wordsOfCell<TRow>(column: DataTableColumn<TRow>, row: TRow) {
 
   let words = byRow.get(row);
   if (words === undefined) {
-    words = drawnWords(column.cell(row));
+    words = readCell(column, row);
     byRow.set(row, words);
   }
 
@@ -222,7 +231,7 @@ function fitColumns<TRow>(
 
         // One that does neither has the words its cells draw.
         if (column.sortKey === undefined) {
-          return readsCells ? wordsOfCell(column, item.original) : '';
+          return readsCells && column.fit !== 'fixed' ? wordsOfCell(column, item.original) : '';
         }
 
         // The row's own copy of the key: a new order of the same rows is measured again, and must not read every key again.

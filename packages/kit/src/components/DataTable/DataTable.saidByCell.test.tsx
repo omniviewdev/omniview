@@ -93,4 +93,23 @@ describe('a column that says no text', () => {
     widthOf({ cell, text }, 3);
     expect(cell).toHaveBeenCalledTimes(3);
   });
+
+  it('stays as it is when a cell cannot be read, and draws the page all the same', () => {
+    const failing = (row: Item) => {
+      if (row.id === 'item-150') {
+        throw new Error('row 150');
+      }
+
+      return LONG;
+    };
+    expect(widthOf({ cell: failing }, 200)).toBeGreaterThanOrEqual(said);
+    // A plugin's own JavaScript is held to no type.
+    const figure: Cell = JSON.parse('{ "kind": "text", "text": 5 }');
+    expect(widthOf(drawn(figure))).toBeGreaterThan(0);
+  });
+
+  it('leaves a column of a width of its own as wide as it says', () => {
+    const fixed = { fit: 'fixed', width: 90 } as const;
+    expect(widthOf({ ...fixed, cell: () => LONG })).toBe(widthOf({ ...fixed, cell: () => '' }));
+  });
 });
