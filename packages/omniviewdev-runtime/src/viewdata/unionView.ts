@@ -1,6 +1,7 @@
 import { replaceEqualDeep } from '@tanstack/react-query';
 import type { QueryScope } from '../resource/v2/domain';
 import type { HostRecord, ViewDataOpened } from '../resource/v2/host';
+import { parseAppError } from '../errors/parseAppError';
 import { addListener } from '../listen';
 import { openAnswerView } from './answerView';
 import { BINDING_VERSION, type BindingProjection } from './binding';
@@ -73,12 +74,14 @@ export interface UnionAnswer {
 
 /** How long a view that the host named and no longer has is not asked for again. */
 const MISSED_MS = 1000;
+/** How long a refresh waits for an answer. What comes later counts as well. */
+const REFRESH_MS = 10_000;
 
 const none: ReadonlyMap<string, HostRecord> = new Map();
 
 /** A connection of a list with its rows: none, unless it is `ready` or `stale` and its first rows are here, all of them. */
 export interface UnionPart {
-  /** What the host says of it. Where its rows cannot be put together here, though the host has them, it is `failed`, with the code: `refresh` reads it again. */
+  /** What the host says of it. Where its rows cannot be put together here, though the host has them, it is `failed`, with the code: `refresh` and `change` read it again, and it says what came of that itself (`failed` with the code of a refusal, or `noAnswer`). */
   readonly member: UnionMember;
   readonly records: ReadonlyMap<string, HostRecord>;
   /** Its rows are here. A `ready` one whose rows are still on their way is not `arrived`. */
@@ -98,9 +101,9 @@ export interface UnionSnapshot {
 export interface UnionViewClient {
   subscribe(listener: () => void): () => void;
   getSnapshot(): UnionSnapshot;
-  /** Other connections in the same list. With the same ones it tries those again that gave no rows. */
+  /** Other connections in the same list. With the same ones it tries those again that gave no rows, and does not wait for them. */
   change(set: Pick<UnionBinding, 'connections' | 'folder'>): Promise<void>;
-  /** Reads every connection again, or one that has rows. */
+  /** Reads every connection again, or one that has a view. It ends after 10 s at the latest, and fails only when the list refuses, or the one connection that was asked for and has rows. */
   refresh(connection?: string): Promise<void>;
   visible(shown: boolean): Promise<void>;
   close(): Promise<void>;
@@ -111,8 +114,26 @@ interface Held {
   client?: SourceViewClient;
   gone: boolean;
   arriving: number;
+  /** The failure during which the last of the rows on their way came. Once something else is here, those rows are over. It holds no rows. */
+  during?: SourceViewSnapshot;
   /** Its rows were let go here: what is said of it in place of what the host says. */
   failed?: { readonly of: UnionMember; readonly member: UnionMember };
+  /** The rows that were let go are read again, and what came of the last time where nothing did. */
+  asking?: Promise<void>;
+  came?: { readonly state: 'failed' | 'noAnswer'; readonly code?: string };
+}
+
+/** Whether the work ended in the time of a refresh. It fails as the work does. */
+async function inTime(work: Promise<unknown>): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), REFRESH_MS);
+  });
+  try {
+    return await Promise.race([work.then(() => true), late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -129,16 +150,18 @@ const isHere = (rows: SourceViewSnapshot) =>
 /** What is said of a connection, whose own words stay the same object while nothing changes. */
 function saidOf(member: UnionMember, one?: Held, rows?: SourceViewSnapshot): UnionMember {
   if (!one) return member;
-  if (!rows || retiredSourceSnapshots.get(rows)?.kind !== 'sync') {
-    one.failed = undefined;
+  // Rows that come again are an answer: the connection is what the host says, and they are on their way.
+  if (!rows || retiredSourceSnapshots.get(rows)?.kind !== 'sync' || one.during === rows) {
+    one.failed = one.came = undefined;
     return member;
   }
   if (one.failed?.of !== member) {
     const { complete: _complete, since: _since, ...rest } = member;
-    one.failed = {
-      of: member,
-      member: { ...rest, state: 'failed', code: rows.state.error?.code, rows: 0 },
+    const { state, code } = one.came ?? {
+      state: 'failed',
+      code: rows.status?.error?.code ?? rows.state.error?.code,
     };
+    one.failed = { of: member, member: { ...rest, state, code, rows: 0 } };
   }
   return one.failed.member;
 }
@@ -208,6 +231,8 @@ export async function openUnionView(
         lost: () => miss(connection, one),
         arriving: (rows) => {
           one.arriving = rows;
+          const now = one.client?.getSnapshot();
+          one.during = now && retiredSourceSnapshots.has(now) ? now : undefined;
           tell();
         },
       },
@@ -281,6 +306,33 @@ export async function openUnionView(
     });
   }
 
+  /** Reads one again whose rows were let go here: the host does not know of that, and its view takes nothing before it is asked itself. It never fails: what comes of it is said of the connection. */
+  function again(one: Held): Promise<void> {
+    const { client } = one;
+    if (!client) return Promise.resolve(); // The host names another view for it, or says why there is none.
+    const say = (came: Held['came']) => {
+      one.came = came;
+      one.failed = undefined;
+      tell();
+    };
+    return (one.asking ??= (async () => {
+      const outcome = client.refresh().then(
+        () => undefined,
+        (error: unknown) => ({ state: 'failed' as const, code: parseAppError(error).code }),
+      );
+      if (await inTime(outcome)) {
+        say(await outcome);
+      } else {
+        const late = { state: 'noAnswer' as const };
+        say(late);
+        void outcome.then((came) => {
+          if (one.came === late) say(came);
+        });
+      }
+      one.asking = undefined;
+    })());
+  }
+
   list.subscribe(tell);
   read();
   return {
@@ -297,6 +349,12 @@ export async function openUnionView(
             try {
               await list.change(textOf(next));
               current = next;
+              for (const [connection, one] of held)
+                if (
+                  one.failed &&
+                  (next.folder !== undefined || next.connections?.includes(connection))
+                )
+                  void again(one);
             } catch (error) {
               if (!wish) throw error;
             }
@@ -307,10 +365,15 @@ export async function openUnionView(
       })());
     },
     refresh: async (connection) => {
-      if (connection !== undefined) return held.get(connection)?.client?.refresh();
-      // The host does not know of rows that were let go here, and their view takes nothing before it is asked itself.
+      if (connection !== undefined) {
+        const one = held.get(connection);
+        if (one?.failed) await again(one);
+        else if (one?.client) await inTime(one.client.refresh());
+        return;
+      }
       const failed = [...held.values()].filter((one) => one.failed);
-      await Promise.all([list.refresh(), ...failed.map(({ client }) => client?.refresh())]);
+      const [whole] = await Promise.allSettled([inTime(list.refresh()), ...failed.map(again)]);
+      if (whole.status === 'rejected') throw whole.reason;
     },
     visible: (shown) => list.visible(shown),
     close() {

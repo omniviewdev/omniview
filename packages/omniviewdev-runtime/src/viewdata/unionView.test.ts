@@ -548,12 +548,31 @@ describe('a change while the list is opened again', () => {
     expect(list.getSnapshot().state.phase).not.toBe('failed');
   });
 
-  it('that cannot be opened is not what a refresh asks for', async () => {
+  it('that cannot be opened leaves the list as it was, which is opened again', async () => {
     mocks.change.mockRejectedValueOnce(no('NOT_FOUND'));
     mocks.open.mockRejectedValueOnce(no('INVALID_REQUEST')).mockResolvedValueOnce(next);
+    const phases: string[] = [];
+    list.subscribe(() => phases.push(list.getSnapshot().state.phase));
     await expect(list.change({ connections: ['x'] })).rejects.toThrow('no');
-    await list.refresh();
+    await settled();
     expect(opens()).toEqual(['ab', 'x', 'ab']);
+    expect(phases).not.toContain('failed');
+    await list.refresh();
+    expect(mocks.refresh.mock.calls).toEqual([['next']]);
+  });
+
+  it('that is refused, of a list that cannot be opened as it was either, fails once', async () => {
+    mocks.change.mockRejectedValueOnce(no('NOT_FOUND'));
+    mocks.open
+      .mockRejectedValueOnce(no('INVALID_REQUEST'))
+      .mockRejectedValueOnce(no('FORBIDDEN'))
+      .mockResolvedValueOnce(next);
+    await expect(list.change({ connections: ['x'] })).rejects.toThrow('no');
+    await settled();
+    expect(opens()).toEqual(['ab', 'x', 'ab']);
+    expect(list.getSnapshot().state.phase).toBe('denied');
+    await list.refresh();
+    expect(opens()).toEqual(['ab', 'x', 'ab', 'ab']);
   });
 
   it('asks again for a list that was refused, and fails when it is refused again', async () => {
@@ -582,5 +601,214 @@ describe('a change while the list is opened again', () => {
     await changed;
     expect(mocks.change).not.toHaveBeenCalled();
     expect(mocks.close).toHaveBeenCalledWith('next');
+  });
+});
+
+describe('a connection whose rows were let go', () => {
+  const breaks = (...connections: string[]) => {
+    for (const connection of connections) {
+      const view = `view-${connection}`;
+      for (let i = 2; i < 6; i++) {
+        emit({
+          data: {
+            events: [
+              event(view, { kind: 'snapshot', viewGeneration: `g${i}`, records: [] }),
+              event(view, { kind: 'snapshot', viewGeneration: `g${i}`, sequence: '7' }),
+            ],
+          },
+        });
+      }
+    }
+  };
+  const words = () =>
+    list
+      .getSnapshot()
+      .parts.map(({ member: { connection, state, code } }) => [connection, state, code]);
+  const asked = () => mocks.refresh.mock.calls.map(([id]) => id as string);
+  const lost = 'sourceViewSyncFailed';
+
+  beforeEach(async () => {
+    stands(
+      member('a', 'ready', { view: viewOf('a') }),
+      member('b', 'ready', { view: viewOf('b') }),
+    );
+    await settled();
+    breaks('a', 'b');
+    await settled();
+    expect(words()).toEqual([
+      ['a', 'failed', lost],
+      ['b', 'failed', lost],
+    ]);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('is read again by a change that has the same connections, and one that is taken out is not', async () => {
+    await list.change({ connections: ['a', 'b'] });
+    expect(asked()).toEqual(['view-a', 'view-b']);
+    await settled();
+    mocks.refresh.mockClear();
+    await list.change({ connections: ['b'] });
+    expect(asked()).toEqual(['view-b']);
+  });
+
+  it('does not hold a change up', async () => {
+    mocks.refresh.mockReturnValue(new Promise(() => {}));
+    await list.change({ connections: ['a', 'b'] });
+    await list.change({ connections: ['a', 'b', 'c'] });
+    expect(mocks.change).toHaveBeenCalledTimes(2);
+    expect(asked()).toEqual(['view-a', 'view-b']);
+  });
+
+  it('says that it did not answer when it does not, and a refresh ends', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    // The host takes the refresh of `a`, and the verdict of the read never comes.
+    mocks.refresh.mockImplementation((id: string) =>
+      Promise.resolve(id === 'view-a' ? 5 : undefined),
+    );
+    let ended = false;
+    const refreshed = list.refresh().then(() => (ended = true));
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(ended).toBe(false);
+    await vi.advanceTimersByTimeAsync(2000);
+    await refreshed;
+    expect(words()).toEqual([
+      ['a', 'noAnswer', undefined],
+      ['b', 'failed', lost],
+    ]);
+    // It can be asked again, and what comes late counts.
+    await vi.advanceTimersByTimeAsync(0);
+    mocks.refresh.mockClear();
+    void list.refresh('a');
+    expect(asked()).toEqual(['view-a']);
+    emit({
+      data: {
+        events: [
+          event('view-a', {
+            kind: 'snapshot',
+            viewGeneration: 'g9',
+            records: [record('a', 'web')],
+          }),
+          { ...ends('a', 'view-a', 1), viewGeneration: 'g9' },
+        ],
+      },
+    });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(words()[0]).toEqual(['a', 'ready', undefined]);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(words()[0]).toEqual(['a', 'ready', undefined]);
+  });
+
+  it('is on its way, and not without an answer, once its rows come again, until they break off', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    mocks.refresh.mockImplementation((id: string) =>
+      Promise.resolve(id === 'view-a' ? 5 : undefined),
+    );
+    void list.refresh('a');
+    await vi.advanceTimersByTimeAsync(3000);
+    const chunk = (sequence: string, names: string[]) =>
+      emit({
+        data: {
+          events: [
+            event('view-a', {
+              kind: 'snapshot',
+              viewGeneration: 'g9',
+              sequence,
+              records: names.map((name) => record('a', name)),
+            }),
+          ],
+        },
+      });
+    const parts = () => list.getSnapshot().parts[0];
+    chunk('1', ['web', 'api']);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(parts()).toMatchObject({ arrived: false, arriving: 2, member: { state: 'ready' } });
+    await vi.advanceTimersByTimeAsync(12_000);
+    chunk('2', ['db']);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(parts()).toMatchObject({ arrived: false, arriving: 3, member: { state: 'ready' } });
+    expect(parts()?.records.size).toBe(0);
+    breaks('a');
+    breaks('a');
+    await vi.advanceTimersByTimeAsync(50);
+    expect(parts()).toMatchObject({ arrived: false, arriving: 0, member: { state: 'failed' } });
+  });
+
+  it('says what comes of it also when that comes late', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let refuse: (error: Error) => void = () => {};
+    mocks.refresh.mockImplementation((id: string) =>
+      id === 'view-a' ? new Promise((_, reject) => (refuse = reject)) : Promise.resolve(5),
+    );
+    void list.refresh('a');
+    void list.refresh('b');
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(words()).toEqual([
+      ['a', 'noAnswer', undefined],
+      ['b', 'noAnswer', undefined],
+    ]);
+    refuse(Object.assign(new Error('no'), { code: 'RESOURCE_LIMIT', title: '', message: 'no' }));
+    const end = ends('b', 'view-b', 0);
+    emit({
+      data: {
+        events: [
+          event('view-b', { kind: 'snapshot', viewGeneration: 'g9', records: [] }),
+          {
+            ...end,
+            viewGeneration: 'g9',
+            status: {
+              ...end.status!,
+              state: 'failed',
+              answers: 5,
+              error: { code: 'RESOURCE_LIMIT', title: '', message: 'no' },
+            },
+            state: { ...ready, phase: 'failed', coverage: 'unknown', asOf: undefined },
+            viewSyncFailed: true,
+          } as ViewDataEvent,
+        ],
+      },
+    });
+    await vi.advanceTimersByTimeAsync(50);
+    expect(words()).toEqual([
+      ['a', 'failed', 'RESOURCE_LIMIT'],
+      ['b', 'failed', 'RESOURCE_LIMIT'],
+    ]);
+  });
+
+  it('is read again by a change to a folder that names no connections', async () => {
+    await list.change({ folder: 'f', connections: [] });
+    expect(asked()).toEqual(['view-a', 'view-b']);
+  });
+
+  it('that refuses to be read says so itself, and the refresh of the others goes on', async () => {
+    mocks.refresh.mockImplementation((id: string) =>
+      id === 'view-a'
+        ? Promise.reject(
+            Object.assign(new Error('no'), { code: 'RESOURCE_LIMIT', title: '', message: 'no' }),
+          )
+        : Promise.resolve(),
+    );
+    await list.refresh();
+    await settled();
+    expect(asked()).toEqual(['list', 'view-a', 'view-b']);
+    expect(words()).toEqual([
+      ['a', 'failed', 'RESOURCE_LIMIT'],
+      ['b', 'failed', lost],
+    ]);
+  });
+
+  it('is asked also when the list refuses, which the refresh tells', async () => {
+    mocks.refresh.mockImplementation((id: string) =>
+      id === 'list' ? Promise.reject(new Error('the list')) : Promise.resolve(),
+    );
+    await expect(list.refresh()).rejects.toThrow('the list');
+    expect(asked()).toEqual(['list', 'view-a', 'view-b']);
+  });
+
+  it('is not waited for by a list that itself does not answer', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    mocks.refresh.mockReturnValue(new Promise(() => {}));
+    const refreshed = list.refresh();
+    await vi.advanceTimersByTimeAsync(11_000);
+    await expect(refreshed).resolves.toBeUndefined();
   });
 });
