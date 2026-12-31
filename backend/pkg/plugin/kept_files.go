@@ -45,7 +45,7 @@ func (pr *pluginRecords) ListKeptPluginFiles() ([]plugintypes.KeptPluginFiles, e
 		files := plugintypes.KeptPluginFiles{PluginID: id, Name: "", Folders: names, Stays: nil}
 		// An uninstall that is under way leaves what it set aside. Without a marker that reads, none is: an uninstall is refused on one that does not.
 		stays := ""
-		if recovery, readErr := pr.readUninstallRecovery(id); readErr == nil && recovery != nil {
+		if recovery, readErr := pr.unfinished.readUninstallRecovery(id); readErr == nil && recovery != nil {
 			stays = keptOfUninstall(id, recovery.Stage)
 		}
 		for i, folder := range names {

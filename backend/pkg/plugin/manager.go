@@ -325,12 +325,16 @@ type DevServerChecker interface {
 type pluginManager struct {
 	pluginLocks
 	lifecycleSpans
+	pluginFolders
+	unfinishedChanges
 	pluginRecords
 
 	// lent holds the grants between running plugins (lentBetween), by the ids of the borrower and the owner.
 	lent   sync.Map
 	ctx    context.Context
 	logger logging.Logger
+	// startupEraseBudget is how long a start may take to finish uninstalls. Zero is defaultStartupUninstallBudget: only tests set another.
+	startupEraseBudget time.Duration
 	// safeStart is set for one launch after a crash loop (SetSafeStart): Initialize loads no plugin.
 	safeStart         atomic.Bool
 	icons             iconCache                    // the icons the host has described; its own lock

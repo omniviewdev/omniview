@@ -86,6 +86,21 @@ func TestArchiveRecovery_ValidatesMovedAndRemovedOwnedDirectories(t *testing.T) 
 	assert.Equal(t, "candidate bytes", string(bundle), "marker removal must never remove the installation")
 }
 
+// The marker of an install names two versions, and only the one that is in the plugin's place may be loaded.
+func TestAnInstallLoadsOnlyTheVersionThatIsInPlace(t *testing.T) {
+	pm, recovery := archiveRecoveryFixture(t, true)
+	candidate := &LoadPluginOptions{archive: recovery}
+	previous := &LoadPluginOptions{archive: recovery, archiveRestore: true}
+	const refused = "does not name its captured installation"
+	require.ErrorContains(t, pm.checkArchiveLoad("flux", candidate), refused, "it is not moved into place yet")
+	require.NoError(t, pm.checkArchiveLoad("flux", previous))
+
+	require.NoError(t, pm.pluginsRoot.RenameDirectoryNoReplace("flux", filepath.Join(recovery.Stage, "previous")))
+	require.NoError(t, pm.pluginsRoot.RenameDirectoryNoReplace(filepath.Join(recovery.Stage, "candidate"), "flux"))
+	require.NoError(t, pm.checkArchiveLoad("flux", candidate))
+	require.ErrorContains(t, pm.checkArchiveLoad("flux", previous), refused, "it is not put back yet")
+}
+
 func TestArchiveRecovery_CommitNeverAllowsPreviousCanonicalAdoption(t *testing.T) {
 	pm, recovery := archiveRecoveryFixture(t, true)
 	require.NoError(t, pm.pluginsRoot.WriteFile("flux/disposed", []byte("old artifact"), 0600))
