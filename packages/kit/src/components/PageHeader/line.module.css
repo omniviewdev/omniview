@@ -19,7 +19,7 @@
   }
 
   /* The tabs are under the name there (`ViewFrame`), which has the rest of its line. The chrome around the line is as wide as it is. */
-  @container (max-width: 440px) {
+  @container (max-width: 520px) {
     .line:has(> [data-ov-part='view-frame-tabs']) {
       flex-wrap: wrap;
       height: auto;
@@ -28,6 +28,7 @@
 
     .line:has(> [data-ov-part='view-frame-tabs']) .title {
       flex: 1000 1 0;
+      min-width: 0;
     }
   }
 
@@ -70,11 +71,11 @@
   }
 
   .title {
-    display: flex;
     flex: 0 1000 auto;
-    min-width: 0;
+    min-width: auto;
     margin: 0;
-    overflow: hidden;
+    /* `hidden` would let it give way to nothing: what it holds would not count as its least. */
+    overflow: clip;
     outline: none;
     font-size: var(--ov-fs-13);
     font-weight: 600;
@@ -89,8 +90,20 @@
     text-overflow: ellipsis;
   }
 
-  .title:has([data-ov-shape='split']) {
-    min-width: clamp(0px, 100cqi - 360px, 20ch);
+  /* The least that a name gives way to, before the tabs fold: the name itself, unseen and without height, as far as this many letters. A short name asks for no more than it is. */
+  .title::before {
+    content: attr(aria-label);
+    display: block;
+    height: 0;
+    max-width: 20ch;
+    overflow: hidden;
+    visibility: hidden;
+  }
+
+  /* What is drawn of it asks for all of the name and holds no room: the track goes down to nothing. */
+  .drawn {
+    display: grid;
+    grid-template-columns: minmax(0, max-content);
   }
 
   .unseen {

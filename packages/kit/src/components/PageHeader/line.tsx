@@ -355,7 +355,9 @@ export function HeaderLine({
   const shown = useContext(Lined)?.said !== title && named;
   const heading = (
     <h1 className={shown ? styles.title : styles.unseen} tabIndex={-1} aria-label={title}>
-      <Name title={title} />
+      <span className={styles.drawn}>
+        <Name title={title} />
+      </span>
     </h1>
   );
   const way = path === undefined || path.length < 2 ? null : <Way path={path} />;

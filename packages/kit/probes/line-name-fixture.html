@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Line name probe</title>
+    <style>
+      body {
+        margin: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="root"></main>
+    <script type="module">
+      import { createElement as h } from 'react';
+      import { flushSync } from 'react-dom';
+      import { createRoot } from 'react-dom/client';
+      import {
+        MenuHost,
+        PageHeader,
+        PageLineProvider,
+        Tabs,
+        ThemeProvider,
+        ViewFrame,
+      } from '@omniviewdev/kit';
+      import '@omniviewdev/kit/styles.css';
+
+      const noop = () => {};
+      const command = (label) => ({ id: label, label, onSelect: noop });
+      const root = createRoot(document.querySelector('main'));
+      window.lineProbe = {
+        /** An object of a kind: its name, the words of its primary command and of its sections, and its facts. */
+        show: ({ name, primary, sections, facts, state = true }) =>
+          flushSync(() =>
+            root.render(
+              h(
+                ThemeProvider,
+                { themeId: 'system-dark' },
+                h(
+                  MenuHost,
+                  null,
+                  h(
+                    PageLineProvider,
+                    null,
+                    h(
+                      ViewFrame,
+                      {
+                        key: `${name} ${primary}`,
+                        label: 'Item content',
+                        header: h(PageHeader, {
+                          title: name,
+                          state: state ? { role: 'healthy', label: 'Available' } : undefined,
+                          facts: facts.map((text) => ({ text })),
+                          commands: {
+                            primary: primary === '' ? undefined : command(primary),
+                            danger: command('Delete'),
+                            utility: command('Refresh'),
+                          },
+                        }),
+                        tabs: h(Tabs, {
+                          label: 'Sections',
+                          id: 'sections',
+                          selected: sections[0],
+                          onSelect: noop,
+                          tabs: sections.map((label) => ({ id: label, label })),
+                        }),
+                      },
+                      'Content',
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      };
+    </script>
+  </body>
+</html>
