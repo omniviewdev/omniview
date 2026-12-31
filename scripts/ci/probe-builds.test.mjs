@@ -478,6 +478,7 @@ test("the directory of a shard's shared build is under the runner's temp and nam
 
 test("a variable is a build input when it has a prefix the build reads or is one of the few names it reads; the prefixes and names are what the real build's sources read", () => {
   for (const name of [
+    'CHANNEL',
     'OMNIVIEW_WKPERF',
     'OMNIVIEW_BUILD_OUTPUT_DIRECTORY',
     'WAILS_VITE_PORT',

@@ -18,8 +18,9 @@ import path from 'node:path';
 
 /** The prefixes of the variables a build reads (vite.config.ts, the Vite plugin, the packages' own configurations). */
 export const BUILD_ENV_PREFIXES = ['OMNIVIEW_', 'WAILS_', 'VITE_', 'VITEST'];
-/** The other names a build is changed by: Vite's mode, the production flag of the build tasks, and what Node and Browserslist read. */
+/** The other names a build is changed by: the release channel, Vite's mode, the production flag of the build tasks, and what Node and Browserslist read. */
 export const BUILD_ENV_NAMES = [
+  'CHANNEL',
   'NODE_ENV',
   'PRODUCTION',
   'NODE_OPTIONS',
