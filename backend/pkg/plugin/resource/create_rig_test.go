@@ -129,7 +129,8 @@ type createPlug struct {
 	hint     string
 	dryRun   func(resourcev2.MutationRequest) (resourcev2.Record, error)
 	exists   bool
-	byName   bool // Its lists can be asked for one name.
+	schemas  string // How it answers for the schema of its type: with none where this is empty, or a constant below.
+	byName   bool   // Its lists can be asked for one name.
 	listed   []types.Connection
 	mutate   func(context.Context, resourcev2.MutationRequest) (resourcev2.Record, error)
 	create   func(context.Context, resourcev2.WriteRequest) (resourcev2.RunReport, error)
@@ -303,14 +304,27 @@ func (p *createPlug) serve(t *testing.T) resourcev2.Provider {
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = provider.Close() })
-	client := setupGRPCProvider(t, unschemed{provider})
+	var served resourcev2.Provider = unschemed{Controller: provider, fails: p.schemas == schemasFail}
+	if p.schemas == schemasNotResolved {
+		served = provider
+	}
+	client := setupGRPCProvider(t, served)
 	client.Announce(resourcev2.FeatureConnectionTarget) // As the host's client does (replylimit).
 	return client
 }
 
+const (
+	// schemasNotResolved is a plugin that states that it resolves no schema, as most do.
+	schemasNotResolved = "not resolved"
+	// schemasFail is a plugin that resolves schemas, and cannot now.
+	schemasFail = "fail"
+)
+
 // unschemed is a plugin that says of its types that they have no schema.
 type unschemed struct {
 	*resourcev2.Controller[createClient]
+
+	fails bool
 }
 
 func (u unschemed) Features(ctx context.Context) (resourcev2.FeatureSet, error) {
@@ -319,7 +333,10 @@ func (u unschemed) Features(ctx context.Context) (resourcev2.FeatureSet, error) 
 	return features, err
 }
 
-func (unschemed) ResolveSchema(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+func (u unschemed) ResolveSchema(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+	if u.fails {
+		return resourcev2.SchemaBinding{}, resourcev2.NewError("UNAVAILABLE", "no schema now")
+	}
 	return resourcev2.SchemaBinding{State: "absent"}, nil
 }
 

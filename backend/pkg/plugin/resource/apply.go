@@ -97,7 +97,7 @@ func (c *controller) prepareApply(ctx context.Context, pluginID string, request 
 	plan := actions.ApplyPlan{
 		Context: unread, Lifetime: generation.ctx, Generation: generation.generationID, Digest: digest, DisplayName: descriptor.DisplayName,
 		Revision: stamp.Changes, Stored: stored.Body, StoredRevision: *stored.SourceRevision, Representation: stored.Representation, Sensitive: withheld || (descriptor.History != nil && descriptor.History.Sensitive),
-		Privacy: privacy, Covered: coveredPlaces(ctx, schema), ReadOnly: readOnly, WriteOnly: writeOnly,
+		Privacy: privacy, Covered: coveredPlaces(ctx, schema), Unmarked: schema == nil && resolvesNoSchema(ctx, &c.generations, generation, provider), ReadOnly: readOnly, WriteOnly: writeOnly,
 		Patches: modes.patches, Previews: modes.previews, PreviewsPatches: modes.previewsPatches, DryRun: nil,
 		Reread: func(ctx context.Context) (resourcev2.Record, error) {
 			now, readErr := c.offeredAgain(ctx, source, stamp, digest, request)
@@ -184,7 +184,7 @@ func (c *controller) writeOnlyOf(ctx context.Context, pluginID string, request r
 		return schema.WriteOnly(ctx), nil
 	case withheld:
 		writeOnly, known := c.lastWriteOnly(pluginID, request.Route.Connection, request.Reference.Address.Type, representation)
-		if !known && c.resolvesSchemas(ctx, pluginID) {
+		if !known {
 			switch resourcev2.ErrorCode(cause) {
 			case "", sourceReadUnavailableCode, sourceTimeoutCode, scopeCodeResetRequired:
 				return none, resourcev2.NewError("UNAVAILABLE", "The schema could not be read, so this write cannot be checked. Try again.")
@@ -273,13 +273,21 @@ func (c *controller) dryRunMutation(ctx context.Context, source actionCatalogSou
 }
 
 // applySchema reads the declared schema of the applied type, for the privacy marks of its fields. A type that declares no schema has none, and only the
-// host's name rule applies. A schema that could not be read for any other reason withholds every value (withheld is true): the host does not show a value
-// it could not check, and err is why. An absent schema is trusted only from an answer that passed validation.
+// host's rule of names and shapes applies (conceal.go), and so it is for a plugin that states that it resolves no schema: it marks nothing. A schema that
+// could not be read for any other reason withholds every value (withheld is true): the host does not show a value it could not check, and err is why. An
+// absent schema is trusted only from an answer that passed validation.
 func (c *controller) applySchema(ctx context.Context, pluginID string, provider ResourceProvider, generation *pluginState, request resourcev2.MutationRequest, representation resourcev2.Representation, seen *[]schemaSeen) (*resourcecatalog.Schema, bool, error) {
 	schemaRequest := resourcev2.SchemaRequest{Route: request.Route, Type: request.Reference.Address.Type, Target: resourcev2.SchemaTarget{Representation: &representation, Auxiliary: nil}}
+	// A plugin that resolves no schema is asked all the same, so that marks which it does answer hold.
+	unread := func(cause error) (*resourcecatalog.Schema, bool, error) {
+		if resolvesNoSchema(ctx, &c.generations, generation, provider) {
+			return nil, false, nil
+		}
+		return nil, true, cause
+	}
 	_, admitted, err := c.admitSchemaTarget(ctx, pluginID, provider, generation, schemaRequest)
 	if err != nil {
-		return nil, true, err
+		return unread(err)
 	}
 	resolution, err := admitted.entry.Resolve(ctx, schemaBindingSource(provider), schemaDocumentSource(provider, request.Route))
 	if seen != nil && resolution.Observation != "" {
@@ -291,8 +299,23 @@ func (c *controller) applySchema(ctx context.Context, pluginID string, provider 
 	case err == nil && resolution.Binding.State == editorStatusAbsent:
 		return nil, false, nil
 	default:
-		return nil, true, err
+		return unread(err)
 	}
+}
+
+// resolvesNoSchema says that one start of a plugin states that it resolves no schema: the start that was asked, whichever runs by now. It is false where the
+// host cannot say.
+func resolvesNoSchema(ctx context.Context, generations *generations, generation *pluginState, provider ResourceProvider) bool {
+	generations.pluginsMu.RLock()
+	features, ready := generation.features, generation.featuresReady
+	generations.pluginsMu.RUnlock()
+	if !ready {
+		var err error
+		if features, err = resourcev2.DetectFeatures(ctx, provider); err != nil {
+			return false
+		}
+	}
+	return !features.Has(resourcev2.FeatureSchemaResolver)
 }
 
 // coveredPlaces asks the host's one rule of what may be secret (see conceal.go) of an object of the applied type.

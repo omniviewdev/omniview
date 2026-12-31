@@ -177,6 +177,9 @@ type ApplyPlan struct {
 	Privacy ApplyScope
 	// Covered lists the places of an object that may be secret, each by the steps to it: the host's one rule of what is not shown unasked.
 	Covered func(resourcev2.Value) ([][]string, error)
+	// Unmarked says that the plugin resolves no schema, so nothing but Covered judges what may be secret. The person who is asked may see what that lets
+	// through; nothing of the object is saved by it.
+	Unmarked bool
 	// ReadOnly are the places the type says the server owns.
 	ReadOnly []resourcev2.FieldPath
 	// WriteOnly are the places the type's schema says hold values that can only be written.
