@@ -1483,3 +1483,102 @@ func requireFailuresWithinTheList(t *testing.T, ctrl *controller) {
 	}
 	assert.LessOrEqual(t, len(ctrl.startFailures[failurePlugin]), len(inList))
 }
+
+// A person removes or changes a connection that needs a sign-in, and the plugin refuses it. The connection stays, and still says that it needs a sign-in.
+func TestARemovalThatThePluginRefusesKeepsWhyAConnectionNeedsASignIn(t *testing.T) {
+	const id = "c1"
+	found := map[string]func(t *testing.T) *failureHarness{
+		"by a start": func(t *testing.T) *failureHarness {
+			t.Helper()
+			h := newFailureHarness(t, listedConnection(id, "One", "one"))
+			h.failWith(resource.NewError(unauthorizedCode, ""))
+			require.Error(t, h.startErr(id))
+			return h
+		},
+		"by the checks of a connection that runs": func(t *testing.T) *failureHarness {
+			t.Helper()
+			h := newHealthHarness(t)
+			h.answers(types.ConnectionStatusUnauthorized, nil)
+			h.timers.fire(t)
+			h.timers.fire(t)
+			return h.failureHarness
+		},
+	}
+	for name, refused := range found {
+		for end, applies := range map[string]func(cancel func()) error{
+			"the plugin says no":  func(func()) error { return errors.New("no") },
+			"the caller gives up": func(cancel func()) error { cancel(); return context.Canceled },
+		} {
+			t.Run(name+", "+end, func(t *testing.T) {
+				h := refused(t)
+				before := h.state(id)
+				require.Equal(t, unauthorizedCode, before.ReadinessError.Code)
+				ctx, cancel := context.WithCancel(testInvocationContext())
+				defer cancel()
+				h.base.ApplyConnectionOverlayFunc = func(context.Context, resource.ConnectionOverlay) error { return applies(cancel) }
+
+				require.Error(t, h.ctrl.RemoveConnection(ctx, failurePlugin, id))
+
+				require.Equal(t, before, h.state(id))
+				require.Error(t, h.ctrl.mayStartByItself(failurePlugin, id), "or a page opens a sign-in that nobody asked for")
+
+				h.base.ApplyConnectionOverlayFunc = func(context.Context, resource.ConnectionOverlay) error { return errors.New("no") }
+				_, err := h.ctrl.SaveConnectionProfile(testInvocationContext(), failurePlugin, listedConnection(id, "One", "another"), nil)
+				require.Error(t, err)
+				require.Equal(t, before, h.state(id), "nor does another change that the plugin refuses take it away")
+
+				h.base.ApplyConnectionOverlayFunc = nil
+				require.NoError(t, h.ctrl.RemoveConnection(testInvocationContext(), failurePlugin, id))
+				require.Nil(t, h.ctrl.LoginRefused(failurePlugin, id), "nothing is kept of a connection that is gone")
+				require.Nil(t, h.ctrl.healthEntryOf(failurePlugin, id))
+			})
+		}
+	}
+}
+
+// The plugin refused a removal, and then the person signs in elsewhere and has the connection checked: nothing refuses it any more.
+func TestASignInAfterARefusedRemovalIsTheEndOfTheRefusal(t *testing.T) {
+	h := newHealthHarness(t)
+	h.answers(types.ConnectionStatusUnauthorized, nil)
+	h.timers.fire(t)
+	h.timers.fire(t)
+	h.base.ApplyConnectionOverlayFunc = func(context.Context, resource.ConnectionOverlay) error { return errors.New("no") }
+	require.Error(t, h.ctrl.RemoveConnection(testInvocationContext(), failurePlugin, "c1"))
+	require.NotNil(t, h.ctrl.LoginRefused(failurePlugin, "c1"))
+
+	h.answers(types.ConnectionStatusConnected, nil)
+	_, err := h.ctrl.CheckConnection(testInvocationContext(), failurePlugin, "c1")
+	require.NoError(t, err)
+	require.Equal(t, types.ConnectionStatusConnected, h.state("c1").Readiness)
+	require.Nil(t, h.ctrl.LoginRefused(failurePlugin, "c1"))
+	require.NoError(t, h.ctrl.mayStartByItself(failurePlugin, "c1"))
+}
+
+// The host cannot write a removal down, and the plugin does not take it back: nobody knows what the plugin lists. When it lists the connection
+// again, that still needs a sign-in.
+func TestARemovalThatCannotBeTakenBackKeepsWhyAConnectionNeedsASignIn(t *testing.T) {
+	const id = "c1"
+	h := newFailureHarness(t, listedConnection(id, "One", "one"))
+	h.failWith(resource.NewError(unauthorizedCode, ""))
+	require.Error(t, h.startErr(id))
+	store, err := h.ctrl.pluginStoreFn(failurePlugin)
+	require.NoError(t, err)
+	applies := 0
+	h.base.ApplyConnectionOverlayFunc = func(context.Context, resource.ConnectionOverlay) error {
+		applies++
+		if applies > 1 {
+			return errors.New("no")
+		}
+		_ = store.Remove(connectionProfileStoreName)
+		return store.MkdirAll(connectionProfileStoreName, 0o700)
+	}
+	require.Equal(t, "RESET_REQUIRED", resource.ErrorCode(h.ctrl.RemoveConnection(testInvocationContext(), failurePlugin, id)))
+	require.Equal(t, 2, applies)
+
+	h.base.ApplyConnectionOverlayFunc = nil
+	require.NoError(t, store.Remove(connectionProfileStoreName))
+	h.load()
+	require.NotNil(t, h.state(id).ReadinessError)
+	require.Equal(t, unauthorizedCode, h.state(id).ReadinessError.Code)
+	require.Error(t, h.ctrl.mayStartByItself(failurePlugin, id))
+}

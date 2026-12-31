@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -139,6 +140,34 @@ func (e *healthEntry) wait(read bool) time.Duration {
 
 // needsPerson says that the login of the connection is refused: only a person can change that.
 func (e *healthEntry) needsPerson() bool { return e.refusals >= healthFailuresShown }
+
+// healthRefused is a copy of what the checks know of a connection whose login they found refused, nil for any other. No check of it is due.
+func (b *connectionBook) healthRefused(pluginID, connectionID string) *healthEntry {
+	b.health.mu.Lock()
+	defer b.health.mu.Unlock()
+	entry := b.health.entries[healthKey{pluginID, connectionID}]
+	if entry == nil || !entry.needsPerson() {
+		return nil
+	}
+	known := *entry
+	known.stop, known.inFlight = nil, false
+	return &known
+}
+
+// healthPutBack has a connection that is listed again read as healthRefused found it. known can be nil.
+func (b *connectionBook) healthPutBack(pluginID, connectionID string, known *healthEntry) {
+	key := healthKey{pluginID, connectionID}
+	b.connsMu.RLock()
+	defer b.connsMu.RUnlock()
+	if known == nil || !slices.ContainsFunc(b.connections[pluginID], hasID(connectionID)) {
+		return
+	}
+	b.health.mu.Lock()
+	defer b.health.mu.Unlock()
+	if b.health.entries[key] == nil {
+		b.health.entries[key] = known
+	}
+}
 
 // arm schedules the entry's next check. The caller holds m.mu, and asked before whether a window reads the connection.
 func (l *connectionLife) healthArm(key healthKey, entry *healthEntry, read bool) {
@@ -594,6 +623,7 @@ func (l *connectionLife) healthObserve(key healthKey, token uint64, asked *healt
 	inventoryChanged, used, renewed := false, false, false
 	defer func() {
 		if renewed {
+			l.connectionBook.forgetRefusal(key.plugin, key.connection)
 			l.proveSignIn(key.plugin, key.connection)
 		}
 		if inventoryChanged {
