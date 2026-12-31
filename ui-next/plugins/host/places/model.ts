@@ -73,8 +73,7 @@ export function placesOf({
     const name =
       (live && labelOf(live)) ??
       names.get(id)?.name ??
-      // A tab says it with no letters.
-      (opened.get(id)?.name === '' ? undefined : opened.get(id)?.name) ??
+      opened.get(id)?.name ??
       'Unnamed connection';
     const place: Place = {
       id,

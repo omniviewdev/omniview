@@ -78,7 +78,10 @@ describe('the places of the row', () => {
   });
 
   it('says of a connection that nobody can name that it has none', () => {
-    const { row: names, chosen } = said({ open: [{ ...opened('a'), name: '' }], here: area('a') });
+    const { row: names, chosen } = said({
+      open: [{ ...opened('a'), name: undefined }],
+      here: area('a'),
+    });
     expect([names, chosen]).toEqual([['Unnamed connection'], 'Unnamed connection']);
   });
 

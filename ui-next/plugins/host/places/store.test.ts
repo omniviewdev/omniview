@@ -130,6 +130,39 @@ describe('the places of the window', () => {
     expect(unread.row()).toEqual([['a']]);
   });
 
+  it('say that a connection has no name once the host has said which there are, and not before', () => {
+    const { store } = boot({ home: false });
+    const id = doneId(store.open(widgets('gone'), { how: 'new' }));
+    const state = store.getSnapshot();
+    const { face } = state.tabs[id];
+    // The tab of a connection that nobody has named.
+    const context = face.context && {
+      ...face.context,
+      connection: face.context.connection && { ...face.context.connection, name: '' },
+    };
+    const nameless = {
+      ...state,
+      tabs: { [id]: { ...state.tabs[id], face: { ...face, context } } },
+    };
+    const connections = connectionStore(eight);
+    connections.set({ loaded: false });
+    const places = createPlaces({
+      environments: undefined,
+      tabs: { ...store, getSnapshot: () => nameless },
+      plugins: pluginSource([]),
+      connections,
+      organization: undefined,
+      panel: staticPanel().store,
+      open: () => undefined,
+      home: () => undefined,
+      itemsOf: () => [],
+    });
+    const name = () => places.getSnapshot().chosen?.name;
+    expect(name()).toBe('');
+    connections.set({ loaded: true });
+    expect(name()).toBe('Unnamed connection');
+  });
+
   it('stay at a connection whose last tab was closed', () => {
     const { tabs, places, row } = world();
     tabs.open(widgets('a'), { how: 'new' });
