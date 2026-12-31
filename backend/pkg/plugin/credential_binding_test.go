@@ -148,7 +148,7 @@ func (f *bindingFixture) restart() {
 	pm := newTestManager(f.t)
 	pm.stateRoot, pm.pluginsRoot = old.stateRoot, old.pluginsRoot
 	pm.pidTracker = NewPIDTracker(old.stateRoot)
-	pm.logger = old.logger
+	logTo(pm, old.logger)
 	f.wire(pm)
 	for id, fake := range f.fakes {
 		f.fakes[id] = &credentialClientFake{inventory: fake.inventory}

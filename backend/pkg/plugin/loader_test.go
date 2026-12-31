@@ -34,19 +34,20 @@ func newTestManagerWithState(t *testing.T) (*pluginManager, *appstate.Service) {
 	t.Helper()
 	svc := appstate.NewTestService(t)
 
-	return &pluginManager{
+	return joined(&pluginManager{
 		logger:              testLogger(t),
-		stateRoot:           svc.RootDir(),
-		pluginsRoot:         svc.Plugins(),
-		records:             make(map[string]*plugintypes.PluginRecord),
 		extensionsOff:       extensionStartupDisabled(),
 		connlessControllers: make(map[capability.Capability]plugintypes.Controller),
 		connfullControllers: make(map[capability.Capability]plugintypes.LifecycleController),
 		managers:            make(map[string]plugintypes.PluginManager),
 		pidTracker:          NewPIDTracker(svc.RootDir()),
-		pluginOpsLocks:      make(map[string]*sync.Mutex),
 		emitter:             testNoopEmitter{},
-	}, svc
+		pluginRecords: pluginRecords{
+			stateRoot:   svc.RootDir(),
+			pluginsRoot: svc.Plugins(),
+			records:     make(map[string]*plugintypes.PluginRecord),
+		},
+	}), svc
 }
 
 // reportCrash makes the report that a controller makes of the process the manager holds for the plugin now.
@@ -451,17 +452,18 @@ func TestDevPlugin_SurvivesRestart(t *testing.T) {
 	svc := appstate.NewTestService(t)
 
 	// --- Session 1: install a dev plugin and persist state ---
-	pm1 := &pluginManager{
+	pm1 := joined(&pluginManager{
 		logger:              testLogger(t),
-		stateRoot:           svc.RootDir(),
-		pluginsRoot:         svc.Plugins(),
-		records:             make(map[string]*plugintypes.PluginRecord),
 		connlessControllers: make(map[capability.Capability]plugintypes.Controller),
 		connfullControllers: make(map[capability.Capability]plugintypes.LifecycleController),
 		managers:            make(map[string]plugintypes.PluginManager),
 		pidTracker:          NewPIDTracker(svc.RootDir()),
-		pluginOpsLocks:      make(map[string]*sync.Mutex),
-	}
+		pluginRecords: pluginRecords{
+			stateRoot:   svc.RootDir(),
+			pluginsRoot: svc.Plugins(),
+			records:     make(map[string]*plugintypes.PluginRecord),
+		},
+	})
 
 	installPluginFixtureAt(t, svc.Plugins().ResolvePath(""), "dev-restart", []string{"resource", "ui"}, true)
 
@@ -477,18 +479,19 @@ func TestDevPlugin_SurvivesRestart(t *testing.T) {
 	require.NoError(t, pm1.writePluginStateJSON())
 
 	// --- Session 2: simulate restart with a new manager ---
-	pm2 := &pluginManager{
+	pm2 := joined(&pluginManager{
 		logger:              testLogger(t),
-		stateRoot:           svc.RootDir(),
-		pluginsRoot:         svc.Plugins(),
-		records:             make(map[string]*plugintypes.PluginRecord),
 		connlessControllers: make(map[capability.Capability]plugintypes.Controller),
 		connfullControllers: make(map[capability.Capability]plugintypes.LifecycleController),
 		managers:            make(map[string]plugintypes.PluginManager),
 		pidTracker:          NewPIDTracker(svc.RootDir()),
-		pluginOpsLocks:      make(map[string]*sync.Mutex),
 		emitter:             testNoopEmitter{},
-	}
+		pluginRecords: pluginRecords{
+			stateRoot:   svc.RootDir(),
+			pluginsRoot: svc.Plugins(),
+			records:     make(map[string]*plugintypes.PluginRecord),
+		},
+	})
 	pm2.backendFactory = func(_ config.PluginMeta, _ string) (plugintypes.PluginBackend, error) {
 		return plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{}), nil
 	}

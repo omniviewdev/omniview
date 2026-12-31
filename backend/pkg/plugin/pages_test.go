@@ -15,12 +15,15 @@ func TestShowsPagesIsForALoadedPluginWithAUI(t *testing.T) {
 	}
 	disabled := record("ui")
 	disabled.Enabled = false
-	manager := &pluginManager{records: map[string]*plugintypes.PluginRecord{
-		"pages":    record("ui", "resource"),
-		"unsaid":   record(),
-		"headless": record("resource"),
-		"disabled": disabled,
-	}}
+	manager := joined(&pluginManager{
+		pluginRecords: pluginRecords{records: map[string]*plugintypes.PluginRecord{
+			"pages":    record("ui", "resource"),
+			"unsaid":   record(),
+			"headless": record("resource"),
+			"disabled": disabled,
+		},
+		},
+	})
 	for id, shows := range map[string]bool{"pages": true, "unsaid": true, "headless": false, "disabled": false, "absent": false} {
 		assert.Equal(t, shows, ShowsPages(manager, id), id)
 	}

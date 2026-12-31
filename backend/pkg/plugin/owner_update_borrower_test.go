@@ -474,13 +474,13 @@ func TestAnOwnerThatRunsBeforeItsBorrowerSaysItWaitsStartsIt(t *testing.T) {
 	refused := map[string]bool{"owner": true}
 	pm := borrowingManager(t, "supported", refused)
 	var once sync.Once
-	pm.logger = onLoadFailure{Logger: pm.logger, id: "owner", then: func() {
+	logTo(pm, onLoadFailure{Logger: pm.logger, id: "owner", then: func() {
 		once.Do(func() {
 			delete(refused, "owner")
 			_, err := pm.LoadPlugin("owner", nil)
 			require.NoError(t, err)
 		})
-	}}
+	}})
 
 	_, err := pm.LoadPlugin(borrowerID, nil)
 

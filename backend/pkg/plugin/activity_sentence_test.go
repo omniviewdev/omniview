@@ -145,7 +145,7 @@ func TestTheActivityObservationNoticeIsTheHostsFixedText(t *testing.T) {
 	emitter := make(noticeEmitter, 4)
 	sink := &logtest.RecordingSink{}
 	f.manager.emitter = emitter
-	f.manager.logger = logging.New(logging.Config{Name: "activities", Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelDebug)})
+	logTo(f.manager, logging.New(logging.Config{Name: "activities", Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelDebug)}))
 
 	accepted, err := f.start(t)
 	require.NoError(t, err)

@@ -517,9 +517,9 @@ func TestAnAttachTheSDKAnswersUnauthenticatedFailsOnlyTheStart(t *testing.T) {
 	f := newAttachFixture(t, api)
 	raw := &rawLogs{}
 	redacted := newManagerRecordingBackend()
-	f.pm.logger = logging.New(logging.Config{
+	logTo(f.pm, logging.New(logging.Config{
 		Name: "omniview", Backend: &teeLogs{raw: raw, next: redacted}, Level: logging.NewLevelController(logging.LevelDebug),
-	})
+	}))
 	f.bind("c1", onAPI("cred-1"))
 	require.NoError(t, f.attach("c1", 0))
 	ref := f.attached()[0].refs[0]
@@ -645,9 +645,9 @@ func TestNothingAPluginSaidOrTheHostAttachedReachesAnErrorALogOrAnEvent(t *testi
 	f.pm.emitter = recorder
 	redacted := newManagerRecordingBackend()
 	raw := &rawLogs{}
-	f.pm.logger = logging.New(logging.Config{
+	logTo(f.pm, logging.New(logging.Config{
 		Name: "omniview", Backend: &teeLogs{raw: raw, next: redacted}, Level: logging.NewLevelController(logging.LevelDebug),
-	})
+	}))
 	f.bind("c1", onAPI("cred-1"))
 	var shown []string
 	show := func(err error) { shown = append(shown, fmt.Sprintf("%v|%+v|%#v|%s", err, err, err, err.Error())) }

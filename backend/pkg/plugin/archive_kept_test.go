@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -55,6 +56,28 @@ func TestAPersonIsToldWhereTheFilesWereKeptAndCanDeleteThem(t *testing.T) {
 	assert.NoDirExists(t, kept[0].Folders[0])
 	assert.Equal(t, []string{cutPlugin + "-extra"}, keptIDs(t, h))
 	assert.True(t, h.exists(other))
+}
+
+// An install, an update and an uninstall of a plugin can still move files aside: its kept files are deleted after them.
+func TestKeptFilesAreDeletedOnceNothingInstallsThePlugin(t *testing.T) {
+	pm := newTestManager(t)
+	folder := keptPrefix + "alpha-AAAA"
+	require.NoError(t, pm.pluginsRoot.MkdirAll(folder, 0o700))
+	installing := pm.installOpsLock("alpha")
+	installing.Lock()
+	deleted := make(chan error, 1)
+	go func() { deleted <- pm.DeleteKeptPluginFiles("alpha") }()
+	select {
+	case err := <-deleted:
+		t.Errorf("the files were deleted while an install runs: %v", err)
+	case <-time.After(50 * time.Millisecond):
+		assert.DirExists(t, pm.pluginsRoot.ResolvePath(folder))
+	}
+	installing.Unlock()
+	if !t.Failed() {
+		require.NoError(t, <-deleted)
+	}
+	assert.NoDirExists(t, pm.pluginsRoot.ResolvePath(folder))
 }
 
 func TestAnUninstallDeletesWhatWasKeptOfThePlugin(t *testing.T) {

@@ -409,7 +409,7 @@ func ghostStartTranscript(t *testing.T, wired bool) []string {
 	next := newTestManager(t)
 	next.stateRoot, next.pluginsRoot = first.stateRoot, first.pluginsRoot
 	next.pidTracker = NewPIDTracker(next.stateRoot)
-	next.logger = first.logger
+	logTo(next, first.logger)
 	next.backendFactory = first.backendFactory
 	recorder := &testRecordingEmitter{}
 	next.emitter = recorder

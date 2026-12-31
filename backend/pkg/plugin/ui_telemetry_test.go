@@ -15,12 +15,15 @@ func TestUITelemetryIsTheRunningPluginsDeclaration(t *testing.T) {
 	withTelemetry := func(phase lifecycle.PluginPhase, spec *config.TelemetrySpec) *plugintypes.PluginRecord {
 		return &plugintypes.PluginRecord{Phase: phase, Metadata: config.PluginMeta{Telemetry: spec}}
 	}
-	pm := &pluginManager{records: map[string]*plugintypes.PluginRecord{
-		"running":    withTelemetry(lifecycle.PhaseRunning, &config.TelemetrySpec{UI: ui}),
-		"starting":   withTelemetry(lifecycle.PhaseStarting, &config.TelemetrySpec{UI: ui}),
-		"backend":    withTelemetry(lifecycle.PhaseRunning, &config.TelemetrySpec{Registry: "telemetry.yaml"}),
-		"undeclared": withTelemetry(lifecycle.PhaseRunning, nil),
-	}}
+	pm := joined(&pluginManager{
+		pluginRecords: pluginRecords{records: map[string]*plugintypes.PluginRecord{
+			"running":    withTelemetry(lifecycle.PhaseRunning, &config.TelemetrySpec{UI: ui}),
+			"starting":   withTelemetry(lifecycle.PhaseStarting, &config.TelemetrySpec{UI: ui}),
+			"backend":    withTelemetry(lifecycle.PhaseRunning, &config.TelemetrySpec{Registry: "telemetry.yaml"}),
+			"undeclared": withTelemetry(lifecycle.PhaseRunning, nil),
+		},
+		},
+	})
 
 	require.Same(t, ui, pm.UITelemetry("running"))
 	require.Nil(t, pm.UITelemetry("starting"), "a plugin that is not running declares nothing")

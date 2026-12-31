@@ -41,12 +41,15 @@ func TestDiagnosticsTargetsOnlyRunningBackendsAndPullThroughLifecycle(t *testing
 	}
 	running := plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"lifecycle": lc.NewClient(rpc)}})
 	builtin := plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{})
-	pm := &pluginManager{records: map[string]*plugintypes.PluginRecord{
-		"ok":      {ID: "ok", Phase: lifecycle.PhaseRunning, Backend: running},
-		"loading": {ID: "loading", Phase: lifecycle.PhaseStarting, Backend: running},
-		"builtin": {ID: "builtin", Phase: lifecycle.PhaseRunning, Backend: builtin},
-		"none":    {ID: "none", Phase: lifecycle.PhaseRunning},
-	}}
+	pm := joined(&pluginManager{
+		pluginRecords: pluginRecords{records: map[string]*plugintypes.PluginRecord{
+			"ok":      {ID: "ok", Phase: lifecycle.PhaseRunning, Backend: running},
+			"loading": {ID: "loading", Phase: lifecycle.PhaseStarting, Backend: running},
+			"builtin": {ID: "builtin", Phase: lifecycle.PhaseRunning, Backend: builtin},
+			"none":    {ID: "none", Phase: lifecycle.PhaseRunning},
+		},
+		},
+	})
 	targets := map[string]func(context.Context) (*lifecyclepb.GetDiagnosticsResponse, error){}
 	healths := map[string]func(context.Context) (*lifecyclepb.HealthCheckResponse, error){}
 	for _, target := range pm.DiagnosticsTargets() {
@@ -96,15 +99,18 @@ func literalsRecord(id string, rpc lifecyclepb.PluginLifecycleClient, phase life
 }
 
 func TestSensitiveLiteralsMergesDedupsAndToleratesFailures(t *testing.T) {
-	pm := &pluginManager{records: map[string]*plugintypes.PluginRecord{
-		"a":       literalsRecord("a", &literalsRPCClient{values: []string{"prod-ctx", "10.0.0.7", ""}}, lifecycle.PhaseRunning),
-		"b":       literalsRecord("b", &literalsRPCClient{values: []string{"10.0.0.7", "team-ns"}}, lifecycle.PhaseRunning),
-		"old":     literalsRecord("old", &literalsRPCClient{err: status.Error(codes.Unimplemented, "no")}, lifecycle.PhaseRunning),
-		"broken":  literalsRecord("broken", &literalsRPCClient{err: status.Error(codes.Internal, "boom")}, lifecycle.PhaseRunning),
-		"slow":    literalsRecord("slow", &literalsRPCClient{block: true}, lifecycle.PhaseRunning),
-		"loading": literalsRecord("loading", &literalsRPCClient{values: []string{"not-asked"}}, lifecycle.PhaseStarting),
-		"none":    {ID: "none", Phase: lifecycle.PhaseRunning},
-	}}
+	pm := joined(&pluginManager{
+		pluginRecords: pluginRecords{records: map[string]*plugintypes.PluginRecord{
+			"a":       literalsRecord("a", &literalsRPCClient{values: []string{"prod-ctx", "10.0.0.7", ""}}, lifecycle.PhaseRunning),
+			"b":       literalsRecord("b", &literalsRPCClient{values: []string{"10.0.0.7", "team-ns"}}, lifecycle.PhaseRunning),
+			"old":     literalsRecord("old", &literalsRPCClient{err: status.Error(codes.Unimplemented, "no")}, lifecycle.PhaseRunning),
+			"broken":  literalsRecord("broken", &literalsRPCClient{err: status.Error(codes.Internal, "boom")}, lifecycle.PhaseRunning),
+			"slow":    literalsRecord("slow", &literalsRPCClient{block: true}, lifecycle.PhaseRunning),
+			"loading": literalsRecord("loading", &literalsRPCClient{values: []string{"not-asked"}}, lifecycle.PhaseStarting),
+			"none":    {ID: "none", Phase: lifecycle.PhaseRunning},
+		},
+		},
+	})
 	start := time.Now()
 	got := pm.SensitiveLiterals(context.Background())
 	require.Equal(t, []string{"10.0.0.7", "prod-ctx", "team-ns"}, got)

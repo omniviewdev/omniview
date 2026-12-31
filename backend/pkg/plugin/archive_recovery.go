@@ -75,24 +75,24 @@ type homeIdentity struct {
 	profile, plugins appstate.FilesystemIdentity
 }
 
-func (pm *pluginManager) thisHome() (homeIdentity, error) {
+func (pr *pluginRecords) thisHome() (homeIdentity, error) {
 	var home homeIdentity
 	var err error
-	if home.root, err = filepath.EvalSymlinks(pm.stateRoot.ResolvePath("")); err != nil {
+	if home.root, err = filepath.EvalSymlinks(pr.stateRoot.ResolvePath("")); err != nil {
 		return home, err
 	}
-	if home.profile, err = pm.stateRoot.DirectoryIdentity("."); err != nil {
+	if home.profile, err = pr.stateRoot.DirectoryIdentity("."); err != nil {
 		return home, err
 	}
-	home.plugins, err = pm.pluginsRoot.DirectoryIdentity(".")
+	home.plugins, err = pr.pluginsRoot.DirectoryIdentity(".")
 	return home, err
 }
 
 // recordedHere says whether a marker was written over this host's own directories. Where it was, what it recorded is given the volume numbers of
 // today: a filesystem may be numbered otherwise after a reboot (macOS numbers a volume as it mounts it), while the number of a file in it stays.
 // owned are the identities of what is under the plugins directory.
-func (pm *pluginManager) recordedHere(root string, profileIdentity, pluginsIdentity *appstate.FilesystemIdentity, owned ...*appstate.FilesystemIdentity) (bool, error) {
-	home, err := pm.thisHome()
+func (pr *pluginRecords) recordedHere(root string, profileIdentity, pluginsIdentity *appstate.FilesystemIdentity, owned ...*appstate.FilesystemIdentity) (bool, error) {
+	home, err := pr.thisHome()
 	if err != nil {
 		return false, err
 	}
@@ -141,7 +141,7 @@ func writeArchivePhase(file *os.File, phase byte) error {
 	return file.Sync()
 }
 
-func (pm *pluginManager) validateArchiveRecoveryRecord(recovery *archiveRecovery, id string) error {
+func (pr *pluginRecords) validateArchiveRecoveryRecord(recovery *archiveRecovery, id string) error {
 	if recovery == nil {
 		return errors.New("missing archive recovery record")
 	}
@@ -163,7 +163,7 @@ func (pm *pluginManager) validateArchiveRecoveryRecord(recovery *archiveRecovery
 	} else if recovery.Previous.ID != id || recovery.Previous.Metadata.ID != id {
 		return errors.New("archive recovery previous inventory does not match this plugin")
 	}
-	here, err := pm.recordedHere(recovery.ProfileRoot, &recovery.ProfileIdentity, &recovery.PluginsIdentity,
+	here, err := pr.recordedHere(recovery.ProfileRoot, &recovery.ProfileIdentity, &recovery.PluginsIdentity,
 		&recovery.StageIdentity, &recovery.PreviousIdentity, &recovery.CandidateIdentity)
 	if err != nil {
 		return err
@@ -171,7 +171,7 @@ func (pm *pluginManager) validateArchiveRecoveryRecord(recovery *archiveRecovery
 	recovery.foreign = !here
 	// A renamed held root must not validate a different object now occupying its
 	// diagnostic pathname. All operations below still use the held capabilities.
-	for _, root := range []*appstate.ScopedRoot{pm.stateRoot, pm.pluginsRoot} {
+	for _, root := range []*appstate.ScopedRoot{pr.stateRoot, pr.pluginsRoot} {
 		held, statErr := root.Stat(".")
 		if statErr != nil {
 			return statErr
@@ -184,7 +184,7 @@ func (pm *pluginManager) validateArchiveRecoveryRecord(recovery *archiveRecovery
 	return nil
 }
 
-func (pm *pluginManager) decodeArchiveRecovery(id string, file *os.File, identity appstate.FilesystemIdentity) (*archiveRecovery, error) {
+func (pr *pluginRecords) decodeArchiveRecovery(id string, file *os.File, identity appstate.FilesystemIdentity) (*archiveRecovery, error) {
 	info, err := file.Stat()
 	if err != nil {
 		return nil, err
@@ -212,7 +212,7 @@ func (pm *pluginManager) decodeArchiveRecovery(id string, file *os.File, identit
 	}
 	recovery.recordDigest = sha256.Sum256(envelope.Record)
 	recovery.markerIdentity, recovery.committed, recovery.removing = identity, phase == archiveCommitted, phase == archiveRemoving
-	if err = pm.validateArchiveRecoveryRecord(recovery, id); err != nil {
+	if err = pr.validateArchiveRecoveryRecord(recovery, id); err != nil {
 		return nil, err
 	}
 	return recovery, nil
@@ -220,11 +220,11 @@ func (pm *pluginManager) decodeArchiveRecovery(id string, file *os.File, identit
 
 // readArchiveRecovery validates the immutable proof, not the current layout.
 // A valid proof with a foreign directory must still produce blocked inventory.
-func (pm *pluginManager) readArchiveRecovery(id string) (*archiveRecovery, error) {
+func (pr *pluginRecords) readArchiveRecovery(id string) (*archiveRecovery, error) {
 	if err := sdkstate.ValidateComponent(id); err != nil {
 		return nil, err
 	}
-	file, identity, err := pm.stateRoot.OpenPrivateFile(archiveRecoveryName(id), os.O_RDONLY)
+	file, identity, err := pr.stateRoot.OpenPrivateFile(archiveRecoveryName(id), os.O_RDONLY)
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
@@ -232,7 +232,7 @@ func (pm *pluginManager) readArchiveRecovery(id string) (*archiveRecovery, error
 		return nil, err
 	}
 	defer file.Close()
-	return pm.decodeArchiveRecovery(id, file, identity)
+	return pr.decodeArchiveRecovery(id, file, identity)
 }
 
 // firstInstall says that the transaction is the installation of an ID that is not installed: the manager held no record of the
@@ -358,8 +358,9 @@ func (pm *pluginManager) publishMarker(name string, data []byte) (os.FileInfo, e
 	return created, syncUninstallDirectory(pm.stateRoot, ".")
 }
 
-func (pm *pluginManager) validateArchiveRecoveryDirectories(recovery *archiveRecovery) error {
-	canonical, err := pm.pluginsRoot.DirectoryIdentity(recovery.ID)
+//nolint:gocognit // One check of each directory that the marker names; split, no reader would see that all are checked.
+func (pr *pluginRecords) validateArchiveRecoveryDirectories(recovery *archiveRecovery) error {
+	canonical, err := pr.pluginsRoot.DirectoryIdentity(recovery.ID)
 	if err == nil {
 		if canonical.Same(recovery.PreviousIdentity) && !recovery.PreviousIdentity.IsZero() {
 			if recovery.committed {
@@ -371,21 +372,21 @@ func (pm *pluginManager) validateArchiveRecoveryDirectories(recovery *archiveRec
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	stageIdentity, err := pm.pluginsRoot.DirectoryIdentity(recovery.Stage)
+	stageIdentity, err := pr.pluginsRoot.DirectoryIdentity(recovery.Stage)
 	if os.IsNotExist(err) {
 		return nil // The caller may have finished disposing of its private stage.
 	}
 	if err != nil || !stageIdentity.Same(recovery.StageIdentity) {
 		return errors.Join(err, errors.New("archive staging directory identity changed"))
 	}
-	info, err := pm.pluginsRoot.Stat(recovery.Stage)
+	info, err := pr.pluginsRoot.Stat(recovery.Stage)
 	if err != nil {
 		return err
 	}
 	if runtime.GOOS != "windows" && info.Mode().Perm() != 0700 {
 		return errors.New("archive staging directory is not 0700")
 	}
-	entries, err := pm.pluginsRoot.ReadDir(recovery.Stage)
+	entries, err := pr.pluginsRoot.ReadDir(recovery.Stage)
 	if err != nil {
 		return err
 	}
@@ -399,7 +400,7 @@ func (pm *pluginManager) validateArchiveRecoveryDirectories(recovery *archiveRec
 		default:
 			return errors.New("archive staging contains an unowned entry")
 		}
-		identity, statErr := pm.pluginsRoot.DirectoryIdentity(filepath.Join(recovery.Stage, entry.Name()))
+		identity, statErr := pr.pluginsRoot.DirectoryIdentity(filepath.Join(recovery.Stage, entry.Name()))
 		if statErr != nil || expected.IsZero() || !identity.Same(expected) {
 			return errors.Join(statErr, fmt.Errorf("staged archive %s directory identity changed", entry.Name()))
 		}
@@ -413,14 +414,14 @@ func (pm *pluginManager) validateArchiveRecoveryDirectories(recovery *archiveRec
 // openArchiveRecovery validates the full immutable record through the same FD
 // subsequently used to advance the commit byte. Replacing or rewriting a marker
 // never grants the caller authority over a different record.
-func (pm *pluginManager) openArchiveRecovery(recovery *archiveRecovery, flag int) (*os.File, error) {
+func (pr *pluginRecords) openArchiveRecovery(recovery *archiveRecovery, flag int) (*os.File, error) {
 	if recovery == nil {
 		return nil, errors.New("missing archive recovery")
 	}
 	if err := sdkstate.ValidateComponent(recovery.ID); err != nil {
 		return nil, err
 	}
-	file, identity, err := pm.stateRoot.OpenPrivateFile(archiveRecoveryName(recovery.ID), flag)
+	file, identity, err := pr.stateRoot.OpenPrivateFile(archiveRecoveryName(recovery.ID), flag)
 	if err != nil {
 		return nil, err
 	}
@@ -428,7 +429,7 @@ func (pm *pluginManager) openArchiveRecovery(recovery *archiveRecovery, flag int
 		file.Close()
 		return nil, errors.New("archive recovery marker was replaced")
 	}
-	current, err := pm.decodeArchiveRecovery(recovery.ID, file, identity)
+	current, err := pr.decodeArchiveRecovery(recovery.ID, file, identity)
 	if err == nil && !reflect.DeepEqual(current, recovery) {
 		err = errors.New("archive recovery record or commit phase changed")
 	}
@@ -439,15 +440,15 @@ func (pm *pluginManager) openArchiveRecovery(recovery *archiveRecovery, flag int
 	return file, nil
 }
 
-func (pm *pluginManager) validateArchiveRecovery(recovery *archiveRecovery) error {
+func (pr *pluginRecords) validateArchiveRecovery(recovery *archiveRecovery) error {
 	if recovery != nil && recovery.foreign {
 		return errForeignRecovery
 	}
-	file, err := pm.openArchiveRecovery(recovery, os.O_RDONLY)
+	file, err := pr.openArchiveRecovery(recovery, os.O_RDONLY)
 	if err != nil {
 		return err
 	}
-	return errors.Join(pm.validateArchiveRecoveryDirectories(recovery), file.Close())
+	return errors.Join(pr.validateArchiveRecoveryDirectories(recovery), file.Close())
 }
 
 func (pm *pluginManager) markArchiveCommitted(recovery *archiveRecovery) (err error) {
@@ -513,13 +514,13 @@ func (pm *pluginManager) removeArchiveRecoveryMarker(recovery *archiveRecovery) 
 	return syncUninstallDirectory(pm.stateRoot, ".")
 }
 
-func (pm *pluginManager) guardArchiveRecovery(id string) error {
-	recovery, err := pm.readArchiveRecovery(id)
+func (pr *pluginRecords) guardArchiveRecovery(id string) error {
+	recovery, err := pr.readArchiveRecovery(id)
 	if err != nil {
 		return apperror.Internal(err, "Invalid pending plugin archive replacement").WithInstance(id)
 	}
 	if recovery != nil {
-		return apperror.Internal(fmt.Errorf("pending archive replacement; recovery files remain at %s", pm.pluginsRoot.ResolvePath(recovery.Stage)),
+		return apperror.Internal(fmt.Errorf("pending archive replacement; recovery files remain at %s", pr.pluginsRoot.ResolvePath(recovery.Stage)),
 			"Plugin archive replacement requires recovery").WithInstance(id)
 	}
 	return nil

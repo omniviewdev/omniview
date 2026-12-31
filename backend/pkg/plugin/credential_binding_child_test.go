@@ -255,7 +255,7 @@ func (c *bindingChain) restartWith(custody keycustody.Custody) *bindingChain {
 	fresh := newTestManager(t)
 	fresh.stateRoot, fresh.pluginsRoot = c.pm.stateRoot, c.pm.pluginsRoot
 	fresh.pidTracker = NewPIDTracker(c.pm.stateRoot)
-	fresh.logger = c.pm.logger
+	logTo(fresh, c.pm.logger)
 	next := &bindingChain{
 		attachChain: &attachChain{t: t, pids: c.pids, created: c.created},
 		cf:          c.cf,

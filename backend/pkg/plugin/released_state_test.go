@@ -65,7 +65,7 @@ func TestAStateFileThatCannotBeReadIsCopiedBesideItBeforeTheFoldersReplaceIt(t *
 	pm := newTestManager(t)
 	pm.ctx = t.Context()
 	sink := &logtest.RecordingSink{}
-	pm.logger = logging.New(logging.Config{Name: "state", Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelDebug)})
+	logTo(pm, logging.New(logging.Config{Name: "state", Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelDebug)}))
 	installPluginFixture(t, pm, "acme", []string{"ui"}, false)
 	const damaged = "not a state file"
 	require.NoError(t, pm.stateRoot.WriteFile(stateFileName, []byte(damaged), 0o644))

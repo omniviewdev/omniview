@@ -137,7 +137,7 @@ func newLostBindFixture(t *testing.T) *lostBindFixture {
 	t.Helper()
 	pm, recorder, _ := newCredentialBindManager(t)
 	raw := &rawLogs{}
-	pm.logger = logging.New(logging.Config{Name: "omniview", Backend: raw, Level: logging.NewLevelController(logging.LevelDebug)})
+	logTo(pm, logging.New(logging.Config{Name: "omniview", Backend: raw, Level: logging.NewLevelController(logging.LevelDebug)}))
 	checker := NewHealthChecker(testLogger(t), pm)
 	pm.healthChecker = checker
 	f := &lostBindFixture{t: t, pm: pm, events: recorder, log: raw, checker: checker}

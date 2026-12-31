@@ -284,7 +284,7 @@ func (c activityBrokerChild) call(t *testing.T, operation string, payload any, r
 }
 
 func activityBrokerManager(service *hostactivity.Service) *pluginManager {
-	return &pluginManager{activities: &activityBinding{service: service, processes: make(map[string]activityProcess)}}
+	return joined(&pluginManager{activities: &activityBinding{service: service, processes: make(map[string]activityProcess)}})
 }
 
 func TestActivityBrokerUnsupportedNegotiationDoesNotExhaustProducers(t *testing.T) {

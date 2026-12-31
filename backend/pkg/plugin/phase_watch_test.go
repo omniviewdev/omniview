@@ -73,7 +73,7 @@ func TestPhaseWatchCanReadManagerAndPhaseDuringCrashAndQuarantine(t *testing.T) 
 }
 
 func TestPhaseWatchIsolatesPanickingSubscriber(t *testing.T) {
-	pm := &pluginManager{emitter: testNoopEmitter{}}
+	pm := joined(&pluginManager{emitter: testNoopEmitter{}})
 	sink := installRecordingLogger(pm)
 	sm := lifecycle.NewPluginStateMachine("lender", lifecycle.PhaseStarting)
 	pm.registerStateObserver("lender", sm)
@@ -93,7 +93,7 @@ func TestPhaseWatchIsolatesPanickingSubscriber(t *testing.T) {
 
 // What a plugin may borrow follows the phase of the plugins (BorrowedConnections reads which run), so a transition of any plugin's state machine tells the subscribers, and one that stopped is not told.
 func TestAPluginsTransitionsTellThePhaseSubscribers(t *testing.T) {
-	pm := &pluginManager{logger: testLogger(t), emitter: testNoopEmitter{}}
+	pm := joined(&pluginManager{logger: testLogger(t), emitter: testNoopEmitter{}})
 	sm := lifecycle.NewPluginStateMachine("lender", lifecycle.PhaseStarting)
 	told := 0
 	stop := pm.OnPluginPhaseChange(func() { told++ })

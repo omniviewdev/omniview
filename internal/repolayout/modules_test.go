@@ -46,14 +46,14 @@ type moduleSize struct {
 }
 
 func TestModulesAreClosed(t *testing.T) {
-	for _, rules := range []moduleRules{resourceModules()} {
+	for _, rules := range []moduleRules{pluginModules(), resourceModules()} {
 		for _, fault := range rules.faults(readPackage(t, filepath.Join("..", "..", rules.dir))) {
 			t.Errorf("%s: %s", rules.dir, fault)
 		}
 	}
 	if t.Failed() {
 		t.Log("The root is the large type that is being split into modules (row S3 of docs/codebase/violations.md). " +
-			"Each rule is a method of moduleRules in modules_test.go; the lists and numbers are in modules_resource_test.go. " +
+			"Each rule is a method of moduleRules in modules_test.go; the lists and numbers are in modules_plugin_test.go and modules_resource_test.go. " +
 			"Raise a number only with the reason in a comment beside it.")
 	}
 }

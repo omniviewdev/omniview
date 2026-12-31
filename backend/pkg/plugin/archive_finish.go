@@ -242,16 +242,16 @@ func idOfTemporary(name string) (string, bool) {
 }
 
 // identityOf is the identity of a directory of the plugins root, or none where nothing is there, or something that is no directory: a link or a file is nothing an installation made.
-func (pm *pluginManager) identityOf(name string) (appstate.FilesystemIdentity, error) {
+func (pr *pluginRecords) identityOf(name string) (appstate.FilesystemIdentity, error) {
 	var none appstate.FilesystemIdentity
-	info, err := pm.pluginsRoot.Lstat(name)
+	info, err := pr.pluginsRoot.Lstat(name)
 	if os.IsNotExist(err) || (err == nil && !info.IsDir()) {
 		return none, nil
 	}
 	if err != nil {
 		return none, err
 	}
-	return pm.pluginsRoot.DirectoryIdentity(name)
+	return pr.pluginsRoot.DirectoryIdentity(name)
 }
 
 // putBackArchive moves an installation that did not commit out of the plugin's place, and the one it replaced back into it with the plugin's data and store.
@@ -316,7 +316,7 @@ func (pm *pluginManager) restoreRecoveredState(id string, previous *plugintypes.
 
 // discardArchiveCandidate removes the package that is not installed, and the transaction with it. What the plugin wrote while it ran is not the package's: it is set aside first.
 func (pm *pluginManager) discardArchiveCandidate(recovery *archiveRecovery) error {
-	aside := &setAside{pm: pm, id: recovery.ID, directory: ""}
+	aside := &setAside{records: &pm.pluginRecords, id: recovery.ID, directory: ""}
 	for _, name := range pluginStateDirectories() {
 		if err := aside.move(filepath.Join(recovery.Stage, "candidate", name), name); err != nil {
 			return fmt.Errorf("set aside the %s of an installation that did not commit: %w", name, err)

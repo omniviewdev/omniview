@@ -139,7 +139,7 @@ func TestConnectionSharingNegotiatesCurrentBrokerAndRejectsWireOne(t *testing.T)
 // The hub's delegation is made on the owner connection that the person approved, or not at all: a call that carries no pin of it
 // gets no grant, whatever else holds.
 func TestTheHubsDelegationNeedsThePinnedOwnerConnection(t *testing.T) {
-	pm := &pluginManager{}
+	pm := joined(&pluginManager{})
 	token, release, err := pm.beginPinnedDelegation(t.Context(), "flux", sdkaction.Descriptor{ID: "peek", ConnectionOwner: "kubernetes"}, "cluster")
 	require.Equal(t, "DELEGATION_NOT_ACTIVE", v2.ErrorCode(err))
 	require.Nil(t, token)

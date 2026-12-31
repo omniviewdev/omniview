@@ -13,7 +13,7 @@ import (
 func TestTheNoticeOfAnEarlierManifestSaysOnlyWhatWasRead(t *testing.T) {
 	pm := newTestManager(t)
 	sink := &logtest.RecordingSink{}
-	pm.logger = logging.New(logging.Config{Name: "notice", Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelDebug)})
+	logTo(pm, logging.New(logging.Config{Name: "notice", Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelDebug)}))
 	require.NoError(t, pm.pluginsRoot.MkdirAll("acme", 0o755))
 	require.NoError(t, pm.pluginsRoot.WriteFile("acme/plugin.yaml", []byte("id: acme\nversion: 1.0.0\ncapabilities: [ui]\ntheme:\n  colors:\n    primary: \"#336699\"\n"), 0o644))
 

@@ -256,14 +256,9 @@ func NewManager(
 		pluginPprofEnabled = err == nil && enabled
 	}
 	pm := &pluginManager{
-		catalog:       catalog,
 		ctx:           nil, // set by Initialize or Run
 		logger:        logger,
-		stateRoot:     stateRoot,
-		pluginsRoot:   pluginsRoot,
 		extensionsOff: extensionStartupDisabled(),
-		recordsMu:     sync.RWMutex{},
-		records:       make(map[string]*plugintypes.PluginRecord),
 		connlessControllers: map[capability.Capability]plugintypes.Controller{ //nolint:exhaustive // The capabilities whose controllers start by name, with no connection; the others have no controller here.
 			capability.Settings:  settingsController,
 			capability.Exec:      execController,
@@ -287,15 +282,12 @@ func NewManager(
 		pluginStateRelease: nil, // set by SetPluginStateReleaser
 		prepareReplace:     nil, // set by SetPrepareReplace
 		replaceWhenIdle:    nil, // set by SetPrepareReplace
-		startupEraseBudget: 0,   // zero: defaultStartupUninstallBudget
 		uninstallObservers: nil, // set by AddUninstallObserver
 		boundSecretChanged: nil, // set by OnBoundSecretChange
 		backendFactory:     nil, // tests only
 		telemetryConfigFn:  telemetryConfigFn,
 		pluginPprofEnabled: pluginPprofEnabled,
 		emitter:            resource.NoopEmitter{},
-		pluginOpsMu:        sync.Mutex{},
-		pluginOpsLocks:     make(map[string]*sync.Mutex),
 		localSelectionsMu:  sync.Mutex{},
 		localSelections:    nil,
 		registrySettingsMu: sync.Mutex{},
@@ -303,6 +295,7 @@ func NewManager(
 		rail:               nil, // made by railStore
 		railSettled:        atomic.Bool{},
 	}
+	pm.joinModules(stateRoot, pluginsRoot, catalog)
 	pm.pidTracker.unsynced = func(err error) {
 		telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelWarn, "the folder of the plugin process records could not be synced", err)
 	}
@@ -330,24 +323,20 @@ type DevServerChecker interface {
 
 // pluginManager is the concrete implementation.
 type pluginManager struct {
+	pluginLocks
+	lifecycleSpans
+	pluginRecords
+
 	// lent holds the grants between running plugins (lentBetween), by the ids of the borrower and the owner.
-	lent      sync.Map
-	ctx       context.Context
-	logger    logging.Logger
-	stateRoot *appstate.ScopedRoot // scoped to ~/.omniview (for state files)
+	lent   sync.Map
+	ctx    context.Context
+	logger logging.Logger
 	// safeStart is set for one launch after a crash loop (SetSafeStart): Initialize loads no plugin.
-	safeStart   atomic.Bool
-	pluginsRoot *appstate.ScopedRoot // scoped to ~/.omniview/plugins
-	// unbackedSeen says that a plugin with window code and no backend has been enabled since the app started.
-	unbackedSeen        atomic.Bool
-	recordsMu           sync.RWMutex
-	records             map[string]*plugintypes.PluginRecord
-	catalog             *Catalog
-	icons               iconCache                                 // the icons the host has described; its own lock
-	extensionInstalls   map[string]*extensionInstall              // recordsMu; bound to one runtime state machine
-	resources           resourceReading                           // the host's own reading of the resources its windows show
-	extensionsOff       bool                                      // startup-only emergency override
-	pendingArchiveState map[string]*plugintypes.PluginStateRecord // recordsMu protects durable preimages until archive commit
+	safeStart         atomic.Bool
+	icons             iconCache                    // the icons the host has described; its own lock
+	extensionInstalls map[string]*extensionInstall // recordsMu; bound to one runtime state machine
+	resources         resourceReading              // the host's own reading of the resources its windows show
+	extensionsOff     bool                         // startup-only emergency override
 
 	// recordsMu protects running family sources and renderer admission.
 	themeOwners          map[string]*runningThemeOwner
@@ -368,12 +357,6 @@ type pluginManager struct {
 	managers             map[string]plugintypes.PluginManager
 	devServerCheck       DevServerChecker
 	devServerMgr         managedDevServers
-	refusedIDs           map[string]struct{} // ids the ID rule refuses: installed, found before any plugin loads, and pending in the ledger; guarded by recordsMu
-	refusedPending       map[string]struct{} // the ledger: ids of uninstalled refused plugins the relay has not settled; guarded by recordsMu
-	refusedScanned       bool                // the ledger was read and the plugin directories listed; until then the refused ids are unknown; guarded by recordsMu
-	refusedLedgerRead    bool                // the ledger was read, so writing it loses no id; guarded by recordsMu
-	refusedLedgerErr     error               // non-nil while the ledger of refused ids cannot be read: the ids are unknown and the ledger is not written; guarded by recordsMu
-	syncLedgerDir        func() error        // syncs the directory that holds the ledger after it is renamed into place; nil: the state root
 	pidTracker           *PIDTracker
 	healthChecker        *HealthChecker
 	// leftoverBound bounds the wait of a start for a plugin process that a host which died left (recoverOnceGone); nil is leftoverProcessGrace. leftoverWaits counts those waits.
@@ -385,7 +368,6 @@ type pluginManager struct {
 	pluginStateRelease func(pluginID string) // set by SetPluginStateReleaser
 	prepareReplace     func(ctx context.Context, pluginID, verb, do string) (func(), error)
 	replaceWhenIdle    func(pluginID string) (func(), int, int, string, <-chan struct{})
-	startupEraseBudget time.Duration // zero: defaultStartupUninstallBudget; tests shorten it
 	uninstallObservers []UninstallObserver
 	// boundSecretChanged is told of each place whose bound secret is another now; see OnBoundSecretChange.
 	boundSecretChanged func(pluginID, connectionID, datasource string)
@@ -403,14 +385,7 @@ type pluginManager struct {
 	visualPacks        *visualPacks
 	checkPacks         *checkPacks
 	viewFiles          *viewFiles
-	phases             phaseWatch // who is told when the phase of a plugin changed (phase_watch.go); its own lock
 
-	// pluginOpsMu serializes load/reload/unload operations per plugin to
-	// prevent concurrent lifecycle transitions for the same plugin (e.g.
-	// two file-change events triggering simultaneous reloads).
-	pluginOpsMu        sync.Mutex
-	pluginOpsLocks     map[string]*sync.Mutex
-	installOpsLocks    map[string]*sync.Mutex
 	localSelectionsMu  sync.Mutex
 	localSelections    map[string]*localPluginSelection
 	registrySettingsMu sync.Mutex
@@ -420,10 +395,6 @@ type pluginManager struct {
 	railOnce    sync.Once
 	rail        *rail.Store
 	railSettled atomic.Bool
-
-	// lifecycleCtxs maps a plugin ID to the span context of the lifecycle
-	// operation currently running for it, so nested steps become child spans.
-	lifecycleCtxs sync.Map
 
 	// startTimeout is how long a plugin's process may take to start. Zero is the loader's own timeout (pluginStartTimeout): only a test holds another.
 	startTimeout time.Duration
@@ -459,25 +430,25 @@ type managedDevServers interface {
 // pluginOpsLock returns a per-plugin mutex that serializes load/reload/unload
 // operations. This prevents concurrent lifecycle transitions for the same
 // plugin (e.g. two file-change events triggering simultaneous reloads).
-func (pm *pluginManager) pluginOpsLock(pluginID string) *sync.Mutex {
-	pm.pluginOpsMu.Lock()
-	if pm.pluginOpsLocks == nil {
-		pm.pluginOpsLocks = make(map[string]*sync.Mutex)
+func (l *pluginLocks) pluginOpsLock(pluginID string) *sync.Mutex {
+	l.pluginOpsMu.Lock()
+	if l.pluginOpsLocks == nil {
+		l.pluginOpsLocks = make(map[string]*sync.Mutex)
 	}
-	mu, ok := pm.pluginOpsLocks[pluginID]
+	mu, ok := l.pluginOpsLocks[pluginID]
 	if !ok {
 		mu = &sync.Mutex{}
-		pm.pluginOpsLocks[pluginID] = mu
+		l.pluginOpsLocks[pluginID] = mu
 	}
-	pm.pluginOpsMu.Unlock()
+	l.pluginOpsMu.Unlock()
 	return mu
 }
 
-// holds reports whether the manager has a record of the plugin: a plugin it holds is one a window may hold an interface of, so the stops of it are told to the window.
-func (pm *pluginManager) holds(id string) bool {
-	pm.recordsMu.RLock()
-	defer pm.recordsMu.RUnlock()
-	_, ok := pm.records[id]
+// holds reports whether there is a record of the plugin: a plugin with a record is one a window may hold an interface of, so the stops of it are told to the window.
+func (pr *pluginRecords) holds(id string) bool {
+	pr.recordsMu.RLock()
+	defer pr.recordsMu.RUnlock()
+	_, ok := pr.records[id]
 	return ok
 }
 
@@ -1164,33 +1135,33 @@ func (pm *pluginManager) startupStates(pluginDir string) ([]plugintypes.PluginSt
 }
 
 // keepUnreadableState copies the state file beside itself under a name of its contents, so that what replaces it destroys nothing, and answers that name.
-func (pm *pluginManager) keepUnreadableState() (string, error) {
-	data, err := pm.stateRoot.ReadFile(stateFileName)
+func (pr *pluginRecords) keepUnreadableState() (string, error) {
+	data, err := pr.stateRoot.ReadFile(stateFileName)
 	if err != nil {
 		return "", err
 	}
 	sum := sha256.Sum256(data)
 	name := stateFileName + ".unreadable-" + hex.EncodeToString(sum[:4])
-	return name, pm.stateRoot.WriteFile(name, data, stateFilePerm)
+	return name, pr.stateRoot.WriteFile(name, data, stateFilePerm)
 }
 
 // reconcileStatesFromFilesystem rebuilds plugin state records from the plugin
 // directory. If reconciliation fails, states is returned unchanged.
-func (pm *pluginManager) reconcileStatesFromFilesystem(
+func (pr *pluginRecords) reconcileStatesFromFilesystem(
 	pluginDir string,
 	states []plugintypes.PluginStateRecord,
 ) []plugintypes.PluginStateRecord {
-	reconciler := NewReconciler(pm.logger)
-	result, reconErr := reconciler.ReconcileFromFilesystem(pm.ctx, pluginDir)
+	reconciler := NewReconciler(pr.logger)
+	result, reconErr := reconciler.ReconcileFromFilesystem(pr.hostContext(), pluginDir)
 	if reconErr != nil {
-		telemetryutil.LogError(pm.ctx, pm.logger, logging.LevelError, "filesystem reconciliation failed", reconErr)
+		telemetryutil.LogError(pr.hostContext(), pr.logger, logging.LevelError, "filesystem reconciliation failed", reconErr)
 		return states
 	}
 	states = make([]plugintypes.PluginStateRecord, 0, len(result.Records))
 	for _, r := range result.Records {
 		states = append(states, r.ToStateRecord())
 	}
-	pm.logger.Infow(pm.ctx, "recovered plugin state from filesystem", "count", len(states))
+	pr.logger.Infow(pr.hostContext(), "recovered plugin state from filesystem", "count", len(states))
 	return states
 }
 
@@ -1307,10 +1278,10 @@ func (pm *pluginManager) startDevServers(devPlugins []devPluginEntry) {
 }
 
 // PluginEnabled says whether the plugin is turned on and installed, from its record alone.
-func (pm *pluginManager) PluginEnabled(id string) (bool, bool) {
-	pm.recordsMu.RLock()
-	defer pm.recordsMu.RUnlock()
-	record, ok := pm.records[id]
+func (pr *pluginRecords) PluginEnabled(id string) (bool, bool) {
+	pr.recordsMu.RLock()
+	defer pr.recordsMu.RUnlock()
+	record, ok := pr.records[id]
 	return ok && record.Enabled, ok
 }
 
@@ -1330,30 +1301,30 @@ func (pm *pluginManager) GetPlugin(id string) (plugintypes.PluginInfo, error) {
 	return info, nil
 }
 
-// Installed says whether a plugin of the id is installed: the manager holds a record of it, or its directory is there, as
+// Installed says whether a plugin of the id is installed: there is a record of it, or its directory is there, as
 // for one that a safe start did not load.
-func (pm *pluginManager) Installed(id string) bool {
-	pm.recordsMu.RLock()
-	_, loaded := pm.records[id]
-	pm.recordsMu.RUnlock()
+func (pr *pluginRecords) Installed(id string) bool {
+	pr.recordsMu.RLock()
+	_, loaded := pr.records[id]
+	pr.recordsMu.RUnlock()
 	if loaded {
 		return true
 	}
 	if ident.CheckPluginID(id) != nil {
 		// No directory is read by a name that is not one; the host holds refused plugins apart.
-		refused, err := pm.RefusedPluginIDs()
+		refused, err := pr.RefusedPluginIDs()
 		return err != nil || slices.Contains(refused, id)
 	}
-	info, err := pm.pluginsRoot.Stat(id)
+	info, err := pr.pluginsRoot.Stat(id)
 	return err == nil && info.IsDir()
 }
 
 // NotRunning are the plugins that are turned on and that the host holds back for this build of the app, with why.
-func (pm *pluginManager) NotRunning() map[string]plugintypes.Held {
-	pm.recordsMu.RLock()
-	defer pm.recordsMu.RUnlock()
+func (pr *pluginRecords) NotRunning() map[string]plugintypes.Held {
+	pr.recordsMu.RLock()
+	defer pr.recordsMu.RUnlock()
 	held := map[string]plugintypes.Held{}
-	for id, record := range pm.records {
+	for id, record := range pr.records {
 		if record.Enabled && record.Phase == lifecycle.PhaseFailed && record.Incompatible != nil {
 			held[id] = plugintypes.Held{
 				Why: *record.Incompatible, Connections: slices.Contains(record.Metadata.Capabilities, string(capability.Resource)),
@@ -1384,16 +1355,16 @@ func (pm *pluginManager) ListPlugins() []plugintypes.PluginInfo {
 }
 
 // HasUnbackedUI reports whether an enabled plugin runs code in the window and has no backend of its own. Such code has no access of its own, so the host asks what it asks apart while one is there.
-func (pm *pluginManager) HasUnbackedUI() bool {
+func (pr *pluginRecords) HasUnbackedUI() bool {
 	// Once true it stays so until the app starts again: a plugin that is turned off can leave its script in a window that has not reloaded.
-	if pm.unbackedSeen.Load() {
+	if pr.unbackedSeen.Load() {
 		return true
 	}
-	pm.recordsMu.RLock()
-	defer pm.recordsMu.RUnlock()
-	for _, record := range pm.records {
+	pr.recordsMu.RLock()
+	defer pr.recordsMu.RUnlock()
+	for _, record := range pr.records {
 		if record.Enabled && runsInWindows(record.Metadata) && !record.Metadata.HasBackendCapabilities() {
-			pm.unbackedSeen.Store(true)
+			pr.unbackedSeen.Store(true)
 			return true
 		}
 	}
@@ -1401,10 +1372,10 @@ func (pm *pluginManager) HasUnbackedUI() bool {
 }
 
 // GetPluginMeta returns the metadata for a plugin.
-func (pm *pluginManager) GetPluginMeta(id string) (config.PluginMeta, error) {
-	pm.recordsMu.RLock()
-	defer pm.recordsMu.RUnlock()
-	record, ok := pm.records[id]
+func (pr *pluginRecords) GetPluginMeta(id string) (config.PluginMeta, error) {
+	pr.recordsMu.RLock()
+	defer pr.recordsMu.RUnlock()
+	record, ok := pr.records[id]
 	if !ok {
 		return config.PluginMeta{}, fmt.Errorf("plugin '%s' not found", id)
 	}

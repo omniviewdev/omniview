@@ -13,18 +13,18 @@ import (
 	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
-// installBaseContext returns the manager context, or Background before Initialize.
-func (pm *pluginManager) installBaseContext() context.Context {
-	if pm.ctx != nil {
-		return pm.ctx
+// installBaseContext returns the context of the host, or Background before Initialize.
+func (pr *pluginRecords) installBaseContext() context.Context {
+	if ctx := pr.hostContext(); ctx != nil {
+		return ctx
 	}
 	return context.Background()
 }
 
 // installLogger never returns nil so install paths can log unconditionally.
-func (pm *pluginManager) installLogger() logging.Logger {
-	if pm.logger != nil {
-		return pm.logger
+func (pr *pluginRecords) installLogger() logging.Logger {
+	if pr.logger != nil {
+		return pr.logger
 	}
 	return logging.Default()
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -19,6 +20,12 @@ const (
 	lifecycleCanceled = "canceled"
 )
 
+// lifecycleSpans are the operations on plugins that run now, so that a step of one becomes a child of its span.
+type lifecycleSpans struct {
+	// lifecycleCtxs holds the span context of the operation that runs for each plugin, by its id.
+	lifecycleCtxs sync.Map
+}
+
 // lifecycleOutcome maps an operation error to the closed outcome vocabulary.
 func lifecycleOutcome(err error) string {
 	switch telemetryutil.ErrorClass(err) {
@@ -33,8 +40,8 @@ func lifecycleOutcome(err error) string {
 
 // lifecycleCtx returns the context of the lifecycle operation currently
 // running for pluginID, or a background context when none is bound.
-func (pm *pluginManager) lifecycleCtx(pluginID string) context.Context {
-	if v, ok := pm.lifecycleCtxs.Load(pluginID); ok {
+func (s *lifecycleSpans) lifecycleCtx(pluginID string) context.Context {
+	if v, ok := s.lifecycleCtxs.Load(pluginID); ok {
 		if ctx, valid := v.(context.Context); valid {
 			return ctx
 		}
@@ -44,23 +51,23 @@ func (pm *pluginManager) lifecycleCtx(pluginID string) context.Context {
 
 // lifecycleBind makes ctx the parent of nested lifecycle spans for pluginID
 // until the returned function restores the previous binding.
-func (pm *pluginManager) lifecycleBind(ctx context.Context, pluginID string) func() {
-	prev, had := pm.lifecycleCtxs.Load(pluginID)
-	pm.lifecycleCtxs.Store(pluginID, ctx)
+func (s *lifecycleSpans) lifecycleBind(ctx context.Context, pluginID string) func() {
+	prev, had := s.lifecycleCtxs.Load(pluginID)
+	s.lifecycleCtxs.Store(pluginID, ctx)
 	return func() {
 		if had {
-			pm.lifecycleCtxs.Store(pluginID, prev)
+			s.lifecycleCtxs.Store(pluginID, prev)
 		} else {
-			pm.lifecycleCtxs.Delete(pluginID)
+			s.lifecycleCtxs.Delete(pluginID)
 		}
 	}
 }
 
 // lifecycleStart starts a lifecycle span as a child of the bound operation.
-func (pm *pluginManager) lifecycleStart(
+func (s *lifecycleSpans) lifecycleStart(
 	name, pluginID string, attrs ...attribute.KeyValue,
 ) (context.Context, trace.Span) {
-	ctx, span := tracer.Start(pm.lifecycleCtx(pluginID), name,
+	ctx, span := tracer.Start(s.lifecycleCtx(pluginID), name,
 		trace.WithAttributes(append([]attribute.KeyValue{attribute.String("plugin_id", pluginID)}, attrs...)...))
 	return ctx, span
 }
@@ -79,11 +86,11 @@ func lifecycleEnd(span trace.Span, err error) {
 // lifecycleScope starts a child lifecycle span and binds its context for
 // nested steps. The returned function takes the final error, unbinds and ends
 // the span.
-func (pm *pluginManager) lifecycleScope(
+func (s *lifecycleSpans) lifecycleScope(
 	name, pluginID string, attrs ...attribute.KeyValue,
 ) (trace.Span, func(err error)) {
-	ctx, span := pm.lifecycleStart(name, pluginID, attrs...)
-	unbind := pm.lifecycleBind(ctx, pluginID)
+	ctx, span := s.lifecycleStart(name, pluginID, attrs...)
+	unbind := s.lifecycleBind(ctx, pluginID)
 	return span, func(err error) {
 		unbind()
 		lifecycleEnd(span, err)

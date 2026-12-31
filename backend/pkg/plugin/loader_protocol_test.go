@@ -89,7 +89,7 @@ func TestAProcessBeyondTheProtocolsTheHostOffersFailsWithTheHostsSentenceAndGoPl
 			recorder := &testRecordingEmitter{}
 			pm.emitter = recorder
 			logs := newManagerRecordingBackend()
-			pm.logger = logging.New(logging.Config{Name: "omniview", Backend: logs, Level: logging.NewLevelController(logging.LevelDebug)})
+			logTo(pm, logging.New(logging.Config{Name: "omniview", Backend: logs, Level: logging.NewLevelController(logging.LevelDebug)}))
 			protocolPlugin(t, pm, "acme", protocol)
 
 			var texts, recorded []string

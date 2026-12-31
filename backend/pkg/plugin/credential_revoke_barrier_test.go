@@ -94,7 +94,7 @@ func awaitReturn(t *testing.T, returned <-chan error, what string) error {
 
 // managerOver is a manager that holds the stored credentials and the recipes of the rig, which is all that a reset of the store takes of it.
 func managerOver(rig *revokeRig) *pluginManager {
-	pm := &pluginManager{}
+	pm := joined(&pluginManager{})
 	pm.credentialBinds.stored = rig.stored
 	pm.credentialBinds.issued = rig.issued
 	return pm

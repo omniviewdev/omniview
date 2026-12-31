@@ -51,10 +51,10 @@ type profilingBackendSnapshot struct {
 
 // GetPluginProfilingStatuses queries actual lifecycle RPCs without retaining the
 // inventory lock. One shared deadline bounds the entire poll, not each plugin.
-func (pm *pluginManager) GetPluginProfilingStatuses() []PluginProfilingStatus {
-	pm.recordsMu.RLock()
-	snapshots := make([]profilingBackendSnapshot, 0, len(pm.records))
-	for id, record := range pm.records {
+func (pr *pluginRecords) GetPluginProfilingStatuses() []PluginProfilingStatus {
+	pr.recordsMu.RLock()
+	snapshots := make([]profilingBackendSnapshot, 0, len(pr.records))
+	for id, record := range pr.records {
 		if record.Phase != lifecycle.PhaseRunning || record.Backend == nil {
 			continue
 		}
@@ -62,7 +62,7 @@ func (pm *pluginManager) GetPluginProfilingStatuses() []PluginProfilingStatus {
 			id: id, record: record, backend: record.Backend,
 		})
 	}
-	pm.recordsMu.RUnlock()
+	pr.recordsMu.RUnlock()
 	sort.Slice(snapshots, func(i, j int) bool { return snapshots[i].id < snapshots[j].id })
 
 	ctx, cancel := context.WithTimeout(context.Background(), pluginProfilingTimeout)
@@ -81,11 +81,11 @@ func (pm *pluginManager) GetPluginProfilingStatuses() []PluginProfilingStatus {
 	// Recheck every result after all RPCs: a backend can exit or be displaced
 	// while another plugin is queried. Never publish its former endpoint.
 	for i, snapshot := range snapshots {
-		pm.recordsMu.RLock()
-		current := pm.records[snapshot.id]
+		pr.recordsMu.RLock()
+		current := pr.records[snapshot.id]
 		unchanged := current == snapshot.record && current != nil &&
 			current.Backend == snapshot.backend && current.Phase == lifecycle.PhaseRunning
-		pm.recordsMu.RUnlock()
+		pr.recordsMu.RUnlock()
 		if !unchanged || snapshot.backend == nil || snapshot.backend.Exited() {
 			statuses[i] = PluginProfilingStatus{
 				PluginID: snapshot.id, Supported: true, Error: "Plugin backend is not running or has changed",
@@ -98,15 +98,15 @@ func (pm *pluginManager) GetPluginProfilingStatuses() []PluginProfilingStatus {
 // PluginProfilingURL returns the base URL of the profiler of the running plugin pluginID, such as
 // http://127.0.0.1:41233/debug/pprof/. It fails, with the reason, when the plugin does not run,
 // has an SDK without the profiling RPC, or was not started with plugin profiling.
-func (pm *pluginManager) PluginProfilingURL(ctx context.Context, pluginID string) (string, error) {
-	pm.recordsMu.RLock()
-	record := pm.records[pluginID]
+func (pr *pluginRecords) PluginProfilingURL(ctx context.Context, pluginID string) (string, error) {
+	pr.recordsMu.RLock()
+	record := pr.records[pluginID]
 	var snapshot profilingBackendSnapshot
 	running := record != nil && record.Phase == lifecycle.PhaseRunning && record.Backend != nil
 	if running {
 		snapshot = profilingBackendSnapshot{id: pluginID, record: record, backend: record.Backend}
 	}
-	pm.recordsMu.RUnlock()
+	pr.recordsMu.RUnlock()
 	if !running {
 		return "", fmt.Errorf("plugin %q is not running", pluginID)
 	}
