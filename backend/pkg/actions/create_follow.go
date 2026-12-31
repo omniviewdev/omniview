@@ -480,6 +480,7 @@ func (h *Hub) sendCreate(ctx context.Context, plan CreatePlan, place CreatePlace
 	end := sync.OnceFunc(func() {
 		w.sending(f.RunID, false)
 		over()
+		h.tick() // Before the page is answered: what it does next finds the first look decided.
 		close(settled)
 	})
 	// A stop of ctx ends the call, but over stops ctx too: at the limit below the call is let go first.

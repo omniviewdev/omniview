@@ -43,14 +43,12 @@ func reports(report resourcev2.RunReport) func() (resourcev2.RunReport, error) {
 // nextLook lets time go by until the plugin is looked at once more, and says how long that took. It gives up after ten minutes, ten times the longest wait.
 func (r *createRig) nextLook() (time.Duration, bool) {
 	r.t.Helper()
-	was, waited := r.plug.seen(), time.Duration(0)
-	for {
-		// A look that runs now is given its time, else the clock would end it.
-		for tries := 0; tries < 100 || r.clock.looking() && tries < 10_000; tries++ {
-			if r.plug.seen() > was {
-				return waited, true
-			}
-			time.Sleep(time.Millisecond)
+	was := r.plug.seen()
+	for waited := time.Duration(0); ; {
+		// A look that is on its way is given its time, else the clock would end it.
+		require.Eventually(r.t, func() bool { return r.plug.seen() > was || !r.clock.looking() }, eventually, often)
+		if r.plug.seen() > was {
+			return waited, true
 		}
 		if waited >= 10*time.Minute {
 			return waited, false
@@ -137,7 +135,8 @@ func TestAnAnswerOnItsWayDoesNotUndoStopChecking(t *testing.T) {
 	<-looking.reached
 	r.do(run.ID, "stopChecking")
 	looking.release()
-	never(t, func() bool { return r.file(run.ID).Outcome == "succeeded" })
+	r.still()
+	require.NotEqual(t, "succeeded", r.file(run.ID).Outcome)
 	// The next look by a person is after the dropped one.
 	require.Eventually(t, func() bool { return r.do(run.ID, "check").Outcome == "succeeded" }, eventually, often)
 }
@@ -428,7 +427,8 @@ func TestAfterAStartTheLooksAreSpread(t *testing.T) {
 	}, eventually, often)
 	require.Equal(t, runs.PausedRestart, r.file(second.ID).Paused)
 	r.clock.advance(4 * time.Second)
-	never(t, func() bool { return r.file(second.ID).Paused != runs.PausedRestart })
+	r.still()
+	require.Equal(t, runs.PausedRestart, r.file(second.ID).Paused)
 	r.clock.advance(time.Second)
 	r.becomes(second.ID, func(f runs.File) bool { return f.Paused == resourcev2.PausedNotConnected })
 	r.connect()

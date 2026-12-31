@@ -1018,25 +1018,45 @@ func TestAPageAsksWhatIsKnownOfAPress(t *testing.T) {
 func TestAYesToAQuestionThatIsOutOfDateIsAskedAgain(t *testing.T) {
 	r := newCreateRig(t)
 	r.answers(func() error { return errors.New("lost") })
+	checked, held := make(chan struct{}, 64), holdPlugin(t)
+	r.plug.set(func(p *createPlug) { p.check = func() error { checked <- struct{}{}; return nil } })
 	asked, answer := make(chan struct{}, 3), make(chan bool)
 	r.person(func(context.Context, access.Confirmation) (bool, error) { asked <- struct{}{}; return <-answer, nil })
 	one, two := r.call(pressOne, "db-1"), r.call(pressTwo, "db-1")
 	first, second := make(chan actions.CreateAnswer, 1), make(chan actions.CreateAnswer, 1)
 	go func() { first <- r.create(one) }()
+	<-checked
 	<-asked
 	go func() { second <- r.create(two) }()
-	time.Sleep(300 * time.Millisecond) // The second question stands in the line by now. If not, it warns at once, and the test proves less.
+	<-checked // The last thing that the second one asks the plugin before its question. From here on the plugin holds, so the first one stops after its yes.
+	r.plug.set(func(p *createPlug) { p.check = func() error { held.wait(); return nil } })
 	answer <- true
-	require.Equal(t, "unknown", (<-first).Run.Outcome)
+	<-held.reached
 	<-asked
-	if len(warningsOf(r.question())) == 0 {
-		answer <- true // The person did not read that the first one can exist.
-		<-asked
-	}
-	require.Contains(t, warningsOf(r.question())[0], "The first one can still exist: db-1")
+	require.Empty(t, warningsOf(r.question()), "nothing is sent yet")
+	held.release()
+	sent := (<-first).Run
+	require.Equal(t, "unknown", sent.Outcome)
+	answer <- true // The person did not read that the first one can exist.
+	<-asked
+	began := time.UnixMilli(r.file(sent.ID).Began).Format("2 Jan 15:04")
+	require.Equal(t, []string{"The first one can still exist: db-1, begun " + began + "."}, warningsOf(r.question()))
 	answer <- false
 	require.Equal(t, "denied", (<-second).Status)
 	require.Equal(t, 1, r.plug.sends())
+}
+
+// The catalog is read for the last check too, and the account can change while it waits.
+func TestTheAccountIsReadLastBeforeTheSend(t *testing.T) {
+	r := newCreateRig(t)
+	stop := r.files.Subscribe(func(runs.File) {
+		r.plug.set(func(p *createPlug) { p.reads = func() { r.plug.set(func(p *createPlug) { p.place = "account-2" }) } })
+	})
+	defer stop()
+	answer := r.create(r.call(pressOne, "db-1"))
+	require.Zero(t, r.plug.sends())
+	require.Equal(t, "refused", answer.Status)
+	require.Contains(t, answer.Message, "another account")
 }
 
 func TestTheQuestionDoesNotSayThatTheNameIsAny(t *testing.T) {

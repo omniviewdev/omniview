@@ -24,7 +24,7 @@ func TestAFileHasAtMostTheSizeOfAReport(t *testing.T) {
 	for range 3 { // The same look again counts nothing twice.
 		f, err = s.Change("A", func(f *File) { f.Objects, f.Complete = objects, true })
 		require.NoError(t, err)
-		require.Contains(t, f.sideWords(), "And 898 more", "3 of them the plugin left out")
+		require.Contains(t, f.sideWords(), "And at least 898 more", "3 of them the plugin left out")
 	}
 	require.Equal(t, "snap", f.Objects[0].Effect, "a declared one is kept before others")
 	require.False(t, f.Complete)
@@ -208,6 +208,6 @@ func TestAFullFileKeepsWhatThePluginLeftOut(t *testing.T) {
 		s, _ = d.restart(t, start)
 		f, changeErr := s.Change("A", func(f *File) { f.Looks++ }) // It brings no object.
 		require.NoError(t, changeErr)
-		require.Contains(t, f.sideWords(), "And 995 more")
+		require.Contains(t, f.sideWords(), "And at least 995 more")
 	}
 }

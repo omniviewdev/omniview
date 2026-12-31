@@ -49,7 +49,7 @@ func (w *runFollow) watchOf(run string) *runWatch {
 	return one
 }
 
-// asking numbers one question to a plugin about a run, its begin or a look. What it answers says whether the answer still counts: not after a later one was
+// asking numbers the begin of a run. What it answers says whether the answer still counts: not after a later one was
 // answered, and not after a person stopped the checking.
 func (w *runFollow) asking(run string) func() bool {
 	w.mu.Lock()
@@ -59,7 +59,7 @@ func (w *runFollow) asking(run string) func() bool {
 	return w.numberLocked(one)
 }
 
-// numberLocked is asking for a look of the host's own. The caller holds mu.
+// numberLocked numbers one question to a plugin about a run, its begin or a look. The caller holds mu.
 func (w *runFollow) numberLocked(one *runWatch) func() bool {
 	one.asked++
 	mine := one.asked
@@ -71,6 +71,32 @@ func (w *runFollow) numberLocked(one *runWatch) func() bool {
 		}
 		one.heard = mine
 		return true
+	}
+}
+
+// decidedLook is a look from its decision to the plan of the one that follows it. Its limit runs from the decision, however late its goroutine begins.
+type decidedLook struct {
+	limited context.Context //nolint:containedctx // The life of the one look, which another goroutine makes.
+	current func() bool
+	// voided says that a stop or a removal came since the decision.
+	voided func() bool
+	over   func()
+}
+
+// decideLocked decides a look. The caller holds mu, and calls over when the next look is planned.
+func (w *runFollow) decideLocked(one *runWatch) decidedLook {
+	current := w.numberLocked(one)
+	mine := one.asked
+	limited, cancel := context.WithCancel(invocation.HostContext(w.ctx))
+	stop := w.clock.AfterFunc(lookWithin, cancel)
+	return decidedLook{
+		limited: limited, current: current,
+		voided: func() bool {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			return mine <= one.void
+		},
+		over: func() { stop(); cancel() },
 	}
 }
 
@@ -115,8 +141,8 @@ func (h *Hub) startLooks(followed []runs.File) {
 		}
 		one.busy = true
 		w.atOnce[at]++
-		current := w.numberLocked(one)
-		w.looks.Go(func() { h.lookByItself(w.ctx, f, current) })
+		decided := w.decideLocked(one)
+		w.looks.Go(func() { h.lookByItself(f, decided) })
 	}
 	if w.timer != nil {
 		w.timer()
@@ -129,8 +155,9 @@ func (h *Hub) startLooks(followed []runs.File) {
 
 func connectionOf(f runs.File) string { return f.Plugin + "\x00" + f.Head.Route.Connection }
 
-func (h *Hub) lookByItself(ctx context.Context, f runs.File, current func() bool) {
-	again, news := h.look(ctx, f, current)
+func (h *Hub) lookByItself(f runs.File, decided decidedLook) {
+	defer decided.over()
+	again, news := h.look(f, decided)
 	w := &h.follow
 	after, _ := w.files.Run(f.RunID)
 	w.mu.Lock()
@@ -157,20 +184,20 @@ func (h *Hub) lookByItself(ctx context.Context, f runs.File, current func() bool
 	h.tick()
 }
 
-// look asks the plugin once and lays the answer into the file.
-func (h *Hub) look(ctx context.Context, f runs.File, current func() bool) (time.Duration, bool) {
+// look asks the plugin once and lays the answer into the file. It asks nothing where the look was voided before it began: the connection can be removed.
+func (h *Hub) look(f runs.File, decided decidedLook) (time.Duration, bool) {
 	w := &h.follow
-	ctx, cancel := context.WithCancel(invocation.HostContext(ctx))
-	defer cancel()
-	defer w.clock.AfterFunc(lookWithin, cancel)()
-	answer, err := w.source.LookAtRun(ctx, f)
+	if decided.voided() {
+		return 0, false
+	}
+	answer, err := w.source.LookAtRun(decided.limited, f)
 	if w.ctx.Err() != nil {
 		return 0, false // The host quits, which says nothing of the run.
 	}
 	if err != nil {
 		answer = resourcev2.RunAnswer{Report: nil, Refused: nil, Paused: resourcev2.PausedNoContact}
 	}
-	return h.layAnswer(f.RunID, answer, current)
+	return h.layAnswer(f.RunID, answer, decided.current)
 }
 
 // spreadLooks spreads the looks at all runs that go on, after a start and after a sleep.
@@ -430,10 +457,15 @@ func (h *Hub) lookNow(ctx context.Context, f runs.File) {
 		return
 	}
 	done := make(chan struct{})
-	current := w.asking(f.RunID) // Numbered now, so that a stop that follows voids it.
+	w.mu.Lock()
+	one := w.watchOf(f.RunID)
+	one.stopped = false
+	decided := w.decideLocked(one) // Now, so that a stop that follows voids it.
+	w.mu.Unlock()
 	w.looks.Go(func() {
 		defer close(done)
-		h.look(w.ctx, f, current)
+		defer decided.over()
+		h.look(f, decided)
 		h.tick() // It can have opened the run again.
 	})
 	select {

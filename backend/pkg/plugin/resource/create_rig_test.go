@@ -40,6 +40,7 @@ type createClock struct {
 	mu     sync.Mutex
 	now    time.Time
 	timers []*createTimer
+	fired  int // Timers whose function has not returned yet.
 }
 
 type createTimer struct {
@@ -68,18 +69,17 @@ func (c *createClock) AfterFunc(d time.Duration, f func()) func() bool {
 	}
 }
 
-// looking says that a look is on its way: the host gives each one 35 s.
+// looking says that a look is on its way, or that a timer went off and can still decide one. A look has its limit of 35 s from the moment that it is decided
+// until the one that follows it is planned, so none is missed.
 func (c *createClock) looking() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return slices.ContainsFunc(c.timers, func(one *createTimer) bool { return one.d == 35*time.Second })
+	return c.fired > 0 || slices.ContainsFunc(c.timers, func(one *createTimer) bool { return one.d == 35*time.Second })
 }
 
 // still waits for the looks that are on their way.
 func (r *createRig) still() {
 	r.t.Helper()
-	require.Eventually(r.t, func() bool { return !r.clock.looking() }, eventually, often)
-	time.Sleep(10 * time.Millisecond) // A look that was decided and not begun.
 	require.Eventually(r.t, func() bool { return !r.clock.looking() }, eventually, often)
 }
 
@@ -105,9 +105,13 @@ func (c *createClock) advance(d time.Duration) {
 		due = append(due, one)
 		return true
 	})
+	c.fired += len(due)
 	c.mu.Unlock()
 	for _, one := range due {
-		go one.f()
+		go func() {
+			defer func() { c.mu.Lock(); c.fired--; c.mu.Unlock() }()
+			one.f()
+		}()
 	}
 }
 
@@ -132,7 +136,9 @@ type createPlug struct {
 	observe  func(resourcev2.RunRef) (resourcev2.RunReport, error)
 	sent     int
 	looks    int
-	starts   int
+	// reads runs at each read of the catalog, where a test sets it.
+	reads  func()
+	starts int
 	// check answers each check of the connection, where a test sets it.
 	check func() error
 }
@@ -277,6 +283,12 @@ func (p *createPlug) serve(t *testing.T) resourcev2.Provider {
 	anywhere := resourcev2.QueryScope{{Dimension: "area", Match: resourcev2.ScopeAny}}
 	provider, err := resourcev2.NewController(resourcev2.Config[createClient]{
 		Catalog: func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+			p.mu.Lock()
+			reads := p.reads
+			p.mu.Unlock()
+			if reads != nil {
+				reads()
+			}
 			catalog := canonicalTestCatalog(createPlugin, createType)
 			typ := &catalog.Types[0]
 			typ.DisplayName, typ.DefaultRepresentation = "Widget", "native"
@@ -556,15 +568,6 @@ func (r *createRig) row(id string) (hostactivity.Record, bool) {
 		}
 	}
 	return hostactivity.Record{}, false
-}
-
-// never holds that something does not become so for a moment. Unlike require.Never, it leaves nothing that runs on when the test is over.
-func never(t *testing.T, is func() bool, of ...any) {
-	t.Helper()
-	for range 40 {
-		require.False(t, is(), of...)
-		time.Sleep(5 * time.Millisecond)
-	}
 }
 
 func declined(context.Context, access.Confirmation) (bool, error) { return false, nil }

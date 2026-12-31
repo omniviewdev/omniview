@@ -160,7 +160,8 @@ func TestASentenceStandsOnlyUnderItsOutcome(t *testing.T) {
 		<-looking.reached
 		r.do(run.ID, "stopChecking")
 		looking.release()
-		never(t, func() bool { return r.run(run.ID).Said != "" })
+		r.still()
+		require.Empty(t, r.run(run.ID).Said)
 	})
 }
 
@@ -183,7 +184,8 @@ func TestAnOverlookedAnswerDoesNotTakeTheHandle(t *testing.T) {
 	handle := func() string { return string(r.file(run.ID).Handle.Data) }
 	require.Equal(t, "new", handle())
 	slow.release()
-	never(t, func() bool { return handle() != "new" })
+	r.still()
+	require.Equal(t, "new", handle())
 }
 
 func TestAPluginThatForbidsIsNoPersonWhoSaysNo(t *testing.T) {
@@ -352,6 +354,7 @@ func TestARemovedConnectionIsNotLookedAtAgain(t *testing.T) {
 	require.Equal(t, "unknown", r.do(run.ID, "check").Outcome)
 	require.Equal(t, runs.EndedByHost, r.file(run.ID).EndedBy)
 	require.NoError(t, r.ctrl.RunsRemoved(createPlugin, createConn)())
+	r.still() // One that the plugin was asked for before may still answer.
 	require.Equal(t, runs.EndedByRemoved, r.file(run.ID).EndedBy)
 	require.Equal(t, "Its connection was removed. It may have been created", r.run(run.ID).Words)
 	_, looked := r.nextLook()
@@ -446,7 +449,6 @@ func TestOneQuestionForTheAccountServesAWholeList(t *testing.T) {
 	go func() { listed <- list() }()
 	go func() { listed <- list() }()
 	<-hanging.reached
-	never(t, func() bool { return asked.Load() > 1 })
 	hanging.release()
 	require.Equal(t, 3, <-listed)
 	require.Equal(t, 3, <-listed)

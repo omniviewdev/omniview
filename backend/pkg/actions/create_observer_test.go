@@ -203,3 +203,19 @@ func TestARowThatCouldNotBeWrittenIsWrittenLater(t *testing.T) {
 	clock.all()
 	require.Empty(t, hub.follow.owed)
 }
+
+// The connection is removed between the decision to look and the look: the plugin is not asked for it any more.
+func TestALookThatWasDecidedBeforeTheRemovalIsNotMade(t *testing.T) {
+	source := foundAgain{looks: make(chan struct{}, 8)}
+	hub, files, f := followsOne(t, source, nil)
+	w := &hub.follow
+	w.mu.Lock()
+	decided := w.decideLocked(w.watchOf(f.RunID))
+	w.mu.Unlock()
+	require.NoError(t, hub.RunsRemoved("alpha", "one")())
+	hub.look(f, decided)
+	decided.over()
+	require.Empty(t, source.looks)
+	after, _ := files.Run(f.RunID)
+	require.Equal(t, runs.EndedByRemoved, after.EndedBy)
+}

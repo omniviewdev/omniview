@@ -312,6 +312,13 @@ func (r *createRuns) preview(
 func (r *createRuns) place(ctx context.Context, source createSource, typ string) (actions.CreatePlace, error) {
 	var place actions.CreatePlace
 	connection := source.route.Connection
+	catalog, _, err := r.host.askCatalog(ctx, source.provider, resourcev2.CatalogRequest{Route: source.route, Refresh: false})
+	if err != nil {
+		return place, err
+	}
+	hint := systemOf(catalog, typ)
+	place.Hint = hintDigest(&hint)
+	// The account last: it can change while the catalog waits.
 	status, err := r.host.CheckConnection(ctx, source.plugin, connection)
 	if err != nil {
 		return place, err
@@ -324,12 +331,6 @@ func (r *createRuns) place(ctx context.Context, source createSource, typ string)
 	r.mu.Lock()
 	delete(r.heard, heardPlace{source.plugin, source.route})
 	r.mu.Unlock()
-	catalog, _, err := r.host.askCatalog(ctx, source.provider, resourcev2.CatalogRequest{Route: source.route, Refresh: false})
-	if err != nil {
-		return place, err
-	}
-	hint := systemOf(catalog, typ)
-	place.Hint = hintDigest(&hint)
 	place.System, _, _ = r.targets.ConnectionReach(source.plugin, connection)
 	place.Moved = r.targets.lastMove(source.plugin, connection)
 	if _, waits := r.targets.move(source.plugin, connection); waits {
