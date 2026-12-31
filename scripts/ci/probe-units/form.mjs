@@ -96,7 +96,7 @@ export const units = [
     name: 'Probe that the form probe sees a form that is wrong (the cards, third part of form-controls-2)',
     script: 'packages/kit/probes/form-probe.mjs',
     env: { DIST: '$PROBE_DIST' },
-    controls: ['cards-fill', 'cards-stay', 'cards-unavailable'],
+    controls: ['cards-fill', 'cards-repeats', 'cards-stay', 'cards-unavailable'],
     plants: 'page',
     seconds: 430,
   },

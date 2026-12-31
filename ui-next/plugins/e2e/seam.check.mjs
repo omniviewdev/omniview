@@ -12412,8 +12412,8 @@ const settingsPage = (root, id) => root.locator(`${settingsTreeItems}[data-ov-id
 const paneHeadingBox = (root) => root.locator('[data-settings-part="page"] > header').boundingBox();
 /** Where the pane starts and how wide its content may be: a scrollbar that takes room (WebKit's) is not part of it. */
 /**
- * The check presses faster than a hand: what it presses next can stand where the press before it was, within the time of a double press, whose second half the window does not hear (`shell/doublePress.ts`, with a probe of its own). A press of
- * another button on the same control, which nothing there listens to, ends the press before.
+ * The check presses faster than a hand: what it presses next can stand where the press before it was, within the time of a double press, whose second half the window does not hear (`shell/doublePress.ts`, with a probe of its own). So a click
+ * waits until that time is over since the last one on its page. Nothing is told to the page: a click must meet what a person's would.
  */
 async function eachPressItsOwn(browser) {
   const page = await browser.newPage();
@@ -12421,9 +12421,16 @@ async function eachPressItsOwn(browser) {
   await page.close();
   if (presses.click.isOwn) return;
   const { click } = presses;
+  const last = new WeakMap();
   presses.click = async function (...given) {
-    await this.dispatchEvent('pointerdown', { button: 5 }).catch(() => undefined);
-    return click.apply(this, given);
+    const on = this.page();
+    const left = (last.get(on) ?? 0) + 550 - Date.now();
+    if (left > 0) await new Promise((resolve) => setTimeout(resolve, left));
+    try {
+      return await click.apply(this, given);
+    } finally {
+      last.set(on, Date.now());
+    }
   };
   presses.click.isOwn = true;
 }
