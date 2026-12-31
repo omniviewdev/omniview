@@ -202,7 +202,7 @@ export function TabStrip({ prefix, panelId, onNewTab, places }: TabStripProps) {
           <Icon name="plus" />
         </button>
       )}
-      {count > 1 ? (
+      {count > 1 || count > ids.length ? (
         <StripListSeat
           scroller={ref}
           ids={ids}

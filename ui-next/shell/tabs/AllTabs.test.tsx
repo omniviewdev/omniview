@@ -263,6 +263,29 @@ describe('the list of all tabs', () => {
     expect(h.active()).toBe(eu);
   });
 
+  it('has its button while the only tab of the window is of another place', async () => {
+    const h = boot({ home: false, world: areaWorld() });
+    h.open(stackPage('service', { name: 'api', connection: 'eu' }), { how: 'new' });
+    const row = areaTabs(
+      h.store,
+      (id) => h.store.areaOf(id) ?? '',
+      () => 'elsewhere',
+    );
+    widths = { scroll: 0, client: 300 };
+    render(
+      <MenuHost>
+        <TabsProvider store={h.store}>
+          <TabsProvider store={row}>
+            <TabStrip prefix="t" panelId="p" onNewTab={undefined} />
+          </TabsProvider>
+        </TabsProvider>
+      </MenuHost>,
+    );
+    expect(screen.queryAllByRole('tab')).toHaveLength(0);
+    const { names } = await openList();
+    expect(names()).toHaveLength(1);
+  });
+
   it('has the keyboard in the search each time it opens', async () => {
     mount(false);
     const { user } = await openList();
