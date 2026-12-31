@@ -3,7 +3,7 @@ import type { TextRun } from '../TableFit/sample';
 import { CellView, type CellViewProps } from './CellView';
 import { SHOWN_TAGS, tagLabel } from './tags';
 
-/** What stands beside the words of a state (its glyph and the gap), and around those of a small chip (its padding, its edge and the gap to the next), in px. */
+/** What stands beside the words of a state or of a chip with an icon (the glyph and the gap), and around those of a small chip (its padding, its edge and the gap to the next), in px. */
 const GLYPH = 20;
 const CHIP = 18;
 
@@ -29,7 +29,12 @@ export function drawnWords(node: ReactNode): string | readonly TextRun[] {
 
   if (cell.kind === 'tags') {
     const tags = cell.items.slice(0, SHOWN_TAGS);
-    return [{ text: tags.map(tagLabel).join(''), extra: tags.length * CHIP }];
+    return [
+      {
+        text: tags.map(tagLabel).join(''),
+        extra: tags.reduce((sum, tag) => sum + CHIP + (tag.icon === undefined ? 0 : GLYPH), 0),
+      },
+    ];
   }
 
   return '';
