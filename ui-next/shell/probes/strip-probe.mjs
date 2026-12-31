@@ -820,7 +820,7 @@ async function drawnNames(browser, engine, viewportName, viewport, origin) {
   const where = `drawn ${engine} ${viewportName}`;
   const cases = { alone: [undefined], 'beside its twin': ['north-yard', 'south-yard'] };
   for (const [name, scopes] of Object.entries(cases)) {
-    const titles = ['Docks', 'WMWMWMWM-0 · Pod', 'WMWMWMWM-1 · Pod', 'payments-reconciler-0 · Pod'];
+    const titles = ['Docks', 'WMWMWMWM-0 · Worker', 'WMWMWMWM-1 · Worker', 'payments-reconciler-0 · Worker'];
     const pages = scopes.flatMap((scope) => titles.map((title) => ({ title, scope })));
     // More tabs, so that each has its least width.
     while (pages.length < 10) pages.push({ title: `Racks ${pages.length}`, scope: undefined });
