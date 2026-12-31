@@ -7094,14 +7094,11 @@ export function PluginHost({
           folders: hostConnections?.folders,
           panel: host.panel,
           open: (plugin, connection, apart) => {
-            if (apart) {
-              void hostConnections?.actions.go(plugin, connection, {
-                how: 'new',
-                source: 'places',
-              });
-            } else {
-              host.openers.sidebar({ kind: 'connection', plugin, connection }, undefined);
-            }
+            host.openers.sidebar(
+              { kind: 'connection', plugin, connection },
+              // As the keys of a new tab, on every platform.
+              apart ? { metaKey: true, ctrlKey: true, shiftKey: true } : undefined,
+            );
           },
           several: host.together?.places,
           home: () => {
