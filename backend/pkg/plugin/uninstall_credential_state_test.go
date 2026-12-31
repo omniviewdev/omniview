@@ -119,10 +119,9 @@ func newCredentialFixtureOver(t *testing.T, svc *appstate.Service, dbPath string
 		managers:            make(map[string]plugintypes.PluginManager),
 		pidTracker:          NewPIDTracker(svc.RootDir()),
 		emitter:             testNoopEmitter{},
+		pluginFolders:       pluginFolders{stateRoot: svc.RootDir(), pluginsRoot: svc.Plugins()},
 		pluginRecords: pluginRecords{
-			stateRoot:   svc.RootDir(),
-			pluginsRoot: svc.Plugins(),
-			records:     make(map[string]*plugintypes.PluginRecord),
+			records: make(map[string]*plugintypes.PluginRecord),
 		},
 	})
 	pm.SetPluginStateReleaser(svc.ReleasePluginRoots)

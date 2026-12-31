@@ -8,7 +8,9 @@ func pluginModules() moduleRules {
 		modules: []moduleSize{
 			{name: "pluginLocks", methods: 2, fields: 3},
 			{name: "lifecycleSpans", methods: 4, fields: 1},
-			{name: "pluginRecords", methods: 81, fields: 19},
+			{name: "pluginFolders", methods: 1, fields: 2},
+			{name: "unfinishedChanges", methods: 13, fields: 2},
+			{name: "pluginRecords", methods: 66, fields: 18},
 		},
 		anyAllowed: nil,
 		interfaces: map[string]int{},

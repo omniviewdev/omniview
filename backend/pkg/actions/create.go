@@ -17,7 +17,6 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/runs"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/writegate"
-	sdkaction "github.com/omniviewdev/plugin-sdk/pkg/action"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -73,22 +72,6 @@ const (
 	createRouteArgument = "route"
 	createInvalidInput  = "INVALID_INPUT"
 )
-
-// CreateHubEntry is the host's create as the catalog lists it. A page runs it through a lane of its own, and nobody through this entry.
-func CreateHubEntry() HubEntry {
-	entry := ApplyHubEntry()
-	entry.Descriptor.ID, entry.Descriptor.Label, entry.Descriptor.Scope = CreateActionID, createLabel, sdkaction.ScopeType
-	entry.Descriptor.Description = "Create a resource."
-	entry.Descriptor.Confirmation = &sdkaction.Confirmation{Title: "Create?", Message: "The resource will be created.", Label: createLabel}
-	entry.Descriptor.ParamsSchema = sdkaction.Schema{
-		Properties: map[string]sdkaction.SchemaProperty{
-			createNameArgument: applyParam(sdkaction.SchemaString, "The name, where a person gives it."),
-			applyObjectParam:   applyParam(sdkaction.SchemaObject, "The object to create."),
-		},
-		Required: []string{applyObjectParam}, Description: "", AdditionalProperties: new(false),
-	}.Ptr()
-	return entry
-}
 
 // CreateRequest is a create on its way through the door.
 type CreateRequest struct {

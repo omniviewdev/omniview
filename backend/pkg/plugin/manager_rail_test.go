@@ -157,7 +157,7 @@ func TestRailMoveAndHideAreKeptAndToldToTheWindows(t *testing.T) {
 
 func TestRailOrderIsOneForTheHostAcrossARestart(t *testing.T) {
 	svc := appstate.NewTestService(t)
-	first := joined(&pluginManager{emitter: &testRecordingEmitter{}, pluginRecords: pluginRecords{stateRoot: svc.RootDir(), records: map[string]*plugintypes.PluginRecord{}}})
+	first := joined(&pluginManager{emitter: &testRecordingEmitter{}, pluginFolders: pluginFolders{stateRoot: svc.RootDir()}, pluginRecords: pluginRecords{records: map[string]*plugintypes.PluginRecord{}}})
 	first.railSettled.Store(true)
 	holdRail(first, map[string]int{"a": 1, "b": 2})
 	_, err := first.GetRailLayout()
@@ -167,7 +167,7 @@ func TestRailOrderIsOneForTheHostAcrossARestart(t *testing.T) {
 	_, err = first.SetRailEntryHidden("a", true)
 	require.NoError(t, err)
 
-	second := joined(&pluginManager{emitter: &testRecordingEmitter{}, pluginRecords: pluginRecords{stateRoot: svc.RootDir(), records: map[string]*plugintypes.PluginRecord{}}})
+	second := joined(&pluginManager{emitter: &testRecordingEmitter{}, pluginFolders: pluginFolders{stateRoot: svc.RootDir()}, pluginRecords: pluginRecords{records: map[string]*plugintypes.PluginRecord{}}})
 	layout, err := second.GetRailLayout()
 	require.NoError(t, err, "before the host has listed its plugins the kept order is answered as it is")
 	assert.Equal(t, []string{"b", "a"}, railIDs(layout))
