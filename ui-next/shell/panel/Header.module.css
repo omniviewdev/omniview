@@ -275,11 +275,13 @@
     white-space: pre;
   }
 
+  /* The name of a session is as bright in a tab at rest as in the chosen one, whichever part draws it; the tab's own color is that of what stands around it. */
   .sessionTitle {
     display: flex;
     flex: 0 1 auto;
     min-inline-size: 0;
     overflow: hidden;
+    color: var(--ov-fg);
   }
 
   .sessionHead {

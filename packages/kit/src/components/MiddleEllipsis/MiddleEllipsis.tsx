@@ -3,7 +3,7 @@ import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes
 import styles from './MiddleEllipsis.module.css';
 import { NameStem, StemDecisions } from './stemCuts';
 
-/** A name of this many characters or more is drawn in two halves; a shorter one is cut at its end, if at all (the mock's rule). */
+/** A name of this many characters or more is drawn in two halves; a shorter one is cut at its end, if at all (the mock's rule), unless its caller asks for an end that stays. */
 const SPLIT_FROM = 13;
 const MIN_TAIL = 6;
 const MAX_TAIL = 12;
@@ -239,7 +239,7 @@ function measure(entries: readonly ResizeObserverEntry[]): void {
 export type MiddleEllipsisProps = {
   /** The name. Whatever is cut on screen, it reads once and whole. */
   readonly children: string;
-  /** How many trailing characters stay whole when the name is cut: the part that tells siblings apart (`-7x5nx`). Without it a third of the name stays, from 6 to 12 characters. */
+  /** How many trailing characters stay whole when the name is cut, however short it is: the part that tells siblings apart (`-7x5nx`). Without it a third of the name stays, from 6 to 12 characters. */
   readonly tail?: number | undefined;
   /** The name is a path: what stays whole is its last segments, from a slash, up to 24 characters, so a segment is never cut through its middle. `tail` wins when it is given. */
   readonly path?: boolean | undefined;
@@ -317,7 +317,11 @@ export function EllipsisName({
       }
     };
   }, [children, stemmed, decided]);
-  if (stemmed === undefined && characters.length < SPLIT_FROM) {
+  const given = tail !== undefined && Number.isInteger(tail) && tail > 0 ? tail : undefined;
+  // An end that was asked for stays however short the name is, as long as there is a start that can give way.
+  const splits =
+    characters.length >= SPLIT_FROM || (given !== undefined && characters.length > given);
+  if (stemmed === undefined && !splits) {
     return (
       <span
         {...dataAttributes(rest)}
@@ -330,7 +334,6 @@ export function EllipsisName({
     );
   }
 
-  const given = tail !== undefined && Number.isInteger(tail) && tail > 0 ? tail : undefined;
   const wanted =
     given ??
     (path === true ? pathTail(characters) : undefined) ??

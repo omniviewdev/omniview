@@ -18,6 +18,7 @@
 //              height; what a drag by the pointer moves: the same, by the drag's distance; and that closing puts everything back
 //   paint      the fill, edge, outline, colour, radius and cursor of the tool tabs, the session tabs, the close control, the `+`, Hide, the splitter (and its line) and the status bar's toggle, at rest,
 //              hovered and focused, exactly
+//   drawn      the words and the color of the names in the session strip as they are drawn, not as the document holds them: a twin's ordinal is inside its tab, a cut name has the color of a whole one
 //   card       the session card on hover and on the keyboard's focus against the reference (place, size, rows, words), the card of 40 facts clamped to the room, inside the window and scrolling, Escape
 //   facts      the roles, names, states and tab stops of the markup, against the reference
 //   keyboard   with real key presses: Tab reaches the status bar's toggle, Enter opens the panel and the focus goes to its tool on screen, the arrows move the focus and select nothing, Home, End,
@@ -47,6 +48,7 @@ import {
   serveFixtures,
   sleep,
 } from './harness.mjs';
+import { DRAWN, drawnFaults } from '../../../packages/kit/probes/drawn.mjs';
 
 /** Every page is opened at 2:35 in the morning, as the reference was: a card says since when a session is connected, and its width is that of the time's figures. */
 const CLOCK = `{
@@ -385,6 +387,44 @@ async function twins(browser, engine, viewportName, viewport, origin) {
     await page.screenshot({ path: path.join(SHOTS, `twins-${engine}-${viewportName}.png`) });
   for (const error of errors) fail(`errors twins ${where}`, error);
   await context.close();
+}
+
+/** Names of sessions that do not fit their tab, short and long, with a place beside them and without: the ordinal of a twin is drawn, and a cut name has the color of a whole one. */
+async function drawn(browser, engine, viewportName, viewport, origin) {
+  const north = 'north-yard';
+  const cases = {
+    'with a place': {
+      scopes: [north, 'south-yard', north],
+      titles: ['cart-api', 'cart-api', 'cart-api'],
+      ends: ['', '', ' (2)'],
+    },
+    'without a place': {
+      scopes: [north, north, north, north, north],
+      titles: ['zsh', 'WMWMWMWM', 'WMWMWMWM', 'checkout-reconciliation', 'checkout-reconciliation'],
+      ends: ['', '', ' (2)', '', ' (2)'],
+    },
+  };
+  for (const [name, { scopes, titles, ends }] of Object.entries(cases)) {
+    const where = `drawn ${engine} ${viewportName} ${name}`;
+    const { page, context, errors } = await open(browser, fixtureUrl(origin), viewport);
+    await page.evaluate(() => window.__panel.show({ tool: 'logs' }));
+    await page.evaluate(TWINS_SETUP, { scopes, titles });
+    if (CONTROL !== '' && PERTURBATIONS[CONTROL].css !== undefined)
+      await page.addStyleTag({ content: PERTURBATIONS[CONTROL].css });
+    for (const selected of ['t1', 't3']) {
+      await page.evaluate((id) => window.__panel.activateSession(id), selected);
+      await sleep(400);
+      const names = await page.evaluate(DRAWN, '[data-shell-part="sessionHead"]');
+      report.drawn = { ...report.drawn, [`${where} ${selected}`]: names };
+      for (const fault of drawnFaults(names, ends)) fail(`${where} ${selected}`, fault);
+    }
+    if (SHOTS)
+      await page.screenshot({
+        path: path.join(SHOTS, `drawn-${name.replaceAll(' ', '-')}-${engine}-${viewportName}.png`),
+      });
+    for (const error of errors) fail(`errors ${where}`, error);
+    await context.close();
+  }
 }
 
 /** Sessions in places whose names are 56 characters long, as AWS names an EKS cluster: a bounded tab, no two drawn alike, the close control of the selected one in view, and a list of all of them. */
@@ -2499,6 +2539,17 @@ const PERTURBATIONS = {
     sections: ['twins'],
     expected: /^twins .*: session \d (item|tab|label|scope)\[/,
   },
+  // What is drawn of a session's name: the ordinal of a twin gone from its tab, and a cut name in the color of the tab.
+  'ordinal-cut': {
+    css: '[data-shell-part="sessionHead"][data-ov-shape="split"] { max-inline-size: 20px !important; }',
+    sections: ['drawn'],
+    expected: /^drawn .*: the end " \(2\)" of "cart-api \(2\)" is cut away/,
+  },
+  'name-muted': {
+    css: '[data-shell-part="sessionHead"][data-ov-shape="split"] { color: var(--ov-fg-muted) !important; }',
+    sections: ['drawn'],
+    expected: /^drawn .*: ".*" is drawn in .*, ".*" beside it in/,
+  },
   'twin-lone-scope': {
     sections: ['twin-rules'],
     expected: /^twin-rules .*: a session with no twin draws a scope/,
@@ -2533,6 +2584,7 @@ for (const engineName of engineNames) {
     if (wants('shift')) await shift(browser, engineName, viewportName, viewport, production.origin);
     if (wants('held')) await held(browser, engineName, viewportName, viewport, production.origin);
     if (wants('twins')) await twins(browser, engineName, viewportName, viewport, production.origin);
+    if (wants('drawn')) await drawn(browser, engineName, viewportName, viewport, production.origin);
     if (wants('long-names'))
       await longNames(browser, engineName, viewportName, viewport, production.origin);
     if (wants('twin-rules'))

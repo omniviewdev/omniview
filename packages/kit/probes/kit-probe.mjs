@@ -28,7 +28,7 @@
 //   commands    DataTable/CommandsInReach at 1440, 1280 and 1024 wide, wider than its two cells: the identity pinned at the start and the commands at the end, the commands whole inside the region, an edge line on them, the scroll padding the pinned columns cover, both pins held at their edges once the region has scrolled, the scroll left alone when the region takes the focus, and a focused control moved clear of both
 //   frame       ViewFrame: under a strip, the content of a scrolling body and of a filling one stands 14 px under the tabs' faces (the strip's 6 and the frame's 8), the filling one's toolbar has 8 px under it,
 //               and both bodies, scrolled to their end, keep 12 px under their content
-//               NEGATIVE_CONTROL=fill-gap (the filling body against its strip), strip-padding (a taller strip) or bottom-inset (no inset under the body) plants one fault and runs only this section;
+//               NEGATIVE_CONTROL=fill-gap (the filling body against its strip), strip-padding (a taller strip) or bottom-inset (no inset under the body) plants one fault and runs only this section; cut-name-color does so for `names` (a cut name in a table);
 //               exit 0 when the probe sees it in every engine of the run. ASSERTION_OFF=<regex> drops the failures that match.
 //   header      PageHeader/LinkedFacts at 150 to 190 wide: the `+n` button stays in its line, and the focus on a Copy that moves into the menu goes to it, the line keeps its height with no `ResizeObserver` loop, a cut name keeps about 8 characters, and an update at one width changes nothing
 //   tiles       Avatar/WithName at the text sizes 100 and 125: in a chip, a line, running words and a choice, the name is on the middle of the tile (1 px) and inside the box that holds both
@@ -40,6 +40,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { ENGINES, VIEWPORTS, awaitFonts, launch, resolveColor } from './probe-lib.mjs';
+import { DRAWN, drawnFaults } from './drawn.mjs';
 import { buildUiNext, serve } from './serve.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -56,12 +57,16 @@ const FRAME_FAULTS = {
   'strip-padding': '[data-ov-part="tabs"] { padding-block-end: 14px !important; }',
   'bottom-inset': '[data-ov-part="view-frame-body"] { padding-block-end: 0 !important; }',
 };
-if (CONTROL !== '' && !Object.hasOwn(FRAME_FAULTS, CONTROL))
-  throw new Error(
-    `NEGATIVE_CONTROL=${CONTROL} is not one of ${Object.keys(FRAME_FAULTS).join(', ')}`,
-  );
-// ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail, ONLY=container, ONLY=chart-paint, ONLY=matrix, ONLY=strip, ONLY=filters, ONLY=frame, ONLY=header, ONLY=tiles or ONLY=cells runs just that section.
-const ONLY = CONTROL === '' ? process.env.ONLY : 'frame';
+/** A name that is cut is drawn in another color than its text. */
+const NAME_FAULTS = {
+  'cut-name-color': 'td [data-ov-cut]::before { color: var(--ov-error-fg) !important; }',
+};
+const FAULTS = { ...FRAME_FAULTS, ...NAME_FAULTS };
+if (CONTROL !== '' && !Object.hasOwn(FAULTS, CONTROL))
+  throw new Error(`NEGATIVE_CONTROL=${CONTROL} is not one of ${Object.keys(FAULTS).join(', ')}`);
+// ONLY=busy, ONLY=commands, ONLY=glyphs, ONLY=rail, ONLY=container, ONLY=chart-paint, ONLY=matrix, ONLY=strip, ONLY=filters, ONLY=frame, ONLY=header, ONLY=tiles, ONLY=names or ONLY=cells runs just that section.
+const ONLY =
+  CONTROL === '' ? process.env.ONLY : Object.hasOwn(NAME_FAULTS, CONTROL) ? 'names' : 'frame';
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -858,7 +863,7 @@ async function frame(browser, url, where) {
   const page = await context.newPage();
   await page.goto(`${url}&part=ViewFrame`, { waitUntil: 'load' });
   await page.waitForSelector('[data-example="ViewFrame/FillUnderTabs"] tbody tr');
-  if (CONTROL !== '') await page.addStyleTag({ content: FRAME_FAULTS[CONTROL] });
+  if (CONTROL !== '') await page.addStyleTag({ content: FAULTS[CONTROL] });
   await awaitFonts(page);
   const gaps = await page.evaluate(() => {
     const at = (example, selector) =>
@@ -1666,6 +1671,41 @@ async function ellipsisName(page, where) {
       'no MiddleEllipsis example is cut on the parts page: the check of a cut name proves nothing',
     );
   report.a11y[where].ellipsis = rows;
+}
+
+/** A name that is cut is drawn from another element than its text: in one column of a table, on rows in one state, it has the color and the type of a name that fits. */
+async function cutNamesInTables(page, where) {
+  const names = await page.evaluate(
+    DRAWN,
+    'td [data-ov-shape="split"], td [data-ov-shape="plain"]',
+  );
+  const columns = await page
+    .locator('td [data-ov-shape="split"], td [data-ov-shape="plain"]')
+    .evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const row = node.closest('tr');
+        const kept = [...row.attributes].filter(({ name }) => /selected|current|state/.test(name));
+        return [
+          node.closest('[data-example]')?.getAttribute('data-example'),
+          node.closest('td').cellIndex,
+          node.parentElement.className,
+          ...kept.map(({ name, value }) => `${name}=${value}`),
+        ].join(' ');
+      }),
+    );
+  const groups = Map.groupBy(names, (_, at) => columns[at]);
+  let compared = 0;
+  for (const [column, inColumn] of groups) {
+    if (!inColumn.some((name) => name.cut) || inColumn.every((name) => name.cut)) continue;
+    compared += 1;
+    for (const fault of drawnFaults(
+      inColumn,
+      inColumn.map(() => ''),
+    ))
+      fail(where, `table column ${column}: ${fault}`);
+  }
+  if (compared === 0) fail(where, 'no table on the page has a cut name beside a whole one');
+  report.notes.push(`${where} names in tables: ${names.length}, columns compared: ${compared}`);
 }
 
 // Built-ins share several initial data and severity colours. Give the stories distinct roles so a fallback to generic paint cannot pass.
@@ -3927,12 +3967,15 @@ try {
       }
 
       // The keyboard walk opens a page of its own, and goes first: two pages of every part at once take a runner longer to show than the wait for one lasts.
-      if (ONLY !== 'glyphs' && ONLY !== 'rail' && ONLY !== 'container') {
+      if (ONLY !== 'glyphs' && ONLY !== 'rail' && ONLY !== 'container' && ONLY !== 'names') {
         await keyboard(browser, partsUrl, viewport, engineName, where);
       }
       const { page, context, errors } = await open(browser, partsUrl, viewport);
-      if (ONLY === 'glyphs' || ONLY === 'rail' || ONLY === 'container') {
-        if (ONLY === 'container') {
+      if (ONLY === 'glyphs' || ONLY === 'rail' || ONLY === 'container' || ONLY === 'names') {
+        if (ONLY === 'names') {
+          if (CONTROL !== '') await page.addStyleTag({ content: FAULTS[CONTROL] });
+          await cutNamesInTables(page, where);
+        } else if (ONLY === 'container') {
           await containerParts(page, where);
           await containerPartsV2(page, partsUrl, where);
           await containerPartsV3(page, where);
@@ -3949,6 +3992,7 @@ try {
       await countsAndRootWrites(page, where);
       await a11y(page, engineName, where);
       await ellipsisName(page, where);
+      await cutNamesInTables(page, where);
       await railGeometry(page, where);
       await containerParts(page, where);
       await containerPartsV2(page, partsUrl, where);

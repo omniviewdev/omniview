@@ -60,7 +60,7 @@
   "packages/kit/probes/kit-probe-bc.mjs": { "probe": true, "controls": [] },
   "packages/kit/probes/kit-probe.mjs": {
     "probe": true,
-    "controls": ["fill-gap", "strip-padding", "bottom-inset"]
+    "controls": ["fill-gap", "strip-padding", "bottom-inset", "cut-name-color"]
   },
   "packages/kit/probes/line-mixes-probe.mjs": { "probe": true, "controls": [] },
   "packages/kit/probes/log-probe.mjs": {
@@ -304,6 +304,8 @@
       "held-moved",
       "held-enabled",
       "twin-moved",
+      "ordinal-cut",
+      "name-muted",
       "twin-lone-scope",
       "twin-scope-kept",
       "scope-name",

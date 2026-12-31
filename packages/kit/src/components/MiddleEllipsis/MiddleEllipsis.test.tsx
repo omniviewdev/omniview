@@ -174,12 +174,25 @@ describe('MiddleEllipsis', () => {
 
   describe('a short name', () => {
     it('is one span that holds the name: twelve characters or fewer are cut at the end, if at all', () => {
-      const { container } = render(<MiddleEllipsis tail={3}>exactly-12ch</MiddleEllipsis>);
+      const { container } = render(<MiddleEllipsis>exactly-12ch</MiddleEllipsis>);
       const root = container.firstElementChild as HTMLElement;
       expect(root.tagName).toBe('SPAN');
       expect(root).toHaveProperty('dataset.ovShape', 'plain');
       expect(root.children).toHaveLength(0);
       expect(root.textContent).toBe('exactly-12ch');
+    });
+
+    it('keeps an end that was asked for, so that two of one name are told apart, unless the name is nothing but that end', () => {
+      const halves = (name: string, tail: number) =>
+        Array.from(
+          render(<MiddleEllipsis tail={tail}>{name}</MiddleEllipsis>).container.querySelectorAll(
+            '[data-ov-text]',
+          ),
+          (half) => half.getAttribute('data-ov-text'),
+        );
+      expect(halves('cart-api (2)', 4)).toEqual(['cart-api', ' (2)']);
+      expect(halves('api (2)', 4)).toEqual(['api', ' (2)']);
+      expect(halves('web-0', 6)).toEqual([]);
     });
 
     it('is still a clipping box for the tip, and needs no copy of its name: its own text is the name', () => {

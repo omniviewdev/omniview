@@ -38,10 +38,10 @@ export const units = [
   },
   {
     id: 'kit-controls',
-    name: "Probe that the kit probe sees the view frame's gaps go wrong",
+    name: "Probe that the kit probe sees the view frame's gaps and the color of a cut name go wrong",
     script: 'packages/kit/probes/kit-probe.mjs',
     env: { DIST: '$PROBE_DIST' },
-    controls: ['fill-gap', 'strip-padding', 'bottom-inset'],
+    controls: ['fill-gap', 'strip-padding', 'bottom-inset', 'cut-name-color'],
     plants: 'page',
     seconds: 20,
   },

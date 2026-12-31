@@ -53,6 +53,7 @@ import {
   serveFixtures,
   sleep,
 } from './harness.mjs';
+import { DRAWN, drawnFaults } from '../../../packages/kit/probes/drawn.mjs';
 
 /** The app's window is native: its page has the web view's bridges and a screen larger than the page, and the shell draws the safe area for the window controls. */
 const open = (browser, url, viewport, options = {}) =>
@@ -811,6 +812,33 @@ async function longNames(browser, engine, viewportName, viewport, origin) {
         fail(`errors long-names ${engine} ${viewportName} ${title} ${kind}`, error);
       await context.close();
     }
+  }
+}
+
+/** Titles that do not fit their tab: the end of a resource's name is drawn, however short the name is, and a cut name has the color and the type of a title in words. */
+async function drawnNames(browser, engine, viewportName, viewport, origin) {
+  const where = `drawn ${engine} ${viewportName}`;
+  const cases = { alone: [undefined], 'beside its twin': ['north-yard', 'south-yard'] };
+  for (const [name, scopes] of Object.entries(cases)) {
+    const titles = ['Docks', 'WMWMWMWM-0 · Pod', 'WMWMWMWM-1 · Pod', 'payments-reconciler-0 · Pod'];
+    const pages = scopes.flatMap((scope) => titles.map((title) => ({ title, scope })));
+    // More tabs, so that each has its least width.
+    while (pages.length < 10) pages.push({ title: `Racks ${pages.length}`, scope: undefined });
+    const { page, context, errors } = await open(
+      browser,
+      fixtureUrl(origin, `case=titles&pages=${encodeURIComponent(JSON.stringify(pages))}`),
+      viewport,
+    );
+    await sleep(300);
+    const names = await page.evaluate(
+      DRAWN,
+      '[data-shell-part="tab"] [role="tab"] [dir="auto"]:first-child',
+    );
+    report.drawn = { ...report.drawn, [`${where} ${name}`]: names };
+    const ends = pages.map(({ title }) => /-\d(?= · )/.exec(title)?.[0] ?? '');
+    for (const fault of drawnFaults(names, ends)) fail(`${where} ${name}`, fault);
+    for (const error of errors) fail(`errors ${where}`, error);
+    await context.close();
   }
 }
 
@@ -1756,6 +1784,7 @@ for (const engineName of engineNames) {
     await laneInvariance(browser, engineName, viewportName, viewport, production.origin);
     await states(browser, engineName, viewportName, viewport, production.origin);
     await longNames(browser, engineName, viewportName, viewport, production.origin);
+    await drawnNames(browser, engineName, viewportName, viewport, production.origin);
     await keyboard(browser, engineName, viewportName, viewport, production.origin);
     await drag(browser, engineName, viewportName, viewport, production.origin);
     await a11y(browser, engineName, viewportName, viewport, production.origin, axe);

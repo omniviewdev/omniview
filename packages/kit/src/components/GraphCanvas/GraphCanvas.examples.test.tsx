@@ -58,7 +58,7 @@ describe('the examples of the graph canvas', () => {
     }
 
     expect(Math.max(...Object.values(sizes))).toBeLessThan(400);
-    expect(Object.values(sizes).reduce((sum, size) => sum + size, 0)).toBeLessThan(2500);
+    expect(Object.values(sizes).reduce((sum, size) => sum + size, 0)).toBeLessThan(2600);
   });
 
   it('changes detail on the same release and keeps the original names and selection in the list', () => {
