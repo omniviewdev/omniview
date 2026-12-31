@@ -717,9 +717,9 @@ func (t *connectionTargets) saveAcceptedLocked(pluginID string) {
 // endMovedConnections stops what runs of the connections that now reach another system. The plugin ends the clients of
 // those whose configuration it lists; a saved one that keeps its own configuration runs on until the host stops it. The
 // caller may hold the profiles' lock, which a stop takes.
-func (c *controller) endMovedConnections(pluginID string) {
-	for _, connection := range c.getConnections(pluginID) {
-		c.endMovedConnection(pluginID, connection.ID)
+func (l *connectionLife) endMovedConnections(pluginID string) {
+	for _, connection := range l.connectionBook.getConnections(pluginID) {
+		l.endMovedConnection(pluginID, connection.ID)
 	}
 }
 
@@ -754,23 +754,23 @@ func (t *connectionTargets) beginEnding(pluginID, connectionID string) (func(plu
 }
 
 // endMovedConnection stops, in the background, what runs on a connection whose move waits. It does nothing for any other.
-func (c *controller) endMovedConnection(pluginID, connectionID string) {
-	onMoved, done := c.beginEnding(pluginID, connectionID)
+func (l *connectionLife) endMovedConnection(pluginID, connectionID string) {
+	onMoved, done := l.connectionTargets.beginEnding(pluginID, connectionID)
 	if done == nil {
 		return
 	}
-	c.RunsConnection(pluginID, connectionID)
-	started := c.background.start(func(quit context.Context) {
+	l.tellRuns(pluginID, connectionID)
+	started := l.backgroundWork.start(func(quit context.Context) {
 		defer done()
 		if onMoved != nil {
 			// What does not end here is logged by what ends it, and tried again at the answer.
 			_ = onMoved(pluginID, connectionID)
 		}
-		if !c.connectionStarted(pluginID, connectionID) {
+		if !l.generations.connectionStarted(pluginID, connectionID) {
 			return
 		}
-		if _, err := c.stopConnection(invocation.HostContext(quit), pluginID, connectionID); err != nil {
-			c.logger.Warnw(quit, "a connection that reaches another system could not be stopped",
+		if _, err := l.stopConnection(invocation.HostContext(quit), pluginID, connectionID); err != nil {
+			l.logger.Warnw(quit, "a connection that reaches another system could not be stopped",
 				"pluginID", pluginID, "connection_id", connectionID, "errorClass", telemetryutil.ErrorClass(err))
 		}
 	})

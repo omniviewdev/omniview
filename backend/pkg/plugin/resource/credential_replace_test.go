@@ -796,9 +796,9 @@ func refreshCall(h *bindingHarness) func() error {
 func requireInLine(t *testing.T, ctrl *controller, plugin string) {
 	t.Helper()
 	require.Eventually(t, func() bool {
-		ctrl.calls.mu.Lock()
-		defer ctrl.calls.mu.Unlock()
-		return len(ctrl.calls.waiting[plugin]) == 1
+		ctrl.connectionCalls.mu.Lock()
+		defer ctrl.connectionCalls.mu.Unlock()
+		return len(ctrl.connectionCalls.waiting[plugin]) == 1
 	}, callTimeout, time.Millisecond, "the transaction takes its place in line")
 }
 
@@ -971,7 +971,7 @@ func heldControllerLocks(c *controller, takenByTheCaller ...string) []string {
 		name string
 		lock sync.Locker
 	}{
-		{"profiles", c.profiles.plugin("p1")},
+		{"profiles", c.profileLocks.plugin("p1")},
 		{"lifecycleMu", &c.lifecycleMu},
 		{"pluginsMu", &c.pluginsMu},
 		{"connsMu", &c.connsMu},
@@ -1016,7 +1016,7 @@ func TestEveryCallOfAStartThatReplacesSourcesIsMadeWithNoLockOfTheControllerHeld
 	observe := func(call string) {
 		entry := observation{
 			call: call, held: heldControllerLocks(h.ctrl),
-			registered: h.ctrl.calls.registered(connectionCallKey{plugin: failurePlugin, connection: "c1"}),
+			registered: h.ctrl.connectionCalls.registered(connectionCallKey{plugin: failurePlugin, connection: "c1"}),
 		}
 		seenMu.Lock()
 		defer seenMu.Unlock()
@@ -1061,8 +1061,8 @@ func TestTheRevokesOfARefreshAndOfADroppedStartAreMadeUnderTheLocksTheyNeed(t *t
 		var held []string
 		var transaction bool
 		h.hook.revoke = func(string, []string) {
-			if transaction = !h.ctrl.profiles.plugin("p1").TryLock(); !transaction {
-				h.ctrl.profiles.plugin("p1").Unlock()
+			if transaction = !h.ctrl.profileLocks.plugin("p1").TryLock(); !transaction {
+				h.ctrl.profileLocks.plugin("p1").Unlock()
 			}
 			held = heldControllerLocks(h.ctrl, "profiles")
 		}

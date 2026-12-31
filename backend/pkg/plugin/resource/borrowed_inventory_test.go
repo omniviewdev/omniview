@@ -153,3 +153,28 @@ func TestRepeatedStartPreservesCatalogObservation(t *testing.T) {
 	_, err = ctrl.Catalog(WithObservation(ctx, observation), "owner", v2.CatalogRequest{Route: route})
 	require.NoError(t, err, "an idempotent start must retain the existing source observation")
 }
+
+// A connection can be stopped between the admission of its catalog and the commit of its start. The stop moves the epoch, and the commit is refused.
+func TestAStartIsCommittedOnlyWhereItsConnectionWasNotStoppedMeanwhile(t *testing.T) {
+	ctrl := newJoinedController()
+	registerMockPlugin(ctrl, "p1", &mockProvider{})
+	told := 0
+	ctrl.onStartCommitted = func(_, _ string) {
+		told++
+		if ctrl.pluginsMu.TryRLock() {
+			ctrl.pluginsMu.RUnlock()
+			t.Error("a stop can come between the commit and who is told of it: pluginsMu is not held")
+		}
+	}
+	state, epoch, err := ctrl.captureBorrowableStart("p1", "a")
+	require.NoError(t, err)
+
+	state.connectionLifecycleEpoch = map[string]uint64{"a": epoch + 1}
+	require.Equal(t, "RESET_REQUIRED", v2.ErrorCode(ctrl.commitBorrowableStart(t.Context(), "p1", "a", state, epoch)))
+	require.Empty(t, state.borrowableStarts)
+	require.Zero(t, told)
+
+	require.NoError(t, ctrl.commitBorrowableStart(t.Context(), "p1", "a", state, epoch+1))
+	require.Contains(t, state.borrowableStarts, "a")
+	require.Equal(t, 1, told)
+}

@@ -24,8 +24,9 @@ type moduleRules struct {
 	roots []string
 	// modules stand in the order in which they may name each other: each only those before it.
 	modules []moduleSize
-	// anyAllowed are the types that may hold a value of any type, because it comes from outside the host and cannot be the root.
-	anyAllowed []string
+	// anyAllowed are the types that may hold a value of any type, because it comes from outside the host and cannot be the root,
+	// and how many each holds.
+	anyAllowed map[string]int
 	// interfaces are the methods of each interface that a module can reach.
 	interfaces map[string]int
 	// assertions are the type assertions that the methods of a module make, by method.
@@ -91,6 +92,10 @@ func TestModulesAreClosedCatchesEachWayRound(t *testing.T) {
 			"type connectionLooks struct{ all any }",
 			"connectionLooks has an interface without a name or without a method, which could hold the root: name what it is used for, or list the type in anyAllowed",
 		},
+		"a second field of any type, where one is allowed": {
+			"type lastKnownEntry struct{ value, all any }",
+			"lastKnownEntry holds 2 values of any type, its entry in anyAllowed says 1",
+		},
 		"an assertion of what is behind an interface": {
 			"func (b *connectionBook) tried() { _ = b.history().(*GraphIngest).ctrl }",
 			"connectionBook.tried makes 1 type assertions, its entry says 0. Add the method that it needs to the interface",
@@ -151,10 +156,10 @@ func TestModulesAreClosedCatchesAnEntryForNothing(t *testing.T) {
 	rules := resourceModules()
 	rules.holders, rules.takers = append(rules.holders, "gone"), append(rules.takers, "gone")
 	rules.interfaces["connectionHistory"]++
-	rules.anyAllowed = append(rules.anyAllowed, "gone")
+	rules.anyAllowed["gone"] = 1
 	faults := rules.faults(readPackage(t, filepath.Join("..", "..", rules.dir)))
 	want := []string{
-		"gone holds no value of any type any more: take it off anyAllowed",
+		"gone holds 0 values of any type, its entry in anyAllowed says 1. Count only what comes from outside the host",
 		"interface connectionHistory, which a module can reach, has 2 methods, its entry says 3. List it if it has only what the module uses",
 		"gone no longer holds the root: take it off the list",
 		"gone no longer takes or answers the root: take it off the list",
@@ -214,18 +219,21 @@ func (rules moduleRules) interfaceFaults(pkg sourcePackage) []string {
 			if is {
 				methods[name] = pkg.methodsOf(name, map[string]bool{})
 			}
-			anyValue := slices.Contains(typeNames(declared), "any") && !slices.Contains(rules.anyAllowed, name)
-			if is && methods[name] == 0 || !is && anyValue {
+			_, allowed := rules.anyAllowed[name]
+			if is && methods[name] == 0 || !is && !allowed && anyValues(declared) > 0 {
 				faults = append(faults, name+" has an interface without a name or without a method, which could hold the root: name what it is used for, "+
 					"or list the type in anyAllowed if the value comes from outside the host")
 			}
 		}
 	}
-	for _, name := range rules.anyAllowed {
-		if !slices.ContainsFunc(pkg.types[name], func(declared ast.Expr) bool { return slices.Contains(typeNames(declared), "any") }) {
-			faults = append(faults, name+" holds no value of any type any more: take it off anyAllowed")
+	held := map[string]int{}
+	for name := range rules.anyAllowed {
+		for _, declared := range pkg.types[name] {
+			held[name] = max(held[name], anyValues(declared))
 		}
 	}
+	faults = append(faults, changedCounts(
+		"%s holds %d values of any type, its entry in anyAllowed says %d. Count only what comes from outside the host", held, rules.anyAllowed)...)
 	return append(faults, changedCounts(
 		"interface %s, which a module can reach, has %d methods, its entry says %d. List it if it has only what the module uses", methods, rules.interfaces)...)
 }
@@ -550,14 +558,27 @@ func nameOf(fn *ast.FuncDecl) string {
 	return strings.TrimPrefix(receiverOf(fn)+"."+fn.Name.Name, ".")
 }
 
+// anyValues is how many values of any type a type holds.
+func anyValues(expr ast.Expr) int {
+	count := 0
+	for _, name := range typeNames(expr) {
+		if name == "any" {
+			count++
+		}
+	}
+	return count
+}
+
 // typeNames are the names of this package in a type expression, without those of fields, methods and parameters. An interface without a name
-// is "any" as well.
+// is "any" as well. A field with two names counts twice.
 func typeNames(expr ast.Node) []string {
 	var names []string
 	ast.Inspect(expr, func(node ast.Node) bool {
 		switch node := node.(type) {
 		case *ast.Field:
-			names = append(names, typeNames(node.Type)...)
+			for range max(1, len(node.Names)) {
+				names = append(names, typeNames(node.Type)...)
+			}
 			return false
 		case *ast.SelectorExpr:
 			return false

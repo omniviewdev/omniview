@@ -138,7 +138,7 @@ func TestTheHostStartsNothingThatItMayNotStartAnyMore(t *testing.T) {
 		}, ""},
 		"the app quits in the pause": {func(m *mortal) {
 			m.inThePause()
-			m.ctrl.background.close()
+			m.ctrl.backgroundWork.close()
 		}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {

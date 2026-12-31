@@ -120,7 +120,7 @@ type CredentialStops interface {
 
 // credentialStops is the hook's notice of stopped connections. It is nil for a hook that does not take it.
 func (l *connectionLife) credentialStops() CredentialStops {
-	sources, _ := l.hooks.installed()
+	sources, _ := l.nativeHooks.installed()
 	stops, _ := sources.(CredentialStops)
 	return stops
 }
@@ -245,9 +245,9 @@ func (r CredentialRefusalError) Error() string {
 // SetCredentialSources installs the manager's CredentialSources. Registration occurs before plugin loading. The field is
 // kept with the connection change hook (nativeHooks).
 func (l *connectionLife) SetCredentialSources(sources CredentialSources) {
-	l.hooks.mu.Lock()
-	defer l.hooks.mu.Unlock()
-	l.hooks.credentials = sources
+	l.nativeHooks.mu.Lock()
+	defer l.nativeHooks.mu.Unlock()
+	l.nativeHooks.credentials = sources
 }
 
 // attachCredentialSources is the step of a start between its checks and the call to the provider. It does nothing for a
@@ -345,44 +345,44 @@ func (b *connectionBook) connectionListed(pluginID, connectionID string) bool {
 //
 // It is the stop of StopConnection (the same fence, the same call to the provider, the same events) under the registration
 // of the start, which holds the connection against every other start and stop of it and every profile transaction of the
-// plugin, and with no lock of the controller held across the calls to the plugin. The stop moves the lifecycle epoch of the
+// plugin, and with no lock of the host held but that registration across the calls to the plugin. The stop moves the lifecycle epoch of the
 // connection before the plugin is asked, so the epoch the start goes on under is returned, with the stop's own error when
 // it failed. A stop that fails fails the start and nothing is attached or revoked: the plugin may still run the generation
 // on the set it holds, which is the set the host serves, and the next start stops it again before it attaches anything. A start
 // whose generation was replaced meanwhile (its plugin was reloaded) stops nothing and fails as RESET_REQUIRED: the stop would
 // retire the routes of the generation that replaced its own, and fence its connection.
-func (c *controller) stopRunningGeneration(
+func (l *connectionLife) stopRunningGeneration(
 	ctx context.Context, generation *pluginState, provider resourcev2.ConnectionLifecycle,
 	pluginID, connectionID string, epoch uint64,
 ) (uint64, error) {
-	if !c.generationMayRun(ctx, provider, pluginID, connectionID) {
+	if !l.generationMayRun(ctx, provider, pluginID, connectionID) {
 		return epoch, nil
 	}
-	if err := c.checkBorrowableStart(ctx, pluginID, connectionID, generation, epoch); err != nil {
+	if err := l.generations.checkBorrowableStart(ctx, pluginID, connectionID, generation, epoch); err != nil {
 		return epoch, err
 	}
-	c.retireConnectionCalls(pluginID, connectionID)
-	stopErr := c.stopFromStart(ctx, generation, provider, pluginID, connectionID)
-	c.pluginsMu.RLock()
+	l.catalogs.retireConnectionCalls(pluginID, connectionID)
+	stopErr := l.stopFromStart(ctx, generation, provider, pluginID, connectionID)
+	l.generations.pluginsMu.RLock()
 	moved := generation.connectionLifecycleEpoch[connectionID]
-	c.pluginsMu.RUnlock()
+	l.generations.pluginsMu.RUnlock()
 	if stopErr == nil {
-		stopErr = c.checkBorrowableStart(ctx, pluginID, connectionID, generation, moved)
+		stopErr = l.generations.checkBorrowableStart(ctx, pluginID, connectionID, generation, moved)
 	}
 	return moved, stopErr
 }
 
 // stopFromStart is the stop of a connection that runs inside its own start: the part of StopConnection after the call is
 // registered and the profile lock is let go. It fences only the generation the start was admitted under.
-func (c *controller) stopFromStart(
+func (l *connectionLife) stopFromStart(
 	ctx context.Context, generation *pluginState, provider resourcev2.ConnectionLifecycle, pluginID, connectionID string,
 ) error {
-	releaseObservation, err := c.fenceStoppedRoute(generation, pluginID, connectionID, nil)
+	releaseObservation, err := l.catalogs.fenceStoppedRoute(generation, pluginID, connectionID, nil)
 	if err != nil {
 		return err
 	}
 	defer releaseObservation()
-	_, err = c.stopNative(ctx, provider, pluginID, connectionID)
+	_, err = l.stopNative(ctx, provider, pluginID, connectionID)
 	return err
 }
 
@@ -489,7 +489,7 @@ func credentialAttachmentsAgainst(attached map[string]types.Connection, listed [
 // runs on them, are not retired. A connection the plugin changed or dropped is retired though the list did not say so. The
 // sources of a connection the host has attached none for are revoked as they were, which revokes nothing.
 func (l *connectionLife) credentialRetirements(pluginID string, before, loaded []types.Connection, retire []string) []string {
-	if sources, _ := l.hooks.installed(); sources == nil {
+	if sources, _ := l.nativeHooks.installed(); sources == nil {
 		return retire
 	}
 	attached := l.attachedCredentialConfigs(pluginID)
@@ -520,7 +520,7 @@ func (l *connectionLife) credentialRetirements(pluginID string, before, loaded [
 // sources for and that a watch refresh found the plugin changed or dropped. The plugin retires the sources of a connection
 // whose configuration it changes itself, and nothing else tells the host.
 func (l *connectionLife) staleCredentialAttachments(pluginID string, listed []types.Connection) []string {
-	if sources, _ := l.hooks.installed(); sources == nil {
+	if sources, _ := l.nativeHooks.installed(); sources == nil {
 		return nil
 	}
 	attached := l.attachedCredentialConfigs(pluginID)
@@ -567,7 +567,7 @@ func (l *connectionLife) revokeCredentialSources(pluginID string, connections []
 // that could not retire them must find the records again at the next one). It says whether the hook was told. Caller holds
 // the plugin's profile lock.
 func (l *connectionLife) revokeSources(pluginID string, connections []string) bool {
-	sources, _ := l.hooks.installed()
+	sources, _ := l.nativeHooks.installed()
 	if sources == nil || len(connections) == 0 {
 		return false
 	}
@@ -586,7 +586,7 @@ func bindsCredentials(sources CredentialSources, pluginID, connectionID string) 
 // call is made with a context that does not end with the caller's, because the removal was made whatever the caller does. It
 // is nil for a hook that is not a CredentialBinder.
 func (l *connectionLife) forgettingCredentialBindings(ctx context.Context, pluginID, connectionID string) func() {
-	sources, _ := l.hooks.installed()
+	sources, _ := l.nativeHooks.installed()
 	binder, ok := sources.(CredentialBinder)
 	if !ok {
 		return nil
@@ -598,8 +598,8 @@ func (l *connectionLife) forgettingCredentialBindings(ctx context.Context, plugi
 // ChangeConnectionCredentials runs change, which alters what the connection is bound to, under the registration of the
 // connection: after every start, stop and profile transaction of its plugin that was in flight, and before any that waits
 // behind it, so that a start sees the bindings of its connection as they were when it began and as they are when it ends, and a
-// change is never made inside one. Nothing of the controller is locked while change runs, and change makes no call to the
-// plugin, to the controller or to the host's credential records, and waits for nothing: whatever the change needs of those is
+// change is never made inside one. No lock of the host is held while change runs, and change makes no call to the
+// plugin, to connectionLife or to the host's credential records, and waits for nothing: whatever the change needs of those is
 // done before the registration is asked for, because every start and stop of the connection, and every profile transaction of
 // its plugin, waits for it. It says whether the host takes the connection to be running when change is done, by its own
 // account (a start that was answered connected, which nothing has retired since) and not the plugin's. It is native
@@ -662,7 +662,7 @@ func (l *connectionLife) RestartRunningConnection(ctx context.Context, pluginID,
 // and no registration is held across it, so that a store that is slow stalls this start and nothing else. What it answers is kept for the attach step, which refuses
 // the start with it: the failure is then kept and announced as every refused attach's is.
 func (l *connectionLife) loadCredentialBindings(ctx context.Context, pluginID, connectionID string) error {
-	sources, _ := l.hooks.installed()
+	sources, _ := l.nativeHooks.installed()
 	binder, ok := sources.(CredentialBinder)
 	if !ok {
 		return nil

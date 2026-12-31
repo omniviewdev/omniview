@@ -585,9 +585,9 @@ func TestAConnectionThatAListingDroppedIsNotConnected(t *testing.T) {
 		rig.start(t, "p1", checkRigConnection)
 		generation := rig.ctrl.plugins["p1"]
 
-		rig.ctrl.profiles.plugin("p1").Lock()
+		rig.ctrl.profileLocks.plugin("p1").Lock()
 		err := rig.ctrl.publishListedConnections(testInvocationContext(), "p1", generation, nil, nil)
-		rig.ctrl.profiles.plugin("p1").Unlock()
+		rig.ctrl.profileLocks.plugin("p1").Unlock()
 		require.NoError(t, err)
 		rig.judge()
 

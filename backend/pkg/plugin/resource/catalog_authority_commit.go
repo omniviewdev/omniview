@@ -114,7 +114,7 @@ func (c *controller) commitRouteAuthorities(ctx context.Context, resolver *Autho
 	if bindings == nil {
 		return c.confirmUnchangedRouteAuthorities(ctx, route, base, commit)
 	}
-	if commit.background && c.calls.busy(route.key.plugin) {
+	if commit.background && c.connectionCalls.busy(route.key.plugin) {
 		c.retireUncommittedActionProof(ctx, route, base, commit)
 		return nil, empty, errAuthorityCatalogConflict
 	}
@@ -144,7 +144,7 @@ func (c *controller) commitRouteAuthorities(ctx context.Context, resolver *Autho
 			return err
 		}
 		fenced = true
-		if commit.background && c.calls.busy(route.key.plugin) {
+		if commit.background && c.connectionCalls.busy(route.key.plugin) {
 			return errAuthorityCatalogConflict
 		}
 		if _, err := c.catalogCommitState(ctx, route.key.plugin, commit, true); err != nil {

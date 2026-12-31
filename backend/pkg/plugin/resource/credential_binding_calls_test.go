@@ -41,10 +41,10 @@ type binderHook struct {
 func newBinderHook(h *bindingHarness) *binderHook {
 	binder := &binderHook{bindingHook: h.binds, binds: make(map[string]bool)}
 	binder.probe = func() bool {
-		if !h.ctrl.profiles.plugin("p1").TryLock() {
+		if !h.ctrl.profileLocks.plugin("p1").TryLock() {
 			return false
 		}
-		h.ctrl.profiles.plugin("p1").Unlock()
+		h.ctrl.profileLocks.plugin("p1").Unlock()
 		return true
 	}
 	h.ctrl.SetCredentialSources(binder)
@@ -328,7 +328,7 @@ func TestAStartLoadsTheHostsBindingsOfItsConnectionBeforeItIsRegisteredAndNothin
 	started := scope.goCall(func() error { return h.startErr("c1") })
 	awaitSignal(t, hold.entered, "the start to ask for the bindings of its connection")
 
-	require.False(t, h.ctrl.calls.registered(connectionCallKey{plugin: failurePlugin, connection: "c1"}),
+	require.False(t, h.ctrl.connectionCalls.registered(connectionCallKey{plugin: failurePlugin, connection: "c1"}),
 		"the start is not registered while the host's records are called")
 	require.True(t, binder.probe(), "and the profile lock is not held either")
 	require.NoError(t, awaitDone(t, scope.goCall(func() error { return h.startErr("c2") }), "a start of another connection"))
@@ -363,7 +363,7 @@ func (r *recordedLoad) LoadCredentialBindings(_ context.Context, _, connection s
 
 // recordLoads puts a recordedLoad in front of the fake hook that the controller has.
 func recordLoads(ctrl *controller) {
-	installed, _ := ctrl.hooks.installed()
+	installed, _ := ctrl.nativeHooks.installed()
 	fake, ok := installed.(*fakeCredentialSources)
 	if !ok {
 		panic("the controller's hook is the test's fake")

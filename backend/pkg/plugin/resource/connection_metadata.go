@@ -166,7 +166,7 @@ func (l *connectionLife) admitMetadata(pluginID string, state *pluginState, even
 	// What the host last knew of the plugin's connections is read from disk once, here, and what the snapshot would add to it is
 	// prepared (encoded, redacted, sized): none of that is done under a lock. The report of what was left out of the copy is
 	// deferred before the unlock, so it runs after it.
-	known := l.lastKnown.warm(pluginID)
+	known := l.lastKnownMetadata.warm(pluginID)
 	var prepared lastKnownPrepared
 	if !event.Removed {
 		// A snapshot that is not newer than the mirror's is refused below, whatever it holds: it is not worth preparing.
@@ -174,11 +174,11 @@ func (l *connectionLife) admitMetadata(pluginID string, state *pluginState, even
 		mirrored, inMirror := state.metadata[snapshot.ConnectionID]
 		l.generations.pluginsMu.RUnlock()
 		if latest, _ := strconv.ParseUint(mirrored.Revision, 10, 64); !inMirror || revision > latest {
-			prepared = l.lastKnown.prepare(snapshot)
+			prepared = l.lastKnownMetadata.prepare(snapshot)
 		}
 	}
 	var dropped lastKnownDrops
-	defer func() { l.lastKnown.report(pluginID, dropped) }()
+	defer func() { l.lastKnownMetadata.report(pluginID, dropped) }()
 	l.generations.pluginsMu.Lock()
 	defer l.generations.pluginsMu.Unlock()
 	if !l.metadataAdmittedLocked(pluginID, state, epoch) {
@@ -230,7 +230,7 @@ func (l *connectionLife) admitMetadata(pluginID string, state *pluginState, even
 	l.emitMetadata(published)
 	if !event.Removed {
 		// A plugin publishes facts of a connection when its catalog changes too.
-		go l.recheckCatalog(state.ctx, pluginID, snapshot.ConnectionID)
+		go l.catalogs.recheckCatalog(state.ctx, pluginID, snapshot.ConnectionID)
 	}
 	if stream {
 		return HostConnectionMetadata{}, nil
