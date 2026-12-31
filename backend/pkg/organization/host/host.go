@@ -79,7 +79,7 @@ func Stage(source, staging string) (bool, error) {
 // question, and without one nothing of a connection can be read.
 func Environments(service func() *organization.Service) func(connection access.ConnectionRef) *access.ConnectionEnvironment {
 	return func(connection access.ConnectionRef) *access.ConnectionEnvironment {
-		said := organization.KeptWord{Word: organization.UnknownWord, Production: nil, Doubt: "", Unread: true}
+		said := organization.KeptWord{Word: organization.UnknownWord, Whole: "", Production: nil, Doubt: "", Unread: true}
 		if from := service(); from != nil {
 			said = from.Environment(connection.Plugin, connection.Connection)
 		}
@@ -90,7 +90,7 @@ func Environments(service func() *organization.Service) func(connection access.C
 		if said.Unread {
 			doubt = access.DoubtUnread
 		}
-		return &access.ConnectionEnvironment{Word: said.Word, Production: said.Production, Doubt: doubt}
+		return &access.ConnectionEnvironment{Word: said.Word, Whole: said.Whole, Production: said.Production, Doubt: doubt}
 	}
 }
 
@@ -121,6 +121,7 @@ func Follow(resources listedConnections, shown shownConnections, service *organi
 			said[i] = organization.Listed{
 				Connection: one.ID, Name: one.Name, Former: one.Former, Target: one.Target, Keys: one.Keys,
 				Override: one.Override, Secrets: one.Secrets, Version: one.Version,
+				Facts: organization.Facts{Provider: one.Facts.Provider, Account: one.Facts.Account, Region: one.Facts.Region, Kind: one.Facts.Kind},
 			}
 		}
 		service.Listed(pluginID, said)

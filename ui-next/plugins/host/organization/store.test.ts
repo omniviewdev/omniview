@@ -17,6 +17,10 @@ const page = (epoch: number, pages: number, rows: readonly SaidRow[], first = tr
         favourites: { rows: [] },
         folders: [],
         loose: { rows: rows.map((_, at) => at) },
+        headings: [
+          { id: 'region:eu', by: 'region' as const, name: 'eu', rows: rows.map((_, at) => at) },
+        ],
+        offers: ['environment' as const],
         by: 'none',
         recents: { rows: [] },
         apps: [{ plugin: 'acme', name: 'Acme', rows: rows.map((_, at) => at), last: rows[0]?.key }],

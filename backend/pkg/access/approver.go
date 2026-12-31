@@ -1,6 +1,7 @@
 package access
 
 import (
+	"cmp"
 	"context"
 	"time"
 
@@ -71,6 +72,8 @@ type ConnectionTile struct {
 // as it shows a question, as it does the [ConnectionTile], and no caller says it. None: nobody said a word of the connection.
 type ConnectionEnvironment struct {
 	Word string `json:"word"`
+	// Whole is all of the word, where Word is cut.
+	Whole string `json:"whole,omitempty"`
 	// Production says whether the word counts as production, and is absent where nobody said so.
 	Production *bool `json:"production,omitempty"`
 	// Doubt says why the word may not hold now: "replaced", "unconfirmed" or "unread".
@@ -80,17 +83,19 @@ type ConnectionEnvironment struct {
 // Said is the environment in words, for the system's own dialog, and empty where the word is certainly harmless: the rule and the words of
 // every window (ui-next/shell/doubt.ts).
 func (e *ConnectionEnvironment) Said() string {
-	switch {
-	case e == nil || e.Doubt == "" && e.Production != nil && !*e.Production:
+	if e == nil || e.Doubt == "" && e.Production != nil && !*e.Production {
 		return ""
+	}
+	word := cmp.Or(e.Whole, e.Word)
+	switch {
 	case e.Doubt == "":
-		return e.Word
+		return word
 	case e.Word == NotKnownHere:
 		return e.Word
 	case e.Doubt == DoubtUnread:
-		return e.Word + "? Cannot be read now"
+		return word + "? Cannot be read now"
 	}
-	return e.Word + "? May be another system now"
+	return word + "? May be another system now"
 }
 
 const (

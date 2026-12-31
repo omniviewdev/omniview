@@ -119,6 +119,13 @@ export enum By {
     ByApp = "app",
 
     /**
+     * ByEnvironment is by what the person said, and the two others by what a plugin says of where its connections are.
+     */
+    ByEnvironment = "environment",
+    ByAccount = "account",
+    ByRegion = "region",
+
+    /**
      * ByNone: one list without headings.
      */
     ByNone = "none",
@@ -706,10 +713,65 @@ export class FolderCard {
 }
 
 /**
+ * Heading is one that the connections are sorted under by what is said of them.
+ */
+export class Heading {
+    "rows": number[];
+    "waiting"?: number;
+    "unlisted"?: number;
+
+    /**
+     * Closed says that the heading of it is closed.
+     */
+    "closed"?: boolean;
+    "id": string;
+    "by": By;
+
+    /**
+     * Name is empty for one that has Rest, and Text is what is said beside it.
+     */
+    "name"?: string;
+    "text"?: string;
+    "rest"?: Rest;
+
+    /** Creates a new Heading instance. */
+    constructor($$source: Partial<Heading> = {}) {
+        if (!("rows" in $$source)) {
+            this["rows"] = [];
+        }
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("by" in $$source)) {
+            this["by"] = By.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Heading instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Heading {
+        const $$createField0_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("rows" in $$parsedSource) {
+            $$parsedSource["rows"] = $$createField0_0($$parsedSource["rows"]);
+        }
+        return new Heading($$parsedSource as Partial<Heading>);
+    }
+}
+
+/**
  * KeptWord is the word of a connection for its environment, by the plugin that keeps the card. No word: the plugin has none for it.
  */
 export class KeptWord {
     "word"?: string;
+
+    /**
+     * Whole is all of the word, where Word is cut: what it is compared and found by.
+     */
+    "whole"?: string;
 
     /**
      * Production says whether the word counts as production. Nothing says it of a word of the plugin's own.
@@ -856,6 +918,36 @@ export enum Place {
 };
 
 /**
+ * Rest is what a heading holds of which nothing of its own can be said.
+ */
+export enum Rest {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * RestOthers: the only connection of its account each.
+     */
+    RestOthers = "others",
+
+    /**
+     * RestUnset: the person said nothing.
+     */
+    RestUnset = "unset",
+
+    /**
+     * RestUnknown: its plugin says it of others, and not of this one, or it cannot be read.
+     */
+    RestUnknown = "unknown",
+
+    /**
+     * RestNone: its plugin says it of none.
+     */
+    RestNone = "none",
+};
+
+/**
  * Result is the answer to a change.
  */
 export class Result {
@@ -934,6 +1026,11 @@ export class Row {
     "word"?: string;
 
     /**
+     * Whole is all of the word, where Word is cut: what it is compared and found by.
+     */
+    "whole"?: string;
+
+    /**
      * Production says whether the word counts as production, and is absent where nobody said so.
      */
     "production"?: boolean | null;
@@ -959,6 +1056,18 @@ export class Row {
      */
     "opened"?: string;
 
+    /**
+     * Tags are the words that the person gave it.
+     */
+    "tags"?: string[];
+
+    /**
+     * Provider, Account and Region are where it is, as its plugin says.
+     */
+    "provider"?: string;
+    "account"?: string;
+    "region"?: string;
+
     /** Creates a new Row instance. */
     constructor($$source: Partial<Row> = {}) {
         if (!("plugin" in $$source)) {
@@ -981,7 +1090,11 @@ export class Row {
      * Creates a new Row instance from a string or object.
      */
     static createFrom($$source: any = {}): Row {
+        const $$createField12_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("tags" in $$parsedSource) {
+            $$parsedSource["tags"] = $$createField12_0($$parsedSource["tags"]);
+        }
         return new Row($$parsedSource as Partial<Row>);
     }
 }

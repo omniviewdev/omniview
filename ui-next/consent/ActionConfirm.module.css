@@ -226,9 +226,10 @@
     overflow-wrap: anywhere;
   }
 
-  /* On one line with others the name is cut, and its tip has it whole. */
-  .beside {
-    flex-wrap: nowrap;
+  /* In a list the name is cut, down to some letters, and its tip has it whole. The word of the environment is never cut: one that has no room beside them takes the next line. */
+  .beside > bdi {
+    flex: 1 1 8ch;
+    max-inline-size: max-content;
   }
 
   /* The plugin and the connection of an operation, on one line: each is cut, and neither goes. */

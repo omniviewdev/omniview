@@ -122,6 +122,9 @@ func TestTheSystemsDialogSaysEveryEnvironmentThatMayBeProduction(t *testing.T) {
 		require.Equal(t, want, systemWords(&access.Confirmation{ConnectionEnvironment: said}))
 	}
 	require.Empty(t, systemWords(&access.Confirmation{ConnectionEnvironment: environment("Staging", &no, "")}))
+	cut := environment("cluster…", nil, "unread")
+	cut.Whole = "cluster-production"
+	require.Equal(t, "cluster-production? Cannot be read now", systemWords(&access.Confirmation{ConnectionEnvironment: cut}))
 	require.Equal(t, "Production\norders: Production\nUnsaved changes in: web\nAlso ends: 1 terminal", systemWords(&access.Confirmation{
 		ConnectionEnvironment: environment("Production", &yes, ""),
 		Operations: []access.EndedOperation{

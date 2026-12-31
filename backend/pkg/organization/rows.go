@@ -129,14 +129,15 @@ func (l *laid) keepUnreadable(was *laid) {
 // says is what a plugin that keeps the cards of its connections says of the environment of one.
 func (k *known) says(key AddressKey, address Address) *KeptWord {
 	of, read := k.laid[key.Plugin]
-	out := &KeptWord{Word: "", Production: nil, Doubt: "", Unread: !read || of.stale || slices.Contains(of.Unreadable, key.Connection)}
+	out := &KeptWord{Word: "", Whole: "", Production: nil, Doubt: "", Unread: !read || of.stale || slices.Contains(of.Unreadable, key.Connection)}
 	environment := of.Marks[key.Connection].Environment
 	if !environment.Set {
 		return out
 	}
+	out.Word = UnknownWord
 	if at := slices.IndexFunc(of.Words, func(one Word) bool { return one.ID == environment.Value }); at >= 0 {
 		word := of.Words[at].shown()
-		out.Word, out.Production = word.label, word.production
+		out.Word, out.Whole, out.Production = word.label, word.whole, word.production
 	}
 	out.Doubt = address.doubtOfWord()
 	return out
@@ -144,7 +145,8 @@ func (k *known) says(key AddressKey, address Address) *KeptWord {
 
 // shown is a word as it is told. One of a plugin's own is one that nobody classified.
 func (w *Word) shown() shownWord {
-	out := shownWord{label: shortWord(w.Label), production: nil}
+	short, whole := shortWord(w.Label)
+	out := shownWord{label: short, whole: whole, production: nil}
 	if _, usual := standardWord(w.ID); usual {
 		out.production = new(w.Production)
 	}

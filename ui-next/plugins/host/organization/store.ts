@@ -11,6 +11,8 @@ function joined(pages: ReadonlyMap<number, SaidPage>): SaidHome | undefined {
     first?.favourites === undefined ||
     first.recents === undefined ||
     first.loose === undefined ||
+    first.headings === undefined ||
+    first.offers === undefined ||
     first.by === undefined
   ) {
     return undefined;
@@ -27,6 +29,8 @@ function joined(pages: ReadonlyMap<number, SaidPage>): SaidHome | undefined {
     favourites: first.favourites,
     folders: first.folders ?? [],
     loose: first.loose,
+    headings: first.headings,
+    offers: first.offers,
     by: first.by,
     look: first.look,
     recents: first.recents,

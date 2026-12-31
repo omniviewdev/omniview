@@ -227,6 +227,11 @@ describe('rank, with aliases', () => {
     expect(hits.map((hit) => hit.score)).toEqual([600, 528, 528, 456, 456]);
   });
 
+  it('takes a title that is typed whole for exact, also with an accent, where the aliases of a plugin yield', () => {
+    const list = [candidate('a', 'Zürich', { aliases: 'zurich', aliasesYield: true })];
+    expect(rank([{ owner: 'p', candidates: list }], wordsOf('Zürich'), 5).hits[0]?.score).toBe(600);
+  });
+
   it('breaks a tie between an exact alias and an exact title as it breaks any tie: the order, then the shorter title, then the title and the key by code unit', () => {
     const list = [
       candidate('long', 'Namesets', { aliases: 'ns', order: 3 }),

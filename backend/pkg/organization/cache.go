@@ -42,6 +42,7 @@ type cachedCalled struct {
 	ID   string    `json:"id"`
 	Name string    `json:"name"`
 	At   time.Time `json:"at,omitzero"`
+	Facts
 }
 
 type cachedOpened struct {
@@ -75,14 +76,14 @@ func (f files) readCache() (*known, error) {
 	for _, one := range held.Opened[:min(len(held.Opened), maxOpened)] {
 		k.opened = append(k.opened, opened{key: AddressKey{Plugin: one.Plugin, Connection: one.Connection}, at: one.At})
 	}
-	k.look = look{by: held.By, folds: held.Folds[:min(len(held.Folds), maxFolds)], worked: worked{by: held.WorkedBy, folds: held.Worked}}
+	k.look = look{by: held.By, folds: held.Folds[:min(len(held.Folds), maxSaidFolds)], worked: worked{by: held.WorkedBy, folds: held.Worked}}
 	return k, nil
 }
 
 func calledOf(held []cachedCalled) []called {
 	out := make([]called, len(held))
 	for i, one := range held {
-		out[i] = called{id: one.ID, name: one.Name, at: one.At}
+		out[i] = called{id: one.ID, name: one.Name, at: one.At, facts: one.sound()}
 	}
 	return out
 }
@@ -90,7 +91,7 @@ func calledOf(held []cachedCalled) []called {
 func cachedOf(all []called) []cachedCalled {
 	out := make([]cachedCalled, min(len(all), cachedConnections))
 	for i := range out {
-		out[i] = cachedCalled{ID: all[i].id, Name: all[i].name, At: all[i].at}
+		out[i] = cachedCalled{ID: all[i].id, Name: all[i].name, At: all[i].at, Facts: all[i].facts}
 	}
 	return out
 }

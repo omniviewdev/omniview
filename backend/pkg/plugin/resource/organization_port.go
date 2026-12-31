@@ -28,6 +28,19 @@ type Listed struct {
 	Override, Secrets systemdigest.Digest
 	// Version is that of the plugin that lists it.
 	Version string
+	// Facts are the labels that say where it is, as the plugin wrote them. No other label is told: those hold addresses and users.
+	Facts Facts
+}
+
+// Facts are what a plugin says of where a connection is, empty where it says nothing.
+type Facts struct{ Provider, Account, Region, Kind string }
+
+func placeFactsOf(connection *types.Connection) Facts {
+	label := func(key string) string {
+		text, _ := connection.Labels[key].(string)
+		return text
+	}
+	return Facts{Provider: label("cloud.provider"), Account: label("cloud.account.id"), Region: label("cloud.region"), Kind: label("connection.kind")}
 }
 
 // evidenceObservers are told which system is behind each connection. Both are registered before plugins load. They change memory only and wait for
@@ -97,7 +110,7 @@ func listedOf(native, listed, laid []types.Connection) []Listed {
 	for i := range listed {
 		connection := &listed[i]
 		out[i] = Listed{
-			ID: connection.ID, Name: connection.Name, Former: connection.FormerIDs, Target: connection.Target, Keys: connection.Keys, Version: "", Override: systemdigest.Digest{}, Secrets: systemdigest.Digest{},
+			ID: connection.ID, Name: connection.Name, Former: connection.FormerIDs, Target: connection.Target, Keys: connection.Keys, Version: "", Override: systemdigest.Digest{}, Secrets: systemdigest.Digest{}, Facts: placeFactsOf(connection),
 		}
 		at, itself := own[connection.ID]
 		if itself {
