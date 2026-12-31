@@ -43,10 +43,11 @@ func TestTheLogOfAFailureLeavesOutItsWords(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				m := newMortal(t, "on")
-				m.connect("on")
+				ctrl, told := newTestControllerWithEmitter(t)
 				sink := &logtest.RecordingSink{}
-				logTo(m.ctrl, logging.New(logging.Config{Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelDebug)}))
+				logTo(ctrl, logging.New(logging.Config{Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelDebug)}))
+				m := newMortalOn(t, ctrl, told, "on")
+				m.connect("on")
 				tried.fail(t, m)
 
 				isLogged := false

@@ -53,6 +53,12 @@ type mortal struct {
 func newMortal(t *testing.T, listed ...string) *mortal {
 	t.Helper()
 	ctrl, told := newTestControllerWithEmitter(t)
+	return newMortalOn(t, ctrl, told, listed...)
+}
+
+// newMortalOn loads the plugin into a controller that the test has set up. What the plugin's goroutines read, such as the logger, is set before.
+func newMortalOn(t *testing.T, ctrl *controller, told *recordingEmitter, listed ...string) *mortal {
+	t.Helper()
 	m := &mortal{t: t, ctrl: ctrl, wrap: &ServiceWrapper{Ctrl: ctrl}, told: told, listed: listed}
 	m.load()
 	t.Cleanup(func() { m.ends() })
