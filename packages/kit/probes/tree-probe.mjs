@@ -36,7 +36,8 @@ const read = (page, example) =>
         gap: px('--ov-indent-gap'),
         glyph: px('--ov-glyph-size'),
         height: px('--ov-row-height'),
-        tree: { left: box.left + tree.clientLeft, width: tree.clientWidth },
+        // To the edge that is seen: the bar of a list of rows lies in the 6 px beside them.
+        tree: { left: box.left + tree.clientLeft, width: tree.offsetWidth - 2 * tree.clientLeft },
         rows: [...tree.querySelectorAll('[role="treeitem"]')].map((row) => {
           const rect = row.getBoundingClientRect();
           const part = (name) =>

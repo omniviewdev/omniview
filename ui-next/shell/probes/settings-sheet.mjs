@@ -270,8 +270,8 @@ const READ_FRAME = () => {
     content: rect(content),
     form: rect(content.querySelector('[data-settings-part="page"] > header')),
     radius: [style(nav, 'borderTopLeftRadius'), style(content, 'borderTopLeftRadius')],
-    contentWidth: content.clientWidth,
-    contentOverflowX: content.scrollWidth - content.clientWidth,
+    contentWidth: content.offsetWidth,
+    contentOverflowX: content.scrollWidth - content.offsetWidth,
     type: {
       size: style(part('title'), 'fontSize'),
       line: style(part('title'), 'lineHeight'),

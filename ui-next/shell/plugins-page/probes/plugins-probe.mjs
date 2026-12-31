@@ -167,30 +167,6 @@ const FOOT = [...TYPE.filter((prop) => prop !== 'white-space'), 'border'];
  * each element of the other role (one entry for each, null where the element has none), `all` reads every match (at most `limit`). A part that is not laid out is null.
  */
 
-/**
- * What the page's tile paints for each accent a plugin's contribution names, from the kit's own tokens (page side): the glyph is the hue (`--ov-brand-<accent>`; a tile with no accent is `--ov-fg-muted`, the mock's neutral tile) and the fill is 24% of
- * the glyph's colour over the island (`--ov-bg-island`), the mock's rule for its avatar. The colour is read as the engine writes a computed colour, from a scratch element.
- */
-function tileColours(accents) {
-  const wrap = document.createElement('div');
-  wrap.style.cssText = 'position:fixed;visibility:hidden;color:rgb(1, 2, 3)';
-  const probe = document.createElement('span');
-  wrap.append(probe);
-  document.body.append(wrap);
-  const out = {};
-  for (const accent of ['', ...accents]) {
-    const hue = accent === '' ? 'var(--ov-fg-muted)' : `var(--ov-brand-${accent})`;
-    probe.style.color = hue;
-    // A tint of what the tile stands on, whatever that is: a page, a group or a chosen row.
-    probe.style.backgroundColor = `color-mix(in srgb, ${hue} 24%, transparent)`;
-    const cs = getComputedStyle(probe);
-    out[accent] = { glyph: cs.color, fill: cs.backgroundColor };
-  }
-
-  wrap.remove();
-  return out;
-}
-
 // ---------------------------------------------------------------------------------------------------------------------------
 // The scenes, driven the way a person drives them (a click on a row, the More menu, the Reload button). Each scene is read in a fresh page.
 const ROW = (id) => `[data-pl-part="row"][data-pl-id="${id}"]`;
@@ -282,7 +258,7 @@ const report = { tokens: {}, a11y: {}, keyboard: {}, perf: {}, notes: [], second
 // ---------------------------------------------------------------------------------------------------------------------------
 // tokens: the page writes no colour of its own. In void every colour a part of the page paints (its text and glyphs, its fills, its edges, its rings, every element under the page and under the confirm) is the value of some token of the kit
 // where the part stands (a ground gives its names values of its own); in a light theme it must paint what that token is THERE. A part whose void colour is the value of two tokens (the island and the dialog are one grey in void) may paint
-// either of them in the light theme. The one composite is the tile's fill (24% of its hue, over whatever it stands on), compared with the same rule read from the tokens in each theme (`tileColours`). The theme is flipped with the root attribute, as the kit's
+// either of them in the light theme. The one composite is the tile's fill (24% of its hue, over whatever it stands on), compared with the same rule read from the tokens in each theme (`tileFill`). The theme is flipped with the root attribute, as the kit's
 // own probes do: nothing re-renders, so a colour that follows the theme follows it by the cascade alone.
 // Every name the kit's two stylesheets give a value: a ground (`data-ov-area`) and what is chosen have fills and inks that are no role of the table. A name that is no colour is left out where it is read.
 const COLOUR_TOKENS = [
@@ -346,6 +322,17 @@ function colours(tokenNames) {
     const tile = el.matches(
       '[data-pl-part="row-tile"] > [data-ov-face], [data-pl-part="head-tile"] > * > [data-ov-face]',
     );
+    // The rule of a tile's fill, with the hue as it is where the tile stands: a chosen row gives every hue its own ink.
+    const tileFill = (face) => {
+      const tone = face.parentElement.getAttribute('data-ov-tone');
+      const hue = tone === 'neutral' ? 'var(--ov-fg-muted)' : `var(--ov-brand-${tone})`;
+      const probe = document.createElement('span');
+      probe.style.backgroundColor = `color-mix(in srgb, ${hue} 24%, transparent)`;
+      face.parentElement.append(probe);
+      const fill = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return fill;
+    };
     // A transparent edge (the ghost buttons' 1 px) paints nothing and is no colour.
     const add = (prop, value) => {
       if (value !== 'rgba(0, 0, 0, 0)')
@@ -355,6 +342,7 @@ function colours(tokenNames) {
           prop,
           value,
           tile,
+          wanted: tile && prop === 'background-color' ? tileFill(el) : undefined,
           accent: tile
             ? el.parentElement.getAttribute('data-ov-tone') === 'neutral'
               ? ''
@@ -392,19 +380,12 @@ async function tokensSection(browser, engine, viewportName, viewport, origin, pe
     const opened = await scenePage(browser, origin, viewport, scene);
     const { page } = opened;
     const { paints: inVoid, at: tokensVoid } = await page.evaluate(colours, COLOUR_TOKENS);
-    const accents = [
-      ...new Set(
-        inVoid.filter((paint) => paint.tile && paint.accent !== '').map((paint) => paint.accent),
-      ),
-    ];
-    const tonesVoid = await page.evaluate(tileColours, accents);
     await page.evaluate(() => document.documentElement.setAttribute('data-ov-theme', 'light'));
     await settleFrames(page);
     // A control pins a colour of the page after the theme was flipped, as a part that paints a colour of its own does.
     if (perturb?.cssLight !== undefined) await page.addStyleTag({ content: perturb.cssLight });
     await settleFrames(page);
     const { paints: inLight, at: tokensLight } = await page.evaluate(colours, COLOUR_TOKENS);
-    const tonesLight = await page.evaluate(tileColours, accents);
     count(A);
     const resolved = (tokensVoid[0] ?? []).filter((value) => value !== null).length;
     if (resolved < 70)
@@ -434,7 +415,7 @@ async function tokensSection(browser, engine, viewportName, viewport, origin, pe
       count(A);
       if (paint.tile && paint.prop === 'background-color') {
         // The tile's fill: the mock's rule over the tokens, in each theme.
-        const [wantVoid, wantLight] = [tonesVoid[paint.accent].fill, tonesLight[paint.accent].fill];
+        const [wantVoid, wantLight] = [paint.wanted, inLight[index].wanted];
         if (paint.value !== wantVoid || now !== wantLight)
           fail(
             A,

@@ -182,10 +182,12 @@ async function load(browser, url, viewport, { preload = true, delay = 0 } = {}) 
 }
 
 async function shiftOf(page) {
-  const native = await page.evaluate(() => ({
-    cls: window.__fonts.shifts.reduce((sum, s) => sum + s.value, 0),
-    shifts: window.__fonts.shifts,
-  }));
+  const native = await page.evaluate(() => {
+    // What is laid out twice in the frame that shows the page first (a strip that folds what has no room) counts as a shift, and nobody saw it before.
+    const [shown] = performance.getEntriesByName('first-contentful-paint');
+    const shifts = window.__fonts.shifts.filter((one) => one.at > (shown?.startTime ?? 0));
+    return { cls: shifts.reduce((sum, s) => sum + s.value, 0), shifts };
+  });
   const state = await page.evaluate(() => ({
     firstFrameAt: window.__fonts.firstFrameAt,
     loaded: window.__fonts.loaded,

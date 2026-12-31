@@ -68,6 +68,8 @@ const MARGIN = 4;
 const GAP = 4;
 const OPEN_LISTENERS = [
   'document:focusin:false',
+  // A menu goes with the window's focus.
+  'window:blur:false',
   'window:pointerdown:true',
   'window:resize:false',
   'window:scroll:true',

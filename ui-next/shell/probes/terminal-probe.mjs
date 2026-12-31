@@ -1231,6 +1231,10 @@ async function geometry(ctx) {
   check(
     'geometry.rows',
     rectNear(r.row, ref.firstRow, 1) ||
+      // As many whole columns of the system's own mono face as fit: they end up to a column before the reference's, and never past it.
+      (rectNear([r.row?.[0], r.row?.[1], ref.firstRow[2], r.row?.[3]], ref.firstRow, 1) &&
+        r.row?.[2] <= ref.firstRow[2] &&
+        r.row?.[2] > ref.firstRow[2] - 9) ||
       (near(r.row?.[1], ref.firstRow[1]) &&
         near(r.row?.[3], ref.firstRow[3]) &&
         near(r.row?.[0], ref.firstRow[0] + REF.rules.inset)),

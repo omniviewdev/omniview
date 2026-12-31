@@ -356,7 +356,8 @@ async function headingPart(env) {
       }
       // A scrollbar that takes room (WebKit's) is not part of the pane the divider crosses.
       const paneWidth = await page.evaluate(
-        () => document.querySelector('[data-settings-part="content"]').clientWidth,
+        // The bar of the page stands in its right inset: the pane is as wide as it is seen.
+        () => document.querySelector('[data-settings-part="content"]').offsetWidth,
       );
       // The title line is a 28 px lane (S124), the description starts 4 px under it, and the heading pads 12 px over and under: 12 + 28 + 4 + 16 + 12.
       check(
@@ -477,7 +478,7 @@ const READ_ROWS = () => {
   return {
     slots,
     titleX: rect(document.querySelector('[data-settings-part="page"] > header'))[0],
-    paneRight: r2(left + content.clientWidth),
+    paneRight: r2(left + content.offsetWidth),
     paneLeft: r2(left),
     headerBottom:
       rect(document.querySelector('[data-settings-part="page"] > header'))[1] +
@@ -840,10 +841,10 @@ async function scrollPart(env) {
       });
     const at = await read();
     check(
-      at.overflowY === 'auto' && at.overflowX === 'hidden',
+      at.overflowY === 'scroll' && at.overflowX === 'hidden',
       where,
       'page.scroll.pane',
-      `the page's pane has overflow ${at.overflowX} / ${at.overflowY}, wanted hidden / auto`,
+      `the page's pane has overflow ${at.overflowX} / ${at.overflowY}, wanted hidden / scroll`,
     );
     check(
       at.overscroll === 'contain',

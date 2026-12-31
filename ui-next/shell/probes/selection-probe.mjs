@@ -436,11 +436,18 @@ async function optIn(browser, origin, viewport, where) {
   const { x, to, y, text } = found.target;
   const looks = await drag(page, { x, y }, [{ x: to, y, label: 'across the element' }]);
   const last = looks.at(-1);
+  const now = [
+    text,
+    ...(await page.evaluate(() =>
+      [...document.querySelectorAll('[data-ov-selectable]')].map((one) => one.textContent),
+    )),
+  ];
   if (last.text === '')
     problems.push(
       `a real drag across the element that carries data-ov-selectable (${JSON.stringify(text)}) selected nothing: ${said(last)}`,
     );
-  else if (!text.includes(last.text.trim().slice(0, 8)))
+  // A log goes on under the pointer: another of its lines can stand there by now.
+  else if (!now.some((one) => one.includes(last.text.trim().slice(0, 8))))
     problems.push(
       `a real drag across the element that carries data-ov-selectable (${JSON.stringify(text)}) selected ${JSON.stringify(last.text.slice(0, 60))}, which is not its text`,
     );

@@ -80,7 +80,7 @@ const READ_CONTAINER = () => {
     items: items.map(rect),
     itemType: type(items[0]),
     content: rect(q('[data-settings-part="content"]')),
-    contentClient: q('[data-settings-part="content"]').clientWidth,
+    contentClient: q('[data-settings-part="content"]').offsetWidth,
     page: rect(page),
     heading: rect(q('header > :first-child', page ?? document)),
     headingType: type(q('header > :first-child > :is(h1, h2, h3)', page ?? document)),
@@ -340,8 +340,8 @@ async function barePart(env) {
           caption: box(caption),
           content: box(content),
           form: box(q('[data-settings-part="page"] > header')),
-          available: content?.clientWidth ?? 0,
-          contentOverflowX: content === null ? 0 : content.scrollWidth - content.clientWidth,
+          available: content?.offsetWidth ?? 0,
+          contentOverflowX: content === null ? 0 : content.scrollWidth - content.offsetWidth,
           scrollerY: content === null ? '' : getComputedStyle(content).overflowY,
         };
       });
@@ -413,10 +413,10 @@ async function barePart(env) {
         `form ${JSON.stringify(got.form)} does not fill the pane at the page's 24 px padding`,
       );
       check(
-        got.scrollerY === 'auto',
+        got.scrollerY === 'scroll',
         where,
         'window.bare',
-        `the page's pane has overflow-y ${got.scrollerY}, wanted auto`,
+        `the page's pane has overflow-y ${got.scrollerY}, wanted scroll`,
       );
     } finally {
       await context.close();
