@@ -34,6 +34,8 @@ var (
 	errIngestCatalogChanged = errors.New("the catalog of the connection changed")
 	// errIngestNewUnit means a member named a scope the source has not listed, so the type is listed again.
 	errIngestNewUnit = errors.New("a member names a scope that was not listed")
+	// errIngestAwaitsTurn says that another source is writing a listing of the type (see [GraphIngest.takeListingTurn]).
+	errIngestAwaitsTurn = errors.New("another listing of the type is being written")
 )
 
 // ingestAction says what a source does after it ended.
@@ -99,8 +101,8 @@ type ingestSource struct {
 	// nothing of what the history holds, and its first listing sends the facts kept as last known as they are then.
 	members map[string]ingestMember
 	units   map[string]bool
-	// unended are the units whose listing was begun in the history and not ended.
-	unended map[string]bool
+	// turn is closed when the listing that the source last found being written by another ends (see [GraphIngest.takeListingTurn]).
+	turn <-chan struct{}
 	// ended is the reason that the units were reset for when the source last ended or began again (see [ingestSource.leaveKeys]).
 	ended graphhistory.ResetReason
 	// keysExhaustive says that the session enumerated everything when the feed of keys was last given a listing, and keysSaid is what the session had said by then of how much it lists.
@@ -632,7 +634,10 @@ func (s *ingestSource) follow(interest *sourceInterest) error {
 		s.reportLeftOut()
 		s.conn.dispatch()
 		var wait <-chan time.Time
+		var turn <-chan struct{}
 		switch {
+		case errors.Is(err, errIngestAwaitsTurn):
+			turn = s.turn
 		case errors.Is(err, errIngestRelist):
 			if errors.Is(err, graphhistory.ErrInvalid) {
 				// The host holds its frames to the bounds of the history before it sends them, so a refusal for a bound breaks
@@ -663,6 +668,7 @@ func (s *ingestSource) follow(interest *sourceInterest) error {
 			s.baseline = false
 		case <-s.revisited:
 		case <-wait:
+		case <-turn:
 		case _, open := <-changed:
 			if !open {
 				return ingestReadEnd(interest)
@@ -777,10 +783,6 @@ func (l *ingestListing) begin(unit string) error {
 		if err := s.sinkError(s.conn.ingest.sink.BeginSnapshot(s.population(unit))); err != nil {
 			return err
 		}
-		if s.unended == nil {
-			s.unended = make(map[string]bool)
-		}
-		s.unended[unit] = true
 	}
 	if l.feed != nil {
 		l.feed.Begin(s.keySource(), unit)
@@ -846,10 +848,24 @@ func (l *ingestListing) end(whole bool) error {
 			if err := s.sinkError(s.conn.ingest.sink.EndSnapshot(s.population(unit), complete)); err != nil {
 				return err
 			}
-			delete(s.unended, unit)
 		}
+		delete(l.begun, unit)
 	}
 	return nil
+}
+
+// abandon ends every unit that end did not: as a listing that is not whole, which closes nothing. A listing that failed is not left open in the history past the turn it was
+// written in, for the changes of the next source to be counted as named by it.
+func (l *ingestListing) abandon() {
+	s := l.source
+	if !s.typ.recorded() {
+		return
+	}
+	for _, unit := range slices.Sorted(maps.Keys(l.begun)) {
+		if err := s.conn.ingest.sink.EndSnapshot(s.population(unit), false); err != nil && !errors.Is(err, graphhistory.ErrRelist) {
+			s.conn.ingest.log.Warnw(s.ctx, "graph history could not end a listing", "errorClass", telemetryutil.ErrorClass(err))
+		}
+	}
 }
 
 // endKeys ends a listing in the feed of keys, at the time it was made by the clock of the host. One that was not whole leaves what it did not name as the last that was seen, and the connection
@@ -1006,6 +1022,14 @@ func keyMemberOf(upsert *graphhistory.Upsert) graphextract.KeyMember {
 // enumeration was exhaustive, the type is not written scope by scope as its members name them, and no member was
 // uncertain: a row the session kept as stale is not part of what it listed.
 func (s *ingestSource) list(ctx context.Context, snapshot *sourceReadSnapshot, exhaustive bool) error {
+	if s.typ.recorded() {
+		done, busy := s.conn.ingest.takeListingTurn(s.env, s.typ.typ)
+		if done == nil {
+			s.turn = busy
+			return errIngestAwaitsTurn
+		}
+		defer done()
+	}
 	asked := s.requested()
 	if err := s.vouch(ctx, snapshot, exhaustive); err != nil {
 		return err
@@ -1023,6 +1047,8 @@ func (s *ingestSource) list(ctx context.Context, snapshot *sourceReadSnapshot, e
 	s.keyMu.Unlock()
 	s.passMarks = nil
 	listing := &ingestListing{source: s, begun: make(map[string]bool), pending: make(map[string][]graphhistory.Upsert), feed: s.keyFeed(), keyed: make(map[string][]graphextract.KeyMember)}
+	// Before the turn is given up.
+	defer listing.abandon()
 	next := make(map[string]ingestMember, len(s.members))
 	uncertain := false
 	// A type listed by every scope, or by a list of them, has its units whether or not a member names them: a unit with
@@ -1436,19 +1462,14 @@ func (s *ingestSource) sinkError(err error) error {
 
 // resetUnits tells the history, when the type is recorded, that the source stopped observing every unit it wrote, and why.
 // A reset ends coverage and no fact: the resources are still the last state that was seen. A unit that another source
-// observes is not reset (see [GraphIngest.leaveCoverage]); a listing of it that this source did not end is ended as one that
-// is not whole, which closes nothing.
+// observes is not reset (see [GraphIngest.leaveCoverage]).
 func (s *ingestSource) resetUnits(reason graphhistory.ResetReason) {
-	for _, unit := range slices.Sorted(maps.Keys(s.units)) {
-		if !s.typ.recorded() || !s.conn.ingest.leaveCoverage(s.population(unit), s, reason) || !s.unended[unit] {
-			continue
-		}
-		if err := s.conn.ingest.sink.EndSnapshot(s.population(unit), false); err != nil && !errors.Is(err, graphhistory.ErrRelist) {
-			s.conn.ingest.log.Warnw(s.ctx, "graph history could not end a listing", "errorClass", telemetryutil.ErrorClass(err))
+	if s.typ.recorded() {
+		for _, unit := range slices.Sorted(maps.Keys(s.units)) {
+			s.conn.ingest.leaveCoverage(s.population(unit), s, reason)
 		}
 	}
 	clear(s.units)
-	clear(s.unended)
 }
 
 // reset tells the history that the source stopped observing every unit it wrote. What it remembers of the members stays: a

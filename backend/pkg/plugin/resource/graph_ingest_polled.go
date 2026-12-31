@@ -88,12 +88,17 @@ func (s *ingestSource) listFrom(interest *sourceInterest) error {
 			return passErr
 		})
 		s.reportLeftOut()
+		var turn <-chan struct{}
+		if errors.Is(err, errIngestAwaitsTurn) {
+			turn, err = s.turn, nil
+		}
 		if err != nil || done {
 			return err
 		}
 		select {
 		case <-s.ctx.Done():
 			return s.ctx.Err()
+		case <-turn:
 		case _, open := <-changed:
 			if !open {
 				return ingestReadEnd(interest)
