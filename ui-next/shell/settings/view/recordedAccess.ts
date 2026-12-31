@@ -41,6 +41,20 @@ export const hostAccess: AccessSource = async (plugin, connection, signal) =>
 /** Why a recorded connection records nothing: its own access lets the host read no kind of it (`noAccess`), or the host will not record the kinds it can read (`cannotRecord`). */
 export type Nothing = 'noAccess' | 'cannotRecord';
 
+/** Why the history as a whole records nothing: its file can't be used (`file`), or this build has no history (`notInBuild`). */
+export type Outage = 'file' | 'notInBuild';
+
+/**
+ * Why nothing can be recorded at all, as the host says of the history as a whole, told apart as the Graph page tells it. A reason of `off` is not one: the person turned recording off, and the switches say so.
+ */
+export function outageOf(info: GraphHistoryInfo): Outage | undefined {
+  if (info.available || info.reason === 'off') {
+    return undefined;
+  }
+
+  return info.reason === 'notInBuild' ? 'notInBuild' : 'file';
+}
+
 /**
  * The connection is connected and the host plans kinds of it, but follows none: each is one the connection's own access does not let it read, or one the host will not record. A kind that is being listed (`starting`) or listed
  * again after a wait (`interrupted`) is followed, so a connection that has only begun is never marked, and neither is one that is not connected. It is the Graph page's `unrecordable` state, split as the page splits it: every kind

@@ -88,9 +88,9 @@ func newLastKnownController(t *testing.T, svc *appstate.Service) (*controller, *
 	require.True(t, ok)
 	ctrl.emitter = newRecordingEmitter()
 	timers := &lastKnownTimers{}
-	ctrl.lastKnown.afterFunc = timers.afterFunc
+	ctrl.lastKnownMetadata.afterFunc = timers.afterFunc
 	t.Cleanup(ctrl.Hub.Runs().StopAll)
-	t.Cleanup(ctrl.lastKnown.close)
+	t.Cleanup(ctrl.lastKnownMetadata.close)
 	t.Cleanup(func() {
 		ctrl.pluginsMu.Lock()
 		defer ctrl.pluginsMu.Unlock()
@@ -143,9 +143,9 @@ func lastKnownStorePath(svc *appstate.Service, pluginID string) string {
 
 // keptEntries is what the controller keeps in memory for a connection.
 func keptEntries(ctrl *controller, pluginID, connectionID string) map[string]lastKnownEntry {
-	ctrl.lastKnown.mu.Lock()
-	defer ctrl.lastKnown.mu.Unlock()
-	p := ctrl.lastKnown.plugins[pluginID]
+	ctrl.lastKnownMetadata.mu.Lock()
+	defer ctrl.lastKnownMetadata.mu.Unlock()
+	p := ctrl.lastKnownMetadata.plugins[pluginID]
 	if p == nil || p.conns[connectionID] == nil {
 		return nil
 	}
@@ -347,8 +347,14 @@ func TestConnectionMetadataLastKnownIsErasedWithTheConnectionAndThePlugin(t *tes
 			require.NoError(t, err)
 			require.NoError(t, ctrl.RemoveConnection(testInvocationContext(), "p", "c1"))
 		}, false},
-		{"a listing of the plugin's connections that leaves it out", func(_ *testing.T, ctrl *controller) {
-			ctrl.retainLastKnownMetadata("p", []types.Connection{{ID: "c2"}})
+		{"a listing of the plugin's connections that leaves it out", func(t *testing.T, ctrl *controller) {
+			provider, isTest := ctrl.plugins["p"].provider.(*metadataTestProvider)
+			require.True(t, isTest)
+			provider.NativeConnectionsFunc = func(context.Context) ([]types.Connection, error) {
+				return []types.Connection{{ID: "c2", Name: "c2"}}, nil
+			}
+			_, err := ctrl.LoadConnections(testInvocationContext(), "p")
+			require.NoError(t, err)
 		}, false},
 		{"the plugin's uninstall", func(t *testing.T, ctrl *controller) {
 			require.NoError(t, ctrl.OnPluginUninstalled("p"))
@@ -455,8 +461,8 @@ func TestConnectionMetadataLastKnownIsBounded(t *testing.T) {
 			svc := appstate.NewTestService(t)
 			ctrl, timers := newLastKnownController(t, svc)
 			sink, logger := recordingLogger()
-			ctrl.lastKnown.logger = logger
-			ctrl.lastKnown.limits = tc.limits
+			ctrl.lastKnownMetadata.logger = logger
+			ctrl.lastKnownMetadata.limits = tc.limits
 			state := metadataTestState(ctrl, "p", &mockProvider{})
 			for _, event := range tc.events {
 				_, err := ctrl.acceptMetadata("p", state, event)
@@ -464,7 +470,7 @@ func TestConnectionMetadataLastKnownIsBounded(t *testing.T) {
 			}
 			timers.fire()
 			refused := 0
-			for _, conn := range ctrl.lastKnown.plugins["p"].conns {
+			for _, conn := range ctrl.lastKnownMetadata.plugins["p"].conns {
 				refused += len(conn.refused)
 			}
 			require.Equal(t, tc.refused, refused)
@@ -528,7 +534,7 @@ func TestConnectionMetadataLastKnownIsNotWrittenWhenItLooksLikeACredential(t *te
 	svc := appstate.NewTestService(t)
 	ctrl, timers := newLastKnownController(t, svc)
 	sink, logger := recordingLogger()
-	ctrl.lastKnown.logger = logger
+	ctrl.lastKnownMetadata.logger = logger
 	state := metadataTestState(ctrl, "p", &mockProvider{})
 	// Facts a real plugin publishes are kept; what looks like a credential, by its shape or by a name it is under, is not.
 	kept := map[string]any{
@@ -600,7 +606,7 @@ func TestConnectionMetadataLastKnownWritesAreCoalescedAndHoldNoLock(t *testing.T
 	// Registered after the controller's cleanups, so it runs before them: a failure below must not leave the write blocked.
 	releaseWrite := sync.OnceFunc(func() { close(release) })
 	t.Cleanup(releaseWrite)
-	ctrl.lastKnown.storeFn = func(pluginID string) (*appstate.ScopedRoot, error) {
+	ctrl.lastKnownMetadata.storeFn = func(pluginID string) (*appstate.ScopedRoot, error) {
 		if blocking.Load() {
 			close(entered)
 			<-release
@@ -621,7 +627,7 @@ func TestConnectionMetadataLastKnownWritesAreCoalescedAndHoldNoLock(t *testing.T
 	go func() {
 		defer close(done)
 		answer(21)
-		ctrl.lastKnown.warm("p").forget("other")
+		ctrl.lastKnownMetadata.warm("p").forget("other")
 		assert.NotEmpty(t, keptEntries(ctrl, "p", "c"))
 	}()
 	select {
@@ -670,7 +676,7 @@ func TestConnectionMetadataLastKnownStartsEmptyFromAFileItCannotRead(t *testing.
 			require.NoError(t, root.WriteFile(lastKnownStoreName, []byte(content), 0o600))
 			ctrl, timers := newLastKnownController(t, svc)
 			sink, logger := recordingLogger()
-			ctrl.lastKnown.logger = logger
+			ctrl.lastKnownMetadata.logger = logger
 			state := metadataTestState(ctrl, "p", &mockProvider{})
 
 			got, err := ctrl.acceptMetadata("p", state, restartedEvent("c", "1"))
@@ -692,10 +698,10 @@ func TestConnectionMetadataLastKnownConcurrentUse(t *testing.T) {
 	svc := appstate.NewTestService(t)
 	ctrl, _ := newLastKnownController(t, svc)
 	// Real timers, so that the writes run on their own goroutines as they do in the host.
-	ctrl.lastKnown.afterFunc = func(d time.Duration, f func()) func() bool { return time.AfterFunc(d, f).Stop }
-	ctrl.lastKnown.debounce = time.Millisecond
+	ctrl.lastKnownMetadata.afterFunc = func(d time.Duration, f func()) func() bool { return time.AfterFunc(d, f).Stop }
+	ctrl.lastKnownMetadata.debounce = time.Millisecond
 	state := metadataTestState(ctrl, "p", &mockProvider{})
-	known := ctrl.lastKnown.warm("p")
+	known := ctrl.lastKnownMetadata.warm("p")
 
 	var failures atomic.Int32
 	var wg sync.WaitGroup
@@ -715,16 +721,16 @@ func TestConnectionMetadataLastKnownConcurrentUse(t *testing.T) {
 	}
 	wg.Go(func() {
 		for range 20 {
-			ctrl.lastKnown.flush(known)
+			ctrl.lastKnownMetadata.flush(known)
 		}
 	})
 	wg.Wait()
 	require.Zero(t, failures.Load())
-	ctrl.lastKnown.shutdown()
+	ctrl.lastKnownMetadata.shutdown()
 
 	// What the file holds is what is kept.
 	reloaded, _ := newLastKnownController(t, svc)
-	reloaded.lastKnown.warm("p")
+	reloaded.lastKnownMetadata.warm("p")
 	for worker := range 4 {
 		id := "c" + strconv.Itoa(worker)
 		kept := keptEntries(ctrl, "p", id)

@@ -350,6 +350,9 @@ func (b *Broker) Ask(ctx context.Context, req access.Confirmation) (bool, string
 	return b.askIn(ctx, place, req)
 }
 
+// canAskPerson says whether this build has a window to ask the person in: a server build has none.
+func (b *Broker) canAskPerson() bool { return b != nil && b.person != nil && b.person.approver != nil }
+
 // reserve takes the place a question of the kind would wait in, or says why none can be asked. session is the caller's where the host admitted none.
 func (b *Broker) reserve(ctx context.Context, kind, session string) (*seat, string) {
 	if ctx.Err() != nil {

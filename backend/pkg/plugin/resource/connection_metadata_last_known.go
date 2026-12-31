@@ -94,11 +94,11 @@ type lastKnownLimits struct {
 	pluginBytes int
 }
 
-// lastKnownMetadata is the host's copy of what every plugin's connections last answered. connectionLife owns one, and every
+// lastKnownMetadata is the host's copy of what every plugin's connections last answered. connectionMetadata owns one, and every
 // method is safe on a nil receiver, which keeps nothing.
 //
 // Locking: mu is a leaf. It guards the maps and the write bookkeeping and is held for memory only: never across disk I/O, a
-// log call, a callback of the controller or a plugin call. Admission calls observe and forget inside the controller's pluginsMu,
+// log call, a callback into the host or a plugin call. Admission calls observe and forget inside pluginsMu,
 // after the epoch, registration and revision fences that decide whether a snapshot is admitted at all, so a snapshot from a
 // retired epoch never reaches it and the order in which it changes is the order of admission. What a snapshot would add (its
 // encoding, redaction and sizes) is prepared before any lock is taken. A plugin's file is read once (warm, before any lock) and
@@ -699,7 +699,7 @@ func (p *lastKnownPlugin) sizeLocked() int {
 
 // observe records what an admitted snapshot says and returns the snapshot to serve in its place; cleared says the SDK cleared the
 // connection's facts on purpose (clearedBySDK), so that what was kept goes first. It does no I/O and takes only store.mu: it is
-// called inside the controller's pluginsMu, after warm. The drops are for the caller to report once it holds no lock. A plugin
+// called inside pluginsMu, after warm. The drops are for the caller to report once it holds no lock. A plugin
 // that is not loaded, or is gone, keeps nothing. An admitted snapshot ends the stop that settled the plugin: writes are armed
 // again, and the file that a change since the stop left owed is written with this one's.
 func (p *lastKnownPlugin) observe(snapshot resourcev2.ConnectionMetadataSnapshot, prepared lastKnownPrepared, cleared bool) (resourcev2.ConnectionMetadataSnapshot, lastKnownDrops) {
@@ -1060,21 +1060,21 @@ func (s *lastKnownMetadata) within(what string, deadline time.Time, f func()) bo
 
 // lastKnownOf is what the host kept for a plugin that supports metadata, read from disk first if this is the first call for it, or
 // nil for a plugin that does not support it, which keeps nothing. Call it with no lock held.
-func (l *connectionLife) lastKnownOf(pluginID string) *lastKnownPlugin {
-	l.generations.pluginsMu.RLock()
-	state := l.generations.plugins[pluginID]
+func (m *connectionMetadata) lastKnownOf(pluginID string) *lastKnownPlugin {
+	m.generations.pluginsMu.RLock()
+	state := m.generations.plugins[pluginID]
 	supported := state != nil && state.features.Has(resourcev2.FeatureConnectionMetadata)
-	l.generations.pluginsMu.RUnlock()
+	m.generations.pluginsMu.RUnlock()
 	if !supported {
 		return nil
 	}
-	return l.lastKnown.warm(pluginID)
+	return m.lastKnownMetadata.warm(pluginID)
 }
 
 // retainLastKnownMetadata drops what the host kept for a connection that a plugin that supports metadata no longer lists: it was
 // removed while the plugin was not running, and no tombstone told the host. The published list is a stable snapshot.
-func (l *connectionLife) retainLastKnownMetadata(pluginID string, listed []types.Connection) {
-	known := l.lastKnownOf(pluginID)
+func (m *connectionMetadata) retainLastKnownMetadata(pluginID string, listed []types.Connection) {
+	known := m.lastKnownOf(pluginID)
 	if known == nil {
 		return
 	}

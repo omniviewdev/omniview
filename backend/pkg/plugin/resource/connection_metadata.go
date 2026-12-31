@@ -10,6 +10,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/telemetry"
+	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"go.opentelemetry.io/otel/attribute"
@@ -34,26 +35,44 @@ func init() {
 	application.RegisterEvent[HostConnectionMetadata](EventConnectionMetadata)
 }
 
+// connectionMetadata keeps what each plugin reports about its connections, such as the version of a server. What the running process
+// reported is in its pluginState, under pluginsMu. What was reported last is also kept on disk, for when the plugin does not answer.
+// The windows show it. No start or stop of a connection reads it.
+// Its methods are in connection_metadata.go and connection_metadata_last_known.go.
+type connectionMetadata struct {
+	generations    *generations
+	connectionBook *connectionBook
+	logger         logging.Logger
+
+	// recheckCatalog reads the catalog of a connection again if a window holds it, and stops when life, the context of the plugin's process,
+	// ends. It can wait, so call it on a goroutine of its own.
+	recheckCatalog func(life context.Context, pluginID, connectionID string)
+
+	// lastKnownMetadata is the copy that is kept across restarts. Its mutex is a leaf lock: take it after pluginsMu and a profile lock, never
+	// before them, and call nothing else of the host while holding it.
+	lastKnownMetadata *lastKnownMetadata
+}
+
 func metadataEnvelope(pluginID string, state *pluginState) HostConnectionMetadata {
 	return HostConnectionMetadata{PluginID: pluginID, RegistrationID: state.generationID,
 		Supported: state.features.Has(resourcev2.FeatureConnectionMetadata), TransportAvailable: state.metadataAvailable}
 }
 
 // Emission stays inside pluginsMu so retirement cannot overtake an admitted event.
-func (l *connectionLife) emitMetadata(event HostConnectionMetadata) {
-	if l.connectionBook.emitter != nil {
-		l.connectionBook.emitter.Emit(EventConnectionMetadata, event)
+func (m *connectionMetadata) emitMetadata(event HostConnectionMetadata) {
+	if m.connectionBook.emitter != nil {
+		m.connectionBook.emitter.Emit(EventConnectionMetadata, event)
 	}
 }
 
-func (l *connectionLife) retireMetadata(pluginID string, state *pluginState) {
-	l.retireMetadataAt(pluginID, state, nil)
+func (m *connectionMetadata) retireMetadata(pluginID string, state *pluginState) {
+	m.retireMetadataAt(pluginID, state, nil)
 }
 
-func (l *connectionLife) retireMetadataAt(pluginID string, state *pluginState, epoch *uint64) {
-	l.generations.pluginsMu.Lock()
-	defer l.generations.pluginsMu.Unlock()
-	if l.generations.plugins[pluginID] != state {
+func (m *connectionMetadata) retireMetadataAt(pluginID string, state *pluginState, epoch *uint64) {
+	m.generations.pluginsMu.Lock()
+	defer m.generations.pluginsMu.Unlock()
+	if m.generations.plugins[pluginID] != state {
 		return
 	}
 	if epoch != nil && state.metadataEpoch != *epoch {
@@ -65,46 +84,46 @@ func (l *connectionLife) retireMetadataAt(pluginID string, state *pluginState, e
 		value.TransportAvailable = false
 		state.metadata[id] = value
 	}
-	l.emitMetadata(metadataEnvelope(pluginID, state))
+	m.emitMetadata(metadataEnvelope(pluginID, state))
 }
 
 //nolint:gocognit // One subscription in its order, with what ends it.
-func (l *connectionLife) startMetadata(pluginID string, state *pluginState, provider ResourceProvider) {
-	l.generations.pluginsMu.Lock()
-	if l.generations.plugins[pluginID] != state || state.ctx.Err() != nil {
-		l.generations.pluginsMu.Unlock()
+func (m *connectionMetadata) startMetadata(pluginID string, state *pluginState, provider ResourceProvider) {
+	m.generations.pluginsMu.Lock()
+	if m.generations.plugins[pluginID] != state || state.ctx.Err() != nil {
+		m.generations.pluginsMu.Unlock()
 		return
 	}
 	supported := state.features.Has(resourcev2.FeatureConnectionMetadata)
-	l.generations.pluginsMu.Unlock()
+	m.generations.pluginsMu.Unlock()
 	if !supported {
 		return
 	}
 	metadata, ok := provider.(resourcev2.ConnectionMetadataProvider)
 	if !ok {
-		l.retireMetadata(pluginID, state)
+		m.retireMetadata(pluginID, state)
 		return
 	}
 	go func() {
 		for {
-			l.generations.pluginsMu.RLock()
+			m.generations.pluginsMu.RLock()
 			epoch := state.metadataEpoch
-			l.generations.pluginsMu.RUnlock()
+			m.generations.pluginsMu.RUnlock()
 			var first sync.Once
 			err := metadata.WatchConnectionMetadata(invocation.HostContext(state.ctx),
 				func(event resourcev2.ConnectionMetadataEvent) error {
 					first.Do(func() {
-						if l.logger != nil {
-							l.logger.Debugw(state.ctx, "connection metadata watch received first event", "pluginID", pluginID)
+						if m.logger != nil {
+							m.logger.Debugw(state.ctx, "connection metadata watch received first event", "pluginID", pluginID)
 						}
 					})
-					_, err := l.admitMetadata(pluginID, state, event, true, epoch)
+					_, err := m.admitMetadata(pluginID, state, event, true, epoch)
 					return err
 				})
 			if state.ctx.Err() == nil {
 				telemetry.RecordPluginStreamEvent(state.ctx, pluginID, "watch", "closed_error")
-				if l.logger != nil {
-					l.logger.Warnw(
+				if m.logger != nil {
+					m.logger.Warnw(
 						state.ctx,
 						"connection metadata watch ended",
 						"pluginID",
@@ -114,7 +133,7 @@ func (l *connectionLife) startMetadata(pluginID string, state *pluginState, prov
 					)
 				}
 			}
-			l.retireMetadataAt(pluginID, state, &epoch)
+			m.retireMetadataAt(pluginID, state, &epoch)
 			timer := time.NewTimer(time.Second)
 			select {
 			case <-state.ctx.Done():
@@ -122,8 +141,8 @@ func (l *connectionLife) startMetadata(pluginID string, state *pluginState, prov
 				return
 			case <-timer.C:
 				telemetry.RecordPluginStreamEvent(state.ctx, pluginID, "watch", "reconnect")
-				if l.logger != nil {
-					l.logger.Debugw(state.ctx, "reconnecting connection metadata watch", "pluginID", pluginID)
+				if m.logger != nil {
+					m.logger.Debugw(state.ctx, "reconnecting connection metadata watch", "pluginID", pluginID)
 				}
 			}
 		}
@@ -138,15 +157,15 @@ func cloneMetadata(value HostConnectionMetadata) HostConnectionMetadata {
 	return value
 }
 
-func (l *connectionLife) acceptMetadata(pluginID string, state *pluginState, event resourcev2.ConnectionMetadataEvent) (HostConnectionMetadata, error) {
-	l.generations.pluginsMu.RLock()
+func (m *connectionMetadata) acceptMetadata(pluginID string, state *pluginState, event resourcev2.ConnectionMetadataEvent) (HostConnectionMetadata, error) {
+	m.generations.pluginsMu.RLock()
 	epoch := state.metadataEpoch
-	l.generations.pluginsMu.RUnlock()
-	return l.admitMetadata(pluginID, state, event, false, epoch)
+	m.generations.pluginsMu.RUnlock()
+	return m.admitMetadata(pluginID, state, event, false, epoch)
 }
 
 //nolint:gocognit,funlen // The checks of an event, in the order they depend on, under the locks that each needs.
-func (l *connectionLife) admitMetadata(pluginID string, state *pluginState, event resourcev2.ConnectionMetadataEvent, stream bool, epoch uint64) (HostConnectionMetadata, error) {
+func (m *connectionMetadata) admitMetadata(pluginID string, state *pluginState, event resourcev2.ConnectionMetadataEvent, stream bool, epoch uint64) (HostConnectionMetadata, error) {
 	snapshot := event.Snapshot
 	revision, err := strconv.ParseUint(snapshot.Revision, 10, 64)
 	if err != nil || snapshot.ConnectionID == "" {
@@ -157,31 +176,31 @@ func (l *connectionLife) admitMetadata(pluginID string, state *pluginState, even
 	}
 	// Fence once before anything is read: a retired registration costs no read of the plugin's file, and cannot bring the entry of
 	// an uninstalled plugin back to life.
-	l.generations.pluginsMu.RLock()
-	admitted := l.metadataAdmittedLocked(pluginID, state, epoch)
-	l.generations.pluginsMu.RUnlock()
+	m.generations.pluginsMu.RLock()
+	admitted := m.metadataAdmittedLocked(pluginID, state, epoch)
+	m.generations.pluginsMu.RUnlock()
 	if !admitted {
 		return HostConnectionMetadata{}, context.Canceled
 	}
 	// What the host last knew of the plugin's connections is read from disk once, here, and what the snapshot would add to it is
 	// prepared (encoded, redacted, sized): none of that is done under a lock. The report of what was left out of the copy is
 	// deferred before the unlock, so it runs after it.
-	known := l.lastKnown.warm(pluginID)
+	known := m.lastKnownMetadata.warm(pluginID)
 	var prepared lastKnownPrepared
 	if !event.Removed {
 		// A snapshot that is not newer than the mirror's is refused below, whatever it holds: it is not worth preparing.
-		l.generations.pluginsMu.RLock()
+		m.generations.pluginsMu.RLock()
 		mirrored, inMirror := state.metadata[snapshot.ConnectionID]
-		l.generations.pluginsMu.RUnlock()
+		m.generations.pluginsMu.RUnlock()
 		if latest, _ := strconv.ParseUint(mirrored.Revision, 10, 64); !inMirror || revision > latest {
-			prepared = l.lastKnown.prepare(snapshot)
+			prepared = m.lastKnownMetadata.prepare(snapshot)
 		}
 	}
 	var dropped lastKnownDrops
-	defer func() { l.lastKnown.report(pluginID, dropped) }()
-	l.generations.pluginsMu.Lock()
-	defer l.generations.pluginsMu.Unlock()
-	if !l.metadataAdmittedLocked(pluginID, state, epoch) {
+	defer func() { m.lastKnownMetadata.report(pluginID, dropped) }()
+	m.generations.pluginsMu.Lock()
+	defer m.generations.pluginsMu.Unlock()
+	if !m.metadataAdmittedLocked(pluginID, state, epoch) {
 		return HostConnectionMetadata{}, context.Canceled
 	}
 	if stream {
@@ -200,7 +219,7 @@ func (l *connectionLife) admitMetadata(pluginID string, state *pluginState, even
 			if resynchronized {
 				state.metadata[snapshot.ConnectionID] = old
 				published := cloneMetadata(old)
-				l.emitMetadata(published)
+				m.emitMetadata(published)
 			}
 			if stream {
 				return HostConnectionMetadata{}, nil
@@ -227,10 +246,10 @@ func (l *connectionLife) admitMetadata(pluginID string, state *pluginState, even
 	state.metadata[snapshot.ConnectionID] = owned
 	// Event subscribers and native callers must never own the mirror's maps.
 	published := cloneMetadata(owned)
-	l.emitMetadata(published)
+	m.emitMetadata(published)
 	if !event.Removed {
 		// A plugin publishes facts of a connection when its catalog changes too.
-		go l.recheckCatalog(state.ctx, pluginID, snapshot.ConnectionID)
+		go m.recheckCatalog(state.ctx, pluginID, snapshot.ConnectionID)
 	}
 	if stream {
 		return HostConnectionMetadata{}, nil
@@ -240,20 +259,22 @@ func (l *connectionLife) admitMetadata(pluginID string, state *pluginState, even
 
 // metadataAdmittedLocked reports whether the registration is still the plugin's, alive, with its transport of that epoch. The
 // caller holds pluginsMu.
-func (l *connectionLife) metadataAdmittedLocked(pluginID string, state *pluginState, epoch uint64) bool {
-	return l.generations.plugins[pluginID] == state && state.ctx.Err() == nil && state.provider != nil && state.metadataEpoch == epoch
+func (m *connectionMetadata) metadataAdmittedLocked(pluginID string, state *pluginState, epoch uint64) bool {
+	return m.generations.plugins[pluginID] == state && state.ctx.Err() == nil && state.provider != nil && state.metadataEpoch == epoch
 }
 
-func (l *connectionLife) GetConnectionMetadata(ctx context.Context, pluginID, connectionID string) (HostConnectionMetadata, error) {
-	return l.connectionMetadata(ctx, pluginID, connectionID, false)
+func (m *connectionMetadata) GetConnectionMetadata(ctx context.Context, pluginID, connectionID string) (HostConnectionMetadata, error) {
+	return m.readMetadata(ctx, pluginID, connectionID, false)
 }
 
-func (l *connectionLife) RefreshConnectionMetadata(ctx context.Context, pluginID, connectionID string) (HostConnectionMetadata, error) {
-	return l.connectionMetadata(ctx, pluginID, connectionID, true)
+func (m *connectionMetadata) RefreshConnectionMetadata(ctx context.Context, pluginID, connectionID string) (HostConnectionMetadata, error) {
+	return m.readMetadata(ctx, pluginID, connectionID, true)
 }
 
+// readMetadata asks the plugin what it says of a connection. With refresh the plugin reads that anew.
+//
 //nolint:nonamedreturns // Deferred finishResource classifies the returned error.
-func (l *connectionLife) connectionMetadata(ctx context.Context, pluginID, connectionID string, refresh bool) (result HostConnectionMetadata, retErr error) {
+func (m *connectionMetadata) readMetadata(ctx context.Context, pluginID, connectionID string, refresh bool) (result HostConnectionMetadata, retErr error) {
 	operation := "resource.GetConnectionMetadata"
 	if refresh {
 		operation = "resource.RefreshConnectionMetadata"
@@ -265,27 +286,27 @@ func (l *connectionLife) connectionMetadata(ctx context.Context, pluginID, conne
 		telemetryutil.ConnectionID(connectionID),
 	)
 	defer end(&retErr)
-	ctx, err := l.generations.admit(ctx, operation, invocation.Target{
+	ctx, err := m.generations.admit(ctx, operation, invocation.Target{
 		Provider: pluginID, Connection: connectionID, ResourceType: "", Object: "", Action: "", Scope: nil,
 	})
 	if err != nil {
 		return result, err
 	}
 	defer finishResource(ctx, &retErr)
-	l.generations.pluginsMu.RLock()
-	state := l.generations.plugins[pluginID]
+	m.generations.pluginsMu.RLock()
+	state := m.generations.plugins[pluginID]
 	if state == nil || state.provider == nil || state.ctx.Err() != nil {
-		l.generations.pluginsMu.RUnlock()
+		m.generations.pluginsMu.RUnlock()
 		return HostConnectionMetadata{}, apperror.PluginNotFound(pluginID)
 	}
 	result = metadataEnvelope(pluginID, state)
 	result.ConnectionID = connectionID
 	provider := state.provider
 	epoch := state.metadataEpoch
-	l.generations.pluginsMu.RUnlock()
+	m.generations.pluginsMu.RUnlock()
 	if !result.Supported {
 		found := false
-		for _, connection := range l.connectionBook.getConnections(pluginID) {
+		for _, connection := range m.connectionBook.getConnections(pluginID) {
 			if connection.ID == connectionID {
 				found = true
 				break
@@ -315,5 +336,5 @@ func (l *connectionLife) connectionMetadata(ctx context.Context, pluginID, conne
 	if snapshot.ConnectionID != connectionID {
 		return result, resourcev2.NewError("INVALID_RESPONSE", "Connection metadata identity does not match the request.")
 	}
-	return l.admitMetadata(pluginID, state, resourcev2.ConnectionMetadataEvent{Snapshot: snapshot, Removed: false}, false, epoch)
+	return m.admitMetadata(pluginID, state, resourcev2.ConnectionMetadataEvent{Snapshot: snapshot, Removed: false}, false, epoch)
 }

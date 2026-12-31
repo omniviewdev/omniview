@@ -36,68 +36,69 @@ func (l *connectionLife) sharedSignIn(pluginID, connectionID string) string {
 
 // signInProven says that a proof stands for the sign-in that the connection uses now.
 func (l *connectionLife) signInProven(pluginID, connectionID string) bool {
-	l.proofs.mu.Lock()
-	proven := l.proofs.proven[healthKey{pluginID, connectionID}]
-	l.proofs.mu.Unlock()
+	l.signInProofs.mu.Lock()
+	proven := l.signInProofs.proven[healthKey{pluginID, connectionID}]
+	l.signInProofs.mu.Unlock()
 	return proven != "" && proven == l.sharedSignIn(pluginID, connectionID)
 }
 
 // proveSignIn is told that the sign-in of a connection is good, by no start that the host made by itself: such a start
 // follows a proof and is none, so that one proof starts each connection once.
-func (c *controller) proveSignIn(pluginID, connectionID string) {
-	key := c.sharedSignIn(pluginID, connectionID)
+func (l *connectionLife) proveSignIn(pluginID, connectionID string) {
+	key := l.sharedSignIn(pluginID, connectionID)
 	// The list is read again only where another connection of this sign-in waits for it.
-	if key == "" || !slices.ContainsFunc(c.getConnections(pluginID), func(other types.Connection) bool {
-		return other.ID != connectionID && other.UnpromptedSignIn == key && c.loginWasRefused(pluginID, other.ID)
+	if key == "" || !slices.ContainsFunc(l.connectionBook.getConnections(pluginID), func(other types.Connection) bool {
+		return other.ID != connectionID && other.UnpromptedSignIn == key && l.loginWasRefused(pluginID, other.ID)
 	}) {
 		return
 	}
-	c.background.start(func(quit context.Context) { c.startTheOthers(quit, pluginID, connectionID, key) })
+	l.backgroundWork.start(func(quit context.Context) { l.startTheOthers(quit, pluginID, connectionID, key) })
 }
 
-func (c *controller) startTheOthers(quit context.Context, pluginID, provenID, key string) {
+// startTheOthers starts the other connections of the plugin whose login was refused and that use the sign-in that was just proven good.
+func (l *connectionLife) startTheOthers(quit context.Context, pluginID, provenID, key string) {
 	// The list may be older than the configuration it was read from, which is what says that a start asks nobody.
-	if _, err := c.loadConnections(invocation.HostContext(quit), pluginID, true, c.loadConfiguredConnections); err != nil {
-		telemetryutil.LogError(quit, c.logger, logging.LevelWarn, "connections were not read before the others of a sign-in", err, "pluginID", pluginID)
+	if _, err := l.loadConnections(invocation.HostContext(quit), pluginID, true, l.loadConfiguredConnections); err != nil {
+		telemetryutil.LogError(quit, l.logger, logging.LevelWarn, "connections were not read before the others of a sign-in", err, "pluginID", pluginID)
 		return
 	}
-	if c.sharedSignIn(pluginID, provenID) != key {
+	if l.sharedSignIn(pluginID, provenID) != key {
 		return // Another sign-in than the one that was proven.
 	}
 	var refused []string
-	for _, connection := range c.getConnections(pluginID) {
+	for _, connection := range l.connectionBook.getConnections(pluginID) {
 		id := connection.ID
 		// Only what was refused for a login, and never what a person disconnected or what points elsewhere now.
-		if id != provenID && connection.UnpromptedSignIn == key && c.loginWasRefused(pluginID, id) && c.mayStart(pluginID, id) == nil {
+		if id != provenID && connection.UnpromptedSignIn == key && l.loginWasRefused(pluginID, id) && l.mayStart(pluginID, id) == nil {
 			refused = append(refused, id)
 		}
 	}
 	slices.SortStableFunc(refused, func(a, b string) int {
-		return -cmp.Compare(boolRank(c.sources.followedByWindow(pluginID, a)), boolRank(c.sources.followedByWindow(pluginID, b)))
+		return -cmp.Compare(boolRank(l.sources().followedByWindow(pluginID, a)), boolRank(l.sources().followedByWindow(pluginID, b)))
 	})
 	turns := make(chan struct{}, comebacksAtOnce)
 	for _, id := range refused {
 		entry := healthKey{pluginID, id}
-		c.proofs.mu.Lock()
-		if c.proofs.proven == nil {
-			c.proofs.proven = make(map[healthKey]string)
+		l.signInProofs.mu.Lock()
+		if l.signInProofs.proven == nil {
+			l.signInProofs.proven = make(map[healthKey]string)
 		}
-		c.proofs.proven[entry] = key
-		c.proofs.mu.Unlock()
+		l.signInProofs.proven[entry] = key
+		l.signInProofs.mu.Unlock()
 		select {
 		case turns <- struct{}{}:
 		case <-quit.Done():
 			return
 		}
-		c.background.start(func(quit context.Context) {
+		l.backgroundWork.start(func(quit context.Context) {
 			defer func() {
-				c.proofs.mu.Lock()
-				delete(c.proofs.proven, entry)
-				c.proofs.mu.Unlock()
+				l.signInProofs.mu.Lock()
+				delete(l.signInProofs.proven, entry)
+				l.signInProofs.mu.Unlock()
 				<-turns
 			}()
-			if _, err := c.startByItself(quit, pluginID, id); err != nil {
-				telemetryutil.LogError(quit, c.logger, logging.LevelDebug, "a connection did not come back with its sign-in", err, "pluginID", pluginID, "connection_id", id)
+			if _, err := l.startByItself(quit, pluginID, id); err != nil {
+				telemetryutil.LogError(quit, l.logger, logging.LevelDebug, "a connection did not come back with its sign-in", err, "pluginID", pluginID, "connection_id", id)
 			}
 		})
 	}

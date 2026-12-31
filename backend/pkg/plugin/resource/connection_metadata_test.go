@@ -281,7 +281,7 @@ func TestConnectionMetadataUnaryFailurePreservesLiveWatch(t *testing.T) {
 			ctrl.pluginsMu.RUnlock()
 			emitter.Reset()
 
-			_, err := ctrl.connectionMetadata(testInvocationContext(), "p", "a", refresh)
+			_, err := ctrl.readMetadata(testInvocationContext(), "p", "a", refresh)
 			require.ErrorIs(t, err, failure)
 			ctrl.pluginsMu.RLock()
 			available, currentEpoch := state.metadataAvailable, state.metadataEpoch
@@ -399,10 +399,15 @@ func TestConnectionMetadataReplacementRevokesOldTransportBeforeReadiness(t *test
 	_, err := ctrl.acceptMetadata("p", old, metadataTestEvent("c", "1", "old"))
 	require.NoError(t, err)
 	emitter.Reset()
+	watched := make(chan struct{})
 	next := &metadataReplacementProvider{
-		metadataTestProvider: &metadataTestProvider{mockProvider: &mockProvider{}},
-		entered:              make(chan struct{}),
-		release:              make(chan struct{}),
+		metadataTestProvider: &metadataTestProvider{mockProvider: &mockProvider{}, watch: func(ctx context.Context, _ resourcev2.ConnectionMetadataSink) error {
+			close(watched)
+			<-ctx.Done()
+			return ctx.Err()
+		}},
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
 	}
 	done := make(chan error, 1)
 	go func() {
@@ -426,6 +431,11 @@ func TestConnectionMetadataReplacementRevokesOldTransportBeforeReadiness(t *test
 	require.False(t, oldAvailable)
 	close(next.release)
 	require.NoError(t, <-done)
+	select {
+	case <-watched:
+	case <-time.After(3 * time.Second):
+		t.Fatal("nobody watches what the replacement says of its connections")
+	}
 }
 
 func TestAStopSaysThatTheMetadataOfThePluginIsNoLongerCurrent(t *testing.T) {

@@ -87,7 +87,7 @@ func TestConnectionMetadataLastKnownIsForgottenWhenTheSDKClearsAChangedConnectio
 	}))
 	metadataEventually(t, ctrl, func(s *resourcev2.ConnectionMetadataSnapshot) bool { return !s.Active && len(s.Entries) == 0 })
 	require.Empty(t, keptEntries(ctrl, "p", "c1"))
-	ctrl.lastKnown.shutdown()
+	ctrl.lastKnownMetadata.shutdown()
 	require.NoFileExists(t, lastKnownStorePath(svc, "p"))
 }
 
@@ -174,7 +174,7 @@ func TestConnectionMetadataLastKnownErasureKeepsTheEntryUntilTheFileIsGone(t *te
 	t.Cleanup(func() { releaseRemoval(); <-erasing })
 	var blocking atomic.Bool
 	blocking.Store(true)
-	ctrl.lastKnown.storeFn = func(id string) (*appstate.ScopedRoot, error) {
+	ctrl.lastKnownMetadata.storeFn = func(id string) (*appstate.ScopedRoot, error) {
 		if blocking.CompareAndSwap(true, false) {
 			close(entered)
 			<-release
@@ -184,10 +184,10 @@ func TestConnectionMetadataLastKnownErasureKeepsTheEntryUntilTheFileIsGone(t *te
 	erased := make(chan error, 1)
 	go func() { defer close(erasing); erased <- ctrl.OnPluginUninstalled("p") }()
 	<-entered
-	known := ctrl.lastKnown.warm("p")
-	ctrl.lastKnown.mu.Lock()
-	gone, same := known.gone, ctrl.lastKnown.plugins["p"] == known
-	ctrl.lastKnown.mu.Unlock()
+	known := ctrl.lastKnownMetadata.warm("p")
+	ctrl.lastKnownMetadata.mu.Lock()
+	gone, same := known.gone, ctrl.lastKnownMetadata.plugins["p"] == known
+	ctrl.lastKnownMetadata.mu.Unlock()
 	require.True(t, gone, "a reader finds the entry that is being erased, not a copy of the file that is about to go")
 	require.True(t, same)
 	require.Empty(t, keptEntries(ctrl, "p", "c1"))
@@ -195,9 +195,9 @@ func TestConnectionMetadataLastKnownErasureKeepsTheEntryUntilTheFileIsGone(t *te
 	releaseRemoval()
 	require.NoError(t, <-erased)
 	require.NoFileExists(t, lastKnownStorePath(svc, "p"))
-	ctrl.lastKnown.mu.Lock()
-	_, present := ctrl.lastKnown.plugins["p"]
-	ctrl.lastKnown.mu.Unlock()
+	ctrl.lastKnownMetadata.mu.Lock()
+	_, present := ctrl.lastKnownMetadata.plugins["p"]
+	ctrl.lastKnownMetadata.mu.Unlock()
 	require.False(t, present, "and the entry goes once the file is gone")
 }
 
@@ -215,9 +215,9 @@ func TestConnectionMetadataLastKnownARetiredRegistrationCannotBringAnUninstalled
 	_, err = ctrl.acceptMetadata("p", state, answerEvent("c", "2", serverVersion("late")))
 
 	require.ErrorIs(t, err, context.Canceled)
-	ctrl.lastKnown.mu.Lock()
-	_, present := ctrl.lastKnown.plugins["p"]
-	ctrl.lastKnown.mu.Unlock()
+	ctrl.lastKnownMetadata.mu.Lock()
+	_, present := ctrl.lastKnownMetadata.plugins["p"]
+	ctrl.lastKnownMetadata.mu.Unlock()
 	require.False(t, present, "the refused admission read nothing and made no entry")
 }
 
@@ -237,7 +237,7 @@ func TestConnectionMetadataLastKnownErasureDuringAWriteIsWrittenAtOnce(t *testin
 	t.Cleanup(func() { releaseWrite(); <-done })
 	var blocking atomic.Bool
 	blocking.Store(true)
-	ctrl.lastKnown.storeFn = func(id string) (*appstate.ScopedRoot, error) {
+	ctrl.lastKnownMetadata.storeFn = func(id string) (*appstate.ScopedRoot, error) {
 		if blocking.CompareAndSwap(true, false) {
 			close(entered)
 			<-release
@@ -248,7 +248,7 @@ func TestConnectionMetadataLastKnownErasureDuringAWriteIsWrittenAtOnce(t *testin
 	<-entered
 
 	// A removal while the write is in flight is armed for the end of it, not for the end of a debounce.
-	ctrl.lastKnown.warm("p").forget("c1")
+	ctrl.lastKnownMetadata.warm("p").forget("c1")
 	require.Equal(t, []time.Duration{0}, timers.armed())
 	releaseWrite()
 	<-done
@@ -274,7 +274,7 @@ func TestConnectionMetadataLastKnownNeverOverwritesAFileItCouldNotRead(t *testin
 
 	next, nextTimers := newLastKnownController(t, svc)
 	var calls atomic.Int32
-	next.lastKnown.storeFn = func(id string) (*appstate.ScopedRoot, error) {
+	next.lastKnownMetadata.storeFn = func(id string) (*appstate.ScopedRoot, error) {
 		if calls.Add(1) == 1 {
 			return nil, errors.New("open store: too many open files")
 		}
@@ -312,7 +312,7 @@ func TestConnectionMetadataLastKnownMovesAFileItCannotParseAsideAndSweepsLeftove
 	require.NoError(t, root.WriteFile(lastKnownStoreName+".0123.tmp", []byte("{"), 0o600))
 	ctrl, _ := newLastKnownController(t, svc)
 
-	ctrl.lastKnown.warm("p")
+	ctrl.lastKnownMetadata.warm("p")
 
 	directory := filepath.Dir(lastKnownStorePath(svc, "p"))
 	entries, err := os.ReadDir(directory)
@@ -335,14 +335,14 @@ func TestConnectionMetadataLastKnownQuitIsNotHeldByAHungDisk(t *testing.T) {
 	hung := make(chan struct{})
 	// Registered after the controller's cleanups, so it runs before them: the write that hangs is let go before the copy closes.
 	t.Cleanup(func() { close(hung) })
-	ctrl.lastKnown.storeFn = func(id string) (*appstate.ScopedRoot, error) {
+	ctrl.lastKnownMetadata.storeFn = func(id string) (*appstate.ScopedRoot, error) {
 		<-hung
 		return svc.PluginStore(id)
 	}
-	ctrl.lastKnown.quitWait = 20 * time.Millisecond
+	ctrl.lastKnownMetadata.quitWait = 20 * time.Millisecond
 
 	quit := make(chan struct{})
-	go func() { defer close(quit); ctrl.lastKnown.shutdown() }()
+	go func() { defer close(quit); ctrl.lastKnownMetadata.shutdown() }()
 
 	select {
 	case <-quit:
@@ -355,7 +355,7 @@ func TestConnectionMetadataLastKnownKeepsNothingForAConnectionIDThatLooksLikeACr
 	svc := appstate.NewTestService(t)
 	ctrl, timers := newLastKnownController(t, svc)
 	sink, logger := recordingLogger()
-	ctrl.lastKnown.logger = logger
+	ctrl.lastKnownMetadata.logger = logger
 	state := metadataTestState(ctrl, "p", &mockProvider{})
 	id := "postgres://user:hunter2@db.example.com/app"
 
@@ -498,7 +498,7 @@ func TestConnectionMetadataLastKnownARacingProfileChangeArmsNothingAfterTheStop(
 			require.NotContains(t, string(stored), `"c1"`)
 		}},
 		{"the quit", func(t *testing.T, ctrl *controller, _ *lastKnownTimers, svc *appstate.Service) {
-			ctrl.lastKnown.shutdown()
+			ctrl.lastKnownMetadata.shutdown()
 			stored, err := os.ReadFile(lastKnownStorePath(svc, "p"))
 			require.NoError(t, err)
 			require.NotContains(t, string(stored), `"c1"`)
@@ -514,7 +514,7 @@ func TestConnectionMetadataLastKnownARacingProfileChangeArmsNothingAfterTheStop(
 				require.NoError(t, err)
 			}
 			// What a profile change holds when it captured the plugin's copy before the stop.
-			known := ctrl.lastKnown.warm("p")
+			known := ctrl.lastKnownMetadata.warm("p")
 			require.NoError(t, ctrl.OnPluginStop("p", defaultMeta()))
 			require.Empty(t, timers.armed())
 
@@ -533,33 +533,33 @@ func TestConnectionMetadataLastKnownAHungDiskDelaysNeitherAStopNorTheQuitBeyondT
 	svc := appstate.NewTestService(t)
 	ctrl, _ := newLastKnownController(t, svc)
 	sink, logger := recordingLogger()
-	ctrl.lastKnown.logger = logger
+	ctrl.lastKnownMetadata.logger = logger
 	state := metadataTestState(ctrl, "p", &mockProvider{})
 	_, err := ctrl.acceptMetadata("p", state, answerEvent("c", "1", serverVersion("v1")))
 	require.NoError(t, err)
 	hung := make(chan struct{})
 	// Registered after the controller's cleanups, so it runs before them: the write that hangs is let go before the copy closes.
 	t.Cleanup(func() { close(hung) })
-	ctrl.lastKnown.storeFn = func(id string) (*appstate.ScopedRoot, error) {
+	ctrl.lastKnownMetadata.storeFn = func(id string) (*appstate.ScopedRoot, error) {
 		<-hung
 		return svc.PluginStore(id)
 	}
 	const bound = 300 * time.Millisecond
-	ctrl.lastKnown.quitWait = bound
+	ctrl.lastKnownMetadata.quitWait = bound
 
 	// A plugin's stop gives up on the write after the bound, says so once, and leaves the file owed.
 	start := time.Now()
 	require.NoError(t, ctrl.OnPluginStop("p", defaultMeta()))
 	require.Less(t, time.Since(start), 5*bound)
 	require.Len(t, loggedLines(sink), 1)
-	ctrl.lastKnown.mu.Lock()
-	owed := ctrl.lastKnown.plugins["p"].dirty
-	ctrl.lastKnown.mu.Unlock()
+	ctrl.lastKnownMetadata.mu.Lock()
+	owed := ctrl.lastKnownMetadata.plugins["p"].dirty
+	ctrl.lastKnownMetadata.mu.Unlock()
 	require.True(t, owed)
 
 	// The quit waits for the writes once, not once for the flush and again for the close.
 	start = time.Now()
-	ctrl.lastKnown.shutdown()
+	ctrl.lastKnownMetadata.shutdown()
 	require.Less(t, time.Since(start), bound*8/5)
 }
 
@@ -568,12 +568,12 @@ func TestConnectionMetadataLastKnownBacksOffAReadThatKeepsFailing(t *testing.T) 
 	ctrl, _ := newLastKnownController(t, svc)
 	state := metadataTestState(ctrl, "p", &mockProvider{})
 	var calls atomic.Int32
-	ctrl.lastKnown.storeFn = func(string) (*appstate.ScopedRoot, error) {
+	ctrl.lastKnownMetadata.storeFn = func(string) (*appstate.ScopedRoot, error) {
 		calls.Add(1)
 		return nil, errors.New("open store: too many open files")
 	}
 	clock := lastKnownObserved()
-	ctrl.lastKnown.now = func() time.Time { return clock }
+	ctrl.lastKnownMetadata.now = func() time.Time { return clock }
 	admit := func(revision int) {
 		at := lastKnownObserved().Add(time.Duration(revision) * time.Second)
 		_, err := ctrl.acceptMetadata("p", state, answerEvent("c", strconv.Itoa(revision), versionAt("v", at)))

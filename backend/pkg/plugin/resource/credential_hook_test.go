@@ -437,7 +437,7 @@ func TestTheCredentialHookRunsUnderTheRegistrationOfItsStartAndWithNoLockOfTheCo
 			try    func() bool
 			unlock func()
 		}{
-			{"profiles", h.ctrl.profiles.plugin("p1").TryLock, h.ctrl.profiles.plugin("p1").Unlock},
+			{"profiles", h.ctrl.profileLocks.plugin("p1").TryLock, h.ctrl.profileLocks.plugin("p1").Unlock},
 			{"lifecycleMu", h.ctrl.lifecycleMu.TryLock, h.ctrl.lifecycleMu.Unlock},
 			{"pluginsMu", h.ctrl.pluginsMu.TryLock, h.ctrl.pluginsMu.Unlock},
 			{"connsMu", h.ctrl.connsMu.TryLock, h.ctrl.connsMu.Unlock},
@@ -450,7 +450,7 @@ func TestTheCredentialHookRunsUnderTheRegistrationOfItsStartAndWithNoLockOfTheCo
 				held = append(held, lock.name)
 			}
 		}
-		registered = h.ctrl.calls.registered(connectionCallKey{plugin: plugin, connection: connection})
+		registered = h.ctrl.connectionCalls.registered(connectionCallKey{plugin: plugin, connection: connection})
 		return nil
 	}
 
@@ -678,8 +678,8 @@ func TestTheCredentialRevokeRunsUnderProfilesMuAndNotUnderPluginsMu(t *testing.T
 	h := newHookHarness(t, listedConnection("c1", "One", "https://one"))
 	var profilesHeld, pluginsFree bool
 	h.hook.revoke = func(string, []string) {
-		if h.ctrl.profiles.plugin("p1").TryLock() {
-			h.ctrl.profiles.plugin("p1").Unlock()
+		if h.ctrl.profileLocks.plugin("p1").TryLock() {
+			h.ctrl.profileLocks.plugin("p1").Unlock()
 		} else {
 			profilesHeld = true
 		}

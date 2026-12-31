@@ -17,7 +17,7 @@ var _ plugintypes.PluginUninstallObserver = (*controller)(nil)
 // connections connected to, and an uninstalled plugin leaves none of that
 // behind. It erases the names a person gave the plugin's connections the same
 // way (connection_names.go). It tells the host environment that the connections no
-// longer exist (graph_host_writers.go). Everything else this controller keeps for the
+// longer exist (graph_host_writers.go). The creates that went on end as not known, and lose what finds them again. Everything else this controller keeps for the
 // plugin went when the plugin stopped, and the store files went with the
 // plugin directory.
 func (c *controller) OnPluginUninstalled(pluginID string) error {
@@ -31,5 +31,5 @@ func (c *controller) OnPluginUninstalled(pluginID string) error {
 	// The plugin's connections no longer exist: the host environment closes their nodes, as a plugin that is only stopped does not.
 	c.graphIngest.Load().connectionsRemoved(pluginID)
 	checksErr := c.checkHost.Load().pluginUninstalled(pluginID)
-	return errors.Join(checksErr, c.lastKnown.erase(pluginID), c.identities.erase(pluginID))
+	return errors.Join(checksErr, c.ForgetRuns(pluginID), c.lastKnownMetadata.erase(pluginID), c.identities.erase(pluginID))
 }

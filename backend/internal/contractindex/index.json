@@ -8,13 +8,13 @@
     {
       "id": "host/ui-runtime@2",
       "native": "@omniviewdev/runtime/ui/v2",
-      "revision": 69,
+      "revision": 70,
       "kind": [
         "ts",
         "shared-module"
       ],
       "direction": "provided",
-      "digest": "sha256:a8afb0b2a8e63f4c53e94d8de0f92b7f2fb1b5669a06adb3915a0d47734e2938",
+      "digest": "sha256:9425d1f5535a856ba73c5fe92f93ed93f462fcd2140605fa1c0828cebf2abc9e",
       "items": [
         {
           "key": "export:AccessRoute",
@@ -235,6 +235,14 @@
         {
           "key": "export:Coverage",
           "since": 0
+        },
+        {
+          "key": "export:CreateOptions",
+          "since": 70
+        },
+        {
+          "key": "export:CreateOutcome",
+          "since": 70
         },
         {
           "key": "export:DataCoverage",
@@ -1129,6 +1137,18 @@
           "since": 10
         },
         {
+          "key": "export:RunLine",
+          "since": 70
+        },
+        {
+          "key": "export:RunLineProps",
+          "since": 70
+        },
+        {
+          "key": "export:RunView",
+          "since": 70
+        },
+        {
           "key": "export:Scene",
           "since": 0
         },
@@ -1425,6 +1445,10 @@
           "since": 0
         },
         {
+          "key": "export:createObject",
+          "since": 70
+        },
+        {
           "key": "export:defaultVersionRow",
           "since": 0
         },
@@ -1519,6 +1543,10 @@
         {
           "key": "export:membersOf",
           "since": 0
+        },
+        {
+          "key": "export:newPress",
+          "since": 70
         },
         {
           "key": "export:notedGroups",
@@ -1659,6 +1687,14 @@
         {
           "key": "export:useResourceTypes",
           "since": 0
+        },
+        {
+          "key": "export:useRun",
+          "since": 70
+        },
+        {
+          "key": "export:useRuns",
+          "since": 70
         },
         {
           "key": "export:useSignalCatalog",

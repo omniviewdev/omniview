@@ -1,13 +1,13 @@
 {
   "id": "host/ui-runtime@2",
   "native": "@omniviewdev/runtime/ui/v2",
-  "revision": 69,
+  "revision": 70,
   "kind": [
     "ts",
     "shared-module"
   ],
   "direction": "provided",
-  "digest": "sha256:a8afb0b2a8e63f4c53e94d8de0f92b7f2fb1b5669a06adb3915a0d47734e2938",
+  "digest": "sha256:9425d1f5535a856ba73c5fe92f93ed93f462fcd2140605fa1c0828cebf2abc9e",
   "items": [
     {
       "key": "export:AccessRoute",
@@ -228,6 +228,14 @@
     {
       "key": "export:Coverage",
       "since": 0
+    },
+    {
+      "key": "export:CreateOptions",
+      "since": 70
+    },
+    {
+      "key": "export:CreateOutcome",
+      "since": 70
     },
     {
       "key": "export:DataCoverage",
@@ -1122,6 +1130,18 @@
       "since": 10
     },
     {
+      "key": "export:RunLine",
+      "since": 70
+    },
+    {
+      "key": "export:RunLineProps",
+      "since": 70
+    },
+    {
+      "key": "export:RunView",
+      "since": 70
+    },
+    {
       "key": "export:Scene",
       "since": 0
     },
@@ -1418,6 +1438,10 @@
       "since": 0
     },
     {
+      "key": "export:createObject",
+      "since": 70
+    },
+    {
       "key": "export:defaultVersionRow",
       "since": 0
     },
@@ -1512,6 +1536,10 @@
     {
       "key": "export:membersOf",
       "since": 0
+    },
+    {
+      "key": "export:newPress",
+      "since": 70
     },
     {
       "key": "export:notedGroups",
@@ -1652,6 +1680,14 @@
     {
       "key": "export:useResourceTypes",
       "since": 0
+    },
+    {
+      "key": "export:useRun",
+      "since": 70
+    },
+    {
+      "key": "export:useRuns",
+      "since": 70
     },
     {
       "key": "export:useSignalCatalog",
@@ -2908,6 +2944,58 @@
     {
       "key": "member:Coverage.reason",
       "since": 0
+    },
+    {
+      "key": "member:CreateOptions.after",
+      "since": 70
+    },
+    {
+      "key": "member:CreateOptions.name",
+      "since": 70
+    },
+    {
+      "key": "member:CreateOptions.object",
+      "since": 70
+    },
+    {
+      "key": "member:CreateOptions.press",
+      "since": 70
+    },
+    {
+      "key": "member:CreateOptions.route",
+      "since": 70
+    },
+    {
+      "key": "member:CreateOptions.signal",
+      "since": 70
+    },
+    {
+      "key": "member:CreateOptions.target",
+      "since": 70
+    },
+    {
+      "key": "member:CreateOutcome.code",
+      "since": 70
+    },
+    {
+      "key": "member:CreateOutcome.fields",
+      "since": 70
+    },
+    {
+      "key": "member:CreateOutcome.message",
+      "since": 70
+    },
+    {
+      "key": "member:CreateOutcome.retryAfterSeconds",
+      "since": 70
+    },
+    {
+      "key": "member:CreateOutcome.run",
+      "since": 70
+    },
+    {
+      "key": "member:CreateOutcome.status",
+      "since": 70
     },
     {
       "key": "member:DataState.asOf",
@@ -8206,6 +8294,58 @@
       "since": 10
     },
     {
+      "key": "member:RunLineProps.onCreateAgain",
+      "since": 70
+    },
+    {
+      "key": "member:RunLineProps.onOpen",
+      "since": 70
+    },
+    {
+      "key": "member:RunLineProps.run",
+      "since": 70
+    },
+    {
+      "key": "member:RunView.can",
+      "since": 70
+    },
+    {
+      "key": "member:RunView.effect",
+      "since": 70
+    },
+    {
+      "key": "member:RunView.id",
+      "since": 70
+    },
+    {
+      "key": "member:RunView.name",
+      "since": 70
+    },
+    {
+      "key": "member:RunView.open",
+      "since": 70
+    },
+    {
+      "key": "member:RunView.outcome",
+      "since": 70
+    },
+    {
+      "key": "member:RunView.reference",
+      "since": 70
+    },
+    {
+      "key": "member:RunView.said",
+      "since": 70
+    },
+    {
+      "key": "member:RunView.warnings",
+      "since": 70
+    },
+    {
+      "key": "member:RunView.words",
+      "since": 70
+    },
+    {
       "key": "member:Scene.boundaries",
       "since": 1
     },
@@ -10148,6 +10288,14 @@
     {
       "key": "member:useResourceTypes.(0).route",
       "since": 19
+    },
+    {
+      "key": "member:useRuns.(0).route",
+      "since": 70
+    },
+    {
+      "key": "member:useRuns.(0).type",
+      "since": 70
     },
     {
       "key": "member:versionAt.(2).parseInstant",

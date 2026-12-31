@@ -67,7 +67,7 @@ func (s *EstateInventory) claimCatalogRefresh(ctx context.Context, batch *estate
 		lane.catalogRefresh = estateInventoryCatalogRefresh{admission: batch.admission, after: now.Add(estateInventoryDiscoveryInterval)}
 		return false
 	}
-	if lane.catalogRefresh.after.After(now) || s.ctrl.calls.busy(lane.key.pluginID) {
+	if lane.catalogRefresh.after.After(now) || s.ctrl.connectionCalls.busy(lane.key.pluginID) {
 		return false
 	}
 	lane.catalogRefresh = estateInventoryCatalogRefresh{admission: batch.admission, after: now.Add(estateInventoryDiscoveryInterval)}

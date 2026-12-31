@@ -340,9 +340,9 @@ func (s *storm) leftNothing() {
 	c := s.ctrl
 	require.Zero(s.t, s.asking.Load(), "starts that the plugin still makes")
 	// Copied first: a test that stops with a lock held leaves the storm waiting for it.
-	c.calls.mu.Lock()
-	active, waiting := maps.Clone(c.calls.active), maps.Clone(c.calls.waiting)
-	c.calls.mu.Unlock()
+	c.connectionCalls.mu.Lock()
+	active, waiting := maps.Clone(c.connectionCalls.active), maps.Clone(c.connectionCalls.waiting)
+	c.connectionCalls.mu.Unlock()
 	require.Empty(s.t, active, "a start or stop is still registered")
 	require.Empty(s.t, waiting, "a profile change still waits")
 	c.agentStarts.mu.Lock()
@@ -350,7 +350,7 @@ func (s *storm) leftNothing() {
 	c.agentStarts.mu.Unlock()
 	require.Empty(s.t, runs, "a start for an agent is left")
 	require.Empty(s.t, others, "a start by someone else is still counted")
-	for name, kept := range map[string]*sync.Map{"expected": &c.expected, "starting": &c.starting} {
+	for name, kept := range map[string]*sync.Map{"expected": &c.expectedStarts, "starting": &c.runningStarts} {
 		kept.Range(func(key, _ any) bool {
 			require.Fail(s.t, "a start is left", "%s: %v", name, key)
 			return false

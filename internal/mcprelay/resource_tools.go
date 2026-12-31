@@ -836,6 +836,11 @@ func constOrEnum(values map[string]bool) map[string]any {
 	return map[string]any{actions.SchemaKeyType: actions.SchemaTypeString, actions.SchemaKeyEnum: list}
 }
 
+// createInWindow is what an agent reads of a create that its plugin declares.
+const createInWindow = "Agents cannot create this yet. Create it in the window."
+
+var errCreateInWindow = resourcev2.NewError(codeUnsupported, createInWindow)
+
 func (binding *ResourceBinding) arguments(raw []byte) (resourceArguments, resourcev2.ReadTarget, error) {
 	var args resourceArguments
 	if binding.Operation == opResourceAction && !actions.MCPResourceActionEligible(binding.ActionDescriptor) {
@@ -863,6 +868,12 @@ func (binding *ResourceBinding) arguments(raw []byte) (resourceArguments, resour
 			return args, target, resourcev2.NewError(codeInvalidRequest, "reference type is not advertised by this tool")
 		}
 		target, descriptor, resourceType = rt.Target, rt.Descriptor, args.Reference.Address.Type
+	}
+	if binding.Operation == opResourceMutate && binding.Verb == resourcev2.VerbCreate {
+		// What such a create does must be shown to a person, and it can go on after the call.
+		if _, declared, _ := resourcev2.DeclaredCreate(descriptor); declared {
+			return args, target, errCreateInWindow
+		}
 	}
 	if args.Scope != nil {
 		target.Scope = args.Scope

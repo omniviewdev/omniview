@@ -210,7 +210,7 @@ func newLoggedController(t *testing.T) (*controller, *logtest.RecordingSink) {
 	require.True(t, ok)
 	ctrl.emitter = newRecordingEmitter()
 	t.Cleanup(ctrl.Hub.Runs().StopAll)
-	t.Cleanup(ctrl.lastKnown.close)
+	t.Cleanup(ctrl.lastKnownMetadata.close)
 	return ctrl, sink
 }
 
@@ -1312,9 +1312,9 @@ func TestTheNameOfARemovedConnectionGoesAfterTheProfileLockIsLetGo(t *testing.T)
 	removed := make(chan error, 1)
 	go func() { removed <- h.ctrl.RemoveConnection(ctx, failurePlugin, "c1") }()
 	<-entered
-	free := h.ctrl.profiles.plugin("p1").TryLock()
+	free := h.ctrl.profileLocks.plugin("p1").TryLock()
 	if free {
-		h.ctrl.profiles.plugin("p1").Unlock()
+		h.ctrl.profileLocks.plugin("p1").Unlock()
 	}
 	require.True(t, free, "the profile lock is held while the name of the removed connection is taken away")
 	letGo()

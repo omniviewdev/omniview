@@ -64,7 +64,7 @@ const forbidden: AppError = {
 };
 
 /** The one shape a rejection has: an `Error` that holds the host's public problem and nothing else. `parseAppError` reads it back, as it reads a rejection of any other call. */
-function rejection(problem: AppError): Error {
+export function rejection(problem: AppError): Error {
   const raised = Object.assign(new Error(problem.detail), problem);
   raisedHere.add(raised);
   return raised;

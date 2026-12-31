@@ -14,13 +14,18 @@ import { localFile, publishedTypes } from './resolve';
 const runtime = '@omniviewdev/runtime/ui/v2';
 /** What the host's copy of the runtime entry leaves out for a contribution, and why (A29, LH2): the names that stay with the owner's own pages. */
 const withheldNames: Readonly<Record<string, string>> = {
+  RunLine: "the line of a create stays with the plugin's own pages",
   callAction: "running an action of the backend stays with the plugin's own pages",
+  createObject: "creating an object stays with the plugin's own pages",
   extensionRootOf: "the handle of the owner's native root stays with the owner's own page",
+  newPress: "creating an object stays with the plugin's own pages",
   openResource:
     "a view opens a row it was given with the kit's `Link` with `to={{ linked: handle }}`, on a person's press",
   pluginData: "a plugin's own saved data stays with the plugin's own pages",
   runAction: "running an action of the backend stays with the plugin's own pages",
   telemetry: "a plugin's telemetry is recorded by the plugin's own pages",
+  useRun: "the runs of the plugin's creates stay with the plugin's own pages",
+  useRuns: "the runs of the plugin's creates stay with the plugin's own pages",
 };
 const roleEntries = ['extension.ts', 'entry.ts', 'features.ts', 'views.tsx'];
 

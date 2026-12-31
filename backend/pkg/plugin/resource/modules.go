@@ -6,6 +6,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/internal/appstate"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
@@ -68,39 +69,69 @@ func (c *controller) joinModules(boundary *invocation.Boundary) {
 		movesEnding:          nil,
 		answerLocks:          nil,
 		unsavedTargets:       nil,
+		unsavedMoves:         nil,
 		onMoved:              nil,
 		onAccepted:           nil,
 		onMoveAnswered:       nil,
 		onStopped:            nil,
 		isGiven:              nil,
 	}
+	c.connectionMetadata = connectionMetadata{
+		generations:       &c.generations,
+		connectionBook:    &c.connectionBook,
+		logger:            c.logger,
+		recheckCatalog:    c.recheckCatalog,
+		lastKnownMetadata: newLastKnownMetadata(c.logger, store),
+	}
 	c.connectionLife = connectionLife{
 		generations:            &c.generations,
 		connectionBook:         &c.connectionBook,
 		connectionTargets:      &c.connectionTargets,
+		connectionMetadata:     &c.connectionMetadata,
 		viewOwners:             &c.viewOwners,
 		inventorySubscriptions: &c.inventorySubscriptions,
 		logger:                 c.logger,
+		pluginStoreFn:          store,
 		sources:                func() connectionSources { return c.sources },
-		refusedChecks:          func() refusalRetrier { return c.checkHost.Load() },
-		refusedHistory:         func() refusalRetrier { return c.graphIngest.Load() },
-		recheckCatalog:         c.recheckCatalog,
+		checks:                 func() connectionChecks { return c.checkHost.Load() },
+		recording:              func() connectionRecording { return c.graphIngest.Load() },
+		catalogs:               c,
 		onStartCommitted: func(pluginID, connectionID string) {
 			c.searchObservations.noteConnectionStarted(observedSearchRouteKey{pluginID, connectionID})
 			c.estateInventory.Load().connectionReady(pluginID, connectionID)
+			c.RunsConnection(pluginID, connectionID)
 		},
-		startConnection:       c.startConnection,
-		stopRunningGeneration: c.stopRunningGeneration,
-		proveSignIn:           c.proveSignIn,
-		profiles:              profileLocks{mu: sync.Mutex{}, of: nil, listingWait: 0, startWait: 0},
-		calls:                 connectionCalls{mu: sync.Mutex{}, active: nil, waiting: nil, ended: nil},
-		hooks:                 nativeHooks{mu: sync.RWMutex{}, change: nil, credentials: nil},
-		comebacks:             comebacks{mu: sync.Mutex{}, plugins: nil, removed: nil},
-		proofs:                signInProofs{mu: sync.Mutex{}, proven: nil},
-		held:                  connectionHolds{mu: sync.RWMutex{}, by: nil},
-		expected:              sync.Map{},
-		starting:              sync.Map{},
-		background:            ownedWork{mu: sync.Mutex{}, running: sync.WaitGroup{}, ctx: nil, cancel: nil, closed: false},
-		lastKnown:             newLastKnownMetadata(c.logger, store),
+		tellRuns:               func(pluginID, connectionID string) { c.RunsConnection(pluginID, connectionID) },
+		onClientReady:          c.newClientReady,
+		onClientStopping:       c.endConnectionReads,
+		sourceStates:           c.GetSourceStates,
+		connectionRemovedHooks: nil,
+		profileLocks:           profileLocks{mu: sync.Mutex{}, of: nil, listingWait: 0, startWait: 0},
+		connectionCalls:        connectionCalls{mu: sync.Mutex{}, active: nil, waiting: nil, ended: nil},
+		nativeHooks:            nativeHooks{mu: sync.RWMutex{}, change: nil, credentials: nil},
+		comebacks:              comebacks{mu: sync.Mutex{}, plugins: nil, removed: nil},
+		signInProofs:           signInProofs{mu: sync.Mutex{}, proven: nil},
+		heldConnections:        connectionHolds{mu: sync.RWMutex{}, by: nil},
+		expectedStarts:         sync.Map{},
+		runningStarts:          sync.Map{},
+		agentStarts:            agentStarts{mu: sync.Mutex{}, runs: nil, others: nil},
+		autoConnectMu:          sync.Mutex{},
+		autoConnectAttempts:    make(map[string]string),
+		backgroundWork:         ownedWork{mu: sync.Mutex{}, running: sync.WaitGroup{}, ctx: nil, cancel: nil, closed: false},
+	}
+	c.creates = createRuns{
+		generations: &c.generations,
+		book:        &c.connectionBook,
+		targets:     &c.connectionTargets,
+		host:        c,
+		path: func(pluginID string, route resourcev2.AccessRoute, provider ResourceProvider, admission catalogAdmission) createPath {
+			return actionCatalogSource{ctrl: c, plugin: pluginID, route: route, provider: provider, admission: admission}
+		},
+		pluginName: func(pluginID string) string { return c.PluginName(pluginID) },
+		wrote: func(pluginID, connectionID string, target resourcev2.TypeActionTarget, scope []resourcev2.ScopeEntry) {
+			c.sources.wroteTo(pluginID, connectionID, target, scope)
+		},
+		mu:    sync.Mutex{},
+		heard: nil,
 	}
 }

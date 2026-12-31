@@ -7,6 +7,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/actions"
 	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
+	"github.com/omniviewdev/omniview/backend/pkg/writegate"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
@@ -677,6 +678,28 @@ type actionCatalogSource struct {
 	route     resourcev2.AccessRoute
 	provider  ResourceProvider
 	admission catalogAdmission
+}
+
+// The path of every write on this route, as a create gets it (createPath).
+
+func (s actionCatalogSource) admitWrite(ctx context.Context, request any, stamp *actions.Stamp) (context.Context, resourcev2.ResourceType, error) {
+	return s.ctrl.admitMutation(ctx, s, request, stamp)
+}
+
+func (s actionCatalogSource) writeOfferedAgain(ctx context.Context, asked actions.Stamp, digest string, request any) (offered, error) {
+	return s.ctrl.offeredAgain(ctx, s, asked, digest, request)
+}
+
+func (s actionCatalogSource) writeFence(ctx context.Context, stamp actions.Stamp) error {
+	return s.ctrl.finalMutationFence(ctx, s, stamp)
+}
+
+func (s actionCatalogSource) mutate(ctx context.Context, pass writegate.Pass, mutator resourcev2.Mutator, request resourcev2.MutationRequest, descriptor resourcev2.ResourceType) (resourcev2.Record, error) {
+	return s.ctrl.dispatchMutation(ctx, pass, s, mutator, request, descriptor)
+}
+
+func (s actionCatalogSource) writeModes(ctx context.Context, stamp actions.Stamp, descriptor resourcev2.ResourceType, request resourcev2.MutationRequest) (applyWriteModes, error) {
+	return s.ctrl.applyModesOf(ctx, s, stamp, descriptor, request)
 }
 
 func (s actionCatalogSource) current(ctx context.Context) error {

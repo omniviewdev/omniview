@@ -70,6 +70,40 @@ To name what is made or changed, put a parameter in the title of the question: `
 
 A page that needs the outcome of a write calls `runAction({ pluginID, request, signal? })` from `@omniviewdev/runtime/ui/v2`, with the action's own plugin id and a resource or type target. It reads `status`: `ok` has the action's `value` (for a streaming action, `ok` comes with an `activityId` when your backend is ready, and means that the run started: its record in Activity says how it ends); `error` has the host's class (`code`) and public sentence (`message`), and a sent run may have changed something before it failed (`fields` holds your own field map when your backend answered one for your own action, above; the apply has none); `cancelled` is a stop by the page's signal or the host; `denied` means the action did not run because the person declined or the confirmation expired, or the host refused the request before sending it; after a decline the same call is `denied` again for a short time without asking the person again. The person is asked only when the action is destructive or declares a confirmation, and a write is recorded in Activity. The page cannot approve for the person or pass anything that skips a question. Word `denied` as "Not approved" only when it has no `code` and no `withdrawn`, and never retry it automatically: the person's answer stands. With `code: 'UNAUTHORIZED'` the login of the connection was not accepted, with `FORBIDDEN` the permission is missing, with `PAUSED` the host asks nobody for `retryAfterSeconds`, and with `withdrawn` the page on screen changed. None of these four is the person's answer to this request: say the reason instead. A preview is a separate request that `runAction` does not make. `callAction` refuses an action whose descriptor says `write` or `destructive`, before anything is asked or recorded, with a sentence that says to use `runAction`: run a write with `runAction`. An action with no effect or an unknown one never reaches the catalog (`INVALID_REQUEST`). A read that declares a confirmation still asks first. Neither call is isolated from the rest of the page's code, which shares the window's JavaScript realm: do not rely on them to keep a page from reaching the host.
 
+### Create an object from a page
+
+A page of yours creates one object with `createObject` from `@omniviewdev/runtime/ui/v2`. The host asks the person, always and in its own window, saves the run, sends the write once and follows it, also after a restart of Omniview. A host that predates it has no such name, so test for it.
+
+```tsx
+const [press, setPress] = useState(newPress); // One press of the person. It stands while the form does.
+
+async function create() {
+  try {
+    const outcome = await createObject({ route, target, name, object, press, signal });
+    if (outcome.status === 'run') close(); // It was sent. It does not mean that it worked.
+    else if (outcome.status === 'refused') {
+      show(outcome.message, outcome.fields);
+      setPress(newPress());
+    }
+  } catch {
+    showRetry(); // The call was lost. Try again with the SAME press and content.
+  }
+}
+
+// Above the list of the type:
+const runs = useRuns({ route, type: 'widgets' });
+return runs.map((run) => <RunLine key={run.id} run={run} onOpen={open} onCreateAgain={openForm} />);
+```
+
+- **Read `status` first.** `run`: it was sent, and `run` says how it stands. `refused`: it was not taken, and `message` and `fields` say why. `denied`: the person said no or was not asked, or your page is not the one on screen. `cancelled`: your `signal` took the question back. Where your backend stops while the question stands, it is `refused`: nothing was sent.
+- **A rejection is a lost call.** Nothing is known then, not even that nothing was sent. Call again with the same `press` and the same content: a run that exists is answered, nobody is asked twice and nothing is sent twice. A new press after a rejection can make a second object.
+- **After `refused`, make a new press.** It is always right. A press that was refused after the send, or that was used for other content, is refused again and never sent again. One that was refused before the send left nothing behind, and the same press would be asked about as a new one. With the code `PRESS_USED` the press was used for other content, and that first run can have made its object: the runtime names it in the next question by itself.
+- **`signal` takes back a question, never a write.** After the send the call answers with the run.
+- **It answers** at the first answer of your backend, or 5 seconds after the send with the run still open. `useRun(id)` follows one run. `useRuns` finds the runs of a type again after a restart, when your page has lost their ids.
+- **Draw a run with `RunLine`**, above the list and never as a row of it. It has the name of the object, the host's words, the sentence and the warnings of your backend under your plugin's name, and the buttons that the run has now. You give it Open (`onOpen`) and Create again (`onCreateAgain`, whose argument is the `after` of the next `createObject`); the host does the others. A line that has ended, and one that says that Omniview cannot read an earlier write, has a cross that takes it out of `useRuns`; a run comes back if a later look finds another end. Open the object only when `run.can` has `open`.
+
+Only the page on screen may create, for its own plugin, in the connection that it is shown in. A contribution cannot.
+
 ### An action with no connection
 
 A page may be read in no connection (`scope: 'plugin'`). To read or change something there, offer the action in `PluginActions` of your resource config, with scope `plugin`, and ask for it with an empty connection and no target:

@@ -637,7 +637,7 @@ func TestAReadThatRequiresAConfirmationEndsWhatWasAdmittedWithoutIt(t *testing.T
 	list := listConnectionsInfo("widgets", "Widgets")
 	graph := tool
 	graph.MCPName, graph.Group, graph.nativeOperations = "widgets_graph", "", []string{"graph.read"}
-	// The grouped write tool asks before a delete and not before a create or an update, until a rule says so.
+	// The grouped write tool always asks before a delete and a create, and before an update once a rule says so.
 	groups := resourceGroupTools("widgets", "Widgets")
 	write := groups[slices.IndexFunc(groups, func(tool ToolInfo) bool { return tool.Group == resourceWriteGroup })]
 	mutation := func(verb string) *ToolInfo {
@@ -673,7 +673,7 @@ func TestAReadThatRequiresAConfirmationEndsWhatWasAdmittedWithoutIt(t *testing.T
 			call := admit(&authorityCall{tool: tool, connection: "beta"})
 			listing := admit(&authorityCall{tool: list})
 			reading := admit(&authorityCall{tool: graph})
-			creating := admit(&authorityCall{tool: write, resolved: mutation("create"), connection: "beta"})
+			creating := admit(&authorityCall{tool: write, resolved: mutation("create"), connection: "beta", confirm: true})
 			updating := admit(&authorityCall{tool: write, resolved: mutation("update"), connection: "beta"})
 			confirmed := admit(&authorityCall{tool: write, resolved: mutation("delete"), connection: "beta", confirm: true})
 			next := cfg
@@ -683,7 +683,7 @@ func TestAReadThatRequiresAConfirmationEndsWhatWasAdmittedWithoutIt(t *testing.T
 			require.Equal(t, c.ends, content.Err() != nil, "the content read")
 			require.Equal(t, c.ends, listing.Err() != nil, "the list of connections")
 			require.Equal(t, c.ends, reading.Err() != nil, "the tool that reads the graph")
-			require.Equal(t, c.ends, creating.Err() != nil, "a create")
+			require.NoError(t, creating.Err(), "a create, which is always asked")
 			require.Equal(t, c.ends, updating.Err() != nil, "an update")
 			require.NoError(t, confirmed.Err(), "a call the person is asked about already")
 		})

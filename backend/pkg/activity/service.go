@@ -176,6 +176,10 @@ type Service struct {
 	// is what it lists ended runs since, "" until it is asked.
 	troubleChanged func()
 	troubleSince   string
+	// followed says which rows are of runs that go on without the host: see [WithFollowedRuns].
+	followed func(id string) bool
+	// cleared is when a person last cleared the history, nil until it is read (run_rows.go).
+	cleared *time.Time
 	// moves are the moves of the connections, nil until they are asked for: see [Service.ConnectionMoved].
 	moves *savedMoves
 	// objects are the names of the objects of runs that no record says the object of. They are held in memory only.
@@ -283,7 +287,7 @@ func NewService(root *appstate.ScopedRoot, emit func(string, Change), options ..
 		return cmp.Compare(s.state.Records[a].Record.Revision, s.state.Records[b].Record.Revision)
 	}) {
 		v := s.state.Records[id]
-		lostTask := active(v.Record)
+		lostTask := active(v.Record) && !s.isFollowed(id)
 		lostAlert := v.Record.Alert != nil && v.Record.Alert.State == stateFiring
 		if !lostTask && !lostAlert {
 			continue

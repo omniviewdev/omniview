@@ -428,11 +428,11 @@ func (l *connectionLife) beginConnectionCall(
 	key := connectionCallKey{plugin: pluginID, connection: connectionID}
 	inside := insideConnectionCall(ctx)
 	for {
-		lock, err := l.profiles.take(ctx, pluginID)
+		lock, err := l.profileLocks.take(ctx, pluginID)
 		if err != nil {
 			return ctx, nil, err
 		}
-		wake, answer := l.calls.begin(key, inside)
+		wake, answer := l.connectionCalls.begin(key, inside)
 		if answer == verdictProceed {
 			return WithinConnectionCall(ctx, pluginID, connectionID), &connectionCall{life: l, key: key, held: lock}, nil
 		}
@@ -461,7 +461,7 @@ func (call *connectionCall) releaseProfiles() {
 // from a fully released state.
 func (call *connectionCall) end() {
 	call.releaseProfiles()
-	call.life.calls.end(call.key)
+	call.life.connectionCalls.end(call.key)
 }
 
 // lockProfilesQuiescent takes the profile lock of the plugin once no start or
@@ -476,13 +476,13 @@ func (call *connectionCall) end() {
 func (l *connectionLife) lockProfilesQuiescent(ctx context.Context, pluginID string) (*profileLock, error) {
 	inside := insideConnectionCall(ctx)
 	wait := &transactionWait{plugin: pluginID}
-	defer l.calls.leave(wait)
+	defer l.connectionCalls.leave(wait)
 	for {
-		lock, err := l.profiles.take(ctx, pluginID)
+		lock, err := l.profileLocks.take(ctx, pluginID)
 		if err != nil {
 			return nil, err
 		}
-		wake, answer := l.calls.quiesce(wait, inside)
+		wake, answer := l.connectionCalls.quiesce(wait, inside)
 		if answer == verdictProceed {
 			return lock, nil
 		}

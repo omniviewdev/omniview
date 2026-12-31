@@ -190,6 +190,13 @@ func (sc *sourceCoordinator) wroteWithoutRun(pluginID string, request resourcev2
 	}, "")
 }
 
+// wroteTo is the end of a create, whose object may have no name yet: every list that can hold it is read again.
+func (sc *sourceCoordinator) wroteTo(pluginID, connection string, target resourcev2.TypeActionTarget, scope []resourcev2.ScopeEntry) {
+	sc.mu.Lock()
+	defer sc.mu.Unlock()
+	sc.wroteLocked(sourceWrite{plugin: pluginID, connection: connection, typ: target.Type, key: "", authority: "", scope: scope}, "")
+}
+
 // oweRunRefreshLocked is told that what the session reads was written until now. The caller holds the coordinator's lock.
 func (sc *sourceCoordinator) oweRunRefreshLocked(s *sourceSession) {
 	now := sc.now()

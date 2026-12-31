@@ -213,7 +213,7 @@ func TestPathsThatWaitForTheirOwnCallFailFastInsideAProviderCall(t *testing.T) {
 			require.NoError(t, awaitDone(t, scope.goCall(trigger), "the "+where))
 			requireProbeResults(t, probes, results)
 			requireProfilesMuFree(t, ctrl)
-			require.False(t, ctrl.calls.registered(connectionCallKey{plugin: "p1", connection: "lease"}))
+			require.False(t, ctrl.connectionCalls.registered(connectionCallKey{plugin: "p1", connection: "lease"}))
 		})
 	}
 }

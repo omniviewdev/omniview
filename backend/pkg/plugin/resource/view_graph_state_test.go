@@ -524,3 +524,43 @@ func TestTheInfoOfEveryHistoryIsOneUpstreamForEachWindowAndCountsOnlyWhatItsWind
 		assert.Equal(t, 1, rig.slotsHeld(narrow.owner))
 	})
 }
+
+func availableOf(t *testing.T, event viewdata.Event) bool {
+	t.Helper()
+	var info GraphQueryInfo
+	require.NoError(t, json.Unmarshal([]byte(viewAnswerOf(t, event)), &info))
+	return info.Available
+}
+
+// A history that fails is a fact about no connection: with none connected nothing differs between two states of one, and the ingest holds none that is connected afterwards, so what is not told as it fails is never told.
+func TestAHistoryThatFailsWithNoConnectionIsToldToAViewOfEveryHistory(t *testing.T) {
+	for _, later := range []string{"the open view", "a connection and a view that come later"} {
+		t.Run(later, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				host := newHostWindowRealm()
+				rig := newGraphArmRigOver(t, &host)
+				rig.ingest.connectionStopped("p1", "busy")
+				rig.ingest.connectionStopped("p1", "quiet")
+				synctest.Wait()
+				reader := rig.hostReader(host)
+				binding := graphBindingText("info", map[string]any{"pluginID": ""})
+				opened := rig.open(reader, binding)
+				require.True(t, availableOf(t, lastTold(reader, opened)))
+
+				rig.historyFails()
+				rig.settleState()
+				if later == "the open view" {
+					assert.False(t, availableOf(t, lastTold(reader, opened)))
+					return
+				}
+
+				rig.ingest.connectionReady("p1", "busy")
+				rig.settleState()
+				second := rig.open(reader, binding)
+				rig.settleState()
+				assert.False(t, availableOf(t, lastTold(reader, second)), "a view opened beside the first is not given the answer from before")
+				assert.False(t, availableOf(t, lastTold(reader, opened)))
+			})
+		})
+	}
+}

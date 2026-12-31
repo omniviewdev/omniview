@@ -59,7 +59,7 @@ func (s *systems) counts() (int, int) {
 }
 
 func publish(ctrl *controller, generation *pluginState, native, listed []types.Connection) error {
-	lock, err := ctrl.profiles.take(testInvocationContext(), "plugin")
+	lock, err := ctrl.profileLocks.take(testInvocationContext(), "plugin")
 	if err != nil {
 		return err
 	}
@@ -79,7 +79,7 @@ func TestAListingIsToldBeforeAnybodyCanReadIt(t *testing.T) {
 		assert.Equal(t, "plugin", pluginID)
 		over, end := context.WithCancel(t.Context())
 		end()
-		_, err := ctrl.profiles.take(over, pluginID)
+		_, err := ctrl.profileLocks.take(over, pluginID)
 		require.Error(t, err, "a second listing could overtake this one")
 		assert.Empty(t, ctrl.getConnections("plugin"), "the listing is published already")
 		assert.Empty(t, emitter.EventsWithKey("plugin/connection/sync"))

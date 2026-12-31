@@ -679,19 +679,23 @@ func TestRecordingEmitter_Reset(t *testing.T) {
 // Test helpers
 // ============================================================================
 
-// logTo has the controller and each of its modules log there: every one of them has the logger itself.
+// logTo has the controller, each of its modules and their stores log there: every one of them has the logger itself.
 func logTo(ctrl *controller, logger logging.Logger) {
 	ctrl.logger = logger
 	ctrl.generations.logger = logger
 	ctrl.connectionBook.logger = logger
+	ctrl.identities.names.logger = logger
+	ctrl.identities.looks.logger = logger
 	ctrl.connectionTargets.logger = logger
+	ctrl.connectionMetadata.logger = logger
 	ctrl.connectionLife.logger = logger
+	ctrl.lastKnownMetadata.logger = logger
 }
 
 // newJoinedController is a controller with its modules and nothing else of what NewController makes. A test fills the modules after this:
 // joining makes each of them anew.
 func newJoinedController() *controller {
-	ctrl := &controller{logger: logging.NewNop()}
+	ctrl := &controller{logger: logging.NewNop(), Hub: actions.New(nil, func(string, actions.ActionSnapshot) {})}
 	ctrl.joinModules(nil)
 	return ctrl
 }
@@ -712,7 +716,7 @@ func newTestControllerWithEmitter(t testing.TB) (*controller, *recordingEmitter)
 	t.Cleanup(func() { keepNoneIdle(ctrl) })
 	t.Cleanup(ctrl.Hub.Runs().StopAll)
 	// The state service closes after this cleanup: no write of the last-known metadata may be left to fire after it.
-	t.Cleanup(ctrl.lastKnown.close)
+	t.Cleanup(ctrl.lastKnownMetadata.close)
 	t.Cleanup(func() {
 		ctrl.pluginsMu.Lock()
 		defer ctrl.pluginsMu.Unlock()

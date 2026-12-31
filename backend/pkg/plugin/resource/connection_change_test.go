@@ -40,6 +40,27 @@ func TestNoopConnectionRefreshDoesNotRetireBorrowedCalls(t *testing.T) {
 	require.Zero(t, retired.Load())
 }
 
+// Who borrows the connection is told before the change waits for the starts and stops that run: one of those can be waiting for a borrower.
+func TestAProfileChangeEndsTheCallsThatBorrowTheConnection(t *testing.T) {
+	ctrl, _, _ := lifecycleCallFixture(t)
+	lock, err := ctrl.profileLocks.take(t.Context(), "p1")
+	require.NoError(t, err)
+	told := make(chan string, 1)
+	ctrl.AddConnectionChangeHook(func(_, connection string) { told <- connection })
+	save := saveCall(ctrl, "p1", cachedConnection(t, ctrl, "p1", "p1-native"))
+	saved := make(chan error, 1)
+	go func() { saved <- save() }()
+	select {
+	case connection := <-told:
+		require.Equal(t, "p1-native", connection)
+	case <-time.After(callTimeout):
+		t.Error("nobody was told while the change waited")
+	}
+	ctrl.AddConnectionChangeHook(nil)
+	lock.release()
+	require.NoError(t, <-saved)
+}
+
 // Every retirement of a source tells the change hook, outside the resource locks: a native rediscovery and the removal of a watched
 // connection advance the source epoch as a stop does, and a question that waits on the borrowed route ends with them.
 func TestEverySourceRetirementTellsTheChangeHook(t *testing.T) {
