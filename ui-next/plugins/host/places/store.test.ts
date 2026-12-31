@@ -11,6 +11,8 @@ import {
 } from '../home/homeTesting';
 import { staticPanel } from '../../../shell/panel/testing';
 import type { EnvironmentSource } from '../../../shell/organization/contracts';
+import { appArea } from '../context/contributions';
+import { newTabRoute } from '../pages/newTabRoute';
 import { createPlaces } from './store';
 
 const widgets = (cluster: string) => dest('stack', 'services', { connection: cluster });
@@ -83,6 +85,13 @@ describe('the places of the window', () => {
     tabs.open(widgets('b'), { how: 'background' });
     expect(row()).toEqual([['b', 'a'], ['g']]);
     expect(places.getSnapshot().chosen?.name).toBe('a');
+  });
+
+  it('are named by the app that an empty tab stands in, though its page is the window’s own', () => {
+    const { tabs, places } = world();
+    vi.spyOn(tabs, 'areaOf').mockReturnValue(appArea('stack'));
+    tabs.open({ route: newTabRoute({ plugin: 'stack' }) }, { how: 'new' });
+    expect(places.getSnapshot().chosen?.name).toBe('stack');
   });
 
   it('say that the connection on screen is production, and follow no other card', () => {
