@@ -29,6 +29,7 @@ export {
     ProblemsPayload,
     ReadPayload,
     ReadRecord,
+    RefusedScope,
     SchemaDocument,
     SchemaPayload,
     SchemaStatus,

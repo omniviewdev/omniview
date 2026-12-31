@@ -57,14 +57,14 @@ func answeredFailureCode(status types.ConnectionStatusCode) string {
 // publishStartFailure keeps and announces the failure of a start whose provider call returned
 // startErr. The start is admitted once more first, as every other result of a start is, and a refusal
 // publishes nothing (announceStartFailure); the caller is given the provider's error all the same.
-func (c *controller) publishStartFailure(
+func (l *connectionLife) publishStartFailure(
 	ctx context.Context, pluginID, connectionID string, generation *pluginState, epoch uint64, startErr error,
 ) {
 	request, _ := invocation.FromContext(ctx)
 	failure := apperror.ForResource(startErr, request.ID())
 	// The public form only: the raw error stays with the caller's copy of it.
 	failure.Err = nil
-	_ = c.announceStartFailure(ctx, pluginID, connectionID, generation, epoch, types.ConnectionStatusFailed, failure, "")
+	_ = l.announceStartFailure(ctx, pluginID, connectionID, generation, epoch, types.ConnectionStatusFailed, failure, "")
 }
 
 // publishAnsweredFailure keeps and announces the failure of a start whose provider call ended without
@@ -73,7 +73,7 @@ func (c *controller) publishStartFailure(
 // plugin's text. The event keeps the status the provider answered and is named as the event of every
 // answered start is: the connection the provider returned, else its id. The host's refusal is
 // returned when the start is not admitted (announceStartFailure), and then nothing is published.
-func (c *controller) publishAnsweredFailure(
+func (l *connectionLife) publishAnsweredFailure(
 	ctx context.Context, pluginID, connectionID string, generation *pluginState, epoch uint64, answer types.ConnectionStatus, code string,
 ) error {
 	name := connectionID
@@ -83,7 +83,7 @@ func (c *controller) publishAnsweredFailure(
 	request, _ := invocation.FromContext(ctx)
 	failure := apperror.ForResource(resource.NewError(code, ""), request.ID())
 	failure.Err = nil
-	return c.announceStartFailure(ctx, pluginID, connectionID, generation, epoch, answer.Status, failure, name)
+	return l.announceStartFailure(ctx, pluginID, connectionID, generation, epoch, answer.Status, failure, name)
 }
 
 // announceStartFailure admits the start once more, keeps failure and emits the event that says it. A
@@ -92,30 +92,31 @@ func (c *controller) publishAnsweredFailure(
 // or emitted, and the refusal is returned. The reason is kept before the event is emitted, so that a
 // window that reads the list on the event finds it. name is the name of the event; "" is the name the
 // windows know the connection by (keepStartFailure).
-func (c *controller) announceStartFailure(
+func (l *connectionLife) announceStartFailure(
 	ctx context.Context, pluginID, connectionID string, generation *pluginState, epoch uint64,
 	status types.ConnectionStatusCode, failure *apperror.AppError, name string,
 ) error {
 	// pluginsMu is held across the check and the keeping, so that the generation checked cannot
 	// be retired between them: its unload clears the reasons after it took pluginsMu.
-	c.pluginsMu.RLock()
-	if refusal := c.checkBorrowableStartLocked(ctx, pluginID, connectionID, generation, epoch); refusal != nil {
-		c.pluginsMu.RUnlock()
+	l.generations.pluginsMu.RLock()
+	if refusal := l.generations.checkBorrowableStartLocked(ctx, pluginID, connectionID, generation, epoch); refusal != nil {
+		l.generations.pluginsMu.RUnlock()
 		return refusal
 	}
-	listedName := c.keepStartFailure(pluginID, connectionID, failure)
-	c.pluginsMu.RUnlock()
-	c.starting.Delete(connectionCallKey{plugin: pluginID, connection: connectionID}) // It is over for who reads the list on the event.
+	listedName := l.connectionBook.keepStartFailure(pluginID, connectionID, failure)
+	l.generations.pluginsMu.RUnlock()
+	l.starting.Delete(connectionCallKey{plugin: pluginID, connection: connectionID}) // It is over for who reads the list on the event.
 	if name == "" {
 		name = listedName
 	}
 
-	c.emitConnectionStatus(ConnectionStatusPayload{
+	l.connectionBook.emitConnectionStatus(ConnectionStatusPayload{
 		PluginID:     pluginID,
 		ConnectionID: connectionID,
 		Status:       string(status),
 		Name:         name,
 		Error:        failure,
+		Since:        nil,
 	})
 	return nil
 }

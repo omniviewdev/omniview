@@ -1,6 +1,7 @@
 import {
   Button,
   DataView,
+  Notice,
   PageHeader,
   SearchField,
   WorkspaceToolbar,
@@ -112,6 +113,7 @@ import {
   type SelectedRows,
 } from './selection';
 import { keepSort, keptSort, sortInForce } from './sort';
+import { confirmedFor, refusedWords, StandingContext } from './standing';
 import { useRefreshFeedback } from './useRefreshFeedback';
 import { SEARCH_DELAY_MS, useSearchDraft } from './useSearchDraft';
 import { useScrollMemory } from './useScrollMemory';
@@ -910,6 +912,8 @@ type CollectionProps<TRow> = ListMenus<TRow> & {
   /** What stands under the page header and over the toolbar: the list's summary. Absent: the header alone. */
   readonly lead?: ReactNode;
   readonly diagnostics?: ReactNode;
+  /** What of the list the person may not read, in words. */
+  readonly refused?: string | undefined;
 };
 
 /** Do not mount a plugin list hook to recover from saved state that its definition cannot apply. */
@@ -1048,6 +1052,9 @@ function ListLayout<TRow>({
   const refresh = useMemo(() => linked?.refreshing(readRows) ?? readRows, [linked, readRows]);
   const signIn = useContext(SignInContext);
   useReadAfterLogin(signIn, source.state, refresh);
+  const standing = useContext(StandingContext);
+  const confirmed = useCallback((asked: number) => confirmedFor(standing, asked), [standing]);
+  const refused = refusedWords(definition.title, standing);
   const feedback = useRefreshFeedback({
     title: definition.title,
     refresh,
@@ -1057,8 +1064,12 @@ function ListLayout<TRow>({
       collection.state.kind === 'error' ||
       availability === 'suspended' ||
       asks,
+    stale: asks,
+    // Rows that are out of date with no failure beside them are on their way.
+    reading: source.refreshing || (asks && source.state.kind !== 'failed'),
     scope: refreshAvailability === 'denied' ? null : scope,
     acknowledge: definition.refreshNotice !== 'none',
+    confirmed,
   });
   const failedRefresh = feedback.operation?.state === 'failed';
   const recovery =
@@ -1128,6 +1139,7 @@ function ListLayout<TRow>({
     <ListCollection
       {...collection}
       {...menus}
+      refused={refused}
       diagnostics={
         source.state.kind === 'failed' &&
         signIn?.title === undefined &&
@@ -1216,6 +1228,7 @@ function ListCollection<TRow>({
   footer,
   compact,
   lead,
+  refused,
   diagnostics,
   extendRowMenu,
   offeredRowButtons,
@@ -1843,6 +1856,11 @@ function ListCollection<TRow>({
             <div className={styles.lead}>
               {header}
               {diagnostics}
+              {refused === undefined ? null : (
+                <Notice tone="warning" live="status">
+                  {refused}
+                </Notice>
+              )}
               {lead}
             </div>
           }

@@ -68,7 +68,7 @@ func TestAChangeThatLeavesAPrivateFileWarns(t *testing.T) {
 	}
 	ctrl, _ := newTestControllerWithEmitter(t)
 	sink := &logtest.RecordingSink{}
-	ctrl.logger = logging.New(logging.Config{Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelDebug)})
+	logTo(ctrl, logging.New(logging.Config{Backend: logging.NewSinkBackend(sink), Level: logging.NewLevelController(logging.LevelDebug)}))
 	service := appstate.NewTestService(t)
 	root := service.RootDir()
 	ctrl.pluginStoreFn = func(string) (*appstate.ScopedRoot, error) { return root, nil }

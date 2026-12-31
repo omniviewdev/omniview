@@ -25,19 +25,19 @@ type refusedAsking struct {
 
 // askRefused asks again what a connection refused, if it is due: person says that a person asks for it, with a Refresh
 // whose own read is made.
-func (c *controller) askRefused(pluginID, connectionID string, person bool) {
-	if !c.refusedDue(pluginID, connectionID, person) {
+func (l *connectionLife) askRefused(pluginID, connectionID string, person bool) {
+	if !l.refusedDue(pluginID, connectionID, person) {
 		return
 	}
 	if person {
 		// The page's own read takes the first turn, so that what is asked again comes after it.
-		c.sources.retryTurn(askedTurns(pluginID, connectionID))
+		l.sources().retryTurn(askedTurns(pluginID, connectionID))
 	}
-	checked := c.checkHost.Load().askRefused(pluginID, connectionID)
-	recorded := c.graphIngest.Load().askRefused(pluginID, connectionID)
+	checked := l.refusedChecks().askRefused(pluginID, connectionID)
+	recorded := l.refusedHistory().askRefused(pluginID, connectionID)
 	if !checked && !recorded {
 		// Nothing was refused: what is refused next is asked again as the first was.
-		c.restartRefusedWaits(pluginID, connectionID)
+		l.restartRefusedWaits(pluginID, connectionID)
 	}
 }
 
@@ -48,11 +48,11 @@ func askedTurns(pluginID, connectionID string) healthKey {
 }
 
 // refusedDue says whether what a connection refused is to be asked now, and notes that it is.
-func (c *controller) refusedDue(pluginID, connectionID string, person bool) bool {
-	now := c.health.clock()
-	c.pluginsMu.Lock()
-	defer c.pluginsMu.Unlock()
-	state := c.plugins[pluginID]
+func (l *connectionLife) refusedDue(pluginID, connectionID string, person bool) bool {
+	now := l.connectionBook.health.clock()
+	l.generations.pluginsMu.Lock()
+	defer l.generations.pluginsMu.Unlock()
+	state := l.generations.plugins[pluginID]
 	if state == nil {
 		return false
 	}
@@ -78,10 +78,10 @@ func (c *controller) refusedDue(pluginID, connectionID string, person bool) bool
 }
 
 // restartRefusedWaits makes the next wait of a connection the first one again.
-func (c *controller) restartRefusedWaits(pluginID, connectionID string) {
-	c.pluginsMu.Lock()
-	defer c.pluginsMu.Unlock()
-	state := c.plugins[pluginID]
+func (l *connectionLife) restartRefusedWaits(pluginID, connectionID string) {
+	l.generations.pluginsMu.Lock()
+	defer l.generations.pluginsMu.Unlock()
+	state := l.generations.plugins[pluginID]
 	if state == nil {
 		return
 	}
@@ -92,10 +92,10 @@ func (c *controller) restartRefusedWaits(pluginID, connectionID string) {
 }
 
 // forgetRefusedAsking begins the waits of a connection anew: it has a new client.
-func (c *controller) forgetRefusedAsking(pluginID, connectionID string) {
-	c.pluginsMu.Lock()
-	defer c.pluginsMu.Unlock()
-	if state := c.plugins[pluginID]; state != nil {
+func (l *connectionLife) forgetRefusedAsking(pluginID, connectionID string) {
+	l.generations.pluginsMu.Lock()
+	defer l.generations.pluginsMu.Unlock()
+	if state := l.generations.plugins[pluginID]; state != nil {
 		delete(state.refused, connectionID)
 	}
 }

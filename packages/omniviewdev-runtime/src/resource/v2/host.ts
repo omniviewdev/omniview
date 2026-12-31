@@ -106,6 +106,12 @@ export interface HostSourceStatus {
   degraded?: boolean;
   /** The mark of the last refresh of the view's reader that this verdict (following, finished, failed) answers. A status told before the host took that refresh carries an earlier mark, or none. */
   answers?: number;
+  /** The values of the scope that the source refused: the list goes on without them. */
+  refused?: {
+    readonly dimension: string;
+    readonly values: readonly string[] | null;
+    readonly more?: number;
+  } | null;
 }
 export interface HostRecordRemoval {
   key: string;

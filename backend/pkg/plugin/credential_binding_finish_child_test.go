@@ -162,7 +162,7 @@ func TestAStartThatBeginsAfterTheCallerOfAChangeWasToldItIsSavedWaitsForTheChang
 	// A start whose context ends while it waits leaves with it, and starts nothing.
 	ctx, cancel := context.WithCancel(a.hostContext())
 	t.Cleanup(cancel)
-	before := waitersIn("(*pluginManager).LoadCredentialBindings", "(*controller).beginConnectionCall")
+	before := waitersIn("(*pluginManager).LoadCredentialBindings", "(*connectionLife).beginConnectionCall")
 	left := make(chan error, 1)
 	go func() { left <- startUnder(ctx, a.bindingChain, "conn-1") }()
 	require.Equal(t, "(*pluginManager).LoadCredentialBindings", awaitMoreWaiters(t, before),
@@ -172,7 +172,7 @@ func TestAStartThatBeginsAfterTheCallerOfAChangeWasToldItIsSavedWaitsForTheChang
 	require.Equal(t, 1, clientsOf(a.plugin(), "conn-1"), "and nothing was started for it")
 
 	// A start that has no deadline waits for the change, whatever the start that holds the registration does.
-	before = waitersIn("(*pluginManager).LoadCredentialBindings", "(*controller).beginConnectionCall")
+	before = waitersIn("(*pluginManager).LoadCredentialBindings", "(*connectionLife).beginConnectionCall")
 	second := make(chan error, 1)
 	go func() { second <- a.start("conn-1") }()
 	require.Equal(t, "(*pluginManager).LoadCredentialBindings", awaitMoreWaiters(t, before),

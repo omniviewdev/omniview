@@ -112,6 +112,13 @@ type HostSourceViewReset struct {
 	Mode      string `json:"mode,omitempty"`
 }
 
+// RefusedScope names the values of a dimension of a list's scope that its reader may not list: the first of them, and how many more there are.
+type RefusedScope struct {
+	Dimension string   `json:"dimension"`
+	Values    []string `json:"values"`
+	More      int      `json:"more,omitempty"`
+}
+
 // HostSourceStatus is what a source session says of itself and, on the events of a view, what the view tells its window. It is the one status type: State is a
 // [SessionState] word, and [StateOfSession] maps the status onto the [DataState] of a reader.
 type HostSourceStatus struct {
@@ -132,6 +139,8 @@ type HostSourceStatus struct {
 	// HeldEnumeration is the enumeration of the answer that the session holds, as the source last said it while it knew. Like Unanswered it is for the state of the
 	// binding (DataState.HeldCoverage) and is not sent.
 	HeldEnumeration string `json:"-"`
+	// Refused names what the source refused of a list of several values of its scope: the list goes on without them, and its coverage is partial. Only the status a view is told carries it.
+	Refused *RefusedScope `json:"refused,omitempty"`
 	// Answers is the mark of the last refresh of the view's reader that this status answers (Service.Refresh): it is set on a verdict (following, finished, failed) that a view tells
 	// after the host has taken the refresh, and on no earlier one. A reader that waits for the answer of its refresh waits for a status that carries its mark or a later one.
 	// Like Degraded, only the status a view is told carries it; the status of a session never does.

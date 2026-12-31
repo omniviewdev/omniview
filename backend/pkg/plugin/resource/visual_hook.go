@@ -252,6 +252,19 @@ func (s *sourceSession) visualDetachLocked() {
 	s.coordinator.ctrl.visualDemand.forget(s)
 }
 
+// visualDetachKeysLocked is visualDetachLocked for some of the members, which the session may not hold any more.
+func (s *sourceSession) visualDetachKeysLocked(keys []string) {
+	if s.visuals == nil || len(keys) == 0 {
+		return
+	}
+	batch := newVisualBatch(s.visuals)
+	for _, key := range keys {
+		batch.tx().Detach(key)
+	}
+	batch.commit()
+	s.coordinator.ctrl.visualDemand.observe(s)
+}
+
 // visualViewsLocked routes the session's changes to the windows that have a view open on it: every window of the audience that reads the session through a view,
 // and none while no view reads it.
 func (s *sourceSession) visualViewsLocked() {

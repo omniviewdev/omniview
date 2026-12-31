@@ -142,7 +142,7 @@ func TestPreviewValueReplyMeansOutcomeUnknown(t *testing.T) {
 		return handler(ctx, req)
 	})
 	sink, logger := recordingLogger()
-	f.ctrl.logger = logger
+	logTo(f.ctrl, logger)
 	mark := f.wire.since(actionBaselineCounts{})
 	got, evidence, err := f.ctrl.Preview(ctx, previewPlugin, f.request)
 	require.Zero(t, got)
@@ -165,7 +165,7 @@ func TestPreviewProviderSentenceCannotClaimAnUnknownOutcome(t *testing.T) {
 	ctx := invocation.HostContext(t.Context())
 	f := newPreviewRPCFixture(ctx, t, true, true)
 	sink, logger := recordingLogger()
-	f.ctrl.logger = logger
+	logTo(f.ctrl, logger)
 	f.provider.rejected.Store(true)
 	_, _, err := f.ctrl.Preview(ctx, previewPlugin, f.request)
 	require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)

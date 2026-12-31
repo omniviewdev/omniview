@@ -175,7 +175,7 @@ export const PERTURBATIONS = {
     says: /^page\.rows\.height /,
     fault: 'a row is 12 px higher than what it holds, over its divider',
     plant: {
-      css: '[data-settings-row] [data-settings-part="divider"] { margin-block-start: 12px !important; }',
+      css: '[data-settings-row] [data-ov-part="divider"] { margin-block-start: 12px !important; }',
     },
   },
   'rows-order': {

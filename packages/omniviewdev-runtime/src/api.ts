@@ -24,6 +24,9 @@ export type { GraphReads } from './resource/v2/graph-reads';
 // (`PluginGraphBinding`), which the host narrows: the plugin name on such a binding is an attribution and no proof, and `useBinding` refuses a graph binding outside a plugin's page.
 export { useGraphBinding } from './viewdata/useGraphBinding';
 export type { GraphData } from './viewdata/useGraphBinding';
+// What the host says of the lists of a type beside what their hooks tell a page: the host's list page says it.
+export { RefusedToldContext, useListStanding } from './viewdata/listStanding';
+export type { ListStanding, RefusedValues } from './viewdata/listStanding';
 // The host's surfaces tell the bindings that are drawn in them whether their panel is shown (the host closes the view of a panel that stays hidden). It is no part of `ui/v2`: the signal comes from the surface that knows where a panel is.
 export { PanelVisibility, usePanelVisible } from './context/visibility/PanelVisibilityContext';
 export type { GraphBinding, GraphFeed, GraphRead } from './viewdata/binding';

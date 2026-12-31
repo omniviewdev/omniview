@@ -55,6 +55,7 @@ func TestEveryPathThatHandsRowsToAReaderIsListed(t *testing.T) {
 		// again of a linked source that no view reads.
 		"refreshBoundLocked": {
 			"(*sourceSession).refresh", "(*sourceSession).refreshViewFor", "(*sourceSession).refreshAfterRun", "(*sourceSession).restartFailed", "(*visualDemand).refresh",
+			"(*sourceSession).askNow", "(*sourceSession).divide", // the source said which part of the scope may be read (source_ask.go)
 		},
 	}
 	found, gates, calls := callSitesOf(t, expected)

@@ -313,8 +313,15 @@ func (m *mockProvider) Enumerate(ctx context.Context, request resource.Enumerate
 	if m.EnumerateFunc != nil {
 		return m.EnumerateFunc(ctx, request)
 	}
-	var zero resource.SourcePage
-	return zero, nil
+	return emptySourcePage(), nil
+}
+
+// emptySourcePage is the answer of a source that may be listed and holds nothing.
+func emptySourcePage() resource.SourcePage {
+	return resource.SourcePage{
+		Records: []resource.Record{}, NextCursor: nil, Count: resource.Count{Kind: "exact", Value: new("0")},
+		Coverage: resource.Coverage{Kind: "complete", Paths: []string{}}, Consistency: resource.ConsistencyPointInTime, SourceRevision: new("1"),
+	}
 }
 
 func (m *mockProvider) NativeQuery(ctx context.Context, request resource.NativeQueryRequest) (resource.SourcePage, error) {
@@ -671,6 +678,15 @@ func TestRecordingEmitter_Reset(t *testing.T) {
 // ============================================================================
 // Test helpers
 // ============================================================================
+
+// logTo has the controller and each of its modules log there: every one of them has the logger itself.
+func logTo(ctrl *controller, logger logging.Logger) {
+	ctrl.logger = logger
+	ctrl.generations.logger = logger
+	ctrl.connectionBook.logger = logger
+	ctrl.connectionTargets.logger = logger
+	ctrl.connectionLife.logger = logger
+}
 
 // newJoinedController is a controller with its modules and nothing else of what NewController makes. A test fills the modules after this:
 // joining makes each of them anew.

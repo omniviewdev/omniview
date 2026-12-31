@@ -137,7 +137,7 @@ func newHeldChain(t *testing.T) *heldChain {
 	for range 3 {
 		receive(t, h.held.parked, "a start to be held between its question and its attach")
 	}
-	before := waitersIn("(*controller).beginConnectionCall")
+	before := waitersIn("(*connectionLife).beginConnectionCall")
 	h.startAsync("conn-1")
 	for range 4 {
 		receive(t, loads.loaded, "a start to have loaded the bindings of its connection")

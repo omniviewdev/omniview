@@ -107,6 +107,7 @@ type sourceView struct {
 	wake                chan struct{}
 	queue               []queuedSourceViewEvent
 	bytes               int
+	confirmed           atomic.Int64 // When the source confirmed the part that the view reads, by itself, in nanoseconds (source_ask.go). The delivery reads it with no lock.
 	control             *viewdata.Event
 	reopened            *viewdata.Opened
 	generation          string
@@ -405,6 +406,7 @@ func (v *sourceView) statusNowLocked() viewdata.HostSourceStatus {
 	status := v.session.status
 	status.Degraded = v.degraded() || v.session.quietUntoldLocked()
 	status.Unanswered = v.session.unansweredLocked()
+	v.tellRefusedLocked(&status)
 	if status.State == sourceStateFollowing || status.State == sourceStateFinished || status.State == sourceStateFailed {
 		status.Answers = v.refreshes
 	}
@@ -427,7 +429,7 @@ func (v *sourceView) objectStateLocked(status viewdata.HostSourceStatus) *viewda
 	if object == nil || status.State != sourceStateFollowing && status.State != sourceStateFinished {
 		return nil
 	}
-	state := viewdata.StateOfSession(v.viewKey, status, v.session.confirmedAt())
+	state := viewdata.StateOfSession(v.viewKey, status, v.confirmedAt())
 	// An object that is there, of a server that stopped answering, stays unavailable.
 	if object.phase != viewdata.PhaseReady || status.Unanswered.IsZero() {
 		state.Phase = object.phase
@@ -446,7 +448,7 @@ func (v *sourceView) withState(event *viewdata.Event) int {
 	if event.Status == nil || event.State != nil || v.viewKey.Audience().None() {
 		return 0
 	}
-	state := viewdata.StateOfSession(v.viewKey, *event.Status, v.session.confirmedAt())
+	state := viewdata.StateOfSession(v.viewKey, *event.Status, v.confirmedAt())
 	if sourceStatusDenied(event.Status) {
 		// A denial outlives its view, and tells the reader nothing of what the others read: no time of the rows that it is not told.
 		state.AsOf, state.HeldCoverage = time.Time{}, ""
@@ -1869,8 +1871,9 @@ func (v *sourceView) emitLoop() {
 						current := !v.closed && v.deliveryRevision == revision
 						v.mu.Unlock()
 						// Honor a deferred sync during local failure; after denial,
-						// catch up if the provider state changed before delivery.
-						if current && (retirement.syncFailed || s.status.Error != retirement.Error) {
+						// catch up if the provider state changed before delivery, or if the
+						// denial answered a refresh that came after it was made.
+						if current && (retirement.syncFailed || s.status.Error != retirement.Error || v.refreshes != retirement.Answers) {
 							v.resetLocked("resync", "Source view resynchronized.")
 							v.syncLocked("")
 						}

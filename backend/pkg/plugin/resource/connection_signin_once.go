@@ -25,8 +25,8 @@ type signInProofs struct {
 }
 
 // sharedSignIn is what the list says of the sign-in of a connection, "" where it says nothing.
-func (c *controller) sharedSignIn(pluginID, connectionID string) string {
-	for _, connection := range c.getConnections(pluginID) {
+func (l *connectionLife) sharedSignIn(pluginID, connectionID string) string {
+	for _, connection := range l.connectionBook.getConnections(pluginID) {
 		if connection.ID == connectionID {
 			return connection.UnpromptedSignIn
 		}
@@ -35,11 +35,11 @@ func (c *controller) sharedSignIn(pluginID, connectionID string) string {
 }
 
 // signInProven says that a proof stands for the sign-in that the connection uses now.
-func (c *controller) signInProven(pluginID, connectionID string) bool {
-	c.proofs.mu.Lock()
-	proven := c.proofs.proven[healthKey{pluginID, connectionID}]
-	c.proofs.mu.Unlock()
-	return proven != "" && proven == c.sharedSignIn(pluginID, connectionID)
+func (l *connectionLife) signInProven(pluginID, connectionID string) bool {
+	l.proofs.mu.Lock()
+	proven := l.proofs.proven[healthKey{pluginID, connectionID}]
+	l.proofs.mu.Unlock()
+	return proven != "" && proven == l.sharedSignIn(pluginID, connectionID)
 }
 
 // proveSignIn is told that the sign-in of a connection is good, by no start that the host made by itself: such a start
@@ -104,8 +104,8 @@ func (c *controller) startTheOthers(quit context.Context, pluginID, provenID, ke
 }
 
 // loginWasRefused says that a sign-in is what the connection waits for.
-func (c *controller) loginWasRefused(pluginID, connectionID string) bool {
-	refusal := c.refusedOnce(pluginID, connectionID)
+func (l *connectionLife) loginWasRefused(pluginID, connectionID string) bool {
+	refusal := l.refusedOnce(pluginID, connectionID)
 	return refusal != nil && refusal.Code == unauthorizedCode
 }
 

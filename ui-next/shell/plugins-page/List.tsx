@@ -576,23 +576,17 @@ export function List({
             </>
           )
         ) : (
-          listed.map((id) => {
-            const listing = entries.get(id);
-            const catalogEntry =
-              listing !== undefined && otherRegistry(model.row(id), registry) === undefined
-                ? listing
-                : undefined;
-            return (
-              <Row
-                key={id}
-                model={model}
-                id={id}
-                selected={id === selected}
-                catalog={catalogEntry}
-                releaseBusy={releaseChangingId === id}
-              />
-            );
-          })
+          listed.map((id) => (
+            <Row
+              key={id}
+              model={model}
+              id={id}
+              selected={id === selected}
+              catalog={entries.get(id)}
+              registry={registryOf(id)}
+              releaseBusy={releaseChangingId === id}
+            />
+          ))
         )}
       </RovingGroup>
     );

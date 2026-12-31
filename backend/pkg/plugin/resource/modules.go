@@ -74,4 +74,33 @@ func (c *controller) joinModules(boundary *invocation.Boundary) {
 		onStopped:            nil,
 		isGiven:              nil,
 	}
+	c.connectionLife = connectionLife{
+		generations:            &c.generations,
+		connectionBook:         &c.connectionBook,
+		connectionTargets:      &c.connectionTargets,
+		viewOwners:             &c.viewOwners,
+		inventorySubscriptions: &c.inventorySubscriptions,
+		logger:                 c.logger,
+		sources:                func() connectionSources { return c.sources },
+		refusedChecks:          func() refusalRetrier { return c.checkHost.Load() },
+		refusedHistory:         func() refusalRetrier { return c.graphIngest.Load() },
+		recheckCatalog:         c.recheckCatalog,
+		onStartCommitted: func(pluginID, connectionID string) {
+			c.searchObservations.noteConnectionStarted(observedSearchRouteKey{pluginID, connectionID})
+			c.estateInventory.Load().connectionReady(pluginID, connectionID)
+		},
+		startConnection:       c.startConnection,
+		stopRunningGeneration: c.stopRunningGeneration,
+		proveSignIn:           c.proveSignIn,
+		profiles:              profileLocks{mu: sync.Mutex{}, of: nil, listingWait: 0, startWait: 0},
+		calls:                 connectionCalls{mu: sync.Mutex{}, active: nil, waiting: nil, ended: nil},
+		hooks:                 nativeHooks{mu: sync.RWMutex{}, change: nil, credentials: nil},
+		comebacks:             comebacks{mu: sync.Mutex{}, plugins: nil, removed: nil},
+		proofs:                signInProofs{mu: sync.Mutex{}, proven: nil},
+		held:                  connectionHolds{mu: sync.RWMutex{}, by: nil},
+		expected:              sync.Map{},
+		starting:              sync.Map{},
+		background:            ownedWork{mu: sync.Mutex{}, running: sync.WaitGroup{}, ctx: nil, cancel: nil, closed: false},
+		lastKnown:             newLastKnownMetadata(c.logger, store),
+	}
 }

@@ -143,7 +143,7 @@ func TestSendingARunDoesNotWaitForABusySession(t *testing.T) {
 }
 
 func TestARemovedOrReplacedObjectCloses(t *testing.T) {
-	for _, change := range []string{"removed", "replaced", "not listed"} {
+	for _, change := range []string{"removed", "replaced", "not listed", "not listed, and another part is refused"} {
 		t.Run(change, func(t *testing.T) {
 			rig := newLeftOpenRig(t)
 			rig.suspend()
@@ -153,7 +153,10 @@ func TestARemovedOrReplacedObjectCloses(t *testing.T) {
 			case "removed":
 				reference := rig.record.Reference
 				_, err = rig.session.applyLocked(resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeRemove, Reference: &reference}}}})
-			case "not listed":
+			case "not listed", "not listed, and another part is refused":
+				if change != "not listed" {
+					rig.session.refuseLocked("team", sourceRefusals{"other": {err: forbidden(), since: time.Now()}})
+				}
 				_, err = rig.session.applyLocked(resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: nil}})
 				if err == nil {
 					_, err = rig.session.applyLocked(sourceBoundary(resourcev2.EnumerationExhausted))

@@ -372,6 +372,13 @@ jobs:
               -X github.com/omniviewdev/omniview/internal/version.Development=true \
               -X github.com/omniviewdev/omniview/internal/appstate.buildStateDir=~/.omniview-pr"
 
+      # Here because this job has the built packages, whose types it reads (scripts/compiled-reads).
+      - name: No answer of a store is kept by the React Compiler
+        shell: bash
+        run: |
+          node --test scripts/compiled-reads/compiled-reads.test.mjs
+          task local:compiled-reads
+
   action-performance:
     name: Action performance budgets
     runs-on: ubuntu-24.04
