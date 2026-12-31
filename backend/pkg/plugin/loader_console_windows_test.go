@@ -39,8 +39,8 @@ func TestPluginConsoleChildProcess(t *testing.T) {
 	require.NoError(t, os.WriteFile(file, []byte(said), 0o600))
 }
 
-// The app has no console, so Windows would open a window for each plugin. A plugin gets a console of its own without a
-// window. It must have one: a console tool that it starts would otherwise open a window for itself.
+// The installed app has no console, so Windows would open a window for each plugin. A plugin gets a console of its own
+// without a window. It must have one: a console tool that it starts would otherwise open a window for itself.
 func TestCreateBackendGivesThePluginAConsoleWithoutAWindow(t *testing.T) {
 	pm := newTestManager(t)
 	root := channelWrapperFor(t, "TestPluginConsoleChildProcess", nil)
