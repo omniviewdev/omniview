@@ -465,6 +465,8 @@ func (h *Hub) prepareBulkMember(ctx context.Context, pluginID string, input reso
 	abandon := func() { stopHub(); cancel() }
 	wait, stopWait := context.WithTimeout(ctx, actionStartupTimeout)
 	defer stopWait()
+	// Nothing is sent yet, so a stop of the batch ends the read.
+	defer context.AfterFunc(batchOver(ctx), stopWait)()
 
 	request, _ := invocation.FromContext(ctx)
 	reservation, err := h.runs.reserve(request, cancel)
