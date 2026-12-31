@@ -149,10 +149,10 @@ func TestAClearingEndsEverySourceThatRecordsTheHistoryAndNothingReadsOrWritesItU
 	}
 	assert.Equal(t, reads, rig.history.readCount(), "no read reached the history")
 
-	// Every source of the history ends, and resets what it wrote as stopped, and none begins while the history is being cleared.
+	// Every source of the history ends, the last of each type resets it as stopped, and none begins while the history is being cleared.
 	require.Eventually(t, func() bool {
-		return len(rig.history.sink.of("reset", "pods")) == 2 && len(rig.history.sink.of("reset", "nodes")) == 2
-	}, 10*time.Second, time.Millisecond, "every source reset what it wrote")
+		return len(rig.history.sink.of("reset", "pods")) == 1 && len(rig.history.sink.of("reset", "nodes")) == 1
+	}, 10*time.Second, time.Millisecond, "the types of the history are reset")
 	for _, typ := range []string{"nodes", "pods"} {
 		for _, frame := range rig.history.sink.of("reset", typ) {
 			assert.Equal(t, graphhistory.ResetStopped, frame.reason, typ)

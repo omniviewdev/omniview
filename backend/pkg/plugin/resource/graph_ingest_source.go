@@ -99,6 +99,8 @@ type ingestSource struct {
 	// nothing of what the history holds, and its first listing sends the facts kept as last known as they are then.
 	members map[string]ingestMember
 	units   map[string]bool
+	// unended are the units whose listing was begun in the history and not ended.
+	unended map[string]bool
 	// ended is the reason that the units were reset for when the source last ended or began again (see [ingestSource.leaveKeys]).
 	ended graphhistory.ResetReason
 	// keysExhaustive says that the session enumerated everything when the feed of keys was last given a listing, and keysSaid is what the session had said by then of how much it lists.
@@ -704,6 +706,9 @@ func (s *ingestSource) pass(ctx context.Context, snapshot *sourceReadSnapshot) (
 		// goes on recording what it sees. Coverage that returns to complete is believed again with the next listing. The index goes
 		// first, so that whoever finds the type incomplete finds no selector answered from it.
 		s.uncover()
+		for unit := range s.units {
+			s.conn.ingest.dropCoverage(s.population(unit), s)
+		}
 		s.listingTaken(s.requested(), nil, false)
 	}
 	if s.baseline {
@@ -772,6 +777,10 @@ func (l *ingestListing) begin(unit string) error {
 		if err := s.sinkError(s.conn.ingest.sink.BeginSnapshot(s.population(unit))); err != nil {
 			return err
 		}
+		if s.unended == nil {
+			s.unended = make(map[string]bool)
+		}
+		s.unended[unit] = true
 	}
 	if l.feed != nil {
 		l.feed.Begin(s.keySource(), unit)
@@ -828,9 +837,16 @@ func (l *ingestListing) end(whole bool) error {
 			if err := s.ctx.Err(); err != nil {
 				return err
 			}
+			// Before the history is given the end, so that no other source resets the population in between and takes the coverage it opens.
+			if complete {
+				s.conn.ingest.holdCoverage(s.population(unit), s)
+			} else {
+				s.conn.ingest.dropCoverage(s.population(unit), s)
+			}
 			if err := s.sinkError(s.conn.ingest.sink.EndSnapshot(s.population(unit), complete)); err != nil {
 				return err
 			}
+			delete(s.unended, unit)
 		}
 	}
 	return nil
@@ -1419,16 +1435,20 @@ func (s *ingestSource) sinkError(err error) error {
 }
 
 // resetUnits tells the history, when the type is recorded, that the source stopped observing every unit it wrote, and why.
-// A reset ends coverage and no fact: the resources are still the last state that was seen.
+// A reset ends coverage and no fact: the resources are still the last state that was seen. A unit that another source
+// observes is not reset (see [GraphIngest.leaveCoverage]); a listing of it that this source did not end is ended as one that
+// is not whole, which closes nothing.
 func (s *ingestSource) resetUnits(reason graphhistory.ResetReason) {
 	for _, unit := range slices.Sorted(maps.Keys(s.units)) {
-		if s.typ.recorded() {
-			if err := s.conn.ingest.sink.Reset(s.population(unit), reason); err != nil {
-				s.conn.ingest.log.Warnw(context.Background(), "graph history could not take a reset", "errorClass", telemetryutil.ErrorClass(err))
-			}
+		if !s.typ.recorded() || !s.conn.ingest.leaveCoverage(s.population(unit), s, reason) || !s.unended[unit] {
+			continue
+		}
+		if err := s.conn.ingest.sink.EndSnapshot(s.population(unit), false); err != nil && !errors.Is(err, graphhistory.ErrRelist) {
+			s.conn.ingest.log.Warnw(s.ctx, "graph history could not end a listing", "errorClass", telemetryutil.ErrorClass(err))
 		}
 	}
 	clear(s.units)
+	clear(s.unended)
 }
 
 // reset tells the history that the source stopped observing every unit it wrote. What it remembers of the members stays: a
