@@ -31068,10 +31068,15 @@ async function checkScope(browser, engine, binary, work) {
       'the host to hold the choice in the slot scopes of the window and the two tabs in its session',
       async () => {
         const state = await callHost(host.base, 'GetState', 'main');
-        const tabs =
-          typeof state.session === 'string' ? (JSON.parse(state.session)?.tabs?.tabs ?? []) : [];
+        const held =
+          typeof state.session === 'string' ? JSON.parse(state.session)?.tabs : undefined;
+        const tabs = held?.tabs ?? [];
         return (
-          typeof state.scopes === 'string' && state.scopes.includes('"outer"') && tabs.length === 2
+          typeof state.scopes === 'string' &&
+          state.scopes.includes('"outer"') &&
+          // The page that took the empty tab's place, too, and which tab was chosen last: the address of the reload is that tab's.
+          tabs.map((tab) => tab.face?.title).join() === 'Items,Overview' &&
+          held.active === tabs[0].id
         );
       },
       30_000,
