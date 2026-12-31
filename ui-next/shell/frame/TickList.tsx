@@ -108,17 +108,22 @@ export function TickList({
   list,
   listId,
   typed,
+  ticked,
+  onTicked,
   onClose,
 }: {
   readonly list: Ticks;
   readonly listId: string;
   /** What was typed in the list that it came from. */
   readonly typed: string;
+  /** The ids that are ticked: whoever opens the list holds them, for they outlast it. */
+  readonly ticked: readonly string[];
+  readonly onTicked: (ticked: readonly string[]) => void;
   readonly onClose: () => void;
 }) {
   const [query, setQuery] = useState(typed);
-  const [ticked, setTicked] = useState<readonly string[]>(list.ticked);
   const [marked, setMarked] = useState<string>();
+  const [started] = useState(ticked);
   const [said, setSaid] = useState('');
   const box = useRef<HTMLDivElement>(null);
   const mac = platformOf(navigator) === 'mac';
@@ -126,9 +131,7 @@ export function TickList({
   const rows = drawn.flatMap((section) => section.rows);
   // Before a row is marked it is on the first that is not ticked: the next press adds one.
   const active =
-    rows.find(({ id }) => id === marked) ??
-    rows.find(({ id }) => !list.ticked.includes(id)) ??
-    rows[0];
+    rows.find(({ id }) => id === marked) ?? rows.find(({ id }) => !started.includes(id)) ?? rows[0];
   const idOf = (row: TickRow): string => `${listId}-${encodeURIComponent(row.id)}`;
   useEffect(() => {
     box.current?.querySelector<HTMLElement>('[data-active]')?.scrollIntoView({ block: 'nearest' });
@@ -145,12 +148,12 @@ export function TickList({
 
     setMarked(row.id);
     if (ticked.includes(row.id)) {
-      setTicked(ticked.filter((id) => id !== row.id));
+      onTicked(ticked.filter((id) => id !== row.id));
       setSaid(`${row.name} not ticked`);
     } else if (full) {
       setSaid(list.full);
     } else {
-      setTicked([...ticked, row.id]);
+      onTicked([...ticked, row.id]);
       setSaid(`${row.name} ticked`);
     }
   };
@@ -171,7 +174,13 @@ export function TickList({
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      onClose();
+      // What was typed goes first, and the ticks at the next press.
+      if (query === '') {
+        onClose();
+      } else {
+        setQuery('');
+        setMarked(undefined);
+      }
     } else if (event.key === 'Enter' && (mac ? event.metaKey : event.ctrlKey)) {
       event.preventDefault();
       apply();
@@ -242,7 +251,7 @@ export function TickList({
                     data-ov-tip={fits ? undefined : list.full}
                     onClick={() => {
                       if (fits) {
-                        setTicked([...ticked, ...open.map((row) => row.id)]);
+                        onTicked([...ticked, ...open.map((row) => row.id)]);
                         setSaid(`${String(open.length)} ticked`);
                       }
                     }}

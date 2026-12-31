@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Switcher } from './Switcher';
-import type { PlacesSource, ShellPlaces, SwitcherRow, SwitcherSection } from './types';
+import type { PlacesSource, SeveralWay, ShellPlaces, SwitcherRow, SwitcherSection } from './types';
 
 // jsdom hides a `[popover]` that no rule shows, and what is hidden takes no focus: the setup's stand-in marks one that is shown.
 beforeEach(() => {
@@ -27,17 +27,18 @@ const row = (name: string, over: Partial<SwitcherRow> = {}): SwitcherRow => ({
   ...over,
 });
 
-function mount(fill?: (one: SwitcherRow) => boolean) {
+function mount(fill?: (one: SwitcherRow) => boolean, several?: SeveralWay) {
   let sections: readonly SwitcherSection[] = [
     { id: 'here', label: 'This one', rows: [row('eu')] },
     { id: 'back', label: 'Back to', rows: [row('us', { folder: 'Store', open: true })] },
     { id: 'app', label: 'More', rows: [row('lab'), row('labs-us', { detail: 'account 42' })] },
   ];
   let said: ShellPlaces = { units: [] };
+  let here = '';
   const listeners = new Set<() => void>();
   const choose = vi.fn<PlacesSource['choose']>();
   const disconnect = vi.fn<() => void>();
-  render(
+  const drawn = () => (
     <Switcher
       name="eu"
       acts={[{ label: 'Disconnect', icon: 'unplug', onSelect: disconnect }]}
@@ -49,7 +50,8 @@ function mount(fill?: (one: SwitcherRow) => boolean) {
           return () => listeners.delete(listener);
         },
         of: () => '',
-        here: () => '',
+        here: () => here,
+        several,
         choose,
         switcher: () => sections,
         home: () => undefined,
@@ -57,8 +59,9 @@ function mount(fill?: (one: SwitcherRow) => boolean) {
       }}
     >
       eu
-    </Switcher>,
+    </Switcher>
   );
+  const { rerender } = render(drawn());
   const say = (next: readonly SwitcherSection[]): void => {
     act(() => {
       sections = next;
@@ -72,6 +75,10 @@ function mount(fill?: (one: SwitcherRow) => boolean) {
   const marked = () => screen.getByRole('option', { selected: true }).getAttribute('aria-label');
   return {
     user: userEvent.setup(),
+    goTo: (place: string) => {
+      here = place;
+      rerender(drawn());
+    },
     choose,
     disconnect,
     say,
@@ -174,5 +181,95 @@ describe('the switcher', () => {
       }),
     );
     expect(disconnect).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the ticks of a list over several connections', () => {
+  const ticks = async () => {
+    const apply = vi.fn<(ids: readonly string[]) => void>();
+    const rows = ['eu', 'us', 'qa'].map((name) => ({ ...row(name), down: false }));
+    const mounted = mount(undefined, {
+      label: () => 'Several',
+      list: () => ({
+        title: 'Clusters in this list',
+        find: 'Find a cluster',
+        empty: 'No cluster has this name.',
+        sections: [{ id: 'one', label: 'Store', whole: true, rows }],
+        ticked: ['eu'],
+        most: 8,
+        full: 'Full',
+        button: () => ({ label: 'Show', off: undefined }),
+        apply,
+      }),
+      open: () => undefined,
+      asked: () => () => undefined,
+    });
+    const { user, cell } = mounted;
+    const on = () =>
+      screen
+        .getAllByRole('option', { selected: true })
+        .map((one) => one.getAttribute('aria-label')?.split(',')[0]);
+    const open = async () => {
+      await user.click(cell);
+      const way = screen.queryByRole('option', { name: 'Several' });
+      if (way !== null) {
+        await user.click(way);
+      }
+    };
+    await open();
+    await user.click(screen.getByRole('option', { name: /^qa,/ }));
+    expect(on()).toEqual(['eu', 'qa']);
+    return { ...mounted, apply, on, open };
+  };
+
+  it('are there again after a press beside the list, and after one on what opened it', async () => {
+    const { user, cell, on } = await ticks();
+    await user.type(screen.getByRole('combobox'), 'us');
+    await user.click(document.body);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    await user.click(cell);
+    expect(on()).toEqual(['eu', 'qa']);
+    await user.click(cell);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    await user.click(cell);
+    expect(on()).toEqual(['eu', 'qa']);
+  });
+
+  it('are given up by Cancel, and by Escape once nothing is typed', async () => {
+    const { user, on, open } = await ticks();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await open();
+    expect(on()).toEqual(['eu']);
+    await user.click(screen.getByRole('option', { name: /^qa,/ }));
+    await user.type(screen.getByRole('combobox'), 'us{Escape}');
+    expect(screen.getByRole('combobox')).toHaveValue('');
+    expect(on()).toEqual(['eu', 'qa']);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    await open();
+    expect(on()).toEqual(['eu']);
+  });
+
+  it('are given up with the button, and when another page comes while the list is away', async () => {
+    const { user, apply, on, open, goTo } = await ticks();
+    await user.click(screen.getByRole('button', { name: 'Show' }));
+    expect(apply).toHaveBeenCalledExactlyOnceWith(['eu', 'qa']);
+    await open();
+    expect(on()).toEqual(['eu']);
+    await user.click(screen.getByRole('option', { name: /^qa,/ }));
+    await user.click(document.body);
+    goTo('another');
+    goTo('');
+    await open();
+    expect(on()).toEqual(['eu']);
+  });
+
+  it('do not bring the ticking list back where nobody ticked anything', async () => {
+    const { user, cell, open } = await ticks();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await open();
+    await user.click(document.body);
+    await user.click(cell);
+    expect(screen.getByRole('option', { name: 'Several' })).toBeVisible();
   });
 });

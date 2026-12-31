@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { TickList } from './TickList';
+import { useState } from 'react';
 import type { TickList as Ticks, TickRow } from './types';
 
 const row = (name: string): TickRow => ({
@@ -30,7 +31,20 @@ function mount(over: Partial<Ticks> = {}) {
     apply,
     ...over,
   };
-  render(<TickList list={list} listId="ticks" typed="" onClose={onClose} />);
+  function Held() {
+    const [ticked, setTicked] = useState(list.ticked);
+    return (
+      <TickList
+        list={list}
+        listId="ticks"
+        typed=""
+        ticked={ticked}
+        onTicked={setTicked}
+        onClose={onClose}
+      />
+    );
+  }
+  render(<Held />);
   return { apply, onClose, user: userEvent.setup() };
 }
 

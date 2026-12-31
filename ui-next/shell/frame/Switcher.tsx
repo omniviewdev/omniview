@@ -29,6 +29,18 @@ type Act = NonNullable<ShellScopePicker['actions']>[number];
 /** The mark of the last row, which is no connection. */
 const SEVERAL = 'several';
 
+/** The ticks of the list in which several are ticked, for the page they are for, and what was typed when it opened. */
+type Draft = {
+  readonly typed: string;
+  readonly at: AreaKey;
+  /** Which are ticked, once somebody ticked one. */
+  readonly ticked?: readonly string[];
+};
+
+/** What stays of a draft when its list is only put out of the way. */
+const putAway = (draft: Draft | undefined): Draft | undefined =>
+  draft?.ticked === undefined ? undefined : { ...draft, typed: '' };
+
 /** The rows that hold each word that was typed, those whose name begins with it first. */
 export function foundIn(
   sections: readonly SwitcherSection[],
@@ -300,26 +312,22 @@ export function Switcher({
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
-  // What was typed when the list turned into the one in which several are ticked, and the place whose page they are for.
-  const [draft, setDraft] = useState<{ readonly typed: string; readonly at: AreaKey }>();
+  // Ticks are a draft: a press beside the list puts it away with them, and only its own buttons, Escape or another page end them.
+  const [draft, setDraft] = useState<Draft>();
   const at = places.here();
-  const ticking = draft?.typed;
-  const setTicking = (typed: string | undefined): void => {
-    setDraft(typed === undefined ? undefined : { typed, at: places.here() });
-  };
   if (draft !== undefined && draft.at !== at) {
-    // Another page came while they were open: they are not for it.
+    // Another page came: they are not for it.
     setDraft(undefined);
     setOpen(false);
   }
 
-  const ticks = open && ticking !== undefined ? places.several?.list() : undefined;
+  const ticks = open && draft !== undefined ? places.several?.list() : undefined;
   const { several } = places;
   useEffect(
     () =>
       several?.asked(() => {
         if (several.label() !== undefined) {
-          setDraft({ typed: '', at: places.here() });
+          setDraft((now) => now ?? { typed: '', at: places.here() });
           setOpen(true);
         }
       }),
@@ -334,14 +342,14 @@ export function Switcher({
       }),
     [asked],
   );
+  const kept = draft !== undefined;
   // In the commit that draws it, so that the next letter typed is the first of the search.
   useLayoutEffect(() => {
     if (open) {
       popup.current?.showPopover();
       popup.current?.querySelector('input')?.focus({ preventScroll: true });
     }
-  }, [open, ticking]);
-  const kept = draft !== undefined;
+  }, [open, kept]);
   useEffect(() => {
     if (!open) {
       return undefined;
@@ -349,11 +357,11 @@ export function Switcher({
 
     const leave = (): void => {
       setOpen(false);
-      setDraft(undefined);
+      setDraft(putAway);
     };
     const holds = (node: Node): boolean =>
       popup.current?.contains(node) === true || trigger.current?.contains(node) === true;
-    // Ticks are a draft: who looks something up in another app finds them on the way back.
+    // Who looks something up in another app finds the list as it was on the way back.
     const stops = [
       whenUsedElsewhere(document, holds, leave),
       ...(kept ? [] : [whenWindowLeft(window, leave)]),
@@ -367,7 +375,7 @@ export function Switcher({
   const close = (): void => {
     trigger.current?.focus({ preventScroll: true });
     setOpen(false);
-    setTicking(undefined);
+    setDraft(undefined);
   };
   return (
     <div className={styles.seat}>
@@ -389,7 +397,7 @@ export function Switcher({
           onOver?.(false);
         }}
         onClick={() => {
-          setTicking(undefined);
+          setDraft(putAway);
           setOpen(!open);
         }}
       >
@@ -411,10 +419,21 @@ export function Switcher({
               listId={id}
               fill={fill}
               onClose={close}
-              onSeveral={setTicking}
+              onSeveral={(typed) => {
+                setDraft({ typed, at });
+              }}
             />
           ) : (
-            <TickList list={ticks} listId={id} typed={ticking ?? ''} onClose={close} />
+            <TickList
+              list={ticks}
+              listId={id}
+              typed={draft?.typed ?? ''}
+              ticked={draft?.ticked ?? ticks.ticked}
+              onTicked={(ticked) => {
+                setDraft((now) => now && { ...now, ticked });
+              }}
+              onClose={close}
+            />
           )}
         </div>
       ) : null}
