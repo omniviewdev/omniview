@@ -20,10 +20,12 @@ import (
 // and when. The feed samples the host once per pass; [graphquery.Upkeep.CompareState] compares each watch's permitted projection with that watch's own baseline.
 //
 //   - recording: what Info says of the connection changed: it connected or stopped, recording was turned on or off, a kind began to record, was interrupted or was refused, its
-//     environment was named or closed, the history was cleared, an older-details question appeared or moved, the history failed, its start moved (the first write of its environment,
+//     environment was named or closed, the history was cleared, an older-details question appeared or moved, its start moved (the first write of its environment,
 //     the first after a clearing, an expiry pass), the figures of its size changed at the end of an expiry pass or a compaction, or the person chose another promptness.
 //   - record: what the host's record says of the connection changed, which is what ListOlderDetails and ListClearable read: a question about older details, how far its removal has
 //     gone, and a clearing and how far it has gone.
+//
+// A history that fails is not compared: it is a fact about no connection, and the registry is told of it directly ([graphquery.Upkeep.HistoryChanged]).
 //
 // WHEN IT RUNS. Nothing runs for a history nobody follows: a hook asks the registry whether a state watch follows the connection, and returns when none does. A connection is compared
 // when its own hooks poke it, at most once for each interval (graphquery.WatchInterval): the first change after a quiet interval is found at once, and the changes that come while the
@@ -79,7 +81,7 @@ type graphWatchState struct {
 	dirtyAll atomic.Bool
 	// joined schedules the comparison owed to newly admitted watches alone, independently of both clocks.
 	joined atomic.Bool
-	// epoch changes when what Info says of every connection changes at once: the history's promptness, its failure, its start.
+	// epoch changes when what Info says of every connection changes at once: the history's promptness, its start.
 	epoch atomic.Uint64
 	// passes counts the comparisons of the state of the host that the pump made: the cost of the feed when something pokes it often.
 	passes atomic.Uint64

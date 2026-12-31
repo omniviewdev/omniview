@@ -87,12 +87,12 @@ func (r *registry) step(ctx context.Context) {
 	r.mu.Lock()
 	r.applyReachedLocked(now)
 	reaches, retry := r.takeReachesLocked(now)
-	marks, recipients := r.takeStateLocked()
+	marks, whole, recipients := r.takeStateLocked()
 	r.mu.Unlock()
 
 	r.computeReaches(reaches)
 	for i := range recipients {
-		recipients[i].bits = r.marksFor(ctx, recipients[i].w, marks)
+		recipients[i].bits = r.marksFor(ctx, recipients[i].w, marks, whole)
 	}
 	if ctx.Err() != nil {
 		return
@@ -218,12 +218,12 @@ func (r *registry) takeReachesLocked(now time.Time) ([]reachWork, time.Time) {
 }
 
 // takeStateLocked snapshots each recipient once, not once per marked connection. Boundary checks run without the lock.
-func (r *registry) takeStateLocked() (map[access.Key]stateMark, []stateChange) {
-	marks := r.stateMarks
-	if len(marks) == 0 {
-		return nil, nil
+func (r *registry) takeStateLocked() (map[access.Key]stateMark, uint64, []stateChange) {
+	marks, whole := r.stateMarks, r.wholeHistory
+	if len(marks) == 0 && whole == 0 {
+		return nil, 0, nil
 	}
-	r.stateMarks = nil
+	r.stateMarks, r.wholeHistory = nil, 0
 	recipients := make([]stateChange, 0, len(r.stateAll))
 	take := func(watches []*watch) {
 		for _, w := range watches {
@@ -231,15 +231,21 @@ func (r *registry) takeStateLocked() (map[access.Key]stateMark, []stateChange) {
 		}
 	}
 	take(r.stateAll)
-	for key := range marks {
-		if index := r.conns[key]; index != nil {
+	if whole != 0 {
+		for _, index := range r.conns {
 			take(index.state)
 		}
+	} else {
+		for key := range marks {
+			if index := r.conns[key]; index != nil {
+				take(index.state)
+			}
+		}
 	}
-	return marks, recipients
+	return marks, whole, recipients
 }
 
-func (r *registry) marksFor(ctx context.Context, w *watch, marks map[access.Key]stateMark) flags {
+func (r *registry) marksFor(ctx context.Context, w *watch, marks map[access.Key]stateMark, whole uint64) flags {
 	var bits flags
 	check := func(key access.Key, mark stateMark) {
 		add := StateFlags{Recording: mark.recording >= w.order, Record: mark.record >= w.order}.bits() &^ bits
@@ -248,8 +254,13 @@ func (r *registry) marksFor(ctx context.Context, w *watch, marks map[access.Key]
 		}
 	}
 	if !w.state.global {
+		check(w.state.key, stateMark{recording: whole, record: 0})
 		check(w.state.key, marks[w.state.key])
 		return bits
+	}
+	// The history as a whole is no connection's: a watch of every connection is told of it, whatever it may read and though nothing is observed.
+	if whole >= w.order {
+		bits = StateFlags{Recording: true, Record: false}.bits()
 	}
 	for key, mark := range marks {
 		check(key, mark)

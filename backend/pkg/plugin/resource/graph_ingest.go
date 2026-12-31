@@ -527,7 +527,7 @@ func (g *GraphIngest) fail(err error) {
 		}
 	}
 	// What Info says of every connection changes: the history is not available. The windows are told before the work of the ingest ends.
-	g.infoChanged()
+	g.historyFailed()
 	g.cancel()
 }
 

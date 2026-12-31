@@ -2,6 +2,7 @@
 // (on hover and on keyboard focus), in an accessible description, in a confirm dialog shown when a person acts, or in the guide. Plain functions and constants, so a test reads them and nothing else.
 
 import type { GraphHistoryRemovalFailure } from '@omniviewdev/runtime/models';
+import { ACCESS } from '../../../graph/words';
 
 /** The titles of the page's sections: at most three words. */
 export const SECTION = {
@@ -320,6 +321,16 @@ export const CONNECTIONS = {
     word: 'Can’t record',
     detail:
       'Recording is on, but the host can’t record any kind of this connection, so history can’t start.',
+  },
+  /** The history as a whole records nothing, named as the Graph page names it. One sentence for both causes, a file that could not be opened and one found damaged in use, and what the history provider does with a damaged one. */
+  file: {
+    word: ACCESS.file.title,
+    detail:
+      'Nothing is recorded now. The history file can’t be used. A damaged file is set aside when Omniview quits or starts, and a new history begins. The old one is kept for up to 30 days.',
+  },
+  notInBuild: {
+    word: ACCESS.notInBuild.title,
+    detail: `Nothing is recorded now. ${ACCESS.notInBuild.description}`,
   },
   saveFailed: 'Not saved',
   saveFailedFallback: 'The recorded connections could not be saved.',

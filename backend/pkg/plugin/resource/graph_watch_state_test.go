@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -44,6 +45,8 @@ type stateRig struct {
 	boundary *invocation.Boundary
 	policy   *access.Policy
 	a, b     *watchCaller
+	// withdrawn says that the host no longer lets the first window read the connection "north".
+	withdrawn atomic.Bool
 }
 
 func newStateRig(t testing.TB) *stateRig { return newStateRigWith(t, &ingestFakeClock{}) }
@@ -75,7 +78,7 @@ func newStateRigOver(t testing.TB, clock ingestClock, sources access.Sources) *s
 	rig.ingest.details, rig.details.notify = rig.details, rig.ingest.stateChanged
 	scopeA, scopeB := invocation.NewScope(invocation.KindWindow), invocation.NewScope(invocation.KindWindow)
 	rig.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(principal invocation.Principal, _ string, target invocation.Target) error {
-		if principal == scopeB.Principal() && target.Connection == "south" {
+		if principal == scopeB.Principal() && target.Connection == "south" || principal == scopeA.Principal() && target.Connection == "north" && rig.withdrawn.Load() {
 			return errors.New("the policy of the host refuses this window the connection")
 		}
 		return nil
@@ -616,7 +619,7 @@ func TestGraphWatchStateSharedHistoryOnlyNamesPermittedSharers(t *testing.T) {
 }
 
 func TestGraphWatchStateFileFactsRequireARecordedConnection(t *testing.T) {
-	for _, event := range []string{"failure", "compaction", "expiry"} {
+	for _, event := range []string{"compaction", "expiry"} {
 		t.Run(event, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				rig := newStateRig(t)
@@ -628,8 +631,6 @@ func TestGraphWatchStateFileFactsRequireARecordedConnection(t *testing.T) {
 				rig.pass()
 				synctest.Wait()
 				switch event {
-				case "failure":
-					rig.sink.emit(graphhistory.Event{Kind: graphhistory.EventFailed, Err: errors.New("unavailable")})
 				case "compaction":
 					rig.ingest.infoChanged()
 				case "expiry":
@@ -641,6 +642,36 @@ func TestGraphWatchStateFileFactsRequireARecordedConnection(t *testing.T) {
 				assert.Equal(t, graphquery.Nudge{Token: recorded.Token, Recording: true}, heard(rig.a, recorded.Token))
 				assert.Zero(t, heardCount(rig.b, invented.Token))
 				assert.Zero(t, heardCount(rig.b, settings.Token), "no readable connection records in the file")
+			})
+		})
+	}
+}
+
+// A failure is not a fact about one connection's history: it is told to every state watch, whether or not the connection it follows records, or any does. A watch of a connection that its window may not read is told nothing.
+func TestGraphWatchStateAFailureIsToldToEveryStateWatch(t *testing.T) {
+	for _, connected := range []string{"none", "south"} {
+		t.Run(connected, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				rig := newStateRig(t)
+				if connected != "none" {
+					rig.connect(connected, map[string][]string{"widgets": {""}})
+				}
+				named := rig.follow(rig.a, "south", false)
+				invented := rig.follow(rig.b, "invented", false)
+				settings := rig.followEvery(rig.b)
+				lost := rig.follow(rig.a, "north", false)
+				synctest.Wait()
+				rig.pass()
+				synctest.Wait()
+				rig.withdrawn.Store(true)
+				rig.sink.emit(graphhistory.Event{Kind: graphhistory.EventFailed, Err: errors.New("unavailable")})
+				synctest.Wait()
+				rig.pass()
+				synctest.Wait()
+				assert.Equal(t, graphquery.Nudge{Token: named.Token, Recording: true}, heard(rig.a, named.Token))
+				assert.Equal(t, graphquery.Nudge{Token: invented.Token, Recording: true}, heard(rig.b, invented.Token))
+				assert.Equal(t, graphquery.Nudge{Token: settings.Token, Recording: true}, heard(rig.b, settings.Token))
+				assert.Zero(t, heardCount(rig.a, lost.Token), "the host no longer lets this window read the connection")
 			})
 		})
 	}

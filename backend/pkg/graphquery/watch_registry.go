@@ -33,7 +33,7 @@ import (
 //
 // WHAT WAKES IT. The inputs of [Upkeep] are called from a goroutine of a sink or a source of the ingest, or under the locks of the ingest: Committed (the sink's notice of
 // populations), ReachChanged (what a connection observes changed), Maintained (what a read returns changed, with no write), StateChanged (what the host says of the history of a connection
-// changed), LinksChanged (the live key index) and FindingsChanged (live badges). Each is non-blocking, takes only the registry's lock, reads nothing of any caller and
+// changed), HistoryChanged (the history as a whole, as when it fails), LinksChanged (the live key index) and FindingsChanged (live badges). Each is non-blocking, takes only the registry's lock, reads nothing of any caller and
 // waits for nothing; with no watch each returns after one atomic load, and LinksChanged with no watch that follows links. The wake index maps a population to the entries whose reach holds
 // it (an empty scope is every scope of its type), the environments of the reach to the entries for an overflow, and a connection to the entries and the state watches that name it. The
 // entries that follow links are held on a list of their own, which LinksChanged walks: the index of keys changes by connection and kind, and no entry is held by a kind. A population that the
@@ -301,6 +301,8 @@ type registry struct {
 	dirty       []*entry
 	pending     []*watch
 	stateMarks  map[access.Key]stateMark
+	// wholeHistory is the order of the newest watch held when the history as a whole last changed, zero when no such change waits.
+	wholeHistory uint64
 	// reaching counts the computations of reaches that run, and reached holds what they computed until a turn of the pump applies it.
 	reaching int
 	reached  []reachDone
@@ -335,7 +337,7 @@ func newRegistry(hub *Hub, clock Clock, nudge func(string, Nudge), state StateRe
 		agents: make(map[string]*agentWatches), stopAgents: nil, retired: nil, entries: make(map[string]*entry), seq: 0,
 		types: make(map[typeKey]*typeIndex), envs: make(map[graphhistory.Environment][]*entry), conns: make(map[access.Key]*connIndex), every: nil, stateAll: nil, linking: nil,
 		linkers: atomic.Int64{}, joining: nil,
-		marked: nil, linkPending: nil, dirty: nil, pending: nil, stateMarks: nil, reaching: 0, reached: nil, reachGen: atomic.Uint64{}, grantGen: atomic.Uint64{},
+		marked: nil, linkPending: nil, dirty: nil, pending: nil, stateMarks: nil, wholeHistory: 0, reaching: 0, reached: nil, reachGen: atomic.Uint64{}, grantGen: atomic.Uint64{},
 		outboxes: make(map[string]*outbox), senders: sync.WaitGroup{},
 		timer: nil, armed: false, armedAt: time.Time{},
 	}
@@ -473,6 +475,19 @@ func (u *Upkeep) StateChanged(plugin, connection string, state StateFlags) {
 		return
 	}
 	u.registry.stateChanged(access.Key{Plugin: plugin, Connection: connection}, state)
+}
+
+// HistoryChanged tells the registry that what the host says of the history as a whole changed, as when it fails: every state watch is told that recording changed, whether or not the host
+// observes the connection that it follows, or any. A watch that names a connection is told only while its window may read it.
+func (u *Upkeep) HistoryChanged() {
+	if !u.StateWatched() {
+		return
+	}
+	r := u.registry
+	r.mu.Lock()
+	r.wholeHistory = r.seq
+	r.mu.Unlock()
+	r.signal()
 }
 
 // StateInterest says which connections the state watches follow, so that the host compares what it says of a connection only when a watch follows it.
