@@ -25,6 +25,7 @@ export const DRAWN = (selector) => {
       return {
         whole,
         cut: true,
+        fit: name.getAttribute('data-ov-fit'),
         words: fits(name.getAttribute('data-ov-fit'), name.clientWidth, pseudo),
         color: pseudo.color,
         font: fontOf(pseudo),
@@ -51,6 +52,8 @@ export function drawnFaults(names, ends) {
   if (names.length !== ends.length)
     return [`${names.length} names are drawn, wanted ${ends.length}`];
   names.forEach((name, at) => {
+    if (name.fit !== undefined && name.fit !== name.words)
+      faults.push(`"${name.fit}" is drawn past its box, which shows "${name.words}"`);
     if (!name.words.endsWith(ends[at]))
       faults.push(`the end "${ends[at]}" of "${name.whole}" is cut away: "${name.words}" is drawn`);
     if (name.color !== names[0].color)

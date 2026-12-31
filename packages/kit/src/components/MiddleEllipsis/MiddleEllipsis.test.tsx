@@ -397,43 +397,54 @@ describe('MiddleEllipsis examples: the a11y matrix', () => {
   }
 });
 
+/** Stands in for the engine's observer and its next frame: what is asked for is `observed`, and `tell` answers it. */
+function measuring() {
+  const observed: Element[] = [];
+  let tell: ((entries: Array<{ target: Element }>) => void) | undefined;
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(callback: (entries: Array<{ target: Element }>) => void) {
+        tell = callback;
+      }
+
+      observe(element: Element) {
+        observed.push(element);
+      }
+
+      unobserve() {
+        observed.push(document.body);
+      }
+
+      disconnect() {
+        // The last name went: nothing of this double is left to stop.
+      }
+    },
+  );
+  // The mark is written in the next frame: the frame here is now.
+  vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => {
+    frame(0);
+    return 0;
+  });
+  return {
+    observed,
+    size(root: Element, scroll: number, room = 100) {
+      Object.defineProperty(root, 'scrollWidth', { configurable: true, value: scroll });
+      Object.defineProperty(root, 'clientWidth', { configurable: true, value: room });
+      tell!([{ target: root }]);
+    },
+  };
+}
+
 describe('MiddleEllipsis while it is cut', () => {
   it('is marked when its box is narrower than the name, again for another name, and no longer once it fits', () => {
-    const observed: Element[] = [];
-    let tell: ((entries: Array<{ target: Element }>) => void) | undefined;
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        constructor(callback: (entries: Array<{ target: Element }>) => void) {
-          tell = callback;
-        }
-
-        observe(element: Element) {
-          observed.push(element);
-        }
-
-        unobserve() {
-          observed.push(document.body);
-        }
-
-        disconnect() {
-          // The last name went: nothing of this double is left to stop.
-        }
-      },
-    );
-    // The mark is written in the next frame: the frame here is now.
-    vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) => {
-      frame(0);
-      return 0;
-    });
+    const { observed, size: measured } = measuring();
     const { container, rerender } = render(
       <MiddleEllipsis>payments-reconciliation-worker</MiddleEllipsis>,
     );
     const root = container.firstElementChild!;
     const size = (scroll: number) => {
-      Object.defineProperty(root, 'scrollWidth', { configurable: true, value: scroll });
-      Object.defineProperty(root, 'clientWidth', { configurable: true, value: 100 });
-      tell!([{ target: root }]);
+      measured(root, scroll);
     };
 
     size(200);
@@ -449,6 +460,34 @@ describe('MiddleEllipsis while it is cut', () => {
     Object.defineProperty(root, 'clientHeight', { configurable: true, value: 100 });
     size(100);
     expect(root.hasAttribute('data-ov-cut')).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
+  it('leaves nothing of what was drawn when a short name takes its place', () => {
+    const { size } = measuring();
+    const { container, rerender } = render(
+      <MiddleEllipsis>payments-reconciliation-worker</MiddleEllipsis>,
+    );
+    size(container.firstElementChild!, 200);
+    expect(container.querySelector('[data-ov-cut]')).not.toBeNull();
+    rerender(<MiddleEllipsis>web-0</MiddleEllipsis>);
+    expect(container.querySelector('[data-ov-cut], [data-ov-fit]')).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it('draws the last letters of the end where the whole end has no room, and never more than fits', () => {
+    const { size } = measuring();
+    const ruler = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockReturnValue({ measureText: (text: string) => ({ width: text.length * 10 }) } as never);
+    const { container } = render(<MiddleEllipsis tail={6}>worker-0</MiddleEllipsis>);
+    const root = container.firstElementChild!;
+    const drawn = (room: number) => {
+      size(root, 80, room);
+      return root.getAttribute('data-ov-fit');
+    };
+    expect([75, 50, 30, 20, 5].map(drawn)).toEqual(['…rker-0', '…er-0', '…-0', '…0', '…']);
+    ruler.mockRestore();
     vi.unstubAllGlobals();
   });
 });

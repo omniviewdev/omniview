@@ -104,7 +104,7 @@ let ruler: CanvasRenderingContext2D | null | undefined;
 const FIT = 'data-ov-fit';
 
 /**
- * As much of the head as fits before the tail, the ellipsis and the tail, as one string. The halves keep the room of the whole name, so that a name whose box is as wide as its text grows again. An engine that cuts the head by itself leaves what its last letter did not fill as a hole before the tail. Undefined where the halves are not measured: a name that is not in two halves or stands upright, or an engine without a ruler.
+ * As much of the head as fits before the tail, the ellipsis and the tail, as one string; where the tail alone has no room, the last letters of it that have. The halves keep the room of the whole name, so that a name whose box is as wide as its text grows again. An engine that cuts the head by itself leaves what its last letter did not fill as a hole before the tail. Undefined where the halves are not measured: a name that is not in two halves or stands upright, or an engine without a ruler.
  */
 function fitOf(name: Element): string | undefined {
   const [head, tail] = [name.children[0], name.children[1]];
@@ -125,21 +125,32 @@ function fitOf(name: Element): string | undefined {
 
   ruler.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
   const end = tail.getAttribute('data-ov-text') ?? '';
-  const characters = Array.from(head.getAttribute('data-ov-text') ?? '');
-  let fits = 0;
-  let over = characters.length + 1;
-  while (over - fits > 1) {
-    const middle = (fits + over) >> 1;
-    if (
-      ruler.measureText(`${characters.slice(0, middle).join('')}…${end}`).width <= name.clientWidth
-    ) {
-      fits = middle;
-    } else {
-      over = middle;
+  const room = name.clientWidth;
+  const drawn = ruler;
+  /** The most letters, of `count`, that `draw` can take in the room; none where not even one fits. */
+  const most = (count: number, draw: (kept: number) => string): string => {
+    let fits = 0;
+    let over = count + 1;
+    while (over - fits > 1) {
+      const middle = (fits + over) >> 1;
+      if (drawn.measureText(draw(middle)).width <= room) {
+        fits = middle;
+      } else {
+        over = middle;
+      }
     }
+
+    return draw(fits);
+  };
+
+  // No room for the whole end: its last letters, which tell two names apart longest.
+  if (drawn.measureText(`…${end}`).width > room) {
+    const ending = Array.from(end);
+    return most(ending.length, (kept) => `…${ending.slice(ending.length - kept).join('')}`);
   }
 
-  return `${characters.slice(0, fits).join('')}…${end}`;
+  const start = Array.from(head.getAttribute('data-ov-text') ?? '');
+  return most(start.length, (kept) => `${start.slice(0, kept).join('')}…${end}`);
 }
 
 /** The room a name stands in: its table cell or its timeline label, else the box around it. A name in a part that sizes it to its text (`ResourceRef`, a chip) says nothing of the room. */
@@ -323,7 +334,9 @@ export function EllipsisName({
     characters.length >= SPLIT_FROM || (given !== undefined && characters.length > given);
   if (stemmed === undefined && !splits) {
     return (
+      // An element of its own, as each shape is: what was written on a cut name (`CUT`, `FIT`) goes with it.
       <span
+        key="plain"
         {...dataAttributes(rest)}
         className={styles.root}
         data-ov-shape="plain"
@@ -347,6 +360,7 @@ export function EllipsisName({
   if (stemmed !== undefined) {
     return (
       <span
+        key="stem"
         {...dataAttributes(rest)}
         ref={root}
         className={styles.root}
@@ -374,6 +388,7 @@ export function EllipsisName({
 
   return (
     <span
+      key="split"
       {...dataAttributes(rest)}
       ref={root}
       className={styles.root}
