@@ -2,6 +2,7 @@
 //
 //   drag     what is free in either row moves the window, and no place, tab or button does; a double click there maximizes it
 //   buttons  Minimize, Maximize and Close end the row whole, 46 px each and as high as it, at every width a window can have, and do what they say
+//   contrast  in high contrast the place on screen and the button under the pointer are told from the others
 //   over     they answer over the open search, too, and it stays open
 //
 //   node ui-next/shell/probes/windows-frame-probe.mjs        (after `task packages`; BASE=<url of a served frame-fixture.html> builds nothing; SHOTS=<folder> keeps pictures)
@@ -156,6 +157,20 @@ try {
       .hover();
     await other.waitForTimeout(150);
     await shoot(other, `${name}-close`);
+    if (name === 'forced') {
+      const [close, idle, chosen] = await other.evaluate((controls) => {
+        const buttons = document.querySelectorAll(`${controls} button`);
+        return [
+          getComputedStyle(buttons[2]).outlineStyle,
+          getComputedStyle(buttons[0]).outlineStyle,
+          getComputedStyle(document.querySelector('[data-shell-part="place"][aria-current]'))
+            .outlineStyle,
+        ];
+      }, part('windowControls'));
+      if (close === idle) say('contrast', 'the button under the pointer looks like the others');
+      if (chosen !== 'solid') say('contrast', 'the place on screen looks like the others');
+    }
+
     await other.close();
   }
 } finally {

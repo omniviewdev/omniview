@@ -68,6 +68,15 @@
     color: #fff;
   }
 
+  /* High contrast paints these over, and a system's title bar shows there what the pointer is on, too. */
+  @media (forced-colors: active) {
+    .button:hover,
+    .button:active {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+  }
+
   .glyph {
     inline-size: 10px;
     block-size: 10px;
