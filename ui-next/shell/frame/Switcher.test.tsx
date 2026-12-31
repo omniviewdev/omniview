@@ -38,37 +38,44 @@ function mount(fill?: (one: SwitcherRow) => boolean, several?: SeveralWay) {
   const listeners = new Set<() => void>();
   const choose = vi.fn<PlacesSource['choose']>();
   const disconnect = vi.fn<() => void>();
+  // One object for the life of the window, as the host has it.
+  const places: PlacesSource = {
+    getSnapshot: () => said,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    of: () => '',
+    here: () => here,
+    several,
+    choose,
+    switcher: () => sections,
+    home: () => undefined,
+    itemsOf: () => [],
+  };
   const drawn = () => (
     <Switcher
       name="eu"
       acts={[{ label: 'Disconnect', icon: 'unplug', onSelect: disconnect }]}
       fill={fill}
-      places={{
-        getSnapshot: () => said,
-        subscribe: (listener) => {
-          listeners.add(listener);
-          return () => listeners.delete(listener);
-        },
-        of: () => '',
-        here: () => here,
-        several,
-        choose,
-        switcher: () => sections,
-        home: () => undefined,
-        itemsOf: () => [],
-      }}
+      places={places}
     >
       eu
     </Switcher>
   );
-  const { rerender } = render(drawn());
-  const say = (next: readonly SwitcherSection[]): void => {
+  render(drawn());
+  const tell = (change: () => void): void => {
     act(() => {
-      sections = next;
+      change();
       said = { units: [] };
       for (const listener of listeners) {
         listener();
       }
+    });
+  };
+  const say = (next: readonly SwitcherSection[]): void => {
+    tell(() => {
+      sections = next;
     });
   };
   const cell = screen.getByRole('button', { name: 'Switch from eu' });
@@ -76,8 +83,9 @@ function mount(fill?: (one: SwitcherRow) => boolean, several?: SeveralWay) {
   return {
     user: userEvent.setup(),
     goTo: (place: string) => {
-      here = place;
-      rerender(drawn());
+      tell(() => {
+        here = place;
+      });
     },
     choose,
     disconnect,
@@ -271,5 +279,49 @@ describe('the ticks of a list over several connections', () => {
     await user.click(document.body);
     await user.click(cell);
     expect(screen.getByRole('option', { name: 'Several' })).toBeVisible();
+  });
+
+  it('come at their key on the page of now, in a window that began on another', async () => {
+    let show: () => void = () => undefined;
+    let ticked = ['eu'];
+    const { user, goTo } = mount(undefined, {
+      label: () => 'Several',
+      list: () => ({
+        title: 'Clusters in this list',
+        find: 'Find a cluster',
+        empty: 'No cluster has this name.',
+        sections: [
+          {
+            id: 'one',
+            label: 'Store',
+            whole: true,
+            rows: ['eu', 'us'].map((name) => ({ ...row(name), down: false })),
+          },
+        ],
+        ticked,
+        most: 8,
+        full: 'Full',
+        button: () => ({ label: 'Show', off: undefined }),
+        apply: () => undefined,
+      }),
+      open: () => undefined,
+      asked: (next) => {
+        show = next;
+        return () => undefined;
+      },
+    });
+    goTo('cluster');
+    act(() => {
+      show();
+    });
+    await user.click(screen.getByRole('option', { name: /^us,/ }));
+    await user.click(document.body);
+    // Another list of the same place, with ticks of its own.
+    ticked = ['us'];
+    act(() => {
+      show();
+    });
+    expect(screen.getAllByRole('option', { selected: true })).toHaveLength(1);
+    expect(screen.getByRole('option', { selected: true })).toHaveAccessibleName(/^us,/);
   });
 });

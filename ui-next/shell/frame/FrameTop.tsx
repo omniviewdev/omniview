@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import type { ChromeSeat } from '../chrome/types';
 import { isSeveralKey, useChordRoute } from '../chords/router';
 import type { TabId, TabsStore } from '../core/tabs';
@@ -41,6 +41,8 @@ function Strip({
   ...strip
 }: Pick<FrameTopProps, 'places' | 'row' | 'prefix' | 'panelId' | 'onNewTab'>) {
   const seat = useRef<HTMLDivElement>(null);
+  // Followed: the compiler keeps what a plain call answered for as long as the places are the same object.
+  const here = useSyncExternalStore(places.subscribe, places.here);
   const ids = useTabIds(row);
   const pinned = useTabsSelector(
     row,
@@ -52,7 +54,7 @@ function Strip({
     items: '[data-shell-part="tab"], [data-slide]',
     nameOf: (item) => item.dataset.tabId ?? item.dataset.slide,
     arrangement: `${ids.join(' ')} ${String(pinned)} ${String(width)}`,
-    group: places.here(),
+    group: here,
   });
   const names = JSON.parse(
     useTabsSelector(row, ({ order, tabs }) =>

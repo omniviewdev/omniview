@@ -33,8 +33,8 @@ const SEVERAL = 'several';
 type Draft = {
   readonly typed: string;
   readonly at: AreaKey;
-  /** Which are ticked, once somebody ticked one. */
-  readonly ticked?: readonly string[];
+  /** Which are ticked, once somebody ticked one, and which the list on screen began with: another list of the same place has its own. */
+  readonly ticked?: { readonly from: string; readonly now: readonly string[] };
 };
 
 /** What stays of a draft when its list is only put out of the way. */
@@ -129,7 +129,8 @@ function List({
   /** Turns the list into the one in which several are ticked, with what was typed. */
   readonly onSeveral: (typed: string) => void;
 }) {
-  // It follows what the places follow.
+  // It asks the places at each draw. The compiler would keep their first answer, for they are one object as long as the window lives.
+  'use no memo';
   useSyncExternalStore(places.subscribe, places.getSnapshot);
   const sections = places.switcher();
   const [query, setQuery] = useState('');
@@ -310,11 +311,14 @@ export function Switcher({
   readonly onOver?: ((over: boolean) => void) | undefined;
   readonly children: ReactNode;
 }) {
+  // As in `List`: the page on screen, the list and its ticks are asked for at each draw.
+  'use no memo';
   const id = useId();
+  useSyncExternalStore(places.subscribe, places.getSnapshot);
   const [open, setOpen] = useState(false);
   // Ticks are a draft: a press beside the list puts it away with them, and only its own buttons, Escape or another page end them.
   const [draft, setDraft] = useState<Draft>();
-  const at = places.here();
+  const at = useSyncExternalStore(places.subscribe, places.here);
   if (draft !== undefined && draft.at !== at) {
     // Another page came: they are not for it.
     setDraft(undefined);
@@ -322,6 +326,7 @@ export function Switcher({
   }
 
   const ticks = open && draft !== undefined ? places.several?.list() : undefined;
+  const began = JSON.stringify(ticks?.ticked);
   const { several } = places;
   useEffect(
     () =>
@@ -428,9 +433,9 @@ export function Switcher({
               list={ticks}
               listId={id}
               typed={draft?.typed ?? ''}
-              ticked={draft?.ticked ?? ticks.ticked}
+              ticked={draft?.ticked?.from === began ? draft.ticked.now : ticks.ticked}
               onTicked={(ticked) => {
-                setDraft((now) => now && { ...now, ticked });
+                setDraft((one) => one && { ...one, ticked: { from: began, now: ticked } });
               }}
               onClose={close}
             />

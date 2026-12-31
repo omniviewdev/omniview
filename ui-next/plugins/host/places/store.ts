@@ -229,6 +229,7 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
       : { ...next, chosen: { ...next.chosen, environment } };
   };
 
+  let told: AreaKey | undefined;
   const update = (): void => {
     const { tabs: all, order, active, left } = tabs.getSnapshot();
     const inputs = [
@@ -253,8 +254,16 @@ export function createPlaces(deps: PlacesDeps): PlacesSource {
     }
 
     const next = withEnvironment(made);
-    if (JSON.stringify(next) !== JSON.stringify(said)) {
+    const at = here();
+    const moved = at !== told;
+    told = at;
+    const changed = JSON.stringify(next) !== JSON.stringify(said);
+    if (changed) {
       said = next;
+    }
+
+    // Two places can look the same in the row (`here`).
+    if (changed || moved) {
       tellAll(listeners);
     }
   };
