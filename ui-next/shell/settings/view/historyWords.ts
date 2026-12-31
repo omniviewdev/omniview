@@ -326,7 +326,7 @@ export const CONNECTIONS = {
   file: {
     word: ACCESS.file.title,
     detail:
-      'Nothing is recorded now. The history file can’t be used. A damaged file is set aside when Omniview quits or starts, and a new history begins. The old one is kept for 30 days.',
+      'Nothing is recorded now. The history file can’t be used. A damaged file is set aside when Omniview quits or starts, and a new history begins. The old one is kept for up to 30 days.',
   },
   notInBuild: {
     word: ACCESS.notInBuild.title,

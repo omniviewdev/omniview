@@ -790,7 +790,7 @@ describe('GraphHistoryConnections, while the history can’t record', () => {
       'file',
       'History unavailable',
       // True for a file that could not be opened and for one found damaged while it was in use.
-      'Nothing is recorded now. The history file can’t be used. A damaged file is set aside when Omniview quits or starts, and a new history begins. The old one is kept for 30 days.',
+      'Nothing is recorded now. The history file can’t be used. A damaged file is set aside when Omniview quits or starts, and a new history begins. The old one is kept for up to 30 days.',
     ],
     [
       'notInBuild',
