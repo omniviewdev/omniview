@@ -1046,17 +1046,35 @@ func TestAYesToAQuestionThatIsOutOfDateIsAskedAgain(t *testing.T) {
 	require.Equal(t, 1, r.plug.sends())
 }
 
-// The catalog is read for the last check too, and the account can change while it waits.
-func TestTheAccountIsReadLastBeforeTheSend(t *testing.T) {
-	r := newCreateRig(t)
-	stop := r.files.Subscribe(func(runs.File) {
-		r.plug.set(func(p *createPlug) { p.reads = func() { r.plug.set(func(p *createPlug) { p.place = "account-2" }) } })
-	})
-	defer stop()
-	answer := r.create(r.call(pressOne, "db-1"))
-	require.Zero(t, r.plug.sends())
-	require.Equal(t, "refused", answer.Status)
-	require.Contains(t, answer.Message, "another account")
+// The last check asks the plugin twice, for its account and for its catalog, which has the hint. What proves the account can change while the other one waits.
+func TestWhatProvesTheAccountIsReadLastBeforeTheSend(t *testing.T) {
+	for name, c := range map[string]struct {
+		plugin func(*createPlug)
+		moves  func(p *createPlug, set func(func(*createPlug)))
+	}{
+		"the account, while the catalog waits": {func(*createPlug) {}, func(p *createPlug, set func(func(*createPlug))) {
+			p.reads = func() { set(func(p *createPlug) { p.place = "account-2" }) }
+		}},
+		"the hint, while the check runs": {func(p *createPlug) { p.noReach, p.hint = true, "one" }, func(p *createPlug, set func(func(*createPlug))) {
+			p.check = func() error { set(func(p *createPlug) { p.hint = "two" }); return nil }
+		}},
+	} {
+		for lane, writes := range map[string]bool{"mutate": false, "write": true} {
+			t.Run(name+", "+lane, func(t *testing.T) {
+				r := newCreateRig(t, c.plugin, func(p *createPlug) {
+					if writes {
+						byWrites(p)
+					}
+				})
+				stop := r.files.Subscribe(func(runs.File) { r.plug.set(func(p *createPlug) { c.moves(p, r.plug.set) }) }) // The save tells it.
+				defer stop()
+				answer := r.create(r.call(pressOne, "db-1"))
+				require.Zero(t, r.plug.sends())
+				require.Equal(t, "refused", answer.Status)
+				require.Contains(t, answer.Message, "another account")
+			})
+		}
+	}
 }
 
 func TestTheQuestionDoesNotSayThatTheNameIsAny(t *testing.T) {
