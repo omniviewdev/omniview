@@ -910,11 +910,33 @@ async function readmeSection(browser, engine, viewportName, viewport, origin) {
   await page.keyboard.press('Home');
   await sleep(1500);
   await panel.hover();
+  // The part goes the rest of the way a moment after the scrolling has stopped, and then has forgotten the key; and until the key's animation has ended, the browser takes no wheel. So the page's timers are held, and with them that
+  // moment, and the wheel is turned when the position stands still, however long the animation took.
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(1000);
+  // The way left to the end once it is no longer `from` and has held for half a second; `from` itself when it never changed.
+  const standsStill = async (from) => {
+    const late = Date.now() + WAIT;
+    for (let at = from; ;) {
+      await sleep(500);
+      const now = await left('End');
+      if ((now === at && now !== from) || Date.now() > late) return now;
+      at = now;
+    }
+  };
+  const start = await left('End');
   await page.keyboard.press('End');
-  // Until its animation has ended, the browser itself takes no wheel.
-  await sleep(400);
+  const stood = await standsStill(start);
   await page.mouse.wheel(0, -2000);
-  await sleep(1500);
+  const turned = await standsStill(stood);
+  if (turned - stood < 1000)
+    fail(
+      'premise',
+      where,
+      `the wheel did not move the README: ${stood} px, then ${turned} px before the end`,
+    );
+  // The part's turn.
+  await page.clock.runFor(1000);
   count('readme.key');
   if ((await left('End')) < 1000)
     fail('readme.key', where, 'End went on after the wheel was turned back');
