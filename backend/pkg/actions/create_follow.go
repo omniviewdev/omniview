@@ -130,7 +130,10 @@ type runFollow struct {
 	ctx   context.Context //nolint:containedctx // The life of the following, not of a call.
 	stop  context.CancelFunc
 	timer func() bool
-	looks sync.WaitGroup
+	// ticking is held from the read of the runs until the timer is set, so that an older list never takes the timer of a newer one away. It is taken
+	// before every other lock.
+	ticking sync.Mutex
+	looks   sync.WaitGroup
 }
 
 // SetRunSource installs the plugins that runs are followed through, before the hub serves.
