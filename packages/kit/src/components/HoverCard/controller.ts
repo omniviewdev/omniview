@@ -43,6 +43,9 @@ export const GRACE_MS = 120;
 
 const TRIGGER = `[${CARD_ATTRIBUTE}], [${CARD_BINDING_ATTRIBUTE}]`;
 const ANCHOR = `[${CARD_ANCHOR_ATTRIBUTE}]`;
+/** On what is given the focus of something that went away, while it is given: its card stays closed until the focus or the pointer comes again. */
+const INHERITS = 'data-ov-inherits-focus';
+
 /** What the keyboard walks inside a card (a native `disabled` button cannot take focus: the kit's own never use it). */
 const CONTROLS = 'a[href], button:not([disabled])';
 const WATCHED = [
@@ -629,6 +632,13 @@ export function createHoverCards<Preview = never>(
       // The control that holds the focus in a trigger is where the focus goes back to when the card has taken it: focus in the card leaves that as it was, focus anywhere else forgets it.
       if (!host.contains(target)) {
         returnTo = owner !== null && target instanceof windowElement ? target : null;
+      }
+
+      // The neighbour of what was closed has the focus because it is next, and nobody asked what it is.
+      if (owner !== null && target.hasAttribute(INHERITS)) {
+        end();
+        dismissed = owner;
+        return;
       }
 
       if (owner !== null && matches(target, ':focus-visible')) {

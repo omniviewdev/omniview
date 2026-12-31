@@ -634,6 +634,20 @@ describe('keyboard focus', () => {
     expect(cards.getSnapshot()).toBeNull();
   });
 
+  it('stays closed for the focus that a neighbour is given as another goes away, and opens when the focus comes again', () => {
+    const { cards } = mount();
+    const { trigger } = tab('a');
+    trigger.setAttribute('data-ov-inherits-focus', '');
+    trigger.focus();
+    trigger.removeAttribute('data-ov-inherits-focus');
+    vi.advanceTimersByTime(2 * OPEN_DELAY_MS);
+    expect(cards.getSnapshot()).toBeNull();
+    trigger.blur();
+    trigger.focus();
+    vi.advanceTimersByTime(OPEN_DELAY_MS);
+    expect(cards.getSnapshot()).toMatchObject({ key: 'a' });
+  });
+
   it('is reached by keyboard focus on a control inside a trigger', () => {
     const { cards } = mount();
     const trigger = document.createElement('div');
