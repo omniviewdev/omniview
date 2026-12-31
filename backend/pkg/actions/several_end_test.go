@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -107,36 +108,43 @@ func disconnecting(f bulkTestFixture) Ending {
 func TestAnEndAsksAboutADeleteOfSeveralThatIsBeingRead(t *testing.T) {
 	for _, ends := range []bool{false, true} {
 		t.Run(fmt.Sprintf("answered %t", ends), func(t *testing.T) {
-			const count = deleteSends + 2
-			d, done := deleteSeveral(t, count)
-			close(d.reply)
-			window := newEndWindow()
-			endings := NewEndings(d.hub, window)
-			ended := prepareEnd(t, endings, disconnecting(d.bulkTestFixture), nil)
-			question := receiveConsentTest(t, window.shown)
-			require.Len(t, question.Operations, 1, "the whole, and not each object that is under way")
-			window.answer <- ends
-			if !ends {
-				require.Error(t, receiveConsentTest(t, ended).err)
-				close(d.read)
-				for _, one := range receiveConsentTest(t, done).Outcomes {
-					require.Equal(t, deleteAccepted, one.Status)
-				}
-				require.Empty(t, endings.Running(EndScope{}))
-				return
-			}
-			end := receiveConsentTest(t, ended)
-			require.NoError(t, end.err)
-			defer end.release()
-			require.Empty(t, window.shown, "a read is not waited for")
-			result := receiveConsentTest(t, done)
-			require.Empty(t, d.sent)
-			for _, one := range result.Outcomes {
-				require.Equal(t, deleteSkipped, one.Status)
-			}
-			require.Equal(t, string(sdkaction.OutcomeCancelled), result.Record.Task.State)
+			// In the bubble the clock moves only while all of it waits, so a window that shows the wait of the end says that the end waits for something, and not
+			// that the machine was slow to record what was skipped.
+			synctest.Test(t, func(t *testing.T) { testAnEndAsksAboutADeleteOfSeveralThatIsBeingRead(t, ends) })
 		})
 	}
+}
+
+func testAnEndAsksAboutADeleteOfSeveralThatIsBeingRead(t *testing.T, ends bool) {
+	t.Helper()
+	const count = deleteSends + 2
+	d, done := deleteSeveral(t, count)
+	close(d.reply)
+	window := newEndWindow()
+	endings := NewEndings(d.hub, window)
+	ended := prepareEnd(t, endings, disconnecting(d.bulkTestFixture), nil)
+	question := receiveConsentTest(t, window.shown)
+	require.Len(t, question.Operations, 1, "the whole, and not each object that is under way")
+	window.answer <- ends
+	if !ends {
+		require.Error(t, receiveConsentTest(t, ended).err)
+		close(d.read)
+		for _, one := range receiveConsentTest(t, done).Outcomes {
+			require.Equal(t, deleteAccepted, one.Status)
+		}
+		require.Empty(t, endings.Running(EndScope{}))
+		return
+	}
+	end := receiveConsentTest(t, ended)
+	require.NoError(t, end.err)
+	defer end.release()
+	require.Empty(t, window.shown, "a read is not waited for")
+	result := receiveConsentTest(t, done)
+	require.Empty(t, d.sent)
+	for _, one := range result.Outcomes {
+		require.Equal(t, deleteSkipped, one.Status)
+	}
+	require.Equal(t, string(sdkaction.OutcomeCancelled), result.Record.Task.State)
 }
 
 // What is sent has an outcome that is known a moment later. The end waits for it, and nothing more is sent.
