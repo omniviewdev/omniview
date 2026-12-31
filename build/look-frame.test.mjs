@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFile, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
@@ -139,7 +139,11 @@ async function publish(t, files, channel = 'feature-look') {
 }
 
 test('feature-look is published only when every app is there and has the new frame', async (t) => {
-  assert.ok((await publish(t, good)).release);
+  const { release: sent } = await publish(t, good);
+  assert.deepEqual(
+    sent.artifacts.map(({ filename }) => filename.split('.3.1_')[1]).sort(),
+    Object.keys(good).sort(),
+  );
   const bad = {
     'the Linux app has the old frame': { linux_amd64: OLD },
     'the Windows app has the old frame': { 'windows_amd64.exe': OLD },
@@ -167,6 +171,44 @@ test('feature-look is published only when every app is there and has the new fra
     assert.equal(release, undefined, why);
     assert.ok(said.includes(why), `${why}: ${said}`);
   }
+});
+
+test("the Windows setup of feature-look installs into a folder of its own, not into the app's", (t) => {
+  const build = workflow('desktop-build.yml').jobs['build-windows'].steps.find(
+    ({ name }) => name === 'Build setup',
+  );
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const cwd = mkdtempSync(join(tmpdir(), 'look-setup-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  // The job's own script, with stand-ins for Go and the installer's compiler: the latter says what it was given.
+  symlinkSync(join(root, 'build'), join(cwd, 'build'));
+  mkdirSync(join(cwd, 'bin'));
+  writeFileSync(join(cwd, 'bin/Omniview_1.2.3_windows_amd64.exe'), 'exe');
+  writeFileSync(join(cwd, 'go'), '#!/bin/sh\n', { mode: 0o755 });
+  writeFileSync(join(cwd, 'makensis'), '#!/bin/sh\nprintf "%s\\n" "$@" >> "$GIVEN"\n', {
+    mode: 0o755,
+  });
+  const { status, stderr } = spawnSync('bash', ['-e', '-c', build.run], {
+    cwd,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      PATH: `${cwd}${delimiter}${process.env.PATH}`,
+      MAKENSIS: join(cwd, 'makensis'),
+      GIVEN: join(cwd, 'given'),
+      GITHUB_ENV: join(cwd, 'env'),
+      BUILD_VERSION: '1.2.3',
+      CHANNEL: 'feature-look',
+    },
+  });
+  assert.equal(status, 0, stderr);
+  // The first of them is the one that is uploaded.
+  const name = /^-DOMNIVIEW_NAME=(.*)$/m.exec(readFileSync(join(cwd, 'given'), 'utf8'))[1];
+  const script = readFileSync(join(root, 'build/windows/installer/project.nsi'), 'utf8');
+  const places = [...script.matchAll(/^!define (?:INSTALL_DIR|UNINSTALL_KEY) "(.*)"$/gm)].map(
+    ([, place]) => place.replace('${OMNIVIEW_NAME}', name).split('\\').at(-1),
+  );
+  assert.deepEqual(places, ['Omniview (feature-look)', 'Omniview (feature-look)']);
 });
 
 test('another channel is published with the old frame', async (t) => {
