@@ -117,7 +117,7 @@ describe('the grounds of a theme', () => {
       ];
       const tones = [
         ['fg-muted'],
-        ['link-text', 'info-bg'],
+        ['link', 'info-bg'],
         ['success-fg', 'success-bg'],
         ['warning-fg', 'warning-bg'],
         ['error-fg', 'error-bg'],
@@ -188,7 +188,7 @@ describe('the grounds of a theme', () => {
       '--_card',
     ]);
     const other =
-      /-(?:fg|fg-(?:full|muted|faint)|(?:success|warning|error)-fg|link-text|icon|accent)$|^--_(?:chosen-.+|on-.+|line-quiet|rail|rail-edge|full|band|group|backdrop|frame-(?:ground|tinted))$/;
+      /-(?:fg|fg-(?:full|muted|faint)|(?:success|warning|error)-fg|link|icon|accent)$|^--_(?:chosen-.+|on-.+|line-quiet|rail|rail-edge|full|band|group|backdrop|frame-(?:ground|tinted))$/;
     for (const theme of themes) {
       expect(
         [...of(theme).keys()].filter(

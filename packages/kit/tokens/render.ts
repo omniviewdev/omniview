@@ -162,16 +162,10 @@ export function renderThemePaintVocabulary(themes: readonly ThemeDefinition[]): 
 function areaRules(): string {
   const inks = (ground: string): Array<[string, string]> => [
     ['--_full', `var(--_${ground}-fg${ground === 'frame' ? '-full' : ''})`],
-    ...[
-      'fg',
-      'fg-muted',
-      'fg-faint',
-      'icon',
-      'success-fg',
-      'warning-fg',
-      'error-fg',
-      'link-text',
-    ].map((ink): [string, string] => [name(ink), `var(--_${ground}-${ink})`]),
+    ...['fg', 'fg-muted', 'fg-faint', 'icon', 'success-fg', 'warning-fg', 'error-fg', 'link'].map(
+      (ink): [string, string] => [name(ink), `var(--_${ground}-${ink})`],
+    ),
+    [name('link-text'), `var(${name('link')})`],
   ];
   const rule = (area: string, entries: ReadonlyArray<readonly [string, string]>): string =>
     `  [data-ov-area='${area}'] {\n${declarations(entries, '    ')}\n  }`;
