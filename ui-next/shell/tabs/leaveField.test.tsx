@@ -271,6 +271,42 @@ it.each(WAYS)(
   },
 );
 
+it('a question that leaving the field opens is answered first also where a popover was open before', async () => {
+  const Asks = () => {
+    const [asked, setAsked] = useState(false);
+    return (
+      <>
+        <div popover="manual" />
+        <Owner
+          onLeave={() => {
+            setAsked(true);
+          }}
+        />
+        {asked ? <dialog open aria-label="Keep it?" /> : null}
+      </>
+    );
+  };
+
+  const { at } = mount(() => <Asks />);
+  type();
+  KEY();
+  await later();
+  expect(at()).toBe(1);
+});
+
+it('a popover that was open before the field is left keeps no page', async () => {
+  const { at } = mount(() => (
+    <>
+      <div popover="manual" />
+      <Owner onLeave={() => undefined} />
+    </>
+  ));
+  type();
+  KEY();
+  await later();
+  expect(at()).toBe(0);
+});
+
 it('a field is not left by a way that goes nowhere', async () => {
   const left = vi.fn();
   const { h, tab } = mount(() => <Owner onLeave={left} />);

@@ -226,16 +226,18 @@ export function world(over: World = {}) {
       },
     ),
     bindings: async (about: Target) => bindings.get(keyOf(about)) ?? [],
-    addBinding: vi.fn(async (about: Target, provider: Target, datasource: string) => {
-      bindings.set(keyOf(about), [
-        ...(bindings.get(keyOf(about)) ?? []),
-        {
-          provider: { pluginId: provider.plugin, connection: provider.connection },
-          datasource,
-          values: [],
-        },
-      ]);
-    }),
+    addBinding: vi.fn(
+      async (about: Target, provider: Target, datasource: string, values?: Binding['values']) => {
+        bindings.set(keyOf(about), [
+          ...(bindings.get(keyOf(about)) ?? []).filter((each) => each.datasource !== datasource),
+          {
+            provider: { pluginId: provider.plugin, connection: provider.connection },
+            datasource,
+            values: values ?? [],
+          },
+        ]);
+      },
+    ),
     removeBinding: vi.fn(async (about: Target, _provider: Target, datasource: string) => {
       bindings.set(
         keyOf(about),

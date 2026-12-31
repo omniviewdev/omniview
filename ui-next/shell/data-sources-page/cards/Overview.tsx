@@ -178,6 +178,7 @@ export function Native({
                     provider={each.keeper.target}
                     datasource=""
                     connections={page.connections}
+                    names={page.state.names}
                     busy={page.busy}
                     refused={page.refused}
                     actions={actionsFor(each.keeper.target, '')}

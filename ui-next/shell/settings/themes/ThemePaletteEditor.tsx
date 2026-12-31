@@ -1,6 +1,7 @@
 import { Button, Disclosure, Field, Select, TextInput } from '@omniviewdev/kit';
 import { isThemeColor, type CompileThemeFamily } from '@omniviewdev/kit/theme';
 import { useState } from 'react';
+import { useHeldDraft } from '../../useHeldDraft';
 import { ThemeColorField } from './ThemeColorField';
 import { usedPaletteColor, validPaletteName, type DraftEdits, type HexColor } from './themeDraft';
 import styles from './CustomizeThemes.module.css';
@@ -10,15 +11,23 @@ function PaletteFields({
   sample,
   edits,
   names,
+  name,
+  setName,
+  value,
+  setValue,
 }: {
   readonly family: CompileThemeFamily;
   readonly sample: string;
   readonly edits: DraftEdits;
   readonly names: readonly string[];
+  /** The name of a color that is typed and not added. */
+  readonly name: string;
+  readonly setName: (name: string) => void;
+  /** Its color, as it is typed. */
+  readonly value: string;
+  readonly setValue: (value: string) => void;
 }) {
   const [selected, setSelected] = useState('');
-  const [name, setName] = useState('');
-  const [value, setValue] = useState(sample);
   const color = family.palette?.[selected];
   const inputKey = `palette:${selected}`;
   const invalid = edits.invalid.get(inputKey);
@@ -148,9 +157,22 @@ export function ThemePaletteEditor({
   readonly edits: DraftEdits;
 }) {
   const names = Object.keys(family.palette ?? {}).sort();
+  // Held here: a section that is folded draws nothing of what is in it.
+  const [name, setName] = useState('');
+  const [value, setValue] = useState<string | undefined>(undefined);
+  useHeldDraft(name === '' ? undefined : `Palette color ${name}`);
   return (
     <Disclosure title="Palette" count={names.length}>
-      <PaletteFields family={family} sample={sample} names={names} edits={edits} />
+      <PaletteFields
+        family={family}
+        sample={sample}
+        names={names}
+        edits={edits}
+        name={name}
+        setName={setName}
+        value={value ?? sample}
+        setValue={setValue}
+      />
     </Disclosure>
   );
 }
