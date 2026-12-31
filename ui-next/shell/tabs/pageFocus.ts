@@ -1,7 +1,10 @@
 import { focusEntry, focusSearch, requestEntry } from '@omniviewdev/kit';
 import { useLayoutEffect, useRef } from 'react';
 import type { PanelStore } from '../core/panel';
+import type { HistoryDirection, TabId, TabResult, TabsStore } from '../core/tabs';
+import { focusOf, withinChordTarget } from '../chords/router';
 import { clearBodyFocus } from '../panel/bodyFocus';
+import { isCovered } from '../swipe';
 
 const ISLAND = '[data-shell-region="island"]';
 
@@ -68,6 +71,85 @@ export function enterPage(
   if (layer !== null) {
     requestEntry(layer);
   }
+}
+
+const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
+
+type Step = { readonly direction: HistoryDirection; readonly went: (result: TabResult) => void };
+/** The steps of a tab whose field was just left, and where in its history the tab was then. */
+type Leaving = {
+  readonly store: TabsStore;
+  readonly tab: TabId;
+  readonly at: number | undefined;
+  readonly steps: Step[];
+};
+let leaving: Leaving | undefined;
+
+export const canStep = (store: TabsStore, direction: HistoryDirection): boolean =>
+  direction === 'back' ? store.canBack() : store.canForward();
+
+const placeIn = (store: TabsStore, tab: TabId): number | undefined =>
+  store.getSnapshot().tabs[tab]?.history.index;
+
+/**
+ * Goes Back or Forward in the tab on screen as a click on the arrow does, for a way that comes with the cursor still in a field: the field is left first. One may save what was typed then, some only a task later (the
+ * kit's `closeAfterBlur`), mark its tab as edited, or open a question, which is answered first. With nowhere to go the field is not left. A terminal has nothing to save, and keeps the keyboard.
+ * In that task the person may do something else. The step is of the tab they left the field in: it does not go where that tab is gone or is at another page, and a second step waits behind it. `went` is told of a step that
+ * was seen, not of one in a tab that is no longer on screen.
+ */
+export function stepHistory(
+  store: TabsStore,
+  direction: HistoryDirection,
+  went: Step['went'] = () => undefined,
+): void {
+  const { active: tab } = store.getSnapshot();
+  if (tab === null) {
+    return;
+  }
+
+  if (leaving?.store === store && leaving.tab === tab) {
+    leaving.steps.push({ direction, went });
+    return;
+  }
+
+  if (!canStep(store, direction)) {
+    return;
+  }
+
+  const field = focusOf(document);
+  if (
+    !(field instanceof HTMLElement) ||
+    !field.matches(FIELD) ||
+    withinChordTarget(field, '.xterm')
+  ) {
+    went(store[direction]());
+    return;
+  }
+
+  const covered = isCovered(document);
+  field.blur();
+  const mine: Leaving = { store, tab, at: placeIn(store, tab), steps: [{ direction, went }] };
+  leaving = mine;
+  setTimeout(() => {
+    if (leaving === mine) {
+      leaving = undefined;
+    }
+
+    if ((!covered && isCovered(document)) || placeIn(store, tab) !== mine.at) {
+      return;
+    }
+
+    // A tab that keeps its page opens the earlier one beside it, and the next step is in what is on screen then.
+    let of = tab;
+    for (const step of mine.steps) {
+      const seen = store.getSnapshot().active === of;
+      const result = store[step.direction](of);
+      if (seen) {
+        of = store.getSnapshot().active ?? of;
+        step.went(result);
+      }
+    }
+  });
 }
 
 /** The regions that hold surfaces of their own, which `/` searches before the page when the focus is inside one. */

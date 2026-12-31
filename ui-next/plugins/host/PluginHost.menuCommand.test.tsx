@@ -201,6 +201,52 @@ describe("the menu's commands in a native window", () => {
     },
   );
 
+  it('leaves a field before Back of the Go menu goes, as a click on the arrow does, and keeps the cursor in it where Back goes nowhere', async () => {
+    const world = service();
+    mount(world.windows, { session: startedOn(entries) });
+    const typing = () => {
+      const field = document.createElement('input');
+      document.querySelector('[data-shell-region="island"]')?.append(field);
+      act(() => {
+        field.focus();
+      });
+      return field;
+    };
+    const can = (back: boolean) => {
+      expect(world.emitted).toHaveBeenLastCalledWith('window/history', {
+        back,
+        forward: expect.any(Boolean),
+      });
+    };
+
+    await waitFor(() => {
+      can(false);
+    });
+    const nowhere = typing();
+    const { said, stop } = told();
+    world.emit('host.tab.back');
+    await waitFor(() => {
+      expect(said).toHaveLength(1);
+    });
+    stop();
+    expect(nowhere).toHaveFocus();
+
+    fireEvent.click(await screen.findByRole('treeitem', { name: /Gadgets/ }));
+    await waitFor(() => {
+      can(true);
+    });
+    const field = typing();
+    const left: boolean[] = [];
+    field.addEventListener('blur', () => {
+      left.push((world.emitted.mock.lastCall?.[1] as { readonly back: boolean }).back);
+    });
+    world.emit('host.tab.back');
+    await waitFor(() => {
+      can(false);
+    });
+    expect(left).toEqual([true]);
+  });
+
   it('runs any other command of the host the same way: host.panel.toggle toggles the panel, host.search opens the palette', async () => {
     const world = service();
     const { panel } = mount(world.windows);
