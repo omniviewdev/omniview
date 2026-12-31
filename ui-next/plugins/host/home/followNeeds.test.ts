@@ -96,3 +96,35 @@ it('tells of a plugin that fails again however soon after it was started again, 
   expect(tell.mock.calls.slice(4)).toEqual([[1]]);
   stop();
 });
+
+it('counts what waits on the Credentials page, and hears when it changes', () => {
+  const operations = createOperations({
+    feed: createActivityFeed({ cancel: done, markRead: done, clear: done, restore: done }).feed,
+    resolve: { plugin: (id) => ({ id: id ?? 'host', name: 'Acme' }), connection: () => undefined },
+  });
+  let badge: { readonly count: number; readonly label: string } | undefined;
+  const listeners = new Set<() => void>();
+  const host = {
+    ...hostConnections(connectionStore([])),
+    credentials: {
+      getSnapshot: () => badge,
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    },
+  };
+  const tell = vi.fn<(count: number) => void>();
+  const stop = followNeeds(pluginSource([]), host, operations)(tell);
+  vi.runAllTimers();
+  expect(tell).not.toHaveBeenCalled();
+  badge = { count: 1, label: '1 needs your action' };
+  for (const listener of listeners) {
+    listener();
+  }
+
+  vi.runAllTimers();
+  expect(tell.mock.calls).toEqual([[1]]);
+  stop();
+  expect(listeners.size).toBe(0);
+});

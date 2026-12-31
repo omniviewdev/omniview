@@ -400,6 +400,7 @@ import { showApp } from './home/showApp';
 import { type HomeProblems } from '../../shell/panel/problems/hostProblems';
 import { sourceGapOf } from './pages/sourceGap';
 import {
+  CREDENTIALS_PAGE,
   HOME_PAGE_ID,
   allHostPages,
   hostPageOf,
@@ -1814,6 +1815,11 @@ function createHost(
     pageGraph: graphs.page,
   });
 
+  const railBadges = railBadgesOf({ connections });
+  const credentials: HostConnections['credentials'] = {
+    subscribe: railBadges.subscribe,
+    getSnapshot: () => railBadges.getSnapshot().get(CREDENTIALS_PAGE),
+  };
   const together =
     !NEW_FRAME || connections === undefined || connectionsApi?.together === undefined
       ? undefined
@@ -1937,7 +1943,7 @@ function createHost(
         open: together.places.way.open,
       },
       sourceNeeds,
-      homeNeeds: followNeeds(plugins, connections, operations),
+      homeNeeds: followNeeds(plugins, connections && { ...connections, credentials }, operations),
       updates,
       ...(openReportWindow === undefined
         ? {}
@@ -1967,6 +1973,7 @@ function createHost(
     connections: connections &&
       verbs && {
         ...connections,
+        credentials,
         folderItems: together?.folderItems,
         disconnect: (plugin, key) => {
           void verbs.disconnect(plugin, key);
@@ -1998,7 +2005,7 @@ function createHost(
       leftOpen,
     },
     toolBadges: badgesOf(problems, operations),
-    railBadges: railBadgesOf({ connections }),
+    railBadges,
     feed,
     resolve,
     openers,

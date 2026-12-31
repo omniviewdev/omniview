@@ -84,7 +84,7 @@ function Strip({
     >
       <TabsProvider store={row}>
         <TabCutsContext value={cuts}>
-          <TabStrip {...strip} />
+          <TabStrip {...strip} places={places} />
         </TabCutsContext>
       </TabsProvider>
     </div>

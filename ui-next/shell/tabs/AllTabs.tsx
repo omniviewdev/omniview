@@ -1,25 +1,34 @@
 import { connectionIdentity } from '@omniviewdev/runtime/ui/v2';
 import { Avatar, isIconName, PluginIcon } from '@omniviewdev/kit';
-import type { RefObject } from 'react';
+import { useSyncExternalStore, type RefObject } from 'react';
 import type { AreaFace, TabsState } from '../core/tabs';
 import { normaliseIdentity } from '../core/tabs/subject';
 import { StripList, StripRows, type StripHeading, type StripRow } from '../StripList';
-import { useTabs } from './context';
+import type { PlacesSource } from '../frame/types';
+import { useTabs, useWindowTabs } from './context';
 import { useTabIds, useTabsSelector } from './hooks';
 import { TabGlyph } from './Tab';
 import { tabName } from './words';
 
 const snapshot = (state: TabsState) => state;
 
+export type AllTabsPlaces = Pick<PlacesSource, 'getSnapshot' | 'subscribe'>;
+const unfollowed = () => () => undefined;
+
 /** The list of all tabs, at the end of the top row's strip. */
 export default function AllTabs({
   scroller,
+  places,
 }: {
   readonly scroller: RefObject<HTMLElement | null>;
+  /** The places of the window, where the strip has the tabs of the one on screen. */
+  readonly places?: AllTabsPlaces | undefined;
 }) {
+  const ids = useTabIds(useTabs());
+  const all = useTabsSelector(useWindowTabs(), ({ order }) => order.length);
   return (
-    <StripList scroller={scroller} ids={useTabIds(useTabs())} label="All tabs">
-      {(done) => <Rows onDone={done} />}
+    <StripList scroller={scroller} ids={ids} beyond={all > ids.length} label="All tabs">
+      {(done) => <Rows places={places} onDone={done} />}
     </StripList>
   );
 }
@@ -41,9 +50,19 @@ function AreaGlyph({ connection, plugin }: AreaFace) {
   );
 }
 
-/** Every tab in the strip's order, found by its title, kind, qualifier, connection and plugin. Tabs of several connections stand under the name of theirs. */
-function Rows({ onDone }: { readonly onDone: () => void }) {
-  const store = useTabs();
+/** Every tab of the window in its order, found by its title, kind, qualifier, connection and plugin. Tabs of several connections stand under the name of theirs: beside a strip of one place that one first, then the others as the places stand. */
+function Rows({
+  places,
+  onDone,
+}: {
+  readonly places: AllTabsPlaces | undefined;
+  readonly onDone: () => void;
+}) {
+  const store = useWindowTabs();
+  const units = useSyncExternalStore(
+    places?.subscribe ?? unfollowed,
+    () => places?.getSnapshot().units,
+  );
   const state = useTabsSelector(store, snapshot);
   const areas = new Map<string, StripHeading>();
   const areaOf = (id: string): string =>
@@ -58,6 +77,15 @@ function Rows({ onDone }: { readonly onDone: () => void }) {
 
   const several = areas.size > 1;
   const at = [...areas.keys()];
+  if (units !== undefined) {
+    const here = state.active === null ? undefined : areaOf(state.active);
+    const stand = units.flatMap(({ places: held }) => held.map(({ id }) => id));
+    // What is no place, as the pages of the window, comes last.
+    const rank = (key: string) =>
+      key === here ? -1 : stand.includes(key) ? stand.indexOf(key) : stand.length;
+    at.sort((a, b) => rank(a) - rank(b));
+  }
+
   const order = several
     ? at.flatMap((key) => state.order.filter((id) => areaOf(id) === key))
     : state.order;
