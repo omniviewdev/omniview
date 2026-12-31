@@ -1871,8 +1871,9 @@ func (v *sourceView) emitLoop() {
 						current := !v.closed && v.deliveryRevision == revision
 						v.mu.Unlock()
 						// Honor a deferred sync during local failure; after denial,
-						// catch up if the provider state changed before delivery.
-						if current && (retirement.syncFailed || s.status.Error != retirement.Error) {
+						// catch up if the provider state changed before delivery, or if the
+						// denial answered a refresh that came after it was made.
+						if current && (retirement.syncFailed || s.status.Error != retirement.Error || v.refreshes != retirement.Answers) {
 							v.resetLocked("resync", "Source view resynchronized.")
 							v.syncLocked("")
 						}

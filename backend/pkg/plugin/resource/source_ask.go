@@ -326,8 +326,8 @@ func (s *sourceSession) confirmLocked(v *sourceView, whole bool) {
 	}
 }
 
-// askDueLocked says that the source is to be asked for a reader: the session has rows that it follows or reads again, or was refused, all or a part. One that has none, or that failed another way, is
-// read again in any case. While it reads again, a press is asked too: the read began before it, and the plugin may serve it from a watch that knows nothing of the right.
+// askDueLocked says that the source is to be asked for a reader: the session has rows, or reads them now, or was refused, all or a part. Any other is read again in any case, by the refresh itself.
+// While the source is read again a press is asked too: the read began before it, and the plugin may serve it from a watch that knows nothing of the right.
 func (s *sourceSession) askDueLocked() bool {
 	switch {
 	case s.closed || s.mode != resourcev2.SourceModeSnapshotAndUpdates || s.object != nil:
@@ -337,7 +337,7 @@ func (s *sourceSession) askDueLocked() bool {
 	case s.status.State == sourceStateFailed:
 		return isDenialCode(s.readFailureCode)
 	}
-	return s.hasSnapshot
+	return s.hasSnapshot || s.readsForReaderLocked()
 }
 
 // answerReaderLocked is takeAnswerLocked with the mark of the view v counted first where the session is refused: what is told of it carries the mark.
