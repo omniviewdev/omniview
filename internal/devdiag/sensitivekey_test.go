@@ -61,7 +61,7 @@ func TestSensitiveKeyLeavesOtherNamesAlone(t *testing.T) {
 		// A bare key is not a credential: it is not in the list, and the host logs it as the key of a map entry or
 		// of a resource. The same goes for the other ways to say key that the list does not have.
 		"key", "Key", "KEY", "resourceKey", "cache_key", "primary_key", "partitionKey", "object_key", "s3_key",
-		"client_key", "clientKey", "ssh_key", "encryptionKey", "signing_key", "private", "privateData",
+		"client_key", "clientKey", "ssh_key", "encryptionKeyId", "signing_key_arn", "private", "privateData",
 		// A client certificate's authority is public, and the name of a file is not the content of one.
 		"certificate-authority-data", "certificateAuthorityData", "certificate-authority", "client-certificate",
 		"client-key", "client_cert", "kube", "kube-system", "kubernetes", "kubeletConfig",
@@ -130,7 +130,7 @@ func TestSensitiveKeyMatchesEveryWordOfTheListsAndOnlyWhereAWordEnds(t *testing.
 
 // plainKeySearch is the plain way to find a word of the lists in a key: every spelling of
 // every word and of its plural, found wherever it is, kept if a word of the key ends
-// where it does.
+// where it does. The words that end a name are looked for as SensitiveKey does, without its first test.
 func plainKeySearch(words []string, key string) bool {
 	lower := asciiLower(key)
 	for _, word := range words {
@@ -147,7 +147,7 @@ func plainKeySearch(words []string, key string) bool {
 			}
 		}
 	}
-	return false
+	return hasEndWord(key)
 }
 
 // spelledAtRandom writes word in lower case, upper case, with a capital or with every
@@ -169,7 +169,7 @@ func spelledAtRandom(rng *rand.Rand, word string) string {
 func generatedKey(rng *rand.Rand, words []string) string {
 	fragments := []string{
 		"x", "my", "auth", "client", "a", "A", "API", "Id", "ID", "id", "name", "Name", "s", "S", "er", "less", "2", "_", "-", ".", "/", " ",
-		":", "Key", "key", "KEY", "key_", "ey", "api", "access", "Api", "Access", "\u017f", "\u212a", "\u00e9", "\u65e5", "pass", "sig",
+		":", "Key", "key", "KEY", "key_", "ey", "api", "access", "Api", "Access", "\u017f", "\u212a", "\u00e9", "\u65e5", "pass", "sig", "Pass", "PAT", "dsn", "creds", "Creds", "db", "DB", "encryption", "Encryption", "MASTER", "hmac", "signing", "account",
 		"AKIA", "Bearer", "bearer", "ghp_", "eyJ", "xox", "kube", "Kube", "private", "Private", "set", "data", "Data", "cert", "session",
 	}
 	var b strings.Builder

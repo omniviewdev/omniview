@@ -39,6 +39,11 @@ func (u *underKey) hide(line string) (string, lineRead, bool) {
 	body := read.body
 	u.bearer = u.bearer || endsWithBearer(body)
 	indent := indentOf(read.shown)
+	// Before a line is hidden for the name above it: the key goes on under a line that is.
+	if strings.Contains(body, "PRIVATE KEY") {
+		begin := strings.LastIndex(body, "-----BEGIN ")
+		u.inKey = begin >= 0 && strings.Contains(body[begin:], "PRIVATE KEY") && !strings.Contains(body[begin:], "-----END ")
+	}
 	if u.named && indent > u.indent && (u.block || !isMember(body)) {
 		u.named = u.block
 		return hidden(line, body), read, true
@@ -46,10 +51,7 @@ func (u *underKey) hide(line string) (string, lineRead, bool) {
 	if body != "" || !u.block {
 		u.named = false
 	}
-	if strings.Contains(body, "PRIVATE KEY") {
-		begin := strings.LastIndex(body, "-----BEGIN ")
-		u.inKey = begin >= 0 && strings.Contains(body[begin:], "PRIVATE KEY") && !strings.Contains(body[begin:], "-----END ")
-	} else if name, block, ok := onlyName(body); ok && SensitiveKey(name) {
+	if name, block, ok := onlyName(body); ok && SensitiveKey(name) {
 		u.named, u.block, u.indent = true, block, indent
 	}
 	return line, read, false

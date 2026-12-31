@@ -10,7 +10,7 @@ const (
 )
 
 // traits are what a text holds of the fixed parts of the patterns in devdiag.go.
-type traits uint16
+type traits uint32
 
 const (
 	hasCredentialWord traits = 1 << iota // a word of textWords
@@ -29,6 +29,7 @@ const (
 	hasEscapedQuote                      // a backslash and '"'
 	hasFlag                              // "--"
 	hasValueWord                         // "value:"
+	hasEndWordText                       // a word of endTextWords, or one of shortWords after a hyphen
 )
 
 // traitsOf is the cheap test in front of the patterns: a pattern whose traits (rule.needs) text does not have cannot match,
@@ -49,7 +50,7 @@ func traitsOf(text string) traits {
 		has |= when(strings.IndexByte(text, '@') >= 0, hasUserinfo) | when(strings.IndexByte(text, '?') >= 0, hasQuery)
 	}
 	has |= when(mayLogin(text), hasLogin)
-	if has&(hasCredentialWord|hasCookie) == 0 {
+	if has&(hasCredentialWord|hasEndWordText|hasCookie) == 0 {
 		return has // What follows is only of use beside one of these.
 	}
 	has |= when(strings.IndexByte(text, ':') >= 0, hasColon|hasSeparator) | when(strings.IndexByte(text, '=') >= 0, hasEquals|hasSeparator)
@@ -87,6 +88,7 @@ var firstBytes, secondBytes = func() ([256]uint16, [256]uint16) { //nolint:goche
 	var first, second [256]uint16
 	for i, start := range [...]struct{ first, second string }{
 		{"aA", "uUpPcCKS"}, {"bB", "eE"}, {"cC", "rRoOlL"}, {"e", "y"}, {"g", "hil"}, {"pP", "aArR"}, {"sS", "eEiI"}, {"tT", "oO"}, {"x", "o"},
+		{"eE", "nN"}, {"mM", "aA"}, {"hH", "mM"}, {"dD", "bB"}, {"_-", "pPdDcC"},
 		{"\xC5", "\xBF"}, {"\xE2", "\x84"},
 	} {
 		for _, b := range []byte(start.first) {
@@ -114,7 +116,7 @@ func wordsIn(text string) traits {
 func wordTraits(s string) traits {
 	switch {
 	case strings.HasPrefix(s, "\u017f") || strings.HasPrefix(s, "\u212a"):
-		return hasCredentialWord | hasBearer | hasCookie
+		return hasCredentialWord | hasEndWordText | hasBearer | hasCookie
 	case strings.HasPrefix(s, "PRIVATE KEY"):
 		return hasPrivateKey
 	case hasPrefixFold(s, "bearer"):
@@ -122,11 +124,70 @@ func wordTraits(s string) traits {
 	case hasPrefixFold(s, "cookie"):
 		return hasCookie
 	case startsKeyValueWord(s):
-		return hasCredentialWord
+		return hasCredentialWord | when(startsEndWord(s), hasEndWordText)
+	case startsEndWord(s), (s[0] == '_' || s[0] == '-') && startsShortWord(s[1:]) == notALetter:
+		return hasEndWordText
 	case startsToken(s):
 		return hasTokenPrefix
 	}
 	return 0
+}
+
+// What follows a word of shortWords that a text starts with.
+type follower int
+
+const (
+	noShortWord follower = iota
+	notALetter           // the end, or anything but a letter
+	aLetter
+)
+
+// maybeShortWord says whether s starts with the first two letters of a word of shortWords.
+func maybeShortWord(s string) bool {
+	if len(s) < len("pat") {
+		return false
+	}
+	switch s[1] | 0x20 {
+	case 'a', 'w':
+		return s[0]|0x20 == 'p'
+	case 's':
+		return s[0]|0x20 == 'd'
+	case 'r':
+		return s[0]|0x20 == 'c'
+	}
+	return false
+}
+
+// startsShortWord says whether s starts with a word of shortWords, and what follows it.
+func startsShortWord(s string) follower {
+	if !maybeShortWord(s) {
+		return noShortWord
+	}
+	n := listedLen(s, shortWords)
+	switch {
+	case n == 0:
+		return noShortWord
+	case n == len(s) || !isLower(s[n]) && !isUpper(s[n]):
+		return notALetter
+	}
+	return aLetter
+}
+
+// startsShortName says whether a name that text holds can have a word of shortWords at i: it begins a word there, and does not go on in small
+// letters but for a plural. An escape of a document can stand right before a name.
+func startsShortName(text string, i int) bool {
+	if !maybeShortWord(text[i:]) || !beginsWord(text, i) && (i < len(`\n`) || text[i-2] != '\\') {
+		return false
+	}
+	switch startsShortWord(text[i:]) {
+	case notALetter:
+		return true
+	case aLetter:
+		n := listedLen(text[i:], shortWords)
+		return endsWord(text, i+n) || endsPlural(text, i+n)
+	case noShortWord:
+	}
+	return false
 }
 
 // MayCarryCredential reports whether text could hold what Redact would change, or a
@@ -149,13 +210,13 @@ func MayCarryCredential(text string) bool {
 	return mayLogin(text) || containsNameStart(text)
 }
 
-// containsNameStart reports whether some position of text starts a word of keyWords or
-// of nameWords.
+// containsNameStart reports whether some position of text starts a word of keyWords, of
+// nameWords, of endWords or of shortWords.
 func containsNameStart(text string) bool {
 	for i := range len(text) {
 		switch text[i] {
-		case 'a', 'A', 'b', 'B', 'c', 'C', 'e', 'g', 'k', 'K', 'p', 'P', 's', 'S', 't', 'T', 'x', longSLead, kelvinLead:
-			if startsKeyWord(text[i:]) {
+		case 'a', 'A', 'b', 'B', 'c', 'C', 'd', 'D', 'e', 'E', 'g', 'h', 'H', 'k', 'K', 'm', 'M', 'p', 'P', 's', 'S', 't', 'T', 'x', longSLead, kelvinLead:
+			if startsKeyWord(text[i:]) || startsShortName(text, i) {
 				return true
 			}
 		}
@@ -182,6 +243,27 @@ func startsKeyValueWord(s string) bool {
 		return hasPrefixFold(s, "secret") || hasPrefixFold(s, "signature")
 	case 't':
 		return hasPrefixFold(s, "token")
+	}
+	return false
+}
+
+// startsEndWord reports whether s starts with the first part of a word of endWords, or with the secret key of endTextWords.
+func startsEndWord(s string) bool {
+	switch s[0] | 0x20 {
+	case 'a':
+		return startsKeyName(s, "auth", "key") || startsKeyName(s, "account", "key")
+	case 'd':
+		return startsKeyName(s, "db", "pass")
+	case 'e':
+		return startsKeyName(s, "encryption", "key")
+	case 'h':
+		return startsKeyName(s, "hmac", "key")
+	case 'm':
+		return startsKeyName(s, "master", "key")
+	case 'p':
+		return hasPrefixFold(s, "passphrase")
+	case 's':
+		return startsKeyName(s, "signing", "key") || startsKeyName(s, "secret", "key")
 	}
 	return false
 }

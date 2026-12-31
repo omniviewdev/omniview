@@ -1,6 +1,7 @@
 package agentout_test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -67,6 +68,23 @@ func TestThePasswordOfADriversAddressIsRedactedInEveryText(t *testing.T) {
 		for name, redact := range map[string]func(string) string{"Redact": agentout.Redact, "RedactShown": agentout.RedactShown, "RedactText": agentout.RedactText} {
 			if got := redact(in); got != want {
 				t.Errorf("%s(%q) = %q, want %q", name, in, got, want)
+			}
+		}
+	}
+}
+
+// A private key keeps its form under any name: in a text, and in a string of a document.
+func TestAPrivateKeyUnderANameIsRedactedToItsEnd(t *testing.T) {
+	for _, head := range []string{"signing_key:", "tls:\n  master_key: |", "- db_pass: >", "password:", "region:"} {
+		const indent = "\n      "
+		text := head + indent + "-----BEGIN PRIVATE KEY-----" + indent + "QAZXSWEDCVFR" + indent + "TGBNHYUJMKIO" + indent + "-----END PRIVATE KEY-----\nmode: kept"
+		document, err := json.Marshal(map[string]string{"log": text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, got := range []string{agentout.RedactText(text), agentout.RedactShown(text), string(agentout.RedactJSON(document))} {
+			if strings.Contains(got, "QAZ") || strings.Contains(got, "TGB") || strings.Contains(got, "END") || !strings.Contains(got, "mode: kept") {
+				t.Errorf("redacted %q to %q", text, got)
 			}
 		}
 	}

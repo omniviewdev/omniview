@@ -120,6 +120,29 @@ func TestRedactSkipsThePatternsOnlyWhenNoneCanMatch(t *testing.T) {
 		}
 	})
 
+	t.Run("every word that ends a name, and the short ones after a separator", func(t *testing.T) {
+		words := expandWords(endWords)
+		for _, short := range expandWords(shortWords) {
+			words = append(words, "x_"+short)
+			requireFound(t, "run --x-"+short+" value")
+			requireFound(t, "run --x-"+short+"=value")
+		}
+		for _, word := range words {
+			for _, spelled := range []string{word, strings.ToUpper(word), alternatingCase(word)} {
+				for _, text := range []string{spelled + "=value", spelled + ": value", `"` + spelled + `":"value"`, "run --" + spelled + " value", `{\"` + spelled + `\":\"value\"}`} {
+					requireFound(t, text)
+				}
+				require.True(t, MayCarryCredential(`{"\n`+spelled+`":"value"}`), "%q", spelled)
+			}
+		}
+		for _, text := range []string{"--- PASS: TestX (0.00s)", "pass=12 fail=0", "PATH=/usr/bin", "bypass=true", "x_path=/a", "PASS: 3 tests", "compat: v1", "smoke.pass=12", "url-path=/a"} {
+			require.False(t, runsAPattern(text), "%q", text)
+		}
+		for _, text := range []string{"first-pass: 3 errors", "two-pass=2", "openssl -pass stdin", "see url-pat for more", "--bypass on"} {
+			require.Equal(t, text, Redact(text))
+		}
+	})
+
 	t.Run("every prefix of tokenShape", func(t *testing.T) {
 		for _, example := range tokenShapeExamples() {
 			requireFound(t, example)
@@ -273,7 +296,7 @@ func TestRedactOnLogTextThatHoldsCredentials(t *testing.T) {
 // the words of keyValue with bearer and basic.
 func generatedFragments(t *testing.T) ([]string, []string) {
 	t.Helper()
-	words := append(keyValueWords(t), "bearer", "basic", "Bearer", "Basic")
+	words := append(keyValueWords(t), "encryption_key", "auth-key", "db_pass", "_pass", "--x-pat", "-dsn", "_creds", "_path", "-pwd", "secret_key_base", "bearer", "basic", "Bearer", "Basic")
 	fixed := []string{
 		":", "=", ": ", " = ", `":"`, `="`, "':'", " ", "\n", "\t", ", ", ";", `"`, "'", "-", "_", ".", "/", "&", "#",
 		"://", "https://", "HTTP://", "ssh://", "@", "?", "user:pass@", "host.example.com", "/a/b", "?x=1&y=2", "[REDACTED]",
