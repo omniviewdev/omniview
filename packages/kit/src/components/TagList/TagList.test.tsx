@@ -384,6 +384,14 @@ const MATRIX: Readonly<Record<string, Row>> = {
       ['example.io/managed-by', 'helm'],
     ],
   },
+  OnCard: {
+    label: 'Labels',
+    chips: [
+      ['app', 'orders-api'],
+      ['tier', 'backend'],
+      ['example.io/managed-by', 'helm'],
+    ],
+  },
   ManyTagsCollapsed: {
     label: 'Labels',
     chips: TWELVE.slice(0, 6),

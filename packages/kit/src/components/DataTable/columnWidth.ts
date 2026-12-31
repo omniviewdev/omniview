@@ -10,3 +10,6 @@ export const ColumnWidths = createContext<ReadonlyMap<string, number> | undefine
 export const CellColumn = createContext<readonly [column: string, row: string] | undefined>(
   undefined,
 );
+
+/** Whether a cell stands in a table, whose columns have the width they were given. */
+export const InTable = createContext(false);

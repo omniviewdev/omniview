@@ -489,10 +489,14 @@
   }
 
   .item[data-ov-status='attention'] {
+    --_secondary: var(--ov-fg);
+
     background-color: var(--ov-status-attention-tint);
   }
 
   .item[data-ov-status='error'] {
+    --_secondary: var(--ov-fg);
+
     background-color: var(--ov-status-error-tint);
   }
 

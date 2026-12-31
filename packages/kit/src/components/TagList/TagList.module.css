@@ -1,6 +1,6 @@
 @layer ov.components {
   /* The tags of a section (the mock's `.chips` and `.tag`, design 13 OVW1: labels and annotations are one chip anatomy): chips wrap in
-     rows, 8 px apart, and the "Show all" control sits 12 px under them. A chip is the key (muted, on the inline fill) and the value
+     rows, 8 px apart, and the "Show all" control sits 12 px under them. A chip is the key (muted) and the value
      (the plain colour), each 2 px by 6 px, at 12/16, inside a 1 px subtle edge with the control radius. */
   .root {
     display: flex;
@@ -62,7 +62,6 @@
   .key {
     flex: 0 0 auto;
     max-width: 100%;
-    background-color: var(--ov-fill-quiet);
     color: var(--ov-fg-muted);
   }
 
@@ -77,10 +76,9 @@
     -webkit-line-clamp: 4;
   }
 
-  /* A tag with no value shows its key alone, in the plain colour on no fill: the key is then the whole chip. */
+  /* A tag with no value shows its key alone, in the plain colour: the key is then the whole chip. */
   .key[data-ov-lone='true'] {
     flex: 0 1 auto;
-    background-color: transparent;
     color: var(--ov-fg);
   }
 

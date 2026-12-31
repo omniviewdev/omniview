@@ -391,8 +391,10 @@ describe('the findings of the object on a detail page', () => {
       held.covers({ rows });
     });
 
-    expect(within(section()!).getByText(words).getAttribute('data-ov-tone')).toBe('muted');
     expect(within(section()!).queryByRole('status')).toBeNull();
+    // The line stands in the heading, on the card's own inset: what is under a heading is for the table, which reaches the edges.
+    expect(within(section()!).getByText(words).closest('[data-ov-part="lane"]')).not.toBeNull();
+    expect(section()!.querySelector('[data-ov-part="body"]')).toBeNull();
     await userEvent
       .setup({ advanceTimers: vi.advanceTimersByTime })
       .click(within(section()!).getByRole('button', { name: 'Open Problems' }));

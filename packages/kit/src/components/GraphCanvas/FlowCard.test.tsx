@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { cssRules } from '../../../scripts/cssRules.ts';
 import type { GraphSceneNode } from './engine';
 import { FlowCard } from './FlowCard';
 import { flowDockBoxes, truncateMiddle } from './geometry';
@@ -462,4 +465,17 @@ describe('what a card says at a glance', () => {
     rerender(<FlowCard node={node} zoom="full" hover onImageError={vi.fn()} />);
     expect(tips()).toEqual([null, null]);
   });
+});
+
+it('has one ink on the tint of a state, on which muted words cannot be read', () => {
+  const css = readFileSync(path.join(import.meta.dirname, 'FlowCard.module.css'), 'utf8');
+  for (const state of ['attention', 'error']) {
+    expect(
+      cssRules(css).find(({ selector }) => selector === `.item[data-ov-status='${state}']`)
+        ?.declarations,
+    ).toMatchObject({
+      'background-color': `var(--ov-status-${state}-tint)`,
+      '--_secondary': 'var(--ov-fg)',
+    });
+  }
 });

@@ -3,9 +3,9 @@ import type { TimeStyle } from './formatTime';
 
 /**
  * How much of a time is said. `near` is for a time that is read as so long ago, and says its clock alone today, its weekday within a week and its day before that. `clock` and `moment` are to the minute, `time` and `datetime` to the
- * second, for a tip or where seconds are compared.
+ * second, for a tip or where seconds are compared. `listed` is a `datetime` in numbers, for a column of a list, which is narrow and compared from row to row.
  */
-export type TimeTextStyle = TimeStyle | 'clock' | 'moment' | 'near';
+export type TimeTextStyle = TimeStyle | 'clock' | 'moment' | 'near' | 'listed';
 
 const DAY = { month: 'short', day: 'numeric' } as const;
 const DATE = { ...DAY, year: 'numeric' } as const;
@@ -17,6 +17,7 @@ const PARTS = {
   date: DATE,
   moment: { ...DATE, ...CLOCK },
   datetime: { ...DATE, ...SECONDS },
+  listed: { year: '2-digit', month: 'numeric', day: 'numeric', ...SECONDS },
   weekday: { weekday: 'short', ...CLOCK },
   day: { ...DAY, ...CLOCK },
 } as const satisfies Readonly<Record<string, Intl.DateTimeFormatOptions>>;

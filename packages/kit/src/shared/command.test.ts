@@ -57,4 +57,14 @@ describe('the command stylesheet (Button and IconButton)', () => {
       'var(--_icon)',
     );
   });
+
+  it('paints the glyph of a start in the ink of the filled command and of an unavailable one: its green is not seen on the accent', () => {
+    const start = "> svg path[data-ov-stroke='run']";
+    for (const command of [
+      ".root:where([data-ov-variant='primary'])",
+      ".root[aria-disabled='true']",
+    ]) {
+      expect(declarationsOf(css, `${command} ${start}`).stroke).toBe('var(--_icon)');
+    }
+  });
 });

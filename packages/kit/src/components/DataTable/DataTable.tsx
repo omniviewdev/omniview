@@ -13,7 +13,7 @@ import { dataAttributes } from '../../shared/dataAttributes';
 import { useVirtualRows } from '../../table/useVirtualRows';
 import { useKeepTop } from './useKeepTop';
 import { useTableFit, type FitColumn } from '../TableFit/useTableFit';
-import { ColumnWidths } from './columnWidth';
+import { ColumnWidths, InTable } from './columnWidth';
 import { toggled } from '../../tree/tree';
 import styles from './DataTable.module.css';
 import { headerReorder } from './headerReorder';
@@ -1035,11 +1035,13 @@ export function DataTable<TRow>({
         </colgroup>
         {header}
         <StemDecisions.Provider value={stemCuts}>
-          {drawsWidths === undefined ? (
-            body
-          ) : (
-            <ColumnWidths.Provider value={drawsWidths}>{body}</ColumnWidths.Provider>
-          )}
+          <InTable.Provider value>
+            {drawsWidths === undefined ? (
+              body
+            ) : (
+              <ColumnWidths.Provider value={drawsWidths}>{body}</ColumnWidths.Provider>
+            )}
+          </InTable.Provider>
         </StemDecisions.Provider>
       </table>
       {bandsBelow.length === 0 ? null : (
