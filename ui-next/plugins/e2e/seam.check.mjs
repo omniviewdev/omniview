@@ -5355,6 +5355,8 @@ async function checkFailedLoad(browser, engine, binary, work) {
     // The process says nothing at all: Retry shows the plugin starting again for as long as the host waits, and the load ends, within the loader's own start timeout, as a plugin that took too long.
     await writeFile(mode, 'hang');
     const third = frames.length;
+    // The button is another one since the last press, half a second ago at the least: a second press sooner is that of a double press, and is not heard (`shell/doublePress.ts`).
+    await sleep(600);
     const pressed = Date.now();
     await retry.click();
     await page
@@ -12411,10 +12413,11 @@ const settingsPage = (root, id) => root.locator(`${settingsTreeItems}[data-ov-id
 
 const paneHeadingBox = (root) => root.locator('[data-settings-part="page"] > header').boundingBox();
 /** Where the pane starts and how wide its content may be: a scrollbar that takes room (WebKit's) is not part of it. */
+/** The page's pane to the edge that is seen: its bar lies in the page's right inset. */
 const paneBox = (root) =>
   root
     .locator('[data-settings-part="content"]')
-    .evaluate((element) => ({ x: element.getBoundingClientRect().x, width: element.clientWidth }));
+    .evaluate((element) => ({ x: element.getBoundingClientRect().x, width: element.offsetWidth }));
 
 /** The part of a box that two boxes share, or `undefined` when they do not meet. */
 function overlap(a, b) {
