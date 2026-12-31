@@ -380,7 +380,7 @@ func TestStartsOfDifferentConnectionsRunConcurrentlyAndEachPublishItsState(t *te
 // It covers exactly ListConnectionProfiles(p1), StartConnection(p1, other),
 // StopConnection(p1, other), SaveConnectionProfile(p2) and LoadConnections(p2).
 // It does not cover the paths that wait for the calls of p1 itself, which would
-// wait for this very start: connection_call_reentry_test.go covers those, and
+// wait for this very start: connection_life_gate_reentry_test.go covers those, and
 // the lock scope test observes them.
 func TestHostPathsThatNeedProfilesMuReturnFromInsideProviderStart(t *testing.T) {
 	ctrl, _, p1 := lifecycleCallFixture(t)

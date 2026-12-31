@@ -20,7 +20,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
-// The credential hook (credential_hook.go): no start of a connection reaches the provider before the hook has made the
+// The credential hook (connection_life_credentials.go): no start of a connection reaches the provider before the hook has made the
 // connection's credential sources current, and no profile change reaches it before the hook has revoked the sources of
 // what the change retires. The hook is the plugin manager's, which these tests do not have: theirs is a fake that
 // records what it was asked in the order of the provider's own calls.

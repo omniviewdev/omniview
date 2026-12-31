@@ -17,7 +17,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
-// What the controller does for the host's bindings of credentials to connections (credential_hook.go): a change of them is made
+// What the controller does for the host's bindings of credentials to connections (connection_life_credentials.go): a change of them is made
 // under the registration of the connection, so that it is ordered with the starts, stops and profile transactions of the
 // connection; a connection that the controller does not list is attached when the host binds credentials to it; the bindings of
 // a connection that was removed are let go; and the three places where a start or a refresh could leave the controller's records

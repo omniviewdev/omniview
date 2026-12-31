@@ -16,7 +16,7 @@ var _ plugintypes.PluginUninstallObserver = (*controller)(nil)
 // memory, its pending writes and its file): it describes what the plugin's
 // connections connected to, and an uninstalled plugin leaves none of that
 // behind. It erases the names a person gave the plugin's connections the same
-// way (connection_names.go). It tells the host environment that the connections no
+// way (connection_book_names.go). It tells the host environment that the connections no
 // longer exist (graph_host_writers.go). The creates that went on end as not known, and lose what finds them again. Everything else this controller keeps for the
 // plugin went when the plugin stopped, and the store files went with the
 // plugin directory.

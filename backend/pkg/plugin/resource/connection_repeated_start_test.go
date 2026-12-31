@@ -34,7 +34,7 @@ func TestAStartOfAConnectionThatRunsTellsNoStatus(t *testing.T) {
 		for _, event := range emitter.EventsWithKey(EventConnectionStatus) {
 			payload, ok := event.Data[0].(ConnectionStatusPayload)
 			require.True(t, ok)
-			if payload.Status != string(types.ConnectionStatusPending) { // That a start begins is said of its own (connection_held_test.go).
+			if payload.Status != string(types.ConnectionStatusPending) { // That a start begins is said of its own (connection_life_held_test.go).
 				statuses = append(statuses, payload.ConnectionID+" "+payload.Status)
 			}
 		}
