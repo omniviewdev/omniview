@@ -12,7 +12,6 @@ import type { ActivityBinding } from './ActivityIndicator';
 import type { ChromeBindings } from './chrome/types';
 import { platformOf } from './core/chords';
 import { guardDoublePress } from './doublePress';
-import { guardHeldKeys } from './heldKey';
 import type { ModifierEvent, TabId, TabsStore } from './core/tabs';
 import type { MenuItem } from '@omniviewdev/kit';
 import { createTreeMemory } from '@omniviewdev/kit/tree';
@@ -216,7 +215,6 @@ export function Shell({
   const root = useRef<HTMLDivElement>(null);
   const [platform] = useState(() => platformOf(navigator));
   useLayoutEffect(() => guardDoublePress(window), []);
-  useLayoutEffect(() => guardHeldKeys(window), []);
   // HTML preload fetches the bytes but leaves the face inactive until the
   // first identifier uses it. Activate it with the shell, not on navigation.
   useEffect(() => {

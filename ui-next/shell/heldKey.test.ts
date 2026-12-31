@@ -39,6 +39,12 @@ it.each(['Enter', ' ', 'Delete', 'Backspace'])(
   },
 );
 
+it('does not hear a key that was held already as the window came to the front', () => {
+  const { element, heard } = make('button');
+  expect(down(element, 'Enter', true)).toBe(false);
+  expect(heard).not.toHaveBeenCalled();
+});
+
 it('hears one Enter of a held one on a button and in a field of one line, and each where it writes lines', () => {
   for (const [tag, times] of [
     ['button', 1],

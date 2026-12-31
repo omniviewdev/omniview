@@ -10,7 +10,7 @@ const WRITES = 'textarea, [contenteditable]:not([contenteditable="false"])';
  * The Enter that takes the word of an input method acts on nothing either. WebKit tells of it once the word is there, as no part of the composition; the key code alone says whose it was. A field of several lines sees it, for an editor and a terminal
  * follow the composition by their keys.
  *
- * Returns the way to stop.
+ * Every window has it from its start (`main.tsx`, `ConsentPage.tsx`). Returns the way to stop.
  */
 export function guardHeldKeys(win: Window): () => void {
   const pressed = new Map<string, EventTarget | null>();

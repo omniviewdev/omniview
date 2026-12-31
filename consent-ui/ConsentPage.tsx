@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
+import { guardHeldKeys } from '../ui-next/shell/heldKey';
 import styles from './ConsentPage.module.css';
 import {
   isScope,
@@ -1133,6 +1134,8 @@ export function mountConsent(Confirm: ComponentType<ActionConfirmProps>, onTheme
     throw new Error('Missing consent page root');
   }
 
+  // The window can come up under a key that is held in another.
+  guardHeldKeys(window);
   // The native window may be shown as soon as the GET arrives. Block
   // navigation via file drop and the browser context menu before requesting it.
   for (const event of ['dragenter', 'dragover', 'drop', 'contextmenu']) {

@@ -358,7 +358,7 @@ describe('the ticks of a list over several connections', () => {
   });
 });
 
-// What the window does for all that is in it (`Shell`).
+// What the window does for all that is in it.
 describe('the switcher, by an Enter that is held', () => {
   beforeEach(() => guardHeldKeys(window));
   /** The key goes to what has the focus, and presses a button as an engine does. */
