@@ -35,7 +35,7 @@
 //   geometry.head    the header row is the mock's 25 px
 //   geometry.fill    the lanes tile the panel's body: the header at its top, the first row under the header, the footer (Operations has none: the table) at its bottom (it was below it, out of the panel, with 200 rows)
 //   geometry.whole   a scrolled list of Operations rests on a whole row: the header cuts none
-//   geometry.foot    the footer is 32 px and says `N problems`, its words 12 px in and 9 px down, 16 px high, in the muted ink and the mock's size and weight
+//   geometry.foot    the footer is 32 px and says `N problems`, its words 12 px in and in its middle, 16 px high, in the muted ink and the mock's size and weight
 //   geometry.rail    with the window's store of column choices (`?columns=1`, the real window's) each tool has its column of tools at the left of its body, as the mock's `.panel__tools`: 40 px wide, as tall as the body, the Columns command 28 px
 //                    square 6 px in and 4 px down, and the data view starts 40 px in and takes the rest of the body (the mock's content box, `[45, 639, 1390, 229]` at 1440 x 900), with rows on screen
 //   geometry.tab     a count on a tab is plain text 4 px after the label, in the mock's size and in the role of the worst it counts; a dot is 6 x 6 px, 5 px from the tab's top and end edges, 50% round, in the live theme's error role (the mock's recorded error red predates the contrast change)
