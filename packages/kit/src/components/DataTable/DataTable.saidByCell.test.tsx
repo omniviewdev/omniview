@@ -84,6 +84,14 @@ describe('a column that says no text', () => {
     },
   );
 
+  it('counts the icon of a chip', () => {
+    const chip = { text: LONG, icon: 'server' } as const;
+    const { icon: _, ...bare } = chip;
+    expect(widthOf(drawn({ kind: 'tags', items: [chip] }))).toBeGreaterThan(
+      widthOf(drawn({ kind: 'tags', items: [bare] })) + 14,
+    );
+  });
+
   it('is not read cell by cell in a long list, and never when it says its text', () => {
     const cell = vi.fn(() => LONG);
     widthOf({ cell }, 5000);
