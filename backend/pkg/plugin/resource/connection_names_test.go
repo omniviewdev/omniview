@@ -1552,3 +1552,41 @@ func gateNameStore(t *testing.T, ctrl *controller) (<-chan struct{}, func()) {
 	}
 	return entered, letGo
 }
+
+// overtaken is told a status, and meanwhile another part of the host tells the next one.
+type overtaken struct {
+	*recordingEmitter
+	next    func()
+	told    atomic.Bool
+	overlap sync.WaitGroup
+}
+
+func (e *overtaken) Emit(key string, data ...any) {
+	if e.told.CompareAndSwap(false, true) {
+		out := make(chan struct{})
+		e.overlap.Go(func() { e.next(); close(out) })
+		select {
+		case <-out: // Only without an order: the later one is out before the first.
+		case <-time.After(settleWindow):
+		}
+	}
+	e.recordingEmitter.Emit(key, data...)
+}
+
+// Two statuses that are told at once reach the windows in the order in which the host notes them: the last one told is the one it goes by.
+func TestTheHostGoesByTheStatusThatTheWindowsWereToldLast(t *testing.T) {
+	ctrl, told := newTestControllerWithEmitter(t)
+	registerMockPlugin(ctrl, "p1", &mockProvider{})
+	status := func(code types.ConnectionStatusCode) ConnectionStatusPayload {
+		return ConnectionStatusPayload{PluginID: "p1", ConnectionID: "a", Status: string(code), Name: "a", Error: nil, Since: nil}
+	}
+	emitter := &overtaken{recordingEmitter: told, next: func() { ctrl.emitConnectionStatus(status(types.ConnectionStatusFailed)) }, told: atomic.Bool{}, overlap: sync.WaitGroup{}}
+	ctrl.emitter = emitter
+	ctrl.emitConnectionStatus(status(types.ConnectionStatusConnected))
+	emitter.overlap.Wait()
+
+	events := told.EventsWithKey(EventConnectionStatus)
+	require.Len(t, events, 2)
+	require.Equal(t, status(types.ConnectionStatusFailed), events[1].Data[0])
+	require.False(t, ctrl.windowsToldConnected("p1", "a"))
+}

@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -979,4 +980,34 @@ func TestProfileLockWaitEndsWithTheCallersContext(t *testing.T) {
 
 	hold.releaseRPC()
 	require.NoError(t, awaitDone(t, list, "ListConnectionProfiles"))
+}
+
+// What the host reads in the background waits for the starts and stops that run (calls.busy). One that waits for the profile lock does not run.
+func TestAStartThatWaitsForTheProfileLockDoesNotCountAsRunning(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl, _, provider := lifecycleCallFixture(t)
+		provider.StartConnectionFunc = func(_ context.Context, id string) (types.ConnectionStatus, error) {
+			require.True(t, ctrl.calls.busy("p1"))
+			return types.ConnectionStatus{Status: types.ConnectionStatusConnected, Connection: &types.Connection{ID: id}}, nil
+		}
+		lock, err := ctrl.profiles.take(t.Context(), "p1")
+		require.NoError(t, err)
+		started := make(chan error, 1)
+		go func() { started <- startCall(ctrl, "p1", "p1-native")() }()
+		synctest.Wait()
+		require.False(t, ctrl.calls.busy("p1"))
+		lock.release()
+		require.NoError(t, <-started)
+	})
+}
+
+func TestAConnectionIsToldAsDisconnectedOnceThePluginStoppedIt(t *testing.T) {
+	ctrl, emitter, provider := lifecycleCallFixture(t)
+	refused := errors.New("the plugin did not stop it")
+	provider.StopConnectionFunc = func(context.Context, string) (types.Connection, error) {
+		require.Zero(t, emitter.CountEvents(EventConnectionStatus))
+		return types.Connection{}, refused
+	}
+	require.Error(t, stopCall(ctrl, "p1", "p1-native")())
+	require.Zero(t, emitter.CountEvents(EventConnectionStatus), "it still runs")
 }

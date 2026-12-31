@@ -43,9 +43,10 @@ type ingestConnectionKey struct {
 // GraphIngest records what the host observes of the connections whose history a person turned on: it holds a standing
 // interest in the types of such a connection that take part in a recorded relationship, follows each through the source
 // sessions the host already keeps, and hands what it sees to the history's sink. It is the only caller of the sink's
-// frames, and a unit of the history, a type of an environment in a scope, has one writer: the source that follows it. What the
+// frames, and each connection writes a unit of the history, a type of an environment in a scope, with one source: the one that
+// follows it. Two connections to one cluster or account write the same units (see [GraphIngest.leaveCoverage]). What the
 // host knows of itself is recorded in an environment of its own by writers of their own (graph_host_writers.go), under the same
-// switches, and a unit of that environment has one writer too.
+// switches, and a unit of that environment has one writer.
 //
 // It owns its interests. They are not the connection interests of the source coordinator, which belong to a plugin's
 // own policy, and they end when the connection stops, recording is turned off for it, the host can no longer read the
@@ -74,8 +75,13 @@ type GraphIngest struct {
 	// promptness is the level the history was last given, so that a level that the person did not change is not told as a change.
 	promptness atomic.Pointer[graphhistory.Promptness]
 	// capMu orders the caps that the ingest gives the history: the size limit is read and given under it, so that the cap an environment ends with is the limit of the
-	// latest call, whichever call the limit changed between. It guards no other field and is held across the call into the sink, which no other lock of the ingest is.
+	// latest call, whichever call the limit changed between. It guards no other field and is held across the call into the sink, which covering is too and no other lock of the
+	// ingest is.
 	capMu sync.Mutex
+	// observers are the sources that observe each population that is recorded, which keep its coverage open (see leaveCoverage). covering guards it and nothing else, and is
+	// held across the reset that the last of them leaves behind.
+	covering  sync.Mutex
+	observers map[graphhistory.Population]map[*ingestSource]bool
 	// settingsChanged is called when the person's settings change, once the connections have decided again. The admin service sets it to wake the loop
 	// that maintains the history: a history that was off is looked at when it is turned on, and not when the pause of the loop ends.
 	settingsChanged atomic.Pointer[func()]
@@ -561,6 +567,47 @@ func (g *GraphIngest) onSinkEvent(event graphhistory.Event) {
 		}
 		g.watchCommitted(event)
 	}
+}
+
+// The history holds one coverage of a population however many connections record it, and a reset by any of them ends it for all.
+// So the ingest keeps which sources observe each population, those that ended a whole listing of it and have not let go since,
+// and resets it for the last of them alone. Nothing is listed again for this: the history records as gone what one of two
+// listings at once has not named yet, and a source whose plugin has stopped answering would list what it last knew.
+
+// holdCoverage says that a source observes the population from the whole listing it is about to end.
+func (g *GraphIngest) holdCoverage(population graphhistory.Population, source *ingestSource) {
+	g.covering.Lock()
+	defer g.covering.Unlock()
+	if g.observers[population] == nil {
+		if g.observers == nil {
+			g.observers = make(map[graphhistory.Population]map[*ingestSource]bool)
+		}
+		g.observers[population] = make(map[*ingestSource]bool)
+	}
+	g.observers[population][source] = true
+}
+
+// dropCoverage says that a source that still follows the population does not observe all of it any more.
+func (g *GraphIngest) dropCoverage(population graphhistory.Population, source *ingestSource) {
+	g.covering.Lock()
+	defer g.covering.Unlock()
+	delete(g.observers[population], source)
+}
+
+// leaveCoverage says that a source stops observing the population, and resets it in the history when no other source observes it. It reports whether one does. The lock is
+// held over the reset, so that a source that begins to observe does so before the history is told, and lets go of nothing, or after.
+func (g *GraphIngest) leaveCoverage(population graphhistory.Population, source *ingestSource, reason graphhistory.ResetReason) bool {
+	g.covering.Lock()
+	defer g.covering.Unlock()
+	delete(g.observers[population], source)
+	if len(g.observers[population]) > 0 {
+		return true
+	}
+	delete(g.observers, population)
+	if err := g.sink.Reset(population, reason); err != nil {
+		g.log.Warnw(source.ctx, "graph history could not take a reset", "errorClass", telemetryutil.ErrorClass(err))
+	}
+	return false
 }
 
 // each calls visit on every source the ingest holds.

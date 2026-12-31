@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -526,4 +527,233 @@ func errorClassOf(err error) string {
 		return shown.Code
 	}
 	return "OTHER"
+}
+
+// Two connections to one cluster record one history, which holds one coverage of a type: whoever resets it ends it for all of them, and only a listing opens it again. A source
+// that stops observing therefore leaves it open while another one observes the type, and the last one ends it. Nothing is listed again for this: two listings at once have the
+// history record as gone what one of them has not named, and a listing from a session that has stopped answering writes old facts.
+
+// sharing is a reach rig on which connections to one cluster record, with the sessions each of them opened.
+type sharing struct {
+	*reachRig
+	nodes, pods map[string]scriptedSourceOpen
+}
+
+func newSharing(t *testing.T) *sharing {
+	t.Helper()
+	return &sharing{reachRig: newReachRig(t, resourcev2.QueryScope{}), nodes: make(map[string]scriptedSourceOpen), pods: make(map[string]scriptedSourceOpen)}
+}
+
+// joins connects a connection that lists the types with the given completeness, and waits until the history has its listing.
+func (r *sharing) joins(t *testing.T, connection, enumeration string) {
+	t.Helper()
+	ends := len(r.history.sink.of("end", "pods"))
+	nodeEnds := len(r.history.sink.of("end", "nodes"))
+	r.ingest.connectionReady("p1", connection)
+	r.nodes[connection], r.pods[connection] = r.session(t, connection, "nodes"), r.session(t, connection, "pods")
+	ingestSnapshot(r.nodes[connection], enumeration)
+	ingestSnapshot(r.pods[connection], enumeration)
+	r.listed(t, "nodes", nodeEnds+1)
+	r.listed(t, "pods", ends+1)
+	require.Eventually(t, r.sourceOf(t, connection, "nodes").following, 10*time.Second, time.Millisecond)
+	require.Eventually(t, r.sourceOf(t, connection, "pods").following, 10*time.Second, time.Millisecond)
+}
+
+// sourceOf is the source that follows a type of a connection.
+func (r *sharing) sourceOf(t *testing.T, connection, typ string) *ingestSource {
+	t.Helper()
+	_, _, sources := r.ingest.connection("p1", connection).decided()
+	require.NotNil(t, sources[typ], "%s follows %s", connection, typ)
+	return sources[typ]
+}
+
+// turnOff turns the recording off for the connections at once, and returns when their sources have ended.
+func (r *sharing) turnOff(t *testing.T, connections ...string) {
+	t.Helper()
+	var sources []*ingestSource
+	for _, connection := range connections {
+		sources = append(sources, r.sourceOf(t, connection, "nodes"), r.sourceOf(t, connection, "pods"))
+		r.settings.silence("p1", connection, true)
+	}
+	r.ingest.SettingsChanged()
+	for _, source := range sources {
+		ended(t, source)
+	}
+}
+
+func ended(t *testing.T, source *ingestSource) {
+	t.Helper()
+	select {
+	case <-source.done:
+	case <-time.After(10 * time.Second):
+		t.Fatalf("the source of %s of %s did not end", source.typ.typ, source.conn.key.connection)
+	}
+}
+
+// fails ends the sessions of a connection as a plugin that lost them does, and returns when its sources wait to try again.
+func (r *sharing) fails(t *testing.T, connection string) {
+	t.Helper()
+	sources := []*ingestSource{r.sourceOf(t, connection, "nodes"), r.sourceOf(t, connection, "pods")}
+	for _, open := range []scriptedSourceOpen{r.nodes[connection], r.pods[connection]} {
+		sourceSend(open.stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "UNAVAILABLE", Message: "the server does not answer"}})
+	}
+	for _, source := range sources {
+		require.Eventually(t, source.retrying.Load, 10*time.Second, time.Millisecond, "%s is interrupted", connection)
+	}
+}
+
+// written counts the frames that say what there is, of every type.
+func (r *sharing) written() int {
+	count := 0
+	for _, frame := range r.history.sink.all() {
+		if frame.kind != "reset" {
+			count++
+		}
+	}
+	return count
+}
+
+// gaps counts the resets of each type.
+func (r *sharing) gaps() [2]int {
+	return [2]int{len(r.history.sink.of("reset", "nodes")), len(r.history.sink.of("reset", "pods"))}
+}
+
+func TestTheCoverageOfATypeEndsWhenTheLastConnectionThatObservesItStops(t *testing.T) {
+	t.Parallel()
+	for name, stops := range map[string]func(*testing.T, *sharing, string){
+		"turned off": func(t *testing.T, r *sharing, connection string) { r.turnOff(t, connection) },
+		"disconnected": func(t *testing.T, r *sharing, connection string) {
+			sources := []*ingestSource{r.sourceOf(t, connection, "nodes"), r.sourceOf(t, connection, "pods")}
+			r.ingest.connectionStopped("p1", connection)
+			for _, source := range sources {
+				ended(t, source)
+			}
+		},
+		"its session failed": func(t *testing.T, r *sharing, connection string) { r.fails(t, connection) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rig := newSharing(t)
+			for _, connection := range []string{"conn-1", "conn-2", "conn-3"} {
+				rig.joins(t, connection, resourcev2.EnumerationExhausted)
+			}
+			written := rig.written()
+
+			stops(t, rig, "conn-1")
+			stops(t, rig, "conn-2")
+
+			assert.Equal(t, [2]int{0, 0}, rig.gaps(), "the third observes both types")
+			assert.Equal(t, written, rig.written(), "and nothing is listed again")
+
+			stops(t, rig, "conn-3")
+
+			assert.Equal(t, [2]int{1, 1}, rig.gaps(), "nobody observes them")
+		})
+	}
+}
+
+func TestConnectionsThatStopAtOnceEndTheCoverage(t *testing.T) {
+	t.Parallel()
+	connections := []string{"conn-1", "conn-2", "conn-3", "conn-4", "conn-5"}
+	for name, test := range map[string]struct {
+		off  []string
+		gaps [2]int
+	}{
+		"all five":    {off: connections, gaps: [2]int{1, 1}},
+		"two of five": {off: connections[:2], gaps: [2]int{0, 0}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rig := newSharing(t)
+			for _, connection := range connections {
+				rig.joins(t, connection, resourcev2.EnumerationExhausted)
+			}
+			written := rig.written()
+
+			rig.turnOff(t, test.off...)
+
+			assert.Equal(t, test.gaps, rig.gaps())
+			assert.Equal(t, written, rig.written())
+		})
+	}
+}
+
+// A connection whose server has stopped answering is not told apart from a quiet one until its session fails. Nothing is written from what it holds, and the gap begins when it fails.
+func TestAConnectionThatDoesNotAnswerWritesNothingWhenTheOtherStops(t *testing.T) {
+	t.Parallel()
+	rig := newSharing(t)
+	rig.joins(t, "conn-1", resourcev2.EnumerationExhausted)
+	rig.joins(t, "conn-2", resourcev2.EnumerationExhausted)
+	written := rig.written()
+
+	rig.turnOff(t, "conn-1")
+
+	assert.Equal(t, written, rig.written())
+	assert.Equal(t, [2]int{0, 0}, rig.gaps())
+	rig.fails(t, "conn-2")
+	assert.Equal(t, [2]int{1, 1}, rig.gaps())
+}
+
+// A connection that does not observe all of a type keeps no coverage of it open.
+func TestAConnectionThatDoesNotObserveATypeKeepsNoCoverageOfItOpen(t *testing.T) {
+	t.Parallel()
+	for name, remains := range map[string]func(*testing.T, *sharing){
+		"it lists only part": func(t *testing.T, r *sharing) { r.joins(t, "conn-2", resourcev2.EnumerationPartial) },
+		"its session failed before": func(t *testing.T, r *sharing) {
+			r.joins(t, "conn-2", resourcev2.EnumerationExhausted)
+			r.fails(t, "conn-2")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			rig := newSharing(t)
+			rig.joins(t, "conn-1", resourcev2.EnumerationExhausted)
+			remains(t, rig)
+			before := rig.gaps()
+
+			rig.turnOff(t, "conn-1")
+
+			assert.Equal(t, [2]int{before[0] + 1, before[1] + 1}, rig.gaps())
+		})
+	}
+}
+
+// The history refuses a frame of the second connection, which lets go and waits to list again. The first stops in that time: nobody observes the type, and its coverage ends.
+func TestAConnectionThatWaitsToListAgainKeepsNoCoverageOpen(t *testing.T) {
+	t.Parallel()
+	rig := newSharing(t)
+	rig.joins(t, "conn-1", resourcev2.EnumerationExhausted)
+	rig.joins(t, "conn-2", resourcev2.EnumerationExhausted)
+	source := rig.sourceOf(t, "conn-2", "pods")
+	rig.history.sink.failNext("update", graphhistory.ErrRelist)
+	ingestChanged(rig.pods["conn-2"], ingestObservation(rig.pods["conn-2"], "pod-2", "uid-2", ingestNodeName("node-1"), nil))
+	require.Eventually(t, source.retrying.Load, 10*time.Second, time.Millisecond, "the second connection waits to list again")
+	require.Empty(t, rig.history.sink.of("reset", "pods"), "the first observes the type")
+
+	rig.turnOff(t, "conn-1")
+
+	assert.Len(t, rig.history.sink.of("reset", "pods"), 1)
+}
+
+// A connection that stops in the middle of its own listing, while another observes the type, ends the listing as one that is not whole, and ends no coverage.
+func TestAConnectionThatStopsWhileItListsEndsItsListingAndNoCoverage(t *testing.T) {
+	t.Parallel()
+	rig := newSharing(t)
+	rig.joins(t, "conn-1", resourcev2.EnumerationExhausted)
+	var once sync.Once
+	rig.history.sink.mu.Lock()
+	rig.history.sink.during = func(frame ingestFrame) {
+		if frame.kind == "begin" && frame.population.Type == "pods" {
+			once.Do(func() { rig.sourceOf(t, "conn-2", "pods").end(graphhistory.ResetStopped) })
+		}
+	}
+	rig.history.sink.mu.Unlock()
+	rig.ingest.connectionReady("p1", "conn-2")
+	ingestSnapshot(rig.session(t, "conn-2", "nodes"), resourcev2.EnumerationExhausted)
+	ingestSnapshot(rig.session(t, "conn-2", "pods"), resourcev2.EnumerationExhausted)
+
+	require.Eventually(t, func() bool { return len(rig.history.sink.of("end", "pods")) == 2 }, 10*time.Second, time.Millisecond)
+	ends := rig.history.sink.of("end", "pods")
+	assert.False(t, ends[1].complete, "the listing that was begun is ended, and closes nothing")
+	assert.Empty(t, rig.history.sink.of("reset", "pods"))
 }
