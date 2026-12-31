@@ -457,7 +457,9 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
               tabIndex={0}
               className={styles.toggle}
               aria-label={
-                needed === 0 ? 'Apps and pages' : `Apps and pages, ${String(needed)} need you`
+                needed === 0
+                  ? 'Apps and pages'
+                  : `Apps and pages, ${String(needed)} ${needed === 1 ? 'needs' : 'need'} you`
               }
               {...menuTrigger(ways)}
               {...tip('Apps and pages')}

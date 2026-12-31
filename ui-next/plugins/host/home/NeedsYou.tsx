@@ -121,7 +121,8 @@ export function NeedsYou({
           )
         }
       >
-        <ul ref={list} className={styles.needs}>
+        {/* WebKit does not say a list without its marks as one, unless it is told. */}
+        <ul ref={list} role="list" className={styles.needs}>
           {lines.map((line) => (
             <li
               key={line.id}
