@@ -64,6 +64,7 @@ describe('a ring waits for a key', () => {
     const root = document.createElement('div');
     root.innerHTML = '<input data-page-entry="" /><button>Beside</button>';
     document.body.append(root);
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     requestEntry(root);
     const [field, beside] = [root.querySelector('input')!, root.querySelector('button')!];
     expect(document.activeElement).toBe(field);
@@ -99,6 +100,17 @@ describe('a ring waits for a key', () => {
     expect(quiet(next)).toBe(true);
     key('ArrowDown');
     expect(quiet(next)).toBe(false);
+  });
+
+  it('and not where a key took away what had the focus', () => {
+    enter().root.remove();
+    key('Meta');
+    const root = document.createElement('div');
+    root.innerHTML = '<input data-page-entry="" />';
+    document.body.append(root);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+    requestEntry(root);
+    expect(quiet(document.activeElement)).toBe(false);
   });
 
   it('and not for a press, which has the engine’s own rule, nor for a modifier alone', () => {

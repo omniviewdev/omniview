@@ -431,6 +431,22 @@ describe('keys on a focused tab', () => {
     expect(h.ids()).toHaveLength(2);
   });
 
+  it('says of the focus that Delete hands on that the neighbour only inherits it, and leaves no trace of that', async () => {
+    const { user } = mount();
+    const said: boolean[] = [];
+    const listen = ({ target }: FocusEvent) => {
+      said.push((target as Element).hasAttribute('data-ov-inherits-focus'));
+    };
+    act(() => {
+      tab('Alpha').focus();
+    });
+    document.addEventListener('focusin', listen);
+    await user.keyboard('{Delete}');
+    document.removeEventListener('focusin', listen);
+    expect(said).toEqual([true]);
+    expect(tab('Beta')).not.toHaveAttribute('data-ov-inherits-focus');
+  });
+
   it('closes with Backspace as well, and puts the focus on the left neighbour when it was the last tab', async () => {
     const { user } = mount({ active: 2 });
     act(() => {

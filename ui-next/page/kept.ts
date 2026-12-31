@@ -73,3 +73,17 @@ export function keepScroll(kept: unknown, scroll: Scroll): unknown {
   const left = offset(scroll.left);
   return withMember(kept, 'scroll', top === 0 && left === 0 ? undefined : { top, left });
 }
+
+/** The longest key of a row that is kept. */
+const ROW_KEPT_MAX = 1024;
+
+/** The row that the page was left from. It is where the table was, so it goes with `scroll` where that goes. */
+export function keptRow(kept: unknown): string | undefined {
+  const row = memberOf(memberOf(kept, 'scroll'), 'row');
+  return typeof row === 'string' && row !== '' && row.length <= ROW_KEPT_MAX ? row : undefined;
+}
+
+export const keepRow = (kept: unknown, row: string): unknown =>
+  row.length > ROW_KEPT_MAX
+    ? kept
+    : withMember(kept, 'scroll', { ...(keptScroll(kept) ?? { top: 0, left: 0 }), row });

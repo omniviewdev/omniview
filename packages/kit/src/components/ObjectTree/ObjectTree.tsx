@@ -779,11 +779,11 @@ export function ObjectTree({
       >
         <div
           className={styles.canvas}
-          role="none"
+          role="presentation"
           data-ov-part="canvas"
           style={{ '--_total': rows.length, '--_start': range.start }}
         >
-          <div className={styles.window} role="none" data-ov-part="window">
+          <div className={styles.window} role="presentation" data-ov-part="window">
             {list.map((row) => (
               <Row
                 key={row.id}

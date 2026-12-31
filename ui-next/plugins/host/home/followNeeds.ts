@@ -15,7 +15,7 @@ export function followNeeds(
 ): (tell: (count: number) => void) => () => void {
   return (tell) => {
     const runs = waitingRuns(operations);
-    const { store, organization } = connections ?? {};
+    const { store, organization, credentials } = connections ?? {};
     let needs: readonly Need[] = [];
     let told = 0;
     let read: readonly unknown[] = [];
@@ -32,7 +32,8 @@ export function followNeeds(
       const waiting = runs();
       const away = putAway.getSnapshot();
       // A run that goes on, and what else is none of this, changes none of these.
-      const now = [entries, state.connections, said, waiting, away];
+      const badge = credentials?.getSnapshot();
+      const now = [entries, state.connections, said, waiting, away, badge];
       if (now.every((one, at) => one === read[at])) {
         return;
       }
@@ -53,6 +54,7 @@ export function followNeeds(
           connections: state.connections,
           rows,
           runs: waiting,
+          credentials: badge,
           away,
           canLoad: true,
           canOpen: true,
@@ -82,7 +84,9 @@ export function followNeeds(
 
     const stops = [
       plugins.subscribe(loaded),
-      ...[store, organization, operations, putAway].map((one) => one?.subscribe(later)),
+      ...[store, organization, credentials, operations, putAway].map((one) =>
+        one?.subscribe(later),
+      ),
     ];
     loaded();
     return () => {

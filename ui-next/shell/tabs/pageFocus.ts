@@ -228,7 +228,7 @@ export function usePageEntry(shown: boolean, staged = false) {
     // Only navigation chrome, a departing page or an unclaimed keyboard may yield to a page.
     if (active && active !== doc.body) {
       const navigation = active.closest(
-        `${ISLAND}, [data-shell-region="sidebar"], [data-shell-region^="sidebar:"], [data-shell-region="rail"], [data-shell-region="topRow"]`,
+        `${ISLAND}, [data-shell-region="sidebar"], [data-shell-region^="sidebar:"], [data-shell-region="rail"], [data-shell-region="topRow"], [data-shell-region="tabRow"]`,
       );
       if (
         !navigation ||

@@ -18,7 +18,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
-// How the host opens a source again after it lost it, and what a page is told meanwhile (source_retry.go, connection_health.go): one connection that the host checks, and a clock that runs
+// How the host opens a source again after it lost it, and what a page is told meanwhile (source_retry.go, connection_life_health.go): one connection that the host checks, and a clock that runs
 // only while the test waits.
 
 type retryRig struct {

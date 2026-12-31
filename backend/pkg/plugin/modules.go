@@ -14,17 +14,21 @@ import (
 func (pm *pluginManager) joinModules(stateRoot, pluginsRoot *appstate.ScopedRoot, catalog *Catalog) {
 	pm.pluginLocks = pluginLocks{pluginOpsMu: sync.Mutex{}, pluginOpsLocks: nil, installOpsLocks: nil}
 	pm.lifecycleSpans = lifecycleSpans{lifecycleCtxs: sync.Map{}}
+	pm.pluginFolders = pluginFolders{stateRoot: stateRoot, pluginsRoot: pluginsRoot}
+	pm.unfinishedChanges = unfinishedChanges{
+		pluginFolders: &pm.pluginFolders,
+		isBuiltin:     func(id string) bool { _, is := pm.builtin(id); return is },
+	}
 	pm.pluginRecords = pluginRecords{
 		pluginLocks:           &pm.pluginLocks,
+		unfinished:            &pm.unfinishedChanges,
+		pluginFolders:         &pm.pluginFolders,
 		logger:                pm.logger,
 		hostContext:           func() context.Context { return pm.ctx },
 		validateManagedSource: pm.validateManagedSource,
-		stateRoot:             stateRoot,
-		pluginsRoot:           pluginsRoot,
 		catalog:               catalog,
 		phases:                phaseWatch{mu: sync.Mutex{}, next: 0, subs: nil},
 		unbackedSeen:          atomic.Bool{},
-		startupEraseBudget:    0,
 		syncLedgerDir:         nil,
 		recordsMu:             sync.RWMutex{},
 		records:               make(map[string]*plugintypes.PluginRecord),

@@ -744,7 +744,7 @@ export function Tree<Node extends TreeNode = TreeNode>({
     >
       <div
         className={styles.canvas}
-        role="none"
+        role="presentation"
         data-ov-part="canvas"
         style={{ '--_total': rows.length }}
       >

@@ -400,6 +400,7 @@ import { showApp } from './home/showApp';
 import { type HomeProblems } from '../../shell/panel/problems/hostProblems';
 import { sourceGapOf } from './pages/sourceGap';
 import {
+  CREDENTIALS_PAGE,
   HOME_PAGE_ID,
   allHostPages,
   hostPageOf,
@@ -746,9 +747,9 @@ export type PluginHostProps = {
 };
 
 type Host = {
-  /** The lists over several connections. Absent: the window has none. */
   /** What the lists over several connections are of: saved with the window, whether it draws them or not. */
   readonly sets: Sets;
+  /** The lists over several connections. Absent: the window has none. */
   readonly together: TogetherHost | undefined;
   /** How often a connection was lost (`countLosses`). Absent: the window has no connection API. */
   readonly lost: ((plugin: string, key: string) => number) | undefined;
@@ -1354,22 +1355,25 @@ function createHost(
   // The lists over several connections. The new frame alone draws them, and every window keeps them. What the tabs name is read before the tabs are.
   const sets = createSets(session?.sets);
   const model: { current: TabsStore | undefined } = { current: undefined };
+  const faceOf = (id: string) => {
+    const set = sets.get(id);
+    return (
+      set &&
+      faceOfSet(
+        set,
+        known.current?.store.getSnapshot().connections ?? [],
+        known.current?.organization?.getSnapshot().home,
+      )
+    );
+  };
+
   const contributions = createContributions({
     plugins,
     frames,
     names,
     together: {
-      nameOf: (id) => {
-        const set = sets.get(id);
-        return (
-          set &&
-          faceOfSet(
-            set,
-            known.current?.store.getSnapshot().connections ?? [],
-            known.current?.organization?.getSnapshot().home,
-          ).name
-        );
-      },
+      nameOf: (id) => faceOf(id)?.name,
+      fullOf: (id) => faceOf(id)?.full,
       backOf: (id) => {
         const from = sets.get(id)?.from;
         const state = model.current?.getSnapshot();
@@ -1814,6 +1818,11 @@ function createHost(
     pageGraph: graphs.page,
   });
 
+  const railBadges = railBadgesOf({ connections });
+  const credentials: HostConnections['credentials'] = {
+    subscribe: railBadges.subscribe,
+    getSnapshot: () => railBadges.getSnapshot().get(CREDENTIALS_PAGE),
+  };
   const together =
     !NEW_FRAME || connections === undefined || connectionsApi?.together === undefined
       ? undefined
@@ -1937,7 +1946,7 @@ function createHost(
         open: together.places.way.open,
       },
       sourceNeeds,
-      homeNeeds: followNeeds(plugins, connections, operations),
+      homeNeeds: followNeeds(plugins, connections && { ...connections, credentials }, operations),
       updates,
       ...(openReportWindow === undefined
         ? {}
@@ -1967,6 +1976,7 @@ function createHost(
     connections: connections &&
       verbs && {
         ...connections,
+        credentials,
         folderItems: together?.folderItems,
         disconnect: (plugin, key) => {
           void verbs.disconnect(plugin, key);
@@ -1998,7 +2008,7 @@ function createHost(
       leftOpen,
     },
     toolBadges: badgesOf(problems, operations),
-    railBadges: railBadgesOf({ connections }),
+    railBadges,
     feed,
     resolve,
     openers,

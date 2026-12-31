@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -36,6 +37,32 @@ func TestAPageThatIsNoWindowOfTheHostCreatesNothing(t *testing.T) {
 	require.Zero(t, r.plug.sends())
 	r.window, r.service = own, native
 	require.Equal(t, "Created", r.made(call).Words)
+}
+
+// The create has a lane of its own: as an action by its ID, nobody runs it.
+func TestTheCreateIsNoActionThatAnybodyRuns(t *testing.T) {
+	r := newCreateRig(t)
+	call := r.call(pressOne, "db-1")
+	input := resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"name": {Kind: "string", String: "db-1"}}}
+	request := map[string]any{"action": actions.CreateActionID, "route": call["route"], "typeTarget": call["target"], "input": input}
+	encoded, err := json.Marshal(request)
+	require.NoError(t, err)
+	for plugin, says := range map[string]string{createPlugin: "reserved for the host", "omniview": "No plugin with id 'omniview' was found."} {
+		tracked := `{"pluginID":"` + plugin + `","request":` + string(encoded) + `,"presentation":{"title":"Create"}}`
+		for lane, sent := range map[string]string{"unary": string(encoded), "stream": string(encoded), "tracked": tracked} {
+			_, err = r.service.Run(r.window, plugin, lane, sent)
+			require.ErrorContains(t, err, says, "%s %s", plugin, lane)
+		}
+		_, err = r.service.Run(r.window, plugin, "run", string(encoded))
+		require.ErrorContains(t, err, "FORBIDDEN", plugin)
+		_, err = r.service.Preview(r.window, plugin, string(encoded))
+		require.Error(t, err, plugin)
+	}
+	_, err = r.lane("host", map[string]any{"action": actions.CreateActionID, "input": input})
+	require.Error(t, err)
+	require.Empty(t, r.questions())
+	require.Empty(t, r.saved())
+	require.Zero(t, r.plug.sends())
 }
 
 // What a page sends wrong is an error, and asks nobody.

@@ -1954,9 +1954,44 @@ async function chartPaint(page, where, onlyPart) {
       { checks: selected, inks },
     ))
       fail(where, error);
+    // The words of the value axis stand half above their line: the highest one needs that room inside whatever clips around the chart, such as the body of a section card.
+    for (const error of await page.evaluate(() => {
+      const errors = [];
+      for (const tick of document.querySelectorAll('[data-ov-part="value-tick"]')) {
+        const { top } = tick.getBoundingClientRect();
+        // Above its example a chart is only cut by where the page is scrolled to.
+        const example = tick.closest('[data-example]');
+        for (let box = tick.parentElement; box !== example; box = box.parentElement) {
+          const cut = box.getBoundingClientRect().top - top;
+          if (getComputedStyle(box).overflowY !== 'visible' && cut > 0.5)
+            errors.push(`the value ${tick.textContent} of a chart is cut by ${cut.toFixed(1)} px`);
+        }
+      }
+      return errors;
+    }))
+      fail(where, error);
   } finally {
     await sheet.evaluate((style) => style.remove());
   }
+}
+
+// What says that it scrolls can be scrolled by a person once its content does not fit: `hidden` and `clip` answer to neither the wheel nor the bar. Each one is made low, so that it has something to scroll.
+async function scrollers(page, where) {
+  for (const error of await page.evaluate(() =>
+    [...document.querySelectorAll('[data-ov-scrolls]')].flatMap((box) => {
+      const was = box.style.cssText;
+      box.style.cssText += ';block-size: 20px; min-block-size: 0; flex: none';
+      const { overflowY } = getComputedStyle(box);
+      const cut = box.scrollHeight > box.clientHeight + 1 && !/auto|scroll/.test(overflowY);
+      box.style.cssText = was;
+      return cut
+        ? [
+            `${box.closest('[data-example]')?.dataset.example ?? 'a page'}: ${box.getAttribute('aria-label') ?? box.className} does not scroll (overflow-y: ${overflowY})`,
+          ]
+        : [];
+    }),
+  ))
+    fail(where, error);
 }
 
 // The layout of NavList, Meter and Timeline is geometry that jsdom cannot see: a layer that collapsed to the height of the axis row passed every
@@ -3991,6 +4026,7 @@ try {
       report.glyphs[where] = await glyphGeometry(page, where);
       await countsAndRootWrites(page, where);
       await a11y(page, engineName, where);
+      await scrollers(page, where);
       await ellipsisName(page, where);
       await cutNamesInTables(page, where);
       await railGeometry(page, where);

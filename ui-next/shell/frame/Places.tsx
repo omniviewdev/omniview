@@ -23,7 +23,7 @@ import { useMaybePalette } from '../palette/context';
 import { Search } from '../palette/Search';
 import { useMaybeSettings } from '../settings/context';
 import { Gear } from '../settings/Gear';
-import { maximiseByDragRegion, WindowControls } from '../WindowControls';
+import { WindowControls } from '../WindowControls';
 import { bindPlaceDrag } from './placeDrag';
 import { fitUnits } from './fit';
 import styles from './Places.module.css';
@@ -31,6 +31,7 @@ import { worstOf } from './marks';
 import type { Place, PlaceMark, PlacesSource, PlaceUnit } from './types';
 import { useSlide } from './useSlide';
 import { useTextWidth, useWindowControls, useWindowWidth } from './useRoom';
+import { focusShownPage, inPage } from '../tabs/pageFocus';
 
 // The metrics of the row, which the stylesheet draws and the fit counts with.
 const NARROW = 1100;
@@ -108,8 +109,15 @@ const saidOf = ({ name, full = name, app, word, mark }: Place): readonly string[
 ];
 
 /** A press of the main button of a mouse acts at once, as on a tab; a touch and the keyboard act on the click. */
-function usePress(act: () => void) {
+function usePress(choose: () => void, chosen: boolean) {
   const pressed = useRef(false);
+  const act = () => {
+    choose();
+    // No page comes that would take the keyboard.
+    if (chosen) {
+      focusShownPage();
+    }
+  };
   return {
     onPointerDown: (event: React.PointerEvent) => {
       pressed.current =
@@ -117,7 +125,14 @@ function usePress(act: () => void) {
         event.pointerType !== 'touch' &&
         !(event.ctrlKey && platformOf(navigator) === 'mac');
       if (pressed.current) {
+        (event.currentTarget as HTMLElement).focus({ preventScroll: true });
         act();
+      }
+    },
+    // The page that came with the press has the keyboard: what the browser does next would take it back.
+    onMouseDown: (event: MouseEvent) => {
+      if (pressed.current && inPage(document.activeElement)) {
+        event.preventDefault();
       }
     },
     onClick: (event: MouseEvent) => {
@@ -155,7 +170,7 @@ function Chip({
 }) {
   const press = usePress(() => {
     onChoose(place.id);
-  });
+  }, chosen);
   return (
     <button
       type="button"
@@ -354,7 +369,7 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
   const which = JSON.stringify(
     units.map(({ id, places: of }) => [id, of.map((place) => place.id)]),
   );
-  const home = usePress(places.home);
+  const home = usePress(places.home, chosen === undefined);
   const ways = useMenu(homeMenu);
   const shown = units.filter(({ id }) => !fit.gone.has(id));
   const gone = units.filter(({ id }) => fit.gone.has(id));
@@ -416,13 +431,7 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
   }, [move]);
   const count = gone.reduce((sum, { places: held }) => sum + held.length, 0);
   return (
-    <header
-      ref={row}
-      className={styles.row}
-      data-shell-region="topRow"
-      aria-label="Window"
-      onDoubleClick={frameless ? maximiseByDragRegion : undefined}
-    >
+    <header ref={row} className={styles.row} data-shell-region="topRow" aria-label="Window">
       {controls ? <div className={styles.controls} data-shell-part="safeArea" /> : null}
       <nav
         ref={nav}
@@ -457,7 +466,9 @@ export function Places({ places, homeMenu, chrome }: PlacesProps) {
               tabIndex={0}
               className={styles.toggle}
               aria-label={
-                needed === 0 ? 'Apps and pages' : `Apps and pages, ${String(needed)} need you`
+                needed === 0
+                  ? 'Apps and pages'
+                  : `Apps and pages, ${String(needed)} ${needed === 1 ? 'needs' : 'need'} you`
               }
               {...menuTrigger(ways)}
               {...tip('Apps and pages')}

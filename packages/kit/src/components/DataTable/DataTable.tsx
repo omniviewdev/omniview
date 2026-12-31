@@ -1,3 +1,4 @@
+import { drawnWords } from '../CellView/drawnWords';
 import { CELL_INSET, FIT_FLOOR } from '../TableFit/fitColumns';
 import {
   useLayoutEffect,
@@ -13,7 +14,7 @@ import { dataAttributes } from '../../shared/dataAttributes';
 import { useVirtualRows } from '../../table/useVirtualRows';
 import { useKeepTop } from './useKeepTop';
 import { useTableFit, type FitColumn } from '../TableFit/useTableFit';
-import { ColumnWidths } from './columnWidth';
+import { ColumnWidths, InTable } from './columnWidth';
 import { toggled } from '../../tree/tree';
 import styles from './DataTable.module.css';
 import { headerReorder } from './headerReorder';
@@ -49,6 +50,8 @@ import { useVisibleColumns } from './useVisibleColumns';
 const OVERSCAN = 8;
 /** The window moves in steps of this many rows (the old table's measured value). */
 const RANGE_STEP = 4;
+/** The most rows whose cells are built only to read their words, for a column that does not say its text. */
+const CELLS_READ = 1000;
 /** What a row is until the probe has been measured: the density tokens at 100% text size. */
 const ONE_LINE = 24;
 /** With a tile of 20 px in it (`rowGlyph`). */
@@ -143,6 +146,38 @@ function leastWidth<TRow>(columns: ReadonlyArray<DataTableColumn<TRow>>): number
   );
 }
 
+// By column and row: a cell is a function of its row alone, and each patch of a live list measures all its rows again.
+const cellWords = new WeakMap<WeakKey, WeakMap<WeakKey, ReturnType<typeof drawnWords>>>();
+
+/** The words of a cell that may be out of view. One that fails says none here: it is the row's to fail, where it is drawn. */
+function readCell<TRow>(column: DataTableColumn<TRow>, row: TRow) {
+  try {
+    return drawnWords(column.cell(row));
+  } catch {
+    return '';
+  }
+}
+
+function wordsOfCell<TRow>(column: DataTableColumn<TRow>, row: TRow) {
+  if (typeof row !== 'object' || row === null) {
+    return readCell(column, row);
+  }
+
+  let byRow = cellWords.get(column);
+  if (byRow === undefined) {
+    byRow = new WeakMap();
+    cellWords.set(column, byRow);
+  }
+
+  let words = byRow.get(row);
+  if (words === undefined) {
+    words = readCell(column, row);
+    byRow.set(row, words);
+  }
+
+  return words;
+}
+
 /** The columns drawn, in the form the fit takes; the selection column leads the table when there is one. */
 function fitColumns<TRow>(
   columns: ReadonlyArray<DataTableColumn<TRow>>,
@@ -152,6 +187,7 @@ function fitColumns<TRow>(
   widths: DataTableLayout['widths'],
   buttons: number,
   identity: number,
+  readsCells: boolean,
 ): Array<FitColumn<SortedRow<TRow>>> {
   // The fit samples the sorted rows (the rows in view are rows of the sorted order); a column reads its text from the caller's row.
   const declared: Array<FitColumn<SortedRow<TRow>>> = columns.map((column, index) => {
@@ -193,8 +229,9 @@ function fitColumns<TRow>(
           return column.text?.(item.original) ?? '';
         }
 
+        // One that does neither has the words its cells draw.
         if (column.sortKey === undefined) {
-          return '';
+          return readsCells && column.fit !== 'fixed' ? wordsOfCell(column, item.original) : '';
         }
 
         // The row's own copy of the key: a new order of the same rows is measured again, and must not read every key again.
@@ -401,6 +438,8 @@ export function DataTable<TRow>({
   // Rows that end in their own commands keep the menu button in the same cell, so that all of them stay at the end edge.
   const sharesMenu = hasMenu && endsRow(visible, visible.length - 1, canSort);
   const widths = layout?.widths;
+  // The measurement asks every row for its text, and no cell is asked for a heading.
+  const readsCells = sorted.length <= CELLS_READ && nest?.heading === undefined;
   const fitted = useMemo(
     () =>
       fitColumns(
@@ -411,8 +450,19 @@ export function DataTable<TRow>({
         widths,
         buttonCount,
         identity,
+        readsCells,
       ),
-    [visible, hasSelection, hasMenu, sharesMenu, canSort, widths, buttonCount, identity],
+    [
+      visible,
+      hasSelection,
+      hasMenu,
+      sharesMenu,
+      canSort,
+      widths,
+      buttonCount,
+      identity,
+      readsCells,
+    ],
   );
   const first = items?.[0];
   const last = items?.at(-1);
@@ -1035,11 +1085,13 @@ export function DataTable<TRow>({
         </colgroup>
         {header}
         <StemDecisions.Provider value={stemCuts}>
-          {drawsWidths === undefined ? (
-            body
-          ) : (
-            <ColumnWidths.Provider value={drawsWidths}>{body}</ColumnWidths.Provider>
-          )}
+          <InTable.Provider value>
+            {drawsWidths === undefined ? (
+              body
+            ) : (
+              <ColumnWidths.Provider value={drawsWidths}>{body}</ColumnWidths.Provider>
+            )}
+          </InTable.Provider>
         </StemDecisions.Provider>
       </table>
       {bandsBelow.length === 0 ? null : (

@@ -737,5 +737,6 @@
   "ui-next/shell/probes/view-edges-probe.mjs": {
     "probe": true,
     "controls": ["padded-body", "own-unfound", "late-bar", "system-bar", "wide-row-lane"]
-  }
+  },
+  "ui-next/shell/probes/windows-frame-probe.mjs": { "probe": true, "controls": ["dead-row"] }
 }

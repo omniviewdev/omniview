@@ -183,7 +183,7 @@ func newGraphArmRigSetup(t testing.TB, host *hostWindowRealm, setup func(*GraphI
 		rig.hub = newGraphHub(rig.served, admission, policy, rig.clock, NewGraphLive(ctrl, boundary))
 	}
 	rig.queries = NewGraphQueryService(admission, rig.hub, policy, nil)
-	// The delivery asks the arm what the controller's coordinator asks it (view_owner_hooks.go).
+	// The delivery asks the arm what the controller's coordinator asks it (view_owners.go).
 	rig.delivery = viewdata.NewDelivery(func(owner string) { rig.arm.ResyncOwner(owner) }, func(owner string) { rig.arm.AnnounceOwner(owner) })
 	rig.delivery.SetWindows(rig.windows)
 	rig.arm = newGraphViewArm(rig.queries, rig.delivery, rig.ingest.watchFeed().windows, time.Now, viewdata.AfterFunc)

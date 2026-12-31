@@ -17,9 +17,10 @@ beforeEach(() => {
     shown.remove();
   };
 });
+const maximise = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock('@omniviewdev/runtime/runtime', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  Window: { IsMaximised: async () => false },
+  Window: { IsMaximised: async () => false, ToggleMaximise: maximise },
 }));
 
 afterEach(cleanup);
@@ -130,6 +131,7 @@ describe('the rows at the top of the window', () => {
   it('draw a place of several connections with two tiles, and say how many of them are production', () => {
     const several: Place = {
       ...place('eu + 2 more'),
+      full: 'eu + us + lab',
       identity: undefined,
       several: {
         count: 3,
@@ -157,7 +159,7 @@ describe('the rows at the top of the window', () => {
     expect(cell.querySelectorAll('[data-ov-part="avatar"]')).toHaveLength(2);
     expect(
       screen.getByRole('button', {
-        name: /production\? 2 of 3, May be another system now, us: did not answer/,
+        name: /^Switch from eu \+ us \+ lab, production\? 2 of 3, May be another system now, us: did not answer/,
       }),
     ).toBeInTheDocument();
   });
@@ -227,6 +229,29 @@ describe('the rows at the top of the window', () => {
       mount({ units: [alone('us')] });
       expect(row().lastElementChild).toHaveAccessibleName('Window controls');
       expect(row().querySelector('[data-shell-part="safeArea"]')).toBeNull();
+    } finally {
+      Reflect.deleteProperty(window, 'chrome');
+    }
+  });
+
+  it('maximize the window on Windows by a double click where either row moves it, and by none on a tab', () => {
+    Object.assign(window, { chrome: { webview: { postMessage: () => undefined } } });
+    try {
+      mount({ units: [alone('us')] });
+      const rows = ['[data-shell-part="dragLane"]', '[data-shell-part="tabRow"]'].map((part) =>
+        document.querySelector<HTMLElement>(part)!,
+      );
+      for (const row of rows) {
+        row.style.setProperty('--wails-draggable', 'drag');
+        fireEvent.doubleClick(row);
+      }
+
+      expect(maximise).toHaveBeenCalledTimes(2);
+      document
+        .querySelector<HTMLElement>('[data-shell-part="tabStrip"]')!
+        .style.setProperty('--wails-draggable', 'no-drag');
+      fireEvent.doubleClick(screen.getByRole('tab', { name: 'Widgets' }));
+      expect(maximise).toHaveBeenCalledTimes(2);
     } finally {
       Reflect.deleteProperty(window, 'chrome');
     }

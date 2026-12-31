@@ -18,6 +18,8 @@ type Scrolled = { readonly scroller: RefObject<HTMLElement | null> };
 type Props<P extends Record<string, unknown>> = Scrolled & {
   /** The tabs of the strip, in order. */
   readonly ids: readonly string[];
+  /** The list holds more than the strip (`StripList`). */
+  readonly beyond?: boolean | undefined;
   /** What the list is called in a sentence: `the list of all tabs`. */
   readonly what: string;
   /** Reads the list's code. One function for the life of the seat. */
@@ -34,6 +36,7 @@ type Props<P extends Record<string, unknown>> = Scrolled & {
 export function StripListSeat<P extends Record<string, unknown>>({
   scroller,
   ids,
+  beyond = false,
   what,
   load,
   given,
@@ -104,6 +107,7 @@ export function StripListSeat<P extends Record<string, unknown>>({
       ref={button}
       scroller={scroller}
       ids={ids}
+      beyond={beyond}
       label={`Couldn’t load ${what}. Retry`}
       onRetry={() => {
         setPresses((count) => count + 1);
@@ -117,16 +121,18 @@ function Unread({
   ref,
   scroller,
   ids,
+  beyond,
   label,
   onRetry,
 }: Scrolled & {
   readonly ref: Ref<HTMLButtonElement>;
   readonly ids: readonly string[];
+  readonly beyond: boolean;
   readonly label: string;
   readonly onRetry: () => void;
 }) {
   const overflows = useOverflow(scroller, ids, useTabLabels());
-  return overflows ? (
+  return overflows || beyond ? (
     <button
       ref={ref}
       type="button"

@@ -93,6 +93,7 @@ const NO_CARDS: LateCards = {};
 
 const unsubscribed = (): (() => void) => () => undefined;
 const none = (): number => 0;
+const nothing = (): undefined => undefined;
 
 const PLATFORM = platformOf(navigator);
 
@@ -240,6 +241,11 @@ export function HomeContent({
   ];
   const readRuns = useMemo(() => waitingRuns(runs?.model), [runs?.model]);
   const waiting = useSyncExternalStore(runs?.model.subscribe ?? unsubscribed, readRuns);
+  const stored = connections?.credentials;
+  const credentials = useSyncExternalStore(
+    stored?.subscribe ?? unsubscribed,
+    stored?.getSnapshot ?? nothing,
+  );
   const away = useSyncExternalStore(putAway.subscribe, putAway.getSnapshot);
   const [needs, setNeeds] = useState<readonly Need[]>(NO_NEEDS);
   const nowNeeds = useMemo(
@@ -253,6 +259,7 @@ export function HomeContent({
               connections: state.connections,
               rows: model.rows,
               runs: waiting,
+              credentials,
               canLoad: onRetry !== undefined,
               canOpen: runs !== undefined,
               canSet: openSettings !== undefined,
@@ -260,7 +267,7 @@ export function HomeContent({
             },
             needs,
           ),
-    [asked, needs, model, entries, state, waiting, onRetry, runs, openSettings, away],
+    [asked, needs, model, entries, state, waiting, credentials, onRetry, runs, openSettings, away],
   );
   if (nowNeeds !== needs) {
     setNeeds(nowNeeds);

@@ -322,9 +322,8 @@ func TestAClearedHistoryStaysCleared(t *testing.T) {
 	r.observes(reports(runEnded(resourcev2.RunEnd{Outcome: resourcev2.Succeeded, Effect: resourcev2.EffectAll, RunFacts: resourcev2.RunFacts{Complete: true, Warnings: []string{"It is small."}}})))
 	r.clock.advance(time.Minute)
 	require.Equal(t, "succeeded", r.do(open.ID, "check").Outcome)
-	row, ok := r.row(open.ID)
-	require.True(t, ok)
-	require.Equal(t, "succeeded", row.Task.State, "news comes")
+	// A look of the host that ended at the same time can be the one that tells of both.
+	require.Eventually(t, func() bool { row, ok := r.row(open.ID); return ok && row.Task.State == "succeeded" }, eventually, often, "news comes")
 }
 
 func TestAPageDoesNotReadARunOfAnAgentOfALaterVersion(t *testing.T) {

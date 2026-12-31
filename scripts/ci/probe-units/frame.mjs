@@ -1,6 +1,7 @@
 const script = 'ui-next/shell/probes/frame-probe.mjs';
 const rows = 'ui-next/shell/probes/strip-geometry-probe.mjs';
 const presses = 'ui-next/shell/probes/double-press-probe.mjs';
+const onWindows = 'ui-next/shell/probes/windows-frame-probe.mjs';
 
 export const units = [
   {
@@ -44,6 +45,20 @@ export const units = [
     name: 'Detect a second press that reaches what the first one drew',
     script: presses,
     controls: ['unheard'],
+    plants: 'page',
+    seconds: 40,
+  },
+  {
+    id: 'frame-windows',
+    name: 'Probe that the window without a title bar on Windows is moved by both rows, and closed by its own buttons over a dialog too',
+    script: onWindows,
+    seconds: 40,
+  },
+  {
+    id: 'frame-windows-controls',
+    name: 'Detect a row of tabs that does not move the window',
+    script: onWindows,
+    controls: ['dead-row'],
     plants: 'page',
     seconds: 40,
   },

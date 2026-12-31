@@ -552,7 +552,7 @@ export class ConnectionState {
     "unanswered"?: boolean;
 
     /**
-     * Held: a person disconnected it, or its plugin keeps stopping (it then reads FAILED), and the host starts it for no one until a window asks with ConnectConnection (connection_held.go).
+     * Held: a person disconnected it, or its plugin keeps stopping (it then reads FAILED), and the host starts it for no one until a window asks with ConnectConnection (connection_life_held.go).
      */
     "held"?: boolean;
 
@@ -574,12 +574,12 @@ export class ConnectionState {
     "readinessError"?: apperror$0.AppError | null;
 
     /**
-     * When the host found the connection not answering (connection_health.go). Set only with a ReadinessError that is a loss of health, never for a failed start.
+     * When the host found the connection not answering (connection_life_health.go). Set only with a ReadinessError that is a loss of health, never for a failed start.
      */
     "readinessSince"?: string | null;
 
     /**
-     * Pending: the connection is started, and its last check was not done, or its start runs and waits for a login: `login` where the plugin says that a login is under way, such as one that waits for a person in a browser, else `connecting` (connection_health.go).
+     * Pending: the connection is started, and its last check was not done, or its start runs and waits for a login: `login` where the plugin says that a login is under way, such as one that waits for a person in a browser, else `connecting` (connection_life_health.go).
      */
     "pending"?: string;
 
@@ -682,7 +682,7 @@ export class ConnectionStatusPayload {
     "error"?: apperror$0.AppError | null;
 
     /**
-     * Since is when the host found a started connection no longer answering (connection_health.go); set only on that event.
+     * Since is when the host found a started connection no longer answering (connection_life_health.go); set only on that event.
      */
     "since"?: string | null;
 

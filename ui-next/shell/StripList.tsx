@@ -26,17 +26,26 @@ type StripListProps = {
   readonly label: string;
   /** The button says how many tabs have no room. */
   readonly counted?: boolean | undefined;
+  /** The list holds more than the strip, which are out of view however wide it is. */
+  readonly beyond?: boolean | undefined;
   /** The list, drawn while it is open: `StripRows`, which calls `done` when it is to close. */
   readonly children: (done: () => void) => ReactNode;
 };
 
 /** The list of all the tabs of a strip (ch16 S49), behind a button at the end of the strip while some face is out of view. The faces are at their narrowest by then, so its coming takes room from the scroller and none from a face. */
-export function StripList({ scroller, ids, label, counted = false, children }: StripListProps) {
+export function StripList({
+  scroller,
+  ids,
+  label,
+  counted = false,
+  beyond = false,
+  children,
+}: StripListProps) {
   const labels = useTabLabels();
   const overflows = useOverflow(scroller, ids, labels);
   const hidden = useHiddenCount(scroller, ids, counted);
   const [open, setOpen] = useState(false);
-  return overflows || open ? (
+  return overflows || beyond || open ? (
     <Button scroller={scroller} label={label} more={hidden} open={open} onOpenChange={setOpen}>
       {children(() => {
         setOpen(false);
@@ -63,16 +72,24 @@ function Button({
   readonly children: ReactNode;
 }) {
   const seat = useRef<HTMLSpanElement>(null);
-  // The button goes when every face is in view again. Where the keyboard was on it (a list closed by Escape), it goes to the tab on screen and not to the page.
+  // The button goes when every face is in view again. Where the keyboard was on it (a list closed by Escape) or in its list (the last tab closed there), it goes to the tab on screen, and to the page where there is none.
   useLayoutEffect(() => {
     const element = seat.current;
     const strip = scroller.current;
     return () => {
-      if (element?.contains(document.activeElement)) {
-        strip
-          ?.querySelector<HTMLElement>('[role=tab][tabindex="0"]')
-          ?.focus({ preventScroll: true });
+      if (!element?.contains(document.activeElement)) {
+        return;
       }
+
+      // The tab on screen has its stop once this commit is done: until then it is on the one that closes.
+      queueMicrotask(() => {
+        if (document.activeElement === document.body) {
+          (
+            strip?.querySelector<HTMLElement>('[role=tab][tabindex="0"]') ??
+            document.querySelector<HTMLElement>('[data-shell-region="island"]')
+          )?.focus({ preventScroll: true });
+        }
+      });
     };
   }, [scroller]);
   return (

@@ -49,6 +49,19 @@ describe('the sets of connections that a window has a list of', () => {
     expect(createSets('no list').getSnapshot()).toEqual([]);
   });
 
+  it('comes back whole where more are open than are kept, and forgets none of them for a new one', () => {
+    const saved = Array.from({ length: KEPT + 3 }, (_, at) => ({
+      id: `set ${String(at)}`,
+      plugin: 'acme',
+      connections: ['a', 'b'],
+    }));
+    const sets = createSets(saved);
+    expect(sets.getSnapshot()).toHaveLength(KEPT + 3);
+    sets.uses(() => new Set(saved.map(({ id }) => id)));
+    sets.make({ plugin: 'acme', connections: ['c', 'd'] });
+    expect(sets.getSnapshot()).toHaveLength(KEPT + 4);
+  });
+
   it('forgets the oldest that no tab is of, and none that one is', () => {
     const sets = createSets();
     const first = sets.make(three);

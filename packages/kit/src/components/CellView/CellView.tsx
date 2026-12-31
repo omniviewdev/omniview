@@ -1,4 +1,5 @@
-import { useState, type ReactElement, type ReactNode } from 'react';
+import { useContext, useState, type ReactElement, type ReactNode } from 'react';
+import type { TimeStyle } from '../../signals/formatTime';
 import { timeText } from '../../signals/timeText';
 import { formatUnit } from '../../signals/formatUnit';
 import { SEVERITY_PRESENTATION } from '../../signals/severity';
@@ -8,6 +9,7 @@ import { Chip } from '../Chip';
 import { ChipRow, type ChipRowItem } from '../ChipRow';
 import { Count } from '../Count';
 import { Icon } from '../Icon';
+import { InTable } from '../DataTable/columnWidth';
 import { Link } from '../Link';
 import { Meter } from '../Meter';
 import { MiddleEllipsis } from '../MiddleEllipsis';
@@ -31,6 +33,7 @@ import type {
   StatusCell,
   TagsCell,
 } from './cell';
+import { SHOWN_TAGS, tagLabel } from './tags';
 import styles from './CellView.module.css';
 
 export type CellViewProps = {
@@ -40,8 +43,6 @@ export type CellViewProps = {
 
 /** A text longer than this many UTF-16 units is cut in the middle, so that its end stays whole; a shorter one is cut at its end, if at all. */
 const LONG_TEXT = 64;
-/** The tags a cell draws. The row measures each of them before it paints, so the cost of a column is bounded here, not by what a plugin sends. */
-const SHOWN_TAGS = 8;
 const MARKS = {
   all: { icon: 'check', word: 'All' },
   some: { icon: 'circle-dashed-check', word: 'Some' },
@@ -108,6 +109,21 @@ function ElapsedView({
   return shown === '' ? <MissingValue /> : shown;
 }
 
+/** A wall clock. A day with its clock is said in numbers in a table, where the words would reach over the next column, and the tip says them. */
+function TimeView({ at, show }: { readonly at: number; readonly show: TimeStyle }): ReactNode {
+  const shown = timeText(at, show);
+  const inTable = useContext(InTable);
+  if (shown === '') {
+    return <MissingValue />;
+  }
+
+  return inTable && show === 'datetime' ? (
+    <span data-ov-tip={shown}>{timeText(at, 'listed')}</span>
+  ) : (
+    shown
+  );
+}
+
 function refOf({ text, to, tip }: RefCell): ReactElement {
   const name = words(text, 'text', tip, true);
   return to === undefined ? name : <Link to={to}>{name}</Link>;
@@ -156,9 +172,6 @@ function ratioOf(cell: RatioCell): ReactElement {
 }
 
 /** What a tag says: its words, and its value after them. The chip, its item's label and the names behind the `+N` say it alike. */
-const tagLabel = (tag: CellTag): string =>
-  tag.value === undefined ? tag.text : `${tag.text}: ${tag.value}`;
-
 function tagItem(tag: CellTag, index: number): ChipRowItem {
   const label = tagLabel(tag);
   const chip = (
@@ -331,10 +344,8 @@ export function CellView({ cell }: CellViewProps): ReactNode {
       return <AgeView at={cell.at} />;
     case 'elapsed':
       return <ElapsedView since={cell.since} until={cell.until} />;
-    case 'time': {
-      const shown = timeText(cell.at, cell.show ?? 'datetime');
-      return shown === '' ? <MissingValue /> : shown;
-    }
+    case 'time':
+      return <TimeView at={cell.at} show={cell.show ?? 'datetime'} />;
 
     case 'ref':
       return refOf(cell);

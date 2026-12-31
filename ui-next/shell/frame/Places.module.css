@@ -77,6 +77,15 @@
     box-shadow: inset 0 0 0 1px var(--ov-edge);
   }
 
+  /* High contrast paints fills and shadows over: the place on screen has a line around it. */
+  @media (forced-colors: active) {
+    .chip[aria-current],
+    .tray[data-holds] {
+      outline: 1px solid Highlight;
+      outline-offset: -1px;
+    }
+  }
+
   .chip:focus-visible,
   .toggle:focus-visible,
   .handle:focus-visible,

@@ -90,22 +90,21 @@ export function HeaderCell({
   const all = units.flatMap((unit) => unit.places.map((place) => place.name));
   const { cuts, hold, free } = useStillCuts(all, HEADED, placeEnds);
   const { picker } = face ?? {};
+  const one = picker?.many === undefined && picker !== undefined && chosen?.several === undefined;
   // A page that waits for a choice stands in the place of its app, says that nothing is chosen, and the choice fills it.
-  const waits =
-    picker?.many === undefined &&
-    picker !== undefined &&
-    chosen?.identity === undefined &&
-    chosen?.several === undefined;
-  const fill = waits
-    ? ({ key }: SwitcherRow): boolean => {
-        if (picker.options.some(({ id }) => id === key)) {
-          picker.onChoose(key);
-          return true;
-        }
+  const waits = one && chosen?.identity === undefined;
+  // So does it fill one whose connection is not in the list any more, which keeps its place.
+  const fill =
+    waits || (one && picker.current === undefined)
+      ? ({ key }: SwitcherRow): boolean => {
+          if (picker.options.some(({ id }) => id === key)) {
+            picker.onChoose(key);
+            return true;
+          }
 
-        return false;
-      }
-    : undefined;
+          return false;
+        }
+      : undefined;
   const state = stateOf(face);
   const name = waits ? (face?.text ?? '') : (chosen?.name ?? HOME);
   // Its environment is what a person must not miss: production has a plate, which stays beside a state; any other word stands in the line.
@@ -136,7 +135,7 @@ export function HeaderCell({
       }}
       places={places}
       acts={waits ? [] : (picker?.actions ?? [])}
-      name={name}
+      name={waits ? name : (chosen?.full ?? name)}
       said={
         [
           environment?.word ?? word,

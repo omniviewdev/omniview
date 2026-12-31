@@ -867,6 +867,7 @@ func (pm *pluginManager) createBackend(
 	}
 	//nolint:gosec // path selected from the verified installed artifact
 	cmd := exec.CommandContext(pm.quit.processContext(), binaryPath)
+	hideConsoleWindow(cmd)
 	childEnv, err := instance.PluginBackendEnvironment(pm.stateRoot.ResolvePath(""), id, os.Environ())
 	if err != nil {
 		return nil, err

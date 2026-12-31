@@ -1173,6 +1173,13 @@ describe('the DataView stylesheet', () => {
     });
   });
 
+  // The base styles make a region scroll, in a layer under this one: any `overflow` here wins over them, and cards that do not fit could not be reached.
+  it('cuts the body only where a table in it scrolls, and leaves a region to scroll itself', () => {
+    expect(rule('.body')).not.toHaveProperty('overflow-y');
+    expect(rule(".body:not([role='region'])")['overflow-y']).toBe('clip');
+    expect(rule(".body[role='region']")).not.toHaveProperty('overflow');
+  });
+
   // A lane the view does not draw leaves its row empty: placed by their order, a pane without a header put the body in the header's row (as tall as the
   // table's rows) and the footer in the row that takes what is left, so the footer stood in the middle of the pane, as tall as the rest of it.
   it('pins each lane to its row, so that without a header the body still takes what is left and the footer is still the last lane', () => {
@@ -1218,11 +1225,7 @@ describe('the DataView stylesheet', () => {
   });
 
   it("is a body that holds its table: it never scrolls itself, the table's region does", () => {
-    expect(rule('.body')).toMatchObject({
-      'min-width': '0',
-      'min-height': '0',
-      'overflow-y': 'clip',
-    });
+    expect(rule('.body')).toMatchObject({ 'min-width': '0', 'min-height': '0' });
     expect(rule(".body[role='region']")).toMatchObject({ 'overscroll-behavior': 'contain' });
   });
 

@@ -14,7 +14,7 @@ import (
 
 // A person's Disconnect holds a connection, in every window: until a window asks for it with ConnectConnection, the host starts it for no one,
 // not for a page that finds it stopped, an auto-connect or an agent. The hold is kept in memory: a new run of the app starts as it did.
-// The host holds a connection so itself where its plugin keeps stopping (connection_comeback.go).
+// The host holds a connection so itself where its plugin keeps stopping (connection_life_comeback.go).
 
 type heldConnection struct{ plugin, connection string }
 

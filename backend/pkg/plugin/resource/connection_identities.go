@@ -22,7 +22,7 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/visuals"
 )
 
-// connectionIdentities is what the host keeps of who each connection is: the name a person gave it (connection_names.go) and how it looks
+// connectionIdentities is what the host keeps of who each connection is: the name a person gave it (connection_book_names.go) and how it looks
 // (connection_looks.go). The locks of both are their own. connection_store.go says what may be called while they are held.
 type connectionIdentities struct {
 	book  *connectionBook

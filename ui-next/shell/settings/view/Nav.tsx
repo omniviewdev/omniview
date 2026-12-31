@@ -348,13 +348,17 @@ export function Nav({ pages, selected, notices, onSelect, onResult }: NavProps) 
     );
   };
 
+  // The arrows go from row to row of a tree, and its pages with them. Tab only passes through on its way to the page on screen.
   const follow = (event: FocusEvent<HTMLElement>) => {
     const row =
       event.target instanceof Element
         ? event.target.closest<HTMLElement>('[role="treeitem"]')
         : null;
     const id = row?.dataset.ovId;
-    if (row === event.target && id !== undefined && pages.some((page) => page.id === id)) {
+    const moved =
+      event.relatedTarget instanceof Element &&
+      event.relatedTarget.closest('[role="tree"]') === row?.closest('[role="tree"]');
+    if (moved && row === event.target && id !== undefined && pages.some((page) => page.id === id)) {
       onSelect(id);
     }
   };

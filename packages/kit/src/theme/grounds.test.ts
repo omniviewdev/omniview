@@ -94,23 +94,51 @@ describe('the grounds of a theme', () => {
     }
   });
 
-  it.each(themes.filter(({ contrast }) => contrast !== 'high'))(
-    '$id: a quiet ink reads on a control in a group, on the sheet and on what floats',
+  it.each(themes)(
+    '$id: the muted ink, every tone and the word of a link read on each ground they are drawn on',
     (theme) => {
       const ground = of(theme);
-      const at = (name: string) => ground.get(name) ?? '';
-      const quiet = at('fill-quiet');
-      for (const place of ['sheet', 'float']) {
-        const group = at(`--_${place}-group`);
-        for (const ink of ['fg-muted', 'success-fg', 'warning-fg', 'error-fg']) {
-          for (const under of [at(`--_${place}`), group, mix(quiet, group, share(quiet))]) {
-            expect(
-              contrastRatio(at(`--_${place}-${ink}`), under),
-              `${ink} on ${place}`,
-            ).toBeGreaterThanOrEqual(4.5);
-          }
-        }
-      }
+      const at = (name: string) =>
+        ground.get(name) ?? theme.colors[name as keyof typeof theme.colors];
+      const paint = (top: string, under: string) => mix(top, under, share(top));
+      const least = theme.contrast === 'high' ? 7 : 4.5;
+      const places = [
+        { inks: 'frame', on: 'the frame', color: at('--_frame') },
+        {
+          inks: 'frame',
+          on: 'a group of the frame',
+          color: paint(at('--_frame-group'), at('--_frame')),
+        },
+        { inks: 'sheet', on: 'the page', color: at('--_sheet') },
+        { inks: 'sheet', on: 'a group of the page', color: at('--_sheet-group') },
+        { inks: 'float', on: 'what floats', color: at('--_float') },
+        { inks: 'float', on: 'a group of what floats', color: at('--_float-group') },
+        { inks: 'card', on: 'a graph card', color: at('--_card') },
+      ];
+      const tones = [
+        ['fg-muted'],
+        ['link', 'info-bg'],
+        ['success-fg', 'success-bg'],
+        ['warning-fg', 'warning-bg'],
+        ['error-fg', 'error-bg'],
+      ] as const;
+      const low = places.flatMap(({ inks, on, color }) =>
+        tones.flatMap(([ink, own]) => {
+          // A graph card has words of the muted ink alone; a tone stands there on its own fill.
+          const drawn = at(`--_${inks === 'card' && own !== undefined ? 'sheet' : inks}-${ink}`);
+          const fills = {
+            ...(inks === 'card' && own !== undefined
+              ? {}
+              : { itself: color, 'a quiet fill': paint(at('fill-quiet'), color) }),
+            ...(own === undefined ? {} : { 'its own fill': paint(at(own), color) }),
+          };
+          return Object.entries(fills)
+            .map(([fill, under]) => ({ fill, ratio: contrastRatio(drawn ?? at(ink), under) }))
+            .filter(({ ratio }) => ratio < least)
+            .map(({ fill, ratio }) => `${ink} on ${fill} (${on}): ${ratio.toFixed(2)}`);
+        }),
+      );
+      expect(low).toEqual([]);
     },
   );
 
@@ -148,6 +176,27 @@ describe('the grounds of a theme', () => {
       expect(contrastRatio(theme.colors.fg, chosen)).toBeGreaterThanOrEqual(7);
     },
   );
+
+  it('knows every ground: a new one names its inks in the check above, or here what else it is', () => {
+    const known = new Set([
+      '--_frame',
+      '--_frame-group',
+      '--_sheet',
+      '--_sheet-group',
+      '--_float',
+      '--_float-group',
+      '--_card',
+    ]);
+    const other =
+      /-(?:fg|fg-(?:full|muted|faint)|(?:success|warning|error)-fg|link|icon|accent)$|^--_(?:chosen-.+|on-.+|line-quiet|rail|rail-edge|full|band|group|backdrop|frame-(?:ground|tinted))$/;
+    for (const theme of themes) {
+      expect(
+        [...of(theme).keys()].filter(
+          (name) => name.startsWith('--_') && !known.has(name) && !other.test(name),
+        ),
+      ).toEqual([]);
+    }
+  });
 
   it('has no veil in high contrast, nor in a theme that asks to be solid', () => {
     for (const theme of themes) {

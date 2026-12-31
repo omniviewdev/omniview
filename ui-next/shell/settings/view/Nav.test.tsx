@@ -152,10 +152,23 @@ describe('the settings navigation', () => {
     ).toEqual(['appearance']);
   });
 
-  it('follows focus: a page row that takes focus selects its page', async () => {
+  it('follows the arrows through a tree: the page of the row that they reach is shown', async () => {
     const m = mount();
-    rows('Settings pages')[1]?.focus();
-    expect(m.onSelect).toHaveBeenCalledWith('editor');
+    rows('Settings pages')[0].focus();
+    await m.user.keyboard('{ArrowDown}');
+    expect(m.onSelect).toHaveBeenLastCalledWith('editor');
+  });
+
+  it('keeps the page on screen while Tab goes past the plugins on its way to it, and shows a plugin on Enter', async () => {
+    const m = mount();
+    await m.user.click(screen.getByRole('searchbox'));
+    await m.user.tab();
+    expect(rows('Settings pages')[0]).toHaveFocus();
+    await m.user.tab();
+    expect(rows('Plugin settings')[0]).toHaveFocus();
+    expect(m.onSelect).not.toHaveBeenCalled();
+    await m.user.keyboard('{Enter}');
+    expect(m.onSelect.mock.calls.map(([id]) => id as unknown)).toEqual(['plugin/alpha']);
   });
 
   it('finds pages by keyword, groups, and settings by label or keyword, marks the match, and says where each is', async () => {

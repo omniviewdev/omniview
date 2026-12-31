@@ -134,4 +134,13 @@
   .root[aria-disabled='true'] > svg[data-ov-chevron] path[data-ov-stroke='chevron'] {
     stroke: var(--_icon);
   }
+
+  /* So does the glyph of a start, whose own ink is the green of what runs: 1.3:1 on the accent. */
+  .root:where([data-ov-variant='primary']) > svg path[data-ov-stroke='run'] {
+    stroke: var(--_icon);
+  }
+
+  .root[aria-disabled='true'] > svg path[data-ov-stroke='run'] {
+    stroke: var(--_icon);
+  }
 }

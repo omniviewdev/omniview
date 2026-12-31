@@ -3,11 +3,13 @@ import type { ChromeSeat } from '../chrome/types';
 import { isSeveralKey, useChordRoute } from '../chords/router';
 import type { TabId, TabsStore } from '../core/tabs';
 import type { ShellLaneFace } from '../registration';
+import { isFramelessWindow } from '../core/native';
 import { kindOf, tabEnds } from '../core/title';
 import { TabCutsContext, TabsProvider } from '../tabs/context';
 import { useTabIds, useTabsSelector } from '../tabs/hooks';
 import { NavButtons } from '../tabs/NavButtons';
 import { TabStrip } from '../tabs/TabStrip';
+import { maximiseByDragRegion } from '../WindowControls';
 import { HeaderCell } from './HeaderCell';
 import { partsOf, RowScope, type ScopeSeat } from './PageScope';
 import { Places, type PlacesProps } from './Places';
@@ -82,7 +84,7 @@ function Strip({
     >
       <TabsProvider store={row}>
         <TabCutsContext value={cuts}>
-          <TabStrip {...strip} />
+          <TabStrip {...strip} places={places} />
         </TabCutsContext>
       </TabsProvider>
     </div>
@@ -113,8 +115,13 @@ export function FrameTop({
       }
     }
   });
+  const [frameless] = useState(isFramelessWindow);
   return (
-    <div className={styles.top}>
+    <div
+      className={styles.top}
+      // Both rows move the window.
+      onDoubleClick={frameless ? maximiseByDragRegion : undefined}
+    >
       <Places places={places} homeMenu={homeMenu} chrome={chrome} />
       <div className={styles.row} data-shell-region="tabRow" data-shell-part="tabRow">
         <HeaderCell places={places} face={connection} />

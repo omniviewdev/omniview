@@ -55,6 +55,13 @@
     min-width: 0;
   }
 
+  /* The highest value stands half above its line: the chart itself has that room, because a panel clips what is over its content. */
+  .values,
+  .values ~ .plot {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- half a line of the words, which grow with the size of the text */
+    margin-block-start: calc(var(--ov-lh-16) / 2);
+  }
+
   /* A table with no instant: the words alone, with no axis beside them. */
   .plot:only-child {
     grid-column: 1 / -1;

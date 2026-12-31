@@ -679,7 +679,8 @@ func TestRecordingEmitter_Reset(t *testing.T) {
 // Test helpers
 // ============================================================================
 
-// logTo has the controller, each of its modules and their stores log there: every one of them has the logger itself.
+// logTo has the controller, each of its modules and their stores log there: every one of them has the logger itself. Call it before a plugin is
+// loaded: its goroutines read the logger with no lock.
 func logTo(ctrl *controller, logger logging.Logger) {
 	ctrl.logger = logger
 	ctrl.generations.logger = logger

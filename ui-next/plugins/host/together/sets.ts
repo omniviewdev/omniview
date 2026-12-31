@@ -116,8 +116,12 @@ export function createSets(saved?: unknown): Sets {
     }
   };
 
+  // All that was saved: which of them a tab is of is known only once the tabs are back, and the next new one lets go of the rest.
   for (const one of Array.isArray(saved) ? (saved as readonly unknown[]) : []) {
-    take(one);
+    const set = read(one);
+    if (set !== undefined && get(set.id) === undefined) {
+      sets = [...sets, set];
+    }
   }
 
   return {

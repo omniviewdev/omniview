@@ -70,6 +70,14 @@ describe('a time as a person reads it', () => {
     expect(near(local(2026, 11, 18))).toMatch(/^Wed,? 9:05 AM$/);
   });
 
+  it('says a time of a list in numbers, to the second, in the order of the region', () => {
+    const at = new Date(2026, 11, 28, 13, 52, 9).getTime();
+    expect(timeText(at, 'listed')).toBe('12/28/26, 1:52:09 PM');
+    vi.stubGlobal('document', { documentElement: { lang: 'en-DE-u-hc-h23' } });
+    expect(timeText(at, 'listed')).toMatch(/^28[./]12[./]26, 13:52:09$/);
+    vi.unstubAllGlobals();
+  });
+
   it('is empty for what is no time', () => {
     for (const at of [Number.NaN, Infinity, 8.64e15 + 1]) {
       expect(timeText(at)).toBe('');

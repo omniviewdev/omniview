@@ -162,17 +162,15 @@ export function renderThemePaintVocabulary(themes: readonly ThemeDefinition[]): 
 function areaRules(): string {
   const inks = (ground: string): Array<[string, string]> => [
     ['--_full', `var(--_${ground}-fg${ground === 'frame' ? '-full' : ''})`],
-    ...['fg', 'fg-muted', 'fg-faint', 'icon', 'success-fg', 'warning-fg', 'error-fg'].map(
+    ...['fg', 'fg-muted', 'fg-faint', 'icon', 'success-fg', 'warning-fg', 'error-fg', 'link'].map(
       (ink): [string, string] => [name(ink), `var(--_${ground}-${ink})`],
     ),
+    [name('link-text'), `var(${name('link')})`],
   ];
   const rule = (area: string, entries: ReadonlyArray<readonly [string, string]>): string =>
     `  [data-ov-area='${area}'] {\n${declarations(entries, '    ')}\n  }`;
   // A list gives a name no colour of a link and nothing the code face; what opens inside one has both again.
-  const text: ReadonlyArray<readonly [string, string]> = [
-    [name('link-text'), `var(${name('link')})`],
-    [name('font-code'), 'var(--_font-code)'],
-  ];
+  const text: ReadonlyArray<readonly [string, string]> = [[name('font-code'), 'var(--_font-code)']];
   // The corners of what lies in an area follow its own.
   const corners = (role: RadiusRole): ReadonlyArray<readonly [string, string]> => [
     [name('radius-inner'), `max(0px, calc(var(${name(`radius-${role}`)}) - 1px))`],

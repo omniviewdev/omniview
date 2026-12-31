@@ -43,13 +43,13 @@ const cases = [
   [
     'a ring on a class that scrolls',
     KIT,
-    '.body { overflow: auto; padding: var(--ov-spacing-4); }\n.body:focus-visible { outline: 2px solid var(--ov-focus-ring); }',
+    '.body { overflow: auto; padding: var(--ov-spacing-4); }\n.body:focus-visible { outline-color: var(--ov-focus-ring); }',
     ['ov/scroll-region-no-ring:2'],
   ],
   [
     'a ring on a region role',
     KIT,
-    ".x[role='region']:focus-visible { outline: 2px solid var(--ov-focus-ring); }",
+    ".x[role='region']:focus-visible { outline-color: var(--ov-focus-ring); }",
     ['ov/scroll-region-no-ring:1'],
   ],
   [
@@ -61,7 +61,7 @@ const cases = [
   [
     'a ring on a region inside :is()',
     KIT,
-    '.pre { overflow: auto; padding: var(--ov-spacing-8); }\n.root :is(a, .pre):focus-visible { outline: 2px solid var(--ov-focus-ring); }',
+    '.pre { overflow: auto; padding: var(--ov-spacing-8); }\n.root :is(a, .pre):focus-visible { outline-color: var(--ov-focus-ring); }',
     ['ov/scroll-region-no-ring:2'],
   ],
   [
@@ -127,7 +127,13 @@ const cases = [
   [
     'a ring offset off the list',
     KIT,
-    '.a:focus-visible { outline: 2px solid var(--ov-focus-ring); outline-offset: -1px; }',
+    '.a:focus-visible { outline-offset: -1px; }',
+    ['ov/focus-ring:1'],
+  ],
+  [
+    'a second copy of the ring',
+    KIT,
+    '.a:focus-visible { outline: var(--ov-focus-ring-width) solid var(--ov-focus-ring); }',
     ['ov/focus-ring:1'],
   ],
 ];
@@ -147,8 +153,8 @@ for (const [name, file, css, expected] of cases) {
 
 test('accepts what the contract allows', async () => {
   const css = `
-    .row:focus-visible { outline: 2px solid var(--ov-focus-ring); outline-offset: -2px; }
-    .sort:focus-visible { outline: 2px solid var(--ov-focus-ring); outline-offset: 2px; }
+    .row:focus-visible { outline-offset: calc(-1 * var(--ov-focus-ring-width)); }
+    .sort:focus-visible { outline-offset: 0; }
     .island:focus-visible { outline: 0; }
     .cell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .said { position: absolute; overflow: hidden; clip-path: inset(50%); }
@@ -160,9 +166,8 @@ test('accepts what the contract allows', async () => {
     .body[data-ov-fill] { overflow: hidden; }
     .a { overflow: visible; margin-inline: auto; padding: var(--ov-spacing-12); }
     .list { overflow: auto; padding: var(--ov-spacing-4); }
-    .list:focus-visible .option[data-ov-active] { outline: 2px solid var(--ov-focus-ring); outline-offset: -2px; }
-    .frame:has(> .list:focus-visible) { outline: 2px solid var(--ov-focus-ring); }
-    .face:focus-visible { outline: 2px solid var(--_ring); outline-offset: 0; }
+    .list:focus-visible .option[data-ov-active] { outline: var(--ov-focus-ring-width) solid var(--ov-focus-ring); outline-offset: calc(-1 * var(--ov-focus-ring-width)); }
+    .frame:has(> .list:focus-visible) { outline: var(--ov-focus-ring-width) solid var(--ov-focus-ring); }
     .face[aria-invalid]:focus-visible { outline-color: var(--ov-error-control); }
     .hidden { position: absolute; margin: -1px; overflow: hidden; clip-path: inset(50%); }
     @media (forced-colors: active) {
@@ -188,7 +193,7 @@ test('the page rules apply to host stylesheets only', async () => {
 
 test('a focused textbox that scrolls is a control and keeps its ring', async () => {
   const css =
-    ".value { overflow: auto; }\n.value[role='textbox']:focus-visible { outline: 2px solid var(--ov-focus-ring); }";
+    ".value { overflow: auto; }\n.value[role='textbox']:focus-visible { outline-color: var(--ov-focus-ring); }";
   assert.deepEqual(await lint(css, KIT), []);
   assert.deepEqual(await lint(css.replace("[role='textbox']", ''), KIT), [
     'ov/scroll-region-no-ring:2',

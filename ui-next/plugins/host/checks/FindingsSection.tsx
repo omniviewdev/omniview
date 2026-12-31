@@ -2,10 +2,8 @@ import {
   Button,
   DataTable,
   IconButton,
-  Line,
   Notice,
   SectionCard,
-  Text,
   type DataTableColumn,
 } from '@omniviewdev/kit';
 import { useContext, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -113,6 +111,14 @@ export default function FindingsSection({ host, subject, open, showProblems }: F
         <SectionCard
           title={TITLE}
           count={rows.length === 0 ? undefined : rows.length}
+          meta={unjudged === 0 ? undefined : unjudgedWords(unjudged)}
+          actions={
+            unjudged === 0 ? undefined : (
+              <Button size="compact" variant="ghost" onClick={showProblems}>
+                {OPEN_PROBLEMS}
+              </Button>
+            )
+          }
           data-detail-section={SECTION_ID}
         >
           {failed ? (
@@ -132,14 +138,6 @@ export default function FindingsSection({ host, subject, open, showProblems }: F
             <Notice tone="warning" live="status">
               {notCheckedWords(gap)}
             </Notice>
-          )}
-          {unjudged === 0 ? null : (
-            <Line as="div" gap={8}>
-              <Text tone="muted">{unjudgedWords(unjudged)}</Text>
-              <Button size="compact" variant="ghost" onClick={showProblems}>
-                {OPEN_PROBLEMS}
-              </Button>
-            </Line>
           )}
           {rows.length === 0 ? null : (
             <DataTable<Condition>

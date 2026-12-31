@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatSeverity } from '../../signals/severity';
 import { ageTip, compactAge, useAge } from '../../table/age';
 import { timeText } from '../../signals/timeText';
+import { DataTable } from '../DataTable';
 import { Link, LinkProvider, type LinkHandler, type LinkTarget } from '../Link';
 import { MissingValue } from '../MissingValue';
 import { Status } from '../Status';
@@ -156,6 +157,29 @@ describe('CellView', () => {
     expect(
       draw({ kind: 'time', at: Number.POSITIVE_INFINITY }).querySelector('[role="img"]'),
     ).not.toBeNull();
+  });
+
+  it('draws a time in a list in numbers, which its column has room for, and says the whole of it in the tip', () => {
+    const at = new Date(2026, 11, 28, 13, 52, 9).getTime();
+    const { getByRole } = render(
+      <DataTable
+        label="Tasks"
+        rows={[at]}
+        getRowKey={String}
+        columns={[
+          {
+            id: 'start',
+            header: 'Start',
+            fit: 'fixed',
+            width: 160,
+            cell: () => <CellView cell={{ kind: 'time', at }} />,
+          },
+        ]}
+      />,
+    );
+    const time = getByRole('cell').querySelector('[data-ov-tip]')!;
+    expect(time.textContent).toBe('12/28/26, 1:52:09 PM');
+    expect(time.getAttribute('data-ov-tip')).toBe(timeText(at, 'datetime'));
   });
 
   it('draws a reference as a link around its clipped name, or as the name alone when it has no destination', () => {

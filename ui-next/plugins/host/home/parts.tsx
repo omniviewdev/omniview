@@ -172,7 +172,11 @@ export function PartButtons({
         <Popover
           key="more"
           label="More"
-          description={count === undefined ? undefined : `${String(count)} need you`}
+          description={
+            count === undefined
+              ? undefined
+              : `${String(count)} ${count === 1 ? 'needs' : 'need'} you`
+          }
           face={count === undefined ? 'More' : `More ${String(count)}`}
           data-home-part="part"
         >

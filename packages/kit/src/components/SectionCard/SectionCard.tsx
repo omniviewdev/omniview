@@ -49,9 +49,11 @@ const HEADINGS = { 2: 'h2', 3: 'h3', 4: 'h4' } as const;
 /** The fewest rows a body of a fixed height has: a state and its command do not fit in less. */
 const LEAST_ROWS = 3;
 
-/** A node that draws something: not absent, null, false or an empty string. */
-const drawn = (node: ReactNode) =>
-  node !== undefined && node !== null && node !== false && node !== '';
+/** A node that draws something: not absent, null, false or an empty string, nor a list of such. */
+const drawn = (node: ReactNode): boolean =>
+  Array.isArray(node)
+    ? node.some(drawn)
+    : node !== undefined && node !== null && node !== false && node !== '';
 
 /** A body of a fixed height: it scrolls what it holds beyond its rows, and is a Tab stop while it does. */
 function RowsBody({

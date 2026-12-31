@@ -6736,7 +6736,7 @@ export function timeText(at: number, style?: TimeTextStyle, input?: {
 }): string;
 
 // @public
-export type TimeTextStyle = TimeStyle | 'clock' | 'moment' | 'near';
+export type TimeTextStyle = TimeStyle | 'clock' | 'moment' | 'near' | 'listed';
 
 // @public
 export function TimeTicks(input: TimeTicksProps): JSX.Element;

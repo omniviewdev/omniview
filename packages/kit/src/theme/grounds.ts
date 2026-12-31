@@ -28,7 +28,10 @@ type GroundColor =
   | 'hover-toolbar'
   | 'selection-active'
   | 'selection-inactive'
-  | 'focus-ring';
+  | 'focus-ring'
+  | ToneFill;
+type ToneInk = 'link' | 'success-fg' | 'warning-fg' | 'error-fg';
+type ToneFill = 'info-bg' | 'success-bg' | 'warning-bg' | 'error-bg';
 
 export type GroundTheme = {
   readonly scheme: string;
@@ -66,6 +69,8 @@ const MARK = 3;
 const QUIET_CHOSEN = 16;
 /** A disabled word is told from the others and still made out: as strong as the system's own on every ground. */
 const DISABLED = 2.4;
+/** The most of a tone's fill, in percent, that gives way to the page for its words. */
+const GIVES_WAY = 60;
 /** A card on a group. */
 const CARD = { dark: 12, light: 8 } as const;
 
@@ -210,6 +215,17 @@ export function groundProperties(
   const accent = markOn(accentFill, page);
   const floatAccent = markOn(accent, [float, group(float)]);
 
+  // A quiet ink of the frame is also read on a control's fill in a group there. Over the material it keeps to the frame itself: over every desktop it would lose its colour.
+  const inFrame = (ink: string) =>
+    high
+      ? ink
+      : lift(
+          onFrame(ink, GLASSY),
+          pole,
+          [over(quiet, over(veil(pole, GROUP[mode]), frame, 100), 100)],
+          READABLE,
+        );
+
   // On the sheet and on what floats a quiet ink is also read on a control's fill in a group.
   const readOn = (ground: string) => (ink: string) =>
     high
@@ -227,6 +243,28 @@ export function groundProperties(
     over(pole, sheet, CARD[mode] - step),
   );
   const card = high ? sheet : (cards.find(reads) ?? sheet);
+  const cardMuted = high
+    ? colors['fg-muted']
+    : lift(over(colors['fg-muted'], card, 100), pole, [card, over(quiet, card, 100)], READABLE);
+
+  // The words of a tone read on its own fill, in the ink that they have on each ground: the fill gives way to the page. Where most of it would go, as in high contrast, it stays and the ink moves.
+  const toneOf = (ink: ToneInk, fill: ToneFill): readonly [ink: string, fill: string] => {
+    const own = colors[ink];
+    const words = [own, onSheet(own), onFloat(own), inFrame(own)];
+    const least = high ? CLEAR : READABLE;
+    for (let share = 0; share <= GIVES_WAY; share++) {
+      const step = over(sheet, colors[fill], share);
+      if (words.every((word) => contrastRatio(word, step) >= least)) {
+        return [own, step];
+      }
+    }
+
+    return [lift(own, pole, [over(colors[fill], sheet, 100)], least), colors[fill]];
+  };
+  const [link, linkFill] = toneOf('link', 'info-bg');
+  const [success, successFill] = toneOf('success-fg', 'success-bg');
+  const [warning, warningFill] = toneOf('warning-fg', 'warning-bg');
+  const [error, errorFill] = toneOf('error-fg', 'error-bg');
 
   // One veil for every ground, so that no part asks what it stands on.
   const resting = [...grounds, sheet, group(sheet), float, group(float), card];
@@ -246,7 +284,12 @@ export function groundProperties(
     ['fill-quiet', quiet],
     ['fill-raised', raised],
     ['fg-faint', colors['fg-secondary']],
+    ['link', onSheet(link)],
     ['link-text', tokenVar('--ov-link')],
+    ['info-bg', linkFill],
+    ['success-bg', successFill],
+    ['warning-bg', warningFill],
+    ['error-bg', errorFill],
     ['row-alternate', 'var(--_band)'],
     ['hover', hover],
     ['selection', selection],
@@ -285,32 +328,36 @@ export function groundProperties(
     ['--_frame-fg', 'var(--_frame-fg-full)'],
     ['--_frame-fg-full', onFrame(onFrame(colors.fg, GLASSY, rows), CLEAR)],
     ['--_full', 'var(--_sheet-fg)'],
-    ['--_frame-fg-muted', onFrame(colors['fg-muted'], GLASSY)],
+    ['--_frame-fg-muted', inFrame(colors['fg-muted'])],
+    ['--_frame-link', inFrame(link)],
     ['--_frame-fg-faint', onFrame(colors['fg-secondary'], MARK)],
     ['--_frame-icon', onFrame(colors.icon, GLASSY)],
-    ['--_frame-success-fg', onFrame(colors['success-fg'], GLASSY)],
-    ['--_frame-warning-fg', onFrame(colors['warning-fg'], GLASSY)],
-    ['--_frame-error-fg', onFrame(colors['error-fg'], GLASSY)],
+    ['--_frame-success-fg', inFrame(success)],
+    ['--_frame-warning-fg', inFrame(warning)],
+    ['--_frame-error-fg', inFrame(error)],
     ['--_sheet', sheet],
     ['--_card', card],
+    ['--_card-fg-muted', cardMuted],
     ['--_sheet-group', group(sheet)],
     ['--_band', band === 0 ? 'transparent' : veil(pole, band)],
     ['--_sheet-fg', colors.fg],
     ['--_sheet-fg-muted', onSheet(colors['fg-muted'])],
+    ['--_sheet-link', onSheet(link)],
     ['--_sheet-fg-faint', colors['fg-secondary']],
     ['--_sheet-icon', colors.icon],
-    ['--_sheet-success-fg', onSheet(colors['success-fg'])],
-    ['--_sheet-warning-fg', onSheet(colors['warning-fg'])],
-    ['--_sheet-error-fg', onSheet(colors['error-fg'])],
+    ['--_sheet-success-fg', onSheet(success)],
+    ['--_sheet-warning-fg', onSheet(warning)],
+    ['--_sheet-error-fg', onSheet(error)],
     ['--_float', float],
     ['--_float-accent', floatAccent],
     ['--_float-fg', colors.fg],
     ['--_float-fg-muted', onFloat(colors['fg-muted'])],
+    ['--_float-link', onFloat(link)],
     ['--_float-fg-faint', colors['fg-secondary']],
     ['--_float-icon', colors.icon],
-    ['--_float-success-fg', onFloat(colors['success-fg'])],
-    ['--_float-warning-fg', onFloat(colors['warning-fg'])],
-    ['--_float-error-fg', onFloat(colors['error-fg'])],
+    ['--_float-success-fg', onFloat(success)],
+    ['--_float-warning-fg', onFloat(warning)],
+    ['--_float-error-fg', onFloat(error)],
     ['--_float-group', group(float)],
     ['--_group', 'var(--_sheet-group)'],
   ];
@@ -324,4 +371,9 @@ export const GROUND_ROLES: ReadonlySet<string> = new Set([
   'border-subtle',
   'focus-ring',
   'graph-selected',
+  'link',
+  'info-bg',
+  'success-bg',
+  'warning-bg',
+  'error-bg',
 ]);

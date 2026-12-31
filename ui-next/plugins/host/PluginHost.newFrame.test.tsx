@@ -136,6 +136,54 @@ describe('the window with its new frame', () => {
     expect(order()).toEqual(['us', 'us2']);
   });
 
+  it('gives the keyboard to the page of a tab that is pressed', async () => {
+    const { user } = await mount(TABS);
+    await user.click(place('prod-us'));
+    await user.click(screen.getAllByRole('tab')[1]);
+    await waitFor(() => {
+      expect(document.activeElement?.closest('[data-page-layer="shown"]')).not.toBeNull();
+    });
+  });
+
+  it('gives the keyboard to the page of a place that is pressed', async () => {
+    const { user } = await mount(TABS);
+    await user.click(place('prod-us'));
+    await waitFor(() => {
+      expect(document.activeElement?.closest('[data-page-layer="shown"]')).not.toBeNull();
+    });
+  });
+
+  it('gives the keyboard to the page of the place that is on screen when it is pressed again', async () => {
+    const { user } = await mount(TABS);
+    const inPage = () => document.activeElement?.closest('[data-shell-region="island"]');
+    await user.click(place('prod-eu'));
+    expect(inPage()).not.toBeNull();
+    await user.click(place('Home'));
+    await user.click(place('Home'));
+    expect(inPage()).not.toBeNull();
+  });
+
+  it('gives the keyboard to the page once the last tab of the window was closed in the list of all tabs', async () => {
+    // jsdom does not apply the browser's `:popover-open` display rule, and what is not shown takes no focus.
+    const shown = document.createElement('style');
+    shown.textContent = '[popover][data-test-popover-open] { display: block !important; }';
+    document.head.append(shown);
+    const { user, order } = await mount([
+      ['eu', 'widgets', EU],
+      ['us', 'widgets', US],
+    ]);
+    await user.click(await screen.findByRole('button', { name: /^All tabs/ }));
+    await waitFor(() => {
+      expect(screen.getByLabelText('Search tabs', { selector: 'input' })).toHaveFocus();
+    });
+    await user.keyboard('{ArrowDown}{Delete}{Delete}');
+    expect(order()).toEqual([]);
+    await waitFor(() => {
+      expect(document.activeElement?.closest('[data-shell-region="island"]')).not.toBeNull();
+    });
+    shown.remove();
+  });
+
   it('counts the tabs that are drawn', async () => {
     const { user } = await mount(TABS);
     await user.click(place('prod-us'));

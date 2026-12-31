@@ -27,7 +27,6 @@
 
   .more {
     flex: none;
-    color: var(--ov-fg-muted);
     font-weight: 600;
   }
 }

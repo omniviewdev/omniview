@@ -30,29 +30,29 @@ import (
 
 // Only the transaction holding the original marker identity may cross its
 // recovery barrier. Public loads, source changes and removals cannot adopt it.
-func (pr *pluginRecords) checkArchiveAccess(id string, recovery *archiveRecovery) error {
+func (uc *unfinishedChanges) checkArchiveAccess(id string, recovery *archiveRecovery) error {
 	if recovery == nil {
-		return pr.guardArchiveRecovery(id)
+		return uc.guardArchiveRecovery(id)
 	}
 	if recovery.ID != id {
 		return errors.New("archive transaction identity mismatch")
 	}
-	file, err := pr.openArchiveRecovery(recovery, os.O_RDONLY)
+	file, err := uc.openArchiveRecovery(recovery, os.O_RDONLY)
 	if err != nil {
 		return err
 	}
 	return file.Close()
 }
 
-func (pr *pluginRecords) checkArchiveLoad(id string, opts *LoadPluginOptions) error {
+func (uc *unfinishedChanges) checkArchiveLoad(id string, opts *LoadPluginOptions) error {
 	var recovery *archiveRecovery
 	if opts != nil {
 		recovery = opts.archive
 	}
-	if err := pr.checkArchiveAccess(id, recovery); err != nil || recovery == nil {
+	if err := uc.checkArchiveAccess(id, recovery); err != nil || recovery == nil {
 		return err
 	}
-	if err := pr.validateArchiveRecovery(recovery); err != nil {
+	if err := uc.validateArchiveRecovery(recovery); err != nil {
 		return err
 	}
 	expected := recovery.CandidateIdentity
@@ -62,7 +62,7 @@ func (pr *pluginRecords) checkArchiveLoad(id string, opts *LoadPluginOptions) er
 		}
 		expected = recovery.PreviousIdentity
 	}
-	actual, err := pr.pluginsRoot.DirectoryIdentity(id)
+	actual, err := uc.pluginsRoot.DirectoryIdentity(id)
 	if err != nil || expected.IsZero() || !actual.Same(expected) {
 		return errors.Join(err, errors.New("archive load does not name its captured installation"))
 	}

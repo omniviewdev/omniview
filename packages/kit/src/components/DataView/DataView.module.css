@@ -132,11 +132,14 @@
     grid-row: 2;
     min-width: 0;
     min-height: 0;
-    /* Not to its sides: the lane of the table in it lies in the view's right inset. */
+  }
+
+  /* Not to its sides: the lane of the table in it lies in the view's right inset. */
+  .body:not([role='region']) {
     overflow-y: clip;
   }
 
-  /* A scroll region of its own (data-ov-scroll-region: a Tab stop with no ring). */
+  /* A scroll region of its own (data-ov-scroll-region: a Tab stop with no ring), which scrolls by `data-ov-scrolls`: an overflow here would win over that. */
   .body[role='region'] {
     overscroll-behavior: contain;
   }

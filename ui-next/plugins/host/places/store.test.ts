@@ -11,6 +11,8 @@ import {
 } from '../home/homeTesting';
 import { staticPanel } from '../../../shell/panel/testing';
 import type { EnvironmentSource } from '../../../shell/organization/contracts';
+import { appArea } from '../context/contributions';
+import { newTabRoute } from '../pages/newTabRoute';
 import { createPlaces } from './store';
 
 const widgets = (cluster: string) => dest('stack', 'services', { connection: cluster });
@@ -85,6 +87,13 @@ describe('the places of the window', () => {
     expect(places.getSnapshot().chosen?.name).toBe('a');
   });
 
+  it('are named by the app that an empty tab stands in, though its page is the window’s own', () => {
+    const { tabs, places } = world();
+    vi.spyOn(tabs, 'areaOf').mockReturnValue(appArea('stack'));
+    tabs.open({ route: newTabRoute({ plugin: 'stack' }) }, { how: 'new' });
+    expect(places.getSnapshot().chosen?.name).toBe('stack');
+  });
+
   it('say that the connection on screen is production, and follow no other card', () => {
     const { tabs, places, followed, production } = world();
     tabs.open(widgets('a'), { how: 'new' });
@@ -128,6 +137,39 @@ describe('the places of the window', () => {
     unread.tabs.open(widgets('a'), { how: 'new' });
     unread.organization.say(undefined, 'unread');
     expect(unread.row()).toEqual([['a']]);
+  });
+
+  it('say that a connection has no name once the host has said which there are, and not before', () => {
+    const { store } = boot({ home: false });
+    const id = doneId(store.open(widgets('gone'), { how: 'new' }));
+    const state = store.getSnapshot();
+    const { face } = state.tabs[id];
+    // The tab of a connection that nobody has named.
+    const context = face.context && {
+      ...face.context,
+      connection: face.context.connection && { ...face.context.connection, name: '' },
+    };
+    const nameless = {
+      ...state,
+      tabs: { [id]: { ...state.tabs[id], face: { ...face, context } } },
+    };
+    const connections = connectionStore(eight);
+    connections.set({ loaded: false });
+    const places = createPlaces({
+      environments: undefined,
+      tabs: { ...store, getSnapshot: () => nameless },
+      plugins: pluginSource([]),
+      connections,
+      organization: undefined,
+      panel: staticPanel().store,
+      open: () => undefined,
+      home: () => undefined,
+      itemsOf: () => [],
+    });
+    const name = () => places.getSnapshot().chosen?.name;
+    expect(name()).toBe('');
+    connections.set({ loaded: true });
+    expect(name()).toBe('Unnamed connection');
   });
 
   it('stay at a connection whose last tab was closed', () => {

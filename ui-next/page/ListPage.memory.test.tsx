@@ -490,3 +490,54 @@ describe('ListPage: what it keeps of where the table is scrolled', () => {
     expect(region().scrollTop).toBe(120);
   });
 });
+
+describe('ListPage: the row that it was left from', () => {
+  const rowOf = (name: string) =>
+    screen.getByRole('cell', { name }).closest<HTMLElement>('tr[data-ov-index]')!;
+
+  it('keeps it with the place in the table when the row is opened, and writes nothing on the way to it', async () => {
+    const kept = memoryOf({ search: 'a' });
+    const user = typing();
+    render(page(kept.memory));
+    act(() => {
+      rowOf('alpha-one').focus();
+    });
+    await user.keyboard('{ArrowDown}');
+    expect(kept.writes).toEqual([]);
+    await user.keyboard('{Enter}');
+    expect(kept.held()).toEqual({ search: 'a', scroll: { top: 0, left: 0, row: 'b' } });
+  });
+
+  it('has the focus as the list is come back to, also where the host gave it to the search first', async () => {
+    const { memory } = memoryOf({ scroll: { top: 0, left: 0, row: 'c' } });
+    render(<div inert>{page(memory)}</div>);
+    expect(document.body).toHaveFocus();
+    act(() => {
+      document.querySelector('[inert]')!.removeAttribute('inert');
+      field().focus();
+    });
+    await act(async () => Promise.resolve());
+    expect(rowOf('beta-one')).toHaveFocus();
+  });
+
+  it('leaves the focus with a person who did something first, and with a list that has the row no more', async () => {
+    const user = typing();
+    const { unmount } = render(
+      <div inert>{page(memoryOf({ scroll: { top: 0, left: 0, row: 'c' } }).memory)}</div>,
+    );
+    await user.keyboard('{Shift}');
+    act(() => {
+      document.querySelector('[inert]')!.removeAttribute('inert');
+      field().focus();
+    });
+    await act(async () => Promise.resolve());
+    expect(field()).toHaveFocus();
+    unmount();
+    render(page(memoryOf({ scroll: { top: 0, left: 0, row: 'gone' } }).memory));
+    act(() => {
+      field().focus();
+    });
+    await act(async () => Promise.resolve());
+    expect(field()).toHaveFocus();
+  });
+});
