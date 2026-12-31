@@ -1,5 +1,12 @@
 import type { DataTableHandle } from '@omniviewdev/kit';
-import { useEffect, useLayoutEffect, useRef, type RefObject, type SyntheticEvent } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+  type SyntheticEvent,
+} from 'react';
 import { keepRow, keptRow } from './kept';
 import type { PageMemory } from './memory';
 
@@ -34,7 +41,10 @@ export function useRowReturn({
 }): RowReturn {
   const handle = useRef<DataTableHandle>(null);
   const at = useRef<string | undefined>(undefined);
-  const pending = useRef(keptRow(opened));
+  const [wanted] = useState(() => keptRow(opened));
+  const pending = useRef(wanted);
+  /** The row has the focus for the page that came back. */
+  const isTaken = useRef(false);
   const take = useRef<() => void>(() => undefined);
   useLayoutEffect(() => {
     take.current = () => {
@@ -56,7 +66,10 @@ export function useRowReturn({
         (page.contains(active) && active.matches('[data-ov-search]'));
       if (!unclaimed) {
         pending.current = undefined;
-      } else if (handle.current?.reveal(key, { focus: true }) === true || settled) {
+      } else if (handle.current?.reveal(key, { focus: true }) === true) {
+        pending.current = undefined;
+        isTaken.current = true;
+      } else if (settled) {
         pending.current = undefined;
       }
     };
@@ -65,12 +78,22 @@ export function useRowReturn({
 
   useEffect(() => {
     const page = root.current;
-    if (pending.current === undefined || page === null) {
+    if (wanted === undefined || page === null) {
       return undefined;
     }
 
     const stop = new AbortController();
     const { signal } = stop;
+    // A page that waits is as tall as the one it waits behind, which can be far taller than the window: the row is in view there, and has to be brought there again once the page has its own height.
+    const sizes = new ResizeObserver(() => {
+      if (isTaken.current) {
+        handle.current?.reveal(wanted);
+      }
+    });
+    sizes.observe(page);
+    signal.addEventListener('abort', () => {
+      sizes.disconnect();
+    });
     // Who gives the focus looks whether it arrived, and is let finish.
     const later = () => {
       queueMicrotask(() => {
@@ -92,7 +115,7 @@ export function useRowReturn({
     return () => {
       stop.abort();
     };
-  }, [root]);
+  }, [root, wanted]);
 
   return {
     handle,

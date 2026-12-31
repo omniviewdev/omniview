@@ -520,6 +520,51 @@ describe('ListPage: the row that it was left from', () => {
     expect(rowOf('beta-one')).toHaveFocus();
   });
 
+  it('stays in view as the page gets its own height after the one it waited behind, until the person does something', async () => {
+    const told = new Set<() => void>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        readonly #tell: () => void;
+        constructor(tell: () => void) {
+          this.#tell = tell;
+        }
+
+        observe() {
+          told.add(this.#tell);
+        }
+
+        unobserve() {
+          return this;
+        }
+
+        disconnect() {
+          told.delete(this.#tell);
+        }
+      },
+    );
+    const resized = () => {
+      act(() => {
+        for (const tell of told) {
+          tell();
+        }
+      });
+    };
+    render(page(memoryOf({ scroll: { top: 0, left: 0, row: 'a' } }).memory));
+    expect(rowOf('gamma')).toHaveFocus();
+    expect(region().scrollTop).toBe(0);
+    const height = vi.spyOn(region(), 'clientHeight', 'get').mockReturnValue(56);
+    resized();
+    const { scrollTop } = region();
+    expect(scrollTop).toBeGreaterThan(0);
+    region().scrollTop = 0;
+    fireEvent.wheel(region());
+    resized();
+    expect(region().scrollTop).toBe(0);
+    height.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
   it('leaves the focus with a person who did something first, and with a list that has the row no more', async () => {
     const user = typing();
     const { unmount } = render(
