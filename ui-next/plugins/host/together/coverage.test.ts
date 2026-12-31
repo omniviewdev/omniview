@@ -119,7 +119,7 @@ describe('what a list over several connections says at its count', () => {
 
   it('does not call the rows of one that fell silent all where they were cut', () => {
     const old = part('us', 'stale', 5, { complete: false });
-    expect(said([part('eu', 'ready', 5), old])[0]).toBe('10 Items read');
+    expect(said([part('eu', 'ready', 5), old])[0]).toBe('10 Items');
     expect(whole([part('eu', 'ready', 5), old]).complete).toBe(false);
   });
 
@@ -132,10 +132,24 @@ describe('what a list over several connections says at its count', () => {
     expect(whole(parts).why.some(({ words }) => words.includes('gives no'))).toBe(false);
   });
 
+  it('names what one refused, and does not call the rest too many', () => {
+    const refused = { dimension: 'zone', values: ['north', 'south'] };
+    const parts = [
+      part('eu', 'ready', 5),
+      { ...part('us', 'ready', 3, { complete: false }), refused },
+    ];
+    expect(said(parts)).toEqual([
+      '8 Items from 2 clusters',
+      'attention | prod-us: you may not list Items in north and south',
+      undefined,
+    ]);
+    expect(whole(parts).complete).toBe(false);
+  });
+
   it('says that one has more than is here, and does not call it all', () => {
     const cut = part('us', 'ready', 5, { complete: false });
     expect(said([part('eu', 'ready', 5), cut])).toEqual([
-      '10 Items read from 2 clusters',
+      '10 Items from 2 clusters',
       'attention | prod-us has more Items than the 5 here | Open prod-us',
       undefined,
     ]);

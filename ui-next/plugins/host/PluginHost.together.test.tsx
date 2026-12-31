@@ -7,6 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished,
 import type {
   UnionBinding,
   UnionMember,
+  UnionPart,
   UnionSnapshot,
   UnionViewClient,
 } from '../../../packages/omniviewdev-runtime/src/viewdata/unionView';
@@ -107,6 +108,8 @@ const PLUGINS = [plugin];
 function unionHost() {
   const listeners = new Set<() => void>();
   let snapshot: UnionSnapshot = { parts: [], state: READY };
+  let confirmed: Readonly<Record<string, number>> = {};
+  let refused: Readonly<Record<string, UnionPart['refused']>> = {};
   const client: UnionViewClient = {
     subscribe: (listener) => {
       listeners.add(listener);
@@ -126,7 +129,7 @@ function unionHost() {
           connection,
           state,
           rows: names.length,
-          complete: state === 'ready' || state === 'stale',
+          complete: (state === 'ready' || state === 'stale') && !refused[connection],
         },
         records: new Map(
           names.map((name) => [
@@ -136,6 +139,8 @@ function unionHost() {
         ),
         arrived: state === 'ready' || state === 'stale',
         arriving: 0,
+        confirmedAt: confirmed[connection],
+        refused: refused[connection],
       }));
       snapshot = {
         parts,
@@ -158,7 +163,17 @@ function unionHost() {
     });
   };
 
-  return { client, open, say, end };
+  /** When the source of each says that it confirmed its rows, from the next word on. */
+  const confirm = (at: Readonly<Record<string, number>>) => {
+    confirmed = at;
+  };
+
+  /** What each was refused, from the next word on: its rows are not all then. */
+  const refuse = (what: typeof refused) => {
+    refused = what;
+  };
+
+  return { client, open, say, end, confirm, refuse };
 }
 
 const readiness = new Map<string, string>();
@@ -478,6 +493,46 @@ describe('one list over several connections', () => {
     expect(
       within(menu).getAllByRole('menuitem', { name: /^Try again/, hidden: true }),
     ).toHaveLength(1);
+  });
+
+  it.each([
+    ['every connection confirmed its rows', 60_000, 'ready', 'Updated'],
+    ['one did not confirm them', -60_000, 'ready', undefined],
+    ['one stopped answering', 60_000, 'stale', undefined],
+  ] as const)('says Updated of a refresh only where %s', async (_, later, state, word) => {
+    const world = await mount();
+    await together(world);
+    world.say([EU, 'ready', 'a'], [US, 'ready', 'b']);
+    await waitFor(() => {
+      expect(names()).toHaveLength(2);
+    });
+    await world.user.click(screen.getByRole('button', { name: /^Refresh/ }));
+    world.confirm({ [EU]: Date.now() + 60_000, [US]: Date.now() + later });
+    world.say([EU, 'ready', 'a'], [US, state, 'b']);
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 900)));
+    expect(screen.queryByText('Updated')?.textContent).toBe(word);
+  });
+
+  it('says once that not all rows are here, where one refused a part', async () => {
+    const world = await mount();
+    await together(world);
+    world.refuse({ [US]: { dimension: 'zone', values: ['north'] } });
+    world.say([EU, 'ready', 'a'], [US, 'ready', 'b']);
+    await waitFor(() => {
+      expect(footer()).toBe(
+        '2 Gears from 2 clusters loadedprod-us: you may not list Gears in north',
+      );
+    });
+  });
+
+  it('says that a refresh did not finish which one connection did not answer', async () => {
+    const world = await mount();
+    await together(world);
+    world.say([EU, 'ready', 'a'], [US, 'ready', 'b']);
+    vi.mocked(world.client.refresh).mockRejectedValueOnce(new Error('no answer'));
+    await world.user.click(await screen.findByRole('button', { name: /^Refresh/ }));
+    expect(await screen.findByText('Refresh did not finish')).toBeInTheDocument();
+    expect(screen.queryByText('Updated')).toBeNull();
   });
 
   it('says each reason whole behind Why where two names are long and differ in their middle', async () => {

@@ -870,3 +870,31 @@ describe('a connection whose rows were let go', () => {
     await expect(refreshed).resolves.toBeUndefined();
   });
 });
+
+it('says of each connection what it was refused, and when its source confirmed the rows', async () => {
+  stands(
+    member('a', 'ready', { view: viewOf('a'), rows: 1 }),
+    member('b', 'ready', { view: viewOf('b'), rows: 1, complete: true }),
+  );
+  await settled();
+  const end = ends('a', 'view-a', 1);
+  const refused = { dimension: 'zone', values: ['north'] };
+  emit({
+    data: {
+      events: [
+        event('view-a', { kind: 'snapshot', records: [record('a', 'web')] }),
+        {
+          ...end,
+          status: { ...end.status, refused } as ViewDataEvent['status'],
+          state: { ...ready, asOf: '2026-12-16T02:00:00Z' },
+        },
+      ],
+    },
+  });
+  gives('b', ['db']);
+  await settled();
+  const [a, b] = list.getSnapshot().parts;
+  expect(a).toMatchObject({ refused, confirmedAt: Date.parse('2026-12-16T02:00:00Z') });
+  expect(b?.refused).toBeUndefined();
+  expect(b?.confirmedAt).toBe(Date.parse('2026-12-16T01:00:00Z'));
+});

@@ -23,7 +23,8 @@ import type { Route, TabId, TabsStore } from '../../../shell/core/tabs';
 import { copyToClipboard } from '../../../shell/panel/logs/clipboard';
 import type { PluginEntry } from '../../loader/pluginStore';
 import type { Presence } from './arrivals';
-import { coverageOf, ends, type Act, type Said } from './coverage';
+import { StandingContext } from '../../../page/standing';
+import { coverageOf, ends, standingOf, type Act, type Said } from './coverage';
 import { shortNames } from '../../../shell/core/title';
 import { useWindowWidth } from '../../../shell/frame/useRoom';
 import { NARROW, SAID, SAID_NARROW, togetherDefinition } from './definition';
@@ -511,6 +512,7 @@ export default function TogetherPage(props: TogetherPageProps) {
   });
   const whyMenu = useMenu(() => reasons.current());
 
+  const standing = useMemo(() => standingOf(union?.parts ?? []), [union]);
   const drawn = useMemo(
     () => togetherDefinition(definition, records, reaches, linksOf, short),
     [definition, records, reaches, linksOf, short],
@@ -547,7 +549,8 @@ export default function TogetherPage(props: TogetherPageProps) {
       rows: made.rows,
       complete: all,
       refreshing: false,
-      refresh: async () => refresh(),
+      // The page says of its own Refresh whether it finished.
+      refresh: async () => list.refresh(),
       filtering: {
         contextKey,
         received:
@@ -562,7 +565,7 @@ export default function TogetherPage(props: TogetherPageProps) {
         access: 'readable',
       },
     }),
-    [made, failed, answered, all, here, contextKey, refresh],
+    [made, failed, answered, all, here, contextKey, refresh, list],
   );
 
   const { say, count, wait, state } = coverage;
@@ -674,24 +677,26 @@ export default function TogetherPage(props: TogetherPageProps) {
 
   return (
     <div ref={root} className={styles.page} data-together={set.id}>
-      <ListPage<TogetherRow<unknown>>
-        kind="filter-list"
-        definition={drawn}
-        source={source}
-        memory={memory}
-        ownerKey={holderOf(entry.id, pageId, set.id)}
-        columnLayout={columnLayout}
-        several={several}
-        without={without}
-        withMenus={(_rows, draw) =>
-          draw({
-            commands: undefined,
-            extendRowMenu,
-            opensRowsIn: tabs.windows === undefined ? 'tab' : 'window',
-            onRowMenuNotice: tell,
-          })
-        }
-      />
+      <StandingContext value={standing}>
+        <ListPage<TogetherRow<unknown>>
+          kind="filter-list"
+          definition={drawn}
+          source={source}
+          memory={memory}
+          ownerKey={holderOf(entry.id, pageId, set.id)}
+          columnLayout={columnLayout}
+          several={several}
+          without={without}
+          withMenus={(_rows, draw) =>
+            draw({
+              commands: undefined,
+              extendRowMenu,
+              opensRowsIn: tabs.windows === undefined ? 'tab' : 'window',
+              onRowMenuNotice: tell,
+            })
+          }
+        />
+      </StandingContext>
     </div>
   );
 }

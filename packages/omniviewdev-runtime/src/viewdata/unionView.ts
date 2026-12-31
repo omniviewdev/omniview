@@ -1,6 +1,6 @@
 import { replaceEqualDeep } from '@tanstack/react-query';
 import type { QueryScope } from '../resource/v2/domain';
-import type { HostRecord, ViewDataOpened } from '../resource/v2/host';
+import type { HostRecord, HostSourceStatus, ViewDataOpened } from '../resource/v2/host';
 import { parseAppError } from '../errors/parseAppError';
 import { addListener } from '../listen';
 import { openAnswerView } from './answerView';
@@ -90,6 +90,12 @@ export interface UnionPart {
   readonly arriving: number;
   /** Those rows, for a list that has none to show yet. In which order they come is the connection's, and the list has another, so each step moves what is shown. The map grows: read it when it is told. */
   readonly first?: ReadonlyMap<string, HostRecord> | undefined;
+  /** The values of the scope that its source refused, whose rows are missing: whoever draws the rows says so. */
+  readonly refused?: HostSourceStatus['refused'];
+  /** When its source last confirmed the rows that are here, in milliseconds. */
+  readonly confirmedAt?: number | undefined;
+  /** It is read once and not followed, and a read serves those who ask soon after. */
+  readonly readOnce?: boolean | undefined;
 }
 
 export interface UnionSnapshot {
@@ -286,13 +292,19 @@ export async function openUnionView(
       if (one && (arrived || (rows !== undefined && isRefused(rows)))) one.first = undefined;
       const first = member.state === 'ready' ? one?.first : undefined;
       const arriving = first?.size ?? 0;
+      const refused = arrived ? rows.status?.refused : undefined;
+      const confirmedAt =
+        arrived && rows.state.asOf !== undefined ? Date.parse(rows.state.asOf) : undefined;
+      const readOnce = one?.client?.mode === 'snapshot' || undefined;
       const last = before.get(member.connection);
       return last?.member === member &&
         last.records === records &&
         last.arrived === arrived &&
-        last.arriving === arriving
+        last.arriving === arriving &&
+        last.refused === refused &&
+        last.confirmedAt === confirmedAt
         ? last
-        : { member, records, arrived, arriving, first };
+        : { member, records, arrived, arriving, first, refused, confirmedAt, readOnce };
     });
     const same =
       parts.length === snapshot.parts.length &&

@@ -1,3 +1,5 @@
+import type { ListStanding } from '@omniviewdev/runtime/api';
+import { refusedWords } from '../../../page/standing';
 import type { StatusRole } from '@omniviewdev/kit';
 import type { DataPhase } from '../../../../packages/omniviewdev-runtime/src/viewdata/state';
 import type {
@@ -261,6 +263,21 @@ const OF_MEMBER: Readonly<Record<UnionState, (of: Of) => Sorted>> = {
       return coming(`reading${how}`, `Reading ${name}${how}`);
     }
 
+    // A right that is missing is not that there are too many: the rest is all that this person may list.
+    const { refused } = part;
+    const told =
+      refused &&
+      refusedWords(input.title, {
+        refused: [{ ...refused, values: refused.values ?? [], more: refused.more ?? 0 }],
+      });
+    if (told) {
+      const words = told.slice(0, 1).toLowerCase() + told.slice(1).replace(/\.$/, '');
+      return {
+        group: 'cut',
+        said: { connection, name, words, text: `${name}: ${words}`, mark: 'attention' },
+      };
+    }
+
     // The host leaves the word out where they are not all.
     if (member.complete !== true) {
       const words = `has more ${input.nouns.other} than the ${number(records.size)} here`;
@@ -443,8 +460,8 @@ export function coverageOf(input: CoverageInput): Coverage {
       : {
           kind: 'count',
           rows,
-          one: `${nouns.one}${cut ? ' read' : ''}${from}`,
-          other: `${nouns.other}${cut ? ' read' : ''}${from}`,
+          one: `${nouns.one}${from}`,
+          other: `${nouns.other}${from}`,
           partial: cut || first > 0,
         };
   const wait =
@@ -502,4 +519,21 @@ export function coverageOf(input: CoverageInput): Coverage {
     !cut &&
     ofList.every(({ all }) => all);
   return { count, say: lineOf(groups, parts, reaches, title), why, complete, wait, state };
+}
+
+/** Those that were asked and did not answer, or no longer do. The others that give no rows were not read, or said why. */
+const SILENT: ReadonlySet<UnionState> = new Set(['noAnswer', 'failed', 'stale']);
+
+/** When the rows of a list were confirmed as a whole: as long ago as those of the connection that was confirmed first, and never while one of them does not answer. What each was refused is said at the count. */
+export function standingOf(parts: readonly UnionPart[]): ListStanding {
+  if (parts.some(({ member }) => SILENT.has(member.state))) {
+    return { refused: [], confirmedAt: 0 };
+  }
+
+  const [first] = parts
+    .filter(({ arrived, confirmedAt }) => arrived && confirmedAt !== undefined)
+    .toSorted((a, b) => (a.confirmedAt ?? 0) - (b.confirmedAt ?? 0));
+  return first === undefined
+    ? { refused: [] }
+    : { refused: [], confirmedAt: first.confirmedAt, readOnce: first.readOnce };
 }
