@@ -29638,7 +29638,7 @@ async function checkRename(browser, engine, binary, work) {
   const MOVED_SERVER = 'https://moved.example.com';
   const BIDI = 'Bad\u202Ename';
   const LONG = 'x'.repeat(121);
-  /** The host's own sentences for the two names it refuses here (`connection_names.go`): a name is one line with no invisible formatting character, and 120 characters at most. */
+  /** The host's own sentences for the two names it refuses here (`connection_book_names.go`): a name is one line with no invisible formatting character, and 120 characters at most. */
   const BIDI_SENTENCE =
     'A connection name is one line of text, with no tabs, line breaks or invisible formatting characters.';
   const LONG_SENTENCE = 'A connection name is 120 characters at most.';

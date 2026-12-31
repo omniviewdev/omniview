@@ -85,7 +85,7 @@ func (c *controller) drainRouteRetirements() {
 	}
 }
 
-// nativeHooks is what native composition installs: the credential sources (credential_hook.go) and the connection change hook. Its
+// nativeHooks is what native composition installs: the credential sources (connection_life_credentials.go) and the connection change hook. Its
 // mutex is a leaf: they are called with it free.
 type nativeHooks struct {
 	mu          sync.RWMutex
@@ -158,7 +158,7 @@ func (l *connectionLife) beginConfigurationChanges(ctx context.Context, pluginID
 	}
 	l.generations.pluginsMu.Unlock()
 	// The caller applies the change to the plugin next, and a replaced or removed profile retires the sources the plugin
-	// holds for it. Their references are revoked in the host first (credential_hook.go): both kinds of transaction, a
+	// holds for it. Their references are revoked in the host first (connection_life_credentials.go): both kinds of transaction, a
 	// profile change and the replay of the overlay, begin here. The profile lock is held; pluginsMu is not.
 	l.revokeCredentialSources(pluginID, retire)
 	if len(fresh) == 0 {

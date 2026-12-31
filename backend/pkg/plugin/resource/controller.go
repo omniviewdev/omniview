@@ -55,7 +55,7 @@ const PluginName = "resource"
 // Event constants for resource controller events.
 const (
 	EventConnectionStatus = "connection/status"
-	// EventConnectionHeld says that a person's disconnect holds a connection, or that the disconnect failed (connection_held.go).
+	// EventConnectionHeld says that a person's disconnect holds a connection, or that the disconnect failed (connection_life_held.go).
 	EventConnectionHeld = "connection/held"
 	EventSourceState    = "source/STATE"
 	// EventScopeValuesChanged says that the values of a scope dimension of a connection changed, so a window that shows them reads again (ScopeValuesChangedPayload).
@@ -79,7 +79,7 @@ type ConnectionStatusPayload struct {
 	// the like), which keeps the status the provider answered. For such a status it is the error of
 	// the status's class alone: the status's own text is never in it.
 	Error *apperror.AppError `json:"error,omitempty"`
-	// Since is when the host found a started connection no longer answering (connection_health.go); set only on that event.
+	// Since is when the host found a started connection no longer answering (connection_life_health.go); set only on that event.
 	Since *time.Time `json:"since,omitempty"`
 }
 
@@ -206,7 +206,7 @@ type Controller interface {
 	EndSourcePage(owner string)
 	ValidateReference(context.Context, string, resource.AccessRoute, resource.ResourceReference) error
 	SetConnectionChangeHook(func(pluginID, connectionID string) func())
-	// OnConnectionRemoved adds who is told of the removal of a connection, which a rename is not (connection_change.go).
+	// OnConnectionRemoved adds who is told of the removal of a connection, which a rename is not (connection_life_listing.go).
 	OnConnectionRemoved(func(pluginID, connectionID string) func() error)
 	// OnConnectionsListed and OnSystemSeen register who is told which system is behind each connection (organization_port.go).
 	OnConnectionsListed(listed func(pluginID string, listed []Listed))
@@ -283,7 +283,7 @@ type pluginState struct {
 	// asking is the asking for the first list that runs, or nil.
 	asking atomic.Pointer[firstList]
 	// laid is the overlay last applied to the list of this process, nil before one is and after one failed
-	// (connection_former.go). It holds sign-ins, and goes with the process. Guarded by the plugin's profile lock.
+	// (connection_life_former_ids.go). It holds sign-ins, and goes with the process. Guarded by the plugin's profile lock.
 	laid                     *resource.ConnectionOverlay
 	sourceEpoch              map[string]uint64
 	sourceChanging           map[string]bool
@@ -312,7 +312,7 @@ type pluginState struct {
 	suppressAutoConnect      bool
 	// credentialConfigs is the client configuration that the credential sources of each connection were attached under, as
 	// the first connected answer of a start since they were attached says, for a connection attached a set that binds a
-	// credential, until its sources are revoked or the generation ends (credential_hook.go). Guarded by pluginsMu.
+	// credential, until its sources are revoked or the generation ends (connection_life_credentials.go). Guarded by pluginsMu.
 	credentialConfigs map[string]types.Connection
 	// routeBindings keeps what the catalog of each connection says of the resources of the graph history while it is current
 	// (route_binding.go). Guarded by pluginsMu.
@@ -374,13 +374,13 @@ type controller struct {
 	// leftOpen watches the objects that are left open (LeftOpen).
 	leftOpen             leftopen.Watcher
 	connectionRetireHook func(pluginID, connectionID string)
-	// retirements carries every source retirement to connectionRetireHook outside the resource locks (connection_change.go).
+	// retirements carries every source retirement to connectionRetireHook outside the resource locks (connection_life_listing.go).
 	retirements routeRetirements
 	// catalogRetired tells its subscribers of the action catalogs retired for cause (retirement_notifications.go).
 	catalogRetired catalogRetirements
 
 	sources *sourceCoordinator
-	// viewOwners are the arms of the data plane, besides the source sessions, that keep views of their own (view_owner_hooks.go).
+	// viewOwners are the arms of the data plane, besides the source sessions, that keep views of their own (view_owners.go).
 	viewOwners viewOwners
 	// unobserveSources ends the sampling of the source sessions by the metrics, which the service registers when it starts (source_diagnostics.go).
 	unobserveSources func()
@@ -1021,7 +1021,7 @@ func (l *connectionLife) startConnection(
 	}
 	// The host's bindings of the connection are read before the call is registered, with no lock held: the credential records are
 	// called, and the registration is what every start and stop of this connection, and every profile transaction of its plugin,
-	// waits for. What the read answered is kept for the attach step, which refuses the start with it (credential_hook.go).
+	// waits for. What the read answered is kept for the attach step, which refuses the start with it (connection_life_credentials.go).
 	bindingsErr := l.loadCredentialBindings(ctx, pluginID, connectionID)
 	known := l.connectionBook.LoginRefused(pluginID, connectionID)
 	ctx, call, err := l.beginConnectionCall(ctx, pluginID, connectionID)
@@ -1149,7 +1149,7 @@ func (l *connectionLife) startConnection(
 	// The plugin holds the credential sources of the connection, and has acknowledged them, before it is asked to start
 	// the connection, when it holds any and the connection is one that the book lists or has sources for. A client of
 	// the connection that runs on sources the attach replaces is stopped first, which moves the lifecycle epoch the start
-	// goes on under. The step runs under this call's registration with no lock held (credential_hook.go).
+	// goes on under. The step runs under this call's registration with no lock held (connection_life_credentials.go).
 	attachment := CredentialAttachmentNone
 	if credentials != nil {
 		var attachErr error

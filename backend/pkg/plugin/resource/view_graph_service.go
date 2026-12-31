@@ -99,7 +99,7 @@ const (
 )
 
 // GraphViewArm makes the arm of the data plane that reads the graph hub, over the service that reads it for a window and the delivery of this controller's windows. It is told, as the other
-// arms that keep views of their own are, when a window is gone, when it missed what its views made, and when what its budget says of them changed (view_owner_hooks.go). Native composition only.
+// arms that keep views of their own are, when a window is gone, when it missed what its views made, and when what its budget says of them changed (view_owners.go). Native composition only.
 func (c *controller) GraphViewArm(queries *GraphQueryService) *GraphViewArm {
 	var taps graphNudgeTaps
 	if feed := queries.ingest.watchFeed(); feed != nil {

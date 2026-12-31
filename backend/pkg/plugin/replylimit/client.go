@@ -25,7 +25,7 @@ func NewClient(conn grpc.ClientConnInterface) *resourceplugin.Client {
 		resourcev2.FeatureActionFormHints, // A window reads the titles, the defaults and the read of an action's form.
 		resourcev2.FeatureActionPlan,      // The actions host plans what accepts chosen objects, asks and writes: see RunPlanned there.
 		resourcev2.FeatureConnectionTarget,
-		// Started by the host only after its sign-in was proven good, and told to no window: see connection_signin_once.go.
+		// Started by the host only after its sign-in was proven good, and told to no window: see connection_life_signin_once.go.
 		resourcev2.FeatureConnectionUnpromptedSignIn,
 	)
 	return client

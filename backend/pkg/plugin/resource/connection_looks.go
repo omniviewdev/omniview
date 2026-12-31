@@ -39,7 +39,7 @@ import (
 // list never waits for the disk. What is saved wins over what is proposed.
 //
 // A connection that a plugin gives another id takes over the entry of the id it had, which stays beside its own for a plugin that goes back
-// a version (connection_former.go). The older entry says whose it is (Of), and the two say the same: a choice changes both and a removal
+// a version (connection_life_former_ids.go). The older entry says whose it is (Of), and the two say the same: a choice changes both and a removal
 // takes both away, also when the plugin that runs knows of one id only. A look never goes to a connection that it was not chosen for, and
 // that comes before keeping it: an id that nothing was listed under has no entry, one that a connection has taken over is no other's, one
 // that two connections say they had is of neither, and one that is listed beside the connection that took it over is a new connection.
@@ -466,7 +466,7 @@ func propose(proposed, former map[string]connectionLook, faced []facedConnection
 }
 
 // formerLooks are the looks kept under an id that no connection has now, by the one connection that they go to (heir). That connection gets
-// a copy: the entry of the former id stays, for a plugin that goes back to it (connection_former.go), while there is room.
+// a copy: the entry of the former id stays, for a plugin that goes back to it (connection_life_former_ids.go), while there is room.
 func formerLooks(kept map[string]connectionLook, use lookUse) map[string]connectionLook {
 	out := map[string]connectionLook{}
 	for _, former := range slices.Sorted(maps.Keys(use.claimer)) {
