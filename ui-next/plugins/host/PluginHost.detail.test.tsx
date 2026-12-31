@@ -320,6 +320,62 @@ describe('the detail page of a route', () => {
     expect(screen.getByText('gone was not found')).toBeInTheDocument();
   });
 
+  it('says the name the page gives its object in the heading and the tab alike, and in neither once it may not be read', () => {
+    const answers: Record<string, Pick<DetailSource, 'state' | 'view'>> = {
+      ready: { state: { kind: 'ready' }, view: { ...view(), name: 'Alpha one' } },
+      renamed: { state: { kind: 'failed' }, view: { ...view(), name: 'Alpha two' } },
+      silent: { state: { kind: 'failed' }, view: undefined },
+      loading: { state: { kind: 'loading' }, view: undefined },
+      denied: { state: { kind: 'denied' }, view: undefined },
+    };
+    let turn: (answer: string) => void = () => undefined;
+    const page: DetailPageV1 = {
+      ...sprocketPage,
+      usePage: () => {
+        const [answer, setAnswer] = useState('ready');
+        turn = setAnswer;
+        return {
+          source: { refreshing: false, refresh: async () => undefined, ...answers[answer] },
+        };
+      },
+    };
+    const named = [ready(page)];
+    mount({
+      link: deep('alpha'),
+      plugins: { getSnapshot: () => named, subscribe: () => () => undefined },
+    });
+    const said = () => [
+      screen.getByRole('heading', { level: 1 }).textContent,
+      selectedTab()?.getAttribute('aria-label') ?? selectedTab()?.textContent,
+    ];
+
+    expect(said()).toEqual(['Alpha one', expect.stringContaining('Alpha one')]);
+    act(() => {
+      turn('renamed');
+    });
+    expect(said()).toEqual(['Alpha two', expect.stringContaining('Alpha two')]);
+    act(() => {
+      turn('silent');
+    });
+    expect(said()).toEqual(['Alpha two', expect.stringContaining('Alpha two')]);
+    act(() => {
+      turn('ready');
+    });
+    act(() => {
+      turn('loading');
+    });
+    expect(said()).toEqual(['alpha', expect.stringContaining('alpha')]);
+    act(() => {
+      turn('silent');
+    });
+    expect(said()).toEqual(['Alpha one', expect.stringContaining('Alpha one')]);
+    act(() => {
+      turn('denied');
+    });
+    expect(said()).toEqual(['alpha', expect.stringContaining('alpha')]);
+    expect(document.body.textContent).not.toContain('Alpha');
+  });
+
   it("offers the plugin's Retry for a failed read, and no Retry for a denied one", async () => {
     const { user } = mount({ link: deep('broken') });
     await user.click(screen.getByRole('button', { name: 'Retry' }));
@@ -768,6 +824,16 @@ describe("describeDetail: the face of a detail route is the route's, the definit
       path: ['Acme', 'north', list, 'alpha'],
       scope: { id: 'north-0123456789', label: 'north' },
       facets: ['east', 'north'],
+    });
+  });
+
+  it('says the name the page gave the object, and tells it from another of that name by the route', () => {
+    expect(
+      describeDetail('Acme', route, sprocketPage.definition, 'north', undefined, 'Alpha one'),
+    ).toMatchObject({
+      title: 'Alpha one · Sprocket',
+      path: ['Acme', 'north', list, 'Alpha one'],
+      facets: ['alpha', 'east', 'north'],
     });
   });
 

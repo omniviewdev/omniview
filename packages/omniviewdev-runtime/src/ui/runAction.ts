@@ -23,9 +23,10 @@ export type RunActionOptions = CallActionOptions & {
  *
  * - `ok`: the action ran, and `value` is what it answered. With `activityId` the action is a streaming one and has only started: the plugin accepted it, `value` is null, and the run goes on whatever becomes
  *   of the page. It has not succeeded. The same request, asked again while the run goes on, is answered with the same run and starts nothing. `activityId` is its record in Activity, which ends as the plugin says.
+ * - `unchanged` on an `error` or a `cancelled` is the host's word that nothing was changed: it was not sent, or the plugin's answer settles it. Without it the action may have had an effect, whatever `code` is.
  * - `error`: the action was asked for and did not succeed. `code` is the host's class for the failure (`NOT_FOUND`, `CONFLICT`, `TIMEOUT`…) and `message` is the host's public sentence for it. A run that was
- *   sent may have changed something before it failed: the outcome does not say that the action did not run. `CONFIRMATION_UNAVAILABLE` is an exception: the host needed the person's confirmation and could not ask for it, so no write
- *   was sent (a plugin that answers a dry run may have received the input as one). It is not a `denied`, since nobody said no, and only the host raises it. `ENDING` is another: Omniview, the plugin or the connection was ending, so nothing was sent. `fields` is there when the page's plugin named what is wrong with the input of its own action: a JSON
+ *   sent may have changed something before it failed: only `unchanged` says that it did not. `CONFIRMATION_UNAVAILABLE` always has it: the host needed the person's confirmation and could not ask for it, so no write
+ *   was sent (a plugin that answers a dry run may have received the input as one). It is not a `denied`, since nobody said no, and only the host raises it. `ENDING` has it too: Omniview, the plugin or the connection was ending, so nothing was sent. `fields` is there when the page's plugin named what is wrong with the input of its own action: a JSON
  *   Pointer into the action's input and one sentence the plugin wrote for each, at most 32. Show a sentence as text, attributed to the plugin. The apply has no `fields`.
  * - `cancelled`: the page's signal stopped the call, or the host cancelled it. The signal asks a streaming action to stop only until its plugin accepted it: a run that was accepted at that moment goes on, and Activity shows it. The same request is then answered with that run, once also within 30 seconds after its end.
  * - `denied`: the action was not sent. The person declined the confirmation, or let it expire, or the host's rules refused the request before it was sent (an action that is not
@@ -42,8 +43,9 @@ export type ActionOutcome =
       readonly code: string;
       readonly message: string;
       readonly fields?: Readonly<Record<string, string>>;
+      readonly unchanged?: true;
     }
-  | { readonly status: 'cancelled' }
+  | { readonly status: 'cancelled'; readonly unchanged?: true }
   | {
       readonly status: 'denied';
       readonly withdrawn?: true;
@@ -59,8 +61,12 @@ export type ActionOutcome =
 function outcomeOf(error: unknown, signal: AbortSignal | undefined): ActionOutcome {
   const problem: AppError = parseAppError(error);
   const code = problem.code;
+  const settled =
+    problem.notDispatched === true || problem.unchanged === true
+      ? ({ unchanged: true } as const)
+      : undefined;
   if (signal?.aborted === true || code === 'CANCELLED') {
-    return { status: 'cancelled' };
+    return { status: 'cancelled', ...settled };
   }
 
   if (
@@ -85,6 +91,7 @@ function outcomeOf(error: unknown, signal: AbortSignal | undefined): ActionOutco
     code: code ?? problem.type,
     message: problem.detail,
     ...(fields === undefined ? undefined : { fields }),
+    ...settled,
   };
 }
 

@@ -292,3 +292,61 @@ describe('the fit tool of a flow', () => {
     expect(view.getByRole('button', { name: 'Fit' }).getAttribute('data-ov-offered')).toBe('true');
   });
 });
+
+describe('a flow that opens to be read', () => {
+  const zone: CanvasNode = { ...loose, id: 'zone', label: 'zone', step: 0 };
+  const records = Array.from({ length: 40 }, (_, i): CanvasNode => ({
+    ...loose,
+    id: `record-${String(i)}`,
+    label: `record ${String(i)}`,
+    fold: { stackAt: 100 },
+  }));
+  const draw = (count: number, firstFit?: 'whole' | 'readable') => (
+    <GraphCanvas
+      state="ready"
+      label="Zone"
+      nodes={[zone, ...records.slice(0, count)]}
+      edges={records
+        .slice(0, count)
+        .map(({ id }) => ({
+          id,
+          from: 'zone',
+          to: id,
+          role: 'hierarchy' as const,
+          state: 'present' as const,
+        }))}
+      kinds={FLOW_KINDS}
+      nouns={SAMPLE_NOUNS}
+      layout="flow"
+      centreId="zone"
+      firstFit={firstFit}
+      onSelect={() => undefined}
+    />
+  );
+
+  it('keeps the size of the cards of a drawing that does not fit, with its centre in view, where the default shrinks it', () => {
+    const whole = render(draw(40));
+    expect(scaleOf(poseOf(whole.container))).toBeLessThan(0.8);
+    cleanup();
+
+    const { container } = render(draw(40, 'readable'));
+    expect(scaleOf(poseOf(container))).toBe(0.8);
+    expect(container.querySelector('[data-ov-id="zone"]')).not.toBeNull();
+  });
+
+  it('shows a drawing that fits as the default does', () => {
+    const whole = poseOf(render(draw(2)).container);
+    cleanup();
+    expect(poseOf(render(draw(2, 'readable')).container)).toBe(whole);
+  });
+
+  it('shows the whole on Fit, and keeps it when the box changes size', () => {
+    const { container, getByRole } = render(draw(40, 'readable'));
+    fireEvent.click(getByRole('button', { name: 'Fit' }));
+    const fitted = poseOf(container);
+    expect(scaleOf(fitted)).toBeLessThan(0.8);
+    height = 400;
+    observe();
+    expect(poseOf(container)).toBe(fitted);
+  });
+});

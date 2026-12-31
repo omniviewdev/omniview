@@ -321,6 +321,7 @@ func (h *Hub) action(ctx context.Context, pluginID string, input resourcev2.Acti
 		var problem *apperror.AppError
 		if errors.As(retErr, &problem) {
 			problem.NotDispatched = !sent
+			problem.Unchanged = !sent || !unsettled(retErr)
 		}
 	}()
 	ctx, err = h.admitActionPolicy(ctx, "resource.Action", diagnostic.target)

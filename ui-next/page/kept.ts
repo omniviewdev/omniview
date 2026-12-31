@@ -73,3 +73,12 @@ export function keepScroll(kept: unknown, scroll: Scroll): unknown {
   const left = offset(scroll.left);
   return withMember(kept, 'scroll', top === 0 && left === 0 ? undefined : { top, left });
 }
+
+/** How the list's rows are shown, where the page offers more than one way (`listViews.tsx`). Whether it offers this one is for the page to decide. */
+export function keptListView(kept: unknown): string | undefined {
+  const value = memberOf(kept, 'listView');
+  return typeof value === 'string' ? value : undefined;
+}
+
+export const keepListView = (kept: unknown, view: string): unknown =>
+  withMember(kept, 'listView', view);

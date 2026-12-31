@@ -102,6 +102,7 @@ export function faceOf(route: TabRoute, description: Description | undefined): F
     ...(typeof source.qualifier === 'string'
       ? { qualifier: clip(text(source.qualifier), LIMITS.qualifier) }
       : {}),
+    ...(typeof source.named === 'string' ? { named: text(source.named) } : {}),
     pluginName,
     singleton: route.kind === undefined && source.singleton === true,
     identity:
@@ -152,6 +153,7 @@ export function savedFace(value: unknown, route: Route): Face {
     path: Array.isArray(source.path) ? (source.path as readonly CrumbInput[]) : [],
     facets: Array.isArray(source.facets) ? (source.facets as readonly string[]) : [],
     qualifier: typeof source.qualifier === 'string' ? source.qualifier : undefined,
+    named: typeof source.named === 'string' ? source.named : undefined,
     pluginName: text(source.pluginName),
     singleton: source.singleton === true,
     identity: source.identity === 'none' ? 'none' : undefined,
@@ -162,7 +164,7 @@ export function savedFace(value: unknown, route: Route): Face {
 }
 
 /**
- * The face a plugin describes for a place a tab already shows, with what the page itself said when the tab had it and the description does not carry it: the key of the resource's own visual, and the qualifier. A page publishes them with its frame, and a frame lives in
+ * The face a plugin describes for a place a tab already shows, with what the page itself said when the tab had it and the description does not carry it: the key of the resource's own visual, the qualifier, and the name it gave its object (with which the title and the last crumb are said, and the route's name tells two of one name apart). A page publishes them with its frame, and a frame lives in
  * memory only: a tab that was restored, reopened or copied is described from its route until its page is shown again, and would lose the picture a rule or a pack gave the resource, and say an id of the route in place of the page's words. The type and the glyph are the
  * plugin's now; only what the description lacks is kept, and the caller says the place is the same.
  */
@@ -174,11 +176,33 @@ export function keepSaid(described: Face, held: Face): Face {
   const subject =
     visual === undefined ? undefined : normaliseSubject({ ...described.subject, visual });
   const qualifier = described.qualifier === undefined ? held.qualifier : undefined;
-  return subject === undefined && qualifier === undefined
+  // Only a place that is still an object's: a plugin that failed, or a page that is another now, is said as it is described.
+  const named =
+    described.named === undefined &&
+    described.context?.resource !== undefined &&
+    held.named !== undefined &&
+    held.named !== ''
+      ? held.named
+      : undefined;
+  const leaf = described.path.at(-1);
+  return subject === undefined && qualifier === undefined && named === undefined
     ? described
     : Object.freeze({
         ...described,
         ...(subject === undefined ? {} : { subject }),
         ...(qualifier === undefined ? {} : { qualifier }),
+        ...(named === undefined || leaf === undefined
+          ? {}
+          : {
+              named,
+              title: described.title.startsWith(leaf.label)
+                ? `${named}${described.title.slice(leaf.label.length)}`
+                : described.title,
+              path: Object.freeze([
+                ...described.path.slice(0, -1),
+                Object.freeze({ ...leaf, label: named }),
+              ]),
+              facets: Object.freeze([leaf.label, ...described.facets].slice(0, LIMITS.facets)),
+            }),
       });
 }

@@ -195,12 +195,15 @@ export function TableBody<TRow>({
       );
     }
 
+    // Rows with no column for a chevron are a flat table's with `rowKeys`: they take the focus and say no place in a tree.
+    const place = identity < 0 ? undefined : line;
     return (
       <Row
         key={key}
-        level={line?.level}
-        setSize={line?.setSize}
-        position={line?.position}
+        focusable={line === undefined ? undefined : true}
+        level={place?.level}
+        setSize={place?.setSize}
+        position={place?.position}
         expanded={line?.expandable === true ? line.expanded : undefined}
         identity={identity}
         row={row.original}

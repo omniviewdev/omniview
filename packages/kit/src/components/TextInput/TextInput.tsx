@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, type KeyboardEvent } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import faceStyles from '../FormControl/control.module.css';
 import { useFieldControl } from '../FormControl/useFieldControl';
@@ -26,6 +26,8 @@ export type TextInputProps = {
   readonly placeholder?: string | undefined;
   /** An identifier, an address, a key: the code face. */
   readonly mono?: boolean | undefined;
+  /** What follows the text and is not typed (the zone of a name, a unit): muted, inside the field at its end, and read as a part of its description. It is not a part of `value`. Words that are not known yet are an empty text from the first render, so that the field does not become another element, and lose the focus, when they arrive. */
+  readonly suffix?: string | undefined;
   readonly width?: TextInputWidth | undefined;
   readonly maxLength?: number | undefined;
   /**
@@ -59,6 +61,7 @@ export function TextInput({
   label,
   placeholder,
   mono,
+  suffix,
   width = 'fill',
   maxLength,
   allows,
@@ -69,6 +72,10 @@ export function TextInput({
   ...rest
 }: TextInputProps) {
   const control = useFieldControl({ label, invalid, readOnly, disabledReason });
+  // An empty suffix keeps the place of one that is still to come, so that the field stays the element it is when the words arrive.
+  const affixed = suffix !== undefined;
+  const worded = affixed && suffix !== '';
+  const suffixId = useId();
   const input = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
 
@@ -93,7 +100,7 @@ export function TextInput({
     return () => {
       element.removeEventListener('beforeinput', refuse);
     };
-  }, [allows]);
+  }, [allows, affixed]);
 
   // The focus is taken in a passive effect, after the layout effects of the commit: a `Sheet` goes modal in its layout effect, and a field of a dialog that is not open yet cannot take the focus. It runs after the dialog's
   // own move to its first control, so the field wins over Close.
@@ -126,47 +133,74 @@ export function TextInput({
     }
   };
 
+  const field = (
+    <input
+      {...dataAttributes(affixed ? {} : rest)}
+      ref={input}
+      id={control.id}
+      className={affixed ? styles.bare : `${faceStyles.face} ${styles.input}`}
+      type="text"
+      value={value}
+      placeholder={placeholder}
+      maxLength={maxLength}
+      readOnly={control.locked}
+      required={control.required}
+      autoComplete="off"
+      autoCapitalize="off"
+      spellCheck={false}
+      data-ov-width={affixed ? undefined : width}
+      data-ov-mono={mono === true ? 'true' : undefined}
+      data-ov-validation={control.warning ? 'warning' : undefined}
+      aria-label={control.ariaLabel}
+      aria-describedby={
+        worded ? [suffixId, control.describedBy].filter(Boolean).join(' ') : control.describedBy
+      }
+      aria-invalid={control.invalid ? 'true' : undefined}
+      aria-disabled={control.reason === undefined ? undefined : 'true'}
+      onChange={(event) => {
+        if (!control.locked) {
+          onValueChange(event.target.value);
+        }
+      }}
+      onKeyDown={onKeyDown}
+      onBlur={() => {
+        if (!composing.current && !control.locked) {
+          onBlur?.();
+        }
+      }}
+      onCompositionStart={() => {
+        composing.current = true;
+      }}
+      onCompositionEnd={() => {
+        composing.current = false;
+      }}
+    />
+  );
   return (
     <>
-      <input
-        {...dataAttributes(rest)}
-        ref={input}
-        id={control.id}
-        className={`${faceStyles.face} ${styles.input}`}
-        type="text"
-        value={value}
-        placeholder={placeholder}
-        maxLength={maxLength}
-        readOnly={control.locked}
-        required={control.required}
-        autoComplete="off"
-        autoCapitalize="off"
-        spellCheck={false}
-        data-ov-width={width}
-        data-ov-mono={mono === true ? 'true' : undefined}
-        data-ov-validation={control.warning ? 'warning' : undefined}
-        aria-label={control.ariaLabel}
-        aria-describedby={control.describedBy}
-        aria-invalid={control.invalid ? 'true' : undefined}
-        aria-disabled={control.reason === undefined ? undefined : 'true'}
-        onChange={(event) => {
-          if (!control.locked) {
-            onValueChange(event.target.value);
-          }
-        }}
-        onKeyDown={onKeyDown}
-        onBlur={() => {
-          if (!composing.current && !control.locked) {
-            onBlur?.();
-          }
-        }}
-        onCompositionStart={() => {
-          composing.current = true;
-        }}
-        onCompositionEnd={() => {
-          composing.current = false;
-        }}
-      />
+      {affixed ? (
+        <span
+          {...dataAttributes(rest)}
+          className={`${faceStyles.face} ${styles.affixed}`}
+          data-ov-width={width}
+          onMouseDown={(event) => {
+            // The words and the inset are a part of the field: a press on them goes to it, and takes no focus from it.
+            if (event.target !== input.current) {
+              event.preventDefault();
+              input.current?.focus();
+            }
+          }}
+        >
+          {field}
+          {worded ? (
+            <span id={suffixId} className={styles.suffix} data-ov-part="suffix" data-ov-clip="">
+              {suffix}
+            </span>
+          ) : null}
+        </span>
+      ) : (
+        field
+      )}
       {control.reasonId === undefined ? null : (
         <span id={control.reasonId} hidden>
           {control.reason}

@@ -158,6 +158,11 @@ export const Narrow = () => (
   </div>
 );
 
+/** Wider columns, for cards with content of their own beside their facts. */
+export const Wide = () => (
+  <CardGrid label="Connections" items={THREE} getKey={getKey} renderCard={renderCard} size="wide" />
+);
+
 const MANY: readonly Connection[] = Array.from({ length: 500 }, (_, index) => connection(index));
 const MANY_GROUPS = groupsOf(MANY, (item) => item.environment, count);
 
@@ -168,5 +173,12 @@ const MANY_GROUPS = groupsOf(MANY, (item) => item.environment, count);
 export const FiveHundredCards = () => (
   <div className={styles.scroll}>
     <CardGrid label="Connections" groups={MANY_GROUPS} getKey={getKey} renderCard={renderCard} />
+  </div>
+);
+
+/** Five hundred cards of which only those near what is seen are drawn: each other keeps a box as high as it was. */
+export const NearOnly = () => (
+  <div className={styles.scroll} data-ov-scroll-region="">
+    <CardGrid label="Connections" items={MANY} getKey={getKey} renderCard={renderCard} nearOnly />
   </div>
 );

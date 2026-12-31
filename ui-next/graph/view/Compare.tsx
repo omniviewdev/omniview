@@ -16,7 +16,7 @@ import {
   type BadgeProps,
   type InspectorPanelRow,
 } from '@omniviewdev/kit';
-import { versionsCompare } from '@omniviewdev/runtime/api';
+import { calledOf, versionsCompare } from '@omniviewdev/runtime/api';
 import { nameOf } from '../core/inspector';
 import type { GraphModel, GraphSnapshot } from '../core/model';
 import {
@@ -383,8 +383,10 @@ export function ComparePane({ model, state, timeZone }: Omit<Props, 'say'>) {
   if (inspector.kind === 'node') {
     const { node } = inspector;
     const { address } = node.resource.reference;
+    const called = calledOf(node);
     const rows: InspectorPanelRow[] = [
       { label: INSPECTOR.kind, value: state.kindName(address.type) },
+      ...(called.id === undefined ? [] : [{ label: INSPECTOR.id, value: called.id }]),
       ...address.scope.map((entry) => ({
         label: dimensionLabel(entry.dimension),
         value: entry.value,
@@ -396,7 +398,7 @@ export function ComparePane({ model, state, timeZone }: Omit<Props, 'say'>) {
     const shown = markOf(state, node.id);
     return (
       <InspectorPanel
-        title={address.id}
+        title={called.name}
         visual={inspector.visual}
         meta={state.kindName(address.type)}
         status={
@@ -432,6 +434,11 @@ export function ComparePane({ model, state, timeZone }: Omit<Props, 'say'>) {
         }}
       />
     );
+  }
+
+  // A comparison draws nothing that is missing.
+  if (inspector.kind === 'missing') {
+    return null;
   }
 
   const { edge, source, target } = inspector;

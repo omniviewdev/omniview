@@ -1,14 +1,16 @@
 import { append, curve, elbow, obstructionChanged, type Probes } from './detours';
-import type { GraphPoint, GraphScenePath, GraphSceneGroup } from './engine';
+import type { GraphPathSplit, GraphPoint, GraphScenePath, GraphSceneGroup } from './engine';
 import type { FlowMetadata } from './flow';
 import { gapCuts, type Cuts } from './flowFrames';
 import { lineRadius, type Route } from './geometry';
 import type { FlowOptions, PlacedNode } from './layout';
 import { compare } from './model';
 import { pathArrow, pathPoint } from './path';
+import { inkOf } from './lineTone';
 import { ports } from './ports';
 import { rails, type Rails } from './rails';
 import { routeIndex, type RouteIndex } from './routeIndex';
+import { splitLines } from './sharedInk';
 import { separateTracks, type Wire } from './tracks';
 import type { CanvasEdge } from './types';
 
@@ -203,6 +205,17 @@ function routeLines(
   return { paths, gaps: assignment.gaps, assignment, byId, down, loops, probes };
 }
 
+const samePoints = (a: readonly GraphPoint[], b: readonly GraphPoint[]): boolean =>
+  a.length === b.length && a.every(({ x, y }, i) => x === b[i]!.x && y === b[i]!.y);
+
+const sameSplit = (a: GraphPathSplit | undefined, b: GraphPathSplit | undefined): boolean =>
+  a === b ||
+  (a !== undefined &&
+    b !== undefined &&
+    a.head === b.head &&
+    samePoints(a.own, b.own) &&
+    samePoints(a.shared, b.shared));
+
 /** Set the lines apart and draw them. One that ends where it was keeps its drawn route. */
 function drawLines(
   { edges, byId, groups = [] }: RoutingInput,
@@ -211,14 +224,27 @@ function drawLines(
   previous: RoutingResult | undefined,
 ): RoutingResult {
   const wires: Wire[] = [];
-  for (const { id, from, to } of edges) {
+  let inked = false;
+  for (const edge of edges) {
+    const { id, from, to } = edge;
     const { kind, points, trunk } = lines.paths.get(id)!;
     if (kind === 'elbow') {
-      wires.push({ from: byId.get(from)!, to: byId.get(to)!, trunk, points });
+      const ink = edge.tone === undefined ? undefined : inkOf(edge);
+      inked ||= ink !== undefined;
+      wires.push({ from: byId.get(from)!, to: byId.get(to)!, trunk, ink, points });
     }
   }
 
   const short = separateTracks(wires, obstacles, groups);
+  let splits: ReturnType<typeof splitLines> | undefined;
+  if (inked) {
+    let at = 0;
+    splits = splitLines(
+      edges,
+      edges.map(({ id }) => (lines.paths.get(id)!.kind === 'elbow' ? wires[at++] : undefined)),
+    );
+  }
+
   const routes = new Map<string, Route>();
   let next = 0;
   for (const { id } of edges) {
@@ -237,9 +263,15 @@ function drawLines(
         path = { ...path, points: line };
       }
 
+      const split = splits?.get(id);
+      if (split !== undefined) {
+        path = { ...path, split };
+      }
+
       const drawn = old?.path.points;
       if (
         drawn?.length !== path.points.length ||
+        !sameSplit(old?.path.split, split) ||
         drawn.some(({ x, y }, i) => x !== path.points[i]!.x || y !== path.points[i]!.y)
       ) {
         old = undefined;

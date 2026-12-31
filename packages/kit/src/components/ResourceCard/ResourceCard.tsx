@@ -27,6 +27,10 @@ export type ResourceCardProps = {
   /** Up to three facts in columns, under the identity. */
   readonly metrics?: readonly ResourceCardMetric[] | undefined;
   readonly tone?: ResourceCardTone | undefined;
+  /**
+   * What the card holds of its own, under a rule after the facts and above the commands: a row of parts (zones with what runs in each). A card in a row of a `CardGrid` is still as tall as its neighbours. Nothing that nests a control in the title.
+   */
+  readonly children?: ReactNode;
   /** The commands of the card, in a footer under a rule: a `Button` and an `IconButton`. Each is its own Tab stop and a sibling of the title link. */
   readonly actions?: ReactNode;
   /**
@@ -63,6 +67,7 @@ export function ResourceCard({
   metrics,
   tone,
   actions,
+  children,
   menu,
   ...rest
 }: ResourceCardProps) {
@@ -130,6 +135,11 @@ export function ResourceCard({
             ))}
           </dl>
         )}
+        {drawn(children) ? (
+          <div className={styles.content} data-ov-part="content">
+            {children}
+          </div>
+        ) : null}
         {drawn(actions) ? (
           <div className={styles.actions} data-ov-part="actions">
             {actions}

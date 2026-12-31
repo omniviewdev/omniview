@@ -10,6 +10,7 @@ import type {
   LogFeedSourceState,
   MenuItem,
   MenuSource,
+  PageHeaderCommands,
   NoticeTone,
   PageHeaderCommand,
   PageHeaderState,
@@ -34,7 +35,9 @@ import type {
 import type {
   ListFilterDefinition,
   ListFilterSource,
+  ListCardPropsV1,
   ListPageDefinition,
+  ListRowGroupV1,
   ListSource,
   MenuOutlet,
 } from './definition.js';
@@ -75,7 +78,9 @@ export type {
   ListFilterField,
   ListFilterLabel,
   ListFilterSource,
+  ListCardPropsV1,
   ListPageDefinition,
+  ListRowGroupV1,
   ListSource,
   ListSourceState,
   MenuOutlet,
@@ -386,6 +391,9 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 // The events of an Overview (VIS-07) are minor, on the terms of the charts: the typed content of a tab gains ONE NEW optional member, `events` (`DetailEvent`), which its charts draw. (1) Nothing that exists is removed, renamed or given another meaning. (2) Every bundle written before it is admitted
 // and drawn as before. (3) Rule (3) turns round, as for `extraTabs`: a host that predates it never reads it and draws the charts without the events.
 //
+// The graph of a tab is minor, on the terms of the charts: `DetailTabContent` gains ONE NEW kind, `graph`, which says how far to follow the relationships of the page's own object and leaves the reading, the drawing and what is said of both to the host. (1) Nothing that exists is removed, renamed or given another
+// meaning. (2) Every bundle written before it is admitted and drawn as before. (3) Admission does not read a view, which a hook answers at run time, so a host that predates the kind is not refused by it: it draws the tab with nothing in it. A plugin that offers one asks for a host that has it (`min_ide_version`).
+//
 // The meters of an Overview are minor, on the terms of the figures: `DetailSection` gains ONE NEW kind, `meters` (`DetailMetersSection`, the kit's `MeterStrip`). (1) Nothing that exists is removed, renamed or given another meaning. (2) Every
 // bundle written before it is admitted and drawn as before. (3) Rule (3) turns round, as for `stats`: the kind is in no artifact, so a host that predates it leaves such a section out (`hasContent`), never a wrong figure; a plugin that states it
 // in place of another raises the least host version it installs on. The host that ships it draws the section in the kit's section card, in either column, and leaves out one with no items.
@@ -417,6 +425,13 @@ export type { MenuActionItemV1 } from '@omniviewdev/runtime/ui/extensions/v2';
 //
 // The parameters that name a page are minor, on the terms of the object of a custom page: `CustomPageV1` gains ONE NEW optional member, `pageParams`. (1) Nothing that exists is removed, renamed or given another meaning. (2) Every bundle written before it is admitted and drawn as before (`admit.test.ts` keeps one).
 // (3) Rule (3) cannot be kept by the letter, as for `definition`: admission never refused a member it does not know, so a host that predates it goes to the tab that shows the target for every press, as it did. The host that ships it refuses a malformed one by name.
+//
+// The panel of a list is minor, on the terms of the panel handle: `ListPageViewV1` (so `ListFilterPageViewV1` too) gains FIVE NEW optional members, `panel` (as `DetailView.panel`), `commands` (as `DetailView.commands`, over the definition's member by member),
+// `current`, `onOpenRow` and `unsaved` (as `DetailPageViewV1.unsaved`). (1) Nothing that exists is removed, renamed or given another meaning. (2) Every bundle written before them is admitted and drawn as before. (3) A host that predates them never reads them: it draws the list
+// with no panel and no current row, with the definition's commands, and marks no tab.
+//
+// The lead, groups and cards of a list are minor, on the terms of the panel handle: `ListPageViewV1` gains ONE NEW optional member, `lead`, and `ListPageDefinition` TWO, `groups` and `cards`. (1) Nothing that exists is removed, renamed or given another meaning. (2) Every bundle
+// written before them is admitted and drawn as before. (3) A host that predates them never reads them: it draws a flat table with no lead.
 //
 // Everything a plugin may use at run time is on the host's shared module list: React, the kit and, with the curated runtime entry, the
 // data hooks. A contribution is plain data and functions; it never reaches into the shell's DOM and never imports the host.
@@ -595,6 +610,11 @@ export type ListPageViewV1<TRow> = {
    * item that needs it only once what it put here is mounted.
    */
   readonly layer?: ReactNode;
+  /**
+   * What the page draws between the page header and the figures and toolbar: lines of the creates that run, a notice. It takes no room while it is `null` or `undefined`, is in an error boundary of its own, and the list keeps its scroll, selection and focus
+   * when it comes, changes or goes. An older host ignores this member.
+   */
+  readonly lead?: ReactNode;
   /** The figures of the list (pages-summary): what its rows add up to, drawn between the page header and the toolbar. An older host ignores this member. */
   readonly summary?: ListSummaryV1 | undefined;
   /**
@@ -602,6 +622,32 @@ export type ListPageViewV1<TRow> = {
    * them alone when the page has no item of its own. The page's scope key is its own page's. Absent: the header's menu is the page's own.
    */
   readonly headerMenuOutlet?: MenuOutlet | undefined;
+  /**
+   * What stands beside the list, at its end: the form or the quick view of one thing of the page (the kit's `InspectorPanel`), as `DetailView.panel` stands beside a page. Beside the list where the pane is wide (960 px), over its end where it is not.
+   * The panel fills the height of the page and scrolls by itself. The page names it, holds it in a boundary of its own, gives it the focus when it opens (a field with `autoFocus` keeps it), and gives the focus back to where it was once a panel that held it
+   * is gone. `onClose` is what its own Close does: the page calls it for an Escape pressed inside the panel that nothing in it took. The list keeps its scroll, selection and search when the panel opens, changes or closes. An older host ignores this member.
+   */
+  readonly panel?:
+    | {
+        readonly label: string;
+        readonly content: ReactNode;
+        readonly onClose?: (() => void) | undefined;
+      }
+    | undefined;
+  /**
+   * The page's commands as its hook has them now (a command that is busy, or disabled for what the page has read), as `DetailView.commands`. Where given they take the place of `definition.commands`, member by member: a member named here wins, also when it is
+   * `undefined`, and one left out is the definition's. An older host ignores this member and draws the definition's.
+   */
+  readonly commands?: Omit<PageHeaderCommands, 'utility'> | undefined;
+  /** The key (`definition.getRowKey`) of the row the panel is of: drawn as the table's current row, and said so to assistive technology. An older host ignores this member. */
+  readonly current?: string | undefined;
+  /**
+   * Called for a press on a row, and for Enter on the focused row: the rows then take the focus, with the kit table's keys (`DataTableProps.rowKeys`). A press on a control or a link of the row, or one that selects its text, is not one. An older host ignores
+   * this member, so what it opens is also reached by a control or a row menu item.
+   */
+  readonly onOpenRow?: ((row: TRow) => void) | undefined;
+  /** As `DetailPageViewV1.unsaved`: true while this visit owns a dirty in-memory draft, so that the window asks before it lets go of the page. Report false when the draft is discarded or clean. An older host ignores this member. */
+  readonly unsaved?: boolean | undefined;
   /** Optional selection commands. An older host ignores this member. */
   readonly selectionActions?: ReadonlyArray<ListSelectionActionV1<TRow>> | undefined;
   /**

@@ -1,3 +1,4 @@
+import { lineTone } from './lineTone';
 import type { BoundaryRun } from './boundaryRuns';
 import { restrictedMember, type FrameLabels } from './frameLabels';
 import type { GraphLayout } from './layout';
@@ -288,6 +289,11 @@ export function buildRows(
             edge.directed !== false,
             weak,
           );
+          const tone = lineTone(edge);
+          if (tone !== undefined) {
+            text += `, ${tone.meaning}`;
+          }
+
           if (isFlow) {
             if (!weak && flow !== undefined) {
               text += ', strong';
@@ -352,11 +358,12 @@ export function buildRows(
         ? (failureText ?? own)
         : `${own} · ${failureText}`;
     const reduction = rollup === undefined ? placed.reduction : statusRollupDescription(rollup);
-    const facts = isFlow ? nodeDetails(node) : NO_DETAILS;
+    const said = isFlow ? nodeDetails(node) : NO_DETAILS;
+    const facts = node.identifier === undefined ? said : [node.identifier, ...said];
     const words =
       label === undefined || label === ''
         ? (state ?? WORDS.state[node.state])
-        : state === undefined || state === label
+        : state === undefined || state === label || state === fact?.label
           ? label
           : `${state} · ${label}`;
     const reason = unsaidReason(

@@ -18,7 +18,7 @@ require (
 	github.com/hashicorp/go-plugin v1.8.0
 	github.com/hashicorp/yamux v0.1.2
 	github.com/modelcontextprotocol/go-sdk v1.8.0
-	github.com/omniviewdev/plugin-sdk v0.88.0
+	github.com/omniviewdev/plugin-sdk v0.89.0
 	github.com/omniviewdev/registry v0.7.1-0.20261229075149-168ff3efeb4a
 	github.com/rivo/uniseg v0.4.7
 	github.com/spf13/cobra v1.10.2

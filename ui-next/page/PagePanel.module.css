@@ -1,0 +1,64 @@
+/* The panel beside a page, detail and list alike: host composition, layer ov.shell, above the kit's parts. */
+@layer ov.shell {
+  /* The page and, while there is one, the panel at its end: beside each other where the pane is wide, the panel over the page's end where it is not. */
+  .beside {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    min-block-size: 0;
+    min-inline-size: 0;
+    container: page-panel / inline-size;
+  }
+
+  .body {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-block-size: 0;
+    min-inline-size: 0;
+  }
+
+  /* Under a panel that lies over it the page is out of reach, and is seen to be. */
+  .body[inert] {
+    opacity: 0.5;
+  }
+
+  .panel {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    flex: none;
+    box-sizing: border-box;
+    inline-size: min(100%, 440px);
+    min-block-size: 0;
+    border-inline-start: 1px solid var(--ov-border-subtle);
+    background: var(--ov-surface-content-cover);
+  }
+
+  /* It takes the focus from the page and is no control, so it paints no ring. */
+  .panel:focus {
+    outline: 0;
+  }
+
+  /* A press on the page under a panel that lies over it is heard here. */
+  .scrim {
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+  }
+
+  @container page-panel (width > 960px) {
+    [data-page-panelled] > .body {
+      padding-inline-end: var(--ov-spacing-12);
+    }
+  }
+
+  @container page-panel (max-width: 960px) {
+    .panel {
+      position: absolute;
+      z-index: 2;
+      inset-block: 0;
+      inset-inline-end: 0;
+      box-shadow: var(--ov-shadow-popup);
+    }
+  }
+}

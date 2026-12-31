@@ -37,7 +37,8 @@ import { LABELLED_NODE_LIMIT, overlaps } from './geometry';
 import styles from './GraphCanvas.module.css';
 import { GraphToolbar } from './GraphControls';
 import { GraphHover } from './GraphHover';
-import { GraphKey } from './GraphKey';
+import { lineEntries, lineTone } from './lineTone';
+import { GraphKey, LineKey } from './GraphKey';
 import { GraphList } from './GraphList';
 import { GraphSceneView } from './GraphSceneView';
 import { buildHitIndex, type GraphTarget } from './hit';
@@ -79,6 +80,7 @@ import {
   fitContent,
   flowPreview,
   panBy,
+  readableStart,
   revealBox,
   sameViewport,
   toScreen,
@@ -1057,6 +1059,20 @@ function ReadyBody({ canvas, label, root, patience }: BodyProps & { readonly pat
   // A flow gets one fit for a new drawing, never for a new bound, a fold or a live delta. It includes the strip of lane headers. The box can still be settling when the drawing is first fitted (a toolbar above it wraps as the choice that drew the flow
   // appears), so a view the person has not moved is fitted again when the canvas changes size, and one that they moved is never touched. The canvas's own tools and footer take height from the viewport as they come and go: that is no new box.
   const content = stays ? drawing?.scene.content : drawing?.scene.bounds;
+  const reads = !stays && canvas.firstFit === 'readable';
+  const firstView = (bounds: GraphRect, room: GraphSize): GraphViewport => {
+    if (!reads) {
+      return fitContent(bounds, room, readable);
+    }
+
+    const centre = placed === undefined ? undefined : placedAncestor(model.centre?.id, placed);
+    return readableStart(
+      bounds,
+      room,
+      centre === undefined ? undefined : placed?.byId.get(centre)?.box,
+    );
+  };
+
   const [held, setHeld] = useState<{
     readonly key: number;
     readonly steps: number;
@@ -1075,7 +1091,7 @@ function ReadyBody({ canvas, label, root, patience }: BodyProps & { readonly pat
     (stays || (view === 'graph' && placed !== undefined && placed.nodes.length > 0)) &&
     (held?.key !== fitKey || resized || (stays && !held.moved && !Object.is(held.steps, steps)));
   const viewport =
-    viewportProp ?? (refit ? fitContent(content, size, readable) : (held?.viewport ?? IDENTITY));
+    viewportProp ?? (refit ? firstView(content, size) : (held?.viewport ?? IDENTITY));
   if (
     viewportProp === undefined
       ? refit
@@ -1633,6 +1649,12 @@ function ReadyBody({ canvas, label, root, patience }: BodyProps & { readonly pat
     }
   }, [view, rows, shaped, overloaded, focusId, focusState, focusEdge]);
 
+  const drawnLines = scene?.edges;
+  const tones = useMemo(() => lineEntries(drawnLines ?? []), [drawnLines]);
+  const keyEntries = useMemo(
+    () => (legend === undefined ? [] : [...legend.entries, ...tones]),
+    [legend, tones],
+  );
   // A flow's actual camera can be far from the fit of its current bounds.
   const keyCovered = useMemo(
     () =>
@@ -1640,10 +1662,10 @@ function ReadyBody({ canvas, label, root, patience }: BodyProps & { readonly pat
         ? keyCovers(
             placed.nodes,
             stays ? fitContent(content, size, readable) : viewport,
-            keyRect(legend.entries, size),
+            keyRect(keyEntries, size),
           )
         : false,
-    [legend, measured, placed, stays, content, size, readable, viewport],
+    [legend, keyEntries, measured, placed, stays, content, size, readable, viewport],
   );
   const keyOpen = keyChoice ?? (legend?.defaultOpen === true && !keyCovered);
 
@@ -1911,6 +1933,8 @@ function ReadyBody({ canvas, label, root, patience }: BodyProps & { readonly pat
               member.directed !== false,
               member.strength === 'weak',
             );
+      const tone = lineTone(member ?? connection.edge);
+      const meaning = tone === undefined ? '' : `, ${tone.meaning}`;
       const role = (
         member === undefined
           ? paint?.edges.get(connection.edge.id)
@@ -1924,7 +1948,7 @@ function ReadyBody({ canvas, label, root, patience }: BodyProps & { readonly pat
           ? ' Press Enter to choose.'
           : ' Press Enter to select.';
       setAnnouncement(
-        `${name}${verdict}${selected}. ${countText(count)} merged ${edgePlural}.${action}`,
+        `${name}${meaning}${verdict}${selected}. ${countText(count)} merged ${edgePlural}.${action}`,
       );
     }
   };
@@ -2022,7 +2046,7 @@ function ReadyBody({ canvas, label, root, patience }: BodyProps & { readonly pat
 
     const outer = root.current ?? element;
     const hostNow: GraphSize = { width: outer.clientWidth, height: outer.clientHeight };
-    const fitted = fitContent(content, now, readable);
+    const fitted = firstView(content, now);
     const apply = () => {
       sizes.now({ size: now, host: hostNow });
       setHeld({ ...held, host: hostNow, viewport: fitted });
@@ -2395,7 +2419,8 @@ function ReadyBody({ canvas, label, root, patience }: BodyProps & { readonly pat
     const bounds = stays ? applyLayout('rearrange') : content;
     if (bounds !== undefined) {
       cancelPointers(box.current);
-      glide(fitContent(bounds, size, false), false);
+      // The whole is the person's choice where the drawing opened to be read: a new size of the box does not take it back.
+      glide(fitContent(bounds, size, false), reads);
     }
   };
 
@@ -3014,6 +3039,9 @@ function ReadyBody({ canvas, label, root, patience }: BodyProps & { readonly pat
           {canvas.overlay}
         </div>
       ) : null}
+      {view === 'graph' && (legend === undefined || !keyOpen) && tones.length > 0 ? (
+        <LineKey label={WORDS.lines} entries={tones} />
+      ) : null}
       {toolsWait ? (
         <div className={styles.toolRow} />
       ) : view === 'graph' || canChangeView || openElsewhere !== undefined ? (
@@ -3287,7 +3315,7 @@ function ReadyBody({ canvas, label, root, patience }: BodyProps & { readonly pat
       {tools}
       {legend === undefined ? null : (
         <div className={styles.key}>
-          {keyOpen ? <GraphKey title={legend.title} entries={legend.entries} time={time} /> : null}
+          {keyOpen ? <GraphKey title={legend.title} entries={keyEntries} time={time} /> : null}
           <Button
             size="compact"
             aria-expanded={keyOpen}

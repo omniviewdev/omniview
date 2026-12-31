@@ -215,6 +215,8 @@ export type DataTableHeading = {
    * elsewhere in the table confirms and does nothing else. A heading that is not in the window draws no field: bring it into view first (`DataTableHandle.reveal`).
    */
   readonly field?: DataTableHeadingField | undefined;
+  /** The heading has no row menu: no button, and no contextual menu of the table's. Absent: it has both, where the table has a `rowMenu`. */
+  readonly menu?: false | undefined;
 };
 
 /**
@@ -249,6 +251,11 @@ export type DataTableNest<TRow> = {
    * Keep one function while nothing it says changes: a new one draws the headings in view again.
    */
   readonly heading?: ((row: TRow) => DataTableHeading | undefined) | undefined;
+  /**
+   * How a sort orders the roots, for rows gathered under headings: the roots with rows under them are ordered by the first of those rows in the sort's order (open or closed), and stand before the roots that have none, which are
+   * sorted among themselves. Without a sort the roots keep the order given, so give the headings first.
+   */
+  readonly groupsFirst?: true | undefined;
 };
 
 /** Moves the table from outside. */
@@ -300,7 +307,12 @@ export type DataTableProps<TRow> = {
   readonly sort?: DataTableSort | undefined;
   readonly onSortChange?: ((sort: DataTableSort) => void) | undefined;
   readonly selection?: DataTableSelection<TRow> | undefined;
-  /** A plain click on a row. Controls inside the row keep their own clicks. Rows are not Tab stops: expose the same action in a control. */
+  /**
+   * The rows of a flat table take the focus, for rows that open something elsewhere: the table is then a `grid`, one of its rows is a Tab stop, Up, Down, Home and End move between rows, Enter and Space do what a click does, Tab goes
+   * through the controls of the row, and Left goes back to the row. Ignored with `nest`, whose rows have these keys already.
+   */
+  readonly rowKeys?: true | undefined;
+  /** A plain click on a row. Controls inside the row keep their own clicks. Rows are not Tab stops without `rowKeys` or `nest`: expose the same action in a control, or, where opening is all a row does, give the table `rowKeys`, and Enter on a focused row is heard here. */
   readonly onRowActivate?: ((row: TRow, event: MouseEvent<HTMLElement>) => void) | undefined;
   /**
    * Reports the row and its existing key when a control takes focus or a mouse press lands in the row.

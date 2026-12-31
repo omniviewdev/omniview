@@ -1,0 +1,171 @@
+@layer ov.components {
+  /* As wide as its container, at the aspect of the part of the globe it shows. It takes the width it is offered (it has none of its own). The list for assistive technology is placed against this box. */
+  .root {
+    position: relative;
+    inline-size: 100%;
+    min-width: 0;
+  }
+
+  .picture {
+    position: relative;
+    aspect-ratio: 360 / 138;
+  }
+
+  /* The land scales with the map; the pins and words over it are placed in px, so that they keep their size. A pin at the edge overhangs it. */
+  .layer {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    overflow: visible;
+  }
+
+  /* Over a pin, as large as it: what the pointer rests on and the keyboard reaches. */
+  .spot {
+    --_x: 0;
+    --_y: 0;
+    --_size: 0;
+
+    position: absolute;
+    left: var(--_x);
+    top: var(--_y);
+    inline-size: var(--_size);
+    block-size: var(--_size);
+    translate: -50% -50%;
+    border-radius: 50%;
+  }
+
+  .spot:focus-visible {
+    outline: 2px solid var(--ov-focus-ring);
+    outline-offset: 2px;
+  }
+
+  /* Draws nothing: its width is ten of the labels' letters, watched for a change of the text size. */
+  .probe {
+    position: absolute;
+    inline-size: 10em;
+    block-size: 0;
+    visibility: hidden;
+    pointer-events: none;
+    font-size: var(--ov-fs-12);
+  }
+
+  /* The mock's dots: 3.6 of 1000 units wide, muted and quiet. */
+  .land {
+    fill: none;
+    stroke: var(--ov-fg-muted);
+    stroke-linecap: round;
+    stroke-opacity: 0.42;
+    stroke-width: 1.3;
+  }
+
+  /* A ring of the surface's colour parts two pins that meet. */
+  .pin {
+    --_tone: var(--ov-data-blue);
+
+    fill: var(--_tone);
+    stroke: var(--ov-bg-island);
+    stroke-width: 1.2;
+  }
+
+  .pin[data-ov-tone='success'] {
+    --_tone: var(--ov-success-fg);
+  }
+
+  .pin[data-ov-tone='warning'] {
+    --_tone: var(--ov-warning-fg);
+  }
+
+  .pin[data-ov-tone='error'] {
+    --_tone: var(--ov-error-fg);
+  }
+
+  .pin[data-ov-tone='info'] {
+    --_tone: var(--ov-link);
+  }
+
+  .pin[data-ov-tone='muted'] {
+    --_tone: var(--ov-fg-secondary);
+  }
+
+  .pin[data-ov-tone='neutral'] {
+    --_tone: var(--ov-fg-muted);
+  }
+
+  .pin[data-ov-tone='blue'] {
+    --_tone: var(--ov-data-blue);
+  }
+
+  .pin[data-ov-tone='green'] {
+    --_tone: var(--ov-data-green);
+  }
+
+  .pin[data-ov-tone='amber'] {
+    --_tone: var(--ov-data-amber);
+  }
+
+  .pin[data-ov-tone='red'] {
+    --_tone: var(--ov-data-red);
+  }
+
+  .pin[data-ov-tone='purple'] {
+    --_tone: var(--ov-data-purple);
+  }
+
+  .pin[data-ov-tone='cyan'] {
+    --_tone: var(--ov-data-cyan);
+  }
+
+  .pin[data-ov-tone='gray'] {
+    --_tone: var(--ov-data-gray);
+  }
+
+  /* A halo of the surface's colour lifts the words off the dots under them. */
+  .label {
+    fill: var(--ov-fg);
+    stroke: var(--ov-bg-island);
+    stroke-linejoin: round;
+    stroke-width: 4;
+    paint-order: stroke;
+    pointer-events: none;
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-12);
+    font-synthesis: none;
+    font-variant-numeric: tabular-nums;
+    font-weight: 400;
+    letter-spacing: normal;
+  }
+
+  .value {
+    fill: var(--ov-fg-muted);
+  }
+
+  /* The system colours of this mode, private so that the token guard on colour properties still holds everywhere else. Every pin is one colour: its words tell it apart. */
+  @media (forced-colors: active) {
+    .land {
+      --_system: GrayText;
+
+      stroke: var(--_system);
+      stroke-opacity: 1;
+    }
+
+    .pin {
+      --_system: CanvasText;
+      --_ground: Canvas;
+
+      fill: var(--_system);
+      stroke: var(--_ground);
+    }
+
+    .label,
+    .value {
+      --_system: CanvasText;
+
+      --_ground: Canvas;
+
+      fill: var(--_system);
+      stroke: var(--_ground);
+    }
+  }
+}

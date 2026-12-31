@@ -845,7 +845,7 @@ describe('what a scene keeps of a resource that is gone', () => {
 
 describe('the facts a flow asks the host for', () => {
   const base = ['status', 'statusRole'];
-  const host = ['restarts', 'readyReplicas', 'desiredReplicas', 'createdAt'];
+  const host = ['displayName', 'restarts', 'readyReplicas', 'desiredReplicas', 'createdAt'];
 
   it('adds the host facts after status, and the time of the status last, only for a flow', () => {
     expect(graphHintAttributes(undefined, true, undefined, undefined, true)).toEqual([
@@ -891,6 +891,7 @@ describe('the facts a flow asks the host for', () => {
         'createdAt',
         'role',
         'restarts',
+        'displayName',
         'readyReplicas',
         'desiredReplicas',
         'statusSince',
@@ -915,11 +916,11 @@ describe('the facts a flow asks the host for', () => {
     ];
 
     expect(asking(14)).toEqual(own(14));
-    expect(asking(13)).toEqual([...own(13), 'restarts']);
-    expect(asking(12)).toEqual([...own(12), 'restarts', 'readyReplicas']);
-    expect(asking(11)).toEqual([...own(11), 'restarts', 'readyReplicas', 'desiredReplicas']);
-    expect(asking(10)).toEqual([...own(10), ...host]);
-    expect(asking(9)).toEqual([...own(9), ...host, 'statusSince']);
+    expect(asking(13)).toEqual([...own(13), 'displayName']);
+    expect(asking(12)).toEqual([...own(12), 'displayName', 'restarts']);
+    expect(asking(11)).toEqual([...own(11), ...host.slice(0, 3)]);
+    expect(asking(9)).toEqual([...own(9), ...host]);
+    expect(asking(8)).toEqual([...own(8), ...host, 'statusSince']);
     for (let declared = 0; declared < 20; declared += 1) {
       expect(asking(declared).length).toBeLessThanOrEqual(16);
     }

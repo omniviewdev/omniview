@@ -100,15 +100,16 @@ async function open(answer: GraphNeighbourhood, options: Options = {}) {
   hub.use = binding.use as (use: unknown) => unknown;
   const double = createPortDouble(options);
   const host = hostOf();
+  const refreshes = createRefreshes();
   await act(async () => {
     render(
       <LinkProvider handler={host.links}>
-        <RelationshipsSection port={double.port} request={REQUEST} refreshes={createRefreshes()} />
+        <RelationshipsSection port={double.port} request={REQUEST} refreshes={refreshes} />
       </LinkProvider>,
     );
   });
 
-  return { ...double, ...host, binding, user: userEvent.setup() };
+  return { refreshes, ...double, ...host, binding, user: userEvent.setup() };
 }
 
 describe('how a row matched', () => {
@@ -378,7 +379,7 @@ describe('what the index of keys says', () => {
     await double.user.click(screen.getByRole('button', { name: 'Refresh links' }));
 
     expect(double.relisted).toEqual([{ plugin: 'cloud', connection: 'c1' }]);
-    expect(screen.queryByText('Refresh available at')).toBeNull();
+    expect(screen.queryByText('Lists again at')).toBeNull();
     expect(screen.queryByRole('img', { name: 'Refresh failed' })).toBeNull();
   });
 
@@ -401,8 +402,90 @@ describe('what the index of keys says', () => {
 });
 
 describe('the ask to list a connection again', () => {
-  const REFUSED = (_plugin?: string, _connection?: string): RelistAnswer => ({
-    outcome: 'refused',
+  /** The page's connection lists by asking five kinds: the page's own, the one drawn, one that the read depends on, and two that nothing here reaches. A sixth has updates of its own. */
+  const MINE = neighbourhood([alpha, gadget], [keyed(1)], {
+    indexing: [
+      ...['widgets', 'gadgets', 'records', 'buckets', 'queues'].map((type) =>
+        indexing({ plugin: 'acme', connection: 'north', type, polled: true }),
+      ),
+      indexing({ plugin: 'acme', connection: 'north', type: 'streams', state: 'listing' }),
+    ],
+    unobserved: [{ type: 'records', scope: '' }],
+    unobservedTotal: 1,
+  });
+
+  it('is not made by the page’s Refresh where nothing that the answer reaches is listed by asking', async () => {
+    const double = await open(
+      neighbourhood([alpha, gadget], [keyed(1)], {
+        indexing: [indexing({ plugin: 'acme', connection: 'north', type: 'queues', polled: true })],
+      }),
+    );
+    await act(async () => {
+      double.refreshes.press();
+      double.refreshes.ask();
+    });
+    expect(double.relisted).toEqual([]);
+  });
+
+  it('is made of the kinds that the answer reaches in the page’s own connection when the person presses Refresh, and not when the page reads again by itself', async () => {
+    const double = await open(MINE);
+    await act(async () => {
+      double.refreshes.ask();
+    });
+    expect(double.relisted).toEqual([]);
+
+    await act(async () => {
+      double.refreshes.press();
+      double.refreshes.ask();
+    });
+    expect(double.relisted).toEqual([
+      { plugin: 'acme', connection: 'north', types: ['widgets', 'gadgets', 'records'] },
+    ]);
+    expect(double.binding.refreshed()).toBe(2);
+  });
+
+  it('says it of the read that went with the Refresh, also when that read answers after the host did', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 1_700_000_000_000 });
+    const double = await open(MINE, { relist: () => SCHEDULED() });
+    const answer = double.binding.holdRefresh();
+    await act(async () => {
+      double.refreshes.ask();
+      double.refreshes.press();
+    });
+    await act(async () => {
+      double.binding.say(
+        neighbourhood([alpha, gadget, node('gadgets', 'h', 1)], [keyed(1), keyed(2)], {
+          indexing: MINE.coverage.indexing,
+        }),
+      );
+      answer();
+    });
+    expect(screen.getByRole('img', { name: 'Lists again at' })).toBeInTheDocument();
+  });
+
+  it('says when it lists again after the page’s Refresh as after its own button, and is no failure', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 1_700_000_000_000 });
+    const mine = [
+      indexing({
+        plugin: 'acme',
+        connection: 'north',
+        type: 'gadgets',
+        polled: true,
+        listedAt: '1700000000000000',
+      }),
+    ];
+    const double = await open(neighbourhood([alpha, gadget], [keyed(1)], { indexing: mine }), {
+      relist: () => SCHEDULED(),
+    });
+    await act(async () => {
+      double.refreshes.press();
+    });
+    expect(screen.getByRole('img', { name: 'Lists again at' })).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Refresh failed' })).toBeNull();
+  });
+
+  const SCHEDULED = (_plugin?: string, _connection?: string): RelistAnswer => ({
+    outcome: 'scheduled',
     retryAt: '1700000600000000',
   });
 
@@ -422,9 +505,9 @@ describe('the ask to list a connection again', () => {
     expect(double.relisted).toHaveLength(2);
   });
 
-  it('says a refusal as a wait, with the time it ends, and asks that connection no more before then', async () => {
+  it('says when the connection lists what was asked, and hands the host each later press, which it adds to that', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: 1_700_000_000_000 });
-    const double = await open(AS_OF, { relist: REFUSED });
+    const double = await open(AS_OF, { relist: SCHEDULED });
     const press = async (): Promise<void> => {
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Refresh links' }));
@@ -433,25 +516,21 @@ describe('the ask to list a connection again', () => {
 
     await press();
     expect(double.relisted).toHaveLength(1);
-    expect(screen.getByRole('img', { name: 'Refresh available at' })).toBeInTheDocument();
-    expect(screen.queryByRole('img', { name: 'Refresh refused' })).toBeNull();
-    expect(document.querySelector('[data-relist="refused"]')?.textContent).toMatch(
+    expect(screen.getByRole('img', { name: 'Lists again at' })).toBeInTheDocument();
+    expect(document.querySelector('[data-relist="scheduled"]')?.textContent).toMatch(
       /\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/u,
     );
 
     await press();
-    expect(double.relisted).toHaveLength(1);
-
-    vi.setSystemTime(1_700_000_601_000);
-    await press();
     expect(double.relisted).toHaveLength(2);
+    expect(screen.getByRole('img', { name: 'Lists again at' })).toBeInTheDocument();
   });
 
-  it('forgets a refusal when the next answer comes: what it was a wait for has happened', async () => {
+  it('forgets the time when the next answer comes', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: 1_700_000_000_000 });
-    const double = await open(AS_OF, { relist: REFUSED });
+    const double = await open(AS_OF, { relist: SCHEDULED });
     await double.user.click(screen.getByRole('button', { name: 'Refresh links' }));
-    expect(screen.getByRole('img', { name: 'Refresh available at' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Lists again at' })).toBeInTheDocument();
 
     await act(async () => {
       double.binding.say(
@@ -461,10 +540,10 @@ describe('the ask to list a connection again', () => {
       );
     });
 
-    expect(screen.queryByRole('img', { name: 'Refresh available at' })).toBeNull();
+    expect(screen.queryByRole('img', { name: 'Lists again at' })).toBeNull();
   });
 
-  it('says what a connection answered as it answers: a refusal is not held back for the slowest of the calls', async () => {
+  it('says what a connection answered as it answers: a time is not held back for the slowest of the calls', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: 1_700_000_000_000 });
     const slow = Promise.withResolvers<{ outcome: 'started' }>();
     const two = neighbourhood([alpha, gadget], [keyed(1)], {
@@ -475,18 +554,18 @@ describe('the ask to list a connection again', () => {
     });
     const double = await open(two, {
       relist: (plugin, connection): RelistAnswer | PromiseLike<RelistAnswer> =>
-        plugin === 'cloud' ? REFUSED(plugin, connection) : slow.promise,
+        plugin === 'cloud' ? SCHEDULED(plugin, connection) : slow.promise,
     });
 
     await double.user.click(screen.getByRole('button', { name: 'Refresh links' }));
 
-    expect(screen.getByRole('img', { name: 'Refresh available at' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Lists again at' })).toBeInTheDocument();
     await act(async () => {
       slow.resolve({ outcome: 'started' });
     });
   });
 
-  it('does not bring back a refusal that the next answer cleared, nor show one for a connection that is no longer there', async () => {
+  it('does not bring back a time that the next answer cleared, nor show one for a connection that is no longer there', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: 1_700_000_000_000 });
     const both = neighbourhood([alpha, gadget], [keyed(1)], {
       indexing: [
@@ -495,12 +574,12 @@ describe('the ask to list a connection again', () => {
       ],
     });
     const double = await open(both, {
-      relist: (plugin, connection) => (plugin === 'cloud' ? REFUSED(plugin, connection) : {}),
+      relist: (plugin, connection) => (plugin === 'cloud' ? SCHEDULED(plugin, connection) : {}),
     });
     await double.user.click(screen.getByRole('button', { name: 'Refresh links' }));
-    expect(screen.getByRole('img', { name: 'Refresh available at' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Lists again at' })).toBeInTheDocument();
 
-    // The next answer clears it, and the connection that was refused is not in it any more.
+    // The next answer clears it, and the connection that was asked is not in it any more.
     await act(async () => {
       double.binding.say(
         neighbourhood([alpha, gadget, node('gadgets', 'h', 1)], [keyed(1), keyed(2)], {
@@ -518,10 +597,10 @@ describe('the ask to list a connection again', () => {
     await double.user.click(screen.getByRole('button', { name: 'Refresh links' }));
 
     expect(double.relisted.filter(({ plugin }) => plugin === 'other')).toHaveLength(2);
-    expect(screen.queryByRole('img', { name: 'Refresh available at' })).toBeNull();
+    expect(screen.queryByRole('img', { name: 'Lists again at' })).toBeNull();
   });
 
-  it('keeps what each connection answered when another failed: one refusal is not lost with a failure', async () => {
+  it('keeps what each connection answered when another failed: a time is not lost with a failure', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: 1_700_000_000_000 });
     const two = neighbourhood([alpha, gadget], [keyed(1)], {
       indexing: [
@@ -531,13 +610,13 @@ describe('the ask to list a connection again', () => {
     });
     const double = await open(two, {
       relist: (plugin) =>
-        plugin === 'cloud' ? REFUSED('cloud', 'c1') : new Error('The call failed.'),
+        plugin === 'cloud' ? SCHEDULED('cloud', 'c1') : new Error('The call failed.'),
     });
 
     await double.user.click(screen.getByRole('button', { name: 'Refresh links' }));
 
     expect(double.relisted).toHaveLength(2);
-    expect(screen.getByRole('img', { name: 'Refresh available at' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Lists again at' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Refresh failed' })).toBeInTheDocument();
   });
 

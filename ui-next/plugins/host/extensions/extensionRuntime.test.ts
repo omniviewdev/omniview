@@ -96,6 +96,7 @@ const GRAPH = [
 const HELD = ['useDraft', 'useOpenPage', 'useUnsaved', 'useViewParams', 'useViewTitle'];
 /** Owner-page capabilities that never reach a contribution. */
 const WITHHELD = [
+  'actionRunResultOf',
   'RunLine',
   'callAction',
   'createObject',
@@ -105,6 +106,7 @@ const WITHHELD = [
   'pluginData',
   'runAction',
   'telemetry',
+  'useActionRun',
   'useConnectionFindings',
   'useFindings',
   'useRun',

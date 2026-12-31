@@ -81,6 +81,8 @@ type PopupProps = {
   readonly options: readonly PickerPopupOption[];
   readonly selection: Selection;
   readonly searchable: boolean;
+  /** The name of the search field, where the owner has a better one than "Search <name>". */
+  readonly searchName?: string | undefined;
   /** Controlled text and suggestions. Omit to keep the ValuePicker's local search. */
   readonly search?:
     | {
@@ -113,6 +115,7 @@ export function ValuePickerPopup({
   options,
   selection,
   searchable,
+  searchName,
   search,
   status,
   quietStatus,
@@ -505,7 +508,7 @@ export function ValuePickerPopup({
     }
 
     // Typing in a list of one choice moves to the option that starts with it, as a select does, and chooses nothing: Enter or Space chooses. Shift only makes a capital.
-    if (selection.kind === 'single') {
+    if (selection.kind === 'single' && !searchable) {
       const now = Date.now();
       if (isTyping(event, typed.current, now)) {
         event.preventDefault();
@@ -531,6 +534,7 @@ export function ValuePickerPopup({
       return;
     }
 
+    // In a list of one choice with a search a Space is always the field's: it would choose, and close the list, where the person meant to type.
     // Space always belongs to controlled text; the legacy input keeps its empty-field shortcuts.
     const typing = searchable && (controlled || query !== '');
     if (key === 'ArrowDown' || key === 'ArrowUp') {
@@ -552,7 +556,10 @@ export function ValuePickerPopup({
       if (count > 0) {
         setHighlight(keyAt(key === 'Home' ? 0 : count - 1) ?? null);
       }
-    } else if (key === 'Enter' || (key === ' ' && !typing)) {
+    } else if (
+      key === 'Enter' ||
+      (key === ' ' && !typing && !(selection.kind === 'single' && searchable))
+    ) {
       // Enter is never the form's: the popup is a part of the page's form, and the key chooses.
       event.preventDefault();
       if (!event.repeat && current >= 0) {
@@ -622,13 +629,14 @@ export function ValuePickerPopup({
         }
         checkable={selection.kind === 'multiple' && key !== USE_QUERY && key !== REMOVE}
         single={selection.kind === 'single'}
+        meta={selection.kind === 'single'}
         selected={key === ALL ? value.length === 0 : typeof key === 'string' && chosen.has(key)}
         active={index === current}
         clip={withinLane}
       />
     );
   });
-  const inputLabel = search?.label ?? `Search ${name}`;
+  const inputLabel = search?.label ?? searchName ?? `Search ${name}`;
   const committed =
     announcement?.value.length === value.length &&
     announcement.value.every((entry, index) => entry === value[index])

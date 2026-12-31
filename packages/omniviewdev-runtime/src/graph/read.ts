@@ -38,6 +38,8 @@ export type ReadNode<Resource extends ReadResource = ReadResource> = {
   readonly stub?: { readonly plugin: string; readonly type: string } | null;
   /** Only the facts the request named. A missing fact has no entry. */
   readonly attributes?: Readonly<Record<string, unknown>>;
+  /** The relationships that begin at the resource by a key that nothing the host knows holds. Set only in a current read that follows keys, and only where that is known. */
+  readonly unanswered?: readonly string[];
   /** The open findings on a live resource: how many, and the highest step of the severity scale. The hub adds it only to a current read by the person's own window, and says no identity or evidence. */
   readonly findings?: { readonly count: number; readonly severity: string } | null;
 };
@@ -73,7 +75,15 @@ export type ReadPopulation = { readonly type: string; readonly scope: string };
 export type ReadNeighbourhood<Resource extends ReadResource = ReadResource> = {
   readonly nodes: readonly ReadNode<Resource>[];
   readonly edges: readonly ReadEdge[];
-  readonly coverage: { readonly unobserved: readonly ReadPopulation[] };
+  readonly coverage: {
+    readonly unobserved: readonly ReadPopulation[];
+    /** The types of which the host knows every resource of a connection, for the connections of what has something `unanswered`. */
+    readonly listed?: ReadonlyArray<{
+      readonly plugin: string;
+      readonly connection: string;
+      readonly types: readonly string[];
+    }>;
+  };
   readonly truncation: { readonly truncated: boolean; readonly causes: readonly string[] };
   /** The instant the answer is complete up to, empty or absent when the history cannot say. */
   readonly settled?: string;

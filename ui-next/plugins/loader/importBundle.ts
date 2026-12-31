@@ -268,7 +268,7 @@ async function ownerRuntime(
 
     const { requested, request, requestSignal, reviewed } = asked;
     if (signal.aborted || requestSignal?.aborted === true) {
-      return { status: 'cancelled' };
+      return { status: 'cancelled', unchanged: true };
     }
 
     if (requested !== pluginID) {
@@ -280,7 +280,7 @@ async function ownerRuntime(
       return await runPageRequest(pluginID, request, bound.signal, {
         run: async (sent, sending) => {
           if (!mayGoWithout(pluginID, sent.route.connection)) {
-            return { status: 'error', code: 'FORBIDDEN', message: UNDECLARED };
+            return { status: 'error', code: 'FORBIDDEN', message: UNDECLARED, unchanged: true };
           }
 
           const options = { pluginID, request: sent, signal: sending };
@@ -334,6 +334,11 @@ async function ownerRuntime(
     return runtime.pluginData({ pluginID, key });
   };
 
+  // What the window holds of a run is the page's own plugin's, whichever it names.
+  const useActionRun: typeof Runtime.useActionRun = (options) => {
+    named(options.pluginID);
+    return runtime.useActionRun({ ...options, pluginID });
+  };
   const useUnsaved = unsavedHook(pluginID, signal, development);
   const useDraft = draftHook(pluginID, signal, development);
   return Object.freeze({
@@ -347,6 +352,7 @@ async function ownerRuntime(
     RunLine: boundTo(pluginID, RunLine),
     telemetry,
     pluginData,
+    useActionRun,
     useUnsaved,
     useDraft,
   });

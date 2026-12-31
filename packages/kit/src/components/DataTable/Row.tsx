@@ -49,6 +49,8 @@ type RowProps<TRow> = {
   readonly menuKey: string;
   /** The first row of a group (`groupStart` of the table): it draws a rule above itself. */
   readonly start: boolean;
+  /** The row takes the focus itself: in a nested table, and in a flat one with `rowKeys`. */
+  readonly focusable: true | undefined;
   /** The row's level in a nested table, from 1; undefined in a flat one, as the three below. */
   readonly level: number | undefined;
   readonly setSize: number | undefined;
@@ -118,6 +120,7 @@ function RowImpl<TRow>({
   rowKey,
   menuKey,
   start,
+  focusable,
   level,
   setSize,
   position: place,
@@ -247,7 +250,7 @@ function RowImpl<TRow>({
   );
   const group = start ? 'start' : undefined;
   const chosen = selectLabel === undefined ? current : (selected ?? current);
-  // A flat row says none of the rest (an undefined attribute is none); a nested one takes the focus itself and says where it stands.
+  // A plain row says none of the rest (an undefined attribute is none); a focusable one takes the focus itself, and a nested one says where it stands.
   return menu === undefined ? (
     <tr
       className={styles.row}
@@ -256,13 +259,13 @@ function RowImpl<TRow>({
       data-ov-selected={selected === true || current === true ? 'true' : undefined}
       aria-current={current === true ? 'true' : undefined}
       data-ov-group={group}
-      tabIndex={level === undefined ? undefined : -1}
-      data-ov-nest={level === undefined ? undefined : ''}
+      tabIndex={focusable === undefined ? undefined : -1}
+      data-ov-nest={focusable === undefined ? undefined : ''}
       aria-level={level}
       aria-setsize={setSize}
       aria-posinset={place}
       aria-expanded={expanded}
-      aria-selected={level === undefined ? undefined : chosen}
+      aria-selected={focusable === undefined ? undefined : chosen}
     >
       {cells}
     </tr>
@@ -274,13 +277,13 @@ function RowImpl<TRow>({
       data-ov-selected={selected === true || current === true ? 'true' : undefined}
       aria-current={current === true ? 'true' : undefined}
       data-ov-group={group}
-      tabIndex={level === undefined ? undefined : -1}
-      data-ov-nest={level === undefined ? undefined : ''}
+      tabIndex={focusable === undefined ? undefined : -1}
+      data-ov-nest={focusable === undefined ? undefined : ''}
       aria-level={level}
       aria-setsize={setSize}
       aria-posinset={place}
       aria-expanded={expanded}
-      aria-selected={level === undefined ? undefined : chosen}
+      aria-selected={focusable === undefined ? undefined : chosen}
       {...menuTrigger(menu, menuKey, 'context')}
       // The menu has one name, whichever way it is opened.
       data-ov-menu-label={menuLabel}

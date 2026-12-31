@@ -1868,6 +1868,116 @@ export const CardFacts = () => (
   </OnRequest>
 );
 
+const ROUTES: SampleGraph = {
+  nodes: [
+    { id: 'app', kind: 'application', label: 'checkout-api', step: 0, state: 'present' },
+    ...['blue', 'green', 'east', 'west', 'admin'].map((id): CanvasNode => ({
+      id,
+      kind: 'instance',
+      label: `checkout-${id}`,
+      step: 1,
+      state: 'present',
+      ...(id === 'green' ? { status: { role: 'error' as const, label: 'Not answering' } } : {}),
+    })),
+  ],
+  edges: (
+    [
+      ['blue', 'orange', 'By weight'],
+      ['green', 'orange', 'By weight'],
+      ['east', 'teal', 'Nearest'],
+      ['west', 'teal', 'Nearest'],
+      ['admin', undefined, undefined],
+    ] as const
+  ).map(([to, tone, meaning]): CanvasEdge => ({
+    id: `route-${to}`,
+    from: 'app',
+    to,
+    role: 'flow',
+    label: 'routes to',
+    state: 'present',
+    ...(to === 'green' ? { status: { role: 'error' } } : {}),
+    ...(tone === undefined ? {} : { tone, meaning }),
+  })),
+};
+
+function Routes({
+  graph,
+  centreId,
+  label,
+}: {
+  readonly graph: SampleGraph;
+  readonly centreId: string;
+  readonly label: string;
+}) {
+  const [selected, setSelected] = useState<string>();
+  return (
+    <GraphCanvas
+      state="ready"
+      layout="flow"
+      label={label}
+      nodes={graph.nodes}
+      edges={graph.edges}
+      kinds={SAMPLE_KINDS}
+      nouns={SAMPLE_NOUNS}
+      centreId={centreId}
+      selectedId={selected}
+      onSelect={setSelected}
+    />
+  );
+}
+
+const GATEWAY: SampleGraph = {
+  nodes: [
+    { id: 'gateway', kind: 'service', label: 'public-gateway', step: 0, state: 'present' },
+    { id: 'spare', kind: 'service', label: 'spare-gateway', step: 0, state: 'present' },
+    ...['api-blue', 'api-green', 'east', 'west', 'primary', 'standby', 'admin'].map(
+      (id): CanvasNode => ({ id, kind: 'application', label: id, step: 1, state: 'present' }),
+    ),
+  ],
+  edges: (
+    [
+      ['api-blue', 'gateway', 'orange', 'By weight'],
+      ['api-green', 'gateway', 'orange', 'By weight'],
+      ['east', 'gateway', 'teal', 'Nearest'],
+      ['west', 'gateway', 'teal', 'Nearest'],
+      ['primary', 'gateway', 'pink', 'When the first fails'],
+      ['standby', 'spare', 'pink', 'When the first fails'],
+      ['admin', 'spare', undefined, undefined],
+      ['west', 'spare', 'teal', 'Nearest'],
+    ] as const
+  ).map(([from, to, tone, meaning]): CanvasEdge => ({
+    id: `${from}-${to}`,
+    from,
+    to,
+    role: 'flow',
+    label: 'routes to',
+    state: 'present',
+    ...(tone === undefined ? {} : { tone, meaning }),
+  })),
+};
+
+/** Lines of three tones that reach one card. Each has a head and a way of its own there, so that no tone speaks for another, and those that say the same run together. Where the side of a card has no room for all of them, they share the last stretch in the ink of a plain line. */
+export const LineTonesAtOneCard = () => (
+  <OnRequest what="the ways in">
+    <Routes
+      graph={GATEWAY}
+      centreId="gateway"
+      label="What reaches public-gateway, 9 resources and 8 connections."
+    />
+  </OnRequest>
+);
+
+/** The ink of a line says one more thing of the connection, here how a route is chosen, and the row on the drawing says what each means. The line that fails keeps the colour of the failure, and a line with nothing to say is plain. */
+export const LineTones = () => (
+  <OnRequest what="the routes">
+    <Routes
+      graph={ROUTES}
+      centreId="app"
+      label="Routes of checkout-api, 6 resources and 5 connections."
+    />
+  </OnRequest>
+);
+
 const ACTIVITY_KEY: GraphLegend = {
   title: 'Key',
   entries: [
@@ -2065,6 +2175,48 @@ export const TrustFlow = () => (
       direction="right"
       label="Trust map: 10 identities, the roles they assume and the services the roles reach."
     />
+  </OnRequest>
+);
+
+const FAN: Pick<FlowGraph, 'nodes' | 'edges'> = {
+  nodes: [
+    { id: 'zone', kind: 'application', label: 'example.test', step: 0, state: 'present' },
+    ...Array.from({ length: 40 }, (_, index): CanvasNode => ({
+      id: `record-${String(index)}`,
+      kind: 'release',
+      label: `record-${String(index + 1)}.example.test`,
+      step: 1,
+      state: 'present',
+      fold: { stackAt: 100 },
+    })),
+  ],
+  edges: Array.from({ length: 40 }, (_, index): CanvasEdge => ({
+    id: `owns-${String(index)}`,
+    from: 'zone',
+    to: `record-${String(index)}`,
+    label: 'owns',
+    role: 'hierarchy',
+    state: 'present',
+  })),
+};
+
+/** A flow too large for its box that opens to be read (`firstFit="readable"`): the cards keep their size, the view starts at the centre, and the rest is a drag away. Fit shows the whole. */
+export const OpensReadable = () => (
+  <OnRequest what="forty records">
+    <div className={styles.stage}>
+      <GraphCanvas
+        state="ready"
+        layout="flow"
+        firstFit="readable"
+        label="Graph, 41 resources, from example.test."
+        nodes={FAN.nodes}
+        edges={FAN.edges}
+        kinds={FLOW_KINDS}
+        nouns={SAMPLE_NOUNS}
+        centreId="zone"
+        onSelect={() => undefined}
+      />
+    </div>
   </OnRequest>
 );
 

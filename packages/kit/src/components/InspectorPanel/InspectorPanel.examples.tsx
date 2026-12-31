@@ -1,5 +1,16 @@
-import { InspectorPanel, PluginIcon, ResourceChip, TagList, useMenu } from '@omniviewdev/kit';
-import type { ReactNode } from 'react';
+import {
+  Button,
+  Field,
+  FormActions,
+  InspectorPanel,
+  PluginIcon,
+  ResourceChip,
+  Stack,
+  TagList,
+  TextInput,
+  useMenu,
+} from '@omniviewdev/kit';
+import { useState, type ReactNode } from 'react';
 import styles from './InspectorPanel.examples.module.css';
 
 const noop = () => undefined;
@@ -208,3 +219,35 @@ export const WithBody = () => (
     </InspectorPanel>
   </Region>
 );
+
+/** A panel that is a form: what removes the thing at the start of the footer, what leaves it and what saves it at the end. The footer never scrolls. */
+export const WithFormFooter = () => {
+  const [name, setName] = useState('orders');
+  return (
+    <Region>
+      <InspectorPanel
+        title="orders.example.test"
+        icon="pencil"
+        meta="Route"
+        onClose={noop}
+        footer={
+          <FormActions
+            lead={
+              <Button variant="secondary" tone="danger" onClick={noop}>
+                Delete
+              </Button>
+            }
+            cancel={{ label: 'Cancel', onSelect: noop }}
+            primary={{ label: 'Save changes', onSelect: noop }}
+          />
+        }
+      >
+        <Stack gap={12}>
+          <Field label="Name">
+            <TextInput value={name} mono suffix=".example.test" onValueChange={setName} />
+          </Field>
+        </Stack>
+      </InspectorPanel>
+    </Region>
+  );
+};

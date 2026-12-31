@@ -3,7 +3,13 @@ import type { ContextV1, DetailPageV1, DetailView } from '@omniviewdev/runtime/u
 import { openResource } from '@omniviewdev/runtime/api';
 import type * as RuntimeApi from '@omniviewdev/runtime/api';
 import type { ResourceReference } from '@omniviewdev/runtime/ui/v2';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  createActivityFeed,
+  type ActivityFeed,
+  type ActivityRecordLike,
+} from '../../shell/panel/activity';
+import { task } from '../../shell/panel/operations/testing';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { neighbourhood, node } from '../../graph/testing';
@@ -63,7 +69,10 @@ const view: DetailView = {
 };
 
 /** What the page reports of the object it shows: `reference` is what the host reads the neighbourhood of. */
-const pageOf = (reference: ResourceReference | undefined): DetailPageV1 => ({
+const pageOf = (
+  reference: ResourceReference | undefined,
+  shown: DetailView = view,
+): DetailPageV1 => ({
   kind: 'detail',
   resourceType: 'type:acme/sprockets',
   definition: {
@@ -74,18 +83,23 @@ const pageOf = (reference: ResourceReference | undefined): DetailPageV1 => ({
   },
   usePage: (context: ContextV1) => ({
     scope: [{ label: 'Connection', icon: 'server', text: context.route.connection ?? 'none' }],
-    source: { state: { kind: 'ready' }, view, refreshing: false, refresh: async () => undefined },
+    source: {
+      state: { kind: 'ready' },
+      view: shown,
+      refreshing: false,
+      refresh: async () => undefined,
+    },
     ...(reference === undefined ? {} : { resourceReference: reference }),
   }),
 });
 
-const plugins = (reference: ResourceReference | undefined) => {
+const plugins = (reference: ResourceReference | undefined, shown?: DetailView) => {
   const entries: readonly PluginEntry[] = [
     {
       id: 'acme',
       name: 'Acme plugin',
       phase: 'ready',
-      contribution: acme({ pages: { ...acme().pages, sprocket: pageOf(reference) } }),
+      contribution: acme({ pages: { ...acme().pages, sprocket: pageOf(reference, shown) } }),
     },
   ];
   return { getSnapshot: () => entries, subscribe: () => () => undefined };
@@ -171,6 +185,7 @@ function mount(
   entries: PluginHostProps['plugins'],
   graph: GraphSource | undefined,
   route: HostRoute = deep('north'),
+  activity?: ActivityFeed,
 ) {
   const props: PluginHostProps = {
     plugins: entries,
@@ -180,6 +195,7 @@ function mount(
     onRetryInventory: vi.fn(),
     terminals: { shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } },
     ...(graph === undefined ? {} : { graph }),
+    ...(activity === undefined ? {} : { activity }),
   };
   return { ...render(<PluginHost {...props} />), user: userEvent.setup() };
 }
@@ -318,5 +334,106 @@ describe('the Relationships section of a detail page', () => {
       await screen.findByRole('heading', { level: 1, name: 'alpha' }, LONG),
     ).toBeInTheDocument();
     expect(document.querySelector('[data-detail-section="host/relationships"]')).toBeNull();
+  });
+});
+
+describe('a tab of kind graph', () => {
+  const topology: DetailView = {
+    ...view,
+    name: 'example.test',
+    tabs: { overview: { kind: 'graph', down: 4, beside: <p>the notes</p> } },
+  };
+  const WALK = neighbourhood(
+    [ALPHA, node('gadgets', 'www', 1), node('widgets', 'balancer', 2)],
+    [link(0, 1, 'owns'), link(1, 2, 'exposes')],
+    {
+      indexing: ['gadgets', 'queues'].map((type) => ({
+        plugin: 'acme',
+        connection: 'north',
+        type,
+        state: 'indexed',
+        polled: true,
+      })),
+    },
+  );
+
+  it('draws the object of the page, what it owns and what that exposes, for a page that says only how far', async () => {
+    const { source: sources, asked, double } = sourceOf(WALK);
+    const readAtList: number[] = [];
+    const refreshLinks = vi.fn((request: Parameters<typeof sources.refreshLinks>[0]) => {
+      readAtList.push(double.refreshed());
+      return sources.refreshLinks(request);
+    });
+    const { user } = mount(plugins(REFERENCE, topology), { ...sources, refreshLinks });
+
+    const graph = await screen.findByRole('group', { name: /^Graph, 3 resources/ }, LONG);
+    for (const name of ['example.test', 'www', 'balancer']) {
+      expect(within(graph).getByText(name, { exact: true })).toBeInTheDocument();
+    }
+
+    expect(screen.getByText('the notes')).toBeInTheDocument();
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatchObject({ up: 1, down: 4, links: 'strong' });
+
+    await user.click(screen.getByRole('button', { name: 'Refresh example.test' }));
+    await waitFor(() => {
+      expect(double.refreshed()).toBeGreaterThan(0);
+    }, LONG);
+    // The person's Refresh has the connection list again what nothing keeps current.
+    expect(refreshLinks).toHaveBeenCalledExactlyOnceWith({
+      pluginID: 'acme',
+      route: { connection: 'north' },
+      types: ['gadgets'],
+    });
+    expect(readAtList[0], 'the page reads first').toBeGreaterThan(0);
+  });
+
+  it('has what a person changed listed again when the action ends, on whatever page the window is', async () => {
+    const { source: sources } = sourceOf(WALK);
+    const refreshLinks = vi.fn(sources.refreshLinks);
+    const { feed, push } = createActivityFeed({
+      cancel: async () => undefined,
+      markRead: async () => undefined,
+      clear: async () => undefined,
+      restore: async () => undefined,
+    });
+    mount(plugins(undefined), { ...sources, refreshLinks }, deep('north'), feed);
+    const ran = (state: 'running' | 'succeeded'): ActivityRecordLike => ({
+      ...task('edit', {
+        state,
+        createdAt: new Date(Date.now() + 1000).toISOString(),
+        source: {
+          pluginID: 'acme',
+          connectionID: 'north',
+          resource: { route: { connection: 'north' }, reference: REFERENCE },
+        },
+      }),
+      actor: { kind: 'you' },
+      action: { id: 'edit', label: 'Edit', scope: 'instance', effect: 'write', digest: '' },
+    });
+    act(() => {
+      push([ran('running')], undefined);
+    });
+    expect(refreshLinks).not.toHaveBeenCalled();
+    act(() => {
+      push([ran('succeeded')], undefined);
+    });
+    expect(refreshLinks).toHaveBeenCalledExactlyOnceWith({
+      pluginID: 'acme',
+      route: { connection: 'north' },
+      types: [REFERENCE.address.type],
+      written: true,
+    });
+  });
+
+  it('says that there is none to draw on a page that names no resource, and in a window that has no graph source', async () => {
+    const { source, asked } = sourceOf(WALK);
+    mount(plugins(undefined, topology), source);
+    expect(await screen.findByText('The graph can’t be drawn here', {}, LONG)).toBeInTheDocument();
+    expect(asked).toHaveLength(0);
+    cleanup();
+
+    mount(plugins(REFERENCE, topology), undefined);
+    expect(await screen.findByText('The graph can’t be drawn here', {}, LONG)).toBeInTheDocument();
   });
 });

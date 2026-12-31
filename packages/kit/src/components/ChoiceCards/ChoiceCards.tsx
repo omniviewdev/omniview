@@ -1,5 +1,6 @@
 import { useId, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { isBrandMarkId } from '../BrandMark/marks';
 import { Icon } from '../Icon';
 import { KindTile, type KindTileProps } from '../KindTile';
 import { PluginIcon } from '../PluginIcon';
@@ -34,7 +35,8 @@ export type ChoiceCardOption = {
 export type ChoiceCardGroup = {
   /** Keys the group; stable and unique among the groups. */
   readonly id: string;
-  readonly title: string;
+  /** The group's heading. Absent: the cards alone, where `label` or a field around them says what they are. */
+  readonly title?: string | undefined;
   /** One muted word after the title ("6"). */
   readonly meta?: string | undefined;
   readonly visual?: Pick<KindTileProps, 'icon' | 'tone'> | undefined;
@@ -52,6 +54,8 @@ export type ChoiceCardsProps = {
   readonly onValueChange: (value: string) => void;
   /** Called with the value of the card the user goes on with: Enter on it, or a double click. The card is chosen first, in the same press. */
   readonly onActivate?: ((value: string) => void) | undefined;
+  /** `gallery`: cards with their tiles, for a choice that is the whole of a step. `form`: a field among others, cards of 160 px at the least with a plain glyph, the chosen one filled. Default `gallery`. */
+  readonly layout?: 'gallery' | 'form' | undefined;
   /** The level of the groups' headings: 3 below a dialog's title, 4 below another section. The look is the same. Default 3. */
   readonly level?: 3 | 4 | undefined;
 } & DataAttributes;
@@ -62,11 +66,11 @@ const HEADINGS = { 3: 'h3', 4: 'h4' } as const;
  * A choice of one thing among many, drawn as cards in titled groups: each card is a tile, a title and one line, and the cards of a group fill its rows (columns of 220 px at the least that share the width). It is a
  * radiogroup of native buttons with the radio role, so it is ONE Tab stop (the chosen card, else the first that can be chosen), and it keeps a radiogroup's keys across all its groups: the arrows (and Home and End) move
  * the focus to the next or previous card, in the order of the page, and wrap, and moving to a card chooses it; Space (or a click) chooses; Enter chooses and goes on (`onActivate`, as a double click does). The chosen card
- * has a 2 px ring and a check mark, so the choice is never a colour alone. A card that cannot be chosen stays in its group, reachable by the arrows, `aria-disabled`, with its reason in place of its description; choosing it
+ * has a 2 px ring (in a form a fill) and a check mark, so the choice is never a colour alone. A card that cannot be chosen stays in its group, reachable by the arrows, `aria-disabled`, with its reason in place of its description; choosing it
  * does nothing. A card is named by its title and described by its line.
  *
  * It is for a gallery that is the whole of a step (a kind to make, a template to start from): the list of cards is the caller's, so a search is the caller's too (give the groups that match, and say so when none does).
- * For a short choice among options that are only words use `SegmentedControl` or `Select`; for a choice inside a form's lane, whose options carry a mark, use `RichSelect`. Props are closed: no `className`, no `style`;
+ * With `layout="form"` it is a field: a few choices that each need a word of what they do (a routing policy), read at once and not opened. For a short choice among options that are only words use `SegmentedControl` or `Select`; for many options, or in a narrow lane, use `RichSelect`. Props are closed: no `className`, no `style`;
  * `data-*` passes through.
  * @category Pickers
  * @icon blocks
@@ -77,6 +81,7 @@ export function ChoiceCards({
   value,
   onValueChange,
   onActivate,
+  layout = 'gallery',
   level = 3,
   ...rest
 }: ChoiceCardsProps) {
@@ -184,6 +189,7 @@ export function ChoiceCards({
       role="radiogroup"
       aria-label={label}
       data-ov-part="choice-cards"
+      data-ov-layout={layout}
       onKeyDown={onKeyDown}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) {
@@ -198,25 +204,28 @@ export function ChoiceCards({
           .reduce((count, earlier) => count + earlier.options.length, 0);
         // A heading is named by its place and not by the caller's key for the group: a key may hold a space, which `aria-labelledby` reads as two names.
         const headingId = `${base}-g-${index}`;
+        const titled = group.title !== undefined && group.title !== '';
         return (
           <div
             key={group.id}
             className={styles.group}
-            role="group"
-            aria-labelledby={headingId}
+            role={titled ? 'group' : undefined}
+            aria-labelledby={titled ? headingId : undefined}
             data-ov-part="group"
           >
-            <div className={styles.head}>
-              <Heading id={headingId} className={styles.heading}>
-                {group.visual === undefined ? null : (
-                  <KindTile icon={group.visual.icon} tone={group.visual.tone} size={16} />
+            {titled ? (
+              <div className={styles.head}>
+                <Heading id={headingId} className={styles.heading}>
+                  {group.visual === undefined ? null : (
+                    <KindTile icon={group.visual.icon} tone={group.visual.tone} size={16} />
+                  )}
+                  {group.title}
+                </Heading>
+                {group.meta === undefined || group.meta === '' ? null : (
+                  <span className={styles.meta}>{group.meta}</span>
                 )}
-                {group.title}
-              </Heading>
-              {group.meta === undefined || group.meta === '' ? null : (
-                <span className={styles.meta}>{group.meta}</span>
-              )}
-            </div>
+              </div>
+            ) : null}
             <div className={styles.grid}>
               {group.options.map((option, position) => {
                 const at = first + position;
@@ -253,13 +262,17 @@ export function ChoiceCards({
                   >
                     <span className={styles.lead} data-ov-part="lead">
                       {option.lead ??
-                        (option.visual === undefined ? null : (
+                        (option.visual === undefined ? null : layout === 'form' &&
+                          option.visual.image === undefined &&
+                          !isBrandMarkId(option.visual.brand) ? (
+                          <Icon name={option.visual.icon} />
+                        ) : (
                           <PluginIcon
                             src={option.visual.image}
                             fallback={option.visual.icon}
                             brand={option.visual.brand}
                             tone={reason === undefined ? option.visual.tone : 'neutral'}
-                            size={24}
+                            size={layout === 'form' ? 16 : 24}
                             tint
                           />
                         ))}

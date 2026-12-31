@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
+	"github.com/omniviewdev/omniview/backend/pkg/graphextract"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
 	"github.com/omniviewdev/omniview/backend/pkg/hostgraph"
@@ -199,6 +200,31 @@ func (s graphLinkSource) LiveOnly(plugin, connection, typ string) bool {
 	}
 	plan, _ := held.currentPlan()
 	return slices.ContainsFunc(plan.keyOnly, func(t ingestType) bool { return t.typ == typ })
+}
+
+// ListsEverywhere says so by the source that follows the type now: one that a plugin or a person holds to some scopes lists no other.
+func (s graphLinkSource) ListsEverywhere(plugin, connection, typ string) bool {
+	held := s.ingest.connection(plugin, connection)
+	return held != nil && slices.ContainsFunc(held.running(), func(source *ingestSource) bool {
+		return source.typ.typ == typ && source.typ.scopes.mode == ingestScopeWhole
+	})
+}
+
+// LeavesOut reads the marks of the sources whose types hold the kind. The body of a resource that was not held whole left out a value of any kind.
+func (s graphLinkSource) LeavesOut(plugin, connection, kind string) bool {
+	held := s.ingest.connection(plugin, connection)
+	return held != nil && slices.ContainsFunc(held.running(), func(source *ingestSource) bool {
+		holds, _ := source.typ.keys.sides()
+		if _, is := holds[kind]; !is {
+			return false
+		}
+		for mark := range source.keyMarksNow() {
+			if mark.Reason != graphextract.KeyUnresolved && (mark.Kind == kind || mark.Reason == graphextract.KeyUnread) {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 // HostNodes lists the nodes with keys that the writers of the host listed last.

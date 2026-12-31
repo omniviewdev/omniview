@@ -85,6 +85,17 @@ func regionsAndZones(rig *ingestRig, regions ...string) {
 	})
 }
 
+func TestATypeIsListedEverywhereOnlyWhereNoScopeOfItIsLeftOut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		z := newZonesRig(t, false)
+		source := graphLinkSource{ingest: z.ingest}
+		assert.False(t, source.ListsEverywhere("p1", "conn-1", "pods"), "some regions only")
+		assert.True(t, source.ListsEverywhere("p1", "conn-1", "gadgets"))
+		assert.False(t, source.ListsEverywhere("p1", "conn-1", "no-such-type"))
+		assert.False(t, source.ListsEverywhere("p1", "no-such-connection", "gadgets"))
+	})
+}
+
 // zonesRig is an ingest that follows pods by the zones that they name, in time that a test lets pass, with what a reader of their keys finds.
 type zonesRig struct {
 	*ingestRig

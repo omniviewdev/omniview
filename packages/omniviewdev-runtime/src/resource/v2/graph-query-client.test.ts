@@ -118,6 +118,7 @@ const coverageOptional = keysOf<GraphCoverage>(
   'unread',
   'indexing',
   'indexingTotal',
+  'listed',
   'keysLeft',
   'dangling',
   'left',

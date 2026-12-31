@@ -23,6 +23,8 @@ type RowProps = {
   /** Why the option cannot be chosen: the row is unavailable, says this in its second line in the place of its description, and has it as its tooltip. */
   readonly reason: string | undefined;
   readonly countLabel?: string | undefined;
+  /** The words at the end are not a count but a few words of the option: they give way before the label. */
+  readonly meta?: boolean | undefined;
   readonly checkable: boolean;
   /** The list is a list of one choice: the end of every row is a place for a tick, which the chosen row draws, and no row has the box of a list of several. */
   readonly single?: boolean | undefined;
@@ -46,6 +48,7 @@ export const OptionRow = memo(function OptionRow({
   identity,
   reason,
   countLabel,
+  meta,
   checkable,
   single,
   selected,
@@ -99,7 +102,11 @@ export const OptionRow = memo(function OptionRow({
       {countLabel === undefined ? null : (
         <>
           {' '}
-          <span className={styles.count} data-ov-part="option-count">
+          <span
+            className={styles.count}
+            data-ov-part={meta === true ? 'option-meta' : 'option-count'}
+            data-ov-clip={meta === true && clip ? '' : undefined}
+          >
             {countLabel}
           </span>
         </>

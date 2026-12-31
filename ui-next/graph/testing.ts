@@ -48,7 +48,13 @@ export const PLUGIN = 'acme';
 export const CONNECTION = 'north';
 
 /** The facts a flow asks for besides the ones a lens, a pack or the status name: the host says them as chips of its own. The time a status began follows them when the status is asked for. */
-export const HOST_FACTS = ['restarts', 'readyReplicas', 'desiredReplicas', 'createdAt'] as const;
+export const HOST_FACTS = [
+  'displayName',
+  'restarts',
+  'readyReplicas',
+  'desiredReplicas',
+  'createdAt',
+] as const;
 export const STATUS_SINCE = 'statusSince';
 
 export const address = (

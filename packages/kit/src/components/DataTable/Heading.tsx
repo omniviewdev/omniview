@@ -304,12 +304,13 @@ function HeadingImpl<TRow>({
   setSize,
   position,
   expanded,
-  menu,
+  menu: offered,
   menuLabel,
   menuKey,
   onEditing,
 }: HeadingProps<TRow>) {
   const heading = below.heading(row)!;
+  const menu = heading.menu === false ? undefined : offered;
   const ticked = selected === undefined ? undefined : tickedBelow(row, rowKey, below, selected);
   return (
     <tr

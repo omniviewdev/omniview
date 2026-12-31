@@ -1,4 +1,5 @@
 import type { GraphEdgeRole } from '@omniviewdev/kit';
+import { NAME_FACT } from '@omniviewdev/runtime/api';
 import {
   graphHintAttributes,
   graphLensChoices,
@@ -108,13 +109,15 @@ export function createGraphVisuals(
     // preference alone never adds them to an earlier instant, even in a comparison ending now.
     recordedStatus = status && liveStatus !== false;
     const current = recordedStatus || preferred();
-    // A flow says some recorded facts as chips of its own (restarts, readiness, age) and the time its status began, so it asks for them in the places that are left: rings draw none of them.
+    // A flow says some recorded facts as chips of its own (restarts, readiness, age) and the time its status began, so it asks for them in the places that are left: rings draw none of them, and ask only for what a resource is called.
     const hostFacts = layout === 'flow';
-    const next = graphHintAttributes(fields, current, known, reader, hostFacts);
+    const factsOf = (statuses: boolean): readonly string[] =>
+      hostFacts
+        ? graphHintAttributes(fields, statuses, known, reader, true)
+        : [...graphHintAttributes(fields, statuses, known, reader), NAME_FACT];
+    const next = factsOf(current);
     const before =
-      time === 'compare-live' && current !== recordedStatus
-        ? graphHintAttributes(fields, recordedStatus, known, reader, hostFacts)
-        : next;
+      time === 'compare-live' && current !== recordedStatus ? factsOf(recordedStatus) : next;
     if (!sameFacts(next, attributes) || !sameFacts(before, earlier)) {
       requested = ask && (!sameFacts(next, sent) || !sameFacts(before, sentEarlier));
     }
@@ -214,9 +217,7 @@ export function createGraphVisuals(
   };
 
   // The facts the first read asks for are the saved choices' too: a tab that was left in Structure reads for its frames at once.
-  if (layout === 'flow') {
-    project(false);
-  }
+  project(false);
 
   return {
     /** The id of the preset the person chose, which the tab's memory keeps in place of the lens. */

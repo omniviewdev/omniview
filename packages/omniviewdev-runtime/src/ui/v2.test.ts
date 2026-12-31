@@ -6,6 +6,7 @@ import * as curated from './v2';
 const VALUES = [
   'ErrorTypes',
   'RunLine',
+  'actionRunResultOf',
   'addressKey',
   'axisChangesOf',
   'callAction',
@@ -60,6 +61,7 @@ const VALUES = [
   'telemetry',
   'typeVisualKey',
   'unobservedSet',
+  'useActionRun',
   'useBinding',
   'useConnectionFindings',
   'useConnectionMetadata',

@@ -359,6 +359,16 @@ export type { CallActionOptions } from './callAction';
 export { runAction } from './runAction';
 export type { ActionOutcome, RunActionOptions } from './runAction';
 
+// A run of an action as a page's form or menu needs it: sent once, its outcome in words, and one whose end nobody knows held until the thing was read again, also when the person leaves the page and comes back. It is given the page's own
+// `runAction`, so it can run nothing that the page could not. `actionRunResultOf` is the reading of one outcome alone. A MINOR addition, on the terms of rule 4.
+export { actionRunResultOf, useActionRun } from './useActionRun';
+export type {
+  ActionRun,
+  ActionRunResult,
+  ActionRunState,
+  ActionRunWords,
+  UseActionRunOptions,
+} from './useActionRun';
 // One object that a page creates, and what becomes of it: `createObject` asks the host, which asks the person, saves the run, sends once and follows it; `useRun` and `useRuns` read the host's record live, also after a restart; `RunLine` draws one run. Each acts for the page's own plugin:
 // the loader binds them (`ui-next/plugins/loader/importBundle.ts`), and a contributor has none of them. MINOR additions, on the terms of rule 4: a host that predates them has an entry without the names, so a plugin tests for them.
 export { createObject, newPress } from './createObject';
@@ -448,6 +458,7 @@ export type {
   SceneNode,
   SceneOptions,
   SceneRelationshipFacet,
+  SceneMissing,
   SceneStub,
   SceneWords,
   VersionCause,
@@ -507,6 +518,8 @@ export { visualSource } from '../visuals/host';
 export type {
   GraphChipFormat,
   GraphChipHint,
+  GraphLineHint,
+  GraphMissingHint,
   GraphHints,
   GraphRelationHint,
   GraphSelector,

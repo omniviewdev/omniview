@@ -168,6 +168,7 @@ describe('live status from the neighbourhood', () => {
     expect(graphHintAttributes(undefined, true, read(unit('a')), named, true)).toEqual([
       'status',
       'statusRole',
+      'displayName',
       'restarts',
       'readyReplicas',
       'desiredReplicas',

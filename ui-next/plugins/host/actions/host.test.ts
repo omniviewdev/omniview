@@ -1736,6 +1736,7 @@ describe('an apply whose question is open', () => {
       status: 'error',
       code: 'CONFLICT',
       message: 'The object changed. Review again.',
+      unchanged: true,
     });
     expect(closed).toEqual([true]);
   });

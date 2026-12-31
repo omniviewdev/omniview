@@ -283,6 +283,8 @@ export type CanvasEdge = {
         readonly role: StatusRole;
     };
     readonly mark?: GraphMark | undefined;
+    readonly tone?: KindTileTone | undefined;
+    readonly meaning?: string | undefined;
     readonly dimmed?: boolean | undefined;
     readonly directed?: boolean | undefined;
     readonly strength?: 'strong' | 'weak' | undefined;
@@ -294,6 +296,8 @@ export type CanvasNode = {
     readonly kind: string;
     readonly label: string;
     readonly sublabel?: string | undefined;
+    readonly identifier?: string | undefined;
+    readonly width?: 'wide' | undefined;
     readonly reason?: string | undefined;
     readonly step: number;
     readonly state: GraphNodeState;
@@ -387,6 +391,9 @@ export type CardGridContent<T> = {
     readonly getKey: (item: T) => string;
     readonly renderCard: (item: T) => ReactNode;
     readonly level?: 2 | 3 | 4 | undefined;
+    readonly nearOnly?: true | undefined;
+    readonly size?: 'standard' | 'wide' | undefined;
+    readonly onDrawnItems?: ((keys: readonly string[]) => void) | undefined;
 } & ({
     readonly items: readonly T[];
     readonly groups?: undefined;
@@ -558,7 +565,7 @@ export type ChipTone = 'success' | 'warning' | 'error' | 'info' | 'muted' | 'neu
 // @public
 export type ChoiceCardGroup = {
     readonly id: string;
-    readonly title: string;
+    readonly title?: string | undefined;
     readonly meta?: string | undefined;
     readonly visual?: Pick<KindTileProps, 'icon' | 'tone'> | undefined;
     readonly options: readonly ChoiceCardOption[];
@@ -584,6 +591,7 @@ export type ChoiceCardsProps = {
     readonly value: string;
     readonly onValueChange: (value: string) => void;
     readonly onActivate?: ((value: string) => void) | undefined;
+    readonly layout?: 'gallery' | 'form' | undefined;
     readonly level?: 3 | 4 | undefined;
 } & DataAttributes;
 
@@ -885,6 +893,19 @@ export type ConfirmSubject = {
 };
 
 // @public
+export function CopyButton(input: CopyButtonProps): JSX.Element;
+
+// @public (undocumented)
+export type CopyButtonProps = {
+    readonly label: string;
+    readonly text: string | (() => string);
+    readonly disabledReason?: string | undefined;
+    readonly face?: 'icon' | 'words' | undefined;
+    readonly variant?: ButtonVariant | undefined;
+    readonly size?: IconButtonSize | undefined;
+} & DataAttributes;
+
+// @public
 export function Count(input: CountProps): JSX.Element;
 
 // @public (undocumented)
@@ -993,6 +1014,7 @@ export type DataTableHeading = {
     readonly text?: ReactNode;
     readonly commands?: ReactNode;
     readonly field?: DataTableHeadingField | undefined;
+    readonly menu?: false | undefined;
 };
 
 // @public
@@ -1019,6 +1041,7 @@ export type DataTableNest<TRow> = {
     readonly open: ReadonlySet<string>;
     readonly onOpenChange: (open: ReadonlySet<string>) => void;
     readonly heading?: ((row: TRow) => DataTableHeading | undefined) | undefined;
+    readonly groupsFirst?: true | undefined;
 };
 
 // @public (undocumented)
@@ -1040,6 +1063,7 @@ export type DataTableProps<TRow> = {
     readonly sort?: DataTableSort | undefined;
     readonly onSortChange?: ((sort: DataTableSort) => void) | undefined;
     readonly selection?: DataTableSelection<TRow> | undefined;
+    readonly rowKeys?: true | undefined;
     readonly onRowActivate?: ((row: TRow, event: MouseEvent_2<HTMLElement>) => void) | undefined;
     readonly onRowFocus?: ((row: TRow | undefined, key: string | undefined, parent?: TRow) => void) | undefined;
     readonly rowsAreImmutable?: boolean | undefined;
@@ -1616,6 +1640,24 @@ export function Field(input: FieldProps): JSX.Element;
 // @public
 export const FIELD_TYPES: readonly ['time', 'number', 'int', 'string', 'bool', 'enum', 'subject', 'source'];
 
+// @public (undocumented)
+export type FieldChange = {
+    readonly id?: string | undefined;
+    readonly label: string;
+    readonly before?: string | readonly string[] | undefined;
+    readonly after?: string | readonly string[] | undefined;
+    readonly mono?: boolean | undefined;
+};
+
+// @public
+export function FieldChanges(input: FieldChangesProps): JSX.Element;
+
+// @public (undocumented)
+export type FieldChangesProps = {
+    readonly label: string;
+    readonly rows: readonly FieldChange[];
+} & DataAttributes;
+
 // @public
 export function fieldColumn<TRow extends WeakKey>(options: FieldColumnOptions<TRow>): DataTableColumn<TRow>;
 
@@ -1954,6 +1996,7 @@ export type GraphCanvasReady = {
     readonly boundaries?: readonly GraphBoundary[] | undefined;
     readonly steps?: number | undefined;
     readonly fit?: string | undefined;
+    readonly firstFit?: 'whole' | 'readable' | undefined;
     readonly ringLabels?: Readonly<Record<number, string>> | undefined;
     readonly legend?: GraphLegend | undefined;
     readonly view?: GraphView | undefined;
@@ -2162,6 +2205,7 @@ export type GraphLegendEntry = {
     readonly state: GraphEdgeState;
     readonly mark?: GraphMark | undefined;
     readonly directed?: boolean | undefined;
+    readonly tone?: KindTileTone | undefined;
     readonly label: string;
 } | {
     readonly kind: 'frame';
@@ -2371,6 +2415,8 @@ export type GraphSceneEdge = {
     readonly dimmed: boolean;
     readonly weak: boolean;
     readonly equivalent?: boolean;
+    readonly tone?: KindTileTone | undefined;
+    readonly meaning?: string | undefined;
 };
 
 // @public
@@ -2403,6 +2449,7 @@ export type GraphSceneNode = {
     readonly box?: GraphRect | undefined;
     readonly fullLabel?: string | undefined;
     readonly fullSublabel?: string | undefined;
+    readonly identifier?: string | undefined;
     readonly reason?: string | undefined;
     readonly kindLabel?: string | undefined;
     readonly scope?: string | undefined;
@@ -2449,6 +2496,7 @@ export type GraphScenePath = {
     readonly radius?: number | undefined;
     readonly trunk?: string | undefined;
     readonly count?: number | undefined;
+    readonly split?: GraphPathSplit | undefined;
 };
 
 // @public
@@ -2628,7 +2676,7 @@ export type HeatmapRow = {
 };
 
 // @public
-export type HeatmapSize = 'micro' | 'standard' | 'tall';
+export type HeatmapSize = 'micro' | 'standard' | 'tall' | 'fill';
 
 // @public
 export type HeatmapTick = {
@@ -2844,7 +2892,7 @@ export type IconButtonProps = {
 export type IconButtonSize = 'standard' | 'row';
 
 // @public
-export type IconName = 'activity' | 'archive' | 'arrow-down' | 'arrow-down-to-line' | 'arrow-left' | 'arrow-right' | 'arrow-up' | 'arrow-up-from-line' | 'arrow-up-wide-narrow' | 'badge-check' | 'ban' | 'beaker' | 'bell' | 'bell-off' | 'blocks' | 'bookmark' | 'box' | 'boxes' | 'braces' | 'brick-wall' | 'bug' | 'building-2' | 'cable' | 'calendar-clock' | 'camera' | 'case-sensitive' | 'chart-column' | 'check' | 'check-check' | 'chevron-down' | 'chevron-right' | 'chevron-up' | 'circle' | 'circle-check' | 'circle-dashed' | 'circle-dashed-check' | 'circle-dot' | 'circle-half' | 'circle-help' | 'circle-minus' | 'clipboard-check' | 'clock' | 'close' | 'cloud' | 'cloud-download' | 'cloud-lightning' | 'cloud-off' | 'code' | 'columns' | 'compass' | 'container' | 'copy' | 'corner-up-right' | 'cpu' | 'database' | 'dot' | 'download' | 'ellipsis' | 'eraser' | 'ethernet-port' | 'external-link' | 'eye' | 'eye-off' | 'file-code' | 'file-cog' | 'file-diff' | 'file-json' | 'file-text' | 'filter-x' | 'fingerprint' | 'flask-conical' | 'folder' | 'folder-plus' | 'folder-tree' | 'gauge' | 'git-branch' | 'git-compare' | 'globe' | 'grid-2x2' | 'grip-vertical' | 'hard-drive' | 'hard-drive-download' | 'heading' | 'heart-pulse' | 'history' | 'hourglass' | 'house' | 'image' | 'inbox' | 'info' | 'key-round' | 'layers' | 'layout-dashboard' | 'layout-grid' | 'layout-list' | 'layout-template' | 'lightbulb' | 'link' | 'list' | 'list-checks' | 'list-filter' | 'list-ordered' | 'loader' | 'loader-circle' | 'lock' | 'log-in' | 'map-pin' | 'map-pinned' | 'memory-stick' | 'message-square' | 'minus' | 'mouse-pointer-click' | 'network' | 'octagon-x' | 'package' | 'paintbrush' | 'panel-bottom' | 'panel-left' | 'panel-right-open' | 'paste' | 'pause' | 'pencil' | 'pin' | 'play' | 'plug' | 'plus' | 'power' | 'power-off' | 'puzzle' | 'radar' | 'refresh' | 'regex' | 'repeat' | 'replace' | 'rocket' | 'rotate-ccw' | 'rotate-cw' | 'route' | 'ruler' | 'scale' | 'scaling' | 'scroll-text' | 'search' | 'search-x' | 'select-all' | 'server' | 'server-cog' | 'settings' | 'settings-2' | 'share-2' | 'shield' | 'shield-alert' | 'shield-check' | 'shield-half' | 'shield-off' | 'ship' | 'sliders-horizontal' | 'split' | 'square' | 'square-stack' | 'square-terminal' | 'star' | 'star-filled' | 'status-error' | 'status-info' | 'status-success' | 'status-warning' | 'table' | 'tag' | 'tags' | 'target' | 'trash' | 'triangle-alert' | 'umbrella' | 'undo' | 'unplug' | 'user' | 'users' | 'waypoints' | 'webhook' | 'whole-word' | 'workflow' | 'wrap-text' | 'wrench' | 'zap';
+export type IconName = 'activity' | 'archive' | 'arrow-down' | 'arrow-down-to-line' | 'arrow-left' | 'arrow-left-right' | 'arrow-right' | 'arrow-up' | 'arrow-up-from-line' | 'arrow-up-wide-narrow' | 'badge-check' | 'ban' | 'beaker' | 'bell' | 'bell-off' | 'blocks' | 'bookmark' | 'box' | 'boxes' | 'braces' | 'brick-wall' | 'bug' | 'building-2' | 'cable' | 'calendar-clock' | 'camera' | 'case-sensitive' | 'chart-column' | 'check' | 'check-check' | 'chevron-down' | 'chevron-right' | 'chevron-up' | 'circle' | 'circle-check' | 'circle-dashed' | 'circle-dashed-check' | 'circle-dot' | 'circle-half' | 'circle-help' | 'circle-minus' | 'clipboard-check' | 'clock' | 'close' | 'cloud' | 'cloud-download' | 'cloud-lightning' | 'cloud-off' | 'code' | 'columns' | 'compass' | 'container' | 'copy' | 'corner-up-right' | 'cpu' | 'database' | 'dot' | 'download' | 'ellipsis' | 'eraser' | 'ethernet-port' | 'external-link' | 'eye' | 'eye-off' | 'file-code' | 'file-cog' | 'file-diff' | 'file-json' | 'file-text' | 'filter-x' | 'fingerprint' | 'flask-conical' | 'folder' | 'folder-plus' | 'folder-tree' | 'gauge' | 'git-branch' | 'git-compare' | 'globe' | 'grid-2x2' | 'grip-vertical' | 'hard-drive' | 'hard-drive-download' | 'heading' | 'heart-pulse' | 'history' | 'hourglass' | 'house' | 'image' | 'inbox' | 'info' | 'key-round' | 'landmark' | 'layers' | 'layout-dashboard' | 'layout-grid' | 'layout-list' | 'layout-template' | 'lightbulb' | 'link' | 'list' | 'list-checks' | 'list-filter' | 'list-ordered' | 'loader' | 'loader-circle' | 'lock' | 'log-in' | 'map-pin' | 'map-pinned' | 'memory-stick' | 'message-square' | 'minus' | 'mouse-pointer-click' | 'network' | 'octagon-x' | 'package' | 'paintbrush' | 'panel-bottom' | 'panel-left' | 'panel-right-open' | 'paste' | 'pause' | 'pencil' | 'pin' | 'play' | 'plug' | 'plus' | 'power' | 'power-off' | 'puzzle' | 'radar' | 'refresh' | 'regex' | 'repeat' | 'replace' | 'rocket' | 'rotate-ccw' | 'rotate-cw' | 'route' | 'ruler' | 'scale' | 'scaling' | 'scroll-text' | 'search' | 'search-x' | 'select-all' | 'server' | 'server-cog' | 'settings' | 'settings-2' | 'share-2' | 'shield' | 'shield-alert' | 'shield-check' | 'shield-half' | 'shield-off' | 'ship' | 'signature' | 'sliders-horizontal' | 'split' | 'square' | 'square-stack' | 'square-terminal' | 'star' | 'star-filled' | 'status-error' | 'status-info' | 'status-success' | 'status-warning' | 'table' | 'tag' | 'tags' | 'target' | 'timer' | 'trash' | 'triangle-alert' | 'type' | 'umbrella' | 'undo' | 'unlink' | 'unplug' | 'user' | 'users' | 'waypoints' | 'webhook' | 'whole-word' | 'workflow' | 'wrap-text' | 'wrench' | 'zap';
 
 // @public (undocumented)
 export type IconProps = {
@@ -2916,6 +2964,7 @@ export type InspectorPanelProps = {
     readonly notice?: InspectorPanelNotice | undefined;
     readonly primary?: FormAction | undefined;
     readonly menu?: InspectorPanelMenu | undefined;
+    readonly footer?: ReactNode;
     readonly onCopy?: ((value: string) => void) | undefined;
     readonly children?: ReactNode;
 } & DataAttributes;
@@ -4980,6 +5029,7 @@ export type ResourceCardProps = {
     readonly meta?: string | undefined;
     readonly metrics?: readonly ResourceCardMetric[] | undefined;
     readonly tone?: ResourceCardTone | undefined;
+    readonly children?: ReactNode;
     readonly actions?: ReactNode;
     readonly menu?: {
         readonly id: string;
@@ -5082,6 +5132,7 @@ export type RichSelectOption = {
     readonly visual?: FacetVisual | undefined;
     readonly identity?: IdentityRef | undefined;
     readonly description?: string | undefined;
+    readonly meta?: string | undefined;
     readonly disabledReason?: string | undefined;
 };
 
@@ -5091,6 +5142,7 @@ export type RichSelectProps = {
     readonly onValueChange: (value: string) => void;
     readonly options: readonly RichSelectOption[];
     readonly placeholder?: string | undefined;
+    readonly search?: string | undefined;
     readonly label?: string | undefined;
     readonly invalid?: boolean | undefined;
     readonly readOnly?: boolean | undefined;
@@ -5755,6 +5807,9 @@ export function sortableStep(ids: readonly string[], id: string, step: -1 | 1): 
 } | undefined;
 
 // @public
+export function sortRows<TRow>(rows: readonly TRow[], columns: ReadonlyArray<DataTableColumn<TRow>>, sort: DataTableSort | undefined): readonly TRow[];
+
+// @public
 export function SourceChips(input: SourceChipsProps): JSX.Element | null;
 
 // @public
@@ -6214,6 +6269,7 @@ export type TextInputProps = {
     readonly label?: string | undefined;
     readonly placeholder?: string | undefined;
     readonly mono?: boolean | undefined;
+    readonly suffix?: string | undefined;
     readonly width?: TextInputWidth | undefined;
     readonly maxLength?: number | undefined;
     readonly allows?: ((text: string) => boolean) | undefined;
@@ -7140,6 +7196,27 @@ export type WorkspaceToolbarProps = {
 } & DataAttributes;
 
 // @public
+export function WorldMap(input: WorldMapProps): JSX.Element;
+
+// @public (undocumented)
+export type WorldMapPin = {
+    readonly id: string;
+    readonly latitude: number;
+    readonly longitude: number;
+    readonly label: string;
+    readonly valueText?: string | undefined;
+    readonly value?: number | undefined;
+    readonly tone?: ChipTone | DataColor | undefined;
+};
+
+// @public (undocumented)
+export type WorldMapProps = {
+    readonly label: string;
+    readonly pins: readonly WorldMapPin[];
+    readonly maxLabels?: number | undefined;
+} & DataAttributes;
+
+// @public
 export function worstStatusRole(roles: Iterable<StatusRole>): StatusRole | undefined;
 
 // @public
@@ -7156,6 +7233,7 @@ export type ZoneToggleProps = {
 // Warnings were encountered during analysis:
 //
 // dist/types/src/components/DataTable/types.d.ts:70:5 - (ae-forgotten-export) The symbol "StatusIndicator" needs to be exported by the entry point index.d.ts
+// dist/types/src/components/GraphCanvas/engine.d.ts:119:5 - (ae-forgotten-export) The symbol "GraphPathSplit" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/PageHeader/PageHeader.d.ts:180:5 - (ae-forgotten-export) The symbol "OnPageSaid" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/PanelBody/PanelBody.d.ts:55:5 - (ae-forgotten-export) The symbol "DataOfEach" needs to be exported by the entry point index.d.ts
 // dist/types/src/components/PanelBody/PanelBody.d.ts:56:5 - (ae-forgotten-export) The symbol "Said" needs to be exported by the entry point index.d.ts

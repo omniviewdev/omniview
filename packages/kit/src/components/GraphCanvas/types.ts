@@ -1,3 +1,4 @@
+import type { KindTileTone } from '../KindTile';
 import type { ReactNode } from 'react';
 import type { DataAttributes } from '../../shared/dataAttributes';
 import type { VisualRef } from '../../shared/visualRef';
@@ -126,6 +127,10 @@ export type CanvasNode = {
   readonly label: string;
   /** A second, muted line ("3 replicas", "Removed Dec 4"). */
   readonly sublabel?: string | undefined;
+  /** What tells it apart from another of its name (an ID): in its tip, its row of the list and what a screen reader hears, and never drawn on it. */
+  readonly identifier?: string | undefined;
+  /** `flow` only: `wide` gives the card 240 units in place of 184, for long names. Give it to every card of a drawing, so that its ranks stay even. */
+  readonly width?: 'wide' | undefined;
   /**
    * Why the node is as it is, in the caller's words ("Cannot reach replica"). A flow card's second line starts with it, the list's State column and a screen reader say it. It is not repeated where `stateLabel` or `status` already says the whole of it.
    */
@@ -197,6 +202,13 @@ export type CanvasEdge = {
   /** Status of this connection, independent of its relationship and strength. A merged line shows the worst eligible role. */
   readonly status?: { readonly role: StatusRole };
   readonly mark?: GraphMark | undefined;
+  /**
+   * One more fact of the connection, said by the ink of its line and its head, and by nothing else of them: the dashes and the width keep their own meaning. Selection, a comparison mark and a failing `status` take the ink before it. A line has it only with `meaning`, for a
+   * colour alone says nothing: the canvas lists the tones it draws with what they mean (in the key while that is open, else on the drawing), and the list and a screen reader say it. A merged line has it only when every connection in it has the same tone and meaning.
+   */
+  readonly tone?: KindTileTone | undefined;
+  /** What `tone` means, in the caller's words ("Weighted"). */
+  readonly meaning?: string | undefined;
   readonly dimmed?: boolean | undefined;
   /**
    * Whether the connection reads from `from` to `to`. Default `true`: an arrowhead at `to`. `false` says the sense of the connection is not known: it is drawn as a line with no head, and the list and the text alternative read it from either end ("Connected to Release, owns"),
@@ -242,6 +254,7 @@ export type GraphLegendEntry =
       readonly state: GraphEdgeState;
       readonly mark?: GraphMark | undefined;
       readonly directed?: boolean | undefined;
+      readonly tone?: KindTileTone | undefined;
       readonly label: string;
     }
   | { readonly kind: 'frame'; readonly label: string }
@@ -338,6 +351,11 @@ export type GraphCanvasReady = {
    * Rings fit again when the steps change while the person has not moved the view (a fit by the tool counts as not moved). A supplied `viewport` always takes precedence.
    */
   readonly fit?: string | undefined;
+  /**
+   * `flow` only: how a new drawing is first shown, and again when its box changes size while the person has not moved the view. `whole` (the default) shows all of it, however small that makes the cards. `readable` never draws the cards
+   * below 80% of their size: a drawing that does not fit at that scale starts at its centre (`centreId`, else its first rank), with no empty room past its edges, and the person pans to the rest. The Fit tool still shows the whole.
+   */
+  readonly firstFit?: 'whole' | 'readable' | undefined;
   /** The label of each ring, by step, in the caller's words. Without one the ring says "1 step", "2 steps". */
   readonly ringLabels?: Readonly<Record<number, string>> | undefined;
   readonly legend?: GraphLegend | undefined;

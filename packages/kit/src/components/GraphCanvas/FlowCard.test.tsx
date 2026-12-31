@@ -54,6 +54,16 @@ function folded(form: 'stack' | 'summary', members: readonly CanvasNode[]): Grap
 }
 
 describe('flow cards', () => {
+  it('says its identifier in its tips and to a screen reader, and never draws it', () => {
+    const { container } = render(
+      <FlowCard node={{ ...card, identifier: 'w-0c41' }} onImageError={vi.fn()} zoom="full" />,
+    );
+    const drawn = screen.getByRole('img', { name: /4x7b2, Worker · East, w-0c41/ });
+    expect(drawn.getAttribute('data-ov-tip')).toBe(`${name}, w-0c41`);
+    expect(container.querySelector('[data-ov-tip="Worker · East · w-0c41"]')).not.toBeNull();
+    expect(container.textContent).not.toContain('w-0c41');
+  });
+
   it('keeps the distinguishing suffix and the full spoken name when zoom drops detail', () => {
     const props = { node: { ...card, activity: 'attention' as const }, onImageError: vi.fn() };
     const { rerender } = render(<FlowCard {...props} zoom="full" />);

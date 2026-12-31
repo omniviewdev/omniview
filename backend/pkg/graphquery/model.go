@@ -199,6 +199,9 @@ type Coverage struct {
 	KeysLeft []KeysLeft `json:"keysLeft,omitempty"`
 	// Dangling counts, by rule, the references of the resources of a neighbourhood that match no holder the caller may read. It is left out when there is none.
 	Dangling []Dangling `json:"dangling,omitempty"`
+	// Listed lists, for each connection that holds a resource of the answer with an unanswered reference (see Node.Unanswered), the types of which the live index holds every resource that bears
+	// a key: the ground, with the reference, for saying that the connection has nothing of such a type that answers it. A type that is not listed here is one of which the host does not know that.
+	Listed []Listed `json:"listed,omitempty"`
 	// Left lists the types the caller may read that the history does not record, whose links a read of another instant than now left out. It is left out when there is none.
 	Left []LeftOut `json:"left,omitempty"`
 	// HistoryOff says that the person records no resource history, or that this build has none, so that the links that keys make are not followed: an answer to a contributor lacks them, and asking again does not bring them.
@@ -422,6 +425,9 @@ type Node struct {
 	// Stub is set on a node that stands for a resource that a link reaches and the caller may not read: it names the plugin and the type and nothing else, and the resource of the node
 	// holds the plugin alone. It is left out of every other node.
 	Stub *Stub `json:"stub,omitempty"`
+	// Unanswered lists the relationships that begin at the resource by a key that it refers to, of which every value was looked up now and is held by no resource of any connection that is open. It names
+	// no kind and no value. It is set only in a read of now that follows links, for a live resource whose links the walk follows, and says nothing of a relationship that it does not list.
+	Unanswered []string `json:"unanswered,omitempty"`
 	// Findings is added by the host only to an admitted live neighbourhood for the person's own window.
 	// Absence says nothing about whether the resource has been checked.
 	Findings *FindingBadge `json:"findings,omitempty"`

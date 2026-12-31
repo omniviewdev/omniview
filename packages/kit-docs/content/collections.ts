@@ -9,7 +9,7 @@ export const entries = {
       'Use fit="id" for the column that names each record and provide text for sampled widths on id and flex columns. Use lines={2} for a second metadata line.',
       'A last column with fit="fixed" and hideHeader is the row\'s commands: when the table scrolls sideways (a narrow page, a quick view beside it) it stays at the end edge and the other columns pass under it.',
       'Own sort and selection in the caller. Use sortKey to make a column sortable, and give each selection checkbox a row-specific name.',
-      'Pair onRowActivate with a Link or Button in the row. Row clicks do not add a keyboard tab stop.',
+      'Pair onRowActivate with a Link or Button in the row: row clicks do not add a keyboard tab stop. Where rows only open something elsewhere, set rowKeys: the table is then a grid whose rows take the focus, the arrows and Enter.',
       'Set pending while the first rows are on their way. The header stays as it will be and eight placeholder rows as tall as real rows fill the body after 250 ms, so nothing around the table moves when the rows arrive. A table that has rows keeps them: pending draws no placeholder over them.',
       'Use DataView when the table needs collection states, filters, and a footer. Use ListRows for short summaries that do not need sortable columns.',
     ],
@@ -123,6 +123,16 @@ export const entries = {
       'Name a choice in the user’s words and pass visual (a VisualRef) to draw the glyph the window resolved for what it stands for, the same one a row or a node draws. Counts are the caller’s: omit one that is not known, because zero is a count and prints as 0.',
       'A choice that cannot be changed takes a disabledReason: it stays a Tab stop, is muted, and says why to a screen reader and in its tip. Draw why in the row as a mark (a glyph and a name, such as eye-off and “Not recorded”) rather than a sentence; a note is for a short word that qualifies the choice.',
       'Each row is one native checkbox and one Tab stop, named by its whole row. Use QuickFilters for one choice among a few counted states, and ListFilterBar for the filters of a table.',
+    ],
+  },
+  FieldChanges: {
+    summary:
+      'What a change does, line by line, for the review before it is sent: what was, struck, and what will be; or what a thing that is made or removed says.',
+    guidance: [
+      'Name the lines with label and give each a label. Pass before and after for a line that changes; pass one of them alone for a thing that is made or removed.',
+      'A side that holds nothing is an empty text or an empty list, and reads “none”. Do not leave it out: a side left out says the thing is made or removed.',
+      'Several values are a list, one to a line. Set mono for identifiers and code. Nothing is cut: a review shows all of what is sent.',
+      'For one value in a line of text use ValueChange; to compare two whole records, with what did not change, use DiffView.',
     ],
   },
   KeyValue: {

@@ -14,6 +14,15 @@ export const entries = {
       'busy announces work immediately and replaces an existing glyph after one second. It does not block activation or change the label.',
     ],
   },
+  CopyButton: {
+    summary:
+      'Copy a text and say that it did: a copy glyph or a labelled button that reads Copied for a moment, and never does when the clipboard refused.',
+    guidance: [
+      'Pass what is copied as text and name it in label without the verb (“record”, “name server ns-1.example.net”): the button is “Copy <label>”, then “Copied <label>”.',
+      'Use the icon beside one value (size="row" in a table or a list); use face="words" where copying is a command of its own.',
+      'PageHeader facts and InspectorPanel rows copy through their caller, and a stored secret is SensitiveValue, which copies only while the value is shown.',
+    ],
+  },
   IconButton: {
     summary:
       'Use an icon-only command for a familiar toolbar or row action. Use Button if visible text is needed.',
@@ -46,6 +55,7 @@ export const entries = {
       'Update value through onValueChange. Wire onCommit for Enter and onBlur for commit on focus exit. Set dirty and onRevert to restore the applied value on Escape.',
       'Use maxLength for a length limit and allows to reject disallowed inserted text. allows does not validate the whole value or filter composition.',
       'Use mono for identifiers or addresses. Pick short, normal, wide, or fill for the available space. Use readOnly for selectable facts and disabledReason for unavailable edits.',
+      'Use suffix for words that follow the text and are not typed, such as the domain of a name. They are not in value. Pass an empty text while they are not known, so the field keeps its focus when they arrive.',
     ],
   },
   TextArea: {
@@ -152,6 +162,7 @@ export const entries = {
       'Give each option a distinct string value, a plain-text label, and a visual: a registered glyph in a tone, or an image on the window’s own origin. Add a description for a second line, or disabledReason to keep an option listed but unavailable; it cannot be chosen and says why.',
       'Use placeholder while nothing is chosen. It is not an option and cannot be chosen.',
       'The list is the value picker’s popup in one-choice mode, in the top layer so it works inside a dialog. It opens on the chosen row, which is ticked; the arrows open and move, Enter and Space choose, Escape closes and returns the focus.',
+      'Give search a name when there are too many options to read: the list opens on a field that narrows it by label and second line. Every character, a space too, is the field’s then, and Enter chooses. Use meta for a few muted words at the end of an option, such as its kind and place; they give way before the label.',
       'Typing the start of an option’s label goes to that option, as in a native select: a closed select chooses it and stays shut, an open list moves to it and Enter chooses. The same letter again goes on to the next option that starts with it, and an option that cannot be chosen is passed over.',
       'It is one Tab stop in every engine: it names tabindex 0, as Button does, because WebKit leaves a button that names none out of the Tab order.',
       'readOnly and disabledReason keep the control focusable but prevent opening or changing it. Use Field help or a message to explain the restriction.',
@@ -214,7 +225,8 @@ export const entries = {
     summary:
       'Choose one thing among many from a gallery of cards in titled groups, each card a tile, a title and one line.',
     guidance: [
-      'Use it where the choice is the whole of a step and a plain list would lose what tells the options apart: a kind to make, a template to start from. For a few options that are only words use SegmentedControl or Select; for a choice inside a form with a mark on each option use RichSelect.',
+      'Use it where the choice is the whole of a step and a plain list would lose what tells the options apart: a kind to make, a template to start from. For a few options that are only words use SegmentedControl or Select; for a choice among many options with a mark on each use RichSelect.',
+      'In a form, set layout="form" for a few choices that each need a word of what they do: compact cards of 160 px at the least with a plain glyph, the chosen one filled. A single group needs no title there; the label names it.',
       'Name the group with label. Own value (an empty text is none) and apply onValueChange. Group the cards by what they are, give each a stable value, a plain-text title and one line that says what the choice is, and a visual: a registered glyph in a tone, or an image on the window’s own origin. A mark of your own, such as a brand mark, goes in lead.',
       'The group is one Tab stop: the chosen card, else the first that can be chosen. The arrows, Home and End move through all the cards in the order of the page and choose the card they reach; Space or a click chooses; Enter or a double click chooses and calls onActivate, for the step that goes on with the choice.',
       'The chosen card has a ring and a check mark, so color is never the only cue. A card with disabledReason stays in its group, reachable by the arrows, and says why in place of its description and in its tooltip; it is never chosen.',

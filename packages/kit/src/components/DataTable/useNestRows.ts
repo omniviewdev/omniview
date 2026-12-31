@@ -132,7 +132,11 @@ function sortGroup<TRow>(
  * A function from the roots to the lines on screen, which remembers the order of the groups it has shown (and of no other). A new sort starts
  * from that order, as the flat table's does: it is what decides where values that no comparison can order (NaN, mixed kinds) end up.
  */
-function createNest<TRow>(getRowKey: (row: TRow) => string, immutable: boolean) {
+function createNest<TRow>(
+  getRowKey: (row: TRow) => string,
+  immutable: boolean,
+  groupsFirst: boolean,
+) {
   let groups = new Map<string | undefined, Group<TRow>>();
   let seen: readonly TRow[] | undefined;
   return (
@@ -149,24 +153,50 @@ function createNest<TRow>(getRowKey: (row: TRow) => string, immutable: boolean) 
     const out: Array<NestEntry<TRow>> = [];
     // The last entry of each level: the parent of what comes under it.
     const path: Array<NestEntry<TRow>> = [];
+    // One set of siblings in the sort's order, sorted once for each pass.
+    const ordered = (siblings: readonly TRow[], parent: string | undefined): Group<TRow> => {
+      const done = next.get(parent);
+      if (done?.rows === siblings) {
+        return done;
+      }
+
+      const last = groups.get(parent);
+      const group =
+        kept && last?.rows === siblings && last.column === column && last.descending === descending
+          ? last
+          : sortGroup(siblings, last, kept, getRowKey, column!, descending);
+      next.set(parent, group);
+      return group;
+    };
+    // The roots that head others, by the first row of each in the sort; then the roots that head none.
+    const gathered = (list: readonly TRow[]): readonly TRow[] => {
+      const heads: TRow[] = [];
+      const firsts: unknown[] = [];
+      const leaves: TRow[] = [];
+      for (const root of list) {
+        const under = children(root);
+        if (under === undefined || under === 'loading' || under.length === 0) {
+          leaves.push(root);
+        } else {
+          heads.push(root);
+          firsts.push(column!.sortKey?.(ordered(under, getRowKey(root)).sorted[0]!));
+        }
+      }
+
+      const compare = comparer(firsts, column!.id, column!.sortKind === 'number', descending);
+      const order = heads.map((_, index) => index).sort(compare);
+      return [...order.map((index) => heads[index]!), ...ordered(leaves, undefined).sorted];
+    };
     walk<TRow>(roots, open, {
       id: getRowKey,
       children,
       order:
         column === undefined
           ? undefined
-          : (siblings, parent) => {
-              const last = groups.get(parent);
-              const group =
-                kept &&
-                last?.rows === siblings &&
-                last.column === column &&
-                last.descending === descending
-                  ? last
-                  : sortGroup(siblings, last, kept, getRowKey, column, descending);
-              next.set(parent, group);
-              return group.sorted;
-            },
+          : (siblings, parent) =>
+              groupsFirst && parent === undefined
+                ? gathered(siblings)
+                : ordered(siblings, parent).sorted,
       row: (original, id, level, parent, expandable, expanded, setSize, position) => {
         const entry: NestEntry<TRow> = {
           id,
@@ -204,6 +234,32 @@ function createNest<TRow>(getRowKey: (row: TRow) => string, immutable: boolean) 
   };
 }
 
+/** The rows in the order a table with this sort draws them, for what draws the same rows another way (cards). The rows as given where no column of that name sorts. */
+export function sortRows<TRow>(
+  rows: readonly TRow[],
+  columns: ReadonlyArray<DataTableColumn<TRow>>,
+  sort: DataTableSort | undefined,
+): readonly TRow[] {
+  const column = columns.find(
+    (candidate) => candidate.id === sort?.column && candidate.sortKey !== undefined,
+  );
+  if (column === undefined) {
+    return rows;
+  }
+
+  const values = rows.map((row) => column.sortKey?.(row));
+  const compare = comparer(
+    values,
+    column.id,
+    column.sortKind === 'number',
+    sort?.direction === 'descending',
+  );
+  return rows
+    .map((_, index) => index)
+    .sort(compare)
+    .map((index) => rows[index]!);
+}
+
 /** The lines of a nested table, or undefined for a flat one. */
 export function useNestRows<TRow>({
   rows,
@@ -228,11 +284,12 @@ export function useNestRows<TRow>({
         );
   const descending = sort?.direction === 'descending';
   const children = nest?.children;
+  const groupsFirst = nest?.groupsFirst === true;
   // A table that stops nesting forgets the order of its groups, as the flat one does of its rows while it has none.
   const flat = children === undefined;
   const lines = useMemo(
-    () => (flat ? undefined : createNest(getRowKey, rowsAreImmutable)),
-    [flat, getRowKey, rowsAreImmutable],
+    () => (flat ? undefined : createNest(getRowKey, rowsAreImmutable, groupsFirst)),
+    [flat, getRowKey, rowsAreImmutable, groupsFirst],
   );
   const open = nest?.open;
   return useMemo(

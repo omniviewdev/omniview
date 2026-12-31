@@ -1,4 +1,5 @@
 import type { IconName, StatusRole } from '@omniviewdev/kit';
+import { relationWords } from '@omniviewdev/runtime/api';
 import type { GraphSkipReason } from '@omniviewdev/runtime/models';
 import {
   CANVAS,
@@ -59,8 +60,7 @@ export const rankOf = (type: string): number => {
 
 /** A plugin's own relation is `<plugin>.<name>`: the section says the name, in words. */
 const nameOf = (type: string): string => {
-  const [, ...rest] = type.split('.');
-  const name = (rest.length === 0 ? type : rest.join('.')).replaceAll('_', ' ');
+  const name = relationWords(type);
   return `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
 };
 
@@ -250,6 +250,41 @@ export const GRAPH = {
     `Relationship graph, centred on ${centre}. One step up and one down. Showing ${String(nodes)} resources and ${String(edges)} ${edges === 1 ? 'relationship' : 'relationships'}.`,
 } as const;
 
+/** What the graph of a page's own object says in a tab of the page (`ObjectGraph.tsx`). */
+export const OBJECT_GRAPH = {
+  /** The words of a graph with nothing in it, where the page's plugin gives none. */
+  empty: 'Nothing related',
+  waiting: {
+    title: 'Not read yet',
+    hint: 'This kind is not read yet. The graph is drawn when it is.',
+  },
+  unlisted: {
+    title: 'Not listed yet',
+    hint: 'What is recorded of this connection does not have this resource.',
+    /** What came of the ask to list it. One that is kept says its time by a mark. */
+    listing: 'It is being listed now.',
+    none: 'There was nothing to list: the connection is not connected, or it keeps this kind current itself.',
+  },
+  /** The object stands alone, and that is not known to be all: why. */
+  alone: {
+    pending: {
+      title: 'Nothing recorded yet',
+      hint: 'Some of what can be related to this resource is not read yet.',
+    },
+    unread: {
+      title: 'Not everything could be read',
+      hint: 'Nothing related was found in what was read.',
+    },
+    unmatched: {
+      title: 'Refers to something not found',
+      hint: 'This resource refers to an ID that nothing you can open has.',
+    },
+  },
+  missing: { title: 'This resource is gone', hint: 'It is no longer where this page found it.' },
+  outside: 'No graph of this kind',
+  failed: 'Couldn’t read the graph',
+} as const;
+
 export const MORE = {
   show: (count: number): string => `Show all ${String(count)}`,
   fewer: 'Show fewer',
@@ -323,6 +358,13 @@ export const INDEX = {
         'The keys of some connections are listed when they connect and when asked, so their links are as of this time.',
     } satisfies MarkWords,
   } satisfies Readonly<Record<IndexState, MarkWords>>,
+  /** In place of `Links as of` where the resources themselves are as of the lists. */
+  asOf: {
+    icon: 'history',
+    label: 'As of',
+    description:
+      'Some kinds here are listed when their connection connects and when asked, so what is shown of them is as of this time.',
+  } satisfies MarkWords,
   unmatched: {
     icon: 'unplug',
     label: 'Points elsewhere',
@@ -330,11 +372,12 @@ export const INDEX = {
       'Some resources here, in this resource’s neighbourhood, refer to an ID that nothing you can open has. Counted, not named.',
   } satisfies MarkWords,
   refresh: 'Refresh links',
-  /** The host lists a connection at most once in an interval: a refusal is a wait, with the time it ends. */
-  refused: {
+  /** The host lists a connection at most once in an interval, and keeps what is asked sooner until it ends. */
+  scheduled: {
     icon: 'hourglass',
-    label: 'Refresh available at',
-    description: 'Links were listed moments ago.',
+    label: 'Lists again at',
+    description:
+      'The connection was listed moments ago, or is being listed. It lists again at this time.',
   } satisfies MarkWords,
   failed: {
     icon: 'triangle-alert',

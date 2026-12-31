@@ -1,24 +1,43 @@
 import { dateFromInstant, parseInstant, type Cell } from '@omniviewdev/kit';
-import { useGraphBinding, type GraphBinding } from '@omniviewdev/runtime/api';
+import {
+  graphHintAttributes,
+  NAME_FACT,
+  useGraphBinding,
+  type GraphBinding,
+} from '@omniviewdev/runtime/api';
 import type {
   GraphHistoryTypeState,
   GraphNeighbourhood,
   GraphNode,
 } from '@omniviewdev/runtime/models';
-import type { DataState, ResourceReference } from '@omniviewdev/runtime/ui/v2';
+import {
+  typeVisualKey,
+  visualSource,
+  type DataState,
+  type ResourceReference,
+  type VisualKey,
+} from '@omniviewdev/runtime/ui/v2';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useGraphPacks, type GraphPacks } from '../../../graph/view/useGraphPacks';
+import { OF_OBJECT } from './lenses';
 import { useRecordingActivity } from '../../../graph/recordingActivity';
 import { line } from '../../../shell/core/notices/text';
 import { useRelationshipActivity } from './activity';
 import {
+  calledIn,
   catalogKey,
+  NO_CALLED,
   relationshipsOf,
+  polledTypesOf,
+  trustedOf,
+  type Called,
   type Group,
   type KindNames,
   type OtherKindNames,
   type Relationships,
   type Relistable,
 } from './model';
+import type { GraphWalk } from '../../../page';
 import type { NeighbourhoodBinding, RelationshipsPort } from './port';
 import type { Refreshes } from './refreshes';
 import { FAILED } from './words';
@@ -56,6 +75,8 @@ export type RelationshipsRequest = {
   readonly plugin: string;
   readonly connection: string;
   readonly reference: ResourceReference;
+  /** How far to follow the relationships, and which. Absent: one step each way over all of them, as the section reads. */
+  readonly walk?: GraphWalk | undefined;
 };
 
 /** What the host said of a read that failed: its code, its sentence, and whether asking again can change the answer. */
@@ -73,24 +94,54 @@ export type RelationshipGraphData = {
   readonly centre: GraphNode;
   readonly groups: readonly Group[];
   readonly names: KindNames;
+  readonly others: OtherKindNames;
+  readonly called: Called;
+  /** What the history recorded of the resources, of the read that says what they are called, and the instant that read is of. */
+  readonly recorded: Pick<GraphNeighbourhood, 'nodes' | 'settled'> | undefined;
+  /** The hints of the types that are drawn. A section reads none. */
+  readonly packs: GraphPacks;
   /** The same read with what the host records of the state of each resource, for the graph alone. None where the connection is not recorded: there the host would list whole kinds of the connection to answer it. */
   readonly states: NeighbourhoodBinding | undefined;
 };
 
-/** What the state of a resource means. The word that comes with it is recorded only when this changes, so it may be an earlier one. */
+/**
+ * What a person calls the resources, read apart from the relationships, so that a read of the names that fails or lags takes nothing from them: the ids stand. Read only where the connection is recorded, as the states are. The names of what the history keeps are good whether or not anything keeps them current.
+ */
+const NAME_FACTS: readonly string[] = [NAME_FACT];
+
+/** The types of an answer that a pack can hint, once each and in a stable order. */
+const typesOf = ({ nodes }: GraphNeighbourhood): readonly VisualKey[] =>
+  [
+    ...new Set(
+      nodes.flatMap(({ stub, unresolved, resource }) =>
+        stub !== undefined || unresolved
+          ? []
+          : [typeVisualKey(resource.reference.address.provider, resource.reference.address.type)],
+      ),
+    ),
+  ].sort();
+
+/** What the state of a resource means. The word that comes with it is not asked for: it is current from a plugin that tracks `status` as `changes`, and may be an earlier one from a plugin that tracks it as `latest`,
+ * for then a change of the word alone is not recorded. */
 const STATE_FACTS = ['statusRole'];
 
 /**
  * The read that counts what is related to the resource, for an answer that a bound cut and for no other: to count, the host lists the kind of the resource itself, which the relationships alone do not need. It holds the resource
  * and no neighbour, and follows no key, for a link by key is in no count.
  */
-export type Counting = { readonly binding: NeighbourhoodBinding; readonly names: KindNames };
+export type Counting = {
+  readonly binding: NeighbourhoodBinding;
+  readonly names: KindNames;
+  readonly walk: GraphWalk | undefined;
+};
 
 export type RelationshipsState =
   /** The first read has not answered: nothing is drawn. */
   | { readonly kind: 'loading' }
   /** The host is not reading this kind yet. Nothing failed and nothing is drawn: the host reads again by itself, and tells, once it has a listing. */
   | { readonly kind: 'waiting' }
+  /** What is recorded does not have the object, which the page has read. */
+  | { readonly kind: 'unlisted' }
   /** The object named by the page is no longer at this address. */
   | { readonly kind: 'missing' }
   /** The hub reads no relationships for objects of this kind: nothing failed, and asking again answers the same. */
@@ -143,22 +194,26 @@ const AUTHORITY_FAILURE: Problem = {
 };
 
 /**
- * What the person's ask for connections to list their keys again came to: under way, refused by the host because a list was asked for a moment ago (a wait, with the time it ends when the host said), or failed. A refusal and a failure are gone when the next answer of the
- * binding comes, which is what a list that landed makes. `ask` is made once for each connection at a time, and not for one that was refused before the time it said.
+ * What the person's ask for connections to list their keys again came to: under way, kept by the host until a time because a list was asked for a moment ago, or failed. That is gone when the next answer of the binding comes, which is what a list that landed makes.
  */
 export type Relisting = {
   readonly busy: boolean;
-  readonly refused: { readonly until: Cell | undefined } | undefined;
+  /** When the host lists what was asked and is kept. */
+  readonly scheduled: { readonly until: Cell | undefined } | undefined;
+  /** What the host made of the last ask of the page's own connection. */
+  readonly own: Feedback['kind'] | undefined;
   readonly failed: boolean;
-  readonly ask: (connections: readonly Relistable[]) => void;
+  readonly ask: (connections: readonly Relistable[]) => Promise<void>;
 };
 
-/** What one connection said of the ask: the host refused it until a time (when it said), or the call failed. Nothing is said of one that was started. */
+/** What one connection said of the ask: the host keeps it until a time (when it said), lists now, has nothing to list, or the call failed. */
 type Feedback =
-  | { readonly kind: 'refused'; readonly until: number | undefined }
+  | { readonly kind: 'scheduled'; readonly until: number | undefined }
+  | { readonly kind: 'listing' }
+  | { readonly kind: 'none' }
   | { readonly kind: 'failed' };
 
-/** What the connections said of the asks, for the answer (`at`, its `generation`) that was there when they said it: the next answer ends it. The deadlines that keep a refused connection from being asked again are not this, and are kept apart. */
+/** What the connections said of the asks, for the answer (`at`, its `generation`) that was there when they said it: the next answer ends it. */
 type Said = { readonly at: number; readonly byConnection: ReadonlyMap<string, Feedback> };
 
 const NO_SAYING: Said = { at: 0, byConnection: new Map() };
@@ -195,6 +250,8 @@ export type Relationship = {
   readonly live: boolean;
   /** The person's Refresh or Retry. */
   readonly refresh: () => void;
+  /** The person's Retry where a list can bring what is missing: the kinds it can come of are listed, and then the object is read. */
+  readonly relistAndRead: () => void;
   /** The person's ask for the connections whose keys have no source of updates to list them again. */
   readonly relisting: Relisting;
 };
@@ -222,6 +279,7 @@ export function useRelationships(
   port: RelationshipsPort,
   request: RelationshipsRequest,
   refreshes: Refreshes,
+  present = false,
 ): Relationship {
   const [held] = useState(request);
   const [attempt, setAttempt] = useState(0);
@@ -338,11 +396,13 @@ export function useRelationships(
     generation,
     refresh: refreshBinding,
   } = useGraphBinding(withheld ? undefined : binding);
+  /** The read that the person asked for last. */
+  const reading = useRef(Promise.resolve());
   const refresh = useMemo(
     () => () => {
       setBusy(true);
       setAttempt((count) => count + 1);
-      void refreshBinding()
+      reading.current = refreshBinding()
         .catch(() => undefined)
         .finally(() => {
           setBusy(false);
@@ -351,6 +411,58 @@ export function useRelationships(
     [refreshBinding],
   );
   useEffect(() => refreshes.subscribe(refresh), [refreshes, refresh]);
+
+  const isRecorded =
+    connection?.recording?.connected === true &&
+    connection.recording.types.some(
+      ({ type, state: following }) =>
+        type === held.reference.address.type && following === 'recording',
+    );
+  // An answer that was walked live holds no recorded edge: naming a fact would make the host list whole kinds of the connection.
+  const isAnswered = data !== undefined;
+  const isWalked = data?.edges.some(({ origin }) => origin === 'live') === true;
+  // The cards of a walk say the chips that the packs of its types declare and the host's own, as the Graph page's do: their facts come with the names, in one read.
+  const walked = held.walk !== undefined;
+  const typeText = useMemo(
+    () => JSON.stringify(walked && data !== undefined ? typesOf(data) : []),
+    [walked, data],
+  );
+  const types = useMemo(() => JSON.parse(typeText) as VisualKey[], [typeText]);
+  const packs = useGraphPacks(types, visualSource);
+  const factText = JSON.stringify(
+    walked && data !== undefined
+      ? graphHintAttributes(OF_OBJECT, false, data, packs, true)
+      : NAME_FACTS,
+  );
+  const nameBinding = useMemo<NeighbourhoodBinding | undefined>(
+    () =>
+      isRecorded && binding !== undefined && isAnswered && !withheld && !isWalked
+        ? {
+            ...binding,
+            request: { ...binding.request, attributes: JSON.parse(factText) as string[] },
+          }
+        : undefined,
+    [isRecorded, binding, isAnswered, withheld, isWalked, factText],
+  );
+  const { data: factsNow, refresh: refreshNames } = useGraphBinding(nameBinding);
+  // Another type in the answer asks for other facts, which is another read: what was read stands until it has answered.
+  const [factsBefore, setFactsBefore] = useState<GraphNeighbourhood>();
+  if (factsNow !== undefined && factsNow !== factsBefore) {
+    setFactsBefore(factsNow);
+  }
+
+  const facts = nameBinding === undefined ? undefined : (factsNow ?? factsBefore);
+  const called = useMemo(() => (facts === undefined ? NO_CALLED : calledIn(facts.nodes)), [facts]);
+  const hasNames = nameBinding !== undefined;
+  useEffect(
+    () =>
+      hasNames
+        ? refreshes.subscribe(() => {
+            void refreshNames().catch(() => undefined);
+          })
+        : undefined,
+    [refreshes, hasNames, refreshNames],
+  );
 
   // The names of the kinds of the other connections that the answer reaches, each from its own catalog: asked once for each plugin and connection, and again when the page's names are. The section draws at once, with the types as their names, and each catalog names its
   // rows as it arrives, so that a slow one hides nothing. A catalog that cannot be read names nothing: its rows keep the types, and take no name from another connection.
@@ -387,11 +499,10 @@ export function useRelationships(
     };
   }, [port, wanted, attempt, recorded]);
 
-  // The person's ask for connections to list their keys again, one call for each connection that is not being asked for already and has not been refused until a time that has not come, and none for any other reason. The host lists a connection at most once in an interval
-  // whoever asks, so a press that it would refuse is not made. The calls settle on their own, and what each says is said as it settles: one that is slow holds back none, and one that failed takes nothing of what another answered. The deadlines are kept apart from what is said.
+  // The person's ask for connections to list their keys again, one call for each connection and none while the same is being asked: what the host is asked too soon it keeps, and says when it runs. The calls settle on their own, and what each says is said as it settles: one that
+  // is slow holds back none, and one that failed takes nothing of what another answered.
   const drawn = useRef(true);
   const flying = useRef(new Set<string>());
-  const waits = useRef(new Map<string, number>());
   useEffect(() => {
     drawn.current = true;
     return () => {
@@ -404,12 +515,8 @@ export function useRelationships(
     answered.current = generation;
   }, [generation]);
   const ask = useCallback(
-    (connections: readonly Relistable[]) => {
-      const now = Date.now();
-      const due = connections.filter(
-        (one) =>
-          !flying.current.has(listedOf(one)) && (waits.current.get(listedOf(one)) ?? 0) <= now,
-      );
+    async (connections: readonly Relistable[]) => {
+      const due = connections.filter((one) => !flying.current.has(JSON.stringify(one)));
       if (due.length === 0) {
         return;
       }
@@ -424,8 +531,7 @@ export function useRelationships(
       };
 
       for (const one of due) {
-        flying.current.add(listedOf(one));
-        waits.current.delete(listedOf(one));
+        flying.current.add(JSON.stringify(one));
       }
 
       setFlyingNow(new Set(flying.current));
@@ -434,51 +540,66 @@ export function useRelationships(
           byConnection.delete(listedOf(one));
         }
       });
-      for (const one of due) {
+      const calls = due.map(async (one) => {
         const key = listedOf(one);
-        const settle = (feedback: Feedback | undefined): void => {
-          flying.current.delete(key);
+        const settle = (feedback: Feedback): void => {
+          flying.current.delete(JSON.stringify(one));
           if (!drawn.current) {
             return;
           }
 
           setFlyingNow(new Set(flying.current));
-          if (feedback !== undefined) {
-            say((byConnection) => byConnection.set(key, feedback));
-          }
+          say((byConnection) => byConnection.set(key, feedback));
         };
 
-        Promise.resolve(port.refreshLinks(one.plugin, one.connection)).then(
+        await Promise.resolve(port.refreshLinks(one.plugin, one.connection, one.types)).then(
           (result) => {
-            const until = result.outcome === 'refused' ? parseInstant(result.retryAt) : undefined;
-            const ends =
-              until === undefined ? undefined : dateFromInstant(until.toString()).getTime();
-            if (ends !== undefined) {
-              waits.current.set(key, ends);
+            if (result.outcome === 'scheduled') {
+              const until = parseInstant(result.retryAt);
+              settle({
+                kind: 'scheduled',
+                until:
+                  until === undefined ? undefined : dateFromInstant(until.toString()).getTime(),
+              });
+            } else {
+              settle({ kind: result.outcome === 'none' ? 'none' : 'listing' });
             }
-
-            // A refusal whose time has passed is no wait: nothing is said of it.
-            settle(
-              result.outcome === 'refused' && (ends === undefined || ends > Date.now())
-                ? { kind: 'refused', until: ends }
-                : undefined,
-            );
           },
           () => {
             settle({ kind: 'failed' });
           },
         );
-      }
+      });
+      await Promise.all(calls);
     },
     [port],
   );
+  const { plugin, connection: connectionID } = held;
+  const { type } = held.reference.address;
+  // The person's Refresh and Retry list again what nothing keeps current of what is drawn: the read that goes with it says what the last list held, and the host tells when the new one has landed. The ask is made once that read has answered, for what the host says of an
+  // ask is said until the next answer. An object that no list has had yet has its own kind listed.
+  const relist = useCallback(
+    (isRetry: boolean) => {
+      const kinds = polledTypesOf(data, { plugin, connection: connectionID, type });
+      const types = kinds.length === 0 && isRetry ? [type] : kinds;
+      if (types.length > 0) {
+        void reading.current.then(async () => ask([{ plugin, connection: connectionID, types }]));
+      }
+    },
+    [ask, data, plugin, connectionID, type],
+  );
+  useEffect(
+    () =>
+      refreshes.onPress(() => {
+        relist(false);
+      }),
+    [refreshes, relist],
+  );
+  const relistAndRead = useCallback(() => {
+    refresh();
+    relist(true);
+  }, [refresh, relist]);
 
-  const isRecorded =
-    connection?.recording?.connected === true &&
-    connection.recording.types.some(
-      ({ type, state: following }) =>
-        type === held.reference.address.type && following === 'recording',
-    );
   const states = useMemo<NeighbourhoodBinding | undefined>(
     () =>
       isRecorded && binding !== undefined && !withheld
@@ -498,25 +619,31 @@ export function useRelationships(
       return undefined;
     }
 
-    const relationships = relationshipsOf(data, names, others);
+    const relationships = relationshipsOf(data, names, others, called);
     const centre = data.nodes[0];
     const graph =
-      centre === undefined || centre.stub !== undefined || relationships.groups.length === 0
+      centre === undefined ||
+      centre.stub !== undefined ||
+      (held.walk === undefined && relationships.groups.length === 0)
         ? undefined
         : {
             request: held,
-            answer: data,
+            answer: { ...data, coverage: trustedOf(data.coverage).coverage },
             centre,
             groups: relationships.groups,
             names,
+            others,
+            called,
+            recorded: facts,
+            packs,
             states: relationships.live ? undefined : states,
           };
     const counting =
       relationships.cut.length === 0 || counted === undefined
         ? undefined
-        : { binding: counted, names };
+        : { binding: counted, names, walk: held.walk };
     return { relationships, graph, counting };
-  }, [data, names, held, others, states, counted]);
+  }, [data, names, held, others, called, facts, packs, states, counted]);
 
   // A reset is asked again once until the next answer. A read under another authority is another view, which begins with nothing: what was drawn stands until it has said something.
   const isReset = state.phase === 'failed' && state.error?.class === 'retrying';
@@ -552,27 +679,27 @@ export function useRelationships(
   const shown = ready ?? drawnBefore;
 
   // What the connections said of the asks, of the connections that this answer holds and of this answer only.
-  const present = shown?.relationships.relistable;
+  const relistable = shown?.relationships.relistable;
   const relisting = useMemo<Relisting>(() => {
-    const here = new Set((present ?? []).map(listedOf));
+    const own = listedOf({ plugin, connection: connectionID });
+    const here = new Set([own, ...(relistable ?? []).map(listedOf)]);
     const heard =
       spoken.at === generation
         ? [...spoken.byConnection].filter(([key]) => here.has(key)).map(([, feedback]) => feedback)
         : [];
-    const refusals = heard.filter((feedback) => feedback.kind === 'refused');
-    const ends = refusals.flatMap((feedback) =>
-      feedback.until === undefined ? [] : [feedback.until],
-    );
+    const kept = heard.filter((feedback) => feedback.kind === 'scheduled');
+    const ends = kept.flatMap((feedback) => (feedback.until === undefined ? [] : [feedback.until]));
     return {
       busy: flyingNow.size > 0,
-      refused:
-        refusals.length === 0
+      own: spoken.at === generation ? spoken.byConnection.get(own)?.kind : undefined,
+      scheduled:
+        kept.length === 0
           ? undefined
           : { until: ends.length === 0 ? undefined : { kind: 'time', at: Math.max(...ends) } },
       failed: heard.some((feedback) => feedback.kind === 'failed'),
       ask,
     };
-  }, [present, spoken, generation, flyingNow, ask]);
+  }, [relistable, plugin, connectionID, spoken, generation, flyingNow, ask]);
   const incarnation = held.reference.incarnation;
   // A read that lost to a newer version of what it was reading is no failure: the host reads again for that version, and until it has, the answer there is stands. A read that stays behind is marked as not live.
   // Nor is a kind that the host has not listed, or is listing again: that is not a failure either. Until the hub has said what the connection records, it is not known to be one that will not be listed.
@@ -593,6 +720,9 @@ export function useRelationships(
   let said: RelationshipsState = { kind: 'loading' };
   if (failure !== undefined) {
     said = { kind: 'failed', problem: failure, busy };
+  } else if (present && (state.phase === 'replaced' || state.phase === 'not-found')) {
+    // The page's own read is the newer word on its object.
+    said = { kind: 'unlisted' };
   } else if (
     state.phase === 'replaced' ||
     (state.phase === 'not-found' && incarnation !== undefined && incarnation !== '')
@@ -619,8 +749,10 @@ export function useRelationships(
       kind: 'ready',
       relationships: shown.relationships,
       counting: shown.counting,
+      // The section's list stands in while its graph is withheld. A walk has nothing else to show: its graph stands, and is marked as not live.
       graph:
-        (superseded || state.phase === 'ready') && state.freshness !== 'paused'
+        held.walk !== undefined ||
+        ((superseded || state.phase === 'ready') && state.freshness !== 'paused')
           ? shown.graph
           : undefined,
     };
@@ -661,6 +793,7 @@ export function useRelationships(
     state: said,
     live: state.freshness === 'live' && state.phase === 'ready',
     refresh,
+    relistAndRead,
     relisting,
   };
 }

@@ -14,13 +14,17 @@ const SERVICE = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.Gra
 export type RefreshLinksRequest = {
   readonly pluginID: string;
   readonly route: { readonly connection: string };
+  /** The types to list again, of the ones that are polled. Absent: all of them. */
+  readonly types?: readonly string[];
+  /** An action of a person changed something of these types: the types that point at them are listed too. */
+  readonly written?: boolean;
 };
 
 /**
- * What a request to list again did: `started`, a list was asked for; `joined`, a list is under way and the request is one with it; `refused`, the connection was asked to list less than an interval ago, so nothing was asked and `retryAt` says when it may be; `none`,
- * there is nothing to list (the connection is not connected, none of its types is polled and bears keys, or none is stale).
+ * What a request to list again did: `started`, a list was asked for; `joined`, a list that was asked for and has not begun answers it too; `scheduled`, the connection was asked to list less than an interval ago, or a list that began before is under way, so the request is
+ * kept and runs at `retryAt`; `none`, there is nothing to list (the connection is not connected, or none of the types asked for is polled and bears keys).
  */
-export type RefreshOutcome = 'started' | 'joined' | 'refused' | 'none';
+export type RefreshOutcome = 'started' | 'joined' | 'scheduled' | 'none';
 
 /** What a request to list again answers. It says nothing of what the host holds of the keys of the connection: the change that a list makes when it lands is told as any change of what a window reads is. */
 export type RefreshLinksResult = {

@@ -30,6 +30,11 @@ func (c *call) completeLinks(ctx context.Context, j *joiner) error {
 // Left and Dropped from the index are connection-wide and type-wide totals, not counts of admitted resources. Neither is passed on.
 func (j *joiner) coverage() {
 	j.c.linkCoverage(&j.hood.Coverage, j.atNow, j.seam)
+	for _, connection := range j.c.reach.Connections() {
+		if types := j.whole[connection.Key]; len(types) > 0 {
+			j.hood.Coverage.Listed = append(j.hood.Coverage.Listed, Listed{Plugin: connection.Plugin, Connection: connection.Connection, Types: types})
+		}
+	}
 }
 
 // linkCoverage says how far to trust the links of an answer that follows links, for the connections of its reach alone: the types whose keys the index does not know as of now (read at now), or

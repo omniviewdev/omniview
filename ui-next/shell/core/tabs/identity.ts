@@ -165,10 +165,10 @@ function placeOf(face: Face, path: readonly Crumb[]): readonly string[] {
   );
 }
 
-/** The title in the short label format: the name of the resource the tab is about, as the host's context says it, and the title for a tab that is about none or whose resource has no name. */
+/** The title in the short label format: the name of the resource the tab is about, as its page gives it, else as the host's context says it, and the title for a tab that is about none or whose resource has no name. */
 function shortTitleOf(face: Face): string {
-  const name = face.context?.resource?.name;
-  return name === undefined || name === '' ? face.title : name;
+  const names = [face.named, face.context?.resource?.name];
+  return names.find((name) => name !== undefined && name !== '') ?? face.title;
 }
 
 /** What of a qualifier a tab draws at any width (`Identity.cut`): as much as the narrowest face has room for, beside its glyph. The last word alone may tell two apart. */

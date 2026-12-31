@@ -1126,7 +1126,7 @@ function layoutFlow(
     const ring = model.rings.get(id) ?? 0;
     const form = node.form ?? 'card';
     const side = arranged.sides.get(id)!;
-    const label = flowLabel(node.label, form);
+    const label = flowLabel(node.label, form, node.width);
     const sublabel = nodeSublabel(node.sublabel, form);
     const hidden = hiddenOf(node);
     const groupId = node.groupId !== undefined && arranged.paths.has(id) ? node.groupId : undefined;

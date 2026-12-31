@@ -180,3 +180,18 @@ describe('ResourceCard', () => {
     }
   });
 });
+
+describe('ResourceCard: what it holds of its own', () => {
+  it('stands after the facts and before the commands, and takes no band when there is none', () => {
+    const { container, rerender } = render(
+      card({ metrics: METRICS, actions: <Button>Open</Button>, children: <p>two zones</p> }),
+    );
+    const parts = () =>
+      [...root(container).querySelector('[data-ov-part="body"]')!.children].map((part) =>
+        part.getAttribute('data-ov-part'),
+      );
+    expect(parts()).toEqual(['identity', 'metrics', 'content', 'actions']);
+    rerender(card({ metrics: METRICS, children: false }));
+    expect(parts()).toEqual(['identity', 'metrics']);
+  });
+});

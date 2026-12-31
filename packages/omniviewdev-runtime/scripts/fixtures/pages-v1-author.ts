@@ -69,7 +69,7 @@ const detail = {
     scope: [scope],
     source: {
       state: { kind: 'ready' },
-      view: { tabs: { overview: { kind: 'custom', content: route.params?.name }, figures: { kind: 'overview', sections: [stats, room, { ...spread, label: 'Parts by site', max: 4 }, trend, restarts, health], events: [{ id: 'release', label: 'Release 42', startMs: observed }, { id: 'window', label: 'Maintenance', startMs: observed - 60_000, endMs: observed, tone: 'warning' }] } } },
+      view: { tabs: { overview: { kind: 'custom', content: route.params?.name }, topology: { kind: 'graph', down: 4, relationships: ['owns'], beside: 'Notes', empty: { title: 'Nothing here' } }, figures: { kind: 'overview', sections: [stats, room, { ...spread, label: 'Parts by site', max: 4 }, trend, restarts, health], events: [{ id: 'release', label: 'Release 42', startMs: observed }, { id: 'window', label: 'Maintenance', startMs: observed - 60_000, endMs: observed, tone: 'warning' }] } } },
       refreshing: false,
       refresh: () => Promise.resolve(),
     },

@@ -9,12 +9,12 @@ import {
   type ListRow,
 } from '@omniviewdev/kit';
 import {
-  graphLenses,
   idOfEdge,
+  NAME_FACT,
   openResource,
   projectGraph,
   useGraphBinding,
-  type GraphLens,
+  type GraphProjection,
   type SceneEdge,
   type SceneNode,
 } from '@omniviewdev/runtime/api';
@@ -22,17 +22,12 @@ import type { GraphNode } from '@omniviewdev/runtime/models';
 import { addressKey, unobservedSet, type GraphShowResultV1 } from '@omniviewdev/runtime/ui/v2';
 import { useEffect, useMemo, useState } from 'react';
 import { SCENE_WORDS } from '../../../graph/words';
-import type { Row } from './model';
+import { AROUND } from './lenses';
+import { idOf, trustedOf, type Row } from './model';
 import type { RelationshipGraphData } from './read';
 import type { Refreshes } from './refreshes';
 import styles from './RelationshipsSection.module.css';
 import { GRAPH, ROW_MARKS, STATES } from './words';
-
-/** The frames and folds of ownership, with every relationship in the ranks. Around one object most relationships are not of ownership. Left out of the ranks, they would join cards of one column, and their lines would have to go round the others. */
-const AROUND: GraphLens = {
-  ...graphLenses.ownership,
-  spine: ['hierarchy', 'flow', 'reference', 'placement'],
-};
 
 /** What a card says of the state of its resource: only what the read holds of one that is there, and no meaning that the kit has no sign for. */
 function statusOf({ state, unresolved, attributes }: GraphNode): CanvasNode['status'] {
@@ -42,20 +37,14 @@ function statusOf({ state, unresolved, attributes }: GraphNode): CanvasNode['sta
     : undefined;
 }
 
-// Keep the route and incarnation distinct even when the address, and therefore its visual, is shared.
-const idOf = ({ resource }: GraphNode): string =>
-  JSON.stringify([
-    resource.pluginID,
-    resource.route.connection,
-    resource.addressKey,
-    resource.reference.incarnation,
-  ]);
-
-type Statuses = ReadonlyMap<string, CanvasNode['status']>;
+export type Statuses = ReadonlyMap<string, CanvasNode['status']>;
 const NO_STATUSES: Statuses = new Map();
 
 /** The states of the resources, read apart from the relationships: a read that fails or lags says nothing here, and takes nothing from the graph. */
-function useStatuses(states: RelationshipGraphData['states'], refreshes: Refreshes): Statuses {
+export function useStatuses(
+  states: RelationshipGraphData['states'],
+  refreshes: Refreshes,
+): Statuses {
   const { data, state, refresh } = useGraphBinding(states);
   useEffect(
     () =>
@@ -74,7 +63,7 @@ function useStatuses(states: RelationshipGraphData['states'], refreshes: Refresh
       return NO_STATUSES;
     }
 
-    const missing = unobservedSet(data.coverage.unobserved);
+    const missing = unobservedSet(trustedOf(data.coverage).coverage.unobserved);
     return new Map(
       data.nodes
         .filter(
@@ -85,8 +74,47 @@ function useStatuses(states: RelationshipGraphData['states'], refreshes: Refresh
   }, [data, isCurrent]);
 }
 
+/**
+ * The cards of a projection as the rows say them. A live walk can cite a name without checking it: only the row knows whether that means “Only referenced” or “Not found”, and whether it can be opened. A kind is said by the catalog of the plugin of the
+ * resource, as its row says it: two plugins that share a token have two kinds, so the card names its own.
+ */
+export function cardsOf(
+  projection: Pick<GraphProjection, 'nodes' | 'kinds'>,
+  rows: ReadonlyMap<string, Row>,
+  statuses: Statuses,
+  fold: CanvasNode['fold'],
+): Pick<GraphProjection, 'nodes' | 'kinds'> {
+  const kinds = { ...projection.kinds };
+  const nodes = projection.nodes.map((node) => {
+    const row = rows.get(node.id);
+    const held = projection.kinds[node.kind];
+    const kind =
+      row === undefined || held === undefined || held.label === row.kind
+        ? node.kind
+        : `${node.kind}\u0000${row.kind}`;
+    if (row !== undefined && held !== undefined && kind !== node.kind) {
+      kinds[kind] = { ...held, label: row.kind };
+    }
+
+    return {
+      ...node,
+      live: row?.resource !== undefined,
+      stateLabel: row?.states.length
+        ? row.states.map((state) => ROW_MARKS[state].label).join(', ')
+        : node.stateLabel,
+      kind,
+      status: statuses.get(node.id) ?? node.status,
+      fold: { ...node.fold, ...fold },
+    };
+  });
+  return { nodes, kinds };
+}
+
 // Membership comes from the rows, not a traversal. In particular, the hub may include an owner for indentation that has no relationship to the centre, or a stub outside this caller's reach.
-function drawingOf({ answer, centre, groups, names }: RelationshipGraphData, statuses: Statuses) {
+function drawingOf(
+  { answer, centre, groups, names, called }: RelationshipGraphData,
+  statuses: Statuses,
+) {
   const missing = unobservedSet(answer.coverage.unobserved);
   const ids: Array<string | undefined> = [];
   const nodes: SceneNode[] = [];
@@ -98,6 +126,7 @@ function drawingOf({ answer, centre, groups, names }: RelationshipGraphData, sta
     nodes.push({
       id,
       resource,
+      attributes: { [NAME_FACT]: called.get(id) },
       depth,
       state,
       unresolved,
@@ -145,48 +174,16 @@ function drawingOf({ answer, centre, groups, names }: RelationshipGraphData, sta
     kindName: (type) => names.get(type) ?? type,
     words: SCENE_WORDS,
   });
-  // A live walk can cite a name without checking it. Only the row knows whether that means “Only referenced” or “Not found”, and whether it can be opened.
-  const cards = projection.nodes.map((node) => {
-    const row = rows.get(node.id);
-    const canOpen = row?.resource !== undefined;
-    const stateLabel = row?.states.length
-      ? row.states.map((state) => ROW_MARKS[state].label).join(', ')
-      : node.stateLabel;
-    // A kind is said by the catalog of the plugin of the resource, as its row says it: two plugins that share a token have two kinds, so the card names its own.
-    const kind =
-      row === undefined || projection.kinds[node.kind]?.label === row.kind
-        ? node.kind
-        : `${node.kind}\u0000${row.kind}`;
-    // What the object refers to stands beside it on cards of its own: docked on the object, three names would share the width of one card. Many of one kind stand on one card. Their owner may not be drawn, so they stack by the object, which is all that they are connected to here.
-    return {
-      ...node,
-      live: canOpen,
-      stateLabel,
-      kind,
-      status: statuses.get(node.id),
-      fold: { ...node.fold, dock: false, stackOnNeighbour: true },
-    };
-  });
-  const kinds = { ...projection.kinds };
-  for (const [index, card] of cards.entries()) {
-    const held = projection.nodes[index];
-    if (
-      held !== undefined &&
-      card.kind !== held.kind &&
-      projection.kinds[held.kind] !== undefined
-    ) {
-      kinds[card.kind] = {
-        ...projection.kinds[held.kind],
-        label: rows.get(card.id)?.kind ?? projection.kinds[held.kind].label,
-      };
-    }
-  }
-
-  return { drawing: { ...projection, nodes: cards, kinds, centreId }, rows };
+  // What the object refers to stands beside it on cards of its own: docked on the object, three names would share the width of one card. Many of one kind stand on one card. Their owner may not be drawn, so they stack by the object, which is all that they are connected to here.
+  const cards = cardsOf(projection, rows, statuses, { dock: false, stackOnNeighbour: true });
+  return { drawing: { ...projection, ...cards, centreId }, rows };
 }
 
 /** The page can have a saved authority; the binding refreshes it. Nothing else about the granted object may change. */
-function canContinue({ request, centre }: RelationshipGraphData): boolean {
+export function canContinue({
+  request,
+  centre,
+}: Pick<RelationshipGraphData, 'request' | 'centre'>): boolean {
   const { resource } = centre;
   const { address, incarnation } = request.reference;
   return (
@@ -244,7 +241,7 @@ export function RelationshipGraph({
           state="ready"
           layout="flow"
           label={GRAPH.label(
-            data.centre.resource.reference.address.id,
+            data.called.get(idOf(data.centre)) ?? data.centre.resource.reference.address.id,
             drawing.nodes.length,
             drawing.edges.length,
           )}

@@ -186,6 +186,7 @@ function centredBox(width: number, height: number): GraphRect {
 
 // Every card reserves its third line, even between observations. Zoom and live facts never resize a rank.
 const CARD = centredBox(184, 64);
+const WIDE_CARD = centredBox(240, 64);
 /** The card of a stack or a closed frame: the same box as any card. */
 export const ROLLUP = CARD;
 const PILL_MAX_WIDTH = 120;
@@ -195,14 +196,16 @@ export const DOCKED_LIMIT = 3;
 export const CARD_INSET = 18;
 
 /** Leave room for the glyph and status mark. A standalone pill has 28 units of padding and glyph. */
-export function flowLabel(label: string, form: GraphNodeForm): string {
+export function flowLabel(label: string, form: GraphNodeForm, width?: CanvasNode['width']): string {
   return truncateMiddle(
     label,
     form === 'dot'
       ? LABEL_MAX_CHARS
       : form === 'pill'
         ? Math.floor((PILL_MAX_WIDTH - 28) / CHAR_WIDTH)
-        : 18,
+        : width === 'wide'
+          ? 27
+          : 18,
   );
 }
 
@@ -277,7 +280,7 @@ export function flowBox(node: CanvasNode): GraphRect {
     case 'stack':
     case 'card':
     case undefined:
-      return CARD;
+      return node.width === 'wide' ? WIDE_CARD : CARD;
   }
 }
 

@@ -8,7 +8,13 @@ import { SECTION_ID, TITLE } from './section';
 
 const ConnectedSection = lazy(async () => import('./ConnectedSection'));
 
-export function RelationshipsSlot({ source, request, refreshes, show }: RelationshipsSlotProps) {
+export function RelationshipsSlot({
+  source,
+  request,
+  refreshes,
+  present,
+  show,
+}: RelationshipsSlotProps) {
   'use no memo';
 
   const { plugin, connection, reference } = request;
@@ -24,6 +30,7 @@ export function RelationshipsSlot({ source, request, refreshes, show }: Relation
         source={source}
         request={request}
         refreshes={refreshes}
+        present={present}
         show={address ? show : undefined}
       />
     </HostSection>

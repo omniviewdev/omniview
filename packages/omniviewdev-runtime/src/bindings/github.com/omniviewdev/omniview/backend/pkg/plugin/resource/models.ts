@@ -1977,6 +1977,16 @@ export class GraphRefreshLinksRequest {
     "pluginID": string;
     "route": resourcev2$0.AccessRoute;
 
+    /**
+     * Types are the types to list again, of the ones that are polled. Without any, all of them are.
+     */
+    "types"?: string[];
+
+    /**
+     * Written says that an action of a person changed something of these types, which may be of a type that points at them: those are listed too.
+     */
+    "written"?: boolean;
+
     /** Creates a new GraphRefreshLinksRequest instance. */
     constructor($$source: Partial<GraphRefreshLinksRequest> = {}) {
         if (!("pluginID" in $$source)) {
@@ -1994,23 +2004,27 @@ export class GraphRefreshLinksRequest {
      */
     static createFrom($$source: any = {}): GraphRefreshLinksRequest {
         const $$createField1_0 = $$createType43;
+        const $$createField2_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
+        }
+        if ("types" in $$parsedSource) {
+            $$parsedSource["types"] = $$createField2_0($$parsedSource["types"]);
         }
         return new GraphRefreshLinksRequest($$parsedSource as Partial<GraphRefreshLinksRequest>);
     }
 }
 
 /**
- * GraphRefreshLinksResult is what a request to list the keys of a connection again answers: what was done, and, for a refusal, when the request may come again. It says nothing of what the
+ * GraphRefreshLinksResult is what a request to list the keys of a connection again answers: what was done, and, for a request that is kept, when it runs. It says nothing of what the
  * index holds.
  */
 export class GraphRefreshLinksResult {
     "outcome": GraphRefreshOutcome;
 
     /**
-     * RetryAt is the instant a refused request may be made again, and empty otherwise.
+     * RetryAt is the instant a request that is kept runs, and empty otherwise.
      */
     "retryAt": graphquery$0.Instant;
 
@@ -2052,17 +2066,18 @@ export enum GraphRefreshOutcome {
     GraphRefreshStarted = "started",
 
     /**
-     * GraphRefreshJoined means that a list of the connection is under way, or asked for, and the request is one with it: no other is made.
+     * GraphRefreshJoined means that a list that has been asked for and has not begun answers the request too: no other is made.
      */
     GraphRefreshJoined = "joined",
 
     /**
-     * GraphRefreshRefused means that the connection was asked to list less than an interval ago: nothing was asked, and RetryAt says when it may be.
+     * GraphRefreshScheduled means that the request is kept: the connection was asked to list less than an interval ago, or a list that began before the request is under way and may not hold
+     * what the person wants to see. RetryAt says when the connection lists what is kept.
      */
-    GraphRefreshRefused = "refused",
+    GraphRefreshScheduled = "scheduled",
 
     /**
-     * GraphRefreshNone means that there is nothing to list: the connection is not connected, or none of its types is polled and bears keys, or none is stale.
+     * GraphRefreshNone means that there is nothing to list: the connection is not connected, or none of the types asked for is polled and bears keys.
      */
     GraphRefreshNone = "none",
 };

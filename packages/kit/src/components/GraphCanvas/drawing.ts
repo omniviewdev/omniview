@@ -1,3 +1,4 @@
+import { inkOf, sameTone } from './lineTone';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { GraphRect, GraphScene, GraphSceneIcon, GraphSize } from './engine';
 import { sceneGroup } from './flowFrames';
@@ -189,7 +190,7 @@ function sameLook(a: CanvasEdge, b: CanvasEdge): boolean {
 }
 
 function sameInk(a: CanvasEdge, b: CanvasEdge): boolean {
-  return sameLine(a, b) && a.label === b.label && sameLook(a, b);
+  return sameLine(a, b) && a.label === b.label && sameLook(a, b) && sameTone(a, b);
 }
 
 /** A line that stops looking like the others of its bundle leaves it, and one that starts to may join another: only a new shape can say which. */
@@ -374,7 +375,15 @@ function repaintProjection(previous: Projection, input: OpenedInput): Projection
         const next =
           count === 1 && edge.from === line.from && edge.to === line.to
             ? edge
-            : { ...edge, from: line.from, to: line.to, label };
+            : {
+                ...edge,
+                from: line.from,
+                to: line.to,
+                label,
+                ...(ids.every((id) => sameTone(current.get(id)!, edge))
+                  ? undefined
+                  : { tone: undefined, meaning: undefined }),
+              };
         return sameInk(line, next) ? line : next;
       });
     }
@@ -555,6 +564,7 @@ function sameFootprint(a: CanvasNode, b: CanvasNode): boolean {
     a.id !== b.id ||
     a.groupId !== b.groupId ||
     a.tier !== b.tier ||
+    a.width !== b.width ||
     (a.form ?? 'card') !== (b.form ?? 'card')
   ) {
     return false;
@@ -640,7 +650,12 @@ function place(
       before.flow.groupForSummary === flow.groupForSummary &&
       sameSequence(before.flow.groups, flow.groups, sameFrame) &&
       sameSequence(before.graph.model.nodes, model.nodes, sameFootprint) &&
-      sameSequence(before.graph.model.edges, model.edges, sameLine)
+      sameSequence(
+        before.graph.model.edges,
+        model.edges,
+        // Lines of different inks part at the card that they share, so a new tone asks for new routes in a flow.
+        (a, b) => sameLine(a, b) && inkOf(a) === inkOf(b),
+      )
     ) {
       return relabel(
         before.layout,

@@ -75,16 +75,21 @@ const titleOf = (value: string): string =>
 function Picked({
   groups = KINDS,
   initial = '',
+  layout,
+  label = 'Kind of credential',
 }: {
   readonly groups?: readonly ChoiceCardGroup[];
   readonly initial?: string;
+  readonly layout?: 'gallery' | 'form';
+  readonly label?: string;
 }) {
   const [value, setValue] = useState(initial);
   const [opened, setOpened] = useState('');
   return (
     <Stack gap={8}>
       <ChoiceCards
-        label="Kind of credential"
+        label={label}
+        layout={layout}
         groups={groups}
         value={value}
         onValueChange={setValue}
@@ -184,5 +189,48 @@ export const Searchable = () => {
 export const NarrowContainer = () => (
   <div className={styles.narrow}>
     <Picked groups={[KINDS[0] ?? { id: 'none', title: 'None', options: [] }]} />
+  </div>
+);
+
+/** A field of a form: one group without a heading, cards of 160 px at the least with a plain glyph, and the chosen card filled. */
+export const InForm = () => (
+  <div className={styles.form}>
+    <Picked
+      label="Routing policy"
+      layout="form"
+      initial="weighted"
+      groups={[
+        {
+          id: 'policies',
+          options: [
+            {
+              value: 'simple',
+              title: 'Simple',
+              description: 'One answer',
+              visual: { icon: 'dot' },
+            },
+            {
+              value: 'weighted',
+              title: 'Weighted',
+              description: 'Split by %',
+              visual: { icon: 'scale' },
+            },
+            {
+              value: 'nearest',
+              title: 'Nearest',
+              description: 'By latency',
+              visual: { icon: 'timer' },
+            },
+            {
+              value: 'standby',
+              title: 'Failover',
+              description: 'Active and standby',
+              visual: { icon: 'arrow-left-right' },
+              disabledReason: 'Needs a health check.',
+            },
+          ],
+        },
+      ]}
+    />
   </div>
 );

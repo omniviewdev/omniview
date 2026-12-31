@@ -224,12 +224,14 @@ function Results({ model, state, say }: FinderProps) {
               label={FINDER.results}
               rows={results.found.map((found) => {
                 const row = foundRowOf(found, say);
-                const detail = [placeOf(found.address), row.time]
+                const { name = found.address.id } = found;
+                const id = name === found.address.id ? undefined : found.address.id;
+                const detail = [id, placeOf(found.address), row.time]
                   .filter((part) => part !== undefined && part !== '')
                   .join(' · ');
                 return {
                   id: found.addressKey,
-                  title: found.address.id,
+                  title: name,
                   detail: detail === '' ? undefined : detail,
                   meta:
                     row.mark === undefined ? undefined : <Badge {...row.mark} focusable={false} />,

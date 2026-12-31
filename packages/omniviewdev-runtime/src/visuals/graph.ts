@@ -2,6 +2,8 @@ import { graphLenses, type GraphLens } from '../graph/lenses';
 import type {
   GraphChipHint,
   GraphHints,
+  GraphLineHint,
+  GraphMissingHint,
   GraphRelationHint,
   GraphSelector,
   GraphTypeHint,
@@ -130,16 +132,6 @@ const chip = shape({
   attentionAbove: optional(Number.isFinite),
 } satisfies Fields<GraphChipHint>);
 const threshold = integer(2, 50);
-const typeHint = shape({
-  target: shape({ provider: text(128), type: text(256) }),
-  when: optional(list(8, selector)),
-  tier: optional(integer(0, 15)),
-  fold: optional(shape({ atLeast: threshold })),
-  form: optional(oneOf('card', 'dot')),
-  groupBy: optional(shape({ fact: name })),
-  chips: optional(list(4, chip)),
-} satisfies Fields<GraphTypeHint>);
-
 const core = oneOf(
   'owns',
   'manages',
@@ -154,6 +146,41 @@ const core = oneOf(
   'same_resource',
 );
 const relationship: Check = (value) => relationType(value) || core(value);
+const label: Check = (value) =>
+  typeof value === 'string' &&
+  value.length <= 256 &&
+  value.trim() !== '' &&
+  !/\p{Cc}/u.test(value) &&
+  [...value].length <= 128;
+// Nor a character that draws nothing or turns the text: these labels stand alone beside a colour or a name.
+const meaning: Check = (value) => label(value) && !/[\p{Cf}\p{Zl}\p{Zp}]/u.test(value as string);
+const some =
+  (check: Check): Check =>
+  (value) =>
+    list(16, check, true)(value) && (value as readonly unknown[]).length > 0;
+const line = shape({
+  tone: oneOf('neutral', 'orange', 'green', 'blue', 'purple', 'pink', 'red', 'teal'),
+  label: meaning,
+  relations: optional(some(relationship)),
+} satisfies Fields<GraphLineHint>);
+const missing = shape({
+  fact: name,
+  label: meaning,
+  relations: some(relationship),
+  types: some((value) => text(256)(value) && !(value as string).includes('*')),
+} satisfies Fields<GraphMissingHint>);
+const typeHint = shape({
+  target: shape({ provider: text(128), type: text(256) }),
+  when: optional(list(8, selector)),
+  tier: optional(integer(0, 15)),
+  fold: optional(shape({ atLeast: threshold })),
+  form: optional(oneOf('card', 'dot')),
+  groupBy: optional(shape({ fact: name })),
+  chips: optional(list(4, chip)),
+  line: optional(line),
+  missing: optional(missing),
+} satisfies Fields<GraphTypeHint>);
+
 const scope = shape({ by: oneOf('scope'), dimension: (value) => value === '' || field(value) });
 const factGroup = shape({ by: oneOf('fact'), name });
 const relationGroup = shape({ by: oneOf('relation'), type: relationship });
@@ -166,12 +193,7 @@ const lens = shape({
     typeof value === 'string' &&
     /^[A-Za-z0-9._:/-]{1,128}$/.test(value) &&
     !Object.hasOwn(graphLenses, value),
-  label: (value) =>
-    typeof value === 'string' &&
-    value.length <= 256 &&
-    value.trim() !== '' &&
-    !/\p{Cc}/u.test(value) &&
-    [...value].length <= 128,
+  label,
   spine: list(4, role, true),
   groupBy: list(2, group),
   boundaries: optional(list(3, group)),

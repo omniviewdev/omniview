@@ -215,6 +215,8 @@ export type PluginChoice = {
 export type PageFrame = FrameV1 & {
   readonly about?: PageAbout | undefined;
   readonly list?: Route | undefined;
+  /** The name that the page gives the object it shows (`DetailView.name`); `''` while it gives none. */
+  readonly name?: string | undefined;
   /** The visual that the header of the page names (`RouteTile`): the tab of a page that the plugin draws whole has it. */ readonly drawn?:
     | string
     | undefined;
@@ -517,7 +519,7 @@ export function inOnlyConnection(
  * What a detail route says about its tab (design 16 TI1, DM1, S61): the title `{name} · {Kind}`, the kind's glyph, the plugin's qualifiers (the parameters the definition lists: a group
  * first) with the connection after them, and the path `Plugin › connection › list › name`, whose list crumb leads back to the list. The connection is said by its NAME (`connectionName.ts`), or not at all when none
  * is known: the key a route carries is the scope's id and the parameter of the list crumb's route, and is drawn nowhere. Its subject is the visual of the object (`visual`, once its page has published it) over its type's
- * and the kind's glyph. It reads the route, the definition, the name and that key, and nothing else.
+ * and the kind's glyph. `given` is the name the page gave the object once it read it (`DetailView.name`): it stands for the route's in the title and the path, and the route's is then the first qualifier. It reads these and nothing else.
  */
 export function describeDetail(
   pluginName: string,
@@ -525,12 +527,16 @@ export function describeDetail(
   definition: Pick<DetailPageDefinition, 'kind' | 'tile' | 'identity' | 'list'>,
   connectionName?: string,
   visual?: string,
+  given?: string,
 ): Description {
   const connection = connectionOf(route);
-  const name = nameOf(definition, route.params);
+  const own = nameOf(definition, route.params);
+  const called = given === '' ? undefined : given;
+  const name = called ?? own;
   const { list, tile } = definition;
   return {
-    title: titleOf(definition, route.params),
+    title: titleOf(definition, route.params, called),
+    ...(given === undefined ? {} : { named: given }),
     icon: tile.icon,
     ...(visual === undefined && tile.type === undefined
       ? {}
@@ -551,6 +557,8 @@ export function describeDetail(
     ],
     scope: connection === undefined ? undefined : { id: connection, label: connectionName ?? '' },
     facets: [
+      // Two objects can have one name, and the route tells them apart.
+      ...(called === undefined || own === '' || own === called ? [] : [own]),
       ...facetsOf(definition, route.params),
       ...(connectionName === undefined ? [] : [connectionName]),
     ],
@@ -622,6 +630,8 @@ export function describeCustom(
       page.definition,
       connectionName,
       visual,
+      // The Body draws the page: it gives the host no name of the object.
+      '',
     );
   }
 
@@ -736,7 +746,7 @@ export function createContributions({
       const found = contribution.pages[page];
       if (found?.kind === 'detail') {
         // An object's face is the route's, the definition's and the connection's name alone: it is the same before the page's hook has run (the name is the one this window has learned, if any), in every state of the data, and in a tab that was never shown.
-        // The one thing the page adds is the key of its object's visual, once it has read the object: the tab keeps it, so a restored tab draws the object as its page does.
+        // The page adds the key of its object's visual and the name it gives the object, once it has read it: the tab keeps both, so a restored tab says and draws the object as its page does.
         return {
           ...describeDetail(
             contribution.plugin.name,
@@ -744,6 +754,7 @@ export function createContributions({
             found.definition,
             name,
             frame?.tab.visual,
+            frame?.name,
           ),
           context: tabContextOf({
             entry,

@@ -227,6 +227,12 @@ type joiner struct {
 	causes []Cause
 
 	dangling map[string]int
+	// open and shut are the relationships of the references of the node that is joined now: held by no resource, and those of which that is not known.
+	open, shut []string
+	// whole are the types that the index holds all of, by the connections that a node with an unanswered reference is of.
+	whole map[access.Key][]string
+	// readsAll says whether the caller reads whole populations, once it was asked.
+	readsAll *bool
 	matched  map[matchKey]int
 	places   map[servedKey]served
 
@@ -258,7 +264,7 @@ func newJoiner(c *call, request *NeighbourhoodRequest, seam bool) *joiner {
 	return &joiner{
 		c: c, l: c.link, request: request, hood: nil, seam: seam, atNow: request.At == "", maxNodes: maxNodes, near: 0, ids: make(map[nodeID]int), live: nil,
 		edges: nil, stubs: make(map[stubKey]struct{}), cuts: make(map[string]map[links.Resource]struct{}), causes: nil,
-		dangling: nil, matched: make(map[matchKey]int), places: make(map[servedKey]served), hits: nil, keys: nil, farKeys: nil,
+		dangling: nil, open: nil, shut: nil, whole: nil, readsAll: nil, matched: make(map[matchKey]int), places: make(map[servedKey]served), hits: nil, keys: nil, farKeys: nil,
 		ends: nil, host: nil, hostHits: nil, candidates: nil, visible: nil, hidden: nil, values: nil, capped: nil, read: nil,
 	}
 }
@@ -379,7 +385,11 @@ func (j *joiner) node(ctx context.Context, node int) error {
 		j.keys = j.keysHeld(self, j.keys)
 	}
 	slices.SortFunc(j.keys, compareKeys)
+	j.open, j.shut = j.open[:0], j.shut[:0]
 	for i, key := range j.keys {
+		if key.Relationship != "" && !j.follows(key) {
+			j.shut = append(j.shut, key.Relationship)
+		}
 		for _, rule := range j.l.rules.byKind[key.Kind] {
 			if rule.Join == graphhistory.JoinPair && i > 0 && j.keys[i-1].Kind == key.Kind {
 				continue
@@ -389,6 +399,7 @@ func (j *joiner) node(ctx context.Context, node int) error {
 			}
 		}
 	}
+	j.answer(ctx, node, connection, self.Type)
 	return nil
 }
 
@@ -435,6 +446,9 @@ func (j *joiner) group(ctx context.Context, node int, self links.Resource, key l
 	}
 	if err != nil {
 		return err
+	}
+	if as == roleRefers && j.values == nil {
+		j.noteReference(node, self, key, rule)
 	}
 	if !j.seam && as == roleRefers && len(visible) == 0 && len(hidden) == 0 {
 		if j.dangling == nil {

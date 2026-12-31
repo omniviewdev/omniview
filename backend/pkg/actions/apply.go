@@ -309,7 +309,8 @@ func applyProblem(ctx context.Context, err error, sent bool) error {
 	request, _ := invocation.FromContext(ctx)
 	problem := apperror.ForResource(err, request.ID())
 	problem.NotDispatched = !sent
-	if sent && unsettled(err) {
+	problem.Unchanged = !sent || !unsettled(err)
+	if !problem.Unchanged {
 		problem.Err = MarkOutcomeUnknown(problem.Err)
 		problem.Detail = UntoldChange(problem.Detail)
 	}

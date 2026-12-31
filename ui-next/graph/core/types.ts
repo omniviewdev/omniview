@@ -82,6 +82,8 @@ export type HistoryPort = {
  */
 export type Found = {
   readonly address: ResourceAddress;
+  /** What a person calls it, where its plugin says so (`NAME_FACT`). */
+  readonly name?: string | undefined;
   readonly addressKey: string;
   readonly state: GraphHistoryNodeState;
   readonly removed: RecordedWhen | undefined;

@@ -1,0 +1,8 @@
+@layer ov.components {
+  /* The button alone, as large as it is: the word for a screen reader is placed against this box. */
+  .root {
+    position: relative;
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+}

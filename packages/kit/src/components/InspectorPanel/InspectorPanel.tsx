@@ -74,6 +74,8 @@ export type InspectorPanelProps = {
   readonly primary?: FormAction | undefined;
   /** More commands for the thing, in a menu of the owner's: a trigger in the footer, after the primary. */
   readonly menu?: InspectorPanelMenu | undefined;
+  /** The footer whole, a `FormActions`, for a panel that is a form: what it is left by, what removes the thing (its `lead`) and what saves it stand in one lane that never scrolls. It takes the place of `primary` and `menu`. */
+  readonly footer?: ReactNode;
   /** The caller copies, as for a `PageHeader` fact: the kit reaches no clipboard. Called with the value of a row that has a `copyLabel`; without it there is no Copy button. */
   readonly onCopy?: ((value: string) => void) | undefined;
   /**
@@ -157,6 +159,7 @@ export function InspectorPanel({
   notice,
   primary,
   menu,
+  footer,
   onCopy,
   children,
   ...rest
@@ -277,7 +280,11 @@ export function InspectorPanel({
         )}
         <NoPageLine>{children}</NoPageLine>
       </div>
-      {primary === undefined && menu === undefined ? null : (
+      {footer !== undefined && footer !== null && typeof footer !== 'boolean' && footer !== '' ? (
+        <div className={styles.lane} data-ov-part="footer">
+          {footer}
+        </div>
+      ) : primary === undefined && menu === undefined ? null : (
         <div className={styles.footer} data-ov-part="footer">
           {primary === undefined ? null : (
             <Button

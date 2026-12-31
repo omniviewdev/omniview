@@ -19,8 +19,10 @@ import { resourceVisualKey, typeVisualKey } from '../visuals/keys';
 import type { GraphChipHint, GraphHints, GraphRelationHint, VisualReader } from '../visuals/types';
 import { graphChips } from './graphChips';
 import { groupingOf } from './grouping';
-import { fact, nodeHint, type NodeHint } from './hints';
+import { fact, lineHintOf, nodeHint, type NodeHint } from './hints';
 import type { GraphKit } from './kit';
+import { leadsOf, type Lead, type SceneMissing } from './missing';
+import { calledOf } from './names';
 import { flowPolicy, isStatusFact, STATUS_SINCE, type FlowPolicy, type GraphLens } from './lenses';
 import type {
   ReadEdge,
@@ -45,6 +47,8 @@ export type SceneWords = {
   readonly stateLabel: (state: ReadNodeState, unobserved: boolean, unresolved: boolean) => string;
   /** What a stub is called on its card, in the list's State column and to a screen reader: a resource that a link reaches and the caller may not read. A scene draws stubs only for a caller that gives it: without it a stub is not in the scene, and neither is the relationship that reaches it. */
   readonly stub?: string;
+  /** What something that a resource leads to and the host does not have is called, and what that may mean, in the tip of its card, in the list and to a screen reader. A scene draws it only for a caller that gives the words and asks for `missing`. */
+  readonly missing?: { readonly label: string; readonly detail: string };
   /** The caller's words for the recorded counts and the whole seconds of age that the host says as chips. Without them it says none. */
   readonly chips?: {
     readonly restarts: (count: number) => string;
@@ -72,6 +76,8 @@ export type SceneOptions = {
   readonly formatUnit?: GraphKit['formatUnit'];
   /** Opt in only for a fresh read of the current neighbourhood, never a retained or historical answer. Open findings and signal declarations of a live node of a flow are admitted by this and by nothing else. */
   readonly liveStatus?: boolean | undefined;
+  /** Draw what a resource leads to and the host does not have (`GraphMissingHint`). Opt in only for a current read of now that is kept current: of any other the host cannot say what is not there. */
+  readonly missing?: boolean | undefined;
   /** Keep independently requested history facts in the inspector. This never opts the drawing into live status. */
   readonly recordedStatus?: boolean | undefined;
   /** The caller's Kit guard. An absent or unrecognised role leaves the recorded word unadorned. */
@@ -203,6 +209,8 @@ export type Scene<Resource extends ReadResource = ReadResource> = GraphProjectio
   readonly byId: ReadonlyMap<string, SceneNode<Resource>>;
   /** The stubs that are drawn, by the id the canvas uses: apart from `byId`, because a stub is no resource. A relationship of `edgeById` can end at one. */
   readonly stubs: ReadonlyMap<string, SceneStub>;
+  /** What is drawn as missing, by the id the canvas uses: apart from `byId`, because it is no resource. It is in no count, and no relationship of `edgeById` ends at it. */
+  readonly missing: ReadonlyMap<string, SceneMissing>;
   readonly edgeById: ReadonlyMap<string, SceneEdge>;
   /** The centre's population was not observed at the instant: the whole picture is a last known state. */
   readonly centreUnobserved: boolean;
@@ -561,24 +569,27 @@ export function sceneOf<Resource extends ReadResource>(
     observed,
     reported,
     drawnStubs,
+    options.missing === true && options.marks === undefined ? leadsOf(read, ids) : undefined,
   );
+  const { missing: absent, leads, ...drawing } = projection;
   const rings = drawnStubs.reduce(
     (most, stub) => Math.max(most, Math.abs(stub.depth)),
     nodes.reduce((most, node) => Math.max(most, Math.abs(node.depth)), 1),
   );
   return {
-    ...projection,
+    ...drawing,
     centreId: centre?.id ?? '',
     steps: rings,
     kindFacets,
     relationshipFacets,
     read: { resources: all.length, relationships: edgeById.size },
     shown: {
-      resources: projection.nodes.length - drawnStubs.length,
-      relationships: projection.edges.length,
+      resources: drawing.nodes.length - drawnStubs.length - absent.size,
+      relationships: drawing.edges.length - leads,
     },
     byId,
     stubs: new Map(drawnStubs.map((stub) => [stub.id, stub])),
+    missing: absent,
     edgeById,
     centreUnobserved: Boolean(centre?.unobserved),
   };
@@ -600,6 +611,27 @@ const stubNodeOf = (
   visual: { type: typeVisualKey(stub.plugin, stub.type), fallback: 'box' },
 });
 
+/** The key of a kind of missing things among the kinds of a drawing: never a type, so that no filter names it. */
+const kindOfMissing = ({ kind }: SceneMissing): string => `missing\u0000${kind}`;
+
+/** What is missing draws its name, its kind in the plugin's words, and that it is not found, as something to look at. There is nothing to open. */
+const missingNodeOf = (
+  missing: SceneMissing,
+  { label, detail }: NonNullable<SceneWords['missing']>,
+): CanvasNode => ({
+  id: missing.id,
+  kind: kindOfMissing(missing),
+  label: missing.name,
+  identifier: detail,
+  step: missing.depth,
+  state: 'present',
+  stateLabel: label,
+  status: { role: 'attention', label },
+  fold: { dock: false },
+  live: false,
+  visual: { type: typeVisualKey(missing.provider, missing.type), fallback: 'box' },
+});
+
 /** Draw the supplied resources, including disconnected ones. Only connections between supplied ids can contribute to the picture. */
 export function projectGraph(
   nodes: readonly SceneNode[],
@@ -612,13 +644,18 @@ export function projectGraph(
     byId.set(node.id, node);
   }
   const connections = edges.filter(({ source, target }) => byId.has(source) && byId.has(target));
-  return projectVisible(
+  const {
+    missing: _missing,
+    leads: _leads,
+    ...projection
+  } = projectVisible(
     lens === undefined ? nodes : [...nodes].sort(byIdentity),
     connections,
     byId,
     options,
     lens,
   );
+  return projection;
 }
 
 // Flow nodes arrive in stable id order. The filtered connections are private to this projection. A graph with no centre (`projectGraph`) draws no live status: only a fresh read of the current neighbourhood opts in, and `sceneOf` says so.
@@ -627,14 +664,20 @@ function projectVisible(
   connections: GraphProjectionEdge[],
   byId: Map<string, SceneNode>,
   options: GraphProjectionOptions &
-    Pick<SceneOptions, 'isStatusRole' | 'isSeverity' | 'pictureAt' | 'parseInstant'>,
+    Partial<
+      Pick<
+        SceneOptions,
+        'isStatusRole' | 'isSeverity' | 'pictureAt' | 'parseInstant' | 'hiddenRelationships'
+      >
+    >,
   lens: FlowPolicy | undefined,
   centreId?: string,
   liveStatus = false,
   observed = false,
   reported?: ReadonlyMap<string, NonNullable<ReadNode['findings']>>,
   stubs: readonly SceneStub[] = NONE,
-): GraphProjection & Pick<Scene, 'centreRoles'> {
+  leadOf?: (node: SceneNode, hint: NodeHint | undefined) => Lead | undefined,
+): GraphProjection & Pick<Scene, 'centreRoles' | 'missing'> & { readonly leads: number } {
   if (lens !== undefined) {
     connections.sort(byIdentity);
   }
@@ -666,8 +709,29 @@ function projectVisible(
   const centreRoles: GraphEdgeRole[] | undefined =
     lens !== undefined && centreId !== undefined ? [] : undefined;
   const canvasEdges: CanvasEdge[] = [];
+  const led = new Map<string, SceneMissing>();
+  let lines: readonly GraphProjectionEdge[] = connections;
+  if (leadOf !== undefined && options.words.missing !== undefined) {
+    for (const node of nodes) {
+      const lead = leadOf(node, advice?.hints?.get(node.id));
+      if (lead !== undefined && options.hiddenRelationships?.has(lead.relation) !== true) {
+        const { id, depth } = lead.missing;
+        const before = led.get(id);
+        led.set(id, before !== undefined && before.depth <= depth ? before : lead.missing);
+        const line: GraphProjectionEdge = {
+          id: JSON.stringify([lead.relation, node.id, id]),
+          source: node.id,
+          target: id,
+          edge: { type: lead.relation, sense: 'forward', to: '' },
+        };
+        lines = [...lines, line];
+      }
+    }
+  }
+  const missing = new Map<string, SceneMissing>();
+  let leads = 0;
   let constrainTiers = advice?.hasTiers ?? false;
-  for (const line of connections) {
+  for (const line of lines) {
     const { id, source, target, edge } = line;
     // The host already oriented source and target by sense. Only the role may turn the drawing around; IDs and marks stay on the original relationship.
     const declared = advice?.roles?.get(edge.type);
@@ -705,6 +769,13 @@ function projectVisible(
     }
     const strength = edge.via?.strength;
     const mark = options.marks?.edges.get(id);
+    // Of the end that the relationship begins at, however the drawing is turned.
+    const ink = lineHintOf(advice?.hints?.get(source), edge.type);
+    const absent = led.get(target);
+    if (absent !== undefined) {
+      missing.set(target, absent);
+      leads += 1;
+    }
     canvasEdges.push({
       id,
       from: reverse ? target : source,
@@ -718,6 +789,7 @@ function projectVisible(
         : {}),
       ...(strength === 'weak' || strength === 'strong' ? { strength } : {}),
       ...(mark === undefined ? {} : { mark }),
+      ...(ink === undefined ? {} : { tone: ink.tone, meaning: ink.label }),
     });
   }
 
@@ -728,7 +800,7 @@ function projectVisible(
       ? connections
       : connections.filter(({ source, target }) => byId.has(source) && byId.has(target));
   const spine = constrainTiers
-    ? stubs.length === 0
+    ? stubs.length === 0 && leads === 0
       ? canvasEdges
       : canvasEdges.filter(({ from, to }) => byId.has(from) && byId.has(to))
     : undefined;
@@ -739,6 +811,7 @@ function projectVisible(
   const canvasNodes = nodes.map((node): CanvasNode => {
     const state = stateOf(node);
     const status = liveStatus ? statusOf(node.attributes, options.isStatusRole) : undefined;
+    const called = calledOf(node);
     const place = lens !== undefined && node.unresolved ? '' : placeOf(node.resource);
     const mark = options.marks?.nodes.get(node.id);
     const groupId = grouping?.groupIds.get(node.id);
@@ -770,8 +843,9 @@ function projectVisible(
     return {
       id: node.id,
       kind: node.resource.reference.address.type,
-      label: node.resource.reference.address.id,
+      label: called.name,
       sublabel: place === '' ? undefined : place,
+      ...(called.id === undefined ? {} : { identifier: called.id }),
       step: lens === undefined ? Math.abs(node.depth) : node.depth,
       ...(groupId === undefined ? {} : { groupId }),
       ...(tier === undefined ? {} : { tier }),
@@ -790,13 +864,21 @@ function projectVisible(
       ...(mark === undefined ? {} : { mark }),
     };
   });
+  const words = options.words.missing;
+  const absent = words === undefined ? NONE : [...missing.values()].sort(byIdentity);
+  for (const one of absent) {
+    kinds[kindOfMissing(one)] = { label: one.kind, hue: 'amber', glyph: 'box' };
+  }
   return {
+    missing,
+    leads,
     nodes:
-      stubs.length === 0
+      stubs.length === 0 && absent.length === 0
         ? canvasNodes
         : [
             ...canvasNodes,
             ...stubs.map((stub): CanvasNode => stubNodeOf(stub, options, lens !== undefined)),
+            ...absent.map((one): CanvasNode => missingNodeOf(one, words!)),
           ],
     edges: canvasEdges,
     kinds,

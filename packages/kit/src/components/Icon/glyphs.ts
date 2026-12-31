@@ -27,6 +27,7 @@ export type IconName =
   | 'arrow-down'
   | 'arrow-down-to-line'
   | 'arrow-left'
+  | 'arrow-left-right'
   | 'arrow-right'
   | 'arrow-up'
   | 'arrow-up-from-line'
@@ -113,6 +114,7 @@ export type IconName =
   | 'inbox'
   | 'info'
   | 'key-round'
+  | 'landmark'
   | 'layers'
   | 'layout-dashboard'
   | 'layout-grid'
@@ -178,6 +180,7 @@ export type IconName =
   | 'shield-half'
   | 'shield-off'
   | 'ship'
+  | 'signature'
   | 'sliders-horizontal'
   | 'split'
   | 'square'
@@ -193,10 +196,13 @@ export type IconName =
   | 'tag'
   | 'tags'
   | 'target'
+  | 'timer'
   | 'trash'
   | 'triangle-alert'
+  | 'type'
   | 'umbrella'
   | 'undo'
+  | 'unlink'
   | 'unplug'
   | 'user'
   | 'users'
@@ -280,6 +286,18 @@ export const GLYPHS: Readonly<Record<IconName, Glyph>> = {
   'arrow-left': {
     box: 24,
     layers: [{ d: 'M12 19l-7-7 7-7M19 12H5', stroke: 'ink', cap: 'round', join: 'round' }],
+  },
+  /* Lucide arrow-left-right (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuArrowLeftRight. */
+  'arrow-left-right': {
+    box: 24,
+    layers: [
+      {
+        d: 'M8 3 4 7l4 4M4 7h16M16 21l4-4-4-4M20 17H4',
+        stroke: 'ink',
+        cap: 'round',
+        join: 'round',
+      },
+    ],
   },
   /* Lucide arrow-right (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuArrowRight. */
   'arrow-right': {
@@ -1218,6 +1236,18 @@ export const GLYPHS: Readonly<Record<IconName, Glyph>> = {
       },
     ],
   },
+  /* Lucide landmark (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuLandmark. */
+  landmark: {
+    box: 24,
+    layers: [
+      {
+        d: 'M3 22h18M6 18v-7M10 18v-7M14 18v-7M18 18v-7M12 2l8 5H4Z',
+        stroke: 'ink',
+        cap: 'round',
+        join: 'round',
+      },
+    ],
+  },
   /* Lucide layers (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuLayers. */
   layers: {
     box: 24,
@@ -1962,6 +1992,18 @@ export const GLYPHS: Readonly<Record<IconName, Glyph>> = {
       },
     ],
   },
+  /* Lucide signature (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuSignature. */
+  signature: {
+    box: 24,
+    layers: [
+      {
+        d: 'M21 17l-2.156-1.868A.5.5 0 0 0 18 15.5v.5a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1c0-2.545-3.991-3.97-8.5-4a1 1 0 0 0 0 5c4.153 0 4.745-11.295 5.708-13.5a2.5 2.5 0 1 1 3.31 3.284M3 21h18',
+        stroke: 'ink',
+        cap: 'round',
+        join: 'round',
+      },
+    ],
+  },
   /* Lucide sliders-horizontal (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuSlidersHorizontal. */
   'sliders-horizontal': {
     box: 24,
@@ -2146,6 +2188,18 @@ export const GLYPHS: Readonly<Record<IconName, Glyph>> = {
       },
     ],
   },
+  /* Lucide timer (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuTimer. */
+  timer: {
+    box: 24,
+    layers: [
+      {
+        d: 'M10 2h4M12 14l3-3M20 14a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z',
+        stroke: 'ink',
+        cap: 'round',
+        join: 'round',
+      },
+    ],
+  },
   /* Lucide trash (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuTrash2. */
   trash: {
     box: 24,
@@ -2170,6 +2224,11 @@ export const GLYPHS: Readonly<Record<IconName, Glyph>> = {
       },
     ],
   },
+  /* Lucide type (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuType. */
+  type: {
+    box: 24,
+    layers: [{ d: 'M4 7V4h16v3M9 20h6M12 4v16', stroke: 'ink', cap: 'round', join: 'round' }],
+  },
   /* Lucide umbrella (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuUmbrella. */
   umbrella: {
     box: 24,
@@ -2188,6 +2247,18 @@ export const GLYPHS: Readonly<Record<IconName, Glyph>> = {
     layers: [
       {
         d: 'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11',
+        stroke: 'ink',
+        cap: 'round',
+        join: 'round',
+      },
+    ],
+  },
+  /* Lucide unlink (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuUnlink. */
+  unlink: {
+    box: 24,
+    layers: [
+      {
+        d: 'M18.84 12.25l1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71M5.17 11.75l-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71M8 2v3M2 8h3M16 19v3M19 16h3',
         stroke: 'ink',
         cap: 'round',
         join: 'round',

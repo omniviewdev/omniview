@@ -68,7 +68,7 @@ describe('live graph status', () => {
   it('asks for no status and draws none while the setting is off, even for an explicit projection and an answer that carries it', async () => {
     const made = await opened();
     const calls = made.host.calls.neighbourhood;
-    expect(calls[0]?.request).not.toHaveProperty('attributes');
+    expect(calls[0]?.request.attributes).toEqual(['displayName']);
     made.model.setLiveStatus(false);
     made.model.setProjection(undefined, true);
     expect(calls, 'the person asked, and the host said no: nothing is asked again').toHaveLength(1);
@@ -82,7 +82,7 @@ describe('live graph status', () => {
     ).toEqual({ team: 'East' });
     made.bindings.more(deltaOf({ nodes: [modified(2_000)] }));
     expect(
-      calls.every(({ request }) => request.attributes === undefined),
+      calls.every(({ request }) => request.attributes?.join() === 'displayName'),
       'no read asked for it',
     ).toBe(true);
   });
@@ -104,9 +104,9 @@ describe('live graph status', () => {
     expect(statusOf(made)).toEqual({ role: 'error', label: WORD });
 
     made.model.setProjection(undefined, false, 'rings');
-    expect(calls[2]?.request, 'and for none when it draws rings again').not.toHaveProperty(
-      'attributes',
-    );
+    expect(calls[2]?.request.attributes, 'and for none when it draws rings again').toEqual([
+      'displayName',
+    ]);
     calls[2]?.resolve(answer(3_000, 'error'));
     await settle();
     expect(statusOf(made)).toBeUndefined();

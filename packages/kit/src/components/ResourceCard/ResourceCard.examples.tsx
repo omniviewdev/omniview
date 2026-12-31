@@ -13,6 +13,8 @@ import {
   type LinkHandler,
   type PageLinkTarget,
   type ResourceCardMetric,
+  Chip,
+  ChipRow,
 } from '@omniviewdev/kit';
 import { useState, type ReactNode } from 'react';
 import styles from './ResourceCard.examples.module.css';
@@ -222,3 +224,19 @@ export const WithMenu = () => {
     </LinkProvider>
   );
 };
+
+/** What a card holds of its own under its facts, here the zones of a cluster: cards of one row stay as tall as each other. */
+export const Content = () => (
+  <Stack gap={8}>
+    <Frame>
+      <ResourceCard title="Cluster A" metrics={METRICS}>
+        <ChipRow
+          items={[
+            { key: '1', label: 'Zone 1: 2 nodes', node: <Chip>Zone 1: 2 nodes</Chip> },
+            { key: '2', label: 'Zone 2: 1 node', node: <Chip>Zone 2: 1 node</Chip> },
+          ]}
+        />
+      </ResourceCard>
+    </Frame>
+  </Stack>
+);

@@ -60,6 +60,7 @@ function edgeSample(entry: Extract<GraphLegendEntry, { readonly kind: 'edge' }>)
     mark: entry.mark,
     dimmed: false,
     weak: false,
+    ...(entry.tone === undefined ? undefined : { tone: entry.tone, meaning: entry.label }),
   };
 }
 
@@ -113,6 +114,29 @@ function Sample({
         </g>
       ) : null}
     </svg>
+  );
+}
+
+/** The tones of the lines that are drawn, each with its meaning, in one row on the drawing: what a canvas says of them while no open key does. */
+export function LineKey({
+  label,
+  entries,
+}: {
+  readonly label: string;
+  readonly entries: readonly GraphLegendEntry[];
+}) {
+  return (
+    <ul className={styles.lines} aria-label={label} data-ov-part="line-key">
+      {entries.map((entry) => (
+        <li
+          key={`${entry.kind === 'edge' ? (entry.tone ?? '') : ''} ${entry.label}`}
+          className={styles.entry}
+        >
+          <Sample entry={entry} hatchId="" frameId="" inGap={false} />
+          <span>{entry.label}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 

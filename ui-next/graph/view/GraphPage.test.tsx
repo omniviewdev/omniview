@@ -267,7 +267,7 @@ beforeEach(() => {
   tips = watchTips(document.body, { within: '[data-panes]', names: TIP_NAMES });
 });
 afterEach(() => {
-  expect(tips?.stop(), 'every tip on the page is a name').toEqual([]);
+  expect(tips?.stop() ?? [], 'every tip on the page is a name').toEqual([]);
 });
 
 // Another plugin's connection is linked to the Ingress by keys: the load balancer is one the window may read, the vault's secret is one it may not (a stub), and the second link is a probable one.
@@ -545,9 +545,9 @@ describe('the Graph page', () => {
     ).toBeDefined();
     // Only a change of drawing asks again, for the facts that drawing says: not the lens, the frames or the list.
     expect(made.history.calls.neighbourhood.map(({ request }) => request.attributes)).toEqual([
-      undefined,
+      ['displayName'],
       HOST_FACTS,
-      undefined,
+      ['displayName'],
       HOST_FACTS,
     ]);
     cleanup();
@@ -634,6 +634,63 @@ describe('the Graph page', () => {
     expect(pane.getAllByRole('rowheader')).toHaveLength(2);
   });
 
+  it('draws what a resource leads to and the connection does not have, now and as no resource, with its words in the inspector', async () => {
+    // The kit says on the cards above it that something below needs attention, in its own tip.
+    tips?.stop();
+    tips = undefined;
+    const visual = {
+      id: 1,
+      graph: {
+        types: [
+          {
+            target: { provider: PLUGIN, type: 'sprockets' },
+            missing: {
+              fact: 'target',
+              label: 'Load balancer',
+              relations: ['exposes'],
+              types: ['balancers'],
+            },
+          },
+        ],
+      },
+    };
+    const made = mount({
+      graphVisuals: {
+        get: (key) => (key === typeVisualKey(PLUGIN, 'sprockets') ? visual : undefined),
+        subscribe: () => () => undefined,
+      },
+    });
+    const centre = node('widgets', 'w1', 0, 'live', CHECKOUT);
+    const other = {
+      ...node('sprockets', 's1', 1),
+      attributes: { target: 'gone-lb' },
+      unanswered: ['exposes'],
+    };
+    const answer = neighbourhood([centre, other], [edge(0, 1)], {
+      listed: [{ plugin: PLUGIN, connection: CONNECTION, types: ['balancers'] }],
+    });
+    await ready(made, answer);
+    const pane = within(screen.getByRole('region', { name: 'Graph of resources' }));
+    expect(pane.queryByText('gone-lb')).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: 'Structure' }));
+    expect(made.history.calls.neighbourhood[1]?.request.attributes).toContain('target');
+    await act(async () => {
+      made.history.calls.neighbourhood[1]?.resolve(answer);
+      await settle();
+    });
+    expect(
+      screen.getByRole('group', { name: /^Graph, 2 resources and 1 relationship, /u }),
+    ).toBeDefined();
+    fireEvent.click(pane.getByRole('radio', { name: 'List' }));
+    const row = pane.getByRole('rowheader', { name: /^gone-lb\b/u });
+    expect(within(row).queryByRole('link')).toBeNull();
+    fireEvent.click(within(row).getByRole('button'));
+    const panel = within(screen.getByRole('complementary', { name: 'Details' }));
+    expect(panel.getByRole('heading', { name: 'gone-lb' })).toBeDefined();
+    expect(panel.getByText('Load balancer')).toBeDefined();
+    expect(panel.getByRole('img', { name: 'Not found' })).toBeDefined();
+  });
+
   it('draws a cycle of dependencies in both directions: every resource and each line once from each end, the selection kept, nothing read again but the facts of the flow', async () => {
     const made = mount();
     const centre = node('widgets', 'w1', 0, 'live', CHECKOUT);
@@ -678,7 +735,7 @@ describe('the Graph page', () => {
       }),
     ).toBeDefined();
     expect(made.history.calls.neighbourhood.map(({ request }) => request.attributes)).toEqual([
-      undefined,
+      ['displayName'],
       HOST_FACTS,
     ]);
   });
@@ -882,15 +939,25 @@ describe('the Graph page', () => {
       at: '',
       limit: FIND_PAGE,
       cursor: '',
+      attributes: ['displayName'],
       includeRemoved: true,
     });
     const other = address('widgets', 'checkout-api', CHECKOUT);
     await act(async () => {
       made.history.calls.find
         .at(-1)
-        ?.resolve(matches([match('widgets', 'checkout-api', CHECKOUT)]));
+        ?.resolve(
+          matches([
+            {
+              ...match('widgets', 'checkout-api', CHECKOUT),
+              attributes: { displayName: 'Checkout' },
+            },
+          ]),
+        );
       await settle();
     });
+    // What its plugin calls it, with the id second.
+    expect(screen.getByText('Checkout', { exact: true })).toBeDefined();
     await act(async () => {
       await userEvent.setup().click(screen.getByRole('button', { name: /checkout-api/u }));
     });
@@ -964,7 +1031,7 @@ describe('the Graph page', () => {
       await settle();
     });
 
-    expect(screen.queryByText('No matches')).toBeNull();
+    expect(screen.queryByText('No matching ID')).toBeNull();
     expect(screen.getByRole('img', { name: 'Still looking' })).toHaveAccessibleDescription(
       expect.stringContaining(
         '1 page read, and the history has not looked through everything yet.',
@@ -987,7 +1054,7 @@ describe('the Graph page', () => {
         `The search read ${String(FIND_ROUND_PAGES)} pages and stopped before it had looked through all of them.`,
       ),
     );
-    expect(screen.queryByText('No matches')).toBeNull();
+    expect(screen.queryByText('No matching ID')).toBeNull();
     expect(screen.queryByRole('img', { name: 'Still looking' })).toBeNull();
     await act(async () => {
       await userEvent.setup().click(screen.getByRole('button', { name: 'Keep looking' }));
@@ -1004,7 +1071,7 @@ describe('the Graph page', () => {
       await settle();
     });
 
-    expect(screen.getByText('No matches')).toBeDefined();
+    expect(screen.getByText('No matching ID')).toBeDefined();
   });
 
   it('says no match for a past time as it does for now, and not that nothing was found at it: the time is the banner’s', async () => {
@@ -1014,7 +1081,7 @@ describe('the Graph page', () => {
       await settle();
     });
 
-    expect(screen.getByText('No matches')).toBeDefined();
+    expect(screen.getByText('No matching ID')).toBeDefined();
   });
 
   it('has one switch of the removed resources, which says what the finder finds as it says what the canvas draws', async () => {
@@ -1026,6 +1093,7 @@ describe('the Graph page', () => {
     expect(removed().getAttribute('aria-checked')).toBe('true');
     expect(made.history.calls.find.at(-1)?.request).toMatchObject({
       prefix: '',
+      attributes: ['displayName'],
       includeRemoved: true,
     });
 
@@ -1034,6 +1102,7 @@ describe('the Graph page', () => {
     expect(removed().getAttribute('aria-checked')).toBe('false');
     expect(made.history.calls.find.at(-1)?.request).toMatchObject({
       prefix: '',
+      attributes: ['displayName'],
       includeRemoved: false,
     });
   });
@@ -1416,8 +1485,7 @@ describe('the Graph page while the host has not started to record', () => {
 
   it('says nothing of a failure when the history is cleared while the rail lists: the rail goes quiet, the name that was typed stays, and the list comes back by itself when the host says the kind records', async () => {
     const made = await finding();
-    const searchbox = () =>
-      screen.getByRole<HTMLInputElement>('searchbox', { name: 'Find by name' });
+    const searchbox = () => screen.getByRole<HTMLInputElement>('searchbox', { name: 'Find by ID' });
     await act(async () => {
       await userEvent.setup().type(searchbox(), 'c');
     });
@@ -1453,7 +1521,7 @@ describe('the Graph page while the host has not started to record', () => {
     });
     expect(screen.getAllByText('Clearing')).toHaveLength(1);
     expect(screen.queryByText('List failed')).toBeNull();
-    expect(screen.queryByRole('searchbox', { name: 'Find by name' })).toBeNull();
+    expect(screen.queryByRole('searchbox', { name: 'Find by ID' })).toBeNull();
     expectNoProse(document.body, { ignore: '[data-ov-part="graph-canvas"] [aria-live]' });
 
     // The history is open again and the kind is being listed: nothing is asked of it, and the rail says what the host says of it by a mark.
@@ -1482,7 +1550,7 @@ describe('the Graph page while the host has not started to record', () => {
     });
     expect(searchbox().value, 'what the person typed is theirs').toBe('c');
     expect(
-      within(screen.getByRole('region', { name: 'Find by name' })).getByRole('img', {
+      within(screen.getByRole('region', { name: 'Find by ID' })).getByRole('img', {
         name: 'Starting',
       }),
     ).toBeDefined();
@@ -1691,7 +1759,7 @@ describe('the Graph page: the axis and what was left out', () => {
     await act(async () => {
       await userEvent
         .setup()
-        .click(within(screen.getByRole('region', { name: 'Find by name' })).getByText('w1'));
+        .click(within(screen.getByRole('region', { name: 'Find by ID' })).getByText('w1'));
     });
 
     expect(made.params().resource).toBe(keyOf(address('widgets', 'w1', CHECKOUT)));
@@ -1710,7 +1778,7 @@ describe('the Graph page: the axis and what was left out', () => {
     await act(async () => {
       await userEvent
         .setup()
-        .click(within(screen.getByRole('region', { name: 'Find by name' })).getByText('w1'));
+        .click(within(screen.getByRole('region', { name: 'Find by ID' })).getByText('w1'));
     });
     await act(async () => {
       made.history.calls.neighbourhood[0]?.resolve(READ);
@@ -3076,7 +3144,7 @@ describe('the Graph page while its tab moves to another page', () => {
       await settle();
     });
     const { neighbourhood: reads, ...other } = made.history.calls;
-    expect(reads.map((call) => call.request.attributes)).toEqual([undefined]);
+    expect(reads.map((call) => call.request.attributes)).toEqual([['displayName']]);
     await act(async () => {
       reads[0]?.resolve(READ);
       await settle();
@@ -3106,7 +3174,10 @@ describe('the Graph page while its tab moves to another page', () => {
     act(() => {
       made.history.bindings.reset();
     });
-    expect(reads.map((call) => call.request.attributes)).toEqual([undefined, undefined]);
+    expect(reads.map((call) => call.request.attributes)).toEqual([
+      ['displayName'],
+      ['displayName'],
+    ]);
   });
 
   it('releases the setting while the tab is retained, takes it again when the tab is shown and releases it on close', async () => {
@@ -3118,7 +3189,7 @@ describe('the Graph page while its tab moves to another page', () => {
       await settle();
     });
     const reads = history.calls.neighbourhood;
-    expect(reads.map((call) => call.request.attributes)).toEqual([undefined]);
+    expect(reads.map((call) => call.request.attributes)).toEqual([['displayName']]);
     expect(settings.listeners()).toBe(1);
 
     act(() => {
@@ -3138,7 +3209,10 @@ describe('the Graph page while its tab moves to another page', () => {
       tabs.activate(tabId);
       await settle();
     });
-    expect(reads.map((call) => call.request.attributes)).toEqual([undefined, undefined]);
+    expect(reads.map((call) => call.request.attributes)).toEqual([
+      ['displayName'],
+      ['displayName'],
+    ]);
     expect(settings.listeners()).toBe(1);
     act(() => {
       tabs.close(tabId);
@@ -3198,7 +3272,7 @@ describe('the Graph page: the layout a tab starts in', () => {
     const chosen = mount();
     await ready(chosen);
     expect(screen.getByRole('radio', { name: 'Rings' })).toBeChecked();
-    expect(chosen.history.calls.neighbourhood[0]?.request).not.toHaveProperty('attributes');
+    expect(chosen.history.calls.neighbourhood[0]?.request.attributes).toEqual(['displayName']);
   });
 
   it('asks a second time, once, for the facts a type of the answer hints at', async () => {

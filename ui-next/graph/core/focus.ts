@@ -74,13 +74,13 @@ export function selectedResourceOf(
  * The subject of a resource of the scene, in the route its own node came with, so a node that a link brought from another connection names that connection (the record allows it for this page alone), labelled with its name. The node's data is read once, as the
  * hub's JSON of a subject; what comes out is a copy that holds none of the node.
  */
-export function subjectOf(resource: FocusedResource): SubjectV1 | undefined {
+export function subjectOf(resource: FocusedResource, called?: string): SubjectV1 | undefined {
   const subject = subjectFromJSON({ route: resource.route, reference: resource.reference });
   if (subject?.kind !== 'resource') {
     return undefined;
   }
 
-  const label = boundedLabel(subject.reference.address.id);
+  const label = boundedLabel(called ?? subject.reference.address.id);
   return label === undefined ? subject : { ...subject, label };
 }
 

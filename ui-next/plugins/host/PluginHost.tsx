@@ -42,6 +42,8 @@ import type { SelectedRows } from '../../page/selection';
 import {
   DetailPage,
   headingOf,
+  keptName,
+  shownName,
   ListPage,
   PageLayer,
   PlacementBoundary,
@@ -50,6 +52,7 @@ import {
   type ListPageProps,
   type PageMemory,
 } from '../../page';
+import type { KeptName } from '../../page';
 import { SignInContext } from '../../page/signIn';
 import { StandingContext } from '../../page/standing';
 import { checkListFilterMemory, clearListFilterMemory } from '../../page/listFilters';
@@ -454,7 +457,9 @@ import {
   type OpenGraph,
   type PageGraphSource,
 } from './relationships/graphHost';
+import { relistAfterChanges } from './relationships/changes';
 import { createRefreshes } from './relationships/refreshes';
+import { ObjectGraphSlot } from './relationships/ObjectGraphSlot';
 import { RelationshipsSlot } from './relationships/RelationshipsSlot';
 import { FindingsSlot, type FindingsSlotProps } from './checks/FindingsSlot';
 import { pageFindingsOf } from './panel/findingsHost';
@@ -2703,6 +2708,17 @@ function ListData<TRow>({
   const { frame } = view;
   const standing = useListStanding(entry.id, readIn, typeOf(page), chosen);
   const source = view.source;
+  useDraftFlag(tabs, tabId, location, view.unsaved);
+  // What the hook answers about what stands beside the rows, for the list page to draw.
+  const opens = typeof view.onOpenRow === 'function' ? view.onOpenRow : undefined;
+  const beside = {
+    viewCommands: view.commands,
+    pluginLead: view.lead,
+    panel: view.panel,
+    current: typeof view.current === 'string' ? view.current : undefined,
+    onRowActivate: opens,
+    rowKeys: opens === undefined ? undefined : (true as const),
+  };
   // Where the person's choices of columns for this list are kept: its owner's store, under the scope of the type it lists (else the page's own id). The window's store was started with the window (`PluginHostScreen`), so it is reading, or has read, by now.
   const layouts = useContext(ColumnLayoutsContext);
   const columnLayout = useMemo<ColumnLayoutBinding | undefined>(
@@ -3118,6 +3134,7 @@ function ListData<TRow>({
           columnLayout={columnLayout}
           summary={view.summary}
           onDrawnRows={drawn.report}
+          {...beside}
         />
       </StandingContext.Provider>
     );
@@ -3138,6 +3155,7 @@ function ListData<TRow>({
         columnLayout={columnLayout}
         summary={view.summary}
         onDrawnRows={drawn.report}
+        {...beside}
       />
     </StandingContext.Provider>
   );
@@ -3337,7 +3355,7 @@ function useDraftFlag(
 
 /**
  * The detail page's own component, as the list's: its data hook runs here with the route's parameters, and the scope lane's faces it answers are published for the frame to read. The tab's
- * title, glyph and path are not the hook's: the tab model gets them from the route and the definition (`describeDetail`), even before this component mounts.
+ * title, glyph and path are the route's and the definition's (`describeDetail`), even before this component mounts; the hook adds the object's visual and the name it gives the object.
  */
 function DetailContribution({
   entry,
@@ -3401,6 +3419,14 @@ function DetailContribution({
   useDraftFlag(tabs, tabId, location, unsaved);
   const { state, view } = source;
   useReportSettled(detailSettled(source));
+  // The name the page gives its object, while it has the object: the heading's, and the tab's.
+  const [keptBefore, setKept] = useState<KeptName>();
+  const kept = keptName(keptBefore, source, JSON.stringify([routeKey(route), readIn ?? null]));
+  if (kept !== keptBefore) {
+    setKept(kept);
+  }
+
+  const given = shownName(kept, source);
   const {
     guardedCommands,
     menuRevision,
@@ -3438,7 +3464,7 @@ function DetailContribution({
   const outlets = useOwnerOutlets(
     { ...host, source, layout },
     entries,
-    headingOf(definition, route.params),
+    headingOf(definition, route.params, given),
     graphs.page,
     linked,
     { record: evidence.record, relationships: relationshipsSource, names },
@@ -3450,18 +3476,17 @@ function DetailContribution({
       await source.refresh();
     },
   };
-  // The host's own Relationships section, for the object the page displays: every detail page has it, whether or not its plugin contributes to the strip, where the window has a hub to read. It reads the connection the page is read in.
-  const relationships =
-    relationshipsSource === undefined ||
-    readIn === undefined ||
-    resourceReference === undefined ? undefined : (
-      <RelationshipsSlot
-        source={relationshipsSource}
-        request={{ plugin: entry.id, connection: readIn, reference: resourceReference }}
-        refreshes={refreshes}
-        show={state.kind === 'ready' && view !== undefined ? show : undefined}
-      />
-    );
+  // The host's own Relationships section, for the object the page displays: every detail page has it, whether or not its plugin contributes to the strip, where the window has a hub to read. It reads the connection the page is read in. A tab of kind `graph` reads the same.
+  const related =
+    relationshipsSource === undefined || readIn === undefined || resourceReference === undefined
+      ? undefined
+      : {
+          source: relationshipsSource,
+          request: { plugin: entry.id, connection: readIn, reference: resourceReference },
+          refreshes,
+          present: state.kind === 'ready' && view !== undefined,
+          show: state.kind === 'ready' && view !== undefined ? show : undefined,
+        };
   // The host's own Findings section of the same object: what its checks found, or why they do not cover it.
   const found =
     readIn === undefined || resourceReference === undefined ? undefined : (
@@ -3512,11 +3537,12 @@ function DetailContribution({
   const pluginName = entry.contribution.plugin.name;
   // Published frames carry labels. The footer reads the tab's description instead, which retains the list crumb's actual route.
   const name = useConnectionName(scope, names, entry.id, readIn);
-  const face = useMemo(
-    () => describeDetail(pluginName, route, definition, name),
-    [pluginName, route, definition, name],
-  );
   // The key of the object's visual, from the first time the page shows the object: the tab keeps it through a refresh or a failed read, as the page keeps the object.
+
+  const face = useMemo(
+    () => describeDetail(pluginName, route, definition, name, undefined, given),
+    [pluginName, route, definition, name, given],
+  );
   const visual = state.kind === 'ready' ? view?.visual : undefined;
   const lastVisual = useRef(visual);
 
@@ -3543,6 +3569,8 @@ function DetailContribution({
       },
       path: (face.path ?? []).map((crumb) => (typeof crumb === 'string' ? crumb : crumb.label)),
       scope,
+      // `''`: the page gives its object no name, or shows none now, and the tab keeps none of before. A page that is reading for the first time has not said yet.
+      name: given ?? (state.kind === 'loading' && kept === undefined ? undefined : ''),
       ...(lastAbout.current === undefined
         ? {}
         : {
@@ -3558,6 +3586,9 @@ function DetailContribution({
     face,
     definition.tile.icon,
     visual,
+    given,
+    kept,
+    state.kind,
     scope,
     displayedRecord,
     generation,
@@ -3580,7 +3611,13 @@ function DetailContribution({
         renderStrip={outlets.renderStrip}
         extendMenu={outlets.extendMenu}
         hostSections={found}
-        relationships={relationships}
+        onRefresh={refreshes.press}
+        relationships={related === undefined ? undefined : <RelationshipsSlot {...related} />}
+        graph={
+          related === undefined
+            ? undefined
+            : (asked) => <ObjectGraphSlot {...related} asked={asked} />
+        }
         layout={layout}
         gap={sourceGapOf(entry.id, readIn, connections, tabs, tabId)}
       />
@@ -5832,6 +5869,14 @@ export function PluginHost({
   );
   useLayoutEffect(() => followRunNames(host.operations, tabs), [host, tabs]);
   useLayoutEffect(() => host.actions.attach(), [host]);
+  const relationshipsOfWindow = host.graphs.window?.relationships;
+  useEffect(
+    () =>
+      relationshipsOfWindow === undefined
+        ? undefined
+        : relistAfterChanges(host.feed, relationshipsOfWindow.refreshLinks),
+    [host, relationshipsOfWindow],
+  );
   // A page applies an edit only to the record the window shows it with: the window's facts and the action host's verified record, read when the page runs it and again on every change until it is answered.
   useLayoutEffect(() => {
     const onScreen: PageApplyWindow = {

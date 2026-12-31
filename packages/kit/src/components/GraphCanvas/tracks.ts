@@ -34,6 +34,8 @@ export type Wire = {
   readonly from: PlacedNode;
   readonly to: PlacedNode;
   readonly trunk: string | undefined;
+  /** What the ink of the line is, where it has one of its own (`inkOf`). */
+  readonly ink: string | undefined;
   points: readonly GraphPoint[];
 };
 
@@ -46,6 +48,7 @@ type Track = {
   /** The card that every line of the track leaves, or that every line reaches. */
   from: string | undefined;
   to: string | undefined;
+  readonly ink: string | undefined;
   at: number;
   low: number;
   high: number;
@@ -66,14 +69,14 @@ type Place = { readonly at: number; readonly crossings: number };
 
 const across = (axis: Axis): Axis => (axis === 'x' ? 'y' : 'x');
 
-/** Lines with a common source, or a common target, may share a track: the picture says the same thing. */
+/** Lines of one ink with a common source, or a common target, may share a track: the picture says the same thing. */
 function alongside(a: Track, b: Track): boolean {
   return (
     a.low < b.high + END_GAP &&
     b.low < a.high + END_GAP &&
     a !== b &&
-    (a.from === undefined || a.from !== b.from) &&
-    (a.to === undefined || a.to !== b.to)
+    (a.ink !== b.ink ||
+      ((a.from === undefined || a.from !== b.from) && (a.to === undefined || a.to !== b.to)))
   );
 }
 
@@ -152,7 +155,7 @@ export function separateTracks(
   }
 
   for (let wire = 0; wire < wires.length; wire += 1) {
-    const { trunk, from, to, points } = wires[wire]!;
+    const { trunk, from, to, ink, points } = wires[wire]!;
     // Only the branches of a trunk lie on each other from the start.
     let peers = trunk === undefined ? undefined : trunks.get(trunk);
     if (peers === undefined) {
@@ -191,6 +194,7 @@ export function separateTracks(
             legs: [],
             from: from.id,
             to: to.id,
+            ink,
             least: -Infinity,
             most: Infinity,
             leaves: undefined,

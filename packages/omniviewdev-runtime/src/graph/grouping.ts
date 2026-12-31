@@ -9,6 +9,7 @@ import type {
 import type { NodeHint } from './hints';
 import type { FlowPolicy, GraphGroupBy } from './lenses';
 import type { GraphProjectionEdge, SceneNode } from './scene';
+import { calledOf } from './names';
 import { compareText } from '../values';
 
 type Grouping = {
@@ -58,7 +59,7 @@ function relationIndex(
     return index;
   }
 
-  const names = new Map(nodes.map(({ id, resource }) => [id, resource.reference.address.id]));
+  const names = new Map(nodes.map((node) => [node.id, calledOf(node).name]));
   for (const { source, target, edge } of edges) {
     const entries = types.get(edge.type);
     if (entries === undefined || !names.has(source) || !names.has(target)) {

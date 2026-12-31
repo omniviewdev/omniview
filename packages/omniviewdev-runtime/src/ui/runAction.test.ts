@@ -305,6 +305,7 @@ describe('runAction', () => {
           status: 'error',
           code: 'UNAVAILABLE',
           message: 'The connection is not ready.',
+          unchanged: true,
         });
         expect(JSON.stringify(outcome)).not.toContain(PRIVATE);
         expect(transport.call).not.toHaveBeenCalled();
@@ -317,13 +318,26 @@ describe('runAction', () => {
         status: 'error',
         code: 'NOT_FOUND',
         message: 'The connection was not found.',
+        unchanged: true,
       });
       transport.check.mockResolvedValue({ status: 'DISCONNECTED', details: 'private-text' });
       expect(await runAction({ pluginID, request })).toEqual({
         status: 'error',
         code: 'CONNECTION_ERROR',
         message: 'The connection is not connected.',
+        unchanged: true,
       });
+    });
+
+    it('says that nothing was changed only where the host does, whatever the class', async () => {
+      const sent = problem('CONFLICT', 'It changed.', { status: 409 });
+      expect(await outcomeOf(sent)).toEqual({
+        status: 'error',
+        code: 'CONFLICT',
+        message: 'It changed.',
+      });
+      const settled = problem('CONFLICT', 'It changed.', { status: 409, unchanged: true });
+      expect(await outcomeOf(settled)).toMatchObject({ code: 'CONFLICT', unchanged: true });
     });
 
     it("is the host's class for a run past the limit of a window, and for a full confirmation line", async () => {
@@ -337,6 +351,7 @@ describe('runAction', () => {
         status: 'error',
         code: 'RESOURCE_LIMIT',
         message: 'The operation exceeds a host resource limit.',
+        unchanged: true,
       });
     });
 

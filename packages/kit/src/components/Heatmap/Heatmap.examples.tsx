@@ -131,6 +131,9 @@ export const ByHour = () => (
   </div>
 );
 
+/** Labelled rows whose cells share the width there is. */
+export const Fill = () => <Heatmap label="Requests by member and hour" size="fill" rows={HOURS} />;
+
 /** Lines of a fixed number of cells: a map of blocks by use, in percent on a scale of 0 to 100; a free block is the empty cell. */
 export const Blocks = () => (
   <Heatmap

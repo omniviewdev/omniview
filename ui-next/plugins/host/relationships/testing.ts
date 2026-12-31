@@ -231,7 +231,7 @@ export type PortDouble = {
   /** Says whether the person turned on the probable links, and tells the sections (inside `act`). */
   readonly turnWeak: (on: boolean) => void;
   /** The connections that were asked to list their keys again, in order. */
-  readonly relisted: Array<{ readonly plugin: string; readonly connection: string }>;
+  readonly relisted: Relisted[];
   /** How many times the names of the kinds were asked of the plugin. */
   readonly named: () => number;
   /** The plugin and connection each ask for the names of the kinds was for, in order. */
@@ -240,7 +240,14 @@ export type PortDouble = {
   readonly holdBinding: () => () => void;
 };
 
-/** What the host answers a request to list again, when it did nothing, or refused: `retryAt` is an instant of the wire. */
+/** What the host answers a request to list again, when it did nothing, or kept the request: `retryAt` is an instant of the wire. */
+export type Relisted = {
+  readonly plugin: string;
+  readonly connection: string;
+  readonly types?: readonly string[];
+};
+
+/** What the host answers an ask to list again. */
 export type RelistAnswer = Partial<RefreshLinksResult>;
 
 /** What a test says of the ask to list a connection again: what the host answered, an answer that comes when the test says, or an error that the call failed with. */
@@ -266,7 +273,7 @@ export function createPortDouble(options: PortOptions = {}): PortDouble {
   const namedBy: Array<{ readonly plugin: string; readonly connection: string }> = [];
   let held: Promise<void> | undefined;
   const linksBound: Array<string | undefined> = [];
-  const relisted: Array<{ readonly plugin: string; readonly connection: string }> = [];
+  const relisted: Relisted[] = [];
   const listeners = new Set<() => void>();
   let weak = false;
   let named = 0;
@@ -301,8 +308,8 @@ export function createPortDouble(options: PortOptions = {}): PortDouble {
         getSnapshot: () => weak,
       },
       // oxlint-disable-next-line typescript/promise-function-async -- a read answers a promise that has a `cancel` of its own, as the host's calls do, which an async function would wrap away
-      refreshLinks: (plugin, connection) => {
-        relisted.push({ plugin, connection });
+      refreshLinks: (plugin, connection, types) => {
+        relisted.push({ plugin, connection, ...(types === undefined ? {} : { types }) });
         const said = options.relist?.(plugin, connection) ?? {};
         const settled =
           said instanceof Error

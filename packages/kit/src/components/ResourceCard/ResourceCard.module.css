@@ -72,7 +72,12 @@
     min-width: 0;
   }
 
-  .identity:not(:last-child) {
+  /* A card with content of its own gives it the room to spare: the names, the facts and the start of the content line up across the row. */
+  .identity:not(:last-child):not(:has(~ .content)) {
+    flex-grow: 1;
+  }
+
+  .content {
     flex-grow: 1;
   }
 
@@ -158,6 +163,13 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* What the card holds of its own: a rule, 8 px of air under it, as the commands have. */
+  .content {
+    min-width: 0;
+    padding-block-start: var(--ov-spacing-8);
+    border-top: 1px solid var(--ov-border-subtle);
   }
 
   /* The commands: a rule, 8 px of air under it, the controls 8 px apart. */

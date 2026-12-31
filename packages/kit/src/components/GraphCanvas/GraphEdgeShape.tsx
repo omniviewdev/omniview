@@ -1,4 +1,4 @@
-import { memo, useId, useMemo } from 'react';
+import { memo, useId, useMemo, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { STATUS_GLYPHS } from '../Status/roles';
 import type { GraphSceneEdge, GraphSceneRing } from './engine';
@@ -6,7 +6,9 @@ import { GlyphPaths } from './GlyphPaths';
 import sceneStyles from './GraphSceneView.module.css';
 import styles from './GraphShapes.module.css';
 import { edgeWordVisible } from './hit';
+import { failingRole } from './lineTone';
 import { pathData } from './path';
+import { EDGE_LABEL_MAX_CHARS, truncateMiddle } from './geometry';
 import { bundleLabel } from './scene';
 
 export type GraphEdgeShapeProps = {
@@ -29,14 +31,23 @@ export type GraphEdgeShapeProps = {
  * The route is defined once, and drawn once: the line is a `use` of the path that the pointer hits, so it keeps the ink and the dashes of the line it is, while the pointer gets one continuous,
  * transparent stroke along the whole route, even across the gaps of a dashed line. The stroke's width is the scene's (`GraphSceneView` sets it for the camera's scale).
  */
-function HitLine({ id, path }: { readonly id: string; readonly path: string }) {
+function HitLine({
+  id,
+  path,
+  children,
+}: {
+  readonly id: string;
+  readonly path: string;
+  /** What is drawn instead of the route as one line. */
+  readonly children?: ReactNode;
+}) {
   const route = useId();
   return (
     <>
       <g className={sceneStyles.edgeHit}>
         <path id={route} data-ov-graph-edge={id} d={path} />
       </g>
-      <use className={styles.line} data-ov-part="line" href={`#${route}`} />
+      {children ?? <use className={styles.line} data-ov-part="line" href={`#${route}`} />}
     </>
   );
 }
@@ -59,11 +70,7 @@ function Edge({
         : undefined,
     [edge.arrow, showArrow],
   );
-  const role = edge.status?.role;
-  const status =
-    (role === 'error' || role === 'attention') && !edge.weak && edge.state === 'present'
-      ? role
-      : undefined;
+  const status = failingRole(edge);
   // A weak, marked, dimmed, failing or no longer present line keeps the look that says so.
   const quiet =
     edge.quiet === true &&
@@ -71,6 +78,27 @@ function Edge({
     status === undefined &&
     edge.mark === undefined &&
     edge.state === 'present';
+  // Only the tone gives way where lines of other tones run too: the ink of a mark, a failure or a selection is the whole line's.
+  const { split } = edge.path;
+  const parts =
+    split !== undefined &&
+    edge.tone !== undefined &&
+    edge.mark === undefined &&
+    status === undefined &&
+    !(selected || picked) ? (
+      <>
+        <path
+          className={styles.line}
+          data-ov-part="line"
+          d={pathData({ ...edge.path, points: split.own })}
+        />
+        <path
+          className={`${styles.line} ${styles.shared}`}
+          data-ov-part="shared-line"
+          d={pathData({ ...edge.path, points: split.shared })}
+        />
+      </>
+    ) : undefined;
   return (
     <g
       {...dataAttributes(rest)}
@@ -81,6 +109,7 @@ function Edge({
       data-ov-mark={edge.mark}
       data-ov-spine={edge.spine === true ? 'true' : undefined}
       data-ov-strength={edge.weak ? 'weak' : undefined}
+      data-ov-tone={edge.tone}
       data-ov-quiet={quiet ? 'true' : undefined}
       data-ov-equivalent={edge.equivalent === true ? 'true' : undefined}
       data-ov-selected={selected ? 'true' : undefined}
@@ -91,12 +120,23 @@ function Edge({
     >
       {focused ? <path className={styles.focusLine} d={path} /> : null}
       {rest['data-ov-hit'] === 'true' ? (
-        <HitLine id={edge.id} path={path} />
+        <HitLine id={edge.id} path={path}>
+          {parts}
+        </HitLine>
       ) : (
-        <path className={styles.line} data-ov-part="line" d={path} />
+        (parts ?? <path className={styles.line} data-ov-part="line" d={path} />)
       )}
       {edge.equivalent === true ? <path className={styles.core} d={path} /> : null}
-      {arrow === undefined ? null : <polygon className={styles.arrow} points={arrow} />}
+      {arrow === undefined ? null : (
+        <polygon
+          className={
+            parts !== undefined && split?.head === true
+              ? `${styles.arrow} ${styles.shared}`
+              : styles.arrow
+          }
+          points={arrow}
+        />
+      )}
       {status === undefined ? null : (
         <g
           className={`${styles.glyph} ${sceneStyles.edgeBadge}`}
@@ -142,6 +182,11 @@ function EdgeLabel({
     return null;
   }
 
+  // Pointed at or chosen, it says what its ink means too.
+  const said =
+    (hovered || picked) && word === edge.label && edge.meaning !== undefined
+      ? `${word} · ${truncateMiddle(edge.meaning, EDGE_LABEL_MAX_CHARS)}`
+      : word;
   return (
     <text
       {...dataAttributes(rest)}
@@ -154,7 +199,7 @@ function EdgeLabel({
       data-ov-hovered={hovered ? 'true' : undefined}
       data-ov-dimmed={edge.dimmed ? 'true' : undefined}
     >
-      {word}
+      {said}
     </text>
   );
 }

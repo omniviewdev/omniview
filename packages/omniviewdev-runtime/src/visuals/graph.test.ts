@@ -79,6 +79,75 @@ describe('graph hints on type visuals', () => {
     expect(graphHints(graph)).toStrictEqual(graph);
   });
 
+  it('keeps the line of a type, for every relationship or for those it names', () => {
+    const line = { tone: 'orange', label: 'Weighted' };
+    for (const kept of [line, { ...line, relations: ['exposes', 'alpha.sends'] }]) {
+      const graph = { types: [{ target, line: kept }] };
+      expect(graphHints(graph)).toStrictEqual(graph);
+    }
+  });
+
+  it.each([
+    { tone: 'mauve', label: 'Weighted' },
+    { tone: 'orange' },
+    { tone: 'orange', label: ' ' },
+    { tone: 'orange', label: 'a\nb' },
+    { tone: 'orange', label: 'x'.repeat(129) },
+    { tone: 'orange', label: 'Weighted', relations: [] },
+    { tone: 'orange', label: 'Weighted', relations: ['uses', 'uses'] },
+    { tone: 'orange', label: 'Weighted', relations: ['not a relation'] },
+    { tone: 'orange', label: 'Weighted', width: 4 },
+  ])('refuses the line %j', (line) => {
+    expect(graphHints({ types: [{ target, line }] })).toBeUndefined();
+  });
+
+  it.each(['\uFEFF', '\u200B', '\u202E', '\u2028', '\u2029'])(
+    'refuses a character that draws nothing or turns the text in the label of a line, and keeps the rule of a lens: %j',
+    (character) => {
+      const label = `Wei${character}ghted`;
+      expect(graphHints({ types: [{ target, line: { tone: 'orange', label } }] })).toBeUndefined();
+      const graph = { lenses: [{ ...lens, label }] };
+      expect(graphHints(graph)).toStrictEqual(graph);
+    },
+  );
+
+  describe('what a type leads to', () => {
+    const missing = {
+      fact: 'targetName',
+      label: 'Load balancer',
+      relations: ['exposes'],
+      types: ['alpha.balancers'],
+    };
+
+    it('is kept', () => {
+      const graph = { types: [{ target, missing }] };
+      expect(graphHints(graph)).toStrictEqual(graph);
+    });
+
+    it.each([
+      { fact: undefined },
+      { fact: 'Target' },
+      { label: ' ' },
+      { label: 'Load\u200Bbalancer' },
+      { label: 'x'.repeat(129) },
+      { relations: undefined },
+      { relations: [] },
+      { relations: ['exposes', 'exposes'] },
+      { relations: ['no relation'] },
+      { types: undefined },
+      { types: [] },
+      { types: ['*'] },
+      { types: ['alpha.*'] },
+      { types: ['alpha.balancers', 'alpha.balancers'] },
+      { types: Array.from({ length: 17 }, (_, index) => `alpha.t${String(index)}`) },
+      { url: 'https://example.test' },
+    ])('is refused with %j', (wrong) => {
+      expect(
+        graphHints({ types: [{ target, missing: { ...missing, ...wrong } }] }),
+      ).toBeUndefined();
+    });
+  });
+
   it('treats absent and empty sections as no hints', () => {
     for (const wire of [undefined, null, {}, { relations: [], types: [], lenses: [] }]) {
       expect(graphHints(wire)).toBeUndefined();

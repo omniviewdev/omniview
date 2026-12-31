@@ -1,4 +1,5 @@
 // The loops read a keyed element, not `.at()`: in a first call the builtin costs about twice as much, in a pass over 14,000 connections.
+import { sameTone } from './lineTone';
 import { compactFrames } from './frameDepth';
 import { compare } from './model';
 import type { CanvasEdge, CanvasNode, GraphEdgeRole, GraphGroup, GraphReductions } from './types';
@@ -1043,6 +1044,7 @@ type Bundle = {
   from: Item;
   to: Item;
   equivalent: boolean;
+  /** Two of them have not the same tone and meaning. */ mixed: boolean;
   readonly ids: string[];
 };
 
@@ -1073,6 +1075,7 @@ function merge(
       from,
       to,
       equivalent: edge.equivalent === true,
+      mixed: false,
       ids: [edge.id],
     });
     return;
@@ -1084,6 +1087,7 @@ function merge(
   }
 
   bundle.equivalent &&= edge.equivalent === true;
+  bundle.mixed ||= !sameTone(edge, bundle.edge);
   const role = roleOrder[edge.role ?? 'reference'];
   const best = roleOrder[bundle.edge.role ?? 'reference'];
   if (role < best || (role === best && edge.id < bundle.edge.id)) {
@@ -1291,8 +1295,11 @@ function cardNode(card: Item, originals: ReadonlyMap<string, Item>): CanvasNode 
   let step = card.sample.step;
   let tier = card.sample.tier;
   let activity: CanvasNode['activity'];
+  // A stack draws the mark of its type, never one member's own.
+  let type = group === undefined ? card.sample.visual?.type : undefined;
   for (const id of card.hidden!) {
     const member = originals.get(id)!.sample;
+    type = member.visual?.type === type ? type : undefined;
     if (group !== undefined) {
       step = member.step < step ? member.step : step;
       if (member.tier !== undefined && (tier === undefined || member.tier < tier)) {
@@ -1317,6 +1324,10 @@ function cardNode(card: Item, originals: ReadonlyMap<string, Item>): CanvasNode 
     tier,
     activity,
     groupId: card.frame?.group.id,
+    ...(type === undefined
+      ? undefined
+      : { visual: { type, fallback: card.sample.visual?.fallback } }),
+    ...(card.sample.width === undefined ? undefined : { width: card.sample.width }),
     form: group === undefined ? 'stack' : 'summary',
     label: group?.label ?? count,
     sublabel: group === undefined ? undefined : count,
@@ -1408,7 +1419,7 @@ function project(
   } else {
     projected = [...lines.values()]
       .sort((a, b) => byId(a.edge, b.edge))
-      .map(({ edge, label: word, from, to, equivalent, ids }) => {
+      .map(({ edge, label: word, from, to, equivalent, mixed, ids }) => {
         if (!sorted && ids.length > 1) {
           ids.sort();
         }
@@ -1422,7 +1433,13 @@ function project(
 
         reductions.merged += ids.length - 1;
         const label = mergedLabel(word, ids.length);
-        const merged = { ...edge, from: from.id, to: to.id, label };
+        const merged = {
+          ...edge,
+          from: from.id,
+          to: to.id,
+          label,
+          ...(mixed ? { tone: undefined, meaning: undefined } : undefined),
+        };
         // A line is double only when every connection on it is.
         return equivalent || edge.equivalent !== true ? merged : { ...merged, equivalent };
       });

@@ -1,4 +1,4 @@
-import { Field, TextInput } from '@omniviewdev/kit';
+import { Field, Stack, TextInput } from '@omniviewdev/kit';
 import { useState } from 'react';
 
 // A field written the way a consumer writes it: the caller owns the draft and the applied value, which is what the form model does. A text
@@ -133,5 +133,33 @@ export const Filtered = () => {
         onValueChange={setValue}
       />
     </Field>
+  );
+};
+
+/** Words that follow the text and are not typed: muted, inside the field at its end. The text keeps clear of them, and long words are cut. */
+export const WithSuffix = () => {
+  const [name, setName] = useState('api');
+  const [host, setHost] = useState('a-very-long-name-that-does-not-fit-the-field');
+  return (
+    <Stack gap={12}>
+      <Field label="Name" layout="stacked">
+        <TextInput
+          value={name}
+          mono
+          width="normal"
+          suffix=".example.test"
+          onValueChange={setName}
+        />
+      </Field>
+      <Field label="Host" layout="stacked">
+        <TextInput
+          value={host}
+          mono
+          width="normal"
+          suffix=".a-long-suffix-of-a-name.example.test"
+          onValueChange={setHost}
+        />
+      </Field>
+    </Stack>
   );
 };

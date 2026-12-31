@@ -25,8 +25,8 @@ export type HeatmapRow = {
 /** A label under the cells at a column, counted from 0: an hour, a week. */
 export type HeatmapTick = { readonly at: number; readonly label: string };
 
-/** The cell: `micro` 8 px, `standard` 16 px (the default), `tall` 8 by 24 px, a bar of a history strip. */
-export type HeatmapSize = 'micro' | 'standard' | 'tall';
+/** The cell: `micro` 8 px, `standard` 16 px (the default), `tall` 8 by 24 px, a bar of a history strip; `fill` 16 px high and as wide as the columns of labelled rows have room for. */
+export type HeatmapSize = 'micro' | 'standard' | 'tall' | 'fill';
 
 export type HeatmapProps = {
   /** What the cells add up to ("Requests by member and hour"): the start of the accessible name of the one image the heatmap is. */

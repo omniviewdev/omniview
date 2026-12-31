@@ -600,7 +600,7 @@ describe('the one-step relationship graph', () => {
       );
     const named = (name: RegExp) => within(graph()).getByRole('img', { name });
     const askedStates = ({ binding }: Awaited<ReturnType<typeof open>>) =>
-      binding.asked.filter(({ attributes }) => attributes !== undefined);
+      binding.asked.filter(({ attributes }) => attributes?.includes('statusRole'));
     /** The graph of a connection that the host records. */
     const recorded = async (answer: ReturnType<typeof around>) => {
       const double = await open(answer);
@@ -629,7 +629,12 @@ describe('the one-step relationship graph', () => {
       expect(askedStates(list)).toEqual([]);
       await list.user.click(showGraph());
       expect(askedStates(list)).toMatchObject([{ attributes: ['statusRole'] }]);
-      expect(list.binding.asked).toHaveLength(2);
+      // The names are read for the rows too, where the host records the kind.
+      expect(list.binding.asked.map(({ attributes }) => attributes)).toEqual([
+        undefined,
+        ['displayName'],
+        ['statusRole'],
+      ]);
       list.view.unmount();
 
       // Not recorded, and recorded but answered by a walk of the connection: naming a fact would make the host list whole kinds.
@@ -644,7 +649,7 @@ describe('the one-step relationship graph', () => {
         });
         await double.user.click(showGraph());
         expect(named(/^bad\b/)).toHaveAccessibleName('bad, Gadget, Exists');
-        expect(askedStates(double)).toEqual([]);
+        expect(double.binding.asked).toHaveLength(1);
         double.view.unmount();
       }
     });
@@ -689,7 +694,7 @@ describe('the one-step relationship graph', () => {
       act(() => {
         refreshes.ask();
       });
-      expect(binding.refreshed() - before).toBe(2);
+      expect(binding.refreshed() - before).toBe(3);
     });
 
     it('is not said of a resource that is gone, nor of any once nothing keeps the answer current', async () => {

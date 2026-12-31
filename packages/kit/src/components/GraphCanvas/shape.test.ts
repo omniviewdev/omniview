@@ -193,6 +193,29 @@ describe('flow shaping', () => {
     expect(shaped.reductions.docked).toBe(0);
   });
 
+  it('gives a stack the mark of its type where all have one, and never the mark of one of them', () => {
+    const drawn = (types: readonly string[]) =>
+      onlyForm(
+        shapeGraph({
+          nodes: [
+            node('owner'),
+            ...types.map((type, index) =>
+              node(`m${String(index)}`, {
+                visual: { visual: `resource:${String(index)}`, type, fallback: 'box' },
+              }),
+            ),
+          ],
+          edges: types.map((_, index) => owns('owner', `m${String(index)}`)),
+        }),
+        'stack',
+      ).visual;
+    expect(drawn(['type:a', 'type:a', 'type:a', 'type:a'])).toEqual({
+      type: 'type:a',
+      fallback: 'box',
+    });
+    expect(drawn(['type:a', 'type:b', 'type:a', 'type:a'])).toBeUndefined();
+  });
+
   it('stacks like-connected siblings and retains the stack identity as another sibling joins', () => {
     const siblings = ['a', 'b', 'c', 'd'].map((id) => node(id, { live: true }));
     const input = {

@@ -7,6 +7,7 @@ export default function ConnectedSection({
   source,
   request,
   refreshes,
+  present,
   show,
 }: RelationshipsSlotProps) {
   // The canvas cannot substitute a selected neighbour, which may belong to a different connection.
@@ -16,6 +17,7 @@ export default function ConnectedSection({
       port={relationshipsPortOf(source)}
       request={request}
       refreshes={refreshes}
+      present={present}
       openInGraph={openInGraph}
     />
   );

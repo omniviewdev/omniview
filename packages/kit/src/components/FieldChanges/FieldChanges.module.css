@@ -1,0 +1,66 @@
+@layer ov.components {
+  .root {
+    inline-size: 100%;
+    container-type: inline-size;
+    position: relative;
+    min-width: 0;
+  }
+
+  /* Before, the arrow and after, at the tops of their first lines. The box the words for a screen reader are placed against. */
+  .change {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+  }
+
+  /* Neither side is squeezed by the other: each has half, and one that needs less gives it up. */
+  .change[data-ov-both] {
+    display: grid;
+    grid-template-columns: fit-content(calc(50% - 16px)) 16px minmax(0, 1fr);
+  }
+
+  .change > svg {
+    flex: none;
+    color: var(--ov-fg-muted);
+  }
+
+  .change:dir(rtl) > svg {
+    transform: scaleX(-1);
+  }
+
+  /* With no room for two sides, one stands under the other. */
+  @container (max-width: 420px) {
+    .change[data-ov-both] {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .change[data-ov-both] > svg {
+      transform: rotate(90deg);
+    }
+  }
+
+  .value,
+  .none {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .none {
+    color: var(--ov-fg-muted);
+  }
+
+  /* The old value of a change; "none" is no value to strike. */
+  .change[data-ov-both] > .value[data-ov-part='before'] {
+    color: var(--ov-fg-muted);
+    text-decoration: line-through;
+  }
+
+  .value[data-ov-mono] {
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-12);
+    font-variant-ligatures: none;
+  }
+}

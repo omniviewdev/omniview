@@ -397,6 +397,7 @@ describe('the examples of TextInput', () => {
         'ReadOnlyNotSupported',
         'Mono',
         'Filtered',
+        'WithSuffix',
       ].sort(),
     );
   });
@@ -404,7 +405,7 @@ describe('the examples of TextInput', () => {
   for (const [name, Example] of entries) {
     it(`renders ${name} with a named input, no title and no inline style`, () => {
       const { container } = render(<Example />);
-      expect(screen.getByRole('textbox', { name: /./ })).toBeTruthy();
+      expect(screen.getAllByRole('textbox', { name: /./ }).length).toBeGreaterThan(0);
       expect(container.querySelector('[title], [style]')).toBeNull();
     });
   }
@@ -446,5 +447,69 @@ describe('the TextInput stylesheet', () => {
     expect(rule(".input[data-ov-width='wide']").width).toBe('var(--ov-field-width-wide)');
     expect(rule(".input[data-ov-width='fill']").width).toBe('100%');
     expect(rule('.input')['max-width']).toBe('100%');
+  });
+});
+
+describe('TextInput with a suffix', () => {
+  it('shows words after the text that are no part of the value, and describes the field with them before its own reason', () => {
+    const onValueChange = vi.fn();
+    render(input({ value: 'api', suffix: '.example.test', onValueChange }));
+    expect(box().value).toBe('api');
+    expect(description(box())).toBe('.example.test');
+    expect(screen.getByRole('textbox', { name: 'API URL' })).toBe(box());
+    fireEvent.change(box(), { target: { value: 'www' } });
+    expect(onValueChange).toHaveBeenCalledWith('www');
+  });
+
+  it('keeps the reason of a field that is locked in its description', () => {
+    render(input({ value: 'api', suffix: '.example.test', disabledReason: 'Not now.' }));
+    expect(description(box())).toBe('.example.test Not now.');
+  });
+
+  it('takes the focus for a press on the words, which are a part of the field', () => {
+    render(input({ suffix: '.example.test' }));
+    fireEvent.mouseDown(screen.getByText('.example.test'));
+    expect(document.activeElement).toBe(box());
+  });
+
+  it('takes the focus for a press on its inset, as a field does, and leaves a press in the text to the text', () => {
+    render(input({ suffix: '.example.test' }));
+    expect(fireEvent.mouseDown(box().parentElement!)).toBe(false);
+    expect(document.activeElement).toBe(box());
+    expect(fireEvent.mouseDown(box())).toBe(true);
+  });
+
+  it('stays the element it is, with its focus, when words that were not known arrive', () => {
+    const { container, rerender } = render(input({ suffix: '' }));
+    const before = box();
+    before.focus();
+    expect(container.querySelector('[data-ov-part="suffix"]')).toBeNull();
+    expect(description(before)).toBe('');
+    rerender(input({ suffix: '.example.test' }));
+    expect(box()).toBe(before);
+    expect(document.activeElement).toBe(before);
+    expect(description(before)).toBe('.example.test');
+  });
+
+  it('refuses the characters it does not allow whether the words are there or not', () => {
+    const allows = (text: string) => /^[a-z]*$/.test(text);
+    const { rerender } = render(input({ allows }));
+    const typed = () => {
+      const event = new InputEvent('beforeinput', {
+        inputType: 'insertText',
+        data: '9',
+        cancelable: true,
+      });
+      return box().dispatchEvent(event);
+    };
+    expect(typed()).toBe(false);
+    rerender(input({ allows, suffix: 'ms' }));
+    expect(typed()).toBe(false);
+  });
+
+  it('gives the wrapper the width', () => {
+    render(input({ suffix: 'ms', width: 'normal' }));
+    expect(box().parentElement?.getAttribute('data-ov-width')).toBe('normal');
+    expect(box().hasAttribute('data-ov-width')).toBe(false);
   });
 });

@@ -431,4 +431,41 @@ describe('what the index of keys says', () => {
     expect(model.unmatched).toBe(3);
     expect(JSON.stringify(model)).not.toMatch(/acme\.serial|acme\.tag/u);
   });
+
+  it('draws the resources of a type as of its last whole list, and says so once, where nothing keeps the type current', () => {
+    const answer = (over: Partial<GraphIndexing>) =>
+      relationshipsOf(
+        neighbourhood([alpha, node('groups', 'g', 1)], [link(0, 1, 'owns')], {
+          partial: true,
+          unobserved: [{ type: 'groups', scope: '' }],
+          unobservedTotal: 1,
+          indexing: indexing({ polled: true, listedAt: '1700000000000000', ...over }),
+        }),
+        NAMES,
+      );
+    const listed = answer({});
+    expect(listed).toMatchObject({ notRead: [], partial: false, exact: true });
+    expect(listed.groups[0]?.rows[0]?.states).toEqual([]);
+    expect(listed.indexing).toMatchObject([
+      { state: 'as-of', resources: true, listedAt: { at: 1_700_000_000_000 } },
+    ]);
+
+    // Listed again: the last list stands, and the links are not all known.
+    const again = answer({ state: 'listing' });
+    expect(again.notRead).toEqual([]);
+    expect(again.indexing).toMatchObject([
+      { state: 'building' },
+      { state: 'as-of', resources: true, listedAt: { at: 1_700_000_000_000 } },
+    ]);
+
+    // Never listed, a list that failed or was cut, and a type that has updates and is not observed were not read.
+    for (const unread of [
+      { state: 'cold', listedAt: undefined },
+      { state: 'failed' },
+      { polled: false },
+    ] as const) {
+      expect(answer(unread)).toMatchObject({ exact: false, notRead: [{ reason: 'unobserved' }] });
+      expect(answer(unread).groups[0]?.rows[0]?.states).toEqual(['last-known']);
+    }
+  });
 });

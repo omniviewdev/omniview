@@ -16,6 +16,28 @@
     block-size: clamp(240px, 42vh, 420px);
   }
 
+  /* The graph of the page's own object, in a tab that fills the page: what it says of itself, the drawing in all the room that is left, and what it could not read. */
+  .object {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-block-size: 0;
+    min-inline-size: 0;
+  }
+
+  .object > .actions:empty {
+    display: none;
+  }
+
+  .drawing {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    flex: 1 1 0;
+    min-block-size: 320px;
+    min-inline-size: 0;
+  }
+
   /* The groups share the width in columns of 34 rem at the least; what is not a group (the graph) takes the whole row. */
   .body,
   .standIn {

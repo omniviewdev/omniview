@@ -1,5 +1,6 @@
 import type { CanvasEdge, CanvasNode, GraphKind } from '@omniviewdev/kit';
 import {
+  calledOf,
   hueOf,
   projectGraph,
   visualOf,
@@ -120,7 +121,7 @@ function scene(
   };
 
   const nodes: CanvasNode[] = [];
-  for (const [id, { resource, unresolved }] of byId) {
+  for (const [id, { resource, unresolved, attributes }] of byId) {
     // The map grows by appending resources; only its synthetic group ever yields a place.
     const before = previous?.nodes[nodes.length];
     const prior = before?.id === id ? before : undefined;
@@ -132,11 +133,13 @@ function scene(
     }
 
     const { address } = resource.reference;
+    const called = calledOf({ resource, attributes });
     const place = placeOf(address.scope);
     nodes.push({
       id,
       kind: address.type,
-      label: address.id,
+      label: called.name,
+      ...(called.id === undefined ? {} : { identifier: called.id }),
       sublabel: place === '' ? undefined : place,
       step,
       state: 'present',

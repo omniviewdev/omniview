@@ -23,6 +23,7 @@ import * as codeEditorModule from '../components/CodeEditor/CodeEditor.examples'
 import * as collectionFooterModule from '../components/CollectionFooter/CollectionFooter.examples';
 import * as columnChooserModule from '../components/ColumnChooser/ColumnChooser.examples';
 import * as confirmDialogModule from '../components/ConfirmDialog/ConfirmDialog.examples';
+import * as copyButtonModule from '../components/CopyButton/CopyButton.examples';
 import * as countModule from '../components/Count/Count.examples';
 import * as dataTableModule from '../components/DataTable/DataTable.examples';
 import * as dataTableParityModule from '../components/DataTable/DataTable.parity.examples';
@@ -40,6 +41,7 @@ import * as eventListModule from '../components/EventList/EventList.examples';
 import * as externalLinkModule from '../components/ExternalLink/ExternalLink.examples';
 import * as facetLabelModule from '../components/FacetLabel/FacetLabel.examples';
 import * as fieldModule from '../components/Field/Field.examples';
+import * as fieldChangesModule from '../components/FieldChanges/FieldChanges.examples';
 import * as fieldPathModule from '../components/FieldPath/FieldPath.examples';
 import * as fileButtonModule from '../components/FileButton/FileButton.examples';
 import * as filterListModule from '../components/FilterList/FilterList.examples';
@@ -152,6 +154,7 @@ import * as viewFrameModule from '../components/ViewFrame/ViewFrame.examples';
 import * as wizardStepsModule from '../components/WizardSteps/WizardSteps.examples';
 import * as workbenchModule from '../components/Workbench/Workbench.examples';
 import * as workspaceToolbarModule from '../components/WorkspaceToolbar/WorkspaceToolbar.examples';
+import * as worldMapModule from '../components/WorldMap/WorldMap.examples';
 
 /** The examples of every part, keyed by the part's public name and sorted by it. */
 export const partExamples = {
@@ -177,6 +180,7 @@ export const partExamples = {
   CollectionFooter: collectionFooterModule,
   ColumnChooser: columnChooserModule,
   ConfirmDialog: confirmDialogModule,
+  CopyButton: copyButtonModule,
   Count: countModule,
   DataTable: dataTableModule,
   DataTableParity: dataTableParityModule,
@@ -194,6 +198,7 @@ export const partExamples = {
   ExternalLink: externalLinkModule,
   FacetLabel: facetLabelModule,
   Field: fieldModule,
+  FieldChanges: fieldChangesModule,
   FieldPath: fieldPathModule,
   FileButton: fileButtonModule,
   FilterList: filterListModule,
@@ -306,4 +311,5 @@ export const partExamples = {
   WizardSteps: wizardStepsModule,
   Workbench: workbenchModule,
   WorkspaceToolbar: workspaceToolbarModule,
+  WorldMap: worldMapModule,
 };

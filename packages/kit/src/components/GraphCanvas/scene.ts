@@ -1,3 +1,4 @@
+import { lineTone, sameTone } from './lineTone';
 import { crowded, emptyGrid, put, type Grid } from './boxGrid';
 import type {
   GraphPoint,
@@ -352,6 +353,7 @@ export function repaintNodes(
       (drawn.fullLabel !== node.label ||
         drawn.stateLabel !== node.stateLabel ||
         drawn.reason !== node.reason ||
+        drawn.identifier !== node.identifier ||
         drawn.fullSublabel !== node.sublabel ||
         drawn.members !== members ||
         drawn.docked !== docked);
@@ -394,10 +396,11 @@ export function repaintNodes(
         dimmed,
         ...(changed
           ? {
-              label: flowLabel(node.label, form),
+              label: flowLabel(node.label, form, node.width),
               fullLabel: node.label,
               stateLabel: node.stateLabel,
               reason: node.reason,
+              identifier: node.identifier,
               fullSublabel: node.sublabel,
               members,
               docked,
@@ -447,6 +450,8 @@ export function repaintNodes(
   return nodes === undefined ? scene : { ...scene, nodes };
 }
 
+const NO_TONE = { tone: undefined, meaning: undefined } as const;
+
 function showsArrow(edge: CanvasEdge): boolean {
   const role = edge.role ?? 'reference';
   return (
@@ -478,16 +483,18 @@ export function repaintEdges(
     const dimmed = edge.dimmed === true;
     const weak = edge.strength === 'weak';
     const status = paint?.edges.get(edge.id);
+    const tone = lineTone(edge) ?? NO_TONE;
     if (
       drawn.state !== edge.state ||
       drawn.mark !== edge.mark ||
       drawn.dimmed !== dimmed ||
       drawn.weak !== weak ||
       drawn.arrow !== arrow ||
+      !sameTone(drawn, tone) ||
       drawn.status?.role !== status?.role
     ) {
       edges ??= scene.edges.slice();
-      const next = { ...drawn, state: edge.state, mark: edge.mark, dimmed, weak, arrow };
+      const next = { ...drawn, state: edge.state, mark: edge.mark, dimmed, weak, arrow, ...tone };
       if (status === undefined) {
         delete next.status;
       } else {
@@ -800,7 +807,7 @@ export function buildScene(
       label:
         form === undefined || placed.label === node.label
           ? placed.label
-          : flowLabel(node.label, form),
+          : flowLabel(node.label, form, node.width),
       sublabel: secondLine(placed.sublabel, node, form),
       ...(form === undefined
         ? undefined
@@ -811,6 +818,7 @@ export function buildScene(
             fullSublabel: node.sublabel,
             stateLabel: node.stateLabel,
             reason: node.reason,
+            identifier: node.identifier,
             kindLabel: kind.label,
             scope,
             members,
@@ -899,6 +907,7 @@ export function buildScene(
       dimmed: edge.dimmed === true,
       weak: edge.strength === 'weak',
       ...(edge.equivalent === true ? { equivalent: true } : undefined),
+      ...lineTone(edge),
     });
   }
 

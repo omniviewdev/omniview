@@ -51,6 +51,21 @@ export type GraphChipHint = {
   readonly attentionAbove?: number;
 };
 
+/** The ink of the lines that begin at the resource, and what it means. Without `relations` it is for every line that begins there. */
+export type GraphLineHint = {
+  readonly tone: VisualTone;
+  readonly label: string;
+  readonly relations?: readonly string[];
+};
+
+/** What the resource leads to by a fact of its own, for the host to draw where it knows that it has nothing of that name: `types` are resource types of the target's provider, and `relations` what would reach them. */
+export type GraphMissingHint = {
+  readonly fact: string;
+  readonly label: string;
+  readonly relations: readonly string[];
+  readonly types: readonly string[];
+};
+
 export type GraphTypeHint = {
   readonly target: { readonly provider: string; readonly type: string };
   readonly when?: readonly GraphSelector[];
@@ -59,6 +74,8 @@ export type GraphTypeHint = {
   readonly form?: 'card' | 'dot';
   readonly groupBy?: { readonly fact: string };
   readonly chips?: readonly GraphChipHint[];
+  readonly line?: GraphLineHint;
+  readonly missing?: GraphMissingHint;
 };
 
 /** The host has already matched the type. Conditional hints retain their precedence order. */

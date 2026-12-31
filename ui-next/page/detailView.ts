@@ -15,9 +15,57 @@ import type {
   DetailView,
 } from '@omniviewdev/runtime/ui/pages/v1';
 import type { ArrangedItem, DetailArrangement } from './columnLayout';
-import { headingOf, nameOf, type RouteParams } from './detailIdentity';
+import { givenName, headingOf, nameOf, type RouteParams } from './detailIdentity';
+import { ownData, readPanel, type Panel } from './panel';
 
 // The detail page as a function of its definition, its route and its source: the decisions, in plain data, with no framework. The page draws them (`DetailPage.tsx`); the tests read them.
+
+/** How far a graph follows the relationships of its object, each way, and which of them. */
+export type GraphWalk = {
+  readonly up: number;
+  readonly down: number;
+  /** Absent: all of them. */
+  readonly relationships?: readonly string[] | undefined;
+};
+
+/** What a tab of kind `graph` asks the host to draw, checked: the walk, the plugin's words for a graph with nothing in it, and the name the page gives its object. */
+export type GraphAsk = {
+  readonly walk: GraphWalk;
+  readonly empty: { readonly title: string; readonly hint: string | undefined } | undefined;
+  readonly name: string;
+};
+
+/** The most steps the host follows each way. */
+const MOST_STEPS = 5;
+
+const stepsOf = (value: unknown): number =>
+  typeof value === 'number' && !Number.isNaN(value)
+    ? Math.min(MOST_STEPS, Math.max(0, Math.trunc(value)))
+    : 1;
+
+const wordsOf = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.trim() !== '' ? value : undefined;
+
+/** The plugin's data is not trusted: a number of steps that is none is one step, and a relationship or a word that is no text is left out. */
+export function graphAskOf(
+  content: Extract<DetailTabContent, { readonly kind: 'graph' }>,
+  name: string,
+): GraphAsk {
+  const given: unknown = content.relationships;
+  const relationships = Array.isArray(given)
+    ? given.filter((type): type is string => typeof type === 'string' && type !== '')
+    : [];
+  const title = wordsOf(content.empty?.title);
+  return {
+    walk: {
+      up: stepsOf(content.up),
+      down: stepsOf(content.down),
+      ...(relationships.length === 0 ? {} : { relationships }),
+    },
+    empty: title === undefined ? undefined : { title, hint: wordsOf(content.empty?.hint) },
+    name,
+  };
+}
 
 /** The words of the states the page itself words (the plugin's own detail goes under them). */
 export type DetailBody =
@@ -40,7 +88,7 @@ export type DetailFailure = {
 };
 
 export type DetailModel = {
-  /** The object's name, or an empty string when the route has none. */
+  /** The object's name: the one its page gives it once it is on screen, else the route's, or an empty string when there is none. */
   readonly name: string;
   /** The page's one h1: the name, or the kind when there is no name. */
   readonly heading: string;
@@ -66,6 +114,8 @@ export type DetailModel = {
   readonly body: DetailBody;
   /** The sheets and dialogs the plugin's sections open: mounted once for the page, while the object is on screen. */
   readonly layer: ReactNode;
+  /** What stands beside the whole page. */
+  readonly panel: Panel | undefined;
 };
 
 /** What the person asked of the page: the tab they chose. */
@@ -213,8 +263,7 @@ function layerOf(view: DetailView | undefined): ReactNode {
     return undefined;
   }
 
-  const found = Object.getOwnPropertyDescriptor(view, 'layer');
-  return found !== undefined && 'value' in found ? (found.value as ReactNode) : undefined;
+  return ownData(view, 'layer') as ReactNode;
 }
 
 /** The page, decided. `arranged` is what the person arranged for the page's scope (`columnLayout`): the order and hiding of the owner's tabs, the first of which stays first and shown. */
@@ -225,8 +274,9 @@ export function deriveDetailModel(
   query: DetailQuery,
   arranged: DetailArrangement = NOTHING_ARRANGED,
 ): DetailModel {
-  const name = nameOf(definition, params);
   const view = shownView(source);
+  const given = givenName(view?.name);
+  const name = given ?? nameOf(definition, params);
   const loading =
     view === undefined && (source.state.kind === 'loading' || source.state.kind === 'ready');
   // A tab the person hid that was asked for is no tab of the page: the first is on screen, as for a tab that is not there.
@@ -242,7 +292,7 @@ export function deriveDetailModel(
         : [];
   return {
     name,
-    heading: headingOf(definition, params),
+    heading: headingOf(definition, params, given),
     visual: view?.visual,
     state:
       source.state.kind === 'failed' && view?.state?.role === 'progress'
@@ -270,6 +320,7 @@ export function deriveDetailModel(
     selected,
     body: bodyOf(definition, name, source, view, selected),
     layer: layerOf(view),
+    panel: readPanel(view === undefined ? undefined : ownData(view, 'panel')),
   };
 }
 

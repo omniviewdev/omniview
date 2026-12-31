@@ -634,6 +634,12 @@ export function PageHeader({
   ];
   const plainNote = note !== undefined && note.trim() !== '' ? note : undefined;
   const identity = state !== undefined || shownFacts.length > 0 || reason !== undefined;
+  // Facts alone are words, and stand close under the title. A chip or a button is as tall as the line.
+  const worded =
+    state === undefined &&
+    reason === undefined &&
+    plainNote === undefined &&
+    shownFacts.every((fact) => fact.copy === undefined);
   const hasMeta = identity || plainNote !== undefined;
   // With two lines the tile stands beside both, centred on them (32 px); with the title alone it is the 20 px glyph beside it. Whether there is an identity line is known from the props, so it does not change when the object arrives.
   const marked = tile !== undefined || whose !== undefined;
@@ -845,7 +851,7 @@ export function PageHeader({
           <div
             className={styles.meta}
             data-ov-meta=""
-            data-ov-line={identity ? undefined : 'plain'}
+            data-ov-line={identity ? (worded ? 'text' : undefined) : 'plain'}
             data-ov-op={inLine && open ? '' : undefined}
           >
             {state === undefined ? null : (
