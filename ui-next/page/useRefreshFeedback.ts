@@ -1,5 +1,5 @@
 import type { PageOperation } from '@omniviewdev/kit';
-import { useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 
 /** How long a refresh the user asked for is felt at least, even when the read is instant (slice 1a plan 1.4; the mock's `FELT`). */
 export const FELT_MS = 700;
@@ -10,9 +10,13 @@ export const FELT_MS = 700;
  */
 export const REFRESH_LIMIT_MS = 30_000;
 
+/** How long after a refresh ended the source's confirmation of it is waited for. */
+const LATE_MS = 1000;
+
 const LIMIT_SAID = `did not answer in ${String(REFRESH_LIMIT_MS / 1000)} s`;
 
-type Phase = 'idle' | 'running' | 'updated' | 'failed';
+/** `ended`: the source has the request and the command is back. What it brought is not known until the rows were read, and for a moment after. */
+type Phase = 'idle' | 'running' | 'ended' | 'updated' | 'failed';
 
 /** An ask, from the click until the page has said its end. It is over once, by its answer, its failure or the limit: what comes after that is a late answer, which is nobody's. */
 type Asked = {
@@ -44,10 +48,16 @@ type Options = {
   readonly refresh: () => Promise<void>;
   /** The source is failed now. Read when the felt time ends, so a failed refresh is not acknowledged as an update. */
   readonly failed: boolean;
+  /** Rows stay on the page that may be out of date. A refresh that leaves them so did not finish. */
+  readonly stale?: boolean | undefined;
+  /** The rows are read again now: what the refresh brought is known after that. */
+  readonly reading?: boolean | undefined;
   /** A confirmed scope replaces the previous one. A read gap is undefined; an access denial revokes the scope with null. */
   readonly scope?: string | null | undefined;
   /** Whether a refresh that ended well is acknowledged in the slot with "Updated" (the default). `false`: the slot says nothing then; "Refreshing…" while it runs, a refresh that did not finish and the polite announcement are said all the same. */
   readonly acknowledge?: boolean | undefined;
+  /** Whether the source confirmed what is shown for a refresh asked at that time (`Date.now()`). One that did not is not said to have updated anything. Absent: every refresh that ended well did. */
+  readonly confirmed?: ((asked: number) => boolean) | undefined;
 };
 
 /**
@@ -65,12 +75,16 @@ export function useRefreshFeedback({
   title,
   refresh,
   failed,
+  stale = false,
+  reading = false,
   scope,
   acknowledge = true,
+  confirmed,
 }: Options): RefreshFeedback {
   const [phase, setPhase] = useState<Phase>('idle');
   const [scopeInForce, setScopeInForce] = useState(scope);
   const [turn, setTurn] = useState(0);
+  const [askedAt, setAskedAt] = useState(0);
   if (scope !== undefined && scope !== scopeInForce) {
     setScopeInForce(scope);
     setTurn(turn + 1);
@@ -83,12 +97,6 @@ export function useRefreshFeedback({
   // Set in the handler itself: two clicks in one frame both see the phase of the last render.
   const asked = useRef<Asked>(undefined);
   const isShown = useRef(false);
-  // The latest `failed`, read when the clock fires: the source may have failed after the click.
-  const failedNow = useRef(failed);
-
-  useLayoutEffect(() => {
-    failedNow.current = failed;
-  }, [failed]);
 
   /** Says how an ask ended, and has the command back. */
   const say = (mine: Asked): void => {
@@ -96,7 +104,7 @@ export function useRefreshFeedback({
       timer.current = setTimeout(
         () => {
           asked.current = undefined;
-          setPhase(failedNow.current ? 'idle' : 'updated');
+          setPhase('ended');
         },
         Math.max(0, FELT_MS - (Date.now() - mine.at)),
       );
@@ -134,7 +142,7 @@ export function useRefreshFeedback({
     const mine = asked.current;
     if (mine === undefined) {
       // An "Updated" that stood as the page was left is long past.
-      if (phase === 'updated') {
+      if (phase === 'updated' || phase === 'ended') {
         setPhase('idle');
       }
 
@@ -175,6 +183,7 @@ export function useRefreshFeedback({
 
     const mine: Asked = { at: Date.now(), turn };
     asked.current = mine;
+    setAskedAt(mine.at);
     setPhase('running');
     wait(mine, REFRESH_LIMIT_MS);
     let read: Promise<void>;
@@ -195,36 +204,58 @@ export function useRefreshFeedback({
     );
   };
 
-  const operation: PageOperation | null =
-    phase === 'running'
-      ? {
-          title: `Refresh ${title}`,
-          state: 'running',
-          text: 'Refreshing…',
-          progress: 'indeterminate',
-        }
-      : phase === 'updated'
-        ? acknowledge
-          ? {
-              title: `Refresh ${title}`,
-              state: 'succeeded',
-              text: 'Updated',
-              onDismiss: () => {
-                setPhase('idle');
-              },
-            }
-          : null
-        : phase === 'failed'
-          ? {
-              title: `Refresh ${title}`,
-              state: 'failed',
-              text: 'Refresh did not finish',
-              actions: [{ id: 'retry', label: 'Retry', kind: 'retry', onSelect: ask }],
-              onDismiss: () => {
-                setPhase('idle');
-              },
-            }
-          : null;
+  // What a read that ended brought is decided once: what another window's refresh brings later is no answer to this one.
+  const brought = !failed && !reading && confirmed?.(askedAt) !== false;
+  if (phase === 'ended' && (brought || (failed && !stale && !reading))) {
+    setPhase(brought ? 'updated' : 'idle');
+  }
+
+  const running = phase === 'running' || (phase === 'ended' && reading);
+  useEffect(() => {
+    if (phase !== 'ended') {
+      return undefined;
+    }
+
+    // The word of the source may come a moment after the read, and where the rows are read again now, after that.
+    const late = setTimeout(
+      () => {
+        setPhase(stale || reading ? 'failed' : 'idle');
+      },
+      reading ? REFRESH_LIMIT_MS : LATE_MS,
+    );
+    return () => {
+      clearTimeout(late);
+    };
+  }, [phase, stale, reading]);
+  const operation: PageOperation | null = running
+    ? {
+        title: `Refresh ${title}`,
+        state: 'running',
+        text: 'Refreshing…',
+        progress: 'indeterminate',
+      }
+    : phase === 'updated'
+      ? acknowledge
+        ? {
+            title: `Refresh ${title}`,
+            state: 'succeeded',
+            text: 'Updated',
+            onDismiss: () => {
+              setPhase('idle');
+            },
+          }
+        : null
+      : phase === 'failed'
+        ? {
+            title: `Refresh ${title}`,
+            state: 'failed',
+            text: 'Refresh did not finish',
+            actions: [{ id: 'retry', label: 'Retry', kind: 'retry', onSelect: ask }],
+            onDismiss: () => {
+              setPhase('idle');
+            },
+          }
+        : null;
 
   return {
     operation,

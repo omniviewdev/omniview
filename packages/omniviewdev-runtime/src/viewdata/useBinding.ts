@@ -48,6 +48,7 @@ import {
   type ViewEntry,
   type ViewSpec,
 } from './registry';
+import { RefusedToldContext } from './listStanding';
 import { handleRefused, useOpenedHandle } from './handleBinding';
 import { LentReaderContext, lentLoaded } from './lentReader';
 import {
@@ -127,6 +128,8 @@ type Shown = {
   readonly state: DataState;
   readonly answers: number;
   readonly publication?: string | undefined;
+  /** The source refused a part of the list. */
+  readonly inPart?: boolean;
 };
 type Published = Shown & { readonly key: string; readonly entry: ViewEntry };
 
@@ -169,7 +172,16 @@ const shownOf = (snapshot: SourceViewSnapshot, source: ConnectionBinding['source
   state: snapshot.state,
   answers: snapshot.answers,
   publication: snapshot.readableGeneration,
+  inPart: source === 'resources' && !!snapshot.status?.refused,
 });
+
+/** The denial that a reader is told in place of a list of which a part was refused, one for each state of it. */
+const denials = new WeakMap<DataState, DataState>();
+function deniedInPart(state: DataState): DataState {
+  let denial = denials.get(state);
+  if (!denial) denials.set(state, (denial = Object.freeze(failedState('FORBIDDEN', state))));
+  return denial;
+}
 
 /**
  * Reads a binding: the data it names and the one state it is in. The host keeps one upstream for every reader of a binding, and the reader's `projection` never changes which; a binding that is `undefined` reads nothing (the state is
@@ -215,6 +227,7 @@ export function useRead(
   const owner = useOwnerPluginId();
   // The host's too: who reads another plugin's data, where the render is of a contributed view.
   const lent = React.useContext(LentReaderContext);
+  const refusedTold = React.useContext(RefusedToldContext);
   // The caller's values are read here once. What is decided, hashed and sent below is these copies of their data, never the values themselves.
   const taken = dataOf(binding);
   const cut = dataOf(projection);
@@ -355,7 +368,8 @@ export function useRead(
               last.data === next.data &&
               last.state === next.state &&
               last.answers === next.answers &&
-              last.publication === next.publication
+              last.publication === next.publication &&
+              last.inPart === next.inPart
             )
               return;
             publish((last = next));
@@ -400,7 +414,11 @@ export function useRead(
   const told = published?.key === viewKey && published.entry === entry ? published : undefined;
   // A view that stayed open since its last reader left shows its rows in the first commit of the next, once it has read them all.
   const snapshot = told ? undefined : entry?.attempt.view?.getSnapshot();
-  const shown = told ?? (snapshot?.complete && source ? shownOf(snapshot, source) : undefined);
+  const listed = told ?? (snapshot?.complete && source ? shownOf(snapshot, source) : undefined);
+  const shown: Shown | undefined =
+    listed?.inPart && (named as ResourcesBinding).type !== refusedTold
+      ? { data: emptyRecords, state: deniedInPart(listed.state), answers: listed.answers }
+      : listed;
   const again = opened?.again;
   const failed = shown?.state.phase === 'failed' || shown?.state.phase === 'unavailable';
   const refresh = React.useCallback(async () => {

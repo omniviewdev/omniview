@@ -682,7 +682,9 @@ func (s *sourceSession) refreshViewFor(ctx context.Context, v *sourceView, admit
 		v.statusLocked()
 		return v.refreshes, ctx.Err()
 	}
-	if s.recordedLocked() || v.part != nil && v.part.object != nil && s.status.State == sourceStateFollowing {
+	// So is one that reads a part of a wider list that is followed: the source answered for the part (askForReader), and to read the whole again would have it wait for the others.
+	if s.recordedLocked() || v.part != nil && s.status.State == sourceStateFollowing {
+		s.undated = false // Nothing is read that it would date.
 		v.refreshes++
 		v.resetLocked("sourceReset", "Source refreshed.")
 		v.syncLocked("")
@@ -693,6 +695,16 @@ func (s *sourceSession) refreshViewFor(ctx context.Context, v *sourceView, admit
 		return 0, err
 	}
 	v.refreshes++
+	return v.refreshes, nil
+}
+
+// answeredViewFor is the mark of a reader whose refresh the answer of the source settled (askForReader). A reader of a part of a session that was refused opens its binding again.
+func (s *sourceSession) answeredViewFor(v *sourceView) (uint64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.views[v.id] != v || v.part != nil && s.status.State == sourceStateFailed {
+		return 0, errSourceViewRebound
+	}
 	return v.refreshes, nil
 }
 

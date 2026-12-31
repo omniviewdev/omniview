@@ -107,6 +107,7 @@ type sourceView struct {
 	wake                chan struct{}
 	queue               []queuedSourceViewEvent
 	bytes               int
+	confirmed           time.Time // When the source confirmed the part that the view reads, by itself (source_ask.go); under the session's lock.
 	control             *viewdata.Event
 	reopened            *viewdata.Opened
 	generation          string
@@ -405,6 +406,7 @@ func (v *sourceView) statusNowLocked() viewdata.HostSourceStatus {
 	status := v.session.status
 	status.Degraded = v.degraded() || v.session.quietUntoldLocked()
 	status.Unanswered = v.session.unansweredLocked()
+	v.tellRefusedLocked(&status)
 	if status.State == sourceStateFollowing || status.State == sourceStateFinished || status.State == sourceStateFailed {
 		status.Answers = v.refreshes
 	}
@@ -427,7 +429,7 @@ func (v *sourceView) objectStateLocked(status viewdata.HostSourceStatus) *viewda
 	if object == nil || status.State != sourceStateFollowing && status.State != sourceStateFinished {
 		return nil
 	}
-	state := viewdata.StateOfSession(v.viewKey, status, v.session.confirmedAt())
+	state := viewdata.StateOfSession(v.viewKey, status, v.confirmedAtLocked())
 	// An object that is there, of a server that stopped answering, stays unavailable.
 	if object.phase != viewdata.PhaseReady || status.Unanswered.IsZero() {
 		state.Phase = object.phase
@@ -446,7 +448,7 @@ func (v *sourceView) withState(event *viewdata.Event) int {
 	if event.Status == nil || event.State != nil || v.viewKey.Audience().None() {
 		return 0
 	}
-	state := viewdata.StateOfSession(v.viewKey, *event.Status, v.session.confirmedAt())
+	state := viewdata.StateOfSession(v.viewKey, *event.Status, v.confirmedAtLocked())
 	if sourceStatusDenied(event.Status) {
 		// A denial outlives its view, and tells the reader nothing of what the others read: no time of the rows that it is not told.
 		state.AsOf, state.HeldCoverage = time.Time{}, ""

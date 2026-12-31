@@ -1413,9 +1413,22 @@ func (c *controller) refreshViewFor(ctx context.Context, pluginID, id string, sh
 		if v == nil {
 			return 0, resourcev2.NewError("NOT_FOUND", "Source view not found.")
 		}
-		if mark, err = v.session.refreshViewFor(ctx, v, target, shared); !errors.Is(err, errSourceViewRebound) {
+		var settled bool
+		if shared {
+			if settled, err = v.session.askForReader(ctx, v); err != nil {
+				return 0, err
+			}
+		}
+		if settled {
+			mark, err = v.session.answeredViewFor(v)
+			settled = v.session.failed.Load()
+		} else {
+			mark, err = v.session.refreshViewFor(ctx, v, target, shared)
+		}
+		if !errors.Is(err, errSourceViewRebound) {
 			// The service's Refresh is a person's: what the connection refused is asked again, after the page's own read.
-			if shared {
+			// One that was refused itself just now is not asked again at once.
+			if shared && !settled {
 				c.askRefused(pluginID, target.Route.Connection, true)
 			}
 			return mark, err

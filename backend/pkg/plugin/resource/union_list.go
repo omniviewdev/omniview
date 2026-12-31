@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/omniviewdev/omniview/backend/pkg/access"
 	"github.com/omniviewdev/omniview/backend/pkg/graphquery"
@@ -196,6 +197,9 @@ func (a *UnionArm) Sync(ctx context.Context, id string) error {
 	return nil
 }
 
+// unionRefreshParallel is how many connections of a list are read again at once.
+const unionRefreshParallel = 8
+
 // Refresh reads the connections that give rows again, as a refresh of the list of each would, and tries those that gave none once more.
 func (a *UnionArm) Refresh(ctx context.Context, id string) error {
 	v, err := a.viewOf(ctx, viewdata.OperationRefresh, id)
@@ -207,16 +211,24 @@ func (a *UnionArm) Refresh(ctx context.Context, id string) error {
 	v.retry = true
 	v.readLocked()
 	v.mu.Unlock()
+	// All at once, as each source is asked and one can be slow to answer: what it says is of its rows alone. The refresh fails when one was not answered, after the others were.
+	var reads errgroup.Group
+	reads.SetLimit(unionRefreshParallel)
 	for i := range members {
 		if members[i].View == nil {
 			continue
 		}
-		// One that ended meanwhile is read again by itself.
-		if _, err = a.c.refreshViewFor(ctx, v.plugin, members[i].View.ViewID, true); err != nil && resourcev2.ErrorCode(err) != errorCodeNotFound {
-			a.c.logger.Debugw(ctx, "a connection of a list was not read again", "pluginID", v.plugin, "errorClass", resourcev2.ErrorCode(err))
-		}
+		reads.Go(func() error {
+			_, readErr := a.c.refreshViewFor(ctx, v.plugin, members[i].View.ViewID, true)
+			// One that ended meanwhile is read again by itself.
+			if readErr == nil || resourcev2.ErrorCode(readErr) == errorCodeNotFound {
+				return nil
+			}
+			a.c.logger.Debugw(ctx, "a connection of a list was not read again", "pluginID", v.plugin, "errorClass", resourcev2.ErrorCode(readErr))
+			return readErr
+		})
 	}
-	return nil
+	return reads.Wait()
 }
 
 // Change gives the list other connections, and tries those that gave no rows once more (viewdata.Service.Change).
