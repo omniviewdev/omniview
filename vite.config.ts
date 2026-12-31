@@ -201,7 +201,11 @@ const browserSetup = ['./ui-next/test-setup.ts'];
 export default defineConfig({
   root: uiNextRoot,
   // The profiling hook (ui-next/perf/wkperf.tsx) exists only in the profiling build: OMNIVIEW_WKPERF=1, set by `task build:wkperf` together with the host's wkperf tag.
-  define: { OMNIVIEW_WKPERF_BUILD: JSON.stringify(process.env.OMNIVIEW_WKPERF === '1') },
+  // The release channel is what desktop-build.yml sets; the window names its localStorage by it (ui-next/shell/ownKey.ts). A test takes none from the shell.
+  define: {
+    OMNIVIEW_WKPERF_BUILD: JSON.stringify(process.env.OMNIVIEW_WKPERF === '1'),
+    OMNIVIEW_BUILD_CHANNEL: JSON.stringify(process.env.VITEST ? '' : (process.env.CHANNEL ?? '')),
+  },
   // Source transforms must not recompile generated optimized dependencies.
   cacheDir: ownedViteCacheDirectory
     ? path.join(ownedViteCacheDirectory, 'node_modules', '.vite')

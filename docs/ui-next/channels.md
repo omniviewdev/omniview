@@ -37,7 +37,7 @@ push to main ─► mirror-ui-next.yaml ─► feature/ui-next == main ─► di
 - **No rollback.** A host refuses a feed older than the last one it saw on that channel [internal/updater/checkpoint.go:45].
 - **Retention.** The service prunes non-stable payloads after 30 days and keeps the latest superseded release [US docs/DEPLOY.md, "Operations"; US .ci/chart/values.yaml, `NIGHTLY_RETENTION_DAYS`]. The owner's rule: the state root lives as long as needed (`decisions.md`).
 - **Deleting a channel's data:** the window has no control for it. Remove the channel's state root (`~/.omniview-<channel>`) by hand, with its app closed.
-- **WebKit storage isolation** per channel: the owner says it is not a concern now. Not examined here.
+- **Browser storage** belongs to the bundle id on macOS, so the installed apps of all channels share it. [ran: two test apps with one bundle id read each other's `localStorage` and IndexedDB.] The window therefore puts the channel into the names of what it keeps in `localStorage` (`ui-next/shell/ownKey.ts`); the stable app has the bare names. The window uses no IndexedDB and no cookies, and `sessionStorage` is of one window. Anything new that it keeps in the browser needs `ownKey`. What a plugin keeps in `localStorage` by itself is not covered: the apps of all channels share it.
 
 ## 4. How plugins follow the host channel
 
