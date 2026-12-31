@@ -14,6 +14,7 @@ type Places = {
   readonly here: () => string;
   readonly has: (id: string) => boolean;
   readonly several?: { readonly label: () => string };
+  readonly rows: Readonly<Record<string, { readonly label: () => string }>>;
 };
 type Format = { readonly word: (text: string) => string };
 declare function useSyncExternalStore<T>(subscribe: Places['subscribe'], read: () => T): T;
@@ -57,13 +58,45 @@ test('a store that is asked for each item of a list while the list is drawn is r
   );
 });
 
+test('a store that is asked by any other call that runs its callback at once is reported', () => {
+  assert.deepEqual(
+    reported(`export function Part({ places, ids }: { places: Places; ids: readonly string[] }) {
+      const last = ids.findLastIndex((id) => places.has(id));
+      const all = ids.reduceRight<string[]>((said, one) => (places.has(one) ? [...said, one] : said), []);
+      return <ul title={all.join() + String(last)}>{Array.from(ids, (each) => <li key={each} title={String(places.has(each))} />)}</ul>;
+    }`),
+    ['places.has(id)', 'places.has(one)', 'places.has(each)'],
+  );
+});
+
+test('a store that is asked by a name in brackets is reported', () => {
+  assert.deepEqual(
+    reported(`export function Part({ places, open, how }: { places: Places; open: boolean; how: 'here' }) {
+      const at = places['here']();
+      const now = open ? places['here']() : '';
+      const then = open ? places[how]() : '';
+      return <p title={now + then}>{at}{places[how]()}</p>;
+    }`),
+    ["places['here']()", "places['here']()", 'places[how]()', 'places[how]()'],
+  );
+});
+
+test('a part of a store that is found by its key is reported', () => {
+  assert.deepEqual(
+    reported(`export function Part({ places, id }: { places: Places; id: string }) {
+      return <p title={places.rows['one']!.label()}>{places.rows[id]?.label()}</p>;
+    }`),
+    ["places.rows['one']!.label()", 'places.rows[id]?.label()'],
+  );
+});
+
 test('a store whose type is not known ends the run: it could be any object', () => {
   assert.throws(
     () =>
       reported(
         'export function Part({ places }: { places: any }) {\n  return <p>{places.here()}</p>;\n}',
       ),
-    /Part\.tsx:11 `places` has no type/,
+    /Part\.tsx:\d+ `places` has no type/,
   );
 });
 
