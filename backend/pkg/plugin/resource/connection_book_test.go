@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
@@ -192,6 +193,36 @@ func TestTheBookWaitsForItsLock(t *testing.T) {
 			}
 			tried.unlock()
 			<-done
+		})
+	}
+}
+
+// A list that is replaced, and one that gets rows back, drop what is known of a connection that is no longer listed, and give a connection that
+// is listed again the refusal that was kept of it.
+func TestAWrittenListAgreesWithWhatIsKnownOfItsRows(t *testing.T) {
+	a, back, gone := types.Connection{ID: "a"}, types.Connection{ID: "back"}, healthKey{"p", "gone"}
+	for name, write := range map[string]func(book *connectionBook){
+		"setList": func(book *connectionBook) { book.setList("p", nil, []types.Connection{a, back}) },
+		"putBackRows": func(book *connectionBook) {
+			require.True(t, book.putBackRows("p", []types.Connection{a, back, {ID: "gone"}}, []types.Connection{a, back}))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			book := &newJoinedController().connectionBook
+			book.connections["p"] = []types.Connection{a}
+			book.startFailures = map[string]map[string]*apperror.AppError{"p": {"gone": loginRefusal()}}
+			book.startPauses = map[healthKey]startPause{gone: {wait: time.Minute, until: time.Now()}}
+			book.health.entries = map[healthKey]*healthEntry{gone: {}}
+			refusal := loginRefusal()
+			book.keepRefusal("p", "back", refusal)
+
+			write(book)
+
+			require.Equal(t, []types.Connection{a, back}, book.getConnections("p"))
+			require.Same(t, refusal, book.lastStartFailure("p", "back"))
+			require.Nil(t, book.lastStartFailure("p", "gone"))
+			require.NotContains(t, book.startPauses, gone)
+			require.Nil(t, book.healthEntryOf("p", "gone"))
 		})
 	}
 }

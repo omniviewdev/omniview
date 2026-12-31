@@ -266,7 +266,7 @@ func (p *unnaming) step(t *testing.T, step string) {
 func (p *unnaming) answer(t *testing.T) {
 	t.Helper()
 	require.NoError(t, p.ctrl.AcceptConnectionTarget(aPersons(t), "plugin", "route", p.move(t)))
-	if p.found && p.ctrl.targets.silent[[2]string{"plugin", "route"}] {
+	if p.found && p.ctrl.silentTargets[[2]string{"plugin", "route"}] {
 		p.left, p.now = cmp.Or(p.now, p.left), ""
 	}
 	p.accepted, p.unsure, p.found = p.now, false, false
@@ -351,10 +351,10 @@ func TestAMoveIsSaidInTheWordForTheConnection(t *testing.T) {
 			require.ErrorContains(t, r.start(), "This connection now points at another "+noun+".")
 			until(func() bool { return r.stops.Load() == 1 })
 
-			ctrl.targets.mu.Lock()
+			ctrl.targetsMu.Lock()
 			ctrl.acceptedLocked("plugin")["route"] = unknownTarget
-			delete(ctrl.targets.moves, [2]string{"plugin", "route"})
-			ctrl.targets.mu.Unlock()
+			delete(ctrl.waitingMoves, [2]string{"plugin", "route"})
+			ctrl.targetsMu.Unlock()
 			require.Equal(t, "Could not check whether "+state.Connection.Name+" is the same "+noun+".", ctrl.MovedWords("plugin", "route"))
 		})
 	}

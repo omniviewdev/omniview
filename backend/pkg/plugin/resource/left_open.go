@@ -25,12 +25,8 @@ func LeftOpen(ctrl Controller) (leftopen.Connections, func(leftopen.Watcher), er
 type leftOpenConnections struct{ c *controller }
 
 func (l leftOpenConnections) Reach(pluginID, connection string) leftopen.Reach {
-	c := l.c
 	var reach leftopen.Reach
-	c.targets.mu.Lock()
-	defer c.targets.mu.Unlock()
-	reach.Target = c.acceptedLocked(pluginID)[connection]
-	_, reach.Moved = c.targets.moves[[2]string{pluginID, connection}]
+	reach.Target, reach.Moved = l.c.acceptedTarget(pluginID, connection)
 	return reach
 }
 

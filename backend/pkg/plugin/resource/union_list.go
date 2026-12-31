@@ -62,7 +62,7 @@ func NewUnionArm(ctrl Controller, folders UnionFolders) *UnionArm {
 			do(v)
 		}
 	}
-	implementation.joinViewOwners(viewOwnerHooks{
+	implementation.viewOwners.join(viewOwnerHooks{
 		retire: func(owner string) { each(owner, a.end) },
 		viewsOf: func(owner string) []func() {
 			var ends []func()

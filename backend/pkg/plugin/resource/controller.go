@@ -333,6 +333,8 @@ func (s *pluginState) closeSource(provider ResourceProvider) error {
 type controller struct {
 	generations
 	connectionBook
+	connectionTargets
+	inventorySubscriptions
 	*actions.Hub
 	// ownershipWait is how long a delete's question waits for the ownership walk; zero is [actions.CountWait].
 	ownershipWait    time.Duration
@@ -398,7 +400,6 @@ type controller struct {
 	unobserveSources func()
 	actionWarmups    chan struct{}
 	finite           finiteState
-	inventory        inventorySubscriptions
 	estateInventory  atomic.Pointer[EstateInventory]
 	// live is the walk of the live graph, which the review of a deletion asks what a resource owns. NewGraphLive sets it.
 	live atomic.Pointer[GraphLive]
@@ -418,8 +419,6 @@ type controller struct {
 	graphResults  sourceMemberLedger
 
 	onFatalTransport func(string, plugintypes.PluginBackend, func(func()) bool)
-	// targets is what the connections reach (connection_target.go).
-	targets connectionTargets
 	// background is what the host started by itself (background.go).
 	background    ownedWork
 	pluginStoreFn func(pluginID string) (*appstate.ScopedRoot, error)
@@ -491,11 +490,12 @@ func NewController(
 	c.schemaArm = viewdata.NewSchemaArm(c.schemaViews, c.sources.delivery)
 	c.countViews = newCountsViewOwner(c)
 	c.countsArm = viewdata.NewCountsArm(c.countViews, c.sources.delivery)
-	c.joinViewOwners(viewOwnerHooks{
-		retire:   func(owner string) { c.countsArm.RetireOwner(owner) },
-		viewsOf:  func(owner string) []func() { return c.countsArm.ViewsOf(owner) },
-		resync:   func(owner string) { c.countsArm.Resync(owner) },
-		announce: func(owner string) { c.countsArm.Announce(owner) },
+	c.viewOwners.join(viewOwnerHooks{
+		retire:      func(owner string) { c.countsArm.RetireOwner(owner) },
+		viewsOf:     func(owner string) []func() { return c.countsArm.ViewsOf(owner) },
+		resync:      func(owner string) { c.countsArm.Resync(owner) },
+		announce:    func(owner string) { c.countsArm.Announce(owner) },
+		connections: nil,
 	})
 	c.scopeWatches = newScopeValuesWatches(c)
 	c.Hub = actions.New(actionHost{c}, func(id string, _ actions.ActionSnapshot) {
@@ -517,11 +517,12 @@ func (c *controller) OrganizationArm(owner viewdata.OrganizationOwner) *viewdata
 
 // joined has the views of an arm of whole answers follow the windows that hold them.
 func joined[B viewdata.Binding, P any](c *controller, arm *viewdata.AnswerArm[B, P]) *viewdata.AnswerArm[B, P] {
-	c.joinViewOwners(viewOwnerHooks{
-		retire:   func(owner string) { arm.RetireOwner(owner) },
-		viewsOf:  func(owner string) []func() { return arm.ViewsOf(owner) },
-		resync:   func(owner string) { arm.Resync(owner) },
-		announce: func(owner string) { arm.Announce(owner) },
+	c.viewOwners.join(viewOwnerHooks{
+		retire:      func(owner string) { arm.RetireOwner(owner) },
+		viewsOf:     func(owner string) []func() { return arm.ViewsOf(owner) },
+		resync:      func(owner string) { arm.Resync(owner) },
+		announce:    func(owner string) { arm.Announce(owner) },
+		connections: nil,
 	})
 	return arm
 }
