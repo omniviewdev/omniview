@@ -160,13 +160,7 @@ export function bindPlaceDrag(
       }
 
       const chips = chipsOf(tray);
-      const slot = dropSlot(
-        x,
-        chips.map(placeOf),
-        chips.length,
-        0,
-        rtl,
-      );
+      const slot = dropSlot(x, chips.map(placeOf), chips.length, 0, rtl);
       dragged.drop = { folder, beside: besideOf(chips, slot.to) };
       marker.hidden = false;
       marker.style.translate = `${String(slot.x)}px ${String(tray.getBoundingClientRect().top - 1)}px`;

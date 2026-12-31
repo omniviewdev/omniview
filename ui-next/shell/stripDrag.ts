@@ -415,10 +415,7 @@ export function bindDrag<D>(root: HTMLElement, kind: DragKind<D>): () => void {
       ...staged,
       box,
       // It may have slid from under the pointer since the press.
-      grip: {
-        x: Math.min(Math.max(pressed.x0 - box.left, 0), box.width),
-        y: pressed.y0 - box.top,
-      },
+      grip: { x: Math.min(Math.max(pressed.x0 - box.left, 0), box.width), y: pressed.y0 - box.top },
       ride: (by) => {
         dragged.picture?.setAttribute('hidden', '');
         face.removeAttribute('data-away');

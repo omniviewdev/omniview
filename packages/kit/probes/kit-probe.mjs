@@ -70,60 +70,61 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // themes: the colour each state paints is the role of the token table, in every theme.
+/** The paint of each command: `image` is the wash that a pointer or a press lays over its fill, and null is none. */
 const THEME_CASES = [
   {
     example: 'Button/Secondary',
     rest: { color: '--ov-fg', border: '--ov-edge', bg: '--ov-fill-quiet', icon: null },
-    hover: {},
-    active: {},
+    hover: { image: '--ov-hover' },
+    active: { image: '--ov-pressed' },
   },
   {
     example: 'Button/Primary',
     rest: { color: '--ov-fg-over-accent', border: '--ov-edge', bg: '--ov-accent-fill' },
-    hover: { bg: '--ov-accent-fill' },
-    active: { bg: '--ov-accent-fill' },
+    hover: { bg: '--ov-accent-fill', image: null },
+    active: { bg: '--ov-accent-fill', image: null },
   },
   {
     example: 'Button/Ghost',
     rest: { color: '--ov-fg', border: null, bg: null },
-    hover: {},
-    active: {},
+    hover: { image: '--ov-hover' },
+    active: { image: '--ov-pressed' },
   },
   {
     example: 'Button/Danger',
     rest: { color: '--ov-error-fg', border: '--ov-edge', bg: '--ov-fill-quiet' },
-    hover: {},
-    active: {},
+    hover: { image: '--ov-hover' },
+    active: { image: '--ov-pressed' },
   },
   {
     example: 'Button/PrimaryDanger',
     rest: { color: '--ov-fg-over-accent', border: '--ov-edge', bg: '--ov-error-control' },
-    hover: { bg: '--ov-error-control' },
-    active: { bg: '--ov-error-control' },
+    hover: { bg: '--ov-error-control', image: null },
+    active: { bg: '--ov-error-control', image: null },
   },
   {
     example: 'Button/SecondaryDisabled',
     rest: { color: '--ov-fg-disabled', border: '--ov-edge', bg: '--ov-fill-quiet' },
-    hover: { bg: '--ov-fill-quiet' },
-    active: { bg: '--ov-fill-quiet' },
+    hover: { bg: '--ov-fill-quiet', image: null },
+    active: { bg: '--ov-fill-quiet', image: null },
   },
   {
     example: 'Button/GhostCompactDisabled',
     rest: { color: '--ov-fg-disabled', border: null, bg: null },
-    hover: { bg: null },
-    active: { bg: null },
+    hover: { bg: null, image: null },
+    active: { bg: null, image: null },
   },
   {
     example: 'Button/WithIcon',
     rest: { color: '--ov-fg', border: null, bg: null, icon: '--ov-icon' },
-    hover: {},
-    active: {},
+    hover: { image: '--ov-hover' },
+    active: { image: '--ov-pressed' },
   },
   {
     example: 'Button/WithIconDisabled',
     rest: { color: '--ov-fg-disabled', border: null, bg: null, icon: '--ov-icon-disabled' },
-    hover: {},
-    active: {},
+    hover: { image: null },
+    active: { image: null },
   },
   {
     example: 'Button/PrimaryWithIcon',
@@ -133,14 +134,14 @@ const THEME_CASES = [
       bg: '--ov-accent-fill',
       icon: '--ov-fg-over-accent',
     },
-    hover: {},
-    active: {},
+    hover: { image: null },
+    active: { image: null },
   },
   {
     example: 'IconButton/Danger',
     rest: { color: '--ov-error-fg', border: null, bg: null, icon: '--ov-error-fg' },
-    hover: {},
-    active: {},
+    hover: { image: '--ov-hover' },
+    active: { image: '--ov-pressed' },
   },
 ];
 
@@ -315,6 +316,7 @@ async function paintOf(page, selector, state) {
     return {
       color: style.color,
       bg: style.backgroundColor,
+      image: style.backgroundImage,
       border: style.borderTopColor,
       icon: glyph ? getComputedStyle(glyph).color : undefined,
     };
@@ -335,9 +337,7 @@ async function themes(page, where) {
     for (const spec of THEME_CASES) {
       const resolve = (name) => resolveColor(page, name, target(spec.example));
       for (const state of ['rest', 'hover', 'active']) {
-        const rules = state === 'rest' ? spec.rest : { bg: spec[state].bg };
-        if (Object.keys(rules).length === 0 || (state !== 'rest' && spec[state].bg === undefined))
-          continue;
+        const rules = state === 'rest' ? { ...spec.rest, image: null } : spec[state];
         const got = await paintOf(page, target(spec.example), state);
         const want = {
           color: rules.color === undefined ? undefined : await resolve(rules.color),
@@ -355,8 +355,11 @@ async function themes(page, where) {
                 : await resolve(rules.border),
           icon:
             rules.icon === undefined || rules.icon === null ? undefined : await resolve(rules.icon),
+          image: rules.image === null ? 'none' : `a wash of ${await resolve(rules.image)}`,
         };
-        for (const key of ['color', 'bg', 'border', 'icon']) {
+        if (rules.image !== null && got.image.includes(await resolve(rules.image)))
+          got.image = want.image;
+        for (const key of ['color', 'bg', 'border', 'icon', 'image']) {
           if (want[key] !== undefined && want[key] !== got[key])
             fail(
               where,
@@ -2297,7 +2300,7 @@ async function matrixFillHeight(page, where) {
       `Matrix: short data stretched or collapsed the fill viewport: ${JSON.stringify(few)}`,
     );
   report.notes.push(
-    `${where} Matrix/FillViewport: short/tall/short frames ${samples.map((s) => s.height).join('/')} px with ${samples.map((s) => s.mounted).join('/')} mounted rows of 180; two rows stayed ${few.h}px high; neutral and focused perimeter and corner pixels checked`,
+    `${where} Matrix/FillViewport: short/tall/short frames ${samples.map((s) => s.height).join('/')} px with ${samples.map((s) => s.mounted).join('/')} mounted rows of 180; two rows stayed ${few.h}px high`,
   );
 }
 

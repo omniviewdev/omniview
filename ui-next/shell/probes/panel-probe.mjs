@@ -758,7 +758,14 @@ const PAINT = (el) => {
   const line = el.matches('[data-shell-part="panelHandle"]')
     ? getComputedStyle(el, '::after')
     : null;
+  // The wash of a pointer lies over the fill, as an image of one color.
+  const sample = document.createElement('i');
+  sample.style.backgroundColor = 'var(--ov-hover)';
+  el.append(sample);
+  const wash = getComputedStyle(sample).backgroundColor;
+  sample.remove();
   return {
+    washed: cs.backgroundImage.includes(wash),
     backgroundColor: cs.backgroundColor,
     boxShadow: cs.boxShadow,
     border: { width: cs.borderTopWidth, style: cs.borderTopStyle, color: cs.borderTopColor },
@@ -903,6 +910,9 @@ async function paint(browser, engine, viewportName, viewport, origin) {
       if (wanted === undefined || wanted === null) continue;
       const label = `paint ${where} ${name} ${state}`;
       if (state === 'hover' && !entry.matches.hover) fail(label, 'not really hovered');
+      // Not of the reference: the rule of every plain command, which has it under the pointer and only there.
+      if (['addButton', 'hideButton'].includes(name) && entry.washed !== (state === 'hover'))
+        fail(label, `it ${entry.washed ? 'has' : 'lacks'} the wash of a pointer`);
       if (state === 'focus' && !(entry.matches.focus && entry.matches.focusVisible))
         fail(label, 'not really focus-visible');
       const same = (a, b, at) => {

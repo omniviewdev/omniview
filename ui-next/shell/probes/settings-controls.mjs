@@ -173,9 +173,10 @@ export const PERTURBATIONS = {
     section: 'page',
     parts: ['list'],
     says: /^page\.rows\.height /,
-    fault:
-      "a row has no lane: its height is no longer the content's with the 16 px the lane reserves",
-    plant: { css: '[data-settings-row] [data-ov-part="lane"] { display: none !important; }' },
+    fault: 'a row is 12 px higher than what it holds, over its divider',
+    plant: {
+      css: '[data-settings-row] [data-settings-part="divider"] { margin-block-start: 12px !important; }',
+    },
   },
   'rows-order': {
     section: 'page',

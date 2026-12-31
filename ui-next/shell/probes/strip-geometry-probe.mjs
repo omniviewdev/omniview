@@ -6,6 +6,7 @@
 //   face     under the pointer a tab beside the one on screen has its whole face, and no foot in it
 //   start    a drag changes nothing when it begins: in its first five frames the tab has its width, and its place under the pointer
 //   ride     the tab itself rides along the strip and the others make room; there is no copy and no line while it is in the strip
+//   again    a tab that is taken while the row still slides (after a drop that was given up, or a close) stays under the pointer as it was held, and lands where it is let go, at 1x and 2x
 //   out      out of the strip it is a picture as big as the tab, held at the same point
 //   home     Escape brings all back, and a drop leaves the tab where it was let go
 //   motion   whichever tab closes, opens or is pinned, all that moves starts and ends in the same frames and goes the same curve: never back, and with no step above what the curve allows; a second close goes on from where things are drawn
@@ -138,13 +139,15 @@ function faults(frames) {
 }
 
 const problems = [];
+/** A directory: the pictures of a tab that is taken on its way. */
+const PICTURES = process.env.SHOTS;
 const near = (a, b) => Math.abs(a - b) < 0.6;
 
 for (const engine of engines) {
   const browser = await launch(engine);
   try {
-    const open = async (query, width = 1440) => {
-      const page = await browser.newPage({ viewport: { width, height: 700 } });
+    const open = async (query, width = 1440, deviceScaleFactor = 1) => {
+      const page = await browser.newPage({ viewport: { width, height: 700 }, deviceScaleFactor });
       page.on('pageerror', (error) => problems.push(`page: ${engine}: ${error.message}`));
       await page.goto(`${served.base}?${query}`);
       await page.locator('[data-shell-part="tabRow"]').waitFor();
@@ -443,6 +446,190 @@ for (const engine of engines) {
     if (new Set(at.map(Math.round)).size > 2)
       say('rest', 'with less motion', 'something still moves');
     await calm.close();
+
+    // A drag that begins while the row is on its way: whatever set it going, and however the drag ends.
+    const PLACE = '[data-tray] [data-shell-part="place"]';
+    const BEGINS = {
+      'after a drag that was given up': async (page) => {
+        const [, , third, , last] = await boxes(page, TAB);
+        await page.mouse.move(last.left + 40, last.top + 14);
+        await page.mouse.down();
+        await page.mouse.move(third.left + 40, third.top + 14, { steps: 6 });
+        await page.waitForTimeout(250);
+        await page.keyboard.press('Escape');
+        await page.mouse.up();
+      },
+      'after a drop': async (page) => {
+        const [, second, , , last] = await boxes(page, TAB);
+        await page.mouse.move(second.left + 40, second.top + 14);
+        await page.mouse.down();
+        await page.mouse.move(last.left - 30, last.top + 14, { steps: 6 });
+        await page.waitForTimeout(60);
+        await page.mouse.up();
+      },
+      'after a close': async (page) => {
+        const cross = await page.locator(`${TAB} > [data-slide-part="end"]`).nth(1).boundingBox();
+        await page.mouse.click(cross.x + 12, cross.y + 12);
+      },
+      'after a new tab': async (page) => {
+        await page.keyboard.press('Meta+w');
+        await page.waitForTimeout(400);
+        const count = await page.locator(TAB).count();
+        // The fixture makes none: one that was closed comes back, which opens as a new one does.
+        await page.keyboard.press('Meta+Shift+t');
+        await page.waitForFunction(
+          ([one, had]) => document.querySelectorAll(one).length > had,
+          [TAB, count],
+        );
+      },
+      'after another width of the window': async (page) =>
+        page.setViewportSize({ width: 1000, height: 700 }),
+      'after a folder opened': async (page) => {
+        const name = page.locator('[data-tray] button[aria-expanded]').first();
+        await name.click();
+        await page.waitForTimeout(400);
+        await name.click();
+        // Its first chip is seen by now, and still on its way.
+        await page.waitForTimeout(50);
+      },
+    };
+    const ENDS = ['a release', 'Escape', 'a release outside'];
+    for (const [name, begins] of Object.entries(BEGINS)) {
+      const isPlace = name.includes('folder');
+      const which = isPlace ? PLACE : TAB;
+      for (const scale of [1, 2]) {
+        for (const end of scale === 1 || name === 'after a close' ? ENDS : ENDS.slice(0, 1)) {
+          const where = `${name}, ${scale}x, ended by ${end}`;
+          // Of twelve each gets narrower for one more.
+          const isNew = name.includes('new tab');
+          const page = await open(isNew ? 'tabs=8' : 'tabs=5', isNew ? 1000 : 1440, scale);
+          if (!isPlace) await page.locator(`${TAB} [role="tab"]`).nth(2).click();
+          await page.mouse.move(900, 400);
+          await page.waitForTimeout(400);
+          await begins(page);
+          await page.evaluate(() => new Promise((done) => requestAnimationFrame(done)));
+          const names = () =>
+            page.evaluate(
+              (one) => [...document.querySelectorAll(one)].map((face) => face.textContent),
+              which,
+            );
+          const order = await names();
+          // One with others after it, which slide to where it was.
+          const at = isPlace ? 0 : 2;
+          await page.evaluate((one) => {
+            window.again = [];
+            let face = null;
+            let x;
+            let held;
+            addEventListener(
+              'pointerdown',
+              (event) => {
+                // Whichever slides by there: it is the one in hand.
+                face = event.target.closest(one);
+                window.took = face !== null;
+                window.slid = document.getAnimations().some(({ id }) => id === 'slide');
+              },
+              true,
+            );
+            addEventListener('pointermove', (event) => (x = event.clientX), true);
+            const read = () => {
+              // From its first place in hand.
+              if (
+                !window.leaves &&
+                face?.hasAttribute('data-dragging') &&
+                face.style.translate !== ''
+              ) {
+                const { left, width } = face.getBoundingClientRect();
+                held ??= x - left;
+                window.again.push(x - left - held);
+                window.inside = x > left - 1 && x < left + width + 1;
+                window.last = { left, width };
+                window.hand = face;
+              }
+
+              requestAnimationFrame(read);
+            };
+            requestAnimationFrame(read);
+          }, which);
+          const box = (await boxes(page, which))[at];
+          // Left of the middle: on its way it must not come under the pointer with its cross.
+          const hold = [box.left + 50, (box.top + box.bottom) / 2];
+          const picture = async (of) => {
+            if (PICTURES)
+              await page.screenshot({
+                path: `${PICTURES}/${engine}-${scale}x-${name.replaceAll(' ', '-')}-${of}.png`,
+                clip: { x: 0, y: 0, width: 1000, height: 90 },
+              });
+          };
+          await page.mouse.move(...hold);
+          await page.mouse.down();
+          for (let step = 1; step <= 4; step += 1) {
+            await page.mouse.move(hold[0] + (isPlace ? 4 : -4) * step, hold[1]);
+            if (end === ENDS[0]) await picture(step);
+          }
+
+          await page.waitForTimeout(350);
+          if (end === ENDS[0]) await picture('held');
+          if (end === 'Escape') await page.keyboard.press('Escape');
+          await page.evaluate(() => (window.leaves = true));
+          if (end === 'a release outside')
+            await page.mouse.move(hold[0], hold[1] + 300, { steps: 4 });
+          await page.mouse.up();
+          await page.waitForTimeout(500);
+          const { off, slid, took, inside, last, rest, ends, left } = await page.evaluate((one) => {
+            const faces = [...document.querySelectorAll(one)];
+            const lefts = faces.map((face) => face.getBoundingClientRect().left);
+            return {
+              off: window.again,
+              slid: window.slid,
+              took: window.took,
+              inside: window.inside,
+              last: window.last,
+              rest: lefts[faces.indexOf(window.hand)],
+              ends: [lefts[0], lefts.at(-1)],
+              left: [
+                ...document.querySelectorAll(
+                  '[data-tab-dragging], [data-dragging], [data-away], [data-yields], [data-shell-part="tabDrag"]',
+                ),
+                ...faces.filter((face) => face.style.translate !== ''),
+              ].length,
+            };
+          }, which);
+          if (!took || off.length < 5) {
+            say(
+              'again',
+              where,
+              took ? `it was dragged for ${off.length} frames` : 'the press took nothing',
+            );
+            await page.close();
+            continue;
+          }
+
+          // At the first and at the last place of the row it stops, and the pointer goes on without it.
+          const stops = ends.some((edge) => Math.abs(last.left - edge) < 1);
+          const far = off.reduce((most, by) => Math.max(most, Math.abs(by - off.at(-1))), 0);
+          if (!slid && !name.includes('width')) say('again', where, 'the row was at rest');
+          if (!stops && !inside) say('again', where, 'the pointer is not on what it holds');
+          // What is drawn can be a frame behind the pointer, which goes 16 px in all.
+          if (!stops && far > 16.5)
+            say('again', where, `it goes ${far.toFixed(1)} px from the pointer that holds it`);
+          const after = await names();
+          // It takes the place nearest to where it was let go; given up, it has its own again.
+          if (
+            end === ENDS[0]
+              ? Math.abs(rest - last.left) > last.width / 2 + 12
+              : after.join() !== order.join()
+          )
+            say(
+              'again',
+              where,
+              `let go at ${last.left.toFixed(0)} px it rests at ${rest?.toFixed(0)}: ${after.join()}`,
+            );
+          if (left > 0) say('again', where, `${left} things of the drag are left`);
+          await page.close();
+        }
+      }
+    }
 
     // What closes the list of the cell. The mouse is the engine's own: nothing is told to an element.
     const shell = await open('tabs=3');

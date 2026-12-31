@@ -997,7 +997,6 @@ async function drag(browser, engine, viewportName, viewport, origin) {
           .hasAttribute('data-tab-dragging'),
         root: document.documentElement.hasAttribute('data-tab-dragging'),
         source: source?.querySelector('[role=tab]').getAttribute('aria-label') ?? null,
-        sourceFill: source ? getComputedStyle(source).backgroundColor : null,
         layer:
           layer === null
             ? null
@@ -1023,9 +1022,18 @@ async function drag(browser, engine, viewportName, viewport, origin) {
   // The middle of Page 5 over the gap on the pinned side of the separator, 1 px from Page 2: the tab itself is there, the order is still the model's own, and Page 3 and Page 4 have made room.
   // A whole pixel: the engine gives the pointer's place in whole pixels, and the faces' edges need not be on one.
   const gap = Math.ceil(r[1].right) + 1;
-  const before = await page.evaluate(
-    () => getComputedStyle(document.querySelectorAll('[data-shell-part="tab"]')[4]).backgroundColor,
-  );
+  /** What a tab is painted with: its own fill, and that of what it stands on. */
+  const fillsOf = (selector) =>
+    page.evaluate((which) => {
+      const tab = document.querySelector(which);
+      return (
+        tab &&
+        [tab, tab.querySelector('[data-slide-part="ground"]')].map((one) =>
+          one === null ? 'nothing' : getComputedStyle(one).backgroundColor,
+        )
+      );
+    }, selector);
+  const chosen = await fillsOf('[data-shell-part="tab"][data-active]');
   let d = await take(4, gap, y);
   check(
     'a press moved past the threshold is a drag: the window and the face are marked, <html> is not',
@@ -1054,11 +1062,14 @@ async function drag(browser, engine, viewportName, viewport, origin) {
     [0, 0, step, step].every((by, at) => Math.abs(now[at].x - r[at].x - by) < 0.6),
     now.map(({ x }, at) => x - r[at].x),
   );
-  // The press put it on screen, which is all that it is painted by.
-  check('the tab looks as it did', typeof before === 'string' && d.sourceFill !== null, [
-    before,
-    d.sourceFill,
-  ]);
+  // The press put it on screen, which is all that it is painted by: what the one on screen looked like before.
+  const dragged = await fillsOf('[data-shell-part="tab"][data-dragging]');
+  check(
+    'the tab looks as the one on screen does',
+    chosen?.some((fill) => /^rgb\(/.test(fill)) === true &&
+      JSON.stringify(dragged) === JSON.stringify(chosen),
+    [chosen, dragged],
+  );
   await page.mouse.up();
   d = await drawn();
   check(
@@ -1069,7 +1080,8 @@ async function drag(browser, engine, viewportName, viewport, origin) {
       d.source === null,
     [await order(), d],
   );
-  // Page 5 over the gap on the other side of the separator, 1 px from Page 3: it is unpinned and stays beside the separator.
+  // Page 5 over the gap on the other side of the separator, 1 px from Page 3: it is unpinned and stays beside the separator. The places are read once the row is at rest: a drag on its way is `again` in strip-geometry-probe.mjs.
+  await page.waitForTimeout(250);
   r = await faces();
   await take(2, r[3].x - 1, y);
   await page.mouse.up();

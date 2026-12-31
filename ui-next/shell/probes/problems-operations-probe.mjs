@@ -270,13 +270,15 @@ const PERTURBATIONS = {
   },
   'no-scroll': {
     sections: ['virtual'],
-    css: '[role="region"] { overflow: hidden !important; }',
+    // Clipped: what is hidden can still be scrolled by the table's own keys.
+    css: '[role="region"] { overflow: clip !important; }',
     expected: /^virtual\.last\b/,
   },
   // The boxes: a row 4 px too tall, a footer 4 px above the bottom, a footer's words 4 px in, a dot 4 px down, an error dot in the warning's colour, a count in another colour.
   'tall-rows': {
     sections: ['geometry'],
-    css: 'tbody > tr > td { block-size: 28px !important; }',
+    // In Problems alone: the other list also stops at whole rows, which rows of another height break.
+    css: '[aria-label="Problems"] tbody > tr > td { block-size: 28px !important; }',
     expected: /^geometry\.row\b/,
   },
   'footer-up': {
