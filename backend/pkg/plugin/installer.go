@@ -823,12 +823,15 @@ func (pm *pluginManager) UnlinkDevPlugin(id string) (info plugintypes.PluginInfo
 	pm.recordsMu.RLock()
 	record := pm.records[id]
 	isDev := record != nil && record.DevMode
+	if record != nil {
+		info = record.ToInfo()
+	}
 	pm.recordsMu.RUnlock()
 	if record == nil {
 		return plugintypes.PluginInfo{}, apperror.PluginNotFound(id)
 	}
 	if !isDev {
-		return record.ToInfo(), apperror.New(apperror.TypeValidation, http.StatusConflict,
+		return info, apperror.New(apperror.TypeValidation, http.StatusConflict,
 			"Plugin is not linked in dev mode", "Use uninstall for installed plugins.").WithInstance(id)
 	}
 	return pm.uninstallPlugin(ctx, id)
@@ -842,7 +845,13 @@ func (pm *pluginManager) uninstallPlugin(ctx context.Context, id string) (plugin
 		return plugintypes.PluginInfo{}, err
 	}
 	pm.recordsMu.RLock()
-	record, ok := pm.records[id]
+	held, ok := pm.records[id]
+	var record *plugintypes.PluginRecord
+	if ok {
+		// A crash that is reported meanwhile changes the record that is held.
+		snapshot := *held
+		record = &snapshot
+	}
 	pm.recordsMu.RUnlock()
 	if !ok {
 		return plugintypes.PluginInfo{}, apperror.PluginNotFound(id)
@@ -863,6 +872,15 @@ func (pm *pluginManager) uninstallPlugin(ctx context.Context, id string) (plugin
 	canonical, staged, err := pm.locateUninstallRecovery(recovery)
 	if err != nil {
 		record.LastError = fmt.Sprintf("pending uninstall recovery at %s: %v", pm.pluginsRoot.ResolvePath(recovery.Stage), err)
+		// The plugin stays listed. A load reads its own record under the lifecycle lock alone, so the error is written under both locks.
+		opsMu := pm.pluginOpsLock(id)
+		opsMu.Lock()
+		pm.recordsMu.Lock()
+		if listed := pm.records[id]; listed != nil {
+			listed.LastError = record.LastError
+		}
+		pm.recordsMu.Unlock()
+		opsMu.Unlock()
 		return record.ToInfo(), apperror.Internal(err, "Uninstall recovery path is occupied or changed").WithInstance(id)
 	}
 	info := record.ToInfo()
@@ -911,19 +929,24 @@ func (pm *pluginManager) uninstallPlugin(ctx context.Context, id string) (plugin
 		}
 		log.Warnw(ctx, "plugin uninstall did not complete", "pluginID", id, "incomplete", incomplete,
 			"staged", staged, "errorClass", telemetryutil.ErrorClass(cause))
-		record.Phase = lifecycle.PhaseStopped
+		// Copied again: a release that was refused until the unload is remembered on the record that was held.
+		pm.recordsMu.RLock()
+		restored := *held
+		pm.recordsMu.RUnlock()
+		restored.Phase = lifecycle.PhaseStopped
 		if incomplete {
-			record.Phase = lifecycle.PhaseFailed
+			restored.Phase = lifecycle.PhaseFailed
 		}
-		record.Backend = nil
-		record.LastError = cause.Error()
-		if record.StateMachine != nil {
-			record.StateMachine.ForcePhase(record.Phase, "uninstall did not complete")
+		restored.Backend = nil
+		restored.LastError = cause.Error()
+		if restored.StateMachine != nil {
+			restored.StateMachine.ForcePhase(restored.Phase, "uninstall did not complete")
 		}
+		failed := restored.ToInfo()
 		pm.recordsMu.Lock()
-		pm.records[id] = record
+		pm.records[id] = &restored
 		pm.recordsMu.Unlock()
-		return record.ToInfo(), apperror.Internal(errors.Join(cause, pm.persistPluginOperation(id)), "Failed to uninstall plugin").WithInstance(id)
+		return failed, apperror.Internal(errors.Join(cause, pm.persistPluginOperation(id)), "Failed to uninstall plugin").WithInstance(id)
 	}
 	if recovery != nil && canonical {
 		if err = pm.pluginsRoot.RenameDirectoryNoReplace(id, filepath.Join(recovery.Stage, stagedPluginDirectory)); err != nil {
