@@ -21,6 +21,15 @@
   }
   /* stylelint-enable property-disallowed-list */
 
+  /* Where the row has them, over a dialog's scrim and under its frame. */
+  .controls[data-over] {
+    position: fixed;
+    z-index: -1;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    block-size: var(--ov-height-40);
+  }
+
   .button {
     display: inline-flex;
     flex: 0 0 46px;

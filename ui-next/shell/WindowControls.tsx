@@ -1,6 +1,7 @@
 import { tip } from '@omniviewdev/kit';
 import { Window } from '@omniviewdev/runtime/runtime';
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { isFramelessWindow } from './core/native';
 import styles from './WindowControls.module.css';
 
@@ -74,12 +75,52 @@ function Glyph({ children }: { readonly children: ReactNode }) {
   );
 }
 
+/** The dialog that lies over the window, the last one opened: all that is outside it is inert. */
+function useTopDialog(): HTMLDialogElement | undefined {
+  const [top, setTop] = useState<HTMLDialogElement>();
+  useEffect(() => {
+    let open = [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')];
+    const tell = () => {
+      open = open.filter((dialog) => dialog.isConnected && dialog.hasAttribute('open'));
+      setTop(open.at(-1));
+    };
+
+    const observer = new MutationObserver((changes) => {
+      for (const { target } of changes) {
+        if (target instanceof HTMLDialogElement) {
+          open = [...open.filter((dialog) => dialog !== target), target];
+        }
+      }
+
+      tell();
+    });
+    tell();
+    observer.observe(document, { subtree: true, attributeFilter: ['open'] });
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+  return top;
+}
+
 /**
  * The caption buttons of the app's window on Windows, at the end of the top row as Windows 11 draws them: Minimize, Maximize or Restore, and Close, 46 px each and the row's full height.
  * That window is frameless (`isFramelessWindow`), so these are its only ones. Close is the window's close, the same as the native one: it asks about unsaved changes, and the last window's quits the app.
  */
 export function WindowControls() {
+  const dialog = useTopDialog();
+  return (
+    <>
+      <Buttons />
+      {/* A dialog takes the pointer from the whole window, and a person still minimizes and closes it, as by a title bar of the system. */}
+      {dialog === undefined ? null : createPortal(<Buttons over />, dialog)}
+    </>
+  );
+}
+
+function Buttons({ over = false }: { readonly over?: boolean }) {
   const maximised = useMaximised();
+  const tabIndex = over ? -1 : undefined;
   const restore = maximised ? 'Restore' : 'Maximize';
   return (
     <div
@@ -87,9 +128,11 @@ export function WindowControls() {
       role="group"
       aria-label="Window controls"
       data-shell-part="windowControls"
+      data-over={over ? '' : undefined}
     >
       <button
         type="button"
+        tabIndex={tabIndex}
         className={styles.button}
         aria-label="Minimize"
         {...tip('Minimize')}
@@ -101,6 +144,7 @@ export function WindowControls() {
       </button>
       <button
         type="button"
+        tabIndex={tabIndex}
         className={styles.button}
         aria-label={restore}
         {...tip(restore)}
@@ -119,6 +163,7 @@ export function WindowControls() {
       </button>
       <button
         type="button"
+        tabIndex={tabIndex}
         className={`${styles.button} ${styles.close}`}
         aria-label="Close"
         {...tip('Close')}
