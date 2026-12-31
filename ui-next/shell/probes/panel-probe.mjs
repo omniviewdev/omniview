@@ -1948,35 +1948,42 @@ async function late(browser, engine, viewportName, viewport, origin) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
-/** A double press on a session's cross ends that session. The next one, which slides under the pointer, lives: what runs in it would not come back. */
+/** A double press on a session's cross, or of the middle button on its tab, ends that session. The next one, which slides under the pointer, lives: what runs in it would not come back. */
 async function neighbour(browser, engine, viewportName, viewport, origin) {
-  const { page, context } = await open(browser, fixtureUrl(origin), viewport);
-  await page.evaluate(OPEN, { names: ['alpha', 'beta'], settle: 200 });
-  await page.evaluate(() => window.__panel.show({ tool: 'terminal' }));
-  await sleep(700);
-  const names = () =>
-    page.evaluate(() =>
-      [...document.querySelectorAll('[data-shell-part="sessionTab"]')].map((tab) => tab.innerText),
-    );
-  const before = await names();
-  const cross = page.locator('[data-shell-part="sessionClose"]').first();
-  await cross.hover({ force: true });
-  const { x, y, width, height } = await cross.boundingBox();
-  for (const count of [1, 2]) {
-    await page.mouse.move(x + width / 2, y + height / 2);
-    await page.mouse.down({ clickCount: count });
-    await page.mouse.up({ clickCount: count });
-    await sleep(120);
-  }
+  for (const [how, button, part] of [
+    ['on the cross', 'left', 'sessionClose'],
+    ['of the middle button on the tab', 'middle', 'sessionTab'],
+  ]) {
+    const { page, context } = await open(browser, fixtureUrl(origin), viewport);
+    await page.evaluate(OPEN, { names: ['alpha', 'beta'], settle: 200 });
+    await page.evaluate(() => window.__panel.show({ tool: 'terminal' }));
+    await sleep(700);
+    const names = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll('[data-shell-part="sessionTab"]')].map(
+          (tab) => tab.innerText,
+        ),
+      );
+    const before = await names();
+    const target = page.locator(`[data-shell-part="${part}"]`).first();
+    await target.hover({ force: true });
+    const { x, y, width, height } = await target.boundingBox();
+    for (const clickCount of [1, 2]) {
+      await page.mouse.move(x + width / 2, y + height / 2);
+      await page.mouse.down({ button, clickCount });
+      await page.mouse.up({ button, clickCount });
+      await sleep(120);
+    }
 
-  await sleep(300);
-  const after = await names();
-  if (before.length !== 2 || after.join() !== before[1])
-    fail(
-      `keep ${engine} ${viewportName}`,
-      `a double press on the cross of the first of ${JSON.stringify(before)} left ${JSON.stringify(after)}, wanted the second`,
-    );
-  await context.close();
+    await sleep(300);
+    const after = await names();
+    if (before.length !== 2 || after.join() !== before[1])
+      fail(
+        `keep ${engine} ${viewportName}`,
+        `a double press ${how} of the first of ${JSON.stringify(before)} left ${JSON.stringify(after)}, wanted the second`,
+      );
+    await context.close();
+  }
 }
 
 async function keep(browser, engine, viewportName, viewport, origin) {

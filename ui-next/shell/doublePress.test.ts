@@ -47,6 +47,7 @@ const press = (on: Element, at: number, x = 100, to = x, button = 0): void => {
       detail: 1,
     });
     Object.defineProperty(event, 'timeStamp', { value: at });
+    Object.defineProperty(event, 'button', { value: button });
     on.dispatchEvent(event);
   }
 };
