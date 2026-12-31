@@ -72,9 +72,10 @@
     mask-composite: exclude;
   }
 
-  /* Its room in the first header. */
+  /* Its room in the first header: a width, which counts in what the header's end asks for, where the basis of an empty box does not. */
   .seat {
-    flex: 0 0 28px;
+    flex: none;
+    inline-size: 28px;
   }
 
   /* What a pane says in the place of its tree, in line with the labels of a tree's entries. */

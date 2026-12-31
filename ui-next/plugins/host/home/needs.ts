@@ -3,6 +3,9 @@ import { hasRun } from '../../../shell/activity/unseen';
 import { isOpenFailure, nameOf } from '../../../shell/activity/model';
 import { isMember } from '../../../shell/activity/notice/model';
 import { isCredentialRefusal } from '../../../shell/connections/words';
+import { needingWords } from '../../../shell/credentials-page/core/attention';
+import { PAGE, TARGET_MISMATCH } from '../../../shell/credentials-page/core/words';
+import type { RailBadge } from '../../../shell/hostPages';
 import type { HostConnection } from '../../../shell/connections/types';
 import type { SaidAsk } from '../../../shell/organization/types';
 import type { Operation, Operations } from '../../../shell/panel/operations/types';
@@ -161,6 +164,8 @@ export type NeedFacts = {
   /** The rows of Home, by which a connection is called. */
   readonly rows: ReadonlyMap<string, HomeConnectionRow>;
   readonly runs: readonly Operation[];
+  /** What the Credentials page counts that needs a person: the store itself, a credential, a lease. */
+  readonly credentials?: RailBadge | undefined;
   /** What the window cannot do is not offered. */
   readonly canLoad: boolean;
   readonly canOpen: boolean;
@@ -246,7 +251,18 @@ const NOTHING: Away = new Map();
 
 /** All that waits, in the order of `20-DESIGN.md` C7.7. `before` is what it was: a line whose press is under way stays, and the answer is `before` itself where it says the same. */
 export function needsOf(
-  { asks, entries, connections, rows, runs, canLoad, canOpen, canSet, away = NOTHING }: NeedFacts,
+  {
+    asks,
+    entries,
+    connections,
+    rows,
+    runs,
+    credentials,
+    canLoad,
+    canOpen,
+    canSet,
+    away = NOTHING,
+  }: NeedFacts,
   before: readonly Need[] = NONE,
   now = new Date(),
 ): readonly Need[] {
@@ -333,6 +349,9 @@ export function needsOf(
     }
   }
 
+  // The page counts a connection whose credential was approved for another server, which has its own line here.
+  const stored =
+    (credentials?.count ?? 0) - connections.filter(({ code }) => code === TARGET_MISMATCH).length;
   const loads = entries.flatMap((entry): Need[] => {
     const id = `load:${entry.id}`;
     const was = held.get(id);
@@ -404,6 +423,17 @@ export function needsOf(
             away: refused.map(({ cause }) => cause),
           } satisfies Need,
         ]),
+    ...(stored > 0 && canOpen
+      ? [
+          {
+            id: 'credential-store',
+            text: PAGE.title,
+            detail: needingWords(stored),
+            verb: 'Open Credentials',
+            act: { do: 'credentials' },
+          } satisfies Need,
+        ]
+      : []),
     ...loads,
     ...asks.map((ask) => askNeed(ask, now)),
   ];

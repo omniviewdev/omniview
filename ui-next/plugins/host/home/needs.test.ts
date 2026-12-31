@@ -51,6 +51,27 @@ const said = (needs: readonly Need[]) =>
 const of = (...connections: readonly HostConnection[]) =>
   said(needsOf(factsOf(connections), undefined, NOW));
 
+describe('what waits on the Credentials page', () => {
+  const mismatch = connection('acme', 'a', 'one', 'failed', { code: 'CREDENTIAL_TARGET_MISMATCH' });
+
+  it('is said in the words of that page, with the way to it, for as long as it is so', () => {
+    const [need] = needsOf(factsOf([], { credentials: { count: 1, label: '' } }), undefined, NOW);
+    expect(said([need])).toEqual(['Credentials | 1 needs your action |  | Open Credentials']);
+    expect(need.act).toEqual({ do: 'credentials' });
+    expect(need.away).toBeUndefined();
+    expect(of()).toEqual([]);
+  });
+
+  it('is said once: a connection whose credential was refused has its own line', () => {
+    const needs = (count: number) =>
+      said(needsOf(factsOf([mismatch], { credentials: { count, label: '' } }), undefined, NOW)).map(
+        (line) => line.split(' | ')[0],
+      );
+    expect(needs(1)).toEqual(['one']);
+    expect(needs(3)).toEqual(['one', 'Credentials']);
+  });
+});
+
 describe('the connections that wait for a person', () => {
   it('are those whose start failed: the name, what is wrong and where, why, and what can solve it', () => {
     expect(

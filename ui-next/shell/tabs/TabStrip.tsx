@@ -9,21 +9,23 @@ import { stripReceiver } from '../stripDrag';
 import { StripListSeat } from '../StripListSeat';
 import { useTablist } from '../tablist';
 import { tabCommands, TAB_MENU_GROUPS, WINDOW_GROUP } from './commands';
-import { TabAddressContext, useTabs } from './context';
-import { useActiveId, useTabIds } from './hooks';
+import { TabAddressContext, useTabs, useWindowTabs } from './context';
+import type { AllTabsPlaces } from './AllTabs';
+import { useActiveId, useTabIds, useTabsSelector } from './hooks';
 import { Tab } from './Tab';
 import { NEW_FRAME } from '../newFrame';
 import styles from './TabStrip.module.css';
 
 // The list of all tabs and its button, read once there are tabs that could be out of view.
 const loadAllTabs = async () => (await import('../stripLists')).AllTabs;
-const NOTHING = {};
 
 type TabStripProps = {
   readonly prefix: string;
   readonly panelId: string;
   /** What the new-tab control does, and New tab to the right of a tab's menu (the tab it is right of). Absent: the strip has neither. The mock's control opens a menu (ch16 S34); until the menu exists the host answers it with a plain new tab. */
   readonly onNewTab: ((after?: TabId) => void) | undefined;
+  /** The places of the window, where the strip has the tabs of one of them: the order in which the list of all tabs has the others. */
+  readonly places?: AllTabsPlaces | undefined;
 };
 
 /**
@@ -32,9 +34,10 @@ type TabStripProps = {
  * move the focus and never load a page, Home and End jump, Enter and Space select, Delete closes and puts the focus on the neighbour, Alt+Shift with those keys moves the tab (`useTablist`, the contract every strip of the shell
  * shares). A tab's context menu (S55) is one menu for the strip, resolved for the tab it opens on, and its rows are `commands.ts`'s, the palette's too. It reads the order and the tab on screen and nothing else: each `Tab` reads its own slice, so a change in one tab does not render the strip. Kit part it should become: TabStrip.
  */
-export function TabStrip({ prefix, panelId, onNewTab }: TabStripProps) {
+export function TabStrip({ prefix, panelId, onNewTab, places }: TabStripProps) {
   const store = useTabs();
   const ids = useTabIds(store);
+  const count = useTabsSelector(useWindowTabs(), ({ order }) => order.length);
   const active = useActiveId(store);
   const notices = useMaybeNotices();
   const say = notices?.announcer.polite.announce;
@@ -199,13 +202,14 @@ export function TabStrip({ prefix, panelId, onNewTab }: TabStripProps) {
           <Icon name="plus" />
         </button>
       )}
-      {ids.length > 1 ? (
+      {count > 1 ? (
         <StripListSeat
           scroller={ref}
           ids={ids}
+          beyond={count > ids.length}
           what="the list of all tabs"
           load={loadAllTabs}
-          given={NOTHING}
+          given={{ places }}
           say={say}
         />
       ) : null}

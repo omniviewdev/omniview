@@ -7,6 +7,7 @@ import type { TabsStore, TabId } from '..';
 import type { PluginSource } from '../../plugins/loader/pluginSource';
 import type { PanelStore } from '../core/panel';
 import type { IconName, ButtonTone, ConfirmSubject, MenuItem } from '@omniviewdev/kit';
+import type { RailBadgeSource } from '../hostPages';
 import type { NamedKey } from '../organization/environment';
 import type {
   OrganizationStore,
@@ -329,6 +330,8 @@ export type HostConnections = {
   readonly folderItems?: ((folder: string) => readonly MenuItem[]) | undefined;
   /** The sign-ins the host runs for the connections, which the window's dialog shows (`SignInPrompt`). */
   readonly signIns?: SignInsStore | undefined;
+  /** What the Credentials page counts that needs a person, for Home. Absent: nothing counts it. */
+  readonly credentials?: RailBadgeSource | undefined;
   /** The editor of how a connection looks. Absent: the host keeps no looks. */
   readonly identity?: IdentityEdits | undefined;
 };

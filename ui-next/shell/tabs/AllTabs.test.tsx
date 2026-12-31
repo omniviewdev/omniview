@@ -1,8 +1,12 @@
+import { MenuHost } from '@omniviewdev/kit';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { areaWorld, boot, stackPage } from '../core/tabs/testing';
+import { areaTabs } from '../frame/areaTabs';
 import { StaticShell, staticTabs, type StaticPage } from '../testing';
+import { TabsProvider } from './context';
+import { TabStrip } from './TabStrip';
 
 const PAGES: readonly StaticPage[] = [
   { title: 'orders-api · Worker', icon: 'box', path: ['Acme', 'orders-api'], scope: 'north' },
@@ -217,6 +221,46 @@ describe('the list of all tabs', () => {
     expect(groups()).toEqual([['us (north)', 1]]);
     await user.keyboard('{Enter}');
     expect(h.active()).not.toBe(eu);
+  });
+
+  it('holds every tab of the window beside the row of one place: that one first, then the others in the order of the places', async () => {
+    const h = boot({ home: false, world: areaWorld() });
+    const add = (name: string, connection: string) =>
+      h.open(stackPage('service', { name, connection }), { how: 'new' });
+    const eu = add('api', 'eu');
+    add('mail', 'us');
+    add('web', 'ap');
+    const of = (id: string) => h.store.areaOf(id) ?? '';
+    const row = areaTabs(h.store, of, () => of(h.active() ?? ''));
+    const unit = (id: string) => ({
+      id,
+      places: [{ id: of(id), name: id, app: 'Stack', kept: false }],
+    });
+    const said = { units: [...h.ids()].reverse().map(unit) };
+    const places = { getSnapshot: () => said, subscribe: () => () => undefined };
+    const strip = () => (
+      <MenuHost>
+        <TabsProvider store={h.store}>
+          <TabsProvider store={row}>
+            <TabStrip prefix="t" panelId="p" onNewTab={undefined} places={places} />
+          </TabsProvider>
+        </TabsProvider>
+      </MenuHost>
+    );
+    act(() => {
+      h.store.activate(h.ids()[1]);
+    });
+    // Its only tab fits: those of the others are what is out of view.
+    widths = { scroll: 100, client: 300 };
+    render(strip());
+    expect(screen.getAllByRole('tab')).toHaveLength(1);
+    const { user, names } = await openList();
+    const first = () => names().map((name) => name?.split(' ·')[0]);
+    expect(first()).toEqual(['mail', 'web', 'api']);
+    await user.type(search(), 'eu');
+    expect(first()).toEqual(['api']);
+    await user.keyboard('{Enter}');
+    expect(h.active()).toBe(eu);
   });
 
   it('has the keyboard in the search each time it opens', async () => {

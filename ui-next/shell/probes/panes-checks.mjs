@@ -8,7 +8,7 @@
 //   panes.current   one entry is selected in all the trees, and it is in sight
 //   panes.column    Mod+B: one item for each pane, whose flyout has its tree, and back as it was
 //   panes.order     a header that is dragged and dropped moves its pane, and so does Alt with Up on a title, which keeps the focus; the list of views hides one
-//   panes.actions   a header's commands are seen with the pointer or the focus on its pane
+//   panes.actions   a header's commands are seen with the pointer or the focus on its pane, and a press on one reaches it: nothing lies over it
 //   panes.axe       axe-core: nothing serious or critical
 //   panes.errors    the page raised no error and no request failed
 import path from 'node:path';
@@ -175,6 +175,21 @@ export async function panesSection({ browser, engine, origin, axe, shots, fail, 
         (await seen()) === '1',
         'the commands of the pane under the pointer are not seen',
       );
+      // Of the first header, whose corner has the sidebar's toggle; the others may be scrolled out of sight.
+      const under = await page.evaluate(() =>
+        [
+          ...document.querySelectorAll(
+            '[data-ov-part="pane"]:first-child [data-ov-part="pane-actions"] button, [aria-label="Collapse sidebar"]',
+          ),
+        ].flatMap((button) => {
+          const { x, y, width, height } = button.getBoundingClientRect();
+          const hit = document.elementFromPoint(x + width / 2, y + height / 2)?.closest('button');
+          return hit === button
+            ? []
+            : [`${button.ariaLabel} lies under ${hit?.ariaLabel ?? 'something that is no button'}`];
+        }),
+      );
+      expect('actions', under.length === 0, under.join(', '));
 
       const mod = await page.evaluate(() => (/Mac/.test(navigator.platform) ? 'Meta' : 'Control'));
       await page.keyboard.press(`${mod}+b`);
