@@ -242,16 +242,16 @@ func idOfTemporary(name string) (string, bool) {
 }
 
 // identityOf is the identity of a directory of the plugins root, or none where nothing is there, or something that is no directory: a link or a file is nothing an installation made.
-func (pr *pluginRecords) identityOf(name string) (appstate.FilesystemIdentity, error) {
+func (f *pluginFolders) identityOf(name string) (appstate.FilesystemIdentity, error) {
 	var none appstate.FilesystemIdentity
-	info, err := pr.pluginsRoot.Lstat(name)
+	info, err := f.pluginsRoot.Lstat(name)
 	if os.IsNotExist(err) || (err == nil && !info.IsDir()) {
 		return none, nil
 	}
 	if err != nil {
 		return none, err
 	}
-	return pr.pluginsRoot.DirectoryIdentity(name)
+	return f.pluginsRoot.DirectoryIdentity(name)
 }
 
 // putBackArchive moves an installation that did not commit out of the plugin's place, and the one it replaced back into it with the plugin's data and store.

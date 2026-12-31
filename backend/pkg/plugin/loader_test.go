@@ -42,10 +42,9 @@ func newTestManagerWithState(t *testing.T) (*pluginManager, *appstate.Service) {
 		managers:            make(map[string]plugintypes.PluginManager),
 		pidTracker:          NewPIDTracker(svc.RootDir()),
 		emitter:             testNoopEmitter{},
+		pluginFolders:       pluginFolders{stateRoot: svc.RootDir(), pluginsRoot: svc.Plugins()},
 		pluginRecords: pluginRecords{
-			stateRoot:   svc.RootDir(),
-			pluginsRoot: svc.Plugins(),
-			records:     make(map[string]*plugintypes.PluginRecord),
+			records: make(map[string]*plugintypes.PluginRecord),
 		},
 	}), svc
 }
@@ -458,10 +457,9 @@ func TestDevPlugin_SurvivesRestart(t *testing.T) {
 		connfullControllers: make(map[capability.Capability]plugintypes.LifecycleController),
 		managers:            make(map[string]plugintypes.PluginManager),
 		pidTracker:          NewPIDTracker(svc.RootDir()),
+		pluginFolders:       pluginFolders{stateRoot: svc.RootDir(), pluginsRoot: svc.Plugins()},
 		pluginRecords: pluginRecords{
-			stateRoot:   svc.RootDir(),
-			pluginsRoot: svc.Plugins(),
-			records:     make(map[string]*plugintypes.PluginRecord),
+			records: make(map[string]*plugintypes.PluginRecord),
 		},
 	})
 
@@ -486,10 +484,9 @@ func TestDevPlugin_SurvivesRestart(t *testing.T) {
 		managers:            make(map[string]plugintypes.PluginManager),
 		pidTracker:          NewPIDTracker(svc.RootDir()),
 		emitter:             testNoopEmitter{},
+		pluginFolders:       pluginFolders{stateRoot: svc.RootDir(), pluginsRoot: svc.Plugins()},
 		pluginRecords: pluginRecords{
-			stateRoot:   svc.RootDir(),
-			pluginsRoot: svc.Plugins(),
-			records:     make(map[string]*plugintypes.PluginRecord),
+			records: make(map[string]*plugintypes.PluginRecord),
 		},
 	})
 	pm2.backendFactory = func(_ config.PluginMeta, _ string) (plugintypes.PluginBackend, error) {
