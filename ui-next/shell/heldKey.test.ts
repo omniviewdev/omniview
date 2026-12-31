@@ -60,6 +60,15 @@ it('hears one Enter of a held one on a button and in a field of one line, and ea
   }
 });
 
+it.each(['metaKey', 'ctrlKey'])('sends a text once with a held Enter and %s', (modifier) => {
+  const { element, heard } = make('textarea');
+  for (const repeat of [false, true, true]) {
+    down(element, 'Enter', repeat, { [modifier]: true });
+  }
+
+  expect(heard).toHaveBeenCalledTimes(1);
+});
+
 it('leaves a held Backspace in its field, the arrows, and two quick presses', () => {
   const { element, heard } = make('input');
   const next = make('button');

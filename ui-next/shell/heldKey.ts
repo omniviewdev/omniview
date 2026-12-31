@@ -33,7 +33,9 @@ export function guardHeldKeys(win: Window): () => void {
     } else if (
       repeat &&
       ACTS.has(key) &&
-      (pressed.get(code) !== target || (key === 'Enter' && !isLines))
+      (pressed.get(code) !== target ||
+        // With Command or Control it sends what was written.
+        (key === 'Enter' && (!isLines || event.metaKey || event.ctrlKey)))
     ) {
       event.preventDefault();
       event.stopImmediatePropagation();
