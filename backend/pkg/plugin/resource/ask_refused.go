@@ -33,8 +33,8 @@ func (l *connectionLife) askRefused(pluginID, connectionID string, person bool) 
 		// The page's own read takes the first turn, so that what is asked again comes after it.
 		l.sources().retryTurn(askedTurns(pluginID, connectionID))
 	}
-	checked := l.refusedChecks().askRefused(pluginID, connectionID)
-	recorded := l.refusedHistory().askRefused(pluginID, connectionID)
+	checked := l.checks().askRefused(pluginID, connectionID)
+	recorded := l.recording().askRefused(pluginID, connectionID)
 	if !checked && !recorded {
 		// Nothing was refused: what is refused next is asked again as the first was.
 		l.restartRefusedWaits(pluginID, connectionID)

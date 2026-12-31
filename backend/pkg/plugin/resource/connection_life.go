@@ -5,14 +5,17 @@ import (
 	"sync"
 	"time"
 
+	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // connectionLife is what happens to a connection from its start to its end, with the credentials it runs on and its metadata.
-// Every start, stop and profile change goes through one gate (connection_calls.go), and how a connection stands is kept here too.
-// The controller still reads the lists of the plugins and changes their profiles itself.
-// Its methods are in connection_*.go, controller.go, credential_hook.go, ask_refused.go and borrowed_inventory.go.
+// Every start, stop, listing and profile change goes through one gate (connection_calls.go).
+//
+// Where to look: starts, stops and states are in controller.go, lists in connection_change.go, profiles in connection_profiles.go,
+// credentials in credential_hook.go, checks in connection_health.go, disconnects by a person in connection_held.go, and what comes back
+// with its plugin in connection_comeback.go. The rest is in the other connection_*.go files, ask_refused.go and borrowed_inventory.go.
 type connectionLife struct {
 	generations            *generations
 	connectionBook         *connectionBook
@@ -20,12 +23,13 @@ type connectionLife struct {
 	viewOwners             *viewOwners
 	inventorySubscriptions *inventorySubscriptions
 	logger                 logging.Logger
+	pluginStoreFn          func(pluginID string) (*appstate.ScopedRoot, error)
 
-	// sources, refusedChecks and refusedHistory are asked for at each use, because they are made or installed later. The last two never answer
+	// sources, checks and recording are asked for at each use, because they are made or installed later. The last two never answer
 	// nil: before that, their methods do nothing.
-	sources        func() connectionSources
-	refusedChecks  func() refusalRetrier
-	refusedHistory func() refusalRetrier
+	sources   func() connectionSources
+	checks    func() connectionChecks
+	recording func() connectionRecording
 
 	// catalogs reads and checks what a connection serves, and closes its route when it stops.
 	catalogs connectionCatalogs
@@ -42,8 +46,12 @@ type connectionLife struct {
 	// onClientStopping runs before the plugin is asked to stop a connection, so that what the host reads of it ends first. The stop can still
 	// fail. No lock is held but the registration (connectionCalls).
 	onClientStopping func(pluginID, connectionID string)
-	// reloadList has the plugin list its connections again. It takes the profile lock, so never call it with that held.
-	reloadList func(ctx context.Context, pluginID string) error
+	// sourceStates says how the open sources of a connection are doing, by type. It is not in connectionSources, because the controller answers
+	// it until the sources are a module.
+	sourceStates func(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (HostSourceStates, error)
+	// connectionRemovedHooks run when a connection is removed, with the profile lock held. Each returns what writes the removal to the disk,
+	// which runs after that lock is let go. They are registered before plugins load, so no lock guards them (OnConnectionRemoved).
+	connectionRemovedHooks []func(pluginID, connectionID string) func() error
 
 	// What follows has locks of its own.
 
@@ -90,6 +98,13 @@ type connectionCatalogs interface {
 	fenceStoppedRoute(admitted *pluginState, pluginID, connectionID string, releaseProfiles func()) (func(), error)
 	// retireConnectionCalls tells those who borrow the connection that it ends. Call it with no lock held.
 	retireConnectionCalls(pluginID, connectionID string)
+	// invalidateSourceRoutesLocked ends every read of the connections and retires their routes. With removeConnections it also takes them out
+	// of the list. pluginsMu is held when it is called and when it returns, but is let go while the disk is written: check again after it.
+	invalidateSourceRoutesLocked(pluginID string, connections []string, removeConnections bool) error
+	// invalidateProfileRoutesLocked is the same with removeConnections, for a configuration that changed or is gone.
+	invalidateProfileRoutesLocked(pluginID string, connections []string) error
+	// invalidateProfileRoutes is invalidateProfileRoutesLocked for a caller that does not hold pluginsMu.
+	invalidateProfileRoutes(pluginID string, connections []string) error
 }
 
 // connectionSources is what connectionLife asks and tells the open sources of a connection.
@@ -100,6 +115,28 @@ type connectionSources interface {
 	connectionHeard(pluginID, connectionID string, answers, outage, once bool)
 	// retryTurn takes the next turn in a queue, and returns how long it is until then.
 	retryTurn(key healthKey) time.Duration
+}
+
+// connectionChecks is what connectionLife tells the checks that watch a connection.
+type connectionChecks interface {
+	refusalRetrier
+	// connectionStopped says that the connection is no longer connected.
+	connectionStopped(pluginID, connectionID string)
+	// connectionRemoved says that the connection is gone. It returns what erases the settings of its checks from the disk: call that with no
+	// lock held.
+	connectionRemoved(pluginID, connectionID string) func()
+}
+
+// connectionRecording is what connectionLife tells the recording of a connection's history (GraphIngest). The book tells it of lists, through
+// connectionHistory.
+type connectionRecording interface {
+	refusalRetrier
+	// connectionRemoving says that a person is removing the connection. connectionKept or connectionRemoved follows.
+	connectionRemoving(pluginID, connectionID string)
+	// connectionKept says that the removal failed.
+	connectionKept(pluginID, connectionID string)
+	// connectionRemoved says that it is gone. name is what it was called, for the history that stays.
+	connectionRemoved(pluginID, connectionID, name string)
 }
 
 // refusalRetrier asks again for what a connection refused to let the host read, and says whether there was anything.
