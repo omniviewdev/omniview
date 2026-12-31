@@ -1,6 +1,6 @@
 ---
 kind: fixed
-since: 0.38.0
+since: 0.37.0
 area: plugins
 title: Stable releases for plugins on a feature channel
 ---

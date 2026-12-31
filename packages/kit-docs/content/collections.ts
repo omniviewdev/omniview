@@ -110,7 +110,7 @@ export const entries = {
     ],
   },
   QuickFilters: {
-    summary: 'Deprecated, gone with 0.39: a strip of counted filters.',
+    summary: 'Deprecated, gone with 0.40: a strip of counted filters.',
     guidance: [
       'Use ListFilterInspector or ListFilterBar to filter a list, Select for one choice beside other controls, and SegmentedControl to switch a view.',
     ],

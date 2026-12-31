@@ -51,7 +51,7 @@ export type DataViewProps<TRow> = {
   readonly header?: ReactNode;
   /**
    * A strip of counted filters before the toolbar, on its line when there is room. Their `data-*` reach the strip.
-   * @deprecated Goes with 0.39. Put a `ListFilterInspector` or `ListFilterBar` in `toolbar`, or a `Select` in a `WorkspaceToolbar` there.
+   * @deprecated Goes with 0.40. Put a `ListFilterInspector` or `ListFilterBar` in `toolbar`, or a `Select` in a `WorkspaceToolbar` there.
    */
   readonly quickFilters?: QuickFiltersProps | undefined;
   /**
