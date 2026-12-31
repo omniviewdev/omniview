@@ -14,7 +14,8 @@ import (
 func TestOneRuleForHiddenFieldsInEachRead(t *testing.T) {
 	const hidden = "hunter2"
 	body, err := resourcev2.JSONToValue([]byte(`{
-		"ContainerDefinitions": [{"Name": "web", "Environment": [{"Name": "DB_PASSWORD", "Value": "hunter2"}, {"Name": "MODE", "Value": "kept-mode"}]}],
+		"ContainerDefinitions": [{"Name": "web", "Environment": [{"Name": "DB_PASSWORD", "Value": "hunter2"}, {"Name": "GH_PAT", "Value": "hunter2"}, {"Name": "MODE", "Value": "kept-mode"}],
+			"Command": ["SENTRY_DSN=hunter2", "COMPASS_URL=kept-url"], "dbPass": "hunter2"}],
 		"Tags": [{"Key": "api-token", "Value": "hunter2"}, {"Key": "Owner", "Value": "kept-owner"}, {"KEY": "DB_PASSWORD", "VALUE": "hunter2"}],
 		"Definition": "[{\"Value\":\"hunter2\",\"Name\":\"DB_PASSWORD\"},{\"Name\":\"MODE\",\"Value\":\"kept-text\"}]"
 	}`))
@@ -39,7 +40,7 @@ func TestOneRuleForHiddenFieldsInEachRead(t *testing.T) {
 			require.False(t, failed, text)
 			structured, encodeErr := json.Marshal(result.StructuredContent)
 			require.NoError(t, encodeErr)
-			for _, shown := range []string{"DB_PASSWORD", "api-token", "kept-mode", "kept-owner", "kept-text"} {
+			for _, shown := range []string{"DB_PASSWORD", "api-token", "kept-mode", "kept-owner", "kept-text", "kept-url"} {
 				require.Contains(t, text, shown)
 			}
 			require.NotContains(t, text, hidden)

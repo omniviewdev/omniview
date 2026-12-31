@@ -39,6 +39,20 @@ const keyWords = `token|password|passwd|secret|authorization|api` + optionalSepa
 // for the word it begins with, and in text it has to be written out.
 const textWords = keyWords + `|secret` + optionalSeparator + `key`
 
+// endWords are the words that name a credential only where they end a name: an encryption key is one, and its id, its type and
+// its ARN are not. They are in the same form as keyWords, and are looked for in text as well. A word added here also has to be
+// added to startsEndWord (prefilter.go).
+const endWords = `passphrase|encryption` + optionalSeparator + `key|signing` + optionalSeparator + `key|master` + optionalSeparator + `key|auth` +
+	optionalSeparator + `key|hmac` + optionalSeparator + `key|account` + optionalSeparator + `key|db` + optionalSeparator + `pass`
+
+// shortWords are endWords that also stand within other words (compass, path, compat), so they have to begin a word too: DB_PASS,
+// dbPass. A text says "pass=3" of a test run and "first-pass: ok" of a step, so there one has to follow an underscore, or stand in a
+// flag. A word added here also has to have its first two letters in firstBytes and in maybeShortWord (prefilter.go).
+const shortWords = `pass|pwd|pat|dsn|creds`
+
+// endTextWords are the words of endWords and shortWords as the patterns look for them, and a secret key that ends as the base of others.
+const endTextWords = endWords + `|secret` + optionalSeparator + `key` + optionalSeparator + `base|_(?:` + shortWords + `)`
+
 // nameWords are the words that mark the NAME of a field as holding a credential and
 // that the key=value pattern does not look for. They are in the same form as keyWords.
 // In a name they say what the field holds: a whole kubeconfig, a cookie. In text they are ordinary words
@@ -93,6 +107,16 @@ var (
 	// An AWS access key id is found after a letter or a digit too: the escape sequence of a terminal ends in a letter, and once it is
 	// removed the key stands next to it, with no word boundary in the text as it was given or as it is shown.
 	tokenShape = regexp.MustCompile(`(?:\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})|(?:AKIA|ASIA)[0-9A-Z]{16})\b`)
+)
+
+// The patterns for endTextWords. They run after the others and change nothing of what those find.
+var (
+	endQuotedDouble = regexp.MustCompile(`(?i)\b([a-z0-9_.-]*(?:` + endTextWords + `)["']?\s*[:=]\s*")(?:[^"\\\n]|\\.)+`)
+	endQuotedSingle = regexp.MustCompile(`(?i)\b([a-z0-9_.-]*(?:` + endTextWords + `)["']?\s*[:=]\s*')(?:[^'\\\n]|\\.)+`)
+	endEscaped      = regexp.MustCompile(`(?i)\b([a-z0-9_.-]*(?:` + endTextWords + `)\\+"\s*:\s*\\+")(?:[^"\\\n]|\\[^"\\\n])+`)
+	endValue        = regexp.MustCompile(`(?i)\b([a-z0-9_.-]*(?:` + endTextWords + `)["']?\s*[:=]\s*["']?)` + unquoted + `+`)
+	endFlagQuoted   = regexp.MustCompile(`(?i)((?:^|[\s"'(\[=])--[a-z0-9_.-]*(?:` + endTextWords + `|-(?:` + shortWords + `))(?:[ \t]+|=)")(?:[^"\\\n]|\\.)+`)
+	endFlag         = regexp.MustCompile(`(?i)((?:^|[\s"'(\[=])--[a-z0-9_.-]*(?:` + endTextWords + `|-(?:` + shortWords + `))(?:[ \t]+|=)["']?)[^\s"',;<>-][^\s"',;]*`)
 )
 
 // Redact removes credentials from text without bounding it. Truncate only after
